@@ -141,7 +141,16 @@ keygal readkey --prefix … --site … | save <site> | rowclick <siteKeyId> "<te
    - account detection should handle usernames, not only emails.
 2. **More sites:** finish Hugging Face, then OpenRouter, Groq and others once the human is logged in. Add a one-time "log in to these consoles" checklist.
 3. **Self-healing:** on a step failure, fall back to drive-style exploration, finish the job and save a new recipe version. Add canary runs that stop before create.
-4. **Delivery targets** beyond `.env`: authsome (import or provider file), TwoCLI (`create-secret` + `grant`), and `keygal run -- cmd` for no plaintext `.env`.
+4. **Delivery targets.** Decision (2026-12-03): **both ways**, as a choice.
+   - `keygal get <site> --to authsome`: the key goes into authsome, and the agent runs `authsome run -- cmd`. The agent never sees the key, so this is the preferred mode.
+   - `keygal get <site> --to env`: `.env` (chmod 600, gitignored). The agent can read it; KeyGal says so.
+   - Set the default once in `~/.keygal/config` (`deliver = authsome|env`) and override with `--to`.
+   - A recipe can say `deliver: env` for sites whose SDKs don't work through authsome's proxy (test per site; how authsome injects into HTTPS is still unverified).
+   - Without authsome installed, fall back to `.env` with a one-time notice.
+   - Don't deliver to both by default, since a key in `.env` defeats the hiding. Allow it only behind an explicit flag.
+   - The ledger is identical in every mode.
+   - Later targets: TwoCLI (`create-secret` + `grant`) for multi-agent servers.
+   - **Separately:** reusing a key can be automatic, but *creating* a new key on a site needs the human's one-tap approval the first time per site.
 5. **Watcher:** when the human opens a known keys page, diff the rows against the last visit and log keys created, revoked or renamed by hand. Offer to save a hand-made key.
 6. **Docs-first learning:** use `llms.txt` or the auth docs to draft a recipe, then confirm it in the browser.
 7. **Before anyone else uses it:**
