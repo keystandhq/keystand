@@ -1,0 +1,530 @@
+// KeyGal background: records recipes (learn mode), replays them (run mode),
+// and takes jobs from the local helper so agents can ask for keys.
+
+const SERVER = "http://127.0.0.1:8799";
+const HDR = { "X-KeyGal": "1", "Content-Type": "application/json" };
+const DEFAULT_LOGIN = ["/login", "/signin", "/sign-in", "/signup", "/sign-up", "/auth", "accounts.google.com"];
+
+// ---------- storage helpers ----------
+const get = async (k) => (await chrome.storage.local.get(k))[k];
+const set = (k, v) => chrome.storage.local.set({ [k]: v });
+
+async function getRecipe(site) {
+  try { // the helper's copy is the source of truth
+    const r = await fetch(`${SERVER}/recipes/${encodeURIComponent(site)}`, { headers: HDR });
+    if (r.ok) return await r.json();
+  } catch (_) {}
+  const local = (await get("recipes")) || {}; // offline fallback
+  return local[site] || null;
+}
+
+// Runs in the page: which account is this? (first email shown on the page)
+function pageAccount() {
+  const m = document.body.innerText.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/);
+  return m ? m[0] : null;
+}
+
+async function saveRecipe(recipe) {
+  const all = (await get("recipes")) || {};
+  all[recipe.site] = recipe;
+  await set("recipes", all);
+  try { await fetch(`${SERVER}/recipes/${encodeURIComponent(recipe.site)}`, { method: "POST", headers: HDR, body: JSON.stringify(recipe) }); } catch (_) {}
+}
+
+// ---------- learn mode ----------
+async function startRecording(tab) {
+  await set("rec", { tabId: tab.id, startUrl: tab.url, steps: [], key: null });
+  await set("recording", true);
+  chrome.action.setBadgeText({ text: "REC" });
+  chrome.action.setBadgeBackgroundColor({ color: "#d33" });
+  return { ok: true };
+}
+
+async function stopRecording({ site, envVar }) {
+  const rec = await get("rec");
+  await set("recording", false);
+  chrome.action.setBadgeText({ text: "" });
+  if (!rec) return { ok: false, error: "Not recording" };
+  if (!rec.key) return { ok: false, error: "No API key was seen while recording. Try again and make sure the key shows on screen or you click Copy." };
+  const host = new URL(rec.startUrl).hostname;
+  const recipe = {
+    site: site || host.replace(/^(www|dev|app|dashboard|console)\./, "").split(".")[0],
+    envVar: envVar || null,
+    startUrl: rec.startUrl,
+    loginPatterns: DEFAULT_LOGIN,
+    steps: [...rec.steps, { action: "readKey", selector: rec.key.selector || null, prefix: rec.key.prefix || "", via: rec.key.via }],
+    learnedAt: new Date().toISOString(),
+  };
+  recipe.envVar = recipe.envVar || `${recipe.site.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_API_KEY`;
+  await saveRecipe(recipe);
+  await chrome.storage.local.remove("rec");
+  return { ok: true, recipe };
+}
+
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  (async () => {
+    if (msg.type === "rec-step" || msg.type === "rec-key") {
+      const rec = await get("rec");
+      if (!rec || (sender.tab && sender.tab.id !== rec.tabId)) return reply({});
+      if (msg.type === "rec-step") {
+        const last = rec.steps[rec.steps.length - 1];
+        const same = last && last.action === msg.step.action && last.selector === msg.step.selector;
+        if (same && msg.step.action === "fill") last.value = msg.step.value;
+        else if (!same) rec.steps.push(msg.step);
+      } else if (!rec.key || msg.via === "dom") {
+        rec.key = { via: msg.via, selector: msg.selector, prefix: msg.prefix };
+      }
+      await set("rec", rec);
+      return reply({});
+    }
+    if (msg.type === "start-recording") return reply(await startRecording(msg.tab));
+    if (msg.type === "stop-recording") return reply(await stopRecording(msg));
+    if (msg.type === "status") {
+      return reply({ recording: !!(await get("recording")), rec: await get("rec"), recipes: (await get("recipes")) || {}, server: await serverUp() });
+    }
+    if (msg.type === "delete-recipe") {
+      const all = (await get("recipes")) || {};
+      delete all[msg.site];
+      await set("recipes", all);
+      return reply({ ok: true });
+    }
+    if (msg.type === "run") {
+      try { return reply({ ok: true, key: (await runRecipe(msg.site)).key }); }
+      catch (e) { return reply({ ok: false, error: String(e.message || e) }); }
+    }
+  })();
+  return true;
+});
+
+// ---------- run mode ----------
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function waitLoaded(tabId, timeout = 20000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeout) {
+    const t = await chrome.tabs.get(tabId);
+    if (t.status === "complete") return t;
+    await sleep(250);
+  }
+  return chrome.tabs.get(tabId);
+}
+
+const onLoginPage = (url, recipe) => (recipe.loginPatterns || DEFAULT_LOGIN).some((p) => url.includes(p));
+
+// The one place a human is needed: logging in. We pause and wait for them.
+async function waitForHumanLogin(tabId, recipe) {
+  chrome.action.setBadgeText({ text: "LOGIN" });
+  chrome.action.setBadgeBackgroundColor({ color: "#e80" });
+  await chrome.tabs.update(tabId, { active: true });
+  const t0 = Date.now();
+  try {
+    while (Date.now() - t0 < 5 * 60 * 1000) {
+      await sleep(1500);
+      const t = await chrome.tabs.get(tabId);
+      if (t.status === "complete" && !onLoginPage(t.url, recipe)) return;
+    }
+    throw new Error("Timed out waiting for you to log in");
+  } finally {
+    chrome.action.setBadgeText({ text: "" });
+  }
+}
+
+async function inPage(tabId, func, arg) {
+  const [res] = await chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", func, args: [arg ?? null] });
+  return res && res.result;
+}
+
+async function runRecipe(site, opts = {}) {
+  const recipe = await getRecipe(site);
+  if (!recipe) throw new Error(`No recipe for "${site}". Open the site and use Learn in the KeyGal popup.`);
+  const tab = await chrome.tabs.create({ url: recipe.startUrl, active: true });
+  let t = await waitLoaded(tab.id);
+  if (onLoginPage(t.url, recipe)) {
+    await waitForHumanLogin(tab.id, recipe);
+    await chrome.tabs.update(tab.id, { url: recipe.startUrl });
+    await sleep(300);
+    await waitLoaded(tab.id);
+  }
+  let found = null, account = null, before = null;
+  for (let step of recipe.steps) {
+    if (step.value && opts.label) step = { ...step, value: step.value.replace("{label}", opts.label) };
+    if (found && step.action !== "click") continue; // after the key: only tidy-up clicks
+    if (step.action === "goto") {
+      await chrome.tabs.update(tab.id, { url: step.url });
+      await sleep(300);
+      await waitLoaded(tab.id);
+    } else if (step.action === "click" || step.action === "fill") {
+      if (!before && !found) { // first non-empty key list we see = the "before" picture
+        const rows = await inPage(tab.id, listKeyRows).catch(() => null);
+        if (rows && rows.length) before = rows;
+      }
+      const r = await retry(() => inPage(tab.id, doStep, step), 10000);
+      if (!r && found) break; // tidy-up click failed; we still have the key
+      if (!r) throw new Error(`Couldn't ${step.action} "${step.text || step.label || step.selector}". The site may have changed; re-learn it.`);
+      await sleep(700);
+      await waitLoaded(tab.id);
+      t = await chrome.tabs.get(tab.id);
+      if (onLoginPage(t.url, recipe)) throw new Error("Got sent to a login page mid-flow");
+    } else if (step.action === "readKey") {
+      const key = await retry(() => inPage(tab.id, readKey, step), 15000);
+      if (!key) throw new Error("Flow ran but no key appeared");
+      found = key;
+      account = await inPage(tab.id, pageAccount).catch(() => null);
+    }
+  }
+  if (!found) throw new Error("Recipe has no readKey step");
+  // "After" picture: the row that wasn't there before is the key we just made.
+  const sameRow = (x, y) => (x.ids[0] && x.ids[0] === y.ids[0]) || (x.display === y.display && x.text === y.text);
+  const prev = before || [];
+  const after = await retry(async () => {
+    const r = await inPage(tab.id, listKeyRows).catch(() => null);
+    return r && r.length > prev.length ? { ok: true, r } : null;
+  }, 8000);
+  const newRows = after ? after.r.filter((r) => !prev.some((p) => sameRow(p, r))) : [];
+  return { key: found, account, newRows, sawBefore: !!before };
+}
+
+async function retry(fn, timeout) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeout) {
+    try {
+      const r = await fn();
+      if (r && (r.ok || typeof r === "string")) return r;
+    } catch (_) {}
+    await sleep(500);
+  }
+  return null;
+}
+
+// ---- these two run inside the page (MAIN world); they must be self-contained ----
+function doStep(step) {
+  const KEY_RE = /(?=[A-Za-z0-9_\-]*\d)(?=[A-Za-z0-9_\-]*[A-Za-z])[A-Za-z0-9][A-Za-z0-9_\-]{23,}/g;
+  const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+  const norm = (s) => (s || "").replace(/\s+/g, " ").trim().toLowerCase();
+  const textOf = (el) => norm(el.innerText || el.value || el.getAttribute("aria-label") || el.title);
+  // Remember key-like strings already on the page so readKey can spot the new one.
+  window.__ksBaseline = window.__ksBaseline || [];
+  document.querySelectorAll("input, textarea").forEach((el) => window.__ksBaseline.push(...(el.value.match(KEY_RE) || [])));
+  document.querySelectorAll("code, pre, kbd, span, td, p").forEach((el) => {
+    if (el.children.length <= 2) window.__ksBaseline.push(...(el.textContent.match(KEY_RE) || []));
+  });
+
+  let el = null;
+  try { el = step.selector ? document.querySelector(step.selector) : null; } catch (_) {}
+  if (el && step.action === "click" && step.text && !textOf(el).includes(norm(step.text))) el = null;
+  if (!el && step.action === "click" && step.text) {
+    const want = norm(step.text);
+    const all = [...document.querySelectorAll("button, a, [role=button], [role=menuitem], [role=tab], input[type=submit], label")].filter(visible);
+    // If a dialog is open, its buttons win (e.g. "Generate Key" on the page vs in the modal).
+    const inDialog = all.filter((c) => c.closest('[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]'));
+    for (const cands of [inDialog, all]) {
+      el = cands.find((c) => textOf(c) === want) || cands.find((c) => textOf(c).includes(want));
+      if (el) break;
+    }
+  }
+  if (!el || !visible(el)) return { ok: false };
+  if (step.action === "click") {
+    el.scrollIntoView({ block: "center" });
+    // Links that open a new tab would leave our work tab behind: open them here instead.
+    const link = el.closest("a[target]");
+    if (link && link.target !== "_self") link.removeAttribute("target");
+    el.click();
+  } else {
+    const value = String(step.value || "").replace("{date}", new Date().toISOString().slice(0, 10));
+    const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set;
+    setter.call(el, value); // works with React-controlled inputs
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  return { ok: true };
+}
+
+function readKey(step) {
+  const KEY_RE = /(?=[A-Za-z0-9_\-]*\d)(?=[A-Za-z0-9_\-]*[A-Za-z])[A-Za-z0-9][A-Za-z0-9_\-]{23,}/g;
+  const base = new Set(window.__ksBaseline || []);
+  const pick = (list) => {
+    list = list.filter((k) => !base.has(k)); // only keys that appeared after our clicks
+    if (step.prefix) {
+      const p = list.find((k) => k.startsWith(step.prefix));
+      if (p) return p;
+    }
+    return list.sort((a, b) => b.length - a.length)[0] || null;
+  };
+  if (step.selector) {
+    try {
+      const el = document.querySelector(step.selector);
+      const k = el && pick(String(el.value || el.textContent).match(KEY_RE) || []);
+      if (k) return k;
+    } catch (_) {}
+  }
+  const clip = pick((window.__keygalClip || []).flatMap((t) => t.match(KEY_RE) || []));
+  if (clip) return clip;
+  const all = [];
+  document.querySelectorAll("input, textarea").forEach((el) => all.push(...(el.value.match(KEY_RE) || [])));
+  document.querySelectorAll("code, pre, kbd, span, td, p").forEach((el) => {
+    if (el.children.length <= 2) all.push(...(el.textContent.match(KEY_RE) || []));
+  });
+  return pick(all);
+}
+
+// ---------- drive mode: an agent explores a site step by step ----------
+// The agent is the brain (look → decide → click); the extension is the hands.
+// Every successful action is recorded so it can be saved as a recipe.
+
+async function workTab() {
+  const id = await get("workTabId");
+  if (id != null) {
+    try { return await chrome.tabs.get(id); } catch (_) {}
+  }
+  const t = await chrome.tabs.create({ url: "about:blank", active: true });
+  await set("workTabId", t.id);
+  return t;
+}
+
+async function drive() { return (await get("drive")) || { startUrl: null, steps: [] }; }
+
+// Runs in the page. Describes what's on screen, with key-like strings masked
+// so a key never reaches the agent.
+function describePage() {
+  const KEY_RE = /(?=[A-Za-z0-9_\-]*\d)(?=[A-Za-z0-9_\-]*[A-Za-z])[A-Za-z0-9][A-Za-z0-9_\-]{23,}/g;
+  const mask = (s) => String(s || "").replace(KEY_RE, (k) => `[KEY-LIKE ${(k.match(/^[A-Za-z]+[_\-]/) || [""])[0]}… ${k.length} chars]`);
+  const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+  const label = (el) => (el.innerText || el.value || el.getAttribute("aria-label") || el.title || "").replace(/\s+/g, " ").trim().slice(0, 80);
+  const clickables = [...new Set([...document.querySelectorAll("button, a, [role=button], [role=menuitem], [role=tab], input[type=submit]")]
+    .filter(visible).map(label).filter(Boolean))].slice(0, 120).map(mask);
+  const inputs = [...document.querySelectorAll("input:not([type=hidden]), textarea, select")].filter(visible).map((el) => ({
+    type: el.type || el.tagName.toLowerCase(),
+    name: el.name || "", placeholder: el.placeholder || "",
+    label: (el.labels && el.labels[0] ? el.labels[0].innerText.trim() : el.getAttribute("aria-label") || ""),
+    id: el.id || "",
+  }));
+  return { url: location.href, title: document.title, clickables, inputs, text: mask(document.body.innerText).slice(0, 4000) };
+}
+
+// Runs in the page. Finds each key row on a "your API keys" list: the site's
+// masked display (e.g. virlo_tkn_03uM••••), the row's text, and any internal
+// key ID the page carries (data-* attributes, links, React list keys).
+function listKeyRows(opts) {
+  const MASK_RE = /[A-Za-z0-9_\-]{2,}(?:[•*·●]{3,}|\.{3,}|…)[A-Za-z0-9_\-]{0,8}|(?:[•*·●]{3,}|\.{3,}|…)[A-Za-z0-9_\-]{3,8}/g;
+  const KEY_RE = /(?=[A-Za-z0-9_\-]*\d)(?=[A-Za-z0-9_\-]*[A-Za-z])[A-Za-z0-9][A-Za-z0-9_\-]{23,}/g;
+  const masks = (s) => (String(s || "").match(MASK_RE) || []);
+  // Smallest visible elements whose text contains exactly one masked key
+  // (the prefix and the dots are often in separate text nodes).
+  const hits = [...document.body.querySelectorAll("*")].filter((el) =>
+    el.offsetParent !== null && masks(el.innerText).length === 1 &&
+    ![...el.children].some((c) => masks(c.innerText).length));
+  const reactKey = (el) => {
+    const f = Object.keys(el).find((k) => k.startsWith("__reactFiber$"));
+    for (let fib = f && el[f], i = 0; fib && i < 12; fib = fib.return, i++) {
+      if (fib.key && !/^\d{1,3}$/.test(fib.key)) return String(fib.key);
+    }
+    return null;
+  };
+  const rows = [];
+  for (const hit of hits) {
+    let row = hit;
+    while (row.parentElement && row.parentElement !== document.body && masks(row.parentElement.innerText).length === 1) row = row.parentElement;
+    if (rows.some((r) => r.el === row)) continue;
+    const ids = new Set();
+    [row, ...row.querySelectorAll("*")].forEach((el) => {
+      for (const at of el.attributes) {
+        if (/^(data-|id$|value$|href$|aria-controls$)/.test(at.name) && /[A-Za-z0-9]{6,}/.test(at.value) && !/^(radix|headlessui|:r)/.test(at.value)) ids.add(`${at.name}=${at.value}`);
+      }
+    });
+    const rk = reactKey(row) || reactKey(hit);
+    if (rk) ids.add(`reactKey=${rk}`);
+    rows.push({
+      el: row,
+      display: masks(hit.innerText)[0],
+      text: row.innerText.replace(KEY_RE, (k) => (/^[a-z0-9]+(?:[-\/][a-z0-9]+){2,}$/.test(k) ? k : "[KEY]")).replace(/\s+/g, " ").trim().slice(0, 240),
+      // Internal IDs that look like UUIDs are kept (they're anchors, not secrets).
+      // Anything else key-like is replaced by a description of its shape.
+      ids: [...ids].map((x) => x.replace(KEY_RE, (k) =>
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(k) ? k
+          : `[KEY-LIKE ${k.length} chars, starts ${k.slice(0, 4)}…]`)).slice(0, 12),
+    });
+  }
+  if (opts && opts.click) {
+    // Click a button inside ONE specific row, found by the site's own key ID
+    // (or exact masked display). Refuse if that doesn't pick exactly one row.
+    const want = opts.click;
+    const idOf = (r) => (r.ids.find((i) => !i.includes("[KEY-LIKE")) || "").split("=").slice(1).join("=");
+    const matches = rows.filter((r) => (want.siteKeyId ? idOf(r) === want.siteKeyId : r.display === want.display));
+    if (matches.length !== 1) return { clicked: false, reason: `${matches.length} rows match` };
+    const norm = (x) => (x || "").replace(/\s+/g, " ").trim().toLowerCase();
+    const btn = [...matches[0].el.querySelectorAll("button, a, [role=button]")].find((b) =>
+      norm(b.innerText || b.getAttribute("aria-label") || b.title).includes(norm(want.text)));
+    if (!btn) return { clicked: false, reason: `no "${want.text}" button in that row` };
+    if (want.autoConfirm != null) window.__ksAutoConfirm = want.autoConfirm;
+    const seen = (window.__ksDialogs || []).length;
+    btn.click();
+    window.__ksAutoConfirm = null;
+    return { clicked: true, display: matches[0].display, hooked: !!window.__ksDialogs, dialogs: (window.__ksDialogs || []).slice(seen) };
+  }
+  return rows.map(({ el, ...r }) => r);
+}
+
+async function handleJob(job) {
+  const a = job.args || {};
+  switch (job.cmd || "get") {
+    case "get": {
+      const recipe = await getRecipe(job.site || a.site);
+      const { key, account, newRows, sawBefore } = await runRecipe(job.site || a.site, { label: a.label });
+      return { key, account, newRows, sawBefore, envVar: recipe && recipe.envVar };
+    }
+    case "info": {
+      const tabs = await chrome.tabs.query({});
+      const hosts = [...new Set(tabs.map((t) => { try { return new URL(t.url).hostname; } catch (_) { return null; } }).filter(Boolean))];
+      return { data: { extensionId: chrome.runtime.id, userAgent: navigator.userAgent, tabCount: tabs.length, openSites: hosts } };
+    }
+    case "open": {
+      const t = await workTab();
+      await chrome.tabs.update(t.id, { url: a.url, active: true });
+      await sleep(400);
+      const loaded = await waitLoaded(t.id);
+      const d = await drive();
+      if (a.fresh || !d.startUrl) { d.startUrl = a.url; d.steps = []; }
+      else d.steps.push({ action: "goto", url: a.url });
+      await set("drive", d);
+      return { data: { url: loaded.url, title: loaded.title, recordingFrom: d.startUrl } };
+    }
+    case "look": {
+      const t = await workTab();
+      return { data: await inPage(t.id, describePage) };
+    }
+    case "screenshot": {
+      const t = await workTab();
+      await chrome.tabs.update(t.id, { active: true });
+      await chrome.windows.update(t.windowId, { focused: true });
+      await sleep(300);
+      return { data: { png: await chrome.tabs.captureVisibleTab(t.windowId, { format: "png" }) } };
+    }
+    case "rowclick": {
+      const t = await workTab();
+      const r = await inPage(t.id, listKeyRows, { click: { siteKeyId: a.siteKeyId, display: a.display, text: a.text, autoConfirm: a.autoConfirm } });
+      if (!r || !r.clicked) throw new Error(`Row click refused: ${(r && r.reason) || "page error"}`);
+      await sleep(800);
+      return { data: r };
+    }
+    case "revoke": {
+      // a = { url, siteKeyId, rowButton, confirm }
+      const t = await workTab();
+      await chrome.tabs.update(t.id, { url: a.url, active: true });
+      await sleep(400);
+      await waitLoaded(t.id);
+      const ready = await retry(async () => { const r = await inPage(t.id, listKeyRows); return r && r.length ? { ok: true } : null; }, 8000);
+      if (!ready) throw new Error("Key list didn't load");
+      const r = await inPage(t.id, listKeyRows, { click: { siteKeyId: a.siteKeyId, text: a.rowButton, autoConfirm: a.nativeConfirm } });
+      if (!r || !r.clicked) throw new Error(`Refused to revoke: ${(r && r.reason) || "page error"}`);
+      if (a.nativeConfirm && !r.dialogs.some((d) => d.type === "confirm" && d.msg.toLowerCase().includes(a.nativeConfirm.toLowerCase()))) {
+        throw new Error(`Expected a confirm popup mentioning "${a.nativeConfirm}", got ${JSON.stringify(r.dialogs)}`);
+      }
+      await sleep(800);
+      if (a.confirm) {
+        const c = await retry(() => inPage(t.id, doStep, { action: "click", text: a.confirm }), 8000);
+        if (!c) throw new Error(`Couldn't find the "${a.confirm}" confirmation`);
+      }
+      // Proof: the row with that ID is gone (or no longer active).
+      const gone = await retry(async () => {
+        const rows = await inPage(t.id, listKeyRows);
+        const still = (rows || []).find((x) => x.ids.some((i) => i.endsWith("=" + a.siteKeyId)));
+        return !still || /revoked|inactive/i.test(still.text) ? { ok: true } : null;
+      }, 10000);
+      return { data: { revoked: !!gone, display: r.display } };
+    }
+    case "rows": {
+      const t = await workTab();
+      if (a.url) {
+        await chrome.tabs.update(t.id, { url: a.url, active: true });
+        await sleep(400);
+        await waitLoaded(t.id);
+      }
+      // lists often render after load; wait for rows to appear
+      const rows = await retry(async () => { const r = await inPage(t.id, listKeyRows); return r && r.length ? { ok: true, r } : null; }, 8000);
+      return { data: rows ? rows.r : [] };
+    }
+    case "click":
+    case "fill": {
+      const t = await workTab();
+      const step = job.cmd === "click"
+        ? { action: "click", text: a.text, selector: a.selector || null }
+        : { action: "fill", selector: a.selector, value: a.value, label: a.selector };
+      const r = await retry(() => inPage(t.id, doStep, step), 8000);
+      if (!r) throw new Error(`Couldn't ${job.cmd} "${a.text || a.selector}"`);
+      await sleep(800);
+      const loaded = await waitLoaded(t.id);
+      const d = await drive();
+      d.steps.push(step);
+      await set("drive", d);
+      return { data: { url: loaded.url, title: loaded.title } };
+    }
+    case "readkey": {
+      const t = await workTab();
+      const step = { action: "readKey", prefix: a.prefix || "", selector: a.selector || null };
+      const key = await retry(() => inPage(t.id, readKey, step), 10000);
+      if (!key) throw new Error("No new key found on the page");
+      const account = await inPage(t.id, pageAccount).catch(() => null);
+      const d = await drive();
+      d.steps.push(step);
+      await set("drive", d);
+      return { key, account };
+    }
+    case "save": {
+      const d = await drive();
+      if (!d.startUrl || !d.steps.some((s) => s.action === "readKey")) throw new Error("Nothing to save: open a page, click through, and readkey first");
+      const recipe = {
+        site: a.site, startUrl: d.startUrl, loginPatterns: DEFAULT_LOGIN, steps: d.steps,
+        envVar: a.envVar || `${a.site.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_API_KEY`,
+        learnedBy: "agent", learnedAt: new Date().toISOString(),
+      };
+      await saveRecipe(recipe);
+      await chrome.storage.local.remove("drive");
+      return { data: { saved: recipe.site, steps: recipe.steps.length } };
+    }
+    case "reload": // picks up code changes without a trip to chrome://extensions
+      stopping = true;
+      setTimeout(() => chrome.runtime.reload(), 300);
+      return { data: { reloading: true } };
+    default:
+      throw new Error(`Unknown command ${job.cmd}`);
+  }
+}
+
+// ---------- agent jobs from the local helper ----------
+async function serverUp() {
+  try { return (await fetch(`${SERVER}/health`, { headers: HDR })).ok; } catch (_) { return false; }
+}
+
+let polling = false;
+let stopping = false;
+async function pollLoop() {
+  if (polling) return;
+  polling = true;
+  try {
+    for (;;) {
+      let job;
+      try {
+        const r = await fetch(`${SERVER}/next`, { headers: HDR }); // long-poll
+        if (r.status === 204) continue;
+        if (r.status !== 200) { await sleep(5000); continue; }
+        job = await r.json();
+        if (stopping) break; // about to reload: don't ack, so the helper requeues it
+        await fetch(`${SERVER}/ack`, { method: "POST", headers: HDR, body: JSON.stringify({ id: job.id }) });
+      } catch (_) {
+        break; // helper not running; the alarm retries every 30s
+      }
+      let body;
+      try { body = { id: job.id, ...(await handleJob(job)) }; }
+      catch (e) { body = { id: job.id, error: String(e.message || e) }; }
+      await fetch(`${SERVER}/result`, { method: "POST", headers: HDR, body: JSON.stringify(body) }).catch(() => {});
+    }
+  } finally {
+    polling = false;
+  }
+}
+
+chrome.alarms.create("poll", { periodInMinutes: 0.5 });
+chrome.alarms.onAlarm.addListener((a) => a.name === "poll" && pollLoop());
+chrome.runtime.onStartup.addListener(pollLoop);
+chrome.runtime.onInstalled.addListener(pollLoop);
+pollLoop();

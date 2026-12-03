@@ -1,0 +1,8 @@
+# never commit keys
+.env
+.env.*
+*.env
+# python
+__pycache__/
+*.pyc
+.DS_Store

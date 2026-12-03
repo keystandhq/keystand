@@ -1,0 +1,34 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body { font: 13px system-ui, sans-serif; width: 320px; margin: 0; padding: 12px; color: #111; }
+  h1 { font-size: 15px; margin: 0 0 8px; }
+  .muted { color: #666; font-size: 12px; }
+  button { font: inherit; padding: 6px 10px; border-radius: 6px; border: 1px solid #ccc; background: #fff; cursor: pointer; }
+  button.primary { background: #111; color: #fff; border-color: #111; }
+  input { font: inherit; padding: 5px 7px; border: 1px solid #ccc; border-radius: 6px; width: 100%; box-sizing: border-box; margin: 4px 0; }
+  .card { border: 1px solid #eee; border-radius: 8px; padding: 10px; margin: 10px 0; }
+  .row { display: flex; gap: 6px; align-items: center; justify-content: space-between; margin: 6px 0; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
+  ol { padding-left: 18px; margin: 6px 0; }
+  code { background: #f3f3f3; padding: 1px 4px; border-radius: 4px; word-break: break-all; }
+  #msg { white-space: pre-wrap; }
+</style>
+</head>
+<body>
+  <h1>KeyGal</h1>
+  <div class="muted" id="server"></div>
+
+  <div class="card" id="learn"></div>
+
+  <div class="card">
+    <b>Learned sites</b>
+    <div id="recipes" class="muted">None yet.</div>
+  </div>
+
+  <div id="msg" class="muted"></div>
+  <script src="popup.js"></script>
+</body>
+</html>

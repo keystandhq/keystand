@@ -1,0 +1,580 @@
+#!/usr/bin/env python3
+"""KeyGal helper: the bridge between agents and the browser extension.
+
+  keygal serve                          # run the local helper (keep it open)
+  keygal get virlo [--env .env] [--var VIRLO_API_KEY]
+  keygal recipes                        # list shared recipes
+
+An agent runs `keygal get <site>`. The helper queues a job, the extension
+(already polling) replays that site's recipe in your logged-in Chrome, and the
+key is written straight into the .env file. The key is never printed, so it
+never lands in the agent's transcript.
+"""
+import argparse
+import json
+import os
+import queue
+import re
+import sys
+import threading
+import urllib.error
+import urllib.request
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+HOST, PORT = "127.0.0.1", 8799
+RECIPES = Path(__file__).resolve().parent / "recipes"
+SITE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+
+jobs: "queue.Queue[dict]" = queue.Queue()
+results: dict = {}
+events: dict = {}
+unacked: dict = {}  # job id -> (job, time handed out)
+ACK_SECONDS = 5
+
+
+def requeue_lost_jobs():
+    # A job handed to an extension worker that dies (reload, sleep) is never
+    # acked. Put it back so the next worker picks it up.
+    import time
+    while True:
+        time.sleep(1)
+        now = time.time()
+        for jid, (job, t) in list(unacked.items()):
+            if now - t > ACK_SECONDS and jid in events:
+                unacked.pop(jid, None)
+                jobs.put(job)
+                sys.stderr.write(f"keygal: job {job.get('cmd')} not acked, requeued\n")
+
+
+# ---------- ledger: what keys exist, where they came from, where they're used ----------
+# ~/.keygal/ledger.json holds metadata only (no secrets). The keys themselves
+# live in the macOS Keychain under service "keygal", account "<site>:<id>".
+HOME = Path.home() / ".keygal"
+LEDGER = HOME / "ledger.json"
+USER_RECIPES = HOME / "recipes"
+ledger_lock = threading.Lock()
+SAFE_RE = re.compile(r"^[A-Za-z0-9_\-.:]+$")
+
+
+def ensure_home():
+    USER_RECIPES.mkdir(parents=True, exist_ok=True)
+    os.chmod(HOME, 0o700)
+
+
+def find_recipe(site: str):
+    for d in (USER_RECIPES, RECIPES):  # your own recipes win over the shared library
+        f = d / f"{site}.json"
+        if f.exists():
+            return json.loads(f.read_text())
+    return None
+
+
+def load_ledger() -> list:
+    return json.loads(LEDGER.read_text()) if LEDGER.exists() else []
+
+
+def save_ledger(entries: list) -> None:
+    ensure_home()
+    tmp = LEDGER.with_suffix(".tmp")
+    tmp.write_text(json.dumps(entries, indent=2) + "\n")
+    os.chmod(tmp, 0o600)
+    tmp.replace(LEDGER)
+
+
+def key_sha(key: str) -> str:
+    import hashlib
+    return hashlib.sha256(key.strip().strip("'\"").encode()).hexdigest()
+
+
+def keychain_put(account: str, key: str) -> None:
+    import subprocess
+    if not (SAFE_RE.match(account) and SAFE_RE.match(key)):
+        raise ValueError("unexpected characters in key; refusing to store")
+    # Fed through stdin (security -i), so the key never shows up in `ps`.
+    cmd = f'add-generic-password -U -s keygal -l "keygal {account}" -a "{account}" -w "{key}"\n'
+    subprocess.run(["security", "-i"], input=cmd, text=True, capture_output=True, check=True)
+
+
+def keychain_get(account: str):
+    import subprocess
+    r = subprocess.run(["security", "find-generic-password", "-s", "keygal", "-a", account, "-w"],
+                       capture_output=True, text=True)
+    return r.stdout.strip() or None if r.returncode == 0 else None
+
+
+def key_hint(key: str, prefix: str = "") -> str:
+    # Enough to match the masked row on the site's key page; not enough to use.
+    return f"{key[:len(prefix) + 8]}…{key[-4:]}"
+
+
+def check_key(recipe, key: str):
+    """True/False if the recipe has a free validity check, None if it doesn't."""
+    chk = (recipe or {}).get("check")
+    if not chk:
+        return None
+    req = urllib.request.Request(chk["url"], headers={chk.get("header", "Authorization"): chk.get("value", "Bearer {key}").replace("{key}", key)})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return 200 <= r.status < 300
+    except urllib.error.HTTPError as e:
+        return False if e.code in (401, 403) else None
+    except urllib.error.URLError:
+        return None
+
+
+def ensure_gitignored(env: Path):
+    import subprocess
+    d = str(env.parent)
+    if subprocess.run(["git", "-C", d, "rev-parse"], capture_output=True).returncode != 0:
+        return None  # not a git repo
+    if subprocess.run(["git", "-C", d, "check-ignore", "-q", str(env)]).returncode == 0:
+        return None  # already ignored
+    gi = env.parent / ".gitignore"
+    existing = gi.read_text() if gi.exists() else ""
+    gi.write_text(existing + ("" if existing.endswith("\n") or not existing else "\n") + env.name + "\n")
+    return f"added {env.name} to {gi}"
+
+
+def record_key(site, key, *, label=None, account=None, prefix="", source="extension") -> dict:
+    """Add a key to the ledger + Keychain (or return the existing entry)."""
+    import datetime
+    sha = key_sha(key)
+    with ledger_lock:
+        entries = load_ledger()
+        for e in entries:
+            if e["sha256"] == sha:
+                return e
+        e = {
+            "id": sha[:12], "site": site, "status": "active",
+            "label": label, "account": account,
+            "hint": key_hint(key, prefix), "sha256": sha,
+            "createdAt": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+            "source": source,
+            # Deliberately no file paths: the ledger must not be a map to secrets.
+            # `keygal where <id>` finds uses on demand by hashing .env values.
+        }
+        keychain_put(f"{site}:{e['id']}", key.strip())
+        entries.append(e)
+        save_ledger(entries)
+        return e
+
+
+def use_key(entry: dict, key: str, env: Path, var: str) -> dict:
+    write_env(env, var, key)
+    note = ensure_gitignored(env)
+    return {"var": var, "env": str(env), "id": entry["id"], "hint": entry["hint"], "gitignore": note}
+
+
+def reusable_key(site: str, recipe):
+    """Newest active key for this site that still works, or None."""
+    for e in sorted((e for e in load_ledger() if e["site"] == site and e["status"] == "active"),
+                    key=lambda e: e["createdAt"], reverse=True):
+        key = keychain_get(f"{site}:{e['id']}")
+        if not key:
+            continue
+        ok = check_key(recipe, key)
+        if ok is False:  # revoked or expired: remember that
+            with ledger_lock:
+                entries = load_ledger()
+                for x in entries:
+                    if x["id"] == e["id"]:
+                        x["status"] = "invalid"
+                save_ledger(entries)
+            continue
+        return e, key
+    return None
+
+
+MASK_CHARS = r"(?:[•*·●]+|\.{3,}|…)"
+
+
+def mask_fits(display: str, key: str) -> bool:
+    """Does our full key agree with every character the site chose to show?"""
+    parts = re.split(f"({MASK_CHARS})", display.strip())
+    pattern = "".join(".+" if re.fullmatch(MASK_CHARS, p) else re.escape(p) for p in parts if p)
+    return re.fullmatch(pattern, key.strip()) is not None
+
+
+def visible_random(display: str, prefix: str) -> int:
+    shown = re.sub(MASK_CHARS, "", display)
+    return max(0, len(shown) - len(prefix))
+
+
+def site_id(row) -> str:
+    return next((i.split("=", 1)[1] for i in row.get("ids", []) if "[KEY-LIKE" not in i), None)
+
+
+def update_entry(eid: str, **fields) -> dict:
+    with ledger_lock:
+        entries = load_ledger()
+        for e in entries:
+            if e["id"] == eid:
+                e.update(fields)
+                save_ledger(entries)
+                return e
+    raise KeyError(eid)
+
+
+def site_record(row, matched_by, confidence) -> dict:
+    import datetime
+    return {"display": row["display"], "siteKeyId": site_id(row), "rowText": row["text"],
+            "matchedBy": matched_by, "confidence": confidence,
+            "checkedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")}
+
+
+def match_rows(rows, key, prefix, label=None):
+    """For keys we didn't watch being created: which rows could be ours?"""
+    fits = [r for r in rows if mask_fits(r["display"], key)]
+    if len(fits) == 1:
+        strong = visible_random(fits[0]["display"], prefix) >= 6
+        return fits[0], ("mask-fits-one-row", "strong" if strong else "weak")
+    if len(fits) > 1 and label:
+        lab = [r for r in fits if label in r["text"]]
+        if len(lab) == 1:
+            return lab[0], ("mask+label", "weak")
+    return None, ("mask-fits-none" if not fits else f"mask-fits-{len(fits)}-rows", "none" if not fits else "ambiguous")
+
+
+def find_uses(sha: str, roots) -> list:
+    """Scan .env-style files under roots for a value with this hash."""
+    hits = []
+    for root in roots:
+        for f in Path(root).expanduser().rglob(".env*"):
+            if any(p in f.parts for p in ("node_modules", ".git", ".venv")) or not f.is_file():
+                continue
+            try:
+                for line in f.read_text(errors="ignore").splitlines():
+                    if "=" in line and key_sha(line.split("=", 1)[1]) == sha:
+                        hits.append(f"{f}  ({line.split('=', 1)[0].replace('export ', '').strip()})")
+            except OSError:
+                pass
+    return hits
+
+
+def write_env(path: Path, var: str, value: str) -> None:
+    lines = path.read_text().splitlines() if path.exists() else []
+    lines = [l for l in lines if not re.match(rf"^\s*(export\s+)?{re.escape(var)}=", l)]
+    lines.append(f"{var}={value}")
+    path.write_text("\n".join(lines) + "\n")
+    os.chmod(path, 0o600)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        sys.stderr.write("keygal: " + (fmt % args) + "\n")
+
+    def _ok_caller(self) -> bool:
+        # Websites can't send a custom header cross-origin without a CORS
+        # preflight, which we never approve. Only the extension and the CLI get in.
+        if self.headers.get("X-KeyGal") != "1":
+            return False
+        origin = self.headers.get("Origin")
+        return origin is None or origin.startswith("chrome-extension://")
+
+    def _send(self, code: int, body=None):
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        if body is not None:
+            self.wfile.write(json.dumps(body).encode())
+
+    def _body(self) -> dict:
+        n = int(self.headers.get("Content-Length") or 0)
+        return json.loads(self.rfile.read(n) or b"{}")
+
+    def do_GET(self):
+        if not self._ok_caller():
+            return self._send(403, {"error": "forbidden"})
+        if self.path == "/health":
+            return self._send(200, {"ok": True})
+        if self.path == "/next":
+            import time
+            try:
+                job = jobs.get(timeout=25)
+            except queue.Empty:
+                return self._send(204)
+            unacked[job["id"]] = (job, time.time())
+            return self._send(200, job)
+        m = re.match(r"^/recipes/([^/]+)$", self.path)
+        if m:
+            site = m.group(1)
+            r = find_recipe(site) if SITE_RE.match(site) else None
+            return self._send(200, r) if r else self._send(404, {"error": "no recipe"})
+        if self.path == "/recipes":
+            return self._send(200, sorted({p.stem for d in (USER_RECIPES, RECIPES) for p in d.glob("*.json")}))
+        self._send(404, {"error": "not found"})
+
+    def do_POST(self):
+        if not self._ok_caller():
+            return self._send(403, {"error": "forbidden"})
+        if self.path == "/ack":
+            unacked.pop(self._body().get("id"), None)
+            return self._send(200, {"ok": True})
+        if self.path == "/result":
+            b = self._body()
+            unacked.pop(b.get("id"), None)
+            if b.get("id") in events:
+                results[b["id"]] = b
+                events[b["id"]].set()
+            return self._send(200, {"ok": True})
+        m = re.match(r"^/recipes/([^/]+)$", self.path)
+        if m and SITE_RE.match(m.group(1)):
+            ensure_home()
+            (USER_RECIPES / f"{m.group(1)}.json").write_text(json.dumps(self._body(), indent=2) + "\n")
+            return self._send(200, {"ok": True})
+        if self.path == "/request":
+            if self.headers.get("Origin"):
+                return self._send(403, {"error": "CLI only"})
+            b = self._body()
+            cmd, site, env, args = b.get("cmd", "get"), b.get("site", ""), b.get("env", ""), b.get("args") or {}
+            if cmd in ("get", "save") and not SITE_RE.match(site):
+                return self._send(400, {"error": "bad site name"})
+            if cmd in ("get", "readkey") and not env:
+                return self._send(400, {"error": "--env is required"})
+            recipe = find_recipe(site) if site else None
+            var = b.get("var") or (recipe or {}).get("envVar") or f"{(site or 'SITE').upper()}_API_KEY"
+            if cmd == "revoke":
+                e = next((x for x in load_ledger() if x["id"].startswith(b.get("id", "-"))), None)
+                if not e:
+                    return self._send(404, {"error": "no such id"})
+                sr, recipe = e.get("siteRecord") or {}, find_recipe(e["site"]) or {}
+                if e["status"] != "active":
+                    return self._send(400, {"error": f"key is {e['status']}, not active"})
+                if sr.get("confidence") not in ("certain", "strong") or not sr.get("siteKeyId"):
+                    return self._send(400, {"error": "not sure which row on the site is this key; run `keygal match` first"})
+                if not recipe.get("revoke") or not recipe.get("keysPage"):
+                    return self._send(400, {"error": "recipe doesn't know how to revoke on this site yet"})
+                jid = uuid.uuid4().hex
+                events[jid] = threading.Event()
+                jobs.put({"id": jid, "cmd": "revoke", "args": {"url": recipe["keysPage"], "siteKeyId": sr["siteKeyId"], **recipe["revoke"]}})
+                if not events[jid].wait(timeout=120):
+                    return self._send(504, {"error": "extension didn't answer"})
+                events.pop(jid, None)
+                r = results.pop(jid)
+                if r.get("error"):
+                    return self._send(502, {"error": r["error"]})
+                d = r.get("data") or {}
+                if d.get("display") != sr["display"]:  # belt and braces: the row we hit must look like ours
+                    return self._send(500, {"error": f"clicked row shows {d.get('display')}, expected {sr['display']}. Check the site!"})
+                if d.get("revoked"):
+                    import subprocess, datetime
+                    update_entry(e["id"], status="revoked", revokedAt=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"))
+                    subprocess.run(["security", "delete-generic-password", "-s", "keygal", "-a", f"{e['site']}:{e['id']}"], capture_output=True)
+                return self._send(200, {"ok": True, "data": {"revoked": bool(d.get("revoked")), "display": d.get("display"), "label": e.get("label")}})
+            if cmd == "match":
+                e = next((x for x in load_ledger() if x["id"].startswith(b.get("id", "-"))), None)
+                if not e:
+                    return self._send(404, {"error": "no such id"})
+                recipe = find_recipe(e["site"]) or {}
+                key = keychain_get(f"{e['site']}:{e['id']}")
+                if not key or not recipe.get("keysPage"):
+                    return self._send(400, {"error": "need the key in Keychain and a keysPage in the recipe"})
+                jid = uuid.uuid4().hex
+                events[jid] = threading.Event()
+                jobs.put({"id": jid, "cmd": "rows", "args": {"url": recipe["keysPage"]}})
+                if not events[jid].wait(timeout=120):
+                    return self._send(504, {"error": "extension didn't answer"})
+                events.pop(jid, None)
+                r = results.pop(jid)
+                if r.get("error"):
+                    return self._send(502, {"error": r["error"]})
+                rows = r.get("data") or []
+                prefix = next((s.get("prefix", "") for s in recipe.get("steps", []) if s.get("action") == "readKey"), "")
+                known = (e.get("siteRecord") or {}).get("siteKeyId")
+                if known:  # we already know Virlo's own ID for this key: just look for it
+                    row = next((x for x in rows if site_id(x) == known), None)
+                    # The ID pins the row; it can't be more certain than how we first identified it.
+                    how = ("site-key-id", e["siteRecord"]["confidence"]) if row else ("site-key-id-missing", "gone")
+                else:
+                    row, how = match_rows(rows, key, prefix, e.get("label"))
+                if row:
+                    rec = site_record(row, *how)
+                    if known:
+                        rec["matchedBy"] = e["siteRecord"]["matchedBy"] + " + site-key-id"
+                    update_entry(e["id"], siteRecord=rec)
+                elif how[1] == "gone":
+                    update_entry(e["id"], status="revoked-on-site")
+                return self._send(200, {"ok": True, "data": {"rows": len(rows), "matchedBy": how[0], "confidence": how[1],
+                                                             "row": {k: row[k] for k in ("display", "text")} | {"siteKeyId": site_id(row)} if row else None}})
+            if cmd == "get" and not b.get("new"):
+                found = reusable_key(site, recipe)
+                if found:  # a working key already exists: reuse it, don't mint another
+                    return self._send(200, {"ok": True, "reused": True, **use_key(found[0], found[1], Path(env), var)})
+            if cmd == "get":
+                import datetime
+                project = re.sub(r"[^a-z0-9-]", "-", Path(env).parent.name.lower()).strip("-") or "project"
+                args["label"] = f"keygal-{project}-{datetime.date.today().isoformat()}"
+            jid = uuid.uuid4().hex
+            events[jid] = threading.Event()
+            jobs.put({"id": jid, "cmd": cmd, "site": site, "args": {**args, "site": site}})
+            if not events[jid].wait(timeout=360):
+                events.pop(jid, None)
+                return self._send(504, {"error": "The extension didn't answer. Is Chrome open with KeyGal installed?"})
+            events.pop(jid, None)
+            r = results.pop(jid)
+            if r.get("error"):
+                return self._send(502, {"error": r["error"]})
+            out = {"ok": True, "data": r.get("data")}
+            if r.get("key"):  # keys go to Keychain + .env only, never back to the caller
+                prefix = next((s.get("prefix", "") for s in (recipe or {}).get("steps", []) if s.get("action") == "readKey"), "") or args.get("prefix", "")
+                entry = record_key(site or "unknown", r["key"], label=args.get("label") or b.get("label"),
+                                   account=r.get("account"), prefix=prefix)
+                new_rows = [x for x in (r.get("newRows") or []) if mask_fits(x["display"], r["key"])]
+                if r.get("sawBefore") and len(new_rows) == 1:
+                    update_entry(entry["id"], siteRecord=site_record(new_rows[0], "diff-at-creation", "certain"))
+                out.update(reused=False, siteRecord=bool(r.get("sawBefore") and len(new_rows) == 1),
+                           **use_key(entry, r["key"], Path(env), var))
+            return self._send(200, out)
+        self._send(404, {"error": "not found"})
+
+
+def call(method: str, path: str, body=None, timeout=400):
+    req = urllib.request.Request(
+        f"http://{HOST}:{PORT}{path}",
+        method=method,
+        data=json.dumps(body).encode() if body is not None else None,
+        headers={"X-KeyGal": "1", "Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, json.loads(r.read() or b"null")
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"null")
+    except urllib.error.URLError:
+        sys.exit("keygal: helper isn't running. Start it with `keygal serve`.")
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="keygal")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("serve")
+    g = sub.add_parser("get")
+    g.add_argument("site")
+    g.add_argument("--env", default=".env")
+    g.add_argument("--var")
+    g.add_argument("--new", action="store_true", help="mint a new key even if a working one exists")
+    sub.add_parser("recipes")
+    sub.add_parser("list", help="show the ledger")
+    rv = sub.add_parser("revoke", help="revoke a ledger key on its website (only if we're sure which row it is)")
+    rv.add_argument("id")
+    rv.add_argument("--yes", action="store_true", help="required: revoking can't be undone")
+    mt = sub.add_parser("match", help="find which row on the site is this ledger key")
+    mt.add_argument("id")
+    im = sub.add_parser("import", help="add an existing key (read from an env file) to the ledger")
+    im.add_argument("site")
+    im.add_argument("--env", default=".env")
+    im.add_argument("--var", required=True)
+    im.add_argument("--label")
+    im.add_argument("--account")
+    im.add_argument("--prefix", default="")
+    w = sub.add_parser("where", help="find .env files that contain a ledger key (by hash)")
+    w.add_argument("id")
+    w.add_argument("--in", dest="roots", nargs="+", default=["~/Desktop", "~/Documents", "~/Projects"])
+    # drive mode: an agent explores a site through the extension
+    sub.add_parser("info", help="which browser is KeyGal in, and what's open there")
+    sub.add_parser("reload", help="reload the extension after code changes")
+    o = sub.add_parser("open", help="send the work tab to a URL (starts recording with --fresh)")
+    o.add_argument("url")
+    o.add_argument("--fresh", action="store_true")
+    sub.add_parser("look", help="what's on the work tab (keys masked)")
+    sh = sub.add_parser("screenshot", help="save a PNG of the work tab (debugging; may show secrets)")
+    sh.add_argument("out")
+    rc = sub.add_parser("rowclick", help="click a button inside one key row (by site key id)")
+    rc.add_argument("site_key_id")
+    rc.add_argument("text")
+    rc.add_argument("--confirm", help="answer a native confirm popup: OK only if its message contains this text (use NONE to always decline)")
+    rw = sub.add_parser("rows", help="list key rows on a keys page (masked display, ids)")
+    rw.add_argument("url", nargs="?")
+    c = sub.add_parser("click", help="click a button or link by its visible text")
+    c.add_argument("text")
+    c.add_argument("--selector")
+    f = sub.add_parser("fill", help="type into an input")
+    f.add_argument("selector")
+    f.add_argument("value")
+    rk = sub.add_parser("readkey", help="grab the new key from the page into .env")
+    rk.add_argument("--prefix", default="")
+    rk.add_argument("--env", default=".env")
+    rk.add_argument("--var")
+    rk.add_argument("--site", default="")
+    s = sub.add_parser("save", help="save the steps so far as a recipe")
+    s.add_argument("site")
+    s.add_argument("--var")
+    a = ap.parse_args()
+
+    if a.cmd == "serve":
+        ensure_home()
+        print(f"keygal: listening on http://{HOST}:{PORT} (recipes in {RECIPES})")
+        threading.Thread(target=requeue_lost_jobs, daemon=True).start()
+        ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
+    elif a.cmd == "get":
+        print(f"keygal: getting a {a.site} key (checks the ledger first, then the browser; log in if Chrome asks)…", file=sys.stderr)
+        code, r = call("POST", "/request", {"site": a.site, "env": str(Path(a.env).resolve()), "var": a.var, "new": a.new})
+        if code != 200:
+            sys.exit(f"keygal: failed: {(r or {}).get('error', code)}")
+        how = "reused existing key" if r.get("reused") else "created new key"
+        print(f"keygal: {how} {r['hint']} (id {r['id']}) -> {r['var']} in {r['env']}")
+        if r.get("gitignore"):
+            print(f"keygal: {r['gitignore']}")
+    elif a.cmd == "list":
+        entries = load_ledger()
+        if not entries:
+            print("(ledger empty)")
+        for e in entries:
+            print(f"{e['id']}  {e['site']:<10} {e['status']:<8} {e['hint']:<28} {e.get('label') or '-':<32} {e.get('account') or '-'}  {e['createdAt']}")
+    elif a.cmd == "import":
+        env = Path(a.env).resolve()
+        vals = [l.split("=", 1)[1].strip().strip("'\"") for l in env.read_text().splitlines()
+                if re.match(rf"^\s*(export\s+)?{re.escape(a.var)}=", l)]
+        if not vals:
+            sys.exit(f"keygal: {a.var} not found in {env}")
+        e = record_key(a.site, vals[-1], label=a.label, account=a.account, prefix=a.prefix, source="import")
+        print(f"keygal: ledger has {e['site']} key {e['hint']} (id {e['id']})")
+    elif a.cmd == "where":
+        e = next((x for x in load_ledger() if x["id"].startswith(a.id)), None)
+        if not e:
+            sys.exit("keygal: no such id")
+        print("\n".join(find_uses(e["sha256"], a.roots)) or "(not found in any .env under those folders)")
+    elif a.cmd == "recipes":
+        _, r = call("GET", "/recipes")
+        print("\n".join(r) or "(none)")
+    else:
+        body = {"cmd": a.cmd, "args": {}}
+        if a.cmd == "revoke":
+            if not a.yes:
+                sys.exit("keygal: revoking can't be undone; re-run with --yes")
+            body = {"cmd": "revoke", "id": a.id}
+        elif a.cmd == "rowclick":
+            body["args"] = {"siteKeyId": a.site_key_id, "text": a.text, "autoConfirm": a.confirm}
+        elif a.cmd == "match":
+            body = {"cmd": "match", "id": a.id}
+        elif a.cmd == "rows":
+            body["args"] = {"url": (a.url if not a.url or "://" in a.url else "https://" + a.url)}
+        elif a.cmd == "open":
+            body["args"] = {"url": a.url if "://" in a.url else "https://" + a.url, "fresh": a.fresh}
+        elif a.cmd == "click":
+            body["args"] = {"text": a.text, "selector": a.selector}
+        elif a.cmd == "fill":
+            body["args"] = {"selector": a.selector, "value": a.value}
+        elif a.cmd == "readkey":
+            body.update(env=str(Path(a.env).resolve()), var=a.var, site=a.site)
+            body["args"] = {"prefix": a.prefix}
+        elif a.cmd == "save":
+            body.update(site=a.site)
+            body["args"] = {"envVar": a.var}
+        code, r = call("POST", "/request", body)
+        if code != 200:
+            sys.exit(f"keygal: failed: {(r or {}).get('error', code)}")
+        if r.get("var"):
+            print(f"keygal: wrote {r['var']} to {r['env']}")
+        if a.cmd == "screenshot" and r.get("data", {}).get("png"):
+            import base64
+            Path(a.out).write_bytes(base64.b64decode(r["data"]["png"].split(",", 1)[1]))
+            print(f"keygal: saved {a.out}")
+        elif r.get("data") is not None:
+            print(json.dumps(r["data"], indent=2))
+
+
+if __name__ == "__main__":
+    main()
