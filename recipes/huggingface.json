@@ -55,9 +55,9 @@
   "learnedBy": "agent",
   "learnedAt": "2026-12-03T07:00:00Z",
   "verified": {
-    "level": "docs-only",
-    "at": "2026-12-03T07:00:00Z",
-    "notes": "Browser not logged in (redirects to /login?next=...). Labels, token-type selection (default may need Fine-grained/Read/Write choice), and displayName selector are inferred from memory, not seen. Fine-grained tokens may need permissions ticked before Create token is enabled."
+    "level": "browser-canary",
+    "at": "2026-12-04",
+    "notes": "keygal sites test passed in the logged-in main profile: Create new token -> fill displayName -> 'Create token' located (not clicked); 2 key rows readable. readKey and revoke still unverified (need a real mint)."
   },
   "docs": [
     "https://huggingface.co/docs/hub/security-tokens"

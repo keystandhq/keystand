@@ -120,6 +120,21 @@ async function waitLoaded(tabId, timeout = 20000) {
 
 const onLoginPage = (url, recipe) => (recipe.loginPatterns || DEFAULT_LOGIN).some((p) => url.includes(p));
 
+// Some sites show a login wall without a login-looking URL (Groq /keys, Anthropic, Exa, Deepgram).
+// Runs in the page; must be self-contained.
+function looksLikeLogin() {
+  const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+  if ([...document.querySelectorAll('input[type="password"]')].some(visible)) return true;
+  const sso = /^(continue|sign in|log in|login) with (google|github|email|sso|microsoft|apple|azure)$|^(google|github)$/i;
+  const btns = [...document.querySelectorAll("button, a, [role=button]")].filter(visible).map((b) => (b.innerText || "").trim());
+  return btns.some((t) => sso.test(t)) && /log ?in|sign ?in|create an account|sign up/i.test(document.body.innerText || "");
+}
+async function isLoginPage(tabId, recipe) {
+  const t = await chrome.tabs.get(tabId);
+  if (onLoginPage(t.url, recipe)) return true;
+  return !!(await inPage(tabId, looksLikeLogin).catch(() => false));
+}
+
 // The one place a human is needed: logging in. We pause and wait for them.
 async function waitForHumanLogin(tabId, recipe) {
   chrome.action.setBadgeText({ text: "LOGIN" });
@@ -130,7 +145,7 @@ async function waitForHumanLogin(tabId, recipe) {
     while (Date.now() - t0 < 5 * 60 * 1000) {
       await sleep(1500);
       const t = await chrome.tabs.get(tabId);
-      if (t.status === "complete" && !onLoginPage(t.url, recipe)) return;
+      if (t.status === "complete" && !(await isLoginPage(tabId, recipe))) return;
     }
     throw new Error("Timed out waiting for you to log in");
   } finally {
@@ -148,7 +163,8 @@ async function runRecipe(site, opts = {}) {
   if (!recipe) throw new Error(`No recipe for "${site}". Open the site and use Learn in the KeyGal popup.`);
   const tab = await chrome.tabs.create({ url: recipe.startUrl, active: true });
   let t = await waitLoaded(tab.id);
-  if (onLoginPage(t.url, recipe)) {
+  await sleep(1200); // SPA login walls render after load
+  if (await isLoginPage(tab.id, recipe)) {
     await waitForHumanLogin(tab.id, recipe);
     await chrome.tabs.update(tab.id, { url: recipe.startUrl });
     await sleep(300);
@@ -451,7 +467,8 @@ async function handleJob(job) {
       await chrome.tabs.update(t.id, { url: recipe.startUrl, active: true });
       await sleep(400);
       let tab = await waitLoaded(t.id);
-      if (onLoginPage(tab.url, recipe)) return { data: { ...report, status: "needs-login", at: tab.url } };
+      await sleep(1200); // SPA login walls render after load
+      if (await isLoginPage(t.id, recipe)) return { data: { ...report, status: "needs-login", at: (await chrome.tabs.get(t.id)).url } };
       const mintAt = recipe.steps.findIndex((s) => s.mints);
       if (mintAt < 0) return { data: { ...report, status: "broken", reason: "recipe has no step marked mints:true" } };
       for (let i = 0; i <= mintAt; i++) {
@@ -467,7 +484,10 @@ async function handleJob(job) {
         const dry = i === mintAt;
         const r = await retry(() => inPage(t.id, doStep, { ...step, dryRun: dry }), 10000);
         report.steps.push({ i, action: step.action, text: step.text || step.selector, ok: !!r, ...(dry ? { mints: true, clicked: false } : {}) });
-        if (!r) { report.status = "broken"; report.failedAt = i; break; }
+        if (!r) {
+          if (await isLoginPage(t.id, recipe)) { report.status = "needs-login"; report.at = (await chrome.tabs.get(t.id)).url; break; }
+          report.status = "broken"; report.failedAt = i; break;
+        }
         if (!dry) {
           await sleep(700);
           tab = await waitLoaded(t.id);
