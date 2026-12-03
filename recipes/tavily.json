@@ -7,11 +7,11 @@
     {
       "action": "click",
       "selector": null,
-      "text": "Create API Key"
+      "text": "Create API key"
     },
     {
       "action": "fill",
-      "selector": "input[placeholder*=\"ame\"]",
+      "selector": "#api-key-name-input",
       "value": "{label}"
     },
     {
@@ -24,11 +24,6 @@
       "action": "readKey",
       "prefix": "tvly-",
       "selector": null
-    },
-    {
-      "action": "click",
-      "selector": null,
-      "text": "Close"
     }
   ],
   "check": {
@@ -38,15 +33,17 @@
     "note": "Free usage-stats endpoint (no credits). Bogus key returned 401."
   },
   "revoke": {
-    "rowButton": "Delete",
+    "rowButton": "Actions for {rowName}",
+    "rowButtonSelector": "[data-testid=\"api-key-row-menu\"]",
+    "menuItem": "Delete key",
     "nativeConfirm": null,
-    "confirmButton": "Delete",
-    "note": "UNVERIFIED guess; Tavily keys live on the dashboard home page"
+    "confirmButton": null,
+    "note": "row menu button aria-label 'Actions for <key name>' (data-testid api-key-row-menu) -> items 'Key settings' / 'Delete key'. Confirm step after 'Delete key' not seen yet."
   },
   "verified": {
-    "level": "docs-only",
-    "at": "2026-12-03T07:00:00.000Z",
-    "notes": "Not logged in (redirected to auth.tavily.com). Keys list is on /home, no separate keys URL. Labels guessed; prefix tvly- from docs knowledge."
+    "level": "browser-canary",
+    "at": "2026-12-04",
+    "notes": "Seen live (Claude in Chrome, logged-in browser): Overview page has an 'API Keys' table (rows show name, usage, '\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022 Key ending in XXXX', date). 'Create API key' opens a dialog 'Create API key' with input#api-key-name-input (placeholder 'New key') and buttons Cancel / Create. Closed with Cancel; nothing created. Post-create screen (key reveal, tidy-up button) unverified. A cookie banner is ALSO role=dialog on this site; the engine's dialog-first click must ignore it."
   },
   "docs": [
     "https://docs.tavily.com/documentation/api-reference/endpoint/usage"

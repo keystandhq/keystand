@@ -28,9 +28,49 @@ async function profileEmail() {
 }
 
 // Runs in the page: which account is this? (first email shown on the page)
-function pageAccount() {
-  const m = document.body.innerText.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/);
-  return m ? m[0] : null;
+function pageAccount(spec) {
+  const EMAIL = /[\w.+-]+@[\w-]+(\.[\w-]+)+/;
+  // 1) The site's own "who am I" endpoint, called with the user's session (same origin). Only the named field is kept.
+  if (spec && spec.url) {
+    return fetch(spec.url, { credentials: "include" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (!j) return null;
+        const v = String(spec.field || "email").split(".").reduce((o, k) => (o == null ? o : o[k]), j);
+        return typeof v === "string" && v.length < 200 ? v : null;
+      })
+      .catch(() => null);
+  }
+  // 2) Common auth SDKs keep the signed-in user in the page: Clerk (OpenRouter, ...), Firebase (ElevenLabs, ...).
+  try {
+    const c = window.Clerk && window.Clerk.user;
+    const ce = c && c.primaryEmailAddress && c.primaryEmailAddress.emailAddress;
+    if (ce) return ce;
+  } catch (_) {}
+  const viaFirebase = () => new Promise((res) => {
+    try {
+      const rq = indexedDB.open("firebaseLocalStorageDb");
+      rq.onerror = () => res(null);
+      rq.onsuccess = () => {
+        try {
+          const db = rq.result;
+          if (!db.objectStoreNames.contains("firebaseLocalStorage")) return res(null);
+          const all = db.transaction("firebaseLocalStorage").objectStore("firebaseLocalStorage").getAll();
+          all.onsuccess = () => res((all.result || []).map((r) => r && r.value && r.value.email).find(Boolean) || null);
+          all.onerror = () => res(null);
+        } catch (_) { res(null); }
+      };
+    } catch (_) { res(null); }
+  });
+  // 3) An email shown on the page, or hidden in an avatar's title/aria-label/alt.
+  const m = document.body.innerText.match(EMAIL);
+  if (m) return m[0];
+  for (const el of document.querySelectorAll("[title], [aria-label], img[alt], [data-email]")) {
+    const v = [el.getAttribute("title"), el.getAttribute("aria-label"), el.getAttribute("alt"), el.getAttribute("data-email")].join(" ");
+    const mm = v.match(EMAIL);
+    if (mm) return mm[0];
+  }
+  return viaFirebase();
 }
 
 async function saveRecipe(recipe) {
@@ -118,7 +158,9 @@ async function waitLoaded(tabId, timeout = 20000) {
   return chrome.tabs.get(tabId);
 }
 
-const onLoginPage = (url, recipe) => (recipe.loginPatterns || DEFAULT_LOGIN).some((p) => url.includes(p));
+// Pages only the human should get past: sign-up questionnaires, age/terms confirmation.
+const HUMAN_ONLY = ["/onboarding", "/welcome", "/getting-started", "/verify-email", "/accept-terms"];
+const onLoginPage = (url, recipe) => [...(recipe.loginPatterns || DEFAULT_LOGIN), ...HUMAN_ONLY].some((p) => url.includes(p));
 
 // Some sites show a login wall without a login-looking URL (Groq /keys, Anthropic, Exa, Deepgram).
 // Runs in the page; must be self-contained.
@@ -155,6 +197,7 @@ async function waitForHumanLogin(tabId, recipe) {
 
 async function inPage(tabId, func, arg) {
   const [res] = await chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", func, args: [arg ?? null] });
+  if (res && res.error) throw new Error(String(res.error.message || res.error));
   return res && res.result;
 }
 
@@ -194,7 +237,7 @@ async function runRecipe(site, opts = {}) {
       const key = await retry(() => inPage(tab.id, readKey, step), 15000);
       if (!key) throw new Error("Flow ran but no key appeared");
       found = key;
-      account = await inPage(tab.id, pageAccount).catch(() => null);
+      account = await inPage(tab.id, pageAccount, recipe.account || null).catch(() => null);
     }
   }
   if (!found) throw new Error("Recipe has no readKey step");
@@ -215,7 +258,8 @@ async function retry(fn, timeout) {
     try {
       const r = await fn();
       if (r && (r.ok || typeof r === "string")) return r;
-    } catch (_) {}
+      if (r && r.why) retry.lastError = JSON.stringify(r);
+    } catch (e) { retry.lastError = String(e && e.message || e); }
     await sleep(500);
   }
   return null;
@@ -234,20 +278,32 @@ function doStep(step) {
     if (el.children.length <= 2) window.__ksBaseline.push(...(el.textContent.match(KEY_RE) || []));
   });
 
+  // Cookie/consent banners: always decline (never accept), and never treat them as "the" dialog.
+  const CONSENT_TXT = /cookie|consent|privacy (preferences|choices)|tracking technologies/i;
+  const isConsent = (box) => !!box && CONSENT_TXT.test(box.innerText || "") && (box.innerText || "").length < 4000;
+  const consentBox = (el) => { for (let n = el, i = 0; n && i < 10; n = n.parentElement, i++) if (isConsent(n) && n.querySelectorAll("button, a, [role=button]").length <= 12) return n; return null; };
+  (function rejectCookies() {
+    if (window.__ksConsentDone) return;
+    const known = document.querySelector("#onetrust-reject-all-handler, #CybotCookiebotDialogBodyButtonDecline, .cky-btn-reject, [data-cookiefirst-action=reject], .fc-cta-do-not-consent, [data-testid=uc-deny-all-button]");
+    const REJECT = /^(reject all( cookies)?|reject( cookies)?|decline( all)?( cookies)?|deny( all)?|refuse all|(use )?(only|strictly)? ?necessary( cookies)?( only)?|only (essential|necessary)( cookies)?|essential (cookies )?only|necessary only)$/i;
+    const btn = known && visible(known) ? known : [...document.querySelectorAll("button, a, [role=button]")].filter(visible).find((b) => REJECT.test(norm(b.innerText || b.value || "")) && consentBox(b));
+    if (btn) { btn.click(); window.__ksConsentDone = true; }
+  })();
+
   let el = null;
   try { el = step.selector ? document.querySelector(step.selector) : null; } catch (_) {}
   if (el && step.action === "click" && step.text && !textOf(el).includes(norm(step.text))) el = null;
   if (!el && step.action === "click" && step.text) {
     const want = norm(step.text);
-    const all = [...document.querySelectorAll("button, a, [role=button], [role=menuitem], [role=tab], input[type=submit], label")].filter(visible);
+    const all = [...document.querySelectorAll("button, a, [role=button], [role=menuitem], [role=tab], [role=option], input[type=submit], label")].filter(visible);
     // If a dialog is open, its buttons win (e.g. "Generate Key" on the page vs in the modal).
-    const inDialog = all.filter((c) => c.closest('[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]'));
+    const inDialog = all.filter((c) => { const d = c.closest('[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]'); return d && !isConsent(d); });
     for (const cands of [inDialog, all]) {
       el = cands.find((c) => textOf(c) === want) || cands.find((c) => textOf(c).includes(want));
       if (el) break;
     }
   }
-  if (!el || !visible(el)) return { ok: false };
+  if (!el || !visible(el)) return { ok: false, why: el ? "not visible" : "not found", consent: !!window.__ksConsentDone, seen: [...document.querySelectorAll("button")].filter(visible).map((b) => textOf(b)).slice(0, 15) };
   if (step.dryRun) return { ok: true, found: (el.innerText || el.value || "").trim().slice(0, 40) }; // canary: locate only
   if (step.action === "click") {
     el.scrollIntoView({ block: "center" });
@@ -495,8 +551,13 @@ async function handleJob(job) {
         }
       }
       // Back out of any open dialog without creating anything.
-      const cancel = await inPage(t.id, doStep, { action: "click", text: "Cancel" }).catch(() => null);
-      report.cleanup = cancel && cancel.ok ? "clicked Cancel" : "left page";
+      let cleanup = "left page";
+      for (const text of ["Cancel", "Close"]) {
+        const c = await inPage(t.id, doStep, { action: "click", text }).catch(() => null);
+        if (c && c.ok) { cleanup = `clicked ${text}`; break; }
+      }
+      report.cleanup = cleanup;
+      report.account = await inPage(t.id, pageAccount, recipe.account || null).catch(() => null);
       if (recipe.keysPage) {
         await chrome.tabs.update(t.id, { url: recipe.keysPage });
         await sleep(400);
@@ -523,8 +584,9 @@ async function handleJob(job) {
       const step = job.cmd === "click"
         ? { action: "click", text: a.text, selector: a.selector || null }
         : { action: "fill", selector: a.selector, value: a.value, label: a.selector };
+      retry.lastError = null;
       const r = await retry(() => inPage(t.id, doStep, step), 8000);
-      if (!r) throw new Error(`Couldn't ${job.cmd} "${a.text || a.selector}"`);
+      if (!r) throw new Error(`Couldn't ${job.cmd} "${a.text || a.selector}"` + (retry.lastError ? ` (page error: ${retry.lastError})` : ""));
       await sleep(800);
       const loaded = await waitLoaded(t.id);
       const d = await drive();
@@ -578,7 +640,8 @@ async function pollLoop() {
     for (;;) {
       let job;
       try {
-        const r = await fetch(`${SERVER}/next`, { headers: HDR }); // long-poll
+        const me = await profileEmail(); // tells the helper which Chrome profile this KeyGal lives in
+        const r = await fetch(`${SERVER}/next`, { headers: { ...HDR, "X-KeyGal-Profile": me || "unknown" } }); // long-poll
         if (r.status === 204) continue;
         if (r.status !== 200) { await sleep(5000); continue; }
         job = await r.json();

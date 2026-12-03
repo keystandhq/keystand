@@ -99,6 +99,24 @@ keygal readkey --prefix … --site … | save <site> | rowclick <siteKeyId> "<te
 5. Add `keysPage`, `check` and `revoke` to the recipe by hand. Learn the revoke flow by probing with `rowclick … --confirm "§decline§"`, which declines any popup.
 6. Verify with `keygal get <site> --new` (a replay) and `keygal revoke <id> --yes`. Then hit the site's API with the dead key and expect a 401/403.
 
+### Several Chrome profiles
+
+- KeyGal can be loaded in more than one Chrome profile. Each copy sends its profile email (`X-KeyGal-Profile`) when it polls, and the helper only hands it jobs for that profile.
+- `keygal profiles` shows which copies are connected and what each is doing.
+- Routing order: `--profile <part of email>` (anywhere on the command line) or `KEYGAL_PROFILE`; otherwise the profile last seen logged in to that site (`~/.keygal/profiles.json`, written by `sites test`); otherwise the only connected profile. With several connected and no hint, the helper refuses (409) rather than guess.
+- Drive commands (`open`, `click`, `look`…) have no site, so pass `--profile` when more than one copy is connected.
+- `sites test` runs every recipe in every connected profile and records where each site is logged in.
+
+### Which account is logged in
+
+- `pageAccount` tries, in order: the recipe's `account: {url, field}` (the site's own whoami endpoint, called with the session); Clerk's in-page user; an email on the page or in avatar attributes; Firebase's IndexedDB user.
+- The site account can differ from the Chrome profile (OpenRouter in user@acme.com is user@example.com). The ledger stores the site account.
+
+### Cookie banners
+
+- `doStep` declines consent banners ("Reject all", "Decline", "Only necessary"…, plus OneTrust/Cookiebot/CookieYes IDs) and never accepts. Consent dialogs are excluded from the "click inside the open dialog first" rule.
+- Next: embed DuckDuckGo `@duckduckgo/autoconsent` (MPL-2.0, maintained, `autoAction: 'optOut'`) for wide coverage; keep the text fallback.
+
 ### Invariants (don't break these)
 
 - **The agent never sees a key.**

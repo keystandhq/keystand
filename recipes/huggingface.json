@@ -61,5 +61,10 @@
   },
   "docs": [
     "https://huggingface.co/docs/hub/security-tokens"
-  ]
+  ],
+  "account": {
+    "url": "https://huggingface.co/api/whoami-v2",
+    "field": "email",
+    "note": "session-cookie whoami; field 'name' = username"
+  }
 }

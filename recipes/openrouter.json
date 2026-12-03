@@ -17,12 +17,34 @@
     {
       "action": "click",
       "selector": null,
-      "text": "Create API Key"
+      "text": "New key"
     },
     {
       "action": "fill",
-      "selector": "input[placeholder*=\"Name\" i]",
+      "selector": "input#name",
       "value": "{label}"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Select expiration"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "90 days",
+      "note": "required field; options 1 hour .. 1 year, No expiration"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Choose a credit limit"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "$50",
+      "note": "required field; options $50, $250, $1,000, Custom amount, No limit. $50 caps a leaked agent key."
     },
     {
       "action": "click",
@@ -34,11 +56,6 @@
       "action": "readKey",
       "prefix": "sk-or-v1-",
       "selector": null
-    },
-    {
-      "action": "click",
-      "selector": null,
-      "text": "Done"
     }
   ],
   "check": {
@@ -48,17 +65,18 @@
     "note": "bogus key returned 401 via curl; free, shows key metadata"
   },
   "revoke": {
-    "rowButton": "Delete",
+    "rowButton": "Row actions",
+    "menuItem": "Delete",
     "nativeConfirm": null,
     "confirmButton": "Delete",
-    "note": "UNVERIFIED: row edit/delete control label and in-page confirm inferred"
+    "note": "per-row kebab 'Row actions'; menu contents not inspected yet. Rows show 'Name (abc)' where abc = first 3 chars of the key id."
   },
   "learnedBy": "agent",
   "learnedAt": "2026-12-03T07:00:00Z",
   "verified": {
-    "level": "docs-only",
-    "at": "2026-12-03T07:00:00Z",
-    "notes": "Browser not logged in (redirects to openrouter.ai/sign-in, Clerk; GitHub/Google/email). Labels, name-input selector and tidy-up button inferred, not seen. Page may redirect via /workspace-redirect/keys."
+    "level": "browser-canary",
+    "at": "2026-12-04",
+    "notes": "Seen live in profile user@acme.com: /settings/keys redirects to /workspaces/default/keys. 'New key' opens 'Create API key' dialog: Name (input#name), Expiration (required dropdown), Key limit > Credit limit (required dropdown), Reset limit every (N/A), Create. Options are role=option (engine now clicks those). Defaults chosen: 90 days, $50. Closed with Close; nothing created. Post-create reveal and revoke menu unverified."
   },
   "docs": [
     "https://openrouter.ai/docs/api-reference/authentication"
