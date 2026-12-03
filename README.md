@@ -1,6 +1,8 @@
 # KeyGal (agent keychain prototype)
 
 
+**Get your keys in one tap.**
+
 > Formerly "Keysmith" (renamed 2026-12-03: name taken on npm/PyPI). Moved out of `personal/solo-ideas/five-k/agent-keychain`.
 Started 2026-12-03.
 

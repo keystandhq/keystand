@@ -2,7 +2,9 @@
 
 ## Vision
 
-**"Stay logged in. Your agents get their own API keys."**
+**"Get your keys in one tap."**
+
+(The idea behind it: stay logged in, and your agents get their own API keys.)
 
 Every agent setup hits the same chore for every service: sign up, find developer settings, create a key, copy it, paste it into the agent's config, then lose track of it forever. KeyGal removes the human from that loop.
 
