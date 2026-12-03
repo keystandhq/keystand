@@ -237,7 +237,7 @@ async function runRecipe(site, opts = {}) {
       const key = await retry(() => inPage(tab.id, readKey, step), 15000);
       if (!key) throw new Error("Flow ran but no key appeared");
       found = key;
-      account = await inPage(tab.id, pageAccount, recipe.account || null).catch(() => null);
+      if (!(recipe.account && recipe.account.page)) account = await inPage(tab.id, pageAccount, recipe.account || null).catch(() => null);
     }
   }
   if (!found) throw new Error("Recipe has no readKey step");
@@ -249,7 +249,21 @@ async function runRecipe(site, opts = {}) {
     return r && r.length > prev.length ? { ok: true, r } : null;
   }, 8000);
   const newRows = after ? after.r.filter((r) => !prev.some((p) => sameRow(p, r))) : [];
+  if (!account) account = await readAccount(tab.id, recipe).catch(() => null);
   return { key: found, account, newRows, sawBefore: !!before };
+}
+
+// Which account is signed in. recipe.account may name a page that shows it ({page}) or a whoami endpoint ({url, field}).
+async function readAccount(tabId, recipe) {
+  const spec = recipe.account || null;
+  if (spec && spec.page) {
+    await chrome.tabs.update(tabId, { url: spec.page });
+    await sleep(400);
+    await waitLoaded(tabId);
+    const r = await retry(async () => { const a = await inPage(tabId, pageAccount, null); return a ? { ok: true, a } : null; }, 6000);
+    return r ? r.a : null;
+  }
+  return inPage(tabId, pageAccount, spec).catch(() => null);
 }
 
 async function retry(fn, timeout) {
@@ -557,7 +571,6 @@ async function handleJob(job) {
         if (c && c.ok) { cleanup = `clicked ${text}`; break; }
       }
       report.cleanup = cleanup;
-      report.account = await inPage(t.id, pageAccount, recipe.account || null).catch(() => null);
       if (recipe.keysPage) {
         await chrome.tabs.update(t.id, { url: recipe.keysPage });
         await sleep(400);
@@ -565,6 +578,7 @@ async function handleJob(job) {
         const rows = await retry(async () => { const r = await inPage(t.id, listKeyRows); return r && r.length ? { ok: true, r } : null; }, 6000);
         report.keyRows = rows ? rows.r.length : 0;
       }
+      report.account = await readAccount(t.id, recipe).catch(() => null);
       return { data: report };
     }
     case "rows": {

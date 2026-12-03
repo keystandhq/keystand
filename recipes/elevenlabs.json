@@ -69,5 +69,9 @@
   },
   "docs": [
     "https://elevenlabs.io/docs/api-reference/authentication"
-  ]
+  ],
+  "account": {
+    "page": "https://elevenlabs.io/app/settings",
+    "note": "email is shown on the settings page, not in the profile menu"
+  }
 }
