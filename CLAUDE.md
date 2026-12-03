@@ -24,7 +24,13 @@ Every agent setup hits the same chore for every service: sign up, find developer
 
 ### The moat
 
-1. **Breadth:** a shared recipe library for long-tail sites that vendors and big players won't cover.
+1. **Breadth:** a recipe library for long-tail sites that vendors and big players won't cover.
+   - **Decision (2026-12-03): first-party recipes only.** Recipes are learned and maintained by *our own* agent swarm, then published signed and pulled one-way by every KeyGal. **No crowd-submitted recipes**, because a shared recipe runs inside strangers' logged-in browsers and poisoning would be a serious risk.
+   - Users can still teach sites for their own private use; nothing flows back.
+   - Implications:
+     - The swarm needs its own accounts on every site (some paid), which is the real cost of breadth.
+     - Freshness comes from our own canary runs (stop before create), plus an optional anonymous "recipe X failed" signal from users.
+     - Sites needing approval, region, enterprise or phone verification stay out of reach of the swarm; users' private recipes cover those.
 2. **Recipes that stay current:** self-healing. When a step fails, the agent re-explores, finishes the job and saves a new recipe version, with canary checks that stop before the final create. This is the same skill as the sibling idea `api-breakage-fixer` (in `personal/solo-ideas`).
 
 ### Known threats (keep in mind when choosing what to build)
@@ -142,7 +148,7 @@ keygal readkey --prefix … --site … | save <site> | rowclick <siteKeyId> "<te
    - per-site host permissions instead of `<all_urls>`;
    - a per-site "allow agent" approval;
    - Chrome Web Store review;
-   - a public recipe registry.
+   - a signed first-party recipe feed (no crowd submissions).
 
 ## Conventions
 
