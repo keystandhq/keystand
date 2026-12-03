@@ -1,0 +1,65 @@
+{
+  "site": "firecrawl",
+  "envVar": "FIRECRAWL_API_KEY",
+  "startUrl": "https://www.firecrawl.dev/app/api-keys",
+  "keysPage": "https://www.firecrawl.dev/app/api-keys",
+  "steps": [
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create API Key"
+    },
+    {
+      "action": "fill",
+      "selector": "input[placeholder*=\"ame\"]",
+      "value": "{label}"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create",
+      "mints": true
+    },
+    {
+      "action": "readKey",
+      "prefix": "fc-",
+      "selector": null
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Done"
+    }
+  ],
+  "check": {
+    "url": "https://api.firecrawl.dev/v1/team/credit-usage",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "Free (no credits consumed) read of team credit usage. Bogus key curl returned 401."
+  },
+  "revoke": {
+    "rowButton": "Revoke",
+    "nativeConfirm": null,
+    "confirmButton": "Revoke",
+    "note": "UNVERIFIED guess; per-row control label not seen"
+  },
+  "verified": {
+    "level": "docs-only",
+    "at": "2026-12-03T07:00:00.000Z",
+    "notes": "Not logged in (redirected to /signin?redirect=/app/api-keys). Button labels, fill selector, revoke UI and prefix fc- are inferred/guessed, not seen. Check endpoint verified with bogus key only."
+  },
+  "docs": [
+    "https://docs.firecrawl.dev/api-reference/endpoint/credit-usage"
+  ],
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-03T07:00:00.000Z",
+  "loginPatterns": [
+    "/login",
+    "/signin",
+    "/sign-in",
+    "/signup",
+    "/sign-up",
+    "/auth",
+    "accounts.google.com"
+  ]
+}

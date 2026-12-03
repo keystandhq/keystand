@@ -1,0 +1,56 @@
+{
+  "site": "replicate",
+  "envVar": "REPLICATE_API_TOKEN",
+  "startUrl": "https://replicate.com/account/api-tokens",
+  "keysPage": "https://replicate.com/account/api-tokens",
+  "loginPatterns": [
+    "/login",
+    "/signin",
+    "/sign-in",
+    "/signup",
+    "/sign-up",
+    "/auth",
+    "accounts.google.com",
+    "/signin"
+  ],
+  "steps": [
+    {
+      "action": "fill",
+      "selector": "input[name=\"name\"]",
+      "value": "{label}"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create token",
+      "mints": true
+    },
+    {
+      "action": "readKey",
+      "prefix": "r8_",
+      "selector": null
+    }
+  ],
+  "check": {
+    "url": "https://api.replicate.com/v1/account",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "Bogus key curl returned 401. Free read-only."
+  },
+  "revoke": {
+    "rowButton": "Delete",
+    "nativeConfirm": null,
+    "confirmButton": null,
+    "note": "UNVERIFIED guess"
+  },
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-03T06:30:00.000Z",
+  "verified": {
+    "level": "docs-only",
+    "at": "2026-12-03T06:30:00.000Z",
+    "notes": "Not logged in (redirects to /signin, GitHub-only login). Labels, field selector and revoke control are inferred, not seen. Token prefix r8_ from docs/memory. Needs canary once logged in."
+  },
+  "docs": [
+    "https://replicate.com/docs/topics/security/api-tokens"
+  ]
+}

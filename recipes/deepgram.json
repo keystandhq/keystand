@@ -1,0 +1,71 @@
+{
+  "site": "deepgram",
+  "envVar": "DEEPGRAM_API_KEY",
+  "startUrl": "https://console.deepgram.com",
+  "keysPage": "https://console.deepgram.com",
+  "loginPatterns": [
+    "/login",
+    "/signin",
+    "/sign-in",
+    "/signup",
+    "/sign-up",
+    "/auth",
+    "accounts.google.com",
+    "console.deepgram.com/signup"
+  ],
+  "steps": [
+    {
+      "action": "click",
+      "selector": null,
+      "text": "API Keys"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create a New API Key"
+    },
+    {
+      "action": "fill",
+      "selector": "input[name=\"comment\"]",
+      "value": "{label}"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create Key",
+      "mints": true
+    },
+    {
+      "action": "readKey",
+      "prefix": null,
+      "selector": null
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Done"
+    }
+  ],
+  "check": {
+    "url": "https://api.deepgram.com/v1/projects",
+    "header": "Authorization",
+    "value": "Token {key}",
+    "note": "Bogus key curl returned 401. Scoped keys may lack project read access."
+  },
+  "revoke": {
+    "rowButton": "Delete",
+    "nativeConfirm": null,
+    "confirmButton": "Delete",
+    "note": "UNVERIFIED guess"
+  },
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-03T06:30:00.000Z",
+  "verified": {
+    "level": "docs-only",
+    "at": "2026-12-03T06:30:00.000Z",
+    "notes": "Not logged in (console.deepgram.com shows Create an account page). Deepgram keys have no documented prefix (40-char hex), so readKey prefix is null; engine may need a length/pattern fallback. Project/key pages are inferred, start URL is generic."
+  },
+  "docs": [
+    "https://developers.deepgram.com/docs/create-additional-api-keys"
+  ]
+}

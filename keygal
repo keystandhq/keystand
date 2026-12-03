@@ -30,6 +30,7 @@ SITE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 jobs: "queue.Queue[dict]" = queue.Queue()
 results: dict = {}
 events: dict = {}
+_rejected_seen: set = set()
 unacked: dict = {}  # job id -> (job, time handed out)
 ACK_SECONDS = 5
 
@@ -270,6 +271,10 @@ class Handler(BaseHTTPRequestHandler):
         # Websites can't send a custom header cross-origin without a CORS
         # preflight, which we never approve. Only the extension and the CLI get in.
         if self.headers.get("X-KeyGal") != "1":
+            o = self.headers.get("Origin") or "no-origin"
+            if o not in _rejected_seen:  # log each unknown caller once (helps spot stale extensions)
+                _rejected_seen.add(o)
+                sys.stderr.write(f"keygal: refused caller {o} (missing X-KeyGal header; old extension?)\n")
             return False
         origin = self.headers.get("Origin")
         return origin is None or origin.startswith("chrome-extension://")

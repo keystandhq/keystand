@@ -1,0 +1,65 @@
+{
+  "site": "resend",
+  "envVar": "RESEND_API_KEY",
+  "startUrl": "https://resend.com/api-keys",
+  "keysPage": "https://resend.com/api-keys",
+  "steps": [
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create API key"
+    },
+    {
+      "action": "fill",
+      "selector": "input[name=\"name\"]",
+      "value": "{label}"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Add",
+      "mints": true
+    },
+    {
+      "action": "readKey",
+      "prefix": "re_",
+      "selector": null
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Done"
+    }
+  ],
+  "check": {
+    "url": "https://api.resend.com/api-keys",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "Free read-only. Bogus key (even re_-prefixed) returns 400 validation_error 'API key is invalid', NOT 401; treat 400 as invalid. A sending-only key gets 401 restricted_api_key here, which still means the key is valid."
+  },
+  "revoke": {
+    "rowButton": "Delete API key",
+    "nativeConfirm": null,
+    "confirmButton": "Delete",
+    "note": "UNVERIFIED guess; likely a row menu (...) then Delete"
+  },
+  "verified": {
+    "level": "docs-only",
+    "at": "2026-12-03T07:00:00.000Z",
+    "notes": "Not logged in (redirected to /login). Labels/selector guessed from memory of the UI."
+  },
+  "docs": [
+    "https://resend.com/docs/api-reference/api-keys/list-api-keys"
+  ],
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-03T07:00:00.000Z",
+  "loginPatterns": [
+    "/login",
+    "/signin",
+    "/sign-in",
+    "/signup",
+    "/sign-up",
+    "/auth",
+    "accounts.google.com"
+  ]
+}

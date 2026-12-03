@@ -1,0 +1,66 @@
+{
+  "site": "elevenlabs",
+  "envVar": "ELEVENLABS_API_KEY",
+  "startUrl": "https://elevenlabs.io/app/settings/api-keys",
+  "keysPage": "https://elevenlabs.io/app/settings/api-keys",
+  "loginPatterns": [
+    "/login",
+    "/signin",
+    "/sign-in",
+    "/signup",
+    "/sign-up",
+    "/auth",
+    "accounts.google.com",
+    "/app/sign-in"
+  ],
+  "steps": [
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create API Key"
+    },
+    {
+      "action": "fill",
+      "selector": "input[placeholder*=\"ame\"]",
+      "value": "{label}"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create API Key",
+      "mints": true
+    },
+    {
+      "action": "readKey",
+      "prefix": "sk_",
+      "selector": null
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Done"
+    }
+  ],
+  "check": {
+    "url": "https://api.elevenlabs.io/v1/user",
+    "header": "xi-api-key",
+    "value": "{key}",
+    "note": "Bogus key curl returned 401. Header is xi-api-key, not Bearer. Restricted keys may lack user_read and give 401/403 here."
+  },
+  "revoke": {
+    "rowButton": "Delete",
+    "nativeConfirm": null,
+    "confirmButton": "Delete",
+    "note": "UNVERIFIED guess"
+  },
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-03T06:30:00.000Z",
+  "verified": {
+    "level": "docs-only",
+    "at": "2026-12-03T06:30:00.000Z",
+    "notes": "Not logged in (sign-in page offers Google/Apple/SSO/email). Page redirects to /app/developers/api-keys after login, so keysPage may need updating. Labels and selector inferred, not seen."
+  },
+  "docs": [
+    "https://elevenlabs.io/docs/api-reference/authentication"
+  ]
+}

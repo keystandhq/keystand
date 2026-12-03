@@ -1,0 +1,65 @@
+{
+  "site": "huggingface",
+  "envVar": "HF_TOKEN",
+  "startUrl": "https://huggingface.co/settings/tokens",
+  "keysPage": "https://huggingface.co/settings/tokens",
+  "loginPatterns": [
+    "/login",
+    "/signin",
+    "/sign-in",
+    "/signup",
+    "/sign-up",
+    "/auth",
+    "accounts.google.com"
+  ],
+  "steps": [
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create new token"
+    },
+    {
+      "action": "fill",
+      "selector": "input[name=\"displayName\"]",
+      "value": "{label}"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create token",
+      "mints": true
+    },
+    {
+      "action": "readKey",
+      "prefix": "hf_",
+      "selector": null
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Done"
+    }
+  ],
+  "check": {
+    "url": "https://huggingface.co/api/whoami-v2",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "bogus key returned 401 via curl"
+  },
+  "revoke": {
+    "rowButton": "Manage",
+    "nativeConfirm": null,
+    "confirmButton": null,
+    "note": "UNVERIFIED: row has a Manage menu with Delete/Invalidate and refresh; labels inferred from memory"
+  },
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-03T07:00:00Z",
+  "verified": {
+    "level": "docs-only",
+    "at": "2026-12-03T07:00:00Z",
+    "notes": "Browser not logged in (redirects to /login?next=...). Labels, token-type selection (default may need Fine-grained/Read/Write choice), and displayName selector are inferred from memory, not seen. Fine-grained tokens may need permissions ticked before Create token is enabled."
+  },
+  "docs": [
+    "https://huggingface.co/docs/hub/security-tokens"
+  ]
+}

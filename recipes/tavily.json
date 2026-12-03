@@ -1,0 +1,65 @@
+{
+  "site": "tavily",
+  "envVar": "TAVILY_API_KEY",
+  "startUrl": "https://app.tavily.com/home",
+  "keysPage": "https://app.tavily.com/home",
+  "steps": [
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create API Key"
+    },
+    {
+      "action": "fill",
+      "selector": "input[placeholder*=\"ame\"]",
+      "value": "{label}"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create",
+      "mints": true
+    },
+    {
+      "action": "readKey",
+      "prefix": "tvly-",
+      "selector": null
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Close"
+    }
+  ],
+  "check": {
+    "url": "https://api.tavily.com/usage",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "Free usage-stats endpoint (no credits). Bogus key returned 401."
+  },
+  "revoke": {
+    "rowButton": "Delete",
+    "nativeConfirm": null,
+    "confirmButton": "Delete",
+    "note": "UNVERIFIED guess; Tavily keys live on the dashboard home page"
+  },
+  "verified": {
+    "level": "docs-only",
+    "at": "2026-12-03T07:00:00.000Z",
+    "notes": "Not logged in (redirected to auth.tavily.com). Keys list is on /home, no separate keys URL. Labels guessed; prefix tvly- from docs knowledge."
+  },
+  "docs": [
+    "https://docs.tavily.com/documentation/api-reference/endpoint/usage"
+  ],
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-03T07:00:00.000Z",
+  "loginPatterns": [
+    "/login",
+    "/signin",
+    "/sign-in",
+    "/signup",
+    "/sign-up",
+    "/auth",
+    "accounts.google.com"
+  ]
+}
