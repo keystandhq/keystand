@@ -29,7 +29,8 @@
     {
       "action": "click",
       "selector": null,
-      "text": "Generate Key"
+      "text": "Generate Key",
+      "mints": true
     },
     {
       "action": "readKey",

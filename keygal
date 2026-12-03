@@ -137,7 +137,7 @@ def ensure_gitignored(env: Path):
     return f"added {env.name} to {gi}"
 
 
-def record_key(site, key, *, label=None, account=None, prefix="", source="extension") -> dict:
+def record_key(site, key, *, label=None, account=None, profile=None, prefix="", source="extension") -> dict:
     """Add a key to the ledger + Keychain (or return the existing entry)."""
     import datetime
     sha = key_sha(key)
@@ -149,6 +149,7 @@ def record_key(site, key, *, label=None, account=None, prefix="", source="extens
         e = {
             "id": sha[:12], "site": site, "status": "active",
             "label": label, "account": account,
+            "profile": profile,  # Chrome profile's Google account (not necessarily the site account)
             "hint": key_hint(key, prefix), "sha256": sha,
             "createdAt": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
             "source": source,
@@ -329,7 +330,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(403, {"error": "CLI only"})
             b = self._body()
             cmd, site, env, args = b.get("cmd", "get"), b.get("site", ""), b.get("env", ""), b.get("args") or {}
-            if cmd in ("get", "save") and not SITE_RE.match(site):
+            if cmd == "canary":
+                r0 = find_recipe(site) if SITE_RE.match(site) else None
+                if not r0:
+                    return self._send(404, {"error": f"no recipe for {site}"})
+                args["recipe"] = r0
+            if cmd in ("get", "save", "canary") and not SITE_RE.match(site):
                 return self._send(400, {"error": "bad site name"})
             if cmd in ("get", "readkey") and not env:
                 return self._send(400, {"error": "--env is required"})
@@ -420,7 +426,7 @@ class Handler(BaseHTTPRequestHandler):
             if r.get("key"):  # keys go to Keychain + .env only, never back to the caller
                 prefix = next((s.get("prefix", "") for s in (recipe or {}).get("steps", []) if s.get("action") == "readKey"), "") or args.get("prefix", "")
                 entry = record_key(site or "unknown", r["key"], label=args.get("label") or b.get("label"),
-                                   account=r.get("account"), prefix=prefix)
+                                   account=r.get("account"), profile=r.get("profile"), prefix=prefix)
                 new_rows = [x for x in (r.get("newRows") or []) if mask_fits(x["display"], r["key"])]
                 if r.get("sawBefore") and len(new_rows) == 1:
                     update_entry(entry["id"], siteRecord=site_record(new_rows[0], "diff-at-creation", "certain"))
@@ -456,6 +462,11 @@ def main():
     g.add_argument("--var")
     g.add_argument("--new", action="store_true", help="mint a new key even if a working one exists")
     sub.add_parser("recipes")
+    st = sub.add_parser("sites", help="sites KeyGal knows (recipes)")
+    stsub = st.add_subparsers(dest="sites_cmd")
+    stt = stsub.add_parser("test", help="canary: replay up to (not including) key creation, then back out")
+    stt.add_argument("site", nargs="?")
+    stt.add_argument("--all", action="store_true")
     sub.add_parser("list", help="show the ledger")
     rv = sub.add_parser("revoke", help="revoke a ledger key on its website (only if we're sure which row it is)")
     rv.add_argument("id")
@@ -522,7 +533,7 @@ def main():
         if not entries:
             print("(ledger empty)")
         for e in entries:
-            print(f"{e['id']}  {e['site']:<10} {e['status']:<8} {e['hint']:<28} {e.get('label') or '-':<32} {e.get('account') or '-'}  {e['createdAt']}")
+            print(f"{e['id']}  {e['site']:<10} {e['status']:<8} {e['hint']:<28} {e.get('label') or '-':<32} {e.get('account') or '-'}{'  [chrome: ' + e['profile'] + ']' if e.get('profile') and e.get('profile') != e.get('account') else ''}  {e['createdAt']}")
     elif a.cmd == "import":
         env = Path(a.env).resolve()
         vals = [l.split("=", 1)[1].strip().strip("'\"") for l in env.read_text().splitlines()
@@ -536,6 +547,25 @@ def main():
         if not e:
             sys.exit("keygal: no such id")
         print("\n".join(find_uses(e["sha256"], a.roots)) or "(not found in any .env under those folders)")
+    elif a.cmd == "sites" and a.sites_cmd == "test":
+        _, names = call("GET", "/recipes")
+        targets = names if a.all else [a.site]
+        if not targets or targets == [None]:
+            sys.exit("keygal: give a site or --all")
+        worst = 0
+        for site in targets:
+            code, r = call("POST", "/request", {"cmd": "canary", "site": site})
+            if code != 200:
+                print(f"✗ {site}: {(r or {}).get('error', code)}"); worst = max(worst, 5); continue
+            d = r["data"]
+            mark = {"ok": "✓", "needs-login": "⚠", "broken": "✗"}[d["status"]]
+            print(f"{mark} {site}: {d['status']}" + (f" at {d.get('at')}" if d.get("at") else "") + (f" (step {d['failedAt']})" if "failedAt" in d else "") + (f"; {d.get('reason')}" if d.get("reason") else ""))
+            for st_ in d.get("steps", []):
+                print(f"    {'ok ' if st_['ok'] else 'FAIL'} {st_['i']}: {st_['action']} {st_.get('text') or ''}" + ("  [mint step: found, not clicked]" if st_.get("mints") else ""))
+            if "keyRows" in d:
+                print(f"    keys page: {d['keyRows']} key rows readable; cleanup: {d.get('cleanup')}")
+            worst = max(worst, {"ok": 0, "needs-login": 2, "broken": 5}[d["status"]])
+        sys.exit(worst)
     elif a.cmd == "recipes":
         _, r = call("GET", "/recipes")
         print("\n".join(r) or "(none)")

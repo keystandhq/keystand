@@ -18,6 +18,15 @@ async function getRecipe(site) {
   return local[site] || null;
 }
 
+// Which Google account is this Chrome profile signed in as? ("" if not signed in to Chrome.)
+// This is the *profile*, not the website account; the ledger keeps them separate.
+async function profileEmail() {
+  try {
+    const info = await chrome.identity.getProfileUserInfo({ accountStatus: "ANY" });
+    return info.email || null;
+  } catch (_) { return null; }
+}
+
 // Runs in the page: which account is this? (first email shown on the page)
 function pageAccount() {
   const m = document.body.innerText.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/);
@@ -223,6 +232,7 @@ function doStep(step) {
     }
   }
   if (!el || !visible(el)) return { ok: false };
+  if (step.dryRun) return { ok: true, found: (el.innerText || el.value || "").trim().slice(0, 40) }; // canary: locate only
   if (step.action === "click") {
     el.scrollIntoView({ block: "center" });
     // Links that open a new tab would leave our work tab behind: open them here instead.
@@ -370,12 +380,12 @@ async function handleJob(job) {
     case "get": {
       const recipe = await getRecipe(job.site || a.site);
       const { key, account, newRows, sawBefore } = await runRecipe(job.site || a.site, { label: a.label });
-      return { key, account, newRows, sawBefore, envVar: recipe && recipe.envVar };
+      return { key, account, profile: await profileEmail(), newRows, sawBefore, envVar: recipe && recipe.envVar };
     }
     case "info": {
       const tabs = await chrome.tabs.query({});
       const hosts = [...new Set(tabs.map((t) => { try { return new URL(t.url).hostname; } catch (_) { return null; } }).filter(Boolean))];
-      return { data: { extensionId: chrome.runtime.id, userAgent: navigator.userAgent, tabCount: tabs.length, openSites: hosts } };
+      return { data: { extensionId: chrome.runtime.id, profile: await profileEmail(), userAgent: navigator.userAgent, tabCount: tabs.length, openSites: hosts } };
     }
     case "open": {
       const t = await workTab();
@@ -432,6 +442,50 @@ async function handleJob(job) {
       }, 10000);
       return { data: { revoked: !!gone, display: r.display } };
     }
+    case "canary": {
+      // Replay a recipe up to (not including) the step that creates a key, then back out.
+      // Proves every step still works without minting anything.
+      const recipe = a.recipe;
+      const t = await workTab();
+      const report = { site: recipe.site, steps: [], status: "ok" };
+      await chrome.tabs.update(t.id, { url: recipe.startUrl, active: true });
+      await sleep(400);
+      let tab = await waitLoaded(t.id);
+      if (onLoginPage(tab.url, recipe)) return { data: { ...report, status: "needs-login", at: tab.url } };
+      const mintAt = recipe.steps.findIndex((s) => s.mints);
+      if (mintAt < 0) return { data: { ...report, status: "broken", reason: "recipe has no step marked mints:true" } };
+      for (let i = 0; i <= mintAt; i++) {
+        let step = recipe.steps[i];
+        if (step.value) step = { ...step, value: step.value.replace("{label}", "keygal-canary") };
+        if (step.action === "goto") {
+          await chrome.tabs.update(t.id, { url: step.url });
+          await sleep(300);
+          await waitLoaded(t.id);
+          report.steps.push({ i, action: "goto", ok: true });
+          continue;
+        }
+        const dry = i === mintAt;
+        const r = await retry(() => inPage(t.id, doStep, { ...step, dryRun: dry }), 10000);
+        report.steps.push({ i, action: step.action, text: step.text || step.selector, ok: !!r, ...(dry ? { mints: true, clicked: false } : {}) });
+        if (!r) { report.status = "broken"; report.failedAt = i; break; }
+        if (!dry) {
+          await sleep(700);
+          tab = await waitLoaded(t.id);
+          if (onLoginPage(tab.url, recipe)) { report.status = "needs-login"; report.at = tab.url; break; }
+        }
+      }
+      // Back out of any open dialog without creating anything.
+      const cancel = await inPage(t.id, doStep, { action: "click", text: "Cancel" }).catch(() => null);
+      report.cleanup = cancel && cancel.ok ? "clicked Cancel" : "left page";
+      if (recipe.keysPage) {
+        await chrome.tabs.update(t.id, { url: recipe.keysPage });
+        await sleep(400);
+        await waitLoaded(t.id);
+        const rows = await retry(async () => { const r = await inPage(t.id, listKeyRows); return r && r.length ? { ok: true, r } : null; }, 6000);
+        report.keyRows = rows ? rows.r.length : 0;
+      }
+      return { data: report };
+    }
     case "rows": {
       const t = await workTab();
       if (a.url) {
@@ -467,7 +521,7 @@ async function handleJob(job) {
       const d = await drive();
       d.steps.push(step);
       await set("drive", d);
-      return { key, account };
+      return { key, account, profile: await profileEmail() };
     }
     case "save": {
       const d = await drive();
