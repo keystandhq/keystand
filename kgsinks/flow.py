@@ -223,6 +223,7 @@ class Flow:
             r = mint(label)
         except MintFailed as x:
             self._drop_or_flag(row["id"], x.maybe_minted)
+            x.row_id = row["id"]   # a "finish by hand" paste replaces this row
             raise
         except BaseException:
             self._drop_or_flag(row["id"], True)

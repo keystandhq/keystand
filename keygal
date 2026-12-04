@@ -119,6 +119,11 @@ results: dict = {}
 events: dict = {}
 _rejected_seen: set = set()
 unacked: dict = {}  # job id -> (job, time handed out)
+# "Finish by hand": token -> where a key from a failed-after-mint `get` should go (memory only, single
+# use, MANUAL_SECONDS). Holds the delivery context (env path, --to, cwd, forwarded auth env), never a key.
+manual_slots: dict = {}
+manual_lock = threading.Lock()
+MANUAL_SECONDS = 30 * 60
 ACK_SECONDS = 5
 
 
@@ -1135,6 +1140,38 @@ def check_key(recipe, key: str):
         return None
 
 
+def validate_key(key, prefix=""):
+    """(key, None) if a pasted string looks like this site's key, else (None, reason). Same rules as
+    validateKey() in extension/engine.js. The reason never contains the value."""
+    k = key.strip() if isinstance(key, str) else ""
+    if not k:
+        return None, "empty"
+    if len(k) > 1024 or re.search(r"\s", k):
+        return None, "not a single key (spaces or too long)"
+    if prefix and not k.startswith(prefix):
+        return None, f"should start with {prefix}"
+    if not KEY_RE.fullmatch(k):
+        return None, "doesn't look like an API key"
+    return k, None
+
+
+def manual_slot(token, pop=False):
+    import time
+    with manual_lock:
+        for t in [t for t, v in manual_slots.items() if v["expires"] < time.time()]:
+            manual_slots.pop(t, None)
+        return manual_slots.pop(token, None) if pop else manual_slots.get(token)
+
+
+def finish_by_hand(site, recipe) -> str:
+    url = (recipe or {}).get("keysPage") or (recipe or {}).get("startUrl")
+    pre = recipe_prefix(recipe)
+    return ("Finish by hand in the KeyGal popup (Chrome toolbar): the run stopped at or after the create click, so a key may "
+            f"already exist on {site}. " + (f"Open {url}, " if url else "Open the site's keys page, ") +
+            "copy the new key (or make one) and paste it into the popup" + (f" (it starts with {pre})" if pre else "") +
+            ". KeyGal checks it and stores it like any other key.")
+
+
 def recipe_prefix(recipe) -> str:
     return next((s.get("prefix", "") for s in (recipe or {}).get("steps", []) if s.get("action") == "readKey"), "")
 
@@ -1232,6 +1269,53 @@ class Handler(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         return json.loads(self.rfile.read(n) or b"{}")
 
+    def _manual(self):
+        """Finish by hand: a key the human pasted into the popup after a run failed at/after the mint.
+        Extension only (the CLI never carries a key). Validated like an automated key, then delivered
+        by the same path: with a token, exactly where the failed `keygal get` would have put it; without
+        one (a popup run), recovery store + ledger, so the next `keygal get` reuses it."""
+        if not (self.headers.get("Origin") or "").startswith("chrome-extension://"):
+            return self._send(403, {"error": "the KeyGal popup only"})
+        try:
+            b = self._body()
+        except ValueError:
+            return self._send(400, {"error": "not JSON"})
+        site, token = b.get("site"), b.get("token")
+        if not isinstance(site, str) or not SITE_RE.match(site):
+            return self._send(400, {"error": "bad site name"})
+        slot = manual_slot(token) if isinstance(token, str) and token else None
+        if token and (not slot or slot["site"] != site):
+            return self._send(410, {"error": "This paste box has expired. Run `keygal get` again."})
+        recipe = slot["recipe"] if slot else resolve_recipe(site)[0]
+        key, why = validate_key(b.get("key"), recipe_prefix(recipe))
+        if not key:
+            return self._send(400, {"error": f"That doesn't look right: {why}."})
+        if check_key(recipe, key) is False:
+            return self._send(400, {"error": f"{site} says this key doesn't work. Copy it again (or make a new one)."})
+        secret = Secret(key)
+        try:
+            if slot:
+                if not manual_slot(token, pop=True):
+                    return self._send(410, {"error": "Already used."})
+                fl = flow(slot["fwd"])
+                proj = sinkflow.Project.at(fl.cfg, start=slot["cwd"], env_file=Path(slot["env"]) if slot["env"] else None)
+                pl = fl.plan(site, slot["to"], proj)
+                res = fl.record_new(site, secret, pl, proj, slot["var"], row_id=slot["row_id"], label=slot["label"],
+                                    prefix=recipe_prefix(recipe), source="manual")
+            else:
+                var = (recipe or {}).get("envVar")
+                var = var if envvar_ok(var) else f"{site.upper().replace('-', '_')}_API_KEY"
+                res = flow().import_key(site, secret, var=var, prefix=recipe_prefix(recipe), source="manual")
+        except (sinkconfig.ConfigError, InvalidIdent, SinkError) as x:
+            return self._send(400, {"error": str(x)})
+        where = ", ".join(d.get("to") or d.get("sink") for d in res.get("delivered") or []) or "nowhere yet"
+        summary = f"saved as {res.get('key_id')} ({res.get('hint')}) -> {where}"
+        if res.get("pending"):
+            summary += f"; pending: {', '.join(p['sink'] for p in res['pending'])} (run keygal sync)"
+        if res.get("human"):
+            summary += f". {res['human']['action']}"
+        return self._send(200, {"ok": res["status"] in ("ok", "partial"), "summary": summary, "result": res})
+
     def do_GET(self):
         if not self._ok_caller():
             return self._send(403, {"error": "forbidden"})
@@ -1280,6 +1364,8 @@ class Handler(BaseHTTPRequestHandler):
                 results[b["id"]] = b
                 events[b["id"]].set()
             return self._send(200, {"ok": True})
+        if self.path == "/manual":
+            return self._manual()
         m = re.match(r"^/recipes/([^/]+)$", self.path)
         if m and SITE_RE.match(m.group(1)):
             try:
@@ -1410,11 +1496,16 @@ class Handler(BaseHTTPRequestHandler):
                 seen = {}
                 mint_at = next((i for i, s_ in enumerate((recipe or {}).get("steps", [])) if s_.get("mints")), None)
 
+                import secrets as _secrets
+                token = _secrets.token_hex(16)
+
                 def mint(label):
                     jid = uuid.uuid4().hex
                     events[jid] = threading.Event()
+                    man = {"token": token, "url": (recipe or {}).get("keysPage") or (recipe or {}).get("startUrl"),
+                           "prefix": recipe_prefix(recipe)}
                     jobs.put({"id": jid, "profile": target, "cmd": "get", "site": site,
-                              "args": {**args, "site": site, "label": label}, "minEngine": recipe_min_engine(recipe)})
+                              "args": {**args, "site": site, "label": label, "manual": man}, "minEngine": recipe_min_engine(recipe)})
                     if not events[jid].wait(timeout=360):
                         events.pop(jid, None)
                         raise sinkflow.MintFailed(504, {"error": "The extension didn't answer. Is Chrome open with KeyGal installed?"},
@@ -1424,9 +1515,17 @@ class Handler(BaseHTTPRequestHandler):
                     if r.get("error"):
                         step = (r.get("errorInfo") or {}).get("step")
                         before = isinstance(step, int) and mint_at is not None and step < mint_at
-                        raise sinkflow.MintFailed(502, {"error": r["error"], "errorInfo": r.get("errorInfo"), "recipeMeta": meta,
-                                                        "hints": failure_hints(site, meta, r.get("errorInfo"), recipe) if meta else []},
-                                                  maybe_minted=not before)
+                        after = isinstance(step, int) and mint_at is not None and step >= mint_at
+                        body_ = {"error": r["error"], "errorInfo": r.get("errorInfo"), "recipeMeta": meta,
+                                 "hints": failure_hints(site, meta, r.get("errorInfo"), recipe) if meta else []}
+                        if after:  # the extension offers a paste box; remember where the key should go
+                            import time
+                            with manual_lock:
+                                manual_slots[token] = {"site": site, "var": var, "env": env, "to": b.get("to") or None,
+                                                       "cwd": cwd, "fwd": fwd, "label": label, "recipe": recipe,
+                                                       "row_id": None, "expires": time.time() + MANUAL_SECONDS}
+                            body_["manual"] = True
+                        raise sinkflow.MintFailed(502, body_, maybe_minted=not before)
                     seen.update(r)
                     return r
                 try:
@@ -1434,6 +1533,15 @@ class Handler(BaseHTTPRequestHandler):
                                  recipe=recipe, check=check_key, mint=mint, label=label, prefix=recipe_prefix(recipe),
                                  start=cwd)
                 except sinkflow.MintFailed as x:
+                    if x.body.get("manual") and manual_slot(token):
+                        with manual_lock:
+                            manual_slots[token]["row_id"] = getattr(x, "row_id", None)
+                        res = sinkflow.result("needs_human", action="manual", site=site, var=var,
+                                              human=sinkflow.human(finish_by_hand(site, recipe), f"keygal get {site}"),
+                                              notes=x.body.get("hints") or [])
+                        res["error"] = x.body.get("error")
+                        return self._send(200, {"ok": False, "result": res, "errorInfo": x.body.get("errorInfo"),
+                                                "recipeMeta": meta})
                     return self._send(x.code, x.body)
                 except (InvalidIdent, SinkError) as x:
                     return self._send(400, {"error": str(x)})
@@ -1699,7 +1807,12 @@ def cmd_get(a) -> int:
             f"keygal get {a.site}")), a.json)
     r = r or {}
     if code == 200 and r.get("result"):
-        return emit(r["result"], a.json)
+        res = r["result"]
+        if res.get("action") == "manual" and (r.get("recipeMeta") or {}).get("source") in ("feed", "bundled", "dev"):
+            res["report"] = report_url(a.site, r["recipeMeta"], r.get("errorInfo"))
+            if not a.json:
+                print(f"keygal: if the site changed, report it (no personal data is included):\n  {res['report']}", file=sys.stderr)
+        return emit(res, a.json)
     res = sinkflow.result("error", site=a.site, error=str(r.get("error", code)))
     if code in (409, 504):
         res = sinkflow.result("needs_human", site=a.site, human=sinkflow.human(str(r.get("error", code)), f"keygal get {a.site}"))

@@ -89,7 +89,7 @@ class EngineGateTest(unittest.TestCase):
                 code, job = s.call("GET", "/next", headers={"X-KeyGal-Profile": prof, "X-KeyGal-Engine": "2"}, timeout=30)
                 seen["job"] = job
                 s.call("POST", "/ack", {"id": job["id"]})
-                s.call("POST", "/result", {"id": job["id"], "error": "Couldn't click", "errorInfo": {"kind": "step-failed", "step": 2, "action": "click"}})
+                s.call("POST", "/result", {"id": job["id"], "error": "Couldn't click", "errorInfo": {"kind": "step-failed", "step": 1, "action": "fill"}})
             th = threading.Thread(target=worker)
             th.start()
             import time
@@ -98,7 +98,7 @@ class EngineGateTest(unittest.TestCase):
             code, body = s.call("POST", "/request", {"cmd": "get", "site": "example", "env": str(self.home / ".env"), "new": True}, timeout=30)
             th.join(5)
         self.assertEqual(code, 502)
-        self.assertEqual(body["errorInfo"], {"kind": "step-failed", "step": 2, "action": "click"})
+        self.assertEqual(body["errorInfo"], {"kind": "step-failed", "step": 1, "action": "fill"})
         self.assertEqual(body["recipeMeta"]["source"], "user")
         job = seen["job"]
         self.assertEqual(job["args"]["recipe"]["site"], "example")
@@ -178,6 +178,119 @@ class GetThroughHelperTest(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual(out["result"]["status"], "error")
         self.assertEqual(kg.jobs.items, [])
+
+
+class ManualFinishTest(unittest.TestCase):
+    """A run that fails at/after the mint click: `get` answers needs_human (exit 2) with a paste-box
+    token; the key pasted in the popup goes through /manual into the same delivery path."""
+
+    KEY = "ex_" + "fake0" * 8
+
+    def setUp(self):
+        from kgsinks import config as C
+        self.home = fresh_home()
+        reset_state()
+        install_user_recipe()
+        self._rec, self._check = C.platform_recovery, kg.check_key
+        C.platform_recovery = lambda: "keychain"
+        self.check_result = None
+        kg.check_key = lambda recipe, key: self.check_result   # never a real network call
+        kg.manual_slots.clear()
+
+    def tearDown(self):
+        from kgsinks import config as C
+        C.platform_recovery, kg.check_key = self._rec, self._check
+
+    def failed_get(self, s, step=3, kind="no-key"):
+        import threading
+        import time
+        prof, seen = "a@example.com", {}
+
+        def worker():
+            code, job = s.call("GET", "/next", headers={"X-KeyGal-Profile": prof, "X-KeyGal-Engine": "3"}, timeout=30)
+            seen["job"] = job
+            s.call("POST", "/ack", {"id": job["id"]})
+            s.call("POST", "/result", {"id": job["id"], "error": "Flow ran but no key appeared",
+                                       "errorInfo": {"kind": kind, "step": step, "action": "readKey"}})
+        th = threading.Thread(target=worker)
+        th.start()
+        while prof not in kg.workers:
+            time.sleep(0.02)
+        code, out = s.call("POST", "/request", {"cmd": "get", "site": "example", "env": str(self.home / ".env"),
+                                               "new": True, "cwd": str(self.home)}, timeout=30)
+        th.join(5)
+        return code, out, seen["job"]
+
+    def paste(self, s, key, token, origin="chrome-extension://abc"):
+        return s.call("POST", "/manual", {"site": "example", "token": token, "key": key},
+                      headers={"Origin": origin} if origin else None)
+
+    def test_finish_by_hand_end_to_end(self):
+        with Server() as s:
+            code, out, job = self.failed_get(s)
+            self.assertEqual(code, 200, out)
+            res = out["result"]
+            self.assertEqual((res["status"], res["action"], res["exit"]), ("needs_human", "manual", 2))
+            self.assertIn("KeyGal popup", res["human"]["action"])
+            self.assertIn("https://app.example.com/keys", res["human"]["action"])
+            token = job["args"]["manual"]["token"]
+            self.assertEqual(job["args"]["manual"]["prefix"], "ex_")
+            self.assertEqual([e["status"] for e in json.loads(kg.LEDGER.read_text())], ["pending"])
+            self.assertEqual(self.paste(s, self.KEY, token, origin=None)[0], 403)        # CLI can't
+            self.assertEqual(self.paste(s, self.KEY, token, origin="https://evil.test")[0], 403)
+            code, body = self.paste(s, "sk-" + "fake0" * 8, token)
+            self.assertEqual(code, 400)
+            self.assertIn("start with ex_", body["error"])
+            self.assertEqual(self.paste(s, self.KEY, "0" * 32)[0], 410)
+            self.check_result = False
+            code, body = self.paste(s, self.KEY, token)
+            self.assertEqual(code, 400)
+            self.assertIn("doesn't work", body["error"])
+            self.check_result = None
+            code, body = self.paste(s, self.KEY, token)
+            self.assertEqual(code, 200, body)
+            self.assertNotIn(self.KEY, json.dumps(body))
+            self.assertIn("Keychain", body["summary"])
+            self.assertEqual(self.paste(s, self.KEY, token)[0], 410)                  # single use
+        self.assertIn(self.KEY, (self.home / ".env").read_text())
+        led = json.loads(kg.LEDGER.read_text())
+        self.assertEqual([(e["status"], e["source"]) for e in led], [("active", "manual")])
+        self.assertNotIn(self.KEY, kg.LEDGER.read_text())
+
+    def test_failure_before_the_mint_offers_no_paste_box(self):
+        with Server() as s:
+            code, out, job = self.failed_get(s, step=1, kind="step-failed")
+        self.assertEqual(code, 502)
+        self.assertNotIn("manual", out)
+        self.assertEqual(kg.manual_slots, {})
+
+    def test_popup_run_paste_goes_to_recovery_and_ledger(self):
+        with Server() as s:
+            code, body = self.paste(s, self.KEY, None)
+        self.assertEqual(code, 200, body)
+        e = json.loads(kg.LEDGER.read_text())[0]
+        self.assertEqual((e["site"], e["source"], [p["sink"] for p in e["pointers"]]), ("example", "manual", ["keychain"]))
+        self.assertFalse((self.home / ".env").exists())
+
+    def test_cli_exit_2_and_message(self):
+        import contextlib
+        import io
+        res = kg.sinkflow.result("needs_human", action="manual", site="example",
+                                 human=kg.sinkflow.human(kg.finish_by_hand("example", install_user_recipe()), "keygal get example"))
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(kg.emit(res, False), 2)
+        self.assertIn("Finish by hand in the KeyGal popup", err.getvalue())
+        self.assertIn("starts with ex_", err.getvalue())
+
+    def test_validate_key_matches_the_extension_rules(self):
+        dotted = ("feedface0" * 4)[:32] + "." + "fake0" * 5
+        self.assertEqual(kg.validate_key(f" {self.KEY}\n", "ex_"), (self.KEY, None))
+        self.assertEqual(kg.validate_key(dotted, "")[0], dotted)
+        for bad in ("", "short1", f"{self.KEY} {self.KEY}", "not a key"):
+            k, why = kg.validate_key(bad, "")
+            self.assertIsNone(k)
+            self.assertNotIn("fake0", why)
 
 
 class CheckKeyTest(unittest.TestCase):
