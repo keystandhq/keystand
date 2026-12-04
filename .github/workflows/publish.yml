@@ -8,7 +8,7 @@ name: publish recipes
 #   KEYGAL_RECIPES_DEPLOY_KEY  private SSH deploy key with write access to keygal-recipes
 on:
   push:
-    branches: [master]
+    branches: [main]
     paths: ["recipes/**"]
   workflow_dispatch:
 
