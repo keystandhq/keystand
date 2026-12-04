@@ -87,15 +87,19 @@ recipes/ ──CI: lint → bundle → sign (Ed25519)──▶ indraneelk.github
 
 ```
 keygal serve                         # run the helper (keep running)
-keygal get <site> [--new] [--env .env] [--var NAME] [--to env,op:vault=Work] [--json]
+keygal get <site> [--new] [--env .env] [--var NAME] [--to env,op:vault=Work] [--json] [--perm p1,p2] [--scope k=v]
                                      # reuse (ledger pointers) -> adopt (KeyGal items in read-capable sinks) -> mint
+                                     # --perm/--scope: only keys recorded with them (kgsinks/perms.py)
+keygal perms <key_id|site> [--set p1,p2] [--add p] [--rm p] [--scope k=v] [--unscope k] [--json]
+                                     # show/record a key's perms and scope (not checked with the site)
 keygal init [path] [--yes] [--json]  # scan a repo -> keys needed, vault, run command; writes .keygal.json on y/--yes
 keygal up [--dry-run] [--json] [--new]   # get every site in .keygal.json: reuse pass, one readiness gate, then mints
 keygal sinks [--json]                # every sink: installed / ready / mode, one next action per line
 keygal doctor [--json]               # helper, extension, config, recovery store, sinks, pending work
 keygal sync [<id>] [--json]          # retry failed deliveries/deletions (run inside the project for .env)
 keygal where <id> [--json] [--scan]  # pointers for a key (no values); --scan also hashes .env files
-keygal list [--check] [--json] | import   # ledger (destinations, pending, expiry, last check); import = recovery store + ledger
+keygal list [--check] [--json] [--perm p] [--scope k=v] | import [--perm] [--scope]
+                                     # ledger (destinations, pending, expiry, last check, perms); import = recovery store + ledger
 keygal check [<id>] [--json]         # validity via the recipe's check endpoint -> ledger validity/checkedAt
 keygal get|revoke … --dry-run        # keygal.dryrun/1: recipe, profile routing, sinks, ledger; no job, nothing done
 keygal skill-md                      # print skills/keygal/SKILL.md
@@ -127,7 +131,7 @@ keygal readkey --prefix … --site … | save <site> | rowclick <siteKeyId> "<te
   - `pick: "first"|"last"|0-50` chooses among the best matches by position (lint warns without a `note` saying what it picks).
   - `expect: "<selector>"`: re-click (bounded backoff) until it appears. A `mints` click is re-clicked only if the page fingerprint (URL, node count, text length, open dialogs) **and** the request counter are unchanged; otherwise `expect-missing` → finish by hand.
   - `readKey.from: "response"` needs `urlPrefix` (https, with a path, on `domains`); falls back to the DOM read.
-- Optional: `envAliases` (≤ 8 other names apps use for this key, e.g. `COHERE_API_KEY`; `keygal init` maps them; unique across the library like `envVar`), `keysPage`, `loginPatterns`, `loginCookie` (name; presence only), `reauthPatterns` (≤ 10 URL parts or page text), `expiry {days}`, `check {url, header, value, method?, body?}` (a free validity endpoint, on `domains`), `revoke {rowButton, menuItem?, confirmButton?, nativeConfirm?}`, `account ({page} | {url, field})`, and free text `note`/`docs` (stripped from the feed).
+- Optional: `perms` (list of permission strings the keys this recipe creates get, e.g. `["r2:read"]`; recorded on minted keys with `permsSource: "recipe"`; a hint, never verified; `get --perm` refuses to mint when they don't cover the request), `envAliases` (≤ 8 other names apps use for this key, e.g. `COHERE_API_KEY`; `keygal init` maps them; unique across the library like `envVar`), `keysPage`, `loginPatterns`, `loginCookie` (name; presence only), `reauthPatterns` (≤ 10 URL parts or page text), `expiry {days}`, `check {url, header, value, method?, body?}` (a free validity endpoint, on `domains`), `revoke {rowButton, menuItem?, confirmButton?, nativeConfirm?}`, `account ({page} | {url, field})`, and free text `note`/`docs` (stripped from the feed).
 - Lint also rejects unknown fields/actions, recorder leftovers (`url`, `via`), delete/revoke-style wording outside `revoke` (every alternative and every `textRe`), and emails, keys, UUIDs or 8+ digit runs anywhere (UUIDs are fine in `docs` URLs). It warns on "no expiration" / "no limit" choices.
 - Key pattern (engine, recorder, scrubbers, lint): 24+ of `[A-Za-z0-9_-]` with a letter and a digit; a `.` may sit inside when 8+ key characters follow it (z.ai `{32hex}.{secret}`).
 - `POST /recipes/<site>` (popup Learn, drive `save`) tidies then lints and **rejects** failures; your own recipes in `~/.keygal/recipes` that fail lint are **refused** too (stderr says why once per file version).
@@ -225,7 +229,16 @@ Experimental sinks only work when listed in the global config. Write-only sinks 
 
 Per-project `.keygal.json` (safe to commit): `{"sinks": [...], "sites": {"<site>": {"sinks": [...]}}, "sink_options": {"op": {"vault": "Dev"}}, "strict": true, "env_file": ".env.local"}`. It may only choose sinks the global config enables (listed anywhere in it, or the built-in default) and set options marked project-safe; it can never define sinks, endpoints, binaries, env forwarding or argv secrets. `strict` makes not-ready sinks fatal even on reuse. **No `KEYGAL_*` env var selects or redirects a sink.**
 
-Project `sites.<site>` entries may hold only `sinks` and `var` (the name the app reads, when it isn't the recipe's `envVar`); `kgsinks.config.check_project` enforces the shape.
+Project `sites.<site>` entries may hold only `sinks`, `var` (the name the app reads, when it isn't the recipe's `envVar`), and `perms`/`scope` (what `keygal up` asks for; same allowlist as the ledger); `kgsinks.config.check_project` enforces the shape.
+
+### Permissions and scope (kgsinks/perms.py)
+
+- Ledger entries may carry `perms` (sorted list), `scope` (dict), `permsSource` (`recipe|user|import|site`) and `permsAt`. Missing = unknown (old ledgers need no migration). `Ledger.save` refuses invalid values: perms/scope values are `[a-z0-9:._*-]` ≤ 64 chars (scope names `[a-z][a-z0-9_.-]` ≤ 32), ≤ 32 perms / ≤ 12 scope pairs, and nothing that looks like a key (KEY_RE shape) or contains `@`.
+- **They record what the user/recipe/import said. KeyGal never verifies them with the site.** Docs and output say so.
+- Match (`perms.matches`): every requested perm granted (equal, or a `*` segment in a granted perm with the same segment count ≥ 2; bare `*`/`admin` only grant themselves) and every requested scope pair equal (key value `*` = any). Unknown never satisfies a request.
+- `Flow.get(perms=, scope=)`: `_reuse` and `_adopt` consider only matching keys; no match → mint (recorded via `Flow.new_key_perms`: recipe `perms` if declared, else the requested; requested scope) with `perms.why_none()` in `notes` (and in the MintFailed hints, the `reuse_only` human action, and the no-mint needs_human). A recipe whose declared `perms` don't cover the request → needs_human (import it instead), no mint. No request = old behaviour.
+- `keygal.result/1` gained `perms`/`scope` (null = unknown); `list --json`, `where --json`, `perms --json` (`keygal.perms/1`) carry them plus `permsSource`/`permsAt`. `keygal perms <site>` with several keys → exit 2 and a list (ask for the key id).
+- Portability: `KeyCtx.meta` = `perms.encode()` text (`"p1,p2;k=v"`); `op` (field), `bw` (custom field), `vault` (`custom_metadata`, ≤ 512 bytes), `infisical` (`secretMetadata`), `aws-sm` (tag, `b32-` base32, ≤ 256) and `gcp-sm` (labels `keygal_perms_0..7`, base32 split into 63-char pieces) write it on create; `Sink.meta(ptr)` reads it back and `_adopt` records it (`permsSource: "import"`). Keychain/secret-tool are local-only (no portability to gain), others can't: adoption leaves perms unknown. `keygal perms` edits only the ledger, not stored metadata.
 
 ### `keygal init` / `keygal up` (kgsinks/project.py + `cmd_init`/`cmd_up` in `keygal`)
 

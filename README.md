@@ -153,6 +153,50 @@ node --test tests/                      # extension feed.js, scrub.js, and the e
 node --check extension/*.js && ./keygal recipe lint
 ```
 
+## Permissions and scope (many keys per site)
+
+Cloudflare, Supabase and friends hand out many keys per account: an "R2 read" token for one bucket, an
+admin token, a key for project A and another for project B. KeyGal records **what each key may do**
+(`perms`) and **what it is limited to** (`scope`) in the ledger, and `get` can ask for exactly that:
+
+```
+keygal import cloudflare --var CLOUDFLARE_API_TOKEN --perm r2:read --scope bucket=media   # a key you made yourself
+keygal perms 3f9c2a1b7d40                       # show what's recorded
+keygal perms 3f9c --add r2:write --scope account=main     # edit (also --set p1,p2, --rm p, --unscope k)
+keygal perms cloudflare                         # several keys? it lists them and asks for the key id
+keygal get cloudflare --perm r2:read --scope bucket=media # reuse only a key recorded with that, else mint one
+keygal list --perm r2:read                      # filter; `keygal list` shows perms on every row
+```
+
+```
+$ keygal list
+3f9c2a1b7d40  cloudflare active   cfut_xxxx…xxxx  …  -> keychain,env  [r2:read,r2:write account=main,bucket=media]
+8e01d4c2aa17  cloudflare active   cfut_xxxx…xxxx  …  -> keychain,op   [admin]
+c55b0e9f1234  openai     active   sk-xxxx-xxxx…xxxx …  -> keychain,env  [perms ?]
+```
+
+- **These are what you (or the recipe, or an import) recorded. KeyGal does not check them with the site.**
+  If you change a token's permissions on the site, change them here with `keygal perms`.
+- Perms are short lowercase strings (`a-z 0-9 : . _ * -`, ≤ 64 chars, ≤ 32 per key), e.g. `r2:read`,
+  `zone:dns:edit`, `workers:deploy`, `admin`. Scope is `name=value` pairs (≤ 12), e.g. `bucket=media`,
+  `project=acme`, `zone=example.com`, `account=main`. Values must be names or short ids: anything that looks
+  like a key, token or email is refused (use `account=main`, not a 32-character account id).
+- Matching: a key qualifies when its perms grant **every** requested perm and its scope has **every** requested
+  `name=value`. Equal strings match; a `*` segment matches one segment of the same shape (`r2:*` grants `r2:read`,
+  not `r2:bucket:read`). `*` and `admin` grant only themselves: no implied hierarchy. A scope value `*` on the key
+  matches any requested value. A key with nothing recorded (`perms ?`) never satisfies a request.
+- No matching key → `get` mints a new one (recorded with what you asked for) and says why, e.g.
+  `2 cloudflare keys exist but none has r2:write on bucket=media`; with no browser it's exit 2 with that reason.
+  If the recipe declares the `perms` its keys get and they don't cover the request, KeyGal won't mint: it tells
+  you to create the key on the site and `keygal import` it. Without `--perm`/`--scope`, `get` works as before.
+- `.keygal.json` sites may carry them for `keygal up`: `"sites": {"cloudflare": {"perms": ["r2:read"], "scope": {"bucket": "media"}}}`.
+- **Another machine:** 1Password, Bitwarden (custom field), Vault (`custom_metadata`), Infisical (`secretMetadata`),
+  AWS Secrets Manager (tag) and Google Secret Manager (labels, base32-encoded) also store `keygal_perms`, so a key
+  adopted from them (`reuse_from`) keeps its perms. Other stores (Keychain, secret-tool, pass, Doppler, Azure)
+  don't, and an adopted key's perms are unknown until you set them. Stores keep what was recorded when the key
+  was stored; `keygal perms` edits only the ledger.
+- `--json` outputs (`get`: `keygal.result/1`, `list`, `where`, `perms`) carry `perms` and `scope` (`null` = never recorded).
+
 ## Ledger (memory)
 
 - `~/.keygal/ledger.json` (folder `700`, file `600`) has one entry per key: `id`, `site`, `status`, `label`, `account`, `hint`, `sha256`, `createdAt`, `source`, plus `pointers` (which sinks hold a copy) and `pending` (work `keygal sync` owes).
@@ -162,7 +206,8 @@ node --check extension/*.js && ./keygal recipe lint
 - `keygal get <site>` reuses the newest active key if the recipe's free `check` endpoint accepts it. Otherwise it runs the recipe, which creates a key labelled `keygal-<project>-<date>`. A rejected key is marked `invalid`. `--new` forces a new key.
 - It writes the `.env` (atomically, 0600) after making sure git ignores it; a `.env` tracked by git is refused.
 - Each entry may carry `validUntil` (from the recipe's `expiry` or `{date+N}`) and `validity` (`valid|invalid|unknown`) + `checkedAt` from `keygal check` / `keygal list --check`. `keygal list` flags keys expiring within 14 days.
-- Other commands: `list [--check] [--json]`, `check [<id>]`, `import`, `where`. `get`, `revoke` and `recipe test` take `--dry-run` (diagnostic JSON, nothing done).
+- Optional `perms`, `scope`, `permsSource` (`recipe|user|import|site`) and `permsAt`: see "Permissions and scope" above. Older ledgers have none, which reads as unknown; nothing is migrated.
+- Other commands: `list [--check] [--json] [--perm p] [--scope k=v]`, `check [<id>]`, `import [--perm] [--scope]`, `where`, `perms`. `get`, `revoke` and `recipe test` take `--dry-run` (diagnostic JSON, nothing done).
 
 ## Matching ledger keys to the site's rows (the site never shows the full key again)
 

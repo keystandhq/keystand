@@ -18,10 +18,12 @@ Doppler, ...). **You never see a key and must never ask for one.**
 ## Commands
 ```
 keygal get <site> [--env .env] [--var NAME] [--to env,op:vault=Work] [--json]   # reuse a working key, else make one
+keygal get <site> --perm r2:read --scope bucket=media   # only a key recorded with these perms/scope, else a new one
 keygal get <site> --dry-run           # what would happen (recipe, Chrome profile, stores, reuse); acts on nothing
 keygal init [path] [--yes] [--json]   # scan the repo: keys it needs, vault, run command; writes .keygal.json
 keygal up [--dry-run] [--json] [--new]  # every key .keygal.json lists: reuse first, mint only what's missing
-keygal list [--check] [--json]        # keys KeyGal made: site, hint, where stored, expiry, last check
+keygal list [--check] [--json] [--perm p] [--scope k=v]   # keys: site, hint, where stored, expiry, check, perms
+keygal perms <key_id|site> [--json]   # what a key may do and is limited to (as recorded)
 keygal check [<id>] [--json]          # is each key still valid? (the site's free check endpoint)
 keygal where <id> [--json]            # where copies of a key live (names, never values)
 keygal revoke <id> --yes [--dry-run]  # revoke on the website, then delete every stored copy (ask first)
@@ -31,7 +33,7 @@ keygal doctor                         # helper, extension, stores
 Run `keygal serve` once in a terminal if the helper isn't running (`keygal doctor` says).
 
 ## Results (`--json`, schema `keygal.result/1`)
-`{status, action, site, key_id, hint, var, delivered[], pending[], human, error, exit}`. Never contains the key.
+`{status, action, site, key_id, hint, var, delivered[], pending[], human, error, exit, perms, scope}`. Never contains the key.
 
 | exit | status | what to do |
 |---|---|---|
@@ -39,6 +41,19 @@ Run `keygal serve` once in a terminal if the helper isn't running (`keygal docto
 | 2 | needs_human | Tell the user `human.action` (log in to the site in Chrome, unlock a password manager, or **finish by hand in the KeyGal popup**: they paste the key there, not to you). Then run `human.then`. |
 | 3 | partial | The key works but some stores are pending; tell the user, `keygal sync` retries. |
 | 1 | error | Report `error`; if a `report` link is present, offer it to the user. |
+
+## Keys with specific permissions (Cloudflare, Supabase, ... many keys per account)
+- Ask for what the task needs: `keygal get cloudflare --perm r2:read --scope bucket=media --json`. Perms are short
+  lowercase strings (`r2:read`, `zone:dns:edit`, `workers:deploy`, `admin`), comma-separated or repeated; scope is
+  `name=value` (`bucket=media`, `project=acme`, `zone=example.com`). Ask for the least you need.
+- KeyGal reuses only a key **recorded** with every requested perm (`r2:*` covers `r2:read`; `admin` and `*` cover
+  only themselves) and every requested scope pair. Otherwise it makes a new key (ask the user first, as always) and
+  `notes` say why ("2 cloudflare keys exist but none has r2:write on bucket=media").
+- **Perms are what the user, the recipe or an import recorded. KeyGal does not verify them with the site.** If a
+  call fails with a permission error, tell the user; don't assume the record is right, and don't edit perms to
+  make a request match. Recording perms (`keygal perms <id> --set ...`) is the user's call.
+- `keygal perms <site>` with several keys exits 2 and lists them: ask the user which key id they mean.
+- In a repo, `.keygal.json` sites may list `"perms"` and `"scope"`; `keygal up` asks for them.
 
 ## A whole repo (`keygal init`, `keygal up`)
 - `keygal init --json` scans `.env.example`/`.env.sample`/`.env.template`/`.env.tpl`, `.env*` names (never
