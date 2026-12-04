@@ -22,7 +22,7 @@ const SHARE_STEP_KEYS = {
 };
 const SHARE_SUB_KEYS = {
   check: ["url", "header", "value", "method", "body"],
-  revoke: ["rowButton", "menuItem", "confirmButton", "nativeConfirm"],
+  revoke: ["rowButton", "rowButtonSelector", "rowText", "menuItem", "confirmButton", "nativeConfirm"],
   expiry: ["days"],
   account: ["page", "url", "field"],
 };

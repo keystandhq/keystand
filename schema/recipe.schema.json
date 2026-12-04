@@ -44,9 +44,15 @@
       "oneOf": [
         { "type": "null" },
         {
-          "type": "object", "additionalProperties": false, "required": ["rowButton"],
+          "type": "object", "additionalProperties": false,
+          "anyOf": [
+            { "required": ["rowButton"], "properties": { "rowButton": { "$ref": "#/$defs/label" } } },
+            { "required": ["rowButtonSelector"], "properties": { "rowButtonSelector": { "type": "string" } } }
+          ],
           "properties": {
-            "rowButton": { "$ref": "#/$defs/label" },
+            "rowButton": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/label" }] },
+            "rowButtonSelector": { "type": "string", "minLength": 1, "maxLength": 100, "description": "CSS selector for an icon-only control, evaluated inside the matched row only; must match exactly one element (engine 4)" },
+            "rowText": { "type": "string", "maxLength": 120, "pattern": "\\{label\\}.*\\{last[3-8]\\}|\\{last[3-8]\\}.*\\{label\\}", "description": "How a row shows our key when there is no masked display, e.g. {label}({last3}) (engine 4)" },
             "menuItem": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/label" }] },
             "confirmButton": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/label" }] },
             "nativeConfirm": { "type": ["string", "null"] },

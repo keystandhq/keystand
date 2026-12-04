@@ -7,7 +7,7 @@ importScripts("engine.js"); // in-page functions (doStep, readKey, listKeyRows, 
 const SERVER = "http://127.0.0.1:8799";
 // Recipe engine version. Keep in step with ENGINE in the keygal script. Bump when the
 // engine learns a new action or field; the helper refuses jobs that need a newer engine.
-const ENGINE = 3;
+const ENGINE = 4;
 const HDR = { "X-KeyGal": "1", "Content-Type": "application/json" };
 const DEFAULT_LOGIN = ["/login", "/signin", "/sign-in", "/signup", "/sign-up", "/auth", "accounts.google.com"];
 
@@ -472,7 +472,10 @@ async function runRecipe(site, opts = {}) {
   }, 8000);
   const newRows = after ? after.r.filter((r) => !prev.some((p) => sameRow(p, r))) : [];
   if (!account) account = await readAccount(tab.id, recipe).catch(() => null);
-  return { key: found, account, newRows, sawBefore: !!before };
+  // Every masked display on the page afterwards (not secrets: the site shows them), so the helper can
+  // tell whether our row's display is unique when the site has no non-key-like row ID.
+  const rowDisplays = after ? after.r.map((r) => r.display).filter(Boolean) : [];
+  return { key: found, account, newRows, sawBefore: !!before, rowDisplays };
 }
 
 // Which account is signed in. recipe.account may name a page that shows it ({page}) or a whoami endpoint ({url, field}).
@@ -528,8 +531,8 @@ async function handleJob(job) {
       // The helper sends the recipe it resolved, so both sides run the same one.
       const recipe = a.recipe || await getRecipe(job.site || a.site);
       try {
-        const { key, account, newRows, sawBefore } = await runRecipe(job.site || a.site, { label: a.label, recipe });
-        return { key, account, profile: await profileEmail(), newRows, sawBefore, envVar: recipe && recipe.envVar };
+        const { key, account, newRows, sawBefore, rowDisplays } = await runRecipe(job.site || a.site, { label: a.label, recipe });
+        return { key, account, profile: await profileEmail(), newRows, sawBefore, rowDisplays, envVar: recipe && recipe.envVar };
       } catch (e) {
         // At or after the mint click a key may exist: offer "finish by hand" in the popup.
         if (a.manual && a.manual.token && pastMint(recipe, errorInfo(e))) await saveManual(job.site || a.site, recipe, a.manual.token);
@@ -565,22 +568,28 @@ async function handleJob(job) {
     }
     case "rowclick": {
       const t = await workTab();
-      const r = await inPage(t.id, listKeyRows, { click: { siteKeyId: a.siteKeyId, display: a.display, text: a.text, autoConfirm: a.autoConfirm } });
+      const r = await inPage(t.id, listKeyRows, { click: { siteKeyId: a.siteKeyId, display: a.display, rowText: a.rowText, text: a.text, selector: a.selector, autoConfirm: a.autoConfirm } });
       if (!r || !r.clicked) throw new Error(`Row click refused: ${(r && r.reason) || "page error"}`);
       await sleep(800);
       return { data: r };
     }
     case "revoke": {
-      // a = { url, siteKeyId, rowButton, menuItem?, confirmButton? (old name: confirm), nativeConfirm?, domains? }
+      // a = { url, siteKeyId? | display? | rowText?, rowButton?, rowButtonSelector?, menuItem?,
+      //       confirmButton? (old name: confirm), nativeConfirm?, domains? }
+      // Row identity, in order: the site's key ID, else its masked display, else rowText (our label plus a
+      // few key characters). Exactly one row must match (listKeyRows), never a position or name alone.
       const where = { action: "revoke" };
       if (a.domains && !onDomain(a.url, a.domains)) throw new RunError("off-domain", "The keys page isn't on the recipe's domains", where);
+      const ident = a.siteKeyId ? { siteKeyId: a.siteKeyId } : a.display ? { display: a.display } : a.rowText ? { rowText: a.rowText } : null;
+      if (!ident) throw new RunError("revoke-refused", "Refused to revoke: no row identity", where);
       const t = await workTab();
       await chrome.tabs.update(t.id, { url: a.url, active: true });
       await sleep(400);
       await waitLoaded(t.id);
       const ready = await retry(async () => { const r = await inPage(t.id, listKeyRows); return r && r.length ? { ok: true } : null; }, 8000);
       if (!ready) throw new RunError("step-failed", "Key list didn't load", where);
-      const r = await inPage(t.id, listKeyRows, { click: { siteKeyId: a.siteKeyId, text: a.rowButton, autoConfirm: a.nativeConfirm } });
+      const dialogsBefore = await inPage(t.id, openDialogs).catch(() => 0);
+      const r = await inPage(t.id, listKeyRows, { click: { ...ident, text: a.rowButton, selector: a.rowButtonSelector, autoConfirm: a.nativeConfirm } });
       if (!r || !r.clicked) throw new RunError("revoke-refused", `Refused to revoke: ${(r && r.reason) || "page error"}`, where);
       const dialogs = [...(r.dialogs || [])];
       await sleep(800);
@@ -595,13 +604,22 @@ async function handleJob(job) {
       if (a.nativeConfirm && !dialogs.some((d) => d.type === "confirm" && d.msg.toLowerCase().includes(a.nativeConfirm.toLowerCase()))) {
         throw new RunError("confirm-mismatch", `Expected a confirm popup mentioning "${a.nativeConfirm}"; didn't see one`, where);
       }
-      // Proof: the row with that ID is gone (or no longer active).
+      // A confirmation the recipe can't answer: say so instead of waiting for a row that won't go.
+      const unhandled = async () => !confirmText && (await inPage(t.id, openDialogs).catch(() => 0)) > dialogsBefore;
+      const UNHANDLED = "A confirm dialog appeared after the row button; the recipe has no confirmButton (nothing was confirmed)";
+      if (await unhandled()) throw new RunError("confirm-unhandled", UNHANDLED, where);
+      // Proof: the row with that identity is gone (or no longer active).
+      const squash = (x) => String(x || "").replace(/\s+/g, "");
+      const ours = (x) => (ident.siteKeyId ? x.ids.some((i) => i.endsWith("=" + ident.siteKeyId))
+        : ident.display ? x.display === ident.display : squash(x.text).includes(squash(ident.rowText)));
       const gone = await retry(async () => {
         const rows = await inPage(t.id, listKeyRows);
-        const still = (rows || []).find((x) => x.ids.some((i) => i.endsWith("=" + a.siteKeyId)));
-        return !still || /revoked|inactive/i.test(still.text) ? { ok: true } : null;
+        if (!Array.isArray(rows)) return null;
+        const still = rows.filter(ours);
+        return !still.length || still.every((x) => /revoked|inactive/i.test(x.text)) ? { ok: true } : null;
       }, 10000);
-      return { data: { revoked: !!gone, display: r.display } };
+      if (!gone && await unhandled()) throw new RunError("confirm-unhandled", UNHANDLED, where);
+      return { data: { revoked: !!gone, by: r.by, display: r.display, rowText: r.rowText } };
     }
     case "canary": {
       // Replay a recipe up to (not including) the step that creates a key, then back out.

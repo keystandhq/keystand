@@ -35,7 +35,7 @@ from kgsinks.ledger import LOCK as _LEDGER_LOCK, Ledger  # noqa: E402
 HOST, PORT = "127.0.0.1", 8799
 # Recipe engine version. Bump when the extension learns a new action or field; the bundler
 # stamps each recipe with the engine it needs (ENGINE_FEATURES) and old extensions are refused.
-ENGINE = 3  # keep in step with ENGINE in extension/background.js
+ENGINE = 4  # keep in step with ENGINE in extension/background.js
 RECIPES = Path(__file__).resolve().parent / "recipes"
 SITE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 
@@ -259,7 +259,10 @@ def regex_problem(src):
         return "doesn't compile"
     return None
 CHECK_KEYS = {"url", "header", "value", "method", "body", "note"}
-REVOKE_KEYS = {"rowButton", "menuItem", "confirmButton", "nativeConfirm", "note"}
+REVOKE_KEYS = {"rowButton", "rowButtonSelector", "rowText", "menuItem", "confirmButton", "nativeConfirm", "note"}
+# revoke.rowText: our label plus the last N characters of the key, as the keys page shows a row
+# (e.g. "{label}({last3})"). Placeholders are filled by the helper; the page text must contain it.
+ROWTEXT_LAST_RE = re.compile(r"\{last([3-8])\}")
 ACCOUNT_KEYS = {"page", "url", "field", "note"}
 VERIFIED_KEYS = {"level", "at", "notes"}
 
@@ -300,6 +303,44 @@ def _strings(x, path=""):
     elif isinstance(x, list):
         for i, v in enumerate(x):
             yield from _strings(v, f"{path}[{i}]")
+
+
+def row_selector_problem(sel):
+    """None if sel is an acceptable revoke.rowButtonSelector: a short CSS selector that the engine
+    evaluates inside the one matched row only (an icon-only delete control)."""
+    if not isinstance(sel, str) or not 0 < len(sel) <= 100:
+        return "a CSS selector of 1-100 characters"
+    if sel.count(":has(") > 1:
+        return "at most one :has( (keep it short; it runs inside one row)"
+    if "," in sel:
+        return "one selector, not a list (it must match exactly one element in the row)"
+    if any(x.search(sel) for x in (EMAIL_RE, KEY_RE, UUID_RE, DIGITS_RE)) or "://" in sel:
+        return "no emails, keys, ids, long digit runs or URLs (it is shared)"
+    if re.search(r"\[[^\]]*[*^$|~]?=\s*['\"]?[^\]'\"]{20,}", sel):
+        return "attribute values must be short (no per-account values)"
+    return None
+
+
+def row_text_problem(t):
+    """None if t is an acceptable revoke.rowText template: {label} and one {lastN} (N 3-8)."""
+    if not isinstance(t, str) or not 0 < len(t) <= 120:
+        return "a string of 1-120 characters"
+    if t.count("{label}") != 1 or len(ROWTEXT_LAST_RE.findall(t)) != 1:
+        return "must contain {label} once and one {lastN} (N 3-8), e.g. \"{label}({last3})\""
+    rest = ROWTEXT_LAST_RE.sub("", t.replace("{label}", ""))
+    if PLACEHOLDER_RE.search(rest):
+        return "only {label} and {lastN} are supported"
+    if not safe_literal(rest):
+        return "the literal parts must be short, with no @, URLs or key-like text"
+    return None
+
+
+def render_row_text(tpl, label, key):
+    """The literal a keys-page row must contain for this key, or None if we can't fill it."""
+    if not (isinstance(tpl, str) and label and key) or row_text_problem(tpl):
+        return None
+    n = int(ROWTEXT_LAST_RE.search(tpl).group(1))
+    return ROWTEXT_LAST_RE.sub(key.strip()[-n:], tpl.replace("{label}", label))
 
 
 def lint_recipe(r, site=None):
@@ -481,8 +522,19 @@ def lint_recipe(r, site=None):
         else:
             for k in sorted(set(rv) - REVOKE_KEYS):
                 E.append(f"revoke: unknown field '{k}'" + (" (use confirmButton)" if k == "confirm" else ""))
-            if not rv.get("rowButton") or label_problem(rv["rowButton"]):
-                E.append("revoke.rowButton: required (a string or a list of strings)")
+            sel = rv.get("rowButtonSelector")
+            if sel is not None:
+                prob = row_selector_problem(sel)
+                if prob:
+                    E.append(f"revoke.rowButtonSelector: {prob}")
+            if sel is None and (not rv.get("rowButton") or label_problem(rv["rowButton"])):
+                E.append("revoke.rowButton: required (a string or a list of strings) unless rowButtonSelector is given")
+            elif rv.get("rowButton") is not None and label_problem(rv["rowButton"]):
+                E.append("revoke.rowButton: must be a string, a list of strings, or null")
+            if rv.get("rowText") is not None:
+                prob = row_text_problem(rv["rowText"])
+                if prob:
+                    E.append(f"revoke.rowText: {prob}")
             for k in ("menuItem", "confirmButton"):
                 if rv.get(k) is not None and label_problem(rv[k]):
                     E.append(f"revoke.{k}: must be a string, a list of strings, or null")
@@ -699,7 +751,13 @@ ENGINE_FEATURES = [
     (3, "click.expect", lambda r: any("expect" in s for s in _steps(r))),
     (3, "select action", lambda r: any(s.get("action") == "select" for s in _steps(r))),
     (3, "{date+N}", lambda r: any(DATE_PLUS_RE.search(str(s.get("value") or "")) for s in _steps(r))),
+    # Engine 4: icon-only row buttons (a selector inside the matched row) and rows picked by our
+    # label + key suffix. An engine 3 extension would ignore both and refuse safely; gate anyway.
+    (4, "revoke.rowButtonSelector", lambda r: (r.get("revoke") or {}).get("rowButtonSelector") is not None),
+    (4, "revoke.rowText", lambda r: (r.get("revoke") or {}).get("rowText") is not None),
 ]
+# Revoke jobs that pick the row by masked display or rowText (no site key ID) need this engine.
+ROW_IDENTITY_ENGINE = 4
 
 
 def _steps(r):
@@ -1247,16 +1305,75 @@ def update_entry(eid: str, **fields) -> dict:
     return ledger().update(eid, lambda e: e.update(fields))
 
 
-def site_record(row, matched_by, confidence) -> dict:
+def squash(t) -> str:
+    return re.sub(r"\s+", "", str(t or ""))
+
+
+def site_record(row, matched_by, confidence, rows=None, key=None, row_match=None) -> dict:
+    """What the ledger keeps about our row. rowBy says how revoke will find it again:
+    siteKeyId (the site's own non-key-like ID); display (no such ID, but exactly one row on the page
+    shows this masked display and, when we have the key, exactly one display fits it); rowText
+    (row_match: our label + key suffix, found in exactly one row); or None (revoke refuses)."""
     import datetime
-    return {"display": row["display"], "siteKeyId": site_id(row), "rowText": row["text"],
-            "matchedBy": matched_by, "confidence": confidence,
-            "checkedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")}
+    sid = site_id(row)
+    rec = {"display": row.get("display"), "siteKeyId": sid, "rowText": row.get("text"),
+           "matchedBy": matched_by, "confidence": confidence, "rowBy": None,
+           "checkedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")}
+    disp = row.get("display")
+    if sid:
+        rec["rowBy"] = "siteKeyId"
+    elif disp and rows is not None and [r.get("display") for r in rows].count(disp) == 1 and \
+            (key is None or sum(1 for r in rows if r.get("display") and mask_fits(r["display"], key)) == 1):
+        rec["rowBy"] = "display"
+    elif row_match and squash(row_match) in squash(row.get("text")) and \
+            (rows is None or sum(1 for r in rows if squash(row_match) in squash(r.get("text"))) == 1):
+        rec["rowBy"], rec["rowMatch"] = "rowText", row_match
+    return rec
 
 
-def match_rows(rows, key, prefix, label=None):
-    """For keys we didn't watch being created: which rows could be ours?"""
-    fits = [r for r in rows if mask_fits(r["display"], key)]
+def revoke_identity(e, recipe, key=None):
+    """(identity for the revoke job, problem). Never a row position or a name alone."""
+    sr = e.get("siteRecord") or {}
+    if sr.get("confidence") not in ("certain", "strong"):
+        return None, "not sure which row on the site is this key; run `keygal match` first"
+    if sr.get("siteKeyId"):
+        return {"siteKeyId": sr["siteKeyId"]}, None
+    if sr.get("rowBy") == "display" and sr.get("display"):
+        if key and not mask_fits(sr["display"], key):
+            return None, "the recorded row display doesn't fit this key; run `keygal match` again"
+        return {"display": sr["display"]}, None
+    if sr.get("rowBy") == "rowText" and sr.get("rowMatch"):
+        tpl = ((recipe or {}).get("revoke") or {}).get("rowText")
+        if key and e.get("label") and tpl and render_row_text(tpl, e["label"], key) != sr["rowMatch"]:
+            return None, "the recorded row text doesn't match this key and label; run `keygal match` again"
+        return {"rowText": sr["rowMatch"]}, None
+    return None, "no way to find this key's row on the site (no site key ID, unique display or row text); run `keygal match` first"
+
+
+def revoke_job_args(e, recipe, key=None):
+    """(args, minEngine, problem) for a revoke job."""
+    if not (recipe or {}).get("revoke") or not recipe.get("keysPage"):
+        return None, None, "recipe doesn't know how to revoke on this site yet"
+    ident, prob = revoke_identity(e, recipe, key)
+    if prob:
+        return None, None, prob
+    need = recipe_min_engine(recipe)
+    if "siteKeyId" not in ident:
+        need = max(need, ROW_IDENTITY_ENGINE)
+    how = {k: v for k, v in strip_free_text(recipe["revoke"]).items() if k != "rowText"}  # the template stays here
+    return {"url": recipe["keysPage"], **how, **ident, "domains": recipe_domains(recipe)}, need, None
+
+
+def match_rows(rows, key, prefix, label=None, row_text=None):
+    """For keys we didn't watch being created: which rows could be ours? row_text is the recipe's
+    revoke.rowText filled with our label and key (sites that show no masked key)."""
+    if row_text:
+        hit = [r for r in rows if squash(row_text) in squash(r.get("text"))]
+        if len(hit) == 1:
+            return hit[0], ("label+key-suffix", "strong")
+        if len(hit) > 1:
+            return None, (f"row-text-{len(hit)}-rows", "ambiguous")
+    fits = [r for r in rows if r.get("display") and mask_fits(r["display"], key)]
     if len(fits) == 1:
         strong = visible_random(fits[0]["display"], prefix) >= 6
         return fits[0], ("mask-fits-one-row", "strong" if strong else "weak")
@@ -1471,20 +1588,18 @@ class Handler(BaseHTTPRequestHandler):
                 recipe = recipe or {}
                 if e["status"] != "active":
                     return self._send(400, {"error": f"key is {e['status']}, not active"})
-                if sr.get("confidence") not in ("certain", "strong") or not sr.get("siteKeyId"):
-                    return self._send(400, {"error": "not sure which row on the site is this key; run `keygal match` first"})
-                if not recipe.get("revoke") or not recipe.get("keysPage"):
-                    return self._send(400, {"error": "recipe doesn't know how to revoke on this site yet"})
+                secret = fl.read_key(e["id"]) if not sr.get("siteKeyId") else None   # re-check display/rowText
+                rargs, need, prob = revoke_job_args(e, recipe, secret.reveal_str() if secret else None)
+                if prob:
+                    return self._send(400, {"error": prob})
                 jid = uuid.uuid4().hex
                 events[jid] = threading.Event()
-                need = recipe_min_engine(recipe)
                 eerr = engine_error(target, need)
                 if eerr:
                     events.pop(jid, None)
                     return self._send(409, {"error": eerr})
                 jobs.put({"id": jid, "profile": target, "cmd": "revoke", "minEngine": need,
-                          "args": {"url": recipe["keysPage"], "siteKeyId": sr["siteKeyId"], **strip_free_text(recipe["revoke"]),
-                                   "domains": recipe_domains(recipe), "recipeMeta": meta}})
+                          "args": {**rargs, "recipeMeta": meta}})
                 if not events[jid].wait(timeout=120):
                     return self._send(504, {"error": "extension didn't answer"})
                 events.pop(jid, None)
@@ -1493,8 +1608,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(502, {"error": r["error"], "errorInfo": r.get("errorInfo"), "recipeMeta": meta,
                                         "hints": failure_hints(e["site"], meta, r.get("errorInfo"), recipe)})
                 d = r.get("data") or {}
-                if d.get("display") != sr["display"]:  # belt and braces: the row we hit must look like ours
-                    return self._send(500, {"error": f"clicked row shows {d.get('display')}, expected {sr['display']}. Check the site!"})
+                if "rowText" in rargs:  # belt and braces: the row we hit must look like ours
+                    if d.get("rowText") != rargs["rowText"]:
+                        return self._send(500, {"error": "clicked row wasn't matched by our row text. Check the site!"})
+                elif d.get("display") != sr.get("display"):
+                    return self._send(500, {"error": f"clicked row shows {d.get('display')}, expected {sr.get('display')}. Check the site!"})
                 out = {"ok": True, "data": {"revoked": bool(d.get("revoked")), "display": d.get("display"), "label": e.get("label")}}
                 if d.get("revoked"):  # only now: delete every copy, recovery store last
                     deleted, pending = fl.cleanup(e["id"], sinkflow.Project.at(fl.cfg, start=cwd))
@@ -1528,16 +1646,20 @@ class Handler(BaseHTTPRequestHandler):
                     row = next((x for x in rows if site_id(x) == known), None)
                     # The ID pins the row; it can't be more certain than how we first identified it.
                     how = ("site-key-id", e["siteRecord"]["confidence"]) if row else ("site-key-id-missing", "gone")
+                    row_match = None
                 else:
-                    row, how = match_rows(rows, key, prefix, e.get("label"))
+                    row_match = render_row_text(((recipe.get("revoke") or {}).get("rowText")), e.get("label"), key)
+                    row, how = match_rows(rows, key, prefix, e.get("label"), row_match)
                 if row:
-                    rec = site_record(row, *how)
+                    rec = site_record(row, *how, rows=rows, key=key,
+                                      row_match=row_match if how[0] == "label+key-suffix" else None)
                     if known:
                         rec["matchedBy"] = e["siteRecord"]["matchedBy"] + " + site-key-id"
                     update_entry(e["id"], siteRecord=rec)
                 elif how[1] == "gone":
                     update_entry(e["id"], status="revoked-on-site")
                 return self._send(200, {"ok": True, "data": {"rows": len(rows), "matchedBy": how[0], "confidence": how[1],
+                                                             "rowBy": rec["rowBy"] if row else None,
                                                              "row": {k: row[k] for k in ("display", "text")} | {"siteKeyId": site_id(row)} if row else None}})
             if cmd == "get":
                 import datetime
@@ -1578,6 +1700,7 @@ class Handler(BaseHTTPRequestHandler):
                             body_["manual"] = True
                         raise sinkflow.MintFailed(502, body_, maybe_minted=not before)
                     seen.update(r)
+                    seen["_label"] = label   # the name the key got on the site
                     return r
                 want_perms = b.get("perms") if isinstance(b.get("perms"), list) else None
                 want_scope = b.get("scope") if isinstance(b.get("scope"), dict) else None
@@ -1601,9 +1724,18 @@ class Handler(BaseHTTPRequestHandler):
                 if seen.get("key") and res.get("key_id") and recipe_valid_until(recipe):
                     update_entry(res["key_id"], validUntil=recipe_valid_until(recipe))
                 if seen.get("key") and res.get("key_id"):
-                    new_rows = [x for x in (seen.get("newRows") or []) if mask_fits(x["display"], seen["key"])]
+                    news = [x for x in (seen.get("newRows") or []) if isinstance(x, dict)]
+                    new_rows = [x for x in news if x.get("display") and mask_fits(x["display"], seen["key"])]
+                    row_match = None
+                    if not new_rows:   # a site that shows no masked key: our label + key suffix
+                        row_match = render_row_text(((recipe or {}).get("revoke") or {}).get("rowText"), seen.get("_label") or label, seen["key"])
+                        new_rows = [x for x in news if row_match and squash(row_match) in squash(x.get("text"))]
+                    disp = seen.get("rowDisplays")
+                    after = [{"display": x} for x in disp if isinstance(x, str)] if isinstance(disp, list) else None
                     if seen.get("sawBefore") and len(new_rows) == 1:
-                        update_entry(res["key_id"], siteRecord=site_record(new_rows[0], "diff-at-creation", "certain"))
+                        update_entry(res["key_id"], siteRecord=site_record(new_rows[0], "diff-at-creation", "certain",
+                                                                           rows=after if not row_match else None,
+                                                                           key=seen["key"], row_match=row_match))
                     res["siteRecord"] = bool(seen.get("sawBefore") and len(new_rows) == 1)
                 seen.clear()
                 return self._send(200, {"ok": res["status"] in ("ok", "partial"), "result": res})
@@ -2019,9 +2151,10 @@ def cmd_dry_revoke(a) -> int:
         return dry_exit(rep_)
     sr = e.get("siteRecord") or {}
     recipe = resolve_recipe(e["site"])[0] or {}
+    ident = revoke_identity(e, recipe)[0]
     checks = {"status active": e.get("status") == "active",
               "row confidence certain/strong": sr.get("confidence") in ("certain", "strong"),
-              "site key id known": bool(sr.get("siteKeyId")),
+              "row identity known (site key id, unique display or row text)": bool(ident),
               "recipe knows how to revoke": bool(recipe.get("revoke") and recipe.get("keysPage"))}
     fl = flow()
     rep_.update(site=e["site"], hint=e.get("hint"), checks=checks, display=sr.get("display"),
@@ -2030,9 +2163,9 @@ def cmd_dry_revoke(a) -> int:
     bad = [k for k, v in checks.items() if not v]
     if bad:
         rep_["status"] = "error"
-        rep_["problems"] += [f"fails: {k}" + (" (run keygal match)" if "row" in k or "site key" in k else "") for k in bad]
+        rep_["problems"] += [f"fails: {k}" + (" (run keygal match)" if "row" in k else "") for k in bad]
         return dry_exit(rep_)
-    rep_["profiles"] = dry_profiles(e["site"], rep_["recipe"].get("minEngine"))
+    rep_["profiles"] = dry_profiles(e["site"], revoke_job_args(e, recipe)[1] or rep_["recipe"].get("minEngine"))
     if not rep_["profiles"]["ok"]:
         rep_["status"] = "needs_human"
         rep_["problems"].append(rep_["profiles"].get("error") or rep_["profiles"].get("human"))

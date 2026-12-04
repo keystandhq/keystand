@@ -251,3 +251,84 @@ test("listKeyRows: row button by any of several labels", () => {
   assert.strictEqual(hit, "one");
   assert.strictEqual(engine.listKeyRows({ click: { siteKeyId: "rowfake02", text: ["Revoke", "Remove key"] } }).clicked, false);
 });
+
+// z.ai-style rows: the only row ID is key-like (masked), the delete control is an icon with no label.
+const zaiTable = () => ["body", ["table", ["tbody",
+  ["tr", { "data-row-key": "feedface0feedface0feedface0feed1" }, ["td", "agent-one"], ["td", "ab12...cDeF"],
+    ["td", ["div", { class: "flex" }, ["div", { class: "cursor-pointer edit-x" }, ["svg"]]], ["div", { class: "cursor-pointer" }, ["svg"]]]],
+  ["tr", { "data-row-key": "feedface0feedface0feedface0feed2" }, ["td", "agent-two"], ["td", "gh34...iJkL"],
+    ["td", ["div", { class: "cursor-pointer" }, ["svg"]]]]]]];
+
+test("listKeyRows: icon-only row button by selector, row by masked display", () => {
+  mini.install(zaiTable());
+  const hits = [];
+  document.querySelectorAll("tr").forEach((tr, i) => tr.querySelectorAll("td:last-child .cursor-pointer").forEach((d) =>
+    d.addEventListener("click", () => hits.push(i))));
+  const rows = engine.listKeyRows();
+  assert.deepStrictEqual(rows.map((r) => r.display), ["ab12...cDeF", "gh34...iJkL"]);
+  assert.ok(rows.every((r) => r.ids.every((i) => i.includes("[KEY-LIKE"))), "the key-like row id is masked");
+  // Row 2: one match in the row -> clicked.
+  const r = engine.listKeyRows({ click: { display: "gh34...iJkL", selector: "td:last-child .cursor-pointer" } });
+  assert.ok(r.clicked, JSON.stringify(r));
+  assert.strictEqual(r.by, "display");
+  assert.deepStrictEqual(hits, [1]);
+  // Row 1 has two matches for this selector: refuse rather than guess.
+  const two = engine.listKeyRows({ click: { display: "ab12...cDeF", selector: "td:last-child .cursor-pointer" } });
+  assert.strictEqual(two.clicked, false);
+  assert.match(two.reason, /2 elements/);
+  // No match in the row, a bad selector, an unknown display, no identity at all: all refused.
+  assert.match(engine.listKeyRows({ click: { display: "gh34...iJkL", selector: "td:first-child .cursor-pointer" } }).reason, /0 elements/);
+  assert.match(engine.listKeyRows({ click: { display: "gh34...iJkL", selector: "td:last-child .cursor-pointer" , text: "Delete" } }).reason, /label/);
+  assert.strictEqual(engine.listKeyRows({ click: { display: "zz99...zzzz", selector: ".cursor-pointer" } }).reason, "0 rows match");
+  assert.strictEqual(engine.listKeyRows({ click: { selector: ".cursor-pointer" } }).reason, "no row identity");
+  // Without a selector and without a label nothing is clicked.
+  assert.strictEqual(engine.listKeyRows({ click: { display: "gh34...iJkL" } }).reason, "no rowButton label");
+  assert.deepStrictEqual(hits, [1]);
+});
+
+test("listKeyRows: rows without any masked key (tbody tr, role=row grid), picked by rowText", () => {
+  const grid = (wrap) => ["body", ["div", { role: "grid" },
+    ["div", { role: "row" }, ["div", { role: "columnheader" }, "Name"], ["div", { role: "columnheader" }, "Usage"]],
+    ...[["agent-one", "d3f"], ["agent-two", "a01"], ["agent-two", "b02"]].map(([n, s]) => wrap(
+      ["div", { role: "row" }, ["div", { role: "gridcell" }, ["span", n], ["span", `(${s})`]], ["div", { role: "gridcell" }, "Never $0.000 $50"],
+        ["div", { role: "gridcell" }, ["button", { "aria-label": "Row actions", id: `btn-${n}-${s}` }, ""]]]))]];
+  for (const wrap of [(x) => x, (x) => ["div", { class: "wrapper" }, x]]) {
+    mini.install(grid(wrap));
+    let hit = null;
+    document.querySelectorAll("button").forEach((b) => b.addEventListener("click", function () { hit = this.id; }));
+    const rows = engine.listKeyRows();
+    assert.strictEqual(rows.length, 3, JSON.stringify(rows));
+    assert.ok(rows.every((r) => r.display === null));
+    assert.match(rows[0].text, /agent-one\s*\(d3f\)/);
+    const r = engine.listKeyRows({ click: { rowText: "agent-one(d3f)", text: "Row actions" } });
+    assert.ok(r.clicked, JSON.stringify(r));
+    assert.deepStrictEqual([r.by, r.rowText], ["rowText", "agent-one(d3f)"]);
+    assert.strictEqual(hit, "btn-agent-one-d3f");
+    // The name alone is ambiguous, and the name alone is never enough anyway.
+    assert.strictEqual(engine.listKeyRows({ click: { rowText: "agent-two", text: "Row actions" } }).reason, "2 rows match");
+    assert.strictEqual(engine.listKeyRows({ click: { rowText: "agent-two(zzz)", text: "Row actions" } }).reason, "0 rows match");
+  }
+  // A plain table without ids: header row (th) skipped.
+  mini.install(["body", ["table", ["thead", ["tr", ["th", "Name"]]], ["tbody",
+    ["tr", ["td", "agent-one (d3f)"], ["td", ["button", "Row actions"]]],
+    ["tr", ["td", "agent-two (a01)"], ["td", ["button", "Row actions"]]]]]]);
+  assert.strictEqual(engine.listKeyRows().length, 2);
+  assert.ok(engine.listKeyRows({ click: { rowText: "agent-two(a01)", text: "Row actions" } }).clicked);
+});
+
+test("listKeyRows: masked rows still win over the plain-row fallback", () => {
+  mini.install(["body", ["table", ["tbody",
+    ["tr", ["td", "agent-one"], ["td", "ex-ab...cdef"]],
+    ["tr", ["td", "a note row without a key"]]]]]);
+  const rows = engine.listKeyRows();
+  assert.deepStrictEqual(rows.map((r) => r.display), ["ex-ab...cdef"]);
+});
+
+test("openDialogs: counts visible modals and popconfirms, not consent banners", () => {
+  mini.install(["body",
+    ["div", { role: "dialog" }, "Delete this key?", ["button", "OK"]],
+    ["div", { class: "ant-popconfirm" }, "Sure?"],
+    ["div", { role: "dialog", hidden: "" }, "hidden"],
+    ["div", { role: "dialog" }, "We use cookies", ["button", "Reject all"]]]);
+  assert.strictEqual(engine.openDialogs(), 2);
+});

@@ -2,7 +2,7 @@
 // Supports what extension/engine.js uses: elements built from a JSON tree, attributes, text,
 // visibility (the `hidden` attribute), value setters on the prototype (React-style fills),
 // click handlers, events, and the selector subset: tag, #id, .class, [attr], [attr=v], [attr="v"],
-// :not(<compound>), descendant (space) and child (>) combinators, comma lists.
+// :not(<compound>), :first-child, :last-child, descendant (space) and child (>) combinators, comma lists.
 //
 // Tree format: ["tag", {attrs..., "on:click": fn}, child, "text", ...]  (attrs object optional).
 
@@ -70,6 +70,7 @@ class Element extends Node_ {
   get offsetParent() { return this.isVisible ? (this.parentElement || null) : null; }
   getClientRects() { return this.isVisible ? [{}] : []; }
   scrollIntoView() {}
+  contains(o) { for (let n = o; n; n = n.parentElement) if (n === this) return true; return false; }
   // events
   addEventListener(type, fn) { (this._listeners[type] = this._listeners[type] || []).push(fn); }
   dispatchEvent(ev) {
@@ -133,7 +134,7 @@ function parseList(sel) {
     return parts;
   });
 }
-const COMPOUND_RE = /(\*|[a-zA-Z][a-zA-Z0-9-]*)|#([\w-]+)|\.([\w-]+)|\[([\w-]+)(?:=("[^"]*"|'[^']*'|[^\]]*))?\]|:not\(([^)]*)\)/g;
+const COMPOUND_RE = /(\*|[a-zA-Z][a-zA-Z0-9-]*)|#([\w-]+)|\.([\w-]+)|\[([\w-]+)(?:=("[^"]*"|'[^']*'|[^\]]*))?\]|:not\(([^)]*)\)|:(first|last)-child/g;
 function matchCompound(el, comp) {
   let used = 0;
   for (const m of comp.matchAll(COMPOUND_RE)) {
@@ -148,6 +149,7 @@ function matchCompound(el, comp) {
       if (m[5] !== undefined && v !== m[5].replace(/^["']|["']$/g, "")) return false;
     }
     if (m[6] !== undefined && matchCompound(el, m[6].trim())) return false;
+    if (m[7]) { const sib = el.parentElement ? el.parentElement.children : [el]; if (sib[m[7] === "first" ? 0 : sib.length - 1] !== el) return false; }
   }
   return used === comp.length;
 }

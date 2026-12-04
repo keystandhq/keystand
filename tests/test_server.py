@@ -135,7 +135,7 @@ class GetThroughHelperTest(unittest.TestCase):
         from kgsinks import config as C
         C.platform_recovery = self._rec
 
-    def run_get(self, key, body_extra=None):
+    def run_get(self, key, body_extra=None, reply_extra=None):
         import threading
         import time
         prof = "a@example.com"
@@ -145,7 +145,7 @@ class GetThroughHelperTest(unittest.TestCase):
                 s.call("POST", "/ack", {"id": job["id"]})
                 ledger = json.loads(kg.LEDGER.read_text())
                 self.pending_seen = any(e["status"] == "pending" for e in ledger)
-                s.call("POST", "/result", {"id": job["id"], "key": key, "account": "user@example.com"})
+                s.call("POST", "/result", {"id": job["id"], "key": key, "account": "user@example.com", **(reply_extra or {})})
             th = threading.Thread(target=worker)
             th.start()
             while prof not in kg.workers:
@@ -306,6 +306,93 @@ class ManualFinishTest(unittest.TestCase):
             k, why = kg.validate_key(bad, "")
             self.assertIsNone(k)
             self.assertNotIn("fake0", why)
+
+
+class RevokeByDisplayTest(GetThroughHelperTest):
+    """Revoke when the site's only row ID is key-like (z.ai): the job carries the masked display,
+    needs engine 4, and only a proven-gone row deletes our copies."""
+
+    KEY = "feedface0feedface0feedface0feed1.secretpartXYZ9cDeF"
+
+    def revoke(self, reply, engine="4"):
+        import threading
+        import time
+        prof = "a@example.com"
+        seen = {}
+        with Server() as s:
+            def worker():
+                code, job = s.call("GET", "/next", headers={"X-KeyGal-Profile": prof, "X-KeyGal-Engine": engine}, timeout=30)
+                seen["job"] = job
+                s.call("POST", "/ack", {"id": job["id"]})
+                s.call("POST", "/result", {"id": job["id"], **reply})
+            th = threading.Thread(target=worker)
+            th.start()
+            while prof not in kg.workers:
+                time.sleep(0.02)
+            code, out = s.call("POST", "/request", {"cmd": "revoke", "id": self.eid, "cwd": str(self.home)}, timeout=30)
+            th.join(5)
+        return code, out, seen.get("job")
+
+    def setUp(self):
+        super().setUp()
+        code, out = self.run_get(self.KEY)   # minted with the plain fixture (engine 2 stub)
+        self.assertEqual(code, 200, out)
+        r = install_user_recipe()
+        r["revoke"] = {"rowButtonSelector": "td:last-child .cursor-pointer", "confirmButton": None}
+        (kg.USER_RECIPES / "example.json").write_text(json.dumps(r))
+        self.eid = out["result"]["key_id"]
+        kg.update_entry(self.eid, siteRecord={"display": "feed...cDeF", "siteKeyId": None, "confidence": "certain",
+                                              "rowBy": "display", "matchedBy": "diff-at-creation"})
+        kg.workers.clear()
+
+    def test_job_carries_display_and_gone_row_cleans_up(self):
+        code, out, job = self.revoke({"data": {"revoked": True, "by": "display", "display": "feed...cDeF"}})
+        self.assertEqual(code, 200, out)
+        self.assertEqual(job["minEngine"], 4)
+        self.assertEqual(job["args"]["display"], "feed...cDeF")
+        self.assertNotIn("siteKeyId", job["args"])
+        self.assertEqual(job["args"]["rowButtonSelector"], "td:last-child .cursor-pointer")
+        self.assertTrue(out["data"]["revoked"])
+        self.assertNotIn(self.KEY, (self.home / ".env").read_text())
+
+    def test_unhandled_confirm_is_an_error_and_deletes_nothing(self):
+        code, out, _ = self.revoke({"error": "A confirm dialog appeared", "errorInfo": {"kind": "confirm-unhandled", "action": "revoke"}})
+        self.assertEqual(code, 502)
+        self.assertEqual(out["errorInfo"]["kind"], "confirm-unhandled")
+        self.assertIn(self.KEY, (self.home / ".env").read_text())
+        self.assertEqual(json.loads(kg.LEDGER.read_text())[0]["status"], "active")
+
+    def test_row_not_proven_gone_keeps_the_key(self):
+        code, out, _ = self.revoke({"data": {"revoked": False, "by": "display", "display": "feed...cDeF"}})
+        self.assertEqual(code, 200)
+        self.assertFalse(out["data"]["revoked"])
+        self.assertIn(self.KEY, (self.home / ".env").read_text())
+
+    def test_old_extension_refused(self):
+        import time
+        kg.workers["a@example.com"], kg.engines["a@example.com"] = time.time(), 3
+        with Server() as s:
+            code, out = s.call("POST", "/request", {"cmd": "revoke", "id": self.eid})
+        self.assertEqual(code, 409)
+        self.assertEqual(kg.jobs.items, [])
+
+    def test_mint_records_display_identity_only_when_unique(self):
+        masked = ["data-row-key=[KEY-LIKE 32 chars, starts feed…]"]
+        new = [{"display": "feed...cDeF", "text": "agent-one", "ids": masked}]
+        install_user_recipe()   # the plain fixture again (the engine 2 stub can mint with it)
+        for shown, want in [(["abcd...wxyz", "feed...cDeF"], "display"), (["feed...cDeF", "feed...cDeF"], None), (None, None)]:
+            with self.subTest(shown=shown):
+                kg.workers.clear()
+                reply = {"newRows": new, "sawBefore": True, **({"rowDisplays": shown} if shown else {})}
+                code, out = self.run_get(self.KEY, reply_extra=reply)
+                self.assertEqual(code, 200, out)
+                sr = next(e for e in kg.load_ledger() if e["id"] == out["result"]["key_id"])["siteRecord"]
+                self.assertEqual((sr["rowBy"], sr["confidence"], sr["display"]), (want, "certain", "feed...cDeF"))
+
+    # the inherited mint tests are covered by GetThroughHelperTest
+    test_get_mints_and_never_returns_the_key = None
+    test_mint_records_valid_until_from_recipe_expiry = None
+    test_unknown_sink_in_to_is_an_error_not_a_mint = None
 
 
 class CheckKeyTest(unittest.TestCase):

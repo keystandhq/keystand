@@ -220,7 +220,7 @@ c55b0e9f1234  openai     active   sk-xxxx-xxxx…xxxx …  -> keychain,env  [per
 
 ## Revoke
 
-`keygal revoke <id> --yes` only proceeds if confidence is certain or strong and the internal ID is known. It clicks the button **inside the one row with that ID**, and checks the clicked row's masked text equals the ledger's. A native `confirm()` popup is answered OK only if its message contains the recipe's expected text. It then confirms the row is gone, marks the ledger `revoked` and deletes the Keychain item.
+`keygal revoke <id> --yes` only proceeds if confidence is certain or strong and the row's identity is known: the site's internal ID, or (when that ID is itself key-like, as on z.ai) a masked display only one row shows, or the recipe's `rowText` (our label plus the key's last few characters, as on OpenRouter). It clicks the button **inside the one row with that identity** (by label, or by `rowButtonSelector` for icon-only buttons), and checks the clicked row's masked text equals the ledger's. A dialog the recipe has no `confirmButton` for stops the run (`confirm-unhandled`). A native `confirm()` popup is answered OK only if its message contains the recipe's expected text. It then confirms the row is gone, marks the ledger `revoked` and deletes the Keychain item.
 
 Tested 2026-12-03: both test keys were revoked, and Virlo's API returns 401 for each. The other three team keys were untouched.
 

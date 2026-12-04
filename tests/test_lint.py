@@ -144,7 +144,7 @@ class Engine3LintTest(unittest.TestCase):
         r = self.recipe()
         self.assertEqual(kg.lint_recipe(r), ([], []))
         self.assertEqual(kg.recipe_min_engine(r), 3)
-        self.assertEqual(kg.ENGINE, 3)
+        self.assertGreaterEqual(kg.ENGINE, 3)
 
     def test_graceful_fields_need_no_new_engine(self):
         r = json.loads((FIXTURES / "good" / "full.json").read_text())
@@ -205,3 +205,140 @@ class Engine3LintTest(unittest.TestCase):
         self.assertEqual(s["steps"][6]["from"], "response")
         self.assertNotIn("note", s["steps"][0])
         self.assertNotIn(dotted[:20], json.dumps(s))
+
+
+class RevokeRowIdentityTest(unittest.TestCase):
+    """Engine 4: icon-only row buttons (rowButtonSelector), rows picked by masked display when the
+    only row ID is key-like (z.ai), or by label + key suffix when no masked key shows (OpenRouter)."""
+
+    def recipe(self, **rv):
+        r = json.loads((FIXTURES / "good" / "full.json").read_text())
+        r["revoke"] = rv
+        return r
+
+    def errs(self, **rv):
+        return kg.lint_recipe(self.recipe(**rv))[0]
+
+    def test_selector_makes_rowbutton_optional(self):
+        self.assertEqual(self.errs(rowButtonSelector="td:last-child .cursor-pointer", confirmButton=None), [])
+        self.assertEqual(self.errs(rowButtonSelector="td:last-child .cursor-pointer", rowButton=None), [])
+        self.assertTrue(any("rowButton: required" in e for e in self.errs(menuItem="Delete")))
+        self.assertTrue(any("rowButton: required" in e for e in self.errs(rowButton=None)))
+        self.assertEqual(kg.recipe_min_engine(self.recipe(rowButtonSelector="td .x")), 4)
+        self.assertEqual(kg.recipe_min_engine(self.recipe(rowButton="Revoke")), 2)
+
+    def test_selector_rules(self):
+        for bad, why in [("", "1-100"), ("x" * 101, "1-100"), (5, "1-100"),
+                         ("a:has(b):has(c)", ":has("), ("td .a, td .b", "one selector"),
+                         ('[data-owner="someone@example.com"]', "no emails"),
+                         ("[data-row-key=" + "abc123" * 5 + "]", "no emails"),
+                         ("[data-id=12345678]", "no emails"),
+                         ('[title="a-very-long-per-account-value"]', "short")]:
+            with self.subTest(bad=bad):
+                es = self.errs(rowButtonSelector=bad)
+                self.assertTrue(any("rowButtonSelector" in e and why in e for e in es), es)
+        # Fine inside revoke even with destructive-looking class names; not allowed in steps at all.
+        self.assertEqual(self.errs(rowButtonSelector="td:last-child .delete-icon"), [])
+        r = self.recipe(rowButton="Revoke")
+        r["steps"][0]["rowButtonSelector"] = "td .x"
+        self.assertTrue(kg.lint_recipe(r)[0])
+
+    def test_row_text_rules_and_render(self):
+        self.assertEqual(self.errs(rowButton="Row actions", rowText="{label}({last3})"), [])
+        self.assertEqual(kg.recipe_min_engine(self.recipe(rowButton="x", rowText="{label}({last3})")), 4)
+        for bad in ["{label}", "({last3})", "{label}({last2})", "{label}{last3}{last4}", "{label}{name}{last3}",
+                    "{label} someone@example.com {last3}", 7]:
+            with self.subTest(bad=bad):
+                self.assertTrue(any("rowText" in e for e in self.errs(rowButton="x", rowText=bad)))
+        key = "sk-test-" + "k9" * 12 + "ad3f"
+        self.assertEqual(kg.render_row_text("{label}({last3})", "agent-1", key), "agent-1(d3f)")
+        self.assertEqual(kg.render_row_text("{last4} {label}", "agent-1", key), "ad3f agent-1")
+        self.assertIsNone(kg.render_row_text("{label}({last3})", None, key))
+        self.assertIsNone(kg.render_row_text("{label}", "agent-1", key))
+
+    def test_schema_mirrors_lint(self):
+        sch = json.loads((ROOT / "schema" / "recipe.schema.json").read_text())
+        props = sch["properties"]["revoke"]["oneOf"][1]["properties"]
+        self.assertEqual(set(props), kg.REVOKE_KEYS)
+
+    # ---- site_record / match / revoke job args ----
+
+    KEY = "feedface0feedface0feedface0feed1.secretpartXYZ9cDeF"
+
+    def zai_rows(self):
+        masked = "data-row-key=[KEY-LIKE 32 chars, starts feed…]"
+        return [{"display": "feed...cDeF", "text": "agent-one [KEY] feed...cDeF", "ids": [masked]},
+                {"display": "abcd...wxyz", "text": "agent-two [KEY] abcd...wxyz", "ids": [masked]}]
+
+    def test_masked_id_row_recorded_by_display(self):
+        rows = self.zai_rows()
+        row, how = kg.match_rows(rows, self.KEY, "")
+        self.assertIs(row, rows[0])
+        self.assertEqual(how, ("mask-fits-one-row", "strong"))
+        rec = kg.site_record(row, *how, rows=rows, key=self.KEY)
+        self.assertIsNone(rec["siteKeyId"])
+        self.assertEqual((rec["rowBy"], rec["display"], rec["confidence"]), ("display", "feed...cDeF", "strong"))
+        # The same display twice on the page: no identity (revoke will refuse).
+        dup = rows + [dict(rows[0], text="agent-three")]
+        self.assertIsNone(kg.site_record(rows[0], "diff-at-creation", "certain", rows=dup, key=self.KEY)["rowBy"])
+        # Two different displays that both fit the key: no identity either.
+        fits2 = rows + [{"display": "feedf...DeF", "text": "x", "ids": []}]
+        self.assertIsNone(kg.site_record(rows[0], "diff-at-creation", "certain", rows=fits2, key=self.KEY)["rowBy"])
+        # No picture of the page: don't claim uniqueness.
+        self.assertIsNone(kg.site_record(rows[0], "diff-at-creation", "certain")["rowBy"])
+        # A real (non-key-like) site ID always wins.
+        rid = dict(rows[0], ids=["data-id=row-abc123"])
+        self.assertEqual(kg.site_record(rid, "x", "certain")["rowBy"], "siteKeyId")
+
+    def test_rows_without_display_never_crash_mask_matching(self):
+        rows = [{"display": None, "text": "agent-one (d3f) Never $0.000", "ids": []}]
+        self.assertEqual(kg.match_rows(rows, self.KEY, "")[1], ("mask-fits-none", "none"))
+
+    def test_row_text_match(self):
+        key = "sk-test-" + "k9" * 12 + "ad3f"
+        rows = [{"display": None, "text": "agent-one (d3f) Never $0.000", "ids": []},
+                {"display": None, "text": "agent-two (d3f) Never $0.000", "ids": []},
+                {"display": None, "text": "agent-one (a01) Never $0.000", "ids": []}]
+        lit = kg.render_row_text("{label}({last3})", "agent-one", key)
+        row, how = kg.match_rows(rows, key, "sk-test-", "agent-one", lit)
+        self.assertIs(row, rows[0])
+        self.assertEqual(how, ("label+key-suffix", "strong"))
+        rec = kg.site_record(row, *how, rows=rows, key=key, row_match=lit)
+        self.assertEqual((rec["rowBy"], rec["rowMatch"]), ("rowText", "agent-one(d3f)"))
+        twice = rows + [dict(rows[0])]
+        self.assertEqual(kg.match_rows(twice, key, "sk-test-", "agent-one", lit), (None, ("row-text-2-rows", "ambiguous")))
+
+    def entry(self, **sr):
+        return {"id": "k1", "site": "example", "label": "agent-one", "status": "active", "siteRecord": sr}
+
+    def test_revoke_job_args(self):
+        rec = self.recipe(rowButtonSelector="td:last-child .cursor-pointer", confirmButton=None, note="free text")
+        # By display (no site key ID): engine 4, display carried, no siteKeyId.
+        e = self.entry(display="feed...cDeF", siteKeyId=None, confidence="strong", rowBy="display")
+        args, need, prob = kg.revoke_job_args(e, rec, self.KEY)
+        self.assertIsNone(prob)
+        self.assertEqual(need, 4)
+        self.assertEqual(args["display"], "feed...cDeF")
+        self.assertNotIn("siteKeyId", args)
+        self.assertEqual(args["rowButtonSelector"], "td:last-child .cursor-pointer")
+        self.assertNotIn("note", args)
+        self.assertEqual(args["url"], rec["keysPage"])
+        # The recorded display must still fit the key from the recovery store.
+        self.assertIn("doesn't fit", kg.revoke_job_args(e, rec, "zz" + self.KEY)[2])
+        # Weak/unknown confidence, or no identity at all: refused (never position or name).
+        self.assertIn("keygal match", kg.revoke_job_args(dict(e, siteRecord=dict(e["siteRecord"], confidence="weak")), rec)[2])
+        self.assertIn("no way to find", kg.revoke_job_args(self.entry(display="feed...cDeF", confidence="certain"), rec)[2])
+        self.assertIn("no way to find", kg.revoke_job_args(self.entry(display="feed...cDeF", confidence="certain", rowBy="display"
+                                                                      ) | {"siteRecord": {"confidence": "certain", "rowBy": "display"}}, rec)[2])
+        # Site key ID: the old path, recipe engine only.
+        args, need, _ = kg.revoke_job_args(self.entry(display="ex_ab…cd", siteKeyId="k-1", confidence="certain"), self.recipe(rowButton="Revoke"))
+        self.assertEqual((args["siteKeyId"], need), ("k-1", 2))
+        self.assertNotIn("display", args)
+        # rowText: the filled literal goes out, not the template; it must agree with label + key.
+        rt = self.recipe(rowButton="Row actions", rowText="{label}({last3})")
+        key = "sk-test-" + "k9" * 12 + "ad3f"
+        e = self.entry(display=None, confidence="strong", rowBy="rowText", rowMatch="agent-one(d3f)")
+        args, need, prob = kg.revoke_job_args(e, rt, key)
+        self.assertEqual((args["rowText"], need, prob), ("agent-one(d3f)", 4, None))
+        self.assertIn("doesn't match", kg.revoke_job_args(e, rt, key[:-1] + "x")[2])
+        self.assertIn("doesn't know how to revoke", kg.revoke_job_args(e, {"keysPage": "https://x"})[2])

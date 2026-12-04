@@ -66,7 +66,7 @@ recipes/ ──CI: lint → bundle → sign (Ed25519)──▶ indraneelk.github
   - The CLI talks to the server over localhost. `recipe lint|list|show|rm|submit|bundle|pull` work without it.
 - `extension/` (Chrome MV3):
   - `background.js`: job loop (long-poll, ack, requeue), recipe replay, drive commands, login/re-auth waits, finish-by-hand slots.
-  - `engine.js`: the in-page functions (`doStep`, `readKey`, `listKeyRows`, `describePage`, `looksLikeLogin`, `pageFingerprint`, `hasSelector`, `reauthHit`) plus `validateKey` and `clickUntil`. Loaded with `importScripts`; Node-testable (`tests/engine.test.js`).
+  - `engine.js`: the in-page functions (`doStep`, `readKey`, `listKeyRows` (masked-key rows, else plain `tbody tr`/`[role=row]` rows with display null), `openDialogs`, `describePage`, `looksLikeLogin`, `pageFingerprint`, `hasSelector`, `reauthHit`) plus `validateKey` and `clickUntil`. Loaded with `importScripts`; Node-testable (`tests/engine.test.js`).
   - `net-hook.js`: page world, `document_start`. Wraps fetch/XHR; reads response bodies only while armed by a run (nonce, URL prefix on the recipe's domains, 3-minute expiry), keeps only the longest key match in a closure (never logged/posted), counts requests (mint safety).
   - `recorder.js`: human-demo learn mode.
   - `clipboard-hook.js`: runs in the page's world. Captures keys copied via "Copy" buttons, and intercepts native `confirm()`/`alert()`, answering only when KeyGal expects a specific message.
@@ -103,7 +103,7 @@ keygal list [--check] [--json] [--perm p] [--scope k=v] | import [--perm] [--sco
 keygal check [<id>] [--json]         # validity via the recipe's check endpoint -> ledger validity/checkedAt
 keygal get|revoke … --dry-run        # keygal.dryrun/1: recipe, profile routing, sinks, ledger; no job, nothing done
 keygal skill-md                      # print skills/keygal/SKILL.md
-keygal match <id>                    # find this key's row on the site (mask fit / site key ID)
+keygal match <id>                    # find this key's row on the site (mask fit / site key ID / rowText)
 keygal revoke <id> --yes             # row-scoped revoke on the site; only at certain/strong confidence
 # recipes (lint/list/show/rm/submit/bundle/pull don't need the helper):
 keygal recipe lint [files] [--user]  # the rules every shared recipe passes (exit 1 on errors)
@@ -131,7 +131,7 @@ keygal readkey --prefix … --site … | save <site> | rowclick <siteKeyId> "<te
   - `pick: "first"|"last"|0-50` chooses among the best matches by position (lint warns without a `note` saying what it picks).
   - `expect: "<selector>"`: re-click (bounded backoff) until it appears. A `mints` click is re-clicked only if the page fingerprint (URL, node count, text length, open dialogs) **and** the request counter are unchanged; otherwise `expect-missing` → finish by hand.
   - `readKey.from: "response"` needs `urlPrefix` (https, with a path, on `domains`); falls back to the DOM read.
-- Optional: `perms` (list of permission strings the keys this recipe creates get, e.g. `["r2:read"]`; recorded on minted keys with `permsSource: "recipe"`; a hint, never verified; `get --perm` refuses to mint when they don't cover the request), `envAliases` (≤ 8 other names apps use for this key, e.g. `COHERE_API_KEY`; `keygal init` maps them; unique across the library like `envVar`), `keysPage`, `loginPatterns`, `loginCookie` (name; presence only), `reauthPatterns` (≤ 10 URL parts or page text), `expiry {days}`, `check {url, header, value, method?, body?}` (a free validity endpoint, on `domains`), `revoke {rowButton, menuItem?, confirmButton?, nativeConfirm?}`, `account ({page} | {url, field})`, and free text `note`/`docs` (stripped from the feed).
+- Optional: `perms` (list of permission strings the keys this recipe creates get, e.g. `["r2:read"]`; recorded on minted keys with `permsSource: "recipe"`; a hint, never verified; `get --perm` refuses to mint when they don't cover the request), `envAliases` (≤ 8 other names apps use for this key, e.g. `COHERE_API_KEY`; `keygal init` maps them; unique across the library like `envVar`), `keysPage`, `loginPatterns`, `loginCookie` (name; presence only), `reauthPatterns` (≤ 10 URL parts or page text), `expiry {days}`, `check {url, header, value, method?, body?}` (a free validity endpoint, on `domains`), `revoke {rowButton, rowButtonSelector?, rowText?, menuItem?, confirmButton?, nativeConfirm?}` (`rowButtonSelector`: a ≤ 100-char CSS selector run inside the matched row only, for icon-only delete controls; it must match exactly one element; then `rowButton` is optional. `rowText`: how a row shows our key when the page has no masked display, `{label}` plus one `{lastN}` (N 3-8), e.g. OpenRouter's `"{label}({last3})"`; the helper fills it), `account ({page} | {url, field})`, and free text `note`/`docs` (stripped from the feed).
 - Lint also rejects unknown fields/actions, recorder leftovers (`url`, `via`), delete/revoke-style wording outside `revoke` (every alternative and every `textRe`), and emails, keys, UUIDs or 8+ digit runs anywhere (UUIDs are fine in `docs` URLs). It warns on "no expiration" / "no limit" choices.
 - Key pattern (engine, recorder, scrubbers, lint): 24+ of `[A-Za-z0-9_-]` with a letter and a digit; a `.` may sit inside when 8+ key characters follow it (z.ai `{32hex}.{secret}`).
 - `POST /recipes/<site>` (popup Learn, drive `save`) tidies then lints and **rejects** failures; your own recipes in `~/.keygal/recipes` that fail lint are **refused** too (stderr says why once per file version).
@@ -146,7 +146,7 @@ Helper-started jobs (`get`, `canary`, `revoke`) carry the resolved recipe and `r
 
 ### ENGINE
 
-- An integer in both `keygal` and `extension/background.js`, now **3**. 2: domain guard, `revoke.menuItem`/`confirmButton`, `check.method`/`body`. 3: `readKey.from: "response"`, label lists/`textRe`, `pick`, `expect`, `select`, `{date+N}`. `loginCookie`, `reauthPatterns` and `expiry` are ignored by older engines without harm, so they aren't gated. Bump both when the engine learns a new action or field that an older engine would get wrong, and add a row to `ENGINE_FEATURES` in `keygal`.
+- An integer in both `keygal` and `extension/background.js`, now **4**. 2: domain guard, `revoke.menuItem`/`confirmButton`, `check.method`/`body`. 3: `readKey.from: "response"`, label lists/`textRe`, `pick`, `expect`, `select`, `{date+N}`. 4: `revoke.rowButtonSelector`, `revoke.rowText`, and revoke jobs that find the row by masked display or rowText (no site key ID). `loginCookie`, `reauthPatterns` and `expiry` are ignored by older engines without harm, so they aren't gated. Bump both when the engine learns a new action or field that an older engine would get wrong, and add a row to `ENGINE_FEATURES` in `keygal`.
 - The bundler stamps each recipe's `minEngine`. The extension sends `X-KeyGal-Engine` on `/next`; the helper refuses (409, "update the KeyGal extension") jobs needing a newer engine, and `JobBox` filters by engine on top of the profile routing.
 
 ### The feed
@@ -318,11 +318,12 @@ Precedence for the delivery set: `--to` > project (site, then default) > global 
 - **Confidence is never upgraded.** `certain` comes from the before/after diff at creation; `strong` means the mask fits exactly one row with at least 6 random characters visible. An internal-ID match only pins the row.
 - **Revoke is row-scoped, with every check passing:**
   - confidence is certain or strong;
-  - the site key ID is known;
+  - the row identity is known (`siteRecord.rowBy`): the site key ID; or, when the page has no non-key-like ID, a masked display that exactly one row shows (and, with the key, exactly one display fits); or the recipe's `rowText` filled with our label and key suffix, found in exactly one row. Never a row position or a name alone;
   - exactly one row matches;
   - the clicked row's display equals the ledger's;
   - a native confirm is answered OK only when its text matches;
-  - the row is verified gone afterwards.
+  - the row is verified gone afterwards;
+  - a dialog that opens when the recipe has no `confirmButton` stops the run (`kind: confirm-unhandled`), never counted as success.
 - **Jobs must be acked** within 5 seconds or the helper requeues them, so extension reloads don't lose jobs.
 - **Recipes are declarative data; no remote code**, ever. The feed only adds data the existing engine interprets (`textRe` is data too: lint-limited, anchored, compiled by the engine).
 - **Never click a `mints` step twice** unless nothing at all happened after the first click (`clickUntil`).

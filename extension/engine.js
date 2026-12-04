@@ -1,8 +1,8 @@
 // KeyGal recipe engine: the functions that run inside the page, plus small pure helpers.
 // Loaded by background.js with importScripts and by the Node tests with require.
 //
-// In-page functions (looksLikeLogin, doStep, readKey, describePage, listKeyRows, pageFingerprint,
-// hasSelector, reauthHit) are serialised into the page with chrome.scripting.executeScript, so each
+// In-page functions (looksLikeLogin, doStep, readKey, describePage, listKeyRows, openDialogs,
+// pageFingerprint, hasSelector, reauthHit) are serialised into the page with chrome.scripting.executeScript, so each
 // must be self-contained: no references to anything outside its own body.
 //
 // Key pattern (same everywhere: recorder.js, scrub.js, the keygal script): 24+ key characters with
@@ -241,10 +241,13 @@ function describePage() {
 
 // Finds each key row on a "your API keys" list: the site's masked display (e.g. virlo_tkn_03uM••••),
 // the row's text, and any internal key ID the page carries (data-* attributes, links, React keys).
+// Pages that show no masked key at all (e.g. "name (d3f)") fall back to table/grid rows
+// (tbody tr, [role=row]) with display null; those rows can only be picked by click.rowText.
 function listKeyRows(opts) {
   const MASK_RE = /[A-Za-z0-9_\-]{2,}(?:[•*·●]{3,}|\.{3,}|…)[A-Za-z0-9_\-]{0,8}|(?:[•*·●]{3,}|\.{3,}|…)[A-Za-z0-9_\-]{3,8}/g;
   const KEY_RE = /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
   const masks = (s) => (String(s || "").match(MASK_RE) || []);
+  const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
   // Smallest visible elements whose text contains exactly one masked key
   // (the prefix and the dots are often in separate text nodes).
   const hits = [...document.body.querySelectorAll("*")].filter((el) =>
@@ -257,22 +260,32 @@ function listKeyRows(opts) {
     }
     return null;
   };
-  const rows = [];
+  const found = []; // [rowElement, hitElement or null]
   for (const hit of hits) {
     let row = hit;
     while (row.parentElement && row.parentElement !== document.body && masks(row.parentElement.innerText).length === 1) row = row.parentElement;
-    if (rows.some((r) => r.el === row)) continue;
+    if (!found.some(([r]) => r === row)) found.push([row, hit]);
+  }
+  if (!found.length) {
+    // No masked keys: generic table/grid rows. Header rows and empty rows are skipped; when rows
+    // nest (a [role=row] inside a tr), the innermost wins.
+    const cands = [...document.body.querySelectorAll("tbody > tr, [role=row]")].filter((el) =>
+      visible(el) && !el.querySelector("th, [role=columnheader]") && (el.innerText || "").trim());
+    for (const el of cands) if (!cands.some((o) => o !== el && el.contains(o))) found.push([el, null]);
+  }
+  const rows = [];
+  for (const [row, hit] of found) {
     const ids = new Set();
     [row, ...row.querySelectorAll("*")].forEach((el) => {
       for (const at of el.attributes) {
         if (/^(data-|id$|value$|href$|aria-controls$)/.test(at.name) && /[A-Za-z0-9]{6,}/.test(at.value) && !/^(radix|headlessui|:r)/.test(at.value)) ids.add(`${at.name}=${at.value}`);
       }
     });
-    const rk = reactKey(row) || reactKey(hit);
+    const rk = reactKey(row) || (hit && reactKey(hit));
     if (rk) ids.add(`reactKey=${rk}`);
     rows.push({
       el: row,
-      display: masks(hit.innerText)[0],
+      display: hit ? masks(hit.innerText)[0] : null,
       text: row.innerText.replace(KEY_RE, (k) => (/^[a-z0-9]+(?:[-\/][a-z0-9]+){2,}$/.test(k) ? k : "[KEY]")).replace(/\s+/g, " ").trim().slice(0, 240),
       // Internal IDs that look like UUIDs are kept (they're anchors, not secrets).
       // Anything else key-like is replaced by a description of its shape.
@@ -282,28 +295,55 @@ function listKeyRows(opts) {
     });
   }
   if (opts && opts.click) {
-    // Click a button inside ONE specific row, found by the site's own key ID
-    // (or exact masked display). Refuse if that doesn't pick exactly one row.
+    // Click a button inside ONE specific row, found by (in this order) the site's own key ID, the
+    // exact masked display, or rowText (our label + a few key characters, e.g. "agent-1(d3f)",
+    // compared without whitespace). Refuse if that doesn't pick exactly one row. Never by position.
     const want = opts.click;
+    const squash = (x) => String(x || "").replace(/\s+/g, "");
     const idOf = (r) => (r.ids.find((i) => !i.includes("[KEY-LIKE")) || "").split("=").slice(1).join("=");
-    const matches = rows.filter((r) => (want.siteKeyId ? idOf(r) === want.siteKeyId : r.display === want.display));
+    const by = want.siteKeyId ? "siteKeyId" : want.display ? "display" : want.rowText ? "rowText" : null;
+    if (!by) return { clicked: false, reason: "no row identity" };
+    const matches = rows.filter((r) => (by === "siteKeyId" ? idOf(r) === want.siteKeyId
+      : by === "display" ? r.display === want.display : squash(r.text).includes(squash(want.rowText))));
     if (matches.length !== 1) return { clicked: false, reason: `${matches.length} rows match` };
     const norm = (x) => (x || "").replace(/\s+/g, " ").trim().toLowerCase();
     const alts = (Array.isArray(want.text) ? want.text : [want.text]).map(norm).filter(Boolean);
     const label = (b) => norm(b.innerText || b.getAttribute("aria-label") || b.title);
-    const btns = [...matches[0].el.querySelectorAll("button, a, [role=button]")];
-    const btn = btns.find((b) => alts.includes(label(b))) || btns.find((b) => alts.some((a) => label(b).includes(a)));
+    const fits = (b) => alts.includes(label(b)) || alts.some((a) => label(b).includes(a));
+    let btn = null;
+    if (want.selector) {
+      // An icon-only control (no text, no aria-label): a CSS selector evaluated inside this row only.
+      let els;
+      try { els = [...matches[0].el.querySelectorAll(want.selector)]; } catch (_) { return { clicked: false, reason: "bad rowButtonSelector" }; }
+      if (els.length !== 1) return { clicked: false, reason: `${els.length} elements match rowButtonSelector in that row` };
+      if (alts.length && !fits(els[0])) return { clicked: false, reason: "rowButtonSelector element doesn't carry the rowButton label" };
+      btn = els[0];
+    } else {
+      if (!alts.length) return { clicked: false, reason: "no rowButton label" };
+      const btns = [...matches[0].el.querySelectorAll("button, a, [role=button]")];
+      btn = btns.find((b) => alts.includes(label(b))) || btns.find((b) => alts.some((a) => label(b).includes(a)));
+    }
     if (!btn) return { clicked: false, reason: "no matching button in that row" };
     if (want.autoConfirm != null) window.__ksAutoConfirm = want.autoConfirm;
     const seen = (window.__ksDialogs || []).length;
     btn.click();
     window.__ksAutoConfirm = null;
-    return { clicked: true, display: matches[0].display, hooked: !!window.__ksDialogs, dialogs: (window.__ksDialogs || []).slice(seen) };
+    return { clicked: true, by, display: matches[0].display, rowText: by === "rowText" ? want.rowText : null,
+      hooked: !!window.__ksDialogs, dialogs: (window.__ksDialogs || []).slice(seen) };
   }
   return rows.map(({ el, ...r }) => r);
 }
 
+// How many dialogs/confirm popovers are open and visible (modal, alertdialog, Ant Design popconfirm).
+// Revoke uses it to notice a confirmation that the recipe doesn't know how to answer.
+function openDialogs() {
+  const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+  const sel = '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open], .ant-popconfirm, .ant-modal-confirm';
+  const CONSENT_TXT = /cookie|consent|privacy (preferences|choices)|tracking technologies/i;
+  return [...document.querySelectorAll(sel)].filter((el) => visible(el) && !CONSENT_TXT.test(el.innerText || "")).length;
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { KEY_SOURCE, keyRegExp, validateKey, clickUntil, looksLikeLogin, pageFingerprint, hasSelector, reauthHit,
-    doStep, readKey, describePage, listKeyRows };
+    doStep, readKey, describePage, listKeyRows, openDialogs };
 }
