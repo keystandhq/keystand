@@ -23,6 +23,9 @@ agent ──`keygal get virlo`──▶ helper (127.0.0.1:8799) ◀──long-po
 2. Chrome 137 or newer → `chrome://extensions` → Developer mode → **Load unpacked** → pick `extension/`. (After pulling changes, `./keygal reload`; an older loaded copy is refused with "update the KeyGal extension".)
 3. Teach a site: log in to it, open its dashboard, click the KeyGal icon → **Learn on this tab**, make an API key the normal way (click Copy if there is one), then **Save recipe**.
 4. From any project: `/path/to/keygal get virlo --env .env`.
+5. Optional: `keygal sinks` shows which secret stores (1Password, Bitwarden, Doppler, Vault, …) are ready; `keygal get virlo --to env,op` also files the key in 1Password. `keygal doctor` checks the whole setup.
+
+Needs Python 3.9+ (stock macOS `python3` works) and nothing else.
 
 ## Files
 
@@ -33,6 +36,36 @@ agent ──`keygal get virlo`──▶ helper (127.0.0.1:8799) ◀──long-po
 - `keygal`: local helper and CLI (Python standard library only; uses `cryptography` if installed).
 - `recipes/*.json`: the first-party recipe library (CC-BY-4.0), published as a signed feed.
 - `tools/`: signing, verification, schema/PII checks and the nightly canary. `tests/`: unit tests.
+
+## Where keys go (sinks)
+
+By default a key goes to the project's `.env` (0600, gitignored) and the **recovery store** (macOS Keychain; `secret-tool` on Linux), exactly as before. You can add or swap destinations:
+
+```
+keygal sinks                          # installed / ready / next step, per sink
+keygal get tavily --to env,op         # .env + 1Password (vault "KeyGal"; op:vault=Work to pick another)
+keygal get openai --to gh-secret:repo=me/app --json   # also a GitHub Actions secret; JSON result for agents
+keygal sync                           # retry anything that failed (e.g. 1Password was locked)
+keygal where <id>                     # where copies live (no values)
+keygal doctor
+```
+
+| Read-write (can also be a reuse source) | Write-only (push targets) | Detect only |
+|---|---|---|
+| `env`, `keychain`, `secret-tool`, `op` (1Password), `bw` (Bitwarden), `pass`, `doppler`, `vault` (HashiCorp/OpenBao KV v2), `infisical`, `aws-sm`, `gcp-sm`, `azure-kv` (experimental) | `gh-secret`, `vercel`, `wrangler` (Cloudflare Workers), `fly` | `authsome`, `onecli` (`keygal sinks` says how they pick keys up) |
+
+- **Reuse first:** `get` reuses a working key from the ledger, or finds a KeyGal-tagged one in a configured vault (`reuse_from`) and adopts it, before minting.
+- **Before minting** it checks every destination is unlocked and a recovery store exists; otherwise it stops and says what to do (exit 2). The key goes to the recovery store first, then everywhere else; a failed destination is retried by `keygal sync` (exit 3). A mint is never retried by itself.
+- **Revoke** deletes the key on the site first, then every copy KeyGal made (only items it tagged, a `.env` line only if it still holds that key).
+- **Config:** `~/.keygal/config.json` decides which sinks exist and their settings (vaults, endpoints, which auth variables to forward). A project's `.keygal.json` can only pick among those and make things stricter, so a cloned repo can't redirect your keys. Format and rules: CLAUDE.md "Sinks".
+
+```json
+{ "default": ["env", "op"],
+  "sinks": { "op": { "vault": "KeyGal" }, "gh-secret": { "repo": "me/app" } },
+  "sites": { "openai": { "sinks": ["env", "op", "gh-secret"] } } }
+```
+
+Agents: `keygal get <site> --json` returns `{status, key_id, delivered, pending, human: {who, action}}` and never the key. Exit codes: 0 ok, 2 a human must act, 3 delivered partly (`keygal sync`), 1 error.
 
 ## Recipe format
 
@@ -77,18 +110,19 @@ agent ──`keygal get virlo`──▶ helper (127.0.0.1:8799) ◀──long-po
 ## Tests
 
 ```
-python3 -m unittest discover tests     # helper, lint, feed, signing (pure-Python path too)
+python3 -m unittest discover tests     # helper, lint, feed, signing, sinks (fake CLIs; never real vaults)
 node --test tests/                      # extension feed.js and scrub.js
 node --check extension/*.js && ./keygal recipe lint
 ```
 
 ## Ledger (memory)
 
-- `~/.keygal/ledger.json` (folder `700`, file `600`) has one entry per key: `id`, `site`, `status`, `label`, `account`, `hint`, `sha256`, `createdAt` and `source`.
-- **No file paths and no secrets.** The ledger must not be a map to keys. `keygal where <id>` finds uses on demand by hashing `.env*` values.
-- Keys live in the macOS Keychain (service `keygal`, account `<site>:<id>`). They're written via `security -i` on stdin, so they never appear in `ps`.
+- `~/.keygal/ledger.json` (folder `700`, file `600`) has one entry per key: `id`, `site`, `status`, `label`, `account`, `hint`, `sha256`, `createdAt`, `source`, plus `pointers` (which sinks hold a copy) and `pending` (work `keygal sync` owes).
+- **No file paths and no secrets.** The ledger must not be a map to keys. A project `.env` is recorded as a salted project id + variable name. `keygal where <id>` lists the copies; `--scan` also hashes `.env*` files.
+- Existing ledgers are migrated once (backup `ledger.json.v1.bak`); each key's Keychain item is adopted as a pointer.
+- The recovery copy lives in the macOS Keychain (service `keygal`, account `<site>:<id>`), written via `security -i` on stdin with the value hex-encoded, so it never appears in `ps` and any key format works.
 - `keygal get <site>` reuses the newest active key if the recipe's free `check` endpoint accepts it. Otherwise it runs the recipe, which creates a key labelled `keygal-<project>-<date>`. A rejected key is marked `invalid`. `--new` forces a new key.
-- It writes the `.env` and adds it to `.gitignore` if the folder is a git repo.
+- It writes the `.env` (atomically, 0600) after making sure git ignores it; a `.env` tracked by git is refused.
 - Other commands: `list`, `import`, `where`.
 
 ## Matching ledger keys to the site's rows (the site never shows the full key again)
@@ -132,9 +166,10 @@ Learnings to fix:
 - The helper binds to localhost only. It requires a custom `X-KeyGal` header and rejects any web origin. A website can't trigger it because a cross-origin custom header needs a CORS preflight, which the helper never approves.
 - Only the CLI (no Origin header) can request keys. The extension can't request them, it can only answer.
 - Keys go to `.env` with `0600` permissions and never appear on stdout or in the agent's transcript.
+- Secret stores are reached through built-in adapters only (no webhook/exec sinks). Values go over stdin, an HTTP body or a deleted 0600 temp file, never argv; each tool runs with a minimal environment, no TTY and a timeout, and its output is redacted.
 - The extension never stores keys. It never records password fields, and it never records a key as a typed value.
 - Shared recipes are signed data, verified on both sides; no remote code. Recipes can't send keys or act outside their own domains.
-- **Not yet done:** per-site host permissions (currently `<all_urls>`), a confirmation prompt per agent request, and a vault backend (Keychain or 1Password).
+- **Not yet done:** per-site host permissions (currently `<all_urls>`), a confirmation prompt per agent request, ledger/config integrity tags, and a Unix-socket/native-messaging channel for the helper.
 
 ## Where a human is still needed
 

@@ -10,11 +10,14 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.9", "3.11"]   # 3.9 = stock macOS python3, the floor
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: ${{ matrix.python }}
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -35,6 +38,7 @@ jobs:
         run: |
           node --check extension/*.js tools/verify_bundle.js
           python3 -c "import ast; ast.parse(open('keygal').read())"
+          python3 -m compileall -q kgsinks
 
       - name: Recipe lint (authoritative rules)
         run: ./keygal recipe lint
