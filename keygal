@@ -449,7 +449,72 @@ def warn_user_recipe(f: Path, r) -> None:
         sys.stderr.write(f"keygal: warning: your recipe {f.name}: {m}\n")
 
 
-# ---------- the signed recipe feed: bundle, sign (tools/sign_bundle.py), verify ----------
+
+# ---------- sharing: the scrubber (same rules and fixtures as extension/scrub.js) ----------
+# A shared recipe is a lead for the maintainer, never signed as-is. Scrubbing keeps the
+# structure (steps, selectors, button text) and drops or masks anything personal.
+SCRUB_EMAIL_RE = re.compile(r"[A-Za-z0-9_.+-]+@[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+")
+SCRUB_UUID_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+SCRUB_DIGITS_RE = re.compile(r"[0-9]{8,}")
+SHARE_KEYS = ("site", "domains", "envVar", "startUrl", "keysPage", "loginPatterns", "steps", "check", "revoke",
+              "account", "learnedBy", "learnedAt", "verified")
+
+
+def _scrub_str(s: str) -> str:
+    s = SCRUB_EMAIL_RE.sub("[email]", s)
+    s = SCRUB_UUID_RE.sub("[id]", s)
+    s = KEY_RE.sub("[key]", s)
+    return SCRUB_DIGITS_RE.sub("[digits]", s)
+
+
+def _scrub_deep(x):
+    if isinstance(x, str):
+        return _scrub_str(x)
+    if isinstance(x, list):
+        return [_scrub_deep(v) for v in x]
+    if isinstance(x, dict):
+        return {k: _scrub_deep(v) for k, v in x.items()}
+    return x
+
+
+def scrub_recipe(r) -> dict:
+    """A copy of a recipe that is safe to share: known fields only, no free text, no
+    recorder leftovers, unsafe fill values replaced by {label}, emails/keys/ids masked."""
+    r = r if isinstance(r, dict) else {}
+    out = {}
+    for k in SHARE_KEYS:
+        if k not in r:
+            continue
+        v = r[k]
+        if k == "steps":
+            steps = []
+            for s in v if isinstance(v, list) else []:
+                if not isinstance(s, dict) or s.get("action") not in STEP_KEYS:
+                    continue
+                s = {kk: vv for kk, vv in s.items() if kk in STEP_KEYS[s["action"]] and kk != "note"}
+                if s["action"] == "fill" and not (isinstance(s.get("value"), str) and safe_literal(PLACEHOLDER_RE.sub("", s["value"]))):
+                    s["value"] = "{label}"
+                steps.append(s)
+            v = steps
+        elif k in ("check", "revoke", "account") and isinstance(v, dict):
+            allowed = {"check": CHECK_KEYS, "revoke": REVOKE_KEYS, "account": ACCOUNT_KEYS}[k] - {"note"}
+            v = {kk: vv for kk, vv in v.items() if kk in allowed}
+            if k == "account" and not v:
+                continue
+        elif k == "verified" and isinstance(v, dict):
+            v = {kk: (str(vv)[:10] if kk == "at" else vv) for kk, vv in v.items() if kk in ("level", "at")}
+        elif k == "learnedAt":
+            v = str(v)[:10]
+        out[k] = v
+    out.setdefault("learnedBy", "human")
+    return _scrub_deep(out)
+
+
+def submit_url(site: str, scrubbed: dict, limit=7000):
+    """(url, fits): a prefilled recipe-submission issue; without the JSON if it would be too long."""
+    body = json.dumps(scrubbed, indent=2, ensure_ascii=False)
+    u = issue_url("recipe-submission.yml", f"[recipe] {site}", {"site": site, "recipe": body})
+    return (u, True) if len(u) <= limit else (issue_url("recipe-submission.yml", f"[recipe] {site}", {"site": site}), False)
 # Public keys allowed to sign the feed: {keyId: base64 of the raw 32-byte Ed25519 public key}.
 # "UNSET" is a placeholder. Until the maintainer runs `tools/sign_bundle.py keygen` and pastes the
 # real key here (and in extension/feed.js), the feed is disabled: KeyGal uses your own, dev and
@@ -1395,6 +1460,22 @@ def cmd_rm(a) -> int:
     return 0
 
 
+def cmd_submit(a) -> int:
+    """Share your own recipe as a lead: show the scrubbed JSON, then a prefilled issue link."""
+    f = USER_RECIPES / f"{a.site}.json"
+    if not SITE_RE.match(a.site) or not f.exists():
+        print(f"keygal: you have no own recipe for {a.site} in {USER_RECIPES}", file=sys.stderr)
+        return 1
+    s = scrub_recipe(json.loads(f.read_text()))
+    print("This is exactly what would be shared (scrubbed; review it):\n")
+    print(json.dumps(s, indent=2, ensure_ascii=False))
+    u, fits = submit_url(a.site, s)
+    print("\nNothing is sent until you submit the issue. The maintainer re-verifies it in their own account; "
+          "nothing submitted is signed as-is.")
+    print(f"Open: {u}" if fits else f"The recipe is too long for a link: open {u} and paste the JSON above into the form.")
+    return 0
+
+
 def cmd_lint(a) -> int:
     paths = [Path(x) for x in a.paths] or sorted((USER_RECIPES if a.user else RECIPES).glob("*.json"))
     if not paths:
@@ -1473,7 +1554,7 @@ def main():
     s = sub.add_parser("save", help="save the steps so far as a recipe")
     s.add_argument("site")
     s.add_argument("--var")
-    rp = sub.add_parser("recipe", help="recipe library: lint, list, show, test, pull, rm, bundle")
+    rp = sub.add_parser("recipe", help="recipe library: lint, list, show, test, pull, rm, submit, bundle")
     rpsub = rp.add_subparsers(dest="recipe_cmd", required=True)
     rl = rpsub.add_parser("lint", help="check recipes against the rules (default: the repo's recipes/)")
     rl.add_argument("paths", nargs="*")
@@ -1487,6 +1568,8 @@ def main():
     rt.add_argument("--all", action="store_true")
     rt.add_argument("--json", action="store_true", help="machine-readable; omits page URLs, the site account and profile")
     rt.add_argument("--with-account", action="store_true", help="include the site account and Chrome profile in --json")
+    rsu = rpsub.add_parser("submit", help="share your own recipe as a lead (scrubbed, prefilled GitHub issue)")
+    rsu.add_argument("site")
     rrm = rpsub.add_parser("rm", help="delete your own recipe for a site (falls back to the official one)")
     rrm.add_argument("site")
     rpl = rpsub.add_parser("pull", help="fetch and verify the signed feed now")
@@ -1553,8 +1636,8 @@ def main():
             print("sites: " + ", ".join(f"{k} → {v}" for k, v in sorted(m.items())))
     elif a.cmd == "recipe" and a.recipe_cmd == "lint":
         sys.exit(cmd_lint(a))
-    elif a.cmd == "recipe" and a.recipe_cmd in ("list", "show", "rm"):
-        sys.exit({"list": cmd_list, "show": cmd_show, "rm": cmd_rm}[a.recipe_cmd](a))
+    elif a.cmd == "recipe" and a.recipe_cmd in ("list", "show", "rm", "submit"):
+        sys.exit({"list": cmd_list, "show": cmd_show, "rm": cmd_rm, "submit": cmd_submit}[a.recipe_cmd](a))
     elif a.cmd == "recipe" and a.recipe_cmd == "pull":
         st = pull_feed()
         print(f"keygal: feed {st['status']}" + (f": version {st['version']}" if st.get("version") else "") +

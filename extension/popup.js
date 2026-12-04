@@ -15,16 +15,49 @@ function h(tag, attrs = {}, ...kids) {
 const fill = (el, ...kids) => { el.replaceChildren(...kids.flat()); };
 const say = (t) => { $("msg").textContent = t; };
 
+const chromeMajor = () => ((navigator.userAgent.match(/Chrome\/(\d+)/) || [])[1] || null);
+const openTab = (url) => chrome.tabs.create({ url });
+
 async function runSite(n) {
   say("Running…");
   const r = await send({ type: "run", site: n });
   if (!r.ok) {
     say(r.error);
-    if (r.retryable) $("msg").append(h("div", { class: "row" }, h("button", { class: "primary", onclick: () => runSite(n) }, "Retry with updated recipe")));
+    const row = h("div", { class: "row" });
+    if (r.retryable) row.append(h("button", { class: "primary", onclick: () => runSite(n) }, "Retry with updated recipe"));
+    if (r.recipeMeta && r.recipeMeta.source !== "user") {
+      // Identifiers only: no page URLs, button text, emails or keys go into the report.
+      const env = { engine: r.engine, extension: chrome.runtime.getManifest().version, chrome: chromeMajor() };
+      row.append(h("button", { onclick: () => openTab(reportUrl(n, r.recipeMeta, r.errorInfo, env)) }, "Report broken"));
+    }
+    if (row.children.length) $("msg").append(row);
     return;
   }
   await navigator.clipboard.writeText(r.key).catch(() => {});
   say(`Got ${mask(r.key)} (copied to clipboard)`);
+}
+
+// Share a recipe you taught as a lead for the maintainer: review the scrubbed JSON first.
+function showShare(site, recipe) {
+  const scrubbed = scrubRecipe(recipe);
+  const json = JSON.stringify(scrubbed, null, 2);
+  const box = $("share");
+  box.hidden = false;
+  fill(box,
+    h("b", {}, `Share "${site}"`),
+    h("div", { class: "muted" }, "This is exactly what gets shared: steps and button text, with emails, keys and IDs removed. " +
+      "The maintainer re-checks it in their own account; nothing you send is published as-is."),
+    h("textarea", { readonly: "" }, json),
+    h("div", { class: "row" },
+      h("button", { class: "primary", onclick: async () => {
+        const { url, fits } = submitUrl(site, scrubbed);
+        if (!fits) {
+          await navigator.clipboard.writeText(json).catch(() => {});
+          say("The recipe is too long for a link: it's on your clipboard. Paste it into the Recipe field.");
+        }
+        openTab(url);
+      } }, "Open GitHub issue"),
+      h("button", { onclick: () => { box.hidden = true; } }, "Close")));
 }
 
 async function render() {
@@ -75,7 +108,10 @@ async function render() {
     h("span", {},
       h("button", { onclick: () => runSite(n) }, "Get key"),
       " ",
+      h("button", { onclick: () => showShare(n, s.recipes[n]) }, "Share"),
+      " ",
       h("button", { onclick: async () => { await send({ type: "delete-recipe", site: n }); render(); } }, "✕")))));
 }
 
+$("request").href = requestUrl();
 render();

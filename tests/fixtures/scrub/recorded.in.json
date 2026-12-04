@@ -1,0 +1,48 @@
+{
+  "site": "example",
+  "envVar": "EXAMPLE_API_KEY",
+  "startUrl": "https://app.example.com/keys?team=12345678901",
+  "loginPatterns": [
+    "/login",
+    "/signin"
+  ],
+  "steps": [
+    {
+      "action": "click",
+      "text": "New key",
+      "selector": "#new",
+      "url": "https://app.example.com/keys"
+    },
+    {
+      "action": "fill",
+      "selector": "#name",
+      "value": "someone@example.org",
+      "label": "#name"
+    },
+    {
+      "action": "fill",
+      "selector": "#note",
+      "value": "agent-{date}"
+    },
+    {
+      "action": "click",
+      "text": "Create for someone@example.org",
+      "selector": "button[data-user=\"0f8fad5b-d9cb-469f-a165-70867728950e\"]",
+      "url": "https://app.example.com/keys",
+      "mints": true
+    },
+    {
+      "action": "readKey",
+      "prefix": "ex_",
+      "selector": null,
+      "via": "dom"
+    },
+    {
+      "action": "eval",
+      "code": "alert(1)"
+    }
+  ],
+  "learnedAt": "2026-12-04T15:30:12.345Z",
+  "evil": "x",
+  "note": "my notes: someone@example.org"
+}

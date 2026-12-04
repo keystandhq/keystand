@@ -107,3 +107,27 @@ class NormalizeTest(unittest.TestCase):
         r = json.loads((FIXTURES / "bad" / "off-domain-check.json").read_text())
         r = kg.normalize_user_recipe(r, "example")
         self.assertTrue(kg.lint_recipe(r, "example")[0])
+
+
+class ScrubTest(unittest.TestCase):
+    def test_scrub_fixtures(self):
+        d = FIXTURES / "scrub"
+        cases = sorted(d.glob("*.in.json"))
+        self.assertGreaterEqual(len(cases), 3)
+        for f in cases:
+            with self.subTest(f=f.name):
+                want = json.loads((d / f.name.replace(".in.", ".out.")).read_text())
+                self.assertEqual(kg.scrub_recipe(json.loads(f.read_text())), want)
+
+    def test_scrubbed_output_has_no_pii(self):
+        for f in sorted((FIXTURES / "scrub").glob("*.in.json")):
+            s = json.dumps(kg.scrub_recipe(json.loads(f.read_text())))
+            self.assertNotIn("@", s.replace("[email]", ""))
+            self.assertIsNone(kg.KEY_RE.search(s))
+
+    def test_submit_url_falls_back_when_long(self):
+        big = {"site": "example", "steps": [{"action": "click", "text": "Next page please"}] * 400}
+        url, fits = kg.submit_url("example", kg.scrub_recipe(big))
+        self.assertFalse(fits)
+        self.assertNotIn("recipe=", url)
+        self.assertTrue(kg.submit_url("example", {"site": "example"})[1])

@@ -1,0 +1,17 @@
+{
+  "site": "example",
+  "envVar": "EXAMPLE_API_KEY",
+  "startUrl": "https://app.example.com/k/ex_live_4f9a8b7c6d5e4f3a2b1c0d9e8f7a",
+  "steps": [
+    {
+      "action": "click",
+      "text": "Copy ex_live_4f9a8b7c6d5e4f3a2b1c0d9e8f7a"
+    },
+    {
+      "action": "fill",
+      "selector": "#n",
+      "value": "ex_live_4f9a8b7c6d5e4f3a2b1c0d9e8f7a"
+    }
+  ],
+  "revoke": null
+}

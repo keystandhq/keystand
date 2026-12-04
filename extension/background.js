@@ -233,7 +233,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
           const mint = res.recipe.steps.findIndex((s) => s.mints);
           retryable = st.status === "updated" && info.step != null && mint >= 0 && info.step < mint;
         }
-        return reply({ ok: false, error: String(e.message || e), errorInfo: info, recipeMeta: res && res.meta, retryable });
+        return reply({ ok: false, error: String(e.message || e), errorInfo: info, recipeMeta: res && res.meta, retryable, engine: ENGINE });
       }
     }
   })();

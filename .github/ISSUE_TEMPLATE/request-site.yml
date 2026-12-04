@@ -1,0 +1,30 @@
+name: Request a site
+description: Ask for a recipe for a site that has API keys behind a dashboard.
+title: "[request] "
+labels: ["site-request"]
+body:
+  - type: input
+    id: site
+    attributes:
+      label: Site
+      description: Name and public homepage, e.g. "Virlo, https://virlo.ai"
+    validations:
+      required: true
+  - type: input
+    id: docs
+    attributes:
+      label: Public docs for getting an API key (optional)
+  - type: dropdown
+    id: login
+    attributes:
+      label: Anything unusual about signing up?
+      options:
+        - "No"
+        - Needs a paid plan or credit
+        - Separate developer-console login
+        - Needs approval, region or phone verification
+        - Not sure
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes (optional; no keys, emails or account details)
