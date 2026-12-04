@@ -15,6 +15,7 @@ import uuid
 from pathlib import Path
 
 from . import config as _config
+from . import perms as _perms
 from .base import (InvalidIdent, KeyCtx, Query, Secret, SinkError, now, valid, validate)
 from .ledger import Ledger
 from .registry import SINKS
@@ -37,7 +38,9 @@ def result(status, *, action="none", site=None, entry=None, var=None, delivered=
     return {"schema": SCHEMA, "status": status, "action": action, "site": site,
             "key_id": (entry or {}).get("id"), "hint": (entry or {}).get("hint"), "var": var,
             "delivered": list(delivered), "pending": list(pending), "human": human, "error": error,
-            "notes": list(notes), "exit": EXIT[status]}
+            "notes": list(notes), "exit": EXIT[status],
+            "perms": (entry or {}).get("perms") if _perms.known(entry) else None,
+            "scope": (entry or {}).get("scope") if _perms.known(entry) else None}
 
 
 def human(action, then=None):
@@ -97,7 +100,8 @@ class Flow:
         proj = proj or Project()
         return KeyCtx(key_id=e["id"], site=e["site"], var=var or e.get("var") or f"{e['site'].upper().replace('-', '_')}_API_KEY",
                       sha256=e["sha256"], label=e.get("label"), account=e.get("account"), project_id=proj.id,
-                      project_root=proj.root, env_file=proj.env_file)
+                      project_root=proj.root, env_file=proj.env_file,
+                      meta=_perms.encode(*_perms.of(e)) if _perms.known(e) else None)
 
     @staticmethod
     def _clean(ptr):
@@ -191,9 +195,15 @@ class Flow:
         return _config.plan(self.cfg, site, to=to, project=project_cfg)
 
     def get(self, site, *, var, env_file=None, to=None, new=False, recipe=None, check=None, mint=None,
-            label=None, prefix="", start=None, reuse_only=False):
+            label=None, prefix="", start=None, reuse_only=False, perms=None, scope=None):
+        """perms/scope: only reuse/adopt a key whose recorded perms grant every requested one and
+        whose scope has every requested name=value (kgsinks/perms.py). None = any key (as before)."""
         validate("site", site)
         validate("var", var)
+        try:
+            want = (_perms.check_perms(perms or []), _perms.check_scope(scope or {}))
+        except _perms.PermsError as x:
+            return result("error", site=site, error=str(x), var=var)
         proj = Project.at(self.cfg, start=start, env_file=env_file)
         try:
             pl = self.plan(site, to, proj)
@@ -205,21 +215,36 @@ class Flow:
             h = self._preflight(pl)
             if h:
                 return result("needs_human", site=site, var=var, human=h)
+        why = []
         if not new:
-            r = self._reuse(site, pl, proj, var, recipe, check)
+            r = self._reuse(site, pl, proj, var, recipe, check, want)
             if r:
                 return r
-            r = self._adopt(site, pl, proj, var, recipe, check, prefix)
+            r = self._adopt(site, pl, proj, var, recipe, check, prefix, want)
             if r:
                 return r
+            if any(want):
+                others = [x for x in self.ledger.load() if x.get("site") == site and x.get("status") == "active"]
+                why = [w for w in [_perms.why_none(site, others, *want)] if w]
+        rec_perms = (self.new_key_perms(recipe) or {}).get("perms")
+        short = [p for p in want[0] if not any(_perms.grants(h, p) for h in rec_perms or [])] if rec_perms else []
+        if short:   # the recipe says what its keys can do, and it isn't enough: minting would be futile
+            return result("needs_human", site=site, var=var, notes=why, human=human(
+                f"The {site} recipe creates keys with {','.join(rec_perms)}; it can't make one with {','.join(short)}. "
+                f"Create that key on the site yourself, then record it: keygal import {site} --var {var} "
+                f"--perm {','.join(want[0])}" + "".join(f" --scope {k}={v}" for k, v in want[1].items())))
         if reuse_only:   # `keygal up` phase 1: nothing to reuse; the caller decides whether to mint
-            return result("needs_human", action="mint_needed", site=site, var=var,
-                          human=human(f"no reusable {site} key; a new one has to be created", f"keygal get {site}"))
+            return result("needs_human", action="mint_needed", site=site, var=var, notes=why,
+                          human=human(f"no reusable {site} key" + (f" ({why[0]})" if why else "") +
+                                      "; a new one has to be created", f"keygal get {site}"))
         h = self._preflight(pl)
         if h:
-            return result("needs_human", site=site, var=var, human=h)
+            return result("needs_human", site=site, var=var, human=h, notes=why)
         if mint is None:
-            return result("error", site=site, var=var, error="no working key found and minting isn't available here")
+            return result("needs_human", site=site, var=var, notes=why, human=human(
+                (why[0] + ". " if why else "") + "No working key found and minting isn't available here "
+                "(the browser isn't connected): start `keygal serve` with Chrome open", f"keygal get {site}"))
+        rec = self.new_key_perms(recipe, *want)
         row = {"id": "pending-" + uuid.uuid4().hex[:8], "site": site, "status": "pending", "label": label,
                "createdAt": now(), "v": 2, "pointers": [], "pending": [], "var": var}
         with self.ledger.edit() as entries:
@@ -227,6 +252,8 @@ class Flow:
         try:
             r = mint(label)
         except MintFailed as x:
+            if why and isinstance(x.body, dict):
+                x.body["hints"] = why + list(x.body.get("hints") or [])
             self._drop_or_flag(row["id"], x.maybe_minted)
             x.row_id = row["id"]   # a "finish by hand" paste replaces this row
             raise
@@ -237,8 +264,25 @@ class Flow:
             self._drop_or_flag(row["id"], False)
             return result("error", site=site, var=var, error="the extension returned no key")
         secret = Secret(str(r["key"]).strip())
-        return self.record_new(site, secret, pl, proj, var, row_id=row["id"], label=label, prefix=prefix,
-                               account=r.get("account"), profile=r.get("profile"), source=r.get("source") or "extension")
+        res = self.record_new(site, secret, pl, proj, var, row_id=row["id"], label=label, prefix=prefix,
+                              account=r.get("account"), profile=r.get("profile"), source=r.get("source") or "extension",
+                              perms=rec)
+        res["notes"] = why + res["notes"]
+        return res
+
+    @staticmethod
+    def new_key_perms(recipe, want_perms=(), want_scope=None):
+        """What a newly minted key is recorded with (never verified with the site): the recipe's
+        declared `perms` if it has them, else the requested perms; the requested scope. None = unknown."""
+        try:
+            rp = _perms.check_perms((recipe or {}).get("perms")) or None
+        except _perms.PermsError:
+            rp = None
+        want_perms, want_scope = list(want_perms or ()), dict(want_scope or {})
+        if not (want_perms or want_scope or rp):
+            return None
+        return {"perms": rp if rp is not None else want_perms, "scope": want_scope,
+                "source": "user" if (want_perms and rp is None) or want_scope else "recipe"}
 
     def _drop_or_flag(self, rid, maybe_minted):
         with self.ledger.edit() as entries:
@@ -275,9 +319,10 @@ class Flow:
                 bad.append((name, st.detail, st.fix))
         return bad
 
-    def _reuse(self, site, pl, proj, var, recipe, check):
+    def _reuse(self, site, pl, proj, var, recipe, check, want=((), {})):
         entries = sorted((x for x in self.ledger.load() if x.get("site") == site and x.get("status") == "active"
-                          and valid("key_id", x.get("id") or "")), key=lambda x: x.get("createdAt") or "", reverse=True)
+                          and valid("key_id", x.get("id") or "") and _perms.matches(x, *want)),
+                         key=lambda x: x.get("createdAt") or "", reverse=True)
         blocked = []
         for e in entries:
             secret, errors = self._read_any(e, prefer=pl.names())
@@ -300,7 +345,7 @@ class Flow:
                                       f"keygal get {site} (or --new to mint another key anyway)"))
         return None
 
-    def _adopt(self, site, pl, proj, var, recipe, check, prefix):
+    def _adopt(self, site, pl, proj, var, recipe, check, prefix, want=((), {})):
         known = {x.get("id") for x in self.ledger.load()}
         sources = []
         for n in [pl.recovery] + pl.names() + self.cfg.reuse_from():
@@ -322,11 +367,21 @@ class Flow:
                     continue
                 if secret.sha256()[:12] != kid:
                     continue   # the item's id doesn't match its value: tampered or not ours
+                meta = None
+                try:   # perms/scope the item carries (sinks with labels/tags/fields); else unknown
+                    meta = _perms.decode(self.sink(n, scope=p.get("scope")).meta(p))
+                except (SinkError, InvalidIdent):
+                    pass
+                cand = {"perms": meta[0], "scope": meta[1]} if meta else {}
+                if any(want) and not _perms.matches(cand, *want):
+                    continue
                 if check and check(recipe, secret.reveal_str()) is False:
                     continue
                 e = {"id": kid, "site": site, "status": "active", "label": None, "account": None, "profile": None,
                      "hint": key_hint(secret.reveal_str(), prefix), "sha256": secret.sha256(), "createdAt": now(),
                      "source": f"adopted:{n}", "v": 2, "pointers": [self._clean(p)], "pending": [], "var": var}
+                if meta:
+                    _perms.set_on(e, meta[0], meta[1], source="import", at=now())   # restored from the store
                 with self.ledger.edit() as entries:
                     entries.append(e)
                 e, delivered, pending, notes = self._deliver(e, secret, pl.targets, proj, var)
@@ -334,8 +389,9 @@ class Flow:
         return None
 
     def record_new(self, site, secret, pl, proj, var, *, row_id=None, label=None, prefix="", account=None,
-                   profile=None, source="extension"):
-        """A freshly minted key: recovery store first, then the ledger, then the other sinks."""
+                   profile=None, source="extension", perms=None):
+        """A freshly minted key: recovery store first, then the ledger, then the other sinks.
+        perms: {"perms": [...], "scope": {...}, "source": "user"|"recipe"|"import"} to record, or None."""
         sha = secret.sha256()
         kid = sha[:12]
         e = {"id": kid, "site": site, "status": "active", "label": label if valid("label", label or "") else None,
@@ -343,6 +399,9 @@ class Flow:
              "profile": profile if valid("account", profile or "") else None,
              "hint": key_hint(secret.reveal_str(), prefix), "sha256": sha, "createdAt": now(), "source": source,
              "v": 2, "pointers": [], "pending": [], "var": var}
+        if perms:
+            _perms.set_on(e, perms.get("perms") or [], perms.get("scope") or {}, source=perms.get("source") or "user",
+                          at=e["createdAt"])
         rec_ptr, rec_err = None, None
         if pl.recovery:
             try:
@@ -353,6 +412,9 @@ class Flow:
             old = next((x for x in entries if x.get("sha256") == sha), None)
             entries[:] = [x for x in entries if x.get("id") != row_id]
             if old:
+                if perms:
+                    for k in ("perms", "scope", "permsSource", "permsAt"):
+                        old[k] = e[k]
                 e = old
                 e.setdefault("pointers", [])
                 e.setdefault("pending", [])
@@ -381,16 +443,25 @@ class Flow:
                                       "keygal sync"))
         return self._outcome("minted", site, e, var, delivered, pending, notes)
 
-    def import_key(self, site, secret, *, var, label=None, account=None, prefix="", source="import"):
-        """Track a key the user already has: recovery store + ledger (no other delivery)."""
+    def import_key(self, site, secret, *, var, label=None, account=None, prefix="", source="import", perms=None,
+                   scope=None):
+        """Track a key the user already has: recovery store + ledger (no other delivery).
+        perms/scope (optional): what the user says this key can do, recorded with permsSource "import"."""
         validate("site", site)
+        rec = None
+        if perms is not None or scope is not None:
+            try:
+                rec = {"perms": _perms.check_perms(perms or []), "scope": _perms.check_scope(scope or {}),
+                       "source": "import"}
+            except _perms.PermsError as x:
+                return result("error", site=site, error=str(x), var=var)
         pl = _config.Plan([(self.cfg.recovery(), self.cfg.sink_opts(self.cfg.recovery() or ""))] if self.cfg.recovery() else [],
                           self.cfg.recovery(), "import")
         h = self._preflight(pl)
         if h:
             return result("needs_human", site=site, var=var, human=h)
         return self.record_new(site, secret, pl, Project(), var, label=label, prefix=prefix, account=account,
-                               source=source)
+                               source=source, perms=rec)
 
     # ---------- revoke (after the site said yes) ----------
     def _superseded(self, e, p):
