@@ -207,6 +207,15 @@ class FanOutTest(Base):
         ptr = next(p for p in self.ledger()[0]["pointers"] if p["sink"] == "op")
         self.assertEqual(ptr["scope"]["vault"], "Work")
 
+    def test_reuse_to_another_vault_stores_again(self):
+        self.get(to="env,op:vault=Work")
+        self.get(to="env,op:vault=Home")
+        vaults = sorted(p["scope"]["vault"] for p in self.ledger()[0]["pointers"] if p["sink"] == "op")
+        self.assertEqual(vaults, ["Home", "Work"])
+        self.get(to="env,op:vault=Home")
+        self.assertEqual(len(Fakes.store("op")["items"]), 2)
+        self.assertEqual(len(self.minted), 1)
+
     def test_reuse_blocked_when_store_locked_no_duplicate_mint(self):
         self.get()
         Fakes.scenario({"security": {"mode": "locked", "match": "find-generic-password"}})

@@ -138,9 +138,10 @@ class Flow:
             if name in skip:
                 continue
             cls = self.registry[name]
-            if not cls.caps.scoped_to_project and any(p["sink"] == name for p in e.get("pointers") or []):
-                p = next(p for p in e["pointers"] if p["sink"] == name)
-                delivered.append({"sink": name, "to": self._describe(p), "already": True})
+            held = next((p for p in e.get("pointers") or [] if p["sink"] == name and all(
+                (p.get("scope") or {}).get(k, v) == v for k, v in opts.items() if not k.startswith("_"))), None)
+            if not cls.caps.scoped_to_project and held:
+                delivered.append({"sink": name, "to": self._describe(held), "already": True})
                 continue
             try:
                 p = self.sink(name, opts).store(self.ctx(e, proj, var), secret)
