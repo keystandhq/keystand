@@ -2,7 +2,8 @@
 """Fail if tracked files contain an email address or a real-looking API key.
 
 Test fixtures (tests/fixtures, tests/vectors) hold deliberately fake ones and are skipped.
-Placeholder domains (example.com/.org/.net, *.test) and GitHub noreply addresses are allowed.
+Placeholder domains (example.com/.org/.net, *.test), GitHub noreply addresses and
+git@github.com SSH remotes are allowed.
 """
 import re
 import subprocess
@@ -28,7 +29,7 @@ for name in files:
         continue
     for n, line in enumerate(text.splitlines(), 1):
         for m in EMAIL.finditer(line):
-            if not ALLOWED.search(m.group(1).lower()):
+            if not ALLOWED.search(m.group(1).lower()) and m.group(0) != "git@github.com":  # SSH remotes are fine
                 print(f"{name}:{n}: email address")
                 bad += 1
         if KEYS.search(line):
