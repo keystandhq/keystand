@@ -171,7 +171,8 @@ def text_scan(s) -> list:
 def text_repo(r) -> list:
     L = [f"repo {r['root']}"]
     for h in r["holders"]:
-        L.append(f"  holder {h['holder']}: {h.get('state')}" + (f" ({h['why']})" if h.get("why") else "")
+        L.append(f"  holder {h['holder']}: {h.get('state')}" + (f" {h['count']} name(s)" if "count" in h else "")
+                 + (f" ({h['why']})" if h.get("why") else "")
                  + (f" -> {h['next']}" if h.get("next") else "") + (f"  [{h['error']}]" if h.get("error") else ""))
     for name, items in r["names"].items():
         if not items:

@@ -161,15 +161,15 @@ class ListTest(unittest.TestCase):
         rows = s.list_held()
         self.assertEqual(rows[0]["name"], "EXAMPLE_API_KEY")
         self.assertEqual(s.digest(Secret(KEY)), hashlib.sha256(KEY.encode()).hexdigest())
-        self.assertFalse(s.digest_verified)   # until verified live (docs/holders-plan.md)
+        self.assertTrue(s.digest_verified)   # verified live with a known value (kgsinks/supabase.py)
         e = entry()
-        self.assertNotEqual(H.certainty(s, rows[0], e, None, lambda x: Secret(KEY)), "digest")
-        try:   # with the scheme verified, the holder's digest decides
-            type(s).digest_verified = True
-            self.assertEqual(H.certainty(s, rows[0], e, None, lambda x: Secret(KEY)), "digest")
-            self.assertEqual(H.certainty(s, rows[0], e, None, lambda x: Secret(KEY + "x")), "none")
-        finally:
+        self.assertEqual(H.certainty(s, rows[0], e, None, lambda x: Secret(KEY)), "digest")
+        self.assertEqual(H.certainty(s, rows[0], e, None, lambda x: Secret(KEY + "x")), "none")
+        try:   # an unverified scheme never claims a digest match
             type(s).digest_verified = False
+            self.assertNotEqual(H.certainty(s, rows[0], e, None, lambda x: Secret(KEY)), "digest")
+        finally:
+            type(s).digest_verified = True
         self.assertEqual(s.after_update()["kind"], "none")
 
     def test_supabase_refuses_quote_and_reserved_names(self):

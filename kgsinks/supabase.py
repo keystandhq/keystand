@@ -5,8 +5,8 @@ apps/cli/src/commands/secrets/*): `set --env-file <file>` reads a dotenv file (n
 starting SUPABASE_ are skipped); there is no stdin flag, so KeyGal writes one `NAME='value'` line to a 0600
 temp file under ~/.keygal/run and deletes it in `finally`. `--yes` answers prompts (piped answers are
 never read); `--project-ref` picks the project (v4 renames it `--remote`). `list -o json` prints
-`[{name, value, updated_at?}]` where `value` is the server's DIGEST (Studio labels it SHA256); it is
-never the secret. Auth: `supabase login` or SUPABASE_ACCESS_TOKEN.
+`[{name, value, updated_at?}]` where `value` is the server's DIGEST, sha256 hex of the value (verified,
+see list_by below); it is never the secret. Auth: `supabase login` or SUPABASE_ACCESS_TOKEN.
 Secrets reach Edge Functions without a redeploy.
 """
 import datetime
@@ -96,8 +96,11 @@ class SupabaseSink(Sink):
                      "opts": {"project_ref": ("supabase/.temp/project-ref", "text", r"^[a-z0-9]{20}$")}},
                     {"dir": "supabase/functions", "why": "supabase/functions/",
                      "opts": {"project_ref": ("supabase/.temp/project-ref", "text", r"^[a-z0-9]{20}$")}})
-    list_by = "date"           # "digest" once digest_verified (docs/holders-plan.md)
-    digest_verified = False
+    # DIGEST = sha256 hex of the raw value. Verified live 2026-12-05 (read-only): a project's built-in
+    # SUPABASE_URL secret, whose value is known (https://<ref>.supabase.co), listed with exactly
+    # sha256(value); not with a trailing slash, not HMAC(ref, value). CLI 2.75.
+    list_by = "digest"
+    digest_verified = True
     after = "none"
     after_note = "Edge Functions read secrets at invocation; no redeploy needed"
 

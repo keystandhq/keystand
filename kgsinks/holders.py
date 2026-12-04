@@ -341,7 +341,9 @@ def where_repo(cx, root, recipes=None, sc=None, repo=None, global_opts=None) -> 
     from . import project as _project
     root = Path(root).resolve()
     sc = sc if sc is not None else _project.scan(root)
-    needed = set(sc.get("vars") or {}) | set(sc.get("workflow_vars") or {})
+    # names that look like keys (not PORT, HOSTNAME, ...), plus every workflow secret
+    needed = {v for v in (sc.get("vars") or {}) if _project.KEYISH.search(v) or any(
+        v in recipe_names(recipes, s) for s in (recipes or {}))} | set(sc.get("workflow_vars") or {})
     targets = detect(root, sc, repo)
     names = {}
     holders_out = []
