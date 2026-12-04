@@ -31,13 +31,14 @@ from kgsinks import flow as sinkflow  # noqa: E402
 from kgsinks import labels as kglabels  # noqa: E402
 from kgsinks import perms as kgperms  # noqa: E402
 from kgsinks import project as kgproject  # noqa: E402
+from kgsinks import siteprofiles as kgsites  # noqa: E402
 from kgsinks.base import InvalidIdent, Secret, SinkError, valid as ident_ok  # noqa: E402
 from kgsinks.ledger import LOCK as _LEDGER_LOCK, Ledger  # noqa: E402
 
 HOST, PORT = "127.0.0.1", 8799
 # Recipe engine version. Bump when the extension learns a new action or field; the bundler
 # stamps each recipe with the engine it needs (ENGINE_FEATURES) and old extensions are refused.
-ENGINE = 4  # keep in step with ENGINE in extension/background.js
+ENGINE = 5  # keep in step with ENGINE in extension/background.js
 RECIPES = Path(__file__).resolve().parent / "recipes"
 SITE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 
@@ -93,21 +94,63 @@ def save_site_profiles(m):
     SITE_PROFILES.write_text(json.dumps(m, indent=2) + "\n")
 
 
-def pick_profile(want, site=None, live=None):
-    """Which profile should run a job. None = any (only one connected).
-    Order: explicit --profile, then the profile last seen logged in to this site.
-    `live` lets the CLI's --dry-run reuse this with the helper's /profiles list."""
+# What each Chrome profile is signed in to, learned by `profiles scan` and by every run
+# (kgsinks/siteprofiles.py). profiles.json above stays the hand-written, authoritative override.
+SITES_FILE = Path.home() / ".keygal" / "sites.json"
+_sites_lock = threading.Lock()
+PROBE_ENGINE = 5  # the extension's "probe" job (profile scan)
+
+
+def sites_load() -> dict:
+    try:
+        return kgsites.normalize(json.loads(SITES_FILE.read_text()))
+    except Exception:
+        return kgsites.empty()
+
+
+def sites_save(d):
+    SITES_FILE.parent.mkdir(mode=0o700, exist_ok=True)
+    tmp = SITES_FILE.with_name(SITES_FILE.name + f".{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(d, indent=2) + "\n")
+    os.replace(tmp, SITES_FILE)
+
+
+def sites_update(fn):
+    """Read-modify-write sites.json under the lock; fn(doc) returns True if it changed anything."""
+    with _sites_lock:
+        d = sites_load()
+        if fn(d):
+            sites_save(d)
+        return d
+
+
+def learn_site(site, profile, account, state, source):
+    """Remember that `profile` is (or isn't) signed in to `site`. Never raises: learning must not fail a run."""
+    if not site or not profile or profile == "unknown":
+        return
+    try:
+        sites_update(lambda d: bool(kgsites.record(d, site, profile, account, state, source)))
+    except Exception:
+        pass
+
+
+def run_profile(target):
+    """The profile a job ran in: the routed one, else the single connected one."""
+    return target or (connected_profiles()[:1] or [None])[0]
+
+
+def route_profile(want, site=None, account=None, live=None) -> dict:
     live = connected_profiles() if live is None else live
-    if not want and site and len(live) > 1 and site_profiles().get(site) in live:
-        return site_profiles()[site], None
-    if want:
-        hits = [p for p in live if want.lower() in p.lower()]
-        if len(hits) == 1:
-            return hits[0], None
-        return None, f"no single connected Chrome profile matches '{want}' (connected: {', '.join(live) or 'none'})"
-    if len(live) > 1:
-        return None, f"KeyGal is running in several Chrome profiles ({', '.join(live)}). Pass --profile <email> or set KEYGAL_PROFILE."
-    return (live[0] if live else None), None
+    return kgsites.route(sites_load(), site_profiles(), want, site, account, live)
+
+
+def pick_profile(want, site=None, live=None, account=None):
+    """Which profile should run a job -> (profile or None, error or None). None = nobody connected.
+    Order: --profile (and --account narrows it), the hand-written profiles.json entry, the one profile
+    known to be signed in to the site; several or none known with several connected -> an error that
+    says how to choose. `live` lets the CLI's --dry-run reuse this with the helper's /profiles list."""
+    r = route_profile(want, site, account, live)
+    return r["target"], r["error"]
 
 
 def engine_error(target, need):
@@ -1437,6 +1480,36 @@ class Handler(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         return json.loads(self.rfile.read(n) or b"{}")
 
+    def _probe(self, site, target):
+        """`keygal profiles scan`: ask one Chrome profile whether it is signed in to a site (nothing is
+        created or clicked), and remember the answer."""
+        if not target:
+            return self._send(409, {"error": "no KeyGal connected: open Chrome with the extension and run `keygal serve`"})
+        recipe, meta = resolve_recipe(site)
+        if not recipe:
+            return self._send(404, {"error": f"no recipe for {site}"})
+        need = max(PROBE_ENGINE, recipe_min_engine(recipe))
+        eerr = engine_error(target, need)
+        if eerr:
+            return self._send(409, {"error": eerr, "kind": "engine"})
+        jid = uuid.uuid4().hex
+        events[jid] = threading.Event()
+        jobs.put({"id": jid, "profile": target, "cmd": "probe", "site": site, "minEngine": need,
+                  "args": {"site": site, "recipe": recipe, "recipeMeta": meta, "timeout": 30000}})
+        if not events[jid].wait(timeout=90):
+            events.pop(jid, None)
+            return self._send(504, {"error": "The extension didn't answer. Is Chrome open with KeyGal installed?"})
+        events.pop(jid, None)
+        r = results.pop(jid)
+        if r.get("error"):
+            return self._send(502, {"error": r["error"]})
+        d = r.get("data") or {}
+        state = d.get("state") if d.get("state") in kgsites.STATES else "unknown"
+        account = d.get("account") if isinstance(d.get("account"), str) else None
+        learn_site(site, target, account if state == "signed-in" else None, state, "scan")
+        return self._send(200, {"ok": True, "data": {"site": site, "profile": target, "state": state,
+                                                      "account": account if state == "signed-in" else None, "why": d.get("why")}})
+
     def _manual(self):
         """Finish by hand: a key the human pasted into the popup after a run failed at/after the mint.
         Extension only (the CLI never carries a key). Validated like an automated key, then delivered
@@ -1493,8 +1566,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True})
         if self.path == "/profiles":
             import time
+            known = sites_load()["profiles"]
             return self._send(200, [{"profile": p, "lastPoll": round(time.time() - workers.get(p, 0)), "doing": doing.get(p),
-                                     "engine": engines.get(p)} for p in connected_profiles()])
+                                     "engine": engines.get(p), "firstSeen": (known.get(p) or {}).get("firstSeen"),
+                                     "lastSeen": (known.get(p) or {}).get("lastSeen")} for p in connected_profiles()])
         if self.path == "/next":
             import time
             try:
@@ -1505,6 +1580,10 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError:
                     engines[prof] = 1
                 doing.pop(prof, None)  # polling again = finished whatever it was doing
+                try:  # a profile we haven't met is recorded (firstSeen/lastSeen); a known one at most every 5 minutes
+                    sites_update(lambda d: kgsites.touch_profile(d, prof))
+                except Exception:
+                    pass
                 job = jobs.get(prof, timeout=25, engine=engines[prof])
             except queue.Empty:
                 return self._send(204)
@@ -1555,11 +1634,26 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(403, {"error": "CLI only"})
             b = self._body()
             cmd, site, env, args = b.get("cmd", "get"), b.get("site", ""), b.get("env", ""), b.get("args") or {}
-            target, perr = pick_profile(b.get("profile"), site or None)
-            if perr:
-                return self._send(409, {"error": perr})
-            if cmd in ("get", "save", "canary") and not SITE_RE.match(site):
+            want_profile, want_account = b.get("profile"), b.get("account")
+            if want_account is not None and not (isinstance(want_account, str) and 0 < len(want_account) <= 200):
+                return self._send(400, {"error": "bad --account"})
+            route_site = site or None
+            if cmd == "revoke":   # the ledger knows the site and the profile that made the key
+                e0 = next((x for x in load_ledger() if x["id"].startswith(b.get("id", "-"))), None)
+                if e0:
+                    route_site = e0.get("site")
+                    if not want_profile and e0.get("profile") in connected_profiles():
+                        want_profile = e0["profile"]
+            if cmd == "probe":    # a scan names its profile and never goes through site routing
+                route_site, want_account = None, None
+            rt = route_profile(want_profile, route_site, want_account)
+            target = rt["target"]
+            if rt["error"]:
+                return self._send(409, {"error": rt["error"], "kind": rt["kind"], "profiles": rt["candidates"]})
+            if cmd in ("get", "save", "canary", "probe") and not SITE_RE.match(site):
                 return self._send(400, {"error": "bad site name"})
+            if cmd == "probe":
+                return self._probe(site, target)
             if cmd in ("get", "readkey") and not env:
                 return self._send(400, {"error": "--env is required"})
             recipe, meta = resolve_recipe(site) if site and cmd in ("get", "canary", "readkey") else (None, None)
@@ -1618,6 +1712,8 @@ class Handler(BaseHTTPRequestHandler):
                 elif d.get("display") != sr.get("display"):
                     return self._send(500, {"error": f"clicked row shows {d.get('display')}, expected {sr.get('display')}. Check the site!"})
                 out = {"ok": True, "data": {"revoked": bool(d.get("revoked")), "display": d.get("display"), "label": e.get("label")}}
+                if d.get("revoked"):
+                    learn_site(e["site"], run_profile(target), e.get("account"), "signed-in", "mint")
                 if d.get("revoked"):  # only now: delete every copy, recovery store last
                     deleted, pending = fl.cleanup(e["id"], sinkflow.Project.at(fl.cfg, start=cwd))
                     out["result"] = sinkflow.result("partial" if pending else "ok", action="revoked", site=e["site"],
@@ -1698,6 +1794,8 @@ class Handler(BaseHTTPRequestHandler):
                     events.pop(jid, None)
                     r = results.pop(jid)
                     if r.get("error"):
+                        if (r.get("errorInfo") or {}).get("kind") == "needs-login":   # remember it: the next routing sees it
+                            learn_site(site, run_profile(target), None, "signed-out", "scan")
                         step = (r.get("errorInfo") or {}).get("step")
                         before = isinstance(step, int) and mint_at is not None and step < mint_at
                         after = isinstance(step, int) and mint_at is not None and step >= mint_at
@@ -1713,6 +1811,7 @@ class Handler(BaseHTTPRequestHandler):
                             body_["manual"] = True
                         raise sinkflow.MintFailed(502, body_, maybe_minted=not before)
                     seen.update(r)
+                    learn_site(site, r.get("profile") or run_profile(target), r.get("account"), "signed-in", "mint")
                     seen["_label"] = label   # the name the key got on the site
                     return r
                 want_perms = b.get("perms") if isinstance(b.get("perms"), list) else None
@@ -1766,6 +1865,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(502, {"error": r["error"], "errorInfo": r.get("errorInfo"), "recipeMeta": meta,
                                         "hints": failure_hints(site, meta, r.get("errorInfo"), recipe) if meta else []})
             out = {"ok": True, "data": r.get("data")}
+            if cmd == "canary" and isinstance(r.get("data"), dict):   # a canary reads the login state for free
+                st = r["data"].get("status")
+                if st in ("ok", "needs-login"):
+                    login = st == "ok"
+                    acct = r["data"].get("account") if login and isinstance(r["data"].get("account"), str) else None
+                    learn_site(site, run_profile(target), acct, "signed-in" if login else "signed-out", "scan")
             if r.get("key"):  # drive-mode readkey: same delivery path as get; never back to the caller
                 rsite = site if SITE_RE.match(site or "") else "unknown"
                 secret = Secret(str(r["key"]).strip())
@@ -1788,6 +1893,9 @@ if "--profile" in sys.argv:
     del sys.argv[_i:_i + 2]
 
 
+ACCOUNT = None  # --account <site login> on get/up/rotate: the profile signed in to the site as that account
+
+
 class HelperDown(Exception):
     pass
 
@@ -1795,6 +1903,8 @@ class HelperDown(Exception):
 def call(method: str, path: str, body=None, timeout=400, raise_down=False):
     if path == "/request" and isinstance(body, dict) and PROFILE and not body.get("profile"):
         body = {**body, "profile": PROFILE}
+    if path == "/request" and isinstance(body, dict) and ACCOUNT and not body.get("account") and body.get("cmd", "get") in ("get", "rotate"):
+        body = {**body, "account": ACCOUNT}
     req = urllib.request.Request(
         f"http://{HOST}:{PORT}{path}",
         method=method,
@@ -1822,7 +1932,7 @@ def cmd_test(a) -> int:
     _, live = call("GET", "/profiles")
     allp = [x["profile"] for x in live]
     profs = ([p for p in allp if PROFILE.lower() in p.lower()] or [PROFILE]) if PROFILE else allp or [None]
-    worst, best, report = 0, {}, []
+    worst, report = 0, []
     for site in targets:
         for prof in profs:
             code, r = call("POST", "/request", {"cmd": "canary", "site": site, "profile": prof})
@@ -1835,8 +1945,7 @@ def cmd_test(a) -> int:
                 worst = max(worst, 5)
                 continue
             d = r["data"]
-            if d["status"] != "needs-login" and prof:
-                best.setdefault(site, prof)
+            # (the helper records each canary's login state in sites.json; profiles.json stays hand-written)
             # JSON is for machines (the nightly canary files issues from it): no page URLs, and no
             # site account or Chrome profile email unless asked for.
             row = {"site": site, "status": d["status"]}
@@ -1856,10 +1965,6 @@ def cmd_test(a) -> int:
                 print(f"    account on site: {d.get('account') or '(not found on page)'}")
             if "keyRows" in d:
                 print(f"    keys page: {d['keyRows']} key rows readable; cleanup: {d.get('cleanup')}")
-    if best:
-        m = site_profiles(); m.update(best); save_site_profiles(m)
-        if not as_json:
-            print("logged in: " + ", ".join(f"{k} → {v}" for k, v in sorted(best.items())))
     if as_json:
         print(json.dumps(report, indent=2))
     return worst
@@ -2026,6 +2131,8 @@ def request_get(cfg, site, *, env, var=None, new=False, to=None, cwd=None, reuse
     res = sinkflow.result("error", site=site, error=str(r.get("error", code)))
     if code in (409, 504):
         res = sinkflow.result("needs_human", site=site, human=sinkflow.human(str(r.get("error", code)), f"keygal get {site}"))
+    if code == 409 and r.get("profiles"):   # several Chrome profiles fit: say which (emails and site logins, no secrets)
+        res["profiles"] = r["profiles"]
     res["hints"] = r.get("hints") or []
     if code == 502 and (r.get("recipeMeta") or {}).get("source") in ("feed", "bundled", "dev"):
         res["report"] = report_url(site, r["recipeMeta"], r.get("errorInfo"))
@@ -2088,7 +2195,7 @@ def dry_profiles(site, need_engine=None) -> dict:
         return {"helper": "not running", "ok": False, "human": "Start the KeyGal helper: keygal serve"}
     live = live or []
     names = [x["profile"] for x in live]
-    target, err = pick_profile(PROFILE, site, live=names)
+    target, err = pick_profile(PROFILE, site, live=names, account=ACCOUNT)
     out = {"helper": "running", "connected": names, "target": target, "ok": not err and bool(names)}
     if err:
         out["error"] = err
@@ -2983,14 +3090,180 @@ def cmd_cloudflare(a) -> int:
     return emit(kgcf.cli_setup(kgcf.Cloudflare(fl), browser=browser, paste=a.paste, account=a.account), a.json)
 
 
+def live_profiles(timeout=5):
+    """[{profile, lastPoll, doing, engine, ...}] from the helper, or None if it isn't running."""
+    try:
+        _, live = call("GET", "/profiles", timeout=timeout, raise_down=True)
+    except HelperDown:
+        return None
+    return live or []
+
+
+def profiles_report(live) -> dict:
+    """keygal.profiles/1: the Chrome profiles KeyGal knows, and which site each is signed in to."""
+    store, manual = sites_load(), site_profiles()
+    by = {x["profile"]: x for x in live or []}
+    profs = []
+    for p in sorted({*store["profiles"], *by}):
+        x, k = by.get(p) or {}, store["profiles"].get(p) or {}
+        d = x.get("doing")
+        profs.append({"profile": p, "connected": p in by, "lastPoll": x.get("lastPoll"), "engine": x.get("engine"),
+                      "doing": {"cmd": d.get("cmd"), "site": d.get("site")} if d else None,
+                      "firstSeen": k.get("firstSeen"), "lastSeen": k.get("lastSeen")})
+    rows = kgsites.rows_for(store, manual if isinstance(manual, dict) else {})
+    for r in rows:
+        r["ageSeconds"] = kgsites.age_seconds(r["checkedAt"])
+    return {"schema": "keygal.profiles/1", "helper": "running" if live is not None else "not running",
+            "profiles": profs, "sites": rows}
+
+
+def print_site_table(rows):
+    if not rows:
+        return
+    w = {k: max([len(k)] + [len(str(r.get(k) or "-")) for r in rows]) for k in ("site", "profile", "account", "state")}
+    print(f"{'SITE':<{w['site']}}  {'PROFILE':<{w['profile']}}  {'SITE ACCOUNT':<{w['account']}}  {'STATE':<{w['state']}}  CHECKED      SOURCE")
+    for r in rows:
+        src = r["source"] + (f" ({r['via']})" if r["source"] == "manual" and r.get("via") else "")
+        print(f"{r['site']:<{w['site']}}  {r['profile']:<{w['profile']}}  {r['account'] or '-':<{w['account']}}  "
+              f"{r['state']:<{w['state']}}  {kgsites.age_text(r.get('ageSeconds')):<11}  {src}")
+
+
+def cmd_profiles(a) -> int:
+    sub = getattr(a, "profiles_cmd", None)
+    if sub == "scan":
+        return cmd_profiles_scan(a)
+    if sub == "set":
+        return cmd_profiles_set(a)
+    if sub == "unset":
+        return cmd_profiles_unset(a)
+    live = live_profiles(3)
+    rep = profiles_report(live)
+    if a.json:
+        print(json.dumps(rep, indent=2))
+        return 0
+    if live is None:
+        print("(helper isn't running: keygal serve; showing what was saved)")
+    elif not live:
+        print("(no KeyGal connected)")
+    for x in rep["profiles"]:
+        d = x["doing"]
+        state = ("busy: " + f"{d['cmd']} {d.get('site') or ''}".strip() if d else f"idle (polled {x['lastPoll']}s ago)") if x["connected"] \
+            else "not connected"
+        print(f"{x['profile']:32} {state}" + (f"  engine {x['engine']}" if x.get("engine") else "") +
+              (f"  first seen {x['firstSeen'][:10]}" if x.get("firstSeen") else ""))
+    if rep["sites"]:
+        print()
+        print_site_table(rep["sites"])
+    elif rep["profiles"]:
+        print("\n(no site logins recorded yet: keygal profiles scan)")
+    return 0
+
+
+def cmd_profiles_scan(a) -> int:
+    as_json = bool(getattr(a, "scan_json", False) or getattr(a, "json", False))
+    live = live_profiles()
+    if live is None:
+        sys.exit("keygal: helper isn't running. Start it with `keygal serve`.")
+    _, listed = call("GET", "/recipes")
+    known = [x["site"] for x in listed or []]
+    sites = list(dict.fromkeys(a.sites)) or known
+    bad = [s for s in sites if s not in known]
+    if bad:
+        sys.exit(f"keygal: no recipe for {', '.join(bad)} (keygal recipes)")
+    names = [x["profile"] for x in live]
+    if PROFILE:
+        names = kgsites.match_profile(PROFILE, names)
+    if not names:
+        sys.exit("keygal: no Chrome profile with KeyGal is connected" + (f" matching '{PROFILE}'" if PROFILE else ""))
+    eng = {x["profile"]: x.get("engine") or 1 for x in live}
+    results, errors = [], 0
+    for prof in names:   # one profile at a time, one site at a time: never several tabs at once
+        if eng.get(prof, 1) < PROBE_ENGINE:
+            msg = f"extension engine {eng.get(prof, 1)} can't scan (needs {PROBE_ENGINE}): reload KeyGal in that profile"
+            results.append({"profile": prof, "site": None, "state": None, "error": msg})
+            errors += 1
+            if not as_json:
+                print(f"keygal: {prof}: {msg}", file=sys.stderr)
+            continue
+        for site in sites:
+            if not as_json:
+                print(f"keygal: scanning {site} in {prof}…", file=sys.stderr)
+            code, r = call("POST", "/request", {"cmd": "probe", "site": site, "profile": prof}, timeout=120)
+            if code != 200:
+                errors += 1
+                results.append({"profile": prof, "site": site, "state": None, "error": str((r or {}).get("error", code))})
+                if not as_json:
+                    print(f"keygal:   failed: {results[-1]['error']}", file=sys.stderr)
+                continue
+            d = r["data"]
+            results.append({"profile": prof, "site": site, "state": d["state"], "account": d.get("account"), "why": d.get("why")})
+    if as_json:
+        print(json.dumps({"schema": "keygal.profiles.scan/1", "results": results}, indent=2))
+    else:
+        rep = profiles_report(live)
+        mine = [r for r in rep["sites"] if r["site"] in sites and r["profile"] in names]
+        print_site_table(mine)
+        unk = [r for r in results if r.get("state") == "unknown"]
+        if unk:
+            print(f"\n{len(unk)} check(s) were inconclusive (state unknown): the site has no login cookie or account info in its recipe, "
+                  "or the page didn't settle in time.")
+    return 1 if results and errors == len(results) else 0
+
+
+def known_profile_names():
+    live = live_profiles(3) or []
+    return sorted({*sites_load()["profiles"], *(x["profile"] for x in live)})
+
+
+def cmd_profiles_set(a) -> int:
+    if not SITE_RE.match(a.site):
+        sys.exit(f"keygal: bad site name {a.site!r}")
+    known = known_profile_names()
+    hits = kgsites.match_profile(a.profile, known)
+    if len(hits) != 1:
+        sys.exit(f"keygal: '{a.profile}' doesn't name one known Chrome profile (known: {', '.join(known) or 'none yet'})")
+    m = site_profiles()
+    m = m if isinstance(m, dict) else {}
+    m[a.site] = hits[0]
+    save_site_profiles(m)
+    print(f"keygal: {a.site} will use {hits[0]} (saved in {SITE_PROFILES}; a scan never changes it)")
+    return 0
+
+
+def cmd_profiles_unset(a) -> int:
+    m = site_profiles()
+    m = m if isinstance(m, dict) else {}
+    if a.site not in m:
+        sys.exit(f"keygal: no saved profile for {a.site}")
+    if a.profile and not kgsites.match_profile(a.profile, [m[a.site]]):
+        sys.exit(f"keygal: {a.site} is saved as {m[a.site]}, not '{a.profile}'; nothing changed")
+    gone = m.pop(a.site)
+    save_site_profiles(m)
+    print(f"keygal: {a.site} no longer pinned to {gone}")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(prog="keygal")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("serve")
     sub.add_parser("skill-md", help="print SKILL.md for agents (how to use KeyGal without seeing keys)")
-    sub.add_parser("profiles", help="Chrome profiles with KeyGal connected, and what each is doing")
+    pf = sub.add_parser("profiles", help="Chrome profiles, and which site each is signed in to (scan, set, unset)")
+    pf.add_argument("--json", action="store_true", help="keygal.profiles/1: profiles and the per-site table; no keys, no cookies")
+    pfsub = pf.add_subparsers(dest="profiles_cmd")
+    pfs = pfsub.add_parser("scan", help="ask each connected profile which sites it is signed in to (creates and clicks nothing)")
+    pfs.add_argument("sites", nargs="*", help="sites to check (default: every site with a recipe)")
+    pfs.add_argument("--json", action="store_true", dest="scan_json", help="keygal.profiles.scan/1")
+    pfse = pfsub.add_parser("set", help="always use this profile for a site (writes ~/.keygal/profiles.json)")
+    pfse.add_argument("site")
+    pfse.add_argument("profile", help="the Chrome profile's email, or a unique part of it")
+    pfun = pfsub.add_parser("unset", help="forget the saved profile for a site")
+    pfun.add_argument("site")
+    pfun.add_argument("profile", nargs="?", help="only if the saved profile is this one")
     g = sub.add_parser("get")
     g.add_argument("site")
+    g.add_argument("--account", help="the login you use on the site: use the Chrome profile signed in as it "
+                   "(needed when several profiles are signed in)")
     g.add_argument("--env", default=".env")
     g.add_argument("--var")
     g.add_argument("--new", action="store_true", help="mint a new key even if a working one exists")
@@ -3013,6 +3286,7 @@ def main():
     up.add_argument("--dry-run", action="store_true", help="what each get would do; contacts nothing")
     up.add_argument("--json", action="store_true", help="a list of keygal.result/1 objects; never contains keys")
     up.add_argument("--new", action="store_true", help="mint new keys even where working ones exist")
+    up.add_argument("--account", help="the site login to use (applies to every site that has several profiles signed in)")
     sk = sub.add_parser("sinks", help="which secret stores are installed and ready, with the next step for each")
     sk.add_argument("--json", action="store_true")
     dr = sub.add_parser("doctor", help="check the helper, extension, config, sinks and ledger")
@@ -3131,6 +3405,8 @@ def main():
     rb.add_argument("--include-drafts", action="store_true", help="also ship docs-only recipes (testing only)")
     rb.add_argument("--version", type=int, help="YYYYMMDDHHMM (default: HEAD commit time)")
     a = ap.parse_args()
+    if a.cmd in ("get", "up", "rotate") and getattr(a, "account", None):
+        globals()["ACCOUNT"] = a.account
 
     if a.cmd == "serve":
         ensure_home()
@@ -3175,15 +3451,7 @@ def main():
     elif (a.cmd == "sites" and a.sites_cmd == "test") or (a.cmd == "recipe" and a.recipe_cmd == "test"):
         sys.exit(cmd_dry_test(a) if a.dry_run else cmd_test(a))
     elif a.cmd == "profiles":
-        _, live = call("GET", "/profiles")
-        if not live:
-            print("(no KeyGal connected)")
-        for x in live:
-            d = x.get("doing")
-            print(f"{x['profile']:32} " + (f"busy: {d['cmd']} {d.get('site') or ''}" if d else f"idle (polled {x['lastPoll']}s ago)"))
-        m = site_profiles()
-        if m:
-            print("sites: " + ", ".join(f"{k} → {v}" for k, v in sorted(m.items())))
+        sys.exit(cmd_profiles(a))
     elif a.cmd == "recipe" and a.recipe_cmd == "lint":
         sys.exit(cmd_lint(a))
     elif a.cmd == "recipe" and a.recipe_cmd in ("list", "show", "rm", "submit"):

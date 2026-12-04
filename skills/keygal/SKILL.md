@@ -21,6 +21,9 @@ keygal get <site> [--env .env] [--var NAME] [--to env,op:vault=Work] [--json]   
 keygal get <site> --perm r2:read --scope bucket=media   # only a key recorded with these perms/scope, else a new one
 keygal get <site> --label NAME        # the key with this name; none -> a new key with that name
 keygal get <site> --id ID             # exactly this key (id or unique prefix); never makes a new one
+keygal get <site> --account LOGIN     # use the Chrome profile signed in to the site as LOGIN (when several are)
+keygal profiles [--json]              # Chrome profiles, and which site each is signed in to (and as whom)
+keygal profiles scan [site...]        # re-check logins in every connected profile (creates nothing)
 keygal get <site> --dry-run           # what would happen (recipe, Chrome profile, stores, reuse); acts on nothing
 keygal init [path] [--yes] [--json]   # scan the repo: keys it needs, vault, run command; writes .keygal.json
 keygal up [--dry-run] [--json] [--new]  # every key .keygal.json lists: reuse first, mint only what's missing
@@ -57,6 +60,19 @@ Run `keygal serve` once in a terminal if the helper isn't running (`keygal docto
 - `--label NAME` with no such key makes a new one named NAME (ask first, as for any new key). If a live key
   already has that name but doesn't fit `--perm`/`--scope`, it's exit 2 `label_taken`: ask the user.
 - Labels: letters, digits, `.` `_` `-`; never a key or an email. `.keygal.json` sites may carry `"label"` or `"id"`.
+
+## Which Chrome profile (several profiles, several site accounts)
+KeyGal knows which Chrome profile is signed in to which site, and as which site login (`keygal profiles`).
+- It picks the profile by itself when only one is signed in to the site (or the user saved a default). Don't pass `--profile` unless asked.
+- If several profiles are signed in, `get`/`up` exit 2 (`needs_human`) and list them as `profile (as site login)`,
+  also in `result.profiles[]`. Choose with `--account <site login>` (the login the *task* needs, e.g. the user's
+  work account on that site) or `--profile <email>`. If you can't tell which one the task needs, ask the user; never guess.
+- `keygal profiles --json` (`keygal.profiles/1`): `profiles[]` (`connected`, `firstSeen`) and `sites[]` (`site`, `profile`,
+  `account`, `state`, `checkedAt`, `source`). Read it to pick an `--account`; it holds no keys or cookies.
+- `keygal profiles scan [site...]` re-checks logins in every connected profile (opens background tabs, creates and clicks
+  nothing, takes a while; ask first if there are many sites). Run it when the table is stale or a site is `unknown`.
+- `keygal profiles set <site> <profile>` / `unset <site>` pin a default: the user's call, not yours.
+- Nobody signed in: exit 2 asking the human to sign in to the site in Chrome. Relay it and stop.
 
 ## Keys with specific permissions (Cloudflare, Supabase, ... many keys per account)
 - Ask for what the task needs: `keygal get cloudflare --perm r2:read --scope bucket=media --json`. Perms are short

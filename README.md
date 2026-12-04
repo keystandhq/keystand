@@ -248,6 +248,35 @@ keygal revoke <id> --yes                           # DELETE /user/tokens/{id}, t
   The creator token is read from the recovery store into memory and only ever sent in the Authorization
   header; errors are redacted. Recipes may say `"apiMint": "cloudflare"` to route perm requests to this module.
 
+## Chrome profiles
+
+Load KeyGal in each Chrome profile you use. Each copy tells the helper its Chrome profile (the Google account
+it is signed in to), and KeyGal tracks which profile is signed in to which **site**, and as which **site
+account** (the login on the site, which can differ from the Chrome profile).
+
+```
+keygal profiles                      # profiles, and a table: site, profile, site account, state, checked, source
+keygal profiles --json               # the same for agents (keygal.profiles/1; no keys, no cookies)
+keygal profiles scan [site...]       # ask each connected profile which sites it is signed in to
+keygal profiles set openai me@work.example.com   # always use this profile for a site (manual)
+keygal profiles unset openai
+keygal get openai --account me@home.example.com  # the profile signed in to openai as that login
+```
+
+- **Scan** is read-only: for each profile and site, one at a time, the extension checks the recipe's `loginCookie`
+  (presence only, never the value) or opens the keys page in a background tab and sees whether it lands on a login
+  page, reads the site account if the recipe says how, closes the tab, and moves on (30 s limit per site). It
+  creates nothing and clicks nothing. Results go to `~/.keygal/sites.json`. Sites with neither a cookie nor a clear
+  keys page can come back `unknown`.
+- **Routing** never guesses. Order: `--profile`; `--account` (the one profile signed in as that login); the
+  hand-written `~/.keygal/profiles.json` (`{site: profile}`, set with `profiles set`; scans never touch it); the
+  one profile signed in to the site; a single connected profile. If several are signed in, `get`/`up` exit 2 and
+  list them with their site accounts and the three ways to choose. If none is signed in you get the usual
+  "sign in" step, naming the profiles.
+- **Learning**: every mint and revoke records the profile and account; a run that ends at a login page marks that
+  profile signed-out; a profile seen for the first time is listed with first/last seen.
+- Needs extension engine 5 for `scan` (reload the extension; older ones still work for everything else).
+
 ## Choosing a key (names, ids, ambiguity)
 
 Every key has an `id` (12 hex characters) and may have a `label` (its name). When several keys could serve a

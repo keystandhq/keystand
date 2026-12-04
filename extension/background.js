@@ -3,11 +3,12 @@
 
 importScripts("feed.js"); // FEED_URL, TRUSTED_KEYS, verifyBundle, refreshFeed, loadBundled, officialRecipe
 importScripts("engine.js"); // in-page functions (doStep, readKey, listKeyRows, ...), validateKey, clickUntil
+importScripts("probe.js"); // sensitiveHost, matchesLogin, classifyProbe (the profile scan)
 
 const SERVER = "http://127.0.0.1:8799";
 // Recipe engine version. Keep in step with ENGINE in the keygal script. Bump when the
 // engine learns a new action or field; the helper refuses jobs that need a newer engine.
-const ENGINE = 4;
+const ENGINE = 5; // 5: the "probe" job (keygal profiles scan)
 const HDR = { "X-KeyGal": "1", "Content-Type": "application/json" };
 const DEFAULT_LOGIN = ["/login", "/signin", "/sign-in", "/signup", "/sign-up", "/auth", "accounts.google.com"];
 
@@ -491,6 +492,50 @@ async function readAccount(tabId, recipe) {
   return inPage(tabId, pageAccount, spec).catch(() => null);
 }
 
+// Profile scan: is this Chrome profile signed in to the recipe's site, and as whom? Creates nothing and
+// clicks nothing. Cookie first (presence only, no tab), else one background tab on the keys page.
+// The tab is always closed, and the whole check stops after `timeout` ms.
+async function probeSite(recipe, timeout = 30000) {
+  const domains = recipeDomains(recipe);
+  const url = recipe.keysPage || recipe.startUrl;
+  if (!url || !onDomain(url, domains)) return { state: "unknown", why: "off-domain" };
+  if (sensitiveHost(url)) return { state: "unknown", why: "sensitive-host" };
+  const patterns = recipe.loginPatterns || DEFAULT_LOGIN;
+  let tabId = null, cancelled = false, timer;
+  const work = async () => {
+    const cookie = await sessionCookiePresent(recipe);
+    const needTab = cookie === null || (cookie === true && !!recipe.account);
+    let sig = { cookie, decisive: !!recipe.keysPage };
+    if (cookie !== false && needTab) {
+      const tab = await chrome.tabs.create({ url, active: false });
+      tabId = tab.id;
+      if (cancelled) return null;
+      await waitLoaded(tab.id, 15000);
+      await sleep(1200); // SPA login walls render after load
+      const t = await chrome.tabs.get(tab.id);
+      const urlLogin = matchesLogin(t.url, patterns);
+      const onSite = onDomain(t.url, domains);
+      const domLogin = !urlLogin && onSite ? !!(await inPage(tab.id, looksLikeLogin).catch(() => false)) : false;
+      sig = { ...sig, urlLogin, onSite, domLogin };
+    }
+    const state = classifyProbe(sig);
+    let account = null;
+    if (state === "signed-in" && recipe.account && tabId != null && !cancelled) {
+      account = await readAccount(tabId, recipe).catch(() => null);
+      if (typeof account !== "string" || account.length > 200) account = null;
+    }
+    return { state, account, how: cookie !== null ? "cookie" : "page" };
+  };
+  try {
+    const out = await Promise.race([work(), new Promise((res) => { timer = setTimeout(() => res(null), timeout); })]);
+    return out || { state: "unknown", why: "timeout" };
+  } finally {
+    cancelled = true;
+    clearTimeout(timer);
+    if (tabId != null) chrome.tabs.remove(tabId).catch(() => {});
+  }
+}
+
 // Key tables often render row by row after load. Wait until the list is non-empty and its size
 // hasn't changed for a moment, so "exactly one row matches" isn't judged on a half-drawn table.
 async function stableRows(tabId, timeout) {
@@ -742,6 +787,9 @@ async function handleJob(job) {
       await chrome.storage.local.remove("drive");
       return { data: { saved: recipe.site, steps: recipe.steps.length, ...(saved.warning ? { warning: saved.warning } : {}) } };
     }
+    case "probe": // profile scan: signed in to this site? (helper sends the recipe; nothing is created)
+      if (!a.recipe) throw new Error("probe needs a recipe");
+      return { data: await probeSite(a.recipe, Math.min(Number(a.timeout) || 30000, 60000)) };
     case "reload": // picks up code changes without a trip to chrome://extensions
       stopping = true;
       setTimeout(() => chrome.runtime.reload(), 300);

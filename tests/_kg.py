@@ -80,7 +80,8 @@ kg = load()
 def fresh_home():
     """A new empty ~/.keygal for one test; returns its path."""
     home = Path(tempfile.mkdtemp(prefix="keygal-test-", dir=_HOME))
-    for name, sub in (("HOME", ""), ("USER_RECIPES", "recipes"), ("LEDGER", "ledger.json")):
+    for name, sub in (("HOME", ""), ("USER_RECIPES", "recipes"), ("LEDGER", "ledger.json"),
+                      ("SITES_FILE", "sites.json"), ("SITE_PROFILES", "profiles.json")):
         if hasattr(kg, name):
             setattr(kg, name, home / sub if sub else home)
     Fakes.reset()
