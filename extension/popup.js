@@ -15,6 +15,18 @@ function h(tag, attrs = {}, ...kids) {
 const fill = (el, ...kids) => { el.replaceChildren(...kids.flat()); };
 const say = (t) => { $("msg").textContent = t; };
 
+async function runSite(n) {
+  say("Running…");
+  const r = await send({ type: "run", site: n });
+  if (!r.ok) {
+    say(r.error);
+    if (r.retryable) $("msg").append(h("div", { class: "row" }, h("button", { class: "primary", onclick: () => runSite(n) }, "Retry with updated recipe")));
+    return;
+  }
+  await navigator.clipboard.writeText(r.key).catch(() => {});
+  say(`Got ${mask(r.key)} (copied to clipboard)`);
+}
+
 async function render() {
   const s = await send({ type: "status" });
 
@@ -61,13 +73,7 @@ async function render() {
   fill($("recipes"), names.map((n) => h("div", { class: "row" },
     h("span", {}, h("b", {}, n), " → ", h("code", {}, s.recipes[n].envVar)),
     h("span", {},
-      h("button", { onclick: async () => {
-        say("Running…");
-        const r = await send({ type: "run", site: n });
-        if (!r.ok) return say(r.error);
-        await navigator.clipboard.writeText(r.key).catch(() => {});
-        say(`Got ${mask(r.key)} (copied to clipboard)`);
-      } }, "Get key"),
+      h("button", { onclick: () => runSite(n) }, "Get key"),
       " ",
       h("button", { onclick: async () => { await send({ type: "delete-recipe", site: n }); render(); } }, "✕")))));
 }

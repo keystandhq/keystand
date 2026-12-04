@@ -3,6 +3,7 @@
   "name": "KeyGal (prototype)",
   "version": "0.1.0",
   "description": "Lets your agents get API keys from websites you're logged in to. Learns each site's key flow once, then replays it.",
+  "minimum_chrome_version": "137",
   "permissions": [
     "tabs",
     "scripting",
@@ -12,7 +13,8 @@
     "identity.email"
   ],
   "host_permissions": [
-    "<all_urls>"
+    "<all_urls>",
+    "https://indraneelk.github.io/*"
   ],
   "background": {
     "service_worker": "background.js"

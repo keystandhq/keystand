@@ -1,6 +1,8 @@
 // KeyGal background: records recipes (learn mode), replays them (run mode),
 // and takes jobs from the local helper so agents can ask for keys.
 
+importScripts("feed.js"); // FEED_URL, TRUSTED_KEYS, verifyBundle, refreshFeed, loadBundled, officialRecipe
+
 const SERVER = "http://127.0.0.1:8799";
 // Recipe engine version. Keep in step with ENGINE in the keygal script. Bump when the
 // engine learns a new action or field; the helper refuses jobs that need a newer engine.
@@ -12,13 +14,33 @@ const DEFAULT_LOGIN = ["/login", "/signin", "/sign-in", "/signup", "/sign-up", "
 const get = async (k) => (await chrome.storage.local.get(k))[k];
 const set = (k, v) => chrome.storage.local.set({ [k]: v });
 
-async function getRecipe(site) {
-  try { // the helper's copy is the source of truth
+// Where a recipe comes from (the same order as the helper): your own, learned in this browser
+// -> the helper's pick (your ~/.keygal recipes, the repo in dev mode, its verified feed)
+// -> this extension's verified feed copy or bundled snapshot, whichever is newer.
+// Jobs from the helper carry their recipe, so this is only used for popup runs.
+let bundledCache;
+async function bundledFeed() {
+  if (bundledCache === undefined) bundledCache = await loadBundled();
+  return bundledCache;
+}
+async function resolveRecipe(site) {
+  const local = ((await get("recipes")) || {})[site];
+  if (local) return { recipe: local, meta: { source: "user" } };
+  try {
     const r = await fetch(`${SERVER}/recipes/${encodeURIComponent(site)}`, { headers: HDR });
-    if (r.ok) return await r.json();
+    if (r.ok) return { recipe: await r.json(), meta: { source: "helper" } };
   } catch (_) {}
-  const local = (await get("recipes")) || {}; // offline fallback
-  return local[site] || null;
+  const feed = await get("feed");
+  return officialRecipe(site, { feed: feed && feed.bundle, bundled: await bundledFeed(), engine: ENGINE });
+}
+async function getRecipe(site) {
+  const r = await resolveRecipe(site);
+  return r ? r.recipe : null;
+}
+async function refreshFeedNow() {
+  const st = await refreshFeed({ storage: { get, set } });
+  if (!st.ok && st.status !== "disabled") console.warn("KeyGal feed:", st.status, st.error || "");
+  return st;
 }
 
 // Which Google account is this Chrome profile signed in as? ("" if not signed in to Chrome.)
@@ -199,8 +221,20 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       return reply({ ok: true });
     }
     if (msg.type === "run") {
-      try { return reply({ ok: true, key: (await runRecipe(msg.site)).key }); }
-      catch (e) { return reply({ ok: false, error: String(e.message || e), errorInfo: errorInfo(e) }); }
+      const res = await resolveRecipe(msg.site);
+      try { return reply({ ok: true, key: (await runRecipe(msg.site, { recipe: res && res.recipe })).key }); }
+      catch (e) {
+        const info = errorInfo(e);
+        let retryable = false;
+        if (res && ["feed", "bundled"].includes(res.meta.source)) {
+          // An official recipe failed: maybe it was fixed since. Offer a retry only if the feed
+          // changed and the run stopped before the mint click (never risk minting twice).
+          const st = await refreshFeedNow();
+          const mint = res.recipe.steps.findIndex((s) => s.mints);
+          retryable = st.status === "updated" && info.step != null && mint >= 0 && info.step < mint;
+        }
+        return reply({ ok: false, error: String(e.message || e), errorInfo: info, recipeMeta: res && res.meta, retryable });
+      }
     }
   })();
   return true;
@@ -770,7 +804,11 @@ async function pollLoop() {
 }
 
 chrome.alarms.create("poll", { periodInMinutes: 0.5 });
+chrome.alarms.create("feed", { periodInMinutes: 60 });
 chrome.alarms.onAlarm.addListener((a) => a.name === "poll" && pollLoop());
+chrome.alarms.onAlarm.addListener((a) => a.name === "feed" && refreshFeedNow());
 chrome.runtime.onStartup.addListener(pollLoop);
 chrome.runtime.onInstalled.addListener(pollLoop);
+chrome.runtime.onStartup.addListener(refreshFeedNow);
+chrome.runtime.onInstalled.addListener(refreshFeedNow);
 pollLoop();

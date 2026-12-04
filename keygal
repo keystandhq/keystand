@@ -1367,11 +1367,13 @@ def main():
     s = sub.add_parser("save", help="save the steps so far as a recipe")
     s.add_argument("site")
     s.add_argument("--var")
-    rp = sub.add_parser("recipe", help="recipe library: lint, bundle")
+    rp = sub.add_parser("recipe", help="recipe library: lint, pull, bundle")
     rpsub = rp.add_subparsers(dest="recipe_cmd", required=True)
     rl = rpsub.add_parser("lint", help="check recipes against the rules (default: the repo's recipes/)")
     rl.add_argument("paths", nargs="*")
     rl.add_argument("--user", action="store_true", help="lint your own recipes in ~/.keygal/recipes")
+    rpl = rpsub.add_parser("pull", help="fetch and verify the signed feed now")
+    rpl.add_argument("--snapshot", metavar="DIR", help="also copy the verified feed into DIR (releases: extension/)")
     rb = rpsub.add_parser("bundle", help="build the feed file dist/recipes.json (deterministic per commit)")
     rb.add_argument("--out", default="dist")
     rb.add_argument("--include-drafts", action="store_true", help="also ship docs-only recipes (testing only)")
@@ -1457,6 +1459,23 @@ def main():
             print("sites: " + ", ".join(f"{k} → {v}" for k, v in sorted(m.items())))
     elif a.cmd == "recipe" and a.recipe_cmd == "lint":
         sys.exit(cmd_lint(a))
+    elif a.cmd == "recipe" and a.recipe_cmd == "pull":
+        st = pull_feed()
+        print(f"keygal: feed {st['status']}" + (f": version {st['version']}" if st.get("version") else "") +
+              (f" ({st['error']})" if st.get("error") else ""))
+        if st["status"] == "disabled":
+            sys.exit("keygal: no trusted feed key yet; paste the real public key into TRUSTED_KEYS first")
+        if a.snapshot:
+            import shutil
+            src = feed_dir() / "recipes.json"
+            if not load_verified(src):
+                sys.exit("keygal: no verified feed in the cache to snapshot")
+            dst = Path(a.snapshot)
+            dst.mkdir(parents=True, exist_ok=True)
+            for name in ("recipes.json", "recipes.json.sig"):
+                shutil.copyfile(feed_dir() / name, dst / name)
+            print(f"keygal: snapshot version {load_verified(src)['version']} copied to {dst}/recipes.json(.sig)")
+        sys.exit(0 if st["ok"] else 1)
     elif a.cmd == "recipe" and a.recipe_cmd == "bundle":
         try:
             data = bundle_recipes(include_drafts=a.include_drafts, version=a.version)
