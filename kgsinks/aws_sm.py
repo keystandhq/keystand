@@ -5,7 +5,8 @@ put-secret-value, get-secret-value, describe-secret, list-secrets, delete-secret
 cli-usage-parameters-file (2026-12-04). The value goes in a 0600 temp file (`--secret-string
 file://...`), deleted right after; never argv. Name keygal/<site>/<id>, tags managed_by/keygal_id/
 keygal_site. Revoke schedules deletion with a recovery window (sinks.aws-sm.recovery_window_days,
-default 7; 0 = delete without recovery).
+default 7; 0 = delete without recovery). `sinks.aws-sm.endpoint` (global config only; https, or
+http for localhost) is passed as `--endpoint-url`, e.g. for LocalStack or a VPC endpoint.
 """
 from .base import (Caps, FIELD_ID, FIELD_SITE, MARKER, Secret, Sink, SinkError, SinkStatus, item_name,
                    parse_item_name, pointer, validate)
@@ -22,13 +23,26 @@ class AwsSmSink(Sink):
     verified_docs = True
     docs = "https://docs.aws.amazon.com/cli/latest/reference/secretsmanager/create-secret.html"
     options = {"region": ("region", {"global", "project", "inline"}), "profile": ("name", {"global"}),
-               "recovery_window_days": ("int", {"global"})}
+               "recovery_window_days": ("int", {"global"}), "endpoint": ("url", {"global"})}
     install_hint = "install the AWS CLI v2 and run `aws configure` or `aws sso login`"
     login_hint = "run `aws sso login` (or `aws configure`)"
     timeout = 30.0
 
+    def endpoint(self):
+        from .config import ConfigError
+        from .vault import check_addr
+        e = self.opts.get("endpoint")
+        if not e:
+            return None
+        try:
+            return check_addr(e)
+        except ConfigError as x:
+            raise SinkError(f"aws-sm: {x}", kind="invalid")
+
     def common(self):
         a = ["--output", "json"]
+        if self.endpoint():
+            a += ["--endpoint-url", self.endpoint()]
         if self.opt("region"):
             a += ["--region", self.opt("region")]
         if self.opt("profile"):
