@@ -243,6 +243,100 @@ class ValidityTest(Base):
         self.assertEqual((k["validUntil"], k["expiringSoon"], k["validity"]), (soon, True, "valid"))
 
 
+class DryRunTest(Base):
+    """--dry-run resolves everything and acts on nothing: no job, no mint, no revoke, no deletes."""
+    seed = LedgerCommandsTest.seed
+
+    def setUp(self):
+        super().setUp()
+        r = json.loads((ROOT / "tests" / "fixtures" / "good" / "full.json").read_text())
+        kg.USER_RECIPES.mkdir(parents=True, exist_ok=True)
+        (kg.USER_RECIPES / "example.json").write_text(json.dumps(r))
+        self.proj = Path(self.home) / "dry"
+        self.proj.mkdir()
+        self.calls = []
+
+    def helper(self, profiles):
+        def call(method, path, body_=None, timeout=400, raise_down=False):
+            self.calls.append((method, path))
+            assert path == "/profiles", path   # nothing that acts
+            return 200, profiles
+        kg.call = call
+
+    def get(self, **kw):
+        args = dict(site="example", env=str(self.proj / ".env"), var=None, new=False, to=None)
+        args.update(kw)
+        code, out, _ = run(kg.cmd_dry_get, **args)
+        return code, json.loads(out)
+
+    def test_get_without_helper_needs_a_human_and_mints_nothing(self):
+        code, r = self.get()
+        self.assertEqual((code, r["status"], r["schema"]), (2, "needs_human", "keygal.dryrun/1"))
+        self.assertEqual(r["recipe"]["source"], "user")
+        self.assertEqual(r["recipe"]["mintStep"], 2)
+        self.assertEqual([t["sink"] for t in r["delivery"]["targets"]], ["keychain", "env"])
+        self.assertIn("keygal serve", " ".join(r["problems"]))
+        self.assertEqual(r["wouldDo"], "mint a new key")
+        self.assertEqual(kg.load_ledger(), [])
+        self.assertFalse((self.proj / ".env").exists())
+
+    def test_get_routes_and_gates_engine(self):
+        self.helper([{"profile": "a@example.com", "engine": 3}])
+        code, r = self.get()
+        self.assertEqual((code, r["status"]), (0, "ok"), r)
+        self.assertEqual(r["profiles"]["target"], "a@example.com")   # the only connected profile
+        self.assertEqual(r["profiles"]["connected"], ["a@example.com"])
+        self.helper([{"profile": "a@example.com", "engine": 1}])
+        code, r = self.get()
+        self.assertEqual(code, 2)
+        self.assertIn("update KeyGal", " ".join(r["problems"]))
+        self.helper([{"profile": "a@example.com", "engine": 3}, {"profile": "b@example.com", "engine": 3}])
+        code, r = self.get()
+        self.assertEqual(code, 2)
+        self.assertIn("several Chrome profiles", " ".join(r["problems"]))
+
+    def test_get_reports_reuse_candidates(self):
+        self.helper([])
+        r_, _ = self.seed(to="env")
+        code, r = self.get()
+        self.assertEqual(r["ledger"][0]["key_id"], r_["key_id"])
+        self.assertTrue(r["wouldDo"].startswith("reuse"))
+        self.assertEqual(code, 0)
+        self.assertNotIn(KEY, json.dumps(r))
+        code, r = self.get(new=True)
+        self.assertEqual((code, r["wouldDo"]), (2, "mint a new key"))
+
+    def test_get_unknown_site_and_bad_sink(self):
+        code, r = self.get(site="nosuchsite")
+        self.assertEqual((code, r["status"]), (1, "error"))
+        code, r = self.get(to="webhook")
+        self.assertEqual(code, 1)
+
+    def test_revoke_dry_run(self):
+        self.helper([{"profile": "a@example.com", "engine": 3}])
+        r_, _ = self.seed(to="env")
+        code, out, _ = run(kg.cmd_dry_revoke, id=r_["key_id"][:6])
+        r = json.loads(out)
+        self.assertEqual(code, 1)
+        self.assertIn("keygal match", " ".join(r["problems"]))
+        kg.update_entry(r_["key_id"], siteRecord={"display": "ex_ab…cd", "siteKeyId": "k1", "confidence": "certain"})
+        code, out, _ = run(kg.cmd_dry_revoke, id=r_["key_id"])
+        r = json.loads(out)
+        self.assertEqual((code, r["status"]), (0, "ok"), r)
+        self.assertEqual(sorted(d["sink"] for d in r["wouldDelete"]), ["env", "keychain"])
+        self.assertEqual(kg.load_ledger()[0]["status"], "active")   # nothing happened
+        self.assertEqual(self.calls, [("GET", "/profiles")])
+
+    def test_recipe_test_dry_run(self):
+        self.helper([{"profile": "a@example.com", "engine": 3}])
+        code, out, _ = run(kg.cmd_dry_test, site="example", all=False)
+        r = json.loads(out)
+        self.assertEqual(code, 0, r)
+        steps = r["sites"][0]["wouldRun"]
+        self.assertEqual([s_["i"] for s_ in steps], [0, 1, 2])
+        self.assertTrue(steps[-1]["dryRun"])
+
+
 class SubprocessCliTest(Base):
     def test_sinks_runs_from_a_checkout_on_python39_floor(self):
         r = subprocess.run([sys.executable, str(ROOT / "keygal"), "sinks", "--json"], capture_output=True, text=True,

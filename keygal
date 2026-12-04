@@ -89,10 +89,11 @@ def save_site_profiles(m):
     SITE_PROFILES.write_text(json.dumps(m, indent=2) + "\n")
 
 
-def pick_profile(want, site=None):
+def pick_profile(want, site=None, live=None):
     """Which profile should run a job. None = any (only one connected).
-    Order: explicit --profile, then the profile last seen logged in to this site."""
-    live = connected_profiles()
+    Order: explicit --profile, then the profile last seen logged in to this site.
+    `live` lets the CLI's --dry-run reuse this with the helper's /profiles list."""
+    live = connected_profiles() if live is None else live
     if not want and site and len(live) > 1 and site_profiles().get(site) in live:
         return site_profiles()[site], None
     if want:
@@ -1353,7 +1354,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True})
         if self.path == "/profiles":
             import time
-            return self._send(200, [{"profile": p, "lastPoll": round(time.time() - workers.get(p, 0)), "doing": doing.get(p)} for p in connected_profiles()])
+            return self._send(200, [{"profile": p, "lastPoll": round(time.time() - workers.get(p, 0)), "doing": doing.get(p),
+                                     "engine": engines.get(p)} for p in connected_profiles()])
         if self.path == "/next":
             import time
             try:
@@ -1859,6 +1861,150 @@ def cmd_get(a) -> int:
     return emit(res, a.json)
 
 
+# ---------- --dry-run: resolve everything, act on nothing ----------
+def dry_profiles(site, need_engine=None) -> dict:
+    """Profile routing as the helper would do it, from its /profiles list (the extension isn't contacted)."""
+    try:
+        _, live = call("GET", "/profiles", timeout=3, raise_down=True)
+    except HelperDown:
+        return {"helper": "not running", "ok": False, "human": "Start the KeyGal helper: keygal serve"}
+    live = live or []
+    names = [x["profile"] for x in live]
+    target, err = pick_profile(PROFILE, site, live=names)
+    out = {"helper": "running", "connected": names, "target": target, "ok": not err and bool(names)}
+    if err:
+        out["error"] = err
+    elif not names:
+        out["human"] = "Open Chrome with the KeyGal extension loaded"
+    eng = next((x.get("engine") for x in live if x["profile"] == target), None) if target else \
+        (live[0].get("engine") if len(live) == 1 else None)
+    if need_engine and isinstance(eng, int) and eng < need_engine:
+        out.update(ok=False, error=f"the extension runs engine {eng}; this recipe needs {need_engine}: update KeyGal")
+    out["engine"] = eng
+    return out
+
+
+def dry_recipe(site) -> dict:
+    recipe, meta = resolve_recipe(site) if SITE_RE.match(site or "") else (None, None)
+    if not recipe:
+        return {"found": False}
+    errs, warns = lint_recipe(recipe, site)
+    steps = recipe.get("steps") or []
+    mint = next((i for i, st in enumerate(steps) if isinstance(st, dict) and st.get("mints")), None)
+    read = next((st for st in steps if isinstance(st, dict) and st.get("action") == "readKey"), {})
+    return {"found": True, **{k: (meta or {}).get(k) for k in ("source", "version", "hash", "level", "shadows")},
+            "minEngine": recipe_min_engine(recipe), "lint": {"errors": errs, "warnings": warns},
+            "steps": len(steps), "mintStep": mint, "readKeyFrom": read.get("from", "dom"),
+            "envVar": recipe.get("envVar"), "check": bool(recipe.get("check")), "revoke": bool(recipe.get("revoke")),
+            "validUntilIfMintedToday": recipe_valid_until(recipe)}
+
+
+def dry_exit(report) -> int:
+    print(json.dumps(report, indent=2))
+    return {"ok": 0, "needs_human": 2, "error": 1}[report["status"]]
+
+
+def cmd_dry_get(a) -> int:
+    """What `keygal get` would do: recipe, profile routing, delivery plan and sink readiness, ledger
+    reuse candidates (no values read). No job is queued and nothing is minted."""
+    site = a.site
+    rep_ = {"schema": "keygal.dryrun/1", "cmd": "get", "site": site, "status": "ok", "problems": []}
+    rec = dry_recipe(site)
+    rep_["recipe"] = rec
+    if not rec["found"]:
+        rep_["status"] = "error"
+        rep_["problems"].append(f"no recipe for {site}")
+        return dry_exit(rep_)
+    if rec["lint"]["errors"]:
+        rep_["status"] = "error"
+        rep_["problems"].append("the recipe fails lint")
+    recipe = resolve_recipe(site)[0]
+    var = a.var or recipe.get("envVar") or f"{site.upper().replace('-', '_')}_API_KEY"
+    rep_["var"] = var
+    try:
+        cfg = config()
+        fl = flow(forwarded_env(cfg))
+        proj = sinkflow.Project.at(fl.cfg, start=os.getcwd(), env_file=Path(a.env).resolve())
+        pl = fl.plan(site, a.to, proj)
+        st = dict((cls.name, s_) for cls, s_ in sink_statuses([n for n in pl.names() if n in kgsinks.SINKS],
+                                                                env={**os.environ, **forwarded_env(cfg)}))
+        rep_["delivery"] = {"source": pl.source, "recovery": pl.recovery, "targets": [
+            {"sink": n, "ready": st[n].ready, "detail": st[n].detail, **({"next": st[n].fix} if st[n].fix else {})}
+            for n in pl.names()]}
+        not_ready = [t for t in rep_["delivery"]["targets"] if not t["ready"]]
+    except (sinkconfig.ConfigError, InvalidIdent) as x:
+        rep_["status"] = "error"
+        rep_["problems"].append(str(x))
+        return dry_exit(rep_)
+    active = [e for e in load_ledger() if e.get("site") == site and e.get("status") == "active"]
+    rep_["ledger"] = [{"key_id": e["id"], "hint": e.get("hint"), "sinks": [p["sink"] for p in e.get("pointers") or []],
+                       "validUntil": e.get("validUntil"), "validity": e.get("validity")} for e in active]
+    reuse = bool(active) and not a.new
+    rep_["wouldDo"] = "reuse (checks the stored key first; mints only if it doesn't work)" if reuse else "mint a new key"
+    rep_["profiles"] = dry_profiles(site, rec["minEngine"])
+    if not reuse:   # minting needs the browser and every target ready (reuse can deliver partially)
+        if not rep_["profiles"]["ok"] and rep_["status"] == "ok":
+            rep_["status"] = "needs_human"
+            rep_["problems"].append(rep_["profiles"].get("error") or rep_["profiles"].get("human"))
+        if not_ready and rep_["status"] == "ok":
+            rep_["status"] = "needs_human"
+            rep_["problems"] += [f"{t['sink']}: {t.get('next') or t['detail']}" for t in not_ready]
+    return dry_exit(rep_)
+
+
+def cmd_dry_revoke(a) -> int:
+    """What `keygal revoke` would check and delete. Nothing is clicked or deleted."""
+    rep_ = {"schema": "keygal.dryrun/1", "cmd": "revoke", "id": a.id, "status": "ok", "problems": []}
+    e = next((x for x in load_ledger() if x["id"].startswith(a.id)), None)
+    if not e:
+        rep_["status"] = "error"
+        rep_["problems"].append("no such id")
+        return dry_exit(rep_)
+    sr = e.get("siteRecord") or {}
+    recipe = resolve_recipe(e["site"])[0] or {}
+    checks = {"status active": e.get("status") == "active",
+              "row confidence certain/strong": sr.get("confidence") in ("certain", "strong"),
+              "site key id known": bool(sr.get("siteKeyId")),
+              "recipe knows how to revoke": bool(recipe.get("revoke") and recipe.get("keysPage"))}
+    fl = flow()
+    rep_.update(site=e["site"], hint=e.get("hint"), checks=checks, display=sr.get("display"),
+                wouldDelete=[{"sink": p["sink"], "where": fl._describe(p)} for p in e.get("pointers") or []],
+                recipe=dry_recipe(e["site"]))
+    bad = [k for k, v in checks.items() if not v]
+    if bad:
+        rep_["status"] = "error"
+        rep_["problems"] += [f"fails: {k}" + (" (run keygal match)" if "row" in k or "site key" in k else "") for k in bad]
+        return dry_exit(rep_)
+    rep_["profiles"] = dry_profiles(e["site"], rep_["recipe"].get("minEngine"))
+    if not rep_["profiles"]["ok"]:
+        rep_["status"] = "needs_human"
+        rep_["problems"].append(rep_["profiles"].get("error") or rep_["profiles"].get("human"))
+    return dry_exit(rep_)
+
+
+def cmd_dry_test(a) -> int:
+    """What `keygal recipe test` would replay (up to, not including, the mint click)."""
+    sites = [x["site"] for x in list_recipes()] if a.all else [a.site]
+    if not sites or sites == [None]:
+        sys.exit("keygal: give a site or --all")
+    out = {"schema": "keygal.dryrun/1", "cmd": "recipe test", "status": "ok", "sites": []}
+    for site in sites:
+        rec = dry_recipe(site)
+        recipe = resolve_recipe(site)[0] if rec["found"] else None
+        row = {"site": site, "recipe": rec}
+        if recipe:
+            row["wouldRun"] = [{"i": i, "action": st.get("action"),
+                                **({"dryRun": True} if st.get("mints") else {})}
+                               for i, st in enumerate(recipe.get("steps") or []) if i <= (rec["mintStep"] or 0)]
+        if not rec["found"] or rec["lint"]["errors"]:
+            out["status"] = "error"
+        out["sites"].append(row)
+    out["profiles"] = dry_profiles(sites[0] if len(sites) == 1 else None)
+    if out["status"] == "ok" and not out["profiles"]["ok"]:
+        out["status"] = "needs_human"
+    return dry_exit(out)
+
+
 def sink_statuses(names=None, env=None) -> list:
     """[(cls, status)] for every built-in sink, probed in parallel with short timeouts."""
     from concurrent.futures import ThreadPoolExecutor
@@ -2099,6 +2245,7 @@ def main():
     g.add_argument("--new", action="store_true", help="mint a new key even if a working one exists")
     g.add_argument("--to", help="where the key goes: comma list of sinks, e.g. env,op:vault=Work (see `keygal sinks`)")
     g.add_argument("--json", action="store_true", help="machine-readable result (keygal.result/1); never contains the key")
+    g.add_argument("--dry-run", action="store_true", help="resolve recipe, profile, sinks and ledger; print JSON; mint nothing")
     sk = sub.add_parser("sinks", help="which secret stores are installed and ready, with the next step for each")
     sk.add_argument("--json", action="store_true")
     dr = sub.add_parser("doctor", help="check the helper, extension, config, sinks and ledger")
@@ -2112,6 +2259,7 @@ def main():
     stt = stsub.add_parser("test", help="canary: replay up to (not including) key creation, then back out")
     stt.add_argument("site", nargs="?")
     stt.add_argument("--all", action="store_true")
+    stt.add_argument("--dry-run", action="store_true")
     ls = sub.add_parser("list", help="show the ledger (expiry, last check)")
     ls.add_argument("--check", action="store_true", help="check every key against its site first (keygal check)")
     ls.add_argument("--json", action="store_true")
@@ -2121,6 +2269,7 @@ def main():
     rv = sub.add_parser("revoke", help="revoke a ledger key on its website (only if we're sure which row it is)")
     rv.add_argument("id")
     rv.add_argument("--yes", action="store_true", help="required: revoking can't be undone")
+    rv.add_argument("--dry-run", action="store_true", help="print the checks and what would be deleted; touch nothing")
     mt = sub.add_parser("match", help="find which row on the site is this ledger key")
     mt.add_argument("id")
     im = sub.add_parser("import", help="add an existing key (read from an env file) to the ledger")
@@ -2178,6 +2327,7 @@ def main():
     rt.add_argument("--all", action="store_true")
     rt.add_argument("--json", action="store_true", help="machine-readable; omits page URLs, the site account and profile")
     rt.add_argument("--with-account", action="store_true", help="include the site account and Chrome profile in --json")
+    rt.add_argument("--dry-run", action="store_true", help="resolve and lint only; print JSON; open nothing")
     rsu = rpsub.add_parser("submit", help="share your own recipe as a lead (scrubbed, prefilled GitHub issue)")
     rsu.add_argument("site")
     rrm = rpsub.add_parser("rm", help="delete your own recipe for a site (falls back to the official one)")
@@ -2199,7 +2349,9 @@ def main():
         threading.Thread(target=feed_loop, daemon=True).start()
         ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
     elif a.cmd == "get":
-        sys.exit(cmd_get(a))
+        sys.exit(cmd_dry_get(a) if a.dry_run else cmd_get(a))
+    elif a.cmd == "revoke" and a.dry_run:
+        sys.exit(cmd_dry_revoke(a))
     elif a.cmd == "sinks":
         sys.exit(cmd_sinks(a))
     elif a.cmd == "doctor":
@@ -2217,7 +2369,7 @@ def main():
         a.roots = a.roots or ["~/Desktop", "~/Documents", "~/Projects"]
         sys.exit(cmd_where(a))
     elif (a.cmd == "sites" and a.sites_cmd == "test") or (a.cmd == "recipe" and a.recipe_cmd == "test"):
-        sys.exit(cmd_test(a))
+        sys.exit(cmd_dry_test(a) if a.dry_run else cmd_test(a))
     elif a.cmd == "profiles":
         _, live = call("GET", "/profiles")
         if not live:
