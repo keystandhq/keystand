@@ -33,7 +33,7 @@
       "action": "readKey",
       "prefix": "",
       "selector": null,
-      "note": "Key format is {32-hex API Key ID}.{secret}, shown in full only once. The engine's readKey KEY_RE has no '.', so a DOM scrape would return only the 32-hex ID half. Needs the clipboard path (window.__keygalClip, click the copy button after create) or a readKey that allows '.'. Post-create reveal not seen."
+      "note": "Key format is {32-hex API Key ID}.{secret}, shown in full only once. Engine 3's key pattern allows an inner '.', so a DOM read now takes the whole key (tests/recordings/zai-dotted.json). Post-create reveal not seen live yet."
     }
   ],
   "check": {

@@ -95,10 +95,12 @@ def child_env(auth=None) -> dict:
     return env
 
 
-def run_cli(argv, *, stdin=None, timeout=20.0, env=None, secrets=(), cwd=None, binary=None) -> Result:
+def run_cli(argv, *, stdin=None, timeout=20.0, env=None, secrets=(), cwd=None, binary=None, argv_secret_ok=False) -> Result:
     """Run argv[0] (resolved) with argv[1:]. `stdin` is bytes or a Secret; `env` holds the sink's
     auth variables only. Raises SinkError(kind='unavailable') if the binary isn't there and
-    SinkError(kind='refused') if a secret would reach argv or env."""
+    SinkError(kind='refused') if a secret would reach argv or env. `argv_secret_ok` lifts the argv
+    check for one call; only an argv_secret sink passes it, and only when the global config's
+    allow_argv_secrets is set (the env check always applies)."""
     if not argv or not isinstance(argv[0], str):
         raise SinkError("no command", kind="error")
     secrets = tuple(secrets) + ((stdin,) if isinstance(stdin, Secret) else ())
@@ -106,7 +108,7 @@ def run_cli(argv, *, stdin=None, timeout=20.0, env=None, secrets=(), cwd=None, b
     for a in argv:
         if not isinstance(a, str):
             raise SinkError("argv must be strings", kind="error")
-        if any(r.decode(errors="ignore") in a for r in raws):
+        if not argv_secret_ok and any(r.decode(errors="ignore") in a for r in raws):
             raise SinkError("refusing to put a secret on a command line", kind="refused")
     for v in (env or {}).values():
         if any(r.decode(errors="ignore") in str(v) for r in raws):

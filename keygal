@@ -2027,7 +2027,10 @@ def sink_statuses(names=None, env=None) -> list:
     def probe(n):
         cls = kgsinks.SINKS[n]
         try:
-            return cls, kgsinks.make(n, cfg.sink_opts(n), env=env if env is not None else dict(os.environ), home=HOME).status()
+            opts = cfg.sink_opts(n)
+            if cls.caps.argv_secret and cfg.allow_argv:
+                opts["_allow_argv"] = True
+            return cls, kgsinks.make(n, opts, env=env if env is not None else dict(os.environ), home=HOME).status()
         except Exception as x:  # a probe must never take the command down
             from kgsinks.base import SinkStatus
             return cls, SinkStatus(False, False, f"probe failed ({type(x).__name__})")

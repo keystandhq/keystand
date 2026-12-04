@@ -1,0 +1,105 @@
+"""The opt-in Latchkey sink: the only sink that puts a key on a command line, and only when the global
+config says `allow_argv_secrets: true` (and lists it, being experimental). Fake `latchkey` CLI only."""
+import json
+import unittest
+from pathlib import Path
+
+from _kg import Fakes, fresh_home, kg  # noqa: F401
+
+import kgsinks
+from kgsinks import config as C
+from kgsinks import flow as F
+from kgsinks.base import Secret, SinkError
+
+KEY = "sk-or-v1-" + "fake0" * 10
+
+
+def cfg(home, **data):
+    (Path(home) / "config.json").write_text(json.dumps({"version": 1, "install_salt": "00" * 16, **data}))
+    return C.Config(home)
+
+
+class LatchkeySinkTest(unittest.TestCase):
+    def setUp(self):
+        self.home = fresh_home()
+        self._rec = C.platform_recovery
+        C.platform_recovery = lambda: "keychain"
+        self.proj = Path(self.home) / "proj"
+        self.proj.mkdir()
+
+    def tearDown(self):
+        C.platform_recovery = self._rec
+
+    def latchkey_calls(self):
+        return Fakes.calls("latchkey")
+
+    def test_refused_without_the_global_opt_in(self):
+        c = cfg(self.home, sinks={"latchkey": {}})
+        with self.assertRaises(C.ConfigError) as x:
+            C.plan(c, "openrouter", to="latchkey")
+        self.assertIn("allow_argv_secrets", str(x.exception))
+        # not listed (experimental) is refused too, even with the opt-in
+        with self.assertRaises(C.ConfigError):
+            C.plan(cfg(self.home, allow_argv_secrets=True), "openrouter", to="latchkey")
+        # a project file can't turn it on
+        (self.proj / ".keygal.json").write_text(json.dumps({"allow_argv_secrets": True}))
+        with self.assertRaises(C.ConfigError):
+            C.load_project(self.proj)
+
+    def test_detect_only_until_allowed(self):
+        st = kgsinks.make("latchkey", {}, home=self.home).status()
+        self.assertTrue(st.installed)
+        self.assertFalse(st.ready)
+        self.assertIn("allow_argv_secrets", st.fix)
+        with self.assertRaises(SinkError) as x:
+            kgsinks.make("latchkey", {}, home=self.home).store(_ctx(), Secret(KEY))
+        self.assertEqual(x.exception.kind, "refused")
+        self.assertEqual([c for c in self.latchkey_calls() if "auth" in c["argv"]], [])
+        # a user/project option can't smuggle the flag in either: Flow.sink drops it
+        fl = F.Flow(self.home, cfg=cfg(self.home, sinks={"latchkey": {}}), env={})
+        self.assertNotIn("_allow_argv", fl.sink("latchkey", {"_allow_argv": True}).opts)
+
+    def test_delivers_when_allowed_and_only_latchkey_sees_argv(self):
+        c = cfg(self.home, allow_argv_secrets=True, sinks={"latchkey": {"service": "openrouter"}})
+        fl = F.Flow(self.home, cfg=c, env={})
+        self.assertTrue(fl.sink("latchkey").status().ready)
+        r = fl.get("openrouter", var="OPENROUTER_API_KEY", env_file=self.proj / ".env", to="env,latchkey",
+                   mint=lambda l: {"key": KEY}, label="l")
+        self.assertEqual(r["status"], "ok", r)
+        self.assertEqual([d["sink"] for d in r["delivered"]], ["keychain", "env", "latchkey"])
+        self.assertEqual(Fakes.store("latchkey"), {"openrouter": f"Authorization: Bearer {KEY}"})
+        for call in Fakes.calls():
+            if call["tool"] != "latchkey":
+                self.assertNotIn(KEY, " ".join(call["argv"]))
+            self.assertNotIn(KEY, json.dumps(call["env"]))
+        self.assertNotIn(KEY, json.dumps(r))
+        self.assertNotIn(KEY, kg.LEDGER.read_text() if kg.LEDGER.exists() else "")
+        e = F.Ledger(self.home / "ledger.json").load()[0]
+        self.assertIn({"sink": "latchkey", "loc": "latchkey:openrouter"}, [{k: p[k] for k in ("sink", "loc")} for p in e["pointers"]])
+        deleted, pending = fl.cleanup(e["id"])
+        self.assertNotIn("latchkey", [p["sink"] for p in pending])
+        self.assertIn("left in Latchkey", next(d["result"] for d in deleted if d["sink"] == "latchkey"))
+
+    def test_tool_output_is_redacted(self):
+        Fakes.scenario({"latchkey": {"mode": "leak"}})
+        s = kgsinks.make("latchkey", {"_allow_argv": True}, home=self.home)
+        with self.assertRaises(SinkError) as x:
+            s.store(_ctx(), Secret(KEY))
+        self.assertNotIn(KEY, str(x.exception))
+        self.assertNotIn(KEY[-12:], str(x.exception))
+
+    def test_other_sinks_still_cannot_use_argv(self):
+        s = kgsinks.make("fly", {"app": "app", "_allow_argv": True}, home=self.home)
+        with self.assertRaises(SinkError) as x:
+            s.cli(["secrets", "set", KEY], secrets=(Secret(KEY),), argv_secret_ok=True)
+        self.assertEqual(x.exception.kind, "refused")
+
+
+def _ctx():
+    from kgsinks.base import KeyCtx
+    s = Secret(KEY)
+    return KeyCtx(key_id=s.sha256()[:12], site="openrouter", var="OPENROUTER_API_KEY", sha256=s.sha256())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -88,7 +88,9 @@ class Flow:
         for k, v in (scope or {}).items():         # a pointer's scope names where it was stored
             if k in cls.options and cls.options[k][0] not in ("url", "bool", "int"):
                 o[k] = v
-        o.update(opts or {})
+        o.update({k: v for k, v in (opts or {}).items() if not k.startswith("_allow")})
+        if cls.caps.argv_secret and self.cfg.allow_argv:   # only the global config can allow argv secrets
+            o["_allow_argv"] = True
         return cls(o, env=env, runner=self.runner, home=self.home)
 
     def ctx(self, e, proj=None, var=None):

@@ -80,7 +80,7 @@ def scenario():
     if mode == "timeout":
         time.sleep(60)
     if mode == "leak":   # a misbehaving tool that echoes what it was given into its error output
-        out(1, STDIN.decode(errors="replace"), "error: bad value " + STDIN.decode(errors="replace") + "\n")
+        out(1, STDIN.decode(errors="replace"), "error: bad value " + STDIN.decode(errors="replace") + " " + " ".join(ARGS) + "\n")
     if mode in MESSAGES.get(TOOL, {}):
         rc, msg = MESSAGES[TOOL][mode]
         out(rc, "", msg)
@@ -463,13 +463,24 @@ def fly():
     out(1, "", "fake fly: unsupported\n")
 
 
+def latchkey():
+    d = load("latchkey")
+    if ARGS[:1] == ["--version"]:
+        out(0, "latchkey 0.0.0-fake\n")
+    if ARGS[:2] == ["auth", "set"] and len(ARGS) == 5 and ARGS[3] == "-H":
+        d[ARGS[2]] = ARGS[4]
+        save("latchkey", d)
+        out(0)
+    out(1, "", "fake latchkey: unsupported\n")
+
+
 def simple():
     out(0, "fake 1.0\n")
 
 
 EMU = {"security": security, "secret-tool": secret_tool, "op": op, "bw": bw, "pass": pass_, "doppler": doppler,
        "aws": aws, "gcloud": gcloud, "az": az, "gh": gh, "vercel": vercel, "wrangler": wrangler, "fly": fly,
-       "flyctl": fly, "authsome": simple, "onecli": simple}
+       "flyctl": fly, "authsome": simple, "onecli": simple, "latchkey": latchkey}
 
 if __name__ == "__main__":
     record()

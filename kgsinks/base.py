@@ -250,10 +250,15 @@ class Sink:
     def child_env(self) -> dict:
         return {k: v for k, v in self.env.items() if k in self.auth_env and isinstance(v, str)}
 
-    def cli(self, args, *, stdin=None, secrets=(), timeout=None, cwd=None, ok=(0,)):
+    def cli(self, args, *, stdin=None, secrets=(), timeout=None, cwd=None, ok=(0,), argv_secret_ok=False):
         """Run this sink's binary; raises SinkError(kind) on failure. Returns the Result."""
+        extra = {}
+        if argv_secret_ok:   # only argv_secret sinks, only when the global config allows it
+            if not (self.caps.argv_secret and self.opts.get("_allow_argv") is True):
+                raise SinkError(f"{self.name}: refusing to put a secret on a command line", kind="refused")
+            extra["argv_secret_ok"] = True
         r = self.run([self.binary] + list(args), stdin=stdin, env=self.child_env(), secrets=secrets,
-                     timeout=timeout or self.timeout, cwd=cwd, binary=self.opts.get("_bin"))
+                     timeout=timeout or self.timeout, cwd=cwd, binary=self.opts.get("_bin"), **extra)
         if r.timed_out:
             raise SinkError(f"{self.name}: timed out after {timeout or self.timeout:g}s", kind="timeout")
         if r.rc not in ok:

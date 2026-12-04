@@ -22,7 +22,7 @@ os.environ.pop("KEYGAL_PROFILE", None)
 # Every CLI a sink can call is faked, first on PATH, for every test: nothing here can reach the
 # real Keychain, 1Password, gh, ... even if they're installed. See tests/fakes/fakecli.py.
 FAKE_TOOLS = ("security", "secret-tool", "op", "bw", "pass", "doppler", "aws", "gcloud", "az", "gh", "vercel",
-              "wrangler", "fly", "flyctl", "authsome", "onecli")
+              "wrangler", "fly", "flyctl", "authsome", "onecli", "latchkey")
 FAKEBIN = Path(_HOME) / "fakebin"
 FAKESTATE = Path(_HOME) / "fakestate"
 FAKEBIN.mkdir()

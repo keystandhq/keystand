@@ -369,10 +369,13 @@ for _n in SPECS:
     _make(_n)
 
 
+ARGV_OPT_IN = {"latchkey"}
+
+
 class RegistryTest(unittest.TestCase):
     def test_every_sink_has_a_contract_spec(self):
-        storing = {n for n, c in kgsinks.SINKS.items() if not c.caps.detect_only}
-        self.assertEqual(storing, set(SPECS))
+        storing = {n for n, c in kgsinks.SINKS.items() if not c.caps.detect_only and not c.caps.argv_secret}
+        self.assertEqual(storing, set(SPECS))   # argv-secret sinks have their own tests (test_latchkey_sink)
 
     def test_caps_consistent_and_flags_declared(self):
         for n, c in kgsinks.SINKS.items():
@@ -383,7 +386,9 @@ class RegistryTest(unittest.TestCase):
                 self.assertFalse(c.caps.read or c.caps.find, n)
             if c.caps.detect_only:
                 self.assertTrue(c.consumes, n)
-            self.assertFalse(c.caps.argv_secret, f"{n}: no built-in sink puts a secret in argv")
+            if c.caps.argv_secret:   # opt-in only: experimental (must be listed) and refused without allow_argv_secrets
+                self.assertIn(n, ARGV_OPT_IN, f"{n}: no other built-in sink puts a secret in argv")
+                self.assertTrue(c.experimental and c.caps.write_only, n)
             self.assertTrue(c.docs, n)
             for k, (kind, where) in c.options.items():
                 self.assertTrue(where <= {"global", "project", "inline"}, n)
