@@ -19,6 +19,8 @@ Doppler, ...). **You never see a key and must never ask for one.**
 ```
 keygal get <site> [--env .env] [--var NAME] [--to env,op:vault=Work] [--json]   # reuse a working key, else make one
 keygal get <site> --dry-run           # what would happen (recipe, Chrome profile, stores, reuse); acts on nothing
+keygal init [path] [--yes] [--json]   # scan the repo: keys it needs, vault, run command; writes .keygal.json
+keygal up [--dry-run] [--json] [--new]  # every key .keygal.json lists: reuse first, mint only what's missing
 keygal list [--check] [--json]        # keys KeyGal made: site, hint, where stored, expiry, last check
 keygal check [<id>] [--json]          # is each key still valid? (the site's free check endpoint)
 keygal where <id> [--json]            # where copies of a key live (names, never values)
@@ -37,6 +39,17 @@ Run `keygal serve` once in a terminal if the helper isn't running (`keygal docto
 | 2 | needs_human | Tell the user `human.action` (log in to the site in Chrome, unlock a password manager, or **finish by hand in the KeyGal popup**: they paste the key there, not to you). Then run `human.then`. |
 | 3 | partial | The key works but some stores are pending; tell the user, `keygal sync` retries. |
 | 1 | error | Report `error`; if a `report` link is present, offer it to the user. |
+
+## A whole repo (`keygal init`, `keygal up`)
+- `keygal init --json` scans `.env.example`/`.env.sample`/`.env.template`/`.env.tpl`, `.env*` names (never
+  values), code (`process.env.X`, `os.environ[...]`, `os.getenv`, `ENV[...]`, `std::env::var`, `os.Getenv`)
+  and `${{ secrets.X }}` in workflows; maps names to recipes; picks a vault only if the user's global config
+  enables it. Without a terminal it prints the plan and exits 2: show the user the summary and ask before
+  re-running with `--yes` (which only adds to an existing `.keygal.json`).
+- `keygal up --json` prints a list of `keygal.result/1` (one per site). Exit 0 all ok, 3 partial, 2 needs a
+  human (relay each `human.action`), 1 error. Nothing is minted if any store isn't ready.
+- Vaults deliver keys to the app, not KeyGal: start the app with the printed run command
+  (`doppler run -- …`, `op run --env-file .env.tpl -- …`, or the framework's own `.env` loading).
 
 ## Typical flow
 1. `keygal get openrouter --json` in the project folder.

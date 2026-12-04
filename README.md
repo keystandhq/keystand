@@ -70,6 +70,36 @@ keygal doctor
 
 Agents: `keygal get <site> --json` returns `{status, key_id, delivered, pending, human: {who, action}}` and never the key. Exit codes: 0 ok, 2 a human must act, 3 delivered partly (`keygal sync`), 1 error.
 
+## A whole repo: `keygal init` and `keygal up`
+
+```
+keygal init            # scan this repo (git root): keys it needs, where they'd go, how the app gets them
+keygal init --yes      # write .keygal.json without asking (only adds to an existing file)
+keygal up              # get every key .keygal.json lists: reuse first, mint only what's missing
+keygal up --dry-run    # what each get would do; contacts nothing
+```
+
+`init` reads env templates (`.env.example`, `.env.sample`, `.env.template`, `.env.tpl`), the *names* in any
+`.env*` file (never the values), code references (`process.env.X`, `import.meta.env.X`, `os.environ[...]`,
+`os.getenv`, `ENV[...]`, `std::env::var`, `os.Getenv`) and `${{ secrets.X }}` in `.github/workflows`, and
+maps each name to a recipe (`envVar`, plus a recipe's `envAliases`). Names that look like keys but have no
+recipe are listed, not written. Vault hints: `doppler.yaml` → doppler, `.infisical.json` → infisical, `op://`
+references → 1Password, `fly.toml`, `wrangler.toml`/`.jsonc`, `.vercel/` → deploy targets, workflow secrets →
+`gh-secret` (repo from the GitHub `origin`). A hinted sink is written only if your **global** config enables it;
+otherwise init says what to enable or set up. Nothing detected: `.env` + recovery store, as before. It shows
+a summary (or a diff of an existing `.keygal.json`), asks y/N (no terminal: prints and exits 2), offers to
+add `.env` to `.gitignore`, and loads the result back through the normal config checks.
+
+`up` runs `get` for each site in order: a reuse-only pass first (ledger, then vault find), then **one**
+readiness check of every target store across all sites (anything locked → exit 2, nothing minted), then the
+mints. A site whose mint needs the browser or a login is reported as needs-human and the rest carry on.
+Exit 0 all ok, 3 partial, 2 needs a human, 1 error; `--json` is a list of `keygal.result/1`.
+
+**KeyGal only places keys. Your vault delivers them to the app:** `doppler run -- npm run dev`,
+`op run --env-file .env.tpl -- <cmd>` (point the `op://` references at the KeyGal items), `infisical run -- <cmd>`,
+your framework's own `.env` loading (Next, Vite, python-dotenv, …), or GitHub Actions reading
+`${{ secrets.NAME }}`. `init` and `up` both print the run command they'd use.
+
 ## Recipe format
 
 ```json
