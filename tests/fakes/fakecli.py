@@ -81,6 +81,8 @@ def scenario():
         time.sleep(60)
     if mode == "leak":   # a misbehaving tool that echoes what it was given into its error output
         out(1, STDIN.decode(errors="replace"), "error: bad value " + STDIN.decode(errors="replace") + " " + " ".join(ARGS) + "\n")
+    if TOOL == "wrangler" and mode == "logged_out" and ARGS == ["whoami"]:   # real 4.33: exit 0, text only
+        out(0, "Getting User settings...\nYou are not authenticated. Please run `wrangler login`.\n")
     if mode in MESSAGES.get(TOOL, {}):
         rc, msg = MESSAGES[TOOL][mode]
         out(rc, "", msg)
@@ -431,8 +433,10 @@ def vercel():
 
 def wrangler():
     d = load("wrangler")
-    if ARGS[:1] == ["whoami"]:
-        out(0, {"loggedIn": True})
+    if ARGS[:1] == ["whoami"]:      # like wrangler 4.33: no --json flag; exit 0 either way
+        if len(ARGS) > 1:
+            out(1, "", f"✘ [ERROR] Unknown argument: {ARGS[1].lstrip('-')}\n")
+        out(0, "Getting User settings...\n👋 You are logged in with an OAuth Token, associated with the email user@example.com.\n")
     w = flag("--name")
     if ARGS[:2] == ["secret", "put"]:
         d[f"{w}|{ARGS[2]}"] = STDIN.decode()

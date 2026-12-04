@@ -32,10 +32,15 @@ class WranglerSink(Sink):
     def status(self):
         if not self.which():
             return self.not_installed()
+        # wrangler 4.33 has no `whoami --json` ("Unknown argument: json", exit 1) and `whoami` exits 0
+        # even when logged out, so read its text (checked locally with no credentials, 2026-12-04)
         try:
-            self.cli(["whoami", "--json"], timeout=20)
+            r = self.cli(["whoami"], timeout=20)
         except SinkError as e:
             return SinkStatus(True, False, f"not logged in ({e.kind})", self.login_hint)
+        text = (r.out + r.err).decode(errors="replace").lower()
+        if "not authenticated" in text or "logged in" not in text:
+            return SinkStatus(True, False, "not logged in", self.login_hint)
         return SinkStatus(True, True, "logged in")
 
     def store(self, ctx, secret):
