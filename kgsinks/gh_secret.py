@@ -99,8 +99,8 @@ class GhSecretSink(Sink):
         return f"GitHub secret: {sc.get('repo')} {ptr['loc'].rsplit(':', 1)[-1]}" + (f" (env {sc['env']})" if sc.get("env") else "") \
             + (f" ({sc['app']})" if sc.get("app") else "")
 
-    # ---- holder ----
-    # detection is custom (kgsinks/holders.py detect_github: workflows, environments, dependabot.yml)
+    # ---- store ----
+    # detection is custom (kgsinks/stores.py detect_github: workflows, environments, dependabot.yml)
     list_by = "date"
     after = "none"
     after_note = "the next workflow run reads the new value"

@@ -106,7 +106,7 @@ class RenderSink(Sink):
     def describe(self, ptr):
         return f"Render service {(ptr.get('scope') or {}).get('service_id')}: {ptr['loc'].rsplit(':', 1)[-1]}"
 
-    # ---- holder ----
+    # ---- store ----
     detect_rules = ({"file": "render.yaml", "why": "render.yaml", "opts": {}},)
     list_by = "value"
     after = "redeploy"

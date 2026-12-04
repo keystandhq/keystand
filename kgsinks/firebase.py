@@ -80,7 +80,7 @@ class FirebaseSink(Sink):
     def describe(self, ptr):
         return f"Firebase project {(ptr.get('scope') or {}).get('project')}: {ptr['loc'].rsplit(':', 1)[-1]}"
 
-    # ---- holder ----
+    # ---- store ----
     detect_rules = ({"file": "firebase.json", "why": "firebase.json",
                      "opts": {"project": (".firebaserc", "json", "projects.default")}},)
     list_by = "value"

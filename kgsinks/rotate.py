@@ -3,10 +3,10 @@
 State is kept on the OLD ledger row (`rotation`), so a crash at any point is resumable and nothing in it
 is a secret or a path:
   {"id", "state": minting|writing|retiring|finished|aborted, "startedAt", "newId", "graceUntil",
-   "targets": [{"holder", "opts", "name", "certainty", "project"?, "file"?, "state": todo|done|failed, "error"?}],
-   "unconfirmed": [{"holder", "name", "where", "certainty"}]}
+   "targets": [{"store", "opts", "name", "certainty", "project"?, "file"?, "state": todo|done|failed, "error"?}],
+   "unconfirmed": [{"store", "name", "where", "certainty"}]}
 
-Steps (docs/holders-plan.md section 4):
+Steps (docs/stores-plan.md section 4):
   plan (where) -> old row "retiring" (frees its label) -> mint the new key (same site, label, perms, scope,
   profile) -> check it -> write every confirmed place -> "retiring" with graceUntil -> later `--finish`
   revokes the old key once the grace passed and the site doesn't show it used since the rotation.
@@ -23,7 +23,7 @@ from pathlib import Path
 
 from . import fingerprint as _fp
 from . import flow as _flow
-from . import holders as _h
+from . import stores as _h
 from .base import InvalidIdent, NotSupported, SinkError, now, valid
 from .registry import SINKS
 
@@ -110,10 +110,10 @@ class Rotator:
         targets, unconfirmed, unwritable, manual = [], [], [], []
         seen = set()
 
-        def writable(holder, opts):
-            cls = SINKS.get(holder)
+        def writable(store, opts):
+            cls = SINKS.get(store)
             if not cls or cls.caps.detect_only:
-                return False, "this holder can't be written"
+                return False, "this store can't be written"
             if cls.caps.argv_secret and not self.fl.cfg.allow_argv:
                 return False, "it only takes keys on the command line (allow_argv_secrets)"
             return True, None
@@ -123,12 +123,12 @@ class Rotator:
                 continue   # the old key's own recovery item: the new key gets its own
             place = _h.verify_pointer(cx, old, p)
             name = place["name"]
-            t = {"holder": p["sink"], "opts": {k: v for k, v in (p.get("scope") or {}).items()},
+            t = {"store": p["sink"], "opts": {k: v for k, v in (p.get("scope") or {}).items()},
                  "name": name, "certainty": place.get("certainty"), "where": place.get("where"), "state": "todo"}
             if p["sink"] == "env":
                 sc = p.get("scope") or {}
                 t.update(project=sc.get("project"), file=sc.get("file"), opts={})
-            key = (t["holder"], name, tuple(sorted(t["opts"].items())), t.get("project"), t.get("file"))
+            key = (t["store"], name, tuple(sorted(t["opts"].items())), t.get("project"), t.get("file"))
             if key in seen:
                 continue
             seen.add(key)
@@ -136,37 +136,37 @@ class Rotator:
                 t["certainty"] = "gone"
                 unwritable.append({**t, "why": "no longer there"})
                 continue
-            ok, why = writable(t["holder"], t["opts"])
+            ok, why = writable(t["store"], t["opts"])
             if not ok:
                 unwritable.append({**t, "why": why})
             elif _h.confirmed(t["certainty"]) or place.get("error"):
-                # an unreachable holder (error) still has KeyGal's delivery record: try to write it
+                # an unreachable store (error) still has KeyGal's delivery record: try to write it
                 targets.append(t)
             else:
                 unconfirmed.append(t)
         if repo:
             rr = _h.where_repo(cx, repo, self.recipes)
             names = {old.get("var")} | _h.recipe_names(self.recipes, old.get("site"))
-            det = {(d["holder"]): d for d in _h.detect(repo)}
+            det = {(d["store"]): d for d in _h.detect(repo)}
             for name, items in rr["names"].items():
                 for it in items:
-                    if it.get("holder") == "file":
+                    if it.get("store") == "file":
                         continue
                     mine = it.get("key_id") == old["id"]
                     unknown = it.get("key_id") is None and name in names
                     if not (mine or unknown):
                         continue
-                    opts = {k: v for k, v in ((det.get(it["holder"]) or {}).get("opts") or {}).items()}
-                    t = {"holder": it["holder"], "opts": opts, "name": name, "certainty": it.get("certainty"),
+                    opts = {k: v for k, v in ((det.get(it["store"]) or {}).get("opts") or {}).items()}
+                    t = {"store": it["store"], "opts": opts, "name": name, "certainty": it.get("certainty"),
                          "where": it.get("target"), "state": "todo"}
-                    if it["holder"] == "env":
+                    if it["store"] == "env":
                         pid = self.fl.cfg.project_id(Path(repo).resolve())
                         t.update(project=pid, file=it.get("file") or ".env", opts={})
-                    key = (t["holder"], name, tuple(sorted(t["opts"].items())), t.get("project"), t.get("file"))
+                    key = (t["store"], name, tuple(sorted(t["opts"].items())), t.get("project"), t.get("file"))
                     if key in seen:
                         continue
                     seen.add(key)
-                    ok, why = writable(t["holder"], t["opts"])
+                    ok, why = writable(t["store"], t["opts"])
                     if not ok:
                         unwritable.append({**t, "why": why})
                     elif mine and _h.confirmed(t["certainty"]):
@@ -182,7 +182,7 @@ class Rotator:
                     key = ("env", h["var"], (), pid, rel)
                     if key not in seen:
                         seen.add(key)
-                        targets.append({"holder": "env", "opts": {}, "name": h["var"], "certainty": "fingerprint",
+                        targets.append({"store": "env", "opts": {}, "name": h["var"], "certainty": "fingerprint",
                                         "project": pid, "file": rel, "where": f".env: {h['var']} ({rel})", "state": "todo"})
                     continue
             manual.append({k: h.get(k) for k in ("path", "line", "var", "kind")})
@@ -202,7 +202,7 @@ class Rotator:
         rid = uuid.uuid4().hex[:8]
         started = _iso(self.clock())
         stored_targets = [{k: v for k, v in t.items() if k != "where"} for t in writes]
-        unconf = [{"holder": t["holder"], "name": t["name"], "certainty": t["certainty"]} for t in plan["unconfirmed"]
+        unconf = [{"store": t["store"], "name": t["name"], "certainty": t["certainty"]} for t in plan["unconfirmed"]
                   if not include_unconfirmed]
         self._update(old["id"], lambda x: (x.__setitem__("status", "retiring"), x.__setitem__("rotation", {
             "id": rid, "state": "minting", "startedAt": started, "targets": stored_targets, "unconfirmed": unconf,
@@ -233,7 +233,7 @@ class Rotator:
 
     def _public_plan(self, plan, include_unconfirmed):
         def pub(t):
-            return {k: t.get(k) for k in ("holder", "name", "where", "certainty", "file") if t.get(k) is not None}
+            return {k: t.get(k) for k in ("store", "name", "where", "certainty", "file") if t.get(k) is not None}
         return {"write": [pub(t) for t in plan["targets"] + (plan["unconfirmed"] if include_unconfirmed else [])],
                 "unconfirmed": [] if include_unconfirmed else [pub(t) for t in plan["unconfirmed"]],
                 "unwritable": [{**pub(t), "why": t.get("why")} for t in plan["unwritable"]],
@@ -304,7 +304,7 @@ class Rotator:
                             error=f"{why}; the old key is untouched and still active")
 
     def _ctx_project(self, t, cwd):
-        if t["holder"] != "env":
+        if t["store"] != "env":
             return _flow.Project(), None
         root = None
         if cwd:
@@ -336,22 +336,22 @@ class Rotator:
             proj, why = self._ctx_project(t, cwd)
             if proj is None:
                 t.update(state="failed", error=why)
-                failed.append({"holder": t["holder"], "name": t["name"], "error": why})
+                failed.append({"store": t["store"], "name": t["name"], "error": why})
                 continue
             new = self._get(new["id"])
-            _, delivered, pending, _ = self.fl._deliver(new, secret, [(t["holder"], dict(t.get("opts") or {}))],
+            _, delivered, pending, _ = self.fl._deliver(new, secret, [(t["store"], dict(t.get("opts") or {}))],
                                                         proj, t["name"])
             if delivered:
                 t.update(state="done", at=now())
                 t.pop("error", None)
-                done.append({"holder": t["holder"], "name": t["name"], "to": delivered[0].get("to")})
+                done.append({"store": t["store"], "name": t["name"], "to": delivered[0].get("to")})
                 try:
-                    h = self.fl.sink(t["holder"], opts=t.get("opts"))
+                    h = self.fl.sink(t["store"], opts=t.get("opts"))
                     a = h.after_update({"scope": t.get("opts") or {}})
                 except (SinkError, InvalidIdent):
                     a = None
                 if a and a.get("kind") != "none":
-                    entry = {"holder": t["holder"], "name": t["name"], **a}
+                    entry = {"store": t["store"], "name": t["name"], **a}
                     if redeploy and a.get("can_redeploy"):
                         try:
                             entry["redeployed"] = h.redeploy({"scope": t.get("opts") or {}})
@@ -362,7 +362,7 @@ class Rotator:
             else:
                 msg = (pending[0].get("message") if pending else "not delivered")
                 t.update(state="failed", error=msg)
-                failed.append({"holder": t["holder"], "name": t["name"], "error": msg,
+                failed.append({"store": t["store"], "name": t["name"], "error": msg,
                                "fix": pending[0].get("fix") if pending else None})
             targets[i] = t
             self._set_rot(oid, targets=targets)
@@ -370,7 +370,7 @@ class Rotator:
             return self._result("partial", old=self._get(oid), new=new, plan=plan, done=done, failed=failed, after=after,
                                 notes=list(notes) + ["some places still have the old key; `keygal rotate --resume` "
                                                      "(or `keygal sync`) retries them; the old key stays active until then"],
-                                human=_flow.human(f"{failed[0]['holder']}: {failed[0].get('fix') or failed[0]['error']}",
+                                human=_flow.human(f"{failed[0]['store']}: {failed[0].get('fix') or failed[0]['error']}",
                                                   f"keygal rotate --resume {oid}"))
         grace = datetime.timedelta(seconds=int(rot.get("graceSeconds", DEFAULT_GRACE.total_seconds())))
         until = _iso(self.clock() + grace)

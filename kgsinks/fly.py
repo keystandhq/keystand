@@ -61,7 +61,7 @@ class FlySink(Sink):
     def describe(self, ptr):
         return f"Fly.io app {(ptr.get('scope') or {}).get('app')}: {ptr['loc'].rsplit(':', 1)[-1]}"
 
-    # ---- holder ----
+    # ---- store ----
     # DIGEST in `fly secrets list` is computed server-side with a key (Fly staff, community.fly.io/t/1049;
     # flyctl passes fly-go AppSecret.Digest through): it can't be recomputed from a value, so matching is by
     # name + updated time and KeyGal's own delivery record, never by digest.

@@ -216,7 +216,7 @@ class WhereCliTest(unittest.TestCase):
         self.assertEqual(code, 0, err)
         d = json.loads(out)
         self.assertEqual(d["schema"], "keygal.where/2")
-        by = {p["holder"]: p for p in d["places"]}
+        by = {p["store"]: p for p in d["places"]}
         self.assertEqual(by["env"]["certainty"], "fingerprint")   # read back live and hashed
         self.assertEqual(by["gh-secret"]["certainty"], "delivery")
         self.assertEqual(by["keychain"]["certainty"], "fingerprint")
@@ -232,7 +232,7 @@ class WhereCliTest(unittest.TestCase):
     def test_where_detects_a_changed_copy(self):
         (self.proj / ".env").write_text(f"EXAMPLE_API_KEY={KEY2}\n")
         code, out, _ = run(kg.cmd_where, **self.args(id="svc-a", scan=False))
-        by = {p["holder"]: p for p in json.loads(out)["places"]}
+        by = {p["store"]: p for p in json.loads(out)["places"]}
         self.assertEqual(by["env"]["certainty"], "none")
         self.assertEqual(by["env"]["note"], "holds a different value now")
         assert_clean(self, out)

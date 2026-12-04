@@ -88,7 +88,7 @@ class PassSink(Sink):
         return f"pass: {ptr.get('loc')}"
 
 
-    # ---- holder ----
+    # ---- store ----
     list_by = "value"   # pointer read / find
     after = "restart"
     after_note = "picked up on the next start"

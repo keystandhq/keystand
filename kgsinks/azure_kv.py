@@ -117,7 +117,7 @@ class AzureKvSink(Sink):
         return f"Azure Key Vault: {(ptr.get('scope') or {}).get('vault')}/{ptr.get('loc')}"
 
 
-    # ---- holder ----
+    # ---- store ----
     list_by = "value"   # pointer read / find
     after = "restart"
     after_note = "apps that cached the secret need a restart or redeploy"

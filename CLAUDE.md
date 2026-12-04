@@ -75,12 +75,12 @@ recipes/ ──CI: lint → bundle → sign (Ed25519)──▶ indraneelk.github
   - `scrub.js`: the share scrubber and prefilled issue links (popup). Same rules and fixtures as `scrub_recipe()` in `keygal`.
   - `probe.js`: pure decisions for the profile scan (`classifyProbe`, `matchesLogin`, `sensitiveHost`); `background.js` does the tab/cookie work in `probeSite`. Engine 5.
   - `recipes.json(.sig)` (optional, not committed yet): a verified feed snapshot for releases (`keygal recipe pull --snapshot extension/`). Missing is fine.
-- `kgsinks/` (stdlib only, Python 3.9+): `base.py` (Secret, identifier allowlists, Sink base), `runner.py` (the only subprocess path), `config.py`, `ledger.py`, `labels.py` (key names, picking by label/id), `flow.py` (get/revoke/sync), `project.py` (`keygal init` scan + plan), `registry.py` (the fixed list) and one module per sink. See "Sinks" below. Holders (where keys live; see "Holders, where, rotate"): `holders.py` (detection table engine, certainty matching), `where.py` (`keygal where`), `scan.py` (the local scanner), `fingerprint.py` (HMAC fingerprints, salt in the Keychain), `rotate.py` (the rotation state machine).
+- `kgsinks/` (stdlib only, Python 3.9+): `base.py` (Secret, identifier allowlists, Sink base), `runner.py` (the only subprocess path), `config.py`, `ledger.py`, `labels.py` (key names, picking by label/id), `flow.py` (get/revoke/sync), `project.py` (`keygal init` scan + plan), `registry.py` (the fixed list) and one module per sink. See "Sinks" below. Stores (where keys live; see "Stores, where, rotate"): `stores.py` (detection table engine, certainty matching), `where.py` (`keygal where`), `scan.py` (the local scanner), `fingerprint.py` (HMAC fingerprints, salt in the Keychain), `rotate.py` (the rotation state machine).
 - `recipes/*.json`: the first-party library (CC-BY-4.0, `recipes/LICENSE`). Format below; `schema/recipe.schema.json` is a reference, `keygal recipe lint` is authoritative.
 - `tools/`: `sign_bundle.py` (keygen/sign/verify/pubkey), `verify_bundle.js` (WebCrypto verify), `schema_check.py`, `pii_check.py`, `canary.sh` + `com.keygal.canary.plist` (nightly canary, not installed).
 - `tests/`: `python3 -m unittest discover tests` and `node --test tests/` (no browser; stub HTTP clients and threads; ephemeral keys only). `tests/fakes/fakecli.py` fakes every sink CLI; `_kg.py` puts the fakes first on PATH for every test. `tests/minidom.js` + `tests/recordings/*.json` replay sanitized pages/responses through the engine (keys are `@@FAKEKEY(prefix,len)@@` placeholders, never key strings).
 - `skills/keygal/SKILL.md`: the agent skill; `keygal skill-md` prints it.
-- `docs/latchkey-adoption-plan.md`: which Latchkey ideas were adopted (engine 3) and why. `docs/holders-plan.md`: holders, `where`, `rotate` (the plan they were built from, with the capability table).
+- `docs/latchkey-adoption-plan.md`: which Latchkey ideas were adopted (engine 3) and why. `docs/stores-plan.md`: stores, `where`, `rotate` (the plan they were built from, with the capability table).
 - `.github/`: `ci.yml`, `publish.yml`, issue forms (recipe-submission, broken-recipe, request-site), PR template.
 - `research.md`: competitors, threats, demand and naming. `docs/recipe-system-plan.md`: the plan this recipe system was built from.
 
@@ -101,8 +101,8 @@ keygal sinks [--json]                # every sink: installed / ready / mode, one
 keygal doctor [--json]               # helper, extension, config, recovery store, sinks, pending work
 keygal sync [<id>] [--json]          # retry failed deliveries/deletions (run inside the project for .env)
 keygal where <id|label> [--json] [--no-scan] [--no-git] [--repo [path]] [--in PATH...]
-                                     # deliveries checked live + holder listings + local scan (path/line/var/id only)
-keygal where --repo [path] [--json]  # every key name the repo needs/has -> holder -> ledger key + certainty
+                                     # deliveries checked live + store listings + local scan (path/line/var/id only)
+keygal where --repo [path] [--json]  # every key name the repo needs/has -> store -> ledger key + certainty
 keygal where --backfill              # fingerprints for older ledger rows (values read in memory)
 keygal rotate <id|label> [--dry-run] [--grace 3d] [--include-unconfirmed] [--redeploy] [--repo P] [--json]
 keygal rotate --expiring 14d | --finish | --resume [id]   # keygal.rotate/1; exit 0/2/3/1
@@ -291,21 +291,21 @@ Precedence for the delivery set: `--to` > project (site, then default) > global 
 1. Check the tool's real flags in its official docs; set `verified_docs` (False ⇒ `experimental = True`).
 2. Subclass `Sink` in `kgsinks/<name>.py`: `caps`, `binary`, `auth_env`, `options` (with where each may be set), `status/store/read/find/delete/describe`. Secret only via stdin/body/`secret_file`. Mark items (tag/field/metadata `managed_by=keygal`, `keygal_id`) and check the marker + id before deleting.
 3. Add it to `registry.py`, an emulator to `tests/fakes/fakecli.py` (or a fake REST handler) and a `SPECS` row in `tests/test_sink_contract.py`. The registry test fails until you do.
-4. Make it a full holder (below): `detect_rules`, `list_by` + `list_held` (+ `held_secret` / `digest`), `after` + `after_command`, and tests in `tests/test_holders.py`.
+4. Make it a full store (below): `detect_rules`, `list_by` + `list_held` (+ `held_secret` / `digest`), `after` + `after_command`, and tests in `tests/test_stores.py`.
 
-## Holders, where, rotate (kgsinks/holders.py, where.py, scan.py, fingerprint.py, rotate.py)
+## Stores, where, rotate (kgsinks/stores.py, where.py, scan.py, fingerprint.py, rotate.py)
 
-Built 2026-12-05 from `docs/holders-plan.md`. Recipes say where a key comes **from**; holders say where it
-**lives**. Every sink is a holder. Holders stay reviewed Python here, never downloadable JSON.
+Built 2026-12-05 from `docs/stores-plan.md`. Recipes say where a key comes **from**; stores say where it
+**lives**. Every `Sink` class in `kgsinks/` is a store. Stores stay reviewed Python here, never downloadable JSON.
 
-- **Holder interface** (class attributes on `Sink`): `detect_rules` (a table: `{file|dir, why, opts: {opt: (file,
-  "re"|"json"|"text", pattern)}}`, read by `holders.detect_table`, which `project.markers` also uses), `list_by`
+- **Store interface** (class attributes on `Sink`): `detect_rules` (a table: `{file|dir, why, opts: {opt: (file,
+  "re"|"json"|"text", pattern)}}`, read by `stores.detect_table`, which `project.markers` also uses), `list_by`
   (`None` | `value` | `digest` | `date` | `name`), `list_held()` (names, updated, digest; never values),
-  `held_secret(row)` (value holders; in memory only), `digest(secret)` + `digest_verified`, `after`
+  `held_secret(row)` (value stores; in memory only), `digest(secret)` + `digest_verified`, `after`
   (`none|restart|redeploy|reload`) + `after_command(ptr)`, `redeploy(ptr)` (only `fly`). Custom detectors:
   `detect_github` (repo, `environment:` and Dependabot secrets → gh-secret `env`/`app` options), `detect_misc`
   (docker-compose `env_file`, AWS SSM/Secrets Manager references as hints).
-- **Certainty** (`holders.certainty`): `fingerprint` (read back, hash equal) > `digest` (verified schemes only:
+- **Certainty** (`stores.certainty`): `fingerprint` (read back, hash equal) > `digest` (verified schemes only:
   Supabase = sha256(value), checked live with a known value; Fly's digest is keyed server-side and never
   used) > `delivery` (a ledger pointer, not updated after our write + 2 min) > `name+date` (no pointer, updated
   within 10 min of the key's creation) > `none`. Confirmed = the first three.
@@ -313,10 +313,10 @@ Built 2026-12-05 from `docs/holders-plan.md`. Recipes say where a key comes **fr
   (service `keygal-fingerprint`, account `salt:install`, via `security -i` stdin), secret-tool on Linux, else
   `~/.keygal/fp_salt` (0600). `record_new` writes it; `where --backfill` / `where` / `rotate` backfill rows whose
   value is readable. Tests use the file backend (`fingerprint.DEFAULT_BACKEND = "file"` in `_kg.py`) so the fake
-  Keychain holds only sink items. Pointers now carry `name` (the key's name in that holder).
+  Keychain holds only sink items. Pointers now carry `name` (the key's name in that store).
 - **`where`** (`keygal.where/2`): `where <id|label>` = pointers checked live (`verify_pointer`; `.env` pointers only
-  inside their project) + the local scan; `--repo` adds holder listings. `where --repo` = `holders.where_repo`
-  (key-like names the code needs + names each detected holder has → ledger key + certainty, or `key_id: null`
+  inside their project) + the local scan; `--repo` adds store listings. `where --repo` = `stores.where_repo`
+  (key-like names the code needs + names each detected store has → ledger key + certainty, or `key_id: null`
   "unknown copy"). The scanner (`scan.py`) reads a fixed list of places (repo files, git history via `git log -S<hint
   head>` capped at 200 commits/64 MB/60 s, shell history, rc/dotfiles, `~/.config` depth 3, global
   `"where": {"paths", "exclude"}`), never `scan.DENY` (browser, mail, messages, photos, key stores), narrows by hint

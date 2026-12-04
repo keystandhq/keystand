@@ -154,7 +154,7 @@ class InfisicalSink(Sink):
         return f"Infisical: {sc.get('environment')} {ptr['loc'].rsplit('/', 1)[-1]}"
 
 
-    # ---- holder ----
+    # ---- store ----
     list_by = "value"   # pointer read / find
     after = "restart"
     after_note = "`infisical run` picks it up on the next start"

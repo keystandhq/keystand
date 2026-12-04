@@ -140,7 +140,7 @@ class BwSink(Sink):
         return f"Bitwarden: {sc.get('folder', '?')} / {sc.get('name', ptr.get('loc'))}"
 
 
-    # ---- holder ----
+    # ---- store ----
     list_by = "value"   # pointer read / find
     after = "restart"
     after_note = "picked up on the next start"

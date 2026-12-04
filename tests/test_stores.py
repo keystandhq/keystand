@@ -1,4 +1,4 @@
-"""Holders (kgsinks/holders.py and the holder half of every sink): detection, listing against the fake
+"""Stores (kgsinks/stores.py and the store half of every sink): detection, listing against the fake
 CLIs / fake REST, certainty matching, digests, after-update actions, and the argv opt-in for netlify."""
 import datetime
 import hashlib
@@ -12,7 +12,7 @@ from _kg import Fakes, fresh_home, kg  # noqa: F401
 
 import kgsinks
 from kgsinks import flow as F
-from kgsinks import holders as H
+from kgsinks import stores as H
 from kgsinks import project as P
 from kgsinks.base import KeyCtx, Secret, SinkError
 
@@ -57,7 +57,7 @@ class DetectTest(unittest.TestCase):
         write(r, "netlify.toml", "[build]\n")
         write(r, "wrangler.jsonc", '// c\n{"name": "edge-worker"}\n')
         write(r, ".vercel/project.json", '{"projectName": "webapp"}')
-        got = {d["holder"]: d for d in H.detect_table(r)}
+        got = {d["store"]: d for d in H.detect_table(r)}
         self.assertEqual(got["supabase"]["opts"], {"project_ref": "abcdefghijklmnopqrst"})
         self.assertEqual(got["fly"]["opts"], {"app": "my-app"})
         self.assertEqual(got["firebase"]["opts"], {"project": "fb-proj"})
@@ -68,14 +68,14 @@ class DetectTest(unittest.TestCase):
 
     def test_supabase_functions_dir_without_link(self):
         write(self.root, "supabase/functions/hello/index.ts", "Deno.env.get('X')\n")
-        got = {d["holder"]: d for d in H.detect_table(self.root)}
+        got = {d["store"]: d for d in H.detect_table(self.root)}
         self.assertEqual(got["supabase"]["opts"], {})   # not linked: no project ref
 
     def test_bad_option_values_are_dropped(self):
         write(self.root, "fly.toml", 'app = "../../etc"\n')
         write(self.root, "supabase/config.toml", "")
         write(self.root, "supabase/.temp/project-ref", "not a ref; rm -rf\n")
-        got = {d["holder"]: d for d in H.detect_table(self.root)}
+        got = {d["store"]: d for d in H.detect_table(self.root)}
         self.assertEqual(got["fly"]["opts"], {})
         self.assertEqual(got["supabase"]["opts"], {})
 
@@ -94,7 +94,7 @@ class DetectTest(unittest.TestCase):
     def test_compose_and_aws_hints(self):
         write(self.root, "docker-compose.yml", "services:\n  web:\n    env_file:\n      - .env.web\n")
         write(self.root, "serverless.yml", "provider:\n  environment:\n    K: ${ssm:/app/key}\n")
-        rows = {r["holder"]: r for r in H.detect_misc(self.root)}
+        rows = {r["store"]: r for r in H.detect_misc(self.root)}
         self.assertEqual(rows["env"]["files"], [".env.web"])
         self.assertTrue(rows["aws-sm"]["hint_only"])
         self.assertIn("ssm", rows["aws-sm"]["why"])
@@ -110,7 +110,7 @@ class DetectTest(unittest.TestCase):
         write(self.root, "fly.toml", 'app = "a1"\n')
         write(self.root, ".env", "EXAMPLE_API_KEY=x\n")
         rows = H.detect(self.root, repo="me/app")
-        names = [r["holder"] for r in rows]
+        names = [r["store"] for r in rows]
         self.assertEqual(names.count("fly"), 1)
         self.assertIn("env", names)
 
@@ -256,7 +256,7 @@ class CertaintyTest(unittest.TestCase):
         self.assertEqual(H.certainty(h, later, e, ptr), "none")       # someone changed it after us
         self.assertEqual(H.certainty(h, row, e, None), "name+date")    # no pointer, but written right then
         self.assertEqual(H.certainty(h, later, e, None), "none")
-        self.assertEqual(H.certainty(h, {"name": "X"}, e, ptr), "delivery")   # holder shows no date
+        self.assertEqual(H.certainty(h, {"name": "X"}, e, ptr), "delivery")   # store shows no date
         self.assertTrue(H.confirmed("delivery") and not H.confirmed("name+date"))
 
 
@@ -275,7 +275,7 @@ class WhereRepoTest(unittest.TestCase):
         cx = H.Ctx(fl, fl.ledger.load())
         out = H.where_repo(cx, root, recipes={"example": {"envVar": "EXAMPLE_API_KEY"}}, repo="")
         items = out["names"]["EXAMPLE_API_KEY"]
-        by = {i["holder"]: i for i in items}
+        by = {i["store"]: i for i in items}
         self.assertEqual(by["env"]["certainty"], "fingerprint")
         self.assertEqual(by["env"]["key_id"], r["key_id"])
         self.assertEqual(by["fly"]["certainty"], "delivery")

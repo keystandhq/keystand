@@ -79,7 +79,7 @@ class RailwaySink(Sink):
         return f"Railway service {sc.get('service')}" + (f" ({sc['environment']})" if sc.get("environment") else "") \
             + f": {ptr['loc'].rsplit(':', 1)[-1]}"
 
-    # ---- holder ----
+    # ---- store ----
     detect_rules = ({"file": ("railway.json", "railway.toml"), "why": "railway.json/toml", "opts": {}},)
     list_by = "value"
     after = "redeploy"

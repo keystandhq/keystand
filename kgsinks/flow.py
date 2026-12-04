@@ -173,7 +173,7 @@ class Flow:
             if p.get("_note"):
                 notes.append(p["_note"])
             p = self._clean(p)
-            p.setdefault("name", var)   # the name the key has in that holder (env var / secret name)
+            p.setdefault("name", var)   # the name the key has in that store (env var / secret name)
 
             def add_ptr(x_, p=p, name=name):
                 x_["pointers"] = [q for q in x_.get("pointers") or [] if not (q["sink"] == p["sink"] and q["loc"] == p["loc"])] + [p]

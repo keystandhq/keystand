@@ -106,16 +106,16 @@ class RotateTest(Base):
         self.assertEqual(old["status"], "retiring")
         self.assertEqual(old["rotation"]["state"], "retiring")
         self.assertEqual(old["rotation"]["graceUntil"], "2026-12-08T12:00:00+00:00")
-        self.assertEqual(sorted(t["holder"] for t in old["rotation"]["targets"]), ["env", "fly", "gh-secret"])
+        self.assertEqual(sorted(t["store"] for t in old["rotation"]["targets"]), ["env", "fly", "gh-secret"])
         self.assertTrue(all(t["state"] == "done" for t in old["rotation"]["targets"]))
-        self.assertEqual([a["command"] for a in res["after"] if a["holder"] == "fly"], ["fly secrets deploy -a app1"])
+        self.assertEqual([a["command"] for a in res["after"] if a["store"] == "fly"], ["fly secrets deploy -a app1"])
         self.assertEqual(self.calls["revoke"], [])   # never revoked right away
 
     def test_dry_run_changes_nothing(self):
         before = kg.LEDGER.read_text()
         res = self.rotate(dry_run=True)
         self.assertEqual(res["action"], "dry-run")
-        self.assertEqual(sorted(t["holder"] for t in res["plan"]["write"]), ["env", "fly", "gh-secret"])
+        self.assertEqual(sorted(t["store"] for t in res["plan"]["write"]), ["env", "fly", "gh-secret"])
         self.assertEqual(kg.LEDGER.read_text(), before)
         self.assertEqual(self.calls["mint"], 0)
 
@@ -152,10 +152,10 @@ class RotateTest(Base):
         Fakes.scenario({"gh": {"mode": "logged_out", "match": "secret set"}})
         res = self.rotate()
         self.assertEqual((res["status"], res["exit"]), ("partial", 3))
-        self.assertEqual([f["holder"] for f in res["failed"]], ["gh-secret"])
+        self.assertEqual([f["store"] for f in res["failed"]], ["gh-secret"])
         old = self.old()
         self.assertEqual(old["rotation"]["state"], "writing")
-        st = {t["holder"]: t["state"] for t in old["rotation"]["targets"]}
+        st = {t["store"]: t["state"] for t in old["rotation"]["targets"]}
         self.assertEqual(st, {"env": "done", "fly": "done", "gh-secret": "failed"})
         self.assertTrue(any(p["sink"] == "gh-secret" for p in self.fl.ledger.get(res["new_key_id"])["pending"]))
         # finish must not revoke a key whose rotation isn't written everywhere
@@ -232,7 +232,7 @@ class UnconfirmedTest(Base):
         (Fakes.state / "clock.json").write_text(_j.dumps({"fly": {"app9|EXAMPLE_API_KEY": "2020-01-01T00:00:00Z"}}))
         res = self.rotate()
         self.assertEqual(res["status"], "needs_human", res)
-        self.assertEqual([(t["holder"], t["name"]) for t in res["plan"]["unconfirmed"]], [("fly", "EXAMPLE_API_KEY")])
+        self.assertEqual([(t["store"], t["name"]) for t in res["plan"]["unconfirmed"]], [("fly", "EXAMPLE_API_KEY")])
         self.assertEqual(Fakes.store("fly")["app9|EXAMPLE_API_KEY"], "someone-else-value-1234567")
         self.assertIn(f"EXAMPLE_API_KEY={KEY2}", (self.proj / ".env").read_text())
 

@@ -189,7 +189,7 @@ class VaultSink(Sink):
         return f"Vault: {(ptr.get('scope') or {}).get('addr')} {ptr.get('loc')}"
 
 
-    # ---- holder ----
+    # ---- store ----
     list_by = "value"   # pointer read / find
     after = "restart"
     after_note = "apps reading Vault at start need a restart"

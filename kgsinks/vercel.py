@@ -60,7 +60,7 @@ class VercelSink(Sink):
             raise
         return "deleted"
 
-    # ---- holder ----
+    # ---- store ----
     detect_rules = ({"dir": ".vercel", "why": ".vercel/",
                      "opts": {"project": (".vercel/project.json", "json", "projectName")}},
                     {"file": "vercel.json", "why": "vercel.json", "opts": {"project": ("vercel.json", "json", "name")}})

@@ -201,7 +201,7 @@ class EnvSink(Sink):
         _write_atomic(f, keep)
         return "deleted"
 
-    # ---- holder ----
+    # ---- store ----
     list_by = "value"
     after = "restart"
     after_note = "processes that already loaded the .env keep the old value until restarted"

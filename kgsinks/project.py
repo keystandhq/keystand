@@ -202,10 +202,10 @@ def markers(root: Path, sc: dict) -> dict:
         repo = github_repo(root)
         found["gh-secret"] = {"why": "${{ secrets.* }} in .github/workflows", "opts": {"repo": repo} if repo else {},
                               **({} if repo else {"missing_why": "no github.com `origin` remote"})}
-    # holders declared as tables (supabase, firebase, railway, render, netlify, ...): kgsinks/holders.py
-    from .holders import detect_table
+    # stores declared as tables (supabase, firebase, railway, render, netlify, ...): kgsinks/stores.py
+    from .stores import detect_table
     for row in detect_table(root):
-        found.setdefault(row["holder"], {"why": row["why"], "opts": row["opts"]})
+        found.setdefault(row["store"], {"why": row["why"], "opts": row["opts"]})
     return found
 
 

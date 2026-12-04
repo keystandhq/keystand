@@ -313,7 +313,7 @@ keygal label 3f9c prod                       # rename a key (ledger only)
 
 ```
 keygal where <id|label> [--json]          # everywhere this key is
-keygal where --repo [path] [--json]       # every key name this repo needs or has, per holder
+keygal where --repo [path] [--json]       # every key name this repo needs or has, per store
 keygal where --backfill                   # add fingerprints to older ledger keys (values read in memory)
 ```
 
@@ -322,7 +322,7 @@ keygal where --backfill                   # add fingerprints to older ledger key
   hashed in memory (`fingerprint`); Supabase lists a digest KeyGal can recompute (`digest`, sha256 of the value,
   verified live); write-only places (GitHub, Vercel, Fly, Workers) are listed by name and their updated time is
   compared with KeyGal's write (`delivery`). A place that now holds another value, or is gone, says so.
-- **Holders in the repo.** With `--repo`, KeyGal detects what the repo uses (`.env*`, docker-compose `env_file`,
+- **Stores in the repo.** With `--repo`, KeyGal detects what the repo uses (`.env*`, docker-compose `env_file`,
   fly.toml, wrangler.toml, .vercel, supabase/, firebase.json, railway.json, render.yaml, netlify.toml, GitHub
   workflow, environment and Dependabot secrets, doppler.yaml, .infisical.json, op:// references, AWS SSM / Secrets
   Manager references as hints), lists each, and maps each name to a ledger key with a certainty: `fingerprint`,
@@ -370,8 +370,8 @@ records which places have the new value, and `keygal rotate --resume` (or `keyga
 Verified end to end on 2026-12-05 with throwaway Cloudflare tokens: mint, rotate (`--grace 0`), `--finish`; both
 tokens gone at Cloudflare (404), the token creator untouched.
 
-Holders are reviewed Python in `kgsinks/` (one class each: detect table, list, match, write, delete, what to do
-after an update), never downloadable data, because they run commands with secrets. See `docs/holders-plan.md`.
+Stores are reviewed Python in `kgsinks/` (one class each: detect table, list, match, write, delete, what to do
+after an update), never downloadable data, because they run commands with secrets. See `docs/stores-plan.md`.
 
 ## Ledger (memory)
 

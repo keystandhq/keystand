@@ -83,7 +83,7 @@ class DopplerSink(Sink):
         return f"Doppler: {sc.get('project')}/{sc.get('config')} {ptr['loc'].rsplit('/', 1)[-1]}"
 
 
-    # ---- holder ----
+    # ---- store ----
     list_by = "value"   # pointer read / find
     after = "restart"
     after_note = "`doppler run` picks it up on the next start"

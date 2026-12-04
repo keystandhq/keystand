@@ -76,7 +76,7 @@ class NetlifySink(Sink):
     def describe(self, ptr):
         return f"Netlify (linked site): {ptr['loc'].rsplit(':', 1)[-1]}"
 
-    # ---- holder ----
+    # ---- store ----
     detect_rules = ({"file": "netlify.toml", "why": "netlify.toml", "opts": {}},
                     {"dir": ".netlify", "why": ".netlify/", "opts": {}})
     list_by = "value"

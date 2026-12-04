@@ -30,7 +30,7 @@ import kgsinks  # noqa: E402
 from kgsinks import cloudflare as kgcf  # noqa: E402
 from kgsinks import config as sinkconfig  # noqa: E402
 from kgsinks import flow as sinkflow  # noqa: E402
-from kgsinks import holders as kgholders  # noqa: E402
+from kgsinks import stores as kgstores  # noqa: E402
 from kgsinks import labels as kglabels  # noqa: E402
 from kgsinks import rotate as kgrotate  # noqa: E402
 from kgsinks import where as kgwhere  # noqa: E402
@@ -2825,7 +2825,7 @@ def repo_root(path=None):
 
 
 def ledger_recipes(entries) -> dict:
-    """{site: recipe} for the sites in the ledger (envVar / envAliases name the key in holders)."""
+    """{site: recipe} for the sites in the ledger (envVar / envAliases name the key in stores)."""
     out = {}
     for s in {e.get("site") for e in entries if isinstance(e, dict)}:
         if isinstance(s, str) and SITE_RE.match(s):
@@ -2895,7 +2895,7 @@ def cmd_where(a) -> int:
     r = kgwhere.where_key(fl, e, repo=repo, recipes=recipes, scan=False)
     if do_scan:   # the current repo's files and history + the fixed home places
         r["scan"] = kgwhere.local_scan(fl, [e], repo=repo or repo_root(), **so)
-    r["pointers"] = [{"sink": p["holder"], "where": p.get("where"), "at": p.get("at")} for p in r["places"]
+    r["pointers"] = [{"sink": p["store"], "where": p.get("where"), "at": p.get("at")} for p in r["places"]
                      if p.get("source") == "ledger"]   # keygal.where/1 shape, kept for older agents
     r.update(perms_fields(e))
     if as_json:
@@ -2984,7 +2984,7 @@ def rotation_last_used(fl):
         if not isinstance(t, dict):
             return None
         # Cloudflare answered: no last_used_on means never used (epoch = "checked, not used")
-        return kgholders.ts(t.get("last_used_on")) or kgrotate.NEVER
+        return kgstores.ts(t.get("last_used_on")) or kgrotate.NEVER
     return last_used
 
 
@@ -3010,19 +3010,19 @@ def emit_rotate(res, as_json) -> int:
           + (f" -> new key {res['new_key_id']} ({res.get('new_hint')})" if res.get("new_key_id") else ""))
     p = res.get("plan") or {}
     for t in p.get("write") or []:
-        print(f"keygal:   {'write' if res.get('action') == 'dry-run' else 'target'}: {t.get('where') or t['holder']} "
+        print(f"keygal:   {'write' if res.get('action') == 'dry-run' else 'target'}: {t.get('where') or t['store']} "
               f"{t['name']} [{t.get('certainty')}]")
     for t in p.get("unconfirmed") or []:
-        print(f"keygal:   unconfirmed (left alone; --include-unconfirmed): {t.get('where') or t['holder']} {t['name']} "
+        print(f"keygal:   unconfirmed (left alone; --include-unconfirmed): {t.get('where') or t['store']} {t['name']} "
               f"[{t.get('certainty')}]")
     for t in p.get("unwritable") or []:
-        print(f"keygal:   can't write: {t.get('where') or t['holder']} {t['name']} ({t.get('why')})")
+        print(f"keygal:   can't write: {t.get('where') or t['store']} {t['name']} ({t.get('why')})")
     for m in p.get("manual") or []:
         print(f"keygal:   update by hand: {m['path']}:{m['line']}" + (f" {m['var']}" if m.get("var") else ""))
     for d in res.get("written") or []:
-        print(f"keygal:   ✓ {d.get('to') or d['holder']}")
+        print(f"keygal:   ✓ {d.get('to') or d['store']}")
     for f in res.get("failed") or []:
-        print(f"keygal:   ✗ {f['holder']} {f['name']}: {f['error']}", file=sys.stderr)
+        print(f"keygal:   ✗ {f['store']} {f['name']}: {f['error']}", file=sys.stderr)
     for x in res.get("after") or []:
         print(f"keygal:   then ({x['kind']}): " + (x.get("command") or x.get("note") or "")
               + (" [done]" if x.get("redeployed") else "") + (f" [redeploy failed: {x['redeploy_error']}]"
@@ -3605,8 +3605,8 @@ def main():
     cfs.add_argument("--paste", action="store_true", help="skip the browser; read the token from a hidden prompt/stdin")
     cfs.add_argument("--account", help="your Cloudflare account id (if the creator token can't list accounts)")
     cfs.add_argument("--json", action="store_true")
-    w = sub.add_parser("where", help="everywhere a key is (deliveries checked live, holders, a local scan), or "
-                       "--repo: every key name a repo needs/has -> holders -> ledger keys. Never values")
+    w = sub.add_parser("where", help="everywhere a key is (deliveries checked live, stores, a local scan), or "
+                       "--repo: every key name a repo needs/has -> stores -> ledger keys. Never values")
     w.add_argument("id", nargs="?", help="key id, unique id prefix, or label")
     w.add_argument("--repo", nargs="?", const=".", help="map a repo (default: the current git repo)")
     w.add_argument("--json", action="store_true", help="keygal.where/2")
@@ -3628,7 +3628,7 @@ def main():
                     "but can't be confirmed (name+date or unknown copies)")
     ro.add_argument("--redeploy", action="store_true", help="run the redeploy step where KeyGal supports it (fly); "
                     "otherwise the command is printed")
-    ro.add_argument("--repo", help="the repo whose holders to update (default: the current git repo)")
+    ro.add_argument("--repo", help="the repo whose stores to update (default: the current git repo)")
     ro.add_argument("--no-scan", action="store_true", help="skip the local file scan")
     ro.add_argument("--no-git", action="store_true", help="don't search git history")
     ro.add_argument("--dry-run", action="store_true", help="print the full plan; change nothing")

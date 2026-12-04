@@ -91,7 +91,7 @@ class SupabaseSink(Sink):
     def describe(self, ptr):
         return f"Supabase project {(ptr.get('scope') or {}).get('project_ref')}: {ptr['loc'].rsplit(':', 1)[-1]}"
 
-    # ---- holder ----
+    # ---- store ----
     detect_rules = ({"file": "supabase/config.toml", "why": "supabase/config.toml",
                      "opts": {"project_ref": ("supabase/.temp/project-ref", "text", r"^[a-z0-9]{20}$")}},
                     {"dir": "supabase/functions", "why": "supabase/functions/",

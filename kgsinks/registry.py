@@ -1,4 +1,4 @@
-"""The fixed set of built-in sinks (every sink is also a holder: see kgsinks/holders.py).
+"""The fixed set of built-in sinks (every sink is also a store: see kgsinks/stores.py).
 Nothing is loaded from outside this package."""
 from . import (aws_sm, azure_kv, bw, detect, doppler, env_file, firebase, fly, gcp_sm, gh_secret, infisical, keychain,
                latchkey, netlify, op, pass_, railway, render, secret_tool, supabase, vault, vercel, wrangler)

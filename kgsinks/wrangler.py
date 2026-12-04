@@ -63,7 +63,7 @@ class WranglerSink(Sink):
         sc = ptr.get("scope") or {}
         return f"Cloudflare Worker {sc.get('worker')}: {ptr['loc'].rsplit(':', 1)[-1]}"
 
-    # ---- holder ----
+    # ---- store ----
     detect_rules = (
         {"file": "wrangler.toml", "why": "wrangler.toml",
          "opts": {"worker": ("wrangler.toml", "re", r"^\s*name\s*=\s*['\"]([^'\"]+)['\"]")}},

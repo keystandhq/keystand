@@ -341,7 +341,7 @@ class Sink:
     def matches(secret, sha256: str) -> bool:
         return secret is not None and secret.sha256() == sha256
 
-    # ---- holder interface (kgsinks/holders.py drives it; see docs/holders-plan.md) ----
+    # ---- store interface (kgsinks/stores.py drives it; see docs/stores-plan.md) ----
     # detect_rules: rows {"file"|"dir": str or tuple, "why": str, "opts": {opt: (file, "re"|"json"|"text", pattern)}}
     detect_rules = ()
     # how list_held() rows can be matched to a ledger key: None (can't list), "value" (held_secret reads
@@ -352,8 +352,8 @@ class Sink:
     after_note = ""
 
     def list_held(self) -> list:
-        """[{"name", "updated"?, "digest"?}] for this holder's target. Never values."""
-        raise NotSupported("can't list what this holder holds")
+        """[{"name", "updated"?, "digest"?}] for this store's target. Never values."""
+        raise NotSupported("can't list what this store holds")
 
     def held_secret(self, row) -> Secret:
         """The value behind a list_held() row (list_by "value" only). In memory only; never printed."""
@@ -371,9 +371,9 @@ class Sink:
 
     def after_update(self, ptr=None) -> dict:
         """{"kind", "command", "note", "can_redeploy"}: what makes a new value take effect. `command` is
-        printed, never run unless the user passes --redeploy and the holder implements redeploy()."""
+        printed, never run unless the user passes --redeploy and the store implements redeploy()."""
         return {"kind": self.after, "command": self.after_command(ptr), "note": self.after_note or None,
                 "can_redeploy": type(self).redeploy is not Sink.redeploy}
 
     def redeploy(self, ptr=None):
-        raise NotSupported("KeyGal doesn't redeploy this holder; run the printed command")
+        raise NotSupported("KeyGal doesn't redeploy this store; run the printed command")

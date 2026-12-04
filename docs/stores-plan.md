@@ -1,28 +1,29 @@
-# Holders, `keygal where` and `keygal rotate`: plan
+# Stores, `keygal where` and `keygal rotate`: plan
 
-Written 2026-12-05. Recipes say where a key comes **from**; holders say where a key **lives**. Today's sinks
-write/delete (and some read). Rotation needs the rest: detect, list, match, after-update. Holders stay
-reviewed Python in this repo (they run commands with secrets), never downloadable JSON.
+Written 2026-12-05. Recipes say where a key comes **from**; stores say where a key **lives**. Until now a
+store could write/delete (and some read). Rotation needs the rest: detect, list, match, after-update. Stores
+stay reviewed Python in this repo (they run commands with secrets), never downloadable JSON. (In code the
+store classes are still the `Sink` classes in `kgsinks/`; a separate rename follows.)
 
-## 1. Interface (kgsinks/base.py `Sink` + kgsinks/holders.py)
+## 1. Interface (kgsinks/base.py `Sink` + kgsinks/stores.py)
 
-Every sink is a holder; a few holders are not sinks (no `--to`: netlify, render). Class attributes, so a
-new holder is a table row plus a few methods:
+Every store is one class in `kgsinks/` (the built-in registry; netlify needs the argv opt-in). Class
+attributes, so a new store is a table row plus a few methods:
 
 | attribute / method | meaning |
 |---|---|
-| `detect_rules` | table: `{file, why, opts: {opt: (file, regex or json path)}}`, read by one engine (`holders.detect(root)`); folds in `project.markers()` |
-| `list_by` | `None` (can't list), `"value"` (listing yields readable values), `"digest"` (holder digest), `"date"` (names + updated time), `"name"` (names only) |
-| `list_held()` | `[{name, updated?, digest?}]` for the holder's target (app/project/repo). Never values in the rows; `held_secret(row)` returns a `Secret` for `"value"` holders, used in memory only |
-| `digest(secret)` | the holder's own digest of a value, only where verified (`digest_verified = True`) |
+| `detect_rules` | table: `{file, why, opts: {opt: (file, regex or json path)}}`, read by one engine (`stores.detect(root)`); folds in `project.markers()` |
+| `list_by` | `None` (can't list), `"value"` (listing yields readable values), `"digest"` (store digest), `"date"` (names + updated time), `"name"` (names only) |
+| `list_held()` | `[{name, updated?, digest?}]` for the store's target (app/project/repo). Never values in the rows; `held_secret(row)` returns a `Secret` for `"value"` stores, used in memory only |
+| `digest(secret)` | the store's own digest of a value, only where verified (`digest_verified = True`) |
 | `after` / `after_update(ptr)` | `none` / `restart` / `redeploy` / `reload` plus the exact command; `redeploy(ptr)` only where implemented and only with `--redeploy` |
-| `store` / `delete` | the existing sink code (stdin or a 0600 temp file; argv only with global `allow_argv_secrets`) |
+| `store` / `delete` | the existing write code (stdin or a 0600 temp file; argv only with global `allow_argv_secrets`) |
 
-`holders.match(holder, row, entry, secret, pointer)` returns the certainty, best first:
+`stores.match(store, row, entry, secret, pointer)` returns the certainty, best first:
 
 - `fingerprint`: value readable and its hash equals the ledger's (HMAC fingerprint, else sha256);
-- `digest`: the holder's digest equals the digest we compute from our copy of the key (verified schemes only);
-- `delivery`: the ledger has a pointer for this holder + name, and the holder's updated time (if shown) is not
+- `digest`: the store's digest equals the digest we compute from our copy of the key (verified schemes only);
+- `delivery`: the ledger has a pointer for this store + name, and the store's updated time (if shown) is not
   later than our write (+2 min);
 - `name+date`: no pointer, but the name exists and was updated within 10 minutes of this key's creation;
 - `none`: unknown copy (or the value is readably different).
@@ -31,7 +32,7 @@ Rotation writes only `fingerprint`, `digest`, `delivery`; the rest need `--inclu
 
 ### Capability table (target)
 
-| holder | detect | list | match | write | after update |
+| store | detect | list | match | write | after update |
 |---|---|---|---|---|---|
 | env | `.env*` in repo, docker-compose `env_file` | yes (names) | fingerprint | yes | restart |
 | keychain, secret-tool, op, bw, pass, doppler, vault, infisical, aws-sm, gcp-sm, azure-kv | config/markers (doppler.yaml, .infisical.json, op:// refs, serverless/SAM refs) | pointer read / find | fingerprint | yes | restart (none for keychain/secret-tool) |
@@ -56,14 +57,14 @@ enabled only after a live check with a throwaway secret set and unset in the sam
 `kgsinks/fingerprint.py`: `h1:` + HMAC-SHA256(salt, key)[:32 hex]; the 32-byte salt is random per install,
 in the Keychain (service `keygal-fingerprint`), secret-tool on Linux, else a 0600 file. Stored at mint and
 import (`record_new`); `keygal where --backfill` (and `rotate`) backfill rows whose value is recoverable
-from the recovery store, in memory only. The `hint` stays. Pointers gain `name` (the name in the holder).
+from the recovery store, in memory only. The `hint` stays. Pointers gain `name` (the name in the store).
 The old `sha256`/id remain (separate migration).
 
 ## 3. `keygal where`
 
-- `where <id|label>`: ledger pointers (each verified live where readable) + live listing of the holders
+- `where <id|label>`: ledger pointers (each verified live where readable) + live listing of the stores
   those pointers name + the local scan.
-- `where --repo [path]`: names the repo needs (`project.scan`) and detected holders → per name, per holder:
+- `where --repo [path]`: names the repo needs (`project.scan`) and detected stores → per name, per store:
   ledger key + certainty, or `unknown copy`.
 - Local scan (`kgsinks/scan.py`): fixed places (repo files, git history by pickaxe on the hint head, shell
   history, rc/dotfiles, `~/.config` depth 3, config `where.paths`); never browser/mail/photos/keystores.
@@ -84,7 +85,7 @@ State lives on the old ledger row (`rotation`), no paths:
    recording each as done; failures land in the new row's `pending` (so `keygal sync` retries) and
    `rotate --resume` continues. Exit 3.
 6. `rotation.state: retiring`, `graceUntil = now + --grace (3d)`; print after-update actions
-   (`--redeploy` runs them where the holder supports it).
+   (`--redeploy` runs them where the store supports it).
 7. `rotate --finish`: for retiring rows past grace: if the site shows last use (Cloudflare `last_used_on`)
    and it is after the rotation, keep it and say so (point at `where`); else revoke (site, then copies;
    places the new key took are kept by the existing `_superseded` rule).
@@ -100,11 +101,11 @@ and text output are tested for the absence of values.
 
 ## Status as built (2026-12-05)
 
-| holder | detect | list | match | write | after update | how verified |
+| store | detect | list | match | write | after update | how verified |
 |---|---|---|---|---|---|---|
 | env | yes | yes | fingerprint | yes | restart | mocked + live (`where --repo` on this repo) |
 | keychain | - | pointer read | fingerprint | yes | none | live (`where 43bc989c5760`) |
-| op, bw, pass, doppler, vault, infisical, aws-sm, gcp-sm, azure-kv, secret-tool | markers (doppler, infisical, op) | pointer read | fingerprint | yes | restart | mocked (sinks verified live earlier: docs/research/sinks-live-results.md) |
+| op, bw, pass, doppler, vault, infisical, aws-sm, gcp-sm, azure-kv, secret-tool | markers (doppler, infisical, op) | pointer read | fingerprint | yes | restart | mocked (verified live earlier: docs/research/sinks-live-results.md) |
 | gh-secret (repo / env / dependabot) | yes | yes | delivery, name+date | yes | none | mocked; listing live on this repo (0 secrets) |
 | vercel | yes | no | delivery | yes | redeploy (printed) | mocked |
 | wrangler | yes | names | delivery | yes | none | mocked |
@@ -121,7 +122,7 @@ tokens 404 at Cloudflare, creator untouched). Everything else in rotate is mocke
 
 ## 6. Tests and verification
 
-Mocked (fake CLIs in `tests/fakes/fakecli.py`, fake REST for render): every holder's detect/list/match/
+Mocked (fake CLIs in `tests/fakes/fakecli.py`, fake REST for render): every store's detect/list/match/
 write/delete/after_update; scanner fixture trees with fake keys (assert no value in stdout/stderr/JSON,
 unreadable reporting, shell/git findings); salt create/reuse; rotate state machine (success, failure at
 each step, resume, grace, still in use); digest functions. Live (safe only): `where --repo` on this repo
