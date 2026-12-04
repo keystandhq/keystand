@@ -79,9 +79,9 @@
   "learnedBy": "agent",
   "learnedAt": "2026-12-03T07:00:00Z",
   "verified": {
-    "level": "canary",
+    "level": "lifecycle",
     "at": "2026-12-04",
-    "notes": "Seen live in a logged-in Chrome profile: /settings/keys redirects to /workspaces/default/keys. 'New key' opens 'Create API key' dialog: Name (input#name), Expiration (required dropdown), Key limit > Credit limit (required dropdown), Reset limit every (N/A), Create. Options are role=option (engine now clicks those). Defaults chosen: 90 days, $50. Closed with Close; nothing created. Post-create reveal and revoke menu unverified."
+    "notes": "Full lifecycle run live 2026-12-04 through KeyGal: minted with 90 days / $50, key read from the create response (screen masks it), check valid; matched by label + last 3 key chars; revoked via Row actions > Delete > Delete; row gone. /settings/keys redirects to /workspaces/default/keys."
   },
   "docs": [
     "https://openrouter.ai/docs/api-reference/authentication"

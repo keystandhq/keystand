@@ -46,15 +46,15 @@
     "rowButtonSelector": "td:last-child .cursor-pointer",
     "menuItem": null,
     "nativeConfirm": null,
-    "confirmButton": null,
-    "note": "Rows are tr[data-row-key=<API Key ID>], but that ID is the first half of the key, so it is masked as key-like; the row is found by its unique masked display (e.g. ab12...cDeF). Delete is an icon only (div.cursor-pointer with an svg, no text/aria-label) in the last cell. The confirm dialog after clicking it hasn't been seen: with confirmButton null, a revoke that opens a dialog stops with kind confirm-unhandled. Not clicked."
+    "confirmButton": "Remove",
+    "note": "Row button: unlabelled trash icon (div.cursor-pointer) in the last cell. Confirm: Ant Design modal 'Warning: This operation will permanently delete the data. Continue?' with Cancel / Remove."
   },
   "learnedBy": "agent",
   "learnedAt": "2026-12-04",
   "verified": {
-    "level": "canary",
+    "level": "lifecycle",
     "at": "2026-12-04",
-    "notes": "Seen live in a logged-in Chrome profile. Table columns: Name, API Key ID, API Key (masked like xxxx...xxxx), Creation time, Last used, Action. 'Add API Key' opens modal 'Create a new API key' with input#apiKeyName (placeholder 'API key name'), buttons Cancel / Create. Closed with Cancel; nothing created. A Coding Plan promo modal appears on page load or first click. Standard API keys and Coding Plan keys are managed separately (Coding Plan keys: Personal Coding Plan page); this recipe covers standard API keys only. Post-create reveal and revoke confirm not seen. Base URL https://api.z.ai/api/paas/v4/. bigmodel.cn is the separate China platform (own accounts and keys, same key format), not covered."
+    "notes": "Full lifecycle run live 2026-12-04 through KeyGal: minted (dotted {id}.{secret} key read whole, check valid), matched by masked display, revoked via the trash icon (rowButtonSelector) and the 'Remove' confirm in an Ant Design modal; row gone. Coding Plan keys (separate page) not covered; bigmodel.cn not covered."
   },
   "docs": [
     "https://docs.z.ai/guides/overview/quick-start"

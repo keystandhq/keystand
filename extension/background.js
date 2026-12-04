@@ -491,6 +491,21 @@ async function readAccount(tabId, recipe) {
   return inPage(tabId, pageAccount, spec).catch(() => null);
 }
 
+// Key tables often render row by row after load. Wait until the list is non-empty and its size
+// hasn't changed for a moment, so "exactly one row matches" isn't judged on a half-drawn table.
+async function stableRows(tabId, timeout) {
+  const t0 = Date.now();
+  let last = null, same = 0;
+  while (Date.now() - t0 < timeout) {
+    const r = await inPage(tabId, listKeyRows).catch(() => null);
+    const n = r && r.length ? r.length : 0;
+    if (n && last === n) { if (++same >= 2) return r; } else same = 0;
+    last = n;
+    await sleep(500);
+  }
+  return last ? await inPage(tabId, listKeyRows).catch(() => null) : null;
+}
+
 async function retry(fn, timeout) {
   const t0 = Date.now();
   while (Date.now() - t0 < timeout) {
@@ -586,7 +601,7 @@ async function handleJob(job) {
       await chrome.tabs.update(t.id, { url: a.url, active: true });
       await sleep(400);
       await waitLoaded(t.id);
-      const ready = await retry(async () => { const r = await inPage(t.id, listKeyRows); return r && r.length ? { ok: true } : null; }, 8000);
+      const ready = await stableRows(t.id, 10000);
       if (!ready) throw new RunError("step-failed", "Key list didn't load", where);
       const dialogsBefore = await inPage(t.id, openDialogs).catch(() => 0);
       const r = await inPage(t.id, listKeyRows, { click: { ...ident, text: a.rowButton, selector: a.rowButtonSelector, autoConfirm: a.nativeConfirm } });
@@ -672,8 +687,8 @@ async function handleJob(job) {
         await chrome.tabs.update(t.id, { url: recipe.keysPage });
         await sleep(400);
         await waitLoaded(t.id);
-        const rows = await retry(async () => { const r = await inPage(t.id, listKeyRows); return r && r.length ? { ok: true, r } : null; }, 6000);
-        report.keyRows = rows ? rows.r.length : 0;
+        const rows = await stableRows(t.id, 8000);
+        report.keyRows = rows ? rows.length : 0;
       }
       report.account = await readAccount(t.id, recipe).catch(() => null);
       return { data: report };
@@ -686,8 +701,8 @@ async function handleJob(job) {
         await waitLoaded(t.id);
       }
       // lists often render after load; wait for rows to appear
-      const rows = await retry(async () => { const r = await inPage(t.id, listKeyRows); return r && r.length ? { ok: true, r } : null; }, 8000);
-      return { data: rows ? rows.r : [] };
+      const rows = await stableRows(t.id, 10000);
+      return { data: rows || [] };
     }
     case "click":
     case "fill": {
