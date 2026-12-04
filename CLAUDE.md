@@ -181,19 +181,19 @@ Built 2026-12-04 from `docs/research/{architecture,security,sinks-landscape,ux}.
 | `keychain` | `security -i` | read-write, recovery | yes | value passed as hex (`-X`) on stdin; any key works now |
 | `secret-tool` | libsecret | read-write, recovery | yes | attributes carry marker + id |
 | `op` | 1Password CLI | read-write | yes | JSON template on stdin; tag `keygal`; service accounts via `OP_SERVICE_ACCOUNT_TOKEN` (set `vault`) |
-| `bw` | Bitwarden CLI | read-write | yes | base64 JSON on stdin; folder `KeyGal` + custom fields; needs `BW_SESSION` (forward it) |
+| `bw` | Bitwarden CLI | read-write | yes | base64 JSON on stdin; folder `KeyGal` + custom fields; needs `BW_SESSION` (forward it); trashed items count as gone; private-CA servers need `NODE_EXTRA_CA_CERTS` (bw refuses http) |
 | `pass` | pass | read-write | yes | `insert -m -f --` on stdin; metadata lines 2+ |
 | `doppler` | Doppler CLI | read-write | yes | `secrets set --silent --no-interactive` on stdin; named after the env var; delete only if the value hash matches |
 | `vault` | REST (KV v2) | read-write | yes | token `VAULT_TOKEN`; address from global `addr` or `VAULT_ADDR`, recorded in the pointer; no redirects |
 | `infisical` | REST v4 | read-write | yes | `secretMetadata` marker; token `INFISICAL_TOKEN` |
-| `aws-sm` | aws CLI | read-write | yes | value via 0600 temp file (`file://`); tags; scheduled deletion (7 days default) |
+| `aws-sm` | aws CLI | read-write | yes | value via 0600 temp file (`file://`); tags; scheduled deletion (7 days default); global-only `endpoint` → `--endpoint-url` |
 | `gcp-sm` | gcloud | read-write | yes | `--data-file=-` on stdin; labels |
 | `azure-kv` | az | read-write | no → **experimental** | 0600 temp file; JSON shapes not in the docs |
 | `gh-secret` | gh | write-only | yes | stdin; `repo` required |
 | `vercel` | vercel ≥ 64.6 | write-only | yes | stdin, `--sensitive --force`; `project` required |
 | `wrangler` | wrangler | write-only | yes | stdin; each put deploys a Worker version |
 | `fly` | flyctl | write-only | yes | `NAME=-` on stdin, `--stage` by default |
-| `latchkey` | latchkey | write-only, **argv**, opt-in | no → **experimental** | `auth set <service> -H "Authorization: Bearer <key>"`; refused unless global `allow_argv_secrets: true` and listed; otherwise shown as detect-only. No verified delete (revoke leaves the dead key there and says so) |
+| `latchkey` | latchkey | write-only, **argv**, opt-in | no → **experimental** | `auth set <service> -H "Authorization: Bearer <key>"`; refused unless global `allow_argv_secrets: true` and listed; otherwise shown as detect-only. Service must be built in or `latchkey services register`ed. Revoke leaves the dead key (no marker to check) and names `latchkey auth clear <service>` |
 | `authsome`, `onecli` | — | detect only | yes | `keygal sinks` explains how they get keys (authsome: `.env` + `authsome onboard`; OneCLI: its dashboard or `onecli vaults items add`) |
 
 Experimental sinks only work when listed in the global config. Write-only sinks can't be reuse sources.
@@ -213,6 +213,7 @@ Experimental sinks only work when listed in the global config. Write-only sinks 
   "sinks": {
     "op": {"vault": "KeyGal", "forward_env": ["OP_SERVICE_ACCOUNT_TOKEN"]},
     "vault": {"addr": "https://vault.example.com", "mount": "secret"},
+    "aws-sm": {"region": "us-east-1", "endpoint": "https://secretsmanager.us-east-1.amazonaws.com"},
     "gh-secret": {"repo": "me/app"},
     "azure-kv": {"vault": "my-kv"}
   },
@@ -319,6 +320,7 @@ Precedence for the delivery set: `--to` > project (site, then default) > global 
 - Unit tests: `python3 -m unittest discover tests` (lint, scrubber, bundle/sign/verify incl. RFC 8032 vectors and the pure-Python path, resolution order, feed pull/rollback, engine gating and job flow against the HTTP handler on a random port, CLI with a stubbed helper, finish by hand, dry-run, validity) and `node --test tests/` (extension `feed.js`, `scrub.js`, and `engine.js`/`net-hook.js` against `tests/recordings/` in `tests/minidom.js`). A new recording: replace every key with `@@FAKEKEY(prefix,len)@@` / `@@FAKEHEX(n)@@` and add new elements with `insert` actions (a key must not sit hidden in the page before the click). Then `node --check extension/*.js` and `./keygal recipe lint`. CI runs these plus the schema check, an ephemeral sign/verify round trip and `tools/pii_check.py`.
 - Tests never need a browser and never touch `~/.keygal` (HOME is a temp folder), real keys or real vaults: every sink CLI (`security`, `op`, `gh`, …) is a fake first on PATH, Vault/Infisical are fake HTTP servers on random ports, and nothing talks to a helper on 8799. Signing tests use throwaway keys. CI runs Python 3.9 (the floor) and 3.11.
 - Sink tests: `test_sink_core` (Secret, validation fuzz, runner, Keychain injection fuzz), `test_config` (precedence, project limits), `test_sink_contract` (every sink), `test_flow` (fan-out → pending → sync, recovery missing, revoke partial, migration), `test_cli_sinks`.
+- Live sink tests (opt-in, never in CI): `tools/live_sinks.sh [sink ...]` brings up throwaway local services (dev Vault/OpenBao, LocalStack, Vaultwarden, self-hosted Infisical, a Linux container with pass + gnome-keyring), runs `tests/live/` with `KEYGAL_LIVE=1` and a `kgtest_FAKE_` key through `Flow`, checks argv/env/`ps`/output/ledger for the value, and tears everything down. Results and versions: `docs/research/sinks-live-results.md`.
 - The browser side still needs real end-to-end runs: before claiming an engine change works, run it against a real site and check the effect independently: the site's API (200/401), `keygal rows`, the ledger file and the Keychain (`security find-generic-password -s keygal`).
 - Recordings cover the engine logic; real Chrome behaviour (executeScript, tabs, the hook at document_start, the cookies API) still needs a live check. Migrate a recipe to `readKey.from: "response"` (e.g. OpenRouter) only after seeing its create request live.
 
