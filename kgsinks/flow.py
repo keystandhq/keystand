@@ -191,7 +191,7 @@ class Flow:
         return _config.plan(self.cfg, site, to=to, project=project_cfg)
 
     def get(self, site, *, var, env_file=None, to=None, new=False, recipe=None, check=None, mint=None,
-            label=None, prefix="", start=None):
+            label=None, prefix="", start=None, reuse_only=False):
         validate("site", site)
         validate("var", var)
         proj = Project.at(self.cfg, start=start, env_file=env_file)
@@ -212,6 +212,9 @@ class Flow:
             r = self._adopt(site, pl, proj, var, recipe, check, prefix)
             if r:
                 return r
+        if reuse_only:   # `keygal up` phase 1: nothing to reuse; the caller decides whether to mint
+            return result("needs_human", action="mint_needed", site=site, var=var,
+                          human=human(f"no reusable {site} key; a new one has to be created", f"keygal get {site}"))
         h = self._preflight(pl)
         if h:
             return result("needs_human", site=site, var=var, human=h)
@@ -252,8 +255,17 @@ class Flow:
             return human("No recovery store on this machine, so KeyGal won't mint (a new key must land somewhere "
                          "it can be read back). Install and unlock one: macOS Keychain, or on Linux "
                          "`apt install libsecret-tools` in a desktop session; or set \"recovery\" in ~/.keygal/config.json.")
+        bad = self.not_ready(pl.targets)
+        if not bad:
+            return None
+        rec = [b for b in bad if b[0] == pl.recovery]
+        lead = "Recovery store unavailable, so KeyGal won't mint. " if rec else ""
+        return human(lead + "; ".join(f"{n}: {f or d}" for n, d, f in bad))
+
+    def not_ready(self, targets):
+        """[(name, detail, fix)] for every target sink whose status isn't ready."""
         bad = []
-        for name, opts in pl.targets:
+        for name, opts in targets:
             try:
                 st = self.sink(name, opts).status()
             except (SinkError, InvalidIdent) as x:
@@ -261,11 +273,7 @@ class Flow:
                 continue
             if not st.ready:
                 bad.append((name, st.detail, st.fix))
-        if not bad:
-            return None
-        rec = [b for b in bad if b[0] == pl.recovery]
-        lead = "Recovery store unavailable, so KeyGal won't mint. " if rec else ""
-        return human(lead + "; ".join(f"{n}: {f or d}" for n, d, f in bad))
+        return bad
 
     def _reuse(self, site, pl, proj, var, recipe, check):
         entries = sorted((x for x in self.ledger.load() if x.get("site") == site and x.get("status") == "active"

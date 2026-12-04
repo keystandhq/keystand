@@ -184,12 +184,38 @@ def load_project(root) -> dict:
         d = json.loads(f.read_text())
     except ValueError:
         raise ConfigError(".keygal.json is not valid JSON")
+    return check_project(d)
+
+
+PROJECT_SITE_KEYS = {"sinks", "var"}
+
+
+def check_project(d) -> dict:
+    """Shape checks for a project file (what it may choose is checked by plan())."""
     if not isinstance(d, dict):
         raise ConfigError(".keygal.json must be a JSON object")
     bad = set(d) - PROJECT_KEYS
     if bad:
         raise ConfigError(f".keygal.json: not allowed here: {', '.join(sorted(bad))} "
                           "(a project file can only choose among sinks your global config enables)")
+    sites = d.get("sites")
+    if sites is not None:
+        if not isinstance(sites, dict):
+            raise ConfigError(".keygal.json: sites must be an object")
+        for site, e in sites.items():
+            if not valid("site", site):
+                raise ConfigError(f".keygal.json: {site!r} is not a site name")
+            if e is None:
+                continue
+            if not isinstance(e, dict):
+                raise ConfigError(f".keygal.json: sites.{site} must be an object")
+            bad = set(e) - PROJECT_SITE_KEYS
+            if bad:
+                raise ConfigError(f".keygal.json: sites.{site}: not allowed here: {', '.join(sorted(bad))}")
+            if "var" in e and not valid("var", e["var"]):
+                raise ConfigError(f".keygal.json: sites.{site}.var is not an allowed variable name")
+    if "env_file" in d and not valid("file", d["env_file"]):
+        raise ConfigError(".keygal.json: env_file must be a .env* file name")
     return d
 
 
