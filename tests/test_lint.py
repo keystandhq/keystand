@@ -53,7 +53,7 @@ class LintTest(unittest.TestCase):
 
     def test_repo_recipes_pass_lint(self):
         res = kg.lint_files(sorted((ROOT / "recipes").glob("*.json")))
-        self.assertEqual(len(res), 18)
+        self.assertEqual(len(res), len(list((ROOT / "recipes").glob("*.json"))))
         for f, (errs, _) in res.items():
             with self.subTest(f=f.name):
                 self.assertEqual(errs, [])

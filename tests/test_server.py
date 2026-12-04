@@ -29,6 +29,12 @@ class PostRecipeTest(unittest.TestCase):
             code, _ = s.call("POST", "/recipes/example", {}, headers={"Origin": "https://evil.test"})
         self.assertEqual(code, 403)
 
+    def test_rebound_host_refused(self):
+        # DNS rebinding: same-origin page on an attacker hostname sends the header itself
+        with Server() as s:
+            code, _ = s.call("GET", "/profiles", headers={"Host": f"evil.test:{s.port}"})
+        self.assertEqual(code, 403)
+
 
 def reset_state():
     for d in (kg.workers, kg.engines, kg.doing, kg.results, kg.events, kg.unacked):

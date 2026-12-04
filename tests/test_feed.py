@@ -3,7 +3,7 @@ import base64
 import json
 import unittest
 
-from _kg import FIXTURES, VECTORS, fresh_home, kg
+from _kg import FIXTURES, ROOT, VECTORS, fresh_home, kg
 
 try:
     from cryptography.hazmat.primitives import serialization
@@ -95,7 +95,7 @@ class BundleTest(unittest.TestCase):
 
     def test_include_drafts(self):
         bundle = json.loads(kg.bundle_recipes(include_drafts=True, version=202612041530, commit="abc"))
-        self.assertEqual(len(bundle["recipes"]), 18)
+        self.assertEqual(len(bundle["recipes"]), len(list((ROOT / "recipes").glob("*.json"))))
 
     def test_min_engine_table(self):
         self.assertEqual(kg.recipe_min_engine({"steps": []}), 1)

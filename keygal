@@ -1116,6 +1116,12 @@ class Handler(BaseHTTPRequestHandler):
     def _ok_caller(self) -> bool:
         # Websites can't send a custom header cross-origin without a CORS
         # preflight, which we never approve. Only the extension and the CLI get in.
+        # DNS rebinding: a rebound page is same-origin, so it could send the
+        # header itself, but its Host header carries the attacker's hostname.
+        port = self.server.server_address[1]
+        if self.headers.get("Host") not in (f"127.0.0.1:{port}", f"localhost:{port}"):
+            sys.stderr.write("keygal: refused request with unexpected Host header\n")
+            return False
         if self.headers.get("X-KeyGal") != "1":
             o = self.headers.get("Origin") or "no-origin"
             if o not in _rejected_seen:  # log each unknown caller once (helps spot stale extensions)

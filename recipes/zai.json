@@ -1,0 +1,62 @@
+{
+  "site": "zai",
+  "domains": [
+    "z.ai"
+  ],
+  "envVar": "ZAI_API_KEY",
+  "startUrl": "https://z.ai/manage-apikey/apikey-list",
+  "keysPage": "https://z.ai/manage-apikey/apikey-list",
+  "loginPatterns": [
+    "chat.z.ai/auth",
+    "/login",
+    "accounts.google.com"
+  ],
+  "steps": [
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Add API Key",
+      "note": "A 'Value Subscription' (GLM Coding Plan) promo modal may open first or cover the page; close it with its Close (X) button, then click Add API Key again."
+    },
+    {
+      "action": "fill",
+      "selector": "input#apiKeyName",
+      "value": "{label}"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create",
+      "mints": true
+    },
+    {
+      "action": "readKey",
+      "prefix": "",
+      "selector": null,
+      "note": "Key format is {32-hex API Key ID}.{secret}, shown in full only once. The engine's readKey KEY_RE has no '.', so a DOM scrape would return only the 32-hex ID half. Needs the clipboard path (window.__keygalClip, click the copy button after create) or a readKey that allows '.'. Post-create reveal not seen."
+    }
+  ],
+  "check": {
+    "url": "https://api.z.ai/api/paas/v4/models",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "bogus key -> 401 via curl (also 401 on api.z.ai/api/coding/paas/v4/models). Free model list."
+  },
+  "revoke": {
+    "rowButton": "Delete",
+    "menuItem": null,
+    "nativeConfirm": null,
+    "confirmButton": null,
+    "note": "Each row has a trash-can icon button (no text, no menu) in the Action column; confirm dialog not inspected. Not clicked."
+  },
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-04",
+  "verified": {
+    "level": "canary",
+    "at": "2026-12-04",
+    "notes": "Seen live in a logged-in Chrome profile. Table columns: Name, API Key ID, API Key (masked like xxxx...xxxx), Creation time, Last used, Action. 'Add API Key' opens modal 'Create a new API key' with input#apiKeyName (placeholder 'API key name'), buttons Cancel / Create. Closed with Cancel; nothing created. A Coding Plan promo modal appears on page load or first click. Standard API keys and Coding Plan keys are managed separately (Coding Plan keys: Personal Coding Plan page); this recipe covers standard API keys only. Post-create reveal and revoke confirm not seen. Base URL https://api.z.ai/api/paas/v4/. bigmodel.cn is the separate China platform (own accounts and keys, same key format), not covered."
+  },
+  "docs": [
+    "https://docs.z.ai/guides/overview/quick-start"
+  ]
+}
