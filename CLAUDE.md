@@ -25,12 +25,12 @@ Every agent setup hits the same chore for every service: sign up, find developer
 ### The moat
 
 1. **Breadth:** a recipe library for long-tail sites that vendors and big players won't cover.
-   - **Decision (2026-12-03): first-party recipes only.** Recipes are learned and maintained by *our own* agent swarm, then published signed and pulled one-way by every KeyGal. **No crowd-submitted recipes**, because a shared recipe runs inside strangers' logged-in browsers and poisoning would be a serious risk.
-   - Users can still teach sites for their own private use; nothing flows back.
+   - **Decision (2026-12-03, updated 2026-12-04): first-party signed recipes; contributions arrive as issues/leads; the maintainer re-verifies and signs; nothing submitted is signed as-is.** A shared recipe runs inside strangers' logged-in browsers, so poisoning would be a serious risk. Only recipes the maintainer (or our own agent swarm) has verified in their own account are bundled, signed and pulled one-way by every KeyGal.
+   - Users teach sites for their own private use. They may **Share** one (popup, or `keygal recipe submit`): it is scrubbed, reviewed by the user, and opens a prefilled GitHub issue. That is a lead, never merged or signed as-is.
    - Implications:
-     - The swarm needs its own accounts on every site (some paid), which is the real cost of breadth.
-     - Freshness comes from our own canary runs (stop before create), plus an optional anonymous "recipe X failed" signal from users.
-     - Sites needing approval, region, enterprise or phone verification stay out of reach of the swarm; users' private recipes cover those.
+     - The maintainer/swarm needs its own accounts on every site (some paid), which is the real cost of breadth.
+     - Freshness comes from our own nightly canary (stops before create), plus "Report broken" issues from users (identifiers only).
+     - Sites needing approval, region, enterprise or phone verification stay out of reach; users' private recipes cover those.
 2. **Recipes that stay current:** self-healing. When a step fails, the agent re-explores, finishes the job and saves a new recipe version, with canary checks that stop before the final create. This is the same skill as the sibling idea `api-breakage-fixer` (in `personal/solo-ideas`).
 
 ### Known threats (keep in mind when choosing what to build)
@@ -44,26 +44,36 @@ Every agent setup hits the same chore for every service: sign up, find developer
 
 ```
 agent ──`keygal get virlo`──▶ helper (127.0.0.1:8799) ◀──long-poll── Chrome extension (user's logged-in browser)
-            │                     │                                  replays recipe / drive commands
+            │                     │   job carries the resolved recipe   replays it / drive commands
             │                     ├─ ~/.keygal/ledger.json   (metadata only: no secrets, no file paths)
-            │                     ├─ ~/.keygal/recipes/       (user's recipes; repo recipes/ = shared library)
+            │                     ├─ ~/.keygal/recipes/       (user's own recipes; always win)
+            │                     ├─ ~/.keygal/feed/          (verified copy of the signed feed + state.json)
             │                     └─ macOS Keychain, service "keygal", account "<site>:<id>"   (the secrets)
             ▼
    .env in the project (chmod 600, auto-added to .gitignore); the key is never printed
+
+recipes/ ──CI: lint → bundle → sign (Ed25519)──▶ indraneelk.github.io/keygal-recipes/v1/recipes.json(.sig)
+                                                  ▲ pulled hourly and verified by both the helper and the extension
 ```
 
 ### Files
 
-- `keygal`: the helper server plus CLI, one Python file with the standard library only.
-  - The server owns the ledger and the Keychain.
-  - The CLI talks to the server over localhost.
+- `keygal`: the helper server plus CLI, one Python file with the standard library only at runtime (`cryptography` is used for Ed25519 verify if installed; otherwise a small pure-Python verify-only routine).
+  - The server owns the ledger and the Keychain, resolves recipes, and pulls the signed feed.
+  - The CLI talks to the server over localhost. `recipe lint|list|show|rm|submit|bundle|pull` work without it.
 - `extension/` (Chrome MV3):
   - `background.js`: job loop (long-poll, ack, requeue), recipe replay, drive commands, `listKeyRows` (row detection and row-scoped clicks), `readKey`, `doStep`.
   - `recorder.js`: human-demo learn mode.
   - `clipboard-hook.js`: runs in the page's world. Captures keys copied via "Copy" buttons, and intercepts native `confirm()`/`alert()`, answering only when KeyGal expects a specific message.
-  - `popup.*`: the toolbar UI.
-- `recipes/*.json`: the shared recipe library. Fields: `site`, `envVar`, `startUrl`, `keysPage`, `steps[]` (`click`, `fill`, `goto`, `readKey`), `check` (a free validity endpoint) and `revoke` (`rowButton`, `nativeConfirm`).
-- `research.md`: competitors, threats, demand and naming.
+  - `popup.*`: the toolbar UI (Learn, Get key, Share, Report broken, Request a site, Retry with updated recipe).
+  - `feed.js`: feed URL, pinned `TRUSTED_KEYS`, WebCrypto verify, refresh, bundled snapshot, official-recipe pick. Loaded with `importScripts`; Node-testable.
+  - `scrub.js`: the share scrubber and prefilled issue links (popup). Same rules and fixtures as `scrub_recipe()` in `keygal`.
+  - `recipes.json(.sig)` (optional, not committed yet): a verified feed snapshot for releases (`keygal recipe pull --snapshot extension/`). Missing is fine.
+- `recipes/*.json`: the first-party library (CC-BY-4.0, `recipes/LICENSE`). Format below; `schema/recipe.schema.json` is a reference, `keygal recipe lint` is authoritative.
+- `tools/`: `sign_bundle.py` (keygen/sign/verify/pubkey), `verify_bundle.js` (WebCrypto verify), `schema_check.py`, `pii_check.py`, `canary.sh` + `com.keygal.canary.plist` (nightly canary, not installed).
+- `tests/`: `python3 -m unittest discover tests` and `node --test tests/` (no browser; stub HTTP clients and threads; ephemeral keys only).
+- `.github/`: `ci.yml`, `publish.yml`, issue forms (recipe-submission, broken-recipe, request-site), PR template.
+- `research.md`: competitors, threats, demand and naming. `docs/recipe-system-plan.md`: the plan this recipe system was built from.
 
 ### Commands
 
@@ -73,10 +83,60 @@ keygal get <site> [--new] [--env .env] [--var NAME]   # reuse a working key from
 keygal list | import | where <id>    # ledger; `where` finds .env uses by hashing values
 keygal match <id>                    # find this key's row on the site (mask fit / site key ID)
 keygal revoke <id> --yes             # row-scoped revoke on the site; only at certain/strong confidence
+# recipes (lint/list/show/rm/submit/bundle/pull don't need the helper):
+keygal recipe lint [files] [--user]  # the rules every shared recipe passes (exit 1 on errors)
+keygal recipe list [--json]          # every usable recipe: source, feed version, level, what it shadows
+keygal recipe show <site>            # the exact recipe `get` would run, with its meta
+keygal recipe test [<site>|--all] [--json [--with-account]]   # canary; alias `sites test`
+keygal recipe rm <site>              # delete your own recipe so the official one takes over
+keygal recipe submit <site>          # scrubbed JSON + prefilled issue link (a lead for the maintainer)
+keygal recipe pull [--snapshot extension/]   # fetch + verify the feed now (snapshot for releases)
+keygal recipe bundle [--out dist/] [--include-drafts] [--version N]   # build recipes.json (CI)
+keygal recipes                       # alias: site names only
 # drive mode (an agent learns a site):
 keygal info | open <url> [--fresh] | look | rows [url] | click "<text>" | fill <sel> <val>
 keygal readkey --prefix … --site … | save <site> | rowclick <siteKeyId> "<text>" [--confirm text] | screenshot <png> | reload
 ```
+
+## Recipes, the engine and the signed feed
+
+### Recipe format (lint-enforced)
+
+- Required: `site` (= file name), `domains` (hostnames; every URL must be `https://` on one of them or a subdomain), `envVar` (`*_KEY|_TOKEN|_SECRET`, not reserved like `GITHUB_TOKEN`, unique in the library), `startUrl`, `steps`, `learnedBy` (`agent|human|maintainer`), `verified {level, at, notes}`.
+- `verified.level`: `docs-only` (never replayed; never ships), `canary` (replayed up to the mint), `minted` (a real key was made), `lifecycle` (made, reused, revoked).
+- Steps: `click {text, selector, mints}`, `fill {selector, value}` (`{label}`, `{date}` or a short literal), `goto {url}`, `readKey {prefix, selector}`. Exactly one click has `mints: true`; one `readKey` follows it; only clicks run after it.
+- Optional: `keysPage`, `loginPatterns`, `check {url, header, value, method?, body?}` (a free validity endpoint, on `domains`), `revoke {rowButton, menuItem?, confirmButton?, nativeConfirm?}`, `account ({page} | {url, field})`, and free text `note`/`docs` (stripped from the feed).
+- Lint also rejects unknown fields/actions, recorder leftovers (`url`, `via`), delete/revoke-style wording outside `revoke`, and emails, keys, UUIDs or 8+ digit runs anywhere (UUIDs are fine in `docs` URLs).
+- `POST /recipes/<site>` (popup Learn, drive `save`) tidies then lints and **rejects** failures; your own recipes in `~/.keygal/recipes` still load but **warn**.
+
+### Resolution order (helper and extension)
+
+1. **user**: `~/.keygal/recipes/<site>.json` (the extension: recipes learned in the popup). Always wins. If it fails and an official one exists, the CLI says so: `keygal recipe rm <site>`.
+2. **dev**: the repo's `recipes/`, only in dev mode. `KEYGAL_DEV=1`/`0` forces it; **unset, dev mode is on when `keygal` runs from a git checkout**, so `./keygal serve` here keeps serving the repo's recipes as before.
+3. **official**: the newer of the verified feed cache (`~/.keygal/feed/`) and the verified bundled snapshot (`extension/recipes.json`). Recipes needing a newer engine are skipped for a compatible copy.
+
+Helper-started jobs (`get`, `canary`, `revoke`) carry the resolved recipe and `recipeMeta {source, version, hash, level, shadows}`, so the extension runs exactly what the helper chose. The extension's own resolution (user → helper → its feed/bundled) only serves popup runs. **Never fall back to another recipe mid-run** (it could mint twice).
+
+### ENGINE
+
+- An integer in both `keygal` and `extension/background.js`, now **2** (domain guard, `revoke.menuItem`/`confirmButton`, `check.method`/`body`). Bump both when the engine learns a new action or field, and add a row to `ENGINE_FEATURES` in `keygal`.
+- The bundler stamps each recipe's `minEngine`. The extension sends `X-KeyGal-Engine` on `/next`; the helper refuses (409, "update the KeyGal extension") jobs needing a newer engine, and `JobBox` filters by engine on top of the profile routing.
+
+### The feed
+
+- `https://indraneelk.github.io/keygal-recipes/v1/recipes.json` + `.sig` (override `KEYGAL_FEED_URL`). Format: `{format: 1, version: YYYYMMDDHHMM, generatedAt, commit, minEngine, recipes: {site: {hash, minEngine, verified, recipe}}}`; the hash is sha256 of canonical JSON (Python side). The signature file lists `{keyId, alg: "Ed25519", sig}`; any one verifying under a pinned key passes.
+- Only `canary|minted|lifecycle` recipes ship, with `note`, `docs`, `verified.notes` stripped. `keygal recipe bundle` is deterministic per commit (version = HEAD commit time).
+- **Pinned keys:** `TRUSTED_KEYS` in `keygal` and `extension/feed.js`. They hold the placeholder `{"UNSET": ""}` until the maintainer generates the real key; with the placeholder the feed (and any snapshot) is **disabled** and only user/dev recipes run. Rotation: add the new key, release, CI signs with both, later drop the old. Compromise: release without that key.
+- Anti-rollback: the last good `version` is stored (`~/.keygal/feed/state.json`, `chrome.storage` `feedLastVersion`) and lower versions are refused. No expiry yet (known freeze-attack gap).
+- The helper pulls hourly (and after a failed job, at most every 5 minutes); the extension refreshes hourly via `chrome.alarms` and at startup. A failed official recipe in the popup offers "Retry with updated recipe" only if the feed changed and the run stopped before the mint.
+- CI (`publish.yml`, environment `publish`) lints, bundles, signs with `KEYGAL_FEED_SIGNING_KEY`, verifies against the pinned keys in Python, pure Python and WebCrypto, refuses an older version, and pushes to `keygal-recipes` with `KEYGAL_RECIPES_DEPLOY_KEY`. Without the secrets it skips.
+
+### Contributions (no backend)
+
+- **Share** (popup) / `keygal recipe submit`: scrubbed JSON (known fields only, masked emails/keys/ids) → user reviews → prefilled `recipe-submission.yml` issue (clipboard fallback above ~7 KB).
+- **Report broken** (popup after a failed official run) / the link a failed `keygal get` prints: `broken-recipe.yml` with site, hash, version, source, step, action, error kind, extension version, ENGINE, Chrome major. Never page URLs, buttons, emails or keys.
+- **Request a site**: `request-site.yml`. Issues go to `ISSUES_REPO` (`indraneelk/keygal`, in `keygal` and `extension/scrub.js`); it must be public for other users.
+- Nightly canary (`tools/canary.sh`, launchd 03:00) files/closes `[canary] <site>` issues with `gh` and notifies on needs-login.
 
 ## How to build
 
@@ -98,6 +158,7 @@ keygal readkey --prefix … --site … | save <site> | rowclick <siteKeyId> "<te
 4. With approval: click create, `readkey --prefix … --site …`, close the "shown once" dialog, then `save <site>`.
 5. Add `keysPage`, `check` and `revoke` to the recipe by hand. Learn the revoke flow by probing with `rowclick … --confirm "§decline§"`, which declines any popup.
 6. Verify with `keygal get <site> --new` (a replay) and `keygal revoke <id> --yes`. Then hit the site's API with the dead key and expect a 401/403.
+7. To publish it: copy `~/.keygal/recipes/<site>.json` into `recipes/`, add `domains`, set `learnedBy: "maintainer"` and `verified.level` to what you actually saw (`canary`, `minted` or `lifecycle`), remove anything personal, and run `./keygal recipe lint`. Pushing to master publishes it (once the signing secrets exist).
 
 ### Several Chrome profiles
 
@@ -134,6 +195,9 @@ keygal readkey --prefix … --site … | save <site> | rowclick <siteKeyId> "<te
   - a native confirm is answered OK only when its text matches;
   - the row is verified gone afterwards.
 - **Jobs must be acked** within 5 seconds or the helper requeues them, so extension reloads don't lose jobs.
+- **Recipes are declarative data; no remote code**, ever. The feed only adds data the existing engine interprets.
+- **A recipe acts only on its own `domains`:** the extension refuses goto/click/fill elsewhere (login/SSO pages exempt), and the helper never sends a key to a `check.url` off those domains.
+- **Run errors carry a fixed `kind`, step index and action**, never page text, so they can go into reports as they are.
 - **Helper security:** bind to localhost only and require the `X-KeyGal` header. Reject web origins (only `chrome-extension://` or no Origin). `/request` is CLI-only.
 - **Clicks prefer elements inside an open dialog.** Links with `target` open in the same tab.
 
@@ -146,9 +210,10 @@ keygal readkey --prefix … --site … | save <site> | rowclick <siteKeyId> "<te
 
 ### Testing
 
-- There's no test suite yet. Verification so far has been real end-to-end runs (see the README tables).
-- Before claiming a change works, run it against a real site and check the effect independently: the site's API (200/401), `keygal rows`, the ledger file and the Keychain (`security find-generic-password -s keygal`).
-- A good first automated test target is a local mock "dashboard" page (key list with masked rows, a Generate dialog, a native-confirm revoke), so the extension logic can be tested without touching real accounts.
+- Unit tests: `python3 -m unittest discover tests` (lint, scrubber, bundle/sign/verify incl. RFC 8032 vectors and the pure-Python path, resolution order, feed pull/rollback, engine gating and job flow against the HTTP handler on a random port, CLI with a stubbed helper) and `node --test tests/` (extension `feed.js` and `scrub.js`). Then `node --check extension/*.js` and `./keygal recipe lint`. CI runs these plus the schema check, an ephemeral sign/verify round trip and `tools/pii_check.py`.
+- Tests never need a browser and never touch `~/.keygal` (HOME is a temp folder) or real keys; signing tests use throwaway keys.
+- The browser side still needs real end-to-end runs: before claiming an engine change works, run it against a real site and check the effect independently: the site's API (200/401), `keygal rows`, the ledger file and the Keychain (`security find-generic-password -s keygal`).
+- A good next automated target is a local mock "dashboard" page (key list with masked rows, a Generate dialog, a native-confirm revoke), so the extension logic can be tested without touching real accounts.
 
 ## Roadmap
 
@@ -175,10 +240,10 @@ keygal readkey --prefix … --site … | save <site> | rowclick <siteKeyId> "<te
    - per-site host permissions instead of `<all_urls>`;
    - a per-site "allow agent" approval;
    - Chrome Web Store review;
-   - a signed first-party recipe feed (no crowd submissions).
+   - ~~a signed first-party recipe feed~~ built (2026-12-04); still needs the real signing key, the `keygal-recipes` Pages repo and the secrets (see `docs/recipe-system-plan.md` E).
 
 ## Conventions
 
-- Python is standard library only (no pip install needed). The extension is plain JS with no build step.
+- Python is standard library only at runtime (no pip install needed; `cryptography` is optional). CI may pip install test tools. The extension is plain JS with no build step.
 - Keep both sides small and readable. In-page functions (`doStep`, `readKey`, `listKeyRows`, `describePage`, `pageAccount`) must be self-contained, because they're serialised into the page.
 - Commit with descriptive messages and push to `origin` (private: github.com/indraneelk/keygal).
