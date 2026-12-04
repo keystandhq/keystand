@@ -78,7 +78,26 @@ class LatchkeySinkTest(unittest.TestCase):
         self.assertIn({"sink": "latchkey", "loc": "latchkey:openrouter"}, [{k: p[k] for k in ("sink", "loc")} for p in e["pointers"]])
         deleted, pending = fl.cleanup(e["id"])
         self.assertNotIn("latchkey", [p["sink"] for p in pending])
-        self.assertIn("left in Latchkey", next(d["result"] for d in deleted if d["sink"] == "latchkey"))
+        how = next(d["result"] for d in deleted if d["sink"] == "latchkey")
+        self.assertIn("left in Latchkey", how)
+        self.assertIn("latchkey auth clear openrouter", how)
+
+    def test_unknown_service_says_how_to_fix(self):
+        # real latchkey 3.30: `auth set` refuses services that aren't built in or registered
+        s = kgsinks.make("latchkey", {"_allow_argv": True}, home=self.home)
+        from kgsinks.base import KeyCtx
+        k = Secret(KEY)
+        ctx = KeyCtx(key_id=k.sha256()[:12], site="openai", var="OPENAI_API_KEY", sha256=k.sha256())
+        with self.assertRaises(SinkError) as x:
+            s.store(ctx, k)
+        self.assertEqual(x.exception.kind, "unsupported")
+        self.assertIn("services register", x.exception.fix)
+        self.assertNotIn(KEY, str(x.exception))
+
+    def test_forwards_only_its_own_store_env(self):
+        s = kgsinks.make("latchkey", {"_allow_argv": True}, env={"LATCHKEY_DIRECTORY": "/tmp/x",
+                         "LATCHKEY_ENCRYPTION_KEY": "k", "LATCHKEY_GATEWAY": "y"}, home=self.home)
+        self.assertEqual(sorted(s.child_env()), ["LATCHKEY_DIRECTORY", "LATCHKEY_ENCRYPTION_KEY"])
 
     def test_tool_output_is_redacted(self):
         Fakes.scenario({"latchkey": {"mode": "leak"}})

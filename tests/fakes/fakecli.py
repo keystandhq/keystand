@@ -472,6 +472,8 @@ def latchkey():
     if ARGS[:1] == ["--version"]:
         out(0, "latchkey 0.0.0-fake\n")
     if ARGS[:2] == ["auth", "set"] and len(ARGS) == 5 and ARGS[3] == "-H":
+        if ARGS[2] not in ("openrouter", "github", "slack", "stripe", "linear", "notion", "huggingface"):
+            out(1, "", f"Error: Unknown service: {ARGS[2]}\nUse 'latchkey services list' to see available services.\n")
         d[ARGS[2]] = ARGS[4]
         save("latchkey", d)
         out(0)

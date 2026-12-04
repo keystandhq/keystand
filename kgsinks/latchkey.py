@@ -7,8 +7,16 @@ command line, where other local users' `ps` and shell audit tools can see it. Ke
 this sink unless the global config sets `"allow_argv_secrets": true` and lists `latchkey` (experimental
 sinks must be listed). Until then `keygal sinks` shows it as detected only, with that next step.
 
-No verified delete command: on revoke the pointer is dropped and the user is told the (now dead) key
-is still in Latchkey. Prefer an upstream change that reads the header from stdin.
+Checked live against latchkey 3.30.1 (2026-12-04, docs/research/sinks-live-results.md):
+- `auth set` only accepts a built-in service (`latchkey services list`) or one added with
+  `latchkey services register <name> --base-api-url https://...`; anything else exits 1 with
+  "Unknown service". The service defaults to the site name, so set sinks.latchkey.service when they
+  differ (e.g. openai isn't built in).
+- Latchkey's store is encrypted with a key kept in the system keychain unless LATCHKEY_ENCRYPTION_KEY
+  is set; LATCHKEY_DIRECTORY moves the store. Both are forwarded when set (headless machines need them).
+- `auth clear <service>` exists (idempotent), but a Latchkey credential carries no KeyGal marker or id,
+  so KeyGal can't prove it's the key it wrote: on revoke the pointer is dropped and the user is given
+  that command. Prefer an upstream change that reads the header from stdin.
 """
 from .base import Caps, Secret, Sink, SinkError, SinkStatus, pointer, validate
 
@@ -20,6 +28,7 @@ class LatchkeySink(Sink):
     title = "Latchkey"
     caps = Caps(write_only=True, delete=True, argv_secret=True)
     binary = "latchkey"
+    auth_env = ("LATCHKEY_DIRECTORY", "LATCHKEY_ENCRYPTION_KEY")
     verified_docs = False
     experimental = True
     docs = "https://github.com/imbue-ai/latchkey"
@@ -41,6 +50,17 @@ class LatchkeySink(Sink):
             return SinkStatus(True, False, f"installed; {e.kind}", None)
         return SinkStatus(True, True, "installed; allowed to take keys on its command line (allow_argv_secrets)")
 
+    def error_kind(self, r):
+        if b"Unknown service" in r.err + r.out:
+            return "unsupported"
+        return super().error_kind(r)
+
+    def fix_for(self, kind):
+        if kind == "unsupported":
+            return ("set sinks.latchkey.service to a built-in Latchkey service (`latchkey services list`) or run "
+                    "`latchkey services register <name> --base-api-url https://...`")
+        return super().fix_for(kind)
+
     def store(self, ctx, secret):
         if not self.allowed():
             raise SinkError("latchkey: refused: it only takes a key on the command line", kind="refused", fix=ALLOW_FIX)
@@ -51,7 +71,9 @@ class LatchkeySink(Sink):
 
     def delete(self, ptr, ctx):
         self.check_pointer(ptr)
-        return "left in Latchkey (no verified delete; the key is already revoked on the site)"
+        svc = (ptr.get("scope") or {}).get("service")
+        how = f"`latchkey auth clear {validate('name', svc)}`" if svc else "`latchkey auth clear <service>`"
+        return f"left in Latchkey (it can't be checked as KeyGal's; the key is already revoked on the site): {how}"
 
     def describe(self, ptr):
         return f"Latchkey service {(ptr.get('scope') or {}).get('service')}"
