@@ -137,9 +137,9 @@ class EnvSink(Sink):
     def status(self):
         return SinkStatus(True, True, "plaintext file in the project (gitignored, 0600); agents can read it")
 
-    def _scope(self, ctx):
-        root = Path(ctx.project_root)
-        rel = os.path.relpath(str(ctx.env_file), str(root))
+    def _scope(self, ctx, path):
+        root = Path(ctx.project_root).resolve()
+        rel = os.path.relpath(str(path), str(root))
         scope = {"project": ctx.project_id}
         if "/" not in rel and valid("file", rel):
             scope["file"] = rel
@@ -153,7 +153,7 @@ class EnvSink(Sink):
         path = check_env_path(ctx.env_file)
         note = ensure_gitignored(path)
         write_env(path, ctx.var, secret)
-        p = pointer(self.name, f"env:{ctx.project_id}:{ctx.var}", self._scope(ctx))
+        p = pointer(self.name, f"env:{ctx.project_id}:{ctx.var}", self._scope(ctx, path))
         if note:
             p["_note"] = note       # not persisted (flow drops keys starting with _)
         return p
@@ -164,7 +164,7 @@ class EnvSink(Sink):
         if not ctx or not ctx.project_root or sc.get("project") != ctx.project_id:
             raise SinkError("env: that project isn't reachable from here; run `keygal sync` inside it",
                             kind="unreachable")
-        root = Path(ctx.project_root)
+        root = Path(ctx.project_root).resolve()
         if sc.get("file"):
             return root / validate("file", sc["file"])
         want = sc.get("file_h")

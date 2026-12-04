@@ -23,6 +23,13 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # kgsinks/ lives next to this script
+import kgsinks  # noqa: E402
+from kgsinks import config as sinkconfig  # noqa: E402
+from kgsinks import flow as sinkflow  # noqa: E402
+from kgsinks.base import InvalidIdent, Secret, SinkError, valid as ident_ok  # noqa: E402
+from kgsinks.ledger import LOCK as _LEDGER_LOCK, Ledger  # noqa: E402
+
 HOST, PORT = "127.0.0.1", 8799
 # Recipe engine version. Bump when the extension learns a new action or field; the bundler
 # stamps each recipe with the engine it needs (ENGINE_FEATURES) and old extensions are refused.
@@ -135,8 +142,7 @@ def requeue_lost_jobs():
 HOME = Path.home() / ".keygal"
 LEDGER = HOME / "ledger.json"
 USER_RECIPES = HOME / "recipes"
-ledger_lock = threading.Lock()
-SAFE_RE = re.compile(r"^[A-Za-z0-9_\-.:]+$")
+ledger_lock = _LEDGER_LOCK
 
 
 def ensure_home():
@@ -435,18 +441,21 @@ def normalize_user_recipe(r, site):
 _warned: dict = {}
 
 
-def warn_user_recipe(f: Path, r) -> None:
-    """User recipes run anyway; say once (per file version) what lint dislikes."""
+def user_recipe_ok(f: Path, r) -> bool:
+    """User recipes get the same lint as the feed; a file that fails is refused (said once per version)."""
+    errs, _ = lint_recipe(r, f.stem)
+    if not errs:
+        return True
     try:
         stamp = f.stat().st_mtime
     except OSError:
-        return
-    if _warned.get(f) == stamp:
-        return
-    _warned[f] = stamp
-    errs, warns = lint_recipe(r, f.stem)
-    for m in errs + warns:
-        sys.stderr.write(f"keygal: warning: your recipe {f.name}: {m}\n")
+        stamp = None
+    if _warned.get(f) != stamp:
+        _warned[f] = stamp
+        for m in errs:
+            sys.stderr.write(f"keygal: refused your recipe {f.name}: {m}\n")
+        sys.stderr.write(f"keygal: fix it (keygal recipe lint --user) or remove it (keygal recipe rm {f.stem})\n")
+    return False
 
 
 
@@ -798,8 +807,8 @@ def recipe_candidates(site: str) -> list:
             except ValueError:
                 sys.stderr.write(f"keygal: warning: {f} is not valid JSON; skipped\n")
                 continue
-            if source == "user":
-                warn_user_recipe(f, r)
+            if source == "user" and not user_recipe_ok(f, r):
+                continue
             out.append((r, {"source": source, "version": None, "hash": recipe_hash(r),
                             "level": ((r.get("verified") or {}).get("level") if isinstance(r, dict) else None)}))
     for source, b in official_bundles():
@@ -910,16 +919,47 @@ def failure_hints(site, meta, info, recipe) -> list:
     return hints
 
 
+def ledger() -> Ledger:
+    return Ledger(LEDGER)
+
+
+_migrated: set = set()
+
+
 def load_ledger() -> list:
-    return json.loads(LEDGER.read_text()) if LEDGER.exists() else []
+    lg = ledger()
+    if str(LEDGER) not in _migrated and lg.needs_migration():
+        _migrated.add(str(LEDGER))
+        migrate_ledger()
+    return lg.load()
 
 
 def save_ledger(entries: list) -> None:
     ensure_home()
-    tmp = LEDGER.with_suffix(".tmp")
-    tmp.write_text(json.dumps(entries, indent=2) + "\n")
-    os.chmod(tmp, 0o600)
-    tmp.replace(LEDGER)
+    with ledger_lock:
+        ledger().save(entries)
+
+
+def migrate_ledger() -> int:
+    """v1 -> v2 (pointers): back up the ledger, adopt each key's existing Keychain item as a pointer."""
+    kc = kgsinks.make("keychain", home=HOME)
+
+    def has(site, kid):
+        try:
+            return bool(kc.which()) and kc.exists(site, kid)
+        except (SinkError, InvalidIdent):
+            return False
+    return ledger().migrate(keychain_has=has)
+
+
+def config() -> "sinkconfig.Config":
+    ensure_home()
+    return sinkconfig.Config(HOME)
+
+
+def flow(forwarded=None) -> "sinkflow.Flow":
+    load_ledger()  # migrates once if needed
+    return sinkflow.Flow(HOME, LEDGER, cfg=config(), forwarded=forwarded)
 
 
 def key_sha(key: str) -> str:
@@ -927,25 +967,8 @@ def key_sha(key: str) -> str:
     return hashlib.sha256(key.strip().strip("'\"").encode()).hexdigest()
 
 
-def keychain_put(account: str, key: str) -> None:
-    import subprocess
-    if not (SAFE_RE.match(account) and SAFE_RE.match(key)):
-        raise ValueError("unexpected characters in key; refusing to store")
-    # Fed through stdin (security -i), so the key never shows up in `ps`.
-    cmd = f'add-generic-password -U -s keygal -l "keygal {account}" -a "{account}" -w "{key}"\n'
-    subprocess.run(["security", "-i"], input=cmd, text=True, capture_output=True, check=True)
-
-
-def keychain_get(account: str):
-    import subprocess
-    r = subprocess.run(["security", "find-generic-password", "-s", "keygal", "-a", account, "-w"],
-                       capture_output=True, text=True)
-    return r.stdout.strip() or None if r.returncode == 0 else None
-
-
 def key_hint(key: str, prefix: str = "") -> str:
-    # Enough to match the masked row on the site's key page; not enough to use.
-    return f"{key[:len(prefix) + 8]}…{key[-4:]}"
+    return sinkflow.key_hint(key, prefix)
 
 
 def check_key(recipe, key: str):
@@ -971,68 +994,8 @@ def check_key(recipe, key: str):
         return None
 
 
-def ensure_gitignored(env: Path):
-    import subprocess
-    d = str(env.parent)
-    if subprocess.run(["git", "-C", d, "rev-parse"], capture_output=True).returncode != 0:
-        return None  # not a git repo
-    if subprocess.run(["git", "-C", d, "check-ignore", "-q", str(env)]).returncode == 0:
-        return None  # already ignored
-    gi = env.parent / ".gitignore"
-    existing = gi.read_text() if gi.exists() else ""
-    gi.write_text(existing + ("" if existing.endswith("\n") or not existing else "\n") + env.name + "\n")
-    return f"added {env.name} to {gi}"
-
-
-def record_key(site, key, *, label=None, account=None, profile=None, prefix="", source="extension") -> dict:
-    """Add a key to the ledger + Keychain (or return the existing entry)."""
-    import datetime
-    sha = key_sha(key)
-    with ledger_lock:
-        entries = load_ledger()
-        for e in entries:
-            if e["sha256"] == sha:
-                return e
-        e = {
-            "id": sha[:12], "site": site, "status": "active",
-            "label": label, "account": account,
-            "profile": profile,  # Chrome profile's Google account (not necessarily the site account)
-            "hint": key_hint(key, prefix), "sha256": sha,
-            "createdAt": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
-            "source": source,
-            # Deliberately no file paths: the ledger must not be a map to secrets.
-            # `keygal where <id>` finds uses on demand by hashing .env values.
-        }
-        keychain_put(f"{site}:{e['id']}", key.strip())
-        entries.append(e)
-        save_ledger(entries)
-        return e
-
-
-def use_key(entry: dict, key: str, env: Path, var: str) -> dict:
-    write_env(env, var, key)
-    note = ensure_gitignored(env)
-    return {"var": var, "env": str(env), "id": entry["id"], "hint": entry["hint"], "gitignore": note}
-
-
-def reusable_key(site: str, recipe):
-    """Newest active key for this site that still works, or None."""
-    for e in sorted((e for e in load_ledger() if e["site"] == site and e["status"] == "active"),
-                    key=lambda e: e["createdAt"], reverse=True):
-        key = keychain_get(f"{site}:{e['id']}")
-        if not key:
-            continue
-        ok = check_key(recipe, key)
-        if ok is False:  # revoked or expired: remember that
-            with ledger_lock:
-                entries = load_ledger()
-                for x in entries:
-                    if x["id"] == e["id"]:
-                        x["status"] = "invalid"
-                save_ledger(entries)
-            continue
-        return e, key
-    return None
+def recipe_prefix(recipe) -> str:
+    return next((s.get("prefix", "") for s in (recipe or {}).get("steps", []) if s.get("action") == "readKey"), "")
 
 
 MASK_CHARS = r"(?:[•*·●]+|\.{3,}|…)"
@@ -1055,14 +1018,8 @@ def site_id(row) -> str:
 
 
 def update_entry(eid: str, **fields) -> dict:
-    with ledger_lock:
-        entries = load_ledger()
-        for e in entries:
-            if e["id"] == eid:
-                e.update(fields)
-                save_ledger(entries)
-                return e
-    raise KeyError(eid)
+    load_ledger()
+    return ledger().update(eid, lambda e: e.update(fields))
 
 
 def site_record(row, matched_by, confidence) -> dict:
@@ -1099,14 +1056,6 @@ def find_uses(sha: str, roots) -> list:
             except OSError:
                 pass
     return hits
-
-
-def write_env(path: Path, var: str, value: str) -> None:
-    lines = path.read_text().splitlines() if path.exists() else []
-    lines = [l for l in lines if not re.match(rf"^\s*(export\s+)?{re.escape(var)}=", l)]
-    lines.append(f"{var}={value}")
-    path.write_text("\n".join(lines) + "\n")
-    os.chmod(path, 0o600)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1227,7 +1176,15 @@ class Handler(BaseHTTPRequestHandler):
             rvar = (recipe or {}).get("envVar")
             if not b.get("var") and rvar and not envvar_ok(rvar):
                 return self._send(400, {"error": f"the recipe's envVar {rvar} isn't allowed; pass --var NAME"})
-            var = b.get("var") or rvar or f"{(site or 'SITE').upper()}_API_KEY"
+            var = b.get("var") or rvar or f"{(site or 'SITE').upper().replace('-', '_')}_API_KEY"
+            if not ident_ok("var", var):
+                return self._send(400, {"error": f"variable name {var} isn't allowed; pass --var NAME"})
+            fwd = {k: v for k, v in (b.get("fwd_env") or {}).items() if isinstance(k, str) and isinstance(v, str)}
+            cwd = b.get("cwd") if isinstance(b.get("cwd"), str) and os.path.isabs(b.get("cwd")) else None
+            try:
+                fl = flow(fwd)
+            except sinkconfig.ConfigError as x:
+                return self._send(400, {"error": f"~/.keygal/config.json: {x}"})
             if cmd == "revoke":
                 e = next((x for x in load_ledger() if x["id"].startswith(b.get("id", "-"))), None)
                 if not e:
@@ -1261,19 +1218,23 @@ class Handler(BaseHTTPRequestHandler):
                 d = r.get("data") or {}
                 if d.get("display") != sr["display"]:  # belt and braces: the row we hit must look like ours
                     return self._send(500, {"error": f"clicked row shows {d.get('display')}, expected {sr['display']}. Check the site!"})
-                if d.get("revoked"):
-                    import subprocess, datetime
-                    update_entry(e["id"], status="revoked", revokedAt=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"))
-                    subprocess.run(["security", "delete-generic-password", "-s", "keygal", "-a", f"{e['site']}:{e['id']}"], capture_output=True)
-                return self._send(200, {"ok": True, "data": {"revoked": bool(d.get("revoked")), "display": d.get("display"), "label": e.get("label")}})
+                out = {"ok": True, "data": {"revoked": bool(d.get("revoked")), "display": d.get("display"), "label": e.get("label")}}
+                if d.get("revoked"):  # only now: delete every copy, recovery store last
+                    deleted, pending = fl.cleanup(e["id"], sinkflow.Project.at(fl.cfg, start=cwd))
+                    out["result"] = sinkflow.result("partial" if pending else "ok", action="revoked", site=e["site"],
+                                                    entry=e, delivered=deleted, pending=pending,
+                                                    human=sinkflow.human(f"{pending[0]['sink']}: {pending[0].get('fix') or pending[0]['message']}",
+                                                                         "keygal sync") if pending else None)
+                return self._send(200, out)
             if cmd == "match":
                 e = next((x for x in load_ledger() if x["id"].startswith(b.get("id", "-"))), None)
                 if not e:
                     return self._send(404, {"error": "no such id"})
                 recipe = resolve_recipe(e["site"])[0] or {}
-                key = keychain_get(f"{e['site']}:{e['id']}")
+                secret = fl.read_key(e["id"])
+                key = secret.reveal_str() if secret else None
                 if not key or not recipe.get("keysPage"):
-                    return self._send(400, {"error": "need the key in Keychain and a keysPage in the recipe"})
+                    return self._send(400, {"error": "need a readable copy of the key (keygal where) and a keysPage in the recipe"})
                 jid = uuid.uuid4().hex
                 events[jid] = threading.Event()
                 jobs.put({"id": jid, "profile": target, "cmd": "rows", "args": {"url": recipe["keysPage"]}})
@@ -1284,9 +1245,9 @@ class Handler(BaseHTTPRequestHandler):
                 if r.get("error"):
                     return self._send(502, {"error": r["error"]})
                 rows = r.get("data") or []
-                prefix = next((s.get("prefix", "") for s in recipe.get("steps", []) if s.get("action") == "readKey"), "")
+                prefix = recipe_prefix(recipe)
                 known = (e.get("siteRecord") or {}).get("siteKeyId")
-                if known:  # we already know Virlo's own ID for this key: just look for it
+                if known:  # we already know the site's own ID for this key: just look for it
                     row = next((x for x in rows if site_id(x) == known), None)
                     # The ID pins the row; it can't be more certain than how we first identified it.
                     how = ("site-key-id", e["siteRecord"]["confidence"]) if row else ("site-key-id-missing", "gone")
@@ -1301,18 +1262,51 @@ class Handler(BaseHTTPRequestHandler):
                     update_entry(e["id"], status="revoked-on-site")
                 return self._send(200, {"ok": True, "data": {"rows": len(rows), "matchedBy": how[0], "confidence": how[1],
                                                              "row": {k: row[k] for k in ("display", "text")} | {"siteKeyId": site_id(row)} if row else None}})
-            if cmd == "get" and not b.get("new"):
-                found = reusable_key(site, recipe)
-                if found:  # a working key already exists: reuse it, don't mint another
-                    return self._send(200, {"ok": True, "reused": True, **use_key(found[0], found[1], Path(env), var)})
             if cmd == "get":
                 import datetime
                 project = re.sub(r"[^a-z0-9-]", "-", Path(env).parent.name.lower()).strip("-") or "project"
-                args["label"] = f"keygal-{project}-{datetime.date.today().isoformat()}"
+                label = f"keygal-{project}-{datetime.date.today().isoformat()}"[:120]
+                seen = {}
+                mint_at = next((i for i, s_ in enumerate((recipe or {}).get("steps", [])) if s_.get("mints")), None)
+
+                def mint(label):
+                    jid = uuid.uuid4().hex
+                    events[jid] = threading.Event()
+                    jobs.put({"id": jid, "profile": target, "cmd": "get", "site": site,
+                              "args": {**args, "site": site, "label": label}, "minEngine": recipe_min_engine(recipe)})
+                    if not events[jid].wait(timeout=360):
+                        events.pop(jid, None)
+                        raise sinkflow.MintFailed(504, {"error": "The extension didn't answer. Is Chrome open with KeyGal installed?"},
+                                                  maybe_minted=True)
+                    events.pop(jid, None)
+                    r = results.pop(jid)
+                    if r.get("error"):
+                        step = (r.get("errorInfo") or {}).get("step")
+                        before = isinstance(step, int) and mint_at is not None and step < mint_at
+                        raise sinkflow.MintFailed(502, {"error": r["error"], "errorInfo": r.get("errorInfo"), "recipeMeta": meta,
+                                                        "hints": failure_hints(site, meta, r.get("errorInfo"), recipe) if meta else []},
+                                                  maybe_minted=not before)
+                    seen.update(r)
+                    return r
+                try:
+                    res = fl.get(site, var=var, env_file=Path(env), to=b.get("to") or None, new=bool(b.get("new")),
+                                 recipe=recipe, check=check_key, mint=mint, label=label, prefix=recipe_prefix(recipe),
+                                 start=cwd)
+                except sinkflow.MintFailed as x:
+                    return self._send(x.code, x.body)
+                except (InvalidIdent, SinkError) as x:
+                    return self._send(400, {"error": str(x)})
+                if seen.get("key") and res.get("key_id"):
+                    new_rows = [x for x in (seen.get("newRows") or []) if mask_fits(x["display"], seen["key"])]
+                    if seen.get("sawBefore") and len(new_rows) == 1:
+                        update_entry(res["key_id"], siteRecord=site_record(new_rows[0], "diff-at-creation", "certain"))
+                    res["siteRecord"] = bool(seen.get("sawBefore") and len(new_rows) == 1)
+                seen.clear()
+                return self._send(200, {"ok": res["status"] in ("ok", "partial"), "result": res})
             jid = uuid.uuid4().hex
             events[jid] = threading.Event()
             jobs.put({"id": jid, "profile": target, "cmd": cmd, "site": site, "args": {**args, "site": site},
-                      **({"minEngine": recipe_min_engine(recipe)} if cmd in ("get", "canary") else {})})
+                      **({"minEngine": recipe_min_engine(recipe)} if cmd == "canary" else {})})
             if not events[jid].wait(timeout=360):
                 events.pop(jid, None)
                 return self._send(504, {"error": "The extension didn't answer. Is Chrome open with KeyGal installed?"})
@@ -1322,15 +1316,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(502, {"error": r["error"], "errorInfo": r.get("errorInfo"), "recipeMeta": meta,
                                         "hints": failure_hints(site, meta, r.get("errorInfo"), recipe) if meta else []})
             out = {"ok": True, "data": r.get("data")}
-            if r.get("key"):  # keys go to Keychain + .env only, never back to the caller
-                prefix = next((s.get("prefix", "") for s in (recipe or {}).get("steps", []) if s.get("action") == "readKey"), "") or args.get("prefix", "")
-                entry = record_key(site or "unknown", r["key"], label=args.get("label") or b.get("label"),
-                                   account=r.get("account"), profile=r.get("profile"), prefix=prefix)
-                new_rows = [x for x in (r.get("newRows") or []) if mask_fits(x["display"], r["key"])]
-                if r.get("sawBefore") and len(new_rows) == 1:
-                    update_entry(entry["id"], siteRecord=site_record(new_rows[0], "diff-at-creation", "certain"))
-                out.update(reused=False, siteRecord=bool(r.get("sawBefore") and len(new_rows) == 1),
-                           **use_key(entry, r["key"], Path(env), var))
+            if r.get("key"):  # drive-mode readkey: same delivery path as get; never back to the caller
+                rsite = site if SITE_RE.match(site or "") else "unknown"
+                secret = Secret(str(r["key"]).strip())
+                r.pop("key", None)
+                proj = sinkflow.Project.at(fl.cfg, env_file=Path(env))
+                try:
+                    pl = fl.plan(rsite, b.get("to") or None, proj)
+                    out["result"] = fl.record_new(rsite, secret, pl, proj, var, label=args.get("label") or b.get("label"),
+                                                  prefix=args.get("prefix", ""), account=r.get("account"), profile=r.get("profile"))
+                except (sinkconfig.ConfigError, InvalidIdent, SinkError) as x:
+                    return self._send(400, {"error": str(x)})
             return self._send(200, out)
         self._send(404, {"error": "not found"})
 
@@ -1342,7 +1338,11 @@ if "--profile" in sys.argv:
     del sys.argv[_i:_i + 2]
 
 
-def call(method: str, path: str, body=None, timeout=400):
+class HelperDown(Exception):
+    pass
+
+
+def call(method: str, path: str, body=None, timeout=400, raise_down=False):
     if path == "/request" and isinstance(body, dict) and PROFILE and not body.get("profile"):
         body = {**body, "profile": PROFILE}
     req = urllib.request.Request(
@@ -1357,6 +1357,8 @@ def call(method: str, path: str, body=None, timeout=400):
     except urllib.error.HTTPError as e:
         return e.code, json.loads(e.read() or b"null")
     except urllib.error.URLError:
+        if raise_down:
+            raise HelperDown()
         sys.exit("keygal: helper isn't running. Start it with `keygal serve`.")
 
 
@@ -1499,6 +1501,239 @@ def cmd_lint(a) -> int:
     return 1 if bad else 0
 
 
+
+# ---------- sinks: CLI commands (get output, sinks, doctor, sync, where, list, import) ----------
+def emit(res: dict, as_json: bool) -> int:
+    """Print a keygal.result/1. JSON to stdout with --json; otherwise one stdout line + stderr detail.
+    Never contains a key value (results only carry ids, hints, sink names and descriptions)."""
+    if as_json:
+        print(json.dumps(res, indent=2))
+        return res["exit"]
+    act = {"minted": "created new key", "reused": "reused existing key", "adopted": "adopted existing key",
+           "revoked": "revoked", "synced": "synced"}.get(res.get("action"), res.get("action"))
+    if res.get("key_id"):
+        print(f"keygal: {act} {res.get('hint') or ''} (id {res['key_id']})" + (f" -> {res['var']}" if res.get("var") else ""))
+    for d in res.get("delivered") or []:
+        print(f"keygal:   ✓ {d.get('to') or d.get('sink')}" + (f" ({d['result']})" if d.get("result") else ""))
+    for n in res.get("notes") or []:
+        print(f"keygal: {n}")
+    for x in res.get("pending") or []:
+        print(f"keygal:   ✗ {x['sink']}: {x.get('message') or x.get('error')}" + (f"  -> {x['fix']}" if x.get("fix") else ""),
+              file=sys.stderr)
+    if res.get("error"):
+        print(f"keygal: failed: {res['error']}", file=sys.stderr)
+    h = res.get("human")
+    if h:
+        print(f"keygal: needs a human: {h['action']}" + (f"\nkeygal: then: {h['then']}" if h.get("then") else ""), file=sys.stderr)
+        print("keygal: (agents: don't ask the user to paste a key; tell them the step above)", file=sys.stderr)
+    if res["status"] == "partial":
+        print("keygal: some destinations are pending; `keygal sync` retries them", file=sys.stderr)
+    return res["exit"]
+
+
+def forwarded_env(cfg) -> dict:
+    """Auth variables the global config says to forward to the helper (never from a project file)."""
+    out = {}
+    for name in kgsinks.SINKS:
+        for v in cfg.forward_env(name):
+            if v in os.environ:
+                out[v] = os.environ[v]
+    return out
+
+
+def cmd_get(a) -> int:
+    try:
+        cfg = config()
+    except sinkconfig.ConfigError as x:
+        return emit(sinkflow.result("error", site=a.site, error=f"~/.keygal/config.json: {x}"), a.json)
+    if not a.json:
+        print(f"keygal: getting a {a.site} key (checks the ledger first, then the browser; log in if Chrome asks)…", file=sys.stderr)
+    body = {"site": a.site, "env": str(Path(a.env).resolve()), "var": a.var, "new": a.new, "to": a.to,
+            "cwd": os.getcwd(), "fwd_env": forwarded_env(cfg)}
+    try:
+        code, r = call("POST", "/request", body, raise_down=True)
+    except HelperDown:
+        return emit(sinkflow.result("needs_human", site=a.site, human=sinkflow.human(
+            "Start the KeyGal helper in a terminal: keygal serve (and keep Chrome open with the extension)",
+            f"keygal get {a.site}")), a.json)
+    r = r or {}
+    if code == 200 and r.get("result"):
+        return emit(r["result"], a.json)
+    res = sinkflow.result("error", site=a.site, error=str(r.get("error", code)))
+    if code in (409, 504):
+        res = sinkflow.result("needs_human", site=a.site, human=sinkflow.human(str(r.get("error", code)), f"keygal get {a.site}"))
+    res["hints"] = r.get("hints") or []
+    if code == 502 and (r.get("recipeMeta") or {}).get("source") in ("feed", "bundled", "dev"):
+        res["report"] = report_url(a.site, r["recipeMeta"], r.get("errorInfo"))
+    if not a.json:
+        for h in res["hints"]:
+            print(f"keygal: {h}", file=sys.stderr)
+        if res.get("report"):
+            print(f"keygal: if the site changed, report it (no personal data is included):\n  {res['report']}", file=sys.stderr)
+    return emit(res, a.json)
+
+
+def sink_statuses(names=None, env=None) -> list:
+    """[(cls, status)] for every built-in sink, probed in parallel with short timeouts."""
+    from concurrent.futures import ThreadPoolExecutor
+    cfg = config()
+    names = names or list(kgsinks.SINKS)
+
+    def probe(n):
+        cls = kgsinks.SINKS[n]
+        try:
+            return cls, kgsinks.make(n, cfg.sink_opts(n), env=env if env is not None else dict(os.environ), home=HOME).status()
+        except Exception as x:  # a probe must never take the command down
+            from kgsinks.base import SinkStatus
+            return cls, SinkStatus(False, False, f"probe failed ({type(x).__name__})")
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        return list(ex.map(probe, names))
+
+
+def cmd_sinks(a) -> int:
+    try:
+        cfg = config()
+    except sinkconfig.ConfigError as x:
+        print(f"keygal: ~/.keygal/config.json: {x}", file=sys.stderr)
+        return 1
+    default = cfg.data.get("default") or cfg.builtin_default()
+    rows = []
+    for cls, st in sink_statuses():
+        c = cls.caps
+        rows.append({"sink": cls.name, "title": cls.title, "installed": st.installed, "ready": st.ready,
+                     "detail": st.detail, "next": st.fix,
+                     "mode": "detect-only" if c.detect_only else ("write-only" if c.write_only else "read-write"),
+                     "verified_docs": cls.verified_docs, "experimental": cls.experimental,
+                     "enabled": cls.name in cfg.listed() or cls.name in default,
+                     "default": cls.name in default, "recovery": cls.name == cfg.recovery(),
+                     "consumes": cls.consumes})
+    if a.json:
+        print(json.dumps({"schema": "keygal.sinks/1", "recovery": cfg.recovery(), "default": default, "sinks": rows}, indent=2))
+        return 0
+    print(f"{'SINK':12} {'INSTALLED':9} {'READY':5} {'MODE':11} NEXT")
+    for r in rows:
+        tags = (" [default]" if r["default"] else "") + (" [recovery]" if r["recovery"] else "") + \
+               (" [experimental]" if r["experimental"] else "")
+        nxt = r["next"] or (r["consumes"] or (r["detail"] if r["ready"] else "")) or ""
+        print(f"{r['sink']:12} {'yes' if r['installed'] else 'no':9} {'yes' if r['ready'] else 'no':5} {r['mode']:11} "
+              f"{nxt}{tags}")
+    return 0
+
+
+def cmd_doctor(a) -> int:
+    lines = []   # (level, text, next action)
+    try:
+        code, _ = call("GET", "/health", timeout=3, raise_down=True)
+        lines.append(("ok", f"helper running on {HOST}:{PORT}", None) if code == 200 else
+                     ("fail", f"helper answered {code}", "restart it: keygal serve"))
+        try:
+            _, live = call("GET", "/profiles", timeout=3, raise_down=True)
+        except HelperDown:
+            live = []
+        lines.append(("ok", f"extension connected ({len(live)} Chrome profile(s))", None) if live else
+                     ("warn", "no KeyGal extension connected", "open Chrome with the KeyGal extension loaded"))
+    except HelperDown:
+        lines.append(("fail", "helper isn't running", "keygal serve"))
+    try:
+        cfg = config()
+        mode = oct(cfg.path.stat().st_mode & 0o777) if cfg.path.exists() else None
+        lines.append(("ok" if mode in (None, "0o600") else "warn", f"config ok ({'defaults' if not cfg.path.exists() else cfg.path.name}"
+                      + (f", mode {mode}" if mode else "") + ")", None if mode in (None, "0o600") else "chmod 600 ~/.keygal/config.json"))
+    except sinkconfig.ConfigError as x:
+        lines.append(("fail", f"config: {x}", "fix ~/.keygal/config.json"))
+        cfg = None
+    if cfg:
+        rec = cfg.recovery()
+        names = list(dict.fromkeys(([rec] if rec else []) + list(cfg.data.get("default") or cfg.builtin_default())
+                                   + sorted(cfg.listed())))
+        for cls, st in sink_statuses([n for n in names if n in kgsinks.SINKS]):
+            role = " (recovery store)" if cls.name == rec else ""
+            lines.append(("ok" if st.ready else ("fail" if cls.name == rec else "warn"),
+                          f"sink {cls.name}{role}: {st.detail}", None if st.ready else st.fix))
+        if not rec:
+            lines.append(("fail", "no recovery store on this platform: KeyGal won't mint", 'set "recovery" in ~/.keygal/config.json'))
+    entries = load_ledger()
+    pend = sum(len(e.get("pending") or []) for e in entries)
+    rows = [e for e in entries if e.get("status") == "pending"]
+    lines.append(("ok" if not pend else "warn", f"ledger: {len(entries)} entries, {pend} pending deliveries/deletions",
+                  "keygal sync" if pend else None))
+    if rows:
+        lines.append(("warn", f"{len(rows)} interrupted mint(s): a key may exist on the site that KeyGal never stored",
+                      "check the site's keys page (keygal sync shows which)"))
+    if a.json:
+        print(json.dumps({"schema": "keygal.doctor/1", "checks": [{"level": l, "text": t, "next": n} for l, t, n in lines]}, indent=2))
+    else:
+        print("KeyGal doctor")
+        for l, t, n in lines:
+            print(f"  {l:5} {t}" + (f"  -> {n}" if n else ""))
+    return 1 if any(l == "fail" for l, _, _ in lines) else 0
+
+
+def cmd_sync(a) -> int:
+    try:
+        cfg = config()
+        fl = flow(forwarded_env(cfg))
+    except sinkconfig.ConfigError as x:
+        return emit(sinkflow.result("error", error=f"~/.keygal/config.json: {x}"), a.json)
+    res = fl.sync(sinkflow.Project.at(fl.cfg, start=os.getcwd()), only=a.id)
+    if not a.json and not res["delivered"] and not res["pending"] and not res["notes"]:
+        print("keygal: nothing pending")
+        return 0
+    return emit(res, a.json)
+
+
+def cmd_where(a) -> int:
+    e = next((x for x in load_ledger() if x["id"].startswith(a.id)), None)
+    if not e:
+        print("keygal: no such id", file=sys.stderr)
+        return 1
+    fl = flow()
+    ptrs = [{"sink": p["sink"], "where": fl._describe(p), "at": p.get("at")} for p in e.get("pointers") or []]
+    pend = [{"op": x.get("op"), "sink": x.get("sink"), "error": x.get("error")} for x in e.get("pending") or []]
+    scan = find_uses(e["sha256"], a.roots) if (a.scan or a.roots_given) else []
+    if a.json:
+        print(json.dumps({"schema": "keygal.where/1", "key_id": e["id"], "site": e["site"], "status": e["status"],
+                          "pointers": ptrs, "pending": pend, "scan": scan}, indent=2))
+        return 0
+    print(f"{e['id']}  {e['site']}  {e['status']}  {e.get('hint') or ''}")
+    for p in ptrs:
+        print(f"  ✓ {p['where']}")
+    for x in pend:
+        print(f"  … pending {x['op']} -> {x['sink']} ({x['error']})")
+    if not ptrs and not pend:
+        print("  (no known copies; try --scan)")
+    for h in scan:
+        print(f"  found in {h}")
+    return 0
+
+
+def cmd_ledger_list(a) -> int:
+    entries = load_ledger()
+    if not entries:
+        print("(ledger empty)")
+    for e in entries:
+        where = ",".join(p["sink"] for p in e.get("pointers") or []) or "-"
+        pend = ",".join(x["sink"] for x in e.get("pending") or [])
+        print(f"{e['id']}  {e.get('site', '?'):<10} {e.get('status', '?'):<8} {e.get('hint') or '-':<28} {e.get('label') or '-':<32} "
+              f"{e.get('account') or '-'}{'  [chrome: ' + e['profile'] + ']' if e.get('profile') and e.get('profile') != e.get('account') else ''}"
+              f"  {e.get('createdAt', '')}  -> {where}" + (f"  [pending: {pend}]" if pend else ""))
+    return 0
+
+
+def cmd_import(a) -> int:
+    env = Path(a.env).resolve()
+    vals = [l.split("=", 1)[1].strip().strip("'\"") for l in env.read_text().splitlines()
+            if re.match(rf"^\s*(export\s+)?{re.escape(a.var)}=", l)]
+    if not vals:
+        print(f"keygal: {a.var} not found in {env.name}", file=sys.stderr)
+        return 1
+    try:
+        res = flow().import_key(a.site, Secret(vals[-1]), var=a.var, label=a.label, account=a.account, prefix=a.prefix)
+    except (InvalidIdent, sinkconfig.ConfigError) as x:
+        res = sinkflow.result("error", site=a.site, error=str(x))
+    return emit(res, False)
+
+
 def main():
     ap = argparse.ArgumentParser(prog="keygal")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -1509,6 +1744,15 @@ def main():
     g.add_argument("--env", default=".env")
     g.add_argument("--var")
     g.add_argument("--new", action="store_true", help="mint a new key even if a working one exists")
+    g.add_argument("--to", help="where the key goes: comma list of sinks, e.g. env,op:vault=Work (see `keygal sinks`)")
+    g.add_argument("--json", action="store_true", help="machine-readable result (keygal.result/1); never contains the key")
+    sk = sub.add_parser("sinks", help="which secret stores are installed and ready, with the next step for each")
+    sk.add_argument("--json", action="store_true")
+    dr = sub.add_parser("doctor", help="check the helper, extension, config, sinks and ledger")
+    dr.add_argument("--json", action="store_true")
+    sy = sub.add_parser("sync", help="retry deliveries/deletions that failed (pending in the ledger)")
+    sy.add_argument("id", nargs="?")
+    sy.add_argument("--json", action="store_true")
     sub.add_parser("recipes", help="alias: site names only (see `recipe list`)")
     st = sub.add_parser("sites", help="alias: `sites test` = `recipe test`")
     stsub = st.add_subparsers(dest="sites_cmd")
@@ -1528,9 +1772,11 @@ def main():
     im.add_argument("--label")
     im.add_argument("--account")
     im.add_argument("--prefix", default="")
-    w = sub.add_parser("where", help="find .env files that contain a ledger key (by hash)")
+    w = sub.add_parser("where", help="where copies of a ledger key live (pointers, no values)")
     w.add_argument("id")
-    w.add_argument("--in", dest="roots", nargs="+", default=["~/Desktop", "~/Documents", "~/Projects"])
+    w.add_argument("--json", action="store_true")
+    w.add_argument("--scan", action="store_true", help="also scan .env files for the key's hash")
+    w.add_argument("--in", dest="roots", nargs="+", help="folders to scan (implies --scan)")
     # drive mode: an agent explores a site through the extension
     sub.add_parser("info", help="which browser is KeyGal in, and what's open there")
     sub.add_parser("reload", help="reload the extension after code changes")
@@ -1595,39 +1841,21 @@ def main():
         threading.Thread(target=feed_loop, daemon=True).start()
         ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
     elif a.cmd == "get":
-        print(f"keygal: getting a {a.site} key (checks the ledger first, then the browser; log in if Chrome asks)…", file=sys.stderr)
-        code, r = call("POST", "/request", {"site": a.site, "env": str(Path(a.env).resolve()), "var": a.var, "new": a.new})
-        if code != 200:
-            r = r or {}
-            print(f"keygal: failed: {r.get('error', code)}", file=sys.stderr)
-            for h in r.get("hints") or []:
-                print(f"keygal: {h}", file=sys.stderr)
-            if code == 502 and (r.get("recipeMeta") or {}).get("source") in ("feed", "bundled", "dev"):
-                print(f"keygal: if the site changed, report it (no personal data is included):\n  {report_url(a.site, r['recipeMeta'], r.get('errorInfo'))}", file=sys.stderr)
-            sys.exit(1)
-        how = "reused existing key" if r.get("reused") else "created new key"
-        print(f"keygal: {how} {r['hint']} (id {r['id']}) -> {r['var']} in {r['env']}")
-        if r.get("gitignore"):
-            print(f"keygal: {r['gitignore']}")
+        sys.exit(cmd_get(a))
+    elif a.cmd == "sinks":
+        sys.exit(cmd_sinks(a))
+    elif a.cmd == "doctor":
+        sys.exit(cmd_doctor(a))
+    elif a.cmd == "sync":
+        sys.exit(cmd_sync(a))
     elif a.cmd == "list":
-        entries = load_ledger()
-        if not entries:
-            print("(ledger empty)")
-        for e in entries:
-            print(f"{e['id']}  {e['site']:<10} {e['status']:<8} {e['hint']:<28} {e.get('label') or '-':<32} {e.get('account') or '-'}{'  [chrome: ' + e['profile'] + ']' if e.get('profile') and e.get('profile') != e.get('account') else ''}  {e['createdAt']}")
+        sys.exit(cmd_ledger_list(a))
     elif a.cmd == "import":
-        env = Path(a.env).resolve()
-        vals = [l.split("=", 1)[1].strip().strip("'\"") for l in env.read_text().splitlines()
-                if re.match(rf"^\s*(export\s+)?{re.escape(a.var)}=", l)]
-        if not vals:
-            sys.exit(f"keygal: {a.var} not found in {env}")
-        e = record_key(a.site, vals[-1], label=a.label, account=a.account, prefix=a.prefix, source="import")
-        print(f"keygal: ledger has {e['site']} key {e['hint']} (id {e['id']})")
+        sys.exit(cmd_import(a))
     elif a.cmd == "where":
-        e = next((x for x in load_ledger() if x["id"].startswith(a.id)), None)
-        if not e:
-            sys.exit("keygal: no such id")
-        print("\n".join(find_uses(e["sha256"], a.roots)) or "(not found in any .env under those folders)")
+        a.roots_given = bool(a.roots)
+        a.roots = a.roots or ["~/Desktop", "~/Documents", "~/Projects"]
+        sys.exit(cmd_where(a))
     elif (a.cmd == "sites" and a.sites_cmd == "test") or (a.cmd == "recipe" and a.recipe_cmd == "test"):
         sys.exit(cmd_test(a))
     elif a.cmd == "profiles":
@@ -1679,7 +1907,8 @@ def main():
         if a.cmd == "revoke":
             if not a.yes:
                 sys.exit("keygal: revoking can't be undone; re-run with --yes")
-            body = {"cmd": "revoke", "id": a.id}
+            cfg_ = config()
+            body = {"cmd": "revoke", "id": a.id, "cwd": os.getcwd(), "fwd_env": forwarded_env(cfg_)}
         elif a.cmd == "rowclick":
             body["args"] = {"siteKeyId": a.site_key_id, "text": a.text, "autoConfirm": a.confirm}
         elif a.cmd == "match":
@@ -1693,7 +1922,8 @@ def main():
         elif a.cmd == "fill":
             body["args"] = {"selector": a.selector, "value": a.value}
         elif a.cmd == "readkey":
-            body.update(env=str(Path(a.env).resolve()), var=a.var, site=a.site)
+            body.update(env=str(Path(a.env).resolve()), var=a.var, site=a.site, cwd=os.getcwd(),
+                        fwd_env=forwarded_env(config()))
             body["args"] = {"prefix": a.prefix}
         elif a.cmd == "save":
             body.update(site=a.site)
@@ -1701,8 +1931,8 @@ def main():
         code, r = call("POST", "/request", body)
         if code != 200:
             sys.exit(f"keygal: failed: {(r or {}).get('error', code)}")
-        if r.get("var"):
-            print(f"keygal: wrote {r['var']} to {r['env']}")
+        if r.get("result"):  # readkey delivered a key, or revoke deleted copies
+            emit(r["result"], False)
         if a.cmd == "screenshot" and r.get("data", {}).get("png"):
             import base64
             Path(a.out).write_bytes(base64.b64decode(r["data"]["png"].split(",", 1)[1]))

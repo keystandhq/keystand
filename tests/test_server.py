@@ -114,8 +114,70 @@ class EngineGateTest(unittest.TestCase):
         kg.workers["a@example.com"], kg.engines["a@example.com"] = time.time(), 2
         with Server() as s:
             code, body = s.call("POST", "/request", {"cmd": "get", "site": "example", "env": str(self.home / ".env"), "new": True})
-        self.assertEqual(code, 400)
-        self.assertIn("envVar", body["error"])
+        # A user recipe that fails lint is refused outright (it used to load with a warning).
+        self.assertEqual(code, 404)
+        self.assertIn("no recipe", body["error"])
+        self.assertEqual(kg.jobs.items, [])
+
+
+class GetThroughHelperTest(unittest.TestCase):
+    """The full mint path over HTTP with a stub extension: key goes to Keychain (fake) + .env, never back."""
+
+    def setUp(self):
+        from kgsinks import config as C
+        self.home = fresh_home()
+        reset_state()
+        install_user_recipe()
+        self._rec = C.platform_recovery
+        C.platform_recovery = lambda: "keychain"
+
+    def tearDown(self):
+        from kgsinks import config as C
+        C.platform_recovery = self._rec
+
+    def run_get(self, key, body_extra=None):
+        import threading
+        import time
+        prof = "a@example.com"
+        with Server() as s:
+            def worker():
+                code, job = s.call("GET", "/next", headers={"X-KeyGal-Profile": prof, "X-KeyGal-Engine": "2"}, timeout=30)
+                s.call("POST", "/ack", {"id": job["id"]})
+                ledger = json.loads(kg.LEDGER.read_text())
+                self.pending_seen = any(e["status"] == "pending" for e in ledger)
+                s.call("POST", "/result", {"id": job["id"], "key": key, "account": "user@example.com"})
+            th = threading.Thread(target=worker)
+            th.start()
+            while prof not in kg.workers:
+                time.sleep(0.02)
+            body = {"cmd": "get", "site": "example", "env": str(self.home / ".env"), "new": True, "cwd": str(self.home)}
+            code, out = s.call("POST", "/request", {**body, **(body_extra or {})}, timeout=30)
+            th.join(5)
+        return code, out
+
+    def test_get_mints_and_never_returns_the_key(self):
+        key = "ex_" + "k9" * 20
+        code, out = self.run_get(key)
+        self.assertEqual(code, 200, out)
+        self.assertTrue(self.pending_seen)
+        res = out["result"]
+        self.assertEqual((res["schema"], res["status"], res["action"]), ("keygal.result/1", "ok", "minted"))
+        self.assertNotIn(key, json.dumps(out))
+        self.assertIn(key, (self.home / ".env").read_text())
+        self.assertEqual([d["sink"] for d in res["delivered"]], ["keychain", "env"])
+        e = json.loads(kg.LEDGER.read_text())[0]
+        self.assertEqual(e["status"], "active")
+        self.assertNotIn(key, kg.LEDGER.read_text())
+
+    def test_unknown_sink_in_to_is_an_error_not_a_mint(self):
+        import time
+        kg.workers["a@example.com"], kg.engines["a@example.com"] = time.time(), 2
+        with Server() as s:
+            code, out = s.call("POST", "/request", {"cmd": "get", "site": "example", "env": str(self.home / ".env"),
+                                                   "new": True, "to": "webhook"})
+        self.assertEqual(code, 200)
+        self.assertEqual(out["result"]["status"], "error")
+        self.assertEqual(kg.jobs.items, [])
 
 
 class CheckKeyTest(unittest.TestCase):
