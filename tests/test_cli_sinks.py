@@ -338,6 +338,14 @@ class DryRunTest(Base):
 
 
 class SubprocessCliTest(Base):
+    def test_skill_md_prints_the_repo_skill(self):
+        r = subprocess.run([sys.executable, str(ROOT / "keygal"), "skill-md"], capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout, (ROOT / "skills" / "keygal" / "SKILL.md").read_text())
+        self.assertTrue(r.stdout.startswith("---\nname: keygal\n"))
+        for must in ("never see", "needs_human", "keygal get", "keygal revoke", "--dry-run"):
+            self.assertIn(must, r.stdout)
+
     def test_sinks_runs_from_a_checkout_on_python39_floor(self):
         r = subprocess.run([sys.executable, str(ROOT / "keygal"), "sinks", "--json"], capture_output=True, text=True,
                            timeout=60)

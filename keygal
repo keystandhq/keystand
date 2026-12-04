@@ -2005,6 +2005,19 @@ def cmd_dry_test(a) -> int:
     return dry_exit(out)
 
 
+SKILL_MD = Path(__file__).resolve().parent / "skills" / "keygal" / "SKILL.md"
+
+
+def cmd_skill_md(a) -> int:
+    """Print the agent skill (skills/keygal/SKILL.md): how agents call KeyGal without seeing keys."""
+    try:
+        sys.stdout.write(SKILL_MD.read_text())
+    except OSError:
+        print("keygal: skills/keygal/SKILL.md is missing from this install", file=sys.stderr)
+        return 1
+    return 0
+
+
 def sink_statuses(names=None, env=None) -> list:
     """[(cls, status)] for every built-in sink, probed in parallel with short timeouts."""
     from concurrent.futures import ThreadPoolExecutor
@@ -2237,6 +2250,7 @@ def main():
     ap = argparse.ArgumentParser(prog="keygal")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("serve")
+    sub.add_parser("skill-md", help="print SKILL.md for agents (how to use KeyGal without seeing keys)")
     sub.add_parser("profiles", help="Chrome profiles with KeyGal connected, and what each is doing")
     g = sub.add_parser("get")
     g.add_argument("site")
@@ -2348,6 +2362,8 @@ def main():
         threading.Thread(target=requeue_lost_jobs, daemon=True).start()
         threading.Thread(target=feed_loop, daemon=True).start()
         ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
+    elif a.cmd == "skill-md":
+        sys.exit(cmd_skill_md(a))
     elif a.cmd == "get":
         sys.exit(cmd_dry_get(a) if a.dry_run else cmd_get(a))
     elif a.cmd == "revoke" and a.dry_run:
