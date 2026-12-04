@@ -101,7 +101,7 @@ class VaultSink(Sink):
         ns = self.opts.get("namespace") or self.env.get("VAULT_NAMESPACE")
         if ns:
             h["X-Vault-Namespace"] = validate("item", ns)
-        code, d = self.http(method, f"{a}/v1/{path}", h, body, secrets=tuple(secrets) + (Secret(self.token()),))
+        code, d = self.http(method, f"{a}/v1/{path}", h, body, secrets=tuple(secrets) + (Secret(self.token()),), timeout=self.timeout)
         if code == 404:
             raise SinkError("vault: not found", kind="not_found")
         if code in (401, 403):
@@ -156,7 +156,7 @@ class VaultSink(Sink):
 
     def find(self, q):
         try:
-            d = self._call("GET", f"{self.mount()}/metadata/{self.prefix()}/{q.site}?list=true")
+            d = self._call("GET", f"{self.mount()}/metadata/{self.prefix()}/{q.site}/?list=true")
         except SinkError as e:
             if e.kind == "not_found":
                 return []

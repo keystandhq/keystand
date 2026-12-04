@@ -46,7 +46,7 @@ class AwsSmSink(Sink):
 
     def error_kind(self, r):
         e = r.err.decode(errors="replace")
-        if "ResourceNotFoundException" in e:
+        if "ResourceNotFoundException" in e or "marked for deletion" in e:
             return "not_found"
         if r.rc == 253 or "ExpiredToken" in e or "Unable to locate credentials" in e or "sso" in e.lower():
             return "not_ready"

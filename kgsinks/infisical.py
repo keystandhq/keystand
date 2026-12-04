@@ -53,7 +53,7 @@ class InfisicalSink(Sink):
             raise SinkError("infisical: no token", kind="not_ready", fix=self.login_hint)
         url = f"{self.base()}{path}" + (("?" + urllib.parse.urlencode(query)) if query else "")
         code, d = self.http(method, url, {"Authorization": f"Bearer {self.token()}"}, body,
-                            secrets=tuple(secrets) + (Secret(self.token()),))
+                            secrets=tuple(secrets) + (Secret(self.token()),), timeout=self.timeout)
         if code == 404:
             raise SinkError("infisical: not found", kind="not_found")
         if code in (401, 403):

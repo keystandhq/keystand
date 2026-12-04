@@ -72,7 +72,7 @@ class SecretToolSink(Sink):
     def find(self, q):
         r = self.cli(["search", "--all", "service", "keygal", FIELD_SITE, q.site, "managed_by", MARKER], ok=(0, 1))
         ids = re.findall(rf"attribute\.{FIELD_ID} = ([0-9a-f]{{12}})", r.err.decode(errors="replace"))
-        return [pointer(self.name, account_of(q.site, k)) for k in dict.fromkeys(ids)]
+        return [pointer(self.name, account_of(q.site, k), key_id=k) for k in dict.fromkeys(ids)]
 
     def delete(self, ptr, ctx):
         site, kid = self._parse(ptr)
