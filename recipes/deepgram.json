@@ -1,5 +1,8 @@
 {
   "site": "deepgram",
+  "domains": [
+    "deepgram.com"
+  ],
   "envVar": "DEEPGRAM_API_KEY",
   "startUrl": "https://console.deepgram.com",
   "keysPage": "https://console.deepgram.com",

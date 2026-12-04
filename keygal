@@ -132,8 +132,307 @@ def find_recipe(site: str):
     for d in (USER_RECIPES, RECIPES):  # your own recipes win over the shared library
         f = d / f"{site}.json"
         if f.exists():
-            return json.loads(f.read_text())
+            r = json.loads(f.read_text())
+            if d == USER_RECIPES:
+                warn_user_recipe(f, r)
+            return r
     return None
+
+
+# ---------- recipe lint: rules every shared recipe passes (authoritative; schema/ is a reference) ----------
+EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+KEY_RE = re.compile(r"(?=[A-Za-z0-9_\-]*\d)(?=[A-Za-z0-9_\-]*[A-Za-z])[A-Za-z0-9][A-Za-z0-9_\-]{23,}")
+UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
+DIGITS_RE = re.compile(r"\d{8,}")
+PLACEHOLDER_RE = re.compile(r"\{[A-Za-z_]+\}")
+HOST_RE = re.compile(r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
+ENVVAR_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,62}_(?:KEY|TOKEN|SECRET)$")
+# Words that must never appear in a mint flow's clicks/fills (they belong in `revoke` only).
+DESTRUCTIVE_RE = re.compile(r"\b(?:delete|revok|remov|destroy|deactivat|disabl|eras|wipe|purg|terminat|invalidat|regenerat|rotat|reset|unsubscrib|downgrad|transfer)", re.I)
+# Env vars a recipe may never write: other tools' credentials and our own signing key.
+ENV_DENY = {"GITHUB_TOKEN", "GH_TOKEN", "GITLAB_TOKEN", "NPM_TOKEN", "PYPI_TOKEN", "CARGO_REGISTRY_TOKEN",
+            "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "KEYGAL_FEED_SIGNING_KEY", "HOMEBREW_GITHUB_API_TOKEN"}
+# Shared hosting suffixes: a recipe must name its own subdomain instead.
+SHARED_HOSTS = {"github.io", "vercel.app", "netlify.app", "pages.dev", "web.app", "firebaseapp.com",
+                "herokuapp.com", "appspot.com", "azurewebsites.net", "cloudfront.net", "amazonaws.com"}
+LEVELS = ("docs-only", "canary", "minted", "lifecycle")
+LEARNED_BY = ("agent", "human", "maintainer")
+TOP_KEYS = {"site", "envVar", "startUrl", "keysPage", "loginPatterns", "steps", "check", "revoke", "account",
+            "domains", "learnedBy", "learnedAt", "verified", "docs", "note"}
+STEP_KEYS = {"click": {"action", "text", "selector", "mints", "note"},
+             "fill": {"action", "selector", "value", "note"},
+             "goto": {"action", "url", "note"},
+             "readKey": {"action", "prefix", "selector", "note"}}
+CHECK_KEYS = {"url", "header", "value", "method", "body", "note"}
+REVOKE_KEYS = {"rowButton", "menuItem", "confirmButton", "nativeConfirm", "note"}
+ACCOUNT_KEYS = {"page", "url", "field", "note"}
+VERIFIED_KEYS = {"level", "at", "notes"}
+
+
+def url_on(url, domains) -> bool:
+    """https, no userinfo/port, host equal to or under one of the recipe's domains."""
+    import urllib.parse
+    try:
+        u = urllib.parse.urlsplit(url)
+        if u.scheme != "https" or u.username or u.password or u.port:
+            return False
+    except ValueError:
+        return False
+    h = (u.hostname or "").lower()
+    return any(h == d or h.endswith("." + d) for d in domains or [])
+
+
+def base_domain(host: str) -> str:
+    parts = host.lower().split(".")
+    n = 3 if len(parts) >= 3 and len(parts[-1]) == 2 and parts[-2] in ("co", "com", "net", "org", "ac", "gov", "edu") else 2
+    return ".".join(parts[-n:])
+
+
+def safe_literal(v: str) -> bool:
+    return len(v) <= 64 and "@" not in v and "://" not in v and not KEY_RE.search(v)
+
+
+def envvar_ok(var) -> bool:
+    return isinstance(var, str) and bool(ENVVAR_RE.match(var)) and var not in ENV_DENY
+
+
+def _strings(x, path=""):
+    if isinstance(x, str):
+        yield path, x
+    elif isinstance(x, dict):
+        for k, v in x.items():
+            yield from _strings(v, f"{path}.{k}" if path else k)
+    elif isinstance(x, list):
+        for i, v in enumerate(x):
+            yield from _strings(v, f"{path}[{i}]")
+
+
+def lint_recipe(r, site=None):
+    """(errors, warnings) for one recipe. `site` is the file's stem, if any."""
+    E, W = [], []
+    if not isinstance(r, dict):
+        return ["recipe is not a JSON object"], []
+    for k in sorted(set(r) - TOP_KEYS):
+        E.append(f"unknown field '{k}'")
+    for k in ("site", "envVar", "startUrl", "steps", "domains", "learnedBy", "verified"):
+        if k not in r:
+            E.append(f"missing '{k}'")
+    s = r.get("site")
+    if not isinstance(s, str) or not SITE_RE.match(s):
+        E.append("site: must match " + SITE_RE.pattern)
+    elif site is not None and s != site:
+        E.append(f"site: '{s}' doesn't match the file name '{site}'")
+    doms = r.get("domains")
+    if not (isinstance(doms, list) and doms and all(isinstance(d, str) for d in doms)):
+        E.append("domains: must be a non-empty list of hostnames")
+        doms = []
+    for d in doms:
+        if not HOST_RE.match(d):
+            E.append(f"domains: '{d}' is not a lowercase hostname")
+        elif d in SHARED_HOSTS:
+            E.append(f"domains: '{d}' is shared hosting; list the site's own subdomain")
+
+    def need_url(path, v, required=True):
+        if v is None and not required:
+            return
+        if not isinstance(v, str) or not url_on(v, doms):
+            E.append(f"{path}: must be an https URL on {doms or 'the recipe domains'}")
+
+    need_url("startUrl", r.get("startUrl"))
+    need_url("keysPage", r.get("keysPage"), required=False)
+    if "envVar" in r and not envvar_ok(r.get("envVar")):
+        E.append("envVar: must look like NAME_KEY / NAME_TOKEN / NAME_SECRET and not be a reserved name")
+    lp = r.get("loginPatterns")
+    if lp is not None and not (isinstance(lp, list) and all(isinstance(p, str) and 0 < len(p) <= 100 for p in lp)):
+        E.append("loginPatterns: must be a list of short strings")
+
+    steps = r.get("steps")
+    if not isinstance(steps, list) or not steps:
+        E.append("steps: must be a non-empty list")
+        steps = []
+    mints, reads = [], []
+    for i, st in enumerate(steps):
+        p = f"steps[{i}]"
+        if not isinstance(st, dict) or st.get("action") not in STEP_KEYS:
+            E.append(f"{p}: action must be one of {sorted(STEP_KEYS)}")
+            continue
+        act = st["action"]
+        for k in sorted(set(st) - STEP_KEYS[act]):
+            E.append(f"{p}: unknown field '{k}' for {act}")
+        for k in ("text", "selector", "prefix"):
+            if k in st and st[k] is not None and not isinstance(st[k], str):
+                E.append(f"{p}.{k}: must be a string or null")
+        if act == "click":
+            if not (st.get("text") or st.get("selector")):
+                E.append(f"{p}: click needs text or selector")
+            if "mints" in st:
+                if st["mints"] is not True:
+                    E.append(f"{p}.mints: must be true (or absent)")
+                else:
+                    mints.append(i)
+        elif act == "fill":
+            v = st.get("value")
+            if not isinstance(st.get("selector"), str) or not st["selector"]:
+                E.append(f"{p}: fill needs a selector")
+            if not isinstance(v, str):
+                E.append(f"{p}.value: must be a string")
+            elif not safe_literal(PLACEHOLDER_RE.sub("", v)):
+                E.append(f"{p}.value: use {{label}}, {{date}} or a short literal (no @, URLs or key-like text)")
+            else:
+                for ph in PLACEHOLDER_RE.findall(v):
+                    if ph not in ("{label}", "{date}"):
+                        W.append(f"{p}.value: unsupported placeholder {ph}")
+        elif act == "goto":
+            need_url(f"{p}.url", st.get("url"))
+        elif act == "readKey":
+            reads.append(i)
+        if act in ("click", "fill"):
+            for k in ("text", "selector"):
+                if isinstance(st.get(k), str) and DESTRUCTIVE_RE.search(st[k]):
+                    E.append(f"{p}.{k}: destructive wording ('{st[k]}') outside revoke")
+    if len(mints) != 1:
+        E.append(f"steps: exactly one click must be marked mints:true (found {len(mints)})")
+    if len(reads) != 1:
+        E.append(f"steps: exactly one readKey step (found {len(reads)})")
+    elif mints and reads[0] < mints[0]:
+        E.append("steps: readKey must come after the mints step")
+    if reads:
+        for i in range(reads[0] + 1, len(steps)):
+            if isinstance(steps[i], dict) and steps[i].get("action") != "click":
+                W.append(f"steps[{i}]: only clicks run after readKey; this step is ignored")
+
+    chk = r.get("check")
+    if chk is not None:
+        if not isinstance(chk, dict):
+            E.append("check: must be an object")
+        else:
+            for k in sorted(set(chk) - CHECK_KEYS):
+                E.append(f"check: unknown field '{k}'")
+            need_url("check.url", chk.get("url"))
+            if "{key}" not in str(chk.get("value", "Bearer {key}")):
+                E.append("check.value: must contain {key}")
+            if chk.get("method", "GET") not in ("GET", "POST"):
+                E.append("check.method: GET or POST")
+            if "body" in chk and (chk.get("method") != "POST" or not isinstance(chk["body"], str)):
+                E.append("check.body: a string, only with method POST")
+            for k in ("header", "value", "body"):
+                for ph in PLACEHOLDER_RE.findall(str(chk.get(k) or "")):
+                    if ph != "{key}":
+                        W.append(f"check.{k}: unsupported placeholder {ph}")
+    rv = r.get("revoke")
+    if rv is not None:
+        if not isinstance(rv, dict):
+            E.append("revoke: must be an object or null")
+        else:
+            for k in sorted(set(rv) - REVOKE_KEYS):
+                E.append(f"revoke: unknown field '{k}'" + (" (use confirmButton)" if k == "confirm" else ""))
+            if not isinstance(rv.get("rowButton"), str) or not rv["rowButton"]:
+                E.append("revoke.rowButton: required")
+            for k in ("menuItem", "confirmButton", "nativeConfirm"):
+                if rv.get(k) is not None and not isinstance(rv[k], str):
+                    E.append(f"revoke.{k}: must be a string or null")
+            for k in ("rowButton", "menuItem", "confirmButton", "nativeConfirm"):
+                for ph in PLACEHOLDER_RE.findall(str(rv.get(k) or "")):
+                    W.append(f"revoke.{k}: unsupported placeholder {ph}")
+    acc = r.get("account")
+    if acc is not None:
+        if not isinstance(acc, dict):
+            E.append("account: must be an object")
+        else:
+            for k in sorted(set(acc) - ACCOUNT_KEYS):
+                E.append(f"account: unknown field '{k}'")
+            need_url("account.page", acc.get("page"), required=False)
+            need_url("account.url", acc.get("url"), required=False)
+    lb = r.get("learnedBy")
+    if "learnedBy" in r and lb not in LEARNED_BY:
+        E.append(f"learnedBy: one of {LEARNED_BY}")
+    ver = r.get("verified")
+    if "verified" in r:
+        if not isinstance(ver, dict) or ver.get("level") not in LEVELS:
+            E.append(f"verified.level: one of {LEVELS}")
+        else:
+            for k in sorted(set(ver) - VERIFIED_KEYS):
+                E.append(f"verified: unknown field '{k}'")
+            if ver["level"] == "docs-only":
+                W.append("verified.level is docs-only: never replayed; won't ship in the feed")
+    docs = r.get("docs")
+    if docs is not None and not (isinstance(docs, list) and all(isinstance(d, str) and d.startswith("https://") for d in docs)):
+        E.append("docs: must be a list of https URLs")
+
+    for path, v in _strings(r):
+        scan = UUID_RE.sub("", v) if path.startswith("docs") else v
+        if EMAIL_RE.search(scan):
+            E.append(f"{path}: contains an email address")
+        if UUID_RE.search(scan):
+            E.append(f"{path}: contains a UUID")
+        elif KEY_RE.search(scan):
+            E.append(f"{path}: contains a key-like string")
+        if DIGITS_RE.search(scan):
+            E.append(f"{path}: contains a long digit run")
+    return E, W
+
+
+def lint_files(paths):
+    """{path: (errors, warnings)}, plus cross-file checks (unique envVar)."""
+    out, seen = {}, {}
+    for f in paths:
+        f = Path(f)
+        try:
+            r = json.loads(f.read_text())
+        except (OSError, ValueError) as e:
+            out[f] = ([f"not valid JSON ({e.__class__.__name__})"], [])
+            continue
+        out[f] = lint_recipe(r, f.stem)
+        var = r.get("envVar") if isinstance(r, dict) else None
+        if var in seen:
+            out[f][0].append(f"envVar: {var} is also used by {seen[var].name}")
+        elif var:
+            seen[var] = f
+    return out
+
+
+def normalize_user_recipe(r, site):
+    """Tidy a recipe taught in the browser before it's saved: drop recorder-only
+    fields, mark the mint click, and fill in metadata the recorder doesn't know."""
+    import copy, datetime, urllib.parse
+    r = copy.deepcopy(r) if isinstance(r, dict) else {}
+    r.setdefault("site", site)
+    steps = [s for s in r.get("steps") or [] if isinstance(s, dict)]
+    for s in steps:
+        for k in ("url", "via", "dryRun") + (("label",) if s.get("action") == "fill" else ()):
+            s.pop(k, None)
+    if steps and not any(s.get("mints") for s in steps):
+        ri = next((i for i, s in enumerate(steps) if s.get("action") == "readKey"), None)
+        ci = [i for i, s in enumerate(steps[:ri]) if s.get("action") == "click"] if ri is not None else []
+        if ci:
+            steps[ci[-1]]["mints"] = True  # the last click before the key appeared made it
+    r["steps"] = steps
+    if not r.get("domains") and isinstance(r.get("startUrl"), str):
+        h = urllib.parse.urlsplit(r["startUrl"]).hostname
+        if h:
+            r["domains"] = [base_domain(h)]
+    today = datetime.date.today().isoformat()
+    r.setdefault("learnedBy", "human")
+    r.setdefault("learnedAt", today)
+    r.setdefault("verified", {"level": "minted", "at": today})  # only saved after a real key was read
+    return r
+
+
+_warned: dict = {}
+
+
+def warn_user_recipe(f: Path, r) -> None:
+    """User recipes run anyway; say once (per file version) what lint dislikes."""
+    try:
+        stamp = f.stat().st_mtime
+    except OSError:
+        return
+    if _warned.get(f) == stamp:
+        return
+    _warned[f] = stamp
+    errs, warns = lint_recipe(r, f.stem)
+    for m in errs + warns:
+        sys.stderr.write(f"keygal: warning: your recipe {f.name}: {m}\n")
 
 
 def load_ledger() -> list:
@@ -399,9 +698,17 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True})
         m = re.match(r"^/recipes/([^/]+)$", self.path)
         if m and SITE_RE.match(m.group(1)):
+            try:
+                body = self._body()
+            except ValueError:
+                return self._send(400, {"error": "recipe is not JSON"})
+            r = normalize_user_recipe(body, m.group(1))
+            errs, warns = lint_recipe(r, m.group(1))
+            if errs:
+                return self._send(400, {"error": "recipe failed lint: " + "; ".join(errs[:5]), "problems": errs})
             ensure_home()
-            (USER_RECIPES / f"{m.group(1)}.json").write_text(json.dumps(self._body(), indent=2) + "\n")
-            return self._send(200, {"ok": True})
+            (USER_RECIPES / f"{m.group(1)}.json").write_text(json.dumps(r, indent=2) + "\n")
+            return self._send(200, {"ok": True, "warnings": warns})
         if self.path == "/request":
             if self.headers.get("Origin"):
                 return self._send(403, {"error": "CLI only"})
@@ -541,6 +848,23 @@ def call(method: str, path: str, body=None, timeout=400):
         sys.exit("keygal: helper isn't running. Start it with `keygal serve`.")
 
 
+def cmd_lint(a) -> int:
+    paths = [Path(x) for x in a.paths] or sorted((USER_RECIPES if a.user else RECIPES).glob("*.json"))
+    if not paths:
+        print("keygal: no recipes to lint")
+        return 0
+    bad = 0
+    for f, (errs, warns) in lint_files(paths).items():
+        print(f"{'✗' if errs else '✓'} {f.stem}" + (f" ({len(warns)} warning{'s' * (len(warns) != 1)})" if warns else ""))
+        for m in errs:
+            print(f"    error: {m}")
+        for m in warns:
+            print(f"    warn:  {m}")
+        bad += bool(errs)
+    print(f"{len(paths) - bad}/{len(paths)} recipes pass")
+    return 1 if bad else 0
+
+
 def main():
     ap = argparse.ArgumentParser(prog="keygal")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -602,6 +926,11 @@ def main():
     s = sub.add_parser("save", help="save the steps so far as a recipe")
     s.add_argument("site")
     s.add_argument("--var")
+    rp = sub.add_parser("recipe", help="recipe library: lint")
+    rpsub = rp.add_subparsers(dest="recipe_cmd", required=True)
+    rl = rpsub.add_parser("lint", help="check recipes against the rules (default: the repo's recipes/)")
+    rl.add_argument("paths", nargs="*")
+    rl.add_argument("--user", action="store_true", help="lint your own recipes in ~/.keygal/recipes")
     a = ap.parse_args()
 
     if a.cmd == "serve":
@@ -678,6 +1007,8 @@ def main():
         m = site_profiles()
         if m:
             print("sites: " + ", ".join(f"{k} → {v}" for k, v in sorted(m.items())))
+    elif a.cmd == "recipe" and a.recipe_cmd == "lint":
+        sys.exit(cmd_lint(a))
     elif a.cmd == "recipes":
         _, r = call("GET", "/recipes")
         print("\n".join(r) or "(none)")

@@ -1,5 +1,8 @@
 {
   "site": "virlo",
+  "domains": [
+    "virlo.ai"
+  ],
   "startUrl": "https://dev.virlo.ai/dashboard",
   "loginPatterns": [
     "/login",

@@ -1,5 +1,8 @@
 {
   "site": "resend",
+  "domains": [
+    "resend.com"
+  ],
   "envVar": "RESEND_API_KEY",
   "startUrl": "https://resend.com/api-keys",
   "keysPage": "https://resend.com/api-keys",

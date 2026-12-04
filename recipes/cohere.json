@@ -1,5 +1,8 @@
 {
   "site": "cohere",
+  "domains": [
+    "cohere.com"
+  ],
   "envVar": "CO_API_KEY",
   "startUrl": "https://dashboard.cohere.com/api-keys",
   "keysPage": "https://dashboard.cohere.com/api-keys",

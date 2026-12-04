@@ -1,5 +1,8 @@
 {
   "site": "huggingface",
+  "domains": [
+    "huggingface.co"
+  ],
   "envVar": "HF_TOKEN",
   "startUrl": "https://huggingface.co/settings/tokens",
   "keysPage": "https://huggingface.co/settings/tokens",
@@ -55,7 +58,7 @@
   "learnedBy": "agent",
   "learnedAt": "2026-12-03T07:00:00Z",
   "verified": {
-    "level": "browser-canary",
+    "level": "canary",
     "at": "2026-12-04",
     "notes": "keygal sites test passed in the logged-in main profile: Create new token -> fill displayName -> 'Create token' located (not clicked); 2 key rows readable. readKey and revoke still unverified (need a real mint)."
   },

@@ -1,5 +1,8 @@
 {
   "site": "tavily",
+  "domains": [
+    "tavily.com"
+  ],
   "envVar": "TAVILY_API_KEY",
   "startUrl": "https://app.tavily.com/home",
   "keysPage": "https://app.tavily.com/home",
@@ -33,17 +36,16 @@
     "note": "Free usage-stats endpoint (no credits). Bogus key returned 401."
   },
   "revoke": {
-    "rowButton": "Actions for {rowName}",
-    "rowButtonSelector": "[data-testid=\"api-key-row-menu\"]",
+    "rowButton": "Actions for",
     "menuItem": "Delete key",
     "nativeConfirm": null,
     "confirmButton": null,
-    "note": "row menu button aria-label 'Actions for <key name>' (data-testid api-key-row-menu) -> items 'Key settings' / 'Delete key'. Confirm step after 'Delete key' not seen yet."
+    "note": "row menu button aria-label 'Actions for <key name>' (data-testid api-key-row-menu); clicks match by substring, so 'Actions for' finds it inside the one row. Menu items 'Key settings' / 'Delete key'. Confirm step after 'Delete key' not seen yet."
   },
   "verified": {
-    "level": "browser-canary",
+    "level": "canary",
     "at": "2026-12-04",
-    "notes": "Seen live (Claude in Chrome, logged-in browser): Overview page has an 'API Keys' table (rows show name, usage, '\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022 Key ending in XXXX', date). 'Create API key' opens a dialog 'Create API key' with input#api-key-name-input (placeholder 'New key') and buttons Cancel / Create. Closed with Cancel; nothing created. Post-create screen (key reveal, tidy-up button) unverified. A cookie banner is ALSO role=dialog on this site; the engine's dialog-first click must ignore it."
+    "notes": "Seen live (Claude in Chrome, logged-in browser): Overview page has an 'API Keys' table (rows show name, usage, '•••••••• Key ending in XXXX', date). 'Create API key' opens a dialog 'Create API key' with input#api-key-name-input (placeholder 'New key') and buttons Cancel / Create. Closed with Cancel; nothing created. Post-create screen (key reveal, tidy-up button) unverified. A cookie banner is ALSO role=dialog on this site; the engine's dialog-first click must ignore it."
   },
   "docs": [
     "https://docs.tavily.com/documentation/api-reference/endpoint/usage"

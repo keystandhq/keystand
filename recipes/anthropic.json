@@ -1,5 +1,9 @@
 {
   "site": "anthropic",
+  "domains": [
+    "anthropic.com",
+    "claude.com"
+  ],
   "envVar": "ANTHROPIC_API_KEY",
   "startUrl": "https://platform.claude.com/settings/keys",
   "keysPage": "https://platform.claude.com/settings/keys",

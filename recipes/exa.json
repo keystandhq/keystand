@@ -1,5 +1,8 @@
 {
   "site": "exa",
+  "domains": [
+    "exa.ai"
+  ],
   "envVar": "EXA_API_KEY",
   "startUrl": "https://dashboard.exa.ai/api-keys",
   "keysPage": "https://dashboard.exa.ai/api-keys",

@@ -1,5 +1,9 @@
 {
   "site": "together",
+  "domains": [
+    "together.ai",
+    "together.xyz"
+  ],
   "envVar": "TOGETHER_API_KEY",
   "startUrl": "https://api.together.ai/settings/api-keys",
   "keysPage": "https://api.together.ai/settings/api-keys",

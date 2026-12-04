@@ -1,5 +1,8 @@
 {
   "site": "deepseek",
+  "domains": [
+    "deepseek.com"
+  ],
   "envVar": "DEEPSEEK_API_KEY",
   "startUrl": "https://platform.deepseek.com/api_keys",
   "keysPage": "https://platform.deepseek.com/api_keys",
@@ -42,7 +45,7 @@
   "learnedBy": "agent",
   "learnedAt": "2026-12-04",
   "verified": {
-    "level": "browser-canary",
+    "level": "canary",
     "at": "2026-12-04",
     "notes": "Seen live in a logged-in Chrome profile via KeyGal: keys table (Name, Tracking ID, Key 'sk-xxxxx*****xxxx', Created, Last used). 'Create new API key' opens dialog with input placeholder 'Name of the API key', buttons Cancel / 'Create API key'. Closed with Cancel. Cap: 300 keys per account. Post-create reveal, tidy-up and per-row revoke not yet seen."
   },

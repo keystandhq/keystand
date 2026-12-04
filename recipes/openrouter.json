@@ -1,5 +1,8 @@
 {
   "site": "openrouter",
+  "domains": [
+    "openrouter.ai"
+  ],
   "envVar": "OPENROUTER_API_KEY",
   "startUrl": "https://openrouter.ai/settings/keys",
   "keysPage": "https://openrouter.ai/settings/keys",
@@ -74,7 +77,7 @@
   "learnedBy": "agent",
   "learnedAt": "2026-12-03T07:00:00Z",
   "verified": {
-    "level": "browser-canary",
+    "level": "canary",
     "at": "2026-12-04",
     "notes": "Seen live in a logged-in Chrome profile: /settings/keys redirects to /workspaces/default/keys. 'New key' opens 'Create API key' dialog: Name (input#name), Expiration (required dropdown), Key limit > Credit limit (required dropdown), Reset limit every (N/A), Create. Options are role=option (engine now clicks those). Defaults chosen: 90 days, $50. Closed with Close; nothing created. Post-create reveal and revoke menu unverified."
   },

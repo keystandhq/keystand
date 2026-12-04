@@ -1,5 +1,8 @@
 {
   "site": "mistral",
+  "domains": [
+    "mistral.ai"
+  ],
   "envVar": "MISTRAL_API_KEY",
   "startUrl": "https://console.mistral.ai/api-keys",
   "keysPage": "https://console.mistral.ai/api-keys",

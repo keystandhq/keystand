@@ -1,5 +1,8 @@
 {
   "site": "fireworks",
+  "domains": [
+    "fireworks.ai"
+  ],
   "envVar": "FIREWORKS_API_KEY",
   "startUrl": "https://fireworks.ai/account/api-keys",
   "keysPage": "https://fireworks.ai/account/api-keys",

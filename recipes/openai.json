@@ -1,5 +1,8 @@
 {
   "site": "openai",
+  "domains": [
+    "openai.com"
+  ],
   "envVar": "OPENAI_API_KEY",
   "startUrl": "https://platform.openai.com/api-keys",
   "keysPage": "https://platform.openai.com/api-keys",

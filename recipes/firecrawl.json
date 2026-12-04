@@ -1,5 +1,8 @@
 {
   "site": "firecrawl",
+  "domains": [
+    "firecrawl.dev"
+  ],
   "envVar": "FIRECRAWL_API_KEY",
   "startUrl": "https://www.firecrawl.dev/app/api-keys",
   "keysPage": "https://www.firecrawl.dev/app/api-keys",

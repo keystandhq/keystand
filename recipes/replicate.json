@@ -1,5 +1,8 @@
 {
   "site": "replicate",
+  "domains": [
+    "replicate.com"
+  ],
   "envVar": "REPLICATE_API_TOKEN",
   "startUrl": "https://replicate.com/account/api-tokens",
   "keysPage": "https://replicate.com/account/api-tokens",

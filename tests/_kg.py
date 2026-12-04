@@ -37,3 +37,31 @@ def fresh_home():
         if hasattr(kg, name):
             setattr(kg, name, home / sub if sub else home)
     return home
+
+
+class Server:
+    """The helper's HTTP handler on a random localhost port, in a thread."""
+    def __enter__(self):
+        import threading
+        from http.server import ThreadingHTTPServer
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), kg.Handler)
+        self.port = self.httpd.server_address[1]
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        return self
+
+    def __exit__(self, *exc):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+    def call(self, method, path, body=None, headers=None, timeout=10):
+        import json as _json
+        import urllib.error
+        import urllib.request
+        h = {"X-KeyGal": "1", "Content-Type": "application/json", **(headers or {})}
+        req = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", method=method, headers=h,
+                                     data=_json.dumps(body).encode() if body is not None else None)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.status, _json.loads(r.read() or b"null")
+        except urllib.error.HTTPError as e:
+            return e.code, _json.loads(e.read() or b"null")

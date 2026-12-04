@@ -1,5 +1,8 @@
 {
   "site": "groq",
+  "domains": [
+    "groq.com"
+  ],
   "envVar": "GROQ_API_KEY",
   "startUrl": "https://console.groq.com/keys",
   "keysPage": "https://console.groq.com/keys",

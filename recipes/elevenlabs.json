@@ -1,5 +1,8 @@
 {
   "site": "elevenlabs",
+  "domains": [
+    "elevenlabs.io"
+  ],
   "envVar": "ELEVENLABS_API_KEY",
   "startUrl": "https://elevenlabs.io/app/developers/api-keys",
   "keysPage": "https://elevenlabs.io/app/developers/api-keys",
@@ -63,9 +66,9 @@
   "learnedBy": "agent",
   "learnedAt": "2026-12-03T06:30:00.000Z",
   "verified": {
-    "level": "browser-canary",
+    "level": "canary",
     "at": "2026-12-04",
-    "notes": "Seen live (Claude in Chrome, logged-in browser): 'Create Key' opens a side sheet (role=dialog) with Name (prefilled random name, placeholder 'API Key Name'), Expire After, Restrict Key switch (ON by default, all endpoints 'No Access'), footer Cancel / Create Key. Closed with Cancel; nothing created. Masked display looks like '\u2022\u2022\u2022\u2022\u2022\u202246d1' (last 4). readKey prefix sk_, tidy-up 'Close' and revoke confirm unverified. Page also offers a vendor 'Let your coding agent set this up' prompt."
+    "notes": "Seen live (Claude in Chrome, logged-in browser): 'Create Key' opens a side sheet (role=dialog) with Name (prefilled random name, placeholder 'API Key Name'), Expire After, Restrict Key switch (ON by default, all endpoints 'No Access'), footer Cancel / Create Key. Closed with Cancel; nothing created. Masked display looks like '••••••xxxx' (last 4). readKey prefix sk_, tidy-up 'Close' and revoke confirm unverified. Page also offers a vendor 'Let your coding agent set this up' prompt."
   },
   "docs": [
     "https://elevenlabs.io/docs/api-reference/authentication"
