@@ -435,6 +435,211 @@ def warn_user_recipe(f: Path, r) -> None:
         sys.stderr.write(f"keygal: warning: your recipe {f.name}: {m}\n")
 
 
+# ---------- the signed recipe feed: bundle, sign (tools/sign_bundle.py), verify ----------
+# Public keys allowed to sign the feed: {keyId: base64 of the raw 32-byte Ed25519 public key}.
+# "UNSET" is a placeholder. Until the maintainer runs `tools/sign_bundle.py keygen` and pastes the
+# real key here (and in extension/feed.js), the feed is disabled: KeyGal uses your own, dev and
+# bundled-snapshot recipes only, and a snapshot can't verify either, so only user/dev recipes run.
+TRUSTED_KEYS = {"UNSET": ""}
+SHIP_LEVELS = ("canary", "minted", "lifecycle")  # docs-only recipes never ship
+FEED_FORMAT = 1
+FEED_MIN_ENGINE = 2
+# Which engine a recipe needs: the bundler stamps each recipe with the highest that applies.
+ENGINE_FEATURES = [
+    (2, "domains guard", lambda r: bool(r.get("domains"))),
+    (2, "revoke.menuItem", lambda r: bool((r.get("revoke") or {}).get("menuItem"))),
+    (2, "revoke.confirmButton", lambda r: bool((r.get("revoke") or {}).get("confirmButton"))),
+    (2, "check.method/body", lambda r: (r.get("check") or {}).get("method", "GET") != "GET" or "body" in (r.get("check") or {})),
+]
+
+
+class FeedError(Exception):
+    pass
+
+
+def trusted_keys(keys=None) -> dict:
+    return {k: v for k, v in (TRUSTED_KEYS if keys is None else keys).items() if k != "UNSET" and v}
+
+
+def feed_enabled() -> bool:
+    return bool(trusted_keys())
+
+
+def canonical(obj) -> bytes:
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+
+
+def recipe_hash(r) -> str:
+    import hashlib
+    return "sha256:" + hashlib.sha256(canonical(r)).hexdigest()
+
+
+def recipe_min_engine(r) -> int:
+    return max([1] + [e for e, _, test in ENGINE_FEATURES if test(r or {})])
+
+
+def strip_free_text(x):
+    """Drop free-text fields (note, docs, verified.notes) before shipping a recipe."""
+    if isinstance(x, dict):
+        return {k: strip_free_text(v) for k, v in x.items() if k not in ("note", "notes", "docs")}
+    if isinstance(x, list):
+        return [strip_free_text(v) for v in x]
+    return x
+
+
+def _git(*args):
+    import subprocess
+    r = subprocess.run(["git", "-C", str(RECIPES.parent), *args], capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def bundle_recipes(src=None, include_drafts=False, version=None, commit=None) -> bytes:
+    """recipes.json bytes. Deterministic for a given commit: the version and time
+    come from the HEAD commit's timestamp unless --version is given."""
+    import datetime
+    files = sorted(Path(src or RECIPES).glob("*.json"))
+    bad = {f.name: errs for f, (errs, _) in lint_files(files).items() if errs}
+    if bad:
+        raise FeedError("lint errors: " + "; ".join(f"{k}: {v[0]}" for k, v in sorted(bad.items())))
+    if version is None:
+        ts = int(_git("log", "-1", "--format=%ct") or 0) or int(datetime.datetime.now(datetime.timezone.utc).timestamp())
+        version = int(datetime.datetime.fromtimestamp(ts, datetime.timezone.utc).strftime("%Y%m%d%H%M"))
+    when = datetime.datetime.strptime(str(version), "%Y%m%d%H%M").replace(tzinfo=datetime.timezone.utc)
+    out = {}
+    for f in files:
+        r = json.loads(f.read_text())
+        level = r["verified"]["level"]
+        if level not in SHIP_LEVELS and not include_drafts:
+            continue
+        r = strip_free_text(r)
+        out[r["site"]] = {"hash": recipe_hash(r), "minEngine": recipe_min_engine(r), "verified": level, "recipe": r}
+    bundle = {"format": FEED_FORMAT, "version": int(version), "generatedAt": when.strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "commit": commit or _git("rev-parse", "HEAD") or "unknown", "minEngine": FEED_MIN_ENGINE, "recipes": out}
+    return json.dumps(bundle, sort_keys=True, indent=1, ensure_ascii=False).encode() + b"\n"
+
+
+# Ed25519 verify (RFC 8032 5.1.7). Uses `cryptography` when installed; otherwise this small,
+# verify-only pure-Python routine (tested against the RFC vectors and cryptography's signatures).
+_P = 2 ** 255 - 19
+_L = 2 ** 252 + 27742317777372353535851937790883648493
+_D = -121665 * pow(121666, _P - 2, _P) % _P
+_SQRT_M1 = pow(2, (_P - 1) // 4, _P)
+
+
+def _ed_recover_x(y, sign):
+    if y >= _P:
+        return None  # non-canonical encoding
+    x2 = (y * y - 1) * pow(_D * y * y + 1, _P - 2, _P) % _P
+    if x2 == 0:
+        return None if sign else 0
+    x = pow(x2, (_P + 3) // 8, _P)
+    if (x * x - x2) % _P:
+        x = x * _SQRT_M1 % _P
+    if (x * x - x2) % _P:
+        return None  # not on the curve
+    return _P - x if (x & 1) != sign else x
+
+
+def _ed_decode(b):
+    if len(b) != 32:
+        return None
+    y = int.from_bytes(b, "little")
+    sign, y = y >> 255, y & ((1 << 255) - 1)
+    x = _ed_recover_x(y, sign)
+    return None if x is None else (x, y, 1, x * y % _P)
+
+
+def _ed_add(p, q):
+    a = (p[1] - p[0]) * (q[1] - q[0]) % _P
+    b = (p[1] + p[0]) * (q[1] + q[0]) % _P
+    c = 2 * p[3] * q[3] * _D % _P
+    d = 2 * p[2] * q[2] % _P
+    e, f, g, h = b - a, d - c, d + c, b + a
+    return (e * f % _P, g * h % _P, f * g % _P, e * h % _P)
+
+
+def _ed_mul(s, p):
+    q = (0, 1, 1, 0)
+    while s:
+        if s & 1:
+            q = _ed_add(q, p)
+        p, s = _ed_add(p, p), s >> 1
+    return q
+
+
+_GY = 4 * pow(5, _P - 2, _P) % _P
+_G = (_ed_recover_x(_GY, 0), _GY, 1, _ed_recover_x(_GY, 0) * _GY % _P)
+
+
+def ed25519_verify_pure(pub: bytes, msg: bytes, sig: bytes) -> bool:
+    import hashlib
+    if len(pub) != 32 or len(sig) != 64:
+        return False
+    a, r = _ed_decode(pub), _ed_decode(sig[:32])
+    s = int.from_bytes(sig[32:], "little")
+    if a is None or r is None or s >= _L:
+        return False
+    h = int.from_bytes(hashlib.sha512(sig[:32] + pub + msg).digest(), "little") % _L
+    lhs, rhs = _ed_mul(s, _G), _ed_add(r, _ed_mul(h, a))
+    return (lhs[0] * rhs[2] - rhs[0] * lhs[2]) % _P == 0 and (lhs[1] * rhs[2] - rhs[1] * lhs[2]) % _P == 0
+
+
+def ed25519_verify(pub: bytes, msg: bytes, sig: bytes) -> bool:
+    try:
+        from cryptography.exceptions import InvalidSignature
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    except ImportError:
+        return ed25519_verify_pure(pub, msg, sig)
+    try:
+        Ed25519PublicKey.from_public_bytes(pub).verify(sig, msg)
+        return True
+    except (InvalidSignature, ValueError):
+        return False
+
+
+def verify_bundle(data: bytes, sig, trusted=None, verify=None) -> dict:
+    """The parsed bundle if a listed signature verifies under a pinned key and every
+    recipe matches its hash; FeedError otherwise. Rollback is checked by the caller."""
+    import base64
+    keys = trusted_keys(trusted)
+    if not keys:
+        raise FeedError("no trusted feed key configured (feed disabled)")
+    try:
+        sigs = json.loads(sig)["sigs"]
+    except (ValueError, KeyError, TypeError):
+        raise FeedError("signature file is malformed")
+    verify = verify or ed25519_verify
+    ok = False
+    for s in sigs if isinstance(sigs, list) else []:
+        if not isinstance(s, dict) or s.get("alg") != "Ed25519" or s.get("keyId") not in keys:
+            continue
+        try:
+            if verify(base64.b64decode(keys[s["keyId"]]), data, base64.b64decode(s.get("sig", ""), validate=True)):
+                ok = True
+                break
+        except ValueError:
+            continue
+    if not ok:
+        raise FeedError("no valid signature from a trusted key")
+    try:
+        b = json.loads(data)
+    except ValueError:
+        raise FeedError("bundle is not JSON")
+    if not isinstance(b, dict) or b.get("format") != FEED_FORMAT or not isinstance(b.get("version"), int) or not isinstance(b.get("recipes"), dict):
+        raise FeedError("unknown bundle format")
+    for site, e in b["recipes"].items():
+        if not isinstance(e, dict) or not isinstance(e.get("recipe"), dict) or e["recipe"].get("site") != site:
+            raise FeedError(f"bad entry for {site}")
+        if recipe_hash(e["recipe"]) != e.get("hash"):
+            raise FeedError(f"hash mismatch for {site}")
+    return b
+
+
+def version_ok(new: int, last) -> bool:
+    """Anti-rollback: never accept a feed older than the last good one."""
+    return last is None or int(new) >= int(last)
+
+
 def load_ledger() -> list:
     return json.loads(LEDGER.read_text()) if LEDGER.exists() else []
 
@@ -926,11 +1131,15 @@ def main():
     s = sub.add_parser("save", help="save the steps so far as a recipe")
     s.add_argument("site")
     s.add_argument("--var")
-    rp = sub.add_parser("recipe", help="recipe library: lint")
+    rp = sub.add_parser("recipe", help="recipe library: lint, bundle")
     rpsub = rp.add_subparsers(dest="recipe_cmd", required=True)
     rl = rpsub.add_parser("lint", help="check recipes against the rules (default: the repo's recipes/)")
     rl.add_argument("paths", nargs="*")
     rl.add_argument("--user", action="store_true", help="lint your own recipes in ~/.keygal/recipes")
+    rb = rpsub.add_parser("bundle", help="build the feed file dist/recipes.json (deterministic per commit)")
+    rb.add_argument("--out", default="dist")
+    rb.add_argument("--include-drafts", action="store_true", help="also ship docs-only recipes (testing only)")
+    rb.add_argument("--version", type=int, help="YYYYMMDDHHMM (default: HEAD commit time)")
     a = ap.parse_args()
 
     if a.cmd == "serve":
@@ -1009,6 +1218,16 @@ def main():
             print("sites: " + ", ".join(f"{k} → {v}" for k, v in sorted(m.items())))
     elif a.cmd == "recipe" and a.recipe_cmd == "lint":
         sys.exit(cmd_lint(a))
+    elif a.cmd == "recipe" and a.recipe_cmd == "bundle":
+        try:
+            data = bundle_recipes(include_drafts=a.include_drafts, version=a.version)
+        except FeedError as e:
+            sys.exit(f"keygal: bundle failed: {e}")
+        out = Path(a.out)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "recipes.json").write_bytes(data)
+        b = json.loads(data)
+        print(f"keygal: wrote {out / 'recipes.json'}: version {b['version']}, {len(b['recipes'])} recipes ({', '.join(sorted(b['recipes']))})")
     elif a.cmd == "recipes":
         _, r = call("GET", "/recipes")
         print("\n".join(r) or "(none)")

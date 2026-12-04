@@ -6,3 +6,6 @@
 __pycache__/
 *.pyc
 .DS_Store
+# build output and signing seeds (never commit a seed)
+dist/
+*.seed
