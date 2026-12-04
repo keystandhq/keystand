@@ -9,3 +9,7 @@ __pycache__/
 # build output and signing seeds (never commit a seed)
 dist/
 *.seed
+# init fixture repos carry env templates (names only, no values)
+!tests/fixtures/repos/**/.env.example
+!tests/fixtures/repos/**/.env.sample
+!tests/fixtures/repos/**/.env.tpl
