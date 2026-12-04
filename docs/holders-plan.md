@@ -1,0 +1,108 @@
+# Holders, `keygal where` and `keygal rotate`: plan
+
+Written 2026-12-05. Recipes say where a key comes **from**; holders say where a key **lives**. Today's sinks
+write/delete (and some read). Rotation needs the rest: detect, list, match, after-update. Holders stay
+reviewed Python in this repo (they run commands with secrets), never downloadable JSON.
+
+## 1. Interface (kgsinks/base.py `Sink` + kgsinks/holders.py)
+
+Every sink is a holder; a few holders are not sinks (no `--to`: netlify, render). Class attributes, so a
+new holder is a table row plus a few methods:
+
+| attribute / method | meaning |
+|---|---|
+| `detect_rules` | table: `{file, why, opts: {opt: (file, regex or json path)}}`, read by one engine (`holders.detect(root)`); folds in `project.markers()` |
+| `list_by` | `None` (can't list), `"value"` (listing yields readable values), `"digest"` (holder digest), `"date"` (names + updated time), `"name"` (names only) |
+| `list_held()` | `[{name, updated?, digest?}]` for the holder's target (app/project/repo). Never values in the rows; `held_secret(row)` returns a `Secret` for `"value"` holders, used in memory only |
+| `digest(secret)` | the holder's own digest of a value, only where verified (`digest_verified = True`) |
+| `after` / `after_update(ptr)` | `none` / `restart` / `redeploy` / `reload` plus the exact command; `redeploy(ptr)` only where implemented and only with `--redeploy` |
+| `store` / `delete` | the existing sink code (stdin or a 0600 temp file; argv only with global `allow_argv_secrets`) |
+
+`holders.match(holder, row, entry, secret, pointer)` returns the certainty, best first:
+
+- `fingerprint`: value readable and its hash equals the ledger's (HMAC fingerprint, else sha256);
+- `digest`: the holder's digest equals the digest we compute from our copy of the key (verified schemes only);
+- `delivery`: the ledger has a pointer for this holder + name, and the holder's updated time (if shown) is not
+  later than our write (+2 min);
+- `name+date`: no pointer, but the name exists and was updated within 10 minutes of this key's creation;
+- `none`: unknown copy (or the value is readably different).
+
+Rotation writes only `fingerprint`, `digest`, `delivery`; the rest need `--include-unconfirmed`.
+
+### Capability table (target)
+
+| holder | detect | list | match | write | after update |
+|---|---|---|---|---|---|
+| env | `.env*` in repo, docker-compose `env_file` | yes (names) | fingerprint | yes | restart |
+| keychain, secret-tool, op, bw, pass, doppler, vault, infisical, aws-sm, gcp-sm, azure-kv | config/markers (doppler.yaml, .infisical.json, op:// refs, serverless/SAM refs) | pointer read / find | fingerprint | yes | restart (none for keychain/secret-tool) |
+| gh-secret | workflows `secrets.*`; `environment:` → env secrets; `.github/dependabot.yml` → Dependabot secrets | `gh secret list --json name,updatedAt` (+ `--env`, `--app dependabot`) | delivery / name+date | yes (stdin) | none (next run) |
+| vercel | `.vercel/`, vercel.json | no (table output only) | delivery | yes | redeploy: `vercel deploy --prod` |
+| wrangler | wrangler.toml/json | `secret list --format json` (names) | delivery | yes | none (each put deploys) |
+| fly | fly.toml | `secrets list --json` (name, digest, updated) | delivery / name+date (digest is keyed server-side: not reproducible) | yes (`NAME=-` stdin, `--stage`) | redeploy: `fly secrets deploy -a APP` (`--redeploy` supported) |
+| supabase | `supabase/config.toml`, `supabase/functions/`, ref from `supabase/.temp/project-ref` | `secrets list -o json` (name, value=digest, updated_at) | digest only if verified live, else delivery / name+date | yes (`--env-file` 0600 temp file, `--yes`) | none |
+| firebase | firebase.json `functions`, `.firebaserc`, `defineSecret("X")` | `functions:secrets:get` per candidate name | name+date / delivery | yes (`--data-file -` stdin) | redeploy: `firebase deploy --only functions` |
+| railway | railway.json/.toml | `variable list --json` (values) | fingerprint | yes (`--stdin --skip-deploys`) | redeploy: `railway redeploy` |
+| netlify | netlify.toml, `.netlify/state.json` siteId | `env:list --json` (values unless secret) | fingerprint | argv only → unsupported unless `allow_argv_secrets` | redeploy: `netlify deploy --prod --build` |
+| render | render.yaml | REST `GET /v1/services/{id}/env-vars` with `RENDER_API_KEY` | fingerprint | REST per-key PUT (body) | redeploy: `POST /v1/services/{id}/deploys` (printed) |
+| aws-ssm / secrets refs | serverless.yml `${ssm:...}`, SAM `{{resolve:...}}` | detect only (shown as hints) | - | via aws-sm | redeploy (printed) |
+
+Digest research (2026-12-05, from source): Supabase's CLI prints the API's `value` as DIGEST (server-side;
+Studio labels it SHA256; the CLI's auth-config path uses HMAC-SHA256 keyed by the project ref). Fly's digest
+is keyed and truncated server-side by design, so it can't be recomputed. Supabase digest matching is
+enabled only after a live check with a throwaway secret set and unset in the same test.
+
+## 2. Fingerprints
+
+`kgsinks/fingerprint.py`: `h1:` + HMAC-SHA256(salt, key)[:32 hex]; the 32-byte salt is random per install,
+in the Keychain (service `keygal-fingerprint`), secret-tool on Linux, else a 0600 file. Stored at mint and
+import (`record_new`); `keygal where --backfill` (and `rotate`) backfill rows whose value is recoverable
+from the recovery store, in memory only. The `hint` stays. Pointers gain `name` (the name in the holder).
+The old `sha256`/id remain (separate migration).
+
+## 3. `keygal where`
+
+- `where <id|label>`: ledger pointers (each verified live where readable) + live listing of the holders
+  those pointers name + the local scan.
+- `where --repo [path]`: names the repo needs (`project.scan`) and detected holders → per name, per holder:
+  ledger key + certainty, or `unknown copy`.
+- Local scan (`kgsinks/scan.py`): fixed places (repo files, git history by pickaxe on the hint head, shell
+  history, rc/dotfiles, `~/.config` depth 3, config `where.paths`); never browser/mail/photos/keystores.
+  Narrow by hint, confirm by hash. Output path, line, var, key id only. Unreadable → `couldn't read: grant
+  access`. Shell/git history hits are cleanup findings with advice.
+- `--json` (`keygal.where/2`). Paths are output only, never stored.
+
+## 4. `keygal rotate`
+
+State lives on the old ledger row (`rotation`), no paths:
+
+1. plan = `where` (confirmed targets, unconfirmed list, manual places); `--dry-run` prints it and stops.
+2. old row → `status: retiring`, `rotation.state: minting` (frees the label for the new key).
+3. mint: same site, label, perms, scope, profile (`get --new --to <recovery>` via the helper; Cloudflare
+   API tokens through `kgsinks/cloudflare.py`). Failure → old row back to `active`, nothing else changed.
+4. check the new key (recipe `check`). Fails → revoke it (or mark it `orphan`), old back to `active`.
+5. `rotation.state: writing`; write each confirmed target (unconfirmed only with `--include-unconfirmed`),
+   recording each as done; failures land in the new row's `pending` (so `keygal sync` retries) and
+   `rotate --resume` continues. Exit 3.
+6. `rotation.state: retiring`, `graceUntil = now + --grace (3d)`; print after-update actions
+   (`--redeploy` runs them where the holder supports it).
+7. `rotate --finish`: for retiring rows past grace: if the site shows last use (Cloudflare `last_used_on`)
+   and it is after the rotation, keep it and say so (point at `where`); else revoke (site, then copies;
+   places the new key took are kept by the existing `_superseded` rule).
+
+`rotate --expiring 14d` selects active keys with `validUntil` within that window. Exit codes: 0 ok, 2 needs
+human, 3 partial, 1 error.
+
+## 5. Safety rules
+
+Never print/log/commit values; no paths in the ledger; secrets via stdin/0600 file/HTTP body only; no
+deploys without `--redeploy`; never revoke before the new key is written and the grace has passed; JSON
+and text output are tested for the absence of values.
+
+## 6. Tests and verification
+
+Mocked (fake CLIs in `tests/fakes/fakecli.py`, fake REST for render): every holder's detect/list/match/
+write/delete/after_update; scanner fixture trees with fake keys (assert no value in stdout/stderr/JSON,
+unreadable reporting, shell/git findings); salt create/reuse; rotate state machine (success, failure at
+each step, resume, grace, still in use); digest functions. Live (safe only): `where --repo` on this repo
+and a fixture, `where 43bc989c5760`, names-only listing with logged-in CLIs, at most one throwaway
+Cloudflare rotate end to end.
