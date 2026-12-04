@@ -98,6 +98,27 @@ Never print/log/commit values; no paths in the ledger; secrets via stdin/0600 fi
 deploys without `--redeploy`; never revoke before the new key is written and the grace has passed; JSON
 and text output are tested for the absence of values.
 
+## Status as built (2026-12-05)
+
+| holder | detect | list | match | write | after update | how verified |
+|---|---|---|---|---|---|---|
+| env | yes | yes | fingerprint | yes | restart | mocked + live (`where --repo` on this repo) |
+| keychain | - | pointer read | fingerprint | yes | none | live (`where 43bc989c5760`) |
+| op, bw, pass, doppler, vault, infisical, aws-sm, gcp-sm, azure-kv, secret-tool | markers (doppler, infisical, op) | pointer read | fingerprint | yes | restart | mocked (sinks verified live earlier: docs/research/sinks-live-results.md) |
+| gh-secret (repo / env / dependabot) | yes | yes | delivery, name+date | yes | none | mocked; listing live on this repo (0 secrets) |
+| vercel | yes | no | delivery | yes | redeploy (printed) | mocked |
+| wrangler | yes | names | delivery | yes | none | mocked |
+| fly | yes | yes | delivery, name+date (digest keyed: unusable) | yes | redeploy (`--redeploy` runs `fly secrets deploy`) | mocked; logged in live, no apps to list |
+| supabase | yes | yes | **digest verified live** | yes (0600 env-file) | none | digest + listing live (read-only); writes mocked |
+| firebase | yes | per name | fingerprint | yes (stdin) | redeploy (printed) | mocked |
+| railway | yes | yes | fingerprint | yes (stdin), experimental | redeploy (printed) | mocked (CLI not installed) |
+| render | yes | REST | fingerprint | yes (body), experimental | redeploy (printed) | mocked (fake REST) |
+| netlify | yes | yes | fingerprint | argv only: refused unless `allow_argv_secrets` | redeploy (printed) | mocked (CLI not installed) |
+| aws ssm/secretsmanager refs | hint | - | - | via aws-sm | - | mocked |
+
+Rotate: verified end to end live with throwaway Cloudflare tokens (mint, rotate `--grace 0`, `--finish`, both
+tokens 404 at Cloudflare, creator untouched). Everything else in rotate is mocked (tests/test_rotate.py).
+
 ## 6. Tests and verification
 
 Mocked (fake CLIs in `tests/fakes/fakecli.py`, fake REST for render): every holder's detect/list/match/

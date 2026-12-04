@@ -55,7 +55,7 @@ keygal doctor
 
 | Read-write (can also be a reuse source) | Write-only (push targets) | Detect only |
 |---|---|---|
-| `env`, `keychain`, `secret-tool`, `op` (1Password), `bw` (Bitwarden), `pass`, `doppler`, `vault` (HashiCorp/OpenBao KV v2), `infisical`, `aws-sm`, `gcp-sm`, `azure-kv` (experimental) | `gh-secret`, `vercel`, `wrangler` (Cloudflare Workers), `fly`, `latchkey` (experimental, opt-in: takes the key on its command line, so only with `"allow_argv_secrets": true`) | `authsome`, `onecli` (`keygal sinks` says how they pick keys up) |
+| `env`, `keychain`, `secret-tool`, `op` (1Password), `bw` (Bitwarden), `pass`, `doppler`, `vault` (HashiCorp/OpenBao KV v2), `infisical`, `aws-sm`, `gcp-sm`, `azure-kv` (experimental), `firebase` (Functions secrets), `railway` and `render` (experimental) | `gh-secret` (repo, environment or Dependabot secrets), `vercel`, `wrangler` (Cloudflare Workers), `fly`, `supabase` (Edge Function secrets), `netlify` and `latchkey` (experimental, opt-in: they take the key on their command line, so only with `"allow_argv_secrets": true`) | `authsome`, `onecli` (`keygal sinks` says how they pick keys up) |
 
 - **Reuse first:** `get` reuses a working key from the ledger, or finds a KeyGal-tagged one in a configured vault (`reuse_from`) and adopts it, before minting.
 - **Before minting** it checks every destination is unlocked and a recovery store exists; otherwise it stops and says what to do (exit 2). The key goes to the recovery store first, then everywhere else; a failed destination is retried by `keygal sync` (exit 3). A mint is never retried by itself.
@@ -309,10 +309,74 @@ keygal label 3f9c prod                       # rename a key (ledger only)
 - `.keygal.json` sites may carry `"label"` or `"id"` (not both) for `keygal up`:
   `"sites": {"openrouter": {"label": "ci-runner"}}`.
 
+## Where are my keys?
+
+```
+keygal where <id|label> [--json]          # everywhere this key is
+keygal where --repo [path] [--json]       # every key name this repo needs or has, per holder
+keygal where --backfill                   # add fingerprints to older ledger keys (values read in memory)
+```
+
+- **Deliveries, checked live.** Every place KeyGal delivered the key (the ledger's pointers) is checked now:
+  stores that can be read back (.env, Keychain, 1Password, Vault, Railway, Render, Firebase, ...) are read and
+  hashed in memory (`fingerprint`); Supabase lists a digest KeyGal can recompute (`digest`, sha256 of the value,
+  verified live); write-only places (GitHub, Vercel, Fly, Workers) are listed by name and their updated time is
+  compared with KeyGal's write (`delivery`). A place that now holds another value, or is gone, says so.
+- **Holders in the repo.** With `--repo`, KeyGal detects what the repo uses (`.env*`, docker-compose `env_file`,
+  fly.toml, wrangler.toml, .vercel, supabase/, firebase.json, railway.json, render.yaml, netlify.toml, GitHub
+  workflow, environment and Dependabot secrets, doppler.yaml, .infisical.json, op:// references, AWS SSM / Secrets
+  Manager references as hints), lists each, and maps each name to a ledger key with a certainty: `fingerprint`,
+  `digest`, `delivery`, `name+date` (no record, but written when the key was made), or `unknown copy`.
+- **Local scan.** A fixed list of places (never the whole disk): the repo's files and its git history (pickaxe on
+  the key's hint), shell history, shell rc files, `~/.npmrc`, `~/.netrc`, `~/.aws/*`, `~/.config` (3 levels) and
+  similar, plus your own `"where": {"paths": [...], "exclude": [...]}` in `~/.keygal/config.json`. Browser
+  profiles, mail, messages, photos and key stores are never scanned. Candidates are narrowed by the hint, then
+  **confirmed by hash**. The output is the path, line number, variable name and key id, never the matched text.
+  A file macOS (or permissions) wouldn't let KeyGal read is reported as `couldn't read: grant access`, not as
+  "no copies". A key in shell or git history is flagged with what to do about it.
+- **Fingerprints.** Each key now has `fingerprint` in the ledger: HMAC-SHA256 with a random per-install salt kept
+  in the Keychain (`keygal-fingerprint`), so the fingerprint can't be used to test a guessed key without the salt.
+  (Older rows also carry `sha256`, which still can; dropping it is a later migration.)
+- Paths are output only. Nothing `where` finds is written to the ledger.
+
+## Rotating keys
+
+```
+keygal rotate <id|label> [--dry-run] [--grace 3d] [--include-unconfirmed] [--redeploy] [--json]
+keygal rotate --expiring 14d [--dry-run]  # every active key that expires within 14 days
+keygal rotate --finish                    # revoke old keys whose grace passed (safe to run nightly)
+keygal rotate --resume [id]               # continue an interrupted rotation
+```
+
+1. **Plan** with `where`: every place the key is, with its certainty. `--dry-run` prints it and stops.
+2. **Mint** a new key with the same site, label, perms, scope and Chrome profile (Cloudflare tokens through
+   Cloudflare's API with the same permissions and account/zone/bucket).
+3. **Check** it with the site (the recipe's check endpoint; Cloudflare's verify).
+4. **Write** it to every confirmed place (`fingerprint`, `digest`, `delivery`). `name+date` and unknown copies are
+   listed and left alone unless you pass `--include-unconfirmed`. Copies in other files and shell history are
+   listed for you to update by hand.
+5. **Say what's next** for each place: nothing (Keychain, GitHub, Workers, Supabase), restart (`.env`, vaults), or a
+   redeploy with the exact command (`fly secrets deploy -a APP`, `vercel deploy --prod`, `firebase deploy --only
+   functions`, `railway redeploy`, Netlify, Render). Only `--redeploy` runs it, and only for Fly.
+6. **Retire, don't revoke.** The old key is marked `retiring` for `--grace` (default 3 days). `rotate --finish`
+   revokes it only after the grace period, and, where the site reports last use (Cloudflare `last_used_on`), only
+   if it hasn't been used since the rotation. If it has, it stays and you're told to look with `keygal where`.
+
+If anything fails before the writes, nothing changes (the old key stays active; a new key that failed its check is
+revoked, or kept as `orphan` and never reused). If a write fails, the result is `partial` (exit 3), the ledger
+records which places have the new value, and `keygal rotate --resume` (or `keygal sync`) finishes. Exit codes: 0 ok,
+2 needs a human (unconfirmed places or local copies left, or the old key is still in use), 3 partial, 1 error.
+
+Verified end to end on 2026-12-05 with throwaway Cloudflare tokens: mint, rotate (`--grace 0`), `--finish`; both
+tokens gone at Cloudflare (404), the token creator untouched.
+
+Holders are reviewed Python in `kgsinks/` (one class each: detect table, list, match, write, delete, what to do
+after an update), never downloadable data, because they run commands with secrets. See `docs/holders-plan.md`.
+
 ## Ledger (memory)
 
 - `~/.keygal/ledger.json` (folder `700`, file `600`) has one entry per key: `id`, `site`, `status`, `label`, `account`, `hint`, `sha256`, `createdAt`, `source`, plus `pointers` (which sinks hold a copy) and `pending` (work `keygal sync` owes).
-- **No file paths and no secrets.** The ledger must not be a map to keys. A project `.env` is recorded as a salted project id + variable name. `keygal where <id>` lists the copies; `--scan` also hashes `.env*` files.
+- **No file paths and no secrets.** The ledger must not be a map to keys. A project `.env` is recorded as a salted project id + variable name. `keygal where <id>` lists the copies (see "Where are my keys?").
 - Existing ledgers are migrated once (backup `ledger.json.v1.bak`); each key's Keychain item is adopted as a pointer.
 - The recovery copy lives in the macOS Keychain (service `keygal`, account `<site>:<id>`), written via `security -i` on stdin with the value hex-encoded, so it never appears in `ps` and any key format works.
 - `keygal get <site>` reuses the active key if exactly one matches and the recipe's free `check` endpoint accepts it (several: exit 2 with the candidates; see "Choosing a key"). Otherwise it runs the recipe, which creates a key labelled `keygal-<project>-<date>`. A rejected key is marked `invalid`. `--new` forces a new key.

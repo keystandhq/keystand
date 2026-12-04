@@ -75,12 +75,12 @@ recipes/ ──CI: lint → bundle → sign (Ed25519)──▶ indraneelk.github
   - `scrub.js`: the share scrubber and prefilled issue links (popup). Same rules and fixtures as `scrub_recipe()` in `keygal`.
   - `probe.js`: pure decisions for the profile scan (`classifyProbe`, `matchesLogin`, `sensitiveHost`); `background.js` does the tab/cookie work in `probeSite`. Engine 5.
   - `recipes.json(.sig)` (optional, not committed yet): a verified feed snapshot for releases (`keygal recipe pull --snapshot extension/`). Missing is fine.
-- `kgsinks/` (stdlib only, Python 3.9+): `base.py` (Secret, identifier allowlists, Sink base), `runner.py` (the only subprocess path), `config.py`, `ledger.py`, `labels.py` (key names, picking by label/id), `flow.py` (get/revoke/sync), `project.py` (`keygal init` scan + plan), `registry.py` (the fixed list) and one module per sink. See "Sinks" below.
+- `kgsinks/` (stdlib only, Python 3.9+): `base.py` (Secret, identifier allowlists, Sink base), `runner.py` (the only subprocess path), `config.py`, `ledger.py`, `labels.py` (key names, picking by label/id), `flow.py` (get/revoke/sync), `project.py` (`keygal init` scan + plan), `registry.py` (the fixed list) and one module per sink. See "Sinks" below. Holders (where keys live; see "Holders, where, rotate"): `holders.py` (detection table engine, certainty matching), `where.py` (`keygal where`), `scan.py` (the local scanner), `fingerprint.py` (HMAC fingerprints, salt in the Keychain), `rotate.py` (the rotation state machine).
 - `recipes/*.json`: the first-party library (CC-BY-4.0, `recipes/LICENSE`). Format below; `schema/recipe.schema.json` is a reference, `keygal recipe lint` is authoritative.
 - `tools/`: `sign_bundle.py` (keygen/sign/verify/pubkey), `verify_bundle.js` (WebCrypto verify), `schema_check.py`, `pii_check.py`, `canary.sh` + `com.keygal.canary.plist` (nightly canary, not installed).
 - `tests/`: `python3 -m unittest discover tests` and `node --test tests/` (no browser; stub HTTP clients and threads; ephemeral keys only). `tests/fakes/fakecli.py` fakes every sink CLI; `_kg.py` puts the fakes first on PATH for every test. `tests/minidom.js` + `tests/recordings/*.json` replay sanitized pages/responses through the engine (keys are `@@FAKEKEY(prefix,len)@@` placeholders, never key strings).
 - `skills/keygal/SKILL.md`: the agent skill; `keygal skill-md` prints it.
-- `docs/latchkey-adoption-plan.md`: which Latchkey ideas were adopted (engine 3) and why.
+- `docs/latchkey-adoption-plan.md`: which Latchkey ideas were adopted (engine 3) and why. `docs/holders-plan.md`: holders, `where`, `rotate` (the plan they were built from, with the capability table).
 - `.github/`: `ci.yml`, `publish.yml`, issue forms (recipe-submission, broken-recipe, request-site), PR template.
 - `research.md`: competitors, threats, demand and naming. `docs/recipe-system-plan.md`: the plan this recipe system was built from.
 
@@ -100,7 +100,12 @@ keygal up [--dry-run] [--json] [--new]   # get every site in .keygal.json: reuse
 keygal sinks [--json]                # every sink: installed / ready / mode, one next action per line
 keygal doctor [--json]               # helper, extension, config, recovery store, sinks, pending work
 keygal sync [<id>] [--json]          # retry failed deliveries/deletions (run inside the project for .env)
-keygal where <id> [--json] [--scan]  # pointers for a key (no values); --scan also hashes .env files
+keygal where <id|label> [--json] [--no-scan] [--no-git] [--repo [path]] [--in PATH...]
+                                     # deliveries checked live + holder listings + local scan (path/line/var/id only)
+keygal where --repo [path] [--json]  # every key name the repo needs/has -> holder -> ledger key + certainty
+keygal where --backfill              # fingerprints for older ledger rows (values read in memory)
+keygal rotate <id|label> [--dry-run] [--grace 3d] [--include-unconfirmed] [--redeploy] [--repo P] [--json]
+keygal rotate --expiring 14d | --finish | --resume [id]   # keygal.rotate/1; exit 0/2/3/1
 keygal list [--check] [--json] [--perm p] [--scope k=v] [--label glob] | import [--label] [--perm] [--scope]
                                      # ledger (destinations, pending, expiry, last check, perms); import = recovery store + ledger
 keygal check [<id>] [--json]         # validity via the recipe's check endpoint -> ledger validity/checkedAt
@@ -202,6 +207,11 @@ Built 2026-12-04 from `docs/research/{architecture,security,sinks-landscape,ux}.
 | `vercel` | vercel ≥ 64.6 | write-only | yes | stdin, `--sensitive --force`; `project` required |
 | `wrangler` | wrangler | write-only | yes | stdin; each put deploys a Worker version |
 | `fly` | flyctl | write-only | yes | `NAME=-` on stdin, `--stage` by default |
+| `supabase` | supabase CLI | write-only (digest) | yes | Edge Function secrets: one `NAME='value'` line in a 0600 `--env-file`, `--yes`, `--project-ref`; list digest = sha256(value) (verified live) |
+| `firebase` | firebase-tools | read-write | yes | Functions secrets: `functions:secrets:set NAME --data-file -` (stdin); `access` reads back; `destroy --force` |
+| `railway` | railway | read-write | no → **experimental** | `variable set NAME --stdin --skip-deploys`; `variable list --json` has values |
+| `render` | REST | read-write | no → **experimental** | `PUT /v1/services/{id}/env-vars/{key}` (body); token `RENDER_API_KEY` |
+| `netlify` | netlify-cli | write-only, **argv**, opt-in | no → **experimental** | `env:set KEY VALUE` takes argv only; refused unless `allow_argv_secrets`; `env:list --json` for matching |
 | `latchkey` | latchkey | write-only, **argv**, opt-in | no → **experimental** | `auth set <service> -H "Authorization: Bearer <key>"`; refused unless global `allow_argv_secrets: true` and listed; otherwise shown as detect-only. Service must be built in or `latchkey services register`ed. Revoke leaves the dead key (no marker to check) and names `latchkey auth clear <service>` |
 | `authsome`, `onecli` | — | detect only | yes | `keygal sinks` explains how they get keys (authsome: `.env` + `authsome onboard`; OneCLI: its dashboard or `onecli vaults items add`) |
 
@@ -270,7 +280,7 @@ Precedence for the delivery set: `--to` > project (site, then default) > global 
 
 - Secrets travel as `Secret` (redacted repr/str/format; refuses copy/serialisation). `.reveal()` only where the value goes to stdin, a request body or a 0600 temp file.
 - `kgsinks/runner.py` is the only subprocess path for sinks (env_file uses plain `git` for ignore checks): `shell=False`, binary resolved to an absolute path at call time (or pinned with global `sinks.<name>.bin`), env built from scratch (`PATH HOME USER LOGNAME LANG LC_ALL TMPDIR` + that sink's allowlisted auth vars), stdin supplied or `/dev/null`, own session (no TTY), timeout kills the process group, output captured and redacted (raw/base64/hex/urlencoded/JSON forms). It refuses a secret in argv or env. Temp files: `~/.keygal/run/` (0700), 0600, deleted in `finally`.
-- Sinks that can only take a value in argv are refused unless global `allow_argv_secrets: true`. Only `latchkey` does (it's in the registry test's opt-in list). The runner's argv check is lifted per call only via `Sink.cli(argv_secret_ok=True)`, which requires `caps.argv_secret` and the `_allow_argv` flag that `Flow.sink` sets solely from the global config.
+- Sinks that can only take a value in argv are refused unless global `allow_argv_secrets: true`. Only `latchkey` and `netlify` do (the registry test's opt-in list). The runner's argv check is lifted per call only via `Sink.cli(argv_secret_ok=True)`, which requires `caps.argv_secret` and the `_allow_argv` flag that `Flow.sink` sets solely from the global config.
 - Every identifier is allowlist-validated at the helper/CLI boundary and again in the adapter (`kgsinks.base.validate`). Pointers from the ledger are re-parsed strictly before use.
 - The ledger holds metadata and pointers only; `Ledger.save` refuses a pointer that looks like a path.
 - Never print a key anywhere; there is no agent-facing reveal/read command. Tool output reaches the user only as a redacted one-line reason.
@@ -281,6 +291,47 @@ Precedence for the delivery set: `--to` > project (site, then default) > global 
 1. Check the tool's real flags in its official docs; set `verified_docs` (False ⇒ `experimental = True`).
 2. Subclass `Sink` in `kgsinks/<name>.py`: `caps`, `binary`, `auth_env`, `options` (with where each may be set), `status/store/read/find/delete/describe`. Secret only via stdin/body/`secret_file`. Mark items (tag/field/metadata `managed_by=keygal`, `keygal_id`) and check the marker + id before deleting.
 3. Add it to `registry.py`, an emulator to `tests/fakes/fakecli.py` (or a fake REST handler) and a `SPECS` row in `tests/test_sink_contract.py`. The registry test fails until you do.
+4. Make it a full holder (below): `detect_rules`, `list_by` + `list_held` (+ `held_secret` / `digest`), `after` + `after_command`, and tests in `tests/test_holders.py`.
+
+## Holders, where, rotate (kgsinks/holders.py, where.py, scan.py, fingerprint.py, rotate.py)
+
+Built 2026-12-05 from `docs/holders-plan.md`. Recipes say where a key comes **from**; holders say where it
+**lives**. Every sink is a holder. Holders stay reviewed Python here, never downloadable JSON.
+
+- **Holder interface** (class attributes on `Sink`): `detect_rules` (a table: `{file|dir, why, opts: {opt: (file,
+  "re"|"json"|"text", pattern)}}`, read by `holders.detect_table`, which `project.markers` also uses), `list_by`
+  (`None` | `value` | `digest` | `date` | `name`), `list_held()` (names, updated, digest; never values),
+  `held_secret(row)` (value holders; in memory only), `digest(secret)` + `digest_verified`, `after`
+  (`none|restart|redeploy|reload`) + `after_command(ptr)`, `redeploy(ptr)` (only `fly`). Custom detectors:
+  `detect_github` (repo, `environment:` and Dependabot secrets → gh-secret `env`/`app` options), `detect_misc`
+  (docker-compose `env_file`, AWS SSM/Secrets Manager references as hints).
+- **Certainty** (`holders.certainty`): `fingerprint` (read back, hash equal) > `digest` (verified schemes only:
+  Supabase = sha256(value), checked live with a known value; Fly's digest is keyed server-side and never
+  used) > `delivery` (a ledger pointer, not updated after our write + 2 min) > `name+date` (no pointer, updated
+  within 10 min of the key's creation) > `none`. Confirmed = the first three.
+- **Fingerprints:** `fingerprint` = `h1:` + HMAC-SHA256(salt, value)[:32 hex]; 32-byte salt in the Keychain
+  (service `keygal-fingerprint`, account `salt:install`, via `security -i` stdin), secret-tool on Linux, else
+  `~/.keygal/fp_salt` (0600). `record_new` writes it; `where --backfill` / `where` / `rotate` backfill rows whose
+  value is readable. Tests use the file backend (`fingerprint.DEFAULT_BACKEND = "file"` in `_kg.py`) so the fake
+  Keychain holds only sink items. Pointers now carry `name` (the key's name in that holder).
+- **`where`** (`keygal.where/2`): `where <id|label>` = pointers checked live (`verify_pointer`; `.env` pointers only
+  inside their project) + the local scan; `--repo` adds holder listings. `where --repo` = `holders.where_repo`
+  (key-like names the code needs + names each detected holder has → ledger key + certainty, or `key_id: null`
+  "unknown copy"). The scanner (`scan.py`) reads a fixed list of places (repo files, git history via `git log -S<hint
+  head>` capped at 200 commits/64 MB/60 s, shell history, rc/dotfiles, `~/.config` depth 3, global
+  `"where": {"paths", "exclude"}`), never `scan.DENY` (browser, mail, messages, photos, key stores), narrows by hint
+  and confirms by fingerprint (or sha256). It outputs path, line, var, key id; `couldn't read: grant access` for
+  PermissionError (TCC); findings for shell/git history. Paths are never stored.
+- **`rotate`** (`keygal.rotate/1`): state on the old row's `rotation` (`minting → writing → retiring → finished`,
+  or `aborted`), targets without paths. The old row is `retiring` while minting (frees its label for the new key;
+  `_reuse` only takes `active`). Mint: browser recipe via the helper (`get --new --to <recovery> --label`), or
+  `kgcf.run_get` for API-minted Cloudflare tokens (same perms, account/zone/bucket/ip). Check: recipe `check` /
+  Cloudflare verify; `False` → revoke the new key (else `orphan`, label `orphan-<id>`), old back to `active`.
+  Writes go through `Flow._deliver` (pending → `keygal sync`), per-target state for `--resume`. `--finish`:
+  only `retiring` rows past `graceUntil`, skipped while `last_used` (Cloudflare `last_used_on`; `NEVER` = checked,
+  never used) is after the rotation. Revoke: Cloudflare API, or the helper (which now accepts `retiring`/`orphan`;
+  an older running helper gets a one-call status flip). The old key's places that the new key took are kept by
+  `_superseded`. Never rotates `keygal-token-creator` or derived (S3) rows.
 
 ## How to build
 

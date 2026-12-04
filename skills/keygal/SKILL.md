@@ -31,7 +31,11 @@ keygal list [--check] [--json] [--perm p] [--scope k=v] [--label 'glob']   # key
 keygal label <id> NEW                 # rename a key (ledger only; ask the user first)
 keygal perms <key_id|site> [--json]   # what a key may do and is limited to (as recorded)
 keygal check [<id>] [--json]          # is each key still valid? (the site's free check endpoint)
-keygal where <id> [--json]            # where copies of a key live (names, never values)
+keygal where <id|label> [--json]      # everywhere a key is: stores, deploy secrets, local files (never values)
+keygal where --repo [path] [--json]   # every key name a repo needs/has -> holder -> ledger key (certainty)
+keygal rotate <id|label> --dry-run    # plan a rotation (show the user before rotating)
+keygal rotate <id|label> [--json]     # new key everywhere the old one was; old one retires (ask first)
+keygal rotate --finish [--json]       # revoke retired keys whose grace passed and that aren't used any more
 keygal revoke <id> --yes [--dry-run]  # revoke on the website, then delete every stored copy (ask first)
 keygal recipe list                    # sites KeyGal knows
 keygal doctor                         # helper, extension, stores
@@ -110,6 +114,25 @@ KeyGal knows which Chrome profile is signed in to which site, and as which site 
   human (relay each `human.action`), 1 error. Nothing is minted if any store isn't ready.
 - Vaults deliver keys to the app, not KeyGal: start the app with the printed run command
   (`doppler run -- …`, `op run --env-file .env.tpl -- …`, or the framework's own `.env` loading).
+
+## Where a key is, and rotating it
+- `keygal where <id|label> --json` (`keygal.where/2`): `places[]` (`holder`, `name`, `where`, `certainty`:
+  `fingerprint` | `digest` | `delivery` | `name+date` | `none`, `note`), `scan.hits[]` (`path`, `line`, `var`,
+  `key_id`), `scan.unreadable[]`, `scan.findings[]`. Never values. Don't open the files it names to look at the
+  key; tell the user where it is.
+- `unreadable` with `couldn't read: grant access` means macOS privacy blocked the read: say so, don't report "no
+  copies". `findings` "key in shell history" / "key in git history": relay the advice; the fix is rotating the key.
+- `keygal where --repo --json`: `names{NAME: [{holder, key_id|null, certainty}]}`; `key_id: null` is an unknown
+  copy (not a ledger key, or can't tell). `holders[]` says which holders were detected, listed or not set up.
+- Rotating creates a key on the user's account and changes deploy secrets: **ask first**, and show the
+  `--dry-run` plan. Then `keygal rotate <id> --json` (`keygal.rotate/1`): `new_key_id`, `written[]`, `failed[]`,
+  `after[]` (what makes each place pick up the new value: `restart`, or `redeploy` with the exact `command`;
+  relay those, don't run deploys yourself unless asked), `plan.unconfirmed[]` (left alone; only the user decides
+  on `--include-unconfirmed`), `plan.manual[]` (copies to update by hand).
+- Exit 0 ok; 2 needs a human (unconfirmed places, local copies, or at `--finish` the old key is still in use:
+  relay it and point at `keygal where <id>`); 3 partial (`keygal rotate --resume`); 1 error (nothing changed).
+- The old key keeps working for the grace period (default 3 days). `keygal rotate --finish` revokes it later.
+  Never rotate `keygal-token-creator`.
 
 ## Typical flow
 1. `keygal get openrouter --json` in the project folder.

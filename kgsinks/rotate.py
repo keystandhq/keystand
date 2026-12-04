@@ -30,6 +30,7 @@ from .registry import SINKS
 SCHEMA = "keygal.rotate/1"
 DEFAULT_GRACE = datetime.timedelta(days=3)
 EXIT = {"ok": 0, "needs_human": 2, "partial": 3, "error": 1}
+NEVER = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)   # last_used: "the site says never used"
 
 
 def parse_duration(s) -> datetime.timedelta:
@@ -447,8 +448,9 @@ class Rotator:
                 r = {"status": "error", "error": str(x)}
             if (r or {}).get("status") in ("ok", "partial"):
                 self._set_rot(e["id"], state="finished", finishedAt=now())
-                row.update(result="revoked", lastUsed=_iso(lu) if lu else None,
-                           usage="checked" if lu is not None else "unknown (grace period only)")
+                row.update(result="revoked", lastUsed=_iso(lu) if lu and lu != NEVER else None,
+                           usage=("checked: never used" if lu == NEVER else "checked: not used since the rotation")
+                           if lu is not None else "unknown (grace period only)")
                 if r.get("status") == "partial":
                     worst = max(worst, "partial", key=order.get)
                     row["pending"] = r.get("pending")

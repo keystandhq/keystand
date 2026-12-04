@@ -2981,7 +2981,10 @@ def rotation_last_used(fl):
         if e.get("apiMinted") != kgcf.SITE or not tid:
             return None   # the site doesn't say: grace period only
         t = kgcf.Cloudflare(fl).creator().call("GET", f"/user/tokens/{tid}", ok404=True)
-        return kgholders.ts((t or {}).get("last_used_on")) if isinstance(t, dict) else None
+        if not isinstance(t, dict):
+            return None
+        # Cloudflare answered: no last_used_on means never used (epoch = "checked, not used")
+        return kgholders.ts(t.get("last_used_on")) or kgrotate.NEVER
     return last_used
 
 
