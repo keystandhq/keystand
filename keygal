@@ -930,6 +930,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if not self._ok_caller():
+            self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 1 << 20))  # drain, so the refusal isn't a reset
             return self._send(403, {"error": "forbidden"})
         if self.path == "/ack":
             unacked.pop(self._body().get("id"), None)
