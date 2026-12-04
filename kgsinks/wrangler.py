@@ -63,5 +63,20 @@ class WranglerSink(Sink):
         sc = ptr.get("scope") or {}
         return f"Cloudflare Worker {sc.get('worker')}: {ptr['loc'].rsplit(':', 1)[-1]}"
 
+    # ---- holder ----
+    detect_rules = (
+        {"file": "wrangler.toml", "why": "wrangler.toml",
+         "opts": {"worker": ("wrangler.toml", "re", r"^\s*name\s*=\s*['\"]([^'\"]+)['\"]")}},
+        {"file": ("wrangler.jsonc", "wrangler.json"), "why": "wrangler.json",
+         "opts": {"worker": (("wrangler.jsonc", "wrangler.json"), "re", r"\"name\"\s*:\s*\"([^\"]+)\"")}},
+    )
+    list_by = "name"      # names only: no updated time, no digest
+    after = "none"
+    after_note = "each `wrangler secret put` deploys a new Worker version"
+
+    def list_held(self):
+        rows = self.cli(["secret", "list", "--format", "json"] + self.target()).json() or []
+        return [{"name": r["name"]} for r in rows if isinstance(r, dict) and isinstance(r.get("name"), str)]
+
 
 SINKS = [WranglerSink]

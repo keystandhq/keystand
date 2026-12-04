@@ -46,7 +46,8 @@ NOT_OURS = {"GITHUB_TOKEN", "GH_TOKEN", "GITLAB_TOKEN", "NPM_TOKEN", "PYPI_TOKEN
 VAULTS = ("doppler", "infisical", "op")            # one primary store, in this order of preference
 DEPLOY = ("fly", "wrangler", "vercel")
 REQUIRED = {"doppler": ("project", "config"), "infisical": ("project_id", "environment"), "fly": ("app",),
-            "wrangler": ("worker",), "vercel": ("project",), "gh-secret": ("repo",)}
+            "wrangler": ("worker",), "vercel": ("project",), "gh-secret": ("repo",), "supabase": ("project_ref",),
+            "firebase": ("project",), "railway": ("service",), "render": ("service_id",)}
 LOADS_ENV = ("next", "vite", "nuxt", "@remix-run/dev", "astro", "@sveltejs/kit", "react-scripts", "@nestjs/config",
              "dotenv")
 
@@ -201,6 +202,10 @@ def markers(root: Path, sc: dict) -> dict:
         repo = github_repo(root)
         found["gh-secret"] = {"why": "${{ secrets.* }} in .github/workflows", "opts": {"repo": repo} if repo else {},
                               **({} if repo else {"missing_why": "no github.com `origin` remote"})}
+    # holders declared as tables (supabase, firebase, railway, render, netlify, ...): kgsinks/holders.py
+    from .holders import detect_table
+    for row in detect_table(root):
+        found.setdefault(row["holder"], {"why": row["why"], "opts": row["opts"]})
     return found
 
 

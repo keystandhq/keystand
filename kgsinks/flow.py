@@ -15,6 +15,7 @@ import uuid
 from pathlib import Path
 
 from . import config as _config
+from . import fingerprint as _fp
 from . import labels as _labels
 from . import perms as _perms
 from .base import (InvalidIdent, KeyCtx, Query, Secret, SinkError, now, valid, validate)
@@ -172,6 +173,7 @@ class Flow:
             if p.get("_note"):
                 notes.append(p["_note"])
             p = self._clean(p)
+            p.setdefault("name", var)   # the name the key has in that holder (env var / secret name)
 
             def add_ptr(x_, p=p, name=name):
                 x_["pointers"] = [q for q in x_.get("pointers") or [] if not (q["sink"] == p["sink"] and q["loc"] == p["loc"])] + [p]
@@ -476,6 +478,9 @@ class Flow:
              "profile": profile if valid("account", profile or "") else None,
              "hint": key_hint(secret.reveal_str(), prefix), "sha256": sha, "createdAt": now(), "source": source,
              "v": 2, "pointers": [], "pending": [], "var": var}
+        fp = _fp.try_fingerprint(self.home, secret)   # keyed hash (kgsinks/fingerprint.py); None if no salt store
+        if fp:
+            e["fingerprint"] = fp
         if perms:
             _perms.set_on(e, perms.get("perms") or [], perms.get("scope") or {}, source=perms.get("source") or "user",
                           at=e["createdAt"])
@@ -492,6 +497,8 @@ class Flow:
                 if perms:
                     for k in ("perms", "scope", "permsSource", "permsAt"):
                         old[k] = e[k]
+                if fp and not old.get("fingerprint"):
+                    old["fingerprint"] = fp
                 e = old
                 e.setdefault("pointers", [])
                 e.setdefault("pending", [])

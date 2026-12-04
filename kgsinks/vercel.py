@@ -60,6 +60,17 @@ class VercelSink(Sink):
             raise
         return "deleted"
 
+    # ---- holder ----
+    detect_rules = ({"dir": ".vercel", "why": ".vercel/",
+                     "opts": {"project": (".vercel/project.json", "json", "projectName")}},
+                    {"file": "vercel.json", "why": "vercel.json", "opts": {"project": ("vercel.json", "json", "name")}})
+    list_by = None        # `vercel env ls` prints a table only: matching relies on KeyGal's delivery record
+    after = "redeploy"
+    after_note = "running deployments keep the old value until the next deployment"
+
+    def after_command(self, ptr=None):
+        return "vercel deploy --prod  (in the project folder; or redeploy from the dashboard)"
+
     def describe(self, ptr):
         sc = ptr.get("scope") or {}
         return f"Vercel: {sc.get('project')} ({sc.get('environment')}) {ptr['loc'].rsplit(':', 1)[-1]}"

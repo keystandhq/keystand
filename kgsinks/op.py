@@ -138,4 +138,9 @@ class OpSink(Sink):
         return f"1Password: {sc.get('vault', '?')} / {sc.get('title', ptr.get('loc'))}"
 
 
+    # ---- holder ----
+    list_by = "value"   # pointer read / find
+    after = "restart"
+    after_note = "`op run` / `op read` pick it up on the next start"
+
 SINKS = [OpSink]

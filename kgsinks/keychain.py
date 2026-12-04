@@ -109,4 +109,9 @@ class KeychainSink(Sink):
         return f"Keychain: {(ptr.get('scope') or {}).get('service', 'keygal')} / {ptr.get('loc')}"
 
 
+    # ---- holder ----
+    list_by = "value"   # pointer read / find
+    after = "none"
+    after_note = "programs read the Keychain when they need the key"
+
 SINKS = [KeychainSink]

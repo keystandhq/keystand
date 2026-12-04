@@ -340,3 +340,40 @@ class Sink:
     @staticmethod
     def matches(secret, sha256: str) -> bool:
         return secret is not None and secret.sha256() == sha256
+
+    # ---- holder interface (kgsinks/holders.py drives it; see docs/holders-plan.md) ----
+    # detect_rules: rows {"file"|"dir": str or tuple, "why": str, "opts": {opt: (file, "re"|"json"|"text", pattern)}}
+    detect_rules = ()
+    # how list_held() rows can be matched to a ledger key: None (can't list), "value" (held_secret reads
+    # the value), "digest" (row["digest"], compared with self.digest()), "date" (name + updated), "name"
+    list_by = None
+    digest_verified = False      # True only after the digest scheme was checked with a known value
+    after = "none"               # what makes a new value take effect: none | restart | redeploy | reload
+    after_note = ""
+
+    def list_held(self) -> list:
+        """[{"name", "updated"?, "digest"?}] for this holder's target. Never values."""
+        raise NotSupported("can't list what this holder holds")
+
+    def held_secret(self, row) -> Secret:
+        """The value behind a list_held() row (list_by "value" only). In memory only; never printed."""
+        raise NotSupported()
+
+    def digest(self, secret) -> str:
+        raise NotSupported()
+
+    def target_label(self) -> str:
+        """Where list_held() looks, for output: app/project/repo names only."""
+        return ", ".join(f"{k}={v}" for k, v in sorted(self.opts.items()) if not k.startswith("_") and v)
+
+    def after_command(self, ptr=None):
+        return None
+
+    def after_update(self, ptr=None) -> dict:
+        """{"kind", "command", "note", "can_redeploy"}: what makes a new value take effect. `command` is
+        printed, never run unless the user passes --redeploy and the holder implements redeploy()."""
+        return {"kind": self.after, "command": self.after_command(ptr), "note": self.after_note or None,
+                "can_redeploy": type(self).redeploy is not Sink.redeploy}
+
+    def redeploy(self, ptr=None):
+        raise NotSupported("KeyGal doesn't redeploy this holder; run the printed command")

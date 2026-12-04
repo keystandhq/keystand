@@ -87,4 +87,9 @@ class SecretToolSink(Sink):
         return f"Secret Service: keygal {ptr.get('loc')}"
 
 
+    # ---- holder ----
+    list_by = "value"   # pointer read / find
+    after = "none"
+    after_note = "programs read the keyring when they need the key"
+
 SINKS = [SecretToolSink]

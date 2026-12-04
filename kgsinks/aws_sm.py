@@ -146,4 +146,9 @@ class AwsSmSink(Sink):
         return f"AWS Secrets Manager: {ptr.get('loc')}"
 
 
+    # ---- holder ----
+    list_by = "value"   # pointer read / find
+    after = "restart"
+    after_note = "apps that cached the secret need a restart or redeploy"
+
 SINKS = [AwsSmSink]

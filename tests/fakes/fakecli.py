@@ -395,15 +395,16 @@ def gh():
     if ARGS[:2] == ["auth", "status"]:
         out(0, "", "github.com\n  ✓ Logged in to github.com account fake\n")
     repo = flag("--repo")
+    where = repo + "".join(f"#{n}={flag(n)}" for n in ("--env", "--app") if flag(n))   # repo-level keys unchanged
     if ARGS[:2] == ["secret", "set"]:
         assert "--body" not in ARGS and "-b" not in ARGS
-        s[f"{repo}|{ARGS[2]}"] = {"value": STDIN.decode(), "updatedAt": d.get("clock") or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+        s[f"{where}|{ARGS[2]}"] = {"value": STDIN.decode(), "updatedAt": d.get("clock") or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
         save("gh", d)
         out(0, "", f"✓ Set Actions secret {ARGS[2]} for {repo}\n")
     if ARGS[:2] == ["secret", "list"]:
-        out(0, [{"name": k.split("|", 1)[1], "updatedAt": v["updatedAt"]} for k, v in s.items() if k.startswith(repo + "|")])
+        out(0, [{"name": k.split("|", 1)[1], "updatedAt": v["updatedAt"]} for k, v in s.items() if k.startswith(where + "|")])
     if ARGS[:2] == ["secret", "delete"]:
-        k = f"{repo}|{ARGS[2]}"
+        k = f"{where}|{ARGS[2]}"
         if k not in s:
             out(1, "", "failed to delete secret: HTTP 404: Not Found\n")
         del s[k]
@@ -463,7 +464,8 @@ def fly():
         save("fly", d)
         out(0)
     if ARGS[:2] == ["secrets", "list"]:
-        out(0, [{"name": k.split("|", 1)[1], "digest": "x"} for k in d if k.startswith(app + "|")])
+        out(0, [{"name": k.split("|", 1)[1], "digest": "x", "status": "Staged",
+                 "updated_at": (load("clock").get("fly") or {}).get(k) or _now()} for k in d if k.startswith(app + "|")])
     if ARGS[:2] == ["secrets", "unset"]:
         d.pop(f"{app}|{ARGS[2]}", None)
         save("fly", d)
@@ -484,11 +486,102 @@ def latchkey():
     out(1, "", "fake latchkey: unsupported\n")
 
 
+def _now():
+    d = load("clock")
+    return d.get("now") or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def supabase():
+    import hashlib
+    import re as _re
+    d = load("supabase")
+    if ARGS[:2] == ["projects", "list"]:
+        out(0, "[]")
+    ref = flag("--project-ref")
+    s = d.setdefault(ref or "", {})
+    if ARGS[:2] == ["secrets", "set"]:
+        f = flag("--env-file")
+        assert f and "--yes" in ARGS and not [a for a in ARGS[2:] if "=" in a and not a.startswith("--")]
+        for line in open(f).read().splitlines():
+            m = _re.match(r"^([A-Z][A-Z0-9_]*)='(.*)'$", line)
+            assert m, "fake supabase: unexpected env-file line"
+            s[m.group(1)] = {"value": m.group(2), "updated_at": _now()}
+        save("supabase", d)
+        out(0, "Finished supabase secrets set.\n")
+    if ARGS[:2] == ["secrets", "list"]:
+        out(0, [{"name": k, "value": hashlib.sha256(v["value"].encode()).hexdigest(), "updated_at": v["updated_at"]}
+                for k, v in sorted(s.items())])
+    if ARGS[:2] == ["secrets", "unset"]:
+        s.pop(ARGS[2], None)
+        save("supabase", d)
+        out(0, "Finished supabase secrets unset.\n")
+    out(1, "", "fake supabase: unsupported\n")
+
+
+def firebase():
+    d = load("firebase")
+    if ARGS[:1] == ["login:list"]:
+        out(0, {"status": "success", "result": [{"user": {"email": "user@example.com"}}]})
+    k = f"{flag('--project')}|{ARGS[1] if len(ARGS) > 1 else ''}"
+    if ARGS[0] == "functions:secrets:set":
+        assert flag("--data-file") == "-"
+        d[k] = {"value": STDIN.decode(), "updated": _now()}
+        save("firebase", d)
+        out(0, "", f"+ Created a new secret version\n")
+    if ARGS[0] == "functions:secrets:access":
+        if k not in d:
+            out(1, "", f"Error: Secret {ARGS[1]} not found in project.\n")
+        out(0, d[k]["value"] + "\n")
+    if ARGS[0] == "functions:secrets:destroy":
+        assert "--force" in ARGS
+        d.pop(k, None)
+        save("firebase", d)
+        out(0)
+    out(1, "", "fake firebase: unsupported\n")
+
+
+def railway():
+    d = load("railway")
+    if ARGS[:1] == ["whoami"]:
+        out(0, "Logged in as user@example.com\n")
+    svc = flag("--service")
+    s = d.setdefault(f"{svc}|{flag('--environment') or ''}", {})
+    if ARGS[:2] == ["variable", "set"]:
+        assert "--stdin" in ARGS and "--skip-deploys" in ARGS
+        s[ARGS[2]] = STDIN.decode()
+        save("railway", d)
+        out(0)
+    if ARGS[:2] == ["variable", "list"]:
+        out(0, s)
+    if ARGS[:2] == ["variable", "delete"]:
+        s.pop(ARGS[2], None)
+        save("railway", d)
+        out(0)
+    out(1, "", "fake railway: unsupported\n")
+
+
+def netlify():
+    d = load("netlify")
+    if ARGS[:1] == ["status"]:
+        out(0, "Current Netlify User\nEmail: user@example.com\n")
+    if ARGS[:1] == ["env:set"]:
+        d[ARGS[1]] = ARGS[2]
+        save("netlify", d)
+        out(0)
+    if ARGS[:1] == ["env:list"]:
+        out(0, d)
+    if ARGS[:1] == ["env:unset"]:
+        d.pop(ARGS[1], None)
+        save("netlify", d)
+        out(0)
+    out(1, "", "fake netlify: unsupported\n")
+
+
 def simple():
     out(0, "fake 1.0\n")
 
 
-EMU = {"security": security, "secret-tool": secret_tool, "op": op, "bw": bw, "pass": pass_, "doppler": doppler,
+EMU = {"supabase": supabase, "firebase": firebase, "railway": railway, "netlify": netlify,"security": security, "secret-tool": secret_tool, "op": op, "bw": bw, "pass": pass_, "doppler": doppler,
        "aws": aws, "gcloud": gcloud, "az": az, "gh": gh, "vercel": vercel, "wrangler": wrangler, "fly": fly,
        "flyctl": fly, "authsome": simple, "onecli": simple, "latchkey": latchkey}
 

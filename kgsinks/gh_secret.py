@@ -28,7 +28,9 @@ class GhSecretSink(Sink):
     auth_env = ("GH_TOKEN", "GH_HOST", "GH_CONFIG_DIR")
     verified_docs = True
     docs = "https://cli.github.com/manual/gh_secret_set"
-    options = {"repo": ("repo", {"global", "project", "inline"}), "env": ("envname", {"global", "project", "inline"})}
+    options = {"repo": ("repo", {"global", "project", "inline"}), "env": ("envname", {"global", "project", "inline"}),
+               "app": ("envname", {"global", "project", "inline"})}   # actions (default) | dependabot | codespaces
+    APPS = ("actions", "dependabot", "codespaces")
     install_hint = "brew install gh"
     login_hint = "run `gh auth login`"
 
@@ -37,7 +39,24 @@ class GhSecretSink(Sink):
         if not repo:
             raise SinkError("gh-secret: set the repo (--to gh-secret:repo=owner/name or .keygal.json sink_options)",
                             kind="invalid")
-        return ["--repo", repo] + (["--env", self.opt("env")] if self.opt("env") else [])
+        return self._args(repo, self.opt("env"), self.opt("app"))
+
+    def _args(self, repo, env=None, app=None):
+        if app and app not in self.APPS:
+            raise SinkError("gh-secret: app must be actions, dependabot or codespaces", kind="invalid")
+        if env and app and app != "actions":
+            raise SinkError("gh-secret: environment secrets are Actions secrets only", kind="invalid")
+        return (["--repo", validate("repo", repo)] + (["--env", validate("envname", env)] if env else [])
+                + (["--app", app] if app and app != "actions" else []))
+
+    @staticmethod
+    def _scope_of(t):
+        sc = {"repo": t[1]}
+        if "--env" in t:
+            sc["env"] = t[t.index("--env") + 1]
+        if "--app" in t:
+            sc["app"] = t[t.index("--app") + 1]
+        return sc
 
     def status(self):
         if not self.which():
@@ -53,12 +72,14 @@ class GhSecretSink(Sink):
             raise SinkError("gh-secret: names can't start with GITHUB_", kind="invalid")
         t = self.target()
         self.cli(["secret", "set", ctx.var] + t, stdin=secret, secrets=(secret,))
-        return pointer(self.name, f"gh:{t[1]}:{ctx.var}", {"repo": t[1], **({"env": t[3]} if len(t) > 2 else {})})
+        sc = self._scope_of(t)
+        where = "".join(f"{k}={sc[k]}:" for k in ("env", "app") if k in sc)
+        return pointer(self.name, f"gh:{t[1]}:{where}{ctx.var}", sc)
 
     def _parse(self, ptr):
         self.check_pointer(ptr)
         sc = ptr.get("scope") or {}
-        t = ["--repo", validate("repo", sc.get("repo"))] + (["--env", validate("envname", sc["env"])] if sc.get("env") else [])
+        t = self._args(sc.get("repo"), sc.get("env"), sc.get("app"))
         return t, validate("var", ptr["loc"].rsplit(":", 1)[-1])
 
     def delete(self, ptr, ctx):
@@ -75,7 +96,19 @@ class GhSecretSink(Sink):
 
     def describe(self, ptr):
         sc = ptr.get("scope") or {}
-        return f"GitHub secret: {sc.get('repo')} {ptr['loc'].rsplit(':', 1)[-1]}" + (f" (env {sc['env']})" if sc.get("env") else "")
+        return f"GitHub secret: {sc.get('repo')} {ptr['loc'].rsplit(':', 1)[-1]}" + (f" (env {sc['env']})" if sc.get("env") else "") \
+            + (f" ({sc['app']})" if sc.get("app") else "")
+
+    # ---- holder ----
+    # detection is custom (kgsinks/holders.py detect_github: workflows, environments, dependabot.yml)
+    list_by = "date"
+    after = "none"
+    after_note = "the next workflow run reads the new value"
+
+    def list_held(self):
+        rows = self.cli(["secret", "list", "--json", "name,updatedAt"] + self.target()).json() or []
+        return [{"name": r["name"], "updated": r.get("updatedAt")} for r in rows
+                if isinstance(r, dict) and isinstance(r.get("name"), str)]
 
 
 SINKS = [GhSecretSink]

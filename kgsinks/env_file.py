@@ -201,6 +201,40 @@ class EnvSink(Sink):
         _write_atomic(f, keep)
         return "deleted"
 
+    # ---- holder ----
+    list_by = "value"
+    after = "restart"
+    after_note = "processes that already loaded the .env keep the old value until restarted"
+
+    def list_held(self):
+        """Names in the project's .env files (opts: _root = project root, live only). Values stay in memory."""
+        root = self.opts.get("_root")
+        if not root:
+            raise SinkError("env: no project folder", kind="unreachable")
+        root = Path(root)
+        out = []
+        for f in sorted(set(root.glob(".env*")) | set(root.glob("*.env"))):
+            if not f.is_file() or f.is_symlink() or not ENV_NAME.match(f.name) or f.name.endswith(
+                    (".example", ".sample", ".template", ".tpl")):
+                continue
+            try:
+                lines = _read_lines(f)
+            except OSError:
+                continue
+            for l in lines:
+                m = re.match(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=", l)
+                if m:
+                    out.append({"name": m.group(1), "file": f.name})
+        return out
+
+    def held_secret(self, row):
+        f = Path(self.opts["_root"]) / validate("file", row["file"]) if row.get("file", "").startswith(".env") \
+            else Path(self.opts["_root"]) / row["file"]
+        for l in reversed(_read_lines(f)):
+            if _line_re(row["name"]).match(l):
+                return Secret(_value_of(l) or "")
+        raise SinkError("env: name not in the file", kind="not_found")
+
     def describe(self, ptr):
         sc = ptr.get("scope") or {}
         return f".env: {self._var(ptr)} in project {sc.get('project')}" + (f" ({sc['file']})" if sc.get("file") else "")

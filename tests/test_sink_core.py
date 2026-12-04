@@ -146,7 +146,8 @@ class RunnerTest(unittest.TestCase):
         for f in list((ROOT / "kgsinks").glob("*.py")) + [ROOT / "keygal"]:
             self.assertNotRegex(f.read_text(), r"shell\s*=\s*True", f.name)
         users = [f.name for f in (ROOT / "kgsinks").glob("*.py") if re.search(r"subprocess\.(run|Popen|call|check_)", f.read_text())]
-        self.assertEqual(sorted(users), ["env_file.py", "runner.py"])   # env_file: git only, no secrets
+        # env_file and scan (keygal where): git only, argv lists, no secrets
+        self.assertEqual(sorted(users), ["env_file.py", "runner.py", "scan.py"])
 
 
 class KeychainCommandTest(unittest.TestCase):

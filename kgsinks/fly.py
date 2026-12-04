@@ -61,5 +61,37 @@ class FlySink(Sink):
     def describe(self, ptr):
         return f"Fly.io app {(ptr.get('scope') or {}).get('app')}: {ptr['loc'].rsplit(':', 1)[-1]}"
 
+    # ---- holder ----
+    # DIGEST in `fly secrets list` is computed server-side with a key (Fly staff, community.fly.io/t/1049;
+    # flyctl passes fly-go AppSecret.Digest through): it can't be recomputed from a value, so matching is by
+    # name + updated time and KeyGal's own delivery record, never by digest.
+    detect_rules = ({"file": "fly.toml", "why": "fly.toml",
+                     "opts": {"app": ("fly.toml", "re", r"^\s*app\s*=\s*['\"]([^'\"]+)['\"]")}},)
+    list_by = "date"
+    after = "redeploy"
+    after_note = "secrets are staged; machines get them on the next deploy"
+
+    def list_held(self):
+        app = self.target()[1]
+        rows = self.cli(["secrets", "list", "--json", "-a", app]).json() or []
+        out = []
+        for r in rows if isinstance(rows, list) else []:
+            if not isinstance(r, dict):
+                continue
+            name = r.get("name") or r.get("Name")
+            if isinstance(name, str):
+                out.append({"name": name, "updated": r.get("updated_at") or r.get("UpdatedAt") or r.get("created_at")
+                            or r.get("CreatedAt"), "status": r.get("status")})
+        return out
+
+    def after_command(self, ptr=None):
+        app = ((ptr or {}).get("scope") or {}).get("app") or self.opt("app")
+        return f"fly secrets deploy -a {validate('name', app)}" if app else "fly secrets deploy -a <app>"
+
+    def redeploy(self, ptr=None):
+        app = ((ptr or {}).get("scope") or {}).get("app") or self.opt("app")
+        self.cli(["secrets", "deploy", "-a", validate("name", app)], timeout=600)
+        return "deployed"
+
 
 SINKS = [FlySink]

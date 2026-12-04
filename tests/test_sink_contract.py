@@ -62,7 +62,7 @@ class FakeRest:
                     self.wfile.write(raw)
                 except (BrokenPipeError, ConnectionResetError):
                     pass
-            do_GET = do_POST = do_DELETE = do_PATCH = _do
+            do_GET = do_POST = do_DELETE = do_PATCH = do_PUT = _do
 
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), H)
         self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
@@ -135,6 +135,29 @@ def infisical_handler(srv, method, path, body, headers):
     return 200, {"secret": {"secretKey": name, "secretValue": s["secretValue"], "secretMetadata": s["secretMetadata"]}}
 
 
+def render_handler(srv, method, path, body, headers):
+    if headers.get("Authorization") != "Bearer tok":
+        return 401, {"message": "unauthorized"}
+    u = urllib.parse.urlsplit(path)
+    if u.path == "/v1/owners":
+        return 200, [{"owner": {"id": "own-1"}}]
+    parts = u.path.split("/")   # ['', 'v1', 'services', id, 'env-vars', key?]
+    if len(parts) < 5 or parts[2] != "services" or parts[4] != "env-vars":
+        return 404, None
+    if len(parts) == 5:
+        return 200, [{"envVar": {"key": k, "value": v}, "cursor": k} for k, v in srv.store.items()]
+    key = urllib.parse.unquote(parts[5])
+    if method == "PUT":
+        srv.store[key] = json.loads(body)["value"]
+        return 200, {"key": key, "value": srv.store[key]}
+    if method == "DELETE":
+        if key not in srv.store:
+            return 404, None
+        srv.store.pop(key)
+        return 204, None
+    return 404, None
+
+
 # ---------------- per-sink setup ----------------
 def count(tool, home):
     d = Fakes.store(tool)
@@ -148,6 +171,8 @@ def count(tool, home):
         return len([x for x in d.get("secrets", {}).values() if not x.get("DeletedDate")])
     if tool in ("gcloud", "az", "gh"):
         return len(d.get("secrets", {}))
+    if tool in ("supabase", "railway"):
+        return sum(len(v) for v in d.values())
     return len(d)
 
 
@@ -166,6 +191,10 @@ SPECS = {
     "vercel": ({"project": "app"}, {}, "vercel", "stdin"),
     "wrangler": ({"worker": "w"}, {}, "wrangler", "stdin"),
     "fly": ({"app": "app"}, {}, "fly", "stdin"),
+    "supabase": ({"project_ref": "abcdefghijklmnopqrst"}, {}, "supabase", "file"),
+    "firebase": ({"project": "proj"}, {}, "firebase", "stdin"),
+    "railway": ({"service": "web"}, {}, "railway", "stdin"),
+    "render": ({"service_id": "srv-1"}, {"RENDER_API_KEY": "tok"}, None, "body"),
     "vault": ({}, {"VAULT_TOKEN": "tok"}, None, "body"),
     "infisical": ({"project_id": "proj-1", "environment": "dev"}, {"INFISICAL_TOKEN": "tok"}, None, "body"),
     "env": ({}, {}, None, "file"),
@@ -190,6 +219,9 @@ class ContractBase:
         if self.name == "infisical":
             self.rest = FakeRest(infisical_handler)
             self.opts["domain"] = self.rest.url
+        if self.name == "render":
+            self.rest = FakeRest(render_handler)
+            self.opts["api"] = self.rest.url
         if self.name == "pass":
             (Path(self.home) / "pass").mkdir()
             (Path(self.home) / "pass" / ".gpg-id").write_text("fake\n")
@@ -392,7 +424,7 @@ for _n in SPECS:
     _make(_n)
 
 
-ARGV_OPT_IN = {"latchkey"}
+ARGV_OPT_IN = {"latchkey", "netlify"}
 
 
 class RegistryTest(unittest.TestCase):
