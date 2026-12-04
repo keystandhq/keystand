@@ -140,8 +140,10 @@ def count(tool, home):
     d = Fakes.store(tool)
     if tool == "pass":
         return len(list((Path(home) / "pass").rglob("*.gpg")))
-    if tool in ("security", "secret-tool", "op", "bw"):
-        return len(d.get("items", {}))
+    if tool in ("security", "secret-tool", "op", "bw"):   # bw: trashed items carry deletedDate
+        items = d.get("items", {})
+        items = items.values() if isinstance(items, dict) else items
+        return len([x for x in items if not (isinstance(x, dict) and x.get("deletedDate"))])
     if tool == "aws":
         return len([x for x in d.get("secrets", {}).values() if not x.get("DeletedDate")])
     if tool in ("gcloud", "az", "gh"):
@@ -432,6 +434,36 @@ class EnvValueTest(unittest.TestCase):
             with self.assertRaises(SinkError):
                 s.store(c, Secret("v12345"))
 
+
+
+class LiveFindingsTest(unittest.TestCase):
+    """Regressions for mismatches found by the live runs (docs/research/sinks-live-results.md)."""
+
+    def setUp(self):
+        self.home = fresh_home()
+        Fakes.reset()
+
+    def test_bw_trashed_item_is_gone(self):
+        s = kgsinks.make("bw", {}, env={"BW_SESSION": "sess"}, home=self.home)
+        ctx = ctx_for()
+        p = s.store(ctx, Secret(VALUE))
+        self.assertEqual(s.delete(p, ctx), "deleted")          # default: moves to the trash
+        with self.assertRaises(SinkError) as c:
+            s.read(p, ctx)                                     # `bw get item` still returns it
+        self.assertEqual(c.exception.kind, "not_found")
+        self.assertEqual(s.delete(p, ctx), "absent")
+        self.assertEqual(s.find(Query("example")), [])
+
+    def test_aws_endpoint_global_only_and_checked(self):
+        from kgsinks.config import Config, ConfigError
+        s = kgsinks.make("aws-sm", {"endpoint": "http://127.0.0.1:4566", "region": "us-east-1"}, home=self.home)
+        self.assertEqual(s.common()[2:4], ["--endpoint-url", "http://127.0.0.1:4566"])
+        for bad in ("http://example.com", "ftp://127.0.0.1", "https://user:pw@example.com"):
+            with self.assertRaises(ConfigError):
+                Config(self.home, data={"version": 1, "install_salt": "x" * 32, "sinks": {"aws-sm": {"endpoint": bad}}})
+        with self.assertRaises(SinkError):
+            kgsinks.make("aws-sm", {"endpoint": "http://example.com"}, home=self.home).common()
+        self.assertEqual(kgsinks.registry.SINKS["aws-sm"].options["endpoint"][1], {"global"})
 
 if __name__ == "__main__":
     unittest.main()

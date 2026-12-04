@@ -206,7 +206,8 @@ def bw():
         out(0, {"id": fid, "name": f["name"]})
     if ARGS[:2] == ["list", "items"]:
         s, fid = flag("--search") or "", flag("--folderid")
-        out(0, [it for it in items.values() if s in it["name"] and (not fid or it.get("folderId") == fid)])
+        out(0, [it for it in items.values() if s in it["name"] and (not fid or it.get("folderId") == fid)
+                and not it.get("deletedDate")])   # real bw lists the trash only with --trash
     if ARGS[:2] == ["create", "item"]:
         it = json.loads(base64.b64decode(STDIN))
         it["id"] = str(uuid.uuid4())
@@ -217,7 +218,10 @@ def bw():
         if ARGS[2] not in items:
             out(1, "", "Not found.\n")
         if ARGS[0] == "delete":
-            del items[ARGS[2]]
+            if "--permanent" in ARGS:
+                del items[ARGS[2]]
+            else:                 # real bw (2026.11): moves to the trash; `get item` still returns it
+                items[ARGS[2]]["deletedDate"] = "2026-12-04T00:00:00.000Z"
             save("bw", d)
             out(0)
         out(0, items[ARGS[2]])

@@ -22,7 +22,7 @@ class BwSink(Sink):
     title = "Bitwarden"
     caps = Caps(read=True, find=True, delete=True)
     binary = "bw"
-    auth_env = ("BW_SESSION", "BITWARDENCLI_APPDATA_DIR")
+    auth_env = ("BW_SESSION", "BITWARDENCLI_APPDATA_DIR", "NODE_EXTRA_CA_CERTS")   # CA: self-hosted servers on a private CA
     verified_docs = True
     docs = "https://bitwarden.com/help/cli/"
     options = {"folder": ("vault", {"global", "project", "inline"}), "permanent": ("bool", {"global"})}
@@ -93,7 +93,10 @@ class BwSink(Sink):
         return pointer(self.name, validate("opaque", out["id"]), {"folder": self.folder_name(), "name": name})
 
     def _get(self, iid):
-        return self.cli(["get", "item", validate("opaque", iid), "--nointeraction"]).json() or {}
+        it = self.cli(["get", "item", validate("opaque", iid), "--nointeraction"]).json() or {}
+        if it.get("deletedDate"):     # `bw get item` still returns items in the trash (seen live, bw 2026.11)
+            raise SinkError("bw: item is in the trash", kind="not_found")
+        return it
 
     def read(self, ptr, ctx=None):
         self.check_pointer(ptr)
