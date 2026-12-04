@@ -1,0 +1,146 @@
+"""Infisical over its REST API v4 (the CLI can only take a value from argv or a file path).
+
+Verified against https://infisical.com/docs/api-reference/endpoints/secrets/{create,read,list,update,delete}
+(2026-12-04):
+  POST   /api/v4/secrets/{name}  {projectId, environment, secretPath, secretValue, secretComment, secretMetadata}
+  PATCH  /api/v4/secrets/{name}  (same body; update)
+  GET    /api/v4/secrets/{name}?projectId&environment&secretPath&viewSecretValue=true -> secret.secretValue
+  GET    /api/v4/secrets?projectId&environment&secretPath&viewSecretValue=false&metadataFilter=key=K,value=V
+  DELETE /api/v4/secrets/{name}  (JSON body: projectId, environment, secretPath, type)
+Auth: Authorization: Bearer $INFISICAL_TOKEN. The secret is named after the env var (what
+`infisical run` injects); secretMetadata carries managed_by / keygal_id / keygal_site.
+"""
+import json
+import urllib.parse
+
+from .base import Caps, FIELD_ID, FIELD_SITE, MARKER, Secret, Sink, SinkError, SinkStatus, pointer, validate
+from .vault import check_addr, http_json
+
+
+class InfisicalSink(Sink):
+    name = "infisical"
+    title = "Infisical"
+    caps = Caps(read=True, find=True, delete=True)
+    auth_env = ("INFISICAL_TOKEN", "INFISICAL_UNIVERSAL_AUTH_ACCESS_TOKEN")
+    verified_docs = True
+    docs = "https://infisical.com/docs/api-reference/endpoints/secrets/create"
+    options = {"domain": ("url", {"global"}), "project_id": ("opaque", {"global", "project", "inline"}),
+               "environment": ("name", {"global", "project", "inline"}), "path": ("item", {"global", "project"})}
+    install_hint = "set sinks.infisical.project_id/environment and INFISICAL_TOKEN (machine identity)"
+    login_hint = "export INFISICAL_TOKEN (a machine-identity access token) and list it in sinks.infisical.forward_env"
+
+    def __init__(self, opts=None, *, env=None, runner=None, home=None, http=None):
+        super().__init__(opts, env=env, runner=runner, home=home)
+        self.http = http or http_json
+
+    def base(self):
+        try:
+            return check_addr(self.opts.get("domain") or "https://us.infisical.com")
+        except ValueError as e:
+            raise SinkError(f"infisical: {e}", kind="invalid")
+
+    def token(self):
+        return self.env.get("INFISICAL_TOKEN") or self.env.get("INFISICAL_UNIVERSAL_AUTH_ACCESS_TOKEN")
+
+    def scope(self):
+        pid, env = self.opt("project_id"), self.opt("environment")
+        if not pid or not env:
+            raise SinkError("infisical: set sinks.infisical.project_id and .environment", kind="invalid")
+        return {"projectId": pid, "environment": env, "secretPath": "/" + (self.opt("path") or "").strip("/")}
+
+    def _call(self, method, path, body=None, query=None, secrets=()):
+        if not self.token():
+            raise SinkError("infisical: no token", kind="not_ready", fix=self.login_hint)
+        url = f"{self.base()}{path}" + (("?" + urllib.parse.urlencode(query)) if query else "")
+        code, d = self.http(method, url, {"Authorization": f"Bearer {self.token()}"}, body,
+                            secrets=tuple(secrets) + (Secret(self.token()),))
+        if code == 404:
+            raise SinkError("infisical: not found", kind="not_found")
+        if code in (401, 403):
+            raise SinkError("infisical: permission denied", kind="denied", fix=self.login_hint)
+        if code >= 300:
+            raise SinkError(f"infisical: HTTP {code}", kind="conflict" if code in (400, 409, 422) else "error")
+        return d or {}
+
+    def status(self):
+        if not self.token():
+            return SinkStatus(True, False, "no token", self.login_hint)
+        try:
+            self._call("GET", "/api/v4/secrets", query={**self.scope(), "viewSecretValue": "false"})
+        except SinkError as e:
+            return SinkStatus(True, False, str(e), e.fix or self.login_hint)
+        return SinkStatus(True, True, f"token ok; {self.opt('environment')}")
+
+    def store(self, ctx, secret):
+        sc = self.scope()
+        meta = [{"key": "managed_by", "value": MARKER}, {"key": FIELD_ID, "value": ctx.key_id},
+                {"key": FIELD_SITE, "value": ctx.site}]
+        body = json.dumps({**sc, "secretValue": secret.reveal_str(), "secretComment": "Managed by KeyGal",
+                           "secretMetadata": meta, "type": "shared"}).encode()
+        try:
+            d = self._call("POST", f"/api/v4/secrets/{ctx.var}", body, secrets=(secret,))
+        except SinkError as e:
+            if e.kind != "conflict":
+                raise
+            d = self._call("PATCH", f"/api/v4/secrets/{ctx.var}", body, secrets=(secret,))
+        if "approval" in d and "secret" not in d:
+            raise SinkError("infisical: the change needs approval in Infisical first", kind="conflict")
+        return pointer(self.name, f"infisical:{sc['projectId']}/{sc['environment']}/{ctx.var}",
+                       {"project_id": sc["projectId"], "environment": sc["environment"], "path": sc["secretPath"]})
+
+    def _parse(self, ptr):
+        self.check_pointer(ptr)
+        sc = ptr.get("scope") or {}
+        q = {"projectId": validate("opaque", sc.get("project_id")), "environment": validate("name", sc.get("environment")),
+             "secretPath": sc.get("path") or "/"}
+        if q["secretPath"] != "/":
+            validate("item", q["secretPath"].strip("/"))
+        return q, validate("var", ptr["loc"].rsplit("/", 1)[-1])
+
+    def _get(self, ptr):
+        q, var = self._parse(ptr)
+        return (self._call("GET", f"/api/v4/secrets/{var}", query={**q, "viewSecretValue": "true"}).get("secret") or {})
+
+    def read(self, ptr, ctx=None):
+        v = self._get(ptr).get("secretValue")
+        if not v:
+            raise SinkError("infisical: no value", kind="not_found")
+        return Secret(v)
+
+    @staticmethod
+    def _meta(s):
+        return {m.get("key"): m.get("value") for m in s.get("secretMetadata") or [] if isinstance(m, dict)}
+
+    def find(self, q):
+        sc = self.scope()
+        d = self._call("GET", "/api/v4/secrets", query={**sc, "viewSecretValue": "false",
+                                                         "metadataFilter": f"key={FIELD_SITE},value={q.site}"})
+        out = []
+        for s in d.get("secrets") or []:
+            m = self._meta(s)
+            if m.get("managed_by") == MARKER and m.get(FIELD_SITE) == q.site and s.get("secretKey"):
+                out.append(pointer(self.name, f"infisical:{sc['projectId']}/{sc['environment']}/{validate('var', s['secretKey'])}",
+                                   {"project_id": sc["projectId"], "environment": sc["environment"],
+                                    "path": sc["secretPath"]}, key_id=m.get(FIELD_ID)))
+        return out
+
+    def delete(self, ptr, ctx):
+        q, var = self._parse(ptr)
+        try:
+            s = self._get(ptr)
+        except SinkError as e:
+            if e.kind == "not_found":
+                return "absent"
+            raise
+        m = self._meta(s)
+        if m.get("managed_by") != MARKER or m.get(FIELD_ID) != ctx.key_id:
+            return "absent"   # the name now holds something else; not ours to delete
+        self._call("DELETE", f"/api/v4/secrets/{var}", {**q, "type": "shared"})
+        return "deleted"
+
+    def describe(self, ptr):
+        sc = ptr.get("scope") or {}
+        return f"Infisical: {sc.get('environment')} {ptr['loc'].rsplit('/', 1)[-1]}"
+
+
+SINKS = [InfisicalSink]

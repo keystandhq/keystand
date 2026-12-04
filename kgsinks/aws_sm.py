@@ -1,0 +1,126 @@
+"""AWS Secrets Manager via the `aws` CLI v2.
+
+Verified against https://docs.aws.amazon.com/cli/latest/reference/secretsmanager/ (create-secret,
+put-secret-value, get-secret-value, describe-secret, list-secrets, delete-secret) and
+cli-usage-parameters-file (2026-12-04). The value goes in a 0600 temp file (`--secret-string
+file://...`), deleted right after; never argv. Name keygal/<site>/<id>, tags managed_by/keygal_id/
+keygal_site. Revoke schedules deletion with a recovery window (sinks.aws-sm.recovery_window_days,
+default 7; 0 = delete without recovery).
+"""
+from .base import (Caps, FIELD_ID, FIELD_SITE, MARKER, Secret, Sink, SinkError, SinkStatus, item_name,
+                   parse_item_name, pointer, validate)
+from .runner import secret_file
+
+
+class AwsSmSink(Sink):
+    name = "aws-sm"
+    title = "AWS Secrets Manager"
+    caps = Caps(read=True, find=True, delete=True)
+    binary = "aws"
+    auth_env = ("AWS_PROFILE", "AWS_REGION", "AWS_DEFAULT_REGION", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY",
+                "AWS_SESSION_TOKEN", "AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE")
+    verified_docs = True
+    docs = "https://docs.aws.amazon.com/cli/latest/reference/secretsmanager/create-secret.html"
+    options = {"region": ("region", {"global", "project", "inline"}), "profile": ("name", {"global"}),
+               "recovery_window_days": ("int", {"global"})}
+    install_hint = "install the AWS CLI v2 and run `aws configure` or `aws sso login`"
+    login_hint = "run `aws sso login` (or `aws configure`)"
+    timeout = 30.0
+
+    def common(self):
+        a = ["--output", "json"]
+        if self.opt("region"):
+            a += ["--region", self.opt("region")]
+        if self.opt("profile"):
+            a += ["--profile", self.opt("profile")]
+        return a
+
+    def status(self):
+        if not self.which():
+            return self.not_installed()
+        try:
+            who = self.cli(["sts", "get-caller-identity"] + self.common(), timeout=15).json() or {}
+        except SinkError as e:
+            return SinkStatus(True, False, f"no AWS credentials ({e.kind})", self.login_hint)
+        return SinkStatus(True, True, f"account {who.get('Account', '?')}")
+
+    def error_kind(self, r):
+        e = r.err.decode(errors="replace")
+        if "ResourceNotFoundException" in e:
+            return "not_found"
+        if r.rc == 253 or "ExpiredToken" in e or "Unable to locate credentials" in e or "sso" in e.lower():
+            return "not_ready"
+        if "AccessDenied" in e:
+            return "denied"
+        return super().error_kind(r)
+
+    def _describe(self, name):
+        try:
+            return self.cli(["secretsmanager", "describe-secret", "--secret-id", name] + self.common()).json() or {}
+        except SinkError as e:
+            if e.kind == "not_found":
+                return None
+            raise
+
+    @staticmethod
+    def _tags(d):
+        return {t.get("Key"): t.get("Value") for t in (d or {}).get("Tags") or []}
+
+    def store(self, ctx, secret):
+        name = item_name(ctx.site, ctx.key_id)
+        cur = self._describe(name)
+        with secret_file(secret, self.home) as f:
+            if cur and not cur.get("DeletedDate"):
+                if self._tags(cur).get(FIELD_ID) != ctx.key_id:
+                    raise SinkError("aws-sm: a secret with that name isn't KeyGal's", kind="conflict")
+                self.cli(["secretsmanager", "put-secret-value", "--secret-id", name, "--secret-string",
+                          f"file://{f}"] + self.common(), secrets=(secret,))
+            else:
+                self.cli(["secretsmanager", "create-secret", "--name", name, "--secret-string", f"file://{f}",
+                          "--description", "Managed by KeyGal", "--tags", f"Key=managed_by,Value={MARKER}",
+                          f"Key={FIELD_ID},Value={ctx.key_id}", f"Key={FIELD_SITE},Value={ctx.site}"] + self.common(),
+                         secrets=(secret,))
+        return pointer(self.name, name, {"region": self.opt("region")} if self.opt("region") else {})
+
+    def _name(self, ptr):
+        self.check_pointer(ptr)
+        if not parse_item_name(ptr["loc"]):
+            raise SinkError("aws-sm: malformed pointer", kind="invalid")
+        return ptr["loc"]
+
+    def read(self, ptr, ctx=None):
+        d = self.cli(["secretsmanager", "get-secret-value", "--secret-id", self._name(ptr)] + self.common()).json() or {}
+        if not d.get("SecretString"):
+            raise SinkError("aws-sm: no value", kind="not_found")
+        return Secret(d["SecretString"])
+
+    def find(self, q):
+        d = self.cli(["secretsmanager", "list-secrets", "--filters", f"Key=name,Values=keygal/{q.site}/",
+                      f"Key=tag-key,Values={FIELD_ID}"] + self.common()).json() or {}
+        out = []
+        for s in d.get("SecretList") or []:
+            parsed = parse_item_name(s.get("Name"))
+            if parsed and parsed[0] == q.site and self._tags(s).get("managed_by") == MARKER:
+                out.append(pointer(self.name, s["Name"], {"region": self.opt("region")} if self.opt("region") else {},
+                                   key_id=parsed[1]))
+        return out
+
+    def delete(self, ptr, ctx):
+        name = self._name(ptr)
+        cur = self._describe(name)
+        if not cur or cur.get("DeletedDate"):
+            return "absent"
+        t = self._tags(cur)
+        if t.get("managed_by") != MARKER or t.get(FIELD_ID) != ctx.key_id:
+            raise SinkError("aws-sm: secret isn't KeyGal's (tag mismatch); left alone", kind="refused")
+        days = self.opt("recovery_window_days")
+        days = 7 if days is None else days
+        extra = ["--force-delete-without-recovery"] if days == 0 else ["--recovery-window-in-days", str(max(7, min(30, days)))]
+        self.cli(["secretsmanager", "delete-secret", "--secret-id", name] + extra + self.common())
+        return "deleted"
+
+    def describe(self, ptr):
+        return f"AWS Secrets Manager: {ptr.get('loc')}"
+
+
+SINKS = [AwsSmSink]

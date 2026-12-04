@@ -1,0 +1,62 @@
+"""Cloudflare Workers secrets via `wrangler secret` (write-only).
+
+Verified against https://developers.cloudflare.com/workers/wrangler/commands/workers/ and the
+workers-sdk source (2026-12-04): `wrangler secret put KEY --name W [--env E]` reads piped stdin;
+`wrangler secret delete KEY --name W` has no --yes flag and auto-confirms when stdin isn't a TTY
+(our runner gives it /dev/null); `wrangler secret list --name W --format json`; `wrangler whoami --json`
+exits non-zero when not authenticated. Note: each put/delete deploys a new Worker version.
+"""
+from .base import Caps, Sink, SinkError, SinkStatus, pointer, validate
+
+
+class WranglerSink(Sink):
+    name = "wrangler"
+    title = "Cloudflare Workers secret"
+    caps = Caps(write_only=True, delete=True, scoped_to_project=True)
+    binary = "wrangler"
+    auth_env = ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID")
+    verified_docs = True
+    docs = "https://developers.cloudflare.com/workers/wrangler/commands/workers/"
+    options = {"worker": ("name", {"global", "project", "inline"}), "env": ("envname", {"global", "project", "inline"})}
+    install_hint = "npm i -g wrangler"
+    login_hint = "run `wrangler login` (or set CLOUDFLARE_API_TOKEN and list it in sinks.wrangler.forward_env)"
+    timeout = 60.0
+
+    def target(self, worker=None, env=None):
+        w = worker or self.opt("worker")
+        if not w:
+            raise SinkError("wrangler: set the worker (--to wrangler:worker=NAME)", kind="invalid")
+        e = env or self.opt("env")
+        return ["--name", validate("name", w)] + (["--env", validate("envname", e)] if e else [])
+
+    def status(self):
+        if not self.which():
+            return self.not_installed()
+        try:
+            self.cli(["whoami", "--json"], timeout=20)
+        except SinkError as e:
+            return SinkStatus(True, False, f"not logged in ({e.kind})", self.login_hint)
+        return SinkStatus(True, True, "logged in")
+
+    def store(self, ctx, secret):
+        t = self.target()
+        self.cli(["secret", "put", ctx.var] + t, stdin=secret, secrets=(secret,))
+        return pointer(self.name, f"wrangler:{t[1]}:{ctx.var}", {"worker": t[1], **({"env": t[3]} if len(t) > 2 else {})})
+
+    def delete(self, ptr, ctx):
+        self.check_pointer(ptr)
+        sc = ptr.get("scope") or {}
+        t = self.target(sc.get("worker"), sc.get("env"))
+        var = validate("var", ptr["loc"].rsplit(":", 1)[-1])
+        names = [s.get("name") for s in (self.cli(["secret", "list", "--format", "json"] + t).json() or [])]
+        if var not in names:
+            return "absent"
+        self.cli(["secret", "delete", var] + t)
+        return "deleted"
+
+    def describe(self, ptr):
+        sc = ptr.get("scope") or {}
+        return f"Cloudflare Worker {sc.get('worker')}: {ptr['loc'].rsplit(':', 1)[-1]}"
+
+
+SINKS = [WranglerSink]

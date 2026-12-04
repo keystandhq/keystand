@@ -6,6 +6,7 @@ the real ~/.keygal (ledger, recipes, feed cache) or the Keychain paths.
 import importlib.machinery
 import importlib.util
 import os
+import sys
 import tempfile
 from pathlib import Path
 
@@ -17,6 +18,52 @@ VECTORS = TESTS / "vectors"
 _HOME = tempfile.mkdtemp(prefix="keygal-test-home-")
 os.environ["HOME"] = _HOME
 os.environ.pop("KEYGAL_PROFILE", None)
+
+# Every CLI a sink can call is faked, first on PATH, for every test: nothing here can reach the
+# real Keychain, 1Password, gh, ... even if they're installed. See tests/fakes/fakecli.py.
+FAKE_TOOLS = ("security", "secret-tool", "op", "bw", "pass", "doppler", "aws", "gcloud", "az", "gh", "vercel",
+              "wrangler", "fly", "flyctl", "authsome", "onecli")
+FAKEBIN = Path(_HOME) / "fakebin"
+FAKESTATE = Path(_HOME) / "fakestate"
+FAKEBIN.mkdir()
+FAKESTATE.mkdir()
+for _t in FAKE_TOOLS:
+    _w = FAKEBIN / _t
+    _w.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{TESTS / "fakes" / "fakecli.py"}" "{FAKESTATE}" "{_t}" "$@"\n')
+    _w.chmod(0o755)
+os.environ["PATH"] = str(FAKEBIN) + os.pathsep + os.environ.get("PATH", "")
+for _v in [k for k in os.environ if k.startswith(("OP_", "BW_", "VAULT_", "AWS_", "DOPPLER_", "INFISICAL_",
+                                                  "GH_", "VERCEL_", "CLOUDFLARE_", "FLY_", "PASSWORD_STORE"))]:
+    os.environ.pop(_v)
+
+
+class Fakes:
+    """Control the fake CLIs: reset their stores, set a scenario, read recorded calls."""
+    state = FAKESTATE
+
+    @staticmethod
+    def reset():
+        import shutil
+        for f in FAKESTATE.iterdir():
+            shutil.rmtree(f) if f.is_dir() else f.unlink()
+
+    @staticmethod
+    def scenario(d):
+        import json
+        (FAKESTATE / "scenario.json").write_text(json.dumps(d))
+
+    @staticmethod
+    def calls(tool=None):
+        import json
+        f = FAKESTATE / "calls.jsonl"
+        rows = [json.loads(l) for l in f.read_text().splitlines()] if f.exists() else []
+        return [r for r in rows if tool is None or r["tool"] == tool]
+
+    @staticmethod
+    def store(tool):
+        import json
+        f = FAKESTATE / f"{tool}.json"
+        return json.loads(f.read_text()) if f.exists() else {}
 
 
 def load():
@@ -36,6 +83,7 @@ def fresh_home():
     for name, sub in (("HOME", ""), ("USER_RECIPES", "recipes"), ("LEDGER", "ledger.json")):
         if hasattr(kg, name):
             setattr(kg, name, home / sub if sub else home)
+    Fakes.reset()
     return home
 
 

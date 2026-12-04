@@ -1,0 +1,135 @@
+"""Bitwarden Password Manager via `bw` (needs an unlocked session: BW_SESSION).
+
+Verified against https://bitwarden.com/help/cli/ (2026-12-04): `bw status` JSON, `bw create item` and
+`bw create folder` reading base64 JSON from stdin, `bw list items --search --folderid`, `bw get item`,
+`bw delete item [--permanent]`, `--nointeraction`. KeyGal never runs `bw unlock` or sees a password.
+Items: folder "KeyGal", name keygal/<site>/<id>, login.password = key, custom fields managed_by=keygal,
+keygal_id, keygal_site.
+"""
+import base64
+import json
+
+from .base import (Caps, FIELD_ID, FIELD_SITE, MARKER, Secret, Sink, SinkError, SinkStatus, item_name,
+                   parse_item_name, pointer, validate)
+
+
+def _enc(obj) -> bytes:
+    return base64.b64encode(json.dumps(obj).encode())
+
+
+class BwSink(Sink):
+    name = "bw"
+    title = "Bitwarden"
+    caps = Caps(read=True, find=True, delete=True)
+    binary = "bw"
+    auth_env = ("BW_SESSION", "BITWARDENCLI_APPDATA_DIR")
+    verified_docs = True
+    docs = "https://bitwarden.com/help/cli/"
+    options = {"folder": ("vault", {"global", "project", "inline"}), "permanent": ("bool", {"global"})}
+    install_hint = "install the Bitwarden CLI (npm i -g @bitwarden/cli or brew install bitwarden-cli)"
+    login_hint = "run `bw unlock`, export BW_SESSION, and list BW_SESSION in sinks.bw.forward_env"
+    timeout = 30.0
+
+    def folder_name(self):
+        return self.opt("folder") or "KeyGal"
+
+    def status(self):
+        if not self.which():
+            return self.not_installed()
+        try:
+            st = (self.cli(["status", "--nointeraction"], timeout=10).json() or {}).get("status")
+        except SinkError as e:
+            return SinkStatus(True, False, str(e), self.login_hint)
+        if st == "unlocked":
+            return SinkStatus(True, True, f"unlocked; folder {self.folder_name()}")
+        if st == "locked":
+            return SinkStatus(True, False, "vault locked", self.login_hint)
+        return SinkStatus(True, False, "not logged in", "run `bw login`, then `bw unlock`")
+
+    def error_kind(self, r):
+        e = (r.err + r.out).decode(errors="replace").lower()
+        if "not found" in e:
+            return "not_found"
+        if "vault is locked" in e or "you are not logged in" in e or "master password" in e:
+            return "locked"
+        return super().error_kind(r)
+
+    def _folder_id(self, create):
+        name = self.folder_name()
+        for f in self.cli(["list", "folders", "--search", name, "--nointeraction"]).json() or []:
+            if f.get("name") == name:
+                return validate("opaque", f["id"])
+        if not create:
+            return None
+        f = self.cli(["create", "folder", "--nointeraction"], stdin=_enc({"name": name})).json() or {}
+        return validate("opaque", f["id"])
+
+    def _items(self, fid, search):
+        d = self.cli(["list", "items", "--folderid", fid, "--search", search, "--nointeraction"]).json() or []
+        return d if isinstance(d, list) else []
+
+    @staticmethod
+    def _f(item, name):
+        return next((f.get("value") for f in item.get("fields") or [] if f.get("name") == name), None)
+
+    def _ours(self, item, kid):
+        return self._f(item, "managed_by") == MARKER and self._f(item, FIELD_ID) == kid
+
+    def store(self, ctx, secret):
+        fid = self._folder_id(create=True)
+        name = item_name(ctx.site, ctx.key_id)
+        for it in self._items(fid, name):
+            if it.get("name") == name and self._ours(it, ctx.key_id) and \
+                    self.matches(Secret(((it.get("login") or {}).get("password")) or ""), ctx.sha256):
+                return pointer(self.name, validate("opaque", it["id"]), {"folder": self.folder_name(), "name": name})
+        item = {"type": 1, "name": name, "folderId": fid, "notes": "Managed by KeyGal", "favorite": False,
+                "login": {"username": None, "password": secret.reveal_str(), "uris": []},
+                "fields": [{"name": "managed_by", "value": MARKER, "type": 0},
+                           {"name": FIELD_ID, "value": ctx.key_id, "type": 0},
+                           {"name": FIELD_SITE, "value": ctx.site, "type": 0}]}
+        out = self.cli(["create", "item", "--nointeraction"], stdin=Secret(_enc(item)), secrets=(secret,)).json() or {}
+        if not out.get("id"):
+            raise SinkError("bw: created the item but got no id back")
+        return pointer(self.name, validate("opaque", out["id"]), {"folder": self.folder_name(), "name": name})
+
+    def _get(self, iid):
+        return self.cli(["get", "item", validate("opaque", iid), "--nointeraction"]).json() or {}
+
+    def read(self, ptr, ctx=None):
+        self.check_pointer(ptr)
+        pw = ((self._get(ptr["loc"]).get("login") or {}).get("password"))
+        if not pw:
+            raise SinkError("bw: item has no password", kind="not_found")
+        return Secret(pw)
+
+    def find(self, q):
+        fid = self._folder_id(create=False)
+        if not fid:
+            return []
+        out = []
+        for it in self._items(fid, f"keygal/{q.site}/"):
+            parsed = parse_item_name(it.get("name"))
+            if parsed and parsed[0] == q.site and self._ours(it, parsed[1]):
+                out.append(pointer(self.name, validate("opaque", it["id"]), {"folder": self.folder_name(),
+                                                                             "name": it["name"]}, key_id=parsed[1]))
+        return out
+
+    def delete(self, ptr, ctx):
+        self.check_pointer(ptr)
+        try:
+            it = self._get(ptr["loc"])
+        except SinkError as e:
+            if e.kind == "not_found":
+                return "absent"
+            raise
+        if not self._ours(it, ctx.key_id):
+            raise SinkError("bw: item isn't KeyGal's (marker/id mismatch); left alone", kind="refused")
+        self.cli(["delete", "item", ptr["loc"], "--nointeraction"] + (["--permanent"] if self.opt("permanent") else []))
+        return "deleted"
+
+    def describe(self, ptr):
+        sc = ptr.get("scope") or {}
+        return f"Bitwarden: {sc.get('folder', '?')} / {sc.get('name', ptr.get('loc'))}"
+
+
+SINKS = [BwSink]
