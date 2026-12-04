@@ -181,6 +181,68 @@ class LedgerCommandsTest(Base):
         self.assertEqual([p["sink"] for p in e["pointers"]], ["keychain"])
 
 
+class ValidityTest(Base):
+    """Ledger validUntil and validity (keygal check / list --check). The check endpoint is stubbed."""
+    seed = LedgerCommandsTest.seed
+
+    def setUp(self):
+        super().setUp()
+        self._check = kg.check_key
+        self.answer, self.seen = True, []
+
+        def fake(recipe, key):
+            self.seen.append(key == KEY)
+            return self.answer
+        kg.check_key = fake
+        r = json.loads((ROOT / "tests" / "fixtures" / "good" / "full.json").read_text())
+        kg.USER_RECIPES.mkdir(parents=True, exist_ok=True)
+        (kg.USER_RECIPES / "example.json").write_text(json.dumps(r))
+
+    def tearDown(self):
+        kg.check_key = self._check
+        super().tearDown()
+
+    def test_valid_until_from_recipe(self):
+        import datetime
+        d = datetime.date(2026, 12, 4)
+        self.assertEqual(kg.recipe_valid_until({"expiry": {"days": 90}}, d), "2027-03-04")
+        self.assertEqual(kg.recipe_valid_until({"steps": [{"action": "fill", "value": "{date+30}"}]}, d), "2027-01-03")
+        self.assertIsNone(kg.recipe_valid_until({"steps": [{"action": "fill", "value": "{date}"}]}, d))
+        self.assertEqual(kg.expiry_note({"validUntil": "2026-12-10"}, d), ("expires in 6d", True))
+        self.assertEqual(kg.expiry_note({"validUntil": "2026-12-01"}, d), ("EXPIRED", True))
+        self.assertEqual(kg.expiry_note({"validUntil": "2027-12-01"}, d)[1], False)
+
+    def test_check_marks_valid_then_invalid_and_never_prints_the_key(self):
+        r, _ = self.seed(to="env")
+        code, out, _ = run(kg.cmd_check, id=None, json=True)
+        self.assertEqual(code, 0)
+        self.assertNotIn(KEY, out)
+        self.assertEqual(json.loads(out)["checks"][0]["validity"], "valid")
+        self.assertEqual(self.seen, [True])   # the real key was read from the store and checked
+        self.answer = False
+        run(kg.cmd_check, id=r["key_id"][:6], json=False)
+        e = kg.load_ledger()[0]
+        self.assertEqual((e["validity"], e["status"]), ("invalid", "invalid"))
+        self.assertTrue(e["checkedAt"])
+        self.answer = None
+        code, out, _ = run(kg.cmd_check, id=None, json=True)
+        self.assertEqual(json.loads(out)["checks"][0]["validity"], "unknown")
+
+    def test_list_shows_expiry_and_check(self):
+        import datetime
+        r, _ = self.seed(to="env")
+        soon = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
+        kg.update_entry(r["key_id"], validUntil=soon)
+        code, out, _ = run(kg.cmd_ledger_list, check=True, json=False)
+        self.assertIn("[expires in 3d]", out)
+        self.assertIn("[check: valid", out)
+        self.assertIn("expiring soon", out)
+        self.assertNotIn(KEY, out)
+        code, out, _ = run(kg.cmd_ledger_list, check=False, json=True)
+        k = json.loads(out)["keys"][0]
+        self.assertEqual((k["validUntil"], k["expiringSoon"], k["validity"]), (soon, True, "valid"))
+
+
 class SubprocessCliTest(Base):
     def test_sinks_runs_from_a_checkout_on_python39_floor(self):
         r = subprocess.run([sys.executable, str(ROOT / "keygal"), "sinks", "--json"], capture_output=True, text=True,

@@ -169,6 +169,16 @@ class GetThroughHelperTest(unittest.TestCase):
         self.assertEqual(e["status"], "active")
         self.assertNotIn(key, kg.LEDGER.read_text())
 
+    def test_mint_records_valid_until_from_recipe_expiry(self):
+        import datetime
+        r = install_user_recipe()
+        r["expiry"] = {"days": 90}
+        (kg.USER_RECIPES / "example.json").write_text(json.dumps(r))
+        code, out = self.run_get("ex_" + "k9" * 20)
+        self.assertEqual(code, 200, out)
+        e = json.loads(kg.LEDGER.read_text())[0]
+        self.assertEqual(e["validUntil"], (datetime.date.today() + datetime.timedelta(days=90)).isoformat())
+
     def test_unknown_sink_in_to_is_an_error_not_a_mint(self):
         import time
         kg.workers["a@example.com"], kg.engines["a@example.com"] = time.time(), 2

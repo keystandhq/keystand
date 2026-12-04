@@ -1172,6 +1172,34 @@ def finish_by_hand(site, recipe) -> str:
             ". KeyGal checks it and stores it like any other key.")
 
 
+def recipe_valid_until(recipe, today=None):
+    """ISO date a key made by this recipe stops working, if the recipe says: `expiry.days`, else
+    the furthest `{date+N}` the recipe fills into the form. None if unknown."""
+    import datetime
+    today = today or datetime.date.today()
+    days = ((recipe or {}).get("expiry") or {}).get("days")
+    if not isinstance(days, int) or isinstance(days, bool) or days < 1:
+        ns = [int(n) for st in (recipe or {}).get("steps") or [] if isinstance(st, dict)
+              for n in DATE_PLUS_RE.findall(str(st.get("value") or ""))]
+        days = max(ns) if ns else None
+    return (today + datetime.timedelta(days=days)).isoformat() if days else None
+
+
+def expiry_note(e, today=None, soon=14):
+    """('EXPIRED' | 'expires in Nd' | '', soon?) for a ledger entry with validUntil."""
+    import datetime
+    vu = e.get("validUntil")
+    if not vu:
+        return "", False
+    try:
+        d = (datetime.date.fromisoformat(vu[:10]) - (today or datetime.date.today())).days
+    except ValueError:
+        return "", False
+    if d < 0:
+        return "EXPIRED", True
+    return f"expires in {d}d", d <= soon
+
+
 def recipe_prefix(recipe) -> str:
     return next((s.get("prefix", "") for s in (recipe or {}).get("steps", []) if s.get("action") == "readKey"), "")
 
@@ -1308,6 +1336,8 @@ class Handler(BaseHTTPRequestHandler):
                 res = flow().import_key(site, secret, var=var, prefix=recipe_prefix(recipe), source="manual")
         except (sinkconfig.ConfigError, InvalidIdent, SinkError) as x:
             return self._send(400, {"error": str(x)})
+        if res.get("key_id") and slot and recipe_valid_until(recipe):
+            update_entry(res["key_id"], validUntil=recipe_valid_until(recipe))
         where = ", ".join(d.get("to") or d.get("sink") for d in res.get("delivered") or []) or "nowhere yet"
         summary = f"saved as {res.get('key_id')} ({res.get('hint')}) -> {where}"
         if res.get("pending"):
@@ -1545,6 +1575,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(x.code, x.body)
                 except (InvalidIdent, SinkError) as x:
                     return self._send(400, {"error": str(x)})
+                if seen.get("key") and res.get("key_id") and recipe_valid_until(recipe):
+                    update_entry(res["key_id"], validUntil=recipe_valid_until(recipe))
                 if seen.get("key") and res.get("key_id"):
                     new_rows = [x for x in (seen.get("newRows") or []) if mask_fits(x["display"], seen["key"])]
                     if seen.get("sawBefore") and len(new_rows) == 1:
@@ -1961,16 +1993,83 @@ def cmd_where(a) -> int:
     return 0
 
 
+def check_entries(entries, only=None, fl=None, check=None) -> list:
+    """Validity of each key via its recipe's free `check` endpoint. Reads the key from the user's own
+    stores (never prints it) and records validity valid|invalid|unknown + checkedAt in the ledger."""
+    import datetime
+    fl = fl or flow()
+    check = check or check_key
+    out = []
+    for e in entries:
+        if only and not e.get("id", "").startswith(only):
+            continue
+        if e.get("status") not in ("active", "invalid"):
+            continue
+        recipe = resolve_recipe(e["site"])[0] if SITE_RE.match(e.get("site") or "") else None
+        secret, why = None, None
+        try:
+            secret = fl.read_key(e["id"])
+        except (SinkError, InvalidIdent) as x:
+            why = str(x)
+        if secret is None:
+            ok, why = None, why or "no readable copy (keygal where)"
+        elif not (recipe or {}).get("check"):
+            ok, why = None, "the recipe has no check endpoint"
+        else:
+            ok = check(recipe, secret.reveal_str())
+            why = None if ok is not None else "the check endpoint didn't give a clear answer"
+        state = {True: "valid", False: "invalid", None: "unknown"}[ok]
+        at = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+        fields = {"validity": state, "checkedAt": at}
+        if ok is False:
+            fields["status"] = "invalid"
+        elif ok is True and e.get("status") == "invalid":
+            fields["status"] = "active"
+        update_entry(e["id"], **fields)
+        out.append({"key_id": e["id"], "site": e["site"], "validity": state, "checkedAt": at,
+                    "validUntil": e.get("validUntil"), **({"why": why} if why else {})})
+    return out
+
+
+def cmd_check(a) -> int:
+    rows = check_entries(load_ledger(), only=getattr(a, "id", None))
+    if getattr(a, "json", False):
+        print(json.dumps({"schema": "keygal.check/1", "checks": rows}, indent=2))
+        return 0
+    if not rows:
+        print("keygal: no active keys to check")
+    for r in rows:
+        print(f"{r['key_id']}  {r['site']:<10} {r['validity']:<8}" + (f"  ({r['why']})" if r.get("why") else ""))
+    return 0
+
+
 def cmd_ledger_list(a) -> int:
+    if getattr(a, "check", False):
+        check_entries(load_ledger())
     entries = load_ledger()
+    if getattr(a, "json", False):
+        print(json.dumps({"schema": "keygal.list/1", "keys": [
+            {k: e.get(k) for k in ("id", "site", "status", "hint", "label", "account", "createdAt", "validUntil",
+                                   "validity", "checkedAt")} | {"sinks": [p["sink"] for p in e.get("pointers") or []],
+                                                               "expiringSoon": expiry_note(e)[1] and e.get("status") == "active"}
+            for e in entries]}, indent=2))
+        return 0
     if not entries:
         print("(ledger empty)")
     for e in entries:
         where = ",".join(p["sink"] for p in e.get("pointers") or []) or "-"
         pend = ",".join(x["sink"] for x in e.get("pending") or [])
+        exp = expiry_note(e)[0]
+        val = e.get("validity")
         print(f"{e['id']}  {e.get('site', '?'):<10} {e.get('status', '?'):<8} {e.get('hint') or '-':<28} {e.get('label') or '-':<32} "
               f"{e.get('account') or '-'}{'  [chrome: ' + e['profile'] + ']' if e.get('profile') and e.get('profile') != e.get('account') else ''}"
-              f"  {e.get('createdAt', '')}  -> {where}" + (f"  [pending: {pend}]" if pend else ""))
+              f"  {e.get('createdAt', '')}  -> {where}" + (f"  [pending: {pend}]" if pend else "")
+              + (f"  [{exp}]" if exp else "") + (f"  [check: {val} {str(e.get('checkedAt') or '')[:10]}]" if val else ""))
+    soon = [e for e in entries if e.get("status") == "active" and expiry_note(e)[1]]
+    if soon:
+        print("\nexpiring soon (make a new one with `keygal get <site> --new`, then revoke the old):")
+        for e in soon:
+            print(f"  {e['id']}  {e['site']}  {expiry_note(e)[0]} ({e['validUntil']})")
     return 0
 
 
@@ -2013,7 +2112,12 @@ def main():
     stt = stsub.add_parser("test", help="canary: replay up to (not including) key creation, then back out")
     stt.add_argument("site", nargs="?")
     stt.add_argument("--all", action="store_true")
-    sub.add_parser("list", help="show the ledger")
+    ls = sub.add_parser("list", help="show the ledger (expiry, last check)")
+    ls.add_argument("--check", action="store_true", help="check every key against its site first (keygal check)")
+    ls.add_argument("--json", action="store_true")
+    ck = sub.add_parser("check", help="is each key still valid? (the recipe's free check endpoint; updates the ledger)")
+    ck.add_argument("id", nargs="?")
+    ck.add_argument("--json", action="store_true")
     rv = sub.add_parser("revoke", help="revoke a ledger key on its website (only if we're sure which row it is)")
     rv.add_argument("id")
     rv.add_argument("--yes", action="store_true", help="required: revoking can't be undone")
@@ -2104,6 +2208,8 @@ def main():
         sys.exit(cmd_sync(a))
     elif a.cmd == "list":
         sys.exit(cmd_ledger_list(a))
+    elif a.cmd == "check":
+        sys.exit(cmd_check(a))
     elif a.cmd == "import":
         sys.exit(cmd_import(a))
     elif a.cmd == "where":
