@@ -46,7 +46,11 @@ class InfisicalSink(Sink):
         pid, env = self.opt("project_id"), self.opt("environment")
         if not pid or not env:
             raise SinkError("infisical: set sinks.infisical.project_id and .environment", kind="invalid")
-        return {"projectId": pid, "environment": env, "secretPath": "/" + (self.opt("path") or "").strip("/")}
+        # pointers record secretPath ("/" at the root) and Flow feeds it back as the `path` option, so
+        # normalise before validating (found live: "/" failed the item check and broke find/read/delete)
+        raw = self.opts.get("path") or ""
+        path = raw.strip("/") if isinstance(raw, str) else raw
+        return {"projectId": pid, "environment": env, "secretPath": "/" + (validate("item", path) if path else "")}
 
     def _call(self, method, path, body=None, query=None, secrets=()):
         if not self.token():
@@ -68,6 +72,10 @@ class InfisicalSink(Sink):
         try:
             self._call("GET", "/api/v4/secrets", query={**self.scope(), "viewSecretValue": "false"})
         except SinkError as e:
+            if e.kind == "not_found":   # live: a secretPath whose folders don't exist yet is a 404
+                sc = self.scope()
+                return SinkStatus(True, False, f"infisical: no folder {sc['secretPath']} in {sc['environment']} (or no such project)",
+                                  f"create the folder {sc['secretPath']} in Infisical, or change sinks.infisical.path")
             return SinkStatus(True, False, str(e), e.fix or self.login_hint)
         return SinkStatus(True, True, f"token ok; {self.opt('environment')}")
 

@@ -454,6 +454,15 @@ class LiveFindingsTest(unittest.TestCase):
         self.assertEqual(s.delete(p, ctx), "absent")
         self.assertEqual(s.find(Query("example")), [])
 
+    def test_infisical_pointer_path_round_trips(self):
+        # a pointer's scope says path "/" and Flow.sink feeds it back as the option; it used to fail validation
+        for given, want in (("/", "/"), ("", "/"), ("/kg/sub/", "/kg/sub"), ("kg/sub", "/kg/sub")):
+            s = kgsinks.make("infisical", {"project_id": "proj-1", "environment": "dev", "path": given}, home=self.home)
+            self.assertEqual(s.scope()["secretPath"], want)
+        from kgsinks.base import InvalidIdent
+        with self.assertRaises(InvalidIdent):
+            kgsinks.make("infisical", {"project_id": "proj-1", "environment": "dev", "path": "/../x"}, home=self.home).scope()
+
     def test_aws_endpoint_global_only_and_checked(self):
         from kgsinks.config import Config, ConfigError
         s = kgsinks.make("aws-sm", {"endpoint": "http://127.0.0.1:4566", "region": "us-east-1"}, home=self.home)
