@@ -1289,6 +1289,112 @@ def call(method: str, path: str, body=None, timeout=400):
         sys.exit("keygal: helper isn't running. Start it with `keygal serve`.")
 
 
+def cmd_test(a) -> int:
+    """Canary: replay each recipe up to (not including) the mint click, in every connected profile."""
+    as_json, with_account = getattr(a, "json", False), getattr(a, "with_account", False)
+    _, listed = call("GET", "/recipes")
+    targets = [x["site"] for x in listed] if a.all else [a.site]
+    if not targets or targets == [None]:
+        sys.exit("keygal: give a site or --all")
+    _, live = call("GET", "/profiles")
+    allp = [x["profile"] for x in live]
+    profs = ([p for p in allp if PROFILE.lower() in p.lower()] or [PROFILE]) if PROFILE else allp or [None]
+    worst, best, report = 0, {}, []
+    for site in targets:
+        for prof in profs:
+            code, r = call("POST", "/request", {"cmd": "canary", "site": site, "profile": prof})
+            tag = f" [{prof}]" if len(profs) > 1 else ""
+            if code != 200:
+                err = (r or {}).get("error", code)
+                report.append({"site": site, "status": "error", "error": "helper refused the job" if code in (400, 404, 409) else f"HTTP {code}"})
+                if not as_json:
+                    print(f"✗ {site}{tag}: {err}")
+                worst = max(worst, 5)
+                continue
+            d = r["data"]
+            if d["status"] != "needs-login" and prof:
+                best.setdefault(site, prof)
+            # JSON is for machines (the nightly canary files issues from it): no page URLs, and no
+            # site account or Chrome profile email unless asked for.
+            row = {"site": site, "status": d["status"]}
+            row.update({k: d[k] for k in ("failedAt", "reason", "keyRows", "cleanup") if k in d})
+            row["steps"] = [{k: s_.get(k) for k in ("i", "action", "ok", "mints") if k in s_} for s_ in d.get("steps", [])]
+            if with_account:
+                row.update(account=d.get("account"), profile=prof)
+            report.append(row)
+            worst = max(worst, {"ok": 0, "needs-login": 2, "broken": 5}[d["status"]])
+            if as_json:
+                continue
+            mark = {"ok": "✓", "needs-login": "⚠", "broken": "✗"}[d["status"]]
+            print(f"{mark} {site}{tag}: {d['status']}" + (f" at {d.get('at')}" if d.get("at") else "") + (f" (step {d['failedAt']})" if "failedAt" in d else "") + (f"; {d.get('reason')}" if d.get("reason") else ""))
+            for st_ in d.get("steps", []):
+                print(f"    {'ok ' if st_['ok'] else 'FAIL'} {st_['i']}: {st_['action']} {st_.get('text') or ''}" + ("  [mint step: found, not clicked]" if st_.get("mints") else ""))
+            if d.get("account") or d["status"] == "ok":
+                print(f"    account on site: {d.get('account') or '(not found on page)'}")
+            if "keyRows" in d:
+                print(f"    keys page: {d['keyRows']} key rows readable; cleanup: {d.get('cleanup')}")
+    if best:
+        m = site_profiles(); m.update(best); save_site_profiles(m)
+        if not as_json:
+            print("logged in: " + ", ".join(f"{k} → {v}" for k, v in sorted(best.items())))
+    if as_json:
+        print(json.dumps(report, indent=2))
+    return worst
+
+
+ISSUES_REPO = "indraneelk/keygal"  # where share/report/request issues go (must be public for other users)
+
+
+def issue_url(template: str, title: str, fields: dict) -> str:
+    import urllib.parse
+    q = {"template": template, "title": title, **{k: str(v) for k, v in fields.items() if v is not None}}
+    return f"https://github.com/{ISSUES_REPO}/issues/new?" + urllib.parse.urlencode(q)
+
+
+def report_url(site, meta, info) -> str:
+    """A prefilled "broken recipe" issue: identifiers only, never page URLs, buttons, emails or keys."""
+    meta, info = meta or {}, info or {}
+    return issue_url("broken-recipe.yml", f"[broken] {site}", {
+        "site": site, "version": meta.get("version"), "hash": meta.get("hash"), "source": meta.get("source"),
+        "step": info.get("step"), "action": info.get("action"), "kind": info.get("kind"), "engine": ENGINE})
+
+
+def cmd_list(a) -> int:
+    rows = list_recipes()
+    if a.json:
+        print(json.dumps(rows, indent=2))
+        return 0
+    if not rows:
+        print("(no recipes: teach one in the popup, or wait for the signed feed)")
+    for x in rows:
+        print(f"{x['site']:<14} {x['source']:<8} {str(x['version'] or '-'):<13} {x['level'] or '-':<10}"
+              + (f" shadows {', '.join(x['shadows'])}" if x["shadows"] else ""))
+    if not feed_enabled():
+        print("(signed feed disabled: no trusted key in TRUSTED_KEYS yet)")
+    return 0
+
+
+def cmd_show(a) -> int:
+    r, meta = resolve_recipe(a.site)
+    if not r:
+        print(f"keygal: no recipe for {a.site}", file=sys.stderr)
+        return 1
+    print(json.dumps({"meta": meta, "recipe": r}, indent=2, ensure_ascii=False))
+    return 0
+
+
+def cmd_rm(a) -> int:
+    f = USER_RECIPES / f"{a.site}.json"
+    if not SITE_RE.match(a.site) or not f.exists():
+        print(f"keygal: you have no own recipe for {a.site} (nothing to remove)", file=sys.stderr)
+        return 1
+    f.unlink()
+    r, meta = resolve_recipe(a.site)
+    print(f"keygal: removed {f}. " + (f"Now using the {meta['source']} recipe." if r else "No other recipe for it."))
+    print("keygal: if you also learned it in the popup, delete it there too (✕ next to the site).")
+    return 0
+
+
 def cmd_lint(a) -> int:
     paths = [Path(x) for x in a.paths] or sorted((USER_RECIPES if a.user else RECIPES).glob("*.json"))
     if not paths:
@@ -1316,8 +1422,8 @@ def main():
     g.add_argument("--env", default=".env")
     g.add_argument("--var")
     g.add_argument("--new", action="store_true", help="mint a new key even if a working one exists")
-    sub.add_parser("recipes")
-    st = sub.add_parser("sites", help="sites KeyGal knows (recipes)")
+    sub.add_parser("recipes", help="alias: site names only (see `recipe list`)")
+    st = sub.add_parser("sites", help="alias: `sites test` = `recipe test`")
     stsub = st.add_subparsers(dest="sites_cmd")
     stt = stsub.add_parser("test", help="canary: replay up to (not including) key creation, then back out")
     stt.add_argument("site", nargs="?")
@@ -1367,11 +1473,22 @@ def main():
     s = sub.add_parser("save", help="save the steps so far as a recipe")
     s.add_argument("site")
     s.add_argument("--var")
-    rp = sub.add_parser("recipe", help="recipe library: lint, pull, bundle")
+    rp = sub.add_parser("recipe", help="recipe library: lint, list, show, test, pull, rm, bundle")
     rpsub = rp.add_subparsers(dest="recipe_cmd", required=True)
     rl = rpsub.add_parser("lint", help="check recipes against the rules (default: the repo's recipes/)")
     rl.add_argument("paths", nargs="*")
     rl.add_argument("--user", action="store_true", help="lint your own recipes in ~/.keygal/recipes")
+    rls = rpsub.add_parser("list", help="every recipe this KeyGal can use, and where it comes from")
+    rls.add_argument("--json", action="store_true")
+    rsh = rpsub.add_parser("show", help="the recipe `get` would run for a site, with its source")
+    rsh.add_argument("site")
+    rt = rpsub.add_parser("test", help="canary: replay up to (not including) key creation, then back out")
+    rt.add_argument("site", nargs="?")
+    rt.add_argument("--all", action="store_true")
+    rt.add_argument("--json", action="store_true", help="machine-readable; omits page URLs, the site account and profile")
+    rt.add_argument("--with-account", action="store_true", help="include the site account and Chrome profile in --json")
+    rrm = rpsub.add_parser("rm", help="delete your own recipe for a site (falls back to the official one)")
+    rrm.add_argument("site")
     rpl = rpsub.add_parser("pull", help="fetch and verify the signed feed now")
     rpl.add_argument("--snapshot", metavar="DIR", help="also copy the verified feed into DIR (releases: extension/)")
     rb = rpsub.add_parser("bundle", help="build the feed file dist/recipes.json (deterministic per commit)")
@@ -1392,7 +1509,13 @@ def main():
         print(f"keygal: getting a {a.site} key (checks the ledger first, then the browser; log in if Chrome asks)…", file=sys.stderr)
         code, r = call("POST", "/request", {"site": a.site, "env": str(Path(a.env).resolve()), "var": a.var, "new": a.new})
         if code != 200:
-            sys.exit(f"keygal: failed: {(r or {}).get('error', code)}")
+            r = r or {}
+            print(f"keygal: failed: {r.get('error', code)}", file=sys.stderr)
+            for h in r.get("hints") or []:
+                print(f"keygal: {h}", file=sys.stderr)
+            if code == 502 and (r.get("recipeMeta") or {}).get("source") in ("feed", "bundled", "dev"):
+                print(f"keygal: if the site changed, report it (no personal data is included):\n  {report_url(a.site, r['recipeMeta'], r.get('errorInfo'))}", file=sys.stderr)
+            sys.exit(1)
         how = "reused existing key" if r.get("reused") else "created new key"
         print(f"keygal: {how} {r['hint']} (id {r['id']}) -> {r['var']} in {r['env']}")
         if r.get("gitignore"):
@@ -1416,37 +1539,8 @@ def main():
         if not e:
             sys.exit("keygal: no such id")
         print("\n".join(find_uses(e["sha256"], a.roots)) or "(not found in any .env under those folders)")
-    elif a.cmd == "sites" and a.sites_cmd == "test":
-        _, listed = call("GET", "/recipes")
-        targets = [x["site"] for x in listed] if a.all else [a.site]
-        if not targets or targets == [None]:
-            sys.exit("keygal: give a site or --all")
-        _, live = call("GET", "/profiles")
-        allp = [x["profile"] for x in live]
-        profs = ([p for p in allp if PROFILE.lower() in p.lower()] or [PROFILE]) if PROFILE else allp or [None]
-        worst, best = 0, {}
-        for site in targets:
-          for prof in profs:
-            code, r = call("POST", "/request", {"cmd": "canary", "site": site, "profile": prof})
-            tag = f" [{prof}]" if len(profs) > 1 else ""
-            if code != 200:
-                print(f"✗ {site}{tag}: {(r or {}).get('error', code)}"); worst = max(worst, 5); continue
-            d = r["data"]
-            if d["status"] != "needs-login" and prof:
-                best.setdefault(site, prof)
-            mark = {"ok": "✓", "needs-login": "⚠", "broken": "✗"}[d["status"]]
-            print(f"{mark} {site}{tag}: {d['status']}" + (f" at {d.get('at')}" if d.get("at") else "") + (f" (step {d['failedAt']})" if "failedAt" in d else "") + (f"; {d.get('reason')}" if d.get("reason") else ""))
-            for st_ in d.get("steps", []):
-                print(f"    {'ok ' if st_['ok'] else 'FAIL'} {st_['i']}: {st_['action']} {st_.get('text') or ''}" + ("  [mint step: found, not clicked]" if st_.get("mints") else ""))
-            if d.get("account") or d["status"] == "ok":
-                print(f"    account on site: {d.get('account') or '(not found on page)'}")
-            if "keyRows" in d:
-                print(f"    keys page: {d['keyRows']} key rows readable; cleanup: {d.get('cleanup')}")
-            worst = max(worst, {"ok": 0, "needs-login": 2, "broken": 5}[d["status"]])
-        if best:
-            m = site_profiles(); m.update(best); save_site_profiles(m)
-            print("logged in: " + ", ".join(f"{k} → {v}" for k, v in sorted(best.items())))
-        sys.exit(worst)
+    elif (a.cmd == "sites" and a.sites_cmd == "test") or (a.cmd == "recipe" and a.recipe_cmd == "test"):
+        sys.exit(cmd_test(a))
     elif a.cmd == "profiles":
         _, live = call("GET", "/profiles")
         if not live:
@@ -1459,6 +1553,8 @@ def main():
             print("sites: " + ", ".join(f"{k} → {v}" for k, v in sorted(m.items())))
     elif a.cmd == "recipe" and a.recipe_cmd == "lint":
         sys.exit(cmd_lint(a))
+    elif a.cmd == "recipe" and a.recipe_cmd in ("list", "show", "rm"):
+        sys.exit({"list": cmd_list, "show": cmd_show, "rm": cmd_rm}[a.recipe_cmd](a))
     elif a.cmd == "recipe" and a.recipe_cmd == "pull":
         st = pull_feed()
         print(f"keygal: feed {st['status']}" + (f": version {st['version']}" if st.get("version") else "") +
