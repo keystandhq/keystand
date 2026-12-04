@@ -71,6 +71,19 @@ Run `keygal serve` once in a terminal if the helper isn't running (`keygal docto
 - `keygal perms <site>` with several keys exits 2 and lists them: ask the user which key id they mean.
 - In a repo, `.keygal.json` sites may list `"perms"` and `"scope"`; `keygal up` asks for them.
 
+## Cloudflare tokens (real permissions, through Cloudflare's API)
+1. `keygal perms --known cloudflare --json`: pick the least you need from `aliases[].perm` (e.g. `r2:read`,
+   `dns:edit`, `workers:edit`) or `groups[].name` (exact Cloudflare names). Don't guess names.
+2. `keygal get cloudflare --perm r2:edit --scope bucket=media --label <short-name> --json`. Scope:
+   `account=<name|id>`, `zone=<domain>`, `bucket=<name>`, `ttl=90d` (default; `ttl=none` only if the user asks),
+   `ip=<cidr>`. R2 via S3 SDKs: add `--format s3` (gives `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`).
+3. Cloudflare's own grant is read back and recorded (`permsSource: "cloudflare-api"`), so `perms` in the result
+   is what the token really has. If `notes` say it got less than asked, tell the user.
+- `needs_human` with `then: keygal cloudflare setup`: KeyGal has no token creator yet; ask the user to run it
+  (it uses their logged-in browser or asks them to paste a token into a hidden prompt, never into the chat).
+- Never ask for `--label keygal-token-creator`: that is KeyGal's own token for making tokens.
+- `keygal revoke <id> --yes` deletes the token at Cloudflare (ask first); `keygal perms <id> --verify` re-reads it.
+
 ## A whole repo (`keygal init`, `keygal up`)
 - `keygal init --json` scans `.env.example`/`.env.sample`/`.env.template`/`.env.tpl`, `.env*` names (never
   values), code (`process.env.X`, `os.environ[...]`, `os.getenv`, `ENV[...]`, `std::env::var`, `os.Getenv`)

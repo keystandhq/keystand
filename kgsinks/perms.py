@@ -3,7 +3,7 @@
 Ledger fields (metadata only, no secrets, no paths):
   "perms":       sorted list of short strings, e.g. ["r2:read", "zone:dns:edit"]   (missing = unknown)
   "scope":       {"bucket": "media", "project": "acme", ...}                  (missing = unknown)
-  "permsSource": "recipe" | "user" | "import" | "site"
+  "permsSource": "recipe" | "user" | "import" | "site" | "cloudflare-api" (read back from the site's API)
   "permsAt":     ISO time they were recorded
 
 Matching (`keygal get <site> --perm ... --scope k=v`): a key qualifies when every requested perm is
@@ -23,7 +23,7 @@ SCOPE_VAL_RE = re.compile(r"^[a-z0-9*][a-z0-9:._*-]{0,63}$")
 KEYLIKE_RE = re.compile(r"(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}")
 MAX_PERMS = 32
 MAX_SCOPE = 12
-SOURCES = ("recipe", "user", "import", "site")
+SOURCES = ("recipe", "user", "import", "site", "cloudflare-api")   # cloudflare-api: read back from Cloudflare
 
 
 class PermsError(ValueError):

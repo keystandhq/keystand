@@ -404,17 +404,17 @@ class CliTest(CliBase):
 
     def test_get_sends_perms_and_json_has_them(self):
         self.gcfg({})
-        res = F.result("ok", action="reused", site="cloudflare", var="CLOUDFLARE_API_TOKEN",
+        res = F.result("ok", action="reused", site="supabase", var="SUPABASE_ACCESS_TOKEN",
                        entry={"id": "a" * 12, "hint": "h", "perms": ["r2:read"], "scope": {"bucket": "media"}})
-        with FakeHelper({"cloudflare": {"reuse": res, "mint": (200, res)}}) as h:
+        with FakeHelper({"supabase": {"reuse": res, "mint": (200, res)}}) as h:
             kg.PORT = h.port
-            code, out, _ = run(kg.cmd_get, site="cloudflare", env=str(self.tmp / ".env"), var=None, new=False, to=None,
+            code, out, _ = run(kg.cmd_get, site="supabase", env=str(self.tmp / ".env"), var=None, new=False, to=None,
                                json=True, perm=["r2:read"], scope=["bucket=media"])
         self.assertEqual(code, 0)
         self.assertEqual((h.reqs[0]["perms"], h.reqs[0]["scope"]), (["r2:read"], {"bucket": "media"}))
         d = json.loads(out)
         self.assertEqual((d["schema"], d["perms"], d["scope"]), ("keygal.result/1", ["r2:read"], {"bucket": "media"}))
-        code, out, _ = run(kg.cmd_get, site="cloudflare", env=str(self.tmp / ".env"), var=None, new=False, to=None,
+        code, out, _ = run(kg.cmd_get, site="supabase", env=str(self.tmp / ".env"), var=None, new=False, to=None,
                            json=True, perm=["NOPE"], scope=None)
         self.assertEqual((code, json.loads(out)["status"]), (1, "error"))
 

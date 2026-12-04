@@ -197,6 +197,57 @@ c55b0e9f1234  openai     active   sk-xxxx-xxxx…xxxx …  -> keychain,env  [per
   was stored; `keygal perms` edits only the ledger.
 - `--json` outputs (`get`: `keygal.result/1`, `list`, `where`, `perms`) carry `perms` and `scope` (`null` = never recorded).
 
+## Cloudflare tokens with permissions
+
+Cloudflare tokens are made through Cloudflare's own API, not the dashboard form, so they really have the
+permissions you ask for (`kgsinks/cloudflare.py`).
+
+```
+keygal cloudflare setup [--paste] [--account <id>]   # once: KeyGal's token creator (see below)
+keygal perms --known cloudflare [--json]           # what you can ask for: aliases + every live permission group
+keygal get cloudflare --perm r2:edit --scope bucket=media --label media-uploader [--json]
+keygal get cloudflare --perm dns:edit --scope zone=example.com,ttl=30d,ip=203.0.113.7
+keygal get cloudflare --perm "Workers R2 Storage Read" --format s3   # R2_ACCESS_KEY_ID + R2_SECRET_ACCESS_KEY
+keygal perms <id> --verify                         # re-read what Cloudflare grants the token now
+keygal check [<id>]                                # GET /user/tokens/verify with the token itself
+keygal revoke <id> --yes                           # DELETE /user/tokens/{id}, then every stored copy
+```
+
+- **The token creator.** Creating tokens needs a token with User > API Tokens > Edit. `keygal cloudflare
+  setup` first makes one in the browser (`recipes/cloudflare.json`: the dashboard's "Create additional
+  tokens" template, i.e. `keygal get cloudflare --label keygal-token-creator`); if that fails, or with
+  `--paste`, it prints the steps and reads the token from a hidden prompt (or stdin), verifies it with
+  `/user/tokens/verify` and checks it can list permission groups. It is stored in the recovery store
+  (Keychain) and tracked in the ledger as site `cloudflare`, label `keygal-token-creator`, perms
+  `api_tokens:edit`. Every other `get cloudflare` goes to the API path, so the creator is only ever handed out
+  by `--label keygal-token-creator` or `--id`. Recommended additions to it: Account Settings Read (so
+  `account=<name>` works and a single account is found) and Zone Read (so `zone=<domain>` works); without them
+  pass ids (`account=<id>`, `zone=<zone id>`; `wrangler whoami` shows the account id).
+- **Perms.** Aliases `<resource>:read|edit` (`:write` is the same as `:edit`): `account`, `analytics`,
+  `cache:purge`, `d1`, `dns`, `kv`, `pages`, `queues`, `r2`, `r2-objects`, `ssl`, `workers`, `workers-routes`,
+  `workers-ai`, `zone`, `zone-settings`, ... or the exact Cloudflare name (`"Workers R2 Storage Write"`), or
+  `cf:<slug>`. The list is fetched live with the creator and cached in `~/.keygal/cloudflare.json` (names, ids
+  and scopes only) for 7 days. Unknown names are an error with close matches. User-level groups are refused.
+- **Scope.** `account=<name|id>` (default: the only account; several = refuse), `zone=<domain|id>` (else all
+  zones in the account), `bucket=<name>` (+ `jurisdiction=eu|fedramp`; maps `r2:read/edit` to the
+  bucket-item groups `r2-objects:read/edit`, as Cloudflare scopes only those per bucket:
+  `com.cloudflare.edge.r2.bucket.<account>_<jurisdiction>_<bucket>`), `ttl=90d|12h|none` (default 90 days;
+  a token that never expires only with `ttl=none`), `ip=<cidr>` (repeatable; `condition.request.ip.in`).
+- **Recorded.** After creating, KeyGal reads the token back (`GET /user/tokens/{id}`) and records what
+  Cloudflare granted: canonical `perms`, `scope` (`account=<first 8 hex of the id>`, `zone=<domain>`,
+  `bucket`), `permsSource: "cloudflare-api"`, `validUntil`, and `cloudflare: {tokenId, accountId, zoneId,
+  policies (group names + resource keys), ip, expiresOn}`. No values. Less than asked → a note says what's
+  missing. Reuse works as for any key: a live token recorded with every perm and scope pair is reused
+  (after `/user/tokens/verify`); several matching → KeyGal asks which (`--id`/`--label`).
+- **R2 S3 credentials** (`--format s3` or `--scope s3=true`): Cloudflare documents Access Key ID = the token
+  id and Secret Access Key = SHA-256 hex of the token value. The token goes only to the recovery store; the
+  two values are delivered as `R2_ACCESS_KEY_ID`/`R2_SECRET_ACCESS_KEY` (`--var ID_VAR,SECRET_VAR` to rename)
+  and recorded as two ledger entries linked by `derivedFrom` (no perms, so they're never reused as a token).
+  Revoking the token removes them too.
+- **Security.** HTTPS to `api.cloudflare.com/client/v4` only, no redirects, no env proxies, 20 s timeouts.
+  The creator token is read from the recovery store into memory and only ever sent in the Authorization
+  header; errors are redacted. Recipes may say `"apiMint": "cloudflare"` to route perm requests to this module.
+
 ## Choosing a key (names, ids, ambiguity)
 
 Every key has an `id` (12 hex characters) and may have a `label` (its name). When several keys could serve a

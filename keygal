@@ -25,6 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # kgsinks/ lives next to this script
 import kgsinks  # noqa: E402
+from kgsinks import cloudflare as kgcf  # noqa: E402
 from kgsinks import config as sinkconfig  # noqa: E402
 from kgsinks import flow as sinkflow  # noqa: E402
 from kgsinks import labels as kglabels  # noqa: E402
@@ -189,7 +190,7 @@ LEVELS = ("docs-only", "canary", "minted", "lifecycle")
 LEARNED_BY = ("agent", "human", "maintainer")
 TOP_KEYS = {"site", "envVar", "envAliases", "startUrl", "keysPage", "loginPatterns", "steps", "check", "revoke", "account",
             "domains", "learnedBy", "learnedAt", "verified", "docs", "note",
-            "loginCookie", "reauthPatterns", "expiry", "perms"}
+            "loginCookie", "reauthPatterns", "expiry", "perms", "apiMint"}
 STEP_KEYS = {"click": {"action", "text", "textRe", "selector", "pick", "expect", "mints", "note"},
              "fill": {"action", "selector", "value", "note"},
              "select": {"action", "selector", "option", "pick", "note"},
@@ -385,6 +386,8 @@ def lint_recipe(r, site=None):
             E.append("envAliases: must be a list of up to 8 names like NAME_KEY / NAME_TOKEN / NAME_SECRET")
         elif r.get("envVar") in al or len(set(al)) != len(al):
             E.append("envAliases: repeats a name (or the envVar)")
+    if "apiMint" in r and r["apiMint"] != kgcf.API_MINT:   # perm requests go to that site's API module
+        E.append(f"apiMint: must be \"{kgcf.API_MINT}\"")
     pm = r.get("perms")
     if pm is not None:   # what keys this recipe creates can do (recorded on minted keys; a hint, not verified)
         try:
@@ -1999,6 +2002,9 @@ def request_get(cfg, site, *, env, var=None, new=False, to=None, cwd=None, reuse
     """One `get` through the helper -> keygal.result/1 (never raises for helper/extension trouble).
     perms/scope: reuse only a key recorded with them; a new key is recorded with them.
     label: the live key with this name (none -> a new key gets it). key_id: exactly that key; never mints."""
+    if kgcf.routes_to_api(site, label=label):   # Cloudflare: real perms through Cloudflare's API, in this process
+        return kgcf.run_get(flow(forwarded_env(cfg)), perms=perms, scope=scope, env=env, var=var, new=new, to=to,
+                            cwd=cwd, label=label, key_id=key_id, reuse_only=reuse_only)
     body = {"site": site, "env": str(Path(env).resolve()), "var": var, "new": new, "to": to,
             "cwd": cwd or os.getcwd(), "fwd_env": forwarded_env(cfg), **({"reuse_only": True} if reuse_only else {}),
             **({"perms": list(perms)} if perms else {}), **({"scope": dict(scope)} if scope else {}),
@@ -2051,6 +2057,14 @@ def pick_args(a):
 
 
 def cmd_get(a) -> int:
+    if kgcf.routes_to_api(a.site, label=getattr(a, "label", None)):
+        try:
+            fl = flow(forwarded_env(config()))
+            label, kid = pick_args(a)
+        except (sinkconfig.ConfigError, ValueError) as x:
+            return emit(sinkflow.result("error", site=a.site, error=str(x)), a.json)
+        return emit(kgcf.run_get(fl, perms=a.perm, scope=a.scope, env=a.env, var=a.var, new=a.new, to=a.to,
+                                 label=label, key_id=kid, fmt=getattr(a, "format", None)), a.json)
     try:
         cfg = config()
         perms, scope = perms_args(a)
@@ -2731,7 +2745,9 @@ def check_entries(entries, only=None, fl=None, check=None) -> list:
             secret = fl.read_key(e["id"])
         except (SinkError, InvalidIdent) as x:
             why = str(x)
-        if secret is None:
+        if e.get("apiMinted") == kgcf.SITE:   # Cloudflare's /user/tokens/verify (or the token's status)
+            ok, why = kgcf.Cloudflare(fl).check_entry(e)
+        elif secret is None:
             ok, why = None, why or "no readable copy (keygal where)"
         elif not (recipe or {}).get("check"):
             ok, why = None, "the recipe has no check endpoint"
@@ -2873,7 +2889,28 @@ def cmd_label(a) -> int:
 
 
 def cmd_perms(a) -> int:
-    """Show or edit what a key may do (recorded by the user/recipe; KeyGal never checks it with the site)."""
+    """Show or edit what a key may do (recorded by the user/recipe; KeyGal never checks it with the site,
+    except Cloudflare API tokens: --verify re-reads what Cloudflare grants). --known <site>: the vocabulary."""
+    if getattr(a, "known", None):
+        if a.known != kgcf.SITE:
+            print(f"keygal: no permission list for {a.known} (only cloudflare has one)", file=sys.stderr)
+            return 1
+        k = kgcf.Cloudflare(flow()).known()
+        print(json.dumps(k, indent=2) if a.json else kgcf.known_text(k))
+        return 0
+    if not a.target:
+        print("keygal: give a key id or site (or --known cloudflare)", file=sys.stderr)
+        return 1
+    if getattr(a, "verify", False):
+        e = next((x for x in load_ledger() if x.get("id", "").startswith(a.target)), None)
+        if not e or e.get("apiMinted") != kgcf.SITE:
+            print("keygal: --verify needs the id of a key made through the Cloudflare API", file=sys.stderr)
+            return 1
+        try:
+            kgcf.Cloudflare(flow()).refresh(e)
+        except kgcf.CFError as x:
+            print(f"keygal: {x}", file=sys.stderr)
+            return 2 if x.kind == "needs_human" else 1
     entries = load_ledger()
     target = a.target
     if re.fullmatch(r"[0-9a-f]{4,12}", target or "") and any(x.get("id", "").startswith(target) for x in entries):
@@ -2932,6 +2969,20 @@ def cmd_perms(a) -> int:
     return 0
 
 
+def cmd_cloudflare(a) -> int:
+    """`keygal cloudflare setup`: the token creator via the browser recipe, else pasted (kgsinks/cloudflare.py)."""
+    try:
+        cfg = config()
+        fl = flow(forwarded_env(cfg))
+    except sinkconfig.ConfigError as x:
+        return emit(sinkflow.result("error", site="cloudflare", error=f"~/.keygal/config.json: {x}"), a.json)
+
+    def browser():
+        return request_get(cfg, kgcf.SITE, env=".env", var=kgcf.CREATOR_VAR, to=cfg.recovery(),
+                           label=kgcf.CREATOR_LABEL, quiet=True)
+    return emit(kgcf.cli_setup(kgcf.Cloudflare(fl), browser=browser, paste=a.paste, account=a.account), a.json)
+
+
 def main():
     ap = argparse.ArgumentParser(prog="keygal")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -2952,6 +3003,8 @@ def main():
                    "(repeatable, e.g. bucket=media); a new key is recorded with it")
     g.add_argument("--label", help="the key with this name (keygal list); if none, a new key is made with it")
     g.add_argument("--id", help="exactly this key (id or a unique prefix from keygal list); never makes a new one")
+    g.add_argument("--format", choices=["s3"], help="cloudflare: deliver R2 S3 credentials (--var ID_VAR,SECRET_VAR; "
+                   "default R2_ACCESS_KEY_ID,R2_SECRET_ACCESS_KEY)")
     it = sub.add_parser("init", help="scan this repo: which keys it needs, where they go; writes .keygal.json")
     it.add_argument("path", nargs="?", help="repo folder (default: the git root of the current folder)")
     it.add_argument("--yes", action="store_true", help="write without asking (additive changes only)")
@@ -3003,13 +3056,21 @@ def main():
     im.add_argument("--perm", action="append", help="what this key may do, as you set it on the site (comma list)")
     im.add_argument("--scope", action="append", help="what it is limited to, name=value (repeatable)")
     pm = sub.add_parser("perms", help="show or record a key's permissions and scope (not checked with the site)")
-    pm.add_argument("target", help="key id (or prefix), or a site with exactly one key")
+    pm.add_argument("target", nargs="?", help="key id (or prefix), or a site with exactly one key")
+    pm.add_argument("--known", metavar="SITE", help="list the permission names you can ask for (cloudflare)")
+    pm.add_argument("--verify", action="store_true", help="Cloudflare API tokens: re-read what Cloudflare grants")
     pm.add_argument("--set", help="replace the permissions (comma list; empty string = none)")
     pm.add_argument("--add", action="append", help="add permissions (comma list, repeatable)")
     pm.add_argument("--rm", action="append", help="remove permissions (comma list, repeatable)")
     pm.add_argument("--scope", action="append", help="set scope name=value (repeatable)")
     pm.add_argument("--unscope", action="append", help="remove a scope name (repeatable)")
     pm.add_argument("--json", action="store_true")
+    cfp = sub.add_parser("cloudflare", help="Cloudflare API tokens: `setup` gives KeyGal its token creator (once)")
+    cfsub = cfp.add_subparsers(dest="cf_cmd", required=True)
+    cfs = cfsub.add_parser("setup", help="make (browser) or paste the token-creator token, verify and store it")
+    cfs.add_argument("--paste", action="store_true", help="skip the browser; read the token from a hidden prompt/stdin")
+    cfs.add_argument("--account", help="your Cloudflare account id (if the creator token can't list accounts)")
+    cfs.add_argument("--json", action="store_true")
     w = sub.add_parser("where", help="where copies of a ledger key live (pointers, no values)")
     w.add_argument("id")
     w.add_argument("--json", action="store_true")
@@ -3103,6 +3164,8 @@ def main():
         sys.exit(cmd_import(a))
     elif a.cmd == "perms":
         sys.exit(cmd_perms(a))
+    elif a.cmd == "cloudflare":
+        sys.exit(cmd_cloudflare(a))
     elif a.cmd == "label":
         sys.exit(cmd_label(a))
     elif a.cmd == "where":
@@ -3160,6 +3223,10 @@ def main():
         if a.cmd == "revoke":
             if not a.yes:
                 sys.exit("keygal: revoking can't be undone; re-run with --yes")
+            e = next((x for x in load_ledger() if x["id"].startswith(a.id)), None)
+            if e and (e.get("apiMinted") == kgcf.SITE or e.get("derivedFrom")):
+                fl = flow(forwarded_env(config()))
+                sys.exit(emit(kgcf.Cloudflare(fl).revoke(e, sinkflow.Project.at(fl.cfg, start=os.getcwd())), False))
             cfg_ = config()
             body = {"cmd": "revoke", "id": a.id, "cwd": os.getcwd(), "fwd_env": forwarded_env(cfg_)}
         elif a.cmd == "rowclick":
