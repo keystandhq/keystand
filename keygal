@@ -144,20 +144,6 @@ def ensure_home():
     os.chmod(HOME, 0o700)
 
 
-def resolve_recipe(site: str):
-    """(recipe, meta) or (None, None). Your own recipes win over the shared library."""
-    if not SITE_RE.match(site or ""):
-        return None, None
-    for source, d in (("user", USER_RECIPES), ("dev", RECIPES)):
-        f = d / f"{site}.json"
-        if f.exists():
-            r = json.loads(f.read_text())
-            if source == "user":
-                warn_user_recipe(f, r)
-            return r, {"source": source, "version": None, "hash": recipe_hash(r)}
-    return None, None
-
-
 def recipe_domains(r) -> list:
     """The recipe's domains; old user recipes without them get the start URL's base domain."""
     import urllib.parse
@@ -668,6 +654,197 @@ def version_ok(new: int, last) -> bool:
     return last is None or int(new) >= int(last)
 
 
+# ---------- where recipes come from (same order in the extension) ----------
+#   1. user:    ~/.keygal/recipes/<site>.json   (taught by you; always wins)
+#   2. dev:     the repo's recipes/              (only in dev mode, see dev_mode())
+#   3. official: the newer of the verified feed cache (~/.keygal/feed/) and the verified
+#      snapshot bundled with the extension (extension/recipes.json + .sig). Recipes that need
+#      a newer engine are skipped in favour of a compatible copy from the other one.
+FEED_URL = "https://indraneelk.github.io/keygal-recipes/v1/recipes.json"
+BUNDLED = Path(__file__).resolve().parent / "extension" / "recipes.json"
+FEED_PULL_SECONDS = 3600
+FEED_KICK_SECONDS = 300  # after a failed job, pull again at most this often
+
+
+def feed_url() -> str:
+    return os.environ.get("KEYGAL_FEED_URL") or FEED_URL
+
+
+def feed_dir() -> Path:
+    return HOME / "feed"
+
+
+def dev_mode() -> bool:
+    """KEYGAL_DEV=1/0 forces it. Unset: on when this script runs from a git checkout (the
+    maintainer's `./keygal serve`), so the repo's recipes/ keep working as before."""
+    v = os.environ.get("KEYGAL_DEV")
+    if v is not None:
+        return v.strip().lower() not in ("", "0", "false", "no", "off")
+    return (RECIPES.parent / ".git").exists()
+
+
+def feed_state() -> dict:
+    try:
+        return json.loads((feed_dir() / "state.json").read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+_verified_cache: dict = {}
+
+
+def load_verified(path: Path):
+    """The verified bundle stored at path (+ .sig), or None if missing/invalid/feed disabled."""
+    import hashlib
+    if not feed_enabled():
+        return None
+    try:
+        data, sig = path.read_bytes(), path.with_name(path.name + ".sig").read_bytes()
+    except OSError:
+        return None
+    k = (str(path), hashlib.sha256(data + b"\0" + sig).hexdigest())
+    if k not in _verified_cache:
+        try:
+            _verified_cache[k] = verify_bundle(data, sig)
+        except FeedError as e:
+            sys.stderr.write(f"keygal: ignoring {path}: {e}\n")
+            _verified_cache[k] = None
+    return _verified_cache[k]
+
+
+def official_bundles() -> list:
+    """[(source, bundle)] for the feed cache and bundled snapshot that verify, newest first."""
+    out = [(s, b) for s, b in (("feed", load_verified(feed_dir() / "recipes.json")), ("bundled", load_verified(BUNDLED))) if b]
+    return sorted(out, key=lambda x: -x[1]["version"])
+
+
+def recipe_candidates(site: str) -> list:
+    """Every usable copy of a site's recipe, in resolution order: [(recipe, meta)]."""
+    if not SITE_RE.match(site or ""):
+        return []
+    out = []
+    for source, d in (("user", USER_RECIPES), ("dev", RECIPES)):
+        if source == "dev" and not dev_mode():
+            continue
+        f = d / f"{site}.json"
+        if f.exists():
+            try:
+                r = json.loads(f.read_text())
+            except ValueError:
+                sys.stderr.write(f"keygal: warning: {f} is not valid JSON; skipped\n")
+                continue
+            if source == "user":
+                warn_user_recipe(f, r)
+            out.append((r, {"source": source, "version": None, "hash": recipe_hash(r),
+                            "level": ((r.get("verified") or {}).get("level") if isinstance(r, dict) else None)}))
+    for source, b in official_bundles():
+        e = b["recipes"].get(site)
+        if e and e.get("minEngine", 1) <= ENGINE:
+            out.append((e["recipe"], {"source": source, "version": b["version"], "hash": e["hash"], "level": e.get("verified")}))
+    return out
+
+
+def resolve_recipe(site: str):
+    """(recipe, meta) or (None, None). meta: {source, version, hash, level, shadows}."""
+    c = recipe_candidates(site)
+    if not c:
+        return None, None
+    r, meta = c[0]
+    return r, {**meta, "shadows": [m["source"] for _, m in c[1:]]}
+
+
+def list_recipes() -> list:
+    sites = {p.stem for p in USER_RECIPES.glob("*.json")} if USER_RECIPES.exists() else set()
+    if dev_mode():
+        sites |= {p.stem for p in RECIPES.glob("*.json")}
+    for _, b in official_bundles():
+        sites |= set(b["recipes"])
+    out = []
+    for s in sorted(sites):
+        r, m = resolve_recipe(s)
+        if r:
+            out.append({"site": s, **{k: m[k] for k in ("source", "version", "hash", "level", "shadows")}})
+    return out
+
+
+def http_get(url: str, timeout=20) -> bytes:
+    req = urllib.request.Request(url, headers={"User-Agent": f"keygal (engine {ENGINE})", "Cache-Control": "no-cache"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read(8 << 20)
+
+
+_feed_lock = threading.Lock()
+_last_pull = [0.0]
+
+
+def pull_feed(fetch=None) -> dict:
+    """Fetch -> verify -> anti-rollback -> atomic write into ~/.keygal/feed/. Never raises."""
+    import datetime, time
+    if not feed_enabled():
+        return {"ok": False, "status": "disabled", "error": "no trusted feed key configured yet"}
+    with _feed_lock:
+        _last_pull[0] = time.time()
+        fetch = fetch or http_get
+        url = feed_url()
+        try:
+            data, sig = fetch(url), fetch(url + ".sig")
+        except Exception as e:  # network trouble: keep the last good copy
+            return {"ok": False, "status": "fetch-failed", "error": e.__class__.__name__}
+        try:
+            b = verify_bundle(data, sig)
+        except FeedError as e:
+            return {"ok": False, "status": "invalid", "error": str(e)}
+        last = feed_state().get("lastVersion")
+        if not version_ok(b["version"], last):
+            return {"ok": False, "status": "rollback", "error": f"feed version {b['version']} is older than {last}"}
+        d = feed_dir()
+        d.mkdir(parents=True, exist_ok=True)
+        os.chmod(d, 0o700)
+        for name, content in (("recipes.json", data), ("recipes.json.sig", sig if isinstance(sig, bytes) else sig.encode()),
+                              ("state.json", (json.dumps({"lastVersion": b["version"], "fetchedAt": datetime.datetime.now(
+                                  datetime.timezone.utc).isoformat(timespec="seconds")}) + "\n").encode())):
+            tmp = d / (name + ".tmp")
+            tmp.write_bytes(content)
+            tmp.replace(d / name)
+        return {"ok": True, "status": "current" if last == b["version"] else "updated", "version": b["version"], "previous": last}
+
+
+def kick_feed():
+    """After a failed job: pull again unless we did so very recently. Returns the pull status or None."""
+    import time
+    if not feed_enabled() or time.time() - _last_pull[0] < FEED_KICK_SECONDS:
+        return None
+    return pull_feed()
+
+
+def feed_loop():
+    import time
+    while True:
+        st = pull_feed()
+        if st["status"] not in ("current", "disabled"):
+            sys.stderr.write(f"keygal: feed {st['status']}" + (f" (version {st['version']})" if st.get("version") else "") +
+                             (f": {st['error']}" if st.get("error") else "") + "\n")
+        time.sleep(FEED_PULL_SECONDS)
+
+
+def failure_hints(site, meta, info, recipe) -> list:
+    """What to tell the user after a recipe run failed."""
+    hints = []
+    meta, info = meta or {}, info or {}
+    if meta.get("source") == "user" and {"feed", "bundled", "dev"} & set(meta.get("shadows") or []):
+        hints.append(f"Your own {site} recipe failed and an official one exists: `keygal recipe rm {site}` to use it.")
+    st = kick_feed()
+    if st and st.get("status") == "updated":
+        mint = next((i for i, s in enumerate((recipe or {}).get("steps") or []) if s.get("mints")), None)
+        step = info.get("step")
+        if meta.get("source") in ("feed", "bundled") and isinstance(step, int) and mint is not None and step < mint:
+            hints.append(f"An updated recipe feed (version {st['version']}) was just fetched and this run stopped before "
+                         "creating a key: run the command again to use it.")
+        else:
+            hints.append(f"An updated recipe feed (version {st['version']}) was just fetched.")
+    return hints
+
+
 def load_ledger() -> list:
     return json.loads(LEDGER.read_text()) if LEDGER.exists() else []
 
@@ -925,7 +1102,7 @@ class Handler(BaseHTTPRequestHandler):
             r = resolve_recipe(site)[0]
             return self._send(200, r) if r else self._send(404, {"error": "no recipe"})
         if self.path == "/recipes":
-            return self._send(200, sorted({p.stem for d in (USER_RECIPES, RECIPES) for p in d.glob("*.json")}))
+            return self._send(200, list_recipes())
         self._send(404, {"error": "not found"})
 
     def do_POST(self):
@@ -1008,7 +1185,8 @@ class Handler(BaseHTTPRequestHandler):
                 events.pop(jid, None)
                 r = results.pop(jid)
                 if r.get("error"):
-                    return self._send(502, {"error": r["error"], "errorInfo": r.get("errorInfo"), "recipeMeta": meta})
+                    return self._send(502, {"error": r["error"], "errorInfo": r.get("errorInfo"), "recipeMeta": meta,
+                                        "hints": failure_hints(e["site"], meta, r.get("errorInfo"), recipe)})
                 d = r.get("data") or {}
                 if d.get("display") != sr["display"]:  # belt and braces: the row we hit must look like ours
                     return self._send(500, {"error": f"clicked row shows {d.get('display')}, expected {sr['display']}. Check the site!"})
@@ -1070,7 +1248,8 @@ class Handler(BaseHTTPRequestHandler):
             events.pop(jid, None)
             r = results.pop(jid)
             if r.get("error"):
-                return self._send(502, {"error": r["error"], "errorInfo": r.get("errorInfo"), "recipeMeta": meta})
+                return self._send(502, {"error": r["error"], "errorInfo": r.get("errorInfo"), "recipeMeta": meta,
+                                        "hints": failure_hints(site, meta, r.get("errorInfo"), recipe) if meta else []})
             out = {"ok": True, "data": r.get("data")}
             if r.get("key"):  # keys go to Keychain + .env only, never back to the caller
                 prefix = next((s.get("prefix", "") for s in (recipe or {}).get("steps", []) if s.get("action") == "readKey"), "") or args.get("prefix", "")
@@ -1201,8 +1380,11 @@ def main():
 
     if a.cmd == "serve":
         ensure_home()
-        print(f"keygal: listening on http://{HOST}:{PORT} (recipes in {RECIPES})")
+        srcs = ["~/.keygal/recipes"] + ([str(RECIPES) + " (dev)"] if dev_mode() else []) + \
+               (["signed feed + bundled snapshot"] if feed_enabled() else ["(signed feed disabled: no trusted key yet)"])
+        print(f"keygal: listening on http://{HOST}:{PORT} (engine {ENGINE}; recipes from {', '.join(srcs)})")
         threading.Thread(target=requeue_lost_jobs, daemon=True).start()
+        threading.Thread(target=feed_loop, daemon=True).start()
         ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
     elif a.cmd == "get":
         print(f"keygal: getting a {a.site} key (checks the ledger first, then the browser; log in if Chrome asks)…", file=sys.stderr)
@@ -1233,8 +1415,8 @@ def main():
             sys.exit("keygal: no such id")
         print("\n".join(find_uses(e["sha256"], a.roots)) or "(not found in any .env under those folders)")
     elif a.cmd == "sites" and a.sites_cmd == "test":
-        _, names = call("GET", "/recipes")
-        targets = names if a.all else [a.site]
+        _, listed = call("GET", "/recipes")
+        targets = [x["site"] for x in listed] if a.all else [a.site]
         if not targets or targets == [None]:
             sys.exit("keygal: give a site or --all")
         _, live = call("GET", "/profiles")
@@ -1287,7 +1469,7 @@ def main():
         print(f"keygal: wrote {out / 'recipes.json'}: version {b['version']}, {len(b['recipes'])} recipes ({', '.join(sorted(b['recipes']))})")
     elif a.cmd == "recipes":
         _, r = call("GET", "/recipes")
-        print("\n".join(r) or "(none)")
+        print("\n".join(x["site"] for x in r) or "(none)")
     else:
         body = {"cmd": a.cmd, "args": {}}
         if a.cmd == "revoke":

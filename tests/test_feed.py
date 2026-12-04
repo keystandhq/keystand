@@ -3,7 +3,7 @@ import base64
 import json
 import unittest
 
-from _kg import VECTORS, kg
+from _kg import FIXTURES, VECTORS, fresh_home, kg
 
 try:
     from cryptography.hazmat.primitives import serialization
@@ -159,6 +159,141 @@ class SignVerifyTest(unittest.TestCase):
         self.assertTrue(kg.version_ok(202612041530, 202612041530))
         self.assertTrue(kg.version_ok(202612041531, 202612041530))
         self.assertFalse(kg.version_ok(202612041529, 202612041530))
+
+
+def example(path="/keys"):
+    r = json.loads((FIXTURES / "good" / "full.json").read_text())
+    r["startUrl"] = "https://app.example.com" + path
+    return r
+
+
+@unittest.skipUnless(HAVE_CRYPTO, "cryptography not installed")
+class ResolveAndPullTest(unittest.TestCase):
+    def setUp(self):
+        import os
+        import tempfile
+        self.home = fresh_home()
+        self.tmp = kg.Path(tempfile.mkdtemp())
+        self.sk, keys = ephemeral()
+        self.saved = (kg.TRUSTED_KEYS, kg.BUNDLED, kg.RECIPES, os.environ.get("KEYGAL_DEV"))
+        kg.TRUSTED_KEYS = keys
+        kg.BUNDLED = self.tmp / "ext" / "recipes.json"
+        kg.RECIPES = self.tmp / "repo" / "recipes"
+        kg.RECIPES.mkdir(parents=True)
+        kg._verified_cache.clear()
+        kg._last_pull[0] = 0.0
+        os.environ["KEYGAL_DEV"] = "1"
+
+    def tearDown(self):
+        import os
+        kg.TRUSTED_KEYS, kg.BUNDLED, kg.RECIPES, dev = self.saved
+        if dev is None:
+            os.environ.pop("KEYGAL_DEV", None)
+        else:
+            os.environ["KEYGAL_DEV"] = dev
+
+    def bundle(self, version, recipe, min_engine=None):
+        src = self.tmp / f"src{version}"
+        src.mkdir(exist_ok=True)
+        (src / "example.json").write_text(json.dumps(recipe))
+        data = kg.bundle_recipes(src=src, version=version, commit="abc")
+        if min_engine:
+            b = json.loads(data)
+            b["recipes"]["example"]["minEngine"] = min_engine
+            data = json.dumps(b).encode()
+        return data, sign(self.sk, data).encode()
+
+    def write(self, path, data, sig):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        path.with_name(path.name + ".sig").write_bytes(sig)
+
+    def put_user(self, r):
+        kg.USER_RECIPES.mkdir(parents=True, exist_ok=True)
+        (kg.USER_RECIPES / "example.json").write_text(json.dumps(r))
+
+    def test_order_user_dev_official(self):
+        import os
+        self.write(kg.BUNDLED, *self.bundle(202601010000, example("/bundled")))
+        self.write(kg.feed_dir() / "recipes.json", *self.bundle(202602010000, example("/feed")))
+        r, m = kg.resolve_recipe("example")
+        self.assertEqual((m["source"], r["startUrl"], m["version"]), ("feed", "https://app.example.com/feed", 202602010000))
+        self.assertEqual(m["shadows"], ["bundled"])
+        (kg.RECIPES / "example.json").write_text(json.dumps(example("/dev")))
+        self.assertEqual(kg.resolve_recipe("example")[1]["source"], "dev")
+        os.environ["KEYGAL_DEV"] = "0"
+        self.assertEqual(kg.resolve_recipe("example")[1]["source"], "feed")
+        os.environ["KEYGAL_DEV"] = "1"
+        self.put_user(example("/mine"))
+        r, m = kg.resolve_recipe("example")
+        self.assertEqual((m["source"], m["shadows"]), ("user", ["dev", "feed", "bundled"]))
+
+    def test_newer_bundled_beats_older_feed(self):
+        self.write(kg.BUNDLED, *self.bundle(202603010000, example("/bundled")))
+        self.write(kg.feed_dir() / "recipes.json", *self.bundle(202602010000, example("/feed")))
+        self.assertEqual(kg.resolve_recipe("example")[1]["source"], "bundled")
+
+    def test_too_new_engine_falls_back_to_compatible_copy(self):
+        self.write(kg.BUNDLED, *self.bundle(202601010000, example("/bundled")))
+        self.write(kg.feed_dir() / "recipes.json", *self.bundle(202602010000, example("/feed"), min_engine=kg.ENGINE + 1))
+        r, m = kg.resolve_recipe("example")
+        self.assertEqual(m["source"], "bundled")
+
+    def test_tampered_cache_ignored(self):
+        data, sig = self.bundle(202602010000, example("/feed"))
+        self.write(kg.feed_dir() / "recipes.json", data.replace(b"/feed", b"/evil"), sig)
+        self.assertEqual(kg.resolve_recipe("example"), (None, None))
+
+    def test_feed_disabled_with_placeholder_key(self):
+        self.write(kg.BUNDLED, *self.bundle(202601010000, example("/bundled")))
+        kg.TRUSTED_KEYS = {"UNSET": ""}
+        self.assertEqual(kg.resolve_recipe("example"), (None, None))
+        self.assertEqual(kg.pull_feed(lambda u: b"")["status"], "disabled")
+        (kg.RECIPES / "example.json").write_text(json.dumps(example("/dev")))
+        self.assertEqual(kg.resolve_recipe("example")[1]["source"], "dev")
+
+    def test_pull_updates_then_refuses_rollback(self):
+        served = {}
+        fetch = lambda url: served[url]
+        url = kg.feed_url()
+        served[url], served[url + ".sig"] = self.bundle(202602010000, example("/v1"))
+        st = kg.pull_feed(fetch)
+        self.assertEqual((st["status"], st["version"]), ("updated", 202602010000))
+        self.assertEqual(kg.feed_state()["lastVersion"], 202602010000)
+        self.assertEqual(set(kg.feed_state()), {"lastVersion", "fetchedAt"})
+        self.assertEqual(kg.pull_feed(fetch)["status"], "current")
+        served[url], served[url + ".sig"] = self.bundle(202601010000, example("/old"))
+        self.assertEqual(kg.pull_feed(fetch)["status"], "rollback")
+        self.assertEqual(kg.resolve_recipe("example")[0]["startUrl"], "https://app.example.com/v1")
+
+    def test_pull_rejects_bad_signature_and_keeps_last_good(self):
+        url = kg.feed_url()
+        good = dict(zip((url, url + ".sig"), self.bundle(202602010000, example("/good"))))
+        kg.pull_feed(lambda u: good[u])
+        data, sig = self.bundle(202603010000, example("/evil"))
+        other, _ = ephemeral()
+        bad = {url: data, url + ".sig": sign(other, data).encode()}
+        self.assertEqual(kg.pull_feed(lambda u: bad[u])["status"], "invalid")
+        self.assertEqual(kg.resolve_recipe("example")[0]["startUrl"], "https://app.example.com/good")
+
+    def test_pull_network_failure(self):
+        def boom(url):
+            raise OSError("offline")
+        self.assertEqual(kg.pull_feed(boom)["status"], "fetch-failed")
+
+    def test_list_recipes(self):
+        self.write(kg.BUNDLED, *self.bundle(202601010000, example("/bundled")))
+        rows = kg.list_recipes()
+        self.assertEqual(rows, [{"site": "example", "source": "bundled", "version": 202601010000,
+                                 "hash": kg.recipe_hash(kg.strip_free_text(example("/bundled"))), "level": "minted", "shadows": []}])
+
+    def test_failure_hints(self):
+        self.write(kg.BUNDLED, *self.bundle(202601010000, example("/bundled")))
+        self.put_user(example("/mine"))
+        r, m = kg.resolve_recipe("example")
+        kg._last_pull[0] = 9e18  # no pull
+        hints = kg.failure_hints("example", m, {"kind": "step-failed", "step": 0}, r)
+        self.assertTrue(any("keygal recipe rm example" in h for h in hints))
 
 
 if __name__ == "__main__":
