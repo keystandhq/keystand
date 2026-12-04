@@ -14,6 +14,7 @@ import secrets as _secrets
 import sys
 from pathlib import Path
 
+from . import perms as _perms
 from .base import InvalidIdent, valid, validate
 
 GLOBAL_KEYS = {"version", "install_salt", "recovery", "default", "sites", "sinks", "reuse_from",
@@ -187,7 +188,7 @@ def load_project(root) -> dict:
     return check_project(d)
 
 
-PROJECT_SITE_KEYS = {"sinks", "var"}
+PROJECT_SITE_KEYS = {"sinks", "var", "perms", "scope"}   # perms/scope: what `keygal up` asks for (kgsinks/perms.py)
 
 
 def check_project(d) -> dict:
@@ -214,6 +215,13 @@ def check_project(d) -> dict:
                 raise ConfigError(f".keygal.json: sites.{site}: not allowed here: {', '.join(sorted(bad))}")
             if "var" in e and not valid("var", e["var"]):
                 raise ConfigError(f".keygal.json: sites.{site}.var is not an allowed variable name")
+            try:
+                if "perms" in e:
+                    _perms.check_perms(e["perms"])
+                if "scope" in e:
+                    _perms.check_scope(e["scope"])
+            except _perms.PermsError as x:
+                raise ConfigError(f".keygal.json: sites.{site}: {x}")
     if "env_file" in d and not valid("file", d["env_file"]):
         raise ConfigError(".keygal.json: env_file must be a .env* file name")
     return d

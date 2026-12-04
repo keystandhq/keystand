@@ -15,6 +15,7 @@ import re
 MARKER = "keygal"            # tag / label / field value that marks an item as KeyGal-managed
 FIELD_ID = "keygal_id"       # field / attribute / tag name holding the ledger id
 FIELD_SITE = "keygal_site"
+FIELD_PERMS = "keygal_perms"   # perms/scope text (kgsinks.perms.encode), where a sink can carry it
 
 
 class Secret:
@@ -174,7 +175,7 @@ class KeyCtx:
     `project_root` is live (from the caller) and is never persisted."""
 
     def __init__(self, *, key_id, site, var, sha256, label=None, account=None, project_id=None,
-                 project_root=None, env_file=None):
+                 project_root=None, env_file=None, meta=None):
         self.key_id = validate("key_id", key_id)
         self.site = validate("site", site)
         self.var = validate("var", var)
@@ -184,6 +185,10 @@ class KeyCtx:
         self.project_id = validate("project_id", project_id, optional=True)
         self.project_root = project_root      # Path, live only
         self.env_file = env_file              # Path, live only (the env sink's target)
+        # perms/scope as kgsinks.perms.encode() text (None = unknown): sinks with labels/tags/fields
+        # store it next to the KeyGal marker so adoption on another machine restores them.
+        from .perms import decode
+        self.meta = meta if decode(meta) is not None else None
 
 
 class Query:
@@ -315,6 +320,11 @@ class Sink:
     def delete(self, ptr: dict, ctx: KeyCtx) -> str:
         """'deleted' | 'absent'. Only deletes an item that carries the KeyGal marker and ctx.key_id."""
         raise NotSupported()
+
+    def meta(self, ptr: dict):
+        """The perms/scope text this sink stored with the item (kgsinks.perms.encode), or None when
+        the sink can't carry it or the item has none. Used only when adopting an item."""
+        return None
 
     def describe(self, ptr: dict) -> str:
         return f"{self.title}: {ptr.get('loc')}"

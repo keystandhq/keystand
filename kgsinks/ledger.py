@@ -4,6 +4,8 @@ Entry v2 adds:
   "v": 2,
   "pointers": [{"sink", "loc", "scope", "at", ...}],   where copies of the key live
   "pending":  [{"op": "store"|"delete", "sink", ...}],  work `keygal sync` still owes
+Optional (kgsinks/perms.py; missing = unknown, so older ledgers need no migration):
+  "perms": ["r2:read", ...], "scope": {"bucket": "media", ...}, "permsSource", "permsAt"
 A row with status "pending" is written before a mint click and replaced once the key is stored.
 """
 import json
@@ -13,6 +15,8 @@ import shutil
 import threading
 from contextlib import contextmanager
 from pathlib import Path
+
+from . import perms as _perms
 
 LOCK = threading.RLock()
 PATHLIKE = re.compile(r"(^|[\s\"'=])(/Users/|/home/|/private/|/tmp/|/var/|[A-Za-z]:\\\\|~/)")
@@ -46,6 +50,7 @@ class Ledger:
             for p in e.get("pointers") or []:
                 if PATHLIKE.search(json.dumps(p)):
                     raise ValueError("refusing to write a file path into the ledger")
+            _perms.validate_entry(e)   # perms/scope: allowlisted short strings only
         self.path.parent.mkdir(parents=True, exist_ok=True)
         os.chmod(self.path.parent, 0o700)
         _write_0600(self.path, text)
