@@ -74,7 +74,7 @@ recipes/ ──CI: lint → bundle → sign (Ed25519)──▶ indraneelk.github
   - `feed.js`: feed URL, pinned `TRUSTED_KEYS`, WebCrypto verify, refresh, bundled snapshot, official-recipe pick. Loaded with `importScripts`; Node-testable.
   - `scrub.js`: the share scrubber and prefilled issue links (popup). Same rules and fixtures as `scrub_recipe()` in `keygal`.
   - `recipes.json(.sig)` (optional, not committed yet): a verified feed snapshot for releases (`keygal recipe pull --snapshot extension/`). Missing is fine.
-- `kgsinks/` (stdlib only, Python 3.9+): `base.py` (Secret, identifier allowlists, Sink base), `runner.py` (the only subprocess path), `config.py`, `ledger.py`, `flow.py` (get/revoke/sync), `project.py` (`keygal init` scan + plan), `registry.py` (the fixed list) and one module per sink. See "Sinks" below.
+- `kgsinks/` (stdlib only, Python 3.9+): `base.py` (Secret, identifier allowlists, Sink base), `runner.py` (the only subprocess path), `config.py`, `ledger.py`, `labels.py` (key names, picking by label/id), `flow.py` (get/revoke/sync), `project.py` (`keygal init` scan + plan), `registry.py` (the fixed list) and one module per sink. See "Sinks" below.
 - `recipes/*.json`: the first-party library (CC-BY-4.0, `recipes/LICENSE`). Format below; `schema/recipe.schema.json` is a reference, `keygal recipe lint` is authoritative.
 - `tools/`: `sign_bundle.py` (keygen/sign/verify/pubkey), `verify_bundle.js` (WebCrypto verify), `schema_check.py`, `pii_check.py`, `canary.sh` + `com.keygal.canary.plist` (nightly canary, not installed).
 - `tests/`: `python3 -m unittest discover tests` and `node --test tests/` (no browser; stub HTTP clients and threads; ephemeral keys only). `tests/fakes/fakecli.py` fakes every sink CLI; `_kg.py` puts the fakes first on PATH for every test. `tests/minidom.js` + `tests/recordings/*.json` replay sanitized pages/responses through the engine (keys are `@@FAKEKEY(prefix,len)@@` placeholders, never key strings).
@@ -90,6 +90,8 @@ keygal serve                         # run the helper (keep running)
 keygal get <site> [--new] [--env .env] [--var NAME] [--to env,op:vault=Work] [--json] [--perm p1,p2] [--scope k=v]
                                      # reuse (ledger pointers) -> adopt (KeyGal items in read-capable sinks) -> mint
                                      # --perm/--scope: only keys recorded with them (kgsinks/perms.py)
+keygal get <site> --label NAME | --id ID   # pick a key by name (none -> mint with that name) / by id (never mints)
+keygal label <id|prefix> NEW [--json]  # rename in the ledger (keygal.label/1); unique per site+account among live keys
 keygal perms <key_id|site> [--set p1,p2] [--add p] [--rm p] [--scope k=v] [--unscope k] [--json]
                                      # show/record a key's perms and scope (not checked with the site)
 keygal init [path] [--yes] [--json]  # scan a repo -> keys needed, vault, run command; writes .keygal.json on y/--yes
@@ -98,7 +100,7 @@ keygal sinks [--json]                # every sink: installed / ready / mode, one
 keygal doctor [--json]               # helper, extension, config, recovery store, sinks, pending work
 keygal sync [<id>] [--json]          # retry failed deliveries/deletions (run inside the project for .env)
 keygal where <id> [--json] [--scan]  # pointers for a key (no values); --scan also hashes .env files
-keygal list [--check] [--json] [--perm p] [--scope k=v] | import [--perm] [--scope]
+keygal list [--check] [--json] [--perm p] [--scope k=v] [--label glob] | import [--label] [--perm] [--scope]
                                      # ledger (destinations, pending, expiry, last check, perms); import = recovery store + ledger
 keygal check [<id>] [--json]         # validity via the recipe's check endpoint -> ledger validity/checkedAt
 keygal get|revoke … --dry-run        # keygal.dryrun/1: recipe, profile routing, sinks, ledger; no job, nothing done
@@ -229,7 +231,7 @@ Experimental sinks only work when listed in the global config. Write-only sinks 
 
 Per-project `.keygal.json` (safe to commit): `{"sinks": [...], "sites": {"<site>": {"sinks": [...]}}, "sink_options": {"op": {"vault": "Dev"}}, "strict": true, "env_file": ".env.local"}`. It may only choose sinks the global config enables (listed anywhere in it, or the built-in default) and set options marked project-safe; it can never define sinks, endpoints, binaries, env forwarding or argv secrets. `strict` makes not-ready sinks fatal even on reuse. **No `KEYGAL_*` env var selects or redirects a sink.**
 
-Project `sites.<site>` entries may hold only `sinks`, `var` (the name the app reads, when it isn't the recipe's `envVar`), and `perms`/`scope` (what `keygal up` asks for; same allowlist as the ledger); `kgsinks.config.check_project` enforces the shape.
+Project `sites.<site>` entries may hold only `sinks`, `var` (the name the app reads, when it isn't the recipe's `envVar`), `perms`/`scope` (what `keygal up` asks for; same allowlist as the ledger) and `label` or `id` (which key; see "Labels and choosing a key"); `kgsinks.config.check_project` enforces the shape.
 
 ### Permissions and scope (kgsinks/perms.py)
 
@@ -239,6 +241,13 @@ Project `sites.<site>` entries may hold only `sinks`, `var` (the name the app re
 - `Flow.get(perms=, scope=)`: `_reuse` and `_adopt` consider only matching keys; no match → mint (recorded via `Flow.new_key_perms`: recipe `perms` if declared, else the requested; requested scope) with `perms.why_none()` in `notes` (and in the MintFailed hints, the `reuse_only` human action, and the no-mint needs_human). A recipe whose declared `perms` don't cover the request → needs_human (import it instead), no mint. No request = old behaviour.
 - `keygal.result/1` gained `perms`/`scope` (null = unknown); `list --json`, `where --json`, `perms --json` (`keygal.perms/1`) carry them plus `permsSource`/`permsAt`. `keygal perms <site>` with several keys → exit 2 and a list (ask for the key id).
 - Portability: `KeyCtx.meta` = `perms.encode()` text (`"p1,p2;k=v"`); `op` (field), `bw` (custom field), `vault` (`custom_metadata`, ≤ 512 bytes), `infisical` (`secretMetadata`), `aws-sm` (tag, `b32-` base32, ≤ 256) and `gcp-sm` (labels `keygal_perms_0..7`, base32 split into 63-char pieces) write it on create; `Sink.meta(ptr)` reads it back and `_adopt` records it (`permsSource: "import"`). Keychain/secret-tool are local-only (no portability to gain), others can't: adoption leaves perms unknown. `keygal perms` edits only the ledger, not stored metadata.
+
+### Labels and choosing a key (kgsinks/labels.py)
+
+- Reuse never picks silently: `Flow._reuse` with more than one live (status `active`) matching key returns `needs_human` (exit 2), `action: "ambiguous"`, `candidates` (`labels.candidate`: key_id, label, site, account, status, hint, createdAt, perms, scope; never values). Exactly one → reused as before. `reuse_only` (`up` phase 1) refuses the same way, so `up` mints nothing for that site. Adoption is unchanged (it only runs when no ledger key matches).
+- `Flow.get(pick_label=)`: reuse only live keys of that site with that label (perms/scope still filter); none → skip adoption and mint with that label (the site gets it too, via the recipe's `{label}`). A label held only by revoked/other-site keys doesn't block. A live same-site key with it that doesn't match (or `--new`) → `label_taken`, exit 2, no mint. `pick_id=`: exact id or unique prefix; missing/ambiguous prefix/other site/not active/lacking perms/failing check → `not_found`, exit 2; never mints or adopts. The helper takes `label`/`key_id` in the `/request` body (400 on bad shape).
+- Text rules: lookups need the `label` identifier allowlist; a *new* label (mint, rename, `import --label`) must also pass the perms secret check (no KEY_RE shape, no `@`). The helper's automatic `keygal-<project>-<date>` labels can look key-shaped, so they can be picked but not given. Unique per site + account among live keys (unknown account = same as any).
+- `keygal label` edits only the ledger: no sink stores the label (sinks carry id, site and perms metadata). The first rename keeps the old name as `siteLabel`; `revoke_identity`/`match` use `labels.site_label(e)` so row-text matching (`{label}({last3})`) still finds the row. `list` shows the label right after the id (and "on site: …" when it differs); `list --label` is an `fnmatchcase` glob.
 
 ### `keygal init` / `keygal up` (kgsinks/project.py + `cmd_init`/`cmd_up` in `keygal`)
 
@@ -345,6 +354,7 @@ Precedence for the delivery set: `--to` > project (site, then default) > global 
 - Unit tests: `python3 -m unittest discover tests` (lint, scrubber, bundle/sign/verify incl. RFC 8032 vectors and the pure-Python path, resolution order, feed pull/rollback, engine gating and job flow against the HTTP handler on a random port, CLI with a stubbed helper, finish by hand, dry-run, validity) and `node --test tests/` (extension `feed.js`, `scrub.js`, and `engine.js`/`net-hook.js` against `tests/recordings/` in `tests/minidom.js`). A new recording: replace every key with `@@FAKEKEY(prefix,len)@@` / `@@FAKEHEX(n)@@` and add new elements with `insert` actions (a key must not sit hidden in the page before the click). Then `node --check extension/*.js` and `./keygal recipe lint`. CI runs these plus the schema check, an ephemeral sign/verify round trip and `tools/pii_check.py`.
 - Tests never need a browser and never touch `~/.keygal` (HOME is a temp folder), real keys or real vaults: every sink CLI (`security`, `op`, `gh`, …) is a fake first on PATH, Vault/Infisical are fake HTTP servers on random ports, and nothing talks to a helper on 8799. Signing tests use throwaway keys. CI runs Python 3.9 (the floor) and 3.11.
 - `test_init_up`: fixture repos in `tests/fixtures/repos/` (copied to a temp dir and `git init`ed; no key-shaped strings), detection, refusal to pick non-enabled sinks, non-TTY/TTY/`--yes` behaviour, additive merge, and `up` ordering / readiness gate / exit codes against a fake helper on a random port.
+- `test_labels`: label/id pick, ambiguity refusal + candidates (flow, CLI JSON, `up`, dry-run), `keygal label` (siteLabel, uniqueness, validation), `list --label`, `.keygal.json` label/id, helper `/request` label.
 - Sink tests: `test_sink_core` (Secret, validation fuzz, runner, Keychain injection fuzz), `test_config` (precedence, project limits), `test_sink_contract` (every sink), `test_flow` (fan-out → pending → sync, recovery missing, revoke partial, migration), `test_cli_sinks`.
 - Live sink tests (opt-in, never in CI): `tools/live_sinks.sh [sink ...]` brings up throwaway local services (dev Vault/OpenBao, LocalStack, Vaultwarden, self-hosted Infisical, a Linux container with pass + gnome-keyring), runs `tests/live/` with `KEYGAL_LIVE=1` and a `kgtest_FAKE_` key through `Flow`, checks argv/env/`ps`/output/ledger for the value, and tears everything down. Results and versions: `docs/research/sinks-live-results.md`.
 - The browser side still needs real end-to-end runs: before claiming an engine change works, run it against a real site and check the effect independently: the site's API (200/401), `keygal rows`, the ledger file and the Keychain (`security find-generic-password -s keygal`).

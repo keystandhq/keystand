@@ -15,6 +15,7 @@ import uuid
 from pathlib import Path
 
 from . import config as _config
+from . import labels as _labels
 from . import perms as _perms
 from .base import (InvalidIdent, KeyCtx, Query, Secret, SinkError, now, valid, validate)
 from .ledger import Ledger
@@ -34,13 +35,18 @@ class MintFailed(Exception):
 
 
 def result(status, *, action="none", site=None, entry=None, var=None, delivered=(), pending=(), human=None,
-           error=None, notes=()):
-    return {"schema": SCHEMA, "status": status, "action": action, "site": site,
-            "key_id": (entry or {}).get("id"), "hint": (entry or {}).get("hint"), "var": var,
-            "delivered": list(delivered), "pending": list(pending), "human": human, "error": error,
-            "notes": list(notes), "exit": EXIT[status],
-            "perms": (entry or {}).get("perms") if _perms.known(entry) else None,
-            "scope": (entry or {}).get("scope") if _perms.known(entry) else None}
+           error=None, notes=(), candidates=None):
+    """candidates: the live keys an ambiguous request matched (action "ambiguous"); listed so an agent
+    can choose one with --id/--label. Never values."""
+    r = {"schema": SCHEMA, "status": status, "action": action, "site": site,
+         "key_id": (entry or {}).get("id"), "label": (entry or {}).get("label"), "hint": (entry or {}).get("hint"),
+         "var": var, "delivered": list(delivered), "pending": list(pending), "human": human, "error": error,
+         "notes": list(notes), "exit": EXIT[status],
+         "perms": (entry or {}).get("perms") if _perms.known(entry) else None,
+         "scope": (entry or {}).get("scope") if _perms.known(entry) else None}
+    if candidates is not None:
+        r["candidates"] = list(candidates)
+    return r
 
 
 def human(action, then=None):
@@ -195,15 +201,25 @@ class Flow:
         return _config.plan(self.cfg, site, to=to, project=project_cfg)
 
     def get(self, site, *, var, env_file=None, to=None, new=False, recipe=None, check=None, mint=None,
-            label=None, prefix="", start=None, reuse_only=False, perms=None, scope=None):
+            label=None, prefix="", start=None, reuse_only=False, perms=None, scope=None, pick_label=None,
+            pick_id=None):
         """perms/scope: only reuse/adopt a key whose recorded perms grant every requested one and
-        whose scope has every requested name=value (kgsinks/perms.py). None = any key (as before)."""
+        whose scope has every requested name=value (kgsinks/perms.py). None = any key (as before).
+        pick_label: only the live key with this label; none -> mint one with it (`label` is then the
+        same). pick_id: exactly this key (id or unique prefix); never mints. More than one live key
+        matching -> needs_human "ambiguous" with the candidates (kgsinks/labels.py)."""
         validate("site", site)
         validate("var", var)
         try:
             want = (_perms.check_perms(perms or []), _perms.check_scope(scope or {}))
         except _perms.PermsError as x:
             return result("error", site=site, error=str(x), var=var)
+        if pick_id is not None and (pick_label is not None or new):
+            return result("error", site=site, var=var, error="--id picks one existing key; don't combine it with "
+                                                             "--label or --new")
+        if pick_label is not None and not _labels.shape_ok(pick_label):
+            return result("error", site=site, var=var, error=f"invalid label {pick_label!r}: letters, digits, . _ - "
+                                                             "(max 128 chars)")
         proj = Project.at(self.cfg, start=start, env_file=env_file)
         try:
             pl = self.plan(site, to, proj)
@@ -215,8 +231,35 @@ class Flow:
             h = self._preflight(pl)
             if h:
                 return result("needs_human", site=site, var=var, human=h)
+        if pick_id is not None:
+            return self._get_by_id(site, pick_id, pl, proj, var, recipe, check, want)
         why = []
-        if not new:
+        if pick_label is not None:
+            named = [x for x in self.ledger.load() if _labels.is_live(x) and x.get("site") == site
+                     and x.get("label") == pick_label and valid("key_id", x.get("id") or "")]
+            if not new:
+                r = self._reuse(site, pl, proj, var, recipe, check, want, only=[x for x in named if _perms.matches(x, *want)])
+                if r:
+                    return r
+            named = [x for x in self.ledger.load() if _labels.is_live(x) and x.get("site") == site
+                     and x.get("label") == pick_label]
+            if named:   # the name is taken by a live key we can't (or were told not to) reuse
+                lack = ", ".join(_perms.missing(named[0], *want)) if not new else ""
+                return result("needs_human", action="label_taken", site=site, var=var,
+                              candidates=[_labels.candidate(x) for x in named], human=human(
+                                  f"The {site} key named {pick_label} ({named[0]['id']}) "
+                                  + (f"doesn't have {lack}" if lack else "already has that name") +
+                                  f", and labels are unique per site. Use another --label, rename it "
+                                  f"(keygal label {named[0]['id']} NEW) or revoke it.", f"keygal get {site} --label <other>"))
+            try:
+                _labels.check(pick_label)   # it becomes a new key's name
+            except _labels.LabelError as x:
+                return result("error", site=site, var=var, error=str(x))
+            label = pick_label
+            if any(want):
+                others = [x for x in self.ledger.load() if x.get("site") == site and x.get("status") == "active"]
+                why = [w for w in [_perms.why_none(site, others, *want)] if w]
+        elif not new:
             r = self._reuse(site, pl, proj, var, recipe, check, want)
             if r:
                 return r
@@ -319,10 +362,18 @@ class Flow:
                 bad.append((name, st.detail, st.fix))
         return bad
 
-    def _reuse(self, site, pl, proj, var, recipe, check, want=((), {})):
-        entries = sorted((x for x in self.ledger.load() if x.get("site") == site and x.get("status") == "active"
-                          and valid("key_id", x.get("id") or "") and _perms.matches(x, *want)),
-                         key=lambda x: x.get("createdAt") or "", reverse=True)
+    def _reuse(self, site, pl, proj, var, recipe, check, want=((), {}), only=None):
+        """Reuse the one live ledger key that matches (only: these candidates instead of every
+        matching key). Several -> needs_human "ambiguous" listing them; never a silent pick."""
+        pool = only if only is not None else [x for x in self.ledger.load() if x.get("site") == site
+                                               and x.get("status") == "active" and valid("key_id", x.get("id") or "")
+                                               and _perms.matches(x, *want)]
+        entries = sorted(pool, key=lambda x: x.get("createdAt") or "", reverse=True)
+        if len(entries) > 1:
+            cands = [_labels.candidate(x) for x in entries]
+            return result("needs_human", action="ambiguous", site=site, var=var, candidates=cands,
+                          human=human(f"{len(entries)} live {site} keys match; KeyGal won't pick one for you. "
+                                      + _labels.how_to_choose(site), f"keygal get {site} --id {entries[0]['id']}"))
         blocked = []
         for e in entries:
             secret, errors = self._read_any(e, prefer=pl.names())
@@ -344,6 +395,32 @@ class Flow:
                                       f"{x.fix or 'unlock it'}. KeyGal won't mint a duplicate.",
                                       f"keygal get {site} (or --new to mint another key anyway)"))
         return None
+
+    def _get_by_id(self, site, ref, pl, proj, var, recipe, check, want):
+        """`get --id`: exactly this key, or needs_human (exit 2). Never mints, never adopts."""
+        e, prob, hits = _labels.resolve_id(self.ledger.load(), ref)
+        then = f"keygal list (then keygal get {site} --id <key_id>)"
+        if prob:
+            return result("needs_human", action="not_found", site=site, var=var, human=human(prob, then),
+                          candidates=[_labels.candidate(x) for x in hits] if len(hits) > 1 else None)
+        if e.get("site") != site:
+            return result("needs_human", action="not_found", site=site, var=var,
+                          human=human(f"key {e['id']} is a {e.get('site')} key, not {site}", then))
+        if e.get("status") != "active":
+            return result("needs_human", action="not_found", site=site, var=var,
+                          human=human(f"key {e['id']} is {e.get('status')}, so it can't be used; --id never mints. "
+                                      f"Pick another key, or make one: keygal get {site} --label <name>", then))
+        lack = _perms.missing(e, *want)
+        if lack:
+            return result("needs_human", action="not_found", site=site, var=var,
+                          human=human(f"key {e['id']} isn't recorded with {', '.join(lack)} "
+                                      f"(keygal perms {e['id']} to see or record what it can do)", then))
+        r = self._reuse(site, pl, proj, var, recipe, check, want, only=[e])
+        if r:
+            return r
+        return result("needs_human", action="not_found", site=site, var=var, human=human(
+            f"key {e['id']} failed the site's check and is now marked invalid; --id never mints. "
+            f"Make a new one: keygal get {site} --label <name>", then))
 
     def _adopt(self, site, pl, proj, var, recipe, check, prefix, want=((), {})):
         known = {x.get("id") for x in self.ledger.load()}
@@ -448,6 +525,15 @@ class Flow:
         """Track a key the user already has: recovery store + ledger (no other delivery).
         perms/scope (optional): what the user says this key can do, recorded with permsSource "import"."""
         validate("site", site)
+        if label is not None:
+            try:
+                _labels.check(label)
+            except _labels.LabelError as x:
+                return result("error", site=site, error=str(x), var=var)
+            other = _labels.taken_by(self.ledger.load(), site, label, account, exclude=secret.sha256()[:12])
+            if other:
+                return result("error", site=site, var=var, error=f"label {label} is already used by live {site} key "
+                              f"{other['id']}; labels are unique per site and account (keygal label <id> NEW renames)")
         rec = None
         if perms is not None or scope is not None:
             try:

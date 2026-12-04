@@ -14,6 +14,7 @@ import secrets as _secrets
 import sys
 from pathlib import Path
 
+from . import labels as _labels
 from . import perms as _perms
 from .base import InvalidIdent, valid, validate
 
@@ -188,7 +189,8 @@ def load_project(root) -> dict:
     return check_project(d)
 
 
-PROJECT_SITE_KEYS = {"sinks", "var", "perms", "scope"}   # perms/scope: what `keygal up` asks for (kgsinks/perms.py)
+PROJECT_SITE_KEYS = {"sinks", "var", "perms", "scope", "label", "id"}   # perms/scope/label/id: what `keygal up` asks for
+                                                                  # (kgsinks/perms.py, kgsinks/labels.py)
 
 
 def check_project(d) -> dict:
@@ -222,6 +224,13 @@ def check_project(d) -> dict:
                     _perms.check_scope(e["scope"])
             except _perms.PermsError as x:
                 raise ConfigError(f".keygal.json: sites.{site}: {x}")
+            if "label" in e and not _labels.shape_ok(e["label"]):
+                raise ConfigError(f".keygal.json: sites.{site}.label must be a key name: letters, digits, . _ - "
+                                  "(max 128 chars)")
+            if "id" in e and not (isinstance(e["id"], str) and _labels.ID_REF_RE.fullmatch(e["id"])):
+                raise ConfigError(f".keygal.json: sites.{site}.id must be a key id (4-12 hex characters)")
+            if "label" in e and "id" in e:
+                raise ConfigError(f".keygal.json: sites.{site}: give label or id, not both")
     if "env_file" in d and not valid("file", d["env_file"]):
         raise ConfigError(".keygal.json: env_file must be a .env* file name")
     return d

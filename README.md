@@ -197,17 +197,49 @@ c55b0e9f1234  openai     active   sk-xxxx-xxxx…xxxx …  -> keychain,env  [per
   was stored; `keygal perms` edits only the ledger.
 - `--json` outputs (`get`: `keygal.result/1`, `list`, `where`, `perms`) carry `perms` and `scope` (`null` = never recorded).
 
+## Choosing a key (names, ids, ambiguity)
+
+Every key has an `id` (12 hex characters) and may have a `label` (its name). When several keys could serve a
+request, KeyGal never picks one silently.
+
+```
+keygal list                                  # id, then label, then site, status, hint, account, stores, perms
+keygal list --label 'ci-*' --json            # glob on labels
+keygal get openrouter --label ci-runner      # the live key named ci-runner; none -> make one with that name
+keygal get openrouter --id 3f9c              # exactly that key (id or unique prefix); never makes a new one
+keygal get cloudflare --perm r2:read --scope bucket=media   # or describe it; reused only if exactly one matches
+keygal label 3f9c prod                       # rename a key (ledger only)
+```
+
+- **Ambiguity:** if `get` (or `up`) would reuse a key and more than one live key matches the filters, it exits 2,
+  lists the candidates (id, label, account, perms, scope, hint; never values) and says how to choose. With
+  `--json` they are in `candidates` (`action: "ambiguous"`). Exactly one match: reused as before.
+- **`--label NAME`:** reuses the live key with that label (perms/scope filters still apply). If there is none, a
+  new key is made and gets that name on the site and in the ledger. A label held only by a revoked key or a key of
+  another site doesn't count. If a live key of that site already has it but doesn't match your `--perm`/`--scope`
+  (or you passed `--new`), `get` stops with exit 2 (`label_taken`) rather than make a second key with the same name.
+- **`--id ID`:** the key with that id or unique prefix. Missing, revoked, invalid, another site's key, or lacking
+  the requested perms: exit 2 with the reason. It never mints and never adopts.
+- **Labels:** letters, digits, `.` `_` `-`, up to 128 characters, starting with a letter or digit. A new label
+  (rename, `--label` that mints, `import --label`) must not look like a key or contain `@`. Unique per site and
+  account among live keys. Keys made without `--label` get `keygal-<project>-<date>`; you can still pick them by it.
+- **Renaming is ledger only.** No store keeps the label (stores carry id, site and perms only), so nothing else
+  changes. The key keeps its old name on the website; the ledger remembers it as `siteLabel` (`list` shows
+  "on site: …") and `match`/`revoke` still find the row by that name.
+- `.keygal.json` sites may carry `"label"` or `"id"` (not both) for `keygal up`:
+  `"sites": {"openrouter": {"label": "ci-runner"}}`.
+
 ## Ledger (memory)
 
 - `~/.keygal/ledger.json` (folder `700`, file `600`) has one entry per key: `id`, `site`, `status`, `label`, `account`, `hint`, `sha256`, `createdAt`, `source`, plus `pointers` (which sinks hold a copy) and `pending` (work `keygal sync` owes).
 - **No file paths and no secrets.** The ledger must not be a map to keys. A project `.env` is recorded as a salted project id + variable name. `keygal where <id>` lists the copies; `--scan` also hashes `.env*` files.
 - Existing ledgers are migrated once (backup `ledger.json.v1.bak`); each key's Keychain item is adopted as a pointer.
 - The recovery copy lives in the macOS Keychain (service `keygal`, account `<site>:<id>`), written via `security -i` on stdin with the value hex-encoded, so it never appears in `ps` and any key format works.
-- `keygal get <site>` reuses the newest active key if the recipe's free `check` endpoint accepts it. Otherwise it runs the recipe, which creates a key labelled `keygal-<project>-<date>`. A rejected key is marked `invalid`. `--new` forces a new key.
+- `keygal get <site>` reuses the active key if exactly one matches and the recipe's free `check` endpoint accepts it (several: exit 2 with the candidates; see "Choosing a key"). Otherwise it runs the recipe, which creates a key labelled `keygal-<project>-<date>`. A rejected key is marked `invalid`. `--new` forces a new key.
 - It writes the `.env` (atomically, 0600) after making sure git ignores it; a `.env` tracked by git is refused.
 - Each entry may carry `validUntil` (from the recipe's `expiry` or `{date+N}`) and `validity` (`valid|invalid|unknown`) + `checkedAt` from `keygal check` / `keygal list --check`. `keygal list` flags keys expiring within 14 days.
 - Optional `perms`, `scope`, `permsSource` (`recipe|user|import|site`) and `permsAt`: see "Permissions and scope" above. Older ledgers have none, which reads as unknown; nothing is migrated.
-- Other commands: `list [--check] [--json] [--perm p] [--scope k=v]`, `check [<id>]`, `import [--perm] [--scope]`, `where`, `perms`. `get`, `revoke` and `recipe test` take `--dry-run` (diagnostic JSON, nothing done).
+- Other commands: `list [--check] [--json] [--perm p] [--scope k=v] [--label glob]`, `label <id> NEW`, `check [<id>]`, `import [--label] [--perm] [--scope]`, `where`, `perms`. `get`, `revoke` and `recipe test` take `--dry-run` (diagnostic JSON, nothing done).
 
 ## Matching ledger keys to the site's rows (the site never shows the full key again)
 

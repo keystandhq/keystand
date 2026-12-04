@@ -27,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # kgsinks/ lives next 
 import kgsinks  # noqa: E402
 from kgsinks import config as sinkconfig  # noqa: E402
 from kgsinks import flow as sinkflow  # noqa: E402
+from kgsinks import labels as kglabels  # noqa: E402
 from kgsinks import perms as kgperms  # noqa: E402
 from kgsinks import project as kgproject  # noqa: E402
 from kgsinks.base import InvalidIdent, Secret, SinkError, valid as ident_ok  # noqa: E402
@@ -1344,7 +1345,7 @@ def revoke_identity(e, recipe, key=None):
         return {"display": sr["display"]}, None
     if sr.get("rowBy") == "rowText" and sr.get("rowMatch"):
         tpl = ((recipe or {}).get("revoke") or {}).get("rowText")
-        if key and e.get("label") and tpl and render_row_text(tpl, e["label"], key) != sr["rowMatch"]:
+        if key and kglabels.site_label(e) and tpl and render_row_text(tpl, kglabels.site_label(e), key) != sr["rowMatch"]:
             return None, "the recorded row text doesn't match this key and label; run `keygal match` again"
         return {"rowText": sr["rowMatch"]}, None
     return None, "no way to find this key's row on the site (no site key ID, unique display or row text); run `keygal match` first"
@@ -1648,8 +1649,9 @@ class Handler(BaseHTTPRequestHandler):
                     how = ("site-key-id", e["siteRecord"]["confidence"]) if row else ("site-key-id-missing", "gone")
                     row_match = None
                 else:
-                    row_match = render_row_text(((recipe.get("revoke") or {}).get("rowText")), e.get("label"), key)
-                    row, how = match_rows(rows, key, prefix, e.get("label"), row_match)
+                    name = kglabels.site_label(e)   # the key's name on the site (a ledger rename keeps it)
+                    row_match = render_row_text(((recipe.get("revoke") or {}).get("rowText")), name, key)
+                    row, how = match_rows(rows, key, prefix, name, row_match)
                 if row:
                     rec = site_record(row, *how, rows=rows, key=key,
                                       row_match=row_match if how[0] == "label+key-suffix" else None)
@@ -1665,6 +1667,14 @@ class Handler(BaseHTTPRequestHandler):
                 import datetime
                 project = re.sub(r"[^a-z0-9-]", "-", Path(env).parent.name.lower()).strip("-") or "project"
                 label = f"keygal-{project}-{datetime.date.today().isoformat()}"[:120]
+                pick_label = b.get("label") if b.get("label") is not None else None
+                pick_id = b.get("key_id") if b.get("key_id") is not None else None
+                if pick_label is not None and not kglabels.shape_ok(pick_label):
+                    return self._send(400, {"error": "bad label (letters, digits, . _ -; max 128 chars)"})
+                if pick_id is not None and not (isinstance(pick_id, str) and kglabels.ID_REF_RE.fullmatch(pick_id)):
+                    return self._send(400, {"error": "bad key id (4-12 hex characters)"})
+                if pick_label is not None:
+                    label = pick_label   # a new key gets the name the caller asked for
                 seen = {}
                 mint_at = next((i for i, s_ in enumerate((recipe or {}).get("steps", [])) if s_.get("mints")), None)
 
@@ -1707,7 +1717,8 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     res = fl.get(site, var=var, env_file=Path(env), to=b.get("to") or None, new=bool(b.get("new")),
                                  recipe=recipe, check=check_key, mint=mint, label=label, prefix=recipe_prefix(recipe),
-                                 start=cwd, reuse_only=bool(b.get("reuse_only")), perms=want_perms, scope=want_scope)
+                                 start=cwd, reuse_only=bool(b.get("reuse_only")), perms=want_perms, scope=want_scope,
+                                 pick_label=pick_label, pick_id=pick_id)
                 except sinkflow.MintFailed as x:
                     if x.body.get("manual") and manual_slot(token):
                         with manual_lock:
@@ -1960,6 +1971,10 @@ def emit(res: dict, as_json: bool) -> int:
               file=sys.stderr)
     if res.get("error"):
         print(f"keygal: failed: {res['error']}", file=sys.stderr)
+    if res.get("candidates"):
+        print(f"keygal: {len(res['candidates'])} candidate key(s) (id, label, account, perms):", file=sys.stderr)
+        for c in res["candidates"]:
+            print(f"keygal:   {kglabels.describe(c)}", file=sys.stderr)
     h = res.get("human")
     if h:
         print(f"keygal: needs a human: {h['action']}" + (f"\nkeygal: then: {h['then']}" if h.get("then") else ""), file=sys.stderr)
@@ -1980,12 +1995,14 @@ def forwarded_env(cfg) -> dict:
 
 
 def request_get(cfg, site, *, env, var=None, new=False, to=None, cwd=None, reuse_only=False, quiet=False,
-                perms=None, scope=None) -> dict:
+                perms=None, scope=None, label=None, key_id=None) -> dict:
     """One `get` through the helper -> keygal.result/1 (never raises for helper/extension trouble).
-    perms/scope: reuse only a key recorded with them; a new key is recorded with them."""
+    perms/scope: reuse only a key recorded with them; a new key is recorded with them.
+    label: the live key with this name (none -> a new key gets it). key_id: exactly that key; never mints."""
     body = {"site": site, "env": str(Path(env).resolve()), "var": var, "new": new, "to": to,
             "cwd": cwd or os.getcwd(), "fwd_env": forwarded_env(cfg), **({"reuse_only": True} if reuse_only else {}),
-            **({"perms": list(perms)} if perms else {}), **({"scope": dict(scope)} if scope else {})}
+            **({"perms": list(perms)} if perms else {}), **({"scope": dict(scope)} if scope else {}),
+            **({"label": label} if label is not None else {}), **({"key_id": key_id} if key_id is not None else {})}
     try:
         code, r = call("POST", "/request", body, raise_down=True)
     except HelperDown:
@@ -2019,18 +2036,33 @@ def perms_args(a):
     return kgperms.parse_perms(getattr(a, "perm", None)), kgperms.parse_scope(getattr(a, "scope", None))
 
 
+def pick_args(a):
+    """(label, key_id) from --label/--id; raises ValueError with a message for bad combinations."""
+    label, kid = getattr(a, "label", None), getattr(a, "id", None)
+    if label is not None and kid is not None:
+        raise ValueError("give --label or --id, not both")
+    if kid is not None and getattr(a, "new", False):
+        raise ValueError("--id picks an existing key; it can't be combined with --new")
+    if label is not None and not kglabels.shape_ok(label):
+        raise ValueError(f"invalid label {label!r}: letters, digits, . _ - (max 128 chars)")
+    if kid is not None and not kglabels.ID_REF_RE.fullmatch(kid):
+        raise ValueError(f"invalid key id {kid!r}: 4-12 hex characters (keygal list)")
+    return label, kid
+
+
 def cmd_get(a) -> int:
     try:
         cfg = config()
         perms, scope = perms_args(a)
+        label, kid = pick_args(a)
     except sinkconfig.ConfigError as x:
         return emit(sinkflow.result("error", site=a.site, error=f"~/.keygal/config.json: {x}"), a.json)
-    except kgperms.PermsError as x:
+    except (kgperms.PermsError, ValueError) as x:
         return emit(sinkflow.result("error", site=a.site, error=str(x)), a.json)
     if not a.json:
         print(f"keygal: getting a {a.site} key (checks the ledger first, then the browser; log in if Chrome asks)…", file=sys.stderr)
     return emit(request_get(cfg, a.site, env=a.env, var=a.var, new=a.new, to=a.to, quiet=a.json, perms=perms,
-                            scope=scope), a.json)
+                            scope=scope, label=label, key_id=kid), a.json)
 
 
 # ---------- --dry-run: resolve everything, act on nothing ----------
@@ -2081,16 +2113,21 @@ def cmd_dry_get(a) -> int:
     reuse candidates (no values read). No job is queued and nothing is minted."""
     try:
         perms, scope = perms_args(a)
-    except kgperms.PermsError as x:
+        label, kid = pick_args(a)
+    except (kgperms.PermsError, ValueError) as x:
         return dry_exit({"schema": "keygal.dryrun/1", "cmd": "get", "site": a.site, "status": "error", "problems": [str(x)]})
-    return dry_exit(dry_get_report(a.site, var=a.var, env=a.env, to=a.to, new=a.new, perms=perms, scope=scope))
+    return dry_exit(dry_get_report(a.site, var=a.var, env=a.env, to=a.to, new=a.new, perms=perms, scope=scope,
+                                   label=label, key_id=kid))
 
 
-def dry_get_report(site, *, var=None, env=".env", to=None, new=False, contact=True, perms=None, scope=None) -> dict:
+def dry_get_report(site, *, var=None, env=".env", to=None, new=False, contact=True, perms=None, scope=None,
+                   label=None, key_id=None) -> dict:
     """The keygal.dryrun/1 report for one `get`. contact=False skips asking the helper for profiles."""
     rep_ = {"schema": "keygal.dryrun/1", "cmd": "get", "site": site, "status": "ok", "problems": []}
     if perms or scope:
         rep_["want"] = {"perms": list(perms or []), "scope": dict(scope or {})}
+    if label is not None or key_id is not None:
+        rep_.setdefault("want", {}).update({"label": label} if label is not None else {"id": key_id})
     rec = dry_recipe(site)
     rep_["recipe"] = rec
     if not rec["found"]:
@@ -2118,9 +2155,16 @@ def dry_get_report(site, *, var=None, env=".env", to=None, new=False, contact=Tr
         rep_["status"] = "error"
         rep_["problems"].append(str(x))
         return rep_
-    every = [e for e in load_ledger() if e.get("site") == site and e.get("status") == "active"]
+    ents = load_ledger()
+    every = [e for e in ents if e.get("site") == site and e.get("status") == "active"]
     active = [e for e in every if kgperms.matches(e, perms or [], scope or {})]
-    rep_["ledger"] = [{"key_id": e["id"], "hint": e.get("hint"), "sinks": [p["sink"] for p in e.get("pointers") or []],
+    if label is not None:
+        active = [e for e in active if e.get("label") == label]
+    if key_id is not None:
+        hit, prob, _ = kglabels.resolve_id(ents, key_id)
+        active = [e for e in active if hit and e.get("id") == hit.get("id")]
+    rep_["ledger"] = [{"key_id": e["id"], "label": e.get("label"), "hint": e.get("hint"),
+                       "sinks": [p["sink"] for p in e.get("pointers") or []],
                        "validUntil": e.get("validUntil"), "validity": e.get("validity"),
                        "perms": e.get("perms") if kgperms.known(e) else None,
                        "scope": e.get("scope") if kgperms.known(e) else None} for e in active]
@@ -2129,6 +2173,26 @@ def dry_get_report(site, *, var=None, env=".env", to=None, new=False, contact=Tr
             f"{len(every) - len(active)} other {site} key(s) don't match the requested perms/scope"
     reuse = bool(active) and not new
     rep_["wouldDo"] = "reuse (checks the stored key first; mints only if it doesn't work)" if reuse else "mint a new key"
+    if reuse and len(active) > 1:
+        rep_["wouldDo"] = "refuse: several keys match (ambiguous)"
+        rep_["candidates"] = [kglabels.candidate(e) for e in active]
+        rep_["status"] = "needs_human"
+        rep_["problems"].append(f"{len(active)} live {site} keys match; " + kglabels.how_to_choose(site))
+        return rep_
+    if key_id is not None and not active:
+        rep_["wouldDo"] = "refuse: --id never mints"
+        rep_["status"] = "needs_human"
+        rep_["problems"].append(f"no usable {site} key {key_id} (missing, revoked, another site's, or lacking the "
+                                "requested perms)")
+        return rep_
+    if label is not None and not reuse:
+        taken = [e for e in every if e.get("label") == label]
+        if taken:
+            rep_["wouldDo"] = "refuse: the label is taken by a live key"
+            rep_["status"] = "needs_human"
+            rep_["problems"].append(f"label {label} is used by live key {taken[0]['id']}")
+            return rep_
+        rep_["wouldDo"] = f"mint a new key named {label}"
     rep_["profiles"] = dry_profiles(site, rec["minEngine"]) if contact else \
         {"helper": "not contacted (dry run)", "ok": True}
     if not reuse:   # minting needs the browser and every target ready (reuse can deliver partially)
@@ -2401,7 +2465,8 @@ def cmd_up(a) -> int:
         recipe = resolve_recipe(site)[0]
         var = e.get("var") or (recipe or {}).get("envVar")
         rows.append((site, var))
-        want[site] = {"perms": e.get("perms") or None, "scope": e.get("scope") or None}   # checked by load_project
+        want[site] = {"perms": e.get("perms") or None, "scope": e.get("scope") or None,   # checked by load_project
+                      "label": e.get("label"), "key_id": e.get("id")}
         if not recipe:
             errors[site] = sinkflow.result("error", site=site, var=var, error=f"no recipe for {site}")
             continue
@@ -2486,6 +2551,8 @@ def cmd_up(a) -> int:
             print(f"      {r['error']}")
         if r.get("human") and r["status"] != "ok":
             print(f"      needs a human: {r['human']['action']}")
+        for c in r.get("candidates") or []:
+            print(f"        {kglabels.describe(c)}")
     counts = {}
     for r in out:
         counts[_up_label(r)] = counts.get(_up_label(r), 0) + 1
@@ -2714,21 +2781,27 @@ def cmd_ledger_list(a) -> int:
         return 1
     if perms or scope:
         entries = [e for e in entries if kgperms.matches(e, perms, scope)]
+    pattern = getattr(a, "label", None)
+    if pattern is not None:
+        entries = kglabels.glob(entries, pattern)
     if getattr(a, "json", False):
         print(json.dumps({"schema": "keygal.list/1", "keys": [
-            {k: e.get(k) for k in ("id", "site", "status", "hint", "label", "account", "createdAt", "validUntil",
-                                   "validity", "checkedAt")} | {"sinks": [p["sink"] for p in e.get("pointers") or []],
+            {k: e.get(k) for k in ("id", "label", "site", "status", "hint", "account", "createdAt", "validUntil",
+                                   "validity", "checkedAt", "siteLabel")} | {"sinks": [p["sink"] for p in e.get("pointers") or []],
                                                                "expiringSoon": expiry_note(e)[1] and e.get("status") == "active"}
             | perms_fields(e) for e in entries]}, indent=2))
         return 0
     if not entries:
-        print("(no keys match)" if perms or scope else "(ledger empty)")
+        print("(no keys match)" if perms or scope or pattern is not None else "(ledger empty)")
     for e in entries:
         where = ",".join(p["sink"] for p in e.get("pointers") or []) or "-"
         pend = ",".join(x["sink"] for x in e.get("pending") or [])
         exp = expiry_note(e)[0]
         val = e.get("validity")
-        print(f"{e['id']}  {e.get('site', '?'):<10} {e.get('status', '?'):<8} {e.get('hint') or '-':<28} {e.get('label') or '-':<32} "
+        name = e.get("label") or "(no label)"
+        if e.get("siteLabel") and e.get("siteLabel") != e.get("label"):
+            name += f" (on site: {e['siteLabel']})"
+        print(f"{e['id']}  {name:<28} {e.get('site', '?'):<10} {e.get('status', '?'):<8} {e.get('hint') or '-':<28} "
               f"{e.get('account') or '-'}{'  [chrome: ' + e['profile'] + ']' if e.get('profile') and e.get('profile') != e.get('account') else ''}"
               f"  {e.get('createdAt', '')}  -> {where}  [{kgperms.describe(e)}]" + (f"  [pending: {pend}]" if pend else "")
               + (f"  [{exp}]" if exp else "") + (f"  [check: {val} {str(e.get('checkedAt') or '')[:10]}]" if val else ""))
@@ -2755,6 +2828,48 @@ def cmd_import(a) -> int:
     except (InvalidIdent, sinkconfig.ConfigError, kgperms.PermsError) as x:
         res = sinkflow.result("error", site=a.site, error=str(x))
     return emit(res, False)
+
+
+def cmd_label(a) -> int:
+    """Rename a key in the ledger (`keygal label <id|prefix> NEW`). Ledger only: no sink stores the
+    label, and the key's name on the website doesn't change (kept as siteLabel for revoke/match)."""
+    as_json = getattr(a, "json", False)
+
+    def out(code, status, msg, **extra):
+        if as_json:
+            print(json.dumps({"schema": "keygal.label/1", "status": status, "message": msg, **extra}, indent=2))
+        else:
+            print(f"keygal: {msg}", file=sys.stdout if code == 0 else sys.stderr)
+            for c in extra.get("candidates") or []:
+                print(f"  {kglabels.describe(c)}", file=sys.stderr)
+        return code
+    try:
+        kglabels.check(a.new_label)
+    except kglabels.LabelError as x:
+        return out(1, "error", str(x))
+    with ledger().edit() as entries:
+        e, prob, hits = kglabels.resolve_id(entries, a.target)
+        if prob:
+            return out(2 if len(hits) > 1 else 1, "ambiguous" if len(hits) > 1 else "error", prob,
+                       candidates=[kglabels.candidate(x) for x in hits] if len(hits) > 1 else [])
+        old = e.get("label")
+        if old == a.new_label:
+            return out(0, "ok", f"{e['id']} is already named {old}", key_id=e["id"], site=e.get("site"), label=old,
+                       previous=old, siteLabel=kglabels.site_label(e))
+        other = kglabels.taken_by(entries, e.get("site"), a.new_label, e.get("account"), exclude=e["id"]) \
+            if kglabels.is_live(e) else None
+        if other:
+            return out(2, "taken", f"{a.new_label} is already the name of live {e.get('site')} key {other['id']}; "
+                       "labels are unique per site and account (rename that one first)",
+                       candidates=[kglabels.candidate(other)])
+        if old and "siteLabel" not in e:
+            e["siteLabel"] = old   # the name the website shows; revoke/match find the row by it
+        e["label"] = a.new_label
+        e["labelAt"] = sinkflow.now()
+        site_name = kglabels.site_label(e)
+    note = "ledger only" + (f"; on {e.get('site')} it is still called {site_name}" if site_name != a.new_label else "")
+    return out(0, "ok", f"{e['id']} renamed {old or '(no label)'} -> {a.new_label} ({note})", key_id=e["id"],
+               site=e.get("site"), label=a.new_label, previous=old, siteLabel=site_name)
 
 
 def cmd_perms(a) -> int:
@@ -2835,6 +2950,8 @@ def main():
                    "repeatable, e.g. r2:read,r2:write); a new key is recorded with them")
     g.add_argument("--scope", action="append", help="only reuse a key recorded with this scope name=value "
                    "(repeatable, e.g. bucket=media); a new key is recorded with it")
+    g.add_argument("--label", help="the key with this name (keygal list); if none, a new key is made with it")
+    g.add_argument("--id", help="exactly this key (id or a unique prefix from keygal list); never makes a new one")
     it = sub.add_parser("init", help="scan this repo: which keys it needs, where they go; writes .keygal.json")
     it.add_argument("path", nargs="?", help="repo folder (default: the git root of the current folder)")
     it.add_argument("--yes", action="store_true", help="write without asking (additive changes only)")
@@ -2862,6 +2979,11 @@ def main():
     ls.add_argument("--json", action="store_true")
     ls.add_argument("--perm", action="append", help="only keys whose recorded perms grant these (comma list)")
     ls.add_argument("--scope", action="append", help="only keys recorded with this scope name=value")
+    ls.add_argument("--label", help="only keys whose label matches this glob, e.g. 'ci-*'")
+    lb = sub.add_parser("label", help="rename a key in the ledger (labels are unique per site and account)")
+    lb.add_argument("target", help="key id or a unique prefix (keygal list)")
+    lb.add_argument("new_label", metavar="NEW", help="the new name: letters, digits, . _ - (no keys or emails)")
+    lb.add_argument("--json", action="store_true")
     ck = sub.add_parser("check", help="is each key still valid? (the recipe's free check endpoint; updates the ledger)")
     ck.add_argument("id", nargs="?")
     ck.add_argument("--json", action="store_true")
@@ -2981,6 +3103,8 @@ def main():
         sys.exit(cmd_import(a))
     elif a.cmd == "perms":
         sys.exit(cmd_perms(a))
+    elif a.cmd == "label":
+        sys.exit(cmd_label(a))
     elif a.cmd == "where":
         a.roots_given = bool(a.roots)
         a.roots = a.roots or ["~/Desktop", "~/Documents", "~/Projects"]

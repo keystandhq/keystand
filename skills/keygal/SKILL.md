@@ -19,10 +19,13 @@ Doppler, ...). **You never see a key and must never ask for one.**
 ```
 keygal get <site> [--env .env] [--var NAME] [--to env,op:vault=Work] [--json]   # reuse a working key, else make one
 keygal get <site> --perm r2:read --scope bucket=media   # only a key recorded with these perms/scope, else a new one
+keygal get <site> --label NAME        # the key with this name; none -> a new key with that name
+keygal get <site> --id ID             # exactly this key (id or unique prefix); never makes a new one
 keygal get <site> --dry-run           # what would happen (recipe, Chrome profile, stores, reuse); acts on nothing
 keygal init [path] [--yes] [--json]   # scan the repo: keys it needs, vault, run command; writes .keygal.json
 keygal up [--dry-run] [--json] [--new]  # every key .keygal.json lists: reuse first, mint only what's missing
-keygal list [--check] [--json] [--perm p] [--scope k=v]   # keys: site, hint, where stored, expiry, check, perms
+keygal list [--check] [--json] [--perm p] [--scope k=v] [--label 'glob']   # keys: id, label, site, stores, perms
+keygal label <id> NEW                 # rename a key (ledger only; ask the user first)
 keygal perms <key_id|site> [--json]   # what a key may do and is limited to (as recorded)
 keygal check [<id>] [--json]          # is each key still valid? (the site's free check endpoint)
 keygal where <id> [--json]            # where copies of a key live (names, never values)
@@ -33,7 +36,8 @@ keygal doctor                         # helper, extension, stores
 Run `keygal serve` once in a terminal if the helper isn't running (`keygal doctor` says).
 
 ## Results (`--json`, schema `keygal.result/1`)
-`{status, action, site, key_id, hint, var, delivered[], pending[], human, error, exit, perms, scope}`. Never contains the key.
+`{status, action, site, key_id, label, hint, var, delivered[], pending[], human, error, exit, perms, scope}`, plus
+`candidates[]` when the request was ambiguous. Never contains the key.
 
 | exit | status | what to do |
 |---|---|---|
@@ -41,6 +45,18 @@ Run `keygal serve` once in a terminal if the helper isn't running (`keygal docto
 | 2 | needs_human | Tell the user `human.action` (log in to the site in Chrome, unlock a password manager, or **finish by hand in the KeyGal popup**: they paste the key there, not to you). Then run `human.then`. |
 | 3 | partial | The key works but some stores are pending; tell the user, `keygal sync` retries. |
 | 1 | error | Report `error`; if a `report` link is present, offer it to the user. |
+
+## Choosing a key (several keys for one site)
+1. `keygal list --json` (or `keygal list --label 'ci-*' --json`): each key's `id`, `label`, `site`, `account`, `perms`, `scope`.
+2. Pick it: `keygal get <site> --label <label> --json` or `keygal get <site> --id <id> --json`.
+3. Or describe it: `keygal get <site> --perm ... --scope ... --json`.
+- If more than one live key matches, `get`/`up` exit 2 with `action: "ambiguous"` and `candidates`
+  (`key_id`, `label`, `account`, `perms`, `scope`, `hint`). Choose with `--id` or `--label`, or narrow with
+  `--perm`/`--scope`. If you can't tell which one the task needs, ask the user; never guess.
+- `--id` never makes a key: missing/revoked/other site → exit 2; tell the user.
+- `--label NAME` with no such key makes a new one named NAME (ask first, as for any new key). If a live key
+  already has that name but doesn't fit `--perm`/`--scope`, it's exit 2 `label_taken`: ask the user.
+- Labels: letters, digits, `.` `_` `-`; never a key or an email. `.keygal.json` sites may carry `"label"` or `"id"`.
 
 ## Keys with specific permissions (Cloudflare, Supabase, ... many keys per account)
 - Ask for what the task needs: `keygal get cloudflare --perm r2:read --scope bucket=media --json`. Perms are short
