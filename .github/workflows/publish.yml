@@ -1,0 +1,90 @@
+name: publish recipes
+
+# Bundles recipes/, signs the bundle, checks it verifies under the keys pinned in the code
+# (Python, pure Python and WebCrypto), and pushes it to the public keygal-recipes repo
+# (GitHub Pages: https://indraneelk.github.io/keygal-recipes/v1/recipes.json).
+# Secrets live in the `publish` environment (protect it with a required reviewer):
+#   KEYGAL_FEED_SIGNING_KEY    keyId:<base64 seed>[,keyId:<seed>]  (tools/sign_bundle.py keygen)
+#   KEYGAL_RECIPES_DEPLOY_KEY  private SSH deploy key with write access to keygal-recipes
+on:
+  push:
+    branches: [master]
+    paths: ["recipes/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-recipes
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: publish
+    steps:
+      - name: Check the publish secrets exist
+        id: gate
+        env:
+          SIGNING_KEY: ${{ secrets.KEYGAL_FEED_SIGNING_KEY }}
+          DEPLOY_KEY: ${{ secrets.KEYGAL_RECIPES_DEPLOY_KEY }}
+        run: |
+          if [ -z "$SIGNING_KEY" ] || [ -z "$DEPLOY_KEY" ]; then
+            echo "::notice::KEYGAL_FEED_SIGNING_KEY or KEYGAL_RECIPES_DEPLOY_KEY is not set; skipping publish."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.skip != 'true'
+      - uses: actions/setup-python@v5
+        if: steps.gate.outputs.skip != 'true'
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        if: steps.gate.outputs.skip != 'true'
+        with:
+          node-version: "22"
+
+      - name: Lint, bundle and sign
+        if: steps.gate.outputs.skip != 'true'
+        env:
+          KEYGAL_FEED_SIGNING_KEY: ${{ secrets.KEYGAL_FEED_SIGNING_KEY }}
+        run: |
+          python3 -m pip install cryptography
+          ./keygal recipe lint
+          ./keygal recipe bundle --out dist
+          python3 tools/sign_bundle.py sign dist/recipes.json
+
+      - name: Verify both ways against the pinned TRUSTED_KEYS
+        if: steps.gate.outputs.skip != 'true'
+        run: |
+          python3 tools/sign_bundle.py verify dist/recipes.json
+          python3 tools/sign_bundle.py verify dist/recipes.json --pure
+          node tools/verify_bundle.js dist/recipes.json
+
+      - name: Push to keygal-recipes
+        if: steps.gate.outputs.skip != 'true'
+        env:
+          DEPLOY_KEY: ${{ secrets.KEYGAL_RECIPES_DEPLOY_KEY }}
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan github.com >> ~/.ssh/known_hosts 2>/dev/null
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes"
+          git clone --depth 1 git@github.com:indraneelk/keygal-recipes.git site
+          new="$(python3 -c 'import json; print(json.load(open("dist/recipes.json"))["version"])')"
+          if [ -f site/v1/recipes.json ]; then
+            old="$(python3 -c 'import json; print(json.load(open("site/v1/recipes.json"))["version"])')"
+            if [ "$new" -lt "$old" ]; then echo "::error::new version $new is older than published $old"; exit 1; fi
+          fi
+          mkdir -p site/v1
+          cp dist/recipes.json dist/recipes.json.sig site/v1/
+          touch site/.nojekyll
+          cd site
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "nothing changed"; exit 0; fi
+          git commit -m "recipes v$new (keygal ${GITHUB_SHA::12})"
+          git push origin HEAD

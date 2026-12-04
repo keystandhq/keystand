@@ -1,0 +1,59 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Unit tests without cryptography (pure-Python Ed25519 path, stdlib only)
+        run: python3 -m unittest discover tests
+
+      - name: Install test-only dependencies
+        run: python3 -m pip install cryptography jsonschema
+
+      - name: Unit tests with cryptography (signing, cross-checks)
+        run: python3 -m unittest discover tests -v
+
+      - name: Extension tests (node --test)
+        run: node --test tests/*.test.js
+
+      - name: Syntax checks
+        run: |
+          node --check extension/*.js tools/verify_bundle.js
+          python3 -c "import ast; ast.parse(open('keygal').read())"
+
+      - name: Recipe lint (authoritative rules)
+        run: ./keygal recipe lint
+
+      - name: Recipe schema (reference)
+        run: python3 tools/schema_check.py
+
+      - name: Ephemeral sign/verify round trip (throwaway key, never stored)
+        run: |
+          d="$(mktemp -d)"
+          ./keygal recipe bundle --out "$d"
+          python3 tools/sign_bundle.py keygen --key-id ci --out "$d/ci.seed" > /dev/null
+          export KEYGAL_FEED_SIGNING_KEY="$(cat "$d/ci.seed")"
+          python3 tools/sign_bundle.py sign "$d/recipes.json"
+          pub="$(python3 tools/sign_bundle.py pubkey | python3 -c 'import json,sys; print(" ".join(f"--pub {k}:{v}" for k, v in json.load(sys.stdin).items()))')"
+          python3 tools/sign_bundle.py verify "$d/recipes.json" $pub
+          python3 tools/sign_bundle.py verify "$d/recipes.json" $pub --pure
+          node tools/verify_bundle.js "$d/recipes.json" $pub
+          rm -rf "$d"
+
+      - name: No emails or keys in tracked files
+        run: python3 tools/pii_check.py
