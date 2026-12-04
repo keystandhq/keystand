@@ -31,11 +31,14 @@ Needs Python 3.9+ (stock macOS `python3` works) and nothing else.
 
 - `extension/recorder.js`: learn mode. Records clicks and form fills, and spots the new key as it appears on the page or on the clipboard.
 - `extension/clipboard-hook.js`: catches keys exposed only through a "Copy" button.
-- `extension/background.js`: replays recipes, waits for a human at login pages, and takes jobs from the helper.
+- `extension/background.js`: replays recipes, waits for a human at login and re-auth pages, and takes jobs from the helper.
+- `extension/engine.js`: the functions that run in the page (click/fill/select, read the key, list key rows); Node-testable.
+- `extension/net-hook.js`: reads a new key from the site's create response (OpenRouter-style sites that never show it whole), only while a run has armed it for that tab.
 - `extension/feed.js`: fetches and verifies the signed recipe feed. `extension/scrub.js`: the share scrubber.
 - `keygal`: local helper and CLI (Python standard library only; uses `cryptography` if installed).
 - `recipes/*.json`: the first-party recipe library (CC-BY-4.0), published as a signed feed.
-- `tools/`: signing, verification, schema/PII checks and the nightly canary. `tests/`: unit tests.
+- `tools/`: signing, verification, schema/PII checks and the nightly canary. `tests/`: unit tests and `tests/recordings/` (sanitized page/response replays).
+- `skills/keygal/SKILL.md`: the agent skill (`keygal skill-md` prints it; `npx skills add indraneelk/keygal` will find it).
 
 ## Where keys go (sinks)
 
@@ -52,7 +55,7 @@ keygal doctor
 
 | Read-write (can also be a reuse source) | Write-only (push targets) | Detect only |
 |---|---|---|
-| `env`, `keychain`, `secret-tool`, `op` (1Password), `bw` (Bitwarden), `pass`, `doppler`, `vault` (HashiCorp/OpenBao KV v2), `infisical`, `aws-sm`, `gcp-sm`, `azure-kv` (experimental) | `gh-secret`, `vercel`, `wrangler` (Cloudflare Workers), `fly` | `authsome`, `onecli` (`keygal sinks` says how they pick keys up) |
+| `env`, `keychain`, `secret-tool`, `op` (1Password), `bw` (Bitwarden), `pass`, `doppler`, `vault` (HashiCorp/OpenBao KV v2), `infisical`, `aws-sm`, `gcp-sm`, `azure-kv` (experimental) | `gh-secret`, `vercel`, `wrangler` (Cloudflare Workers), `fly`, `latchkey` (experimental, opt-in: takes the key on its command line, so only with `"allow_argv_secrets": true`) | `authsome`, `onecli` (`keygal sinks` says how they pick keys up) |
 
 - **Reuse first:** `get` reuses a working key from the ledger, or finds a KeyGal-tagged one in a configured vault (`reuse_from`) and adopts it, before minting.
 - **Before minting** it checks every destination is unlocked and a recovery store exists; otherwise it stops and says what to do (exit 2). The key goes to the recovery store first, then everywhere else; a failed destination is retried by `keygal sync` (exit 3). A mint is never retried by itself.
@@ -91,7 +94,12 @@ Agents: `keygal get <site> --json` returns `{status, key_id, delivered, pending,
 }
 ```
 
-- Clicks match by selector first, then by visible text, so recipes survive small UI changes.
+- Clicks match by selector first, then by visible text, so recipes survive small UI changes. Engine 3 (2026-12-04, ideas from Latchkey; `docs/latchkey-adoption-plan.md`) adds:
+  - `text` as a list of alternatives, `textRe` (anchored, case-insensitive, lint-checked), `pick: "first"|"last"|N`, a `select` step for native dropdowns, and `{date+N}` fills;
+  - `expect: "<selector>"` on a click: re-click until it appears (a `mints` click only if *nothing* changed, not even a request);
+  - `readKey {from: "response", urlPrefix, prefix}`: take the key from the create request's response instead of the page;
+  - `loginCookie` (login = the session cookie exists; presence only, optional `cookies` permission), `reauthPatterns` ("confirm your password" screens wait for you like logins), `expiry {days}` (the ledger's `validUntil`).
+  - Lint warns when a recipe picks "no expiration" or "no limit".
 - A recipe only ever acts on its own `domains`, and the key check only goes to them.
 - `./keygal recipe lint` checks the rules (see CONTRIBUTING.md); `schema/recipe.schema.json` is a reference.
 
@@ -111,7 +119,7 @@ Agents: `keygal get <site> --json` returns `{status, key_id, delivered, pending,
 
 ```
 python3 -m unittest discover tests     # helper, lint, feed, signing, sinks (fake CLIs; never real vaults)
-node --test tests/                      # extension feed.js and scrub.js
+node --test tests/                      # extension feed.js, scrub.js, and the engine against tests/recordings (mini DOM)
 node --check extension/*.js && ./keygal recipe lint
 ```
 
@@ -123,7 +131,8 @@ node --check extension/*.js && ./keygal recipe lint
 - The recovery copy lives in the macOS Keychain (service `keygal`, account `<site>:<id>`), written via `security -i` on stdin with the value hex-encoded, so it never appears in `ps` and any key format works.
 - `keygal get <site>` reuses the newest active key if the recipe's free `check` endpoint accepts it. Otherwise it runs the recipe, which creates a key labelled `keygal-<project>-<date>`. A rejected key is marked `invalid`. `--new` forces a new key.
 - It writes the `.env` (atomically, 0600) after making sure git ignores it; a `.env` tracked by git is refused.
-- Other commands: `list`, `import`, `where`.
+- Each entry may carry `validUntil` (from the recipe's `expiry` or `{date+N}`) and `validity` (`valid|invalid|unknown`) + `checkedAt` from `keygal check` / `keygal list --check`. `keygal list` flags keys expiring within 14 days.
+- Other commands: `list [--check] [--json]`, `check [<id>]`, `import`, `where`. `get`, `revoke` and `recipe test` take `--dry-run` (diagnostic JSON, nothing done).
 
 ## Matching ledger keys to the site's rows (the site never shows the full key again)
 
@@ -166,6 +175,7 @@ Learnings to fix:
 - The helper binds to localhost only. It requires a custom `X-KeyGal` header and rejects any web origin. A website can't trigger it because a cross-origin custom header needs a CORS preflight, which the helper never approves.
 - Only the CLI (no Origin header) can request keys. The extension can't request them, it can only answer.
 - Keys go to `.env` with `0600` permissions and never appear on stdout or in the agent's transcript.
+- Response reading (`net-hook.js`) is off until a run arms it for one tab and one URL prefix on the recipe's domains; it keeps only the longest key match and never logs or sends bodies.
 - Secret stores are reached through built-in adapters only (no webhook/exec sinks). Values go over stdin, an HTTP body or a deleted 0600 temp file, never argv; each tool runs with a minimal environment, no TTY and a timeout, and its output is redacted.
 - The extension never stores keys. It never records password fields, and it never records a key as a typed value.
 - Shared recipes are signed data, verified on both sides; no remote code. Recipes can't send keys or act outside their own domains.
@@ -173,7 +183,9 @@ Learnings to fix:
 
 ## Where a human is still needed
 
-Login or signup, 2FA, CAPTCHAs, paid-plan gates, and email verification. The extension pauses (badge shows LOGIN) and continues once you're through.
+Login or signup, 2FA, CAPTCHAs, paid-plan gates, and email verification. The extension pauses (badge shows LOGIN, or AUTH on a "confirm your password" screen) and continues once you're through.
+
+If a run fails at or after the "create" click, a key may already exist, so KeyGal never retries by itself: `keygal get` exits 2 with "finish by hand in the KeyGal popup", and the popup (badge KEY) shows the keys page link and a paste box. The pasted key is checked and stored exactly like an automated one.
 
 ## Landscape (checked 2026-12-03)
 

@@ -263,6 +263,11 @@ class ManualFinishTest(unittest.TestCase):
             self.assertIn("Keychain", body["summary"])
             self.assertEqual(self.paste(s, self.KEY, token)[0], 410)                  # single use
         self.assertIn(self.KEY, (self.home / ".env").read_text())
+        from _kg import Fakes
+        for c in Fakes.calls():   # the pasted key reached the Keychain on stdin only
+            self.assertNotIn(self.KEY, " ".join(c["argv"]))
+            self.assertNotIn(self.KEY, json.dumps(c["env"]))
+        self.assertTrue(any(c["tool"] == "security" for c in Fakes.calls()))
         led = json.loads(kg.LEDGER.read_text())
         self.assertEqual([(e["status"], e["source"]) for e in led], [("active", "manual")])
         self.assertNotIn(self.KEY, kg.LEDGER.read_text())

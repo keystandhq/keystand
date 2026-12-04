@@ -65,17 +65,21 @@ recipes/ ──CI: lint → bundle → sign (Ed25519)──▶ indraneelk.github
   - The server owns the ledger and runs the sinks at mint time, resolves recipes, and pulls the signed feed.
   - The CLI talks to the server over localhost. `recipe lint|list|show|rm|submit|bundle|pull` work without it.
 - `extension/` (Chrome MV3):
-  - `background.js`: job loop (long-poll, ack, requeue), recipe replay, drive commands, `listKeyRows` (row detection and row-scoped clicks), `readKey`, `doStep`.
+  - `background.js`: job loop (long-poll, ack, requeue), recipe replay, drive commands, login/re-auth waits, finish-by-hand slots.
+  - `engine.js`: the in-page functions (`doStep`, `readKey`, `listKeyRows`, `describePage`, `looksLikeLogin`, `pageFingerprint`, `hasSelector`, `reauthHit`) plus `validateKey` and `clickUntil`. Loaded with `importScripts`; Node-testable (`tests/engine.test.js`).
+  - `net-hook.js`: page world, `document_start`. Wraps fetch/XHR; reads response bodies only while armed by a run (nonce, URL prefix on the recipe's domains, 3-minute expiry), keeps only the longest key match in a closure (never logged/posted), counts requests (mint safety).
   - `recorder.js`: human-demo learn mode.
   - `clipboard-hook.js`: runs in the page's world. Captures keys copied via "Copy" buttons, and intercepts native `confirm()`/`alert()`, answering only when KeyGal expects a specific message.
-  - `popup.*`: the toolbar UI (Learn, Get key, Share, Report broken, Request a site, Retry with updated recipe).
+  - `popup.*`: the toolbar UI (Learn, Get key, Share, Report broken, Request a site, Retry with updated recipe, Finish by hand paste box, "Use session cookies for login checks").
   - `feed.js`: feed URL, pinned `TRUSTED_KEYS`, WebCrypto verify, refresh, bundled snapshot, official-recipe pick. Loaded with `importScripts`; Node-testable.
   - `scrub.js`: the share scrubber and prefilled issue links (popup). Same rules and fixtures as `scrub_recipe()` in `keygal`.
   - `recipes.json(.sig)` (optional, not committed yet): a verified feed snapshot for releases (`keygal recipe pull --snapshot extension/`). Missing is fine.
 - `kgsinks/` (stdlib only, Python 3.9+): `base.py` (Secret, identifier allowlists, Sink base), `runner.py` (the only subprocess path), `config.py`, `ledger.py`, `flow.py` (get/revoke/sync), `registry.py` (the fixed list) and one module per sink. See "Sinks" below.
 - `recipes/*.json`: the first-party library (CC-BY-4.0, `recipes/LICENSE`). Format below; `schema/recipe.schema.json` is a reference, `keygal recipe lint` is authoritative.
 - `tools/`: `sign_bundle.py` (keygen/sign/verify/pubkey), `verify_bundle.js` (WebCrypto verify), `schema_check.py`, `pii_check.py`, `canary.sh` + `com.keygal.canary.plist` (nightly canary, not installed).
-- `tests/`: `python3 -m unittest discover tests` and `node --test tests/` (no browser; stub HTTP clients and threads; ephemeral keys only). `tests/fakes/fakecli.py` fakes every sink CLI; `_kg.py` puts the fakes first on PATH for every test.
+- `tests/`: `python3 -m unittest discover tests` and `node --test tests/` (no browser; stub HTTP clients and threads; ephemeral keys only). `tests/fakes/fakecli.py` fakes every sink CLI; `_kg.py` puts the fakes first on PATH for every test. `tests/minidom.js` + `tests/recordings/*.json` replay sanitized pages/responses through the engine (keys are `@@FAKEKEY(prefix,len)@@` placeholders, never key strings).
+- `skills/keygal/SKILL.md`: the agent skill; `keygal skill-md` prints it.
+- `docs/latchkey-adoption-plan.md`: which Latchkey ideas were adopted (engine 3) and why.
 - `.github/`: `ci.yml`, `publish.yml`, issue forms (recipe-submission, broken-recipe, request-site), PR template.
 - `research.md`: competitors, threats, demand and naming. `docs/recipe-system-plan.md`: the plan this recipe system was built from.
 
@@ -89,14 +93,17 @@ keygal sinks [--json]                # every sink: installed / ready / mode, one
 keygal doctor [--json]               # helper, extension, config, recovery store, sinks, pending work
 keygal sync [<id>] [--json]          # retry failed deliveries/deletions (run inside the project for .env)
 keygal where <id> [--json] [--scan]  # pointers for a key (no values); --scan also hashes .env files
-keygal list | import                 # ledger (with destinations and pending); import = recovery store + ledger
+keygal list [--check] [--json] | import   # ledger (destinations, pending, expiry, last check); import = recovery store + ledger
+keygal check [<id>] [--json]         # validity via the recipe's check endpoint -> ledger validity/checkedAt
+keygal get|revoke … --dry-run        # keygal.dryrun/1: recipe, profile routing, sinks, ledger; no job, nothing done
+keygal skill-md                      # print skills/keygal/SKILL.md
 keygal match <id>                    # find this key's row on the site (mask fit / site key ID)
 keygal revoke <id> --yes             # row-scoped revoke on the site; only at certain/strong confidence
 # recipes (lint/list/show/rm/submit/bundle/pull don't need the helper):
 keygal recipe lint [files] [--user]  # the rules every shared recipe passes (exit 1 on errors)
 keygal recipe list [--json]          # every usable recipe: source, feed version, level, what it shadows
 keygal recipe show <site>            # the exact recipe `get` would run, with its meta
-keygal recipe test [<site>|--all] [--json [--with-account]]   # canary; alias `sites test`
+keygal recipe test [<site>|--all] [--json [--with-account]] [--dry-run]   # canary; alias `sites test`
 keygal recipe rm <site>              # delete your own recipe so the official one takes over
 keygal recipe submit <site>          # scrubbed JSON + prefilled issue link (a lead for the maintainer)
 keygal recipe pull [--snapshot extension/]   # fetch + verify the feed now (snapshot for releases)
@@ -113,9 +120,14 @@ keygal readkey --prefix … --site … | save <site> | rowclick <siteKeyId> "<te
 
 - Required: `site` (= file name), `domains` (hostnames; every URL must be `https://` on one of them or a subdomain), `envVar` (`*_KEY|_TOKEN|_SECRET`, not reserved like `GITHUB_TOKEN`, unique in the library), `startUrl`, `steps`, `learnedBy` (`agent|human|maintainer`), `verified {level, at, notes}`.
 - `verified.level`: `docs-only` (never replayed; never ships), `canary` (replayed up to the mint), `minted` (a real key was made), `lifecycle` (made, reused, revoked).
-- Steps: `click {text, selector, mints}`, `fill {selector, value}` (`{label}`, `{date}` or a short literal), `goto {url}`, `readKey {prefix, selector}`. Exactly one click has `mints: true`; one `readKey` follows it; only clicks run after it.
-- Optional: `keysPage`, `loginPatterns`, `check {url, header, value, method?, body?}` (a free validity endpoint, on `domains`), `revoke {rowButton, menuItem?, confirmButton?, nativeConfirm?}`, `account ({page} | {url, field})`, and free text `note`/`docs` (stripped from the feed).
-- Lint also rejects unknown fields/actions, recorder leftovers (`url`, `via`), delete/revoke-style wording outside `revoke`, and emails, keys, UUIDs or 8+ digit runs anywhere (UUIDs are fine in `docs` URLs).
+- Steps: `click {text, textRe?, selector, pick?, expect?, mints}`, `fill {selector, value}` (`{label}`, `{date}`, `{date+N}` or a short literal), `select {selector, option?, pick?}`, `goto {url}`, `readKey {prefix, selector, from?, urlPrefix?}`. Exactly one click has `mints: true`; one `readKey` follows it; only clicks run after it.
+  - `text` (and `revoke.rowButton|menuItem|confirmButton`, `select.option`) may be a list of up to 8 alternatives. `textRe`: ≤ 100 chars, anchored and case-insensitive by the engine; lint refuses lookarounds/named groups, backreferences, `{}` and quantified groups containing quantifiers. Matching: exact alternative → regex → substring; dialog buttons first.
+  - `pick: "first"|"last"|0-50` chooses among the best matches by position (lint warns without a `note` saying what it picks).
+  - `expect: "<selector>"`: re-click (bounded backoff) until it appears. A `mints` click is re-clicked only if the page fingerprint (URL, node count, text length, open dialogs) **and** the request counter are unchanged; otherwise `expect-missing` → finish by hand.
+  - `readKey.from: "response"` needs `urlPrefix` (https, with a path, on `domains`); falls back to the DOM read.
+- Optional: `keysPage`, `loginPatterns`, `loginCookie` (name; presence only), `reauthPatterns` (≤ 10 URL parts or page text), `expiry {days}`, `check {url, header, value, method?, body?}` (a free validity endpoint, on `domains`), `revoke {rowButton, menuItem?, confirmButton?, nativeConfirm?}`, `account ({page} | {url, field})`, and free text `note`/`docs` (stripped from the feed).
+- Lint also rejects unknown fields/actions, recorder leftovers (`url`, `via`), delete/revoke-style wording outside `revoke` (every alternative and every `textRe`), and emails, keys, UUIDs or 8+ digit runs anywhere (UUIDs are fine in `docs` URLs). It warns on "no expiration" / "no limit" choices.
+- Key pattern (engine, recorder, scrubbers, lint): 24+ of `[A-Za-z0-9_-]` with a letter and a digit; a `.` may sit inside when 8+ key characters follow it (z.ai `{32hex}.{secret}`).
 - `POST /recipes/<site>` (popup Learn, drive `save`) tidies then lints and **rejects** failures; your own recipes in `~/.keygal/recipes` that fail lint are **refused** too (stderr says why once per file version).
 
 ### Resolution order (helper and extension)
@@ -128,7 +140,7 @@ Helper-started jobs (`get`, `canary`, `revoke`) carry the resolved recipe and `r
 
 ### ENGINE
 
-- An integer in both `keygal` and `extension/background.js`, now **2** (domain guard, `revoke.menuItem`/`confirmButton`, `check.method`/`body`). Bump both when the engine learns a new action or field, and add a row to `ENGINE_FEATURES` in `keygal`.
+- An integer in both `keygal` and `extension/background.js`, now **3**. 2: domain guard, `revoke.menuItem`/`confirmButton`, `check.method`/`body`. 3: `readKey.from: "response"`, label lists/`textRe`, `pick`, `expect`, `select`, `{date+N}`. `loginCookie`, `reauthPatterns` and `expiry` are ignored by older engines without harm, so they aren't gated. Bump both when the engine learns a new action or field that an older engine would get wrong, and add a row to `ENGINE_FEATURES` in `keygal`.
 - The bundler stamps each recipe's `minEngine`. The extension sends `X-KeyGal-Engine` on `/next`; the helper refuses (409, "update the KeyGal extension") jobs needing a newer engine, and `JobBox` filters by engine on top of the profile routing.
 
 ### The feed
@@ -181,6 +193,7 @@ Built 2026-12-04 from `docs/research/{architecture,security,sinks-landscape,ux}.
 | `vercel` | vercel ≥ 64.6 | write-only | yes | stdin, `--sensitive --force`; `project` required |
 | `wrangler` | wrangler | write-only | yes | stdin; each put deploys a Worker version |
 | `fly` | flyctl | write-only | yes | `NAME=-` on stdin, `--stage` by default |
+| `latchkey` | latchkey | write-only, **argv**, opt-in | no → **experimental** | `auth set <service> -H "Authorization: Bearer <key>"`; refused unless global `allow_argv_secrets: true` and listed; otherwise shown as detect-only. No verified delete (revoke leaves the dead key there and says so) |
 | `authsome`, `onecli` | — | detect only | yes | `keygal sinks` explains how they get keys (authsome: `.env` + `authsome onboard`; OneCLI: its dashboard or `onecli vaults items add`) |
 
 Experimental sinks only work when listed in the global config. Write-only sinks can't be reuse sources.
@@ -215,7 +228,7 @@ Precedence for the delivery set: `--to` > project (site, then default) > global 
 
 - Secrets travel as `Secret` (redacted repr/str/format; refuses copy/serialisation). `.reveal()` only where the value goes to stdin, a request body or a 0600 temp file.
 - `kgsinks/runner.py` is the only subprocess path for sinks (env_file uses plain `git` for ignore checks): `shell=False`, binary resolved to an absolute path at call time (or pinned with global `sinks.<name>.bin`), env built from scratch (`PATH HOME USER LOGNAME LANG LC_ALL TMPDIR` + that sink's allowlisted auth vars), stdin supplied or `/dev/null`, own session (no TTY), timeout kills the process group, output captured and redacted (raw/base64/hex/urlencoded/JSON forms). It refuses a secret in argv or env. Temp files: `~/.keygal/run/` (0700), 0600, deleted in `finally`.
-- Sinks that can only take a value in argv are refused unless global `allow_argv_secrets: true` (none of the built-ins need it).
+- Sinks that can only take a value in argv are refused unless global `allow_argv_secrets: true`. Only `latchkey` does (it's in the registry test's opt-in list). The runner's argv check is lifted per call only via `Sink.cli(argv_secret_ok=True)`, which requires `caps.argv_secret` and the `_allow_argv` flag that `Flow.sink` sets solely from the global config.
 - Every identifier is allowlist-validated at the helper/CLI boundary and again in the adapter (`kgsinks.base.validate`). Pointers from the ledger are re-parsed strictly before use.
 - The ledger holds metadata and pointers only; `Ledger.save` refuses a pointer that looks like a path.
 - Never print a key anywhere; there is no agent-facing reveal/read command. Tool output reaches the user only as a redacted one-line reason.
@@ -272,7 +285,9 @@ Precedence for the delivery set: `--to` > project (site, then default) > global 
 - **The agent never sees a key.**
   - `look` and `rows` mask key-like strings.
   - `readkey`/`get` write only to the configured sinks, and print the env var name, a hint and where it went.
-  - Never echo, log or commit a key, and never put one on a command line or in a child's env (see "Sinks: security rules").
+  - Never echo, log or commit a key, and never put one on a command line or in a child's env (see "Sinks: security rules"; the one exception is the opt-in `latchkey` sink).
+  - A pasted key (finish by hand) goes popup → background → localhost HTTP body only.
+  - `net-hook.js` reads bodies only while armed by a run; it keeps one string and never logs or posts it.
 - **The ledger holds no file paths and no secrets.** It records identity and origin (`site`, `account`, `label`, `hint`, `sha256`, `siteRecord`) plus pointers (`sink`, `loc`, `scope`; `.env` by project id). The user decided this: the ledger must not be a map to secrets.
 - **Keep the site's masked display verbatim** (`siteRecord.display`). Don't add a second hash.
 - **Confidence is never upgraded.** `certain` comes from the before/after diff at creation; `strong` means the mask fits exactly one row with at least 6 random characters visible. An internal-ID match only pins the row.
@@ -284,7 +299,8 @@ Precedence for the delivery set: `--to` > project (site, then default) > global 
   - a native confirm is answered OK only when its text matches;
   - the row is verified gone afterwards.
 - **Jobs must be acked** within 5 seconds or the helper requeues them, so extension reloads don't lose jobs.
-- **Recipes are declarative data; no remote code**, ever. The feed only adds data the existing engine interprets.
+- **Recipes are declarative data; no remote code**, ever. The feed only adds data the existing engine interprets (`textRe` is data too: lint-limited, anchored, compiled by the engine).
+- **Never click a `mints` step twice** unless nothing at all happened after the first click (`clickUntil`).
 - **A recipe acts only on its own `domains`:** the extension refuses goto/click/fill elsewhere (login/SSO pages exempt), and the helper never sends a key to a `check.url` off those domains.
 - **Run errors carry a fixed `kind`, step index and action**, never page text, so they can go into reports as they are.
 - **Helper security:** bind to localhost only and require the `X-KeyGal` header. Reject web origins (only `chrome-extension://` or no Origin). `/request` is CLI-only.
@@ -293,17 +309,18 @@ Precedence for the delivery set: `--to` > project (site, then default) > global 
 ### Human-in-the-loop rules
 
 - **Ask the human before any of these:** creating a real key (it uses the account's key cap, e.g. Virlo allows 10 per team); approving an OAuth connection; accepting terms; signing in or up; revoking anything that isn't a KeyGal-made test key.
-- Logins, 2FA, CAPTCHAs and paid-plan gates are the human's job. The extension detects login pages (`loginPatterns`) and waits.
+- Logins, 2FA, CAPTCHAs and paid-plan gates are the human's job. The extension detects login pages (`loginPatterns`, the login wall heuristics, and `loginCookie` when the optional `cookies` permission is granted) and waits. `reauthPatterns` screens get the same treatment (badge AUTH, window focused).
+- **Finish by hand:** a run that fails at or after the mint step may have made a key, so it is never retried. Helper jobs carry a single-use token (helper memory, 30 minutes, with the delivery context); `get` answers `needs_human` (exit 2) "finish by hand in the KeyGal popup"; the popup shows the keys page and a password-type paste box; `POST /manual` (extension origin only) validates (prefix, key pattern, recipe `check`) and delivers through `record_new`, replacing the pending ledger row. Popup runs without a token store the paste like `keygal import`.
 - Never drive sensitive tabs (mail, banking or brokerage such as Groww, calendar) beyond what a task needs.
 - The extension lives in the human's **main** Chrome profile. The Claude in Chrome tool may be connected to *different* profiles, so don't assume they're the same browser.
 
 ### Testing
 
-- Unit tests: `python3 -m unittest discover tests` (lint, scrubber, bundle/sign/verify incl. RFC 8032 vectors and the pure-Python path, resolution order, feed pull/rollback, engine gating and job flow against the HTTP handler on a random port, CLI with a stubbed helper) and `node --test tests/` (extension `feed.js` and `scrub.js`). Then `node --check extension/*.js` and `./keygal recipe lint`. CI runs these plus the schema check, an ephemeral sign/verify round trip and `tools/pii_check.py`.
+- Unit tests: `python3 -m unittest discover tests` (lint, scrubber, bundle/sign/verify incl. RFC 8032 vectors and the pure-Python path, resolution order, feed pull/rollback, engine gating and job flow against the HTTP handler on a random port, CLI with a stubbed helper, finish by hand, dry-run, validity) and `node --test tests/` (extension `feed.js`, `scrub.js`, and `engine.js`/`net-hook.js` against `tests/recordings/` in `tests/minidom.js`). A new recording: replace every key with `@@FAKEKEY(prefix,len)@@` / `@@FAKEHEX(n)@@` and add new elements with `insert` actions (a key must not sit hidden in the page before the click). Then `node --check extension/*.js` and `./keygal recipe lint`. CI runs these plus the schema check, an ephemeral sign/verify round trip and `tools/pii_check.py`.
 - Tests never need a browser and never touch `~/.keygal` (HOME is a temp folder), real keys or real vaults: every sink CLI (`security`, `op`, `gh`, …) is a fake first on PATH, Vault/Infisical are fake HTTP servers on random ports, and nothing talks to a helper on 8799. Signing tests use throwaway keys. CI runs Python 3.9 (the floor) and 3.11.
 - Sink tests: `test_sink_core` (Secret, validation fuzz, runner, Keychain injection fuzz), `test_config` (precedence, project limits), `test_sink_contract` (every sink), `test_flow` (fan-out → pending → sync, recovery missing, revoke partial, migration), `test_cli_sinks`.
 - The browser side still needs real end-to-end runs: before claiming an engine change works, run it against a real site and check the effect independently: the site's API (200/401), `keygal rows`, the ledger file and the Keychain (`security find-generic-password -s keygal`).
-- A good next automated target is a local mock "dashboard" page (key list with masked rows, a Generate dialog, a native-confirm revoke), so the extension logic can be tested without touching real accounts.
+- Recordings cover the engine logic; real Chrome behaviour (executeScript, tabs, the hook at document_start, the cookies API) still needs a live check. Migrate a recipe to `readKey.from: "response"` (e.g. OpenRouter) only after seeing its create request live.
 
 ## Roadmap
 
