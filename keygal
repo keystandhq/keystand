@@ -33,7 +33,7 @@ from kgsinks.ledger import LOCK as _LEDGER_LOCK, Ledger  # noqa: E402
 HOST, PORT = "127.0.0.1", 8799
 # Recipe engine version. Bump when the extension learns a new action or field; the bundler
 # stamps each recipe with the engine it needs (ENGINE_FEATURES) and old extensions are refused.
-ENGINE = 2
+ENGINE = 3  # keep in step with ENGINE in extension/background.js
 RECIPES = Path(__file__).resolve().parent / "recipes"
 SITE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 
@@ -161,7 +161,8 @@ def recipe_domains(r) -> list:
 
 # ---------- recipe lint: rules every shared recipe passes (authoritative; schema/ is a reference) ----------
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
-KEY_RE = re.compile(r"(?=[A-Za-z0-9_\-]*\d)(?=[A-Za-z0-9_\-]*[A-Za-z])[A-Za-z0-9][A-Za-z0-9_\-]{23,}")
+# Same pattern as extension/engine.js: a "." may sit inside a key when 8+ key characters follow (z.ai).
+KEY_RE = re.compile(r"(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}")
 UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
 DIGITS_RE = re.compile(r"\d{8,}")
 PLACEHOLDER_RE = re.compile(r"\{[A-Za-z_]+\}")
@@ -178,11 +179,77 @@ SHARED_HOSTS = {"github.io", "vercel.app", "netlify.app", "pages.dev", "web.app"
 LEVELS = ("docs-only", "canary", "minted", "lifecycle")
 LEARNED_BY = ("agent", "human", "maintainer")
 TOP_KEYS = {"site", "envVar", "startUrl", "keysPage", "loginPatterns", "steps", "check", "revoke", "account",
-            "domains", "learnedBy", "learnedAt", "verified", "docs", "note"}
-STEP_KEYS = {"click": {"action", "text", "selector", "mints", "note"},
+            "domains", "learnedBy", "learnedAt", "verified", "docs", "note",
+            "loginCookie", "reauthPatterns", "expiry"}
+STEP_KEYS = {"click": {"action", "text", "textRe", "selector", "pick", "expect", "mints", "note"},
              "fill": {"action", "selector", "value", "note"},
+             "select": {"action", "selector", "option", "pick", "note"},
              "goto": {"action", "url", "note"},
-             "readKey": {"action", "prefix", "selector", "note"}}
+             "readKey": {"action", "prefix", "selector", "from", "urlPrefix", "note"}}
+EXPIRY_KEYS = {"days", "note"}
+DATE_PLUS_RE = re.compile(r"\{date\+(\d{1,4})\}")
+COOKIE_NAME_RE = re.compile(r"^[A-Za-z0-9_.\-]{1,64}$")
+# Choices that make a leaked key worse: allowed, but lint says so.
+NO_EXPIRY_RE = re.compile(r"\b(?:no expir\w*|never(?: expires?)?|non-expiring|no limit|unlimited)\b", re.I)
+
+
+def label_alts(v):
+    """A label field as a list of alternatives: a string, or a list of strings (engine 3)."""
+    if isinstance(v, str):
+        return [v]
+    if isinstance(v, list):
+        return [x for x in v if isinstance(x, str)]
+    return []
+
+
+def label_problem(v):
+    """None if v is a valid label (string, or a list of 1-8 non-empty strings up to 80 chars)."""
+    if isinstance(v, str):
+        return None
+    if isinstance(v, list) and 1 <= len(v) <= 8 and all(isinstance(x, str) and 0 < len(x) <= 80 for x in v):
+        return None
+    return "must be a string or a list of 1-8 short strings"
+
+
+def regex_problem(src):
+    """None if a textRe is short, compiles, and has no constructs that can backtrack badly or
+    differ between Python and JS: only (?: groups, no backreferences, no {} quantifiers, no
+    quantified group that itself contains a quantifier."""
+    if not isinstance(src, str) or not 0 < len(src) <= 100:
+        return "must be a regex of 1-100 characters"
+    if re.search(r"\(\?(?!:)", src):
+        return "only (?:...) groups are allowed"
+    if re.search(r"\\[1-9]|\\k<", src):
+        return "no backreferences"
+    if re.search(r"(?<!\\)[{}]", src):
+        return "no {} quantifiers"
+    stack = []
+    i = 0
+    while i < len(src):
+        c = src[i]
+        if c == "\\":
+            i += 2
+            continue
+        if c == "[":
+            j = src.find("]", i + 1)
+            i = (j if j > 0 else len(src)) + 1
+            continue
+        if c == "(":
+            stack.append(False)
+        elif c in "*+?" and stack and not (c == "?" and i > 0 and src[i - 1] == "("):
+            stack[-1] = True
+        elif c == ")" and stack:
+            inner = stack.pop()
+            if inner and i + 1 < len(src) and src[i + 1] in "*+":
+                return "a repeated group must not contain a quantifier (catastrophic backtracking)"
+            if inner and stack:
+                stack[-1] = True
+        i += 1
+    try:
+        re.compile(src)
+    except re.error:
+        return "doesn't compile"
+    return None
 CHECK_KEYS = {"url", "header", "value", "method", "body", "note"}
 REVOKE_KEYS = {"rowButton", "menuItem", "confirmButton", "nativeConfirm", "note"}
 ACCOUNT_KEYS = {"page", "url", "field", "note"}
@@ -279,12 +346,28 @@ def lint_recipe(r, site=None):
         act = st["action"]
         for k in sorted(set(st) - STEP_KEYS[act]):
             E.append(f"{p}: unknown field '{k}' for {act}")
-        for k in ("text", "selector", "prefix"):
+        for k in ("selector", "prefix"):
             if k in st and st[k] is not None and not isinstance(st[k], str):
                 E.append(f"{p}.{k}: must be a string or null")
+        if st.get("text") is not None:
+            prob = label_problem(st["text"])
+            if prob:
+                E.append(f"{p}.text: {prob}")
+        if "textRe" in st:
+            prob = regex_problem(st["textRe"])
+            if prob:
+                E.append(f"{p}.textRe: {prob}")
+        if "pick" in st:
+            pk = st["pick"]
+            if not (pk in ("first", "last") or (isinstance(pk, int) and not isinstance(pk, bool) and 0 <= pk <= 50)):
+                E.append(f"{p}.pick: \"first\", \"last\" or an index 0-50")
+            elif not st.get("note"):
+                W.append(f"{p}.pick: picks by position; add a note saying which option that is on the live site")
         if act == "click":
-            if not (st.get("text") or st.get("selector")):
-                E.append(f"{p}: click needs text or selector")
+            if not (st.get("text") or st.get("selector") or st.get("textRe")):
+                E.append(f"{p}: click needs text, textRe or selector")
+            if "expect" in st and not (isinstance(st["expect"], str) and 0 < len(st["expect"]) <= 200):
+                E.append(f"{p}.expect: a CSS selector (1-200 characters)")
             if "mints" in st:
                 if st["mints"] is not True:
                     E.append(f"{p}.mints: must be true (or absent)")
@@ -296,20 +379,50 @@ def lint_recipe(r, site=None):
                 E.append(f"{p}: fill needs a selector")
             if not isinstance(v, str):
                 E.append(f"{p}.value: must be a string")
-            elif not safe_literal(PLACEHOLDER_RE.sub("", v)):
-                E.append(f"{p}.value: use {{label}}, {{date}} or a short literal (no @, URLs or key-like text)")
+            elif not safe_literal(PLACEHOLDER_RE.sub("", DATE_PLUS_RE.sub("", v))):
+                E.append(f"{p}.value: use {{label}}, {{date}}, {{date+N}} or a short literal (no @, URLs or key-like text)")
             else:
                 for ph in PLACEHOLDER_RE.findall(v):
                     if ph not in ("{label}", "{date}"):
                         W.append(f"{p}.value: unsupported placeholder {ph}")
+                for n in DATE_PLUS_RE.findall(v):
+                    if not 1 <= int(n) <= 3650:
+                        E.append(f"{p}.value: {{date+N}} needs 1 <= N <= 3650")
+        elif act == "select":
+            if not isinstance(st.get("selector"), str) or not st["selector"]:
+                E.append(f"{p}: select needs a selector")
+            if st.get("option") is not None:
+                prob = label_problem(st["option"])
+                if prob:
+                    E.append(f"{p}.option: {prob}")
+            elif "pick" not in st:
+                E.append(f"{p}: select needs an option or a pick")
         elif act == "goto":
             need_url(f"{p}.url", st.get("url"))
         elif act == "readKey":
             reads.append(i)
-        if act in ("click", "fill"):
-            for k in ("text", "selector"):
-                if isinstance(st.get(k), str) and DESTRUCTIVE_RE.search(st[k]):
-                    E.append(f"{p}.{k}: destructive wording ('{st[k]}') outside revoke")
+            frm = st.get("from", "dom")
+            if frm not in ("dom", "response"):
+                E.append(f"{p}.from: \"dom\" or \"response\"")
+            elif frm == "response":
+                need_url(f"{p}.urlPrefix", st.get("urlPrefix"))
+                if isinstance(st.get("urlPrefix"), str) and not re.match(r"^https://[^/]+/", st["urlPrefix"]):
+                    E.append(f"{p}.urlPrefix: include a path (https://host/...)")
+                if not st.get("prefix"):
+                    W.append(f"{p}: reading from a response without a key prefix takes the longest key-like string")
+            elif "urlPrefix" in st:
+                E.append(f"{p}.urlPrefix: only with from: \"response\"")
+        if act in ("click", "fill", "select"):
+            words = [(f"{p}.text", t) for t in label_alts(st.get("text"))] + \
+                    [(f"{p}.option", t) for t in label_alts(st.get("option"))] + \
+                    [(f"{p}.{k}", st[k]) for k in ("selector", "textRe") if isinstance(st.get(k), str)]
+            for where, t in words:
+                if DESTRUCTIVE_RE.search(t):
+                    E.append(f"{where}: destructive wording ('{t}') outside revoke")
+                if not where.endswith("selector") and NO_EXPIRY_RE.search(t):
+                    W.append(f"{where}: chooses '{t}'; prefer an expiry and a spend limit (a leaked agent key does less harm)")
+            if act == "fill" and isinstance(st.get("value"), str) and NO_EXPIRY_RE.search(st["value"]):
+                W.append(f"{p}.value: '{st['value']}' looks like no expiry / no limit")
     if len(mints) != 1:
         E.append(f"steps: exactly one click must be marked mints:true (found {len(mints)})")
     if len(reads) != 1:
@@ -346,14 +459,17 @@ def lint_recipe(r, site=None):
         else:
             for k in sorted(set(rv) - REVOKE_KEYS):
                 E.append(f"revoke: unknown field '{k}'" + (" (use confirmButton)" if k == "confirm" else ""))
-            if not isinstance(rv.get("rowButton"), str) or not rv["rowButton"]:
-                E.append("revoke.rowButton: required")
-            for k in ("menuItem", "confirmButton", "nativeConfirm"):
-                if rv.get(k) is not None and not isinstance(rv[k], str):
-                    E.append(f"revoke.{k}: must be a string or null")
+            if not rv.get("rowButton") or label_problem(rv["rowButton"]):
+                E.append("revoke.rowButton: required (a string or a list of strings)")
+            for k in ("menuItem", "confirmButton"):
+                if rv.get(k) is not None and label_problem(rv[k]):
+                    E.append(f"revoke.{k}: must be a string, a list of strings, or null")
+            if rv.get("nativeConfirm") is not None and not isinstance(rv["nativeConfirm"], str):
+                E.append("revoke.nativeConfirm: must be a string or null")
             for k in ("rowButton", "menuItem", "confirmButton", "nativeConfirm"):
-                for ph in PLACEHOLDER_RE.findall(str(rv.get(k) or "")):
-                    W.append(f"revoke.{k}: unsupported placeholder {ph}")
+                for alt in label_alts(rv.get(k)):
+                    for ph in PLACEHOLDER_RE.findall(alt):
+                        W.append(f"revoke.{k}: unsupported placeholder {ph}")
     acc = r.get("account")
     if acc is not None:
         if not isinstance(acc, dict):
@@ -363,6 +479,16 @@ def lint_recipe(r, site=None):
                 E.append(f"account: unknown field '{k}'")
             need_url("account.page", acc.get("page"), required=False)
             need_url("account.url", acc.get("url"), required=False)
+    lc = r.get("loginCookie")
+    if lc is not None and not (isinstance(lc, str) and COOKIE_NAME_RE.match(lc)):
+        E.append("loginCookie: a cookie name (letters, digits, _ . -; up to 64)")
+    rp = r.get("reauthPatterns")
+    if rp is not None and not (isinstance(rp, list) and len(rp) <= 10 and all(isinstance(x, str) and 0 < len(x) <= 100 for x in rp)):
+        E.append("reauthPatterns: a list of up to 10 short strings (URL parts or page text)")
+    ex = r.get("expiry")
+    if ex is not None:
+        if not isinstance(ex, dict) or set(ex) - EXPIRY_KEYS or not (isinstance(ex.get("days"), int) and not isinstance(ex.get("days"), bool) and 1 <= ex["days"] <= 3650):
+            E.append("expiry: {days: 1-3650} (how long a key made by this recipe lasts)")
     lb = r.get("learnedBy")
     if "learnedBy" in r and lb not in LEARNED_BY:
         E.append(f"learnedBy: one of {LEARNED_BY}")
@@ -466,7 +592,7 @@ SCRUB_EMAIL_RE = re.compile(r"[A-Za-z0-9_.+-]+@[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+
 SCRUB_UUID_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 SCRUB_DIGITS_RE = re.compile(r"[0-9]{8,}")
 SHARE_KEYS = ("site", "domains", "envVar", "startUrl", "keysPage", "loginPatterns", "steps", "check", "revoke",
-              "account", "learnedBy", "learnedAt", "verified")
+              "account", "learnedBy", "learnedAt", "verified", "loginCookie", "reauthPatterns", "expiry")
 
 
 def _scrub_str(s: str) -> str:
@@ -510,6 +636,8 @@ def scrub_recipe(r) -> dict:
             v = {kk: vv for kk, vv in v.items() if kk in allowed}
             if k == "account" and not v:
                 continue
+        elif k == "expiry" and isinstance(v, dict):
+            v = {kk: vv for kk, vv in v.items() if kk in EXPIRY_KEYS - {"note"}}
         elif k == "verified" and isinstance(v, dict):
             v = {kk: (str(vv)[:10] if kk == "at" else vv) for kk, vv in v.items() if kk in ("level", "at")}
         elif k == "learnedAt":
@@ -538,7 +666,20 @@ ENGINE_FEATURES = [
     (2, "revoke.menuItem", lambda r: bool((r.get("revoke") or {}).get("menuItem"))),
     (2, "revoke.confirmButton", lambda r: bool((r.get("revoke") or {}).get("confirmButton"))),
     (2, "check.method/body", lambda r: (r.get("check") or {}).get("method", "GET") != "GET" or "body" in (r.get("check") or {})),
+    # Engine 3 (Latchkey ideas). Only fields an older engine would get wrong are gated; loginCookie,
+    # reauthPatterns and expiry degrade gracefully (ignored) and need no newer extension.
+    (3, "readKey.from response", lambda r: any(s.get("from") == "response" for s in _steps(r))),
+    (3, "label lists / textRe", lambda r: any(isinstance(s.get("text"), list) or "textRe" in s for s in _steps(r))
+     or any(isinstance((r.get("revoke") or {}).get(k), list) for k in ("rowButton", "menuItem", "confirmButton"))),
+    (3, "pick", lambda r: any("pick" in s for s in _steps(r))),
+    (3, "click.expect", lambda r: any("expect" in s for s in _steps(r))),
+    (3, "select action", lambda r: any(s.get("action") == "select" for s in _steps(r))),
+    (3, "{date+N}", lambda r: any(DATE_PLUS_RE.search(str(s.get("value") or "")) for s in _steps(r))),
 ]
+
+
+def _steps(r):
+    return [s for s in (r.get("steps") or []) if isinstance(s, dict)]
 
 
 class FeedError(Exception):

@@ -23,6 +23,7 @@ async function runSite(n) {
   const r = await send({ type: "run", site: n });
   if (!r.ok) {
     say(r.error);
+    if (r.manual) return renderManual();
     const row = h("div", { class: "row" });
     if (r.retryable) row.append(h("button", { class: "primary", onclick: () => runSite(n) }, "Retry with updated recipe"));
     if (r.recipeMeta && r.recipeMeta.source !== "user") {
@@ -35,6 +36,43 @@ async function runSite(n) {
   }
   await navigator.clipboard.writeText(r.key).catch(() => {});
   say(`Got ${mask(r.key)} (copied to clipboard)`);
+}
+
+// Finish by hand: a run stopped at or after the "create" click, so a key may exist on the site.
+// The human copies it from the dashboard and pastes it here; the helper validates it and delivers
+// it like an automated key (recovery store, ledger, sinks). The box is a password field and the
+// value only goes to the background, then to the local helper.
+async function renderManual() {
+  const { items, cookies } = await send({ type: "manual-list" });
+  const box = $("manual");
+  const list = Object.values(items || {});
+  box.hidden = !list.length;
+  fill(box, list.map((it) => {
+    const input = h("input", { type: "password", autocomplete: "off", spellcheck: "false",
+      placeholder: it.prefix ? `paste the key (starts with ${it.prefix})` : "paste the key" });
+    const note = h("div", { class: "muted" });
+    return h("div", {},
+      h("b", {}, `Finish ${it.site} by hand`),
+      h("div", { class: "muted" }, "KeyGal got as far as creating the key but couldn't read it. ",
+        it.url ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); openTab(it.url); } }, "Open the keys page") : "Open the site's keys page",
+        ", copy the new key (or make one), and paste it here." + (it.prefix ? ` It starts with ${it.prefix}.` : "")),
+      input,
+      h("div", { class: "row" },
+        h("button", { class: "primary", onclick: async () => {
+          const r = await send({ type: "manual-submit", site: it.site, key: input.value });
+          input.value = "";
+          if (r.ok) { say(`${it.site}: ${r.summary}`); renderManual(); } else note.textContent = r.error;
+        } }, "Save key"),
+        h("button", { onclick: async () => { await send({ type: "manual-dismiss", site: it.site }); renderManual(); } }, "Dismiss")),
+      note);
+  }));
+  const c = $("cookies");
+  c.hidden = !!cookies;
+  fill(c, h("button", { onclick: async () => {
+    const ok = await chrome.permissions.request({ permissions: ["cookies"] }).catch(() => false);
+    say(ok ? "KeyGal can now tell you're logged in by the site's session cookie (presence only, never its value)." : "Not allowed; login checks keep using the page.");
+    renderManual();
+  } }, "Use session cookies for login checks"));
 }
 
 // Share a recipe you taught as a lead for the maintainer: review the scrubbed JSON first.
@@ -115,3 +153,4 @@ async function render() {
 
 $("request").href = requestUrl();
 render();
+renderManual();

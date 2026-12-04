@@ -39,9 +39,22 @@
         "<all_urls>"
       ],
       "js": [
+        "net-hook.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
         "recorder.js"
       ],
       "run_at": "document_idle"
     }
+  ],
+  "optional_permissions": [
+    "cookies"
   ]
 }

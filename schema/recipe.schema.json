@@ -16,6 +16,13 @@
     "startUrl": { "$ref": "#/$defs/https" },
     "keysPage": { "$ref": "#/$defs/https" },
     "loginPatterns": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 100 } },
+    "loginCookie": { "type": "string", "pattern": "^[A-Za-z0-9_.\\-]{1,64}$", "description": "Session cookie whose presence means logged in (engine reads presence only, never the value)" },
+    "reauthPatterns": { "type": "array", "maxItems": 10, "items": { "type": "string", "minLength": 1, "maxLength": 100 }, "description": "URL parts or page text of a 'confirm your password' screen: a human step" },
+    "expiry": {
+      "type": "object", "additionalProperties": false, "required": ["days"],
+      "properties": { "days": { "type": "integer", "minimum": 1, "maximum": 3650 }, "note": { "type": "string" } },
+      "description": "How long keys made by this recipe last; the ledger stores validUntil"
+    },
     "steps": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/step" } },
     "check": {
       "type": "object", "additionalProperties": false, "required": ["url"],
@@ -34,9 +41,9 @@
         {
           "type": "object", "additionalProperties": false, "required": ["rowButton"],
           "properties": {
-            "rowButton": { "type": "string", "minLength": 1 },
-            "menuItem": { "type": ["string", "null"] },
-            "confirmButton": { "type": ["string", "null"] },
+            "rowButton": { "$ref": "#/$defs/label" },
+            "menuItem": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/label" }] },
+            "confirmButton": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/label" }] },
             "nativeConfirm": { "type": ["string", "null"] },
             "note": { "type": "string" }
           }
@@ -68,6 +75,13 @@
   "$defs": {
     "https": { "type": "string", "pattern": "^https://" },
     "nullableString": { "type": ["string", "null"] },
+    "label": {
+      "oneOf": [
+        { "type": "string", "minLength": 1 },
+        { "type": "array", "minItems": 1, "maxItems": 8, "items": { "type": "string", "minLength": 1, "maxLength": 80 } }
+      ]
+    },
+    "pick": { "oneOf": [{ "enum": ["first", "last"] }, { "type": "integer", "minimum": 0, "maximum": 50 }] },
     "step": {
       "type": "object", "required": ["action"],
       "oneOf": [
@@ -75,8 +89,11 @@
           "additionalProperties": false,
           "properties": {
             "action": { "const": "click" },
-            "text": { "$ref": "#/$defs/nullableString" },
+            "text": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/label" }] },
+            "textRe": { "type": "string", "minLength": 1, "maxLength": 100, "description": "case-insensitive, anchored by the engine" },
             "selector": { "$ref": "#/$defs/nullableString" },
+            "pick": { "$ref": "#/$defs/pick" },
+            "expect": { "type": "string", "minLength": 1, "maxLength": 200, "description": "selector that must appear after the click (retried; mints steps only if nothing changed)" },
             "mints": { "const": true },
             "note": { "type": "string" }
           }
@@ -87,6 +104,16 @@
             "action": { "const": "fill" },
             "selector": { "type": "string", "minLength": 1 },
             "value": { "type": "string", "maxLength": 64 },
+            "note": { "type": "string" }
+          }
+        },
+        {
+          "additionalProperties": false, "required": ["selector"],
+          "properties": {
+            "action": { "const": "select" },
+            "selector": { "type": "string", "minLength": 1 },
+            "option": { "$ref": "#/$defs/label" },
+            "pick": { "$ref": "#/$defs/pick" },
             "note": { "type": "string" }
           }
         },
@@ -103,6 +130,8 @@
           "properties": {
             "action": { "const": "readKey" },
             "prefix": { "$ref": "#/$defs/nullableString" },
+            "from": { "enum": ["dom", "response"] },
+            "urlPrefix": { "$ref": "#/$defs/https" },
             "selector": { "$ref": "#/$defs/nullableString" },
             "note": { "type": "string" }
           }

@@ -131,3 +131,77 @@ class ScrubTest(unittest.TestCase):
         self.assertFalse(fits)
         self.assertNotIn("recipe=", url)
         self.assertTrue(kg.submit_url("example", {"site": "example"})[1])
+
+
+class Engine3LintTest(unittest.TestCase):
+    """Fields from the Latchkey ideas: label lists/regex, pick, expect, select, readKey.from,
+    loginCookie, reauthPatterns, expiry, {date+N}."""
+
+    def recipe(self):
+        return json.loads((FIXTURES / "good" / "engine3.json").read_text())
+
+    def test_engine3_fixture_needs_engine_3(self):
+        r = self.recipe()
+        self.assertEqual(kg.lint_recipe(r), ([], []))
+        self.assertEqual(kg.recipe_min_engine(r), 3)
+        self.assertEqual(kg.ENGINE, 3)
+
+    def test_graceful_fields_need_no_new_engine(self):
+        r = json.loads((FIXTURES / "good" / "full.json").read_text())
+        r.update(loginCookie="sid", reauthPatterns=["/sudo"], expiry={"days": 30})
+        self.assertEqual(kg.lint_recipe(r)[0], [])
+        self.assertEqual(kg.recipe_min_engine(r), 2)
+
+    def test_no_expiry_choice_warns(self):
+        r = self.recipe()
+        r["steps"][3]["option"] = ["No expiration"]
+        errs, warns = kg.lint_recipe(r)
+        self.assertEqual(errs, [])
+        self.assertTrue(any("prefer an expiry" in w for w in warns), warns)
+
+    def test_pick_without_note_warns(self):
+        r = self.recipe()
+        del r["steps"][4]["note"]
+        self.assertTrue(any("picks by position" in w for w in kg.lint_recipe(r)[1]))
+
+    def test_regex_rules(self):
+        ok = ["(?:new|create) (?:api )?key", "new key|create key", "[a-z]+ key", "((ab)+)c"]
+        bad = ["(a+)+", "(x*)*y", "((?:a)?)+", "a{2,}", "(?=x)", "(?<n>x)", r"(a)\1", "(", "", "x" * 101]
+        for s in ok:
+            self.assertIsNone(kg.regex_problem(s), s)
+        for s in bad:
+            self.assertIsNotNone(kg.regex_problem(s), s)
+
+    def test_label_lists_checked(self):
+        r = self.recipe()
+        r["steps"][0]["text"] = []
+        self.assertTrue(any("steps[0].text" in e for e in kg.lint_recipe(r)[0]))
+        r["steps"][0]["text"] = ["x" * 81]
+        self.assertTrue(any("steps[0].text" in e for e in kg.lint_recipe(r)[0]))
+        r = self.recipe()
+        r["revoke"]["menuItem"] = [1]
+        self.assertTrue(any("revoke.menuItem" in e for e in kg.lint_recipe(r)[0]))
+
+    def test_response_read_needs_url_prefix_with_path(self):
+        r = self.recipe()
+        r["steps"][6]["urlPrefix"] = "https://app.example.com"
+        self.assertTrue(any("include a path" in e for e in kg.lint_recipe(r)[0]))
+        del r["steps"][6]["urlPrefix"]
+        self.assertTrue(any("urlPrefix" in e for e in kg.lint_recipe(r)[0]))
+
+    def test_key_pattern_reads_dotted_keys(self):
+        dotted = ("feedface0" * 4)[:32] + "." + "fake0" * 5
+        self.assertEqual(kg.KEY_RE.findall(f"key {dotted}. Next"), [dotted])
+        self.assertEqual(kg.KEY_RE.findall("feed...face and generativelanguage.googleapis.com"), [])
+
+    def test_scrubber_keeps_new_fields_and_masks_dotted_keys(self):
+        r = self.recipe()
+        r["steps"][0]["note"] = "x"
+        dotted = ("feedface0" * 4)[:32] + "." + "fake0" * 5
+        r["reauthPatterns"].append(f"key {dotted}")
+        s = kg.scrub_recipe(r)
+        self.assertEqual(s["loginCookie"], "__Secure-session")
+        self.assertEqual(s["expiry"], {"days": 90})
+        self.assertEqual(s["steps"][6]["from"], "response")
+        self.assertNotIn("note", s["steps"][0])
+        self.assertNotIn(dotted[:20], json.dumps(s))

@@ -2,11 +2,12 @@
 // and takes jobs from the local helper so agents can ask for keys.
 
 importScripts("feed.js"); // FEED_URL, TRUSTED_KEYS, verifyBundle, refreshFeed, loadBundled, officialRecipe
+importScripts("engine.js"); // in-page functions (doStep, readKey, listKeyRows, ...), validateKey, clickUntil
 
 const SERVER = "http://127.0.0.1:8799";
 // Recipe engine version. Keep in step with ENGINE in the keygal script. Bump when the
 // engine learns a new action or field; the helper refuses jobs that need a newer engine.
-const ENGINE = 2;
+const ENGINE = 3;
 const HDR = { "X-KeyGal": "1", "Content-Type": "application/json" };
 const DEFAULT_LOGIN = ["/login", "/signin", "/sign-in", "/signup", "/sign-up", "/auth", "accounts.google.com"];
 
@@ -220,11 +221,18 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       await set("recipes", all);
       return reply({ ok: true });
     }
+    if (msg.type === "manual-list") return reply({ items: await manualItems(), cookies: await cookiesGranted() });
+    if (msg.type === "manual-dismiss") return reply(await dropManual(msg.site));
+    if (msg.type === "manual-submit") return reply(await submitManual(msg.site, msg.key));
     if (msg.type === "run") {
       const res = await resolveRecipe(msg.site);
       try { return reply({ ok: true, key: (await runRecipe(msg.site, { recipe: res && res.recipe })).key }); }
       catch (e) {
         const info = errorInfo(e);
+        if (res && pastMint(res.recipe, info)) {
+          await saveManual(msg.site, res.recipe, null);
+          return reply({ ok: false, error: String(e.message || e), errorInfo: info, recipeMeta: res.meta, manual: true, engine: ENGINE });
+        }
         let retryable = false;
         if (res && ["feed", "bundled"].includes(res.meta.source)) {
           // An official recipe failed: maybe it was fixed since. Offer a retry only if the feed
@@ -239,6 +247,52 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   })();
   return true;
 });
+
+// ---------- finish by hand ----------
+// After a run failed at/after the mint click, the popup offers a paste box for that site. The token
+// (from a helper job) lets the helper deliver the pasted key exactly where `keygal get` would have.
+// Stored: site, token, dashboard URL, prefix hint. Never the key.
+async function manualItems() {
+  const items = (await get("manual")) || {};
+  const fresh = Object.fromEntries(Object.entries(items).filter(([, v]) => Date.now() - v.at < 30 * 60 * 1000));
+  if (Object.keys(fresh).length !== Object.keys(items).length) await set("manual", fresh);
+  return fresh;
+}
+async function saveManual(site, recipe, token) {
+  const items = await manualItems();
+  const read = ((recipe && recipe.steps) || []).find((s) => s.action === "readKey") || {};
+  const url = (recipe && (recipe.keysPage || recipe.startUrl)) || null;
+  items[site] = { site, token: token || null, url: url && onDomain(url, recipeDomains(recipe)) ? url : null, prefix: read.prefix || "", at: Date.now() };
+  await set("manual", items);
+  chrome.action.setBadgeText({ text: "KEY" });
+  chrome.action.setBadgeBackgroundColor({ color: "#06c" });
+}
+async function dropManual(site) {
+  const items = await manualItems();
+  delete items[site];
+  await set("manual", items);
+  if (!Object.keys(items).length) chrome.action.setBadgeText({ text: "" });
+  return { ok: true };
+}
+async function submitManual(site, key) {
+  const item = (await manualItems())[site];
+  if (!item) return { ok: false, error: "Nothing to finish for this site (it may have expired)." };
+  const v = validateKey(key, item.prefix);
+  if (!v.ok) return { ok: false, error: `That doesn't look right: ${v.why}.` };
+  let r, body;
+  try {
+    r = await fetch(`${SERVER}/manual`, { method: "POST", headers: HDR, body: JSON.stringify({ site, token: item.token, key: v.key }) });
+    body = await r.json().catch(() => ({}));
+  } catch (_) {
+    return { ok: false, error: "The KeyGal helper isn't running (keygal serve). Nothing was saved." };
+  }
+  if (!r.ok) return { ok: false, error: body.error || `helper said ${r.status}` };
+  await dropManual(site);
+  return { ok: true, summary: body.summary || "Saved." };
+}
+async function cookiesGranted() {
+  try { return await chrome.permissions.contains({ permissions: ["cookies"] }); } catch (_) { return false; }
+}
 
 // ---------- run mode ----------
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -257,37 +311,58 @@ async function waitLoaded(tabId, timeout = 20000) {
 const HUMAN_ONLY = ["/onboarding", "/welcome", "/getting-started", "/verify-email", "/accept-terms"];
 const onLoginPage = (url, recipe) => [...(recipe.loginPatterns || DEFAULT_LOGIN), ...HUMAN_ONLY].some((p) => url.includes(p));
 
-// Some sites show a login wall without a login-looking URL (Groq /keys, Anthropic, Exa, Deepgram).
-// Runs in the page; must be self-contained.
-function looksLikeLogin() {
-  const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
-  if ([...document.querySelectorAll('input[type="password"]')].some(visible)) return true;
-  const sso = /^(continue|sign in|log in|login) with (google|github|email|sso|microsoft|apple|azure)$|^(google|github)$/i;
-  const btns = [...document.querySelectorAll("button, a, [role=button]")].filter(visible).map((b) => (b.innerText || "").trim());
-  return btns.some((t) => sso.test(t)) && /log ?in|sign ?in|create an account|sign up/i.test(document.body.innerText || "");
+// recipe.loginCookie: is the site's session cookie there? Presence only: the cookie objects never
+// leave this function and the value is never read, logged or sent. Needs the optional "cookies"
+// permission (granted from the popup); without it this returns null and URL/DOM checks decide.
+async function sessionCookiePresent(recipe) {
+  if (!recipe.loginCookie || !chrome.cookies) return null;
+  try {
+    if (!(await chrome.permissions.contains({ permissions: ["cookies"] }))) return null;
+    for (const domain of recipeDomains(recipe)) {
+      const found = await chrome.cookies.getAll({ domain, name: recipe.loginCookie });
+      if (found.length) return true;
+    }
+    return false;
+  } catch (_) { return null; }
 }
+
 async function isLoginPage(tabId, recipe) {
   const t = await chrome.tabs.get(tabId);
   if (onLoginPage(t.url, recipe)) return true;
+  if ((await sessionCookiePresent(recipe)) === false) return true;
   return !!(await inPage(tabId, looksLikeLogin).catch(() => false));
 }
 
-// The one place a human is needed: logging in. We pause and wait for them.
-async function waitForHumanLogin(tabId, recipe) {
-  chrome.action.setBadgeText({ text: "LOGIN" });
+// A human is needed (log in, or confirm the password again): show the tab, badge, wait.
+async function waitForHuman(tabId, badge, done, kind, message) {
+  chrome.action.setBadgeText({ text: badge });
   chrome.action.setBadgeBackgroundColor({ color: "#e80" });
-  await chrome.tabs.update(tabId, { active: true });
+  const tab = await chrome.tabs.update(tabId, { active: true });
+  if (tab && tab.windowId != null) await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
   const t0 = Date.now();
   try {
     while (Date.now() - t0 < 5 * 60 * 1000) {
       await sleep(1500);
       const t = await chrome.tabs.get(tabId);
-      if (t.status === "complete" && !(await isLoginPage(tabId, recipe))) return;
+      if (t.status === "complete" && await done()) return;
     }
-    throw new RunError("needs-login", "Timed out waiting for you to log in");
+    throw new RunError(kind, message);
   } finally {
     chrome.action.setBadgeText({ text: "" });
   }
+}
+const waitForHumanLogin = (tabId, recipe) =>
+  waitForHuman(tabId, "LOGIN", async () => !(await isLoginPage(tabId, recipe)), "needs-login", "Timed out waiting for you to log in");
+
+// recipe.reauthPatterns: a "confirm your password" (sudo mode) screen is a human step too.
+async function waitIfReauth(tabId, recipe, where) {
+  if (!(recipe.reauthPatterns || []).length) return;
+  const hit = await inPage(tabId, reauthHit, recipe.reauthPatterns).catch(() => null);
+  if (!hit) return;
+  await waitForHuman(tabId, "AUTH", async () => !(await inPage(tabId, reauthHit, recipe.reauthPatterns).catch(() => null)),
+    "needs-reauth", "Timed out waiting for you to confirm your password");
+  await waitLoaded(tabId);
+  if (where && await isLoginPage(tabId, recipe)) throw new RunError("needs-login", "Got sent to a login page mid-flow", where);
 }
 
 async function inPage(tabId, func, arg) {
@@ -303,6 +378,17 @@ async function domainState(tabId, recipe) {
   return (await isLoginPage(tabId, recipe)) ? "login" : "off";
 }
 
+// Runs in the page: arm/disarm net-hook.js for this run (see net-hook.js).
+function armNetHook(a) {
+  if (typeof window.__ksNetArm !== "function") return false;
+  return a.disarm ? window.__ksNetDisarm(a.nonce) : window.__ksNetArm(a.nonce, a.urlPrefix, a.prefix, a.ttl);
+}
+
+// Did a failed run stop at or after the click that creates the key? Then a key may exist on the
+// site, so it must never be retried automatically: the human can finish by hand instead.
+const mintIndex = (recipe) => (recipe && recipe.steps ? recipe.steps.findIndex((s) => s.mints) : -1);
+const pastMint = (recipe, info) => { const m = mintIndex(recipe); return m >= 0 && info && info.step != null && info.step >= m; };
+
 async function runRecipe(site, opts = {}) {
   const recipe = opts.recipe || await getRecipe(site);
   if (!recipe) throw new RunError("no-recipe", `No recipe for "${site}". Open the site and use Learn in the KeyGal popup.`);
@@ -317,6 +403,10 @@ async function runRecipe(site, opts = {}) {
     await sleep(300);
     await waitLoaded(tab.id);
   }
+  const mintAt = mintIndex(recipe);
+  const read = recipe.steps.find((s) => s.action === "readKey") || {};
+  const fromResponse = read.from === "response" && onDomain(read.urlPrefix, domains);
+  const nonce = crypto.randomUUID().replace(/-/g, "");
   let found = null, account = null, before = null;
   for (let i = 0; i < recipe.steps.length; i++) {
     let step = recipe.steps[i];
@@ -328,7 +418,8 @@ async function runRecipe(site, opts = {}) {
       await chrome.tabs.update(tab.id, { url: step.url });
       await sleep(300);
       await waitLoaded(tab.id);
-    } else if (step.action === "click" || step.action === "fill") {
+    } else if (step.action === "click" || step.action === "fill" || step.action === "select") {
+      if (!found) await waitIfReauth(tab.id, recipe, where);
       const ds = await domainState(tab.id, recipe);
       if (ds === "login") throw new RunError("needs-login", "Got sent to a login page mid-flow", where);
       if (ds === "off") {
@@ -339,15 +430,33 @@ async function runRecipe(site, opts = {}) {
         const rows = await inPage(tab.id, listKeyRows).catch(() => null);
         if (rows && rows.length) before = rows;
       }
-      const r = await retry(() => inPage(tab.id, doStep, step), 10000);
+      if (i === mintAt && fromResponse) {
+        await inPage(tab.id, armNetHook, { nonce, urlPrefix: read.urlPrefix, prefix: read.prefix || "", ttl: 180000 }).catch(() => false);
+      }
+      let r;
+      if (step.action === "click" && step.expect && !found) {
+        // Click until the dialog (or field) it should open appears; see clickUntil for the mint rule.
+        const out = await clickUntil({
+          click: () => retry(() => inPage(tab.id, doStep, step), 10000),
+          present: () => inPage(tab.id, hasSelector, step.expect).catch(() => false),
+          fingerprint: () => inPage(tab.id, pageFingerprint).catch(() => null),
+          sleep, mints: i === mintAt,
+        });
+        if (!out.ok && out.clicks) throw new RunError("expect-missing", `Clicked "${[].concat(step.text || step.selector)[0]}" (step ${i}) but what it should open never appeared`, where);
+        r = out.ok ? out.result : null;
+      } else {
+        r = await retry(() => inPage(tab.id, doStep, step), 10000);
+      }
       if (!r && found) break; // tidy-up click failed; we still have the key
-      if (!r) throw new RunError("step-failed", `Couldn't ${step.action} "${step.text || step.selector}" (step ${i}). The site may have changed; re-learn it.`, where);
+      if (!r) throw new RunError("step-failed", `Couldn't ${step.action} "${[].concat(step.text || step.selector || step.textRe)[0]}" (step ${i}). The site may have changed; re-learn it.`, where);
       await sleep(700);
       await waitLoaded(tab.id);
       t = await chrome.tabs.get(tab.id);
       if (onLoginPage(t.url, recipe)) throw new RunError("needs-login", "Got sent to a login page mid-flow", where);
+      if (!found) await waitIfReauth(tab.id, recipe, where);
     } else if (step.action === "readKey") {
-      const key = await retry(() => inPage(tab.id, readKey, step), 15000);
+      const key = await retry(() => inPage(tab.id, readKey, { ...step, from: fromResponse ? "response" : "dom", nonce }), 15000);
+      if (fromResponse) await inPage(tab.id, armNetHook, { nonce, disarm: true }).catch(() => {});
       if (!key) throw new RunError("no-key", "Flow ran but no key appeared", where);
       found = key;
       if (!(recipe.account && recipe.account.page)) account = await inPage(tab.id, pageAccount, recipe.account || null).catch(() => null);
@@ -392,94 +501,7 @@ async function retry(fn, timeout) {
   return null;
 }
 
-// ---- these two run inside the page (MAIN world); they must be self-contained ----
-function doStep(step) {
-  const KEY_RE = /(?=[A-Za-z0-9_\-]*\d)(?=[A-Za-z0-9_\-]*[A-Za-z])[A-Za-z0-9][A-Za-z0-9_\-]{23,}/g;
-  const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
-  const norm = (s) => (s || "").replace(/\s+/g, " ").trim().toLowerCase();
-  const textOf = (el) => norm(el.innerText || el.value || el.getAttribute("aria-label") || el.title);
-  // Remember key-like strings already on the page so readKey can spot the new one.
-  window.__ksBaseline = window.__ksBaseline || [];
-  document.querySelectorAll("input, textarea").forEach((el) => window.__ksBaseline.push(...(el.value.match(KEY_RE) || [])));
-  document.querySelectorAll("code, pre, kbd, span, td, p").forEach((el) => {
-    if (el.children.length <= 2) window.__ksBaseline.push(...(el.textContent.match(KEY_RE) || []));
-  });
 
-  // Cookie/consent banners: always decline (never accept), and never treat them as "the" dialog.
-  const CONSENT_TXT = /cookie|consent|privacy (preferences|choices)|tracking technologies/i;
-  const isConsent = (box) => !!box && CONSENT_TXT.test(box.innerText || "") && (box.innerText || "").length < 4000;
-  const consentBox = (el) => { for (let n = el, i = 0; n && i < 10; n = n.parentElement, i++) if (isConsent(n) && n.querySelectorAll("button, a, [role=button]").length <= 12) return n; return null; };
-  (function rejectCookies() {
-    if (window.__ksConsentDone) return;
-    const known = document.querySelector("#onetrust-reject-all-handler, #CybotCookiebotDialogBodyButtonDecline, .cky-btn-reject, [data-cookiefirst-action=reject], .fc-cta-do-not-consent, [data-testid=uc-deny-all-button]");
-    const REJECT = /^(reject all( cookies)?|reject( cookies)?|decline( all)?( cookies)?|deny( all)?|refuse all|(use )?(only|strictly)? ?necessary( cookies)?( only)?|only (essential|necessary)( cookies)?|essential (cookies )?only|necessary only)$/i;
-    const btn = known && visible(known) ? known : [...document.querySelectorAll("button, a, [role=button]")].filter(visible).find((b) => REJECT.test(norm(b.innerText || b.value || "")) && consentBox(b));
-    if (btn) { btn.click(); window.__ksConsentDone = true; }
-  })();
-
-  let el = null;
-  try { el = step.selector ? document.querySelector(step.selector) : null; } catch (_) {}
-  if (el && step.action === "click" && step.text && !textOf(el).includes(norm(step.text))) el = null;
-  if (!el && step.action === "click" && step.text) {
-    const want = norm(step.text);
-    const all = [...document.querySelectorAll("button, a, [role=button], [role=menuitem], [role=tab], [role=option], input[type=submit], label")].filter(visible);
-    // If a dialog is open, its buttons win (e.g. "Generate Key" on the page vs in the modal).
-    const inDialog = all.filter((c) => { const d = c.closest('[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]'); return d && !isConsent(d); });
-    for (const cands of [inDialog, all]) {
-      el = cands.find((c) => textOf(c) === want) || cands.find((c) => textOf(c).includes(want));
-      if (el) break;
-    }
-  }
-  if (!el || !visible(el)) return { ok: false, why: el ? "not visible" : "not found", consent: !!window.__ksConsentDone, seen: [...document.querySelectorAll("button")].filter(visible).map((b) => textOf(b)).slice(0, 15) };
-  if (step.dryRun) return { ok: true, found: (el.innerText || el.value || "").trim().slice(0, 40) }; // canary: locate only
-  if (step.action === "click") {
-    el.scrollIntoView({ block: "center" });
-    // Links that open a new tab would leave our work tab behind: open them here instead.
-    const link = el.closest("a[target]");
-    if (link && link.target !== "_self") link.removeAttribute("target");
-    // Revoke flows: answer a native confirm() OK only if its text contains step.autoConfirm.
-    const seen = (window.__ksDialogs || []).length;
-    if (step.autoConfirm != null) window.__ksAutoConfirm = step.autoConfirm;
-    el.click();
-    if (step.autoConfirm != null) window.__ksAutoConfirm = null;
-    return { ok: true, dialogs: (window.__ksDialogs || []).slice(seen) };
-  } else {
-    const value = String(step.value || "").replace("{date}", new Date().toISOString().slice(0, 10));
-    const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set;
-    setter.call(el, value); // works with React-controlled inputs
-    el.dispatchEvent(new Event("input", { bubbles: true }));
-    el.dispatchEvent(new Event("change", { bubbles: true }));
-  }
-  return { ok: true };
-}
-
-function readKey(step) {
-  const KEY_RE = /(?=[A-Za-z0-9_\-]*\d)(?=[A-Za-z0-9_\-]*[A-Za-z])[A-Za-z0-9][A-Za-z0-9_\-]{23,}/g;
-  const base = new Set(window.__ksBaseline || []);
-  const pick = (list) => {
-    list = list.filter((k) => !base.has(k)); // only keys that appeared after our clicks
-    if (step.prefix) {
-      const p = list.find((k) => k.startsWith(step.prefix));
-      if (p) return p;
-    }
-    return list.sort((a, b) => b.length - a.length)[0] || null;
-  };
-  if (step.selector) {
-    try {
-      const el = document.querySelector(step.selector);
-      const k = el && pick(String(el.value || el.textContent).match(KEY_RE) || []);
-      if (k) return k;
-    } catch (_) {}
-  }
-  const clip = pick((window.__keygalClip || []).flatMap((t) => t.match(KEY_RE) || []));
-  if (clip) return clip;
-  const all = [];
-  document.querySelectorAll("input, textarea").forEach((el) => all.push(...(el.value.match(KEY_RE) || [])));
-  document.querySelectorAll("code, pre, kbd, span, td, p").forEach((el) => {
-    if (el.children.length <= 2) all.push(...(el.textContent.match(KEY_RE) || []));
-  });
-  return pick(all);
-}
 
 // ---------- drive mode: an agent explores a site step by step ----------
 // The agent is the brain (look → decide → click); the extension is the hands.
@@ -497,86 +519,7 @@ async function workTab() {
 
 async function drive() { return (await get("drive")) || { startUrl: null, steps: [] }; }
 
-// Runs in the page. Describes what's on screen, with key-like strings masked
-// so a key never reaches the agent.
-function describePage() {
-  const KEY_RE = /(?=[A-Za-z0-9_\-]*\d)(?=[A-Za-z0-9_\-]*[A-Za-z])[A-Za-z0-9][A-Za-z0-9_\-]{23,}/g;
-  const mask = (s) => String(s || "").replace(KEY_RE, (k) => `[KEY-LIKE ${(k.match(/^[A-Za-z]+[_\-]/) || [""])[0]}… ${k.length} chars]`);
-  const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
-  const label = (el) => (el.innerText || el.value || el.getAttribute("aria-label") || el.title || "").replace(/\s+/g, " ").trim().slice(0, 80);
-  const clickables = [...new Set([...document.querySelectorAll("button, a, [role=button], [role=menuitem], [role=tab], input[type=submit]")]
-    .filter(visible).map(label).filter(Boolean))].slice(0, 120).map(mask);
-  const inputs = [...document.querySelectorAll("input:not([type=hidden]), textarea, select")].filter(visible).map((el) => ({
-    type: el.type || el.tagName.toLowerCase(),
-    name: el.name || "", placeholder: el.placeholder || "",
-    label: (el.labels && el.labels[0] ? el.labels[0].innerText.trim() : el.getAttribute("aria-label") || ""),
-    id: el.id || "",
-  }));
-  return { url: location.href, title: document.title, clickables, inputs, text: mask(document.body.innerText).slice(0, 4000) };
-}
 
-// Runs in the page. Finds each key row on a "your API keys" list: the site's
-// masked display (e.g. virlo_tkn_03uM••••), the row's text, and any internal
-// key ID the page carries (data-* attributes, links, React list keys).
-function listKeyRows(opts) {
-  const MASK_RE = /[A-Za-z0-9_\-]{2,}(?:[•*·●]{3,}|\.{3,}|…)[A-Za-z0-9_\-]{0,8}|(?:[•*·●]{3,}|\.{3,}|…)[A-Za-z0-9_\-]{3,8}/g;
-  const KEY_RE = /(?=[A-Za-z0-9_\-]*\d)(?=[A-Za-z0-9_\-]*[A-Za-z])[A-Za-z0-9][A-Za-z0-9_\-]{23,}/g;
-  const masks = (s) => (String(s || "").match(MASK_RE) || []);
-  // Smallest visible elements whose text contains exactly one masked key
-  // (the prefix and the dots are often in separate text nodes).
-  const hits = [...document.body.querySelectorAll("*")].filter((el) =>
-    el.offsetParent !== null && masks(el.innerText).length === 1 &&
-    ![...el.children].some((c) => masks(c.innerText).length));
-  const reactKey = (el) => {
-    const f = Object.keys(el).find((k) => k.startsWith("__reactFiber$"));
-    for (let fib = f && el[f], i = 0; fib && i < 12; fib = fib.return, i++) {
-      if (fib.key && !/^\d{1,3}$/.test(fib.key)) return String(fib.key);
-    }
-    return null;
-  };
-  const rows = [];
-  for (const hit of hits) {
-    let row = hit;
-    while (row.parentElement && row.parentElement !== document.body && masks(row.parentElement.innerText).length === 1) row = row.parentElement;
-    if (rows.some((r) => r.el === row)) continue;
-    const ids = new Set();
-    [row, ...row.querySelectorAll("*")].forEach((el) => {
-      for (const at of el.attributes) {
-        if (/^(data-|id$|value$|href$|aria-controls$)/.test(at.name) && /[A-Za-z0-9]{6,}/.test(at.value) && !/^(radix|headlessui|:r)/.test(at.value)) ids.add(`${at.name}=${at.value}`);
-      }
-    });
-    const rk = reactKey(row) || reactKey(hit);
-    if (rk) ids.add(`reactKey=${rk}`);
-    rows.push({
-      el: row,
-      display: masks(hit.innerText)[0],
-      text: row.innerText.replace(KEY_RE, (k) => (/^[a-z0-9]+(?:[-\/][a-z0-9]+){2,}$/.test(k) ? k : "[KEY]")).replace(/\s+/g, " ").trim().slice(0, 240),
-      // Internal IDs that look like UUIDs are kept (they're anchors, not secrets).
-      // Anything else key-like is replaced by a description of its shape.
-      ids: [...ids].map((x) => x.replace(KEY_RE, (k) =>
-        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(k) ? k
-          : `[KEY-LIKE ${k.length} chars, starts ${k.slice(0, 4)}…]`)).slice(0, 12),
-    });
-  }
-  if (opts && opts.click) {
-    // Click a button inside ONE specific row, found by the site's own key ID
-    // (or exact masked display). Refuse if that doesn't pick exactly one row.
-    const want = opts.click;
-    const idOf = (r) => (r.ids.find((i) => !i.includes("[KEY-LIKE")) || "").split("=").slice(1).join("=");
-    const matches = rows.filter((r) => (want.siteKeyId ? idOf(r) === want.siteKeyId : r.display === want.display));
-    if (matches.length !== 1) return { clicked: false, reason: `${matches.length} rows match` };
-    const norm = (x) => (x || "").replace(/\s+/g, " ").trim().toLowerCase();
-    const btn = [...matches[0].el.querySelectorAll("button, a, [role=button]")].find((b) =>
-      norm(b.innerText || b.getAttribute("aria-label") || b.title).includes(norm(want.text)));
-    if (!btn) return { clicked: false, reason: `no "${want.text}" button in that row` };
-    if (want.autoConfirm != null) window.__ksAutoConfirm = want.autoConfirm;
-    const seen = (window.__ksDialogs || []).length;
-    btn.click();
-    window.__ksAutoConfirm = null;
-    return { clicked: true, display: matches[0].display, hooked: !!window.__ksDialogs, dialogs: (window.__ksDialogs || []).slice(seen) };
-  }
-  return rows.map(({ el, ...r }) => r);
-}
 
 async function handleJob(job) {
   const a = job.args || {};
@@ -584,8 +527,14 @@ async function handleJob(job) {
     case "get": {
       // The helper sends the recipe it resolved, so both sides run the same one.
       const recipe = a.recipe || await getRecipe(job.site || a.site);
-      const { key, account, newRows, sawBefore } = await runRecipe(job.site || a.site, { label: a.label, recipe });
-      return { key, account, profile: await profileEmail(), newRows, sawBefore, envVar: recipe && recipe.envVar };
+      try {
+        const { key, account, newRows, sawBefore } = await runRecipe(job.site || a.site, { label: a.label, recipe });
+        return { key, account, profile: await profileEmail(), newRows, sawBefore, envVar: recipe && recipe.envVar };
+      } catch (e) {
+        // At or after the mint click a key may exist: offer "finish by hand" in the popup.
+        if (a.manual && a.manual.token && pastMint(recipe, errorInfo(e))) await saveManual(job.site || a.site, recipe, a.manual.token);
+        throw e;
+      }
     }
     case "info": {
       const tabs = await chrome.tabs.query({});

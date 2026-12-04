@@ -1,0 +1,101 @@
+{
+  "site": "example",
+  "domains": [
+    "example.com"
+  ],
+  "envVar": "EXAMPLE_API_KEY",
+  "startUrl": "https://app.example.com/keys",
+  "keysPage": "https://app.example.com/keys",
+  "loginPatterns": [
+    "/login"
+  ],
+  "steps": [
+    {
+      "action": "click",
+      "text": [
+        "Create key",
+        "New key"
+      ],
+      "textRe": "(?:new|create) (?:api )?key",
+      "expect": "[role=dialog] input[name=\"name\"]"
+    },
+    {
+      "action": "fill",
+      "selector": "input[name=\"name\"]",
+      "value": "{label}"
+    },
+    {
+      "action": "fill",
+      "selector": "input[name=\"expires\"]",
+      "value": "{date+90}"
+    },
+    {
+      "action": "select",
+      "selector": "select#limit",
+      "option": [
+        "$50",
+        "50 USD"
+      ]
+    },
+    {
+      "action": "click",
+      "selector": "[role=option]",
+      "pick": "first",
+      "note": "first scope = read-only"
+    },
+    {
+      "action": "click",
+      "text": "Create",
+      "selector": null,
+      "mints": true
+    },
+    {
+      "action": "readKey",
+      "from": "response",
+      "urlPrefix": "https://app.example.com/api/keys",
+      "prefix": "ex_",
+      "selector": null
+    },
+    {
+      "action": "click",
+      "text": "Done",
+      "selector": null
+    }
+  ],
+  "check": {
+    "url": "https://api.example.com/v1/me",
+    "header": "Authorization",
+    "value": "Bearer {key}"
+  },
+  "revoke": {
+    "rowButton": [
+      "Open menu",
+      "Actions"
+    ],
+    "menuItem": "Delete",
+    "confirmButton": "Delete",
+    "nativeConfirm": null
+  },
+  "account": {
+    "url": "https://app.example.com/api/whoami",
+    "field": "email"
+  },
+  "learnedBy": "maintainer",
+  "learnedAt": "2026-12-04",
+  "verified": {
+    "level": "minted",
+    "at": "2026-12-04",
+    "notes": "fixture"
+  },
+  "docs": [
+    "https://docs.example.com/keys/0f8fad5b-d9cb-469f-a165-70867728950e"
+  ],
+  "loginCookie": "__Secure-session",
+  "reauthPatterns": [
+    "/sudo",
+    "Confirm your password"
+  ],
+  "expiry": {
+    "days": 90
+  }
+}

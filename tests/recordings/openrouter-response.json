@@ -1,0 +1,135 @@
+{
+  "name": "openrouter-response",
+  "about": "OpenRouter-style: the new key is shown masked on screen and travels in full only in the create response body, next to a short preview. Structure from the Latchkey research notes; values are placeholders.",
+  "url": "https://openrouter.ai/workspaces/default/keys",
+  "recipe": {
+    "domains": [
+      "openrouter.ai"
+    ],
+    "steps": [
+      {
+        "action": "click",
+        "text": [
+          "New key",
+          "Create API key"
+        ],
+        "expect": "#create-dialog input#name"
+      },
+      {
+        "action": "fill",
+        "selector": "input#name",
+        "value": "{label}"
+      },
+      {
+        "action": "click",
+        "text": "Create",
+        "mints": true
+      },
+      {
+        "action": "readKey",
+        "from": "response",
+        "urlPrefix": "https://openrouter.ai/api/frontend/",
+        "prefix": "sk-or-v1-"
+      }
+    ]
+  },
+  "dom": [
+    "body",
+    [
+      "div",
+      {
+        "class": "keys"
+      },
+      [
+        "div",
+        {
+          "class": "row",
+          "data-key-id": "rowfake01"
+        },
+        [
+          "span",
+          "agent-one"
+        ],
+        [
+          "span",
+          "sk-or-v1-abc...f00d"
+        ]
+      ],
+      [
+        "button",
+        {
+          "on:click": "open"
+        },
+        "New key"
+      ]
+    ],
+    [
+      "div",
+      {
+        "id": "create-dialog",
+        "role": "dialog",
+        "hidden": ""
+      },
+      [
+        "label",
+        "Name"
+      ],
+      [
+        "input",
+        {
+          "id": "name"
+        }
+      ],
+      [
+        "button",
+        {
+          "on:click": "create"
+        },
+        "Create"
+      ],
+      [
+        "button",
+        "Cancel"
+      ]
+    ]
+  ],
+  "actions": {
+    "open": {
+      "show": "#create-dialog",
+      "failTimes": 1
+    },
+    "create": {
+      "respond": 0,
+      "hide": "#create-dialog",
+      "insert": [
+        "body",
+        [
+          "div",
+          {
+            "id": "created"
+          },
+          [
+            "p",
+            "Your key: sk-or-v1-abc...beef (copy it now; it won't be shown again)"
+          ]
+        ]
+      ]
+    }
+  },
+  "responses": [
+    {
+      "url": "https://openrouter.ai/api/frontend/v1/private/workspace/workspace-api-keys",
+      "method": "POST",
+      "status": 200,
+      "contentType": "application/json",
+      "body": "{\"data\":{\"name\":\"keygal-test\",\"label\":\"sk-or-v1-abc...beef\",\"preview\":\"sk-or-v1-fake0fake\",\"key\":\"@@FAKEKEY(sk-or-v1-,73)@@\",\"limit\":50}}"
+    }
+  ],
+  "expect": {
+    "key": "@@FAKEKEY(sk-or-v1-,73)@@",
+    "clicks": {
+      "0": 2,
+      "2": 1
+    }
+  }
+}

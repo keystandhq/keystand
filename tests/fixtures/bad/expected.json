@@ -26,5 +26,15 @@
   "no-learnedby": "missing 'learnedBy'",
   "revoke-confirm-alias": "use confirmButton",
   "account-off-domain": "account.url",
-  "goto-off-domain": "steps[0].url"
+  "goto-off-domain": "steps[0].url",
+  "destructive-alternative": "destructive",
+  "destructive-regex": "destructive",
+  "catastrophic-regex": "catastrophic",
+  "regex-lookahead": "textRe",
+  "response-off-domain": "urlPrefix",
+  "urlprefix-without-response": "urlPrefix",
+  "bad-pick": "pick",
+  "bad-cookie": "loginCookie",
+  "bad-expiry": "expiry",
+  "bad-date-plus": "steps[1].value"
 }

@@ -1,0 +1,253 @@
+// The recipe engine against recorded pages (tests/recordings, tests/minidom.js): no browser,
+// no network, no real keys. `node --test tests/`.
+const test = require("node:test");
+const assert = require("node:assert");
+const fs = require("node:fs");
+const path = require("node:path");
+const engine = require("../extension/engine.js");
+const net = require("../extension/net-hook.js");
+const mini = require("./minidom.js");
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+// Placeholders -> obviously fake keys (files never hold a key-shaped string).
+const expand = (s) => s
+  .replace(/@@FAKEKEY\(([^,]*),(\d+)\)@@/g, (_, p, n) => p + "fake0".repeat(60).slice(0, Number(n) - p.length))
+  .replace(/@@FAKEHEX\((\d+)\)@@/g, (_, n) => "feedface0".repeat(20).slice(0, Number(n)));
+const loadRecording = (name) => JSON.parse(expand(fs.readFileSync(path.join(__dirname, "recordings", `${name}.json`), "utf8")));
+
+function fakeResponse(r) {
+  return { ok: r.status < 400, status: r.status, headers: { get: (h) => (h === "content-type" ? r.contentType : null) },
+    clone() { return { text: async () => r.body }; }, text: async () => r.body };
+}
+
+// Build the recorded page: page buttons run recorded actions; responses come back through the
+// page's fetch, which net-hook.js has wrapped (as it would be at document_start).
+function openPage(rec) {
+  const win = { location: { href: rec.url } };
+  win.fetch = async (url) => fakeResponse(rec.responses.find((r) => r.url === url) || { status: 404, body: "" });
+  net.install(win);
+  const counts = {};
+  let doc;
+  const bind = (tree) => {
+    if (!Array.isArray(tree)) return tree;
+    return tree.map((x, i) => {
+      if (i === 1 && x && typeof x === "object" && !Array.isArray(x)) {
+        const attrs = { ...x };
+        if (typeof attrs["on:click"] === "string") {
+          const name = attrs["on:click"], a = rec.actions[name];
+          attrs["on:click"] = () => {
+            counts[name] = (counts[name] || 0) + 1;
+            if (a.failTimes && counts[name] <= a.failTimes) return; // handler not attached yet
+            if (a.hide) doc.querySelector(a.hide).setAttribute("hidden", "");
+            if (a.show) doc.querySelector(a.show).removeAttribute("hidden");
+            if (a.insert) doc.querySelector(a.insert[0]).append(mini.build(bind(a.insert[1])));
+            if (a.setText) doc.querySelector(a.setText[0]).textContent = a.setText[1];
+            if (a.respond != null) { const r = rec.responses[a.respond]; win.fetch(r.url, { method: r.method }); }
+          };
+        }
+        return attrs;
+      }
+      return bind(x);
+    });
+  };
+  doc = mini.install(bind(rec.dom), { url: rec.url });
+  globalThis.__ksNetTake = win.__ksNetTake;
+  globalThis.__ksNetCount = win.__ksNetCount;
+  return { win, doc, counts };
+}
+
+// The same order of work as runRecipe in background.js, minus tabs and timers.
+async function replay(rec, page, label = "keygal-test") {
+  const steps = rec.recipe.steps;
+  const mintAt = steps.findIndex((s) => s.mints);
+  const read = steps.find((s) => s.action === "readKey") || {};
+  const fromResponse = read.from === "response";
+  const nonce = "nonce" + Math.random().toString(16).slice(2).padEnd(16, "0");
+  const clicks = {};
+  let found = null;
+  for (let i = 0; i < steps.length; i++) {
+    let step = steps[i];
+    if (step.value) step = { ...step, value: step.value.replace("{label}", label) };
+    if (found && step.action !== "click") continue;
+    if (step.action === "readKey") {
+      for (let t = 0; t < 20 && !found; t++) {
+        found = engine.readKey({ ...step, from: fromResponse ? "response" : "dom", nonce });
+        if (!found) await tick();
+      }
+      if (!found) return { error: "no-key", clicks };
+      continue;
+    }
+    if (i === mintAt && fromResponse) assert.ok(page.win.__ksNetArm(nonce, read.urlPrefix, read.prefix || "", 60000));
+    if (step.action === "click" && step.expect) {
+      const out = await engine.clickUntil({
+        click: async () => { const r = engine.doStep(step); return r.ok ? r : null; },
+        present: async () => engine.hasSelector(step.expect),
+        fingerprint: async () => engine.pageFingerprint(),
+        sleep: tick, mints: i === mintAt,
+      });
+      clicks[i] = out.clicks;
+      if (!out.ok) return { error: out.clicks ? "expect-missing" : "step-failed", step: i, clicks };
+    } else {
+      const r = engine.doStep(step);
+      if (!r.ok) return { error: "step-failed", step: i, why: r.why, clicks };
+      if (step.action === "click") clicks[i] = 1;
+    }
+    await tick();
+  }
+  return { key: found, clicks };
+}
+
+for (const name of ["openrouter-response", "zai-dotted", "label-list", "expect-mint-changed"]) {
+  test(`recording: ${name}`, async () => {
+    const rec = loadRecording(name);
+    const page = openPage(rec);
+    const out = await replay(rec, page);
+    if (rec.expect.error) assert.strictEqual(out.error, rec.expect.error);
+    else assert.strictEqual(out.key, rec.expect.key, JSON.stringify(out));
+    for (const [i, n] of Object.entries(rec.expect.clicks || {})) assert.strictEqual(out.clicks[i], n, `clicks at step ${i}`);
+    for (const [sel, v] of Object.entries(rec.expect.selected || {})) assert.strictEqual(page.doc.querySelector(sel).value, v);
+    for (const [sel, v] of Object.entries(rec.expect.text || {})) assert.strictEqual(page.doc.querySelector(sel).textContent, v);
+  });
+}
+
+test("openrouter: the masked screen alone gives no key (why from:response exists)", async () => {
+  const rec = loadRecording("openrouter-response");
+  rec.recipe.steps[3] = { action: "readKey", prefix: "sk-or-v1-" };
+  const out = await replay(rec, openPage(rec));
+  assert.strictEqual(out.error, "no-key");
+});
+
+test("expect: a mint click that changed nothing at all is clicked again", async () => {
+  const rec = loadRecording("expect-mint-changed");
+  rec.actions.create = { failTimes: 1, insert: ["body", ["div", { id: "never" }, "dialog"]] };
+  const out = await replay(rec, openPage(rec));
+  assert.strictEqual(out.error, "no-key"); // the recording has no key; what matters is the click count
+  assert.strictEqual(out.clicks[0], 2);
+});
+
+test("clickUntil: retry rules", async () => {
+  const noSleep = async () => {};
+  let shown = false, n = 0;
+  let r = await engine.clickUntil({ click: async () => { n++; if (n === 3) shown = true; return { ok: true }; }, present: async () => shown, fingerprint: async () => null, sleep: noSleep });
+  assert.deepStrictEqual([r.ok, r.clicks], [true, 3]);
+  // mint: net activity after the click -> never click twice
+  let net = 0;
+  r = await engine.clickUntil({ click: async () => { net++; return { ok: true }; }, present: async () => false, fingerprint: async () => ({ url: "u", nodes: 1, text: 1, dialogs: 0, net }), sleep: noSleep, mints: true });
+  assert.deepStrictEqual([r.ok, r.clicks, r.reason], [false, 1, "changed"]);
+  // mint: no request counter available -> one click only
+  n = 0;
+  r = await engine.clickUntil({ click: async () => { n++; return { ok: true }; }, present: async () => false, fingerprint: async () => ({ url: "u", nodes: 1, text: 1, dialogs: 0, net: -1 }), sleep: noSleep, mints: true });
+  assert.deepStrictEqual([r.ok, n], [false, 1]);
+  // non-mint: gives up after the bounded tries
+  n = 0;
+  r = await engine.clickUntil({ click: async () => { n++; return { ok: true }; }, present: async () => false, fingerprint: async () => null, sleep: noSleep });
+  assert.deepStrictEqual([r.ok, r.reason, n], [false, "never-appeared", 4]);
+  // button not there at all
+  r = await engine.clickUntil({ click: async () => null, present: async () => false, fingerprint: async () => null, sleep: noSleep });
+  assert.deepStrictEqual([r.ok, r.clicks, r.reason], [false, 0, "not-found"]);
+});
+
+test("net-hook: armed only by nonce, URL prefix and time; keeps only the longest match", async () => {
+  const body = JSON.stringify({ preview: "sk-or-v1-fake0", key: "sk-or-v1-" + "fake0".repeat(12), other: "sk-or-v1-" + "fake0".repeat(4) });
+  const win = { location: { href: "https://openrouter.ai/keys" }, fetch: async () => fakeResponse({ status: 200, body }) };
+  net.install(win);
+  const N = "a".repeat(32);
+  await win.fetch("https://openrouter.ai/api/frontend/v1/keys"); await tick(); await tick();
+  assert.strictEqual(win.__ksNetTake(N), null, "unarmed: nothing kept");
+  assert.ok(!win.__ksNetArm("short", "https://openrouter.ai/api/", "sk-or-v1-"), "nonce too short");
+  assert.ok(!win.__ksNetArm(N, "http://openrouter.ai/api/", "sk-or-v1-"), "https only");
+  assert.ok(win.__ksNetArm(N, "https://openrouter.ai/api/frontend/", "sk-or-v1-", 60000));
+  await win.fetch("https://openrouter.ai/other/v1/keys"); await tick(); await tick();
+  assert.strictEqual(win.__ksNetTake(N), null, "off-prefix URL ignored");
+  await win.fetch("/api/frontend/v1/keys", { method: "POST" }); await tick(); await tick();
+  assert.strictEqual(win.__ksNetTake("b".repeat(32)), null, "wrong nonce");
+  assert.strictEqual(win.__ksNetTake(N), "sk-or-v1-" + "fake0".repeat(12));
+  assert.strictEqual(win.__ksNetTake(N), null, "taken once, then disarmed");
+  assert.ok(win.__ksNetCount() >= 3);
+  assert.throws(() => { "use strict"; Object.defineProperty(win, "__ksNetTake", { value: () => "x" }); }, "entry points can't be replaced");
+  // expired arming
+  assert.ok(win.__ksNetArm(N, "https://openrouter.ai/api/", "sk-or-v1-", 1));
+  await new Promise((r) => setTimeout(r, 5));
+  await win.fetch("https://openrouter.ai/api/x"); await tick(); await tick();
+  assert.strictEqual(win.__ksNetTake(N), null, "expired");
+});
+
+test("net-hook: XMLHttpRequest responses are read too", async () => {
+  class FakeXHR {
+    constructor() { this.l = []; this.responseType = ""; }
+    open() {}
+    send() { setTimeout(() => { this.responseText = '{"token":"ex-' + "fake0".repeat(8) + '"}'; this.l.forEach((f) => f()); }, 0); }
+    addEventListener(t, f) { if (t === "load") this.l.push(f); }
+  }
+  const win = { location: { href: "https://console.example.com/" }, XMLHttpRequest: FakeXHR };
+  net.install(win);
+  const N = "c".repeat(32);
+  win.__ksNetArm(N, "https://console.example.com/api/", "ex-", 60000);
+  const x = new win.XMLHttpRequest();
+  x.open("POST", "/api/keys");
+  x.send("{}");
+  await tick(); await tick();
+  assert.strictEqual(win.__ksNetTake(N), "ex-" + "fake0".repeat(8));
+});
+
+test("longestKey: prefix needs a real body; no prefix uses the key pattern (dotted keys whole)", () => {
+  assert.strictEqual(net.longestKey("sk-or-v1-abc and sk-or-v1-short", "sk-or-v1-"), null);
+  const dotted = "feedface0".repeat(4).slice(0, 32) + "." + "fake0".repeat(5);
+  assert.strictEqual(net.longestKey(`{"id":"${dotted.slice(0, 32)}","apiKey":"${dotted}"}`, ""), dotted);
+});
+
+test("key pattern: dotted keys whole; sentence dots, masks and hostnames don't join", () => {
+  const re = engine.keyRegExp();
+  const dotted = "feedface0".repeat(4).slice(0, 32) + "." + "fake0".repeat(5);
+  assert.deepStrictEqual(`key: ${dotted}.`.match(re), [dotted]);
+  assert.strictEqual("feed...face".match(re), null);
+  assert.strictEqual("see generativelanguage.googleapis.com for v1 docs".match(re), null);
+  const plain = "abc" + "fake0".repeat(6);
+  assert.deepStrictEqual(`${plain}. Next sentence`.match(re), [plain]);
+});
+
+test("manual paste: validateKey", () => {
+  const good = "sk-or-v1-" + "fake0".repeat(12);
+  assert.deepStrictEqual(engine.validateKey(`  ${good}\n`, "sk-or-v1-"), { ok: true, key: good });
+  assert.match(engine.validateKey(good, "ex-").why, /start with ex-/);
+  assert.strictEqual(engine.validateKey("not a key", "").ok, false);
+  assert.strictEqual(engine.validateKey("", "").why, "empty");
+  assert.strictEqual(engine.validateKey("short1", "").ok, false);
+  assert.strictEqual(engine.validateKey(good + " " + good, "").ok, false);
+  const dotted = "feedface0".repeat(4).slice(0, 32) + "." + "fake0".repeat(5);
+  assert.strictEqual(engine.validateKey(dotted, "").ok, true);
+  for (const r of [engine.validateKey(good, "ex-"), engine.validateKey("x y", "")]) assert.ok(!JSON.stringify(r).includes("fake0"), "reasons never echo the value");
+});
+
+test("doStep: fill {date+N}, pick by index, dialog first, labels with regex", () => {
+  mini.install(["body",
+    ["input", { id: "exp" }],
+    ["button", "Create key"],
+    ["div", { role: "dialog" }, ["button", "Create key"], ["button", { id: "two" }, "Option"], ["button", { id: "three" }, "Option"]],
+  ]);
+  assert.ok(engine.doStep({ action: "fill", selector: "#exp", value: "{date+90}" }).ok);
+  const want = new Date(Date.now() + 90 * 86400000).toISOString().slice(0, 10);
+  assert.strictEqual(document.querySelector("#exp").value, want);
+  let clicked = null;
+  for (const b of document.querySelectorAll("button")) b.addEventListener("click", function () { clicked = this; });
+  assert.ok(engine.doStep({ action: "click", text: "Option", pick: 1 }).ok);
+  assert.strictEqual(clicked.id, "three");
+  assert.ok(engine.doStep({ action: "click", textRe: "create (?:api )?key" }).ok);
+  assert.ok(clicked.parentElement.getAttribute("role") === "dialog", "the dialog's button wins");
+  assert.strictEqual(engine.doStep({ action: "click", textRe: "(" }).why, "bad textRe");
+});
+
+test("listKeyRows: row button by any of several labels", () => {
+  mini.install(["body", ["table", ["tbody",
+    ["tr", { "data-row-key": "rowfake01" }, ["td", "agent-one"], ["td", "ex-ab...cdef"], ["td", ["button", { "aria-label": "Remove key" }, ""]]],
+    ["tr", { "data-row-key": "rowfake02" }, ["td", "agent-two"], ["td", "ex-gh...ijkl"], ["td", ["button", "Edit"]]]]]]);
+  let hit = null;
+  document.querySelector("[data-row-key=rowfake01] button").addEventListener("click", () => { hit = "one"; });
+  const rows = engine.listKeyRows();
+  assert.strictEqual(rows.length, 2);
+  const r = engine.listKeyRows({ click: { siteKeyId: "rowfake01", text: ["Revoke", "Remove key"] } });
+  assert.ok(r.clicked, JSON.stringify(r));
+  assert.strictEqual(hit, "one");
+  assert.strictEqual(engine.listKeyRows({ click: { siteKeyId: "rowfake02", text: ["Revoke", "Remove key"] } }).clicked, false);
+});

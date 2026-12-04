@@ -1,7 +1,7 @@
 // Learn mode. While recording, every click and any key that appears on the
 // page is reported to the background, which turns them into a recipe.
 (() => {
-  const KEY_RE = /(?=[A-Za-z0-9_\-]*\d)(?=[A-Za-z0-9_\-]*[A-Za-z])[A-Za-z0-9][A-Za-z0-9_\-]{23,}/g;
+  const KEY_RE = /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
 
   let recording = false;
   chrome.storage.local.get("recording").then((s) => { recording = !!s.recording; if (recording) startScan(); });
