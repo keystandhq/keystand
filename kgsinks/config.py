@@ -19,7 +19,7 @@ from . import perms as _perms
 from .base import InvalidIdent, valid, validate
 
 GLOBAL_KEYS = {"version", "install_salt", "recovery", "default", "sites", "sinks", "reuse_from",
-               "allow_argv_secrets"}
+               "allow_argv_secrets", "where"}
 GLOBAL_SINK_KEYS = {"bin", "forward_env"}        # plus the sink's own options
 PROJECT_KEYS = {"version", "sinks", "sites", "sink_options", "strict", "env_file"}
 
@@ -100,6 +100,19 @@ class Config:
             for k, v in o.items():
                 if k in cls.options:
                     _check_opt(cls, k, v, f"sinks.{name}")
+        w = d.get("where")
+        if w is not None:   # keygal where: extra places to scan (global only; never the whole disk)
+            if not isinstance(w, dict) or set(w) - {"paths", "exclude"}:
+                raise ConfigError('where must be {"paths": [...], "exclude": [...]}')
+            for k in ("paths", "exclude"):
+                v = w.get(k) or []
+                if not isinstance(v, list) or len(v) > 50 or not all(
+                        isinstance(x, str) and 0 < len(x) < 512 and "\x00" not in x
+                        and (x.startswith("~/") or os.path.isabs(x)) for x in v):
+                    raise ConfigError(f"where.{k} must be a list of absolute or ~/ paths")
+                if k == "paths" and any(os.path.abspath(os.path.expanduser(x)) in ("/", os.path.expanduser("~"))
+                                        for x in v):
+                    raise ConfigError("where.paths can't be / or your whole home folder")
         r = d.get("recovery")
         if r is not None:
             if r not in registry.SINKS or not registry.SINKS[r].caps.read or registry.SINKS[r].caps.detect_only:

@@ -44,7 +44,8 @@ def backfill(fl, entries=None) -> dict:
     except (SinkError, OSError, ValueError) as x:
         return {"done": 0, "skipped": 0, "failed": 0, "error": str(x)}
     for e in entries if entries is not None else fl.ledger.load():
-        if not isinstance(e, dict) or e.get("fingerprint") or not valid("key_id", e.get("id") or ""):
+        if not isinstance(e, dict) or e.get("fingerprint") or not valid("key_id", e.get("id") or "") \
+                or not e.get("sha256"):
             continue
         if e.get("status") not in ("active", "retiring", "invalid", "orphan"):
             skipped += 1
@@ -84,8 +85,9 @@ def _clean_place(p):
     return {k: v for k, v in p.items() if k != "pointer"}
 
 
-def where_key(fl, entry, *, repo=None, recipes=None, scan=True, home=None, git=True, extra=(), exclude=()):
-    cx = _h.Ctx(fl, fl.ledger.load())
+def where_key(fl, entry, *, repo=None, recipes=None, scan=True, home=None, git=True, extra=(), exclude=(), cwd=None):
+    from .flow import Project
+    cx = _h.Ctx(fl, fl.ledger.load(), proj=Project.at(fl.cfg, start=repo or cwd or os.getcwd()))
     out = {"schema": SCHEMA, "mode": "key", "key_id": entry["id"], "label": entry.get("label"),
            "site": entry.get("site"), "status": entry.get("status"), "hint": entry.get("hint"),
            "fingerprint": bool(entry.get("fingerprint"))}

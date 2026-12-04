@@ -684,7 +684,7 @@ class Cloudflare:
         if e.get("label") == CREATOR_LABEL:
             return _flow.result("error", site=SITE, entry=e, error="that is KeyGal's token creator; delete it in "
                                 "the Cloudflare dashboard (My Profile > API Tokens), then `keygal cloudflare setup`")
-        if e.get("status") != "active":
+        if e.get("status") not in ("active", "retiring", "orphan"):   # retiring/orphan: keygal rotate
             return _flow.result("error", site=SITE, entry=e, error=f"key is {e.get('status')}, not active")
         tid = (e.get("cloudflare") or {}).get("tokenId")
         if not tid:

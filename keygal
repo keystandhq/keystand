@@ -15,6 +15,8 @@ import json
 import os
 import queue
 import re
+import shutil
+import subprocess
 import sys
 import threading
 import urllib.error
@@ -28,7 +30,10 @@ import kgsinks  # noqa: E402
 from kgsinks import cloudflare as kgcf  # noqa: E402
 from kgsinks import config as sinkconfig  # noqa: E402
 from kgsinks import flow as sinkflow  # noqa: E402
+from kgsinks import holders as kgholders  # noqa: E402
 from kgsinks import labels as kglabels  # noqa: E402
+from kgsinks import rotate as kgrotate  # noqa: E402
+from kgsinks import where as kgwhere  # noqa: E402
 from kgsinks import perms as kgperms  # noqa: E402
 from kgsinks import project as kgproject  # noqa: E402
 from kgsinks import siteprofiles as kgsites  # noqa: E402
@@ -1684,7 +1689,7 @@ class Handler(BaseHTTPRequestHandler):
                 sr = e.get("siteRecord") or {}
                 recipe, meta = resolve_recipe(e["site"])
                 recipe = recipe or {}
-                if e["status"] != "active":
+                if e["status"] not in ("active", "retiring", "orphan"):   # retiring/orphan: keygal rotate
                     return self._send(400, {"error": f"key is {e['status']}, not active"})
                 secret = fl.read_key(e["id"]) if not sr.get("siteKeyId") else None   # re-check display/rowText
                 rargs, need, prob = revoke_job_args(e, recipe, secret.reveal_str() if secret else None)
@@ -2809,29 +2814,281 @@ def cmd_sync(a) -> int:
     return emit(res, a.json)
 
 
+def repo_root(path=None):
+    """The git top level of `path` (default: the current folder), or None outside a repo."""
+    r = subprocess.run(["git", "-C", str(path or os.getcwd()), "rev-parse", "--show-toplevel"], capture_output=True,
+                       timeout=10, stdin=subprocess.DEVNULL) if shutil.which("git") else None
+    if r is None or r.returncode != 0:
+        return None
+    p = r.stdout.decode(errors="ignore").strip()
+    return Path(p) if p else None
+
+
+def ledger_recipes(entries) -> dict:
+    """{site: recipe} for the sites in the ledger (envVar / envAliases name the key in holders)."""
+    out = {}
+    for s in {e.get("site") for e in entries if isinstance(e, dict)}:
+        if isinstance(s, str) and SITE_RE.match(s):
+            r = resolve_recipe(s)[0]
+            if r:
+                out[s] = r
+    return out
+
+
+def where_scan_opts(a, cfg):
+    w = cfg.data.get("where") or {}
+    extra = list(w.get("paths") or []) + list(getattr(a, "roots", None) or [])
+    return {"extra": extra, "exclude": list(w.get("exclude") or []), "git": not getattr(a, "no_git", False)}
+
+
 def cmd_where(a) -> int:
-    e = next((x for x in load_ledger() if x["id"].startswith(a.id)), None)
-    if not e:
-        print("keygal: no such id", file=sys.stderr)
+    """`keygal where <id|label>` / `keygal where --repo [path]` (kgsinks/where.py). Values never printed."""
+    as_json = getattr(a, "json", False)
+    try:
+        cfg = config()
+        fl = flow(forwarded_env(cfg))
+    except sinkconfig.ConfigError as x:
+        print(f"keygal: ~/.keygal/config.json: {x}", file=sys.stderr)
         return 1
-    fl = flow()
-    ptrs = [{"sink": p["sink"], "where": fl._describe(p), "at": p.get("at")} for p in e.get("pointers") or []]
-    pend = [{"op": x.get("op"), "sink": x.get("sink"), "error": x.get("error")} for x in e.get("pending") or []]
-    scan = find_uses(e["sha256"], a.roots) if (a.scan or a.roots_given) else []
-    if a.json:
-        print(json.dumps({"schema": "keygal.where/1", "key_id": e["id"], "site": e["site"], "status": e["status"],
-                          "pointers": ptrs, "pending": pend, "scan": scan, **perms_fields(e)}, indent=2))
+    entries = fl.ledger.load()
+    do_scan = getattr(a, "scan", True) is not False
+    so = where_scan_opts(a, cfg)
+    target = getattr(a, "id", None)
+    repo_arg = getattr(a, "repo", None)
+    if getattr(a, "backfill", False) and not target and not repo_arg:
+        r = kgwhere.backfill(fl)
+        print(json.dumps({"schema": "keygal.backfill/1", **r}, indent=2) if as_json else
+              f"keygal: fingerprints added: {r['done']}, not recoverable: {r['failed']}, skipped (revoked): {r['skipped']}"
+              + (f" ({r['error']})" if r.get("error") else ""))
+        return 1 if r.get("error") else 0
+    if not target and not repo_arg:
+        print("keygal: give a key id or label, or --repo [path]", file=sys.stderr)
+        return 1
+    recipes = ledger_recipes(entries)
+    if not target:
+        root = Path(repo_arg).resolve() if repo_arg != "." else (repo_root() or Path.cwd())
+        if not root.is_dir():
+            print(f"keygal: {repo_arg} isn't a folder", file=sys.stderr)
+            return 1
+        kgwhere.backfill(fl, [e for e in entries if e.get("status") in kgwhere.LIVE])
+        r = kgwhere.where_repo(fl, root, recipes=recipes, scan=do_scan, **so)
+        if as_json:
+            print(json.dumps(r, indent=2))
+        else:
+            print("\n".join(kgwhere.text_repo(r)))
         return 0
-    print(f"{e['id']}  {e['site']}  {e['status']}  {e.get('hint') or ''}  [{kgperms.describe(e)}]")
-    for p in ptrs:
-        print(f"  ✓ {p['where']}")
-    for x in pend:
-        print(f"  … pending {x['op']} -> {x['sink']} ({x['error']})")
-    if not ptrs and not pend:
-        print("  (no known copies; try --scan)")
-    for h in scan:
-        print(f"  found in {h}")
+    e, prob, hits = kgwhere.resolve(entries, target)
+    if not e:
+        if as_json:
+            print(json.dumps({"schema": kgwhere.SCHEMA, "status": "ambiguous" if hits else "not_found", "error": prob,
+                              "candidates": [kglabels.candidate(x) for x in hits]}, indent=2))
+        else:
+            print(f"keygal: {prob}", file=sys.stderr)
+            for c in hits:
+                print(f"  {kglabels.describe(kglabels.candidate(c))}", file=sys.stderr)
+        return 2 if hits else 1
+    kgwhere.backfill(fl, [e])
+    e = fl.ledger.get(e["id"]) or e
+    repo = None
+    if repo_arg:
+        repo = Path(repo_arg).resolve() if repo_arg != "." else (repo_root() or Path.cwd())
+    r = kgwhere.where_key(fl, e, repo=repo, recipes=recipes, scan=False)
+    if do_scan:   # the current repo's files and history + the fixed home places
+        r["scan"] = kgwhere.local_scan(fl, [e], repo=repo or repo_root(), **so)
+    r["pointers"] = [{"sink": p["holder"], "where": p.get("where"), "at": p.get("at")} for p in r["places"]
+                     if p.get("source") == "ledger"]   # keygal.where/1 shape, kept for older agents
+    r.update(perms_fields(e))
+    if as_json:
+        print(json.dumps(r, indent=2))
+        return 0
+    lines = kgwhere.text_key(r)
+    lines[0] += f"  [{kgperms.describe(e)}]"
+    print("\n".join(lines))
     return 0
+
+
+# ---------- rotate (kgsinks/rotate.py): the CLI wires minting, checking and revoking ----------
+def rotation_mint(fl, cfg):
+    def mint(old, label):
+        lbl = label
+        try:
+            kglabels.check(lbl) if lbl else None
+        except kglabels.LabelError:
+            lbl = None   # automatic labels can't be given to a new key; the ledger label is copied afterwards
+        perms, scope = kgperms.of(old) if kgperms.known(old) else ([], {})
+        if old.get("apiMinted") == kgcf.SITE:
+            c = old.get("cloudflare") or {}
+            sv = [f"account={c['accountId']}"] if c.get("accountId") else []
+            if c.get("zoneId"):
+                sv.append(f"zone={c['zoneId']}")
+            for k in ("bucket", "jurisdiction"):
+                if (old.get("scope") or {}).get(k):
+                    sv.append(f"{k}={old['scope'][k]}")
+            sv += [f"ip={x}" for x in c.get("ip") or []]
+            return kgcf.run_get(fl, perms=list(perms), scope=sv, env=None, var=old.get("var"), new=True,
+                                to=cfg.recovery(), label=lbl)
+        global PROFILE
+        saved = PROFILE
+        if not PROFILE and old.get("profile"):
+            PROFILE = old["profile"]
+        try:
+            return request_get(cfg, old["site"], env=str(Path.cwd() / ".env"), var=old.get("var"), new=True,
+                               to=cfg.recovery(), quiet=True, perms=perms or None, scope=scope or None, label=lbl)
+        finally:
+            PROFILE = saved
+    return mint
+
+
+def rotation_check(fl):
+    def check(e):
+        if e.get("apiMinted") == kgcf.SITE:
+            return kgcf.Cloudflare(fl).check_entry(e)[0]
+        recipe = resolve_recipe(e["site"])[0] if SITE_RE.match(e.get("site") or "") else None
+        if not (recipe or {}).get("check"):
+            return None
+        s = fl.read_key(e["id"])
+        return check_key(recipe, s.reveal_str()) if s is not None else None
+    return check
+
+
+def rotation_revoke(fl, cfg):
+    def revoke(e):
+        if e.get("apiMinted") == kgcf.SITE:
+            return kgcf.Cloudflare(fl).revoke(e, sinkflow.Project.at(fl.cfg, start=os.getcwd()))
+        prev = e.get("status")
+        body = {"cmd": "revoke", "id": e["id"], "cwd": os.getcwd(), "fwd_env": forwarded_env(cfg)}
+        flipped = False
+        try:
+            code, r = call("POST", "/request", body, raise_down=True)
+            if code == 400 and "not active" in str((r or {}).get("error")) and prev != "active":
+                # a helper started before `rotate` existed revokes active keys only: flip just for this call
+                update_entry(e["id"], status="active")
+                flipped = True
+                code, r = call("POST", "/request", body, raise_down=True)
+        except HelperDown:
+            code, r = 0, {"error": "the helper isn't running (keygal serve)"}
+        if code == 200 and ((r or {}).get("data") or {}).get("revoked"):
+            return (r or {}).get("result") or sinkflow.result("ok", action="revoked", site=e.get("site"), entry=e)
+        if flipped:
+            update_entry(e["id"], status=prev)
+        return sinkflow.result("error", site=e.get("site"), entry=e, error=str((r or {}).get("error") or code))
+    return revoke
+
+
+def rotation_last_used(fl):
+    def last_used(e):
+        tid = (e.get("cloudflare") or {}).get("tokenId")
+        if e.get("apiMinted") != kgcf.SITE or not tid:
+            return None   # the site doesn't say: grace period only
+        t = kgcf.Cloudflare(fl).creator().call("GET", f"/user/tokens/{tid}", ok404=True)
+        return kgholders.ts((t or {}).get("last_used_on")) if isinstance(t, dict) else None
+    return last_used
+
+
+def rotator(fl, cfg, entries=None):
+    return kgrotate.Rotator(fl, mint=rotation_mint(fl, cfg), check=rotation_check(fl), revoke=rotation_revoke(fl, cfg),
+                            last_used=rotation_last_used(fl), recipes=ledger_recipes(entries or fl.ledger.load()))
+
+
+def emit_rotate(res, as_json) -> int:
+    if as_json:
+        print(json.dumps(res, indent=2))
+        return res["exit"]
+    if res.get("action") == "finish":
+        if not res["keys"]:
+            print("keygal: no keys are retiring")
+        for k in res["keys"]:
+            print(f"keygal: {k['key_id']} ({k.get('label') or k.get('site')}): {k['result']}"
+                  + (f": {k['why']}" if k.get("why") else "") + (f" [last use: {k['usage']}]" if k.get("usage") else ""))
+        return res["exit"]
+    head = {"dry-run": "would rotate", "rotated": "rotated", "aborted": "rotation aborted",
+            "nothing-to-resume": "nothing to resume"}.get(res.get("action"), res.get("action"))
+    print(f"keygal: {head} {res.get('key_id')} ({res.get('label') or res.get('site')})"
+          + (f" -> new key {res['new_key_id']} ({res.get('new_hint')})" if res.get("new_key_id") else ""))
+    p = res.get("plan") or {}
+    for t in p.get("write") or []:
+        print(f"keygal:   {'write' if res.get('action') == 'dry-run' else 'target'}: {t.get('where') or t['holder']} "
+              f"{t['name']} [{t.get('certainty')}]")
+    for t in p.get("unconfirmed") or []:
+        print(f"keygal:   unconfirmed (left alone; --include-unconfirmed): {t.get('where') or t['holder']} {t['name']} "
+              f"[{t.get('certainty')}]")
+    for t in p.get("unwritable") or []:
+        print(f"keygal:   can't write: {t.get('where') or t['holder']} {t['name']} ({t.get('why')})")
+    for m in p.get("manual") or []:
+        print(f"keygal:   update by hand: {m['path']}:{m['line']}" + (f" {m['var']}" if m.get("var") else ""))
+    for d in res.get("written") or []:
+        print(f"keygal:   ✓ {d.get('to') or d['holder']}")
+    for f in res.get("failed") or []:
+        print(f"keygal:   ✗ {f['holder']} {f['name']}: {f['error']}", file=sys.stderr)
+    for x in res.get("after") or []:
+        print(f"keygal:   then ({x['kind']}): " + (x.get("command") or x.get("note") or "")
+              + (" [done]" if x.get("redeployed") else "") + (f" [redeploy failed: {x['redeploy_error']}]"
+                                                             if x.get("redeploy_error") else ""))
+    for n in res.get("notes") or []:
+        print(f"keygal: {n}")
+    if res.get("error"):
+        print(f"keygal: failed: {res['error']}", file=sys.stderr)
+    h = res.get("human")
+    if h:
+        print(f"keygal: needs a human: {h['action']}" + (f"\nkeygal: then: {h['then']}" if h.get("then") else ""),
+              file=sys.stderr)
+    return res["exit"]
+
+
+def cmd_rotate(a) -> int:
+    as_json = getattr(a, "json", False)
+    try:
+        cfg = config()
+        fl = flow(forwarded_env(cfg))
+        grace = kgrotate.parse_duration(getattr(a, "grace", None) or "3d")
+    except (sinkconfig.ConfigError, ValueError) as x:
+        print(f"keygal: {x}", file=sys.stderr)
+        return 1
+    entries = fl.ledger.load()
+    rt = rotator(fl, cfg, entries)
+    if getattr(a, "finish", False):
+        return emit_rotate(rt.finish(only=a.target), as_json)
+    if getattr(a, "resume", False):
+        rows = [e for e in entries if (e.get("rotation") or {}).get("state") in ("minting", "writing")
+                and (not a.target or e["id"].startswith(a.target))]
+        if not rows:
+            return emit_rotate(rt._result("ok", action="nothing-to-resume", notes=["no rotation to resume"]), as_json)
+        worst = 0
+        for e in rows:
+            worst = max(worst, emit_rotate(rt.resume(e, cwd=os.getcwd(), redeploy=a.redeploy), as_json))
+        return worst
+    if getattr(a, "expiring", None):
+        try:
+            within = kgrotate.parse_duration(a.expiring)
+        except ValueError as x:
+            print(f"keygal: {x}", file=sys.stderr)
+            return 1
+        olds = kgrotate.expiring(entries, within)
+        if not olds:
+            print(json.dumps({"schema": kgrotate.SCHEMA, "action": "expiring", "status": "ok", "keys": []}) if as_json
+                  else f"keygal: no active key expires within {a.expiring}")
+            return 0
+    else:
+        if not a.target:
+            print("keygal: give a key id or label, --expiring 14d, --finish or --resume", file=sys.stderr)
+            return 1
+        e, prob, hits = kgwhere.resolve(entries, a.target)
+        if not e:
+            print(f"keygal: {prob}", file=sys.stderr)
+            return 2 if hits else 1
+        olds = [e]
+    repo = Path(a.repo).resolve() if getattr(a, "repo", None) else repo_root()
+    worst = 0
+    for old in olds:
+        kgwhere.backfill(fl, [old])
+        old = fl.ledger.get(old["id"]) or old
+        hits = []
+        if not getattr(a, "no_scan", False):
+            hits = kgwhere.local_scan(fl, [old], repo=repo, **where_scan_opts(a, cfg))["hits"]
+        res = rt.rotate(old, grace=grace, include_unconfirmed=a.include_unconfirmed, dry_run=a.dry_run, repo=repo,
+                        scan_hits=hits, redeploy=a.redeploy)
+        worst = max(worst, emit_rotate(res, as_json), key=lambda c: {0: 0, 2: 1, 3: 2, 1: 3}.get(c, 3))
+    return worst
 
 
 def check_entries(entries, only=None, fl=None, check=None) -> list:
@@ -3345,11 +3602,34 @@ def main():
     cfs.add_argument("--paste", action="store_true", help="skip the browser; read the token from a hidden prompt/stdin")
     cfs.add_argument("--account", help="your Cloudflare account id (if the creator token can't list accounts)")
     cfs.add_argument("--json", action="store_true")
-    w = sub.add_parser("where", help="where copies of a ledger key live (pointers, no values)")
-    w.add_argument("id")
-    w.add_argument("--json", action="store_true")
-    w.add_argument("--scan", action="store_true", help="also scan .env files for the key's hash")
-    w.add_argument("--in", dest="roots", nargs="+", help="folders to scan (implies --scan)")
+    w = sub.add_parser("where", help="everywhere a key is (deliveries checked live, holders, a local scan), or "
+                       "--repo: every key name a repo needs/has -> holders -> ledger keys. Never values")
+    w.add_argument("id", nargs="?", help="key id, unique id prefix, or label")
+    w.add_argument("--repo", nargs="?", const=".", help="map a repo (default: the current git repo)")
+    w.add_argument("--json", action="store_true", help="keygal.where/2")
+    w.add_argument("--no-scan", dest="scan", action="store_false", help="skip the local file scan")
+    w.add_argument("--scan", dest="scan", action="store_true", default=True, help=argparse.SUPPRESS)
+    w.add_argument("--no-git", action="store_true", help="don't search the repo's git history")
+    w.add_argument("--in", dest="roots", nargs="+", help="extra folders/files to scan (also: config where.paths)")
+    w.add_argument("--backfill", action="store_true", help="add fingerprints to ledger keys that lack one "
+                   "(reads values from the recovery store in memory)")
+    ro = sub.add_parser("rotate", help="replace a key everywhere it lives; the old one is revoked after a grace period")
+    ro.add_argument("target", nargs="?", help="key id, unique id prefix, or label")
+    ro.add_argument("--expiring", metavar="DUR", help="rotate every active key expiring within DUR (e.g. 14d)")
+    ro.add_argument("--finish", action="store_true", help="revoke retiring keys whose grace passed and that aren't "
+                    "used any more (nightly-friendly)")
+    ro.add_argument("--resume", action="store_true", help="continue an interrupted rotation")
+    ro.add_argument("--grace", default="3d", help="how long the old key stays valid (default 3d; 0 = finish can "
+                    "revoke right away)")
+    ro.add_argument("--include-unconfirmed", action="store_true", help="also overwrite places that may hold the key "
+                    "but can't be confirmed (name+date or unknown copies)")
+    ro.add_argument("--redeploy", action="store_true", help="run the redeploy step where KeyGal supports it (fly); "
+                    "otherwise the command is printed")
+    ro.add_argument("--repo", help="the repo whose holders to update (default: the current git repo)")
+    ro.add_argument("--no-scan", action="store_true", help="skip the local file scan")
+    ro.add_argument("--no-git", action="store_true", help="don't search git history")
+    ro.add_argument("--dry-run", action="store_true", help="print the full plan; change nothing")
+    ro.add_argument("--json", action="store_true", help="keygal.rotate/1")
     # drive mode: an agent explores a site through the extension
     sub.add_parser("info", help="which browser is KeyGal in, and what's open there")
     sub.add_parser("reload", help="reload the extension after code changes")
@@ -3445,9 +3725,9 @@ def main():
     elif a.cmd == "label":
         sys.exit(cmd_label(a))
     elif a.cmd == "where":
-        a.roots_given = bool(a.roots)
-        a.roots = a.roots or ["~/Desktop", "~/Documents", "~/Projects"]
         sys.exit(cmd_where(a))
+    elif a.cmd == "rotate":
+        sys.exit(cmd_rotate(a))
     elif (a.cmd == "sites" and a.sites_cmd == "test") or (a.cmd == "recipe" and a.recipe_cmd == "test"):
         sys.exit(cmd_dry_test(a) if a.dry_run else cmd_test(a))
     elif a.cmd == "profiles":

@@ -159,7 +159,7 @@ def detect_misc(root) -> list:
         t = _read(root / n)
         if t is None:
             continue
-        files = re.findall(r"env_file:\s*\[?\s*['\"]?([A-Za-z0-9_./-]+)", t) + \
+        files = re.findall(r"env_file:[ \t]*\[?[ \t]*['\"]?([A-Za-z0-9_.][A-Za-z0-9_./-]*)", t) + \
             re.findall(r"^\s*-\s*['\"]?(\.?[A-Za-z0-9_./-]*\.env[A-Za-z0-9_.-]*)['\"]?\s*$", t, re.M)
         if files or "env_file" in t:
             out.append({"holder": "env", "why": f"{n} env_file", "opts": {},
@@ -246,8 +246,9 @@ class Ctx:
     """What `where` needs from the caller: a Flow (sinks with the global config's options and auth),
     the ledger entries, and a cache of recovered key values (read once, in memory)."""
 
-    def __init__(self, flow, entries):
+    def __init__(self, flow, entries, proj=None):
         self.flow = flow
+        self.proj = proj   # flow.Project of the folder we run in: .env pointers are readable only inside it
         self.entries = [e for e in entries if isinstance(e, dict) and valid("key_id", e.get("id") or "")]
         self._secrets = {}
 
@@ -286,7 +287,11 @@ def verify_pointer(cx, e, p, live_rows=None):
     place["after"] = _after(h, p)
     if h.caps.read:
         try:
-            v = h.read(p, cx.flow.ctx(e))
+            ctx = cx.flow.ctx(e, cx.proj)
+        except (KeyError, InvalidIdent):
+            ctx = None
+        try:
+            v = h.read(p, ctx)
             place.update(checked=True, certainty="fingerprint" if v.sha256() == e.get("sha256") else "none")
             if place["certainty"] == "none":
                 place["note"] = "holds a different value now"

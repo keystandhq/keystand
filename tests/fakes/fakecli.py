@@ -470,6 +470,8 @@ def fly():
         d.pop(f"{app}|{ARGS[2]}", None)
         save("fly", d)
         out(0)
+    if ARGS[:2] == ["secrets", "deploy"]:
+        out(0, "", "Deploying secrets\n")
     out(1, "", "fake fly: unsupported\n")
 
 
