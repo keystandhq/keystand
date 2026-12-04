@@ -184,7 +184,7 @@ SHARED_HOSTS = {"github.io", "vercel.app", "netlify.app", "pages.dev", "web.app"
                 "herokuapp.com", "appspot.com", "azurewebsites.net", "cloudfront.net", "amazonaws.com"}
 LEVELS = ("docs-only", "canary", "minted", "lifecycle")
 LEARNED_BY = ("agent", "human", "maintainer")
-TOP_KEYS = {"site", "envVar", "startUrl", "keysPage", "loginPatterns", "steps", "check", "revoke", "account",
+TOP_KEYS = {"site", "envVar", "envAliases", "startUrl", "keysPage", "loginPatterns", "steps", "check", "revoke", "account",
             "domains", "learnedBy", "learnedAt", "verified", "docs", "note",
             "loginCookie", "reauthPatterns", "expiry"}
 STEP_KEYS = {"click": {"action", "text", "textRe", "selector", "pick", "expect", "mints", "note"},
@@ -335,6 +335,12 @@ def lint_recipe(r, site=None):
     need_url("keysPage", r.get("keysPage"), required=False)
     if "envVar" in r and not envvar_ok(r.get("envVar")):
         E.append("envVar: must look like NAME_KEY / NAME_TOKEN / NAME_SECRET and not be a reserved name")
+    al = r.get("envAliases")
+    if al is not None:
+        if not (isinstance(al, list) and 0 < len(al) <= 8 and all(envvar_ok(v) for v in al)):
+            E.append("envAliases: must be a list of up to 8 names like NAME_KEY / NAME_TOKEN / NAME_SECRET")
+        elif r.get("envVar") in al or len(set(al)) != len(al):
+            E.append("envAliases: repeats a name (or the envVar)")
     lp = r.get("loginPatterns")
     if lp is not None and not (isinstance(lp, list) and all(isinstance(p, str) and 0 < len(p) <= 100 for p in lp)):
         E.append("loginPatterns: must be a list of short strings")
@@ -535,11 +541,13 @@ def lint_files(paths):
             out[f] = ([f"not valid JSON ({e.__class__.__name__})"], [])
             continue
         out[f] = lint_recipe(r, f.stem)
-        var = r.get("envVar") if isinstance(r, dict) else None
-        if var in seen:
-            out[f][0].append(f"envVar: {var} is also used by {seen[var].name}")
-        elif var:
-            seen[var] = f
+        names = [r.get("envVar")] + (r.get("envAliases") if isinstance(r.get("envAliases"), list) else []) \
+            if isinstance(r, dict) else []
+        for var in [v for v in names if isinstance(v, str)]:
+            if var in seen:
+                out[f][0].append(f"envVar: {var} is also used by {seen[var].name}")
+            else:
+                seen[var] = f
     return out
 
 
