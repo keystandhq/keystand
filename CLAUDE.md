@@ -110,7 +110,7 @@ keygal readkey --prefix … --site … | save <site> | rowclick <siteKeyId> "<te
 ### Which account is logged in
 
 - `pageAccount` tries, in order: the recipe's `account: {url, field}` (the site's own whoami endpoint, called with the session); Clerk's in-page user; an email on the page or in avatar attributes; Firebase's IndexedDB user.
-- The site account can differ from the Chrome profile (OpenRouter in user@acme.com is user@example.com). The ledger stores the site account.
+- The site account can differ from the Chrome profile (e.g. OpenRouter opened in a work Chrome profile can be signed in with a personal account). The ledger stores the site account.
 
 ### Cookie banners
 

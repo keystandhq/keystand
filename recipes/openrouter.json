@@ -76,7 +76,7 @@
   "verified": {
     "level": "browser-canary",
     "at": "2026-12-04",
-    "notes": "Seen live in profile user@acme.com: /settings/keys redirects to /workspaces/default/keys. 'New key' opens 'Create API key' dialog: Name (input#name), Expiration (required dropdown), Key limit > Credit limit (required dropdown), Reset limit every (N/A), Create. Options are role=option (engine now clicks those). Defaults chosen: 90 days, $50. Closed with Close; nothing created. Post-create reveal and revoke menu unverified."
+    "notes": "Seen live in a logged-in Chrome profile: /settings/keys redirects to /workspaces/default/keys. 'New key' opens 'Create API key' dialog: Name (input#name), Expiration (required dropdown), Key limit > Credit limit (required dropdown), Reset limit every (N/A), Create. Options are role=option (engine now clicks those). Defaults chosen: 90 days, $50. Closed with Close; nothing created. Post-create reveal and revoke menu unverified."
   },
   "docs": [
     "https://openrouter.ai/docs/api-reference/authentication"

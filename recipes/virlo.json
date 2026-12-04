@@ -57,5 +57,10 @@
     "rowButton": "Revoke key",
     "nativeConfirm": "revoke this API key",
     "note": "trash icon per row; native confirm() popup"
+  },
+  "verified": {
+    "level": "lifecycle",
+    "at": "2026-12-03",
+    "notes": "Full lifecycle verified live: learned in drive mode, replayed with get --new, reused via check, revoked row-scoped (native confirm); the revoked keys return 401 from the API."
   }
 }
