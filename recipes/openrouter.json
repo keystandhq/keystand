@@ -57,8 +57,9 @@
     },
     {
       "action": "readKey",
-      "prefix": "sk-or-v1-",
-      "selector": null
+      "from": "response",
+      "urlPrefix": "https://openrouter.ai/api/",
+      "prefix": "sk-or-v1-"
     }
   ],
   "check": {
@@ -69,10 +70,11 @@
   },
   "revoke": {
     "rowButton": "Row actions",
+    "rowText": "{label}({last3})",
     "menuItem": "Delete",
     "nativeConfirm": null,
     "confirmButton": "Delete",
-    "note": "per-row kebab 'Row actions'; menu contents not inspected yet. Rows show 'Name (abc)' where abc = first 3 chars of the key id."
+    "note": "Rows show no masked key: 'Name(abc)' where abc = the LAST 3 characters of the full key, so the row is found by our label + last 3 (rowText). Per-row kebab 'Row actions'; its menu (Delete) and the confirm dialog are not verified yet. Not clicked."
   },
   "learnedBy": "agent",
   "learnedAt": "2026-12-03T07:00:00Z",

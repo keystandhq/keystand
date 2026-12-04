@@ -43,11 +43,11 @@
     "note": "bogus key -> 401 via curl (also 401 on api.z.ai/api/coding/paas/v4/models). Free model list."
   },
   "revoke": {
-    "rowButton": "Delete",
+    "rowButtonSelector": "td:last-child .cursor-pointer",
     "menuItem": null,
     "nativeConfirm": null,
     "confirmButton": null,
-    "note": "Each row has a trash-can icon button (no text, no menu) in the Action column; confirm dialog not inspected. Not clicked."
+    "note": "Rows are tr[data-row-key=<API Key ID>], but that ID is the first half of the key, so it is masked as key-like; the row is found by its unique masked display (e.g. ab12...cDeF). Delete is an icon only (div.cursor-pointer with an svg, no text/aria-label) in the last cell. The confirm dialog after clicking it hasn't been seen: with confirmButton null, a revoke that opens a dialog stops with kind confirm-unhandled. Not clicked."
   },
   "learnedBy": "agent",
   "learnedAt": "2026-12-04",
