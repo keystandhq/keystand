@@ -35,7 +35,7 @@ async function render() {
       h("div", { class: "row" },
         h("button", { class: "primary", onclick: async () => {
           const r = await send({ type: "stop-recording", site: site.value.trim(), envVar: envVar.value.trim() });
-          say(r.ok ? `Saved recipe "${r.recipe.site}" (${r.recipe.steps.length} steps).` : r.error);
+          say(r.ok ? `Saved recipe "${r.recipe.site}" (${r.recipe.steps.length} steps).` + (r.warning ? `\n${r.warning}` : "") : r.error);
           render();
         } }, "Save recipe"),
         h("button", { onclick: async () => {

@@ -24,6 +24,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 HOST, PORT = "127.0.0.1", 8799
+# Recipe engine version. Bump when the extension learns a new action or field; the bundler
+# stamps each recipe with the engine it needs (ENGINE_FEATURES) and old extensions are refused.
+ENGINE = 2
 RECIPES = Path(__file__).resolve().parent / "recipes"
 SITE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 
@@ -38,13 +41,13 @@ class JobBox:
             self.items.append(job)
             self.cv.notify_all()
 
-    def get(self, profile, timeout):
+    def get(self, profile, timeout, engine=None):
         import time
         end = time.time() + timeout
         with self.cv:
             while True:
                 for i, j in enumerate(self.items):
-                    if not j.get("profile") or j["profile"] == profile:
+                    if (not j.get("profile") or j["profile"] == profile) and (engine is None or j.get("minEngine", 1) <= engine):
                         return self.items.pop(i)
                 left = end - time.time()
                 if left <= 0:
@@ -54,6 +57,7 @@ class JobBox:
 
 jobs = JobBox()
 workers: dict = {}  # Chrome profile email -> last time its KeyGal polled
+engines: dict = {}  # Chrome profile email -> recipe engine its KeyGal reported (X-KeyGal-Engine)
 doing: dict = {}    # Chrome profile email -> {"cmd", "site", "since"} of the job it is running
 
 
@@ -92,6 +96,18 @@ def pick_profile(want, site=None):
     if len(live) > 1:
         return None, f"KeyGal is running in several Chrome profiles ({', '.join(live)}). Pass --profile <email> or set KEYGAL_PROFILE."
     return (live[0] if live else None), None
+
+
+def engine_error(target, need):
+    """Refuse a job the extension that would run it is too old for (None = fine)."""
+    who = [target] if target else connected_profiles()[:1]
+    if not who:
+        return None  # nobody connected yet; the job waits and JobBox filters by engine
+    have = engines.get(who[0], 1)
+    if have < need:
+        return (f"this recipe needs KeyGal engine {need}, but the extension in {who[0]} has engine {have}. "
+                "Update the KeyGal extension (pull the repo, then `keygal reload` or reload it in chrome://extensions).")
+    return None
 results: dict = {}
 events: dict = {}
 _rejected_seen: set = set()
@@ -128,15 +144,27 @@ def ensure_home():
     os.chmod(HOME, 0o700)
 
 
-def find_recipe(site: str):
-    for d in (USER_RECIPES, RECIPES):  # your own recipes win over the shared library
+def resolve_recipe(site: str):
+    """(recipe, meta) or (None, None). Your own recipes win over the shared library."""
+    if not SITE_RE.match(site or ""):
+        return None, None
+    for source, d in (("user", USER_RECIPES), ("dev", RECIPES)):
         f = d / f"{site}.json"
         if f.exists():
             r = json.loads(f.read_text())
-            if d == USER_RECIPES:
+            if source == "user":
                 warn_user_recipe(f, r)
-            return r
-    return None
+            return r, {"source": source, "version": None, "hash": recipe_hash(r)}
+    return None, None
+
+
+def recipe_domains(r) -> list:
+    """The recipe's domains; old user recipes without them get the start URL's base domain."""
+    import urllib.parse
+    if (r or {}).get("domains"):
+        return r["domains"]
+    h = urllib.parse.urlsplit(str((r or {}).get("startUrl") or "")).hostname
+    return [base_domain(h)] if h else []
 
 
 # ---------- recipe lint: rules every shared recipe passes (authoritative; schema/ is a reference) ----------
@@ -679,11 +707,19 @@ def key_hint(key: str, prefix: str = "") -> str:
 
 
 def check_key(recipe, key: str):
-    """True/False if the recipe has a free validity check, None if it doesn't."""
+    """True/False if the recipe has a free validity check, None if it doesn't (or it's unsafe)."""
     chk = (recipe or {}).get("check")
-    if not chk:
+    if not chk or not url_on(chk.get("url"), recipe_domains(recipe)):
+        return None  # never send a key to a host outside the recipe's own domains
+    method = chk.get("method", "GET")
+    if method not in ("GET", "POST"):
         return None
-    req = urllib.request.Request(chk["url"], headers={chk.get("header", "Authorization"): chk.get("value", "Bearer {key}").replace("{key}", key)})
+    headers = {chk.get("header", "Authorization"): chk.get("value", "Bearer {key}").replace("{key}", key)}
+    data = None
+    if method == "POST" and chk.get("body") is not None:
+        data = str(chk["body"]).replace("{key}", key).encode()
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(chk["url"], data=data, method=method, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=15) as r:
             return 200 <= r.status < 300
@@ -871,8 +907,12 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 prof = self.headers.get("X-KeyGal-Profile") or "unknown"
                 workers[prof] = time.time()
+                try:
+                    engines[prof] = int(self.headers.get("X-KeyGal-Engine") or 1)
+                except ValueError:
+                    engines[prof] = 1
                 doing.pop(prof, None)  # polling again = finished whatever it was doing
-                job = jobs.get(prof, timeout=25)
+                job = jobs.get(prof, timeout=25, engine=engines[prof])
             except queue.Empty:
                 return self._send(204)
             doing[prof] = {"cmd": job.get("cmd"), "site": job.get("site") or (job.get("args") or {}).get("url"), "since": time.time()}
@@ -882,7 +922,7 @@ class Handler(BaseHTTPRequestHandler):
         m = re.match(r"^/recipes/([^/]+)$", self.path)
         if m:
             site = m.group(1)
-            r = find_recipe(site) if SITE_RE.match(site) else None
+            r = resolve_recipe(site)[0]
             return self._send(200, r) if r else self._send(404, {"error": "no recipe"})
         if self.path == "/recipes":
             return self._send(200, sorted({p.stem for d in (USER_RECIPES, RECIPES) for p in d.glob("*.json")}))
@@ -922,22 +962,30 @@ class Handler(BaseHTTPRequestHandler):
             target, perr = pick_profile(b.get("profile"), site or None)
             if perr:
                 return self._send(409, {"error": perr})
-            if cmd == "canary":
-                r0 = find_recipe(site) if SITE_RE.match(site) else None
-                if not r0:
-                    return self._send(404, {"error": f"no recipe for {site}"})
-                args["recipe"] = r0
             if cmd in ("get", "save", "canary") and not SITE_RE.match(site):
                 return self._send(400, {"error": "bad site name"})
             if cmd in ("get", "readkey") and not env:
                 return self._send(400, {"error": "--env is required"})
-            recipe = find_recipe(site) if site else None
-            var = b.get("var") or (recipe or {}).get("envVar") or f"{(site or 'SITE').upper()}_API_KEY"
+            recipe, meta = resolve_recipe(site) if site and cmd in ("get", "canary", "readkey") else (None, None)
+            if cmd in ("get", "canary"):
+                if not recipe:
+                    return self._send(404, {"error": f"no recipe for {site}"})
+                # The extension runs exactly the recipe the helper resolved.
+                args["recipe"], args["recipeMeta"] = recipe, meta
+                eerr = engine_error(target, recipe_min_engine(recipe))
+                if eerr:
+                    return self._send(409, {"error": eerr})
+            rvar = (recipe or {}).get("envVar")
+            if not b.get("var") and rvar and not envvar_ok(rvar):
+                return self._send(400, {"error": f"the recipe's envVar {rvar} isn't allowed; pass --var NAME"})
+            var = b.get("var") or rvar or f"{(site or 'SITE').upper()}_API_KEY"
             if cmd == "revoke":
                 e = next((x for x in load_ledger() if x["id"].startswith(b.get("id", "-"))), None)
                 if not e:
                     return self._send(404, {"error": "no such id"})
-                sr, recipe = e.get("siteRecord") or {}, find_recipe(e["site"]) or {}
+                sr = e.get("siteRecord") or {}
+                recipe, meta = resolve_recipe(e["site"])
+                recipe = recipe or {}
                 if e["status"] != "active":
                     return self._send(400, {"error": f"key is {e['status']}, not active"})
                 if sr.get("confidence") not in ("certain", "strong") or not sr.get("siteKeyId"):
@@ -946,13 +994,20 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(400, {"error": "recipe doesn't know how to revoke on this site yet"})
                 jid = uuid.uuid4().hex
                 events[jid] = threading.Event()
-                jobs.put({"id": jid, "profile": target, "cmd": "revoke", "args": {"url": recipe["keysPage"], "siteKeyId": sr["siteKeyId"], **recipe["revoke"]}})
+                need = recipe_min_engine(recipe)
+                eerr = engine_error(target, need)
+                if eerr:
+                    events.pop(jid, None)
+                    return self._send(409, {"error": eerr})
+                jobs.put({"id": jid, "profile": target, "cmd": "revoke", "minEngine": need,
+                          "args": {"url": recipe["keysPage"], "siteKeyId": sr["siteKeyId"], **strip_free_text(recipe["revoke"]),
+                                   "domains": recipe_domains(recipe), "recipeMeta": meta}})
                 if not events[jid].wait(timeout=120):
                     return self._send(504, {"error": "extension didn't answer"})
                 events.pop(jid, None)
                 r = results.pop(jid)
                 if r.get("error"):
-                    return self._send(502, {"error": r["error"]})
+                    return self._send(502, {"error": r["error"], "errorInfo": r.get("errorInfo"), "recipeMeta": meta})
                 d = r.get("data") or {}
                 if d.get("display") != sr["display"]:  # belt and braces: the row we hit must look like ours
                     return self._send(500, {"error": f"clicked row shows {d.get('display')}, expected {sr['display']}. Check the site!"})
@@ -965,7 +1020,7 @@ class Handler(BaseHTTPRequestHandler):
                 e = next((x for x in load_ledger() if x["id"].startswith(b.get("id", "-"))), None)
                 if not e:
                     return self._send(404, {"error": "no such id"})
-                recipe = find_recipe(e["site"]) or {}
+                recipe = resolve_recipe(e["site"])[0] or {}
                 key = keychain_get(f"{e['site']}:{e['id']}")
                 if not key or not recipe.get("keysPage"):
                     return self._send(400, {"error": "need the key in Keychain and a keysPage in the recipe"})
@@ -1006,14 +1061,15 @@ class Handler(BaseHTTPRequestHandler):
                 args["label"] = f"keygal-{project}-{datetime.date.today().isoformat()}"
             jid = uuid.uuid4().hex
             events[jid] = threading.Event()
-            jobs.put({"id": jid, "profile": target, "cmd": cmd, "site": site, "args": {**args, "site": site}})
+            jobs.put({"id": jid, "profile": target, "cmd": cmd, "site": site, "args": {**args, "site": site},
+                      **({"minEngine": recipe_min_engine(recipe)} if cmd in ("get", "canary") else {})})
             if not events[jid].wait(timeout=360):
                 events.pop(jid, None)
                 return self._send(504, {"error": "The extension didn't answer. Is Chrome open with KeyGal installed?"})
             events.pop(jid, None)
             r = results.pop(jid)
             if r.get("error"):
-                return self._send(502, {"error": r["error"]})
+                return self._send(502, {"error": r["error"], "errorInfo": r.get("errorInfo"), "recipeMeta": meta})
             out = {"ok": True, "data": r.get("data")}
             if r.get("key"):  # keys go to Keychain + .env only, never back to the caller
                 prefix = next((s.get("prefix", "") for s in (recipe or {}).get("steps", []) if s.get("action") == "readKey"), "") or args.get("prefix", "")

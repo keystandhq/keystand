@@ -2,6 +2,9 @@
 // and takes jobs from the local helper so agents can ask for keys.
 
 const SERVER = "http://127.0.0.1:8799";
+// Recipe engine version. Keep in step with ENGINE in the keygal script. Bump when the
+// engine learns a new action or field; the helper refuses jobs that need a newer engine.
+const ENGINE = 2;
 const HDR = { "X-KeyGal": "1", "Content-Type": "application/json" };
 const DEFAULT_LOGIN = ["/login", "/signin", "/sign-in", "/signup", "/sign-up", "/auth", "accounts.google.com"];
 
@@ -77,7 +80,66 @@ async function saveRecipe(recipe) {
   const all = (await get("recipes")) || {};
   all[recipe.site] = recipe;
   await set("recipes", all);
-  try { await fetch(`${SERVER}/recipes/${encodeURIComponent(recipe.site)}`, { method: "POST", headers: HDR, body: JSON.stringify(recipe) }); } catch (_) {}
+  try {
+    const r = await fetch(`${SERVER}/recipes/${encodeURIComponent(recipe.site)}`, { method: "POST", headers: HDR, body: JSON.stringify(recipe) });
+    if (r.status === 400) return { warning: `Saved here, but the helper refused it: ${(await r.json()).error}` };
+  } catch (_) {}
+  return {};
+}
+
+// ---------- domains: a recipe only acts on its own sites ----------
+function baseDomain(host) {
+  const p = String(host || "").toLowerCase().split(".");
+  const n = p.length >= 3 && p[p.length - 1].length === 2 && ["co", "com", "net", "org", "ac", "gov", "edu"].includes(p[p.length - 2]) ? 3 : 2;
+  return p.slice(-n).join(".");
+}
+function recipeDomains(recipe) {
+  if (recipe && recipe.domains && recipe.domains.length) return recipe.domains;
+  try { return [baseDomain(new URL(recipe.startUrl).hostname)]; } catch (_) { return []; }
+}
+function onDomain(url, domains) {
+  try {
+    const u = new URL(url);
+    const h = u.hostname.toLowerCase();
+    return u.protocol === "https:" && !u.username && !u.password && !u.port && domains.some((d) => h === d || h.endsWith("." + d));
+  } catch (_) { return false; }
+}
+
+// Errors from a recipe run carry a fixed kind, the step index and the action, never page text,
+// so they can go into a "report broken recipe" issue as they are.
+class RunError extends Error {
+  constructor(kind, message, info = {}) {
+    super(message);
+    this.kind = kind;
+    this.step = info.step ?? null;
+    this.action = info.action ?? null;
+  }
+}
+const errorInfo = (e) => ({ kind: (e && e.kind) || "unknown", step: e && e.step != null ? e.step : null, action: (e && e.action) || null });
+
+// Shape a recipe taught in this browser so it passes the helper's lint: no recorder-only
+// fields, the mint click marked, domains from the start URL, honest metadata.
+function tidyRecipe(recipe, learnedBy) {
+  const steps = recipe.steps.map(({ url, via, dryRun, ...s }) => {
+    if (s.action === "fill") {
+      delete s.label;
+      const v = String(s.value || "");
+      if (v.length > 64 || v.includes("@") || v.includes("://")) s.value = "{label}";
+    }
+    return s;
+  });
+  const ri = steps.findIndex((s) => s.action === "readKey");
+  if (ri > 0 && !steps.some((s) => s.mints)) {
+    for (let i = ri - 1; i >= 0; i--) if (steps[i].action === "click") { steps[i].mints = true; break; }
+  }
+  const today = new Date().toISOString().slice(0, 10);
+  return {
+    ...recipe, steps,
+    domains: recipe.domains || recipeDomains(recipe),
+    learnedBy: recipe.learnedBy || learnedBy,
+    learnedAt: recipe.learnedAt || today,
+    verified: recipe.verified || { level: "minted", at: today }, // saved only after a real key was read
+  };
 }
 
 // ---------- learn mode ----------
@@ -96,18 +158,17 @@ async function stopRecording({ site, envVar }) {
   if (!rec) return { ok: false, error: "Not recording" };
   if (!rec.key) return { ok: false, error: "No API key was seen while recording. Try again and make sure the key shows on screen or you click Copy." };
   const host = new URL(rec.startUrl).hostname;
-  const recipe = {
+  const recipe = tidyRecipe({
     site: site || host.replace(/^(www|dev|app|dashboard|console)\./, "").split(".")[0],
     envVar: envVar || null,
     startUrl: rec.startUrl,
     loginPatterns: DEFAULT_LOGIN,
-    steps: [...rec.steps, { action: "readKey", selector: rec.key.selector || null, prefix: rec.key.prefix || "", via: rec.key.via }],
-    learnedAt: new Date().toISOString(),
-  };
+    steps: [...rec.steps, { action: "readKey", selector: rec.key.selector || null, prefix: rec.key.prefix || "" }],
+  }, "human");
   recipe.envVar = recipe.envVar || `${recipe.site.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_API_KEY`;
-  await saveRecipe(recipe);
+  const saved = await saveRecipe(recipe);
   await chrome.storage.local.remove("rec");
-  return { ok: true, recipe };
+  return { ok: true, recipe, warning: saved.warning };
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
@@ -139,7 +200,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     }
     if (msg.type === "run") {
       try { return reply({ ok: true, key: (await runRecipe(msg.site)).key }); }
-      catch (e) { return reply({ ok: false, error: String(e.message || e) }); }
+      catch (e) { return reply({ ok: false, error: String(e.message || e), errorInfo: errorInfo(e) }); }
     }
   })();
   return true;
@@ -189,7 +250,7 @@ async function waitForHumanLogin(tabId, recipe) {
       const t = await chrome.tabs.get(tabId);
       if (t.status === "complete" && !(await isLoginPage(tabId, recipe))) return;
     }
-    throw new Error("Timed out waiting for you to log in");
+    throw new RunError("needs-login", "Timed out waiting for you to log in");
   } finally {
     chrome.action.setBadgeText({ text: "" });
   }
@@ -201,9 +262,18 @@ async function inPage(tabId, func, arg) {
   return res && res.result;
 }
 
+// Where is the tab, relative to the recipe's domains? "ok", "login" (a login/SSO page: exempt) or "off".
+async function domainState(tabId, recipe) {
+  const t = await chrome.tabs.get(tabId);
+  if (onDomain(t.url, recipeDomains(recipe))) return "ok";
+  return (await isLoginPage(tabId, recipe)) ? "login" : "off";
+}
+
 async function runRecipe(site, opts = {}) {
-  const recipe = await getRecipe(site);
-  if (!recipe) throw new Error(`No recipe for "${site}". Open the site and use Learn in the KeyGal popup.`);
+  const recipe = opts.recipe || await getRecipe(site);
+  if (!recipe) throw new RunError("no-recipe", `No recipe for "${site}". Open the site and use Learn in the KeyGal popup.`);
+  const domains = recipeDomains(recipe);
+  if (!onDomain(recipe.startUrl, domains)) throw new RunError("off-domain", "The recipe's start page isn't on its own domains", { step: -1, action: "start" });
   const tab = await chrome.tabs.create({ url: recipe.startUrl, active: true });
   let t = await waitLoaded(tab.id);
   await sleep(1200); // SPA login walls render after load
@@ -214,33 +284,42 @@ async function runRecipe(site, opts = {}) {
     await waitLoaded(tab.id);
   }
   let found = null, account = null, before = null;
-  for (let step of recipe.steps) {
+  for (let i = 0; i < recipe.steps.length; i++) {
+    let step = recipe.steps[i];
+    const where = { step: i, action: step.action };
     if (step.value && opts.label) step = { ...step, value: step.value.replace("{label}", opts.label) };
     if (found && step.action !== "click") continue; // after the key: only tidy-up clicks
     if (step.action === "goto") {
+      if (!onDomain(step.url, domains)) throw new RunError("off-domain", `Step ${i} would leave the recipe's domains`, where);
       await chrome.tabs.update(tab.id, { url: step.url });
       await sleep(300);
       await waitLoaded(tab.id);
     } else if (step.action === "click" || step.action === "fill") {
+      const ds = await domainState(tab.id, recipe);
+      if (ds === "login") throw new RunError("needs-login", "Got sent to a login page mid-flow", where);
+      if (ds === "off") {
+        if (found) break; // we already have the key; skip the tidy-up rather than click off-site
+        throw new RunError("off-domain", `The page left the recipe's domains before step ${i}; stopped`, where);
+      }
       if (!before && !found) { // first non-empty key list we see = the "before" picture
         const rows = await inPage(tab.id, listKeyRows).catch(() => null);
         if (rows && rows.length) before = rows;
       }
       const r = await retry(() => inPage(tab.id, doStep, step), 10000);
       if (!r && found) break; // tidy-up click failed; we still have the key
-      if (!r) throw new Error(`Couldn't ${step.action} "${step.text || step.label || step.selector}". The site may have changed; re-learn it.`);
+      if (!r) throw new RunError("step-failed", `Couldn't ${step.action} "${step.text || step.selector}" (step ${i}). The site may have changed; re-learn it.`, where);
       await sleep(700);
       await waitLoaded(tab.id);
       t = await chrome.tabs.get(tab.id);
-      if (onLoginPage(t.url, recipe)) throw new Error("Got sent to a login page mid-flow");
+      if (onLoginPage(t.url, recipe)) throw new RunError("needs-login", "Got sent to a login page mid-flow", where);
     } else if (step.action === "readKey") {
       const key = await retry(() => inPage(tab.id, readKey, step), 15000);
-      if (!key) throw new Error("Flow ran but no key appeared");
+      if (!key) throw new RunError("no-key", "Flow ran but no key appeared", where);
       found = key;
       if (!(recipe.account && recipe.account.page)) account = await inPage(tab.id, pageAccount, recipe.account || null).catch(() => null);
     }
   }
-  if (!found) throw new Error("Recipe has no readKey step");
+  if (!found) throw new RunError("bad-recipe", "Recipe has no readKey step");
   // "After" picture: the row that wasn't there before is the key we just made.
   const sameRow = (x, y) => (x.ids[0] && x.ids[0] === y.ids[0]) || (x.display === y.display && x.text === y.text);
   const prev = before || [];
@@ -324,7 +403,12 @@ function doStep(step) {
     // Links that open a new tab would leave our work tab behind: open them here instead.
     const link = el.closest("a[target]");
     if (link && link.target !== "_self") link.removeAttribute("target");
+    // Revoke flows: answer a native confirm() OK only if its text contains step.autoConfirm.
+    const seen = (window.__ksDialogs || []).length;
+    if (step.autoConfirm != null) window.__ksAutoConfirm = step.autoConfirm;
     el.click();
+    if (step.autoConfirm != null) window.__ksAutoConfirm = null;
+    return { ok: true, dialogs: (window.__ksDialogs || []).slice(seen) };
   } else {
     const value = String(step.value || "").replace("{date}", new Date().toISOString().slice(0, 10));
     const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set;
@@ -464,8 +548,9 @@ async function handleJob(job) {
   const a = job.args || {};
   switch (job.cmd || "get") {
     case "get": {
-      const recipe = await getRecipe(job.site || a.site);
-      const { key, account, newRows, sawBefore } = await runRecipe(job.site || a.site, { label: a.label });
+      // The helper sends the recipe it resolved, so both sides run the same one.
+      const recipe = a.recipe || await getRecipe(job.site || a.site);
+      const { key, account, newRows, sawBefore } = await runRecipe(job.site || a.site, { label: a.label, recipe });
       return { key, account, profile: await profileEmail(), newRows, sawBefore, envVar: recipe && recipe.envVar };
     }
     case "info": {
@@ -503,22 +588,29 @@ async function handleJob(job) {
       return { data: r };
     }
     case "revoke": {
-      // a = { url, siteKeyId, rowButton, confirm }
+      // a = { url, siteKeyId, rowButton, menuItem?, confirmButton? (old name: confirm), nativeConfirm?, domains? }
+      const where = { action: "revoke" };
+      if (a.domains && !onDomain(a.url, a.domains)) throw new RunError("off-domain", "The keys page isn't on the recipe's domains", where);
       const t = await workTab();
       await chrome.tabs.update(t.id, { url: a.url, active: true });
       await sleep(400);
       await waitLoaded(t.id);
       const ready = await retry(async () => { const r = await inPage(t.id, listKeyRows); return r && r.length ? { ok: true } : null; }, 8000);
-      if (!ready) throw new Error("Key list didn't load");
+      if (!ready) throw new RunError("step-failed", "Key list didn't load", where);
       const r = await inPage(t.id, listKeyRows, { click: { siteKeyId: a.siteKeyId, text: a.rowButton, autoConfirm: a.nativeConfirm } });
-      if (!r || !r.clicked) throw new Error(`Refused to revoke: ${(r && r.reason) || "page error"}`);
-      if (a.nativeConfirm && !r.dialogs.some((d) => d.type === "confirm" && d.msg.toLowerCase().includes(a.nativeConfirm.toLowerCase()))) {
-        throw new Error(`Expected a confirm popup mentioning "${a.nativeConfirm}", got ${JSON.stringify(r.dialogs)}`);
-      }
+      if (!r || !r.clicked) throw new RunError("revoke-refused", `Refused to revoke: ${(r && r.reason) || "page error"}`, where);
+      const dialogs = [...(r.dialogs || [])];
       await sleep(800);
-      if (a.confirm) {
-        const c = await retry(() => inPage(t.id, doStep, { action: "click", text: a.confirm }), 8000);
-        if (!c) throw new Error(`Couldn't find the "${a.confirm}" confirmation`);
+      const confirmText = a.confirmButton || a.confirm;
+      for (const [text, what] of [[a.menuItem, "menu item"], [confirmText, "confirmation"]]) {
+        if (!text) continue;
+        const c = await retry(() => inPage(t.id, doStep, { action: "click", text, autoConfirm: a.nativeConfirm || null }), 8000);
+        if (!c) throw new RunError("step-failed", `Couldn't find the "${text}" ${what}`, where);
+        dialogs.push(...(c.dialogs || []));
+        await sleep(800);
+      }
+      if (a.nativeConfirm && !dialogs.some((d) => d.type === "confirm" && d.msg.toLowerCase().includes(a.nativeConfirm.toLowerCase()))) {
+        throw new RunError("confirm-mismatch", `Expected a confirm popup mentioning "${a.nativeConfirm}"; didn't see one`, where);
       }
       // Proof: the row with that ID is gone (or no longer active).
       const gone = await retry(async () => {
@@ -534,6 +626,7 @@ async function handleJob(job) {
       const recipe = a.recipe;
       const t = await workTab();
       const report = { site: recipe.site, steps: [], status: "ok" };
+      if (!onDomain(recipe.startUrl, recipeDomains(recipe))) return { data: { ...report, status: "broken", reason: "off-domain start page" } };
       await chrome.tabs.update(t.id, { url: recipe.startUrl, active: true });
       await sleep(400);
       let tab = await waitLoaded(t.id);
@@ -544,6 +637,9 @@ async function handleJob(job) {
       for (let i = 0; i <= mintAt; i++) {
         let step = recipe.steps[i];
         if (step.value) step = { ...step, value: step.value.replace("{label}", "keygal-canary") };
+        const ds = step.action === "goto" ? (onDomain(step.url, recipeDomains(recipe)) ? "ok" : "off") : await domainState(t.id, recipe);
+        if (ds === "login") { report.status = "needs-login"; report.at = (await chrome.tabs.get(t.id)).url; break; }
+        if (ds === "off") { report.status = "broken"; report.failedAt = i; report.reason = "off-domain"; break; }
         if (step.action === "goto") {
           await chrome.tabs.update(t.id, { url: step.url });
           await sleep(300);
@@ -622,14 +718,13 @@ async function handleJob(job) {
     case "save": {
       const d = await drive();
       if (!d.startUrl || !d.steps.some((s) => s.action === "readKey")) throw new Error("Nothing to save: open a page, click through, and readkey first");
-      const recipe = {
+      const recipe = tidyRecipe({
         site: a.site, startUrl: d.startUrl, loginPatterns: DEFAULT_LOGIN, steps: d.steps,
         envVar: a.envVar || `${a.site.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_API_KEY`,
-        learnedBy: "agent", learnedAt: new Date().toISOString(),
-      };
-      await saveRecipe(recipe);
+      }, "agent");
+      const saved = await saveRecipe(recipe);
       await chrome.storage.local.remove("drive");
-      return { data: { saved: recipe.site, steps: recipe.steps.length } };
+      return { data: { saved: recipe.site, steps: recipe.steps.length, ...(saved.warning ? { warning: saved.warning } : {}) } };
     }
     case "reload": // picks up code changes without a trip to chrome://extensions
       stopping = true;
@@ -655,7 +750,7 @@ async function pollLoop() {
       let job;
       try {
         const me = await profileEmail(); // tells the helper which Chrome profile this KeyGal lives in
-        const r = await fetch(`${SERVER}/next`, { headers: { ...HDR, "X-KeyGal-Profile": me || "unknown" } }); // long-poll
+        const r = await fetch(`${SERVER}/next`, { headers: { ...HDR, "X-KeyGal-Profile": me || "unknown", "X-KeyGal-Engine": String(ENGINE) } }); // long-poll
         if (r.status === 204) continue;
         if (r.status !== 200) { await sleep(5000); continue; }
         job = await r.json();
@@ -666,7 +761,7 @@ async function pollLoop() {
       }
       let body;
       try { body = { id: job.id, ...(await handleJob(job)) }; }
-      catch (e) { body = { id: job.id, error: String(e.message || e) }; }
+      catch (e) { body = { id: job.id, error: String(e.message || e), errorInfo: errorInfo(e) }; }
       await fetch(`${SERVER}/result`, { method: "POST", headers: HDR, body: JSON.stringify(body) }).catch(() => {});
     }
   } finally {

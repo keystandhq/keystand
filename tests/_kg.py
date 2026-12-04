@@ -44,7 +44,10 @@ class Server:
     def __enter__(self):
         import threading
         from http.server import ThreadingHTTPServer
-        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), kg.Handler)
+        class Quiet(kg.Handler):
+            def log_message(self, fmt, *args):
+                pass
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Quiet)
         self.port = self.httpd.server_address[1]
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
         return self

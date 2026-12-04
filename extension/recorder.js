@@ -31,7 +31,7 @@
     const el = clickable(e.target) || e.target;
     chrome.runtime.sendMessage({
       type: "rec-step",
-      step: { action: "click", text: textOf(el), selector: selectorFor(el), url: location.href },
+      step: { action: "click", text: textOf(el), selector: selectorFor(el) }, // no page URL: recipes get shared
     });
   }, true);
 
