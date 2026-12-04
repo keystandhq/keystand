@@ -7,12 +7,16 @@ versions access, list, describe, delete) and the label rules page (2026-12-04):
   gcloud secrets versions access latest --secret=ID
   gcloud secrets list --filter=labels.k=v --format=json
   gcloud secrets delete ID --quiet
-Secret id keygal-<site>-<id>; labels managed_by=keygal, keygal_id, keygal_site.
+Secret id keygal-<site>-<id>; labels managed_by=keygal, keygal_id, keygal_site, and keygal_perms_0..7
+(perms/scope as "b32-" + lowercase base32 split into 63-char pieces, since label values allow only
+[a-z0-9_-] up to 63 chars; left off when it needs more than 8 labels, and adoption then records
+perms as unknown).
 """
 import re
 
-from .base import Caps, FIELD_ID, FIELD_SITE, MARKER, Secret, Sink, SinkError, SinkStatus, pointer, validate
+from .base import Caps, FIELD_ID, FIELD_PERMS, FIELD_SITE, MARKER, Secret, Sink, SinkError, SinkStatus, pointer, validate
 
+PERM_LABELS = 8   # perms/scope labels at most (GCP allows 64 labels per secret)
 ID_RE = re.compile(r"^keygal-([a-z0-9][a-z0-9_-]{0,63})-([0-9a-f]{12})$")
 
 
@@ -77,8 +81,15 @@ class GcpSmSink(Sink):
                 raise SinkError("gcp-sm: a secret with that id isn't KeyGal's", kind="conflict")
             self.cli(["secrets", "versions", "add", sid, "--data-file=-"] + self.common(), stdin=secret, secrets=(secret,))
         else:
+            extra = ""
+            if ctx.meta:
+                from .perms import decode, encode_b32
+                b = encode_b32(*decode(ctx.meta))
+                parts = [b[i:i + 63] for i in range(0, len(b), 63)]
+                if len(parts) <= PERM_LABELS:
+                    extra = "".join(f",{FIELD_PERMS}_{i}={v}" for i, v in enumerate(parts))
             self.cli(["secrets", "create", sid, "--replication-policy=automatic",
-                      f"--labels=managed_by={MARKER},{FIELD_ID}={ctx.key_id},{FIELD_SITE}={ctx.site}",
+                      f"--labels=managed_by={MARKER},{FIELD_ID}={ctx.key_id},{FIELD_SITE}={ctx.site}{extra}",
                       "--data-file=-"] + self.common(), stdin=secret, secrets=(secret,))
         return pointer(self.name, sid, {"project": self.opt("project")})
 
@@ -102,6 +113,12 @@ class GcpSmSink(Sink):
             if m and m.group(1) == q.site:
                 out.append(pointer(self.name, sid, {"project": self.opt("project")}, key_id=m.group(2)))
         return out
+
+    def meta(self, ptr):
+        lab = (self._describe(self._sid(ptr)) or {}).get("labels") or {}
+        parts = [lab.get(f"{FIELD_PERMS}_{i}") for i in range(PERM_LABELS)]
+        parts = parts[:parts.index(None)] if None in parts else parts
+        return "".join(parts) or None
 
     def delete(self, ptr, ctx):
         sid = self._sid(ptr)

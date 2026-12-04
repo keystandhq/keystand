@@ -4,11 +4,12 @@ Verified against https://docs.aws.amazon.com/cli/latest/reference/secretsmanager
 put-secret-value, get-secret-value, describe-secret, list-secrets, delete-secret) and
 cli-usage-parameters-file (2026-12-04). The value goes in a 0600 temp file (`--secret-string
 file://...`), deleted right after; never argv. Name keygal/<site>/<id>, tags managed_by/keygal_id/
-keygal_site. Revoke schedules deletion with a recovery window (sinks.aws-sm.recovery_window_days,
+keygal_site (+ keygal_perms: perms/scope as "b32-" base32, since tag values can't hold `*`, `,` or `;`).
+Revoke schedules deletion with a recovery window (sinks.aws-sm.recovery_window_days,
 default 7; 0 = delete without recovery). `sinks.aws-sm.endpoint` (global config only; https, or
 http for localhost) is passed as `--endpoint-url`, e.g. for LocalStack or a VPC endpoint.
 """
-from .base import (Caps, FIELD_ID, FIELD_SITE, MARKER, Secret, Sink, SinkError, SinkStatus, item_name,
+from .base import (Caps, FIELD_ID, FIELD_PERMS, FIELD_SITE, MARKER, Secret, Sink, SinkError, SinkStatus, item_name,
                    parse_item_name, pointer, validate)
 from .runner import secret_file
 
@@ -90,9 +91,14 @@ class AwsSmSink(Sink):
                 self.cli(["secretsmanager", "put-secret-value", "--secret-id", name, "--secret-string",
                           f"file://{f}"] + self.common(), secrets=(secret,))
             else:
+                tags = [f"Key=managed_by,Value={MARKER}", f"Key={FIELD_ID},Value={ctx.key_id}",
+                        f"Key={FIELD_SITE},Value={ctx.site}"]
+                if ctx.meta:
+                    from .perms import decode, encode_b32
+                    b = encode_b32(*decode(ctx.meta))
+                    tags += [f"Key={FIELD_PERMS},Value={b}"] if len(b) <= 256 else []
                 self.cli(["secretsmanager", "create-secret", "--name", name, "--secret-string", f"file://{f}",
-                          "--description", "Managed by KeyGal", "--tags", f"Key=managed_by,Value={MARKER}",
-                          f"Key={FIELD_ID},Value={ctx.key_id}", f"Key={FIELD_SITE},Value={ctx.site}"] + self.common(),
+                          "--description", "Managed by KeyGal", "--tags"] + tags + self.common(),
                          secrets=(secret,))
         return pointer(self.name, name, {"region": self.opt("region")} if self.opt("region") else {})
 
@@ -118,6 +124,9 @@ class AwsSmSink(Sink):
                 out.append(pointer(self.name, s["Name"], {"region": self.opt("region")} if self.opt("region") else {},
                                    key_id=parsed[1]))
         return out
+
+    def meta(self, ptr):
+        return self._tags(self._describe(self._name(ptr))).get(FIELD_PERMS)
 
     def delete(self, ptr, ctx):
         name = self._name(ptr)

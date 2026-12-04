@@ -13,7 +13,7 @@ Auth: Authorization: Bearer $INFISICAL_TOKEN. The secret is named after the env 
 import json
 import urllib.parse
 
-from .base import Caps, FIELD_ID, FIELD_SITE, MARKER, Secret, Sink, SinkError, SinkStatus, pointer, validate
+from .base import Caps, FIELD_ID, FIELD_PERMS, FIELD_SITE, MARKER, Secret, Sink, SinkError, SinkStatus, pointer, validate
 from .vault import check_addr, http_json
 
 
@@ -82,7 +82,7 @@ class InfisicalSink(Sink):
     def store(self, ctx, secret):
         sc = self.scope()
         meta = [{"key": "managed_by", "value": MARKER}, {"key": FIELD_ID, "value": ctx.key_id},
-                {"key": FIELD_SITE, "value": ctx.site}]
+                {"key": FIELD_SITE, "value": ctx.site}] + ([{"key": FIELD_PERMS, "value": ctx.meta}] if ctx.meta else [])
         body = json.dumps({**sc, "secretValue": secret.reveal_str(), "secretComment": "Managed by KeyGal",
                            "secretMetadata": meta, "type": "shared"}).encode()
         try:
@@ -131,6 +131,9 @@ class InfisicalSink(Sink):
                                    {"project_id": sc["projectId"], "environment": sc["environment"],
                                     "path": sc["secretPath"]}, key_id=m.get(FIELD_ID)))
         return out
+
+    def meta(self, ptr):
+        return self._meta(self._get(ptr)).get(FIELD_PERMS)
 
     def delete(self, ptr, ctx):
         q, var = self._parse(ptr)

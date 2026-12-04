@@ -9,7 +9,7 @@ keygal_id, keygal_site.
 import base64
 import json
 
-from .base import (Caps, FIELD_ID, FIELD_SITE, MARKER, Secret, Sink, SinkError, SinkStatus, item_name,
+from .base import (Caps, FIELD_ID, FIELD_PERMS, FIELD_SITE, MARKER, Secret, Sink, SinkError, SinkStatus, item_name,
                    parse_item_name, pointer, validate)
 
 
@@ -86,7 +86,8 @@ class BwSink(Sink):
                 "login": {"username": None, "password": secret.reveal_str(), "uris": []},
                 "fields": [{"name": "managed_by", "value": MARKER, "type": 0},
                            {"name": FIELD_ID, "value": ctx.key_id, "type": 0},
-                           {"name": FIELD_SITE, "value": ctx.site, "type": 0}]}
+                           {"name": FIELD_SITE, "value": ctx.site, "type": 0}]
+                + ([{"name": FIELD_PERMS, "value": ctx.meta, "type": 0}] if ctx.meta else [])}
         out = self.cli(["create", "item", "--nointeraction"], stdin=Secret(_enc(item)), secrets=(secret,)).json() or {}
         if not out.get("id"):
             raise SinkError("bw: created the item but got no id back")
@@ -116,6 +117,10 @@ class BwSink(Sink):
                 out.append(pointer(self.name, validate("opaque", it["id"]), {"folder": self.folder_name(),
                                                                              "name": it["name"]}, key_id=parsed[1]))
         return out
+
+    def meta(self, ptr):
+        self.check_pointer(ptr)
+        return self._f(self._get(ptr["loc"]), FIELD_PERMS)
 
     def delete(self, ptr, ctx):
         self.check_pointer(ptr)

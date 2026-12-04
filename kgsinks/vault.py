@@ -17,7 +17,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from .base import Caps, FIELD_ID, FIELD_SITE, MARKER, Secret, Sink, SinkError, SinkStatus, pointer, valid, validate
+from .base import Caps, FIELD_ID, FIELD_PERMS, FIELD_SITE, MARKER, Secret, Sink, SinkError, SinkStatus, pointer, valid, validate
 from .runner import redact
 
 
@@ -131,6 +131,8 @@ class VaultSink(Sink):
         meta = {"managed_by": MARKER, FIELD_ID: ctx.key_id, FIELD_SITE: ctx.site}
         body = json.dumps({"data": {"value": secret.reveal_str(), **meta}}).encode()
         self._call("POST", f"{self.mount()}/data/{p}", body, secrets=(secret,))
+        if ctx.meta and len(ctx.meta) <= 512:   # custom_metadata values: up to 512 bytes
+            meta[FIELD_PERMS] = ctx.meta
         self._call("POST", f"{self.mount()}/metadata/{p}", {"custom_metadata": meta})
         host = urllib.parse.urlsplit(self.addr()).netloc
         return pointer(self.name, f"{self.mount()}/{p}", {"addr": host, "mount": self.mount()})
@@ -164,6 +166,10 @@ class VaultSink(Sink):
         host = urllib.parse.urlsplit(self.addr()).netloc
         return [pointer(self.name, f"{self.mount()}/{self._path(q.site, k)}", {"addr": host, "mount": self.mount()},
                         key_id=k) for k in (d.get("data") or {}).get("keys") or [] if valid("key_id", k)]
+
+    def meta(self, ptr):
+        mount, rest = self._parse(ptr)
+        return ((self._call("GET", f"{mount}/metadata/{rest}").get("data") or {}).get("custom_metadata") or {}).get(FIELD_PERMS)
 
     def delete(self, ptr, ctx):
         mount, rest = self._parse(ptr)

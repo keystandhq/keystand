@@ -12,7 +12,7 @@ Service accounts can't see the Private vault and need --vault: set sinks.op.vaul
 """
 import json
 
-from .base import (Caps, FIELD_ID, FIELD_SITE, MARKER, Secret, Sink, SinkError, SinkStatus, item_name,
+from .base import (Caps, FIELD_ID, FIELD_PERMS, FIELD_SITE, MARKER, Secret, Sink, SinkError, SinkStatus, item_name,
                    parse_item_name, pointer, validate)
 
 
@@ -79,7 +79,7 @@ class OpSink(Sink):
                 {"id": "credential", "label": "credential", "type": "CONCEALED", "value": secret.reveal_str()},
                 {"id": FIELD_ID, "label": FIELD_ID, "type": "STRING", "value": ctx.key_id},
                 {"id": FIELD_SITE, "label": FIELD_SITE, "type": "STRING", "value": ctx.site},
-            ],
+            ] + ([{"id": FIELD_PERMS, "label": FIELD_PERMS, "type": "STRING", "value": ctx.meta}] if ctx.meta else []),
         }).encode()
 
     def store(self, ctx, secret):
@@ -115,6 +115,10 @@ class OpSink(Sink):
                 out.append(pointer(self.name, validate("opaque", i["id"]),
                                    {"vault": self.opt("vault") or "KeyGal", "title": i["title"]}, key_id=parsed[1]))
         return out
+
+    def meta(self, ptr):
+        self.check_pointer(ptr)
+        return self._field(self._get(ptr["loc"]), FIELD_PERMS)
 
     def delete(self, ptr, ctx):
         self.check_pointer(ptr)

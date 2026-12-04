@@ -27,11 +27,11 @@ VALUE = ("kgc_" + uuid.uuid4().hex + "+/=$\"\\!&;|<>()`#%^*~ []{}?@:,."
 assert len(VALUE) == 300
 
 
-def ctx_for(value=VALUE, site="example", proj=None):
+def ctx_for(value=VALUE, site="example", proj=None, meta=None):
     sha = Secret(value).sha256()
-    kw = {}
+    kw = {"meta": meta} if meta else {}
     if proj:
-        kw = dict(project_id="p-0000abcd", project_root=proj, env_file=proj / ".env")
+        kw.update(project_id="p-0000abcd", project_root=proj, env_file=proj / ".env")
     return KeyCtx(key_id=sha[:12], site=site, var="EXAMPLE_API_KEY", sha256=sha, **kw)
 
 
@@ -172,6 +172,9 @@ SPECS = {
 }
 
 
+META_SINKS = {"gcp-sm", "aws-sm", "vault", "infisical", "op", "bw"}   # carry kgsinks.perms text
+
+
 class ContractBase:
     name = None
 
@@ -303,6 +306,24 @@ class ContractBase:
             with self.assertRaises(SinkError) as c:
                 s.read(p, ctx)
             self.assertEqual(c.exception.kind, "not_found")
+
+    # perms/scope travel with the item where the store has labels/tags/fields (adoption elsewhere)
+    def test_perms_meta_round_trip(self):
+        from kgsinks import perms as P
+        perms, scope = ["r2:*", "zone:dns:edit"], {"bucket": "media", "account": "main"}
+        s = self.sink()
+        ctx = ctx_for(VALUE, "example", self.proj, meta=P.encode(perms, scope))
+        p = {k: v for k, v in s.store(ctx, Secret(VALUE)).items() if not k.startswith("_")}
+        got = s.meta(p)
+        if self.name in META_SINKS:
+            self.assertEqual(P.decode(got), (sorted(perms), dict(sorted(scope.items()))))
+            if s.caps.read:
+                self.assertEqual(s.read(p, ctx).reveal_str(), VALUE)   # metadata doesn't disturb the value
+        else:
+            self.assertIsNone(got)
+        plain = ctx_for("another-value-without-perms-123", "example", self.proj)
+        p2 = {k: v for k, v in s.store(plain, Secret("another-value-without-perms-123")).items() if not k.startswith("_")}
+        self.assertIsNone(s.meta(p2) if self.name in META_SINKS else None)
 
     def test_delete_needs_matching_ledger_id(self):
         s = self.sink()
