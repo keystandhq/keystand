@@ -237,8 +237,9 @@ literal `change` values that look personal are replaced by `{label}` (scrubber r
 plus `refs: {eN: {role, name, selectors: [[aria…], [text…], [css]]}}`. Roles: explicit `role`, else the HTML-AAM
 implicit role; names: `aria-label` > `aria-labelledby` > `<label>` > text content > `title`/`placeholder`/`alt`.
 Hidden subtrees (`hidden`, `aria-hidden=true`, `display:none`, `inert`) are skipped; generic `div/span` are
-flattened. Every name/text/value goes through the key mask (same KEY_RE and `[KEY-LIKE …]` text as
-`describePage`); `password` inputs never show a value. The in-page wrapper stores the element map under a
+flattened. Every name/text goes through the key mask (same KEY_RE and `[KEY-LIKE …]` text as
+`describePage`); input values are omitted (`[hidden]`) unless they are values Keyrack typed from a template
+in this session (`showValues`); `password` inputs never show a value. The in-page wrapper stores the element map under a
 per-document random epoch; a ref from another epoch (after navigation) is answered `stale-ref` and the agent
 must snapshot again. Extension: new job type `snapshot` (no ENGINE bump: an older extension answers
 "Unknown command", which the helper maps to "update the extension").
@@ -384,8 +385,36 @@ TS helper (`keyrack-next serve` on a **different port**, 8798, so it can run nex
 Extension ENGINE 6: replays v2 steps natively (selector alternatives in order; aria via computed role/name
 from the same snapshot code; text/; css; xpath), `keyrack.*` custom steps, refs. Differential: the same mock
 dashboards (minidom recordings) replayed by both engines give the same results.
+**Drive-surface hardening (part of Phase 2; plan only for the Python extension, built into the v2 design).**
+Today's agent-driving commands in `extension/background.js` (`open/look/click/fill/screenshot/info/rowclick`)
+are general-purpose. In v2 they become a narrow, session-scoped surface:
+1. **`open` / `goto`**: https only. Refuse sensitive hosts: `probe.js` `sensitiveHost` extended into one shared
+   list (`src/core/sensitive.ts`, bundled): mail, calendar, banking/brokerage, password managers
+   (1password.com, bitwarden.com, lastpass.com, …), and `accounts.google.com` except as a login page the human
+   handles. Every drive command runs inside a **session** opened by `learn start <site>` (or a recipe run) and
+   bound to that site's `domains` (registry first); off-domain navigation is allowed only as a login redirect
+   (`loginPatterns` / login-wall heuristics), during which the agent gets no snapshot and no actions until the
+   tab is back on the site's domains.
+2. **`screenshot`** is removed from the agent surface (CLI, MCP, helper drive API). It stays a human-only
+   debugging command (`keyrack debug screenshot`, TTY confirmation, never over MCP), and even then key-like
+   text is overlay-hidden first (every element whose text or value matches KEY_RE gets a black box before
+   capture) and it is refused from the mint step until the run ends.
+3. **`fill`** values follow the recipe-lint fill rules: `{label}`, `{date}`, `{date+N}` or a short literal with
+   no `@`, URL or key-like text (`safe_literal`), checked in the helper **and** again in the extension. A
+   prompt-injected agent can't type an attacker's email into an invite form.
+4. **`info`** returns only the Chrome profile, extension version and ENGINE: no list of open tabs or hosts.
+5. **Authentication**: the pairing token (§8) gates every drive command as well as jobs; the CLI and the MCP
+   server authenticate to the helper with a per-install token in `~/.keyrack` (0600; the CLI asks the helper
+   for a short-lived session token at `learn start`). Any other local process that reaches 127.0.0.1 gets 401.
+6. **Snapshot**: keys masked (done in Phase 1), and input values omitted (`[hidden]`) except the values
+   Keyrack itself typed from a template in this session (the helper passes them as `showValues`); password
+   fields never show a value.
+
 **Exit:** every recording in `tests/recordings` passes under v2 replay; dry-run JSON matches Python for all 21
-sites; nothing minted.
+sites; nothing minted; **and** tests prove each of 1–6: `open` of http, a sensitive host and an off-session
+domain is refused (login redirect allowed); no `screenshot` tool or route exists for agents and the debug path
+masks and refuses after mint; `fill` with an email/URL/key-like value is refused by helper and extension;
+`info` has no tab list; drive calls without the token get 401; snapshot hides values other than `showValues`.
 
 ### Phase 3: learning, healing, MCP, WebMCP flag
 `learn start/mint/finish`, heal requests, `keyrack mcp` with the §5 tools, WebMCP detection behind the flag.
