@@ -147,3 +147,183 @@ export async function realPath(path: string): Promise<string> {
     return p;
   }
 }
+
+// ---------- Phase 4 additions (stores, scan, SQLite) ----------
+
+export interface DirEntry {
+  name: string;
+  isFile: boolean;
+  isDir: boolean;
+  isSymlink: boolean;
+}
+
+/** Every entry in a folder (files, folders, links), sorted by name. Missing/unreadable folder: null. */
+export async function readDir(dir: string): Promise<DirEntry[] | null> {
+  const d = guard(dir);
+  const out: DirEntry[] = [];
+  try {
+    for await (const e of Deno.readDir(d)) {
+      out.push({ name: e.name, isFile: e.isFile, isDir: e.isDirectory, isSymlink: e.isSymlink });
+    }
+  } catch {
+    return null;
+  }
+  return out.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
+
+export interface StatInfo {
+  size: number;
+  mtime: number | null;
+  mode: number | null;
+  isFile: boolean;
+  isDir: boolean;
+  isSymlink: boolean;
+}
+
+/** stat (follow = true) or lstat; null when missing or unreadable. */
+export async function stat(path: string, follow = true): Promise<StatInfo | null> {
+  const p = guard(path);
+  try {
+    const s = follow ? await Deno.stat(p) : await Deno.lstat(p);
+    return {
+      size: s.size,
+      mtime: s.mtime?.getTime() ?? null,
+      mode: s.mode ?? null,
+      isFile: s.isFile,
+      isDir: s.isDirectory,
+      isSymlink: s.isSymlink,
+    };
+  } catch (e) {
+    if (e instanceof FsDenied) throw e;
+    return null;
+  }
+}
+
+/** Delete a file (missing is fine). Returns true when something was removed. */
+export async function remove(path: string): Promise<boolean> {
+  const p = guard(path);
+  try {
+    await Deno.remove(p);
+    return true;
+  } catch (e) {
+    if (e instanceof Deno.errors.NotFound) return false;
+    throw e;
+  }
+}
+
+/** A new 0600 file in a 0700 folder holding `data` (runner.secret_file). Returns its path; the caller removes it. */
+export async function tempFile0600(dir: string, data: Uint8Array, prefix = "s-"): Promise<string> {
+  const d = guard(dir);
+  await Deno.mkdir(d, { recursive: true, mode: 0o700 });
+  await Deno.chmod(d, 0o700);
+  const path = guard(await Deno.makeTempFile({ dir: d, prefix }));
+  await Deno.chmod(path, 0o600);
+  const f = await Deno.open(path, { write: true, truncate: true });
+  try {
+    let off = 0;
+    while (off < data.length) off += await f.write(data.subarray(off));
+    await f.sync();
+  } finally {
+    f.close();
+  }
+  return path;
+}
+
+/** Atomic 0600 write of bytes (the SQLite export, the env store). */
+export async function writeAtomic0600Bytes(path: string, data: Uint8Array): Promise<void> {
+  const p = guard(path);
+  await Deno.mkdir(dirname(p), { recursive: true });
+  const tmp = p + ".tmp";
+  const f = await Deno.open(tmp, { write: true, create: true, truncate: true, mode: 0o600 });
+  try {
+    let off = 0;
+    while (off < data.length) off += await f.write(data.subarray(off));
+    await f.sync();
+  } finally {
+    f.close();
+  }
+  await Deno.chmod(tmp, 0o600);
+  await Deno.rename(tmp, p);
+}
+
+/** Path for the SQLite opener (src/core/db.ts): checked against the roots, folder created 0700. */
+export async function dbPath(path: string): Promise<string> {
+  const p = guard(path);
+  await Deno.mkdir(dirname(p), { recursive: true, mode: 0o700 });
+  return p;
+}
+
+/** shutil.which / os.access(X_OK) for the store runner: a stat of an absolute path, nothing read. Unguarded on
+ * purpose (binaries live on PATH, outside Keyrack's folders); returns only true/false. */
+export async function isExecutableFile(path: string): Promise<boolean> {
+  if (!path.startsWith("/")) return false;
+  try {
+    const s = await Deno.stat(path);
+    return s.isFile && s.mode !== null && (s.mode & 0o111) !== 0;
+  } catch {
+    return false;
+  }
+}
+
+// ---------- where/scan/fingerprint (src/helper/scan.ts, fingerprint.ts) ----------
+
+/** Create a new file 0600, failing if it exists (os.open O_CREAT|O_EXCL, 0o600): the fingerprint salt file. */
+export async function createExclusive0600(path: string, text: string): Promise<void> {
+  const p = guard(path);
+  const f = await Deno.open(p, { write: true, createNew: true, mode: 0o600 });
+  try {
+    const data = new TextEncoder().encode(text);
+    let off = 0;
+    while (off < data.length) off += await f.write(data.subarray(off));
+  } finally {
+    f.close();
+  }
+  await Deno.chmod(p, 0o600);
+}
+
+/** os.listdir with the reason it failed: entries (sorted, symlinks classified by their target), or
+ * "denied" (permissions / macOS privacy / the sandbox), "missing", "error". */
+export async function readDirChecked(
+  dir: string,
+): Promise<{ entries: (DirEntry & { targetIsDir: boolean })[] } | { error: "denied" | "missing" | "error" }> {
+  const d = guard(dir);
+  const out: (DirEntry & { targetIsDir: boolean })[] = [];
+  try {
+    for await (const e of Deno.readDir(d)) {
+      let targetIsDir = e.isDirectory;
+      if (e.isSymlink) {
+        try {
+          targetIsDir = (await Deno.stat(`${d}/${e.name}`)).isDirectory;
+        } catch {
+          targetIsDir = false;
+        }
+      }
+      out.push({ name: e.name, isFile: e.isFile, isDir: e.isDirectory, isSymlink: e.isSymlink, targetIsDir });
+    }
+  } catch (e) {
+    if (e instanceof Deno.errors.PermissionDenied || e instanceof Deno.errors.NotCapable) return { error: "denied" };
+    if (e instanceof Deno.errors.NotFound) return { error: "missing" };
+    return { error: "error" };
+  }
+  return { entries: out.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) };
+}
+
+/** Append text to a file, creating it (the env store adding a line to a project's .gitignore, like Python's
+ * open(path, "a")). An existing file keeps its mode. */
+export async function appendText(path: string, text: string): Promise<void> {
+  const p = guard(path);
+  await Deno.writeTextFile(p, text, { append: true, create: true });
+}
+
+/** Can this folder be listed? ("ok" | "denied" | "error"). os.listdir as a probe for `where`'s "couldn't read"
+ * report: unguarded on purpose (a fixed scan place's parent, e.g. the home folder, isn't a root), and returns no
+ * names, only whether listing worked. */
+export async function canList(dir: string): Promise<"ok" | "denied" | "error"> {
+  try {
+    for await (const _ of Deno.readDir(dir)) break;
+    return "ok";
+  } catch (e) {
+    if (e instanceof Deno.errors.PermissionDenied || e instanceof Deno.errors.NotCapable) return "denied";
+    return "error";
+  }
+}

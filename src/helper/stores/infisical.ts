@@ -1,0 +1,241 @@
+// Infisical over its REST API v4 (kgstores/infisical.py; the CLI only takes a value from argv or a file path).
+//   POST   /api/v4/secrets/{name}  {projectId, environment, secretPath, secretValue, secretComment, secretMetadata}
+//   PATCH  /api/v4/secrets/{name}  (same body; update)
+//   GET    /api/v4/secrets/{name}?projectId&environment&secretPath&viewSecretValue=true -> secret.secretValue
+//   GET    /api/v4/secrets?projectId&environment&secretPath&viewSecretValue=false&metadataFilter=key=K,value=V
+//   DELETE /api/v4/secrets/{name}  (JSON body: projectId, environment, secretPath, type)
+// Auth: Authorization: Bearer $INFISICAL_TOKEN. The secret is named after the env var; secretMetadata carries
+// managed_by / keygal_id / keygal_site.
+import { ConfigError } from "../../core/config.ts";
+import {
+  Caps,
+  FIELD_ID,
+  FIELD_PERMS,
+  FIELD_SITE,
+  type KeyCtx,
+  MARKER,
+  type OptionSpec,
+  type Pointer,
+  pointer,
+  type Query,
+  Secret,
+  Store,
+  StoreError,
+  type StoreInit,
+  StoreStatus,
+  validate,
+} from "./base.ts";
+import { checkAddr, type HttpFn, httpJson } from "./vault.ts";
+import { get, isObj, lastPart, or, pyDumps, scopeOf, urlencode } from "./_py.ts";
+
+const stripSlashes = (s: string) => s.replace(/^\/+/, "").replace(/\/+$/, "");
+
+export class InfisicalStore extends Store {
+  static override storeName = "infisical";
+  static override title = "Infisical";
+  static override caps = new Caps({ read: true, find: true, delete: true });
+  static override authEnv = ["INFISICAL_TOKEN", "INFISICAL_UNIVERSAL_AUTH_ACCESS_TOKEN"];
+  static override verifiedDocs = true;
+  static override docs = "https://infisical.com/docs/api-reference/endpoints/secrets/create";
+  static override options: Record<string, OptionSpec> = {
+    domain: ["url", ["global"]],
+    project_id: ["opaque", ["global", "project", "inline"]],
+    environment: ["name", ["global", "project", "inline"]],
+    path: ["item", ["global", "project"]],
+  };
+  static override installHint = "set stores.infisical.project_id/environment and INFISICAL_TOKEN (machine identity)";
+  static override loginHint =
+    "export INFISICAL_TOKEN (a machine-identity access token) and list it in stores.infisical.forward_env";
+  static override listBy = "value" as const; // pointer read / find
+  static override after = "restart" as const;
+  static override afterNote = "`infisical run` picks it up on the next start";
+
+  http: HttpFn;
+
+  constructor(opts: Record<string, any> | null = null, init: StoreInit & { http?: HttpFn } = {}) {
+    super(opts, init);
+    this.http = init.http ?? ((m, u, h, b, o) => httpJson(this.fetchFn, m, u, h, b, o));
+  }
+
+  base(): string {
+    try {
+      return checkAddr(this.opts.domain || "https://us.infisical.com");
+    } catch (e) {
+      if (e instanceof ConfigError) throw new StoreError(`infisical: ${e.message}`, { kind: "invalid" });
+      throw e;
+    }
+  }
+
+  token(): string | undefined {
+    return this.env.INFISICAL_TOKEN || this.env.INFISICAL_UNIVERSAL_AUTH_ACCESS_TOKEN || undefined;
+  }
+
+  scope(): { projectId: string; environment: string; secretPath: string } {
+    const pid = this.opt("project_id"), env = this.opt("environment");
+    if (!pid || !env) {
+      throw new StoreError("infisical: set stores.infisical.project_id and .environment", { kind: "invalid" });
+    }
+    // pointers record secretPath ("/" at the root) and Flow feeds it back as the `path` option, so normalise before
+    // validating (found live: "/" failed the item check and broke find/read/delete)
+    const raw = this.opts.path || "";
+    const path = typeof raw === "string" ? stripSlashes(raw) : raw;
+    return { projectId: pid, environment: env, secretPath: "/" + (path ? validate("item", path) : "") };
+  }
+
+  async call(
+    method: string,
+    path: string,
+    body: unknown = null,
+    query: Record<string, unknown> | null = null,
+    secrets: Secret[] = [],
+  ) {
+    const tok = this.token();
+    if (!tok) throw new StoreError("infisical: no token", { kind: "not_ready", fix: this.cls.loginHint });
+    const url = `${this.base()}${path}` + (query && Object.keys(query).length ? "?" + urlencode(query) : "");
+    const [code, d] = await this.http(method, url, { Authorization: `Bearer ${tok}` }, body, {
+      secrets: [...secrets, new Secret(tok)],
+      timeout: this.timeout,
+    });
+    if (code === 404) throw new StoreError("infisical: not found", { kind: "not_found" });
+    if (code === 401 || code === 403) {
+      throw new StoreError("infisical: permission denied", { kind: "denied", fix: this.cls.loginHint });
+    }
+    if (code >= 300) {
+      throw new StoreError(`infisical: HTTP ${code}`, { kind: [400, 409, 422].includes(code) ? "conflict" : "error" });
+    }
+    return or(d, {});
+  }
+
+  override async status(): Promise<StoreStatus> {
+    if (!this.token()) return new StoreStatus(true, false, "no token", this.cls.loginHint);
+    try {
+      await this.call("GET", "/api/v4/secrets", null, { ...this.scope(), viewSecretValue: "false" });
+    } catch (e) {
+      if (!(e instanceof StoreError)) throw e;
+      if (e.kind === "not_found") { // live: a secretPath whose folders don't exist yet is a 404
+        const sc = this.scope();
+        return new StoreStatus(
+          true,
+          false,
+          `infisical: no folder ${sc.secretPath} in ${sc.environment} (or no such project)`,
+          `create the folder ${sc.secretPath} in Infisical, or change stores.infisical.path`,
+        );
+      }
+      return new StoreStatus(true, false, e.message, e.fix || this.cls.loginHint);
+    }
+    return new StoreStatus(true, true, `token ok; ${this.opt("environment")}`);
+  }
+
+  override async store(ctx: KeyCtx, secret: Secret): Promise<Pointer> {
+    const sc = this.scope();
+    const meta = [
+      { key: "managed_by", value: MARKER },
+      { key: FIELD_ID, value: ctx.key_id },
+      { key: FIELD_SITE, value: ctx.site },
+      ...(ctx.meta ? [{ key: FIELD_PERMS, value: ctx.meta }] : []),
+    ];
+    const body = new TextEncoder().encode(pyDumps({
+      ...sc,
+      secretValue: secret.revealStr(),
+      secretComment: "Managed by Keyrack",
+      secretMetadata: meta,
+      type: "shared",
+    }));
+    let d: any;
+    try {
+      d = await this.call("POST", `/api/v4/secrets/${ctx.var}`, body, null, [secret]);
+    } catch (e) {
+      if (!(e instanceof StoreError) || e.kind !== "conflict") throw e;
+      d = await this.call("PATCH", `/api/v4/secrets/${ctx.var}`, body, null, [secret]);
+    }
+    if (isObj(d) && "approval" in d && !("secret" in d)) {
+      throw new StoreError("infisical: the change needs approval in Infisical first", { kind: "conflict" });
+    }
+    return pointer(this.name, `infisical:${sc.projectId}/${sc.environment}/${ctx.var}`, {
+      project_id: sc.projectId,
+      environment: sc.environment,
+      path: sc.secretPath,
+    });
+  }
+
+  private parse(ptr: Pointer): [Record<string, string>, string] {
+    this.checkPointer(ptr);
+    const sc = scopeOf(ptr);
+    const q = {
+      projectId: validate("opaque", sc.project_id)!,
+      environment: validate("name", sc.environment)!,
+      secretPath: sc.path || "/",
+    };
+    if (q.secretPath !== "/") validate("item", stripSlashes(q.secretPath));
+    return [q, validate("var", lastPart(String(ptr.loc), "/"))!];
+  }
+
+  private async getSecret(ptr: Pointer): Promise<any> {
+    const [q, variable] = this.parse(ptr);
+    return or(
+      get(await this.call("GET", `/api/v4/secrets/${variable}`, null, { ...q, viewSecretValue: "true" }), "secret"),
+      {},
+    );
+  }
+
+  override async read(ptr: Pointer, _ctx: KeyCtx | null = null): Promise<Secret> {
+    const v = get(await this.getSecret(ptr), "secretValue");
+    if (!v) throw new StoreError("infisical: no value", { kind: "not_found" });
+    return new Secret(v);
+  }
+
+  static metaOf(s: unknown): Record<string, any> {
+    const out: Record<string, any> = {};
+    for (const m of or(get(s, "secretMetadata"), []) as unknown[]) if (isObj(m)) out[m.key] = m.value;
+    return out;
+  }
+
+  override async find(q: Query): Promise<Pointer[]> {
+    const sc = this.scope();
+    const d = await this.call("GET", "/api/v4/secrets", null, {
+      ...sc,
+      viewSecretValue: "false",
+      metadataFilter: `key=${FIELD_SITE},value=${q.site}`,
+    });
+    const out: Pointer[] = [];
+    for (const s of or(get(d, "secrets"), []) as unknown[]) {
+      const m = InfisicalStore.metaOf(s);
+      if (m.managed_by === MARKER && m[FIELD_SITE] === q.site && get(s, "secretKey")) {
+        out.push(
+          pointer(
+            this.name,
+            `infisical:${sc.projectId}/${sc.environment}/${validate("var", get(s, "secretKey"))}`,
+            { project_id: sc.projectId, environment: sc.environment, path: sc.secretPath },
+            { key_id: m[FIELD_ID] },
+          ),
+        );
+      }
+    }
+    return out;
+  }
+
+  override async meta(ptr: Pointer): Promise<string | null> {
+    return InfisicalStore.metaOf(await this.getSecret(ptr))[FIELD_PERMS] ?? null;
+  }
+
+  override async delete(ptr: Pointer, ctx: KeyCtx): Promise<string> {
+    const [q, variable] = this.parse(ptr);
+    let s: any;
+    try {
+      s = await this.getSecret(ptr);
+    } catch (e) {
+      if (e instanceof StoreError && e.kind === "not_found") return "absent";
+      throw e;
+    }
+    const m = InfisicalStore.metaOf(s);
+    if (m.managed_by !== MARKER || m[FIELD_ID] !== ctx.key_id) return "absent"; // the name now holds something else
+    await this.call("DELETE", `/api/v4/secrets/${variable}`, { ...q, type: "shared" });
+    return "deleted";
+  }
+
+  override describe(ptr: Pointer): string {
+    return `Infisical: ${scopeOf(ptr).environment} ${lastPart(String(ptr.loc), "/")}`;
+  }
+}
+
+export const STORES = [InfisicalStore];

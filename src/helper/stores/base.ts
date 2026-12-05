@@ -1,0 +1,507 @@
+// Store building blocks (kgstores/base.py): the Secret wrapper, errors, capabilities, KeyCtx/Query, pointers,
+// item names and the Store base class every adapter extends.
+//
+// Rules every adapter follows (tests/deno/stores_test.ts enforces them, as tests/test_store_core.py does):
+// - the secret only ever travels as `Secret`; `.reveal()` is called right where it is handed to a child's stdin, a
+//   0600 temp file or an HTTP body, never into argv or env;
+// - every identifier is validated (src/core/idents.ts) before it reaches a command;
+// - methods never print; they throw StoreError with a message that is already safe to show;
+// - a pointer is a small object with no secret and no file path.
+//
+// The one difference from Python: every method that may run a CLI or call a REST API is async.
+import { InvalidIdent, valid, validate } from "../../core/idents.ts";
+import * as permsMod from "../../core/perms.ts";
+import type { Result, RunFn, RunOpts } from "./runner.ts";
+
+export { InvalidIdent, valid, validate };
+
+// Names written INTO the stores keep the pre-rename spelling (kgstores/base.py explains why).
+export const STORED_NAME = "keygal";
+export const MARKER = "keygal";
+export const FIELD_ID = "keygal_id";
+export const FIELD_SITE = "keygal_site";
+export const FIELD_PERMS = "keygal_perms";
+export const DEFAULT_FOLDER = "KeyGal";
+
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+
+async function sha256Hex(b: Uint8Array): Promise<string> {
+  const d = new Uint8Array(await crypto.subtle.digest("SHA-256", b as unknown as ArrayBuffer));
+  return [...d].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+/** Python bytes.strip() (ASCII whitespace) then strip quotes. */
+function stripForHash(b: Uint8Array): Uint8Array {
+  const ws = new Set([0x20, 0x09, 0x0a, 0x0d, 0x0b, 0x0c]);
+  let s = 0, e = b.length;
+  while (s < e && ws.has(b[s])) s++;
+  while (e > s && ws.has(b[e - 1])) e--;
+  while (s < e && (b[s] === 0x27 || b[s] === 0x22)) s++;
+  while (e > s && (b[e - 1] === 0x27 || b[e - 1] === 0x22)) e--;
+  return b.subarray(s, e);
+}
+
+const SECRET = Symbol("secret");
+
+/** A key value that can't leak by accident: toString/JSON/inspect are redacted. */
+export class Secret {
+  private readonly [SECRET]!: Uint8Array;
+  constructor(value: string | Uint8Array | Secret) {
+    let b: Uint8Array;
+    if (value instanceof Secret) b = value[SECRET];
+    else if (typeof value === "string") b = enc.encode(value);
+    else if (value instanceof Uint8Array) b = new Uint8Array(value);
+    else throw new TypeError("Secret needs bytes or str");
+    Object.defineProperty(this, SECRET, { value: b, enumerable: false, writable: false });
+    Object.freeze(this);
+  }
+  reveal(): Uint8Array {
+    return this[SECRET];
+  }
+  revealStr(): string {
+    return dec.decode(this[SECRET]);
+  }
+  /** sha256 of the stripped value (quotes and whitespace), as Python Secret.sha256. */
+  sha256(): Promise<string> {
+    return sha256Hex(stripForHash(this[SECRET]));
+  }
+  get length(): number {
+    return this[SECRET].length;
+  }
+  get truthy(): boolean {
+    return this[SECRET].length > 0;
+  }
+  equals(o: unknown): boolean {
+    if (!(o instanceof Secret)) return false;
+    const a = this[SECRET], b = o[SECRET];
+    if (a.length !== b.length) return false;
+    let d = 0;
+    for (let i = 0; i < a.length; i++) d |= a[i] ^ b[i];
+    return d === 0;
+  }
+  toString() {
+    return "Secret(<redacted>)";
+  }
+  toJSON(): never {
+    throw new TypeError("Secret is not serialisable");
+  }
+  [Symbol.for("Deno.customInspect")]() {
+    return "Secret(<redacted>)";
+  }
+}
+
+export const now = () => new Date().toISOString().replace(/\.\d{3}Z$/, "+00:00");
+
+export const KINDS = [
+  "unavailable",
+  "not_ready",
+  "locked",
+  "denied",
+  "not_found",
+  "conflict",
+  "timeout",
+  "invalid",
+  "unsupported",
+  "refused",
+  "unreachable",
+  "error",
+] as const;
+export type Kind = typeof KINDS[number];
+
+/** A store failed. `message` is already safe to print (redacted, no secret, no path). */
+export class StoreError extends Error {
+  kind: Kind;
+  fix: string | null;
+  constructor(msg: string, o: { kind?: string; fix?: string | null } = {}) {
+    super(msg);
+    this.kind = (KINDS as readonly string[]).includes(o.kind ?? "") ? o.kind as Kind : "error";
+    this.fix = o.fix ?? null;
+  }
+}
+
+export class NotSupported extends StoreError {
+  constructor(msg = "not supported by this store") {
+    super(msg, { kind: "unsupported" });
+  }
+}
+
+export class StoreStatus {
+  constructor(
+    public installed: boolean,
+    public ready: boolean,
+    public detail = "",
+    public fix: string | null = null,
+  ) {}
+  asDict() {
+    return { installed: this.installed, ready: this.ready, detail: this.detail, fix: this.fix };
+  }
+}
+
+export interface CapsInit {
+  read?: boolean;
+  find?: boolean;
+  delete?: boolean;
+  write_only?: boolean;
+  argv_secret?: boolean;
+  scoped_to_project?: boolean;
+  recovery?: boolean;
+  detect_only?: boolean;
+}
+
+export class Caps {
+  read: boolean;
+  find: boolean;
+  delete: boolean;
+  write_only: boolean;
+  argv_secret: boolean;
+  scoped_to_project: boolean;
+  recovery: boolean;
+  detect_only: boolean;
+  constructor(c: CapsInit = {}) {
+    let { read = true, find = true, delete: del = true } = c;
+    const { write_only = false, detect_only = false } = c;
+    if (write_only || detect_only) read = find = false;
+    if (detect_only) del = false;
+    this.read = read;
+    this.find = find;
+    this.delete = del;
+    this.write_only = write_only;
+    this.argv_secret = c.argv_secret ?? false;
+    this.scoped_to_project = c.scoped_to_project ?? false;
+    this.recovery = c.recovery ?? false;
+    this.detect_only = detect_only;
+  }
+  asDict() {
+    return { ...this };
+  }
+}
+
+export interface KeyCtxInit {
+  key_id: string;
+  site: string;
+  var: string;
+  sha256: string;
+  label?: string | null;
+  account?: string | null;
+  project_id?: string | null;
+  project_root?: string | null;
+  env_file?: string | null;
+  meta?: string | null;
+}
+
+/** Everything a store may use to name an item. Never holds the secret. project_root/env_file are live only. */
+export class KeyCtx {
+  key_id: string;
+  site: string;
+  var: string;
+  sha256: string;
+  label: string | null;
+  account: string | null;
+  project_id: string | null;
+  project_root: string | null;
+  env_file: string | null;
+  meta: string | null;
+  constructor(o: KeyCtxInit) {
+    this.key_id = validate("key_id", o.key_id)!;
+    this.site = validate("site", o.site)!;
+    this.var = validate("var", o.var)!;
+    this.sha256 = o.sha256;
+    this.label = valid("label", o.label ?? "") ? o.label! : null;
+    this.account = valid("account", o.account ?? "") ? o.account! : null;
+    this.project_id = validate("project_id", o.project_id ?? null, true);
+    this.project_root = o.project_root ?? null;
+    this.env_file = o.env_file ?? null;
+    this.meta = o.meta != null && permsMod.decode(o.meta) !== null ? o.meta : null;
+  }
+}
+
+export class Query {
+  site: string;
+  account: string | null;
+  constructor(site: string, account: string | null = null) {
+    this.site = validate("site", site)!;
+    this.account = valid("account", account ?? "") ? account : null;
+  }
+}
+
+export type Pointer = Record<string, any> & { store: string; loc: string; scope: Record<string, any>; at: string };
+
+export function pointer(
+  store: string,
+  loc: string,
+  scope: Record<string, any> | null = null,
+  extra: Record<string, any> = {},
+): Pointer {
+  const p: Pointer = { store, loc, scope: { ...(scope ?? {}) }, at: now() };
+  for (const [k, v] of Object.entries(extra)) if (v !== null && v !== undefined) p[k] = v;
+  return p;
+}
+
+export function itemName(site: string, keyId: string, sep = "/"): string {
+  return validate("item", `${STORED_NAME}${sep}${validate("site", site)}${sep}${validate("key_id", keyId)}`)!;
+}
+
+const reEsc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+export function parseItemName(name: string | null | undefined, sep = "/"): [string, string] | null {
+  const m = (name ?? "").match(
+    new RegExp(`^${STORED_NAME}${reEsc(sep)}([a-z0-9][a-z0-9_-]{0,63})${reEsc(sep)}([0-9a-f]{12})$`),
+  );
+  return m ? [m[1], m[2]] : null;
+}
+
+export interface HeldRow {
+  name: string;
+  updated?: string | null;
+  digest?: string | null;
+  [k: string]: any;
+}
+
+export interface StoreInit {
+  env?: Record<string, string>;
+  runner?: RunFn;
+  home?: string | null;
+  fetchFn?: typeof fetch;
+}
+
+export type OptionSpec = [string, string[]]; // [validator kind | "bool" | "int", where ⊆ global|project|inline]
+
+/** Base adapter. Subclasses set the static fields and implement what their caps allow. */
+export class Store {
+  static storeName = "base";
+  static title = "base";
+  static caps = new Caps();
+  static binary: string | null = null;
+  static authEnv: string[] = [];
+  static verifiedDocs = false;
+  static experimental = false;
+  static docs = "";
+  static timeout = 20.0; // seconds
+  static options: Record<string, OptionSpec> = {};
+  static installHint: string | null = null;
+  static loginHint: string | null = null;
+  static consumes: string | null = null;
+  static detectRules: Record<string, any>[] = [];
+  static listBy: "value" | "digest" | "date" | "name" | null = null;
+  static digestVerified = false;
+  static after: "none" | "restart" | "redeploy" | "reload" = "none";
+  static afterNote = "";
+
+  opts: Record<string, any>;
+  env: Record<string, string>;
+  run: RunFn;
+  home: string | null;
+  fetchFn: typeof fetch;
+  /** Per-call timeout in seconds; starts as the class's, and an instance may lower it (Python `s.timeout = 1`). */
+  timeout: number;
+
+  constructor(opts: Record<string, any> | null = null, init: StoreInit = {}) {
+    this.timeout = (this.constructor as typeof Store).timeout;
+    this.opts = { ...(opts ?? {}) };
+    this.env = { ...(init.env ?? {}) };
+    this.run = init.runner ?? defaultRunner;
+    this.home = init.home ?? null;
+    this.fetchFn = init.fetchFn ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
+  }
+
+  get cls(): typeof Store {
+    return this.constructor as typeof Store;
+  }
+  get name(): string {
+    return this.cls.storeName;
+  }
+  get title(): string {
+    return this.cls.title;
+  }
+  get caps(): Caps {
+    return this.cls.caps;
+  }
+  get binary(): string | null {
+    return this.cls.binary;
+  }
+
+  opt(key: string, dflt: any = null): any {
+    const v = key in this.opts ? this.opts[key] : dflt;
+    if (v === null || v === undefined) return null;
+    const kind = (this.cls.options[key] ?? ["name"])[0];
+    if (kind === "bool") return !!v;
+    if (kind === "int") {
+      const n = typeof v === "number" ? v : parseInt(String(v), 10);
+      if (!Number.isFinite(n)) throw new InvalidIdent(`invalid int`);
+      return Math.trunc(n);
+    }
+    return validate(kind, v);
+  }
+
+  childEnv(): Record<string, string> {
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(this.env)) {
+      if (this.cls.authEnv.includes(k) && typeof v === "string") out[k] = v;
+    }
+    return out;
+  }
+
+  /** Run this store's binary; throws StoreError(kind) on failure. */
+  async cli(
+    args: string[],
+    o: {
+      stdin?: Uint8Array | Secret | null;
+      secrets?: Secret[];
+      timeout?: number;
+      cwd?: string | null;
+      ok?: number[];
+      argvSecretOk?: boolean;
+    } = {},
+  ): Promise<Result> {
+    const extra: Partial<RunOpts> = {};
+    if (o.argvSecretOk) {
+      if (!(this.caps.argv_secret && this.opts._allow_argv === true)) {
+        throw new StoreError(`${this.name}: refusing to put a secret on a command line`, { kind: "refused" });
+      }
+      extra.argvSecretOk = true;
+    }
+    const timeout = o.timeout || this.timeout; // Python: `timeout or self.timeout`
+    const r = await this.run([this.binary!, ...args], {
+      stdin: o.stdin ?? null,
+      env: this.childEnv(),
+      secrets: o.secrets ?? [],
+      timeout,
+      cwd: o.cwd ?? null,
+      binary: this.opts._bin ?? null,
+      ...extra,
+    });
+    if (r.timedOut) throw new StoreError(`${this.name}: timed out after ${fmtG(timeout)}s`, { kind: "timeout" });
+    if (!(o.ok ?? [0]).includes(r.rc)) {
+      const kind = this.errorKind(r);
+      throw new StoreError(`${this.name}: ${kind.replaceAll("_", " ")} (${r.safeErr(o.secrets ?? [])})`, {
+        kind,
+        fix: this.fixFor(kind),
+      });
+    }
+    return r;
+  }
+
+  errorKind(r: Result): Kind {
+    const e = (r.errText() + r.text()).toLowerCase();
+    if (r.rc === 127 || e.includes("command not found")) return "unavailable";
+    if (
+      e.includes("not found") || e.includes("no such") || e.includes("doesn't exist") || e.includes("does not exist") ||
+      e.includes("isn't in")
+    ) return "not_found";
+    if (e.includes("locked")) return "locked";
+    if (
+      ["not signed in", "not logged in", "unauthenticated", "log in", "login", "sign in", "signin"].some((w) =>
+        e.includes(w)
+      )
+    ) return "not_ready";
+    if (["denied", "forbidden", "permission", "unauthorized", "403"].some((w) => e.includes(w))) return "denied";
+    return "error";
+  }
+
+  fixFor(kind: string): string | null {
+    if (kind === "locked" || kind === "not_ready") return this.cls.loginHint;
+    if (kind === "unavailable") return this.cls.installHint;
+    return null;
+  }
+
+  async which(): Promise<string | null> {
+    return this.binary ? await resolverRef.fn(this.binary, this.opts._bin ?? null) : null;
+  }
+
+  notInstalled(): StoreStatus {
+    return new StoreStatus(false, false, `${this.binary} not found`, this.cls.installHint);
+  }
+
+  // ---- interface ----
+  status(): Promise<StoreStatus> {
+    throw new Error("not implemented");
+  }
+  store(_ctx: KeyCtx, _secret: Secret): Promise<Pointer> {
+    throw new Error("not implemented");
+  }
+  find(_q: Query): Promise<Pointer[]> {
+    return Promise.reject(new NotSupported());
+  }
+  read(_ptr: Pointer, _ctx?: KeyCtx | null): Promise<Secret> {
+    return Promise.reject(new NotSupported());
+  }
+  /** "deleted" | "absent" (latchkey returns a sentence instead: it can't prove the item is Keyrack's).
+   * Only deletes an item that carries the Keyrack marker and ctx.key_id. */
+  delete(_ptr: Pointer, _ctx: KeyCtx | null): Promise<string> {
+    return Promise.reject(new NotSupported());
+  }
+  meta(_ptr: Pointer): Promise<string | null> {
+    return Promise.resolve(null);
+  }
+  describe(ptr: Pointer): string {
+    return `${this.title}: ${ptr.loc}`;
+  }
+  checkPointer(ptr: unknown): Pointer {
+    const p = ptr as Pointer;
+    if (!p || typeof p !== "object" || Array.isArray(p) || p.store !== this.name || !valid("opaque", p.loc ?? "")) {
+      throw new StoreError(`${this.name}: malformed pointer`, { kind: "invalid" });
+    }
+    const sc = p.scope ?? {};
+    if (!sc || typeof sc !== "object" || Array.isArray(sc)) {
+      throw new StoreError(`${this.name}: malformed pointer`, { kind: "invalid" });
+    }
+    return p;
+  }
+  static async matches(secret: Secret | null, sha256: string): Promise<boolean> {
+    return secret !== null && (await secret.sha256()) === sha256;
+  }
+
+  listHeld(): Promise<HeldRow[]> {
+    return Promise.reject(new NotSupported("can't list what this store holds"));
+  }
+  heldSecret(_row: HeldRow): Promise<Secret> {
+    return Promise.reject(new NotSupported());
+  }
+  digest(_secret: Secret): Promise<string> {
+    return Promise.reject(new NotSupported());
+  }
+  targetLabel(): string {
+    return Object.keys(this.opts).sort().filter((k) => !k.startsWith("_") && this.opts[k]).map((k) =>
+      `${k}=${pyStr(this.opts[k])}`
+    ).join(", ");
+  }
+  afterCommand(_ptr?: Pointer | null): string | null {
+    return null;
+  }
+  /** Whether a subclass implements redeploy(). */
+  get canRedeploy(): boolean {
+    return (this.constructor as any).prototype.redeploy !== Store.prototype.redeploy;
+  }
+  afterUpdate(ptr: Pointer | null = null): Record<string, any> {
+    return {
+      kind: this.cls.after,
+      command: this.afterCommand(ptr),
+      note: this.cls.afterNote || null,
+      can_redeploy: this.canRedeploy,
+    };
+  }
+  redeploy(_ptr?: Pointer | null): Promise<unknown> {
+    return Promise.reject(new NotSupported("Keyrack doesn't redeploy this store; run the printed command"));
+  }
+}
+
+/** Python str() of option values (True/False for booleans). */
+function pyStr(v: unknown): string {
+  if (v === true) return "True";
+  if (v === false) return "False";
+  return String(v);
+}
+
+/** Python's `%g`-ish for timeouts (20.0 -> "20", 2.5 -> "2.5"). */
+export function fmtG(n: number): string {
+  return Number.isInteger(n) ? String(n) : String(+n.toPrecision(6));
+}
+
+// runner.ts registers itself here (base.ts and runner.ts don't import each other's values at load time)
+let defaultRunner: RunFn = () => Promise.reject(new Error("runner not loaded: import stores/runner.ts"));
+export const resolverRef: { fn: (name: string, pinned: string | null) => Promise<string | null> } = {
+  fn: () => Promise.resolve(null),
+};
+export function setDefaultRunner(r: RunFn) {
+  defaultRunner = r;
+}

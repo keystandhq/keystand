@@ -347,6 +347,8 @@ export interface Plan {
   recovery: string | null;
   source: string;
   strict: boolean;
+  /** Phase 4: the recovery store was added by Keyrack, not listed by the user (lifecycle decision 7 may drop it) */
+  autoRecovery?: boolean;
 }
 
 /** Resolve the delivery set for one key (kgstores.config.plan). */
@@ -431,6 +433,7 @@ export function plan(cfg: Config, site: string, o: { to?: string | Target[] | nu
     out.push([name, opts]);
   }
   const rec = cfg.recovery();
+  const autoRecovery = !!rec && (!seen.has(rec) || source === "builtin"); // Keyrack chose it, not the user
   if (rec && !seen.has(rec)) out.unshift([rec, cfg.storeOpts(rec)]);
   else if (rec) {
     const first = out.filter(([n]) => n === rec), rest = out.filter(([n]) => n !== rec);
@@ -439,5 +442,5 @@ export function plan(cfg: Config, site: string, o: { to?: string | Target[] | nu
   if (project.env_file && seen.has("env") && !valid("file", project.env_file)) {
     throw new ConfigError(".keyrack.json: env_file must be a .env* file name");
   }
-  return { targets: out, recovery: rec, source, strict };
+  return { targets: out, recovery: rec, source, strict, autoRecovery };
 }

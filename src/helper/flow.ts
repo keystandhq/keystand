@@ -1,0 +1,1243 @@
+// get / revoke / sync orchestration over the stores (kgstores/flow.py). No HTTP, no browser: the mint step is a
+// callable the helper supplies, so tests drive every branch with fakes.
+//
+// get:    ledger pointers (read, verify sha, recipe check) -> read-capable stores' find (Keyrack-tagged items for
+//         the site; verify, check, adopt) -> mint. Before minting: every target store and the recovery store must
+//         be ready, else stop with a human action. A `pending` ledger row is written before the mint. After it:
+//         recovery store first, then the ledger, then every other store independently; failures land in
+//         entry.pending (exit 3) and `keyrack sync` retries them. The mint is never retried automatically.
+// revoke: (site revoke happens first, in the helper) -> delete every pointer, recovery store last, only items that
+//         carry the Keyrack marker and this ledger id; failures -> pending for sync.
+//
+// Phase 4 additions (docs/key-lifecycle-ux.md §1): every entry this flow creates carries `origin`, `owner`,
+// `ownerEvidence`, `management` and `valueKnown`. The Python build ignores fields it doesn't know.
+// deno-lint-ignore-file no-explicit-any
+import * as fs from "../core/fs.ts";
+import { dirname, join, resolve as resolvePath } from "../core/path.ts";
+import * as config from "../core/config.ts";
+import * as labels from "../core/labels.ts";
+import * as permsMod from "../core/perms.ts";
+import { InvalidIdent, valid, validate } from "../core/idents.ts";
+import { type Human, human, result } from "../core/result.ts";
+import { KeyCtx, now, type Pointer, Query, Secret, Store, StoreError } from "./stores/base.ts";
+import { STORES } from "./stores/registry.ts";
+import { tryFingerprint } from "./fingerprint.ts";
+
+export type Entry = Record<string, any>;
+export { human, result };
+
+export class MintFailed extends Error {
+  rowId: string | null = null;
+  constructor(public code: number, public body: any, public maybeMinted = false) {
+    super(body && typeof body === "object" ? String(body.error ?? "") : String(body));
+  }
+}
+
+/** Enough to match the site's masked row; not enough to use. Short keys: length only. */
+export function keyHint(key: string, prefix = ""): string {
+  const cp = [...key];
+  if (cp.length < 20) return `(${cp.length} chars)`;
+  return `${cp.slice(0, [...prefix].length + 8).join("")}…${cp.slice(-4).join("")}`;
+}
+
+/** The git toplevel above `start`, or `start` itself (config.project_root). */
+export async function projectRoot(start: string): Promise<string> {
+  let p = await fs.realPath(resolvePath(start));
+  for (;;) {
+    if (await fs.exists(join(p, ".git")).catch(() => false)) return p;
+    const up = dirname(p);
+    if (up === p) break;
+    p = up;
+  }
+  return await fs.realPath(resolvePath(start));
+}
+
+export class Project {
+  constructor(
+    public root: string | null = null,
+    public id: string | null = null,
+    public envFile: string | null = null,
+  ) {}
+  static async at(cfg: config.Config, o: { start?: string | null; envFile?: string | null } = {}): Promise<Project> {
+    let root: string;
+    let envFile: string | null = null;
+    if (o.envFile) {
+      envFile = resolvePath(o.envFile);
+      fs.allow(dirname(envFile));
+      root = await projectRoot(dirname(envFile));
+    } else if (o.start) {
+      fs.allow(resolvePath(o.start));
+      root = await projectRoot(o.start);
+    } else return new Project();
+    fs.allow(root);
+    return new Project(root, await cfg.projectId(root), envFile);
+  }
+}
+
+/** load/edit plus Python Ledger.get (id prefix) and update (by exact id). Works on the JSON Ledger or LedgerDb. */
+export interface LedgerLike {
+  load(): Promise<Entry[]>;
+  edit<T>(fn: (entries: Entry[]) => T | Promise<T>): Promise<T>;
+}
+
+export class LedgerOps {
+  constructor(readonly inner: LedgerLike) {}
+  load() {
+    return this.inner.load();
+  }
+  edit<T>(fn: (entries: Entry[]) => T | Promise<T>) {
+    return this.inner.edit(fn);
+  }
+  async get(prefix: string | null | undefined): Promise<Entry | null> {
+    const p = prefix || "-";
+    return (await this.load()).find((e) => String(e?.id ?? "").startsWith(p)) ?? null;
+  }
+  async update(eid: string, fn: (e: Entry) => void): Promise<Entry> {
+    return await this.edit((entries) => {
+      for (const e of entries) {
+        if (e?.id === eid) {
+          fn(e);
+          return e;
+        }
+      }
+      throw new Error(`KeyError: ${eid}`);
+    });
+  }
+}
+
+export type CheckFn = (recipe: any, value: string) => Promise<boolean | null> | boolean | null;
+export type MintFn = (label: string | null) => Promise<Record<string, any> | null>;
+export type Target = config.Target;
+interface PendingOut {
+  store: string;
+  error: string;
+  message: string;
+  fix: string | null;
+}
+
+function errKind(x: unknown): string {
+  return x instanceof StoreError ? x.kind : "invalid";
+}
+/** The recovery store's error kind: Python's getattr(x, "kind", "error") (an InvalidIdent has no kind). */
+function recKind(x: unknown): string {
+  return x instanceof StoreError ? x.kind : "error";
+}
+function errFix(x: unknown): string | null {
+  return x instanceof StoreError ? x.fix : null;
+}
+const msg = (x: unknown) => String((x as Error)?.message ?? x).slice(0, 200);
+
+/** The new lifecycle fields for an entry Keyrack itself created or imported (key-lifecycle-ux §1). */
+export function lifecycleFields(origin: "created" | "imported"): Entry {
+  return origin === "created"
+    ? { origin, owner: "yours", ownerEvidence: ["created"], management: "managed", valueKnown: true }
+    : { origin, owner: "unknown", ownerEvidence: [], management: "tracked", valueKnown: true };
+}
+
+export interface FlowInit {
+  ledger?: LedgerLike;
+  ledgerPath?: string;
+  cfg: config.Config;
+  env?: Record<string, string>;
+  forwarded?: Record<string, string>;
+  runner?: any;
+  registry?: Record<string, typeof Store>;
+  fetchFn?: typeof fetch;
+}
+
+export class Flow {
+  readonly home: string;
+  readonly ledger: LedgerOps;
+  readonly cfg: config.Config;
+  readonly env: Record<string, string>;
+  readonly fwd: Record<string, string>;
+  readonly runner: any;
+  readonly registry: Record<string, typeof Store>;
+  readonly fetchFn?: typeof fetch;
+  /** The project the caller runs in (its .env pointers are readable only from there; decision 7 keeps no other copy). */
+  here: Project | null = null;
+
+  constructor(home: string, o: FlowInit) {
+    this.home = home;
+    if (o.ledger) this.ledger = new LedgerOps(o.ledger);
+    else throw new Error("Flow needs a ledger (src/core/db.ts ledgerFor(home) or a JSON Ledger)");
+    this.cfg = o.cfg;
+    this.env = { ...(o.env ?? Deno.env.toObject()) };
+    this.fwd = { ...(o.forwarded ?? {}) };
+    this.runner = o.runner;
+    this.registry = o.registry ?? STORES;
+    this.fetchFn = o.fetchFn;
+  }
+
+  // ---------- stores ----------
+  openStore(name: string, opts: Record<string, any> | null = null, scope: Record<string, any> | null = null): Store {
+    const cls = this.registry[name];
+    if (!cls) throw new StoreError(`unknown store ${name}`, { kind: "invalid" });
+    const allowed = new Set(cls.authEnv);
+    const env: Record<string, string> = {};
+    for (const [k, v] of Object.entries(this.env)) if (allowed.has(k)) env[k] = v;
+    const fw = new Set(this.cfg.forwardEnv(name));
+    for (const [k, v] of Object.entries(this.fwd)) if (fw.has(k) && allowed.has(k)) env[k] = v;
+    const o: Record<string, any> = { ...this.cfg.storeOpts(name) };
+    for (const [k, v] of Object.entries(scope ?? {})) {
+      if (k in cls.options && !["url", "bool", "int"].includes(cls.options[k][0])) o[k] = v;
+    }
+    for (const [k, v] of Object.entries(opts ?? {})) if (!k.startsWith("_allow")) o[k] = v;
+    if (cls.caps.argv_secret && this.cfg.allowArgv) o._allow_argv = true;
+    return new cls(o, { env, runner: this.runner, home: this.home, fetchFn: this.fetchFn });
+  }
+
+  ctx(e: Entry, proj: Project | null = null, varName: string | null = null): KeyCtx {
+    const p = proj ?? new Project();
+    return new KeyCtx({
+      key_id: e.id,
+      site: e.site,
+      var: varName || e.var || `${String(e.site).toUpperCase().replaceAll("-", "_")}_API_KEY`,
+      sha256: e.sha256,
+      label: e.label ?? null,
+      account: e.account ?? null,
+      project_id: p.id,
+      project_root: p.root,
+      env_file: p.envFile,
+      meta: permsMod.known(e) ? permsMod.encode(...permsMod.of(e)) : null,
+    });
+  }
+
+  static clean(ptr: Pointer): Pointer {
+    const out: any = {};
+    for (const [k, v] of Object.entries(ptr)) if (!k.startsWith("_") && k !== "key_id") out[k] = v;
+    return out;
+  }
+
+  /** [Secret, errors] from the first readable pointer whose value hashes to the entry, or [null, errors]. */
+  async readAny(e: Entry, prefer: string[] = []): Promise<[Secret | null, Array<[Pointer, StoreError]>]> {
+    const ptrs: Pointer[] = (e.pointers ?? []).filter((p: Pointer) =>
+      p?.store in this.registry && this.registry[p.store].caps.read
+    );
+    const order = [...prefer, this.cfg.recovery()];
+    const rank = (p: Pointer) => (order.includes(p.store) ? order.indexOf(p.store) : order.length);
+    ptrs.sort((a, b) => rank(a) - rank(b));
+    const errors: Array<[Pointer, StoreError]> = [], gone: Array<[Pointer, StoreError]> = [];
+    for (const p of ptrs) {
+      let s: Secret;
+      try {
+        s = await this.openStore(p.store, null, p.scope ?? null).read(p, this.ctx(e, this.here));
+      } catch (x) {
+        if (x instanceof StoreError) (x.kind === "not_found" ? gone : errors).push([p, x]);
+        else if (x instanceof InvalidIdent) errors.push([p, new StoreError(x.message, { kind: "invalid" })]);
+        else throw x;
+        continue;
+      }
+      if ((await s.sha256()) !== e.sha256) {
+        errors.push([p, new StoreError(`${p.store}: value there doesn't match this key`, { kind: "conflict" })]);
+        continue;
+      }
+      return [s, errors];
+    }
+    if (gone.length) {
+      const locs = new Set(gone.map(([p]) => `${p.store}\u0000${p.loc}`));
+      await this.ledger.update(e.id, (x) => {
+        x.pointers = (x.pointers ?? []).filter((q: Pointer) => !locs.has(`${q.store}\u0000${q.loc}`));
+      });
+    }
+    return [null, errors];
+  }
+
+  async readKey(eid: string): Promise<Secret | null> {
+    const e = await this.ledger.get(eid);
+    return e ? (await this.readAny(e))[0] : null;
+  }
+
+  // ---------- delivery ----------
+  async deliver(
+    e: Entry,
+    secret: Secret,
+    targets: Target[],
+    proj: Project,
+    varName: string,
+    skip: string[] = [],
+  ): Promise<[Entry, any[], PendingOut[], string[]]> {
+    const delivered: any[] = [], pending: PendingOut[] = [], notes: string[] = [];
+    for (const [name, opts] of targets) {
+      if (skip.includes(name)) continue;
+      const cls = this.registry[name];
+      const held = (e.pointers ?? []).find((p: Pointer) =>
+        p.store === name &&
+        Object.entries(opts).every(([k, v]) => k.startsWith("_") || ((p.scope ?? {})[k] ?? v) === v)
+      );
+      if (!cls.caps.scoped_to_project && held) {
+        delivered.push({ store: name, to: this.describe(held), already: true });
+        continue;
+      }
+      let p: Pointer;
+      try {
+        p = await this.openStore(name, opts).store(this.ctx(e, proj, varName), secret);
+      } catch (x) {
+        if (!(x instanceof StoreError) && !(x instanceof InvalidIdent)) throw x;
+        const kind = errKind(x);
+        const envBase = proj.envFile ? proj.envFile.slice(proj.envFile.lastIndexOf("/") + 1) : null;
+        const item = {
+          op: "store",
+          store: name,
+          opts: Object.fromEntries(Object.entries(opts).filter(([k]) => !k.startsWith("_"))),
+          var: varName,
+          project: proj.id,
+          error: kind,
+          file: name === "env" && envBase && valid("file", envBase) ? envBase : null,
+          fix: errFix(x),
+          message: msg(x),
+          at: now(),
+        };
+        pending.push({ store: name, error: kind, message: msg(x), fix: item.fix });
+        await this.ledger.update(e.id, (x_) => {
+          x_.pending = [
+            ...(x_.pending ?? []).filter((q: any) => !(q?.op === "store" && q?.store === item.store)),
+            item,
+          ];
+        });
+        continue;
+      }
+      if (p._note) notes.push(p._note);
+      p = Flow.clean(p);
+      if (!("name" in p)) p.name = varName;
+      e = await this.ledger.update(e.id, (x_) => {
+        x_.pointers = [...(x_.pointers ?? []).filter((q: Pointer) => !(q.store === p.store && q.loc === p.loc)), p];
+        x_.pending = (x_.pending ?? []).filter((q: any) => !(q?.op === "store" && q?.store === name));
+      });
+      delivered.push({ store: name, to: this.describe(p) });
+    }
+    return [e, delivered, pending, notes];
+  }
+
+  describe(p: Pointer): string {
+    try {
+      return new this.registry[p.store]({}).describe(p);
+    } catch {
+      return `${p?.store}: ${p?.loc}`;
+    }
+  }
+
+  outcome(
+    action: string,
+    site: string,
+    e: Entry,
+    varName: string,
+    delivered: any[],
+    pending: PendingOut[],
+    notes: string[] = [],
+  ) {
+    if (pending.length) {
+      const first = pending[0];
+      const h = first.fix ? human(`${first.store}: ${first.fix || first.message}`, "keyrack sync") : null;
+      return result("partial", { action, site, entry: e, variable: varName, delivered, pending, human: h, notes });
+    }
+    return result("ok", { action, site, entry: e, variable: varName, delivered, notes });
+  }
+
+  // ---------- get ----------
+  async plan(site: string, to: string | Target[] | null = null, proj: Project | null = null): Promise<config.Plan> {
+    const projectCfg = proj && proj.root ? await config.loadProject(proj.root) : {};
+    return config.plan(this.cfg, site, { to, project: projectCfg });
+  }
+
+  /** Lifecycle decision 7 (docs/key-lifecycle-ux.md §8): no backup copy by default. When Keyrack added the recovery
+   * store itself (the user didn't list it), a new key's first landing place is the user's primary readable store
+   * (a vault if one is a target, else the project's .env) and the Keychain gets no copy; the Keychain is the last
+   * resort only when every target is write-only, and the result says so. KEYRACK_BACKUP=keychain (or listing the
+   * recovery store in --to/.keyrack.json/config) keeps the Python behaviour (always a recovery copy). */
+  backupRule(pl: config.Plan): [config.Plan, string | null] {
+    if (!pl.autoRecovery || !pl.recovery || (Deno.env.get("KEYRACK_BACKUP") ?? "") === "keychain") return [pl, null];
+    const rest = pl.targets.filter(([n]) => n !== pl.recovery);
+    const readable = rest.filter(([n]) => this.registry[n]?.caps.read && !this.registry[n]?.caps.detect_only);
+    if (!readable.length) {
+      const wo = rest.map(([n]) => n).join(", ") || "no other store";
+      return [pl, `a copy went to ${pl.recovery}: ${wo} can't be read back (the last-resort backup, decision 7)`];
+    }
+    const primary = readable.find(([n]) => n !== "env") ?? readable[0];
+    return [
+      { ...pl, targets: [primary, ...rest.filter((t) => t !== primary)], recovery: primary[0] },
+      null,
+    ];
+  }
+
+  static planNames(pl: config.Plan): string[] {
+    return pl.targets.map(([n]) => n);
+  }
+  static planOpts(pl: config.Plan, name: string): Record<string, any> {
+    return { ...(pl.targets.find(([n]) => n === name)?.[1] ?? {}) };
+  }
+
+  async get(site: string, o: {
+    varName: string;
+    envFile?: string | null;
+    to?: string | Target[] | null;
+    isNew?: boolean;
+    recipe?: any;
+    check?: CheckFn | null;
+    mint?: MintFn | null;
+    label?: string | null;
+    prefix?: string;
+    start?: string | null;
+    reuseOnly?: boolean;
+    perms?: string[] | null;
+    scope?: Record<string, string> | null;
+    pickLabel?: string | null;
+    pickId?: string | null;
+  }): Promise<Record<string, any>> {
+    const varName = o.varName;
+    validate("site", site);
+    validate("var", varName);
+    let want: [string[], Record<string, string>];
+    try {
+      want = [permsMod.checkPerms(o.perms ?? []), permsMod.checkScope(o.scope ?? {})];
+    } catch (x) {
+      return result("error", { site, error: msg(x), variable: varName });
+    }
+    const anyWant = want[0].length > 0 || Object.keys(want[1]).length > 0;
+    const isNew = !!o.isNew;
+    if (o.pickId != null && (o.pickLabel != null || isNew)) {
+      return result("error", {
+        site,
+        variable: varName,
+        error: "--id picks one existing key; don't combine it with --label or --new",
+      });
+    }
+    if (o.pickLabel != null && !labels.shapeOk(o.pickLabel)) {
+      return result("error", {
+        site,
+        variable: varName,
+        error: `invalid label ${pyQ(o.pickLabel)}: letters, digits, . _ - (max 128 chars)`,
+      });
+    }
+    const proj = await Project.at(this.cfg, { start: o.start ?? null, envFile: o.envFile ?? null });
+    let pl: config.Plan;
+    try {
+      pl = await this.plan(site, o.to ?? null, proj);
+    } catch (x) {
+      if (x instanceof config.ConfigError || x instanceof InvalidIdent) {
+        return result("error", { site, error: msg(x), variable: varName });
+      }
+      throw x;
+    }
+    if (Flow.planNames(pl).includes("env") && !o.envFile) {
+      return result("error", { site, error: "env store needs a .env path (--env)", variable: varName });
+    }
+    const [pl2, backupNote] = this.backupRule(pl);
+    pl = pl2;
+    if (proj.root && !this.here) this.here = proj;
+    if (pl.strict) {
+      const h = await this.preflight(pl);
+      if (h) return result("needs_human", { site, variable: varName, human: h });
+    }
+    if (o.pickId != null) return await this.getById(site, o.pickId, pl, proj, varName, o.recipe, o.check ?? null, want);
+    let why: string[] = [];
+    let label = o.label ?? null;
+    if (o.pickLabel != null) {
+      const pick = o.pickLabel;
+      let named = (await this.ledger.load()).filter((x) =>
+        labels.isLive(x) && x.site === site && x.label === pick && valid("key_id", x.id ?? "")
+      );
+      if (!isNew) {
+        const r = await this.reuse(
+          site,
+          pl,
+          proj,
+          varName,
+          o.recipe,
+          o.check ?? null,
+          want,
+          named.filter((x) => permsMod.matches(x, ...want)),
+        );
+        if (r) return r;
+      }
+      named = (await this.ledger.load()).filter((x) => labels.isLive(x) && x.site === site && x.label === pick);
+      if (named.length) {
+        const lack = !isNew ? permsMod.missing(named[0], ...want).join(", ") : "";
+        return result("needs_human", {
+          action: "label_taken",
+          site,
+          variable: varName,
+          candidates: named.map(labels.candidate),
+          human: human(
+            `The ${site} key named ${pick} (${named[0].id}) ` +
+              (lack ? `doesn't have ${lack}` : "already has that name") +
+              `, and labels are unique per site. Use another --label, rename it ` +
+              `(keyrack label ${named[0].id} NEW) or revoke it.`,
+            `keyrack get ${site} --label <other>`,
+          ),
+        });
+      }
+      try {
+        labels.check(pick);
+      } catch (x) {
+        return result("error", { site, variable: varName, error: msg(x) });
+      }
+      label = pick;
+      if (anyWant) why = await this.whyNone(site, want);
+    } else if (!isNew) {
+      let r = await this.reuse(site, pl, proj, varName, o.recipe, o.check ?? null, want);
+      if (r) return r;
+      r = await this.adopt(site, pl, proj, varName, o.recipe, o.check ?? null, o.prefix ?? "", want);
+      if (r) return r;
+      if (anyWant) why = await this.whyNone(site, want);
+    }
+    const recPerms = Flow.newKeyPerms(o.recipe)?.perms ?? null;
+    const short = recPerms ? want[0].filter((p) => !recPerms.some((h: string) => permsMod.grants(h, p))) : [];
+    if (short.length) {
+      return result("needs_human", {
+        site,
+        variable: varName,
+        notes: why,
+        human: human(
+          `The ${site} recipe creates keys with ${recPerms!.join(",")}; it can't make one with ${short.join(",")}. ` +
+            `Create that key on the site yourself, then record it: keyrack import ${site} --var ${varName} ` +
+            `--perm ${want[0].join(",")}` + Object.entries(want[1]).map(([k, v]) => ` --scope ${k}=${v}`).join(""),
+        ),
+      });
+    }
+    if (o.reuseOnly) {
+      return result("needs_human", {
+        action: "mint_needed",
+        site,
+        variable: varName,
+        notes: why,
+        human: human(
+          `no reusable ${site} key` + (why.length ? ` (${why[0]})` : "") + "; a new one has to be created",
+          `keyrack get ${site}`,
+        ),
+      });
+    }
+    const h = await this.preflight(pl);
+    if (h) return result("needs_human", { site, variable: varName, human: h, notes: why });
+    if (!o.mint) {
+      return result("needs_human", {
+        site,
+        variable: varName,
+        notes: why,
+        human: human(
+          (why.length ? why[0] + ". " : "") + "No working key found and minting isn't available here " +
+            "(the browser isn't connected): start `keyrack serve` with Chrome open",
+          `keyrack get ${site}`,
+        ),
+      });
+    }
+    const rec = Flow.newKeyPerms(o.recipe, ...want);
+    const row: Entry = {
+      id: "pending-" + crypto.randomUUID().replaceAll("-", "").slice(0, 8),
+      site,
+      status: "pending",
+      label,
+      createdAt: now(),
+      v: 2,
+      pointers: [],
+      pending: [],
+      var: varName,
+    };
+    await this.ledger.edit((entries) => {
+      entries.push(row);
+    });
+    let r: Record<string, any> | null;
+    try {
+      r = await o.mint(label);
+    } catch (x) {
+      if (x instanceof MintFailed) {
+        if (why.length && x.body && typeof x.body === "object") x.body.hints = [...why, ...(x.body.hints ?? [])];
+        await this.dropOrFlag(row.id, x.maybeMinted);
+        x.rowId = row.id;
+        throw x;
+      }
+      await this.dropOrFlag(row.id, true);
+      throw x;
+    }
+    if (!r || !r.key) {
+      await this.dropOrFlag(row.id, false);
+      return result("error", { site, variable: varName, error: "the extension returned no key" });
+    }
+    const secret = new Secret(String(r.key).trim());
+    r.key = null; // drop our reference to the plain value
+    const res = await this.recordNew(site, secret, pl, proj, varName, {
+      rowId: row.id,
+      label,
+      prefix: o.prefix ?? "",
+      account: r.account ?? null,
+      profile: r.profile ?? null,
+      source: r.source || "extension",
+      perms: rec,
+    });
+    res.notes = [...why, ...res.notes, ...(backupNote ? [backupNote] : [])];
+    return res;
+  }
+
+  private async whyNone(site: string, want: [string[], Record<string, string>]): Promise<string[]> {
+    const others = (await this.ledger.load()).filter((x) => x.site === site && x.status === "active");
+    const w = whyNone(site, others, ...want);
+    return w ? [w] : [];
+  }
+
+  /** What a newly minted key is recorded with: the recipe's declared perms, else the requested; the requested scope. */
+  static newKeyPerms(
+    recipe: any,
+    wantPerms: string[] = [],
+    wantScope: Record<string, string> | null = null,
+  ): { perms: string[]; scope: Record<string, string>; source: string } | null {
+    let rp: string[] | null;
+    try {
+      const c = permsMod.checkPerms(recipe?.perms);
+      rp = c.length ? c : null;
+    } catch {
+      rp = null;
+    }
+    const wp = [...(wantPerms ?? [])], ws = { ...(wantScope ?? {}) };
+    if (!(wp.length || Object.keys(ws).length || rp)) return null;
+    return {
+      perms: rp !== null ? rp : wp,
+      scope: ws,
+      source: (wp.length && rp === null) || Object.keys(ws).length ? "user" : "recipe",
+    };
+  }
+
+  async dropOrFlag(rid: string, maybeMinted: boolean) {
+    await this.ledger.edit((entries) => {
+      const i = entries.findIndex((x) => x?.id === rid);
+      if (i < 0) return;
+      if (maybeMinted) {
+        entries[i].status = "pending";
+        entries[i].note = "may have minted a key that was never stored; check the site's keys page";
+      } else entries.splice(i, 1);
+    });
+  }
+
+  async preflight(pl: config.Plan): Promise<Human | null> {
+    if (!pl.recovery || !(pl.recovery in this.registry)) {
+      return human(
+        "No recovery store on this machine, so Keyrack won't mint (a new key must land somewhere " +
+          "it can be read back). Install and unlock one: macOS Keychain, or on Linux " +
+          '`apt install libsecret-tools` in a desktop session; or set "recovery" in ~/.keyrack/config.json.',
+      );
+    }
+    const bad = await this.notReady(pl.targets);
+    if (!bad.length) return null;
+    const rec = bad.filter((b) => b[0] === pl.recovery);
+    const lead = rec.length ? "Recovery store unavailable, so Keyrack won't mint. " : "";
+    return human(lead + bad.map(([n, d, f]) => `${n}: ${f || d}`).join("; "));
+  }
+
+  /** [[name, detail, fix]] for every target store whose status isn't ready. */
+  async notReady(targets: Target[]): Promise<Array<[string, string, string | null]>> {
+    const bad: Array<[string, string, string | null]> = [];
+    for (const [name, opts] of targets) {
+      let st;
+      try {
+        st = await this.openStore(name, opts).status();
+      } catch (x) {
+        if (x instanceof StoreError || x instanceof InvalidIdent) {
+          bad.push([name, msg(x), errFix(x)]);
+          continue;
+        }
+        throw x;
+      }
+      if (!st.ready) bad.push([name, st.detail, st.fix]);
+    }
+    return bad;
+  }
+
+  async reuse(
+    site: string,
+    pl: config.Plan,
+    proj: Project,
+    varName: string,
+    recipe: any,
+    check: CheckFn | null,
+    want: [string[], Record<string, string>] = [[], {}],
+    only: Entry[] | null = null,
+  ): Promise<Record<string, any> | null> {
+    const pool = only !== null
+      ? only
+      : (await this.ledger.load()).filter((x) =>
+        x.site === site && x.status === "active" && valid("key_id", x.id ?? "") && permsMod.matches(x, ...want) &&
+        x.valueKnown !== false
+      );
+    // sorted(..., key=createdAt, reverse=True): stable, ties keep reverse order like Python's reverse sort
+    const entries = [...pool].map((x, i) => [x, i] as const).sort((a, b) => {
+      const ka = a[0].createdAt || "", kb = b[0].createdAt || "";
+      return ka < kb ? 1 : ka > kb ? -1 : a[1] - b[1];
+    }).map(([x]) => x);
+    if (entries.length > 1) {
+      return result("needs_human", {
+        action: "ambiguous",
+        site,
+        variable: varName,
+        candidates: entries.map(labels.candidate),
+        human: human(
+          `${entries.length} live ${site} keys match; Keyrack won't pick one for you. ` + howToChoose(site),
+          `keyrack get ${site} --id ${entries[0].id}`,
+        ),
+      });
+    }
+    let blocked: Array<[Pointer, StoreError]> = [];
+    for (let e of entries) {
+      const [secret, errors] = await this.readAny(e, Flow.planNames(pl));
+      if (secret === null) {
+        blocked = [...blocked, ...errors];
+        continue;
+      }
+      const ok = check ? await check(recipe, secret.revealStr()) : null;
+      if (ok === false) {
+        await this.ledger.update(e.id, (x) => {
+          x.status = "invalid";
+        });
+        continue;
+      }
+      e = (await this.ledger.get(e.id))!;
+      const [e2, delivered, pending, notes] = await this.deliver(e, secret, pl.targets, proj, varName);
+      await this.ledger.update(e2.id, (x) => {
+        x.var = varName;
+      });
+      return this.outcome("reused", site, e2, varName, delivered, pending, notes);
+    }
+    if (blocked.length) {
+      const [p, x] = blocked[0];
+      return result("needs_human", {
+        site,
+        variable: varName,
+        human: human(
+          `A ${site} key exists but ${p.store} couldn't be read (${x.kind}): ` +
+            `${x.fix || "unlock it"}. Keyrack won't mint a duplicate.`,
+          `keyrack get ${site} (or --new to mint another key anyway)`,
+        ),
+      });
+    }
+    return null;
+  }
+
+  async getById(
+    site: string,
+    ref: string,
+    pl: config.Plan,
+    proj: Project,
+    varName: string,
+    recipe: any,
+    check: CheckFn | null,
+    want: [string[], Record<string, string>],
+  ) {
+    const [e, prob, hits] = labels.resolveId(await this.ledger.load(), ref);
+    const then = `keyrack list (then keyrack get ${site} --id <key_id>)`;
+    if (prob || !e) {
+      return result("needs_human", {
+        action: "not_found",
+        site,
+        variable: varName,
+        human: human(prob ?? "not found", then),
+        candidates: hits.length > 1 ? hits.map(labels.candidate) : null,
+      });
+    }
+    if (e.site !== site) {
+      return result("needs_human", {
+        action: "not_found",
+        site,
+        variable: varName,
+        human: human(`key ${e.id} is a ${e.site} key, not ${site}`, then),
+      });
+    }
+    if (e.status !== "active") {
+      return result("needs_human", {
+        action: "not_found",
+        site,
+        variable: varName,
+        human: human(
+          `key ${e.id} is ${e.status}, so it can't be used; --id never mints. ` +
+            `Pick another key, or make one: keyrack get ${site} --label <name>`,
+          then,
+        ),
+      });
+    }
+    const lack = permsMod.missing(e, ...want);
+    if (lack.length) {
+      return result("needs_human", {
+        action: "not_found",
+        site,
+        variable: varName,
+        human: human(
+          `key ${e.id} isn't recorded with ${lack.join(", ")} ` +
+            `(keyrack perms ${e.id} to see or record what it can do)`,
+          then,
+        ),
+      });
+    }
+    const r = await this.reuse(site, pl, proj, varName, recipe, check, want, [e]);
+    if (r) return r;
+    return result("needs_human", {
+      action: "not_found",
+      site,
+      variable: varName,
+      human: human(
+        `key ${e.id} failed the site's check and is now marked invalid; --id never mints. ` +
+          `Make a new one: keyrack get ${site} --label <name>`,
+        then,
+      ),
+    });
+  }
+
+  async adopt(
+    site: string,
+    pl: config.Plan,
+    proj: Project,
+    varName: string,
+    recipe: any,
+    check: CheckFn | null,
+    prefix: string,
+    want: [string[], Record<string, string>] = [[], {}],
+  ): Promise<Record<string, any> | null> {
+    const known = new Set((await this.ledger.load()).map((x) => x?.id));
+    const sources: string[] = [];
+    for (const n of [pl.recovery, ...Flow.planNames(pl), ...this.cfg.reuseFrom()]) {
+      if (n && n in this.registry && !sources.includes(n) && this.registry[n].caps.find) sources.push(n);
+    }
+    const anyWant = want[0].length > 0 || Object.keys(want[1]).length > 0;
+    for (const n of sources) {
+      let found: Pointer[];
+      try {
+        found = await this.openStore(n, Flow.planOpts(pl, n)).find(new Query(site));
+      } catch (x) {
+        if (x instanceof StoreError || x instanceof InvalidIdent) continue;
+        throw x;
+      }
+      for (const p of found) {
+        const kid = p.key_id;
+        if (!valid("key_id", kid ?? "") || known.has(kid)) continue;
+        let secret: Secret;
+        try {
+          secret = await this.openStore(n, null, p.scope ?? null).read(p);
+        } catch (x) {
+          if (x instanceof StoreError || x instanceof InvalidIdent) continue;
+          throw x;
+        }
+        const sha = await secret.sha256();
+        if (sha.slice(0, 12) !== kid) continue; // the item's id doesn't match its value: tampered or not ours
+        let meta: [string[], Record<string, string>] | null = null;
+        try {
+          meta = permsMod.decode(await this.openStore(n, null, p.scope ?? null).meta(p));
+        } catch (x) {
+          if (!(x instanceof StoreError || x instanceof InvalidIdent)) throw x;
+        }
+        const cand = meta ? { perms: meta[0], scope: meta[1] } : {};
+        if (anyWant && !permsMod.matches(cand, ...want)) continue;
+        if (check && (await check(recipe, secret.revealStr())) === false) continue;
+        const e: Entry = {
+          id: kid,
+          site,
+          status: "active",
+          label: null,
+          account: null,
+          profile: null,
+          hint: keyHint(secret.revealStr(), prefix),
+          sha256: sha,
+          createdAt: now(),
+          source: `adopted:${n}`,
+          v: 2,
+          pointers: [Flow.clean(p)],
+          pending: [],
+          var: varName,
+          ...lifecycleFields("imported"),
+        };
+        if (meta) setOn(e, meta[0], meta[1], "import", now());
+        await this.ledger.edit((entries) => {
+          entries.push(e);
+        });
+        const [e2, delivered, pending, notes] = await this.deliver(e, secret, pl.targets, proj, varName);
+        return this.outcome("adopted", site, e2, varName, delivered, pending, notes);
+      }
+    }
+    return null;
+  }
+
+  /** A freshly minted key: recovery store first, then the ledger, then the other stores. */
+  async recordNew(
+    site: string,
+    secret: Secret,
+    pl: config.Plan,
+    proj: Project,
+    varName: string,
+    o: {
+      rowId?: string | null;
+      label?: string | null;
+      prefix?: string;
+      account?: string | null;
+      profile?: string | null;
+      source?: string;
+      perms?: { perms: string[]; scope: Record<string, string>; source: string } | null;
+      origin?: "created" | "imported";
+    } = {},
+  ): Promise<Record<string, any>> {
+    const sha = await secret.sha256();
+    const kid = sha.slice(0, 12);
+    const account = valid("account", o.account ?? "") ? o.account! : null;
+    let e: Entry = {
+      id: kid,
+      site,
+      status: "active",
+      label: valid("label", o.label ?? "") ? o.label : null,
+      account,
+      profile: valid("account", o.profile ?? "") ? o.profile : null,
+      hint: keyHint(secret.revealStr(), o.prefix ?? ""),
+      sha256: sha,
+      createdAt: now(),
+      source: o.source ?? "extension",
+      v: 2,
+      pointers: [],
+      pending: [],
+      var: varName,
+    };
+    const fp = await tryFingerprint(this.home, secret);
+    if (fp) e.fingerprint = fp;
+    if (o.perms) setOn(e, o.perms.perms ?? [], o.perms.scope ?? {}, o.perms.source || "user", e.createdAt);
+    Object.assign(e, lifecycleFields(o.origin ?? (o.source === "import" ? "imported" : "created")));
+    let recPtr: Pointer | null = null, recErr: unknown = null;
+    if (pl.recovery) {
+      try {
+        recPtr = Flow.clean(
+          await this.openStore(pl.recovery, Flow.planOpts(pl, pl.recovery)).store(this.ctx(e, proj, varName), secret),
+        );
+      } catch (x) {
+        if (!(x instanceof StoreError || x instanceof InvalidIdent)) throw x;
+        recErr = x;
+      }
+    }
+    e = await this.ledger.edit((entries) => {
+      const old = entries.find((x) => x?.sha256 === sha);
+      const keep = entries.filter((x) => x?.id !== o.rowId);
+      entries.splice(0, entries.length, ...keep);
+      let cur = e;
+      if (old) {
+        if (o.perms) { for (const k of ["perms", "scope", "permsSource", "permsAt"]) old[k] = e[k]; }
+        if (fp && !old.fingerprint) old.fingerprint = fp;
+        cur = old;
+        cur.pointers ??= [];
+        cur.pending ??= [];
+        cur.v = 2;
+      } else entries.push(e);
+      if (recPtr) {
+        cur.pointers = [
+          ...cur.pointers.filter((q: Pointer) => !(q.store === recPtr!.store && q.loc === recPtr!.loc)),
+          recPtr,
+        ];
+      } else if (pl.recovery) {
+        cur.pending.push({
+          op: "store",
+          store: pl.recovery,
+          opts: {},
+          var: varName,
+          project: proj.id,
+          error: recKind(recErr),
+          message: msg(recErr),
+          at: now(),
+        });
+      }
+      return cur;
+    });
+    const rest = pl.targets.filter(([n]) => n !== pl.recovery);
+    const [e2, delivered, pending, notes] = await this.deliver(e, secret, rest, proj, varName);
+    if (recPtr) delivered.unshift({ store: pl.recovery, to: this.describe(recPtr) });
+    else {
+      const readable = (e2.pointers ?? []).filter((p: Pointer) => this.registry[p.store]?.caps.read);
+      pending.unshift({ store: pl.recovery!, error: recKind(recErr), message: msg(recErr), fix: errFix(recErr) });
+      const where = readable.map((p: Pointer) => p.store).join(", ") || "nowhere readable";
+      return result("needs_human", {
+        action: "minted",
+        site,
+        entry: e2,
+        variable: varName,
+        delivered,
+        pending,
+        notes,
+        human: human(
+          `The new key couldn't be saved to the recovery store (${msg(recErr)}); it is in: ` +
+            `${where}. Fix the store, then run \`keyrack sync\`` +
+            (readable.length ? "" : `, or revoke the key on ${site}: keyrack revoke ${e2.id} --yes`),
+          "keyrack sync",
+        ),
+      });
+    }
+    return this.outcome("minted", site, e2, varName, delivered, pending, notes);
+  }
+
+  /** Track a key the user already has: recovery store + ledger (no other delivery). */
+  async importKey(site: string, secret: Secret, o: {
+    varName: string;
+    label?: string | null;
+    account?: string | null;
+    prefix?: string;
+    source?: string;
+    perms?: string[] | null;
+    scope?: Record<string, string> | null;
+  }): Promise<Record<string, any>> {
+    const varName = o.varName;
+    validate("site", site);
+    if (o.label != null) {
+      try {
+        labels.check(o.label);
+      } catch (x) {
+        return result("error", { site, error: msg(x), variable: varName });
+      }
+      const other = takenBy(
+        await this.ledger.load(),
+        site,
+        o.label,
+        o.account ?? null,
+        (await secret.sha256()).slice(0, 12),
+      );
+      if (other) {
+        return result("error", {
+          site,
+          variable: varName,
+          error: `label ${o.label} is already used by live ${site} key ` +
+            `${other.id}; labels are unique per site and account (keyrack label <id> NEW renames)`,
+        });
+      }
+    }
+    let rec: { perms: string[]; scope: Record<string, string>; source: string } | null = null;
+    if (o.perms != null || o.scope != null) {
+      try {
+        rec = {
+          perms: permsMod.checkPerms(o.perms ?? []),
+          scope: permsMod.checkScope(o.scope ?? {}),
+          source: "import",
+        };
+      } catch (x) {
+        return result("error", { site, error: msg(x), variable: varName });
+      }
+    }
+    const r = this.cfg.recovery();
+    const pl: config.Plan = {
+      targets: r ? [[r, this.cfg.storeOpts(r)]] : [],
+      recovery: r,
+      source: "import",
+      strict: false,
+    };
+    const h = await this.preflight(pl);
+    if (h) return result("needs_human", { site, variable: varName, human: h });
+    return await this.recordNew(site, secret, pl, new Project(), varName, {
+      label: o.label ?? null,
+      prefix: o.prefix ?? "",
+      account: o.account ?? null,
+      source: o.source ?? "import",
+      perms: rec,
+      origin: "imported",
+    });
+  }
+
+  // ---------- revoke (after the site said yes) ----------
+  async superseded(e: Entry, p: Pointer): Promise<boolean> {
+    for (const x of await this.ledger.load()) {
+      if (x?.id !== e.id && x?.status === "active") {
+        for (const q of x.pointers ?? []) {
+          if (q?.store === p.store && q?.loc === p.loc && (q.at || "") >= (p.at || "")) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  async deleteOne(e: Entry, p: Pointer, proj: Project): Promise<string> {
+    if (!(p?.store in this.registry)) throw new StoreError("unknown store in pointer", { kind: "invalid" });
+    if (await this.superseded(e, p)) return "superseded";
+    return await this.openStore(p.store, null, p.scope ?? null).delete(p, this.ctx(e, proj));
+  }
+
+  /** Delete every copy of a revoked key, recovery store last. Returns [deleted, pending]. */
+  async cleanup(eid: string, proj: Project | null = null): Promise<[any[], PendingOut[]]> {
+    const pj = proj ?? new Project();
+    const e = await this.ledger.update(eid, (x) => {
+      x.status = "revoked";
+      if (!("revokedAt" in x)) x.revokedAt = now();
+    });
+    const rec = this.cfg.recovery();
+    const ptrs = [...(e.pointers ?? [])].map((p, i) => [p, i] as const).sort((a, b) =>
+      Number(a[0].store === rec) - Number(b[0].store === rec) || a[1] - b[1]
+    ).map(([p]) => p);
+    const deleted: any[] = [], pending: PendingOut[] = [];
+    for (const p of ptrs) {
+      let how: string;
+      try {
+        how = await this.deleteOne(e, p, pj);
+      } catch (x) {
+        if (!(x instanceof StoreError || x instanceof InvalidIdent)) throw x;
+        const kind = errKind(x);
+        const item = {
+          op: "delete",
+          store: p.store,
+          loc: p.loc,
+          error: kind,
+          message: msg(x),
+          fix: errFix(x),
+          at: now(),
+        };
+        pending.push({ store: p.store, error: kind, message: msg(x), fix: item.fix });
+        await this.ledger.update(eid, (x_) => {
+          x_.pending = [
+            ...(x_.pending ?? []).filter((q: any) => !(q?.op === "delete" && q?.loc === item.loc)),
+            item,
+          ];
+        });
+        continue;
+      }
+      deleted.push({ store: p.store, to: this.describe(p), result: how });
+      await this.ledger.update(eid, (x_) => {
+        x_.pointers = (x_.pointers ?? []).filter((q: Pointer) => !(q.store === p.store && q.loc === p.loc));
+        x_.pending = (x_.pending ?? []).filter((q: any) => !(q?.op === "delete" && q?.loc === p.loc));
+      });
+    }
+    return [deleted, pending];
+  }
+
+  // ---------- sync ----------
+  async sync(proj: Project | null = null, only: string | null = null): Promise<Record<string, any>> {
+    const pj = proj ?? new Project();
+    const done: any[] = [], left: any[] = [], attention: string[] = [];
+    for (const e of await this.ledger.load()) {
+      if (only && e?.id !== only) continue;
+      if (e?.status === "pending") {
+        attention.push(
+          `${e.site}: a mint was interrupted (${e.createdAt ?? "None"}); check the site's keys ` +
+            "page for a key Keyrack never stored",
+        );
+        continue;
+      }
+      const items: any[] = [...(e?.pending ?? [])];
+      if (!items.length) continue;
+      let secret: Secret | null = null;
+      for (const it of items) {
+        const name = it?.store;
+        if (!(name in this.registry)) continue;
+        if (it.op === "delete") {
+          const p = (e.pointers ?? []).find((q: Pointer) => q.store === name && q.loc === it.loc);
+          if (!p) {
+            await this.ledger.update(e.id, (x) => {
+              x.pending = (x.pending ?? []).filter((q: any) => !sameJson(q, it));
+            });
+            continue;
+          }
+          let how: string;
+          try {
+            how = await this.deleteOne(e, p, pj);
+          } catch (x) {
+            if (!(x instanceof StoreError || x instanceof InvalidIdent)) throw x;
+            left.push({ store: name, key_id: e.id, op: "delete", error: errKind(x), fix: errFix(x), message: msg(x) });
+            continue;
+          }
+          await this.ledger.update(e.id, (x) => {
+            x.pointers = (x.pointers ?? []).filter((q: Pointer) => !(q.store === p.store && q.loc === p.loc));
+            x.pending = (x.pending ?? []).filter((q: any) => !sameJson(q, it));
+          });
+          done.push({ store: name, key_id: e.id, op: "delete", result: how });
+          continue;
+        }
+        if (e.status !== "active") continue;
+        if (name === "env" && it.project !== pj.id) {
+          left.push({
+            store: name,
+            key_id: e.id,
+            op: "store",
+            error: "unreachable",
+            fix: "run `keyrack sync` inside that project",
+            message: "env: different project",
+          });
+          continue;
+        }
+        if (secret === null) {
+          const [s, errs] = await this.readAny(e);
+          secret = s;
+          if (secret === null) {
+            left.push({
+              store: name,
+              key_id: e.id,
+              op: "store",
+              error: "no_source",
+              fix: errs.length ? errs[0][1].fix : null,
+              message: "no readable copy of the key is reachable",
+            });
+            continue;
+          }
+        }
+        let pProj = pj;
+        if (name === "env") pProj = new Project(pj.root, pj.id, join(pj.root ?? ".", it.file || ".env"));
+        const [, delivered, pend] = await this.deliver(e, secret, [[name, it.opts ?? {}]], pProj, it.var || e.var);
+        if (delivered.length) done.push({ store: name, key_id: e.id, op: "store", to: delivered[0].to });
+        else for (const p_ of pend) left.push({ ...p_, key_id: e.id, op: "store" });
+      }
+    }
+    let status: "ok" | "partial" | "needs_human" = !left.length ? "ok" : "partial";
+    let h: Human | null = null;
+    if (left.length && left[0].fix) h = human(`${left[0].store}: ${left[0].fix}`, "keyrack sync");
+    if (attention.length && !left.length) {
+      status = "needs_human";
+      h = human(attention[0]);
+    }
+    return result(status, { action: "synced", delivered: done, pending: left, human: h, notes: attention });
+  }
+}
+
+// ---------- small ports of kgstores/perms.py and kgstores/labels.py helpers not yet in src/core ----------
+export function setOn(
+  e: Entry,
+  perms: string[] | null,
+  scope: Record<string, string> | null,
+  source = "user",
+  at: string | null = null,
+): Entry {
+  if (perms !== null) e.perms = permsMod.checkPerms(perms);
+  if (scope !== null) e.scope = permsMod.checkScope(scope);
+  if (perms !== null || scope !== null) {
+    if (!permsMod.SOURCES.includes(source)) {
+      throw new permsMod.PermsError(`permsSource must be one of ${permsMod.SOURCES.join(", ")}`);
+    }
+    e.permsSource = source;
+    if (at) e.permsAt = at;
+  }
+  return e;
+}
+
+export function whyNone(
+  site: string,
+  entries: Entry[],
+  wantPerms: string[] = [],
+  wantScope: Record<string, string> | null = null,
+): string {
+  if (!entries.length) return "";
+  const need = (wantPerms ?? []).join(",");
+  const on = Object.entries(wantScope ?? {}).map(([k, v]) => `${k}=${v}`).join(",");
+  const what = need ? need + (on ? ` on ${on}` : "") : (on || "the requested scope");
+  const unknown = entries.filter((x) => !permsMod.known(x)).length;
+  const n = entries.length;
+  const tail = unknown ? ` (${unknown} with no perms recorded: \`keyrack perms <id> --set ...\`)` : "";
+  return `${n} ${site} key${n !== 1 ? "s" : ""} exist${n === 1 ? "s" : ""} but none has ${what}${tail}`;
+}
+
+export const sameAccount = (a: unknown, b: unknown) => a == null || b == null || a === b;
+
+export function takenBy(
+  entries: Entry[],
+  site: string,
+  label: string,
+  account: string | null = null,
+  exclude: string | null = null,
+): Entry | null {
+  for (const x of entries) {
+    if (
+      labels.isLive(x) && x.site === site && x.label === label && x.id !== exclude && sameAccount(x.account, account)
+    ) return x;
+  }
+  return null;
+}
+
+export const howToChoose = (site: string) =>
+  `say which: keyrack get ${site} --id <key_id>, or --label <label>, or narrow it with --perm/--scope ` +
+  `(keyrack list --json shows them)`;
+
+function pyQ(s: string): string {
+  return s.includes("'") && !s.includes('"') ? `"${s}"` : `'${s.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`;
+}
+
+function sameJson(a: unknown, b: unknown): boolean {
+  return a === b || JSON.stringify(a) === JSON.stringify(b);
+}
