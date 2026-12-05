@@ -1,10 +1,14 @@
-// Build the keyrack-next binary: `deno task compile [--profile phase1] [--gen-only]`.
-// 1. regenerate src/generated/ (version, baked permissions, THIRD_PARTY_NOTICES) so the binary can print them;
-// 2. deno compile with exactly the profile's flags (src/permissions.ts) into dist/keyrack-next.
+// Build the keyrack-next binaries: `deno task compile [--profile P] [--gen-only]`.
+// Phase 2 (default) builds two, as plan §0 splits them:
+//   dist/keyrack-next-helper  profile phase2-helper (serve on 127.0.0.1:8798; start it in $HOME)
+//   dist/keyrack-next         profile phase2-cli    (the CLI agents and humans run in a project)
+// For each: regenerate src/generated/ (version, baked permissions, THIRD_PARTY_NOTICES) so the binary can print
+// them, then deno compile with exactly the profile's flags (src/permissions.ts). The committed build_info.ts is the
+// CLI's (built last).
 import { PROFILES } from "../src/permissions.ts";
 
 const ROOT = new URL("..", import.meta.url).pathname;
-export const VERSION = "2.0.0-phase1";
+export const VERSION = "2.0.0-phase2";
 
 export function generated(profile: string): { buildInfo: string; notices: string } {
   const p = PROFILES[profile];
@@ -28,20 +32,30 @@ async function writeIfChanged(path: string, text: string) {
   if (cur !== text) await Deno.writeTextFile(path, text);
 }
 
-if (import.meta.main) {
-  const i = Deno.args.indexOf("--profile");
-  const profile = i >= 0 ? Deno.args[i + 1] : "phase1";
+const OUT: Record<string, string> = {
+  "phase2-helper": "keyrack-next-helper",
+  "phase2-cli": "keyrack-next",
+  phase1: "keyrack-next",
+};
+
+async function compileOne(profile: string, genOnly: boolean) {
   const g = generated(profile);
   await Deno.mkdir(`${ROOT}src/generated`, { recursive: true });
   await writeIfChanged(`${ROOT}src/generated/build_info.ts`, g.buildInfo);
   await writeIfChanged(`${ROOT}src/generated/notices.ts`, g.notices);
-  if (Deno.args.includes("--gen-only")) Deno.exit(0);
+  if (genOnly) return;
   await Deno.mkdir(`${ROOT}dist`, { recursive: true });
-  const out = `${ROOT}dist/keyrack-next`;
+  const out = `${ROOT}dist/${OUT[profile]}`;
   const args = ["compile", "--quiet", ...PROFILES[profile].flags, "--output", out, `${ROOT}src/cli/main.ts`];
   console.log("deno " + args.join(" ").replaceAll(ROOT, ""));
   const r = await new Deno.Command("deno", { args, stdout: "inherit", stderr: "inherit" }).output();
   if (!r.success) Deno.exit(1);
   const size = (await Deno.stat(out)).size;
-  console.log(`dist/keyrack-next: ${(size / 1048576).toFixed(1)} MB (${size} bytes)`);
+  console.log(`dist/${OUT[profile]}: ${(size / 1048576).toFixed(1)} MB (${size} bytes)`);
+}
+
+if (import.meta.main) {
+  const i = Deno.args.indexOf("--profile");
+  const profiles = i >= 0 ? [Deno.args[i + 1]] : ["phase2-helper", "phase2-cli"];
+  for (const p of profiles) await compileOne(p, Deno.args.includes("--gen-only"));
 }

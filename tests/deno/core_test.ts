@@ -6,7 +6,9 @@ import * as fs from "../../src/core/fs.ts";
 import { dataHome, env, projectFile, schemaIs } from "../../src/core/compat.ts";
 import { Config, ConfigError } from "../../src/core/config.ts";
 import { dumps } from "../../src/core/pyjson.ts";
-import { build } from "../../tools/build_extension.ts";
+import { build, TARGETS } from "../../tools/build_extension.ts";
+
+const REPLAY_NAMES = TARGETS.find(([src]) => src === "src/extension/replay.ts")![2];
 import { generated } from "../../tools/compile.ts";
 
 allowTestRoots();
@@ -72,14 +74,25 @@ async function* srcFiles(dir: string): AsyncGenerator<string> {
   }
 }
 
-Deno.test("only src/core/fs.ts touches the file system; nothing spawns processes or opens sockets in Phase 1", async () => {
+// Phase 2: processes and sockets only where the plan puts them: the helper (server, feed pull, check, recovery-store
+// read), the CLI's helper client and the dry-run's recovery-store readiness probe. Everything else stays pure.
+const NET_OK = [
+  "/src/helper/server.ts",
+  "/src/helper/feedpull.ts",
+  "/src/helper/check.ts",
+  "/src/helper/recovery.ts",
+  "/src/cli/next.ts",
+  "/src/cli/dryrun.ts",
+];
+
+Deno.test("only src/core/fs.ts touches the file system; only the helper and its client spawn or connect", async () => {
   const FS =
     /Deno\.(readTextFile|readFile|writeTextFile|writeFile|open|create|mkdir|remove|rename|readDir|stat|lstat|chmod|realPath|makeTemp|copyFile|symlink|truncate)\b/;
   const NET = /Deno\.(Command|run|connect|listen|serve)\b|\bfetch\(|WebSocket/;
   for await (const f of srcFiles(`${ROOT}/src`)) {
     const text = await Deno.readTextFile(f);
     if (!f.endsWith("/src/core/fs.ts")) assert(!FS.test(text), `${f} uses the file system directly`);
-    assert(!NET.test(text), `${f} spawns or connects`);
+    if (!NET_OK.some((ok) => f.endsWith(ok))) assert(!NET.test(text), `${f} spawns or connects`);
   }
 });
 
@@ -104,7 +117,12 @@ Deno.test("generated files are up to date (extension/snapshot.js, src/generated/
     await build("src/extension/snapshot.ts", ["snapshotPage"]),
     "run deno task build",
   );
-  const g = generated("phase1");
+  assertEquals(
+    await Deno.readTextFile(`${ROOT}/extension/replay.js`),
+    await build("src/extension/replay.ts", REPLAY_NAMES, "KR6"),
+    "run deno task build",
+  );
+  const g = generated("phase2-cli"); // tools/compile.ts builds the helper first, then the CLI (whose info stays)
   assertEquals(await Deno.readTextFile(`${ROOT}/src/generated/build_info.ts`), g.buildInfo, "run deno task compile");
   assertEquals(await Deno.readTextFile(`${ROOT}/src/generated/notices.ts`), g.notices, "run deno task compile");
 });

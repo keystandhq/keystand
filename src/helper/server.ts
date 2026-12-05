@@ -1,0 +1,730 @@
+// keyrack-next's helper (docs/keyrack-v2-plan.md Phase 2): an HTTP server on 127.0.0.1:8798, next to the Python
+// helper on 8799, with the read side of the Python Handler (JobBox, /next /ack /result /health /recipes /profiles,
+// feed pull, recipe resolution, profile routing, check, canary and probe jobs) and the hardened drive surface:
+//
+//   - every extension call (/next /ack /result) carries the pairing token (X-Keyrack-Token) the human confirmed
+//     with `keyrack-next pair <code>`; every CLI call carries the per-install CLI token (~/.keyrack/next/cli.token,
+//     0600). Anything else that reaches 127.0.0.1 gets 401 (403 for web origins, foreign Host, no X-Keyrack).
+//   - drive commands (open/snapshot/look/click/fill/rows/info) run only inside a session bound to one site's
+//     domains (registry first); open is https-only and never a sensitive or sign-in host; fill values follow the
+//     recipe-lint fill rules; snapshots hide every input value except what Keyrack typed from a template in this
+//     session; there is no screenshot route (only the human-only /debug/screenshot, refused while a run is past
+//     its mint click). The extension re-checks open, fill and the tab's domain itself.
+//
+// Phase 2 never mints: there is no `get` job here (Phase 4 ports the stores). Nothing here writes profiles.json or
+// sites.json (the Python helper owns them during the transition); `check` writes validity to the ledger under the
+// same flock as the Python build.
+import * as fs from "../core/fs.ts";
+import { join } from "../core/path.ts";
+import { pyMatch, SITE_RE } from "../core/patterns.ts";
+import { listRecipes, type Places, resolveRecipe } from "../core/resolve.ts";
+import { recipeMinEngine } from "../core/feed.ts";
+import * as sites from "../core/siteprofiles.ts";
+import { Ledger } from "../core/ledger.ts";
+import { fillProblem, renderFill } from "../core/fillrules.ts";
+import { loginOnlyHost, sensitiveHost } from "../core/sensitive.ts";
+import { isV2 } from "../core/recipe/types.ts";
+import { v1ToV2, v2ToV1 } from "../core/recipe/convert.ts";
+import type { Registry } from "../core/recipe/lint_v2.ts";
+import type { Obj } from "../core/recipe/lint_v1.ts";
+import { NEXT_PORT } from "../permissions.ts";
+import { checkHostBaked, checkKey, type Verdict } from "./check.ts";
+import { readRecovery } from "./recovery.ts";
+import { pullFeed, type PullResult } from "./feedpull.ts";
+
+export const ENGINE_NEXT = 6; // the extension engine keyrack-next needs (native v2 replay, refs, pairing)
+export const SESSION_SECONDS = 30 * 60;
+export const PAIR_SECONDS = 10 * 60;
+const MAX_PENDING = 8;
+
+export interface HelperOpts {
+  home: string; // ~/.keyrack
+  places: Places;
+  registry: Registry | null;
+  repo: string | null;
+  port?: number; // 0 = any free port (tests)
+  pollSeconds?: number; // /next long-poll
+  ackSeconds?: number;
+  jobSeconds?: number; // how long a drive command waits for the extension
+  fetchFn?: typeof fetch; // check endpoints and feed (tests)
+  trusted?: Record<string, string>; // feed keys (tests)
+  feedEverySeconds?: number | null; // null = no background pulls (tests)
+  log?: (m: string) => void;
+}
+
+export interface Session {
+  id: string;
+  site: string;
+  domains: string[];
+  loginPatterns: string[];
+  label: string;
+  typed: string[]; // values Keyrack typed from a template in this session (snapshot showValues)
+  expires: number;
+}
+
+interface Job {
+  id: string;
+  cmd: string;
+  site?: string;
+  profile?: string | null;
+  minEngine: number;
+  args: Obj;
+}
+
+interface Pending {
+  hash: string;
+  profile: string;
+  at: number;
+  engine: number;
+  version: string;
+}
+
+const hex = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+export const randomHex = (n: number) => hex(crypto.getRandomValues(new Uint8Array(n)));
+export async function sha256(s: string): Promise<string> {
+  return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s))));
+}
+const json = (status: number, body?: unknown) =>
+  new Response(body === undefined ? null : JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+
+export const tokenPath = (home: string) => join(home, "next", "cli.token");
+const pairingsPath = (home: string) => join(home, "next", "pairings.json");
+
+/** The CLI token: created by the helper on first start (0600), read by the CLI. */
+export async function ensureCliToken(home: string): Promise<string> {
+  const p = tokenPath(home);
+  if (await fs.exists(p)) {
+    const t = (await fs.readText(p)).trim();
+    if (/^[0-9a-f]{64}$/.test(t)) return t;
+  }
+  await fs.mkdirp(join(home, "next"), 0o700);
+  const t = randomHex(32);
+  await fs.writeAtomic0600(p, t + "\n");
+  return t;
+}
+
+export class JobBox {
+  items: Job[] = [];
+  private waiters: (() => void)[] = [];
+  put(j: Job) {
+    this.items.push(j);
+    for (const w of this.waiters.splice(0)) w();
+  }
+  async get(profile: string, engine: number, timeoutMs: number): Promise<Job | null> {
+    const end = Date.now() + timeoutMs;
+    for (;;) {
+      const i = this.items.findIndex((j) => (!j.profile || j.profile === profile) && j.minEngine <= engine);
+      if (i >= 0) return this.items.splice(i, 1)[0];
+      const left = end - Date.now();
+      if (left <= 0) return null;
+      await new Promise<void>((res) => {
+        const t = setTimeout(() => {
+          this.waiters = this.waiters.filter((w) => w !== wake);
+          res();
+        }, left);
+        const wake = () => {
+          clearTimeout(t);
+          res();
+        };
+        this.waiters.push(wake);
+      });
+    }
+  }
+}
+
+export class Helper {
+  readonly jobs = new JobBox();
+  readonly workers = new Map<string, number>(); // profile -> last poll (ms)
+  readonly engines = new Map<string, number>();
+  readonly versions = new Map<string, string>();
+  readonly doing = new Map<string, { cmd: string; site: string | null; since: number }>();
+  readonly waiting = new Map<string, (b: Obj) => void>();
+  readonly unacked = new Map<string, [Job, number]>();
+  readonly sessions = new Map<string, Session>();
+  current: string | null = null; // the session drive commands use when none is named
+  pending = new Map<string, Pending>(); // pairing code -> request
+  paired: { hash: string; profile: string; at: string; engine: number; version: string }[] = [];
+  cliToken = "";
+  inflightMint = 0; // jobs at or past a mint click (none in Phase 2; the debug screenshot checks it)
+  lastFeed: PullResult | null = null;
+  server: Deno.HttpServer | null = null;
+  port = 0;
+  private timers: number[] = [];
+  readonly o: Required<Pick<HelperOpts, "pollSeconds" | "ackSeconds" | "jobSeconds">> & HelperOpts;
+
+  constructor(o: HelperOpts) {
+    this.o = { pollSeconds: 25, ackSeconds: 5, jobSeconds: 90, ...o };
+  }
+
+  log(m: string) {
+    (this.o.log ?? ((x: string) => console.error(x)))(`keyrack-next: ${m}`);
+  }
+
+  async start(): Promise<this> {
+    fs.allow(this.o.home);
+    this.cliToken = await ensureCliToken(this.o.home);
+    await this.loadPairings();
+    const port = this.o.port ?? NEXT_PORT;
+    await new Promise<void>((res) => {
+      this.server = Deno.serve({
+        hostname: "127.0.0.1",
+        port,
+        onListen: (a) => {
+          this.port = (a as Deno.NetAddr).port;
+          res();
+        },
+      }, (req) =>
+        this.handle(req).catch((e) => {
+          this.log(`error: ${(e as Error).message}`);
+          return json(500, { error: "internal error" });
+        }));
+    });
+    this.timers.push(setInterval(() => this.requeue(), 1000));
+    if (this.o.feedEverySeconds !== null) {
+      const pull = async () => {
+        this.lastFeed = await pullFeed(this.o.places.feedDir, { fetchFn: this.o.fetchFn, trusted: this.o.trusted });
+        if (!["current", "disabled"].includes(this.lastFeed.status)) {
+          this.log(`feed ${this.lastFeed.status}${this.lastFeed.error ? `: ${this.lastFeed.error}` : ""}`);
+        }
+      };
+      pull();
+      this.timers.push(setInterval(pull, (this.o.feedEverySeconds ?? 3600) * 1000));
+    }
+    return this;
+  }
+
+  async stop() {
+    for (const t of this.timers) clearInterval(t);
+    for (const [, w] of this.waiting) w({ error: "helper stopped" });
+    await this.server?.shutdown();
+  }
+
+  // ---------- pairing ----------
+  private async loadPairings() {
+    try {
+      const d = JSON.parse(await fs.readText(pairingsPath(this.o.home)));
+      this.paired = Array.isArray(d.paired) ? d.paired.filter((p: Obj) => /^[0-9a-f]{64}$/.test(p?.hash)) : [];
+    } catch {
+      this.paired = [];
+    }
+  }
+  private async savePairings() {
+    await fs.mkdirp(join(this.o.home, "next"), 0o700);
+    await fs.writeAtomic0600(
+      pairingsPath(this.o.home),
+      JSON.stringify({ schema: "keyrack.pairings/1", paired: this.paired }, null, 2) + "\n",
+    );
+  }
+  private prunePending() {
+    const now = Date.now();
+    for (const [c, p] of this.pending) if (now - p.at > PAIR_SECONDS * 1000) this.pending.delete(c);
+  }
+
+  // ---------- jobs ----------
+  connected(): string[] {
+    const now = Date.now();
+    return [...this.workers].filter(([p, t]) => now - t < 40000 || this.doing.has(p)).map(([p]) => p).sort();
+  }
+
+  private requeue() {
+    const now = Date.now();
+    for (const [id, [job, t]] of this.unacked) {
+      if (now - t > this.o.ackSeconds * 1000 && this.waiting.has(id)) {
+        this.unacked.delete(id);
+        this.jobs.put(job);
+        this.log(`job ${job.cmd} not acked, requeued`);
+      }
+    }
+  }
+
+  async dispatch(
+    cmd: string,
+    args: Obj,
+    o: { profile?: string | null; site?: string; minEngine?: number; seconds?: number } = {},
+  ) {
+    const id = randomHex(16);
+    const job: Job = {
+      id,
+      cmd,
+      site: o.site,
+      profile: o.profile ?? null,
+      minEngine: Math.max(ENGINE_NEXT, o.minEngine ?? 0),
+      args,
+    };
+    const done = new Promise<Obj>((res) => this.waiting.set(id, res));
+    this.jobs.put(job);
+    let timer = 0;
+    const timeout = new Promise<Obj>((res) => {
+      timer = setTimeout(
+        () =>
+          res({ error: "The extension didn't answer. Is Chrome open with Keyrack (engine 6) paired?", timeout: true }),
+        (o.seconds ?? this.o.jobSeconds) * 1000,
+      );
+    });
+    const r = await Promise.race([done, timeout]);
+    clearTimeout(timer);
+    this.waiting.delete(id);
+    this.unacked.delete(id);
+    const i = this.jobs.items.findIndex((j) => j.id === id);
+    if (i >= 0) this.jobs.items.splice(i, 1);
+    return r;
+  }
+
+  /** Which connected profile runs a site's job (the Python routing; sites.json/profiles.json read only). */
+  async route(want: string | null, site: string | null, account: string | null = null) {
+    const read = async (f: string) => {
+      try {
+        return JSON.parse(await fs.readText(join(this.o.home, f)));
+      } catch {
+        return {};
+      }
+    };
+    return sites.route(
+      sites.normalize(await read("sites.json")),
+      await read("profiles.json"),
+      want,
+      site,
+      account,
+      this.connected(),
+    );
+  }
+
+  // ---------- sessions ----------
+  async startSession(site: string, label?: string): Promise<Session | string> {
+    if (!pyMatch(SITE_RE, site)) return "bad site name";
+    const [recipe] = await resolveRecipe(site, { ...this.o.places, warn: () => {} });
+    const reg = this.o.registry?.sites?.[site]?.domains;
+    let domains: string[] = Array.isArray(reg) && reg.length
+      ? reg
+      : Array.isArray(recipe?.domains)
+      ? recipe!.domains
+      : [];
+    if (!domains.length && this.o.repo) {
+      try {
+        const b = JSON.parse(await fs.readText(join(this.o.repo, "briefs", `${site}.json`)));
+        domains = b?.domains?.value?.official ?? [];
+      } catch { /* no brief */ }
+    }
+    domains = domains.filter((d) => typeof d === "string" && !sensitiveHost(`https://${d}/`));
+    if (!domains.length) return `no known domains for ${site} (no registry entry, recipe or brief)`;
+    if (label !== undefined && fillProblem(label)) return `bad label: ${fillProblem(label)}`;
+    const today = new Date().toISOString().slice(0, 10).replaceAll("-", "");
+    const s: Session = {
+      id: randomHex(12),
+      site,
+      domains,
+      loginPatterns: Array.isArray(recipe?.loginPatterns) ? recipe!.loginPatterns : [],
+      label: label ?? `keyrack-${site}-${today}`,
+      typed: [],
+      expires: Date.now() + SESSION_SECONDS * 1000,
+    };
+    this.sessions.set(s.id, s);
+    this.current = s.id;
+    return s;
+  }
+
+  session(id: unknown): Session | null {
+    const sid = typeof id === "string" && id ? id : this.current;
+    const s = sid ? this.sessions.get(sid) : undefined;
+    if (!s) return null;
+    if (Date.now() > s.expires) {
+      this.sessions.delete(s.id);
+      if (this.current === s.id) this.current = null;
+      return null;
+    }
+    s.expires = Date.now() + SESSION_SECONDS * 1000; // sliding
+    return s;
+  }
+
+  // ---------- HTTP ----------
+  private caller(req: Request): "ok" | "forbidden" {
+    const host = req.headers.get("Host");
+    if (host !== `127.0.0.1:${this.port}` && host !== `localhost:${this.port}`) return "forbidden";
+    if (req.headers.get("X-Keyrack") !== "1") return "forbidden";
+    const origin = req.headers.get("Origin");
+    if (origin !== null && !origin.startsWith("chrome-extension://")) return "forbidden";
+    return "ok";
+  }
+  private async isExtension(req: Request): Promise<string | null> {
+    const t = req.headers.get("X-Keyrack-Token") ?? "";
+    if (!/^[0-9a-f]{64}$/.test(t)) return null;
+    const h = await sha256(t);
+    const p = this.paired.find((x) => x.hash === h);
+    return p ? p.profile : null;
+  }
+  private async isCli(req: Request): Promise<boolean> {
+    if (req.headers.get("Origin")) return false;
+    const t = req.headers.get("X-Keyrack-Token") ?? "";
+    return t.length === 64 && (await sha256(t)) === (await sha256(this.cliToken));
+  }
+
+  async handle(req: Request): Promise<Response> {
+    const url = new URL(req.url);
+    const path = url.pathname;
+    if (this.caller(req) === "forbidden") {
+      await req.body?.cancel();
+      return json(403, { error: "forbidden" });
+    }
+    const body = async (): Promise<Obj> => {
+      if (req.method !== "POST") return {};
+      const t = await req.text();
+      if (t.length > 1 << 20) throw new Error("too large");
+      try {
+        const v = t ? JSON.parse(t) : {};
+        return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+      } catch {
+        return {};
+      }
+    };
+    // ---- open to any caller that passed the checks above ----
+    if (path === "/health" && req.method === "GET") {
+      return json(200, { ok: true, helper: "keyrack-next", engine: ENGINE_NEXT, paired: this.paired.length });
+    }
+    if (path === "/pair/request" && req.method === "POST") {
+      const b = await body();
+      if (!(req.headers.get("Origin") ?? "").startsWith("chrome-extension://")) {
+        return json(403, { error: "the Keyrack extension only" });
+      }
+      if (
+        typeof b.code !== "string" || !/^\d{6}$/.test(b.code) || typeof b.token !== "string" ||
+        !/^[0-9a-f]{64}$/.test(b.token)
+      ) {
+        return json(400, { error: "bad pairing request" });
+      }
+      const hash = await sha256(b.token);
+      if (this.paired.some((p) => p.hash === hash)) return json(200, { paired: true });
+      this.prunePending();
+      const cur = this.pending.get(b.code);
+      if (cur && cur.hash !== hash) return json(409, { error: "code in use; the extension will make a new one" });
+      if (!cur && this.pending.size >= MAX_PENDING) return json(429, { error: "too many pairing requests; try later" });
+      if (!cur) {
+        const profile = typeof b.profile === "string" && b.profile.length <= 200 ? b.profile : "unknown";
+        this.pending.set(b.code, {
+          hash,
+          profile,
+          at: Date.now(),
+          engine: Number.isInteger(b.engine) ? b.engine : 0,
+          version: typeof b.version === "string" ? b.version.slice(0, 32) : "?",
+        });
+        this.log(`pairing requested by the extension in ${profile}: run \`keyrack-next pair <the code it shows>\``);
+      }
+      return json(200, { paired: false });
+    }
+    // ---- the paired extension ----
+    if (path === "/next" || path === "/ack" || path === "/result") {
+      const who = await this.isExtension(req);
+      if (!who) {
+        await req.body?.cancel();
+        return json(401, { error: "not paired: the extension shows a code; run `keyrack-next pair <code>`" });
+      }
+      if (path === "/next" && req.method === "GET") {
+        const prof = req.headers.get("X-Keyrack-Profile") || "unknown";
+        const eng = Number(req.headers.get("X-Keyrack-Engine") || 1) || 1;
+        this.workers.set(prof, Date.now());
+        this.engines.set(prof, eng);
+        this.versions.set(prof, (req.headers.get("X-Keyrack-Version") || "?").slice(0, 32));
+        this.doing.delete(prof);
+        const job = await this.jobs.get(prof, eng, this.o.pollSeconds * 1000);
+        if (!job) return new Response(null, { status: 204 });
+        this.doing.set(prof, { cmd: job.cmd, site: job.site ?? null, since: Date.now() });
+        this.unacked.set(job.id, [job, Date.now()]);
+        return json(200, job);
+      }
+      const b = await body();
+      if (path === "/ack") {
+        this.unacked.delete(String(b.id));
+        return json(200, { ok: true });
+      }
+      if (path === "/result") {
+        this.unacked.delete(String(b.id));
+        this.waiting.get(String(b.id))?.(b);
+        return json(200, { ok: true });
+      }
+      return json(405, { error: "method" });
+    }
+    // ---- everything else: the CLI (or the paired extension for recipe reads) ----
+    const cli = await this.isCli(req);
+    if (!cli) {
+      const ext = path.startsWith("/recipes") && req.method === "GET" ? await this.isExtension(req) : null;
+      if (!ext) {
+        await req.body?.cancel();
+        return json(401, { error: "unauthorized (keyrack-next CLI token or a paired extension required)" });
+      }
+    }
+    return await this.cliRoute(req, path, url, body);
+  }
+
+  private async cliRoute(req: Request, path: string, url: URL, body: () => Promise<Obj>): Promise<Response> {
+    const places = { ...this.o.places, warn: (m: string) => this.log(m) };
+    if (req.method === "GET") {
+      if (path === "/recipes") return json(200, await listRecipes(places));
+      const m = path.match(/^\/recipes\/([^/]+)$/);
+      if (m) {
+        const site = decodeURIComponent(m[1]);
+        const engine = Number(url.searchParams.get("engine") || ENGINE_NEXT);
+        const [r] = await resolveRecipe(site, places);
+        if (!r) return json(404, { error: "no recipe" });
+        if (isV2(r) && engine < ENGINE_NEXT) {
+          const v1 = v2ToV1(r);
+          return v1 ? json(200, v1) : json(409, { error: "this recipe needs Keyrack engine 6: update the extension" });
+        }
+        return json(200, r);
+      }
+      if (path === "/profiles") {
+        return json(
+          200,
+          this.connected().map((p) => ({
+            profile: p,
+            lastPoll: Math.round((Date.now() - (this.workers.get(p) ?? 0)) / 1000),
+            doing: this.doing.get(p) ?? null,
+            engine: this.engines.get(p) ?? null,
+            version: this.versions.get(p) ?? null,
+          })),
+        );
+      }
+      if (path === "/pair/list") {
+        this.prunePending();
+        return json(200, {
+          paired: this.paired.map(({ hash: _h, ...p }) => p),
+          pending: [...this.pending.values()].map((p) => ({
+            profile: p.profile,
+            engine: p.engine,
+            version: p.version,
+          })),
+        });
+      }
+      if (path === "/session") {
+        const s = this.session(url.searchParams.get("id"));
+        return s
+          ? json(200, this.sessionView(s))
+          : json(404, { error: "no session (keyrack-next session start <site>)" });
+      }
+      if (path === "/feed") return json(200, this.lastFeed ?? { status: "not pulled yet" });
+      return json(404, { error: "not found" });
+    }
+    const b = await body();
+    switch (path) {
+      case "/pair/confirm": {
+        this.prunePending();
+        const code = String(b.code ?? "");
+        const p = /^\d{6}$/.test(code) ? this.pending.get(code) : undefined;
+        if (!p) {
+          return json(404, { error: "no pairing request with that code (expired? the extension shows a new one)" });
+        }
+        this.pending.delete(code);
+        this.paired = this.paired.filter((x) => x.profile !== p.profile || p.profile === "unknown");
+        this.paired.push({
+          hash: p.hash,
+          profile: p.profile,
+          at: new Date().toISOString(),
+          engine: p.engine,
+          version: p.version,
+        });
+        await this.savePairings();
+        return json(200, { ok: true, profile: p.profile, engine: p.engine, version: p.version });
+      }
+      case "/pair/revoke": {
+        const before = this.paired.length;
+        this.paired = b.all === true ? [] : this.paired.filter((x) => x.profile !== b.profile);
+        await this.savePairings();
+        return json(200, { ok: true, removed: before - this.paired.length });
+      }
+      case "/feed/pull": {
+        this.lastFeed = await pullFeed(this.o.places.feedDir, { fetchFn: this.o.fetchFn, trusted: this.o.trusted });
+        return json(200, this.lastFeed);
+      }
+      case "/session/start": {
+        const s = await this.startSession(String(b.site ?? ""), typeof b.label === "string" ? b.label : undefined);
+        return typeof s === "string" ? json(400, { error: s }) : json(200, this.sessionView(s));
+      }
+      case "/session/end": {
+        const s = this.session(b.session);
+        if (s) this.sessions.delete(s.id);
+        if (s && this.current === s.id) this.current = null;
+        return json(200, { ok: true, ended: s ? s.id : null });
+      }
+      case "/check":
+        return json(200, {
+          schema: "keyrack.check/1",
+          checks: await this.check(typeof b.id === "string" ? b.id : null),
+        });
+      case "/request":
+        return await this.request(b);
+      case "/debug/screenshot": {
+        if (b.confirm !== "human") {
+          return json(400, { error: "human-only: run `keyrack-next debug screenshot` in a terminal" });
+        }
+        if (this.inflightMint > 0) {
+          return json(409, { error: "a key is being made right now: no screenshots until the run ends" });
+        }
+        const target = await this.route(typeof b.profile === "string" ? b.profile : null, null);
+        if (target.error) return json(409, { error: target.error, kind: target.kind });
+        const r = await this.dispatch("debug-screenshot", {}, { profile: target.target, seconds: 30 });
+        return r.error ? json(502, { error: r.error }) : json(200, r.data ?? {});
+      }
+    }
+    const dm = path.match(/^\/drive\/(open|snapshot|look|click|fill|rows|info)$/);
+    if (dm) return await this.drive(dm[1], b);
+    return json(404, { error: "not found" });
+  }
+
+  private sessionView(s: Session) {
+    return {
+      session: s.id,
+      site: s.site,
+      domains: s.domains,
+      label: s.label,
+      expiresIn: Math.round((s.expires - Date.now()) / 1000),
+    };
+  }
+
+  // ---------- drive (session-bound) ----------
+  private async drive(cmd: string, b: Obj): Promise<Response> {
+    const want = typeof b.profile === "string" ? b.profile : null;
+    if (cmd === "info") {
+      const rt = await this.route(want, null);
+      if (rt.error) return json(409, { error: rt.error, kind: rt.kind, profiles: rt.candidates });
+      if (!rt.target) return json(409, { error: "no paired Keyrack extension is connected" });
+      const r = await this.dispatch("info", {}, { profile: rt.target, seconds: 20 });
+      return r.error ? json(502, { error: r.error }) : json(200, r.data ?? {});
+    }
+    const s = this.session(b.session);
+    if (!s) return json(409, { error: "no drive session: run `keyrack-next session start <site>` first" });
+    const args: Obj = { session: { site: s.site, domains: s.domains, loginPatterns: s.loginPatterns } };
+    if (cmd === "open") {
+      const u = String(b.url ?? "");
+      let why: string | null = null;
+      try {
+        const p = new URL(u);
+        if (p.protocol !== "https:") why = "https only";
+        else if (p.username || p.password || p.port) why = "no user info or port in the URL";
+        else if (loginOnlyHost(u)) why = `${p.hostname} is a sign-in page: only the human goes there`;
+        else if (sensitiveHost(u)) why = `${p.hostname} is a sensitive site (mail, calendar, banking, passwords)`;
+        else if (!s.domains.some((d) => p.hostname === d || p.hostname.endsWith("." + d))) {
+          why = `${p.hostname} is not one of ${s.site}'s domains (${s.domains.join(", ")})`;
+        }
+      } catch {
+        why = "not a URL";
+      }
+      if (why) return json(403, { error: `open refused: ${why}` });
+      args.url = u;
+    }
+    if (cmd === "click" || cmd === "fill") {
+      if (typeof b.ref !== "string" || !/^e\d{1,5}$/.test(b.ref)) return json(400, { error: "ref must look like e12" });
+      args.ref = b.ref;
+      if (typeof b.epoch === "string" && /^[a-z0-9]{1,40}$/.test(b.epoch)) args.epoch = b.epoch;
+    }
+    if (cmd === "fill") {
+      const why = fillProblem(b.value);
+      if (why) return json(403, { error: `fill refused: ${why}` });
+      args.raw = b.value;
+      args.label = s.label;
+    }
+    if (cmd === "snapshot") args.showValues = [...s.typed];
+    const rt = await this.route(want, s.site);
+    if (rt.error) return json(409, { error: rt.error, kind: rt.kind, profiles: rt.candidates });
+    if (!rt.target) return json(409, { error: "no paired Keyrack extension is connected" });
+    const r = await this.dispatch(cmd, args, { profile: rt.target, site: s.site, seconds: cmd === "open" ? 60 : 30 });
+    if (r.error) return json(r.timeout ? 504 : 502, { error: r.error, kind: r.errorInfo?.kind ?? null });
+    if (cmd === "fill" && r.data?.status === "ok") {
+      const typed = renderFill(String(b.value), s.label);
+      if (!s.typed.includes(typed)) s.typed = [...s.typed, typed].slice(-16);
+      delete r.data.typed;
+    }
+    return json(200, r.data ?? {});
+  }
+
+  // ---------- canary / probe ----------
+  private async request(b: Obj): Promise<Response> {
+    const cmd = b.cmd, site = String(b.site ?? "");
+    if (cmd !== "canary" && cmd !== "probe") {
+      return json(400, { error: "keyrack-next runs canary and probe jobs (no minting in Phase 2)" });
+    }
+    if (!pyMatch(SITE_RE, site)) return json(400, { error: "bad site name" });
+    let [recipe, meta] = await resolveRecipe(site, { ...this.o.places, warn: (m) => this.log(m) });
+    if (!recipe) return json(404, { error: `no recipe for ${site}` });
+    if (b.format === "v2" && !isV2(recipe)) recipe = v1ToV2(recipe);
+    const rt = await this.route(typeof b.profile === "string" ? b.profile : null, cmd === "probe" ? null : site);
+    if (rt.error) return json(409, { error: rt.error, kind: rt.kind, profiles: rt.candidates });
+    if (!rt.target && this.connected().length === 0) {
+      return json(409, { error: "no paired Keyrack extension is connected" });
+    }
+    const need = isV2(recipe) ? ENGINE_NEXT : recipeMinEngine(recipe);
+    const r = await this.dispatch(cmd, { site, recipe, recipeMeta: meta, timeout: 30000 }, {
+      profile: rt.target,
+      site,
+      minEngine: need,
+      seconds: cmd === "probe" ? 90 : 240,
+    });
+    if (r.error) return json(r.timeout ? 504 : 502, { error: r.error, errorInfo: r.errorInfo ?? null });
+    return json(200, { ok: true, data: r.data ?? null, recipeMeta: meta, format: isV2(recipe) ? "v2" : "v1" });
+  }
+
+  // ---------- check ----------
+  async check(only: string | null): Promise<Obj[]> {
+    const lg = new Ledger(join(this.o.home, "ledger.json"));
+    const entries = await lg.load();
+    const out: Obj[] = [];
+    const verdicts = new Map<string, [Verdict, string | null]>();
+    for (const e of entries) {
+      if (only && !String(e.id ?? "").startsWith(only)) continue;
+      if (!["active", "invalid"].includes(e.status)) continue;
+      const site = String(e.site ?? "");
+      const [recipe] = pyMatch(SITE_RE, site)
+        ? await resolveRecipe(site, { ...this.o.places, warn: () => {} })
+        : [null];
+      let ok: Verdict = null, why: string | null = null;
+      if (e.apiMinted === "cloudflare") why = "Cloudflare API tokens are checked by `keyrack check` (Phase 4 ports it)";
+      else if (!recipe?.check) why = "the recipe has no check endpoint";
+      else {
+        const [key, err] = await readRecovery(e);
+        if (key === null) why = err;
+        else if (checkHostBaked(recipe.check.url)) {
+          ok = await checkKey(recipe, key, this.o.fetchFn);
+        } else {
+          const rt = await this.route(null, site);
+          const r = rt.target || this.connected().length
+            ? await this.dispatch("check", { recipe, key }, { profile: rt.target, site, seconds: 30 })
+            : { error: "no paired extension to run this check" };
+          ok = r.error ? null : r.data?.valid ?? null;
+          if (r.error) why = String(r.error);
+        }
+        if (ok === null && !why) why = "the check endpoint didn't give a clear answer";
+      }
+      verdicts.set(e.id, [ok, why]);
+    }
+    const at = new Date().toISOString().replace(/\.\d{3}Z$/, "+00:00");
+    if (verdicts.size) {
+      await lg.edit((es) => {
+        for (const x of es) {
+          const v = verdicts.get(x.id);
+          if (!v) continue;
+          x.validity = v[0] === true ? "valid" : v[0] === false ? "invalid" : "unknown";
+          x.checkedAt = at;
+          if (v[0] === false) x.status = "invalid";
+          else if (v[0] === true && x.status === "invalid") x.status = "active";
+        }
+      });
+    }
+    for (const e of entries) {
+      const v = verdicts.get(e.id);
+      if (!v) continue;
+      out.push({
+        key_id: e.id,
+        site: e.site,
+        validity: v[0] === true ? "valid" : v[0] === false ? "invalid" : "unknown",
+        checkedAt: at,
+        validUntil: e.validUntil ?? null,
+        ...(v[1] ? { why: v[1] } : {}),
+      });
+    }
+    return out;
+  }
+}
+
+export async function startHelper(o: HelperOpts): Promise<Helper> {
+  return await new Helper(o).start();
+}

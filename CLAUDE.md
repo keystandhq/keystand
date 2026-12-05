@@ -73,6 +73,7 @@ recipes/ ──CI: lint → bundle → sign (Ed25519)──▶ indraneelk.github
   - `popup.*`: the toolbar UI (Learn, Get key, Share, Report broken, Request a site, Retry with updated recipe, Finish by hand paste box, "Use session cookies for login checks").
   - `feed.js`: feed URL, pinned `TRUSTED_KEYS`, WebCrypto verify, refresh, bundled snapshot, official-recipe pick. Loaded with `importScripts`; Node-testable.
   - `scrub.js`: the share scrubber and prefilled issue links (popup). Same rules and fixtures as `scrub_recipe()` in `keyrack`.
+  - `replay.js` (generated from `src/extension/replay.ts`, global `KR6`): ENGINE 6 v2 replay (`v2Locate` in the isolated world + v1 `doStep` on a one-time mark), ref targeting, the key overlay for the human-only debug screenshot, and the drive-surface checks (`driveOpenProblem`, `tabState`, `fillProblem`, `sensitiveHost`).
   - `probe.js`: pure decisions for the profile scan (`classifyProbe`, `matchesLogin`, `sensitiveHost`); `background.js` does the tab/cookie work in `probeSite`. Engine 5.
   - `recipes.json(.sig)` (optional, not committed yet): a verified feed snapshot for releases (`keyrack recipe pull --snapshot extension/`). Missing is fine.
 - `kgstores/` (stdlib only, Python 3.9+): `base.py` (Secret, identifier allowlists, Store base), `runner.py` (the only subprocess path), `config.py`, `ledger.py`, `labels.py` (key names, picking by label/id), `flow.py` (get/revoke/sync), `project.py` (`keyrack init` scan + plan), `registry.py` (the fixed list) and one module per store. See "Stores" below. Stores (where keys live; see "Stores, where, rotate"): `stores.py` (detection table engine, certainty matching), `where.py` (`keyrack where`), `scan.py` (the local scanner), `fingerprint.py` (HMAC fingerprints, salt in the Keychain), `rotate.py` (the rotation state machine).
@@ -154,7 +155,7 @@ Helper-started jobs (`get`, `canary`, `revoke`) carry the resolved recipe and `r
 
 ### ENGINE
 
-- An integer in both `keyrack` and `extension/background.js`, now **4**. 2: domain guard, `revoke.menuItem`/`confirmButton`, `check.method`/`body`. 3: `readKey.from: "response"`, label lists/`textRe`, `pick`, `expect`, `select`, `{date+N}`. 4: `revoke.rowButtonSelector`, `revoke.rowText`, and revoke jobs that find the row by masked display or rowText (no site key ID). `loginCookie`, `reauthPatterns` and `expiry` are ignored by older engines without harm, so they aren't gated. Bump both when the engine learns a new action or field that an older engine would get wrong, and add a row to `ENGINE_FEATURES` in `keyrack`.
+- An integer in both `keyrack` and `extension/background.js`: the extension is at **6**, the Python script at 5 (it never sends anything engine 6 adds). 5: the `probe` job. 6: recipe format v2 replayed natively (`extension/replay.js`), snapshot refs, and the paired keyrack-next helper on 8798 (see "Keyrack v2" below). 2: domain guard, `revoke.menuItem`/`confirmButton`, `check.method`/`body`. 3: `readKey.from: "response"`, label lists/`textRe`, `pick`, `expect`, `select`, `{date+N}`. 4: `revoke.rowButtonSelector`, `revoke.rowText`, and revoke jobs that find the row by masked display or rowText (no site key ID). `loginCookie`, `reauthPatterns` and `expiry` are ignored by older engines without harm, so they aren't gated. Bump both when the engine learns a new action or field that an older engine would get wrong, and add a row to `ENGINE_FEATURES` in `keyrack`.
 - The bundler stamps each recipe's `minEngine`. The extension sends `X-Keyrack-Engine` on `/next`; the helper refuses (409, "update the Keyrack extension") jobs needing a newer engine, and `JobBox` filters by engine on top of the profile routing.
 
 ### The feed
@@ -471,6 +472,16 @@ Plan: `docs/keyrack-v2-plan.md` (phases, permissions, recipe v2, MCP, trust pipe
   (`dist/keyrack-next`, permissions from `src/permissions.ts`), `deno task check|lint|fmt`.
 - Only `src/core/fs.ts` may touch the disk (test-enforced); baked permissions can't name `~/.keyrack` (Deno
   doesn't expand `~`/`$HOME`), see plan §0. Intentional Python/TS differences: `tests/deno/DIFFERENCES.md`.
+- Phase 2 (done 2026-12-05): `keyrack-next serve` on **127.0.0.1:8798** next to the Python helper on 8799
+  (`src/helper/`: JobBox, `/next /ack /result /health /recipes /profiles`, feed pull, routing, `check`, canary/probe
+  jobs; **no minting**); pairing (`keyrack-next pair <code>`; tokens in `~/.keyrack/next/`); session-bound drive
+  (`session start <site>`, `open/snapshot/look/click/fill/rows/info`, no agent screenshot, `debug screenshot` is
+  human-only); `get --dry-run` (= Python's report, `tests/deno/dryrun_test.ts`); `recipe test <site> [--v2]`; site
+  briefs (`briefs/*.json`, `schema/brief.v1.schema.json`, `brief lint|show`, `info <site>`; registry `docs` hosts).
+  Extension ENGINE 6 polls both helpers; 8798 jobs reach only `handleNextJob`. Two binaries: `dist/keyrack-next`
+  (CLI, net only 8798) and `dist/keyrack-next-helper` (serve; start in `$HOME`). Dev: `deno task serve`.
+  Node tests: `tests/replay.test.js` (v2 engine vs v1 on the recordings + a mock dashboard per recipe),
+  `tests/background.test.js` (the 8798 drive surface in a sandbox). Storage plan: §8.2 of the plan.
 - After changing `src/extension/*.ts` run `deno task build`; after `THIRD_PARTY_NOTICES` or `src/permissions.ts`,
   `deno task compile`. After changing a v1 recipe, `deno run -A src/cli/main.ts recipe convert`.
 

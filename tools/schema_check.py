@@ -19,4 +19,17 @@ for f in files:
         print(f"{f.name}: {'/'.join(map(str, e.absolute_path)) or '(top)'}: {e.message[:160]}")
     bad += bool(errs)
 print(f"schema: {len(files) - bad}/{len(files)} recipes valid")
-sys.exit(1 if bad else 0)
+# site briefs (keyrack.brief/1) against schema/brief.v1.schema.json (`keyrack-next brief lint` is authoritative)
+bschema = json.loads((ROOT / "schema" / "brief.v1.schema.json").read_text())
+jsonschema.Draft202012Validator.check_schema(bschema)
+bv = jsonschema.Draft202012Validator(bschema)
+briefs = [] if sys.argv[1:] else sorted((ROOT / "briefs").glob("*.json"))
+bbad = 0
+for f in briefs:
+    errs = list(bv.iter_errors(json.loads(f.read_text())))
+    for e in errs:
+        print(f"briefs/{f.name}: {'/'.join(map(str, e.absolute_path)) or '(top)'}: {e.message[:160]}")
+    bbad += bool(errs)
+if briefs:
+    print(f"schema: {len(briefs) - bbad}/{len(briefs)} briefs valid")
+sys.exit(1 if bad or bbad else 0)

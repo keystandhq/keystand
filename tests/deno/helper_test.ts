@@ -1,0 +1,531 @@
+// keyrack-next's helper (src/helper/server.ts) on a random port, with a scripted fake extension: pairing, the
+// 401 wall, the session-bound drive surface (Phase 2 hardening 1-6), jobs and engine gating, check, feed pull.
+// Temp HOME only; nothing here talks to 8798 or 8799; fake `security` (tests/fakes/fakecli.py) on PATH.
+import { assert, assertEquals } from "./_assert.ts";
+import { allowTestRoots, fakeTools, ROOT } from "./_helpers.ts";
+import { sha256, startHelper } from "../../src/helper/server.ts";
+import { pullFeed } from "../../src/helper/feedpull.ts";
+import { CHECK_HOSTS } from "../../src/permissions.ts";
+import { canonical, recipeHash } from "../../src/core/pyjson.ts";
+import { fillProblem } from "../../src/core/fillrules.ts";
+import { sensitiveHost } from "../../src/core/sensitive.ts";
+
+allowTestRoots();
+const REG = JSON.parse(await Deno.readTextFile(`${ROOT}/sites/registry.json`));
+
+async function boot(extra: Record<string, unknown> = {}) {
+  const home = await Deno.makeTempDir({ prefix: "keyrack-deno-helper-" });
+  allowTestRoots(home);
+  await Deno.mkdir(`${home}/.keyrack`, { recursive: true });
+  const kr = `${home}/.keyrack`;
+  const h = await startHelper({
+    home: kr,
+    places: { userRecipes: `${kr}/recipes`, devRecipes: `${ROOT}/recipes`, feedDir: `${kr}/feed`, bundled: null },
+    registry: REG,
+    repo: ROOT,
+    port: 0,
+    pollSeconds: 1,
+    ackSeconds: 1,
+    jobSeconds: 5,
+    feedEverySeconds: null,
+    log: () => {},
+    ...extra,
+  });
+  const cli = (await Deno.readTextFile(`${kr}/next/cli.token`)).trim();
+  const base = `http://127.0.0.1:${h.port}`;
+  const call = async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) => {
+    const r = await fetch(base + path, {
+      method,
+      headers: { "X-Keyrack": "1", "Content-Type": "application/json", ...headers },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const t = await r.text();
+    return { status: r.status, body: t ? JSON.parse(t) : null };
+  };
+  const asCli = (m: string, p: string, b?: unknown) => call(m, p, b, { "X-Keyrack-Token": cli });
+  return { h, home, kr, cli, call, asCli, base };
+}
+
+const EXT = { Origin: "chrome-extension://fakeextensionid" };
+
+/** A paired fake extension: answers each job with answer(job) (or records it). */
+async function pairFake(
+  t: Awaited<ReturnType<typeof boot>>,
+  answer: (job: any) => any,
+  engine = 6,
+  profile = "me@example.com",
+) {
+  const token = "ab".repeat(32);
+  const code = String(100000 + Math.floor(Math.random() * 899999));
+  let r = await t.call("POST", "/pair/request", { code, token, profile, engine, version: "0.2.0" }, EXT);
+  assertEquals(r.body, { paired: false });
+  r = await t.asCli("POST", "/pair/confirm", { code });
+  assertEquals(r.status, 200);
+  assertEquals(r.body.profile, profile);
+  const jobs: any[] = [];
+  let stop = false;
+  const loop = (async () => {
+    while (!stop) {
+      const n = await fetch(`${t.base}/next`, {
+        headers: {
+          "X-Keyrack": "1",
+          "X-Keyrack-Token": token,
+          "X-Keyrack-Profile": profile,
+          "X-Keyrack-Engine": String(engine),
+          ...EXT,
+        },
+      });
+      if (n.status !== 200) {
+        await n.body?.cancel();
+        continue;
+      }
+      const job = await n.json();
+      jobs.push(job);
+      const hdr = { "X-Keyrack": "1", "X-Keyrack-Token": token, "Content-Type": "application/json", ...EXT };
+      await (await fetch(`${t.base}/ack`, { method: "POST", headers: hdr, body: JSON.stringify({ id: job.id }) })).body
+        ?.cancel();
+      let res: any;
+      try {
+        res = await answer(job);
+      } catch (e) {
+        res = { error: String((e as Error).message) };
+      }
+      await (await fetch(`${t.base}/result`, {
+        method: "POST",
+        headers: hdr,
+        body: JSON.stringify({ id: job.id, ...res }),
+      })).body?.cancel();
+    }
+  })();
+  return {
+    token,
+    jobs,
+    stop: async () => {
+      stop = true;
+      await loop;
+    },
+  };
+}
+
+Deno.test("helper: callers - foreign Host, web origins and missing X-Keyrack are 403; no token is 401", async () => {
+  const t = await boot();
+  try {
+    assertEquals((await t.call("GET", "/health")).body.helper, "keyrack-next");
+    const r403 = await fetch(`${t.base}/health`);
+    assertEquals(r403.status, 403);
+    await r403.body?.cancel();
+    assertEquals((await t.call("GET", "/health", undefined, { Origin: "https://evil.example" })).status, 403);
+    const evil = await t.h.handle(
+      new Request(`http://evil.example:${t.h.port}/health`, {
+        headers: { "X-Keyrack": "1", Host: `evil.example:${t.h.port}` },
+      }),
+    );
+    assertEquals(evil.status, 403);
+    for (
+      const [m, p] of [
+        ["GET", "/next"],
+        ["POST", "/ack"],
+        ["POST", "/result"],
+        ["GET", "/recipes"],
+        ["GET", "/profiles"],
+        ["POST", "/drive/open"],
+        ["POST", "/drive/snapshot"],
+        ["POST", "/drive/click"],
+        ["POST", "/drive/fill"],
+        ["POST", "/drive/info"],
+        ["POST", "/session/start"],
+        ["POST", "/check"],
+        ["POST", "/request"],
+        ["POST", "/pair/confirm"],
+        ["POST", "/debug/screenshot"],
+      ]
+    ) {
+      assertEquals((await t.call(m, p, m === "POST" ? {} : undefined)).status, 401, `${m} ${p} without a token`);
+      assertEquals(
+        (await t.call(m, p, m === "POST" ? {} : undefined, { "X-Keyrack-Token": "cd".repeat(32) })).status,
+        401,
+        `${m} ${p} wrong token`,
+      );
+    }
+    // the CLI token from a page context (an Origin) doesn't count
+    assertEquals((await t.call("GET", "/recipes", undefined, { "X-Keyrack-Token": t.cli, ...EXT })).status, 401);
+    // the token file is 0600, in ~/.keyrack/next
+    assertEquals((await Deno.stat(`${t.kr}/next/cli.token`)).mode! & 0o777, 0o600);
+  } finally {
+    await t.h.stop();
+  }
+});
+
+Deno.test("helper: pairing - a code, confirmed by the CLI, makes the token valid; only its hash is stored", async () => {
+  const t = await boot();
+  try {
+    const token = "ef".repeat(32);
+    assertEquals(
+      (await t.call("POST", "/pair/request", { code: "123456", token }, {})).status,
+      403,
+      "extension origin only",
+    );
+    assertEquals((await t.call("POST", "/pair/request", { code: "12345", token }, EXT)).status, 400);
+    assertEquals(
+      (await t.call("POST", "/pair/request", { code: "123456", token, profile: "me@example.com" }, EXT)).body,
+      { paired: false },
+    );
+    assertEquals(
+      (await t.call("POST", "/pair/request", { code: "123456", token: "01".repeat(32) }, EXT)).status,
+      409,
+      "code taken",
+    );
+    const nx = await fetch(`${t.base}/next`, { headers: { "X-Keyrack": "1", "X-Keyrack-Token": token, ...EXT } });
+    assertEquals(nx.status, 401, "not paired yet");
+    await nx.body?.cancel();
+    assertEquals((await t.asCli("POST", "/pair/confirm", { code: "654321" })).status, 404);
+    const ok = await t.asCli("POST", "/pair/confirm", { code: "123456" });
+    assertEquals([ok.status, ok.body.profile], [200, "me@example.com"]);
+    assertEquals((await t.asCli("POST", "/pair/confirm", { code: "123456" })).status, 404, "single use");
+    assertEquals((await t.call("POST", "/pair/request", { code: "999999", token }, EXT)).body, { paired: true });
+    const n2 = await fetch(`${t.base}/next`, {
+      headers: { "X-Keyrack": "1", "X-Keyrack-Token": token, "X-Keyrack-Engine": "6", ...EXT },
+    });
+    assertEquals(n2.status, 204, "paired: long-poll answers");
+    await n2.body?.cancel();
+    const saved = await Deno.readTextFile(`${t.kr}/next/pairings.json`);
+    assert(!saved.includes(token) && saved.includes(await sha256(token)), "only the hash is stored");
+    assertEquals((await Deno.stat(`${t.kr}/next/pairings.json`)).mode! & 0o777, 0o600);
+    // pending requests are capped (a local process can't flood codes to collide with the real one)
+    for (let i = 0; i < 8; i++) {
+      await t.call(
+        "POST",
+        "/pair/request",
+        { code: String(200000 + i), token: String(i).padStart(2, "0").repeat(32) },
+        EXT,
+      );
+    }
+    assertEquals((await t.call("POST", "/pair/request", { code: "300000", token: "77".repeat(32) }, EXT)).status, 429);
+    // revoke
+    assertEquals((await t.asCli("POST", "/pair/revoke", { profile: "me@example.com" })).body.removed, 1);
+    const n3 = await fetch(`${t.base}/next`, { headers: { "X-Keyrack": "1", "X-Keyrack-Token": token, ...EXT } });
+    assertEquals(n3.status, 401);
+    await n3.body?.cancel();
+  } finally {
+    await t.h.stop();
+  }
+});
+
+Deno.test("helper: drive - session-bound open (https, no sensitive or sign-in hosts, on the site's domains)", async () => {
+  const t = await boot();
+  const fake = await pairFake(t, (job) => ({ data: { status: "ok", url: job.args.url ?? null } }));
+  try {
+    assertEquals(
+      (await t.asCli("POST", "/drive/open", { url: "https://platform.openai.com/" })).status,
+      409,
+      "no session",
+    );
+    const s = await t.asCli("POST", "/session/start", { site: "openai" });
+    assertEquals(s.status, 200);
+    assertEquals(s.body.domains, ["openai.com"], "registry first");
+    for (
+      const url of [
+        "http://platform.openai.com/api-keys",
+        "https://mail.google.com/",
+        "https://accounts.google.com/",
+        "https://evil.example.net/",
+        "https://www.paypal.com/",
+        "https://u:p" + "@platform.openai.com/",
+        "not a url",
+      ]
+    ) {
+      const r = await t.asCli("POST", "/drive/open", { url });
+      assertEquals(r.status, 403, url);
+      assert(String(r.body.error).startsWith("open refused"), url);
+    }
+    assertEquals(fake.jobs.length, 0, "refused before any job");
+    const ok = await t.asCli("POST", "/drive/open", { url: "https://platform.openai.com/api-keys" });
+    assertEquals(ok.status, 200);
+    assertEquals(fake.jobs[0].cmd, "open");
+    assertEquals([fake.jobs[0].args.session.site, fake.jobs[0].args.session.domains], ["openai", ["openai.com"]]);
+    assert(Array.isArray(fake.jobs[0].args.session.loginPatterns));
+    assertEquals(fake.jobs[0].minEngine, 6);
+    // a session for a sensitive or unknown site can't be made
+    assertEquals((await t.asCli("POST", "/session/start", { site: "nosuchsite" })).status, 400);
+    assertEquals((await t.asCli("POST", "/session/start", { site: "../etc" })).status, 400);
+  } finally {
+    await fake.stop();
+    await t.h.stop();
+  }
+});
+
+Deno.test("helper: drive - fill follows the lint fill rules; snapshot shows only what Keyrack typed; info is minimal", async () => {
+  const t = await boot();
+  const fake = await pairFake(t, (job) => {
+    if (job.cmd === "info") return { data: { profile: "me@example.com", version: "0.2.0", engine: 6 } };
+    if (job.cmd === "snapshot") {
+      return { data: { status: "ok", text: '- textbox "Name" [ref=e2]', epoch: "x1", refs: {} } };
+    }
+    return { data: { status: "ok", url: "https://platform.openai.com/api-keys" } };
+  });
+  try {
+    await t.asCli("POST", "/session/start", { site: "openai", label: "ci-agent" });
+    for (
+      const value of [
+        "attacker@example.net",
+        "https://evil.example.net/hook",
+        "evil.com",
+        "www.evil.io",
+        "sk-" + "fake0".repeat(6),
+        "{password}",
+        "12345678901",
+        "x".repeat(65),
+      ]
+    ) {
+      const r = await t.asCli("POST", "/drive/fill", { ref: "e2", value });
+      assertEquals(r.status, 403, value);
+      assert(String(r.body.error).startsWith("fill refused"), value);
+    }
+    assertEquals((await t.asCli("POST", "/drive/fill", { ref: "../e2", value: "x" })).status, 400, "ref shape");
+    assertEquals(fake.jobs.length, 0, "nothing reached the extension");
+    assertEquals((await t.asCli("POST", "/drive/fill", { ref: "e2", value: "{label}-{date}" })).status, 200);
+    const fj = fake.jobs.at(-1);
+    assertEquals(
+      [fj.cmd, fj.args.raw, fj.args.label],
+      ["fill", "{label}-{date}", "ci-agent"],
+      "the extension re-checks the raw template",
+    );
+    await t.asCli("POST", "/drive/fill", { ref: "e3", value: "plain words" });
+    assertEquals((await t.asCli("POST", "/drive/snapshot", {})).status, 200);
+    const sj = fake.jobs.at(-1);
+    const today = new Date().toISOString().slice(0, 10);
+    assertEquals(sj.args.showValues, [`ci-agent-${today}`, "plain words"], "only values Keyrack typed in this session");
+    const info = await t.asCli("POST", "/drive/info", {});
+    assertEquals(Object.keys(info.body).sort(), ["engine", "profile", "version"]);
+    assertEquals(fake.jobs.at(-1).args, {}, "info sends nothing about tabs either way");
+  } finally {
+    await fake.stop();
+    await t.h.stop();
+  }
+});
+
+Deno.test("helper: no screenshot route for agents; the human-only debug path refuses during a mint", async () => {
+  const t = await boot();
+  const fake = await pairFake(t, () => ({ data: { png: "data:image/png;base64,AAAA", masked: 2 } }));
+  try {
+    for (const p of ["/screenshot", "/drive/screenshot", "/drive/capture"]) {
+      assertEquals((await t.asCli("POST", p, {})).status, 404, p);
+    }
+    const src = await Deno.readTextFile(`${ROOT}/src/helper/server.ts`);
+    assert(!/\/drive\/(?:[a-z|]*\|)?screenshot/.test(src), "no drive screenshot route in the source");
+    assertEquals((await t.asCli("POST", "/debug/screenshot", {})).status, 400, "needs the human confirmation flag");
+    t.h.inflightMint = 1;
+    assertEquals((await t.asCli("POST", "/debug/screenshot", { confirm: "human" })).status, 409);
+    t.h.inflightMint = 0;
+    const ok = await t.asCli("POST", "/debug/screenshot", { confirm: "human" });
+    assertEquals([ok.status, ok.body.masked], [200, 2]);
+    assertEquals(fake.jobs.at(-1).cmd, "debug-screenshot");
+  } finally {
+    await fake.stop();
+    await t.h.stop();
+  }
+});
+
+Deno.test("helper: jobs - engine gating, ack/requeue, v2 canary carries the v2 recipe, v2 recipes to an engine-5 reader", async () => {
+  const t = await boot();
+  try {
+    // an engine 5 worker never gets a job (keyrack-next jobs need engine 6)
+    const old = await pairFake(t, () => ({ data: {} }), 5, "me@example.com");
+    const p = t.asCli("POST", "/request", { cmd: "canary", site: "groq", format: "v2" });
+    await new Promise((r) => setTimeout(r, 1500));
+    assertEquals(old.jobs.length, 0);
+    await old.stop();
+    await t.asCli("POST", "/pair/revoke", { all: true });
+    const seen: any[] = [];
+    const fake = await pairFake(t, (job) => {
+      seen.push(job);
+      return { data: { status: "ok", format: "v2", steps: [] } };
+    });
+    const r = await p;
+    assertEquals(r.status, 200);
+    assertEquals(r.body.format, "v2");
+    const job = seen.find((j) => j.cmd === "canary");
+    assertEquals(job.args.recipe.format, "keyrack.recipe/2");
+    assert(job.args.recipe.steps.some((s: any) => s.name === "keyrack.mint"));
+    assertEquals(
+      (await t.asCli("POST", "/request", { cmd: "get", site: "groq" })).status,
+      400,
+      "no minting in Phase 2",
+    );
+    await fake.stop();
+    // a v2 user recipe served to an engine-5 reader is converted back when it can be
+    const v2 = JSON.parse(await Deno.readTextFile(`${ROOT}/recipes/v2/groq.json`));
+    await Deno.mkdir(`${t.kr}/recipes`, { recursive: true });
+    await Deno.writeTextFile(`${t.kr}/recipes/groq.json`, JSON.stringify(v2));
+    const as5 = await t.asCli("GET", "/recipes/groq?engine=5");
+    assert(!("format" in as5.body) && as5.body.steps[0].action === "click");
+    const as6 = await t.asCli("GET", "/recipes/groq");
+    assertEquals(as6.body.format, "keyrack.recipe/2");
+  } finally {
+    await t.h.stop();
+  }
+});
+
+Deno.test("helper: unacked jobs are requeued (an extension reload never loses a job)", async () => {
+  const t = await boot();
+  try {
+    const token = "aa".repeat(32);
+    await t.call("POST", "/pair/request", { code: "111111", token, profile: "me@example.com", engine: 6 }, EXT);
+    await t.asCli("POST", "/pair/confirm", { code: "111111" });
+    const H = {
+      "X-Keyrack": "1",
+      "X-Keyrack-Token": token,
+      "X-Keyrack-Profile": "me@example.com",
+      "X-Keyrack-Engine": "6",
+      ...EXT,
+    };
+    await (await fetch(`${t.base}/next`, { headers: H })).body?.cancel(); // connect (204 after the poll)
+    const pending = t.asCli("POST", "/drive/info", {});
+    const first = await (await fetch(`${t.base}/next`, { headers: H })).json(); // taken, never acked
+    await new Promise((r) => setTimeout(r, 2200));
+    const again = await (await fetch(`${t.base}/next`, { headers: H })).json();
+    assertEquals(again.id, first.id, "requeued");
+    await (await fetch(`${t.base}/result`, {
+      method: "POST",
+      headers: { ...H, "Content-Type": "application/json" },
+      body: JSON.stringify({ id: again.id, data: { profile: "me@example.com", version: "0.2.0", engine: 6 } }),
+    })).body?.cancel();
+    assertEquals((await pending).body.engine, 6);
+  } finally {
+    await t.h.stop();
+  }
+});
+
+Deno.test("helper: check - recovery store read in memory, baked hosts called by the helper, others by the extension", async () => {
+  const home = await Deno.makeTempDir({ prefix: "keyrack-deno-check-" });
+  const fake = await fakeTools(home);
+  const oldPath = Deno.env.get("PATH")!;
+  Deno.env.set("PATH", fake.path);
+  const key = "gsk_" + "fake0".repeat(10);
+  await Deno.writeTextFile(
+    `${fake.state}/security.json`,
+    JSON.stringify({ items: { "keyrack|groq:c3d4e5f6a1b2": { value: key } } }),
+  );
+  const calls: [string, string | null][] = [];
+  const fetchFn = ((url: string | URL | Request, init?: RequestInit) => {
+    const h = new Headers(init?.headers);
+    calls.push([String(url), h.get("Authorization")]);
+    return Promise.resolve(new Response("{}", { status: String(url).includes("groq") ? 200 : 401 }));
+  }) as typeof fetch;
+  const t = await boot({ fetchFn });
+  try {
+    const entries = [
+      {
+        v: 2,
+        id: "c3d4e5f6a1b2",
+        site: "groq",
+        status: "active",
+        hint: "gsk_…",
+        sha256: "2".repeat(64),
+        pointers: [{ store: "keychain", loc: "groq:c3d4e5f6a1b2", scope: {}, at: "2026-12-03T00:00:00+00:00" }],
+      },
+      {
+        v: 2,
+        id: "aaaabbbbcccc",
+        site: "openai",
+        status: "active",
+        hint: "sk-…",
+        sha256: "3".repeat(64),
+        pointers: [{ store: "op", loc: "x", scope: {}, at: "2026-12-03T00:00:00+00:00" }],
+      },
+      {
+        v: 2,
+        id: "ddddeeeeffff",
+        site: "groq",
+        status: "revoked",
+        hint: "gsk_…",
+        sha256: "4".repeat(64),
+        pointers: [],
+      },
+    ];
+    await Deno.writeTextFile(`${t.kr}/ledger.json`, JSON.stringify(entries));
+    const r = await t.asCli("POST", "/check", {});
+    assertEquals(r.status, 200);
+    const by = Object.fromEntries(r.body.checks.map((c: any) => [c.key_id, c]));
+    assertEquals(by.c3d4e5f6a1b2.validity, "valid");
+    assertEquals(by.aaaabbbbcccc.validity, "unknown");
+    assert(String(by.aaaabbbbcccc.why).includes("Phase 4"));
+    assert(!("ddddeeeeffff" in by), "revoked keys aren't checked");
+    assertEquals(calls, [["https://api.groq.com/openai/v1/models", `Bearer ${key}`]]);
+    assert(!JSON.stringify(r.body).includes(key), "the key never comes back");
+    const led = JSON.parse(await Deno.readTextFile(`${t.kr}/ledger.json`));
+    assertEquals(led[0].validity, "valid");
+    assert(typeof led[0].checkedAt === "string");
+    assert(!JSON.stringify(led).includes(key));
+  } finally {
+    Deno.env.set("PATH", oldPath);
+    await t.h.stop();
+  }
+});
+
+Deno.test("feed pull: verify, anti-rollback, disabled without a pinned key, refuses a bad signature", async () => {
+  const dir = await Deno.makeTempDir({ prefix: "keyrack-deno-feed-" });
+  allowTestRoots(dir);
+  const kp = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]) as CryptoKeyPair;
+  const pub = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey))));
+  const trusted = { test: pub };
+  const recipe = JSON.parse(await Deno.readTextFile(`${ROOT}/recipes/groq.json`));
+  const bundle = async (version: number) => {
+    const b = {
+      format: 1,
+      version,
+      generatedAt: "x",
+      commit: "x",
+      minEngine: 2,
+      recipes: { groq: { hash: await recipeHash(recipe), minEngine: 3, verified: "lifecycle", recipe } },
+    };
+    const data = new TextEncoder().encode(canonical(b));
+    const sig = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.sign("Ed25519", kp.privateKey, data))));
+    return [data, JSON.stringify({ sigs: [{ keyId: "test", alg: "Ed25519", sig }] })] as const;
+  };
+  let cur = await bundle(202612050000);
+  const fetchFn =
+    ((url: string | URL | Request) =>
+      Promise.resolve(new Response(String(url).endsWith(".sig") ? cur[1] : cur[0], { status: 200 }))) as typeof fetch;
+  assertEquals((await pullFeed(dir, { fetchFn })).status, "disabled");
+  assertEquals((await pullFeed(dir, { fetchFn, trusted })).status, "updated");
+  assertEquals((await pullFeed(dir, { fetchFn, trusted })).status, "current");
+  cur = await bundle(202601010000);
+  assertEquals((await pullFeed(dir, { fetchFn, trusted })).status, "rollback");
+  cur = [cur[0], JSON.stringify({ sigs: [{ keyId: "test", alg: "Ed25519", sig: btoa("x".repeat(64)) }] })];
+  assertEquals((await pullFeed(dir, { fetchFn, trusted })).status, "invalid");
+  const st = JSON.parse(await Deno.readTextFile(`${dir}/state.json`));
+  assertEquals(st.lastVersion, 202612050000);
+  assertEquals((await Deno.stat(`${dir}/recipes.json`)).mode! & 0o777, 0o600);
+});
+
+Deno.test("CHECK_HOSTS (baked into the helper) = the hosts of every first-party recipe's check.url", async () => {
+  const hosts = new Set<string>();
+  for (const e of Deno.readDirSync(`${ROOT}/recipes`)) {
+    if (!e.name.endsWith(".json")) continue;
+    const r = JSON.parse(await Deno.readTextFile(`${ROOT}/recipes/${e.name}`));
+    if (r.check?.url) hosts.add(new URL(r.check.url).hostname);
+  }
+  assertEquals([...CHECK_HOSTS].sort(), [...hosts].sort());
+});
+
+Deno.test("fill rules and sensitive hosts (helper side)", () => {
+  for (const ok of ["{label}", "{date+90}", "ci runner", "{label}-{date}"]) assertEquals(fillProblem(ok), null, ok);
+  for (const bad of ["someone" + "@example.com", "https://x.example", "evil.com/x", "{token}", "{date+0}", "abc" + "1".repeat(8)]) {
+    assert(fillProblem(bad), bad);
+  }
+  for (
+    const h of [
+      "https://mail.google.com",
+      "https://www.chase.com",
+      "https://my.1password.com",
+      "https://bank.example.com",
+      "https://banking.example.org",
+    ]
+  ) {
+    assert(sensitiveHost(h), h);
+  }
+  for (const h of ["https://platform.openai.com", "https://openrouter.ai", "https://dash.cloudflare.com"]) {
+    assert(!sensitiveHost(h), h);
+  }
+});

@@ -114,6 +114,13 @@ export async function writeText(path: string, text: string): Promise<void> {
   await Deno.writeTextFile(p, text);
 }
 
+/** Binary write (a human's debug screenshot), creating folders. */
+export async function writeBytes(path: string, data: Uint8Array): Promise<void> {
+  const p = guard(path);
+  await Deno.mkdir(dirname(p), { recursive: true });
+  await Deno.writeFile(p, data);
+}
+
 export async function chmod(path: string, mode: number): Promise<void> {
   await Deno.chmod(guard(path), mode);
 }

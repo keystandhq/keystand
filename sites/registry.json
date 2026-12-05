@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "about": "Official domains per site. Lint and the helper refuse shared recipes whose domains are not listed here. Changes need maintainer review plus evidence (a docs URL on the domain, or a /.well-known or DNS proof). See docs/keyrack-v2-plan.md section 3.",
+  "about": "Official domains per site. Lint and the helper refuse shared recipes whose domains are not listed here. Changes need maintainer review plus evidence (a docs URL on the domain, or a /.well-known or DNS proof). See docs/keyrack-v2-plan.md section 3. `docs` lists extra hosts a site's brief (briefs/<site>.json) may cite: its docs sites and official SDK repos; they are never recipe domains.",
   "sites": {
     "anthropic": {
       "domains": [
@@ -22,6 +22,9 @@
       "evidence": [
         "https://developers.cloudflare.com/fundamentals/api/get-started/create-token/",
         "recipes/cloudflare.json (maintainer-verified: minted)"
+      ],
+      "docs": [
+        "cloudflare.com"
       ]
     },
     "cohere": {
@@ -122,6 +125,10 @@
       "evidence": [
         "https://docs.agents.lumalabs.ai/api/",
         "recipes/lumalabs.json (maintainer-verified: lifecycle)"
+      ],
+      "docs": [
+        "lumalabs.ai",
+        "github.com"
       ]
     },
     "mistral": {
@@ -142,6 +149,9 @@
       "evidence": [
         "https://platform.openai.com/docs/api-reference/authentication",
         "recipes/openai.json (maintainer-verified: docs-only)"
+      ],
+      "docs": [
+        "github.com"
       ]
     },
     "openrouter": {

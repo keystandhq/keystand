@@ -11,7 +11,7 @@ import { feedEnabled, type FeedError, verifyBundle } from "./feed.ts";
 import { lintAny } from "./recipe/lint_v2.ts";
 import { isObj, type Obj } from "./recipe/lint_v1.ts";
 
-export const ENGINE = 5; // keep in step with the keyrack script and extension/background.js
+export const ENGINE = 6; // the extension engine keyrack-next works with (extension/background.js); the Python script stays at 5
 
 export interface Places {
   userRecipes: string;

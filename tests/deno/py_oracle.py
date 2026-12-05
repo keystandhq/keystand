@@ -12,6 +12,8 @@ JSON input and prints JSON. It never touches the real ~/.keyrack.
   py_oracle.py perms                 stdin [{fn, args}, ...] -> [{ok, value | error}, ...]
   py_oracle.py ledger                stdin [[entry, ...], ...] -> [{text, loaded} | {error}]   (Ledger.save then load)
   py_oracle.py config                stdin [{config, site, to, project}, ...] -> [{targets, recovery, source, strict} | {error}]
+  py_oracle.py dryrun                stdin {port, cwd, cases: [{site, var, env, to, new, perms, scope, label, key_id}]}
+                                     -> [keyrack.dryrun/1 report, ...]   (dry_get_report; the helper port is a dead one)
 """
 import importlib.machinery
 import importlib.util
@@ -22,7 +24,8 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-os.environ["HOME"] = tempfile.mkdtemp(prefix="keyrack-oracle-home-")
+# KEYRACK_ORACLE_HOME: a temp HOME the TS side shares (dryrun); never the real one (the caller makes it)
+os.environ["HOME"] = os.environ.pop("KEYRACK_ORACLE_HOME", None) or tempfile.mkdtemp(prefix="keyrack-oracle-home-")
 for v in [k for k in os.environ if k.startswith(("KEYRACK_", "KEYGAL_"))]:
     os.environ.pop(v)
 sys.path.insert(0, str(ROOT))
@@ -84,6 +87,15 @@ def main():
                 res.append({"targets": [[n, o] for n, o in pl.targets], "recovery": pl.recovery, "source": pl.source, "strict": pl.strict})
             except (C.ConfigError, ValueError) as e:
                 res.append({"error": str(e)})
+        print(json.dumps(res))
+    elif cmd == "dryrun":
+        kg.PORT = data["port"]          # nothing listens there: "helper not running", never the live 8799
+        os.chdir(data["cwd"])
+        res = []
+        for c in data["cases"]:
+            res.append(kg.dry_get_report(c["site"], var=c.get("var"), env=c.get("env", ".env"), to=c.get("to"),
+                                         new=c.get("new", False), perms=c.get("perms") or [], scope=c.get("scope") or {},
+                                         label=c.get("label"), key_id=c.get("key_id")))
         print(json.dumps(res))
     else:
         sys.exit(f"unknown command {cmd}")

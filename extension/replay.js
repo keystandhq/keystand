@@ -1,0 +1,769 @@
+// GENERATED from src/extension/replay.ts by tools/build_extension.ts (deno task build). Do not edit by hand.
+var KR6 = (() => {
+  // src/core/sensitive.ts
+  var SENSITIVE_DOMAINS = [
+    // mail and calendars
+    "gmail.com",
+    "mail.google.com",
+    "calendar.google.com",
+    "outlook.com",
+    "outlook.live.com",
+    "outlook.office.com",
+    "outlook.office365.com",
+    "live.com",
+    "hotmail.com",
+    "mail.yahoo.com",
+    "proton.me",
+    "protonmail.com",
+    "fastmail.com",
+    "icloud.com",
+    "zoho.com",
+    "hey.com",
+    "superhuman.com",
+    // password managers
+    "1password.com",
+    "1password.eu",
+    "1password.ca",
+    "bitwarden.com",
+    "bitwarden.eu",
+    "lastpass.com",
+    "dashlane.com",
+    "keepersecurity.com",
+    "nordpass.com",
+    // payments, banks, brokerages
+    "paypal.com",
+    "stripe.com",
+    "wise.com",
+    "revolut.com",
+    "chase.com",
+    "wellsfargo.com",
+    "bankofamerica.com",
+    "citi.com",
+    "capitalone.com",
+    "americanexpress.com",
+    "hsbc.com",
+    "barclays.co.uk",
+    "schwab.com",
+    "fidelity.com",
+    "vanguard.com",
+    "robinhood.com",
+    "etrade.com",
+    "interactivebrokers.com",
+    "coinbase.com",
+    "binance.com",
+    "kraken.com",
+    "groww.in",
+    "zerodha.com",
+    "kite.zerodha.com",
+    "icicibank.com",
+    "hdfcbank.com",
+    "sbi.co.in",
+    "dbs.com.sg",
+    "ocbc.com",
+    "uob.com.sg",
+    // identity: only ever a login redirect the human handles, never a place the agent opens
+    "accounts.google.com",
+    "myaccount.google.com",
+    "login.microsoftonline.com",
+    "account.live.com",
+    "appleid.apple.com",
+    "id.apple.com"
+  ];
+  var SENSITIVE_LABEL = /(^|\.)(mail|webmail|calendar|bank|banking|ebanking|netbanking|outlook|vault|passwords?)\./i;
+  var LOGIN_ONLY_HOSTS = [
+    "accounts.google.com",
+    "login.microsoftonline.com",
+    "account.live.com",
+    "appleid.apple.com",
+    "id.apple.com",
+    "github.com"
+  ];
+  function hostOf(url) {
+    try {
+      return new URL(url).hostname.toLowerCase();
+    } catch {
+      return null;
+    }
+  }
+  var under = (h, d) => h === d || h.endsWith("." + d);
+  function sensitiveHost(url) {
+    const h = hostOf(url);
+    if (!h) return true;
+    if (SENSITIVE_LABEL.test(h)) return true;
+    return SENSITIVE_DOMAINS.some((d) => under(h, d));
+  }
+  function loginOnlyHost(url) {
+    const h = hostOf(url);
+    return !!h && LOGIN_ONLY_HOSTS.some((d) => under(h, d));
+  }
+
+  // src/core/patterns.ts
+  var W = "[\\p{L}\\p{N}_]";
+  var B_START = `(?<!${W})`;
+  var B_END = `(?!${W})`;
+  var KEY_SOURCE = "(?=[A-Za-z0-9_\\-.]*\\d)(?=[A-Za-z0-9_\\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\\-]|\\.(?=[A-Za-z0-9_\\-]{8})){23,}";
+  var KEY_RE = new RegExp(KEY_SOURCE);
+  var EMAIL_RE = new RegExp(`[\\p{L}\\p{N}_.+-]+@[\\p{L}\\p{N}_-]+(?:\\.[\\p{L}\\p{N}_-]+)+`, "u");
+  var DESTRUCTIVE_RE = new RegExp(`${B_START}(?:delete|revok|remov|destroy|deactivat|disabl|eras|wipe|purg|terminat|invalidat|regenerat|rotat|reset|unsubscrib|downgrad|transfer)`, "iu");
+  var NO_EXPIRY_RE = new RegExp(`${B_START}(?:no expir${W}*|never(?: expires?)?|non-expiring|no limit|unlimited)${B_END}`, "iu");
+
+  // src/core/fillrules.ts
+  var PLACEHOLDER = /\{([^{}]*)\}/g;
+  var DOMAINISH = /(^|[^a-z0-9-])[a-z0-9-]+(\.[a-z0-9-]+)*\.(com|net|org|io|ai|dev|app|co|xyz|me|us|uk|de|fr|in|info|biz|cloud|site|online|tech|sh|so|gg|tv|ly|to)(?![a-z0-9-])/i;
+  var MAX_FILL = 64;
+  function fillProblem(raw) {
+    if (typeof raw !== "string") return "value must be a string";
+    if ([
+      ...raw
+    ].length > 200) return "value too long";
+    for (const m of raw.matchAll(PLACEHOLDER)) {
+      const p = m[1];
+      if (p === "label" || p === "date") continue;
+      const d = p.match(/^date\+(\d{1,4})$/);
+      if (d && Number(d[1]) >= 1 && Number(d[1]) <= 3650) continue;
+      return `unsupported placeholder {${p}} (use {label}, {date} or {date+N})`;
+    }
+    const lit = raw.replace(PLACEHOLDER, "");
+    if ([
+      ...lit
+    ].length > MAX_FILL) return `literal text over ${MAX_FILL} characters`;
+    if (lit.includes("@")) return "no @ (emails) in typed values";
+    if (/:\/\//.test(lit) || /\bwww\./i.test(lit)) return "no URLs in typed values";
+    if (DOMAINISH.test(lit)) return "no domain names in typed values";
+    if (KEY_RE.test(lit)) return "no key-like text in typed values";
+    if (/\d{8,}/.test(lit)) return "no long digit runs in typed values";
+    if ([
+      ...lit
+    ].some((ch) => ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127)) {
+      return "no control characters in typed values";
+    }
+    return null;
+  }
+  function renderFill(raw, label, now = Date.now()) {
+    return raw.replace(/\{label\}/g, label).replace(/\{date(?:\+(\d{1,4}))?\}/g, (_, n) => new Date(now + (n ? Number(n) : 0) * 864e5).toISOString().slice(0, 10));
+  }
+
+  // src/extension/replay.ts
+  var FORMAT_V2 = "keyrack.recipe/2";
+  var isV2Recipe = (r) => !!r && typeof r === "object" && r.format === FORMAT_V2;
+  var firstCss = (sels) => {
+    if (!Array.isArray(sels)) return null;
+    for (const a of sels) {
+      const parts = Array.isArray(a) ? a : [
+        a
+      ];
+      const s = String(parts[parts.length - 1] ?? "");
+      if (parts.length === 1 && s && !/^(aria|text|xpath|pierce)\//.test(s)) return s;
+    }
+    return null;
+  };
+  var describeSels = (sels) => {
+    if (!Array.isArray(sels) || !sels.length) return "?";
+    const a = sels[0];
+    const s = String((Array.isArray(a) ? a[a.length - 1] : a) ?? "");
+    return s.replace(/^(aria|text|xpath|pierce)\//, "").replace(/\[role="[a-z]+"\]$/, "").slice(0, 60);
+  };
+  function stepOp(step) {
+    if (!step || typeof step !== "object") return {
+      kind: "refuse",
+      type: "?"
+    };
+    const k = step.keyrack && typeof step.keyrack === "object" ? step.keyrack : {};
+    const sels = step.selectors;
+    switch (step.type) {
+      case "navigate":
+        return {
+          kind: "goto",
+          url: step.url,
+          type: "navigate"
+        };
+      case "click":
+      case "doubleClick":
+        return {
+          kind: "act",
+          action: "click",
+          selectors: sels,
+          textRe: k.textRe,
+          pick: k.pick,
+          expect: k.expect,
+          mints: false,
+          type: step.type,
+          label: describeSels(sels)
+        };
+      case "hover":
+        return {
+          kind: "act",
+          action: "hover",
+          selectors: sels,
+          type: "hover",
+          label: describeSels(sels)
+        };
+      case "change":
+        return {
+          kind: "act",
+          action: "fill",
+          selectors: sels,
+          value: step.value,
+          type: "change",
+          label: describeSels(sels)
+        };
+      case "waitForElement":
+        return {
+          kind: "wait",
+          selectors: sels,
+          timeout: Number(step.timeout) || 1e4,
+          type: "waitForElement"
+        };
+      case "keyDown":
+      case "keyUp":
+        return {
+          kind: "key",
+          key: String(step.key || ""),
+          type: step.type
+        };
+      case "scroll":
+      case "setViewport":
+        return {
+          kind: "skip",
+          type: step.type
+        };
+      case "customStep": {
+        const p = step.parameters && typeof step.parameters === "object" ? step.parameters : {};
+        switch (step.name) {
+          case "keyrack.mint":
+            return {
+              kind: "act",
+              action: "click",
+              selectors: p.selectors,
+              textRe: p.textRe,
+              pick: p.pick,
+              expect: p.expect,
+              mints: true,
+              type: "keyrack.mint",
+              label: describeSels(p.selectors)
+            };
+          case "keyrack.fill":
+            return {
+              kind: "act",
+              action: "fill",
+              selectors: p.selectors,
+              value: p.value,
+              type: "keyrack.fill",
+              label: describeSels(p.selectors)
+            };
+          case "keyrack.select":
+            return {
+              kind: "act",
+              action: "select",
+              selectors: p.selectors,
+              option: p.option,
+              pick: p.pick,
+              type: "keyrack.select",
+              label: describeSels(p.selectors)
+            };
+          case "keyrack.readKey":
+            return {
+              kind: "readKey",
+              prefix: typeof p.prefix === "string" ? p.prefix : "",
+              selector: firstCss(p.selectors),
+              from: p.from || "dom",
+              urlPrefix: p.urlPrefix,
+              type: "keyrack.readKey"
+            };
+        }
+        return {
+          kind: "refuse",
+          type: `customStep ${String(step.name)}`
+        };
+      }
+    }
+    return {
+      kind: "refuse",
+      type: String(step.type)
+    };
+  }
+  function mintIndexV2(recipe) {
+    const steps = recipe && Array.isArray(recipe.steps) ? recipe.steps : [];
+    return steps.findIndex((s) => s && s.type === "customStep" && s.name === "keyrack.mint");
+  }
+  function readOpV2(recipe) {
+    const steps = recipe && Array.isArray(recipe.steps) ? recipe.steps : [];
+    const s = steps.find((x) => x && x.type === "customStep" && x.name === "keyrack.readKey");
+    return s ? stepOp(s) : {};
+  }
+  var hasLabelAlt = (sels) => Array.isArray(sels) && sels.some((a) => {
+    const parts = Array.isArray(a) ? a : [
+      a
+    ];
+    return /^(aria|text)\//.test(String(parts[parts.length - 1] ?? ""));
+  });
+  function locateArgs(op, mark) {
+    const sel = op.action === "select";
+    return {
+      selectors: op.selectors,
+      textRe: sel ? void 0 : op.textRe,
+      pick: sel ? void 0 : op.pick,
+      mark,
+      labelled: op.action === "click" && (!!op.textRe || hasLabelAlt(op.selectors))
+    };
+  }
+  function doStepFor(op, mark, label, extra = {}) {
+    const selector = `[data-keyrack-t="${mark}"]`;
+    if (op.action === "fill") {
+      const v = String(op.value ?? "");
+      return {
+        action: "fill",
+        selector,
+        value: label != null ? v.replace("{label}", label) : v,
+        ...extra
+      };
+    }
+    if (op.action === "select") {
+      return {
+        action: "select",
+        selector,
+        option: op.option,
+        ...op.pick != null ? {
+          pick: op.pick
+        } : {},
+        ...extra
+      };
+    }
+    return {
+      action: "click",
+      selector,
+      ...extra
+    };
+  }
+  function onDomains(url, domains) {
+    try {
+      const u = new URL(String(url));
+      const h = u.hostname.toLowerCase();
+      return u.protocol === "https:" && !u.username && !u.password && !u.port && Array.isArray(domains) && domains.some((d) => typeof d === "string" && (h === d || h.endsWith("." + d)));
+    } catch {
+      return false;
+    }
+  }
+  function driveOpenProblem(url, s) {
+    if (!s || !Array.isArray(s.domains) || !s.domains.length) {
+      return "no drive session (keyrack-next session start <site>)";
+    }
+    let u;
+    try {
+      u = new URL(String(url));
+    } catch {
+      return "not a URL";
+    }
+    if (u.protocol !== "https:") return "https only";
+    if (u.username || u.password || u.port) return "no user info or port in the URL";
+    if (loginOnlyHost(u.href)) return `${u.hostname} is a sign-in page: only the human goes there (as a login redirect)`;
+    if (sensitiveHost(u.href)) return `${u.hostname} is a sensitive site (mail, calendar, banking, passwords): refused`;
+    if (!onDomains(u.href, s.domains)) return `${u.hostname} is not one of ${s.site}'s domains (${s.domains.join(", ")})`;
+    return null;
+  }
+  var DEFAULT_LOGIN = [
+    "/login",
+    "/signin",
+    "/sign-in",
+    "/signup",
+    "/sign-up",
+    "/auth",
+    "accounts.google.com"
+  ];
+  function tabState(url, s, loginHit = false) {
+    const u = String(url || "");
+    if (onDomains(u, s.domains)) return "ok";
+    if (sensitiveHost(u) && !loginOnlyHost(u)) return "off";
+    const pats = Array.isArray(s.loginPatterns) && s.loginPatterns.length ? s.loginPatterns : DEFAULT_LOGIN;
+    if (loginHit || loginOnlyHost(u) || pats.some((p) => p && u.includes(p))) return "login";
+    return "off";
+  }
+  function v2Locate(a) {
+    const g = globalThis;
+    const doc = g.document;
+    const visible = (el) => !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects && el.getClientRects().length));
+    const norm = (s) => String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
+    const textOf = (el) => norm(el.innerText || el.value || el.getAttribute && el.getAttribute("aria-label") || el.title);
+    try {
+      for (const old of [
+        ...doc.querySelectorAll("[data-keyrack-t]")
+      ]) old.removeAttribute("data-keyrack-t");
+    } catch (_) {
+    }
+    if (typeof g.snapshotPage !== "function") return {
+      ok: false,
+      why: "snapshot code missing"
+    };
+    const snap = g.snapshotPage({
+      storeAs: "__keyrackLocate",
+      maxNodes: 8e3
+    });
+    const els = g.__keyrackLocate && g.__keyrackLocate.els || /* @__PURE__ */ new Map();
+    const refs = snap.refs || {};
+    const CONSENT = /cookie|consent|privacy (preferences|choices)|tracking technologies/i;
+    const dialogOf = (el) => {
+      const d = el && el.closest && el.closest('[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]');
+      if (!d) return null;
+      const t = String(d.innerText || "");
+      return CONSENT.test(t) && t.length < 4e3 ? null : d;
+    };
+    const CLICKABLE = "button, a, [role=button], [role=menuitem], [role=tab], [role=option], [role=checkbox], [role=switch], [role=radio], input[type=submit], input[type=button], label";
+    const CONTAINERS = [
+      "dialog",
+      "alertdialog",
+      "row",
+      "listbox"
+    ];
+    let re = null;
+    try {
+      re = a.textRe ? new RegExp(`^(?:${a.textRe})$`, "i") : null;
+    } catch (_) {
+      return {
+        ok: false,
+        why: "bad textRe"
+      };
+    }
+    const shadowAll = (root, sel) => {
+      const out = [];
+      const walk = (r) => {
+        try {
+          out.push(...r.querySelectorAll(sel));
+        } catch (_) {
+        }
+        for (const el of r.querySelectorAll("*")) if (el.shadowRoot) walk(el.shadowRoot);
+      };
+      walk(root);
+      return out;
+    };
+    const rootFor = (parts) => {
+      let root = doc;
+      for (const p of parts) {
+        let el = null;
+        try {
+          el = root.querySelector(p.replace(/^pierce\//, ""));
+        } catch (_) {
+          return null;
+        }
+        if (!el) return null;
+        root = el.shadowRoot || el.contentDocument || el;
+      }
+      return root;
+    };
+    const clickables = (root) => {
+      try {
+        return [
+          ...root.querySelectorAll(CLICKABLE)
+        ].filter(visible);
+      } catch (_) {
+        return [];
+      }
+    };
+    const candidates = (alt) => {
+      const parts = (Array.isArray(alt) ? alt : [
+        alt
+      ]).map(String);
+      const last = parts[parts.length - 1] || "";
+      const root = parts.length > 1 ? rootFor(parts.slice(0, -1)) : doc;
+      if (!root) return [
+        "chain",
+        []
+      ];
+      if (last.startsWith("aria/")) {
+        const m = last.slice(5).match(/^([\s\S]*)\[role="([a-z]+)"\]$/);
+        const name = norm(m ? m[1] : last.slice(5)), role = m ? m[2] : null;
+        const hit = Object.keys(refs).filter((id) => norm(refs[id].name) === name && (role ? refs[id].role === role : !CONTAINERS.includes(refs[id].role))).map((id) => els.get(id)).filter((el) => el && visible(el) && (root === doc || root.contains(el)));
+        if (hit.length) return [
+          "aria",
+          hit
+        ];
+        return [
+          "aria",
+          clickables(root).filter((el) => textOf(el) === name)
+        ];
+      }
+      if (last.startsWith("text/")) {
+        const t = norm(last.slice(5));
+        if (!t) return [
+          "text",
+          []
+        ];
+        const c = clickables(root).filter((el) => textOf(el).includes(t));
+        if (c.length) return [
+          "text",
+          c
+        ];
+        const all = [
+          ...root.querySelectorAll("*")
+        ].filter((el) => visible(el) && norm(el.innerText).includes(t));
+        return [
+          "text",
+          all.filter((el) => ![
+            ...el.children
+          ].some((k) => all.includes(k)))
+        ];
+      }
+      if (last.startsWith("xpath/")) {
+        if (typeof doc.evaluate !== "function") return [
+          "xpath",
+          []
+        ];
+        try {
+          const r = doc.evaluate(last.slice(6), root, null, 7, null);
+          const out = [];
+          for (let i = 0; i < r.snapshotLength; i++) out.push(r.snapshotItem(i));
+          return [
+            "xpath",
+            out.filter(visible)
+          ];
+        } catch (_) {
+          return [
+            "xpath",
+            []
+          ];
+        }
+      }
+      if (last.startsWith("pierce/")) return [
+        "pierce",
+        shadowAll(root, last.slice(7)).filter(visible)
+      ];
+      try {
+        return [
+          "css",
+          [
+            ...root.querySelectorAll(last)
+          ].filter(visible)
+        ];
+      } catch (_) {
+        return [
+          "css",
+          []
+        ];
+      }
+    };
+    const sels = Array.isArray(a.selectors) ? a.selectors : [];
+    const tiers = [];
+    let reDone = !re;
+    const reTier = () => ({
+      alt: -1,
+      kind: "textRe",
+      cands: clickables(doc).filter((el) => re.test(textOf(el)))
+    });
+    sels.forEach((alt, i) => {
+      const [kind, cands] = candidates(alt);
+      if (!reDone && kind !== "aria") {
+        tiers.push(reTier());
+        reDone = true;
+      }
+      tiers.push({
+        alt: i,
+        kind,
+        cands
+      });
+    });
+    if (!reDone) tiers.push(reTier());
+    const choose = (list) => {
+      if (!list.length) return null;
+      const p = a.pick == null ? "first" : a.pick;
+      if (p === "last") return list[list.length - 1];
+      if (typeof p === "number" && Number.isInteger(p)) return list[p] || null;
+      return list[0];
+    };
+    const passes = a.labelled ? [
+      (el) => !!dialogOf(el),
+      () => true
+    ] : [
+      () => true
+    ];
+    for (const keep of passes) {
+      for (const t of tiers) {
+        const list = t.cands.filter(keep);
+        if (!list.length) continue;
+        const el = choose(list);
+        if (!el) return {
+          ok: false,
+          why: "pick out of range",
+          alt: t.alt
+        };
+        el.setAttribute("data-keyrack-t", String(a.mark));
+        const tag = String(el.tagName || "").toLowerCase();
+        return {
+          ok: true,
+          alt: t.alt,
+          kind: t.kind,
+          matches: list.length,
+          tag
+        };
+      }
+    }
+    return {
+      ok: false,
+      why: "not found",
+      tried: tiers.length
+    };
+  }
+  function refTarget(a) {
+    const g = globalThis;
+    const doc = g.document;
+    const s = g.__keyrackSnap;
+    if (!s || !s.els) return {
+      ok: false,
+      why: "stale-ref"
+    };
+    if (a.epoch && a.epoch !== s.epoch) return {
+      ok: false,
+      why: "stale-ref"
+    };
+    const el = s.els.get(String(a.ref));
+    if (!el) return {
+      ok: false,
+      why: "unknown-ref"
+    };
+    let n = el;
+    while (n && n !== doc.documentElement) n = n.parentElement || n.getRootNode && n.getRootNode().host || null;
+    if (!n) return {
+      ok: false,
+      why: "stale-ref"
+    };
+    if (!(el.offsetWidth || el.offsetHeight || el.getClientRects && el.getClientRects().length)) {
+      return {
+        ok: false,
+        why: "not visible"
+      };
+    }
+    const tag = String(el.tagName || "").toLowerCase();
+    const type = String(el.getAttribute && el.getAttribute("type") || "").toLowerCase();
+    if (a.fill) {
+      const editable = tag === "textarea" || tag === "select" || tag === "input" && ![
+        "button",
+        "submit",
+        "reset",
+        "checkbox",
+        "radio",
+        "file",
+        "image",
+        "hidden"
+      ].includes(type);
+      if (!editable) return {
+        ok: false,
+        why: "not a text field"
+      };
+      if (type === "password") return {
+        ok: false,
+        why: "password fields are never filled by an agent"
+      };
+    }
+    try {
+      for (const old of [
+        ...doc.querySelectorAll("[data-keyrack-t]")
+      ]) old.removeAttribute("data-keyrack-t");
+    } catch (_) {
+    }
+    el.setAttribute("data-keyrack-t", String(a.mark));
+    return {
+      ok: true,
+      tag,
+      type: tag === "select" ? "select" : type || tag,
+      epoch: s.epoch
+    };
+  }
+  function clearMark(mark) {
+    const doc = globalThis.document;
+    try {
+      for (const el of [
+        ...doc.querySelectorAll("[data-keyrack-t]")
+      ]) {
+        if (!mark || el.getAttribute("data-keyrack-t") === String(mark)) el.removeAttribute("data-keyrack-t");
+      }
+    } catch (_) {
+    }
+    return true;
+  }
+  function pageEvent(a) {
+    const g = globalThis;
+    const doc = g.document;
+    if (a.kind === "hover") {
+      const el = doc.querySelector(`[data-keyrack-t="${String(a.mark).replace(/"/g, "")}"]`);
+      if (!el) return {
+        ok: false,
+        why: "not found"
+      };
+      for (const t of [
+        "pointerover",
+        "mouseover",
+        "mouseenter",
+        "pointermove",
+        "mousemove"
+      ]) {
+        el.dispatchEvent(new g.MouseEvent(t, {
+          bubbles: t !== "mouseenter"
+        }));
+      }
+      return {
+        ok: true
+      };
+    }
+    if (a.kind === "key") {
+      const el = doc.activeElement || doc.body;
+      el.dispatchEvent(new g.KeyboardEvent(a.type === "keyUp" ? "keyup" : "keydown", {
+        key: a.key,
+        bubbles: true
+      }));
+      return {
+        ok: true
+      };
+    }
+    return {
+      ok: false,
+      why: "unknown event"
+    };
+  }
+  function keyOverlay(a) {
+    const g = globalThis;
+    const doc = g.document;
+    if (a && a.remove) {
+      for (const el of [
+        ...doc.querySelectorAll("[data-keyrack-mask]")
+      ]) el.remove();
+      return {
+        ok: true,
+        removed: true
+      };
+    }
+    const KEY_RE2 = /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/;
+    const own = (el) => [
+      ...el.childNodes || []
+    ].filter((n2) => n2.nodeType === 3).map((n2) => n2.data || n2.textContent || "").join(" ");
+    const hits = [];
+    for (const el of [
+      ...doc.querySelectorAll("body *")
+    ]) {
+      if (el.hasAttribute && el.hasAttribute("data-keyrack-mask")) continue;
+      const tag = String(el.tagName || "").toLowerCase();
+      const v = tag === "input" || tag === "textarea" ? String(el.value || "") : own(el);
+      if (KEY_RE2.test(v)) hits.push(el);
+    }
+    let n = 0;
+    for (const el of hits) {
+      if (typeof el.getBoundingClientRect !== "function" || typeof doc.createElement !== "function") {
+        el.setAttribute("data-keyrack-masked", "1");
+        n++;
+        continue;
+      }
+      const r = el.getBoundingClientRect();
+      const box = doc.createElement("div");
+      box.setAttribute("data-keyrack-mask", "1");
+      box.style.cssText = `position:fixed;left:${r.left - 2}px;top:${r.top - 2}px;width:${r.width + 4}px;height:${r.height + 4}px;background:#000;z-index:2147483647;pointer-events:none`;
+      doc.documentElement.appendChild(box);
+      n++;
+    }
+    return {
+      ok: true,
+      masked: n
+    };
+  }
+  return { FORMAT_V2, isV2Recipe, stepOp, mintIndexV2, readOpV2, locateArgs, doStepFor, onDomains, driveOpenProblem, tabState, fillProblem, renderFill, sensitiveHost, loginOnlyHost, hostOf, v2Locate, refTarget, clearMark, pageEvent, keyOverlay };
+})();
+
+if (typeof module !== "undefined") {
+  module.exports = KR6;
+}

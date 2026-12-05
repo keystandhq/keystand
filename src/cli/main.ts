@@ -5,7 +5,10 @@
 //   keyrack-next recipe import <recording.json> --site S --mint N [--read-prefix P] [--env-var V] [--out FILE]
 //   keyrack-next recipe show <site> | recipe list [--json]
 //   keyrack-next list [--json] [--perm p] [--scope k=v] [--label glob]
-// Output matches the Python `keyrack` for the shared commands (tests/deno/diff_test.ts).
+// Phase 2 (src/cli/next.ts): serve | pair <code>|list|revoke | session start <site>|end | open <url> | snapshot |
+//   look | click <ref> | fill <ref> <value> | rows | info [site] | check [id] | recipe test <site> [--v2] |
+//   get <site> --dry-run | brief lint [files] | brief show <site> | feed pull | debug screenshot <file.png>
+// Output matches the Python `keyrack` for the shared commands (tests/deno/diff_test.ts, dryrun_test.ts).
 import * as fs from "../core/fs.ts";
 import { basename, join, resolve, stem } from "../core/path.ts";
 import { dataHome, env, OLD_DIR, userHome } from "../core/compat.ts";
@@ -23,6 +26,7 @@ import * as ledger from "../core/ledger.ts";
 import * as perms from "../core/perms.ts";
 import { PERMISSIONS, PERMISSIONS_WHY, PROFILE, VERSION } from "../generated/build_info.ts";
 import { NOTICES } from "../generated/notices.ts";
+import * as next from "./next.ts";
 
 // ---------- tiny argv parser ----------
 interface Args {
@@ -40,6 +44,13 @@ const VALUED = new Set([
   "--mint",
   "--read-prefix",
   "--env-var",
+  "--port",
+  "--profile",
+  "--epoch",
+  "--var",
+  "--env",
+  "--to",
+  "--id",
 ]);
 
 export function parseArgs(argv: string[]): Args {
@@ -62,7 +73,7 @@ export function parseArgs(argv: string[]): Args {
   return a;
 }
 
-class UsageError extends Error {}
+const UsageError = next.UsageError;
 
 const out = (s = "") => console.log(s);
 const err = (s: string) => console.error(s);
@@ -267,7 +278,7 @@ async function cmdRecipeList(a: Args, w: World): Promise<number> {
 
 async function cmdList(a: Args, w: World): Promise<number> {
   if (a.flags["--check"]) {
-    err("keyrack-next: list --check needs the helper, which arrives in Phase 2; use `keyrack list --check`");
+    err("keyrack-next: list --check isn't ported; run `keyrack-next check` (the Phase 2 helper) or `keyrack list --check`");
     return 1;
   }
   let entries = await new Ledger(join(w.home, "ledger.json")).load();
@@ -299,8 +310,18 @@ function cmdPermissions(): number {
   return 0;
 }
 
-const HELP = `keyrack-next ${VERSION} (Deno build of Keyrack, engine ${ENGINE}; Phase 1)
+const HELP = `keyrack-next ${VERSION} (Deno build of Keyrack, engine ${ENGINE}; Phase 2)
 usage:
+  keyrack-next serve                      the helper on 127.0.0.1:8798 (the Python helper keeps 8799)
+  keyrack-next pair <code> | pair list | pair revoke <profile|--all>
+  keyrack-next session start <site> [--label L] | session | session end
+  keyrack-next open <url> | snapshot | look | click <ref> | fill <ref> <value> | rows | info   (in a session)
+  keyrack-next info <site> [--json]       what a key from the site can do (its brief)
+  keyrack-next brief lint [files] [--json] | brief show <site>
+  keyrack-next get <site> --dry-run [--var V] [--env F] [--to T] [--new] [--perm p] [--scope k=v] [--label L|--id ID]
+  keyrack-next check [<id>] [--json]      validity via each recipe's check endpoint
+  keyrack-next recipe test <site> [--v2] [--json]   replay up to (not including) the mint click
+  keyrack-next feed pull | debug screenshot <file.png> (human only)
   keyrack-next recipe lint [files] [--user] [--strict] [--tier local|community|verified] [--json]
   keyrack-next recipe convert [files] [--out DIR] [--check]
   keyrack-next recipe import <recording.json> --site S --mint N [--read-prefix P] [--env-var V] [--out FILE]
@@ -327,6 +348,46 @@ export async function main(argv: string[]): Promise<number> {
     }
     if (cmd === "permissions") return cmdPermissions();
     const w = await world();
+    const c: next.Ctx = { home: w.home, places: w.places, repo: w.repo, registry: await registry(w), out, err };
+    const rest1 = a.pos.slice(1);
+    switch (cmd) {
+      case "serve":
+        return await next.cmdServe(c, a.flags);
+      case "pair":
+        return await next.cmdPair(c, rest1, a.flags);
+      case "session":
+        return await next.cmdSession(c, rest1, a.flags);
+      case "open":
+      case "snapshot":
+      case "look":
+      case "click":
+      case "fill":
+      case "rows":
+        return await next.cmdDrive(c, cmd, rest1, a.flags);
+      case "screenshot":
+        err(
+          "keyrack-next: there is no screenshot for agents (use snapshot); a human can run `keyrack-next debug screenshot`",
+        );
+        return 2;
+      case "info":
+        return rest1.length
+          ? await next.cmdInfoSite(c, rest1[0], a.flags)
+          : await next.cmdDrive(c, "info", [], a.flags);
+      case "check":
+        return await next.cmdCheck(c, rest1, a.flags);
+      case "get":
+        return await next.cmdGetDry(c, rest1, a.flags, a.multi);
+      case "feed":
+        if (sub === "pull") return await next.cmdFeedPull(c, a.flags);
+        break;
+      case "debug":
+        if (sub === "screenshot") return await next.cmdDebugScreenshot(c, a.pos.slice(2));
+        break;
+      case "brief":
+        if (sub === "lint") return await next.cmdBriefLint(c, a.pos.slice(2), a.flags);
+        if (sub === "show") return await next.cmdBriefShow(c, a.pos.slice(2));
+        break;
+    }
     if (cmd === "list") return await cmdList({ ...a, pos: a.pos.slice(1) }, w);
     if (cmd === "recipe") {
       const rest = { ...a, pos: a.pos.slice(2) };
@@ -341,6 +402,8 @@ export async function main(argv: string[]): Promise<number> {
           return await cmdShow(rest, w);
         case "list":
           return await cmdRecipeList(rest, w);
+        case "test":
+          return await next.cmdRecipeTest(c, rest.pos, a.flags);
       }
     }
     err(`keyrack-next: unknown command: ${a.pos.join(" ")}\n${HELP}`);

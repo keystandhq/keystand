@@ -1,0 +1,514 @@
+// ENGINE 6: native replay of recipe format v2 (docs/keyrack-v2-plan.md §2, Phase 2) and the hardened drive
+// surface the TS helper (keyrack-next, 127.0.0.1:8798) uses. Built to extension/replay.js (importScripts in
+// background.js, require() in the node tests) by tools/build_extension.ts.
+//
+// Two kinds of functions live here:
+//   - IN-PAGE (v2Locate, refTarget, keyOverlay, pageEvent): passed to chrome.scripting.executeScript, which
+//     serialises them, so each is SELF-CONTAINED. v2Locate and refTarget run in the extension's ISOLATED world;
+//     v2Locate uses the one global it needs, `snapshotPage` (extension/snapshot.js, injected into the same
+//     world first), so `aria/` alternatives are matched against the accessible names and roles computed by the
+//     very code that builds the agent's snapshot.
+//   - PURE (stepOp, mintIndexV2, driveOpenProblem, tabState, fillProblem, ...): used by background.js; they may
+//     share module code (the bundler inlines src/core/sensitive.ts and src/core/fillrules.ts).
+//
+// Replay of a v2 targeting step = v2Locate (ISOLATED: pick the element from the selector alternatives, in
+// order, and mark it with data-keyrack-t=<nonce>) + the v1 engine's doStep (MAIN: click / fill / select the
+// marked element, with the same cookie-banner, native-confirm and key-baseline behaviour as v1).
+// deno-lint-ignore-file no-explicit-any
+import { hostOf, loginOnlyHost, sensitiveHost } from "../core/sensitive.ts";
+import { fillProblem, renderFill } from "../core/fillrules.ts";
+
+export { fillProblem, hostOf, loginOnlyHost, renderFill, sensitiveHost };
+
+export const FORMAT_V2 = "keyrack.recipe/2";
+export const isV2Recipe = (r: any): boolean => !!r && typeof r === "object" && r.format === FORMAT_V2;
+
+// ---------------------------------------------------------------- pure: v2 steps -> engine operations
+export interface Op {
+  kind: "goto" | "act" | "readKey" | "wait" | "key" | "skip" | "refuse";
+  action?: "click" | "fill" | "select" | "hover" | "doubleClick";
+  url?: string;
+  selectors?: (string | string[])[];
+  value?: string;
+  option?: unknown;
+  pick?: unknown;
+  textRe?: string;
+  expect?: string;
+  mints?: boolean;
+  prefix?: string;
+  selector?: string | null; // readKey: the first plain-CSS alternative
+  from?: string;
+  urlPrefix?: string;
+  key?: string;
+  type?: string;
+  timeout?: number;
+  label?: string; // what the step targets, for error messages (never page text)
+}
+
+const firstCss = (sels: unknown): string | null => {
+  if (!Array.isArray(sels)) return null;
+  for (const a of sels) {
+    const parts = Array.isArray(a) ? a : [a];
+    const s = String(parts[parts.length - 1] ?? "");
+    if (parts.length === 1 && s && !/^(aria|text|xpath|pierce)\//.test(s)) return s;
+  }
+  return null;
+};
+
+const describeSels = (sels: unknown): string => {
+  if (!Array.isArray(sels) || !sels.length) return "?";
+  const a = sels[0];
+  const s = String((Array.isArray(a) ? a[a.length - 1] : a) ?? "");
+  return s.replace(/^(aria|text|xpath|pierce)\//, "").replace(/\[role="[a-z]+"\]$/, "").slice(0, 60);
+};
+
+/** What the engine does for one v2 step. Unknown or refused steps come back as {kind: "refuse"}. */
+export function stepOp(step: any): Op {
+  if (!step || typeof step !== "object") return { kind: "refuse", type: "?" };
+  const k = step.keyrack && typeof step.keyrack === "object" ? step.keyrack : {};
+  const sels = step.selectors;
+  switch (step.type) {
+    case "navigate":
+      return { kind: "goto", url: step.url, type: "navigate" };
+    case "click":
+    case "doubleClick":
+      return {
+        kind: "act",
+        action: "click",
+        selectors: sels,
+        textRe: k.textRe,
+        pick: k.pick,
+        expect: k.expect,
+        mints: false,
+        type: step.type,
+        label: describeSels(sels),
+      };
+    case "hover":
+      return { kind: "act", action: "hover", selectors: sels, type: "hover", label: describeSels(sels) };
+    case "change":
+      return {
+        kind: "act",
+        action: "fill",
+        selectors: sels,
+        value: step.value,
+        type: "change",
+        label: describeSels(sels),
+      };
+    case "waitForElement":
+      return { kind: "wait", selectors: sels, timeout: Number(step.timeout) || 10000, type: "waitForElement" };
+    case "keyDown":
+    case "keyUp":
+      return { kind: "key", key: String(step.key || ""), type: step.type };
+    case "scroll":
+    case "setViewport":
+      return { kind: "skip", type: step.type };
+    case "customStep": {
+      const p = step.parameters && typeof step.parameters === "object" ? step.parameters : {};
+      switch (step.name) {
+        case "keyrack.mint":
+          return {
+            kind: "act",
+            action: "click",
+            selectors: p.selectors,
+            textRe: p.textRe,
+            pick: p.pick,
+            expect: p.expect,
+            mints: true,
+            type: "keyrack.mint",
+            label: describeSels(p.selectors),
+          };
+        case "keyrack.fill":
+          return {
+            kind: "act",
+            action: "fill",
+            selectors: p.selectors,
+            value: p.value,
+            type: "keyrack.fill",
+            label: describeSels(p.selectors),
+          };
+        case "keyrack.select":
+          return {
+            kind: "act",
+            action: "select",
+            selectors: p.selectors,
+            option: p.option,
+            pick: p.pick,
+            type: "keyrack.select",
+            label: describeSels(p.selectors),
+          };
+        case "keyrack.readKey":
+          return {
+            kind: "readKey",
+            prefix: typeof p.prefix === "string" ? p.prefix : "",
+            selector: firstCss(p.selectors),
+            from: p.from || "dom",
+            urlPrefix: p.urlPrefix,
+            type: "keyrack.readKey",
+          };
+      }
+      return { kind: "refuse", type: `customStep ${String(step.name)}` };
+    }
+  }
+  return { kind: "refuse", type: String(step.type) }; // close, unknown types
+}
+
+/** Index of the step that creates the key (keyrack.mint), or -1. */
+export function mintIndexV2(recipe: any): number {
+  const steps = recipe && Array.isArray(recipe.steps) ? recipe.steps : [];
+  return steps.findIndex((s: any) => s && s.type === "customStep" && s.name === "keyrack.mint");
+}
+
+/** The readKey operation of a v2 recipe ({} when there is none). */
+export function readOpV2(recipe: any): Op | Record<string, never> {
+  const steps = recipe && Array.isArray(recipe.steps) ? recipe.steps : [];
+  const s = steps.find((x: any) => x && x.type === "customStep" && x.name === "keyrack.readKey");
+  return s ? stepOp(s) : {};
+}
+
+const hasLabelAlt = (sels: unknown) =>
+  Array.isArray(sels) &&
+  sels.some((a) => {
+    const parts = Array.isArray(a) ? a : [a];
+    return /^(aria|text)\//.test(String(parts[parts.length - 1] ?? ""));
+  });
+
+/** Arguments for v2Locate for an "act" operation (pick/textRe choose options for a select, not the element). */
+export function locateArgs(op: Op, mark: string): Record<string, unknown> {
+  const sel = op.action === "select";
+  return {
+    selectors: op.selectors,
+    textRe: sel ? undefined : op.textRe,
+    pick: sel ? undefined : op.pick,
+    mark,
+    labelled: op.action === "click" && (!!op.textRe || hasLabelAlt(op.selectors)),
+  };
+}
+
+/** The v1 doStep that performs an "act" operation on the element v2Locate marked. {label} is filled here. */
+export function doStepFor(op: Op, mark: string, label: string | null, extra: Record<string, unknown> = {}) {
+  const selector = `[data-keyrack-t="${mark}"]`;
+  if (op.action === "fill") {
+    const v = String(op.value ?? "");
+    return { action: "fill", selector, value: label != null ? v.replace("{label}", label) : v, ...extra };
+  }
+  if (op.action === "select") {
+    return { action: "select", selector, option: op.option, ...(op.pick != null ? { pick: op.pick } : {}), ...extra };
+  }
+  return { action: "click", selector, ...extra };
+}
+
+// ---------------------------------------------------------------- pure: the session-bound drive surface
+/** https, no userinfo or port, host equal to or under one of the domains (the recipe engine's rule). */
+export function onDomains(url: unknown, domains: unknown): boolean {
+  try {
+    const u = new URL(String(url));
+    const h = u.hostname.toLowerCase();
+    return u.protocol === "https:" && !u.username && !u.password && !u.port &&
+      Array.isArray(domains) && domains.some((d: any) => typeof d === "string" && (h === d || h.endsWith("." + d)));
+  } catch {
+    return false;
+  }
+}
+
+export interface DriveSession {
+  site: string;
+  domains: string[];
+  loginPatterns?: string[];
+}
+
+/** Why `open <url>` is refused in this session, or null. */
+export function driveOpenProblem(url: unknown, s: DriveSession | null | undefined): string | null {
+  if (!s || !Array.isArray(s.domains) || !s.domains.length) {
+    return "no drive session (keyrack-next session start <site>)";
+  }
+  let u: URL;
+  try {
+    u = new URL(String(url));
+  } catch {
+    return "not a URL";
+  }
+  if (u.protocol !== "https:") return "https only";
+  if (u.username || u.password || u.port) return "no user info or port in the URL";
+  if (loginOnlyHost(u.href)) return `${u.hostname} is a sign-in page: only the human goes there (as a login redirect)`;
+  if (sensitiveHost(u.href)) return `${u.hostname} is a sensitive site (mail, calendar, banking, passwords): refused`;
+  if (!onDomains(u.href, s.domains)) return `${u.hostname} is not one of ${s.site}'s domains (${s.domains.join(", ")})`;
+  return null;
+}
+
+const DEFAULT_LOGIN = ["/login", "/signin", "/sign-in", "/signup", "/sign-up", "/auth", "accounts.google.com"];
+
+/** Where the session's tab is: "ok" (on the site), "login" (a login redirect: no snapshot, no actions), "off". */
+export function tabState(url: unknown, s: DriveSession, loginHit = false): "ok" | "login" | "off" {
+  const u = String(url || "");
+  if (onDomains(u, s.domains)) return "ok";
+  if (sensitiveHost(u) && !loginOnlyHost(u)) return "off";
+  const pats = Array.isArray(s.loginPatterns) && s.loginPatterns.length ? s.loginPatterns : DEFAULT_LOGIN;
+  if (loginHit || loginOnlyHost(u) || pats.some((p) => p && u.includes(p))) return "login";
+  return "off";
+}
+
+// ---------------------------------------------------------------- in-page (self-contained)
+/**
+ * ISOLATED world. Find the element a v2 step targets and mark it (data-keyrack-t = a.mark).
+ *   a = {selectors, textRe?, pick?, mark, labelled?: boolean (dialog-first rule), fill?: boolean}
+ * Alternatives are tried in order; the first that yields a visible element wins:
+ *   aria/<name>[role="r"]  computed accessible name (and role) from snapshotPage, compared case-insensitively
+ *                          after squashing whitespace; without a role, containers (dialog, row, listbox) don't
+ *                          count; if nothing has that name, a control whose visible text equals it does (v1)
+ *   (textRe)               keyrack.textRe, anchored, case-insensitive, slotted after the aria alternatives
+ *   text/<t>               clickable elements whose text contains t, else the deepest element containing it
+ *   css | xpath/ | pierce/ querySelectorAll / XPath / through open shadow roots; a chain walks shadow roots
+ * Labelled clicks prefer elements inside an open (non-cookie) dialog, as v1 does. `pick` chooses among the
+ * winning alternative's matches: "first" (default), "last" or an index.
+ */
+export function v2Locate(a: any): any {
+  const g: any = globalThis as any;
+  const doc: any = g.document;
+  const visible = (el: any) =>
+    !!(el && (el.offsetWidth || el.offsetHeight || (el.getClientRects && el.getClientRects().length)));
+  const norm = (s: any) => String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
+  const textOf = (el: any) =>
+    norm(el.innerText || el.value || (el.getAttribute && el.getAttribute("aria-label")) || el.title);
+  try {
+    for (const old of [...doc.querySelectorAll("[data-keyrack-t]")]) old.removeAttribute("data-keyrack-t");
+  } catch (_) { /* ignore */ }
+  if (typeof g.snapshotPage !== "function") return { ok: false, why: "snapshot code missing" };
+  const snap = g.snapshotPage({ storeAs: "__keyrackLocate", maxNodes: 8000 });
+  const els: Map<string, any> = (g.__keyrackLocate && g.__keyrackLocate.els) || new Map();
+  const refs: Record<string, any> = snap.refs || {};
+  const CONSENT = /cookie|consent|privacy (preferences|choices)|tracking technologies/i;
+  const dialogOf = (el: any) => {
+    const d = el && el.closest && el.closest('[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]');
+    if (!d) return null;
+    const t = String(d.innerText || "");
+    return CONSENT.test(t) && t.length < 4000 ? null : d;
+  };
+  const CLICKABLE =
+    "button, a, [role=button], [role=menuitem], [role=tab], [role=option], [role=checkbox], [role=switch], " +
+    "[role=radio], input[type=submit], input[type=button], label";
+  // Without an explicit [role=...], aria/<name> means the control, never a container titled the same
+  // (a dialog called "Create API key" around the "Create API key" button).
+  const CONTAINERS = ["dialog", "alertdialog", "row", "listbox"];
+  let re: RegExp | null = null;
+  try {
+    re = a.textRe ? new RegExp(`^(?:${a.textRe})$`, "i") : null;
+  } catch (_) {
+    return { ok: false, why: "bad textRe" };
+  }
+  const shadowAll = (root: any, sel: string): any[] => {
+    const out: any[] = [];
+    const walk = (r: any) => {
+      try {
+        out.push(...r.querySelectorAll(sel));
+      } catch (_) { /* bad selector */ }
+      for (const el of r.querySelectorAll("*")) if (el.shadowRoot) walk(el.shadowRoot);
+    };
+    walk(root);
+    return out;
+  };
+  const rootFor = (parts: string[]): any => {
+    let root = doc;
+    for (const p of parts) {
+      let el = null;
+      try {
+        el = root.querySelector(p.replace(/^pierce\//, ""));
+      } catch (_) {
+        return null;
+      }
+      if (!el) return null;
+      root = el.shadowRoot || el.contentDocument || el;
+    }
+    return root;
+  };
+  const clickables = (root: any) => {
+    try {
+      return [...root.querySelectorAll(CLICKABLE)].filter(visible);
+    } catch (_) {
+      return [];
+    }
+  };
+  const candidates = (alt: any): [string, any[]] => {
+    const parts: string[] = (Array.isArray(alt) ? alt : [alt]).map(String);
+    const last = parts[parts.length - 1] || "";
+    const root = parts.length > 1 ? rootFor(parts.slice(0, -1)) : doc;
+    if (!root) return ["chain", []];
+    if (last.startsWith("aria/")) {
+      const m = last.slice(5).match(/^([\s\S]*)\[role="([a-z]+)"\]$/);
+      const name = norm(m ? m[1] : last.slice(5)), role = m ? m[2] : null;
+      const hit = Object.keys(refs)
+        .filter((id) =>
+          norm(refs[id].name) === name &&
+          (role ? refs[id].role === role : !CONTAINERS.includes(refs[id].role))
+        )
+        .map((id) => els.get(id))
+        .filter((el) => el && visible(el) && (root === doc || root.contains(el)));
+      if (hit.length) return ["aria", hit];
+      return ["aria", clickables(root).filter((el) => textOf(el) === name)];
+    }
+    if (last.startsWith("text/")) {
+      const t = norm(last.slice(5));
+      if (!t) return ["text", []];
+      const c = clickables(root).filter((el) => textOf(el).includes(t));
+      if (c.length) return ["text", c];
+      const all = [...root.querySelectorAll("*")].filter((el: any) => visible(el) && norm(el.innerText).includes(t));
+      return ["text", all.filter((el: any) => ![...el.children].some((k: any) => all.includes(k)))];
+    }
+    if (last.startsWith("xpath/")) {
+      if (typeof doc.evaluate !== "function") return ["xpath", []];
+      try {
+        const r = doc.evaluate(last.slice(6), root, null, 7, null);
+        const out = [];
+        for (let i = 0; i < r.snapshotLength; i++) out.push(r.snapshotItem(i));
+        return ["xpath", out.filter(visible)];
+      } catch (_) {
+        return ["xpath", []];
+      }
+    }
+    if (last.startsWith("pierce/")) return ["pierce", shadowAll(root, last.slice(7)).filter(visible)];
+    try {
+      return ["css", [...root.querySelectorAll(last)].filter(visible)];
+    } catch (_) {
+      return ["css", []];
+    }
+  };
+  const sels = Array.isArray(a.selectors) ? a.selectors : [];
+  const tiers: { alt: number; kind: string; cands: any[] }[] = [];
+  let reDone = !re;
+  const reTier = () => ({ alt: -1, kind: "textRe", cands: clickables(doc).filter((el) => re!.test(textOf(el))) });
+  sels.forEach((alt: any, i: number) => {
+    const [kind, cands] = candidates(alt);
+    if (!reDone && kind !== "aria") {
+      tiers.push(reTier());
+      reDone = true;
+    }
+    tiers.push({ alt: i, kind, cands });
+  });
+  if (!reDone) tiers.push(reTier());
+  const choose = (list: any[]) => {
+    if (!list.length) return null;
+    const p = a.pick == null ? "first" : a.pick;
+    if (p === "last") return list[list.length - 1];
+    if (typeof p === "number" && Number.isInteger(p)) return list[p] || null;
+    return list[0];
+  };
+  const passes = a.labelled ? [(el: any) => !!dialogOf(el), () => true] : [() => true];
+  for (const keep of passes) {
+    for (const t of tiers) {
+      const list = t.cands.filter(keep);
+      if (!list.length) continue;
+      const el = choose(list);
+      if (!el) return { ok: false, why: "pick out of range", alt: t.alt };
+      el.setAttribute("data-keyrack-t", String(a.mark));
+      const tag = String(el.tagName || "").toLowerCase();
+      return { ok: true, alt: t.alt, kind: t.kind, matches: list.length, tag };
+    }
+  }
+  return { ok: false, why: "not found", tried: tiers.length };
+}
+
+/**
+ * ISOLATED world. Mark the element behind a snapshot ref (a = {ref, epoch?, mark, fill?}). Refs live in the
+ * element map snapshotPage stored for this document; after a navigation (new document, new epoch) the ref is
+ * stale and the agent must snapshot again. Fills never target password fields.
+ */
+export function refTarget(a: any): any {
+  const g: any = globalThis as any;
+  const doc: any = g.document;
+  const s = g.__keyrackSnap;
+  if (!s || !s.els) return { ok: false, why: "stale-ref" };
+  if (a.epoch && a.epoch !== s.epoch) return { ok: false, why: "stale-ref" };
+  const el = s.els.get(String(a.ref));
+  if (!el) return { ok: false, why: "unknown-ref" };
+  let n = el;
+  while (n && n !== doc.documentElement) n = n.parentElement || (n.getRootNode && n.getRootNode().host) || null;
+  if (!n) return { ok: false, why: "stale-ref" };
+  if (!(el.offsetWidth || el.offsetHeight || (el.getClientRects && el.getClientRects().length))) {
+    return { ok: false, why: "not visible" };
+  }
+  const tag = String(el.tagName || "").toLowerCase();
+  const type = String((el.getAttribute && el.getAttribute("type")) || "").toLowerCase();
+  if (a.fill) {
+    const editable = tag === "textarea" || tag === "select" ||
+      (tag === "input" &&
+        !["button", "submit", "reset", "checkbox", "radio", "file", "image", "hidden"].includes(type));
+    if (!editable) return { ok: false, why: "not a text field" };
+    if (type === "password") return { ok: false, why: "password fields are never filled by an agent" };
+  }
+  try {
+    for (const old of [...doc.querySelectorAll("[data-keyrack-t]")]) old.removeAttribute("data-keyrack-t");
+  } catch (_) { /* ignore */ }
+  el.setAttribute("data-keyrack-t", String(a.mark));
+  return { ok: true, tag, type: tag === "select" ? "select" : type || tag, epoch: s.epoch };
+}
+
+/** Any world. Remove the target mark (best effort, after an action). */
+export function clearMark(mark: any): boolean {
+  const doc: any = (globalThis as any).document;
+  try {
+    for (const el of [...doc.querySelectorAll("[data-keyrack-t]")]) {
+      if (!mark || el.getAttribute("data-keyrack-t") === String(mark)) el.removeAttribute("data-keyrack-t");
+    }
+  } catch (_) { /* ignore */ }
+  return true;
+}
+
+/** MAIN world. hover / key events for the few standard steps doStep doesn't cover. */
+export function pageEvent(a: any): any {
+  const g: any = globalThis as any;
+  const doc: any = g.document;
+  if (a.kind === "hover") {
+    const el = doc.querySelector(`[data-keyrack-t="${String(a.mark).replace(/"/g, "")}"]`);
+    if (!el) return { ok: false, why: "not found" };
+    for (const t of ["pointerover", "mouseover", "mouseenter", "pointermove", "mousemove"]) {
+      el.dispatchEvent(new g.MouseEvent(t, { bubbles: t !== "mouseenter" }));
+    }
+    return { ok: true };
+  }
+  if (a.kind === "key") {
+    const el = doc.activeElement || doc.body;
+    el.dispatchEvent(new g.KeyboardEvent(a.type === "keyUp" ? "keyup" : "keydown", { key: a.key, bubbles: true }));
+    return { ok: true };
+  }
+  return { ok: false, why: "unknown event" };
+}
+
+/**
+ * Any world. Before a human-only debug screenshot: cover every element whose own text or value looks like a
+ * key (the KEY_RE of engine.js) with an opaque box. a = {remove: true} takes the boxes away again.
+ */
+export function keyOverlay(a: any): any {
+  const g: any = globalThis as any;
+  const doc: any = g.document;
+  if (a && a.remove) {
+    for (const el of [...doc.querySelectorAll("[data-keyrack-mask]")]) el.remove();
+    return { ok: true, removed: true };
+  }
+  const KEY_RE =
+    /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/;
+  const own = (el: any) =>
+    [...(el.childNodes || [])].filter((n: any) => n.nodeType === 3).map((n: any) => n.data || n.textContent || "")
+      .join(" ");
+  const hits: any[] = [];
+  for (const el of [...doc.querySelectorAll("body *")]) {
+    if (el.hasAttribute && el.hasAttribute("data-keyrack-mask")) continue;
+    const tag = String(el.tagName || "").toLowerCase();
+    const v = tag === "input" || tag === "textarea" ? String(el.value || "") : own(el);
+    if (KEY_RE.test(v)) hits.push(el);
+  }
+  let n = 0;
+  for (const el of hits) {
+    if (typeof el.getBoundingClientRect !== "function" || typeof doc.createElement !== "function") {
+      el.setAttribute("data-keyrack-masked", "1");
+      n++;
+      continue;
+    }
+    const r = el.getBoundingClientRect();
+    const box = doc.createElement("div");
+    box.setAttribute("data-keyrack-mask", "1");
+    box.style.cssText = `position:fixed;left:${r.left - 2}px;top:${r.top - 2}px;width:${r.width + 4}px;` +
+      `height:${r.height + 4}px;background:#000;z-index:2147483647;pointer-events:none`;
+    doc.documentElement.appendChild(box);
+    n++;
+  }
+  return { ok: true, masked: n };
+}

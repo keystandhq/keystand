@@ -5,10 +5,11 @@
     "lib": ["deno.ns", "dom", "esnext"]
   },
   "tasks": {
-    "test": "deno test --no-prompt --allow-read --allow-write --allow-env --allow-run --allow-sys=hostname,osRelease tests/deno/",
+    "test": "deno test --no-prompt --allow-read --allow-write --allow-env --allow-run --allow-net=127.0.0.1 --allow-sys=hostname,osRelease tests/deno/",
     "build": "deno run --no-prompt --allow-read --allow-write --allow-run --allow-env tools/build_extension.ts",
     "compile": "deno run --no-prompt --allow-read --allow-write --allow-run --allow-env tools/compile.ts",
-    "check": "deno check src/cli/main.ts src/extension/snapshot.ts tools/build_extension.ts tools/compile.ts",
+    "check": "deno check src/cli/main.ts src/extension/snapshot.ts src/extension/replay.ts tools/build_extension.ts tools/compile.ts",
+    "serve": "deno run --no-prompt --allow-read --allow-write --allow-net=127.0.0.1:8798,indraneelk.github.io,agents.lumalabs.ai,api.anthropic.com,api.cloudflare.com,api.cohere.com,api.deepgram.com,api.deepseek.com,api.elevenlabs.io,api.exa.ai,api.firecrawl.dev,api.fireworks.ai,api.groq.com,api.mistral.ai,api.openai.com,api.replicate.com,api.resend.com,api.tavily.com,api.together.xyz,api.virlo.ai,api.z.ai,huggingface.co,openrouter.ai --allow-run=security,secret-tool --allow-env src/cli/main.ts serve",
     "lint": "deno lint",
     "fmt": "deno fmt"
   },

@@ -1,0 +1,535 @@
+// keyrack-next Phase 2 commands: the helper (serve), pairing, drive sessions and the ref-based drive surface,
+// check, recipe test (canary, v1 or v2), get --dry-run, and site briefs (brief lint|show, info <site>).
+// The CLI reaches the helper only on 127.0.0.1:8798 with the per-install CLI token (~/.keyrack/next/cli.token).
+import * as fs from "../core/fs.ts";
+import { join, resolve, stem } from "../core/path.ts";
+import { env } from "../core/compat.ts";
+import { dumps } from "../core/pyjson.ts";
+import * as perms from "../core/perms.ts";
+import { lintBrief } from "../core/brief.ts";
+import type { Registry } from "../core/recipe/lint_v2.ts";
+import type { Obj } from "../core/recipe/lint_v1.ts";
+import type { Places } from "../core/resolve.ts";
+import { NEXT_PORT } from "../permissions.ts";
+import { PROFILE } from "../generated/build_info.ts";
+import { dryGetReport } from "./dryrun.ts";
+
+export interface Ctx {
+  home: string;
+  places: Places;
+  repo: string | null;
+  registry: Registry | null;
+  out: (s?: string) => void;
+  err: (s: string) => void;
+}
+
+export class HelperDown extends Error {}
+export class UsageError extends Error {}
+
+export const port = () => Number(env("NEXT_PORT") || NEXT_PORT);
+
+async function cliToken(home: string): Promise<string | null> {
+  try {
+    const t = (await fs.readText(join(home, "next", "cli.token"))).trim();
+    return /^[0-9a-f]{64}$/.test(t) ? t : null;
+  } catch {
+    return null;
+  }
+}
+
+/** One call to the helper: [status, body]. HelperDown when nothing listens. */
+export async function call(home: string, method: string, path: string, body?: unknown, timeoutMs = 300000) {
+  const token = await cliToken(home);
+  let r: Response;
+  try {
+    r = await fetch(`http://127.0.0.1:${port()}${path}`, {
+      method,
+      headers: { "X-Keyrack": "1", "Content-Type": "application/json", ...(token ? { "X-Keyrack-Token": token } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (e) {
+    if ((e as Error).name === "TimeoutError") throw e;
+    throw new HelperDown();
+  }
+  const text = await r.text();
+  let data: any = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = { error: text.slice(0, 200) };
+  }
+  return [r.status, data] as [number, any];
+}
+
+const DOWN = "keyrack-next: the helper isn't running. Start it: keyrack-next serve (it listens on 127.0.0.1:8798, " +
+  "next to the Python helper on 8799)";
+
+async function req(c: Ctx, method: string, path: string, body?: unknown): Promise<[number, any] | null> {
+  try {
+    return await call(c.home, method, path, body);
+  } catch (e) {
+    if (e instanceof HelperDown) {
+      c.err(DOWN);
+      return null;
+    }
+    throw e;
+  }
+}
+
+function report(c: Ctx, st: number, data: any, asJson: boolean, text: (d: any) => string[]): number {
+  if (st >= 400) {
+    if (asJson) c.out(JSON.stringify({ ok: false, status: st, ...(data ?? {}) }, null, 2));
+    else c.err(`keyrack-next: ${data?.error ?? `helper said ${st}`}`);
+    return st === 401 || st === 403 ? 1 : st === 409 || st === 410 ? 2 : 1;
+  }
+  if (asJson) c.out(JSON.stringify(data, null, 2));
+  else for (const l of text(data)) c.out(l);
+  return 0;
+}
+
+// ---------- serve ----------
+export async function cmdServe(c: Ctx, flags: Record<string, string | true>): Promise<number> {
+  const { startHelper } = await import("../helper/server.ts");
+  const prof: string = PROFILE;
+  const compiled = import.meta.url.includes("/deno-compile-"); // from source the build profile doesn't apply
+  if (compiled && (prof === "phase2-cli" || prof === "phase1")) {
+    c.err(
+      "keyrack-next: this binary has no network permission to serve; run keyrack-next-helper serve (or from source: deno task serve)",
+    );
+    return 1;
+  }
+  if (compiled && prof === "phase2-helper") {
+    // baked write permission is `.keyrack,.keygal` relative to the start folder: it must be $HOME (plan §11 risk 1)
+    const home = Deno.env.get("HOME") ?? "";
+    fs.allow(home);
+    fs.allow(Deno.cwd());
+    if (!home || (await fs.realPath(Deno.cwd())) !== (await fs.realPath(home))) {
+      c.err(
+        `keyrack-next-helper: start me in your home folder (cd ~), so .keyrack is ~/.keyrack (now in ${Deno.cwd()})`,
+      );
+      return 1;
+    }
+  }
+  const p = typeof flags["--port"] === "string" ? Number(flags["--port"]) : port();
+  const h = await startHelper({ home: c.home, places: c.places, registry: c.registry, repo: c.repo, port: p });
+  c.out(`keyrack-next: listening on http://127.0.0.1:${h.port} (engine 6; the Python helper keeps 8799)`);
+  c.out(
+    `keyrack-next: ${h.paired.length} paired extension(s). New ones show a 6-digit code in the Keyrack popup: ` +
+      "keyrack-next pair <code>",
+  );
+  await h.server!.finished;
+  return 0;
+}
+
+// ---------- pairing ----------
+export async function cmdPair(c: Ctx, pos: string[], flags: Record<string, string | true>): Promise<number> {
+  const sub = pos[0];
+  const asJson = !!flags["--json"];
+  if (sub === "list" || sub === undefined) {
+    const r = await req(c, "GET", "/pair/list");
+    if (!r) return 1;
+    return report(c, r[0], r[1], asJson, (d) => [
+      ...(d.paired.length
+        ? d.paired.map((p: Obj) => `paired   ${p.profile}  engine ${p.engine}  extension ${p.version}  since ${p.at}`)
+        : ["(no paired extension)"]),
+      ...d.pending.map((p: Obj) =>
+        `waiting  ${p.profile}  engine ${p.engine}: confirm with keyrack-next pair <code shown in its popup>`
+      ),
+    ]);
+  }
+  if (sub === "revoke") {
+    const who = pos[1];
+    if (!who) throw new UsageError("pair revoke <profile|--all>");
+    const r = await req(
+      c,
+      "POST",
+      "/pair/revoke",
+      who === "--all" || flags["--all"] ? { all: true } : { profile: who },
+    );
+    if (!r) return 1;
+    return report(c, r[0], r[1], asJson, (d) => [`removed ${d.removed} pairing(s)`]);
+  }
+  if (!/^\d{6}$/.test(sub)) {
+    c.err("keyrack-next: pair <6-digit code from the Keyrack popup> | pair list | pair revoke <profile>");
+    return 2;
+  }
+  const r = await req(c, "POST", "/pair/confirm", { code: sub });
+  if (!r) return 1;
+  return report(c, r[0], r[1], asJson, (d) => [
+    `paired: the Keyrack extension in Chrome profile ${d.profile} (engine ${d.engine}, extension ${d.version})`,
+  ]);
+}
+
+// ---------- sessions and the drive surface ----------
+export async function cmdSession(c: Ctx, pos: string[], flags: Record<string, string | true>): Promise<number> {
+  const asJson = !!flags["--json"];
+  const sub = pos[0];
+  if (sub === "start") {
+    const site = pos[1];
+    if (!site) throw new UsageError("session start <site> [--label L]");
+    const r = await req(c, "POST", "/session/start", {
+      site,
+      ...(typeof flags["--label"] === "string" ? { label: flags["--label"] } : {}),
+    });
+    if (!r) return 1;
+    return report(c, r[0], r[1], asJson, (d) => [
+      `session ${d.session}: ${d.site} (${d.domains.join(", ")}), {label} = ${d.label}, ${
+        Math.round(d.expiresIn / 60)
+      } min idle limit`,
+      "drive: keyrack-next open <url on those domains> | snapshot | click <ref> | fill <ref> <value> | session end",
+    ]);
+  }
+  if (sub === "end") {
+    const r = await req(c, "POST", "/session/end", {});
+    if (!r) return 1;
+    return report(c, r[0], r[1], asJson, (d) => [d.ended ? `ended ${d.ended}` : "no session"]);
+  }
+  const r = await req(c, "GET", "/session");
+  if (!r) return 1;
+  return report(
+    c,
+    r[0],
+    r[1],
+    asJson,
+    (d) => [`session ${d.session}: ${d.site} (${d.domains.join(", ")}), {label} = ${d.label}`],
+  );
+}
+
+export async function cmdDrive(
+  c: Ctx,
+  cmd: string,
+  pos: string[],
+  flags: Record<string, string | true>,
+): Promise<number> {
+  const asJson = !!flags["--json"];
+  const b: Obj = {};
+  if (typeof flags["--profile"] === "string") b.profile = flags["--profile"];
+  if (typeof flags["--epoch"] === "string") b.epoch = flags["--epoch"];
+  if (cmd === "open") {
+    if (!pos[0]) throw new UsageError("open <https url on the session's domains>");
+    b.url = pos[0];
+  }
+  if (cmd === "click" || cmd === "fill") {
+    if (!pos[0]) {
+      throw new UsageError(`${cmd} <ref>${cmd === "fill" ? " <value>" : ""}  (refs come from keyrack-next snapshot)`);
+    }
+    b.ref = pos[0];
+  }
+  if (cmd === "fill") {
+    if (pos[1] === undefined) {
+      throw new UsageError("fill <ref> <value>  ({label}, {date}, {date+N} or a short plain text)");
+    }
+    b.value = pos[1];
+  }
+  const r = await req(c, "POST", `/drive/${cmd}`, b);
+  if (!r) return 1;
+  return report(c, r[0], r[1], asJson, (d) => {
+    if (d.status === "login") return [`(sign-in page) ${d.message}`];
+    if (cmd === "snapshot") return [`# ${d.url}  epoch ${d.epoch}${d.truncated ? "  (truncated)" : ""}`, d.text];
+    if (cmd === "look") return [JSON.stringify(d, null, 2)];
+    if (cmd === "info") {
+      return [`Chrome profile ${d.profile || "(not signed in to Chrome)"}, extension ${d.version}, engine ${d.engine}`];
+    }
+    if (cmd === "rows") return [JSON.stringify(d, null, 2)];
+    return [d.status === "ok" ? `ok: ${d.url}` : `tab is ${d.status}`];
+  });
+}
+
+/** Human-only: a screenshot for debugging, never for agents (no MCP tool, TTY confirmation, keys covered first). */
+export async function cmdDebugScreenshot(c: Ctx, pos: string[]): Promise<number> {
+  const file = pos[0];
+  if (!file || !file.endsWith(".png")) throw new UsageError("debug screenshot <file.png>");
+  if (!Deno.stdin.isTerminal() || !Deno.stdout.isTerminal()) {
+    c.err("keyrack-next: debug screenshot is for a human at a terminal (agents use snapshot); refused");
+    return 1;
+  }
+  const answer = prompt("Capture the Keyrack work tab (key-like text is covered first)? Type yes:");
+  if (answer !== "yes") return 1;
+  const r = await req(c, "POST", "/debug/screenshot", { confirm: "human" });
+  if (!r) return 1;
+  if (r[0] >= 400) return report(c, r[0], r[1], false, () => []);
+  const m = String(r[1].png ?? "").match(/^data:image\/png;base64,(.*)$/);
+  if (!m) {
+    c.err("keyrack-next: no image came back");
+    return 1;
+  }
+  const dst = resolve(file);
+  const bin = Uint8Array.from(atob(m[1]), (ch) => ch.charCodeAt(0));
+  fs.allow(Deno.cwd());
+  await fs.writeBytes(dst, bin); // baked --allow-write=. : only under the current folder
+  c.out(`wrote ${dst} (${r[1].masked ?? 0} key-like element(s) covered)`);
+  return 0;
+}
+
+// ---------- check / recipe test / feed ----------
+export async function cmdCheck(c: Ctx, pos: string[], flags: Record<string, string | true>): Promise<number> {
+  const r = await req(c, "POST", "/check", pos[0] ? { id: pos[0] } : {});
+  if (!r) return 1;
+  return report(
+    c,
+    r[0],
+    r[1],
+    !!flags["--json"],
+    (d) =>
+      d.checks.length
+        ? d.checks.map((x: Obj) =>
+          `${x.key_id}  ${String(x.site).padEnd(10)} ${String(x.validity).padEnd(8)}${x.why ? `  (${x.why})` : ""}`
+        )
+        : ["keyrack-next: no active keys to check"],
+  );
+}
+
+export async function cmdRecipeTest(c: Ctx, pos: string[], flags: Record<string, string | true>): Promise<number> {
+  const site = pos[0];
+  if (!site) {
+    throw new UsageError(
+      "recipe test <site> [--v2] [--profile P] [--json]  (replays up to, not including, the mint click)",
+    );
+  }
+  const r = await req(c, "POST", "/request", {
+    cmd: "canary",
+    site,
+    format: flags["--v2"] ? "v2" : undefined,
+    ...(typeof flags["--profile"] === "string" ? { profile: flags["--profile"] } : {}),
+  });
+  if (!r) return 1;
+  const code = report(c, r[0], r[1], !!flags["--json"], (d) => {
+    const x = d.data ?? {};
+    return [
+      `${site} (${d.format}): ${x.status}${x.failedAt != null ? ` at step ${x.failedAt}` : ""}${
+        x.reason ? ` (${x.reason})` : ""
+      }`,
+      ...(x.steps ?? []).map((s: Obj) =>
+        `  ${s.ok ? "ok " : "BAD"} step ${s.i} ${s.type ?? s.action}${s.mints ? " (mint: located, not clicked)" : ""}`
+      ),
+      ...(x.keyRows != null ? [`  key rows on the keys page: ${x.keyRows}`] : []),
+    ];
+  });
+  return code || (r[1]?.data?.status === "ok" ? 0 : r[1]?.data?.status === "needs-login" ? 2 : 1);
+}
+
+export async function cmdFeedPull(c: Ctx, flags: Record<string, string | true>): Promise<number> {
+  const r = await req(c, "POST", "/feed/pull", {});
+  if (!r) return 1;
+  return report(
+    c,
+    r[0],
+    r[1],
+    !!flags["--json"],
+    (d) => [`feed: ${d.status}${d.version ? ` (version ${d.version})` : ""}${d.error ? `: ${d.error}` : ""}`],
+  );
+}
+
+// ---------- get --dry-run ----------
+export async function cmdGetDry(
+  c: Ctx,
+  pos: string[],
+  flags: Record<string, string | true>,
+  multi: Record<string, string[]>,
+): Promise<number> {
+  const site = pos[0];
+  if (!site) {
+    throw new UsageError(
+      "get <site> --dry-run [--var V] [--env F] [--to T] [--new] [--perm p] [--scope k=v] [--label L | --id ID]",
+    );
+  }
+  if (!flags["--dry-run"]) {
+    c.err(
+      "keyrack-next: Phase 2 only resolves (get --dry-run); minting stays with the Python `keyrack get` until Phase 4",
+    );
+    return 2;
+  }
+  let P: string[] = [], S: perms.Scope = {};
+  try {
+    P = perms.parsePerms(multi["--perm"]);
+    S = perms.parseScope(multi["--scope"]);
+  } catch (x) {
+    if (!(x instanceof perms.PermsError)) throw x;
+    c.out(
+      JSON.stringify({ schema: "keyrack.dryrun/1", cmd: "get", site, status: "error", problems: [x.message] }, null, 2),
+    );
+    return 1;
+  }
+  const s = (k: string) => (typeof flags[k] === "string" ? flags[k] as string : null);
+  const rep = await dryGetReport({
+    home: c.home,
+    places: c.places,
+    site,
+    variable: s("--var"),
+    env: s("--env") ?? ".env",
+    to: s("--to"),
+    isNew: !!flags["--new"],
+    perms: P,
+    scope: S,
+    label: s("--label"),
+    id: s("--id"),
+    profile: s("--profile") ?? env("PROFILE") ?? null,
+    helper: async () => {
+      try {
+        const [st, d] = await call(c.home, "GET", "/profiles", undefined, 3000);
+        return st === 200 && Array.isArray(d) ? d : [];
+      } catch {
+        return null;
+      }
+    },
+  });
+  c.out(dumps(rep, { indent: 2 }));
+  return ({ ok: 0, needs_human: 2, error: 1 } as Record<string, number>)[rep.status];
+}
+
+// ---------- site briefs ----------
+async function briefFiles(c: Ctx, pos: string[]): Promise<string[]> {
+  for (const p of pos) fs.allow(resolve(p));
+  if (pos.length) return pos.map((p) => resolve(p));
+  if (!c.repo) return [];
+  const dir = join(c.repo, "briefs");
+  return (await fs.list(dir, ".json")).map((f) => join(dir, f));
+}
+
+export async function cmdBriefLint(c: Ctx, pos: string[], flags: Record<string, string | true>): Promise<number> {
+  const files = await briefFiles(c, pos);
+  if (!files.length) {
+    c.out("keyrack-next: no briefs to lint");
+    return 0;
+  }
+  const res: Obj[] = [];
+  for (const f of files) {
+    let b: unknown;
+    try {
+      b = JSON.parse(await fs.readText(f));
+    } catch {
+      res.push({ file: f, site: stem(f), errors: ["not valid JSON"], warnings: [] });
+      continue;
+    }
+    const [errors, warnings] = lintBrief(b, stem(f), { registry: c.registry });
+    res.push({ file: f, site: stem(f), errors, warnings });
+  }
+  const bad = res.filter((r) => r.errors.length).length;
+  if (flags["--json"]) {
+    c.out(
+      JSON.stringify({ schema: "keyrack.brieflint/1", files: res, pass: res.length - bad, total: res.length }, null, 2),
+    );
+    return bad ? 1 : 0;
+  }
+  for (const r of res) {
+    c.out(
+      `${r.errors.length ? "✗" : "✓"} ${r.site}${
+        r.warnings.length ? ` (${r.warnings.length} warning${r.warnings.length !== 1 ? "s" : ""})` : ""
+      }`,
+    );
+    for (const m of r.errors) c.out(`    error: ${m}`);
+    for (const m of r.warnings) c.out(`    warn:  ${m}`);
+  }
+  c.out(`${res.length - bad}/${res.length} briefs pass`);
+  return bad ? 1 : 0;
+}
+
+export async function loadBrief(c: Ctx, site: string): Promise<Obj | null> {
+  for (const dir of [join(c.home, "briefs"), ...(c.repo ? [join(c.repo, "briefs")] : [])]) {
+    const f = join(dir, `${site}.json`);
+    if (await fs.exists(f)) {
+      const b = JSON.parse(await fs.readText(f));
+      const [errs] = lintBrief(b, site, { registry: c.registry });
+      if (errs.length) {
+        c.err(`keyrack-next: ${f} fails brief lint (${errs[0]}); ignored`);
+        continue;
+      }
+      return b;
+    }
+  }
+  return null;
+}
+
+export async function cmdBriefShow(c: Ctx, pos: string[]): Promise<number> {
+  const site = pos[0];
+  if (!site) throw new UsageError("brief show <site>");
+  const b = await loadBrief(c, site);
+  if (!b) {
+    c.err(`keyrack-next: no brief for ${site}`);
+    return 1;
+  }
+  c.out(dumps(b, { indent: 2, ensureAscii: false }));
+  return 0;
+}
+
+const v = (b: Obj, f: string) => (b[f] && typeof b[f] === "object" ? b[f].value : undefined);
+const conf = (b: Obj, f: string) => (b[f]?.confidence && b[f].confidence !== "docs" ? ` [${b[f].confidence}]` : "");
+
+/** `keyrack-next info <site>`: what a key from this site will be able to do, before anything is minted. */
+export async function cmdInfoSite(c: Ctx, site: string, flags: Record<string, string | true>): Promise<number> {
+  const b = await loadBrief(c, site);
+  if (!b) {
+    c.err(
+      `keyrack-next: no brief for ${site} yet (briefs/<site>.json); keyrack-next recipe show ${site} has the recipe`,
+    );
+    return 1;
+  }
+  const kt = v(b, "keyTypes"), kf = v(b, "keyFormat"), pm = v(b, "perms"), ex = v(b, "expiry"), sl = v(b, "spendLimit");
+  const info: Obj = {
+    schema: "keyrack.info/1",
+    site,
+    name: b.name,
+    keysPage: v(b, "dashboard")?.keysPage ?? null,
+    keyTypes: kt?.types?.map((t: Obj) => t.kind) ?? null,
+    preferForAgents: kt?.preferForAgents ?? null,
+    prefix: kf?.prefix ?? kf?.prefixes ?? null,
+    shownOnce: v(b, "shownOnce") ?? null,
+    perms: pm ? { model: pm.model, options: pm.options ?? [] } : null,
+    expiry: ex ?? null,
+    spendLimit: sl ?? null,
+    envVar: v(b, "envVars")?.primary ?? null,
+    check: v(b, "check")?.url ?? null,
+    managementApi: v(b, "managementApi")?.exists ?? null,
+    disagreements: (b.disagreements ?? []).map((d: Obj) => d.field),
+    updated: b.updated,
+  };
+  if (flags["--json"]) {
+    c.out(JSON.stringify(info, null, 2));
+    return 0;
+  }
+  const yn = (x: unknown) => (x === true ? "yes" : x === false ? "no" : "unknown");
+  c.out(`${b.name} (${site}), brief of ${b.updated}`);
+  c.out(`  keys page:     ${info.keysPage ?? "?"}`);
+  c.out(
+    `  key types:     ${(info.keyTypes ?? ["?"]).join(", ")}; for agents: ${info.preferForAgents ?? "?"}${
+      conf(b, "keyTypes")
+    }`,
+  );
+  c.out(
+    `  format:        ${[].concat(info.prefix ?? "?").join(" | ")}${conf(b, "keyFormat")}; shown once: ${
+      yn(info.shownOnce)
+    }${conf(b, "shownOnce")}`,
+  );
+  c.out(
+    `  permissions:   ${
+      pm
+        ? `${pm.model}${
+          pm.options?.length ? ` (${pm.options.slice(0, 6).join(", ")}${pm.options.length > 6 ? ", …" : ""})` : ""
+        }`
+        : "not documented"
+    }`,
+  );
+  c.out(
+    `  expiry:        ${
+      ex
+        ? [...(ex.options ?? []), ex.neverExpires ? "(can be set to never expire)" : ""].filter(Boolean).join(", ") ||
+          "?"
+        : "not documented"
+    }${conf(b, "expiry")}`,
+  );
+  c.out(
+    `  spend limit:   ${
+      sl
+        ? (sl.perKey ? `per key${sl.options?.length ? ` (${sl.options.join(", ")})` : ""}` : "not per key")
+        : "not documented"
+    }${conf(b, "spendLimit")}`,
+  );
+  c.out(`  env var:       ${info.envVar ?? "?"}`);
+  c.out(`  check:         ${info.check ?? "none"}${conf(b, "check")}`);
+  c.out(`  key API:       ${yn(info.managementApi)}`);
+  if (info.disagreements.length) {
+    c.out(`  docs disagree with what Keyrack saw on: ${info.disagreements.join(", ")} (observed wins)`);
+  }
+  return 0;
+}

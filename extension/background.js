@@ -5,11 +5,16 @@ importScripts("feed.js"); // FEED_URL, TRUSTED_KEYS, verifyBundle, refreshFeed, 
 importScripts("engine.js"); // in-page functions (doStep, readKey, listKeyRows, ...), validateKey, clickUntil
 importScripts("probe.js"); // sensitiveHost, matchesLogin, classifyProbe (the profile scan)
 importScripts("snapshot.js"); // snapshotPage: the agent's ref tree, keys masked (built from src/extension/snapshot.ts)
+importScripts("replay.js"); // KR6: recipe v2 replay + the hardened drive surface (built from src/extension/replay.ts)
 
-const SERVER = "http://127.0.0.1:8799";
+const SERVER = "http://127.0.0.1:8799"; // the Python helper (keyrack serve)
+const NEXT = "http://127.0.0.1:8798"; // the Deno helper (keyrack-next serve): paired, hardened drive surface
 // Recipe engine version. Keep in step with ENGINE in the keyrack script. Bump when the
 // engine learns a new action or field; the helper refuses jobs that need a newer engine.
-const ENGINE = 5; // 5: the "probe" job (keyrack profiles scan)
+// 5: the "probe" job (keyrack profiles scan). 6: recipe format v2 replayed natively (selector alternatives,
+// keyrack.* custom steps), snapshot refs, and the paired keyrack-next helper on 8798. The Python helper (8799)
+// is served exactly as before (it never sends v2 recipes).
+const ENGINE = 6;
 const HDR = { "X-Keyrack": "1", "Content-Type": "application/json" };
 const DEFAULT_LOGIN = ["/login", "/signin", "/sign-in", "/signup", "/sign-up", "/auth", "accounts.google.com"];
 
@@ -215,7 +220,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     if (msg.type === "start-recording") return reply(await startRecording(msg.tab));
     if (msg.type === "stop-recording") return reply(await stopRecording(msg));
     if (msg.type === "status") {
-      return reply({ recording: !!(await get("recording")), rec: await get("rec"), recipes: (await get("recipes")) || {}, server: await serverUp() });
+      const np = await get("nextPair");
+      return reply({ recording: !!(await get("recording")), rec: await get("rec"), recipes: (await get("recipes")) || {}, server: await serverUp(),
+        nextPairCode: np && !(await get("nextToken")) ? np.code : null });
     }
     if (msg.type === "delete-recipe") {
       const all = (await get("recipes")) || {};
@@ -262,7 +269,7 @@ async function manualItems() {
 }
 async function saveManual(site, recipe, token) {
   const items = await manualItems();
-  const read = ((recipe && recipe.steps) || []).find((s) => s.action === "readKey") || {};
+  const read = KR6.isV2Recipe(recipe) ? KR6.readOpV2(recipe) : ((recipe && recipe.steps) || []).find((s) => s.action === "readKey") || {};
   const url = (recipe && (recipe.keysPage || recipe.startUrl)) || null;
   items[site] = { site, token: token || null, url: url && onDomain(url, recipeDomains(recipe)) ? url : null, prefix: read.prefix || "", at: Date.now() };
   await set("manual", items);
@@ -388,12 +395,27 @@ function armNetHook(a) {
 
 // Did a failed run stop at or after the click that creates the key? Then a key may exist on the
 // site, so it must never be retried automatically: the human can finish by hand instead.
-const mintIndex = (recipe) => (recipe && recipe.steps ? recipe.steps.findIndex((s) => s.mints) : -1);
+const mintIndex = (recipe) => (KR6.isV2Recipe(recipe) ? KR6.mintIndexV2(recipe)
+  : recipe && recipe.steps ? recipe.steps.findIndex((s) => s.mints) : -1);
+// From the mint click until the run ends, nothing may capture the screen (the debug screenshot refuses).
+const runState = { active: 0, pastMint: 0 };
 const pastMint = (recipe, info) => { const m = mintIndex(recipe); return m >= 0 && info && info.step != null && info.step >= m; };
 
 async function runRecipe(site, opts = {}) {
   const recipe = opts.recipe || await getRecipe(site);
   if (!recipe) throw new RunError("no-recipe", `No recipe for "${site}". Open the site and use Learn in the Keyrack popup.`);
+  runState.active++;
+  let mintSeen = false;
+  try {
+    if (KR6.isV2Recipe(recipe)) return await runRecipeV2(site, recipe, opts, () => { if (!mintSeen) { mintSeen = true; runState.pastMint++; } });
+    return await runRecipeV1(site, recipe, opts, () => { if (!mintSeen) { mintSeen = true; runState.pastMint++; } });
+  } finally {
+    runState.active--;
+    if (mintSeen) runState.pastMint--;
+  }
+}
+
+async function runRecipeV1(site, recipe, opts, onMint) {
   const domains = recipeDomains(recipe);
   if (!onDomain(recipe.startUrl, domains)) throw new RunError("off-domain", "The recipe's start page isn't on its own domains", { step: -1, action: "start" });
   const tab = await chrome.tabs.create({ url: recipe.startUrl, active: true });
@@ -435,6 +457,7 @@ async function runRecipe(site, opts = {}) {
       if (i === mintAt && fromResponse) {
         await inPage(tab.id, armNetHook, { nonce, urlPrefix: read.urlPrefix, prefix: read.prefix || "", ttl: 180000 }).catch(() => false);
       }
+      if (i === mintAt) onMint();
       let r;
       if (step.action === "click" && step.expect && !found) {
         // Click until the dialog (or field) it should open appears; see clickUntil for the mint rule.
@@ -478,6 +501,176 @@ async function runRecipe(site, opts = {}) {
   // tell whether our row's display is unique when the site has no non-key-like row ID.
   const rowDisplays = after ? after.r.map((r) => r.display).filter(Boolean) : [];
   return { key: found, account, newRows, sawBefore: !!before, rowDisplays };
+}
+
+// ---------- ENGINE 6: recipe format v2 ----------
+// A targeting step = KR6.v2Locate in the extension's ISOLATED world (selector alternatives in order; aria/ by the
+// accessible name and role that snapshotPage computes) marks the element, then the v1 doStep acts on the mark in
+// the page (MAIN world), so cookie banners, native confirms and the key baseline work exactly as in v1.
+async function inIsolated(tabId, func, arg) {
+  const [has] = await chrome.scripting.executeScript({ target: { tabId }, world: "ISOLATED", func: () => typeof snapshotPage === "function" });
+  if (!(has && has.result)) await chrome.scripting.executeScript({ target: { tabId }, world: "ISOLATED", files: ["snapshot.js"] });
+  const [res] = await chrome.scripting.executeScript({ target: { tabId }, world: "ISOLATED", func, args: [arg ?? null] });
+  if (res && res.error) throw new Error(String(res.error.message || res.error));
+  return res && res.result;
+}
+const newMark = () => "k" + crypto.randomUUID().replace(/-/g, "").slice(0, 16);
+
+async function actV2(tabId, op, label, extra = {}) {
+  const mark = newMark();
+  const loc = await inIsolated(tabId, KR6.v2Locate, KR6.locateArgs(op, mark));
+  if (!loc || !loc.ok) return loc && loc.why === "bad textRe" ? { why: "bad textRe" } : null;
+  try {
+    if (op.action === "hover") return await inPage(tabId, KR6.pageEvent, { kind: "hover", mark });
+    return await inPage(tabId, doStep, KR6.doStepFor(op, mark, label, extra));
+  } finally {
+    inPage(tabId, KR6.clearMark, mark).catch(() => {});
+  }
+}
+
+async function runRecipeV2(site, recipe, opts, onMint) {
+  const domains = recipeDomains(recipe);
+  if (!onDomain(recipe.startUrl, domains)) throw new RunError("off-domain", "The recipe's start page isn't on its own domains", { step: -1, action: "start" });
+  const tab = await chrome.tabs.create({ url: recipe.startUrl, active: true });
+  await waitLoaded(tab.id);
+  await sleep(1200);
+  if (await isLoginPage(tab.id, recipe)) {
+    await waitForHumanLogin(tab.id, recipe);
+    await chrome.tabs.update(tab.id, { url: recipe.startUrl });
+    await sleep(300);
+    await waitLoaded(tab.id);
+  }
+  const mintAt = KR6.mintIndexV2(recipe);
+  const read = KR6.readOpV2(recipe);
+  const fromResponse = read.from === "response" && onDomain(read.urlPrefix, domains);
+  const nonce = crypto.randomUUID().replace(/-/g, "");
+  let found = null, account = null, before = null;
+  for (let i = 0; i < recipe.steps.length; i++) {
+    const op = KR6.stepOp(recipe.steps[i]);
+    const where = { step: i, action: op.type || "?" };
+    if (op.kind === "refuse") throw new RunError("bad-recipe", `Step ${i} (${op.type}) isn't something Keyrack runs`, where);
+    if (found && !(op.kind === "act" && op.action === "click")) continue; // after the key: only tidy-up clicks
+    if (op.kind === "skip") continue;
+    if (op.kind === "goto") {
+      if (!onDomain(op.url, domains)) throw new RunError("off-domain", `Step ${i} would leave the recipe's domains`, where);
+      await chrome.tabs.update(tab.id, { url: op.url });
+      await sleep(300);
+      await waitLoaded(tab.id);
+    } else if (op.kind === "wait") {
+      const ok = await retry(async () => { const r = await inIsolated(tab.id, KR6.v2Locate, { selectors: op.selectors, mark: newMark() }); return r && r.ok ? r : null; }, Math.min(op.timeout || 10000, 30000));
+      if (!ok) throw new RunError("step-failed", `Step ${i}: what it waits for never appeared`, where);
+    } else if (op.kind === "key") {
+      await inPage(tab.id, KR6.pageEvent, { kind: "key", key: op.key, type: op.type }).catch(() => null);
+    } else if (op.kind === "act") {
+      if (!found) await waitIfReauth(tab.id, recipe, where);
+      const ds = await domainState(tab.id, recipe);
+      if (ds === "login") throw new RunError("needs-login", "Got sent to a login page mid-flow", where);
+      if (ds === "off") {
+        if (found) break;
+        throw new RunError("off-domain", `The page left the recipe's domains before step ${i}; stopped`, where);
+      }
+      if (!before && !found) {
+        const rows = await inPage(tab.id, listKeyRows).catch(() => null);
+        if (rows && rows.length) before = rows;
+      }
+      if (i === mintAt && fromResponse) {
+        await inPage(tab.id, armNetHook, { nonce, urlPrefix: read.urlPrefix, prefix: read.prefix || "", ttl: 180000 }).catch(() => false);
+      }
+      if (i === mintAt) onMint();
+      const act = () => actV2(tab.id, op, opts.label != null ? opts.label : null);
+      let r;
+      if (op.action === "click" && op.expect && !found) {
+        const out = await clickUntil({
+          click: () => retry(act, 10000),
+          present: () => inPage(tab.id, hasSelector, op.expect).catch(() => false),
+          fingerprint: () => inPage(tab.id, pageFingerprint).catch(() => null),
+          sleep, mints: i === mintAt,
+        });
+        if (!out.ok && out.clicks) throw new RunError("expect-missing", `Clicked "${op.label}" (step ${i}) but what it should open never appeared`, where);
+        r = out.ok ? out.result : null;
+      } else {
+        r = await retry(act, 10000);
+      }
+      if (!r && found) break;
+      if (!r) throw new RunError("step-failed", `Couldn't ${op.action} "${op.label}" (step ${i}). The site may have changed; re-learn it.`, where);
+      await sleep(700);
+      await waitLoaded(tab.id);
+      const t = await chrome.tabs.get(tab.id);
+      if (onLoginPage(t.url, recipe)) throw new RunError("needs-login", "Got sent to a login page mid-flow", where);
+      if (!found) await waitIfReauth(tab.id, recipe, where);
+    } else if (op.kind === "readKey") {
+      const key = await retry(() => inPage(tab.id, readKey, { action: "readKey", prefix: op.prefix, selector: op.selector, from: fromResponse ? "response" : "dom", nonce }), 15000);
+      if (fromResponse) await inPage(tab.id, armNetHook, { nonce, disarm: true }).catch(() => {});
+      if (!key) throw new RunError("no-key", "Flow ran but no key appeared", where);
+      found = key;
+      if (!(recipe.account && recipe.account.page)) account = await inPage(tab.id, pageAccount, recipe.account || null).catch(() => null);
+    }
+  }
+  if (!found) throw new RunError("bad-recipe", "Recipe has no keyrack.readKey step");
+  const sameRow = (x, y) => (x.ids[0] && x.ids[0] === y.ids[0]) || (x.display === y.display && x.text === y.text);
+  const prev = before || [];
+  const after = await retry(async () => {
+    const r = await inPage(tab.id, listKeyRows).catch(() => null);
+    return r && r.length > prev.length ? { ok: true, r } : null;
+  }, 8000);
+  const newRows = after ? after.r.filter((r) => !prev.some((p) => sameRow(p, r))) : [];
+  if (!account) account = await readAccount(tab.id, recipe).catch(() => null);
+  const rowDisplays = after ? after.r.map((r) => r.display).filter(Boolean) : [];
+  return { key: found, account, newRows, sawBefore: !!before, rowDisplays };
+}
+
+// Canary for v2 (keyrack-next recipe test): replay up to, not including, the mint click (located, not clicked).
+async function canaryV2(tabId, recipe) {
+  const report = { site: recipe.site, format: "v2", steps: [], status: "ok" };
+  const domains = recipeDomains(recipe);
+  if (!onDomain(recipe.startUrl, domains)) return { ...report, status: "broken", reason: "off-domain start page" };
+  await chrome.tabs.update(tabId, { url: recipe.startUrl, active: true });
+  await sleep(400);
+  await waitLoaded(tabId);
+  await sleep(1200);
+  if (await isLoginPage(tabId, recipe)) return { ...report, status: "needs-login" };
+  const mintAt = KR6.mintIndexV2(recipe);
+  if (mintAt < 0) return { ...report, status: "broken", reason: "recipe has no keyrack.mint step" };
+  for (let i = 0; i <= mintAt; i++) {
+    const op = KR6.stepOp(recipe.steps[i]);
+    if (op.kind === "refuse") { report.status = "broken"; report.failedAt = i; report.reason = `unsupported step ${op.type}`; break; }
+    if (op.kind === "skip" || op.kind === "key") continue;
+    const ds = op.kind === "goto" ? (onDomain(op.url, domains) ? "ok" : "off") : await domainState(tabId, recipe);
+    if (ds === "login") { report.status = "needs-login"; break; }
+    if (ds === "off") { report.status = "broken"; report.failedAt = i; report.reason = "off-domain"; break; }
+    if (op.kind === "goto") {
+      await chrome.tabs.update(tabId, { url: op.url });
+      await sleep(300);
+      await waitLoaded(tabId);
+      report.steps.push({ i, type: op.type, ok: true });
+      continue;
+    }
+    if (op.kind !== "act") continue;
+    const dry = i === mintAt;
+    const r = dry
+      ? await retry(async () => { const l = await inIsolated(tabId, KR6.v2Locate, KR6.locateArgs(op, newMark())); return l && l.ok ? l : null; }, 10000)
+      : await retry(() => actV2(tabId, op, "keyrack-canary"), 10000);
+    report.steps.push({ i, type: op.type, target: op.label, ok: !!r, ...(r && r.alt != null ? { alt: r.alt } : {}), ...(dry ? { mints: true, clicked: false } : {}) });
+    if (!r) {
+      if (await isLoginPage(tabId, recipe)) { report.status = "needs-login"; break; }
+      report.status = "broken"; report.failedAt = i; break;
+    }
+    if (!dry) { await sleep(700); await waitLoaded(tabId); }
+  }
+  let cleanup = "left page";
+  for (const text of ["Cancel", "Close"]) {
+    const c = await inPage(tabId, doStep, { action: "click", text }).catch(() => null);
+    if (c && c.ok) { cleanup = `clicked ${text}`; break; }
+  }
+  report.cleanup = cleanup;
+  if (recipe.keysPage) {
+    await chrome.tabs.update(tabId, { url: recipe.keysPage });
+    await sleep(400);
+    await waitLoaded(tabId);
+    const rows = await stableRows(tabId, 8000);
+    report.keyRows = rows ? rows.length : 0;
+  }
+  return report;
 }
 
 // Which account is signed in. recipe.account may name a page that shows it ({page}) or a whoami endpoint ({url, field}).
@@ -585,7 +778,7 @@ async function drive() { return (await get("drive")) || { startUrl: null, steps:
 
 
 
-async function handleJob(job) {
+async function handleJob(job, opt = {}) {
   const a = job.args || {};
   switch (job.cmd || "get") {
     case "get": {
@@ -697,7 +890,7 @@ async function handleJob(job) {
       // Replay a recipe up to (not including) the step that creates a key, then back out.
       // Proves every step still works without minting anything.
       const recipe = a.recipe;
-      const t = await workTab();
+      const t = opt.tab || await workTab();
       const report = { site: recipe.site, steps: [], status: "ok" };
       if (!onDomain(recipe.startUrl, recipeDomains(recipe))) return { data: { ...report, status: "broken", reason: "off-domain start page" } };
       await chrome.tabs.update(t.id, { url: recipe.startUrl, active: true });
@@ -845,12 +1038,224 @@ async function pollLoop() {
   }
 }
 
+// ---------- keyrack-next (the Deno helper on 8798): pairing + the hardened, session-bound drive surface ----------
+// Pairing: this extension makes a 6-digit code and a random token, registers both with the helper
+// (POST /pair/request; the helper keeps only the token's hash), and shows the code (badge PAIR, popup). The human
+// runs `keyrack-next pair <code>`; from then on every /next, /ack and /result carries the token, and the helper
+// answers 401 to anything without it. Nothing from 8798 can reach the legacy commands (screenshot, open of any
+// URL, tab lists): handleNextJob only knows the commands below.
+const hexToken = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, "0")).join("");
+const extVersion = () => { try { return chrome.runtime.getManifest().version; } catch (_) { return "?"; } };
+
+async function pairNext() {
+  let p = await get("nextPair");
+  if (!p || Date.now() - p.at > 10 * 60 * 1000) {
+    const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
+    p = { code, token: hexToken(32), at: Date.now() };
+    await set("nextPair", p);
+  }
+  const r = await fetch(`${NEXT}/pair/request`, {
+    method: "POST", headers: HDR,
+    body: JSON.stringify({ code: p.code, token: p.token, profile: (await profileEmail()) || "unknown", engine: ENGINE, version: extVersion() }),
+  });
+  const body = await r.json().catch(() => ({}));
+  if (r.ok && body.paired) {
+    await set("nextToken", p.token);
+    await chrome.storage.local.remove("nextPair");
+    if ((await chrome.action.getBadgeText({})) === "PAIR") chrome.action.setBadgeText({ text: "" });
+    return true;
+  }
+  if (!(await chrome.action.getBadgeText({}))) {
+    chrome.action.setBadgeText({ text: "PAIR" });
+    chrome.action.setBadgeBackgroundColor({ color: "#06c" });
+  }
+  return false;
+}
+
+async function nextTab() {
+  const id = await get("nextTabId");
+  if (id != null) { try { return await chrome.tabs.get(id); } catch (_) {} }
+  const t = await chrome.tabs.create({ url: "about:blank", active: true });
+  await set("nextTabId", t.id);
+  return t;
+}
+
+// Is the session's tab on the site? "ok" | "login" (a sign-in redirect: no snapshot, no actions) | "off".
+async function sessionState(tab, session) {
+  const st = KR6.tabState(tab.url, session, false);
+  if (st !== "off") return st;
+  if (!String(tab.url || "").startsWith("https:")) return "off";
+  if (KR6.sensitiveHost(tab.url) && !KR6.loginOnlyHost(tab.url)) return "off";
+  const looks = await inPage(tab.id, looksLikeLogin).catch(() => false);
+  return KR6.tabState(tab.url, session, !!looks);
+}
+const LOGIN_WAIT = { status: "login", message: "The tab is on a sign-in page: the human signs in; snapshot again when it is back on the site." };
+
+async function sessionTab(a, need = "ok") {
+  const s = a.session;
+  if (!s || !Array.isArray(s.domains) || !s.domains.length) throw new RunError("no-session", "Drive commands need a session (keyrack-next session start <site>)");
+  const t = await nextTab();
+  const st = await sessionState(t, s);
+  if (st === "off") throw new RunError("off-session", `The tab is not on ${s.site}'s domains; refused (open a page of the site first)`);
+  return { t, st, s };
+}
+
+async function checkInExtension(recipe, key) {
+  // A recipe whose check host isn't baked into the helper: the extension (host access to the recipe's own
+  // domains) calls it. The key is never sent back.
+  const chk = recipe && recipe.check;
+  if (!chk || !onDomain(chk.url, recipeDomains(recipe))) return { valid: null, why: "no check on the recipe's domains" };
+  const method = chk.method || "GET";
+  if (!["GET", "POST"].includes(method)) return { valid: null, why: "unsupported method" };
+  const headers = { [chk.header || "Authorization"]: String(chk.value || "Bearer {key}").replace("{key}", key) };
+  let body;
+  if (method === "POST" && chk.body != null) { body = String(chk.body).replace("{key}", key); headers["Content-Type"] = "application/json"; }
+  try {
+    const r = await fetch(chk.url, { method, headers, body, credentials: "omit", redirect: "error" });
+    return { valid: r.status >= 200 && r.status < 300 ? true : [401, 403].includes(r.status) ? false : null, status: r.status };
+  } catch (_) {
+    return { valid: null, why: "network" };
+  }
+}
+
+async function handleNextJob(job) {
+  const a = job.args || {};
+  switch (job.cmd) {
+    case "info": // only what the agent needs: no tabs, no hosts, no user agent
+      return { data: { profile: await profileEmail(), version: extVersion(), engine: ENGINE } };
+    case "open": {
+      const why = KR6.driveOpenProblem(a.url, a.session);
+      if (why) throw new RunError("open-refused", `open refused: ${why}`);
+      const t = await nextTab();
+      await chrome.tabs.update(t.id, { url: a.url, active: true });
+      await sleep(400);
+      const loaded = await waitLoaded(t.id);
+      const st = await sessionState(loaded, a.session);
+      return { data: st === "ok" ? { status: "ok", url: loaded.url, title: loaded.title } : st === "login" ? LOGIN_WAIT : { status: "off" } };
+    }
+    case "snapshot": {
+      const { t, st } = await sessionTab(a);
+      if (st === "login") return { data: LOGIN_WAIT };
+      const show = Array.isArray(a.showValues) ? a.showValues.map(String).filter((v) => !KR6.fillProblem(v)).slice(0, 16) : [];
+      const [res] = await chrome.scripting.executeScript({ target: { tabId: t.id }, world: "ISOLATED", func: snapshotPage, args: [{ showValues: show }] });
+      if (res && res.error) throw new Error(String(res.error.message || res.error));
+      return { data: { status: "ok", ...(res && res.result) } };
+    }
+    case "look": {
+      const { t, st } = await sessionTab(a);
+      if (st === "login") return { data: LOGIN_WAIT };
+      return { data: { status: "ok", ...(await inPage(t.id, describePage)) } };
+    }
+    case "click":
+    case "fill": {
+      const { t, st } = await sessionTab(a);
+      if (st === "login") return { data: LOGIN_WAIT };
+      let value = null;
+      if (job.cmd === "fill") {
+        const why = KR6.fillProblem(a.raw);
+        if (why) throw new RunError("fill-refused", `fill refused: ${why}`);
+        value = KR6.renderFill(a.raw, String(a.label || "keyrack"));
+      }
+      const mark = newMark();
+      const tg = await inIsolated(t.id, KR6.refTarget, { ref: a.ref, epoch: a.epoch || null, mark, fill: job.cmd === "fill" });
+      if (!tg || !tg.ok) throw new RunError(tg && tg.why === "stale-ref" ? "stale-ref" : "ref-failed", `${job.cmd} ${a.ref}: ${(tg && tg.why) || "page error"}${tg && tg.why === "stale-ref" ? " (snapshot again)" : ""}`);
+      const step = job.cmd === "click" ? { action: "click", selector: `[data-keyrack-t="${mark}"]` }
+        : tg.type === "select" ? { action: "select", selector: `[data-keyrack-t="${mark}"]`, option: value }
+        : { action: "fill", selector: `[data-keyrack-t="${mark}"]`, value };
+      const r = await inPage(t.id, doStep, step).catch((e) => ({ ok: false, why: String(e && e.message || e) }));
+      inPage(t.id, KR6.clearMark, mark).catch(() => {});
+      if (!r || !r.ok) throw new RunError("step-failed", `Couldn't ${job.cmd} ${a.ref}`);
+      await sleep(800);
+      const loaded = await waitLoaded(t.id);
+      const st2 = await sessionState(loaded, a.session);
+      return { data: st2 === "ok" ? { status: "ok", url: loaded.url, title: loaded.title, ...(value != null ? { typed: value } : {}) } : st2 === "login" ? LOGIN_WAIT : { status: "off" } };
+    }
+    case "rows": {
+      const { t, st } = await sessionTab(a);
+      if (st === "login") return { data: LOGIN_WAIT };
+      return { data: (await stableRows(t.id, 10000)) || [] };
+    }
+    case "canary": {
+      const recipe = a.recipe;
+      const t = await nextTab();
+      if (KR6.isV2Recipe(recipe)) return { data: await canaryV2(t.id, recipe) };
+      return handleJob({ ...job, cmd: "canary" }, { tab: t });
+    }
+    case "probe":
+      if (!a.recipe) throw new Error("probe needs a recipe");
+      return { data: await probeSite(a.recipe, Math.min(Number(a.timeout) || 30000, 60000)) };
+    case "check":
+      return { data: await checkInExtension(a.recipe, String(a.key || "")) };
+    case "debug-screenshot": {
+      // Human-only (keyrack-next debug screenshot asks on a TTY; never reachable over MCP). Key-like text is
+      // covered first, and nothing is captured from a mint click until that run has ended.
+      if (runState.pastMint) throw new RunError("refused", "A key is being made right now: no screenshots until the run ends");
+      const t = await nextTab();
+      await chrome.tabs.update(t.id, { active: true });
+      await chrome.windows.update(t.windowId, { focused: true });
+      await sleep(300);
+      const m = await inPage(t.id, KR6.keyOverlay, {});
+      if (!m || !m.ok) throw new RunError("refused", "Couldn't cover key-like text on this page; no screenshot");
+      try {
+        await sleep(150);
+        if (runState.pastMint) throw new RunError("refused", "A key is being made right now: no screenshots until the run ends");
+        return { data: { png: await chrome.tabs.captureVisibleTab(t.windowId, { format: "png" }), masked: m.masked } };
+      } finally {
+        await inPage(t.id, KR6.keyOverlay, { remove: true }).catch(() => {});
+      }
+    }
+    default:
+      throw new Error(`Unknown command ${job.cmd}`);
+  }
+}
+
+let pollingNext = false;
+async function pollNextLoop() {
+  if (pollingNext) return;
+  pollingNext = true;
+  try {
+    for (;;) {
+      const token = await get("nextToken");
+      if (!token) {
+        let ok;
+        try { ok = await pairNext(); } catch (_) { break; } // keyrack-next isn't running; the alarm retries
+        if (!ok) { await sleep(3000); continue; }
+        continue;
+      }
+      const auth = { ...HDR, "X-Keyrack-Token": token };
+      let job;
+      try {
+        const me = await profileEmail();
+        const r = await fetch(`${NEXT}/next`, { headers: { ...auth, "X-Keyrack-Profile": me || "unknown", "X-Keyrack-Engine": String(ENGINE), "X-Keyrack-Version": extVersion() } });
+        if (r.status === 204) continue;
+        if (r.status === 401) { await chrome.storage.local.remove("nextToken"); continue; } // unpaired: pair again
+        if (r.status !== 200) { await sleep(5000); continue; }
+        job = await r.json();
+        if (stopping) break;
+        await fetch(`${NEXT}/ack`, { method: "POST", headers: auth, body: JSON.stringify({ id: job.id }) });
+      } catch (_) {
+        break;
+      }
+      let body;
+      try { body = { id: job.id, ...(await handleNextJob(job)) }; }
+      catch (e) { body = { id: job.id, error: String(e.message || e), errorInfo: errorInfo(e) }; }
+      await fetch(`${NEXT}/result`, { method: "POST", headers: auth, body: JSON.stringify(body) }).catch(() => {});
+    }
+  } finally {
+    pollingNext = false;
+  }
+}
+
 chrome.alarms.create("poll", { periodInMinutes: 0.5 });
 chrome.alarms.create("feed", { periodInMinutes: 60 });
 chrome.alarms.onAlarm.addListener((a) => a.name === "poll" && pollLoop());
+chrome.alarms.onAlarm.addListener((a) => a.name === "poll" && pollNextLoop());
 chrome.alarms.onAlarm.addListener((a) => a.name === "feed" && refreshFeedNow());
 chrome.runtime.onStartup.addListener(pollLoop);
 chrome.runtime.onInstalled.addListener(pollLoop);
+chrome.runtime.onStartup.addListener(pollNextLoop);
+chrome.runtime.onInstalled.addListener(pollNextLoop);
 chrome.runtime.onStartup.addListener(refreshFeedNow);
 chrome.runtime.onInstalled.addListener(refreshFeedNow);
 pollLoop();
+pollNextLoop();

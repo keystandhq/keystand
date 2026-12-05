@@ -2,7 +2,7 @@
 // Supports what extension/engine.js uses: elements built from a JSON tree, attributes, text,
 // visibility (the `hidden` attribute), value setters on the prototype (React-style fills),
 // click handlers, events, and the selector subset: tag, #id, .class, [attr], [attr=v], [attr="v"],
-// :not(<compound>), :first-child, :last-child, descendant (space) and child (>) combinators, comma lists.
+// [attr^=v], [attr*=v], [attr$=v], [attr=v i], :not(<compound>), :first-child, :last-child, descendant (space) and child (>) combinators, comma lists.
 //
 // Tree format: ["tag", {attrs..., "on:click": fn}, child, "text", ...]  (attrs object optional).
 
@@ -70,6 +70,7 @@ class Element extends Node_ {
   get offsetParent() { return this.isVisible ? (this.parentElement || null) : null; }
   getClientRects() { return this.isVisible ? [{}] : []; }
   scrollIntoView() {}
+  get isConnected() { let n = this; while (n.parentElement) n = n.parentElement; return n.tagName === "HTML"; }
   contains(o) { for (let n = o; n; n = n.parentElement) if (n === this) return true; return false; }
   // events
   addEventListener(type, fn) { (this._listeners[type] = this._listeners[type] || []).push(fn); }
@@ -134,7 +135,7 @@ function parseList(sel) {
     return parts;
   });
 }
-const COMPOUND_RE = /(\*|[a-zA-Z][a-zA-Z0-9-]*)|#([\w-]+)|\.([\w-]+)|\[([\w-]+)(?:=("[^"]*"|'[^']*'|[^\]]*))?\]|:not\(([^)]*)\)|:(first|last)-child/g;
+const COMPOUND_RE = /(\*|[a-zA-Z][a-zA-Z0-9-]*)|#([\w-]+)|\.([\w-]+)|\[([\w-]+)(?:([\^*$]?)=("[^"]*"|'[^']*'|[^\]\s]*)(?:\s+(i))?)?\]|:not\(([^)]*)\)|:(first|last)-child/g;
 function matchCompound(el, comp) {
   let used = 0;
   for (const m of comp.matchAll(COMPOUND_RE)) {
@@ -144,12 +145,20 @@ function matchCompound(el, comp) {
     if (m[2] && el.getAttribute("id") !== m[2]) return false;
     if (m[3] && !(el.getAttribute("class") || "").split(/\s+/).includes(m[3])) return false;
     if (m[4]) {
-      const v = el.getAttribute(m[4]);
+      let v = el.getAttribute(m[4]);
       if (v === null) return false;
-      if (m[5] !== undefined && v !== m[5].replace(/^["']|["']$/g, "")) return false;
+      if (m[6] !== undefined) {
+        let want = m[6].replace(/^["']|["']$/g, "");
+        if (m[7]) { v = v.toLowerCase(); want = want.toLowerCase(); }
+        const op = m[5];
+        if (op === "" && v !== want) return false;
+        if (op === "^" && !v.startsWith(want)) return false;
+        if (op === "*" && !v.includes(want)) return false;
+        if (op === "$" && !v.endsWith(want)) return false;
+      }
     }
-    if (m[6] !== undefined && matchCompound(el, m[6].trim())) return false;
-    if (m[7]) { const sib = el.parentElement ? el.parentElement.children : [el]; if (sib[m[7] === "first" ? 0 : sib.length - 1] !== el) return false; }
+    if (m[8] !== undefined && matchCompound(el, m[8].trim())) return false;
+    if (m[9]) { const sib = el.parentElement ? el.parentElement.children : [el]; if (sib[m[9] === "first" ? 0 : sib.length - 1] !== el) return false; }
   }
   return used === comp.length;
 }
@@ -199,6 +208,9 @@ function install(tree, { url = "https://app.example.com/keys" } = {}) {
   globalThis.document = document;
   globalThis.window = globalThis;
   globalThis.location = { href: url };
+  // Event classes the engine constructs (node has Event but no MouseEvent/PointerEvent/KeyboardEvent)
+  class MiniEvent { constructor(type, o = {}) { Object.assign(this, o); this.type = type; this.bubbles = !!o.bubbles; } }
+  for (const k of ["MouseEvent", "PointerEvent", "KeyboardEvent"]) if (typeof globalThis[k] !== "function") globalThis[k] = MiniEvent;
   return document;
 }
 

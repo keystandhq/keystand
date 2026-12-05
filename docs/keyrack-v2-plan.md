@@ -167,9 +167,10 @@ Schema: `schema/recipe.v2.schema.json` (reference; `lint_v2` is authoritative, a
   - `keyrack.fill` `{selectors, value}`: a templated fill (`{label}`, `{date}`, `{date+N}`). A literal fill
     is a plain `change`.
   - `keyrack.select` `{selectors, option?, pick?, note?}`: v1 `select`.
-- **v1 stays readable forever.** A file without `format` is v1. Both helpers serve v1 to engines ≤ 6; v2 is
-  converted to v1 for them when it only uses the converter's shapes (`v2ToV1` returns `null` otherwise and
-  the recipe needs engine 7, see Phase 2).
+- **v1 stays readable forever.** A file without `format` is v1. **ENGINE 6 replays v2 natively** (Phase 2;
+  this replaces the earlier "engine 7" wording): a v2 recipe that `v2ToV1` can express is served as v1 to an
+  older engine; one it can't (`null`) needs engine 6. The Python helper never sends v2 (it refuses v2 user
+  recipes, DIFFERENCES.md D7), so an ENGINE 6 extension serves it exactly as before.
 
 **v1 → v2 conversion** (`keyrack recipe convert`), one v2 step per v1 step (so step indexes and lint paths
 stay the same):
@@ -300,6 +301,8 @@ reads, `destructiveHint` for revoke/rotate.
 | `keyrack_list` | `{site?, label?: glob, perm?: string[]}` |
 | `keyrack_check` | `{key?: string}` |
 | `keyrack_revoke` | `{key: string, confirm: const "revoke <key>"}`: anything else → `isError`, nothing done |
+| `keyrack_link` (Phase 4) | `{key: string, from: string (path:VAR or store:name)}`: links a tracked key to its row; refuses below STRONG or owner ≠ yours/team |
+| `keyrack_replace` (Phase 4) | `{key: string, from: string}`: writes an owner-supplied new value to every confirmed place of the old one |
 
 `keyrack_get` with `env` delivery runs in the agent's project dir (the MCP server is started there).
 
@@ -452,6 +455,28 @@ server, database or server-side browser.
    with per-user state (accounts, private recipes synced across machines), or report **volume** beyond the
    free tiers (millions/day) or needing real analytics. None of these are in this plan.
 
+### 8.2 Storage (decision 2026-12-05)
+
+Two kinds of data, stored differently:
+
+- **What Keyrack ships** (key patterns, site briefs, recipes): authored **one file per provider in git**
+  (`recipes/<site>.json`, `briefs/<site>.json`, the pattern catalog's per-provider files), reviewed as PRs, and
+  **compiled by CI into one signed bundle** (Ed25519, pinned keys, anti-rollback, as the recipe feed today). At
+  runtime the helper and the extension load the verified bundle into an **in-memory prefix index**: an
+  Aho-Corasick / trie prefilter over the literal prefixes and fixed substrings, then the full regex only for the
+  candidates it yields. Thousands of patterns stay a few MB and match in one pass over a file; nothing is
+  queried over the network.
+- **What Keyrack observes on the user's machine** (the ledger, discovered rows, match records, scan history):
+  moves from JSON files to a **local SQLite database** (`~/.keyrack/keyrack.db`, 0600) in **Phase 4**, through
+  Deno's built-in `node:sqlite` (no dependency; the zero-deps rule holds). The same rules as the JSON ledger:
+  **no secrets and no file paths** in any table (values never stored; pointers by project id / store name;
+  `Ledger.save`'s path and perms checks become table constraints plus the same validation before every write).
+  Migration: on first use the JSON ledger is imported (and kept, as `ledger.json` plus a `.v2.bak`); during the
+  transition the TS build also writes `ledger.json` after every change, so the **Python `keyrack` keeps reading
+  the JSON** until it is retired (Phase 4 exit). One writer: the helper.
+- **The only server-side database is the reports Worker's D1** (§8.1 item 5): anonymous success reports, no IP,
+  not deployed in this plan. There is no Keyrack server holding user data.
+
 ---
 
 ## 9. Phases and exit criteria
@@ -509,6 +534,35 @@ domain is refused (login redirect allowed); no `screenshot` tool or route exists
 masks and refuses after mint; `fill` with an email/URL/key-like value is refused by helper and extension;
 `info` has no tab list; drive calls without the token get 401; snapshot hides values other than `showValues`.
 
+**Status (2026-12-05): done.** What shipped and where it differs from the text above:
+- `keyrack-next serve` (from source: `deno task serve`; compiled: `dist/keyrack-next-helper`, which only starts in
+  `$HOME`) on 127.0.0.1:8798, `src/helper/server.ts`. The CLI is a separate binary (`dist/keyrack-next`, net only
+  to 8798), as §0 splits them. Phase 2 has **no `get` job**: the TS helper resolves and dry-runs, it never mints.
+- Pairing (built here rather than in Phase 6, because hardening 5 needs it): the extension makes a 6-digit code
+  and a random token, registers both (`POST /pair/request`; the helper stores only the token's sha256 in
+  `~/.keyrack/next/pairings.json`), shows the code (badge PAIR, popup); `keyrack-next pair <code>` confirms. The
+  CLI authenticates with `~/.keyrack/next/cli.token` (0600, made by the helper). Everything but `/health` and
+  `/pair/request` needs one of the two tokens (401); pending pair requests are capped at 8, 10 minutes each.
+- Drive sessions: `keyrack-next session start <site>` (domains from the registry, else the recipe, else the
+  brief; `{label}` fixed per session; 30-minute idle expiry) is a helper-side session the CLI token owns; the
+  "short-lived session token" of item 5 is this session id (the CLI doesn't hold a second token).
+- ENGINE 6 (`extension/replay.js`, built from `src/extension/replay.ts`): a v2 targeting step is located in the
+  isolated world (`v2Locate`, aria/ by the accessible name/role that `snapshotPage` computes; text/; css; xpath/;
+  pierce/; `keyrack.textRe` slotted after the aria alternatives; dialog-first for labelled clicks; `pick`) and the
+  element is then acted on by the v1 `doStep` through a one-time `data-keyrack-t` mark, so cookie banners, native
+  confirms and the key baseline behave exactly as in v1. Refs: `refTarget` (stale after a new document/epoch;
+  never a password field). The extension polls both helpers; jobs from 8798 go to `handleNextJob` only (no
+  screenshot, no open-anything, no tab list); jobs from 8799 run the unchanged legacy handler.
+- Differential: the 4 recordings plus a generated mock dashboard per first-party recipe (21; decoy buttons,
+  wizard order, dialog-first, from:response) replayed by both engines with identical clicks, fills and keys
+  (`tests/replay.test.js`); `get --dry-run` JSON equal to Python for the 21 sites plus 12 ledger cases
+  (`tests/deno/dryrun_test.ts`; intentional differences D10–D15 in `tests/deno/DIFFERENCES.md`).
+- `check`: the helper reads the key back only from the recovery store (Keychain/secret-tool) in Phase 2; check
+  hosts baked into the helper binary (`CHECK_HOSTS`, = every first-party recipe's `check.url` host) are called by
+  the helper, others by the extension (`check` job). Ledger writes under the shared flock.
+- Live verification of the extension side (pairing, snapshot/click/fill on a real keys page, `recipe test --v2`)
+  is done by the maintainer after reloading the extension; it can't run in CI.
+
 ### Phase 3: learning, healing, MCP, WebMCP flag
 `learn start/mint/finish`, heal requests, `keyrack mcp` with the §5 tools, WebMCP detection behind the flag.
 **Exit:** a mock dashboard (minidom + a local HTTPS-less fixture page in the extension test harness) learned
@@ -521,34 +575,33 @@ Port `kgstores/` (runner, every store, flow, sync, where, scan, fingerprint, rot
 file per Python test module, same fake CLIs: `tests/fakes/fakecli.py` stays and is put first on PATH).
 Differential: every command with `--json` run by both against the same temp HOME + fakes, outputs compared.
 
-**Existing keys: discover and adopt** (new in Phase 4, built next to `where`/`rotate`). Keys the user made by
-hand before Keyrack, or outside it, become visible and, once a local copy is found, manageable.
+**Existing keys: discover, link, track** (new in Phase 4, built next to `where`/`rotate`). Keys the user made by
+hand before Keyrack, or outside it, become visible and, once a local copy is found, manageable. Vocabulary (user decision 2026-12-05, `docs/key-lifecycle-ux.md` §1): "adopt" is now **link**, "unmanaged" is now **tracked**; `management: managed | linked | tracked` (managed = linked, for keys Keyrack created).
 - `keyrack discover <site> [--json]`: **read-only**. Opens the recipe's `keysPage` and runs the existing `rows`
-  job (`listKeyRows`); every row becomes an **unmanaged** ledger entry with **no value**: site, account,
+  job (`listKeyRows`); every row becomes a **tracked** ledger entry with **no value**: site, account,
   profile, the site's name for the key (`siteLabel`), the masked display verbatim (`siteRecord.display`, as
   today), `siteKeyId` when the page carries one, and created / last-used / expiry / status where the page shows
-  them; flags `managed: false`, `valueKnown: false`, `source: "discover"`, `discoveredAt`. Re-running updates
+  them; flags `management: "tracked"`, `origin: "discovered"`, `owner: "unknown"` (unless the page is the user's own keys page: row match), `valueKnown: false`, `source: "discover"`, `discoveredAt`. Re-running updates
   those rows (matched by `siteKeyId`, else display + name) and marks rows that vanished `status: "gone"`. Where
   the site has a list API, that is used instead of the page: Cloudflare `GET /user/tokens` (real `expires_on`,
   `last_used_on`, policies → `perms`/`scope` with `permsSource: "site"`), later others with `managementApi` in
   their brief (§7.1).
 - **Matching local copies** to site keys: the `where` scanner (`.env` files, stores' listings, shell and git
   history, rc files) finds key-like values; for each, `mask_fits(value, display)` (the prefix and suffix the site
-  shows) and the recipe's `rowText` rules (e.g. OpenRouter `{label}({last3})`) are tried against the unmanaged
+  shows) and the recipe's `rowText` rules (e.g. OpenRouter `{label}({last3})`) are tried against the tracked
   rows. Certainty: exactly one row fits → `display`; a prefix-only display (e.g. `sk-proj-…`) or several fits →
   `ambiguous`, listed as candidates. A value that fits no row is reported as "a key Keyrack can't place".
-- `keyrack adopt <id> --from <path:VAR | store:name>`: only when the local copy fits **exactly one** unmanaged row.
-  Reads the value in memory, records `sha256` + fingerprint, puts a backup copy in the recovery store (Keychain),
-  adds a pointer for where it was found, and links it to that row: the entry becomes `managed: true`,
+- `keyrack link <id> --from <path:VAR | store:name>`: only when the local copy fits **exactly one** tracked row.
+  Reads the value in memory, records `sha256` + fingerprint, adds a pointer for where it was found, and links it to that row: the entry becomes `management: "linked"` (only at grade STRONG or EXACT and owner yours/team),
   `valueKnown: true`, confidence `strong` (never `certain`: that only comes from a creation diff). Values are
   never printed; output is id, site, name, display and where.
-- **Tracking unmanaged keys**: `list` shows them (marked `unmanaged`), expiry warnings, last-used, an
+- **Tracking keys**: `list` shows them (marked `tracked`), expiry warnings, last-used, an
   "unused for N days" finding (from the site's last-used column or API), and `where <id>` lists places by mask
   match (certainty `display`/`ambiguous`, below `fingerprint`).
-- **Rotate/revoke**: an unmanaged key can be rotated only after `adopt`, or with `--include-unconfirmed` when
+- **Rotate/revoke**: a tracked key can be rotated only after `link` (and only with owner yours/team), or with `--include-unconfirmed` when
   its places come from mask matching. Same rotate flow as today: mint the replacement with the same name and
   perms, write it to every found place, grace period, revoke the old one only once the site's last-used stops
-  moving. Revoking an unused unmanaged key needs an explicit confirmation naming it (`--yes <siteLabel>`), and
+  moving. Revoking an unused tracked key needs an explicit confirmation naming it (`--yes <siteLabel>`), and
   the usual row-scoped revoke checks (display or siteKeyId must identify exactly one row).
 - **Safety**: discover only reads; it stores only the masked display the site already shows (not a secret);
   Keyrack never infers or reconstructs full values from masks; the ledger still holds no paths (`--from` paths
@@ -556,7 +609,7 @@ hand before Keyrack, or outside it, become visible and, once a local copy is fou
 - Building blocks already there: `rows`/`listKeyRows`, `mask_fits`, `import`, the `where` scanner, fingerprints,
   Cloudflare's token API.
 
-**Key pattern catalog** (Phase 4, next to discover/adopt): the third signed feed artifact after recipes and briefs
+**Key pattern catalog** (Phase 4, next to discover/link): the third signed feed artifact after recipes and briefs
 (same bundle, signature and anti-rollback). Per key type: provider, regex / prefix / length / alphabet, secret vs
 public id, common env var names, and links to the site's brief and recipe. Format and seed data are being drafted
 in `docs/research/key-masks.md` (possibly importing gitleaks' MIT rules, with attribution; trufflehog is AGPL, so
@@ -566,8 +619,31 @@ variables to a provider, brief and recipe, and feeding the cleanup findings (unu
 real key values; every example must be obviously fake (`@@FAKEKEY(prefix,len)@@` style, as in the recordings).
 A Phase 5 scheduled job refreshes it (with the brief workflow, §8.1).
 
-**Exit:** all ported tests green; differential suite green for every JSON command; discover/adopt tested
-against recorded keys pages (minidom) and the fake Cloudflare API: re-discover marks gone rows, adopt refuses
+**Ownership and origin** (user decision 2026-12-05, "important"; `docs/key-lifecycle-ux.md` §1.1/1.1a). Every
+ledger entry gets `origin` (`created | imported | discovered | found`, never changes) and `owner` (`unknown |
+yours | team | external`, evidence-based; `unknown` for anything Keyrack didn't create), plus `ownerName` (what
+the user typed), `ownerAccountId` (from who-am-I), `ownerEvidence[]` (`whoami`, `row-match`, `created`, `user`),
+`receivedFrom`/`receivedAt`, `purpose` and `note`. Owner is set by the site's key-only **who-am-I check** (a new
+recipe and brief field `whoami: {url, header, accountPath}`), a row match on the user's own keys page, or the
+user's `--owner`. Rotate and revoke on the site require owner ∈ {yours, team}; any owner gets track, check,
+`where` and **`keyrack replace <id> --from …`** (write an owner-supplied new value to every confirmed place of the
+old one: rotation without minting). The TS ledger types (`src/core/ledger.ts`) gain these fields in Phase 4;
+Phase 2 didn't touch them.
+
+**Inputs for discover/link/where matching:** `docs/research/key-masks.md` (mask taxonomy, matching grades and
+their exact thresholds, the tracked-entry and match-record data model, the key pattern catalog format) and the
+fixtures in `tests/fixtures/masks/`.
+
+**Backup copy (intended Phase 4 default; a user question is still pending; the Python behaviour is unchanged
+until then):** no extra copy by default; when the user has a primary vault (a read-capable store in their
+config) it is the backup; the Keychain only as a last resort, when a key would otherwise live only in write-only
+stores. `link` above follows this rule instead of always copying to the Keychain.
+
+**Storage moves to SQLite** (§8.2): the ledger, discovered rows, match records and scan history move from JSON
+to `~/.keyrack/keyrack.db` in this phase, with the JSON migration.
+
+**Exit:** all ported tests green; the ledger lives in SQLite (JSON migrated, Python still reads the JSON); differential suite green for every JSON command; discover/link tested
+against recorded keys pages (minidom) and the fake Cloudflare API: re-discover marks gone rows, link refuses
 ambiguous and zero matches, no value appears in any output or in the ledger; the user runs
 `keyrack-next` for a week with the Python helper as fallback; then `keyrack` is renamed (Python kept as
 `keyrack-py` for one release).

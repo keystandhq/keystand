@@ -61,7 +61,7 @@ const CLICKS = new Set(["click", "doubleClick"]);
 // ---------- the new trust rules ----------
 export interface Registry {
   format?: number;
-  sites: Record<string, { domains: string[]; reviewed?: string; evidence?: string[] }>;
+  sites: Record<string, { domains: string[]; reviewed?: string; evidence?: string[]; docs?: string[] }>;
 }
 export type Tier = "local" | "community" | "verified";
 

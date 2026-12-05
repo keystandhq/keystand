@@ -1,0 +1,128 @@
+// extension/background.js loaded in a sandbox with a fake `chrome` (no browser): the ENGINE 6 drive surface that
+// the paired keyrack-next helper (8798) reaches. Proves the extension-side refusals of the Phase 2 hardening:
+// open (http, sensitive, off-session), fill (emails, URLs, key-like text), info (no tab list), debug screenshot
+// (refused from the mint step until the run ends), unknown legacy commands, and the pairing request.
+const test = require("node:test");
+const assert = require("node:assert");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+function load({ tabUrl = "https://platform.example.com/keys", fetchImpl } = {}) {
+  const store = {};
+  const calls = [];
+  const tab = { id: 7, windowId: 1, url: tabUrl, title: "Keys", status: "complete" };
+  const chrome = {
+    storage: { local: { get: async (k) => ({ [k]: store[k] }), set: async (o) => Object.assign(store, o), remove: async (k) => { delete store[k]; } } },
+    action: { setBadgeText: (o) => calls.push(["badge", o.text]), setBadgeBackgroundColor: () => {}, getBadgeText: async () => "" },
+    alarms: { create: () => {}, onAlarm: { addListener: () => {} } },
+    runtime: { onStartup: { addListener: () => {} }, onInstalled: { addListener: () => {} }, onMessage: { addListener: () => {} }, getManifest: () => ({ version: "0.2.0" }), id: "fakeid" },
+    identity: { getProfileUserInfo: async () => ({ email: "" }) },
+    tabs: {
+      get: async () => tab, create: async (o) => { calls.push(["create", o.url]); return tab; },
+      update: async (_id, o) => { calls.push(["update", o.url]); if (o.url) tab.url = o.url; return tab; },
+      query: async () => { calls.push(["query"]); return [tab]; },
+      captureVisibleTab: async () => { calls.push(["capture"]); return "data:image/png;base64,AAAA"; },
+    },
+    windows: { update: async () => ({}) },
+    scripting: { executeScript: async (o) => { calls.push(["exec", o.world, o.func ? o.func.name : (o.files || []).join()]); const n = o.func && o.func.name; return [{ result: n === "keyOverlay" ? { ok: true, masked: 1 } : n === "looksLikeLogin" ? false : { ok: false, why: "fake page" } }]; } },
+    permissions: { contains: async () => false },
+  };
+  const ctx = vm.createContext({
+    chrome, console, URL, TextEncoder, TextDecoder, setTimeout, clearTimeout, Uint8Array, Uint32Array, atob, btoa,
+    crypto: globalThis.crypto, navigator: { userAgent: "test" },
+    fetch: fetchImpl || (async () => { throw new Error("helper down"); }),
+  });
+  ctx.self = ctx;
+  ctx.importScripts = (...files) => { for (const f of files) vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "extension", f), "utf8"), ctx, { filename: f }); };
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "extension", "background.js"), "utf8"), ctx, { filename: "background.js" });
+  return { ctx, calls, store, tab };
+}
+const session = { site: "example", domains: ["example.com"], loginPatterns: ["/login"] };
+const run = (b, job) => vm.runInContext("handleNextJob", b.ctx)(job);
+
+test("ENGINE 6, with replay.js loaded next to the v1 engine", () => {
+  const b = load();
+  assert.strictEqual(vm.runInContext("ENGINE", b.ctx), 6);
+  assert.strictEqual(typeof vm.runInContext("KR6.v2Locate", b.ctx), "function");
+  assert.strictEqual(typeof vm.runInContext("doStep", b.ctx), "function", "v1 engine still there");
+  assert.strictEqual(typeof vm.runInContext("sensitiveHost", b.ctx), "function", "probe.js's own function is untouched");
+});
+
+test("info: profile, extension version and ENGINE only (no tabs, no hosts)", async () => {
+  const b = load();
+  const r = await run(b, { cmd: "info", args: {} });
+  assert.deepStrictEqual(Object.keys(r.data).sort(), ["engine", "profile", "version"]);
+  assert.ok(!b.calls.some((c) => c[0] === "query"), "never lists tabs");
+});
+
+test("open: http, sensitive hosts, sign-in pages and off-session domains are refused before any tab moves", async () => {
+  const b = load();
+  for (const url of ["http://platform.example.com/", "https://mail.google.com/", "https://accounts.google.com/", "https://evil.example.net/", "https://www.paypal.com/"]) {
+    await assert.rejects(run(b, { cmd: "open", args: { url, session } }), /open refused/, url);
+  }
+  await assert.rejects(run(b, { cmd: "open", args: { url: "https://platform.example.com/" } }), /open refused: no drive session/);
+  assert.ok(!b.calls.some((c) => c[0] === "update"), "no navigation happened");
+  const ok = await run(b, { cmd: "open", args: { url: "https://platform.example.com/keys", session } });
+  assert.strictEqual(ok.data.status, "ok");
+});
+
+test("fill: emails, URLs and key-like values are refused in the extension too (even if a helper sent them)", async () => {
+  const b = load();
+  for (const raw of ["attacker@example.net", "https://evil.example.net/hook", "sk-" + "fake0".repeat(6), "{password}"]) {
+    await assert.rejects(run(b, { cmd: "fill", args: { ref: "e1", raw, label: "x", session } }), /fill refused/, raw);
+  }
+  assert.ok(!b.calls.some((c) => c[0] === "exec" && c[2] === "doStep"), "nothing typed");
+});
+
+test("drive commands need a session and an on-site tab; a sign-in redirect gets no snapshot", async () => {
+  let b = load();
+  await assert.rejects(run(b, { cmd: "snapshot", args: {} }), /need a session/);
+  b = load({ tabUrl: "https://evil.example.net/" });
+  await assert.rejects(run(b, { cmd: "snapshot", args: { session } }), /not on example's domains/);
+  await assert.rejects(run(b, { cmd: "click", args: { ref: "e1", session } }), /not on example's domains/);
+  b = load({ tabUrl: "https://accounts.google.com/signin" });
+  const r = await run(b, { cmd: "snapshot", args: { session } });
+  assert.strictEqual(r.data.status, "login");
+  assert.ok(!("text" in r.data) && !("refs" in r.data));
+});
+
+test("no screenshot command from keyrack-next; the debug screenshot masks keys and is refused after a mint click", async () => {
+  const b = load();
+  await assert.rejects(run(b, { cmd: "screenshot", args: {} }), /Unknown command screenshot/);
+  const ok = await run(b, { cmd: "debug-screenshot", args: {} });
+  assert.strictEqual(ok.data.masked, 1);
+  const order = b.calls.filter((c) => c[0] === "capture" || (c[0] === "exec" && c[2] === "keyOverlay")).map((c) => c[0]);
+  assert.deepStrictEqual(order, ["exec", "capture", "exec"], "cover, capture, uncover");
+  vm.runInContext("runState.pastMint = 1", b.ctx);
+  await assert.rejects(run(b, { cmd: "debug-screenshot", args: {} }), /no screenshots until the run ends/);
+});
+
+test("legacy-only commands are not reachable through keyrack-next", async () => {
+  const b = load();
+  for (const cmd of ["screenshot", "rowclick", "revoke", "save", "readkey", "reload", "get"]) {
+    await assert.rejects(run(b, { cmd, args: { session } }), /Unknown command/, cmd);
+  }
+});
+
+test("pairing: a 6-digit code and a random token go to /pair/request; the token is used once paired", async () => {
+  const seen = [];
+  let paired = false;
+  const fetchImpl = async (url, o = {}) => {
+    seen.push([url, o.headers || {}, o.body ? JSON.parse(o.body) : null]);
+    if (url.endsWith("/pair/request")) return { ok: true, status: 200, json: async () => ({ paired }) };
+    throw new Error("down");
+  };
+  const b = load({ fetchImpl });
+  assert.strictEqual(await vm.runInContext("pairNext", b.ctx)(), false);
+  const req = seen.find(([u]) => u.endsWith("/pair/request"));
+  assert.match(req[0], /^http:\/\/127\.0\.0\.1:8798\//);
+  assert.match(req[2].code, /^\d{6}$/);
+  assert.match(req[2].token, /^[0-9a-f]{64}$/);
+  assert.ok(b.calls.some((c) => c[0] === "badge" && c[1] === "PAIR"));
+  paired = true;
+  assert.strictEqual(await vm.runInContext("pairNext", b.ctx)(), true);
+  const last = seen.filter(([u]) => u.endsWith("/pair/request")).pop();
+  assert.strictEqual(b.store.nextToken, last[2].token, "the token that was confirmed is the one kept");
+  assert.strictEqual(b.store.nextPair, undefined);
+});

@@ -88,3 +88,54 @@ export async function listJson(dir: string): Promise<string[]> {
   for await (const e of Deno.readDir(dir)) if (e.isFile && e.name.endsWith(".json")) out.push(`${dir}/${e.name}`);
   return out.sort();
 }
+
+/** Fake store CLIs (tests/fakes/fakecli.py) for `security` and `secret-tool`, first on PATH: never the real
+ * Keychain. Returns {path, state}; the state folder holds security.json etc. */
+export async function fakeTools(home: string): Promise<{ path: string; state: string }> {
+  const bin = `${home}/fakebin`, state = `${home}/fakestate`;
+  await Deno.mkdir(bin, { recursive: true });
+  await Deno.mkdir(state, { recursive: true });
+  for (const t of ["security", "secret-tool"]) {
+    await Deno.writeTextFile(
+      `${bin}/${t}`,
+      `#!/bin/sh\nexec python3 "${ROOT}/tests/fakes/fakecli.py" "${state}" "${t}" "$@"\n`,
+    );
+    await Deno.chmod(`${bin}/${t}`, 0o755);
+  }
+  return { path: `${bin}:${Deno.env.get("PATH") ?? ""}`, state };
+}
+
+/** A port nothing listens on (bound, then released). */
+export function deadPort(): number {
+  const l = Deno.listen({ hostname: "127.0.0.1", port: 0 });
+  const p = (l.addr as Deno.NetAddr).port;
+  l.close();
+  return p;
+}
+
+/** Run a command with exactly this env (no inherited KEYRACK_*). */
+export async function runEnv(
+  cmd: string,
+  args: string[],
+  env: Record<string, string>,
+  cwd: string,
+  stdin?: string,
+): Promise<Run> {
+  const p = new Deno.Command(cmd, {
+    args,
+    cwd,
+    env,
+    clearEnv: true,
+    stdin: stdin === undefined ? "null" : "piped",
+    stdout: "piped",
+    stderr: "piped",
+  }).spawn();
+  if (stdin !== undefined) {
+    const w = p.stdin.getWriter();
+    await w.write(new TextEncoder().encode(stdin));
+    await w.close();
+  }
+  const o = await p.output();
+  const d = new TextDecoder();
+  return { code: o.code, stdout: d.decode(o.stdout), stderr: d.decode(o.stderr) };
+}

@@ -104,6 +104,13 @@ async function render() {
   fill($("server"),
     h("span", { class: "dot", style: `background:${s.server ? "#2a2" : "#bbb"}` }),
     s.server ? "Agent helper connected" : "Agent helper not running (run: keyrack serve)");
+  // keyrack-next (the Deno helper on 8798) asks to pair once: the human confirms this code in a terminal.
+  if (s.nextPairCode) {
+    $("pair").hidden = false;
+    fill($("pair"), h("b", {}, "Pair keyrack-next"), h("div", {}, "Run in a terminal: "),
+      h("code", {}, `keyrack-next pair ${s.nextPairCode}`),
+      h("div", { class: "muted" }, "Only pair if you just started keyrack-next yourself."));
+  }
 
   if (s.recording) {
     const steps = (s.rec && s.rec.steps) || [];

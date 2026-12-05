@@ -4,18 +4,49 @@ import { assert, assertEquals } from "./_assert.ts";
 import { bin, FIX, pyCli, ROOT, tempHome } from "./_helpers.ts";
 
 const BIN = `${ROOT}/dist/keyrack-next`;
+const HELPER = `${ROOT}/dist/keyrack-next-helper`;
 const built = await Deno.stat(BIN).then(() => true, () => false);
+const builtHelper = await Deno.stat(HELPER).then(() => true, () => false);
 
 Deno.test({ name: "binary: --version, licenses, permissions", ignore: !built }, async () => {
   const h = await tempHome();
   const v = await bin(BIN, ["--version"], h);
-  assert(/^keyrack-next 2\.0\.0-phase1 \(deno \d+\.\d+\.\d+, engine 5\)\n$/.test(v.stdout), v.stdout);
+  assert(/^keyrack-next 2\.0\.0-phase2 \(deno \d+\.\d+\.\d+, engine 6\)\n$/.test(v.stdout), v.stdout);
   const l = await bin(BIN, ["licenses"], h);
   assert(l.stdout.includes("MIT License") && l.stdout.includes("V8") && l.stdout.includes("BSD"));
   const p = await bin(BIN, ["permissions"], h);
+  // the CLI: writes only the current folder, network only to its own helper, runs only the recovery stores and git
+  assert(p.stdout.includes("profile phase2-cli"), p.stdout);
+  assert(p.stdout.includes(" --allow-write=. ") && p.stdout.includes("--allow-net=127.0.0.1:8798 "), p.stdout);
+  assert(p.stdout.includes("--allow-run=security,secret-tool,git "), p.stdout);
+  assert(!p.stdout.includes("8799") && !/--allow-net(?!=)/.test(p.stdout) && !/--allow-run(?!=)/.test(p.stdout));
+});
+
+Deno.test({
+  name: "binary: the CLI binary can't serve; the helper binary serves only from $HOME",
+  ignore: !built || !builtHelper,
+}, async () => {
+  const h = await tempHome();
+  const s = await bin(BIN, ["serve"], h);
+  assertEquals(s.code, 1);
+  assert(s.stderr.includes("keyrack-next-helper serve"), s.stderr);
+  const proj = await Deno.makeTempDir();
+  const r = await bin(HELPER, ["serve"], h, proj);
+  assertEquals(r.code, 1);
+  assert(r.stderr.includes("start me in your home folder"), r.stderr);
+  const p = await bin(HELPER, ["permissions"], h);
+  assert(p.stdout.includes("profile phase2-helper") && p.stdout.includes("--allow-write=.keyrack,.keygal "), p.stdout);
   assert(
-    p.stdout.includes("--allow-write=.") && !p.stdout.includes("--allow-net") && !p.stdout.includes("--allow-run"),
+    p.stdout.includes("--allow-net=127.0.0.1:8798,indraneelk.github.io,") &&
+      p.stdout.includes("--allow-run=security,secret-tool "),
   );
+  // drive commands with no helper running: a clear message, nothing else
+  const d = await bin(BIN, ["snapshot"], h);
+  assertEquals(d.code, 1);
+  assert(d.stderr.includes("helper isn't running"), d.stderr);
+  const sc = await bin(BIN, ["screenshot", "x.png"], h);
+  assertEquals(sc.code, 2);
+  assert(sc.stderr.includes("no screenshot for agents"));
 });
 
 Deno.test(
