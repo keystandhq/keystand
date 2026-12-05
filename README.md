@@ -193,7 +193,7 @@ c55b0e9f1234  openai     active   sk-xxxx-xxxx…xxxx …  -> keychain,env  [per
   If you change a token's permissions on the site, change them here with `keyrack perms`.
 - Perms are short lowercase strings (`a-z 0-9 : . _ * -`, ≤ 64 chars, ≤ 32 per key), e.g. `r2:read`,
   `zone:dns:edit`, `workers:deploy`, `admin`. Scope is `name=value` pairs (≤ 12), e.g. `bucket=media`,
-  `project=acme`, `zone=example.com`, `account=main`. Values must be names or short ids: anything that looks
+  `project=myapp`, `zone=example.com`, `account=main`. Values must be names or short ids: anything that looks
   like a key, token or email is refused (use `account=main`, not a 32-character account id).
 - Matching: a key qualifies when its perms grant **every** requested perm and its scope has **every** requested
   `name=value`. Equal strings match; a `*` segment matches one segment of the same shape (`r2:*` grants `r2:read`,

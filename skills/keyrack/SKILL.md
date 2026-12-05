@@ -81,7 +81,7 @@ Keyrack knows which Chrome profile is signed in to which site, and as which site
 ## Keys with specific permissions (Cloudflare, Supabase, ... many keys per account)
 - Ask for what the task needs: `keyrack get cloudflare --perm r2:read --scope bucket=media --json`. Perms are short
   lowercase strings (`r2:read`, `zone:dns:edit`, `workers:deploy`, `admin`), comma-separated or repeated; scope is
-  `name=value` (`bucket=media`, `project=acme`, `zone=example.com`). Ask for the least you need.
+  `name=value` (`bucket=media`, `project=myapp`, `zone=example.com`). Ask for the least you need.
 - Keyrack reuses only a key **recorded** with every requested perm (`r2:*` covers `r2:read`; `admin` and `*` cover
   only themselves) and every requested scope pair. Otherwise it makes a new key (ask the user first, as always) and
   `notes` say why ("2 cloudflare keys exist but none has r2:write on bucket=media").

@@ -2,7 +2,7 @@
 
 Ledger fields (metadata only, no secrets, no paths):
   "perms":       sorted list of short strings, e.g. ["r2:read", "zone:dns:edit"]   (missing = unknown)
-  "scope":       {"bucket": "media", "project": "acme", ...}                  (missing = unknown)
+  "scope":       {"bucket": "media", "project": "myapp", ...}                  (missing = unknown)
   "permsSource": "recipe" | "user" | "import" | "site" | "cloudflare-api" (read back from the site's API)
   "permsAt":     ISO time they were recorded
 
