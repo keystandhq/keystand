@@ -250,6 +250,20 @@ STEP_KEYS = {"click": {"action", "text", "textRe", "selector", "pick", "expect",
              "readKey": {"action", "prefix", "selector", "from", "urlPrefix", "note"}}
 EXPIRY_KEYS = {"days", "note"}
 DATE_PLUS_RE = re.compile(r"\{date\+(\d{1,4})\}")
+# Prompt-injection hardening (see docs/research/prompt-injection.md): zero-width/bidi characters and
+# Cyrillic/Greek look-alikes would otherwise slip "De​lete" or "Rеvоkе" past the word lists.
+INVISIBLE_RE = re.compile("[­᠎​-‏‪-‮⁠-⁤⁦-⁩﻿]")
+_CONFUSABLES = str.maketrans("аеорсухіјѕԁԛԝАВЕКМНОРСТХІЈЅαεορτυχνικΑΒΕΗΙΚΜΝΟΡΤΥΧΖ",
+                             "aeopcyxijsdqwABEKMHOPCTXIJSaeoptuxvikABEHIKMNOPTYXZ")
+
+
+def fold_confusables(s: str) -> str:
+    return INVISIBLE_RE.sub("", s).translate(_CONFUSABLES)
+
+
+# Areas a mint flow never needs to touch (word starts; selectors and labels).
+RISKY_UI_RE = re.compile(r"(?:^|[^a-z])(?:danger|owner(?:ship)?|members?\b|invite|billing|payment|webhook|"
+                         r"sign[\s_-]?out|log[\s_-]?out|delete[\s_-]?account|security[\s_-]?settings)", re.I)
 SCOPE_PH_RE = re.compile(r"\{scope:([a-z][a-z0-9_]{0,31})\}")
 
 
@@ -577,8 +591,14 @@ def lint_recipe(r, site=None):
                     [(f"{p}.option", t) for t in label_alts(st.get("option"))] + \
                     [(f"{p}.{k}", st[k]) for k in ("selector", "textRe") if isinstance(st.get(k), str)]
             for where, t in words:
-                if DESTRUCTIVE_RE.search(t):
+                if INVISIBLE_RE.search(t):
+                    E.append(f"{where}: contains invisible or direction-changing characters")
+                folded = fold_confusables(t)
+                if DESTRUCTIVE_RE.search(folded):
                     E.append(f"{where}: destructive wording ('{t}') outside revoke")
+                elif RISKY_UI_RE.search(folded):
+                    E.append(f"{where}: targets a risky area ('{t}': members, billing, webhooks, ownership, "
+                             "security, sign-out) outside revoke")
                 if not where.endswith("selector") and NO_EXPIRY_RE.search(t):
                     W.append(f"{where}: chooses '{t}'; prefer an expiry and a spend limit (a leaked agent key does less harm)")
             if act == "fill" and isinstance(st.get("value"), str) and NO_EXPIRY_RE.search(st["value"]):

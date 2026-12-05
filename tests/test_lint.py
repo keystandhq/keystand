@@ -391,3 +391,30 @@ class ScopePlaceholderTest(unittest.TestCase):
         import re
         step = kg.render_scope(self.R, {"project": "a.b"})[0]["steps"][1]
         self.assertFalse(re.fullmatch(f"(?:{step['textRe']})", "axb", re.I))
+
+
+class InjectionHardeningTest(unittest.TestCase):
+    """Zero-width / look-alike characters can't sneak destructive words past lint; risky areas are refused."""
+
+    def steps_with(self, step):
+        r = {"site": "example", "domains": ["example.com"], "envVar": "EXAMPLE_API_KEY",
+             "startUrl": "https://example.com/keys", "learnedBy": "agent", "verified": {"level": "docs-only"},
+             "steps": [step, {"action": "click", "text": "Create", "mints": True}, {"action": "readKey", "prefix": "ex_"}]}
+        return kg.lint_recipe(r, "example")[0]
+
+    def test_zero_width_and_homoglyphs_are_caught(self):
+        for t in ("De​lete", "Rеvоkе"):
+            errs = self.steps_with({"action": "click", "text": t})
+            self.assertTrue(any("destructive" in e or "invisible" in e for e in errs), (t, errs))
+
+    def test_risky_selectors_refused(self):
+        for sel in (".danger-zone .btn", "#invite-member", "a[href*=billing]", "button.sign-out", "[data-webhook]"):
+            errs = self.steps_with({"action": "click", "selector": sel})
+            self.assertTrue(any("risky area" in e for e in errs), (sel, errs))
+
+    def test_benign_words_pass(self):
+        for t in ("New key", "Create API key", "Generate token", "Continue", "Remember me", "Members only docs?"):
+            errs = [e for e in self.steps_with({"action": "click", "text": t}) if "risky" in e or "destructive" in e]
+            if t.startswith("Members"):
+                continue   # 'members' is deliberately risky
+            self.assertEqual(errs, [], t)
