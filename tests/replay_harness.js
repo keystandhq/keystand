@@ -81,6 +81,7 @@ async function replayV1(recipe, page, label = "keyrack-test") {
       if (!found) return { error: "no-key", step: i, clicks };
       continue;
     }
+    if (i === mintAt) engine.markPreMint({ prefix: read.prefix || "" }); // as runRecipe: the "before" picture
     if (i === mintAt && fromResponse) page.win.__ksNetArm(nonce, read.urlPrefix, read.prefix || "", 60000);
     if (step.action === "click" && step.expect && !found) {
       const out = await engine.clickUntil({
@@ -135,6 +136,7 @@ async function replayV2(recipe, page, label = "keyrack-test") {
       continue;
     }
     if (op.kind !== "act") continue;
+    if (i === mintAt) engine.markPreMint({ prefix: read.prefix || "" }); // as runRecipe: the "before" picture
     if (i === mintAt && fromResponse) page.win.__ksNetArm(nonce, read.urlPrefix, read.prefix || "", 60000);
     const act = async () => {
       const mark = `k${i}x${n++}`;

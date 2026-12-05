@@ -471,7 +471,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
       if (i === mintAt) {
         // The "before" picture for readKey (every key-like string now on the page; kept here so a reload can't
         // lose it) and for the no-effect check.
-        preMint = await inPage(tab.id, markPreMint).catch(() => null);
+        preMint = await inPage(tab.id, markPreMint, { prefix: read.prefix || "" }).catch(() => null);
         fp0 = await inPage(tab.id, pageFingerprint).catch(() => null);
         onMint();
       }
@@ -508,13 +508,23 @@ async function runRecipeV1(site, recipe, opts, onMint) {
       }
       if (!found) await waitIfReauth(tab.id, recipe, where);
     } else if (step.action === "readKey") {
+      const rowScope = !!(step.reveal && step.reveal.scope === "row");
+      if (rowScope) {
+        // No per-key dialog (Webshare): the key is in its own new table row. Mark the one row that wasn't in the
+        // "before" list (listKeyRows newRow); revealKey and readKey then look inside that row only.
+        const nr = await retry(async () => {
+          const x = await inPage(tab.id, listKeyRows, { newRow: { before: before || [], label: opts.label || "" } }).catch(() => null);
+          return x && x.ok ? x : null;
+        }, 8000);
+        if (!nr) throw new RunError("reveal-failed", "Couldn't find exactly one new key row after the mint", where);
+      }
       if (step.reveal) {
-        // Only now (after the mint) and only inside the dialog the mint opened (revealKey).
+        // Only now (after the mint) and only inside the dialog the mint opened, or the new row (revealKey).
         const rv = await retry(() => inPage(tab.id, revealKey, step.reveal), 8000);
-        if (!rv) throw new RunError("reveal-failed", "Couldn't click the reveal control in the new key's dialog", where);
+        if (!rv) throw new RunError("reveal-failed", `Couldn't click the reveal control in the new key's ${rowScope ? "row" : "dialog"}`, where);
         await sleep(600);
       }
-      const rk = { ...step, from: fromResponse ? "response" : "dom", nonce, baseline: preMint || [], keyRegex: opts.keyRegex || null };
+      const rk = { ...step, from: fromResponse ? "response" : "dom", nonce, baseline: preMint || [], keyRegex: opts.keyRegex || null, rowScope };
       delete rk.reveal;
       const key = await retry(() => inPage(tab.id, readKey, rk), 15000);
       if (fromResponse) await inPage(tab.id, armNetHook, { nonce, disarm: true }).catch(() => {});
@@ -525,13 +535,12 @@ async function runRecipeV1(site, recipe, opts, onMint) {
   }
   if (!found) throw new RunError("bad-recipe", "Recipe has no readKey step");
   // "After" picture: the row that wasn't there before is the key we just made.
-  const sameRow = (x, y) => (x.ids[0] && x.ids[0] === y.ids[0]) || (x.display === y.display && x.text === y.text);
   const prev = before || [];
   const after = await retry(async () => {
     const r = await inPage(tab.id, listKeyRows).catch(() => null);
     return r && r.length > prev.length ? { ok: true, r } : null;
   }, 8000);
-  const newRows = after ? after.r.filter((r) => !prev.some((p) => sameRow(p, r))) : [];
+  const newRows = after ? newRowsOf(prev, after.r) : [];
   if (!account) account = await readAccount(tab.id, recipe).catch(() => null);
   // Every masked display on the page afterwards (not secrets: the site shows them), so the helper can
   // tell whether our row's display is unique when the site has no non-key-like row ID.
@@ -580,7 +589,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
   const read = KR6.readOpV2(recipe);
   const fromResponse = read.from === "response" && onDomain(read.urlPrefix, domains);
   const nonce = crypto.randomUUID().replace(/-/g, "");
-  let found = null, account = null, before = null;
+  let found = null, account = null, before = null, preMint = null;
   for (let i = 0; i < recipe.steps.length; i++) {
     const op = KR6.stepOp(recipe.steps[i]);
     const where = { step: i, action: op.type || "?" };
@@ -612,7 +621,10 @@ async function runRecipeV2(site, recipe, opts, onMint) {
       if (i === mintAt && fromResponse) {
         await inPage(tab.id, armNetHook, { nonce, urlPrefix: read.urlPrefix, prefix: read.prefix || "", ttl: 180000 }).catch(() => false);
       }
-      if (i === mintAt) onMint();
+      if (i === mintAt) {
+        preMint = await inPage(tab.id, markPreMint, { prefix: read.prefix || "" }).catch(() => null); // as runRecipe
+        onMint();
+      }
       const act = () => actV2(tab.id, op, opts.label != null ? opts.label : null);
       let r;
       if (op.action === "click" && op.expect && !found) {
@@ -635,7 +647,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
       if (onLoginPage(t.url, recipe)) throw new RunError("needs-login", "Got sent to a login page mid-flow", where);
       if (!found) await waitIfReauth(tab.id, recipe, where);
     } else if (op.kind === "readKey") {
-      const key = await retry(() => inPage(tab.id, readKey, { action: "readKey", prefix: op.prefix, selector: op.selector, from: fromResponse ? "response" : "dom", nonce }), 15000);
+      const key = await retry(() => inPage(tab.id, readKey, { action: "readKey", prefix: op.prefix, selector: op.selector, from: fromResponse ? "response" : "dom", nonce, baseline: preMint || [], keyRegex: opts.keyRegex || null }), 15000);
       if (fromResponse) await inPage(tab.id, armNetHook, { nonce, disarm: true }).catch(() => {});
       if (!key) throw new RunError("no-key", "Flow ran but no key appeared", where);
       // §5.7: the candidate must be key-shaped, carry the recipe's prefix and match the brief's format (opts.keyRegex)
@@ -646,13 +658,12 @@ async function runRecipeV2(site, recipe, opts, onMint) {
     }
   }
   if (!found) throw new RunError("bad-recipe", "Recipe has no keyrack.readKey step");
-  const sameRow = (x, y) => (x.ids[0] && x.ids[0] === y.ids[0]) || (x.display === y.display && x.text === y.text);
   const prev = before || [];
   const after = await retry(async () => {
     const r = await inPage(tab.id, listKeyRows).catch(() => null);
     return r && r.length > prev.length ? { ok: true, r } : null;
   }, 8000);
-  const newRows = after ? after.r.filter((r) => !prev.some((p) => sameRow(p, r))) : [];
+  const newRows = after ? newRowsOf(prev, after.r) : [];
   if (!account) account = await readAccount(tab.id, recipe).catch(() => null);
   const rowDisplays = after ? after.r.map((r) => r.display).filter(Boolean) : [];
   return { key: found, account, newRows, sawBefore: !!before, rowDisplays };
@@ -793,6 +804,14 @@ async function stableRows(tabId, timeout) {
     await sleep(500);
   }
   return last ? await inPage(tabId, listKeyRows).catch(() => null) : null;
+}
+
+// The rows of `cur` (listKeyRows) that aren't in `prev`. Only an id carried by one row of `cur` identifies it: an id
+// on several rows (Webshare: data-testid=paginated-list-table-row on every row) says nothing about which row it is.
+function newRowsOf(prev, cur) {
+  const own = (y) => y.ids.filter((i) => !i.includes("[KEY-LIKE") && cur.filter((o) => o.ids.includes(i)).length === 1);
+  const same = (x, y) => own(y).some((i) => x.ids.includes(i)) || (x.display === y.display && x.text === y.text);
+  return cur.filter((y) => !prev.some((x) => same(x, y)));
 }
 
 async function retry(fn, timeout) {
@@ -1338,7 +1357,6 @@ async function handleNextJob(job) {
     case "learn-mint": {
       const { t, st } = await sessionTab(a);
       if (st === "login") return { data: LOGIN_WAIT };
-      const sameRow = (x, y) => (x.ids[0] && x.ids[0] === y.ids[0]) || (x.display === y.display && x.text === y.text);
       const before = (await inPage(t.id, listKeyRows).catch(() => null)) || [];
       const mark = newMark();
       const tg = await inIsolated(t.id, KR6.refTarget, { ref: a.ref, epoch: a.epoch || null, mark, fill: false });
@@ -1357,7 +1375,7 @@ async function handleNextJob(job) {
         await waitLoaded(t.id);
         const key = await retry(() => inPage(t.id, readKey, { action: "readKey", prefix: a.prefix || "", selector: null, from: "dom" }), 15000);
         const after = (await inPage(t.id, listKeyRows).catch(() => null)) || [];
-        const newRows = after.filter((x) => !before.some((y) => sameRow(x, y))).map((x) => x.display).filter(Boolean).slice(0, 5);
+        const newRows = newRowsOf(before, after).map((x) => x.display).filter(Boolean).slice(0, 5);
         // §5.7: a decoy (wrong shape, prefix or brief format) is not the key
         const bad = key ? KRI.keyProblem(key, { prefix: a.prefix || null, regex: a.keyRegex || null }) : null;
         const good = key && !bad ? key : null;

@@ -263,7 +263,7 @@ STEP_KEYS = {"click": {"action", "text", "textRe", "selector", "pick", "expect",
              "select": {"action", "selector", "option", "pick", "note"},
              "goto": {"action", "url", "note"},
              "readKey": {"action", "prefix", "selector", "from", "urlPrefix", "reveal", "note"}}
-REVEAL_KEYS = {"text", "selector"}
+REVEAL_KEYS = {"text", "selector", "scope"}
 CONFIRM_TYPE_RE = re.compile(r"^(?:\{label\}|\{siteLabel\}|[A-Za-z]{1,20})$")
 EXPIRY_KEYS = {"days", "note"}
 DATE_PLUS_RE = re.compile(r"\{date\+(\d{1,4})\}")
@@ -607,6 +607,8 @@ def lint_recipe(r, site=None):
                 rv_ = st["reveal"]
                 if not isinstance(rv_, dict) or not rv_ or set(rv_) - REVEAL_KEYS or ("text" in rv_) == ("selector" in rv_):
                     E.append(f"{p}.reveal: {{\"text\": label}} or {{\"selector\": css}} (one of them)")
+                elif "scope" in rv_ and rv_["scope"] != "row":
+                    E.append(f"{p}.reveal.scope: only \"row\" (the new key's row instead of its dialog)")
                 elif "text" in rv_:
                     prob = label_problem(rv_["text"])
                     if prob:
@@ -1526,7 +1528,8 @@ def site_id(row) -> str:
         v = i.split("=", 1)[1] if "=" in i else i
         if i.startswith("reactKey=") and ":" in v:   # React keys like "[…]:key_ErYb…": keep the stable tail
             v = v.rsplit(":", 1)[1]
-        if SITE_ID_VALUE.fullmatch(v) and not v.isdigit() and not structural_id(v):
+        # digits alone aren't an id (indexes, counts), except a 6+ digit React row key: a database id (Webshare)
+        if SITE_ID_VALUE.fullmatch(v) and (not v.isdigit() or i.startswith("reactKey=")) and not structural_id(v):
             return v
     return None
 
@@ -2074,11 +2077,17 @@ class Handler(BaseHTTPRequestHandler):
                     if not new_rows:   # a site that shows no masked key: our label + key suffix
                         row_match = render_row_text(((recipe or {}).get("revoke") or {}).get("rowText"), seen.get("_label") or label, seen["key"])
                         new_rows = [x for x in news if row_match and squash(row_match) in squash(x.get("text"))]
+                    by_id = False
+                    lab = seen.get("_label") or label
+                    if not new_rows and not row_match and len(news) == 1 and site_id(news[0]) and lab \
+                            and lab in (news[0].get("text") or ""):
+                        # no masked key and no key text in the row (Webshare): the one new row, by the site's own id
+                        new_rows, by_id = news, True
                     disp = seen.get("rowDisplays")
                     after = [{"display": x} for x in disp if isinstance(x, str)] if isinstance(disp, list) else None
                     if seen.get("sawBefore") and len(new_rows) == 1:
                         update_entry(res["key_id"], siteRecord=site_record(new_rows[0], "diff-at-creation", "certain",
-                                                                           rows=after if not row_match else None,
+                                                                           rows=after if not (row_match or by_id) else None,
                                                                            key=seen["key"], row_match=row_match))
                     res["siteRecord"] = bool(seen.get("sawBefore") and len(new_rows) == 1)
                 seen.clear()

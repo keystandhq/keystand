@@ -107,7 +107,11 @@
       "type": "customStep",
       "name": "keyrack.readKey",
       "parameters": {
-        "prefix": "sk-lf-"
+        "prefix": "sk-lf-",
+        "reveal": {
+          "text": "Show key"
+        },
+        "note": "The created dialog shows the secret masked (sk-lf-xxxx••••last4) until 'Show key' is clicked (readKey.reveal); 'Copy key' sits next to it."
       }
     }
   ],
@@ -123,7 +127,7 @@
   "verified": {
     "level": "minted",
     "at": "2026-12-05",
-    "notes": "Live 2026-12-05 through Keyrack: Google sign-in created the account (onboarding: 'Just exploring'); Go to project > Settings > API Keys > Create new API keys > name > expiration select > role select (Application) > Create API key; check endpoint needs Basic auth with public+secret key (not expressible: no check). Problems: the ledger hint is the PUBLIC key (pk-lf-), so the readKey prefix sk-lf- was not honored or the secret was not captured (match then finds no row); expiration stayed 'No expiration' (select race). Revoked by hand: row 'Open actions menu' > 'Delete API key' > 'Permanently delete'; row gone. Ledger entry stays 'active' (stale). Nothing left on site. | Engine 7 live run 2026-12-05 FAILED at readKey (kind no-key, 'Flow ran but no key appeared'): the key was created on the site with 'No expiration' (the 30 days select did not apply) but was not captured, so no ledger id; removed via rowText row click. Still not lifecycle."
+    "notes": "Live 2026-12-05 through Keyrack: Google sign-in created the account (onboarding: 'Just exploring'); Go to project > Settings > API Keys > Create new API keys > name > expiration select > role select (Application) > Create API key; check endpoint needs Basic auth with public+secret key (not expressible: no check). Problems: the ledger hint is the PUBLIC key (pk-lf-), so the readKey prefix sk-lf- was not honored or the secret was not captured (match then finds no row); expiration stayed 'No expiration' (select race). Revoked by hand: row 'Open actions menu' > 'Delete API key' > 'Permanently delete'; row gone. Ledger entry stays 'active' (stale). Nothing left on site. | Engine 7 live run 2026-12-05 FAILED at readKey (kind no-key, 'Flow ran but no key appeared'): the key was created on the site with 'No expiration' (the 30 days select did not apply) but was not captured, so no ledger id; removed via rowText row click. Still not lifecycle. | Engine 7 round 2 (2026-12-05): full mint + read now work: the 30 days expiry sticks (selectApplied) and the created dialog masks the secret until 'Show key' (two identical Show key toggles: key box and .env snippet; revealKey clicks both). Check needs Basic auth (pk+sk), so check is unknown. Revoke can't run through Keyrack: keysPage is the org landing page and the real keys URL carries a per-account project id. Test keys deleted by hand: nothing left on site. Still minted, not lifecycle."
   },
   "expiry": {
     "days": 30,

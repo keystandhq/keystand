@@ -40,7 +40,8 @@ export function siteId(row: Row): string | null {
     if (i.includes("[KEY-LIKE") || SITE_ID_NOISE.test(i)) continue;
     let v = i.includes("=") ? i.slice(i.indexOf("=") + 1) : i;
     if (i.startsWith("reactKey=") && v.includes(":")) v = v.slice(v.lastIndexOf(":") + 1);
-    if (SITE_ID_VALUE.test(v) && !/^\p{Nd}+$/u.test(v)) return v;
+    // digits alone aren't an id (indexes, counts), except a 6+ digit React row key: a database id (Webshare)
+    if (SITE_ID_VALUE.test(v) && (!/^\p{Nd}+$/u.test(v) || i.startsWith("reactKey="))) return v;
   }
   return null;
 }

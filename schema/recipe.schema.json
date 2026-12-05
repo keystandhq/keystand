@@ -146,9 +146,9 @@
             "urlPrefix": { "$ref": "#/$defs/https" },
             "selector": { "$ref": "#/$defs/nullableString" },
             "reveal": {
-              "type": "object", "additionalProperties": false, "minProperties": 1, "maxProperties": 1,
-              "properties": { "text": { "$ref": "#/$defs/label" }, "selector": { "type": "string", "minLength": 1, "maxLength": 100 } },
-              "description": "Clicked inside the dialog the mint opened, after the mint, before reading (engine 7)"
+              "type": "object", "additionalProperties": false, "minProperties": 1, "maxProperties": 2,
+              "properties": { "text": { "$ref": "#/$defs/label" }, "selector": { "type": "string", "minLength": 1, "maxLength": 100 }, "scope": { "const": "row" } },
+              "description": "Clicked inside the dialog the mint opened (or, with scope \"row\", inside the one new key row), after the mint, before reading (engine 7)"
             },
             "note": { "type": "string" }
           }

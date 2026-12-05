@@ -278,3 +278,26 @@ test("drive clicks on a destructive label must match exactly one element", () =>
   assert.strictEqual(r.ambiguous, true);
   assert.deepStrictEqual(hits, []);
 });
+
+test("readKey.reveal scope row (Webshare): only the one new row's eye icon, and only that row is read", () => {
+  // Every row carries the same data-testid; the key shows only after the row's own eye is clicked.
+  const row = (name, id) => ["tr", { "data-testid": "paginated-list-table-row" }, ["td", name],
+    ["td", ["p", { id: `k-${id}` }, "● ● ● ● ● ●"], ["button", { id: `eye-${id}`, "aria-label": "toggle password visibility" }, ""]],
+    ["td", ["button", { "aria-label": "delete api key" }, ""]]];
+  mini.install(["body", ["table", ["tbody", { id: "rows" }, row("someone-else", "a"), row("default", "b")]]]);
+  const before = engine.listKeyRows();
+  engine.markPreMint({ prefix: "" });
+  assert.match(engine.revealKey({ text: "toggle password visibility", scope: "row" }).why, /no unique new key row/);
+  document.querySelector("#rows").append(mini.build(row("kr-test", "c")));
+  const key = "abc0" + "fake1".repeat(7) + "q";
+  const other = "zzz9" + "fake2".repeat(7) + "q";
+  const hits = [];
+  for (const [id, val] of [["a", other], ["c", key]]) {
+    document.querySelector(`#eye-${id}`).addEventListener("click", () => { hits.push(id); document.querySelector(`#k-${id}`).textContent = val; });
+  }
+  assert.deepStrictEqual(engine.listKeyRows({ newRow: { before, label: "kr-test" } }), { ok: true, display: null, text: engine.listKeyRows().find((r) => r.text.startsWith("kr-test")).text });
+  assert.ok(engine.revealKey({ text: "toggle password visibility", scope: "row" }).ok);
+  assert.deepStrictEqual(hits, ["c"], "never another row's eye");
+  document.querySelector("#eye-a").click(); // another key now shows on the page too
+  assert.strictEqual(engine.readKey({ action: "readKey", prefix: "", rowScope: true, keyRegex: "[a-z0-9]{40}", baseline: [] }), key);
+});

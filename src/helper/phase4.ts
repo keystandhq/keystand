@@ -209,6 +209,13 @@ export async function getRoute(h: Helper, b: Obj): Promise<Res> {
         rowMatch = renderRowText(recipe.revoke?.rowText, seen._label || label, key);
         newRows = news.filter((x: Obj) => rowMatch && squash(x.text).includes(squash(rowMatch)));
       }
+      let byId = false;
+      const lab = seen._label || label;
+      if (!newRows.length && !rowMatch && news.length === 1 && siteId(news[0]) && lab && String(news[0].text ?? "").includes(lab)) {
+        // no masked key and no key text in the row (Webshare): the one new row, by the site's own id
+        newRows = news;
+        byId = true;
+      }
       const disp = seen.rowDisplays;
       const after = Array.isArray(disp)
         ? disp.filter((x: any) => typeof x === "string").map((x: string) => ({ display: x }))
@@ -218,7 +225,7 @@ export async function getRoute(h: Helper, b: Obj): Promise<Res> {
         if (vu) e.validUntil = vu;
         if (pinned) {
           e.siteRecord = siteRecord(newRows[0], "diff-at-creation", "certain", {
-            rows: rowMatch ? null : after,
+            rows: rowMatch || byId ? null : after,
             key,
             rowMatch,
           });

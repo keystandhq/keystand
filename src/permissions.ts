@@ -58,6 +58,7 @@ export const CHECK_HOSTS: readonly string[] = [
   "generativelanguage.googleapis.com",
   "huggingface.co",
   "openrouter.ai",
+  "proxy.webshare.io",
   "sentry.io",
   "us.posthog.com",
 ];

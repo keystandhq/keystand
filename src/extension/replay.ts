@@ -212,7 +212,8 @@ export function doStepFor(op: Op, mark: string, label: string | null, extra: Rec
   if (op.action === "select") {
     return { action: "select", selector, option: op.option, ...(op.pick != null ? { pick: op.pick } : {}), ...extra };
   }
-  return { action: "click", selector, ...extra };
+  // mints: doStep remembers the box the create button sits in (readKey/revealKey look there)
+  return { action: "click", selector, ...(op.mints ? { mints: true } : {}), ...extra };
 }
 
 // ---------------------------------------------------------------- pure: the session-bound drive surface

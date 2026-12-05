@@ -57,8 +57,8 @@
   "learnedBy": "agent",
   "learnedAt": "2026-12-05T00:00:00Z",
   "verified": {
-    "level": "docs-only",
+    "level": "lifecycle",
     "at": "2026-12-05",
-    "notes": "needs human / partial 2026-12-05: Google sign-in created the account (onboarding skipped); Create Key > input[placeholder='Project name'] > 'Create a Key' makes a key, but the success dialog shows it masked until 'Show API key' is clicked, which a recipe cannot do between mint and readKey, so Keyrack never captured it (two test keys made during mapping, both deleted by hand: nothing left on site; the site-made 'default' key untouched). Check endpoint /search (POST) costs a little free credit; bogus 401. | Engine 7 live run 2026-12-05 FAILED at readKey.reveal (kind reveal-failed); the key was created and removed via rowText row click (Actions > Delete > Delete key). Level unchanged."
+    "notes": "needs human / partial 2026-12-05: Google sign-in created the account (onboarding skipped); Create Key > input[placeholder='Project name'] > 'Create a Key' makes a key, but the success dialog shows it masked until 'Show API key' is clicked, which a recipe cannot do between mint and readKey, so Keyrack never captured it (two test keys made during mapping, both deleted by hand: nothing left on site; the site-made 'default' key untouched). Check endpoint /search (POST) costs a little free credit; bogus 401. | Engine 7 live run 2026-12-05 FAILED at readKey.reveal (kind reveal-failed); the key was created and removed via rowText row click (Actions > Delete > Delete key). Level unchanged. | Engine 7 round 2 (2026-12-05): full automated cycle. 'Show API key' in the created dialog reveals a lowercase UUID; patterns/exa.json raised to docs confidence (shape observed live) so the prefixless readKey has a format. Check valid; revoke ok via Actions > Delete > Delete key; site default key untouched."
   }
 }

@@ -24,10 +24,13 @@
       "brief": "briefs/exa.json",
       "recipe": "recipes/exa.json",
       "display": {
-        "shape": "UNKNOWN",
-        "confidence": "unverified"
+        "shape": "HEAD",
+        "head": 6,
+        "maskChar": "*",
+        "note": "rows show the first 6 characters then asterisks; the created dialog shows the full key after 'Show API key'",
+        "confidence": "observed live by Keyrack"
       },
-      "shownOnce": null,
+      "shownOnce": true,
       "listApi": {
         "endpoint": "GET admin-api.exa.ai/team-management/api-keys (service key)",
         "fields": [
@@ -38,8 +41,8 @@
           "budgetCents"
         ]
       },
-      "regexFrom": "provider docs",
-      "confidence": "unverified",
+      "regexFrom": "provider docs; lowercase UUID observed live by Keyrack",
+      "confidence": "docs",
       "sources": [
         "https://exa.ai/docs/reference/team-management/list-api-keys"
       ],

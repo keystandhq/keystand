@@ -97,7 +97,7 @@
   "verified": {
     "level": "minted",
     "at": "2026-12-05",
-    "notes": "Live 2026-12-05 through Keyrack: Google sign-in (account existed); Create API key > Personal key > name > expiration 30 days (select; verified expires 4 Jan 2027) > Generate personal key; fw_ key read from screen; check /inference/v1/models valid; match NONE (row shows only name and key_ id, no mask). Revoked by hand: row 'Open menu' > Delete > type key name > 'Delete Key'; row gone, check now unauthorised. Keyrack revoke not run (weak match + typed confirm); ledger entry stays 'active' (stale). Nothing left on site. | Engine 7 live run 2026-12-05 did not start: 'Timed out waiting for you to log in' (kind needs-login) in the profile-b profile. Needs human: re-login. Level unchanged."
+    "notes": "Live 2026-12-05 through Keyrack: Google sign-in (account existed); Create API key > Personal key > name > expiration 30 days (select; verified expires 4 Jan 2027) > Generate personal key; fw_ key read from screen; check /inference/v1/models valid; match NONE (row shows only name and key_ id, no mask). Revoked by hand: row 'Open menu' > Delete > type key name > 'Delete Key'; row gone, check now unauthorised. Keyrack revoke not run (weak match + typed confirm); ledger entry stays 'active' (stale). Nothing left on site. | Engine 7 live run 2026-12-05 did not start: 'Timed out waiting for you to log in' (kind needs-login) in the profile-b profile. Needs human: re-login. Level unchanged. | Engine 7 round 2 (2026-12-05): needs-login is REAL, not the old false positive: app.fireworks.ai redirects to /login in the profile-b profile. Needs the human to sign in again; not re-tested."
   },
   "expiry": {
     "days": 30,

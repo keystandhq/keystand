@@ -1,0 +1,46 @@
+{
+  "format": 1,
+  "site": "webshare",
+  "about": "Key pattern catalog for one provider (docs/research/key-masks.md §7). Regexes are full-matched. No key values: selfTest entries are specs expanded into obviously fake values at test time.",
+  "keyTypes": [
+    {
+      "id": "webshare.api",
+      "site": "webshare",
+      "displayName": "Webshare API key",
+      "secret": true,
+      "regex": "[a-z0-9]{40}",
+      "prefixes": [],
+      "length": {
+        "min": 40,
+        "max": 40
+      },
+      "alphabet": "lower36",
+      "prefixCollisions": [],
+      "needsContext": "no prefix: any 40-char lowercase alphanumeric string; env var or recipe context only",
+      "envVars": [
+        "WEBSHARE_API_KEY"
+      ],
+      "brief": null,
+      "recipe": "recipes/webshare.json",
+      "display": {
+        "shape": "FULL_VALUE",
+        "note": "masked with dots in the keys table until the row's eye icon ('toggle password visibility') is clicked",
+        "confidence": "observed live by Keyrack"
+      },
+      "shownOnce": false,
+      "listApi": null,
+      "regexFrom": "format observed live by Keyrack (40 lowercase alphanumerics; 'Authorization: Token <key>')",
+      "confidence": "docs",
+      "sources": [
+        "https://apidocs.webshare.io/"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 40
+          }
+        ]
+      }
+    }
+  ]
+}

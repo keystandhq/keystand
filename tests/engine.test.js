@@ -78,6 +78,7 @@ async function replay(rec, page, label = "keyrack-test") {
       if (!found) return { error: "no-key", clicks };
       continue;
     }
+    if (i === mintAt) engine.markPreMint({ prefix: read.prefix || "" }); // as runRecipe: the "before" picture
     if (i === mintAt && fromResponse) assert.ok(page.win.__ksNetArm(nonce, read.urlPrefix, read.prefix || "", 60000));
     if (step.action === "click" && step.expect) {
       const out = await engine.clickUntil({

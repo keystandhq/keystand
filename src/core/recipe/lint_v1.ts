@@ -87,7 +87,7 @@ export const STEP_KEYS: Record<string, Set<string>> = {
   goto: new Set(["action", "url", "note"]),
   readKey: new Set(["action", "prefix", "selector", "from", "urlPrefix", "reveal", "note"]),
 };
-export const REVEAL_KEYS = new Set(["text", "selector"]);
+export const REVEAL_KEYS = new Set(["text", "selector", "scope"]);
 export const CONFIRM_TYPE_RE = /^(?:\{label\}|\{siteLabel\}|[A-Za-z]{1,20})$/;
 export const EXPIRY_KEYS = new Set(["days", "note"]);
 export const CHECK_KEYS = new Set(["url", "header", "value", "method", "body", "note"]);
@@ -397,6 +397,8 @@ export function readKeyRules(c: Ctx, p: string, st: Obj): void {
       ("text" in rv) === ("selector" in rv)
     ) {
       c.E.push(`${p}.reveal: {"text": label} or {"selector": css} (one of them)`);
+    } else if ("scope" in rv && rv.scope !== "row") {
+      c.E.push(`${p}.reveal.scope: only "row" (the new key's row instead of its dialog)`);
     } else if ("text" in rv) {
       const prob = labelProblem(rv.text);
       if (prob) c.E.push(`${p}.reveal.text: ${prob}`);

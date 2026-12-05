@@ -50,7 +50,7 @@
       "reviewed": "2026-12-05",
       "evidence": [
         "https://clerk.com/docs/guides/development/clerk-environment-variables",
-        "recipes/clerk.json (agent-verified: minted)"
+        "recipes/clerk.json (agent-verified: blocked)"
       ]
     },
     "cloudflare": {
@@ -113,7 +113,7 @@
       "reviewed": "2026-12-05",
       "evidence": [
         "https://docs.exa.ai/reference/search",
-        "recipes/exa.json (maintainer-verified: docs-only)"
+        "recipes/exa.json (agent-verified: lifecycle)"
       ]
     },
     "firecrawl": {
@@ -123,7 +123,7 @@
       "reviewed": "2026-12-05",
       "evidence": [
         "https://docs.firecrawl.dev/api-reference/endpoint/credit-usage",
-        "recipes/firecrawl.json (maintainer-verified: docs-only)"
+        "recipes/firecrawl.json (agent-verified: lifecycle)"
       ]
     },
     "fireworks": {
@@ -213,7 +213,7 @@
       "reviewed": "2026-12-05",
       "evidence": [
         "https://neon.com/docs/manage/api-keys",
-        "recipes/neon.json (agent-verified: partial)"
+        "recipes/neon.json (agent-verified: minted)"
       ]
     },
     "openai": {
@@ -360,6 +360,16 @@
       "evidence": [
         "https://docs.z.ai/guides/overview/quick-start",
         "recipes/zai.json (maintainer-verified: lifecycle)"
+      ]
+    },
+    "webshare": {
+      "domains": [
+        "webshare.io"
+      ],
+      "reviewed": "2026-12-05",
+      "evidence": [
+        "https://apidocs.webshare.io/",
+        "recipes/webshare.json (agent-verified: lifecycle)"
       ]
     }
   }

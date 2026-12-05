@@ -53,26 +53,44 @@ async function clickUntil({ click, present, fingerprint, sleep, mints = false, t
 // ---------------- in-page functions (self-contained) ----------------
 
 // Some sites show a login wall without a login-looking URL (Groq /keys, Anthropic, Exa, Deepgram).
-// A password field alone is not enough (a settings page with a "change password" form, e.g. Neon): it takes a
-// login-like URL, or a password field with a sign-in submit button, no change-password fields and no app navigation.
+// It takes a login URL or a real sign-in form, never page text alone. A password field alone is not enough (a
+// settings page with a "change password" form, e.g. Neon): a login-like URL, or a password field with a sign-in submit
+// button, no change-password fields and no app navigation. Without a password field: "Continue with Google"-style
+// buttons (or bare "Google"/"GitHub" ones next to an email field) under a sign-in heading or button. A visible
+// "Sign out" control or app navigation means a signed-in app page (Fireworks, Voyage: a "GitHub" link plus docs text
+// like "firectl signin" once made their keys pages look like login walls), unless the URL is a login URL.
 function looksLikeLogin() {
   const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+  const norm = (s) => String(s || "").replace(/\s+/g, " ").trim();
+  const label = (b) => norm(b.innerText || b.value || b.getAttribute("aria-label") || b.title);
+  const url = String(location.href).toLowerCase();
+  const loginUrl = /\/(log-?in|sign-?in|signin|auth|sso|session|oauth2?|authorize|realms)(?=[\/?#.]|$)|accounts\.google\.com/.test(url);
+  const ctrls = [...document.querySelectorAll("button, a, [role=button], [role=menuitem], input[type=submit]")].filter(visible);
+  const signedIn = ctrls.some((b) => /^(sign ?out|log ?out|logout|signout)\b/i.test(label(b)));
+  const navLinks = [...document.querySelectorAll("nav a, [role=navigation] a, aside a, nav button, aside button")].filter(visible).length;
+  const appPage = !loginUrl && (signedIn || navLinks >= 4);
   const pw = [...document.querySelectorAll('input[type="password"]')].filter(visible);
   if (pw.length) {
-    const url = String(location.href).toLowerCase();
-    if (/\/(log-?in|sign-?in|signin|auth|sso|session|oauth2?|authorize|realms)(?=[\/?#.]|$)|accounts\.google\.com/.test(url)) return true;
+    if (loginUrl) return true;
+    if (appPage) return false;
     const attrs = (el) => [el.name, el.id, el.getAttribute("autocomplete"), el.placeholder, el.getAttribute("aria-label")].join(" ").toLowerCase();
     const changeForm = pw.length > 1 || pw.some((el) => /new-password|\bnew\b|old|confirm|repeat|change|update/.test(attrs(el)));
-    const navLinks = [...document.querySelectorAll("nav a, [role=navigation] a, aside a, nav button, aside button")].filter(visible).length;
     const scope = pw[0].closest("form") || document.body;
     const submit = /^(sign ?in|log ?in|login|continue|next|submit)\b/i;
     const signIn = [...scope.querySelectorAll("button, input[type=submit], [role=button]")].filter(visible)
-      .some((b) => submit.test((b.innerText || b.value || b.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim()));
-    return signIn && !changeForm && navLinks < 4;
+      .some((b) => submit.test(label(b)));
+    return signIn && !changeForm;
   }
-  const sso = /^(continue|sign in|log in|login) with (google|github|email|sso|microsoft|apple|azure)$|^(google|github)$/i;
-  const btns = [...document.querySelectorAll("button, a, [role=button]")].filter(visible).map((b) => (b.innerText || "").trim());
-  return btns.some((t) => sso.test(t)) && /log ?in|sign ?in|create an account|sign up/i.test(document.body.innerText || "");
+  if (appPage) return false;
+  const sso = /^(continue|sign in|log in|login|sign up) with (google|github|gitlab|email|sso|microsoft|apple|azure|passkey)$/i;
+  const bare = /^(google|github|gitlab|microsoft)$/i;
+  const prompt = /^(log ?in|sign ?in|login|sign ?up|create an account|welcome back)\b|\b(log ?in|sign ?in) to\b/i;
+  const headings = [...document.querySelectorAll("h1, h2, h3, [role=heading], legend")].filter(visible).map((h) => norm(h.innerText));
+  const signInPrompt = headings.some((t) => prompt.test(t)) || ctrls.some((b) => /^(sign ?in|log ?in|login|sign ?up)$/i.test(label(b)));
+  const email = [...document.querySelectorAll('input[type=email], input[autocomplete~=email], input[autocomplete~=username], input[name=email], input[name=identifier], input[name=username]')].filter(visible);
+  if (ctrls.some((b) => sso.test(label(b)))) return signInPrompt || email.length > 0;
+  if (ctrls.some((b) => bare.test(label(b)))) return signInPrompt && email.length > 0;
+  return loginUrl && email.length > 0 && signInPrompt;
 }
 
 // A cheap picture of the page, to tell "the click did nothing" from "something happened".
@@ -195,7 +213,9 @@ function doStep(step) {
     setter.call(el, opt.value);
     el.dispatchEvent(new Event("input", { bubbles: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
-    return { ok: true };
+    // selectApplied checks, a moment later, that the page kept it (a React-controlled select can revert).
+    window.__ksPendingSelect = { el, value: opt.value, want: [norm(opt.text)] };
+    return { ok: true, select: true };
   }
   if (step.selector && step.action === "click" && step.pick != null && !labelled) {
     try { el = choose([...document.querySelectorAll(step.selector)].filter(visible)); } catch (_) {}
@@ -231,23 +251,58 @@ function doStep(step) {
     // Revoke flows: answer a native confirm() OK only if its text contains step.autoConfirm.
     const seen = (window.__ksDialogs || []).length;
     if (step.autoConfirm != null) window.__ksAutoConfirm = step.autoConfirm;
+    // The dialog the create click sits in: readKey/revealKey look there when the dialog shows the new key in place
+    // (Firecrawl, Exa: the same dialog node turns into "here is your key", so no NEW dialog ever opens).
+    // No dialog role (Firecrawl: a plain position:fixed overlay div): the nearest fixed ancestor below <body>.
+    if (step.mints) {
+      let box = el.closest('[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]');
+      for (let p = el.parentElement; !box && p && p !== document.body; p = p.parentElement) {
+        if ((() => { try { return getComputedStyle(p).position === "fixed"; } catch (_) { return false; } })()) box = p;
+      }
+      window.__ksMintBox = box || null;
+    }
     // Popup triggers (Radix/Headless UI selects and menus) open on pointerdown and ignore a bare click().
     // Their options (role=option/menuitem) select on pointerup, so they get the same pointer sequence.
     const item = el.closest('[role="option"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]');
     const trigger = item || el.closest('[aria-haspopup], [role="combobox"]') || (el.matches("[aria-expanded]") ? el : null);
+    // Real coordinates (the element's centre): Radix Select ignores the first pointerup after it opened unless the
+    // pointer moved more than 10px from where the trigger was pressed. With every synthetic event at (0,0) the option's
+    // pointerup was swallowed and the select silently kept its old value (Langfuse "No expiration").
+    const at = (n) => {
+      try { const r = n.getBoundingClientRect(); return { clientX: Math.round(r.left + r.width / 2), clientY: Math.round(r.top + r.height / 2) }; } catch (_) { return {}; }
+    };
     if (trigger && (item || trigger.getAttribute("aria-expanded") !== "true")) {
-      const o = { bubbles: true, cancelable: true, composed: true, view: window, button: 0, buttons: 1 };
-      trigger.dispatchEvent(new PointerEvent("pointerdown", { ...o, pointerId: 1, pointerType: "mouse", isPrimary: true }));
+      const o = { bubbles: true, cancelable: true, composed: true, view: window, button: 0, buttons: 1, ...at(trigger) };
+      const p = { pointerId: 1, pointerType: "mouse", isPrimary: true };
+      if (item) trigger.dispatchEvent(new PointerEvent("pointermove", { ...o, ...p, buttons: 0 }));
+      trigger.dispatchEvent(new PointerEvent("pointerdown", { ...o, ...p }));
       trigger.dispatchEvent(new MouseEvent("mousedown", o));
-      trigger.dispatchEvent(new PointerEvent("pointerup", { ...o, buttons: 0, pointerId: 1, pointerType: "mouse", isPrimary: true }));
+      trigger.dispatchEvent(new PointerEvent("pointerup", { ...o, ...p, buttons: 0 }));
       trigger.dispatchEvent(new MouseEvent("mouseup", { ...o, buttons: 0 }));
       // Fall back to click() only if nothing happened (the menu stayed shut / the option is still on screen).
       if (item ? item.isConnected && visible(item) : trigger.getAttribute("aria-expanded") !== "true") el.click();
+      if (!item) window.__ksLastTrigger = trigger;
     } else {
       el.click();
     }
+    // An option of a custom select (Radix/shadcn: the list is in a portal outside the dialog): remember which trigger
+    // must show it, for selectApplied. The trigger is the element that controls the list, else the last one opened.
+    let pending = null;
+    if (item && item.matches('[role="option"]')) {
+      const list = item.closest('[role="listbox"]');
+      let trig = null;
+      if (list && list.id) trig = [...document.querySelectorAll("[aria-controls], [aria-owns]")].find((t) => t !== list && !list.contains(t) &&
+        [t.getAttribute("aria-controls"), t.getAttribute("aria-owns")].join(" ").split(/\s+/).includes(list.id)) || null;
+      const last = window.__ksLastTrigger;
+      if (!trig && last && last.isConnected && last.matches('[role="combobox"], [aria-haspopup="listbox"], [aria-haspopup="true"], [aria-haspopup="menu"]')) trig = last;
+      if (trig) {
+        const want = [textOf(item), ...alts].filter(Boolean);
+        pending = { trig, want, triggerId: trig.id || null };
+      }
+    }
+    window.__ksPendingSelect = pending;
     if (step.autoConfirm != null) window.__ksAutoConfirm = null;
-    return { ok: true, dialogs: (window.__ksDialogs || []).slice(seen) };
+    return { ok: true, dialogs: (window.__ksDialogs || []).slice(seen), ...(pending ? { select: true } : {}) };
   } else {
     // {date} = today, {date+N} = N days from today (an expiry date field).
     const value = String(step.value || "").replace(/\{date(?:\+(\d{1,4}))?\}/g, (_, n) =>
@@ -260,97 +315,330 @@ function doStep(step) {
   return { ok: true };
 }
 
-// step.from === "response": take what net-hook.js captured for this run (step.nonce), then fall
-// back to the page and the clipboard like a DOM read.
-// Only a key that appeared after the mint counts: anything in step.baseline (every key-like string on the page
-// just before the mint click, kept by background.js so it survives a reload) or window.__ksBaseline is ignored.
-// With a prefix (or step.keyRegex, full-match) a key must have it: never "the longest other string".
-// Keys inside the dialog that opened after the mint (markPreMint) are preferred.
+// Did the last select step stick? (doStep left window.__ksPendingSelect.) A custom select's trigger must show the
+// chosen option's label; a native <select> must still hold the value. {ok} | {ok: false, why}. Called by
+// background.js a moment after the click (React re-renders asynchronously), before anything else runs, so a key is
+// never minted with the wrong expiry or role.
+function selectApplied() {
+  const p = window.__ksPendingSelect;
+  if (!p) return { ok: true, none: true };
+  const norm = (s) => String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
+  if (p.el) {
+    if (!p.el.isConnected) return { ok: false, why: "the select left the page" };
+    if (String(p.el.value) !== String(p.value)) return { ok: false, why: `the select went back to another value, not "${p.want[0]}"` };
+    window.__ksPendingSelect = null;
+    return { ok: true };
+  }
+  let t = p.trig;
+  if ((!t || !t.isConnected) && p.triggerId) t = document.getElementById(p.triggerId);
+  if (!t || !t.isConnected) return { ok: false, why: "the select's trigger left the page" };
+  const shown = norm(t.innerText || t.value || t.textContent);
+  if ((p.want || []).some((w) => w && shown.includes(w))) {
+    window.__ksPendingSelect = null;
+    return { ok: true };
+  }
+  return { ok: false, why: `the select shows "${shown.slice(0, 40)}", not "${(p.want || [""])[0]}"` };
+}
+
+// step.from === "response": take what net-hook.js captured for this run (step.nonce), then fall back to the page.
+// Only a key that appeared AFTER the mint counts: anything in step.baseline (every key-like string on the page just
+// before the mint click, kept by background.js so it survives a reload) or window.__ksBaseline is ignored.
+// The key must fit the format: step.prefix, and every regex given (step.regex from the recipe, step.keyRegex from the
+// pattern catalog) as a full match. Where it looks, in order (markPreMint must have run before the mint):
+//   1. step.selector; 2. the dialog the mint opened (a new dialog, else the dialog the mint button was in), with the
+//   portals tied to it by aria ids (a tooltip or copy popover rendered outside the dialog node); 3. the new key row
+//   (window.__ksNewRow, marked by listKeyRows newRow after the mint; first when step.rowScope); 4. elements that appeared
+//   after the mint; 5. the clipboard since the mint; 6. the whole page.
+// Inside each place: input values, attribute values (aria-label, data-*, title: "Copy sk-...", a copy button's
+// data-clipboard-text), each element's own text and short elements' whole text (a key split over spans), and open
+// shadow roots.
+// A key WITHOUT a prefix is read only when a regex gives its format, only from places 1-3 (and the clipboard after a
+// reveal that was a Copy click), and only when exactly one distinct string there fits: never "the longest string"
+// and never the page at large (Algolia: a 32-hex string elsewhere on the page was once taken for the new key).
 function readKey(step) {
   const KEY_RE = /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
-  let rx = null;
-  try { rx = step.keyRegex ? new RegExp(`^(?:${step.keyRegex})$`) : null; } catch (_) { rx = null; }
-  const fits = (k) => (!step.prefix || k.startsWith(step.prefix)) && (!rx || rx.test(k));
+  const DLG = '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]';
+  const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+  const prefix = typeof step.prefix === "string" ? step.prefix : "";
+  const rxs = [];
+  for (const src of [step.regex, step.keyRegex]) {
+    if (typeof src !== "string" || !src) continue;
+    try { rxs.push(new RegExp(`^(?:${src})$`)); } catch (_) { return null; }
+  }
+  const fits = (k) => (!prefix || k.startsWith(prefix)) && rxs.every((r) => r.test(k));
   if (step.from === "response" && typeof window.__ksNetTake === "function") {
     const k = window.__ksNetTake(step.nonce);
     if (k && fits(k)) return k;
   }
-  const base = new Set([...(window.__ksBaseline || []), ...(Array.isArray(step.baseline) ? step.baseline : [])]);
-  const pick = (list) => list.filter((k) => !base.has(k) && fits(k)).sort((a, b) => b.length - a.length)[0] || null;
-  const scan = (root) => {
-    const all = [];
-    root.querySelectorAll("input, textarea").forEach((el) => all.push(...(String(el.value || "").match(KEY_RE) || [])));
-    root.querySelectorAll("code, pre, kbd, span, td, p").forEach((el) => {
-      if (el.children.length <= 2) all.push(...(el.textContent.match(KEY_RE) || []));
-    });
-    return all;
+  const strict = !prefix; // no prefix: only the mint's dialog/row, and only one distinct candidate there (see pick)
+  // every element under root, including inside open shadow roots (root itself first)
+  const deepAll = (root) => {
+    const out = [];
+    const walk = (r) => {
+      let all = [];
+      try { all = r.querySelectorAll("*"); } catch (_) { return; }
+      for (const el of all) { out.push(el); if (el.shadowRoot) walk(el.shadowRoot); }
+    };
+    if (root && root.nodeType === 1) out.push(root);
+    if (root && root.shadowRoot) walk(root.shadowRoot);
+    if (root) walk(root);
+    return out;
   };
+  const SKIP_ATTR = /^(class|style|href|src|srcset|d|points|viewbox|transform|xmlns(:\w+)?|on\w+)$/i;
+  // A short element's whole text: a key split over inline spans joins up, but a button or block next to the key is
+  // kept apart ("fc-...Show API key" must not read as one string).
+  const SEP = /^(BUTTON|A|INPUT|SELECT|TEXTAREA|LABEL|SVG|IMG|BR|HR|DIV|P|PRE|CODE|LI|UL|OL|TD|TH|TR|TABLE|H[1-6]|SECTION|HEADER|FOOTER|DT|DD)$/i;
+  const joined = (el) => {
+    let s = "";
+    for (const n of el.childNodes || []) {
+      if (n.nodeType === 3) s += n.textContent;
+      else if (n.nodeType === 1 && !/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/i.test(n.tagName)) s += SEP.test(n.tagName) ? ` ${joined(n)} ` : joined(n);
+    }
+    return s;
+  };
+  const collect = (root) => {
+    const out = [];
+    const add = (s) => {
+      s = String(s == null ? "" : s);
+      if (s.length < 20) return;
+      for (const m of s.match(KEY_RE) || []) {
+        out.push(m);
+        const i = prefix ? m.indexOf(prefix) : -1; // "Secret keysk-lf-..." (a label run into the key)
+        if (i > 0 && new RegExp(`^(?:${KEY_RE.source})$`).test(m.slice(i))) out.push(m.slice(i));
+      }
+    };
+    for (const el of deepAll(root)) {
+      if (/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(el.tagName)) continue;
+      if (/^(INPUT|TEXTAREA)$/.test(el.tagName)) add(el.value);
+      for (const at of el.attributes || []) if (!SKIP_ATTR.test(at.name)) add(at.value);
+      let own = "";
+      for (const n of el.childNodes || []) if (n.nodeType === 3) own += n.textContent;
+      add(own);
+      if ((el.textContent || "").length <= 400) add(joined(el));
+    }
+    return out;
+  };
+  const base = new Set([...(window.__ksBaseline || []), ...(Array.isArray(step.baseline) ? step.baseline : [])]);
+  const AMBIGUOUS = {};
+  const pick = (list) => {
+    const c = [...new Set(list)].filter((k) => !base.has(k) && fits(k));
+    if (!c.length) return null;
+    if (strict) return c.length === 1 ? c[0] : AMBIGUOUS;
+    return c.sort((a, b) => b.length - a.length)[0];
+  };
+  const done = (k) => (k === AMBIGUOUS ? null : k);
   if (step.selector) {
     try {
       const el = document.querySelector(step.selector);
-      const k = el && pick(String(el.value || el.textContent).match(KEY_RE) || []);
-      if (k) return k;
+      const k = el && pick(collect(el));
+      if (k) return done(k);
     } catch (_) {}
   }
   const pre = window.__ksPreMint || null;
-  if (pre) {
-    const DLG = '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]';
-    for (const d of [...document.querySelectorAll(DLG)].filter((d) => !pre.includes(d))) {
-      const k = pick(scan(d));
-      if (k) return k;
+  const preEls = window.__ksPreEls || null;
+  const fromDialog = () => {
+    if (!pre) return null;
+    const all = deepAll(document);
+    const dlgs = all.filter((d) => { try { return d.matches(DLG); } catch (_) { return false; } });
+    const fresh = dlgs.filter((d) => visible(d) && !pre.includes(d) && !pre.some((p) => p.contains(d)));
+    let boxes = fresh.filter((d) => !fresh.some((o) => o !== d && o.contains(d)));
+    const mb = window.__ksMintBox;
+    if (!boxes.length && mb && mb.isConnected && visible(mb)) boxes = [mb];
+    if (!boxes.length && preEls) { // a role-less overlay (as revealKey): the one new visible position:fixed element
+      const fx = all.filter((el) => !preEls.has(el) && visible(el) && (() => { try { return getComputedStyle(el).position === "fixed"; } catch (_) { return false; } })());
+      const top = fx.filter((el) => !fx.some((o) => o !== el && o.contains(el)));
+      if (top.length === 1) boxes = top;
     }
+    if (!boxes.length) return null;
+    // portals tied to the dialog: what it points to (aria-controls/owns/describedby/details), and NEW elements that
+    // point back into it (aria-labelledby/describedby/controls naming an id inside it)
+    const byId = new Map();
+    for (const el of all) if (el.id && !byId.has(el.id)) byId.set(el.id, el);
+    const scope = [...boxes];
+    const inScope = (el) => scope.some((s) => s === el || s.contains(el));
+    const ids = new Set();
+    for (const b of boxes) for (const el of deepAll(b)) {
+      if (el.id) ids.add(el.id);
+      for (const a of ["aria-controls", "aria-owns", "aria-describedby", "aria-details"]) {
+        for (const id of String(el.getAttribute(a) || "").split(/\s+/)) {
+          const t = id && byId.get(id);
+          if (t && !inScope(t) && !pre.some((p) => p.contains(t))) scope.push(t);
+        }
+      }
+    }
+    if (preEls && ids.size) {
+      for (const el of all) {
+        if (preEls.has(el) || inScope(el)) continue;
+        if (["aria-labelledby", "aria-describedby", "aria-controls"].some((a) => String(el.getAttribute(a) || "").split(/\s+/).some((id) => ids.has(id)))) scope.push(el);
+      }
+    }
+    return pick(scope.flatMap(collect));
+  };
+  const fromRow = () => {
+    const row = window.__ksNewRow;
+    return row && row.isConnected ? pick(collect(row)) : null;
+  };
+  const order = step.rowScope ? [fromRow, fromDialog] : [fromDialog, fromRow];
+  for (const f of order) {
+    const k = f();
+    if (k) return done(k);
   }
-  const clip = pick((window.__keyrackClip || []).flatMap((t) => t.match(KEY_RE) || []));
-  if (clip) return clip;
-  return pick(scan(document));
+  if (!strict && preEls) {
+    const fresh = deepAll(document.body).filter((el) => !preEls.has(el));
+    const tops = fresh.filter((el) => !el.parentElement || preEls.has(el.parentElement));
+    const k = pick(tops.flatMap(collect));
+    if (k) return done(k);
+  }
+  if (!strict || window.__ksRevealCopy) {
+    const clip = (window.__keyrackClip || []).slice(window.__ksClipMark || 0);
+    const k = pick(clip.flatMap((t) => String(t).match(KEY_RE) || []));
+    if (k) return done(k);
+  }
+  if (strict) return null;
+  return done(pick(collect(document.body)));
 }
 
-// Every key-like string on the page right now (inputs, text, the clipboard log): the "before" picture taken just
-// before the mint click. background.js keeps it for the run and hands it to readKey as step.baseline.
-// It also remembers which dialogs were already open (window.__ksPreMint), so the dialog the mint opens is known.
-function markPreMint() {
+// The "before" picture, taken just before the mint click: every key-like string on the page now (inputs, text,
+// attributes, open shadow roots, the clipboard log), which background.js keeps for the run and hands to readKey as
+// step.baseline. It also remembers which dialogs were already open (window.__ksPreMint) and every element that exists
+// (window.__ksPreEls), so the dialog and elements the mint makes are known. a = { prefix } (the readKey prefix).
+function markPreMint(a) {
   const KEY_RE = /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
   const DLG = '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]';
-  window.__ksPreMint = [...document.querySelectorAll(DLG)];
+  const prefix = a && typeof a.prefix === "string" ? a.prefix : "";
+  const els = [];
+  const walk = (r) => {
+    let all = [];
+    try { all = r.querySelectorAll("*"); } catch (_) { return; }
+    for (const el of all) { els.push(el); if (el.shadowRoot) walk(el.shadowRoot); }
+  };
+  walk(document);
+  window.__ksPreMint = els.filter((d) => { try { return d.matches(DLG); } catch (_) { return false; } });
+  window.__ksPreEls = new WeakSet(els);
+  window.__ksMintBox = null;
+  window.__ksNewRow = null;
+  window.__ksRevealCopy = false;
+  window.__ksClipMark = (window.__keyrackClip || []).length;
   const all = [];
-  document.querySelectorAll("input, textarea").forEach((el) => all.push(...(String(el.value || "").match(KEY_RE) || [])));
-  all.push(...(String(document.body.innerText || "").match(KEY_RE) || []));
-  document.querySelectorAll("*").forEach((el) => {
-    for (const at of el.attributes || []) if (at.value && at.value.length >= 24) all.push(...(at.value.match(KEY_RE) || []));
-  });
-  (window.__keyrackClip || []).forEach((t) => all.push(...(String(t).match(KEY_RE) || [])));
-  return [...new Set(all)].slice(0, 2000);
+  const add = (s) => {
+    for (const m of String(s == null ? "" : s).match(KEY_RE) || []) {
+      all.push(m);
+      const i = prefix ? m.indexOf(prefix) : -1;
+      if (i > 0) all.push(m.slice(i));
+    }
+  };
+  add(document.body.innerText);
+  for (const el of els) {
+    if (/^(INPUT|TEXTAREA)$/.test(el.tagName)) add(el.value);
+    for (const at of el.attributes || []) if (at.value && at.value.length >= 20) add(at.value);
+    let own = "";
+    for (const n of el.childNodes || []) if (n.nodeType === 3) own += n.textContent;
+    add(own);
+    const t = el.textContent || "";
+    if (t.length <= 400) add(el.innerText != null ? el.innerText : t);
+  }
+  (window.__keyrackClip || []).forEach((t) => add(t));
+  return [...new Set(all)].slice(0, 4000);
 }
 
-// readKey.reveal: after the mint, click "Show" / "Reveal" / an eye icon (or a Copy button when the clipboard hook
-// is installed, so the copied key is read from window.__keyrackClip) INSIDE the dialog the mint opened, and nowhere
-// else. {text} matches the control's text or aria-label; {selector} is evaluated inside that dialog only.
+// readKey.reveal: after the mint, click "Show" / "Reveal" / an eye icon (or a Copy button when the clipboard hook is
+// installed, so the copied key is read from window.__keyrackClip) INSIDE the dialog the mint opened, and nowhere else.
+// That dialog is the one new dialog, else the dialog the mint button was in (the same node can turn into the "your new
+// key" view), plus portals tied to it by aria ids. {text} matches the control's text, aria-label, title or
+// aria-labelledby text (icon-only buttons); {selector} is evaluated inside that dialog only. Exactly one control (or identical non-copy show twins).
+// {scope: "row"}: no dialog; the control is looked for inside the one new key row only (window.__ksNewRow, marked by
+// listKeyRows newRow after the mint; Webshare's per-row eye icon). No marked row = refuse.
 function revealKey(r) {
   const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
   const norm = (s) => (s || "").replace(/\s+/g, " ").trim().toLowerCase();
   const pre = window.__ksPreMint;
   if (!pre) return { ok: false, why: "no mint mark" };
   const DLG = '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]';
-  const fresh = [...document.querySelectorAll(DLG)].filter((d) => visible(d) && !pre.includes(d) && !pre.some((p) => p.contains(d)));
-  const top = fresh.filter((d) => !fresh.some((o) => o !== d && o.contains(d)));
-  if (top.length !== 1) return { ok: false, why: top.length ? `${top.length} new dialogs` : "no new dialog after the mint" };
-  const box = top[0];
+  const deepAll = (root) => {
+    const out = [];
+    const walk = (x) => {
+      let all = [];
+      try { all = x.querySelectorAll("*"); } catch (_) { return; }
+      for (const el of all) { out.push(el); if (el.shadowRoot) walk(el.shadowRoot); }
+    };
+    if (root && root.nodeType === 1) out.push(root);
+    if (root) walk(root);
+    return out;
+  };
+  const all = deepAll(document);
+  const byId = new Map();
+  for (const el of all) if (el.id && !byId.has(el.id)) byId.set(el.id, el);
+  const where = r.scope === "row" ? "the new key row" : "the dialog";
+  let scope;
+  if (r.scope === "row") {
+    const row = window.__ksNewRow;
+    if (!row || !row.isConnected || !visible(row)) return { ok: false, why: "no unique new key row" };
+    scope = [row];
+  } else {
+    const dlgs = all.filter((d) => { try { return d.matches(DLG); } catch (_) { return false; } });
+    const fresh = dlgs.filter((d) => visible(d) && !pre.includes(d) && !pre.some((p) => p.contains(d)));
+    let top = fresh.filter((d) => !fresh.some((o) => o !== d && o.contains(d)));
+    if (top.length > 1) return { ok: false, why: `${top.length} new dialogs` };
+    const mb = window.__ksMintBox;
+    if (!top.length && mb && mb.isConnected && visible(mb)) top = [mb];
+    if (!top.length) {
+      // A dialog without dialog roles (Firecrawl: a plain position:fixed overlay div): the ONE visible fixed
+      // element that appeared after the mint, outermost only.
+      const preEls = window.__ksPreEls;
+      const fx = preEls ? all.filter((el) => !preEls.has(el) && visible(el) && (() => { try { return getComputedStyle(el).position === "fixed"; } catch (_) { return false; } })()) : [];
+      top = fx.filter((el) => !fx.some((o) => o !== el && o.contains(el)));
+      if (top.length > 1) return { ok: false, why: `${top.length} new overlays` };
+    }
+    if (!top.length) return { ok: false, why: "no new dialog after the mint" };
+    const box = top[0];
+    scope = [box];
+    const ids = new Set();
+    for (const el of deepAll(box)) {
+      if (el.id) ids.add(el.id);
+      for (const a of ["aria-controls", "aria-owns", "aria-describedby", "aria-details"]) {
+        for (const id of String(el.getAttribute(a) || "").split(/\s+/)) {
+          const t = id && byId.get(id);
+          if (t && !scope.some((s) => s.contains(t)) && !pre.some((p) => p.contains(t))) scope.push(t);
+        }
+      }
+    }
+    const preEls = window.__ksPreEls;
+    if (preEls && ids.size) {
+      for (const el of all) {
+        if (preEls.has(el) || scope.some((s) => s.contains(el))) continue;
+        if (["aria-labelledby", "aria-describedby", "aria-controls"].some((a) => String(el.getAttribute(a) || "").split(/\s+/).some((id) => ids.has(id)))) scope.push(el);
+      }
+    }
+  }
+  const inScope = scope.flatMap(deepAll).filter((el, i, arr) => arr.indexOf(el) === i);
+  const labels = (b) => {
+    const out = [b.innerText, b.getAttribute("aria-label"), b.title, b.getAttribute("data-tooltip")];
+    for (const id of String(b.getAttribute("aria-labelledby") || "").split(/\s+/)) { const t = id && byId.get(id); if (t) out.push(t.textContent); }
+    for (const s of b.querySelectorAll ? b.querySelectorAll(".sr-only, .visually-hidden, title") : []) out.push(s.textContent);
+    return out.map(norm).filter(Boolean);
+  };
   let els = [];
   if (r.selector) {
-    try { els = [...box.querySelectorAll(r.selector)].filter(visible); } catch (_) { return { ok: false, why: "bad reveal selector" }; }
+    try { els = inScope.filter((el) => el.matches(r.selector) && visible(el)); } catch (_) { return { ok: false, why: "bad reveal selector" }; }
   } else {
     const alts = (Array.isArray(r.text) ? r.text : [r.text]).map(norm).filter(Boolean);
-    const label = (b) => norm(b.innerText || b.getAttribute("aria-label") || b.title);
-    const cands = [...box.querySelectorAll("button, [role=button], a, [aria-label], [title]")].filter(visible);
-    els = cands.filter((b) => alts.includes(label(b)));
-    if (!els.length) els = cands.filter((b) => alts.some((a) => label(b).includes(a)));
+    const cands = inScope.filter((el) => { try { return el.matches("button, [role=button], a, [aria-label], [title]") && visible(el); } catch (_) { return false; } });
+    els = cands.filter((b) => labels(b).some((l) => alts.includes(l)));
+    if (!els.length) els = cands.filter((b) => labels(b).some((l) => alts.some((x) => l.includes(x))));
     els = els.filter((b) => !els.some((o) => o !== b && o.contains(b)));
   }
-  if (els.length !== 1) return { ok: false, why: `${els.length} reveal controls in the dialog` };
-  const el = els[0];
-  const isCopy = /copy/.test(norm(el.innerText || el.getAttribute("aria-label") || el.title || ""));
+  // Several controls with one and the same label, none a copy (Langfuse: a "Show key" by the key and another by its
+  // .env snippet): showing is harmless inside our own scope, so each is clicked. Anything else: exactly one.
+  const sig = (b) => labels(b).join("|");
+  const isCopy = els.some((b) => labels(b).some((l) => /copy/.test(l)));
+  const twins = els.length > 1 && !isCopy && els.every((b) => sig(b) === sig(els[0]));
+  if (els.length !== 1 && !twins) return { ok: false, why: `${els.length} reveal controls in ${where}` };
   if (isCopy && !Array.isArray(window.__keyrackClip)) return { ok: false, why: "copy button but no clipboard hook" };
-  el.click();
+  for (const el of els) {
+    if (typeof el.click === "function") el.click(); // an <svg> eye icon has no click()
+    else el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window }));
+  }
+  window.__ksRevealCopy = isCopy;
   return { ok: true, copy: isCopy };
 }
 
@@ -439,6 +727,22 @@ function listKeyRows(opts) {
           : `[KEY-LIKE ${k.length} chars, starts ${k.slice(0, 4)}…]`)).slice(0, 12),
     });
   }
+  if (opts && opts.newRow) {
+    // After a mint: mark the ONE row that isn't in the pre-mint list (opts.newRow.before, background.js's "before"
+    // rows) as window.__ksNewRow, for revealKey {scope: "row"} and
+    // readKey's rowScope. More than one new row is narrowed by our label; still not exactly one = refuse.
+    // Only an id carried by this one row identifies it (as background.js newRowsOf).
+    const prev = Array.isArray(opts.newRow.before) ? opts.newRow.before : [];
+    const own = (r) => r.ids.filter((i) => !i.includes("[KEY-LIKE") && rows.filter((o) => o.ids.includes(i)).length === 1);
+    const same = (p, r) => own(r).some((i) => p.ids.includes(i)) || (p.display === r.display && p.text === r.text);
+    let fresh = rows.filter((r) => !prev.some((p) => same(p, r)));
+    fresh = fresh.filter((r) => !fresh.some((o) => o !== r && r.el.contains(o.el)));
+    const label = String(opts.newRow.label || "").replace(/\s+/g, "");
+    if (fresh.length > 1 && label) fresh = fresh.filter((r) => r.text.replace(/\s+/g, "").includes(label));
+    window.__ksNewRow = fresh.length === 1 ? fresh[0].el : null;
+    if (fresh.length !== 1) return { ok: false, why: `${fresh.length} new rows` };
+    return { ok: true, display: fresh[0].display, text: fresh[0].text };
+  }
   if (opts && opts.click) {
     // Click a button inside ONE specific row, found by (in this order) the site's own key ID, the
     // exact masked display, or rowText (our label + a few key characters, e.g. "agent-1(d3f)",
@@ -453,7 +757,8 @@ function listKeyRows(opts) {
         let v = i.includes("=") ? i.split("=").slice(1).join("=") : i;
         if (i.startsWith("reactKey=") && v.includes(":")) v = v.slice(v.lastIndexOf(":") + 1);
         // Component names ("TableRow", "ApiKeyName") and source file names describe the markup, not a key.
-        if (/^[\w:.\-]{6,}$/.test(v) && !/^\d+$/.test(v) && !/^[A-Z][A-Za-z]+$/.test(v) && !/\.(t|j)sx?$/.test(v)) return v;
+        // digits alone aren't an id, except a 6+ digit React row key: a database id (Webshare)
+        if (/^[\w:.\-]{6,}$/.test(v) && (!/^\d+$/.test(v) || i.startsWith("reactKey=")) && !/^[A-Z][A-Za-z]+$/.test(v) && !/\.(t|j)sx?$/.test(v)) return v;
       }
       return "";
     };

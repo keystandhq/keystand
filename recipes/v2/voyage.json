@@ -91,6 +91,6 @@
   "verified": {
     "level": "docs-only",
     "at": "2026-12-05",
-    "notes": "needs human / partial 2026-12-05: Google sign-in created the account (Terms agreed, org 'keyrack-test' created, default project). Create new secret key > name > Project select maps (Radix combobox opens) but its option 'default project' is not clickable by text (a click lands on the header breadcrumb), so no key could be created; no key exists on site. Check endpoint (POST /v1/embeddings, bogus 401) and the rest are unverified. | Engine 7 live run 2026-12-05 did not start: 'Timed out waiting for you to log in' (kind needs-login). Needs human: re-login. Level unchanged."
+    "notes": "needs human / partial 2026-12-05: Google sign-in created the account (Terms agreed, org 'keyrack-test' created, default project). Create new secret key > name > Project select maps (Radix combobox opens) but its option 'default project' is not clickable by text (a click lands on the header breadcrumb), so no key could be created; no key exists on site. Check endpoint (POST /v1/embeddings, bogus 401) and the rest are unverified. | Engine 7 live run 2026-12-05 did not start: 'Timed out waiting for you to log in' (kind needs-login). Needs human: re-login. Level unchanged. | Engine 7 round 2 (2026-12-05): needs-login is REAL: the dashboard redirects to the Auth0 login page in the profile-b profile. Needs the human to sign in again; not re-tested."
   }
 }

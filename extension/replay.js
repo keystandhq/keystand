@@ -500,6 +500,9 @@ var KR6 = (() => {
     return {
       action: "click",
       selector,
+      ...op.mints ? {
+        mints: true
+      } : {},
       ...extra
     };
   }
