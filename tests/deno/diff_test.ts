@@ -213,7 +213,7 @@ Deno.test("scrub: same output as Python on the fixtures and every repo recipe", 
   for (const f of await listJson(`${FIX}/scrub`)) if (f.endsWith(".in.json")) ins.push(await readJson(f));
   for (const f of await listJson(`${ROOT}/recipes`)) ins.push(await readJson(f));
   ins.push({
-    steps: [{ action: "fill", selector: "#e", value: "a@b.co" }, { action: "click", text: KEY, note: "x" }],
+    steps: [{ action: "fill", selector: "#e", value: "a@example.com" }, { action: "click", text: KEY, note: "x" }],
     learnedAt: 20261204,
   });
   const py = await oracle<unknown[]>("scrub", ins);
