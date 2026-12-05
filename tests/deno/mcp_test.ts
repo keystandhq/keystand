@@ -97,6 +97,8 @@ Deno.test("mcp: tools/list = the plan's tools, with strict input schemas and ann
   assertEquals(by.keyrack_learn_mint.inputSchema.required, ["ref"]);
   assertEquals(by.keyrack_learn_finish.inputSchema.properties.test.default, true);
   assertEquals(Object.keys(by.keyrack_get.inputSchema.properties).sort(), [
+    "account",
+    "dryRun",
     "id",
     "label",
     "new",
@@ -106,12 +108,15 @@ Deno.test("mcp: tools/list = the plan's tools, with strict input schemas and ann
     "to",
     "var",
   ]);
-  assertEquals(by.keyrack_where.inputSchema.required, ["key"]);
+  assertEquals(by.keyrack_where.inputSchema.required, undefined); // key, or repo: true (Phase 4)
+  for (const n of ["keyrack_rotate", "keyrack_replace", "keyrack_discover", "keyrack_identify", "keyrack_track"]) {
+    assert(names.includes(n), n);
+  }
   assertEquals(by.keyrack_revoke.inputSchema.required, ["key", "confirm"]);
   assertEquals(by.keyrack_link.inputSchema.required, ["key", "from"]);
   assertEquals(by.keyrack_revoke.annotations.destructiveHint, true);
   assertEquals(by.keyrack_snapshot.annotations.readOnlyHint, true);
-  assertEquals(by.keyrack_rotate.inputSchema.properties.grace.pattern, "^\\d+[dh]$");
+  assertEquals(by.keyrack_rotate.inputSchema.properties.grace.pattern, "^\\d+[dhm]$");
 });
 
 Deno.test("mcp: tools/call returns content + structuredContent; bad arguments are tool errors, nothing called", async () => {

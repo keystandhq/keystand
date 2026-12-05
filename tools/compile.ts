@@ -1,14 +1,14 @@
 // Build the keyrack-next binaries: `deno task compile [--profile P] [--gen-only]`.
-// Phase 2 (default) builds two, as plan §0 splits them:
-//   dist/keyrack-next-helper  profile phase2-helper (serve on 127.0.0.1:8798; start it in $HOME)
-//   dist/keyrack-next         profile phase2-cli    (the CLI agents and humans run in a project)
+// Phase 4 (default) builds two:
+//   dist/keyrack-next-helper  profile phase4-helper (serve on 127.0.0.1:8798; start it in $HOME)
+//   dist/keyrack-next         profile phase4-cli    (the CLI agents and humans run in a project)
 // For each: regenerate src/generated/ (version, baked permissions, THIRD_PARTY_NOTICES) so the binary can print
 // them, then deno compile with exactly the profile's flags (src/permissions.ts). The committed build_info.ts is the
 // CLI's (built last).
 import { PROFILES } from "../src/permissions.ts";
 
 const ROOT = new URL("..", import.meta.url).pathname;
-export const VERSION = "2.0.0-phase3";
+export const VERSION = "2.0.0-phase4";
 
 export function generated(profile: string): { buildInfo: string; notices: string } {
   const p = PROFILES[profile];
@@ -35,6 +35,8 @@ async function writeIfChanged(path: string, text: string) {
 const OUT: Record<string, string> = {
   "phase2-helper": "keyrack-next-helper",
   "phase2-cli": "keyrack-next",
+  "phase4-helper": "keyrack-next-helper",
+  "phase4-cli": "keyrack-next",
   phase1: "keyrack-next",
 };
 
@@ -56,6 +58,6 @@ async function compileOne(profile: string, genOnly: boolean) {
 
 if (import.meta.main) {
   const i = Deno.args.indexOf("--profile");
-  const profiles = i >= 0 ? [Deno.args[i + 1]] : ["phase2-helper", "phase2-cli"];
+  const profiles = i >= 0 ? [Deno.args[i + 1]] : ["phase4-helper", "phase4-cli"];
   for (const p of profiles) await compileOne(p, Deno.args.includes("--gen-only"));
 }

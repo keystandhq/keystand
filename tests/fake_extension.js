@@ -5,8 +5,9 @@
 //   node tests/fake_extension.js <helper port> <variant file> [approve|deny|ignore]
 //
 // stdout lines: "PAIRCODE <6 digits>" (the test confirms it with the CLI token), "APPROVAL <kind>" when a card
-// appears (answered like a click in the popup: approve / deny / ignore = let it time out). The variant file holds
-// "v1" or "renamed" and is re-read on every navigation (the test flips it to make the page "change").
+// appears (answered like a click in the popup: approve / deny / ignore = let it time out), then "APPROVAL-TITLE
+// <kind> <title>". The variant file holds "v1", "renamed" or "hostile" (tests/mockdash.js) and is re-read on every
+// navigation (the test flips it to make the page "change").
 // Requests to the live helpers (8799, and 8798 itself) never leave this process: 8798 is rewritten to the test
 // port and 8799 is refused.
 const fs = require("node:fs");
@@ -85,6 +86,13 @@ globalThis.fetch = (url, init) => {
     const headers = { ...((init && init.headers) || {}), Origin: "chrome-extension://fakeextid" };
     return realFetch(`http://127.0.0.1:${port}` + u.slice("http://127.0.0.1:8798".length), { ...(init || {}), headers });
   }
+  if (u.startsWith("https://api.mockdash.dev/")) { // the mock site's free check endpoint (Phase 4 e2e)
+    const h = (init && init.headers) || {};
+    // the minted key, or a key copied earlier (mk_ab12…); anything with "dead" in it is revoked
+    const a = String(h.Authorization || "");
+    const ok = a === `Bearer ${mock.fakeKey()}` || (a.startsWith("Bearer mk_ab12") && !a.includes("dead"));
+    return Promise.resolve(new Response(ok ? "{}" : "{\"error\":\"unauthorized\"}", { status: ok ? 200 : 401 }));
+  }
   return Promise.reject(new Error("blocked in tests: " + u)); // never the live Python helper (8799) or the web
 };
 globalThis.self = globalThis;
@@ -101,6 +109,7 @@ setInterval(() => {
     if (x.seen) continue;
     x.seen = true;
     console.log(`APPROVAL ${x.card.kind}`);
+    console.log(`APPROVAL-TITLE ${x.card.kind} ${x.card.title}`);
     if (answer === "ignore") continue;
     listener({ type: "approval-answer", id, approved: answer === "approve" }, { id: "fakeextid" }, () => {});
   }

@@ -495,6 +495,13 @@ Plan: `docs/keyrack-v2-plan.md` (phases, permissions, recipe v2, MCP, trust pipe
   user copy only), `keyrack-next mcp` (hand-written stdio MCP, `src/mcp/`; `claude mcp add keyrack -- keyrack-next
   mcp`; `keyrack_get` is a dry run until Phase 4), popup Approve/Deny cards for mints and revoke, WebMCP behind
   `KEYRACK_WEBMCP=1` (`document.modelContext`), injection seams in `src/learn/hooks.ts`. Plan §9 Phase 3 status.
+- Phase 4 (2026-12-05): keyrack-next really gets keys. Stores (`src/helper/stores/`), flow/rotate/where/scan
+  (`src/helper/`), Cloudflare API mints (`src/helper/apimint/`), `get` (mint through the extension: 8798 `get` job),
+  `revoke` behind the lifecycle decision table + popup approvals (`src/helper/sitekeys.ts`), `discover`/`identify`/
+  `link`/`track`/`replace` (`src/cli/lifecycle.ts`), the key pattern catalog (`patterns/`, `src/core/catalog.ts`,
+  `src/core/masks.ts`), SQLite ledger `~/.keyrack/keyrack.db` mirrored to `ledger.json` for the Python build (rules:
+  plan §8.2 "As built"; `KEYRACK_LEDGER=json` turns the database off). Local commands run in the CLI process like
+  the Python build; browser jobs go to the helper (`src/helper/phase4.ts`, routes `/p4/*`). Plan §9 Phase 4 status.
 - After changing `src/extension/*.ts` run `deno task build`; after `THIRD_PARTY_NOTICES` or `src/permissions.ts`,
   `deno task compile`. After changing a v1 recipe, `deno run -A src/cli/main.ts recipe convert`.
 

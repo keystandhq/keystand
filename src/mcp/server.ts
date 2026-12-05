@@ -15,6 +15,7 @@
 // deno-lint-ignore-file no-explicit-any
 import { VERSION } from "../generated/build_info.ts";
 import { runTool, toolByName, type ToolCtx, TOOLS } from "./tools.ts";
+import { UNTRUSTED_NOTICE } from "../core/injection.ts";
 
 export const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 export const LATEST = PROTOCOL_VERSIONS[0];
@@ -135,7 +136,7 @@ export class McpServer {
             tools: TOOLS.map((t) => ({
               name: t.name,
               title: t.title,
-              description: t.description,
+              description: `${t.description} ${UNTRUSTED_NOTICE}`, // prompt-injection §5.3
               inputSchema: t.inputSchema,
               annotations: { title: t.title, ...t.annotations },
             })),

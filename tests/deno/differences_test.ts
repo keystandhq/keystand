@@ -7,6 +7,7 @@ import { v1ToV2 } from "../../src/core/recipe/convert.ts";
 import { storeStatus } from "../../src/cli/dryrun.ts";
 import { startHelper, STRIKE_GAP_MS } from "../../src/helper/server.ts";
 import { deadPort, runEnv } from "./_helpers.ts";
+import { both, FIXTURE_IDS, ID, LIFECYCLE_FIELDS } from "./_diff4kit.ts";
 
 allowTestRoots();
 type Obj = Record<string, any>;
@@ -158,7 +159,7 @@ Deno.test("two strikes: the Python and TS checks give the same answers and ledge
     site: "groq",
     status: "active",
     hint: "gsk_…",
-    sha256: "2".repeat(64),
+    sha256: "", // set below: the hash of the fake Keychain value (both builds only read a copy whose hash matches)
     pointers: [{ store: "keychain", loc: "groq:c3d4e5f6a1b2", scope: {}, at: "2026-12-03T00:00:00+00:00" }],
   };
   // deny, deny 1 min later (still unknown), deny 11 min after the first (invalid), allow (active again), deny
@@ -169,6 +170,9 @@ Deno.test("two strikes: the Python and TS checks give the same answers and ledge
     { answer: true, minutes: 12 },
     { answer: false, minutes: 13 },
   ];
+  const fakeValue = "gsk_" + "fake0".repeat(10);
+  entry.sha256 = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(fakeValue)))]
+    .map((b) => b.toString(16).padStart(2, "0")).join("");
   const py = await oracle<Obj[]>("check2", { entries: [entry], steps });
   const home = await Deno.makeTempDir({ prefix: "keyrack-deno-strikes-" });
   allowTestRoots(home);
@@ -178,7 +182,7 @@ Deno.test("two strikes: the Python and TS checks give the same answers and ledge
   Deno.env.set("PATH", fake.path);
   await Deno.writeTextFile(
     `${fake.state}/security.json`,
-    JSON.stringify({ items: { "keyrack|groq:c3d4e5f6a1b2": { value: "gsk_" + "fake0".repeat(10) } } }),
+    JSON.stringify({ items: { "keyrack|groq:c3d4e5f6a1b2": { value: fakeValue } } }),
   );
   const kr = `${home}/.keyrack`;
   await Deno.mkdir(kr, { recursive: true });
@@ -289,4 +293,112 @@ Deno.test("D18: learn / heal / mcp are TS-only commands", async () => {
     ROOT,
   );
   assert(ts.stderr.includes("helper isn't running"), ts.stderr); // a real command (it needs the helper)
+});
+
+// ---------------------------------------------------------------- Phase 4 (tests/deno/diff4_test.ts fixture)
+Deno.test("D19: list --long (keyrack.list/2) and the lifecycle fields on entries keyrack-next creates", async () => {
+  const r = await both([
+    { args: ["list", "--json", "--long"] },
+    { args: ["import", "groq", "--var", "IMPORT_ME", "--label", "imp"] },
+  ]);
+  assertEquals(r.py.runs[0].code, 2); // argparse: no --long
+  const ts = JSON.parse(r.ts.runs[0].stdout);
+  assertEquals(ts.schema, "keyrack.list/2");
+  assertEquals(ts.keys.map((k: Obj) => k.lifecycle?.key_id), ts.keys.map((k: Obj) => k.id));
+  assertEquals(ts.keys.find((k: Obj) => k.id === ID.A).lifecycle.management, "managed");
+  const pyNew = r.py.ledger.find((e) => !FIXTURE_IDS.has(e.id))!,
+    tsNew = r.ts.ledger.find((e) => !FIXTURE_IDS.has(e.id))!;
+  assertEquals(LIFECYCLE_FIELDS.filter((f) => f in pyNew), []);
+  assertEquals(LIFECYCLE_FIELDS.filter((f) => f in tsNew), LIFECYCLE_FIELDS);
+  assertEquals([tsNew.origin, tsNew.owner, tsNew.valueKnown], ["imported", "unknown", true]);
+});
+
+Deno.test("D20: keyrack-next keeps keyrack.db (+ a one-time ledger.json.v2.bak) next to ledger.json", async () => {
+  const r = await both([{ args: ["label", ID.K, "renamed", "--json"] }]);
+  for (const f of ["keyrack.db", "ledger.json.v2.bak"]) {
+    assert(r.ts.krFiles.includes(f), `${f}: ${r.ts.krFiles}`);
+    assert(!r.py.krFiles.includes(f), `${f}: ${r.py.krFiles}`);
+  }
+  // ledger.json stays the export the Python build reads: the rename is in it (diff4_test compares it in full)
+  assertEquals(r.ts.ledger.find((e) => e.id === ID.K)!.label, "renamed");
+});
+
+Deno.test("D21: rotate on a key not pinned to its row: Python plans it, keyrack-next's decision table refuses", async () => {
+  const r = await both([{ args: ["rotate", ID.B, "--dry-run", "--json"] }, { args: ["rotate", ID.B, "--json"] }]);
+  const py = JSON.parse(r.py.runs[0].stdout), ts = JSON.parse(r.ts.runs[0].stdout);
+  assertEquals([r.py.runs[0].code, py.action, py.status], [0, "dry-run", "ok"]);
+  assertEquals([r.ts.runs[0].code, ts.action, ts.status, ts.reason, ts.plan], [
+    2,
+    "refused",
+    "needs_human",
+    "not_linked",
+    null,
+  ]);
+  assertEquals(ts.key.management, "tracked");
+  // a real rotation: Python starts it (the mint then fails: no helper); keyrack-next never starts it
+  const ts2 = JSON.parse(r.ts.runs[1].stdout);
+  assertEquals([r.ts.runs[1].code, ts2.reason], [2, "not_linked"]);
+  assertEquals(r.ts.ledger.find((e) => e.id === ID.B)!.rotation, undefined);
+  assertEquals(r.py.ledger.find((e) => e.id === ID.B)!.rotation.state, "aborted");
+});
+
+Deno.test("D22: `check` runs in keyrack-next's helper: no helper, no check (Python checks in the CLI)", async () => {
+  const r = await both([{ args: ["check", ID.K, "--json"] }]);
+  const py = JSON.parse(r.py.runs[0].stdout);
+  assertEquals(py.checks.map((c: Obj) => [c.key_id, c.validity, c.why]), [[
+    ID.K,
+    "unknown",
+    "the recipe has no check endpoint",
+  ]]);
+  assertEquals([r.ts.runs[0].code, r.ts.runs[0].stdout], [1, ""]);
+  assert(r.ts.runs[0].stderr.includes("the helper isn't running"), r.ts.runs[0].stderr);
+});
+
+Deno.test("D23: ledger / discover / link / track / replace / identify are TS-only commands", async () => {
+  const home = await tempHome();
+  for (
+    const cmd of [["ledger", "status"], ["discover", "groq"], ["link", "x"], ["track", "groq"], ["replace", "x"], [
+      "identify",
+      "x",
+    ]]
+  ) {
+    const py = await pyCli(cmd, home);
+    assertEquals(py.code, 2, `python ${cmd.join(" ")}: ${py.stderr}`); // argparse: invalid choice
+  }
+  const ts = await tsCli(["ledger", "status", "--json"], home);
+  assertEquals([ts.code, JSON.parse(ts.stdout).schema], [0, "keyrack.ledger/1"]);
+});
+
+Deno.test("D24: keyrack-next's get adds no Keychain backup copy by default (decision 7); Python always does", async () => {
+  const { flowFor, closeFlow } = await import("../../src/helper/phase4.ts");
+  const { plan } = await import("../../src/core/config.ts");
+  const cases = [{ config: {}, site: "groq" }, { config: {}, site: "groq", to: "env,keychain" }];
+  const py = await oracle<Obj[]>("config", cases);
+  // Python: the recovery store (keychain on macOS) is always a target, listed or not
+  for (const p of py) assert(p.targets.some((t: any[]) => t[0] === p.recovery), JSON.stringify(p));
+  const home = await tempHome();
+  allowTestRoots(home);
+  const fl = await flowFor(home);
+  const saved = Deno.env.get("KEYRACK_BACKUP");
+  try {
+    Deno.env.delete("KEYRACK_BACKUP");
+    const names = (to: string | null) => {
+      const [pl, note] = fl.backupRule(plan(fl.cfg, "groq", { to }));
+      return [pl.targets.map(([n]) => n), pl.recovery, note];
+    };
+    const rec = py[0].recovery;
+    // default: Keyrack added the recovery store itself -> no copy there; the .env is the first landing place
+    const [t0, r0] = names(null);
+    assert(!(t0 as string[]).includes(rec), JSON.stringify(t0));
+    assertEquals(r0, "env");
+    // the user listed the recovery store: same targets as Python
+    assertEquals(names("env,keychain")[0], py[1].targets.map((t: any[]) => t[0]));
+    // KEYRACK_BACKUP=keychain: the Python behaviour (a recovery copy) again
+    Deno.env.set("KEYRACK_BACKUP", "keychain");
+    assertEquals(names(null)[0], py[0].targets.map((t: any[]) => t[0]));
+  } finally {
+    if (saved === undefined) Deno.env.delete("KEYRACK_BACKUP");
+    else Deno.env.set("KEYRACK_BACKUP", saved);
+    closeFlow(fl);
+  }
 });

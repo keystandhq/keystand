@@ -92,7 +92,9 @@ Deno.test("only src/core/fs.ts touches the file system; only the helper and its 
   for await (const f of srcFiles(`${ROOT}/src`)) {
     const text = await Deno.readTextFile(f);
     if (!f.endsWith("/src/core/fs.ts")) assert(!FS.test(text), `${f} uses the file system directly`);
-    if (!NET_OK.some((ok) => f.endsWith(ok))) assert(!NET.test(text), `${f} spawns or connects`);
+    // Phase 4: the helper's stores, where/scan, rotate and API mints spawn CLIs or call REST APIs
+    const helperSide = f.includes("/src/helper/");
+    if (!helperSide && !NET_OK.some((ok) => f.endsWith(ok))) assert(!NET.test(text), `${f} spawns or connects`);
   }
 });
 
@@ -105,7 +107,11 @@ Deno.test("zero dependencies: no imports map, no lockfile, every import is relat
     for await (const f of srcFiles(`${ROOT}/${dir}`)) {
       for (const m of (await Deno.readTextFile(f)).matchAll(IMPORT)) {
         const spec = m[1] ?? m[2];
-        assert(spec.startsWith("./") || spec.startsWith("../"), `${f}: non-relative import ${spec}`);
+        // node:sqlite is part of Deno itself (the Phase 4 ledger database; plan §8.2), not a dependency
+        assert(
+          spec.startsWith("./") || spec.startsWith("../") || spec === "node:sqlite",
+          `${f}: non-relative import ${spec}`,
+        );
       }
     }
   }
@@ -122,7 +128,7 @@ Deno.test("generated files are up to date (extension/snapshot.js, src/generated/
     await build("src/extension/replay.ts", REPLAY_NAMES, "KR6"),
     "run deno task build",
   );
-  const g = generated("phase2-cli"); // tools/compile.ts builds the helper first, then the CLI (whose info stays)
+  const g = generated("phase4-cli"); // tools/compile.ts builds the helper first, then the CLI (whose info stays)
   assertEquals(await Deno.readTextFile(`${ROOT}/src/generated/build_info.ts`), g.buildInfo, "run deno task compile");
   assertEquals(await Deno.readTextFile(`${ROOT}/src/generated/notices.ts`), g.notices, "run deno task compile");
 });

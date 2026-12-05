@@ -100,9 +100,11 @@ test("no screenshot command from keyrack-next; the debug screenshot masks keys a
 
 test("legacy-only commands are not reachable through keyrack-next", async () => {
   const b = load();
-  for (const cmd of ["screenshot", "rowclick", "revoke", "save", "readkey", "reload", "get"]) {
+  for (const cmd of ["screenshot", "rowclick", "save", "readkey", "reload"]) {
     await assert.rejects(run(b, { cmd, args: { session } }), /Unknown command/, cmd);
   }
+  // Phase 4: get and revoke run the same code as the Python helper's jobs; a revoke still needs a row identity
+  await assert.rejects(run(b, { cmd: "revoke", args: { session } }), /no row identity/);
 });
 
 test("pairing: a 6-digit code and a random token go to /pair/request; the token is used once paired", async () => {

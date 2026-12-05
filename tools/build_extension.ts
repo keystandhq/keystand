@@ -33,6 +33,7 @@ export const TARGETS: [string, string, string[], string | null][] = [
     "healable",
     "webmcpScan",
     "webmcpCall",
+    "webmcpVet",
     "CREATE_KEY_SOURCE",
   ], "KR6"],
 ];

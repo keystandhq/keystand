@@ -474,6 +474,24 @@ Two kinds of data, stored differently:
   Migration: on first use the JSON ledger is imported (and kept, as `ledger.json` plus a `.v2.bak`); during the
   transition the TS build also writes `ledger.json` after every change, so the **Python `keyrack` keeps reading
   the JSON** until it is retired (Phase 4 exit). One writer: the helper.
+- **As built (Phase 4, 2026-12-05): the coexistence rules, exactly** (`src/core/db.ts`):
+  1. `keyrack-next` keeps the ledger in `~/.keyrack/keyrack.db` (node:sqlite, 0600, journal mode DELETE: no -wal/-shm
+     files) and **mirrors it to `~/.keyrack/ledger.json` after every write**, byte-identical to what the Python
+     `Ledger.save` writes for that list. Every load and edit takes the same `ledger.json.lock` flock the Python build
+     takes, so the two never write at once.
+  2. Before every load/edit, if `ledger.json`'s sha256 differs from the last one keyrack-next imported or exported
+     (i.e. the Python build wrote it), the JSON is imported again: **the JSON wins** for every entry it holds.
+  3. Entries the Python build doesn't need (discovered rows Keyrack never held a value for: `origin`
+     `discovered`/`found` with `valueKnown: false`, and tracked entries with no pointers) live only in SQLite and
+     survive a re-import; everything else is exported. Match records, scan history and discover runs are SQLite-only.
+  4. First use: `ledger.json` is imported, kept in place, and copied once to `ledger.json.v2.bak` (0600).
+  5. Entries keyrack-next creates carry extra fields (`origin`, `owner`, `ownerEvidence`, `management`, `valueKnown`,
+     `row`); the Python build ignores unknown fields and keeps them through its own edits (it edits dicts in place).
+  6. No secrets and no paths: every entry is validated as `serialize()` does (path check over the whole entry, perms)
+     and the table has CHECK constraints mirroring `PATHLIKE`. `KEYRACK_LEDGER=json` makes keyrack-next use the JSON
+     file only (no database). `keyrack-next ledger status|export|import` shows and forces the sync.
+  7. Retiring the Python build (switch-over): stop running `keyrack`; keep the mirror for one release, then drop
+     step 1's JSON write (`ledgerFor()` is the only switch).
 - **The only server-side database is the reports Worker's D1** (§8.1 item 5): anonymous success reports, no IP,
   not deployed in this plan. There is no Keyrack server holding user data.
 
@@ -708,6 +726,42 @@ against recorded keys pages (minidom) and the fake Cloudflare API: re-discover m
 ambiguous and zero matches, no value appears in any output or in the ledger; the user runs
 `keyrack-next` for a week with the Python helper as fallback; then `keyrack` is renamed (Python kept as
 `keyrack-py` for one release).
+
+**Status (2026-12-05): built; the week of side-by-side use and the rename are what's left.** What shipped:
+- Stores: every `kgstores` adapter in `src/helper/stores/*.ts` (runner: argv only, env from scratch, stdin or a 0600
+  temp file under `~/.keyrack/run` for secrets, timeouts kill, output redacted; registry checked against
+  `src/core/stores_table.json`). Flow (`src/helper/flow.ts`): reuse -> find in read stores (adopt) -> mint through the
+  extension (`get` job on 8798), recovery store first, pending + `sync`; perms/scope/labels/`--id`/`--label`; profile
+  routing incl. `--account`. Cloudflare API minting (`src/helper/apimint/cloudflare.ts`).
+- `where`/scan/fingerprints (`src/helper/where.ts`, `scan.ts`, `fingerprint.ts`, `storeview.ts`), `rotate` with the
+  G9 preflight and the G11 usage-aware finish (`src/helper/rotate.ts`; `lastUsed` also from discover's data, G4),
+  `sync`, `check` reading through every read store (two strikes), `revoke` on the site behind the decision table
+  (`src/helper/sitekeys.ts revokeGate`, §3.4 of the lifecycle doc) with popup approvals for agents, `match`.
+- Existing keys: `discover` (keys page rows via the `keyrows` job, or Cloudflare's token list; re-discover marks
+  vanished rows `gone` only on a complete page of a known account), `identify` (local, the catalog below),
+  `link --from path:VAR|store:ITEM` (grade STRONG+ against that row, check not invalid, owner yours/team; no extra
+  copy, decision 7), `track` (findings), `replace --from` (any owner; confirmed places only). who-am-I: recipe/brief
+  field `whoami: {url, header?, value?, accountPath}` (`sitekeys.whoami`), owner `external` only from a who-am-I
+  answer naming another account.
+- Pattern catalog: `patterns/<provider>.json` (from `tests/fixtures/masks/patterns.seed.json`, `tools/patterns_split.ts`),
+  `src/core/catalog.ts` (Aho-Corasick prefilter + regex confirm, `lintCatalog`), `src/core/masks.ts` (display
+  parsing, fits, bits, the §3.4 grades; same answers as `tests/fixtures/masks/reference.py`).
+- Storage: SQLite (`src/core/db.ts`) with the JSON mirror above.
+- MCP: `keyrack_get` mints (dryRun keeps the report), `keyrack_where` scans, `keyrack_revoke` revokes after the popup,
+  `keyrack_link`/`_rotate`/`_replace`/`_discover`/`_identify`/`_track` run the CLI in-process as an agent.
+- `learn test <site> --full`: create (real mint with the learned recipe; the key stays in the helper's memory) ->
+  check -> revoke its row on the site; nothing stored.
+- Extension: `handleNextJob` gained `get`, `revoke` (the same code as the Python helper's jobs) and `keyrows`
+  (read-only); no ENGINE bump (8798 jobs only).
+- Compiled profiles `phase4-cli`/`phase4-helper` (src/permissions.ts): the stores run in the CLI as in Python, so write is
+  unscoped and guarded by `src/core/fs.ts` until Phase 6 splits the binaries again.
+- Tests: `tests/deno/phase4_e2e_test.ts` (get -> check -> revoke, discover -> link -> revoke of a linked key with the
+  popup, learn test --full, through the real background.js on the mock dashboard), `lifecycle_test.ts`,
+  `stores_*_test.ts`, `flow_test.ts`, `rotate_test.ts`, `where_test.ts`, `scan_test.ts`, `fingerprint_test.ts`,
+  `cloudflare_test.ts`, `catalog_test.ts`, `masks_test.ts`, `db_test.ts`, `diff4_test.ts` (Python vs TS per JSON command).
+- Not done: `init`/`up`/`doctor`/`profiles` commands (Python keeps them), `health` as its own command (`track` covers the
+  findings), `match --pick`/`resolve`/`forget`, `.env` delivery in the CLI process (the helper writes it, as in
+  Python), finish-by-hand paste into keyrack-next (`/manual` stays with the Python helper).
 
 ### Phase 5: trust pipeline and scaling
 `recipe share` (PR via gh), tiers, the review workflow, reports + promotion, the site-brief generator

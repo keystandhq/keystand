@@ -402,6 +402,11 @@ Deno.test("helper: check - recovery store read in memory, baked hosts called by 
   const oldPath = Deno.env.get("PATH")!;
   Deno.env.set("PATH", fake.path);
   const key = "gsk_" + "fake0".repeat(10);
+  // Phase 4: the check reads through the stores (Flow.readAny), which verifies the value against the entry's sha256
+  const sha = async (v: string) =>
+    [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(v)))].map((b) =>
+      b.toString(16).padStart(2, "0")
+    ).join("");
   await Deno.writeTextFile(
     `${fake.state}/security.json`,
     JSON.stringify({ items: { "keyrack|groq:c3d4e5f6a1b2": { value: key } } }),
@@ -421,7 +426,7 @@ Deno.test("helper: check - recovery store read in memory, baked hosts called by 
         site: "groq",
         status: "active",
         hint: "gsk_…",
-        sha256: "2".repeat(64),
+        sha256: await sha(key),
         pointers: [{ store: "keychain", loc: "groq:c3d4e5f6a1b2", scope: {}, at: "2026-12-03T00:00:00+00:00" }],
       },
       {
@@ -449,7 +454,7 @@ Deno.test("helper: check - recovery store read in memory, baked hosts called by 
     const by = Object.fromEntries(r.body.checks.map((c: any) => [c.key_id, c]));
     assertEquals(by.c3d4e5f6a1b2.validity, "valid");
     assertEquals(by.aaaabbbbcccc.validity, "unknown");
-    assert(String(by.aaaabbbbcccc.why).includes("Phase 4"));
+    assert(by.aaaabbbbcccc.why, "says why (op can't be read here)");
     assert(!("ddddeeeeffff" in by), "revoked keys aren't checked");
     assertEquals(calls, [["https://api.groq.com/openai/v1/models", `Bearer ${key}`]]);
     assert(!JSON.stringify(r.body).includes(key), "the key never comes back");
@@ -461,6 +466,9 @@ Deno.test("helper: check - recovery store read in memory, baked hosts called by 
       `${fake.state}/security.json`,
       JSON.stringify({ items: { "keyrack|groq:c3d4e5f6a1b2": { value: "gsk_" + "dead0".repeat(10) } } }),
     );
+    const led2 = JSON.parse(await Deno.readTextFile(`${t.kr}/ledger.json`));
+    led2[0].sha256 = await sha("gsk_" + "dead0".repeat(10)); // the copy changed (the site rolled it): same entry
+    await Deno.writeTextFile(`${t.kr}/ledger.json`, JSON.stringify(led2));
     const deny = ((u: string | URL | Request) =>
       Promise.resolve(new Response("{}", { status: 401, headers: { "x-url": String(u) } }))) as typeof fetch;
     (t.h.o as any).fetchFn = deny;

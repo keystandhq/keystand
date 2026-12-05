@@ -32,11 +32,26 @@ export interface Run {
   stderr: string;
 }
 
-async function run(cmd: string, args: string[], home: string, stdin?: string, cwd = ROOT): Promise<Run> {
+/** Extra settings for pyCli/tsCli: env vars set over the clean env (e.g. PATH with the fake CLIs first, a dead
+ * KEYRACK_NEXT_PORT), and pyPort: run the Python CLI through tests/deno/py_port.py with its helper port moved there
+ * (the script hard-codes 8799, where a live helper may listen). */
+export interface CliOpts {
+  env?: Record<string, string>;
+  pyPort?: number;
+}
+
+async function run(
+  cmd: string,
+  args: string[],
+  home: string,
+  stdin?: string,
+  cwd = ROOT,
+  extraEnv: Record<string, string> = {},
+): Promise<Run> {
   const p = new Deno.Command(cmd, {
     args,
     cwd,
-    env: cleanEnv(home),
+    env: { ...cleanEnv(home), ...extraEnv },
     clearEnv: true,
     stdin: stdin === undefined ? "null" : "piped",
     stdout: "piped",
@@ -66,13 +81,15 @@ export async function oracle<T = unknown>(cmd: string, input?: unknown, args: st
 }
 
 /** The Python CLI (./keyrack) with HOME set. */
-export async function pyCli(args: string[], home: string, cwd = ROOT): Promise<Run> {
-  return await run("python3", [`${ROOT}/keyrack`, ...args], home, undefined, cwd);
+export async function pyCli(args: string[], home: string, cwd = ROOT, o: CliOpts = {}): Promise<Run> {
+  const head = o.pyPort === undefined ? [`${ROOT}/keyrack`] : [`${ROOT}/tests/deno/py_port.py`, String(o.pyPort)];
+  return await run("python3", [...head, ...args], home, undefined, cwd, o.env);
 }
 
 /** The TS CLI from source with HOME set. */
-export async function tsCli(args: string[], home: string, cwd = ROOT): Promise<Run> {
-  return await run(Deno.execPath(), ["run", "-A", "--quiet", `${ROOT}/src/cli/main.ts`, ...args], home, undefined, cwd);
+export async function tsCli(args: string[], home: string, cwd = ROOT, o: CliOpts = {}): Promise<Run> {
+  const a = ["run", "-A", "--quiet", `${ROOT}/src/cli/main.ts`, ...args];
+  return await run(Deno.execPath(), a, home, undefined, cwd, o.env);
 }
 
 export async function bin(path: string, args: string[], home: string, cwd = ROOT): Promise<Run> {

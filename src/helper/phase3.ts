@@ -20,7 +20,18 @@ import { Ledger } from "../core/ledger.ts";
 import * as labels from "../core/labels.ts";
 import { human, result } from "../core/result.ts";
 import { renderScope, scopeMissingError } from "../core/scope.ts";
-import { hooks, sanitizePage } from "../learn/hooks.ts";
+import {
+  cleanRecipe,
+  hooks,
+  hostileWhy,
+  keyRegexOf,
+  recipeRisk,
+  type RiskSummary,
+  sanitizePage,
+  stepVerdict,
+  withNotes,
+  withoutNotes,
+} from "../learn/hooks.ts";
 import {
   buildRecipe,
   healRecipe,
@@ -59,7 +70,7 @@ export function noKeys<T>(x: T): T {
 
 // ---------------------------------------------------------------- approvals
 export interface Approval {
-  kind: "learn-mint" | "revoke" | "webmcp-mint" | "learn-test";
+  kind: "learn-mint" | "revoke" | "webmcp-mint" | "learn-test" | "learn-finish" | "recipe-save";
   site: string | null;
   title: string; // what the human approves, in a sentence (helper-written; page text only inside quotes)
   detail?: string;
@@ -124,6 +135,7 @@ export function learnView(s: Session) {
     steps: L.steps.map((x, i) => ({ i, ...describeStep(x) })),
     minted: L.minted,
     keySeen: L.keySeen,
+    ...(s.hostile ? { hostile: s.hostile } : {}),
   };
 }
 
@@ -173,14 +185,99 @@ export async function learnStart(h: Helper, b: Obj): Promise<Res> {
   }];
 }
 
+// ---------------------------------------------------------------- prompt-injection checks on the drive surface
+const refused = (why: string): Res => [403, { error: why, kind: "learn-refused" }];
+
+/**
+ * Before a drive action in a learning session (docs/research/prompt-injection.md §5.4): `open` must pass the goto
+ * check; `click` / `fill` are checked here on the snapshot ref (role, accessible name, value) and again in the
+ * extension on the element itself (args.learn: visibility, type, placeholder, name, id, autocomplete, disabled), both
+ * BEFORE acting. A refusal is 403 {kind: "learn-refused"}; nothing is clicked, typed or recorded.
+ */
+export function learnPrecheck(h: Helper, s: Session, cmd: string, b: Obj, args: Obj): Res | null {
+  if (!s.learn) return null;
+  const ctx = {
+    site: s.site,
+    index: s.learn.steps.length,
+    domains: s.domains,
+    phase: "learn" as const,
+    registryDomains: registryDomains(h),
+  };
+  if (cmd === "open") {
+    const v = stepVerdict({ type: "navigate", url: String(b.url ?? "") }, ctx);
+    return v.block ? refused(`open refused: ${v.block}`) : null;
+  }
+  if (cmd !== "click" && cmd !== "fill") return null;
+  const ref: RefInfo | undefined = s.snap?.refs?.[String(b.ref)];
+  args.learn = { role: ref?.role ?? null, name: ref?.name ?? null };
+  if (!ref) return null; // not recordable anyway (recordAction says so); the extension still checks the element
+  const role = String(ref.role ?? "").toLowerCase();
+  const step = cmd === "click"
+    ? { type: "click" }
+    : role === "combobox" || role === "listbox"
+    ? { type: "customStep", name: "keyrack.select", parameters: { option: String(b.value ?? "") } }
+    : { type: "change", value: String(b.value ?? "") };
+  const v = stepVerdict(step, { ...ctx, ref });
+  return v.block ? refused(`${cmd} ${b.ref} refused: ${v.block}`) : null;
+}
+
+/** After a snapshot / look: a page whose hidden text addressed the agent makes the session hostile (sticky). */
+export function notePage(s: Session, clean: Obj): void {
+  const why = hostileWhy(clean);
+  if (why && !s.hostile) s.hostile = why;
+}
+
+function registryDomains(h: Helper): string[] {
+  const sites = (h.o.registry as any)?.sites ?? {};
+  return Object.values(sites).flatMap((x: any) => (Array.isArray(x?.domains) ? x.domains : []));
+}
+
+/**
+ * A recipe is about to be saved (learn finish, heal apply; Phase 4 routes too): its injection risk (scoreRecipe with
+ * the brief and registry) and, when the session saw a hostile page or the score needsReview, a popup approval that
+ * shows the summary and the high/medium reasons. ok=false: do not save.
+ */
+export async function reviewRecipeSave(
+  h: Helper,
+  site: string,
+  recipe: Obj,
+  o: { brief?: Obj | null; hostile?: string | null; profile?: string | null; what?: string } = {},
+): Promise<{ ok: boolean; why: string | null; risk: RiskSummary | null; approved: boolean }> {
+  const risk = recipeRisk(recipe, { brief: o.brief ?? null, registry: (h.o.registry as any) ?? null, shared: false });
+  if (!o.hostile && !risk?.needsReview) return { ok: true, why: null, risk, approved: false };
+  const reasons = (risk?.reasons ?? []).filter((r) => !r.startsWith("low ")).slice(0, 4);
+  const a = await approve(h, {
+    kind: o.what === "learn" ? "learn-finish" : "recipe-save",
+    site,
+    title: `Save the ${site} recipe ${o.what === "learn" ? "an agent just learned" : "an agent changed"}? ` +
+      (o.hostile ? "WARNING: a page in this session hid instructions to an AI agent." : "It needs a human review."),
+    detail: [
+      o.hostile ? `Hostile page: ${o.hostile}.` : "",
+      risk?.needsReview ? `Risk: ${risk.summary}.` : "",
+      ...reasons,
+    ].filter(Boolean).join(" ").slice(0, 400),
+  }, o.profile ?? null);
+  if (!a.ok) {
+    return {
+      ok: false,
+      why: `recipe not saved: ${o.hostile ? "the session saw a hostile page" : "it needs a human review"} and ` +
+        a.why.replace(/^denied/, "was denied").replace(/^no answer/, "got no answer"),
+      risk,
+      approved: false,
+    };
+  }
+  return { ok: true, why: null, risk, approved: true };
+}
+
 /** Called by the drive surface after a successful action in a learning session: record the step. */
 export function recordAction(s: Session, cmd: string, b: Obj, data: Obj): Obj | null {
   const L = s.learn;
   if (!L) return null;
   let rec;
+  let ref: RefInfo | undefined;
   if (cmd === "open") rec = stepFor("navigate", null, { url: String(b.url), label: s.label });
   else {
-    const ref: RefInfo | undefined = s.snap?.refs?.[String(b.ref)];
+    ref = s.snap?.refs?.[String(b.ref)];
     if (!ref || (typeof b.epoch === "string" && s.snap?.epoch && b.epoch !== s.snap.epoch)) {
       return { recorded: false, why: "that ref isn't from the last snapshot of this session (snapshot, then act)" };
     }
@@ -188,10 +285,23 @@ export function recordAction(s: Session, cmd: string, b: Obj, data: Obj): Obj | 
     rec = stepFor(kind, ref, { value: String(b.value ?? ""), label: s.label });
   }
   if ("error" in rec) return { recorded: false, why: rec.error };
-  const why = hooks.checkStep(rec.step, { site: s.site, index: L.steps.length, domains: s.domains, phase: "learn" });
-  if (why) return { recorded: false, why };
-  L.steps.push(rec.step);
-  return { recorded: true, step: L.steps.length - 1, ...describeStep(rec.step) };
+  const v = stepVerdict(rec.step, {
+    site: s.site,
+    index: L.steps.length,
+    domains: s.domains,
+    phase: "learn",
+    ref: ref ? { role: ref.role ?? null, name: ref.name ?? null } : null,
+    element: data.target && typeof data.target === "object" ? data.target : null,
+    ...(cmd === "fill" ? { value: String(b.value ?? "") } : {}),
+  });
+  if (v.block) return { recorded: false, why: v.block };
+  L.steps.push(withNotes(rec.step, v.notes));
+  return {
+    recorded: true,
+    step: L.steps.length - 1,
+    ...describeStep(rec.step),
+    ...(v.notes.length ? { notes: v.notes } : {}),
+  };
 }
 
 function learning(h: Helper, b: Obj): Session | Res {
@@ -211,13 +321,14 @@ export async function learnMint(h: Helper, b: Obj): Promise<Res> {
   if (!ref) return [409, { error: "that ref isn't from the last snapshot of this session (snapshot first)" }];
   const step = mintStep(ref);
   if ("error" in step) return [400, { error: step.error }];
-  const refuse = hooks.checkStep(step.step, {
+  const verdict = stepVerdict(step.step, {
     site: s.site,
     index: L.steps.length,
     domains: s.domains,
     phase: "learn",
+    ref: { role: ref.role ?? null, name: ref.name ?? null },
   });
-  if (refuse) return [403, { error: refuse }];
+  if (verdict.block) return refused(`mint ${b.ref} refused: ${verdict.block}`);
   const prefix: string | null = typeof b.prefix === "string" && b.prefix ? b.prefix : L.priors.prefix;
   if (prefix && (prefix.length > 32 || keyRe("").test(prefix) || !/^[A-Za-z0-9_.\-]+$/.test(prefix))) {
     return [400, { error: "prefix: the few fixed characters keys start with (like gsk_)" }];
@@ -225,8 +336,11 @@ export async function learnMint(h: Helper, b: Obj): Promise<Res> {
   const ok = await approve(h, {
     kind: "learn-mint",
     site: s.site,
-    title: `Create a ${s.site} key: click "${String(ref.name ?? "?").slice(0, 80)}" on ${s.domains[0]}`,
-    detail: "Keyrack is learning this site. The key stays in the extension for the live test; the agent never sees it.",
+    title: (s.hostile ? "WARNING: a page in this session hid instructions to an AI agent. " : "") +
+      `Create a ${s.site} key: click "${String(ref.name ?? "?").slice(0, 80)}" on ${s.domains[0]}`,
+    detail:
+      (s.hostile ? `Hostile page: ${s.hostile}. Approve only if this is the site's real create-key button. ` : "") +
+      "Keyrack is learning this site. The key stays in the extension for the live test; the agent never sees it.",
   }, typeof b.profile === "string" ? b.profile : null);
   if (!ok.ok) return [403, { error: `mint not approved: ${ok.why}`, approved: false }];
   const rt = await h.route(typeof b.profile === "string" ? b.profile : null, s.site);
@@ -238,17 +352,22 @@ export async function learnMint(h: Helper, b: Obj): Promise<Res> {
       ref: b.ref,
       ...(s.snap?.epoch ? { epoch: s.snap.epoch } : {}),
       prefix,
+      target: { role: ref.role ?? null, name: ref.name ?? null }, // §5.4: the extension re-checks the element
+      keyRegex: keyRegexOf(await loadBrief(h, s.site)), // §5.7: a decoy of the wrong format is not the key
     }, { profile: rt.target, site: s.site, seconds: 60 });
   } finally {
     h.inflightMint--;
   }
-  if (r.error) return [r.timeout ? 504 : 502, { error: r.error, kind: r.errorInfo?.kind ?? null }];
+  if (r.error) {
+    const kind = r.errorInfo?.kind ?? null;
+    return [r.timeout ? 504 : kind === "learn-refused" ? 403 : 502, { error: r.error, kind }];
+  }
   const d = r.data ?? {};
   if (d.status !== "ok") return [200, noKeys(sanitizePage(d, "mint"))];
   L.minted = true;
   L.keySeen = !!d.keyFound;
   const guard = hooks.readKeyGuard({ site: s.site, prefix, foundIn: d.foundIn ?? null });
-  L.steps.push(step.step);
+  L.steps.push(withNotes(step.step, verdict.notes));
   if (!guard) L.steps.push(readKeyStep(prefix));
   await saveLearn(h, L);
   return [
@@ -259,6 +378,7 @@ export async function learnMint(h: Helper, b: Obj): Promise<Res> {
       keyLength: d.keyLength ?? null,
       prefixOk: d.prefixOk ?? null,
       newRows: Array.isArray(d.newRows) ? d.newRows.slice(0, 5) : [],
+      ...(typeof d.keyRejected === "string" ? { keyRejected: d.keyRejected } : {}),
       recorded: L.steps.length,
       ...(guard ? { readKey: `not recorded: ${guard}` } : {}),
       note: d.keyFound
@@ -276,12 +396,27 @@ export async function learnFinish(h: Helper, b: Obj): Promise<Res> {
     return [409, { error: "no mint step yet: keyrack-next learn mint <ref> records the click that creates the key" }];
   }
   const envVar = typeof b.envVar === "string" ? b.envVar : null;
-  const recipe = buildRecipe(L, { envVar });
-  const [errors, warnings] = lintV2(recipe, s.site, { registry: h.o.registry });
-  const risk = hooks.scoreRecipe(recipe);
+  const built = buildRecipe(L, { envVar });
+  // §5.5: invisible characters out of every string before lint; the injection notes go if lint refuses one of them
+  let recipe = cleanRecipe(built).recipe;
+  let [errors, warnings] = lintV2(recipe, s.site, { registry: h.o.registry });
+  if (errors.some((e) => e.includes(".note"))) {
+    recipe = withoutNotes(recipe);
+    [errors, warnings] = lintV2(recipe, s.site, { registry: h.o.registry });
+  }
   if (errors.length) {
+    const risk = recipeRisk(built, { registry: (h.o.registry as any) ?? null });
     return [422, { error: "the recorded recipe fails lint; nothing saved", lint: { errors, warnings }, risk }];
   }
+  // §5.5 / §5.2: a risky recipe, or one learned in a session that saw a hostile page, is saved only after a popup Approve
+  const review = await reviewRecipeSave(h, s.site, built, {
+    brief: await loadBrief(h, s.site),
+    hostile: s.hostile ?? null,
+    profile: typeof b.profile === "string" ? b.profile : null,
+    what: "learn",
+  });
+  const risk = review.risk;
+  if (!review.ok) return [403, { error: review.why, kind: "needs-approval", risk, approved: false }];
   const dir = h.o.places.userRecipes;
   await fs.mkdirp(dir, 0o700);
   const path = join(dir, `${s.site}.json`);
@@ -297,6 +432,7 @@ export async function learnFinish(h: Helper, b: Obj): Promise<Res> {
     verified: recipe.verified.level,
     lint: { errors, warnings },
     risk,
+    ...(review.approved ? { approved: true } : {}),
     next: test
       ? [{
         who: "agent",
@@ -333,6 +469,11 @@ export async function learnTest(h: Helper, b: Obj): Promise<Res> {
   const profile = typeof b.profile === "string" ? b.profile : null;
   const rt = await h.route(profile, site);
   if (rt.error) return [409, { error: rt.error }];
+  if (b.full === true) {
+    // Phase 4: the whole lifecycle with the learned recipe: create (a real mint), check, revoke on the site
+    const { learnTestFull } = await import("./phase4.ts");
+    return [200, noKeys(await learnTestFull(h, site, recipe, meta, rt.target))];
+  }
   const replay = await h.dispatch("canary", { site, recipe, recipeMeta: meta, timeout: 30000 }, {
     profile: rt.target,
     site,
@@ -347,7 +488,15 @@ export async function learnTest(h: Helper, b: Obj): Promise<Res> {
   out.check = chk.error
     ? { valid: null, why: chk.error }
     : { valid: chk.data?.valid ?? null, why: chk.data?.why ?? null };
-  if (chk.data?.held) {
+  const heldRows: string[] = Array.isArray(chk.data?.rows)
+    ? chk.data.rows.filter((x: any) => typeof x === "string")
+    : [];
+  if (chk.data?.held && heldRows.length === 1 && recipe.revoke && recipe.keysPage && b.done !== true) {
+    // Phase 4: the test key's row is pinned by the one new row learn mint saw: revoke it on the site
+    const { revokeTestRow } = await import("./phase4.ts");
+    out.revoke = await revokeTestRow(h, site, recipe, meta, rt.target, { display: heldRows[0] });
+    if (out.revoke.status === "ok") await h.dispatch("learn-drop", { site }, { profile: rt.target, site, seconds: 20 });
+  } else if (chk.data?.held) {
     const keysPage = recipe.keysPage ?? recipe.startUrl;
     out.revoke = {
       status: "needs_human",
@@ -356,7 +505,9 @@ export async function learnTest(h: Helper, b: Obj): Promise<Res> {
           `${(chk.data.rows ?? []).join(" / ") || "made just now (newest)"}`,
         `keyrack-next learn test ${site} --done`,
       ),
-      why: "keyrack-next can't revoke on the site until Phase 4 (row-scoped revoke with the stores)",
+      why: heldRows.length === 1
+        ? "the recipe has no revoke steps"
+        : "the test key's row can't be pinned (learn mint saw " + heldRows.length + " new rows)",
     };
     if (b.done === true) {
       await h.dispatch("learn-drop", { site }, { profile: rt.target, site, seconds: 20 });
@@ -366,7 +517,7 @@ export async function learnTest(h: Helper, b: Obj): Promise<Res> {
       status: "nothing-held",
       note: "no test key is held (the extension restarted, or it was dropped)",
     };}
-  const ok = out.replay.status === "ok" && out.check.valid !== false;
+  const ok = out.replay.status === "ok" && out.check.valid !== false && out.revoke.status !== "error";
   out.status = ok ? (out.revoke.status === "needs_human" ? "needs_human" : "ok") : "error";
   return [200, noKeys(out)];
 }
@@ -380,6 +531,7 @@ export interface PendingHeal {
   refs: Record<string, RefInfo>;
   epoch: string | null;
   at: number;
+  hostile?: string | null; // §5.2: the heal snapshot's hidden text addressed the agent
 }
 
 const HEAL_SECONDS = 30 * 60;
@@ -403,7 +555,8 @@ export async function healRun(h: Helper, b: Obj): Promise<Res> {
   if (r.error) return [r.timeout ? 504 : 502, { error: r.error }];
   const d = r.data ?? {};
   if (d.status !== "heal") return [200, noKeys(sanitizePage({ ...d, source: meta?.source ?? null }, "replay"))];
-  const snap = d.snapshot ?? {};
+  // §5.2: the heal snapshot goes through the sanitizer (with the extension's hidden-text probe) before its refs are kept
+  const snap = sanitizePage({ ...(d.snapshot ?? {}) }, "heal");
   h.heals.set(site, {
     site,
     step: Number(d.step),
@@ -412,12 +565,13 @@ export async function healRun(h: Helper, b: Obj): Promise<Res> {
     refs: snap.refs ?? {},
     epoch: snap.epoch ?? null,
     at: now(),
+    hostile: hostileWhy(snap),
   });
   // the heal request (plan §4): stop BEFORE the step; what it wanted; a fresh masked snapshot
   const want = recipe.steps[Number(d.step)];
   return [
     200,
-    noKeys(sanitizePage({
+    noKeys({
       status: "heal",
       site,
       step: Number(d.step),
@@ -431,12 +585,14 @@ export async function healRun(h: Helper, b: Obj): Promise<Res> {
       refs: Object.fromEntries(
         Object.entries(snap.refs ?? {}).map(([k, v]: [string, any]) => [k, { role: v.role, name: v.name }]),
       ),
+      notes: snap.notes ?? [],
+      hostile: !!snap.hostile,
       next: [{
         who: "agent",
         do: `keyrack-next heal apply <ref>`,
         why: `choose the element step ${d.step} should act on; it is recorded in your own copy of the recipe only`,
       }],
-    }, "heal")),
+    }),
   ];
 }
 
@@ -457,15 +613,20 @@ export async function healApply(h: Helper, b: Obj): Promise<Res> {
   } catch (e) {
     return [400, { error: (e as Error).message }];
   }
-  const why = hooks.checkStep(healed.steps[p.step], {
+  const v = stepVerdict(healed.steps[p.step], {
     site,
     index: p.step,
     domains: Array.isArray(p.recipe.domains) ? p.recipe.domains : [],
     phase: "heal",
+    ref: { role: ref.role ?? null, name: ref.name ?? null },
   });
-  if (why) return [403, { error: why }];
+  if (v.block) return refused(`heal ${b.ref} refused: ${v.block}`);
+  const raw = healed;
+  healed = cleanRecipe(healed).recipe; // §5.5: no invisible characters in what is linted and saved
   const [errors, warnings] = lintV2(healed, site, { registry: h.o.registry });
   if (errors.length) return [422, { error: "the healed recipe fails lint; nothing saved", lint: { errors, warnings } }];
+  const review = await reviewRecipeSave(h, site, raw, { brief: await loadBrief(h, site), hostile: p.hostile ?? null });
+  if (!review.ok) return [403, { error: review.why, kind: "needs-approval", risk: review.risk, approved: false }];
   const dir = h.o.places.userRecipes;
   await fs.mkdirp(dir, 0o700);
   const path = join(dir, `${site}.json`);
@@ -482,7 +643,7 @@ export async function healApply(h: Helper, b: Obj): Promise<Res> {
       : `the ${p.source} recipe is untouched; your own copy now shadows it (keyrack recipe rm ${site} goes back)`,
     selectors: selectorsOf(healed.steps[p.step]),
     verified: healed.verified.level,
-    risk: hooks.scoreRecipe(healed),
+    risk: review.risk,
     next: [{ who: "agent", do: `keyrack-next heal ${site}`, why: "replay again: it should pass this step now" }],
   }];
 }
@@ -544,18 +705,10 @@ export async function revokeRoute(h: Helper, b: Obj): Promise<Res> {
       reason: ok.why.includes("no answer") ? "approval_timeout" : ok.why.includes("denied") ? "denied" : "no_extension",
     }];
   }
-  // Approved. keyrack-next has no stores yet (Phase 4), so the site revoke + copy deletion stays with the Python build.
-  return [200, {
-    ...result("needs_human", {
-      entry: e,
-      site: e.site,
-      error: "approved, but keyrack-next can't revoke on the site until Phase 4",
-      human: human(`Run: keyrack revoke ${e.id} --yes`, "the Python build revokes the row and deletes every copy"),
-      notes: ["approved in the Keyrack popup", "nothing was revoked or deleted by keyrack-next"],
-    }),
-    reason: "not_ported",
-    approved: true,
-  }];
+  // Approved in the popup (Phase 4): the real row-scoped revoke behind the lifecycle decision table, as an agent
+  // whose consent is that click.
+  const { revokeWith } = await import("./phase4.ts");
+  return await revokeWith(h, { id: e.id, driver: "agent", approve: false, yes: true }, true);
 }
 
 // ---------------------------------------------------------------- WebMCP (behind KEYRACK_WEBMCP=1)

@@ -166,12 +166,17 @@ var KR6 = (() => {
           new Promise((r) => setTimeout(() => r([]), 2e3))
         ]);
         for (const t of Array.isArray(tools) ? tools.slice(0, 50) : []) {
-          const name = clean(t && t.name, 128), description = clean(t && t.description, 300);
+          const name = clean(t && t.name, 128), description = clean(t && t.description, 1e3);
+          const schema = t && (t.inputSchema || t.parameters);
+          const props = schema && typeof schema === "object" && schema.properties && typeof schema.properties === "object" ? Object.keys(schema.properties) : [];
           out.push({
             name,
             description,
             source: "imperative",
-            createKey: CREATE.test(name + " " + description)
+            createKey: CREATE.test(name + " " + description),
+            params: props.slice(0, 30).map((p) => clean(p, 64)),
+            // the check (webmcpVet) sees only what is here: a longer description or more parameters is refused
+            truncated: String(t && t.description || "").replace(/\s+/g, " ").trim().length > 1e3 || props.length > 30
           });
         }
       } catch (_) {
@@ -180,7 +185,7 @@ var KR6 = (() => {
     for (const f of doc ? [
       ...doc.querySelectorAll("form[toolname]")
     ].slice(0, 50) : []) {
-      const name = clean(f.getAttribute("toolname"), 128), description = clean(f.getAttribute("tooldescription"), 300);
+      const name = clean(f.getAttribute("toolname"), 128), description = clean(f.getAttribute("tooldescription"), 1e3);
       out.push({
         name,
         description,
@@ -217,6 +222,22 @@ var KR6 = (() => {
         why: "Keyrack only calls a site's create-key tool"
       };
     }
+    if (a.expect) {
+      const KEYX = /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
+      const cl = (s, n) => {
+        const t = String(s == null ? "" : s).replace(/\s+/g, " ").trim().replace(KEYX, (k) => `[KEY-LIKE ${k.length} chars]`);
+        return t.length > n ? t.slice(0, n - 1) + "\u2026" : t;
+      };
+      const schema = tool.inputSchema || tool.parameters;
+      const props = schema && typeof schema === "object" && schema.properties && typeof schema.properties === "object" ? Object.keys(schema.properties).slice(0, 30).map((p) => cl(p, 64)) : [];
+      const want = Array.isArray(a.expect.params) ? a.expect.params.map(String) : [];
+      if (cl(tool.description, 1e3) !== String(a.expect.description || "") || props.join("\0") !== want.join("\0")) {
+        return {
+          ok: false,
+          why: "the tool changed after Keyrack checked it"
+        };
+      }
+    }
     let res;
     try {
       res = await mc.executeTool(tool, {
@@ -250,6 +271,40 @@ var KR6 = (() => {
     } : {
       ok: false,
       why: "the tool's answer held no key"
+    };
+  }
+  function webmcpVet(scan, host, check) {
+    if (!scan || typeof scan !== "object") return scan;
+    const tools = (Array.isArray(scan.tools) ? scan.tools : []).map((t) => {
+      const params = Array.isArray(t && t.params) ? t.params.map(String) : [];
+      const v = check({
+        name: t && t.name,
+        description: t && t.description,
+        inputSchema: {
+          type: "object",
+          properties: Object.fromEntries(params.map((p) => [
+            p,
+            {}
+          ]))
+        }
+      }, host);
+      const why = !v.allow ? v.why : t.source !== "imperative" ? "declarative tools are never submitted by Keyrack" : t.truncated ? "the tool's description or parameter list is too long to check" : null;
+      return {
+        ...why ? {} : {
+          name: String(t.name)
+        },
+        source: t && t.source === "declarative" ? "declarative" : "imperative",
+        allow: !why,
+        why,
+        notes: v.notes,
+        shown: v.shown
+      };
+    });
+    return {
+      available: !!scan.available,
+      imperative: !!scan.imperative,
+      tools,
+      createKey: tools.filter((t) => t.allow).map((t) => t.name)
     };
   }
 
@@ -772,11 +827,78 @@ var KR6 = (() => {
     } catch (_) {
     }
     el.setAttribute("data-keyrack-t", String(a.mark));
+    const at = (n2) => {
+      const v = el.getAttribute ? el.getAttribute(n2) : null;
+      return v == null ? null : String(v).slice(0, 120);
+    };
+    let hiddenReason = null;
+    const px = (v) => {
+      const m = String(v || "").match(/^(-?\d+(?:\.\d+)?)(px)?$/);
+      return m ? Number(m[1]) : NaN;
+    };
+    for (let p = el, i = 0; p && p !== doc.documentElement && i < 40 && !hiddenReason; p = p.parentElement, i++) {
+      const st = {};
+      for (const part of String(p.getAttribute && p.getAttribute("style") || "").split(";")) {
+        const k = part.indexOf(":");
+        if (k > 0) st[part.slice(0, k).trim().toLowerCase()] = part.slice(k + 1).trim().toLowerCase();
+      }
+      if (typeof g.getComputedStyle === "function" && p.ownerDocument === doc) {
+        try {
+          const cs = g.getComputedStyle(p);
+          for (const k of [
+            "visibility",
+            "opacity",
+            "clip",
+            "clip-path",
+            "position",
+            "left",
+            "top",
+            "transform"
+          ]) {
+            const v = cs.getPropertyValue ? cs.getPropertyValue(k) : cs[k];
+            if (v) st[k] = String(v).toLowerCase();
+          }
+        } catch (_) {
+        }
+      }
+      if (p.hasAttribute && (p.hasAttribute("hidden") || p.hasAttribute("inert"))) {
+        hiddenReason = p.hasAttribute("inert") ? "inert" : "hidden attribute";
+      } else if (p.getAttribute && p.getAttribute("aria-hidden") === "true") hiddenReason = "aria-hidden";
+      else if (st.visibility === "hidden" || st.visibility === "collapse") hiddenReason = "visibility:hidden";
+      else if (st.opacity !== void 0 && !Number.isNaN(Number(st.opacity)) && Number(st.opacity) <= 0.05) {
+        hiddenReason = "opacity:0";
+      } else if (/rect\(\s*0(px)?[, ]\s*0(px)?[, ]\s*0(px)?[, ]\s*0(px)?\s*\)|rect\(\s*1px[, ]\s*1px[, ]\s*1px[, ]\s*1px\s*\)/.test(st.clip || "")) hiddenReason = "clip rect";
+      else if (/inset\(\s*(?:50|100)%\s*\)|circle\(\s*0/.test(st["clip-path"] || "")) hiddenReason = "clip-path";
+      else if ((st.position === "absolute" || st.position === "fixed") && (px(st.left) <= -1e3 || px(st.top) <= -1e3)) hiddenReason = "off-screen";
+      else {
+        const tr = (st.transform || "").match(/translate(?:x|3d)?\(\s*(-?\d+(?:\.\d+)?)px/);
+        if (tr && Number(tr[1]) <= -1e3) hiddenReason = "off-screen";
+      }
+    }
+    if (!hiddenReason && typeof el.getBoundingClientRect === "function") {
+      try {
+        const r = el.getBoundingClientRect();
+        const sx = Number(g.scrollX) || 0, sy = Number(g.scrollY) || 0;
+        if (r && (r.right + sx <= 0 || r.bottom + sy <= 0)) hiddenReason = "off-screen";
+        else if (r && r.width > 0 && r.height > 0 && r.width <= 1 && r.height <= 1) hiddenReason = "zero-size";
+      } catch (_) {
+      }
+    }
+    const text = String(el.innerText != null ? el.innerText : el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 120);
     return {
       ok: true,
       tag,
       type: tag === "select" ? "select" : type || tag,
-      epoch: s.epoch
+      epoch: s.epoch,
+      inputType: tag === "input" ? type || "text" : null,
+      placeholder: at("placeholder"),
+      name: at("name"),
+      id: at("id"),
+      autocomplete: at("autocomplete"),
+      disabled: !!el.disabled || at("aria-disabled") === "true",
+      visible: !hiddenReason,
+      hiddenReason,
+      text
     };
   }
   function clearMark(mark) {
@@ -874,7 +996,7 @@ var KR6 = (() => {
       masked: n
     };
   }
-  return { FORMAT_V2, isV2Recipe, stepOp, mintIndexV2, readOpV2, locateArgs, doStepFor, onDomains, driveOpenProblem, tabState, fillProblem, renderFill, sensitiveHost, loginOnlyHost, hostOf, v2Locate, refTarget, clearMark, pageEvent, keyOverlay, healable, webmcpScan, webmcpCall, CREATE_KEY_SOURCE };
+  return { FORMAT_V2, isV2Recipe, stepOp, mintIndexV2, readOpV2, locateArgs, doStepFor, onDomains, driveOpenProblem, tabState, fillProblem, renderFill, sensitiveHost, loginOnlyHost, hostOf, v2Locate, refTarget, clearMark, pageEvent, keyOverlay, healable, webmcpScan, webmcpCall, webmcpVet, CREATE_KEY_SOURCE };
 })();
 
 if (typeof module !== "undefined") {

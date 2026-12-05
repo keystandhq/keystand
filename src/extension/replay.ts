@@ -18,9 +18,19 @@
 import { hostOf, loginOnlyHost, sensitiveHost } from "../core/sensitive.ts";
 import { fillProblem, renderFill } from "../core/fillrules.ts";
 
-import { CREATE_KEY_SOURCE, webmcpCall, webmcpScan } from "./webmcp.ts";
+import { CREATE_KEY_SOURCE, webmcpCall, webmcpScan, webmcpVet } from "./webmcp.ts";
 
-export { CREATE_KEY_SOURCE, fillProblem, hostOf, loginOnlyHost, renderFill, sensitiveHost, webmcpCall, webmcpScan };
+export {
+  CREATE_KEY_SOURCE,
+  fillProblem,
+  hostOf,
+  loginOnlyHost,
+  renderFill,
+  sensitiveHost,
+  webmcpCall,
+  webmcpScan,
+  webmcpVet,
+};
 
 /** Phase 3 heal: may a failed step of a replay become a heal request? Only steps up to and including the mint
  * (the run stops BEFORE that step; a step after the mint never heals, so nothing is ever clicked twice). */
@@ -446,7 +456,77 @@ export function refTarget(a: any): any {
     for (const old of [...doc.querySelectorAll("[data-keyrack-t]")]) old.removeAttribute("data-keyrack-t");
   } catch (_) { /* ignore */ }
   el.setAttribute("data-keyrack-t", String(a.mark));
-  return { ok: true, tag, type: tag === "select" ? "select" : type || tag, epoch: s.epoch };
+  // what the learn-time check (learnStepProblem, docs/research/prompt-injection.md §5.4) needs: attributes (never
+  // the value), whether a human can see it (an ancestor chain without opacity 0 / visibility hidden / clipping /
+  // off-screen placement) and the visible text
+  const at = (n: string) => {
+    const v = el.getAttribute ? el.getAttribute(n) : null;
+    return v == null ? null : String(v).slice(0, 120);
+  };
+  let hiddenReason: string | null = null;
+  const px = (v: any) => {
+    const m = String(v || "").match(/^(-?\d+(?:\.\d+)?)(px)?$/);
+    return m ? Number(m[1]) : NaN;
+  };
+  for (let p = el, i = 0; p && p !== doc.documentElement && i < 40 && !hiddenReason; p = p.parentElement, i++) {
+    const st: Record<string, string> = {};
+    for (const part of String((p.getAttribute && p.getAttribute("style")) || "").split(";")) {
+      const k = part.indexOf(":");
+      if (k > 0) st[part.slice(0, k).trim().toLowerCase()] = part.slice(k + 1).trim().toLowerCase();
+    }
+    if (typeof g.getComputedStyle === "function" && p.ownerDocument === doc) {
+      try {
+        const cs = g.getComputedStyle(p);
+        for (const k of ["visibility", "opacity", "clip", "clip-path", "position", "left", "top", "transform"]) {
+          const v = cs.getPropertyValue ? cs.getPropertyValue(k) : cs[k];
+          if (v) st[k] = String(v).toLowerCase();
+        }
+      } catch (_) { /* not rendered */ }
+    }
+    if (p.hasAttribute && (p.hasAttribute("hidden") || p.hasAttribute("inert"))) {
+      hiddenReason = p.hasAttribute("inert") ? "inert" : "hidden attribute";
+    } else if (p.getAttribute && p.getAttribute("aria-hidden") === "true") hiddenReason = "aria-hidden";
+    else if (st.visibility === "hidden" || st.visibility === "collapse") hiddenReason = "visibility:hidden";
+    else if (st.opacity !== undefined && !Number.isNaN(Number(st.opacity)) && Number(st.opacity) <= 0.05) {
+      hiddenReason = "opacity:0";
+    } else if (
+      /rect\(\s*0(px)?[, ]\s*0(px)?[, ]\s*0(px)?[, ]\s*0(px)?\s*\)|rect\(\s*1px[, ]\s*1px[, ]\s*1px[, ]\s*1px\s*\)/
+        .test(st.clip || "")
+    ) hiddenReason = "clip rect";
+    else if (/inset\(\s*(?:50|100)%\s*\)|circle\(\s*0/.test(st["clip-path"] || "")) hiddenReason = "clip-path";
+    else if (
+      (st.position === "absolute" || st.position === "fixed") && (px(st.left) <= -1000 || px(st.top) <= -1000)
+    ) hiddenReason = "off-screen";
+    else {
+      const tr = (st.transform || "").match(/translate(?:x|3d)?\(\s*(-?\d+(?:\.\d+)?)px/);
+      if (tr && Number(tr[1]) <= -1000) hiddenReason = "off-screen";
+    }
+  }
+  if (!hiddenReason && typeof el.getBoundingClientRect === "function") {
+    try {
+      const r = el.getBoundingClientRect();
+      const sx = Number(g.scrollX) || 0, sy = Number(g.scrollY) || 0;
+      if (r && (r.right + sx <= 0 || r.bottom + sy <= 0)) hiddenReason = "off-screen";
+      else if (r && r.width > 0 && r.height > 0 && r.width <= 1 && r.height <= 1) hiddenReason = "zero-size";
+    } catch (_) { /* ignore */ }
+  }
+  const text = String(el.innerText != null ? el.innerText : el.textContent || "").replace(/\s+/g, " ").trim()
+    .slice(0, 120);
+  return {
+    ok: true,
+    tag,
+    type: tag === "select" ? "select" : type || tag,
+    epoch: s.epoch,
+    inputType: tag === "input" ? type || "text" : null,
+    placeholder: at("placeholder"),
+    name: at("name"),
+    id: at("id"),
+    autocomplete: at("autocomplete"),
+    disabled: !!el.disabled || at("aria-disabled") === "true",
+    visible: !hiddenReason,
+    hiddenReason,
+    text,
+  };
 }
 
 /** Any world. Remove the target mark (best effort, after an action). */

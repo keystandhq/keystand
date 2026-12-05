@@ -13,6 +13,7 @@ import type { Places } from "../core/resolve.ts";
 import { NEXT_PORT } from "../permissions.ts";
 import { PROFILE } from "../generated/build_info.ts";
 import { dryGetReport } from "./dryrun.ts";
+import { forAgent, untrusted, UNTRUSTED_NOTICE } from "../learn/hooks.ts";
 
 export interface Ctx {
   home: string;
@@ -93,13 +94,13 @@ export async function cmdServe(c: Ctx, flags: Record<string, string | true>): Pr
   const { startHelper } = await import("../helper/server.ts");
   const prof: string = PROFILE;
   const compiled = import.meta.url.includes("/deno-compile-"); // from source the build profile doesn't apply
-  if (compiled && (prof === "phase2-cli" || prof === "phase1")) {
+  if (compiled && (prof === "phase2-cli" || prof === "phase4-cli" || prof === "phase1")) {
     c.err(
       "keyrack-next: this binary has no network permission to serve; run keyrack-next-helper serve (or from source: deno task serve)",
     );
     return 1;
   }
-  if (compiled && prof === "phase2-helper") {
+  if (compiled && (prof === "phase2-helper" || prof === "phase4-helper")) {
     // baked write permission is `.keyrack,.keygal` relative to the start folder: it must be $HOME (plan §11 risk 1)
     const home = Deno.env.get("HOME") ?? "";
     fs.allow(home);
@@ -224,10 +225,18 @@ export async function cmdDrive(
   }
   const r = await req(c, "POST", `/drive/${cmd}`, b);
   if (!r) return 1;
-  return report(c, r[0], r[1], asJson, (d) => {
+  // prompt-injection §5.3: page text goes out inside the untrusted-data envelope (JSON too)
+  const body = (cmd === "snapshot" || cmd === "look") && r[0] < 400 ? forAgent(r[1], cmd) : r[1];
+  return report(c, r[0], body, asJson, (d) => {
     if (d.status === "login") return [`(sign-in page) ${d.message}`];
-    if (cmd === "snapshot") return [`# ${d.url}  epoch ${d.epoch}${d.truncated ? "  (truncated)" : ""}`, d.text];
-    if (cmd === "look") return [JSON.stringify(d, null, 2)];
+    if (cmd === "snapshot") {
+      return [
+        `# ${d.url}  epoch ${d.epoch}${d.truncated ? "  (truncated)" : ""}${d.hostile ? "  (HOSTILE PAGE)" : ""}`,
+        `# ${UNTRUSTED_NOTICE}`,
+        d.text,
+      ];
+    }
+    if (cmd === "look") return [`# ${UNTRUSTED_NOTICE}`, JSON.stringify(d, null, 2)];
     if (cmd === "info") {
       return [`Chrome profile ${d.profile || "(not signed in to Chrome)"}, extension ${d.version}, engine ${d.engine}`];
     }
@@ -264,7 +273,7 @@ export async function cmdDebugScreenshot(c: Ctx, pos: string[]): Promise<number>
 
 // ---------- check / recipe test / feed ----------
 export async function cmdCheck(c: Ctx, pos: string[], flags: Record<string, string | true>): Promise<number> {
-  const r = await req(c, "POST", "/check", pos[0] ? { id: pos[0] } : {});
+  const r = await req(c, "POST", "/check", { ...(pos[0] ? { id: pos[0] } : {}), cwd: Deno.cwd() });
   if (!r) return 1;
   if (r[0] === 200 && r[1]?.status) { // the key reference didn't name exactly one key (G13)
     const many = r[1].status === "needs_human";
@@ -618,18 +627,31 @@ export async function cmdLearn(
       ];
       break;
     case "test":
-      if (!pos[1]) throw new UsageError("learn test <site> [--done]");
-      r = await req(c, "POST", "/learn/test", { site: pos[1], done: !!flags["--done"], profile: s("--profile") });
-      text = (d) => [
-        `${d.site}: ${d.status}`,
-        `  replay to the mint: ${d.replay.status}${
-          d.replay.failedAt != null ? ` (failed at step ${d.replay.failedAt})` : ""
-        }`,
-        `  check of the test key: ${
-          d.check.valid === true ? "valid" : d.check.valid === false ? "INVALID" : `unknown (${d.check.why})`
-        }`,
-        `  revoke: ${d.revoke.human ? d.revoke.human.action : d.revoke.note ?? d.revoke.status}`,
-      ];
+      if (!pos[1]) throw new UsageError("learn test <site> [--full | --done]");
+      r = await req(c, "POST", "/learn/test", {
+        site: pos[1],
+        done: !!flags["--done"],
+        full: !!flags["--full"],
+        profile: s("--profile"),
+      });
+      text = (d) =>
+        d.schema === "keyrack.learntest/2"
+          ? [
+            `${d.site}: ${d.status} (test key ${d.label}; never stored)`,
+            `  create: ${d.create?.status}${d.create?.why ? ` (${d.create.why})` : ""}`,
+            `  check: ${d.check?.valid === true ? "valid" : d.check?.valid === false ? "INVALID" : "unknown"}`,
+            `  revoke: ${d.revoke?.human ? d.revoke.human.action : d.revoke?.error ?? d.revoke?.status}`,
+          ]
+          : [
+            `${d.site}: ${d.status}`,
+            `  replay to the mint: ${d.replay.status}${
+              d.replay.failedAt != null ? ` (failed at step ${d.replay.failedAt})` : ""
+            }`,
+            `  check of the test key: ${
+              d.check.valid === true ? "valid" : d.check.valid === false ? "INVALID" : `unknown (${d.check.why})`
+            }`,
+            `  revoke: ${d.revoke.human ? d.revoke.human.action : d.revoke.note ?? d.revoke.status}`,
+          ];
       if (r === null) return 1;
       {
         const code = report(c, r[0], r[1], asJson, text);
@@ -685,15 +707,17 @@ export async function cmdHeal(
     profile: typeof flags["--profile"] === "string" ? flags["--profile"] : undefined,
   });
   if (!r) return 1;
-  const code = report(c, r[0], r[1], asJson, (d) =>
+  const healBody = r[0] < 400 && r[1]?.status === "heal" ? forAgent(r[1], "heal") : r[1]; // §5.3
+  const code = report(c, r[0], healBody, asJson, (d) =>
     d.status === "heal"
       ? [
         `${site}: step ${d.step} (${d.action}) found nothing; stopped before it${
           d.mint ? " (the mint: nothing was clicked)" : ""
         }`,
         `  it wanted: ${JSON.stringify(d.failedSelectors)}`,
-        `# ${d.url}  epoch ${d.epoch}`,
-        d.text,
+        `# ${d.url}  epoch ${d.epoch}${d.hostile ? "  (HOSTILE PAGE)" : ""}`,
+        `# ${UNTRUSTED_NOTICE}`,
+        untrusted("heal", d.url, String(d.text ?? "")),
         "  pick the element: keyrack-next heal apply <ref>",
       ]
       : [`${site}: ${d.status}${d.failedAt != null ? ` at step ${d.failedAt}` : ""}`]);
@@ -717,6 +741,45 @@ export async function cmdMcp(c: Ctx, flags: Record<string, string | true>): Prom
       }
     },
     brief: (site: string) => loadBrief({ ...c, err: () => {} }, site),
+    // Phase 4: link/rotate/replace/discover/identify/track/get/where run in this process with --json (agent driver)
+    cli: async (cmd: string, pos: string[], f: Record<string, string | true>, multi: Record<string, string[]> = {}) => {
+      const lines: string[] = [];
+      const cc: Ctx = { ...c, out: (s = "") => lines.push(s), err: () => {} };
+      const p4 = await import("./phase4.ts");
+      const lc = await import("./lifecycle.ts");
+      const table: Record<string, () => Promise<number>> = {
+        get: () => p4.cmdGet(cc, pos, f, multi),
+        where: () => p4.cmdWhere(cc, pos, f, multi),
+        rotate: () => p4.cmdRotate(cc, pos, f, multi),
+        link: () => lc.cmdLink(cc, pos, f),
+        replace: () => lc.cmdReplace(cc, pos, f),
+        discover: () => lc.cmdDiscover(cc, pos, f),
+        identify: () => lc.cmdIdentify(cc, pos, f),
+        track: () => lc.cmdTrack(cc, pos, f),
+      };
+      const run = table[cmd];
+      if (!run) return { code: 1, json: { status: "error", error: `unknown command ${cmd}` } };
+      let code: number;
+      try {
+        code = await run();
+      } catch (x) {
+        return { code: 1, json: { status: "error", error: (x as Error).message } };
+      }
+      const text = lines.join("\n");
+      let json: unknown = null;
+      try {
+        json = JSON.parse(text);
+      } catch {
+        // several JSON documents (rotate of several keys): the last one
+        const k = text.lastIndexOf("\n{");
+        try {
+          json = JSON.parse(k >= 0 ? text.slice(k + 1) : text);
+        } catch {
+          json = { status: code === 0 ? "ok" : "error", output: text.slice(0, 2000) };
+        }
+      }
+      return { code, json };
+    },
   };
   const srv = new McpServer(ctx, (m) => console.error(m));
   const enc = new TextEncoder();

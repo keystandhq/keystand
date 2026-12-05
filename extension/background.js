@@ -6,6 +6,7 @@ importScripts("engine.js"); // in-page functions (doStep, readKey, listKeyRows, 
 importScripts("probe.js"); // sensitiveHost, matchesLogin, classifyProbe (the profile scan)
 importScripts("snapshot.js"); // snapshotPage: the agent's ref tree, keys masked (built from src/extension/snapshot.ts)
 importScripts("replay.js"); // KR6: recipe v2 replay + the hardened drive surface (built from src/extension/replay.ts)
+importScripts("injection.js"); // KRI: prompt-injection checks (built from src/core/injection.ts; docs/research/prompt-injection.md)
 
 const SERVER = "http://127.0.0.1:8799"; // the Python helper (keyrack serve)
 const NEXT = "http://127.0.0.1:8798"; // the Deno helper (keyrack-next serve): paired, hardened drive surface
@@ -610,6 +611,9 @@ async function runRecipeV2(site, recipe, opts, onMint) {
       const key = await retry(() => inPage(tab.id, readKey, { action: "readKey", prefix: op.prefix, selector: op.selector, from: fromResponse ? "response" : "dom", nonce }), 15000);
       if (fromResponse) await inPage(tab.id, armNetHook, { nonce, disarm: true }).catch(() => {});
       if (!key) throw new RunError("no-key", "Flow ran but no key appeared", where);
+      // §5.7: the candidate must be key-shaped, carry the recipe's prefix and match the brief's format (opts.keyRegex)
+      const bad = KRI.keyProblem(key, { prefix: op.prefix || null, regex: opts.keyRegex || null });
+      if (bad) throw new RunError("key-rejected", `The key read after the mint was refused (${bad}); nothing was stored`, where);
       found = key;
       if (!(recipe.account && recipe.account.page)) account = await inPage(tab.id, pageAccount, recipe.account || null).catch(() => null);
     }
@@ -666,7 +670,7 @@ async function canaryV2(tabId, recipe, o = {}) {
         // hand back a fresh masked snapshot; the agent picks the element by ref (keyrack-next heal apply <ref>).
         report.steps.pop();
         const [snap] = await chrome.scripting.executeScript({ target: { tabId }, world: "ISOLATED", func: snapshotPage, args: [{ showValues: [] }] });
-        return { ...report, status: "heal", step: i, action: op.type, mint: i === mintAt, snapshot: (snap && snap.result) || null };
+        return { ...report, status: "heal", step: i, action: op.type, mint: i === mintAt, snapshot: snap && snap.result ? { ...snap.result, hidden: await hiddenProbe(tabId) } : null };
       }
       report.status = "broken"; report.failedAt = i; break;
     }
@@ -804,7 +808,7 @@ async function handleJob(job, opt = {}) {
       // The helper sends the recipe it resolved, so both sides run the same one.
       const recipe = a.recipe || await getRecipe(job.site || a.site);
       try {
-        const { key, account, newRows, sawBefore, rowDisplays } = await runRecipe(job.site || a.site, { label: a.label, recipe });
+        const { key, account, newRows, sawBefore, rowDisplays } = await runRecipe(job.site || a.site, { label: a.label, recipe, keyRegex: typeof a.keyRegex === "string" ? a.keyRegex : null });
         return { key, account, profile: await profileEmail(), newRows, sawBefore, rowDisplays, envVar: recipe && recipe.envVar };
       } catch (e) {
         // At or after the mint click a key may exist: offer "finish by hand" in the popup.
@@ -1137,6 +1141,28 @@ async function checkInExtension(recipe, key) {
   }
 }
 
+// docs/research/prompt-injection.md §5.1: text on the page a human can't see (hidden, off-screen, sr-only, comments,
+// shadow roots...), for the helper's sanitizer; it is never shown to the agent as is.
+async function hiddenProbe(tabId) {
+  try {
+    const [r] = await chrome.scripting.executeScript({ target: { tabId }, world: "ISOLATED", func: KRI.hiddenTextProbe, args: [{}] });
+    return r && r.result && Array.isArray(r.result.hidden) ? r.result.hidden : [];
+  } catch (_) {
+    return [];
+  }
+}
+// §5.4: what the learn-time check needs about a target: the snapshot ref (role, accessible name, from the helper) and
+// what refTarget saw (attributes, never the value; visibility; the visible text of a non-field)
+function learnElement(ref, tg) {
+  const field = ["input", "select", "textarea"].includes(tg.tag);
+  return {
+    role: (ref && ref.role) || null, name: (ref && ref.name) || null, text: field ? null : tg.text || null,
+    visible: tg.visible !== false, hiddenReason: tg.hiddenReason || null, disabled: !!tg.disabled,
+    inputType: tg.inputType || null, placeholder: tg.placeholder || null, autocomplete: tg.autocomplete || null,
+    nameAttr: tg.name || null, id: tg.id || null,
+  };
+}
+
 async function handleNextJob(job) {
   const a = job.args || {};
   switch (job.cmd) {
@@ -1159,12 +1185,12 @@ async function handleNextJob(job) {
       const [res] = await chrome.scripting.executeScript({ target: { tabId: t.id }, world: "ISOLATED", func: snapshotPage, args: [{ showValues: show }] });
       if (res && res.error) throw new Error(String(res.error.message || res.error));
       const webmcp = a.webmcp === true ? await inPage(t.id, KR6.webmcpScan).catch(() => null) : null;
-      return { data: { status: "ok", ...(res && res.result), ...(webmcp ? { webmcp } : {}) } };
+      return { data: { status: "ok", ...(res && res.result), ...(webmcp ? { webmcp } : {}), hidden: await hiddenProbe(t.id) } };
     }
     case "look": {
       const { t, st } = await sessionTab(a);
       if (st === "login") return { data: LOGIN_WAIT };
-      return { data: { status: "ok", ...(await inPage(t.id, describePage)) } };
+      return { data: { status: "ok", ...(await inPage(t.id, describePage)), hidden: await hiddenProbe(t.id) } };
     }
     case "click":
     case "fill": {
@@ -1179,6 +1205,16 @@ async function handleNextJob(job) {
       const mark = newMark();
       const tg = await inIsolated(t.id, KR6.refTarget, { ref: a.ref, epoch: a.epoch || null, mark, fill: job.cmd === "fill" });
       if (!tg || !tg.ok) throw new RunError(tg && tg.why === "stale-ref" ? "stale-ref" : "ref-failed", `${job.cmd} ${a.ref}: ${(tg && tg.why) || "page error"}${tg && tg.why === "stale-ref" ? " (snapshot again)" : ""}`);
+      if (a.learn) {
+        // learning (§5.4): no destructive/risky click, no fill into an email/URL/webhook/member field, nothing a human
+        // can't see; refused BEFORE acting
+        const purpose = job.cmd === "click" ? "click" : tg.type === "select" ? "select" : "fill";
+        const v = KRI.learnStepProblem(purpose, learnElement(a.learn, tg), { value: job.cmd === "fill" ? String(a.raw) : undefined, domains: a.session.domains });
+        if (v.block) {
+          inPage(t.id, KR6.clearMark, mark).catch(() => {});
+          throw new RunError("learn-refused", `${job.cmd} ${a.ref} refused: ${v.block}`);
+        }
+      }
       const step = job.cmd === "click" ? { action: "click", selector: `[data-keyrack-t="${mark}"]` }
         : tg.type === "select" ? { action: "select", selector: `[data-keyrack-t="${mark}"]`, option: value }
         : { action: "fill", selector: `[data-keyrack-t="${mark}"]`, value };
@@ -1188,7 +1224,8 @@ async function handleNextJob(job) {
       await sleep(800);
       const loaded = await waitLoaded(t.id);
       const st2 = await sessionState(loaded, a.session);
-      return { data: st2 === "ok" ? { status: "ok", url: loaded.url, title: loaded.title, ...(value != null ? { typed: value, field: tg.type === "select" ? "select" : "text" } : {}) } : st2 === "login" ? LOGIN_WAIT : { status: "off" } };
+      const target = a.learn ? { target: learnElement(a.learn, tg) } : {};
+      return { data: st2 === "ok" ? { status: "ok", url: loaded.url, title: loaded.title, ...(value != null ? { typed: value, field: tg.type === "select" ? "select" : "text" } : {}), ...target } : st2 === "login" ? LOGIN_WAIT : { status: "off" } };
     }
     case "rows": {
       const { t, st } = await sessionTab(a);
@@ -1235,6 +1272,11 @@ async function handleNextJob(job) {
       const mark = newMark();
       const tg = await inIsolated(t.id, KR6.refTarget, { ref: a.ref, epoch: a.epoch || null, mark, fill: false });
       if (!tg || !tg.ok) throw new RunError(tg && tg.why === "stale-ref" ? "stale-ref" : "ref-failed", `mint ${a.ref}: ${(tg && tg.why) || "page error"}`);
+      const v = KRI.learnStepProblem("mint", learnElement(a.target, tg), { domains: a.session.domains });
+      if (v.block) {
+        inPage(t.id, KR6.clearMark, mark).catch(() => {});
+        throw new RunError("learn-refused", `mint ${a.ref} refused: ${v.block}`);
+      }
       runState.pastMint++;
       try {
         const r = await inPage(t.id, doStep, { action: "click", selector: `[data-keyrack-t="${mark}"]` }).catch(() => null);
@@ -1245,9 +1287,12 @@ async function handleNextJob(job) {
         const key = await retry(() => inPage(t.id, readKey, { action: "readKey", prefix: a.prefix || "", selector: null, from: "dom" }), 15000);
         const after = (await inPage(t.id, listKeyRows).catch(() => null)) || [];
         const newRows = after.filter((x) => !before.some((y) => sameRow(x, y))).map((x) => x.display).filter(Boolean).slice(0, 5);
-        if (key) heldKeys.set(a.session.site, { key, at: Date.now(), rows: newRows });
+        // §5.7: a decoy (wrong shape, prefix or brief format) is not the key
+        const bad = key ? KRI.keyProblem(key, { prefix: a.prefix || null, regex: a.keyRegex || null }) : null;
+        const good = key && !bad ? key : null;
+        if (good) heldKeys.set(a.session.site, { key: good, at: Date.now(), rows: newRows });
         // the key stays here (memory only, for the live test); the helper gets its shape, never the value
-        return { data: { status: "ok", keyFound: !!key, keyLength: key ? key.length : null, prefixOk: key ? (!a.prefix || key.startsWith(a.prefix)) : null, foundIn: key ? "dom" : null, newRows } };
+        return { data: { status: "ok", keyFound: !!good, ...(bad ? { keyRejected: bad } : {}), keyLength: good ? good.length : null, prefixOk: good ? (!a.prefix || good.startsWith(a.prefix)) : null, foundIn: good ? "dom" : null, newRows } };
       } finally {
         runState.pastMint--;
       }
@@ -1263,17 +1308,44 @@ async function handleNextJob(job) {
     case "webmcp-mint": {
       const { t, st } = await sessionTab(a);
       if (st === "login") return { data: LOGIN_WAIT };
+      // §5.8: only a create-key tool webmcpToolProblem allows, checked on a fresh scan; webmcpCall refuses if it changed
+      const scan = await inPage(t.id, KR6.webmcpScan).catch(() => null);
+      const vet = KR6.webmcpVet(scan, KR6.hostOf(t.url), KRI.webmcpToolProblem);
+      const at = scan && Array.isArray(scan.tools) ? scan.tools.findIndex((x) => x.name === String(a.tool || "") && x.source === "imperative") : -1;
+      const raw = at >= 0 ? scan.tools[at] : null;
+      if (!raw || !vet.tools[at].allow) return { data: { status: "refused", why: raw ? vet.tools[at].why : "no such tool on this page", ...(raw ? { shown: vet.tools[at].shown } : {}) } };
       runState.pastMint++;
       try {
-        const r = await inPage(t.id, KR6.webmcpCall, { tool: String(a.tool || ""), label: String(a.label || "keyrack") }).catch((e) => ({ ok: false, why: String(e && e.message || e) }));
-        if (!r || !r.ok || !validateKey(r.key).ok) return { data: { status: "failed", why: (r && r.why) || "no valid key in the tool's answer" } };
+        const r = await inPage(t.id, KR6.webmcpCall, { tool: raw.name, label: String(a.label || "keyrack"), expect: { description: raw.description, params: raw.params || [] } }).catch((e) => ({ ok: false, why: String(e && e.message || e) }));
+        const bad = r && r.ok ? KRI.keyProblem(r.key, { prefix: a.prefix || null, regex: a.keyRegex || null }) : null;
+        if (!r || !r.ok || bad || !validateKey(r.key).ok) return { data: { status: "failed", why: bad ? `the tool's key was refused (${bad})` : (r && r.why) || "no valid key in the tool's answer" } };
         heldKeys.set(a.session.site, { key: r.key, at: Date.now(), rows: [] });
         return { data: { status: "ok", keyFound: true, keyLength: r.key.length, via: "webmcp" } };
       } finally {
         runState.pastMint--;
       }
     }
-    default:
+    // ---- Phase 4: keyrack-next mints, revokes and discovers (same code paths as the Python helper's jobs) ----
+    case "get":
+    case "revoke":
+      return handleJob(job);
+    case "keyrows": {
+      // discover: read the keys page's rows (masked displays, ids, text) and the account. Clicks nothing.
+      const recipe = a.recipe || {};
+      if (!a.url || !onDomain(a.url, recipeDomains(recipe))) throw new RunError("off-domain", "The keys page isn't on the recipe's domains");
+      const t = await nextTab();
+      await chrome.tabs.update(t.id, { url: a.url, active: true });
+      await sleep(400);
+      await waitLoaded(t.id);
+      await sleep(1200);
+      if (await isLoginPage(t.id, recipe)) return { data: { status: "needs-login" } };
+      const ds = await domainState(t.id, recipe);
+      if (ds !== "ok") return { data: { status: ds === "login" ? "needs-login" : "off" } };
+      const rows = await stableRows(t.id, 10000);
+      const account = await readAccount(t.id, recipe).catch(() => null);
+      return { data: { status: "ok", complete: Array.isArray(rows), rows: rows || [], account } };
+    }
+default:
       throw new Error(`Unknown command ${job.cmd}`);
   }
 }

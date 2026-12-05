@@ -20,7 +20,7 @@ import { pyMatch, SITE_RE } from "../core/patterns.ts";
 import { listRecipes, type Places, resolveRecipe } from "../core/resolve.ts";
 import { recipeMinEngine } from "../core/feed.ts";
 import * as sites from "../core/siteprofiles.ts";
-import { Ledger } from "../core/ledger.ts";
+import { ledgerFor } from "../core/db.ts";
 import * as labels from "../core/labels.ts";
 import { fillProblem, renderFill } from "../core/fillrules.ts";
 import { loginOnlyHost, sensitiveHost } from "../core/sensitive.ts";
@@ -36,6 +36,7 @@ import { renderScope, scopeMissingError } from "../core/scope.ts";
 import { sanitizePage } from "../learn/hooks.ts";
 import type { LearnState, RefInfo } from "../learn/learn.ts";
 import * as p3 from "./phase3.ts";
+import * as p4 from "./phase4.ts";
 
 export const ENGINE_NEXT = 6; // the extension engine keyrack-next needs (native v2 replay, refs, pairing)
 export const SESSION_SECONDS = 30 * 60;
@@ -69,6 +70,7 @@ export interface Session {
   expires: number;
   learn?: LearnState; // Phase 3: a learning session records every successful action as a v2 step
   snap?: { epoch: string | null; url: string | null; refs: Record<string, RefInfo> }; // the last snapshot's refs
+  hostile?: string | null; // prompt-injection §5.2: hidden text addressed the agent (sticky); mint/finish need the popup
 }
 
 interface Job {
@@ -163,7 +165,7 @@ export class Helper {
   lastFeed: PullResult | null = null;
   server: Deno.HttpServer | null = null;
   port = 0;
-  private timers: number[] = [];
+  private timers: ReturnType<typeof setInterval>[] = [];
   readonly o: Required<Pick<HelperOpts, "pollSeconds" | "ackSeconds" | "jobSeconds">> & HelperOpts;
 
   constructor(o: HelperOpts) {
@@ -267,7 +269,7 @@ export class Helper {
     };
     const done = new Promise<Obj>((res) => this.waiting.set(id, res));
     this.jobs.put(job);
-    let timer = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<Obj>((res) => {
       timer = setTimeout(
         () =>
@@ -567,7 +569,9 @@ export class Helper {
         // one key: exact id, unique prefix or label (G13); several -> needs_human with candidates, never "all"
         let only: string | null = null;
         if (typeof b.id === "string" && b.id) {
-          const all = await new Ledger(join(this.o.home, "ledger.json")).load();
+          const lg0 = ledgerFor(this.o.home);
+          const all = await lg0.load();
+          (lg0 as any).close?.();
           const [e, prob, hits] = labels.resolve(all, b.id);
           if (!e) {
             return json(200, {
@@ -580,7 +584,12 @@ export class Helper {
           }
           only = String(e.id);
         }
-        return json(200, { schema: "keyrack.check/1", checks: await this.check(only) });
+        this.checkCwd = typeof b.cwd === "string" && b.cwd.startsWith("/") ? b.cwd : null;
+        try {
+          return json(200, { schema: "keyrack.check/1", checks: await this.check(only) });
+        } finally {
+          this.checkCwd = null;
+        }
       }
       case "/request":
         return await this.request(b);
@@ -611,6 +620,7 @@ export class Helper {
       "/webmcp/mint": p3.webmcpMint,
     };
     if (P3[path]) return json(...(await P3[path](this, b)));
+    if (p4.P4_ROUTES[path]) return json(...(await p4.P4_ROUTES[path](this, b)));
     return json(404, { error: "not found" });
   }
 
@@ -671,17 +681,25 @@ export class Helper {
       args.showValues = [...s.typed];
       if (p3.WEBMCP()) args.webmcp = true; // report the site's own "create key" tools (KEYRACK_WEBMCP=1)
     }
+    const pre = p3.learnPrecheck(this, s, cmd, b, args); // prompt-injection §5.4: refused before acting
+    if (pre) return pre;
     const rt = await this.route(want, s.site);
     if (rt.error) return tup(409, { error: rt.error, kind: rt.kind, profiles: rt.candidates });
     if (!rt.target) return tup(409, { error: "no paired Keyrack extension is connected" });
     const r = await this.dispatch(cmd, args, { profile: rt.target, site: s.site, seconds: cmd === "open" ? 60 : 30 });
-    if (r.error) return tup(r.timeout ? 504 : 502, { error: r.error, kind: r.errorInfo?.kind ?? null });
+    if (r.error) {
+      const kind = r.errorInfo?.kind ?? null;
+      return tup(r.timeout ? 504 : kind === "learn-refused" ? 403 : 502, { error: r.error, kind });
+    }
     if (cmd === "fill" && r.data?.status === "ok") {
       const typed = renderFill(String(b.value), s.label);
       if (!s.typed.includes(typed)) s.typed = [...s.typed, typed].slice(-16);
       delete r.data.typed;
     }
-    const data: Obj = r.data ?? {};
+    const paged = ["snapshot", "look", "open", "click", "fill"].includes(cmd);
+    // §5.2: sanitizeSnapshot / classifyText with the extension's hidden-text probe, BEFORE refs are kept for recording
+    const data: Obj = paged ? sanitizePage(r.data ?? {}, cmd) : r.data ?? {};
+    if (cmd === "snapshot" || cmd === "look") p3.notePage(s, data);
     if (cmd === "snapshot" && data.status === "ok") {
       s.snap = { epoch: data.epoch ?? null, url: data.url ?? null, refs: data.refs ?? {} };
     }
@@ -691,10 +709,8 @@ export class Helper {
     }
     if (cmd === "click" || cmd === "fill") s.snap = undefined; // the page may have changed: snapshot again
     delete data.field;
-    return tup(
-      200,
-      ["snapshot", "look", "open", "click", "fill"].includes(cmd) ? p3.noKeys(sanitizePage(data, cmd)) : data,
-    );
+    delete data.target; // what the extension saw on the element: for recording only
+    return tup(200, paged ? p3.noKeys(data) : data);
   }
 
   // ---------- canary / probe ----------
@@ -728,8 +744,28 @@ export class Helper {
   }
 
   // ---------- check ----------
+  /** Phase 4: the value from any read-capable store the entry points at (Flow.readAny); the recovery store first. */
+  checkCwd: string | null = null; // the CLI's folder for this check (its .env pointers are readable from there)
+  async readForCheck(e: Obj): Promise<[string | null, string | null]> {
+    let fl: Awaited<ReturnType<typeof p4.flowFor>> | null = null;
+    try {
+      fl = await p4.flowFor(this.o.home, { fetchFn: this.o.fetchFn, cwd: this.checkCwd });
+      const [s, errs] = await fl.readAny(e);
+      if (s) return [s.revealStr(), null];
+      return [
+        null,
+        errs.length ? errs[0][1].message : "no readable copy of this key (keyrack-next where " + e.id + ")",
+      ];
+    } catch {
+      return await readRecovery(e);
+    } finally {
+      if (fl) p4.closeFlow(fl);
+    }
+  }
+
+  // ---------- check ----------
   async check(only: string | null): Promise<Obj[]> {
-    const lg = new Ledger(join(this.o.home, "ledger.json"));
+    const lg = ledgerFor(this.o.home); // SQLite (keyrack.db), exporting ledger.json for the Python build
     const entries = await lg.load();
     const out: Obj[] = [];
     const verdicts = new Map<string, [Verdict, string | null]>();
@@ -744,7 +780,7 @@ export class Helper {
       if (e.apiMinted === "cloudflare") why = "Cloudflare API tokens are checked by `keyrack check` (Phase 4 ports it)";
       else if (!recipe?.check) why = "the recipe has no check endpoint";
       else {
-        const [key, err] = await readRecovery(e);
+        const [key, err] = await this.readForCheck(e);
         if (key === null) why = err;
         else if (checkHostBaked(recipe.check.url)) {
           ok = await checkKey(recipe, key, this.o.fetchFn);
@@ -803,6 +839,7 @@ export class Helper {
         ...(v[1] ? { why: v[1] } : {}),
       });
     }
+    (lg as any).close?.();
     return out;
   }
 }

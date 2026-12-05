@@ -39,13 +39,25 @@ export async function webmcpScan(): Promise<any> {
     try {
       const tools = await Promise.race([mc.getTools(), new Promise((r) => setTimeout(() => r([]), 2000))]);
       for (const t of Array.isArray(tools) ? tools.slice(0, 50) : []) {
-        const name = clean(t && t.name, 128), description = clean(t && t.description, 300);
-        out.push({ name, description, source: "imperative", createKey: CREATE.test(name + " " + description) });
+        const name = clean(t && t.name, 128), description = clean(t && t.description, 1000);
+        const schema = t && (t.inputSchema || t.parameters);
+        const props = schema && typeof schema === "object" && schema.properties && typeof schema.properties === "object"
+          ? Object.keys(schema.properties)
+          : [];
+        out.push({
+          name,
+          description,
+          source: "imperative",
+          createKey: CREATE.test(name + " " + description),
+          params: props.slice(0, 30).map((p) => clean(p, 64)),
+          // the check (webmcpVet) sees only what is here: a longer description or more parameters is refused
+          truncated: String((t && t.description) || "").replace(/\s+/g, " ").trim().length > 1000 || props.length > 30,
+        });
       }
     } catch (_) { /* the page's API refused: report what we have */ }
   }
   for (const f of doc ? [...doc.querySelectorAll("form[toolname]")].slice(0, 50) : []) {
-    const name = clean(f.getAttribute("toolname"), 128), description = clean(f.getAttribute("tooldescription"), 300);
+    const name = clean(f.getAttribute("toolname"), 128), description = clean(f.getAttribute("tooldescription"), 1000);
     out.push({ name, description, source: "declarative", createKey: CREATE.test(name + " " + description) });
   }
   return { available: !!mc, imperative, tools: out, createKey: out.filter((t) => t.createKey).map((t) => t.name) };
@@ -67,6 +79,28 @@ export async function webmcpCall(a: any): Promise<any> {
   if (!tool) return { ok: false, why: "no such tool on this page" };
   if (!CREATE.test(String(tool.name) + " " + String(tool.description || ""))) {
     return { ok: false, why: "Keyrack only calls a site's create-key tool" };
+  }
+  if (a.expect) {
+    // the background checked this tool (webmcpVet) from a scan a moment ago: refuse if the page changed it since
+    const KEYX =
+      /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
+    const cl = (s: any, n: number) => {
+      const t = String(s == null ? "" : s).replace(/\s+/g, " ").trim().replace(
+        KEYX,
+        (k) => `[KEY-LIKE ${k.length} chars]`,
+      );
+      return t.length > n ? t.slice(0, n - 1) + "…" : t;
+    };
+    const schema = tool.inputSchema || tool.parameters;
+    const props = schema && typeof schema === "object" && schema.properties && typeof schema.properties === "object"
+      ? Object.keys(schema.properties).slice(0, 30).map((p) => cl(p, 64))
+      : [];
+    const want = Array.isArray(a.expect.params) ? a.expect.params.map(String) : [];
+    if (
+      cl(tool.description, 1000) !== String(a.expect.description || "") || props.join("\u0000") !== want.join("\u0000")
+    ) {
+      return { ok: false, why: "the tool changed after Keyrack checked it" };
+    }
   }
   let res: any;
   try {
@@ -92,4 +126,52 @@ export async function webmcpCall(a: any): Promise<any> {
     }
   }
   return best ? { ok: true, key: best } : { ok: false, why: "the tool's answer held no key" };
+}
+
+export interface WebmcpCheck {
+  (tool: { name?: unknown; description?: unknown; inputSchema?: unknown }, host?: string | null): {
+    allow: boolean;
+    why: string | null;
+    notes: string[];
+    shown: string;
+  };
+}
+
+/**
+ * NOT in-page (pure; the helper and the background call it). A webmcpScan result -> what an agent may see and
+ * call: each tool through `check` (webmcpToolProblem from src/core/injection.ts, passed in so this bundle doesn't
+ * carry it): only an allowed imperative create-key tool keeps a callable `name`; every tool's text is shown only
+ * enveloped (`shown`), never the raw description. Declarative tools are never submitted by Keyrack.
+ */
+export function webmcpVet(scan: any, host: string | null, check: WebmcpCheck): any {
+  if (!scan || typeof scan !== "object") return scan;
+  const tools = (Array.isArray(scan.tools) ? scan.tools : []).map((t: any) => {
+    const params: string[] = Array.isArray(t && t.params) ? t.params.map(String) : [];
+    const v = check({
+      name: t && t.name,
+      description: t && t.description,
+      inputSchema: { type: "object", properties: Object.fromEntries(params.map((p) => [p, {}])) },
+    }, host);
+    const why = !v.allow
+      ? v.why
+      : t.source !== "imperative"
+      ? "declarative tools are never submitted by Keyrack"
+      : t.truncated
+      ? "the tool's description or parameter list is too long to check"
+      : null;
+    return {
+      ...(why ? {} : { name: String(t.name) }),
+      source: t && t.source === "declarative" ? "declarative" : "imperative",
+      allow: !why,
+      why,
+      notes: v.notes,
+      shown: v.shown,
+    };
+  });
+  return {
+    available: !!scan.available,
+    imperative: !!scan.imperative,
+    tools,
+    createKey: tools.filter((t: any) => t.allow).map((t: any) => t.name),
+  };
 }

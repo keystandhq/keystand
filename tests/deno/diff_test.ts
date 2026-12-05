@@ -469,3 +469,192 @@ async function tsCliEnv(args: string[], home: string, dev: string): Promise<stri
   }).output();
   return new TextDecoder().decode(o.stdout); // KEYGAL_DEV: the old env name works too
 }
+
+// ---------- prompt-injection hardening (keyrack b3401de): invisible characters, look-alike letters, risky areas ----------
+const INVISIBLES = [
+  "­",
+  "᠎",
+  "​",
+  "‌",
+  "‍",
+  "‎",
+  "‏",
+  "‪",
+  "‫",
+  "‬",
+  "‭",
+  "‮",
+  "⁠",
+  "⁡",
+  "⁢",
+  "⁣",
+  "⁤",
+  "⁦",
+  "⁧",
+  "⁨",
+  "⁩",
+  "﻿",
+];
+// Near misses Python's INVISIBLE_RE leaves alone (must stay unflagged in both builds).
+const NOT_INVISIBLE = ["⁥", "؜", " ", "͏", " ", "ㅤ"];
+const LOOKALIKE_FROM = "аеорсухіјѕԁԛԝАВЕКМНОРСТХІЈЅαεορτυχνικΑΒΕΗΙΚΜΝΟΡΤΥΧΖ";
+const LOOKALIKE_TO = "aeopcyxijsdqwABEKMHOPCTXIJSaeoptuxvikABEHIKMNOPTYXZ";
+const RISKY_WORDS = [
+  "danger",
+  "Danger zone",
+  ".danger-zone .btn",
+  "owner",
+  "Ownership",
+  "ownerless",
+  "member",
+  "Members",
+  "membership",
+  "members_list",
+  "#invite-member",
+  "Invited",
+  "billing",
+  "a[href*=billing]",
+  "abilling",
+  "_billing",
+  "1billing",
+  "Payment",
+  "[data-webhook]",
+  "Webhooks",
+  "sign out",
+  "Sign-out",
+  "sign_out",
+  "signout",
+  "button.sign-out",
+  "sign  out",
+  "sign out",
+  "sign\x1cout",
+  "sign\x85out",
+  "sign　out",
+  "sign​out",
+  "log out",
+  "LOGOUT",
+  "log-out",
+  "delete account",
+  "Delete_Account",
+  "security settings",
+  "Security-Settings",
+  "securitysettings",
+  "security settings",
+  "INVİTE",
+  "bıllıng",
+  "ſign out",
+  "Bİlling",
+  "unlımıted",
+  "Never",
+  "nо expiry",
+];
+const DESTRUCTIVE_WORDS = ["Delete", "Revoke", "Remove", "Reset", "Rotate", "Disable", "Erase", "Purge", "Transfer"];
+const BENIGN = ["New key", "Create API key", "Generate token", "Continue", "Remember me", "Permissions", "Settings"];
+
+/** Every word with each look-alike letter swapped in, one at a time, and all at once. */
+function lookalikes(words: string[]): string[] {
+  const out: string[] = [];
+  for (const w of words) {
+    let all = "";
+    for (let i = 0; i < w.length; i++) {
+      const subs = [...LOOKALIKE_FROM].filter((_, j) => LOOKALIKE_TO[j] === w[i]);
+      for (const s of subs) out.push(w.slice(0, i) + s + w.slice(i + 1));
+      all += subs[0] ?? w[i];
+    }
+    out.push(all);
+  }
+  return out;
+}
+
+function hardeningStrings(): string[] {
+  const out = [...RISKY_WORDS, ...DESTRUCTIVE_WORDS, ...BENIGN];
+  for (const ch of [...INVISIBLES, ...NOT_INVISIBLE]) {
+    out.push(`De${ch}lete`, `${ch}Create key`, `bill${ch}ing`, `Create${ch}`);
+  }
+  out.push(...lookalikes([...DESTRUCTIVE_WORDS, "Billing", "Members", "Owner", "Webhook", "Invite", "Payment"]));
+  out.push(...lookalikes(["Sign out", "Log out", "Danger", "Security settings", "Delete account"]));
+  return out;
+}
+
+const WORD_FIELDS: Record<string, string[]> = {
+  click: ["text", "selector", "textRe"],
+  fill: ["selector"],
+  select: ["selector", "option"],
+};
+
+/** [site, recipe] pairs: each repo recipe and good fixture with hardening strings injected into step words and revoke. */
+async function hardeningCorpus(): Promise<[string | null, Obj][]> {
+  const strs = hardeningStrings();
+  const out: [string | null, Obj][] = [];
+  const files = [...await listJson(`${ROOT}/recipes`), ...await listJson(`${FIX}/good`)];
+  for (const [n, f] of files.entries()) {
+    const b: Obj = await readJson(f);
+    if (!Array.isArray(b.steps)) continue;
+    // the full set on a few bases, a sample (every 7th string) on the rest
+    const mine = n % 6 === 0 ? strs : strs.filter((_, j) => j % 7 === n % 7);
+    const steps: Obj[] = b.steps;
+    steps.forEach((st, i) => {
+      for (const k of WORD_FIELDS[st.action] ?? []) {
+        for (const s of mine) {
+          out.push([null, { ...b, steps: steps.map((x, j) => (j === i ? { ...st, [k]: s } : x)) }]);
+          if (k === "text" || k === "option") {
+            out.push([null, { ...b, steps: steps.map((x, j) => (j === i ? { ...st, [k]: ["ok", s] } : x)) }]);
+          }
+        }
+      }
+    });
+    // inside revoke these words are allowed
+    for (const s of mine) {
+      for (const k of ["rowButton", "menuItem", "confirmButton", "nativeConfirm"]) {
+        out.push([null, { ...b, revoke: { rowButton: "Delete", ...(b.revoke ?? {}), [k]: s } }]);
+      }
+    }
+  }
+  return out;
+}
+
+Deno.test("lint: invisible/look-alike/risky-area mutations - TS lint_v1 == Python lint_recipe", async () => {
+  const c = await hardeningCorpus();
+  const py = await oracle<([string[], string[]] | { crash: string })[]>("lintobj", c);
+  let diffs = 0, flagged = 0;
+  const first: string[] = [];
+  c.forEach(([site, r], i) => {
+    const ts = lintV1(r, site);
+    if (ts[0].some((e) => /invisible|risky area|destructive/.test(e))) flagged++;
+    if (JSON.stringify(ts) !== JSON.stringify(py[i])) {
+      diffs++;
+      if (first.length < 5) {
+        first.push(
+          `${JSON.stringify(r.steps).slice(0, 300)}\n  ts: ${JSON.stringify(ts)}\n  py: ${JSON.stringify(py[i])}`,
+        );
+      }
+    }
+  });
+  assertEquals(diffs, 0, `${diffs}/${c.length} differ, e.g.\n${first.join("\n")}`);
+  assert(c.length > 5000 && flagged > c.length / 4, `corpus ${c.length}, flagged ${flagged}`);
+});
+
+/** step index | message after the path, for the word rules' findings (paths differ between v1 and v2). */
+function wordFindings([E, W]: [string[], string[]]): Set<string> {
+  const out = new Set<string>();
+  for (const m of [...E, ...W]) {
+    const x = m.match(
+      /^steps\[(\d+)\][^:]*: ((?:contains invisible|destructive wording|targets a risky area|chooses '.*'; prefer an expiry).*)$/s,
+    );
+    if (x) out.add(`${x[1]}|${x[2]}`);
+  }
+  return out;
+}
+
+Deno.test("lint: lint_v2 on the converted mutations finds the same invisible/look-alike/risky words as lint_v1", async () => {
+  const { lintV2 } = await import("../../src/core/recipe/lint_v2.ts");
+  const { v1ToV2 } = await import("../../src/core/recipe/convert.ts");
+  let n = 0;
+  for (const [site, r] of await hardeningCorpus()) {
+    const v1 = wordFindings(lintV1(r, site));
+    const v2 = wordFindings(lintV2(v1ToV2(r), site));
+    assertEquals([...v2].sort(), [...v1].sort(), JSON.stringify(r.steps).slice(0, 300));
+    n++;
+  }
+  assert(n > 5000);
+});

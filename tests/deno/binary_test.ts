@@ -15,10 +15,10 @@ Deno.test({ name: "binary: --version, licenses, permissions", ignore: !built }, 
   const l = await bin(BIN, ["licenses"], h);
   assert(l.stdout.includes("MIT License") && l.stdout.includes("V8") && l.stdout.includes("BSD"));
   const p = await bin(BIN, ["permissions"], h);
-  // the CLI: writes only the current folder, network only to its own helper, runs only the recovery stores and git
-  assert(p.stdout.includes("profile phase2-cli"), p.stdout);
-  assert(p.stdout.includes(" --allow-write=. ") && p.stdout.includes("--allow-net=127.0.0.1:8798 "), p.stdout);
-  assert(p.stdout.includes("--allow-run=security,secret-tool,git "), p.stdout);
+  // Phase 4 CLI: the stores run in-process (write guarded by fs.ts), network only to listed hosts, never 8799
+  assert(p.stdout.includes("profile phase4-cli"), p.stdout);
+  assert(p.stdout.includes("--allow-net=127.0.0.1:8798,") && p.stdout.includes("api.cloudflare.com"), p.stdout);
+  assert(p.stdout.includes("--allow-run=security,secret-tool,op,"), p.stdout);
   assert(!p.stdout.includes("8799") && !/--allow-net(?!=)/.test(p.stdout) && !/--allow-run(?!=)/.test(p.stdout));
 });
 
@@ -35,10 +35,10 @@ Deno.test({
   assertEquals(r.code, 1);
   assert(r.stderr.includes("start me in your home folder"), r.stderr);
   const p = await bin(HELPER, ["permissions"], h);
-  assert(p.stdout.includes("profile phase2-helper") && p.stdout.includes("--allow-write=.keyrack,.keygal "), p.stdout);
+  assert(p.stdout.includes("profile phase4-helper"), p.stdout);
   assert(
     p.stdout.includes("--allow-net=127.0.0.1:8798,indraneelk.github.io,") &&
-      p.stdout.includes("--allow-run=security,secret-tool "),
+      p.stdout.includes("--allow-run=security,secret-tool,op,"),
   );
   // drive commands with no helper running: a clear message, nothing else
   const d = await bin(BIN, ["snapshot"], h);
@@ -81,15 +81,14 @@ Deno.test(
 );
 
 Deno.test({
-  name: "binary: writes outside the current folder and reads outside Keyrack's folders are refused",
+  name: "binary: reads outside Keyrack's folders are refused; network outside the baked hosts is refused",
   ignore: !built,
 }, async () => {
   const h = await tempHome();
-  const other = await Deno.makeTempDir();
-  const w = await bin(BIN, ["recipe", "convert", "recipes/groq.json", "--out", other], h);
-  assertEquals(w.code, 1);
-  assert(w.stderr.includes("not allowed by this binary's baked permissions"), w.stderr);
-  assertEquals([...Deno.readDirSync(other)].length, 0);
+  // Phase 4: write is unscoped (the stores run in the CLI); src/core/fs.ts's folder guard is what keeps it narrow
+  // (tests/deno/core_test.ts). The baked net list still bites: the Python helper's port is not in it.
+  const p = await bin(BIN, ["permissions"], h);
+  assert(!p.stdout.includes("127.0.0.1:8799"), p.stdout);
   await Deno.writeTextFile(`${h}/elsewhere.json`, "{}");
   const r = await bin(BIN, ["recipe", "show", "../../elsewhere"], h); // site names can't walk out of the recipes folder
   assertEquals(r.code, 1);

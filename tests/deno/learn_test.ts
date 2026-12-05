@@ -330,8 +330,9 @@ Deno.test({
       assertEquals(r.body.reason, "denied");
       t.setAnswer((j) => (j.cmd === "approve" ? { data: { approved: true } } : { data: {} }));
       r = await t.asCli("POST", "/revoke", { key: "ci", confirm: "revoke ci" });
-      assertEquals([r.body.reason, r.body.approved, r.body.key_id], ["not_ported", true, "c3d4e5f6a1b2"]);
-      assert(r.body.human.action.includes("keyrack revoke c3d4e5f6a1b2 --yes"));
+      // Phase 4: approved, then the decision table: this entry has no row on the site pinned, so nothing is revoked
+      assertEquals([r.body.status, r.body.reason, r.body.key_id], ["needs_human", "not_linked", "c3d4e5f6a1b2"]);
+      assert(!t.jobs.some((j) => j.cmd === "revoke"), "no revoke job without a pinned row");
       // G12/G13 shapes: ambiguous prefix, already revoked, wrong confirm, unknown
       r = await t.asCli("POST", "/revoke", { key: "c3d4", confirm: "revoke c3d4" });
       assertEquals([r.body.status, r.body.reason, r.body.candidates.length], ["needs_human", "ambiguous", 2]);
@@ -406,6 +407,54 @@ Deno.test({
         Deno.env.delete("KEYRACK_WEBMCP");
       }
       assert(!(await Deno.readTextFile(`${t.kr}/learn/mockdash.json`)).includes("fake0"));
+    } finally {
+      await t.stop();
+    }
+  },
+});
+
+Deno.test({
+  name: "revoke: the helper never trusts a claimed human (driver/typed in the body); only a popup click consents",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  fn: async () => {
+    const t = await boot();
+    try {
+      // a key Keyrack didn't make, linked to its row: a human must consent (§3.4)
+      await Deno.writeTextFile(
+        `${t.kr}/ledger.json`,
+        JSON.stringify([{
+          v: 2,
+          id: "c3d4e5f6a1b2",
+          site: "groq",
+          label: "staging",
+          siteLabel: "staging",
+          status: "active",
+          hint: "gsk_…",
+          sha256: "2".repeat(64),
+          source: "import",
+          origin: "imported",
+          owner: "yours",
+          siteRecord: { confidence: "strong", siteKeyId: "key_1", rowBy: "siteKeyId" },
+          pointers: [],
+        }]),
+      );
+      t.setAnswer((j) => (j.cmd === "approve" ? { data: { approved: false, why: "denied" } } : { data: {} }));
+      const spoof = { id: "c3d4e5f6a1b2", yes: true, driver: "human", typed: "staging" };
+      let r = await t.asCli("POST", "/p4/revoke", spoof);
+      assertEquals([r.body.status, r.body.reason], ["needs_human", "denied"], JSON.stringify(r.body));
+      assert(t.jobs.some((j) => j.cmd === "approve"), "the popup was asked");
+      assert(!t.jobs.some((j) => j.cmd === "revoke"), "a claimed human revokes nothing");
+      // no extension answer at all: still nothing
+      t.setAnswer((j) => (j.cmd === "approve" ? null : { data: {} }));
+      r = await t.asCli("POST", "/p4/revoke", { ...spoof, approve: false });
+      assertEquals(r.body.status, "needs_human");
+      assert(!t.jobs.some((j) => j.cmd === "revoke"));
+      // the click is what consents: approved -> past the gate (this test recipe has no revoke steps, so it stops at
+      // the row-scoped revoke's own check, not at consent)
+      t.setAnswer((j) => (j.cmd === "approve" ? { data: { approved: true } } : { data: { revoked: true } }));
+      r = await t.asCli("POST", "/p4/revoke", { id: "c3d4e5f6a1b2", yes: true });
+      assertEquals(r.body.reason, "no_row_identity", JSON.stringify(r.body));
     } finally {
       await t.stop();
     }

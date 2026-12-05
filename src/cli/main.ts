@@ -22,12 +22,15 @@ import { importChrome } from "../core/recipe/chrome.ts";
 import { isV2 } from "../core/recipe/types.ts";
 import { ENGINE, listRecipes, type Places, resolveRecipe } from "../core/resolve.ts";
 import { feedEnabled } from "../core/feed.ts";
-import { Ledger } from "../core/ledger.ts";
 import * as ledger from "../core/ledger.ts";
 import * as perms from "../core/perms.ts";
 import { PERMISSIONS, PERMISSIONS_WHY, PROFILE, VERSION } from "../generated/build_info.ts";
 import { NOTICES } from "../generated/notices.ts";
 import * as next from "./next.ts";
+import * as p4 from "./phase4.ts";
+import { ledgerFor } from "../core/db.ts";
+import { keyFlags } from "../helper/sitekeys.ts";
+import * as lc from "./lifecycle.ts";
 
 // ---------- tiny argv parser ----------
 interface Args {
@@ -54,7 +57,27 @@ const VALUED = new Set([
   "--id",
   "--start-url",
   "--prefix",
+  // Phase 4
+  "--account",
+  "--grace",
+  "--expiring",
+  "--set",
+  "--add",
+  "--rm",
+  "--unscope",
+  "--known",
+  "--in",
+  "--format",
+  "--from",
+  "--owner",
+  "--owner-name",
+  "--purpose",
+  "--note",
+  "--site-label",
+  "--display",
 ]);
+// flags whose value is optional (Python nargs="?"): `--repo` alone means the current repo
+const OPTIONAL = new Set(["--repo"]);
 
 export function parseArgs(argv: string[]): Args {
   const a: Args = { pos: [], flags: {}, multi: {} };
@@ -65,7 +88,9 @@ export function parseArgs(argv: string[]): Args {
       const k = eq > 0 ? x.slice(0, eq) : x;
       let v: string | true = true;
       if (eq > 0) v = x.slice(eq + 1);
-      else if (VALUED.has(k)) {
+      else if (OPTIONAL.has(k)) {
+        if (i + 1 < argv.length && !argv[i + 1].startsWith("--")) v = argv[++i];
+      } else if (VALUED.has(k)) {
         if (i + 1 >= argv.length) throw new UsageError(`${k} needs a value`);
         v = argv[++i];
       }
@@ -286,7 +311,13 @@ async function cmdList(a: Args, w: World): Promise<number> {
     );
     return 1;
   }
-  let entries = await new Ledger(join(w.home, "ledger.json")).load();
+  const lg = ledgerFor(w.home); // SQLite (keyrack.db) + the ledger.json export the Python build reads
+  let entries: ledger.Entry[];
+  try {
+    entries = await lg.load();
+  } finally {
+    (lg as any).close?.();
+  }
   let p: string[] = [], s: perms.Scope = {};
   try {
     p = perms.parsePerms(a.multi["--perm"]);
@@ -301,7 +332,14 @@ async function cmdList(a: Args, w: World): Promise<number> {
   const label = typeof a.flags["--label"] === "string" ? a.flags["--label"] : null;
   entries = ledger.filterEntries(entries, { perms: p, scope: s, label });
   if (a.flags["--json"]) {
-    out(dumps(ledger.listJson(entries), { indent: 2 }));
+    // keyrack.list/1 = the Python build's, byte for byte (differential tests); --long (keyrack.list/2) adds the
+    // lifecycle flags of docs/key-lifecycle-ux.md §1 under `lifecycle` (never a value)
+    const doc = ledger.listJson(entries);
+    if (a.flags["--long"]) {
+      doc.schema = "keyrack.list/2";
+      doc.keys = doc.keys.map((k: any, i: number) => ({ ...k, lifecycle: keyFlags(entries[i]) }));
+    }
+    out(dumps(doc, { indent: 2 }));
     return 0;
   }
   for (const l of ledger.listText(entries, p.length > 0 || Object.keys(s).length > 0 || label !== null)) out(l);
@@ -386,7 +424,39 @@ export async function main(argv: string[]): Promise<number> {
       case "check":
         return await next.cmdCheck(c, rest1, a.flags);
       case "get":
-        return await next.cmdGetDry(c, rest1, a.flags, a.multi);
+        return a.flags["--dry-run"]
+          ? await next.cmdGetDry(c, rest1, a.flags, a.multi)
+          : await p4.cmdGet(c, rest1, a.flags, a.multi);
+      case "revoke":
+        return await p4.cmdRevoke(c, rest1, a.flags);
+      case "match":
+        return await p4.cmdMatch(c, rest1, a.flags);
+      case "sync":
+        return await p4.cmdSync(c, rest1, a.flags);
+      case "import":
+        return await p4.cmdImport(c, rest1, a.flags, a.multi);
+      case "label":
+        return await p4.cmdLabel(c, rest1, a.flags);
+      case "perms":
+        return await p4.cmdPerms(c, rest1, a.flags, a.multi);
+      case "stores":
+        return await p4.cmdStores(c, a.flags);
+      case "where":
+        return await p4.cmdWhere(c, rest1, a.flags, a.multi);
+      case "rotate":
+        return await p4.cmdRotate(c, rest1, a.flags, a.multi);
+      case "ledger":
+        return await p4.cmdLedger(c, rest1, a.flags);
+      case "discover":
+        return await lc.cmdDiscover(c, rest1, a.flags);
+      case "link":
+        return await lc.cmdLink(c, rest1, a.flags);
+      case "track":
+        return await lc.cmdTrack(c, rest1, a.flags);
+      case "replace":
+        return await lc.cmdReplace(c, rest1, a.flags);
+      case "identify":
+        return await lc.cmdIdentify(c, rest1, a.flags);
       case "feed":
         if (sub === "pull") return await next.cmdFeedPull(c, a.flags);
         break;

@@ -1,0 +1,661 @@
+// keyrack-next Phase 4 in the helper: the jobs that need the browser. `get` (reuse -> find in read stores -> mint
+// through the extension, then deliver), the site revoke behind the lifecycle decision table and popup approvals,
+// `match` (which row on the keys page is this key) and `discover` (read the keys page's rows; Cloudflare's token API).
+// Everything that needs no browser (stores, sync, import, where, rotate's bookkeeping, link, replace, track) runs in
+// the CLI process, as in the Python build. Routes are dispatched from src/helper/server.ts; each returns
+// [HTTP status, body]. No body ever carries a key value.
+// deno-lint-ignore-file no-explicit-any
+import * as fs from "../core/fs.ts";
+import { join } from "../core/path.ts";
+import { keyRegexOf } from "../learn/hooks.ts";
+import { pyMatch, SITE_RE } from "../core/patterns.ts";
+import { resolveRecipe } from "../core/resolve.ts";
+import { recipeMinEngine } from "../core/feed.ts";
+import { isV2 } from "../core/recipe/types.ts";
+import { Config, ConfigError } from "../core/config.ts";
+import { ledgerFor } from "../core/db.ts";
+import * as labels from "../core/labels.ts";
+import { InvalidIdent, valid } from "../core/idents.ts";
+import { renderScope, scopeMissingError } from "../core/scope.ts";
+import { maskFits, matchRows, siteId, squash } from "../core/rows.ts";
+import { renderRowText } from "../core/recipe/lint_v1.ts";
+import { human, result } from "../core/result.ts";
+import { Flow, MintFailed, Project } from "./flow.ts";
+import { StoreError } from "./stores/base.ts";
+import { checkHostBaked, checkKey } from "./check.ts";
+import {
+  type Driver,
+  keyFlags,
+  recipePrefix,
+  recipeValidUntil,
+  revokeGate,
+  revokeJobArgs,
+  siteRecord,
+  validateKey,
+} from "./sitekeys.ts";
+import { approve } from "./phase3.ts";
+import type { Helper } from "./server.ts";
+
+type Obj = Record<string, any>;
+type Res = [number, Obj];
+
+export async function flowFor(
+  home: string,
+  o: { forwarded?: Obj; fetchFn?: typeof fetch; cwd?: string | null } = {},
+): Promise<Flow> {
+  const cfg = await Config.load(home);
+  const fl = new Flow(home, { cfg, ledger: ledgerFor(home), forwarded: o.forwarded ?? {}, fetchFn: o.fetchFn });
+  if (o.cwd) {
+    try {
+      fl.here = await Project.at(cfg, { start: o.cwd });
+    } catch { /* not a folder we can use: no project */ }
+  }
+  return fl;
+}
+
+export function closeFlow(fl: Flow) {
+  (fl.ledger.inner as any).close?.();
+}
+
+const envvarOk = (v: unknown) => valid("var", v);
+
+/** The recipe's check, from the helper (baked host) or in the extension (other hosts). */
+export async function checkWith(h: Helper, recipe: any, key: string, site: string): Promise<boolean | null> {
+  if (!recipe?.check) return null;
+  if (checkHostBaked(recipe.check.url)) return await checkKey(recipe, key, h.o.fetchFn);
+  const rt = await h.route(null, site);
+  if (!rt.target && !h.connected().length) return null;
+  const r = await h.dispatch("check", { recipe, key }, { profile: rt.target, site, seconds: 30 });
+  return r.error ? null : r.data?.valid ?? null;
+}
+
+function failureHints(site: string, errorInfo: Obj | null): string[] {
+  const k = errorInfo?.kind;
+  if (k === "needs-login") return [`sign in to ${site} in Chrome, then run the same command again`];
+  if (k === "step-failed") return [`the ${site} page changed: keyrack-next heal ${site}`];
+  return [];
+}
+
+// ---------------------------------------------------------------- get
+/** The brief's key regex for the extension's keyProblem check on readKey (prompt-injection §5.7), or null. */
+async function briefKeyRegex(h: Helper, site: string): Promise<string | null> {
+  for (const dir of [join(h.o.home, "briefs"), ...(h.o.repo ? [join(h.o.repo, "briefs")] : [])]) {
+    try {
+      const f = join(dir, `${site}.json`);
+      if (!(await fs.exists(f))) continue;
+      return keyRegexOf(JSON.parse(await fs.readText(f)));
+    } catch { /* unreadable brief: no regex */ }
+  }
+  return null;
+}
+
+export async function getRoute(h: Helper, b: Obj): Promise<Res> {
+  const site = String(b.site ?? "");
+  const env = typeof b.env === "string" ? b.env : "";
+  if (!pyMatch(SITE_RE, site)) return [400, { error: "bad site name" }];
+  const wantAccount = b.account;
+  if (
+    wantAccount != null && !(typeof wantAccount === "string" && wantAccount.length > 0 && wantAccount.length <= 200)
+  ) {
+    return [400, { error: "bad --account" }];
+  }
+  const rt = await h.route(typeof b.profile === "string" ? b.profile : null, site, wantAccount ?? null);
+  if (rt.error) return [409, { error: rt.error, kind: rt.kind, profiles: rt.candidates }];
+  const target = rt.target;
+  if (!env) return [400, { error: "--env is required" }];
+  let [recipe, meta] = await resolveRecipe(site, { ...h.o.places, warn: (m) => h.log(m) });
+  if (!recipe) return [404, { error: `no recipe for ${site}` }];
+  const [rendered, missing] = renderScope(recipe, b.scope && typeof b.scope === "object" ? b.scope : {});
+  if (missing.length) return [400, { error: scopeMissingError(site, missing) }];
+  recipe = rendered;
+  const rvar = recipe.envVar;
+  if (!b.var && rvar && !envvarOk(rvar)) {
+    return [400, { error: `the recipe's envVar ${rvar} isn't allowed; pass --var NAME` }];
+  }
+  const varName = b.var || rvar || `${site.toUpperCase().replaceAll("-", "_")}_API_KEY`;
+  if (!envvarOk(varName)) return [400, { error: `variable name ${varName} isn't allowed; pass --var NAME` }];
+  const fwd: Obj = {};
+  for (const [k, v] of Object.entries(b.fwd_env ?? {})) if (typeof v === "string") fwd[k] = v;
+  const cwd = typeof b.cwd === "string" && b.cwd.startsWith("/") ? b.cwd : null;
+  let fl: Flow;
+  try {
+    fl = await flowFor(h.o.home, { forwarded: fwd, fetchFn: h.o.fetchFn });
+  } catch (x) {
+    if (x instanceof ConfigError) return [400, { error: `~/.keyrack/config.json: ${x.message}` }];
+    throw x;
+  }
+  try {
+    const envDir = env.slice(0, env.lastIndexOf("/"));
+    const project = (envDir.slice(envDir.lastIndexOf("/") + 1).toLowerCase().replace(/[^a-z0-9-]/g, "-")
+      .replace(/^-+|-+$/g, "")) || "project";
+    let label = `keyrack-${project}-${new Date().toISOString().slice(0, 10)}`.slice(0, 120);
+    const pickLabel = b.label != null ? b.label : null;
+    const pickId = b.key_id != null ? b.key_id : null;
+    if (pickLabel !== null && !labels.shapeOk(pickLabel)) {
+      return [400, { error: "bad label (letters, digits, . _ -; max 128 chars)" }];
+    }
+    if (pickId !== null && !(typeof pickId === "string" && labels.ID_REF_RE.test(pickId))) {
+      return [400, { error: "bad key id (4-12 hex characters)" }];
+    }
+    if (pickLabel !== null) label = pickLabel;
+    const need = isV2(recipe) ? 6 : recipeMinEngine(recipe);
+    const seen: Obj = {};
+    const mint = async (lbl: string | null) => {
+      h.inflightMint++;
+      let r: Obj;
+      try {
+        r = await h.dispatch("get", {
+          site,
+          recipe,
+          recipeMeta: meta,
+          label: lbl,
+          keyRegex: await briefKeyRegex(h, site),
+        }, {
+          profile: target,
+          site,
+          minEngine: need,
+          seconds: 360,
+        });
+      } finally {
+        h.inflightMint--;
+      }
+      if (r.timeout) {
+        throw new MintFailed(504, { error: "The extension didn't answer. Is Chrome open with Keyrack paired?" }, true);
+      }
+      if (r.error) {
+        throw new MintFailed(502, {
+          error: r.error,
+          errorInfo: r.errorInfo ?? null,
+          recipeMeta: meta,
+          hints: failureHints(site, r.errorInfo ?? null),
+        }, r.errorInfo?.kind !== "needs-login" && r.errorInfo?.kind !== "off-domain");
+      }
+      Object.assign(seen, r);
+      seen._label = lbl;
+      return r;
+    };
+    const check = (rc: any, value: string) => checkWith(h, rc, value, site);
+    let res: Obj;
+    try {
+      res = await fl.get(site, {
+        varName,
+        envFile: env,
+        to: b.to || null,
+        isNew: !!b.new,
+        recipe,
+        check,
+        mint,
+        label,
+        prefix: recipePrefix(recipe),
+        start: cwd,
+        reuseOnly: !!b.reuse_only,
+        perms: Array.isArray(b.perms) ? b.perms : null,
+        scope: b.scope && typeof b.scope === "object" ? b.scope : null,
+        pickLabel,
+        pickId,
+      });
+    } catch (x) {
+      if (x instanceof MintFailed) return [x.code, x.body];
+      if (x instanceof InvalidIdent || x instanceof StoreError) return [400, { error: (x as Error).message }];
+      throw x;
+    }
+    const key = typeof seen.key === "string" ? seen.key : null;
+    if (key && res.key_id) {
+      const vu = recipeValidUntil(recipe);
+      const news = (Array.isArray(seen.newRows) ? seen.newRows : []).filter((x: any) => x && typeof x === "object");
+      let newRows = news.filter((x: Obj) => x.display && maskFits(x.display, key));
+      let rowMatch: string | null = null;
+      if (!newRows.length) {
+        rowMatch = renderRowText(recipe.revoke?.rowText, seen._label || label, key);
+        newRows = news.filter((x: Obj) => rowMatch && squash(x.text).includes(squash(rowMatch)));
+      }
+      const disp = seen.rowDisplays;
+      const after = Array.isArray(disp)
+        ? disp.filter((x: any) => typeof x === "string").map((x: string) => ({ display: x }))
+        : null;
+      const pinned = !!(seen.sawBefore && newRows.length === 1);
+      await fl.ledger.update(res.key_id, (e) => {
+        if (vu) e.validUntil = vu;
+        if (pinned) {
+          e.siteRecord = siteRecord(newRows[0], "diff-at-creation", "certain", {
+            rows: rowMatch ? null : after,
+            key,
+            rowMatch,
+          });
+          e.row = { grade: "EXACT", evidence: ["creation-diff"] };
+        }
+        if (typeof seen.account === "string" && seen.account) e.ownerAccountId ??= seen.account;
+      });
+      res.siteRecord = pinned;
+    }
+    for (const k of Object.keys(seen)) delete seen[k];
+    return [200, { ok: ["ok", "partial"].includes(res.status), result: res }];
+  } finally {
+    closeFlow(fl);
+  }
+}
+
+// ---------------------------------------------------------------- revoke on the site
+/** Revoke one key on its site: the decision table (§3.4), approvals, the row-scoped revoke job, then every copy. */
+export async function revokeRoute(h: Helper, b: Obj): Promise<Res> {
+  return await revokeWith(h, b, false);
+}
+
+/** approvedClick: the caller (phase3's keyrack_revoke) already got a click in the popup. Never set from HTTP input. */
+export async function revokeWith(h: Helper, b: Obj, approvedClick: boolean): Promise<Res> {
+  // Never trust a client-claimed "human": every caller of this route is treated as an agent (a claim of
+  // "unattended" only restricts more). Human-only consent is a click in the Keyrack popup (approve(), below).
+  const driver: Driver = b.driver === "unattended" ? "unattended" : "agent";
+  const fl = await flowFor(h.o.home, { fetchFn: h.o.fetchFn, cwd: typeof b.cwd === "string" ? b.cwd : null });
+  try {
+    const entries = await fl.ledger.load();
+    const [e, prob, hits] = labels.resolve(entries, String(b.id ?? "-"));
+    if (!e) {
+      const amb = hits.length > 1;
+      return [200, {
+        ...result(amb ? "needs_human" : "error", {
+          error: prob,
+          candidates: amb ? hits.map(labels.candidate) : null,
+          human: amb ? human("Say which key (its full id)", "keyrack-next revoke <key_id>") : null,
+        }),
+        reason: amb ? "ambiguous" : "not_found",
+      }];
+    }
+    const lastUsed = (() => {
+      const lu = e.row?.lastUsed;
+      if (lu === null || lu === undefined) return null;
+      if (lu === "never" || lu?.at === null) return 0;
+      const t = Date.parse(typeof lu === "string" ? lu : lu.at);
+      return Number.isFinite(t) ? t : null;
+    })();
+    const breaks: string[] = [];
+    for (const p of e.pointers ?? []) {
+      const cls = fl.registry[p.store];
+      if (!cls || !cls.caps.delete) breaks.push(`${p.store}:${p.name ?? p.loc}`);
+    }
+    for (const x of Array.isArray(b.breaks) ? b.breaks : []) if (typeof x === "string") breaks.push(x.slice(0, 120));
+    const ctx = { driver, lastUsed, breaks, yes: !!b.yes, typed: null }; // typed text from a request proves nothing
+    // rotate --finish: the consent was captured when the rotation started (§3.3); the ledger shows it is due
+    const rot = e.rotation ?? {};
+    const due = Date.parse(String(rot.graceUntil ?? ""));
+    const finishOk = b.finish === true && e.status === "retiring" && rot.state === "retiring" &&
+      (!Number.isFinite(due) || Date.now() >= due) && ["yours", "team", undefined].includes(e.owner);
+    let gate = finishOk
+      ? { allow: true, status: "ok" as const, reason: null, need: null, message: "rotation finish" }
+      : revokeGate(e, { ...ctx, approved: approvedClick && driver === "agent" }); // only a popup click approves
+    const flags = keyFlags(e);
+    const blast = {
+      deletes: (e.pointers ?? []).filter((p: Obj) => fl.registry[p.store]?.caps.delete).map((p: Obj) => p.store),
+      breaks,
+    };
+    if (gate.already) {
+      return [200, {
+        ...result("ok", { entry: e, site: e.site, action: "revoked", notes: [gate.message] }),
+        reason: null,
+        already: true,
+        key: flags,
+      }];
+    }
+    if (!gate.allow && gate.need === "approval" && b.approve !== false) {
+      const ok = await approve(h, {
+        kind: "revoke",
+        site: e.site,
+        title: `Revoke ${e.label || e.id} on ${e.site}${e.hint ? ` (${e.hint})` : ""}`,
+        detail: gate.message + (breaks.length ? `. Will break: ${breaks.join(", ")}` : ""),
+      });
+      if (ok.ok) gate = revokeGate(e, { ...ctx, approved: true });
+      else {
+        return [200, {
+          ...result("needs_human", {
+            entry: e,
+            site: e.site,
+            error: `not approved: ${ok.why}`,
+            human: human(
+              `Approve revoking ${e.label || e.id} (${e.site}) in the Keyrack popup, or run it in a terminal`,
+            ),
+          }),
+          reason: ok.why.includes("no answer")
+            ? "approval_timeout"
+            : ok.why.includes("denied")
+            ? "denied"
+            : "no_extension",
+          key: flags,
+          blast,
+        }];
+      }
+    }
+    if (!gate.allow) {
+      return [200, {
+        ...result(gate.status === "error" ? "error" : "needs_human", {
+          entry: e,
+          site: e.site,
+          error: gate.message,
+          human: human(gate.message, gate.need?.startsWith("typed:") ? `keyrack-next revoke ${e.id}` : undefined),
+        }),
+        reason: gate.reason,
+        need: gate.need,
+        key: flags,
+        blast,
+      }];
+    }
+    if (!["active", "retiring", "orphan", "expired", "invalid"].includes(e.status)) {
+      return [200, {
+        ...result("error", { entry: e, site: e.site, error: `key is ${e.status}, not active` }),
+        reason: "status",
+      }];
+    }
+    return await revokeOnSite(h, fl, e, typeof b.cwd === "string" ? b.cwd : null, flags, blast);
+  } finally {
+    closeFlow(fl);
+  }
+}
+
+/** The row-scoped revoke job and the cleanup (the gate has already passed). */
+export async function revokeOnSite(
+  h: Helper,
+  fl: Flow,
+  e: Obj,
+  cwd: string | null,
+  flags: Obj = keyFlags(e),
+  blast: Obj = {},
+): Promise<Res> {
+  const [recipe, meta] = await resolveRecipe(e.site, { ...h.o.places, warn: () => {} });
+  const sr = e.siteRecord ?? {};
+  const secret = !sr.siteKeyId && e.sha256 ? await fl.readKey(e.id) : null;
+  const [rargs, need, prob] = revokeJobArgs(e, recipe ?? {}, secret ? secret.revealStr() : null);
+  if (prob) {
+    return [200, {
+      ...result("error", { entry: e, site: e.site, error: prob }),
+      reason: "no_row_identity",
+      key: flags,
+    }];
+  }
+  let want = typeof e.profile === "string" && h.connected().includes(e.profile) ? e.profile : null;
+  const rt = await h.route(want, e.site, null);
+  if (rt.error) return [409, { error: rt.error, kind: rt.kind, profiles: rt.candidates }];
+  want = rt.target;
+  const r = await h.dispatch("revoke", { ...rargs, recipeMeta: meta }, {
+    profile: want,
+    site: e.site,
+    minEngine: need!,
+    seconds: 120,
+  });
+  if (r.error) {
+    return [200, {
+      ...result(r.errorInfo?.kind === "needs-login" ? "needs_human" : "error", {
+        entry: e,
+        site: e.site,
+        error: r.error,
+        notes: failureHints(e.site, r.errorInfo ?? null),
+      }),
+      reason: r.errorInfo?.kind === "needs-login" ? "signed_out" : "site_failed",
+      errorInfo: r.errorInfo ?? null,
+      key: flags,
+    }];
+  }
+  const d = r.data ?? {};
+  if ("rowText" in rargs!) {
+    if (d.rowText !== rargs!.rowText) {
+      return [500, { error: "clicked row wasn't matched by our row text. Check the site!" }];
+    }
+  } else if (!rargs!.siteKeyId && d.display !== sr.display) {
+    return [500, { error: `clicked row shows ${d.display}, expected ${sr.display}. Check the site!` }];
+  }
+  if (!d.revoked) {
+    return [200, {
+      ...result("error", {
+        entry: e,
+        site: e.site,
+        error: "the row didn't go away after the revoke click; nothing deleted",
+      }),
+      reason: "not_confirmed",
+      display: d.display ?? null,
+      key: flags,
+    }];
+  }
+  const proj = cwd ? await Project.at(fl.cfg, { start: cwd }) : new Project();
+  const [deleted, pending] = await fl.cleanup(e.id, proj);
+  const res = result(pending.length ? "partial" : "ok", {
+    action: "revoked",
+    site: e.site,
+    entry: e,
+    delivered: deleted,
+    pending,
+    human: pending.length
+      ? human(`${pending[0].store}: ${pending[0].fix || pending[0].message}`, "keyrack sync")
+      : null,
+  });
+  return [200, { ...res, reason: null, display: d.display ?? null, key: { ...flags, status: "revoked" }, blast }];
+}
+
+// ---------------------------------------------------------------- match
+export async function matchRoute(h: Helper, b: Obj): Promise<Res> {
+  const fl = await flowFor(h.o.home, { fetchFn: h.o.fetchFn });
+  try {
+    if (typeof b.cwd === "string") fl.here = await Project.at(fl.cfg, { start: b.cwd }).catch(() => null);
+    const [e, why, hits] = labels.resolveId(await fl.ledger.load(), String(b.id ?? "-"));
+    if (!e) {
+      return [hits.length > 1 ? 409 : 404, {
+        error: why ?? "no such id",
+        candidates: hits.length > 1 ? hits.map(labels.candidate) : [],
+      }];
+    }
+    const [recipe] = await resolveRecipe(e.site, { ...h.o.places, warn: () => {} });
+    const secret = await fl.readKey(e.id);
+    const key = secret ? secret.revealStr() : null;
+    if (!key || !recipe?.keysPage) {
+      return [400, { error: "need a readable copy of the key (keyrack where) and a keysPage in the recipe" }];
+    }
+    const rt = await h.route(null, e.site, null);
+    if (rt.error) return [409, { error: rt.error, kind: rt.kind, profiles: rt.candidates }];
+    const r = await h.dispatch("keyrows", { url: recipe.keysPage, recipe }, {
+      profile: rt.target,
+      site: e.site,
+      seconds: 120,
+    });
+    if (r.error) return [502, { error: r.error }];
+    if (r.data?.status !== "ok") {
+      return [409, { error: `the keys page didn't load (${r.data?.status ?? "?"}); sign in` }];
+    }
+    const rows: Obj[] = r.data.rows ?? [];
+    const prefix = recipePrefix(recipe);
+    let known = e.siteRecord?.siteKeyId ?? null;
+    let row: Obj | null = null, how: [string, string] = ["", ""], rowMatch: string | null = null;
+    if (known) {
+      row = rows.find((x) => siteId(x as any) === known) ?? null;
+      how = row ? ["site-key-id", e.siteRecord.confidence] : ["site-key-id-missing", "gone"];
+      const disp = e.siteRecord?.display;
+      if (
+        !row && (!rows.length || (disp && rows.some((x) => x.display === disp)) ||
+          rows.some((x) => x.display && maskFits(x.display, key)))
+      ) known = null;
+    }
+    if (!known) {
+      const name = labels.siteLabel(e);
+      rowMatch = renderRowText(recipe.revoke?.rowText, name, key);
+      [row, how] = matchRows(rows as any, key, prefix, name, rowMatch) as any;
+    }
+    let rec: Obj | null = null;
+    if (row) {
+      rec = siteRecord(row, how[0], how[1], { rows, key, rowMatch: how[0] === "label+key-suffix" ? rowMatch : null });
+      if (known) rec.matchedBy = e.siteRecord.matchedBy + " + site-key-id";
+      await fl.ledger.update(e.id, (x) => {
+        x.siteRecord = rec;
+      });
+    } else if (how[1] === "gone") {
+      await fl.ledger.update(e.id, (x) => {
+        x.status = "revoked-on-site";
+      });
+    }
+    return [200, {
+      ok: true,
+      data: {
+        rows: rows.length,
+        matchedBy: how[0],
+        confidence: how[1],
+        rowBy: rec?.rowBy ?? null,
+        row: row ? { display: row.display ?? null, text: row.text ?? null, siteKeyId: siteId(row as any) } : null,
+      },
+    }];
+  } finally {
+    closeFlow(fl);
+  }
+}
+
+// ---------------------------------------------------------------- discover (rows only; the CLI upserts)
+/** Read the keys page's rows in the signed-in profile (nothing is clicked). The CLI side turns them into tracked
+ * entries (src/cli/lifecycle.ts), so the ledger logic is testable without a browser. */
+export async function keyRowsRoute(h: Helper, b: Obj): Promise<Res> {
+  const site = String(b.site ?? "");
+  if (!pyMatch(SITE_RE, site)) return [400, { error: "bad site name" }];
+  const [recipe] = await resolveRecipe(site, { ...h.o.places, warn: () => {} });
+  if (!recipe?.keysPage) return [404, { error: `no recipe with a keysPage for ${site}` }];
+  const rt = await h.route(typeof b.profile === "string" ? b.profile : null, site, b.account ?? null);
+  if (rt.error) return [409, { error: rt.error, kind: rt.kind, profiles: rt.candidates }];
+  if (!rt.target && !h.connected().length) return [409, { error: "no paired Keyrack extension is connected" }];
+  const r = await h.dispatch("keyrows", { url: recipe.keysPage, recipe }, { profile: rt.target, site, seconds: 120 });
+  if (r.error) return [502, { error: r.error, errorInfo: r.errorInfo ?? null }];
+  return [200, { ok: true, site, profile: rt.target, data: r.data ?? {}, prefix: recipePrefix(recipe) }];
+}
+
+/** Check one value against a site's check endpoint (link/replace: the CLI never sends values elsewhere). */
+export async function checkValueRoute(h: Helper, b: Obj): Promise<Res> {
+  const site = String(b.site ?? "");
+  if (!pyMatch(SITE_RE, site)) return [400, { error: "bad site name" }];
+  const [recipe] = await resolveRecipe(site, { ...h.o.places, warn: () => {} });
+  const [k, why] = validateKey(b.key, "");
+  if (!k) return [400, { error: `not a key: ${why}` }];
+  return [200, { valid: await checkWith(h, recipe, k, site) }];
+}
+
+/** A popup approval for one key and action (rotate of a key Keyrack didn't make; lifecycle decision 2). */
+export async function approveRoute(h: Helper, b: Obj): Promise<Res> {
+  const fl = await flowFor(h.o.home, { fetchFn: h.o.fetchFn });
+  try {
+    const [e] = labels.resolve(await fl.ledger.load(), String(b.id ?? "-"));
+    if (!e) return [404, { approved: false, error: "no such key" }];
+    const action = ["rotate", "replace", "link", "owner"].includes(b.action) ? b.action : "rotate";
+    const ok = await approve(h, {
+      kind: "revoke",
+      site: e.site,
+      title: `${action[0].toUpperCase()}${action.slice(1)} ${e.label || e.id} on ${e.site}${
+        e.hint ? ` (${e.hint})` : ""
+      }`,
+      detail: "Keyrack didn't make this key.",
+    });
+    return [200, { approved: ok.ok, why: ok.why }];
+  } finally {
+    closeFlow(fl);
+  }
+}
+
+// ---------------------------------------------------------------- learn test: create -> check -> revoke
+/** Revoke one test key's row (pinned by its display, or our label + key suffix) with the recipe's revoke steps. */
+export async function revokeTestRow(
+  h: Helper,
+  site: string,
+  recipe: Obj,
+  meta: Obj | null,
+  profile: string | null,
+  ident: { display?: string; rowText?: string },
+): Promise<Obj> {
+  const how: Obj = {};
+  for (const [k, v] of Object.entries(recipe.revoke ?? {})) {
+    if (!["rowText", "note", "notes", "docs"].includes(k)) how[k] = v;
+  }
+  const r = await h.dispatch("revoke", {
+    url: recipe.keysPage,
+    ...how,
+    ...ident,
+    domains: Array.isArray(recipe.domains) ? recipe.domains : [],
+    recipeMeta: meta,
+  }, { profile, site, minEngine: 6, seconds: 120 });
+  if (r.error) return { status: "error", error: String(r.error), errorInfo: r.errorInfo ?? null };
+  const d = r.data ?? {};
+  if (ident.display && d.display !== ident.display) {
+    return { status: "error", error: `clicked row shows ${d.display}, expected ${ident.display}` };
+  }
+  return d.revoked
+    ? { status: "ok", display: d.display ?? null }
+    : { status: "error", error: "the row didn't go away" };
+}
+
+/** `learn test <site> --full`: mint with the learned recipe (the key stays in this process only, never stored),
+ * check it, revoke it on the site by its row. Nothing is written to the ledger or any store. */
+export async function learnTestFull(
+  h: Helper,
+  site: string,
+  recipe: Obj,
+  meta: Obj | null,
+  profile: string | null,
+): Promise<Obj> {
+  const label = `keyrack-learntest-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}`;
+  const out: Obj = { schema: "keyrack.learntest/2", site, label, create: null, check: null, revoke: null };
+  h.inflightMint++;
+  let r: Obj;
+  try {
+    r = await h.dispatch("get", { site, recipe, recipeMeta: meta, label, keyRegex: await briefKeyRegex(h, site) }, {
+      profile,
+      site,
+      minEngine: 6,
+      seconds: 360,
+    });
+  } finally {
+    h.inflightMint--;
+  }
+  if (r.error || typeof r.key !== "string") {
+    out.create = { status: "error", error: String(r.error ?? "no key came back"), errorInfo: r.errorInfo ?? null };
+    out.status = "error";
+    return out;
+  }
+  let key: string | null = r.key;
+  r.key = null;
+  const [k, why] = validateKey(key, recipePrefix(recipe));
+  out.create = { status: k ? "ok" : "error", keyLength: key.length, prefixOk: !!k, ...(why ? { why } : {}) };
+  out.check = { valid: k ? await checkWith(h, recipe, key, site) : null };
+  const news = (Array.isArray(r.newRows) ? r.newRows : []).filter((x: any) => x && typeof x === "object");
+  const fit = news.filter((x: Obj) => x.display && maskFits(x.display, key!));
+  let ident: { display?: string; rowText?: string } | null = null;
+  const after = Array.isArray(r.rowDisplays) ? r.rowDisplays.filter((x: any) => typeof x === "string") : [];
+  // the creation diff (a "before" list was seen), or: the one new row's display is the only one on the page that
+  // fits this key (the rowBy "display" rule)
+  if (fit.length === 1 && (r.sawBefore || after.filter((x: string) => maskFits(x, key!)).length === 1)) {
+    ident = { display: fit[0].display };
+  }
+  if (!ident) {
+    const rm = renderRowText(recipe.revoke?.rowText, label, key);
+    const hit = rm ? news.filter((x: Obj) => squash(x.text).includes(squash(rm))) : [];
+    if (rm && hit.length === 1) ident = { rowText: rm };
+  }
+  key = null;
+  if (!recipe.revoke || !recipe.keysPage) {
+    out.revoke = {
+      status: "needs_human",
+      human: human(`Delete the test key Keyrack just made on ${site} by hand (the recipe has no revoke steps)`),
+    };
+  } else if (!ident) {
+    out.revoke = {
+      status: "needs_human",
+      human: human(
+        `Delete the test key Keyrack just made on ${site} by hand: its row couldn't be pinned (${news.length} new rows)`,
+      ),
+    };
+  } else out.revoke = await revokeTestRow(h, site, recipe, meta, profile, ident);
+  out.status = out.create.status === "ok" && out.check.valid !== false && out.revoke.status === "ok"
+    ? "ok"
+    : out.revoke.status === "needs_human" && out.create.status === "ok"
+    ? "needs_human"
+    : "error";
+  return out;
+}
+
+export const P4_ROUTES: Record<string, (h: Helper, b: Obj) => Promise<Res>> = {
+  "/p4/get": getRoute,
+  "/p4/revoke": revokeRoute,
+  "/p4/match": matchRoute,
+  "/p4/keyrows": keyRowsRoute,
+  "/p4/checkvalue": checkValueRoute,
+  "/p4/approve": approveRoute,
+};
+
+export const _forTests = { join };

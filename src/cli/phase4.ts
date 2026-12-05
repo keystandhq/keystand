@@ -1,0 +1,1164 @@
+// keyrack-next Phase 4 commands: get (real), revoke, match, sync, import, label, perms, stores, where, rotate,
+// ledger. As in the Python build, everything that needs no browser runs in this process (the stores, the ledger,
+// the scan); `get`, the site revoke and `match` go through the helper (127.0.0.1:8798), which drives the paired
+// extension. Output mirrors the Python CLI (emit / emit_rotate) so the differential suite compares them; nothing
+// printed ever holds a key value.
+// deno-lint-ignore-file no-explicit-any
+import * as fs from "../core/fs.ts";
+import { dirname, join, resolve } from "../core/path.ts";
+import { env } from "../core/compat.ts";
+import { dumps } from "../core/pyjson.ts";
+import * as perms from "../core/perms.ts";
+import * as labels from "../core/labels.ts";
+import { pyRepr } from "../core/pyrepr.ts";
+import { pyMatch, SITE_RE } from "../core/patterns.ts";
+import { ConfigError } from "../core/config.ts";
+import { InvalidIdent } from "../core/idents.ts";
+import { human, result } from "../core/result.ts";
+import { exportJson, importJson, ledgerStatus } from "../core/db.ts";
+import { resolveRecipe } from "../core/resolve.ts";
+import { closeFlow, flowFor } from "../helper/phase4.ts";
+import { type Flow, Project, projectRoot, setOn } from "../helper/flow.ts";
+import { Secret, StoreError, StoreStatus } from "../helper/stores/base.ts";
+import { STORES } from "../helper/stores/registry.ts";
+import { checkKey } from "../helper/check.ts";
+import { parseDuration, Rotator } from "../helper/rotate.ts";
+import { keyFlags, rotateGate } from "../helper/sitekeys.ts";
+import * as where from "../helper/where.ts";
+import { call, type Ctx, HelperDown, UsageError } from "./next.ts";
+
+type Obj = Record<string, any>;
+type Flags = Record<string, string | true>;
+type Multi = Record<string, string[]>;
+
+const str = (f: Flags, k: string) => (typeof f[k] === "string" ? f[k] as string : null);
+
+/** H (a human at a terminal) or A (an agent: --json, or no TTY). key-lifecycle-ux §2. */
+export function driverOf(f: Flags): "human" | "agent" {
+  if (f["--json"]) return "agent";
+  try {
+    return Deno.stdin.isTerminal() && Deno.stdout.isTerminal() ? "human" : "agent";
+  } catch {
+    return "agent";
+  }
+}
+
+function describeCandidate(c: Obj): string {
+  const p = c.perms !== null && c.perms !== undefined || c.scope !== null && c.scope !== undefined
+    ? perms.describe(c)
+    : "perms ?";
+  return `${c.key_id}  ${String(c.label || "(no label)").padEnd(28)} ${String(c.account || "-").padEnd(24)} [${p}]`;
+}
+
+/** Print a keyrack.result/1 (the Python `emit`). */
+export function emit(c: Ctx, res: Obj, asJson: boolean): number {
+  if (asJson) {
+    c.out(dumps(res, { indent: 2 }));
+    return res.exit;
+  }
+  const acts: Obj = {
+    minted: "created new key",
+    reused: "reused existing key",
+    adopted: "adopted existing key",
+    revoked: "revoked",
+    synced: "synced",
+  };
+  const act = acts[res.action] ?? res.action;
+  if (res.key_id) c.out(`keyrack: ${act} ${res.hint || ""} (id ${res.key_id})` + (res.var ? ` -> ${res.var}` : ""));
+  if (res.key_id && (res.perms != null || res.scope != null)) c.out(`keyrack:   perms: ${perms.describe(res)}`);
+  for (const d of res.delivered ?? []) {
+    c.out(`keyrack:   ✓ ${d.to || d.store}` + (d.result ? ` (${d.result})` : ""));
+  }
+  for (const n of res.notes ?? []) c.out(`keyrack: ${n}`);
+  for (const x of res.pending ?? []) {
+    c.err(`keyrack:   ✗ ${x.store}: ${x.message || x.error}` + (x.fix ? `  -> ${x.fix}` : ""));
+  }
+  if (res.error) c.err(`keyrack: failed: ${res.error}`);
+  if (res.candidates?.length) {
+    c.err(`keyrack: ${res.candidates.length} candidate key(s) (id, label, account, perms):`);
+    for (const x of res.candidates) c.err(`keyrack:   ${describeCandidate(x)}`);
+  }
+  const h = res.human;
+  if (h) {
+    c.err(`keyrack: needs a human: ${h.action}` + (h.then ? `\nkeyrack: then: ${h.then}` : ""));
+    c.err("keyrack: (agents: don't ask the user to paste a key; tell them the step above)");
+  }
+  if (res.status === "partial") c.err("keyrack: some destinations are pending; `keyrack sync` retries them");
+  return res.exit;
+}
+
+async function withFlow<T>(c: Ctx, fn: (fl: Flow) => Promise<T>): Promise<T> {
+  const fl = await flowFor(c.home, { cwd: Deno.cwd() });
+  try {
+    return await fn(fl);
+  } finally {
+    closeFlow(fl);
+  }
+}
+
+function forwardedEnv(fl: Flow): Obj {
+  const out: Obj = {};
+  for (const name of Object.keys(STORES)) {
+    for (const v of fl.cfg.forwardEnv(name)) {
+      const x = Deno.env.get(v);
+      if (x !== undefined) out[v] = x;
+    }
+  }
+  return out;
+}
+
+const profile = (f: Flags) => str(f, "--profile") ?? env("PROFILE") ?? null;
+
+// ---------------------------------------------------------------- get
+export async function requestGet(c: Ctx, fl: Flow, site: string, o: Obj, quiet: boolean): Promise<Obj> {
+  const body: Obj = {
+    site,
+    env: resolve(o.env ?? ".env"),
+    var: o.var ?? null,
+    new: !!o.isNew,
+    to: o.to ?? null,
+    cwd: Deno.cwd(),
+    fwd_env: forwardedEnv(fl),
+    ...(o.reuseOnly ? { reuse_only: true } : {}),
+    ...(o.perms?.length ? { perms: [...o.perms] } : {}),
+    ...(o.scope && Object.keys(o.scope).length ? { scope: { ...o.scope } } : {}),
+    ...(o.label != null ? { label: o.label } : {}),
+    ...(o.keyId != null ? { key_id: o.keyId } : {}),
+    ...(o.profile ? { profile: o.profile } : {}),
+    ...(o.account ? { account: o.account } : {}),
+  };
+  let st: number, r: any;
+  try {
+    [st, r] = await call(c.home, "POST", "/p4/get", body, 400_000);
+  } catch (x) {
+    if (!(x instanceof HelperDown)) throw x;
+    return result("needs_human", {
+      site,
+      human: human(
+        "Start the keyrack-next helper in a terminal: keyrack-next serve (and keep Chrome open with the extension paired)",
+        `keyrack-next get ${site}`,
+      ),
+    });
+  }
+  r = r ?? {};
+  if (st === 200 && r.result) return r.result;
+  let res: Obj = result("error", { site, error: String(r.error ?? st) });
+  if (st === 409 || st === 504) {
+    res = result("needs_human", { site, human: human(String(r.error ?? st), `keyrack-next get ${site}`) });
+  }
+  if (st === 409 && r.profiles) res.profiles = r.profiles;
+  res.hints = r.hints ?? [];
+  if (!quiet) { for (const h of res.hints) c.err(`keyrack: ${h}`); }
+  return res;
+}
+
+export async function cmdGet(c: Ctx, pos: string[], f: Flags, m: Multi): Promise<number> {
+  const site = pos[0];
+  if (!site) {
+    throw new UsageError(
+      "get <site> [--env F] [--var V] [--to T] [--new] [--perm p] [--scope k=v] [--label L|--id ID]",
+    );
+  }
+  const asJson = !!f["--json"];
+  const label = str(f, "--label"), kid = str(f, "--id");
+  let P: string[] = [], S: perms.Scope = {};
+  try {
+    P = perms.parsePerms(m["--perm"]);
+    S = perms.parseScope(m["--scope"]);
+    if (label !== null && kid !== null) throw new Error("give --label or --id, not both");
+    if (kid !== null && f["--new"]) throw new Error("--id picks an existing key; it can't be combined with --new");
+    if (label !== null && !labels.shapeOk(label)) {
+      throw new Error(`invalid label ${pyRepr(label)}: letters, digits, . _ - (max 128 chars)`);
+    }
+    if (kid !== null && !labels.ID_REF_RE.test(kid)) {
+      throw new Error(`invalid key id ${pyRepr(kid)}: 4-12 hex characters (keyrack list)`);
+    }
+  } catch (x) {
+    return emit(c, result("error", { site, error: (x as Error).message }), asJson);
+  }
+  let fl: Flow;
+  try {
+    fl = await flowFor(c.home, { cwd: Deno.cwd() });
+  } catch (x) {
+    if (x instanceof ConfigError) {
+      return emit(c, result("error", { site, error: `~/.keyrack/config.json: ${x.message}` }), asJson);
+    }
+    throw x;
+  }
+  try {
+    if (site === "cloudflare" && !["keyrack-token-creator", "keygal-token-creator"].includes(label ?? "")) {
+      const cf = await loadCloudflare();
+      if (cf) {
+        return emit(
+          c,
+          await cf.runGet(fl, {
+            perms: m["--perm"] ?? [],
+            scope: m["--scope"] ?? [],
+            env: str(f, "--env") ?? ".env",
+            varName: str(f, "--var"),
+            isNew: !!f["--new"],
+            to: str(f, "--to"),
+            cwd: Deno.cwd(),
+            label,
+            keyId: kid,
+            format: str(f, "--format"),
+          }),
+          asJson,
+        );
+      }
+    }
+    if (!asJson) {
+      c.err(`keyrack: getting a ${site} key (checks the ledger first, then the browser; log in if Chrome asks)…`);
+    }
+    return emit(
+      c,
+      await requestGet(c, fl, site, {
+        env: str(f, "--env") ?? ".env",
+        var: str(f, "--var"),
+        isNew: !!f["--new"],
+        to: str(f, "--to"),
+        perms: P,
+        scope: S,
+        label,
+        keyId: kid,
+        profile: profile(f),
+        account: str(f, "--account"),
+      }, asJson),
+      asJson,
+    );
+  } finally {
+    closeFlow(fl);
+  }
+}
+
+/** The Cloudflare API module (src/helper/apimint/cloudflare.ts), when present. */
+async function loadCloudflare(): Promise<any | null> {
+  try {
+    return await import("../helper/apimint/cloudflare.ts");
+  } catch {
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------- revoke
+
+export async function cmdRevoke(c: Ctx, pos: string[], f: Flags): Promise<number> {
+  const asJson = !!f["--json"];
+  const ref = pos[0];
+  if (!ref) throw new UsageError("revoke <id|prefix|label> --yes [--json]");
+  const out = (status: string, o: Obj = {}) => {
+    const { entry, action, reason, error, human: h, notes, candidates, ...extra } = o;
+    const res = result(status as any, {
+      action: action ?? "refused",
+      site: entry?.site ?? null,
+      entry,
+      error,
+      human: h ?? null,
+      notes: notes ?? [],
+      candidates: candidates ?? null,
+    });
+    Object.assign(res, { reason: reason ?? null, ...extra });
+    return emit(c, res, asJson);
+  };
+  const entries = await withFlow(c, (fl) => fl.ledger.load());
+  const [e, why, hits] = where.resolve(entries, ref);
+  if (!e) {
+    if (hits.length > 1) {
+      return out("needs_human", {
+        reason: "ambiguous",
+        error: why,
+        candidates: hits.map(labels.candidate),
+        human: human("Say which key to revoke (by its full id)", "keyrack revoke <key_id> --yes"),
+      });
+    }
+    return out("error", { reason: "not_found", error: why });
+  }
+  const name = `${e.label || e.id} on ${e.site}` + (e.account ? ` (${e.account})` : "");
+  if (e.status === "revoked") {
+    return out("ok", { entry: e, action: "revoked", already: true, notes: [`${name} was already revoked`] });
+  }
+  if (!f["--yes"]) {
+    if (asJson) {
+      return out("needs_human", {
+        entry: e,
+        reason: "needs_confirmation",
+        error: "revoking can't be undone; it needs --yes",
+        human: human(
+          `Ask the user whether to revoke ${name} (${e.hint || "no hint"}); ` +
+            "it can't be undone and anything still using it will break",
+          `keyrack revoke ${e.id} --yes --json`,
+        ),
+      });
+    }
+    c.err("keyrack: revoking can't be undone; re-run with --yes");
+    return 1;
+  }
+  if (e.apiMinted === "cloudflare" || e.derivedFrom) {
+    const cf = await loadCloudflare();
+    if (cf) {
+      return await withFlow(
+        c,
+        async (fl) =>
+          emit(c, await new cf.Cloudflare(fl).revoke(e, await Project.at(fl.cfg, { start: Deno.cwd() })), asJson),
+      );
+    }
+  }
+  // The helper never takes "a human is here" from the request: anything beyond --yes (a key Keyrack didn't make,
+  // in use, would break) needs a click in the Keyrack popup, which the helper asks for itself.
+  if (driverOf(f) === "human") c.err("keyrack: if Keyrack asks, approve it in the Keyrack popup (Chrome toolbar)");
+  let st: number, r: any;
+  try {
+    [st, r] = await call(c.home, "POST", "/p4/revoke", { id: e.id, cwd: Deno.cwd(), yes: true }, 300_000);
+  } catch (x) {
+    if (!(x instanceof HelperDown)) throw x;
+    return out("error", {
+      entry: e,
+      reason: "helper_down",
+      error: "the helper isn't running",
+      human: human("Start the helper: keyrack-next serve", `keyrack-next revoke ${e.id} --yes`),
+    });
+  }
+  r = r && typeof r === "object" ? r : {};
+  if (st !== 200) {
+    return out("error", {
+      entry: e,
+      reason: { 504: "no_extension", 409: "engine" }[st as 504 | 409] ?? "site_failed",
+      error: String(r.error ?? st),
+      notes: [...(r.hints ?? []), "nothing was deleted locally"],
+    });
+  }
+  return emit(c, r, asJson);
+}
+
+// ---------------------------------------------------------------- match
+export async function cmdMatch(c: Ctx, pos: string[], f: Flags): Promise<number> {
+  if (!pos[0]) throw new UsageError("match <id>");
+  let st: number, r: any;
+  try {
+    [st, r] = await call(c.home, "POST", "/p4/match", { id: pos[0], cwd: Deno.cwd() }, 200_000);
+  } catch (x) {
+    if (!(x instanceof HelperDown)) throw x;
+    c.err("keyrack-next: the helper isn't running (keyrack-next serve)");
+    return 1;
+  }
+  if (f["--json"]) {
+    c.out(dumps(r ?? {}, { indent: 2 }));
+    return st === 200 ? 0 : 1;
+  }
+  if (st !== 200) {
+    c.err(`keyrack: ${r?.error ?? st}`);
+    return 1;
+  }
+  const d = r.data;
+  c.out(
+    `keyrack: ${d.rows} rows; ${d.matchedBy} (${d.confidence})` + (d.row ? `: ${d.row.display ?? d.row.text}` : ""),
+  );
+  return 0;
+}
+
+// ---------------------------------------------------------------- sync
+export async function cmdSync(c: Ctx, pos: string[], f: Flags): Promise<number> {
+  const asJson = !!f["--json"];
+  let fl: Flow;
+  try {
+    fl = await flowFor(c.home, { cwd: Deno.cwd() });
+  } catch (x) {
+    if (x instanceof ConfigError) {
+      return emit(c, result("error", { error: `~/.keyrack/config.json: ${x.message}` }), asJson);
+    }
+    throw x;
+  }
+  try {
+    let only: string | null = null;
+    if (pos[0]) {
+      const [e, prob, hits] = where.resolve(await fl.ledger.load(), pos[0]);
+      if (!e) {
+        return emit(
+          c,
+          result(hits.length > 1 ? "needs_human" : "error", {
+            error: prob,
+            candidates: hits.length > 1 ? hits.map(labels.candidate) : null,
+          }),
+          asJson,
+        );
+      }
+      only = e.id;
+    }
+    const res = await fl.sync(await Project.at(fl.cfg, { start: Deno.cwd() }), only);
+    if (!asJson && !res.delivered.length && !res.pending.length && !res.notes.length) {
+      c.out("keyrack: nothing pending");
+      return 0;
+    }
+    return emit(c, res, asJson);
+  } finally {
+    closeFlow(fl);
+  }
+}
+
+// ---------------------------------------------------------------- import
+/** The value of VAR in an env file (last assignment wins), or null. In memory only. */
+export async function envValue(path: string, varName: string): Promise<string | null> {
+  fs.allow(dirname(path));
+  const text = await fs.readText(path);
+  const re = new RegExp(`^\\s*(export\\s+)?${varName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}=`);
+  const vals = text.split(/\r\n|\n|\r/).filter((l) => re.test(l)).map((l) =>
+    l.slice(l.indexOf("=") + 1).trim().replace(/^['"]+|['"]+$/g, "")
+  );
+  return vals.length ? vals[vals.length - 1] : null;
+}
+
+export async function cmdImport(c: Ctx, pos: string[], f: Flags, m: Multi): Promise<number> {
+  const site = pos[0], varName = str(f, "--var");
+  if (!site || !varName) {
+    throw new UsageError("import <site> --var VAR [--env .env] [--label L] [--account A] [--perm p] [--scope k=v]");
+  }
+  const envPath = resolve(str(f, "--env") ?? ".env");
+  let v: string | null;
+  try {
+    v = await envValue(envPath, varName);
+  } catch {
+    v = null;
+  }
+  if (v === null) {
+    c.err(`keyrack: ${varName} not found in ${envPath.slice(envPath.lastIndexOf("/") + 1)}`);
+    return 1;
+  }
+  let res: Obj;
+  try {
+    const P = perms.parsePerms(m["--perm"]), S = perms.parseScope(m["--scope"]);
+    const given = !!(m["--perm"]?.length || m["--scope"]?.length);
+    res = await withFlow(c, (fl) =>
+      fl.importKey(site, new Secret(v!), {
+        varName,
+        label: str(f, "--label"),
+        account: str(f, "--account"),
+        prefix: str(f, "--prefix") ?? "",
+        perms: given ? P : null,
+        scope: given ? S : null,
+      }));
+  } catch (x) {
+    if (!(x instanceof InvalidIdent || x instanceof ConfigError || x instanceof perms.PermsError)) throw x;
+    res = result("error", { site, error: (x as Error).message });
+  }
+  v = null;
+  return emit(c, res, false);
+}
+
+// ---------------------------------------------------------------- label
+export async function cmdLabel(c: Ctx, pos: string[], f: Flags): Promise<number> {
+  const asJson = !!f["--json"];
+  const [target, newLabel] = pos;
+  if (!target || !newLabel) throw new UsageError("label <id|prefix> NEW");
+  const out = (code: number, status: string, msg: string, extra: Obj = {}) => {
+    if (asJson) c.out(dumps({ schema: "keyrack.label/1", status, message: msg, ...extra }, { indent: 2 }));
+    else {
+      (code === 0 ? c.out : c.err)(`keyrack: ${msg}`);
+      for (const x of extra.candidates ?? []) c.err(`  ${describeCandidate(x)}`);
+    }
+    return code;
+  };
+  try {
+    labels.check(newLabel);
+  } catch (x) {
+    return out(1, "error", (x as Error).message);
+  }
+  return await withFlow(c, async (fl) => {
+    let ret: number | null = null;
+    let done: Obj | null = null;
+    await fl.ledger.edit((entries) => {
+      const [e, prob, hits] = labels.resolveId(entries, target);
+      if (prob || !e) {
+        ret = out(hits.length > 1 ? 2 : 1, hits.length > 1 ? "ambiguous" : "error", prob ?? "not found", {
+          candidates: hits.length > 1 ? hits.map(labels.candidate) : [],
+        });
+        return;
+      }
+      const old = e.label ?? null;
+      if (old === newLabel) {
+        ret = out(0, "ok", `${e.id} is already named ${old}`, {
+          key_id: e.id,
+          site: e.site ?? null,
+          label: old,
+          previous: old,
+          siteLabel: labels.siteLabel(e),
+        });
+        return;
+      }
+      const other = labels.isLive(e)
+        ? entries.find((x) =>
+          labels.isLive(x) && x.site === e.site && x.label === newLabel && x.id !== e.id &&
+          (x.account == null || e.account == null || x.account === e.account)
+        )
+        : null;
+      if (other) {
+        ret = out(
+          2,
+          "taken",
+          `${newLabel} is already the name of live ${e.site} key ${other.id}; ` +
+            "labels are unique per site and account (rename that one first)",
+          { candidates: [labels.candidate(other)] },
+        );
+        return;
+      }
+      if (old && !("siteLabel" in e)) e.siteLabel = old;
+      e.label = newLabel;
+      e.labelAt = new Date().toISOString().replace(/\.\d{3}Z$/, "+00:00");
+      done = { e, old };
+    });
+    if (ret !== null) return ret;
+    const { e, old } = done!;
+    const siteName = labels.siteLabel(e);
+    const note = "ledger only" + (siteName !== newLabel ? `; on ${e.site} it is still called ${siteName}` : "");
+    return out(0, "ok", `${e.id} renamed ${old || "(no label)"} -> ${newLabel} (${note})`, {
+      key_id: e.id,
+      site: e.site ?? null,
+      label: newLabel,
+      previous: old,
+      siteLabel: siteName,
+    });
+  });
+}
+
+// ---------------------------------------------------------------- perms
+function permsFields(e: Obj): Obj {
+  const k = perms.known(e);
+  return {
+    perms: k ? (e.perms ?? null) : null,
+    scope: k ? (e.scope ?? null) : null,
+    permsSource: e.permsSource ?? null,
+    permsAt: e.permsAt ?? null,
+  };
+}
+
+export async function cmdPerms(c: Ctx, pos: string[], f: Flags, m: Multi): Promise<number> {
+  const asJson = !!f["--json"];
+  const known = str(f, "--known");
+  if (known) {
+    const cf = known === "cloudflare" ? await loadCloudflare() : null;
+    if (!cf) {
+      c.err(`keyrack: no permission list for ${known} (only cloudflare has one)`);
+      return 1;
+    }
+    const k = await withFlow(c, (fl) => new cf.Cloudflare(fl).known());
+    c.out(asJson ? dumps(k, { indent: 2 }) : cf.knownText(k));
+    return 0;
+  }
+  const target = pos[0];
+  if (!target) {
+    c.err("keyrack: give a key id or site (or --known cloudflare)");
+    return 1;
+  }
+  return await withFlow(c, async (fl) => {
+    if (f["--verify"]) {
+      const e = where.resolve(await fl.ledger.load(), target)[0];
+      const cf = await loadCloudflare();
+      if (!e || e.apiMinted !== "cloudflare" || !cf) {
+        c.err("keyrack: --verify needs the id of a key made through the Cloudflare API");
+        return 1;
+      }
+      try {
+        await new cf.Cloudflare(fl).refresh(e);
+      } catch (x: any) {
+        c.err(`keyrack: ${x.message}`);
+        return x.kind === "needs_human" ? 2 : 1;
+      }
+    }
+    const entries = await fl.ledger.load();
+    let hits: Obj[];
+    if (/^[0-9a-f]{4,12}$/.test(target) && entries.some((x) => String(x.id ?? "").startsWith(target))) {
+      hits = entries.filter((x) => String(x.id ?? "").startsWith(target));
+    } else if (pyMatch(SITE_RE, target)) {
+      hits = entries.filter((x) => x.site === target && ["active", "invalid"].includes(x.status));
+    } else hits = [];
+    if (!hits.length) {
+      c.err(`keyrack: no key or site ${pyRepr(target)} in the ledger (keyrack list)`);
+      return 1;
+    }
+    if (hits.length > 1) {
+      const o = {
+        schema: "keyrack.perms/1",
+        status: "ambiguous",
+        target,
+        keys: hits.map((x) => ({
+          key_id: x.id,
+          site: x.site ?? null,
+          hint: x.hint ?? null,
+          label: x.label ?? null,
+          ...permsFields(x),
+        })),
+      };
+      if (asJson) c.out(dumps(o, { indent: 2 }));
+      else {
+        c.err(`keyrack: ${hits.length} keys match ${pyRepr(target)}; say which one (keyrack perms <key_id> ...):`);
+        for (const x of hits) {
+          c.err(
+            `  ${x.id}  ${String(x.site ?? "?").padEnd(10)} ${String(x.hint || "-").padEnd(24)} ${
+              String(x.label || "-").padEnd(28)
+            } [${perms.describe(x)}]`,
+          );
+        }
+      }
+      return 2;
+    }
+    let e = hits[0];
+    const edit = typeof f["--set"] === "string" || m["--add"]?.length || m["--rm"]?.length || m["--scope"]?.length ||
+      m["--unscope"]?.length;
+    if (edit) {
+      try {
+        let [cur, scope] = perms.of(e);
+        scope = { ...scope };
+        let p = typeof f["--set"] === "string" ? perms.parsePerms([f["--set"] as string]) : cur;
+        const add = perms.parsePerms(m["--add"]), rm = new Set(perms.parsePerms(m["--rm"]));
+        p = [...new Set([...p, ...add])].filter((x) => !rm.has(x)).sort();
+        for (const k of m["--unscope"] ?? []) for (const k2 of String(k).split(",")) delete scope[k2.trim()];
+        Object.assign(scope, perms.parseScope(m["--scope"]));
+        const fields: Obj = {};
+        setOn(fields, p, scope, "user", new Date().toISOString().replace(/\.\d{3}Z$/, "+00:00"));
+        e = await fl.ledger.update(e.id, (x) => Object.assign(x, fields));
+      } catch (x) {
+        if (!(x instanceof perms.PermsError)) throw x;
+        c.err(`keyrack: ${x.message}`);
+        return 1;
+      }
+    }
+    const o = {
+      schema: "keyrack.perms/1",
+      status: "ok",
+      key_id: e.id,
+      site: e.site ?? null,
+      hint: e.hint ?? null,
+      ...permsFields(e),
+    };
+    if (asJson) {
+      c.out(dumps(o, { indent: 2 }));
+      return 0;
+    }
+    const [p, scope] = perms.of(e);
+    c.out(`${e.id}  ${e.site}  ${e.hint || ""}` + (edit ? "  (updated)" : ""));
+    if (!perms.known(e)) {
+      c.out(`  perms: unknown (none recorded; set them: keyrack perms ${e.id} --set p1,p2 --scope k=v)`);
+      return 0;
+    }
+    c.out(`  perms: ${p.join(", ") || "(none)"}`);
+    c.out(`  scope: ${Object.entries(scope).map(([k, v]) => `${k}=${v}`).join(", ") || "(none)"}`);
+    c.out(`  recorded by: ${e.permsSource || "?"} ${e.permsAt || ""}`.trimEnd());
+    c.out("  (what was recorded, not checked with the site)");
+    return 0;
+  });
+}
+
+// ---------------------------------------------------------------- stores
+export async function storeStatuses(fl: Flow, names?: string[]): Promise<[any, StoreStatus][]> {
+  const list = names ?? Object.keys(STORES);
+  return await Promise.all(list.map(async (n): Promise<[any, StoreStatus]> => {
+    const cls = STORES[n];
+    try {
+      const opts = fl.cfg.storeOpts(n);
+      if (cls.caps.argv_secret && fl.cfg.allowArgv) opts._allow_argv = true;
+      return [cls, await new cls(opts, { env: Deno.env.toObject(), home: fl.home }).status()];
+    } catch (x) {
+      return [cls, new StoreStatus(false, false, `probe failed (${(x as Error)?.constructor?.name ?? "Error"})`)];
+    }
+  }));
+}
+
+export async function cmdStores(c: Ctx, f: Flags): Promise<number> {
+  let fl: Flow;
+  try {
+    fl = await flowFor(c.home, { cwd: Deno.cwd() });
+  } catch (x) {
+    if (x instanceof ConfigError) {
+      c.err(`keyrack: ~/.keyrack/config.json: ${x.message}`);
+      return 1;
+    }
+    throw x;
+  }
+  try {
+    const cfg = fl.cfg;
+    const dflt: string[] = cfg.data.default || cfg.builtinDefault();
+    const rows = (await storeStatuses(fl)).map(([cls, st]) => {
+      const k = cls.caps;
+      return {
+        store: cls.storeName,
+        title: cls.title,
+        installed: st.installed,
+        ready: st.ready,
+        detail: st.detail,
+        next: st.fix,
+        mode: k.detect_only ? "detect-only" : k.write_only ? "write-only" : "read-write",
+        verified_docs: cls.verifiedDocs,
+        experimental: cls.experimental,
+        enabled: cfg.listed().has(cls.storeName) || dflt.includes(cls.storeName),
+        default: dflt.includes(cls.storeName),
+        recovery: cls.storeName === cfg.recovery(),
+        consumes: cls.consumes,
+      };
+    });
+    if (f["--json"]) {
+      c.out(
+        dumps({ schema: "keyrack.stores/1", recovery: cfg.recovery(), default: dflt, stores: rows }, { indent: 2 }),
+      );
+      return 0;
+    }
+    c.out(`${"STORE".padEnd(12)} ${"INSTALLED".padEnd(9)} ${"READY".padEnd(5)} ${"MODE".padEnd(11)} NEXT`);
+    for (const r of rows) {
+      const tags = (r.default ? " [default]" : "") + (r.recovery ? " [recovery]" : "") +
+        (r.experimental ? " [experimental]" : "");
+      const nxt = r.next || (r.consumes || (r.ready ? r.detail : "")) || "";
+      c.out(
+        `${r.store.padEnd(12)} ${(r.installed ? "yes" : "no").padEnd(9)} ${(r.ready ? "yes" : "no").padEnd(5)} ${
+          r.mode.padEnd(11)
+        } ${nxt}${tags}`,
+      );
+    }
+    return 0;
+  } finally {
+    closeFlow(fl);
+  }
+}
+
+// ---------------------------------------------------------------- where
+async function ledgerRecipes(c: Ctx, entries: Obj[]): Promise<Obj> {
+  const out: Obj = {};
+  for (const s of new Set(entries.map((e) => e.site).filter((s) => typeof s === "string" && pyMatch(SITE_RE, s)))) {
+    const [r] = await resolveRecipe(s, { ...c.places, warn: () => {} });
+    if (r) out[s] = r;
+  }
+  return out;
+}
+
+async function repoRoot(path: string = Deno.cwd()): Promise<string | null> {
+  const r = await projectRoot(path);
+  return (await fs.exists(join(r, ".git"))) ? r : null;
+}
+
+/** Python where_scan_opts: config `where.paths` + --in, `where.exclude`, git history unless --no-git. */
+function whereScanOpts(fl: Flow, f: Flags, m: Multi): { extra: string[]; exclude: string[]; git: boolean } {
+  const w = (fl.cfg.data as Obj).where ?? {};
+  return {
+    extra: [...(w.paths ?? []), ...(m["--in"] ?? [])],
+    exclude: [...(w.exclude ?? [])],
+    git: !f["--no-git"],
+  };
+}
+
+export async function cmdWhere(c: Ctx, pos: string[], f: Flags, m: Multi): Promise<number> {
+  const asJson = !!f["--json"];
+  return await withFlow(c, async (fl) => {
+    const entries = await fl.ledger.load();
+    const doScan = !f["--no-scan"];
+    const so = whereScanOpts(fl, f, m);
+    const target = pos[0] ?? null;
+    const repoGiven = f["--repo"] !== undefined;
+    if (f["--backfill"] && !target && !repoGiven) {
+      const r = await where.backfill(fl as any);
+      c.out(
+        asJson
+          ? dumps({ schema: "keyrack.backfill/1", ...r }, { indent: 2 })
+          : `keyrack: fingerprints added: ${r.done}, not recoverable: ${r.failed}, skipped (revoked): ${r.skipped}` +
+            (r.error ? ` (${r.error})` : ""),
+      );
+      return r.error ? 1 : 0;
+    }
+    if (!target && !repoGiven) {
+      c.err("keyrack: give a key id or label, or --repo [path]");
+      return 1;
+    }
+    const recipes = await ledgerRecipes(c, entries);
+    const arg = str(f, "--repo") ?? (repoGiven ? "." : null);
+    if (!target) {
+      const root = arg !== "." ? resolve(arg!) : ((await repoRoot()) ?? Deno.cwd());
+      fs.allow(root);
+      if (!(await fs.isDir(root))) {
+        c.err(`keyrack: ${arg} isn't a folder`);
+        return 1;
+      }
+      await where.backfill(fl as any, entries.filter((e) => where.LIVE.includes(e.status)));
+      const r = await where.whereRepo(fl as any, root, { recipes, scan: doScan, ...so });
+      c.out(asJson ? dumps(r, { indent: 2 }) : where.textRepo(r).join("\n"));
+      return 0;
+    }
+    const [e0, prob, hits] = where.resolve(entries, target);
+    if (!e0) {
+      if (asJson) {
+        c.out(
+          dumps({
+            schema: where.SCHEMA,
+            status: hits.length ? "ambiguous" : "not_found",
+            error: prob,
+            candidates: hits.map(labels.candidate),
+          }, { indent: 2 }),
+        );
+      } else {
+        c.err(`keyrack: ${prob}`);
+        for (const x of hits) c.err(`  ${describeCandidate(labels.candidate(x))}`);
+      }
+      return hits.length ? 2 : 1;
+    }
+    await where.backfill(fl as any, [e0]);
+    const e = (await fl.ledger.get(e0.id)) ?? e0;
+    const repo = arg ? (arg !== "." ? resolve(arg) : ((await repoRoot()) ?? Deno.cwd())) : null;
+    if (repo) fs.allow(repo);
+    const r: Obj = await where.whereKey(fl as any, e, { repo, recipes, scan: false } as any);
+    if (doScan) {
+      const scanRepo = repo ?? (await repoRoot());
+      if (scanRepo) fs.allow(scanRepo);
+      r.scan = await where.localScan(fl as any, [e], { repo: scanRepo, ...so });
+    }
+    r.pointers = (r.places ?? []).filter((p: Obj) => p.source === "ledger").map((p: Obj) => ({
+      store: p.store,
+      where: p.where ?? null,
+      at: p.at ?? null,
+    }));
+    Object.assign(r, permsFields(e));
+    if (asJson) {
+      c.out(dumps(r, { indent: 2 }));
+      return 0;
+    }
+    const lines = where.textKey(r);
+    lines[0] += `  [${perms.describe(e)}]`;
+    c.out(lines.join("\n"));
+    return 0;
+  });
+}
+
+// ---------------------------------------------------------------- rotate
+function rotator(c: Ctx, fl: Flow, f: Flags, recipes: Obj): Rotator {
+  const driver = driverOf(f);
+  return new Rotator(fl, {
+    recipes,
+    mint: async (old, label) => {
+      let lbl = label;
+      try {
+        if (lbl) labels.check(lbl);
+      } catch {
+        lbl = null;
+      }
+      const [p, s] = perms.known(old) ? perms.of(old) : [[], {}];
+      if (old.apiMinted === "cloudflare") {
+        const cf = await loadCloudflare();
+        if (!cf) return result("error", { site: "cloudflare", error: "Cloudflare API module not available" });
+        const cfo = old.cloudflare ?? {};
+        const sv = cfo.accountId ? [`account=${cfo.accountId}`] : [];
+        if (cfo.zoneId) sv.push(`zone=${cfo.zoneId}`);
+        for (const k of ["bucket", "jurisdiction"]) if (old.scope?.[k]) sv.push(`${k}=${old.scope[k]}`);
+        for (const x of cfo.ip ?? []) sv.push(`ip=${x}`);
+        return await cf.runGet(fl, {
+          perms: [...p],
+          scope: sv,
+          env: null,
+          varName: old.var,
+          isNew: true,
+          to: fl.cfg.recovery(),
+          label: lbl,
+        });
+      }
+      return await requestGet(c, fl, old.site, {
+        env: join(Deno.cwd(), ".env"),
+        var: old.var ?? null,
+        isNew: true,
+        to: fl.cfg.recovery(),
+        perms: p,
+        scope: s,
+        label: lbl,
+        profile: profile(f) ?? old.profile ?? null,
+      }, true);
+    },
+    check: async (e) => {
+      if (e.apiMinted === "cloudflare") {
+        const cf = await loadCloudflare();
+        return cf ? (await new cf.Cloudflare(fl).checkEntry(e))[0] : null;
+      }
+      const recipe = recipes[e.site] ?? (await resolveRecipe(e.site, { ...c.places, warn: () => {} }))[0];
+      if (!recipe?.check) return null;
+      const s = await fl.readKey(e.id);
+      return s ? await checkKey(recipe, s.revealStr()) : null;
+    },
+    revoke: async (e) => {
+      if (e.apiMinted === "cloudflare") {
+        const cf = await loadCloudflare();
+        if (cf) return await new cf.Cloudflare(fl).revoke(e, await Project.at(fl.cfg, { start: Deno.cwd() }));
+      }
+      try {
+        const [st, r] = await call(c.home, "POST", "/p4/revoke", {
+          id: e.id,
+          cwd: Deno.cwd(),
+          yes: true,
+          driver,
+          finish: true,
+          approve: false,
+        }, 300_000);
+        if (st === 200 && r && ["ok", "partial"].includes(r.status)) return r;
+        return result(r?.status === "needs_human" ? "needs_human" : "error", {
+          site: e.site,
+          entry: e,
+          error: String(r?.error ?? st),
+          human: r?.human ?? null,
+        });
+      } catch (x) {
+        if (!(x instanceof HelperDown)) throw x;
+        return result("error", { site: e.site, entry: e, error: "the helper isn't running (keyrack-next serve)" });
+      }
+    },
+    lastUsed: async (e) => {
+      if (e.apiMinted === "cloudflare" && e.cloudflare?.tokenId) {
+        const cf = await loadCloudflare();
+        if (!cf) return null;
+        try {
+          // rotation_last_used: no last_used_on from Cloudflare means "checked: never used" (0)
+          const t = await (await new cf.Cloudflare(fl).creator()).call(
+            "GET",
+            `/user/tokens/${e.cloudflare.tokenId}`,
+            null,
+            { ok404: true },
+          );
+          if (!t || typeof t !== "object") return null;
+          const lu = Date.parse(String(t.last_used_on ?? ""));
+          return Number.isFinite(lu) ? lu : 0;
+        } catch {
+          return null;
+        }
+      }
+      // Phase 4: the site's own last-used column, recorded by `discover` (G4). Python: Cloudflare only.
+      const lu = e.row?.lastUsed;
+      if (!lu) return null;
+      const at = typeof lu === "string" ? lu : lu.at;
+      if (at === null) return 0;
+      const t = Date.parse(at);
+      return Number.isFinite(t) ? t : null;
+    },
+  });
+}
+
+export function emitRotate(c: Ctx, res: Obj, asJson: boolean): number {
+  if (asJson) {
+    c.out(dumps(res, { indent: 2 }));
+    return res.exit;
+  }
+  if (res.action === "finish") {
+    if (!res.keys.length) c.out("keyrack: no keys are retiring");
+    for (const k of res.keys) {
+      c.out(
+        `keyrack: ${k.key_id} (${k.label || k.site}): ${k.result}` + (k.why ? `: ${k.why}` : "") +
+          (k.usage ? ` [last use: ${k.usage}]` : ""),
+      );
+      if (k.stale) c.out(`keyrack:   stale copies of the old key to delete: ${Rotator.describeLeft(k.stale)}`);
+    }
+    return res.exit;
+  }
+  const heads: Obj = {
+    "dry-run": "would rotate",
+    rotated: "rotated",
+    aborted: "rotation aborted",
+    "nothing-to-resume": "nothing to resume",
+  };
+  c.out(
+    `keyrack: ${heads[res.action] ?? res.action} ${res.key_id} (${res.label || res.site})` +
+      (res.new_key_id ? ` -> new key ${res.new_key_id} (${res.new_hint})` : ""),
+  );
+  const p = res.plan ?? {};
+  for (const t of p.write ?? []) {
+    c.out(
+      `keyrack:   ${res.action === "dry-run" ? "write" : "target"}: ${t.where || t.store} ${t.name} [${t.certainty}]`,
+    );
+  }
+  for (const t of p.unconfirmed ?? []) {
+    c.out(
+      `keyrack:   unconfirmed (left alone; --include-unconfirmed): ${t.where || t.store} ${t.name} [${t.certainty}]`,
+    );
+  }
+  for (const t of p.unwritable ?? []) c.out(`keyrack:   can't write: ${t.where || t.store} ${t.name} (${t.why})`);
+  for (const m of p.manual ?? []) c.out(`keyrack:   update by hand: ${m.path}:${m.line}` + (m.var ? ` ${m.var}` : ""));
+  for (const x of res.notReady ?? []) {
+    c.err(
+      `keyrack:   not ready: ${x.store}` + (x.name ? ` ${x.name}` : "") + (x.detail ? ` (${x.detail})` : "") +
+        (x.fix ? ` -> ${x.fix}` : ""),
+    );
+  }
+  for (const x of res.candidates ?? []) c.err(`keyrack:   ${describeCandidate(x)}`);
+  for (const d of res.written ?? []) c.out(`keyrack:   ✓ ${d.to || d.store}`);
+  for (const x of res.failed ?? []) c.err(`keyrack:   ✗ ${x.store} ${x.name}: ${x.error}`);
+  for (const x of res.after ?? []) {
+    c.out(
+      `keyrack:   then (${x.kind}): ` + (x.command || x.note || "") + (x.redeployed ? " [done]" : "") +
+        (x.redeploy_error ? ` [redeploy failed: ${x.redeploy_error}]` : ""),
+    );
+  }
+  for (const n of res.notes ?? []) c.out(`keyrack: ${n}`);
+  if (res.error) c.err(`keyrack: failed: ${res.error}`);
+  const h = res.human;
+  if (h) c.err(`keyrack: needs a human: ${h.action}` + (h.then ? `\nkeyrack: then: ${h.then}` : ""));
+  return res.exit;
+}
+
+const rank = (code: number) => ({ 0: 0, 2: 1, 3: 2, 1: 3 } as Record<number, number>)[code] ?? 3;
+
+export async function cmdRotate(c: Ctx, pos: string[], f: Flags, m: Multi): Promise<number> {
+  const asJson = !!f["--json"];
+  let fl: Flow, grace: number | null = null;
+  try {
+    fl = await flowFor(c.home, { cwd: Deno.cwd() });
+    if (typeof f["--grace"] === "string") grace = parseDuration(f["--grace"]);
+  } catch (x) {
+    if (x instanceof ConfigError || x instanceof Error) {
+      c.err(`keyrack: ${(x as Error).message}`);
+      return 1;
+    }
+    throw x;
+  }
+  try {
+    const entries = await fl.ledger.load();
+    const rt = rotator(c, fl, f, await ledgerRecipes(c, entries));
+    let only: string | null = null;
+    const target = pos[0] ?? null;
+    if ((f["--finish"] || f["--resume"]) && target) {
+      const pool = entries.filter((x) =>
+        f["--finish"] ? x.status === "retiring" : ["minting", "writing"].includes(x.rotation?.state)
+      );
+      let [e, prob, hits] = where.resolve(pool, target);
+      if (!e && hits.length <= 1) e = { id: "-" };
+      if (!e) {
+        return emitRotate(
+          c,
+          rt.result("needs_human", {
+            action: "none",
+            reason: "ambiguous",
+            error: prob,
+            candidates: hits.map(labels.candidate),
+          }),
+          asJson,
+        );
+      }
+      only = e.id;
+    }
+    if (f["--finish"]) return emitRotate(c, await rt.finish(only), asJson);
+    if (f["--resume"]) {
+      const rows = entries.filter((e) =>
+        ["minting", "writing"].includes(e.rotation?.state) && (!only || e.id === only)
+      );
+      if (!rows.length) {
+        return emitRotate(
+          c,
+          rt.result("ok", { action: "nothing-to-resume", notes: ["no rotation to resume"] }),
+          asJson,
+        );
+      }
+      let worst = 0;
+      for (const e of rows) {
+        const code = emitRotate(c, await rt.resume(e, { cwd: Deno.cwd(), redeploy: !!f["--redeploy"] }), asJson);
+        worst = Math.max(worst, code);
+      }
+      return worst;
+    }
+    let olds: Obj[];
+    if (typeof f["--expiring"] === "string") {
+      let within: number;
+      try {
+        within = parseDuration(f["--expiring"]);
+      } catch (x) {
+        c.err(`keyrack: ${(x as Error).message}`);
+        return 1;
+      }
+      const { expiring } = await import("../helper/rotate.ts");
+      olds = expiring(entries, within);
+      if (!olds.length) {
+        if (asJson) c.out(JSON.stringify({ schema: "keyrack.rotate/1", action: "expiring", status: "ok", keys: [] }));
+        else c.out(`keyrack: no active key expires within ${f["--expiring"]}`);
+        return 0;
+      }
+    } else {
+      if (!target) {
+        c.err("keyrack: give a key id or label, --expiring 14d, --finish or --resume");
+        return 1;
+      }
+      const [e, prob, hits] = where.resolve(entries, target);
+      if (!e) {
+        c.err(`keyrack: ${prob}`);
+        return hits.length ? 2 : 1;
+      }
+      olds = [e];
+    }
+    const repoArg = str(f, "--repo");
+    const repo = repoArg ? resolve(repoArg) : await repoRoot();
+    if (repo) fs.allow(repo);
+    let worst = 0;
+    for (let old of olds) {
+      // §3.1: may it start? (agents need a popup approval for keys Keyrack didn't make)
+      // the driver is never taken on trust: keys Keyrack didn't make always need the popup (as an agent would)
+      let gate = rotateGate(old, { driver: "agent", yes: true, replaceOnly: !!f["--replace-only"] });
+      // decision 2: --grace 0 from an agent needs a click in the popup too (the old key dies at finish right away)
+      if (!gate && grace === 0 && !f["--dry-run"]) {
+        gate = { allow: false, status: "needs_human", reason: "needs_approval", need: "approval", message: "grace 0" };
+      }
+      if (gate && gate.need === "approval") {
+        let approved = false;
+        try {
+          const [st, r] = await call(c.home, "POST", "/p4/approve", { id: old.id, action: "rotate" }, 200_000);
+          approved = st === 200 && r?.approved === true;
+        } catch { /* helper down: not approved */ }
+        if (!approved) {
+          worst = rank(worst) >= rank(2) ? worst : 2;
+          emitRotate(
+            c,
+            rt.result("needs_human", {
+              old,
+              action: "refused",
+              reason: gate.reason,
+              key: keyFlags(old),
+              human: human(gate.message + ": approve it in the Keyrack popup", `keyrack-next rotate ${old.id}`),
+            }),
+            asJson,
+          );
+          continue;
+        }
+      } else if (gate) {
+        const code = emitRotate(
+          c,
+          rt.result("needs_human", {
+            old,
+            action: "refused",
+            reason: gate.reason,
+            key: keyFlags(old),
+            human: human(gate.message),
+          }),
+          asJson,
+        );
+        worst = rank(code) > rank(worst) ? code : worst;
+        continue;
+      }
+      await where.backfill(fl as any, [old]);
+      old = (await fl.ledger.get(old.id)) ?? old;
+      let hits: Obj[] = [];
+      if (!f["--no-scan"]) {
+        hits = (await where.localScan(fl as any, [old], { repo, ...whereScanOpts(fl, f, m) })).hits as any;
+      }
+      const res = await rt.rotate(old, {
+        grace,
+        includeUnconfirmed: !!f["--include-unconfirmed"],
+        dryRun: !!f["--dry-run"],
+        repo,
+        scanHits: hits,
+        redeploy: !!f["--redeploy"],
+      });
+      const code = emitRotate(c, res, asJson);
+      worst = rank(code) > rank(worst) ? code : worst;
+    }
+    return worst;
+  } finally {
+    closeFlow(fl);
+  }
+}
+
+// ---------------------------------------------------------------- ledger (SQLite <-> JSON)
+export async function cmdLedger(c: Ctx, pos: string[], f: Flags): Promise<number> {
+  const sub = pos[0] ?? "status";
+  const show = (o: unknown) => c.out(f["--json"] ? dumps(o, { indent: 2 }) : dumps(o, { indent: 2 }));
+  if (sub === "status") show({ schema: "keyrack.ledger/1", ...(await ledgerStatus(c.home)) });
+  else if (sub === "export") show({ schema: "keyrack.ledger/1", action: "export", ...(await exportJson(c.home)) });
+  else if (sub === "import") {
+    show({ schema: "keyrack.ledger/1", action: "import", ...((await importJson(c.home)) ?? { imported: 0, kept: 0 }) });
+  } else throw new UsageError("ledger status | export | import");
+  return 0;
+}
+
+export const _unused = { StoreError };

@@ -111,8 +111,110 @@ export const PHASE2_HELPER: Profile = {
   ],
 };
 
+/** Every store's auth variables (src/core/stores_table.json): a child CLI may get them, never anything else. */
+export const STORE_AUTH_ENV: readonly string[] = [
+  "AWS_ACCESS_KEY_ID",
+  "AWS_CONFIG_FILE",
+  "AWS_DEFAULT_REGION",
+  "AWS_PROFILE",
+  "AWS_REGION",
+  "AWS_SECRET_ACCESS_KEY",
+  "AWS_SESSION_TOKEN",
+  "AWS_SHARED_CREDENTIALS_FILE",
+  "AZURE_CONFIG_DIR",
+  "BAO_ADDR",
+  "BAO_TOKEN",
+  "BITWARDENCLI_APPDATA_DIR",
+  "BW_SESSION",
+  "CLOUDFLARE_ACCOUNT_ID",
+  "CLOUDFLARE_API_TOKEN",
+  "CLOUDSDK_ACTIVE_CONFIG_NAME",
+  "CLOUDSDK_CONFIG",
+  "CLOUDSDK_CORE_PROJECT",
+  "DBUS_SESSION_BUS_ADDRESS",
+  "DISPLAY",
+  "DOPPLER_CONFIG_DIR",
+  "DOPPLER_TOKEN",
+  "FIREBASE_TOKEN",
+  "FLY_ACCESS_TOKEN",
+  "FLY_API_TOKEN",
+  "GH_CONFIG_DIR",
+  "GH_HOST",
+  "GH_TOKEN",
+  "GNUPGHOME",
+  "GOOGLE_APPLICATION_CREDENTIALS",
+  "GPG_AGENT_INFO",
+  "INFISICAL_TOKEN",
+  "INFISICAL_UNIVERSAL_AUTH_ACCESS_TOKEN",
+  "LATCHKEY_DIRECTORY",
+  "LATCHKEY_ENCRYPTION_KEY",
+  "NETLIFY_AUTH_TOKEN",
+  "NETLIFY_SITE_ID",
+  "NODE_EXTRA_CA_CERTS",
+  "OP_ACCOUNT",
+  "OP_BIOMETRIC_UNLOCK_ENABLED",
+  "OP_CONFIG_DIR",
+  "OP_SERVICE_ACCOUNT_TOKEN",
+  "PASSWORD_STORE_DIR",
+  "PASSWORD_STORE_GPG_OPTS",
+  "RAILWAY_API_TOKEN",
+  "RAILWAY_TOKEN",
+  "RENDER_API_KEY",
+  "SUPABASE_ACCESS_TOKEN",
+  "VAULT_ADDR",
+  "VAULT_NAMESPACE",
+  "VAULT_TOKEN",
+  "VERCEL_ORG_ID",
+  "VERCEL_PROJECT_ID",
+  "VERCEL_TOKEN",
+  "XDG_CONFIG_HOME",
+  "XDG_RUNTIME_DIR",
+];
+/** REST stores (Infisical cloud, Render, a local dev Vault/OpenBao); self-hosted addresses need a local build. */
+export const STORE_REST_HOSTS = ["app.infisical.com", "api.render.com", "127.0.0.1:8200"];
+const ENV4 = `${ENV},${STORE_AUTH_ENV.join(",")}`;
+const NET4 = [HELPER_NEXT, FEED_HOST, ...CHECK_HOSTS, ...API_MINT_HOSTS, ...STORE_REST_HOSTS]
+  .filter((h, i, a) => a.indexOf(h) === i);
+
+/** Phase 4 CLI (`keyrack-next`): as in the Python build, the stores, the ledger (SQLite + ledger.json) and the
+ * local scan run in this process; only browser jobs go to the helper. Exception to plan §0 until Phase 6 splits the
+ * binaries again: write is unscoped (Deno can't bake ~/.keyrack), and every write goes through src/core/fs.ts. */
+export const PHASE4_CLI: Profile = {
+  name: "phase4-cli",
+  why: "read and write ~/.keyrack (ledger, keyrack.db) and your project's .env files, only through Keyrack's " +
+    "folder guard; network: the keyrack-next helper, the recipes' check endpoints, Cloudflare's API and the REST " +
+    "stores; run only the store CLIs and git",
+  flags: [
+    "--no-prompt",
+    "--allow-read",
+    "--allow-write",
+    `--allow-net=${NET4.join(",")}`,
+    `--allow-run=${STORE_CLIS.join(",")}`,
+    ENV4,
+  ],
+};
+
+/** Phase 4 helper (`keyrack-next-helper serve`, started in $HOME): mints through the extension and delivers to the
+ * stores (incl. a project's .env), so the same write/run/net set as the CLI plus its own port. */
+export const PHASE4_HELPER: Profile = {
+  name: "phase4-helper",
+  why: `serve ${HELPER_NEXT}; read and write ~/.keyrack and projects' .env files only through Keyrack's folder ` +
+    "guard; network: the signed feed, the recipes' check endpoints, Cloudflare's API, the REST stores; run only " +
+    "the store CLIs and git",
+  flags: [
+    "--no-prompt",
+    "--allow-read",
+    "--allow-write",
+    `--allow-net=${NET4.join(",")}`,
+    `--allow-run=${STORE_CLIS.join(",")}`,
+    ENV4,
+  ],
+};
+
 export const PROFILES: Record<string, Profile> = {
   phase1: PHASE1,
   "phase2-cli": PHASE2_CLI,
   "phase2-helper": PHASE2_HELPER,
+  "phase4-cli": PHASE4_CLI,
+  "phase4-helper": PHASE4_HELPER,
 };
