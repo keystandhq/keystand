@@ -1,0 +1,61 @@
+{
+  "format": 1,
+  "site": "mistral",
+  "about": "Key pattern catalog for one provider (docs/research/key-masks.md §7). Regexes are full-matched. No key values: selfTest entries are specs expanded into obviously fake values at test time.",
+  "keyTypes": [
+    {
+      "id": "mistral.api",
+      "site": "mistral",
+      "displayName": "Mistral API key",
+      "secret": true,
+      "regex": "[A-Za-z0-9]{32}",
+      "prefixes": [],
+      "length": {
+        "min": 32,
+        "max": 32
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [],
+      "needsContext": "no prefix: identify only from the env var name / file context; never from the value alone",
+      "envVars": [
+        "MISTRAL_API_KEY"
+      ],
+      "brief": "briefs/mistral.json",
+      "recipe": "recipes/mistral.json",
+      "display": {
+        "shape": "HEAD_TAIL",
+        "head": 4,
+        "tail": 4,
+        "maskChar": "...",
+        "example": "xxxx...xxxx",
+        "api": "hidden_key",
+        "confidence": "docs"
+      },
+      "shownOnce": true,
+      "listApi": {
+        "endpoint": "GET /v1/admin/api-keys (admin key)",
+        "fields": [
+          "key_id",
+          "name",
+          "hidden_key",
+          "created_at",
+          "expiration_date",
+          "last_used",
+          "workspace_id"
+        ]
+      },
+      "regexFrom": "provider docs",
+      "confidence": "unverified",
+      "sources": [
+        "https://docs.mistral.ai/api/endpoint/beta/admin/api-keys"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 32
+          }
+        ]
+      }
+    }
+  ]
+}

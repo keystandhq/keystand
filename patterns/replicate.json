@@ -1,0 +1,46 @@
+{
+  "format": 1,
+  "site": "replicate",
+  "about": "Key pattern catalog for one provider (docs/research/key-masks.md §7). Regexes are full-matched. No key values: selfTest entries are specs expanded into obviously fake values at test time.",
+  "keyTypes": [
+    {
+      "id": "replicate.api",
+      "site": "replicate",
+      "displayName": "Replicate API token",
+      "secret": true,
+      "regex": "r8_[A-Za-z0-9]{37}",
+      "prefixes": [
+        "r8_"
+      ],
+      "length": {
+        "min": 40,
+        "max": 40
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [],
+      "envVars": [
+        "REPLICATE_API_TOKEN"
+      ],
+      "brief": "briefs/replicate.json",
+      "recipe": "recipes/replicate.json",
+      "display": {
+        "shape": "FULL_VALUE",
+        "confidence": "unverified"
+      },
+      "shownOnce": null,
+      "listApi": null,
+      "regexFrom": "provider docs",
+      "confidence": "docs",
+      "sources": [
+        "https://replicate.com/docs/topics/security/api-tokens"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 40
+          }
+        ]
+      }
+    }
+  ]
+}

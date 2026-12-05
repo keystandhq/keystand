@@ -1,0 +1,44 @@
+{
+  "format": 1,
+  "site": "assemblyai",
+  "about": "Key pattern catalog for one provider (docs/research/key-masks.md §7). Regexes are full-matched. No key values: selfTest entries are specs expanded into obviously fake values at test time.",
+  "keyTypes": [
+    {
+      "id": "assemblyai.api",
+      "site": "assemblyai",
+      "displayName": "AssemblyAI API key",
+      "secret": true,
+      "regex": "[a-z0-9]{32}",
+      "prefixes": [],
+      "length": {
+        "min": 32,
+        "max": 32
+      },
+      "alphabet": "lower36",
+      "prefixCollisions": [],
+      "needsContext": "no prefix: env var only",
+      "envVars": [
+        "ASSEMBLYAI_API_KEY"
+      ],
+      "brief": "briefs/assemblyai.json",
+      "recipe": null,
+      "display": {
+        "shape": "FULL_VALUE",
+        "note": "sources conflict: partially hidden with reveal",
+        "confidence": "unverified"
+      },
+      "shownOnce": false,
+      "listApi": null,
+      "regexFrom": "provider docs",
+      "confidence": "unverified",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 32
+          }
+        ]
+      }
+    }
+  ]
+}

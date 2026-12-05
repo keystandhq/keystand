@@ -1,0 +1,142 @@
+{
+  "format": 1,
+  "site": "supabase",
+  "about": "Key pattern catalog for one provider (docs/research/key-masks.md §7). Regexes are full-matched. No key values: selfTest entries are specs expanded into obviously fake values at test time.",
+  "keyTypes": [
+    {
+      "id": "supabase.secret",
+      "site": "supabase",
+      "displayName": "Supabase secret key",
+      "secret": true,
+      "regex": "sb_secret_[A-Za-z0-9_-]{30,}",
+      "prefixes": [
+        "sb_secret_"
+      ],
+      "length": {
+        "min": 40,
+        "max": 80
+      },
+      "alphabet": "base64url",
+      "entropyNotes": "22 random + 8 checksum chars (self-hosting doc)",
+      "prefixCollisions": [],
+      "envVars": [
+        "SUPABASE_SECRET_KEY",
+        "SUPABASE_SERVICE_ROLE_KEY"
+      ],
+      "brief": "briefs/supabase.json",
+      "recipe": null,
+      "display": {
+        "shape": "PREFIX_HEAD",
+        "head": 5,
+        "maskChar": "•",
+        "example": "sb_secret_Fk7Qz••••••••",
+        "confidence": "unverified"
+      },
+      "shownOnce": false,
+      "listApi": {
+        "endpoint": "GET /v1/projects/{ref}/api-keys",
+        "fields": [
+          "id",
+          "type",
+          "prefix",
+          "name",
+          "hash",
+          "inserted_at",
+          "updated_at"
+        ]
+      },
+      "regexFrom": "provider docs",
+      "confidence": "unverified",
+      "sources": [
+        "https://supabase.com/docs/guides/api/api-keys"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 41
+          }
+        ]
+      }
+    },
+    {
+      "id": "supabase.publishable",
+      "site": "supabase",
+      "displayName": "Supabase publishable key",
+      "secret": false,
+      "regex": "sb_publishable_[A-Za-z0-9_-]{30,}",
+      "prefixes": [
+        "sb_publishable_"
+      ],
+      "length": {
+        "min": 45,
+        "max": 90
+      },
+      "alphabet": "base64url",
+      "prefixCollisions": [],
+      "envVars": [
+        "SUPABASE_PUBLISHABLE_KEY",
+        "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"
+      ],
+      "brief": "briefs/supabase.json",
+      "recipe": null,
+      "display": {
+        "shape": "FULL_VALUE",
+        "confidence": "docs"
+      },
+      "shownOnce": null,
+      "listApi": null,
+      "regexFrom": "provider docs",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 46
+          }
+        ]
+      }
+    },
+    {
+      "id": "supabase.legacy.jwt",
+      "site": "supabase",
+      "displayName": "Supabase legacy anon/service_role JWT",
+      "secret": true,
+      "regex": "eyJ[A-Za-z0-9_-]+\\.eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+",
+      "prefixes": [
+        "eyJ"
+      ],
+      "length": {
+        "min": 100,
+        "max": 400
+      },
+      "alphabet": "base64url",
+      "structural": ".",
+      "prefixCollisions": [],
+      "needsContext": "any JWT starts eyJ; decode the payload (iss=supabase, role) locally to classify; anon is public",
+      "envVars": [
+        "SUPABASE_ANON_KEY",
+        "SUPABASE_SERVICE_ROLE_KEY"
+      ],
+      "brief": "briefs/supabase.json",
+      "recipe": null,
+      "display": {
+        "shape": "FULL_VALUE",
+        "confidence": "docs"
+      },
+      "shownOnce": null,
+      "listApi": null,
+      "regexFrom": "provider docs",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 113,
+            "head": "",
+            "fill": "fake0fake0fake0fake0fake0fake0.eyJfake0fake0fake0fake0fake0fake0fake0fake0fake0.fake0fake0fake0fake0fake0fake0"
+          }
+        ]
+      }
+    }
+  ]
+}

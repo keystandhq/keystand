@@ -1,0 +1,62 @@
+{
+  "format": 1,
+  "site": "huggingface",
+  "about": "Key pattern catalog for one provider (docs/research/key-masks.md §7). Regexes are full-matched. No key values: selfTest entries are specs expanded into obviously fake values at test time.",
+  "attribution": {
+    "gitleaks": "Copyright (c) 2019 Zachary Rice, MIT License, https://github.com/gitleaks/gitleaks/blob/master/config/gitleaks.toml"
+  },
+  "keyTypes": [
+    {
+      "id": "huggingface.user",
+      "site": "huggingface",
+      "displayName": "Hugging Face user access token",
+      "secret": true,
+      "regex": "hf_[A-Za-z]{34}",
+      "prefixes": [
+        "hf_"
+      ],
+      "length": {
+        "min": 37,
+        "max": 37
+      },
+      "alphabet": "alpha",
+      "prefixCollisions": [],
+      "envVars": [
+        "HF_TOKEN",
+        "HUGGING_FACE_HUB_TOKEN",
+        "HUGGINGFACEHUB_API_TOKEN",
+        "HUGGINGFACE_API_KEY"
+      ],
+      "brief": "briefs/huggingface.json",
+      "recipe": "recipes/huggingface.json",
+      "display": {
+        "shape": "HEAD_TAIL",
+        "maskChar": "…",
+        "note": "first and last few chars; counts unverified",
+        "confidence": "docs"
+      },
+      "shownOnce": true,
+      "listApi": {
+        "endpoint": "GET /api/whoami-v2 (introspect: the token's own displayName)",
+        "fields": [
+          "auth.accessToken.displayName",
+          "role"
+        ],
+        "confidence": "unverified"
+      },
+      "regexFrom": "gitleaks (MIT) rule",
+      "confidence": "docs",
+      "sources": [
+        "https://discuss.huggingface.co/t/cant-view-or-copy-access-token/149346"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 37,
+            "fill": "fakeFAKE"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+{
+  "format": 1,
+  "site": "deepgram",
+  "about": "Key pattern catalog for one provider (docs/research/key-masks.md §7). Regexes are full-matched. No key values: selfTest entries are specs expanded into obviously fake values at test time.",
+  "keyTypes": [
+    {
+      "id": "deepgram.api",
+      "site": "deepgram",
+      "displayName": "Deepgram API key",
+      "secret": true,
+      "regex": "[a-z0-9]{40}",
+      "prefixes": [],
+      "length": {
+        "min": 40,
+        "max": 40
+      },
+      "alphabet": "lower36",
+      "prefixCollisions": [],
+      "needsContext": "no prefix: env var only",
+      "envVars": [
+        "DEEPGRAM_API_KEY"
+      ],
+      "brief": "briefs/deepgram.json",
+      "recipe": "recipes/deepgram.json",
+      "display": {
+        "shape": "NAME_ONLY",
+        "confidence": "unverified"
+      },
+      "shownOnce": true,
+      "listApi": {
+        "endpoint": "GET /v1/projects/{id}/keys",
+        "fields": [
+          "api_key_id",
+          "comment",
+          "scopes",
+          "created"
+        ]
+      },
+      "regexFrom": "provider docs",
+      "confidence": "unverified",
+      "sources": [
+        "https://developers.deepgram.com/reference/manage/keys/list"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 40
+          }
+        ]
+      }
+    }
+  ]
+}

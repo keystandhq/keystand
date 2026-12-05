@@ -1,0 +1,47 @@
+{
+  "format": 1,
+  "site": "cohere",
+  "about": "Key pattern catalog for one provider (docs/research/key-masks.md §7). Regexes are full-matched. No key values: selfTest entries are specs expanded into obviously fake values at test time.",
+  "attribution": {
+    "gitleaks": "Copyright (c) 2019 Zachary Rice, MIT License, https://github.com/gitleaks/gitleaks/blob/master/config/gitleaks.toml"
+  },
+  "keyTypes": [
+    {
+      "id": "cohere.api",
+      "site": "cohere",
+      "displayName": "Cohere API key",
+      "secret": true,
+      "regex": "[A-Za-z0-9]{40}",
+      "prefixes": [],
+      "length": {
+        "min": 40,
+        "max": 40
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [],
+      "needsContext": "no prefix: env var / context only",
+      "envVars": [
+        "CO_API_KEY",
+        "COHERE_API_KEY"
+      ],
+      "brief": "briefs/cohere.json",
+      "recipe": "recipes/cohere.json",
+      "display": {
+        "shape": "UNKNOWN",
+        "confidence": "unverified"
+      },
+      "shownOnce": null,
+      "listApi": null,
+      "regexFrom": "gitleaks (MIT) rule (context-anchored there)",
+      "confidence": "unverified",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 40
+          }
+        ]
+      }
+    }
+  ]
+}

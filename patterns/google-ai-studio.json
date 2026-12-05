@@ -1,0 +1,102 @@
+{
+  "format": 1,
+  "site": "google-ai-studio",
+  "about": "Key pattern catalog for one provider (docs/research/key-masks.md §7). Regexes are full-matched. No key values: selfTest entries are specs expanded into obviously fake values at test time.",
+  "attribution": {
+    "gitleaks": "Copyright (c) 2019 Zachary Rice, MIT License, https://github.com/gitleaks/gitleaks/blob/master/config/gitleaks.toml"
+  },
+  "keyTypes": [
+    {
+      "id": "google.apikey",
+      "site": "google-ai-studio",
+      "displayName": "Google API key (AI Studio / Gemini, standard)",
+      "secret": true,
+      "regex": "AIza[0-9A-Za-z_-]{35}",
+      "prefixes": [
+        "AIza"
+      ],
+      "length": {
+        "min": 39,
+        "max": 39
+      },
+      "alphabet": "base64url",
+      "prefixCollisions": [
+        "AIza is every Google Cloud API key (Maps, Firebase web config): the site may be any Google project, and Firebase web keys are public"
+      ],
+      "envVars": [
+        "GEMINI_API_KEY",
+        "GOOGLE_API_KEY"
+      ],
+      "brief": "briefs/google-ai-studio.json",
+      "recipe": null,
+      "display": {
+        "shape": "FULL_VALUE",
+        "note": "Cloud console 'Show key'; AI Studio has a copy button",
+        "confidence": "unverified"
+      },
+      "shownOnce": false,
+      "listApi": {
+        "endpoint": "apikeys.googleapis.com keys.list / getKeyString",
+        "fields": [
+          "uid",
+          "displayName",
+          "restrictions"
+        ],
+        "confidence": "unverified"
+      },
+      "regexFrom": "gitleaks (MIT) rule",
+      "confidence": "docs",
+      "sources": [
+        "https://aistudio.google.com/docs/api-key.md.txt"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 39
+          }
+        ]
+      }
+    },
+    {
+      "id": "google.authkey",
+      "site": "google-ai-studio",
+      "displayName": "Google AI Studio auth key (AQ.)",
+      "secret": true,
+      "regex": "AQ\\.[A-Za-z0-9_-]{20,}",
+      "prefixes": [
+        "AQ."
+      ],
+      "length": {
+        "min": 24,
+        "max": 300
+      },
+      "alphabet": "base64url",
+      "prefixCollisions": [],
+      "envVars": [
+        "GEMINI_API_KEY",
+        "GOOGLE_API_KEY"
+      ],
+      "brief": "briefs/google-ai-studio.json",
+      "recipe": null,
+      "display": {
+        "shape": "UNKNOWN",
+        "confidence": "unverified"
+      },
+      "shownOnce": null,
+      "listApi": null,
+      "regexFrom": "provider docs",
+      "confidence": "unverified",
+      "sources": [
+        "https://dev.to/rapls/i-created-a-gemini-api-key-and-got-aq-instead-of-aiza-3dp3"
+      ],
+      "notes": "new AI Studio keys bound to a service account; length/alphabet undocumented",
+      "selfTest": {
+        "matches": [
+          {
+            "len": 60
+          }
+        ]
+      }
+    }
+  ]
+}

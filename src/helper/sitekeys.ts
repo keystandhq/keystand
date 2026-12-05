@@ -1,0 +1,373 @@
+// Site-row helpers of the Python helper (keyrack: recipe_prefix, validate_key, recipe_valid_until, site_record,
+// revoke_identity, revoke_job_args) plus the Phase 4 lifecycle model (docs/key-lifecycle-ux.md §1, §3): grades from
+// the ledger's siteRecord, origin/management derivation for old entries, the revoke decision table (§3.4), the
+// who-am-I check, and the rotate start gate (§3.1). Pure except whoami (one fetch, to the recipe's own domains).
+// deno-lint-ignore-file no-explicit-any
+import { KEY_RE, pyFull } from "../core/patterns.ts";
+import { maskFits, siteId, squash } from "../core/rows.ts";
+import { renderRowText } from "../core/recipe/lint_v1.ts";
+import { recipeMinEngine, stripFreeText } from "../core/feed.ts";
+import { siteLabel } from "../core/labels.ts";
+import { isV2 } from "../core/recipe/types.ts";
+import { urlOn } from "../core/pyurl.ts";
+import { recipeDomains } from "./check.ts";
+
+export const ROW_IDENTITY_ENGINE = 4;
+type Obj = Record<string, any>;
+
+export function recipePrefix(recipe: any): string {
+  for (const s of recipe?.steps ?? []) {
+    if (!s || typeof s !== "object") continue;
+    if (s.action === "readKey") return String(s.prefix ?? "");
+    if (s.type === "customStep" && s.name === "keyrack.readKey") return String(s.parameters?.prefix ?? "");
+  }
+  return "";
+}
+
+/** [key, null] when a pasted/minted string looks like this site's key, else [null, reason] (never the value). */
+export function validateKey(key: unknown, prefix = ""): [string | null, string | null] {
+  const k = typeof key === "string" ? key.trim() : "";
+  if (!k) return [null, "empty"];
+  if (k.length > 1024 || /\s/.test(k)) return [null, "not a single key (spaces or too long)"];
+  if (prefix && !k.startsWith(prefix)) return [null, `should start with ${prefix}`];
+  if (!pyFull(KEY_RE, k)) return [null, "doesn't look like an API key"];
+  return [k, null];
+}
+
+/** ISO date a key made by this recipe stops working: expiry.days, else the furthest {date+N}; null if unknown. */
+export function recipeValidUntil(recipe: any, today: Date = new Date()): string | null {
+  let days = recipe?.expiry?.days;
+  if (!(Number.isInteger(days) && typeof days !== "boolean" && days >= 1)) {
+    const ns: number[] = [];
+    for (const st of recipe?.steps ?? []) {
+      if (!st || typeof st !== "object") continue;
+      const v = String(st.value ?? st.parameters?.value ?? "");
+      for (const m of v.matchAll(/\{date\+(\d{1,4})\}/g)) ns.push(parseInt(m[1], 10));
+    }
+    days = ns.length ? Math.max(...ns) : null;
+  }
+  if (!days) return null;
+  const t = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()) + days * 86400000;
+  return new Date(t).toISOString().slice(0, 10);
+}
+
+export function siteRecord(
+  row: Obj,
+  matchedBy: string,
+  confidence: string,
+  o: { rows?: Obj[] | null; key?: string | null; rowMatch?: string | null } = {},
+): Obj {
+  const sid = siteId(row as any);
+  const rec: Obj = {
+    display: row.display ?? null,
+    siteKeyId: sid,
+    rowText: row.text ?? null,
+    matchedBy,
+    confidence,
+    rowBy: null,
+    checkedAt: new Date().toISOString().replace(/\.\d{3}Z$/, "+00:00"),
+  };
+  const disp = row.display;
+  const rows = o.rows ?? null, key = o.key ?? null, rm = o.rowMatch ?? null;
+  if (sid) rec.rowBy = "siteKeyId";
+  else if (
+    disp && rows !== null && rows.filter((r) => r.display === disp).length === 1 &&
+    (key === null || rows.filter((r) => r.display && maskFits(r.display, key)).length === 1)
+  ) rec.rowBy = "display";
+  else if (
+    rm && squash(row.text).includes(squash(rm)) &&
+    (rows === null || rows.filter((r) => squash(r.text).includes(squash(rm))).length === 1)
+  ) {
+    rec.rowBy = "rowText";
+    rec.rowMatch = rm;
+  }
+  return rec;
+}
+
+/** [identity for the revoke job, problem]. Never a row position or a name alone. */
+export function revokeIdentity(e: Obj, recipe: any, key: string | null = null): [Obj | null, string | null] {
+  const sr = e.siteRecord ?? {};
+  const discoveredPin = e.origin === "discovered" && sr.siteKeyId; // a discovered row revoked by its own id (§3.4)
+  if (!["certain", "strong"].includes(sr.confidence) && !discoveredPin) {
+    return [null, "not sure which row on the site is this key; run `keyrack match` first"];
+  }
+  if (sr.siteKeyId) return [{ siteKeyId: sr.siteKeyId }, null];
+  if (sr.rowBy === "display" && sr.display) {
+    if (key && !maskFits(sr.display, key)) {
+      return [null, "the recorded row display doesn't fit this key; run `keyrack match` again"];
+    }
+    return [{ display: sr.display }, null];
+  }
+  if (sr.rowBy === "rowText" && sr.rowMatch) {
+    const tpl = recipe?.revoke?.rowText;
+    if (key && siteLabel(e) && tpl && renderRowText(tpl, siteLabel(e), key) !== sr.rowMatch) {
+      return [null, "the recorded row text doesn't match this key and label; run `keyrack match` again"];
+    }
+    return [{ rowText: sr.rowMatch }, null];
+  }
+  return [
+    null,
+    "no way to find this key's row on the site (no site key ID, unique display or row text); run `keyrack match` first",
+  ];
+}
+
+/** [args, minEngine, problem] for a revoke job. */
+export function revokeJobArgs(
+  e: Obj,
+  recipe: any,
+  key: string | null = null,
+): [Obj | null, number | null, string | null] {
+  if (!recipe?.revoke || !recipe.keysPage) return [null, null, "recipe doesn't know how to revoke on this site yet"];
+  const [ident, prob] = revokeIdentity(e, recipe, key);
+  if (prob) return [null, null, prob];
+  let need = isV2(recipe) ? 6 : recipeMinEngine(recipe);
+  if (!("siteKeyId" in ident!)) need = Math.max(need, ROW_IDENTITY_ENGINE);
+  const how: Obj = {};
+  for (const [k, v] of Object.entries(stripFreeText(recipe.revoke) as Obj)) if (k !== "rowText") how[k] = v;
+  return [{ url: recipe.keysPage, ...how, ...ident, domains: recipeDomains(recipe) }, need, null];
+}
+
+// ---------------------------------------------------------------- the key model (key-lifecycle-ux §1)
+export type Grade = "EXACT" | "STRONG" | "PROBABLE" | "AMBIGUOUS" | "NONE" | "CONFLICT";
+const CONF_GRADE: Record<string, Grade> = {
+  certain: "EXACT",
+  strong: "STRONG",
+  weak: "PROBABLE",
+  ambiguous: "AMBIGUOUS",
+};
+
+/** The entry's row grade: row.grade when set (Phase 4 entries), else mapped from siteRecord.confidence. */
+export function gradeOf(e: Obj): Grade {
+  const g = e?.row?.grade;
+  if (["EXACT", "STRONG", "PROBABLE", "AMBIGUOUS", "NONE", "CONFLICT"].includes(g)) return g;
+  return CONF_GRADE[e?.siteRecord?.confidence] ?? "NONE";
+}
+
+/** origin for entries written before Phase 4 (§1.1): Keyrack-made sources are `created`. */
+export function originOf(e: Obj): string {
+  if (e?.origin) return e.origin;
+  const s = String(e?.source ?? "");
+  if (s === "import" || s.startsWith("adopted:") || s.startsWith("linked:")) return "imported";
+  if (s === "discover") return "discovered";
+  return "created"; // extension, manual, apiMinted, rotate
+}
+
+export function ownerOf(e: Obj): string {
+  if (e?.owner) return e.owner;
+  return originOf(e) === "created" ? "yours" : "unknown";
+}
+
+export function valueKnownOf(e: Obj): boolean {
+  if (typeof e?.valueKnown === "boolean") return e.valueKnown;
+  return !!e?.sha256;
+}
+
+/** management (§1.2), derived: managed = created + value + EXACT; linked = value + >= STRONG + owner yours/team. */
+export function managementOf(e: Obj): "managed" | "linked" | "tracked" {
+  const g = gradeOf(e), vk = valueKnownOf(e), owner = ownerOf(e);
+  if (g === "CONFLICT" || !vk || !["yours", "team"].includes(owner)) return "tracked";
+  if (originOf(e) === "created" && g === "EXACT") return "managed";
+  if (g === "EXACT" || g === "STRONG") return "linked";
+  return "tracked";
+}
+
+/** The flags `list --json` and the lifecycle envelopes carry (never a value). */
+export function keyFlags(e: Obj): Obj {
+  return {
+    key_id: e.id ?? null,
+    site: e.site ?? null,
+    account: e.account ?? null,
+    label: e.label ?? null,
+    hint: e.hint ?? null,
+    origin: originOf(e),
+    owner: ownerOf(e),
+    ownerName: e.ownerName ?? null,
+    management: managementOf(e),
+    valueKnown: valueKnownOf(e),
+    status: e.status ?? null,
+    grade: gradeOf(e),
+    evidence: e.row?.evidence ?? (e.siteRecord?.matchedBy ? [e.siteRecord.matchedBy] : []),
+    validity: e.validity ?? "unknown",
+    checkedAt: e.checkedAt ?? null,
+    lastUsed: e.row?.lastUsed ?? null,
+  };
+}
+
+export type Driver = "human" | "agent" | "unattended";
+
+export interface RevokeCtx {
+  driver: Driver;
+  /** ms of the site's last use; null = the site doesn't say; 0 = never used */
+  lastUsed: number | null;
+  /** places Keyrack can't delete (unconfirmed, write-only stores it didn't write, files, other machines) */
+  breaks: string[];
+  yes: boolean;
+  typed?: string | null; // the human's typed confirmation (TTY)
+  approved?: boolean; // a click in the Keyrack popup
+  now?: number;
+}
+
+export interface Gate {
+  allow: boolean;
+  status: "ok" | "needs_human" | "error";
+  reason: string | null;
+  /** what consent is missing: "yes" | "typed:<text>" | "approval" | null */
+  need: string | null;
+  already?: boolean;
+  message: string;
+}
+
+const DAYMS = 86400000;
+
+/** The revoke decision table (key-lifecycle-ux §3.4) + the never-revoke-blind rule (§3.5 items 2, 3, 5). */
+export function revokeGate(e: Obj, c: RevokeCtx): Gate {
+  const now = c.now ?? Date.now();
+  const name = siteLabel(e) || e.id;
+  const ok = (message: string): Gate => ({ allow: true, status: "ok", reason: null, need: null, message });
+  const human = (reason: string, need: string | null, message: string): Gate => ({
+    allow: false,
+    status: "needs_human",
+    reason,
+    need,
+    message,
+  });
+  if (["revoked", "gone"].includes(e.status)) {
+    return { ...ok(`${name} was already ${e.status === "gone" ? "gone from the site" : "revoked"}`), already: true };
+  }
+  if (c.driver === "unattended") return human("unattended", null, "the nightly job never revokes outside a rotation");
+  const g = gradeOf(e), mg = managementOf(e), origin = originOf(e), owner = ownerOf(e);
+  if (g === "CONFLICT") return human("conflict", null, `conflicting evidence about ${name}: keyrack resolve ${e.id}`);
+  const consent = (need: string, reason: string, message: string): Gate => {
+    if (need === "yes") return c.yes || c.approved ? ok(message) : human("needs_confirmation", "yes", message);
+    if (c.driver === "agent") {
+      return c.approved ? ok(`approved in the Keyrack popup: ${message}`) : human(reason, "approval", message);
+    }
+    const want = need.slice("typed:".length);
+    return c.typed === want ? ok(message) : human(reason, need, message);
+  };
+  if (e.status === "expired") {
+    return consent("yes", "needs_confirmation", `${name} has expired; revoking it is low risk`);
+  }
+  if (e.status === "orphan") return consent("yes", "needs_confirmation", `${name} is an orphan (never delivered)`);
+  // a discovered row Keyrack never held (decision 5): human only, pinned by its own id, unused 30+ days
+  if (!valueKnownOf(e) && origin === "discovered") {
+    if (!e.siteRecord?.siteKeyId) {
+      return { ...human("not_pinned", null, `${name} has no site id to pin the row; revoke it on the site yourself`) };
+    }
+    const quiet = c.lastUsed !== null && (c.lastUsed === 0 || now - c.lastUsed > 30 * DAYMS);
+    if (!quiet) {
+      return human(
+        c.lastUsed === null ? "unknown_usage" : "in_use",
+        null,
+        `${name}: ${c.lastUsed === null ? "the site doesn't say when it was last used" : "used in the last 30 days"}` +
+          "; revoke it on the site yourself if you're sure",
+      );
+    }
+    const msg = `Keyrack has never seen ${name}'s value; anything using it will break`;
+    if (c.driver === "agent") return c.approved ? ok(msg) : human("needs_approval", "approval", msg);
+    return c.typed === name ? ok(msg) : human("needs_confirmation", `typed:${name}`, msg);
+  }
+  if (!["yours", "team"].includes(owner)) {
+    return human("not_owner", null, `${name} isn't known to be yours (owner ${owner}); establish the owner first`);
+  }
+  if (["PROBABLE", "AMBIGUOUS", "NONE"].includes(g)) {
+    return human(
+      g === "AMBIGUOUS" ? "ambiguous" : "not_linked",
+      null,
+      `Keyrack can't pin ${name} to one row on the site (${g.toLowerCase()}); pick the row first (keyrack match)`,
+    );
+  }
+  if (mg === "managed") {
+    const recent = c.lastUsed !== null && c.lastUsed !== 0 && now - c.lastUsed < 7 * DAYMS;
+    if (recent || c.breaks.length) {
+      return consent(
+        "typed:revoke",
+        recent ? "in_use" : "would_break",
+        recent
+          ? `the site says ${name} was used in the last 7 days`
+          : `revoking ${name} breaks: ${c.breaks.join(", ")}`,
+      );
+    }
+    return consent("yes", "needs_confirmation", `revoke ${name}`);
+  }
+  // linked (STRONG/EXACT, value known, not created by Keyrack)
+  return consent(`typed:${name}`, "needs_approval", `Keyrack didn't make ${name}; type its name to revoke it`);
+}
+
+/** Rotate: may it start (§3.1)? null = yes, else the refusal. */
+export function rotateGate(
+  e: Obj,
+  c: { driver: Driver; yes: boolean; approved?: boolean; replaceOnly?: boolean },
+): Gate | null {
+  const name = siteLabel(e) || e.id;
+  const nh = (reason: string, need: string | null, message: string): Gate => ({
+    allow: false,
+    status: "needs_human",
+    reason,
+    need,
+    message,
+  });
+  const g = gradeOf(e), mg = managementOf(e);
+  if (g === "CONFLICT") return nh("conflict", null, `conflicting evidence about ${name}: keyrack resolve ${e.id}`);
+  if (!valueKnownOf(e)) return nh("not_linked", null, `link ${name} first (keyrack link ${e.id} --from …)`);
+  if (!["yours", "team"].includes(ownerOf(e))) {
+    return nh("not_owner", null, `${name} isn't known to be yours; use keyrack replace ${e.id} --from … instead`);
+  }
+  if (c.driver === "unattended") return nh("unattended", null, "the nightly job only finishes rotations");
+  if (mg === "managed") {
+    return c.yes || c.driver === "human" ? null : nh("needs_confirmation", "yes", `rotate ${name}?`);
+  }
+  if (mg === "linked") {
+    if (c.driver === "agent") {
+      return c.approved ? null : nh("needs_approval", "approval", `Keyrack didn't make ${name}`);
+    }
+    return null; // the terminal asks for the typed name
+  }
+  if (c.replaceOnly) {
+    return c.driver === "agent" && !c.approved ? nh("needs_approval", "approval", "replace-only") : null;
+  }
+  return nh(
+    g === "AMBIGUOUS" ? "ambiguous" : "not_linked",
+    null,
+    `${name} isn't pinned to one row on the site (${g.toLowerCase()}); keyrack match ${e.id} --pick, or --replace-only`,
+  );
+}
+
+// ---------------------------------------------------------------- who am I (owner evidence)
+/** The recipe's/brief's key-only who-am-I check: {url, header?, value?, accountPath}. Returns the account id or null.
+ * Only to a host on the recipe's own domains; no redirects; the key goes only into the request header. */
+export async function whoami(
+  recipe: any,
+  brief: any,
+  key: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<string | null> {
+  const w = recipe?.whoami ?? brief?.whoami?.value ?? brief?.whoami ?? null;
+  if (!w || typeof w.url !== "string" || typeof w.accountPath !== "string") return null;
+  const domains = recipeDomains(recipe ?? {}).length ? recipeDomains(recipe) : (brief?.domains?.value?.official ?? []);
+  if (!urlOn(w.url, domains)) return null;
+  try {
+    const r = await fetchFn(w.url, {
+      headers: { [w.header ?? "Authorization"]: String(w.value ?? "Bearer {key}").replace("{key}", key) },
+      redirect: "manual",
+      signal: AbortSignal.timeout(15000),
+    });
+    if (r.status < 200 || r.status >= 300) {
+      await r.body?.cancel();
+      return null;
+    }
+    let v: any = await r.json();
+    for (const part of w.accountPath.split(".")) v = v == null ? null : v[part];
+    return typeof v === "string" || typeof v === "number" ? String(v).slice(0, 200) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** owner from a who-am-I answer and the site logins Keyrack has seen (sites.json). Never `external` from absence. */
+export function ownerFromWhoami(account: string | null, knownLogins: string[]): { owner: string; evidence: string[] } {
+  if (!account) return { owner: "unknown", evidence: [] };
+  if (knownLogins.includes(account)) return { owner: "yours", evidence: ["whoami"] };
+  if (knownLogins.length) return { owner: "external", evidence: ["whoami"] };
+  return { owner: "unknown", evidence: ["whoami"] };
+}
