@@ -1,0 +1,859 @@
+// Cloudflare API tokens (src/helper/apimint/cloudflare.ts; tests/test_cloudflare.py) against a fake Cloudflare API
+// behind an injected fetchFn: alias mapping, unknown perms, policy building, mint -> ledger, read-back, verify/check,
+// revoke, R2 S3 derivation, the creator token, refusing tokens with no expiry unless asked, and the discover helpers
+// (listTokens / verifyToken). No network, no browser, temp HOMEs, an in-memory Keychain. Python (kgstores/cloudflare.py)
+// is the oracle for the pure parts.
+// deno-lint-ignore-file no-explicit-any
+import { assert, assertEquals, assertRejects, assertThrows } from "./_assert.ts";
+import { allowTestRoots, ROOT, tempHome } from "./_helpers.ts";
+import { Config } from "../../src/core/config.ts";
+import { Ledger } from "../../src/core/ledger.ts";
+import * as FP from "../../src/helper/fingerprint.ts";
+import { Flow, MintFailed, Project, result } from "../../src/helper/flow.ts";
+import {
+  Caps,
+  KeyCtx,
+  type Pointer,
+  pointer,
+  Secret,
+  Store,
+  StoreError,
+  StoreStatus,
+} from "../../src/helper/stores/base.ts";
+import { EnvStore } from "../../src/helper/stores/env_file.ts";
+import * as CF from "../../src/helper/apimint/cloudflare.ts";
+
+allowTestRoots();
+FP.settings.defaultBackend = "file";
+
+const ACCT = "0123456789abcdef0123456789abcdef";
+const ACCT2 = "fedcba9876543210fedcba9876543210";
+const ZONE = "aaaabbbbccccddddeeeeffff00001111";
+const A = "com.cloudflare.api.account",
+  Z = "com.cloudflare.api.account.zone",
+  B = "com.cloudflare.edge.r2.bucket",
+  U = "com.cloudflare.api.user";
+const hex = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+const uuid = () => crypto.randomUUID().replaceAll("-", "");
+async function sha256(s: string) {
+  return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s))));
+}
+// group ids: any stable 32-hex per name (Python uses md5; only the shape matters)
+const GID: Record<string, string> = {};
+async function gid(name: string) {
+  return GID[name] ??= (await sha256(name)).slice(0, 32);
+}
+const G = async (name: string, scope: string) => ({ id: await gid(name), name, description: "", scopes: [scope] });
+const GROUPS = [
+  await G("Workers R2 Storage Read", A),
+  await G("Workers R2 Storage Write", A),
+  await G("Workers R2 Storage Bucket Item Read", B),
+  await G("Workers R2 Storage Bucket Item Write", B),
+  await G("DNS Read", Z),
+  await G("DNS Write", Z),
+  await G("Zone Read", Z),
+  await G("Workers Scripts Write", A),
+  await G("Email Routing Rules Write", Z),
+  await G("API Tokens Write", U),
+  await G("Logs Read", A),
+  await G("Logs Read", Z),
+];
+
+/** Just enough of api.cloudflare.com/client/v4 for Keyrack, as a fetch function. Tokens are random strings. */
+class FakeCloudflare {
+  creator = "cfc_" + uuid() + "Zz9";
+  tokens = new Map<string, any>(); // value -> record
+  calls: Array<[string, string, string]> = [];
+  inits: RequestInit[] = [];
+  accounts: Array<{ id: string; name: string }>;
+  drop = new Set<string>();
+  failWithTokenInMessage = false;
+  throwNetwork = false;
+
+  constructor(accounts: Array<[string, string]> = [[ACCT, "Main"]]) {
+    this.accounts = accounts.map(([id, name]) => ({ id, name }));
+  }
+
+  created() {
+    return [...this.tokens.values()];
+  }
+
+  fetch: typeof fetch = (input, init = {}) => {
+    try {
+      return Promise.resolve(this.handle(input, init));
+    } catch (x) {
+      return Promise.reject(x);
+    }
+  };
+
+  handle(input: string | URL | Request, init: RequestInit): Response {
+    const url = String(input);
+    assert(url.startsWith("https://api.cloudflare.com/client/v4/"), url);
+    this.inits.push(init);
+    if (this.throwNetwork) throw new TypeError(`connection reset while sending Bearer ${this.creator}`);
+    const headers = init.headers as Record<string, string>;
+    const m0 = (headers.Authorization ?? "").match(/^Bearer (.+)$/);
+    const tok = m0 ? m0[1] : null;
+    const u = new URL(url);
+    const path = u.pathname.slice("/client/v4".length);
+    const method = init.method ?? "GET";
+    this.calls.push([method, path, tok === this.creator ? "creator" : tok && this.tokens.has(tok) ? "token" : "?"]);
+    const data = init.body ? JSON.parse(new TextDecoder().decode(init.body as Uint8Array)) : null;
+    const ok = (res: unknown, status = 200) =>
+      new Response(JSON.stringify({ success: true, errors: [], result: res }), { status });
+    const err = (status: number, message: string) =>
+      new Response(JSON.stringify({ success: false, errors: [{ code: 1000, message }] }), { status });
+    if (path === "/user/tokens/verify") {
+      if (tok === this.creator) return ok({ id: "c".repeat(32), status: "active" });
+      const rec = tok ? this.tokens.get(tok) : null;
+      if (!rec || rec.status !== "active") return err(401, "Invalid API Token");
+      return ok({ id: rec.id, status: "active", expires_on: rec.expires_on ?? null });
+    }
+    if (tok !== this.creator) return err(403, "Unauthorized to access requested resource");
+    if (this.failWithTokenInMessage) return err(400, `bad request for token ${tok}`);
+    if (path === "/user/tokens/permission_groups") return ok(GROUPS);
+    if (path === "/accounts") return ok(this.accounts);
+    if (path === "/zones") {
+      return ok(u.searchParams.get("name") === "example.com" ? [{ id: ZONE, name: "example.com" }] : []);
+    }
+    if (path === "/user/tokens" && method === "POST") {
+      const tid = uuid(), value = "cft" + uuid() + uuid().slice(0, 9);
+      const pols = data.policies.map((p: any) => ({
+        ...p,
+        id: uuid(),
+        permission_groups: p.permission_groups.filter((g: any) => !this.drop.has(g.name)),
+      }));
+      const rec = {
+        id: tid,
+        name: data.name,
+        status: "active",
+        policies: pols,
+        expires_on: data.expires_on ?? null,
+        condition: data.condition ?? null,
+        issued_on: "2026-12-05T00:00:00Z",
+        last_used_on: null,
+        body: data,
+      };
+      this.tokens.set(value, rec);
+      const { body: _b, ...pub } = rec;
+      return ok({ ...pub, value });
+    }
+    if (path === "/user/tokens" && method === "GET") {
+      const page = Number(u.searchParams.get("page") ?? 1), per = Number(u.searchParams.get("per_page") ?? 20);
+      const all = this.created().map(({ body: _b, ...pub }) => pub);
+      return ok(all.slice((page - 1) * per, page * per));
+    }
+    const m = path.match(/^\/user\/tokens\/([0-9a-f]{32})$/);
+    if (m) {
+      const rec = this.created().find((r) => r.id === m[1]);
+      if (!rec) return err(404, "not found");
+      if (method === "DELETE") {
+        rec.status = "deleted";
+        return ok({ id: rec.id });
+      }
+      const { body: _b, ...pub } = rec;
+      return ok(pub);
+    }
+    return err(404, "no route");
+  }
+}
+
+/** The Keychain, in memory (per test home). */
+const VAULTS = new Map<string, Map<string, Uint8Array>>();
+class MemKeychain extends Store {
+  static override storeName = "keychain";
+  static override title = "macOS Keychain";
+  static override caps = new Caps({ read: true, find: false, delete: true, recovery: true });
+  get vault() {
+    const h = this.home ?? "-";
+    if (!VAULTS.has(h)) VAULTS.set(h, new Map());
+    return VAULTS.get(h)!;
+  }
+  override status() {
+    return Promise.resolve(new StoreStatus(true, true, "memory"));
+  }
+  override store(ctx: KeyCtx, secret: Secret): Promise<Pointer> {
+    const acct = `${ctx.site}:${ctx.key_id}`;
+    this.vault.set(acct, new Uint8Array(secret.reveal()));
+    return Promise.resolve(pointer("keychain", acct, { service: "keyrack" }));
+  }
+  override read(ptr: Pointer): Promise<Secret> {
+    const v = this.vault.get(ptr.loc);
+    if (!v) return Promise.reject(new StoreError("keychain: item not found", { kind: "not_found" }));
+    return Promise.resolve(new Secret(v));
+  }
+  override delete(ptr: Pointer): Promise<string> {
+    return Promise.resolve(this.vault.delete(ptr.loc) ? "deleted" : "absent");
+  }
+}
+
+const CLOCK = () => new Date(Date.UTC(2026, 11, 5));
+
+class Env {
+  constructor(
+    readonly home: string,
+    readonly proj: string,
+    readonly envPath: string,
+    readonly api: FakeCloudflare,
+    readonly ledgerPath: string,
+  ) {}
+
+  static async make(api = new FakeCloudflare()): Promise<Env> {
+    const home = await tempHome();
+    const proj = `${home}/proj`;
+    await Deno.mkdir(`${proj}/.git`, { recursive: true });
+    return new Env(home, proj, `${proj}/.env`, api, `${home}/ledger.json`);
+  }
+  flow(): Flow {
+    return new Flow(this.home, {
+      cfg: new Config(this.home, { version: 1, install_salt: "s".repeat(32), recovery: "keychain" }, this.home),
+      ledger: new Ledger(this.ledgerPath),
+      env: {},
+      registry: { env: EnvStore, keychain: MemKeychain } as any,
+    });
+  }
+  cf(fl: Flow = this.flow()) {
+    return new CF.Cloudflare(fl, { fetchFn: this.api.fetch, clock: CLOCK });
+  }
+  async setupCreator() {
+    const r = await this.cf().importCreator(new Secret(this.api.creator));
+    assertEquals(r.status, "ok", JSON.stringify(r));
+    return r;
+  }
+  async ledger(): Promise<any[]> {
+    try {
+      return JSON.parse(await Deno.readTextFile(this.ledgerPath));
+    } catch {
+      return [];
+    }
+  }
+  async envvars(): Promise<Record<string, string>> {
+    const out: Record<string, string> = {};
+    let text = "";
+    try {
+      text = await Deno.readTextFile(this.envPath);
+    } catch { /* none yet */ }
+    for (const l of text.split("\n")) {
+      if (l.includes("=") && !l.startsWith("#")) {
+        const i = l.indexOf("=");
+        out[l.slice(0, i)] = l.slice(i + 1).trim().replace(/^['"]+|['"]+$/g, "");
+      }
+    }
+    return out;
+  }
+  get(perms: string[], scope: string[], o: CF.GetOpts = {}) {
+    return this.cf().get(perms, scope, { envFile: this.envPath, ...o });
+  }
+  vault() {
+    return VAULTS.get(this.home) ?? new Map();
+  }
+}
+
+const names = (raw: string[], bucket = false) =>
+  CF.resolvePerms(raw, GROUPS, bucket).map(([p, gs]) => [p, [...new Set(gs.map((g) => g.name))].sort()]);
+
+// ---------- vocabulary ----------
+Deno.test("cloudflare: aliases, the :write synonym and exact names", () => {
+  assertEquals(names(["r2:read"]), [["r2:read", ["Workers R2 Storage Read"]]]);
+  assertEquals(names(["r2:write"]), names(["r2:edit"]));
+  assertEquals(names(["Workers R2 Storage Write"]), [["r2:edit", ["Workers R2 Storage Write"]]]);
+  assertEquals(names(["dns:edit", "zone:read"]), [["dns:edit", ["DNS Write"]], ["zone:read", ["Zone Read"]]]);
+  assertEquals(names(["Email Routing Rules Write"]), [["cf:email-routing-rules-write", ["Email Routing Rules Write"]]]);
+  assertEquals(names(["cf:email-routing-rules-write"]), names(["email routing rules write"]));
+  assertEquals(CF.resolvePerms(["Logs Read"], GROUPS)[0][1].length, 2); // the same name at two levels: both
+});
+
+Deno.test("cloudflare: bucket scope maps r2 to the object groups", () => {
+  assertEquals(names(["r2:edit"], true), [["r2-objects:edit", ["Workers R2 Storage Bucket Item Write"]]]);
+});
+
+Deno.test("cloudflare: unknown names suggest, user-level refused, missing alias group named", () => {
+  assertThrows(() => CF.resolvePerms(["Workers R2 Storage Wrte"], GROUPS), "did you mean");
+  assertThrows(() => CF.resolvePerms(["Workers R2 Storage Wrte"], GROUPS), "Workers R2 Storage Write");
+  assertThrows(() => CF.resolvePerms(["r2:delete"], GROUPS), "unknown Cloudflare permission");
+  assertThrows(() => CF.resolvePerms(["API Tokens Write"], GROUPS), "user-level");
+  assertThrows(() => CF.resolvePerms(["d1:edit"], GROUPS), "D1 Write");
+});
+
+Deno.test("cloudflare: policies per resource kind", async () => {
+  const res = CF.resolvePerms(["r2:read", "dns:edit"], GROUPS);
+  let pols = CF.buildPolicies(res, ACCT);
+  assertEquals(pols[0].resources, { [`com.cloudflare.api.account.${ACCT}`]: "*" });
+  assertEquals(pols[0].permission_groups, [{
+    id: await gid("Workers R2 Storage Read"),
+    name: "Workers R2 Storage Read",
+  }]);
+  assertEquals(pols[1].resources, {
+    [`com.cloudflare.api.account.${ACCT}`]: { "com.cloudflare.api.account.zone.*": "*" },
+  });
+  pols = CF.buildPolicies(res, ACCT, ZONE);
+  assertEquals(pols[1].resources, { [`com.cloudflare.api.account.zone.${ZONE}`]: "*" });
+  const b = CF.resolvePerms(["r2:edit"], GROUPS, true);
+  assertEquals(CF.buildPolicies(b, ACCT, null, "media")[0].resources, {
+    [`com.cloudflare.edge.r2.bucket.${ACCT}_default_media`]: "*",
+  });
+  assertEquals(CF.buildPolicies(b, ACCT, null, "media", "eu")[0].resources, {
+    [`com.cloudflare.edge.r2.bucket.${ACCT}_eu_media`]: "*",
+  });
+  assertEquals(CF.buildPolicies(b, ACCT)[0].resources, {
+    [`com.cloudflare.api.account.${ACCT}`]: { "com.cloudflare.edge.r2.bucket.*": "*" },
+  });
+  assertThrows(() => CF.buildPolicies(CF.resolvePerms(["r2:read"], GROUPS), ACCT, null, "media"));
+  assertThrows(() => CF.buildPolicies(CF.resolvePerms(["r2:read"], GROUPS), ACCT, ZONE));
+});
+
+Deno.test("cloudflare: scope and ttl parsing", () => {
+  const sc = CF.parseScope(["bucket=media,ttl=30d", "ip=192.0.2.1", "ip=198.51.100.0/24"]);
+  assertEquals([sc.bucket, sc.ttl, sc.ip], ["media", "30d", ["192.0.2.1/32", "198.51.100.0/24"]]);
+  for (const bad of [["colour=red"], ["bucket"], ["ip=nope"]]) assertThrows(() => CF.parseScope(bad));
+  assertEquals(CF.parseTtl(null), 90 * 86_400_000);
+  assertEquals(CF.parseTtl("12h"), 12 * 3_600_000);
+  assertEquals(CF.parseTtl("none"), null);
+  for (const bad of ["0d", "forever", "90", "-1d"]) assertThrows(() => CF.parseTtl(bad));
+});
+
+Deno.test("cloudflare: S3 secret is the SHA-256 hex of the token (known vector)", async () => {
+  assertEquals(
+    (await CF.s3Secret(new Secret("hello"))).revealStr(),
+    "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+  );
+});
+
+Deno.test("cloudflare: routing", () => {
+  assert(CF.routesToApi("cloudflare"));
+  assert(CF.routesToApi("cloudflare", null, "media"));
+  assert(!CF.routesToApi("cloudflare", null, CF.CREATOR_LABEL));
+  assert(!CF.routesToApi("openai"));
+  assert(CF.routesToApi("cf-alt", { apiMint: "cloudflare" }));
+});
+
+// ---------- Python as the oracle ----------
+const ORACLE = `
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from kgstores import cloudflare as CF
+d = json.load(sys.stdin)
+G = d["groups"]
+out = {"resolve": [], "policies": [], "granted": [], "suggest": [], "ip": [], "ttl": [], "canonical": []}
+for raw, bucket in d["resolve"]:
+    try:
+        out["resolve"].append(["ok", [[p, [g["id"] for g in gs]] for p, gs in CF.resolve_perms(raw, G, bucket=bucket)]])
+    except CF.CFError as x:
+        out["resolve"].append(["err", str(x)])
+for raw, bucket, acct, zone, bk, jur in d["policies"]:
+    try:
+        out["policies"].append(["ok", CF.build_policies(CF.resolve_perms(raw, G, bucket=bucket), acct, zone, bk, jur)])
+    except CF.CFError as x:
+        out["policies"].append(["err", str(x)])
+for pols in d["granted"]:
+    out["granted"].append(list(CF.granted(pols)))
+for w in d["suggest"]:
+    out["suggest"].append(CF.suggest(w, G))
+for v in d["ip"]:
+    try:
+        out["ip"].append(["ok", CF.parse_scope(["ip=" + v])["ip"]])
+    except CF.CFError as x:
+        out["ip"].append(["err", str(x)])
+for v in d["ttl"]:
+    try:
+        t = CF.parse_ttl(v)
+        out["ttl"].append(["ok", None if t is None else int(t.total_seconds() * 1000)])
+    except CF.CFError as x:
+        out["ttl"].append(["err", str(x)])
+for n in d["canonical"]:
+    out["canonical"].append(CF.canonical(n))
+print(json.dumps(out))
+`;
+
+async function pyOracle(input: unknown): Promise<any> {
+  const home = await tempHome();
+  const p = new Deno.Command("python3", {
+    args: ["-I", "-c", ORACLE, ROOT],
+    env: { HOME: home, PATH: Deno.env.get("PATH") ?? "/usr/bin:/bin" },
+    clearEnv: true,
+    stdin: "piped",
+    stdout: "piped",
+    stderr: "piped",
+  }).spawn();
+  const w = p.stdin.getWriter();
+  await w.write(new TextEncoder().encode(JSON.stringify(input)));
+  await w.close();
+  const o = await p.output();
+  if (o.code !== 0) throw new Error(new TextDecoder().decode(o.stderr));
+  return JSON.parse(new TextDecoder().decode(o.stdout));
+}
+
+Deno.test("cloudflare: resolve/policies/granted/suggest/ip/ttl/canonical equal kgstores/cloudflare.py", async () => {
+  const resolve: Array<[string[], boolean]> = [
+    [["r2:read"], false],
+    [["r2:write", "dns:edit", "zone:read"], false],
+    [["R2:Write"], true],
+    [["r2:read"], true],
+    [["Workers R2 Storage Write"], false],
+    [["email routing rules write", "cf:email-routing-rules-write"], false],
+    [["Logs Read"], false],
+    [["Workers R2 Storage Wrte"], false],
+    [["r2:reed"], false],
+    [["dns:wirte"], false],
+    [["zzzz"], false],
+    [["API Tokens Write"], false],
+    [["d1:edit"], false],
+    [["r2-objects:edit", "workers:edit"], false],
+  ];
+  const policies: Array<[string[], boolean, string, string | null, string | null, string]> = [
+    [["r2:read", "dns:edit"], false, ACCT, null, null, "default"],
+    [["r2:read", "dns:edit", "Logs Read"], false, ACCT, ZONE, null, "default"],
+    [["r2:edit"], true, ACCT, null, "media", "eu"],
+    [["r2:edit", "r2:read"], true, ACCT, null, null, "default"],
+    [["r2:read"], false, ACCT, null, "media", "default"],
+    [["r2:read"], false, ACCT, ZONE, null, "default"],
+  ];
+  const granted = [
+    [{ effect: "allow", resources: { a: "*" }, permission_groups: [{ name: "DNS Write" }, { name: "Zone Read" }] }],
+    [
+      { effect: "deny", resources: { a: { b: "*" } }, permission_groups: [{ name: "Workers Scripts Write" }] },
+      { effect: "allow", resources: { [`x.${ACCT}`]: { y: "*" } }, permission_groups: [{ name: "Some Odd Group" }, 7] },
+      "junk",
+    ],
+    null,
+  ];
+  const suggest = ["r2:reed", "Workers R2 Storage Wrte", "dns:wirte", "logs reed", "zzzz", "DNS", "workers scripts"];
+  const ip = [
+    "192.0.2.1",
+    "198.51.100.7/24",
+    "10.0.0.0/255.0.0.0",
+    "10.1.2.3/0.0.255.255",
+    "2001:DB8:0:0:1:0:0:1/64",
+    "::1",
+    "::",
+    "::ffff:1.2.3.4",
+    "fe80::1%eth0",
+    "1:2:3:4:5:6:7:8",
+    "1::",
+    "1:0:0:2:0:0:0:3",
+    "01.2.3.4",
+    "1.2.3.4/33",
+    "1.2.3.4/",
+    "1:2:3:4:5:6:7:8:9",
+    "1::2::3",
+    "nope",
+    "0.0.0.0/0",
+  ];
+  const ttl = [null, "90d", "12h", "1H", "none", "NONE", "9999d", "0d", "10000d", "forever", "90", "-1d"];
+  const canonical = [
+    "DNS Write",
+    "Workers R2 Storage Write",
+    "Email Routing Rules Write",
+    "  Odd -- Name!! ",
+    "x".repeat(80),
+  ];
+  const py = await pyOracle({ groups: GROUPS, resolve, policies, granted, suggest, ip, ttl, canonical });
+  const ts = {
+    resolve: resolve.map(([raw, b]) => {
+      try {
+        return ["ok", CF.resolvePerms(raw, GROUPS, b).map(([p, gs]) => [p, gs.map((g) => g.id)])];
+      } catch (x) {
+        return ["err", (x as Error).message];
+      }
+    }),
+    policies: policies.map(([raw, b, acct, zone, bk, jur]) => {
+      try {
+        return ["ok", CF.buildPolicies(CF.resolvePerms(raw, GROUPS, b), acct, zone, bk, jur)];
+      } catch (x) {
+        return ["err", (x as Error).message];
+      }
+    }),
+    granted: granted.map((p) => CF.granted(p)),
+    suggest: suggest.map((w) => CF.suggest(w, GROUPS)),
+    ip: ip.map((v) => {
+      try {
+        return ["ok", CF.parseScope(["ip=" + v]).ip];
+      } catch (x) {
+        return ["err", (x as Error).message];
+      }
+    }),
+    ttl: ttl.map((v) => {
+      try {
+        return ["ok", CF.parseTtl(v)];
+      } catch (x) {
+        return ["err", (x as Error).message];
+      }
+    }),
+    canonical: canonical.map(CF.canonical),
+  };
+  for (const k of Object.keys(ts) as Array<keyof typeof ts>) assertEquals(ts[k], py[k], k);
+});
+
+// ---------- the client ----------
+Deno.test("cloudflare: https only, no redirects, a timeout, redacted errors", async () => {
+  let called = 0;
+  const spy: typeof fetch = () => {
+    called++;
+    return Promise.resolve(new Response("{}"));
+  };
+  await assertRejects(() => CF.apiRequest(spy, "GET", "http://api.cloudflare.com/client/v4/x", {}, null, 5));
+  await assertRejects(() => CF.apiRequest(spy, "GET", "https://evil.example/client/v4/x", {}, null, 5));
+  await assertRejects(() => CF.apiRequest(spy, "GET", "https://api.cloudflare.com/client/v4.evil/x", {}, null, 5));
+  assertEquals(called, 0);
+  const api = new FakeCloudflare();
+  api.failWithTokenInMessage = true;
+  const c = new CF.Client(new Secret(api.creator), api.fetch);
+  let err: any = null;
+  try {
+    await c.call("GET", "/user/tokens/permission_groups");
+  } catch (x) {
+    err = x;
+  }
+  assert(err instanceof CF.CFError);
+  assert(!err.message.includes(api.creator));
+  assert(err.message.includes("<redacted>"), err.message);
+  assertEquals(api.inits[0].redirect, "manual");
+  assert(api.inits[0].signal instanceof AbortSignal);
+  assertThrows(() => new CF.Client(api.creator as any)); // a plain string is refused
+  await assertRejects(() => c.call("GET", "https://elsewhere/x"), "bad API path");
+  await assertRejects(() => c.call("GET", "/user/../x"), "bad API path");
+  // network errors: kind unreachable, the token scrubbed even when the error text carries it
+  api.throwNetwork = true;
+  try {
+    await c.call("GET", "/accounts");
+    assert(false);
+  } catch (x) {
+    assertEquals((x as CF.CFError).kind, "unreachable");
+    assert(!(x as Error).message.includes(api.creator), (x as Error).message);
+  }
+  // a redirect is never followed: the 3xx is an error
+  const redir: typeof fetch = () =>
+    Promise.resolve(new Response(null, { status: 302, headers: { location: "https://evil.example/" } }));
+  await assertRejects(() => new CF.Client(new Secret("t".repeat(40)), redir).call("GET", "/accounts"), "HTTP 302");
+});
+
+// ---------- the creator ----------
+Deno.test("cloudflare: no creator is needs_human and mints nothing", async () => {
+  const t = await Env.make();
+  const r = await t.get(["r2:read"], []);
+  assertEquals([r.status, r.human.then], ["needs_human", "keyrack cloudflare setup"]);
+  assertEquals(t.api.created(), []);
+});
+
+Deno.test("cloudflare: import_creator verifies, records and caches (no value in the ledger or cache)", async () => {
+  const t = await Env.make();
+  await t.setupCreator();
+  const e = (await t.ledger())[0];
+  assertEquals([e.site, e.label, e.perms, e.status], ["cloudflare", CF.CREATOR_LABEL, ["api_tokens:edit"], "active"]);
+  assertEquals(e.cloudflare.tokenId, "c".repeat(32));
+  assert(!JSON.stringify(await t.ledger()).includes(t.api.creator));
+  assert([...t.vault().values()].some((v) => new TextDecoder().decode(v) === t.api.creator));
+  const cache = JSON.parse(await Deno.readTextFile(`${t.home}/cloudflare.json`));
+  assertEquals(cache.groups.length, GROUPS.length);
+  assertEquals(cache.accounts, [{ id: ACCT, name: "Main" }]);
+  assert(!JSON.stringify(cache).includes(t.api.creator));
+  assertEquals((await Deno.stat(`${t.home}/cloudflare.json`)).mode! & 0o777, 0o600);
+});
+
+Deno.test("cloudflare: a bad creator is refused and nothing is recorded", async () => {
+  const t = await Env.make();
+  await assertRejects(() => t.cf().importCreator(new Secret("cfx_" + uuid())), "didn't accept");
+  assertEquals(await t.ledger(), []);
+});
+
+Deno.test("cloudflare: an ordinary get never hands out the creator", async () => {
+  const t = await Env.make();
+  await t.setupCreator();
+  const cid = (await t.ledger())[0].id;
+  let r = await t.get(["r2:read"], []);
+  assertEquals(r.action, "minted");
+  assert(r.key_id !== cid);
+  assert((await t.envvars()).CLOUDFLARE_API_TOKEN !== t.api.creator);
+  for (const ask of [["API Tokens Write"], []]) {
+    r = await t.get(ask, []);
+    assertEquals(r.status, "error", JSON.stringify(ask));
+  }
+  r = await t.get(["r2:read"], [], { label: CF.CREATOR_LABEL });
+  assertEquals(r.status, "error");
+});
+
+// ---------- minting ----------
+Deno.test("cloudflare: mint records what Cloudflare granted, then reuses", async () => {
+  const t = await Env.make();
+  await t.setupCreator();
+  const r = await t.get(["r2:write"], ["bucket=media"], { label: "media-up" });
+  assertEquals(r.status, "ok", JSON.stringify(r));
+  assertEquals(r.action, "minted");
+  const tok = t.api.created()[0];
+  assertEquals(tok.name, "media-up");
+  assertEquals(tok.body.expires_on, "2027-03-05T00:00:00Z"); // 90 days by default
+  assertEquals(tok.body.policies[0].resources, { [`com.cloudflare.edge.r2.bucket.${ACCT}_default_media`]: "*" });
+  const e = (await t.ledger()).find((x) => x.id === r.key_id);
+  assertEquals(
+    [e.perms, e.scope, e.permsSource, e.label],
+    [["r2-objects:edit"], { account: ACCT.slice(0, 8), bucket: "media" }, "cloudflare-api", "media-up"],
+  );
+  assertEquals([e.cloudflare.tokenId, e.validUntil], [tok.id, "2027-03-05"]);
+  assertEquals(e.cloudflare.policies[0].groups, ["Workers R2 Storage Bucket Item Write"]);
+  assertEquals(e.siteRecord, { siteKeyId: tok.id, matchedBy: "api", confidence: "certain", rowBy: "api" });
+  assert(t.api.calls.some(([m, p, w]) => m === "GET" && p === `/user/tokens/${tok.id}` && w === "creator"));
+  const value = [...t.api.tokens.keys()][0];
+  assertEquals((await t.envvars()).CLOUDFLARE_API_TOKEN, value);
+  assert(!JSON.stringify(await t.ledger()).includes(value));
+  assert(!JSON.stringify(r).includes(value));
+  // the same request reuses (after a verify with the token itself), no second POST
+  const n = t.api.created().length;
+  const r2 = await t.get(["r2:edit"], ["bucket=media"]);
+  assertEquals([r2.action, r2.key_id], ["reused", r.key_id]);
+  assertEquals(t.api.created().length, n);
+  assert(t.api.calls.some(([m, p, w]) => m === "GET" && p === "/user/tokens/verify" && w === "token"));
+  // another bucket: another token
+  assertEquals((await t.get(["r2:edit"], ["bucket=logs"])).action, "minted");
+});
+
+Deno.test("cloudflare: zone, account, ip and ttl", async () => {
+  const t = await Env.make();
+  await t.setupCreator();
+  const r = await t.get(["dns:edit"], ["zone=example.com", "account=Main", "ip=192.0.2.1", "ttl=7d"]);
+  assertEquals(r.status, "ok", JSON.stringify(r));
+  const body = t.api.created()[0].body;
+  assertEquals(body.policies[0].resources, { [`com.cloudflare.api.account.zone.${ZONE}`]: "*" });
+  assertEquals(body.condition, { "request.ip": { in: ["192.0.2.1/32"] } });
+  assertEquals(body.expires_on, "2026-12-12T00:00:00Z");
+  assertEquals(r.scope, { account: ACCT.slice(0, 8), zone: "example.com" });
+});
+
+Deno.test("cloudflare: no expiry only when said explicitly", async () => {
+  const t = await Env.make();
+  await t.setupCreator();
+  await t.get(["r2:read"], []);
+  assert("expires_on" in t.api.created()[0].body);
+  await t.get(["dns:read"], ["ttl=none"]);
+  assert(!("expires_on" in t.api.created()[1].body));
+  const r = await t.get(["zone:read"], ["ttl=0d"]);
+  assertEquals(r.status, "error");
+  assertEquals(t.api.created().length, 2);
+});
+
+Deno.test("cloudflare: read-back records less when Cloudflare grants less", async () => {
+  const t = await Env.make();
+  t.api.drop = new Set(["DNS Write"]);
+  await t.setupCreator();
+  const r = await t.get(["r2:read", "dns:edit"], []);
+  assertEquals(r.perms, ["r2:read"]);
+  assert(r.notes.some((n: string) => n.includes("granted less") && n.includes("dns:edit")), JSON.stringify(r.notes));
+});
+
+Deno.test("cloudflare: several accounts: refuse to guess", async () => {
+  const t = await Env.make();
+  t.api.accounts.push({ id: ACCT2, name: "Work" });
+  await t.setupCreator();
+  let r = await t.get(["r2:read"], []);
+  assertEquals(r.status, "error");
+  assert(r.error.includes("several Cloudflare accounts"), r.error);
+  r = await t.get(["r2:read"], ["account=work"]);
+  assertEquals([r.status, r.scope.account], ["ok", ACCT2.slice(0, 8)]);
+});
+
+Deno.test("cloudflare: an unknown perm mints nothing", async () => {
+  const t = await Env.make();
+  await t.setupCreator();
+  const r = await t.get(["r2:reed"], []);
+  assertEquals(r.status, "error");
+  assert(r.error.includes("did you mean"), r.error);
+  assertEquals(t.api.created(), []);
+});
+
+Deno.test("cloudflare: a create failure leaves no pending row and no creator in the error", async () => {
+  const t = await Env.make();
+  await t.setupCreator();
+  const cf = t.cf();
+  await cf.groups(); // cache warm
+  t.api.failWithTokenInMessage = true;
+  let err: any = null;
+  try {
+    await cf.get(["r2:read"], ["account=" + ACCT], { envFile: t.envPath });
+  } catch (x) {
+    err = x;
+  }
+  assert(err instanceof MintFailed, String(err));
+  assert(!JSON.stringify(err.body).includes(t.api.creator));
+  assertEquals((await t.ledger()).filter((e) => e.status === "pending"), []);
+  // runGet turns it into an error result
+  const r = await CF.runGet(t.flow(), {
+    perms: ["r2:read"],
+    scope: { account: ACCT },
+    env: t.envPath,
+    var: "R2_TOKEN",
+    fmt: null,
+    fetchFn: t.api.fetch,
+    clock: CLOCK,
+    cwd: t.proj,
+  });
+  assertEquals(r.status, "error");
+  assert(!JSON.stringify(r).includes(t.api.creator));
+});
+
+// ---------- lifecycle ----------
+Deno.test("cloudflare: check, refresh, revoke", async () => {
+  const t = await Env.make();
+  await t.setupCreator();
+  const r = await t.get(["r2:read"], []);
+  let e = (await t.ledger()).find((x) => x.id === r.key_id);
+  assertEquals(await t.cf().checkEntry(e), [true, null]);
+  assertEquals(await t.cf().lastUsed(e), 0); // Cloudflare answered: never used
+  t.api.created()[0].last_used_on = "2026-12-06T10:00:00Z";
+  assertEquals(await t.cf().lastUsed(e), Date.UTC(2026, 11, 6, 10));
+  assertEquals(await t.cf().lastUsed({ ...e, apiMinted: null }), null);
+  const e2 = await t.cf().refresh(e);
+  assertEquals(e2.perms, ["r2:read"]);
+  const fl = t.flow();
+  const res = await t.cf(fl).revoke(e, await Project.at(fl.cfg, { start: t.proj }));
+  assertEquals([res.status, res.action], ["ok", "revoked"], JSON.stringify(res));
+  const tok = t.api.created()[0];
+  assertEquals(tok.status, "deleted");
+  assert(t.api.calls.some(([m, p, w]) => m === "DELETE" && p === `/user/tokens/${tok.id}` && w === "creator"));
+  e = (await t.ledger()).find((x) => x.id === r.key_id);
+  assertEquals([e.status, e.pointers], ["revoked", []]);
+  assertEquals((await t.cf().checkEntry(e))[0], false);
+  await assertRejects(() => t.cf().refresh({ ...e, cloudflare: null }), "no token id");
+  // the creator itself isn't revoked this way
+  const c = (await t.ledger()).find((x) => x.label === CF.CREATOR_LABEL);
+  assertEquals((await t.cf().revoke(c)).status, "error");
+});
+
+// ---------- R2 S3 ----------
+Deno.test("cloudflare: --format s3 delivers two linked values", async () => {
+  const t = await Env.make();
+  await t.setupCreator();
+  const r = await t.get(["r2:edit"], ["bucket=media"], { format: "s3", start: t.proj });
+  assertEquals(r.status, "ok", JSON.stringify(r));
+  const [tokValue, rec] = [...t.api.tokens.entries()][0];
+  const v = await t.envvars();
+  assertEquals(v.R2_ACCESS_KEY_ID, rec.id);
+  assertEquals(v.R2_SECRET_ACCESS_KEY, await sha256(tokValue));
+  assert(!("CLOUDFLARE_API_TOKEN" in v));
+  assert(!("CLOUDFLARE_R2_TOKEN" in v)); // the raw token stays in the recovery store
+  const derived = (await t.ledger()).filter((e) => e.derivedFrom === r.key_id);
+  assertEquals(derived.map((e) => e.derived).sort(), ["s3-access-key-id", "s3-secret-access-key"]);
+  assert(derived.every((e) => !("perms" in e)));
+  assertEquals(r.var, "R2_ACCESS_KEY_ID,R2_SECRET_ACCESS_KEY");
+  // a plain token request reuses the token, never a derived value
+  const r2 = await t.get(["r2:edit"], ["bucket=media"]);
+  assertEquals([r2.action, r2.key_id], ["reused", r.key_id]);
+  assertEquals((await t.envvars()).CLOUDFLARE_API_TOKEN, tokValue);
+  // custom names, and again reuse
+  const r3 = await t.get(["r2:edit"], ["bucket=media", "s3=true"], { varName: "AWS_KEY_ID,AWS_SECRET" });
+  assertEquals(r3.status, "ok", JSON.stringify(r3));
+  assertEquals((await t.envvars()).AWS_SECRET, v.R2_SECRET_ACCESS_KEY);
+  assertEquals(t.api.created().length, 1);
+  // bad --var with s3
+  assertEquals((await t.get(["r2:edit"], ["bucket=media"], { format: "s3", varName: "ONE" })).status, "error");
+  // derived entries can't be revoked on their own
+  assertEquals((await t.cf().revoke(derived[0])).status, "error");
+  // revoking the token removes the derived copies too
+  const e = (await t.ledger()).find((x) => x.id === r.key_id);
+  const fl = t.flow();
+  assertEquals((await t.cf(fl).revoke(e, await Project.at(fl.cfg, { start: t.proj }))).status, "ok");
+  assert((await t.ledger()).filter((x) => x.derivedFrom === r.key_id).every((x) => x.status === "revoked"));
+  assert(!("R2_SECRET_ACCESS_KEY" in (await t.envvars())));
+});
+
+// ---------- known ----------
+Deno.test("cloudflare: known lists aliases and live groups", async () => {
+  const t = await Env.make();
+  let k = await t.cf().known();
+  assertEquals(k.source, "none");
+  assertEquals(k.aliases[0].available, null);
+  await t.setupCreator();
+  k = await t.cf().known();
+  assertEquals(k.source, "cloudflare");
+  const al = Object.fromEntries(k.aliases.map((a: any) => [a.perm, a]));
+  assertEquals(al["r2:read"].available, true);
+  assertEquals(al["d1:edit"].available, false);
+  assertEquals(al["r2:edit"].note, "with bucket=, maps to r2-objects:edit");
+  const gs = Object.fromEntries(k.groups.map((g: any) => [g.name, g]));
+  assertEquals(gs["Email Routing Rules Write"].perm, "cf:email-routing-rules-write");
+  assert(!("API Tokens Write" in gs)); // user-level: not offered
+  const text = CF.knownText(k);
+  assert(text.startsWith("Cloudflare permissions (live from Cloudflare)"));
+  assert(text.includes("  r2:edit                Workers R2 Storage Write  (with bucket=, maps to r2-objects:edit)"));
+});
+
+// ---------- setup ----------
+Deno.test("cloudflare: setup via the browser labels the creator; again: ready", async () => {
+  const t = await Env.make();
+  const fl = t.flow();
+  const browser = () => fl.importKey("cloudflare", new Secret(t.api.creator), { varName: "CLOUDFLARE_TOKEN_CREATOR" });
+  const fail = (what: string) => () => {
+    throw new Error(what);
+  };
+  let r = await CF.cliSetup(t.cf(fl), { browser, readToken: fail("pasted") as any, say: () => {} });
+  assertEquals(r.status, "ok", JSON.stringify(r));
+  const e = (await t.ledger())[0];
+  assertEquals([e.label, e.perms, e.permsSource], [CF.CREATOR_LABEL, ["api_tokens:edit"], "recipe"]);
+  r = await CF.cliSetup(t.cf(fl), { browser: fail("browser") as any, readToken: fail("pasted") as any, say: () => {} });
+  assertEquals(r.action, "ready");
+});
+
+Deno.test("cloudflare: setup falls back to paste when the browser fails", async () => {
+  const t = await Env.make();
+  const said: string[] = [];
+  const r = await CF.cliSetup(t.cf(), {
+    browser: () => Promise.resolve(result("error", { error: "no recipe" })),
+    readToken: () => Promise.resolve(new Secret(t.api.creator)),
+    say: (m) => said.push(m),
+  });
+  assertEquals(r.status, "ok", JSON.stringify(r));
+  assertEquals((await t.ledger())[0].label, CF.CREATOR_LABEL);
+  assert(said.some((m) => m.includes("no recipe")));
+  assert(said.some((m) => m.includes("Create Additional Tokens")));
+  assert(!said.join("").includes(t.api.creator));
+});
+
+// ---------- discover helpers ----------
+Deno.test("cloudflare: listTokens gives value-free rows with perms/scope from policies; verifyToken", async () => {
+  const t = await Env.make();
+  await t.setupCreator();
+  await t.get(["r2:edit"], ["bucket=media"], { label: "media-up" });
+  await t.get(["dns:edit"], ["zone=example.com", "ttl=none"], { label: "dns" });
+  const rows = await t.cf().listTokens();
+  assertEquals(rows.length, 2);
+  const [a, b] = rows;
+  const values = [...t.api.tokens.keys()];
+  for (const v of values) assert(!JSON.stringify(rows).includes(v));
+  assertEquals(
+    [a.siteKeyId, a.siteLabel, a.status, a.createdOnSite, a.lastUsed, a.expiresOn, a.perms, a.scope, a.permsSource],
+    [
+      t.api.created()[0].id,
+      "media-up",
+      "active",
+      "2026-12-05T00:00:00Z",
+      null,
+      "2027-03-05T00:00:00Z",
+      ["r2-objects:edit"],
+      { account: ACCT.slice(0, 8), bucket: "media" },
+      "site",
+    ],
+  );
+  assertEquals([b.perms, b.scope, b.expiresOn], [["dns:edit"], { zone: "z-" + ZONE.slice(0, 8) }, null]);
+  // paging: one per page still lists both
+  assertEquals((await CF.listTokens(await t.cf().creator(), 1)).map((x) => x.siteLabel), ["media-up", "dns"]);
+  assertEquals(await t.cf().verifyToken(new Secret(values[0])), { id: t.api.created()[0].id, status: "active" });
+  assertEquals(await CF.verifyToken(new Secret("cft_nope_" + uuid()), t.api.fetch), { id: null, status: "invalid" });
+  t.api.throwNetwork = true;
+  await assertRejects(() => t.cf().verifyToken(new Secret(values[0])), "unreachable");
+});
+
+Deno.test("cloudflare: scopeFromPolicies keeps only single-valued names", () => {
+  assertEquals(
+    CF.scopeFromPolicies([
+      { effect: "allow", resources: { [`com.cloudflare.edge.r2.bucket.${ACCT}_eu_media`]: "*" } },
+    ]),
+    { account: ACCT.slice(0, 8), bucket: "media", jurisdiction: "eu" },
+  );
+  assertEquals(
+    CF.scopeFromPolicies([
+      { effect: "allow", resources: { [`com.cloudflare.api.account.${ACCT}`]: "*" } },
+      { effect: "allow", resources: { [`com.cloudflare.api.account.${ACCT2}`]: "*" } },
+    ]),
+    {},
+  );
+  assertEquals(CF.scopeFromPolicies([{ effect: "allow", resources: { "com.cloudflare.api.user.abc": "*" } }]), {});
+  assertEquals(CF.scopeFromPolicies(null), {});
+});

@@ -1,0 +1,762 @@
+// `keyrack rotate` (kgstores/rotate.py): replace a key everywhere it lives, then retire the old one after a grace
+// period. State lives on the OLD ledger row (`rotation`), so a crash at any point is resumable; nothing in it is a
+// secret or a path. Includes the G9 preflight (every write target + the recovery store ready before the mint) and
+// the G11 usage-aware finish (no usage signal + places left -> held; no signal and nothing left -> 7 days).
+//
+// mint, check, revoke and lastUsed are injected (the helper wires the extension, the recipe check and Cloudflare's
+// API), so every branch is tested with fakes.
+// deno-lint-ignore-file no-explicit-any
+import * as fs from "../core/fs.ts";
+import { join, resolve as resolvePath } from "../core/path.ts";
+import { valid } from "../core/idents.ts";
+import { type Flow, human, Project, projectRoot } from "./flow.ts";
+import { InvalidIdent, NotSupported, now, StoreError } from "./stores/base.ts";
+import { STORES } from "./stores/registry.ts";
+import { tryFingerprint } from "./fingerprint.ts";
+import * as sv from "./storeview.ts";
+
+export const SCHEMA = "keyrack.rotate/1";
+export const DAY = 86400_000;
+export const DEFAULT_GRACE = 3 * DAY;
+export const NO_SIGNAL_WAIT = 7 * DAY;
+export const EXIT: Record<string, number> = { ok: 0, needs_human: 2, partial: 3, error: 1 };
+export const NEVER = 0; // lastUsed: "the site says never used" (1970-01-01)
+
+/** '3d', '12h', '30m', '0' -> milliseconds. Throws on bad input. */
+export function parseDuration(s: unknown): number {
+  const t = String(s).trim().toLowerCase();
+  if (["0", "0d", "0h", "none"].includes(t)) return 0;
+  const unit = t.slice(-1);
+  const body = "dhm".includes(unit) && unit ? t.slice(0, -1) : t;
+  if (!/^[+-]?\d+$/.test(body.trim())) throw new Error(`bad duration '${t}': use 3d, 12h or 30m`);
+  const n = parseInt(body, 10);
+  if (n < 0 || n > 3650 * 24 * 60) throw new Error(`bad duration '${t}'`);
+  return unit === "h" ? n * 3600_000 : unit === "m" ? n * 60_000 : n * DAY;
+}
+
+export const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "+00:00");
+
+/** ISO text -> ms (stores.ts), null when unparseable. */
+export function ts(s: unknown): number | null {
+  if (typeof s !== "string" || !s) return null;
+  const v = Date.parse(s.endsWith("Z") || /[+-]\d\d:\d\d$/.test(s) ? s : s + "Z");
+  return Number.isFinite(v) ? v : null;
+}
+
+type Ready = (store: string, opts: Record<string, any>) => Promise<[boolean, string, string | null]>;
+
+export interface RotatorInit {
+  mint: (old: any, label: string | null) => Promise<any>;
+  check: (e: any) => Promise<boolean | null>;
+  revoke: (e: any) => Promise<any>;
+  lastUsed?: (e: any) => Promise<number | null>;
+  recipes?: Record<string, any>;
+  clock?: () => number;
+  ready?: Ready;
+}
+
+const order: Record<string, number> = { ok: 0, needs_human: 1, partial: 2, error: 3 };
+const worse = (a: string, b: string) => (order[b] > order[a] ? b : a);
+
+export class Rotator {
+  mint: RotatorInit["mint"];
+  check: RotatorInit["check"];
+  revoke: RotatorInit["revoke"];
+  lastUsed: NonNullable<RotatorInit["lastUsed"]>;
+  ready: Ready;
+  recipes: Record<string, any>;
+  clock: () => number;
+
+  constructor(readonly fl: Flow, o: RotatorInit) {
+    this.mint = o.mint;
+    this.check = o.check;
+    this.revoke = o.revoke;
+    this.lastUsed = o.lastUsed ?? (() => Promise.resolve(null));
+    this.ready = o.ready ?? ((s, op) => this.storeReady(s, op));
+    this.recipes = o.recipes ?? {};
+    this.clock = o.clock ?? (() => Date.now());
+  }
+
+  private get(eid: string) {
+    return this.fl.ledger.get(eid);
+  }
+  private update(eid: string, fn: (x: any) => void) {
+    return this.fl.ledger.update(eid, fn);
+  }
+
+  async storeReady(store: string, opts: Record<string, any>): Promise<[boolean, string, string | null]> {
+    try {
+      const st = await this.fl.openStore(store, opts).status();
+      return [!!st.ready, st.detail, st.fix];
+    } catch (x) {
+      return [false, `couldn't check it (${(x as Error)?.constructor?.name ?? "Error"})`, null];
+    }
+  }
+
+  /** Every store the rotation will write (and the recovery store) must be ready now, before anything is minted. */
+  async preflight(writes: any[]): Promise<any[]> {
+    const probes = new Map<string, [boolean, string, string | null]>();
+    const out: any[] = [];
+    const rec = this.fl.cfg.recovery();
+    const todo: [string, Record<string, any>, string | null][] = writes.map((
+      t,
+    ) => [t.store, { ...(t.opts ?? {}) }, t.name ?? null]);
+    if (rec && rec in STORES) todo.push([rec, {}, null]);
+    for (const [store, opts, name] of todo) {
+      const k = store + "\u0000" + JSON.stringify(Object.entries(opts).sort());
+      if (!probes.has(k)) {
+        try {
+          probes.set(k, await this.ready(store, opts));
+        } catch (x) {
+          probes.set(k, [false, `couldn't check it (${(x as Error)?.constructor?.name ?? "Error"})`, null]);
+        }
+      }
+      const [ok, detail, fix] = probes.get(k)!;
+      if (!ok && !out.some((o) => o.store === store && (o.name ?? null) === name)) {
+        out.push({ store, name, detail, fix });
+      }
+    }
+    return out;
+  }
+
+  private async setRot(eid: string, fields: Record<string, any>) {
+    return await this.update(eid, (x) => {
+      x.rotation = { ...(x.rotation ?? {}), ...fields };
+    });
+  }
+
+  result(status: string, o: Record<string, any> = {}): Record<string, any> {
+    const { old, new: nw, plan, done, failed, after, notes, human: h, error, action, ...extra } = o;
+    return {
+      schema: SCHEMA,
+      status,
+      exit: EXIT[status],
+      action: action ?? "rotated",
+      ...extra,
+      key_id: old?.id ?? null,
+      label: old?.label ?? null,
+      site: old?.site ?? null,
+      new_key_id: nw?.id ?? null,
+      new_hint: nw?.hint ?? null,
+      plan: plan ?? null,
+      written: [...(done ?? [])],
+      failed: [...(failed ?? [])],
+      after: [...(after ?? [])],
+      notes: [...(notes ?? [])],
+      human: h ?? null,
+      error: error ?? null,
+    };
+  }
+
+  refuse(e: any): string | null {
+    if (!e) return "no such key";
+    if (["keyrack-token-creator", "keygal-token-creator"].includes(e.label)) {
+      return "that is Keyrack's Cloudflare token creator; rotate it in the Cloudflare dashboard, then " +
+        "`keyrack cloudflare setup`";
+    }
+    if (e.derivedFrom) return `this key is derived from ${e.derivedFrom}; rotate that one`;
+    if (e.status !== "active") return `key is ${e.status}, not active`;
+    if (!valid("key_id", e.id ?? "")) return "not a finished ledger key";
+    return null;
+  }
+
+  // ---------- plan ----------
+  private writable(store: string): [boolean, string | null] {
+    const cls = STORES[store];
+    if (!cls || cls.caps.detect_only) return [false, "this store can't be written"];
+    if (cls.caps.argv_secret && !this.fl.cfg.allowArgv) {
+      return [false, "it only takes keys on the command line (allow_argv_secrets)"];
+    }
+    return [true, null];
+  }
+
+  async plan(old: any, repo: string | null = null, scanHits: any[] = []) {
+    const proj = repo ? await Project.at(this.fl.cfg, { start: repo }) : null;
+    const cx = new sv.Ctx(this.fl, await this.fl.ledger.load(), proj);
+    const rec = this.fl.cfg.recovery();
+    const targets: any[] = [], unconfirmed: any[] = [], unwritable: any[] = [], manual: any[] = [];
+    const seen = new Set<string>();
+    const keyOf = (t: any) =>
+      JSON.stringify([t.store, t.name, Object.entries(t.opts ?? {}).sort(), t.project ?? null, t.file ?? null]);
+    for (const p of old.pointers ?? []) {
+      if (p.store === rec && String(p.loc ?? "").endsWith(old.id)) continue; // the old key's own recovery item
+      const place = await sv.verifyPointer(cx, old, p);
+      const name = place.name;
+      const t: any = {
+        store: p.store,
+        opts: { ...(p.scope ?? {}) },
+        name,
+        certainty: place.certainty ?? null,
+        where: place.where ?? null,
+        state: "todo",
+      };
+      if (p.store === "env") {
+        const sc = p.scope ?? {};
+        Object.assign(t, { project: sc.project ?? null, file: sc.file ?? null, opts: {} });
+      }
+      const k = keyOf(t);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      if (place.note === "gone") {
+        t.certainty = "gone";
+        unwritable.push({ ...t, why: "no longer there" });
+        continue;
+      }
+      const [ok, why] = this.writable(t.store);
+      if (!ok) unwritable.push({ ...t, why });
+      else if (sv.confirmed(t.certainty) || place.error) targets.push(t);
+      else unconfirmed.push(t);
+    }
+    if (repo) {
+      const rr = await sv.whereRepo(cx, repo, this.recipes);
+      const names = new Set([old.var, ...sv.recipeNames(this.recipes, old.site)]);
+      const det: Record<string, any> = {};
+      for (const d of await sv.detect(repo)) det[d.store] = d;
+      for (const [name, items] of Object.entries(rr.names as Record<string, any[]>)) {
+        for (const it of items) {
+          if (it.store === "file") continue;
+          const mine = it.key_id === old.id;
+          const unknown = it.key_id == null && names.has(name);
+          if (!(mine || unknown)) continue;
+          const opts = { ...((det[it.store] ?? {}).opts ?? {}) };
+          const t: any = {
+            store: it.store,
+            opts,
+            name,
+            certainty: it.certainty ?? null,
+            where: it.target ?? null,
+            state: "todo",
+          };
+          if (it.store === "env") {
+            const pid = await this.fl.cfg.projectId(repo);
+            Object.assign(t, { project: pid, file: it.file || ".env", opts: {} });
+          }
+          const k = keyOf(t);
+          if (seen.has(k)) continue;
+          seen.add(k);
+          const [ok, why] = this.writable(t.store);
+          if (!ok) unwritable.push({ ...t, why });
+          else if (mine && sv.confirmed(t.certainty)) targets.push(t);
+          else unconfirmed.push(t);
+        }
+      }
+    }
+    const repoReal = repo ? await fs.realPath(resolvePath(repo)) : null; // Path(repo).resolve(), not the git root
+    for (const h of scanHits) {
+      if (h.kind === "repo" && repo) {
+        const path = String(h.path ?? "");
+        const rel = path.slice(path.lastIndexOf("/") + 1);
+        const parent = path.slice(0, path.lastIndexOf("/"));
+        if (
+          parent === repoReal && (rel.startsWith(".env") || rel.endsWith(".env")) && h.var && valid("var", h.var)
+        ) {
+          const pid = await this.fl.cfg.projectId(repo);
+          const k = JSON.stringify(["env", h.var, [], pid, rel]);
+          if (!seen.has(k)) {
+            seen.add(k);
+            targets.push({
+              store: "env",
+              opts: {},
+              name: h.var,
+              certainty: "fingerprint",
+              project: pid,
+              file: rel,
+              where: `.env: ${h.var} (${rel})`,
+              state: "todo",
+            });
+          }
+          continue;
+        }
+      }
+      manual.push({ path: h.path ?? null, line: h.line ?? null, var: h.var ?? null, kind: h.kind ?? null });
+    }
+    return { targets, unconfirmed, unwritable, manual };
+  }
+
+  // ---------- the rotation ----------
+  async rotate(old: any, o: {
+    grace?: number | null;
+    includeUnconfirmed?: boolean;
+    dryRun?: boolean;
+    repo?: string | null;
+    scanHits?: any[];
+    redeploy?: boolean;
+  } = {}) {
+    const why = this.refuse(old);
+    if (why) return this.result("error", { old, error: why });
+    const graceSet = o.grace != null;
+    const grace = o.grace ?? DEFAULT_GRACE;
+    const inc = !!o.includeUnconfirmed;
+    const plan = await this.plan(old, o.repo ?? null, o.scanHits ?? []);
+    const writes = [...plan.targets, ...(inc ? plan.unconfirmed : [])];
+    const publicPlan = this.publicPlan(plan, inc);
+    const notReady = await this.preflight(writes);
+    if (notReady.length) {
+      const first = notReady[0];
+      const names = notReady.map((x) => `${x.store}` + (x.detail ? ` (${x.detail})` : "")).join(", ");
+      const hum = human(
+        `${first.fix || "unlock or sign in to " + first.store}` +
+          (notReady.length > 1 ? ` (and ${notReady.length - 1} more: see notReady)` : ""),
+        `keyrack rotate ${old.id}`,
+      );
+      const notes = [
+        ...this.planNotes(plan, inc),
+        `not ready: ${names}. Nothing was changed` + (o.dryRun ? "" : "; no key was made"),
+      ];
+      return this.result("needs_human", {
+        old,
+        plan: publicPlan,
+        action: o.dryRun ? "dry-run" : "refused",
+        reason: "locked_store",
+        notReady,
+        human: hum,
+        notes,
+      });
+    }
+    if (o.dryRun) {
+      return this.result("ok", { old, plan: publicPlan, action: "dry-run", notes: this.planNotes(plan, inc) });
+    }
+    const rid = crypto.randomUUID().replaceAll("-", "").slice(0, 8);
+    const started = iso(this.clock());
+    const storedTargets = writes.map(({ where: _w, ...t }) => t);
+    const unconf = inc ? [] : plan.unconfirmed.map((t) => ({ store: t.store, name: t.name, certainty: t.certainty }));
+    const manual = plan.manual.map((m) => ({ kind: m.kind, ...(m.var && valid("var", m.var) ? { var: m.var } : {}) }));
+    const unwritable = plan.unwritable.filter((t) => t.certainty !== "gone").map((t) => ({
+      store: t.store,
+      name: t.name,
+      why: t.why ?? null,
+    }));
+    await this.update(old.id, (x) => {
+      x.status = "retiring";
+      x.rotation = {
+        id: rid,
+        state: "minting",
+        startedAt: started,
+        targets: storedTargets,
+        unconfirmed: unconf,
+        manual,
+        unwritable,
+        graceSeconds: Math.trunc(grace / 1000),
+        graceSet,
+      };
+    });
+    let res: any;
+    try {
+      res = await this.mint(old, old.label ?? null);
+    } catch (x) {
+      await this.restore(old.id, `mint failed: ${(x as Error)?.constructor?.name ?? "Error"}`);
+      return this.result("error", {
+        old,
+        plan: publicPlan,
+        error: `minting the new key failed (${(x as Error)?.message ?? x}); nothing changed`,
+      });
+    }
+    const nid = res?.key_id;
+    if (!nid || !["ok", "partial"].includes(res?.status) || nid === old.id) {
+      await this.restore(old.id, "mint failed");
+      const st = res?.status === "needs_human" ? "needs_human" : "error";
+      return this.result(st, {
+        old,
+        plan: publicPlan,
+        human: res?.human ?? null,
+        error: res?.error || "no new key was made; nothing changed",
+      });
+    }
+    const nw = await this.adoptNew(old, nid);
+    let ok: boolean | null = null;
+    try {
+      ok = await this.check(nw);
+    } catch {
+      ok = null;
+    }
+    if (ok === false) return await this.abortNew(old, nw, publicPlan, "the new key failed the site's check");
+    await this.setRot(old.id, { state: "writing", newId: nid });
+    return await this.write(old.id, publicPlan, {
+      redeploy: !!o.redeploy,
+      cwd: o.repo ?? null,
+      notes: ok ? [] : ["the site has no check endpoint: the new key wasn't tested"],
+    });
+  }
+
+  publicPlan(plan: any, inc: boolean) {
+    const pub = (t: any) => {
+      const o: any = {};
+      for (const k of ["store", "name", "where", "certainty", "file"]) if (t[k] != null) o[k] = t[k];
+      return o;
+    };
+    return {
+      write: [...plan.targets, ...(inc ? plan.unconfirmed : [])].map(pub),
+      unconfirmed: inc ? [] : plan.unconfirmed.map(pub),
+      unwritable: plan.unwritable.map((t: any) => ({ ...pub(t), why: t.why ?? null })),
+      manual: plan.manual,
+    };
+  }
+
+  planNotes(plan: any, inc: boolean): string[] {
+    const n: string[] = [];
+    if (plan.unconfirmed.length && !inc) {
+      n.push(
+        `${plan.unconfirmed.length} place(s) may hold this key but can't be confirmed; they are left ` +
+          "alone (pass --include-unconfirmed to overwrite them)",
+      );
+    }
+    if (plan.manual.length) {
+      n.push(
+        `${plan.manual.length} other copy/copies found locally (shell history, other files, git ` +
+          "history): update or remove them by hand",
+      );
+    }
+    return n;
+  }
+
+  async restore(oid: string, why: string) {
+    await this.update(oid, (x) => {
+      x.status = "active";
+      x.rotation = { ...(x.rotation ?? {}), state: "aborted", abortedAt: now(), why };
+    });
+  }
+
+  async adoptNew(old: any, nid: string) {
+    let nw = await this.update(nid, (x) => {
+      x.rotatedFrom = old.id;
+      if (old.label) {
+        if (x.label && x.label !== old.label && !("siteLabel" in x)) x.siteLabel = x.label;
+        x.label = old.label;
+      }
+      for (const k of ["perms", "scope", "permsSource", "permsAt"]) if (k in old && !(k in x)) x[k] = old[k];
+      if (old.var && !x.var) x.var = old.var;
+      if (old.profile && !x.profile) x.profile = old.profile;
+    });
+    if (!nw.fingerprint) {
+      let s = null;
+      try {
+        s = (await this.fl.readAny(nw))[0];
+      } catch (x) {
+        if (!(x instanceof StoreError || x instanceof InvalidIdent)) throw x;
+      }
+      const fpv = s !== null ? await tryFingerprint(this.fl.home, s) : null;
+      if (fpv) {
+        nw = await this.update(nid, (x) => {
+          x.fingerprint = fpv;
+        });
+      }
+    }
+    return nw;
+  }
+
+  async abortNew(old: any, nw: any, plan: any, why: string) {
+    const notes: string[] = [];
+    let revoked = false;
+    try {
+      const r = await this.revoke(nw);
+      revoked = ["ok", "partial"].includes(r?.status);
+    } catch {
+      revoked = false;
+    }
+    if (!revoked) {
+      await this.update(nw.id, (x) => {
+        x.status = "orphan";
+        if (x.label && !("siteLabel" in x)) x.siteLabel = x.label;
+        x.label = `orphan-${x.id}`;
+      });
+      notes.push(
+        `the new key ${nw.id} couldn't be revoked; it is marked orphan (never reused): revoke it ` +
+          `on ${nw.site} by hand`,
+      );
+    }
+    await this.restore(old.id, why);
+    return this.result("error", {
+      old,
+      new: nw,
+      plan,
+      notes,
+      error: `${why}; the old key is untouched and still active`,
+    });
+  }
+
+  private async ctxProject(t: any, cwd: string | null): Promise<[Project | null, string | null]> {
+    if (t.store !== "env") return [new Project(), null];
+    const root = cwd ? await projectRoot(cwd) : null;
+    if (!root || (await this.fl.cfg.projectId(root)) !== t.project) {
+      return [null, "run `keyrack rotate --resume` inside that project (its .env is there)"];
+    }
+    return [new Project(root, t.project, join(root, t.file || ".env")), null];
+  }
+
+  async write(oid: string, plan: any, o: { redeploy?: boolean; notes?: string[]; cwd?: string | null } = {}) {
+    const notes = o.notes ?? [];
+    let old = await this.get(oid);
+    const rot = old?.rotation ?? {};
+    let nw: any = await this.get(rot.newId || "");
+    if (!nw) return this.result("error", { old, error: "the new key isn't in the ledger any more" });
+    let secret = null;
+    try {
+      secret = (await this.fl.readAny(nw))[0];
+    } catch (x) {
+      if (!(x instanceof StoreError || x instanceof InvalidIdent)) throw x;
+    }
+    if (secret === null) {
+      return this.result("partial", {
+        old,
+        new: nw,
+        plan,
+        error: "the new key isn't readable from the recovery store; unlock it and run keyrack rotate --resume",
+        notes,
+      });
+    }
+    const done: any[] = [], failed: any[] = [], after: any[] = [];
+    const targets: any[] = [...(rot.targets ?? [])];
+    for (let i = 0; i < targets.length; i++) {
+      const t = targets[i];
+      if (t.state === "done") continue;
+      const [proj, why] = await this.ctxProject(t, o.cwd ?? null);
+      if (proj === null) {
+        Object.assign(t, { state: "failed", error: why });
+        failed.push({ store: t.store, name: t.name, error: why });
+        continue;
+      }
+      nw = await this.get(nw.id);
+      const [, delivered, pending] = await this.fl.deliver(
+        nw,
+        secret,
+        [[t.store, { ...(t.opts ?? {}) }]],
+        proj,
+        t.name,
+      );
+      if (delivered.length) {
+        Object.assign(t, { state: "done", at: now() });
+        delete t.error;
+        done.push({ store: t.store, name: t.name, to: delivered[0].to ?? null });
+        let a: any = null, h: any = null;
+        try {
+          h = this.fl.openStore(t.store, t.opts ?? null);
+          a = h.afterUpdate({ scope: t.opts ?? {} });
+        } catch (x) {
+          if (!(x instanceof StoreError || x instanceof InvalidIdent)) throw x;
+        }
+        if (a && a.kind !== "none") {
+          const entry: any = { store: t.store, name: t.name, ...a };
+          if (o.redeploy && a.can_redeploy) {
+            try {
+              entry.redeployed = await h.redeploy({ scope: t.opts ?? {} });
+            } catch (x) {
+              if (!(x instanceof StoreError || x instanceof NotSupported)) throw x;
+              entry.redeploy_error = (x as Error).message;
+            }
+          }
+          if (!after.some((y) => JSON.stringify(y) === JSON.stringify(entry))) after.push(entry);
+        }
+      } else {
+        const m = pending.length ? pending[0].message : "not delivered";
+        Object.assign(t, { state: "failed", error: m });
+        failed.push({ store: t.store, name: t.name, error: m, fix: pending.length ? pending[0].fix : null });
+      }
+      targets[i] = t;
+      await this.setRot(oid, { targets });
+    }
+    if (failed.length) {
+      return this.result("partial", {
+        old: await this.get(oid),
+        new: nw,
+        plan,
+        done,
+        failed,
+        after,
+        notes: [
+          ...notes,
+          "some places still have the old key; `keyrack rotate --resume` " +
+          "(or `keyrack sync`) retries them; the old key stays active until then",
+        ],
+        human: human(`${failed[0].store}: ${failed[0].fix || failed[0].error}`, `keyrack rotate --resume ${oid}`),
+      });
+    }
+    const grace = Number.isFinite(rot.graceSeconds) ? rot.graceSeconds * 1000 : DEFAULT_GRACE;
+    const until = iso(this.clock() + grace);
+    await this.setRot(oid, { state: "retiring", graceUntil: until, writtenAt: now() });
+    old = await this.get(oid);
+    const n = [
+      ...notes,
+      `old key ${oid} stays valid until ${until} (grace); then \`keyrack rotate --finish\` revokes it`,
+    ];
+    const unconf = rot.unconfirmed ?? [];
+    const manual = plan?.manual ?? [];
+    let hum = null;
+    if (unconf.length || manual.length) {
+      hum = human(
+        `${unconf.length} unconfirmed place(s) and ${manual.length} local copy/copies still hold the ` +
+          "old key (listed above); update them before the grace period ends",
+        `keyrack where ${oid}`,
+      );
+    }
+    return this.result(hum ? "needs_human" : "ok", { old, new: nw, plan, done, after, notes: n, human: hum });
+  }
+
+  // ---------- resume ----------
+  async resume(old: any, o: { cwd?: string | null; redeploy?: boolean } = {}) {
+    const rot = old?.rotation ?? {};
+    const st = rot.state;
+    if (st === "minting") {
+      const later = (await this.fl.ledger.load()).filter((x) =>
+        x.site === old.site && x.status === "active" && x.id !== old.id &&
+        (x.createdAt || "") >= (rot.startedAt || "~") && (x.label === old.label || x.rotatedFrom === old.id)
+      );
+      if (later.length === 1) {
+        const nw = await this.adoptNew(old, later[0].id);
+        await this.setRot(old.id, { state: "writing", newId: nw.id });
+        return await this.write(old.id, null, {
+          redeploy: o.redeploy,
+          cwd: o.cwd ?? null,
+          notes: ["resumed after an interrupted mint (the new key was found in the ledger)"],
+        });
+      }
+      await this.restore(old.id, "interrupted mint");
+      return this.result("needs_human", {
+        old,
+        action: "aborted",
+        human: human(
+          `a rotation of ${old.id} was interrupted while minting; the old key is active again. Check ` +
+            `${old.site}'s keys page for a key Keyrack never stored, then run keyrack rotate ${old.id} again`,
+        ),
+      });
+    }
+    if (st === "writing") {
+      return await this.write(old.id, null, { redeploy: o.redeploy, cwd: o.cwd ?? null, notes: ["resumed"] });
+    }
+    return this.result("ok", {
+      old,
+      action: "nothing-to-resume",
+      notes: [`rotation state is ${st || "none"}; nothing to resume`],
+    });
+  }
+
+  // ---------- finish ----------
+  async finish(only: string | null = null) {
+    const rows: any[] = [];
+    let worst = "ok";
+    for (const e of await this.fl.ledger.load()) {
+      if (e.status !== "retiring" || (only && e.id !== only)) continue;
+      const rot = e.rotation ?? {};
+      const row: any = { key_id: e.id, site: e.site ?? null, label: e.label ?? null, new_key_id: rot.newId ?? null };
+      if (rot.state !== "retiring") {
+        Object.assign(row, {
+          result: "waiting",
+          why: `rotation is ${rot.state ?? "None"} (keyrack rotate --resume ${e.id})`,
+        });
+        worst = worse(worst, "needs_human");
+        rows.push(row);
+        continue;
+      }
+      const until = ts(rot.graceUntil);
+      if (until !== null && this.clock() < until) {
+        Object.assign(row, { result: "waiting", why: `grace period until ${rot.graceUntil}` });
+        rows.push(row);
+        continue;
+      }
+      let lu: number | null;
+      try {
+        lu = await this.lastUsed(e);
+      } catch {
+        lu = null;
+      }
+      const started = ts(rot.writtenAt || rot.startedAt);
+      const left = Rotator.left(rot);
+      if (lu === null && left.length) {
+        Object.assign(row, {
+          result: "held",
+          reason: "unknown_usage",
+          left,
+          why: `${e.site} doesn't show when a key was last used, and ` +
+            `${Rotator.describeLeft(left)} may still hold the old key. Update or remove them ` +
+            `(keyrack where ${e.id}); then revoke it yourself if you're sure: ` +
+            `keyrack revoke ${e.id} --yes`,
+        });
+        worst = worse(worst, "needs_human");
+        rows.push(row);
+        continue;
+      }
+      if (lu === null && !rot.graceSet && started !== null && this.clock() < started + NO_SIGNAL_WAIT) {
+        Object.assign(row, {
+          result: "waiting",
+          why: `${e.site} doesn't show when a key was last used: the old ` +
+            `key is revoked ${NO_SIGNAL_WAIT / DAY} days after the rotation, from ` +
+            `${iso(started + NO_SIGNAL_WAIT)}`,
+        });
+        rows.push(row);
+        continue;
+      }
+      if (lu !== null && started !== null && lu > started) {
+        Object.assign(row, {
+          result: "still-used",
+          lastUsed: iso(lu),
+          why: `the site says the old key was used at ${iso(lu)}, after the rotation; something still ` +
+            `has it. Find it: keyrack where ${e.id}`,
+        });
+        worst = worse(worst, "needs_human");
+        rows.push(row);
+        continue;
+      }
+      let r: any;
+      try {
+        r = await this.revoke(e);
+      } catch (x) {
+        r = { status: "error", error: (x as Error)?.message ?? String(x) };
+      }
+      if (["ok", "partial"].includes(r?.status)) {
+        await this.setRot(e.id, { state: "finished", finishedAt: now() });
+        if (left.length) row.stale = left;
+        Object.assign(row, {
+          result: "revoked",
+          lastUsed: lu && lu !== NEVER ? iso(lu) : null,
+          usage: lu !== null
+            ? (lu === NEVER ? "checked: never used" : "checked: not used since the rotation")
+            : "unknown (grace period only)",
+        });
+        if (r.status === "partial") {
+          worst = worse(worst, "partial");
+          row.pending = r.pending ?? null;
+        }
+      } else {
+        Object.assign(row, { result: "error", why: r?.error || "revoke failed", human: r?.human ?? null });
+        worst = worse(worst, r?.status === "needs_human" ? "needs_human" : "error");
+      }
+      rows.push(row);
+    }
+    return { schema: SCHEMA, action: "finish", status: worst, exit: EXIT[worst], keys: rows };
+  }
+
+  static left(rot: any): any[] {
+    const out: any[] = (rot.unconfirmed ?? []).map((u: any) => ({
+      place: "unconfirmed",
+      store: u.store ?? null,
+      name: u.name ?? null,
+    }));
+    for (const m of rot.manual ?? []) {
+      out.push({ place: "by-hand", kind: m.kind ?? null, ...(m.var ? { name: m.var } : {}) });
+    }
+    for (const u of rot.unwritable ?? []) {
+      out.push({ place: "unwritable", store: u.store ?? null, name: u.name ?? null });
+    }
+    return out;
+  }
+
+  static describeLeft(left: any[]): string {
+    const parts = left.slice(0, 4).map((x) =>
+      x.place === "by-hand"
+        ? `a local copy (${x.kind || "file"}` + (x.name ? ` ${x.name}` : "") + ")"
+        : `${x.store} ${x.name || ""}`.trim() + ` (${x.place})`
+    );
+    return parts.join(", ") + (left.length > 4 ? ` and ${left.length - 4} more` : "");
+  }
+}
+
+/** Active keys whose validUntil is within `withinMs` (or already past). */
+export function expiring(entries: any[], withinMs: number, today: Date = new Date()): any[] {
+  const t0 = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
+  const limit = t0 + Math.max(0, Math.floor(withinMs / DAY)) * DAY;
+  return entries.filter((e) => {
+    if (e.status !== "active" || !e.validUntil) return false;
+    const m = String(e.validUntil).slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return false;
+    return Date.UTC(+m[1], +m[2] - 1, +m[3]) <= limit;
+  });
+}

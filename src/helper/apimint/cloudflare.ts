@@ -1,0 +1,1558 @@
+// Cloudflare API tokens with real permissions, through Cloudflare's own API (kgstores/cloudflare.py; no dashboard
+// driving).
+//
+//     keyrack get cloudflare --perm r2:edit --scope bucket=media --label media-uploader
+//
+// A "token creator" token (User > API Tokens > Edit, the dashboard's "Create additional tokens" template) is kept in
+// the recovery store and tracked in the ledger as site "cloudflare", label CREATOR_LABEL, perms ["api_tokens:edit"].
+// It is minted by the browser recipe (`keyrack get cloudflare --label keyrack-token-creator`) or pasted once
+// (`keyrack cloudflare setup --paste`). With it Keyrack calls (https://api.cloudflare.com/client/v4 only):
+//
+//     GET    /user/tokens/permission_groups   ids, names, scopes (cached in <keyrack home>/cloudflare.json)
+//     GET    /accounts, /zones?name=          resolve account=<name>, zone=<domain> (optional)
+//     POST   /user/tokens                     create: {name, policies, expires_on, condition}
+//     GET    /user/tokens/{id}                read back what Cloudflare granted
+//     DELETE /user/tokens/{id}                revoke
+//     GET    /user/tokens                     list (discover: rows with no values)
+//     GET    /user/tokens/verify              (with the minted token itself) is it valid?
+//
+// Perms are short aliases (`r2:read`, `dns:edit`, ...; `:write` = `:edit`) or the exact Cloudflare permission group
+// name ("Workers R2 Storage Write"). The ledger records canonical perms: the alias, or `cf:<slugged group name>` for
+// groups without one, with permsSource "cloudflare-api": what Cloudflare *says* the token has, read back after
+// creation.
+//
+// Scope: account=<name|id> (default: the only account), zone=<domain|zone id>, bucket=<name> (+ jurisdiction=eu|
+// fedramp, default "default"), ttl=90d|12h|none (default 90d), ip=<cidr> (repeatable), s3=true (deliver R2 S3
+// credentials). Recorded scope (used for reuse matching): account=<first 8 hex of the id>, zone=<domain> (or
+// z-<first 8 hex>), bucket=<name>, jurisdiction.
+//
+// R2 S3 credentials (developers.cloudflare.com/r2/api/tokens): Access Key ID = the token id; Secret Access Key =
+// SHA-256 hex of the token value. With `--format s3` the token itself goes only to the recovery store and two linked
+// ledger entries (derivedFrom = the token's ledger id, no perms, so a plain `get` never hands them out) are delivered
+// as R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY.
+//
+// Secrets: the creator and minted tokens live in memory as `Secret` and only ever go into an Authorization header
+// or a store; error text is redacted. Nothing here prints. Network: only the injected fetchFn, only
+// https://api.cloudflare.com/client/v4, never following a redirect.
+// deno-lint-ignore-file no-explicit-any
+import * as fs from "../../core/fs.ts";
+import * as permsMod from "../../core/perms.ts";
+import { join, resolve as resolvePath } from "../../core/path.ts";
+import { pyRepr } from "../../core/pyrepr.ts";
+import { codePointCompare, dumps } from "../../core/pyjson.ts";
+import { ConfigError } from "../../core/config.ts";
+import { InvalidIdent, now, Secret, StoreError, valid } from "../stores/base.ts";
+import { redact } from "../stores/runner.ts";
+import { type Entry, type Flow, human, MintFailed, Project, result, setOn, type Target } from "../flow.ts";
+
+export const SITE = "cloudflare";
+export const API_MINT = "cloudflare"; // recipe field `apiMint: "cloudflare"` routes perm requests here
+export const CREATOR_LABEL = "keyrack-token-creator";
+export const CREATOR_LABELS = [CREATOR_LABEL, "keygal-token-creator"]; // + the label creators made before the rename
+export const CREATOR_PERMS = ["api_tokens:edit"];
+export const CREATOR_VAR = "CLOUDFLARE_TOKEN_CREATOR";
+export const DEFAULT_VAR = "CLOUDFLARE_API_TOKEN"; // what wrangler and the Cloudflare SDKs read
+export const S3_VARS = ["R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"];
+export const SOURCE = "cloudflare-api";
+export const API = "https://api.cloudflare.com/client/v4";
+export const TIMEOUT = 20; // seconds
+export const DEFAULT_TTL_DAYS = 90;
+const DAY = 86_400_000, HOUR = 3_600_000;
+export const CACHE_MAX_AGE = 7 * DAY;
+
+export const ACCOUNT = "account", ZONE = "zone", BUCKET = "bucket", USER = "user";
+// most specific first
+export const SCOPE_KIND: Array<[string, string]> = [
+  ["com.cloudflare.edge.r2.bucket", BUCKET],
+  ["com.cloudflare.api.account.zone", ZONE],
+  ["com.cloudflare.api.account", ACCOUNT],
+  ["com.cloudflare.api.user", USER],
+];
+
+// alias -> exact Cloudflare permission group name. Checked against the live list at use: an alias whose group
+// Cloudflare doesn't list is an error that names it (use the exact name instead).
+export const ALIASES: Record<string, string> = {
+  "account:read": "Account Settings Read",
+  "account:edit": "Account Settings Write",
+  "analytics:read": "Analytics Read",
+  "account-analytics:read": "Account Analytics Read",
+  "cache:purge": "Cache Purge",
+  "d1:read": "D1 Read",
+  "d1:edit": "D1 Write",
+  "dns:read": "DNS Read",
+  "dns:edit": "DNS Write",
+  "kv:read": "Workers KV Storage Read",
+  "kv:edit": "Workers KV Storage Write",
+  "pages:read": "Pages Read",
+  "pages:edit": "Pages Write",
+  "queues:read": "Queues Read",
+  "queues:edit": "Queues Write",
+  "r2:read": "Workers R2 Storage Read",
+  "r2:edit": "Workers R2 Storage Write",
+  "r2-objects:read": "Workers R2 Storage Bucket Item Read",
+  "r2-objects:edit": "Workers R2 Storage Bucket Item Write",
+  "ssl:read": "SSL and Certificates Read",
+  "ssl:edit": "SSL and Certificates Write",
+  "workers:read": "Workers Scripts Read",
+  "workers:edit": "Workers Scripts Write",
+  "workers-routes:read": "Workers Routes Read",
+  "workers-routes:edit": "Workers Routes Write",
+  "workers-tail:read": "Workers Tail Read",
+  "workers-ai:read": "Workers AI Read",
+  "workers-ai:edit": "Workers AI Write",
+  "zone:read": "Zone Read",
+  "zone:edit": "Zone Write",
+  "zone-settings:read": "Zone Settings Read",
+  "zone-settings:edit": "Zone Settings Write",
+};
+// With bucket=<name>, account-level R2 perms can't be limited to a bucket; these are what can.
+export const BUCKET_SWAP: Record<string, string> = { "r2:read": "r2-objects:read", "r2:edit": "r2-objects:edit" };
+const REVERSE: Record<string, string> = Object.fromEntries(
+  Object.entries(ALIASES).map(([k, v]) => [v.toLowerCase(), k]),
+);
+export const SCOPE_NAMES = ["account", "zone", "bucket", "jurisdiction", "ttl", "ip", "s3"];
+const HEX32 = /^[0-9a-f]{32}$/;
+const has = (o: object, k: string) => Object.hasOwn(o, k);
+const isObj = (x: unknown): x is Record<string, any> => !!x && typeof x === "object" && !Array.isArray(x);
+const cpSlice = (s: string, n: number) => [...s].slice(0, n).join("");
+
+export type ErrKind = "error" | "needs_human" | "denied" | "not_found" | "unreachable";
+
+/** A safe-to-print problem. kind: error | needs_human | denied | not_found | unreachable. */
+export class CFError extends Error {
+  constructor(msg: string, public kind: ErrKind = "error", public then: string | null = null) {
+    super(msg);
+  }
+}
+
+export function slug(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 61);
+}
+
+/** The ledger perm for a Cloudflare group name: its alias, else cf:<slug>. */
+export function canonical(name: string): string {
+  return REVERSE[name.toLowerCase()] || "cf:" + slug(name);
+}
+
+/** R2 S3 Secret Access Key: SHA-256 hex of the token value (Cloudflare R2 docs). Unlike Secret.sha256, unstripped. */
+export async function s3Secret(value: Secret): Promise<Secret> {
+  const d = new Uint8Array(await crypto.subtle.digest("SHA-256", value.reveal() as unknown as ArrayBuffer));
+  return new Secret([...d].map((b) => b.toString(16).padStart(2, "0")).join(""));
+}
+
+/** Secrets (every encoding runner.redact knows) and any Bearer value out; at most 300 chars. */
+export function redactText(text: unknown, secrets: Array<Secret | string | null | undefined> = []): string {
+  const t = redact(String(text), secrets.filter((s): s is Secret | string => !!s));
+  return cpSlice(t.replace(/(bearer\s+)\S+/gi, "$1<redacted>"), 300);
+}
+
+// ---------- HTTP ----------
+export type FetchFn = typeof fetch;
+
+/** [status, body bytes] (urllib_transport). HTTPS to api.cloudflare.com/client/v4 only; never follows a redirect
+ * (the token would go along); timeout in seconds. Network errors are thrown as they come (Client wraps them). */
+export async function apiRequest(
+  fetchFn: FetchFn,
+  method: string,
+  url: string,
+  headers: Record<string, string>,
+  body: Uint8Array | null,
+  timeout: number,
+): Promise<[number, Uint8Array]> {
+  if (!url.startsWith(API + "/")) throw new CFError("refusing a request outside https://api.cloudflare.com/client/v4");
+  const r = await fetchFn(url, {
+    method,
+    headers,
+    body: body as BodyInit | null,
+    redirect: "manual",
+    signal: AbortSignal.timeout(timeout * 1000),
+  });
+  return [r.status, new Uint8Array(await r.arrayBuffer())];
+}
+
+export class Client {
+  readonly #t: Secret;
+  readonly fetchFn: FetchFn;
+  readonly timeout: number;
+  constructor(token: Secret, fetchFn: FetchFn | null = null, timeout = TIMEOUT) {
+    if (!(token instanceof Secret)) throw new TypeError("Client needs a Secret");
+    this.#t = token;
+    this.fetchFn = fetchFn ?? ((...a: Parameters<FetchFn>) => fetch(...a));
+    this.timeout = timeout;
+  }
+
+  async call(method: string, path: string, body: unknown = null, o: { ok404?: boolean } = {}): Promise<any> {
+    if (!path.startsWith("/") || path.includes("://") || path.includes("..")) throw new CFError("bad API path");
+    const headers = {
+      "Authorization": "Bearer " + this.#t.revealStr(),
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "User-Agent": "keyrack",
+    };
+    const data = body !== null && body !== undefined ? new TextEncoder().encode(JSON.stringify(body)) : null;
+    let status: number, raw: Uint8Array;
+    try {
+      [status, raw] = await apiRequest(this.fetchFn, method, API + path, headers, data, this.timeout);
+    } catch (x) {
+      if (x instanceof CFError) throw x;
+      const why = (x as Error)?.name === "TimeoutError" ? "timed out" : (x as Error)?.message ?? x;
+      throw new CFError(`Cloudflare API unreachable (${redactText(why, [this.#t])})`, "unreachable");
+    }
+    if (status === 404 && o.ok404) return null;
+    let d: any;
+    try {
+      const t = new TextDecoder().decode(raw);
+      d = JSON.parse(t || "{}");
+    } catch {
+      d = {};
+    }
+    if (!(status >= 200 && status < 300) || (isObj(d) && d.success === false)) {
+      const errs = isObj(d) && Array.isArray(d.errors) ? d.errors : [];
+      const msg = errs.filter(isObj).map((e: any) => pyStr(e.message)).join("; ") || `HTTP ${status}`;
+      const kind: ErrKind = status === 401 || status === 403 ? "denied" : status === 404 ? "not_found" : "error";
+      throw new CFError(`Cloudflare ${method} ${path.split("?")[0]}: ${redactText(msg, [this.#t])}`, kind);
+    }
+    return isObj(d) ? d.result ?? null : null;
+  }
+}
+
+/** kgstores/stores.py ts(): an ISO stamp ("Z" allowed; naive = UTC) -> epoch ms, else null. */
+function pyTs(s: unknown): number | null {
+  if (typeof s !== "string") return null;
+  const m = s.replace("Z", "+00:00").match(
+    /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(\.\d{1,6})?)?)?([+-]\d{2}:\d{2})?$/,
+  );
+  if (!m) return null;
+  const t = Date.parse(
+    `${m[1]}-${m[2]}-${m[3]}T${m[4] ?? "00"}:${m[5] ?? "00"}:${m[6] ?? "00"}${(m[7] ?? "").slice(0, 4)}${m[8] ?? "Z"}`,
+  );
+  return Number.isFinite(t) ? t : null;
+}
+
+function pyStr(v: unknown): string {
+  if (v === null || v === undefined) return "None";
+  if (v === true) return "True";
+  if (v === false) return "False";
+  return typeof v === "string" ? v : typeof v === "object" ? pyRepr(v) : String(v);
+}
+
+// ---------- request parsing ----------
+/** --perm values (comma lists, repeatable) -> list of raw strings (aliases or exact names). */
+export function splitPerms(values: unknown[] | null | undefined): string[] {
+  const out: string[] = [];
+  for (const v of values ?? []) out.push(...String(v).split(",").map((x) => x.trim()).filter(Boolean));
+  return out;
+}
+
+export interface ScopeReq {
+  ip: string[];
+  [k: string]: any;
+}
+
+/** --scope k=v (comma lists, repeatable; ip may repeat) -> {name: value, ip: [cidr, ...]}. */
+export function parseScope(values: unknown[] | null | undefined): ScopeReq {
+  const out: ScopeReq = { ip: [] };
+  for (const v of values ?? []) {
+    for (let part of String(v).split(",")) {
+      part = part.trim();
+      if (!part) continue;
+      const i = part.indexOf("=");
+      const k = (i < 0 ? part : part.slice(0, i)).trim().toLowerCase(), val = i < 0 ? "" : part.slice(i + 1).trim();
+      if (i < 0 || !val) throw new CFError(`scope needs name=value, got ${pyRepr(part)}`);
+      if (!SCOPE_NAMES.includes(k)) {
+        throw new CFError(`unknown Cloudflare scope ${pyRepr(k)}; use one of: ${SCOPE_NAMES.join(", ")}`);
+      }
+      if (k === "ip") {
+        try {
+          out.ip.push(ipNetwork(val));
+        } catch {
+          throw new CFError(`ip=${val} isn't an IP address or CIDR range`);
+        }
+      } else out[k] = val;
+    }
+  }
+  return out;
+}
+
+/** '90d' | '12h' | 'none' -> milliseconds, or null (no expiry; only when said explicitly). */
+export function parseTtl(v: string | null | undefined): number | null {
+  if (v === null || v === undefined) return DEFAULT_TTL_DAYS * DAY;
+  const s = String(v).toLowerCase();
+  if (s === "none") return null;
+  const m = s.match(/^([0-9]{1,4})([dh])$/);
+  if (!m || parseInt(m[1], 10) < 1) {
+    throw new CFError(`ttl=${v}: use e.g. 90d, 12h, or none (a token that never expires)`);
+  }
+  return parseInt(m[1], 10) * (m[2] === "d" ? DAY : HOUR);
+}
+
+export function groupKind(g: any): string {
+  const scopes: unknown[] = Array.isArray(g?.scopes) ? g.scopes : [];
+  for (const [s, k] of SCOPE_KIND) if (scopes.includes(s)) return k;
+  return !scopes.length ? USER : "other";
+}
+
+export function suggest(word: string, groups: any[], n = 4): string[] {
+  const pool = [...Object.keys(ALIASES), ...groups.map((g) => g.name)];
+  const low = new Map<string, string>();
+  for (const p of pool) low.set(p.toLowerCase(), p);
+  return getCloseMatches(word.toLowerCase(), [...low.keys()], n, 0.5).map((h) => low.get(h)!);
+}
+
+export type Resolved = Array<[string, any[]]>;
+
+/** [[canonical perm, [group, ...]]] for the requested aliases / exact names, sorted by perm. Throws CFError for
+ * unknown names (with suggestions) and for user-level groups (Keyrack never mints user-level tokens). */
+export function resolvePerms(raw: string[], groups: any[], bucket = false): Resolved {
+  const byName = new Map<string, any[]>();
+  for (const g of groups) {
+    const k = g.name.toLowerCase();
+    if (!byName.has(k)) byName.set(k, []);
+    byName.get(k)!.push(g);
+  }
+  const bySlug = new Map<string, any[]>();
+  for (const [n, v] of byName) bySlug.set("cf:" + slug(n), v);
+  const out = new Map<string, any[]>();
+  for (const item of raw) {
+    let low = item.toLowerCase();
+    if (/^[a-z0-9-]+:write$/.test(low)) low = low.slice(0, -"write".length) + "edit";
+    if (bucket && has(BUCKET_SWAP, low)) low = BUCKET_SWAP[low];
+    let gs: any[] | undefined;
+    if (has(ALIASES, low)) {
+      gs = byName.get(ALIASES[low].toLowerCase());
+      if (!gs) {
+        throw new CFError(
+          `${item} maps to Cloudflare's "${ALIASES[low]}", which your account's permission ` +
+            "list doesn't have; pick an exact name from `keyrack perms --known cloudflare`",
+        );
+      }
+    } else if (bySlug.has(low)) gs = bySlug.get(low)!;
+    else if (byName.has(low)) gs = byName.get(low)!;
+    else {
+      const close = suggest(item, groups);
+      throw new CFError(
+        `unknown Cloudflare permission ${pyRepr(item)}` +
+          (close.length ? `; did you mean: ${close.join(", ")}?` : "") +
+          " (all of them: keyrack perms --known cloudflare)",
+      );
+    }
+    if (gs.some((g) => [USER, "other"].includes(groupKind(g)))) {
+      throw new CFError(
+        `${item} ("${gs[0].name}") is a user-level permission; Keyrack only creates account/zone/bucket tokens`,
+      );
+    }
+    out.set(canonical(gs[0].name), gs);
+  }
+  return [...out.entries()].sort((a, b) => codePointCompare(a[0], b[0]));
+}
+
+/** One allow policy per resource kind. Resource keys from developers.cloudflare.com
+ * (fundamentals/api/how-to/create-via-api, r2/api/tokens). */
+export function buildPolicies(
+  resolved: Resolved,
+  accountId: string,
+  zoneId: string | null = null,
+  bucket: string | null = null,
+  jurisdiction = "default",
+): any[] {
+  const acct = `com.cloudflare.api.account.${accountId}`;
+  const byKind = new Map<string, Map<string, { id: string; name: string }>>();
+  for (const [, gs] of resolved) {
+    for (const g of gs) {
+      const k = groupKind(g);
+      if (!byKind.has(k)) byKind.set(k, new Map());
+      byKind.get(k)!.set(g.id, { id: g.id, name: g.name });
+    }
+  }
+  if (zoneId && !byKind.has(ZONE)) {
+    throw new CFError("zone= only limits zone permissions (dns:*, zone:*, cache:purge, ...); none were asked for");
+  }
+  if (bucket && !byKind.has(BUCKET)) {
+    throw new CFError(
+      "bucket= only limits R2 object permissions (r2:read, r2:edit, r2-objects:*); none were asked for",
+    );
+  }
+  const pols: any[] = [];
+  for (const kind of [ACCOUNT, ZONE, BUCKET]) {
+    if (!byKind.has(kind)) continue;
+    let res: Record<string, any>;
+    if (kind === ACCOUNT) res = { [acct]: "*" };
+    else if (kind === ZONE) {
+      res = zoneId
+        ? { [`com.cloudflare.api.account.zone.${zoneId}`]: "*" }
+        : { [acct]: { "com.cloudflare.api.account.zone.*": "*" } };
+    } else {
+      res = bucket
+        ? { [`com.cloudflare.edge.r2.bucket.${accountId}_${jurisdiction}_${bucket}`]: "*" }
+        : { [acct]: { "com.cloudflare.edge.r2.bucket.*": "*" } };
+    }
+    const groups = [...byKind.get(kind)!.values()].map((g, i) => [g, i] as const).sort((a, b) =>
+      codePointCompare(a[0].name, b[0].name) || a[1] - b[1]
+    ).map(([g]) => g);
+    pols.push({ effect: "allow", resources: res, permission_groups: groups });
+  }
+  return pols;
+}
+
+function resourceKeys(res: unknown, out: string[] = []): string[] {
+  if (!isObj(res)) return out;
+  for (const [k, v] of Object.entries(res)) {
+    out.push(k);
+    if (isObj(v)) resourceKeys(v, out);
+  }
+  return out;
+}
+
+export interface PolicySummary {
+  effect: unknown;
+  groups: string[];
+  resources: string[];
+}
+
+/** [canonical perms, readable summary] from a token's policies as Cloudflare returns them. */
+export function granted(policies: unknown): [string[], PolicySummary[]] {
+  const perms = new Set<string>(), summary: PolicySummary[] = [];
+  for (const p of Array.isArray(policies) ? policies : []) {
+    if (!isObj(p)) continue;
+    const names: string[] = (Array.isArray(p.permission_groups) ? p.permission_groups : [])
+      .filter((g: unknown) => isObj(g) && g.name).map((g: any) => g.name);
+    if (p.effect === "allow") { for (const n of names) perms.add(canonical(n)); }
+    summary.push({
+      effect: p.effect ?? null,
+      groups: [...names].sort(codePointCompare),
+      resources: resourceKeys(p.resources),
+    });
+  }
+  return [[...perms].sort(codePointCompare), summary];
+}
+
+/** Python strftime("%Y-%m-%dT%H:%M:%SZ") of a UTC instant. */
+export function iso(d: Date): string {
+  return d.toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+
+/** The scope a token's policies limit it to, in the recorded form (account=<8 hex>, zone=z-<8 hex>,
+ * bucket=<name>, jurisdiction): only names with exactly one value across the allow policies. */
+export function scopeFromPolicies(policies: unknown): Record<string, string> {
+  const accts = new Set<string>(), zones = new Set<string>(), buckets = new Set<string>(), jurs = new Set<string>();
+  for (const p of Array.isArray(policies) ? policies : []) {
+    if (!isObj(p) || p.effect !== "allow") continue;
+    for (const k of resourceKeys(p.resources)) {
+      let m = k.match(/^com\.cloudflare\.api\.account\.([0-9a-f]{32})$/);
+      if (m) accts.add(m[1]);
+      m = k.match(/^com\.cloudflare\.api\.account\.zone\.([0-9a-f]{32})$/);
+      if (m) zones.add(m[1]);
+      m = k.match(/^com\.cloudflare\.edge\.r2\.bucket\.([0-9a-f]{32})_([a-z]+)_([a-z0-9][a-z0-9-]{1,62})$/);
+      if (m) {
+        accts.add(m[1]);
+        jurs.add(m[2]);
+        buckets.add(m[3]);
+      }
+    }
+  }
+  const out: Record<string, string> = {};
+  if (accts.size === 1) out.account = [...accts][0].slice(0, 8);
+  if (zones.size === 1) out.zone = "z-" + [...zones][0].slice(0, 8);
+  if (buckets.size === 1) {
+    out.bucket = [...buckets][0];
+    if (jurs.size === 1 && [...jurs][0] !== "default") out.jurisdiction = [...jurs][0];
+  }
+  try {
+    return permsMod.checkScope(out);
+  } catch {
+    return {};
+  }
+}
+
+export interface TokenRow {
+  siteKeyId: string;
+  siteLabel: string | null;
+  status: string | null;
+  createdOnSite: string | null;
+  lastUsed: string | null;
+  expiresOn: string | null;
+  perms: string[];
+  scope: Record<string, string>;
+  permsSource: "site";
+  policies: PolicySummary[];
+}
+
+/** Perms as a discovered row records them: the canonical form, the creator's User > API Tokens > Edit as
+ * api_tokens:edit (what the ledger's creator entry carries); anything checkPerms refuses is dropped. */
+function rowPerms(policies: unknown): string[] {
+  const [perms] = granted(policies);
+  const out = perms.map((p) => p === "cf:api-tokens-write" ? CREATOR_PERMS[0] : p).filter((p) => {
+    try {
+      permsMod.checkPerm(p);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  return [...new Set(out)].sort(codePointCompare).slice(0, permsMod.MAX_PERMS);
+}
+
+const strOrNull = (v: unknown) => typeof v === "string" && v ? v : null;
+
+/** Every token the client's user has (GET /user/tokens, paged), as discover rows: no values. */
+export async function listTokens(cf: Client, perPage = 50, maxPages = 40): Promise<TokenRow[]> {
+  const out: TokenRow[] = [];
+  for (let page = 1; page <= maxPages; page++) {
+    const res = await cf.call("GET", `/user/tokens?page=${page}&per_page=${perPage}`);
+    const items = Array.isArray(res) ? res : [];
+    for (const t of items) {
+      if (!isObj(t) || !HEX32.test(String(t.id ?? ""))) continue;
+      out.push({
+        siteKeyId: t.id,
+        siteLabel: typeof t.name === "string" ? cpSlice(t.name, 200) : null,
+        status: strOrNull(t.status),
+        createdOnSite: strOrNull(t.issued_on),
+        lastUsed: strOrNull(t.last_used_on),
+        expiresOn: strOrNull(t.expires_on),
+        perms: rowPerms(t.policies),
+        scope: scopeFromPolicies(t.policies),
+        permsSource: "site",
+        policies: granted(t.policies)[1],
+      });
+    }
+    if (items.length < perPage) break;
+  }
+  return out;
+}
+
+/** GET /user/tokens/verify with the token itself: {id, status} (status "invalid" when Cloudflare refuses it).
+ * Throws CFError when Cloudflare can't be asked or gives no clear answer. */
+export async function verifyToken(
+  token: Secret,
+  fetchFn: FetchFn | null = null,
+): Promise<{ id: string | null; status: string | null }> {
+  let r: any;
+  try {
+    r = await new Client(token, fetchFn).call("GET", "/user/tokens/verify");
+  } catch (x) {
+    if (x instanceof CFError && x.kind === "denied") return { id: null, status: "invalid" };
+    throw x;
+  }
+  if (!isObj(r)) throw new CFError("Cloudflare's verify endpoint didn't give a clear answer");
+  return { id: HEX32.test(String(r.id ?? "")) ? r.id : null, status: strOrNull(r.status) };
+}
+
+// ---------- the module's state: creator token, caches ----------
+export interface PlannedRequest {
+  perms: string[];
+  scope: Record<string, string>;
+  policies: any[];
+  account_id: string;
+  zone_id: string | null;
+  ttl: number | null;
+  ip: string[];
+  s3: boolean;
+}
+
+export interface GetOpts {
+  varName?: string | null;
+  envFile?: string | null;
+  to?: string | Target[] | null;
+  isNew?: boolean;
+  label?: string | null;
+  pickId?: string | null;
+  start?: string | null;
+  format?: string | null;
+  reuseOnly?: boolean;
+}
+
+export class Cloudflare {
+  readonly fl: Flow;
+  readonly fetchFn: FetchFn | null;
+  readonly clock: () => Date;
+  readonly cachePath: string;
+
+  constructor(fl: Flow, o: { fetchFn?: FetchFn | null; clock?: (() => Date) | null } = {}) {
+    this.fl = fl;
+    this.fetchFn = o.fetchFn ?? fl.fetchFn ?? null;
+    this.clock = o.clock ?? (() => new Date());
+    this.cachePath = join(fl.home, "cloudflare.json");
+  }
+
+  // -- cache (ids and names only) --
+  async cache(): Promise<Record<string, any>> {
+    try {
+      const d = JSON.parse(await fs.readText(this.cachePath));
+      return isObj(d) ? d : {};
+    } catch {
+      return {};
+    }
+  }
+
+  async saveCache(d: Record<string, any>): Promise<void> {
+    await fs.writeAtomic0600(this.cachePath, dumps(d, { indent: 2 }) + "\n");
+  }
+
+  // -- creator --
+  async creatorEntry(): Promise<Entry | null> {
+    const live = (await this.fl.ledger.load()).filter((e) =>
+      e?.site === SITE && CREATOR_LABELS.includes(e.label) && e.status === "active"
+    );
+    let best: Entry | null = null;
+    for (const e of live) if (!best || (e.createdAt || "") > (best.createdAt || "")) best = e;
+    return best;
+  }
+
+  async creator(): Promise<Client> {
+    const e = await this.creatorEntry();
+    if (!e) {
+      throw new CFError("Keyrack has no Cloudflare token-creator token yet", "needs_human", "keyrack cloudflare setup");
+    }
+    let tok: Secret | null;
+    try {
+      tok = await this.fl.readKey(e.id);
+    } catch (x) {
+      if (!(x instanceof StoreError || x instanceof InvalidIdent)) throw x;
+      throw new CFError(
+        `the token-creator token couldn't be read from the recovery store (${x.message})`,
+        "needs_human",
+        "keyrack cloudflare setup",
+      );
+    }
+    if (tok === null) {
+      throw new CFError(
+        `the token-creator token isn't readable from any store (keyrack where ${e.id})`,
+        "needs_human",
+        "keyrack cloudflare setup",
+      );
+    }
+    return new Client(tok, this.fetchFn);
+  }
+
+  client(token: Secret): Client {
+    return new Client(token, this.fetchFn);
+  }
+
+  // -- permission groups / accounts --
+  async groups(o: { refresh?: boolean; cf?: Client | null } = {}): Promise<any[]> {
+    const c = await this.cache();
+    const at = c.groupsAt;
+    let fresh = false;
+    if (at && typeof at === "string") {
+      const t = Date.parse(at);
+      fresh = Number.isFinite(t) && this.clock().getTime() - t < CACHE_MAX_AGE;
+    }
+    if (Array.isArray(c.groups) && c.groups.length && fresh && !o.refresh) return c.groups;
+    const cf = o.cf ?? await this.creator();
+    const res = (await cf.call("GET", "/user/tokens/permission_groups")) || [];
+    const gs = (Array.isArray(res) ? res : []).filter((g: any) =>
+      isObj(g) && typeof g.id === "string" && typeof g.name === "string" && HEX32.test(g.id)
+    ).map((g: any) => ({ id: g.id, name: g.name, scopes: Array.isArray(g.scopes) ? [...g.scopes] : [] }));
+    c.groups = gs.map((g, i) => [g, i] as const).sort((a, b) => codePointCompare(a[0].name, b[0].name) || a[1] - b[1])
+      .map(([g]) => g);
+    c.groupsAt = now();
+    await this.saveCache(c);
+    return c.groups;
+  }
+
+  async accounts(cf: Client, refresh = false): Promise<Array<{ id: string; name: string }>> {
+    const c = await this.cache();
+    if (Array.isArray(c.accounts) && c.accounts.length && !refresh) return c.accounts;
+    let res: any;
+    try {
+      res = (await cf.call("GET", "/accounts?per_page=50")) || [];
+    } catch (x) {
+      if (!(x instanceof CFError)) throw x;
+      res = [];
+    }
+    const accts = (Array.isArray(res) ? res : []).filter((a: any) => isObj(a) && HEX32.test(pyStr(a.id || "")))
+      .map((a: any) => ({ id: a.id as string, name: cpSlice(pyStr(a.name || ""), 200) }));
+    if (accts.length) {
+      c.accounts = accts;
+      await this.saveCache(c);
+    }
+    return accts.length ? accts : (Array.isArray(c.accounts) ? c.accounts : []);
+  }
+
+  async rememberAccount(accountId: string, name = ""): Promise<void> {
+    const c = await this.cache();
+    const accts = (Array.isArray(c.accounts) ? c.accounts : []).filter((a: any) => a?.id !== accountId);
+    c.accounts = [...accts, { id: accountId, name }];
+    await this.saveCache(c);
+  }
+
+  async resolveAccount(cf: Client, want: string | null | undefined): Promise<string> {
+    if (want && HEX32.test(want.toLowerCase())) return want.toLowerCase();
+    const accts = await this.accounts(cf);
+    if (want) {
+      const hit = accts.filter((a) => a.name.toLowerCase() === want.toLowerCase());
+      if (hit.length === 1) return hit[0].id;
+      throw new CFError(
+        `no Cloudflare account named ${pyRepr(want)} visible to the token creator; pass ` +
+          "account=<account id> (`wrangler whoami` shows it)",
+      );
+    }
+    if (accts.length === 1) return accts[0].id;
+    if (!accts.length) {
+      throw new CFError(
+        "Keyrack can't list your Cloudflare accounts with the creator token; pass " +
+          "--scope account=<account id> (`wrangler whoami` shows it) or re-run " +
+          "`keyrack cloudflare setup --account <id>`",
+      );
+    }
+    throw new CFError(
+      "several Cloudflare accounts; say which with --scope account=<name or id>: " +
+        accts.map((a) => `${a.name || "?"} (${a.id.slice(0, 8)}…)`).join(", "),
+    );
+  }
+
+  async resolveZone(cf: Client, want: string, accountId: string): Promise<[string, string]> {
+    if (HEX32.test(want.toLowerCase())) return [want.toLowerCase(), "z-" + want.toLowerCase().slice(0, 8)];
+    const dom = want.toLowerCase().replace(/\.+$/, "");
+    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(dom)) {
+      throw new CFError(`zone=${want}: give the domain (example.com) or the zone id`);
+    }
+    let res: any;
+    try {
+      res = (await cf.call("GET", `/zones?name=${dom}&account.id=${accountId}`)) || [];
+    } catch (x) {
+      if (!(x instanceof CFError)) throw x;
+      throw new CFError(
+        `couldn't look up zone ${dom} (${x.message}); give the token creator Zone:Read, or pass zone=<zone id>`,
+      );
+    }
+    const hit = (Array.isArray(res) ? res : []).filter((z: any) =>
+      isObj(z) && z.name === dom && HEX32.test(pyStr(z.id || ""))
+    );
+    if (!hit.length) {
+      throw new CFError(
+        `zone ${dom} not found in that account (or the creator token can't read zones; pass zone=<zone id>)`,
+      );
+    }
+    return [hit[0].id, dom];
+  }
+
+  // -- the request --
+  /** Everything a mint needs, plus what reuse matches on. No token is created here. */
+  async planRequest(rawPerms: string[], scopeValues: unknown[], cf: Client | null = null): Promise<PlannedRequest> {
+    if (!rawPerms.length) {
+      throw new CFError("say what the token may do: --perm r2:read (list: keyrack perms --known cloudflare)");
+    }
+    const sc = parseScope(scopeValues);
+    const c = cf ?? await this.creator();
+    let groups = await this.groups({ cf: c });
+    const bucket: string | null = sc.bucket ?? null;
+    if (bucket && !/^[a-z0-9][a-z0-9-]{1,62}$/.test(bucket)) {
+      throw new CFError(`bucket=${bucket}: R2 bucket names are lowercase letters, digits and -`);
+    }
+    const jur = String(sc.jurisdiction ?? "default").toLowerCase();
+    if (!["default", "eu", "fedramp"].includes(jur)) throw new CFError("jurisdiction must be default, eu or fedramp");
+    let resolved: Resolved;
+    try {
+      resolved = resolvePerms(rawPerms, groups, !!bucket);
+    } catch (x) {
+      if (!(x instanceof CFError)) throw x;
+      groups = await this.groups({ refresh: true, cf: c }); // maybe Cloudflare added it since the cache
+      resolved = resolvePerms(rawPerms, groups, !!bucket);
+    }
+    const accountId = await this.resolveAccount(c, sc.account);
+    let zoneId: string | null = null, zoneRec: string | null = null;
+    if (sc.zone) [zoneId, zoneRec] = await this.resolveZone(c, sc.zone, accountId);
+    const ttl = parseTtl(sc.ttl);
+    const policies = buildPolicies(resolved, accountId, zoneId, bucket, jur);
+    const match: Record<string, string> = { account: accountId.slice(0, 8) };
+    if (zoneRec) match.zone = zoneRec;
+    if (bucket) {
+      match.bucket = bucket;
+      if (jur !== "default") match.jurisdiction = jur;
+    }
+    const s3 = ["true", "1", "yes"].includes(String(sc.s3 ?? "").toLowerCase());
+    return {
+      perms: resolved.map(([p]) => p),
+      scope: permsMod.checkScope(match),
+      policies,
+      account_id: accountId,
+      zone_id: zoneId,
+      ttl,
+      ip: sc.ip,
+      s3,
+    };
+  }
+
+  async create(cf: Client, name: string, req: PlannedRequest): Promise<Record<string, any>> {
+    const body: Record<string, any> = { name, policies: req.policies };
+    if (req.ttl !== null) body.expires_on = iso(new Date(this.clock().getTime() + req.ttl));
+    if (req.ip.length) body.condition = { "request.ip": { in: req.ip } };
+    const r = await cf.call("POST", "/user/tokens", body);
+    if (!isObj(r) || !r.value || !HEX32.test(pyStr(r.id || ""))) {
+      throw new CFError("Cloudflare created no usable token (no id/value in the reply)");
+    }
+    return r;
+  }
+
+  async readback(cf: Client, tokenId: string): Promise<Record<string, any>> {
+    const r = await cf.call("GET", `/user/tokens/${tokenId}`);
+    return isObj(r) ? r : {};
+  }
+
+  recordFields(
+    tokenId: string,
+    req: { scope: Record<string, string>; account_id: string | null; zone_id: string | null; ip: string[] },
+    tok: Record<string, any>,
+  ): Entry {
+    const [perms, summary] = granted(tok.policies);
+    const exp = tok.expires_on ?? null;
+    const f: Entry = {
+      apiMinted: SITE,
+      permsSource: SOURCE,
+      permsAt: now(),
+      perms: permsMod.checkPerms(perms),
+      scope: permsMod.checkScope(req.scope),
+      cloudflare: {
+        tokenId,
+        accountId: req.account_id ?? null,
+        zoneId: req.zone_id ?? null,
+        policies: summary,
+        ip: req.ip,
+        expiresOn: exp,
+        status: tok.status ?? null,
+        readAt: now(),
+      },
+      siteRecord: { siteKeyId: tokenId, matchedBy: "api", confidence: "certain", rowBy: "api" },
+    };
+    if (exp) f.validUntil = pyStr(exp).slice(0, 10);
+    return f;
+  }
+
+  private set(eid: string, fields: Entry): Promise<Entry> {
+    return this.fl.ledger.update(eid, (e) => Object.assign(e, fields));
+  }
+
+  // -- get --
+  async get(rawPerms: string[], scopeValues: unknown[], o: GetOpts = {}): Promise<Record<string, any>> {
+    let cf: Client, req: PlannedRequest;
+    try {
+      cf = await this.creator();
+      req = await this.planRequest(rawPerms, scopeValues, cf);
+    } catch (x) {
+      if (x instanceof CFError) return asResult(x);
+      throw x;
+    }
+    const s3 = req.s3 || o.format === "s3";
+    let vars = (o.varName ?? "").split(",").map((v) => v.trim()).filter(Boolean);
+    let tvar: string;
+    if (s3) {
+      if (!vars.length) vars = [...S3_VARS];
+      if (vars.length !== 2) {
+        return result("error", { site: SITE, error: "--format s3 takes --var ID_VAR,SECRET_VAR (two names)" });
+      }
+      tvar = "CLOUDFLARE_R2_TOKEN";
+    } else {
+      if (vars.length > 1) {
+        return result("error", { site: SITE, error: "--var takes one name (two only with --format s3)" });
+      }
+      tvar = vars.length ? vars[0] : DEFAULT_VAR;
+    }
+    for (const v of vars) {
+      if (!valid("var", v)) return result("error", { site: SITE, error: `variable name ${v} isn't allowed` });
+    }
+    const label = o.label ?? null;
+    if (label !== null && CREATOR_LABELS.includes(label)) {
+      return result("error", { site: SITE, error: `${label} is reserved for the token creator` });
+    }
+    const minted: { id?: string; tok?: Record<string, any> } = {};
+    const mint = async (lbl: string | null) => {
+      const name = lbl || label || `keyrack-${this.clock().toISOString().slice(0, 10)}`;
+      let tok: Record<string, any>;
+      try {
+        tok = await this.create(cf, name, req);
+      } catch (x) {
+        if (x instanceof CFError) throw new MintFailed(502, { error: x.message }, false);
+        throw x;
+      }
+      minted.id = tok.id;
+      minted.tok = tok;
+      return { key: tok.value, account: req.account_id };
+    };
+    const check = (_recipe: unknown, value: string) => this.verifyValue(new Secret(value));
+    const recovery = this.fl.cfg.recovery();
+    const res = await this.fl.get(SITE, {
+      varName: tvar,
+      envFile: o.envFile ?? null,
+      to: s3 && recovery ? [[recovery, {}]] : o.to ?? null,
+      isNew: !!o.isNew,
+      recipe: null,
+      check,
+      mint,
+      label,
+      prefix: "",
+      start: o.start ?? null,
+      reuseOnly: !!o.reuseOnly,
+      perms: req.perms,
+      scope: req.scope,
+      ...(label !== null ? { pickLabel: label } : {}),
+      ...(o.pickId != null ? { pickId: o.pickId } : {}),
+    });
+    const notes: string[] = [];
+    if (minted.id && res.key_id) {
+      let tok = minted.tok!;
+      try {
+        const back = await this.readback(cf, minted.id);
+        if (back.policies !== undefined && back.policies !== null) tok = { ...tok, ...back };
+        else notes.push("Cloudflare's read-back had no policies; recorded the create reply");
+      } catch (x) {
+        if (!(x instanceof CFError)) throw x;
+        notes.push(`couldn't read the token back (${x.message}); recorded the create reply`);
+      }
+      delete tok.value;
+      const fields = this.recordFields(minted.id, req, tok);
+      const e = await this.set(res.key_id, fields);
+      res.perms = e.perms ?? null;
+      res.scope = e.scope ?? null;
+      const short = permsMod.missing(e, req.perms, req.scope);
+      if (short.length) notes.push("Cloudflare granted less than asked: missing " + short.join(", "));
+      notes.push(
+        `Cloudflare token ${minted.id.slice(0, 8)}… ` +
+          (fields.validUntil ? `expires ${fields.validUntil}` : "never expires"),
+      );
+    }
+    minted.tok = undefined;
+    res.notes = [...(res.notes ?? []), ...notes];
+    if (s3 && ["ok", "partial"].includes(res.status) && res.key_id) {
+      return await this.deliverS3(res, vars, o.envFile ?? null, o.to ?? null, o.start ?? null);
+    }
+    return res;
+  }
+
+  private async deliverS3(
+    res: Record<string, any>,
+    vars: string[],
+    envFile: string | null,
+    to: string | Target[] | null,
+    start: string | null,
+  ): Promise<Record<string, any>> {
+    const fl = this.fl;
+    const e = await fl.ledger.get(res.key_id);
+    const tid = e?.cloudflare?.tokenId;
+    if (!tid) {
+      return result("error", {
+        site: SITE,
+        entry: e,
+        error: "that key has no Cloudflare token id (not made through the API), so it can't give S3 credentials",
+      });
+    }
+    const tok = await fl.readKey(e!.id);
+    if (tok === null) {
+      return result("needs_human", {
+        site: SITE,
+        entry: e,
+        human: human("the R2 token isn't readable from the recovery store", `keyrack where ${e!.id}`),
+      });
+    }
+    const proj = await Project.at(fl.cfg, { start, envFile });
+    let pl;
+    try {
+      pl = await fl.plan(SITE, to, proj);
+    } catch (x) {
+      return result("error", { site: SITE, error: String((x as Error)?.message ?? x) });
+    }
+    if (pl.targets.some(([n]) => n === "env") && !envFile) {
+      return result("error", { site: SITE, error: "env store needs a .env path (--env)" });
+    }
+    const delivered = [...(res.delivered ?? [])], pending = [...(res.pending ?? [])], notes = [...res.notes];
+    let worst = "ok";
+    const pairs: Array<[string, Secret, string]> = [
+      ["s3-access-key-id", new Secret(tid), vars[0]],
+      ["s3-secret-access-key", await s3Secret(tok), vars[1]],
+    ];
+    for (const [kind, secret, varName] of pairs) {
+      const r = await fl.recordNew(SITE, secret, pl, proj, varName, { source: "derived", account: e!.account ?? null });
+      if (r.key_id) {
+        await fl.ledger.update(r.key_id, (x) => {
+          Object.assign(x, { derivedFrom: e!.id, derived: kind, apiMinted: SITE });
+          for (const k of ["perms", "scope", "permsSource", "permsAt"]) delete x[k];
+        });
+      }
+      delivered.push(...(r.delivered ?? []).map((d: any) => ({ ...d, var: varName })));
+      pending.push(...(r.pending ?? []));
+      if (r.status !== "ok") worst = worst === "ok" || r.status === "error" ? r.status : worst;
+    }
+    return result((pending.length && worst === "ok" ? "partial" : worst) as any, {
+      action: res.action ?? undefined,
+      site: SITE,
+      entry: e,
+      variable: vars.join(","),
+      delivered,
+      pending,
+      notes,
+    });
+  }
+
+  // -- verify / check / refresh / revoke --
+  /** true/false/null: GET /user/tokens/verify with the token itself. */
+  async verifyValue(token: Secret): Promise<boolean | null> {
+    let r: any;
+    try {
+      r = await this.client(token).call("GET", "/user/tokens/verify");
+    } catch (x) {
+      if (x instanceof CFError) return x.kind === "denied" ? false : null;
+      throw x;
+    }
+    return isObj(r) && r.status === "active";
+  }
+
+  /** {id, status} of a token, asked with the token itself (status "invalid" when Cloudflare refuses it). */
+  verifyToken(token: Secret): Promise<{ id: string | null; status: string | null }> {
+    return verifyToken(token, this.fetchFn);
+  }
+
+  /** Every token of the creator's user, as discover rows (no values). */
+  async listTokens(): Promise<TokenRow[]> {
+    return await listTokens(await this.creator());
+  }
+
+  /** [true|false|null, why] for an API-minted token (or one derived from it). */
+  async checkEntry(e: Entry): Promise<[boolean | null, string | null]> {
+    const parent = e.derivedFrom ? await this.fl.ledger.get(e.derivedFrom) : e;
+    if (!parent) return [null, "its Cloudflare token isn't in the ledger"];
+    const tok = await this.fl.readKey(parent.id);
+    if (tok !== null) {
+      const ok = await this.verifyValue(tok);
+      return [ok, ok !== null ? null : "Cloudflare's verify endpoint didn't give a clear answer"];
+    }
+    const tid = parent.cloudflare?.tokenId;
+    if (!tid) return [null, "no readable copy (keyrack where)"];
+    let r: any;
+    try {
+      r = await (await this.creator()).call("GET", `/user/tokens/${tid}`, null, { ok404: true });
+    } catch (x) {
+      if (x instanceof CFError) return [null, x.message];
+      throw x;
+    }
+    if (r === null) return [false, "Cloudflare has no such token"];
+    return [r?.status === "active", null];
+  }
+
+  /** When Cloudflare last saw the token used, as epoch ms for the rotator (keyrack rotation_last_used): null when
+   * the site doesn't say (not API-minted, or no clear answer); 0 (rotate.ts NEVER) when Cloudflare answered with no
+   * last_used_on. Throws CFError when the creator can't be used. */
+  async lastUsed(e: Entry): Promise<number | null> {
+    const tid = e.cloudflare?.tokenId;
+    if (e.apiMinted !== SITE || !tid) return null;
+    const t = await (await this.creator()).call("GET", `/user/tokens/${tid}`, null, { ok404: true });
+    if (!isObj(t)) return null;
+    return pyTs(t.last_used_on) ?? 0;
+  }
+
+  /** Re-read an API-minted token's policies; record what Cloudflare grants now. Returns the entry. */
+  async refresh(e: Entry): Promise<Entry> {
+    const tid = e.cloudflare?.tokenId;
+    if (!tid) {
+      throw new CFError(
+        "this key wasn't made through the Cloudflare API (no token id); its perms can't be checked with Cloudflare",
+      );
+    }
+    const tok = await (await this.creator()).call("GET", `/user/tokens/${tid}`, null, { ok404: true });
+    if (tok === null) throw new CFError("Cloudflare has no such token any more (revoked or expired)", "not_found");
+    const cf = e.cloudflare ?? {};
+    const req = { scope: e.scope ?? {}, account_id: cf.accountId ?? null, zone_id: cf.zoneId ?? null, ip: cf.ip || [] };
+    return await this.set(e.id, this.recordFields(tid, req, isObj(tok) ? tok : {}));
+  }
+
+  /** DELETE the token with the creator, then every stored copy (and the derived S3 entries). */
+  async revoke(e: Entry, proj: Project | null = null): Promise<Record<string, any>> {
+    if (e.derivedFrom) {
+      return result("error", {
+        site: SITE,
+        entry: e,
+        error: `this is derived from Cloudflare token ${e.derivedFrom}; revoke that one: ` +
+          `keyrack revoke ${e.derivedFrom} --yes`,
+      });
+    }
+    if (CREATOR_LABELS.includes(e.label)) {
+      return result("error", {
+        site: SITE,
+        entry: e,
+        error: "that is Keyrack's token creator; delete it in the Cloudflare dashboard (My Profile > API Tokens), " +
+          "then `keyrack cloudflare setup`",
+      });
+    }
+    if (!["active", "retiring", "orphan"].includes(e.status)) { // retiring/orphan: keyrack rotate
+      return result("error", { site: SITE, entry: e, error: `key is ${pyStr(e.status)}, not active` });
+    }
+    const tid = e.cloudflare?.tokenId;
+    if (!tid) return result("error", { site: SITE, entry: e, error: "no Cloudflare token id recorded" });
+    let gone: boolean;
+    try {
+      gone = (await (await this.creator()).call("DELETE", `/user/tokens/${tid}`, null, { ok404: true })) === null;
+    } catch (x) {
+      if (x instanceof CFError) return asResult(x);
+      throw x;
+    }
+    let [deleted, pending] = await this.fl.cleanup(e.id, proj);
+    for (const d of (await this.fl.ledger.load()).filter((x) => x?.derivedFrom === e.id && x?.status === "active")) {
+      const [dd, pp] = await this.fl.cleanup(d.id, proj);
+      deleted = [...deleted, ...dd];
+      pending = [...pending, ...pp];
+    }
+    const notes = gone ? ["Cloudflare had already removed it"] : [];
+    const h = pending.length
+      ? human(`${pending[0].store}: ${pending[0].fix || pending[0].message}`, "keyrack sync")
+      : null;
+    return result(pending.length ? "partial" : "ok", {
+      action: "revoked",
+      site: SITE,
+      entry: e,
+      delivered: deleted,
+      pending,
+      human: h,
+      notes,
+    });
+  }
+
+  // -- bootstrap (paste) --
+  /** Verify a pasted creator token, store it (recovery store + ledger), cache groups/accounts. */
+  async importCreator(token: Secret, account: string | null = null): Promise<Record<string, any>> {
+    const c = this.client(token);
+    let v: any;
+    try {
+      v = await c.call("GET", "/user/tokens/verify");
+    } catch (x) {
+      if (x instanceof CFError) throw new CFError(`Cloudflare didn't accept that token (${x.message})`);
+      throw x;
+    }
+    if (!isObj(v) || v.status !== "active") throw new CFError("that token isn't active");
+    try {
+      await this.groups({ refresh: true, cf: c });
+    } catch (x) {
+      if (!(x instanceof CFError)) throw x;
+      throw new CFError(
+        "that token works but can't list permission groups, so it can't create tokens: use the " +
+          `"Create additional tokens" template (${x.message})`,
+      );
+    }
+    const old = await this.creatorEntry();
+    const res = await this.fl.importKey(SITE, token, {
+      varName: CREATOR_VAR,
+      label: old ? null : CREATOR_LABEL,
+      perms: CREATOR_PERMS,
+      scope: {},
+    });
+    if (res.key_id) {
+      const fields: Entry = {
+        label: CREATOR_LABEL,
+        cloudflare: { tokenId: HEX32.test(pyStr(v.id || "")) ? v.id : null, expiresOn: v.expires_on ?? null },
+      };
+      if (v.expires_on) fields.validUntil = pyStr(v.expires_on).slice(0, 10);
+      if (old && old.id !== res.key_id) { // the new creator replaces the old record
+        await this.fl.ledger.update(
+          old.id,
+          (x) => Object.assign(x, { label: CREATOR_LABEL + "-old", status: "replaced" }),
+        );
+      }
+      await this.fl.ledger.update(res.key_id, (x) => Object.assign(x, fields));
+      if (account) await this.rememberAccount(account.toLowerCase());
+      else await this.accounts(c, true);
+    }
+    return res;
+  }
+
+  // -- the vocabulary an agent picks from --
+  /** {aliases: [...], groups: [...], source}: live (or cached) groups when the creator exists. */
+  async known(): Promise<Record<string, any>> {
+    let groups: any[] = [], source = "none", problem: string | null = null;
+    try {
+      groups = await this.groups();
+      source = "cloudflare";
+    } catch (x) {
+      if (!(x instanceof CFError)) throw x;
+      const c = await this.cache();
+      groups = Array.isArray(c.groups) ? c.groups : [];
+      problem = x.message;
+      source = groups.length ? "cache" : "none";
+    }
+    const names = new Set(groups.map((g) => g.name.toLowerCase()));
+    const aliases = Object.entries(ALIASES).sort((a, b) => codePointCompare(a[0], b[0])).map(([a, n]) => ({
+      perm: a,
+      cloudflare: n,
+      available: groups.length ? names.has(n.toLowerCase()) : null,
+      note: has(BUCKET_SWAP, a) ? "with bucket=, maps to " + BUCKET_SWAP[a] : null,
+    }));
+    const gl = groups.filter((g) => [ACCOUNT, ZONE, BUCKET].includes(groupKind(g))).map((g) => ({
+      name: g.name,
+      perm: canonical(g.name),
+      kind: groupKind(g),
+    }));
+    return {
+      schema: "keyrack.perms-known/1",
+      site: SITE,
+      source,
+      problem,
+      aliases,
+      groups: gl,
+      scope: [...SCOPE_NAMES],
+      usage: "keyrack get cloudflare --perm <perm or exact name>[,...] --scope account=<name|id>" +
+        "[,zone=<domain>][,bucket=<name>][,ttl=90d][,ip=<cidr>] --label <name> [--format s3]",
+    };
+  }
+}
+
+export function asResult(x: CFError): Record<string, any> {
+  if (x.kind === "needs_human") {
+    return result("needs_human", { site: SITE, human: human(x.message, x.then ?? undefined) });
+  }
+  return result("error", { site: SITE, error: x.message });
+}
+
+export const SETUP_STEPS =
+  `Cloudflare: give Keyrack a "token creator" token (once). Keyrack uses it only to create, read back and
+delete the tokens you ask for; it stays in your recovery store and is never printed.
+
+  1. Open https://dash.cloudflare.com/profile/api-tokens and click "Create Token".
+  2. Use the "Create Additional Tokens" template (permission: User > API Tokens > Edit).
+  3. Recommended additions so names work (account=<name>, zone=<domain>): Account > Account Settings > Read
+     (all accounts) and Zone > Zone > Read (all zones). Optional: Client IP filtering, a TTL.
+  4. Continue to summary > Create Token, copy the token, and paste it below (input is hidden).
+`;
+
+/** Should this `get` go through the Cloudflare API module instead of the browser recipe? Everything for cloudflare
+ * except the token creator itself (the browser recipe mints that). */
+export function routesToApi(site: string, recipe: any = null, label: string | null = null): boolean {
+  return (site === SITE || recipe?.apiMint === API_MINT) && !CREATOR_LABELS.includes(label as string);
+}
+
+// ---------- CLI glue (the CLI calls these) ----------
+/** --scope values as given (list of 'k=v'), or a .keyrack.json scope object -> list of 'k=v'. */
+export function scopeList(scope: unknown): string[] {
+  if (isObj(scope)) return Object.entries(scope).map(([k, v]) => `${k}=${pyStr(v)}`);
+  return Array.isArray(scope) ? [...scope] : [];
+}
+
+/** `keyrack get cloudflare ...` -> keyrack.result/1. perms/scope are the raw CLI values (or lists from
+ * .keyrack.json); exact Cloudflare names with spaces are fine here. */
+export async function runGet(fl: Flow, o: {
+  perms: unknown[] | null;
+  scope: unknown;
+  env?: string | null;
+  varName?: string | null;
+  /** alias of varName (the Python keyword) */
+  var?: string | null;
+  isNew?: boolean;
+  to?: string | Target[] | null;
+  cwd?: string | null;
+  label?: string | null;
+  keyId?: string | null;
+  format?: string | null;
+  /** alias of format (the Python keyword) */
+  fmt?: string | null;
+  reuseOnly?: boolean;
+  fetchFn?: FetchFn | null;
+  clock?: (() => Date) | null;
+}): Promise<Record<string, any>> {
+  const env = o.env === undefined ? ".env" : o.env;
+  try {
+    return await new Cloudflare(fl, { fetchFn: o.fetchFn, clock: o.clock }).get(
+      splitPerms(o.perms),
+      scopeList(o.scope),
+      {
+        varName: o.varName ?? o.var ?? null,
+        envFile: env ? resolvePath(env) : null,
+        to: o.to ?? null,
+        isNew: !!o.isNew,
+        label: o.label ?? null,
+        pickId: o.keyId ?? null,
+        start: o.cwd ?? resolvePath("."),
+        format: o.format ?? o.fmt ?? null,
+        reuseOnly: !!o.reuseOnly,
+      },
+    );
+  } catch (x) {
+    if (x instanceof MintFailed) return result("error", { site: SITE, error: String(x.body?.error || x.message) });
+    if (x instanceof CFError) return asResult(x);
+    if (x instanceof InvalidIdent || x instanceof StoreError || x instanceof ConfigError) {
+      return result("error", { site: SITE, error: x.message });
+    }
+    throw x;
+  }
+}
+
+/** `keyrack cloudflare setup`: reuse a working creator; else the browser recipe (browser() -> result of
+ * `keyrack get cloudflare --label keyrack-token-creator`); else (or with --paste) show the steps and read the
+ * token (readToken: the CLI's hidden prompt / stdin). Returns keyrack.result/1. */
+export async function cliSetup(cf: Cloudflare, o: {
+  browser?: (() => Promise<Record<string, any> | null>) | null;
+  paste?: boolean;
+  account?: string | null;
+  readToken: () => Promise<Secret | null>;
+  say: (m: string) => void;
+}): Promise<Record<string, any>> {
+  const { say, account = null, paste = false, browser = null } = o;
+  const e = await cf.creatorEntry();
+  if (e && !paste) {
+    const tok = await cf.fl.readKey(e.id);
+    if (tok !== null && (await cf.verifyValue(tok))) {
+      try {
+        await cf.groups({ refresh: true });
+        await cf.accounts(await cf.creator(), true);
+      } catch (x) {
+        if (!(x instanceof CFError)) throw x;
+      }
+      if (account) await cf.rememberAccount(account.toLowerCase());
+      return result("ok", {
+        action: "ready",
+        site: SITE,
+        entry: e,
+        notes: ["the Cloudflare token creator is already set up and working"],
+      });
+    }
+    say("the recorded token creator doesn't work any more; making a new one");
+  }
+  if (browser && !paste) {
+    const res = (await browser()) ?? {};
+    if (["ok", "partial"].includes(res.status) && res.key_id) {
+      const kid = res.key_id;
+      await cf.fl.ledger.update(kid, (x) => {
+        x.label = CREATOR_LABEL;
+        setOn(x, CREATOR_PERMS, {}, "recipe", now());
+      });
+      try {
+        const tok = await cf.fl.readKey(kid);
+        if (tok === null || !(await cf.verifyValue(tok))) {
+          throw new CFError("the token the browser made doesn't verify");
+        }
+        await cf.groups({ refresh: true, cf: cf.client(tok) });
+        if (account) await cf.rememberAccount(account.toLowerCase());
+        else await cf.accounts(cf.client(tok), true);
+        res.notes = [...(res.notes ?? []), "Cloudflare token creator ready (made in the browser)"];
+        return res;
+      } catch (x) {
+        if (!(x instanceof CFError)) throw x;
+        say(`browser setup made a token, but: ${x.message}`);
+      }
+    } else {
+      const why = res.error || res.human?.action || "no token";
+      say(`couldn't make the token creator in the browser (${why}); paste one instead`);
+    }
+  }
+  say(SETUP_STEPS.trimEnd());
+  const tok = await o.readToken();
+  if (!tok || !tok.truthy) return result("error", { site: SITE, error: "no token given" });
+  let res: Record<string, any>;
+  try {
+    res = await cf.importCreator(tok, account);
+  } catch (x) {
+    if (x instanceof CFError) return result("error", { site: SITE, error: x.message });
+    throw x;
+  }
+  res.notes = [
+    ...(res.notes ?? []),
+    "Cloudflare token creator ready: keyrack perms --known cloudflare lists what you can ask for",
+  ];
+  return res;
+}
+
+export function knownText(k: Record<string, any>): string {
+  const src = k.source === "cloudflare"
+    ? "live from Cloudflare"
+    : k.source === "cache"
+    ? "cached"
+    : "no token creator yet: aliases only";
+  const lines = [`Cloudflare permissions (${src})`];
+  if (k.problem && k.source !== "cloudflare") lines.push(`  (${k.problem})`);
+  lines.push("aliases (`:write` = `:edit`):");
+  for (const a of k.aliases) {
+    const mark = a.available === true || a.available === null ? "" : "  [not in your account's list]";
+    lines.push(`  ${a.perm.padEnd(22)} ${a.cloudflare}` + (a.note ? `  (${a.note})` : "") + mark);
+  }
+  if (k.groups.length) {
+    lines.push("every permission group (pass the exact name, or the cf:... form):");
+    for (const g of k.groups) lines.push(`  ${g.kind.padEnd(8)} ${g.name.padEnd(48)} ${g.perm}`);
+  }
+  lines.push("scope: " + k.scope.join(", "));
+  lines.push("usage: " + k.usage);
+  return lines.join("\n");
+}
+
+// ---------- Python ipaddress.ip_network(v, strict=False) -> str ----------
+function parseV4(s: string): number {
+  const parts = s.split(".");
+  if (parts.length !== 4) throw new Error("bad v4");
+  let n = 0;
+  for (const p of parts) {
+    if (!/^[0-9]{1,3}$/.test(p) || (p.length > 1 && p[0] === "0")) throw new Error("bad octet");
+    const v = parseInt(p, 10);
+    if (v > 255) throw new Error("bad octet");
+    n = n * 256 + v;
+  }
+  return n;
+}
+
+const v4Str = (n: number) => [24, 16, 8, 0].map((s) => Math.floor(n / 2 ** s) % 256).join(".");
+
+function v4Prefix(s: string): number {
+  if (/^[0-9]+$/.test(s)) {
+    const n = parseInt(s, 10);
+    if (n > 32) throw new Error("bad prefix");
+    return n;
+  }
+  const m = parseV4(s);
+  const bits = m.toString(2).padStart(32, "0");
+  if (/^1*0*$/.test(bits)) return bits.indexOf("0") < 0 ? 32 : bits.indexOf("0"); // netmask
+  if (/^0*1*$/.test(bits)) return bits.indexOf("1") < 0 ? 32 : bits.indexOf("1"); // hostmask
+  throw new Error("bad netmask");
+}
+
+/** ipaddress.IPv6Address._ip_int_from_string */
+function parseV6(s: string): bigint {
+  const parts = s.split(":");
+  if (parts.length < 3) throw new Error("bad v6");
+  if (parts[parts.length - 1].includes(".")) {
+    const v4 = parseV4(parts.pop()!);
+    parts.push(Math.floor(v4 / 65536).toString(16), (v4 % 65536).toString(16));
+  }
+  if (parts.length > 9) throw new Error("bad v6");
+  let skip: number | null = null;
+  for (let i = 1; i < parts.length - 1; i++) {
+    if (!parts[i]) {
+      if (skip !== null) throw new Error("bad v6");
+      skip = i;
+    }
+  }
+  let hi: number, lo: number, skipped: number;
+  if (skip !== null) {
+    hi = skip;
+    lo = parts.length - skip - 1;
+    if (!parts[0] && --hi) throw new Error("bad v6");
+    if (!parts[parts.length - 1] && --lo) throw new Error("bad v6");
+    skipped = 8 - (hi + lo);
+    if (skipped < 1) throw new Error("bad v6");
+  } else {
+    if (parts.length !== 8 || !parts[0] || !parts[parts.length - 1]) throw new Error("bad v6");
+    hi = parts.length;
+    lo = 0;
+    skipped = 0;
+  }
+  const hextet = (h: string) => {
+    if (!/^[0-9a-fA-F]{1,4}$/.test(h)) throw new Error("bad hextet");
+    return BigInt(parseInt(h, 16));
+  };
+  let n = 0n;
+  for (let i = 0; i < hi; i++) n = (n << 16n) | hextet(parts[i]);
+  n <<= BigInt(16 * skipped);
+  for (let i = parts.length - lo; i < parts.length; i++) n = (n << 16n) | hextet(parts[i]);
+  return n;
+}
+
+function v6Str(n: bigint): string {
+  const hs = Array.from({ length: 8 }, (_, i) => Number((n >> BigInt(16 * (7 - i))) & 0xffffn).toString(16));
+  let best = -1, bestLen = 0, cur = -1, curLen = 0;
+  hs.forEach((h, i) => {
+    if (h === "0") {
+      if (cur < 0) cur = i;
+      curLen = i - cur + 1;
+      if (curLen > bestLen) {
+        best = cur;
+        bestLen = curLen;
+      }
+    } else {
+      cur = -1;
+      curLen = 0;
+    }
+  });
+  if (bestLen > 1) {
+    const out = [...hs.slice(0, best), "", ...hs.slice(best + bestLen)];
+    if (best === 0) out.unshift("");
+    if (best + bestLen === 8) out.push("");
+    return out.join(":");
+  }
+  return hs.join(":");
+}
+
+/** str(ipaddress.ip_network(value, strict=False)); throws on anything that isn't an address or network. */
+export function ipNetwork(value: string): string {
+  const parts = value.split("/");
+  if (parts.length > 2 || !parts[0]) throw new Error("bad network");
+  const [addr, pfx] = parts;
+  try {
+    const a = parseV4(addr);
+    const p = pfx === undefined ? 32 : v4Prefix(pfx);
+    const size = 2 ** (32 - p);
+    return `${v4Str(Math.floor(a / size) * size)}/${p}`;
+  } catch { /* not IPv4: try IPv6 */ }
+  const pc = addr.indexOf("%");
+  let base = addr, scopeId = "";
+  if (pc >= 0) {
+    base = addr.slice(0, pc);
+    scopeId = addr.slice(pc + 1);
+    if (!scopeId || scopeId.includes("%")) throw new Error("bad scope id");
+  }
+  const a = parseV6(base);
+  if (pfx !== undefined && !/^[0-9]+$/.test(pfx)) throw new Error("bad prefix");
+  const p = pfx === undefined ? 128 : parseInt(pfx, 10);
+  if (p > 128) throw new Error("bad prefix");
+  const mask = p === 0 ? 0n : ((1n << 128n) - 1n) ^ ((1n << BigInt(128 - p)) - 1n);
+  return `${v6Str(a & mask)}${scopeId ? "%" + scopeId : ""}/${p}`;
+}
+
+// ---------- Python difflib.get_close_matches (SequenceMatcher, isjunk=None, autojunk=True) ----------
+function matchingTotal(a: string[], b: string[]): number {
+  const b2j = new Map<string, number[]>();
+  b.forEach((x, j) => {
+    if (!b2j.has(x)) b2j.set(x, []);
+    b2j.get(x)!.push(j);
+  });
+  if (b.length >= 200) {
+    const ntest = Math.floor(b.length / 100) + 1;
+    for (const [k, v] of [...b2j]) if (v.length > ntest) b2j.delete(k);
+  }
+  const longest = (alo: number, ahi: number, blo: number, bhi: number): [number, number, number] => {
+    let besti = alo, bestj = blo, bestsize = 0;
+    let j2len = new Map<number, number>();
+    for (let i = alo; i < ahi; i++) {
+      const newj2len = new Map<number, number>();
+      for (const j of b2j.get(a[i]) ?? []) {
+        if (j < blo) continue;
+        if (j >= bhi) break;
+        const k = (j2len.get(j - 1) ?? 0) + 1;
+        newj2len.set(j, k);
+        if (k > bestsize) {
+          besti = i - k + 1;
+          bestj = j - k + 1;
+          bestsize = k;
+        }
+      }
+      j2len = newj2len;
+    }
+    while (besti > alo && bestj > blo && a[besti - 1] === b[bestj - 1]) {
+      besti--;
+      bestj--;
+      bestsize++;
+    }
+    while (besti + bestsize < ahi && bestj + bestsize < bhi && a[besti + bestsize] === b[bestj + bestsize]) bestsize++;
+    return [besti, bestj, bestsize];
+  };
+  let total = 0;
+  const queue: Array<[number, number, number, number]> = [[0, a.length, 0, b.length]];
+  while (queue.length) {
+    const [alo, ahi, blo, bhi] = queue.pop()!;
+    const [i, j, k] = longest(alo, ahi, blo, bhi);
+    if (k) {
+      total += k;
+      if (alo < i && blo < j) queue.push([alo, i, blo, j]);
+      if (i + k < ahi && j + k < bhi) queue.push([i + k, ahi, j + k, bhi]);
+    }
+  }
+  return total;
+}
+
+/** SequenceMatcher(None, a, b).ratio() */
+export function ratio(a: string, b: string): number {
+  const A = [...a], B = [...b];
+  const len = A.length + B.length;
+  return len ? (2.0 * matchingTotal(A, B)) / len : 1.0;
+}
+
+export function getCloseMatches(word: string, possibilities: string[], n = 3, cutoff = 0.6): string[] {
+  const hits: Array<[number, string]> = [];
+  for (const x of possibilities) {
+    const r = ratio(x, word);
+    if (r >= cutoff) hits.push([r, x]);
+  }
+  hits.sort((p, q) => q[0] - p[0] || -codePointCompare(p[1], q[1]));
+  return hits.slice(0, n).map(([, x]) => x);
+}
