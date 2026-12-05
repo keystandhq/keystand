@@ -80,7 +80,11 @@ export async function makeWorld(): Promise<World> {
     state,
     pid,
     // the fakes first on PATH for every process (the real `security` must never run); dead helper ports
-    env: { PATH: `${bin}:${Deno.env.get("PATH") ?? "/usr/bin:/bin"}`, KEYRACK_NEXT_PORT: String(tsPort) },
+    env: {
+      PATH: `${bin}:${Deno.env.get("PATH") ?? "/usr/bin:/bin"}`,
+      KEYRACK_NEXT_PORT: String(tsPort),
+      KEYRACK_PY_PORT: String(deadPort()), // doctor's look at the Python helper (never the real 8799)
+    },
     pyPort: deadPort(),
   };
   return world;
@@ -238,7 +242,7 @@ export async function git(cwd: string, home: string, ...args: string[]) {
 }
 
 /** Wipe and rebuild HOME from the fixture (same paths every time). */
-export async function build(w: World) {
+export async function build(w: World, seed: Record<string, string> = {}) {
   await Deno.remove(w.home, { recursive: true }).catch(() => {});
   await Deno.mkdir(w.kr, { recursive: true });
   await Deno.mkdir(w.state, { recursive: true });
@@ -263,6 +267,7 @@ export async function build(w: World) {
   await git(w.proj, w.home, "add", ".");
   await git(w.proj, w.home, "commit", "-q", "-m", "init");
   await Deno.writeTextFile(`${w.proj}/.env`, `GROQ_API_KEY=${VAL.A}\nIMPORT_ME="${VAL.X}"\nOTHER=1\n`);
+  for (const [name, text] of Object.entries(seed)) await Deno.writeTextFile(`${w.kr}/${name}`, text); // extra ~/.keyrack files
 }
 
 // ---------------------------------------------------------------- normalisation
@@ -366,8 +371,9 @@ export async function side(
   py: boolean,
   files: string[],
   helper = false,
+  seed: Record<string, string> = {},
 ): Promise<SideOut> {
-  await build(w);
+  await build(w, seed);
   const runs: Run[] = [];
   const h = helper && !py ? await tsHelper(w) : null;
   try {
@@ -389,10 +395,14 @@ export async function side(
 
 /** Run the steps through Python, then through TS (each on a freshly built HOME at the same path); return the
  * per-step comparisons that differ (normalised) as readable strings, plus both sides' raw outputs. */
-export async function both(steps: Step[], files: string[] = [], o: { tsHelper?: boolean } = {}) {
+export async function both(
+  steps: Step[],
+  files: string[] = [],
+  o: { tsHelper?: boolean; seed?: Record<string, string> } = {},
+) {
   const w = await makeWorld();
-  const py = await side(w, pyCli as Cli, steps, true, files);
-  const ts = await side(w, tsCli as Cli, steps, false, files, o.tsHelper);
+  const py = await side(w, pyCli as Cli, steps, true, files, false, o.seed);
+  const ts = await side(w, tsCli as Cli, steps, false, files, o.tsHelper, o.seed);
   return { w, py, ts };
 }
 

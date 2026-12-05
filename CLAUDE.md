@@ -515,6 +515,10 @@ Plan: `docs/keyrack-v2-plan.md` (phases, permissions, recipe v2, MCP, trust pipe
   `projectscan.ts`, `src/core/difflib.ts` = Python `unified_diff`): same JSON, text, files and exit codes as Python
   (`tests/deno/init_up_test.ts` runs both side by side); `up` reuses, gates on store readiness, then mints through the
   8798 helper.
+- Phase 4 also ported `doctor` and `profiles` (list/scan/set/unset) (`src/cli/profiles.ts`; same schemas, differential
+  `tests/deno/profiles_test.ts`); keyrack-next's helper learns `sites.json` (poll, probe, canary, mint, revoke) while
+  `profiles.json` stays manual (`profiles set|unset` only). `health` is not built: the lifecycle doc's screen needs
+  findings that don't exist yet (`track` covers the tracking ones).
 - After changing `src/extension/*.ts` run `deno task build`; after `THIRD_PARTY_NOTICES` or `src/permissions.ts`,
   `deno task compile`. After changing a v1 recipe, `deno run -A src/cli/main.ts recipe convert`.
 

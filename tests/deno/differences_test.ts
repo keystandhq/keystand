@@ -138,7 +138,7 @@ Deno.test("D12-D15: keyrack-next's helper - pairing required, no screenshot/tabs
     };
     assertEquals(await post("/drive/screenshot", {}), 404);
     assertEquals(await post("/request", { cmd: "get", site: "groq" }), 400);
-    // D14: the TS helper never writes sites.json / profiles.json (the Python helper owns them for now)
+    // D14: an unpaired caller teaches nothing (no sites.json), and nothing here ever writes profiles.json
     await assertMissing(`${kr}/sites.json`);
     await assertMissing(`${kr}/profiles.json`);
   } finally {

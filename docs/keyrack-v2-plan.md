@@ -763,8 +763,16 @@ ambiguous and zero matches, no value appears in any output or in the ledger; the
   `build`, `mergeAdditive`, gitignore state), `src/core/difflib.ts` (Python `unified_diff`); `tests/deno/init_up_test.ts`
   runs the fixture repos through both builds (identical stdout/stderr/exit code/`.keyrack.json`/`.gitignore`) and `up`
   against a fake 8798 helper (phases, readiness gate, exit codes). Difference D25.
-- Not done: `doctor`/`profiles` commands (Python keeps them), `health` as its own command (`track` covers the
-  findings), `match --pick`/`resolve`/`forget`, `.env` delivery in the CLI process (the helper writes it, as in
+- `doctor [--json]` (`keyrack.doctor/1`) and `profiles [--json]` / `profiles scan [site...]` / `profiles set|unset`
+  (`keyrack.profiles/1`, `keyrack.profiles.scan/1`; `src/cli/profiles.ts`): same JSON, texts and exit codes as Python
+  (differential `tests/deno/profiles_test.ts`); doctor checks the 8798 helper, the connected extensions' engine and
+  pairing, config, the recovery store and stores, the ledger, and mentions the Python helper (8799) only when it answers.
+  keyrack-next's helper now learns `sites.json` like Python's (a poll, a probe, a canary, a mint, a revoke);
+  `profiles.json` is written only by `profiles set|unset` (D14 and D26 in `tests/deno/DIFFERENCES.md`).
+- Not done: `health` as its own command (`track` covers the
+  findings; `docs/key-lifecycle-ux.md` §5.3 is a screen sketch whose findings need public-repo detection, `resolve`,
+  rotation holds and per-site discover summaries that aren't built, so a faithful `health` waits for them),
+  `match --pick`/`resolve`/`forget`, `.env` delivery in the CLI process (the helper writes it, as in
   Python), finish-by-hand paste into keyrack-next (`/manual` stays with the Python helper).
 
 ### Phase 5: trust pipeline and scaling

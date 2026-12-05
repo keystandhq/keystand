@@ -32,6 +32,7 @@ import { ledgerFor } from "../core/db.ts";
 import { keyFlags } from "../helper/sitekeys.ts";
 import * as lc from "./lifecycle.ts";
 import * as initUp from "./init.ts";
+import * as pf from "./profiles.ts";
 
 // ---------- tiny argv parser ----------
 interface Args {
@@ -381,6 +382,8 @@ usage:
   keyrack-next recipe list [--json]
   keyrack-next list [--json] [--perm p] [--scope k=v] [--label glob]
   keyrack-next init [path] [--yes] [--json] | up [--dry-run] [--json] [--new] [--account A]   (a repo's keys)
+  keyrack-next doctor [--json]            helper, extension, config, stores, ledger
+  keyrack-next profiles [--json] | profiles scan [site...] [--json] | profiles set <site> <profile> | profiles unset <site> [profile]
   keyrack-next licenses | permissions | --version`;
 
 export async function main(argv: string[]): Promise<number> {
@@ -458,6 +461,10 @@ export async function main(argv: string[]): Promise<number> {
         return await initUp.cmdInit(c, rest1, a.flags);
       case "up":
         return await initUp.cmdUp(c, a.flags);
+      case "profiles":
+        return await pf.cmdProfiles(c, rest1, a.flags);
+      case "doctor":
+        return await pf.cmdDoctor(c, a.flags);
       case "discover":
         return await lc.cmdDiscover(c, rest1, a.flags);
       case "link":

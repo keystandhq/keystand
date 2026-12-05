@@ -11,11 +11,13 @@
 //     session; there is no screenshot route (only the human-only /debug/screenshot, refused while a run is past
 //     its mint click). The extension re-checks open, fill and the tab's domain itself.
 //
-// Phase 2 never mints: there is no `get` job here (Phase 4 ports the stores). Nothing here writes profiles.json or
-// sites.json (the Python helper owns them during the transition); `check` writes validity to the ledger under the
-// same flock as the Python build.
+// Phase 2 never mints: there is no `get` job here (Phase 4 ports the stores). Nothing here writes profiles.json
+// (manual and authoritative: only `keyrack-next profiles set|unset` does); sites.json (what each Chrome profile is
+// signed in to) is learned here like the Python helper: a poll, a probe, a canary, a mint, a revoke. `check` writes
+// validity to the ledger under the same flock as the Python build.
 import * as fs from "../core/fs.ts";
 import { join } from "../core/path.ts";
+import { dumps } from "../core/pyjson.ts";
 import { pyMatch, SITE_RE } from "../core/patterns.ts";
 import { listRecipes, type Places, resolveRecipe } from "../core/resolve.ts";
 import { recipeMinEngine } from "../core/feed.ts";
@@ -286,6 +288,39 @@ export class Helper {
     return r;
   }
 
+  // ---------- sites.json (learned; profiles.json is never written here) ----------
+  private sitesChain: Promise<unknown> = Promise.resolve();
+  private touched = new Map<string, number>();
+
+  /** Read-modify-write sites.json; `fn(doc)` returns true if it changed anything. Never throws: learning must not
+   * fail a run (Python sites_update). */
+  private updateSites(fn: (d: sites.SitesDoc) => boolean): Promise<void> {
+    const run = async () => {
+      try {
+        const path = join(this.o.home, "sites.json");
+        let raw: unknown = {};
+        try {
+          raw = JSON.parse(await fs.readText(path));
+        } catch { /* missing or unreadable: start empty */ }
+        const d = sites.normalize(raw);
+        if (fn(d)) await fs.writeAtomic0600(path, dumps(d, { indent: 2 }) + "\n");
+      } catch { /* ignore */ }
+    };
+    this.sitesChain = this.sitesChain.then(run, run);
+    return this.sitesChain as Promise<void>;
+  }
+
+  /** The profile a job ran in: the routed one, else the single connected one (Python run_profile). */
+  runProfile(target: string | null): string | null {
+    return target ?? this.connected()[0] ?? null;
+  }
+
+  /** Remember that `profile` is (or isn't) signed in to `site` (Python learn_site). */
+  learnSite(site: string, profile: string | null, account: unknown, state: string, source: string): Promise<void> {
+    if (!site || !profile || profile === "unknown") return Promise.resolve();
+    return this.updateSites((d) => !!sites.record(d, site, profile, account, state, source));
+  }
+
   /** Which connected profile runs a site's job (the Python routing; sites.json/profiles.json read only). */
   async route(want: string | null, site: string | null, account: string | null = null) {
     const read = async (f: string) => {
@@ -440,6 +475,11 @@ export class Helper {
         this.engines.set(prof, eng);
         this.versions.set(prof, (req.headers.get("X-Keyrack-Version") || "?").slice(0, 32));
         this.doing.delete(prof);
+        // a profile we haven't met is recorded (firstSeen/lastSeen); a known one at most every 5 minutes
+        if (!this.touched.has(prof) || Date.now() - this.touched.get(prof)! > 300_000) {
+          this.touched.set(prof, Date.now());
+          await this.updateSites((d) => sites.touchProfile(d, prof));
+        }
         const job = await this.jobs.get(prof, eng, this.o.pollSeconds * 1000);
         if (!job) return new Response(null, { status: 204 });
         this.doing.set(prof, { cmd: job.cmd, site: job.site ?? null, since: Date.now() });
@@ -756,6 +796,21 @@ export class Helper {
       return json(409, { error: "no paired Keyrack extension is connected" });
     }
     const need = isV2(recipe) ? ENGINE_NEXT : recipeMinEngine(recipe);
+    if (cmd === "probe") { // the extension that would run it must know the probe job (engine 5)
+      if (!rt.target) {
+        return json(409, {
+          error: "no Keyrack connected: open Chrome with the extension and run `keyrack-next serve`",
+        });
+      }
+      const have = this.engines.get(rt.target) ?? 1, want = Math.max(5, need);
+      if (have < want) {
+        return json(409, {
+          error: `this recipe needs Keyrack engine ${want}, but the extension in ${rt.target} has engine ${have}. ` +
+            "Update the Keyrack extension (pull the repo, then `keyrack reload` or reload it in chrome://extensions).",
+          kind: "engine",
+        });
+      }
+    }
     const r = await this.dispatch(cmd, { site, recipe, recipeMeta: meta, timeout: 30000 }, {
       profile: rt.target,
       site,
@@ -763,6 +818,23 @@ export class Helper {
       seconds: cmd === "probe" ? 90 : 240,
     });
     if (r.error) return json(r.timeout ? 504 : 502, { error: r.error, errorInfo: r.errorInfo ?? null });
+    if (cmd === "probe") { // `profiles scan`: remember the answer (Python _probe); nothing was created or clicked
+      const d = r.data ?? {};
+      const state = sites.STATES.includes(d.state) ? d.state : "unknown";
+      const account = typeof d.account === "string" ? d.account : null;
+      await this.learnSite(site, rt.target, state === "signed-in" ? account : null, state, "scan");
+      return json(200, {
+        ok: true,
+        data: { site, profile: rt.target, state, account: state === "signed-in" ? account : null, why: d.why ?? null },
+      });
+    }
+    if (cmd === "canary" && r.data && typeof r.data === "object") { // a canary reads the login state for free
+      const st = r.data.status;
+      if (st === "ok" || st === "needs-login") {
+        const acct = st === "ok" && typeof r.data.account === "string" ? r.data.account : null;
+        await this.learnSite(site, this.runProfile(rt.target), acct, st === "ok" ? "signed-in" : "signed-out", "scan");
+      }
+    }
     return json(200, { ok: true, data: r.data ?? null, recipeMeta: meta, format: isV2(recipe) ? "v2" : "v1" });
   }
 

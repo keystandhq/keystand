@@ -63,6 +63,22 @@ export async function call(home: string, method: string, path: string, body?: un
   return [r.status, data] as [number, any];
 }
 
+/** Is the Python helper (8799) up? Only a positive answer is reported; a binary without that network permission
+ * (or nothing listening) just says nothing. */
+export async function pythonHelperUp(): Promise<number | null> {
+  const port = Number(env("PY_PORT") || 8799) || 8799;
+  try {
+    const r = await fetch(`http://127.0.0.1:${port}/health`, {
+      headers: { "X-Keyrack": "1" },
+      signal: AbortSignal.timeout(1500),
+    });
+    await r.body?.cancel();
+    return r.status === 200 ? port : null;
+  } catch {
+    return null;
+  }
+}
+
 const DOWN = "keyrack-next: the helper isn't running. Start it: keyrack-next serve (it listens on 127.0.0.1:8798, " +
   "next to the Python helper on 8799)";
 

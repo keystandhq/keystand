@@ -163,6 +163,9 @@ export async function getRoute(h: Helper, b: Obj): Promise<Res> {
         throw new MintFailed(504, { error: "The extension didn't answer. Is Chrome open with Keyrack paired?" }, true);
       }
       if (r.error) {
+        if (r.errorInfo?.kind === "needs-login") { // remember it: the next routing sees it
+          await h.learnSite(site, h.runProfile(target), null, "signed-out", "scan");
+        }
         throw new MintFailed(502, {
           error: r.error,
           errorInfo: r.errorInfo ?? null,
@@ -171,6 +174,7 @@ export async function getRoute(h: Helper, b: Obj): Promise<Res> {
         }, r.errorInfo?.kind !== "needs-login" && r.errorInfo?.kind !== "off-domain");
       }
       Object.assign(seen, r);
+      await h.learnSite(site, r.profile || h.runProfile(target), r.account, "signed-in", "mint");
       seen._label = lbl;
       return r;
     };
@@ -420,6 +424,7 @@ export async function revokeOnSite(
       key: flags,
     }];
   }
+  await h.learnSite(e.site, h.runProfile(want), e.account, "signed-in", "mint");
   const proj = cwd ? await Project.at(fl.cfg, { start: cwd }) : new Project();
   const [deleted, pending] = await fl.cleanup(e.id, proj);
   const res = result(pending.length ? "partial" : "ok", {

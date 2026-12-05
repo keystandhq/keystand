@@ -1,0 +1,380 @@
+// keyrack-next `profiles` (list, scan, set, unset) and `doctor`: ports of cmd_profiles* and cmd_doctor in the Python
+// `keyrack` (same keyrack.profiles/1, keyrack.profiles.scan/1 and keyrack.doctor/1 JSON, same texts and exit codes;
+// the helper is keyrack-next's own on 8798). profiles.json is hand-written and authoritative: only `profiles set|unset`
+// writes it, never a scan or a run. sites.json is learned (the helper writes it; this file only reads it).
+// deno-lint-ignore-file no-explicit-any
+import * as fs from "../core/fs.ts";
+import { join } from "../core/path.ts";
+import { env } from "../core/compat.ts";
+import { codePointCompare, dumps } from "../core/pyjson.ts";
+import { pyRepr } from "../core/pyrepr.ts";
+import { pyMatch, SITE_RE } from "../core/patterns.ts";
+import * as sites from "../core/siteprofiles.ts";
+import { ConfigError } from "../core/config.ts";
+import { ledgerFor } from "../core/db.ts";
+import { ENGINE_NEXT as ENGINE } from "../helper/server.ts";
+import { closeFlow, flowFor } from "../helper/phase4.ts";
+import { call, type Ctx, HelperDown, pythonHelperUp } from "./next.ts";
+import { storeStatuses } from "./phase4.ts";
+import { STORES } from "../helper/stores/registry.ts";
+
+type Obj = Record<string, any>;
+type Flags = Record<string, string | true>;
+
+/** The extension's `probe` job arrived with engine 5 (Python PROBE_ENGINE). */
+export const PROBE_ENGINE = 5;
+
+const str = (f: Flags, k: string) => (typeof f[k] === "string" ? f[k] as string : null);
+const profileOpt = (f: Flags) => str(f, "--profile") ?? env("PROFILE") ?? null;
+
+/** [{profile, lastPoll, doing, engine, ...}] from the helper, or null if it isn't running (Python live_profiles). */
+export async function liveProfiles(c: Ctx, timeoutMs = 5000): Promise<Obj[] | null> {
+  try {
+    const [, live] = await call(c.home, "GET", "/profiles", undefined, timeoutMs);
+    return Array.isArray(live) ? live : [];
+  } catch (e) {
+    if (e instanceof HelperDown || (e as Error).name === "TimeoutError") return null;
+    throw e;
+  }
+}
+
+async function readJson(path: string): Promise<unknown> {
+  try {
+    return JSON.parse(await fs.readText(path));
+  } catch {
+    return null;
+  }
+}
+
+/** Python site_profiles(): profiles.json as written (anything unreadable is {}). */
+async function manualProfiles(c: Ctx): Promise<Obj> {
+  const m = await readJson(join(c.home, "profiles.json"));
+  return m && typeof m === "object" && !Array.isArray(m) ? m as Obj : {};
+}
+
+async function sitesLoad(c: Ctx): Promise<sites.SitesDoc> {
+  return sites.normalize(await readJson(join(c.home, "sites.json")));
+}
+
+/** keyrack.profiles/1: the Chrome profiles Keyrack knows, and which site each is signed in to. */
+export async function profilesReport(c: Ctx, live: Obj[] | null): Promise<Obj> {
+  const store = await sitesLoad(c), manual = await manualProfiles(c);
+  const by = new Map<string, Obj>((live ?? []).map((x) => [x.profile as string, x]));
+  const profs: Obj[] = [];
+  for (const p of [...new Set([...Object.keys(store.profiles), ...by.keys()])].sort(codePointCompare)) {
+    const x = by.get(p) ?? {}, k = store.profiles[p] ?? {};
+    const d = x.doing;
+    profs.push({
+      profile: p,
+      connected: by.has(p),
+      lastPoll: x.lastPoll ?? null,
+      engine: x.engine ?? null,
+      doing: d ? { cmd: d.cmd ?? null, site: d.site ?? null } : null,
+      firstSeen: k.firstSeen ?? null,
+      lastSeen: k.lastSeen ?? null,
+    });
+  }
+  const rows = sites.rowsFor(store, manual as sites.Manual).map((r) => ({
+    ...r,
+    ageSeconds: sites.ageSeconds(r.checkedAt),
+  }));
+  return {
+    schema: "keyrack.profiles/1",
+    helper: live !== null ? "running" : "not running",
+    profiles: profs,
+    sites: rows,
+  };
+}
+
+function printSiteTable(c: Ctx, rows: Obj[]) {
+  if (!rows.length) return;
+  const w: Obj = {};
+  for (const k of ["site", "profile", "account", "state"]) {
+    w[k] = Math.max(k.length, ...rows.map((r) => String(r[k] || "-").length));
+  }
+  c.out(
+    `${"SITE".padEnd(w.site)}  ${"PROFILE".padEnd(w.profile)}  ${"SITE ACCOUNT".padEnd(w.account)}  ${
+      "STATE".padEnd(w.state)
+    }  CHECKED      SOURCE`,
+  );
+  for (const r of rows) {
+    const src = r.source + (r.source === "manual" && r.via ? ` (${r.via})` : "");
+    c.out(
+      `${String(r.site).padEnd(w.site)}  ${String(r.profile).padEnd(w.profile)}  ${
+        (r.account || "-").padEnd(w.account)
+      }  ` +
+        `${String(r.state).padEnd(w.state)}  ${sites.ageText(r.ageSeconds).padEnd(11)}  ${src}`,
+    );
+  }
+}
+
+export async function cmdProfiles(c: Ctx, pos: string[], f: Flags): Promise<number> {
+  const sub = pos[0];
+  if (sub === "scan") return await scan(c, pos.slice(1), f);
+  if (sub === "set") return await setProfile(c, pos.slice(1));
+  if (sub === "unset") return await unsetProfile(c, pos.slice(1));
+  const live = await liveProfiles(c, 3000);
+  const rep = await profilesReport(c, live);
+  if (f["--json"]) {
+    c.out(dumps(rep, { indent: 2 }));
+    return 0;
+  }
+  if (live === null) c.out("(helper isn't running: keyrack-next serve; showing what was saved)");
+  else if (!live.length) c.out("(no Keyrack connected)");
+  for (const x of rep.profiles) {
+    const d = x.doing;
+    const state = x.connected
+      ? (d ? "busy: " + `${d.cmd} ${d.site || ""}`.trim() : `idle (polled ${x.lastPoll}s ago)`)
+      : "not connected";
+    c.out(
+      `${String(x.profile).padEnd(32)} ${state}` + (x.engine ? `  engine ${x.engine}` : "") +
+        (x.firstSeen ? `  first seen ${String(x.firstSeen).slice(0, 10)}` : ""),
+    );
+  }
+  if (rep.sites.length) {
+    c.out();
+    printSiteTable(c, rep.sites);
+  } else if (rep.profiles.length) c.out("\n(no site logins recorded yet: keyrack-next profiles scan)");
+  return 0;
+}
+
+async function scan(c: Ctx, wanted: string[], f: Flags): Promise<number> {
+  const asJson = !!f["--json"];
+  const live = await liveProfiles(c);
+  if (live === null) {
+    c.err("keyrack: helper isn't running. Start it with `keyrack-next serve`.");
+    return 1;
+  }
+  const [, listed] = await call(c.home, "GET", "/recipes");
+  const known: string[] = (listed ?? []).map((x: Obj) => x.site);
+  const siteList = wanted.length ? [...new Set(wanted)] : known;
+  const bad = siteList.filter((s) => !known.includes(s));
+  if (bad.length) {
+    c.err(`keyrack: no recipe for ${bad.join(", ")} (keyrack-next recipe list)`);
+    return 1;
+  }
+  const want = profileOpt(f);
+  let names = live.map((x) => x.profile as string);
+  if (want) names = sites.matchProfile(want, names);
+  if (!names.length) {
+    c.err("keyrack: no Chrome profile with Keyrack is connected" + (want ? ` matching '${want}'` : ""));
+    return 1;
+  }
+  const eng = new Map<string, number>(live.map((x) => [x.profile as string, x.engine || 1]));
+  const results: Obj[] = [];
+  let errors = 0;
+  for (const prof of names) { // one profile at a time, one site at a time: never several tabs at once
+    if ((eng.get(prof) ?? 1) < PROBE_ENGINE) {
+      const msg = `extension engine ${
+        eng.get(prof) ?? 1
+      } can't scan (needs ${PROBE_ENGINE}): reload Keyrack in that profile`;
+      results.push({ profile: prof, site: null, state: null, error: msg });
+      errors++;
+      if (!asJson) c.err(`keyrack: ${prof}: ${msg}`);
+      continue;
+    }
+    for (const site of siteList) {
+      if (!asJson) c.err(`keyrack: scanning ${site} in ${prof}…`);
+      const [code, r] = await call(c.home, "POST", "/request", { cmd: "probe", site, profile: prof }, 120_000);
+      if (code !== 200) {
+        errors++;
+        results.push({ profile: prof, site, state: null, error: String((r ?? {}).error ?? code) });
+        if (!asJson) c.err(`keyrack:   failed: ${results[results.length - 1].error}`);
+        continue;
+      }
+      const d = r.data;
+      results.push({ profile: prof, site, state: d.state, account: d.account ?? null, why: d.why ?? null });
+    }
+  }
+  if (asJson) c.out(dumps({ schema: "keyrack.profiles.scan/1", results }, { indent: 2 }));
+  else {
+    const rep = await profilesReport(c, live);
+    printSiteTable(c, rep.sites.filter((r: Obj) => siteList.includes(r.site) && names.includes(r.profile)));
+    const unk = results.filter((r) => r.state === "unknown");
+    if (unk.length) {
+      c.out(
+        `\n${unk.length} check(s) were inconclusive (state unknown): the site has no login cookie or account info in its ` +
+          "recipe, or the page didn't settle in time.",
+      );
+    }
+  }
+  return results.length && errors === results.length ? 1 : 0;
+}
+
+async function saveManual(c: Ctx, m: Obj) {
+  await fs.mkdirp(c.home, 0o700);
+  await fs.writeText(join(c.home, "profiles.json"), dumps(m, { indent: 2 }) + "\n");
+}
+
+async function setProfile(c: Ctx, pos: string[]): Promise<number> {
+  const [site, profile] = pos;
+  if (!site || !profile) {
+    c.err("usage: keyrack-next profiles set <site> <profile>");
+    return 2;
+  }
+  if (!pyMatch(SITE_RE, site)) {
+    c.err(`keyrack: bad site name ${pyRepr(site)}`);
+    return 1;
+  }
+  const live = (await liveProfiles(c, 3000)) ?? [];
+  const known = [...new Set([...Object.keys((await sitesLoad(c)).profiles), ...live.map((x) => x.profile as string)])]
+    .sort(codePointCompare);
+  const hits = sites.matchProfile(profile, known);
+  if (hits.length !== 1) {
+    c.err(
+      `keyrack: '${profile}' doesn't name one known Chrome profile (known: ${known.join(", ") || "none yet"})`,
+    );
+    return 1;
+  }
+  const m = await manualProfiles(c);
+  m[site] = hits[0];
+  await saveManual(c, m);
+  c.out(`keyrack: ${site} will use ${hits[0]} (saved in ${join(c.home, "profiles.json")}; a scan never changes it)`);
+  return 0;
+}
+
+async function unsetProfile(c: Ctx, pos: string[]): Promise<number> {
+  const [site, profile] = pos;
+  if (!site) {
+    c.err("usage: keyrack-next profiles unset <site> [profile]");
+    return 2;
+  }
+  const m = await manualProfiles(c);
+  if (!(site in m)) {
+    c.err(`keyrack: no saved profile for ${site}`);
+    return 1;
+  }
+  if (profile && !sites.matchProfile(profile, [m[site]]).length) {
+    c.err(`keyrack: ${site} is saved as ${m[site]}, not '${profile}'; nothing changed`);
+    return 1;
+  }
+  const gone = m[site];
+  delete m[site];
+  await saveManual(c, m);
+  c.out(`keyrack: ${site} no longer pinned to ${gone}`);
+  return 0;
+}
+
+// ---------------------------------------------------------------- doctor
+type Level = "ok" | "warn" | "fail";
+type Line = [Level, string, string | null];
+
+export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
+  const lines: Line[] = [];
+  const HOST = "127.0.0.1", PORT = Number(env("NEXT_PORT") || 8798) || 8798;
+  try {
+    const [code, health] = await call(c.home, "GET", "/health", undefined, 3000);
+    lines.push(
+      code === 200
+        ? ["ok", `helper running on ${HOST}:${PORT}`, null]
+        : ["fail", `helper answered ${code}`, "restart it: keyrack-next serve"],
+    );
+    let live: Obj[] = [];
+    try {
+      const [, l] = await call(c.home, "GET", "/profiles", undefined, 3000);
+      live = Array.isArray(l) ? l : [];
+    } catch (e) {
+      if (!(e instanceof HelperDown)) throw e;
+    }
+    lines.push(
+      live.length
+        ? ["ok", `extension connected (${live.length} Chrome profile(s))`, null]
+        : ["warn", "no Keyrack extension connected", "open Chrome with the Keyrack extension loaded"],
+    );
+    // keyrack-next only: the pairing and engine of what connected (an extension talks to 8798 only when paired)
+    if (code === 200 && health && health.paired === 0) {
+      lines.push([
+        "warn",
+        "no extension is paired with this helper",
+        "keyrack-next pair <the code the extension shows>",
+      ]);
+    }
+    for (const x of live) {
+      if ((x.engine || 1) < ENGINE) {
+        lines.push([
+          "warn",
+          `extension in ${x.profile} has engine ${x.engine || 1}; this build runs engine ${ENGINE}`,
+          "reload Keyrack in that profile (keyrack reload, or chrome://extensions)",
+        ]);
+      }
+    }
+  } catch (e) {
+    if (!(e instanceof HelperDown) && (e as Error).name !== "TimeoutError") throw e;
+    lines.push(["fail", "helper isn't running", "keyrack-next serve"]);
+  }
+  const py = await pythonHelperUp();
+  if (py) lines.push(["ok", `the Python helper is also running on ${HOST}:${py} (a separate ledger writer)`, null]);
+
+  let fl: Awaited<ReturnType<typeof flowFor>> | null = null;
+  try {
+    fl = await flowFor(c.home, { cwd: Deno.cwd() });
+    const cfg = fl.cfg;
+    const exists = await fs.exists(cfg.path);
+    const m = exists ? (await fs.stat(cfg.path))?.mode : null;
+    const mode = m == null ? null : `0o${(m & 0o777).toString(8)}`;
+    const good = mode === null || mode === "0o600";
+    lines.push([
+      good ? "ok" : "warn",
+      `config ok (${exists ? "config.json" : "defaults"}` + (mode ? `, mode ${mode}` : "") + ")",
+      good ? null : "chmod 600 ~/.keyrack/config.json",
+    ]);
+    const rec = cfg.recovery();
+    const names = [
+      ...new Set([
+        ...(rec ? [rec] : []),
+        ...(cfg.data.default || cfg.builtinDefault()),
+        ...[...cfg.listed()].sort(codePointCompare),
+      ]),
+    ];
+    for (const [cls, st] of await storeStatuses(fl, names.filter((n) => n in STORES))) {
+      const role = cls.storeName === rec ? " (recovery store)" : "";
+      lines.push([
+        st.ready ? "ok" : (cls.storeName === rec ? "fail" : "warn"),
+        `store ${cls.storeName}${role}: ${st.detail}`,
+        st.ready ? null : st.fix,
+      ]);
+    }
+    if (!rec) {
+      lines.push([
+        "fail",
+        "no recovery store on this platform: Keyrack won't mint",
+        'set "recovery" in ~/.keyrack/config.json',
+      ]);
+    }
+  } catch (x) {
+    if (!(x instanceof ConfigError)) throw x;
+    lines.push(["fail", `config: ${x.message}`, "fix ~/.keyrack/config.json"]);
+  } finally {
+    if (fl) closeFlow(fl);
+  }
+  const lg = ledgerFor(c.home);
+  let entries: Obj[];
+  try {
+    entries = await lg.load();
+  } finally {
+    (lg as any).close?.();
+  }
+  const pend = entries.reduce((n, e) => n + (Array.isArray(e.pending) ? e.pending.length : 0), 0);
+  const rows = entries.filter((e) => e.status === "pending");
+  lines.push([
+    pend ? "warn" : "ok",
+    `ledger: ${entries.length} entries, ${pend} pending deliveries/deletions`,
+    pend ? "keyrack sync" : null,
+  ]);
+  if (rows.length) {
+    lines.push([
+      "warn",
+      `${rows.length} interrupted mint(s): a key may exist on the site that Keyrack never stored`,
+      "check the site's keys page (keyrack sync shows which)",
+    ]);
+  }
+  if (f["--json"]) {
+    c.out(dumps({ schema: "keyrack.doctor/1", checks: lines.map(([l, t, n]) => ({ level: l, text: t, next: n })) }, {
+      indent: 2,
+    }));
+  } else {
+    c.out("Keyrack doctor");
+    for (const [l, t, n] of lines) c.out(`  ${l.padEnd(5)} ${t}` + (n ? `  -> ${n}` : ""));
+  }
+  return lines.some(([l]) => l === "fail") ? 1 : 0;
+}
