@@ -246,7 +246,8 @@ must snapshot again. Extension: new job type `snapshot` (no ENGINE bump: an olde
 
 ### Learning by recording (Phase 3)
 ```
-keyrack learn start <site>           -> session (~/.keyrack/learn/<site>.json), opens startUrl from the registry
+keyrack learn start <site>           -> session (~/.keyrack/learn/<site>.json), bound to the registry domains; opens the
+                                         brief's keys page (§7.1) and loads its key prefix + check endpoint as priors
 keyrack snapshot | click <ref> | fill <ref> <value> | select <ref> <option> | goto <url>
                                       -> each SUCCESSFUL action records a v2 step with the ref's selector list
 keyrack learn mint <ref>              -> the mint click (human approval required, as today); then readKey
@@ -324,9 +325,9 @@ reads, `destructiveHint` for revoke/rotate.
   {"schema": "keyrack.report/1", "site": "groq", "recipeHash": "sha256:…", "stepReached": 4, "ok": true,
    "engine": 7, "client": "keyrack 2.0.0", "day": "2026-12-05", "nonce": "<random per report>"}
   ```
-  Nothing personal: no account, profile, URL, label, key hint, IP is not stored by the collector (GitHub
-  issue comment via a bot token, or a static endpoint later). "Independent" = 3 distinct installs (a random
-  install id hashed with the site, rotated yearly) on ≥ 2 different days.
+  Nothing personal: no account, profile, URL, label or key hint, and the collector (the reports Worker, §8.1)
+  stores no IP. "Independent" = 3 distinct installs (a random install id hashed with the site, rotated yearly)
+  on ≥ 2 different days.
 
 ---
 
@@ -414,6 +415,43 @@ land in **Phase 2**, so `learn` (Phase 3) uses them from the start. The generato
 - `.github/workflows/release.yml` (`workflow_dispatch` only, not triggered): compile for
   darwin-arm64/x64, linux-arm64/x64; checksums; sign; draft release.
 
+### 8.1 Infrastructure (no server you operate)
+
+Everything runs in users' browsers, GitHub, and one small optional Cloudflare Worker. There is no Keyrack
+server, database or server-side browser.
+
+1. **Briefs** (§7.1) are refreshed by a scheduled GitHub Actions workflow in the public recipes repo
+   (`.github/workflows/briefs.yml`, weekly + `workflow_dispatch`). With an LLM API key secret it refreshes
+   the top-N provider briefs from official docs and `llms.txt`, diffs them against the committed ones, and
+   opens a PR (brief lint must pass; the PR shows only changed facts). Without the secret it logs "skipped"
+   and exits 0. On demand: when no brief exists, the user's own agent writes a local one
+   (`~/.keyrack/briefs/<site>.json`) during `learn`, and `keyrack brief share <site>` sends it through the same
+   scrub → preview → PR flow as recipes.
+2. **Recipes** are made only in users' signed-in browsers and in the maintainer's lab profile. No server-side
+   browser, no shared accounts, no credentials anywhere but the user's own Chrome.
+3. **The feed is static**: GitHub Pages today (`indraneelk.github.io/keyrack-recipes`), `keyrack.dev` later;
+   the same signed bundle (Ed25519, pinned keys, anti-rollback) either way, so moving hosts changes a URL, not
+   the trust model.
+4. **Submissions and review** are GitHub PRs and Actions (§6): strict lint, risk diff, registry check, the
+   optional LLM review step, maintainer approval.
+5. **The only backend piece**: `workers/reports/`, a Cloudflare Worker (TypeScript, no dependencies, D1 for
+   rows, KV for rate-limit counters) that receives anonymous `keyrack.report/1` success reports (site, recipe
+   hash, step reached, ok, engine version, coarse day, per-site install hash). It stores **no IP** (it reads
+   `CF-Connecting-IP` only to key a short-lived rate-limit counter, hashed with a daily rotating salt, never
+   written to D1), accepts only the exact schema (≤ 1 KB, fixed fields), rate-limits per install hash and per
+   IP bucket, and exposes one read endpoint: `GET /v1/promotions` (recipe hashes with ≥ 3 independent reports
+   on ≥ 2 days) that the promotion workflow reads. It is needed only for the "3 independent reports" path in
+   Phase 5; it is written and tested there (Miniflare-free: plain `fetch` handler tests with an in-memory D1/KV
+   fake) and deployed later by the maintainer with `wrangler deploy`. **Not deployed in any phase of this plan.**
+6. **Costs and limits**: GitHub Pages and Actions are free for a public repo (Actions minutes are free on
+   public repos; the weekly brief job costs only LLM tokens, roughly a few dollars per 100 briefs at current
+   prices, capped by N). Cloudflare Workers free tier: 100k requests/day; D1 free tier: 5 GB, 5M reads/day,
+   100k writes/day; reports are one write each, so ~100k successful runs/day before paying (then ~$5/month
+   for Workers Paid). A real server becomes necessary only for: full-text **search** across thousands of
+   briefs/recipes beyond what a static JSON index can do (~10k entries / a few MB per index), a **dashboard**
+   with per-user state (accounts, private recipes synced across machines), or report **volume** beyond the
+   free tiers (millions/day) or needing real analytics. None of these are in this plan.
+
 ---
 
 ## 9. Phases and exit criteria
@@ -490,7 +528,9 @@ Differential: every command with `--json` run by both against the same temp HOME
 `recipe share` (PR via gh), tiers, the review workflow, reports + promotion, the site-brief generator
 (`brief draft --from-docs`, batch runs) and `recipe draft` from a brief, API mints (OpenAI, Anthropic, Supabase,
 Vercel, GitHub), sign-in sprint.
+Also `workers/reports/` (§8.1 item 5, not deployed) and `.github/workflows/briefs.yml` (§8.1 item 1).
 **Exit:** a test PR in a fork gets the bot's risk diff; promotion logic unit-tested with synthetic reports;
+the reports Worker's handler tests pass (schema refusal, no IP in stored rows, rate limit, promotions query);
 the brief generator produces lint-clean briefs for 20 sites from docs alone (no browser).
 
 ### Phase 6: distribution
