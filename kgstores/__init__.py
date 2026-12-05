@@ -1,4 +1,4 @@
-"""KeyGal stores: built-in adapters that store, find, read and delete a minted key.
+"""Keyrack stores: built-in adapters that store, find, read and delete a minted key.
 
 Built-in adapters only: no webhook/http/exec/script store and no dynamic plugin loading.
 """

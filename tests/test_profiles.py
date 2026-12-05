@@ -47,7 +47,7 @@ class RouteTest(unittest.TestCase):
         self.assertIsNone(r["target"])
         self.assertEqual(r["kind"], "ambiguous")
         for want in (f"{A} (as work@site.example.com)", f"{B} (as home@site.example.com)", "--profile", "--account",
-                     "keygal profiles set example"):
+                     "keyrack profiles set example"):
             self.assertIn(want, r["error"])
         self.assertEqual([c["profile"] for c in r["candidates"]], [A, B])
 
@@ -60,7 +60,7 @@ class RouteTest(unittest.TestCase):
         r = go(d, account="who@site.example.com")
         self.assertIsNone(r["target"])
         self.assertEqual(r["kind"], "no-account")
-        self.assertIn("keygal profiles scan example", r["error"])
+        self.assertIn("keyrack profiles scan example", r["error"])
 
     def test_account_ignores_signed_out_row(self):
         d = doc(("example", A, "work@site.example.com", "signed-out", "scan"))
@@ -81,7 +81,7 @@ class RouteTest(unittest.TestCase):
         self.assertIsNone(r["target"])
         self.assertIn("several Chrome profiles", r["error"])
         self.assertIn(A, r["error"])
-        self.assertIn("keygal profiles set example", r["error"])
+        self.assertIn("keyrack profiles set example", r["error"])
 
     def test_unknown_everywhere_with_several_connected_refuses(self):
         self.assertIn("several Chrome profiles", go(S.empty())["error"])
@@ -162,7 +162,7 @@ class StoreTest(unittest.TestCase):
 def worker(s, prof, reply, engine="5", seen=None):
     """A stub extension: poll once as `prof`, answer the job with `reply(job)`."""
     def run():
-        code, job = s.call("GET", "/next", headers={"X-KeyGal-Profile": prof, "X-KeyGal-Engine": engine}, timeout=30)
+        code, job = s.call("GET", "/next", headers={"X-Keyrack-Profile": prof, "X-Keyrack-Engine": engine}, timeout=30)
         if code != 200:
             return
         if seen is not None:
@@ -264,7 +264,7 @@ class HelperRoutingTest(unittest.TestCase):
 
     def test_first_poll_from_a_new_profile_is_recorded(self):
         with Server() as s:
-            th =threading.Thread(target=lambda: s.call("GET", "/next", headers={"X-KeyGal-Profile": C, "X-KeyGal-Engine": "5"}, timeout=40))
+            th =threading.Thread(target=lambda: s.call("GET", "/next", headers={"X-Keyrack-Profile": C, "X-Keyrack-Engine": "5"}, timeout=40))
             th.daemon = True
             th.start()
             end = time.time() + 5
@@ -377,7 +377,7 @@ class CliProfilesTest(unittest.TestCase):
         code, out, _ = self.run_cmd(json=True)
         rep = json.loads(out)
         self.assertEqual(code, 0)
-        self.assertEqual(rep["schema"], "keygal.profiles/1")
+        self.assertEqual(rep["schema"], "keyrack.profiles/1")
         self.assertEqual(rep["helper"], "running")
         self.assertEqual([(p["profile"], p["connected"]) for p in rep["profiles"]], [(A, True), (B, False)])
         self.assertEqual(set(rep["profiles"][0]), {"profile", "connected", "lastPoll", "engine", "doing", "firstSeen", "lastSeen"})

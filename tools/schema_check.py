@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Validate recipes against the reference JSON schema (needs `pip install jsonschema`).
-The authoritative rules are `keygal recipe lint`; this keeps schema/ honest."""
+The authoritative rules are `keyrack recipe lint`; this keeps schema/ honest."""
 import json
 import sys
 from pathlib import Path

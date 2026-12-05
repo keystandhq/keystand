@@ -1,14 +1,14 @@
 """Cloudflare API tokens with real permissions, through Cloudflare's own API (no dashboard driving).
 
-    keygal get cloudflare --perm r2:edit --scope bucket=media --label media-uploader
+    keyrack get cloudflare --perm r2:edit --scope bucket=media --label media-uploader
 
 A "token creator" token (User > API Tokens > Edit, the dashboard's "Create additional tokens"
 template) is kept in the recovery store and tracked in the ledger as site "cloudflare", label
 CREATOR_LABEL, perms ["api_tokens:edit"]. It is minted by the browser recipe (recipes/cloudflare.json,
-`keygal get cloudflare --label keygal-token-creator`) or pasted once (`keygal cloudflare setup --paste`).
-With it KeyGal calls (https://api.cloudflare.com/client/v4 only):
+`keyrack get cloudflare --label keyrack-token-creator`) or pasted once (`keyrack cloudflare setup --paste`).
+With it Keyrack calls (https://api.cloudflare.com/client/v4 only):
 
-    GET    /user/tokens/permission_groups   ids, names, scopes (cached in ~/.keygal/cloudflare.json)
+    GET    /user/tokens/permission_groups   ids, names, scopes (cached in ~/.keyrack/cloudflare.json)
     GET    /accounts, /zones?name=          resolve account=<name>, zone=<domain> (optional)
     POST   /user/tokens                     create: {name, policies, expires_on, condition}
     GET    /user/tokens/{id}                read back what Cloudflare granted
@@ -50,7 +50,8 @@ from .base import InvalidIdent, Secret, StoreError, now, valid
 
 SITE = "cloudflare"
 API_MINT = "cloudflare"                 # recipe field `apiMint: "cloudflare"` routes perm requests here
-CREATOR_LABEL = "keygal-token-creator"
+CREATOR_LABEL = "keyrack-token-creator"
+CREATOR_LABELS = (CREATOR_LABEL, "keygal-token-creator")   # + the label creators made before the rename carry
 CREATOR_PERMS = ["api_tokens:edit"]
 CREATOR_VAR = "CLOUDFLARE_TOKEN_CREATOR"
 DEFAULT_VAR = "CLOUDFLARE_API_TOKEN"     # what wrangler and the Cloudflare SDKs read
@@ -156,7 +157,7 @@ class Client:
         if not path.startswith("/") or "://" in path or ".." in path:
             raise CFError("bad API path")
         headers = {"Authorization": "Bearer " + self._t.reveal_str(), "Content-Type": "application/json",
-                   "Accept": "application/json", "User-Agent": "keygal"}
+                   "Accept": "application/json", "User-Agent": "keyrack"}
         data = json.dumps(body).encode() if body is not None else None
         try:
             status, raw = self.transport(method, API + path, headers, data, self.timeout)
@@ -242,7 +243,7 @@ def suggest(word, groups, n=4):
 
 def resolve_perms(raw, groups, bucket=False):
     """[(canonical perm, [group, ...])] for the requested aliases / exact names. Raises CFError for unknown
-    names (with suggestions) and for user-level groups (KeyGal never mints user-level tokens)."""
+    names (with suggestions) and for user-level groups (Keyrack never mints user-level tokens)."""
     by_name = {}
     for g in groups:
         by_name.setdefault(g["name"].lower(), []).append(g)
@@ -258,7 +259,7 @@ def resolve_perms(raw, groups, bucket=False):
             gs = by_name.get(ALIASES[low].lower())
             if not gs:
                 raise CFError(f"{item} maps to Cloudflare's \"{ALIASES[low]}\", which your account's permission "
-                              "list doesn't have; pick an exact name from `keygal perms --known cloudflare`")
+                              "list doesn't have; pick an exact name from `keyrack perms --known cloudflare`")
         elif low in by_slug:
             gs = by_slug[low]
         elif low in by_name:
@@ -267,10 +268,10 @@ def resolve_perms(raw, groups, bucket=False):
             close = suggest(item, groups)
             raise CFError(f"unknown Cloudflare permission {item!r}" +
                           (f"; did you mean: {', '.join(close)}?" if close else "") +
-                          " (all of them: keygal perms --known cloudflare)")
+                          " (all of them: keyrack perms --known cloudflare)")
         users = [g for g in gs if group_kind(g) in (USER, "other")]
         if users:
-            raise CFError(f"{item} (\"{gs[0]['name']}\") is a user-level permission; KeyGal only creates "
+            raise CFError(f"{item} (\"{gs[0]['name']}\") is a user-level permission; Keyrack only creates "
                           "account/zone/bucket tokens")
         out[canonical(gs[0]["name"])] = gs
     return sorted(out.items())
@@ -358,23 +359,23 @@ class Cloudflare:
 
     # -- creator --
     def creator_entry(self):
-        live = [e for e in self.fl.ledger.load() if e.get("site") == SITE and e.get("label") == CREATOR_LABEL
+        live = [e for e in self.fl.ledger.load() if e.get("site") == SITE and e.get("label") in CREATOR_LABELS
                 and e.get("status") == "active"]
         return max(live, key=lambda e: e.get("createdAt") or "") if live else None
 
     def creator(self) -> Client:
         e = self.creator_entry()
         if not e:
-            raise CFError("KeyGal has no Cloudflare token-creator token yet", kind="needs_human",
-                          then="keygal cloudflare setup")
+            raise CFError("Keyrack has no Cloudflare token-creator token yet", kind="needs_human",
+                          then="keyrack cloudflare setup")
         try:
             tok = self.fl.read_key(e["id"])
         except (StoreError, InvalidIdent) as x:
             raise CFError(f"the token-creator token couldn't be read from the recovery store ({x})",
-                          kind="needs_human", then="keygal cloudflare setup")
+                          kind="needs_human", then="keyrack cloudflare setup")
         if tok is None:
-            raise CFError("the token-creator token isn't readable from any store (keygal where "
-                          f"{e['id']})", kind="needs_human", then="keygal cloudflare setup")
+            raise CFError("the token-creator token isn't readable from any store (keyrack where "
+                          f"{e['id']})", kind="needs_human", then="keyrack cloudflare setup")
         return Client(tok, self.transport)
 
     def client(self, token: Secret) -> Client:
@@ -434,9 +435,9 @@ class Cloudflare:
         if len(accts) == 1:
             return accts[0]["id"]
         if not accts:
-            raise CFError("KeyGal can't list your Cloudflare accounts with the creator token; pass "
+            raise CFError("Keyrack can't list your Cloudflare accounts with the creator token; pass "
                           "--scope account=<account id> (`wrangler whoami` shows it) or re-run "
-                          "`keygal cloudflare setup --account <id>`")
+                          "`keyrack cloudflare setup --account <id>`")
         raise CFError("several Cloudflare accounts; say which with --scope account=<name or id>: " +
                       ", ".join(f"{a['name'] or '?'} ({a['id'][:8]}…)" for a in accts))
 
@@ -461,7 +462,7 @@ class Cloudflare:
     def plan_request(self, raw_perms, scope_values, cf=None):
         """Everything a mint needs, plus what reuse matches on. No token is created here."""
         if not raw_perms:
-            raise CFError("say what the token may do: --perm r2:read (list: keygal perms --known cloudflare)")
+            raise CFError("say what the token may do: --perm r2:read (list: keyrack perms --known cloudflare)")
         sc = parse_scope(scope_values)
         cf = cf or self.creator()
         groups = self.groups(cf=cf)
@@ -546,12 +547,12 @@ class Cloudflare:
         for v in vars_:
             if not valid("var", v):
                 return _flow.result("error", site=SITE, error=f"variable name {v} isn't allowed")
-        if label is not None and label == CREATOR_LABEL:
-            return _flow.result("error", site=SITE, error=f"{CREATOR_LABEL} is reserved for the token creator")
+        if label is not None and label in CREATOR_LABELS:
+            return _flow.result("error", site=SITE, error=f"{label} is reserved for the token creator")
         minted = {}
 
         def mint(lbl):
-            name = lbl or label or f"keygal-{self.clock().date().isoformat()}"
+            name = lbl or label or f"keyrack-{self.clock().date().isoformat()}"
             try:
                 tok = self.create(cf, name, req)
             except CFError as x:
@@ -605,7 +606,7 @@ class Cloudflare:
         tok = fl.read_key(e["id"])
         if tok is None:
             return _flow.result("needs_human", site=SITE, entry=e, human=_flow.human(
-                "the R2 token isn't readable from the recovery store", f"keygal where {e['id']}"))
+                "the R2 token isn't readable from the recovery store", f"keyrack where {e['id']}"))
         proj = _flow.Project.at(fl.cfg, start=start, env_file=env_file)
         try:
             pl = fl.plan(SITE, to, proj)
@@ -654,7 +655,7 @@ class Cloudflare:
             return ok, None if ok is not None else "Cloudflare's verify endpoint didn't give a clear answer"
         tid = (parent.get("cloudflare") or {}).get("tokenId")
         if not tid:
-            return None, "no readable copy (keygal where)"
+            return None, "no readable copy (keyrack where)"
         try:
             r = self.creator().call("GET", f"/user/tokens/{tid}", ok404=True)
         except CFError as x:
@@ -680,11 +681,11 @@ class Cloudflare:
         """DELETE the token with the creator, then every stored copy (and the derived S3 entries)."""
         if e.get("derivedFrom"):
             return _flow.result("error", site=SITE, entry=e, error=f"this is derived from Cloudflare token "
-                                f"{e['derivedFrom']}; revoke that one: keygal revoke {e['derivedFrom']} --yes")
-        if e.get("label") == CREATOR_LABEL:
-            return _flow.result("error", site=SITE, entry=e, error="that is KeyGal's token creator; delete it in "
-                                "the Cloudflare dashboard (My Profile > API Tokens), then `keygal cloudflare setup`")
-        if e.get("status") not in ("active", "retiring", "orphan"):   # retiring/orphan: keygal rotate
+                                f"{e['derivedFrom']}; revoke that one: keyrack revoke {e['derivedFrom']} --yes")
+        if e.get("label") in CREATOR_LABELS:
+            return _flow.result("error", site=SITE, entry=e, error="that is Keyrack's token creator; delete it in "
+                                "the Cloudflare dashboard (My Profile > API Tokens), then `keyrack cloudflare setup`")
+        if e.get("status") not in ("active", "retiring", "orphan"):   # retiring/orphan: keyrack rotate
             return _flow.result("error", site=SITE, entry=e, error=f"key is {e.get('status')}, not active")
         tid = (e.get("cloudflare") or {}).get("tokenId")
         if not tid:
@@ -699,7 +700,7 @@ class Cloudflare:
             deleted += dd
             pending += pp
         notes = ["Cloudflare had already removed it"] if gone else []
-        h = _flow.human(f"{pending[0]['store']}: {pending[0].get('fix') or pending[0]['message']}", "keygal sync") \
+        h = _flow.human(f"{pending[0]['store']}: {pending[0].get('fix') or pending[0]['message']}", "keyrack sync") \
             if pending else None
         return _flow.result("partial" if pending else "ok", action="revoked", site=SITE, entry=e,
                             delivered=deleted, pending=pending, human=h, notes=notes)
@@ -752,14 +753,14 @@ class Cloudflare:
                    for a, n in sorted(ALIASES.items())]
         gl = [{"name": g["name"], "perm": canonical(g["name"]), "kind": group_kind(g)} for g in groups
               if group_kind(g) in (ACCOUNT, ZONE, BUCKET)]
-        return {"schema": "keygal.perms-known/1", "site": SITE, "source": source, "problem": problem,
+        return {"schema": "keyrack.perms-known/1", "site": SITE, "source": source, "problem": problem,
                 "aliases": aliases, "groups": gl, "scope": list(SCOPE_NAMES),
-                "usage": "keygal get cloudflare --perm <perm or exact name>[,...] --scope account=<name|id>"
+                "usage": "keyrack get cloudflare --perm <perm or exact name>[,...] --scope account=<name|id>"
                          "[,zone=<domain>][,bucket=<name>][,ttl=90d][,ip=<cidr>] --label <name> [--format s3]"}
 
 
 SETUP_STEPS = """\
-Cloudflare: give KeyGal a "token creator" token (once). KeyGal uses it only to create, read back and
+Cloudflare: give Keyrack a "token creator" token (once). Keyrack uses it only to create, read back and
 delete the tokens you ask for; it stays in your recovery store and is never printed.
 
   1. Open https://dash.cloudflare.com/profile/api-tokens and click "Create Token".
@@ -773,12 +774,12 @@ delete the tokens you ask for; it stays in your recovery store and is never prin
 def routes_to_api(site, recipe=None, label=None) -> bool:
     """Should this `get` go through the Cloudflare API module instead of the browser recipe?
     Everything for cloudflare except the token creator itself (the browser recipe mints that)."""
-    return (site == SITE or (recipe or {}).get("apiMint") == API_MINT) and label != CREATOR_LABEL
+    return (site == SITE or (recipe or {}).get("apiMint") == API_MINT) and label not in CREATOR_LABELS
 
 
-# ---------- CLI glue (the `keygal` script calls these; kept here so its edits stay small) ----------
+# ---------- CLI glue (the `keyrack` script calls these; kept here so its edits stay small) ----------
 def scope_list(scope):
-    """--scope values as given (list of 'k=v'), or a .keygal.json scope dict -> list of 'k=v'."""
+    """--scope values as given (list of 'k=v'), or a .keyrack.json scope dict -> list of 'k=v'."""
     if isinstance(scope, dict):
         return [f"{k}={v}" for k, v in scope.items()]
     return list(scope or [])
@@ -786,8 +787,8 @@ def scope_list(scope):
 
 def run_get(fl, *, perms, scope, env=".env", var=None, new=False, to=None, cwd=None, label=None, key_id=None,
             fmt=None, reuse_only=False, transport=None) -> dict:
-    """`keygal get cloudflare ...` -> keygal.result/1. perms/scope are the raw CLI values (or lists from
-    .keygal.json); exact Cloudflare names with spaces are fine here."""
+    """`keyrack get cloudflare ...` -> keyrack.result/1. perms/scope are the raw CLI values (or lists from
+    .keyrack.json); exact Cloudflare names with spaces are fine here."""
     from . import config as _config
     try:
         return Cloudflare(fl, transport=transport).get(
@@ -811,11 +812,11 @@ def read_pasted_token(prompt="Cloudflare token-creator token (hidden): "):
 
 def cli_setup(cf: Cloudflare, *, browser=None, paste=False, account=None, read_token=read_pasted_token,
               say=None) -> dict:
-    """`keygal cloudflare setup`: reuse a working creator; else the browser recipe (browser() -> result of
-    `keygal get cloudflare --label keygal-token-creator`); else (or with --paste) print the steps and read
-    the token from a hidden prompt / stdin. Returns keygal.result/1."""
+    """`keyrack cloudflare setup`: reuse a working creator; else the browser recipe (browser() -> result of
+    `keyrack get cloudflare --label keyrack-token-creator`); else (or with --paste) print the steps and read
+    the token from a hidden prompt / stdin. Returns keyrack.result/1."""
     import sys
-    say = say or (lambda m: print(f"keygal: {m}", file=sys.stderr))
+    say = say or (lambda m: print(f"keyrack: {m}", file=sys.stderr))
     e = cf.creator_entry()
     if e and not paste:
         tok = cf.fl.read_key(e["id"])
@@ -861,7 +862,7 @@ def cli_setup(cf: Cloudflare, *, browser=None, paste=False, account=None, read_t
         res = cf.import_creator(tok, account=account)
     except CFError as x:
         return _flow.result("error", site=SITE, error=str(x))
-    res["notes"] = list(res.get("notes") or []) + ["Cloudflare token creator ready: keygal perms --known cloudflare "
+    res["notes"] = list(res.get("notes") or []) + ["Cloudflare token creator ready: keyrack perms --known cloudflare "
                                                    "lists what you can ask for"]
     return res
 

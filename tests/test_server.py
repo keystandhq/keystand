@@ -68,7 +68,7 @@ class EngineGateTest(unittest.TestCase):
         with Server() as s:
             code, body = s.call("POST", "/request", {"cmd": "get", "site": "example", "env": str(self.home / ".env"), "new": True})
         self.assertEqual(code, 409)
-        self.assertIn("Update the KeyGal extension", body["error"])
+        self.assertIn("Update the Keyrack extension", body["error"])
         self.assertEqual(kg.jobs.items, [])
 
     def test_profile_routing_still_refuses_ambiguity(self):
@@ -86,7 +86,7 @@ class EngineGateTest(unittest.TestCase):
         seen = {}
         with Server() as s:
             def worker():
-                code, job = s.call("GET", "/next", headers={"X-KeyGal-Profile": prof, "X-KeyGal-Engine": "2"}, timeout=30)
+                code, job = s.call("GET", "/next", headers={"X-Keyrack-Profile": prof, "X-Keyrack-Engine": "2"}, timeout=30)
                 seen["job"] = job
                 s.call("POST", "/ack", {"id": job["id"]})
                 s.call("POST", "/result", {"id": job["id"], "error": "Couldn't click", "errorInfo": {"kind": "step-failed", "step": 1, "action": "fill"}})
@@ -141,7 +141,7 @@ class GetThroughHelperTest(unittest.TestCase):
         prof = "a@example.com"
         with Server() as s:
             def worker():
-                code, job = s.call("GET", "/next", headers={"X-KeyGal-Profile": prof, "X-KeyGal-Engine": "2"}, timeout=30)
+                code, job = s.call("GET", "/next", headers={"X-Keyrack-Profile": prof, "X-Keyrack-Engine": "2"}, timeout=30)
                 s.call("POST", "/ack", {"id": job["id"]})
                 ledger = json.loads(kg.LEDGER.read_text())
                 self.pending_seen = any(e["status"] == "pending" for e in ledger)
@@ -161,7 +161,7 @@ class GetThroughHelperTest(unittest.TestCase):
         self.assertEqual(code, 200, out)
         self.assertTrue(self.pending_seen)
         res = out["result"]
-        self.assertEqual((res["schema"], res["status"], res["action"]), ("keygal.result/1", "ok", "minted"))
+        self.assertEqual((res["schema"], res["status"], res["action"]), ("keyrack.result/1", "ok", "minted"))
         self.assertNotIn(key, json.dumps(out))
         self.assertIn(key, (self.home / ".env").read_text())
         self.assertEqual([d["store"] for d in res["delivered"]], ["keychain", "env"])
@@ -217,7 +217,7 @@ class ManualFinishTest(unittest.TestCase):
         prof, seen = "a@example.com", {}
 
         def worker():
-            code, job = s.call("GET", "/next", headers={"X-KeyGal-Profile": prof, "X-KeyGal-Engine": "3"}, timeout=30)
+            code, job = s.call("GET", "/next", headers={"X-Keyrack-Profile": prof, "X-Keyrack-Engine": "3"}, timeout=30)
             seen["job"] = job
             s.call("POST", "/ack", {"id": job["id"]})
             s.call("POST", "/result", {"id": job["id"], "error": "Flow ran but no key appeared",
@@ -241,7 +241,7 @@ class ManualFinishTest(unittest.TestCase):
             self.assertEqual(code, 200, out)
             res = out["result"]
             self.assertEqual((res["status"], res["action"], res["exit"]), ("needs_human", "manual", 2))
-            self.assertIn("KeyGal popup", res["human"]["action"])
+            self.assertIn("Keyrack popup", res["human"]["action"])
             self.assertIn("https://app.example.com/keys", res["human"]["action"])
             token = job["args"]["manual"]["token"]
             self.assertEqual(job["args"]["manual"]["prefix"], "ex_")
@@ -291,11 +291,11 @@ class ManualFinishTest(unittest.TestCase):
         import contextlib
         import io
         res = kg.storeflow.result("needs_human", action="manual", site="example",
-                                 human=kg.storeflow.human(kg.finish_by_hand("example", install_user_recipe()), "keygal get example"))
+                                 human=kg.storeflow.human(kg.finish_by_hand("example", install_user_recipe()), "keyrack get example"))
         err = io.StringIO()
         with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(kg.emit(res, False), 2)
-        self.assertIn("Finish by hand in the KeyGal popup", err.getvalue())
+        self.assertIn("Finish by hand in the Keyrack popup", err.getvalue())
         self.assertIn("starts with ex_", err.getvalue())
 
     def test_validate_key_matches_the_extension_rules(self):
@@ -321,7 +321,7 @@ class RevokeByDisplayTest(GetThroughHelperTest):
         seen = {}
         with Server() as s:
             def worker():
-                code, job = s.call("GET", "/next", headers={"X-KeyGal-Profile": prof, "X-KeyGal-Engine": engine}, timeout=30)
+                code, job = s.call("GET", "/next", headers={"X-Keyrack-Profile": prof, "X-Keyrack-Engine": engine}, timeout=30)
                 seen["job"] = job
                 s.call("POST", "/ack", {"id": job["id"]})
                 s.call("POST", "/result", {"id": job["id"], **reply})

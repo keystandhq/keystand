@@ -4,10 +4,14 @@ Why: the ledger needs a way to recognise a key (in a .env file, shell history, a
 holding anything that lets someone *test a guess*. A plain hash can be checked against a guessed or
 leaked key by anyone who reads the ledger; an HMAC can't without the salt, and the salt lives in the
 OS secret store, not next to the ledger:
-  macOS:  Keychain, service "keygal-fingerprint", account "salt:install" (written via `security -i`
+  macOS:  Keychain, service "keyrack-fingerprint", account "salt:install" (written via `security -i`
           on stdin, like the Keychain store; never in argv)
-  Linux:  secret-tool, attributes service=keygal-fingerprint account=salt:install
-  else:   ~/.keygal/fp_salt (0600). Weaker; reported by `keygal doctor` style output as "file".
+  Linux:  secret-tool, attributes service=keyrack-fingerprint account=salt:install
+  else:   ~/.keyrack/fp_salt (0600). Weaker; reported by `keyrack doctor` style output as "file".
+An install from before the rename has its salt under "keygal-fingerprint" (OLD_SERVICE). That salt keeps
+being used (every stored fingerprint depends on it): when the new item is missing the old one is read and
+copied under the new name (best effort; the old item is left in place). A new salt is made only when
+neither exists.
 
 The ledger keeps `fingerprint` = "h1:" + the first 32 hex chars of the HMAC (128 bits; enough to
 confirm a candidate, short enough to be obviously not a key). Values are normalised like
@@ -26,7 +30,8 @@ from pathlib import Path
 
 from .base import Secret, StoreError
 
-SERVICE = "keygal-fingerprint"
+SERVICE = "keyrack-fingerprint"
+OLD_SERVICE = "keygal-fingerprint"   # before the rename: read, never written
 ACCOUNT = "salt:install"
 SCHEME = "h1"
 DEFAULT_BACKEND = None   # None = by platform. Tests set "file" so the fake Keychain holds only store items.
@@ -65,8 +70,8 @@ class SaltStore:
         self._salt = None
 
     # ---- backends ----
-    def _keychain_get(self):
-        r = self.run(["security", "find-generic-password", "-s", SERVICE, "-a", ACCOUNT, "-w"], timeout=10)
+    def _keychain_get(self, service=SERVICE):
+        r = self.run(["security", "find-generic-password", "-s", service, "-a", ACCOUNT, "-w"], timeout=10)
         if r.rc == 44:
             return None
         if r.rc != 0:
@@ -76,18 +81,18 @@ class SaltStore:
         return binascii.unhexlify(v) if v else None
 
     def _keychain_put(self, salt: bytes):
-        cmd = (f'add-generic-password -U -s "{SERVICE}" -a "{ACCOUNT}" -l "keygal fingerprint salt" '
-               f'-j "keygal:salt" -X {binascii.hexlify(binascii.hexlify(salt)).decode()}\n').encode()
+        cmd = (f'add-generic-password -U -s "{SERVICE}" -a "{ACCOUNT}" -l "keyrack fingerprint salt" '
+               f'-j "keyrack:salt" -X {binascii.hexlify(binascii.hexlify(salt)).decode()}\n').encode()
         r = self.run(["security", "-i"], stdin=cmd, timeout=10)
         if r.rc != 0 or r.err.strip():
             raise StoreError("fingerprint salt: couldn't write to the Keychain", kind="locked",
                             fix="unlock your login keychain")
 
-    def _st_attrs(self):
-        return ["service", SERVICE, "account", ACCOUNT]
+    def _st_attrs(self, service=SERVICE):
+        return ["service", service, "account", ACCOUNT]
 
-    def _secret_tool_get(self):
-        r = self.run(["secret-tool", "lookup"] + self._st_attrs(), timeout=10, env={
+    def _secret_tool_get(self, service=SERVICE):
+        r = self.run(["secret-tool", "lookup"] + self._st_attrs(service), timeout=10, env={
             k: os.environ[k] for k in ("DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR") if k in os.environ})
         if r.rc not in (0, 1):
             raise StoreError("fingerprint salt: Secret Service not readable", kind="locked")
@@ -95,7 +100,7 @@ class SaltStore:
         return binascii.unhexlify(v) if v else None
 
     def _secret_tool_put(self, salt: bytes):
-        r = self.run(["secret-tool", "store", "--label=keygal fingerprint salt"] + self._st_attrs(),
+        r = self.run(["secret-tool", "store", "--label=keyrack fingerprint salt"] + self._st_attrs(),
                      stdin=Secret(binascii.hexlify(salt)), timeout=10, env={
                          k: os.environ[k] for k in ("DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR") if k in os.environ})
         if r.rc != 0:
@@ -103,6 +108,18 @@ class SaltStore:
 
     def _file(self):
         return self.home / "fp_salt"
+
+    def _old_get(self, get):
+        """The pre-rename salt, copied under the new name when found (best effort). None if absent."""
+        if self.backend == "file":
+            return None   # the file moved with the data dir
+        salt = get(OLD_SERVICE)
+        if salt is not None:
+            try:
+                getattr(self, f"_{self.backend.replace('-', '_')}_put")(salt)
+            except StoreError:
+                pass   # still readable under the old name next time
+        return salt
 
     def _file_get(self):
         f = self._file()
@@ -126,6 +143,8 @@ class SaltStore:
         put = getattr(self, f"_{self.backend.replace('-', '_')}_put")
         salt = get()
         if salt is None:
+            salt = self._old_get(get)
+        if salt is None:
             if not create:
                 raise StoreError("no fingerprint salt yet", kind="not_found")
             put(_secrets.token_bytes(32))
@@ -145,7 +164,7 @@ _cache = {}
 
 
 def store_for(home) -> SaltStore:
-    """One SaltStore per KeyGal home per process (the salt is read once)."""
+    """One SaltStore per Keyrack home per process (the salt is read once)."""
     k = str(home)
     if k not in _cache:
         _cache[k] = SaltStore(home)

@@ -122,7 +122,7 @@
       "method": "POST",
       "status": 200,
       "contentType": "application/json",
-      "body": "{\"data\":{\"name\":\"keygal-test\",\"label\":\"sk-or-v1-abc...beef\",\"preview\":\"sk-or-v1-fake0fake\",\"key\":\"@@FAKEKEY(sk-or-v1-,73)@@\",\"limit\":50}}"
+      "body": "{\"data\":{\"name\":\"keyrack-test\",\"label\":\"sk-or-v1-abc...beef\",\"preview\":\"sk-or-v1-fake0fake\",\"key\":\"@@FAKEKEY(sk-or-v1-,73)@@\",\"limit\":50}}"
     }
   ],
   "expect": {

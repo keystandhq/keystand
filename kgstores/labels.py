@@ -8,10 +8,10 @@ A label is the name a key has in the ledger. Rules for text a user or agent give
 Labels are unique per site and account among live keys. Live = status "active". An unknown account
 (None) is treated as the same account as any other, so a label can't be shared by accident.
 
-The helper's automatic labels (keygal-<project>-<date>) may look key-shaped to the secret check; they
+The helper's automatic labels (keyrack-<project>-<date>) may look key-shaped to the secret check; they
 can still be used to *pick* a key that already has them, but a new label must pass `check`.
 
-Renaming (`keygal label`) changes only the ledger. The key's name on the website stays what it was
+Renaming (`keyrack label`) changes only the ledger. The key's name on the website stays what it was
 when it was made; it is kept as `siteLabel` because revoke/match find rows by it (revoke.rowText).
 No store stores the label (stores store id, site and perms metadata only), so there is nothing else to
 update.
@@ -65,13 +65,13 @@ def taken_by(entries, site, label, account=None, exclude=None):
 def resolve_id(entries, ref):
     """(entry, None) for an exact id or a unique prefix (4-12 hex chars); else (None, problem, hits)."""
     if not isinstance(ref, str) or not ID_REF_RE.fullmatch(ref):
-        return None, f"{ref!r} isn't a key id (4-12 hex characters; see `keygal list`)", []
+        return None, f"{ref!r} isn't a key id (4-12 hex characters; see `keyrack list`)", []
     hits = [x for x in entries if isinstance(x, dict) and str(x.get("id", "")).startswith(ref)]
     exact = [x for x in hits if x.get("id") == ref]
     if exact:
         return exact[0], None, exact
     if not hits:
-        return None, f"no key {ref} in the ledger (keygal list)", []
+        return None, f"no key {ref} in the ledger (keyrack list)", []
     if len(hits) > 1:
         return None, f"{len(hits)} keys start with {ref}; give more of the id", hits
     return hits[0], None, hits
@@ -92,8 +92,8 @@ def describe(c) -> str:
 
 
 def how_to_choose(site) -> str:
-    return (f"say which: keygal get {site} --id <key_id>, or --label <label>, or narrow it with --perm/--scope "
-            f"(keygal list --json shows them)")
+    return (f"say which: keyrack get {site} --id <key_id>, or --label <label>, or narrow it with --perm/--scope "
+            f"(keyrack list --json shows them)")
 
 
 def glob(entries, pattern):

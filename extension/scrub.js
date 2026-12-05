@@ -1,9 +1,9 @@
 // Sharing helpers for the popup: the recipe scrubber (same rules and test fixtures as
-// scrub_recipe() in the keygal script) and prefilled GitHub issue links. Nothing is sent
+// scrub_recipe() in the keyrack script) and prefilled GitHub issue links. Nothing is sent
 // anywhere until the user submits the issue themselves. Loaded by popup.html; Node tests
 // load it with require().
 
-const ISSUES_REPO = "indraneelk/keygal"; // keep in step with ISSUES_REPO in the keygal script
+const ISSUES_REPO = "indraneelk/keyrack"; // keep in step with ISSUES_REPO in the keyrack script
 const SHARE_URL_LIMIT = 7000; // longer prefilled links get cut off; fall back to the clipboard
 
 const SCRUB_EMAIL_RE = /[A-Za-z0-9_.+-]+@[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+/g;

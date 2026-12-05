@@ -2,7 +2,7 @@
 
 Checked 2026-12-05 against firebase-tools src/commands/functions-secrets-{set,get,access,destroy}.ts and
 https://firebase.google.com/docs/functions/config-env: `functions:secrets:set NAME --data-file -` reads
-the value from stdin; `functions:secrets:access NAME` prints the latest value (KeyGal reads it in memory
+the value from stdin; `functions:secrets:access NAME` prints the latest value (Keyrack reads it in memory
 only, to match by fingerprint; it is never shown); `functions:secrets:get NAME` lists versions;
 `functions:secrets:destroy NAME --force` deletes. Functions that use a secret must be redeployed to get a
 new value (`firebase deploy --only functions`). Auth: `firebase login` (or GOOGLE_APPLICATION_CREDENTIALS).

@@ -3,9 +3,9 @@
 From Latchkey's README/SKILL.md as read for docs/research/latchkey.md (2026-12-04), not re-checked
 against upstream docs here, hence experimental: `latchkey auth set <service> -H "Authorization: Bearer
 <key>"` stores a header that `latchkey curl ...` later injects. It takes the credential only on the
-command line, where other local users' `ps` and shell audit tools can see it. KeyGal therefore refuses
+command line, where other local users' `ps` and shell audit tools can see it. Keyrack therefore refuses
 this store unless the global config sets `"allow_argv_secrets": true` and lists `latchkey` (experimental
-stores must be listed). Until then `keygal stores` shows it as detected only, with that next step.
+stores must be listed). Until then `keyrack stores` shows it as detected only, with that next step.
 
 Checked live against latchkey 3.30.1 (2026-12-04, docs/research/stores-live-results.md):
 - `auth set` only accepts a built-in service (`latchkey services list`) or one added with
@@ -14,13 +14,13 @@ Checked live against latchkey 3.30.1 (2026-12-04, docs/research/stores-live-resu
   differ (e.g. openai isn't built in).
 - Latchkey's store is encrypted with a key kept in the system keychain unless LATCHKEY_ENCRYPTION_KEY
   is set; LATCHKEY_DIRECTORY moves the store. Both are forwarded when set (headless machines need them).
-- `auth clear <service>` exists (idempotent), but a Latchkey credential carries no KeyGal marker or id,
-  so KeyGal can't prove it's the key it wrote: on revoke the pointer is dropped and the user is given
+- `auth clear <service>` exists (idempotent), but a Latchkey credential carries no Keyrack marker or id,
+  so Keyrack can't prove it's the key it wrote: on revoke the pointer is dropped and the user is given
   that command. Prefer an upstream change that reads the header from stdin.
 """
 from .base import Caps, Secret, Store, StoreError, StoreStatus, pointer, validate
 
-ALLOW_FIX = 'set "allow_argv_secrets": true and list "latchkey" in ~/.keygal/config.json (the key goes on its command line)'
+ALLOW_FIX = 'set "allow_argv_secrets": true and list "latchkey" in ~/.keyrack/config.json (the key goes on its command line)'
 
 
 class LatchkeyStore(Store):
@@ -73,7 +73,7 @@ class LatchkeyStore(Store):
         self.check_pointer(ptr)
         svc = (ptr.get("scope") or {}).get("service")
         how = f"`latchkey auth clear {validate('name', svc)}`" if svc else "`latchkey auth clear <service>`"
-        return f"left in Latchkey (it can't be checked as KeyGal's; the key is already revoked on the site): {how}"
+        return f"left in Latchkey (it can't be checked as Keyrack's; the key is already revoked on the site): {how}"
 
     def describe(self, ptr):
         return f"Latchkey service {(ptr.get('scope') or {}).get('service')}"

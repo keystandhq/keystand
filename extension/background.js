@@ -1,4 +1,4 @@
-// KeyGal background: records recipes (learn mode), replays them (run mode),
+// Keyrack background: records recipes (learn mode), replays them (run mode),
 // and takes jobs from the local helper so agents can ask for keys.
 
 importScripts("feed.js"); // FEED_URL, TRUSTED_KEYS, verifyBundle, refreshFeed, loadBundled, officialRecipe
@@ -6,10 +6,10 @@ importScripts("engine.js"); // in-page functions (doStep, readKey, listKeyRows, 
 importScripts("probe.js"); // sensitiveHost, matchesLogin, classifyProbe (the profile scan)
 
 const SERVER = "http://127.0.0.1:8799";
-// Recipe engine version. Keep in step with ENGINE in the keygal script. Bump when the
+// Recipe engine version. Keep in step with ENGINE in the keyrack script. Bump when the
 // engine learns a new action or field; the helper refuses jobs that need a newer engine.
-const ENGINE = 5; // 5: the "probe" job (keygal profiles scan)
-const HDR = { "X-KeyGal": "1", "Content-Type": "application/json" };
+const ENGINE = 5; // 5: the "probe" job (keyrack profiles scan)
+const HDR = { "X-Keyrack": "1", "Content-Type": "application/json" };
 const DEFAULT_LOGIN = ["/login", "/signin", "/sign-in", "/signup", "/sign-up", "/auth", "accounts.google.com"];
 
 // ---------- storage helpers ----------
@@ -17,7 +17,7 @@ const get = async (k) => (await chrome.storage.local.get(k))[k];
 const set = (k, v) => chrome.storage.local.set({ [k]: v });
 
 // Where a recipe comes from (the same order as the helper): your own, learned in this browser
-// -> the helper's pick (your ~/.keygal recipes, the repo in dev mode, its verified feed)
+// -> the helper's pick (your ~/.keyrack recipes, the repo in dev mode, its verified feed)
 // -> this extension's verified feed copy or bundled snapshot, whichever is newer.
 // Jobs from the helper carry their recipe, so this is only used for popup runs.
 let bundledCache;
@@ -41,7 +41,7 @@ async function getRecipe(site) {
 }
 async function refreshFeedNow() {
   const st = await refreshFeed({ storage: { get, set } });
-  if (!st.ok && st.status !== "disabled") console.warn("KeyGal feed:", st.status, st.error || "");
+  if (!st.ok && st.status !== "disabled") console.warn("Keyrack feed:", st.status, st.error || "");
   return st;
 }
 
@@ -251,7 +251,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 
 // ---------- finish by hand ----------
 // After a run failed at/after the mint click, the popup offers a paste box for that site. The token
-// (from a helper job) lets the helper deliver the pasted key exactly where `keygal get` would have.
+// (from a helper job) lets the helper deliver the pasted key exactly where `keyrack get` would have.
 // Stored: site, token, dashboard URL, prefix hint. Never the key.
 async function manualItems() {
   const items = (await get("manual")) || {};
@@ -285,7 +285,7 @@ async function submitManual(site, key) {
     r = await fetch(`${SERVER}/manual`, { method: "POST", headers: HDR, body: JSON.stringify({ site, token: item.token, key: v.key }) });
     body = await r.json().catch(() => ({}));
   } catch (_) {
-    return { ok: false, error: "The KeyGal helper isn't running (keygal serve). Nothing was saved." };
+    return { ok: false, error: "The Keyrack helper isn't running (keyrack serve). Nothing was saved." };
   }
   if (!r.ok) return { ok: false, error: body.error || `helper said ${r.status}` };
   await dropManual(site);
@@ -392,7 +392,7 @@ const pastMint = (recipe, info) => { const m = mintIndex(recipe); return m >= 0 
 
 async function runRecipe(site, opts = {}) {
   const recipe = opts.recipe || await getRecipe(site);
-  if (!recipe) throw new RunError("no-recipe", `No recipe for "${site}". Open the site and use Learn in the KeyGal popup.`);
+  if (!recipe) throw new RunError("no-recipe", `No recipe for "${site}". Open the site and use Learn in the Keyrack popup.`);
   const domains = recipeDomains(recipe);
   if (!onDomain(recipe.startUrl, domains)) throw new RunError("off-domain", "The recipe's start page isn't on its own domains", { step: -1, action: "start" });
   const tab = await chrome.tabs.create({ url: recipe.startUrl, active: true });
@@ -697,7 +697,7 @@ async function handleJob(job) {
       if (mintAt < 0) return { data: { ...report, status: "broken", reason: "recipe has no step marked mints:true" } };
       for (let i = 0; i <= mintAt; i++) {
         let step = recipe.steps[i];
-        if (step.value) step = { ...step, value: step.value.replace("{label}", "keygal-canary") };
+        if (step.value) step = { ...step, value: step.value.replace("{label}", "keyrack-canary") };
         const ds = step.action === "goto" ? (onDomain(step.url, recipeDomains(recipe)) ? "ok" : "off") : await domainState(t.id, recipe);
         if (ds === "login") { report.status = "needs-login"; report.at = (await chrome.tabs.get(t.id)).url; break; }
         if (ds === "off") { report.status = "broken"; report.failedAt = i; report.reason = "off-domain"; break; }
@@ -813,8 +813,8 @@ async function pollLoop() {
     for (;;) {
       let job;
       try {
-        const me = await profileEmail(); // tells the helper which Chrome profile this KeyGal lives in
-        const r = await fetch(`${SERVER}/next`, { headers: { ...HDR, "X-KeyGal-Profile": me || "unknown", "X-KeyGal-Engine": String(ENGINE) } }); // long-poll
+        const me = await profileEmail(); // tells the helper which Chrome profile this Keyrack lives in
+        const r = await fetch(`${SERVER}/next`, { headers: { ...HDR, "X-Keyrack-Profile": me || "unknown", "X-Keyrack-Engine": String(ENGINE) } }); // long-poll
         if (r.status === 204) continue;
         if (r.status !== 200) { await sleep(5000); continue; }
         job = await r.json();

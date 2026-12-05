@@ -42,7 +42,7 @@ class LatchkeyStoreTest(unittest.TestCase):
         with self.assertRaises(C.ConfigError):
             C.plan(cfg(self.home, allow_argv_secrets=True), "openrouter", to="latchkey")
         # a project file can't turn it on
-        (self.proj / ".keygal.json").write_text(json.dumps({"allow_argv_secrets": True}))
+        (self.proj / ".keyrack.json").write_text(json.dumps({"allow_argv_secrets": True}))
         with self.assertRaises(C.ConfigError):
             C.load_project(self.proj)
 

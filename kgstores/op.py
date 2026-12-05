@@ -7,12 +7,12 @@ https://www.1password.dev/cli/item-template-json (2026-12-04):
   op item get <id> --vault V --format json --reveal
   op item delete <id> --vault V [--archive]
   op whoami
-Items: title keygal/<site>/<id>, tag "keygal", fields credential (CONCEALED), keygal_id, keygal_site.
+Items (names from base.STORED_NAME etc., unchanged by the rename): title keygal/<site>/<id>, tag "keygal", fields credential (CONCEALED), keygal_id, keygal_site.
 Service accounts can't see the Private vault and need --vault: set stores.op.vault.
 """
 import json
 
-from .base import (Caps, FIELD_ID, FIELD_PERMS, FIELD_SITE, MARKER, Secret, Store, StoreError, StoreStatus, item_name,
+from .base import (Caps, DEFAULT_FOLDER, FIELD_ID, FIELD_PERMS, FIELD_SITE, MARKER, Secret, Store, StoreError, StoreStatus, item_name,
                    parse_item_name, pointer, validate)
 
 
@@ -32,7 +32,7 @@ class OpStore(Store):
     timeout = 30.0
 
     def common(self):
-        v = self.opt("vault") or "KeyGal"
+        v = self.opt("vault") or DEFAULT_FOLDER
         a = ["--vault", v]
         if self.opt("account"):
             a += ["--account", self.opt("account")]
@@ -45,7 +45,7 @@ class OpStore(Store):
             self.cli(["whoami"] + (["--account", self.opt("account")] if self.opt("account") else []), timeout=10)
         except StoreError as e:
             return StoreStatus(True, False, f"not signed in ({e.kind})", self.login_hint)
-        return StoreStatus(True, True, f"signed in; vault {self.opt('vault') or 'KeyGal'}")
+        return StoreStatus(True, True, f"signed in; vault {self.opt('vault') or DEFAULT_FOLDER}")
 
     def error_kind(self, r):
         e = r.err.decode(errors="replace").lower()
@@ -89,7 +89,7 @@ class OpStore(Store):
             item = self._get(existing["id"])
             if self._field(item, FIELD_ID) == ctx.key_id and self.matches(
                     Secret(self._field(item, "credential") or ""), ctx.sha256):
-                return pointer(self.name, existing["id"], {"vault": self.opt("vault") or "KeyGal", "title": title},
+                return pointer(self.name, existing["id"], {"vault": self.opt("vault") or DEFAULT_FOLDER, "title": title},
                                verified=None)
         r = self.cli(["item", "create", "--category", "API Credential", "--title", title, "--tags", MARKER,
                       "--format", "json"] + self.common() + ["-"], stdin=Secret(self._template(ctx, secret)),
@@ -98,7 +98,7 @@ class OpStore(Store):
         iid = d.get("id")
         if not iid:
             raise StoreError("op: created the item but got no id back", kind="error")
-        return pointer(self.name, validate("opaque", iid), {"vault": self.opt("vault") or "KeyGal", "title": title})
+        return pointer(self.name, validate("opaque", iid), {"vault": self.opt("vault") or DEFAULT_FOLDER, "title": title})
 
     def read(self, ptr, ctx=None):
         self.check_pointer(ptr)
@@ -113,7 +113,7 @@ class OpStore(Store):
             parsed = parse_item_name(i.get("title"))
             if parsed and parsed[0] == q.site and MARKER in (i.get("tags") or []):
                 out.append(pointer(self.name, validate("opaque", i["id"]),
-                                   {"vault": self.opt("vault") or "KeyGal", "title": i["title"]}, key_id=parsed[1]))
+                                   {"vault": self.opt("vault") or DEFAULT_FOLDER, "title": i["title"]}, key_id=parsed[1]))
         return out
 
     def meta(self, ptr):
@@ -129,7 +129,7 @@ class OpStore(Store):
                 return "absent"
             raise
         if MARKER not in (item.get("tags") or []) or self._field(item, FIELD_ID) != ctx.key_id:
-            raise StoreError("op: item isn't KeyGal's (tag/id mismatch); left alone", kind="refused")
+            raise StoreError("op: item isn't Keyrack's (tag/id mismatch); left alone", kind="refused")
         self.cli(["item", "delete", ptr["loc"]] + self.common() + (["--archive"] if self.opt("archive") else []))
         return "deleted"
 

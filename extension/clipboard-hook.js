@@ -1,13 +1,13 @@
 // Runs in the page's own JS world. Many key pages only expose the key via a
 // "Copy" button, so we remember what the page writes to the clipboard.
 (() => {
-  if (window.__keygalHooked) return;
-  window.__keygalHooked = true;
-  window.__keygalClip = [];
+  if (window.__keyrackHooked) return;
+  window.__keyrackHooked = true;
+  window.__keyrackClip = [];
   const remember = (text) => {
     if (typeof text !== "string" || !text) return;
-    window.__keygalClip.push(text);
-    window.postMessage({ __keygal: "clip", text }, "*");
+    window.__keyrackClip.push(text);
+    window.postMessage({ __keyrack: "clip", text }, "*");
   };
   try {
     const orig = navigator.clipboard && navigator.clipboard.writeText;
@@ -19,7 +19,7 @@
     }
   } catch (_) {}
   // Native confirm()/alert() popups freeze automation. Record them, and during
-  // a KeyGal action (window.__ksAutoConfirm set by KeyGal for one step),
+  // a Keyrack action (window.__ksAutoConfirm set by Keyrack for one step),
   // answer "OK" only if the message contains the expected text.
   window.__ksDialogs = [];
   const origConfirm = window.confirm;

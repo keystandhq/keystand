@@ -2,7 +2,7 @@
 // Some sites never put the full new key in the page (OpenRouter shows it masked): it only travels
 // in the body of the request that creates it. This hook can read that body, but only when armed:
 //
-// - It does nothing with responses until the KeyGal background arms it for this tab, right before
+// - It does nothing with responses until the Keyrack background arms it for this tab, right before
 //   a recipe's mint click, with a random nonce, the recipe's URL prefix (on the recipe's own
 //   domains) and the key prefix. Arming expires after a few minutes and is cleared once taken.
 // - While armed, a response whose absolute URL starts with that prefix (text, at most 1 MB) is

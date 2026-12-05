@@ -47,13 +47,13 @@ class PrecedenceTest(unittest.TestCase):
         self.assertEqual(cli.opts("gh-secret"), {"repo": "me/app"})
 
     def test_env_vars_cannot_redirect(self):
-        os.environ["KEYGAL_STORES"] = "op"
-        os.environ["KEYGAL_TO"] = "op"
+        os.environ["KEYRACK_STORES"] = "op"
+        os.environ["KEYRACK_TO"] = "op"
         try:
             self.assertEqual(C.plan(cfg(self.home), "virlo").names(), ["keychain", "env"])
         finally:
-            os.environ.pop("KEYGAL_STORES")
-            os.environ.pop("KEYGAL_TO")
+            os.environ.pop("KEYRACK_STORES")
+            os.environ.pop("KEYRACK_TO")
 
     def test_project_cannot_add_stores_or_endpoints(self):
         c = cfg(self.home, {"stores": {"vault": {"addr": "https://vault.example.com"}}})
@@ -64,7 +64,7 @@ class PrecedenceTest(unittest.TestCase):
         (Path(self.home) / "p").mkdir()
         for bad in ({"stores_def": {}}, {"bin": "/tmp/x"}, {"forward_env": ["X"]}, {"allow_argv_secrets": True},
                     {"recovery": "op"}):
-            (Path(self.home) / "p" / ".keygal.json").write_text(json.dumps(bad))
+            (Path(self.home) / "p" / ".keyrack.json").write_text(json.dumps(bad))
             with self.assertRaises(C.ConfigError):
                 C.load_project(Path(self.home) / "p")
         ok = C.plan(c, "x", project={"stores": ["vault"], "store_options": {"vault": {"mount": "kv"}}})

@@ -5,35 +5,38 @@
 # (logging in is the human's job). Issues carry identifiers only: site, status, step index,
 # action; never page URLs, accounts or keys (`recipe test --json` already omits them).
 #
-# Needs: `keygal serve` running, Chrome open with KeyGal, `gh auth login`.
-# Env: KEYGAL_CANARY_REPO (default indraneelk/keygal), KEYGAL_CANARY_DRY=1 (print gh calls only),
-#      KEYGAL_CANARY_JSON=<file> (use a saved `recipe test --all --json` result; for testing).
-# Schedule: tools/com.keygal.canary.plist (03:00 daily).
+# Needs: `keyrack serve` running, Chrome open with Keyrack, `gh auth login`.
+# Env: KEYRACK_CANARY_REPO (default indraneelk/keyrack), KEYRACK_CANARY_DRY=1 (print gh calls only),
+#      KEYRACK_CANARY_JSON=<file> (use a saved `recipe test --all --json` result; for testing).
+# Schedule: tools/com.keyrack.canary.plist (03:00 daily).
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-export KEYGAL_CANARY_REPO="${KEYGAL_CANARY_REPO:-indraneelk/keygal}"
+# KEYGAL_CANARY_*: the names from before the rename, still honoured
+export KEYRACK_CANARY_REPO="${KEYRACK_CANARY_REPO:-${KEYGAL_CANARY_REPO:-indraneelk/keyrack}}"
+export KEYRACK_CANARY_DRY="${KEYRACK_CANARY_DRY:-${KEYGAL_CANARY_DRY:-}}"
+export KEYRACK_CANARY_JSON="${KEYRACK_CANARY_JSON:-${KEYGAL_CANARY_JSON:-}}"
 
 notify() {
-  [ "${KEYGAL_CANARY_DRY:-}" = "1" ] && { echo "notify: $1: $2"; return; }
+  [ "${KEYRACK_CANARY_DRY:-}" = "1" ] && { echo "notify: $1: $2"; return; }
   command -v osascript >/dev/null && osascript -e "display notification \"$2\" with title \"$1\"" || true
 }
 
 OUT="$(mktemp)"
 trap 'rm -f "$OUT"' EXIT
-if [ -n "${KEYGAL_CANARY_JSON:-}" ]; then
-  cp "$KEYGAL_CANARY_JSON" "$OUT"
+if [ -n "${KEYRACK_CANARY_JSON:-}" ]; then
+  cp "$KEYRACK_CANARY_JSON" "$OUT"
 else
-  "$ROOT/keygal" recipe test --all --json > "$OUT"  # exit code is the worst status; the JSON is what counts
+  "$ROOT/keyrack" recipe test --all --json > "$OUT"  # exit code is the worst status; the JSON is what counts
 fi
 if ! python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "$OUT" 2>/dev/null; then
-  notify "KeyGal canary" "Couldn't run. Is keygal serve running with Chrome open?"
+  notify "Keyrack canary" "Couldn't run. Is keyrack serve running with Chrome open?"
   exit 1
 fi
 
 LOGIN="$(python3 - "$OUT" <<'PY'
 import json, os, subprocess, sys, datetime
 
-repo, dry = os.environ["KEYGAL_CANARY_REPO"], os.environ.get("KEYGAL_CANARY_DRY") == "1"
+repo, dry = os.environ["KEYRACK_CANARY_REPO"], os.environ.get("KEYRACK_CANARY_DRY") == "1"
 rows = json.load(open(sys.argv[1]))
 rank = {"ok": 0, "needs-login": 1, "broken": 2, "error": 2}
 by_site = {}
@@ -62,7 +65,7 @@ def body(r):
             + (f" at step {r['failedAt']}" if "failedAt" in r else "")
             + (f" ({r['reason']})" if r.get("reason") else "")
             + (f" ({r['error']})" if r.get("error") else "") + "\n\n" + steps
-            + "\n\nRe-check: `keygal recipe test " + r["site"] + "`")
+            + "\n\nRe-check: `keyrack recipe test " + r["site"] + "`")
 
 if not dry:
     gh("label", "create", "canary", "--color", "B60205", "--description", "nightly canary", "--force")
@@ -81,5 +84,5 @@ for site, r in sorted(by_site.items()):
 print(", ".join(login))
 PY
 )"
-[ -n "$LOGIN" ] && notify "KeyGal canary" "Log in to: $LOGIN"
+[ -n "$LOGIN" ] && notify "Keyrack canary" "Log in to: $LOGIN"
 exit 0

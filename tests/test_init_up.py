@@ -1,6 +1,6 @@
-"""keygal init (scan -> plan -> .keygal.json) and keygal up (reuse, readiness gate, mint) against
+"""keyrack init (scan -> plan -> .keyrack.json) and keyrack up (reuse, readiness gate, mint) against
 fixture repos, fake store CLIs and a fake helper on a random port. No browser, no real vaults, no
-real ~/.keygal, nothing on 8799."""
+real ~/.keyrack, nothing on 8799."""
 import contextlib
 import io
 import json
@@ -52,7 +52,7 @@ class Base(unittest.TestCase):
         self._rec, self._call, self._port = C.platform_recovery, kg.call, kg.PORT
         C.platform_recovery = lambda: "keychain"
         kg.PORT = free_port()   # never the real helper on 8799
-        self.tmp = Path(tempfile.mkdtemp(prefix="keygal-init-", dir=self.home))
+        self.tmp = Path(tempfile.mkdtemp(prefix="keyrack-init-", dir=self.home))
         self.cwd = os.getcwd()
 
     def tearDown(self):
@@ -123,14 +123,14 @@ class InitTest(Base):
         root = self.repo("nodeapp")
         code, plan, _ = self.init(root)
         self.assertEqual(code, 2)                                       # non-TTY, no --yes
-        self.assertFalse((root / ".keygal.json").exists())
+        self.assertFalse((root / ".keyrack.json").exists())
         self.assertEqual(plan["config"]["stores"], ["env"])
         self.assertNotIn("store_options", plan["config"])
         self.assertEqual(sorted(plan["config"]["sites"]), ["exa", "groq", "openai"])
         self.assertEqual([u["var"] for u in plan["unknown"]], ["STRIPE_SECRET_KEY"])
         d = next(x for x in plan["detected"] if x["store"] == "doppler")
         self.assertEqual(d["state"], "suggested")                     # fake doppler is ready
-        self.assertIn("~/.keygal/config.json", d["next"])
+        self.assertIn("~/.keyrack/config.json", d["next"])
         self.assertEqual(plan["run"]["command"], "npm run dev")
 
     def test_node_doppler_enabled(self):
@@ -152,7 +152,7 @@ class InitTest(Base):
         root = self.repo("pyapp", remote="https://github.com/example-owner/pyapp.git")
         code, plan, _ = self.init(root, yes=True)
         self.assertEqual(code, 0)
-        conf = json.loads((root / ".keygal.json").read_text())
+        conf = json.loads((root / ".keyrack.json").read_text())
         self.assertEqual(conf["sites"]["anthropic"], {"stores": ["env", "gh-secret"]})
         self.assertEqual(conf["sites"]["tavily"], {"stores": ["env", "gh-secret"]})   # workflow-only
         self.assertEqual(conf["sites"]["huggingface"], {"var": "HUGGINGFACE_API_KEY"})  # recipe alias
@@ -201,7 +201,7 @@ class InitTest(Base):
         self.assertIn("No recipe yet", out)
         self.assertIn("Run your app: npm run dev", out)
         self.assertIn("--yes", err)
-        self.assertFalse((root / ".keygal.json").exists())
+        self.assertFalse((root / ".keyrack.json").exists())
         code, plan, _ = self.init(root)
         self.assertNotIn(VALUE, json.dumps(plan))
 
@@ -221,20 +221,20 @@ class InitTest(Base):
             finally:
                 sys.stdin = orig
             self.assertEqual(code, want_code)
-            self.assertEqual((root / ".keygal.json").exists(), written)
+            self.assertEqual((root / ".keyrack.json").exists(), written)
 
     def test_existing_file_additive_merge(self):
         self.gcfg({"default": ["env", "op"]})
         root = self.repo("nodeapp")
         old = {"version": 1, "stores": ["env", "op"], "sites": {"openai": {}}, "strict": True}
-        (root / ".keygal.json").write_text(json.dumps(old))
+        (root / ".keyrack.json").write_text(json.dumps(old))
         code, plan, _ = self.init(root)          # non-TTY: shows the diff, doesn't write
         self.assertEqual(code, 2)
         self.assertIn("+    \"groq\"", plan["write"]["diff"])
-        self.assertEqual(json.loads((root / ".keygal.json").read_text()), old)
+        self.assertEqual(json.loads((root / ".keyrack.json").read_text()), old)
         code, plan, _ = self.init(root, yes=True)
         self.assertEqual(code, 0)
-        now = json.loads((root / ".keygal.json").read_text())
+        now = json.loads((root / ".keyrack.json").read_text())
         self.assertEqual(now["stores"], ["env", "op"])                   # kept, not replaced
         self.assertTrue(now["strict"])
         self.assertEqual(sorted(now["sites"]), ["exa", "groq", "openai"])
@@ -245,18 +245,18 @@ class InitTest(Base):
     def test_existing_choice_reported_as_kept(self):
         self.gcfg({"stores": {"doppler": {}}})
         root = self.repo("nodeapp")
-        (root / ".keygal.json").write_text(json.dumps({"stores": ["env"]}))
+        (root / ".keyrack.json").write_text(json.dumps({"stores": ["env"]}))
         _, plan, _ = self.init(root, yes=True)
         self.assertEqual(plan["write"]["kept"], [{"path": "stores", "yours": ["env"], "init": ["doppler"]}])
-        self.assertEqual(json.loads((root / ".keygal.json").read_text())["stores"], ["env"])
+        self.assertEqual(json.loads((root / ".keyrack.json").read_text())["stores"], ["env"])
 
     def test_invalid_existing_project_file_refused(self):
         root = self.repo("nodeapp")
-        (root / ".keygal.json").write_text(json.dumps({"stores": ["op"]}))   # op isn't enabled globally
+        (root / ".keyrack.json").write_text(json.dumps({"stores": ["op"]}))   # op isn't enabled globally
         code, _, err = run(kg.cmd_init, path=str(root), yes=True, json=False)
         self.assertEqual(code, 1)
         self.assertIn("doesn't enable", err)
-        self.assertEqual(json.loads((root / ".keygal.json").read_text()), {"stores": ["op"]})
+        self.assertEqual(json.loads((root / ".keyrack.json").read_text()), {"stores": ["op"]})
 
 
 class ProjectConfigTest(Base):
@@ -327,7 +327,7 @@ class UpTest(Base):
         root = self.tmp / "app"
         root.mkdir()
         subprocess.run(["git", "init", "-q", str(root)], check=True)
-        (root / ".keygal.json").write_text(json.dumps(conf))
+        (root / ".keyrack.json").write_text(json.dumps(conf))
         os.chdir(root)
         return root
 
@@ -340,13 +340,13 @@ class UpTest(Base):
         os.chdir(self.tmp)
         code, res, _ = self.up()
         self.assertEqual(code, 1)
-        self.assertIn("keygal init", res[0]["error"])
+        self.assertIn("keyrack init", res[0]["error"])
 
     def test_order_reuse_then_mint_and_needs_human_continues(self):
         self.project({"stores": ["env"], "sites": {"openai": {}, "groq": {}, "exa": {}, "tavily": {}}})
         script = {"openai": {"reuse": ok("reused", "openai", "OPENAI_API_KEY")},
                   "groq": {"mint": (200, ok("minted", "groq", "GROQ_API_KEY"))},
-                  "exa": {"mint": (504, {"error": "The extension didn't answer. Is Chrome open with KeyGal installed?"})},
+                  "exa": {"mint": (504, {"error": "The extension didn't answer. Is Chrome open with Keyrack installed?"})},
                   "tavily": {"mint": (200, ok("minted", "tavily", "TAVILY_API_KEY"))}}
         with FakeHelper(script) as h:
             kg.PORT = h.port
@@ -354,7 +354,7 @@ class UpTest(Base):
         self.assertEqual(code, 2)
         self.assertEqual([r["site"] for r in res], ["openai", "groq", "exa", "tavily"])
         self.assertEqual([r["status"] for r in res], ["ok", "ok", "needs_human", "ok"])
-        self.assertTrue(all(r["schema"] == "keygal.result/1" for r in res))
+        self.assertTrue(all(r["schema"] == "keyrack.result/1" for r in res))
         seq = [(r["site"], bool(r.get("reuse_only"))) for r in h.reqs]
         self.assertEqual(seq, [("openai", True), ("groq", True), ("exa", True), ("tavily", True),
                                ("groq", False), ("exa", False), ("tavily", False)])
@@ -399,7 +399,7 @@ class UpTest(Base):
         self.project({"sites": {"openai": {}, "groq": {}}})
         code, res, _ = self.up()
         self.assertEqual(code, 2)
-        self.assertTrue(all("keygal serve" in r["human"]["action"] for r in res))
+        self.assertTrue(all("keyrack serve" in r["human"]["action"] for r in res))
 
     def test_text_output_and_run_command(self):
         root = self.project({"stores": ["env"], "sites": {"openai": {}}})

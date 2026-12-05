@@ -1,5 +1,5 @@
 """Permissions / scope per key: validation, ledger migration, matching, get reuse-vs-mint, the
-`keygal perms` command, list/where output, .keygal.json + `keygal up`, adoption from store metadata.
+`keyrack perms` command, list/where output, .keyrack.json + `keyrack up`, adoption from store metadata.
 No browser, no network; fake CLIs and temp homes only."""
 import json
 import subprocess
@@ -116,7 +116,7 @@ class MatchTest(unittest.TestCase):
         es = [{"perms": ["r2:read"]}, {}]
         self.assertEqual(P.why_none("cloudflare", es, ["r2:write"], {"bucket": "media"}),
                          "2 cloudflare keys exist but none has r2:write on bucket=media "
-                         "(1 with no perms recorded: `keygal perms <id> --set ...`)")
+                         "(1 with no perms recorded: `keyrack perms <id> --set ...`)")
         self.assertEqual(P.why_none("cloudflare", [], ["r2:write"]), "")
 
 
@@ -176,7 +176,7 @@ class FlowBase(unittest.TestCase):
 
     def get(self, key=KEY_A, fl=None, **kw):
         args = dict(var="EXAMPLE_API_KEY", env_file=self.env, recipe=None, check=None, mint=self.mint(key),
-                    label="keygal-proj", prefix="ex_")
+                    label="keyrack-proj", prefix="ex_")
         args.update(kw)
         return (fl or self.flow()).get("example", **args)
 
@@ -253,7 +253,7 @@ class GetWithPermsTest(FlowBase):
         r = self.get(KEY_B, recipe=recipe, perms=["admin"])
         self.assertEqual(r["status"], "needs_human")
         self.assertIn("can't make one with admin", r["human"]["action"])
-        self.assertIn("keygal import example --var EXAMPLE_API_KEY --perm admin", r["human"]["action"])
+        self.assertIn("keyrack import example --var EXAMPLE_API_KEY --perm admin", r["human"]["action"])
         self.assertEqual(self.minted, [KEY_A])
         r = self.get(KEY_B, recipe=recipe, perms=["r2:write"], scope={"bucket": "media"}, new=True)
         self.assertEqual(r["action"], "minted")
@@ -298,7 +298,7 @@ class AdoptionTest(FlowBase):
         self.assertEqual(r["status"], "needs_human")
 
     def test_op(self):
-        self.roundtrip("op", {"vault": "KeyGal"})
+        self.roundtrip("op", {"vault": "Keyrack"})
 
     def test_bw(self):
         self.roundtrip("bw", {})
@@ -413,7 +413,7 @@ class CliTest(CliBase):
         self.assertEqual(code, 0)
         self.assertEqual((h.reqs[0]["perms"], h.reqs[0]["scope"]), (["r2:read"], {"bucket": "media"}))
         d = json.loads(out)
-        self.assertEqual((d["schema"], d["perms"], d["scope"]), ("keygal.result/1", ["r2:read"], {"bucket": "media"}))
+        self.assertEqual((d["schema"], d["perms"], d["scope"]), ("keyrack.result/1", ["r2:read"], {"bucket": "media"}))
         code, out, _ = run(kg.cmd_get, site="supabase", env=str(self.tmp / ".env"), var=None, new=False, to=None,
                            json=True, perm=["NOPE"], scope=None)
         self.assertEqual((code, json.loads(out)["status"]), (1, "error"))
@@ -424,11 +424,11 @@ class CliTest(CliBase):
             with self.assertRaises(C.ConfigError, msg=bad):
                 C.check_project({"sites": {"cloudflare": bad}})
 
-    def test_up_passes_perms_from_keygal_json(self):
+    def test_up_passes_perms_from_keyrack_json(self):
         root = self.tmp / "app"
         root.mkdir()
         subprocess.run(["git", "init", "-q", str(root)], check=True)
-        (root / ".keygal.json").write_text(json.dumps({"stores": ["env"], "sites": {
+        (root / ".keyrack.json").write_text(json.dumps({"stores": ["env"], "sites": {
             "openai": {"perms": ["r2:read"], "scope": {"bucket": "media"}}, "groq": {}}}))
         import os
         os.chdir(root)
@@ -447,7 +447,7 @@ class CliTest(CliBase):
         root = self.tmp / "app2"
         root.mkdir()
         subprocess.run(["git", "init", "-q", str(root)], check=True)
-        (root / ".keygal.json").write_text(json.dumps({"stores": ["env"], "sites": {"openai": {"perms": ["r2:write"]}}}))
+        (root / ".keyrack.json").write_text(json.dumps({"stores": ["env"], "sites": {"openai": {"perms": ["r2:write"]}}}))
         import os
         os.chdir(root)
 

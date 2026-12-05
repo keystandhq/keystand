@@ -2,8 +2,8 @@
 
 Checked 2026-12-05 against `supabase secrets set|list|unset --help` (CLI 2.75 and the 3.x source,
 apps/cli/src/commands/secrets/*): `set --env-file <file>` reads a dotenv file (npm `dotenv` rules; names
-starting SUPABASE_ are skipped); there is no stdin flag, so KeyGal writes one `NAME='value'` line to a 0600
-temp file under ~/.keygal/run and deletes it in `finally`. `--yes` answers prompts (piped answers are
+starting SUPABASE_ are skipped); there is no stdin flag, so Keyrack writes one `NAME='value'` line to a 0600
+temp file under ~/.keyrack/run and deletes it in `finally`. `--yes` answers prompts (piped answers are
 never read); `--project-ref` picks the project (v4 renames it `--remote`). `list -o json` prints
 `[{name, value, updated_at?}]` where `value` is the server's DIGEST, sha256 hex of the value (verified,
 see list_by below); it is never the secret. Auth: `supabase login` or SUPABASE_ACCESS_TOKEN.
@@ -84,7 +84,7 @@ class SupabaseStore(Store):
             return "absent"
         upd, ours = _ts(row.get("updated_at")), _ts(ptr.get("at"))
         if upd and ours and upd > ours + datetime.timedelta(minutes=2):
-            return "absent"   # changed after KeyGal wrote it
+            return "absent"   # changed after Keyrack wrote it
         self.cli(["secrets", "unset", var, "--yes"] + self.target(ref))
         return "deleted"
 

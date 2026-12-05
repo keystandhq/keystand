@@ -1,11 +1,11 @@
-// KeyGal recipe engine: the functions that run inside the page, plus small pure helpers.
+// Keyrack recipe engine: the functions that run inside the page, plus small pure helpers.
 // Loaded by background.js with importScripts and by the Node tests with require.
 //
 // In-page functions (looksLikeLogin, doStep, readKey, describePage, listKeyRows, openDialogs,
 // pageFingerprint, hasSelector, reauthHit) are serialised into the page with chrome.scripting.executeScript, so each
 // must be self-contained: no references to anything outside its own body.
 //
-// Key pattern (same everywhere: recorder.js, scrub.js, the keygal script): 24+ key characters with
+// Key pattern (same everywhere: recorder.js, scrub.js, the keyrack script): 24+ key characters with
 // at least one letter and one digit. A "." may sit inside a key when 8+ key characters follow it,
 // so z.ai's {32hex}.{secret} reads whole, while "...", sentence dots and "example.com" don't join.
 
@@ -212,7 +212,7 @@ function readKey(step) {
       if (k) return k;
     } catch (_) {}
   }
-  const clip = pick((window.__keygalClip || []).flatMap((t) => t.match(KEY_RE) || []));
+  const clip = pick((window.__keyrackClip || []).flatMap((t) => t.match(KEY_RE) || []));
   if (clip) return clip;
   const all = [];
   document.querySelectorAll("input, textarea").forEach((el) => all.push(...(String(el.value || "").match(KEY_RE) || [])));

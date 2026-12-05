@@ -195,7 +195,7 @@ function install(tree, { url = "https://app.example.com/keys" } = {}) {
     getElementsByTagName: (t) => html.getElementsByTagName(t),
     title: "",
   };
-  for (const k of Object.keys(globalThis).filter((k) => k.startsWith("__ks") || k.startsWith("__keygal"))) delete globalThis[k];
+  for (const k of Object.keys(globalThis).filter((k) => k.startsWith("__ks") || k.startsWith("__keyrack"))) delete globalThis[k];
   globalThis.document = document;
   globalThis.window = globalThis;
   globalThis.location = { href: url };

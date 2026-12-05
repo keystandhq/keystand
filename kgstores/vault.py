@@ -17,7 +17,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from .base import Caps, FIELD_ID, FIELD_PERMS, FIELD_SITE, MARKER, Secret, Store, StoreError, StoreStatus, pointer, valid, validate
+from .base import Caps, FIELD_ID, FIELD_PERMS, FIELD_SITE, MARKER, STORED_NAME, Secret, Store, StoreError, StoreStatus, pointer, valid, validate
 from .runner import redact
 
 
@@ -91,7 +91,7 @@ class VaultStore(Store):
         return self.opt("mount") or "secret"
 
     def prefix(self):
-        return self.opt("prefix") or "keygal"
+        return self.opt("prefix") or STORED_NAME
 
     def _call(self, method, path, body=None, secrets=(), addr=None):
         a = addr or self.addr()
@@ -181,7 +181,7 @@ class VaultStore(Store):
             raise
         cm = (d.get("data") or {}).get("custom_metadata") or {}
         if cm.get("managed_by") != MARKER or cm.get(FIELD_ID) != ctx.key_id:
-            raise StoreError("vault: secret isn't KeyGal's (metadata mismatch); left alone", kind="refused")
+            raise StoreError("vault: secret isn't Keyrack's (metadata mismatch); left alone", kind="refused")
         self._call("DELETE", f"{mount}/metadata/{rest}")
         return "deleted"
 

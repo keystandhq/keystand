@@ -1,7 +1,7 @@
-"""`keygal where`: everywhere a key is (ledger deliveries checked live, store listings, a local scan),
+"""`keyrack where`: everywhere a key is (ledger deliveries checked live, store listings, a local scan),
 or, with --repo, every key name a repo needs/has mapped to stores and ledger keys.
 
-Output (keygal.where/2) carries store names, item names, paths, line numbers, variable names, key ids
+Output (keyrack.where/2) carries store names, item names, paths, line numbers, variable names, key ids
 and certainties. Never a value, never matched text. Paths are output only: nothing found here is written
 to the ledger (only fingerprints are backfilled, which are keyed hashes).
 """
@@ -14,7 +14,7 @@ from . import labels as _labels
 from . import scan as _scan
 from .base import InvalidIdent, StoreError, valid
 
-SCHEMA = "keygal.where/2"
+SCHEMA = "keyrack.where/2"
 LIVE = ("active", "retiring")
 
 
@@ -30,8 +30,8 @@ def resolve(entries, ref):
     if len(hits) == 1:
         return hits[0], None, hits
     if len(hits) > 1:
-        return None, f"{len(hits)} keys are labelled {ref}; give the key id (keygal list --label {ref})", hits
-    return None, f"no key {ref!r} in the ledger (an id, a unique id prefix, or a label: keygal list)", []
+        return None, f"{len(hits)} keys are labelled {ref}; give the key id (keyrack list --label {ref})", hits
+    return None, f"no key {ref!r} in the ledger (an id, a unique id prefix, or a label: keyrack list)", []
 
 
 def backfill(fl, entries=None) -> dict:

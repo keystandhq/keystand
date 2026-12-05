@@ -49,7 +49,7 @@ class ValidateTest(unittest.TestCase):
         self.assertTrue(valid("vault", "Work Stuff"))
         self.assertTrue(valid("repo", "me/app.js"))
         self.assertTrue(valid("account", "user+tag@example.com"))
-        for kind, bad in (("site", "-rm"), ("site", "a b"), ("var", "PATH"), ("var", "LD_PRELOAD"), ("var", "KEYGAL_X"),
+        for kind, bad in (("site", "-rm"), ("site", "a b"), ("var", "PATH"), ("var", "LD_PRELOAD"), ("var", "KEYRACK_X"),
                           ("var", "lower"), ("vault", " lead"), ("vault", "trail "), ("repo", "../x"), ("item", "a/../b"),
                           ("name", "a;b"), ("account", "a\nb"), ("label", "x'y"), ("key_id", "ABCDEF123456")):
             self.assertFalse(valid(kind, bad), (kind, bad))
@@ -143,10 +143,10 @@ class RunnerTest(unittest.TestCase):
         self.assertFalse(os.path.exists(f))
 
     def test_no_shell_true_anywhere(self):
-        for f in list((ROOT / "kgstores").glob("*.py")) + [ROOT / "keygal"]:
+        for f in list((ROOT / "kgstores").glob("*.py")) + [ROOT / "keyrack"]:
             self.assertNotRegex(f.read_text(), r"shell\s*=\s*True", f.name)
         users = [f.name for f in (ROOT / "kgstores").glob("*.py") if re.search(r"subprocess\.(run|Popen|call|check_)", f.read_text())]
-        # env_file and scan (keygal where): git only, argv lists, no secrets
+        # env_file and scan (keyrack where): git only, argv lists, no secrets
         self.assertEqual(sorted(users), ["env_file.py", "runner.py", "scan.py"])
 
 

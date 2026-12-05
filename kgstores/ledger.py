@@ -1,9 +1,9 @@
-"""~/.keygal/ledger.json: metadata and pointers only (no secrets, no file paths).
+"""~/.keyrack/ledger.json: metadata and pointers only (no secrets, no file paths).
 
 Entry v2 adds:
   "v": 2,
   "pointers": [{"store", "loc", "scope", "at", ...}],   where copies of the key live
-  "pending":  [{"op": "store"|"delete", "store", ...}],  work `keygal sync` still owes
+  "pending":  [{"op": "store"|"delete", "store", ...}],  work `keyrack sync` still owes
 Optional (kgstores/perms.py; missing = unknown, so older ledgers need no migration):
   "perms": ["r2:read", ...], "scope": {"bucket": "media", ...}, "permsSource", "permsAt"
 A row with status "pending" is written before a mint click and replaced once the key is stored.
@@ -110,7 +110,7 @@ class Ledger:
 
     def migrate(self, keychain_has=None) -> int:
         """v1 -> v2. Backs the file up first (ledger.json.v1.bak, 0600), adopts the existing
-        Keychain item (service keygal, account <site>:<id>) as a pointer. Idempotent."""
+        Keychain item (service keygal: v1 predates the rename, account <site>:<id>) as a pointer. Idempotent."""
         if not self.needs_migration():
             return 0
         bak = self.path.with_name(self.path.name + ".v1.bak")

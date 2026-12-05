@@ -47,7 +47,7 @@
   }, true);
 
   window.addEventListener("message", (e) => {
-    if (!recording || e.source !== window || !e.data || e.data.__keygal !== "clip") return;
+    if (!recording || e.source !== window || !e.data || e.data.__keyrack !== "clip") return;
     const m = String(e.data.text).match(KEY_RE);
     if (m) chrome.runtime.sendMessage({ type: "rec-key", via: "clipboard", prefix: prefixOf(m[0]) });
   });

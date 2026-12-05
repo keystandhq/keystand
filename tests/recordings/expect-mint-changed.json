@@ -1,6 +1,6 @@
 {
   "name": "expect-mint-changed",
-  "about": "The mint click sends a request but the expected dialog never appears: KeyGal must not click Create again (finish by hand instead).",
+  "about": "The mint click sends a request but the expected dialog never appears: Keyrack must not click Create again (finish by hand instead).",
   "url": "https://console.example.com/keys",
   "recipe": {
     "domains": ["example.com"],

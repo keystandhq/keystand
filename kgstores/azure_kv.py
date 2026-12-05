@@ -1,4 +1,4 @@
-"""Azure Key Vault via `az` (EXPERIMENTAL: flags are documented, but the JSON shapes KeyGal parses
+"""Azure Key Vault via `az` (EXPERIMENTAL: flags are documented, but the JSON shapes Keyrack parses
 (tags in `secret list`, `.value` in `secret show`) aren't shown in the docs, and `secret delete` is
 marked deprecated there).
 
@@ -11,10 +11,10 @@ Name keygal-<site>-<id> (only letters, digits, '-'), tags managed_by/keygal_id/k
 """
 import re
 
-from .base import Caps, FIELD_ID, FIELD_SITE, MARKER, Secret, Store, StoreError, StoreStatus, pointer, validate
+from .base import Caps, FIELD_ID, FIELD_SITE, MARKER, STORED_NAME, Secret, Store, StoreError, StoreStatus, pointer, validate
 from .runner import secret_file
 
-NAME_RE = re.compile(r"^keygal-([a-z0-9-]{1,64})-([0-9a-f]{12})$")
+NAME_RE = re.compile(rf"^{STORED_NAME}-([a-z0-9-]{{1,64}})-([0-9a-f]{{12}})$")
 
 
 class AzureKvStore(Store):
@@ -39,7 +39,7 @@ class AzureKvStore(Store):
 
     @staticmethod
     def sname(site, kid):
-        return f"keygal-{validate('site', site).replace('_', '-')}-{validate('key_id', kid)}"
+        return f"{STORED_NAME}-{validate('site', site).replace('_', '-')}-{validate('key_id', kid)}"
 
     def status(self):
         if not self.which():
@@ -107,7 +107,7 @@ class AzureKvStore(Store):
             return "absent"
         t = cur.get("tags") or {}
         if t.get("managed_by") != MARKER or t.get(FIELD_ID) != ctx.key_id:
-            raise StoreError("azure-kv: secret isn't KeyGal's (tag mismatch); left alone", kind="refused")
+            raise StoreError("azure-kv: secret isn't Keyrack's (tag mismatch); left alone", kind="refused")
         self.cli(["keyvault", "secret", "delete", "--vault-name", self.vault(), "--name", name, "-o", "none"])
         if self.opt("purge"):
             self.cli(["keyvault", "secret", "purge", "--vault-name", self.vault(), "--name", name])

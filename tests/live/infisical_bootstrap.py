@@ -33,7 +33,7 @@ def main():
     if urllib.parse.urlsplit(base).hostname not in ("127.0.0.1", "localhost"):
         sys.exit("refusing: only a local Infisical")
     code, d = call(base, "POST", "/api/v1/admin/bootstrap",
-                   {"email": f"keygal-test-{secrets.token_hex(3)}@example.com",
+                   {"email": f"keyrack-test-{secrets.token_hex(3)}@example.com",
                     "password": secrets.token_urlsafe(18) + "Aa1!", "organization": "kgtest"})
     if code != 200:
         sys.exit(f"bootstrap failed: HTTP {code}")

@@ -83,7 +83,7 @@ class InfisicalStore(Store):
         sc = self.scope()
         meta = [{"key": "managed_by", "value": MARKER}, {"key": FIELD_ID, "value": ctx.key_id},
                 {"key": FIELD_SITE, "value": ctx.site}] + ([{"key": FIELD_PERMS, "value": ctx.meta}] if ctx.meta else [])
-        body = json.dumps({**sc, "secretValue": secret.reveal_str(), "secretComment": "Managed by KeyGal",
+        body = json.dumps({**sc, "secretValue": secret.reveal_str(), "secretComment": "Managed by Keyrack",
                            "secretMetadata": meta, "type": "shared"}).encode()
         try:
             d = self._call("POST", f"/api/v4/secrets/{ctx.var}", body, secrets=(secret,))

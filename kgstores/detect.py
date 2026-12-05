@@ -1,4 +1,4 @@
-"""Tools KeyGal detects but doesn't write to (no store): shown by `keygal stores` with how they get keys.
+"""Tools Keyrack detects but doesn't write to (no store): shown by `keyrack stores` with how they get keys.
 
 authsome (https://authsome.ai/docs/reference/cli.md, 2026-12-04): no non-interactive store command;
   `authsome onboard` imports API keys from .env files / the process env, then `authsome run -- cmd`
@@ -21,7 +21,7 @@ class _Detect(Store):
             self.cli(list(self.probe), timeout=10)
         except StoreError as e:
             return StoreStatus(True, False, f"installed; {e.kind}", self.login_hint)
-        return StoreStatus(True, True, "installed (detect only; KeyGal doesn't write here)")
+        return StoreStatus(True, True, "installed (detect only; Keyrack doesn't write here)")
 
     def store(self, ctx, secret):
         raise StoreError(f"{self.name}: {self.consumes}", kind="unsupported")

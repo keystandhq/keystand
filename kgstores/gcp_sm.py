@@ -14,10 +14,10 @@ perms as unknown).
 """
 import re
 
-from .base import Caps, FIELD_ID, FIELD_PERMS, FIELD_SITE, MARKER, Secret, Store, StoreError, StoreStatus, pointer, validate
+from .base import Caps, FIELD_ID, FIELD_PERMS, FIELD_SITE, MARKER, STORED_NAME, Secret, Store, StoreError, StoreStatus, pointer, validate
 
 PERM_LABELS = 8   # perms/scope labels at most (GCP allows 64 labels per secret)
-ID_RE = re.compile(r"^keygal-([a-z0-9][a-z0-9_-]{0,63})-([0-9a-f]{12})$")
+ID_RE = re.compile(rf"^{STORED_NAME}-([a-z0-9][a-z0-9_-]{{0,63}})-([0-9a-f]{{12}})$")
 
 
 class GcpSmStore(Store):
@@ -42,7 +42,7 @@ class GcpSmStore(Store):
 
     @staticmethod
     def sid(site, kid):
-        return f"keygal-{validate('site', site)}-{validate('key_id', kid)}"
+        return f"{STORED_NAME}-{validate('site', site)}-{validate('key_id', kid)}"
 
     def status(self):
         if not self.which():
@@ -78,7 +78,7 @@ class GcpSmStore(Store):
         cur = self._describe(sid)
         if cur:
             if (cur.get("labels") or {}).get(FIELD_ID) != ctx.key_id:
-                raise StoreError("gcp-sm: a secret with that id isn't KeyGal's", kind="conflict")
+                raise StoreError("gcp-sm: a secret with that id isn't Keyrack's", kind="conflict")
             self.cli(["secrets", "versions", "add", sid, "--data-file=-"] + self.common(), stdin=secret, secrets=(secret,))
         else:
             extra = ""
@@ -127,7 +127,7 @@ class GcpSmStore(Store):
             return "absent"
         lab = cur.get("labels") or {}
         if lab.get("managed_by") != MARKER or lab.get(FIELD_ID) != ctx.key_id:
-            raise StoreError("gcp-sm: secret isn't KeyGal's (label mismatch); left alone", kind="refused")
+            raise StoreError("gcp-sm: secret isn't Keyrack's (label mismatch); left alone", kind="refused")
         self.cli(["secrets", "delete", sid] + self.common())
         return "deleted"
 

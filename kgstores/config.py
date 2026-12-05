@@ -1,8 +1,8 @@
 """Configuration: which stores a key goes to.
 
-Global ~/.keygal/config.json (0600) is the only file that may define stores, endpoints, binaries
-or env forwarding. A per-project .keygal.json may only choose among stores the global config
-enables and may only make things stricter. No KEYGAL_* env var is read here.
+Global ~/.keyrack/config.json (0600) is the only file that may define stores, endpoints, binaries
+or env forwarding. A per-project .keyrack.json may only choose among stores the global config
+enables and may only make things stricter. No KEYRACK_* env var is read here.
 
 Precedence for the delivery set: --to > project (site, then default) > global per-site >
 global default > built-in ["env", <recovery store>] (today's behaviour).
@@ -127,7 +127,7 @@ class Config:
                 if k in cls.options:
                     _check_opt(cls, k, v, f"stores.{name}")
         w = d.get("where")
-        if w is not None:   # keygal where: extra places to scan (global only; never the whole disk)
+        if w is not None:   # keyrack where: extra places to scan (global only; never the whole disk)
             if not isinstance(w, dict) or set(w) - {"paths", "exclude"}:
                 raise ConfigError('where must be {"paths": [...], "exclude": [...]}')
             for k in ("paths", "exclude"):
@@ -218,61 +218,62 @@ def project_root(start) -> Path:
 
 
 def load_project(root) -> dict:
-    f = Path(root) / ".keygal.json"
+    from .compat import project_file
+    f = project_file(root)   # .keyrack.json, else an old .keygal.json
     if not f.exists():
         return {}
     try:
         d = json.loads(f.read_text())
     except ValueError:
-        raise ConfigError(".keygal.json is not valid JSON")
+        raise ConfigError(f"{f.name} is not valid JSON")
     return check_project(d)
 
 
-PROJECT_SITE_KEYS = {"stores", "var", "perms", "scope", "label", "id"}   # perms/scope/label/id: what `keygal up` asks for
+PROJECT_SITE_KEYS = {"stores", "var", "perms", "scope", "label", "id"}   # perms/scope/label/id: what `keyrack up` asks for
                                                                   # (kgstores/perms.py, kgstores/labels.py)
 
 
 def check_project(d) -> dict:
     """Shape checks for a project file (what it may choose is checked by plan())."""
     if not isinstance(d, dict):
-        raise ConfigError(".keygal.json must be a JSON object")
-    normalize(d, ".keygal.json")
+        raise ConfigError(".keyrack.json must be a JSON object")
+    normalize(d, ".keyrack.json")
     bad = set(d) - PROJECT_KEYS
     if bad:
-        raise ConfigError(f".keygal.json: not allowed here: {', '.join(sorted(bad))} "
+        raise ConfigError(f".keyrack.json: not allowed here: {', '.join(sorted(bad))} "
                           "(a project file can only choose among stores your global config enables)")
     sites = d.get("sites")
     if sites is not None:
         if not isinstance(sites, dict):
-            raise ConfigError(".keygal.json: sites must be an object")
+            raise ConfigError(".keyrack.json: sites must be an object")
         for site, e in sites.items():
             if not valid("site", site):
-                raise ConfigError(f".keygal.json: {site!r} is not a site name")
+                raise ConfigError(f".keyrack.json: {site!r} is not a site name")
             if e is None:
                 continue
             if not isinstance(e, dict):
-                raise ConfigError(f".keygal.json: sites.{site} must be an object")
+                raise ConfigError(f".keyrack.json: sites.{site} must be an object")
             bad = set(e) - PROJECT_SITE_KEYS
             if bad:
-                raise ConfigError(f".keygal.json: sites.{site}: not allowed here: {', '.join(sorted(bad))}")
+                raise ConfigError(f".keyrack.json: sites.{site}: not allowed here: {', '.join(sorted(bad))}")
             if "var" in e and not valid("var", e["var"]):
-                raise ConfigError(f".keygal.json: sites.{site}.var is not an allowed variable name")
+                raise ConfigError(f".keyrack.json: sites.{site}.var is not an allowed variable name")
             try:
                 if "perms" in e:
                     _perms.check_perms(e["perms"])
                 if "scope" in e:
                     _perms.check_scope(e["scope"])
             except _perms.PermsError as x:
-                raise ConfigError(f".keygal.json: sites.{site}: {x}")
+                raise ConfigError(f".keyrack.json: sites.{site}: {x}")
             if "label" in e and not _labels.shape_ok(e["label"]):
-                raise ConfigError(f".keygal.json: sites.{site}.label must be a key name: letters, digits, . _ - "
+                raise ConfigError(f".keyrack.json: sites.{site}.label must be a key name: letters, digits, . _ - "
                                   "(max 128 chars)")
             if "id" in e and not (isinstance(e["id"], str) and _labels.ID_REF_RE.fullmatch(e["id"])):
-                raise ConfigError(f".keygal.json: sites.{site}.id must be a key id (4-12 hex characters)")
+                raise ConfigError(f".keyrack.json: sites.{site}.id must be a key id (4-12 hex characters)")
             if "label" in e and "id" in e:
-                raise ConfigError(f".keygal.json: sites.{site}: give label or id, not both")
+                raise ConfigError(f".keyrack.json: sites.{site}: give label or id, not both")
     if "env_file" in d and not valid("file", d["env_file"]):
-        raise ConfigError(".keygal.json: env_file must be a .env* file name")
+        raise ConfigError(".keyrack.json: env_file must be a .env* file name")
     return d
 
 
@@ -338,30 +339,30 @@ def plan(cfg: Config, site: str, *, to=None, project=None) -> Plan:
     enabled, listed = cfg.enabled(), cfg.listed()
     popts = project.get("store_options") or {}
     if not isinstance(popts, dict):
-        raise ConfigError(".keygal.json: store_options must be an object")
+        raise ConfigError(".keyrack.json: store_options must be an object")
     out, seen = [], set()
     for name, inline in picked:
         cls = registry.STORES.get(name)
         if not cls:
-            raise ConfigError(f"unknown store {name!r} (see `keygal stores`)")
+            raise ConfigError(f"unknown store {name!r} (see `keyrack stores`)")
         if cls.caps.detect_only:
             raise ConfigError(f"{name} can't store keys; {cls.consumes}")
         if cls.experimental and name not in listed:
             raise ConfigError(f"{name} is experimental (flags not verified against its docs); "
-                              f"list it in ~/.keygal/config.json to use it")
+                              f"list it in ~/.keyrack/config.json to use it")
         if source == "project" and name not in enabled:
-            raise ConfigError(f".keygal.json selects {name}, which your global config doesn't enable")
+            raise ConfigError(f".keyrack.json selects {name}, which your global config doesn't enable")
         if cls.caps.argv_secret and not cfg.allow_argv:
             raise ConfigError(f"{name} can only take the key on a command line; set allow_argv_secrets in "
-                              "~/.keygal/config.json to allow it")
+                              "~/.keyrack/config.json to allow it")
         opts = cfg.store_opts(name)
         po = popts.get(name) or {}
         if po:
             if name not in enabled:
-                raise ConfigError(f".keygal.json: store_options for {name}, which your global config doesn't enable")
+                raise ConfigError(f".keyrack.json: store_options for {name}, which your global config doesn't enable")
             for k, v in po.items():
                 if k not in cls.options or "project" not in cls.options[k][1]:
-                    raise ConfigError(f".keygal.json: {name}.{k} can't be set by a project")
+                    raise ConfigError(f".keyrack.json: {name}.{k} can't be set by a project")
                 _check_opt(cls, k, v, f"store_options.{name}")
                 opts[k] = v
         for k, v in inline.items():
@@ -381,5 +382,5 @@ def plan(cfg: Config, site: str, *, to=None, project=None) -> Plan:
     if project.get("env_file") and "env" in seen:
         f = project["env_file"]
         if not valid("file", f):
-            raise ConfigError(".keygal.json: env_file must be a .env* file name")
+            raise ConfigError(".keyrack.json: env_file must be a .env* file name")
     return Plan(out, rec, source, strict)

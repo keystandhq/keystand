@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""KeyGal helper: the bridge between agents and the browser extension.
+"""Keyrack helper: the bridge between agents and the browser extension.
 
-  keygal serve                          # run the local helper (keep it open)
-  keygal get virlo [--env .env] [--var VIRLO_API_KEY]
-  keygal recipes                        # list shared recipes
+  keyrack serve                          # run the local helper (keep it open)
+  keyrack get virlo [--env .env] [--var VIRLO_API_KEY]
+  keyrack recipes                        # list shared recipes
 
-An agent runs `keygal get <site>`. The helper queues a job, the extension
+An agent runs `keyrack get <site>`. The helper queues a job, the extension
 (already polling) replays that site's recipe in your logged-in Chrome, and the
 key is written straight into the .env file. The key is never printed, so it
 never lands in the agent's transcript.
@@ -27,6 +27,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # kgstores/ lives next to this script
 import kgstores  # noqa: E402
+from kgstores import compat as kgcompat  # noqa: E402
 from kgstores import cloudflare as kgcf  # noqa: E402
 from kgstores import config as storeconfig  # noqa: E402
 from kgstores import flow as storeflow  # noqa: E402
@@ -40,6 +41,8 @@ from kgstores import siteprofiles as kgsites  # noqa: E402
 from kgstores.base import InvalidIdent, Secret, StoreError, valid as ident_ok  # noqa: E402
 from kgstores.ledger import LOCK as _LEDGER_LOCK, Ledger  # noqa: E402
 
+# ~/.keyrack (an old ~/.keygal is moved here once, with a symlink left behind: kgstores/compat.py).
+HOME = kgcompat.migrate_home()
 HOST, PORT = "127.0.0.1", 8799
 # Recipe engine version. Bump when the extension learns a new action or field; the bundler
 # stamps each recipe with the engine it needs (ENGINE_FEATURES) and old extensions are refused.
@@ -49,7 +52,7 @@ SITE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 
 class JobBox:
     """Jobs waiting for an extension worker. A job may name a Chrome profile;
-    only the KeyGal running in that profile picks it up."""
+    only the Keyrack running in that profile picks it up."""
     def __init__(self):
         self.items, self.cv = [], threading.Condition()
 
@@ -73,8 +76,8 @@ class JobBox:
 
 
 jobs = JobBox()
-workers: dict = {}  # Chrome profile email -> last time its KeyGal polled
-engines: dict = {}  # Chrome profile email -> recipe engine its KeyGal reported (X-KeyGal-Engine)
+workers: dict = {}  # Chrome profile email -> last time its Keyrack polled
+engines: dict = {}  # Chrome profile email -> recipe engine its Keyrack reported (X-Keyrack-Engine)
 doing: dict = {}    # Chrome profile email -> {"cmd", "site", "since"} of the job it is running
 
 
@@ -84,7 +87,7 @@ def connected_profiles():
     return sorted(p for p, t in workers.items() if time.time() - t < 40 or p in doing)
 
 
-SITE_PROFILES = Path.home() / ".keygal" / "profiles.json"
+SITE_PROFILES = HOME / "profiles.json"
 
 
 def site_profiles():
@@ -101,7 +104,7 @@ def save_site_profiles(m):
 
 # What each Chrome profile is signed in to, learned by `profiles scan` and by every run
 # (kgstores/siteprofiles.py). profiles.json above stays the hand-written, authoritative override.
-SITES_FILE = Path.home() / ".keygal" / "sites.json"
+SITES_FILE = HOME / "sites.json"
 _sites_lock = threading.Lock()
 PROBE_ENGINE = 5  # the extension's "probe" job (profile scan)
 
@@ -165,8 +168,8 @@ def engine_error(target, need):
         return None  # nobody connected yet; the job waits and JobBox filters by engine
     have = engines.get(who[0], 1)
     if have < need:
-        return (f"this recipe needs KeyGal engine {need}, but the extension in {who[0]} has engine {have}. "
-                "Update the KeyGal extension (pull the repo, then `keygal reload` or reload it in chrome://extensions).")
+        return (f"this recipe needs Keyrack engine {need}, but the extension in {who[0]} has engine {have}. "
+                "Update the Keyrack extension (pull the repo, then `keyrack reload` or reload it in chrome://extensions).")
     return None
 results: dict = {}
 events: dict = {}
@@ -191,13 +194,13 @@ def requeue_lost_jobs():
             if now - t > ACK_SECONDS and jid in events:
                 unacked.pop(jid, None)
                 jobs.put(job)
-                sys.stderr.write(f"keygal: job {job.get('cmd')} not acked, requeued\n")
+                sys.stderr.write(f"keyrack: job {job.get('cmd')} not acked, requeued\n")
 
 
 # ---------- ledger: what keys exist, where they came from, where they're used ----------
-# ~/.keygal/ledger.json holds metadata only (no secrets). The keys themselves
-# live in the macOS Keychain under service "keygal", account "<site>:<id>".
-HOME = Path.home() / ".keygal"
+# ~/.keyrack/ledger.json holds metadata only (no secrets). The keys themselves
+# live in the macOS Keychain under service "keyrack", account "<site>:<id>" (keys made before the
+# rename stay under service "keygal" and are still found: kgstores/keychain.py).
 LEDGER = HOME / "ledger.json"
 USER_RECIPES = HOME / "recipes"
 ledger_lock = _LEDGER_LOCK
@@ -230,7 +233,8 @@ ENVVAR_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,62}_(?:KEY|TOKEN|SECRET)$")
 DESTRUCTIVE_RE = re.compile(r"\b(?:delete|revok|remov|destroy|deactivat|disabl|eras|wipe|purg|terminat|invalidat|regenerat|rotat|reset|unsubscrib|downgrad|transfer)", re.I)
 # Env vars a recipe may never write: other tools' credentials and our own signing key.
 ENV_DENY = {"GITHUB_TOKEN", "GH_TOKEN", "GITLAB_TOKEN", "NPM_TOKEN", "PYPI_TOKEN", "CARGO_REGISTRY_TOKEN",
-            "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "KEYGAL_FEED_SIGNING_KEY", "HOMEBREW_GITHUB_API_TOKEN"}
+            "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "KEYRACK_FEED_SIGNING_KEY", "KEYGAL_FEED_SIGNING_KEY",
+            "HOMEBREW_GITHUB_API_TOKEN"}
 # Shared hosting suffixes: a recipe must name its own subdomain instead.
 SHARED_HOSTS = {"github.io", "vercel.app", "netlify.app", "pages.dev", "web.app", "firebaseapp.com",
                 "herokuapp.com", "appspot.com", "azurewebsites.net", "cloudfront.net", "amazonaws.com"}
@@ -707,8 +711,8 @@ def user_recipe_ok(f: Path, r) -> bool:
     if _warned.get(f) != stamp:
         _warned[f] = stamp
         for m in errs:
-            sys.stderr.write(f"keygal: refused your recipe {f.name}: {m}\n")
-        sys.stderr.write(f"keygal: fix it (keygal recipe lint --user) or remove it (keygal recipe rm {f.stem})\n")
+            sys.stderr.write(f"keyrack: refused your recipe {f.name}: {m}\n")
+        sys.stderr.write(f"keyrack: fix it (keyrack recipe lint --user) or remove it (keyrack recipe rm {f.stem})\n")
     return False
 
 
@@ -782,7 +786,7 @@ def submit_url(site: str, scrubbed: dict, limit=7000):
     return (u, True) if len(u) <= limit else (issue_url("recipe-submission.yml", f"[recipe] {site}", {"site": site}), False)
 # Public keys allowed to sign the feed: {keyId: base64 of the raw 32-byte Ed25519 public key}.
 # "UNSET" is a placeholder. Until the maintainer runs `tools/sign_bundle.py keygen` and pastes the
-# real key here (and in extension/feed.js), the feed is disabled: KeyGal uses your own, dev and
+# real key here (and in extension/feed.js), the feed is disabled: Keyrack uses your own, dev and
 # bundled-snapshot recipes only, and a snapshot can't verify either, so only user/dev recipes run.
 TRUSTED_KEYS = {"UNSET": ""}
 SHIP_LEVELS = ("canary", "minted", "lifecycle")  # docs-only recipes never ship
@@ -1004,19 +1008,19 @@ def version_ok(new: int, last) -> bool:
 
 
 # ---------- where recipes come from (same order in the extension) ----------
-#   1. user:    ~/.keygal/recipes/<site>.json   (taught by you; always wins)
+#   1. user:    ~/.keyrack/recipes/<site>.json   (taught by you; always wins)
 #   2. dev:     the repo's recipes/              (only in dev mode, see dev_mode())
-#   3. official: the newer of the verified feed cache (~/.keygal/feed/) and the verified
+#   3. official: the newer of the verified feed cache (~/.keyrack/feed/) and the verified
 #      snapshot bundled with the extension (extension/recipes.json + .sig). Recipes that need
 #      a newer engine are skipped in favour of a compatible copy from the other one.
-FEED_URL = "https://indraneelk.github.io/keygal-recipes/v1/recipes.json"
+FEED_URL = "https://indraneelk.github.io/keyrack-recipes/v1/recipes.json"
 BUNDLED = Path(__file__).resolve().parent / "extension" / "recipes.json"
 FEED_PULL_SECONDS = 3600
 FEED_KICK_SECONDS = 300  # after a failed job, pull again at most this often
 
 
 def feed_url() -> str:
-    return os.environ.get("KEYGAL_FEED_URL") or FEED_URL
+    return kgcompat.env("FEED_URL") or FEED_URL
 
 
 def feed_dir() -> Path:
@@ -1024,9 +1028,9 @@ def feed_dir() -> Path:
 
 
 def dev_mode() -> bool:
-    """KEYGAL_DEV=1/0 forces it. Unset: on when this script runs from a git checkout (the
-    maintainer's `./keygal serve`), so the repo's recipes/ keep working as before."""
-    v = os.environ.get("KEYGAL_DEV")
+    """KEYRACK_DEV=1/0 forces it. Unset: on when this script runs from a git checkout (the
+    maintainer's `./keyrack serve`), so the repo's recipes/ keep working as before."""
+    v = kgcompat.env("DEV")
     if v is not None:
         return v.strip().lower() not in ("", "0", "false", "no", "off")
     return (RECIPES.parent / ".git").exists()
@@ -1056,7 +1060,7 @@ def load_verified(path: Path):
         try:
             _verified_cache[k] = verify_bundle(data, sig)
         except FeedError as e:
-            sys.stderr.write(f"keygal: ignoring {path}: {e}\n")
+            sys.stderr.write(f"keyrack: ignoring {path}: {e}\n")
             _verified_cache[k] = None
     return _verified_cache[k]
 
@@ -1080,7 +1084,7 @@ def recipe_candidates(site: str) -> list:
             try:
                 r = json.loads(f.read_text())
             except ValueError:
-                sys.stderr.write(f"keygal: warning: {f} is not valid JSON; skipped\n")
+                sys.stderr.write(f"keyrack: warning: {f} is not valid JSON; skipped\n")
                 continue
             if source == "user" and not user_recipe_ok(f, r):
                 continue
@@ -1117,7 +1121,7 @@ def list_recipes() -> list:
 
 
 def http_get(url: str, timeout=20) -> bytes:
-    req = urllib.request.Request(url, headers={"User-Agent": f"keygal (engine {ENGINE})", "Cache-Control": "no-cache"})
+    req = urllib.request.Request(url, headers={"User-Agent": f"keyrack (engine {ENGINE})", "Cache-Control": "no-cache"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read(8 << 20)
 
@@ -1127,7 +1131,7 @@ _last_pull = [0.0]
 
 
 def pull_feed(fetch=None) -> dict:
-    """Fetch -> verify -> anti-rollback -> atomic write into ~/.keygal/feed/. Never raises."""
+    """Fetch -> verify -> anti-rollback -> atomic write into ~/.keyrack/feed/. Never raises."""
     import datetime, time
     if not feed_enabled():
         return {"ok": False, "status": "disabled", "error": "no trusted feed key configured yet"}
@@ -1171,7 +1175,7 @@ def feed_loop():
     while True:
         st = pull_feed()
         if st["status"] not in ("current", "disabled"):
-            sys.stderr.write(f"keygal: feed {st['status']}" + (f" (version {st['version']})" if st.get("version") else "") +
+            sys.stderr.write(f"keyrack: feed {st['status']}" + (f" (version {st['version']})" if st.get("version") else "") +
                              (f": {st['error']}" if st.get("error") else "") + "\n")
         time.sleep(FEED_PULL_SECONDS)
 
@@ -1181,7 +1185,7 @@ def failure_hints(site, meta, info, recipe) -> list:
     hints = []
     meta, info = meta or {}, info or {}
     if meta.get("source") == "user" and {"feed", "bundled", "dev"} & set(meta.get("shadows") or []):
-        hints.append(f"Your own {site} recipe failed and an official one exists: `keygal recipe rm {site}` to use it.")
+        hints.append(f"Your own {site} recipe failed and an official one exists: `keyrack recipe rm {site}` to use it.")
     st = kick_feed()
     if st and st.get("status") == "updated":
         mint = next((i for i, s in enumerate((recipe or {}).get("steps") or []) if s.get("mints")), None)
@@ -1295,10 +1299,10 @@ def manual_slot(token, pop=False):
 def finish_by_hand(site, recipe) -> str:
     url = (recipe or {}).get("keysPage") or (recipe or {}).get("startUrl")
     pre = recipe_prefix(recipe)
-    return ("Finish by hand in the KeyGal popup (Chrome toolbar): the run stopped at or after the create click, so a key may "
+    return ("Finish by hand in the Keyrack popup (Chrome toolbar): the run stopped at or after the create click, so a key may "
             f"already exist on {site}. " + (f"Open {url}, " if url else "Open the site's keys page, ") +
             "copy the new key (or make one) and paste it into the popup" + (f" (it starts with {pre})" if pre else "") +
-            ". KeyGal checks it and stores it like any other key.")
+            ". Keyrack checks it and stores it like any other key.")
 
 
 def recipe_valid_until(recipe, today=None):
@@ -1387,19 +1391,19 @@ def revoke_identity(e, recipe, key=None):
     """(identity for the revoke job, problem). Never a row position or a name alone."""
     sr = e.get("siteRecord") or {}
     if sr.get("confidence") not in ("certain", "strong"):
-        return None, "not sure which row on the site is this key; run `keygal match` first"
+        return None, "not sure which row on the site is this key; run `keyrack match` first"
     if sr.get("siteKeyId"):
         return {"siteKeyId": sr["siteKeyId"]}, None
     if sr.get("rowBy") == "display" and sr.get("display"):
         if key and not mask_fits(sr["display"], key):
-            return None, "the recorded row display doesn't fit this key; run `keygal match` again"
+            return None, "the recorded row display doesn't fit this key; run `keyrack match` again"
         return {"display": sr["display"]}, None
     if sr.get("rowBy") == "rowText" and sr.get("rowMatch"):
         tpl = ((recipe or {}).get("revoke") or {}).get("rowText")
         if key and kglabels.site_label(e) and tpl and render_row_text(tpl, kglabels.site_label(e), key) != sr["rowMatch"]:
-            return None, "the recorded row text doesn't match this key and label; run `keygal match` again"
+            return None, "the recorded row text doesn't match this key and label; run `keyrack match` again"
         return {"rowText": sr["rowMatch"]}, None
-    return None, "no way to find this key's row on the site (no site key ID, unique display or row text); run `keygal match` first"
+    return None, "no way to find this key's row on the site (no site key ID, unique display or row text); run `keyrack match` first"
 
 
 def revoke_job_args(e, recipe, key=None):
@@ -1452,9 +1456,14 @@ def find_uses(sha: str, roots) -> list:
     return hits
 
 
+def _hdr(headers, name):
+    """X-Keyrack-<name>, else the pre-rename X-KeyGal-<name> (an extension not reloaded yet)."""
+    return headers.get(f"X-Keyrack-{name}") or headers.get(f"X-KeyGal-{name}")
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
-        sys.stderr.write("keygal: " + (fmt % args) + "\n")
+        sys.stderr.write("keyrack: " + (fmt % args) + "\n")
 
     def _ok_caller(self) -> bool:
         # Websites can't send a custom header cross-origin without a CORS
@@ -1463,13 +1472,13 @@ class Handler(BaseHTTPRequestHandler):
         # header itself, but its Host header carries the attacker's hostname.
         port = self.server.server_address[1]
         if self.headers.get("Host") not in (f"127.0.0.1:{port}", f"localhost:{port}"):
-            sys.stderr.write("keygal: refused request with unexpected Host header\n")
+            sys.stderr.write("keyrack: refused request with unexpected Host header\n")
             return False
-        if self.headers.get("X-KeyGal") != "1":
+        if "1" not in (self.headers.get("X-Keyrack"), self.headers.get("X-KeyGal")):   # X-KeyGal: before the rename
             o = self.headers.get("Origin") or "no-origin"
             if o not in _rejected_seen:  # log each unknown caller once (helps spot stale extensions)
                 _rejected_seen.add(o)
-                sys.stderr.write(f"keygal: refused caller {o} (missing X-KeyGal header; old extension?)\n")
+                sys.stderr.write(f"keyrack: refused caller {o} (missing X-Keyrack header; old extension?)\n")
             return False
         origin = self.headers.get("Origin")
         return origin is None or origin.startswith("chrome-extension://")
@@ -1486,10 +1495,10 @@ class Handler(BaseHTTPRequestHandler):
         return json.loads(self.rfile.read(n) or b"{}")
 
     def _probe(self, site, target):
-        """`keygal profiles scan`: ask one Chrome profile whether it is signed in to a site (nothing is
+        """`keyrack profiles scan`: ask one Chrome profile whether it is signed in to a site (nothing is
         created or clicked), and remember the answer."""
         if not target:
-            return self._send(409, {"error": "no KeyGal connected: open Chrome with the extension and run `keygal serve`"})
+            return self._send(409, {"error": "no Keyrack connected: open Chrome with the extension and run `keyrack serve`"})
         recipe, meta = resolve_recipe(site)
         if not recipe:
             return self._send(404, {"error": f"no recipe for {site}"})
@@ -1503,7 +1512,7 @@ class Handler(BaseHTTPRequestHandler):
                   "args": {"site": site, "recipe": recipe, "recipeMeta": meta, "timeout": 30000}})
         if not events[jid].wait(timeout=90):
             events.pop(jid, None)
-            return self._send(504, {"error": "The extension didn't answer. Is Chrome open with KeyGal installed?"})
+            return self._send(504, {"error": "The extension didn't answer. Is Chrome open with Keyrack installed?"})
         events.pop(jid, None)
         r = results.pop(jid)
         if r.get("error"):
@@ -1518,10 +1527,10 @@ class Handler(BaseHTTPRequestHandler):
     def _manual(self):
         """Finish by hand: a key the human pasted into the popup after a run failed at/after the mint.
         Extension only (the CLI never carries a key). Validated like an automated key, then delivered
-        by the same path: with a token, exactly where the failed `keygal get` would have put it; without
-        one (a popup run), recovery store + ledger, so the next `keygal get` reuses it."""
+        by the same path: with a token, exactly where the failed `keyrack get` would have put it; without
+        one (a popup run), recovery store + ledger, so the next `keyrack get` reuses it."""
         if not (self.headers.get("Origin") or "").startswith("chrome-extension://"):
-            return self._send(403, {"error": "the KeyGal popup only"})
+            return self._send(403, {"error": "the Keyrack popup only"})
         try:
             b = self._body()
         except ValueError:
@@ -1531,7 +1540,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, {"error": "bad site name"})
         slot = manual_slot(token) if isinstance(token, str) and token else None
         if token and (not slot or slot["site"] != site):
-            return self._send(410, {"error": "This paste box has expired. Run `keygal get` again."})
+            return self._send(410, {"error": "This paste box has expired. Run `keyrack get` again."})
         recipe = slot["recipe"] if slot else resolve_recipe(site)[0]
         key, why = validate_key(b.get("key"), recipe_prefix(recipe))
         if not key:
@@ -1559,7 +1568,7 @@ class Handler(BaseHTTPRequestHandler):
         where = ", ".join(d.get("to") or d.get("store") for d in res.get("delivered") or []) or "nowhere yet"
         summary = f"saved as {res.get('key_id')} ({res.get('hint')}) -> {where}"
         if res.get("pending"):
-            summary += f"; pending: {', '.join(p['store'] for p in res['pending'])} (run keygal sync)"
+            summary += f"; pending: {', '.join(p['store'] for p in res['pending'])} (run keyrack sync)"
         if res.get("human"):
             summary += f". {res['human']['action']}"
         return self._send(200, {"ok": res["status"] in ("ok", "partial"), "summary": summary, "result": res})
@@ -1578,10 +1587,10 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/next":
             import time
             try:
-                prof = self.headers.get("X-KeyGal-Profile") or "unknown"
+                prof = _hdr(self.headers, "Profile") or "unknown"
                 workers[prof] = time.time()
                 try:
-                    engines[prof] = int(self.headers.get("X-KeyGal-Engine") or 1)
+                    engines[prof] = int(_hdr(self.headers, "Engine") or 1)
                 except ValueError:
                     engines[prof] = 1
                 doing.pop(prof, None)  # polling again = finished whatever it was doing
@@ -1593,7 +1602,7 @@ class Handler(BaseHTTPRequestHandler):
             except queue.Empty:
                 return self._send(204)
             doing[prof] = {"cmd": job.get("cmd"), "site": job.get("site") or (job.get("args") or {}).get("url"), "since": time.time()}
-            sys.stderr.write(f"keygal: {prof} took job {job.get('cmd')} {job.get('site') or ''}\n")
+            sys.stderr.write(f"keyrack: {prof} took job {job.get('cmd')} {job.get('site') or ''}\n")
             unacked[job["id"]] = (job, time.time())
             return self._send(200, job)
         m = re.match(r"^/recipes/([^/]+)$", self.path)
@@ -1681,7 +1690,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 fl = flow(fwd)
             except storeconfig.ConfigError as x:
-                return self._send(400, {"error": f"~/.keygal/config.json: {x}"})
+                return self._send(400, {"error": f"~/.keyrack/config.json: {x}"})
             if cmd == "revoke":
                 e = next((x for x in load_ledger() if x["id"].startswith(b.get("id", "-"))), None)
                 if not e:
@@ -1689,7 +1698,7 @@ class Handler(BaseHTTPRequestHandler):
                 sr = e.get("siteRecord") or {}
                 recipe, meta = resolve_recipe(e["site"])
                 recipe = recipe or {}
-                if e["status"] not in ("active", "retiring", "orphan"):   # retiring/orphan: keygal rotate
+                if e["status"] not in ("active", "retiring", "orphan"):   # retiring/orphan: keyrack rotate
                     return self._send(400, {"error": f"key is {e['status']}, not active"})
                 secret = fl.read_key(e["id"]) if not sr.get("siteKeyId") else None   # re-check display/rowText
                 rargs, need, prob = revoke_job_args(e, recipe, secret.reveal_str() if secret else None)
@@ -1724,7 +1733,7 @@ class Handler(BaseHTTPRequestHandler):
                     out["result"] = storeflow.result("partial" if pending else "ok", action="revoked", site=e["site"],
                                                     entry=e, delivered=deleted, pending=pending,
                                                     human=storeflow.human(f"{pending[0]['store']}: {pending[0].get('fix') or pending[0]['message']}",
-                                                                         "keygal sync") if pending else None)
+                                                                         "keyrack sync") if pending else None)
                 return self._send(200, out)
             if cmd == "match":
                 e = next((x for x in load_ledger() if x["id"].startswith(b.get("id", "-"))), None)
@@ -1734,7 +1743,7 @@ class Handler(BaseHTTPRequestHandler):
                 secret = fl.read_key(e["id"])
                 key = secret.reveal_str() if secret else None
                 if not key or not recipe.get("keysPage"):
-                    return self._send(400, {"error": "need a readable copy of the key (keygal where) and a keysPage in the recipe"})
+                    return self._send(400, {"error": "need a readable copy of the key (keyrack where) and a keysPage in the recipe"})
                 jid = uuid.uuid4().hex
                 events[jid] = threading.Event()
                 jobs.put({"id": jid, "profile": target, "cmd": "rows", "args": {"url": recipe["keysPage"]}})
@@ -1770,7 +1779,7 @@ class Handler(BaseHTTPRequestHandler):
             if cmd == "get":
                 import datetime
                 project = re.sub(r"[^a-z0-9-]", "-", Path(env).parent.name.lower()).strip("-") or "project"
-                label = f"keygal-{project}-{datetime.date.today().isoformat()}"[:120]
+                label = f"keyrack-{project}-{datetime.date.today().isoformat()}"[:120]
                 pick_label = b.get("label") if b.get("label") is not None else None
                 pick_id = b.get("key_id") if b.get("key_id") is not None else None
                 if pick_label is not None and not kglabels.shape_ok(pick_label):
@@ -1794,7 +1803,7 @@ class Handler(BaseHTTPRequestHandler):
                               "args": {**args, "site": site, "label": label, "manual": man}, "minEngine": recipe_min_engine(recipe)})
                     if not events[jid].wait(timeout=360):
                         events.pop(jid, None)
-                        raise storeflow.MintFailed(504, {"error": "The extension didn't answer. Is Chrome open with KeyGal installed?"},
+                        raise storeflow.MintFailed(504, {"error": "The extension didn't answer. Is Chrome open with Keyrack installed?"},
                                                   maybe_minted=True)
                     events.pop(jid, None)
                     r = results.pop(jid)
@@ -1831,7 +1840,7 @@ class Handler(BaseHTTPRequestHandler):
                         with manual_lock:
                             manual_slots[token]["row_id"] = getattr(x, "row_id", None)
                         res = storeflow.result("needs_human", action="manual", site=site, var=var,
-                                              human=storeflow.human(finish_by_hand(site, recipe), f"keygal get {site}"),
+                                              human=storeflow.human(finish_by_hand(site, recipe), f"keyrack get {site}"),
                                               notes=x.body.get("hints") or [])
                         res["error"] = x.body.get("error")
                         return self._send(200, {"ok": False, "result": res, "errorInfo": x.body.get("errorInfo"),
@@ -1863,7 +1872,7 @@ class Handler(BaseHTTPRequestHandler):
                       **({"minEngine": recipe_min_engine(recipe)} if cmd == "canary" else {})})
             if not events[jid].wait(timeout=360):
                 events.pop(jid, None)
-                return self._send(504, {"error": "The extension didn't answer. Is Chrome open with KeyGal installed?"})
+                return self._send(504, {"error": "The extension didn't answer. Is Chrome open with Keyrack installed?"})
             events.pop(jid, None)
             r = results.pop(jid)
             if r.get("error"):
@@ -1891,7 +1900,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(404, {"error": "not found"})
 
 
-PROFILE = os.environ.get("KEYGAL_PROFILE")
+PROFILE = kgcompat.env("PROFILE")
 if "--profile" in sys.argv:
     _i = sys.argv.index("--profile")
     PROFILE = sys.argv[_i + 1] if _i + 1 < len(sys.argv) else None
@@ -1914,7 +1923,8 @@ def call(method: str, path: str, body=None, timeout=400, raise_down=False):
         f"http://{HOST}:{PORT}{path}",
         method=method,
         data=json.dumps(body).encode() if body is not None else None,
-        headers={"X-KeyGal": "1", "Content-Type": "application/json"},
+        # X-KeyGal too, so a helper started before the rename (not restarted yet) still answers
+        headers={"X-Keyrack": "1", "X-KeyGal": "1", "Content-Type": "application/json"},
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -1924,7 +1934,7 @@ def call(method: str, path: str, body=None, timeout=400, raise_down=False):
     except urllib.error.URLError:
         if raise_down:
             raise HelperDown()
-        sys.exit("keygal: helper isn't running. Start it with `keygal serve`.")
+        sys.exit("keyrack: helper isn't running. Start it with `keyrack serve`.")
 
 
 def cmd_test(a) -> int:
@@ -1933,7 +1943,7 @@ def cmd_test(a) -> int:
     _, listed = call("GET", "/recipes")
     targets = [x["site"] for x in listed] if a.all else [a.site]
     if not targets or targets == [None]:
-        sys.exit("keygal: give a site or --all")
+        sys.exit("keyrack: give a site or --all")
     _, live = call("GET", "/profiles")
     allp = [x["profile"] for x in live]
     profs = ([p for p in allp if PROFILE.lower() in p.lower()] or [PROFILE]) if PROFILE else allp or [None]
@@ -1975,7 +1985,7 @@ def cmd_test(a) -> int:
     return worst
 
 
-ISSUES_REPO = "indraneelk/keygal"  # where share/report/request issues go (must be public for other users)
+ISSUES_REPO = "indraneelk/keyrack"  # where share/report/request issues go (must be public for other users)
 
 
 def issue_url(template: str, title: str, fields: dict) -> str:
@@ -2010,7 +2020,7 @@ def cmd_list(a) -> int:
 def cmd_show(a) -> int:
     r, meta = resolve_recipe(a.site)
     if not r:
-        print(f"keygal: no recipe for {a.site}", file=sys.stderr)
+        print(f"keyrack: no recipe for {a.site}", file=sys.stderr)
         return 1
     print(json.dumps({"meta": meta, "recipe": r}, indent=2, ensure_ascii=False))
     return 0
@@ -2019,12 +2029,12 @@ def cmd_show(a) -> int:
 def cmd_rm(a) -> int:
     f = USER_RECIPES / f"{a.site}.json"
     if not SITE_RE.match(a.site) or not f.exists():
-        print(f"keygal: you have no own recipe for {a.site} (nothing to remove)", file=sys.stderr)
+        print(f"keyrack: you have no own recipe for {a.site} (nothing to remove)", file=sys.stderr)
         return 1
     f.unlink()
     r, meta = resolve_recipe(a.site)
-    print(f"keygal: removed {f}. " + (f"Now using the {meta['source']} recipe." if r else "No other recipe for it."))
-    print("keygal: if you also learned it in the popup, delete it there too (✕ next to the site).")
+    print(f"keyrack: removed {f}. " + (f"Now using the {meta['source']} recipe." if r else "No other recipe for it."))
+    print("keyrack: if you also learned it in the popup, delete it there too (✕ next to the site).")
     return 0
 
 
@@ -2032,7 +2042,7 @@ def cmd_submit(a) -> int:
     """Share your own recipe as a lead: show the scrubbed JSON, then a prefilled issue link."""
     f = USER_RECIPES / f"{a.site}.json"
     if not SITE_RE.match(a.site) or not f.exists():
-        print(f"keygal: you have no own recipe for {a.site} in {USER_RECIPES}", file=sys.stderr)
+        print(f"keyrack: you have no own recipe for {a.site} in {USER_RECIPES}", file=sys.stderr)
         return 1
     s = scrub_recipe(json.loads(f.read_text()))
     print("This is exactly what would be shared (scrubbed; review it):\n")
@@ -2047,7 +2057,7 @@ def cmd_submit(a) -> int:
 def cmd_lint(a) -> int:
     paths = [Path(x) for x in a.paths] or sorted((USER_RECIPES if a.user else RECIPES).glob("*.json"))
     if not paths:
-        print("keygal: no recipes to lint")
+        print("keyrack: no recipes to lint")
         return 0
     bad = 0
     for f, (errs, warns) in lint_files(paths).items():
@@ -2064,7 +2074,7 @@ def cmd_lint(a) -> int:
 
 # ---------- stores: CLI commands (get output, stores, doctor, sync, where, list, import) ----------
 def emit(res: dict, as_json: bool) -> int:
-    """Print a keygal.result/1. JSON to stdout with --json; otherwise one stdout line + stderr detail.
+    """Print a keyrack.result/1. JSON to stdout with --json; otherwise one stdout line + stderr detail.
     Never contains a key value (results only carry ids, hints, store names and descriptions)."""
     if as_json:
         print(json.dumps(res, indent=2))
@@ -2072,28 +2082,28 @@ def emit(res: dict, as_json: bool) -> int:
     act = {"minted": "created new key", "reused": "reused existing key", "adopted": "adopted existing key",
            "revoked": "revoked", "synced": "synced"}.get(res.get("action"), res.get("action"))
     if res.get("key_id"):
-        print(f"keygal: {act} {res.get('hint') or ''} (id {res['key_id']})" + (f" -> {res['var']}" if res.get("var") else ""))
+        print(f"keyrack: {act} {res.get('hint') or ''} (id {res['key_id']})" + (f" -> {res['var']}" if res.get("var") else ""))
     if res.get("key_id") and (res.get("perms") is not None or res.get("scope") is not None):
-        print(f"keygal:   perms: {kgperms.describe(res)}")
+        print(f"keyrack:   perms: {kgperms.describe(res)}")
     for d in res.get("delivered") or []:
-        print(f"keygal:   ✓ {d.get('to') or d.get('store')}" + (f" ({d['result']})" if d.get("result") else ""))
+        print(f"keyrack:   ✓ {d.get('to') or d.get('store')}" + (f" ({d['result']})" if d.get("result") else ""))
     for n in res.get("notes") or []:
-        print(f"keygal: {n}")
+        print(f"keyrack: {n}")
     for x in res.get("pending") or []:
-        print(f"keygal:   ✗ {x['store']}: {x.get('message') or x.get('error')}" + (f"  -> {x['fix']}" if x.get("fix") else ""),
+        print(f"keyrack:   ✗ {x['store']}: {x.get('message') or x.get('error')}" + (f"  -> {x['fix']}" if x.get("fix") else ""),
               file=sys.stderr)
     if res.get("error"):
-        print(f"keygal: failed: {res['error']}", file=sys.stderr)
+        print(f"keyrack: failed: {res['error']}", file=sys.stderr)
     if res.get("candidates"):
-        print(f"keygal: {len(res['candidates'])} candidate key(s) (id, label, account, perms):", file=sys.stderr)
+        print(f"keyrack: {len(res['candidates'])} candidate key(s) (id, label, account, perms):", file=sys.stderr)
         for c in res["candidates"]:
-            print(f"keygal:   {kglabels.describe(c)}", file=sys.stderr)
+            print(f"keyrack:   {kglabels.describe(c)}", file=sys.stderr)
     h = res.get("human")
     if h:
-        print(f"keygal: needs a human: {h['action']}" + (f"\nkeygal: then: {h['then']}" if h.get("then") else ""), file=sys.stderr)
-        print("keygal: (agents: don't ask the user to paste a key; tell them the step above)", file=sys.stderr)
+        print(f"keyrack: needs a human: {h['action']}" + (f"\nkeyrack: then: {h['then']}" if h.get("then") else ""), file=sys.stderr)
+        print("keyrack: (agents: don't ask the user to paste a key; tell them the step above)", file=sys.stderr)
     if res["status"] == "partial":
-        print("keygal: some destinations are pending; `keygal sync` retries them", file=sys.stderr)
+        print("keyrack: some destinations are pending; `keyrack sync` retries them", file=sys.stderr)
     return res["exit"]
 
 
@@ -2109,7 +2119,7 @@ def forwarded_env(cfg) -> dict:
 
 def request_get(cfg, site, *, env, var=None, new=False, to=None, cwd=None, reuse_only=False, quiet=False,
                 perms=None, scope=None, label=None, key_id=None) -> dict:
-    """One `get` through the helper -> keygal.result/1 (never raises for helper/extension trouble).
+    """One `get` through the helper -> keyrack.result/1 (never raises for helper/extension trouble).
     perms/scope: reuse only a key recorded with them; a new key is recorded with them.
     label: the live key with this name (none -> a new key gets it). key_id: exactly that key; never mints."""
     if kgcf.routes_to_api(site, label=label):   # Cloudflare: real perms through Cloudflare's API, in this process
@@ -2123,19 +2133,19 @@ def request_get(cfg, site, *, env, var=None, new=False, to=None, cwd=None, reuse
         code, r = call("POST", "/request", body, raise_down=True)
     except HelperDown:
         return storeflow.result("needs_human", site=site, human=storeflow.human(
-            "Start the KeyGal helper in a terminal: keygal serve (and keep Chrome open with the extension)",
-            f"keygal get {site}"))
+            "Start the Keyrack helper in a terminal: keyrack serve (and keep Chrome open with the extension)",
+            f"keyrack get {site}"))
     r = r or {}
     if code == 200 and r.get("result"):
         res = r["result"]
         if res.get("action") == "manual" and (r.get("recipeMeta") or {}).get("source") in ("feed", "bundled", "dev"):
             res["report"] = report_url(site, r["recipeMeta"], r.get("errorInfo"))
             if not quiet:
-                print(f"keygal: if the site changed, report it (no personal data is included):\n  {res['report']}", file=sys.stderr)
+                print(f"keyrack: if the site changed, report it (no personal data is included):\n  {res['report']}", file=sys.stderr)
         return res
     res = storeflow.result("error", site=site, error=str(r.get("error", code)))
     if code in (409, 504):
-        res = storeflow.result("needs_human", site=site, human=storeflow.human(str(r.get("error", code)), f"keygal get {site}"))
+        res = storeflow.result("needs_human", site=site, human=storeflow.human(str(r.get("error", code)), f"keyrack get {site}"))
     if code == 409 and r.get("profiles"):   # several Chrome profiles fit: say which (emails and site logins, no secrets)
         res["profiles"] = r["profiles"]
     res["hints"] = r.get("hints") or []
@@ -2143,9 +2153,9 @@ def request_get(cfg, site, *, env, var=None, new=False, to=None, cwd=None, reuse
         res["report"] = report_url(site, r["recipeMeta"], r.get("errorInfo"))
     if not quiet:
         for h in res["hints"]:
-            print(f"keygal: {h}", file=sys.stderr)
+            print(f"keyrack: {h}", file=sys.stderr)
         if res.get("report"):
-            print(f"keygal: if the site changed, report it (no personal data is included):\n  {res['report']}", file=sys.stderr)
+            print(f"keyrack: if the site changed, report it (no personal data is included):\n  {res['report']}", file=sys.stderr)
     return res
 
 
@@ -2164,7 +2174,7 @@ def pick_args(a):
     if label is not None and not kglabels.shape_ok(label):
         raise ValueError(f"invalid label {label!r}: letters, digits, . _ - (max 128 chars)")
     if kid is not None and not kglabels.ID_REF_RE.fullmatch(kid):
-        raise ValueError(f"invalid key id {kid!r}: 4-12 hex characters (keygal list)")
+        raise ValueError(f"invalid key id {kid!r}: 4-12 hex characters (keyrack list)")
     return label, kid
 
 
@@ -2182,11 +2192,11 @@ def cmd_get(a) -> int:
         perms, scope = perms_args(a)
         label, kid = pick_args(a)
     except storeconfig.ConfigError as x:
-        return emit(storeflow.result("error", site=a.site, error=f"~/.keygal/config.json: {x}"), a.json)
+        return emit(storeflow.result("error", site=a.site, error=f"~/.keyrack/config.json: {x}"), a.json)
     except (kgperms.PermsError, ValueError) as x:
         return emit(storeflow.result("error", site=a.site, error=str(x)), a.json)
     if not a.json:
-        print(f"keygal: getting a {a.site} key (checks the ledger first, then the browser; log in if Chrome asks)…", file=sys.stderr)
+        print(f"keyrack: getting a {a.site} key (checks the ledger first, then the browser; log in if Chrome asks)…", file=sys.stderr)
     return emit(request_get(cfg, a.site, env=a.env, var=a.var, new=a.new, to=a.to, quiet=a.json, perms=perms,
                             scope=scope, label=label, key_id=kid), a.json)
 
@@ -2197,7 +2207,7 @@ def dry_profiles(site, need_engine=None) -> dict:
     try:
         _, live = call("GET", "/profiles", timeout=3, raise_down=True)
     except HelperDown:
-        return {"helper": "not running", "ok": False, "human": "Start the KeyGal helper: keygal serve"}
+        return {"helper": "not running", "ok": False, "human": "Start the Keyrack helper: keyrack serve"}
     live = live or []
     names = [x["profile"] for x in live]
     target, err = pick_profile(PROFILE, site, live=names, account=ACCOUNT)
@@ -2205,11 +2215,11 @@ def dry_profiles(site, need_engine=None) -> dict:
     if err:
         out["error"] = err
     elif not names:
-        out["human"] = "Open Chrome with the KeyGal extension loaded"
+        out["human"] = "Open Chrome with the Keyrack extension loaded"
     eng = next((x.get("engine") for x in live if x["profile"] == target), None) if target else \
         (live[0].get("engine") if len(live) == 1 else None)
     if need_engine and isinstance(eng, int) and eng < need_engine:
-        out.update(ok=False, error=f"the extension runs engine {eng}; this recipe needs {need_engine}: update KeyGal")
+        out.update(ok=False, error=f"the extension runs engine {eng}; this recipe needs {need_engine}: update Keyrack")
     out["engine"] = eng
     return out
 
@@ -2235,21 +2245,21 @@ def dry_exit(report) -> int:
 
 
 def cmd_dry_get(a) -> int:
-    """What `keygal get` would do: recipe, profile routing, delivery plan and store readiness, ledger
+    """What `keyrack get` would do: recipe, profile routing, delivery plan and store readiness, ledger
     reuse candidates (no values read). No job is queued and nothing is minted."""
     try:
         perms, scope = perms_args(a)
         label, kid = pick_args(a)
     except (kgperms.PermsError, ValueError) as x:
-        return dry_exit({"schema": "keygal.dryrun/1", "cmd": "get", "site": a.site, "status": "error", "problems": [str(x)]})
+        return dry_exit({"schema": "keyrack.dryrun/1", "cmd": "get", "site": a.site, "status": "error", "problems": [str(x)]})
     return dry_exit(dry_get_report(a.site, var=a.var, env=a.env, to=a.to, new=a.new, perms=perms, scope=scope,
                                    label=label, key_id=kid))
 
 
 def dry_get_report(site, *, var=None, env=".env", to=None, new=False, contact=True, perms=None, scope=None,
                    label=None, key_id=None) -> dict:
-    """The keygal.dryrun/1 report for one `get`. contact=False skips asking the helper for profiles."""
-    rep_ = {"schema": "keygal.dryrun/1", "cmd": "get", "site": site, "status": "ok", "problems": []}
+    """The keyrack.dryrun/1 report for one `get`. contact=False skips asking the helper for profiles."""
+    rep_ = {"schema": "keyrack.dryrun/1", "cmd": "get", "site": site, "status": "ok", "problems": []}
     if perms or scope:
         rep_["want"] = {"perms": list(perms or []), "scope": dict(scope or {})}
     if label is not None or key_id is not None:
@@ -2332,8 +2342,8 @@ def dry_get_report(site, *, var=None, env=".env", to=None, new=False, contact=Tr
 
 
 def cmd_dry_revoke(a) -> int:
-    """What `keygal revoke` would check and delete. Nothing is clicked or deleted."""
-    rep_ = {"schema": "keygal.dryrun/1", "cmd": "revoke", "id": a.id, "status": "ok", "problems": []}
+    """What `keyrack revoke` would check and delete. Nothing is clicked or deleted."""
+    rep_ = {"schema": "keyrack.dryrun/1", "cmd": "revoke", "id": a.id, "status": "ok", "problems": []}
     e = next((x for x in load_ledger() if x["id"].startswith(a.id)), None)
     if not e:
         rep_["status"] = "error"
@@ -2353,7 +2363,7 @@ def cmd_dry_revoke(a) -> int:
     bad = [k for k, v in checks.items() if not v]
     if bad:
         rep_["status"] = "error"
-        rep_["problems"] += [f"fails: {k}" + (" (run keygal match)" if "row" in k else "") for k in bad]
+        rep_["problems"] += [f"fails: {k}" + (" (run keyrack match)" if "row" in k else "") for k in bad]
         return dry_exit(rep_)
     rep_["profiles"] = dry_profiles(e["site"], revoke_job_args(e, recipe)[1] or rep_["recipe"].get("minEngine"))
     if not rep_["profiles"]["ok"]:
@@ -2363,11 +2373,11 @@ def cmd_dry_revoke(a) -> int:
 
 
 def cmd_dry_test(a) -> int:
-    """What `keygal recipe test` would replay (up to, not including, the mint click)."""
+    """What `keyrack recipe test` would replay (up to, not including, the mint click)."""
     sites = [x["site"] for x in list_recipes()] if a.all else [a.site]
     if not sites or sites == [None]:
-        sys.exit("keygal: give a site or --all")
-    out = {"schema": "keygal.dryrun/1", "cmd": "recipe test", "status": "ok", "sites": []}
+        sys.exit("keyrack: give a site or --all")
+    out = {"schema": "keyrack.dryrun/1", "cmd": "recipe test", "status": "ok", "sites": []}
     for site in sites:
         rec = dry_recipe(site)
         recipe = resolve_recipe(site)[0] if rec["found"] else None
@@ -2398,7 +2408,7 @@ def _probe(env):
 
 
 def init_plan(root, cfg) -> dict:
-    """Scan the repo and build the keygal.init/1 plan (nothing written)."""
+    """Scan the repo and build the keyrack.init/1 plan (nothing written)."""
     recipes = {}
     for x in list_recipes():
         r = resolve_recipe(x["site"])[0]
@@ -2409,7 +2419,7 @@ def init_plan(root, cfg) -> dict:
 
 
 def project_run(root, proj_cfg, cfg, names) -> dict:
-    """The command that starts the app with the keys KeyGal placed (same logic as init)."""
+    """The command that starts the app with the keys Keyrack placed (same logic as init)."""
     root = Path(root)
     tpl = next((n for n in (".env.tpl", ".env.template") if (root / n).is_file()), None)
     if tpl and not kgproject.env_file_names(kgproject._read(root / tpl) or "")[1]:
@@ -2421,16 +2431,16 @@ def project_run(root, proj_cfg, cfg, names) -> dict:
 
 def _init_text(plan, w):
     p = print
-    p(f"keygal init: {plan['root']}")
+    p(f"keyrack init: {plan['root']}")
     if plan["scan"]["truncated"]:
         p(f"  (stopped after {plan['scan']['files']} files; big repos may need a second look)")
     needed = plan["needed"]
-    p(f"\nKeys this repo needs ({len(needed)}):" if needed else "\nNo keys KeyGal knows how to get were found.")
+    p(f"\nKeys this repo needs ({len(needed)}):" if needed else "\nNo keys Keyrack knows how to get were found.")
     for n in needed:
         extra = " [GitHub Actions]" if n["workflow"] else ""
         p(f"  {n['var']:28} -> {n['site']:12} from {', '.join(n['sources'][:3])}{extra}")
     if plan["unknown"]:
-        p("\nNo recipe yet (not written; `keygal recipe list` shows what KeyGal can get):")
+        p("\nNo recipe yet (not written; `keyrack recipe list` shows what Keyrack can get):")
         for u in plan["unknown"]:
             p(f"  {u['var']:28}    from {', '.join(u['sources'][:3])}")
     p(f"\nVault: {plan['vault']['store']} ({plan['vault']['why']})")
@@ -2439,7 +2449,7 @@ def _init_text(plan, w):
     for d in plan["detected"]:
         if d["state"] == "use":
             if not d.get("ready", True):
-                p(f"  {d['store']} isn't ready yet: {d.get('next')}  (keygal up will stop until it is)")
+                p(f"  {d['store']} isn't ready yet: {d.get('next')}  (keyrack up will stop until it is)")
         elif d["state"] == "suggested":
             p(f"Suggested: {d['store']} ({d['why']}): {d['next']}")
         else:
@@ -2447,52 +2457,54 @@ def _init_text(plan, w):
     p(f"\nRun your app: {plan['run']['command']}\n  ({plan['run']['how']})")
     for n in plan["notes"]:
         p(f"  {n}")
-    p("KeyGal only places the keys; your vault, framework or CI hands them to the app.")
+    p("Keyrack only places the keys; your vault, framework or CI hands them to the app.")
     gi = w["gitignore"]
     if gi == "missing":
         p(f"\n.gitignore: will add {w['env_file']} (the env store writes keys there)")
     elif gi == "tracked":
-        p(f"\nwarning: {w['env_file']} is tracked by git; KeyGal will refuse to write keys into it "
+        p(f"\nwarning: {w['env_file']} is tracked by git; Keyrack will refuse to write keys into it "
           f"(git rm --cached {w['env_file']})")
     for path, old, new in w["kept"]:
         p(f"kept your {path} = {json.dumps(old)} (init would pick {json.dumps(new)})")
     if not w["changes"] and gi != "missing":
-        p("\n.keygal.json is up to date.")
+        p("\n.keyrack.json is up to date.")
     elif w["exists"]:
-        p("\nChanges to .keygal.json (additive only):\n" + (w["diff"] or "  (none)"))
+        p("\nChanges to .keyrack.json (additive only):\n" + (w["diff"] or "  (none)"))
     else:
-        p("\n.keygal.json (new):\n" + kgproject.dumps(w["config"]).rstrip())
+        p("\n.keyrack.json (new):\n" + kgproject.dumps(w["config"]).rstrip())
 
 
 def cmd_init(a) -> int:
-    """Scan a repo, show what it needs and where keys would go, write .keygal.json on confirmation."""
+    """Scan a repo, show what it needs and where keys would go, write .keyrack.json on confirmation."""
     import subprocess
     start = Path(a.path).expanduser() if a.path else Path.cwd()
     if not start.is_dir():
-        print(f"keygal: {start} is not a folder", file=sys.stderr)
+        print(f"keyrack: {start} is not a folder", file=sys.stderr)
         return 1
     root = storeconfig.project_root(start) if not a.path else start.resolve()
     try:
         cfg = config()
     except storeconfig.ConfigError as x:
-        print(f"keygal: ~/.keygal/config.json: {x}", file=sys.stderr)
+        print(f"keyrack: ~/.keyrack/config.json: {x}", file=sys.stderr)
         return 1
     plan = init_plan(root, cfg)
-    f = root / ".keygal.json"
+    f = root / kgcompat.PROJECT_FILE
+    src = kgcompat.project_file(root)   # an old .keygal.json is read, and written back as .keyrack.json
+    moving = src != f
     old = None
-    if f.exists():
+    if src.exists():
         try:
-            old = json.loads(f.read_text())
+            old = json.loads(src.read_text())
         except ValueError:
-            print("keygal: .keygal.json is not valid JSON; fix or remove it first", file=sys.stderr)
+            print("keyrack: .keyrack.json is not valid JSON; fix or remove it first", file=sys.stderr)
             return 1
         if not isinstance(old, dict):
-            print("keygal: .keygal.json must be a JSON object; fix or remove it first", file=sys.stderr)
+            print("keyrack: .keyrack.json must be a JSON object; fix or remove it first", file=sys.stderr)
             return 1
         try:   # old key names ("sinks", "sink_options") are read as the new ones and written back renamed
-            old = storeconfig.normalize(old, ".keygal.json")
+            old = storeconfig.normalize(old, ".keyrack.json")
         except storeconfig.ConfigError as x:
-            print(f"keygal: {x}", file=sys.stderr)
+            print(f"keyrack: {x}", file=sys.stderr)
             return 1
     new, kept = kgproject.merge_additive(old, plan["config"]) if old is not None else (plan["config"], [])
     try:   # the same rules `get` applies: shape, then every site's delivery plan
@@ -2501,10 +2513,10 @@ def cmd_init(a) -> int:
         for site in (new.get("sites") or {}):
             names |= set(storeconfig.plan(cfg, site, project=new).names())
     except (storeconfig.ConfigError, InvalidIdent) as x:
-        print(f"keygal: the resulting .keygal.json wouldn't be valid: {x}", file=sys.stderr)
+        print(f"keyrack: the resulting .keyrack.json wouldn't be valid: {x}", file=sys.stderr)
         return 1
     env_file = new.get("env_file") or ".env"
-    w = {"path": str(f), "exists": old is not None, "config": new, "changes": new != old, "kept": kept,
+    w = {"path": str(f), "exists": old is not None, "config": new, "changes": new != old or moving, "kept": kept,
          "diff": kgproject.diff(kgproject.dumps(old), kgproject.dumps(new)) if old is not None else None,
          "env_file": env_file, "gitignore": kgproject.gitignore_state(root, env_file) if "env" in names else "n/a",
          "written": False}
@@ -2517,7 +2529,7 @@ def cmd_init(a) -> int:
             go = True
         elif not a.json and sys.stdin.isatty():
             try:
-                go = input("\nWrite .keygal.json" + (f" and add {env_file} to .gitignore" if w["gitignore"] == "missing" else "")
+                go = input("\nWrite .keyrack.json" + (f" and add {env_file} to .gitignore" if w["gitignore"] == "missing" else "")
                            + "? [y/N] ").strip().lower() in ("y", "yes")
             except EOFError:
                 go = False
@@ -2525,11 +2537,11 @@ def cmd_init(a) -> int:
         else:
             go, code = False, 2
             if not a.json:
-                print("\nkeygal: not written (no terminal to confirm); re-run with --yes to write additive changes",
+                print("\nkeyrack: not written (no terminal to confirm); re-run with --yes to write additive changes",
                       file=sys.stderr)
         if go:
             if w["changes"]:
-                tmp = f.with_name(".keygal.json.tmp")
+                tmp = f.with_name(".keyrack.json.tmp")
                 tmp.write_text(kgproject.dumps(new))
                 os.replace(tmp, f)
             note = None
@@ -2544,13 +2556,18 @@ def cmd_init(a) -> int:
                 for site in back.get("sites") or {}:
                     storeconfig.plan(cfg, site, project=back)
             except (storeconfig.ConfigError, InvalidIdent) as x:
-                print(f"keygal: wrote .keygal.json but it doesn't load: {x}", file=sys.stderr)
+                print(f"keyrack: wrote .keyrack.json but it doesn't load: {x}", file=sys.stderr)
                 return 1
             w["written"] = True
+            if moving:
+                w["replaces"] = src.name
             if not a.json:
-                print(f"keygal: wrote {f}" + (f"; {note}" if note else "") + "\nkeygal: next: keygal up")
+                print(f"keyrack: wrote {f}" + (f"; {note}" if note else "") + "\nkeyrack: next: keyrack up")
+                if moving:
+                    print(f"keyrack: {src.name} is no longer read now that {f.name} exists; delete it "
+                          f"(git rm {src.name}) when you're ready")
         elif not a.json and code == 1:
-            print("keygal: nothing written")
+            print("keyrack: nothing written")
     plan["write"] = {k: v for k, v in w.items() if k != "config"}
     plan["write"]["kept"] = [{"path": p_, "yours": o, "init": n} for p_, o, n in kept]
     plan["config"] = new
@@ -2566,7 +2583,7 @@ def _up_label(res):
 
 
 def cmd_up(a) -> int:
-    """Every site in .keygal.json: reuse first, one readiness gate, then mint what's missing."""
+    """Every site in .keyrack.json: reuse first, one readiness gate, then mint what's missing."""
     root = storeconfig.project_root(Path.cwd())
 
     def fail(msg, status="error"):
@@ -2575,10 +2592,10 @@ def cmd_up(a) -> int:
         if a.json:
             print(json.dumps([res], indent=2))
         else:
-            print(f"keygal: {msg}", file=sys.stderr)
+            print(f"keyrack: {msg}", file=sys.stderr)
         return res["exit"]
-    if not (root / ".keygal.json").exists():
-        return fail(f"no .keygal.json in {root}: run `keygal init` first")
+    if not kgcompat.project_file(root).exists():
+        return fail(f"no .keyrack.json in {root}: run `keyrack init` first")
     try:
         cfg = config()
         proj_cfg = storeconfig.load_project(root)
@@ -2587,7 +2604,7 @@ def cmd_up(a) -> int:
         return fail(str(x))
     sites = list(proj_cfg.get("sites") or {})
     if not sites:
-        return fail(".keygal.json lists no sites: run `keygal init`")
+        return fail(".keyrack.json lists no sites: run `keyrack init`")
     env_path = root / (proj_cfg.get("env_file") or ".env")
     proj = storeflow.Project.at(fl.cfg, env_file=env_path)
     rows, targets, errors, want = [], {}, {}, {}
@@ -2613,11 +2630,11 @@ def cmd_up(a) -> int:
     if a.dry_run:   # the get dry-run for each site; nothing is contacted (not even the helper)
         reps = []
         for site, var in rows:
-            reps.append(errors.get(site) and {"schema": "keygal.dryrun/1", "cmd": "get", "site": site,
+            reps.append(errors.get(site) and {"schema": "keyrack.dryrun/1", "cmd": "get", "site": site,
                                               "status": "error", "problems": [errors[site]["error"]]}
                         or dry_get_report(site, var=var, env=str(env_path), new=a.new, contact=False, **want[site]))
         bad = fl.not_ready(list(targets.values()))
-        rep_ = {"schema": "keygal.dryrun/1", "cmd": "up", "root": str(root), "status": "ok", "problems": [],
+        rep_ = {"schema": "keyrack.dryrun/1", "cmd": "up", "root": str(root), "status": "ok", "problems": [],
                 "sites": reps, "readiness": [{"store": n, "detail": d, "next": f_} for n, d, f_ in bad],
                 "run": run}
         if any(r["status"] == "error" for r in reps):
@@ -2627,7 +2644,7 @@ def cmd_up(a) -> int:
             rep_["problems"] += [f"{n}: {f_ or d}" for n, d, f_ in bad]
         return dry_exit(rep_)
     if not a.json:
-        print(f"keygal up: {len(sites)} site(s) from {root / '.keygal.json'}", file=sys.stderr)
+        print(f"keyrack up: {len(sites)} site(s) from {root / '.keyrack.json'}", file=sys.stderr)
     results = dict(errors)
     try:
         call("GET", "/health", timeout=3, raise_down=True)
@@ -2635,8 +2652,8 @@ def cmd_up(a) -> int:
     except HelperDown:
         down = True
     if down:
-        h = storeflow.human("Start the KeyGal helper in a terminal: keygal serve (and keep Chrome open with the extension)",
-                           "keygal up")
+        h = storeflow.human("Start the Keyrack helper in a terminal: keyrack serve (and keep Chrome open with the extension)",
+                           "keyrack up")
         for site, var in rows:
             results.setdefault(site, storeflow.result("needs_human", site=site, var=var, human=h))
     need = []
@@ -2658,18 +2675,18 @@ def cmd_up(a) -> int:
             msg = "; ".join(f"{n}: {f_ or d}" for n, d, f_ in bad)
             for site, var in need:
                 results[site] = storeflow.result("needs_human", site=site, var=var, human=storeflow.human(
-                    f"not ready, so nothing was minted: {msg}", "keygal up"))
+                    f"not ready, so nothing was minted: {msg}", "keyrack up"))
             need = []
     for site, var in need:   # phase 3: mint what's missing, one site at a time
         if not a.json:
-            print(f"keygal: {site}: no reusable key; creating one in the browser (log in if Chrome asks)…", file=sys.stderr)
+            print(f"keyrack: {site}: no reusable key; creating one in the browser (log in if Chrome asks)…", file=sys.stderr)
         results[site] = request_get(cfg, site, env=env_path, var=var, cwd=str(root), new=a.new, quiet=True, **want[site])
     out = [results[s] for s, _ in rows]
     st = {r["status"] for r in out}
     code = 1 if "error" in st else 2 if "needs_human" in st else 3 if "partial" in st else 0
     if a.json:
         print(json.dumps(out, indent=2))
-        print(f"keygal: run your app: {run['command']}", file=sys.stderr)
+        print(f"keyrack: run your app: {run['command']}", file=sys.stderr)
         return code
     for r in out:
         lab = _up_label(r)
@@ -2687,22 +2704,22 @@ def cmd_up(a) -> int:
     counts = {}
     for r in out:
         counts[_up_label(r)] = counts.get(_up_label(r), 0) + 1
-    print("keygal up: " + ", ".join(f"{v} {k}" for k, v in counts.items()))
+    print("keyrack up: " + ", ".join(f"{v} {k}" for k, v in counts.items()))
     if "partial" in counts:
-        print("keygal: `keygal sync` retries the pending destinations")
+        print("keyrack: `keyrack sync` retries the pending destinations")
     print(f"Run your app: {run['command']}\n  ({run['how']})")
     return code
 
 
-SKILL_MD = Path(__file__).resolve().parent / "skills" / "keygal" / "SKILL.md"
+SKILL_MD = Path(__file__).resolve().parent / "skills" / "keyrack" / "SKILL.md"
 
 
 def cmd_skill_md(a) -> int:
-    """Print the agent skill (skills/keygal/SKILL.md): how agents call KeyGal without seeing keys."""
+    """Print the agent skill (skills/keyrack/SKILL.md): how agents call Keyrack without seeing keys."""
     try:
         sys.stdout.write(SKILL_MD.read_text())
     except OSError:
-        print("keygal: skills/keygal/SKILL.md is missing from this install", file=sys.stderr)
+        print("keyrack: skills/keyrack/SKILL.md is missing from this install", file=sys.stderr)
         return 1
     return 0
 
@@ -2731,7 +2748,7 @@ def cmd_stores(a) -> int:
     try:
         cfg = config()
     except storeconfig.ConfigError as x:
-        print(f"keygal: ~/.keygal/config.json: {x}", file=sys.stderr)
+        print(f"keyrack: ~/.keyrack/config.json: {x}", file=sys.stderr)
         return 1
     default = cfg.data.get("default") or cfg.builtin_default()
     rows = []
@@ -2745,7 +2762,7 @@ def cmd_stores(a) -> int:
                      "default": cls.name in default, "recovery": cls.name == cfg.recovery(),
                      "consumes": cls.consumes})
     if a.json:
-        print(json.dumps({"schema": "keygal.stores/1", "recovery": cfg.recovery(), "default": default, "stores": rows}, indent=2))
+        print(json.dumps({"schema": "keyrack.stores/1", "recovery": cfg.recovery(), "default": default, "stores": rows}, indent=2))
         return 0
     print(f"{'STORE':12} {'INSTALLED':9} {'READY':5} {'MODE':11} NEXT")
     for r in rows:
@@ -2762,22 +2779,22 @@ def cmd_doctor(a) -> int:
     try:
         code, _ = call("GET", "/health", timeout=3, raise_down=True)
         lines.append(("ok", f"helper running on {HOST}:{PORT}", None) if code == 200 else
-                     ("fail", f"helper answered {code}", "restart it: keygal serve"))
+                     ("fail", f"helper answered {code}", "restart it: keyrack serve"))
         try:
             _, live = call("GET", "/profiles", timeout=3, raise_down=True)
         except HelperDown:
             live = []
         lines.append(("ok", f"extension connected ({len(live)} Chrome profile(s))", None) if live else
-                     ("warn", "no KeyGal extension connected", "open Chrome with the KeyGal extension loaded"))
+                     ("warn", "no Keyrack extension connected", "open Chrome with the Keyrack extension loaded"))
     except HelperDown:
-        lines.append(("fail", "helper isn't running", "keygal serve"))
+        lines.append(("fail", "helper isn't running", "keyrack serve"))
     try:
         cfg = config()
         mode = oct(cfg.path.stat().st_mode & 0o777) if cfg.path.exists() else None
         lines.append(("ok" if mode in (None, "0o600") else "warn", f"config ok ({'defaults' if not cfg.path.exists() else cfg.path.name}"
-                      + (f", mode {mode}" if mode else "") + ")", None if mode in (None, "0o600") else "chmod 600 ~/.keygal/config.json"))
+                      + (f", mode {mode}" if mode else "") + ")", None if mode in (None, "0o600") else "chmod 600 ~/.keyrack/config.json"))
     except storeconfig.ConfigError as x:
-        lines.append(("fail", f"config: {x}", "fix ~/.keygal/config.json"))
+        lines.append(("fail", f"config: {x}", "fix ~/.keyrack/config.json"))
         cfg = None
     if cfg:
         rec = cfg.recovery()
@@ -2788,19 +2805,19 @@ def cmd_doctor(a) -> int:
             lines.append(("ok" if st.ready else ("fail" if cls.name == rec else "warn"),
                           f"store {cls.name}{role}: {st.detail}", None if st.ready else st.fix))
         if not rec:
-            lines.append(("fail", "no recovery store on this platform: KeyGal won't mint", 'set "recovery" in ~/.keygal/config.json'))
+            lines.append(("fail", "no recovery store on this platform: Keyrack won't mint", 'set "recovery" in ~/.keyrack/config.json'))
     entries = load_ledger()
     pend = sum(len(e.get("pending") or []) for e in entries)
     rows = [e for e in entries if e.get("status") == "pending"]
     lines.append(("ok" if not pend else "warn", f"ledger: {len(entries)} entries, {pend} pending deliveries/deletions",
-                  "keygal sync" if pend else None))
+                  "keyrack sync" if pend else None))
     if rows:
-        lines.append(("warn", f"{len(rows)} interrupted mint(s): a key may exist on the site that KeyGal never stored",
-                      "check the site's keys page (keygal sync shows which)"))
+        lines.append(("warn", f"{len(rows)} interrupted mint(s): a key may exist on the site that Keyrack never stored",
+                      "check the site's keys page (keyrack sync shows which)"))
     if a.json:
-        print(json.dumps({"schema": "keygal.doctor/1", "checks": [{"level": l, "text": t, "next": n} for l, t, n in lines]}, indent=2))
+        print(json.dumps({"schema": "keyrack.doctor/1", "checks": [{"level": l, "text": t, "next": n} for l, t, n in lines]}, indent=2))
     else:
-        print("KeyGal doctor")
+        print("Keyrack doctor")
         for l, t, n in lines:
             print(f"  {l:5} {t}" + (f"  -> {n}" if n else ""))
     return 1 if any(l == "fail" for l, _, _ in lines) else 0
@@ -2811,10 +2828,10 @@ def cmd_sync(a) -> int:
         cfg = config()
         fl = flow(forwarded_env(cfg))
     except storeconfig.ConfigError as x:
-        return emit(storeflow.result("error", error=f"~/.keygal/config.json: {x}"), a.json)
+        return emit(storeflow.result("error", error=f"~/.keyrack/config.json: {x}"), a.json)
     res = fl.sync(storeflow.Project.at(fl.cfg, start=os.getcwd()), only=a.id)
     if not a.json and not res["delivered"] and not res["pending"] and not res["notes"]:
-        print("keygal: nothing pending")
+        print("keyrack: nothing pending")
         return 0
     return emit(res, a.json)
 
@@ -2847,13 +2864,13 @@ def where_scan_opts(a, cfg):
 
 
 def cmd_where(a) -> int:
-    """`keygal where <id|label>` / `keygal where --repo [path]` (kgstores/where.py). Values never printed."""
+    """`keyrack where <id|label>` / `keyrack where --repo [path]` (kgstores/where.py). Values never printed."""
     as_json = getattr(a, "json", False)
     try:
         cfg = config()
         fl = flow(forwarded_env(cfg))
     except storeconfig.ConfigError as x:
-        print(f"keygal: ~/.keygal/config.json: {x}", file=sys.stderr)
+        print(f"keyrack: ~/.keyrack/config.json: {x}", file=sys.stderr)
         return 1
     entries = fl.ledger.load()
     do_scan = getattr(a, "scan", True) is not False
@@ -2862,18 +2879,18 @@ def cmd_where(a) -> int:
     repo_arg = getattr(a, "repo", None)
     if getattr(a, "backfill", False) and not target and not repo_arg:
         r = kgwhere.backfill(fl)
-        print(json.dumps({"schema": "keygal.backfill/1", **r}, indent=2) if as_json else
-              f"keygal: fingerprints added: {r['done']}, not recoverable: {r['failed']}, skipped (revoked): {r['skipped']}"
+        print(json.dumps({"schema": "keyrack.backfill/1", **r}, indent=2) if as_json else
+              f"keyrack: fingerprints added: {r['done']}, not recoverable: {r['failed']}, skipped (revoked): {r['skipped']}"
               + (f" ({r['error']})" if r.get("error") else ""))
         return 1 if r.get("error") else 0
     if not target and not repo_arg:
-        print("keygal: give a key id or label, or --repo [path]", file=sys.stderr)
+        print("keyrack: give a key id or label, or --repo [path]", file=sys.stderr)
         return 1
     recipes = ledger_recipes(entries)
     if not target:
         root = Path(repo_arg).resolve() if repo_arg != "." else (repo_root() or Path.cwd())
         if not root.is_dir():
-            print(f"keygal: {repo_arg} isn't a folder", file=sys.stderr)
+            print(f"keyrack: {repo_arg} isn't a folder", file=sys.stderr)
             return 1
         kgwhere.backfill(fl, [e for e in entries if e.get("status") in kgwhere.LIVE])
         r = kgwhere.where_repo(fl, root, recipes=recipes, scan=do_scan, **so)
@@ -2888,7 +2905,7 @@ def cmd_where(a) -> int:
             print(json.dumps({"schema": kgwhere.SCHEMA, "status": "ambiguous" if hits else "not_found", "error": prob,
                               "candidates": [kglabels.candidate(x) for x in hits]}, indent=2))
         else:
-            print(f"keygal: {prob}", file=sys.stderr)
+            print(f"keyrack: {prob}", file=sys.stderr)
             for c in hits:
                 print(f"  {kglabels.describe(kglabels.candidate(c))}", file=sys.stderr)
         return 2 if hits else 1
@@ -2901,7 +2918,7 @@ def cmd_where(a) -> int:
     if do_scan:   # the current repo's files and history + the fixed home places
         r["scan"] = kgwhere.local_scan(fl, [e], repo=repo or repo_root(), **so)
     r["pointers"] = [{"store": p["store"], "where": p.get("where"), "at": p.get("at")} for p in r["places"]
-                     if p.get("source") == "ledger"]   # keygal.where/1 shape, kept for older agents
+                     if p.get("source") == "ledger"]   # keyrack.where/1 shape, kept for older agents
     r.update(perms_fields(e))
     if as_json:
         print(json.dumps(r, indent=2))
@@ -2971,7 +2988,7 @@ def rotation_revoke(fl, cfg):
                 flipped = True
                 code, r = call("POST", "/request", body, raise_down=True)
         except HelperDown:
-            code, r = 0, {"error": "the helper isn't running (keygal serve)"}
+            code, r = 0, {"error": "the helper isn't running (keyrack serve)"}
         if code == 200 and ((r or {}).get("data") or {}).get("revoked"):
             return (r or {}).get("result") or storeflow.result("ok", action="revoked", site=e.get("site"), entry=e)
         if flipped:
@@ -3004,41 +3021,41 @@ def emit_rotate(res, as_json) -> int:
         return res["exit"]
     if res.get("action") == "finish":
         if not res["keys"]:
-            print("keygal: no keys are retiring")
+            print("keyrack: no keys are retiring")
         for k in res["keys"]:
-            print(f"keygal: {k['key_id']} ({k.get('label') or k.get('site')}): {k['result']}"
+            print(f"keyrack: {k['key_id']} ({k.get('label') or k.get('site')}): {k['result']}"
                   + (f": {k['why']}" if k.get("why") else "") + (f" [last use: {k['usage']}]" if k.get("usage") else ""))
         return res["exit"]
     head = {"dry-run": "would rotate", "rotated": "rotated", "aborted": "rotation aborted",
             "nothing-to-resume": "nothing to resume"}.get(res.get("action"), res.get("action"))
-    print(f"keygal: {head} {res.get('key_id')} ({res.get('label') or res.get('site')})"
+    print(f"keyrack: {head} {res.get('key_id')} ({res.get('label') or res.get('site')})"
           + (f" -> new key {res['new_key_id']} ({res.get('new_hint')})" if res.get("new_key_id") else ""))
     p = res.get("plan") or {}
     for t in p.get("write") or []:
-        print(f"keygal:   {'write' if res.get('action') == 'dry-run' else 'target'}: {t.get('where') or t['store']} "
+        print(f"keyrack:   {'write' if res.get('action') == 'dry-run' else 'target'}: {t.get('where') or t['store']} "
               f"{t['name']} [{t.get('certainty')}]")
     for t in p.get("unconfirmed") or []:
-        print(f"keygal:   unconfirmed (left alone; --include-unconfirmed): {t.get('where') or t['store']} {t['name']} "
+        print(f"keyrack:   unconfirmed (left alone; --include-unconfirmed): {t.get('where') or t['store']} {t['name']} "
               f"[{t.get('certainty')}]")
     for t in p.get("unwritable") or []:
-        print(f"keygal:   can't write: {t.get('where') or t['store']} {t['name']} ({t.get('why')})")
+        print(f"keyrack:   can't write: {t.get('where') or t['store']} {t['name']} ({t.get('why')})")
     for m in p.get("manual") or []:
-        print(f"keygal:   update by hand: {m['path']}:{m['line']}" + (f" {m['var']}" if m.get("var") else ""))
+        print(f"keyrack:   update by hand: {m['path']}:{m['line']}" + (f" {m['var']}" if m.get("var") else ""))
     for d in res.get("written") or []:
-        print(f"keygal:   ✓ {d.get('to') or d['store']}")
+        print(f"keyrack:   ✓ {d.get('to') or d['store']}")
     for f in res.get("failed") or []:
-        print(f"keygal:   ✗ {f['store']} {f['name']}: {f['error']}", file=sys.stderr)
+        print(f"keyrack:   ✗ {f['store']} {f['name']}: {f['error']}", file=sys.stderr)
     for x in res.get("after") or []:
-        print(f"keygal:   then ({x['kind']}): " + (x.get("command") or x.get("note") or "")
+        print(f"keyrack:   then ({x['kind']}): " + (x.get("command") or x.get("note") or "")
               + (" [done]" if x.get("redeployed") else "") + (f" [redeploy failed: {x['redeploy_error']}]"
                                                              if x.get("redeploy_error") else ""))
     for n in res.get("notes") or []:
-        print(f"keygal: {n}")
+        print(f"keyrack: {n}")
     if res.get("error"):
-        print(f"keygal: failed: {res['error']}", file=sys.stderr)
+        print(f"keyrack: failed: {res['error']}", file=sys.stderr)
     h = res.get("human")
     if h:
-        print(f"keygal: needs a human: {h['action']}" + (f"\nkeygal: then: {h['then']}" if h.get("then") else ""),
+        print(f"keyrack: needs a human: {h['action']}" + (f"\nkeyrack: then: {h['then']}" if h.get("then") else ""),
               file=sys.stderr)
     return res["exit"]
 
@@ -3050,7 +3067,7 @@ def cmd_rotate(a) -> int:
         fl = flow(forwarded_env(cfg))
         grace = kgrotate.parse_duration(getattr(a, "grace", None) or "3d")
     except (storeconfig.ConfigError, ValueError) as x:
-        print(f"keygal: {x}", file=sys.stderr)
+        print(f"keyrack: {x}", file=sys.stderr)
         return 1
     entries = fl.ledger.load()
     rt = rotator(fl, cfg, entries)
@@ -3069,20 +3086,20 @@ def cmd_rotate(a) -> int:
         try:
             within = kgrotate.parse_duration(a.expiring)
         except ValueError as x:
-            print(f"keygal: {x}", file=sys.stderr)
+            print(f"keyrack: {x}", file=sys.stderr)
             return 1
         olds = kgrotate.expiring(entries, within)
         if not olds:
             print(json.dumps({"schema": kgrotate.SCHEMA, "action": "expiring", "status": "ok", "keys": []}) if as_json
-                  else f"keygal: no active key expires within {a.expiring}")
+                  else f"keyrack: no active key expires within {a.expiring}")
             return 0
     else:
         if not a.target:
-            print("keygal: give a key id or label, --expiring 14d, --finish or --resume", file=sys.stderr)
+            print("keyrack: give a key id or label, --expiring 14d, --finish or --resume", file=sys.stderr)
             return 1
         e, prob, hits = kgwhere.resolve(entries, a.target)
         if not e:
-            print(f"keygal: {prob}", file=sys.stderr)
+            print(f"keyrack: {prob}", file=sys.stderr)
             return 2 if hits else 1
         olds = [e]
     repo = Path(a.repo).resolve() if getattr(a, "repo", None) else repo_root()
@@ -3120,7 +3137,7 @@ def check_entries(entries, only=None, fl=None, check=None) -> list:
         if e.get("apiMinted") == kgcf.SITE:   # Cloudflare's /user/tokens/verify (or the token's status)
             ok, why = kgcf.Cloudflare(fl).check_entry(e)
         elif secret is None:
-            ok, why = None, why or "no readable copy (keygal where)"
+            ok, why = None, why or "no readable copy (keyrack where)"
         elif not (recipe or {}).get("check"):
             ok, why = None, "the recipe has no check endpoint"
         else:
@@ -3142,10 +3159,10 @@ def check_entries(entries, only=None, fl=None, check=None) -> list:
 def cmd_check(a) -> int:
     rows = check_entries(load_ledger(), only=getattr(a, "id", None))
     if getattr(a, "json", False):
-        print(json.dumps({"schema": "keygal.check/1", "checks": rows}, indent=2))
+        print(json.dumps({"schema": "keyrack.check/1", "checks": rows}, indent=2))
         return 0
     if not rows:
-        print("keygal: no active keys to check")
+        print("keyrack: no active keys to check")
     for r in rows:
         print(f"{r['key_id']}  {r['site']:<10} {r['validity']:<8}" + (f"  ({r['why']})" if r.get("why") else ""))
     return 0
@@ -3165,7 +3182,7 @@ def cmd_ledger_list(a) -> int:
     try:
         perms, scope = perms_args(a)
     except kgperms.PermsError as x:
-        print(f"keygal: {x}", file=sys.stderr)
+        print(f"keyrack: {x}", file=sys.stderr)
         return 1
     if perms or scope:
         entries = [e for e in entries if kgperms.matches(e, perms, scope)]
@@ -3173,7 +3190,7 @@ def cmd_ledger_list(a) -> int:
     if pattern is not None:
         entries = kglabels.glob(entries, pattern)
     if getattr(a, "json", False):
-        print(json.dumps({"schema": "keygal.list/1", "keys": [
+        print(json.dumps({"schema": "keyrack.list/1", "keys": [
             {k: e.get(k) for k in ("id", "label", "site", "status", "hint", "account", "createdAt", "validUntil",
                                    "validity", "checkedAt", "siteLabel")} | {"stores": [p["store"] for p in e.get("pointers") or []],
                                                                "expiringSoon": expiry_note(e)[1] and e.get("status") == "active"}
@@ -3195,7 +3212,7 @@ def cmd_ledger_list(a) -> int:
               + (f"  [{exp}]" if exp else "") + (f"  [check: {val} {str(e.get('checkedAt') or '')[:10]}]" if val else ""))
     soon = [e for e in entries if e.get("status") == "active" and expiry_note(e)[1]]
     if soon:
-        print("\nexpiring soon (make a new one with `keygal get <site> --new`, then revoke the old):")
+        print("\nexpiring soon (make a new one with `keyrack get <site> --new`, then revoke the old):")
         for e in soon:
             print(f"  {e['id']}  {e['site']}  {expiry_note(e)[0]} ({e['validUntil']})")
     return 0
@@ -3206,7 +3223,7 @@ def cmd_import(a) -> int:
     vals = [l.split("=", 1)[1].strip().strip("'\"") for l in env.read_text().splitlines()
             if re.match(rf"^\s*(export\s+)?{re.escape(a.var)}=", l)]
     if not vals:
-        print(f"keygal: {a.var} not found in {env.name}", file=sys.stderr)
+        print(f"keyrack: {a.var} not found in {env.name}", file=sys.stderr)
         return 1
     try:
         perms, scope = perms_args(a)
@@ -3219,15 +3236,15 @@ def cmd_import(a) -> int:
 
 
 def cmd_label(a) -> int:
-    """Rename a key in the ledger (`keygal label <id|prefix> NEW`). Ledger only: no store stores the
+    """Rename a key in the ledger (`keyrack label <id|prefix> NEW`). Ledger only: no store stores the
     label, and the key's name on the website doesn't change (kept as siteLabel for revoke/match)."""
     as_json = getattr(a, "json", False)
 
     def out(code, status, msg, **extra):
         if as_json:
-            print(json.dumps({"schema": "keygal.label/1", "status": status, "message": msg, **extra}, indent=2))
+            print(json.dumps({"schema": "keyrack.label/1", "status": status, "message": msg, **extra}, indent=2))
         else:
-            print(f"keygal: {msg}", file=sys.stdout if code == 0 else sys.stderr)
+            print(f"keyrack: {msg}", file=sys.stdout if code == 0 else sys.stderr)
             for c in extra.get("candidates") or []:
                 print(f"  {kglabels.describe(c)}", file=sys.stderr)
         return code
@@ -3261,27 +3278,27 @@ def cmd_label(a) -> int:
 
 
 def cmd_perms(a) -> int:
-    """Show or edit what a key may do (recorded by the user/recipe; KeyGal never checks it with the site,
+    """Show or edit what a key may do (recorded by the user/recipe; Keyrack never checks it with the site,
     except Cloudflare API tokens: --verify re-reads what Cloudflare grants). --known <site>: the vocabulary."""
     if getattr(a, "known", None):
         if a.known != kgcf.SITE:
-            print(f"keygal: no permission list for {a.known} (only cloudflare has one)", file=sys.stderr)
+            print(f"keyrack: no permission list for {a.known} (only cloudflare has one)", file=sys.stderr)
             return 1
         k = kgcf.Cloudflare(flow()).known()
         print(json.dumps(k, indent=2) if a.json else kgcf.known_text(k))
         return 0
     if not a.target:
-        print("keygal: give a key id or site (or --known cloudflare)", file=sys.stderr)
+        print("keyrack: give a key id or site (or --known cloudflare)", file=sys.stderr)
         return 1
     if getattr(a, "verify", False):
         e = next((x for x in load_ledger() if x.get("id", "").startswith(a.target)), None)
         if not e or e.get("apiMinted") != kgcf.SITE:
-            print("keygal: --verify needs the id of a key made through the Cloudflare API", file=sys.stderr)
+            print("keyrack: --verify needs the id of a key made through the Cloudflare API", file=sys.stderr)
             return 1
         try:
             kgcf.Cloudflare(flow()).refresh(e)
         except kgcf.CFError as x:
-            print(f"keygal: {x}", file=sys.stderr)
+            print(f"keyrack: {x}", file=sys.stderr)
             return 2 if x.kind == "needs_human" else 1
     entries = load_ledger()
     target = a.target
@@ -3292,17 +3309,17 @@ def cmd_perms(a) -> int:
     else:
         hits = []
     if not hits:
-        print(f"keygal: no key or site {target!r} in the ledger (keygal list)", file=sys.stderr)
+        print(f"keyrack: no key or site {target!r} in the ledger (keyrack list)", file=sys.stderr)
         return 1
     if len(hits) > 1:
         site = hits[0].get("site")
-        out = {"schema": "keygal.perms/1", "status": "ambiguous", "target": target,
+        out = {"schema": "keyrack.perms/1", "status": "ambiguous", "target": target,
                "keys": [{"key_id": x["id"], "site": x.get("site"), "hint": x.get("hint"), "label": x.get("label"),
                          **perms_fields(x)} for x in hits]}
         if a.json:
             print(json.dumps(out, indent=2))
         else:
-            print(f"keygal: {len(hits)} keys match {target!r}; say which one (keygal perms <key_id> ...):", file=sys.stderr)
+            print(f"keyrack: {len(hits)} keys match {target!r}; say which one (keyrack perms <key_id> ...):", file=sys.stderr)
             for x in hits:
                 print(f"  {x['id']}  {x.get('site', '?'):<10} {x.get('hint') or '-':<24} {x.get('label') or '-':<28} "
                       f"[{kgperms.describe(x)}]", file=sys.stderr)
@@ -3321,10 +3338,10 @@ def cmd_perms(a) -> int:
             fields = {}
             kgperms.set_on(fields, perms, scope, source="user", at=storeflow.now())
         except kgperms.PermsError as x:
-            print(f"keygal: {x}", file=sys.stderr)
+            print(f"keyrack: {x}", file=sys.stderr)
             return 1
         e = update_entry(e["id"], **fields)
-    out = {"schema": "keygal.perms/1", "status": "ok", "key_id": e["id"], "site": e.get("site"), "hint": e.get("hint"),
+    out = {"schema": "keyrack.perms/1", "status": "ok", "key_id": e["id"], "site": e.get("site"), "hint": e.get("hint"),
            **perms_fields(e)}
     if a.json:
         print(json.dumps(out, indent=2))
@@ -3332,7 +3349,7 @@ def cmd_perms(a) -> int:
     perms, scope = kgperms.of(e)
     print(f"{e['id']}  {e.get('site')}  {e.get('hint') or ''}" + ("  (updated)" if edit else ""))
     if not kgperms.known(e):
-        print("  perms: unknown (none recorded; set them: keygal perms " + e["id"] + " --set p1,p2 --scope k=v)")
+        print("  perms: unknown (none recorded; set them: keyrack perms " + e["id"] + " --set p1,p2 --scope k=v)")
         return 0
     print(f"  perms: {', '.join(perms) or '(none)'}")
     print(f"  scope: {', '.join(f'{k}={v}' for k, v in scope.items()) or '(none)'}")
@@ -3342,12 +3359,12 @@ def cmd_perms(a) -> int:
 
 
 def cmd_cloudflare(a) -> int:
-    """`keygal cloudflare setup`: the token creator via the browser recipe, else pasted (kgstores/cloudflare.py)."""
+    """`keyrack cloudflare setup`: the token creator via the browser recipe, else pasted (kgstores/cloudflare.py)."""
     try:
         cfg = config()
         fl = flow(forwarded_env(cfg))
     except storeconfig.ConfigError as x:
-        return emit(storeflow.result("error", site="cloudflare", error=f"~/.keygal/config.json: {x}"), a.json)
+        return emit(storeflow.result("error", site="cloudflare", error=f"~/.keyrack/config.json: {x}"), a.json)
 
     def browser():
         return request_get(cfg, kgcf.SITE, env=".env", var=kgcf.CREATOR_VAR, to=cfg.recovery(),
@@ -3365,7 +3382,7 @@ def live_profiles(timeout=5):
 
 
 def profiles_report(live) -> dict:
-    """keygal.profiles/1: the Chrome profiles KeyGal knows, and which site each is signed in to."""
+    """keyrack.profiles/1: the Chrome profiles Keyrack knows, and which site each is signed in to."""
     store, manual = sites_load(), site_profiles()
     by = {x["profile"]: x for x in live or []}
     profs = []
@@ -3378,7 +3395,7 @@ def profiles_report(live) -> dict:
     rows = kgsites.rows_for(store, manual if isinstance(manual, dict) else {})
     for r in rows:
         r["ageSeconds"] = kgsites.age_seconds(r["checkedAt"])
-    return {"schema": "keygal.profiles/1", "helper": "running" if live is not None else "not running",
+    return {"schema": "keyrack.profiles/1", "helper": "running" if live is not None else "not running",
             "profiles": profs, "sites": rows}
 
 
@@ -3407,9 +3424,9 @@ def cmd_profiles(a) -> int:
         print(json.dumps(rep, indent=2))
         return 0
     if live is None:
-        print("(helper isn't running: keygal serve; showing what was saved)")
+        print("(helper isn't running: keyrack serve; showing what was saved)")
     elif not live:
-        print("(no KeyGal connected)")
+        print("(no Keyrack connected)")
     for x in rep["profiles"]:
         d = x["doing"]
         state = ("busy: " + f"{d['cmd']} {d.get('site') or ''}".strip() if d else f"idle (polled {x['lastPoll']}s ago)") if x["connected"] \
@@ -3420,7 +3437,7 @@ def cmd_profiles(a) -> int:
         print()
         print_site_table(rep["sites"])
     elif rep["profiles"]:
-        print("\n(no site logins recorded yet: keygal profiles scan)")
+        print("\n(no site logins recorded yet: keyrack profiles scan)")
     return 0
 
 
@@ -3428,42 +3445,42 @@ def cmd_profiles_scan(a) -> int:
     as_json = bool(getattr(a, "scan_json", False) or getattr(a, "json", False))
     live = live_profiles()
     if live is None:
-        sys.exit("keygal: helper isn't running. Start it with `keygal serve`.")
+        sys.exit("keyrack: helper isn't running. Start it with `keyrack serve`.")
     _, listed = call("GET", "/recipes")
     known = [x["site"] for x in listed or []]
     sites = list(dict.fromkeys(a.sites)) or known
     bad = [s for s in sites if s not in known]
     if bad:
-        sys.exit(f"keygal: no recipe for {', '.join(bad)} (keygal recipes)")
+        sys.exit(f"keyrack: no recipe for {', '.join(bad)} (keyrack recipes)")
     names = [x["profile"] for x in live]
     if PROFILE:
         names = kgsites.match_profile(PROFILE, names)
     if not names:
-        sys.exit("keygal: no Chrome profile with KeyGal is connected" + (f" matching '{PROFILE}'" if PROFILE else ""))
+        sys.exit("keyrack: no Chrome profile with Keyrack is connected" + (f" matching '{PROFILE}'" if PROFILE else ""))
     eng = {x["profile"]: x.get("engine") or 1 for x in live}
     results, errors = [], 0
     for prof in names:   # one profile at a time, one site at a time: never several tabs at once
         if eng.get(prof, 1) < PROBE_ENGINE:
-            msg = f"extension engine {eng.get(prof, 1)} can't scan (needs {PROBE_ENGINE}): reload KeyGal in that profile"
+            msg = f"extension engine {eng.get(prof, 1)} can't scan (needs {PROBE_ENGINE}): reload Keyrack in that profile"
             results.append({"profile": prof, "site": None, "state": None, "error": msg})
             errors += 1
             if not as_json:
-                print(f"keygal: {prof}: {msg}", file=sys.stderr)
+                print(f"keyrack: {prof}: {msg}", file=sys.stderr)
             continue
         for site in sites:
             if not as_json:
-                print(f"keygal: scanning {site} in {prof}…", file=sys.stderr)
+                print(f"keyrack: scanning {site} in {prof}…", file=sys.stderr)
             code, r = call("POST", "/request", {"cmd": "probe", "site": site, "profile": prof}, timeout=120)
             if code != 200:
                 errors += 1
                 results.append({"profile": prof, "site": site, "state": None, "error": str((r or {}).get("error", code))})
                 if not as_json:
-                    print(f"keygal:   failed: {results[-1]['error']}", file=sys.stderr)
+                    print(f"keyrack:   failed: {results[-1]['error']}", file=sys.stderr)
                 continue
             d = r["data"]
             results.append({"profile": prof, "site": site, "state": d["state"], "account": d.get("account"), "why": d.get("why")})
     if as_json:
-        print(json.dumps({"schema": "keygal.profiles.scan/1", "results": results}, indent=2))
+        print(json.dumps({"schema": "keyrack.profiles.scan/1", "results": results}, indent=2))
     else:
         rep = profiles_report(live)
         mine = [r for r in rep["sites"] if r["site"] in sites and r["profile"] in names]
@@ -3482,16 +3499,16 @@ def known_profile_names():
 
 def cmd_profiles_set(a) -> int:
     if not SITE_RE.match(a.site):
-        sys.exit(f"keygal: bad site name {a.site!r}")
+        sys.exit(f"keyrack: bad site name {a.site!r}")
     known = known_profile_names()
     hits = kgsites.match_profile(a.profile, known)
     if len(hits) != 1:
-        sys.exit(f"keygal: '{a.profile}' doesn't name one known Chrome profile (known: {', '.join(known) or 'none yet'})")
+        sys.exit(f"keyrack: '{a.profile}' doesn't name one known Chrome profile (known: {', '.join(known) or 'none yet'})")
     m = site_profiles()
     m = m if isinstance(m, dict) else {}
     m[a.site] = hits[0]
     save_site_profiles(m)
-    print(f"keygal: {a.site} will use {hits[0]} (saved in {SITE_PROFILES}; a scan never changes it)")
+    print(f"keyrack: {a.site} will use {hits[0]} (saved in {SITE_PROFILES}; a scan never changes it)")
     return 0
 
 
@@ -3499,12 +3516,12 @@ def cmd_profiles_unset(a) -> int:
     m = site_profiles()
     m = m if isinstance(m, dict) else {}
     if a.site not in m:
-        sys.exit(f"keygal: no saved profile for {a.site}")
+        sys.exit(f"keyrack: no saved profile for {a.site}")
     if a.profile and not kgsites.match_profile(a.profile, [m[a.site]]):
-        sys.exit(f"keygal: {a.site} is saved as {m[a.site]}, not '{a.profile}'; nothing changed")
+        sys.exit(f"keyrack: {a.site} is saved as {m[a.site]}, not '{a.profile}'; nothing changed")
     gone = m.pop(a.site)
     save_site_profiles(m)
-    print(f"keygal: {a.site} no longer pinned to {gone}")
+    print(f"keyrack: {a.site} no longer pinned to {gone}")
     return 0
 
 
@@ -3517,17 +3534,17 @@ def main():
         if not arg.startswith("-"):
             sys.argv[i] = LEGACY_COMMANDS.get(arg, arg)
             break
-    ap = argparse.ArgumentParser(prog="keygal")
+    ap = argparse.ArgumentParser(prog="keyrack")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("serve")
-    sub.add_parser("skill-md", help="print SKILL.md for agents (how to use KeyGal without seeing keys)")
+    sub.add_parser("skill-md", help="print SKILL.md for agents (how to use Keyrack without seeing keys)")
     pf = sub.add_parser("profiles", help="Chrome profiles, and which site each is signed in to (scan, set, unset)")
-    pf.add_argument("--json", action="store_true", help="keygal.profiles/1: profiles and the per-site table; no keys, no cookies")
+    pf.add_argument("--json", action="store_true", help="keyrack.profiles/1: profiles and the per-site table; no keys, no cookies")
     pfsub = pf.add_subparsers(dest="profiles_cmd")
     pfs = pfsub.add_parser("scan", help="ask each connected profile which sites it is signed in to (creates and clicks nothing)")
     pfs.add_argument("sites", nargs="*", help="sites to check (default: every site with a recipe)")
-    pfs.add_argument("--json", action="store_true", dest="scan_json", help="keygal.profiles.scan/1")
-    pfse = pfsub.add_parser("set", help="always use this profile for a site (writes ~/.keygal/profiles.json)")
+    pfs.add_argument("--json", action="store_true", dest="scan_json", help="keyrack.profiles.scan/1")
+    pfse = pfsub.add_parser("set", help="always use this profile for a site (writes ~/.keyrack/profiles.json)")
     pfse.add_argument("site")
     pfse.add_argument("profile", help="the Chrome profile's email, or a unique part of it")
     pfun = pfsub.add_parser("unset", help="forget the saved profile for a site")
@@ -3540,24 +3557,24 @@ def main():
     g.add_argument("--env", default=".env")
     g.add_argument("--var")
     g.add_argument("--new", action="store_true", help="mint a new key even if a working one exists")
-    g.add_argument("--to", help="where the key goes: comma list of stores, e.g. env,op:vault=Work (see `keygal stores`)")
-    g.add_argument("--json", action="store_true", help="machine-readable result (keygal.result/1); never contains the key")
+    g.add_argument("--to", help="where the key goes: comma list of stores, e.g. env,op:vault=Work (see `keyrack stores`)")
+    g.add_argument("--json", action="store_true", help="machine-readable result (keyrack.result/1); never contains the key")
     g.add_argument("--dry-run", action="store_true", help="resolve recipe, profile, stores and ledger; print JSON; mint nothing")
     g.add_argument("--perm", action="append", help="only reuse a key recorded with these permissions (comma list, "
                    "repeatable, e.g. r2:read,r2:write); a new key is recorded with them")
     g.add_argument("--scope", action="append", help="only reuse a key recorded with this scope name=value "
                    "(repeatable, e.g. bucket=media); a new key is recorded with it")
-    g.add_argument("--label", help="the key with this name (keygal list); if none, a new key is made with it")
-    g.add_argument("--id", help="exactly this key (id or a unique prefix from keygal list); never makes a new one")
+    g.add_argument("--label", help="the key with this name (keyrack list); if none, a new key is made with it")
+    g.add_argument("--id", help="exactly this key (id or a unique prefix from keyrack list); never makes a new one")
     g.add_argument("--format", choices=["s3"], help="cloudflare: deliver R2 S3 credentials (--var ID_VAR,SECRET_VAR; "
                    "default R2_ACCESS_KEY_ID,R2_SECRET_ACCESS_KEY)")
-    it = sub.add_parser("init", help="scan this repo: which keys it needs, where they go; writes .keygal.json")
+    it = sub.add_parser("init", help="scan this repo: which keys it needs, where they go; writes .keyrack.json")
     it.add_argument("path", nargs="?", help="repo folder (default: the git root of the current folder)")
     it.add_argument("--yes", action="store_true", help="write without asking (additive changes only)")
-    it.add_argument("--json", action="store_true", help="print the plan as JSON (keygal.init/1)")
-    up = sub.add_parser("up", help="get every key .keygal.json lists: reuse first, mint only what's missing")
+    it.add_argument("--json", action="store_true", help="print the plan as JSON (keyrack.init/1)")
+    up = sub.add_parser("up", help="get every key .keyrack.json lists: reuse first, mint only what's missing")
     up.add_argument("--dry-run", action="store_true", help="what each get would do; contacts nothing")
-    up.add_argument("--json", action="store_true", help="a list of keygal.result/1 objects; never contains keys")
+    up.add_argument("--json", action="store_true", help="a list of keyrack.result/1 objects; never contains keys")
     up.add_argument("--new", action="store_true", help="mint new keys even where working ones exist")
     up.add_argument("--account", help="the site login to use (applies to every site that has several profiles signed in)")
     sk = sub.add_parser("stores", help="which secret stores are installed and ready, with the next step for each")
@@ -3575,13 +3592,13 @@ def main():
     stt.add_argument("--all", action="store_true")
     stt.add_argument("--dry-run", action="store_true")
     ls = sub.add_parser("list", help="show the ledger (expiry, last check)")
-    ls.add_argument("--check", action="store_true", help="check every key against its site first (keygal check)")
+    ls.add_argument("--check", action="store_true", help="check every key against its site first (keyrack check)")
     ls.add_argument("--json", action="store_true")
     ls.add_argument("--perm", action="append", help="only keys whose recorded perms grant these (comma list)")
     ls.add_argument("--scope", action="append", help="only keys recorded with this scope name=value")
     ls.add_argument("--label", help="only keys whose label matches this glob, e.g. 'ci-*'")
     lb = sub.add_parser("label", help="rename a key in the ledger (labels are unique per site and account)")
-    lb.add_argument("target", help="key id or a unique prefix (keygal list)")
+    lb.add_argument("target", help="key id or a unique prefix (keyrack list)")
     lb.add_argument("new_label", metavar="NEW", help="the new name: letters, digits, . _ - (no keys or emails)")
     lb.add_argument("--json", action="store_true")
     ck = sub.add_parser("check", help="is each key still valid? (the recipe's free check endpoint; updates the ledger)")
@@ -3612,7 +3629,7 @@ def main():
     pm.add_argument("--scope", action="append", help="set scope name=value (repeatable)")
     pm.add_argument("--unscope", action="append", help="remove a scope name (repeatable)")
     pm.add_argument("--json", action="store_true")
-    cfp = sub.add_parser("cloudflare", help="Cloudflare API tokens: `setup` gives KeyGal its token creator (once)")
+    cfp = sub.add_parser("cloudflare", help="Cloudflare API tokens: `setup` gives Keyrack its token creator (once)")
     cfsub = cfp.add_subparsers(dest="cf_cmd", required=True)
     cfs = cfsub.add_parser("setup", help="make (browser) or paste the token-creator token, verify and store it")
     cfs.add_argument("--paste", action="store_true", help="skip the browser; read the token from a hidden prompt/stdin")
@@ -3622,7 +3639,7 @@ def main():
                        "--repo: every key name a repo needs/has -> stores -> ledger keys. Never values")
     w.add_argument("id", nargs="?", help="key id, unique id prefix, or label")
     w.add_argument("--repo", nargs="?", const=".", help="map a repo (default: the current git repo)")
-    w.add_argument("--json", action="store_true", help="keygal.where/2")
+    w.add_argument("--json", action="store_true", help="keyrack.where/2")
     w.add_argument("--no-scan", dest="scan", action="store_false", help="skip the local file scan")
     w.add_argument("--scan", dest="scan", action="store_true", default=True, help=argparse.SUPPRESS)
     w.add_argument("--no-git", action="store_true", help="don't search the repo's git history")
@@ -3639,15 +3656,15 @@ def main():
                     "revoke right away)")
     ro.add_argument("--include-unconfirmed", action="store_true", help="also overwrite places that may hold the key "
                     "but can't be confirmed (name+date or unknown copies)")
-    ro.add_argument("--redeploy", action="store_true", help="run the redeploy step where KeyGal supports it (fly); "
+    ro.add_argument("--redeploy", action="store_true", help="run the redeploy step where Keyrack supports it (fly); "
                     "otherwise the command is printed")
     ro.add_argument("--repo", help="the repo whose stores to update (default: the current git repo)")
     ro.add_argument("--no-scan", action="store_true", help="skip the local file scan")
     ro.add_argument("--no-git", action="store_true", help="don't search git history")
     ro.add_argument("--dry-run", action="store_true", help="print the full plan; change nothing")
-    ro.add_argument("--json", action="store_true", help="keygal.rotate/1")
+    ro.add_argument("--json", action="store_true", help="keyrack.rotate/1")
     # drive mode: an agent explores a site through the extension
-    sub.add_parser("info", help="which browser is KeyGal in, and what's open there")
+    sub.add_parser("info", help="which browser is Keyrack in, and what's open there")
     sub.add_parser("reload", help="reload the extension after code changes")
     o = sub.add_parser("open", help="send the work tab to a URL (starts recording with --fresh)")
     o.add_argument("url")
@@ -3679,8 +3696,8 @@ def main():
     rpsub = rp.add_subparsers(dest="recipe_cmd", required=True)
     rl = rpsub.add_parser("lint", help="check recipes against the rules (default: the repo's recipes/)")
     rl.add_argument("paths", nargs="*")
-    rl.add_argument("--user", action="store_true", help="lint your own recipes in ~/.keygal/recipes")
-    rls = rpsub.add_parser("list", help="every recipe this KeyGal can use, and where it comes from")
+    rl.add_argument("--user", action="store_true", help="lint your own recipes in ~/.keyrack/recipes")
+    rls = rpsub.add_parser("list", help="every recipe this Keyrack can use, and where it comes from")
     rls.add_argument("--json", action="store_true")
     rsh = rpsub.add_parser("show", help="the recipe `get` would run for a site, with its source")
     rsh.add_argument("site")
@@ -3706,9 +3723,9 @@ def main():
 
     if a.cmd == "serve":
         ensure_home()
-        srcs = ["~/.keygal/recipes"] + ([str(RECIPES) + " (dev)"] if dev_mode() else []) + \
+        srcs = ["~/.keyrack/recipes"] + ([str(RECIPES) + " (dev)"] if dev_mode() else []) + \
                (["signed feed + bundled snapshot"] if feed_enabled() else ["(signed feed disabled: no trusted key yet)"])
-        print(f"keygal: listening on http://{HOST}:{PORT} (engine {ENGINE}; recipes from {', '.join(srcs)})")
+        print(f"keyrack: listening on http://{HOST}:{PORT} (engine {ENGINE}; recipes from {', '.join(srcs)})")
         threading.Thread(target=requeue_lost_jobs, daemon=True).start()
         threading.Thread(target=feed_loop, daemon=True).start()
         ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
@@ -3754,31 +3771,31 @@ def main():
         sys.exit({"list": cmd_list, "show": cmd_show, "rm": cmd_rm, "submit": cmd_submit}[a.recipe_cmd](a))
     elif a.cmd == "recipe" and a.recipe_cmd == "pull":
         st = pull_feed()
-        print(f"keygal: feed {st['status']}" + (f": version {st['version']}" if st.get("version") else "") +
+        print(f"keyrack: feed {st['status']}" + (f": version {st['version']}" if st.get("version") else "") +
               (f" ({st['error']})" if st.get("error") else ""))
         if st["status"] == "disabled":
-            sys.exit("keygal: no trusted feed key yet; paste the real public key into TRUSTED_KEYS first")
+            sys.exit("keyrack: no trusted feed key yet; paste the real public key into TRUSTED_KEYS first")
         if a.snapshot:
             import shutil
             src = feed_dir() / "recipes.json"
             if not load_verified(src):
-                sys.exit("keygal: no verified feed in the cache to snapshot")
+                sys.exit("keyrack: no verified feed in the cache to snapshot")
             dst = Path(a.snapshot)
             dst.mkdir(parents=True, exist_ok=True)
             for name in ("recipes.json", "recipes.json.sig"):
                 shutil.copyfile(feed_dir() / name, dst / name)
-            print(f"keygal: snapshot version {load_verified(src)['version']} copied to {dst}/recipes.json(.sig)")
+            print(f"keyrack: snapshot version {load_verified(src)['version']} copied to {dst}/recipes.json(.sig)")
         sys.exit(0 if st["ok"] else 1)
     elif a.cmd == "recipe" and a.recipe_cmd == "bundle":
         try:
             data = bundle_recipes(include_drafts=a.include_drafts, version=a.version)
         except FeedError as e:
-            sys.exit(f"keygal: bundle failed: {e}")
+            sys.exit(f"keyrack: bundle failed: {e}")
         out = Path(a.out)
         out.mkdir(parents=True, exist_ok=True)
         (out / "recipes.json").write_bytes(data)
         b = json.loads(data)
-        print(f"keygal: wrote {out / 'recipes.json'}: version {b['version']}, {len(b['recipes'])} recipes ({', '.join(sorted(b['recipes']))})")
+        print(f"keyrack: wrote {out / 'recipes.json'}: version {b['version']}, {len(b['recipes'])} recipes ({', '.join(sorted(b['recipes']))})")
     elif a.cmd == "recipes":
         _, r = call("GET", "/recipes")
         print("\n".join(x["site"] for x in r) or "(none)")
@@ -3786,7 +3803,7 @@ def main():
         body = {"cmd": a.cmd, "args": {}}
         if a.cmd == "revoke":
             if not a.yes:
-                sys.exit("keygal: revoking can't be undone; re-run with --yes")
+                sys.exit("keyrack: revoking can't be undone; re-run with --yes")
             e = next((x for x in load_ledger() if x["id"].startswith(a.id)), None)
             if e and (e.get("apiMinted") == kgcf.SITE or e.get("derivedFrom")):
                 fl = flow(forwarded_env(config()))
@@ -3814,13 +3831,13 @@ def main():
             body["args"] = {"envVar": a.var}
         code, r = call("POST", "/request", body)
         if code != 200:
-            sys.exit(f"keygal: failed: {(r or {}).get('error', code)}")
+            sys.exit(f"keyrack: failed: {(r or {}).get('error', code)}")
         if r.get("result"):  # readkey delivered a key, or revoke deleted copies
             emit(r["result"], False)
         if a.cmd == "screenshot" and r.get("data", {}).get("png"):
             import base64
             Path(a.out).write_bytes(base64.b64decode(r["data"]["png"].split(",", 1)[1]))
-            print(f"keygal: saved {a.out}")
+            print(f"keyrack: saved {a.out}")
         elif r.get("data") is not None:
             print(json.dumps(r["data"], indent=2))
 

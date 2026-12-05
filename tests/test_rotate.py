@@ -1,4 +1,4 @@
-"""keygal rotate: the state machine in kgstores/rotate.py with fake mint/check/revoke/last-used and the
+"""keyrack rotate: the state machine in kgstores/rotate.py with fake mint/check/revoke/last-used and the
 fake CLIs. Success, failure at each step, resume, grace, still-in-use, unconfirmed places, dry run, and
 no value anywhere in the output or the ledger."""
 import datetime
@@ -185,7 +185,7 @@ class RotateTest(Base):
         self.used_at = T0 + datetime.timedelta(days=1)   # used after the rotation: something still has it
         fin = rt.finish()
         self.assertEqual((fin["keys"][0]["result"], fin["exit"]), ("still-used", 2))
-        self.assertIn(f"keygal where {self.old_id}", fin["keys"][0]["why"])
+        self.assertIn(f"keyrack where {self.old_id}", fin["keys"][0]["why"])
         self.assertEqual(self.calls["revoke"], [])
         self.used_at = T0 - datetime.timedelta(days=1)   # last used before the rotation
         fin = rt.finish()
@@ -213,7 +213,7 @@ class RotateTest(Base):
 
     def test_refusals(self):
         rt = self.rt()
-        self.fl.ledger.update(self.old_id, lambda x: x.__setitem__("label", "keygal-token-creator"))
+        self.fl.ledger.update(self.old_id, lambda x: x.__setitem__("label", "keyrack-token-creator"))
         self.assertIn("token creator", rt.rotate(self.old())["error"])
         self.fl.ledger.update(self.old_id, lambda x: (x.__setitem__("label", "svc"), x.__setitem__("status", "revoked")))
         self.assertIn("not active", rt.rotate(self.old())["error"])
@@ -224,7 +224,7 @@ class UnconfirmedTest(Base):
     TO = "env"
 
     def test_unknown_copy_needs_flag(self):
-        # a Fly secret with the key's name that KeyGal never wrote: unconfirmed
+        # a Fly secret with the key's name that Keyrack never wrote: unconfirmed
         (self.proj / "fly.toml").write_text('app = "app9"\n')
         Fakes.store("fly")
         import json as _j

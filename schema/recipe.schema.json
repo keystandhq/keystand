@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://indraneelk.github.io/keygal-recipes/schema/recipe.schema.json",
-  "title": "KeyGal recipe",
-  "description": "Reference schema. The authoritative rules are lint_recipe() in the keygal script (domains, PII, destructive wording, mints/readKey order, envVar denylist, uniqueness).",
+  "$id": "https://indraneelk.github.io/keyrack-recipes/schema/recipe.schema.json",
+  "title": "Keyrack recipe",
+  "description": "Reference schema. The authoritative rules are lint_recipe() in the keyrack script (domains, PII, destructive wording, mints/readKey order, envVar denylist, uniqueness).",
   "type": "object",
   "additionalProperties": false,
   "required": ["site", "envVar", "startUrl", "steps", "domains", "learnedBy", "verified"],

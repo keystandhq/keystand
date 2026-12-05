@@ -9,7 +9,7 @@ Entry keygal/<site>/<id>: line 1 the key, then managed_by / keygal_id / keygal_s
 import os
 from pathlib import Path
 
-from .base import Caps, FIELD_ID, FIELD_SITE, MARKER, Secret, Store, StoreError, StoreStatus, item_name, \
+from .base import Caps, FIELD_ID, FIELD_SITE, MARKER, STORED_NAME, Secret, Store, StoreError, StoreStatus, item_name, \
     parse_item_name, pointer, valid
 
 
@@ -63,7 +63,7 @@ class PassStore(Store):
         return Secret(lines[0])
 
     def find(self, q):
-        d = self.store_dir() / "keygal" / q.site
+        d = self.store_dir() / STORED_NAME / q.site
         out = []
         if d.is_dir():
             for f in sorted(d.glob("*.gpg")):
@@ -80,7 +80,7 @@ class PassStore(Store):
                 return "absent"
             raise
         if f"managed_by: {MARKER}" not in lines or f"{FIELD_ID}: {ctx.key_id}" not in lines:
-            raise StoreError("pass: entry isn't KeyGal's (marker/id mismatch); left alone", kind="refused")
+            raise StoreError("pass: entry isn't Keyrack's (marker/id mismatch); left alone", kind="refused")
         self.cli(["rm", "-f", "--", name])
         return "deleted"
 

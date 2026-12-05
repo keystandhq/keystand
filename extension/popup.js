@@ -53,7 +53,7 @@ async function renderManual() {
     const note = h("div", { class: "muted" });
     return h("div", {},
       h("b", {}, `Finish ${it.site} by hand`),
-      h("div", { class: "muted" }, "KeyGal got as far as creating the key but couldn't read it. ",
+      h("div", { class: "muted" }, "Keyrack got as far as creating the key but couldn't read it. ",
         it.url ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); openTab(it.url); } }, "Open the keys page") : "Open the site's keys page",
         ", copy the new key (or make one), and paste it here." + (it.prefix ? ` It starts with ${it.prefix}.` : "")),
       input,
@@ -70,7 +70,7 @@ async function renderManual() {
   c.hidden = !!cookies;
   fill(c, h("button", { onclick: async () => {
     const ok = await chrome.permissions.request({ permissions: ["cookies"] }).catch(() => false);
-    say(ok ? "KeyGal can now tell you're logged in by the site's session cookie (presence only, never its value)." : "Not allowed; login checks keep using the page.");
+    say(ok ? "Keyrack can now tell you're logged in by the site's session cookie (presence only, never its value)." : "Not allowed; login checks keep using the page.");
     renderManual();
   } }, "Use session cookies for login checks"));
 }
@@ -103,7 +103,7 @@ async function render() {
 
   fill($("server"),
     h("span", { class: "dot", style: `background:${s.server ? "#2a2" : "#bbb"}` }),
-    s.server ? "Agent helper connected" : "Agent helper not running (run: keygal serve)");
+    s.server ? "Agent helper connected" : "Agent helper not running (run: keyrack serve)");
 
   if (s.recording) {
     const steps = (s.rec && s.rec.steps) || [];
@@ -130,7 +130,7 @@ async function render() {
   } else {
     fill($("learn"),
       h("b", {}, "Teach a new site"),
-      h("div", { class: "muted" }, "Open the site's dashboard (logged in), press Learn, then make an API key the normal way. KeyGal records the steps once and repeats them for your agents."),
+      h("div", { class: "muted" }, "Open the site's dashboard (logged in), press Learn, then make an API key the normal way. Keyrack records the steps once and repeats them for your agents."),
       h("div", { class: "row" },
         h("button", { class: "primary", onclick: async () => {
           const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });

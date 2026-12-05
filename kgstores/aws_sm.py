@@ -9,7 +9,7 @@ Revoke schedules deletion with a recovery window (stores.aws-sm.recovery_window_
 default 7; 0 = delete without recovery). `stores.aws-sm.endpoint` (global config only; https, or
 http for localhost) is passed as `--endpoint-url`, e.g. for LocalStack or a VPC endpoint.
 """
-from .base import (Caps, FIELD_ID, FIELD_PERMS, FIELD_SITE, MARKER, Secret, Store, StoreError, StoreStatus, item_name,
+from .base import (Caps, FIELD_ID, FIELD_PERMS, FIELD_SITE, MARKER, STORED_NAME, Secret, Store, StoreError, StoreStatus, item_name,
                    parse_item_name, pointer, validate)
 from .runner import secret_file
 
@@ -87,7 +87,7 @@ class AwsSmStore(Store):
         with secret_file(secret, self.home) as f:
             if cur and not cur.get("DeletedDate"):
                 if self._tags(cur).get(FIELD_ID) != ctx.key_id:
-                    raise StoreError("aws-sm: a secret with that name isn't KeyGal's", kind="conflict")
+                    raise StoreError("aws-sm: a secret with that name isn't Keyrack's", kind="conflict")
                 self.cli(["secretsmanager", "put-secret-value", "--secret-id", name, "--secret-string",
                           f"file://{f}"] + self.common(), secrets=(secret,))
             else:
@@ -98,7 +98,7 @@ class AwsSmStore(Store):
                     b = encode_b32(*decode(ctx.meta))
                     tags += [f"Key={FIELD_PERMS},Value={b}"] if len(b) <= 256 else []
                 self.cli(["secretsmanager", "create-secret", "--name", name, "--secret-string", f"file://{f}",
-                          "--description", "Managed by KeyGal", "--tags"] + tags + self.common(),
+                          "--description", "Managed by Keyrack", "--tags"] + tags + self.common(),
                          secrets=(secret,))
         return pointer(self.name, name, {"region": self.opt("region")} if self.opt("region") else {})
 
@@ -115,7 +115,7 @@ class AwsSmStore(Store):
         return Secret(d["SecretString"])
 
     def find(self, q):
-        d = self.cli(["secretsmanager", "list-secrets", "--filters", f"Key=name,Values=keygal/{q.site}/",
+        d = self.cli(["secretsmanager", "list-secrets", "--filters", f"Key=name,Values={STORED_NAME}/{q.site}/",
                       f"Key=tag-key,Values={FIELD_ID}"] + self.common()).json() or {}
         out = []
         for s in d.get("SecretList") or []:
@@ -135,7 +135,7 @@ class AwsSmStore(Store):
             return "absent"
         t = self._tags(cur)
         if t.get("managed_by") != MARKER or t.get(FIELD_ID) != ctx.key_id:
-            raise StoreError("aws-sm: secret isn't KeyGal's (tag mismatch); left alone", kind="refused")
+            raise StoreError("aws-sm: secret isn't Keyrack's (tag mismatch); left alone", kind="refused")
         days = self.opt("recovery_window_days")
         days = 7 if days is None else days
         extra = ["--force-delete-without-recovery"] if days == 0 else ["--recovery-window-in-days", str(max(7, min(30, days)))]

@@ -1,12 +1,12 @@
 """Linux Secret Service via `secret-tool` (libsecret): the default recovery store on Linux.
 
-store reads the secret from stdin; attributes are the KeyGal marker and id.
+store reads the secret from stdin; attributes are the Keyrack marker and id.
 Docs: secret-tool(1) and tool/secret-tool.c (lookup: exit 1, no output when not found;
 search prints attributes on stderr).
 """
 import re
 
-from .base import Caps, FIELD_ID, FIELD_SITE, MARKER, Secret, Store, StoreError, StoreStatus, pointer, validate
+from .base import Caps, FIELD_ID, FIELD_SITE, MARKER, STORED_NAME, Secret, Store, StoreError, StoreStatus, pointer, validate
 from .keychain import account_of
 
 
@@ -30,13 +30,13 @@ class SecretToolStore(Store):
         super().__init__(opts, env=env, runner=runner, home=home)
 
     def attrs(self, site, key_id):
-        return ["service", "keygal", "account", account_of(site, key_id), FIELD_ID, key_id,
+        return ["service", STORED_NAME, "account", account_of(site, key_id), FIELD_ID, key_id,
                 FIELD_SITE, site, "managed_by", MARKER]
 
     def status(self):
         if not self.which():
             return self.not_installed()
-        r = self.run([self.binary, "lookup", "service", "keygal-probe", "account", "none"], env=self.child_env(),
+        r = self.run([self.binary, "lookup", "service", "keyrack-probe", "account", "none"], env=self.child_env(),
                      timeout=5, binary=self.opts.get("_bin"))
         if r.timed_out:
             return StoreStatus(True, False, "secret-tool didn't answer (keyring locked?)", self.login_hint)
@@ -45,7 +45,7 @@ class SecretToolStore(Store):
         return StoreStatus(True, True, "Secret Service reachable")
 
     def store(self, ctx, secret):
-        self.cli(["store", f"--label=keygal {account_of(ctx.site, ctx.key_id)}"] + self.attrs(ctx.site, ctx.key_id),
+        self.cli(["store", f"--label=keyrack {account_of(ctx.site, ctx.key_id)}"] + self.attrs(ctx.site, ctx.key_id),
                  stdin=secret, secrets=(secret,))
         p = pointer(self.name, account_of(ctx.site, ctx.key_id))
         if self.matches(self._lookup(ctx.site, ctx.key_id), ctx.sha256):
@@ -70,7 +70,7 @@ class SecretToolStore(Store):
         return s
 
     def find(self, q):
-        r = self.cli(["search", "--all", "service", "keygal", FIELD_SITE, q.site, "managed_by", MARKER], ok=(0, 1))
+        r = self.cli(["search", "--all", "service", STORED_NAME, FIELD_SITE, q.site, "managed_by", MARKER], ok=(0, 1))
         ids = re.findall(rf"attribute\.{FIELD_ID} = ([0-9a-f]{{12}})", r.err.decode(errors="replace"))
         return [pointer(self.name, account_of(q.site, k), key_id=k) for k in dict.fromkeys(ids)]
 
@@ -84,7 +84,7 @@ class SecretToolStore(Store):
         return "deleted"
 
     def describe(self, ptr):
-        return f"Secret Service: keygal {ptr.get('loc')}"
+        return f"Secret Service: {STORED_NAME} {ptr.get('loc')}"
 
 
     # ---- store ----

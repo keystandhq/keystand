@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""Sign (and check) the KeyGal recipe feed. Needs `pip install cryptography` for keygen/sign.
+"""Sign (and check) the Keyrack recipe feed. Needs `pip install cryptography` for keygen/sign.
 
   tools/sign_bundle.py keygen --key-id k2026a [--out k2026a.seed]
       Make a signing key OFFLINE. Writes "keyId:<base64 seed>" to --out (chmod 600) and prints
-      the public key to paste into TRUSTED_KEYS (keygal and extension/feed.js). Store the seed
-      file's content in a password manager and in the KEYGAL_FEED_SIGNING_KEY secret
+      the public key to paste into TRUSTED_KEYS (keyrack and extension/feed.js). Store the seed
+      file's content in a password manager and in the KEYRACK_FEED_SIGNING_KEY secret
       (GitHub Environment `publish`), then delete the file.
 
-  KEYGAL_FEED_SIGNING_KEY="k2026a:<seed>[,k2027a:<seed>]" tools/sign_bundle.py sign dist/recipes.json
+  KEYRACK_FEED_SIGNING_KEY="k2026a:<seed>[,k2027a:<seed>]" tools/sign_bundle.py sign dist/recipes.json
       Writes dist/recipes.json.sig, one signature per key (rotation: sign with old and new).
 
   tools/sign_bundle.py verify dist/recipes.json [--pub k2026a:<base64 pub>]... [--pure]
-      Verify with keygal's verify_bundle against --pub keys (default: keygal's TRUSTED_KEYS).
+      Verify with keyrack's verify_bundle against --pub keys (default: keyrack's TRUSTED_KEYS).
 
-  tools/sign_bundle.py pubkey      # public key(s) for the seed(s) in KEYGAL_FEED_SIGNING_KEY
+  tools/sign_bundle.py pubkey      # public key(s) for the seed(s) in KEYRACK_FEED_SIGNING_KEY
 """
 import argparse
 import base64
@@ -27,8 +27,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def keygal():
-    loader = importlib.machinery.SourceFileLoader("keygal_script", str(ROOT / "keygal"))
+def keyrack():
+    loader = importlib.machinery.SourceFileLoader("keyrack_script", str(ROOT / "keyrack"))
     spec = importlib.util.spec_from_loader(loader.name, loader)
     mod = importlib.util.module_from_spec(spec)
     loader.exec_module(mod)
@@ -36,13 +36,13 @@ def keygal():
 
 
 def seeds():
-    raw = os.environ.get("KEYGAL_FEED_SIGNING_KEY", "").strip()
+    raw = (os.environ.get("KEYRACK_FEED_SIGNING_KEY") or os.environ.get("KEYGAL_FEED_SIGNING_KEY") or "").strip()   # KEYGAL_: pre-rename name
     out = []
     for part in filter(None, (p.strip() for p in raw.replace("\n", ",").split(","))):
         kid, _, b64 = part.partition(":")
         seed = base64.b64decode(b64)
         if not kid or len(seed) != 32:
-            sys.exit("sign_bundle: KEYGAL_FEED_SIGNING_KEY must be keyId:<base64 32-byte seed>[,…]")
+            sys.exit("sign_bundle: KEYRACK_FEED_SIGNING_KEY must be keyId:<base64 32-byte seed>[,…]")
         out.append((kid, seed))
     return out
 
@@ -84,14 +84,14 @@ def main():
         with os.fdopen(fd, "w") as fh:
             fh.write(f"{a.key_id}:{base64.b64encode(seed).decode()}\n")
         print(f"private seed written to {out} (chmod 600). Move it to your password manager and the")
-        print("KEYGAL_FEED_SIGNING_KEY secret, then delete the file. Public key for TRUSTED_KEYS:")
+        print("KEYRACK_FEED_SIGNING_KEY secret, then delete the file. Public key for TRUSTED_KEYS:")
         print(json.dumps({a.key_id: pub_b64(private(seed))}))
     elif a.cmd == "pubkey":
         print(json.dumps({kid: pub_b64(private(seed)) for kid, seed in seeds()}))
     elif a.cmd == "sign":
         keys = seeds()
         if not keys:
-            sys.exit("sign_bundle: KEYGAL_FEED_SIGNING_KEY is not set")
+            sys.exit("sign_bundle: KEYRACK_FEED_SIGNING_KEY is not set")
         data = Path(a.bundle).read_bytes()
         sig = {"format": 1, "sigs": [{"keyId": kid, "alg": "Ed25519", "sig": base64.b64encode(private(seed).sign(data)).decode()}
                                      for kid, seed in keys]}
@@ -99,7 +99,7 @@ def main():
         out.write_text(json.dumps(sig, indent=1) + "\n")
         print(f"signed {a.bundle} with {', '.join(k for k, _ in keys)} -> {out}")
     elif a.cmd == "verify":
-        kg = keygal()
+        kg = keyrack()
         trusted = dict(p.split(":", 1) for p in a.pub) if a.pub else None
         data = Path(a.bundle).read_bytes()
         sig = Path(a.sig or a.bundle + ".sig").read_text()

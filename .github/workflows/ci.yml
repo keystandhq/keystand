@@ -37,11 +37,11 @@ jobs:
       - name: Syntax checks
         run: |
           node --check extension/*.js tools/verify_bundle.js
-          python3 -c "import ast; ast.parse(open('keygal').read())"
+          python3 -c "import ast; ast.parse(open('keyrack').read())"
           python3 -m compileall -q kgstores
 
       - name: Recipe lint (authoritative rules)
-        run: ./keygal recipe lint
+        run: ./keyrack recipe lint
 
       - name: Recipe schema (reference)
         run: python3 tools/schema_check.py
@@ -49,9 +49,9 @@ jobs:
       - name: Ephemeral sign/verify round trip (throwaway key, never stored)
         run: |
           d="$(mktemp -d)"
-          ./keygal recipe bundle --out "$d"
+          ./keyrack recipe bundle --out "$d"
           python3 tools/sign_bundle.py keygen --key-id ci --out "$d/ci.seed" > /dev/null
-          export KEYGAL_FEED_SIGNING_KEY="$(cat "$d/ci.seed")"
+          export KEYRACK_FEED_SIGNING_KEY="$(cat "$d/ci.seed")"
           python3 tools/sign_bundle.py sign "$d/recipes.json"
           pub="$(python3 tools/sign_bundle.py pubkey | python3 -c 'import json,sys; print(" ".join(f"--pub {k}:{v}" for k, v in json.load(sys.stdin).items()))')"
           python3 tools/sign_bundle.py verify "$d/recipes.json" $pub

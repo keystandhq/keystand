@@ -3,19 +3,19 @@
 Pure functions over plain dicts (the helper and the CLI own the file I/O and the lock), so the
 routing rules can be tested without a browser.
 
-~/.keygal/sites.json (keygal.sites/1):
-  {"schema": "keygal.sites/1",
+~/.keyrack/sites.json (keyrack.sites/1):
+  {"schema": "keyrack.sites/1",
    "profiles": {"<chrome profile email>": {"firstSeen": iso, "lastSeen": iso}},
    "sites":    {"<site>": [{"profile", "account", "state", "checkedAt", "source"}]}}
 state is signed-in | signed-out | unknown; source is scan | mint | manual.
 
-~/.keygal/profiles.json ({site: profile}) is hand-written and stays authoritative: it is read as
-"manual" entries, never rewritten by a scan, and only `keygal profiles set|unset` edits it.
+~/.keyrack/profiles.json ({site: profile}) is hand-written and stays authoritative: it is read as
+"manual" entries, never rewritten by a scan, and only `keyrack profiles set|unset` edits it.
 Nothing here holds a cookie, a key or a page URL.
 """
 import datetime
 
-SCHEMA = "keygal.sites/1"
+SCHEMA = "keyrack.sites/1"
 STATES = ("signed-in", "signed-out", "unknown")
 SOURCES = ("scan", "mint", "manual")
 FMT = "%Y-%m-%dT%H:%M:%SZ"
@@ -69,7 +69,8 @@ def normalize(raw) -> dict:
     d = empty()
     if not isinstance(raw, dict):
         return d
-    wrapped = raw.get("schema") == SCHEMA or isinstance(raw.get("sites"), dict)
+    from .compat import schema_is
+    wrapped = schema_is(raw.get("schema"), SCHEMA) or isinstance(raw.get("sites"), dict)
     sites = raw.get("sites") if wrapped else raw
     if wrapped and isinstance(raw.get("profiles"), dict):
         for p, v in raw["profiles"].items():
@@ -162,7 +163,7 @@ def _fmt(p, row):
 def _ambiguous(site, profiles, for_site):
     return (f"several Chrome profiles are signed in to {site}: {', '.join(_fmt(p, for_site.get(p)) for p in profiles)}. "
             f"Choose one with --profile <email>, or --account <{site} login>, "
-            f"or save a default: keygal profiles set {site} <profile>.")
+            f"or save a default: keyrack profiles set {site} <profile>.")
 
 
 def route(d, manual, want, site, account, live):
@@ -199,7 +200,7 @@ def route(d, manual, want, site, account, live):
         known = [_fmt(p, for_site[p]) for p in pool if state(p) == "signed-in"]
         return out(error=f"no connected Chrome profile is known to be signed in to {site} as '{account}'"
                          + (f" (signed in: {', '.join(known)})" if known else "")
-                         + f". Run `keygal profiles scan {site}` to refresh, or pass --profile.", kind="no-account", cands=pool)
+                         + f". Run `keyrack profiles scan {site}` to refresh, or pass --profile.", kind="no-account", cands=pool)
     mp = manual.get(site) if site else None
     if mp:
         hit = match_profile(mp, live)
@@ -209,8 +210,8 @@ def route(d, manual, want, site, account, live):
         return out()
     if not site:
         if len(live) > 1:
-            return out(error=f"KeyGal is running in several Chrome profiles ({', '.join(live)}). "
-                             "Pass --profile <email> or set KEYGAL_PROFILE.", kind="none-signed-in", cands=live)
+            return out(error=f"Keyrack is running in several Chrome profiles ({', '.join(live)}). "
+                             "Pass --profile <email> or set KEYRACK_PROFILE.", kind="none-signed-in", cands=live)
         return out(live[0])
     signed = [p for p in live if state(p) == "signed-in"]
     if len(signed) == 1:
@@ -223,6 +224,6 @@ def route(d, manual, want, site, account, live):
     if len(maybe) == 1:
         return out(maybe[0])
     return out(error=f"no connected Chrome profile is known to be signed in to {site} (several Chrome profiles are connected: "
-                     f"{', '.join(live)}). Sign in to {site} in one of them, then `keygal profiles scan {site}`; "
-                     f"or pass --profile <email>, or save a default: keygal profiles set {site} <profile>.",
+                     f"{', '.join(live)}). Sign in to {site} in one of them, then `keyrack profiles scan {site}`; "
+                     f"or pass --profile <email>, or save a default: keyrack profiles set {site} <profile>.",
                kind="none-signed-in", cands=live)

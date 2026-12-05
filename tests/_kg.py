@@ -1,7 +1,7 @@
-"""Load the single-file `keygal` script as a module for tests.
+"""Load the single-file `keyrack` script as a module for tests.
 
 HOME is pointed at a throwaway folder first, so nothing a test does can touch
-the real ~/.keygal (ledger, recipes, feed cache) or the Keychain paths.
+the real ~/.keyrack (ledger, recipes, feed cache) or the Keychain paths.
 """
 import importlib.machinery
 import importlib.util
@@ -15,9 +15,10 @@ TESTS = ROOT / "tests"
 FIXTURES = TESTS / "fixtures"
 VECTORS = TESTS / "vectors"
 
-_HOME = tempfile.mkdtemp(prefix="keygal-test-home-")
+_HOME = tempfile.mkdtemp(prefix="keyrack-test-home-")
 os.environ["HOME"] = _HOME
-os.environ.pop("KEYGAL_PROFILE", None)
+for _v in [k for k in os.environ if k.startswith(("KEYRACK_", "KEYGAL_")) and "_LIVE" not in k]:
+    os.environ.pop(_v)   # the user's own settings (profile, dev mode, feed URL; KEYGAL_ = the old names)
 
 # Every CLI a store can call is faked, first on PATH, for every test: nothing here can reach the
 # real Keychain, 1Password, gh, ... even if they're installed. See tests/fakes/fakecli.py.
@@ -69,7 +70,7 @@ class Fakes:
 
 
 def load():
-    loader = importlib.machinery.SourceFileLoader("keygal_under_test", str(ROOT / "keygal"))
+    loader = importlib.machinery.SourceFileLoader("keyrack_under_test", str(ROOT / "keyrack"))
     spec = importlib.util.spec_from_loader(loader.name, loader)
     mod = importlib.util.module_from_spec(spec)
     loader.exec_module(mod)
@@ -79,12 +80,12 @@ def load():
 kg = load()
 
 import kgstores.fingerprint as _fpmod  # noqa: E402
-_fpmod.DEFAULT_BACKEND = "file"   # the salt in ~/.keygal/fp_salt (temp HOME); test_where covers the Keychain path
+_fpmod.DEFAULT_BACKEND = "file"   # the salt in ~/.keyrack/fp_salt (temp HOME); test_where covers the Keychain path
 
 
 def fresh_home():
-    """A new empty ~/.keygal for one test; returns its path."""
-    home = Path(tempfile.mkdtemp(prefix="keygal-test-", dir=_HOME))
+    """A new empty ~/.keyrack for one test; returns its path."""
+    home = Path(tempfile.mkdtemp(prefix="keyrack-test-", dir=_HOME))
     for name, sub in (("HOME", ""), ("USER_RECIPES", "recipes"), ("LEDGER", "ledger.json"),
                       ("SITES_FILE", "sites.json"), ("SITE_PROFILES", "profiles.json")):
         if hasattr(kg, name):
@@ -114,7 +115,7 @@ class Server:
         import json as _json
         import urllib.error
         import urllib.request
-        h = {"X-KeyGal": "1", "Content-Type": "application/json", **(headers or {})}
+        h = {"X-Keyrack": "1", "Content-Type": "application/json", **(headers or {})}
         req = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", method=method, headers=h,
                                      data=_json.dumps(body).encode() if body is not None else None)
         try:

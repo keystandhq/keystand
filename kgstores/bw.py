@@ -2,14 +2,14 @@
 
 Verified against https://bitwarden.com/help/cli/ (2026-12-04): `bw status` JSON, `bw create item` and
 `bw create folder` reading base64 JSON from stdin, `bw list items --search --folderid`, `bw get item`,
-`bw delete item [--permanent]`, `--nointeraction`. KeyGal never runs `bw unlock` or sees a password.
+`bw delete item [--permanent]`, `--nointeraction`. Keyrack never runs `bw unlock` or sees a password.
 Items: folder "KeyGal", name keygal/<site>/<id>, login.password = key, custom fields managed_by=keygal,
 keygal_id, keygal_site.
 """
 import base64
 import json
 
-from .base import (Caps, FIELD_ID, FIELD_PERMS, FIELD_SITE, MARKER, Secret, Store, StoreError, StoreStatus, item_name,
+from .base import (Caps, DEFAULT_FOLDER, FIELD_ID, FIELD_PERMS, FIELD_SITE, MARKER, STORED_NAME, Secret, Store, StoreError, StoreStatus, item_name,
                    parse_item_name, pointer, validate)
 
 
@@ -31,7 +31,7 @@ class BwStore(Store):
     timeout = 30.0
 
     def folder_name(self):
-        return self.opt("folder") or "KeyGal"
+        return self.opt("folder") or DEFAULT_FOLDER
 
     def status(self):
         if not self.which():
@@ -82,7 +82,7 @@ class BwStore(Store):
             if it.get("name") == name and self._ours(it, ctx.key_id) and \
                     self.matches(Secret(((it.get("login") or {}).get("password")) or ""), ctx.sha256):
                 return pointer(self.name, validate("opaque", it["id"]), {"folder": self.folder_name(), "name": name})
-        item = {"type": 1, "name": name, "folderId": fid, "notes": "Managed by KeyGal", "favorite": False,
+        item = {"type": 1, "name": name, "folderId": fid, "notes": "Managed by Keyrack", "favorite": False,
                 "login": {"username": None, "password": secret.reveal_str(), "uris": []},
                 "fields": [{"name": "managed_by", "value": MARKER, "type": 0},
                            {"name": FIELD_ID, "value": ctx.key_id, "type": 0},
@@ -111,7 +111,7 @@ class BwStore(Store):
         if not fid:
             return []
         out = []
-        for it in self._items(fid, f"keygal/{q.site}/"):
+        for it in self._items(fid, f"{STORED_NAME}/{q.site}/"):
             parsed = parse_item_name(it.get("name"))
             if parsed and parsed[0] == q.site and self._ours(it, parsed[1]):
                 out.append(pointer(self.name, validate("opaque", it["id"]), {"folder": self.folder_name(),
@@ -131,7 +131,7 @@ class BwStore(Store):
                 return "absent"
             raise
         if not self._ours(it, ctx.key_id):
-            raise StoreError("bw: item isn't KeyGal's (marker/id mismatch); left alone", kind="refused")
+            raise StoreError("bw: item isn't Keyrack's (marker/id mismatch); left alone", kind="refused")
         self.cli(["delete", "item", ptr["loc"], "--nointeraction"] + (["--permanent"] if self.opt("permanent") else []))
         return "deleted"
 

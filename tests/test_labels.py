@@ -1,5 +1,5 @@
-"""Naming keys and picking one: `get --label/--id`, refusing ambiguous reuse, `keygal label`,
-uniqueness, `list --label`, .keygal.json label/id with `keygal up`. No browser, fake CLIs, temp homes."""
+"""Naming keys and picking one: `get --label/--id`, refusing ambiguous reuse, `keyrack label`,
+uniqueness, `list --label`, .keyrack.json label/id with `keyrack up`. No browser, fake CLIs, temp homes."""
 import json
 import os
 import subprocess
@@ -195,8 +195,8 @@ class CliLabelTest(CliBase):
     def seed(self):
         ents = [
             {"id": "aaaaaaaaaaaa", "site": "openrouter", "status": "active", "hint": "or_aaaa…aaaa", "v": 2,
-             "label": "keygal-app-2026-12-01", "account": "one", "pointers": [], "pending": [], "createdAt": "2026-12-01",
-             "siteRecord": {"confidence": "strong", "rowBy": "rowText", "rowMatch": "keygal-app-2026-12-01(xyz)"}},
+             "label": "keyrack-app-2026-12-01", "account": "one", "pointers": [], "pending": [], "createdAt": "2026-12-01",
+             "siteRecord": {"confidence": "strong", "rowBy": "rowText", "rowMatch": "keyrack-app-2026-12-01(xyz)"}},
             {"id": "aaaabbbbbbbb", "site": "openrouter", "status": "active", "hint": "or_bbbb…bbbb", "v": 2,
              "label": "prod", "account": "one", "pointers": [], "pending": [], "createdAt": "2026-12-02",
              "perms": ["admin"], "scope": {}},
@@ -214,21 +214,21 @@ class CliLabelTest(CliBase):
         self.seed()
         code, out, err = run(kg.cmd_label, target="aaaaaaaa", new_label="staging", json=False)
         self.assertEqual(code, 0, err)
-        self.assertIn("renamed keygal-app-2026-12-01 -> staging", out)
+        self.assertIn("renamed keyrack-app-2026-12-01 -> staging", out)
         self.assertIn("ledger only", out)
         e = self.ledger()["aaaaaaaaaaaa"]
-        self.assertEqual((e["label"], e["siteLabel"]), ("staging", "keygal-app-2026-12-01"))
+        self.assertEqual((e["label"], e["siteLabel"]), ("staging", "keyrack-app-2026-12-01"))
         self.assertTrue(e["labelAt"])
         # a second rename keeps the website's name, and revoke still finds the row by it
         code, out, _ = run(kg.cmd_label, target="aaaaaaaaaaaa", new_label="stage2", json=True)
         d = json.loads(out)
         self.assertEqual((code, d["schema"], d["label"], d["previous"], d["siteLabel"]),
-                         (0, "keygal.label/1", "stage2", "staging", "keygal-app-2026-12-01"))
+                         (0, "keyrack.label/1", "stage2", "staging", "keyrack-app-2026-12-01"))
         e = self.ledger()["aaaaaaaaaaaa"]
         recipe = {"revoke": {"rowText": "{label}({last3})"}}
         ident, prob = kg.revoke_identity(e, recipe, key="or_" + "q" * 30 + "xyz")
         self.assertIsNone(prob)
-        self.assertEqual(ident, {"rowText": "keygal-app-2026-12-01(xyz)"})
+        self.assertEqual(ident, {"rowText": "keyrack-app-2026-12-01(xyz)"})
 
     def test_rename_uniqueness_and_validation(self):
         self.seed()
@@ -260,7 +260,7 @@ class CliLabelTest(CliBase):
         self.assertIn("(no keys match)", out)
         run(kg.cmd_label, target="aaaaaaaa", new_label="staging", json=False)
         code, out, _ = run(kg.cmd_ledger_list, check=False, json=False, perm=None, scope=None, label="stag*")
-        self.assertIn("staging (on site: keygal-app-2026-12-01)", out)
+        self.assertIn("staging (on site: keyrack-app-2026-12-01)", out)
 
     def ambiguous(self):
         es = [json.loads(json.dumps(e)) for e in json.loads(kg.LEDGER.read_text())[:2]]
@@ -315,7 +315,7 @@ class CliLabelTest(CliBase):
         root = self.tmp / "app"
         root.mkdir()
         subprocess.run(["git", "init", "-q", str(root)], check=True)
-        (root / ".keygal.json").write_text(json.dumps({"stores": ["env"], "sites": sites}))
+        (root / ".keyrack.json").write_text(json.dumps({"stores": ["env"], "sites": sites}))
         os.chdir(root)
 
     def test_up_with_label_and_id(self):

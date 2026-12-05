@@ -1,14 +1,14 @@
-"""The local half of `keygal where`: look for copies of ledger keys in a FIXED list of likely places.
+"""The local half of `keyrack where`: look for copies of ledger keys in a FIXED list of likely places.
 
 What is scanned (never the whole disk):
   - the repo: .env*, *.env, config files, docker-compose files, scripts and code (same skips and limits as
-    `keygal init`: no node_modules/.git/vendor/venv/dist/build, <= 5000 files, <= 512 KB each);
+    `keyrack init`: no node_modules/.git/vendor/venv/dist/build, <= 5000 files, <= 512 KB each);
   - the repo's git history, via pickaxe (`git log -S<hint head>`; the head is the ledger hint, already
-    public in `keygal list`), capped in commits, bytes and time;
+    public in `keyrack list`), capped in commits, bytes and time;
   - shell history (~/.zsh_history, ~/.bash_history, fish) and shell rc files;
   - a short list of dotfiles where keys end up (~/.npmrc, ~/.netrc, ~/.aws/*, ~/.config/<depth 3>, ...);
   - extra paths from the global config (`"where": {"paths": [...], "exclude": [...]}`).
-Never browser profiles, mail, messages, photos, the Keychain, ~/.ssh, ~/.gnupg or ~/.keygal, even if
+Never browser profiles, mail, messages, photos, the Keychain, ~/.ssh, ~/.gnupg or ~/.keyrack, even if
 the config names them.
 
 How a copy is recognised: candidates are narrowed by the key's hint (prefix + 8 chars ... last 4), then
@@ -57,7 +57,7 @@ DENY = ("~/Library/Mail", "~/Library/Messages", "~/Library/Safari", "~/Library/C
         "~/Library/Application Support/Arc", "~/Library/Application Support/com.apple.TCC",
         "~/Library/Application Support/AddressBook", "~/Library/Calendars", "~/.mozilla", "~/.thunderbird",
         "~/.config/google-chrome", "~/.config/chromium", "~/.config/BraveSoftware", "~/.config/microsoft-edge",
-        "~/.ssh", "~/.gnupg", "~/.keygal", "~/.password-store", "~/.local/share/keyrings")
+        "~/.ssh", "~/.gnupg", "~/.keyrack", "~/.password-store", "~/.local/share/keyrings")
 KEYCH = r"A-Za-z0-9_\-."
 STOP = set(" \t\r\n\"'`,;()[]{}<>|\\")
 VAR_LEFT = re.compile(r"([A-Za-z_][A-Za-z0-9_.\-]{0,63})[\"']?\s*(?:=|:|=>|\s)\s*[\"']?\s*$")
@@ -199,7 +199,7 @@ class Scanner:
             if kind == "shell-history":
                 self.findings.append({"finding": "key in shell history", "path": str(f), "line": h["line"],
                                       "key_id": h["key_id"], "advice": "delete that line from the history file "
-                                      "(then open a new shell), and rotate the key: keygal rotate " + h["key_id"]})
+                                      "(then open a new shell), and rotate the key: keyrack rotate " + h["key_id"]})
 
     def _walk(self, root: Path, depth=None, text_only=True):
         n = 0
@@ -317,7 +317,7 @@ class Scanner:
                                     self.findings.append({
                                         "finding": "key in git history", "path": h["path"], "line": newline,
                                         "key_id": t.id, "advice": "the key is in this repo's history (and any clone or "
-                                        "fork of it): rotate it (keygal rotate " + t.id + "); rewriting history "
+                                        "fork of it): rotate it (keyrack rotate " + t.id + "); rewriting history "
                                         "(git filter-repo) only helps if nobody else has a copy"})
                                 break
                     newline += 1

@@ -79,9 +79,9 @@ class CliTest(unittest.TestCase):
             self.assertEqual(kg.cmd_rm(types.SimpleNamespace(site="example")), 1)
 
     def test_lint_command_exit_codes(self):
-        ok = subprocess.run([sys.executable, str(ROOT / "keygal"), "recipe", "lint"], capture_output=True, text=True)
+        ok = subprocess.run([sys.executable, str(ROOT / "keyrack"), "recipe", "lint"], capture_output=True, text=True)
         self.assertEqual(ok.returncode, 0, ok.stdout)
-        bad = subprocess.run([sys.executable, str(ROOT / "keygal"), "recipe", "lint", str(FIXTURES / "bad" / "off-domain-check.json")],
+        bad = subprocess.run([sys.executable, str(ROOT / "keyrack"), "recipe", "lint", str(FIXTURES / "bad" / "off-domain-check.json")],
                              capture_output=True, text=True)
         self.assertEqual(bad.returncode, 1)
         self.assertIn("check.url", bad.stdout)

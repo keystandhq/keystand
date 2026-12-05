@@ -58,7 +58,7 @@ function openPage(rec) {
 }
 
 // The same order of work as runRecipe in background.js, minus tabs and timers.
-async function replay(rec, page, label = "keygal-test") {
+async function replay(rec, page, label = "keyrack-test") {
   const steps = rec.recipe.steps;
   const mintAt = steps.findIndex((s) => s.mints);
   const read = steps.find((s) => s.action === "readKey") || {};
