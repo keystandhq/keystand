@@ -17,7 +17,10 @@
       "selectors": [
         ["aria/Create new API key"],
         ["text/Create new API key"]
-      ]
+      ],
+      "keyrack": {
+        "note": "Dialog 'Create new API key' has only a name (no expiry, scope or limit). Cap: 300 keys per account."
+      }
     },
     {
       "type": "customStep",
@@ -53,13 +56,20 @@
     "value": "Bearer {key}",
     "note": "free; bogus key -> 401"
   },
-  "revoke": null,
+  "revoke": {
+    "rowButtonSelector": "td:last-child > div > div:nth-of-type(2)",
+    "rowButton": null,
+    "menuItem": null,
+    "nativeConfirm": null,
+    "confirmButton": "Revoke",
+    "note": "Rows: Name, Tracking ID (truncated UUID, copy button), Key 'sk-xxxxx*****xxxx' (9 random chars shown, so the row is found by display), Created, Last used, then two unlabeled icon buttons: 1st edit, 2nd revoke. Confirm dialog 'Revoke API key' (doesn't name the key) with Cancel / Revoke."
+  },
   "learnedBy": "agent",
-  "learnedAt": "2026-12-04",
+  "learnedAt": "2026-12-05T02:20:00Z",
   "verified": {
-    "level": "canary",
-    "at": "2026-12-04",
-    "notes": "Seen live in a logged-in Chrome profile via Keyrack: keys table (Name, Tracking ID, Key 'sk-xxxxx*****xxxx', Created, Last used). 'Create new API key' opens dialog with input placeholder 'Name of the API key', buttons Cancel / 'Create API key'. Closed with Cancel. Cap: 300 keys per account. Post-create reveal, tidy-up and per-row revoke not yet seen."
+    "level": "lifecycle",
+    "at": "2026-12-05",
+    "notes": "Full lifecycle run live 2026-12-05 through Keyrack (user@acme profile, zero balance is fine): Create new API key > name > Create API key; key (sk-) read from screen; check /user/balance valid; matched certain at creation, strong by display on re-match; revoked via the row's 2nd icon button > Revoke; row gone. DeepSeek offers no expiry, scope or spend limit per key."
   },
   "account": {
     "note": "Only in a modal: avatar name -> Settings -> Account shows a masked email. No page or whoami found yet; Keyrack records the account as unknown."

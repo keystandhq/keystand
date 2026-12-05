@@ -25,7 +25,7 @@
     },
     {
       "action": "click",
-      "selector": "button",
+      "selector": null,
       "text": "Never",
       "note": "Expiration select; options 1 day, 7, 30, 90 days, 1 year."
     },
@@ -36,7 +36,7 @@
     },
     {
       "action": "click",
-      "selector": "button",
+      "selector": null,
       "text": "Select preset",
       "note": "Scope preset select."
     },

@@ -1,0 +1,135 @@
+{
+  "format": "keyrack.recipe/2",
+  "site": "supabase",
+  "domains": ["supabase.com"],
+  "envVar": "SUPABASE_ACCESS_TOKEN",
+  "startUrl": "https://supabase.com/dashboard/account/tokens",
+  "keysPage": "https://supabase.com/dashboard/account/tokens",
+  "loginPatterns": [
+    "/sign-in",
+    "/sign-up",
+    "/login",
+    "accounts.google.com",
+    "github.com/login"
+  ],
+  "steps": [
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Generate new token"],
+        ["text/Generate new token"]
+      ]
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.fill",
+      "parameters": {
+        "selectors": [
+          ["input[name=\"tokenName\"]"]
+        ],
+        "value": "{label}"
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Select an organization"],
+        ["text/Select an organization"]
+      ]
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/{scope:org}"],
+        ["text/{scope:org}"]
+      ],
+      "keyrack": {
+        "note": "the user's organization, from --scope org=<name>"
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Select projects"],
+        ["text/Select projects"]
+      ]
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/{scope:project}"],
+        ["text/{scope:project}"]
+      ],
+      "keyrack": {
+        "note": "one project, from --scope project=<name>"
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Preset · No access"],
+        ["text/Preset · No access"]
+      ]
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Read-only"],
+        ["text/Read-only"]
+      ],
+      "keyrack": {
+        "note": "least privilege; presets: No access, Read-only, Full access"
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Review access"],
+        ["text/Review access"]
+      ]
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.mint",
+      "parameters": {
+        "selectors": [
+          ["aria/Create token"],
+          ["text/Create token"]
+        ]
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.readKey",
+      "parameters": {
+        "prefix": "sbp_"
+      }
+    }
+  ],
+  "check": {
+    "url": "https://api.supabase.com/v1/projects",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "Management API; bogus token 401"
+  },
+  "revoke": {
+    "rowButton": "More options",
+    "menuItem": "Delete token",
+    "nativeConfirm": null,
+    "confirmButton": "Delete",
+    "note": "Rows show sbp_ + first 12 + last 4 (strong mask match). Row menu 'More options' (Radix dropdown): View permissions / Delete token. Confirm dialog 'Confirm to delete' names the token; button 'Delete'."
+  },
+  "expiry": {
+    "days": 7,
+    "note": "Default '7 days RECOMMENDED'; options 24 hours, 7, 30, 90 days, Custom, Never."
+  },
+  "perms": ["read-only"],
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-05T00:00:00Z",
+  "verified": {
+    "level": "lifecycle",
+    "at": "2026-12-05",
+    "notes": "Full lifecycle run live 2026-12-05 through Keyrack: Generate new token > name > org and project picked from --scope ({scope:org}/{scope:project}) > preset Read-only > Review access > Create token; sbp_ token read from screen; check on api.supabase.com/v1/projects valid; strong mask match (12 head + 4 tail); revoked via More options > Delete token > Delete; row gone."
+  },
+  "docs": ["https://supabase.com/docs/guides/platform/access-control"]
+}
