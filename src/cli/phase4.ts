@@ -43,7 +43,7 @@ export function driverOf(f: Flags): "human" | "agent" {
   }
 }
 
-function describeCandidate(c: Obj): string {
+export function describeCandidate(c: Obj): string {
   const p = c.perms !== null && c.perms !== undefined || c.scope !== null && c.scope !== undefined
     ? perms.describe(c)
     : "perms ?";
@@ -96,7 +96,7 @@ async function withFlow<T>(c: Ctx, fn: (fl: Flow) => Promise<T>): Promise<T> {
   }
 }
 
-function forwardedEnv(fl: Flow): Obj {
+export function forwardedEnv(fl: Flow): Obj {
   const out: Obj = {};
   for (const name of Object.keys(STORES)) {
     for (const v of fl.cfg.forwardEnv(name)) {
@@ -117,7 +117,7 @@ export async function requestGet(c: Ctx, fl: Flow, site: string, o: Obj, quiet: 
     var: o.var ?? null,
     new: !!o.isNew,
     to: o.to ?? null,
-    cwd: Deno.cwd(),
+    cwd: o.cwd ?? Deno.cwd(),
     fwd_env: forwardedEnv(fl),
     ...(o.reuseOnly ? { reuse_only: true } : {}),
     ...(o.perms?.length ? { perms: [...o.perms] } : {}),

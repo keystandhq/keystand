@@ -31,6 +31,7 @@ import * as p4 from "./phase4.ts";
 import { ledgerFor } from "../core/db.ts";
 import { keyFlags } from "../helper/sitekeys.ts";
 import * as lc from "./lifecycle.ts";
+import * as initUp from "./init.ts";
 
 // ---------- tiny argv parser ----------
 interface Args {
@@ -379,6 +380,7 @@ usage:
   keyrack-next recipe show <site>
   keyrack-next recipe list [--json]
   keyrack-next list [--json] [--perm p] [--scope k=v] [--label glob]
+  keyrack-next init [path] [--yes] [--json] | up [--dry-run] [--json] [--new] [--account A]   (a repo's keys)
   keyrack-next licenses | permissions | --version`;
 
 export async function main(argv: string[]): Promise<number> {
@@ -452,6 +454,10 @@ export async function main(argv: string[]): Promise<number> {
         return await p4.cmdRotate(c, rest1, a.flags, a.multi);
       case "ledger":
         return await p4.cmdLedger(c, rest1, a.flags);
+      case "init":
+        return await initUp.cmdInit(c, rest1, a.flags);
+      case "up":
+        return await initUp.cmdUp(c, a.flags);
       case "discover":
         return await lc.cmdDiscover(c, rest1, a.flags);
       case "link":

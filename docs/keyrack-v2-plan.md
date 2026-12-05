@@ -759,7 +759,11 @@ ambiguous and zero matches, no value appears in any output or in the ledger; the
   popup, learn test --full, through the real background.js on the mock dashboard), `lifecycle_test.ts`,
   `stores_*_test.ts`, `flow_test.ts`, `rotate_test.ts`, `where_test.ts`, `scan_test.ts`, `fingerprint_test.ts`,
   `cloudflare_test.ts`, `catalog_test.ts`, `masks_test.ts`, `db_test.ts`, `diff4_test.ts` (Python vs TS per JSON command).
-- Not done: `init`/`up`/`doctor`/`profiles` commands (Python keeps them), `health` as its own command (`track` covers the
+- `init` / `up` (done): `src/cli/init.ts` (`cmdInit`, `cmdUp`) with `src/helper/projectplan.ts` (start/run command,
+  `build`, `mergeAdditive`, gitignore state), `src/core/difflib.ts` (Python `unified_diff`); `tests/deno/init_up_test.ts`
+  runs the fixture repos through both builds (identical stdout/stderr/exit code/`.keyrack.json`/`.gitignore`) and `up`
+  against a fake 8798 helper (phases, readiness gate, exit codes). Difference D25.
+- Not done: `doctor`/`profiles` commands (Python keeps them), `health` as its own command (`track` covers the
   findings), `match --pick`/`resolve`/`forget`, `.env` delivery in the CLI process (the helper writes it, as in
   Python), finish-by-hand paste into keyrack-next (`/manual` stays with the Python helper).
 

@@ -107,6 +107,15 @@ export async function writeAtomic0600(path: string, text: string): Promise<void>
   await Deno.rename(tmp, p);
 }
 
+/** Atomic write with the default mode (tmp file + rename), like Python's `write_text` to a tmp name + os.replace
+ * (`keyrack init` writing a project's .keyrack.json, which is safe to commit). */
+export async function writeAtomic(path: string, text: string): Promise<void> {
+  const p = guard(path);
+  const tmp = p + ".tmp";
+  await Deno.writeTextFile(tmp, text);
+  await Deno.rename(tmp, p);
+}
+
 /** Plain write (output files such as converted recipes), creating folders. */
 export async function writeText(path: string, text: string): Promise<void> {
   const p = guard(path);

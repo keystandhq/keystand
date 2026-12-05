@@ -1,7 +1,7 @@
 // The repo reader `keyrack where --repo` (and later `init`) needs, from kgstores/project.py: scan() (variable names
 // the repo needs, .env files, workflow secrets, vault/deploy markers), markers(), githubRepo() and KEYISH.
 // Values in .env files are never kept: only variable names, plus whether a value is a 1Password `op://` reference.
-// Not ported here (init only): start_command, run_command, build, merge_additive, gitignore_state.
+// The init/up half (start_command, run_command, build, merge_additive, gitignore_state) is in projectplan.ts.
 import * as fs from "../core/fs.ts";
 import { join, resolve } from "../core/path.ts";
 import { valid } from "../core/idents.ts";
@@ -59,6 +59,8 @@ export interface ProjectScan {
   files: number;
   truncated: boolean;
   markers: Record<string, Record<string, any>>;
+  /** how the app starts (init/up; set by scan) */
+  start?: { cmd: string | null; from: string | null; loads_env: string | null };
 }
 
 function suffix(name: string): string {
@@ -80,7 +82,7 @@ export async function readSmall(f: string, max = MAX_BYTES): Promise<string | nu
   }
 }
 
-function add(d: Record<string, string[]>, v: string, where: string): void {
+export function add(d: Record<string, string[]>, v: string, where: string): void {
   v = v.toUpperCase();
   if (valid("var", v)) {
     d[v] ??= [];
@@ -167,7 +169,7 @@ export async function scan(root: string): Promise<ProjectScan> {
 }
 
 // ---------- markers ----------
-function first(rx: RegExp, text: string | null): string | null {
+export function first(rx: RegExp, text: string | null): string | null {
   const m = (text ?? "").match(new RegExp(rx.source, "m"));
   return m ? m[1] : null;
 }
@@ -189,7 +191,7 @@ export async function githubRepo(root: string): Promise<string | null> {
   return m ? ok("repo", m[1]) : null;
 }
 
-function jsonObj(text: string | null): Record<string, any> {
+export function jsonObj(text: string | null): Record<string, any> {
   try {
     const d = JSON.parse(text || "{}");
     return d && typeof d === "object" && !Array.isArray(d) ? d : {};
@@ -198,7 +200,7 @@ function jsonObj(text: string | null): Record<string, any> {
   }
 }
 
-const isFile = async (p: string) => (await fs.stat(p))?.isFile ?? false;
+export const isFile = async (p: string) => (await fs.stat(p))?.isFile ?? false;
 const isDir = async (p: string) => (await fs.stat(p))?.isDir ?? false;
 
 function compact(o: Record<string, string | null>): Record<string, string> {

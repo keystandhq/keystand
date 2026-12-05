@@ -1,0 +1,486 @@
+// keyrack-next `init` and `up`: the ports of `cmd_init` / `cmd_up` in the Python `keyrack` (plan §9 Phase 4). Both run in
+// this process like the Python CLI; `up` asks the helper (8798) only for the browser part of `get`. The scan and plan
+// live in src/helper/projectscan.ts + projectplan.ts. Output shapes (keyrack.init/1, a list of keyrack.result/1, the
+// keyrack.dryrun/1 `up` report) and exit codes (0 ok, 2 needs a human, 3 partial, 1 error) match Python.
+// deno-lint-ignore-file no-explicit-any
+import * as fs from "../core/fs.ts";
+import { join, resolve } from "../core/path.ts";
+import { env, projectFile, userHome } from "../core/compat.ts";
+import { dumps } from "../core/pyjson.ts";
+import { checkProject, Config, ConfigError, loadProject, normalize, plan as deliveryPlan } from "../core/config.ts";
+import { InvalidIdent } from "../core/idents.ts";
+import { human, result } from "../core/result.ts";
+import { listRecipes, resolveRecipe } from "../core/resolve.ts";
+import { type Flow, Project, projectRoot } from "../helper/flow.ts";
+import { closeFlow, flowFor } from "../helper/phase4.ts";
+import { ensureGitignored } from "../helper/stores/env_file.ts";
+import { StoreError, StoreStatus } from "../helper/stores/base.ts";
+import { STORES } from "../helper/stores/registry.ts";
+import { envFileNames, isFile, readSmall, scan } from "../helper/projectscan.ts";
+import * as pp from "../helper/projectplan.ts";
+import { dryGetReport } from "./dryrun.ts";
+import { call, type Ctx, HelperDown } from "./next.ts";
+import { describeCandidate, requestGet } from "./phase4.ts";
+
+type Obj = Record<string, any>;
+type Flags = Record<string, string | true>;
+
+const str = (f: Flags, k: string) => (typeof f[k] === "string" ? f[k] as string : null);
+const pyJson = (x: unknown) => dumps(x);
+
+/** Python's _probe: a store's status, never raising (a probe must not take the command down). */
+function probe(home: string): pp.Probe {
+  const env = Deno.env.toObject();
+  return async (name, opts) => {
+    try {
+      const cls = STORES[name];
+      return await new cls(opts, { env, home }).status();
+    } catch (x) {
+      return new StoreStatus(false, false, `probe failed (${(x as Error)?.constructor?.name ?? "Error"})`);
+    }
+  };
+}
+
+async function initPlan(c: Ctx, root: string, cfg: Config): Promise<Obj> {
+  const recipes: Obj = {};
+  for (const x of await listRecipes(c.places)) {
+    const [r] = await resolveRecipe(x.site, { ...c.places, warn: () => {} } as any);
+    if (r && typeof r === "object" && !Array.isArray(r)) recipes[x.site] = r;
+  }
+  const sc = await scan(root);
+  sc.start = await pp.startCommand(root);
+  return await pp.build(root, sc, recipes, cfg, probe(c.home));
+}
+
+/** The command that starts the app with the keys Keyrack placed (same logic as init). */
+async function projectRun(root: string, proj: Obj, cfg: Config, names: string[]): Promise<Obj> {
+  let tpl: string | null = null;
+  for (const n of [".env.tpl", ".env.template"]) {
+    if (await pp_isFile(join(root, n))) {
+      tpl = n;
+      break;
+    }
+  }
+  if (tpl && !(await envHasOp(join(root, tpl)))) tpl = null;
+  const infEnv = ((proj.store_options ?? {}).infisical ?? {}).environment || cfg.storeOpts("infisical").environment ||
+    null;
+  return pp.runCommand(names, await pp.startCommand(root), proj.env_file || ".env", tpl, infEnv);
+}
+
+const pp_isFile = isFile;
+async function envHasOp(p: string): Promise<boolean> {
+  return envFileNames((await readSmall(p)) ?? "")[1];
+}
+
+// ---------------------------------------------------------------- init
+function initText(c: Ctx, plan: Obj, w: Obj) {
+  const p = (s = "") => c.out(s);
+  p(`keyrack init: ${plan.root}`);
+  if (plan.scan.truncated) p(`  (stopped after ${plan.scan.files} files; big repos may need a second look)`);
+  const needed: Obj[] = plan.needed;
+  p(
+    needed.length ? `\nKeys this repo needs (${needed.length}):` : "\nNo keys Keyrack knows how to get were found.",
+  );
+  for (const n of needed) {
+    const extra = n.workflow ? " [GitHub Actions]" : "";
+    p(`  ${n.var.padEnd(28)} -> ${n.site.padEnd(12)} from ${n.sources.slice(0, 3).join(", ")}${extra}`);
+  }
+  if (plan.unknown.length) {
+    p("\nNo recipe yet (not written; `keyrack recipe list` shows what Keyrack can get):");
+    for (const u of plan.unknown) p(`  ${u.var.padEnd(28)}    from ${u.sources.slice(0, 3).join(", ")}`);
+  }
+  p(`\nVault: ${plan.vault.store} (${plan.vault.why})`);
+  if (plan.deploy.length) p(`Deploy targets: ${plan.deploy.join(", ")}`);
+  for (const d of plan.detected) {
+    if (d.state === "use") {
+      if (!(d.ready ?? true)) p(`  ${d.store} isn't ready yet: ${d.next}  (keyrack up will stop until it is)`);
+    } else if (d.state === "suggested") p(`Suggested: ${d.store} (${d.why}): ${d.next}`);
+    else p(`Detected but not set up: ${d.store} (${d.why}): ${d.next}`);
+  }
+  p(`\nRun your app: ${plan.run.command}\n  (${plan.run.how})`);
+  for (const n of plan.notes) p(`  ${n}`);
+  p("Keyrack only places the keys; your vault, framework or CI hands them to the app.");
+  const gi = w.gitignore;
+  if (gi === "missing") p(`\n.gitignore: will add ${w.env_file} (the env store writes keys there)`);
+  else if (gi === "tracked") {
+    p(
+      `\nwarning: ${w.env_file} is tracked by git; Keyrack will refuse to write keys into it ` +
+        `(git rm --cached ${w.env_file})`,
+    );
+  }
+  for (const [path, old, neu] of w.kept) {
+    p(`kept your ${path} = ${pyJson(old)} (init would pick ${pyJson(neu)})`);
+  }
+  if (!w.changes && gi !== "missing") p("\n.keyrack.json is up to date.");
+  else if (w.exists) p("\nChanges to .keyrack.json (additive only):\n" + (w.diff || "  (none)"));
+  else p("\n.keyrack.json (new):\n" + pp.dumps(w.config).trimEnd());
+}
+
+/** Scan a repo, show what it needs and where keys would go, write .keyrack.json on confirmation. */
+export async function cmdInit(c: Ctx, pos: string[], f: Flags): Promise<number> {
+  const path = pos[0] ?? null;
+  const asJson = !!f["--json"], yes = !!f["--yes"];
+  const startRaw = path ? (path === "~" || path.startsWith("~/") ? userHome() + path.slice(1) : path) : Deno.cwd();
+  const start = resolve(startRaw);
+  fs.allow(start);
+  if (!(await fs.isDir(start))) {
+    c.err(`keyrack: ${path ? startRaw : start} is not a folder`);
+    return 1;
+  }
+  const root = path ? await fs.realPath(start) : await projectRoot(start);
+  fs.allow(root);
+  let cfg: Config;
+  try {
+    cfg = await Config.load(c.home);
+  } catch (x) {
+    if (x instanceof ConfigError) {
+      c.err(`keyrack: ~/.keyrack/config.json: ${x.message}`);
+      return 1;
+    }
+    throw x;
+  }
+  const plan = await initPlan(c, root, cfg);
+  const file = join(root, ".keyrack.json");
+  const src = await projectFile(root); // an old .keygal.json is read, and written back as .keyrack.json
+  const moving = src !== file;
+  let old: Obj | null = null;
+  if (await fs.exists(src)) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(await fs.readText(src));
+    } catch {
+      c.err("keyrack: .keyrack.json is not valid JSON; fix or remove it first");
+      return 1;
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      c.err("keyrack: .keyrack.json must be a JSON object; fix or remove it first");
+      return 1;
+    }
+    try { // old key names ("sinks", "sink_options") are read as the new ones and written back renamed
+      old = normalize(parsed as Obj, ".keyrack.json");
+    } catch (x) {
+      if (x instanceof ConfigError) {
+        c.err(`keyrack: ${x.message}`);
+        return 1;
+      }
+      throw x;
+    }
+  }
+  const [neu, kept] = old !== null ? pp.mergeAdditive(old, plan.config) : [plan.config as Obj, []];
+  const names = new Set<string>();
+  try { // the same rules `get` applies: shape, then every site's delivery plan
+    checkProject(neu);
+    for (const site of Object.keys(neu.sites ?? {})) {
+      for (const [n] of deliveryPlan(cfg, site, { project: neu }).targets) names.add(n);
+    }
+  } catch (x) {
+    if (x instanceof ConfigError || x instanceof InvalidIdent) {
+      c.err(`keyrack: the resulting .keyrack.json wouldn't be valid: ${x.message}`);
+      return 1;
+    }
+    throw x;
+  }
+  const envFile = neu.env_file || ".env";
+  const w: Obj = {
+    path: file,
+    exists: old !== null,
+    config: neu,
+    changes: !pp.pyEq(neu, old) || moving,
+    kept,
+    diff: old !== null ? pp.diff(pp.dumps(old), pp.dumps(neu)) : null,
+    env_file: envFile,
+    gitignore: names.has("env") ? await pp.gitignoreState(root, envFile) : "n/a",
+    written: false,
+  };
+  if (!asJson) initText(c, plan, w);
+  const todo = w.changes || w.gitignore === "missing";
+  let code = 0;
+  if (todo) {
+    let go: boolean;
+    if (yes) go = true;
+    else if (!asJson && Deno.stdin.isTerminal()) {
+      const a = prompt(
+        "\nWrite .keyrack.json" + (w.gitignore === "missing" ? ` and add ${envFile} to .gitignore` : "") + "? [y/N]",
+      );
+      go = ["y", "yes"].includes((a ?? "").trim().toLowerCase());
+      code = go ? 0 : 1;
+    } else {
+      go = false;
+      code = 2;
+      if (!asJson) {
+        c.err("\nkeyrack: not written (no terminal to confirm); re-run with --yes to write additive changes");
+      }
+    }
+    if (go) {
+      if (w.changes) await fs.writeAtomic(file, pp.dumps(neu));
+      let note: string | null = null;
+      if (w.gitignore === "missing") {
+        try {
+          note = await ensureGitignored(join(root, envFile));
+        } catch (x) {
+          if (!(x instanceof StoreError)) throw x;
+          note = x.message;
+        }
+      }
+      try { // load it back through the real loader
+        const back = await loadProject(root);
+        for (const site of Object.keys(back.sites ?? {})) deliveryPlan(cfg, site, { project: back });
+      } catch (x) {
+        if (x instanceof ConfigError || x instanceof InvalidIdent) {
+          c.err(`keyrack: wrote .keyrack.json but it doesn't load: ${x.message}`);
+          return 1;
+        }
+        throw x;
+      }
+      w.written = true;
+      const srcName = src.slice(src.lastIndexOf("/") + 1);
+      if (moving) w.replaces = srcName;
+      if (!asJson) {
+        c.out(`keyrack: wrote ${file}` + (note ? `; ${note}` : "") + "\nkeyrack: next: keyrack up");
+        if (moving) {
+          c.out(
+            `keyrack: ${srcName} is no longer read now that ${
+              file.slice(file.lastIndexOf("/") + 1)
+            } exists; delete it ` +
+              `(git rm ${srcName}) when you're ready`,
+          );
+        }
+      }
+    } else if (!asJson && code === 1) c.out("keyrack: nothing written");
+  }
+  plan.write = Object.fromEntries(Object.entries(w).filter(([k]) => k !== "config"));
+  plan.write.kept = kept.map(([p, o, n]) => ({ path: p, yours: o, init: n }));
+  plan.config = neu;
+  if (asJson) c.out(dumps(plan, { indent: 2 }));
+  return code;
+}
+
+// ---------------------------------------------------------------- up
+const upLabel = (res: Obj): string => {
+  if (res.status === "ok") {
+    return ({ minted: "minted", reused: "reused", adopted: "reused" } as Obj)[res.action] ?? "ok";
+  }
+  return ({ partial: "partial", needs_human: "needs human", error: "error" } as Obj)[res.status];
+};
+
+async function loadCloudflare(): Promise<any | null> {
+  try {
+    return await import("../helper/apimint/cloudflare.ts");
+  } catch {
+    return null;
+  }
+}
+
+/** Python request_get: Cloudflare goes through its API in this process, everything else through the helper. */
+async function requestSite(c: Ctx, fl: Flow, site: string, o: Obj): Promise<Obj> {
+  const cf = site === "cloudflare" ? await loadCloudflare() : null;
+  if (cf?.routesToApi(site, null, o.label ?? null)) {
+    return await cf.runGet(fl, {
+      perms: o.perms ?? [],
+      scope: o.scope ?? {},
+      env: o.env,
+      varName: o.var,
+      isNew: !!o.isNew,
+      to: null,
+      cwd: o.cwd,
+      label: o.label ?? null,
+      keyId: o.keyId ?? null,
+      reuseOnly: !!o.reuseOnly,
+    });
+  }
+  return await requestGet(c, fl, site, o, true);
+}
+
+/** Every site in .keyrack.json: reuse first, one readiness gate, then mint what's missing. */
+export async function cmdUp(c: Ctx, f: Flags): Promise<number> {
+  const asJson = !!f["--json"], dry = !!f["--dry-run"], isNew = !!f["--new"];
+  const root = await projectRoot(Deno.cwd());
+  fs.allow(root);
+  const fail = (msg: string, status: "error" | "needs_human" = "error") => {
+    const res = result(status, status === "error" ? { error: msg } : { human: human(msg) });
+    if (asJson) c.out(dumps([res], { indent: 2 }));
+    else c.err(`keyrack: ${msg}`);
+    return res.exit as number;
+  };
+  if (!(await fs.exists(await projectFile(root)))) {
+    return fail(`no .keyrack.json in ${root}: run \`keyrack init\` first`);
+  }
+  let fl: Flow, projCfg: Obj;
+  try {
+    fl = await flowFor(c.home, { cwd: Deno.cwd() });
+    try {
+      projCfg = await loadProject(root);
+    } catch (x) {
+      closeFlow(fl);
+      throw x;
+    }
+  } catch (x) {
+    if (x instanceof ConfigError) return fail(x.message);
+    throw x;
+  }
+  try {
+    const cfg = fl.cfg;
+    const sites = Object.keys(projCfg.sites ?? {});
+    if (!sites.length) return fail(".keyrack.json lists no sites: run `keyrack init`");
+    const envPath = join(root, projCfg.env_file || ".env");
+    const proj = await Project.at(cfg, { envFile: envPath });
+    const rows: [string, string | null][] = [];
+    const targets = new Map<string, [string, Obj]>();
+    const errors: Record<string, Obj> = {};
+    const want: Record<string, Obj> = {};
+    for (const site of sites) {
+      const e = projCfg.sites[site] ?? {};
+      const [recipe] = await resolveRecipe(site, { ...c.places, warn: () => {} } as any);
+      const v: string | null = e.var || recipe?.envVar || null;
+      rows.push([site, v]);
+      want[site] = {
+        perms: e.perms?.length ? e.perms : null,
+        scope: e.scope && Object.keys(e.scope).length ? e.scope : null,
+        label: e.label ?? null,
+        keyId: e.id ?? null,
+      };
+      if (!recipe) {
+        errors[site] = result("error", { site, variable: v, error: `no recipe for ${site}` });
+        continue;
+      }
+      let pl;
+      try {
+        pl = await fl.plan(site, null, proj);
+      } catch (x) {
+        if (x instanceof ConfigError || x instanceof InvalidIdent) {
+          errors[site] = result("error", { site, variable: v, error: x.message });
+          continue;
+        }
+        throw x;
+      }
+      for (const [n, o] of pl.targets) {
+        const k = n + "\u0000" + dumps(o, { sortKeys: true });
+        if (!targets.has(k)) targets.set(k, [n, o]);
+      }
+    }
+    const names = [...new Set([...targets.values()].map(([n]) => n))].sort();
+    const run = await projectRun(root, projCfg, cfg, names);
+    if (dry) { // the get dry-run for each site; nothing is contacted (not even the helper)
+      const reps: Obj[] = [];
+      for (const [site, v] of rows) {
+        reps.push(
+          errors[site]
+            ? { schema: "keyrack.dryrun/1", cmd: "get", site, status: "error", problems: [errors[site].error] }
+            : await dryGetReport({
+              home: c.home,
+              places: c.places,
+              site,
+              variable: v,
+              env: envPath,
+              isNew,
+              perms: want[site].perms ?? [],
+              scope: want[site].scope ?? {},
+              label: want[site].label,
+              id: want[site].keyId,
+              contact: false,
+              storeStatus: probe(c.home), // every store is ported: the same readiness Python reports (not D11)
+            }),
+        );
+      }
+      const bad = await fl.notReady([...targets.values()]);
+      const rep: Obj = {
+        schema: "keyrack.dryrun/1",
+        cmd: "up",
+        root,
+        status: "ok",
+        problems: [],
+        sites: reps,
+        readiness: bad.map(([n, d, x]) => ({ store: n, detail: d, next: x })),
+        run,
+      };
+      if (reps.some((r) => r.status === "error")) rep.status = "error";
+      else if (bad.length || reps.some((r) => r.status === "needs_human")) {
+        rep.status = "needs_human";
+        for (const [n, d, x] of bad) rep.problems.push(`${n}: ${x || d}`);
+      }
+      c.out(dumps(rep, { indent: 2 }));
+      return ({ ok: 0, needs_human: 2, error: 1 } as Obj)[rep.status];
+    }
+    if (!asJson) c.err(`keyrack up: ${sites.length} site(s) from ${join(root, ".keyrack.json")}`);
+    const results: Record<string, Obj> = { ...errors };
+    let down = false;
+    try {
+      await call(c.home, "GET", "/health", undefined, 3000);
+    } catch (x) {
+      if (!(x instanceof HelperDown)) throw x;
+      down = true;
+    }
+    if (down) {
+      const h = human(
+        "Start the keyrack-next helper in a terminal: keyrack-next serve (and keep Chrome open with the extension paired)",
+        "keyrack up",
+      );
+      for (const [site, v] of rows) results[site] ??= result("needs_human", { site, variable: v, human: h });
+    }
+    let need: [string, string | null][] = [];
+    const common = (site: string, v: string | null, extra: Obj) => ({
+      env: envPath,
+      var: v,
+      cwd: root,
+      profile: str(f, "--profile") ?? env("PROFILE") ?? null,
+      account: str(f, "--account"),
+      ...want[site],
+      ...extra,
+    });
+    if (!down) {
+      for (const [site, v] of rows) { // phase 1: reuse only (ledger -> stores find); never mints
+        if (site in results) continue;
+        if (isNew) {
+          need.push([site, v]);
+          continue;
+        }
+        const res = await requestSite(c, fl, site, common(site, v, { reuseOnly: true }));
+        if (res.action === "mint_needed") need.push([site, v]);
+        else results[site] = res;
+      }
+    }
+    if (need.length) { // phase 2: one readiness check of every target store across all sites, before any mint
+      const bad = await fl.notReady([...targets.values()]);
+      if (bad.length) {
+        const msg = bad.map(([n, d, x]) => `${n}: ${x || d}`).join("; ");
+        for (const [site, v] of need) {
+          results[site] = result("needs_human", {
+            site,
+            variable: v,
+            human: human(`not ready, so nothing was minted: ${msg}`, "keyrack up"),
+          });
+        }
+        need = [];
+      }
+    }
+    for (const [site, v] of need) { // phase 3: mint what's missing, one site at a time
+      if (!asJson) c.err(`keyrack: ${site}: no reusable key; creating one in the browser (log in if Chrome asks)…`);
+      results[site] = await requestSite(c, fl, site, common(site, v, { isNew }));
+    }
+    const out = rows.map(([s]) => results[s]);
+    const st = new Set(out.map((r) => r.status));
+    const code = st.has("error") ? 1 : st.has("needs_human") ? 2 : st.has("partial") ? 3 : 0;
+    if (asJson) {
+      c.out(dumps(out, { indent: 2 }));
+      c.err(`keyrack: run your app: ${run.command}`);
+      return code;
+    }
+    for (const r of out) {
+      const lab = upLabel(r);
+      const where = (r.delivered ?? []).map((d: Obj) => d.to || d.store).join(", ");
+      c.out(`  ${String(r.site).padEnd(14)} ${lab.padEnd(12)} ${r.var || ""}` + (where ? ` -> ${where}` : ""));
+      for (const x of r.pending ?? []) c.out(`      ✗ ${x.store}: ${x.fix || x.message || x.error}`);
+      if (r.error) c.out(`      ${r.error}`);
+      if (r.human && r.status !== "ok") c.out(`      needs a human: ${r.human.action}`);
+      for (const cand of r.candidates ?? []) c.out(`        ${describeCandidate(cand)}`);
+    }
+    const counts = new Map<string, number>();
+    for (const r of out) counts.set(upLabel(r), (counts.get(upLabel(r)) ?? 0) + 1);
+    c.out("keyrack up: " + [...counts].map(([k, v]) => `${v} ${k}`).join(", "));
+    if (counts.has("partial")) c.out("keyrack: `keyrack sync` retries the pending destinations");
+    c.out(`Run your app: ${run.command}\n  (${run.how})`);
+    return code;
+  } finally {
+    closeFlow(fl);
+  }
+}

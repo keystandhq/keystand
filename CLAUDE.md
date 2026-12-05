@@ -511,6 +511,10 @@ Plan: `docs/keyrack-v2-plan.md` (phases, permissions, recipe v2, MCP, trust pipe
   `src/core/masks.ts`), SQLite ledger `~/.keyrack/keyrack.db` mirrored to `ledger.json` for the Python build (rules:
   plan §8.2 "As built"; `KEYRACK_LEDGER=json` turns the database off). Local commands run in the CLI process like
   the Python build; browser jobs go to the helper (`src/helper/phase4.ts`, routes `/p4/*`). Plan §9 Phase 4 status.
+  `keyrack-next init` / `up` (`src/cli/init.ts`; plan + merge in `src/helper/projectplan.ts`, repo reader
+  `projectscan.ts`, `src/core/difflib.ts` = Python `unified_diff`): same JSON, text, files and exit codes as Python
+  (`tests/deno/init_up_test.ts` runs both side by side); `up` reuses, gates on store readiness, then mints through the
+  8798 helper.
 - After changing `src/extension/*.ts` run `deno task build`; after `THIRD_PARTY_NOTICES` or `src/permissions.ts`,
   `deno task compile`. After changing a v1 recipe, `deno run -A src/cli/main.ts recipe convert`.
 
