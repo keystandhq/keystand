@@ -1,5 +1,5 @@
 """Permissions / scope per key: validation, ledger migration, matching, get reuse-vs-mint, the
-`keygal perms` command, list/where output, .keygal.json + `keygal up`, adoption from sink metadata.
+`keygal perms` command, list/where output, .keygal.json + `keygal up`, adoption from store metadata.
 No browser, no network; fake CLIs and temp homes only."""
 import json
 import subprocess
@@ -9,10 +9,10 @@ from pathlib import Path
 
 from _kg import Fakes, fresh_home, kg
 
-from kgsinks import config as C
-from kgsinks import flow as F
-from kgsinks import perms as P
-from kgsinks.ledger import Ledger
+from kgstores import config as C
+from kgstores import flow as F
+from kgstores import perms as P
+from kgstores.ledger import Ledger
 from test_init_up import Base as CliBase, FakeHelper, ok, run
 
 KEY_A = "ex_" + uuid.uuid4().hex + "Aa" * 12
@@ -278,21 +278,21 @@ class GetWithPermsTest(FlowBase):
 class AdoptionTest(FlowBase):
     """A key stored with perms on one machine is adopted with them on another (fresh ledger)."""
 
-    def roundtrip(self, sink, opts):
-        cfg = {"version": 1, "install_salt": "ab" * 16, "default": ["env", sink], "sinks": {sink: opts}}
+    def roundtrip(self, store, opts):
+        cfg = {"version": 1, "install_salt": "ab" * 16, "default": ["env", store], "stores": {store: opts}}
         (Path(self.home) / "config.json").write_text(json.dumps(cfg))
         self.get(KEY_A, perms=["r2:*", "zone:dns:edit"], scope={"bucket": "media"})
         self.get(KEY_B)   # unknown perms; also stored there
         home2 = Path(self.home) / "machine2"
         home2.mkdir()
-        (home2 / "config.json").write_text(json.dumps({**cfg, "reuse_from": [sink]}))
+        (home2 / "config.json").write_text(json.dumps({**cfg, "reuse_from": [store]}))
         (Fakes.state / "security.json").unlink(missing_ok=True)   # the Keychain is per machine
         fl2 = self.flow(home2)
         r = self.get(KEY_C, fl=fl2, perms=["r2:read"], scope={"bucket": "media"})
         self.assertEqual((r["action"], r["key_id"]), ("adopted", kg.key_sha(KEY_A)[:12]), r)
         e = self.ledger(home2)[0]
         self.assertEqual((e["perms"], e["scope"], e["permsSource"]), (["r2:*", "zone:dns:edit"], {"bucket": "media"}, "import"))
-        self.assertEqual(e["source"], f"adopted:{sink}")
+        self.assertEqual(e["source"], f"adopted:{store}")
         # a request the stored perms can't meet isn't adopted from that item
         r = self.get(KEY_C, fl=fl2, perms=["kv:write"], mint=None)
         self.assertEqual(r["status"], "needs_human")
@@ -309,14 +309,14 @@ class AdoptionTest(FlowBase):
     def test_aws_sm(self):
         self.roundtrip("aws-sm", {"region": "us-east-1"})
 
-    def test_no_metadata_sink_adopts_as_unknown(self):
-        from kgsinks.base import KeyCtx, Query
-        from kgsinks.pass_ import PassSink
+    def test_no_metadata_store_adopts_as_unknown(self):
+        from kgstores.base import KeyCtx, Query
+        from kgstores.pass_ import PassStore
         sha = kg.key_sha(KEY_A)
         (Path(self.home) / "pass").mkdir()
         (Path(self.home) / "pass" / ".gpg-id").write_text("fake\n")
         env = {"PASSWORD_STORE_DIR": str(Path(self.home) / "pass")}
-        s = PassSink({}, env=env, home=self.home)
+        s = PassStore({}, env=env, home=self.home)
         s.store(KeyCtx(key_id=sha[:12], site="example", var="EXAMPLE_API_KEY", sha256=sha,
                        meta=P.encode(["r2:read"], {})), F.Secret(KEY_A))
         found = s.find(Query("example"))
@@ -327,7 +327,7 @@ class CliTest(CliBase):
     def seed(self):
         ents = [
             {"id": "aaaaaaaaaaaa", "site": "cloudflare", "status": "active", "hint": "cf_aaaa…aaaa", "v": 2,
-             "pointers": [{"sink": "keychain", "loc": "cloudflare:aaaaaaaaaaaa", "scope": {}, "at": ""}], "pending": [],
+             "pointers": [{"store": "keychain", "loc": "cloudflare:aaaaaaaaaaaa", "scope": {}, "at": ""}], "pending": [],
              "perms": ["r2:read"], "scope": {"bucket": "media"}, "permsSource": "user", "permsAt": "2026-12-04T00:00:00+00:00",
              "createdAt": "2026-12-01"},
             {"id": "bbbbbbbbbbbb", "site": "cloudflare", "status": "active", "hint": "cf_bbbb…bbbb", "v": 2,
@@ -428,7 +428,7 @@ class CliTest(CliBase):
         root = self.tmp / "app"
         root.mkdir()
         subprocess.run(["git", "init", "-q", str(root)], check=True)
-        (root / ".keygal.json").write_text(json.dumps({"sinks": ["env"], "sites": {
+        (root / ".keygal.json").write_text(json.dumps({"stores": ["env"], "sites": {
             "openai": {"perms": ["r2:read"], "scope": {"bucket": "media"}}, "groq": {}}}))
         import os
         os.chdir(root)
@@ -447,7 +447,7 @@ class CliTest(CliBase):
         root = self.tmp / "app2"
         root.mkdir()
         subprocess.run(["git", "init", "-q", str(root)], check=True)
-        (root / ".keygal.json").write_text(json.dumps({"sinks": ["env"], "sites": {"openai": {"perms": ["r2:write"]}}}))
+        (root / ".keygal.json").write_text(json.dumps({"stores": ["env"], "sites": {"openai": {"perms": ["r2:write"]}}}))
         import os
         os.chdir(root)
 
@@ -490,7 +490,7 @@ class HelperPermsTest(test_server.GetThroughHelperTest):
     # the inherited tests already run in test_server
     test_get_mints_and_never_returns_the_key = None
     test_mint_records_valid_until_from_recipe_expiry = None
-    test_unknown_sink_in_to_is_an_error_not_a_mint = None
+    test_unknown_store_in_to_is_an_error_not_a_mint = None
 
 
 if __name__ == "__main__":

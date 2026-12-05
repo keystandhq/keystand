@@ -38,7 +38,7 @@ jobs:
         run: |
           node --check extension/*.js tools/verify_bundle.js
           python3 -c "import ast; ast.parse(open('keygal').read())"
-          python3 -m compileall -q kgsinks
+          python3 -m compileall -q kgstores
 
       - name: Recipe lint (authoritative rules)
         run: ./keygal recipe lint

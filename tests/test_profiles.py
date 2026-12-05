@@ -9,7 +9,7 @@ import types
 import unittest
 
 from _kg import Server, fresh_home, kg
-from kgsinks import siteprofiles as S
+from kgstores import siteprofiles as S
 from test_server import install_user_recipe, reset_state
 
 A, B, C = "alice@example.com", "bob@example.com", "carol@example.net"

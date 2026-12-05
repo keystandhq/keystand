@@ -13,11 +13,11 @@ from pathlib import Path
 
 from _kg import Fakes, fresh_home, kg
 
-from kgsinks import fingerprint as FP
-from kgsinks import flow as F
-from kgsinks import scan as S
-from kgsinks import where as W
-from kgsinks.base import Secret
+from kgstores import fingerprint as FP
+from kgstores import flow as F
+from kgstores import scan as S
+from kgstores import where as W
+from kgstores.base import Secret
 
 KEY = "kgw_" + uuid.uuid4().hex + "Q7" + uuid.uuid4().hex[:10]
 KEY2 = "kgw_" + uuid.uuid4().hex + "R8" + uuid.uuid4().hex[:10]
@@ -273,7 +273,7 @@ class WhereCliTest(unittest.TestCase):
 
 class ConfigTest(unittest.TestCase):
     def test_where_paths_validated(self):
-        from kgsinks import config as C
+        from kgstores import config as C
         home = fresh_home()
         for bad in ({"paths": ["relative/x"]}, {"paths": ["/"]}, {"paths": ["~"]}, {"nope": []}, {"paths": "x"}):
             with self.assertRaises(C.ConfigError):

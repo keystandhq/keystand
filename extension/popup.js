@@ -40,7 +40,7 @@ async function runSite(n) {
 
 // Finish by hand: a run stopped at or after the "create" click, so a key may exist on the site.
 // The human copies it from the dashboard and pastes it here; the helper validates it and delivers
-// it like an automated key (recovery store, ledger, sinks). The box is a password field and the
+// it like an automated key (recovery store, ledger, stores). The box is a password field and the
 // value only goes to the background, then to the local helper.
 async function renderManual() {
   const { items, cookies } = await send({ type: "manual-list" });

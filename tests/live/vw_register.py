@@ -1,4 +1,4 @@
-"""Register a throwaway account on a LOCAL Vaultwarden (tools/live_sinks.sh only).
+"""Register a throwaway account on a LOCAL Vaultwarden (tools/live_stores.sh only).
 
     KG_BW_EMAIL=... KG_BW_PW=... python3 tests/live/vw_register.py http://127.0.0.1:<port>
 

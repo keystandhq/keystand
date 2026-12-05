@@ -1,4 +1,4 @@
-# KeyGal: use cases and UX design (sinks edition)
+# KeyGal: use cases and UX design (stores edition)
 
 Status: design proposal, 2026-12-04. Pitch: **"Get your keys in one tap."**
 Basis: README.md, CLAUDE.md, `extension/popup.*`, and the argparse section of `keygal` (current commands: `serve get list revoke match import where profiles info reload open look click fill readkey save rowclick rows recipe …`). Web research is cited in section 7. Where a source was only seen as a search snippet I say so.
@@ -6,11 +6,11 @@ Basis: README.md, CLAUDE.md, `extension/popup.*`, and the argparse section of `k
 ## 0. Design stance (read this first)
 
 1. **The agent is the primary user of the CLI; the human is the primary user of the popup.** Every CLI output must be correct for a model reading it with no context. Every popup screen must be answerable in one glance by a tired human.
-2. **The key never crosses the agent's terminal.** KeyGal's job ends when the key is in a *sink*. The agent gets a *reference* (an env var name, an `op://` URI, a Keychain item name), never the value.
+2. **The key never crosses the agent's terminal.** KeyGal's job ends when the key is in a *store*. The agent gets a *reference* (an env var name, an `op://` URI, a Keychain item name), never the value.
 3. **The human's work is: stay logged in, and approve what is irreversible or new.** Everything else is silent.
 4. **Failure messages are instructions to a human, relayed by an agent.** Format: what happened, who must act (human/agent), exact action, and the command to retry.
-5. **Defaults are zero-config; config only narrows.** `keygal get tavily` must work on day one (default sink: `.env` + Keychain, as today).
-6. **Do not rebuild vaults.** Sinks are adapters that shell out to the vault's own CLI (`op`, `bw`, `doppler`, `infisical`, `vault`, `gh`, `vercel`, `wrangler`, `aws`/`gcloud`/`az`), so the user's existing unlock, biometrics and policy apply. This also means KeyGal never holds vault credentials.
+5. **Defaults are zero-config; config only narrows.** `keygal get tavily` must work on day one (default store: `.env` + Keychain, as today).
+6. **Do not rebuild vaults.** Stores are adapters that shell out to the vault's own CLI (`op`, `bw`, `doppler`, `infisical`, `vault`, `gh`, `vercel`, `wrangler`, `aws`/`gcloud`/`az`), so the user's existing unlock, biometrics and policy apply. This also means KeyGal never holds vault credentials.
 
 ## 1. Personas and jobs-to-be-done
 
@@ -38,40 +38,40 @@ This is the hard part and drives several flows. Facts from the current code: `ke
 
 ## 2. User stories and flows
 
-Notation: **A** = agent, **H** = human, **K** = KeyGal. Exit codes are in section 3.3. "Sink" = destination.
+Notation: **A** = agent, **H** = human, **K** = KeyGal. Exit codes are in section 3.3. "Store" = destination.
 
 ### S1. First run and onboarding (human, then agent)
 Goal: from zero to a first key in under 5 minutes, with the extension install being the only manual step.
 1. H installs the helper: `brew install keygal` (or `pipx install keygal`). Runs `keygal init`.
 2. `keygal init` (interactive, short): starts the helper as a background service (launchd; no more "leave a terminal open"), then **opens the extension install page** (Chrome Web Store; until then it opens `chrome://extensions` with step text printed) and polls until the extension pings the helper. It shows a pairing step: *"Open the KeyGal popup and press Connect (code 4F-9K)."* A short code, shown in both places, binds extension to helper so a random local process cannot impersonate either (pattern: Stripe/gh pairing code, section 7).
-3. `init` runs `keygal sinks` detection and asks one question: *"Where should keys go by default?"* with detected options preselected (1Password found: "1Password + .env"). Default if skipped: `.env` + Keychain.
+3. `init` runs `keygal stores` detection and asks one question: *"Where should keys go by default?"* with detected options preselected (1Password found: "1Password + .env"). Default if skipped: `.env` + Keychain.
 4. `init` offers to install agent integration: a snippet for `CLAUDE.md` / `AGENTS.md` / Cursor rules ("When you need an API key run `keygal get <site> --json`; never ask the user to paste one"), and optionally registers an MCP-style tool wrapper later.
 5. `init` ends with a **test run on a safe target** (`keygal doctor`) rather than minting a real key.
 Failure handling: extension not detected after 90 s prints the exact reason (helper not reachable / wrong Chrome version / extension disabled) and the one thing to click.
 
 ### S2. Agent needs a key mid-task (the core loop)
 1. A is building a feature, sees `TAVILY_API_KEY` is unset. Runs `keygal get tavily --json`.
-2. K resolves site (alias table: "tavily" -> recipe), resolves sinks from project config, checks the ledger/sinks for an existing working key (S3).
+2. K resolves site (alias table: "tavily" -> recipe), resolves stores from project config, checks the ledger/stores for an existing working key (S3).
 3. No key: K queues a mint job; the logged-in profile's extension replays the recipe. Popup badge shows "1"; the human sees nothing if confirmation policy allows silent mint (section 5), else a one-tap confirm.
-4. K validates the key (recipe `check` endpoint), writes it to the sink(s), records metadata in the ledger.
-5. K prints to A (stdout JSON): `{"status":"ok","site":"tavily","action":"minted","env":"TAVILY_API_KEY","delivered":[{"sink":"env","target":".env"},{"sink":"1password","target":"op://Dev/KeyGal tavily/credential"}],"key_id":"kg_01H…","hint":"tvly-…xxxx"}`.
+4. K validates the key (recipe `check` endpoint), writes it to the store(s), records metadata in the ledger.
+5. K prints to A (stdout JSON): `{"status":"ok","site":"tavily","action":"minted","env":"TAVILY_API_KEY","delivered":[{"store":"env","target":".env"},{"store":"1password","target":"op://Dev/KeyGal tavily/credential"}],"key_id":"kg_01H…","hint":"tvly-…xxxx"}`.
 6. A continues: it knows the variable exists; it loads it via `keygal run -- <cmd>` or by reading `.env` as its project already does.
 Timing target: under 20 s warm, with at most one human tap on first use of a site.
 
 ### S3. Key already exists in 1Password -> reuse
 1. A runs `keygal get openai`.
-2. K checks, in order: (a) ledger for an active key for this (site, account) whose `check` passes; (b) **each configured read-capable sink** for an item tagged/named for this site (1Password: item with tag `keygal` or matching `op://<vault>/openai`; also scans titles for "OpenAI API key" if `discover = true`, read-only, human-visible in `keygal sinks`).
-3. Hit: K validates it (free `check` endpoint), then **delivers it from sink to sink** (1Password -> `.env`) *without minting*. Output: `"action":"reused","source":"1password"`.
+2. K checks, in order: (a) ledger for an active key for this (site, account) whose `check` passes; (b) **each configured read-capable store** for an item tagged/named for this site (1Password: item with tag `keygal` or matching `op://<vault>/openai`; also scans titles for "OpenAI API key" if `discover = true`, read-only, human-visible in `keygal stores`).
+3. Hit: K validates it (free `check` endpoint), then **delivers it from store to store** (1Password -> `.env`) *without minting*. Output: `"action":"reused","source":"1password"`.
 4. If the 1Password item is found but not recognized as KeyGal-made, K does not adopt it silently: it reuses it (read-only) and offers `keygal adopt` to add it to the ledger (so revoke/rotate can work; needs the site row match from README "Matching ledger keys").
 5. Rejected key (401): mark `invalid` in the ledger, say so in output, and mint (S2) unless `--no-mint`.
 Why this matters: avoids caps (Virlo's 10 keys) and key sprawl, the number one hygiene win.
 
-### S4. Save to 1Password and `.env` (multi-sink delivery)
+### S4. Save to 1Password and `.env` (multi-store delivery)
 1. H sets `to = ["1password", "env"]` once (or A passes `--to 1password,env`).
-2. K mints, then writes to **the first sink as source of truth**, then fans out. If the second sink fails, the key is not lost: it is already in sink 1, the result says `partial`, and the retry command re-delivers without minting.
+2. K mints, then writes to **the first store as source of truth**, then fans out. If the second store fails, the key is not lost: it is already in store 1, the result says `partial`, and the retry command re-delivers without minting.
 3. For `.env` in a git repo: ensure `.gitignore` has the file (existing behavior). If `.env` is tracked, **refuse and tell the agent** (`env_tracked_by_git`), suggesting `--to 1password` plus `op://` references in `.env` (S5-style references).
-4. Output lists per-sink status so the agent can report accurately to the human.
-Design note: prefer **writing references** where the sink supports it. `.env` gets `TAVILY_API_KEY=op://Dev/Tavily/credential`, run with `keygal run`/`op run`. This follows 1Password's `op run --env-file` model, so plaintext never lands on disk (section 7). Offer plaintext `.env` as the compatibility default because most agent projects need it, but label it in `keygal sinks` as "plaintext on disk".
+4. Output lists per-store status so the agent can report accurately to the human.
+Design note: prefer **writing references** where the store supports it. `.env` gets `TAVILY_API_KEY=op://Dev/Tavily/credential`, run with `keygal run`/`op run`. This follows 1Password's `op run --env-file` model, so plaintext never lands on disk (section 7). Offer plaintext `.env` as the compatibility default because most agent projects need it, but label it in `keygal stores` as "plaintext on disk".
 
 ### S5. Project setup: "give me all keys this repo needs"
 1. A (or H) runs `keygal setup` in a repo.
@@ -86,32 +86,32 @@ Design note: prefer **writing references** where the sink supports it. `.env` ge
 Safety rule: secrets-looking variables for payment/production (`STRIPE_*`, `AWS_*`, `*_PROD`) are never minted automatically; they appear as "needs human".
 
 ### S6. Rotate
-1. `keygal rotate <site|key_id>` (or `get --rotate`). Policy: **mint new -> deliver to all sinks that held the old one -> verify new works -> revoke old** in that order, so there is no downtime window.
-2. K finds where the old key lives via the ledger's recorded sinks (names/URIs only; `where` for `.env` uses hash matching as today).
-3. If old key is in a sink K cannot write (read-only Vault path, locked 1Password), stop before revoking and say which sink blocked. Never revoke an old key whose replacement did not land everywhere.
+1. `keygal rotate <site|key_id>` (or `get --rotate`). Policy: **mint new -> deliver to all stores that held the old one -> verify new works -> revoke old** in that order, so there is no downtime window.
+2. K finds where the old key lives via the ledger's recorded stores (names/URIs only; `where` for `.env` uses hash matching as today).
+3. If old key is in a store K cannot write (read-only Vault path, locked 1Password), stop before revoking and say which store blocked. Never revoke an old key whose replacement did not land everywhere.
 4. Rotation reasons recorded: `scheduled`, `leak`, `expiry`, `manual`.
 5. Optional `keygal rotate --due` for P5/P4 with `max_age_days` from config, run from cron/launchd; produces a notification, not a silent revoke, unless policy says so.
 
 ### S7. Revoke old keys (cleanup)
-1. `keygal list --stale` shows keys not matched to a sink item, older than N days, or `weak`/`ambiguous` match confidence.
+1. `keygal list --stale` shows keys not matched to a store item, older than N days, or `weak`/`ambiguous` match confidence.
 2. `keygal revoke <id>` requires **certain/strong** match confidence (existing rule). For weaker ones, the popup shows the site's key page with the candidate row highlighted and asks H to confirm the row visually: the one place a human visually verifies.
-3. Revoking a key that is still referenced in a sink or `.env` (by hash/where): warn (`in_use`) and require `--yes --force-in-use`, because it will break that project.
-4. After revoke: remove from sinks that K wrote, mark ledger `revoked`, and verify the site now returns 401 (existing behavior).
+3. Revoking a key that is still referenced in a store or `.env` (by hash/where): warn (`in_use`) and require `--yes --force-in-use`, because it will break that project.
+4. After revoke: remove from stores that K wrote, mark ledger `revoked`, and verify the site now returns 401 (existing behavior).
 5. Batch: `keygal revoke --all --site openai --older-than 90d` produces a plan first.
 
 ### S8. Key leaked -> revoke now
 Trigger paths: H runs `keygal panic <key_id|--site X|--hint a9f2>`; the popup has a **"Leaked?"** button per recent key; later, a GitHub secret-scanning email/webhook could trigger it.
 1. Fast path ignoring politeness: bypass reuse logic and `--yes` friction for **that single key only** (the human explicitly invoked it, so one tap is the confirm).
-2. Order: **revoke first, then replace**. Revoke on the site (find row), verify 401, delete from sinks. Then offer "Mint replacement and redeliver" (S6 steps).
+2. Order: **revoke first, then replace**. Revoke on the site (find row), verify 401, delete from stores. Then offer "Mint replacement and redeliver" (S6 steps).
 3. If the site row cannot be matched with confidence: open the site's key page in the right profile with the likely rows highlighted, and tell H "delete the row ending `…xxxx`". Speed beats certainty here, but state which rule was relaxed.
 4. For keys KeyGal never made (pasted hint only): `keygal panic --site openai --hint a9f2 --adopt` matches the hint to a masked row.
 5. Output includes a post-incident checklist for the human (check usage dashboard, rotate dependent keys, scrub git history), since revoke alone does not undo exposure.
 
 ### S9. New machine
 1. On Mac #2: `keygal init`, install extension, log in to sites.
-2. Keys are **not copied by KeyGal**; they come back via sinks. If default sink is 1Password/Doppler/etc., `keygal get <site>` finds them (S3) and delivers to the local `.env`. Keychain-only users have nothing to restore, and K says so honestly with "mint new key (recommended: old machine's key stays valid, labelled `keygal-<host>-<date>`)".
-3. Ledger sync: solo tier does **not** upload anything. Optional `keygal ledger export/import` (metadata only, encrypted) or sync via a sink that supports notes (1Password secure note). Teams tier syncs ledger metadata server-side (never values).
-4. Recipes re-pull from the signed feed automatically; user-taught recipes need export/import (`keygal recipe export`), or the helper offers to store them in the sink as a note.
+2. Keys are **not copied by KeyGal**; they come back via stores. If default store is 1Password/Doppler/etc., `keygal get <site>` finds them (S3) and delivers to the local `.env`. Keychain-only users have nothing to restore, and K says so honestly with "mint new key (recommended: old machine's key stays valid, labelled `keygal-<host>-<date>`)".
+3. Ledger sync: solo tier does **not** upload anything. Optional `keygal ledger export/import` (metadata only, encrypted) or sync via a store that supports notes (1Password secure note). Teams tier syncs ledger metadata server-side (never values).
+4. Recipes re-pull from the signed feed automatically; user-taught recipes need export/import (`keygal recipe export`), or the helper offers to store them in the store as a note.
 
 ### S10. Site not supported -> request or learn
 1. `keygal get acme-ai` with no recipe returns `{"status":"unsupported", ...}` with three ordered next steps, each runnable:
@@ -129,11 +129,11 @@ Trigger paths: H runs `keygal panic <key_id|--site X|--hint a9f2>`; the popup ha
 5. 2FA, CAPTCHA, email verify, paywall: same mechanism with a different `reason` (`needs_2fa`, `needs_captcha`, `needs_payment`, `needs_email_verify`).
 6. Never type passwords for the user. A later optional "autofill via 1Password" is the browser's job, not KeyGal's.
 
-### S12. Sink locked (1Password locked / bw session expired)
-1. K mints successfully but the **write fails** because the sink is locked. Critical rule: **a minted key must never be lost** (many sites show it once). K holds it in a short-lived, memory-only buffer in the helper for 10 minutes and, if still undelivered, falls back to the Keychain `keygal` service as a safety net and says so.
-2. Output: `{"status":"sink_locked","sink":"1password","key_held":true,"human":"Unlock 1Password (app or: eval $(op signin)), then run: keygal flush"}`. The popup shows a "1 key waiting for 1Password" card with an **Unlock and deliver** button that re-tries when the vault answers.
-3. Preflight avoids most of this: `get` checks sink readiness **before minting** (`op whoami`/`bw status`/`doppler me`) and asks H to unlock *first* (cheaper than a held key). Only a lock that happens mid-job uses the buffer.
-4. Bitwarden specifically: `BW_SESSION` expires and is per-shell, so K tells the agent the exact command (`bw unlock --raw`) and never asks the agent to handle the session token; the helper stores nothing and asks H to run `keygal sink bw unlock` which holds the session in the helper's memory only.
+### S12. Store locked (1Password locked / bw session expired)
+1. K mints successfully but the **write fails** because the store is locked. Critical rule: **a minted key must never be lost** (many sites show it once). K holds it in a short-lived, memory-only buffer in the helper for 10 minutes and, if still undelivered, falls back to the Keychain `keygal` service as a safety net and says so.
+2. Output: `{"status":"store_locked","store":"1password","key_held":true,"human":"Unlock 1Password (app or: eval $(op signin)), then run: keygal flush"}`. The popup shows a "1 key waiting for 1Password" card with an **Unlock and deliver** button that re-tries when the vault answers.
+3. Preflight avoids most of this: `get` checks store readiness **before minting** (`op whoami`/`bw status`/`doppler me`) and asks H to unlock *first* (cheaper than a held key). Only a lock that happens mid-job uses the buffer.
+4. Bitwarden specifically: `BW_SESSION` expires and is per-shell, so K tells the agent the exact command (`bw unlock --raw`) and never asks the agent to handle the session token; the helper stores nothing and asks H to run `keygal store bw unlock` which holds the session in the helper's memory only.
 5. `keygal flush` delivers held keys. `keygal doctor` lists any held key as a warning.
 
 ### S13. Choosing which account or workspace
@@ -144,20 +144,20 @@ Trigger paths: H runs `keygal panic <key_id|--site X|--hint a9f2>`; the popup ha
 5. Multi-profile: if the site is logged in on profiles Work and Personal but only Work matches the bound account, K uses Work silently. If the extension is connected on only one profile and the bound account lives on the other, error: `account_not_in_connected_profiles` plus `keygal profiles` output.
 
 ### S14. Agency: per-client isolation (P3)
-1. `keygal client add acme` creates a named scope that binds sites -> accounts -> sinks (`[clients.acme]` in user config, referenced from the project's `.keygal.toml` as `client = "acme"`).
-2. Sinks are scoped: client keys go to vault `Clients/Acme` only. A mint in a repo bound to `acme` can never fall back to the default personal sink.
+1. `keygal client add acme` creates a named scope that binds sites -> accounts -> stores (`[clients.acme]` in user config, referenced from the project's `.keygal.toml` as `client = "acme"`).
+2. Stores are scoped: client keys go to vault `Clients/Acme` only. A mint in a repo bound to `acme` can never fall back to the default personal store.
 3. End of engagement: `keygal offboard-client acme` lists every key minted under the scope, with `revoke all` and "export handover sheet" (metadata only, for the invoice and the client's records).
 
 ### S15. CI and deploy (P5)
-1. H on a dev machine runs `keygal get openai --to gh-secret:acme/app` (or `vercel:production`, `cloudflare:worker-name`). K mints (or reuses) locally and **writes straight to the CI sink**, never to disk.
+1. H on a dev machine runs `keygal get openai --to gh-secret:acme/app` (or `vercel:production`, `cloudflare:worker-name`). K mints (or reuses) locally and **writes straight to the CI store**, never to disk.
 2. Naming and labelling: key label on the site is `keygal-ci-acme-app-2026-12`, so the dashboard row is understandable later.
-3. Rotation for CI: `keygal rotate openai --to gh-secret:acme/app` pushes the new value then revokes the old one (S6 order). GitHub secrets are write-only, so K records which secrets it set and warns when it cannot verify the value arrived (`unverifiable_sink`).
+3. Rotation for CI: `keygal rotate openai --to gh-secret:acme/app` pushes the new value then revokes the old one (S6 order). GitHub secrets are write-only, so K records which secrets it set and warns when it cannot verify the value arrived (`unverifiable_store`).
 4. CI itself never calls KeyGal for minting (no browser). In CI `keygal get` returns exit 13 `no_browser` with the message "mint on a dev machine with `--to ...`". CI reads from the secret store the normal way.
 
 ### S16. Teams: offboarding and policy (later, paid)
-1. Lead connects a workspace; each member's KeyGal posts **metadata only** (site, account label, hint hash, minted by, sink type, created at, last rotated) to the shared ledger.
+1. Lead connects a workspace; each member's KeyGal posts **metadata only** (site, account label, hint hash, minted by, store type, created at, last rotated) to the shared ledger.
 2. **Offboard**: `keygal teams offboard alice@example.com` produces a plan: keys she minted that live on shared team accounts, with a revoke task. Revocation must still run **in a browser logged in to that site with enough rights** (the lead's, or a shared ops profile). Plan lists which keys the lead can revoke immediately and which need the departing person's own account (those are listed as "ask Alice or revoke at the vendor admin console").
-3. Policy file (`policy.toml`, set by lead): allowed sites, required sinks (no plaintext `.env` for prod), max age, confirm-always sites, forbidden sites. K enforces locally and reports violations.
+3. Policy file (`policy.toml`, set by lead): allowed sites, required stores (no plaintext `.env` for prod), max age, confirm-always sites, forbidden sites. K enforces locally and reports violations.
 4. Honest limit: KeyGal cannot revoke keys on accounts nobody can log in to. Design copy should say so rather than imply total control.
 
 ### S17. Extension or helper out of date, or not connected
@@ -170,20 +170,20 @@ Trigger paths: H runs `keygal panic <key_id|--site X|--hint a9f2>`; the popup ha
 Keep existing commands. Group the rest. Names favor verbs an agent will guess correctly.
 
 ```
-keygal get <site> [--to SINKS] [--env FILE] [--var NAME] [--account A] [--workspace W]
+keygal get <site> [--to STORES] [--env FILE] [--var NAME] [--account A] [--workspace W]
                   [--profile P] [--new | --reuse-only | --no-mint] [--label TEXT]
                   [--wait SECS] [--resume JOB] [--json | --quiet] [--dry-run]
-keygal setup [--from .env.example] [--apply] [--to SINKS] [--json]     # S5
-keygal rotate <site|id> [--to SINKS] [--keep-old] [--json]             # S6
+keygal setup [--from .env.example] [--apply] [--to STORES] [--json]     # S5
+keygal rotate <site|id> [--to STORES] [--keep-old] [--json]             # S6
 keygal revoke <id|--site S ...> [--yes] [--force-in-use]               # S7 (existing)
 keygal panic  <id|--site S --hint XXXX>                                # S8
 keygal list [--site S] [--status active|revoked|invalid] [--stale] [--json]
-keygal where <id>                          # existing; also lists sinks
-keygal adopt <site> --from SINK_REF        # bring existing key under tracking
-keygal run [--env-file F] -- <cmd...>      # resolve refs from sinks into the child env only
-keygal flush                               # deliver keys held after a sink failure (S12)
+keygal where <id>                          # existing; also lists stores
+keygal adopt <site> --from STORE_REF        # bring existing key under tracking
+keygal run [--env-file F] -- <cmd...>      # resolve refs from stores into the child env only
+keygal flush                               # deliver keys held after a store failure (S12)
 keygal init | doctor | status
-keygal sinks [list|test <sink>|set-default <sinks>|add|rm]
+keygal stores [list|test <store>|set-default <stores>|add|rm]
 keygal profiles                            # existing
 keygal bind <site> --account A [--workspace W] [--profile P]
 keygal choices                             # list pending choices for the agent (labels only)
@@ -198,11 +198,11 @@ Compatibility: keep `get` default behavior (`.env` + Keychain) so nothing in the
 ### 3.2 `--to` semantics and defaults
 
 - `--to` accepts a comma list: `--to 1password,env`. First = source of truth, rest = fan-out.
-- Sink spec grammar: `NAME[:TARGET]`. Examples: `env` (uses `--env`, default `.env`), `env:.env.local`, `keychain`, `1password:Dev/Tavily` (vault/item), `bitwarden:Dev`, `doppler:myproj/dev`, `infisical:proj/dev`, `vault:secret/data/keys`, `aws-sm:prod/openai`, `gh-secret:owner/repo`, `vercel:team/proj/production`, `cloudflare:worker`, `stdout-fd:3` (see below), `authsome`, `onecli`.
+- Store spec grammar: `NAME[:TARGET]`. Examples: `env` (uses `--env`, default `.env`), `env:.env.local`, `keychain`, `1password:Dev/Tavily` (vault/item), `bitwarden:Dev`, `doppler:myproj/dev`, `infisical:proj/dev`, `vault:secret/data/keys`, `aws-sm:prod/openai`, `gh-secret:owner/repo`, `vercel:team/proj/production`, `cloudflare:worker`, `stdout-fd:3` (see below), `authsome`, `onecli`.
 - **Default resolution:** `--to` flag > project `.keygal.toml` `[delivery] to` > user `~/.keygal/config.toml` `[delivery] to` > built-in `["env","keychain"]`.
-- `keychain` is always written as a **safety copy unless `keychain = false`**: protects against sink failure and matches today's behavior.
-- **No `stdout` sink** for the key. An escape hatch for humans only: `--to clipboard` (auto-clears after 30 s, like password managers), which the popup already approximates.
-- `--dry-run` resolves everything (site, account, sinks, reuse candidate) and prints the plan, no browser action: lets an agent preview and lets the human trust it.
+- `keychain` is always written as a **safety copy unless `keychain = false`**: protects against store failure and matches today's behavior.
+- **No `stdout` store** for the key. An escape hatch for humans only: `--to clipboard` (auto-clears after 30 s, like password managers), which the popup already approximates.
+- `--dry-run` resolves everything (site, account, stores, reuse candidate) and prints the plan, no browser action: lets an agent preview and lets the human trust it.
 
 ### 3.3 Output contract for agents
 
@@ -214,24 +214,24 @@ Compatibility: keep `get` default behavior (`.env` + Keychain) so nothing in the
 {
   "schema": "keygal.result/1",
   "status": "ok | needs_human | error",
-  "code": "ok | needs_login | needs_choice | needs_confirm | sink_locked | unsupported | ...",
+  "code": "ok | needs_login | needs_choice | needs_confirm | store_locked | unsupported | ...",
   "site": "tavily", "action": "minted | reused | rotated | revoked | none",
   "key_id": "kg_01H...", "hint": "tvly-…xxxx",
   "account": "user@…", "workspace": "acme-corp",
   "env": "TAVILY_API_KEY",
-  "delivered": [{"sink":"env","target":".env","ok":true},{"sink":"1password","target":"op://Dev/Tavily/credential","ok":true}],
+  "delivered": [{"store":"env","target":".env","ok":true},{"store":"1password","target":"op://Dev/Tavily/credential","ok":true}],
   "use": "keygal run -- <cmd>  |  source .env",
   "human": null,
   "retry": null
 }
 ```
   `human` is a block only when `status = needs_human`: `{"who":"human","action":"Log in to Tavily in Chrome profile 'Work'","where":"popup + notification sent","then":"keygal get tavily --resume job_8f2"}`.
-- **Exit codes** (stable, documented): 0 ok; 2 usage; 10 `needs_confirm`; 11 `needs_login` (or 2FA/captcha); 12 `needs_choice`; 13 `no_browser`/extension not connected; 14 `sink_locked`; 15 `unsupported`; 16 `policy_denied`; 17 `partial` (minted, some sink failed); 20 site/network error; 21 recipe step failed (includes "Report broken" link).
+- **Exit codes** (stable, documented): 0 ok; 2 usage; 10 `needs_confirm`; 11 `needs_login` (or 2FA/captcha); 12 `needs_choice`; 13 `no_browser`/extension not connected; 14 `store_locked`; 15 `unsupported`; 16 `policy_denied`; 17 `partial` (minted, some store failed); 20 site/network error; 21 recipe step failed (includes "Report broken" link).
 - **Agent-facing hint string:** every non-zero result includes `agent_note` in plain English with the rule the agent must follow, e.g. `"Do not ask the user to paste a key. Tell the user: <human.action>. Then run <retry>."`
 - **Idempotency:** `get` twice in a row returns `reused` the second time. A `--resume JOB` never double-mints. This prevents the agent retry loop from creating 10 keys (the Virlo cap problem).
 - **Rate guard:** per-site mint limit in helper (default 3 per hour per site) returns `policy_denied` with `reason: mint_rate_limit`, protecting against a looping agent.
 
-### 3.4 `keygal doctor` and `keygal sinks`
+### 3.4 `keygal doctor` and `keygal stores`
 
 `keygal doctor` (read-only, safe for agents to run, JSON with `--json`):
 
@@ -241,7 +241,7 @@ KeyGal doctor
   ok    extension connected: Chrome 139, ext 0.6.2, profile "Work" (1 of 2 profiles)
   warn  profile "Personal": extension not connected     -> open Chrome with that profile
   ok    recipe feed: verified, 2026-12-04 08:00, 41 recipes
-  ok    sinks: env, keychain, 1password (unlocked), gh (authed as indraneelk)
+  ok    stores: env, keychain, 1password (unlocked), gh (authed as indraneelk)
   warn  bitwarden: bw found, vault LOCKED                -> run: bw unlock
   warn  1 key waiting to be delivered (tavily -> 1password) -> keygal flush
   ok    .gitignore covers .env in this repo
@@ -249,10 +249,10 @@ KeyGal doctor
 ```
 Each line ends with the **single next action**. Exit 0 if no `fail`, 1 otherwise.
 
-`keygal sinks` shows what is installed and ready, plus what each stores and its risk:
+`keygal stores` shows what is installed and ready, plus what each stores and its risk:
 
 ```
-SINK         INSTALLED  READY      STORES              WRITE  READ  NOTES
+STORE         INSTALLED  READY      STORES              WRITE  READ  NOTES
 env          yes        yes        plaintext file      yes    yes   .env (gitignored) - visible to agents
 keychain     yes        yes        macOS Keychain      yes    yes   service "keygal"
 1password    op 2.3x    unlocked   vault item          yes    yes   account: my.1password.com; vault: Dev
@@ -264,8 +264,8 @@ gh-secret    gh 2.x     authed     repo/org secret     yes    no    write-only (
 vercel       no         -          project env         -      -
 authsome     yes        yes        local store         yes    yes
 ```
-Detection method: `command -v`, a cheap status call per tool (`op whoami`, `bw status`, `doppler me`, `infisical user`?, `vault token lookup`, `gh auth status`), never listing secrets. **READ** matters because sinks that are write-only cannot support "reuse" (S3) or verification (S15).
-`keygal sinks test <sink>` writes and deletes a throwaway item to confirm permission.
+Detection method: `command -v`, a cheap status call per tool (`op whoami`, `bw status`, `doppler me`, `infisical user`?, `vault token lookup`, `gh auth status`), never listing secrets. **READ** matters because stores that are write-only cannot support "reuse" (S3) or verification (S15).
+`keygal stores test <store>` writes and deletes a throwaway item to confirm permission.
 
 ### 3.5 Config files
 
@@ -277,16 +277,16 @@ Two files, **user config for preferences and identity bindings; project file for
 version = 1
 
 [delivery]
-to = ["1password", "env"]       # default sinks; first = source of truth
+to = ["1password", "env"]       # default stores; first = source of truth
 keychain_safety_copy = true
 
-[sinks.1password]
+[stores.1password]
 account = "my.1password.com"
 vault   = "Dev"
 tag     = "keygal"
 discover = true                 # allow read-only search for existing keys (S3)
 
-[sinks.env]
+[stores.env]
 file = ".env"
 write_references = false        # true: write op:// refs instead of values where possible
 
@@ -307,7 +307,7 @@ account = "me@example.com"
 profile = "Personal"
 
 [clients.acme]                  # agency scope (S14)
-sinks = ["1password:Clients/Acme"]
+stores = ["1password:Clients/Acme"]
 sites = { openai = "billing@example.com", elevenlabs = "ops@example.com" }
 profile = "Acme"
 ```
@@ -331,7 +331,7 @@ ELEVENLABS_API_KEY = { site = "elevenlabs", optional = true }
 workspace = "acme-corp/prod"    # org/project name only
 ```
 
-Precedence: CLI flag > env var (`KEYGAL_TO`, `KEYGAL_ACCOUNT`) > `.keygal.toml` > `~/.keygal/config.toml` > built-in. **Stricter wins for confirmation**: a project file may require *more* confirmation than the user config but cannot lower it, so a cloned malicious repo cannot make KeyGal silent. Same for sinks: a project file cannot point delivery at a sink the user has not enabled in user config (blocks "deliver my key to attacker's Vault" via a poisoned `.keygal.toml`; this is a **must-have security rule**).
+Precedence: CLI flag > env var (`KEYGAL_TO`, `KEYGAL_ACCOUNT`) > `.keygal.toml` > `~/.keygal/config.toml` > built-in. **Stricter wins for confirmation**: a project file may require *more* confirmation than the user config but cannot lower it, so a cloned malicious repo cannot make KeyGal silent. Same for stores: a project file cannot point delivery at a store the user has not enabled in user config (blocks "deliver my key to attacker's Vault" via a poisoned `.keygal.toml`; this is a **must-have security rule**).
 `keygal init-project` generates `.keygal.toml` from `.env.example` (S5).
 
 ### 3.6 Error message style
@@ -366,7 +366,7 @@ Avoid: stack traces, "failed", unexplained codes, and any message that reveals p
 
 ## 4. Extension popup design
 
-Current popup: a 320 px card list (server dot, "Teach a new site", "Learned sites", share panel, request link). Proposed: **a state-driven single column with a primary status header, one primary action per state, and tabs only for Keys / Sinks.** Width 360 px. A badge on the toolbar icon signals state: none (idle), number (jobs), `LOGIN`, `!` (needs choice/confirm), red dot (offline).
+Current popup: a 320 px card list (server dot, "Teach a new site", "Learned sites", share panel, request link). Proposed: **a state-driven single column with a primary status header, one primary action per state, and tabs only for Keys / Stores.** Width 360 px. A badge on the toolbar icon signals state: none (idle), number (jobs), `LOGIN`, `!` (needs choice/confirm), red dot (offline).
 
 ### 4.1 State map
 
@@ -378,10 +378,10 @@ Current popup: a 320 px card list (server dot, "Teach a new site", "Learned site
 | D. Confirm mint | policy says tap | **Approve** |
 | E. Needs login | login wall | Go to login |
 | F. Choose account | ambiguous | Pick |
-| G. Sink waiting | locked sink holds key | Unlock and deliver |
+| G. Store waiting | locked store holds key | Unlock and deliver |
 | H. Done | job finished | (auto-dismiss) |
 | I. Recent keys | tab | Rotate / Leaked? / Revoke |
-| J. Sinks | tab | Set default |
+| J. Stores | tab | Set default |
 | K. Learn / Share | existing | Save recipe |
 
 ### 4.2 Wireframes
@@ -405,7 +405,7 @@ The popup cannot start a process itself; the button uses a native-messaging laun
 +----------------------------------------+
 | KeyGal            (*) connected  Work v |   <- profile switcher label
 +----------------------------------------+
-| Keys   Sinks   Sites                     |
+| Keys   Stores   Sites                     |
 +----------------------------------------+
 | This tab: dashboard.tavily.com           |
 |  Tavily - logged in as n…@gmail.com      |
@@ -489,7 +489,7 @@ Same card appears in an OS notification with action buttons (macOS UNUserNotific
 +----------------------------------------+
 ```
 
-**G. Sink waiting**
+**G. Store waiting**
 ```
 +----------------------------------------+
 | 1 key waiting for 1Password   (!)       |
@@ -512,7 +512,7 @@ Existing behavior copies the key to the clipboard after a manual "Get key". Keep
 **I. Recent keys (Keys tab)**
 ```
 +----------------------------------------+
-| Keys   Sinks   Sites                     |
+| Keys   Stores   Sites                     |
 | [ Search ]   filter: all accounts v      |
 +----------------------------------------+
 | OpenAI  sk-…xxxx    acme-corp   today    |
@@ -527,10 +527,10 @@ Existing behavior copies the key to the clipboard after a manual "Get key". Keep
 ```
 "Leaked?" is red, one tap, opens a confirm with consequences ("revokes on openai.com, deletes from .env and 1Password, then offers a replacement").
 
-**J. Sinks tab**
+**J. Stores tab**
 ```
 +----------------------------------------+
-| Keys   Sinks   Sites                     |
+| Keys   Stores   Sites                     |
 +----------------------------------------+
 | Default:  1Password + .env       [ Edit ]|
 |                                          |
@@ -541,10 +541,10 @@ Existing behavior copies the key to the clipboard after a manual "Get key". Keep
 | ( ) Doppler          not installed [Install]|
 | ( ) Vault            not configured      |
 |                                          |
-| [ Test all sinks ]       [ Refresh ]     |
+| [ Test all stores ]       [ Refresh ]     |
 +----------------------------------------+
 ```
-This screen is the GUI twin of `keygal sinks`; both read the same helper endpoint.
+This screen is the GUI twin of `keygal stores`; both read the same helper endpoint.
 
 **K. Learn and Share**: keep the existing Learning and Share screens; add the site/env-var autofill suggestions from the page, and the privacy line "emails, keys and IDs removed" already present.
 
@@ -569,7 +569,7 @@ Confirm **new capability and irreversibility**, not repetition. A good rule: *as
 | **Reuse an existing key** (incl. from a vault) | Silent | Nothing new is created | none; ledger record |
 | **Mint on a site flagged "paid/billing"** in the recipe (OpenAI, ElevenLabs, Anthropic) | Tap the first time per project, silent afterwards | Money exposure is higher | Notification |
 | **Mint with an account not bound to this project** | Always tap | Wrong-account risk (agency) | Popup F + notification |
-| **Delivery to a new sink never used before** | Tap once per sink | Stops redirection of secrets | Notification, config change in CLI (`keygal sinks set-default`) |
+| **Delivery to a new store never used before** | Tap once per store | Stops redirection of secrets | Notification, config change in CLI (`keygal stores set-default`) |
 | **Revoke** (single, certain/strong match) | **Tap** if the revoke came from an agent; **CLI `--yes` suffices** if typed by the human in a TTY | Irreversible, and agents shouldn't revoke alone | Notification with row text + masked key |
 | **Revoke, weak match** | Always tap with row highlight (visual verify) | Could delete a colleague's key | Popup, site page highlighted |
 | **Rotate** | Tap once per rotation job (covers mint + revoke) | Contains a revoke | Notification |
@@ -591,7 +591,7 @@ Treat the tap in a surface the agent cannot reach (browser popup, OS notificatio
 - **Short, specific copy**: who asked, which site, which account, where the key goes. No jargon (P2).
 - **Time-boxed trust**: "Allow Claude Code to mint Tavily keys in this folder for 8 hours" as an alternative to "always".
 - **Timeout behavior**: if no response in 120 s, return `needs_confirm` (exit 10) with the exact line telling the agent to retry after the human acts, so the agent can say "waiting on your approval" rather than loop.
-- **Never silent for**: a first-ever mint on a site, a new account, a new sink, any revoke from an agent. These four are the product's safety story and should be in the marketing page.
+- **Never silent for**: a first-ever mint on a site, a new account, a new store, any revoke from an agent. These four are the product's safety story and should be in the marketing page.
 
 ### Where each surface is used
 - **Popup**: richest context (choices, row highlight, batch). Opens automatically for F, G and batch only when Chrome is frontmost; otherwise notification first.
@@ -602,10 +602,10 @@ Treat the tap in a surface the agent cannot reach (browser popup, OS notificatio
 ## 6. Prioritized recommendations
 
 1. **Make a fixed JSON result schema with exit codes and `human:{who,action,then}` blocks the first deliverable.** It is cheap, and it unlocks agent reliability.
-2. **Ship `init` + `doctor` + `sinks` before adding sink count.** Detection and "next single action" lines remove most support burden. Start with `env`, `keychain`, `1password` (via `op`), then `gh-secret`, `vercel`, `doppler`.
-3. **Preflight the sink before minting, and buffer any minted key** (sites show keys once). Treat "lost key" as a P0 bug class.
-4. **Reuse-from-sink (S3) beats minting** as the default, to avoid caps and key sprawl; requires read-capable sinks and an `adopt` path.
-5. **Confirm on novelty and irreversibility, stay silent on repetition**, using OS notification buttons as the main surface. Project config can raise but never lower confirmation or add sinks.
+2. **Ship `init` + `doctor` + `stores` before adding store count.** Detection and "next single action" lines remove most support burden. Start with `env`, `keychain`, `1password` (via `op`), then `gh-secret`, `vercel`, `doppler`.
+3. **Preflight the store before minting, and buffer any minted key** (sites show keys once). Treat "lost key" as a P0 bug class.
+4. **Reuse-from-store (S3) beats minting** as the default, to avoid caps and key sprawl; requires read-capable stores and an `adopt` path.
+5. **Confirm on novelty and irreversibility, stay silent on repetition**, using OS notification buttons as the main surface. Project config can raise but never lower confirmation or add stores.
 6. **Account/workspace resolution with an explicit `needs_choice` state and project bindings**; never guess for agency users.
 7. **Run as a launchd background service**; "leave `keygal serve` running in a terminal" is the single biggest onboarding sore.
 8. **Rate limit and idempotency** (`--resume`, per-site mint cap) so a looping agent cannot burn through the key caps.
@@ -625,7 +625,7 @@ Caveat: these were gathered by search; several were seen only as result summarie
 - Doppler: [CLI docs](https://docs.doppler.com/docs/cli) (`doppler login`, `doppler setup` per repo, `doppler run --`). Informs: login once, bind a repo to a project/config with a tiny file (`.keygal.toml`), run-with-injection.
 - Infisical: [login](https://infisical.com/docs/cli/commands/login) (browser by default, `-i` for headless), [run](https://www.infisical.com/docs/cli/commands/run). Informs: headless fallback for the login hand-off, link-then-run.
 - dotenvx: [private key lookup order](https://dotenvx.com/docs/advanced/run-dotenv-private-key) (README warns agents can read env vars, prefer a global key file). Informs: keep the secret out of places agents read by default.
-- Vercel: [`vercel env pull`](https://vercel.com/docs/cli/pull) and [`vercel env`](https://vercel.com/docs/cli/env) (needs `vercel link` first; snapshot semantics; sources disagree whether it merges or replaces an existing file). Informs: our `.env` sink must **merge, never overwrite**, and say what it did.
+- Vercel: [`vercel env pull`](https://vercel.com/docs/cli/pull) and [`vercel env`](https://vercel.com/docs/cli/env) (needs `vercel link` first; snapshot semantics; sources disagree whether it merges or replaces an existing file). Informs: our `.env` store must **merge, never overwrite**, and say what it did.
 - GitHub CLI: [`gh auth login`](https://cli.github.com/manual/gh_auth_login) (browser flow, prints URL if it cannot open one, `--with-token` for headless). Informs: always print the fallback URL/command; token-on-stdin path (our `import --stdin`).
 - Stripe CLI: [`stripe login`](https://docs.stripe.com/cli/login) (pairing code confirmed in the dashboard; `--interactive` for no-browser), and the [login package](https://pkg.go.dev/github.com/stripe/stripe-cli v1.40.6/pkg/login) describing a non-interactive mode that prints JSON with a browser URL, verification code and the next command, then exits (seen as a package description; verify before copying). Informs: pairing code in `init`, and the `human:{action,then}` + `--resume` shape. A [WSL2 issue](https://github.com/stripe/stripe-cli/issues/1168) shows why a fallback text path is required when no browser can open.
 - Tailscale: [`tailscale up`](https://tailscale.com/kb/1241/tailscale-up) (prints a login URL; `--qr`; `--auth-key` for unattended). Informs: shareable URL for the human step, a clearly separate unattended path (CI).

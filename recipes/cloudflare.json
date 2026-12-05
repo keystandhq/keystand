@@ -23,7 +23,7 @@
       "action": "click",
       "selector": null,
       "textRe": "Create additional tokens.*",
-      "note": "Template card 'Create additional tokens 1 permission': fills one User policy, API Tokens Write. This recipe only mints KeyGal's token-creating token; tokens with other permissions are made through the API (kgsinks/cloudflare.py)."
+      "note": "Template card 'Create additional tokens 1 permission': fills one User policy, API Tokens Write. This recipe only mints KeyGal's token-creating token; tokens with other permissions are made through the API (kgstores/cloudflare.py)."
     },
     {
       "action": "fill",
@@ -66,7 +66,7 @@
   "verified": {
     "level": "minted",
     "at": "2026-12-05",
-    "notes": "Minted live 2026-12-05 through KeyGal: Create token > 'Create additional tokens' template > name > 90 days > Continue to summary > Create Token; token (cfut_ prefix) read from the create response; check valid. Revoke not mapped: tokens are revoked through the API (kgsinks/cloudflare.py)."
+    "notes": "Minted live 2026-12-05 through KeyGal: Create token > 'Create additional tokens' template > name > 90 days > Continue to summary > Create Token; token (cfut_ prefix) read from the create response; check valid. Revoke not mapped: tokens are revoked through the API (kgstores/cloudflare.py)."
   },
   "docs": [
     "https://developers.cloudflare.com/fundamentals/api/get-started/create-token/"

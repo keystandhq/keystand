@@ -1,4 +1,4 @@
-"""A fake for every CLI a sink shells out to. Tests put wrappers named after the real tools
+"""A fake for every CLI a store shells out to. Tests put wrappers named after the real tools
 (security, op, bw, gh, ...) first on PATH; each wrapper runs:  python fakecli.py <state-dir> <tool> args...
 
 It records every call (argv, stdin, env) to <state>/calls.jsonl, keeps a tiny per-tool store in

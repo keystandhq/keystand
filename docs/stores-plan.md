@@ -2,12 +2,12 @@
 
 Written 2026-12-05. Recipes say where a key comes **from**; stores say where a key **lives**. Until now a
 store could write/delete (and some read). Rotation needs the rest: detect, list, match, after-update. Stores
-stay reviewed Python in this repo (they run commands with secrets), never downloadable JSON. (In code the
-store classes are still the `Sink` classes in `kgsinks/`; a separate rename follows.)
+stay reviewed Python in this repo (they run commands with secrets), never downloadable JSON. (The code
+followed: package `kgstores/`, classes `Store`, command `stores`; older "sink" names are still read.)
 
-## 1. Interface (kgsinks/base.py `Sink` + kgsinks/stores.py)
+## 1. Interface (kgstores/base.py `Store` + kgstores/stores.py)
 
-Every store is one class in `kgsinks/` (the built-in registry; netlify needs the argv opt-in). Class
+Every store is one class in `kgstores/` (the built-in registry; netlify needs the argv opt-in). Class
 attributes, so a new store is a table row plus a few methods:
 
 | attribute / method | meaning |
@@ -54,7 +54,7 @@ enabled only after a live check with a throwaway secret set and unset in the sam
 
 ## 2. Fingerprints
 
-`kgsinks/fingerprint.py`: `h1:` + HMAC-SHA256(salt, key)[:32 hex]; the 32-byte salt is random per install,
+`kgstores/fingerprint.py`: `h1:` + HMAC-SHA256(salt, key)[:32 hex]; the 32-byte salt is random per install,
 in the Keychain (service `keygal-fingerprint`), secret-tool on Linux, else a 0600 file. Stored at mint and
 import (`record_new`); `keygal where --backfill` (and `rotate`) backfill rows whose value is recoverable
 from the recovery store, in memory only. The `hint` stays. Pointers gain `name` (the name in the store).
@@ -66,7 +66,7 @@ The old `sha256`/id remain (separate migration).
   those pointers name + the local scan.
 - `where --repo [path]`: names the repo needs (`project.scan`) and detected stores → per name, per store:
   ledger key + certainty, or `unknown copy`.
-- Local scan (`kgsinks/scan.py`): fixed places (repo files, git history by pickaxe on the hint head, shell
+- Local scan (`kgstores/scan.py`): fixed places (repo files, git history by pickaxe on the hint head, shell
   history, rc/dotfiles, `~/.config` depth 3, config `where.paths`); never browser/mail/photos/keystores.
   Narrow by hint, confirm by hash. Output path, line, var, key id only. Unreadable → `couldn't read: grant
   access`. Shell/git history hits are cleanup findings with advice.
@@ -79,7 +79,7 @@ State lives on the old ledger row (`rotation`), no paths:
 1. plan = `where` (confirmed targets, unconfirmed list, manual places); `--dry-run` prints it and stops.
 2. old row → `status: retiring`, `rotation.state: minting` (frees the label for the new key).
 3. mint: same site, label, perms, scope, profile (`get --new --to <recovery>` via the helper; Cloudflare
-   API tokens through `kgsinks/cloudflare.py`). Failure → old row back to `active`, nothing else changed.
+   API tokens through `kgstores/cloudflare.py`). Failure → old row back to `active`, nothing else changed.
 4. check the new key (recipe `check`). Fails → revoke it (or mark it `orphan`), old back to `active`.
 5. `rotation.state: writing`; write each confirmed target (unconfirmed only with `--include-unconfirmed`),
    recording each as done; failures land in the new row's `pending` (so `keygal sync` retries) and
@@ -105,7 +105,7 @@ and text output are tested for the absence of values.
 |---|---|---|---|---|---|---|
 | env | yes | yes | fingerprint | yes | restart | mocked + live (`where --repo` on this repo) |
 | keychain | - | pointer read | fingerprint | yes | none | live (`where 43bc989c5760`) |
-| op, bw, pass, doppler, vault, infisical, aws-sm, gcp-sm, azure-kv, secret-tool | markers (doppler, infisical, op) | pointer read | fingerprint | yes | restart | mocked (verified live earlier: docs/research/sinks-live-results.md) |
+| op, bw, pass, doppler, vault, infisical, aws-sm, gcp-sm, azure-kv, secret-tool | markers (doppler, infisical, op) | pointer read | fingerprint | yes | restart | mocked (verified live earlier: docs/research/stores-live-results.md) |
 | gh-secret (repo / env / dependabot) | yes | yes | delivery, name+date | yes | none | mocked; listing live on this repo (0 secrets) |
 | vercel | yes | no | delivery | yes | redeploy (printed) | mocked |
 | wrangler | yes | names | delivery | yes | none | mocked |

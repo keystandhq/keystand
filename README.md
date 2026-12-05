@@ -23,7 +23,7 @@ agent ──`keygal get virlo`──▶ helper (127.0.0.1:8799) ◀──long-po
 2. Chrome 137 or newer → `chrome://extensions` → Developer mode → **Load unpacked** → pick `extension/`. (After pulling changes, `./keygal reload`; an older loaded copy is refused with "update the KeyGal extension".)
 3. Teach a site: log in to it, open its dashboard, click the KeyGal icon → **Learn on this tab**, make an API key the normal way (click Copy if there is one), then **Save recipe**.
 4. From any project: `/path/to/keygal get virlo --env .env`.
-5. Optional: `keygal sinks` shows which secret stores (1Password, Bitwarden, Doppler, Vault, …) are ready; `keygal get virlo --to env,op` also files the key in 1Password. `keygal doctor` checks the whole setup.
+5. Optional: `keygal stores` shows which secret stores (1Password, Bitwarden, Doppler, Vault, …) are ready; `keygal get virlo --to env,op` also files the key in 1Password. `keygal doctor` checks the whole setup.
 
 Needs Python 3.9+ (stock macOS `python3` works) and nothing else.
 
@@ -40,12 +40,12 @@ Needs Python 3.9+ (stock macOS `python3` works) and nothing else.
 - `tools/`: signing, verification, schema/PII checks and the nightly canary. `tests/`: unit tests and `tests/recordings/` (sanitized page/response replays).
 - `skills/keygal/SKILL.md`: the agent skill (`keygal skill-md` prints it; `npx skills add indraneelk/keygal` will find it).
 
-## Where keys go (sinks)
+## Where keys go (stores)
 
 By default a key goes to the project's `.env` (0600, gitignored) and the **recovery store** (macOS Keychain; `secret-tool` on Linux), exactly as before. You can add or swap destinations:
 
 ```
-keygal sinks                          # installed / ready / next step, per sink
+keygal stores                          # installed / ready / next step, per store
 keygal get tavily --to env,op         # .env + 1Password (vault "KeyGal"; op:vault=Work to pick another)
 keygal get openai --to gh-secret:repo=me/app --json   # also a GitHub Actions secret; JSON result for agents
 keygal sync                           # retry anything that failed (e.g. 1Password was locked)
@@ -55,17 +55,17 @@ keygal doctor
 
 | Read-write (can also be a reuse source) | Write-only (push targets) | Detect only |
 |---|---|---|
-| `env`, `keychain`, `secret-tool`, `op` (1Password), `bw` (Bitwarden), `pass`, `doppler`, `vault` (HashiCorp/OpenBao KV v2), `infisical`, `aws-sm`, `gcp-sm`, `azure-kv` (experimental), `firebase` (Functions secrets), `railway` and `render` (experimental) | `gh-secret` (repo, environment or Dependabot secrets), `vercel`, `wrangler` (Cloudflare Workers), `fly`, `supabase` (Edge Function secrets), `netlify` and `latchkey` (experimental, opt-in: they take the key on their command line, so only with `"allow_argv_secrets": true`) | `authsome`, `onecli` (`keygal sinks` says how they pick keys up) |
+| `env`, `keychain`, `secret-tool`, `op` (1Password), `bw` (Bitwarden), `pass`, `doppler`, `vault` (HashiCorp/OpenBao KV v2), `infisical`, `aws-sm`, `gcp-sm`, `azure-kv` (experimental), `firebase` (Functions secrets), `railway` and `render` (experimental) | `gh-secret` (repo, environment or Dependabot secrets), `vercel`, `wrangler` (Cloudflare Workers), `fly`, `supabase` (Edge Function secrets), `netlify` and `latchkey` (experimental, opt-in: they take the key on their command line, so only with `"allow_argv_secrets": true`) | `authsome`, `onecli` (`keygal stores` says how they pick keys up) |
 
 - **Reuse first:** `get` reuses a working key from the ledger, or finds a KeyGal-tagged one in a configured vault (`reuse_from`) and adopts it, before minting.
 - **Before minting** it checks every destination is unlocked and a recovery store exists; otherwise it stops and says what to do (exit 2). The key goes to the recovery store first, then everywhere else; a failed destination is retried by `keygal sync` (exit 3). A mint is never retried by itself.
 - **Revoke** deletes the key on the site first, then every copy KeyGal made (only items it tagged, a `.env` line only if it still holds that key).
-- **Config:** `~/.keygal/config.json` decides which sinks exist and their settings (vaults, endpoints, which auth variables to forward). A project's `.keygal.json` can only pick among those and make things stricter, so a cloned repo can't redirect your keys. Format and rules: CLAUDE.md "Sinks".
+- **Config:** `~/.keygal/config.json` decides which stores exist and their settings (vaults, endpoints, which auth variables to forward). A project's `.keygal.json` can only pick among those and make things stricter, so a cloned repo can't redirect your keys. Format and rules: CLAUDE.md "Stores".
 
 ```json
 { "default": ["env", "op"],
-  "sinks": { "op": { "vault": "KeyGal" }, "gh-secret": { "repo": "me/app" } },
-  "sites": { "openai": { "sinks": ["env", "op", "gh-secret"] } } }
+  "stores": { "op": { "vault": "KeyGal" }, "gh-secret": { "repo": "me/app" } },
+  "sites": { "openai": { "stores": ["env", "op", "gh-secret"] } } }
 ```
 
 Agents: `keygal get <site> --json` returns `{status, key_id, delivered, pending, human: {who, action}}` and never the key. Exit codes: 0 ok, 2 a human must act, 3 delivered partly (`keygal sync`), 1 error.
@@ -85,7 +85,7 @@ keygal up --dry-run    # what each get would do; contacts nothing
 maps each name to a recipe (`envVar`, plus a recipe's `envAliases`). Names that look like keys but have no
 recipe are listed, not written. Vault hints: `doppler.yaml` → doppler, `.infisical.json` → infisical, `op://`
 references → 1Password, `fly.toml`, `wrangler.toml`/`.jsonc`, `.vercel/` → deploy targets, workflow secrets →
-`gh-secret` (repo from the GitHub `origin`). A hinted sink is written only if your **global** config enables it;
+`gh-secret` (repo from the GitHub `origin`). A hinted store is written only if your **global** config enables it;
 otherwise init says what to enable or set up. Nothing detected: `.env` + recovery store, as before. It shows
 a summary (or a diff of an existing `.keygal.json`), asks y/N (no terminal: prints and exits 2), offers to
 add `.env` to `.gitignore`, and loads the result back through the normal config checks.
@@ -148,7 +148,7 @@ your framework's own `.env` loading (Next, Vite, python-dotenv, …), or GitHub 
 ## Tests
 
 ```
-python3 -m unittest discover tests     # helper, lint, feed, signing, sinks (fake CLIs; never real vaults)
+python3 -m unittest discover tests     # helper, lint, feed, signing, stores (fake CLIs; never real vaults)
 node --test tests/                      # extension feed.js, scrub.js, and the engine against tests/recordings (mini DOM)
 node --check extension/*.js && ./keygal recipe lint
 ```
@@ -200,7 +200,7 @@ c55b0e9f1234  openai     active   sk-xxxx-xxxx…xxxx …  -> keychain,env  [per
 ## Cloudflare tokens with permissions
 
 Cloudflare tokens are made through Cloudflare's own API, not the dashboard form, so they really have the
-permissions you ask for (`kgsinks/cloudflare.py`).
+permissions you ask for (`kgstores/cloudflare.py`).
 
 ```
 keygal cloudflare setup [--paste] [--account <id>]   # once: KeyGal's token creator (see below)
@@ -370,12 +370,12 @@ records which places have the new value, and `keygal rotate --resume` (or `keyga
 Verified end to end on 2026-12-05 with throwaway Cloudflare tokens: mint, rotate (`--grace 0`), `--finish`; both
 tokens gone at Cloudflare (404), the token creator untouched.
 
-Stores are reviewed Python in `kgsinks/` (one class each: detect table, list, match, write, delete, what to do
+Stores are reviewed Python in `kgstores/` (one class each: detect table, list, match, write, delete, what to do
 after an update), never downloadable data, because they run commands with secrets. See `docs/stores-plan.md`.
 
 ## Ledger (memory)
 
-- `~/.keygal/ledger.json` (folder `700`, file `600`) has one entry per key: `id`, `site`, `status`, `label`, `account`, `hint`, `sha256`, `createdAt`, `source`, plus `pointers` (which sinks hold a copy) and `pending` (work `keygal sync` owes).
+- `~/.keygal/ledger.json` (folder `700`, file `600`) has one entry per key: `id`, `site`, `status`, `label`, `account`, `hint`, `sha256`, `createdAt`, `source`, plus `pointers` (which stores hold a copy) and `pending` (work `keygal sync` owes).
 - **No file paths and no secrets.** The ledger must not be a map to keys. A project `.env` is recorded as a salted project id + variable name. `keygal where <id>` lists the copies (see "Where are my keys?").
 - Existing ledgers are migrated once (backup `ledger.json.v1.bak`); each key's Keychain item is adopted as a pointer.
 - The recovery copy lives in the macOS Keychain (service `keygal`, account `<site>:<id>`), written via `security -i` on stdin with the value hex-encoded, so it never appears in `ps` and any key format works.
@@ -427,7 +427,7 @@ Learnings to fix:
 - Only the CLI (no Origin header) can request keys. The extension can't request them, it can only answer.
 - Keys go to `.env` with `0600` permissions and never appear on stdout or in the agent's transcript.
 - Response reading (`net-hook.js`) is off until a run arms it for one tab and one URL prefix on the recipe's domains; it keeps only the longest key match and never logs or sends bodies.
-- Secret stores are reached through built-in adapters only (no webhook/exec sinks). Values go over stdin, an HTTP body or a deleted 0600 temp file, never argv; each tool runs with a minimal environment, no TTY and a timeout, and its output is redacted.
+- Secret stores are reached through built-in adapters only (no webhook/exec stores). Values go over stdin, an HTTP body or a deleted 0600 temp file, never argv; each tool runs with a minimal environment, no TTY and a timeout, and its output is redacted.
 - The extension never stores keys. It never records password fields, and it never records a key as a typed value.
 - Shared recipes are signed data, verified on both sides; no remote code. Recipes can't send keys or act outside their own domains.
 - **Not yet done:** per-site host permissions (currently `<all_urls>`), a confirmation prompt per agent request, ledger/config integrity tags, and a Unix-socket/native-messaging channel for the helper.

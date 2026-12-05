@@ -1,4 +1,4 @@
-"""Bootstrap a throwaway LOCAL self-hosted Infisical for the live tests (tools/live_sinks.sh only).
+"""Bootstrap a throwaway LOCAL self-hosted Infisical for the live tests (tools/live_stores.sh only).
 
     python3 tests/live/infisical_bootstrap.py http://127.0.0.1:<port> <out dir>
 

@@ -1,5 +1,5 @@
 """keygal init (scan -> plan -> .keygal.json) and keygal up (reuse, readiness gate, mint) against
-fixture repos, fake sink CLIs and a fake helper on a random port. No browser, no real vaults, no
+fixture repos, fake store CLIs and a fake helper on a random port. No browser, no real vaults, no
 real ~/.keygal, nothing on 8799."""
 import contextlib
 import io
@@ -18,9 +18,9 @@ from pathlib import Path
 
 from _kg import FIXTURES, Fakes, fresh_home, kg
 
-from kgsinks import config as C
-from kgsinks import flow as F
-from kgsinks import project as P
+from kgstores import config as C
+from kgstores import flow as F
+from kgstores import project as P
 
 REPOS = FIXTURES / "repos"
 VALUE = "kgtest" + "Q9" * 15   # a value planted in a .env: must never be printed
@@ -124,39 +124,39 @@ class InitTest(Base):
         code, plan, _ = self.init(root)
         self.assertEqual(code, 2)                                       # non-TTY, no --yes
         self.assertFalse((root / ".keygal.json").exists())
-        self.assertEqual(plan["config"]["sinks"], ["env"])
-        self.assertNotIn("sink_options", plan["config"])
+        self.assertEqual(plan["config"]["stores"], ["env"])
+        self.assertNotIn("store_options", plan["config"])
         self.assertEqual(sorted(plan["config"]["sites"]), ["exa", "groq", "openai"])
         self.assertEqual([u["var"] for u in plan["unknown"]], ["STRIPE_SECRET_KEY"])
-        d = next(x for x in plan["detected"] if x["sink"] == "doppler")
+        d = next(x for x in plan["detected"] if x["store"] == "doppler")
         self.assertEqual(d["state"], "suggested")                     # fake doppler is ready
         self.assertIn("~/.keygal/config.json", d["next"])
         self.assertEqual(plan["run"]["command"], "npm run dev")
 
     def test_node_doppler_enabled(self):
-        self.gcfg({"sinks": {"doppler": {}}})
+        self.gcfg({"stores": {"doppler": {}}})
         root = self.repo("nodeapp")
         code, plan, _ = self.init(root, yes=True)
         self.assertEqual(code, 0)
-        self.assertEqual(plan["config"]["sinks"], ["doppler"])
-        self.assertEqual(plan["config"]["sink_options"], {"doppler": {"project": "nodeapp", "config": "dev"}})
+        self.assertEqual(plan["config"]["stores"], ["doppler"])
+        self.assertEqual(plan["config"]["store_options"], {"doppler": {"project": "nodeapp", "config": "dev"}})
         self.assertEqual(plan["run"]["command"], "doppler run -- npm run dev")
         self.assertTrue(plan["write"]["written"])
         loaded = C.load_project(root)                                   # the real loader + planner accept it
         cfg = C.Config(self.home)
         self.assertEqual(C.plan(cfg, "openai", project=loaded).names(), ["keychain", "doppler"])
-        self.assertEqual(plan["write"]["gitignore"], "n/a")             # no env sink, nothing to ignore
+        self.assertEqual(plan["write"]["gitignore"], "n/a")             # no env store, nothing to ignore
 
     def test_python_workflows_gh_secret(self):
-        self.gcfg({"sinks": {"gh-secret": {}}})
+        self.gcfg({"stores": {"gh-secret": {}}})
         root = self.repo("pyapp", remote="https://github.com/example-owner/pyapp.git")
         code, plan, _ = self.init(root, yes=True)
         self.assertEqual(code, 0)
         conf = json.loads((root / ".keygal.json").read_text())
-        self.assertEqual(conf["sites"]["anthropic"], {"sinks": ["env", "gh-secret"]})
-        self.assertEqual(conf["sites"]["tavily"], {"sinks": ["env", "gh-secret"]})   # workflow-only
+        self.assertEqual(conf["sites"]["anthropic"], {"stores": ["env", "gh-secret"]})
+        self.assertEqual(conf["sites"]["tavily"], {"stores": ["env", "gh-secret"]})   # workflow-only
         self.assertEqual(conf["sites"]["huggingface"], {"var": "HUGGINGFACE_API_KEY"})  # recipe alias
-        self.assertEqual(conf["sink_options"], {"gh-secret": {"repo": "example-owner/pyapp"}})
+        self.assertEqual(conf["store_options"], {"gh-secret": {"repo": "example-owner/pyapp"}})
         self.assertEqual(plan["unknown"], [])                           # GITHUB_TOKEN, LOG_LEVEL ignored
         self.assertIn(".env", (root / ".gitignore").read_text().split())  # appended as part of the write
         self.assertEqual(plan["run"]["how"], "python-dotenv loads .env for you")
@@ -164,14 +164,14 @@ class InitTest(Base):
     def test_python_gh_not_enabled(self):
         root = self.repo("pyapp", remote="https://github.com/example-owner/pyapp.git")
         _, plan, _ = self.init(root)
-        self.assertTrue(all("sinks" not in e for e in plan["config"]["sites"].values()))
-        self.assertEqual(next(x for x in plan["detected"] if x["sink"] == "gh-secret")["state"], "suggested")
+        self.assertTrue(all("stores" not in e for e in plan["config"]["sites"].values()))
+        self.assertEqual(next(x for x in plan["detected"] if x["store"] == "gh-secret")["state"], "suggested")
 
     def test_op_repo(self):
         self.gcfg({"default": ["env", "op"]})
         root = self.repo("oprepo")
         _, plan, _ = self.init(root)
-        self.assertEqual(plan["config"]["sinks"], ["op"])
+        self.assertEqual(plan["config"]["stores"], ["op"])
         self.assertEqual(plan["run"]["command"], "op run --env-file .env.tpl -- <your start command>")
         self.assertEqual(sorted(plan["config"]["sites"]), ["mistral", "openai"])
 
@@ -180,15 +180,15 @@ class InitTest(Base):
         Fakes.scenario({"op": {"mode": "locked"}})
         root = self.repo("oprepo")
         _, plan, _ = self.init(root)
-        d = next(x for x in plan["detected"] if x["sink"] == "op")
+        d = next(x for x in plan["detected"] if x["store"] == "op")
         self.assertEqual((d["state"], d["ready"]), ("use", False))
 
     def test_unknown_only_defaults_to_env(self):
         root = self.repo("unknownrepo")
         _, plan, _ = self.init(root)
-        self.assertEqual(plan["config"], {"version": 1, "sinks": ["env"], "sites": {}})
+        self.assertEqual(plan["config"], {"version": 1, "stores": ["env"], "sites": {}})
         self.assertEqual([u["var"] for u in plan["unknown"]], ["ACME_API_KEY", "WIDGET_TOKEN"])
-        self.assertEqual(plan["vault"]["sink"], "env")
+        self.assertEqual(plan["vault"]["store"], "env")
         self.assertEqual(plan["detected"], [])
 
     def test_text_output_and_no_values(self):
@@ -226,7 +226,7 @@ class InitTest(Base):
     def test_existing_file_additive_merge(self):
         self.gcfg({"default": ["env", "op"]})
         root = self.repo("nodeapp")
-        old = {"version": 1, "sinks": ["env", "op"], "sites": {"openai": {}}, "strict": True}
+        old = {"version": 1, "stores": ["env", "op"], "sites": {"openai": {}}, "strict": True}
         (root / ".keygal.json").write_text(json.dumps(old))
         code, plan, _ = self.init(root)          # non-TTY: shows the diff, doesn't write
         self.assertEqual(code, 2)
@@ -235,28 +235,28 @@ class InitTest(Base):
         code, plan, _ = self.init(root, yes=True)
         self.assertEqual(code, 0)
         now = json.loads((root / ".keygal.json").read_text())
-        self.assertEqual(now["sinks"], ["env", "op"])                   # kept, not replaced
+        self.assertEqual(now["stores"], ["env", "op"])                   # kept, not replaced
         self.assertTrue(now["strict"])
         self.assertEqual(sorted(now["sites"]), ["exa", "groq", "openai"])
-        self.assertEqual(plan["write"]["kept"], [{"path": "sinks", "yours": ["env", "op"], "init": ["env"]}])
+        self.assertEqual(plan["write"]["kept"], [{"path": "stores", "yours": ["env", "op"], "init": ["env"]}])
         code, plan, _ = self.init(root, yes=True)
         self.assertEqual((code, plan["write"]["changes"]), (0, False))  # idempotent
 
     def test_existing_choice_reported_as_kept(self):
-        self.gcfg({"sinks": {"doppler": {}}})
+        self.gcfg({"stores": {"doppler": {}}})
         root = self.repo("nodeapp")
-        (root / ".keygal.json").write_text(json.dumps({"sinks": ["env"]}))
+        (root / ".keygal.json").write_text(json.dumps({"stores": ["env"]}))
         _, plan, _ = self.init(root, yes=True)
-        self.assertEqual(plan["write"]["kept"], [{"path": "sinks", "yours": ["env"], "init": ["doppler"]}])
-        self.assertEqual(json.loads((root / ".keygal.json").read_text())["sinks"], ["env"])
+        self.assertEqual(plan["write"]["kept"], [{"path": "stores", "yours": ["env"], "init": ["doppler"]}])
+        self.assertEqual(json.loads((root / ".keygal.json").read_text())["stores"], ["env"])
 
     def test_invalid_existing_project_file_refused(self):
         root = self.repo("nodeapp")
-        (root / ".keygal.json").write_text(json.dumps({"sinks": ["op"]}))   # op isn't enabled globally
+        (root / ".keygal.json").write_text(json.dumps({"stores": ["op"]}))   # op isn't enabled globally
         code, _, err = run(kg.cmd_init, path=str(root), yes=True, json=False)
         self.assertEqual(code, 1)
         self.assertIn("doesn't enable", err)
-        self.assertEqual(json.loads((root / ".keygal.json").read_text()), {"sinks": ["op"]})
+        self.assertEqual(json.loads((root / ".keygal.json").read_text()), {"stores": ["op"]})
 
 
 class ProjectConfigTest(Base):
@@ -265,7 +265,7 @@ class ProjectConfigTest(Base):
                     {"sites": {"Bad Site": {}}}, {"sites": []}, {"env_file": "../x"}):
             with self.assertRaises(C.ConfigError, msg=bad):
                 C.check_project(bad)
-        C.check_project({"sites": {"openai": {"var": "OPENAI_KEY", "sinks": ["env"]}, "groq": None}})
+        C.check_project({"sites": {"openai": {"var": "OPENAI_KEY", "stores": ["env"]}, "groq": None}})
 
 
 # ---------- up ----------
@@ -315,9 +315,9 @@ class FakeHelper:
         self.httpd.server_close()
 
 
-def ok(action, site, var, sinks=("keychain", "env")):
+def ok(action, site, var, stores=("keychain", "env")):
     return F.result("ok", action=action, site=site, var=var, entry={"id": "a1" * 6, "hint": "(36 chars)"},
-                    delivered=[{"sink": s, "to": s} for s in sinks])
+                    delivered=[{"store": s, "to": s} for s in stores])
 
 
 class UpTest(Base):
@@ -343,7 +343,7 @@ class UpTest(Base):
         self.assertIn("keygal init", res[0]["error"])
 
     def test_order_reuse_then_mint_and_needs_human_continues(self):
-        self.project({"sinks": ["env"], "sites": {"openai": {}, "groq": {}, "exa": {}, "tavily": {}}})
+        self.project({"stores": ["env"], "sites": {"openai": {}, "groq": {}, "exa": {}, "tavily": {}}})
         script = {"openai": {"reuse": ok("reused", "openai", "OPENAI_API_KEY")},
                   "groq": {"mint": (200, ok("minted", "groq", "GROQ_API_KEY"))},
                   "exa": {"mint": (504, {"error": "The extension didn't answer. Is Chrome open with KeyGal installed?"})},
@@ -362,7 +362,7 @@ class UpTest(Base):
         self.assertEqual(h.reqs[0]["var"], "OPENAI_API_KEY")
 
     def test_readiness_gate_blocks_every_mint(self):
-        self.project({"sinks": ["env"], "sites": {"openai": {}, "groq": {"sinks": ["env", "op"]}}},
+        self.project({"stores": ["env"], "sites": {"openai": {}, "groq": {"stores": ["env", "op"]}}},
                      gcfg={"default": ["env", "op"]})
         Fakes.scenario({"op": {"mode": "locked"}})
         script = {"openai": {"mint": (200, ok("minted", "openai", "OPENAI_API_KEY"))},
@@ -377,7 +377,7 @@ class UpTest(Base):
     def test_exit_codes(self):
         cases = ((ok("reused", "openai", "OPENAI_API_KEY"), 0),
                  (F.result("partial", action="reused", site="openai", var="OPENAI_API_KEY",
-                           pending=[{"sink": "op", "error": "locked", "message": "op: locked"}]), 3),
+                           pending=[{"store": "op", "error": "locked", "message": "op: locked"}]), 3),
                  (F.result("error", site="openai", error="boom"), 1))
         root = self.project({"sites": {"openai": {}}})
         for res_, want in cases:
@@ -402,7 +402,7 @@ class UpTest(Base):
         self.assertTrue(all("keygal serve" in r["human"]["action"] for r in res))
 
     def test_text_output_and_run_command(self):
-        root = self.project({"sinks": ["env"], "sites": {"openai": {}}})
+        root = self.project({"stores": ["env"], "sites": {"openai": {}}})
         (root / "package.json").write_text(json.dumps({"scripts": {"start": "node app.js"}}))
         with FakeHelper({"openai": {"reuse": ok("reused", "openai", "OPENAI_API_KEY")}}) as h:
             kg.PORT = h.port
@@ -413,14 +413,14 @@ class UpTest(Base):
         self.assertIn("Run your app: npm start", out)
 
     def test_dry_run_contacts_nothing(self):
-        self.project({"sinks": ["env"], "sites": {"openai": {}, "nosuchsite": {}}})
+        self.project({"stores": ["env"], "sites": {"openai": {}, "nosuchsite": {}}})
         def boom(*a, **k):
             raise AssertionError("dry run contacted the helper")
         kg.call = boom
         code, rep, _ = self.up(dry_run=True)
         self.assertEqual(rep["cmd"], "up")
         self.assertEqual([s["site"] for s in rep["sites"]], ["openai", "nosuchsite"])
-        self.assertEqual(rep["sites"][0]["delivery"]["targets"][1]["sink"], "env")
+        self.assertEqual(rep["sites"][0]["delivery"]["targets"][1]["store"], "env")
         self.assertEqual((code, rep["status"]), (1, "error"))                # no recipe for nosuchsite
         self.assertIn("command", rep["run"])
 

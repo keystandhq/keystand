@@ -124,7 +124,7 @@ class GetThroughHelperTest(unittest.TestCase):
     """The full mint path over HTTP with a stub extension: key goes to Keychain (fake) + .env, never back."""
 
     def setUp(self):
-        from kgsinks import config as C
+        from kgstores import config as C
         self.home = fresh_home()
         reset_state()
         install_user_recipe()
@@ -132,7 +132,7 @@ class GetThroughHelperTest(unittest.TestCase):
         C.platform_recovery = lambda: "keychain"
 
     def tearDown(self):
-        from kgsinks import config as C
+        from kgstores import config as C
         C.platform_recovery = self._rec
 
     def run_get(self, key, body_extra=None, reply_extra=None):
@@ -164,7 +164,7 @@ class GetThroughHelperTest(unittest.TestCase):
         self.assertEqual((res["schema"], res["status"], res["action"]), ("keygal.result/1", "ok", "minted"))
         self.assertNotIn(key, json.dumps(out))
         self.assertIn(key, (self.home / ".env").read_text())
-        self.assertEqual([d["sink"] for d in res["delivered"]], ["keychain", "env"])
+        self.assertEqual([d["store"] for d in res["delivered"]], ["keychain", "env"])
         e = json.loads(kg.LEDGER.read_text())[0]
         self.assertEqual(e["status"], "active")
         self.assertNotIn(key, kg.LEDGER.read_text())
@@ -179,7 +179,7 @@ class GetThroughHelperTest(unittest.TestCase):
         e = json.loads(kg.LEDGER.read_text())[0]
         self.assertEqual(e["validUntil"], (datetime.date.today() + datetime.timedelta(days=90)).isoformat())
 
-    def test_unknown_sink_in_to_is_an_error_not_a_mint(self):
+    def test_unknown_store_in_to_is_an_error_not_a_mint(self):
         import time
         kg.workers["a@example.com"], kg.engines["a@example.com"] = time.time(), 2
         with Server() as s:
@@ -197,7 +197,7 @@ class ManualFinishTest(unittest.TestCase):
     KEY = "ex_" + "fake0" * 8
 
     def setUp(self):
-        from kgsinks import config as C
+        from kgstores import config as C
         self.home = fresh_home()
         reset_state()
         install_user_recipe()
@@ -208,7 +208,7 @@ class ManualFinishTest(unittest.TestCase):
         kg.manual_slots.clear()
 
     def tearDown(self):
-        from kgsinks import config as C
+        from kgstores import config as C
         C.platform_recovery, kg.check_key = self._rec, self._check
 
     def failed_get(self, s, step=3, kind="no-key"):
@@ -284,14 +284,14 @@ class ManualFinishTest(unittest.TestCase):
             code, body = self.paste(s, self.KEY, None)
         self.assertEqual(code, 200, body)
         e = json.loads(kg.LEDGER.read_text())[0]
-        self.assertEqual((e["site"], e["source"], [p["sink"] for p in e["pointers"]]), ("example", "manual", ["keychain"]))
+        self.assertEqual((e["site"], e["source"], [p["store"] for p in e["pointers"]]), ("example", "manual", ["keychain"]))
         self.assertFalse((self.home / ".env").exists())
 
     def test_cli_exit_2_and_message(self):
         import contextlib
         import io
-        res = kg.sinkflow.result("needs_human", action="manual", site="example",
-                                 human=kg.sinkflow.human(kg.finish_by_hand("example", install_user_recipe()), "keygal get example"))
+        res = kg.storeflow.result("needs_human", action="manual", site="example",
+                                 human=kg.storeflow.human(kg.finish_by_hand("example", install_user_recipe()), "keygal get example"))
         err = io.StringIO()
         with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(kg.emit(res, False), 2)
@@ -392,7 +392,7 @@ class RevokeByDisplayTest(GetThroughHelperTest):
     # the inherited mint tests are covered by GetThroughHelperTest
     test_get_mints_and_never_returns_the_key = None
     test_mint_records_valid_until_from_recipe_expiry = None
-    test_unknown_sink_in_to_is_an_error_not_a_mint = None
+    test_unknown_store_in_to_is_an_error_not_a_mint = None
 
 
 class CheckKeyTest(unittest.TestCase):

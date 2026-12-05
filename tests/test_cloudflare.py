@@ -1,4 +1,4 @@
-"""Cloudflare API tokens (kgsinks/cloudflare.py) against a fake Cloudflare API: alias mapping, unknown
+"""Cloudflare API tokens (kgstores/cloudflare.py) against a fake Cloudflare API: alias mapping, unknown
 perms, policy building, mint -> ledger, read-back, verify/check, revoke, R2 S3 derivation, the creator
 token, and refusing tokens with no expiry unless asked. No network, no browser; fake CLIs, temp homes."""
 import datetime
@@ -13,10 +13,10 @@ from urllib.parse import parse_qs, urlparse
 
 from _kg import Fakes, fresh_home, kg  # noqa: F401  (sets HOME/PATH fakes first)
 
-from kgsinks import cloudflare as CF
-from kgsinks import config as C
-from kgsinks import flow as F
-from kgsinks.base import Secret
+from kgstores import cloudflare as CF
+from kgstores import config as C
+from kgstores import flow as F
+from kgstores.base import Secret
 
 ACCT = "0123456789abcdef0123456789abcdef"
 ACCT2 = "fedcba9876543210fedcba9876543210"

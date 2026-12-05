@@ -19,7 +19,7 @@ _HOME = tempfile.mkdtemp(prefix="keygal-test-home-")
 os.environ["HOME"] = _HOME
 os.environ.pop("KEYGAL_PROFILE", None)
 
-# Every CLI a sink can call is faked, first on PATH, for every test: nothing here can reach the
+# Every CLI a store can call is faked, first on PATH, for every test: nothing here can reach the
 # real Keychain, 1Password, gh, ... even if they're installed. See tests/fakes/fakecli.py.
 FAKE_TOOLS = ("security", "secret-tool", "op", "bw", "pass", "doppler", "aws", "gcloud", "az", "gh", "vercel",
               "wrangler", "fly", "flyctl", "authsome", "onecli", "latchkey", "supabase", "firebase", "railway",
@@ -78,7 +78,7 @@ def load():
 
 kg = load()
 
-import kgsinks.fingerprint as _fpmod  # noqa: E402
+import kgstores.fingerprint as _fpmod  # noqa: E402
 _fpmod.DEFAULT_BACKEND = "file"   # the salt in ~/.keygal/fp_salt (temp HOME); test_where covers the Keychain path
 
 

@@ -48,10 +48,10 @@ agent ──`keygal get virlo`──▶ helper (127.0.0.1:8799) ◀──long-po
             │                     ├─ ~/.keygal/ledger.json   (metadata only: no secrets, no file paths)
             │                     ├─ ~/.keygal/recipes/       (user's own recipes; always win)
             │                     ├─ ~/.keygal/feed/          (verified copy of the signed feed + state.json)
-            │                     ├─ ~/.keygal/config.json    (which sinks; global only may define them)
+            │                     ├─ ~/.keygal/config.json    (which stores; global only may define them)
             │                     └─ recovery store: macOS Keychain (service "keygal", account "<site>:<id>") / Linux secret-tool
             ▼
-   sinks (kgsinks/): .env (0600, gitignored) by default, plus 1Password, Bitwarden, Doppler, Vault, Infisical,
+   stores (kgstores/): .env (0600, gitignored) by default, plus 1Password, Bitwarden, Doppler, Vault, Infisical,
    AWS/GCP/Azure secret managers, pass, GitHub/Vercel/Cloudflare/Fly secrets — chosen by config or --to.
    The key is never printed.
 
@@ -61,8 +61,8 @@ recipes/ ──CI: lint → bundle → sign (Ed25519)──▶ indraneelk.github
 
 ### Files
 
-- `keygal`: the helper server plus CLI, one Python file with the standard library only at runtime (`cryptography` is used for Ed25519 verify if installed; otherwise a small pure-Python verify-only routine). It inserts its own directory into `sys.path` and imports `kgsinks/`, so `./keygal` works from a checkout (and through a symlink).
-  - The server owns the ledger and runs the sinks at mint time, resolves recipes, and pulls the signed feed.
+- `keygal`: the helper server plus CLI, one Python file with the standard library only at runtime (`cryptography` is used for Ed25519 verify if installed; otherwise a small pure-Python verify-only routine). It inserts its own directory into `sys.path` and imports `kgstores/`, so `./keygal` works from a checkout (and through a symlink).
+  - The server owns the ledger and runs the stores at mint time, resolves recipes, and pulls the signed feed.
   - The CLI talks to the server over localhost. `recipe lint|list|show|rm|submit|bundle|pull` work without it.
 - `extension/` (Chrome MV3):
   - `background.js`: job loop (long-poll, ack, requeue), recipe replay, drive commands, login/re-auth waits, finish-by-hand slots.
@@ -75,10 +75,10 @@ recipes/ ──CI: lint → bundle → sign (Ed25519)──▶ indraneelk.github
   - `scrub.js`: the share scrubber and prefilled issue links (popup). Same rules and fixtures as `scrub_recipe()` in `keygal`.
   - `probe.js`: pure decisions for the profile scan (`classifyProbe`, `matchesLogin`, `sensitiveHost`); `background.js` does the tab/cookie work in `probeSite`. Engine 5.
   - `recipes.json(.sig)` (optional, not committed yet): a verified feed snapshot for releases (`keygal recipe pull --snapshot extension/`). Missing is fine.
-- `kgsinks/` (stdlib only, Python 3.9+): `base.py` (Secret, identifier allowlists, Sink base), `runner.py` (the only subprocess path), `config.py`, `ledger.py`, `labels.py` (key names, picking by label/id), `flow.py` (get/revoke/sync), `project.py` (`keygal init` scan + plan), `registry.py` (the fixed list) and one module per sink. See "Sinks" below. Stores (where keys live; see "Stores, where, rotate"): `stores.py` (detection table engine, certainty matching), `where.py` (`keygal where`), `scan.py` (the local scanner), `fingerprint.py` (HMAC fingerprints, salt in the Keychain), `rotate.py` (the rotation state machine).
+- `kgstores/` (stdlib only, Python 3.9+): `base.py` (Secret, identifier allowlists, Store base), `runner.py` (the only subprocess path), `config.py`, `ledger.py`, `labels.py` (key names, picking by label/id), `flow.py` (get/revoke/sync), `project.py` (`keygal init` scan + plan), `registry.py` (the fixed list) and one module per store. See "Stores" below. Stores (where keys live; see "Stores, where, rotate"): `stores.py` (detection table engine, certainty matching), `where.py` (`keygal where`), `scan.py` (the local scanner), `fingerprint.py` (HMAC fingerprints, salt in the Keychain), `rotate.py` (the rotation state machine).
 - `recipes/*.json`: the first-party library (CC-BY-4.0, `recipes/LICENSE`). Format below; `schema/recipe.schema.json` is a reference, `keygal recipe lint` is authoritative.
 - `tools/`: `sign_bundle.py` (keygen/sign/verify/pubkey), `verify_bundle.js` (WebCrypto verify), `schema_check.py`, `pii_check.py`, `canary.sh` + `com.keygal.canary.plist` (nightly canary, not installed).
-- `tests/`: `python3 -m unittest discover tests` and `node --test tests/` (no browser; stub HTTP clients and threads; ephemeral keys only). `tests/fakes/fakecli.py` fakes every sink CLI; `_kg.py` puts the fakes first on PATH for every test. `tests/minidom.js` + `tests/recordings/*.json` replay sanitized pages/responses through the engine (keys are `@@FAKEKEY(prefix,len)@@` placeholders, never key strings).
+- `tests/`: `python3 -m unittest discover tests` and `node --test tests/` (no browser; stub HTTP clients and threads; ephemeral keys only). `tests/fakes/fakecli.py` fakes every store CLI; `_kg.py` puts the fakes first on PATH for every test. `tests/minidom.js` + `tests/recordings/*.json` replay sanitized pages/responses through the engine (keys are `@@FAKEKEY(prefix,len)@@` placeholders, never key strings).
 - `skills/keygal/SKILL.md`: the agent skill; `keygal skill-md` prints it.
 - `docs/latchkey-adoption-plan.md`: which Latchkey ideas were adopted (engine 3) and why. `docs/stores-plan.md`: stores, `where`, `rotate` (the plan they were built from, with the capability table).
 - `.github/`: `ci.yml`, `publish.yml`, issue forms (recipe-submission, broken-recipe, request-site), PR template.
@@ -89,16 +89,16 @@ recipes/ ──CI: lint → bundle → sign (Ed25519)──▶ indraneelk.github
 ```
 keygal serve                         # run the helper (keep running)
 keygal get <site> [--new] [--env .env] [--var NAME] [--to env,op:vault=Work] [--json] [--perm p1,p2] [--scope k=v]
-                                     # reuse (ledger pointers) -> adopt (KeyGal items in read-capable sinks) -> mint
-                                     # --perm/--scope: only keys recorded with them (kgsinks/perms.py)
+                                     # reuse (ledger pointers) -> adopt (KeyGal items in read-capable stores) -> mint
+                                     # --perm/--scope: only keys recorded with them (kgstores/perms.py)
 keygal get <site> --label NAME | --id ID   # pick a key by name (none -> mint with that name) / by id (never mints)
 keygal label <id|prefix> NEW [--json]  # rename in the ledger (keygal.label/1); unique per site+account among live keys
 keygal perms <key_id|site> [--set p1,p2] [--add p] [--rm p] [--scope k=v] [--unscope k] [--json]
                                      # show/record a key's perms and scope (not checked with the site)
 keygal init [path] [--yes] [--json]  # scan a repo -> keys needed, vault, run command; writes .keygal.json on y/--yes
 keygal up [--dry-run] [--json] [--new]   # get every site in .keygal.json: reuse pass, one readiness gate, then mints
-keygal sinks [--json]                # every sink: installed / ready / mode, one next action per line
-keygal doctor [--json]               # helper, extension, config, recovery store, sinks, pending work
+keygal stores [--json]                # every store: installed / ready / mode, one next action per line
+keygal doctor [--json]               # helper, extension, config, recovery store, stores, pending work
 keygal sync [<id>] [--json]          # retry failed deliveries/deletions (run inside the project for .env)
 keygal where <id|label> [--json] [--no-scan] [--no-git] [--repo [path]] [--in PATH...]
                                      # deliveries checked live + store listings + local scan (path/line/var/id only)
@@ -109,7 +109,7 @@ keygal rotate --expiring 14d | --finish | --resume [id]   # keygal.rotate/1; exi
 keygal list [--check] [--json] [--perm p] [--scope k=v] [--label glob] | import [--label] [--perm] [--scope]
                                      # ledger (destinations, pending, expiry, last check, perms); import = recovery store + ledger
 keygal check [<id>] [--json]         # validity via the recipe's check endpoint -> ledger validity/checkedAt
-keygal get|revoke … --dry-run        # keygal.dryrun/1: recipe, profile routing, sinks, ledger; no job, nothing done
+keygal get|revoke … --dry-run        # keygal.dryrun/1: recipe, profile routing, stores, ledger; no job, nothing done
 keygal skill-md                      # print skills/keygal/SKILL.md
 keygal match <id>                    # find this key's row on the site (mask fit / site key ID / rowText)
 keygal revoke <id> --yes             # row-scoped revoke on the site; only at certain/strong confidence
@@ -174,22 +174,22 @@ Helper-started jobs (`get`, `canary`, `revoke`) carry the resolved recipe and `r
 - Nightly canary (`tools/canary.sh`, launchd 03:00) files/closes `[canary] <site>` issues with `gh` and notifies on needs-login.
 
 
-## Sinks (where keys go)
+## Stores (where keys go)
 
-Built 2026-12-04 from `docs/research/{architecture,security,sinks-landscape,ux}.md`. Where those docs disagree with what's below, this wins.
+Built 2026-12-04 from `docs/research/{architecture,security,stores-landscape,ux}.md`. Where those docs disagree with what's below, this wins.
 
 ### Model
 
-- A **sink** stores a key and, if it can, reads it back, finds KeyGal items without a pointer, and deletes them. Built-in adapters only: **no webhook/http/exec/script sink and no plugin loading, ever.**
-- A **pointer** in the ledger says where a copy lives: `{sink, loc, scope, at}` with no secret and no file path. A project `.env` is `env:<project id>:<VAR>`, project id = `p-` + sha256(install_salt + git root or folder)[:8]; the salt is random in the config.
+- A **store** stores a key and, if it can, reads it back, finds KeyGal items without a pointer, and deletes them. Built-in adapters only: **no webhook/http/exec/script store and no plugin loading, ever.**
+- A **pointer** in the ledger says where a copy lives: `{store, loc, scope, at}` with no secret and no file path. A project `.env` is `env:<project id>:<VAR>`, project id = `p-` + sha256(install_salt + git root or folder)[:8]; the salt is random in the config.
 - The **recovery store** (Keychain on macOS, `secret-tool` on Linux, or `"recovery"` in config) always gets a minted key first. No plaintext-file fallback: with no recovery store KeyGal refuses to mint and says what to install/unlock.
-- `get`: ledger pointers (value re-hashed against the ledger, recipe `check`) → `find` in read-capable sinks (KeyGal-tagged items for the site; id must equal sha256(value)[:12]; adopted into the ledger) → mint. Before minting, every target sink and the recovery store must be `ready`, else exit 2 with the human action. A `pending` ledger row is written before the mint; after it: recovery store → ledger → every other sink independently. Failures go into `entry.pending`, exit 3, and `keygal sync` retries them. **The mint is never retried automatically.** If a key exists but its stores are locked, KeyGal refuses to mint a duplicate (use `--new`).
+- `get`: ledger pointers (value re-hashed against the ledger, recipe `check`) → `find` in read-capable stores (KeyGal-tagged items for the site; id must equal sha256(value)[:12]; adopted into the ledger) → mint. Before minting, every target store and the recovery store must be `ready`, else exit 2 with the human action. A `pending` ledger row is written before the mint; after it: recovery store → ledger → every other store independently. Failures go into `entry.pending`, exit 3, and `keygal sync` retries them. **The mint is never retried automatically.** If a key exists but its stores are locked, KeyGal refuses to mint a duplicate (use `--new`).
 - `revoke`: the website first (unchanged, stop if it fails), then delete every pointer, recovery store last. Only items carrying the KeyGal marker and the matching ledger id are deleted; a `.env` line only if its value still hashes to the ledger's sha256; a write-only deploy secret only if no newer KeyGal key took the name (and, for GitHub, `updatedAt` isn't after KeyGal's write). Failures → `pending` for `sync`.
-- Sinks run in the helper at mint/revoke time (env = the helper's own, plus values the CLI forwards for variables listed in the **global** `forward_env`), and in the CLI process for `sync`/`sinks`/`doctor`.
+- Stores run in the helper at mint/revoke time (env = the helper's own, plus values the CLI forwards for variables listed in the **global** `forward_env`), and in the CLI process for `sync`/`stores`/`doctor`.
 
-### The sinks
+### The stores
 
-| sink | tool | mode | verified docs | notes |
+| store | tool | mode | verified docs | notes |
 |---|---|---|---|---|
 | `env` | file | read-write | yes | atomic, 0600 at creation, other lines kept, no symlinks, gitignored (verified) before writing; tracked `.env` refused |
 | `keychain` | `security -i` | read-write, recovery | yes | value passed as hex (`-X`) on stdin; any key works now |
@@ -213,13 +213,13 @@ Built 2026-12-04 from `docs/research/{architecture,security,sinks-landscape,ux}.
 | `render` | REST | read-write | no → **experimental** | `PUT /v1/services/{id}/env-vars/{key}` (body); token `RENDER_API_KEY` |
 | `netlify` | netlify-cli | write-only, **argv**, opt-in | no → **experimental** | `env:set KEY VALUE` takes argv only; refused unless `allow_argv_secrets`; `env:list --json` for matching |
 | `latchkey` | latchkey | write-only, **argv**, opt-in | no → **experimental** | `auth set <service> -H "Authorization: Bearer <key>"`; refused unless global `allow_argv_secrets: true` and listed; otherwise shown as detect-only. Service must be built in or `latchkey services register`ed. Revoke leaves the dead key (no marker to check) and names `latchkey auth clear <service>` |
-| `authsome`, `onecli` | — | detect only | yes | `keygal sinks` explains how they get keys (authsome: `.env` + `authsome onboard`; OneCLI: its dashboard or `onecli vaults items add`) |
+| `authsome`, `onecli` | — | detect only | yes | `keygal stores` explains how they get keys (authsome: `.env` + `authsome onboard`; OneCLI: its dashboard or `onecli vaults items add`) |
 
-Experimental sinks only work when listed in the global config. Write-only sinks can't be reuse sources.
+Experimental stores only work when listed in the global config. Write-only stores can't be reuse sources.
 
 ### Config
 
-`~/.keygal/config.json` (0600; created with `install_salt` on first use). The **only** place that may define sinks, endpoints, binaries or env forwarding:
+`~/.keygal/config.json` (0600; created with `install_salt` on first use). The **only** place that may define stores, endpoints, binaries or env forwarding:
 
 ```json
 {
@@ -228,8 +228,8 @@ Experimental sinks only work when listed in the global config. Write-only sinks 
   "recovery": "keychain",
   "default": ["env", "op"],
   "reuse_from": ["op"],
-  "sites": {"openai": {"sinks": ["env", "op", "gh-secret"]}},
-  "sinks": {
+  "sites": {"openai": {"stores": ["env", "op", "gh-secret"]}},
+  "stores": {
     "op": {"vault": "KeyGal", "forward_env": ["OP_SERVICE_ACCOUNT_TOKEN"]},
     "vault": {"addr": "https://vault.example.com", "mount": "secret"},
     "aws-sm": {"region": "us-east-1", "endpoint": "https://secretsmanager.us-east-1.amazonaws.com"},
@@ -240,65 +240,65 @@ Experimental sinks only work when listed in the global config. Write-only sinks 
 }
 ```
 
-Per-project `.keygal.json` (safe to commit): `{"sinks": [...], "sites": {"<site>": {"sinks": [...]}}, "sink_options": {"op": {"vault": "Dev"}}, "strict": true, "env_file": ".env.local"}`. It may only choose sinks the global config enables (listed anywhere in it, or the built-in default) and set options marked project-safe; it can never define sinks, endpoints, binaries, env forwarding or argv secrets. `strict` makes not-ready sinks fatal even on reuse. **No `KEYGAL_*` env var selects or redirects a sink.**
+Per-project `.keygal.json` (safe to commit): `{"stores": [...], "sites": {"<site>": {"stores": [...]}}, "store_options": {"op": {"vault": "Dev"}}, "strict": true, "env_file": ".env.local"}`. It may only choose stores the global config enables (listed anywhere in it, or the built-in default) and set options marked project-safe; it can never define stores, endpoints, binaries, env forwarding or argv secrets. `strict` makes not-ready stores fatal even on reuse. **No `KEYGAL_*` env var selects or redirects a store.**
 
-Project `sites.<site>` entries may hold only `sinks`, `var` (the name the app reads, when it isn't the recipe's `envVar`), `perms`/`scope` (what `keygal up` asks for; same allowlist as the ledger) and `label` or `id` (which key; see "Labels and choosing a key"); `kgsinks.config.check_project` enforces the shape.
+Project `sites.<site>` entries may hold only `stores`, `var` (the name the app reads, when it isn't the recipe's `envVar`), `perms`/`scope` (what `keygal up` asks for; same allowlist as the ledger) and `label` or `id` (which key; see "Labels and choosing a key"); `kgstores.config.check_project` enforces the shape.
 
-### Permissions and scope (kgsinks/perms.py)
+### Permissions and scope (kgstores/perms.py)
 
 - Ledger entries may carry `perms` (sorted list), `scope` (dict), `permsSource` (`recipe|user|import|site`) and `permsAt`. Missing = unknown (old ledgers need no migration). `Ledger.save` refuses invalid values: perms/scope values are `[a-z0-9:._*-]` ≤ 64 chars (scope names `[a-z][a-z0-9_.-]` ≤ 32), ≤ 32 perms / ≤ 12 scope pairs, and nothing that looks like a key (KEY_RE shape) or contains `@`.
 - **They record what the user/recipe/import said. KeyGal never verifies them with the site.** Docs and output say so.
 - Match (`perms.matches`): every requested perm granted (equal, or a `*` segment in a granted perm with the same segment count ≥ 2; bare `*`/`admin` only grant themselves) and every requested scope pair equal (key value `*` = any). Unknown never satisfies a request.
 - `Flow.get(perms=, scope=)`: `_reuse` and `_adopt` consider only matching keys; no match → mint (recorded via `Flow.new_key_perms`: recipe `perms` if declared, else the requested; requested scope) with `perms.why_none()` in `notes` (and in the MintFailed hints, the `reuse_only` human action, and the no-mint needs_human). A recipe whose declared `perms` don't cover the request → needs_human (import it instead), no mint. No request = old behaviour.
 - `keygal.result/1` gained `perms`/`scope` (null = unknown); `list --json`, `where --json`, `perms --json` (`keygal.perms/1`) carry them plus `permsSource`/`permsAt`. `keygal perms <site>` with several keys → exit 2 and a list (ask for the key id).
-- Portability: `KeyCtx.meta` = `perms.encode()` text (`"p1,p2;k=v"`); `op` (field), `bw` (custom field), `vault` (`custom_metadata`, ≤ 512 bytes), `infisical` (`secretMetadata`), `aws-sm` (tag, `b32-` base32, ≤ 256) and `gcp-sm` (labels `keygal_perms_0..7`, base32 split into 63-char pieces) write it on create; `Sink.meta(ptr)` reads it back and `_adopt` records it (`permsSource: "import"`). Keychain/secret-tool are local-only (no portability to gain), others can't: adoption leaves perms unknown. `keygal perms` edits only the ledger, not stored metadata.
+- Portability: `KeyCtx.meta` = `perms.encode()` text (`"p1,p2;k=v"`); `op` (field), `bw` (custom field), `vault` (`custom_metadata`, ≤ 512 bytes), `infisical` (`secretMetadata`), `aws-sm` (tag, `b32-` base32, ≤ 256) and `gcp-sm` (labels `keygal_perms_0..7`, base32 split into 63-char pieces) write it on create; `Store.meta(ptr)` reads it back and `_adopt` records it (`permsSource: "import"`). Keychain/secret-tool are local-only (no portability to gain), others can't: adoption leaves perms unknown. `keygal perms` edits only the ledger, not stored metadata.
 
-### Labels and choosing a key (kgsinks/labels.py)
+### Labels and choosing a key (kgstores/labels.py)
 
 - Reuse never picks silently: `Flow._reuse` with more than one live (status `active`) matching key returns `needs_human` (exit 2), `action: "ambiguous"`, `candidates` (`labels.candidate`: key_id, label, site, account, status, hint, createdAt, perms, scope; never values). Exactly one → reused as before. `reuse_only` (`up` phase 1) refuses the same way, so `up` mints nothing for that site. Adoption is unchanged (it only runs when no ledger key matches).
 - `Flow.get(pick_label=)`: reuse only live keys of that site with that label (perms/scope still filter); none → skip adoption and mint with that label (the site gets it too, via the recipe's `{label}`). A label held only by revoked/other-site keys doesn't block. A live same-site key with it that doesn't match (or `--new`) → `label_taken`, exit 2, no mint. `pick_id=`: exact id or unique prefix; missing/ambiguous prefix/other site/not active/lacking perms/failing check → `not_found`, exit 2; never mints or adopts. The helper takes `label`/`key_id` in the `/request` body (400 on bad shape).
 - Text rules: lookups need the `label` identifier allowlist; a *new* label (mint, rename, `import --label`) must also pass the perms secret check (no KEY_RE shape, no `@`). The helper's automatic `keygal-<project>-<date>` labels can look key-shaped, so they can be picked but not given. Unique per site + account among live keys (unknown account = same as any).
-- `keygal label` edits only the ledger: no sink stores the label (sinks carry id, site and perms metadata). The first rename keeps the old name as `siteLabel`; `revoke_identity`/`match` use `labels.site_label(e)` so row-text matching (`{label}({last3})`) still finds the row. `list` shows the label right after the id (and "on site: …" when it differs); `list --label` is an `fnmatchcase` glob.
+- `keygal label` edits only the ledger: no store stores the label (stores carry id, site and perms metadata). The first rename keeps the old name as `siteLabel`; `revoke_identity`/`match` use `labels.site_label(e)` so row-text matching (`{label}({last3})`) still finds the row. `list` shows the label right after the id (and "on site: …" when it differs); `list --label` is an `fnmatchcase` glob.
 
-### Cloudflare API tokens (kgsinks/cloudflare.py)
+### Cloudflare API tokens (kgstores/cloudflare.py)
 
 - `get cloudflare` (except `--label keygal-token-creator`, which runs the browser recipe) is routed in the CLI process (`cmd_get`, and `request_get` for `up`) to `kgcf.run_get`: perms/scope → permission groups (live list via the creator, cached in `~/.keygal/cloudflare.json`) → policies → `POST /user/tokens` as the `mint` callable of `Flow.get` → read back `GET /user/tokens/{id}` → ledger `perms` (canonical aliases or `cf:<slug>`), `scope` (`account=<id[:8]>`, `zone`, `bucket`), `permsSource: "cloudflare-api"`, `apiMinted: "cloudflare"`, `cloudflare: {tokenId, accountId, zoneId, policies, ip, expiresOn}`, `validUntil`. Recipe field `apiMint: "cloudflare"` (lint: only that value) routes another site here.
 - The token creator: ledger label `keygal-token-creator`, perms `api_tokens:edit`, value in the recovery store; `keygal cloudflare setup [--paste] [--account]`. Never minted or handed out by an ordinary request (user-level groups are refused, `--perm` is required).
 - `check` uses `/user/tokens/verify`; `perms <id> --verify` re-reads; `revoke` uses `DELETE /user/tokens/{id}` then `Flow.cleanup` (also the `derivedFrom` S3 entries). `--format s3`: token to the recovery store only, `R2_ACCESS_KEY_ID` (token id) + `R2_SECRET_ACCESS_KEY` (sha256 hex) as two linked entries without perms.
 - HTTPS to api.cloudflare.com/client/v4 only, no redirects or env proxies, timeouts, redacted errors. Tests: `tests/test_cloudflare.py` (fake API transport). No expiry only with `--scope ttl=none`.
 
-### `keygal init` / `keygal up` (kgsinks/project.py + `cmd_init`/`cmd_up` in `keygal`)
+### `keygal init` / `keygal up` (kgstores/project.py + `cmd_init`/`cmd_up` in `keygal`)
 
-- `init` scans (skips node_modules/.git/vendor/venv/dist/build; ≤ 5000 files, ≤ 512 KB each), maps names to recipes, and builds `.keygal.json`. Vault/deploy detection is a **hint**: a sink is written only if the global config enables it (project files can't enable sinks; init never edits the global config). Detected + ready but not enabled → "suggested" with the global change; otherwise "detected but not set up: <next step>". `.env` values are never kept: only names and whether a value is an `op://` reference.
+- `init` scans (skips node_modules/.git/vendor/venv/dist/build; ≤ 5000 files, ≤ 512 KB each), maps names to recipes, and builds `.keygal.json`. Vault/deploy detection is a **hint**: a store is written only if the global config enables it (project files can't enable stores; init never edits the global config). Detected + ready but not enabled → "suggested" with the global change; otherwise "detected but not set up: <next step>". `.env` values are never kept: only names and whether a value is an `op://` reference.
 - An existing `.keygal.json` is only ever **added to** (`merge_additive`; your values win and are reported as kept), shown as a diff, and confirmed (y/N on a TTY; `--yes`; no TTY → exit 2, nothing written). The result is validated with `check_project` + `plan()` before writing and loaded back after.
 - `up`: helper `/health` → reuse-only `get` per site (`reuse_only` → `Flow.get` returns `needs_human`/`mint_needed` instead of minting) → `Flow.not_ready()` over the union of every site's targets (any → exit 2, no mint) → normal `get` per remaining site. `--dry-run` = `dry_get_report(contact=False)` per site + the readiness list; it contacts nothing.
-- KeyGal only places keys; vaults deliver them (`doppler run`, `op run --env-file`, framework `.env` loading, GitHub secrets). Both commands print the run command (`kgsinks.project.run_command`).
+- KeyGal only places keys; vaults deliver them (`doppler run`, `op run --env-file`, framework `.env` loading, GitHub secrets). Both commands print the run command (`kgstores.project.run_command`).
 
-Precedence for the delivery set: `--to` > project (site, then default) > global `sites.<site>.sinks` > global `default` > built-in `["env", <recovery>]` (today's behaviour). The recovery store is always added. `--to a,b:k=v,k2=v2` may name any non-experimental built-in sink; inline options are limited to each sink's `inline` list (vault/folder/project/repo/app names; never endpoints).
+Precedence for the delivery set: `--to` > project (site, then default) > global `sites.<site>.stores` > global `default` > built-in `["env", <recovery>]` (today's behaviour). The recovery store is always added. `--to a,b:k=v,k2=v2` may name any non-experimental built-in store; inline options are limited to each store's `inline` list (vault/folder/project/repo/app names; never endpoints).
 
 ### Security rules (enforced; see tests)
 
 - Secrets travel as `Secret` (redacted repr/str/format; refuses copy/serialisation). `.reveal()` only where the value goes to stdin, a request body or a 0600 temp file.
-- `kgsinks/runner.py` is the only subprocess path for sinks (env_file uses plain `git` for ignore checks): `shell=False`, binary resolved to an absolute path at call time (or pinned with global `sinks.<name>.bin`), env built from scratch (`PATH HOME USER LOGNAME LANG LC_ALL TMPDIR` + that sink's allowlisted auth vars), stdin supplied or `/dev/null`, own session (no TTY), timeout kills the process group, output captured and redacted (raw/base64/hex/urlencoded/JSON forms). It refuses a secret in argv or env. Temp files: `~/.keygal/run/` (0700), 0600, deleted in `finally`.
-- Sinks that can only take a value in argv are refused unless global `allow_argv_secrets: true`. Only `latchkey` and `netlify` do (the registry test's opt-in list). The runner's argv check is lifted per call only via `Sink.cli(argv_secret_ok=True)`, which requires `caps.argv_secret` and the `_allow_argv` flag that `Flow.sink` sets solely from the global config.
-- Every identifier is allowlist-validated at the helper/CLI boundary and again in the adapter (`kgsinks.base.validate`). Pointers from the ledger are re-parsed strictly before use.
+- `kgstores/runner.py` is the only subprocess path for stores (env_file uses plain `git` for ignore checks): `shell=False`, binary resolved to an absolute path at call time (or pinned with global `stores.<name>.bin`), env built from scratch (`PATH HOME USER LOGNAME LANG LC_ALL TMPDIR` + that store's allowlisted auth vars), stdin supplied or `/dev/null`, own session (no TTY), timeout kills the process group, output captured and redacted (raw/base64/hex/urlencoded/JSON forms). It refuses a secret in argv or env. Temp files: `~/.keygal/run/` (0700), 0600, deleted in `finally`.
+- Stores that can only take a value in argv are refused unless global `allow_argv_secrets: true`. Only `latchkey` and `netlify` do (the registry test's opt-in list). The runner's argv check is lifted per call only via `Store.cli(argv_secret_ok=True)`, which requires `caps.argv_secret` and the `_allow_argv` flag that `Flow.store` sets solely from the global config.
+- Every identifier is allowlist-validated at the helper/CLI boundary and again in the adapter (`kgstores.base.validate`). Pointers from the ledger are re-parsed strictly before use.
 - The ledger holds metadata and pointers only; `Ledger.save` refuses a pointer that looks like a path.
 - Never print a key anywhere; there is no agent-facing reveal/read command. Tool output reaches the user only as a redacted one-line reason.
 - `get --json` / agent output: `keygal.result/1` = `{schema, status: ok|partial|needs_human|error, action, site, key_id, hint, var, delivered[], pending[], human: {who, action, then?}, error, notes, exit}`; exit 0 ok, 2 needs human, 3 partial delivery, 1 error.
 
-### Adding a sink
+### Adding a store
 
 1. Check the tool's real flags in its official docs; set `verified_docs` (False ⇒ `experimental = True`).
-2. Subclass `Sink` in `kgsinks/<name>.py`: `caps`, `binary`, `auth_env`, `options` (with where each may be set), `status/store/read/find/delete/describe`. Secret only via stdin/body/`secret_file`. Mark items (tag/field/metadata `managed_by=keygal`, `keygal_id`) and check the marker + id before deleting.
-3. Add it to `registry.py`, an emulator to `tests/fakes/fakecli.py` (or a fake REST handler) and a `SPECS` row in `tests/test_sink_contract.py`. The registry test fails until you do.
+2. Subclass `Store` in `kgstores/<name>.py`: `caps`, `binary`, `auth_env`, `options` (with where each may be set), `status/store/read/find/delete/describe`. Secret only via stdin/body/`secret_file`. Mark items (tag/field/metadata `managed_by=keygal`, `keygal_id`) and check the marker + id before deleting.
+3. Add it to `registry.py`, an emulator to `tests/fakes/fakecli.py` (or a fake REST handler) and a `SPECS` row in `tests/test_store_contract.py`. The registry test fails until you do.
 4. Make it a full store (below): `detect_rules`, `list_by` + `list_held` (+ `held_secret` / `digest`), `after` + `after_command`, and tests in `tests/test_stores.py`.
 
-## Stores, where, rotate (kgsinks/stores.py, where.py, scan.py, fingerprint.py, rotate.py)
+## Stores, where, rotate (kgstores/stores.py, where.py, scan.py, fingerprint.py, rotate.py)
 
 Built 2026-12-05 from `docs/stores-plan.md`. Recipes say where a key comes **from**; stores say where it
-**lives**. Every `Sink` class in `kgsinks/` is a store. Stores stay reviewed Python here, never downloadable JSON.
+**lives**. Every `Store` class in `kgstores/` is one store. Stores stay reviewed Python here, never downloadable JSON.
 
-- **Store interface** (class attributes on `Sink`): `detect_rules` (a table: `{file|dir, why, opts: {opt: (file,
+- **Store interface** (class attributes on `Store`): `detect_rules` (a table: `{file|dir, why, opts: {opt: (file,
   "re"|"json"|"text", pattern)}}`, read by `stores.detect_table`, which `project.markers` also uses), `list_by`
   (`None` | `value` | `digest` | `date` | `name`), `list_held()` (names, updated, digest; never values),
   `held_secret(row)` (value stores; in memory only), `digest(secret)` + `digest_verified`, `after`
@@ -313,7 +313,7 @@ Built 2026-12-05 from `docs/stores-plan.md`. Recipes say where a key comes **fro
   (service `keygal-fingerprint`, account `salt:install`, via `security -i` stdin), secret-tool on Linux, else
   `~/.keygal/fp_salt` (0600). `record_new` writes it; `where --backfill` / `where` / `rotate` backfill rows whose
   value is readable. Tests use the file backend (`fingerprint.DEFAULT_BACKEND = "file"` in `_kg.py`) so the fake
-  Keychain holds only sink items. Pointers now carry `name` (the key's name in that store).
+  Keychain holds only store items. Pointers now carry `name` (the key's name in that store).
 - **`where`** (`keygal.where/2`): `where <id|label>` = pointers checked live (`verify_pointer`; `.env` pointers only
   inside their project) + the local scan; `--repo` adds store listings. `where --repo` = `stores.where_repo`
   (key-like names the code needs + names each detected store has → ledger key + certainty, or `key_id: null`
@@ -359,7 +359,7 @@ Built 2026-12-05 from `docs/stores-plan.md`. Recipes say where a key comes **fro
 
 - KeyGal can be loaded in more than one Chrome profile. Each copy sends its profile email (`X-KeyGal-Profile`) when it polls, and the helper only hands it jobs for that profile.
 - `keygal profiles [--json]` (`keygal.profiles/1`) lists the profiles (connected or just seen before, with firstSeen/lastSeen) and the per-site table: site, profile, site account, state (signed-in / signed-out / unknown), when it was checked, source (scan / mint / manual). A first `/next` poll from an unknown profile records it in `sites.json`.
-- Two files in `~/.keygal/`. `profiles.json` (`{site: profile}`) is hand-written or set with `keygal profiles set|unset <site> [profile]`: **manual, authoritative, never written by a scan or a run**. `sites.json` (`keygal.sites/1`, `kgsinks/siteprofiles.py`) is learned: `{profiles: {email: {firstSeen, lastSeen}}, sites: {site: [{profile, account, state, checkedAt, source}]}}`, one row per (site, profile); a bare `{site: [rows]}` or `{site: "profile"}` file is migrated on load. No cookie values, keys or page URLs.
+- Two files in `~/.keygal/`. `profiles.json` (`{site: profile}`) is hand-written or set with `keygal profiles set|unset <site> [profile]`: **manual, authoritative, never written by a scan or a run**. `sites.json` (`keygal.sites/1`, `kgstores/siteprofiles.py`) is learned: `{profiles: {email: {firstSeen, lastSeen}}, sites: {site: [{profile, account, state, checkedAt, source}]}}`, one row per (site, profile); a bare `{site: [rows]}` or `{site: "profile"}` file is migrated on load. No cookie values, keys or page URLs.
 - Routing (`kgsites.route`, via `pick_profile`; never guesses): `--profile` (or `KEYGAL_PROFILE`); with `--account <site login>` (on `get`/`up`/`rotate`) the one connected profile recorded signed-in as that login; else the manual `profiles.json` entry if that profile is connected; else the one connected profile recorded signed-in; several signed in -> 409 `kind: ambiguous` listing profile + site account and how to choose (`get` exits 2 `needs_human`; `res.profiles` has the candidates); none signed in with several connected -> 409 telling the human to sign in, then `profiles scan`; a single connected profile is used as before. Drive commands (`open`, `click`, `look`…) have no site, so pass `--profile` when more than one copy is connected. `revoke` prefers the profile the ledger says made the key.
 - `keygal profiles scan [site...]` (default: every recipe) sends a **`probe` job** (engine 5) to each connected profile, one profile and one site at a time. `probeSite` in `background.js` never creates or clicks anything: recipe `loginCookie` presence first (no tab); else one background tab on `keysPage` (or `startUrl`), closed afterwards, checked against `loginPatterns` and `looksLikeLogin`; the site account is read when the recipe has `account` info. 30 s per site. A start page that is not the keys page can only prove signed-out (else `unknown`). The pure decision is `classifyProbe` in `extension/probe.js` (tests: `tests/probe.test.js`); mail/calendar/banking hosts are refused (`sensitiveHost`). An extension older than engine 5 is skipped with a message.
 - Learning: every successful mint and revoke records `{site, profile, account, source: mint}`; a canary (`sites test`) records scan results; a run that ends at a login page (`needs-login`) records signed-out for that profile, so the next routing sees it. `sites test` no longer writes `profiles.json`.
@@ -378,11 +378,11 @@ Built 2026-12-05 from `docs/stores-plan.md`. Recipes say where a key comes **fro
 
 - **The agent never sees a key.**
   - `look` and `rows` mask key-like strings.
-  - `readkey`/`get` write only to the configured sinks, and print the env var name, a hint and where it went.
-  - Never echo, log or commit a key, and never put one on a command line or in a child's env (see "Sinks: security rules"; the one exception is the opt-in `latchkey` sink).
+  - `readkey`/`get` write only to the configured stores, and print the env var name, a hint and where it went.
+  - Never echo, log or commit a key, and never put one on a command line or in a child's env (see "Stores: security rules"; the one exception is the opt-in `latchkey` store).
   - A pasted key (finish by hand) goes popup → background → localhost HTTP body only.
   - `net-hook.js` reads bodies only while armed by a run; it keeps one string and never logs or posts it.
-- **The ledger holds no file paths and no secrets.** It records identity and origin (`site`, `account`, `label`, `hint`, `sha256`, `siteRecord`) plus pointers (`sink`, `loc`, `scope`; `.env` by project id). The user decided this: the ledger must not be a map to secrets.
+- **The ledger holds no file paths and no secrets.** It records identity and origin (`site`, `account`, `label`, `hint`, `sha256`, `siteRecord`) plus pointers (`store`, `loc`, `scope`; `.env` by project id). The user decided this: the ledger must not be a map to secrets.
 - **Keep the site's masked display verbatim** (`siteRecord.display`). Don't add a second hash.
 - **Confidence is never upgraded.** `certain` comes from the before/after diff at creation; `strong` means the mask fits exactly one row with at least 6 random characters visible. An internal-ID match only pins the row.
 - **Revoke is row-scoped, with every check passing:**
@@ -412,11 +412,11 @@ Built 2026-12-05 from `docs/stores-plan.md`. Recipes say where a key comes **fro
 ### Testing
 
 - Unit tests: `python3 -m unittest discover tests` (lint, scrubber, bundle/sign/verify incl. RFC 8032 vectors and the pure-Python path, resolution order, feed pull/rollback, engine gating and job flow against the HTTP handler on a random port, CLI with a stubbed helper, finish by hand, dry-run, validity) and `node --test tests/` (extension `feed.js`, `scrub.js`, and `engine.js`/`net-hook.js` against `tests/recordings/` in `tests/minidom.js`). A new recording: replace every key with `@@FAKEKEY(prefix,len)@@` / `@@FAKEHEX(n)@@` and add new elements with `insert` actions (a key must not sit hidden in the page before the click). Then `node --check extension/*.js` and `./keygal recipe lint`. CI runs these plus the schema check, an ephemeral sign/verify round trip and `tools/pii_check.py`.
-- Tests never need a browser and never touch `~/.keygal` (HOME is a temp folder), real keys or real vaults: every sink CLI (`security`, `op`, `gh`, …) is a fake first on PATH, Vault/Infisical are fake HTTP servers on random ports, and nothing talks to a helper on 8799. Signing tests use throwaway keys. CI runs Python 3.9 (the floor) and 3.11.
-- `test_init_up`: fixture repos in `tests/fixtures/repos/` (copied to a temp dir and `git init`ed; no key-shaped strings), detection, refusal to pick non-enabled sinks, non-TTY/TTY/`--yes` behaviour, additive merge, and `up` ordering / readiness gate / exit codes against a fake helper on a random port.
+- Tests never need a browser and never touch `~/.keygal` (HOME is a temp folder), real keys or real vaults: every store CLI (`security`, `op`, `gh`, …) is a fake first on PATH, Vault/Infisical are fake HTTP servers on random ports, and nothing talks to a helper on 8799. Signing tests use throwaway keys. CI runs Python 3.9 (the floor) and 3.11.
+- `test_init_up`: fixture repos in `tests/fixtures/repos/` (copied to a temp dir and `git init`ed; no key-shaped strings), detection, refusal to pick non-enabled stores, non-TTY/TTY/`--yes` behaviour, additive merge, and `up` ordering / readiness gate / exit codes against a fake helper on a random port.
 - `test_labels`: label/id pick, ambiguity refusal + candidates (flow, CLI JSON, `up`, dry-run), `keygal label` (siteLabel, uniqueness, validation), `list --label`, `.keygal.json` label/id, helper `/request` label.
-- Sink tests: `test_sink_core` (Secret, validation fuzz, runner, Keychain injection fuzz), `test_config` (precedence, project limits), `test_sink_contract` (every sink), `test_flow` (fan-out → pending → sync, recovery missing, revoke partial, migration), `test_cli_sinks`.
-- Live sink tests (opt-in, never in CI): `tools/live_sinks.sh [sink ...]` brings up throwaway local services (dev Vault/OpenBao, LocalStack, Vaultwarden, self-hosted Infisical, a Linux container with pass + gnome-keyring), runs `tests/live/` with `KEYGAL_LIVE=1` and a `kgtest_FAKE_` key through `Flow`, checks argv/env/`ps`/output/ledger for the value, and tears everything down. Results and versions: `docs/research/sinks-live-results.md`.
+- Store tests: `test_store_core` (Secret, validation fuzz, runner, Keychain injection fuzz), `test_config` (precedence, project limits), `test_store_contract` (every store), `test_flow` (fan-out → pending → sync, recovery missing, revoke partial, migration), `test_cli_stores`.
+- Live store tests (opt-in, never in CI): `tools/live_stores.sh [store ...]` brings up throwaway local services (dev Vault/OpenBao, LocalStack, Vaultwarden, self-hosted Infisical, a Linux container with pass + gnome-keyring), runs `tests/live/` with `KEYGAL_LIVE=1` and a `kgtest_FAKE_` key through `Flow`, checks argv/env/`ps`/output/ledger for the value, and tears everything down. Results and versions: `docs/research/stores-live-results.md`.
 - The browser side still needs real end-to-end runs: before claiming an engine change works, run it against a real site and check the effect independently: the site's API (200/401), `keygal rows`, the ledger file and the Keychain (`security find-generic-password -s keygal`).
 - Recordings cover the engine logic; real Chrome behaviour (executeScript, tabs, the hook at document_start, the cookies API) still needs a live check. Migrate a recipe to `readKey.from: "response"` (e.g. OpenRouter) only after seeing its create request live.
 
@@ -429,7 +429,7 @@ Built 2026-12-05 from `docs/stores-plan.md`. Recipes say where a key comes **fro
    - account detection should handle usernames, not only emails.
 2. **More sites:** finish Hugging Face, then OpenRouter, Groq and others once the human is logged in. Add a one-time "log in to these consoles" checklist.
 3. **Self-healing:** on a step failure, fall back to drive-style exploration, finish the job and save a new recipe version. Add canary runs that stop before create.
-4. **Delivery targets.** Built 2026-12-04 as sinks (see "Sinks"); authsome/OneCLI are detect-only. Original notes (2026-12-03), kept for context: **both ways**, as a choice.
+4. **Delivery targets.** Built 2026-12-04 as stores (see "Stores"); authsome/OneCLI are detect-only. Original notes (2026-12-03), kept for context: **both ways**, as a choice.
    - `keygal get <site> --to authsome`: the key goes into authsome, and the agent runs `authsome run -- cmd`. The agent never sees the key, so this is the preferred mode.
    - `keygal get <site> --to env`: `.env` (chmod 600, gitignored). The agent can read it; KeyGal says so.
    - Set the default once in `~/.keygal/config` (`deliver = authsome|env`) and override with `--to`.

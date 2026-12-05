@@ -1,4 +1,4 @@
-"""Stores (kgsinks/stores.py and the store half of every sink): detection, listing against the fake
+"""Stores (kgstores/stores.py and the detect/list half of every store class): detection, listing against the fake
 CLIs / fake REST, certainty matching, digests, after-update actions, and the argv opt-in for netlify."""
 import datetime
 import hashlib
@@ -10,13 +10,13 @@ import unittest
 
 from _kg import Fakes, fresh_home, kg  # noqa: F401
 
-import kgsinks
-from kgsinks import flow as F
-from kgsinks import stores as H
-from kgsinks import project as P
-from kgsinks.base import KeyCtx, Secret, SinkError
+import kgstores
+from kgstores import flow as F
+from kgstores import stores as H
+from kgstores import project as P
+from kgstores.base import KeyCtx, Secret, StoreError
 
-from test_sink_contract import FakeRest, render_handler
+from test_store_contract import FakeRest, render_handler
 
 KEY = "kgt_" + uuid.uuid4().hex + "Zq9" + uuid.uuid4().hex[:8]
 
@@ -120,7 +120,7 @@ class ListTest(unittest.TestCase):
         self.home = fresh_home()
 
     def make(self, name, opts, env=None):
-        return kgsinks.make(name, opts, env=env or {}, home=self.home)
+        return kgstores.make(name, opts, env=env or {}, home=self.home)
 
     def test_gh_env_and_dependabot_are_separate_places(self):
         s = self.make("gh-secret", {"repo": "me/app"})
@@ -135,7 +135,7 @@ class ListTest(unittest.TestCase):
         self.assertEqual([r["name"] for r in e.list_held()], ["EXAMPLE_API_KEY"])
         self.assertTrue(e.list_held()[0]["updated"])
         self.assertIn(["--app", "dependabot"], [c["argv"][-2:] for c in Fakes.calls("gh")])
-        with self.assertRaises(SinkError):
+        with self.assertRaises(StoreError):
             self.make("gh-secret", {"repo": "me/app", "app": "pages"}).target()
         self.assertEqual(d.delete(pd, ctx()), "deleted")
         self.assertEqual([r["name"] for r in e.list_held()], ["EXAMPLE_API_KEY"])   # env-level one untouched
@@ -161,7 +161,7 @@ class ListTest(unittest.TestCase):
         rows = s.list_held()
         self.assertEqual(rows[0]["name"], "EXAMPLE_API_KEY")
         self.assertEqual(s.digest(Secret(KEY)), hashlib.sha256(KEY.encode()).hexdigest())
-        self.assertTrue(s.digest_verified)   # verified live with a known value (kgsinks/supabase.py)
+        self.assertTrue(s.digest_verified)   # verified live with a known value (kgstores/supabase.py)
         e = entry()
         self.assertEqual(H.certainty(s, rows[0], e, None, lambda x: Secret(KEY)), "digest")
         self.assertEqual(H.certainty(s, rows[0], e, None, lambda x: Secret(KEY + "x")), "none")
@@ -174,9 +174,9 @@ class ListTest(unittest.TestCase):
 
     def test_supabase_refuses_quote_and_reserved_names(self):
         s = self.make("supabase", {"project_ref": "abcdefghijklmnopqrst"})
-        with self.assertRaises(SinkError):
+        with self.assertRaises(StoreError):
             s.store(ctx(), Secret("abc'def-123456789"))
-        with self.assertRaises(SinkError):
+        with self.assertRaises(StoreError):
             s.store(ctx(var="SUPABASE_URL"), Secret(KEY))
 
     def test_firebase_value_listing(self):
@@ -207,7 +207,7 @@ class ListTest(unittest.TestCase):
 
     def test_netlify_needs_argv_opt_in(self):
         s = self.make("netlify", {})
-        with self.assertRaises(SinkError) as c:
+        with self.assertRaises(StoreError) as c:
             s.store(ctx(), Secret(KEY))
         self.assertEqual(c.exception.kind, "refused")
         self.assertEqual(Fakes.calls("netlify"), [])
@@ -235,7 +235,7 @@ class ListTest(unittest.TestCase):
         self.assertEqual(s.after_update()["kind"], "restart")
 
     def test_every_holder_declares_after(self):
-        for n, cls in kgsinks.SINKS.items():
+        for n, cls in kgstores.STORES.items():
             self.assertIn(cls.after, ("none", "restart", "redeploy", "reload"), n)
             self.assertIn(cls.list_by, (None, "value", "digest", "date", "name"), n)
 
@@ -248,7 +248,7 @@ class CertaintyTest(unittest.TestCase):
     def test_delivery_name_date_none(self):
         t0 = datetime.datetime(2026, 12, 1, 12, 0, tzinfo=datetime.timezone.utc)
         e = entry(created=t0.isoformat())
-        ptr = {"sink": "gh-secret", "loc": "gh:me/app:EXAMPLE_API_KEY", "at": t0.isoformat()}
+        ptr = {"store": "gh-secret", "loc": "gh:me/app:EXAMPLE_API_KEY", "at": t0.isoformat()}
         row = {"name": "EXAMPLE_API_KEY", "updated": (t0 + datetime.timedelta(seconds=30)).isoformat()}
         h = self.Fake()
         self.assertEqual(H.certainty(h, row, e, ptr), "delivery")

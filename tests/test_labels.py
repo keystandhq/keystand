@@ -8,9 +8,9 @@ import uuid
 
 from _kg import kg
 
-from kgsinks import config as C
-from kgsinks import flow as F
-from kgsinks import labels as L
+from kgstores import config as C
+from kgstores import flow as F
+from kgstores import labels as L
 from test_init_up import Base as CliBase, FakeHelper, ok, run
 from test_perms import FlowBase
 
@@ -315,7 +315,7 @@ class CliLabelTest(CliBase):
         root = self.tmp / "app"
         root.mkdir()
         subprocess.run(["git", "init", "-q", str(root)], check=True)
-        (root / ".keygal.json").write_text(json.dumps({"sinks": ["env"], "sites": sites}))
+        (root / ".keygal.json").write_text(json.dumps({"stores": ["env"], "sites": sites}))
         os.chdir(root)
 
     def test_up_with_label_and_id(self):
@@ -367,7 +367,7 @@ class HelperLabelTest(test_server.GetThroughHelperTest):
 
     test_get_mints_and_never_returns_the_key = None
     test_mint_records_valid_until_from_recipe_expiry = None
-    test_unknown_sink_in_to_is_an_error_not_a_mint = None
+    test_unknown_store_in_to_is_an_error_not_a_mint = None
 
 
 if __name__ == "__main__":

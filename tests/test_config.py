@@ -6,8 +6,8 @@ from pathlib import Path
 
 from _kg import fresh_home, kg  # noqa: F401
 
-from kgsinks import config as C
-from kgsinks import registry
+from kgstores import config as C
+from kgstores import registry
 
 
 def cfg(home, data=None):
@@ -32,13 +32,13 @@ class PrecedenceTest(unittest.TestCase):
         self.assertEqual((pl.source, pl.recovery), ("builtin", "keychain"))
 
     def test_matrix(self):
-        c = cfg(self.home, {"default": ["env", "op"], "sites": {"virlo": {"sinks": ["env", "doppler"]}},
-                            "sinks": {"op": {"vault": "Dev"}, "gh-secret": {}}})
+        c = cfg(self.home, {"default": ["env", "op"], "sites": {"virlo": {"stores": ["env", "doppler"]}},
+                            "stores": {"op": {"vault": "Dev"}, "gh-secret": {}}})
         self.assertEqual(C.plan(c, "other").names(), ["keychain", "env", "op"])
         self.assertEqual(C.plan(c, "other").opts("op"), {"vault": "Dev"})
         self.assertEqual(C.plan(c, "virlo").source, "global-site")
         self.assertEqual(C.plan(c, "virlo").names(), ["keychain", "env", "doppler"])
-        proj = {"sinks": ["env", "op"], "sites": {"virlo": {"sinks": ["env"]}}}
+        proj = {"stores": ["env", "op"], "sites": {"virlo": {"stores": ["env"]}}}
         self.assertEqual(C.plan(c, "virlo", project=proj).names(), ["keychain", "env"])
         self.assertEqual(C.plan(c, "other", project=proj).names(), ["keychain", "env", "op"])
         cli = C.plan(c, "virlo", to="op:vault=Work,gh-secret:repo=me/app", project=proj)
@@ -47,27 +47,27 @@ class PrecedenceTest(unittest.TestCase):
         self.assertEqual(cli.opts("gh-secret"), {"repo": "me/app"})
 
     def test_env_vars_cannot_redirect(self):
-        os.environ["KEYGAL_SINKS"] = "op"
+        os.environ["KEYGAL_STORES"] = "op"
         os.environ["KEYGAL_TO"] = "op"
         try:
             self.assertEqual(C.plan(cfg(self.home), "virlo").names(), ["keychain", "env"])
         finally:
-            os.environ.pop("KEYGAL_SINKS")
+            os.environ.pop("KEYGAL_STORES")
             os.environ.pop("KEYGAL_TO")
 
-    def test_project_cannot_add_sinks_or_endpoints(self):
-        c = cfg(self.home, {"sinks": {"vault": {"addr": "https://vault.example.com"}}})
+    def test_project_cannot_add_stores_or_endpoints(self):
+        c = cfg(self.home, {"stores": {"vault": {"addr": "https://vault.example.com"}}})
         with self.assertRaises(C.ConfigError):
-            C.plan(c, "x", project={"sinks": ["op"]})          # op isn't enabled globally
+            C.plan(c, "x", project={"stores": ["op"]})          # op isn't enabled globally
         with self.assertRaises(C.ConfigError):
-            C.plan(c, "x", project={"sinks": ["vault"], "sink_options": {"vault": {"addr": "https://evil.example.com"}}})
+            C.plan(c, "x", project={"stores": ["vault"], "store_options": {"vault": {"addr": "https://evil.example.com"}}})
         (Path(self.home) / "p").mkdir()
-        for bad in ({"sinks_def": {}}, {"bin": "/tmp/x"}, {"forward_env": ["X"]}, {"allow_argv_secrets": True},
+        for bad in ({"stores_def": {}}, {"bin": "/tmp/x"}, {"forward_env": ["X"]}, {"allow_argv_secrets": True},
                     {"recovery": "op"}):
             (Path(self.home) / "p" / ".keygal.json").write_text(json.dumps(bad))
             with self.assertRaises(C.ConfigError):
                 C.load_project(Path(self.home) / "p")
-        ok = C.plan(c, "x", project={"sinks": ["vault"], "sink_options": {"vault": {"mount": "kv"}}})
+        ok = C.plan(c, "x", project={"stores": ["vault"], "store_options": {"vault": {"mount": "kv"}}})
         self.assertEqual(ok.opts("vault")["mount"], "kv")
 
     def test_inline_options_allowlisted(self):
@@ -81,28 +81,28 @@ class PrecedenceTest(unittest.TestCase):
         with self.assertRaises(C.ConfigError):
             C.plan(c, "x", to="authsome")                  # detect-only
         with self.assertRaises(C.ConfigError):
-            C.plan(c, "x", to="webhook")                   # no such sink, ever
+            C.plan(c, "x", to="webhook")                   # no such store, ever
 
     def test_experimental_needs_global_listing(self):
         with self.assertRaises(C.ConfigError) as e:
             C.plan(cfg(self.home), "x", to="azure-kv:vault=kv")
         self.assertIn("experimental", str(e.exception))
-        c = cfg(self.home, {"sinks": {"azure-kv": {"vault": "kv"}}})
+        c = cfg(self.home, {"stores": {"azure-kv": {"vault": "kv"}}})
         self.assertEqual(C.plan(c, "x", to="azure-kv").names(), ["keychain", "azure-kv"])
 
-    def test_argv_sinks_gated(self):
-        from kgsinks.base import Caps, Sink
+    def test_argv_stores_gated(self):
+        from kgstores.base import Caps, Store
 
-        class ArgvSink(Sink):
+        class ArgvStore(Store):
             name, caps = "argvtest", Caps(argv_secret=True)
-        registry.SINKS["argvtest"] = ArgvSink
+        registry.STORES["argvtest"] = ArgvStore
         try:
             with self.assertRaises(C.ConfigError):
                 C.plan(cfg(self.home), "x", to="argvtest")
             c = cfg(self.home, {"allow_argv_secrets": True})
             self.assertIn("argvtest", C.plan(c, "x", to="argvtest").names())
         finally:
-            del registry.SINKS["argvtest"]
+            del registry.STORES["argvtest"]
 
     def test_parse_to(self):
         self.assertEqual(C.parse_to("env,op:vault=Work,account=x,gh-secret:repo=me/app"),
@@ -112,14 +112,14 @@ class PrecedenceTest(unittest.TestCase):
                 C.parse_to(bad)
 
     def test_global_config_validation(self):
-        for bad in ({"sinks": {"webhook": {}}}, {"sinks": {"op": {"forward_env": ["PATH"]}}},
-                    {"sinks": {"op": {"bin": "relative/op"}}}, {"sinks": {"op": {"nope": 1}}},
-                    {"unknown_key": 1}, {"recovery": "gh-secret"}, {"sinks": {"vault": {"addr": "http://evil.example.com"}}}):
+        for bad in ({"stores": {"webhook": {}}}, {"stores": {"op": {"forward_env": ["PATH"]}}},
+                    {"stores": {"op": {"bin": "relative/op"}}}, {"stores": {"op": {"nope": 1}}},
+                    {"unknown_key": 1}, {"recovery": "gh-secret"}, {"stores": {"vault": {"addr": "http://evil.example.com"}}}):
             with self.assertRaises(C.ConfigError, msg=bad):
                 cfg(self.home, bad)
-        c = cfg(self.home, {"sinks": {"op": {"forward_env": ["OP_SERVICE_ACCOUNT_TOKEN"], "bin": "/opt/op"}}})
+        c = cfg(self.home, {"stores": {"op": {"forward_env": ["OP_SERVICE_ACCOUNT_TOKEN"], "bin": "/opt/op"}}})
         self.assertEqual(c.forward_env("op"), ["OP_SERVICE_ACCOUNT_TOKEN"])
-        self.assertEqual(c.sink_opts("op"), {"_bin": "/opt/op"})
+        self.assertEqual(c.store_opts("op"), {"_bin": "/opt/op"})
 
     def test_salt_created_0600_and_project_id(self):
         c = C.Config(self.home)

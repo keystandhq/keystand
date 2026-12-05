@@ -1,9 +1,9 @@
 #!/bin/sh
-# Runs inside the throwaway Linux container (tools/live_sinks.sh) as an unprivileged user:
+# Runs inside the throwaway Linux container (tools/live_stores.sh) as an unprivileged user:
 # - a private D-Bus session with gnome-keyring's Secret Service, unlocked with a throwaway password
-#   (for the secret-tool sink);
+#   (for the secret-tool store);
 # - a throwaway GNUPGHOME with a passphrase-less test key and a throwaway PASSWORD_STORE_DIR
-#   initialised for it (for the pass sink);
+#   initialised for it (for the pass store);
 # then `python3 "$@"` (stdin passes through), and everything temporary is removed afterwards.
 set -eu
 T="$(mktemp -d)"

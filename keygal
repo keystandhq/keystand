@@ -25,20 +25,20 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))  # kgsinks/ lives next to this script
-import kgsinks  # noqa: E402
-from kgsinks import cloudflare as kgcf  # noqa: E402
-from kgsinks import config as sinkconfig  # noqa: E402
-from kgsinks import flow as sinkflow  # noqa: E402
-from kgsinks import stores as kgstores  # noqa: E402
-from kgsinks import labels as kglabels  # noqa: E402
-from kgsinks import rotate as kgrotate  # noqa: E402
-from kgsinks import where as kgwhere  # noqa: E402
-from kgsinks import perms as kgperms  # noqa: E402
-from kgsinks import project as kgproject  # noqa: E402
-from kgsinks import siteprofiles as kgsites  # noqa: E402
-from kgsinks.base import InvalidIdent, Secret, SinkError, valid as ident_ok  # noqa: E402
-from kgsinks.ledger import LOCK as _LEDGER_LOCK, Ledger  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # kgstores/ lives next to this script
+import kgstores  # noqa: E402
+from kgstores import cloudflare as kgcf  # noqa: E402
+from kgstores import config as storeconfig  # noqa: E402
+from kgstores import flow as storeflow  # noqa: E402
+from kgstores import stores as kgstoreinfo  # noqa: E402
+from kgstores import labels as kglabels  # noqa: E402
+from kgstores import rotate as kgrotate  # noqa: E402
+from kgstores import where as kgwhere  # noqa: E402
+from kgstores import perms as kgperms  # noqa: E402
+from kgstores import project as kgproject  # noqa: E402
+from kgstores import siteprofiles as kgsites  # noqa: E402
+from kgstores.base import InvalidIdent, Secret, StoreError, valid as ident_ok  # noqa: E402
+from kgstores.ledger import LOCK as _LEDGER_LOCK, Ledger  # noqa: E402
 
 HOST, PORT = "127.0.0.1", 8799
 # Recipe engine version. Bump when the extension learns a new action or field; the bundler
@@ -100,7 +100,7 @@ def save_site_profiles(m):
 
 
 # What each Chrome profile is signed in to, learned by `profiles scan` and by every run
-# (kgsinks/siteprofiles.py). profiles.json above stays the hand-written, authoritative override.
+# (kgstores/siteprofiles.py). profiles.json above stays the hand-written, authoritative override.
 SITES_FILE = Path.home() / ".keygal" / "sites.json"
 _sites_lock = threading.Lock()
 PROBE_ENGINE = 5  # the extension's "probe" job (profile scan)
@@ -1217,24 +1217,24 @@ def save_ledger(entries: list) -> None:
 
 def migrate_ledger() -> int:
     """v1 -> v2 (pointers): back up the ledger, adopt each key's existing Keychain item as a pointer."""
-    kc = kgsinks.make("keychain", home=HOME)
+    kc = kgstores.make("keychain", home=HOME)
 
     def has(site, kid):
         try:
             return bool(kc.which()) and kc.exists(site, kid)
-        except (SinkError, InvalidIdent):
+        except (StoreError, InvalidIdent):
             return False
     return ledger().migrate(keychain_has=has)
 
 
-def config() -> "sinkconfig.Config":
+def config() -> "storeconfig.Config":
     ensure_home()
-    return sinkconfig.Config(HOME)
+    return storeconfig.Config(HOME)
 
 
-def flow(forwarded=None) -> "sinkflow.Flow":
+def flow(forwarded=None) -> "storeflow.Flow":
     load_ledger()  # migrates once if needed
-    return sinkflow.Flow(HOME, LEDGER, cfg=config(), forwarded=forwarded)
+    return storeflow.Flow(HOME, LEDGER, cfg=config(), forwarded=forwarded)
 
 
 def key_sha(key: str) -> str:
@@ -1243,7 +1243,7 @@ def key_sha(key: str) -> str:
 
 
 def key_hint(key: str, prefix: str = "") -> str:
-    return sinkflow.key_hint(key, prefix)
+    return storeflow.key_hint(key, prefix)
 
 
 def check_key(recipe, key: str):
@@ -1544,7 +1544,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not manual_slot(token, pop=True):
                     return self._send(410, {"error": "Already used."})
                 fl = flow(slot["fwd"])
-                proj = sinkflow.Project.at(fl.cfg, start=slot["cwd"], env_file=Path(slot["env"]) if slot["env"] else None)
+                proj = storeflow.Project.at(fl.cfg, start=slot["cwd"], env_file=Path(slot["env"]) if slot["env"] else None)
                 pl = fl.plan(site, slot["to"], proj)
                 res = fl.record_new(site, secret, pl, proj, slot["var"], row_id=slot["row_id"], label=slot["label"],
                                     prefix=recipe_prefix(recipe), source="manual", perms=slot.get("perms"))
@@ -1552,14 +1552,14 @@ class Handler(BaseHTTPRequestHandler):
                 var = (recipe or {}).get("envVar")
                 var = var if envvar_ok(var) else f"{site.upper().replace('-', '_')}_API_KEY"
                 res = flow().import_key(site, secret, var=var, prefix=recipe_prefix(recipe), source="manual")
-        except (sinkconfig.ConfigError, InvalidIdent, SinkError) as x:
+        except (storeconfig.ConfigError, InvalidIdent, StoreError) as x:
             return self._send(400, {"error": str(x)})
         if res.get("key_id") and slot and recipe_valid_until(recipe):
             update_entry(res["key_id"], validUntil=recipe_valid_until(recipe))
-        where = ", ".join(d.get("to") or d.get("sink") for d in res.get("delivered") or []) or "nowhere yet"
+        where = ", ".join(d.get("to") or d.get("store") for d in res.get("delivered") or []) or "nowhere yet"
         summary = f"saved as {res.get('key_id')} ({res.get('hint')}) -> {where}"
         if res.get("pending"):
-            summary += f"; pending: {', '.join(p['sink'] for p in res['pending'])} (run keygal sync)"
+            summary += f"; pending: {', '.join(p['store'] for p in res['pending'])} (run keygal sync)"
         if res.get("human"):
             summary += f". {res['human']['action']}"
         return self._send(200, {"ok": res["status"] in ("ok", "partial"), "summary": summary, "result": res})
@@ -1680,7 +1680,7 @@ class Handler(BaseHTTPRequestHandler):
             cwd = b.get("cwd") if isinstance(b.get("cwd"), str) and os.path.isabs(b.get("cwd")) else None
             try:
                 fl = flow(fwd)
-            except sinkconfig.ConfigError as x:
+            except storeconfig.ConfigError as x:
                 return self._send(400, {"error": f"~/.keygal/config.json: {x}"})
             if cmd == "revoke":
                 e = next((x for x in load_ledger() if x["id"].startswith(b.get("id", "-"))), None)
@@ -1720,10 +1720,10 @@ class Handler(BaseHTTPRequestHandler):
                 if d.get("revoked"):
                     learn_site(e["site"], run_profile(target), e.get("account"), "signed-in", "mint")
                 if d.get("revoked"):  # only now: delete every copy, recovery store last
-                    deleted, pending = fl.cleanup(e["id"], sinkflow.Project.at(fl.cfg, start=cwd))
-                    out["result"] = sinkflow.result("partial" if pending else "ok", action="revoked", site=e["site"],
+                    deleted, pending = fl.cleanup(e["id"], storeflow.Project.at(fl.cfg, start=cwd))
+                    out["result"] = storeflow.result("partial" if pending else "ok", action="revoked", site=e["site"],
                                                     entry=e, delivered=deleted, pending=pending,
-                                                    human=sinkflow.human(f"{pending[0]['sink']}: {pending[0].get('fix') or pending[0]['message']}",
+                                                    human=storeflow.human(f"{pending[0]['store']}: {pending[0].get('fix') or pending[0]['message']}",
                                                                          "keygal sync") if pending else None)
                 return self._send(200, out)
             if cmd == "match":
@@ -1794,7 +1794,7 @@ class Handler(BaseHTTPRequestHandler):
                               "args": {**args, "site": site, "label": label, "manual": man}, "minEngine": recipe_min_engine(recipe)})
                     if not events[jid].wait(timeout=360):
                         events.pop(jid, None)
-                        raise sinkflow.MintFailed(504, {"error": "The extension didn't answer. Is Chrome open with KeyGal installed?"},
+                        raise storeflow.MintFailed(504, {"error": "The extension didn't answer. Is Chrome open with KeyGal installed?"},
                                                   maybe_minted=True)
                     events.pop(jid, None)
                     r = results.pop(jid)
@@ -1812,9 +1812,9 @@ class Handler(BaseHTTPRequestHandler):
                                 manual_slots[token] = {"site": site, "var": var, "env": env, "to": b.get("to") or None,
                                                        "cwd": cwd, "fwd": fwd, "label": label, "recipe": recipe,
                                                        "row_id": None, "expires": time.time() + MANUAL_SECONDS,
-                                                       "perms": sinkflow.Flow.new_key_perms(recipe, want_perms, want_scope)}
+                                                       "perms": storeflow.Flow.new_key_perms(recipe, want_perms, want_scope)}
                             body_["manual"] = True
-                        raise sinkflow.MintFailed(502, body_, maybe_minted=not before)
+                        raise storeflow.MintFailed(502, body_, maybe_minted=not before)
                     seen.update(r)
                     learn_site(site, r.get("profile") or run_profile(target), r.get("account"), "signed-in", "mint")
                     seen["_label"] = label   # the name the key got on the site
@@ -1826,18 +1826,18 @@ class Handler(BaseHTTPRequestHandler):
                                  recipe=recipe, check=check_key, mint=mint, label=label, prefix=recipe_prefix(recipe),
                                  start=cwd, reuse_only=bool(b.get("reuse_only")), perms=want_perms, scope=want_scope,
                                  pick_label=pick_label, pick_id=pick_id)
-                except sinkflow.MintFailed as x:
+                except storeflow.MintFailed as x:
                     if x.body.get("manual") and manual_slot(token):
                         with manual_lock:
                             manual_slots[token]["row_id"] = getattr(x, "row_id", None)
-                        res = sinkflow.result("needs_human", action="manual", site=site, var=var,
-                                              human=sinkflow.human(finish_by_hand(site, recipe), f"keygal get {site}"),
+                        res = storeflow.result("needs_human", action="manual", site=site, var=var,
+                                              human=storeflow.human(finish_by_hand(site, recipe), f"keygal get {site}"),
                                               notes=x.body.get("hints") or [])
                         res["error"] = x.body.get("error")
                         return self._send(200, {"ok": False, "result": res, "errorInfo": x.body.get("errorInfo"),
                                                 "recipeMeta": meta})
                     return self._send(x.code, x.body)
-                except (InvalidIdent, SinkError) as x:
+                except (InvalidIdent, StoreError) as x:
                     return self._send(400, {"error": str(x)})
                 if seen.get("key") and res.get("key_id") and recipe_valid_until(recipe):
                     update_entry(res["key_id"], validUntil=recipe_valid_until(recipe))
@@ -1880,12 +1880,12 @@ class Handler(BaseHTTPRequestHandler):
                 rsite = site if SITE_RE.match(site or "") else "unknown"
                 secret = Secret(str(r["key"]).strip())
                 r.pop("key", None)
-                proj = sinkflow.Project.at(fl.cfg, env_file=Path(env))
+                proj = storeflow.Project.at(fl.cfg, env_file=Path(env))
                 try:
                     pl = fl.plan(rsite, b.get("to") or None, proj)
                     out["result"] = fl.record_new(rsite, secret, pl, proj, var, label=args.get("label") or b.get("label"),
                                                   prefix=args.get("prefix", ""), account=r.get("account"), profile=r.get("profile"))
-                except (sinkconfig.ConfigError, InvalidIdent, SinkError) as x:
+                except (storeconfig.ConfigError, InvalidIdent, StoreError) as x:
                     return self._send(400, {"error": str(x)})
             return self._send(200, out)
         self._send(404, {"error": "not found"})
@@ -2062,10 +2062,10 @@ def cmd_lint(a) -> int:
 
 
 
-# ---------- sinks: CLI commands (get output, sinks, doctor, sync, where, list, import) ----------
+# ---------- stores: CLI commands (get output, stores, doctor, sync, where, list, import) ----------
 def emit(res: dict, as_json: bool) -> int:
     """Print a keygal.result/1. JSON to stdout with --json; otherwise one stdout line + stderr detail.
-    Never contains a key value (results only carry ids, hints, sink names and descriptions)."""
+    Never contains a key value (results only carry ids, hints, store names and descriptions)."""
     if as_json:
         print(json.dumps(res, indent=2))
         return res["exit"]
@@ -2076,11 +2076,11 @@ def emit(res: dict, as_json: bool) -> int:
     if res.get("key_id") and (res.get("perms") is not None or res.get("scope") is not None):
         print(f"keygal:   perms: {kgperms.describe(res)}")
     for d in res.get("delivered") or []:
-        print(f"keygal:   ✓ {d.get('to') or d.get('sink')}" + (f" ({d['result']})" if d.get("result") else ""))
+        print(f"keygal:   ✓ {d.get('to') or d.get('store')}" + (f" ({d['result']})" if d.get("result") else ""))
     for n in res.get("notes") or []:
         print(f"keygal: {n}")
     for x in res.get("pending") or []:
-        print(f"keygal:   ✗ {x['sink']}: {x.get('message') or x.get('error')}" + (f"  -> {x['fix']}" if x.get("fix") else ""),
+        print(f"keygal:   ✗ {x['store']}: {x.get('message') or x.get('error')}" + (f"  -> {x['fix']}" if x.get("fix") else ""),
               file=sys.stderr)
     if res.get("error"):
         print(f"keygal: failed: {res['error']}", file=sys.stderr)
@@ -2100,7 +2100,7 @@ def emit(res: dict, as_json: bool) -> int:
 def forwarded_env(cfg) -> dict:
     """Auth variables the global config says to forward to the helper (never from a project file)."""
     out = {}
-    for name in kgsinks.SINKS:
+    for name in kgstores.STORES:
         for v in cfg.forward_env(name):
             if v in os.environ:
                 out[v] = os.environ[v]
@@ -2122,7 +2122,7 @@ def request_get(cfg, site, *, env, var=None, new=False, to=None, cwd=None, reuse
     try:
         code, r = call("POST", "/request", body, raise_down=True)
     except HelperDown:
-        return sinkflow.result("needs_human", site=site, human=sinkflow.human(
+        return storeflow.result("needs_human", site=site, human=storeflow.human(
             "Start the KeyGal helper in a terminal: keygal serve (and keep Chrome open with the extension)",
             f"keygal get {site}"))
     r = r or {}
@@ -2133,9 +2133,9 @@ def request_get(cfg, site, *, env, var=None, new=False, to=None, cwd=None, reuse
             if not quiet:
                 print(f"keygal: if the site changed, report it (no personal data is included):\n  {res['report']}", file=sys.stderr)
         return res
-    res = sinkflow.result("error", site=site, error=str(r.get("error", code)))
+    res = storeflow.result("error", site=site, error=str(r.get("error", code)))
     if code in (409, 504):
-        res = sinkflow.result("needs_human", site=site, human=sinkflow.human(str(r.get("error", code)), f"keygal get {site}"))
+        res = storeflow.result("needs_human", site=site, human=storeflow.human(str(r.get("error", code)), f"keygal get {site}"))
     if code == 409 and r.get("profiles"):   # several Chrome profiles fit: say which (emails and site logins, no secrets)
         res["profiles"] = r["profiles"]
     res["hints"] = r.get("hints") or []
@@ -2173,18 +2173,18 @@ def cmd_get(a) -> int:
         try:
             fl = flow(forwarded_env(config()))
             label, kid = pick_args(a)
-        except (sinkconfig.ConfigError, ValueError) as x:
-            return emit(sinkflow.result("error", site=a.site, error=str(x)), a.json)
+        except (storeconfig.ConfigError, ValueError) as x:
+            return emit(storeflow.result("error", site=a.site, error=str(x)), a.json)
         return emit(kgcf.run_get(fl, perms=a.perm, scope=a.scope, env=a.env, var=a.var, new=a.new, to=a.to,
                                  label=label, key_id=kid, fmt=getattr(a, "format", None)), a.json)
     try:
         cfg = config()
         perms, scope = perms_args(a)
         label, kid = pick_args(a)
-    except sinkconfig.ConfigError as x:
-        return emit(sinkflow.result("error", site=a.site, error=f"~/.keygal/config.json: {x}"), a.json)
+    except storeconfig.ConfigError as x:
+        return emit(storeflow.result("error", site=a.site, error=f"~/.keygal/config.json: {x}"), a.json)
     except (kgperms.PermsError, ValueError) as x:
-        return emit(sinkflow.result("error", site=a.site, error=str(x)), a.json)
+        return emit(storeflow.result("error", site=a.site, error=str(x)), a.json)
     if not a.json:
         print(f"keygal: getting a {a.site} key (checks the ledger first, then the browser; log in if Chrome asks)…", file=sys.stderr)
     return emit(request_get(cfg, a.site, env=a.env, var=a.var, new=a.new, to=a.to, quiet=a.json, perms=perms,
@@ -2235,7 +2235,7 @@ def dry_exit(report) -> int:
 
 
 def cmd_dry_get(a) -> int:
-    """What `keygal get` would do: recipe, profile routing, delivery plan and sink readiness, ledger
+    """What `keygal get` would do: recipe, profile routing, delivery plan and store readiness, ledger
     reuse candidates (no values read). No job is queued and nothing is minted."""
     try:
         perms, scope = perms_args(a)
@@ -2269,15 +2269,15 @@ def dry_get_report(site, *, var=None, env=".env", to=None, new=False, contact=Tr
     try:
         cfg = config()
         fl = flow(forwarded_env(cfg))
-        proj = sinkflow.Project.at(fl.cfg, start=os.getcwd(), env_file=Path(env).resolve())
+        proj = storeflow.Project.at(fl.cfg, start=os.getcwd(), env_file=Path(env).resolve())
         pl = fl.plan(site, to, proj)
-        st = dict((cls.name, s_) for cls, s_ in sink_statuses([n for n in pl.names() if n in kgsinks.SINKS],
+        st = dict((cls.name, s_) for cls, s_ in store_statuses([n for n in pl.names() if n in kgstores.STORES],
                                                                 env={**os.environ, **forwarded_env(cfg)}))
         rep_["delivery"] = {"source": pl.source, "recovery": pl.recovery, "targets": [
-            {"sink": n, "ready": st[n].ready, "detail": st[n].detail, **({"next": st[n].fix} if st[n].fix else {})}
+            {"store": n, "ready": st[n].ready, "detail": st[n].detail, **({"next": st[n].fix} if st[n].fix else {})}
             for n in pl.names()]}
         not_ready = [t for t in rep_["delivery"]["targets"] if not t["ready"]]
-    except (sinkconfig.ConfigError, InvalidIdent) as x:
+    except (storeconfig.ConfigError, InvalidIdent) as x:
         rep_["status"] = "error"
         rep_["problems"].append(str(x))
         return rep_
@@ -2290,7 +2290,7 @@ def dry_get_report(site, *, var=None, env=".env", to=None, new=False, contact=Tr
         hit, prob, _ = kglabels.resolve_id(ents, key_id)
         active = [e for e in active if hit and e.get("id") == hit.get("id")]
     rep_["ledger"] = [{"key_id": e["id"], "label": e.get("label"), "hint": e.get("hint"),
-                       "sinks": [p["sink"] for p in e.get("pointers") or []],
+                       "stores": [p["store"] for p in e.get("pointers") or []],
                        "validUntil": e.get("validUntil"), "validity": e.get("validity"),
                        "perms": e.get("perms") if kgperms.known(e) else None,
                        "scope": e.get("scope") if kgperms.known(e) else None} for e in active]
@@ -2327,7 +2327,7 @@ def dry_get_report(site, *, var=None, env=".env", to=None, new=False, contact=Tr
             rep_["problems"].append(rep_["profiles"].get("error") or rep_["profiles"].get("human"))
         if not_ready and rep_["status"] == "ok":
             rep_["status"] = "needs_human"
-            rep_["problems"] += [f"{t['sink']}: {t.get('next') or t['detail']}" for t in not_ready]
+            rep_["problems"] += [f"{t['store']}: {t.get('next') or t['detail']}" for t in not_ready]
     return rep_
 
 
@@ -2348,7 +2348,7 @@ def cmd_dry_revoke(a) -> int:
               "recipe knows how to revoke": bool(recipe.get("revoke") and recipe.get("keysPage"))}
     fl = flow()
     rep_.update(site=e["site"], hint=e.get("hint"), checks=checks, display=sr.get("display"),
-                wouldDelete=[{"sink": p["sink"], "where": fl._describe(p)} for p in e.get("pointers") or []],
+                wouldDelete=[{"store": p["store"], "where": fl._describe(p)} for p in e.get("pointers") or []],
                 recipe=dry_recipe(e["site"]))
     bad = [k for k, v in checks.items() if not v]
     if bad:
@@ -2387,13 +2387,13 @@ def cmd_dry_test(a) -> int:
 
 # ---------- init / up: a repo's keys in one command ----------
 def _probe(env):
-    from kgsinks.base import SinkStatus
+    from kgstores.base import StoreStatus
 
     def status(name, opts):
         try:
-            return kgsinks.make(name, opts, env=env, home=HOME).status()
+            return kgstores.make(name, opts, env=env, home=HOME).status()
         except Exception as x:  # a probe must never take the command down
-            return SinkStatus(False, False, f"probe failed ({type(x).__name__})")
+            return StoreStatus(False, False, f"probe failed ({type(x).__name__})")
     return status
 
 
@@ -2414,8 +2414,8 @@ def project_run(root, proj_cfg, cfg, names) -> dict:
     tpl = next((n for n in (".env.tpl", ".env.template") if (root / n).is_file()), None)
     if tpl and not kgproject.env_file_names(kgproject._read(root / tpl) or "")[1]:
         tpl = None
-    inf_env = ((proj_cfg.get("sink_options") or {}).get("infisical") or {}).get("environment") or \
-        cfg.sink_opts("infisical").get("environment")
+    inf_env = ((proj_cfg.get("store_options") or {}).get("infisical") or {}).get("environment") or \
+        cfg.store_opts("infisical").get("environment")
     return kgproject.run_command(names, kgproject.start_command(root), proj_cfg.get("env_file") or ".env", tpl, inf_env)
 
 
@@ -2433,24 +2433,24 @@ def _init_text(plan, w):
         p("\nNo recipe yet (not written; `keygal recipe list` shows what KeyGal can get):")
         for u in plan["unknown"]:
             p(f"  {u['var']:28}    from {', '.join(u['sources'][:3])}")
-    p(f"\nVault: {plan['vault']['sink']} ({plan['vault']['why']})")
+    p(f"\nVault: {plan['vault']['store']} ({plan['vault']['why']})")
     if plan["deploy"]:
         p(f"Deploy targets: {', '.join(plan['deploy'])}")
     for d in plan["detected"]:
         if d["state"] == "use":
             if not d.get("ready", True):
-                p(f"  {d['sink']} isn't ready yet: {d.get('next')}  (keygal up will stop until it is)")
+                p(f"  {d['store']} isn't ready yet: {d.get('next')}  (keygal up will stop until it is)")
         elif d["state"] == "suggested":
-            p(f"Suggested: {d['sink']} ({d['why']}): {d['next']}")
+            p(f"Suggested: {d['store']} ({d['why']}): {d['next']}")
         else:
-            p(f"Detected but not set up: {d['sink']} ({d['why']}): {d['next']}")
+            p(f"Detected but not set up: {d['store']} ({d['why']}): {d['next']}")
     p(f"\nRun your app: {plan['run']['command']}\n  ({plan['run']['how']})")
     for n in plan["notes"]:
         p(f"  {n}")
     p("KeyGal only places the keys; your vault, framework or CI hands them to the app.")
     gi = w["gitignore"]
     if gi == "missing":
-        p(f"\n.gitignore: will add {w['env_file']} (the env sink writes keys there)")
+        p(f"\n.gitignore: will add {w['env_file']} (the env store writes keys there)")
     elif gi == "tracked":
         p(f"\nwarning: {w['env_file']} is tracked by git; KeyGal will refuse to write keys into it "
           f"(git rm --cached {w['env_file']})")
@@ -2471,10 +2471,10 @@ def cmd_init(a) -> int:
     if not start.is_dir():
         print(f"keygal: {start} is not a folder", file=sys.stderr)
         return 1
-    root = sinkconfig.project_root(start) if not a.path else start.resolve()
+    root = storeconfig.project_root(start) if not a.path else start.resolve()
     try:
         cfg = config()
-    except sinkconfig.ConfigError as x:
+    except storeconfig.ConfigError as x:
         print(f"keygal: ~/.keygal/config.json: {x}", file=sys.stderr)
         return 1
     plan = init_plan(root, cfg)
@@ -2489,13 +2489,18 @@ def cmd_init(a) -> int:
         if not isinstance(old, dict):
             print("keygal: .keygal.json must be a JSON object; fix or remove it first", file=sys.stderr)
             return 1
+        try:   # old key names ("sinks", "sink_options") are read as the new ones and written back renamed
+            old = storeconfig.normalize(old, ".keygal.json")
+        except storeconfig.ConfigError as x:
+            print(f"keygal: {x}", file=sys.stderr)
+            return 1
     new, kept = kgproject.merge_additive(old, plan["config"]) if old is not None else (plan["config"], [])
     try:   # the same rules `get` applies: shape, then every site's delivery plan
-        sinkconfig.check_project(new)
+        storeconfig.check_project(new)
         names = set()
         for site in (new.get("sites") or {}):
-            names |= set(sinkconfig.plan(cfg, site, project=new).names())
-    except (sinkconfig.ConfigError, InvalidIdent) as x:
+            names |= set(storeconfig.plan(cfg, site, project=new).names())
+    except (storeconfig.ConfigError, InvalidIdent) as x:
         print(f"keygal: the resulting .keygal.json wouldn't be valid: {x}", file=sys.stderr)
         return 1
     env_file = new.get("env_file") or ".env"
@@ -2529,16 +2534,16 @@ def cmd_init(a) -> int:
                 os.replace(tmp, f)
             note = None
             if w["gitignore"] == "missing":
-                from kgsinks.env_file import ensure_gitignored
+                from kgstores.env_file import ensure_gitignored
                 try:
                     note = ensure_gitignored(root / env_file)
-                except SinkError as x:
+                except StoreError as x:
                     note = str(x)
             try:   # load it back through the real loader
-                back = sinkconfig.load_project(root)
+                back = storeconfig.load_project(root)
                 for site in back.get("sites") or {}:
-                    sinkconfig.plan(cfg, site, project=back)
-            except (sinkconfig.ConfigError, InvalidIdent) as x:
+                    storeconfig.plan(cfg, site, project=back)
+            except (storeconfig.ConfigError, InvalidIdent) as x:
                 print(f"keygal: wrote .keygal.json but it doesn't load: {x}", file=sys.stderr)
                 return 1
             w["written"] = True
@@ -2562,11 +2567,11 @@ def _up_label(res):
 
 def cmd_up(a) -> int:
     """Every site in .keygal.json: reuse first, one readiness gate, then mint what's missing."""
-    root = sinkconfig.project_root(Path.cwd())
+    root = storeconfig.project_root(Path.cwd())
 
     def fail(msg, status="error"):
-        res = sinkflow.result(status, error=msg if status == "error" else None,
-                              human=sinkflow.human(msg) if status != "error" else None)
+        res = storeflow.result(status, error=msg if status == "error" else None,
+                              human=storeflow.human(msg) if status != "error" else None)
         if a.json:
             print(json.dumps([res], indent=2))
         else:
@@ -2576,15 +2581,15 @@ def cmd_up(a) -> int:
         return fail(f"no .keygal.json in {root}: run `keygal init` first")
     try:
         cfg = config()
-        proj_cfg = sinkconfig.load_project(root)
+        proj_cfg = storeconfig.load_project(root)
         fl = flow(forwarded_env(cfg))
-    except sinkconfig.ConfigError as x:
+    except storeconfig.ConfigError as x:
         return fail(str(x))
     sites = list(proj_cfg.get("sites") or {})
     if not sites:
         return fail(".keygal.json lists no sites: run `keygal init`")
     env_path = root / (proj_cfg.get("env_file") or ".env")
-    proj = sinkflow.Project.at(fl.cfg, env_file=env_path)
+    proj = storeflow.Project.at(fl.cfg, env_file=env_path)
     rows, targets, errors, want = [], {}, {}, {}
     for site in sites:
         e = (proj_cfg["sites"].get(site) or {})
@@ -2594,12 +2599,12 @@ def cmd_up(a) -> int:
         want[site] = {"perms": e.get("perms") or None, "scope": e.get("scope") or None,   # checked by load_project
                       "label": e.get("label"), "key_id": e.get("id")}
         if not recipe:
-            errors[site] = sinkflow.result("error", site=site, var=var, error=f"no recipe for {site}")
+            errors[site] = storeflow.result("error", site=site, var=var, error=f"no recipe for {site}")
             continue
         try:
             pl = fl.plan(site, None, proj)
-        except (sinkconfig.ConfigError, InvalidIdent) as x:
-            errors[site] = sinkflow.result("error", site=site, var=var, error=str(x))
+        except (storeconfig.ConfigError, InvalidIdent) as x:
+            errors[site] = storeflow.result("error", site=site, var=var, error=str(x))
             continue
         for n, o in pl.targets:
             targets.setdefault((n, json.dumps(o, sort_keys=True)), (n, o))
@@ -2613,7 +2618,7 @@ def cmd_up(a) -> int:
                         or dry_get_report(site, var=var, env=str(env_path), new=a.new, contact=False, **want[site]))
         bad = fl.not_ready(list(targets.values()))
         rep_ = {"schema": "keygal.dryrun/1", "cmd": "up", "root": str(root), "status": "ok", "problems": [],
-                "sites": reps, "readiness": [{"sink": n, "detail": d, "next": f_} for n, d, f_ in bad],
+                "sites": reps, "readiness": [{"store": n, "detail": d, "next": f_} for n, d, f_ in bad],
                 "run": run}
         if any(r["status"] == "error" for r in reps):
             rep_["status"] = "error"
@@ -2630,13 +2635,13 @@ def cmd_up(a) -> int:
     except HelperDown:
         down = True
     if down:
-        h = sinkflow.human("Start the KeyGal helper in a terminal: keygal serve (and keep Chrome open with the extension)",
+        h = storeflow.human("Start the KeyGal helper in a terminal: keygal serve (and keep Chrome open with the extension)",
                            "keygal up")
         for site, var in rows:
-            results.setdefault(site, sinkflow.result("needs_human", site=site, var=var, human=h))
+            results.setdefault(site, storeflow.result("needs_human", site=site, var=var, human=h))
     need = []
     if not down:
-        for site, var in rows:   # phase 1: reuse only (ledger -> sinks find); never mints
+        for site, var in rows:   # phase 1: reuse only (ledger -> stores find); never mints
             if site in results:
                 continue
             if a.new:
@@ -2647,12 +2652,12 @@ def cmd_up(a) -> int:
                 need.append((site, var))
             else:
                 results[site] = res
-    if need:   # phase 2: one readiness check of every target sink across all sites, before any mint
+    if need:   # phase 2: one readiness check of every target store across all sites, before any mint
         bad = fl.not_ready(list(targets.values()))
         if bad:
             msg = "; ".join(f"{n}: {f_ or d}" for n, d, f_ in bad)
             for site, var in need:
-                results[site] = sinkflow.result("needs_human", site=site, var=var, human=sinkflow.human(
+                results[site] = storeflow.result("needs_human", site=site, var=var, human=storeflow.human(
                     f"not ready, so nothing was minted: {msg}", "keygal up"))
             need = []
     for site, var in need:   # phase 3: mint what's missing, one site at a time
@@ -2668,11 +2673,11 @@ def cmd_up(a) -> int:
         return code
     for r in out:
         lab = _up_label(r)
-        where = ", ".join(d.get("to") or d.get("sink") for d in r.get("delivered") or [])
+        where = ", ".join(d.get("to") or d.get("store") for d in r.get("delivered") or [])
         line = f"  {r['site']:14} {lab:12} {r.get('var') or ''}" + (f" -> {where}" if where else "")
         print(line)
         for x in r.get("pending") or []:
-            print(f"      ✗ {x['sink']}: {x.get('fix') or x.get('message') or x.get('error')}")
+            print(f"      ✗ {x['store']}: {x.get('fix') or x.get('message') or x.get('error')}")
         if r.get("error"):
             print(f"      {r['error']}")
         if r.get("human") and r["status"] != "ok":
@@ -2702,37 +2707,37 @@ def cmd_skill_md(a) -> int:
     return 0
 
 
-def sink_statuses(names=None, env=None) -> list:
-    """[(cls, status)] for every built-in sink, probed in parallel with short timeouts."""
+def store_statuses(names=None, env=None) -> list:
+    """[(cls, status)] for every built-in store, probed in parallel with short timeouts."""
     from concurrent.futures import ThreadPoolExecutor
     cfg = config()
-    names = names or list(kgsinks.SINKS)
+    names = names or list(kgstores.STORES)
 
     def probe(n):
-        cls = kgsinks.SINKS[n]
+        cls = kgstores.STORES[n]
         try:
-            opts = cfg.sink_opts(n)
+            opts = cfg.store_opts(n)
             if cls.caps.argv_secret and cfg.allow_argv:
                 opts["_allow_argv"] = True
-            return cls, kgsinks.make(n, opts, env=env if env is not None else dict(os.environ), home=HOME).status()
+            return cls, kgstores.make(n, opts, env=env if env is not None else dict(os.environ), home=HOME).status()
         except Exception as x:  # a probe must never take the command down
-            from kgsinks.base import SinkStatus
-            return cls, SinkStatus(False, False, f"probe failed ({type(x).__name__})")
+            from kgstores.base import StoreStatus
+            return cls, StoreStatus(False, False, f"probe failed ({type(x).__name__})")
     with ThreadPoolExecutor(max_workers=8) as ex:
         return list(ex.map(probe, names))
 
 
-def cmd_sinks(a) -> int:
+def cmd_stores(a) -> int:
     try:
         cfg = config()
-    except sinkconfig.ConfigError as x:
+    except storeconfig.ConfigError as x:
         print(f"keygal: ~/.keygal/config.json: {x}", file=sys.stderr)
         return 1
     default = cfg.data.get("default") or cfg.builtin_default()
     rows = []
-    for cls, st in sink_statuses():
+    for cls, st in store_statuses():
         c = cls.caps
-        rows.append({"sink": cls.name, "title": cls.title, "installed": st.installed, "ready": st.ready,
+        rows.append({"store": cls.name, "title": cls.title, "installed": st.installed, "ready": st.ready,
                      "detail": st.detail, "next": st.fix,
                      "mode": "detect-only" if c.detect_only else ("write-only" if c.write_only else "read-write"),
                      "verified_docs": cls.verified_docs, "experimental": cls.experimental,
@@ -2740,14 +2745,14 @@ def cmd_sinks(a) -> int:
                      "default": cls.name in default, "recovery": cls.name == cfg.recovery(),
                      "consumes": cls.consumes})
     if a.json:
-        print(json.dumps({"schema": "keygal.sinks/1", "recovery": cfg.recovery(), "default": default, "sinks": rows}, indent=2))
+        print(json.dumps({"schema": "keygal.stores/1", "recovery": cfg.recovery(), "default": default, "stores": rows}, indent=2))
         return 0
-    print(f"{'SINK':12} {'INSTALLED':9} {'READY':5} {'MODE':11} NEXT")
+    print(f"{'STORE':12} {'INSTALLED':9} {'READY':5} {'MODE':11} NEXT")
     for r in rows:
         tags = (" [default]" if r["default"] else "") + (" [recovery]" if r["recovery"] else "") + \
                (" [experimental]" if r["experimental"] else "")
         nxt = r["next"] or (r["consumes"] or (r["detail"] if r["ready"] else "")) or ""
-        print(f"{r['sink']:12} {'yes' if r['installed'] else 'no':9} {'yes' if r['ready'] else 'no':5} {r['mode']:11} "
+        print(f"{r['store']:12} {'yes' if r['installed'] else 'no':9} {'yes' if r['ready'] else 'no':5} {r['mode']:11} "
               f"{nxt}{tags}")
     return 0
 
@@ -2771,17 +2776,17 @@ def cmd_doctor(a) -> int:
         mode = oct(cfg.path.stat().st_mode & 0o777) if cfg.path.exists() else None
         lines.append(("ok" if mode in (None, "0o600") else "warn", f"config ok ({'defaults' if not cfg.path.exists() else cfg.path.name}"
                       + (f", mode {mode}" if mode else "") + ")", None if mode in (None, "0o600") else "chmod 600 ~/.keygal/config.json"))
-    except sinkconfig.ConfigError as x:
+    except storeconfig.ConfigError as x:
         lines.append(("fail", f"config: {x}", "fix ~/.keygal/config.json"))
         cfg = None
     if cfg:
         rec = cfg.recovery()
         names = list(dict.fromkeys(([rec] if rec else []) + list(cfg.data.get("default") or cfg.builtin_default())
                                    + sorted(cfg.listed())))
-        for cls, st in sink_statuses([n for n in names if n in kgsinks.SINKS]):
+        for cls, st in store_statuses([n for n in names if n in kgstores.STORES]):
             role = " (recovery store)" if cls.name == rec else ""
             lines.append(("ok" if st.ready else ("fail" if cls.name == rec else "warn"),
-                          f"sink {cls.name}{role}: {st.detail}", None if st.ready else st.fix))
+                          f"store {cls.name}{role}: {st.detail}", None if st.ready else st.fix))
         if not rec:
             lines.append(("fail", "no recovery store on this platform: KeyGal won't mint", 'set "recovery" in ~/.keygal/config.json'))
     entries = load_ledger()
@@ -2805,9 +2810,9 @@ def cmd_sync(a) -> int:
     try:
         cfg = config()
         fl = flow(forwarded_env(cfg))
-    except sinkconfig.ConfigError as x:
-        return emit(sinkflow.result("error", error=f"~/.keygal/config.json: {x}"), a.json)
-    res = fl.sync(sinkflow.Project.at(fl.cfg, start=os.getcwd()), only=a.id)
+    except storeconfig.ConfigError as x:
+        return emit(storeflow.result("error", error=f"~/.keygal/config.json: {x}"), a.json)
+    res = fl.sync(storeflow.Project.at(fl.cfg, start=os.getcwd()), only=a.id)
     if not a.json and not res["delivered"] and not res["pending"] and not res["notes"]:
         print("keygal: nothing pending")
         return 0
@@ -2842,12 +2847,12 @@ def where_scan_opts(a, cfg):
 
 
 def cmd_where(a) -> int:
-    """`keygal where <id|label>` / `keygal where --repo [path]` (kgsinks/where.py). Values never printed."""
+    """`keygal where <id|label>` / `keygal where --repo [path]` (kgstores/where.py). Values never printed."""
     as_json = getattr(a, "json", False)
     try:
         cfg = config()
         fl = flow(forwarded_env(cfg))
-    except sinkconfig.ConfigError as x:
+    except storeconfig.ConfigError as x:
         print(f"keygal: ~/.keygal/config.json: {x}", file=sys.stderr)
         return 1
     entries = fl.ledger.load()
@@ -2895,7 +2900,7 @@ def cmd_where(a) -> int:
     r = kgwhere.where_key(fl, e, repo=repo, recipes=recipes, scan=False)
     if do_scan:   # the current repo's files and history + the fixed home places
         r["scan"] = kgwhere.local_scan(fl, [e], repo=repo or repo_root(), **so)
-    r["pointers"] = [{"sink": p["store"], "where": p.get("where"), "at": p.get("at")} for p in r["places"]
+    r["pointers"] = [{"store": p["store"], "where": p.get("where"), "at": p.get("at")} for p in r["places"]
                      if p.get("source") == "ledger"]   # keygal.where/1 shape, kept for older agents
     r.update(perms_fields(e))
     if as_json:
@@ -2907,7 +2912,7 @@ def cmd_where(a) -> int:
     return 0
 
 
-# ---------- rotate (kgsinks/rotate.py): the CLI wires minting, checking and revoking ----------
+# ---------- rotate (kgstores/rotate.py): the CLI wires minting, checking and revoking ----------
 def rotation_mint(fl, cfg):
     def mint(old, label):
         lbl = label
@@ -2954,7 +2959,7 @@ def rotation_check(fl):
 def rotation_revoke(fl, cfg):
     def revoke(e):
         if e.get("apiMinted") == kgcf.SITE:
-            return kgcf.Cloudflare(fl).revoke(e, sinkflow.Project.at(fl.cfg, start=os.getcwd()))
+            return kgcf.Cloudflare(fl).revoke(e, storeflow.Project.at(fl.cfg, start=os.getcwd()))
         prev = e.get("status")
         body = {"cmd": "revoke", "id": e["id"], "cwd": os.getcwd(), "fwd_env": forwarded_env(cfg)}
         flipped = False
@@ -2968,10 +2973,10 @@ def rotation_revoke(fl, cfg):
         except HelperDown:
             code, r = 0, {"error": "the helper isn't running (keygal serve)"}
         if code == 200 and ((r or {}).get("data") or {}).get("revoked"):
-            return (r or {}).get("result") or sinkflow.result("ok", action="revoked", site=e.get("site"), entry=e)
+            return (r or {}).get("result") or storeflow.result("ok", action="revoked", site=e.get("site"), entry=e)
         if flipped:
             update_entry(e["id"], status=prev)
-        return sinkflow.result("error", site=e.get("site"), entry=e, error=str((r or {}).get("error") or code))
+        return storeflow.result("error", site=e.get("site"), entry=e, error=str((r or {}).get("error") or code))
     return revoke
 
 
@@ -2984,7 +2989,7 @@ def rotation_last_used(fl):
         if not isinstance(t, dict):
             return None
         # Cloudflare answered: no last_used_on means never used (epoch = "checked, not used")
-        return kgstores.ts(t.get("last_used_on")) or kgrotate.NEVER
+        return kgstoreinfo.ts(t.get("last_used_on")) or kgrotate.NEVER
     return last_used
 
 
@@ -3044,7 +3049,7 @@ def cmd_rotate(a) -> int:
         cfg = config()
         fl = flow(forwarded_env(cfg))
         grace = kgrotate.parse_duration(getattr(a, "grace", None) or "3d")
-    except (sinkconfig.ConfigError, ValueError) as x:
+    except (storeconfig.ConfigError, ValueError) as x:
         print(f"keygal: {x}", file=sys.stderr)
         return 1
     entries = fl.ledger.load()
@@ -3110,7 +3115,7 @@ def check_entries(entries, only=None, fl=None, check=None) -> list:
         secret, why = None, None
         try:
             secret = fl.read_key(e["id"])
-        except (SinkError, InvalidIdent) as x:
+        except (StoreError, InvalidIdent) as x:
             why = str(x)
         if e.get("apiMinted") == kgcf.SITE:   # Cloudflare's /user/tokens/verify (or the token's status)
             ok, why = kgcf.Cloudflare(fl).check_entry(e)
@@ -3170,15 +3175,15 @@ def cmd_ledger_list(a) -> int:
     if getattr(a, "json", False):
         print(json.dumps({"schema": "keygal.list/1", "keys": [
             {k: e.get(k) for k in ("id", "label", "site", "status", "hint", "account", "createdAt", "validUntil",
-                                   "validity", "checkedAt", "siteLabel")} | {"sinks": [p["sink"] for p in e.get("pointers") or []],
+                                   "validity", "checkedAt", "siteLabel")} | {"stores": [p["store"] for p in e.get("pointers") or []],
                                                                "expiringSoon": expiry_note(e)[1] and e.get("status") == "active"}
             | perms_fields(e) for e in entries]}, indent=2))
         return 0
     if not entries:
         print("(no keys match)" if perms or scope or pattern is not None else "(ledger empty)")
     for e in entries:
-        where = ",".join(p["sink"] for p in e.get("pointers") or []) or "-"
-        pend = ",".join(x["sink"] for x in e.get("pending") or [])
+        where = ",".join(p["store"] for p in e.get("pointers") or []) or "-"
+        pend = ",".join(x["store"] for x in e.get("pending") or [])
         exp = expiry_note(e)[0]
         val = e.get("validity")
         name = e.get("label") or "(no label)"
@@ -3208,13 +3213,13 @@ def cmd_import(a) -> int:
         given = bool(getattr(a, "perm", None) or getattr(a, "scope", None))
         res = flow().import_key(a.site, Secret(vals[-1]), var=a.var, label=a.label, account=a.account, prefix=a.prefix,
                                 perms=perms if given else None, scope=scope if given else None)
-    except (InvalidIdent, sinkconfig.ConfigError, kgperms.PermsError) as x:
-        res = sinkflow.result("error", site=a.site, error=str(x))
+    except (InvalidIdent, storeconfig.ConfigError, kgperms.PermsError) as x:
+        res = storeflow.result("error", site=a.site, error=str(x))
     return emit(res, False)
 
 
 def cmd_label(a) -> int:
-    """Rename a key in the ledger (`keygal label <id|prefix> NEW`). Ledger only: no sink stores the
+    """Rename a key in the ledger (`keygal label <id|prefix> NEW`). Ledger only: no store stores the
     label, and the key's name on the website doesn't change (kept as siteLabel for revoke/match)."""
     as_json = getattr(a, "json", False)
 
@@ -3248,7 +3253,7 @@ def cmd_label(a) -> int:
         if old and "siteLabel" not in e:
             e["siteLabel"] = old   # the name the website shows; revoke/match find the row by it
         e["label"] = a.new_label
-        e["labelAt"] = sinkflow.now()
+        e["labelAt"] = storeflow.now()
         site_name = kglabels.site_label(e)
     note = "ledger only" + (f"; on {e.get('site')} it is still called {site_name}" if site_name != a.new_label else "")
     return out(0, "ok", f"{e['id']} renamed {old or '(no label)'} -> {a.new_label} ({note})", key_id=e["id"],
@@ -3314,7 +3319,7 @@ def cmd_perms(a) -> int:
                     scope.pop(k2.strip(), None)
             scope.update(kgperms.parse_scope(a.scope))
             fields = {}
-            kgperms.set_on(fields, perms, scope, source="user", at=sinkflow.now())
+            kgperms.set_on(fields, perms, scope, source="user", at=storeflow.now())
         except kgperms.PermsError as x:
             print(f"keygal: {x}", file=sys.stderr)
             return 1
@@ -3337,12 +3342,12 @@ def cmd_perms(a) -> int:
 
 
 def cmd_cloudflare(a) -> int:
-    """`keygal cloudflare setup`: the token creator via the browser recipe, else pasted (kgsinks/cloudflare.py)."""
+    """`keygal cloudflare setup`: the token creator via the browser recipe, else pasted (kgstores/cloudflare.py)."""
     try:
         cfg = config()
         fl = flow(forwarded_env(cfg))
-    except sinkconfig.ConfigError as x:
-        return emit(sinkflow.result("error", site="cloudflare", error=f"~/.keygal/config.json: {x}"), a.json)
+    except storeconfig.ConfigError as x:
+        return emit(storeflow.result("error", site="cloudflare", error=f"~/.keygal/config.json: {x}"), a.json)
 
     def browser():
         return request_get(cfg, kgcf.SITE, env=".env", var=kgcf.CREATOR_VAR, to=cfg.recovery(),
@@ -3503,7 +3508,15 @@ def cmd_profiles_unset(a) -> int:
     return 0
 
 
+# Commands renamed in this release; the old spelling still works and stays out of --help.
+LEGACY_COMMANDS = {"sinks": "stores"}
+
+
 def main():
+    for i, arg in enumerate(sys.argv[1:], 1):   # the first positional is the command
+        if not arg.startswith("-"):
+            sys.argv[i] = LEGACY_COMMANDS.get(arg, arg)
+            break
     ap = argparse.ArgumentParser(prog="keygal")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("serve")
@@ -3527,9 +3540,9 @@ def main():
     g.add_argument("--env", default=".env")
     g.add_argument("--var")
     g.add_argument("--new", action="store_true", help="mint a new key even if a working one exists")
-    g.add_argument("--to", help="where the key goes: comma list of sinks, e.g. env,op:vault=Work (see `keygal sinks`)")
+    g.add_argument("--to", help="where the key goes: comma list of stores, e.g. env,op:vault=Work (see `keygal stores`)")
     g.add_argument("--json", action="store_true", help="machine-readable result (keygal.result/1); never contains the key")
-    g.add_argument("--dry-run", action="store_true", help="resolve recipe, profile, sinks and ledger; print JSON; mint nothing")
+    g.add_argument("--dry-run", action="store_true", help="resolve recipe, profile, stores and ledger; print JSON; mint nothing")
     g.add_argument("--perm", action="append", help="only reuse a key recorded with these permissions (comma list, "
                    "repeatable, e.g. r2:read,r2:write); a new key is recorded with them")
     g.add_argument("--scope", action="append", help="only reuse a key recorded with this scope name=value "
@@ -3547,9 +3560,9 @@ def main():
     up.add_argument("--json", action="store_true", help="a list of keygal.result/1 objects; never contains keys")
     up.add_argument("--new", action="store_true", help="mint new keys even where working ones exist")
     up.add_argument("--account", help="the site login to use (applies to every site that has several profiles signed in)")
-    sk = sub.add_parser("sinks", help="which secret stores are installed and ready, with the next step for each")
+    sk = sub.add_parser("stores", help="which secret stores are installed and ready, with the next step for each")
     sk.add_argument("--json", action="store_true")
-    dr = sub.add_parser("doctor", help="check the helper, extension, config, sinks and ledger")
+    dr = sub.add_parser("doctor", help="check the helper, extension, config, stores and ledger")
     dr.add_argument("--json", action="store_true")
     sy = sub.add_parser("sync", help="retry deliveries/deletions that failed (pending in the ledger)")
     sy.add_argument("id", nargs="?")
@@ -3709,8 +3722,8 @@ def main():
         sys.exit(cmd_init(a))
     elif a.cmd == "up":
         sys.exit(cmd_up(a))
-    elif a.cmd == "sinks":
-        sys.exit(cmd_sinks(a))
+    elif a.cmd == "stores":
+        sys.exit(cmd_stores(a))
     elif a.cmd == "doctor":
         sys.exit(cmd_doctor(a))
     elif a.cmd == "sync":
@@ -3777,7 +3790,7 @@ def main():
             e = next((x for x in load_ledger() if x["id"].startswith(a.id)), None)
             if e and (e.get("apiMinted") == kgcf.SITE or e.get("derivedFrom")):
                 fl = flow(forwarded_env(config()))
-                sys.exit(emit(kgcf.Cloudflare(fl).revoke(e, sinkflow.Project.at(fl.cfg, start=os.getcwd())), False))
+                sys.exit(emit(kgcf.Cloudflare(fl).revoke(e, storeflow.Project.at(fl.cfg, start=os.getcwd())), False))
             cfg_ = config()
             body = {"cmd": "revoke", "id": a.id, "cwd": os.getcwd(), "fwd_env": forwarded_env(cfg_)}
         elif a.cmd == "rowclick":

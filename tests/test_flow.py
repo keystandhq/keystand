@@ -8,9 +8,9 @@ from pathlib import Path
 
 from _kg import Fakes, fresh_home, kg
 
-from kgsinks import config as C
-from kgsinks import flow as F
-from kgsinks.base import Secret
+from kgstores import config as C
+from kgstores import flow as F
+from kgstores.base import Secret
 
 KEY = "ex_" + uuid.uuid4().hex + "+/=Ab" + "z" * 40
 
@@ -74,7 +74,7 @@ class DefaultBehaviourTest(Base):
         self.assertIn(".env", (self.proj / ".gitignore").read_text())
         e = self.ledger()[0]
         self.assertEqual(e["id"], kg.key_sha(KEY)[:12])
-        self.assertEqual([p["sink"] for p in e["pointers"]], ["keychain", "env"])
+        self.assertEqual([p["store"] for p in e["pointers"]], ["keychain", "env"])
         self.assertEqual(e["pointers"][0]["loc"], f"example:{e['id']}")
         self.assertTrue(e["pointers"][0].get("verified"))
         items = Fakes.store("security")["items"]
@@ -112,7 +112,7 @@ class DefaultBehaviourTest(Base):
         subprocess.run(["git", "-C", str(self.proj), "add", "-f", ".env"], check=True)
         r = self.get()
         self.assertEqual(r["status"], "partial")
-        self.assertEqual(r["pending"][0]["sink"], "env")
+        self.assertEqual(r["pending"][0]["store"], "env")
         self.assertNotIn(KEY, self.env.read_text())
 
     def test_env_symlink_refused(self):
@@ -120,7 +120,7 @@ class DefaultBehaviourTest(Base):
         target.write_text("")
         self.env.symlink_to(target)
         r = self.get()
-        self.assertEqual(r["pending"][0]["sink"], "env")
+        self.assertEqual(r["pending"][0]["store"], "env")
         self.assertEqual(target.read_text(), "")
 
 
@@ -130,7 +130,7 @@ class DefaultBehaviourTest(Base):
         self.env = sub / ".env.local"
         r = self.get()
         e = self.ledger()[0]
-        ptr = next(p for p in e["pointers"] if p["sink"] == "env")
+        ptr = next(p for p in e["pointers"] if p["store"] == "env")
         self.assertIn("file_h", ptr["scope"])
         self.assert_no_secret_or_path(e)
         self.assertNotIn("apps", json.dumps(e))
@@ -185,10 +185,10 @@ class FanOutTest(Base):
         Fakes.scenario({"op": {"mode": "locked", "match": "item create"}})
         r = self.get(to="env,op,gh-secret:repo=me/app")
         self.assertEqual((r["status"], r["exit"]), ("partial", 3))
-        self.assertEqual([p["sink"] for p in r["pending"]], ["op"])
-        self.assertEqual([d["sink"] for d in r["delivered"]], ["keychain", "env", "gh-secret"])
+        self.assertEqual([p["store"] for p in r["pending"]], ["op"])
+        self.assertEqual([d["store"] for d in r["delivered"]], ["keychain", "env", "gh-secret"])
         e = self.ledger()[0]
-        self.assertEqual([x["sink"] for x in e["pending"]], ["op"])
+        self.assertEqual([x["store"] for x in e["pending"]], ["op"])
         self.assertEqual(Fakes.store("gh")["secrets"]["me/app|EXAMPLE_API_KEY"]["value"], KEY)
         self.assert_no_secret_or_path(e, r)
         Fakes.scenario({})
@@ -196,21 +196,21 @@ class FanOutTest(Base):
         self.assertEqual(s["status"], "ok")
         e = self.ledger()[0]
         self.assertEqual(e["pending"], [])
-        self.assertIn("op", [p["sink"] for p in e["pointers"]])
+        self.assertIn("op", [p["store"] for p in e["pointers"]])
         self.assertEqual(len(self.minted), 1)  # never re-minted
 
-    def test_reuse_promotes_to_new_sink(self):
+    def test_reuse_promotes_to_new_store(self):
         self.get()
         r = self.get(to="env,op:vault=Work")
         self.assertEqual((r["action"], len(self.minted)), ("reused", 1))
-        self.assertIn("op", [p["sink"] for p in self.ledger()[0]["pointers"]])
-        ptr = next(p for p in self.ledger()[0]["pointers"] if p["sink"] == "op")
+        self.assertIn("op", [p["store"] for p in self.ledger()[0]["pointers"]])
+        ptr = next(p for p in self.ledger()[0]["pointers"] if p["store"] == "op")
         self.assertEqual(ptr["scope"]["vault"], "Work")
 
     def test_reuse_to_another_vault_stores_again(self):
         self.get(to="env,op:vault=Work")
         self.get(to="env,op:vault=Home")
-        vaults = sorted(p["scope"]["vault"] for p in self.ledger()[0]["pointers"] if p["sink"] == "op")
+        vaults = sorted(p["scope"]["vault"] for p in self.ledger()[0]["pointers"] if p["store"] == "op")
         self.assertEqual(vaults, ["Home", "Work"])
         self.get(to="env,op:vault=Home")
         self.assertEqual(len(Fakes.store("op")["items"]), 2)
@@ -225,21 +225,21 @@ class FanOutTest(Base):
         self.assertEqual(len(self.minted), 1)
 
     def test_adopt_from_vault_find(self):
-        from kgsinks.op import OpSink
-        from kgsinks.base import KeyCtx
+        from kgstores.op import OpStore
+        from kgstores.base import KeyCtx
         sha = kg.key_sha(KEY)
-        OpSink({"vault": "KeyGal"}).store(KeyCtx(key_id=sha[:12], site="example", var="EXAMPLE_API_KEY", sha256=sha), Secret(KEY))
+        OpStore({"vault": "KeyGal"}).store(KeyCtx(key_id=sha[:12], site="example", var="EXAMPLE_API_KEY", sha256=sha), Secret(KEY))
         write_cfg(self.home, {"reuse_from": ["op"]})
         r = self.get()
         self.assertEqual((r["action"], self.minted), ("adopted", []))
         e = self.ledger()[0]
         self.assertEqual(e["source"], "adopted:op")
-        self.assertEqual(sorted(p["sink"] for p in e["pointers"]), ["env", "keychain", "op"])
+        self.assertEqual(sorted(p["store"] for p in e["pointers"]), ["env", "keychain", "op"])
 
     def test_adopt_refuses_mismatched_id(self):
-        from kgsinks.op import OpSink
-        from kgsinks.base import KeyCtx
-        OpSink({"vault": "KeyGal"}).store(KeyCtx(key_id="0" * 12, site="example", var="EXAMPLE_API_KEY", sha256="x"), Secret(KEY))
+        from kgstores.op import OpStore
+        from kgstores.base import KeyCtx
+        OpStore({"vault": "KeyGal"}).store(KeyCtx(key_id="0" * 12, site="example", var="EXAMPLE_API_KEY", sha256="x"), Secret(KEY))
         write_cfg(self.home, {"reuse_from": ["op"]})
         r = self.get()
         self.assertEqual(r["action"], "minted")
@@ -255,7 +255,7 @@ class RevokeTest(Base):
     def test_cleanup_deletes_everything_recovery_last(self):
         deleted, pending = self.flow().cleanup(self.eid, self.pj)
         self.assertEqual(pending, [])
-        self.assertEqual(deleted[-1]["sink"], "keychain")
+        self.assertEqual(deleted[-1]["store"], "keychain")
         self.assertEqual(self.ledger()[0]["status"], "revoked")
         self.assertEqual(self.ledger()[0]["pointers"], [])
         self.assertNotIn("EXAMPLE_API_KEY", self.env.read_text())
@@ -266,9 +266,9 @@ class RevokeTest(Base):
     def test_partial_failure_recorded_then_sync(self):
         Fakes.scenario({"op": {"mode": "error", "match": "item delete"}})
         deleted, pending = self.flow().cleanup(self.eid, self.pj)
-        self.assertEqual([p["sink"] for p in pending], ["op"])
+        self.assertEqual([p["store"] for p in pending], ["op"])
         e = self.ledger()[0]
-        self.assertEqual([p["sink"] for p in e["pointers"]], ["op"])
+        self.assertEqual([p["store"] for p in e["pointers"]], ["op"])
         self.assertEqual(e["pending"][0]["op"], "delete")
         Fakes.scenario({})
         s = self.flow().sync(self.pj)
@@ -279,12 +279,12 @@ class RevokeTest(Base):
         self.env.write_text("EXAMPLE_API_KEY=someone-elses-value\n")
         deleted, _ = self.flow().cleanup(self.eid, self.pj)
         self.assertIn("someone-elses-value", self.env.read_text())
-        self.assertEqual(next(d for d in deleted if d["sink"] == "env")["result"], "absent")
+        self.assertEqual(next(d for d in deleted if d["store"] == "env")["result"], "absent")
 
     def test_env_unreachable_from_other_project(self):
         other = F.Project.at(C.Config(self.home), start=self.home)
         _, pending = self.flow().cleanup(self.eid, other)
-        self.assertEqual([p["sink"] for p in pending], ["env"])
+        self.assertEqual([p["store"] for p in pending], ["env"])
         self.assertIn("EXAMPLE_API_KEY", self.env.read_text())
 
     def test_untagged_vault_item_left_alone(self):
@@ -300,7 +300,7 @@ class RevokeTest(Base):
         r2 = self.get(to="gh-secret:repo=me/app", new=True, mint=self.mint("ex_" + "c" * 40))
         self.assertEqual(r2["action"], "minted")
         deleted, _ = self.flow().cleanup(self.eid, self.pj)
-        self.assertEqual(next(d for d in deleted if d["sink"] == "gh-secret")["result"], "superseded")
+        self.assertEqual(next(d for d in deleted if d["store"] == "gh-secret")["result"], "superseded")
         self.assertIn("me/app|EXAMPLE_API_KEY", Fakes.store("gh")["secrets"])
 
 

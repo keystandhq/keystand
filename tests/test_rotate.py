@@ -1,4 +1,4 @@
-"""keygal rotate: the state machine in kgsinks/rotate.py with fake mint/check/revoke/last-used and the
+"""keygal rotate: the state machine in kgstores/rotate.py with fake mint/check/revoke/last-used and the
 fake CLIs. Success, failure at each step, resume, grace, still-in-use, unconfirmed places, dry run, and
 no value anywhere in the output or the ledger."""
 import datetime
@@ -13,9 +13,9 @@ from pathlib import Path
 
 from _kg import Fakes, fresh_home, kg
 
-from kgsinks import flow as F
-from kgsinks import rotate as R
-from kgsinks.base import Secret
+from kgstores import flow as F
+from kgstores import rotate as R
+from kgstores.base import Secret
 
 KEY = "kgr_" + uuid.uuid4().hex + "M3" + uuid.uuid4().hex[:10]
 KEY2 = "kgr_" + uuid.uuid4().hex + "N4" + uuid.uuid4().hex[:10]
@@ -157,7 +157,7 @@ class RotateTest(Base):
         self.assertEqual(old["rotation"]["state"], "writing")
         st = {t["store"]: t["state"] for t in old["rotation"]["targets"]}
         self.assertEqual(st, {"env": "done", "fly": "done", "gh-secret": "failed"})
-        self.assertTrue(any(p["sink"] == "gh-secret" for p in self.fl.ledger.get(res["new_key_id"])["pending"]))
+        self.assertTrue(any(p["store"] == "gh-secret" for p in self.fl.ledger.get(res["new_key_id"])["pending"]))
         # finish must not revoke a key whose rotation isn't written everywhere
         self.clock.t = T0 + datetime.timedelta(days=10)
         fin = self.rt().finish()
