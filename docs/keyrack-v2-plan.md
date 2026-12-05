@@ -332,10 +332,60 @@ reads, `destructiveHint` for revoke/rotate.
 
 ## 7. Scaling (Decision I)
 
-- `keyrack recipe draft <site> --from-docs URL`: fetches the docs page (host must be in the registry or be
-  given with `--domain`), extracts the keys-page URL, env var name, key prefix and a `check` endpoint by
-  pattern, writes a `docs-only` v2 draft with no steps beyond `navigate`. The agent workflow
-  (`skills/keyrack/DRAFT.md`): read docs → draft → `learn start` to fill the steps.
+### 7.1 Site briefs (proto-recipes)
+
+Decision I's "docs-to-draft" becomes **site briefs**: one structured, sourced knowledge file per site,
+`briefs/<site>.json`, made by an agent crawling the provider's official docs (and its `llms.txt` where one
+exists) before anyone has a working recipe. A brief holds **facts, not steps**: it has no steps, selectors or
+fill values, so it can never drive the browser. Schema: `schema/brief.v1.schema.json` (Phase 2).
+
+Every fact is an object `{value, source, fetchedAt, confidence}`: `source` is an official URL, `confidence` is
+`docs` (read in docs), `observed` (seen live by Keyrack in a learn/replay run) or `verified` (seen live by the
+maintainer/lab). Fields:
+
+| field | what |
+|---|---|
+| `dashboard` | keys page URL, login URL |
+| `keyTypes` | user / project / service-account / admin, and `preferForAgents` |
+| `keyFormat` | prefix, regex, length (feeds `readKey.prefix`, `validateKey`) |
+| `shownOnce` | whether the full key is shown only at creation |
+| `perms` | the site's permission/scope vocabulary and its mapping to Keyrack `--perm` / `--scope` |
+| `expiry`, `spendLimit` | the options the dashboard offers (feeds the no-expiry/admin lint warnings) |
+| `envVars` | official SDK env var names (feeds `envVar` / `envAliases`) |
+| `check` | a free validity endpoint, method/header, expected codes for valid / invalid keys |
+| `revoke` | where keys are revoked |
+| `managementApi` | whether a key-management API exists (an `apiMint` candidate) |
+| `checkCost` | rate limits / cost of calling the check endpoint |
+| `tos` | ToS notes on automation |
+| `domains` | official domains with evidence (feeds `sites/registry.json` review) |
+
+Uses:
+- **Priors during `keyrack learn`**: the agent opens the keys page directly, knows the key prefix for
+  `keyrack.readKey` and the check endpoint for the live test.
+- **Observed beats docs**: facts seen live override the brief, and every disagreement is recorded in the brief
+  (`disagreements: [{field, docs, observed, at}]`). Real case (2026-12-05): Luma's docs point at the old
+  `api.lumalabs.ai/dream-machine` API, but live keys only work on `agents.lumalabs.ai/v1` (found in the official
+  `luma-agents` SDK); the brief records both, with the observed one winning.
+- **Evidence** for registry changes and recipe review (the CI bot links the brief).
+- **`keyrack info <site>`** shows what a key will be able to do (type, perms, expiry, spend limit, shown once)
+  before anything is minted.
+- **A funnel at scale**: briefs are cheap (thousands, generated from docs) → draft recipe (from `learn`, with the
+  brief as priors) → community → verified.
+
+Brief lint (`keyrack brief lint`, shared code with recipe lint): no `steps`, selectors or fill values anywhere;
+no emails, keys, UUIDs or long digit runs (same PII walk); every URL `https` on the brief's official `domains`
+or on a docs host listed for the site in the registry; each fact has `source`, `fetchedAt` and a valid
+`confidence`; `observed`/`verified` facts must name the run (`recipeHash` or date), never an account.
+
+**Phasing:** the schema, `brief lint` and five seed briefs (lumalabs, cloudflare, openrouter, zai, openai)
+land in **Phase 2**, so `learn` (Phase 3) uses them from the start. The generator (`keyrack brief draft <site>
+--from-docs URL`, an agent workflow `skills/keyrack/BRIEF.md`, batch runs over a site list) is **Phase 5**.
+
+### 7.2 Drafts, API mints, sign-in sprints
+
+- `keyrack recipe draft <site>` (Phase 5) starts from the site's brief: a `docs-only` v2 draft with only a
+  `navigate` to the brief's keys page, `envVar`, `check` and `readKey.prefix` filled in from the brief; the
+  agent then runs `learn start` to add the steps.
 - More API mints (`apiMint`): OpenAI admin API (project API keys), Anthropic Admin API (workspace keys),
   Supabase Management API, Vercel tokens, GitHub fine-grained tokens (where an API exists; else recipes).
 - **Sign-in sprint**: `keyrack lab signin <site…>` opens N signup/login pages in a dedicated Chrome lab profile
@@ -385,6 +435,11 @@ TS helper (`keyrack-next serve` on a **different port**, 8798, so it can run nex
 Extension ENGINE 6: replays v2 steps natively (selector alternatives in order; aria via computed role/name
 from the same snapshot code; text/; css; xpath), `keyrack.*` custom steps, refs. Differential: the same mock
 dashboards (minidom recordings) replayed by both engines give the same results.
+**Site briefs (§7.1):** `schema/brief.v1.schema.json`, `keyrack brief lint|show`, `keyrack info <site>` (reads the
+brief), and seed briefs for lumalabs, cloudflare, openrouter, zai and openai, written from official docs plus
+what our live runs observed (Luma's `agents.lumalabs.ai/v1` disagreement recorded). Exit: the five briefs lint
+clean, and a brief with a step, a selector, an email or an off-domain URL fails lint.
+
 **Drive-surface hardening (part of Phase 2; plan only for the Python extension, built into the v2 design).**
 Today's agent-driving commands in `extension/background.js` (`open/look/click/fill/screenshot/info/rowclick`)
 are general-purpose. In v2 they become a narrow, session-scoped surface:
@@ -432,9 +487,11 @@ Differential: every command with `--json` run by both against the same temp HOME
 `keyrack-py` for one release).
 
 ### Phase 5: trust pipeline and scaling
-`recipe share` (PR via gh), tiers, the review workflow, reports + promotion, `recipe draft --from-docs`,
-API mints (OpenAI, Anthropic, Supabase, Vercel, GitHub), sign-in sprint.
-**Exit:** a test PR in a fork gets the bot's risk diff; promotion logic unit-tested with synthetic reports.
+`recipe share` (PR via gh), tiers, the review workflow, reports + promotion, the site-brief generator
+(`brief draft --from-docs`, batch runs) and `recipe draft` from a brief, API mints (OpenAI, Anthropic, Supabase,
+Vercel, GitHub), sign-in sprint.
+**Exit:** a test PR in a fork gets the bot's risk diff; promotion logic unit-tested with synthetic reports;
+the brief generator produces lint-clean briefs for 20 sites from docs alone (no browser).
 
 ### Phase 6: distribution
 setup/service/doctor --wait/skill/extension/update/uninstall, pairing, install.sh, brew formula, npm shim,
