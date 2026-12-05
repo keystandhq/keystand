@@ -710,7 +710,8 @@ async function probeSite(recipe, timeout = 30000) {
       const urlLogin = matchesLogin(t.url, patterns);
       const onSite = onDomain(t.url, domains);
       const domLogin = !urlLogin && onSite ? !!(await inPage(tab.id, looksLikeLogin).catch(() => false)) : false;
-      sig = { ...sig, urlLogin, onSite, domLogin };
+      const blank = !urlLogin && onSite ? !(await inPage(tab.id, () => ((document.body && document.body.innerText) || "").trim().length).catch(() => 1)) : false;
+      sig = { ...sig, urlLogin, onSite, domLogin, blank };
     }
     const state = classifyProbe(sig);
     let account = null;

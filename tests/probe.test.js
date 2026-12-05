@@ -10,6 +10,9 @@ test("a cookie decides without a page", () => {
 
 test("a login page beats a stale cookie", () => {
   assert.strictEqual(classifyProbe({ cookie: true, urlLogin: true }), "signed-out");
+  // Deepgram's console rendered an empty body in a background tab: no text proves nothing.
+  assert.strictEqual(classifyProbe({ urlLogin: false, onSite: true, decisive: true, blank: true }), "unknown");
+  assert.strictEqual(classifyProbe({ urlLogin: false, onSite: true, decisive: true }), "signed-in");
   assert.strictEqual(classifyProbe({ cookie: true, urlLogin: false, domLogin: true }), "signed-out");
 });
 

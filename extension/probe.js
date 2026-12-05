@@ -20,14 +20,15 @@ function matchesLogin(url, patterns) {
 //   domLogin   true/false       the page looks like a login form
 //   onSite     true/false       the tab stayed on the recipe's own domains
 //   decisive   true/false       the page we opened is the keys page (a start page may be public)
+//   blank      true/false       the page showed no text at all (an SPA that never rendered proves nothing)
 // A login page beats a cookie (the cookie can be stale); a missing cookie is signed-out; with no
 // cookie information a normal page on the keys page means signed-in, anything less is "unknown".
-function classifyProbe({ cookie = null, urlLogin = null, domLogin = false, onSite = true, decisive = false } = {}) {
+function classifyProbe({ cookie = null, urlLogin = null, domLogin = false, onSite = true, decisive = false, blank = false } = {}) {
   if (urlLogin || domLogin) return "signed-out";
   if (cookie === false) return "signed-out";
   if (cookie === true) return "signed-in";
   if (urlLogin === null) return "unknown";
-  if (!onSite || !decisive) return "unknown";
+  if (!onSite || !decisive || blank) return "unknown";
   return "signed-in";
 }
 
