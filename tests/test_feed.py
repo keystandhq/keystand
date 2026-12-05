@@ -85,7 +85,10 @@ class BundleTest(unittest.TestCase):
         self.assertEqual(bundle["generatedAt"], "2026-12-04T15:30:00Z")
         self.assertEqual(bundle["minEngine"], 2)
         self.assertIn("virlo", bundle["recipes"])
-        self.assertNotIn("openai", bundle["recipes"])  # docs-only never ships
+        drafts = [f.stem for f in sorted(kg.RECIPES.glob("*.json"))
+                  if json.loads(f.read_text()).get("verified", {}).get("level") == "docs-only"]
+        for site in drafts:   # docs-only never ships (whichever recipes are still drafts)
+            self.assertNotIn(site, bundle["recipes"])
         for site, e in bundle["recipes"].items():
             self.assertIn(e["verified"], kg.SHIP_LEVELS)
             self.assertEqual(e["hash"], kg.recipe_hash(e["recipe"]))
