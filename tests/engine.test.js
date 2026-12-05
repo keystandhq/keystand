@@ -252,6 +252,34 @@ test("listKeyRows: row button by any of several labels", () => {
   assert.strictEqual(engine.listKeyRows({ click: { siteKeyId: "rowfake02", text: ["Revoke", "Remove key"] } }).clicked, false);
 });
 
+test("listKeyRows: one key on the page stays inside its table row (ElevenLabs)", () => {
+  // One masked key, plus a search box whose "everything..." also looks like a mask: the climb used to
+  // stop just below their common ancestor and take the page's nav link ids as the "site key id".
+  mini.install(["body", ["div", { "data-agent-id": "page-root" },
+    ["div", ["a", { "data-agent-id": "search-trigger-_r_8e_" }, "Search everything..."]],
+    ["div", ["a", { "data-agent-id": "mcp-and-api-api-pricing-link" }, "API Pricing"],
+      ["table", ["tbody", ["tr", { "data-agent-id": "row-_r_9a_", "data-agent-tooltip": "Disable" }, ["td", "keyrack-test"], ["td", "••••••xxxx"],
+        ["td", ["button", { "aria-label": "Open menu" }, ""]]]]]]]]);
+  const rows = engine.listKeyRows();
+  const ours = rows.find((r) => r.display === "••••••xxxx");
+  assert.ok(ours, JSON.stringify(rows));
+  assert.ok(!ours.text.includes("API Pricing"), ours.text);
+  // React useId values (_r_9a_, :r1:) are per-render and tooltips are UI text: never a row identity.
+  assert.deepStrictEqual(ours.ids, []);
+});
+
+test("listKeyRows: a Radix row menu trigger gets pointer events, not just click() (ElevenLabs)", () => {
+  mini.install(["body", ["table", ["tbody", ["tr", ["td", "keyrack-test"], ["td", "\u2022\u2022\u2022\u2022\u2022\u2022331e"],
+    ["td", ["button", { "aria-label": "Open menu", "aria-haspopup": "menu", "aria-expanded": "false" }, ""]]]]]]);
+  const b = document.querySelector("button");
+  const got = [];
+  b.addEventListener("pointerdown", () => { got.push("pointerdown"); b.setAttribute("aria-expanded", "true"); });
+  b.addEventListener("click", () => got.push("click"));
+  const r = engine.listKeyRows({ click: { display: "\u2022\u2022\u2022\u2022\u2022\u2022331e", text: "Open menu" } });
+  assert.ok(r.clicked, JSON.stringify(r));
+  assert.deepStrictEqual(got, ["pointerdown"]); // opened by pointerdown; no extra click() to toggle it shut
+});
+
 // z.ai-style rows: the only row ID is key-like (masked), the delete control is an icon with no label.
 const zaiTable = () => ["body", ["table", ["tbody",
   ["tr", { "data-row-key": "feedface0feedface0feedface0feed1" }, ["td", "agent-one"], ["td", "ab12...cDeF"],

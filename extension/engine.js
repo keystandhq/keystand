@@ -277,7 +277,9 @@ function listKeyRows(opts) {
   const found = []; // [rowElement, hitElement or null]
   for (const hit of hits) {
     let row = hit;
-    while (row.parentElement && row.parentElement !== document.body && masks(row.parentElement.innerText).length === 1) row = row.parentElement;
+    // Climb to the widest ancestor holding only this mask, but never past a table/list row: with one
+    // key on the page the climb would otherwise swallow the whole page (and its nav links' ids).
+    while (!row.matches("tr, [role=row], li") && row.parentElement && row.parentElement !== document.body && masks(row.parentElement.innerText).length === 1) row = row.parentElement;
     if (!found.some(([r]) => r === row)) found.push([row, hit]);
   }
   if (!found.length) {
@@ -292,7 +294,7 @@ function listKeyRows(opts) {
     const ids = new Set();
     [row, ...row.querySelectorAll("*")].forEach((el) => {
       for (const at of el.attributes) {
-        if (/^(data-|id$|value$|href$|aria-controls$)/.test(at.name) && /[A-Za-z0-9]{6,}/.test(at.value) && !/^(radix|headlessui|:r)/.test(at.value)) ids.add(`${at.name}=${at.value}`);
+        if (/^(data-|id$|value$|href$|aria-controls$)/.test(at.name) && !/^data-[\w-]*tooltip/.test(at.name) && /[A-Za-z0-9]{6,}/.test(at.value) && !/^(radix|headlessui|:r)/.test(at.value) && !/_r_[0-9a-z]+_|:r[0-9a-z]+:/.test(at.value)) ids.add(`${at.name}=${at.value}`);
       }
     });
     const rk = reactKey(row) || (hit && reactKey(hit));
@@ -315,7 +317,7 @@ function listKeyRows(opts) {
     const want = opts.click;
     const squash = (x) => String(x || "").replace(/\s+/g, "");
     // Same rule as the helper's site_id(): skip UI-state/styling/analytics attributes and key-like values.
-    const NOISE = /^(?:data-(?:state|color|variant|size|theme|side|align|orientation|disabled|selected|checked|highlighted|active|open|statsig[\w-]*|testid|tracking[\w-]*|analytics[\w-]*|radix[\w-]*|slot|index)|aria-[\w-]+|class|style|role|type|tabindex)=/i;
+    const NOISE = /^(?:data-(?:state|color|variant|size|theme|side|align|orientation|disabled|selected|checked|highlighted|active|open|statsig[\w-]*|testid|tracking[\w-]*|analytics[\w-]*|radix[\w-]*|slot|index|[\w-]*tooltip[\w-]*)|aria-[\w-]+|class|style|role|type|tabindex)=/i;
     const idOf = (r) => {
       for (const i of r.ids) {
         if (i.includes("[KEY-LIKE") || NOISE.test(i)) continue;
@@ -350,7 +352,20 @@ function listKeyRows(opts) {
     if (!btn) return { clicked: false, reason: "no matching button in that row" };
     if (want.autoConfirm != null) window.__ksAutoConfirm = want.autoConfirm;
     const seen = (window.__ksDialogs || []).length;
-    btn.click();
+    // A row menu trigger (Radix/Headless UI) opens on pointerdown and ignores a bare click(): same
+    // pointer sequence as doStep, then click() only if the menu stayed shut. (Self-contained: runs injected.)
+    const trig = btn.closest('[aria-haspopup], [role="combobox"]') || (btn.matches("[aria-expanded]") ? btn : null);
+    if (trig && trig.getAttribute("aria-expanded") !== "true") {
+      const o = { bubbles: true, cancelable: true, composed: true, view: window, button: 0, buttons: 1 };
+      const P = typeof PointerEvent === "function" ? PointerEvent : MouseEvent;
+      trig.dispatchEvent(new P("pointerdown", { ...o, pointerId: 1, pointerType: "mouse", isPrimary: true }));
+      trig.dispatchEvent(new MouseEvent("mousedown", o));
+      trig.dispatchEvent(new P("pointerup", { ...o, buttons: 0, pointerId: 1, pointerType: "mouse", isPrimary: true }));
+      trig.dispatchEvent(new MouseEvent("mouseup", { ...o, buttons: 0 }));
+      if (trig.getAttribute("aria-expanded") !== "true") btn.click();
+    } else {
+      btn.click();
+    }
     window.__ksAutoConfirm = null;
     return { clicked: true, by, display: matches[0].display, rowText: by === "rowText" ? want.rowText : null,
       hooked: !!window.__ksDialogs, dialogs: (window.__ksDialogs || []).slice(seen) };

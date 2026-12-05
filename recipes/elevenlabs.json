@@ -20,7 +20,9 @@
     {
       "action": "click",
       "selector": null,
-      "text": "Create Key"
+      "text": "Create Key",
+      "note": "Opens the 'Create API Key' side sheet (role=dialog). On a fresh load the button can render before React hydrates, so the first click may do nothing; expect re-clicks until the name input shows.",
+      "expect": "input[placeholder=\"API Key Name\"]"
     },
     {
       "action": "fill",
@@ -29,15 +31,34 @@
     },
     {
       "action": "click",
+      "selector": null,
+      "text": "Never",
+      "note": "Expire After dropdown (defaults to Never). Options: 15 minutes, 1 hour, 1 day, 7 days, 30 days, 90 days, Never."
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "90 days"
+    },
+    {
+      "action": "fill",
+      "selector": "input[placeholder=\"Unlimited\"]",
+      "value": "10000",
+      "note": "Usage limit: credits per credit refresh period (blank = Unlimited). Caps a leaked key's spend."
+    },
+    {
+      "action": "click",
       "selector": "[role=dialog] button[id^=\"restrict-key-toggle\"][aria-checked=\"true\"]",
       "text": null,
-      "note": "keys default to Restrict Key ON with No Access to every endpoint; switch it off so the key works. Selector only matches while it is on."
+      "note": "Keys default to Restrict Key ON with No Access to every endpoint (a useless key that also fails the /v1/user check); switch it off. Selector only matches while it is on. Expiry, the credit cap and the default-on 'Auto-disable if leaked' bound the risk."
     },
     {
       "action": "click",
       "selector": null,
       "text": "Create Key",
-      "mints": true
+      "pick": "last",
+      "mints": true,
+      "note": "The sheet's footer 'Create Key'; dialog buttons win anyway, last is the footer one."
     },
     {
       "action": "readKey",
@@ -61,14 +82,14 @@
     "menuItem": "Delete",
     "nativeConfirm": null,
     "confirmButton": "Delete",
-    "note": "row '...' (aria 'Open menu') -> menu items Edit / Copy Key ID / Delete. Confirm dialog after Delete not seen yet. 'Copy Key ID' gives a stable siteKeyId."
+    "note": "Keys table (tr rows): Name, Key '\u2022\u2022\u2022\u2022\u2022\u2022' + last 4, Created, Expires, Enabled switch, row '...' (aria 'Open menu', a Radix menu trigger that needs pointer events) -> Edit / Copy Key ID / Delete -> confirm 'Delete'. Rows expose no non-key-like id (the React key is the key id, masked), so the row is found by masked display; 4 random chars + our unique label = strong."
   },
   "learnedBy": "agent",
-  "learnedAt": "2026-12-03T06:30:00.000Z",
+  "learnedAt": "2026-12-05T02:00:00Z",
   "verified": {
-    "level": "canary",
-    "at": "2026-12-04",
-    "notes": "Seen live (Claude in Chrome, logged-in browser): 'Create Key' opens a side sheet (role=dialog) with Name (prefilled random name, placeholder 'API Key Name'), Expire After, Restrict Key switch (ON by default, all endpoints 'No Access'), footer Cancel / Create Key. Closed with Cancel; nothing created. Masked display looks like '••••••xxxx' (last 4). readKey prefix sk_, tidy-up 'Close' and revoke confirm unverified. Page also offers a vendor 'Let your coding agent set this up' prompt."
+    "level": "lifecycle",
+    "at": "2026-12-05",
+    "notes": "Full lifecycle run live 2026-12-05 through Keyrack (profile-b profile): Create Key > name > Expire After 90 days > 10000-credit usage limit > Restrict Key off > Create Key; key (sk_) read from screen; check /v1/user valid; Expires column showed Mar 5; match strong by masked display + label; revoked via Open menu > Delete > Delete; row gone. Needed engine fixes: row climb stops at tr, tooltip/useId attrs aren't ids, row menu triggers get pointer events; helper visible_random counted the unshown sk_ prefix."
   },
   "docs": [
     "https://elevenlabs.io/docs/api-reference/authentication"
@@ -76,5 +97,8 @@
   "account": {
     "page": "https://elevenlabs.io/app/settings",
     "note": "email is shown on the settings page, not in the profile menu"
+  },
+  "expiry": {
+    "days": 90
   }
 }

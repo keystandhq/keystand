@@ -319,6 +319,18 @@ class RevokeRowIdentityTest(unittest.TestCase):
         twice = rows + [{"display": "sk-...zzzz", "text": "agent-one Revoked sk-...zzzz", "ids": []}]
         self.assertEqual(kg.match_rows(twice, key, "sk-", "agent-one")[1], ("mask-fits-one-row", "weak"))
 
+    def test_tail_only_display_counts_all_shown_chars(self):
+        # ElevenLabs shows "••••••xxxx" (no "sk_" prefix): the 4 shown characters are all random.
+        key = "sk_" + "k9" * 20 + "331e"
+        self.assertEqual(kg.visible_random("\u2022" * 6 + "331e", "sk_"), 4)
+        self.assertEqual(kg.visible_random("sk-...xxxx", "sk-"), 4)
+        rows = [{"display": "\u2022" * 6 + "331e", "text": "agent-one \u2022\u2022\u2022\u2022\u2022\u2022331e Dec 5", "ids": []}]
+        self.assertEqual(kg.match_rows(rows, key, "sk_", "agent-one"), (rows[0], ("mask+label", "strong")))
+
+    def test_tooltip_attribute_is_not_a_site_id(self):
+        self.assertIsNone(kg.site_id({"ids": ["data-state=closed", "data-agent-tooltip=Disable"]}))
+        self.assertEqual(kg.site_id({"ids": ["data-agent-tooltip=Disable", "data-row-key=rowfake01"]}), "rowfake01")
+
     def entry(self, **sr):
         return {"id": "k1", "site": "example", "label": "agent-one", "status": "active", "siteRecord": sr}
 

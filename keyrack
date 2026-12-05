@@ -1349,13 +1349,14 @@ def mask_fits(display: str, key: str) -> bool:
 
 def visible_random(display: str, prefix: str) -> int:
     shown = re.sub(MASK_CHARS, "", display)
-    return max(0, len(shown) - len(prefix))
+    # Only a prefix the display actually shows is non-random ("••••••xxxx" shows no "sk_").
+    return max(0, len(shown) - len(prefix)) if prefix and shown.startswith(prefix) else len(shown)
 
 
 # Row attributes that describe UI state, styling or analytics, never a key's identity (data-state=closed, …).
 SITE_ID_NOISE = re.compile(r"^(?:data-(?:state|color|variant|size|theme|side|align|orientation|disabled|selected|"
                            r"checked|highlighted|active|open|statsig[\w-]*|testid|tracking[\w-]*|analytics[\w-]*|"
-                           r"radix[\w-]*|slot|index)|aria-[\w-]+|class|style|role|type|tabindex)=", re.I)
+                           r"radix[\w-]*|slot|index|[\w-]*tooltip[\w-]*)|aria-[\w-]+|class|style|role|type|tabindex)=", re.I)
 SITE_ID_VALUE = re.compile(r"^[\w:.\-]{6,}$")
 
 
