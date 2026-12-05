@@ -16,6 +16,7 @@ import {
   lintV1,
   mintOrderRules,
   needUrl,
+  noExpiry,
   type Obj,
   pickRule,
   plen,
@@ -27,7 +28,7 @@ import {
   wordRules,
 } from "./lint_v1.ts";
 import { inPreferredOrder, parseAlt } from "./selectors.ts";
-import { DATE_PLUS_RE_G, findAll, NO_EXPIRY_RE, PLACEHOLDER_RE } from "../patterns.ts";
+import { DATE_PLUS_RE_G, findAll, PLACEHOLDER_RE } from "../patterns.ts";
 import { codePointCompare } from "../pyjson.ts";
 import { FORMAT_V2, isV2 } from "./types.ts";
 
@@ -277,7 +278,7 @@ function lintStepsV2(c: Ctx): void {
         if (isStr(st.value) && PLACEHOLDER_RE.test(st.value.replace(DATE_PLUS_RE_G, "{x}"))) {
           E.push(`${p}.value: templated values ({label}, {date}, {date+N}) go in a keyrack.fill step`);
         } else fillValueRules(c, p, st.value);
-        if (isStr(st.value) && NO_EXPIRY_RE.test(st.value)) {
+        if (isStr(st.value) && noExpiry(st.value)) {
           c.W.push(`${p}.value: '${st.value}' looks like no expiry / no limit`);
         }
         break;
@@ -313,7 +314,7 @@ function lintStepsV2(c: Ctx): void {
         } else if (name === "keyrack.fill") {
           selectorRules(c, pp, prm.selectors, true);
           fillValueRules(c, pp, prm.value);
-          if (isStr(prm.value) && NO_EXPIRY_RE.test(prm.value)) {
+          if (isStr(prm.value) && noExpiry(prm.value)) {
             c.W.push(`${pp}.value: '${prm.value}' looks like no expiry / no limit`);
           }
         } else if (name === "keyrack.select") {

@@ -142,3 +142,81 @@ Deno.test("v2: format must be keyrack.recipe/2 and mints/readKey order holds", a
   [swapped.steps[mi], swapped.steps[ri]] = [swapped.steps[ri], swapped.steps[mi]];
   assert(lintV2(swapped)[0].includes("steps: readKey must come after the mints step"));
 });
+
+// Prompt-injection hardening (keyrack b3401de, tests/test_lint.py InjectionHardeningTest); differential cases in diff_test.ts.
+const BASE = {
+  site: "example",
+  domains: ["example.com"],
+  envVar: "EXAMPLE_API_KEY",
+  startUrl: "https://example.com/keys",
+  learnedBy: "agent",
+  verified: { level: "docs-only" },
+};
+const v1With = (step: Record<string, unknown>) =>
+  lintV1({
+    ...BASE,
+    steps: [step, { action: "click", text: "Create", mints: true }, { action: "readKey", prefix: "ex_" }],
+  }, "example")[0];
+const v2With = (step: Record<string, unknown>) =>
+  lintV2({
+    format: "keyrack.recipe/2",
+    ...BASE,
+    steps: [step, { type: "customStep", name: "keyrack.mint", parameters: { selectors: [["aria/Create"]] } }, {
+      type: "customStep",
+      name: "keyrack.readKey",
+      parameters: { prefix: "ex_" },
+    }],
+  }, "example")[0];
+const hardened = (errs: string[]) => errs.filter((e) => /invisible|risky area|destructive/.test(e));
+
+Deno.test("v1: zero-width characters and look-alike letters can't hide destructive words", () => {
+  for (const t of ["De​lete", "Rеvоkе", "Re­voke", "‮etelеD", "Dısable"]) {
+    assert(hardened(v1With({ action: "click", text: t })).length > 0, t);
+  }
+  assertEquals(v1With({ action: "click", text: "De​lete" }).slice(0, 2), [
+    "steps[0].text: contains invisible or direction-changing characters",
+    "steps[0].text: destructive wording ('De​lete') outside revoke",
+  ]);
+});
+
+Deno.test("v1: risky areas refused in text, option, selector and textRe; benign words pass", () => {
+  for (const sel of [".danger-zone .btn", "#invite-member", "a[href*=billing]", "button.sign-out", "[data-webhook]"]) {
+    assert(v1With({ action: "click", selector: sel }).some((e) => e.includes("risky area")), sel);
+  }
+  assert(v1With({ action: "click", textRe: "Webhooks?" }).some((e) => e.startsWith("steps[0].textRe: targets")));
+  assert(v1With({ action: "select", selector: "#s", option: ["Read", "Owner"] }).some((e) => e.includes("option")));
+  for (
+    const t of ["New key", "Create API key", "Generate token", "Continue", "Remember me", "membership", "abilling"]
+  ) {
+    assertEquals(hardened(v1With({ action: "click", text: t })), [], t);
+  }
+});
+
+Deno.test("v1: risky and destructive words stay allowed inside revoke", () => {
+  const r = {
+    ...BASE,
+    steps: [{ action: "click", text: "Create", mints: true }, { action: "readKey", prefix: "ex_" }],
+    revoke: { rowButton: "Delete", menuItem: "Billing", confirmButton: "Sign out of members" },
+  };
+  assertEquals(hardened(lintV1(r)[0]), []);
+});
+
+Deno.test("v2: the same rules on aria/text/CSS alternatives, keyrack textRe, options and fills", () => {
+  const cases: [Record<string, unknown>, string][] = [
+    [{ type: "click", selectors: [["aria/De​lete"]] }, "steps[0].selectors[0]: contains invisible"],
+    [{ type: "click", selectors: [["aria/Rеvоkе"]] }, "steps[0].selectors[0]: destructive wording"],
+    [{ type: "doubleClick", selectors: [["text/Billing"]] }, "steps[0].selectors[0]: targets a risky area"],
+    [{ type: "click", selectors: [[".danger-zone .btn"]] }, "steps[0].selectors[0]: targets a risky area"],
+    [{ type: "click", selectors: [["aria/x"]], keyrack: { textRe: "Members?" } }, "steps[0].keyrack.textRe: targets"],
+    [{ type: "change", selectors: [["#invite-email"]], value: "x" }, "steps[0].selectors[0]: targets a risky area"],
+    [
+      { type: "customStep", name: "keyrack.select", parameters: { selectors: [["#s"]], option: "Οwner" } },
+      "steps[0].parameters.option: targets a risky area",
+    ],
+  ];
+  for (const [step, want] of cases) {
+    const errs = v2With(step);
+    assert(errs.some((e) => e.startsWith(want)), `${want}: ${JSON.stringify(errs)}`);
+  }
+  assertEquals(hardened(v2With({ type: "click", selectors: [["aria/Create API key"], ["#new-key"]] })), []);
+});

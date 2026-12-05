@@ -297,11 +297,50 @@ export function lintHead(r: Obj, site: string | null, topKeys: Set<string>, requ
   return c;
 }
 
+// Prompt-injection hardening (keyrack's INVISIBLE_RE / fold_confusables / RISKY_UI_RE; docs/research/prompt-injection.md):
+// zero-width/bidi characters and Cyrillic/Greek look-alikes would otherwise slip "De\u200blete" or "Rеvоkе" past the
+// word lists. Kept here, not in patterns.ts, so the extension bundles (which include patterns.ts) don't change.
+export const INVISIBLE_RE = /[\u00ad\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/u;
+const INVISIBLE_RE_G = new RegExp(INVISIBLE_RE.source, "gu");
+const CONFUSABLE_FROM = "аеорсухіјѕԁԛԝАВЕКМНОРСТХІЈЅαεορτυχνικΑΒΕΗΙΚΜΝΟΡΤΥΧΖ";
+const CONFUSABLE_TO = "aeopcyxijsdqwABEKMHOPCTXIJSaeoptuxvikABEHIKMNOPTYXZ";
+const CONFUSABLES = new Map([...CONFUSABLE_FROM].map((ch, i) => [ch, CONFUSABLE_TO[i]]));
+const CONFUSABLE_RE_G = new RegExp(`[${CONFUSABLE_FROM}]`, "gu");
+
+/** keyrack's fold_confusables: drop invisible characters, then map look-alike letters to Latin. */
+export function foldConfusables(s: string): string {
+  return s.replace(INVISIBLE_RE_G, "").replace(CONFUSABLE_RE_G, (ch) => CONFUSABLES.get(ch)!);
+}
+
+// Python's `re.I` also matches U+0130 (İ) and U+0131 (ı) to "i" (JS's /iu doesn't); both are word characters
+// either way, so mapping them to "i" before a JS test gives Python's verdict for the word-list patterns below.
+const PY_I_RE_G = /[\u0130\u0131]/g;
+const pyI = (s: string) => s.replace(PY_I_RE_G, "i");
+// Python's \s for str patterns (JS's \s differs: it has U+FEFF, lacks U+001C-U+001F and U+0085).
+const PY_S = "[\\t\\n\\v\\f\\r\\x1c-\\x1f \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]";
+const SEP = `(?:${PY_S}|[_-])?`;
+// Areas a mint flow never needs to touch (word starts; selectors and labels).
+export const RISKY_UI_RE = new RegExp(
+  `(?:^|[^a-z])(?:danger|owner(?:ship)?|members?(?![\\p{L}\\p{N}_])|invite|billing|payment|webhook|` +
+    `sign${SEP}out|log${SEP}out|delete${SEP}account|security${SEP}settings)`,
+  "iu",
+);
+
+/** NO_EXPIRY_RE with Python's case folding (see pyI). */
+export const noExpiry = (s: string) => NO_EXPIRY_RE.test(pyI(s));
+
 /** The checks on the words a step clicks/types (shared by v1 and v2 steps). */
 export function wordRules(c: Ctx, words: [string, string][], isSelector: (where: string) => boolean): void {
   for (const [where, t] of words) {
-    if (DESTRUCTIVE_RE.test(t)) c.E.push(`${where}: destructive wording ('${t}') outside revoke`);
-    if (!isSelector(where) && NO_EXPIRY_RE.test(t)) {
+    if (INVISIBLE_RE.test(t)) c.E.push(`${where}: contains invisible or direction-changing characters`);
+    const folded = pyI(foldConfusables(t));
+    if (DESTRUCTIVE_RE.test(folded)) c.E.push(`${where}: destructive wording ('${t}') outside revoke`);
+    else if (RISKY_UI_RE.test(folded)) {
+      c.E.push(
+        `${where}: targets a risky area ('${t}': members, billing, webhooks, ownership, security, sign-out) outside revoke`,
+      );
+    }
+    if (!isSelector(where) && noExpiry(t)) {
       c.W.push(`${where}: chooses '${t}'; prefer an expiry and a spend limit (a leaked agent key does less harm)`);
     }
   }
@@ -427,7 +466,7 @@ function lintStepsV1(c: Ctx): void {
         ...["selector", "textRe"].filter((k) => isStr(st[k])).map((k): [string, string] => [`${p}.${k}`, st[k]]),
       ];
       wordRules(c, words, (w) => w.endsWith("selector"));
-      if (act === "fill" && isStr(st.value) && NO_EXPIRY_RE.test(st.value)) {
+      if (act === "fill" && isStr(st.value) && noExpiry(st.value)) {
         c.W.push(`${p}.value: '${st.value}' looks like no expiry / no limit`);
       }
     }
