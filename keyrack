@@ -250,6 +250,47 @@ STEP_KEYS = {"click": {"action", "text", "textRe", "selector", "pick", "expect",
              "readKey": {"action", "prefix", "selector", "from", "urlPrefix", "note"}}
 EXPIRY_KEYS = {"days", "note"}
 DATE_PLUS_RE = re.compile(r"\{date\+(\d{1,4})\}")
+SCOPE_PH_RE = re.compile(r"\{scope:([a-z][a-z0-9_]{0,31})\}")
+
+
+def render_scope(recipe, scope):
+    """(recipe copy with {scope:NAME} in click text/textRe filled from the user's --scope, [missing names]).
+    Click targets only: the value picks one of the user's own orgs/projects on the page; it is never typed."""
+    if not recipe or "{scope:" not in json.dumps(recipe.get("steps", [])):
+        return recipe, []
+    r, missing = json.loads(json.dumps(recipe)), []
+    for st in r.get("steps", []):
+        if st.get("action") != "click":
+            continue
+        for k in ("text", "textRe"):
+            v = st.get(k)
+            vals = v if isinstance(v, list) else [v] if isinstance(v, str) else []
+            out = []
+            for s in vals:
+                for name in SCOPE_PH_RE.findall(s):
+                    val = (scope or {}).get(name)
+                    if not isinstance(val, str) or not val:
+                        missing.append(name)
+                        continue
+                    # Scope values are lowercase names ("acme-golf"); the page shows "Acme Golf".
+                    # Match case-insensitively with any run of space, - or _ between the words.
+                    words = [w for w in re.split(r"[\s_\-]+", val) if w]
+                    flex = r"[\s_\-]+".join(re.escape(w) for w in words)
+                    s = s.replace("{scope:%s}" % name, flex if k == "textRe" else "\x00" + flex + "\x00")
+                out.append(s)
+            if vals:
+                if k == "text" and any("\x00" in s for s in out):
+                    # text with a scope value becomes an anchored textRe (the engine matches it case-insensitively)
+                    st["textRe"] = [("" .join(re.escape(p) if i % 2 == 0 else p
+                                              for i, p in enumerate(s.split("\x00")))) for s in out]
+                    if not isinstance(v, list):
+                        st["textRe"] = st["textRe"][0]
+                    st.pop("text", None)
+                else:
+                    st[k] = out if isinstance(v, list) else out[0]
+    return r, sorted(set(missing))
+
+
 COOKIE_NAME_RE = re.compile(r"^[A-Za-z0-9_.\-]{1,64}$")
 # Choices that make a leaked key worse: allowed, but lint says so.
 NO_EXPIRY_RE = re.compile(r"\b(?:no expir\w*|never(?: expires?)?|non-expiring|no limit|unlimited)\b", re.I)
@@ -1698,6 +1739,12 @@ class Handler(BaseHTTPRequestHandler):
             if cmd in ("get", "canary"):
                 if not recipe:
                     return self._send(404, {"error": f"no recipe for {site}"})
+                # {scope:NAME} in click text (an org or project the user picks) comes from --scope NAME=value.
+                if cmd == "get":
+                    recipe, missing = render_scope(recipe, b.get("scope") if isinstance(b.get("scope"), dict) else {})
+                    if missing:
+                        return self._send(400, {"error": f"{site} needs to know which one to pick: pass "
+                                                + " ".join(f"--scope {m}=<name>" for m in missing)})
                 # The extension runs exactly the recipe the helper resolved.
                 args["recipe"], args["recipeMeta"] = recipe, meta
                 eerr = engine_error(target, recipe_min_engine(recipe))
@@ -2372,6 +2419,64 @@ def dry_get_report(site, *, var=None, env=".env", to=None, new=False, contact=Tr
     return rep_
 
 
+def cmd_revoke(a) -> int:
+    """`keyrack revoke <id> --yes [--json]`: revoke a ledger key on its website, then delete its copies.
+    --json prints a keyrack.result/1 envelope (plus `reason`, `already`, `candidates`); never a value."""
+    as_json = getattr(a, "json", False)
+
+    def out(status, *, entry=None, action="refused", reason=None, error=None, human=None, notes=(), candidates=None,
+            **extra):
+        res = storeflow.result(status, action=action, site=(entry or {}).get("site"), entry=entry, error=error,
+                               human=human, notes=notes, candidates=candidates)
+        res.update(reason=reason, **extra)
+        return emit(res, as_json)
+
+    entries = load_ledger()
+    e, why, hits = kgwhere.resolve(entries, a.id)   # exact id, unique prefix or label: never the first match
+    if not e:
+        if len(hits) > 1:
+            return out("needs_human", reason="ambiguous", error=why, candidates=[kglabels.candidate(x) for x in hits],
+                       human=storeflow.human("Say which key to revoke (by its full id)", "keyrack revoke <key_id> --yes"))
+        return out("error", reason="not_found", error=why)
+    name = f"{e.get('label') or e['id']} on {e.get('site')}" + (f" ({e['account']})" if e.get("account") else "")
+    if e.get("status") == "revoked":   # idempotent: a re-run is a no-op
+        return out("ok", entry=e, action="revoked", already=True, notes=[f"{name} was already revoked"])
+    if not a.yes:
+        if as_json:
+            return out("needs_human", entry=e, reason="needs_confirmation",
+                       error="revoking can't be undone; it needs --yes",
+                       human=storeflow.human(f"Ask the user whether to revoke {name} ({e.get('hint') or 'no hint'}); "
+                                             "it can't be undone and anything still using it will break",
+                                             f"keyrack revoke {e['id']} --yes --json"))
+        print("keyrack: revoking can't be undone; re-run with --yes", file=sys.stderr)
+        return 1
+    if e.get("apiMinted") == kgcf.SITE or e.get("derivedFrom"):
+        fl = flow(forwarded_env(config()))
+        return emit(kgcf.Cloudflare(fl).revoke(e, storeflow.Project.at(fl.cfg, start=os.getcwd())), as_json)
+    body = {"cmd": "revoke", "id": e["id"], "cwd": os.getcwd(), "fwd_env": forwarded_env(config())}
+    try:
+        code, r = call("POST", "/request", body, raise_down=True)
+    except HelperDown:
+        return out("error", entry=e, reason="helper_down", error="the helper isn't running",
+                   human=storeflow.human("Start the helper: keyrack serve", f"keyrack revoke {e['id']} --yes"))
+    r = r if isinstance(r, dict) else {}
+    if code != 200:
+        if code == 409 and r.get("candidates"):
+            return out("needs_human", entry=None, reason="ambiguous", error=r.get("error"),
+                       candidates=r.get("candidates"))
+        hints = [h for h in (r.get("hints") or []) if isinstance(h, str)]
+        return out("error", entry=e, reason={504: "no_extension", 409: "engine"}.get(code, "site_failed"),
+                   error=str(r.get("error") or code), notes=hints + ["nothing was deleted locally"])
+    d = r.get("data") or {}
+    if not d.get("revoked"):
+        return out("error", entry=e, reason="not_confirmed", display=d.get("display"),
+                   error=f"{e.get('site')} didn't show the key as revoked; nothing was deleted locally")
+    res = r.get("result") or storeflow.result("ok", action="revoked", site=e.get("site"), entry=e)
+    res.setdefault("reason", None)
+    res["display"] = d.get("display")
+    return emit(res, as_json)
+
+
 def cmd_dry_revoke(a) -> int:
     """What `keyrack revoke` would check and delete. Nothing is clicked or deleted."""
     rep_ = {"schema": "keyrack.dryrun/1", "cmd": "revoke", "id": a.id, "status": "ok", "problems": []}
@@ -2860,7 +2965,15 @@ def cmd_sync(a) -> int:
         fl = flow(forwarded_env(cfg))
     except storeconfig.ConfigError as x:
         return emit(storeflow.result("error", error=f"~/.keyrack/config.json: {x}"), a.json)
-    res = fl.sync(storeflow.Project.at(fl.cfg, start=os.getcwd()), only=a.id)
+    only = None
+    if getattr(a, "id", None):   # one key: exact id, unique prefix or label (never every key with that prefix)
+        e, prob, hits = kgwhere.resolve(fl.ledger.load(), a.id)
+        if not e:
+            return emit(storeflow.result("needs_human" if len(hits) > 1 else "error", error=prob,
+                                         candidates=[kglabels.candidate(x) for x in hits] if len(hits) > 1 else None),
+                        a.json)
+        only = e["id"]
+    res = fl.sync(storeflow.Project.at(fl.cfg, start=os.getcwd()), only=only)
     if not a.json and not res["delivered"] and not res["pending"] and not res["notes"]:
         print("keyrack: nothing pending")
         return 0
@@ -3056,6 +3169,8 @@ def emit_rotate(res, as_json) -> int:
         for k in res["keys"]:
             print(f"keyrack: {k['key_id']} ({k.get('label') or k.get('site')}): {k['result']}"
                   + (f": {k['why']}" if k.get("why") else "") + (f" [last use: {k['usage']}]" if k.get("usage") else ""))
+            if k.get("stale"):
+                print(f"keyrack:   stale copies of the old key to delete: {kgrotate.Rotator._describe_left(k['stale'])}")
         return res["exit"]
     head = {"dry-run": "would rotate", "rotated": "rotated", "aborted": "rotation aborted",
             "nothing-to-resume": "nothing to resume"}.get(res.get("action"), res.get("action"))
@@ -3072,6 +3187,12 @@ def emit_rotate(res, as_json) -> int:
         print(f"keyrack:   can't write: {t.get('where') or t['store']} {t['name']} ({t.get('why')})")
     for m in p.get("manual") or []:
         print(f"keyrack:   update by hand: {m['path']}:{m['line']}" + (f" {m['var']}" if m.get("var") else ""))
+    for x in res.get("notReady") or []:
+        print(f"keyrack:   not ready: {x['store']}" + (f" {x['name']}" if x.get("name") else "")
+              + (f" ({x['detail']})" if x.get("detail") else "") + (f" -> {x['fix']}" if x.get("fix") else ""),
+              file=sys.stderr)
+    for c in res.get("candidates") or []:
+        print(f"keyrack:   {kglabels.describe(c)}", file=sys.stderr)
     for d in res.get("written") or []:
         print(f"keyrack:   ✓ {d.get('to') or d['store']}")
     for f in res.get("failed") or []:
@@ -3096,17 +3217,31 @@ def cmd_rotate(a) -> int:
     try:
         cfg = config()
         fl = flow(forwarded_env(cfg))
-        grace = kgrotate.parse_duration(getattr(a, "grace", None) or "3d")
+        # None = the default grace (3d; 7d after the rotation for sites that don't show last use)
+        grace = kgrotate.parse_duration(a.grace) if getattr(a, "grace", None) is not None else None
     except (storeconfig.ConfigError, ValueError) as x:
         print(f"keyrack: {x}", file=sys.stderr)
         return 1
     entries = fl.ledger.load()
     rt = rotator(fl, cfg, entries)
+    only = None
+    if (getattr(a, "finish", False) or getattr(a, "resume", False)) and a.target:
+        # one key, by exact id / unique prefix / label, among the keys this applies to; never "every key that
+        # starts with it" (a label resolves to the retiring key here, not the new key that took it over)
+        pool = [x for x in entries if (x.get("status") == "retiring" if getattr(a, "finish", False)
+                                       else (x.get("rotation") or {}).get("state") in ("minting", "writing"))]
+        e, prob, hits = kgwhere.resolve(pool, a.target)
+        if not e and len(hits) <= 1:
+            e = {"id": "-"}   # nothing of that name is retiring/open: nothing to do (finish is safe to re-run)
+        if not e:   # several keys fit: say which, never all of them
+            return emit_rotate(rt._result("needs_human", action="none", reason="ambiguous", error=prob,
+                                          candidates=[kglabels.candidate(x) for x in hits]), as_json)
+        only = e["id"]
     if getattr(a, "finish", False):
-        return emit_rotate(rt.finish(only=a.target), as_json)
+        return emit_rotate(rt.finish(only=only), as_json)
     if getattr(a, "resume", False):
         rows = [e for e in entries if (e.get("rotation") or {}).get("state") in ("minting", "writing")
-                and (not a.target or e["id"].startswith(a.target))]
+                and (not only or e["id"] == only)]
         if not rows:
             return emit_rotate(rt._result("ok", action="nothing-to-resume", notes=["no rotation to resume"]), as_json)
         worst = 0
@@ -3147,15 +3282,24 @@ def cmd_rotate(a) -> int:
     return worst
 
 
-def check_entries(entries, only=None, fl=None, check=None) -> list:
+CHECK_STRIKE_GAP = 600   # seconds between the two "unauthorised" answers that make a key invalid
+
+
+def check_entries(entries, only=None, fl=None, check=None, clock=None) -> list:
     """Validity of each key via its recipe's free `check` endpoint. Reads the key from the user's own
-    stores (never prints it) and records validity valid|invalid|unknown + checkedAt in the ledger."""
+    stores (never prints it) and records validity valid|invalid|unknown + checkedAt in the ledger.
+    `only`: an exact key id (resolve prefixes/labels first).
+
+    Two strikes (docs/key-lifecycle-ux.md §8 decision 6): a key is `invalid` only after two clear
+    "unauthorised" answers at least 10 minutes apart. The first sets `checkFailedAt` and reads as
+    `unknown` ("check failed, will retry"); a valid answer clears it. Same fields as the TS build."""
     import datetime
     fl = fl or flow()
     check = check or check_key
+    clock = clock or (lambda: datetime.datetime.now(datetime.timezone.utc))
     out = []
     for e in entries:
-        if only and not e.get("id", "").startswith(only):
+        if only and e.get("id") != only:
             continue
         if e.get("status") not in ("active", "invalid"):
             continue
@@ -3174,21 +3318,55 @@ def check_entries(entries, only=None, fl=None, check=None) -> list:
         else:
             ok = check(recipe, secret.reveal_str())
             why = None if ok is not None else "the check endpoint didn't give a clear answer"
+        t = clock()
+        at = t.isoformat(timespec="seconds")
+        fields = {}
+        drop_fail = ok is True
+        if ok is False:
+            first = kgstoreinfo.ts(e.get("checkFailedAt"))
+            if first and (t - first).total_seconds() >= CHECK_STRIKE_GAP:
+                drop_fail = True   # second strike, 10+ minutes after the first: invalid
+            else:
+                if not first:
+                    fields["checkFailedAt"] = at
+                ok = None
+                why = ("the site said unauthorised once; checking again later (invalid after a second answer "
+                       "10+ minutes on)")
         state = {True: "valid", False: "invalid", None: "unknown"}[ok]
-        at = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
-        fields = {"validity": state, "checkedAt": at}
+        fields.update(validity=state, checkedAt=at)
         if ok is False:
             fields["status"] = "invalid"
         elif ok is True and e.get("status") == "invalid":
             fields["status"] = "active"
-        update_entry(e["id"], **fields)
+
+        def apply(x, fields=fields, drop_fail=drop_fail):
+            x.update(fields)
+            if drop_fail:
+                x.pop("checkFailedAt", None)
+        load_ledger()
+        ledger().update(e["id"], apply)
         out.append({"key_id": e["id"], "site": e["site"], "validity": state, "checkedAt": at,
                     "validUntil": e.get("validUntil"), **({"why": why} if why else {})})
     return out
 
 
 def cmd_check(a) -> int:
-    rows = check_entries(load_ledger(), only=getattr(a, "id", None))
+    entries, only = load_ledger(), None
+    if getattr(a, "id", None):   # exact id, unique prefix or label; several -> exit 2 with candidates
+        e, prob, hits = kgwhere.resolve(entries, a.id)
+        if not e:
+            if getattr(a, "json", False):
+                print(json.dumps({"schema": "keyrack.check/1", "status": "needs_human" if len(hits) > 1 else "error",
+                                  "error": prob, "checks": [],
+                                  "candidates": [kglabels.candidate(x) for x in hits] if len(hits) > 1 else []},
+                                 indent=2))
+            else:
+                print(f"keyrack: {prob}", file=sys.stderr)
+                for x in hits if len(hits) > 1 else []:
+                    print("  " + kglabels.describe(kglabels.candidate(x)), file=sys.stderr)
+            return 2 if len(hits) > 1 else 1
+        only = e["id"]
+    rows = check_entries(entries, only=only)
     if getattr(a, "json", False):
         print(json.dumps({"schema": "keyrack.check/1", "checks": rows}, indent=2))
         return 0
@@ -3322,7 +3500,7 @@ def cmd_perms(a) -> int:
         print("keyrack: give a key id or site (or --known cloudflare)", file=sys.stderr)
         return 1
     if getattr(a, "verify", False):
-        e = next((x for x in load_ledger() if x.get("id", "").startswith(a.target)), None)
+        e = kgwhere.resolve(load_ledger(), a.target)[0]   # unique id/prefix/label only
         if not e or e.get("apiMinted") != kgcf.SITE:
             print("keyrack: --verify needs the id of a key made through the Cloudflare API", file=sys.stderr)
             return 1
@@ -3639,6 +3817,7 @@ def main():
     rv.add_argument("id")
     rv.add_argument("--yes", action="store_true", help="required: revoking can't be undone")
     rv.add_argument("--dry-run", action="store_true", help="print the checks and what would be deleted; touch nothing")
+    rv.add_argument("--json", action="store_true", help="keyrack.result/1 (never a value)")
     mt = sub.add_parser("match", help="find which row on the site is this ledger key")
     mt.add_argument("id")
     im = sub.add_parser("import", help="add an existing key (read from an env file) to the ledger")
@@ -3683,8 +3862,8 @@ def main():
     ro.add_argument("--finish", action="store_true", help="revoke retiring keys whose grace passed and that aren't "
                     "used any more (nightly-friendly)")
     ro.add_argument("--resume", action="store_true", help="continue an interrupted rotation")
-    ro.add_argument("--grace", default="3d", help="how long the old key stays valid (default 3d; 0 = finish can "
-                    "revoke right away)")
+    ro.add_argument("--grace", default=None, help="how long the old key stays valid (default 3d, or 7d for sites "
+                    "that don't show when a key was last used; 0 = finish can revoke right away)")
     ro.add_argument("--include-unconfirmed", action="store_true", help="also overwrite places that may hold the key "
                     "but can't be confirmed (name+date or unknown copies)")
     ro.add_argument("--redeploy", action="store_true", help="run the redeploy step where Keyrack supports it (fly); "
@@ -3766,6 +3945,8 @@ def main():
         sys.exit(cmd_dry_get(a) if a.dry_run else cmd_get(a))
     elif a.cmd == "revoke" and a.dry_run:
         sys.exit(cmd_dry_revoke(a))
+    elif a.cmd == "revoke":
+        sys.exit(cmd_revoke(a))
     elif a.cmd == "init":
         sys.exit(cmd_init(a))
     elif a.cmd == "up":
@@ -3832,23 +4013,7 @@ def main():
         print("\n".join(x["site"] for x in r) or "(none)")
     else:
         body = {"cmd": a.cmd, "args": {}}
-        if a.cmd == "revoke":
-            if not a.yes:
-                sys.exit("keyrack: revoking can't be undone; re-run with --yes")
-            e, why, hits = kglabels.resolve_id(load_ledger(), a.id)
-            if not e:
-                if len(hits) > 1:
-                    print(f"keyrack: {why}:", file=sys.stderr)
-                    for x in hits:
-                        print("  " + kglabels.describe(kglabels.candidate(x)), file=sys.stderr)
-                    sys.exit(2)
-                sys.exit(f"keyrack: {why}")
-            if e and (e.get("apiMinted") == kgcf.SITE or e.get("derivedFrom")):
-                fl = flow(forwarded_env(config()))
-                sys.exit(emit(kgcf.Cloudflare(fl).revoke(e, storeflow.Project.at(fl.cfg, start=os.getcwd())), False))
-            cfg_ = config()
-            body = {"cmd": "revoke", "id": a.id, "cwd": os.getcwd(), "fwd_env": forwarded_env(cfg_)}
-        elif a.cmd == "rowclick":
+        if a.cmd == "rowclick":
             body["args"] = {"siteKeyId": a.site_key_id, "text": a.text, "autoConfirm": a.confirm}
         elif a.cmd == "match":
             body = {"cmd": "match", "id": a.id}

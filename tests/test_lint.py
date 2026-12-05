@@ -365,3 +365,29 @@ class RevokeRowIdentityTest(unittest.TestCase):
         self.assertEqual((args["rowText"], need, prob), ("agent-one(d3f)", 4, None))
         self.assertIn("doesn't match", kg.revoke_job_args(e, rt, key[:-1] + "x")[2])
         self.assertIn("doesn't know how to revoke", kg.revoke_job_args(e, {"keysPage": "https://x"})[2])
+
+
+class ScopePlaceholderTest(unittest.TestCase):
+    """{scope:NAME} in click text picks the user's own org/project; values come from --scope."""
+
+    R = {"steps": [{"action": "click", "text": "Select projects"},
+                   {"action": "click", "text": "{scope:project}"},
+                   {"action": "fill", "selector": "input", "value": "{label}"}]}
+
+    def test_renders_to_flexible_anchored_textre(self):
+        import re
+        out, missing = kg.render_scope(self.R, {"project": "acme-golf"})
+        self.assertEqual(missing, [])
+        step = out["steps"][1]
+        self.assertNotIn("text", step)
+        self.assertTrue(re.fullmatch(f"(?:{step['textRe']})", "Acme Golf", re.I))
+        self.assertFalse(re.fullmatch(f"(?:{step['textRe']})", "Acme Dance", re.I))
+        self.assertEqual(self.R["steps"][1]["text"], "{scope:project}")   # the original is untouched
+
+    def test_missing_scope_is_reported(self):
+        self.assertEqual(kg.render_scope(self.R, {})[1], ["project"])
+
+    def test_values_are_regex_escaped(self):
+        import re
+        step = kg.render_scope(self.R, {"project": "a.b"})[0]["steps"][1]
+        self.assertFalse(re.fullmatch(f"(?:{step['textRe']})", "axb", re.I))

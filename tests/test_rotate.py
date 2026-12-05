@@ -253,6 +253,119 @@ class UnconfirmedTest(Base):
         self.assertNotIn(str(self.home), kg.LEDGER.read_text())   # paths are never stored
 
 
+class PreflightTest(Base):
+    """G9: every store the rotation will write must be ready before anything is minted."""
+
+    def test_signed_out_store_refuses_before_minting(self):
+        before = kg.LEDGER.read_text()
+        env_before = (self.proj / ".env").read_text()
+        Fakes.scenario({"gh": {"mode": "logged_out"}})   # `gh auth status` fails too
+        res = self.rotate()
+        self.assertEqual((res["status"], res["exit"], res["reason"], res["action"]),
+                         ("needs_human", 2, "locked_store", "refused"))
+        self.assertEqual([x["store"] for x in res["notReady"]], ["gh-secret"])
+        self.assertIn("Nothing was changed", " ".join(res["notes"]))
+        self.assertEqual(res["human"]["then"], f"keyrack rotate {self.old_id}")
+        self.assertEqual(self.calls["mint"], 0)
+        self.assertEqual(kg.LEDGER.read_text(), before)            # old key untouched, still active
+        self.assertEqual((self.proj / ".env").read_text(), env_before)
+        self.assertEqual(Fakes.store("fly")["app1|EXAMPLE_API_KEY"], KEY)
+        # the dry run says the same, and also changes nothing
+        res = self.rotate(dry_run=True)
+        self.assertEqual((res["status"], res["exit"], res["action"]), ("needs_human", 2, "dry-run"))
+        Fakes.scenario({})
+        self.assertEqual(self.rotate()["status"], "ok")
+
+    def test_locked_recovery_store_refuses(self):
+        rec = self.fl.cfg.recovery()
+        seen = []
+
+        def ready(store, opts):
+            seen.append(store)
+            return (store != rec, "locked", "unlock it")
+        rt = R.Rotator(self.fl, mint=self.mint, check=self.check, revoke=self.revoke, clock=self.clock, ready=ready,
+                       recipes={"example": {"envVar": "EXAMPLE_API_KEY"}})
+        res = rt.rotate(self.old(), repo=self.proj)
+        self.assertEqual((res["exit"], [x["store"] for x in res["notReady"]]), (2, [rec]))
+        self.assertEqual(res["human"]["action"], "unlock it")
+        self.assertEqual(sorted(set(seen)), sorted({"env", "gh-secret", "fly", rec}))
+        self.assertEqual((self.calls["mint"], self.old()["status"]), (0, "active"))
+
+    def test_probe_that_raises_is_not_ready(self):
+        def ready(store, opts):
+            raise RuntimeError("boom")
+        rt = R.Rotator(self.fl, mint=self.mint, check=self.check, revoke=self.revoke, clock=self.clock, ready=ready)
+        res = rt.rotate(self.old(), repo=self.proj)
+        self.assertEqual((res["exit"], self.calls["mint"]), (2, 0))
+
+
+class FinishHoldTest(Base):
+    """G11 / decision 3: no usage signal -> hold when places were left; otherwise wait 7 days."""
+    TO = "env"
+
+    def _unknown_fly_copy(self):
+        (self.proj / "fly.toml").write_text('app = "app9"\n')
+        (Fakes.state / "fly.json").write_text(json.dumps({"app9|EXAMPLE_API_KEY": "someone-else-value-1234567"}))
+
+    def test_unconfirmed_place_and_no_signal_holds(self):
+        self._unknown_fly_copy()
+        self.rotate(grace=datetime.timedelta(0))
+        self.clock.t = T0 + datetime.timedelta(days=30)
+        fin = self.rt().finish()
+        k = fin["keys"][0]
+        self.assertEqual((k["result"], k["reason"], fin["exit"]), ("held", "unknown_usage", 2))
+        self.assertEqual(k["left"], [{"place": "unconfirmed", "store": "fly", "name": "EXAMPLE_API_KEY"}])
+        self.assertIn("fly EXAMPLE_API_KEY (unconfirmed)", k["why"])
+        self.assertEqual(self.calls["revoke"], [])
+        self.assertEqual(self.old()["status"], "retiring")
+
+    def test_manual_copy_and_no_signal_holds(self):
+        hits = [{"path": str(self.home / ".zsh_history"), "line": 9, "var": "EXAMPLE_API_KEY", "kind": "shell-history",
+                 "key_id": self.old_id}]
+        self.rotate(scan_hits=hits, grace=datetime.timedelta(0))
+        self.assertEqual(self.old()["rotation"]["manual"], [{"kind": "shell-history", "var": "EXAMPLE_API_KEY"}])
+        self.assertNotIn(str(self.home), kg.LEDGER.read_text())
+        fin = self.rt().finish()
+        self.assertEqual((fin["keys"][0]["result"], fin["exit"]), ("held", 2))
+        self.assertIn("local copy (shell-history EXAMPLE_API_KEY)", fin["keys"][0]["why"])
+        self.assertEqual(self.calls["revoke"], [])
+
+    def test_left_places_with_a_quiet_usage_signal_revoke_and_list_stale_copies(self):
+        self._unknown_fly_copy()
+        self.rotate(grace=datetime.timedelta(0))
+        self.used_at = T0 - datetime.timedelta(days=2)   # the site shows last use, before the rotation
+        fin = self.rt().finish()
+        k = fin["keys"][0]
+        self.assertEqual((k["result"], fin["exit"]), ("revoked", 0))
+        self.assertEqual(k["stale"], [{"place": "unconfirmed", "store": "fly", "name": "EXAMPLE_API_KEY"}])
+
+    def test_no_signal_default_grace_waits_seven_days(self):
+        self.rotate(grace=None)
+        rot = self.old()["rotation"]
+        self.assertEqual((rot["graceSeconds"], rot["graceSet"]), (3 * 86400, False))
+        self.clock.t = T0 + datetime.timedelta(days=4)   # past the 3-day grace, inside the 7 days
+        fin = self.rt().finish()
+        self.assertEqual((fin["keys"][0]["result"], fin["exit"]), ("waiting", 0))
+        self.assertIn("7 days after the rotation", fin["keys"][0]["why"])
+        self.assertEqual(self.calls["revoke"], [])
+        self.clock.t = T0 + datetime.timedelta(days=7, minutes=1)
+        fin = self.rt().finish()
+        self.assertEqual(fin["keys"][0]["result"], "revoked")
+
+    def test_old_rotation_without_new_fields_still_holds_on_unconfirmed(self):
+        self._unknown_fly_copy()
+        self.rotate(grace=datetime.timedelta(0))
+
+        def strip(x):
+            r = dict(x["rotation"])
+            for k in ("manual", "unwritable", "graceSet"):
+                r.pop(k, None)
+            x["rotation"] = r
+        self.fl.ledger.update(self.old_id, strip)
+        self.clock.t = T0 + datetime.timedelta(days=30)
+        self.assertEqual(self.rt().finish()["keys"][0]["result"], "held")
+
+
 class HelpersTest(unittest.TestCase):
     def test_parse_duration(self):
         self.assertEqual(R.parse_duration("3d"), datetime.timedelta(days=3))
@@ -297,6 +410,33 @@ class CliTest(Base):
         self.assertIn("fly secrets deploy -a app1", out)
         code, out, _ = self.run_cli(finish=True)
         self.assertEqual((code, json.loads(out)["keys"][0]["result"]), (0, "revoked"))
+
+    def test_cli_finish_and_resume_resolve_one_key(self):
+        code, _, err = self.run_cli(target="svc", grace="0")
+        self.assertEqual(code, 0, err)
+        # a second retiring key whose id shares the first 4 characters
+        twin = dict(self.old(), id=self.old_id[:4] + ("f" * 8 if self.old_id[4:] != "f" * 8 else "e" * 8))
+        kg.save_ledger(kg.load_ledger() + [twin])
+        code, out, _ = self.run_cli(finish=True, target=self.old_id[:4])
+        o = json.loads(out)
+        self.assertEqual((code, o["reason"]), (2, "ambiguous"))
+        self.assertEqual(sorted(c["key_id"] for c in o["candidates"]), sorted([self.old_id, twin["id"]]))
+        self.assertEqual(self.calls["revoke"], [])
+        code, out, _ = self.run_cli(finish=True, target=self.old_id)
+        self.assertEqual([k["key_id"] for k in json.loads(out)["keys"]], [self.old_id])
+        self.assertEqual(self.calls["revoke"], [self.old_id])
+        code, out, _ = self.run_cli(finish=True, target="no-such")
+        self.assertEqual((code, json.loads(out)["keys"]), (0, []))
+        code, out, _ = self.run_cli(resume=True, target=self.old_id[:4])
+        self.assertEqual((code, json.loads(out)["action"]), (0, "nothing-to-resume"))
+
+    def test_cli_rotate_with_a_signed_out_store_exits_2(self):
+        Fakes.scenario({"fly": {"mode": "logged_out"}})
+        code, out, err = self.run_cli(target="svc", json=False)
+        self.assertEqual(code, 2)
+        self.assertIn("not ready: fly", err)
+        self.assertEqual(self.calls["mint"], 0)
+        self.assertEqual(self.old()["status"], "active")
 
     def test_cli_expiring_and_bad_input(self):
         code, out, _ = self.run_cli(expiring="14d")

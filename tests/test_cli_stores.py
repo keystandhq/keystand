@@ -220,13 +220,60 @@ class ValidityTest(Base):
         self.assertEqual(json.loads(out)["checks"][0]["validity"], "valid")
         self.assertEqual(self.seen, [True])   # the real key was read from the store and checked
         self.answer = False
-        run(kg.cmd_check, id=r["key_id"][:6], json=False)
+        # two strikes (G23): one "unauthorised" is "check failed, will retry", never invalid
+        code, out, _ = run(kg.cmd_check, id=r["key_id"][:6], json=True)
+        row = json.loads(out)["checks"][0]
+        self.assertEqual(row["validity"], "unknown")
+        self.assertIn("unauthorised once", row["why"])
+        e = kg.load_ledger()[0]
+        self.assertEqual((e["validity"], e["status"]), ("unknown", "active"))
+        first = e["checkFailedAt"]
+        run(kg.cmd_check, id="l", json=False)   # a second answer within 10 minutes: still not invalid
+        e = kg.load_ledger()[0]
+        self.assertEqual((e["validity"], e["status"], e["checkFailedAt"]), ("unknown", "active", first))
+        self.assertTrue(kg.load_ledger()[0]["checkedAt"])
+        import datetime
+        later = kg.kgstoreinfo.ts(first) + datetime.timedelta(minutes=10)
+        rows = kg.check_entries(kg.load_ledger(), only=r["key_id"], clock=lambda: later)
+        self.assertEqual(rows[0]["validity"], "invalid")
         e = kg.load_ledger()[0]
         self.assertEqual((e["validity"], e["status"]), ("invalid", "invalid"))
-        self.assertTrue(e["checkedAt"])
+        self.assertNotIn("checkFailedAt", e)
         self.answer = None
         code, out, _ = run(kg.cmd_check, id=None, json=True)
         self.assertEqual(json.loads(out)["checks"][0]["validity"], "unknown")
+        self.assertEqual(kg.load_ledger()[0]["status"], "invalid")   # unknown never changes a verdict
+        self.answer = True
+        run(kg.cmd_check, id=None, json=True)
+        self.assertEqual(kg.load_ledger()[0]["status"], "active")
+
+    def test_one_failure_then_valid_clears_the_strike(self):
+        r, _ = self.seed(to="env")
+        self.answer = False
+        run(kg.cmd_check, id=None, json=True)
+        self.assertIn("checkFailedAt", kg.load_ledger()[0])
+        self.answer = True
+        run(kg.cmd_check, id=None, json=True)
+        e = kg.load_ledger()[0]
+        self.assertEqual((e["validity"], e["status"]), ("valid", "active"))
+        self.assertNotIn("checkFailedAt", e)
+
+    def test_check_resolves_one_key_never_a_prefix_family(self):
+        r, _ = self.seed(to="env")
+        kid = r["key_id"]
+        led = kg.load_ledger()
+        twin = dict(led[0], id=kid[:4] + "ffffffff"[: len(kid) - 4], label="twin")
+        if twin["id"] == kid:
+            twin["id"] = kid[:4] + "eeeeeeee"[: len(kid) - 4]
+        kg.save_ledger(led + [twin])
+        code, out, err = run(kg.cmd_check, id=kid[:4], json=True)
+        self.assertEqual(code, 2)
+        o = json.loads(out)
+        self.assertEqual((o["status"], o["checks"]), ("needs_human", []))
+        self.assertEqual(sorted(c["key_id"] for c in o["candidates"]), sorted([kid, twin["id"]]))
+        self.assertEqual(self.seen, [])   # nothing was checked
+        code, out, _ = run(kg.cmd_check, id="nope-label", json=False)
+        self.assertEqual(code, 1)
 
     def test_list_shows_expiry_and_check(self):
         import datetime

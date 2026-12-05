@@ -89,3 +89,93 @@ class CliTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RevokeJsonTest(unittest.TestCase):
+    """G12: `keyrack revoke --json` prints a keyrack.result/1 envelope; ids resolve to exactly one key (G13)."""
+    HINT = "ex_AbCdEfGh…wxyz"
+
+    def setUp(self):
+        fresh_home()
+        kg.save_ledger([{"id": "abcd11112222", "site": "example", "status": "active", "label": "one", "hint": self.HINT,
+                         "account": "me@example.org"},
+                        {"id": "abcd33334444", "site": "example", "status": "active", "label": "two", "hint": self.HINT},
+                        {"id": "beef55556666", "site": "example", "status": "revoked", "label": "old"}])
+        self._call = kg.call
+        self.sent, self.reply = [], (200, {"ok": True, "data": {"revoked": True, "display": "ex_...wxyz"}})
+
+        def call(method, path, body=None, timeout=400, raise_down=False):
+            self.sent.append(body)
+            if self.reply == "down":
+                raise kg.HelperDown()
+            return self.reply
+        kg.call = call
+
+    def tearDown(self):
+        kg.call = self._call
+
+    def revoke(self, id_, yes=True, as_json=True):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = kg.cmd_revoke(types.SimpleNamespace(id=id_, yes=yes, json=as_json, dry_run=False))
+        return code, (json.loads(out.getvalue()) if as_json else out.getvalue()), err.getvalue()
+
+    def test_ambiguous_prefix_never_reaches_the_helper(self):
+        code, r, _ = self.revoke("abcd")
+        self.assertEqual((code, r["status"], r["reason"], r["schema"]), (2, "needs_human", "ambiguous", "keyrack.result/1"))
+        self.assertEqual(sorted(c["key_id"] for c in r["candidates"]), ["abcd11112222", "abcd33334444"])
+        self.assertEqual(self.sent, [])
+
+    def test_without_yes_asks_the_human(self):
+        code, r, _ = self.revoke("one", yes=False)
+        self.assertEqual((code, r["status"], r["reason"]), (2, "needs_human", "needs_confirmation"))
+        self.assertEqual(r["human"]["then"], "keyrack revoke abcd11112222 --yes --json")
+        self.assertEqual(self.sent, [])
+        code, _, err = self.revoke("one", yes=False, as_json=False)
+        self.assertEqual(code, 1)
+        self.assertIn("--yes", err)
+
+    def test_success_sends_the_full_id_and_reports(self):
+        self.reply = (200, {"ok": True, "data": {"revoked": True, "display": "ex_...wxyz"},
+                            "result": kg.storeflow.result("ok", action="revoked", site="example",
+                                                          entry=kg.load_ledger()[0])})
+        code, r, _ = self.revoke("abcd1111")
+        self.assertEqual((code, r["status"], r["action"], r["key_id"], r["display"]),
+                         (0, "ok", "revoked", "abcd11112222", "ex_...wxyz"))
+        self.assertEqual(self.sent[0]["id"], "abcd11112222")
+        self.assertEqual(self.sent[0]["cmd"], "revoke")
+
+    def test_already_revoked_is_ok(self):
+        code, r, _ = self.revoke("beef")
+        self.assertEqual((code, r["status"], r["already"]), (0, "ok", True))
+        self.assertEqual(self.sent, [])
+
+    def test_failures_are_envelopes(self):
+        self.reply = (200, {"ok": True, "data": {"revoked": False, "display": "ex_...wxyz"}})
+        code, r, _ = self.revoke("one")
+        self.assertEqual((code, r["status"], r["reason"]), (1, "error", "not_confirmed"))
+        self.reply = (502, {"error": "A confirm dialog appeared", "hints": ["Report it: keyrack recipe report"]})
+        code, r, _ = self.revoke("one")
+        self.assertEqual((code, r["reason"], r["error"]), (1, "site_failed", "A confirm dialog appeared"))
+        self.assertIn("nothing was deleted locally", r["notes"])
+        self.reply = (409, {"error": "2 keys start with abcd", "candidates": [{"key_id": "abcd11112222"}]})
+        code, r, _ = self.revoke("one")
+        self.assertEqual((code, r["reason"]), (2, "ambiguous"))
+        self.reply = "down"
+        code, r, _ = self.revoke("one")
+        self.assertEqual((code, r["reason"]), (1, "helper_down"))
+        code, r, _ = self.revoke("nope")
+        self.assertEqual((code, r["reason"]), (1, "not_found"))
+
+    def test_argv_accepts_json(self):
+        import sys as _sys
+        old = _sys.argv
+        _sys.argv = ["keyrack", "revoke", "abcd", "--yes", "--json"]
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as x:
+                kg.main()
+        finally:
+            _sys.argv = old
+        self.assertEqual(x.exception.code, 2)
+        self.assertEqual(json.loads(out.getvalue())["reason"], "ambiguous")

@@ -603,7 +603,7 @@ class Flow:
         proj = proj or Project()
         done, left, attention = [], [], []
         for e in self.ledger.load():
-            if only and not e.get("id", "").startswith(only):
+            if only and e.get("id") != only:   # only: an exact id (the CLI resolves prefixes and labels)
                 continue
             if e.get("status") == "pending":
                 attention.append(f"{e['site']}: a mint was interrupted ({e.get('createdAt')}); check the site's keys "

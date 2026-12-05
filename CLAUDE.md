@@ -106,14 +106,15 @@ keyrack where <id|label> [--json] [--no-scan] [--no-git] [--repo [path]] [--in P
 keyrack where --repo [path] [--json]  # every key name the repo needs/has -> store -> ledger key + certainty
 keyrack where --backfill              # fingerprints for older ledger rows (values read in memory)
 keyrack rotate <id|label> [--dry-run] [--grace 3d] [--include-unconfirmed] [--redeploy] [--repo P] [--json]
-keyrack rotate --expiring 14d | --finish | --resume [id]   # keyrack.rotate/1; exit 0/2/3/1
+keyrack rotate --expiring 14d | --finish | --resume [id]   # keyrack.rotate/1; exit 0/2/3/1 (id: unique id/prefix/label)
 keyrack list [--check] [--json] [--perm p] [--scope k=v] [--label glob] | import [--label] [--perm] [--scope]
                                      # ledger (destinations, pending, expiry, last check, perms); import = recovery store + ledger
 keyrack check [<id>] [--json]         # validity via the recipe's check endpoint -> ledger validity/checkedAt
+                                     # (invalid only after two "unauthorised" answers 10+ min apart: checkFailedAt)
 keyrack get|revoke … --dry-run        # keyrack.dryrun/1: recipe, profile routing, stores, ledger; no job, nothing done
 keyrack skill-md                      # print skills/keyrack/SKILL.md
 keyrack match <id>                    # find this key's row on the site (mask fit / site key ID / rowText)
-keyrack revoke <id> --yes             # row-scoped revoke on the site; only at certain/strong confidence
+keyrack revoke <id> --yes [--json]    # row-scoped revoke on the site; only at certain/strong confidence; keyrack.result/1
 # recipes (lint/list/show/rm/submit/bundle/pull don't need the helper):
 keyrack recipe lint [files] [--user]  # the rules every shared recipe passes (exit 1 on errors)
 keyrack recipe list [--json]          # every usable recipe: source, feed version, level, what it shadows
@@ -328,9 +329,12 @@ Built 2026-12-05 from `docs/stores-plan.md`. Recipes say where a key comes **fro
   `_reuse` only takes `active`). Mint: browser recipe via the helper (`get --new --to <recovery> --label`), or
   `kgcf.run_get` for API-minted Cloudflare tokens (same perms, account/zone/bucket/ip). Check: recipe `check` /
   Cloudflare verify; `False` → revoke the new key (else `orphan`, label `orphan-<id>`), old back to `active`.
+  Preflight: every write target's store and the recovery store must be ready (`status()`) before the old row is
+  touched; otherwise exit 2 `locked_store`, nothing changed.
   Writes go through `Flow._deliver` (pending → `keyrack sync`), per-target state for `--resume`. `--finish`:
   only `retiring` rows past `graceUntil`, skipped while `last_used` (Cloudflare `last_used_on`; `NEVER` = checked,
-  never used) is after the rotation. Revoke: Cloudflare API, or the helper (which now accepts `retiring`/`orphan`;
+  never used) is after the rotation. No usage signal: `held` (exit 2) if unconfirmed/by-hand/unwritable places were
+  left, else wait 7 days after the writes unless the user set `--grace`. Revoke: Cloudflare API, or the helper (which now accepts `retiring`/`orphan`;
   an older running helper gets a one-call status flip). The old key's places that the new key took are kept by
   `_superseded`. Never rotates `keyrack-token-creator` or derived (S3) rows.
 

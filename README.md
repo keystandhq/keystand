@@ -375,6 +375,11 @@ keyrack rotate --resume [id]               # continue an interrupted rotation
 6. **Retire, don't revoke.** The old key is marked `retiring` for `--grace` (default 3 days). `rotate --finish`
    revokes it only after the grace period, and, where the site reports last use (Cloudflare `last_used_on`), only
    if it hasn't been used since the rotation. If it has, it stays and you're told to look with `keyrack where`.
+   Where the site doesn't report use, it waits 7 days after the rotation (unless you set `--grace`), and it never
+   revokes while places were left unconfirmed or for you to update by hand: it holds and tells you which.
+
+Before anything is made, every store the rotation will write (and the Keychain) must be unlocked and signed in;
+otherwise it stops with exit 2 and changes nothing.
 
 If anything fails before the writes, nothing changes (the old key stays active; a new key that failed its check is
 revoked, or kept as `orphan` and never reused). If a write fails, the result is `partial` (exit 3), the ledger

@@ -29,6 +29,7 @@ from .registry import STORES
 
 SCHEMA = "keyrack.rotate/1"
 DEFAULT_GRACE = datetime.timedelta(days=3)
+NO_SIGNAL_WAIT = datetime.timedelta(days=7)   # sites that don't show last use (docs/key-lifecycle-ux.md §8.3)
 EXIT = {"ok": 0, "needs_human": 2, "partial": 3, "error": 1}
 NEVER = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)   # last_used: "the site says never used"
 
@@ -56,12 +57,15 @@ def _iso(dt):
 class Rotator:
     """mint(old_entry, label) -> keyrack.result/1 (a new key in the recovery store + ledger).
     check(entry) -> True | False | None.  revoke(entry) -> keyrack.result/1.
-    last_used(entry) -> datetime | None (None = the site doesn't say)."""
+    last_used(entry) -> datetime | None (None = the site doesn't say).
+    ready(store, opts) -> (ready: bool, detail, fix): is the store usable right now (unlocked, signed in)?
+    Default: the store's own status() probe."""
 
-    def __init__(self, fl, *, mint, check, revoke, last_used=None, recipes=None, clock=None):
+    def __init__(self, fl, *, mint, check, revoke, last_used=None, recipes=None, clock=None, ready=None):
         self.fl = fl
         self.mint, self.check, self.revoke = mint, check, revoke
         self.last_used = last_used or (lambda e: None)
+        self.ready = ready or self._store_ready
         self.recipes = recipes or {}
         self.clock = clock or (lambda: datetime.datetime.now(datetime.timezone.utc))
 
@@ -72,6 +76,33 @@ class Rotator:
     def _update(self, eid, fn):
         return self.fl.ledger.update(eid, fn)
 
+    def _store_ready(self, store, opts):
+        try:
+            st = self.fl.open_store(store, opts=opts).status()
+        except Exception as x:   # noqa: BLE001  (a probe that can't run is "not ready", never "ready")
+            return False, f"couldn't check it ({type(x).__name__})", None
+        return bool(st.ready), st.detail, st.fix
+
+    def preflight(self, writes):
+        """Every store the rotation will write (and the recovery store the new key lands in) must be
+        ready now, before anything is minted. Returns the places that aren't: [{store, name, detail, fix}]."""
+        probes, out = {}, []
+        rec = self.fl.cfg.recovery()
+        todo = [(t["store"], dict(t.get("opts") or {}), t.get("name")) for t in writes]
+        if rec and rec in STORES:
+            todo.append((rec, {}, None))
+        for store, opts, name in todo:
+            k = (store, tuple(sorted(opts.items())))
+            if k not in probes:
+                try:
+                    probes[k] = self.ready(store, opts)
+                except Exception as x:   # noqa: BLE001
+                    probes[k] = (False, f"couldn't check it ({type(x).__name__})", None)
+            ok, detail, fix = probes[k]
+            if not ok and not any(o["store"] == store and o.get("name") == name for o in out):
+                out.append({"store": store, "name": name, "detail": detail, "fix": fix})
+        return out
+
     def _set_rot(self, eid, **fields):
         def f(x):
             r = dict(x.get("rotation") or {})
@@ -80,8 +111,8 @@ class Rotator:
         return self._update(eid, f)
 
     def _result(self, status, *, old=None, new=None, plan=None, done=(), failed=(), after=(), notes=(), human=None,
-                error=None, action="rotated"):
-        return {"schema": SCHEMA, "status": status, "exit": EXIT[status], "action": action,
+                error=None, action="rotated", **extra):
+        return {"schema": SCHEMA, "status": status, "exit": EXIT[status], "action": action, **extra,
                 "key_id": (old or {}).get("id"), "label": (old or {}).get("label"), "site": (old or {}).get("site"),
                 "new_key_id": (new or {}).get("id"), "new_hint": (new or {}).get("hint"),
                 "plan": plan, "written": list(done), "failed": list(failed), "after": list(after),
@@ -189,14 +220,31 @@ class Rotator:
         return {"targets": targets, "unconfirmed": unconfirmed, "unwritable": unwritable, "manual": manual}
 
     # ---------- the rotation ----------
-    def rotate(self, old, *, grace=DEFAULT_GRACE, include_unconfirmed=False, dry_run=False, repo=None,
+    def rotate(self, old, *, grace=None, include_unconfirmed=False, dry_run=False, repo=None,
                scan_hits=(), redeploy=False):
+        """grace None = the default (3 days; 7 after the rotation for sites that don't show last use).
+        A grace the caller gives is used as given."""
         why = self.refuse(old)
         if why:
             return self._result("error", old=old, error=why)
+        grace_set = grace is not None
+        grace = DEFAULT_GRACE if grace is None else grace
         plan = self.plan(old, repo, scan_hits)
         writes = plan["targets"] + (plan["unconfirmed"] if include_unconfirmed else [])
         public_plan = self._public_plan(plan, include_unconfirmed)
+        # Preflight (G9): a locked or signed-out store found now costs nothing; found after the mint it
+        # leaves a half-done rotation. Nothing has been changed yet.
+        not_ready = self.preflight(writes)
+        if not_ready:
+            first = not_ready[0]
+            names = ", ".join(f"{x['store']}" + (f" ({x['detail']})" if x.get("detail") else "") for x in not_ready)
+            hum = _flow.human(f"{first.get('fix') or 'unlock or sign in to ' + first['store']}"
+                              + (f" (and {len(not_ready) - 1} more: see notReady)" if len(not_ready) > 1 else ""),
+                              f"keyrack rotate {old['id']}")
+            notes = self._plan_notes(plan, include_unconfirmed) + [
+                f"not ready: {names}. Nothing was changed" + ("" if dry_run else "; no key was made")]
+            return self._result("needs_human", old=old, plan=public_plan, action="dry-run" if dry_run else "refused",
+                                reason="locked_store", notReady=not_ready, human=hum, notes=notes)
         if dry_run:
             return self._result("ok", old=old, plan=public_plan, action="dry-run", notes=self._plan_notes(plan, include_unconfirmed))
         rid = uuid.uuid4().hex[:8]
@@ -204,9 +252,15 @@ class Rotator:
         stored_targets = [{k: v for k, v in t.items() if k != "where"} for t in writes]
         unconf = [{"store": t["store"], "name": t["name"], "certainty": t["certainty"]} for t in plan["unconfirmed"]
                   if not include_unconfirmed]
+        # what was left holding the old key, for --finish (no paths: kind and variable name only)
+        manual = [{"kind": m.get("kind"), **({"var": m["var"]} if m.get("var") and valid("var", m["var"]) else {})}
+                  for m in plan["manual"]]
+        unwritable = [{"store": t["store"], "name": t["name"], "why": t.get("why")} for t in plan["unwritable"]
+                      if t.get("certainty") != "gone"]
         self._update(old["id"], lambda x: (x.__setitem__("status", "retiring"), x.__setitem__("rotation", {
             "id": rid, "state": "minting", "startedAt": started, "targets": stored_targets, "unconfirmed": unconf,
-            "graceSeconds": int(grace.total_seconds())})))
+            "manual": manual, "unwritable": unwritable,
+            "graceSeconds": int(grace.total_seconds()), "graceSet": grace_set})))
         label = old.get("label")
         try:
             res = self.mint(old, label)
@@ -416,7 +470,7 @@ class Rotator:
         rows, worst = [], "ok"
         order = {"ok": 0, "needs_human": 1, "partial": 2, "error": 3}
         for e in self.fl.ledger.load():
-            if e.get("status") != "retiring" or (only and not str(e.get("id", "")).startswith(only)):
+            if e.get("status") != "retiring" or (only and e.get("id") != only):   # only: an exact id
                 continue
             rot = e.get("rotation") or {}
             row = {"key_id": e["id"], "site": e.get("site"), "label": e.get("label"), "new_key_id": rot.get("newId")}
@@ -435,6 +489,24 @@ class Rotator:
             except Exception:   # noqa: BLE001
                 lu = None
             started = _h.ts(rot.get("writtenAt") or rot.get("startedAt"))
+            left = self._left(rot)
+            if lu is None and left:
+                # No usage signal and places were left with the old key: Keyrack can't tell whether they still
+                # use it, so it never revokes on its own (G11, decision 3).
+                row.update(result="held", reason="unknown_usage", left=left,
+                           why=f"{e.get('site')} doesn't show when a key was last used, and "
+                               f"{self._describe_left(left)} may still hold the old key. Update or remove them "
+                               f"(keyrack where {e['id']}); then revoke it yourself if you're sure: "
+                               f"keyrack revoke {e['id']} --yes")
+                worst = max(worst, "needs_human", key=order.get)
+                rows.append(row)
+                continue
+            if lu is None and not rot.get("graceSet") and started and self.clock() < started + NO_SIGNAL_WAIT:
+                row.update(result="waiting", why=f"{e.get('site')} doesn't show when a key was last used: the old "
+                                                 f"key is revoked {NO_SIGNAL_WAIT.days} days after the rotation, from "
+                                                 f"{_iso(started + NO_SIGNAL_WAIT)}")
+                rows.append(row)
+                continue
             if lu is not None and started and lu > started:
                 row.update(result="still-used", lastUsed=_iso(lu),
                            why=f"the site says the old key was used at {_iso(lu)}, after the rotation; something still "
@@ -448,6 +520,8 @@ class Rotator:
                 r = {"status": "error", "error": str(x)}
             if (r or {}).get("status") in ("ok", "partial"):
                 self._set_rot(e["id"], state="finished", finishedAt=now())
+                if left:
+                    row["stale"] = left   # the site says nothing used the old key since: these copies are dead
                 row.update(result="revoked", lastUsed=_iso(lu) if lu and lu != NEVER else None,
                            usage=("checked: never used" if lu == NEVER else "checked: not used since the rotation")
                            if lu is not None else "unknown (grace period only)")
@@ -460,6 +534,26 @@ class Rotator:
                 worst = max(worst, "needs_human" if (r or {}).get("status") == "needs_human" else "error", key=order.get)
             rows.append(row)
         return {"schema": SCHEMA, "action": "finish", "status": worst, "exit": EXIT[worst], "keys": rows}
+
+    @staticmethod
+    def _left(rot):
+        """Places the rotation didn't replace: unconfirmed, by hand (local copies), or unwritable."""
+        out = [{"place": "unconfirmed", "store": u.get("store"), "name": u.get("name")} for u in rot.get("unconfirmed") or []]
+        out += [{"place": "by-hand", "kind": m.get("kind"), **({"name": m["var"]} if m.get("var") else {})}
+                for m in rot.get("manual") or []]
+        out += [{"place": "unwritable", "store": u.get("store"), "name": u.get("name")} for u in rot.get("unwritable") or []]
+        return out
+
+    @staticmethod
+    def _describe_left(left):
+        parts = []
+        for x in left[:4]:
+            if x["place"] == "by-hand":
+                parts.append(f"a local copy ({x.get('kind') or 'file'}" + (f" {x['name']}" if x.get("name") else "") + ")")
+            else:
+                parts.append(f"{x.get('store')} {x.get('name') or ''}".strip() + f" ({x['place']})")
+        more = f" and {len(left) - 4} more" if len(left) > 4 else ""
+        return ", ".join(parts) + more
 
 
 def expiring(entries, within: datetime.timedelta, today=None):

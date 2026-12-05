@@ -36,7 +36,7 @@ keyrack where --repo [path] [--json]   # every key name a repo needs/has -> stor
 keyrack rotate <id|label> --dry-run    # plan a rotation (show the user before rotating)
 keyrack rotate <id|label> [--json]     # new key everywhere the old one was; old one retires (ask first)
 keyrack rotate --finish [--json]       # revoke retired keys whose grace passed and that aren't used any more
-keyrack revoke <id> --yes [--dry-run]  # revoke on the website, then delete every stored copy (ask first)
+keyrack revoke <id> --yes [--dry-run] [--json]  # revoke on the website, then delete every stored copy (ask first)
 keyrack recipe list                    # sites Keyrack knows
 keyrack doctor                         # helper, extension, stores
 ```
@@ -129,9 +129,12 @@ Keyrack knows which Chrome profile is signed in to which site, and as which site
   `after[]` (what makes each place pick up the new value: `restart`, or `redeploy` with the exact `command`;
   relay those, don't run deploys yourself unless asked), `plan.unconfirmed[]` (left alone; only the user decides
   on `--include-unconfirmed`), `plan.manual[]` (copies to update by hand).
-- Exit 0 ok; 2 needs a human (unconfirmed places, local copies, or at `--finish` the old key is still in use:
-  relay it and point at `keyrack where <id>`); 3 partial (`keyrack rotate --resume`); 1 error (nothing changed).
-- The old key keeps working for the grace period (default 3 days). `keyrack rotate --finish` revokes it later.
+- Exit 0 ok; 2 needs a human (a store is locked or signed out, so nothing was made: relay `human.action`, then
+  re-run; unconfirmed places, local copies, or at `--finish` the old key is still in use or `held` because the site
+  doesn't show usage and places were left: relay it and point at `keyrack where <id>`); 3 partial
+  (`keyrack rotate --resume`); 1 error (nothing changed).
+- The old key keeps working for the grace period (default 3 days; 7 days for sites that don't show last use).
+  `keyrack rotate --finish` revokes it later. Don't pass `--grace` unless the user asked.
   Never rotate `keyrack-token-creator`.
 
 ## Typical flow
