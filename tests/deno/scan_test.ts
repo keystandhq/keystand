@@ -58,7 +58,7 @@ Deno.test("scan: finds, confirms by fingerprint and reports only locations", asy
 });
 
 Deno.test("scan: an unreadable file is reported, not silent", async () => {
-  if (Deno.uid() === 0) return; // root reads everything
+  if (Deno.env.get("USER") === "root") return; // root reads everything (no --allow-sys=uid in the test task)
   const { fakehome, repo, salt, e } = await fixture();
   const f = `${repo}/.env.local`;
   await Deno.writeTextFile(f, `EXAMPLE_API_KEY=${KEY}\n`);
