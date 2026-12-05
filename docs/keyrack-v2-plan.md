@@ -569,6 +569,53 @@ masks and refuses after mint; `fill` with an email/URL/key-like value is refused
 end to end by a scripted "agent" over MCP produces a recipe that lints and replays; heal rewrites a step after
 a selector change; MCP conformance tests (initialize, list, call, errors) pass.
 
+**Status (2026-12-05): done.** What shipped and where it differs from the text above:
+- `keyrack-next learn start <site> [--start-url U]` / `learn mint <ref> [--prefix P]` / `learn finish [--env-var V]` /
+  `learn test <site> [--done]` / `learn undo|show` (`src/learn/learn.ts` pure, `src/helper/phase3.ts` routes). A
+  learning session is a drive session with a recorder: every successful `open`/`click`/`fill` (by a ref from the
+  session's LAST snapshot) becomes one v2 step with that element's selectors as the snapshot computed them (aria
+  role+name, text, CSS; per-account/key-like alternatives dropped); fills are recorded as `{label}`/`{date}`/`{date+N}`
+  when they are one, else a fill-rule-checked literal (`change`); a `<select>` becomes `keyrack.select`. The brief gives
+  the priors (keys page opened at start, key prefix for `readKey`, check endpoint, env var). `finish` builds the
+  recipe (the agent never writes it), lints v2 with the registry, saves it to `~/.keyrack/recipes/<site>.json` (user
+  tier; tool output names it `~/.keyrack/…`, never an absolute path) and reports the live test as the next step.
+- **The mint key and the live test.** keyrack-next has no stores until Phase 4, so `learn mint` (popup approval
+  first) keeps the new key **in the extension's memory only** (30 minutes, never stored, never sent to a helper; the
+  agent gets `keyFound`, length, masked new rows). `learn test <site>` = replay to the mint (located, not clicked) +
+  check the held key against the recipe's check endpoint (in the extension) + revoke: the human deletes the row
+  (`--done` drops the held key); keyrack-next can't revoke on a site until Phase 4.
+- Heal: `keyrack-next heal <site> [--scope k=v]` (MCP `keyrack_heal {site}`) replays up to the mint with `heal: true`;
+  the extension's `canaryV2` stops BEFORE a step whose alternatives all fail (only steps up to and including the mint:
+  `KR6.healable`; nothing after a mint ever heals, so nothing is clicked twice) and returns `{status: "heal", step,
+  action, mint, snapshot}`; the helper answers the agent with the failed selectors, the masked snapshot text and the
+  refs' role+name. `heal apply <ref>` (MCP `keyrack_heal {site, ref}` or `keyrack_click {ref, heal: true}`) writes the
+  user's copy only (new alternatives first, old kept, `learnedBy: agent`, `verified.level: canary`), after lint;
+  dev/feed recipes are never modified (the user copy shadows them; `keyrack recipe rm` goes back).
+- `keyrack-next mcp` (`src/mcp/`): hand-written stdio JSON-RPC, spec 2025-11-25 (also answers 2025-06-18,
+  2025-03-26, 2024-11-05). Tools: `keyrack_snapshot, _click, _fill, _learn_start, _learn_mint, _learn_finish, _heal,
+  _get, _where, _list, _check, _info, _revoke, _link, _rotate`. Schema errors are tool errors (`isError`), unknown
+  tools `-32602`. Every result goes through `noKeys` (key-like strings masked). `keyrack_get` is **always a dry run**
+  (the TS helper can't mint until Phase 4); `keyrack_where` reads ledger pointers only; `keyrack_link`/`_rotate`
+  answer `phase_4`. Add it to Claude Code: `claude mcp add keyrack -- keyrack-next mcp` (from source:
+  `claude mcp add keyrack -- deno run -A <repo>/src/cli/main.ts mcp`).
+- Popup approvals (lifecycle decision 2): the helper parks an `approve` job; the extension shows an Approve/Deny card
+  in the popup (badge `OK?`), only a click there answers (`approval-answer` from a tab or another extension is
+  refused); no answer in 120 s = denied. Used by `learn mint`, `webmcp mint` and `keyrack_revoke`
+  (`{key, confirm: "revoke <key>"}`): after the approval the revoke is handed to the Python build
+  (`reason: not_ported`, `human: keyrack revoke <id> --yes`) until Phase 4 ports the stores.
+- WebMCP (`KEYRACK_WEBMCP=1` on the helper; `src/extension/webmcp.ts`): the Chrome docs name the API
+  `document.modelContext` (`getTools()`, `executeTool(tool, args)`; `navigator.modelContext` is checked as a
+  fallback) plus declarative `<form toolname tooldescription>`. Snapshots then carry `webmcp: {tools, createKey}`;
+  `webmcp mint <tool>` (session + approval) calls only a create-key tool and keeps the key in the extension like
+  `readKey`. Declarative tools are reported, never submitted.
+- Injection seams (`src/learn/hooks.ts`): `pageText`/`pageData` (every page-derived string to the agent),
+  `checkStep` (one pre-record check per learned/healed step), `scoreRecipe`, `readKeyGuard`; defaults are no-ops.
+- Also ported from Python today: `{scope:NAME}` (`src/core/scope.ts`, rendered in the canary/heal job path, lint v2
+  accepts it only in click/mint aria/text alternatives), G13 key references in `check` and `keyrack_revoke`, the
+  `keyrack.result/1` envelope (`src/core/result.ts`); D17 removed (two strikes are identical, differential test).
+- Tests: `tests/deno/phase3_e2e_test.ts` (MCP process -> helper -> the real `background.js` under Node on
+  `tests/mockdash.js` via `tests/fake_extension.js`), `learn_test.ts`, `mcp_test.ts`, `tests/phase3.test.js`.
+
 ### Phase 4: stores, ledger writes, rotate, where: parity and switch
 Port `kgstores/` (runner, every store, flow, sync, where, scan, fingerprint, rotate, cloudflare), `init/up`,
 `doctor`, `profiles`, `perms`, `label`, `import`. Port the Python tests' intent to `deno test` (one TS test

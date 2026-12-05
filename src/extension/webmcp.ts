@@ -1,0 +1,95 @@
+// WebMCP (docs/keyrack-v2-plan.md §4, Phase 3; off unless the helper runs with KEYRACK_WEBMCP=1). A page can declare
+// its own agent tools; a site that offers a "create API key" tool lets Keyrack make the key without replaying clicks.
+// API names follow developer.chrome.com/docs/ai/webmcp (read 2026-12-05; Chrome 149 origin trial, flag
+// chrome://flags/#enable-webmcp-testing):
+//   imperative   document.modelContext.registerTool({name, description, inputSchema, execute}); a page's tools are
+//                listed with document.modelContext.getTools() and run with executeTool(tool, args). The plan's
+//                navigator.modelContext (from the explainer) is checked as a fallback.
+//   declarative  <form toolname="..." tooldescription="..."> with toolparamdescription on its fields.
+// Detection reports the tools (names and descriptions are page text: clipped, key-masked); a tool whose name or
+// description matches CREATE_KEY_RE is offered as a "create key" tool. Calling one happens only behind the flag, in
+// a session, after a popup approval: its output is read like readKey (the extension keeps the key; the agent and the
+// helper's responses only ever see a masked shape). Declarative tools are reported but never submitted by Keyrack.
+//
+// webmcpScan and webmcpCall are IN-PAGE (MAIN world, the page's own API) and self-contained.
+// deno-lint-ignore-file no-explicit-any
+
+export const CREATE_KEY_SOURCE = "(create|new|generate|mint|issue).*(api[ _-]?key|token|secret)";
+export const CREATE_KEY_RE = new RegExp(CREATE_KEY_SOURCE, "i");
+
+/** MAIN world. {available, tools: [{name, description, source, createKey}]} (descriptions clipped and masked). */
+export async function webmcpScan(): Promise<any> {
+  const g: any = globalThis as any;
+  const doc: any = g.document;
+  const KEY =
+    /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
+  const CREATE = /(create|new|generate|mint|issue).*(api[ _-]?key|token|secret)/i;
+  const clean = (s: any, n: number) => {
+    const t = String(s == null ? "" : s).replace(/\s+/g, " ").trim().replace(
+      KEY,
+      (k) => `[KEY-LIKE ${k.length} chars]`,
+    );
+    return t.length > n ? t.slice(0, n - 1) + "…" : t;
+  };
+  const out: any[] = [];
+  const mc = (doc && doc.modelContext) || (g.navigator && g.navigator.modelContext) || null;
+  let imperative = false;
+  if (mc && typeof mc.getTools === "function") {
+    imperative = true;
+    try {
+      const tools = await Promise.race([mc.getTools(), new Promise((r) => setTimeout(() => r([]), 2000))]);
+      for (const t of Array.isArray(tools) ? tools.slice(0, 50) : []) {
+        const name = clean(t && t.name, 128), description = clean(t && t.description, 300);
+        out.push({ name, description, source: "imperative", createKey: CREATE.test(name + " " + description) });
+      }
+    } catch (_) { /* the page's API refused: report what we have */ }
+  }
+  for (const f of doc ? [...doc.querySelectorAll("form[toolname]")].slice(0, 50) : []) {
+    const name = clean(f.getAttribute("toolname"), 128), description = clean(f.getAttribute("tooldescription"), 300);
+    out.push({ name, description, source: "declarative", createKey: CREATE.test(name + " " + description) });
+  }
+  return { available: !!mc, imperative, tools: out, createKey: out.filter((t) => t.createKey).map((t) => t.name) };
+}
+
+/**
+ * MAIN world. Run the page's imperative tool `a.tool` with {name: a.label} and return ONLY the key-like string its
+ * output holds (the background keeps it; it never goes to the helper or the agent). a = {tool, label, prefix?}.
+ */
+export async function webmcpCall(a: any): Promise<any> {
+  const g: any = globalThis as any;
+  const mc = (g.document && g.document.modelContext) || (g.navigator && g.navigator.modelContext) || null;
+  if (!mc || typeof mc.getTools !== "function" || typeof mc.executeTool !== "function") {
+    return { ok: false, why: "this page has no WebMCP tools" };
+  }
+  const CREATE = /(create|new|generate|mint|issue).*(api[ _-]?key|token|secret)/i;
+  const tools = await mc.getTools();
+  const tool = (Array.isArray(tools) ? tools : []).find((t: any) => t && t.name === a.tool);
+  if (!tool) return { ok: false, why: "no such tool on this page" };
+  if (!CREATE.test(String(tool.name) + " " + String(tool.description || ""))) {
+    return { ok: false, why: "Keyrack only calls a site's create-key tool" };
+  }
+  let res: any;
+  try {
+    res = await mc.executeTool(tool, { name: String(a.label || "keyrack") });
+  } catch (e: any) {
+    return { ok: false, why: "the tool failed: " + String((e && e.name) || "error") };
+  }
+  const texts: string[] = [];
+  const walk = (x: any, d: number) => {
+    if (d > 6 || x == null) return;
+    if (typeof x === "string") texts.push(x);
+    else if (Array.isArray(x)) x.forEach((y) => walk(y, d + 1));
+    else if (typeof x === "object") Object.values(x).forEach((y) => walk(y, d + 1));
+  };
+  walk(res, 0);
+  const KEY =
+    /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
+  let best = "";
+  for (const t of texts) {
+    for (const m of t.match(KEY) || []) {
+      if (a.prefix && !m.startsWith(a.prefix)) continue;
+      if (m.length > best.length) best = m;
+    }
+  }
+  return best ? { ok: true, key: best } : { ok: false, why: "the tool's answer held no key" };
+}

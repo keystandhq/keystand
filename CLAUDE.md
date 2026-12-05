@@ -489,6 +489,12 @@ Plan: `docs/keyrack-v2-plan.md` (phases, permissions, recipe v2, MCP, trust pipe
   `src/core/rows.ts` = the Python row-identity rules (site_id noise filter, two-proof "gone", mask+label strong;
   differential `tests/deno/rows_test.ts`). `keyrack-next check` uses two strikes before `invalid` (lifecycle
   decisions, `docs/key-lifecycle-ux.md` §8, recorded in the plan's Phase 4).
+- Phase 3 (done 2026-12-05): `learn start|mint|finish|test|undo|show` (recorded v2 steps from snapshot refs, brief
+  priors, finish builds + lints + saves to `~/.keyrack/recipes`; the learn-mint key stays in the extension's memory for
+  the live test), `heal <site>` / `heal apply <ref>` (stop before a step whose selectors all fail, never past a mint;
+  user copy only), `keyrack-next mcp` (hand-written stdio MCP, `src/mcp/`; `claude mcp add keyrack -- keyrack-next
+  mcp`; `keyrack_get` is a dry run until Phase 4), popup Approve/Deny cards for mints and revoke, WebMCP behind
+  `KEYRACK_WEBMCP=1` (`document.modelContext`), injection seams in `src/learn/hooks.ts`. Plan §9 Phase 3 status.
 - After changing `src/extension/*.ts` run `deno task build`; after `THIRD_PARTY_NOTICES` or `src/permissions.ts`,
   `deno task compile`. After changing a v1 recipe, `deno run -A src/cli/main.ts recipe convert`.
 

@@ -217,6 +217,14 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       await set("rec", rec);
       return reply({});
     }
+    if (msg.type === "approvals") return reply({ items: [...approvals.values()].map((x) => x.card) });
+    if (msg.type === "approval-answer") {
+      // only the popup (an extension page, no tab) can answer: content scripts and web pages can't approve
+      if (sender.tab || (sender.id && sender.id !== chrome.runtime.id)) return reply({ ok: false });
+      const x = approvals.get(String(msg.id));
+      if (x) x.finish(msg.approved === true, msg.approved === true ? "approved" : "denied");
+      return reply({ ok: !!x });
+    }
     if (msg.type === "start-recording") return reply(await startRecording(msg.tab));
     if (msg.type === "stop-recording") return reply(await stopRecording(msg));
     if (msg.type === "status") {
@@ -620,7 +628,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
 }
 
 // Canary for v2 (keyrack-next recipe test): replay up to, not including, the mint click (located, not clicked).
-async function canaryV2(tabId, recipe) {
+async function canaryV2(tabId, recipe, o = {}) {
   const report = { site: recipe.site, format: "v2", steps: [], status: "ok" };
   const domains = recipeDomains(recipe);
   if (!onDomain(recipe.startUrl, domains)) return { ...report, status: "broken", reason: "off-domain start page" };
@@ -653,6 +661,13 @@ async function canaryV2(tabId, recipe) {
     report.steps.push({ i, type: op.type, target: op.label, ok: !!r, ...(r && r.alt != null ? { alt: r.alt } : {}), ...(dry ? { mints: true, clicked: false } : {}) });
     if (!r) {
       if (await isLoginPage(tabId, recipe)) { report.status = "needs-login"; break; }
+      if (o.heal && KR6.healable(i, mintAt, op)) {
+        // Phase 3 heal: every selector of step i failed. Stop BEFORE it (nothing clicked; never past the mint) and
+        // hand back a fresh masked snapshot; the agent picks the element by ref (keyrack-next heal apply <ref>).
+        report.steps.pop();
+        const [snap] = await chrome.scripting.executeScript({ target: { tabId }, world: "ISOLATED", func: snapshotPage, args: [{ showValues: [] }] });
+        return { ...report, status: "heal", step: i, action: op.type, mint: i === mintAt, snapshot: (snap && snap.result) || null };
+      }
       report.status = "broken"; report.failedAt = i; break;
     }
     if (!dry) { await sleep(700); await waitLoaded(tabId); }
@@ -1143,7 +1158,8 @@ async function handleNextJob(job) {
       const show = Array.isArray(a.showValues) ? a.showValues.map(String).filter((v) => !KR6.fillProblem(v)).slice(0, 16) : [];
       const [res] = await chrome.scripting.executeScript({ target: { tabId: t.id }, world: "ISOLATED", func: snapshotPage, args: [{ showValues: show }] });
       if (res && res.error) throw new Error(String(res.error.message || res.error));
-      return { data: { status: "ok", ...(res && res.result) } };
+      const webmcp = a.webmcp === true ? await inPage(t.id, KR6.webmcpScan).catch(() => null) : null;
+      return { data: { status: "ok", ...(res && res.result), ...(webmcp ? { webmcp } : {}) } };
     }
     case "look": {
       const { t, st } = await sessionTab(a);
@@ -1172,7 +1188,7 @@ async function handleNextJob(job) {
       await sleep(800);
       const loaded = await waitLoaded(t.id);
       const st2 = await sessionState(loaded, a.session);
-      return { data: st2 === "ok" ? { status: "ok", url: loaded.url, title: loaded.title, ...(value != null ? { typed: value } : {}) } : st2 === "login" ? LOGIN_WAIT : { status: "off" } };
+      return { data: st2 === "ok" ? { status: "ok", url: loaded.url, title: loaded.title, ...(value != null ? { typed: value, field: tg.type === "select" ? "select" : "text" } : {}) } : st2 === "login" ? LOGIN_WAIT : { status: "off" } };
     }
     case "rows": {
       const { t, st } = await sessionTab(a);
@@ -1182,7 +1198,7 @@ async function handleNextJob(job) {
     case "canary": {
       const recipe = a.recipe;
       const t = await nextTab();
-      if (KR6.isV2Recipe(recipe)) return { data: await canaryV2(t.id, recipe) };
+      if (KR6.isV2Recipe(recipe)) return { data: await canaryV2(t.id, recipe, { heal: a.heal === true }) };
       return handleJob({ ...job, cmd: "canary" }, { tab: t });
     }
     case "probe":
@@ -1208,9 +1224,96 @@ async function handleNextJob(job) {
         await inPage(t.id, KR6.keyOverlay, { remove: true }).catch(() => {});
       }
     }
+    // ---- Phase 3: popup approvals, learning mints, the held test key, WebMCP ----
+    case "approve":
+      return { data: await askApproval(a) };
+    case "learn-mint": {
+      const { t, st } = await sessionTab(a);
+      if (st === "login") return { data: LOGIN_WAIT };
+      const sameRow = (x, y) => (x.ids[0] && x.ids[0] === y.ids[0]) || (x.display === y.display && x.text === y.text);
+      const before = (await inPage(t.id, listKeyRows).catch(() => null)) || [];
+      const mark = newMark();
+      const tg = await inIsolated(t.id, KR6.refTarget, { ref: a.ref, epoch: a.epoch || null, mark, fill: false });
+      if (!tg || !tg.ok) throw new RunError(tg && tg.why === "stale-ref" ? "stale-ref" : "ref-failed", `mint ${a.ref}: ${(tg && tg.why) || "page error"}`);
+      runState.pastMint++;
+      try {
+        const r = await inPage(t.id, doStep, { action: "click", selector: `[data-keyrack-t="${mark}"]` }).catch(() => null);
+        inPage(t.id, KR6.clearMark, mark).catch(() => {});
+        if (!r || !r.ok) throw new RunError("step-failed", `Couldn't click ${a.ref}`);
+        await sleep(800);
+        await waitLoaded(t.id);
+        const key = await retry(() => inPage(t.id, readKey, { action: "readKey", prefix: a.prefix || "", selector: null, from: "dom" }), 15000);
+        const after = (await inPage(t.id, listKeyRows).catch(() => null)) || [];
+        const newRows = after.filter((x) => !before.some((y) => sameRow(x, y))).map((x) => x.display).filter(Boolean).slice(0, 5);
+        if (key) heldKeys.set(a.session.site, { key, at: Date.now(), rows: newRows });
+        // the key stays here (memory only, for the live test); the helper gets its shape, never the value
+        return { data: { status: "ok", keyFound: !!key, keyLength: key ? key.length : null, prefixOk: key ? (!a.prefix || key.startsWith(a.prefix)) : null, foundIn: key ? "dom" : null, newRows } };
+      } finally {
+        runState.pastMint--;
+      }
+    }
+    case "learn-check": {
+      const held = heldKey(a.site);
+      if (!held) return { data: { held: false, valid: null, why: "no test key held" } };
+      const c = await checkInExtension(a.recipe, held.key);
+      return { data: { held: true, valid: c.valid, why: c.why || null, status: c.status || null, rows: held.rows } };
+    }
+    case "learn-drop":
+      return { data: { dropped: heldKeys.delete(String(a.site)) } };
+    case "webmcp-mint": {
+      const { t, st } = await sessionTab(a);
+      if (st === "login") return { data: LOGIN_WAIT };
+      runState.pastMint++;
+      try {
+        const r = await inPage(t.id, KR6.webmcpCall, { tool: String(a.tool || ""), label: String(a.label || "keyrack") }).catch((e) => ({ ok: false, why: String(e && e.message || e) }));
+        if (!r || !r.ok || !validateKey(r.key).ok) return { data: { status: "failed", why: (r && r.why) || "no valid key in the tool's answer" } };
+        heldKeys.set(a.session.site, { key: r.key, at: Date.now(), rows: [] });
+        return { data: { status: "ok", keyFound: true, keyLength: r.key.length, via: "webmcp" } };
+      } finally {
+        runState.pastMint--;
+      }
+    }
     default:
       throw new Error(`Unknown command ${job.cmd}`);
   }
+}
+
+// Keys made while learning (learn-mint / webmcp-mint) are held here, in memory only, for the live test
+// (check, then the human revokes); never written to storage, never sent to a helper; gone after 30 minutes.
+const heldKeys = new Map();
+function heldKey(site) {
+  const h = heldKeys.get(String(site));
+  if (h && Date.now() - h.at > 30 * 60 * 1000) { heldKeys.delete(String(site)); return null; }
+  return h || null;
+}
+
+// Popup approvals (lifecycle decision 2): the helper parks an "approve" job; the popup shows an Approve / Deny card;
+// only a click there answers. No answer before the timeout = denied. Pending cards live in memory and in
+// chrome.storage.session (so a popup opened later can show them), never in local storage.
+const approvals = new Map();
+async function saveApprovals() {
+  const list = [...approvals.values()].map((x) => x.card);
+  try { await chrome.storage.session.set({ approvals: list }); } catch (_) { /* older Chrome: memory only */ }
+  chrome.action.setBadgeText({ text: list.length ? "OK?" : "" });
+  if (list.length) chrome.action.setBadgeBackgroundColor({ color: "#c60" });
+}
+function askApproval(a) {
+  const id = String(a.id || crypto.randomUUID());
+  const seconds = Math.min(Math.max(Number(a.seconds) || 120, 5), 600);
+  const card = { id, kind: String(a.kind || "?"), site: a.site ? String(a.site) : null, title: String(a.title || "").slice(0, 300), detail: String(a.detail || "").slice(0, 400), until: Date.now() + seconds * 1000 };
+  return new Promise((resolve) => {
+    const finish = (approved, why) => {
+      if (!approvals.has(id)) return;
+      clearTimeout(timer); clearInterval(keep);
+      approvals.delete(id);
+      saveApprovals();
+      resolve({ approved, why });
+    };
+    const timer = setTimeout(() => finish(false, "timeout"), seconds * 1000);
+    const keep = setInterval(() => { chrome.storage.local.get("nextToken").catch(() => {}); }, 15000); // keep the worker awake
+    approvals.set(id, { card, finish });
+    saveApprovals();
+  });
 }
 
 let pollingNext = false;

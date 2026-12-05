@@ -21,6 +21,7 @@ import { listRecipes, type Places, resolveRecipe } from "../core/resolve.ts";
 import { recipeMinEngine } from "../core/feed.ts";
 import * as sites from "../core/siteprofiles.ts";
 import { Ledger } from "../core/ledger.ts";
+import * as labels from "../core/labels.ts";
 import { fillProblem, renderFill } from "../core/fillrules.ts";
 import { loginOnlyHost, sensitiveHost } from "../core/sensitive.ts";
 import { isV2 } from "../core/recipe/types.ts";
@@ -31,6 +32,10 @@ import { NEXT_PORT } from "../permissions.ts";
 import { checkHostBaked, checkKey, type Verdict } from "./check.ts";
 import { readRecovery } from "./recovery.ts";
 import { pullFeed, type PullResult } from "./feedpull.ts";
+import { renderScope, scopeMissingError } from "../core/scope.ts";
+import { sanitizePage } from "../learn/hooks.ts";
+import type { LearnState, RefInfo } from "../learn/learn.ts";
+import * as p3 from "./phase3.ts";
 
 export const ENGINE_NEXT = 6; // the extension engine keyrack-next needs (native v2 replay, refs, pairing)
 export const SESSION_SECONDS = 30 * 60;
@@ -50,6 +55,7 @@ export interface HelperOpts {
   fetchFn?: typeof fetch; // check endpoints and feed (tests)
   trusted?: Record<string, string>; // feed keys (tests)
   feedEverySeconds?: number | null; // null = no background pulls (tests)
+  approvalSeconds?: number; // how long a popup approval waits (default 120)
   log?: (m: string) => void;
 }
 
@@ -61,6 +67,8 @@ export interface Session {
   label: string;
   typed: string[]; // values Keyrack typed from a template in this session (snapshot showValues)
   expires: number;
+  learn?: LearnState; // Phase 3: a learning session records every successful action as a v2 step
+  snap?: { epoch: string | null; url: string | null; refs: Record<string, RefInfo> }; // the last snapshot's refs
 }
 
 interface Job {
@@ -85,6 +93,7 @@ export const randomHex = (n: number) => hex(crypto.getRandomValues(new Uint8Arra
 export async function sha256(s: string): Promise<string> {
   return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s))));
 }
+const tup = (status: number, body: Obj): [number, Obj] => [status, body];
 const json = (status: number, body?: unknown) =>
   new Response(body === undefined ? null : JSON.stringify(body), {
     status,
@@ -145,6 +154,7 @@ export class Helper {
   readonly waiting = new Map<string, (b: Obj) => void>();
   readonly unacked = new Map<string, [Job, number]>();
   readonly sessions = new Map<string, Session>();
+  readonly heals = new Map<string, p3.PendingHeal>(); // site -> the heal request waiting for the agent's ref
   current: string | null = null; // the session drive commands use when none is named
   pending = new Map<string, Pending>(); // pairing code -> request
   paired: { hash: string; profile: string; at: string; engine: number; version: string }[] = [];
@@ -504,6 +514,12 @@ export class Helper {
           : json(404, { error: "no session (keyrack-next session start <site>)" });
       }
       if (path === "/feed") return json(200, this.lastFeed ?? { status: "not pulled yet" });
+      if (path === "/learn") {
+        const s = this.session(url.searchParams.get("id"));
+        return s?.learn
+          ? json(200, p3.learnView(s))
+          : json(404, { error: "no learn session (keyrack-next learn start <site>)" });
+      }
       return json(404, { error: "not found" });
     }
     const b = await body();
@@ -547,11 +563,25 @@ export class Helper {
         if (s && this.current === s.id) this.current = null;
         return json(200, { ok: true, ended: s ? s.id : null });
       }
-      case "/check":
-        return json(200, {
-          schema: "keyrack.check/1",
-          checks: await this.check(typeof b.id === "string" ? b.id : null),
-        });
+      case "/check": {
+        // one key: exact id, unique prefix or label (G13); several -> needs_human with candidates, never "all"
+        let only: string | null = null;
+        if (typeof b.id === "string" && b.id) {
+          const all = await new Ledger(join(this.o.home, "ledger.json")).load();
+          const [e, prob, hits] = labels.resolve(all, b.id);
+          if (!e) {
+            return json(200, {
+              schema: "keyrack.check/1",
+              status: hits.length > 1 ? "needs_human" : "error",
+              error: prob,
+              checks: [],
+              candidates: hits.length > 1 ? hits.map(labels.candidate) : [],
+            });
+          }
+          only = String(e.id);
+        }
+        return json(200, { schema: "keyrack.check/1", checks: await this.check(only) });
+      }
       case "/request":
         return await this.request(b);
       case "/debug/screenshot": {
@@ -568,7 +598,19 @@ export class Helper {
       }
     }
     const dm = path.match(/^\/drive\/(open|snapshot|look|click|fill|rows|info)$/);
-    if (dm) return await this.drive(dm[1], b);
+    if (dm) return json(...(await this.driveRoute(dm[1], b)));
+    const P3: Record<string, (h: Helper, b: Obj) => Promise<[number, Obj]>> = {
+      "/learn/start": p3.learnStart,
+      "/learn/mint": p3.learnMint,
+      "/learn/finish": p3.learnFinish,
+      "/learn/undo": p3.learnUndo,
+      "/learn/test": p3.learnTest,
+      "/heal/run": p3.healRun,
+      "/heal/apply": p3.healApply,
+      "/revoke": p3.revokeRoute,
+      "/webmcp/mint": p3.webmcpMint,
+    };
+    if (P3[path]) return json(...(await P3[path](this, b)));
     return json(404, { error: "not found" });
   }
 
@@ -583,17 +625,17 @@ export class Helper {
   }
 
   // ---------- drive (session-bound) ----------
-  private async drive(cmd: string, b: Obj): Promise<Response> {
+  async driveRoute(cmd: string, b: Obj): Promise<[number, Obj]> {
     const want = typeof b.profile === "string" ? b.profile : null;
     if (cmd === "info") {
       const rt = await this.route(want, null);
-      if (rt.error) return json(409, { error: rt.error, kind: rt.kind, profiles: rt.candidates });
-      if (!rt.target) return json(409, { error: "no paired Keyrack extension is connected" });
+      if (rt.error) return tup(409, { error: rt.error, kind: rt.kind, profiles: rt.candidates });
+      if (!rt.target) return tup(409, { error: "no paired Keyrack extension is connected" });
       const r = await this.dispatch("info", {}, { profile: rt.target, seconds: 20 });
-      return r.error ? json(502, { error: r.error }) : json(200, r.data ?? {});
+      return r.error ? tup(502, { error: r.error }) : tup(200, r.data ?? {});
     }
     const s = this.session(b.session);
-    if (!s) return json(409, { error: "no drive session: run `keyrack-next session start <site>` first" });
+    if (!s) return tup(409, { error: "no drive session: run `keyrack-next session start <site>` first" });
     const args: Obj = { session: { site: s.site, domains: s.domains, loginPatterns: s.loginPatterns } };
     if (cmd === "open") {
       const u = String(b.url ?? "");
@@ -610,32 +652,49 @@ export class Helper {
       } catch {
         why = "not a URL";
       }
-      if (why) return json(403, { error: `open refused: ${why}` });
+      if (why) return tup(403, { error: `open refused: ${why}` });
       args.url = u;
     }
+    if (cmd === "click" && b.heal === true) return await p3.healApply(this, b); // MCP keyrack_click {heal: true}
     if (cmd === "click" || cmd === "fill") {
-      if (typeof b.ref !== "string" || !/^e\d{1,5}$/.test(b.ref)) return json(400, { error: "ref must look like e12" });
+      if (typeof b.ref !== "string" || !/^e\d{1,5}$/.test(b.ref)) return tup(400, { error: "ref must look like e12" });
       args.ref = b.ref;
       if (typeof b.epoch === "string" && /^[a-z0-9]{1,40}$/.test(b.epoch)) args.epoch = b.epoch;
     }
     if (cmd === "fill") {
       const why = fillProblem(b.value);
-      if (why) return json(403, { error: `fill refused: ${why}` });
+      if (why) return tup(403, { error: `fill refused: ${why}` });
       args.raw = b.value;
       args.label = s.label;
     }
-    if (cmd === "snapshot") args.showValues = [...s.typed];
+    if (cmd === "snapshot") {
+      args.showValues = [...s.typed];
+      if (p3.WEBMCP()) args.webmcp = true; // report the site's own "create key" tools (KEYRACK_WEBMCP=1)
+    }
     const rt = await this.route(want, s.site);
-    if (rt.error) return json(409, { error: rt.error, kind: rt.kind, profiles: rt.candidates });
-    if (!rt.target) return json(409, { error: "no paired Keyrack extension is connected" });
+    if (rt.error) return tup(409, { error: rt.error, kind: rt.kind, profiles: rt.candidates });
+    if (!rt.target) return tup(409, { error: "no paired Keyrack extension is connected" });
     const r = await this.dispatch(cmd, args, { profile: rt.target, site: s.site, seconds: cmd === "open" ? 60 : 30 });
-    if (r.error) return json(r.timeout ? 504 : 502, { error: r.error, kind: r.errorInfo?.kind ?? null });
+    if (r.error) return tup(r.timeout ? 504 : 502, { error: r.error, kind: r.errorInfo?.kind ?? null });
     if (cmd === "fill" && r.data?.status === "ok") {
       const typed = renderFill(String(b.value), s.label);
       if (!s.typed.includes(typed)) s.typed = [...s.typed, typed].slice(-16);
       delete r.data.typed;
     }
-    return json(200, r.data ?? {});
+    const data: Obj = r.data ?? {};
+    if (cmd === "snapshot" && data.status === "ok") {
+      s.snap = { epoch: data.epoch ?? null, url: data.url ?? null, refs: data.refs ?? {} };
+    }
+    if (["open", "click", "fill"].includes(cmd) && data.status === "ok" && s.learn) {
+      const rec = p3.recordAction(s, cmd, b, data);
+      if (rec) data.learn = rec;
+    }
+    if (cmd === "click" || cmd === "fill") s.snap = undefined; // the page may have changed: snapshot again
+    delete data.field;
+    return tup(
+      200,
+      ["snapshot", "look", "open", "click", "fill"].includes(cmd) ? p3.noKeys(sanitizePage(data, cmd)) : data,
+    );
   }
 
   // ---------- canary / probe ----------
@@ -648,6 +707,10 @@ export class Helper {
     let [recipe, meta] = await resolveRecipe(site, { ...this.o.places, warn: (m) => this.log(m) });
     if (!recipe) return json(404, { error: `no recipe for ${site}` });
     if (b.format === "v2" && !isV2(recipe)) recipe = v1ToV2(recipe);
+    // {scope:NAME} click targets (G25) come from --scope NAME=value, as in the Python helper's get path
+    const [rendered, missing] = renderScope(recipe, b.scope && typeof b.scope === "object" ? b.scope : {});
+    if (missing.length && cmd === "canary") return json(400, { error: scopeMissingError(site, missing) });
+    recipe = rendered;
     const rt = await this.route(typeof b.profile === "string" ? b.profile : null, cmd === "probe" ? null : site);
     if (rt.error) return json(409, { error: rt.error, kind: rt.kind, profiles: rt.candidates });
     if (!rt.target && this.connected().length === 0) {
@@ -671,7 +734,7 @@ export class Helper {
     const out: Obj[] = [];
     const verdicts = new Map<string, [Verdict, string | null]>();
     for (const e of entries) {
-      if (only && !String(e.id ?? "").startsWith(only)) continue;
+      if (only && e.id !== only) continue;
       if (!["active", "invalid"].includes(e.status)) continue;
       const site = String(e.site ?? "");
       const [recipe] = pyMatch(SITE_RE, site)

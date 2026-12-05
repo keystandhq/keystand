@@ -158,6 +158,24 @@ async function render() {
       h("button", { onclick: async () => { await send({ type: "delete-recipe", site: n }); render(); } }, "✕")))));
 }
 
+// Approvals (keyrack-next, lifecycle decision 2): a risky agent action waits for a click here. Only this popup can
+// answer; the card says what will happen, and closing the popup or waiting answers nothing (it times out = denied).
+async function renderApprovals() {
+  const r = await send({ type: "approvals" }).catch(() => null);
+  const items = (r && r.items) || [];
+  const box = $("approvals");
+  box.hidden = !items.length;
+  fill(box, items.map((it) => h("div", {},
+    h("b", {}, "An agent asks: approve?"),
+    h("div", {}, it.title),
+    it.detail ? h("div", { class: "muted" }, it.detail) : null,
+    h("div", { class: "muted" }, `${it.site ? it.site + " · " : ""}waits ${Math.max(0, Math.round((it.until - Date.now()) / 1000))}s, then counts as denied`),
+    h("div", { class: "row" },
+      h("button", { class: "primary", onclick: async () => { await send({ type: "approval-answer", id: it.id, approved: true }); renderApprovals(); } }, "Approve"),
+      h("button", { onclick: async () => { await send({ type: "approval-answer", id: it.id, approved: false }); renderApprovals(); } }, "Deny")))));
+}
+
 $("request").href = requestUrl();
 render();
 renderManual();
+renderApprovals();

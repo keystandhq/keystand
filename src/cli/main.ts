@@ -8,6 +8,7 @@
 // Phase 2 (src/cli/next.ts): serve | pair <code>|list|revoke | session start <site>|end | open <url> | snapshot |
 //   look | click <ref> | fill <ref> <value> | rows | info [site] | check [id] | recipe test <site> [--v2] |
 //   get <site> --dry-run | brief lint [files] | brief show <site> | feed pull | debug screenshot <file.png>
+// Phase 3: learn start|mint|finish|test|undo|show | heal <site> | heal apply <ref> | mcp | webmcp mint <tool>
 // Output matches the Python `keyrack` for the shared commands (tests/deno/diff_test.ts, dryrun_test.ts).
 import * as fs from "../core/fs.ts";
 import { basename, join, resolve, stem } from "../core/path.ts";
@@ -51,6 +52,8 @@ const VALUED = new Set([
   "--env",
   "--to",
   "--id",
+  "--start-url",
+  "--prefix",
 ]);
 
 export function parseArgs(argv: string[]): Args {
@@ -312,7 +315,7 @@ function cmdPermissions(): number {
   return 0;
 }
 
-const HELP = `keyrack-next ${VERSION} (Deno build of Keyrack, engine ${ENGINE}; Phase 2)
+const HELP = `keyrack-next ${VERSION} (Deno build of Keyrack, engine ${ENGINE}; Phase 3)
 usage:
   keyrack-next serve                      the helper on 127.0.0.1:8798 (the Python helper keeps 8799)
   keyrack-next pair <code> | pair list | pair revoke <profile|--all>
@@ -324,6 +327,11 @@ usage:
   keyrack-next check [<id>] [--json]      validity via each recipe's check endpoint
   keyrack-next recipe test <site> [--v2] [--json]   replay up to (not including) the mint click
   keyrack-next feed pull | debug screenshot <file.png> (human only)
+  keyrack-next learn start <site> [--start-url U] | learn mint <ref> [--prefix P] | learn finish [--env-var V]
+  keyrack-next learn test <site> [--done] | learn undo | learn show      (learning by recording; Phase 3)
+  keyrack-next heal <site> [--scope k=v] | heal apply <ref>              (replay up to the mint; fix a broken step)
+  keyrack-next mcp                        the MCP server on stdio (claude mcp add keyrack -- keyrack-next mcp)
+  keyrack-next webmcp mint <tool>         a site's own WebMCP create-key tool (KEYRACK_WEBMCP=1; approval)
   keyrack-next recipe lint [files] [--user] [--strict] [--tier local|community|verified] [--json]
   keyrack-next recipe convert [files] [--out DIR] [--check]
   keyrack-next recipe import <recording.json> --site S --mint N [--read-prefix P] [--env-var V] [--out FILE]
@@ -385,6 +393,14 @@ export async function main(argv: string[]): Promise<number> {
       case "debug":
         if (sub === "screenshot") return await next.cmdDebugScreenshot(c, a.pos.slice(2));
         break;
+      case "learn":
+        return await next.cmdLearn(c, rest1, a.flags);
+      case "heal":
+        return await next.cmdHeal(c, rest1, a.flags, a.multi);
+      case "mcp":
+        return await next.cmdMcp(c, a.flags);
+      case "webmcp":
+        return await next.cmdWebmcp(c, rest1, a.flags);
       case "brief":
         if (sub === "lint") return await next.cmdBriefLint(c, a.pos.slice(2), a.flags);
         if (sub === "show") return await next.cmdBriefShow(c, a.pos.slice(2));
@@ -405,7 +421,7 @@ export async function main(argv: string[]): Promise<number> {
         case "list":
           return await cmdRecipeList(rest, w);
         case "test":
-          return await next.cmdRecipeTest(c, rest.pos, a.flags);
+          return await next.cmdRecipeTest(c, rest.pos, a.flags, a.multi);
       }
     }
     err(`keyrack-next: unknown command: ${a.pos.join(" ")}\n${HELP}`);

@@ -8,7 +8,7 @@
 import { PROFILES } from "../src/permissions.ts";
 
 const ROOT = new URL("..", import.meta.url).pathname;
-export const VERSION = "2.0.0-phase2";
+export const VERSION = "2.0.0-phase3";
 
 export function generated(profile: string): { buildInfo: string; notices: string } {
   const p = PROFILES[profile];

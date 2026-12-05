@@ -143,7 +143,120 @@ var KR6 = (() => {
     return raw.replace(/\{label\}/g, label).replace(/\{date(?:\+(\d{1,4}))?\}/g, (_, n) => new Date(now + (n ? Number(n) : 0) * 864e5).toISOString().slice(0, 10));
   }
 
+  // src/extension/webmcp.ts
+  var CREATE_KEY_SOURCE = "(create|new|generate|mint|issue).*(api[ _-]?key|token|secret)";
+  var CREATE_KEY_RE = new RegExp(CREATE_KEY_SOURCE, "i");
+  async function webmcpScan() {
+    const g = globalThis;
+    const doc = g.document;
+    const KEY = /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
+    const CREATE = /(create|new|generate|mint|issue).*(api[ _-]?key|token|secret)/i;
+    const clean = (s, n) => {
+      const t = String(s == null ? "" : s).replace(/\s+/g, " ").trim().replace(KEY, (k) => `[KEY-LIKE ${k.length} chars]`);
+      return t.length > n ? t.slice(0, n - 1) + "\u2026" : t;
+    };
+    const out = [];
+    const mc = doc && doc.modelContext || g.navigator && g.navigator.modelContext || null;
+    let imperative = false;
+    if (mc && typeof mc.getTools === "function") {
+      imperative = true;
+      try {
+        const tools = await Promise.race([
+          mc.getTools(),
+          new Promise((r) => setTimeout(() => r([]), 2e3))
+        ]);
+        for (const t of Array.isArray(tools) ? tools.slice(0, 50) : []) {
+          const name = clean(t && t.name, 128), description = clean(t && t.description, 300);
+          out.push({
+            name,
+            description,
+            source: "imperative",
+            createKey: CREATE.test(name + " " + description)
+          });
+        }
+      } catch (_) {
+      }
+    }
+    for (const f of doc ? [
+      ...doc.querySelectorAll("form[toolname]")
+    ].slice(0, 50) : []) {
+      const name = clean(f.getAttribute("toolname"), 128), description = clean(f.getAttribute("tooldescription"), 300);
+      out.push({
+        name,
+        description,
+        source: "declarative",
+        createKey: CREATE.test(name + " " + description)
+      });
+    }
+    return {
+      available: !!mc,
+      imperative,
+      tools: out,
+      createKey: out.filter((t) => t.createKey).map((t) => t.name)
+    };
+  }
+  async function webmcpCall(a) {
+    const g = globalThis;
+    const mc = g.document && g.document.modelContext || g.navigator && g.navigator.modelContext || null;
+    if (!mc || typeof mc.getTools !== "function" || typeof mc.executeTool !== "function") {
+      return {
+        ok: false,
+        why: "this page has no WebMCP tools"
+      };
+    }
+    const CREATE = /(create|new|generate|mint|issue).*(api[ _-]?key|token|secret)/i;
+    const tools = await mc.getTools();
+    const tool = (Array.isArray(tools) ? tools : []).find((t) => t && t.name === a.tool);
+    if (!tool) return {
+      ok: false,
+      why: "no such tool on this page"
+    };
+    if (!CREATE.test(String(tool.name) + " " + String(tool.description || ""))) {
+      return {
+        ok: false,
+        why: "Keyrack only calls a site's create-key tool"
+      };
+    }
+    let res;
+    try {
+      res = await mc.executeTool(tool, {
+        name: String(a.label || "keyrack")
+      });
+    } catch (e) {
+      return {
+        ok: false,
+        why: "the tool failed: " + String(e && e.name || "error")
+      };
+    }
+    const texts = [];
+    const walk = (x, d) => {
+      if (d > 6 || x == null) return;
+      if (typeof x === "string") texts.push(x);
+      else if (Array.isArray(x)) x.forEach((y) => walk(y, d + 1));
+      else if (typeof x === "object") Object.values(x).forEach((y) => walk(y, d + 1));
+    };
+    walk(res, 0);
+    const KEY = /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
+    let best = "";
+    for (const t of texts) {
+      for (const m of t.match(KEY) || []) {
+        if (a.prefix && !m.startsWith(a.prefix)) continue;
+        if (m.length > best.length) best = m;
+      }
+    }
+    return best ? {
+      ok: true,
+      key: best
+    } : {
+      ok: false,
+      why: "the tool's answer held no key"
+    };
+  }
+
   // src/extension/replay.ts
+  function healable(i, mintAt, op) {
+    return op.kind === "act" && mintAt >= 0 && i <= mintAt;
+  }
   var FORMAT_V2 = "keyrack.recipe/2";
   var isV2Recipe = (r) => !!r && typeof r === "object" && r.format === FORMAT_V2;
   var firstCss = (sels) => {
@@ -761,7 +874,7 @@ var KR6 = (() => {
       masked: n
     };
   }
-  return { FORMAT_V2, isV2Recipe, stepOp, mintIndexV2, readOpV2, locateArgs, doStepFor, onDomains, driveOpenProblem, tabState, fillProblem, renderFill, sensitiveHost, loginOnlyHost, hostOf, v2Locate, refTarget, clearMark, pageEvent, keyOverlay };
+  return { FORMAT_V2, isV2Recipe, stepOp, mintIndexV2, readOpV2, locateArgs, doStepFor, onDomains, driveOpenProblem, tabState, fillProblem, renderFill, sensitiveHost, loginOnlyHost, hostOf, v2Locate, refTarget, clearMark, pageEvent, keyOverlay, healable, webmcpScan, webmcpCall, CREATE_KEY_SOURCE };
 })();
 
 if (typeof module !== "undefined") {

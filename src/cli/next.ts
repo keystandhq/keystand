@@ -266,6 +266,17 @@ export async function cmdDebugScreenshot(c: Ctx, pos: string[]): Promise<number>
 export async function cmdCheck(c: Ctx, pos: string[], flags: Record<string, string | true>): Promise<number> {
   const r = await req(c, "POST", "/check", pos[0] ? { id: pos[0] } : {});
   if (!r) return 1;
+  if (r[0] === 200 && r[1]?.status) { // the key reference didn't name exactly one key (G13)
+    const many = r[1].status === "needs_human";
+    if (flags["--json"]) c.out(JSON.stringify(r[1], null, 2));
+    else {
+      c.err(`keyrack: ${r[1].error}`);
+      for (const x of many ? r[1].candidates : []) {
+        c.err(`  ${x.key_id}  ${String(x.label || "(no label)").padEnd(28)} ${String(x.account || "-").padEnd(24)}`);
+      }
+    }
+    return many ? 2 : 1;
+  }
   return report(
     c,
     r[0],
@@ -280,7 +291,12 @@ export async function cmdCheck(c: Ctx, pos: string[], flags: Record<string, stri
   );
 }
 
-export async function cmdRecipeTest(c: Ctx, pos: string[], flags: Record<string, string | true>): Promise<number> {
+export async function cmdRecipeTest(
+  c: Ctx,
+  pos: string[],
+  flags: Record<string, string | true>,
+  multi: Record<string, string[]> = {},
+): Promise<number> {
   const site = pos[0];
   if (!site) {
     throw new UsageError(
@@ -290,6 +306,7 @@ export async function cmdRecipeTest(c: Ctx, pos: string[], flags: Record<string,
   const r = await req(c, "POST", "/request", {
     cmd: "canary",
     site,
+    scope: scopeArg(multi),
     format: flags["--v2"] ? "v2" : undefined,
     ...(typeof flags["--profile"] === "string" ? { profile: flags["--profile"] } : {}),
   });
@@ -532,4 +549,193 @@ export async function cmdInfoSite(c: Ctx, site: string, flags: Record<string, st
     c.out(`  docs disagree with what Keyrack saw on: ${info.disagreements.join(", ")} (observed wins)`);
   }
   return 0;
+}
+
+// ---------- Phase 3: learn, heal, mcp ----------
+function scopeArg(multi: Record<string, string[]>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const kv of multi["--scope"] ?? []) {
+    const i = kv.indexOf("=");
+    if (i < 1) throw new UsageError("--scope NAME=value");
+    out[kv.slice(0, i)] = kv.slice(i + 1);
+  }
+  return out;
+}
+
+const lines = (d: any): string[] => [JSON.stringify(d, null, 2)];
+
+/** keyrack-next learn start <site> [--start-url U] | mint <ref> [--prefix P] | finish [--env-var V] [--no-test]
+ *  | test <site> [--done] | undo | show */
+export async function cmdLearn(
+  c: Ctx,
+  pos: string[],
+  flags: Record<string, string | true>,
+): Promise<number> {
+  const asJson = !!flags["--json"];
+  const sub = pos[0];
+  const s = (k: string) => (typeof flags[k] === "string" ? flags[k] as string : undefined);
+  let r: [number, any] | null = null;
+  let text: (d: any) => string[] = lines;
+  switch (sub) {
+    case "start":
+      if (!pos[1]) throw new UsageError("learn start <site> [--start-url https://…] [--label L]");
+      r = await req(c, "POST", "/learn/start", {
+        site: pos[1],
+        startUrl: s("--start-url"),
+        label: s("--label"),
+        profile: s("--profile"),
+      });
+      text = (d) => [
+        `learning ${d.site} (${d.domains.join(", ")}) in session ${d.session}; {label} = ${d.label}`,
+        `  brief priors: keys page ${d.priors.keysPage ?? "?"}, key prefix ${d.priors.prefix ?? "?"}, check ${
+          d.priors.check?.url ?? "none"
+        }`,
+        d.opened
+          ? `  opened: ${d.opened.status ?? d.opened.error}`
+          : "  (nothing opened: keyrack-next open <keys page url>)",
+        "  next: keyrack-next snapshot | click <ref> | fill <ref> <value> | learn mint <ref> | learn finish",
+      ];
+      break;
+    case "mint":
+      if (!pos[1]) throw new UsageError("learn mint <ref> [--prefix P]  (a human approves it in the Keyrack popup)");
+      c.err("keyrack-next: waiting for Approve in the Keyrack popup…");
+      r = await req(c, "POST", "/learn/mint", { ref: pos[1], prefix: s("--prefix"), profile: s("--profile") });
+      text = (d) => [
+        d.keyFound
+          ? `mint clicked; a key appeared (${d.keyLength} chars${
+            d.prefixOk === false ? ", unexpected prefix" : ""
+          }); the extension holds it for the live test`
+          : `mint clicked; no key appeared yet (${d.note ?? ""})`,
+        `  ${d.recorded} steps recorded`,
+      ];
+      break;
+    case "finish":
+      r = await req(c, "POST", "/learn/finish", { envVar: s("--env-var"), test: !flags["--no-test"] });
+      text = (d) => [
+        `saved ${d.saved} (${d.steps} steps, ${d.verified}, user tier)`,
+        ...d.lint.warnings.map((w: string) => `  warn: ${w}`),
+        ...d.next.map((n: any) => `  next: ${n.do}  (${n.why})`),
+      ];
+      break;
+    case "test":
+      if (!pos[1]) throw new UsageError("learn test <site> [--done]");
+      r = await req(c, "POST", "/learn/test", { site: pos[1], done: !!flags["--done"], profile: s("--profile") });
+      text = (d) => [
+        `${d.site}: ${d.status}`,
+        `  replay to the mint: ${d.replay.status}${
+          d.replay.failedAt != null ? ` (failed at step ${d.replay.failedAt})` : ""
+        }`,
+        `  check of the test key: ${
+          d.check.valid === true ? "valid" : d.check.valid === false ? "INVALID" : `unknown (${d.check.why})`
+        }`,
+        `  revoke: ${d.revoke.human ? d.revoke.human.action : d.revoke.note ?? d.revoke.status}`,
+      ];
+      if (r === null) return 1;
+      {
+        const code = report(c, r[0], r[1], asJson, text);
+        return code || (r[1].status === "ok" ? 0 : r[1].status === "needs_human" ? 2 : 1);
+      }
+    case "undo":
+      r = await req(c, "POST", "/learn/undo", {});
+      break;
+    case "show":
+    case undefined:
+      r = await req(c, "GET", "/learn");
+      break;
+    default:
+      throw new UsageError("learn start <site> | mint <ref> | finish | test <site> | undo | show");
+  }
+  if (!r) return 1;
+  if (r[0] === 422 && !asJson) {
+    c.err(`keyrack-next: ${r[1].error}`);
+    for (const e of r[1].lint?.errors ?? []) c.err(`  error: ${e}`);
+    return 1;
+  }
+  return report(c, r[0], r[1], asJson, text);
+}
+
+/** keyrack-next heal <site> [--scope k=v] (replay with healing) | heal apply <ref> [--site S] */
+export async function cmdHeal(
+  c: Ctx,
+  pos: string[],
+  flags: Record<string, string | true>,
+  multi: Record<string, string[]>,
+): Promise<number> {
+  const asJson = !!flags["--json"];
+  if (pos[0] === "apply") {
+    if (!pos[1]) throw new UsageError("heal apply <ref> [--site S]");
+    const r = await req(c, "POST", "/heal/apply", {
+      ref: pos[1],
+      site: typeof flags["--site"] === "string" ? flags["--site"] : undefined,
+    });
+    if (!r) return 1;
+    return report(
+      c,
+      r[0],
+      r[1],
+      asJson,
+      (d) => [`healed step ${d.step} of ${d.site}: ${d.note}`, `  saved ${d.saved}`],
+    );
+  }
+  const site = pos[0];
+  if (!site) throw new UsageError("heal <site> [--scope NAME=value] | heal apply <ref>");
+  const r = await req(c, "POST", "/heal/run", {
+    site,
+    scope: scopeArg(multi),
+    profile: typeof flags["--profile"] === "string" ? flags["--profile"] : undefined,
+  });
+  if (!r) return 1;
+  const code = report(c, r[0], r[1], asJson, (d) =>
+    d.status === "heal"
+      ? [
+        `${site}: step ${d.step} (${d.action}) found nothing; stopped before it${
+          d.mint ? " (the mint: nothing was clicked)" : ""
+        }`,
+        `  it wanted: ${JSON.stringify(d.failedSelectors)}`,
+        `# ${d.url}  epoch ${d.epoch}`,
+        d.text,
+        "  pick the element: keyrack-next heal apply <ref>",
+      ]
+      : [`${site}: ${d.status}${d.failedAt != null ? ` at step ${d.failedAt}` : ""}`]);
+  return code || (r[1]?.status === "ok" ? 0 : r[1]?.status === "heal" ? 2 : 1);
+}
+
+/** keyrack-next mcp: the MCP server on stdio (add it to Claude Code with `claude mcp add`). */
+export async function cmdMcp(c: Ctx, flags: Record<string, string | true>): Promise<number> {
+  const { McpServer } = await import("../mcp/server.ts");
+  const ctx = {
+    home: c.home,
+    places: c.places,
+    repo: c.repo,
+    profile: typeof flags["--profile"] === "string" ? flags["--profile"] : env("PROFILE") ?? null,
+    call: async (method: string, path: string, body?: unknown): Promise<[number, any]> => {
+      try {
+        return await call(c.home, method, path, body, 15 * 60 * 1000);
+      } catch (e) {
+        if (e instanceof HelperDown) return [0, null];
+        throw e;
+      }
+    },
+    brief: (site: string) => loadBrief({ ...c, err: () => {} }, site),
+  };
+  const srv = new McpServer(ctx, (m) => console.error(m));
+  const enc = new TextEncoder();
+  await srv.serve(Deno.stdin.readable, async (s) => {
+    const b = enc.encode(s);
+    let off = 0;
+    while (off < b.length) off += await Deno.stdout.write(b.subarray(off));
+  });
+  return 0;
+}
+
+/** keyrack-next webmcp mint <tool> (KEYRACK_WEBMCP=1 on the helper; in a session; popup approval). */
+export async function cmdWebmcp(c: Ctx, pos: string[], flags: Record<string, string | true>): Promise<number> {
+  if (pos[0] !== "mint" || !pos[1]) throw new UsageError("webmcp mint <tool name from the snapshot>");
+  const r = await req(c, "POST", "/webmcp/mint", { tool: pos[1] });
+  if (!r) return 1;
+  return report(c, r[0], r[1], !!flags["--json"], (d) => [
+    d.status === "ok"
+      ? `the site's tool made a key (${d.keyLength} chars); the extension holds it`
+      : `${d.status}: ${d.why ?? ""}`,
+  ]);
 }

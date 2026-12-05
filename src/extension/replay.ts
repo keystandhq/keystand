@@ -18,7 +18,15 @@
 import { hostOf, loginOnlyHost, sensitiveHost } from "../core/sensitive.ts";
 import { fillProblem, renderFill } from "../core/fillrules.ts";
 
-export { fillProblem, hostOf, loginOnlyHost, renderFill, sensitiveHost };
+import { CREATE_KEY_SOURCE, webmcpCall, webmcpScan } from "./webmcp.ts";
+
+export { CREATE_KEY_SOURCE, fillProblem, hostOf, loginOnlyHost, renderFill, sensitiveHost, webmcpCall, webmcpScan };
+
+/** Phase 3 heal: may a failed step of a replay become a heal request? Only steps up to and including the mint
+ * (the run stops BEFORE that step; a step after the mint never heals, so nothing is ever clicked twice). */
+export function healable(i: number, mintAt: number, op: { kind?: string }): boolean {
+  return op.kind === "act" && mintAt >= 0 && i <= mintAt;
+}
 
 export const FORMAT_V2 = "keyrack.recipe/2";
 export const isV2Recipe = (r: any): boolean => !!r && typeof r === "object" && r.format === FORMAT_V2;

@@ -30,6 +30,10 @@ export const TARGETS: [string, string, string[], string | null][] = [
     "clearMark",
     "pageEvent",
     "keyOverlay",
+    "healable",
+    "webmcpScan",
+    "webmcpCall",
+    "CREATE_KEY_SOURCE",
   ], "KR6"],
 ];
 
