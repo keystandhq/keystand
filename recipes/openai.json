@@ -30,6 +30,29 @@
     {
       "action": "click",
       "selector": null,
+      "text": "Select an expiration",
+      "note": "Radix-style select: opens on pointerdown (engine sends pointer events to popup triggers)."
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "30 days",
+      "note": "Options: 1 day, 7 days, 30 days, Never, Custom."
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Set hard limit"
+    },
+    {
+      "action": "fill",
+      "selector": "input[name=\"spend-limit-amount\"]",
+      "value": "10",
+      "note": "Monthly spend cap in USD; caps a leaked agent key."
+    },
+    {
+      "action": "click",
+      "selector": null,
       "text": "Create secret key",
       "mints": true
     },
@@ -37,11 +60,6 @@
       "action": "readKey",
       "prefix": "sk-",
       "selector": null
-    },
-    {
-      "action": "click",
-      "selector": null,
-      "text": "Done"
     }
   ],
   "check": {
@@ -51,19 +69,22 @@
     "note": "bogus key curl returned 401"
   },
   "revoke": {
-    "rowButton": "Revoke key",
+    "rowButton": "Revoke",
     "nativeConfirm": null,
     "confirmButton": "Revoke key",
-    "note": "INFERRED: trash icon per row, in-page confirm dialog"
+    "note": "Rows show 'sk-...' + last 4 and a tracking ID (key_\u2026, not derived from the value). Row buttons: Edit <name> / Revoke <name>. Confirm dialog 'Revoke secret key' shows name, tracking ID and masked key; button 'Revoke key'. Revoked rows stay listed with status Revoked."
   },
   "learnedBy": "agent",
   "learnedAt": "2026-12-03T06:30:00.000Z",
   "verified": {
-    "level": "docs-only",
-    "at": "2026-12-03T06:30:00.000Z",
-    "notes": "Not logged in (redirected to /login?next=/api-keys). Labels, input placeholder and revoke UI are from memory/docs, NOT seen. Key prefix sk-proj-/sk-svcacct-; 'sk-' is safe prefix."
+    "level": "lifecycle",
+    "at": "2026-12-05",
+    "notes": "Full lifecycle run live 2026-12-05 through Keyrack: Create new secret key > name > expiration 30 days (Radix select, pointer events) > hard spend limit 10 > Create secret key; key read from screen; check /v1/models valid; matched by last 4 + own label (strong); revoked via row 'Revoke' > 'Revoke key'; row shows Revoked."
   },
   "docs": [
     "https://platform.openai.com/docs/api-reference/authentication"
-  ]
+  ],
+  "expiry": {
+    "days": 30
+  }
 }

@@ -308,6 +308,17 @@ class RevokeRowIdentityTest(unittest.TestCase):
         twice = rows + [dict(rows[0])]
         self.assertEqual(kg.match_rows(twice, key, "sk-test-", "agent-one", lit), (None, ("row-text-2-rows", "ambiguous")))
 
+    def test_short_tail_plus_own_label_is_strong(self):
+        key = "sk-proj-" + "k9" * 20 + "HMcA"
+        rows = [{"display": "sk-...xxxx", "text": "agent-one Active sk-...xxxx", "ids": []},
+                {"display": "sk-...xxxx", "text": "old Active sk-...xxxx", "ids": []}]
+        self.assertEqual(kg.match_rows(rows, key, "sk-", "agent-one"), (rows[0], ("mask+label", "strong")))
+        self.assertEqual(kg.match_rows(rows, key, "sk-")[1], ("mask-fits-one-row", "weak"))       # no label
+        other = [dict(rows[0], text="someone Active sk-...xxxx"), rows[1]]
+        self.assertEqual(kg.match_rows(other, key, "sk-", "agent-one")[1], ("mask-fits-one-row", "weak"))
+        twice = rows + [{"display": "sk-...zzzz", "text": "agent-one Revoked sk-...zzzz", "ids": []}]
+        self.assertEqual(kg.match_rows(twice, key, "sk-", "agent-one")[1], ("mask-fits-one-row", "weak"))
+
     def entry(self, **sr):
         return {"id": "k1", "site": "example", "label": "agent-one", "status": "active", "siteRecord": sr}
 

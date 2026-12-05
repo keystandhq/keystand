@@ -1352,8 +1352,24 @@ def visible_random(display: str, prefix: str) -> int:
     return max(0, len(shown) - len(prefix))
 
 
+# Row attributes that describe UI state, styling or analytics, never a key's identity (data-state=closed, …).
+SITE_ID_NOISE = re.compile(r"^(?:data-(?:state|color|variant|size|theme|side|align|orientation|disabled|selected|"
+                           r"checked|highlighted|active|open|statsig[\w-]*|testid|tracking[\w-]*|analytics[\w-]*|"
+                           r"radix[\w-]*|slot|index)|aria-[\w-]+|class|style|role|type|tabindex)=", re.I)
+SITE_ID_VALUE = re.compile(r"^[\w:.\-]{6,}$")
+
+
 def site_id(row) -> str:
-    return next((i.split("=", 1)[1] for i in row.get("ids", []) if "[KEY-LIKE" not in i), None)
+    """The site's own stable id for a row, if one is exposed: never a UI-state attribute or a key-like value."""
+    for i in row.get("ids", []):
+        if "[KEY-LIKE" in i or SITE_ID_NOISE.match(i):
+            continue
+        v = i.split("=", 1)[1] if "=" in i else i
+        if i.startswith("reactKey=") and ":" in v:   # React keys like "[…]:key_ErYb…": keep the stable tail
+            v = v.rsplit(":", 1)[1]
+        if SITE_ID_VALUE.fullmatch(v) and not v.isdigit():
+            return v
+    return None
 
 
 def update_entry(eid: str, **fields) -> dict:
@@ -1431,8 +1447,15 @@ def match_rows(rows, key, prefix, label=None, row_text=None):
             return None, (f"row-text-{len(hit)}-rows", "ambiguous")
     fits = [r for r in rows if r.get("display") and mask_fits(r["display"], key)]
     if len(fits) == 1:
-        strong = visible_random(fits[0]["display"], prefix) >= 6
-        return fits[0], ("mask-fits-one-row", "strong" if strong else "weak")
+        vis = visible_random(fits[0]["display"], prefix)
+        if vis >= 6:
+            return fits[0], ("mask-fits-one-row", "strong")
+        # A short tail (e.g. OpenAI "sk-...xxxx", ~24 bits) plus our own label, which is unique per site and
+        # account and appears in exactly that one row, are two independent pieces of evidence.
+        if vis >= 4 and label and sum(1 for r in rows if label in (r.get("text") or "")) == 1 \
+                and label in (fits[0].get("text") or ""):
+            return fits[0], ("mask+label", "strong")
+        return fits[0], ("mask-fits-one-row", "weak")
     if len(fits) > 1 and label:
         lab = [r for r in fits if label in r["text"]]
         if len(lab) == 1:
@@ -1763,7 +1786,12 @@ class Handler(BaseHTTPRequestHandler):
                     # The ID pins the row; it can't be more certain than how we first identified it.
                     how = ("site-key-id", e["siteRecord"]["confidence"]) if row else ("site-key-id-missing", "gone")
                     row_match = None
-                else:
+                    # "Gone" needs two proofs: the ID is missing AND no row still shows our masked key.
+                    disp = (e.get("siteRecord") or {}).get("display")
+                    if not row and (not rows or (disp and any(x.get("display") == disp for x in rows))
+                                    or any(x.get("display") and mask_fits(x["display"], key) for x in rows)):
+                        known = None
+                if not known:   # no stored site id, or it proved unreliable: match by mask / label / rowText
                     name = kglabels.site_label(e)   # the key's name on the site (a ledger rename keeps it)
                     row_match = render_row_text(((recipe.get("revoke") or {}).get("rowText")), name, key)
                     row, how = match_rows(rows, key, prefix, name, row_match)

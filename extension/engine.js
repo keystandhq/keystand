@@ -173,7 +173,21 @@ function doStep(step) {
     // Revoke flows: answer a native confirm() OK only if its text contains step.autoConfirm.
     const seen = (window.__ksDialogs || []).length;
     if (step.autoConfirm != null) window.__ksAutoConfirm = step.autoConfirm;
-    el.click();
+    // Popup triggers (Radix/Headless UI selects and menus) open on pointerdown and ignore a bare click().
+    // Their options (role=option/menuitem) select on pointerup, so they get the same pointer sequence.
+    const item = el.closest('[role="option"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]');
+    const trigger = item || el.closest('[aria-haspopup], [role="combobox"]') || (el.matches("[aria-expanded]") ? el : null);
+    if (trigger && (item || trigger.getAttribute("aria-expanded") !== "true")) {
+      const o = { bubbles: true, cancelable: true, composed: true, view: window, button: 0, buttons: 1 };
+      trigger.dispatchEvent(new PointerEvent("pointerdown", { ...o, pointerId: 1, pointerType: "mouse", isPrimary: true }));
+      trigger.dispatchEvent(new MouseEvent("mousedown", o));
+      trigger.dispatchEvent(new PointerEvent("pointerup", { ...o, buttons: 0, pointerId: 1, pointerType: "mouse", isPrimary: true }));
+      trigger.dispatchEvent(new MouseEvent("mouseup", { ...o, buttons: 0 }));
+      // Fall back to click() only if nothing happened (the menu stayed shut / the option is still on screen).
+      if (item ? item.isConnected && visible(item) : trigger.getAttribute("aria-expanded") !== "true") el.click();
+    } else {
+      el.click();
+    }
     if (step.autoConfirm != null) window.__ksAutoConfirm = null;
     return { ok: true, dialogs: (window.__ksDialogs || []).slice(seen) };
   } else {
@@ -300,7 +314,17 @@ function listKeyRows(opts) {
     // compared without whitespace). Refuse if that doesn't pick exactly one row. Never by position.
     const want = opts.click;
     const squash = (x) => String(x || "").replace(/\s+/g, "");
-    const idOf = (r) => (r.ids.find((i) => !i.includes("[KEY-LIKE")) || "").split("=").slice(1).join("=");
+    // Same rule as the helper's site_id(): skip UI-state/styling/analytics attributes and key-like values.
+    const NOISE = /^(?:data-(?:state|color|variant|size|theme|side|align|orientation|disabled|selected|checked|highlighted|active|open|statsig[\w-]*|testid|tracking[\w-]*|analytics[\w-]*|radix[\w-]*|slot|index)|aria-[\w-]+|class|style|role|type|tabindex)=/i;
+    const idOf = (r) => {
+      for (const i of r.ids) {
+        if (i.includes("[KEY-LIKE") || NOISE.test(i)) continue;
+        let v = i.includes("=") ? i.split("=").slice(1).join("=") : i;
+        if (i.startsWith("reactKey=") && v.includes(":")) v = v.slice(v.lastIndexOf(":") + 1);
+        if (/^[\w:.\-]{6,}$/.test(v) && !/^\d+$/.test(v)) return v;
+      }
+      return "";
+    };
     const by = want.siteKeyId ? "siteKeyId" : want.display ? "display" : want.rowText ? "rowText" : null;
     if (!by) return { clicked: false, reason: "no row identity" };
     const matches = rows.filter((r) => (by === "siteKeyId" ? idOf(r) === want.siteKeyId
