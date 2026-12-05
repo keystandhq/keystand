@@ -1,0 +1,74 @@
+{
+  "format": "keyrack.recipe/2",
+  "site": "neon",
+  "domains": [
+    "neon.tech",
+    "neon.com"
+  ],
+  "envVar": "NEON_API_KEY",
+  "startUrl": "https://console.neon.tech/app/settings#api-keys",
+  "keysPage": "https://console.neon.tech/app/settings#api-keys",
+  "loginPatterns": [
+    "/realms/",
+    "/login",
+    "/signup",
+    "accounts.google.com"
+  ],
+  "steps": [
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Create new API key"],
+        ["text/Create new API key"]
+      ]
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.fill",
+      "parameters": {
+        "selectors": [
+          ["input[name=\"name\"]"]
+        ],
+        "value": "{label}"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.mint",
+      "parameters": {
+        "selectors": [
+          ["aria/Create"],
+          ["text/Create"]
+        ],
+        "note": "Dialog button (dialog buttons are preferred)."
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.readKey",
+      "parameters": {
+        "prefix": "napi_"
+      }
+    }
+  ],
+  "check": {
+    "url": "https://console.neon.tech/api/v2/users/me",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "free; bogus 401"
+  },
+  "revoke": {
+    "rowButton": "Actions for api key",
+    "menuItem": "Revoke key",
+    "nativeConfirm": null,
+    "confirmButton": "Revoke",
+    "note": "Row icon button 'Actions for api key <name>' > menu 'Revoke key' > dialog 'Revoke API key?' (does not name the key) > 'Revoke'. Rows show only name/created/last used (no mask), so match is weak."
+  },
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-05T00:00:00Z",
+  "verified": {
+    "level": "docs-only",
+    "at": "2026-12-05",
+    "notes": "needs human / partial 2026-12-05: Google sign-in (account existed). Settings#api-keys > Create new API key > input[name=name] > Create works by hand and the success dialog shows the napi_ token in the page, but a Keyrack run stops with 'Timed out waiting for you to log in': the account settings page itself has password fields, which the login heuristic mistakes for a login screen. The key made by hand while mapping was revoked by hand (row actions > Revoke key > Revoke): nothing left on site."
+  }
+}

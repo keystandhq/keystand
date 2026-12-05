@@ -1,0 +1,132 @@
+{
+  "format": "keyrack.recipe/2",
+  "site": "langfuse",
+  "domains": ["langfuse.com"],
+  "envVar": "LANGFUSE_SECRET_KEY",
+  "startUrl": "https://cloud.langfuse.com/",
+  "keysPage": "https://cloud.langfuse.com/",
+  "loginPatterns": [
+    "/auth/sign-in",
+    "/auth/sign-up",
+    "accounts.google.com"
+  ],
+  "steps": [
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Go to project"],
+        ["text/Go to project"]
+      ],
+      "keyrack": {
+        "note": "Org landing page: opens the first project."
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Settings"],
+        ["text/Settings"]
+      ]
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/API Keys"],
+        ["text/API Keys"]
+      ]
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Create new API keys"],
+        ["text/Create new API keys"]
+      ]
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.fill",
+      "parameters": {
+        "selectors": [
+          ["#apiKeyName"]
+        ],
+        "value": "{label}"
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/No expiration"],
+        ["text/No expiration"]
+      ],
+      "keyrack": {
+        "note": "Expiration select trigger; options No expiration, 30/60/90 days, 1 year, Custom date. (No expect: the options list has no stable selector; the select can need a second click if the first races.)"
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/30 days"],
+        ["text/30 days"]
+      ]
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Developer"],
+        ["text/Developer"]
+      ],
+      "keyrack": {
+        "note": "Role select trigger (shows 'Developer ...'); options Full access, Viewer, Developer, Application, Scores ingestion. (No expect: the options list has no stable selector; the select can need a second click if the first races.)"
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Application"],
+        ["text/Application"]
+      ],
+      "keyrack": {
+        "note": "Least privilege that still sends traces."
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.mint",
+      "parameters": {
+        "selectors": [
+          ["aria/Create API key"],
+          ["text/Create API key"]
+        ],
+        "pick": "last",
+        "note": "Dialog button; the page-level button has the same label."
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.readKey",
+      "parameters": {
+        "prefix": "sk-lf-"
+      }
+    }
+  ],
+  "revoke": {
+    "rowButton": "Open actions menu",
+    "menuItem": "Delete API key",
+    "nativeConfirm": null,
+    "confirmButton": "Permanently delete",
+    "note": "Row 'Open actions menu' > 'Delete API key' > confirm dialog 'Permanently delete' (does not name the key). Rows show the public key (pk-lf-...) in full and the secret as sk-lf-...last4, so a row can be matched by the secret's last 4."
+  },
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-05T00:00:00Z",
+  "verified": {
+    "level": "minted",
+    "at": "2026-12-05",
+    "notes": "Live 2026-12-05 through Keyrack: Google sign-in created the account (onboarding: 'Just exploring'); Go to project > Settings > API Keys > Create new API keys > name > expiration select > role select (Application) > Create API key; check endpoint needs Basic auth with public+secret key (not expressible: no check). Problems: the ledger hint is the PUBLIC key (pk-lf-), so the readKey prefix sk-lf- was not honored or the secret was not captured (match then finds no row); expiration stayed 'No expiration' (select race). Revoked by hand: row 'Open actions menu' > 'Delete API key' > 'Permanently delete'; row gone. Ledger entry stays 'active' (stale). Nothing left on site."
+  },
+  "expiry": {
+    "days": 30,
+    "note": "No expiration, 30/60/90 days, 1 year, custom."
+  },
+  "perms": ["application"],
+  "envAliases": ["LANGFUSE_API_KEY"]
+}

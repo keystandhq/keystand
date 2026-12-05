@@ -1,0 +1,85 @@
+{
+  "site": "posthog",
+  "domains": [
+    "posthog.com"
+  ],
+  "envVar": "POSTHOG_PERSONAL_API_KEY",
+  "startUrl": "https://us.posthog.com/settings/user-api-keys",
+  "keysPage": "https://us.posthog.com/settings/user-api-keys",
+  "loginPatterns": [
+    "/login",
+    "/signup",
+    "accounts.google.com",
+    "/organization/confirm-creation"
+  ],
+  "steps": [
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create personal API key"
+    },
+    {
+      "action": "fill",
+      "selector": "input[placeholder*=\"Reports bot\"]",
+      "value": "{label}"
+    },
+    {
+      "action": "click",
+      "selector": "button",
+      "text": "Never",
+      "note": "Expiration select; options 1 day, 7, 30, 90 days, 1 year."
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "30 days"
+    },
+    {
+      "action": "click",
+      "selector": "button",
+      "text": "Select preset",
+      "note": "Scope preset select."
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Project & user management",
+      "note": "Preset; scopes otherwise default to none."
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create key",
+      "mints": true
+    },
+    {
+      "action": "readKey",
+      "prefix": "phx_",
+      "selector": null
+    }
+  ],
+  "check": {
+    "url": "https://us.posthog.com/api/users/@me/",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "needs user:read scope; bogus 401"
+  },
+  "revoke": {
+    "rowButton": "Delete",
+    "menuItem": null,
+    "nativeConfirm": null,
+    "confirmButton": "Delete",
+    "note": "UNVERIFIED"
+  },
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-05T00:00:00Z",
+  "verified": {
+    "level": "docs-only",
+    "at": "2026-12-05",
+    "notes": "needs human / partial 2026-12-05: Google sign-in created the account (new org 'keyrack-test', role Other). Keys page /settings/user-api-keys > 'Create personal API key' > label, expiration select (needs click with selector 'button'; options 1 day, 7, 30, 90 days, 1 year) and scope preset select map fine, but 'Create key' did nothing (no error text, no key) with a preset chosen and the label filled; scopes default to none and per-group Read/Write buttons are not distinguishable by text. No key created; nothing left on site."
+  },
+  "expiry": {
+    "days": 30,
+    "note": "1 day, 7, 30, 90 days, 1 year, Never."
+  }
+}

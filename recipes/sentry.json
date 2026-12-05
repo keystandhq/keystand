@@ -1,0 +1,70 @@
+{
+  "site": "sentry",
+  "domains": [
+    "sentry.io"
+  ],
+  "envVar": "SENTRY_AUTH_TOKEN",
+  "startUrl": "https://sentry.io/settings/account/api/auth-tokens/",
+  "keysPage": "https://sentry.io/settings/account/api/auth-tokens/",
+  "loginPatterns": [
+    "/auth/login",
+    "/auth/register",
+    "accounts.google.com",
+    "extensions/google/setup"
+  ],
+  "steps": [
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create New Token"
+    },
+    {
+      "action": "fill",
+      "selector": "input[name=\"name\"]",
+      "value": "{label}"
+    },
+    {
+      "action": "click",
+      "selector": "#Organization--permission",
+      "text": null,
+      "note": "Organization permission select (react-select); opens No Access / Read / Read & Write / Admin. A token with no scopes is refused."
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Read",
+      "note": "exact match: org:read, least privilege."
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create Token",
+      "mints": true
+    },
+    {
+      "action": "readKey",
+      "prefix": "sntry",
+      "selector": null
+    }
+  ],
+  "check": {
+    "url": "https://sentry.io/api/0/organizations/",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "bogus 401; a token with no scopes may get 403 (still proves it exists)"
+  },
+  "revoke": {
+    "rowButton": "Revoke",
+    "menuItem": null,
+    "nativeConfirm": null,
+    "confirmButton": "Confirm",
+    "note": "Rows show 12 asterisks + last 4 and the scopes; row buttons Edit / Revoke; dialog 'Are you sure you want to revoke ... token?' shows the mask; button 'Confirm'."
+  },
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-05T00:00:00Z",
+  "verified": {
+    "level": "lifecycle",
+    "at": "2026-12-05",
+    "notes": "Live 2026-12-05 through Keyrack: Google sign-in found no Sentry account, so the 'New Organization' signup was used (org 'keyrack-test', US region, terms agreed, email updates declined); Personal Tokens > Create New Token > name > Organization permission select > Read (org:read; a token with no scopes is refused) > Create Token; sntryu_ token read from screen; check /api/0/organizations/ valid; strong match by mask+label; revoked via row Revoke > Confirm (check then unauthorised, row gone). Keyrack revoke reported 'didn't show the key as revoked' because the empty-state row of the table is read as a row, so the ledger entry stays active (stale). Tokens have no expiry option."
+  }
+}

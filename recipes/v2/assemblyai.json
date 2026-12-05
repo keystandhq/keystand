@@ -1,0 +1,73 @@
+{
+  "format": "keyrack.recipe/2",
+  "site": "assemblyai",
+  "domains": ["assemblyai.com"],
+  "envVar": "ASSEMBLYAI_API_KEY",
+  "startUrl": "https://www.assemblyai.com/dashboard/api-keys",
+  "keysPage": "https://www.assemblyai.com/dashboard/api-keys",
+  "loginPatterns": [
+    "/login",
+    "/signin",
+    "/sign-in",
+    "/signup",
+    "/sign-up",
+    "/auth",
+    "accounts.google.com"
+  ],
+  "steps": [
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Create new API key"],
+        ["text/Create new API key"]
+      ]
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.fill",
+      "parameters": {
+        "selectors": [
+          ["input[name=\"token_name\"]"]
+        ],
+        "value": "{label}"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.mint",
+      "parameters": {
+        "selectors": [
+          ["aria/Create"],
+          ["text/Create"]
+        ]
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.readKey",
+      "parameters": {
+        "prefix": ""
+      }
+    }
+  ],
+  "check": {
+    "url": "https://api.assemblyai.com/v2/transcript?limit=1",
+    "header": "authorization",
+    "value": "{key}",
+    "note": "free list call; no Bearer prefix; bogus 401"
+  },
+  "revoke": {
+    "rowButton": "Edit",
+    "menuItem": "Delete",
+    "nativeConfirm": null,
+    "confirmButton": "Delete",
+    "note": "Row icon button 'Edit <name>' opens a menu (Rename / Delete). Confirm dialog requires TYPING the key name into a textbox before Delete enables: Keyrack has no step for that, so revoke must be finished by hand. Rows show 5 head + ... + 5 tail."
+  },
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-05T00:00:00Z",
+  "verified": {
+    "level": "docs-only",
+    "at": "2026-12-05",
+    "notes": "needs human / partial 2026-12-05: Google sign-in created the account (terms agreed); key creation works (Create new API key > input[name=token_name] > Create) but the list does not refresh and Keyrack readKey found no key on screen (no key ever recorded; a manual key was created and deleted by hand: nothing left on site). Revoke confirm needs the key name typed (no recipe step for it). Account has a site-made 'Default API Key' (untouched)."
+  }
+}

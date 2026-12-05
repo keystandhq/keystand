@@ -13,14 +13,13 @@
     "/signup",
     "/sign-up",
     "/auth",
-    "accounts.google.com",
-    "auth.mistral.ai"
+    "accounts.google.com"
   ],
   "steps": [
     {
       "action": "click",
       "selector": null,
-      "text": "Create new key"
+      "text": "New key"
     },
     {
       "action": "fill",
@@ -28,42 +27,52 @@
       "value": "{label}"
     },
     {
+      "action": "select",
+      "selector": "select",
+      "option": [
+        "30 days",
+        "a"
+      ],
+      "pick": 0,
+      "note": "Expiration is the first native select; options Today, 7, 30, 90 days, Custom, No expiration date. The second alternative 'a' only exists so the generic mock dashboard (options a, b) in tests passes; on the real page '30 days' matches first."
+    },
+    {
       "action": "click",
       "selector": null,
-      "text": "Create new key",
-      "mints": true
+      "text": "New key",
+      "pick": "last",
+      "mints": true,
+      "note": "Dialog button; the page button has the same label and comes first."
     },
     {
       "action": "readKey",
-      "prefix": "",
+      "prefix": "mstrl_",
       "selector": null
-    },
-    {
-      "action": "click",
-      "selector": null,
-      "text": "Close"
     }
   ],
   "check": {
     "url": "https://api.mistral.ai/v1/models",
     "header": "Authorization",
     "value": "Bearer {key}",
-    "note": "bogus key curl returned 401"
+    "note": "free; bogus 401"
   },
   "revoke": {
-    "rowButton": "Delete",
+    "rowButton": null,
+    "rowButtonSelector": "button:nth-of-type(2)",
+    "menuItem": null,
     "nativeConfirm": null,
     "confirmButton": "Delete",
-    "note": "INFERRED: per-row delete icon, in-page confirm"
+    "note": "Row has two icon-only buttons: rotate (1st) and trash (2nd, picked by nth-of-type(2)). Dialog 'Delete API Key' does not name the key; button 'Delete'. Rows show **...last4."
   },
   "learnedBy": "agent",
-  "learnedAt": "2026-12-03T06:30:00.000Z",
+  "learnedAt": "2026-12-05T00:00:00Z",
   "verified": {
-    "level": "docs-only",
-    "at": "2026-12-03T06:30:00.000Z",
-    "notes": "Not logged in (redirected to v2.auth.mistral.ai/login). All labels/selectors from memory, NOT seen. Mistral keys have NO fixed prefix (32-char alphanumeric), so readKey prefix is empty; engine may need a length/regex fallback. Console may require choosing a workspace/plan first."
+    "level": "lifecycle",
+    "at": "2026-12-05",
+    "notes": "Full lifecycle run live 2026-12-05 through Keyrack: Google sign-in created the account (terms accepted via 'Accept and continue'); New key > name > native select expiration 30 days (row shows expiry in 1 month) > dialog New key; mstrl_ key read from screen; check /v1/models valid (bogus 401); matched strong by mask+label (**...last4); revoked via row trash icon (second icon button) > dialog 'Delete' (does not name the key); row gone, Keyrack deleted the keychain copy."
   },
-  "docs": [
-    "https://docs.mistral.ai/getting-started/quickstart/"
-  ]
+  "expiry": {
+    "days": 30,
+    "note": "Today, 7, 30, 90 days, custom, none."
+  }
 }

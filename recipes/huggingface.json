@@ -4,7 +4,11 @@
     "huggingface.co"
   ],
   "envVar": "HF_TOKEN",
-  "envAliases": ["HUGGINGFACE_API_KEY", "HUGGING_FACE_HUB_TOKEN", "HUGGINGFACEHUB_API_TOKEN"],
+  "envAliases": [
+    "HUGGINGFACE_API_KEY",
+    "HUGGING_FACE_HUB_TOKEN",
+    "HUGGINGFACEHUB_API_TOKEN"
+  ],
   "startUrl": "https://huggingface.co/settings/tokens",
   "keysPage": "https://huggingface.co/settings/tokens",
   "loginPatterns": [
@@ -57,11 +61,11 @@
     "note": "UNVERIFIED: row has a Manage menu with Delete/Invalidate and refresh; labels inferred from memory"
   },
   "learnedBy": "agent",
-  "learnedAt": "2026-12-03T07:00:00Z",
+  "learnedAt": "2026-12-05T00:00:00Z",
   "verified": {
-    "level": "canary",
-    "at": "2026-12-04",
-    "notes": "keyrack sites test passed in the logged-in main profile: Create new token -> fill displayName -> 'Create token' located (not clicked); 2 key rows readable. readKey and revoke still unverified (need a real mint)."
+    "level": "docs-only",
+    "at": "2026-12-05",
+    "notes": "needs human 2026-12-05: already signed in, but /settings/tokens redirects to huggingface.co/security-checkup ('Confirm your identity', password field) before the tokens page; password not entered. Steps unverified. Recipe domains/check unchanged."
   },
   "docs": [
     "https://huggingface.co/docs/hub/security-tokens"

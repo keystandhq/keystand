@@ -1,0 +1,77 @@
+{
+  "format": "keyrack.recipe/2",
+  "site": "google-ai-studio",
+  "domains": [
+    "aistudio.google.com",
+    "generativelanguage.googleapis.com"
+  ],
+  "envVar": "GEMINI_API_KEY",
+  "startUrl": "https://aistudio.google.com/apikey",
+  "keysPage": "https://aistudio.google.com/apikey",
+  "loginPatterns": [
+    "/login",
+    "/signin",
+    "/sign-in",
+    "/signup",
+    "/sign-up",
+    "/auth",
+    "accounts.google.com"
+  ],
+  "steps": [
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Create API key"],
+        ["text/Create API key"]
+      ]
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.fill",
+      "parameters": {
+        "selectors": [
+          ["input[aria-label=\"Name your key\"]"]
+        ],
+        "value": "{label}"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.mint",
+      "parameters": {
+        "selectors": [
+          ["aria/Create key"],
+          ["text/Create key"]
+        ]
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.readKey",
+      "parameters": {
+        "prefix": "AIza"
+      }
+    }
+  ],
+  "check": {
+    "url": "https://generativelanguage.googleapis.com/v1beta/models",
+    "header": "x-goog-api-key",
+    "value": "{key}",
+    "note": "free list of models; bogus key 400 API_KEY_INVALID"
+  },
+  "revoke": {
+    "rowButton": "more_vert",
+    "menuItem": null,
+    "nativeConfirm": null,
+    "confirmButton": "Delete",
+    "note": "UNVERIFIED"
+  },
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-05T00:00:00Z",
+  "verified": {
+    "level": "docs-only",
+    "at": "2026-12-05",
+    "notes": "blocked 2026-12-05: already signed in as the test Google account. 'Create API key' opens 'Create a new key' with 'Choose an imported project' offering only an existing project that has a billing account attached (Tier 1), so any key would be billable; no free-tier project available without creating Cloud resources. No key created. Steps are unverified past the dialog."
+  },
+  "envAliases": ["GOOGLE_API_KEY"]
+}

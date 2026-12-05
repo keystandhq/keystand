@@ -31,6 +31,9 @@ export const HELPER_NEXT = `127.0.0.1:${NEXT_PORT}`;
 export const CHECK_HOSTS: readonly string[] = [
   "agents.lumalabs.ai",
   "api.anthropic.com",
+  "api.assemblyai.com",
+  "api.cerebras.ai",
+  "api.clerk.com",
   "api.cloudflare.com",
   "api.cohere.com",
   "api.deepgram.com",
@@ -42,15 +45,21 @@ export const CHECK_HOSTS: readonly string[] = [
   "api.groq.com",
   "api.mistral.ai",
   "api.openai.com",
+  "api.pinecone.io",
   "api.replicate.com",
   "api.resend.com",
   "api.supabase.com",
   "api.tavily.com",
-  "api.together.xyz",
+  "api.together.ai",
   "api.virlo.ai",
+  "api.voyageai.com",
   "api.z.ai",
+  "console.neon.tech",
+  "generativelanguage.googleapis.com",
   "huggingface.co",
   "openrouter.ai",
+  "sentry.io",
+  "us.posthog.com",
 ];
 const ENV = "--allow-env=HOME,USER,LOGNAME,LANG,LC_ALL,TMPDIR,PATH,NO_COLOR,KEYRACK_*,KEYGAL_*";
 export const API_MINT_HOSTS = ["api.cloudflare.com"];

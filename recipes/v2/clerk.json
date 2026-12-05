@@ -1,0 +1,69 @@
+{
+  "format": "keyrack.recipe/2",
+  "site": "clerk",
+  "domains": ["clerk.com"],
+  "envVar": "CLERK_SECRET_KEY",
+  "startUrl": "https://dashboard.clerk.com/last-active?path=api-keys",
+  "keysPage": "https://dashboard.clerk.com/last-active?path=api-keys",
+  "loginPatterns": [
+    "/sign-in",
+    "/sign-up",
+    "accounts.google.com"
+  ],
+  "steps": [
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Add new key"],
+        ["text/Add new key"]
+      ]
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.fill",
+      "parameters": {
+        "selectors": [
+          ["input[name=\"name\"]"]
+        ],
+        "value": "{label}"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.mint",
+      "parameters": {
+        "selectors": [
+          ["aria/Create key"],
+          ["text/Create key"]
+        ]
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.readKey",
+      "parameters": {
+        "prefix": "sk_"
+      }
+    }
+  ],
+  "check": {
+    "url": "https://api.clerk.com/v1/users?limit=1",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "free list of users; bogus 401"
+  },
+  "revoke": {
+    "rowButton": "Delete API key",
+    "menuItem": null,
+    "nativeConfirm": null,
+    "confirmButton": "Delete key",
+    "note": "Row icon button 'Delete API key <name>' > dialog 'Delete Secret Key' naming the key; requires TYPING Delete (input[name=extraConfirmation]) before 'Delete key': no recipe step for typing, finish by hand. Row shows only name/date, key hidden behind 'Show key', so match is weak. The site-made 'default' key must never be touched."
+  },
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-05T00:00:00Z",
+  "verified": {
+    "level": "minted",
+    "at": "2026-12-05",
+    "notes": "Live 2026-12-05 through Keyrack: Google sign-in created the account; an application 'keyrack-test' (Consumer, default auth options) had to be created first; deep link dashboard.clerk.com/last-active?path=api-keys opens the keys page; Add new key > name > Create key; sk_test_ key read from screen; check /v1/users?limit=1 returns 200 by curl, but Keyrack's own check reported 'unauthorised' (same Python-urllib User-Agent suspicion as Groq, unconfirmed). Row has no mask so match is none; revoked by hand (typed 'Delete' confirm): row gone. Ledger entry stays active (stale). Nothing left on site; the site-made 'default' key is untouched."
+  }
+}

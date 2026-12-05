@@ -2,6 +2,16 @@
   "format": 1,
   "about": "Official domains per site. Lint and the helper refuse shared recipes whose domains are not listed here. Changes need maintainer review plus evidence (a docs URL on the domain, or a /.well-known or DNS proof). See docs/keyrack-v2-plan.md section 3. `docs` lists extra hosts a site's brief (briefs/<site>.json) may cite: its docs sites and official SDK repos; they are never recipe domains.",
   "sites": {
+    "algolia": {
+      "domains": [
+        "algolia.com"
+      ],
+      "reviewed": "2026-12-05",
+      "evidence": [
+        "https://www.algolia.com/doc/guides/security/api-keys/",
+        "recipes/algolia.json (agent-verified: partial)"
+      ]
+    },
     "anthropic": {
       "domains": [
         "anthropic.com",
@@ -11,6 +21,36 @@
       "evidence": [
         "https://docs.claude.com/en/api/overview",
         "recipes/anthropic.json (maintainer-verified: docs-only)"
+      ]
+    },
+    "assemblyai": {
+      "domains": [
+        "assemblyai.com"
+      ],
+      "reviewed": "2026-12-05",
+      "evidence": [
+        "https://www.assemblyai.com/docs/",
+        "recipes/assemblyai.json (agent-verified: partial)"
+      ]
+    },
+    "cerebras": {
+      "domains": [
+        "cerebras.ai"
+      ],
+      "reviewed": "2026-12-05",
+      "evidence": [
+        "https://inference-docs.cerebras.ai/introduction",
+        "recipes/cerebras.json (agent-verified: blocked)"
+      ]
+    },
+    "clerk": {
+      "domains": [
+        "clerk.com"
+      ],
+      "reviewed": "2026-12-05",
+      "evidence": [
+        "https://clerk.com/docs/guides/development/clerk-environment-variables",
+        "recipes/clerk.json (agent-verified: minted)"
       ]
     },
     "cloudflare": {
@@ -96,6 +136,20 @@
         "recipes/fireworks.json (maintainer-verified: docs-only)"
       ]
     },
+    "google-ai-studio": {
+      "domains": [
+        "aistudio.google.com",
+        "generativelanguage.googleapis.com"
+      ],
+      "reviewed": "2026-12-05",
+      "evidence": [
+        "https://ai.google.dev/gemini-api/docs/api-key",
+        "recipes/google-ai-studio.json (agent-verified: blocked)"
+      ],
+      "docs": [
+        "ai.google.dev"
+      ]
+    },
     "groq": {
       "domains": [
         "groq.com"
@@ -114,6 +168,16 @@
       "evidence": [
         "https://huggingface.co/docs/hub/security-tokens",
         "recipes/huggingface.json (maintainer-verified: canary)"
+      ]
+    },
+    "langfuse": {
+      "domains": [
+        "langfuse.com"
+      ],
+      "reviewed": "2026-12-05",
+      "evidence": [
+        "https://langfuse.com/faq/all/where-are-langfuse-api-keys",
+        "recipes/langfuse.json (agent-verified: minted)"
       ]
     },
     "lumalabs": {
@@ -141,6 +205,17 @@
         "recipes/mistral.json (maintainer-verified: docs-only)"
       ]
     },
+    "neon": {
+      "domains": [
+        "neon.tech",
+        "neon.com"
+      ],
+      "reviewed": "2026-12-05",
+      "evidence": [
+        "https://neon.com/docs/manage/api-keys",
+        "recipes/neon.json (agent-verified: partial)"
+      ]
+    },
     "openai": {
       "domains": [
         "openai.com"
@@ -164,6 +239,26 @@
         "recipes/openrouter.json (maintainer-verified: lifecycle)"
       ]
     },
+    "pinecone": {
+      "domains": [
+        "pinecone.io"
+      ],
+      "reviewed": "2026-12-05",
+      "evidence": [
+        "https://docs.pinecone.io/guides/projects/manage-api-keys",
+        "recipes/pinecone.json (agent-verified: partial)"
+      ]
+    },
+    "posthog": {
+      "domains": [
+        "posthog.com"
+      ],
+      "reviewed": "2026-12-05",
+      "evidence": [
+        "https://posthog.com/docs/api#private-endpoint-authentication",
+        "recipes/posthog.json (agent-verified: partial)"
+      ]
+    },
     "replicate": {
       "domains": [
         "replicate.com"
@@ -182,6 +277,19 @@
       "evidence": [
         "https://resend.com/docs/api-reference/api-keys/list-api-keys",
         "recipes/resend.json (maintainer-verified: docs-only)"
+      ]
+    },
+    "sentry": {
+      "domains": [
+        "sentry.io"
+      ],
+      "reviewed": "2026-12-05",
+      "evidence": [
+        "https://docs.sentry.io/api/guides/create-auth-token/",
+        "recipes/sentry.json (agent-verified: lifecycle)"
+      ],
+      "docs": [
+        "cli.sentry.dev"
       ]
     },
     "supabase": {
@@ -215,6 +323,16 @@
         "recipes/together.json (maintainer-verified: docs-only)"
       ]
     },
+    "upstash": {
+      "domains": [
+        "upstash.com"
+      ],
+      "reviewed": "2026-12-05",
+      "evidence": [
+        "https://upstash.com/docs/devops/developer-api/introduction",
+        "recipes/upstash.json (agent-verified: minted)"
+      ]
+    },
     "virlo": {
       "domains": [
         "virlo.ai"
@@ -222,6 +340,16 @@
       "reviewed": "2026-12-05",
       "evidence": [
         "recipes/virlo.json (maintainer-verified: lifecycle)"
+      ]
+    },
+    "voyage": {
+      "domains": [
+        "voyageai.com"
+      ],
+      "reviewed": "2026-12-05",
+      "evidence": [
+        "https://docs.voyageai.com/docs/api-key-and-installation",
+        "recipes/voyage.json (agent-verified: partial)"
       ]
     },
     "zai": {

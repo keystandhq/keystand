@@ -21,7 +21,7 @@
     {
       "action": "click",
       "selector": null,
-      "text": "Add Key"
+      "text": "Create key"
     },
     {
       "action": "fill",
@@ -46,10 +46,10 @@
     }
   ],
   "check": {
-    "url": "https://api.together.xyz/v1/models",
+    "url": "https://api.together.ai/v3/whoami",
     "header": "Authorization",
     "value": "Bearer {key}",
-    "note": "bogus key returned 401 via curl"
+    "note": "from brief; bogus key 401"
   },
   "revoke": {
     "rowButton": "Delete",
@@ -58,11 +58,11 @@
     "note": "UNVERIFIED"
   },
   "learnedBy": "agent",
-  "learnedAt": "2026-12-03T07:00:00Z",
+  "learnedAt": "2026-12-05T00:00:00Z",
   "verified": {
     "level": "docs-only",
-    "at": "2026-12-03T07:00:00Z",
-    "notes": "Browser not logged in (redirects to api.together.ai/signin?redirectUrl=/settings/projects/~current/api-keys; Google/GitHub/SSO only). Button labels ('Add Key'/'Create'), name field and key prefix 'tgp_v1_' are guesses; older keys were 64-char hex with no prefix. Verify before use."
+    "at": "2026-12-05",
+    "notes": "blocked: 2026-12-05 Google sign-in worked (account existed, org + 'Legacy API Key'), but 'Create key' opens 'Add a credit card to create API keys'; no key created. Button label 'Create key' seen live; name field and prefix still unverified."
   },
   "docs": [
     "https://docs.together.ai/docs/quickstart"

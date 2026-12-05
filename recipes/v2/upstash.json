@@ -1,0 +1,88 @@
+{
+  "format": "keyrack.recipe/2",
+  "site": "upstash",
+  "domains": ["upstash.com"],
+  "envVar": "UPSTASH_API_KEY",
+  "startUrl": "https://console.upstash.com/account/api",
+  "keysPage": "https://console.upstash.com/account/api",
+  "loginPatterns": [
+    "/auth/sign-in",
+    "/auth/sign-up",
+    "accounts.google.com"
+  ],
+  "steps": [
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Create API key"],
+        ["text/Create API key"]
+      ]
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.fill",
+      "parameters": {
+        "selectors": [
+          ["input[name=\"name\"]"]
+        ],
+        "value": "{label}"
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Read Only"],
+        ["text/Read Only"]
+      ],
+      "keyrack": {
+        "note": "Permissions radio."
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/30 days"],
+        ["text/30 days"]
+      ],
+      "keyrack": {
+        "note": "Expiration radio: 7, 30, 90 days, Custom, No Expiration."
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.mint",
+      "parameters": {
+        "selectors": [
+          ["aria/Submit"],
+          ["text/Submit"]
+        ]
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.readKey",
+      "parameters": {
+        "prefix": ""
+      }
+    }
+  ],
+  "revoke": {
+    "rowButton": "Delete",
+    "menuItem": null,
+    "nativeConfirm": null,
+    "confirmButton": "OK",
+    "note": "Row 'Delete' > dialog 'Do you want to delete this api key?' naming the key > 'OK'. Rows show name, permission, dates only (no mask), so the row is matched weakly by name."
+  },
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-05T00:00:00Z",
+  "verified": {
+    "level": "minted",
+    "at": "2026-12-05",
+    "notes": "Live 2026-12-05 through Keyrack: Google sign-in (account existed); Create API key > name > Read Only radio > 30 days radio (verified expires Jan 4 2027) > Submit; key (36 chars, no prefix) read from screen; validity confirmed by curl with Basic email:key (200) but Keyrack's key-only check cannot express it (Bearer 401), so check reports unknown. Rows show no mask, so match is none; revoked by hand: row Delete > OK; row gone. Ledger entry stays active (stale). Nothing left on site."
+  },
+  "expiry": {
+    "days": 30,
+    "note": "7, 30, 90 days, custom, none"
+  },
+  "perms": ["read-only"]
+}

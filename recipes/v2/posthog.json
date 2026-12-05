@@ -1,0 +1,113 @@
+{
+  "format": "keyrack.recipe/2",
+  "site": "posthog",
+  "domains": ["posthog.com"],
+  "envVar": "POSTHOG_PERSONAL_API_KEY",
+  "startUrl": "https://us.posthog.com/settings/user-api-keys",
+  "keysPage": "https://us.posthog.com/settings/user-api-keys",
+  "loginPatterns": [
+    "/login",
+    "/signup",
+    "accounts.google.com",
+    "/organization/confirm-creation"
+  ],
+  "steps": [
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Create personal API key"],
+        ["text/Create personal API key"]
+      ]
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.fill",
+      "parameters": {
+        "selectors": [
+          ["input[placeholder*=\"Reports bot\"]"]
+        ],
+        "value": "{label}"
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Never"],
+        ["text/Never"],
+        ["button"]
+      ],
+      "keyrack": {
+        "note": "Expiration select; options 1 day, 7, 30, 90 days, 1 year."
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/30 days"],
+        ["text/30 days"]
+      ]
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Select preset"],
+        ["text/Select preset"],
+        ["button"]
+      ],
+      "keyrack": {
+        "note": "Scope preset select."
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Project & user management"],
+        ["text/Project & user management"]
+      ],
+      "keyrack": {
+        "note": "Preset; scopes otherwise default to none."
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.mint",
+      "parameters": {
+        "selectors": [
+          ["aria/Create key"],
+          ["text/Create key"]
+        ]
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.readKey",
+      "parameters": {
+        "prefix": "phx_"
+      }
+    }
+  ],
+  "check": {
+    "url": "https://us.posthog.com/api/users/@me/",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "needs user:read scope; bogus 401"
+  },
+  "revoke": {
+    "rowButton": "Delete",
+    "menuItem": null,
+    "nativeConfirm": null,
+    "confirmButton": "Delete",
+    "note": "UNVERIFIED"
+  },
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-05T00:00:00Z",
+  "verified": {
+    "level": "docs-only",
+    "at": "2026-12-05",
+    "notes": "needs human / partial 2026-12-05: Google sign-in created the account (new org 'keyrack-test', role Other). Keys page /settings/user-api-keys > 'Create personal API key' > label, expiration select (needs click with selector 'button'; options 1 day, 7, 30, 90 days, 1 year) and scope preset select map fine, but 'Create key' did nothing (no error text, no key) with a preset chosen and the label filled; scopes default to none and per-group Read/Write buttons are not distinguishable by text. No key created; nothing left on site."
+  },
+  "expiry": {
+    "days": 30,
+    "note": "1 day, 7, 30, 90 days, 1 year, Never."
+  }
+}

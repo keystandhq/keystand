@@ -3,8 +3,8 @@
   "site": "fireworks",
   "domains": ["fireworks.ai"],
   "envVar": "FIREWORKS_API_KEY",
-  "startUrl": "https://fireworks.ai/account/api-keys",
-  "keysPage": "https://fireworks.ai/account/api-keys",
+  "startUrl": "https://app.fireworks.ai/settings/users/api-keys",
+  "keysPage": "https://app.fireworks.ai/settings/users/api-keys",
   "loginPatterns": [
     "/login",
     "/signin",
@@ -18,27 +18,54 @@
     {
       "type": "click",
       "selectors": [
-        ["aria/Create API Key"],
-        ["text/Create API Key"]
+        ["aria/Create API key"],
+        ["text/Create API key"]
       ]
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Personal key"],
+        ["text/Personal key"]
+      ],
+      "keyrack": {
+        "note": "Choose 'Personal key' (acts as the user; a service account key would need an extra resource)."
+      }
     },
     {
       "type": "customStep",
       "name": "keyrack.fill",
       "parameters": {
         "selectors": [
-          ["input[type=\"text\"]"]
+          ["input[name=\"name\"]"]
         ],
         "value": "{label}"
       }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/1 year"],
+        ["text/1 year"]
+      ],
+      "keyrack": {
+        "note": "Expiration select trigger shows '1 year (<date>)'; options 7 days, 30 days, 90 days, 1 year, Custom. (No expect: the options list has no stable selector; the select can need a second click if the first races.)"
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/30 days"],
+        ["text/30 days"]
+      ]
     },
     {
       "type": "customStep",
       "name": "keyrack.mint",
       "parameters": {
         "selectors": [
-          ["aria/Create Key"],
-          ["text/Create Key"]
+          ["aria/Generate personal key"],
+          ["text/Generate personal key"]
         ]
       }
     },
@@ -48,33 +75,30 @@
       "parameters": {
         "prefix": "fw_"
       }
-    },
-    {
-      "type": "click",
-      "selectors": [
-        ["aria/Close"],
-        ["text/Close"]
-      ]
     }
   ],
   "check": {
     "url": "https://api.fireworks.ai/inference/v1/models",
     "header": "Authorization",
     "value": "Bearer {key}",
-    "note": "Bogus key curl returned 401."
+    "note": "bogus key 401"
   },
   "revoke": {
-    "rowButton": "Delete",
+    "rowButton": "Open menu",
+    "menuItem": "Delete",
     "nativeConfirm": null,
-    "confirmButton": "Delete",
-    "note": "UNVERIFIED guess"
+    "confirmButton": "Delete Key",
+    "note": "Row shows name + 'ID: key_...' (not derived from the key value), no mask: match is weak (mask-fits-none). Row menu 'Open menu' > Delete > dialog requires TYPING the key name (input[name=confirmationInput]) then 'Delete Key': no recipe step for typing, so finish by hand."
   },
   "learnedBy": "agent",
-  "learnedAt": "2026-12-03T06:30:00.000Z",
+  "learnedAt": "2026-12-05T00:00:00Z",
   "verified": {
-    "level": "docs-only",
-    "at": "2026-12-03T06:30:00.000Z",
-    "notes": "Not logged in (redirects to app.fireworks.ai/login: Google/GitHub/LinkedIn/email). Labels and selector inferred, not seen. Prefix fw_ from docs/memory."
+    "level": "minted",
+    "at": "2026-12-05",
+    "notes": "Live 2026-12-05 through Keyrack: Google sign-in (account existed); Create API key > Personal key > name > expiration 30 days (select; verified expires 4 Jan 2027) > Generate personal key; fw_ key read from screen; check /inference/v1/models valid; match NONE (row shows only name and key_ id, no mask). Revoked by hand: row 'Open menu' > Delete > type key name > 'Delete Key'; row gone, check now unauthorised. Keyrack revoke not run (weak match + typed confirm); ledger entry stays 'active' (stale). Nothing left on site."
   },
-  "docs": ["https://docs.fireworks.ai/api-reference/introduction"]
+  "expiry": {
+    "days": 30,
+    "note": "Options 7 days, 30 days, 90 days, 1 year (default), Custom."
+  }
 }
