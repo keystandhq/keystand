@@ -49,7 +49,7 @@
   "verified": {
     "level": "docs-only",
     "at": "2026-12-03T07:00:00.000Z",
-    "notes": "Not logged in (redirected to /login). Labels/selector guessed from memory of the UI."
+    "notes": "Not logged in (redirected to /login). Labels/selector guessed from memory of the UI. 2026-12-05: the profile scan said the acme gmail profile was signed in, but /api-keys redirected to the marketing page resend.com/home (a 'Log in' link, no login form, so neither loginPatterns nor the login-wall heuristic fired): a false positive. Added 'resend.com/home' to loginPatterns; a loginCookie name still needs a signed-in session to learn."
   },
   "docs": [
     "https://resend.com/docs/api-reference/api-keys/list-api-keys"
@@ -63,6 +63,7 @@
     "/signup",
     "/sign-up",
     "/auth",
-    "accounts.google.com"
+    "accounts.google.com",
+    "resend.com/home"
   ]
 }

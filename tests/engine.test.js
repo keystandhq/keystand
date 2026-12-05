@@ -266,6 +266,8 @@ test("listKeyRows: one key on the page stays inside its table row (ElevenLabs)",
   assert.ok(!ours.text.includes("API Pricing"), ours.text);
   // React useId values (_r_9a_, :r1:) are per-render and tooltips are UI text: never a row identity.
   assert.deepStrictEqual(ours.ids, []);
+  // "everything..." is a search placeholder, not a masked key.
+  assert.deepStrictEqual(rows.map((r) => r.display), ["\u2022\u2022\u2022\u2022\u2022\u2022331e"]);
 });
 
 test("listKeyRows: a Radix row menu trigger gets pointer events, not just click() (ElevenLabs)", () => {
@@ -278,6 +280,16 @@ test("listKeyRows: a Radix row menu trigger gets pointer events, not just click(
   const r = engine.listKeyRows({ click: { display: "\u2022\u2022\u2022\u2022\u2022\u2022331e", text: "Open menu" } });
   assert.ok(r.clicked, JSON.stringify(r));
   assert.deepStrictEqual(got, ["pointerdown"]); // opened by pointerdown; no extra click() to toggle it shut
+});
+
+test("listKeyRows: 'Key ending in L87x' after bullets is a masked display (Tavily)", () => {
+  const row = (n, tail) => ["tr", { "data-key-name": n }, ["td", n], ["td", "0 / 1,000"],
+    ["td", ["div", ["span", "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022"], ["div", ["span", "Key ending in"], ["span", tail]]]],
+    ["td", ["button", { "aria-label": `Actions for ${n}` }, ""]]];
+  mini.install(["body", ["p", "Checking status\u2026"], ["table", ["tbody", row("agent-one", "L87x"), row("agent-two", "LnmT")]]]);
+  const rows = engine.listKeyRows();
+  assert.deepStrictEqual(rows.map((r) => r.display), ["\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022L87x", "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022LnmT"]);
+  assert.ok(rows[0].text.startsWith("agent-one"), rows[0].text);
 });
 
 // z.ai-style rows: the only row ID is key-like (masked), the delete control is an icon with no label.
