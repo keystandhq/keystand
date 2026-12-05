@@ -1,8 +1,8 @@
 # Key masks: how sites show existing keys, and matching them to local copies
 
-Research for **discover and adopt** (v2 plan, Phase 4): `discover` records keys that already exist on a
+Research for **discover and link** (v2 plan, Phase 4): `discover` records keys that already exist on a
 site (no value, only what the keys page or list API shows), and the `where` scanner's local copies are
-matched to those rows so they can be tracked, adopted and rotated. This doc owns the **data and matching**
+matched to those rows so they can be tracked, linked and rotated. This doc owns the **data and matching**
 side: what sites show (§1), the shapes that come out of it (§2), how a local value is graded against a
 row (§3), what is stored (§4), how a display is parsed (§5), what goes wrong (§6), a **key pattern
 catalog** that identifies any key found locally (§7), and the sites where matching from the page is
@@ -223,7 +223,7 @@ Evaluated per (candidate, row) pair, first rule that applies wins:
 4. **CONFLICT**: unique both ways, but hard evidence disagrees: the value is seen locally (git commit,
    history timestamp, store version) more than 48 h **before** the row's `created`; or a `site-id` /
    `introspect` id derived from `V` differs from the row's id; or the row's `siteKeyId` is value-derived and
-   differs. Adopt refuses; the human sees both facts.
+   differs. Link refuses; the human sees both facts.
 5. **STRONG**: unique both ways, `b ≥ 20` and `N × M × 2^-b ≤ 1e-4`, no soft conflict.
 6. **PROBABLE**: unique both ways but the bit test fails (e.g. OpenRouter `label(last3)`, hex last 4 with
    many candidates), or STRONG with a soft conflict (file mtime earlier than `created` − 48 h: mtimes are
@@ -233,10 +233,10 @@ The `N × M` term makes the bar rise with the haystack: `b ≥ 20` for `N × M �
 `b ≥ 26.6` at 10,000 (the "≈ 24 bits" rule of thumb for a typical laptop). Base62 last-4 (23.8 bits) is
 STRONG up to `N × M ≈ 1,450`.
 
-What each grade allows: EXACT and STRONG → `adopt` without `--include-unconfirmed`, places listed as
-`display` certainty in `where`; PROBABLE → adopt only with explicit confirmation naming the row
-(`--yes <siteLabel>`), never rotate/revoke without adopt; AMBIGUOUS / CONFLICT / NONE → no adopt; list.
-Adopt's confidence stays `strong` at most (never `certain`; that comes only from a creation diff), as the
+What each grade allows: EXACT and STRONG → `link` without `--include-unconfirmed`, places listed as
+`display` certainty in `where`; PROBABLE → link only with explicit confirmation naming the row
+(`--yes <siteLabel>`), never rotate/revoke without link; AMBIGUOUS / CONFLICT / NONE → no link; list.
+Link's confidence stays `strong` at most (never `certain`; that comes only from a creation diff), as the
 v2 plan says.
 
 ### 3.5 Worked examples (one per shape)
@@ -276,10 +276,10 @@ v2 plan says.
 
 ## 4. Data model
 
-Nothing below holds a value, a hash of an unadopted value, or a filesystem path. Places stay pointers
+Nothing below holds a value, a hash of an unlinked value, or a filesystem path. Places stay pointers
 (project id + VAR, store + name), as the ledger already does.
 
-### 4.1 Unmanaged ledger entry (one per site row)
+### 4.1 Tracked ledger entry (one per site row)
 
 ```jsonc
 {
@@ -320,9 +320,9 @@ rows that vanished get `status: "gone"`. When the page and the API disagree, kee
 
 ```jsonc
 {
-  "entry": "k_…",                                  // the unmanaged ledger entry
+  "entry": "k_…",                                  // the tracked ledger entry
   "candidate": {"kind": "env", "pointer": {"project": "p_…", "var": "LUMA_API_KEY"},   // or {"store": "1password", "name": "…"}, {"history": "zsh"}, {"git": "p_…"}
-                "keyType": "luma.api", "fp": "hmac:…" },  // fp: HMAC fingerprint (kgstores/fingerprint.py), only to dedupe copies; dropped if not adopted within the cache TTL
+                "keyType": "luma.api", "fp": "hmac:…" },  // fp: HMAC fingerprint (kgstores/fingerprint.py), only to dedupe copies; dropped if not linked within the cache TTL
   "grade": "STRONG",                               // EXACT | STRONG | PROBABLE | AMBIGUOUS | NONE | CONFLICT
   "evidence": [
     {"type": "mask-fit", "bits": 41.7, "shape": "PREFIX_HEAD"},
@@ -336,7 +336,7 @@ rows that vanished get `status: "gone"`. When the page and the API disagree, kee
 ```
 
 Matches are a cache: recomputed on every `discover`/`where` run, never trusted across a re-discover (the row
-set changes `M`). Only `adopt` turns one into durable state (the entry becomes managed, its fingerprint is
+set changes `M`). Only `link` turns one into durable state (the entry becomes managed, its fingerprint is
 stored, as the plan says).
 
 ## 5. Parsing a display

@@ -1,7 +1,7 @@
 # Key lifecycle UX: states, flows and decision branches
 
 Written 2026-12-05. Scope: what Keyrack does, asks or refuses at every step of a key's life (new, discover,
-find copies, adopt, track, rotate, revoke, clean up), for humans in a terminal, agents on `--json`, and the
+find copies, link, track, rotate, revoke, clean up), for humans in a terminal, agents on `--json`, and the
 unattended nightly run. The data side (how each provider masks keys, and how match grades are computed with
 evidence) lives in `docs/research/key-masks.md`; this file assumes its grades and owns the UX and the decision
 branches. Where this file and the code disagree after something lands, the code and CLAUDE.md win and this
@@ -25,7 +25,7 @@ independent axes; section 1.8 lists the combinations that are allowed.
 | value | meaning | how it happens today / later |
 |---|---|---|
 | `created` | Keyrack created it (browser recipe, finish-by-hand paste of a run Keyrack started, or a site API mint). Written `minted` elsewhere in this doc; same thing | `get`, `up`, `rotate` (source `extension`, `apiMinted`) |
-| `imported` | the user pointed Keyrack at the **value** (a file, a store, a paste) | `keyrack import`, `get` taking over a Keyrack item in a read store (`source: adopted:<store>` today), `adopt --from` for a value with no discovered row |
+| `imported` | the user pointed Keyrack at the **value** (a file, a store, a paste) | `keyrack import`, `get` taking over a Keyrack item in a read store (`source: linked:<store>` today), `link --from` for a value with no discovered row |
 | `discovered` | Keyrack first saw the **site row** (name, masked display, dates), not the value | `keyrack discover <site>` (Phase 4) |
 | `found` | a scan spotted the value (a file, a store, shell or git history) with no other context. Keyrack doesn't know how it got there | `keyrack where` / scan findings, identified by the pattern catalog |
 
@@ -48,21 +48,23 @@ Owner fields (no values; local only): `owner` (enum), `ownerName` (free text the
 What owner allows:
 - **Any owner:** identify, track, `where`, `check`, expiry/scope readout where the key-only check gives it, invalid-key alerts ("probably rotated or revoked by its owner", listing every place it's used), and **`keyrack replace <id> --from …`**: write a new value the owner sent to every confirmed place of the old one (rotation without minting).
 - **`yours` / `team` only:** rotate (mint) and revoke on the site, under the gates in section 3. `unknown` and `external` are refused there with `next` = "establish the owner" (run the who-am-I check, `discover`, or `--owner`), or, for `external`, a drafted message to the owner that Keyrack never sends, or "create your own key and replace this one" when the user has their own account on that site.
-- `management` (1.2) requires `owner` ∈ {yours, team}; `adopted` additionally needs the row match.
+- `management` (1.2) requires `owner` ∈ {yours, team}; `linked` additionally needs the row match.
 - Cleanup findings for `external` or `unknown` keys in shell or git history are raised one level (leaking someone else's key is worse).
 
 `list` shows both axes: `created · yours`, `found · unknown`, `imported · external (Acme)`.
 
 ### 1.2 `management`: what Keyrack may do to the key on the site
 
+User decision (2026-12-05): **a key is `linked` only when it is mapped to its row on the website** (grade STRONG or EXACT, owner yours or team). Keyrack never rotates or revokes a key it can't point to on the website. `managed` is the same as `linked` for keys Keyrack created itself (the row was seen appearing). Everything else is `tracked`. The command is `keyrack link` (was "adopt").
+
 | value | meaning | may reuse/deliver | may rotate | may revoke |
 |---|---|---|---|---|
 | `managed` | origin `minted`, value known, row grade `EXACT` | yes | yes | yes (normal checks) |
-| `adopted` | value known and linked to exactly one site row at grade `STRONG` or better, by `adopt` or by a human confirming the row | yes | yes, with a human approval for this key | yes, with a human approval naming this key |
-| `unmanaged` | anything else: a discovered row with no value, or a value with no row (or a row at `PROBABLE` or worse) | only if the value is known (it is the user's key; using it is harmless) | no (adopt first, or `--replace-only`) | no, except a discovered row revoked by its own site id with a typed confirmation (section 3.4) |
+| `linked` | value known and linked to exactly one site row at grade `STRONG` or better, by `link` or by a human confirming the row | yes | yes, with a human approval for this key | yes, with a human approval naming this key |
+| `tracked` | anything else: a discovered row with no value, or a value with no row (or a row at `PROBABLE` or worse) | only if the value is known (it is the user's key; using it is harmless) | no (link first, or `--replace-only`) | no, except a discovered row revoked by its own site id with a typed confirmation (section 3.4) |
 
 `management` is derived and stored (so `list` is cheap), recomputed whenever `valueKnown`, `row.grade` or
-`status` changes. It never goes up on its own: only `adopt`, `match --pick` (a human) or a site API that proves
+`status` changes. It never goes up on its own: only `link`, `match --pick` (a human) or a site API that proves
 identity raises it.
 
 ### 1.3 `valueKnown`
@@ -109,7 +111,7 @@ A place is a copy somewhere: a store item, a deploy secret, a file line. `keyrac
 | `digest` | the store's own digest equals ours (verified schemes: Supabase) | EXACT |
 | `delivery` | Keyrack wrote it there and the store's updated time is not later than our write (+2 min) | STRONG |
 | `name+date` | the name exists and was updated within 10 min of the key's creation; no pointer | PROBABLE |
-| `mask` (new) | the value is readable, Keyrack doesn't know it, and it fits this entry's site row mask (unmanaged keys only) | the mask grade, at most STRONG |
+| `mask` (new) | the value is readable, Keyrack doesn't know it, and it fits this entry's site row mask (tracked keys only) | the mask grade, at most STRONG |
 | `none` | unknown copy, or readably different | NONE |
 
 **A place's grade against a site row is the weaker of its two links**: place → value (table above) and
@@ -124,7 +126,7 @@ link; revokes use both.
 | status | meaning | entered by | reused/delivered? |
 |---|---|---|---|
 | `pending` | a mint is in flight, or was interrupted after the mint click | `get`/`rotate` before the click | no |
-| `active` | believed live on the site | mint stored, import, discover, adopt | yes (if value known and not `invalid`) |
+| `active` | believed live on the site | mint stored, import, discover, link | yes (if value known and not `invalid`) |
 | `retiring` | replaced by a rotation; still live for the grace period | `rotate` | no |
 | `revoked` | Keyrack revoked it and verified the row gone (or API 404) | `revoke`, `rotate --finish` | no |
 | `expired` | `validUntil` passed, or the site shows it expired | `check`, `discover`, `list` | no |
@@ -156,14 +158,14 @@ a health finding, not a lifecycle step; it may be a network blip or a key the si
 | origin | valueKnown | row.grade | → management | example |
 |---|---|---|---|---|
 | minted | true | EXACT | managed | the normal case |
-| minted | true | STRONG/PROBABLE | adopted / unmanaged | old ledger rows matched by mask only |
-| minted | false | any | unmanaged | recovery copy lost |
-| imported | true | ≥ STRONG | adopted | `.env` key adopted onto its row |
-| imported | true | ≤ PROBABLE or none | unmanaged | a key for a site whose keys page shows only names |
-| discovered | false | (the row itself) | unmanaged | `discover` output |
-| discovered | true | ≥ STRONG | adopted | a discovered row, later adopted from a local copy |
+| minted | true | STRONG/PROBABLE | linked / tracked | old ledger rows matched by mask only |
+| minted | false | any | tracked | recovery copy lost |
+| imported | true | ≥ STRONG | linked | `.env` key linked onto its row |
+| imported | true | ≤ PROBABLE or none | tracked | a key for a site whose keys page shows only names |
+| discovered | false | (the row itself) | tracked | `discover` output |
+| discovered | true | ≥ STRONG | linked | a discovered row, later linked from a local copy |
 
-Forbidden: `managed` without `EXACT`; `adopted` without a known value; any `retiring` entry that isn't the old
+Forbidden: `managed` without `EXACT`; `linked` without a known value; any `retiring` entry that isn't the old
 half of a rotation record.
 
 ### 1.9 State diagrams
@@ -176,7 +178,7 @@ stateDiagram-v2
     pending --> active: key stored + checked
     pending --> orphan: interrupted after click; row later found, value never stored
     pending --> [*]: mint failed before click (row deleted)
-    [*] --> active: import / discover / adopt
+    [*] --> active: import / discover / link
     active --> retiring: rotate (new key written to confirmed places)
     retiring --> active: rotate aborted (new key failed check / user cancels before finish)
     retiring --> revoked: rotate --finish (grace passed, not in use)
@@ -200,11 +202,11 @@ Management (raises only by evidence; lowers by loss of evidence):
 
 ```mermaid
 stateDiagram-v2
-    unmanaged --> adopted: adopt (value fits exactly one row, ≥ STRONG) / match --pick by a human
-    adopted --> managed: never (only minted keys are managed)
-    managed --> unmanaged: recovery copy lost (valueKnown=false) / row grade drops (CONFLICT)
-    adopted --> unmanaged: recovery copy lost / CONFLICT
-    unmanaged --> unmanaged: forget (ledger row dropped; site untouched)
+    tracked --> linked: link (value fits exactly one row, ≥ STRONG) / match --pick by a human
+    linked --> managed: never (only minted keys are managed)
+    managed --> tracked: recovery copy lost (valueKnown=false) / row grade drops (CONFLICT)
+    linked --> tracked: recovery copy lost / CONFLICT
+    tracked --> tracked: forget (ledger row dropped; site untouched)
 ```
 
 ---
@@ -231,7 +233,7 @@ Decisions, in order, before anything is clicked:
    Several: exit 2 with `profiles[]` (today). `--account <login>` picks. The agent never picks between accounts
    on its own unless `.keyrack.json` names the account.
 2. **Reuse or mint.** Reuse only `active` entries with `valueKnown`, `validity != invalid`, management
-   `managed|adopted|unmanaged-with-value`, matching `--label/--id/--perm/--scope`, same account. Exactly one →
+   `managed|linked|tracked-with-value`, matching `--label/--id/--perm/--scope`, same account. Exactly one →
    reuse. Several → exit 2 `ambiguous` + `candidates` (today). None → mint.
 3. **Minting needs a yes.** First key ever for a site, or any `--new`: H gets a prompt; A must have asked the
    human first (skill rule) and passes `--new`/`--yes`; N never mints except as part of an opted-in
@@ -290,7 +292,7 @@ Nothing on the site was changed. Next: keyrack where --site openai   (find local
 JSON: `{"schema":"keyrack.discover/1","status":"ok","site":"openai","account":"acme","complete":true,
 "rows":[{"key_id":"d-7e91…","siteKeyId":"key_…","siteLabel":"Old laptop","display":"sk-…a1b2",
 "createdOnSite":"2025-03-02","lastUsed":{"at":"2026-07-16","granularity":"day"},"origin":"discovered",
-"management":"unmanaged","linked":null}],"gone":["2f0d…"],"next":[{"who":"agent","command":"keyrack where --site openai --json"}]}`
+"management":"tracked","linked":null}],"gone":["2f0d…"],"next":[{"who":"agent","command":"keyrack where --site openai --json"}]}`
 
 Exit: 0; 2 when signed out, wrong account, or the site needs a re-auth; 1 when the page didn't parse (no
 rows written).
@@ -304,7 +306,7 @@ Two additions:
   `prefix`/`keyPattern`), including ones not in the ledger; each value is read in memory, fingerprinted, and
   matched: against ledger fingerprints (→ `fingerprint`), else against discovered rows' masks (→ `mask` with the
   key-masks grade), else `none` ("a key Keyrack can't place").
-- `where <id>` on an unmanaged discovered entry: lists places by `mask` certainty, with the grade.
+- `where <id>` on an tracked discovered entry: lists places by `mask` certainty, with the grade.
 
 Text (H):
 
@@ -323,10 +325,10 @@ No values were shown or stored.
 JSON (`keyrack.where/3`): each place `{store|path, name|line, var, key_id|null, certainty, grade, evidence[],
 candidates[]}`, plus `unreadable[]` and `findings[]` (as today). Paths are output only, never stored.
 
-Agent view: never open the paths to look. To act on an unplaced key, the next step is `identify`/`adopt`
+Agent view: never open the paths to look. To act on an unplaced key, the next step is `identify`/`link`
 (2.4/2.9), not reading the file.
 
-### 2.4 Adopt: `keyrack adopt <id> --from <path:VAR | store:name>`
+### 2.4 Link: `keyrack link <id> --from <path:VAR | store:name>`
 
 Links a local value to one site row and takes over its lifecycle. Reads the value in memory, fingerprints it,
 puts a recovery copy in the Keychain, adds a pointer for the place it came from, sets `valueKnown`, links the
@@ -334,18 +336,18 @@ row with grade and evidence. Never touches the site.
 
 | value fits… | H | A | N |
 |---|---|---|---|
-| exactly one row, ≥ STRONG | show row (name, display, created, last used), `[y/N]` → adopted, exit 0 | `--yes` allowed (adopt is local and undoable with `forget`) → exit 0 | never (not a nightly action) |
+| exactly one row, ≥ STRONG | show row (name, display, created, last used), `[y/N]` → linked, exit 0 | `--yes` allowed (link is local and undoable with `forget`) → exit 0 | never (not a nightly action) |
 | one row, PROBABLE | "This probably is X (only the last 4 characters are visible). Is it? Open OpenAI to compare: [link]" → `y` makes it STRONG (`human-pick`) | exit 2, `candidates:[1]`, `next: human` | — |
 | several rows (AMBIGUOUS) | numbered pick list, or "none of these" | exit 2 + `candidates` | — |
 | no row (NONE) | "OpenAI shows no key that fits. Import it as an unplaced key? (Keyrack can use it but won't rotate or revoke it)" | exit 2 `next: [import, discover again]` | — |
 | a row that is already another entry's (CONFLICT) | refuse; show both | exit 2 | — |
 | the value already in the ledger | "Already known as prod-backend." exit 0, `already: true` | same | — |
 
-Before adopting, `adopt` runs the site's check on the value: `invalid` → refuse ("this key no longer works on
-OpenAI; nothing to adopt; delete the copy"). `unknown` → allowed, with a note.
+Before linking, `link` runs the site's check on the value: `invalid` → refuse ("this key no longer works on
+OpenAI; nothing to link; delete the copy"). `unknown` → allowed, with a note.
 
 `keyrack identify <path:VAR | store:name>` is the read-only half (which site, which ledger key or site row,
-grade, evidence). `adopt --from` without an id runs identify and adopts only if the answer is a single row at
+grade, evidence). `link --from` without an id runs identify and links only if the answer is a single row at
 `STRONG` or better.
 
 ### 2.5 Track: `list`, expiry, unused
@@ -359,7 +361,7 @@ section 5.2. Tracking findings, computed at `list`/`health` time from the ledger
 - **unused**: `lastUsed` older than 90 days, or `never` and created more than 30 days ago. Only from the site's
   own last-used (page or API); Keyrack never infers use. If the site doesn't show it, the column says `n/a`,
   not "unused".
-- **unmanaged**: discovered keys with no local copy found ("nobody on this machine uses it"; could be a server).
+- **tracked**: discovered keys with no local copy found ("nobody on this machine uses it"; could be a server).
 - **stale check**: `checkedAt` older than 30 days on a managed key.
 
 Agent use: `keyrack list --json --site openai` to choose keys (by label/perms/account), `keyrack health --json`
@@ -419,11 +421,11 @@ human items.
    nothing deleted locally, exit 1 (or 2 if a human step is needed, e.g. re-auth). Deletion failures → `revoked`
    with `pending` deletes, exit 3, `keyrack sync`.
 
-Text (H, adopted key used recently):
+Text (H, linked key used recently):
 
 ```
 $ keyrack revoke staging
-staging on OpenAI (acme). Keyrack did not make this key; you adopted it on 2026-12-01.
+staging on OpenAI (acme). Keyrack did not make this key; you linked it on 2026-12-01.
 OpenAI says it was last used today.
 Revoking it breaks whatever uses it:
   Keyrack will delete   .env (myapp-staging), Keychain
@@ -433,7 +435,7 @@ Revoked on OpenAI (row gone). Deleted from .env and Keychain. Nothing else was c
 ```
 
 JSON (A) when it needs the human: `{"status":"needs_human","action":"revoke","reason":"in_use",
-"key":{"key_id":"…","origin":"imported","management":"adopted","grade":"STRONG"},
+"key":{"key_id":"…","origin":"imported","management":"linked","grade":"STRONG"},
 "lastUsed":{"at":"2026-12-05","granularity":"day"},"blast":{"deletes":["env","keychain"],"breaks":["vercel:myapp-staging"]},
 "next":[{"who":"human","do":"Approve revoking 'staging' (OpenAI) in the Keyrack popup, or run `keyrack revoke staging` in a terminal","blocking":true},
 {"who":"agent","after":"approved","command":"keyrack revoke staging --yes --approval ap_93c1 --json"}],"exit":2}`
@@ -444,8 +446,8 @@ These are findings from `where`, not states. The fix for a leaked value is alway
 deleting the line doesn't un-leak it). Flow:
 
 1. `keyrack health` / `where` lists the finding with the key and the exact place.
-2. Managed/adopted key → suggested `keyrack rotate <id>` (needs a yes). Unmanaged key in history → adopt first
-   (the history line is itself a readable copy, so `adopt --from ~/.zsh_history:8812` is allowed; it only reads),
+2. Managed/linked key → suggested `keyrack rotate <id>` (needs a yes). Tracked key in history → link first
+   (the history line is itself a readable copy, so `link --from ~/.zsh_history:8812` is allowed; it only reads),
    then rotate.
 3. After rotation the old value is revoked at finish; the finding then shows "leaked value is revoked; delete
    line 8812 when convenient" (yellow, not red).
@@ -466,16 +468,16 @@ Found by `where --repo` (name with `key_id: null`) or `where --site` (value fits
 $ keyrack where --repo
 OPENAI_API_KEY   .env              not a Keyrack key
   OpenAI (from the sk-proj- prefix). Keyrack hasn't looked at your OpenAI keys yet.
-  Next: keyrack discover openai   then   keyrack adopt --from .env:OPENAI_API_KEY
+  Next: keyrack discover openai   then   keyrack link --from .env:OPENAI_API_KEY
 ```
 
-Decision chain (each step read-only until adopt):
+Decision chain (each step read-only until link):
 1. **Which site?** By recipe prefix/pattern. No recipe matches → "unknown key type"; nothing more (Keyrack can't
    manage sites it has no recipe or brief for; `import --site X` is the manual route).
 2. **Has the site been discovered for the right account?** No → `next: agent: keyrack discover <site>` (A may
    run it: read-only), or H is asked.
-3. **Identify** → grade → adopt per the 2.4 table.
-4. **Does it work?** `check` first; an invalid key is reported as "dead copy, delete it", never adopted.
+3. **Identify** → grade → link per the 2.4 table.
+4. **Does it work?** `check` first; an invalid key is reported as "dead copy, delete it", never linked.
 
 ---
 
@@ -495,11 +497,11 @@ Axes used in the tables:
 | entry | H | A | N | exit if refused |
 |---|---|---|---|---|
 | managed (minted, EXACT) | show plan, `[y/N]` | runs with `--yes` (the agent asked the human in chat); without it: exit 2 with the plan | only `rotate --expiring` when config `nightly.rotateExpiring: true`, every confirmed place is `rw`/`wo` and ready, and there are no unconfirmed places; else queued to health | 2 |
-| adopted (STRONG) | plan + "Keyrack didn't make this key" + type its site name | exit 2 → **popup approval** for this key; re-run with `--approval <id>` | never | 2 |
-| unmanaged, value known, PROBABLE | refuse; offer `keyrack match <id> --pick` (human confirms the row → STRONG) or `--replace-only` | exit 2, `candidates` = the one row with evidence | never | 2 |
+| linked (STRONG) | plan + "Keyrack didn't make this key" + type its site name | exit 2 → **popup approval** for this key; re-run with `--approval <id>` | never | 2 |
+| tracked, value known, PROBABLE | refuse; offer `keyrack match <id> --pick` (human confirms the row → STRONG) or `--replace-only` | exit 2, `candidates` = the one row with evidence | never | 2 |
 | AMBIGUOUS | refuse; numbered candidates; pick → STRONG | exit 2 + `candidates` | never | 2 |
 | NONE (value known, no row) | refuse by default; `--replace-only` (mint + write; old key is not revoked by Keyrack: "delete it on the site yourself") | exit 2; `--replace-only` needs popup approval | never | 2 |
-| row only (discovered, no value) | refuse: "adopt it first"; if `where` found exactly one STRONG copy, offer to adopt now | exit 2, `next: agent: keyrack adopt … --yes` when the copy is STRONG and unique | never | 2 |
+| row only (discovered, no value) | refuse: "link it first"; if `where` found exactly one STRONG copy, offer to link now | exit 2, `next: agent: keyrack link … --yes` when the copy is STRONG and unique | never | 2 |
 | CONFLICT | refuse; show the evidence; `keyrack resolve <id>` | exit 2 | never; health red | 2 |
 | status ≠ active (retiring, orphan, …) | retiring → "a rotation is in progress" → `--resume`/`--finish`; others refuse | same | `--finish`/`--resume` only | 0 for no-op resume, else 2 |
 | `keyrack-token-creator`, derived (S3) rows | refuse (today) | same | same | 1 |
@@ -513,7 +515,7 @@ Axes used in the tables:
 | fingerprint / digest | write, read back, `done` (all drivers) | — (can't be fingerprint) | — | preflight refuses before minting (exit 2: "Unlock 1Password, then run it again. Nothing was changed.") |
 | delivery | write, read back if readable, `done` | write, verify updated time moved, `done` | `manual` (listed with the exact by-hand step); exit 2 at the end | preflight refuses (exit 2), unless H `--allow-partial` → `todo`, exit 3 |
 | name+date | H: per-place `[y/N]`, default N. A: only with popup approval listing that place (`--include-unconfirmed` alone is refused under `--json`). N: never | same | `manual` | skipped, listed |
-| mask | never written (the entry isn't adopted, so rotate didn't start; see 3.1) | | | |
+| mask | never written (the entry isn't linked, so rotate didn't start; see 3.1) | | | |
 | none / CONFLICT | never written; listed "unknown copy: may hold another key" | | | |
 | local file / shell history / other machine | `manual` (listed); git history → cleanup finding | | | |
 
@@ -548,8 +550,8 @@ Overrides:
 |---|---|---|---|---|
 | managed (EXACT) | not used in 7 days / never / n/a, and every place is a confirmed Keyrack store | `--yes` or `[y/N]` → revoke → 0 (3 if deletions pend) | `--yes` → same | never (revoke is not nightly work; only `rotate --finish` is) |
 | managed (EXACT) | used in the last 7 days, **or** places Keyrack can't delete exist | warning with blast radius, type `revoke` to confirm | exit 2 `in_use`/`would_break` → popup approval | never |
-| adopted (STRONG) | any | blast radius + type the site name of the key | exit 2 → popup approval naming the key | never |
-| row only (discovered, unmanaged), pinned by its own `siteKeyId` | last used > 30 days ago or never | "Keyrack has never seen this key's value; anything using it will break" + type the site name → revoke | exit 2 always (popup approval only) | never |
+| linked (STRONG) | any | blast radius + type the site name of the key | exit 2 → popup approval naming the key | never |
+| row only (discovered, tracked), pinned by its own `siteKeyId` | last used > 30 days ago or never | "Keyrack has never seen this key's value; anything using it will break" + type the site name → revoke | exit 2 always (popup approval only) | never |
 | row only | used in the last 30 days, or n/a | refuse: "revoke it on the site yourself if you're sure" + the row's name and display | exit 2 | never |
 | PROBABLE / AMBIGUOUS / NONE | any | refuse; `match --pick` (H) to pin the row first; AMBIGUOUS lists candidates | exit 2 + candidates/evidence | never |
 | CONFLICT | any | refuse; `keyrack resolve <id>` | exit 2 | never |
@@ -618,15 +620,15 @@ notification ("Keyrack: 2 things need you").
   "schema": "keyrack.<command>/<n>",
   "status": "ok | needs_human | partial | error",
   "exit": 0,
-  "action": "minted | reused | discovered | adopted | rotated | finished | revoked | identified | ambiguous | refused | none",
-  "reason": "in_use | would_break | ambiguous | conflict | not_adopted | locked_store | signed_out | wrong_account | needs_approval | label_taken | …",
+  "action": "minted | reused | discovered | linked | rotated | finished | revoked | identified | ambiguous | refused | none",
+  "reason": "in_use | would_break | ambiguous | conflict | not_linked | locked_store | signed_out | wrong_account | needs_approval | label_taken | …",
   "key": {"key_id": "…", "site": "openai", "account": "acme", "label": "prod-backend", "hint": "sk-proj-AbCd…wxyz",
           "origin": "minted", "management": "managed", "status": "active", "grade": "EXACT", "evidence": ["creation-diff"],
           "validity": "valid", "checkedAt": "…", "lastUsed": {"at": "…", "granularity": "day"}},
   "candidates": [
     {"key_id": "…|null", "siteKeyId": "…", "label": "…", "siteLabel": "…", "display": "sk-…a1b2", "account": "acme",
      "createdOnSite": "…", "lastUsed": "…", "grade": "PROBABLE", "evidence": ["mask:tail4"],
-     "choose": "keyrack adopt --from .env:OPENAI_API_KEY --row key_8f2 --json"}
+     "choose": "keyrack link --from .env:OPENAI_API_KEY --row key_8f2 --json"}
   ],
   "done": [], "failed": [], "pending": [],
   "next": [
@@ -677,7 +679,7 @@ user's Chrome. Same mechanism for MCP (`keyrack_revoke` keeps its `confirm` cons
 |---|---|
 | `get` | reuses the key it just made (exit 0, `action: reused`) |
 | `discover` | upserts; unchanged rows unchanged; `gone` only on a complete page |
-| `adopt` | same value + same row → `already: true`, exit 0; same value, different row → CONFLICT |
+| `link` | same value + same row → `already: true`, exit 0; same value, different row → CONFLICT |
 | `rotate <id>` while open | = `--resume`; never a second mint |
 | `rotate --finish` | revokes what's due, reports the rest; safe every hour |
 | `revoke` on revoked/gone | exit 0, `already: true` |
@@ -687,7 +689,7 @@ user's Chrome. Same mechanism for MCP (`keyrack_revoke` keeps its `confirm` cons
 
 - Read-only commands never need a yes: `list`, `check`, `where`, `identify`, `discover`, `health`, `match`
   (without `--pick`), any `--dry-run`.
-- Local, undoable writes need a yes from H, or `--yes` from A: `adopt`, `forget`, `label`, `import`.
+- Local, undoable writes need a yes from H, or `--yes` from A: `link`, `forget`, `label`, `import`.
 - Site-changing writes need a yes per section 3; destructive ones follow 3.5.
 - Nothing ever falls through to "the first match" (see gap G13: today's revoke resolves an id prefix to the
   first ledger row that starts with it).
@@ -728,7 +730,7 @@ each, grouped by site and account:
 openai · acme
   NAME              KIND      MATCH     STATE      CHECK        USED       EXPIRES   PLACES
   prod-backend      keyrack   exact     active     ok 2d        3h ago     -         .env, keychain, gh  (+1 unconfirmed)
-  staging           adopted   strong    active     ok 1d        today      -         .env, keychain
+  staging           linked   strong    active     ok 1d        today      -         .env, keychain
   Old laptop        found     -         active     -            142d ago   -         ~/work/old/.env (strong)
   test, zapier      found     -         active     -            n/a        -         ~/scratch/test.py (2 fit)
   prod-backend(old) keyrack   exact     retiring   -            -          -         revoke after Dec 8
@@ -736,7 +738,7 @@ cloudflare · user@
   r2-media          keyrack   exact     active     ok 5d        never      Mar 1     .env, gh
 ```
 
-- KIND = origin × management in one word: `keyrack` (minted, managed), `adopted`, `imported` (value, no row),
+- KIND = origin × management in one word: `keyrack` (minted, managed), `linked`, `imported` (value, no row),
   `found` (discovered, value unknown).
 - MATCH = row grade in words (`exact`, `strong`, `probably`, `several`, `no row`, `conflict`).
 - USED = the site's last used; `n/a` when the site doesn't say; never inferred.
@@ -766,7 +768,7 @@ OK: 14 keys on 6 sites look healthy. Last discover: openai 2h ago, cloudflare 1d
 
 Exit: 0 nothing red or yellow, 3 yellow only, 2 anything red. `--json`: `keyrack.health/1` with
 `items[{severity, kind, key_id, site, account, text, fix: {who, command}}]` and per-site `{site, account,
-keys, managed, adopted, found, lastDiscover, lastCheck}`. `doctor` prints the "Act now" count and points at
+keys, managed, linked, found, lastDiscover, lastCheck}`. `doctor` prints the "Act now" count and points at
 `health`.
 
 ---
@@ -790,7 +792,7 @@ profile is now signed in as someone else → exit 2 `wrong_account`, nothing min
 ### 6.3 Key regenerated with the same name
 - **New row, same name, old row gone** (deleted and re-created by hand): the old entry → `gone`; the new row →
   `found`. Never linked by name. If `.env` still fingerprint-matches the old entry, health: "your .env holds a
-  key OpenAI no longer has; the site has a newer key with the same name (made Dec 2). Adopt it from wherever you
+  key OpenAI no longer has; the site has a newer key with the same name (made Dec 2). Link it from wherever you
   put it, or delete this copy."
 - **Same `siteKeyId`, different display** ("roll"/"regenerate" that keeps the id, e.g. Stripe-style rolling):
   CONFLICT on the entry until `check` answers: old value `invalid` (twice) → entry `gone` (reason `rolled`),
@@ -800,8 +802,8 @@ profile is now signed in as someone else → exit 2 `wrong_account`, nothing min
 ### 6.4 A site that hides keys
 | what the site shows | best possible grade for non-minted keys | revoke by Keyrack |
 |---|---|---|
-| prefix + head + tail | STRONG | minted and adopted |
-| tail only / prefix only | PROBABLE (STRONG after a human pick) | minted (pinned by creation diff/siteKeyId); adopted only after pick |
+| prefix + head + tail | STRONG | minted and linked |
+| tail only / prefix only | PROBABLE (STRONG after a human pick) | minted (pinned by creation diff/siteKeyId); linked only after pick |
 | name + dates only | PROBABLE | minted keys whose unique label is the `rowText`; never others |
 | no list at all (key shown once, nothing to manage) | NONE | never; `revocable: false`. Rotate = `--replace-only`; the human deletes the old key by hand; Keyrack marks it `revoked` only when the human says so (`keyrack forget --revoked-by-hand`) and `check` says invalid |
 
@@ -837,7 +839,7 @@ Examples that set CONFLICT:
 - the same `siteKeyId` reappears after `gone`;
 - two entries claim the same row.
 
-Effect: every entry involved is frozen for rotate/revoke/adopt (reads still work; `get` keeps reusing a key whose
+Effect: every entry involved is frozen for rotate/revoke/link (reads still work; `get` keeps reusing a key whose
 value checks valid). `keyrack resolve <id>` (H only, interactive) shows each piece of evidence with its source
 and time and offers the only safe outcomes: pick which entry owns the row (→ STRONG, `human-pick`), mark a place
 "holds another key", or `forget` an entry. A/N: exit 2 / health red.
@@ -858,13 +860,13 @@ bugs or cheap.
 | # | gap | today (read in the code) | belongs in |
 |---|---|---|---|
 | G1 | `origin` / `management` / `valueKnown` flags | only `source` (`extension`, `import`, `adopted:<store>`); no management concept | ledger types: Phase 2 (`src/core/ledger.ts` reads old rows into the new shape); written by Phase 4 |
-| G2 | grades EXACT…CONFLICT with `evidence[]` | `siteRecord.confidence` certain/strong/weak/ambiguous; no PROBABLE/NONE/CONFLICT, no evidence list | Phase 4 (with discover/adopt), using key-masks.md |
+| G2 | grades EXACT…CONFLICT with `evidence[]` | `siteRecord.confidence` certain/strong/weak/ambiguous; no PROBABLE/NONE/CONFLICT, no evidence list | Phase 4 (with discover/link), using key-masks.md |
 | G3 | `expired`, `gone` statuses; `invalid` → verification | statuses: pending, active, invalid, retiring, revoked, orphan; expiry only a `list` warning | Phase 4; read-compat in Phase 2 |
 | G4 | `lastUsed` stored on the entry, shown in `list` | only Cloudflare `last_used_on`, fetched inside `rotate --finish`, not stored | Phase 4; per-site last-used visibility as a site-brief field (Phase 2 brief schema: `keysPage.lastUsed: minute|day|none`, `masking`, `listComplete`) |
 | G5 | `permsSource` grouped recorded/verified | values recipe/user/import/site/cloudflare-api exist | Phase 4 (display only) |
 | G6 | `discover` | not built (`rows` job, `mask_fits`, Cloudflare token API exist) | Phase 4 (planned) |
 | G7 | `where --site`, `mask` certainty, unknown values | scanner finds **ledger** values only (hint then hash); unknown keys appear only as names in `where --repo` (`key_id: null`) | Phase 4 |
-| G8 | `identify`, `adopt`, `forget`, `match --pick`, `resolve` | `import` (env file only), `match` (no pick) | Phase 4 |
+| G8 | `identify`, `link`, `forget`, `match --pick`, `resolve` | `import` (env file only), `match` (no pick) | Phase 4 |
 | G9 | rotate preflight (stores ready, site signed in) before minting | `plan()` checks only whether a store can be written at all (detect-only, argv); a locked 1Password is found at write time → partial | Python fix (small: reuse `store_statuses` before mint) and Phase 4 |
 | G10 | per-place approval for unconfirmed places; `--include-unconfirmed` refused under `--json` without approval | global flag, accepted from anyone | Phase 4 (+ popup approvals G15) |
 | G11 | usage-aware finish: day granularity, 7-day grace without signal, hold when places are left and no signal | finish revokes after grace when `last_used` is None (no signal) even if unconfirmed places remain | Python fix (hold when no signal and `plan.unconfirmed`/`manual` were left) and Phase 4 |
@@ -880,7 +882,7 @@ bugs or cheap.
 | G21 | cleanup findings with severity, public-repo check, fix command | findings "key in shell history" / "key in git history" with advice | Phase 4 |
 | G22 | `label_taken` against site names seen by discover | uniqueness only among ledger labels | Phase 4 (needs G6) |
 | G23 | `invalid` needs two clear answers 10 min apart before acting | one `False` sets `status: invalid` | Python fix (cheap) and Phase 4 |
-| G24 | MCP tools `keyrack_discover`, `keyrack_identify`, `keyrack_adopt`, `keyrack_health`; `approval` on revoke/rotate | MCP table lists get/where/rotate/list/check/revoke | Phase 3 (schemas), wired in Phase 4 |
+| G24 | MCP tools `keyrack_discover`, `keyrack_identify`, `keyrack_link`, `keyrack_health`; `approval` on revoke/rotate | MCP table lists get/where/rotate/list/check/revoke | Phase 3 (schemas), wired in Phase 4 |
 
 ---
 
