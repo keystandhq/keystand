@@ -12,6 +12,7 @@ JSON input and prints JSON. It never touches the real ~/.keyrack.
   py_oracle.py perms                 stdin [{fn, args}, ...] -> [{ok, value | error}, ...]
   py_oracle.py ledger                stdin [[entry, ...], ...] -> [{text, loaded} | {error}]   (Ledger.save then load)
   py_oracle.py config                stdin [{config, site, to, project}, ...] -> [{targets, recovery, source, strict} | {error}]
+  py_oracle.py rows                  stdin [{fn: mask_fits|visible_random|site_id|match_rows|gone, args}] -> [result, ...]
   py_oracle.py dryrun                stdin {port, cwd, cases: [{site, var, env, to, new, perms, scope, label, key_id}]}
                                      -> [keyrack.dryrun/1 report, ...]   (dry_get_report; the helper port is a dead one)
 """
@@ -87,6 +88,22 @@ def main():
                 res.append({"targets": [[n, o] for n, o in pl.targets], "recovery": pl.recovery, "source": pl.source, "strict": pl.strict})
             except (C.ConfigError, ValueError) as e:
                 res.append({"error": str(e)})
+        print(json.dumps(res))
+    elif cmd == "rows":
+        res = []
+        for c in data:
+            a = c["args"]
+            if c["fn"] == "gone":   # the helper's /match rule, as written there
+                rows, known, disp, key = a
+                row = next((x for x in rows if kg.site_id(x) == known), None)
+                proof = not row and not (not rows or (disp and any(x.get("display") == disp for x in rows))
+                                         or any(x.get("display") and kg.mask_fits(x["display"], key) for x in rows))
+                res.append(bool(proof))
+            elif c["fn"] == "match_rows":
+                row, how = kg.match_rows(*a)
+                res.append([row, list(how)])
+            else:
+                res.append(getattr(kg, c["fn"])(*a))
         print(json.dumps(res))
     elif cmd == "dryrun":
         kg.PORT = data["port"]          # nothing listens there: "helper not running", never the live 8799

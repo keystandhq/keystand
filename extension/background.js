@@ -734,11 +734,14 @@ async function probeSite(recipe, timeout = 30000) {
 // hasn't changed for a moment, so "exactly one row matches" isn't judged on a half-drawn table.
 async function stableRows(tabId, timeout) {
   const t0 = Date.now();
-  let last = null, same = 0;
+  let last = null, same = 0, firstSeen = 0;
   while (Date.now() - t0 < timeout) {
     const r = await inPage(tabId, listKeyRows).catch(() => null);
     const n = r && r.length ? r.length : 0;
-    if (n && last === n) { if (++same >= 2) return r; } else same = 0;
+    if (n && !firstSeen) firstSeen = Date.now();
+    // Tables often paint a first row (or a skeleton) before the rest: need the count steady for ~2 s
+    // and at least 2.5 s since the first row appeared.
+    if (n && last === n) { if (++same >= 4 && Date.now() - firstSeen >= 2500) return r; } else same = 0;
     last = n;
     await sleep(500);
   }

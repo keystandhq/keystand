@@ -36,6 +36,7 @@ export const ENGINE_NEXT = 6; // the extension engine keyrack-next needs (native
 export const SESSION_SECONDS = 30 * 60;
 export const PAIR_SECONDS = 10 * 60;
 const MAX_PENDING = 8;
+export const STRIKE_GAP_MS = 10 * 60 * 1000;
 
 export interface HelperOpts {
   home: string; // ~/.keyrack
@@ -696,19 +697,37 @@ export class Helper {
       }
       verdicts.set(e.id, [ok, why]);
     }
-    const at = new Date().toISOString().replace(/\.\d{3}Z$/, "+00:00");
+    // Two strikes (docs/key-lifecycle-ux.md §8 decision 6): a key is invalid only after two clear "unauthorised"
+    // answers at least 10 minutes apart; the first one is "check failed, will retry" (checkFailedAt).
+    const now = Date.now();
+    const at = new Date(now).toISOString().replace(/\.\d{3}Z$/, "+00:00");
+    const final = new Map<string, Verdict>();
     if (verdicts.size) {
       await lg.edit((es) => {
         for (const x of es) {
           const v = verdicts.get(x.id);
           if (!v) continue;
-          x.validity = v[0] === true ? "valid" : v[0] === false ? "invalid" : "unknown";
+          let ok = v[0];
+          if (ok === false) {
+            const first = Date.parse(String(x.checkFailedAt ?? ""));
+            if (Number.isFinite(first) && now - first >= STRIKE_GAP_MS) {
+              delete x.checkFailedAt;
+            } else {
+              if (!Number.isFinite(first)) x.checkFailedAt = at;
+              ok = null;
+              v[1] =
+                "the site said unauthorised once; checking again later (invalid after a second answer 10+ minutes on)";
+            }
+          } else if (ok === true) delete x.checkFailedAt;
+          final.set(x.id, ok);
+          x.validity = ok === true ? "valid" : ok === false ? "invalid" : "unknown";
           x.checkedAt = at;
-          if (v[0] === false) x.status = "invalid";
-          else if (v[0] === true && x.status === "invalid") x.status = "active";
+          if (ok === false) x.status = "invalid";
+          else if (ok === true && x.status === "invalid") x.status = "active";
         }
       });
     }
+    for (const [id, ok] of final) verdicts.get(id)![0] = ok;
     for (const e of entries) {
       const v = verdicts.get(e.id);
       if (!v) continue;

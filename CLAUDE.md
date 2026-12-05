@@ -482,6 +482,9 @@ Plan: `docs/keyrack-v2-plan.md` (phases, permissions, recipe v2, MCP, trust pipe
   (CLI, net only 8798) and `dist/keyrack-next-helper` (serve; start in `$HOME`). Dev: `deno task serve`.
   Node tests: `tests/replay.test.js` (v2 engine vs v1 on the recordings + a mock dashboard per recipe),
   `tests/background.test.js` (the 8798 drive surface in a sandbox). Storage plan: §8.2 of the plan.
+  `src/core/rows.ts` = the Python row-identity rules (site_id noise filter, two-proof "gone", mask+label strong;
+  differential `tests/deno/rows_test.ts`). `keyrack-next check` uses two strikes before `invalid` (lifecycle
+  decisions, `docs/key-lifecycle-ux.md` §8, recorded in the plan's Phase 4).
 - After changing `src/extension/*.ts` run `deno task build`; after `THIRD_PARTY_NOTICES` or `src/permissions.ts`,
   `deno task compile`. After changing a v1 recipe, `deno run -A src/cli/main.ts recipe convert`.
 

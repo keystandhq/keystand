@@ -5,7 +5,7 @@ import { lintV1, regexProblem } from "../../src/core/recipe/lint_v1.ts";
 import { recipeHash } from "../../src/core/pyjson.ts";
 import { v1ToV2 } from "../../src/core/recipe/convert.ts";
 import { storeStatus } from "../../src/cli/dryrun.ts";
-import { startHelper } from "../../src/helper/server.ts";
+import { startHelper, STRIKE_GAP_MS } from "../../src/helper/server.ts";
 import { deadPort, runEnv } from "./_helpers.ts";
 
 allowTestRoots();
@@ -146,4 +146,8 @@ Deno.test("D12-D15: keyrack-next's helper - pairing required, no screenshot/tabs
   // D15: the TS CLI has no agent screenshot
   const sc = await tsCli(["screenshot", "x.png"], home);
   assertEquals(sc.code, 2);
+});
+
+Deno.test("D17: two strikes before invalid (helper_test.ts runs the full sequence)", () => {
+  assertEquals(STRIKE_GAP_MS, 10 * 60 * 1000);
 });

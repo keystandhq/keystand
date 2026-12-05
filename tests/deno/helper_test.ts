@@ -455,6 +455,27 @@ Deno.test("helper: check - recovery store read in memory, baked hosts called by 
     assert(!JSON.stringify(r.body).includes(key), "the key never comes back");
     const led = JSON.parse(await Deno.readTextFile(`${t.kr}/ledger.json`));
     assertEquals(led[0].validity, "valid");
+    // two strikes: one "unauthorised" is not invalid; a second one 10+ minutes later is
+    led[0].site = "groq";
+    await Deno.writeTextFile(
+      `${fake.state}/security.json`,
+      JSON.stringify({ items: { "keyrack|groq:c3d4e5f6a1b2": { value: "gsk_" + "dead0".repeat(10) } } }),
+    );
+    const deny = ((u: string | URL | Request) =>
+      Promise.resolve(new Response("{}", { status: 401, headers: { "x-url": String(u) } }))) as typeof fetch;
+    (t.h.o as any).fetchFn = deny;
+    let r2 = await t.asCli("POST", "/check", { id: "c3d4" });
+    assertEquals(r2.body.checks[0].validity, "unknown");
+    let l2 = JSON.parse(await Deno.readTextFile(`${t.kr}/ledger.json`));
+    assertEquals([l2[0].status, typeof l2[0].checkFailedAt], ["active", "string"]);
+    r2 = await t.asCli("POST", "/check", { id: "c3d4" });
+    assertEquals(r2.body.checks[0].validity, "unknown", "still within 10 minutes");
+    l2[0].checkFailedAt = new Date(Date.now() - 11 * 60 * 1000).toISOString();
+    await Deno.writeTextFile(`${t.kr}/ledger.json`, JSON.stringify(l2));
+    r2 = await t.asCli("POST", "/check", { id: "c3d4" });
+    assertEquals(r2.body.checks[0].validity, "invalid");
+    l2 = JSON.parse(await Deno.readTextFile(`${t.kr}/ledger.json`));
+    assertEquals([l2[0].status, l2[0].checkFailedAt], ["invalid", undefined]);
     assert(typeof led[0].checkedAt === "string");
     assert(!JSON.stringify(led).includes(key));
   } finally {

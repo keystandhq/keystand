@@ -634,10 +634,24 @@ Phase 2 didn't touch them.
 their exact thresholds, the tracked-entry and match-record data model, the key pattern catalog format) and the
 fixtures in `tests/fixtures/masks/`.
 
-**Backup copy (intended Phase 4 default; a user question is still pending; the Python behaviour is unchanged
-until then):** no extra copy by default; when the user has a primary vault (a read-capable store in their
-config) it is the backup; the Keychain only as a last resort, when a key would otherwise live only in write-only
-stores. `link` above follows this rule instead of always copying to the Keychain.
+**Lifecycle decisions (settled 2026-12-05, `docs/key-lifecycle-ux.md` §8; build every phase to these; the Python
+behaviour is unchanged):**
+1. A human's `match --pick` can raise a grade to STRONG; an agent's pick never does.
+2. Risky agent actions (rotate/revoke of `linked` keys, anything with an unconfirmed place, `--grace 0`) need a
+   click in the Keyrack popup; an agent's `--yes` is not enough. (Phase 3/4: the helper parks the job and the
+   popup shows it; the paired extension is the only channel that can approve.)
+3. Sites with no usage signal: finishing a rotation waits 7 days and holds while any place is unconfirmed.
+4. The nightly job never creates keys: it checks, warns and finishes rotations that meet the rules.
+5. Discovered keys whose value Keyrack never held: revoke only by a human, pinned by the site's own id, unused 30+
+   days.
+6. **Two strikes**: a key is `invalid` only after two clear "unauthorised" answers at least 10 minutes apart; the
+   first is "check failed, will retry". (Built into `keyrack-next check` in Phase 2: `checkFailedAt` on the entry.)
+7. **Backup copy: none by default**; Keyrack reads from where the key already lives; the user's primary vault is
+   the backup when there is one; the Keychain only as a last resort, when a key would otherwise live only in
+   write-only stores, and Keyrack says so. `link` follows this rule.
+8. `keyrack init` shows the summary and waits for one Enter; it never links or changes anything silently.
+9. `.keyrack.json` is committed (names and needs only); personal choices go in a gitignored `.keyrack.local.json`.
+10. Teammates get their own keys from their own accounts by default; a shared team vault when the repo declares one.
 
 **Storage moves to SQLite** (§8.2): the ledger, discovered rows, match records and scan history move from JSON
 to `~/.keyrack/keyrack.db` in this phase, with the JSON migration.
