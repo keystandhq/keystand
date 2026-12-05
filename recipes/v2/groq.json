@@ -1,0 +1,81 @@
+{
+  "format": "keyrack.recipe/2",
+  "site": "groq",
+  "domains": ["groq.com"],
+  "envVar": "GROQ_API_KEY",
+  "startUrl": "https://console.groq.com/keys",
+  "keysPage": "https://console.groq.com/keys",
+  "loginPatterns": [
+    "/login",
+    "/signin",
+    "/sign-in",
+    "/signup",
+    "/sign-up",
+    "/auth",
+    "accounts.google.com",
+    "console.groq.com/login"
+  ],
+  "steps": [
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Create API Key"],
+        ["text/Create API Key"]
+      ]
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.fill",
+      "parameters": {
+        "selectors": [
+          ["input[placeholder*=\"name\" i]"]
+        ],
+        "value": "{label}"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.mint",
+      "parameters": {
+        "selectors": [
+          ["aria/Submit"],
+          ["text/Submit"]
+        ]
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.readKey",
+      "parameters": {
+        "prefix": "gsk_"
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Copy"],
+        ["text/Copy"]
+      ]
+    }
+  ],
+  "check": {
+    "url": "https://api.groq.com/openai/v1/models",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "bogus key returned 401 via curl"
+  },
+  "revoke": {
+    "rowButton": "Delete",
+    "nativeConfirm": null,
+    "confirmButton": "Delete",
+    "note": "UNVERIFIED: per-row delete and confirm dialog inferred"
+  },
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-03T07:00:00Z",
+  "verified": {
+    "level": "docs-only",
+    "at": "2026-12-03T07:00:00Z",
+    "notes": "Browser not logged in (/keys shows 'Create an account or login' with Google/GitHub/SSO/email, no URL redirect). Dialog field selector, 'Submit' label and tidy-up step are inferred from memory. The last 'Copy' step is a guess; remove if no such button (writes to clipboard only)."
+  },
+  "docs": ["https://console.groq.com/docs/quickstart"]
+}

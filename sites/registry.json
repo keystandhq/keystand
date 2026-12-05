@@ -1,0 +1,218 @@
+{
+  "format": 1,
+  "about": "Official domains per site. Lint and the helper refuse shared recipes whose domains are not listed here. Changes need maintainer review plus evidence (a docs URL on the domain, or a /.well-known or DNS proof). See docs/keyrack-v2-plan.md section 3.",
+  "sites": {
+    "anthropic": {
+      "domains": [
+        "anthropic.com",
+        "claude.com"
+      ],
+      "reviewed": "2026-12-05",
+      "evidence": [
+        "https://docs.claude.com/en/api/overview",
+        "recipes/anthropic.json (maintainer-verified: docs-only)"
+      ]
+    },
+    "cloudflare": {
+      "domains": [
+        "dash.cloudflare.com",
+        "api.cloudflare.com"
+      ],
+      "reviewed": "2026-12-05",
+      "evidence": [
+        "https://developers.cloudflare.com/fundamentals/api/get-started/create-token/",
+        "recipes/cloudflare.json (maintainer-verified: minted)"
+      ]
+    },
+    "cohere": {
+      "domains": [
+        "cohere.com"
+      ],
+      "reviewed": "2026-12-05",
+      "evidence": [
+        "https://docs.cohere.com/docs/api-keys",
+        "recipes/cohere.json (maintainer-verified: docs-only)"
+      ]
+    },
+    "deepgram": {
+      "domains": [
+        "deepgram.com"
+      ],
+      "reviewed": "2026-12-05",
+      "evidence": [
+        "https://developers.deepgram.com/docs/create-additional-api-keys",
+        "recipes/deepgram.json (maintainer-verified: docs-only)"
+      ]
+    },
+    "deepseek": {
+      "domains": [
+        "deepseek.com"
+      ],
+      "reviewed": "2026-12-05",
+      "evidence": [
+        "recipes/deepseek.json (maintainer-verified: canary)"
+      ]
+    },
+    "elevenlabs": {
+      "domains": [
+        "elevenlabs.io"
+      ],
+      "reviewed": "2026-12-05",
+      "evidence": [
+        "https://elevenlabs.io/docs/api-reference/authentication",
+        "recipes/elevenlabs.json (maintainer-verified: canary)"
+      ]
+    },
+    "exa": {
+      "domains": [
+        "exa.ai"
+      ],
+      "reviewed": "2026-12-05",
+      "evidence": [
+        "https://docs.exa.ai/reference/search",
+        "recipes/exa.json (maintainer-verified: docs-only)"
+      ]
+    },
+    "firecrawl": {
+      "domains": [
+        "firecrawl.dev"
+      ],
+      "reviewed": "2026-12-05",
+      "evidence": [
+        "https://docs.firecrawl.dev/api-reference/endpoint/credit-usage",
+        "recipes/firecrawl.json (maintainer-verified: docs-only)"
+      ]
+    },
+    "fireworks": {
+      "domains": [
+        "fireworks.ai"
+      ],
+      "reviewed": "2026-12-05",
+      "evidence": [
+        "https://docs.fireworks.ai/api-reference/introduction",
+        "recipes/fireworks.json (maintainer-verified: docs-only)"
+      ]
+    },
+    "groq": {
+      "domains": [
+        "groq.com"
+      ],
+      "reviewed": "2026-12-05",
+      "evidence": [
+        "https://console.groq.com/docs/quickstart",
+        "recipes/groq.json (maintainer-verified: docs-only)"
+      ]
+    },
+    "huggingface": {
+      "domains": [
+        "huggingface.co"
+      ],
+      "reviewed": "2026-12-05",
+      "evidence": [
+        "https://huggingface.co/docs/hub/security-tokens",
+        "recipes/huggingface.json (maintainer-verified: canary)"
+      ]
+    },
+    "lumalabs": {
+      "domains": [
+        "platform.lumalabs.ai",
+        "agents.lumalabs.ai"
+      ],
+      "reviewed": "2026-12-05",
+      "evidence": [
+        "https://docs.agents.lumalabs.ai/api/",
+        "recipes/lumalabs.json (maintainer-verified: lifecycle)"
+      ]
+    },
+    "mistral": {
+      "domains": [
+        "mistral.ai"
+      ],
+      "reviewed": "2026-12-05",
+      "evidence": [
+        "https://docs.mistral.ai/getting-started/quickstart/",
+        "recipes/mistral.json (maintainer-verified: docs-only)"
+      ]
+    },
+    "openai": {
+      "domains": [
+        "openai.com"
+      ],
+      "reviewed": "2026-12-05",
+      "evidence": [
+        "https://platform.openai.com/docs/api-reference/authentication",
+        "recipes/openai.json (maintainer-verified: docs-only)"
+      ]
+    },
+    "openrouter": {
+      "domains": [
+        "openrouter.ai"
+      ],
+      "reviewed": "2026-12-05",
+      "evidence": [
+        "https://openrouter.ai/docs/api-reference/authentication",
+        "recipes/openrouter.json (maintainer-verified: lifecycle)"
+      ]
+    },
+    "replicate": {
+      "domains": [
+        "replicate.com"
+      ],
+      "reviewed": "2026-12-05",
+      "evidence": [
+        "https://replicate.com/docs/topics/security/api-tokens",
+        "recipes/replicate.json (maintainer-verified: docs-only)"
+      ]
+    },
+    "resend": {
+      "domains": [
+        "resend.com"
+      ],
+      "reviewed": "2026-12-05",
+      "evidence": [
+        "https://resend.com/docs/api-reference/api-keys/list-api-keys",
+        "recipes/resend.json (maintainer-verified: docs-only)"
+      ]
+    },
+    "tavily": {
+      "domains": [
+        "tavily.com"
+      ],
+      "reviewed": "2026-12-05",
+      "evidence": [
+        "https://docs.tavily.com/documentation/api-reference/endpoint/usage",
+        "recipes/tavily.json (maintainer-verified: canary)"
+      ]
+    },
+    "together": {
+      "domains": [
+        "together.ai",
+        "together.xyz"
+      ],
+      "reviewed": "2026-12-05",
+      "evidence": [
+        "https://docs.together.ai/docs/quickstart",
+        "recipes/together.json (maintainer-verified: docs-only)"
+      ]
+    },
+    "virlo": {
+      "domains": [
+        "virlo.ai"
+      ],
+      "reviewed": "2026-12-05",
+      "evidence": [
+        "recipes/virlo.json (maintainer-verified: lifecycle)"
+      ]
+    },
+    "zai": {
+      "domains": [
+        "z.ai"
+      ],
+      "reviewed": "2026-12-05",
+      "evidence": [
+        "https://docs.z.ai/guides/overview/quick-start",
+        "recipes/zai.json (maintainer-verified: lifecycle)"
+      ]
+    }
+  }
+}

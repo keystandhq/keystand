@@ -1,0 +1,85 @@
+{
+  "format": "keyrack.recipe/2",
+  "site": "virlo",
+  "domains": ["virlo.ai"],
+  "startUrl": "https://dev.virlo.ai/dashboard",
+  "loginPatterns": [
+    "/login",
+    "/signin",
+    "/sign-in",
+    "/signup",
+    "/sign-up",
+    "/auth",
+    "accounts.google.com"
+  ],
+  "steps": [
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/API Keys"],
+        ["text/API Keys"]
+      ]
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Generate Key"],
+        ["text/Generate Key"]
+      ]
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.fill",
+      "parameters": {
+        "selectors": [
+          ["input[placeholder^=\"e.g. Production\"]"]
+        ],
+        "value": "{label}"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.mint",
+      "parameters": {
+        "selectors": [
+          ["aria/Generate Key"],
+          ["text/Generate Key"]
+        ]
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.readKey",
+      "parameters": {
+        "prefix": "virlo_tkn_"
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/I've saved my key"],
+        ["text/I've saved my key"]
+      ]
+    }
+  ],
+  "envVar": "VIRLO_API_KEY",
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-03T06:04:29.114Z",
+  "check": {
+    "url": "https://api.virlo.ai/v1/account/balance",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "free endpoint; 401 = key revoked"
+  },
+  "keysPage": "https://dev.virlo.ai/dashboard/api-keys",
+  "revoke": {
+    "rowButton": "Revoke key",
+    "nativeConfirm": "revoke this API key",
+    "note": "trash icon per row; native confirm() popup"
+  },
+  "verified": {
+    "level": "lifecycle",
+    "at": "2026-12-03",
+    "notes": "Full lifecycle verified live: learned in drive mode, replayed with get --new, reused via check, revoked row-scoped (native confirm); the revoked keys return 401 from the API."
+  }
+}

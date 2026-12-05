@@ -1,0 +1,80 @@
+{
+  "format": "keyrack.recipe/2",
+  "site": "resend",
+  "domains": ["resend.com"],
+  "envVar": "RESEND_API_KEY",
+  "startUrl": "https://resend.com/api-keys",
+  "keysPage": "https://resend.com/api-keys",
+  "steps": [
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Create API key"],
+        ["text/Create API key"]
+      ]
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.fill",
+      "parameters": {
+        "selectors": [
+          ["input[name=\"name\"]"]
+        ],
+        "value": "{label}"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.mint",
+      "parameters": {
+        "selectors": [
+          ["aria/Add"],
+          ["text/Add"]
+        ]
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.readKey",
+      "parameters": {
+        "prefix": "re_"
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Done"],
+        ["text/Done"]
+      ]
+    }
+  ],
+  "check": {
+    "url": "https://api.resend.com/api-keys",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "Free read-only. Bogus key (even re_-prefixed) returns 400 validation_error 'API key is invalid', NOT 401; treat 400 as invalid. A sending-only key gets 401 restricted_api_key here, which still means the key is valid."
+  },
+  "revoke": {
+    "rowButton": "Delete API key",
+    "nativeConfirm": null,
+    "confirmButton": "Delete",
+    "note": "UNVERIFIED guess; likely a row menu (...) then Delete"
+  },
+  "verified": {
+    "level": "docs-only",
+    "at": "2026-12-03T07:00:00.000Z",
+    "notes": "Not logged in (redirected to /login). Labels/selector guessed from memory of the UI."
+  },
+  "docs": ["https://resend.com/docs/api-reference/api-keys/list-api-keys"],
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-03T07:00:00.000Z",
+  "loginPatterns": [
+    "/login",
+    "/signin",
+    "/sign-in",
+    "/signup",
+    "/sign-up",
+    "/auth",
+    "accounts.google.com"
+  ]
+}

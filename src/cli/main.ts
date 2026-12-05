@@ -1,0 +1,369 @@
+// keyrack-next: the Deno build of Keyrack (docs/keyrack-v2-plan.md). Phase 1 commands:
+//   keyrack-next --version | licenses | permissions
+//   keyrack-next recipe lint [files] [--user] [--strict] [--tier local|community|verified] [--json]
+//   keyrack-next recipe convert [files] [--out DIR] [--check]       v1 -> v2 (default: recipes/*.json -> recipes/v2/)
+//   keyrack-next recipe import <recording.json> --site S --mint N [--read-prefix P] [--env-var V] [--out FILE]
+//   keyrack-next recipe show <site> | recipe list [--json]
+//   keyrack-next list [--json] [--perm p] [--scope k=v] [--label glob]
+// Output matches the Python `keyrack` for the shared commands (tests/deno/diff_test.ts).
+import * as fs from "../core/fs.ts";
+import { basename, join, resolve, stem } from "../core/path.ts";
+import { dataHome, env, OLD_DIR, userHome } from "../core/compat.ts";
+import { dumps, prettyRecipe } from "../core/pyjson.ts";
+import { lintFiles } from "../core/recipe/lint_files.ts";
+import type { Registry, Tier } from "../core/recipe/lint_v2.ts";
+import { lintV2 } from "../core/recipe/lint_v2.ts";
+import { roundTrips, v1ToV2 } from "../core/recipe/convert.ts";
+import { importChrome } from "../core/recipe/chrome.ts";
+import { isV2 } from "../core/recipe/types.ts";
+import { ENGINE, listRecipes, type Places, resolveRecipe } from "../core/resolve.ts";
+import { feedEnabled } from "../core/feed.ts";
+import { Ledger } from "../core/ledger.ts";
+import * as ledger from "../core/ledger.ts";
+import * as perms from "../core/perms.ts";
+import { PERMISSIONS, PERMISSIONS_WHY, PROFILE, VERSION } from "../generated/build_info.ts";
+import { NOTICES } from "../generated/notices.ts";
+
+// ---------- tiny argv parser ----------
+interface Args {
+  pos: string[];
+  flags: Record<string, string | true>;
+  multi: Record<string, string[]>;
+}
+const VALUED = new Set([
+  "--out",
+  "--tier",
+  "--perm",
+  "--scope",
+  "--label",
+  "--site",
+  "--mint",
+  "--read-prefix",
+  "--env-var",
+]);
+
+export function parseArgs(argv: string[]): Args {
+  const a: Args = { pos: [], flags: {}, multi: {} };
+  for (let i = 0; i < argv.length; i++) {
+    const x = argv[i];
+    if (x.startsWith("--")) {
+      const eq = x.indexOf("=");
+      const k = eq > 0 ? x.slice(0, eq) : x;
+      let v: string | true = true;
+      if (eq > 0) v = x.slice(eq + 1);
+      else if (VALUED.has(k)) {
+        if (i + 1 >= argv.length) throw new UsageError(`${k} needs a value`);
+        v = argv[++i];
+      }
+      a.flags[k] = v;
+      if (typeof v === "string") (a.multi[k] ??= []).push(v);
+    } else a.pos.push(x);
+  }
+  return a;
+}
+
+class UsageError extends Error {}
+
+const out = (s = "") => console.log(s);
+const err = (s: string) => console.error(s);
+
+// ---------- where things are ----------
+const SRC_ROOT = (() => {
+  try {
+    const u = new URL("../..", import.meta.url);
+    return u.protocol === "file:" ? u.pathname.replace(/\/$/, "") : null;
+  } catch {
+    return null;
+  }
+})();
+
+interface World {
+  home: string; // ~/.keyrack (or an old ~/.keygal)
+  places: Places;
+  repo: string | null; // a keyrack checkout (dev recipes, sites/registry.json)
+}
+
+async function isCheckout(dir: string | null): Promise<boolean> {
+  if (!dir) return false;
+  fs.allow(dir);
+  return await fs.exists(join(dir, "recipes")) && await fs.exists(join(dir, "sites", "registry.json"));
+}
+
+/** KEYRACK_DEV=1/0 forces dev mode; unset, it is on when running from a git checkout (like the Python build). */
+async function world(): Promise<World> {
+  const base = userHome();
+  fs.allow(join(base, ".keyrack"));
+  fs.allow(join(base, OLD_DIR));
+  fs.allow(Deno.cwd());
+  const home = await dataHome(base);
+  let repo: string | null = null;
+  if (await isCheckout(SRC_ROOT)) repo = SRC_ROOT;
+  else if (await isCheckout(Deno.cwd())) repo = Deno.cwd();
+  const dv = env("DEV");
+  const dev = dv !== undefined
+    ? !["", "0", "false", "no", "off"].includes(dv.trim().toLowerCase())
+    : !!repo && await fs.exists(join(repo, ".git"));
+  return {
+    home,
+    repo,
+    places: {
+      userRecipes: join(home, "recipes"),
+      devRecipes: dev && repo ? join(repo, "recipes") : null,
+      feedDir: join(home, "feed"),
+      bundled: repo ? join(repo, "extension", "recipes.json") : null,
+      warn: err,
+    },
+  };
+}
+
+async function registry(w: World): Promise<Registry | null> {
+  if (!w.repo) return null;
+  try {
+    return JSON.parse(await fs.readText(join(w.repo, "sites", "registry.json")));
+  } catch {
+    return null;
+  }
+}
+
+// ---------- commands ----------
+async function cmdLint(a: Args, w: World): Promise<number> {
+  for (const p of a.pos) fs.allow(resolve(p));
+  let paths = a.pos.map((p) => resolve(p));
+  if (!paths.length) {
+    const dir = a.flags["--user"] ? w.places.userRecipes : (w.repo ? join(w.repo, "recipes") : null);
+    if (dir) paths = (await fs.list(dir, ".json")).map((f) => join(dir, f));
+  }
+  if (!paths.length) {
+    out("keyrack: no recipes to lint");
+    return 0;
+  }
+  const tier = (typeof a.flags["--tier"] === "string" ? a.flags["--tier"] : "local") as Tier;
+  if (!["local", "community", "verified"].includes(tier)) throw new UsageError("--tier: local, community or verified");
+  const strict = !!a.flags["--strict"] || tier !== "local";
+  const reg = await registry(w);
+  const res = await lintFiles(paths, { strict, tier, ...(reg ? { registry: reg } : {}) });
+  let bad = 0;
+  if (a.flags["--json"]) {
+    const files = [...res].map(([f, [e, wn]]) => ({ file: f, site: stem(f), errors: e, warnings: wn }));
+    bad = files.filter((f) => f.errors.length).length;
+    out(JSON.stringify({ schema: "keyrack.lint/1", files, pass: files.length - bad, total: files.length }, null, 2));
+    return bad ? 1 : 0;
+  }
+  for (const [f, [errs, warns]] of res) {
+    out(
+      `${errs.length ? "✗" : "✓"} ${stem(f)}` +
+        (warns.length ? ` (${warns.length} warning${warns.length !== 1 ? "s" : ""})` : ""),
+    );
+    for (const m of errs) out(`    error: ${m}`);
+    for (const m of warns) out(`    warn:  ${m}`);
+    if (errs.length) bad++;
+  }
+  out(`${paths.length - bad}/${paths.length} recipes pass`);
+  return bad ? 1 : 0;
+}
+
+async function cmdConvert(a: Args, w: World): Promise<number> {
+  for (const p of a.pos) fs.allow(resolve(p));
+  let paths = a.pos.map((p) => resolve(p));
+  if (!paths.length && w.repo) {
+    const dir = join(w.repo, "recipes");
+    paths = (await fs.list(dir, ".json")).map((f) => join(dir, f));
+  }
+  const outDir = resolve(
+    typeof a.flags["--out"] === "string" ? a.flags["--out"] : (w.repo ? join(w.repo, "recipes", "v2") : "v2"),
+  );
+  fs.allow(outDir);
+  const reg = await registry(w);
+  let bad = 0;
+  for (const f of paths) {
+    const r = JSON.parse(await fs.readText(f));
+    if (isV2(r)) {
+      out(`- ${stem(f)}: already v2`);
+      continue;
+    }
+    const v2 = v1ToV2(r);
+    const problems: string[] = [];
+    if (!roundTrips(r)) problems.push("doesn't round-trip (v2 -> v1 differs from the original)");
+    const [errs] = lintV2(v2, stem(f), reg ? { registry: reg } : {});
+    problems.push(...errs.map((e) => `lint: ${e}`));
+    const text = prettyRecipe(v2);
+    const dst = join(outDir, basename(f));
+    if (a.flags["--check"]) {
+      const cur = (await fs.exists(dst)) ? await fs.readText(dst) : "";
+      if (cur !== text) problems.push(`${dst} is out of date (run recipe convert)`);
+    } else if (!problems.length) await fs.writeText(dst, text);
+    out(
+      `${problems.length ? "✗" : "✓"} ${stem(f)}${
+        problems.length ? "" : a.flags["--check"] ? " (up to date, round-trips)" : ` -> ${dst}`
+      }`,
+    );
+    for (const p of problems) out(`    ${p}`);
+    if (problems.length) bad++;
+  }
+  out(`${paths.length - bad}/${paths.length} converted`);
+  return bad ? 1 : 0;
+}
+
+async function cmdImport(a: Args, w: World): Promise<number> {
+  const [file] = a.pos;
+  const site = a.flags["--site"], mint = a.flags["--mint"];
+  if (!file || typeof site !== "string" || typeof mint !== "string") {
+    throw new UsageError(
+      "recipe import <recording.json> --site <site> --mint <step index> [--read-prefix p] [--out file]",
+    );
+  }
+  fs.allow(resolve(file));
+  const rec = JSON.parse(await fs.readText(resolve(file)));
+  const reg = await registry(w);
+  const { recipe, dropped } = importChrome(rec, {
+    site,
+    mint: Number(mint),
+    readPrefix: typeof a.flags["--read-prefix"] === "string" ? a.flags["--read-prefix"] : undefined,
+    envVar: typeof a.flags["--env-var"] === "string" ? a.flags["--env-var"] : undefined,
+    registry: reg,
+  });
+  for (const d of dropped) err(`keyrack: note: ${d}`);
+  const [errs, warns] = lintV2(recipe, site, reg ? { registry: reg } : {});
+  for (const m of errs) err(`keyrack: error: ${m}`);
+  for (const m of warns) err(`keyrack: warn: ${m}`);
+  const text = prettyRecipe(recipe);
+  if (typeof a.flags["--out"] === "string") {
+    const dst = resolve(a.flags["--out"]);
+    await fs.writeText(dst, text); // --allow-write=. : only under the current folder
+    out(`wrote ${dst}`);
+  } else out(text.trimEnd());
+  return errs.length ? 1 : 0;
+}
+
+async function cmdShow(a: Args, w: World): Promise<number> {
+  const site = a.pos[0];
+  if (!site) throw new UsageError("recipe show <site>");
+  const [r, meta] = await resolveRecipe(site, w.places);
+  if (!r) {
+    err(`keyrack: no recipe for ${site}`);
+    return 1;
+  }
+  out(dumps({ meta, recipe: r }, { indent: 2, ensureAscii: false }));
+  return 0;
+}
+
+async function cmdRecipeList(a: Args, w: World): Promise<number> {
+  const rows = await listRecipes(w.places);
+  if (a.flags["--json"]) {
+    out(dumps(rows, { indent: 2 }));
+    return 0;
+  }
+  if (!rows.length) out("(no recipes: teach one in the popup, or wait for the signed feed)");
+  for (const x of rows) {
+    const pad = (s: string, n: number) => s + " ".repeat(Math.max(0, n - s.length));
+    out(
+      `${pad(x.site, 14)} ${pad(x.source, 8)} ${pad(String(x.version || "-"), 13)} ${pad(x.level || "-", 10)}` +
+        (x.shadows.length ? ` shadows ${x.shadows.join(", ")}` : ""),
+    );
+  }
+  if (!feedEnabled()) out("(signed feed disabled: no trusted key in TRUSTED_KEYS yet)");
+  return 0;
+}
+
+async function cmdList(a: Args, w: World): Promise<number> {
+  if (a.flags["--check"]) {
+    err("keyrack-next: list --check needs the helper, which arrives in Phase 2; use `keyrack list --check`");
+    return 1;
+  }
+  let entries = await new Ledger(join(w.home, "ledger.json")).load();
+  let p: string[] = [], s: perms.Scope = {};
+  try {
+    p = perms.parsePerms(a.multi["--perm"]);
+    s = perms.parseScope(a.multi["--scope"]);
+  } catch (x) {
+    if (x instanceof perms.PermsError) {
+      err(`keyrack: ${x.message}`);
+      return 1;
+    }
+    throw x;
+  }
+  const label = typeof a.flags["--label"] === "string" ? a.flags["--label"] : null;
+  entries = ledger.filterEntries(entries, { perms: p, scope: s, label });
+  if (a.flags["--json"]) {
+    out(dumps(ledger.listJson(entries), { indent: 2 }));
+    return 0;
+  }
+  for (const l of ledger.listText(entries, p.length > 0 || Object.keys(s).length > 0 || label !== null)) out(l);
+  return 0;
+}
+
+function cmdPermissions(): number {
+  out(`keyrack-next ${VERSION}: permissions baked into this binary (profile ${PROFILE})`);
+  out(`  ${PERMISSIONS.join(" ")}`);
+  out(`  ${PERMISSIONS_WHY}`);
+  return 0;
+}
+
+const HELP = `keyrack-next ${VERSION} (Deno build of Keyrack, engine ${ENGINE}; Phase 1)
+usage:
+  keyrack-next recipe lint [files] [--user] [--strict] [--tier local|community|verified] [--json]
+  keyrack-next recipe convert [files] [--out DIR] [--check]
+  keyrack-next recipe import <recording.json> --site S --mint N [--read-prefix P] [--env-var V] [--out FILE]
+  keyrack-next recipe show <site>
+  keyrack-next recipe list [--json]
+  keyrack-next list [--json] [--perm p] [--scope k=v] [--label glob]
+  keyrack-next licenses | permissions | --version`;
+
+export async function main(argv: string[]): Promise<number> {
+  try {
+    const a = parseArgs(argv);
+    const [cmd, sub] = a.pos;
+    if (a.flags["--version"] || cmd === "version") {
+      out(`keyrack-next ${VERSION} (deno ${Deno.version.deno}, engine ${ENGINE})`);
+      return 0;
+    }
+    if (!cmd || a.flags["--help"] || cmd === "help") {
+      out(HELP);
+      return cmd ? 0 : 2;
+    }
+    if (cmd === "licenses") {
+      out(NOTICES.trimEnd());
+      return 0;
+    }
+    if (cmd === "permissions") return cmdPermissions();
+    const w = await world();
+    if (cmd === "list") return await cmdList({ ...a, pos: a.pos.slice(1) }, w);
+    if (cmd === "recipe") {
+      const rest = { ...a, pos: a.pos.slice(2) };
+      switch (sub) {
+        case "lint":
+          return await cmdLint(rest, w);
+        case "convert":
+          return await cmdConvert(rest, w);
+        case "import":
+          return await cmdImport(rest, w);
+        case "show":
+          return await cmdShow(rest, w);
+        case "list":
+          return await cmdRecipeList(rest, w);
+      }
+    }
+    err(`keyrack-next: unknown command: ${a.pos.join(" ")}\n${HELP}`);
+    return 2;
+  } catch (e) {
+    if (e instanceof UsageError) {
+      err(`keyrack-next: ${e.message}`);
+      return 2;
+    }
+    if (e instanceof fs.FsDenied) {
+      err(e.message);
+      return 1;
+    }
+    const denied = (Deno.errors as Record<string, unknown>).NotCapable ?? Deno.errors.PermissionDenied;
+    if (e instanceof (denied as typeof Error) || e instanceof Deno.errors.PermissionDenied) {
+      err(
+        `keyrack-next: not allowed by this binary's baked permissions: ${(e as Error).message.split("\n")[0]}` +
+          " (see `keyrack-next permissions`)",
+      );
+      return 1;
+    }
+    throw e;
+  }
+}
+
+if (import.meta.main) Deno.exit(await main(Deno.args));

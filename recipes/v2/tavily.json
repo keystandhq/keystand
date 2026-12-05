@@ -1,0 +1,78 @@
+{
+  "format": "keyrack.recipe/2",
+  "site": "tavily",
+  "domains": ["tavily.com"],
+  "envVar": "TAVILY_API_KEY",
+  "startUrl": "https://app.tavily.com/home",
+  "keysPage": "https://app.tavily.com/home",
+  "steps": [
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Create API key"],
+        ["text/Create API key"]
+      ]
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.fill",
+      "parameters": {
+        "selectors": [
+          ["#api-key-name-input"]
+        ],
+        "value": "{label}"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.mint",
+      "parameters": {
+        "selectors": [
+          ["aria/Create"],
+          ["text/Create"]
+        ]
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.readKey",
+      "parameters": {
+        "prefix": "tvly-"
+      }
+    }
+  ],
+  "check": {
+    "url": "https://api.tavily.com/usage",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "Free usage-stats endpoint (no credits). Bogus key returned 401."
+  },
+  "revoke": {
+    "rowButton": "Actions for",
+    "menuItem": "Delete key",
+    "nativeConfirm": null,
+    "confirmButton": null,
+    "note": "row menu button aria-label 'Actions for <key name>' (data-testid api-key-row-menu); clicks match by substring, so 'Actions for' finds it inside the one row. Menu items 'Key settings' / 'Delete key'. Confirm step after 'Delete key' not seen yet."
+  },
+  "verified": {
+    "level": "canary",
+    "at": "2026-12-04",
+    "notes": "Seen live (Claude in Chrome, logged-in browser): Overview page has an 'API Keys' table (rows show name, usage, '•••••••• Key ending in XXXX', date). 'Create API key' opens a dialog 'Create API key' with input#api-key-name-input (placeholder 'New key') and buttons Cancel / Create. Closed with Cancel; nothing created. Post-create screen (key reveal, tidy-up button) unverified. A cookie banner is ALSO role=dialog on this site; the engine's dialog-first click must ignore it."
+  },
+  "docs": ["https://docs.tavily.com/documentation/api-reference/endpoint/usage"],
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-03T07:00:00.000Z",
+  "loginPatterns": [
+    "/login",
+    "/signin",
+    "/sign-in",
+    "/signup",
+    "/sign-up",
+    "/auth",
+    "accounts.google.com"
+  ],
+  "account": {
+    "page": "https://app.tavily.com/settings",
+    "note": "email shown on settings page"
+  }
+}

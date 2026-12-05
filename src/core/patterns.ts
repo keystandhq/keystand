@@ -1,0 +1,55 @@
+// The patterns every part of Keyrack shares (lint, scrubbers, the extension's masks), written so they
+// match what Python's `re` matches in the keyrack script. Python str patterns are Unicode-aware (\w, \d,
+// \b); JS's are ASCII unless spelled out, so W/D/B below spell out Python's classes. Pure: bundled into
+// the extension too.
+
+const W = "[\\p{L}\\p{N}_]"; // Python \w (str patterns): alphanumerics (L*, N*) and underscore
+const B_START = `(?<!${W})`; // Python \b before a word character
+const B_END = `(?!${W})`; // Python \b after a word character
+
+/** Key-like strings: 24+ of [A-Za-z0-9_-] with a letter and a digit; an inner "." when 8+ key chars follow. */
+export const KEY_SOURCE =
+  "(?=[A-Za-z0-9_\\-.]*\\d)(?=[A-Za-z0-9_\\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\\-]|\\.(?=[A-Za-z0-9_\\-]{8})){23,}";
+export const keyRe = (flags = "g") => new RegExp(KEY_SOURCE, flags);
+export const KEY_RE = new RegExp(KEY_SOURCE);
+
+export const EMAIL_RE = new RegExp(`[\\p{L}\\p{N}_.+-]+@[\\p{L}\\p{N}_-]+(?:\\.[\\p{L}\\p{N}_-]+)+`, "u");
+export const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+export const UUID_RE_G = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+export const DIGITS_RE = /\p{Nd}{8,}/u; // Python \d is any Unicode decimal digit
+export const PLACEHOLDER_RE = /\{[A-Za-z_]+\}/;
+export const PLACEHOLDER_RE_G = /\{[A-Za-z_]+\}/g;
+export const HOST_RE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+export const ENVVAR_RE = /^[A-Z][A-Z0-9_]{0,62}_(?:KEY|TOKEN|SECRET)$/;
+export const SITE_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+export const DESTRUCTIVE_RE = new RegExp(
+  `${B_START}(?:delete|revok|remov|destroy|deactivat|disabl|eras|wipe|purg|terminat|invalidat|regenerat|rotat|reset|unsubscrib|downgrad|transfer)`,
+  "iu",
+);
+export const NO_EXPIRY_RE = new RegExp(
+  `${B_START}(?:no expir${W}*|never(?: expires?)?|non-expiring|no limit|unlimited)${B_END}`,
+  "iu",
+);
+export const DATE_PLUS_RE_G = /\{date\+(\d{1,4})\}/g;
+export const COOKIE_NAME_RE = /^[A-Za-z0-9_.\-]{1,64}$/;
+export const ROWTEXT_LAST_RE_G = /\{last([3-8])\}/g;
+
+/**
+ * Python `re.match(p, s)` for a pattern written `^...$`: Python's `$` also matches before one trailing
+ * newline, so "abc\n" passes there. Mirrored here so lint verdicts are identical.
+ */
+export function pyMatch(re: RegExp, s: string): boolean {
+  return re.test(s) || (s.endsWith("\n") && re.test(s.slice(0, -1)));
+}
+
+/** Python `re.fullmatch`: the whole string, no trailing-newline allowance. */
+export function pyFull(re: RegExp, s: string): boolean {
+  const src = re.source;
+  const anchored = new RegExp(`^(?:${src.replace(/^\^/, "").replace(/\$$/, "")})$`, re.flags.replace("g", ""));
+  return anchored.test(s);
+}
+
+export function findAll(re: RegExp, s: string): RegExpMatchArray[] {
+  const g = new RegExp(re.source, re.flags.includes("g") ? re.flags : re.flags + "g");
+  return [...s.matchAll(g)];
+}

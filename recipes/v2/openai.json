@@ -1,0 +1,81 @@
+{
+  "format": "keyrack.recipe/2",
+  "site": "openai",
+  "domains": ["openai.com"],
+  "envVar": "OPENAI_API_KEY",
+  "startUrl": "https://platform.openai.com/api-keys",
+  "keysPage": "https://platform.openai.com/api-keys",
+  "loginPatterns": [
+    "/login",
+    "/signin",
+    "/sign-in",
+    "/signup",
+    "/sign-up",
+    "/auth",
+    "accounts.google.com",
+    "auth.openai.com"
+  ],
+  "steps": [
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Create new secret key"],
+        ["text/Create new secret key"]
+      ]
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.fill",
+      "parameters": {
+        "selectors": [
+          ["input[placeholder*=\"My Test Key\"]"]
+        ],
+        "value": "{label}"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.mint",
+      "parameters": {
+        "selectors": [
+          ["aria/Create secret key"],
+          ["text/Create secret key"]
+        ]
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.readKey",
+      "parameters": {
+        "prefix": "sk-"
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Done"],
+        ["text/Done"]
+      ]
+    }
+  ],
+  "check": {
+    "url": "https://api.openai.com/v1/models",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "bogus key curl returned 401"
+  },
+  "revoke": {
+    "rowButton": "Revoke key",
+    "nativeConfirm": null,
+    "confirmButton": "Revoke key",
+    "note": "INFERRED: trash icon per row, in-page confirm dialog"
+  },
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-03T06:30:00.000Z",
+  "verified": {
+    "level": "docs-only",
+    "at": "2026-12-03T06:30:00.000Z",
+    "notes": "Not logged in (redirected to /login?next=/api-keys). Labels, input placeholder and revoke UI are from memory/docs, NOT seen. Key prefix sk-proj-/sk-svcacct-; 'sk-' is safe prefix."
+  },
+  "docs": ["https://platform.openai.com/docs/api-reference/authentication"]
+}

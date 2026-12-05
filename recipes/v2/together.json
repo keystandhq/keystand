@@ -1,0 +1,84 @@
+{
+  "format": "keyrack.recipe/2",
+  "site": "together",
+  "domains": [
+    "together.ai",
+    "together.xyz"
+  ],
+  "envVar": "TOGETHER_API_KEY",
+  "startUrl": "https://api.together.ai/settings/api-keys",
+  "keysPage": "https://api.together.ai/settings/api-keys",
+  "loginPatterns": [
+    "/login",
+    "/signin",
+    "/sign-in",
+    "/signup",
+    "/sign-up",
+    "/auth",
+    "accounts.google.com",
+    "/signin"
+  ],
+  "steps": [
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Add Key"],
+        ["text/Add Key"]
+      ]
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.fill",
+      "parameters": {
+        "selectors": [
+          ["input[name=\"name\"]"]
+        ],
+        "value": "{label}"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.mint",
+      "parameters": {
+        "selectors": [
+          ["aria/Create"],
+          ["text/Create"]
+        ]
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.readKey",
+      "parameters": {
+        "prefix": "tgp_v1_"
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Close"],
+        ["text/Close"]
+      ]
+    }
+  ],
+  "check": {
+    "url": "https://api.together.xyz/v1/models",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "bogus key returned 401 via curl"
+  },
+  "revoke": {
+    "rowButton": "Delete",
+    "nativeConfirm": null,
+    "confirmButton": "Delete",
+    "note": "UNVERIFIED"
+  },
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-03T07:00:00Z",
+  "verified": {
+    "level": "docs-only",
+    "at": "2026-12-03T07:00:00Z",
+    "notes": "Browser not logged in (redirects to api.together.ai/signin?redirectUrl=/settings/projects/~current/api-keys; Google/GitHub/SSO only). Button labels ('Add Key'/'Create'), name field and key prefix 'tgp_v1_' are guesses; older keys were 64-char hex with no prefix. Verify before use."
+  },
+  "docs": ["https://docs.together.ai/docs/quickstart"]
+}

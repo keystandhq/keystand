@@ -1,0 +1,82 @@
+{
+  "format": "keyrack.recipe/2",
+  "site": "exa",
+  "domains": ["exa.ai"],
+  "envVar": "EXA_API_KEY",
+  "startUrl": "https://dashboard.exa.ai/api-keys",
+  "keysPage": "https://dashboard.exa.ai/api-keys",
+  "steps": [
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Create API Key"],
+        ["text/Create API Key"]
+      ]
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.fill",
+      "parameters": {
+        "selectors": [
+          ["input[placeholder*=\"ame\"]"]
+        ],
+        "value": "{label}"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.mint",
+      "parameters": {
+        "selectors": [
+          ["aria/Create"],
+          ["text/Create"]
+        ]
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.readKey",
+      "parameters": {
+        "prefix": ""
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Done"],
+        ["text/Done"]
+      ]
+    }
+  ],
+  "check": {
+    "url": "https://api.exa.ai/search",
+    "header": "x-api-key",
+    "value": "{key}",
+    "method": "POST",
+    "body": "{\"query\":\"a\",\"numResults\":1}",
+    "note": "NO free endpoint known; /search is the cheapest and costs a small amount of credit per call (numResults=1). Needs POST + JSON body (engine may need to support method/body). Bogus key returned 401 INVALID_API_KEY."
+  },
+  "revoke": {
+    "rowButton": "Delete",
+    "nativeConfirm": null,
+    "confirmButton": "Delete",
+    "note": "UNVERIFIED guess"
+  },
+  "verified": {
+    "level": "docs-only",
+    "at": "2026-12-03T07:00:00.000Z",
+    "notes": "Not logged in (redirected to auth.exa.ai). Labels/selectors guessed. Exa keys are UUID-style with no fixed prefix, so readKey prefix is empty; engine may need a UUID-pattern fallback."
+  },
+  "docs": ["https://docs.exa.ai/reference/search"],
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-03T07:00:00.000Z",
+  "loginPatterns": [
+    "/login",
+    "/signin",
+    "/sign-in",
+    "/signup",
+    "/sign-up",
+    "/auth",
+    "accounts.google.com"
+  ]
+}

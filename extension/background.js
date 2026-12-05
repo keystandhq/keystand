@@ -4,6 +4,7 @@
 importScripts("feed.js"); // FEED_URL, TRUSTED_KEYS, verifyBundle, refreshFeed, loadBundled, officialRecipe
 importScripts("engine.js"); // in-page functions (doStep, readKey, listKeyRows, ...), validateKey, clickUntil
 importScripts("probe.js"); // sensitiveHost, matchesLogin, classifyProbe (the profile scan)
+importScripts("snapshot.js"); // snapshotPage: the agent's ref tree, keys masked (built from src/extension/snapshot.ts)
 
 const SERVER = "http://127.0.0.1:8799";
 // Recipe engine version. Keep in step with ENGINE in the keyrack script. Bump when the
@@ -618,6 +619,17 @@ async function handleJob(job) {
     case "look": {
       const t = await workTab();
       return { data: await inPage(t.id, describePage) };
+    }
+    case "snapshot": {
+      // Playwright-style ref tree, keys masked, input values hidden except args.showValues. Runs in the
+      // extension's isolated world so the element map (refs, per-document epoch) is out of the page's reach.
+      const t = await workTab();
+      const [res] = await chrome.scripting.executeScript({
+        target: { tabId: t.id }, world: "ISOLATED", func: snapshotPage,
+        args: [{ showValues: Array.isArray(a.showValues) ? a.showValues.map(String).slice(0, 8) : [] }],
+      });
+      if (res && res.error) throw new Error(String(res.error.message || res.error));
+      return { data: res && res.result };
     }
     case "screenshot": {
       const t = await workTab();

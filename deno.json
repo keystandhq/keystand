@@ -1,0 +1,28 @@
+{
+  "lock": false,
+  "compilerOptions": {
+    "strict": true,
+    "lib": ["deno.ns", "dom", "esnext"]
+  },
+  "tasks": {
+    "test": "deno test --no-prompt --allow-read --allow-write --allow-env --allow-run --allow-sys=hostname,osRelease tests/deno/",
+    "build": "deno run --no-prompt --allow-read --allow-write --allow-run --allow-env tools/build_extension.ts",
+    "compile": "deno run --no-prompt --allow-read --allow-write --allow-run --allow-env tools/compile.ts",
+    "check": "deno check src/cli/main.ts src/extension/snapshot.ts tools/build_extension.ts tools/compile.ts",
+    "lint": "deno lint",
+    "fmt": "deno fmt"
+  },
+  "fmt": {
+    "lineWidth": 120,
+    "include": ["src/", "tests/deno/", "tools/build_extension.ts", "tools/compile.ts"],
+    "exclude": ["src/generated/", "src/core/stores_table.json"]
+  },
+  "lint": {
+    "include": ["src/", "tests/deno/", "tools/build_extension.ts", "tools/compile.ts"],
+    "exclude": ["src/generated/"],
+    "rules": { "exclude": ["no-explicit-any"] }
+  },
+  "test": {
+    "include": ["tests/deno/"]
+  }
+}

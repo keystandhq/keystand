@@ -1,0 +1,865 @@
+{
+ "format": 1,
+ "order": [
+  "env",
+  "keychain",
+  "secret-tool",
+  "op",
+  "bw",
+  "doppler",
+  "vault",
+  "infisical",
+  "aws-sm",
+  "gcp-sm",
+  "azure-kv",
+  "pass",
+  "gh-secret",
+  "vercel",
+  "wrangler",
+  "fly",
+  "supabase",
+  "firebase",
+  "railway",
+  "render",
+  "netlify",
+  "latchkey",
+  "authsome",
+  "onecli"
+ ],
+ "stores": {
+  "env": {
+   "title": ".env file",
+   "caps": {
+    "read": true,
+    "find": false,
+    "delete": true,
+    "write_only": false,
+    "argv_secret": false,
+    "scoped_to_project": true,
+    "recovery": false,
+    "detect_only": false
+   },
+   "experimental": false,
+   "options": {
+    "file": [
+     "file",
+     [
+      "global",
+      "inline",
+      "project"
+     ]
+    ]
+   },
+   "auth_env": [],
+   "binary": null,
+   "consumes": ""
+  },
+  "keychain": {
+   "title": "macOS Keychain",
+   "caps": {
+    "read": true,
+    "find": false,
+    "delete": true,
+    "write_only": false,
+    "argv_secret": false,
+    "scoped_to_project": false,
+    "recovery": true,
+    "detect_only": false
+   },
+   "experimental": false,
+   "options": {
+    "service": [
+     "name",
+     [
+      "global"
+     ]
+    ]
+   },
+   "auth_env": [],
+   "binary": "security",
+   "consumes": ""
+  },
+  "secret-tool": {
+   "title": "Secret Service (secret-tool)",
+   "caps": {
+    "read": true,
+    "find": true,
+    "delete": true,
+    "write_only": false,
+    "argv_secret": false,
+    "scoped_to_project": false,
+    "recovery": true,
+    "detect_only": false
+   },
+   "experimental": false,
+   "options": {},
+   "auth_env": [
+    "DBUS_SESSION_BUS_ADDRESS",
+    "XDG_RUNTIME_DIR",
+    "DISPLAY"
+   ],
+   "binary": "secret-tool",
+   "consumes": ""
+  },
+  "op": {
+   "title": "1Password",
+   "caps": {
+    "read": true,
+    "find": true,
+    "delete": true,
+    "write_only": false,
+    "argv_secret": false,
+    "scoped_to_project": false,
+    "recovery": false,
+    "detect_only": false
+   },
+   "experimental": false,
+   "options": {
+    "vault": [
+     "vault",
+     [
+      "global",
+      "inline",
+      "project"
+     ]
+    ],
+    "account": [
+     "account",
+     [
+      "global"
+     ]
+    ],
+    "archive": [
+     "bool",
+     [
+      "global"
+     ]
+    ]
+   },
+   "auth_env": [
+    "OP_SERVICE_ACCOUNT_TOKEN",
+    "OP_ACCOUNT",
+    "OP_BIOMETRIC_UNLOCK_ENABLED",
+    "OP_CONFIG_DIR",
+    "XDG_CONFIG_HOME"
+   ],
+   "binary": "op",
+   "consumes": ""
+  },
+  "bw": {
+   "title": "Bitwarden",
+   "caps": {
+    "read": true,
+    "find": true,
+    "delete": true,
+    "write_only": false,
+    "argv_secret": false,
+    "scoped_to_project": false,
+    "recovery": false,
+    "detect_only": false
+   },
+   "experimental": false,
+   "options": {
+    "folder": [
+     "vault",
+     [
+      "global",
+      "inline",
+      "project"
+     ]
+    ],
+    "permanent": [
+     "bool",
+     [
+      "global"
+     ]
+    ]
+   },
+   "auth_env": [
+    "BW_SESSION",
+    "BITWARDENCLI_APPDATA_DIR",
+    "NODE_EXTRA_CA_CERTS"
+   ],
+   "binary": "bw",
+   "consumes": ""
+  },
+  "doppler": {
+   "title": "Doppler",
+   "caps": {
+    "read": true,
+    "find": false,
+    "delete": true,
+    "write_only": false,
+    "argv_secret": false,
+    "scoped_to_project": false,
+    "recovery": false,
+    "detect_only": false
+   },
+   "experimental": false,
+   "options": {
+    "project": [
+     "name",
+     [
+      "global",
+      "inline",
+      "project"
+     ]
+    ],
+    "config": [
+     "name",
+     [
+      "global",
+      "inline",
+      "project"
+     ]
+    ]
+   },
+   "auth_env": [
+    "DOPPLER_TOKEN",
+    "DOPPLER_CONFIG_DIR"
+   ],
+   "binary": "doppler",
+   "consumes": ""
+  },
+  "vault": {
+   "title": "HashiCorp Vault / OpenBao (KV v2)",
+   "caps": {
+    "read": true,
+    "find": true,
+    "delete": true,
+    "write_only": false,
+    "argv_secret": false,
+    "scoped_to_project": false,
+    "recovery": false,
+    "detect_only": false
+   },
+   "experimental": false,
+   "options": {
+    "addr": [
+     "url",
+     [
+      "global"
+     ]
+    ],
+    "mount": [
+     "name",
+     [
+      "global",
+      "inline",
+      "project"
+     ]
+    ],
+    "prefix": [
+     "name",
+     [
+      "global"
+     ]
+    ],
+    "namespace": [
+     "item",
+     [
+      "global"
+     ]
+    ]
+   },
+   "auth_env": [
+    "VAULT_TOKEN",
+    "VAULT_ADDR",
+    "VAULT_NAMESPACE",
+    "BAO_TOKEN",
+    "BAO_ADDR"
+   ],
+   "binary": null,
+   "consumes": ""
+  },
+  "infisical": {
+   "title": "Infisical",
+   "caps": {
+    "read": true,
+    "find": true,
+    "delete": true,
+    "write_only": false,
+    "argv_secret": false,
+    "scoped_to_project": false,
+    "recovery": false,
+    "detect_only": false
+   },
+   "experimental": false,
+   "options": {
+    "domain": [
+     "url",
+     [
+      "global"
+     ]
+    ],
+    "project_id": [
+     "opaque",
+     [
+      "global",
+      "inline",
+      "project"
+     ]
+    ],
+    "environment": [
+     "name",
+     [
+      "global",
+      "inline",
+      "project"
+     ]
+    ],
+    "path": [
+     "item",
+     [
+      "global",
+      "project"
+     ]
+    ]
+   },
+   "auth_env": [
+    "INFISICAL_TOKEN",
+    "INFISICAL_UNIVERSAL_AUTH_ACCESS_TOKEN"
+   ],
+   "binary": null,
+   "consumes": ""
+  },
+  "aws-sm": {
+   "title": "AWS Secrets Manager",
+   "caps": {
+    "read": true,
+    "find": true,
+    "delete": true,
+    "write_only": false,
+    "argv_secret": false,
+    "scoped_to_project": false,
+    "recovery": false,
+    "detect_only": false
+   },
+   "experimental": false,
+   "options": {
+    "region": [
+     "region",
+     [
+      "global",
+      "inline",
+      "project"
+     ]
+    ],
+    "profile": [
+     "name",
+     [
+      "global"
+     ]
+    ],
+    "recovery_window_days": [
+     "int",
+     [
+      "global"
+     ]
+    ],
+    "endpoint": [
+     "url",
+     [
+      "global"
+     ]
+    ]
+   },
+   "auth_env": [
+    "AWS_PROFILE",
+    "AWS_REGION",
+    "AWS_DEFAULT_REGION",
+    "AWS_ACCESS_KEY_ID",
+    "AWS_SECRET_ACCESS_KEY",
+    "AWS_SESSION_TOKEN",
+    "AWS_CONFIG_FILE",
+    "AWS_SHARED_CREDENTIALS_FILE"
+   ],
+   "binary": "aws",
+   "consumes": ""
+  },
+  "gcp-sm": {
+   "title": "Google Secret Manager",
+   "caps": {
+    "read": true,
+    "find": true,
+    "delete": true,
+    "write_only": false,
+    "argv_secret": false,
+    "scoped_to_project": false,
+    "recovery": false,
+    "detect_only": false
+   },
+   "experimental": false,
+   "options": {
+    "project": [
+     "name",
+     [
+      "global",
+      "inline",
+      "project"
+     ]
+    ]
+   },
+   "auth_env": [
+    "CLOUDSDK_CONFIG",
+    "CLOUDSDK_CORE_PROJECT",
+    "GOOGLE_APPLICATION_CREDENTIALS",
+    "CLOUDSDK_ACTIVE_CONFIG_NAME"
+   ],
+   "binary": "gcloud",
+   "consumes": ""
+  },
+  "azure-kv": {
+   "title": "Azure Key Vault",
+   "caps": {
+    "read": true,
+    "find": true,
+    "delete": true,
+    "write_only": false,
+    "argv_secret": false,
+    "scoped_to_project": false,
+    "recovery": false,
+    "detect_only": false
+   },
+   "experimental": true,
+   "options": {
+    "vault": [
+     "name",
+     [
+      "global",
+      "inline",
+      "project"
+     ]
+    ],
+    "purge": [
+     "bool",
+     [
+      "global"
+     ]
+    ]
+   },
+   "auth_env": [
+    "AZURE_CONFIG_DIR"
+   ],
+   "binary": "az",
+   "consumes": ""
+  },
+  "pass": {
+   "title": "pass",
+   "caps": {
+    "read": true,
+    "find": true,
+    "delete": true,
+    "write_only": false,
+    "argv_secret": false,
+    "scoped_to_project": false,
+    "recovery": false,
+    "detect_only": false
+   },
+   "experimental": false,
+   "options": {},
+   "auth_env": [
+    "PASSWORD_STORE_DIR",
+    "GNUPGHOME",
+    "GPG_AGENT_INFO",
+    "PASSWORD_STORE_GPG_OPTS"
+   ],
+   "binary": "pass",
+   "consumes": ""
+  },
+  "gh-secret": {
+   "title": "GitHub Actions secret",
+   "caps": {
+    "read": false,
+    "find": false,
+    "delete": true,
+    "write_only": true,
+    "argv_secret": false,
+    "scoped_to_project": true,
+    "recovery": false,
+    "detect_only": false
+   },
+   "experimental": false,
+   "options": {
+    "repo": [
+     "repo",
+     [
+      "global",
+      "inline",
+      "project"
+     ]
+    ],
+    "env": [
+     "envname",
+     [
+      "global",
+      "inline",
+      "project"
+     ]
+    ],
+    "app": [
+     "envname",
+     [
+      "global",
+      "inline",
+      "project"
+     ]
+    ]
+   },
+   "auth_env": [
+    "GH_TOKEN",
+    "GH_HOST",
+    "GH_CONFIG_DIR"
+   ],
+   "binary": "gh",
+   "consumes": ""
+  },
+  "vercel": {
+   "title": "Vercel env",
+   "caps": {
+    "read": false,
+    "find": false,
+    "delete": true,
+    "write_only": true,
+    "argv_secret": false,
+    "scoped_to_project": true,
+    "recovery": false,
+    "detect_only": false
+   },
+   "experimental": false,
+   "options": {
+    "project": [
+     "name",
+     [
+      "global",
+      "inline",
+      "project"
+     ]
+    ],
+    "environment": [
+     "envname",
+     [
+      "global",
+      "inline",
+      "project"
+     ]
+    ],
+    "scope": [
+     "name",
+     [
+      "global"
+     ]
+    ]
+   },
+   "auth_env": [
+    "VERCEL_TOKEN",
+    "VERCEL_ORG_ID",
+    "VERCEL_PROJECT_ID"
+   ],
+   "binary": "vercel",
+   "consumes": ""
+  },
+  "wrangler": {
+   "title": "Cloudflare Workers secret",
+   "caps": {
+    "read": false,
+    "find": false,
+    "delete": true,
+    "write_only": true,
+    "argv_secret": false,
+    "scoped_to_project": true,
+    "recovery": false,
+    "detect_only": false
+   },
+   "experimental": false,
+   "options": {
+    "worker": [
+     "name",
+     [
+      "global",
+      "inline",
+      "project"
+     ]
+    ],
+    "env": [
+     "envname",
+     [
+      "global",
+      "inline",
+      "project"
+     ]
+    ]
+   },
+   "auth_env": [
+    "CLOUDFLARE_API_TOKEN",
+    "CLOUDFLARE_ACCOUNT_ID"
+   ],
+   "binary": "wrangler",
+   "consumes": ""
+  },
+  "fly": {
+   "title": "Fly.io secret",
+   "caps": {
+    "read": false,
+    "find": false,
+    "delete": true,
+    "write_only": true,
+    "argv_secret": false,
+    "scoped_to_project": true,
+    "recovery": false,
+    "detect_only": false
+   },
+   "experimental": false,
+   "options": {
+    "app": [
+     "name",
+     [
+      "global",
+      "inline",
+      "project"
+     ]
+    ],
+    "stage": [
+     "bool",
+     [
+      "global"
+     ]
+    ]
+   },
+   "auth_env": [
+    "FLY_API_TOKEN",
+    "FLY_ACCESS_TOKEN"
+   ],
+   "binary": "fly",
+   "consumes": ""
+  },
+  "supabase": {
+   "title": "Supabase Edge Function secret",
+   "caps": {
+    "read": false,
+    "find": false,
+    "delete": true,
+    "write_only": true,
+    "argv_secret": false,
+    "scoped_to_project": true,
+    "recovery": false,
+    "detect_only": false
+   },
+   "experimental": false,
+   "options": {
+    "project_ref": [
+     "name",
+     [
+      "global",
+      "inline",
+      "project"
+     ]
+    ]
+   },
+   "auth_env": [
+    "SUPABASE_ACCESS_TOKEN"
+   ],
+   "binary": "supabase",
+   "consumes": ""
+  },
+  "firebase": {
+   "title": "Firebase Functions secret",
+   "caps": {
+    "read": true,
+    "find": false,
+    "delete": true,
+    "write_only": false,
+    "argv_secret": false,
+    "scoped_to_project": true,
+    "recovery": false,
+    "detect_only": false
+   },
+   "experimental": false,
+   "options": {
+    "project": [
+     "name",
+     [
+      "global",
+      "inline",
+      "project"
+     ]
+    ]
+   },
+   "auth_env": [
+    "GOOGLE_APPLICATION_CREDENTIALS",
+    "FIREBASE_TOKEN"
+   ],
+   "binary": "firebase",
+   "consumes": ""
+  },
+  "railway": {
+   "title": "Railway variable",
+   "caps": {
+    "read": true,
+    "find": false,
+    "delete": true,
+    "write_only": false,
+    "argv_secret": false,
+    "scoped_to_project": true,
+    "recovery": false,
+    "detect_only": false
+   },
+   "experimental": true,
+   "options": {
+    "service": [
+     "name",
+     [
+      "global",
+      "inline",
+      "project"
+     ]
+    ],
+    "environment": [
+     "envname",
+     [
+      "global",
+      "inline",
+      "project"
+     ]
+    ]
+   },
+   "auth_env": [
+    "RAILWAY_TOKEN",
+    "RAILWAY_API_TOKEN"
+   ],
+   "binary": "railway",
+   "consumes": ""
+  },
+  "render": {
+   "title": "Render env var",
+   "caps": {
+    "read": true,
+    "find": false,
+    "delete": true,
+    "write_only": false,
+    "argv_secret": false,
+    "scoped_to_project": true,
+    "recovery": false,
+    "detect_only": false
+   },
+   "experimental": true,
+   "options": {
+    "service_id": [
+     "name",
+     [
+      "global",
+      "inline",
+      "project"
+     ]
+    ],
+    "api": [
+     "url",
+     [
+      "global"
+     ]
+    ]
+   },
+   "auth_env": [
+    "RENDER_API_KEY"
+   ],
+   "binary": null,
+   "consumes": ""
+  },
+  "netlify": {
+   "title": "Netlify env var",
+   "caps": {
+    "read": false,
+    "find": false,
+    "delete": true,
+    "write_only": true,
+    "argv_secret": true,
+    "scoped_to_project": true,
+    "recovery": false,
+    "detect_only": false
+   },
+   "experimental": true,
+   "options": {
+    "context": [
+     "envname",
+     [
+      "global",
+      "inline",
+      "project"
+     ]
+    ]
+   },
+   "auth_env": [
+    "NETLIFY_AUTH_TOKEN",
+    "NETLIFY_SITE_ID"
+   ],
+   "binary": "netlify",
+   "consumes": "Netlify reads env vars at build/deploy time"
+  },
+  "latchkey": {
+   "title": "Latchkey",
+   "caps": {
+    "read": false,
+    "find": false,
+    "delete": true,
+    "write_only": true,
+    "argv_secret": true,
+    "scoped_to_project": false,
+    "recovery": false,
+    "detect_only": false
+   },
+   "experimental": true,
+   "options": {
+    "service": [
+     "name",
+     [
+      "global",
+      "inline",
+      "project"
+     ]
+    ]
+   },
+   "auth_env": [
+    "LATCHKEY_DIRECTORY",
+    "LATCHKEY_ENCRYPTION_KEY"
+   ],
+   "binary": "latchkey",
+   "consumes": "Latchkey keeps credentials in its own store and injects them: `latchkey curl ...`"
+  },
+  "authsome": {
+   "title": "authsome (detect only)",
+   "caps": {
+    "read": false,
+    "find": false,
+    "delete": false,
+    "write_only": false,
+    "argv_secret": false,
+    "scoped_to_project": false,
+    "recovery": false,
+    "detect_only": true
+   },
+   "experimental": false,
+   "options": {},
+   "auth_env": [],
+   "binary": "authsome",
+   "consumes": "authsome reads keys from .env on `authsome onboard`: deliver with --to env, then run `authsome onboard`"
+  },
+  "onecli": {
+   "title": "OneCLI (detect only)",
+   "caps": {
+    "read": false,
+    "find": false,
+    "delete": false,
+    "write_only": false,
+    "argv_secret": false,
+    "scoped_to_project": false,
+    "recovery": false,
+    "detect_only": true
+   },
+   "experimental": false,
+   "options": {},
+   "auth_env": [],
+   "binary": "onecli",
+   "consumes": "OneCLI holds keys in its own vault (dashboard or `onecli vaults items add`); agents use `onecli exec -- cmd`"
+  }
+ }
+}

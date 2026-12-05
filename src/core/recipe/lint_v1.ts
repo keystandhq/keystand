@@ -1,0 +1,565 @@
+// Recipe lint, format v1: a line-for-line port of lint_recipe()/lint_files() in the keyrack script. Same
+// rules, same order, same messages (tests/deno/diff_test.ts compares them with the Python output).
+// The head/tail parts are shared with lint_v2. Pure: bundled into the extension too.
+import {
+  COOKIE_NAME_RE,
+  DATE_PLUS_RE_G,
+  DESTRUCTIVE_RE,
+  DIGITS_RE,
+  EMAIL_RE,
+  ENVVAR_RE,
+  findAll,
+  HOST_RE,
+  KEY_RE,
+  NO_EXPIRY_RE,
+  PLACEHOLDER_RE,
+  PLACEHOLDER_RE_G,
+  pyMatch,
+  ROWTEXT_LAST_RE_G,
+  SITE_RE,
+  UUID_RE,
+  UUID_RE_G,
+} from "../patterns.ts";
+import { urlOn } from "../pyurl.ts";
+import { pyRepr, pyTuple } from "../pyrepr.ts";
+import { codePointCompare } from "../pyjson.ts";
+import { checkPerms, PermsError } from "../perms.ts";
+
+export type Obj = Record<string, any>;
+export type LintResult = [string[], string[]];
+
+export const API_MINT = "cloudflare";
+export const ENV_DENY = new Set([
+  "GITHUB_TOKEN",
+  "GH_TOKEN",
+  "GITLAB_TOKEN",
+  "NPM_TOKEN",
+  "PYPI_TOKEN",
+  "CARGO_REGISTRY_TOKEN",
+  "AWS_SECRET_ACCESS_KEY",
+  "AWS_SESSION_TOKEN",
+  "KEYRACK_FEED_SIGNING_KEY",
+  "KEYGAL_FEED_SIGNING_KEY",
+  "HOMEBREW_GITHUB_API_TOKEN",
+]);
+export const SHARED_HOSTS = new Set([
+  "github.io",
+  "vercel.app",
+  "netlify.app",
+  "pages.dev",
+  "web.app",
+  "firebaseapp.com",
+  "herokuapp.com",
+  "appspot.com",
+  "azurewebsites.net",
+  "cloudfront.net",
+  "amazonaws.com",
+]);
+export const LEVELS = ["docs-only", "canary", "minted", "lifecycle"];
+export const LEARNED_BY = ["agent", "human", "maintainer"];
+export const TOP_KEYS = new Set([
+  "site",
+  "envVar",
+  "envAliases",
+  "startUrl",
+  "keysPage",
+  "loginPatterns",
+  "steps",
+  "check",
+  "revoke",
+  "account",
+  "domains",
+  "learnedBy",
+  "learnedAt",
+  "verified",
+  "docs",
+  "note",
+  "loginCookie",
+  "reauthPatterns",
+  "expiry",
+  "perms",
+  "apiMint",
+]);
+export const STEP_KEYS: Record<string, Set<string>> = {
+  click: new Set(["action", "text", "textRe", "selector", "pick", "expect", "mints", "note"]),
+  fill: new Set(["action", "selector", "value", "note"]),
+  select: new Set(["action", "selector", "option", "pick", "note"]),
+  goto: new Set(["action", "url", "note"]),
+  readKey: new Set(["action", "prefix", "selector", "from", "urlPrefix", "note"]),
+};
+export const EXPIRY_KEYS = new Set(["days", "note"]);
+export const CHECK_KEYS = new Set(["url", "header", "value", "method", "body", "note"]);
+export const REVOKE_KEYS = new Set([
+  "rowButton",
+  "rowButtonSelector",
+  "rowText",
+  "menuItem",
+  "confirmButton",
+  "nativeConfirm",
+  "note",
+]);
+export const ACCOUNT_KEYS = new Set(["page", "url", "field", "note"]);
+export const VERIFIED_KEYS = new Set(["level", "at", "notes"]);
+
+// ---------- Python semantics helpers ----------
+export const isObj = (x: unknown): x is Obj => !!x && typeof x === "object" && !Array.isArray(x);
+export const isStr = (x: unknown): x is string => typeof x === "string";
+export const isInt = (x: unknown): x is number => typeof x === "number" && Number.isInteger(x);
+export const plen = (s: string) => [...s].length; // Python len() counts code points
+
+/** Python truthiness. */
+export function truthy(x: unknown): boolean {
+  if (x === null || x === undefined || x === false || x === 0 || x === "") return false;
+  if (Array.isArray(x)) return x.length > 0;
+  if (isObj(x)) return Object.keys(x).length > 0;
+  return true;
+}
+
+/** Python str(x) for JSON values. */
+export function pyStr(x: unknown): string {
+  return typeof x === "string" ? x : pyRepr(x);
+}
+
+const sortedDiff = (o: Obj, allowed: Set<string>) =>
+  Object.keys(o).filter((k) => !allowed.has(k)).sort(codePointCompare);
+const sub = (re: RegExp, s: string) =>
+  s.replace(new RegExp(re.source, re.flags.includes("g") ? re.flags : re.flags + "g"), "");
+
+// ---------- the helper rules ----------
+export function labelAlts(v: unknown): string[] {
+  if (isStr(v)) return [v];
+  if (Array.isArray(v)) return v.filter(isStr);
+  return [];
+}
+
+export function labelProblem(v: unknown): string | null {
+  if (isStr(v)) return null;
+  if (Array.isArray(v) && v.length >= 1 && v.length <= 8 && v.every((x) => isStr(x) && plen(x) > 0 && plen(x) <= 80)) {
+    return null;
+  }
+  return "must be a string or a list of 1-8 short strings";
+}
+
+// Escapes Python's re accepts; anything else after a backslash (\p, \e, \c...) fails there.
+const PY_ESCAPES = new Set("abBdDfnrsStvwWZAxuUN0123456789".split(""));
+
+export function regexProblem(src: unknown): string | null {
+  if (!isStr(src) || !(plen(src) > 0 && plen(src) <= 100)) return "must be a regex of 1-100 characters";
+  if (/\(\?(?!:)/.test(src)) return "only (?:...) groups are allowed";
+  if (/\\[1-9]|\\k</.test(src)) return "no backreferences";
+  if (/(?<!\\)[{}]/.test(src)) return "no {} quantifiers";
+  const stack: boolean[] = [];
+  let i = 0;
+  while (i < src.length) {
+    const c = src[i];
+    if (c === "\\") {
+      i += 2;
+      continue;
+    }
+    if (c === "[") {
+      const j = src.indexOf("]", i + 1);
+      i = (j > 0 ? j : src.length) + 1;
+      continue;
+    }
+    if (c === "(") stack.push(false);
+    else if ("*+?".includes(c) && stack.length && !(c === "?" && i > 0 && src[i - 1] === "(")) {
+      stack[stack.length - 1] = true;
+    } else if (c === ")" && stack.length) {
+      const inner = stack.pop()!;
+      if (inner && i + 1 < src.length && "*+".includes(src[i + 1])) {
+        return "a repeated group must not contain a quantifier (catastrophic backtracking)";
+      }
+      if (inner && stack.length) stack[stack.length - 1] = true;
+    }
+    i += 1;
+  }
+  // Python's re.compile: unknown letter escapes are errors there. Also require that the engine (JS) compiles it.
+  for (const m of src.matchAll(/\\(.)/gs)) if (/[A-Za-z]/.test(m[1]) && !PY_ESCAPES.has(m[1])) return "doesn't compile";
+  try {
+    new RegExp(src, "i");
+  } catch {
+    return "doesn't compile";
+  }
+  return null;
+}
+
+export function safeLiteral(v: string): boolean {
+  return plen(v) <= 64 && !v.includes("@") && !v.includes("://") && !KEY_RE.test(v);
+}
+
+export function envvarOk(v: unknown): boolean {
+  return isStr(v) && pyMatch(ENVVAR_RE, v) && !ENV_DENY.has(v);
+}
+
+export function* strings(x: unknown, path = ""): Generator<[string, string]> {
+  if (isStr(x)) yield [path, x];
+  else if (isObj(x)) { for (const [k, v] of Object.entries(x)) yield* strings(v, path ? `${path}.${k}` : k); }
+  else if (Array.isArray(x)) { for (let i = 0; i < x.length; i++) yield* strings(x[i], `${path}[${i}]`); }
+}
+
+export function rowSelectorProblem(sel: unknown): string | null {
+  if (!isStr(sel) || !(plen(sel) > 0 && plen(sel) <= 100)) return "a CSS selector of 1-100 characters";
+  if (sel.split(":has(").length - 1 > 1) return "at most one :has( (keep it short; it runs inside one row)";
+  if (sel.includes(",")) return "one selector, not a list (it must match exactly one element in the row)";
+  if ([EMAIL_RE, KEY_RE, UUID_RE, DIGITS_RE].some((x) => x.test(sel)) || sel.includes("://")) {
+    return "no emails, keys, ids, long digit runs or URLs (it is shared)";
+  }
+  if (/\[[^\]]*[*^$|~]?=\s*['"]?[^\]'"]{20,}/u.test(sel)) {
+    return "attribute values must be short (no per-account values)";
+  }
+  return null;
+}
+
+export function rowTextProblem(t: unknown): string | null {
+  if (!isStr(t) || !(plen(t) > 0 && plen(t) <= 120)) return "a string of 1-120 characters";
+  if (t.split("{label}").length - 1 !== 1 || findAll(ROWTEXT_LAST_RE_G, t).length !== 1) {
+    return 'must contain {label} once and one {lastN} (N 3-8), e.g. "{label}({last3})"';
+  }
+  const rest = sub(ROWTEXT_LAST_RE_G, t.replace("{label}", ""));
+  if (PLACEHOLDER_RE.test(rest)) return "only {label} and {lastN} are supported";
+  if (!safeLiteral(rest)) return "the literal parts must be short, with no @, URLs or key-like text";
+  return null;
+}
+
+export function renderRowText(tpl: unknown, label: string, key: string): string | null {
+  if (!(isStr(tpl) && label && key) || rowTextProblem(tpl)) return null;
+  const n = Number((tpl as string).match(/\{last([3-8])\}/)![1]);
+  return (tpl as string).replace("{label}", label).replace(ROWTEXT_LAST_RE_G, key.trim().slice(-n));
+}
+
+// ---------- lint ----------
+export interface Ctx {
+  r: Obj;
+  E: string[];
+  W: string[];
+  doms: string[];
+}
+
+export function needUrl(c: Ctx, path: string, v: unknown, required = true): void {
+  if ((v === null || v === undefined) && !required) return;
+  if (!isStr(v) || !urlOn(v, c.doms)) {
+    c.E.push(`${path}: must be an https URL on ${c.doms.length ? pyRepr(c.doms) : "the recipe domains"}`);
+  }
+}
+
+/** Everything lint_recipe checks before `steps` (unknown fields come from `topKeys`). */
+export function lintHead(r: Obj, site: string | null, topKeys: Set<string>, required: string[]): Ctx {
+  const c: Ctx = { r, E: [], W: [], doms: [] };
+  const { E } = c;
+  for (const k of sortedDiff(r, topKeys)) E.push(`unknown field '${k}'`);
+  for (const k of required) if (!(k in r)) E.push(`missing '${k}'`);
+  const s = r.site;
+  if (!isStr(s) || !pyMatch(SITE_RE, s)) E.push("site: must match " + SITE_RE.source);
+  else if (site !== null && s !== site) E.push(`site: '${s}' doesn't match the file name '${site}'`);
+  let doms = r.domains;
+  if (!(Array.isArray(doms) && doms.length && doms.every(isStr))) {
+    E.push("domains: must be a non-empty list of hostnames");
+    doms = [];
+  }
+  for (const d of doms) {
+    if (!pyMatch(HOST_RE, d)) E.push(`domains: '${d}' is not a lowercase hostname`);
+    else if (SHARED_HOSTS.has(d)) E.push(`domains: '${d}' is shared hosting; list the site's own subdomain`);
+  }
+  c.doms = doms;
+  needUrl(c, "startUrl", r.startUrl);
+  needUrl(c, "keysPage", r.keysPage, false);
+  if ("envVar" in r && !envvarOk(r.envVar)) {
+    E.push("envVar: must look like NAME_KEY / NAME_TOKEN / NAME_SECRET and not be a reserved name");
+  }
+  const al = r.envAliases;
+  if (al !== undefined && al !== null) {
+    if (!(Array.isArray(al) && al.length > 0 && al.length <= 8 && al.every(envvarOk))) {
+      E.push("envAliases: must be a list of up to 8 names like NAME_KEY / NAME_TOKEN / NAME_SECRET");
+    } else if (al.includes(r.envVar) || new Set(al).size !== al.length) {
+      E.push("envAliases: repeats a name (or the envVar)");
+    }
+  }
+  if ("apiMint" in r && r.apiMint !== API_MINT) E.push(`apiMint: must be "${API_MINT}"`);
+  const pm = r.perms;
+  if (pm !== undefined && pm !== null) {
+    try {
+      if (!(Array.isArray(pm) && pm.length) || new Set(pm).size !== pm.length) {
+        throw new PermsError("must be a non-empty list without repeats");
+      }
+      checkPerms(pm);
+    } catch (x) {
+      if (!(x instanceof PermsError)) throw x;
+      E.push(`perms: ${x.message}`);
+    }
+  }
+  const lp = r.loginPatterns;
+  if (
+    lp !== undefined && lp !== null &&
+    !(Array.isArray(lp) && lp.every((p) => isStr(p) && plen(p) > 0 && plen(p) <= 100))
+  ) {
+    E.push("loginPatterns: must be a list of short strings");
+  }
+  return c;
+}
+
+/** The checks on the words a step clicks/types (shared by v1 and v2 steps). */
+export function wordRules(c: Ctx, words: [string, string][], isSelector: (where: string) => boolean): void {
+  for (const [where, t] of words) {
+    if (DESTRUCTIVE_RE.test(t)) c.E.push(`${where}: destructive wording ('${t}') outside revoke`);
+    if (!isSelector(where) && NO_EXPIRY_RE.test(t)) {
+      c.W.push(`${where}: chooses '${t}'; prefer an expiry and a spend limit (a leaked agent key does less harm)`);
+    }
+  }
+}
+
+export function pickRule(c: Ctx, p: string, st: Obj): void {
+  if (!("pick" in st)) return;
+  const pk = st.pick;
+  if (!(pk === "first" || pk === "last" || (isInt(pk) && pk >= 0 && pk <= 50))) {
+    c.E.push(`${p}.pick: "first", "last" or an index 0-50`);
+  } else if (!truthy(st.note)) {
+    c.W.push(`${p}.pick: picks by position; add a note saying which option that is on the live site`);
+  }
+}
+
+export function fillValueRules(c: Ctx, p: string, v: unknown): void {
+  if (!isStr(v)) {
+    c.E.push(`${p}.value: must be a string`);
+    return;
+  }
+  if (!safeLiteral(sub(PLACEHOLDER_RE_G, sub(DATE_PLUS_RE_G, v)))) {
+    c.E.push(`${p}.value: use {label}, {date}, {date+N} or a short literal (no @, URLs or key-like text)`);
+  } else {
+    for (const m of findAll(PLACEHOLDER_RE_G, v)) {
+      if (m[0] !== "{label}" && m[0] !== "{date}") c.W.push(`${p}.value: unsupported placeholder ${m[0]}`);
+    }
+    for (const m of findAll(DATE_PLUS_RE_G, v)) {
+      const n = Number(m[1]);
+      if (!(n >= 1 && n <= 3650)) c.E.push(`${p}.value: {date+N} needs 1 <= N <= 3650`);
+    }
+  }
+}
+
+export function readKeyRules(c: Ctx, p: string, st: Obj): void {
+  const frm = "from" in st ? st.from : "dom";
+  if (frm !== "dom" && frm !== "response") c.E.push(`${p}.from: "dom" or "response"`);
+  else if (frm === "response") {
+    needUrl(c, `${p}.urlPrefix`, st.urlPrefix);
+    if (isStr(st.urlPrefix) && !/^https:\/\/[^/]+\//.test(st.urlPrefix)) {
+      c.E.push(`${p}.urlPrefix: include a path (https://host/...)`);
+    }
+    if (!truthy(st.prefix)) {
+      c.W.push(`${p}: reading from a response without a key prefix takes the longest key-like string`);
+    }
+  } else if ("urlPrefix" in st) c.E.push(`${p}.urlPrefix: only with from: "response"`);
+}
+
+export function mintOrderRules(
+  c: Ctx,
+  mints: number[],
+  reads: number[],
+  nSteps: number,
+  isClick: (i: number) => boolean | null,
+): void {
+  if (mints.length !== 1) c.E.push(`steps: exactly one click must be marked mints:true (found ${mints.length})`);
+  if (reads.length !== 1) c.E.push(`steps: exactly one readKey step (found ${reads.length})`);
+  else if (mints.length && reads[0] < mints[0]) c.E.push("steps: readKey must come after the mints step");
+  if (reads.length) {
+    for (let i = reads[0] + 1; i < nSteps; i++) {
+      if (isClick(i) === false) c.W.push(`steps[${i}]: only clicks run after readKey; this step is ignored`);
+    }
+  }
+}
+
+function lintStepsV1(c: Ctx): void {
+  const { r, E } = c;
+  let steps = r.steps;
+  if (!Array.isArray(steps) || !steps.length) {
+    E.push("steps: must be a non-empty list");
+    steps = [];
+  }
+  const mints: number[] = [], reads: number[] = [];
+  steps.forEach((st: unknown, i: number) => {
+    const p = `steps[${i}]`;
+    if (!isObj(st) || !isStr(st.action) || !Object.hasOwn(STEP_KEYS, st.action)) {
+      E.push(`${p}: action must be one of ['click', 'fill', 'goto', 'readKey', 'select']`);
+      return;
+    }
+    const act: string = st.action;
+    for (const k of sortedDiff(st, STEP_KEYS[act])) E.push(`${p}: unknown field '${k}' for ${act}`);
+    for (const k of ["selector", "prefix"]) {
+      if (k in st && st[k] !== null && !isStr(st[k])) E.push(`${p}.${k}: must be a string or null`);
+    }
+    if (st.text !== undefined && st.text !== null) {
+      const prob = labelProblem(st.text);
+      if (prob) E.push(`${p}.text: ${prob}`);
+    }
+    if ("textRe" in st) {
+      const prob = regexProblem(st.textRe);
+      if (prob) E.push(`${p}.textRe: ${prob}`);
+    }
+    pickRule(c, p, st);
+    if (act === "click") {
+      if (!(truthy(st.text) || truthy(st.selector) || truthy(st.textRe))) {
+        E.push(`${p}: click needs text, textRe or selector`);
+      }
+      if ("expect" in st && !(isStr(st.expect) && plen(st.expect) > 0 && plen(st.expect) <= 200)) {
+        E.push(`${p}.expect: a CSS selector (1-200 characters)`);
+      }
+      if ("mints" in st) {
+        if (st.mints !== true) E.push(`${p}.mints: must be true (or absent)`);
+        else mints.push(i);
+      }
+    } else if (act === "fill") {
+      if (!isStr(st.selector) || !st.selector) E.push(`${p}: fill needs a selector`);
+      fillValueRules(c, p, st.value);
+    } else if (act === "select") {
+      if (!isStr(st.selector) || !st.selector) E.push(`${p}: select needs a selector`);
+      if (st.option !== undefined && st.option !== null) {
+        const prob = labelProblem(st.option);
+        if (prob) E.push(`${p}.option: ${prob}`);
+      } else if (!("pick" in st)) E.push(`${p}: select needs an option or a pick`);
+    } else if (act === "goto") {
+      needUrl(c, `${p}.url`, st.url);
+    } else if (act === "readKey") {
+      reads.push(i);
+      readKeyRules(c, p, st);
+    }
+    if (act === "click" || act === "fill" || act === "select") {
+      const words: [string, string][] = [
+        ...labelAlts(st.text).map((t): [string, string] => [`${p}.text`, t]),
+        ...labelAlts(st.option).map((t): [string, string] => [`${p}.option`, t]),
+        ...["selector", "textRe"].filter((k) => isStr(st[k])).map((k): [string, string] => [`${p}.${k}`, st[k]]),
+      ];
+      wordRules(c, words, (w) => w.endsWith("selector"));
+      if (act === "fill" && isStr(st.value) && NO_EXPIRY_RE.test(st.value)) {
+        c.W.push(`${p}.value: '${st.value}' looks like no expiry / no limit`);
+      }
+    }
+  });
+  mintOrderRules(c, mints, reads, steps.length, (i) => isObj(steps[i]) ? steps[i].action === "click" : null);
+}
+
+/** Everything lint_recipe checks after `steps`, then the PII walk over every string. */
+export function lintTail(c: Ctx): void {
+  const { r, E, W } = c;
+  const chk = r.check;
+  if (chk !== undefined && chk !== null) {
+    if (!isObj(chk)) E.push("check: must be an object");
+    else {
+      for (const k of sortedDiff(chk, CHECK_KEYS)) E.push(`check: unknown field '${k}'`);
+      needUrl(c, "check.url", chk.url);
+      if (!pyStr("value" in chk ? chk.value : "Bearer {key}").includes("{key}")) {
+        E.push("check.value: must contain {key}");
+      }
+      const method = "method" in chk ? chk.method : "GET";
+      if (method !== "GET" && method !== "POST") E.push("check.method: GET or POST");
+      if ("body" in chk && (chk.method !== "POST" || !isStr(chk.body))) {
+        E.push("check.body: a string, only with method POST");
+      }
+      for (const k of ["header", "value", "body"]) {
+        for (const m of findAll(PLACEHOLDER_RE_G, pyStr(truthy(chk[k]) ? chk[k] : ""))) {
+          if (m[0] !== "{key}") W.push(`check.${k}: unsupported placeholder ${m[0]}`);
+        }
+      }
+    }
+  }
+  const rv = r.revoke;
+  if (rv !== undefined && rv !== null) {
+    if (!isObj(rv)) E.push("revoke: must be an object or null");
+    else {
+      for (const k of sortedDiff(rv, REVOKE_KEYS)) {
+        E.push(`revoke: unknown field '${k}'` + (k === "confirm" ? " (use confirmButton)" : ""));
+      }
+      const sel = rv.rowButtonSelector;
+      if (sel !== undefined && sel !== null) {
+        const prob = rowSelectorProblem(sel);
+        if (prob) E.push(`revoke.rowButtonSelector: ${prob}`);
+      }
+      if ((sel === undefined || sel === null) && (!truthy(rv.rowButton) || labelProblem(rv.rowButton))) {
+        E.push("revoke.rowButton: required (a string or a list of strings) unless rowButtonSelector is given");
+      } else if (rv.rowButton !== undefined && rv.rowButton !== null && labelProblem(rv.rowButton)) {
+        E.push("revoke.rowButton: must be a string, a list of strings, or null");
+      }
+      if (rv.rowText !== undefined && rv.rowText !== null) {
+        const prob = rowTextProblem(rv.rowText);
+        if (prob) E.push(`revoke.rowText: ${prob}`);
+      }
+      for (const k of ["menuItem", "confirmButton"]) {
+        if (rv[k] !== undefined && rv[k] !== null && labelProblem(rv[k])) {
+          E.push(`revoke.${k}: must be a string, a list of strings, or null`);
+        }
+      }
+      if (rv.nativeConfirm !== undefined && rv.nativeConfirm !== null && !isStr(rv.nativeConfirm)) {
+        E.push("revoke.nativeConfirm: must be a string or null");
+      }
+      for (const k of ["rowButton", "menuItem", "confirmButton", "nativeConfirm"]) {
+        for (const alt of labelAlts(rv[k])) {
+          for (const m of findAll(PLACEHOLDER_RE_G, alt)) W.push(`revoke.${k}: unsupported placeholder ${m[0]}`);
+        }
+      }
+    }
+  }
+  const acc = r.account;
+  if (acc !== undefined && acc !== null) {
+    if (!isObj(acc)) E.push("account: must be an object");
+    else {
+      for (const k of sortedDiff(acc, ACCOUNT_KEYS)) E.push(`account: unknown field '${k}'`);
+      needUrl(c, "account.page", acc.page, false);
+      needUrl(c, "account.url", acc.url, false);
+    }
+  }
+  const lc = r.loginCookie;
+  if (lc !== undefined && lc !== null && !(isStr(lc) && pyMatch(COOKIE_NAME_RE, lc))) {
+    E.push("loginCookie: a cookie name (letters, digits, _ . -; up to 64)");
+  }
+  const rp = r.reauthPatterns;
+  if (
+    rp !== undefined && rp !== null &&
+    !(Array.isArray(rp) && rp.length <= 10 && rp.every((x) => isStr(x) && plen(x) > 0 && plen(x) <= 100))
+  ) {
+    E.push("reauthPatterns: a list of up to 10 short strings (URL parts or page text)");
+  }
+  const ex = r.expiry;
+  if (ex !== undefined && ex !== null) {
+    if (!isObj(ex) || sortedDiff(ex, EXPIRY_KEYS).length || !(isInt(ex.days) && ex.days >= 1 && ex.days <= 3650)) {
+      E.push("expiry: {days: 1-3650} (how long a key made by this recipe lasts)");
+    }
+  }
+  if ("learnedBy" in r && !LEARNED_BY.includes(r.learnedBy)) E.push(`learnedBy: one of ${pyTuple(LEARNED_BY)}`);
+  if ("verified" in r) {
+    const ver = r.verified;
+    if (!isObj(ver) || !LEVELS.includes(ver.level)) E.push(`verified.level: one of ${pyTuple(LEVELS)}`);
+    else {
+      for (const k of sortedDiff(ver, VERIFIED_KEYS)) E.push(`verified: unknown field '${k}'`);
+      if (ver.level === "docs-only") W.push("verified.level is docs-only: never replayed; won't ship in the feed");
+    }
+  }
+  const docs = r.docs;
+  if (
+    docs !== undefined && docs !== null &&
+    !(Array.isArray(docs) && docs.every((d) => isStr(d) && d.startsWith("https://")))
+  ) {
+    E.push("docs: must be a list of https URLs");
+  }
+  for (const [path, v] of strings(r)) {
+    const scan = path.startsWith("docs") ? v.replace(UUID_RE_G, "") : v;
+    if (EMAIL_RE.test(scan)) E.push(`${path}: contains an email address`);
+    if (UUID_RE.test(scan)) E.push(`${path}: contains a UUID`);
+    else if (KEY_RE.test(scan)) E.push(`${path}: contains a key-like string`);
+    if (DIGITS_RE.test(scan)) E.push(`${path}: contains a long digit run`);
+  }
+}
+
+export const REQUIRED_V1 = ["site", "envVar", "startUrl", "steps", "domains", "learnedBy", "verified"];
+
+/** (errors, warnings) for one v1 recipe. `site` is the file's stem, if any. */
+export function lintV1(r: unknown, site: string | null = null): LintResult {
+  if (!isObj(r)) return [["recipe is not a JSON object"], []];
+  const c = lintHead(r, site, TOP_KEYS, REQUIRED_V1);
+  lintStepsV1(c);
+  lintTail(c);
+  return [c.E, c.W];
+}
+
+/** The env var names a recipe claims (envVar + envAliases), for the library-wide uniqueness check. */
+export function claimedVars(r: unknown): string[] {
+  if (!isObj(r)) return [];
+  const names = [r.envVar, ...(Array.isArray(r.envAliases) ? r.envAliases : [])];
+  return names.filter(isStr);
+}

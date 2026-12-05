@@ -1,0 +1,90 @@
+// Shared test helpers: repo paths, temp HOMEs (never the real ~/.keyrack), the Python oracle, CLI runners.
+import * as fs from "../../src/core/fs.ts";
+
+export const ROOT = new URL("../..", import.meta.url).pathname.replace(/\/$/, "");
+export const FIX = `${ROOT}/tests/fixtures`;
+
+/** Let src/core/fs.ts touch the repo and the temp folder (tests run with broad Deno permissions). */
+export function allowTestRoots(...extra: string[]) {
+  fs.allow(ROOT);
+  fs.allow(Deno.env.get("TMPDIR") ?? "/tmp");
+  fs.allow("/tmp");
+  fs.allow("/private");
+  for (const e of extra) fs.allow(e);
+}
+
+export async function tempHome(): Promise<string> {
+  return await Deno.makeTempDir({ prefix: "keyrack-deno-test-home-" });
+}
+
+function cleanEnv(home: string): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(Deno.env.toObject())) {
+    if (!k.startsWith("KEYRACK_") && !k.startsWith("KEYGAL_")) env[k] = v;
+  }
+  env.HOME = home;
+  return env;
+}
+
+export interface Run {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+
+async function run(cmd: string, args: string[], home: string, stdin?: string, cwd = ROOT): Promise<Run> {
+  const p = new Deno.Command(cmd, {
+    args,
+    cwd,
+    env: cleanEnv(home),
+    clearEnv: true,
+    stdin: stdin === undefined ? "null" : "piped",
+    stdout: "piped",
+    stderr: "piped",
+  }).spawn();
+  if (stdin !== undefined) {
+    const w = p.stdin.getWriter();
+    await w.write(new TextEncoder().encode(stdin));
+    await w.close();
+  }
+  const o = await p.output();
+  const d = new TextDecoder();
+  return { code: o.code, stdout: d.decode(o.stdout), stderr: d.decode(o.stderr) };
+}
+
+/** The Python side (tests/deno/py_oracle.py), with its own temp HOME. */
+export async function oracle<T = unknown>(cmd: string, input?: unknown, args: string[] = []): Promise<T> {
+  const home = await tempHome();
+  const r = await run(
+    "python3",
+    [`${ROOT}/tests/deno/py_oracle.py`, cmd, ...args],
+    home,
+    input === undefined ? undefined : JSON.stringify(input),
+  );
+  if (r.code !== 0) throw new Error(`oracle ${cmd} failed:\n${r.stderr}`);
+  return JSON.parse(r.stdout);
+}
+
+/** The Python CLI (./keyrack) with HOME set. */
+export async function pyCli(args: string[], home: string, cwd = ROOT): Promise<Run> {
+  return await run("python3", [`${ROOT}/keyrack`, ...args], home, undefined, cwd);
+}
+
+/** The TS CLI from source with HOME set. */
+export async function tsCli(args: string[], home: string, cwd = ROOT): Promise<Run> {
+  return await run(Deno.execPath(), ["run", "-A", "--quiet", `${ROOT}/src/cli/main.ts`, ...args], home, undefined, cwd);
+}
+
+export async function bin(path: string, args: string[], home: string, cwd = ROOT): Promise<Run> {
+  return await run(path, args, home, undefined, cwd);
+}
+
+export async function readJson(path: string): Promise<any> {
+  return JSON.parse(await Deno.readTextFile(path));
+}
+
+export async function listJson(dir: string): Promise<string[]> {
+  const out: string[] = [];
+  for await (const e of Deno.readDir(dir)) if (e.isFile && e.name.endsWith(".json")) out.push(`${dir}/${e.name}`);
+  return out.sort();
+}

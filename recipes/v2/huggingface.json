@@ -1,0 +1,90 @@
+{
+  "format": "keyrack.recipe/2",
+  "site": "huggingface",
+  "domains": ["huggingface.co"],
+  "envVar": "HF_TOKEN",
+  "envAliases": [
+    "HUGGINGFACE_API_KEY",
+    "HUGGING_FACE_HUB_TOKEN",
+    "HUGGINGFACEHUB_API_TOKEN"
+  ],
+  "startUrl": "https://huggingface.co/settings/tokens",
+  "keysPage": "https://huggingface.co/settings/tokens",
+  "loginPatterns": [
+    "/login",
+    "/signin",
+    "/sign-in",
+    "/signup",
+    "/sign-up",
+    "/auth",
+    "accounts.google.com"
+  ],
+  "steps": [
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Create new token"],
+        ["text/Create new token"]
+      ]
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.fill",
+      "parameters": {
+        "selectors": [
+          ["input[name=\"displayName\"]"]
+        ],
+        "value": "{label}"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.mint",
+      "parameters": {
+        "selectors": [
+          ["aria/Create token"],
+          ["text/Create token"]
+        ]
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.readKey",
+      "parameters": {
+        "prefix": "hf_"
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Done"],
+        ["text/Done"]
+      ]
+    }
+  ],
+  "check": {
+    "url": "https://huggingface.co/api/whoami-v2",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "bogus key returned 401 via curl"
+  },
+  "revoke": {
+    "rowButton": "Manage",
+    "nativeConfirm": null,
+    "confirmButton": null,
+    "note": "UNVERIFIED: row has a Manage menu with Delete/Invalidate and refresh; labels inferred from memory"
+  },
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-03T07:00:00Z",
+  "verified": {
+    "level": "canary",
+    "at": "2026-12-04",
+    "notes": "keyrack sites test passed in the logged-in main profile: Create new token -> fill displayName -> 'Create token' located (not clicked); 2 key rows readable. readKey and revoke still unverified (need a real mint)."
+  },
+  "docs": ["https://huggingface.co/docs/hub/security-tokens"],
+  "account": {
+    "url": "https://huggingface.co/api/whoami-v2",
+    "field": "email",
+    "note": "session-cookie whoami; field 'name' = username"
+  }
+}

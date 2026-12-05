@@ -1,0 +1,112 @@
+{
+  "format": "keyrack.recipe/2",
+  "site": "openrouter",
+  "domains": ["openrouter.ai"],
+  "envVar": "OPENROUTER_API_KEY",
+  "startUrl": "https://openrouter.ai/settings/keys",
+  "keysPage": "https://openrouter.ai/settings/keys",
+  "loginPatterns": [
+    "/login",
+    "/signin",
+    "/sign-in",
+    "/signup",
+    "/sign-up",
+    "/auth",
+    "accounts.google.com",
+    "/sign-in"
+  ],
+  "steps": [
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/New key"],
+        ["text/New key"]
+      ]
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.fill",
+      "parameters": {
+        "selectors": [
+          ["input#name"]
+        ],
+        "value": "{label}"
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Select expiration"],
+        ["text/Select expiration"]
+      ]
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/90 days"],
+        ["text/90 days"]
+      ],
+      "keyrack": {
+        "note": "required field; options 1 hour .. 1 year, No expiration"
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Choose a credit limit"],
+        ["text/Choose a credit limit"]
+      ]
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/$50"],
+        ["text/$50"]
+      ],
+      "keyrack": {
+        "note": "required field; options $50, $250, $1,000, Custom amount, No limit. $50 caps a leaked agent key."
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.mint",
+      "parameters": {
+        "selectors": [
+          ["aria/Create"],
+          ["text/Create"]
+        ]
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.readKey",
+      "parameters": {
+        "prefix": "sk-or-v1-",
+        "from": "response",
+        "urlPrefix": "https://openrouter.ai/api/"
+      }
+    }
+  ],
+  "check": {
+    "url": "https://openrouter.ai/api/v1/key",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "bogus key returned 401 via curl; free, shows key metadata"
+  },
+  "revoke": {
+    "rowButton": "Row actions",
+    "rowText": "{label}({last3})",
+    "menuItem": "Delete",
+    "nativeConfirm": null,
+    "confirmButton": "Delete",
+    "note": "Rows show no masked key: 'Name(abc)' where abc = the LAST 3 characters of the full key, so the row is found by our label + last 3 (rowText). Per-row kebab 'Row actions'; its menu (Delete) and the confirm dialog are not verified yet. Not clicked."
+  },
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-03T07:00:00Z",
+  "verified": {
+    "level": "lifecycle",
+    "at": "2026-12-04",
+    "notes": "Full lifecycle run live 2026-12-04 through Keyrack: minted with 90 days / $50, key read from the create response (screen masks it), check valid; matched by label + last 3 key chars; revoked via Row actions > Delete > Delete; row gone. /settings/keys redirects to /workspaces/default/keys."
+  },
+  "docs": ["https://openrouter.ai/docs/api-reference/authentication"]
+}

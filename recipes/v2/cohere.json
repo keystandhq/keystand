@@ -1,0 +1,82 @@
+{
+  "format": "keyrack.recipe/2",
+  "site": "cohere",
+  "domains": ["cohere.com"],
+  "envVar": "CO_API_KEY",
+  "envAliases": ["COHERE_API_KEY"],
+  "startUrl": "https://dashboard.cohere.com/api-keys",
+  "keysPage": "https://dashboard.cohere.com/api-keys",
+  "loginPatterns": [
+    "/login",
+    "/signin",
+    "/sign-in",
+    "/signup",
+    "/sign-up",
+    "/auth",
+    "accounts.google.com",
+    "/welcome/login"
+  ],
+  "steps": [
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/New Trial Key"],
+        ["text/New Trial Key"]
+      ]
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.fill",
+      "parameters": {
+        "selectors": [
+          ["input[name=\"name\"]"]
+        ],
+        "value": "{label}"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.mint",
+      "parameters": {
+        "selectors": [
+          ["aria/Generate Trial Key"],
+          ["text/Generate Trial Key"]
+        ]
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.readKey",
+      "parameters": {
+        "prefix": ""
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Done"],
+        ["text/Done"]
+      ]
+    }
+  ],
+  "check": {
+    "url": "https://api.cohere.com/v1/models",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "bogus key curl returned 401"
+  },
+  "revoke": {
+    "rowButton": "Delete",
+    "nativeConfirm": null,
+    "confirmButton": "Delete",
+    "note": "INFERRED"
+  },
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-03T06:30:00.000Z",
+  "verified": {
+    "level": "docs-only",
+    "at": "2026-12-03T06:30:00.000Z",
+    "notes": "Not logged in (redirected to /welcome/login?redirect_uri=/api-keys). Labels from memory, NOT seen. Cohere keys have no fixed prefix (40-char alphanumeric). Trial vs Production key button differs by account; production needs billing."
+  },
+  "docs": ["https://docs.cohere.com/docs/api-keys"]
+}

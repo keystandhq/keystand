@@ -1,0 +1,353 @@
+// Recipe lint, format v2 (docs/keyrack-v2-plan.md §3): v1's metadata rules (shared code, same messages),
+// rules for Recorder steps and keyrack.* custom steps, plus the new trust rules: the domain registry,
+// risky pages and key-risk warnings. The new rules also run on v1 recipes with `strict`.
+// Pure: bundled into the extension too.
+import {
+  type Ctx,
+  fillValueRules,
+  isInt,
+  isObj,
+  isStr,
+  labelAlts,
+  labelProblem,
+  lintHead,
+  type LintResult,
+  lintTail,
+  lintV1,
+  mintOrderRules,
+  needUrl,
+  type Obj,
+  pickRule,
+  plen,
+  readKeyRules,
+  regexProblem,
+  REQUIRED_V1,
+  TOP_KEYS,
+  truthy,
+  wordRules,
+} from "./lint_v1.ts";
+import { inPreferredOrder, parseAlt } from "./selectors.ts";
+import { DATE_PLUS_RE_G, findAll, NO_EXPIRY_RE, PLACEHOLDER_RE } from "../patterns.ts";
+import { codePointCompare } from "../pyjson.ts";
+import { FORMAT_V2, isV2 } from "./types.ts";
+
+export const TOP_KEYS_V2 = new Set([...TOP_KEYS, "format", "title"]);
+const COMMON = ["type", "target", "frame", "timeout", "assertedEvents", "keyrack"];
+const SEL = ["selectors"];
+const OFFSETS = ["offsetX", "offsetY", "button", "deviceType", "duration"];
+export const STEP_KEYS_V2: Record<string, Set<string>> = {
+  navigate: new Set([...COMMON, "url"]),
+  click: new Set([...COMMON, ...SEL, ...OFFSETS]),
+  doubleClick: new Set([...COMMON, ...SEL, ...OFFSETS]),
+  hover: new Set([...COMMON, ...SEL]),
+  change: new Set([...COMMON, ...SEL, "value"]),
+  keyDown: new Set([...COMMON, "key"]),
+  keyUp: new Set([...COMMON, "key"]),
+  scroll: new Set([...COMMON, ...SEL, "x", "y"]),
+  waitForElement: new Set([...COMMON, ...SEL, "operator", "count", "visible"]),
+  setViewport: new Set([...COMMON, "width", "height", "deviceScaleFactor", "isMobile", "hasTouch", "isLandscape"]),
+  customStep: new Set(["type", "name", "parameters", "target", "timeout"]),
+};
+const STEP_TYPES = Object.keys(STEP_KEYS_V2).sort(codePointCompare);
+export const EXTRA_KEYS = new Set(["note", "pick", "textRe", "expect"]);
+export const CUSTOM_PARAMS: Record<string, Set<string>> = {
+  "keyrack.mint": new Set(["selectors", "textRe", "pick", "expect", "note"]),
+  "keyrack.readKey": new Set(["prefix", "selectors", "from", "urlPrefix", "note"]),
+  "keyrack.fill": new Set(["selectors", "value", "note"]),
+  "keyrack.select": new Set(["selectors", "option", "pick", "note"]),
+};
+const CLICKS = new Set(["click", "doubleClick"]);
+
+// ---------- the new trust rules ----------
+export interface Registry {
+  format?: number;
+  sites: Record<string, { domains: string[]; reviewed?: string; evidence?: string[] }>;
+}
+export type Tier = "local" | "community" | "verified";
+
+export interface V2Opts {
+  registry?: Registry | null;
+  tier?: Tier;
+}
+
+// Pages a mint flow must never touch (they belong to account admin, money or ownership). Revoke is exempt.
+export const RISKY_RE =
+  /(?<![\p{L}\p{N}_])(?:members?|invite[sd]?|invitations?|billing|payments?|invoices?|subscriptions?|upgrade|webhooks?|ownership|transfer|sso|saml|audit[- ]?logs?|danger[- ]?zone|delete[- ]account)(?![\p{L}\p{N}_])/iu;
+const ADMIN_RE = /(?<![\p{L}\p{N}_])(?:admin(?:istrator)?|full access|all permissions|owner|root)(?![\p{L}\p{N}_])/iu;
+
+function urlPath(u: string): string {
+  const m = u.match(/^[a-z]+:\/\/[^/?#]*([^#]*)/i);
+  return decodeURIComponent((m ? m[1] : u).replace(/%(?![0-9a-f]{2})/gi, "%25"));
+}
+
+export function registryRules(c: Ctx, reg: Registry | null | undefined, tier: Tier): void {
+  const site = c.r.site;
+  if (!reg || !isStr(site)) return;
+  const entry = reg.sites?.[site];
+  if (!entry) {
+    const msg = `site: ${site} is not in sites/registry.json`;
+    if (tier === "local") c.W.push(msg + " (fine for your own recipes; shared ones need a reviewed entry)");
+    else c.E.push(msg + " (shared recipes need a reviewed registry entry)");
+    return;
+  }
+  for (const d of c.doms) {
+    if (!entry.domains.some((o) => d === o || d.endsWith("." + o))) {
+      c.E.push(
+        `domains: '${d}' is not an official domain of ${site} (sites/registry.json lists ${entry.domains.join(", ")})`,
+      );
+    }
+  }
+}
+
+/** [path, url] for every page the recipe visits outside revoke. */
+function visitedUrls(r: Obj): [string, string][] {
+  const out: [string, string][] = [];
+  for (const k of ["startUrl", "keysPage"]) if (isStr(r[k])) out.push([k, r[k]]);
+  if (isObj(r.account) && isStr(r.account.page)) out.push(["account.page", r.account.page]);
+  (Array.isArray(r.steps) ? r.steps : []).forEach((s: unknown, i: number) => {
+    if (isObj(s) && isStr(s.url) && (s.type === "navigate" || s.action === "goto")) {
+      out.push([`steps[${i}].url`, s.url]);
+    }
+  });
+  return out;
+}
+
+/** [path, text] for every word a step clicks or chooses (v1 and v2). */
+export function stepWords(r: Obj): [string, string][] {
+  const out: [string, string][] = [];
+  (Array.isArray(r.steps) ? r.steps : []).forEach((s: unknown, i: number) => {
+    if (!isObj(s)) return;
+    const p = `steps[${i}]`;
+    if ("action" in s) {
+      for (const t of labelAlts(s.text)) out.push([`${p}.text`, t]);
+      for (const t of labelAlts(s.option)) out.push([`${p}.option`, t]);
+      if (isStr(s.textRe)) out.push([`${p}.textRe`, s.textRe]);
+      return;
+    }
+    const holder = s.type === "customStep" && isObj(s.parameters) ? s.parameters : s;
+    const base = holder === s ? p : `${p}.parameters`;
+    const sels = Array.isArray(holder.selectors) ? holder.selectors : [];
+    sels.forEach((a: unknown, j: number) => {
+      if (!isStr(a) && !Array.isArray(a)) return;
+      const ps = parseAlt(a as string | string[]);
+      if (ps.kind === "aria" || ps.kind === "text") out.push([`${base}.selectors[${j}]`, ps.value]);
+    });
+    for (const t of labelAlts(holder.option)) out.push([`${base}.option`, t]);
+    const x = isObj(s.keyrack) ? s.keyrack : holder;
+    if (isStr(x.textRe)) out.push([`${base}.textRe`, x.textRe]);
+  });
+  return out;
+}
+
+export function riskRules(c: Ctx): void {
+  const r = c.r;
+  for (const [p, u] of visitedUrls(r)) {
+    const m = urlPath(u).match(RISKY_RE);
+    if (m) c.E.push(`${p}: visits a risky page ('${m[0]}': members, billing, webhooks, ownership...) outside revoke`);
+  }
+  for (const [p, t] of stepWords(r)) {
+    const m = t.match(RISKY_RE);
+    if (m) c.E.push(`${p}: risky wording ('${t}') outside revoke`);
+  }
+  const fills = JSON.stringify(r.steps ?? []);
+  if (!isObj(r.expiry) && !findAll(DATE_PLUS_RE_G, fills).length) {
+    c.W.push(
+      "expiry: keys made by this recipe don't expire as far as Keyrack knows; prefer an expiry (expiry.days or a {date+N} fill)",
+    );
+  }
+  const perms = Array.isArray(r.perms) ? r.perms : [];
+  if (perms.some((p: unknown) => isStr(p) && (p === "*" || /(^|:)admin$/.test(p)))) {
+    c.W.push("perms: admin-level key; prefer the least privilege the site offers");
+  }
+  for (const [p, t] of stepWords(r)) {
+    if (ADMIN_RE.test(t)) {
+      c.W.push(`${p}: chooses '${t}', which looks admin-level; prefer the least privilege the site offers`);
+    }
+  }
+}
+
+// ---------- v2 steps ----------
+function selectorRules(c: Ctx, p: string, alts: unknown, required: boolean): void {
+  if (alts === undefined) {
+    if (required) c.E.push(`${p}.selectors: required`);
+    return;
+  }
+  if (!Array.isArray(alts) || alts.length > 8) {
+    c.E.push(`${p}.selectors: a list of up to 8 alternatives`);
+    return;
+  }
+  if (required && !alts.length) c.E.push(`${p}.selectors: at least one alternative`);
+  alts.forEach((a, j) => {
+    const parts = Array.isArray(a) ? a : [a];
+    if (!parts.length || parts.length > 4 || !parts.every((x) => isStr(x) && plen(x) > 0 && plen(x) <= 200)) {
+      c.E.push(
+        `${p}.selectors[${j}]: a selector string, or a list of 1-4 (shadow DOM / frame chain), each 1-200 characters`,
+      );
+      return;
+    }
+    const ps = parseAlt(a);
+    if (ps.kind === "aria" || ps.kind === "text") {
+      if (!ps.value.trim()) c.E.push(`${p}.selectors[${j}]: empty ${ps.kind} name`);
+      wordRules(c, [[`${p}.selectors[${j}]`, ps.value]], () => false);
+    } else {
+      wordRules(c, [[`${p}.selectors[${j}]`, ps.value]], () => true);
+      if (/\[[^\]]*[*^$|~]?=\s*['"]?[^\]'"]{20,}/u.test(ps.value)) {
+        c.E.push(`${p}.selectors[${j}]: attribute values must be short (no per-account values)`);
+      }
+    }
+  });
+  if (Array.isArray(alts) && alts.every((a) => isStr(a) || Array.isArray(a)) && !inPreferredOrder(alts)) {
+    c.E.push(`${p}.selectors: put aria/ alternatives first, then text/, then CSS/xpath`);
+  }
+}
+
+function extrasRules(c: Ctx, p: string, x: Obj, allowed: Set<string>): void {
+  for (const k of Object.keys(x).filter((k) => !allowed.has(k)).sort(codePointCompare)) {
+    c.E.push(`${p}: unknown field '${k}'`);
+  }
+  if ("textRe" in x) {
+    const prob = regexProblem(x.textRe);
+    if (prob) c.E.push(`${p}.textRe: ${prob}`);
+  }
+  pickRule(c, p, x);
+  if ("expect" in x && !(isStr(x.expect) && plen(x.expect) > 0 && plen(x.expect) <= 200)) {
+    c.E.push(`${p}.expect: a CSS selector (1-200 characters)`);
+  }
+  if ("note" in x && !isStr(x.note)) c.E.push(`${p}.note: must be a string`);
+}
+
+function lintStepsV2(c: Ctx): void {
+  const { r, E } = c;
+  let steps = r.steps;
+  if (!Array.isArray(steps) || !steps.length) {
+    E.push("steps: must be a non-empty list");
+    steps = [];
+  }
+  const mints: number[] = [], reads: number[] = [];
+  steps.forEach((st: unknown, i: number) => {
+    const p = `steps[${i}]`;
+    if (!isObj(st) || !isStr(st.type) || !Object.hasOwn(STEP_KEYS_V2, st.type)) {
+      E.push(`${p}: type must be one of [${STEP_TYPES.map((t) => `'${t}'`).join(", ")}]`);
+      return;
+    }
+    const t: string = st.type;
+    for (const k of Object.keys(st).filter((k) => !STEP_KEYS_V2[t].has(k)).sort(codePointCompare)) {
+      E.push(`${p}: unknown field '${k}' for ${t}`);
+    }
+    if ("timeout" in st && !(isInt(st.timeout) && st.timeout >= 0 && st.timeout <= 120000)) {
+      E.push(`${p}.timeout: 0-120000 ms`);
+    }
+    if (t !== "customStep") {
+      const x = st.keyrack;
+      if (x !== undefined) {
+        if (!isObj(x)) E.push(`${p}.keyrack: must be an object`);
+        else extrasRules(c, `${p}.keyrack`, x, EXTRA_KEYS);
+      }
+    }
+    const xk: Obj = isObj(st.keyrack) ? st.keyrack : {};
+    switch (t) {
+      case "navigate":
+        needUrl(c, `${p}.url`, st.url);
+        break;
+      case "click":
+      case "doubleClick":
+        selectorRules(c, p, st.selectors, !truthy(xk.textRe));
+        break;
+      case "hover":
+      case "waitForElement":
+        selectorRules(c, p, st.selectors, true);
+        break;
+      case "scroll":
+        selectorRules(c, p, st.selectors, false);
+        break;
+      case "change":
+        selectorRules(c, p, st.selectors, true);
+        if (isStr(st.value) && PLACEHOLDER_RE.test(st.value.replace(DATE_PLUS_RE_G, "{x}"))) {
+          E.push(`${p}.value: templated values ({label}, {date}, {date+N}) go in a keyrack.fill step`);
+        } else fillValueRules(c, p, st.value);
+        if (isStr(st.value) && NO_EXPIRY_RE.test(st.value)) {
+          c.W.push(`${p}.value: '${st.value}' looks like no expiry / no limit`);
+        }
+        break;
+      case "keyDown":
+      case "keyUp":
+        if (!(isStr(st.key) && plen(st.key) > 0 && plen(st.key) <= 32)) {
+          E.push(`${p}.key: a key name (1-32 characters)`);
+        }
+        break;
+      case "customStep": {
+        const name = st.name;
+        if (!isStr(name) || !Object.hasOwn(CUSTOM_PARAMS, name)) {
+          E.push(`${p}.name: one of ${Object.keys(CUSTOM_PARAMS).map((n) => `'${n}'`).join(", ")}`);
+          return;
+        }
+        const pp = `${p}.parameters`;
+        const prm = st.parameters;
+        if (!isObj(prm)) {
+          E.push(`${pp}: must be an object`);
+          return;
+        }
+        extrasRules(c, pp, prm, CUSTOM_PARAMS[name]);
+        if (name === "keyrack.mint") {
+          mints.push(i);
+          selectorRules(c, pp, prm.selectors, !truthy(prm.textRe));
+        } else if (name === "keyrack.readKey") {
+          reads.push(i);
+          if ("prefix" in prm && prm.prefix !== null && !isStr(prm.prefix)) {
+            E.push(`${pp}.prefix: must be a string or null`);
+          }
+          selectorRules(c, pp, prm.selectors, false);
+          readKeyRules(c, pp, prm);
+        } else if (name === "keyrack.fill") {
+          selectorRules(c, pp, prm.selectors, true);
+          fillValueRules(c, pp, prm.value);
+          if (isStr(prm.value) && NO_EXPIRY_RE.test(prm.value)) {
+            c.W.push(`${pp}.value: '${prm.value}' looks like no expiry / no limit`);
+          }
+        } else if (name === "keyrack.select") {
+          selectorRules(c, pp, prm.selectors, true);
+          if (prm.option !== undefined && prm.option !== null) {
+            const prob = labelProblem(prm.option);
+            if (prob) E.push(`${pp}.option: ${prob}`);
+            wordRules(c, labelAlts(prm.option).map((o): [string, string] => [`${pp}.option`, o]), () => false);
+          } else if (!("pick" in prm)) E.push(`${pp}: keyrack.select needs an option or a pick`);
+        }
+        break;
+      }
+    }
+    if (isStr(xk.textRe) || (t === "customStep" && isObj(st.parameters) && isStr(st.parameters.textRe))) {
+      const where = t === "customStep" ? `${p}.parameters.textRe` : `${p}.keyrack.textRe`;
+      wordRules(c, [[where, t === "customStep" ? st.parameters.textRe : xk.textRe]], () => false);
+    }
+  });
+  mintOrderRules(c, mints, reads, steps.length, (i) => {
+    const s = steps[i];
+    if (!isObj(s)) return null;
+    return CLICKS.has(s.type) || (s.type === "customStep" && s.name === "keyrack.mint");
+  });
+}
+
+/** (errors, warnings) for one v2 recipe. */
+export function lintV2(r: unknown, site: string | null = null, opts: V2Opts = {}): LintResult {
+  if (!isObj(r)) return [["recipe is not a JSON object"], []];
+  const c = lintHead(r, site, TOP_KEYS_V2, ["format", ...REQUIRED_V1]);
+  if (r.format !== FORMAT_V2) c.E.push(`format: must be "${FORMAT_V2}"`);
+  if ("title" in r && !(isStr(r.title) && plen(r.title) <= 200)) c.E.push("title: a string of up to 200 characters");
+  lintStepsV2(c);
+  lintTail(c);
+  if (opts.registry !== undefined) registryRules(c, opts.registry, opts.tier ?? "local");
+  riskRules(c);
+  return [c.E, c.W];
+}
+
+/** Lint either format. v1 keeps Python's exact rules unless `strict` adds the trust rules. */
+export function lintAny(r: unknown, site: string | null = null, opts: V2Opts & { strict?: boolean } = {}): LintResult {
+  if (isV2(r)) return lintV2(r, site, opts);
+  const [E, W] = lintV1(r, site);
+  if (opts.strict && isObj(r)) {
+    const c: Ctx = { r, E, W, doms: Array.isArray(r.domains) ? r.domains.filter(isStr) : [] };
+    if (opts.registry !== undefined) registryRules(c, opts.registry, opts.tier ?? "local");
+    riskRules(c);
+  }
+  return [E, W];
+}

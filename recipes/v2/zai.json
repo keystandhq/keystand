@@ -1,0 +1,74 @@
+{
+  "format": "keyrack.recipe/2",
+  "site": "zai",
+  "domains": ["z.ai"],
+  "envVar": "ZAI_API_KEY",
+  "startUrl": "https://z.ai/manage-apikey/apikey-list",
+  "keysPage": "https://z.ai/manage-apikey/apikey-list",
+  "loginPatterns": [
+    "chat.z.ai/auth",
+    "/login",
+    "accounts.google.com"
+  ],
+  "steps": [
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Add API Key"],
+        ["text/Add API Key"]
+      ],
+      "keyrack": {
+        "note": "A 'Value Subscription' (GLM Coding Plan) promo modal may open first or cover the page; close it with its Close (X) button, then click Add API Key again."
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.fill",
+      "parameters": {
+        "selectors": [
+          ["input#apiKeyName"]
+        ],
+        "value": "{label}"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.mint",
+      "parameters": {
+        "selectors": [
+          ["aria/Create"],
+          ["text/Create"]
+        ]
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.readKey",
+      "parameters": {
+        "prefix": "",
+        "note": "Key format is {32-hex API Key ID}.{secret}, shown in full only once. Engine 3's key pattern allows an inner '.', so a DOM read now takes the whole key (tests/recordings/zai-dotted.json). Post-create reveal not seen live yet."
+      }
+    }
+  ],
+  "check": {
+    "url": "https://api.z.ai/api/paas/v4/models",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "bogus key -> 401 via curl (also 401 on api.z.ai/api/coding/paas/v4/models). Free model list."
+  },
+  "revoke": {
+    "rowButtonSelector": "td:last-child .cursor-pointer",
+    "menuItem": null,
+    "nativeConfirm": null,
+    "confirmButton": "Remove",
+    "note": "Row button: unlabelled trash icon (div.cursor-pointer) in the last cell. Confirm: Ant Design modal 'Warning: This operation will permanently delete the data. Continue?' with Cancel / Remove."
+  },
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-04",
+  "verified": {
+    "level": "lifecycle",
+    "at": "2026-12-04",
+    "notes": "Full lifecycle run live 2026-12-04 through Keyrack: minted (dotted {id}.{secret} key read whole, check valid), matched by masked display, revoked via the trash icon (rowButtonSelector) and the 'Remove' confirm in an Ant Design modal; row gone. Coding Plan keys (separate page) not covered; bigmodel.cn not covered."
+  },
+  "docs": ["https://docs.z.ai/guides/overview/quick-start"]
+}

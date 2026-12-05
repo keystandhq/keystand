@@ -456,7 +456,7 @@ server, database or server-side browser.
 
 ## 9. Phases and exit criteria
 
-### Phase 1: foundation (this change)
+### Phase 1: foundation (done 2026-12-05)
 Deliver: `deno.json` + tasks (`test`, `build`, `compile`, `lint`, `fmt`, `check`), the `src/` layout; shared core
 (types, v1→v2 converter + all 21 converted into `recipes/v2/` with round-trip, lint v1 (exact port) + v2 (new
 rules), scrubber, Ed25519 feed verify with RFC 8032 vectors, ledger read/write, config with old-name compat,
@@ -556,6 +556,16 @@ hand before Keyrack, or outside it, become visible and, once a local copy is fou
 - Building blocks already there: `rows`/`listKeyRows`, `mask_fits`, `import`, the `where` scanner, fingerprints,
   Cloudflare's token API.
 
+**Key pattern catalog** (Phase 4, next to discover/adopt): the third signed feed artifact after recipes and briefs
+(same bundle, signature and anti-rollback). Per key type: provider, regex / prefix / length / alphabet, secret vs
+public id, common env var names, and links to the site's brief and recipe. Format and seed data are being drafted
+in `docs/research/key-masks.md` (possibly importing gitleaks' MIT rules, with attribution; trufflehog is AGPL, so
+nothing is copied from it); this plan only references it. Uses: `keyrack identify` (local only: the value is never
+sent anywhere or printed), classifying key-like strings found by `where` and `discover`, mapping unknown `.env`
+variables to a provider, brief and recipe, and feeding the cleanup findings (unused / unplaceable keys). Lint: no
+real key values; every example must be obviously fake (`@@FAKEKEY(prefix,len)@@` style, as in the recordings).
+A Phase 5 scheduled job refreshes it (with the brief workflow, §8.1).
+
 **Exit:** all ported tests green; differential suite green for every JSON command; discover/adopt tested
 against recorded keys pages (minidom) and the fake Cloudflare API: re-discover marks gone rows, adopt refuses
 ambiguous and zero matches, no value appears in any output or in the ledger; the user runs
@@ -566,7 +576,8 @@ ambiguous and zero matches, no value appears in any output or in the ledger; the
 `recipe share` (PR via gh), tiers, the review workflow, reports + promotion, the site-brief generator
 (`brief draft --from-docs`, batch runs) and `recipe draft` from a brief, API mints (OpenAI, Anthropic, Supabase,
 Vercel, GitHub), sign-in sprint.
-Also `workers/reports/` (§8.1 item 5, not deployed) and `.github/workflows/briefs.yml` (§8.1 item 1).
+Also `workers/reports/` (§8.1 item 5, not deployed), `.github/workflows/briefs.yml` (§8.1 item 1) and the
+scheduled refresh of the key pattern catalog (Phase 4).
 **Exit:** a test PR in a fork gets the bot's risk diff; promotion logic unit-tested with synthetic reports;
 the reports Worker's handler tests pass (schema refusal, no IP in stored rows, rate limit, promotions query);
 the brief generator produces lint-clean briefs for 20 sites from docs alone (no browser).

@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""The Python side of the differential tests (tests/deno/diff_test.ts). Loads the `keyrack` script the way
+tests/_kg.py does (HOME is a fresh temp folder first, KEYRACK_/KEYGAL_ env dropped), runs one function over
+JSON input and prints JSON. It never touches the real ~/.keyrack.
+
+  py_oracle.py lint FILE...          {path: [errors, warnings]}   (lint_files)
+  py_oracle.py lintobj               stdin [[site|null, recipe], ...] -> [[errors, warnings], ...]
+  py_oracle.py scrub                 stdin [recipe, ...] -> [scrubbed, ...]
+  py_oracle.py hash                  stdin [obj, ...] -> ["sha256:...", ...]
+  py_oracle.py minengine             stdin [recipe, ...] -> [n, ...]
+  py_oracle.py route                 stdin [{doc, manual, want, site, account, live}, ...] -> [route, ...]
+  py_oracle.py perms                 stdin [{fn, args}, ...] -> [{ok, value | error}, ...]
+  py_oracle.py ledger                stdin [[entry, ...], ...] -> [{text, loaded} | {error}]   (Ledger.save then load)
+  py_oracle.py config                stdin [{config, site, to, project}, ...] -> [{targets, recovery, source, strict} | {error}]
+"""
+import importlib.machinery
+import importlib.util
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+os.environ["HOME"] = tempfile.mkdtemp(prefix="keyrack-oracle-home-")
+for v in [k for k in os.environ if k.startswith(("KEYRACK_", "KEYGAL_"))]:
+    os.environ.pop(v)
+sys.path.insert(0, str(ROOT))
+loader = importlib.machinery.SourceFileLoader("keyrack_oracle", str(ROOT / "keyrack"))
+spec = importlib.util.spec_from_loader("keyrack_oracle", loader)
+kg = importlib.util.module_from_spec(spec)
+loader.exec_module(kg)
+from kgstores import perms as P, siteprofiles as S, config as C  # noqa: E402
+
+
+def main():
+    cmd, args = sys.argv[1], sys.argv[2:]
+    if cmd == "lint":
+        out = {str(f): list(v) for f, v in kg.lint_files([Path(a) for a in args]).items()}
+        print(json.dumps(out))
+        return
+    data = json.load(sys.stdin)
+    if cmd == "lintobj":
+        def one(s, r):
+            try:
+                return list(kg.lint_recipe(r, s))
+            except Exception as e:   # the Python lint crashes on some malformed input (DIFFERENCES.md D1)
+                return {"crash": e.__class__.__name__}
+        print(json.dumps([one(s, r) for s, r in data]))
+    elif cmd == "scrub":
+        print(json.dumps([kg.scrub_recipe(r) for r in data]))
+    elif cmd == "hash":
+        print(json.dumps([kg.recipe_hash(r) for r in data]))
+    elif cmd == "minengine":
+        print(json.dumps([kg.recipe_min_engine(r) for r in data]))
+    elif cmd == "route":
+        print(json.dumps([S.route(S.normalize(c["doc"]), c["manual"], c["want"], c["site"], c["account"], c["live"]) for c in data]))
+    elif cmd == "perms":
+        res = []
+        for c in data:
+            try:
+                v = getattr(P, c["fn"])(*c["args"])
+                res.append({"ok": True, "value": list(v) if isinstance(v, tuple) else v})
+            except P.PermsError as e:
+                res.append({"ok": False, "error": str(e)})
+        print(json.dumps(res))
+    elif cmd == "ledger":
+        from kgstores.ledger import Ledger
+        res = []
+        for entries in data:
+            f = Path(os.environ["HOME"]) / "ledger-out.json"
+            try:
+                Ledger(f).save(entries)
+                res.append({"text": f.read_text(), "loaded": Ledger(f).load()})
+            except (ValueError, P.PermsError) as e:
+                res.append({"error": str(e)})
+        print(json.dumps(res))
+    elif cmd == "config":
+        res = []
+        for c in data:
+            try:
+                cfg = C.Config(os.environ["HOME"], data=c["config"])
+                pl = C.plan(cfg, c["site"], to=c.get("to"), project=C.check_project(c["project"]) if c.get("project") is not None else None)
+                res.append({"targets": [[n, o] for n, o in pl.targets], "recovery": pl.recovery, "source": pl.source, "strict": pl.strict})
+            except (C.ConfigError, ValueError) as e:
+                res.append({"error": str(e)})
+        print(json.dumps(res))
+    else:
+        sys.exit(f"unknown command {cmd}")
+
+
+main()

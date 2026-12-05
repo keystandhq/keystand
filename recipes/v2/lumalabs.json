@@ -1,0 +1,84 @@
+{
+  "format": "keyrack.recipe/2",
+  "site": "lumalabs",
+  "domains": [
+    "platform.lumalabs.ai",
+    "agents.lumalabs.ai"
+  ],
+  "envVar": "LUMA_AGENTS_API_KEY",
+  "envAliases": [
+    "LUMAAI_API_KEY",
+    "LUMA_API_KEY"
+  ],
+  "startUrl": "https://platform.lumalabs.ai/keys",
+  "keysPage": "https://platform.lumalabs.ai/keys",
+  "loginPatterns": [
+    "/login",
+    "/signin",
+    "/sign-in",
+    "/auth",
+    "accounts.google.com"
+  ],
+  "steps": [
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Create Key"],
+        ["text/Create Key"]
+      ],
+      "keyrack": {
+        "note": "Opens the 'Create API Key' dialog (name + optional metadata)."
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.fill",
+      "parameters": {
+        "selectors": [
+          ["input#key-name"]
+        ],
+        "value": "{label}"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.mint",
+      "parameters": {
+        "selectors": [
+          ["aria/Create Key"],
+          ["text/Create Key"]
+        ],
+        "pick": "last",
+        "note": "The dialog's own 'Create Key' button; the page button of the same name comes first."
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.readKey",
+      "parameters": {
+        "prefix": "luma-api-"
+      }
+    }
+  ],
+  "revoke": {
+    "rowButton": "Revoke",
+    "menuItem": null,
+    "nativeConfirm": null,
+    "confirmButton": "Revoke Key",
+    "note": "Rows show the key masked as 'luma-api-' + 7 characters + asterisks, so the row is found by display. Row buttons: Edit / Rotate / Revoke <name>. Confirm dialog 'Revoke API Key' names the key; button 'Revoke Key'."
+  },
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-05T00:00:00Z",
+  "verified": {
+    "level": "lifecycle",
+    "at": "2026-12-05",
+    "notes": "Full lifecycle run live 2026-12-05 through Keyrack: Create Key > name > dialog Create Key; key (luma-api- prefix) read from screen; check on agents.lumalabs.ai/v1/files valid; matched by masked display; revoked via row 'Revoke' > 'Revoke Key'; row now shows Revoked."
+  },
+  "docs": ["https://docs.agents.lumalabs.ai/api/"],
+  "check": {
+    "url": "https://agents.lumalabs.ai/v1/files",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "Free list of uploaded files: real key 200, bogus 401. Base URL from the official luma-agents SDK (the old api.lumalabs.ai/dream-machine API rejects these keys)."
+  }
+}

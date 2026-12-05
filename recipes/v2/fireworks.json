@@ -1,0 +1,80 @@
+{
+  "format": "keyrack.recipe/2",
+  "site": "fireworks",
+  "domains": ["fireworks.ai"],
+  "envVar": "FIREWORKS_API_KEY",
+  "startUrl": "https://fireworks.ai/account/api-keys",
+  "keysPage": "https://fireworks.ai/account/api-keys",
+  "loginPatterns": [
+    "/login",
+    "/signin",
+    "/sign-in",
+    "/signup",
+    "/sign-up",
+    "/auth",
+    "accounts.google.com"
+  ],
+  "steps": [
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Create API Key"],
+        ["text/Create API Key"]
+      ]
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.fill",
+      "parameters": {
+        "selectors": [
+          ["input[type=\"text\"]"]
+        ],
+        "value": "{label}"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.mint",
+      "parameters": {
+        "selectors": [
+          ["aria/Create Key"],
+          ["text/Create Key"]
+        ]
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.readKey",
+      "parameters": {
+        "prefix": "fw_"
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Close"],
+        ["text/Close"]
+      ]
+    }
+  ],
+  "check": {
+    "url": "https://api.fireworks.ai/inference/v1/models",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "Bogus key curl returned 401."
+  },
+  "revoke": {
+    "rowButton": "Delete",
+    "nativeConfirm": null,
+    "confirmButton": "Delete",
+    "note": "UNVERIFIED guess"
+  },
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-03T06:30:00.000Z",
+  "verified": {
+    "level": "docs-only",
+    "at": "2026-12-03T06:30:00.000Z",
+    "notes": "Not logged in (redirects to app.fireworks.ai/login: Google/GitHub/LinkedIn/email). Labels and selector inferred, not seen. Prefix fw_ from docs/memory."
+  },
+  "docs": ["https://docs.fireworks.ai/api-reference/introduction"]
+}

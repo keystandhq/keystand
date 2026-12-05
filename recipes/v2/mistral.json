@@ -1,0 +1,81 @@
+{
+  "format": "keyrack.recipe/2",
+  "site": "mistral",
+  "domains": ["mistral.ai"],
+  "envVar": "MISTRAL_API_KEY",
+  "startUrl": "https://console.mistral.ai/api-keys",
+  "keysPage": "https://console.mistral.ai/api-keys",
+  "loginPatterns": [
+    "/login",
+    "/signin",
+    "/sign-in",
+    "/signup",
+    "/sign-up",
+    "/auth",
+    "accounts.google.com",
+    "auth.mistral.ai"
+  ],
+  "steps": [
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Create new key"],
+        ["text/Create new key"]
+      ]
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.fill",
+      "parameters": {
+        "selectors": [
+          ["input[name=\"name\"]"]
+        ],
+        "value": "{label}"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.mint",
+      "parameters": {
+        "selectors": [
+          ["aria/Create new key"],
+          ["text/Create new key"]
+        ]
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.readKey",
+      "parameters": {
+        "prefix": ""
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Close"],
+        ["text/Close"]
+      ]
+    }
+  ],
+  "check": {
+    "url": "https://api.mistral.ai/v1/models",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "bogus key curl returned 401"
+  },
+  "revoke": {
+    "rowButton": "Delete",
+    "nativeConfirm": null,
+    "confirmButton": "Delete",
+    "note": "INFERRED: per-row delete icon, in-page confirm"
+  },
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-03T06:30:00.000Z",
+  "verified": {
+    "level": "docs-only",
+    "at": "2026-12-03T06:30:00.000Z",
+    "notes": "Not logged in (redirected to v2.auth.mistral.ai/login). All labels/selectors from memory, NOT seen. Mistral keys have NO fixed prefix (32-char alphanumeric), so readKey prefix is empty; engine may need a length/regex fallback. Console may require choosing a workspace/plan first."
+  },
+  "docs": ["https://docs.mistral.ai/getting-started/quickstart/"]
+}

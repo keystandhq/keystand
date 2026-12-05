@@ -1,0 +1,133 @@
+// Where recipes come from (recipe_candidates/resolve_recipe/list_recipes in the keyrack script):
+//   1. user:     ~/.keyrack/recipes/<site>.json (always wins; must pass lint)
+//   2. dev:      the repo's recipes/, only in dev mode
+//   3. official: the newer of the verified feed cache and the verified bundled snapshot (feed disabled while
+//                TRUSTED_KEYS holds the placeholder, exactly as in the Python build)
+import * as fs from "./fs.ts";
+import { join, stem } from "./path.ts";
+import { recipeHash } from "./pyjson.ts";
+import { pyMatch, SITE_RE } from "./patterns.ts";
+import { feedEnabled, type FeedError, verifyBundle } from "./feed.ts";
+import { lintAny } from "./recipe/lint_v2.ts";
+import { isObj, type Obj } from "./recipe/lint_v1.ts";
+
+export const ENGINE = 5; // keep in step with the keyrack script and extension/background.js
+
+export interface Places {
+  userRecipes: string;
+  devRecipes: string | null; // null when not in dev mode
+  feedDir: string;
+  bundled: string | null; // extension/recipes.json, when there is one
+  warn?: (msg: string) => void;
+}
+
+export interface Meta {
+  source: string;
+  version: number | null;
+  hash: string;
+  level: string | null;
+  shadows?: string[];
+}
+
+const warned = new Map<string, number | null>();
+
+/** User recipes get the same lint as the feed; a file that fails is refused (said once per file version). */
+async function userRecipeOk(f: string, r: unknown, warn: (m: string) => void): Promise<boolean> {
+  const [errs] = lintAny(r, stem(f));
+  if (!errs.length) return true;
+  const stamp = await fs.mtime(f);
+  if (warned.get(f) !== stamp) {
+    warned.set(f, stamp);
+    const name = f.slice(f.lastIndexOf("/") + 1);
+    for (const m of errs) warn(`keyrack: refused your recipe ${name}: ${m}`);
+    warn(`keyrack: fix it (keyrack recipe lint --user) or remove it (keyrack recipe rm ${stem(f)})`);
+  }
+  return false;
+}
+
+const verifiedCache = new Map<string, Obj | null>();
+
+async function loadVerified(path: string, warn: (m: string) => void): Promise<Obj | null> {
+  if (!feedEnabled()) return null;
+  let data: Uint8Array, sig: Uint8Array;
+  try {
+    data = await fs.readBytes(path);
+    sig = await fs.readBytes(path + ".sig");
+  } catch {
+    return null;
+  }
+  const k = path + ":" + data.length + ":" + sig.length;
+  if (!verifiedCache.has(k)) {
+    try {
+      verifiedCache.set(k, await verifyBundle(data, sig));
+    } catch (e) {
+      warn(`keyrack: ignoring ${path}: ${(e as FeedError).message}`);
+      verifiedCache.set(k, null);
+    }
+  }
+  return verifiedCache.get(k)!;
+}
+
+export async function officialBundles(p: Places): Promise<[string, Obj][]> {
+  const warn = p.warn ?? (() => {});
+  const out: [string, Obj][] = [];
+  const feed = await loadVerified(join(p.feedDir, "recipes.json"), warn);
+  if (feed) out.push(["feed", feed]);
+  const bundled = p.bundled ? await loadVerified(p.bundled, warn) : null;
+  if (bundled) out.push(["bundled", bundled]);
+  return out.sort((a, b) => b[1].version - a[1].version);
+}
+
+export async function recipeCandidates(site: string, p: Places): Promise<[Obj, Meta][]> {
+  const warn = p.warn ?? ((m: string) => console.error(m));
+  if (!pyMatch(SITE_RE, site || "")) return [];
+  const out: [Obj, Meta][] = [];
+  for (const [source, d] of [["user", p.userRecipes], ["dev", p.devRecipes]] as [string, string | null][]) {
+    if (d === null) continue;
+    const f = join(d, `${site}.json`);
+    if (!(await fs.exists(f))) continue;
+    let r: Obj;
+    try {
+      r = JSON.parse(await fs.readText(f));
+    } catch {
+      warn(`keyrack: warning: ${f} is not valid JSON; skipped`);
+      continue;
+    }
+    if (source === "user" && !(await userRecipeOk(f, r, warn))) continue;
+    out.push([r, {
+      source,
+      version: null,
+      hash: await recipeHash(r),
+      level: isObj(r) ? (isObj(r.verified) ? r.verified.level ?? null : null) : null,
+    }]);
+  }
+  for (const [source, b] of await officialBundles(p)) {
+    const e = b.recipes[site];
+    if (e && (e.minEngine ?? 1) <= ENGINE) {
+      out.push([e.recipe, { source, version: b.version, hash: e.hash, level: e.verified ?? null }]);
+    }
+  }
+  return out;
+}
+
+export async function resolveRecipe(site: string, p: Places): Promise<[Obj | null, Meta | null]> {
+  const c = await recipeCandidates(site, p);
+  if (!c.length) return [null, null];
+  const [r, meta] = c[0];
+  return [r, { ...meta, shadows: c.slice(1).map(([, m]) => m.source) }];
+}
+
+export async function listRecipes(p: Places): Promise<Obj[]> {
+  const sites = new Set<string>();
+  for (const f of await fs.list(p.userRecipes, ".json")) sites.add(stem(f));
+  if (p.devRecipes !== null) { for (const f of await fs.list(p.devRecipes, ".json")) sites.add(stem(f)); }
+  for (const [, b] of await officialBundles(p)) for (const s of Object.keys(b.recipes)) sites.add(s);
+  const out: Obj[] = [];
+  for (const s of [...sites].sort()) {
+    const [r, m] = await resolveRecipe(s, p);
+    if (r && m) {
+      out.push({ site: s, source: m.source, version: m.version, hash: m.hash, level: m.level, shadows: m.shadows });
+    }
+  }
+  return out;
+}

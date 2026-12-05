@@ -1,0 +1,95 @@
+{
+  "format": "keyrack.recipe/2",
+  "site": "elevenlabs",
+  "domains": ["elevenlabs.io"],
+  "envVar": "ELEVENLABS_API_KEY",
+  "startUrl": "https://elevenlabs.io/app/developers/api-keys",
+  "keysPage": "https://elevenlabs.io/app/developers/api-keys",
+  "loginPatterns": [
+    "/login",
+    "/signin",
+    "/sign-in",
+    "/signup",
+    "/sign-up",
+    "/auth",
+    "accounts.google.com",
+    "/app/sign-in"
+  ],
+  "steps": [
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Create Key"],
+        ["text/Create Key"]
+      ]
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.fill",
+      "parameters": {
+        "selectors": [
+          ["input[placeholder=\"API Key Name\"]"]
+        ],
+        "value": "{label}"
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["[role=dialog] button[id^=\"restrict-key-toggle\"][aria-checked=\"true\"]"]
+      ],
+      "keyrack": {
+        "note": "keys default to Restrict Key ON with No Access to every endpoint; switch it off so the key works. Selector only matches while it is on."
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.mint",
+      "parameters": {
+        "selectors": [
+          ["aria/Create Key"],
+          ["text/Create Key"]
+        ]
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.readKey",
+      "parameters": {
+        "prefix": "sk_"
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Close"],
+        ["text/Close"]
+      ]
+    }
+  ],
+  "check": {
+    "url": "https://api.elevenlabs.io/v1/user",
+    "header": "xi-api-key",
+    "value": "{key}",
+    "note": "Bogus key curl returned 401. Header is xi-api-key, not Bearer. Restricted keys may lack user_read and give 401/403 here."
+  },
+  "revoke": {
+    "rowButton": "Open menu",
+    "menuItem": "Delete",
+    "nativeConfirm": null,
+    "confirmButton": "Delete",
+    "note": "row '...' (aria 'Open menu') -> menu items Edit / Copy Key ID / Delete. Confirm dialog after Delete not seen yet. 'Copy Key ID' gives a stable siteKeyId."
+  },
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-03T06:30:00.000Z",
+  "verified": {
+    "level": "canary",
+    "at": "2026-12-04",
+    "notes": "Seen live (Claude in Chrome, logged-in browser): 'Create Key' opens a side sheet (role=dialog) with Name (prefilled random name, placeholder 'API Key Name'), Expire After, Restrict Key switch (ON by default, all endpoints 'No Access'), footer Cancel / Create Key. Closed with Cancel; nothing created. Masked display looks like '••••••xxxx' (last 4). readKey prefix sk_, tidy-up 'Close' and revoke confirm unverified. Page also offers a vendor 'Let your coding agent set this up' prompt."
+  },
+  "docs": ["https://elevenlabs.io/docs/api-reference/authentication"],
+  "account": {
+    "page": "https://elevenlabs.io/app/settings",
+    "note": "email is shown on the settings page, not in the profile menu"
+  }
+}

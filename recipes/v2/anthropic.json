@@ -1,0 +1,83 @@
+{
+  "format": "keyrack.recipe/2",
+  "site": "anthropic",
+  "domains": [
+    "anthropic.com",
+    "claude.com"
+  ],
+  "envVar": "ANTHROPIC_API_KEY",
+  "startUrl": "https://platform.claude.com/settings/keys",
+  "keysPage": "https://platform.claude.com/settings/keys",
+  "loginPatterns": [
+    "/login",
+    "/signin",
+    "/sign-in",
+    "/signup",
+    "/sign-up",
+    "/auth",
+    "accounts.google.com"
+  ],
+  "steps": [
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Create Key"],
+        ["text/Create Key"]
+      ]
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.fill",
+      "parameters": {
+        "selectors": [
+          ["input[type=\"text\"]"]
+        ],
+        "value": "{label}"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.mint",
+      "parameters": {
+        "selectors": [
+          ["aria/Add"],
+          ["text/Add"]
+        ]
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.readKey",
+      "parameters": {
+        "prefix": "sk-ant-"
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Done"],
+        ["text/Done"]
+      ]
+    }
+  ],
+  "check": {
+    "url": "https://api.anthropic.com/v1/models",
+    "header": "x-api-key",
+    "value": "{key}",
+    "note": "also needs header anthropic-version: 2023-06-01; bogus key curl returned 401"
+  },
+  "revoke": {
+    "rowButton": "Delete key",
+    "nativeConfirm": null,
+    "confirmButton": "Delete",
+    "note": "INFERRED: row actions menu (...) then Delete key, in-page confirm"
+  },
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-03T06:30:00.000Z",
+  "verified": {
+    "level": "docs-only",
+    "at": "2026-12-03T06:30:00.000Z",
+    "notes": "Not logged in. console.anthropic.com/settings/keys redirected to platform.claude.com/keys/api-keys showing 'Continue with Google / email' sign-in (no /login in URL! loginPatterns may miss it; page text detection needed). Button labels ('Create Key', 'Add'), input selector and revoke UI are from memory, NOT seen; the name input selector is a guess. Key prefix sk-ant-api03-. Workspace selection may matter."
+  },
+  "docs": ["https://docs.claude.com/en/api/overview"]
+}

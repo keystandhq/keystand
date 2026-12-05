@@ -1,0 +1,196 @@
+// ~/.keyrack/ledger.json (kgstores/ledger.py): metadata and pointers only, no secrets, no file paths.
+// Same file, same fields, same bytes on save (Python json.dumps(indent=2) + "\n", 0600, atomic, flock on
+// ledger.json.lock), so the Python helper and this build can share it. Old ledgers are read forever
+// (pointer/pending "sink" -> "store"); a v1 ledger is read as it is but not written (the Python build
+// migrates it once, with the Keychain).
+import * as fs from "./fs.ts";
+import { dumps } from "./pyjson.ts";
+import * as perms from "./perms.ts";
+import { glob } from "./labels.ts";
+
+export type Entry = Record<string, any>;
+
+export const PATHLIKE = /(^|[\s"'=])(\/Users\/|\/home\/|\/private\/|\/tmp\/|\/var\/|[A-Za-z]:\\\\|~\/)/;
+
+export class LedgerError extends Error {}
+
+function storeField(item: unknown): unknown {
+  if (item && typeof item === "object" && "sink" in item) {
+    const o = item as Record<string, unknown>;
+    const old = o.sink;
+    delete o.sink;
+    if (!("store" in o)) o.store = old;
+  }
+  return item;
+}
+
+/** Field renames, applied on every load. */
+export function upgradeEntry(e: unknown): Entry {
+  if (e && typeof e === "object" && !Array.isArray(e)) {
+    const o = e as Entry;
+    for (const k of ["pointers", "pending"]) if (Array.isArray(o[k])) o[k] = o[k].map(storeField);
+  }
+  return e as Entry;
+}
+
+export function parse(text: string): Entry[] {
+  const d = JSON.parse(text || "[]");
+  return Array.isArray(d) ? d.map(upgradeEntry) : [];
+}
+
+/** The exact text Ledger.save writes. Refuses paths and invalid perms. */
+export function serialize(entries: Entry[]): string {
+  for (const e of entries) {
+    for (const p of e.pointers ?? []) {
+      if (PATHLIKE.test(dumps(p))) throw new LedgerError("refusing to write a file path into the ledger");
+    }
+    perms.validateEntry(e);
+  }
+  return dumps(entries, { indent: 2 }) + "\n";
+}
+
+export class Ledger {
+  constructor(readonly path: string) {}
+
+  async load(): Promise<Entry[]> {
+    if (!(await fs.exists(this.path))) return [];
+    return parse(await fs.readText(this.path));
+  }
+
+  async needsMigration(): Promise<boolean> {
+    try {
+      return (await this.load()).some((e) => e && typeof e === "object" && e.v !== 2);
+    } catch {
+      return false;
+    }
+  }
+
+  async save(entries: Entry[]): Promise<void> {
+    if (entries.some((e) => e && typeof e === "object" && e.v !== 2)) {
+      throw new LedgerError("this ledger is in the old format; run the Python `keyrack list` once to migrate it");
+    }
+    const text = serialize(entries);
+    const dir = this.path.slice(0, this.path.lastIndexOf("/"));
+    await fs.mkdirp(dir, 0o700);
+    await fs.writeAtomic0600(this.path, text);
+  }
+
+  /** Lock (flock on ledger.json.lock, shared with the Python build), load, let fn edit, save. */
+  async edit<T>(fn: (entries: Entry[]) => T | Promise<T>): Promise<T> {
+    return await fs.withLock(this.path + ".lock", async () => {
+      const entries = await this.load();
+      const out = await fn(entries);
+      await this.save(entries);
+      return out;
+    });
+  }
+}
+
+// ---------- `keyrack list` ----------
+function localToday(): Date {
+  const n = new Date();
+  return new Date(Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()));
+}
+
+/** Python date.fromisoformat for "YYYY-MM-DD" (3.11 also takes YYYYMMDD and week dates; ledgers only hold the first). */
+function parseDate(s: string): Date | null {
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/) ?? s.match(/^(\d{4})(\d{2})(\d{2})$/);
+  if (!m) return null;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  if (d.getUTCMonth() !== +m[2] - 1 || d.getUTCDate() !== +m[3] || +m[1] < 1) return null;
+  return d;
+}
+
+/** ['EXPIRED' | 'expires in Nd' | '', soon?] for a ledger entry with validUntil (keyrack expiry_note). */
+export function expiryNote(e: Entry, today: Date = localToday(), soon = 14): [string, boolean] {
+  const vu = e.validUntil;
+  if (!vu) return ["", false];
+  const d0 = typeof vu === "string" ? parseDate(vu.slice(0, 10)) : null;
+  if (!d0) return ["", false];
+  const d = Math.round((d0.getTime() - today.getTime()) / 86400000);
+  if (d < 0) return ["EXPIRED", true];
+  return [`expires in ${d}d`, d <= soon];
+}
+
+export function permsFields(e: Entry): Entry {
+  const k = perms.known(e);
+  return {
+    perms: k ? (e.perms ?? null) : null,
+    scope: k ? (e.scope ?? null) : null,
+    permsSource: e.permsSource ?? null,
+    permsAt: e.permsAt ?? null,
+  };
+}
+
+const LIST_FIELDS = [
+  "id",
+  "label",
+  "site",
+  "status",
+  "hint",
+  "account",
+  "createdAt",
+  "validUntil",
+  "validity",
+  "checkedAt",
+  "siteLabel",
+];
+
+export interface ListFilter {
+  perms?: string[];
+  scope?: perms.Scope;
+  label?: string | null;
+}
+
+export function filterEntries(entries: Entry[], f: ListFilter): Entry[] {
+  let out = entries;
+  if ((f.perms && f.perms.length) || (f.scope && Object.keys(f.scope).length)) {
+    out = out.filter((e) => perms.matches(e, f.perms ?? [], f.scope ?? {}));
+  }
+  if (f.label !== undefined && f.label !== null) out = glob(out, f.label);
+  return out;
+}
+
+/** The `keyrack list --json` document (keyrack.list/1). */
+export function listJson(entries: Entry[], today?: Date): Entry {
+  return {
+    schema: "keyrack.list/1",
+    keys: entries.map((e) => ({
+      ...Object.fromEntries(LIST_FIELDS.map((k) => [k, e[k] ?? null])),
+      stores: (e.pointers ?? []).map((p: Entry) => p.store),
+      expiringSoon: expiryNote(e, today)[1] && e.status === "active",
+      ...permsFields(e),
+    })),
+  };
+}
+
+const ljust = (s: string, n: number) => s + " ".repeat(Math.max(0, n - [...s].length));
+
+/** The `keyrack list` text, line for line. */
+export function listText(entries: Entry[], filtered: boolean, today?: Date): string[] {
+  const out: string[] = [];
+  if (!entries.length) out.push(filtered ? "(no keys match)" : "(ledger empty)");
+  for (const e of entries) {
+    const where = (e.pointers ?? []).map((p: Entry) => p.store).join(",") || "-";
+    const pend = (e.pending ?? []).map((x: Entry) => x.store).join(",");
+    const exp = expiryNote(e, today)[0];
+    const val = e.validity;
+    let name = e.label || "(no label)";
+    if (e.siteLabel && e.siteLabel !== e.label) name += ` (on site: ${e.siteLabel})`;
+    const chrome = e.profile && e.profile !== e.account ? `  [chrome: ${e.profile}]` : "";
+    out.push(
+      `${e.id}  ${ljust(name, 28)} ${ljust(e.site ?? "?", 10)} ${ljust(e.status ?? "?", 8)} ${
+        ljust(e.hint || "-", 28)
+      } ` +
+        `${e.account || "-"}${chrome}  ${e.createdAt ?? ""}  -> ${where}  [${perms.describe(e)}]` +
+        (pend ? `  [pending: ${pend}]` : "") + (exp ? `  [${exp}]` : "") +
+        (val ? `  [check: ${val} ${String(e.checkedAt || "").slice(0, 10)}]` : ""),
+    );
+  }
+  const soon = entries.filter((e) => e.status === "active" && expiryNote(e, today)[1]);
+  if (soon.length) {
+    out.push("", "expiring soon (make a new one with `keyrack get <site> --new`, then revoke the old):");
+    for (const e of soon) out.push(`  ${e.id}  ${e.site}  ${expiryNote(e, today)[0]} (${e.validUntil})`);
+  }
+  return out;
+}

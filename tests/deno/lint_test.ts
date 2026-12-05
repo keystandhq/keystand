@@ -1,0 +1,141 @@
+// Recipe lint v1 (intent of tests/test_lint.py) and v2 (new rules). Differential checks against the Python
+// lint are in diff_test.ts.
+import { assert, assertEquals } from "./_assert.ts";
+import { allowTestRoots, FIX, listJson, readJson, ROOT } from "./_helpers.ts";
+import { lintV1 } from "../../src/core/recipe/lint_v1.ts";
+import { lintAny, lintV2, type Registry } from "../../src/core/recipe/lint_v2.ts";
+import { lintFiles } from "../../src/core/recipe/lint_files.ts";
+import { v1ToV2 } from "../../src/core/recipe/convert.ts";
+import { regexProblem } from "../../src/core/recipe/lint_v1.ts";
+
+allowTestRoots();
+const BAD: Record<string, string> = await readJson(`${FIX}/bad/expected.json`);
+const REG: Registry = await readJson(`${ROOT}/sites/registry.json`);
+const full = () => readJson(`${FIX}/good/full.json`);
+
+Deno.test("good v1 fixtures pass", async () => {
+  for (const f of await listJson(`${FIX}/good`)) assertEquals(lintV1(await readJson(f))[0], [], f);
+});
+
+Deno.test("bad v1 fixtures fail for the right reason, and every one is listed", async () => {
+  for (const [name, want] of Object.entries(BAD)) {
+    const [errs] = lintV1(await readJson(`${FIX}/bad/${name}.json`));
+    assert(errs.some((e) => e.includes(want)), `${name}: wanted '${want}' in ${JSON.stringify(errs)}`);
+  }
+  const files = (await listJson(`${FIX}/bad`)).map((f) => f.split("/").pop()!.replace(".json", "")).filter((n) =>
+    n !== "expected"
+  );
+  assertEquals(new Set(files), new Set(Object.keys(BAD)));
+});
+
+Deno.test("the 21 repo recipes pass v1 lint", async () => {
+  const res = await lintFiles(await listJson(`${ROOT}/recipes`));
+  assertEquals(res.size, 21);
+  for (const [f, [errs]] of res) assertEquals(errs, [], f);
+});
+
+Deno.test("site must match file name; duplicate envVar across files", async () => {
+  assert(lintV1(await full(), "other")[0].some((e) => e.includes("file name")));
+  const d = await Deno.makeTempDir();
+  const r = await full();
+  await Deno.writeTextFile(`${d}/example.json`, JSON.stringify(r));
+  await Deno.writeTextFile(`${d}/example2.json`, JSON.stringify({ ...r, site: "example2" }));
+  const res = await lintFiles([`${d}/example.json`, `${d}/example2.json`]);
+  assert(res.get(`${d}/example2.json`)![0].some((e) => e.includes("also used by example.json")));
+});
+
+Deno.test("regex rules: lookarounds, backrefs, {} and nested quantifiers refused; Python-only escapes too", () => {
+  assertEquals(regexProblem("Create( new)? key"), null);
+  assert(regexProblem("(?=x)")?.includes("(?:"));
+  assert(regexProblem("(a)\\1")?.includes("backreferences"));
+  assert(regexProblem("a{2}")?.includes("{}"));
+  assert(regexProblem("(a+)+")?.includes("catastrophic"));
+  assertEquals(regexProblem("\\pL"), "doesn't compile"); // Python's re has no \p
+  assertEquals(regexProblem("(unclosed"), "doesn't compile");
+});
+
+Deno.test("v2: every converted repo recipe passes lint_v2 with the registry", async () => {
+  for (const f of await listJson(`${ROOT}/recipes`)) {
+    const r = await readJson(f);
+    const [errs] = lintV2(v1ToV2(r), r.site, { registry: REG, tier: "verified" });
+    assertEquals(errs, [], f);
+  }
+});
+
+Deno.test("v2: lint_v2 keeps v1's verdicts on the bad fixtures", async () => {
+  for (const [name, want] of Object.entries(BAD)) {
+    const r = await readJson(`${FIX}/bad/${name}.json`);
+    let v2: Record<string, unknown>;
+    try {
+      v2 = v1ToV2(r);
+    } catch {
+      continue; // unknown-action: can't be converted at all, which is the point
+    }
+    const [errs] = lintV2(v2);
+    assert(errs.length > 0, `${name} (${want}) passed v2 lint: ${JSON.stringify(v2)}`);
+  }
+});
+
+Deno.test("v2: registry - unknown site warns locally, fails shared; foreign domain fails", async () => {
+  const r = v1ToV2(await full());
+  const [e1, w1] = lintV2(r, null, { registry: REG, tier: "local" });
+  assertEquals(e1, []);
+  assert(w1.some((w) => w.includes("not in sites/registry.json")));
+  assert(lintV2(r, null, { registry: REG, tier: "community" })[0].some((e) => e.includes("registry")));
+  const groq = v1ToV2(await readJson(`${ROOT}/recipes/groq.json`));
+  groq.domains = ["groq.com", "evil.example"];
+  assert(
+    lintV2(groq, "groq", { registry: REG })[0].some((e) => e.includes("'evil.example' is not an official domain")),
+  );
+});
+
+Deno.test("v2: risky pages and wording are refused outside revoke; admin/no-expiry warn", async () => {
+  const r = v1ToV2(await readJson(`${ROOT}/recipes/groq.json`)) as any;
+  r.keysPage = "https://console.groq.com/settings/billing";
+  r.steps.unshift({ type: "click", selectors: [["aria/Invite members"], ["text/Invite members"]] });
+  r.perms = ["admin"];
+  const [errs, warns] = lintV2(r, "groq");
+  assert(errs.some((e) => e.startsWith("keysPage: visits a risky page ('billing'")), JSON.stringify(errs));
+  assert(errs.some((e) => e.includes("risky wording ('Invite members')")));
+  assert(warns.some((w) => w.startsWith("perms: admin-level")));
+  assert(warns.some((w) => w.startsWith("expiry:")));
+  // v1 stays Python-exact unless --strict
+  const v1 = await readJson(`${ROOT}/recipes/groq.json`);
+  v1.keysPage = "https://console.groq.com/settings/billing";
+  assertEquals(lintV1(v1)[0], []);
+  assert(lintAny(v1, null, { strict: true })[0].some((e) => e.includes("risky page")));
+});
+
+Deno.test("v2: selector rules (order, shape, per-account values, destructive text)", async () => {
+  const base = v1ToV2(await readJson(`${ROOT}/recipes/groq.json`)) as any;
+  const withStep = (s: unknown) => ({ ...base, steps: [s, ...base.steps] });
+  const errs = (s: unknown) => lintV2(withStep(s), "groq")[0];
+  assert(errs({ type: "click", selectors: [["#x"], ["aria/Go"]] }).some((e) => e.includes("aria/ alternatives first")));
+  assert(errs({ type: "click", selectors: [] }).some((e) => e.includes("at least one")));
+  assert(errs({ type: "click", selectors: [["a", "b", "c", "d", "e"]] }).some((e) => e.includes("1-4")));
+  assert(
+    errs({ type: "click", selectors: [['[data-row="abcdefghijklmnopqrstuvwxyz"]']] }).some((e) =>
+      e.includes("per-account")
+    ),
+  );
+  assert(errs({ type: "click", selectors: [["aria/Delete key"]] }).some((e) => e.includes("destructive")));
+  assert(errs({ type: "close" }).some((e) => e.includes("type must be one of")));
+  assert(errs({ type: "change", selectors: [["#n"]], value: "{label}" }).some((e) => e.includes("keyrack.fill")));
+  assert(errs({ type: "customStep", name: "keyrack.eval", parameters: {} }).some((e) => e.includes(".name: one of")));
+  assert(
+    errs({ type: "click", selectors: [["aria/Go"]], keyrack: { script: "x" } }).some((e) =>
+      e.includes("unknown field 'script'")
+    ),
+  );
+  assertEquals(errs({ type: "click", selectors: [["aria/Go", "aria/Deeper"]], keyrack: { note: "shadow chain" } }), []);
+});
+
+Deno.test("v2: format must be keyrack.recipe/2 and mints/readKey order holds", async () => {
+  const r = v1ToV2(await readJson(`${ROOT}/recipes/groq.json`)) as any;
+  assert(lintV2({ ...r, format: "keyrack.recipe/3" })[0].some((e) => e.startsWith("format:")));
+  const swapped = { ...r, steps: [...r.steps] };
+  const mi = swapped.steps.findIndex((s: any) => s.name === "keyrack.mint");
+  const ri = swapped.steps.findIndex((s: any) => s.name === "keyrack.readKey");
+  [swapped.steps[mi], swapped.steps[ri]] = [swapped.steps[ri], swapped.steps[mi]];
+  assert(lintV2(swapped)[0].includes("steps: readKey must come after the mints step"));
+});

@@ -346,9 +346,9 @@
       ]
     },
     "selectors": {
-      "description": "Alternatives in order of preference: aria/<name> or aria/<name>[role=\"r\"], then text/<text>, then CSS, xpath/..., pierce/.... Each alternative is a list of 1-4 strings (more than one = shadow DOM or frame chain, as in Chrome Recorder exports).",
+      "description": "Alternatives in order of preference: aria/<name> or aria/<name>[role=\"r\"], then text/<text>, then CSS, xpath/..., pierce/.... Each alternative is a list of 1-4 strings (more than one = shadow DOM or frame chain, as in Chrome Recorder exports). Lint requires at least one, except on a click whose keyrack.textRe picks the element.",
       "type": "array",
-      "minItems": 1,
+      "minItems": 0,
       "maxItems": 8,
       "items": {
         "oneOf": [
