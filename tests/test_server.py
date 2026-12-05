@@ -435,3 +435,25 @@ class CheckKeyTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RevokeIdPrefixTest(unittest.TestCase):
+    """A short id prefix that fits several keys must never revoke the first one it finds."""
+
+    def setUp(self):
+        fresh_home()
+        reset_state()
+        kg.save_ledger([{"id": "abcd11112222", "site": "example", "status": "active", "label": "one"},
+                        {"id": "abcd33334444", "site": "example", "status": "active", "label": "two"}])
+
+    def test_ambiguous_prefix_is_refused_with_candidates(self):
+        with Server() as s:
+            code, out = s.call("POST", "/request", {"cmd": "revoke", "id": "abcd"}, timeout=10)
+        self.assertEqual(code, 409, out)
+        self.assertEqual(sorted(c["key_id"] for c in out["candidates"]), ["abcd11112222", "abcd33334444"])
+        self.assertTrue(all(x["status"] == "active" for x in kg.load_ledger()))
+
+    def test_match_ambiguous_prefix_is_refused(self):
+        with Server() as s:
+            code, out = s.call("POST", "/request", {"cmd": "match", "id": "abcd"}, timeout=10)
+        self.assertEqual(code, 409, out)

@@ -1653,7 +1653,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(400, {"error": "bad --account"})
             route_site = site or None
             if cmd == "revoke":   # the ledger knows the site and the profile that made the key
-                e0 = next((x for x in load_ledger() if x["id"].startswith(b.get("id", "-"))), None)
+                e0 = kglabels.resolve_id(load_ledger(), b.get("id", "-"))[0]
                 if e0:
                     route_site = e0.get("site")
                     if not want_profile and e0.get("profile") in connected_profiles():
@@ -1692,9 +1692,10 @@ class Handler(BaseHTTPRequestHandler):
             except storeconfig.ConfigError as x:
                 return self._send(400, {"error": f"~/.keyrack/config.json: {x}"})
             if cmd == "revoke":
-                e = next((x for x in load_ledger() if x["id"].startswith(b.get("id", "-"))), None)
+                e, why, hits = kglabels.resolve_id(load_ledger(), b.get("id", "-"))
                 if not e:
-                    return self._send(404, {"error": "no such id"})
+                    return self._send(409 if len(hits) > 1 else 404, {"error": why or "no such id",
+                                      "candidates": [kglabels.candidate(x) for x in hits] if len(hits) > 1 else []})
                 sr = e.get("siteRecord") or {}
                 recipe, meta = resolve_recipe(e["site"])
                 recipe = recipe or {}
@@ -1736,9 +1737,10 @@ class Handler(BaseHTTPRequestHandler):
                                                                          "keyrack sync") if pending else None)
                 return self._send(200, out)
             if cmd == "match":
-                e = next((x for x in load_ledger() if x["id"].startswith(b.get("id", "-"))), None)
+                e, why, hits = kglabels.resolve_id(load_ledger(), b.get("id", "-"))
                 if not e:
-                    return self._send(404, {"error": "no such id"})
+                    return self._send(409 if len(hits) > 1 else 404, {"error": why or "no such id",
+                                      "candidates": [kglabels.candidate(x) for x in hits] if len(hits) > 1 else []})
                 recipe = resolve_recipe(e["site"])[0] or {}
                 secret = fl.read_key(e["id"])
                 key = secret.reveal_str() if secret else None
@@ -2344,10 +2346,10 @@ def dry_get_report(site, *, var=None, env=".env", to=None, new=False, contact=Tr
 def cmd_dry_revoke(a) -> int:
     """What `keyrack revoke` would check and delete. Nothing is clicked or deleted."""
     rep_ = {"schema": "keyrack.dryrun/1", "cmd": "revoke", "id": a.id, "status": "ok", "problems": []}
-    e = next((x for x in load_ledger() if x["id"].startswith(a.id)), None)
+    e, why, _hits = kglabels.resolve_id(load_ledger(), a.id)
     if not e:
         rep_["status"] = "error"
-        rep_["problems"].append("no such id")
+        rep_["problems"].append(why or "no such id")
         return dry_exit(rep_)
     sr = e.get("siteRecord") or {}
     recipe = resolve_recipe(e["site"])[0] or {}
@@ -3804,7 +3806,14 @@ def main():
         if a.cmd == "revoke":
             if not a.yes:
                 sys.exit("keyrack: revoking can't be undone; re-run with --yes")
-            e = next((x for x in load_ledger() if x["id"].startswith(a.id)), None)
+            e, why, hits = kglabels.resolve_id(load_ledger(), a.id)
+            if not e:
+                if len(hits) > 1:
+                    print(f"keyrack: {why}:", file=sys.stderr)
+                    for x in hits:
+                        print("  " + kglabels.describe(kglabels.candidate(x)), file=sys.stderr)
+                    sys.exit(2)
+                sys.exit(f"keyrack: {why}")
             if e and (e.get("apiMinted") == kgcf.SITE or e.get("derivedFrom")):
                 fl = flow(forwarded_env(config()))
                 sys.exit(emit(kgcf.Cloudflare(fl).revoke(e, storeflow.Project.at(fl.cfg, start=os.getcwd())), False))
