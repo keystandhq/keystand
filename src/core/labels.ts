@@ -58,3 +58,55 @@ export function glob<T extends { label?: string | null }>(entries: T[], pattern:
   const re = fnmatchRe(pattern);
   return entries.filter((e) => re.test(e.label || ""));
 }
+
+// ---------- picking one key (G13: kgstores/labels.py resolve_id + kgstores/where.py resolve) ----------
+const reprStr = (s: unknown) => pyRepr(s);
+type Hit<T> = [T | null, string | null, T[]];
+
+/** [entry, null, hits] for an exact id or a unique prefix (4-12 hex chars); else [null, problem, hits]. */
+export function resolveId<T extends { id?: unknown }>(entries: T[], ref: unknown): Hit<T> {
+  if (typeof ref !== "string" || !ID_REF_RE.test(ref)) {
+    return [null, `${reprStr(ref)} isn't a key id (4-12 hex characters; see \`keyrack list\`)`, []];
+  }
+  const hits = entries.filter((x) => x && typeof x === "object" && String(x.id ?? "").startsWith(ref));
+  const exact = hits.filter((x) => x.id === ref);
+  if (exact.length) return [exact[0], null, exact];
+  if (!hits.length) return [null, `no key ${ref} in the ledger (keyrack list)`, []];
+  if (hits.length > 1) return [null, `${hits.length} keys start with ${ref}; give more of the id`, hits];
+  return [hits[0], null, hits];
+}
+
+/** [entry, null, hits] for an id / unique id prefix / label; else [null, problem, candidates]. Never "the first". */
+export function resolve<T extends { id?: unknown; label?: unknown; status?: unknown }>(
+  entries: T[],
+  ref: unknown,
+): Hit<T> {
+  if (typeof ref === "string" && ID_REF_RE.test(ref)) {
+    const r = resolveId(entries, ref);
+    if (r[0] || r[2].length > 1) return r;
+  }
+  let hits = entries.filter((x) => x && typeof x === "object" && x.label === ref);
+  const live = hits.filter((x) => LIVE.includes(x.status as string));
+  hits = live.length ? live : hits;
+  if (hits.length === 1) return [hits[0], null, hits];
+  if (hits.length > 1) {
+    return [null, `${hits.length} keys are labelled ${ref}; give the key id (keyrack list --label ${ref})`, hits];
+  }
+  return [null, `no key ${reprStr(ref)} in the ledger (an id, a unique id prefix, or a label: keyrack list)`, []];
+}
+
+/** What an agent needs to choose a key (never a value). */
+export function candidate(e: any) {
+  const k = !!e && typeof e === "object" && ("perms" in e || "scope" in e);
+  return {
+    key_id: e?.id ?? null,
+    label: e?.label ?? null,
+    site: e?.site ?? null,
+    account: e?.account ?? null,
+    status: e?.status ?? null,
+    hint: e?.hint ?? null,
+    createdAt: e?.createdAt ?? null,
+    perms: k ? e.perms ?? null : null,
+    scope: k ? e.scope ?? null : null,
+  };
+}

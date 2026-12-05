@@ -102,7 +102,7 @@ const normalise = (x: any) =>
     ),
   );
 
-Deno.test("get --dry-run: keyrack.dryrun/1 matches Python for all 21 recipes and the ledger cases", async () => {
+Deno.test("get --dry-run: keyrack.dryrun/1 matches Python for every recipe (21+) and the ledger cases", async () => {
   const home = await Deno.makeTempDir({ prefix: "keyrack-deno-dryrun-" });
   const project = await Deno.makeTempDir({ prefix: "keyrack-deno-dryrun-proj-" });
   await Deno.mkdir(`${home}/.keyrack`, { recursive: true, mode: 0o700 });
@@ -138,7 +138,7 @@ Deno.test("get --dry-run: keyrack.dryrun/1 matches Python for all 21 recipes and
     compared++;
   }
   assertEquals(compared, SITES.length + 12);
-  assertEquals(SITES.length, 21);
+  assert(SITES.length >= 21);
   // the cases really exercise the branches
   const statuses = new Set(want.map((w) => `${w.status}:${w.wouldDo ?? "-"}`));
   for (

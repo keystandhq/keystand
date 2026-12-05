@@ -11,7 +11,7 @@ const builtHelper = await Deno.stat(HELPER).then(() => true, () => false);
 Deno.test({ name: "binary: --version, licenses, permissions", ignore: !built }, async () => {
   const h = await tempHome();
   const v = await bin(BIN, ["--version"], h);
-  assert(/^keyrack-next 2\.0\.0-phase2 \(deno \d+\.\d+\.\d+, engine 6\)\n$/.test(v.stdout), v.stdout);
+  assert(/^keyrack-next 2\.0\.0-phase\d \(deno \d+\.\d+\.\d+, engine 6\)\n$/.test(v.stdout), v.stdout);
   const l = await bin(BIN, ["licenses"], h);
   assert(l.stdout.includes("MIT License") && l.stdout.includes("V8") && l.stdout.includes("BSD"));
   const p = await bin(BIN, ["permissions"], h);
@@ -74,7 +74,7 @@ Deno.test(
       ...[...Deno.readDirSync(`${ROOT}/recipes/v2`)].map((e) => `recipes/v2/${e.name}`),
     ], h);
     assertEquals(v2.code, 0, v2.stdout);
-    assert(v2.stdout.endsWith("21/21 recipes pass\n"));
+    assert(/^(\d+)\/\1 recipes pass\n/m.test(v2.stdout.split("\n").slice(-2).join("\n")), v2.stdout);
     const c = await bin(BIN, ["recipe", "convert", "--check"], h);
     assertEquals(c.code, 0, c.stdout);
   },

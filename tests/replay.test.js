@@ -53,8 +53,8 @@ for (const name of H.RECORDINGS) {
 const RECIPES = path.join(__dirname, "..", "recipes");
 const SITES = fs.readdirSync(RECIPES).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)).sort();
 
-test("there is a mock dashboard for every first-party recipe (21)", () => {
-  assert.strictEqual(SITES.length, 21);
+test("there is a mock dashboard for every first-party recipe (21+)", () => {
+  assert.ok(SITES.length >= 21);
   for (const s of SITES) assert.ok(fs.existsSync(path.join(RECIPES, "v2", `${s}.json`)), `recipes/v2/${s}.json`);
 });
 

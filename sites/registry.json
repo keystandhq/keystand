@@ -184,6 +184,16 @@
         "recipes/resend.json (maintainer-verified: docs-only)"
       ]
     },
+    "supabase": {
+      "domains": [
+        "supabase.com"
+      ],
+      "reviewed": "2026-12-05",
+      "evidence": [
+        "https://supabase.com/docs/reference/api/introduction",
+        "recipes/supabase.json (maintainer-verified: lifecycle)"
+      ]
+    },
     "tavily": {
       "domains": [
         "tavily.com"

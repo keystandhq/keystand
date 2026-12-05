@@ -167,7 +167,12 @@ export function riskRules(c: Ctx): void {
 }
 
 // ---------- v2 steps ----------
-function selectorRules(c: Ctx, p: string, alts: unknown, required: boolean): void {
+// {scope:NAME} (G25): the user's own org/project, filled from --scope at run time (src/core/scope.ts). Allowed only
+// in the aria/ and text/ alternatives of a click or keyrack.mint (a click target, never typed or a CSS selector).
+const SCOPE_ANY = /\{scope:/;
+const SCOPE_OK = /\{scope:[a-z][a-z0-9_]{0,31}\}/g;
+
+function selectorRules(c: Ctx, p: string, alts: unknown, required: boolean, scopeOk = false): void {
   if (alts === undefined) {
     if (required) c.E.push(`${p}.selectors: required`);
     return;
@@ -186,6 +191,13 @@ function selectorRules(c: Ctx, p: string, alts: unknown, required: boolean): voi
       return;
     }
     const ps = parseAlt(a);
+    if (SCOPE_ANY.test(ps.value)) {
+      if (!scopeOk || (ps.kind !== "aria" && ps.kind !== "text")) {
+        c.E.push(`${p}.selectors[${j}]: {scope:NAME} only in the aria/ or text/ alternatives of a click`);
+      } else if (SCOPE_ANY.test(ps.value.replace(SCOPE_OK, ""))) {
+        c.E.push(`${p}.selectors[${j}]: {scope:NAME} names are lowercase letters, digits and _ (like {scope:project})`);
+      }
+    }
     if (ps.kind === "aria" || ps.kind === "text") {
       if (!ps.value.trim()) c.E.push(`${p}.selectors[${j}]: empty ${ps.kind} name`);
       wordRules(c, [[`${p}.selectors[${j}]`, ps.value]], () => false);
@@ -251,7 +263,7 @@ function lintStepsV2(c: Ctx): void {
         break;
       case "click":
       case "doubleClick":
-        selectorRules(c, p, st.selectors, !truthy(xk.textRe));
+        selectorRules(c, p, st.selectors, !truthy(xk.textRe), true);
         break;
       case "hover":
       case "waitForElement":
@@ -290,7 +302,7 @@ function lintStepsV2(c: Ctx): void {
         extrasRules(c, pp, prm, CUSTOM_PARAMS[name]);
         if (name === "keyrack.mint") {
           mints.push(i);
-          selectorRules(c, pp, prm.selectors, !truthy(prm.textRe));
+          selectorRules(c, pp, prm.selectors, !truthy(prm.textRe), true);
         } else if (name === "keyrack.readKey") {
           reads.push(i);
           if ("prefix" in prm && prm.prefix !== null && !isStr(prm.prefix)) {

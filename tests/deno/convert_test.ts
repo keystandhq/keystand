@@ -11,9 +11,9 @@ import { buildSelectors, inPreferredOrder, parseAlt } from "../../src/core/recip
 allowTestRoots();
 const REG: Registry = await readJson(`${ROOT}/sites/registry.json`);
 
-Deno.test("all 21 recipes round-trip v1 -> v2 -> v1 (up to selector:null/text:null)", async () => {
+Deno.test("every recipe (21+) round-trips v1 -> v2 -> v1 (up to selector:null/text:null)", async () => {
   const files = await listJson(`${ROOT}/recipes`);
-  assertEquals(files.length, 21);
+  assert(files.length >= 21);
   for (const f of files) {
     const r = await readJson(f);
     assert(roundTrips(r), f);
@@ -23,7 +23,7 @@ Deno.test("all 21 recipes round-trip v1 -> v2 -> v1 (up to selector:null/text:nu
 
 Deno.test("recipes/v2/ is exactly the converter's output, is v2, lints clean and round-trips back", async () => {
   const files = await listJson(`${ROOT}/recipes/v2`);
-  assertEquals(files.length, 21);
+  assertEquals(files.length, (await listJson(`${ROOT}/recipes`)).length);
   for (const f of files) {
     const v2 = await readJson(f);
     const v1 = await readJson(f.replace("/v2/", "/"));

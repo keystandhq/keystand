@@ -8,6 +8,7 @@ const MASK_SPLIT = new RegExp(`(${MASK})`);
 const MASK_FULL = new RegExp(`^${MASK}$`);
 const MASK_G = new RegExp(MASK, "g");
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// deno-lint-ignore no-control-regex
 const pyStrip = (s: string) => s.replace(/^[\s\u001c-\u001f\u0085]+|[\s\u001c-\u001f\u0085]+$/gu, "");
 
 export type Row = { display?: string | null; text?: string | null; ids?: string[] };

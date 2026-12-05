@@ -28,9 +28,10 @@ Deno.test("bad v1 fixtures fail for the right reason, and every one is listed", 
   assertEquals(new Set(files), new Set(Object.keys(BAD)));
 });
 
-Deno.test("the 21 repo recipes pass v1 lint", async () => {
-  const res = await lintFiles(await listJson(`${ROOT}/recipes`));
-  assertEquals(res.size, 21);
+Deno.test("every repo recipe (21+) passes v1 lint", async () => {
+  const files = await listJson(`${ROOT}/recipes`);
+  const res = await lintFiles(files);
+  assert(res.size >= 21 && res.size === files.length);
   for (const [f, [errs]] of res) assertEquals(errs, [], f);
 });
 
@@ -94,6 +95,8 @@ Deno.test("v2: risky pages and wording are refused outside revoke; admin/no-expi
   r.keysPage = "https://console.groq.com/settings/billing";
   r.steps.unshift({ type: "click", selectors: [["aria/Invite members"], ["text/Invite members"]] });
   r.perms = ["admin"];
+  delete r.expiry; // the live recipe may gain an expiry: this test is about a recipe without one
+  r.steps = r.steps.filter((s: any) => !JSON.stringify(s).includes("{date+"));
   const [errs, warns] = lintV2(r, "groq");
   assert(errs.some((e) => e.startsWith("keysPage: visits a risky page ('billing'")), JSON.stringify(errs));
   assert(errs.some((e) => e.includes("risky wording ('Invite members')")));

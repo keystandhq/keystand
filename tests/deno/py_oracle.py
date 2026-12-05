@@ -15,6 +15,10 @@ JSON input and prints JSON. It never touches the real ~/.keyrack.
   py_oracle.py rows                  stdin [{fn: mask_fits|visible_random|site_id|match_rows|gone, args}] -> [result, ...]
   py_oracle.py dryrun                stdin {port, cwd, cases: [{site, var, env, to, new, perms, scope, label, key_id}]}
                                      -> [keyrack.dryrun/1 report, ...]   (dry_get_report; the helper port is a dead one)
+  py_oracle.py check2                stdin {entries, steps: [{answer: true|false|null, minutes}]} -> per step
+                                     {checks, entry}   (check_entries with a fake store, check and clock: two strikes)
+  py_oracle.py resolve               stdin [{entries, ref}, ...] -> [[id|null, problem|null, [hit ids]], ...]
+  py_oracle.py scope                 stdin [{recipe, scope}, ...] -> [[rendered, missing], ...]   (render_scope)
 """
 import importlib.machinery
 import importlib.util
@@ -114,6 +118,35 @@ def main():
                                          new=c.get("new", False), perms=c.get("perms") or [], scope=c.get("scope") or {},
                                          label=c.get("label"), key_id=c.get("key_id")))
         print(json.dumps(res))
+    elif cmd == "check2":
+        import datetime
+        from kgstores import where as W  # noqa: F401  (imported by keyrack too)
+
+        class _Secret:
+            def reveal_str(self):
+                return "gsk_" + "fake0" * 10
+
+        class _Fl:
+            def read_key(self, _id):
+                return _Secret()
+        kg.ledger().save(data["entries"])
+        t0 = datetime.datetime(2026, 12, 5, 2, 0, 0, tzinfo=datetime.timezone.utc)
+        res = []
+        for st in data["steps"]:
+            now = t0 + datetime.timedelta(minutes=st["minutes"])
+            rows = kg.check_entries(kg.load_ledger(), fl=_Fl(), check=lambda _r, _k, a=st["answer"]: a,
+                                    clock=lambda now=now: now)
+            res.append({"checks": rows, "entry": kg.load_ledger()[0]})
+        print(json.dumps(res))
+    elif cmd == "resolve":
+        from kgstores import where as W
+        out = []
+        for c in data:
+            e, prob, hits = W.resolve(c["entries"], c["ref"])
+            out.append([e["id"] if e else None, prob, [h.get("id") for h in hits]])
+        print(json.dumps(out))
+    elif cmd == "scope":
+        print(json.dumps([list(kg.render_scope(c["recipe"], c["scope"])) for c in data]))
     else:
         sys.exit(f"unknown command {cmd}")
 
