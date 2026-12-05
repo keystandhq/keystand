@@ -903,3 +903,18 @@ bugs or cheap.
 - **Q6. `invalid` from one answer.** Require two clear "unauthorised" answers 10 minutes apart before a key is
   treated as dead? Recommended: yes.
 - **Q7. Multi-machine.** Out of scope for now (a key from another machine is just `found`)?
+
+## 8. Decisions taken (2026-12-05)
+
+Settled with the recommended defaults. Neel asked for these to be decided, not asked.
+
+1. **A human's `match --pick` can raise a grade to STRONG.** An agent's pick never does.
+2. **Risky agent actions need a click in the Keyrack popup.** `--yes` from an agent isn't enough for rotate or revoke of `linked` keys, or for anything with an unconfirmed place.
+3. **Sites with no usage signal:** finishing a rotation waits 7 days and holds if any place is unconfirmed.
+4. **The nightly job never creates keys.** It only checks, warns, and finishes rotations that meet the rules.
+5. **Discovered keys whose value Keyrack never held** can be revoked only by a human, pinned by the site's own id, and only if unused for 30+ days.
+6. **A key is `invalid` only after two clear "unauthorised" answers** at least 10 minutes apart. One failure is "check failed, will retry".
+7. **Backup copy:** none by default; Keyrack reads from where the key already lives. The user's primary vault is the backup when there is one. Keychain is a last resort, used only when a key lives only in write-only stores, and Keyrack says when it does that.
+8. **`keyrack init`** shows the summary and waits for one Enter. It never links or changes anything silently.
+9. **`.keyrack.json`** is committed by default (names and needs only). Personal choices go in a gitignored `.keyrack.local.json`.
+10. **Teammates** each get their own keys from their own accounts by default. A shared team vault is supported when the repo declares one (Doppler/1Password/Infisical).
