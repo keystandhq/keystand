@@ -24,12 +24,34 @@ independent axes; section 1.8 lists the combinations that are allowed.
 
 | value | meaning | how it happens today / later |
 |---|---|---|
-| `minted` | Keyrack created it (browser recipe, finish-by-hand paste of a run Keyrack started, or a site API mint) | `get`, `up`, `rotate` (source `extension`, `apiMinted`) |
-| `imported` | Keyrack first saw the **value** (a file, a store, a paste), not the site row | `keyrack import`, `get` taking over a Keyrack item in a read store (`source: adopted:<store>` today), `adopt --from` for a value with no discovered row |
+| `created` | Keyrack created it (browser recipe, finish-by-hand paste of a run Keyrack started, or a site API mint). Written `minted` elsewhere in this doc; same thing | `get`, `up`, `rotate` (source `extension`, `apiMinted`) |
+| `imported` | the user pointed Keyrack at the **value** (a file, a store, a paste) | `keyrack import`, `get` taking over a Keyrack item in a read store (`source: adopted:<store>` today), `adopt --from` for a value with no discovered row |
 | `discovered` | Keyrack first saw the **site row** (name, masked display, dates), not the value | `keyrack discover <site>` (Phase 4) |
+| `found` | a scan spotted the value (a file, a store, shell or git history) with no other context. Keyrack doesn't know how it got there | `keyrack where` / scan findings, identified by the pattern catalog |
 
-Origin answers "who made this, and can we be sure it is ours to kill?". Only `minted` keys can ever reach
-`EXACT` without a site API that resolves a value to a key id (section 1.4).
+Origin answers "how did Keyrack first learn of this key". It is a fact and never changes. Only `created`
+keys can ever reach `EXACT` without a site API that resolves a value to a key id (section 1.4).
+
+### 1.1a `owner`: whose account the key belongs to (evidence-based; user decision 2026-12-05, "important")
+
+| value | when |
+|---|---|
+| `unknown` | the default for every key Keyrack didn't create (`imported`, `discovered` before a login match, `found`) |
+| `yours` | `created` by Keyrack in a signed-in profile; or matched (STRONG+) to a row on a keys page the user is signed in to; or the site's key-only "who am I" check (OpenRouter `/api/v1/key`, Cloudflare `/user/tokens/verify`, GitHub `/user`, Stripe account, …) names one of the user's known site logins |
+| `team` | "who am I" names an org/team the user belongs to, or the key is listed on a team page the user can see but didn't make |
+| `external` | "who am I" names an account that isn't the user's, or the **user** says so (`--owner "Acme (client)"`). Keyrack never concludes `external` from absence alone (a row missing from the user's page only lowers confidence and is shown as a hint) |
+
+Owner fields (no values; local only): `owner` (enum), `ownerName` (free text the user typed, e.g. "Acme (client)"),
+`ownerAccountId` (from "who am I", if returned), `ownerEvidence[]` (`whoami`, `row-match`, `created`, `user`),
+`receivedFrom` / `receivedAt` / `purpose` / `note` (user-typed only; Keyrack never reads messages to fill these).
+
+What owner allows:
+- **Any owner:** identify, track, `where`, `check`, expiry/scope readout where the key-only check gives it, invalid-key alerts ("probably rotated or revoked by its owner", listing every place it's used), and **`keyrack replace <id> --from …`**: write a new value the owner sent to every confirmed place of the old one (rotation without minting).
+- **`yours` / `team` only:** rotate (mint) and revoke on the site, under the gates in section 3. `unknown` and `external` are refused there with `next` = "establish the owner" (run the who-am-I check, `discover`, or `--owner`), or, for `external`, a drafted message to the owner that Keyrack never sends, or "create your own key and replace this one" when the user has their own account on that site.
+- `management` (1.2) requires `owner` ∈ {yours, team}; `adopted` additionally needs the row match.
+- Cleanup findings for `external` or `unknown` keys in shell or git history are raised one level (leaking someone else's key is worse).
+
+`list` shows both axes: `created · yours`, `found · unknown`, `imported · external (Acme)`.
 
 ### 1.2 `management`: what Keyrack may do to the key on the site
 
