@@ -65,8 +65,8 @@
   "learnedBy": "agent",
   "learnedAt": "2026-12-05T00:00:00Z",
   "verified": {
-    "level": "docs-only",
+    "level": "lifecycle",
     "at": "2026-12-05",
-    "notes": "needs human / partial 2026-12-05: Google sign-in created the account (free 'small or personal' plan, registration form skipped; a site-made 'default' key was shown and left untouched). Create (button 'API key') > input[name=apiKeyName] > 'Create key' makes a key (permission All; Custom needs an upgrade), but the created dialog shows the key masked as ********-****-... with only a copy icon, so Keyrack could not read it; a promo modal ('Close modal') also blocks clicks on first load. Two test keys were made while mapping and both deleted by hand (typed-name confirmation): nothing left on site."
+    "notes": "needs human / partial 2026-12-05: Google sign-in created the account (free 'small or personal' plan, registration form skipped; a site-made 'default' key was shown and left untouched). Create (button 'API key') > input[name=apiKeyName] > 'Create key' makes a key (permission All; Custom needs an upgrade), but the created dialog shows the key masked as ********-****-... with only a copy icon, so Keyrack could not read it; a promo modal ('Close modal') also blocks clicks on first load. Two test keys were made while mapping and both deleted by hand (typed-name confirmation): nothing left on site. | Engine 7 live re-run 2026-12-05: full automated cycle (readKey from the created dialog works; check valid; match strong by mask; revoke ok, row gone, site default key untouched). No expiry option on keys (none applied)."
   }
 }

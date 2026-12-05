@@ -59,14 +59,14 @@
     "nativeConfirm": null,
     "confirmButton": "I understand, delete this key",
     "note": "Rows: key name + 7 bullets + last 4; buttons Rename / Delete (icon-less). Confirm dialog does NOT name the key; button 'I understand, delete this key'. The site pre-creates a 'default' trial key: never touch it.",
-    "rowText": "{label} \u2022\u2022\u2022\u2022\u2022\u2022\u2022{last4}"
+    "rowText": "{label} •••••••{last4}"
   },
   "learnedBy": "agent",
   "learnedAt": "2026-12-05T00:00:00Z",
   "verified": {
-    "level": "minted",
+    "level": "lifecycle",
     "at": "2026-12-05",
-    "notes": "Live 2026-12-05: Google sign-in created the account (name step filled, role/use-case skipped). New Trial key > name > Generate Trial key; key (cohere_ prefix) read from screen; check /v1/models 200 (bogus 401). Revoke via Keyrack did NOT complete: rows have no stable ids so the helper refused ('2 rows match'), and a later attempt clicked the wrong row's Delete; the test key was removed by a hand-driven click (row gone) and the site-made 'default' trial key was also deleted by the failed attempt. Ledger entry for the test key is still active (stale)."
+    "notes": "Live 2026-12-05: Google sign-in created the account (name step filled, role/use-case skipped). New Trial key > name > Generate Trial key; key (cohere_ prefix) read from screen; check /v1/models 200 (bogus 401). Revoke via Keyrack did NOT complete: rows have no stable ids so the helper refused ('2 rows match'), and a later attempt clicked the wrong row's Delete; the test key was removed by a hand-driven click (row gone) and the site-made 'default' trial key was also deleted by the failed attempt. Ledger entry for the test key is still active (stale). | Engine 7 live re-run 2026-12-05: full automated cycle (get, check valid, match strong label+key-suffix, revoke ok, row gone). Row-scoped revoke worked with a single row left (the site default key was deleted in an earlier run). Trial keys have no expiry option."
   },
   "docs": [
     "https://docs.cohere.com/docs/api-keys"

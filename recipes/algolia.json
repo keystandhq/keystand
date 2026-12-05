@@ -47,7 +47,7 @@
   "verified": {
     "level": "docs-only",
     "at": "2026-12-05",
-    "notes": "needs human / partial 2026-12-05: Google sign-in created the account (Free plan terms accepted, sample data skipped). All API Keys > New API Key > fill '[role=dialog] textarea' (description) > Create works by hand (search ACL; validity field takes a Unix timestamp, not expressible). In the Keyrack run no key was created yet readKey returned a 32-char hex string already on the page, so ledger id 2bd6e122a412 does not correspond to a key made by Keyrack (do not revoke it). The key made by hand was deleted by hand (typed DELETE confirm): nothing left on site. No check endpoint (needs the app-specific host)."
+    "notes": "needs human / partial 2026-12-05: Google sign-in created the account (Free plan terms accepted, sample data skipped). All API Keys > New API Key > fill '[role=dialog] textarea' (description) > Create works by hand (search ACL; validity field takes a Unix timestamp, not expressible). In the Keyrack run no key was created yet readKey returned a 32-char hex string already on the page, so ledger id 2bd6e122a412 does not correspond to a key made by Keyrack (do not revoke it). The key made by hand was deleted by hand (typed DELETE confirm): nothing left on site. No check endpoint (needs the app-specific host). | Engine 7 live run 2026-12-05 FAILED: readKey returned a value (ledger dba39dafae48, hint xxxxxxxx...xxxx) but the keys page lists 'No matching API Key', so it is a false capture (not a key we made); revoke refused (no row). Do NOT treat as lifecycle. Nothing created on site."
   },
   "perms": [
     "search"

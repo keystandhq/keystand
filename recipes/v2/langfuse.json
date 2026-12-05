@@ -123,7 +123,7 @@
   "verified": {
     "level": "minted",
     "at": "2026-12-05",
-    "notes": "Live 2026-12-05 through Keyrack: Google sign-in created the account (onboarding: 'Just exploring'); Go to project > Settings > API Keys > Create new API keys > name > expiration select > role select (Application) > Create API key; check endpoint needs Basic auth with public+secret key (not expressible: no check). Problems: the ledger hint is the PUBLIC key (pk-lf-), so the readKey prefix sk-lf- was not honored or the secret was not captured (match then finds no row); expiration stayed 'No expiration' (select race). Revoked by hand: row 'Open actions menu' > 'Delete API key' > 'Permanently delete'; row gone. Ledger entry stays 'active' (stale). Nothing left on site."
+    "notes": "Live 2026-12-05 through Keyrack: Google sign-in created the account (onboarding: 'Just exploring'); Go to project > Settings > API Keys > Create new API keys > name > expiration select > role select (Application) > Create API key; check endpoint needs Basic auth with public+secret key (not expressible: no check). Problems: the ledger hint is the PUBLIC key (pk-lf-), so the readKey prefix sk-lf- was not honored or the secret was not captured (match then finds no row); expiration stayed 'No expiration' (select race). Revoked by hand: row 'Open actions menu' > 'Delete API key' > 'Permanently delete'; row gone. Ledger entry stays 'active' (stale). Nothing left on site. | Engine 7 live run 2026-12-05 FAILED at readKey (kind no-key, 'Flow ran but no key appeared'): the key was created on the site with 'No expiration' (the 30 days select did not apply) but was not captured, so no ledger id; removed via rowText row click. Still not lifecycle."
   },
   "expiry": {
     "days": 30,

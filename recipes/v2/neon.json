@@ -69,6 +69,6 @@
   "verified": {
     "level": "docs-only",
     "at": "2026-12-05",
-    "notes": "needs human / partial 2026-12-05: Google sign-in (account existed). Settings#api-keys > Create new API key > input[name=name] > Create works by hand and the success dialog shows the napi_ token in the page, but a Keyrack run stops with 'Timed out waiting for you to log in': the account settings page itself has password fields, which the login heuristic mistakes for a login screen. The key made by hand while mapping was revoked by hand (row actions > Revoke key > Revoke): nothing left on site."
+    "notes": "needs human / partial 2026-12-05: Google sign-in (account existed). Settings#api-keys > Create new API key > input[name=name] > Create works by hand and the success dialog shows the napi_ token in the page, but a Keyrack run stops with 'Timed out waiting for you to log in': the account settings page itself has password fields, which the login heuristic mistakes for a login screen. The key made by hand while mapping was revoked by hand (row actions > Revoke key > Revoke): nothing left on site. | Engine 7 live run 2026-12-05 FAILED at readKey (kind no-key): login heuristic no longer blocks, key created, but not captured; rows list empty (no mask or ids); removed via drive clicks on the one row (Actions > Revoke key > Revoke). Level unchanged."
   }
 }

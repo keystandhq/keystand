@@ -65,6 +65,6 @@
   "verified": {
     "level": "minted",
     "at": "2026-12-05",
-    "notes": "Live 2026-12-05 through Keyrack: Google sign-in created the account; an application 'keyrack-test' (Consumer, default auth options) had to be created first; deep link dashboard.clerk.com/last-active?path=api-keys opens the keys page; Add new key > name > Create key; sk_test_ key read from screen; check /v1/users?limit=1 returns 200 by curl, but Keyrack's own check reported 'unauthorised' (same Python-urllib User-Agent suspicion as Groq, unconfirmed). Row has no mask so match is none; revoked by hand (typed 'Delete' confirm): row gone. Ledger entry stays active (stale). Nothing left on site; the site-made 'default' key is untouched."
+    "notes": "Live 2026-12-05 through Keyrack: Google sign-in created the account; an application 'keyrack-test' (Consumer, default auth options) had to be created first; deep link dashboard.clerk.com/last-active?path=api-keys opens the keys page; Add new key > name > Create key; sk_test_ key read from screen; check /v1/users?limit=1 returns 200 by curl, but Keyrack's own check reported 'unauthorised' (same Python-urllib User-Agent suspicion as Groq, unconfirmed). Row has no mask so match is none; revoked by hand (typed 'Delete' confirm): row gone. Ledger entry stays active (stale). Nothing left on site; the site-made 'default' key is untouched. | Engine 7 live run 2026-12-05 FAILED at readKey (kind no-key): after Create key no new row/key appeared on the keys page (only the site default key); nothing left on site. Level unchanged."
   }
 }

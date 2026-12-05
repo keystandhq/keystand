@@ -91,7 +91,7 @@
   "verified": {
     "level": "lifecycle",
     "at": "2026-12-05",
-    "notes": "Live 2026-12-05 through Keyrack: Google sign-in (account chooser > consent) created the account; Create API Key > name > expiration select (30 days; first live mint ended up 'Never' because the select click raced, so the trigger step now uses selector+expect; canary replay passes up to mint, final state not re-minted) > Submit; gsk_ key read from screen; check valid by curl (200, bogus 401) but helper check reports unauthorised because Groq's Cloudflare returns 403 to the Python-urllib User-Agent; matched strong by gsk_...last4; revoked via row delete icon (data-testid=delete-button) > 'Revoke Key'; row gone."
+    "notes": "Live 2026-12-05 through Keyrack: Google sign-in (account chooser > consent) created the account; Create API Key > name > expiration select (30 days; first live mint ended up 'Never' because the select click raced, so the trigger step now uses selector+expect; canary replay passes up to mint, final state not re-minted) > Submit; gsk_ key read from screen; check valid by curl (200, bogus 401) but helper check reports unauthorised because Groq's Cloudflare returns 403 to the Python-urllib User-Agent; matched strong by gsk_...last4; revoked via row delete icon (data-testid=delete-button) > 'Revoke Key'; row gone. | Engine 7 live re-run 2026-12-05: full automated cycle; check valid via helper now; row showed expiry 1/4/2027 (30 days applied); match strong; revoke ok."
   },
   "docs": ["https://console.groq.com/docs/quickstart"],
   "expiry": {

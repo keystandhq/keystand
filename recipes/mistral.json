@@ -68,7 +68,7 @@
   "verified": {
     "level": "lifecycle",
     "at": "2026-12-05",
-    "notes": "Full lifecycle run live 2026-12-05 through Keyrack: Google sign-in created the account (terms accepted via 'Accept and continue'); New key > name > native select expiration 30 days (row shows expiry in 1 month) > dialog New key; mstrl_ key read from screen; check /v1/models valid (bogus 401); matched strong by mask+label (**...last4); revoked via row trash icon (second icon button) > dialog 'Delete' (does not name the key); row gone, Keyrack deleted the keychain copy."
+    "notes": "Full lifecycle run live 2026-12-05 through Keyrack: Google sign-in created the account (terms accepted via 'Accept and continue'); New key > name > native select expiration 30 days (row shows expiry in 1 month) > dialog New key; mstrl_ key read from screen; check /v1/models valid (bogus 401); matched strong by mask+label (**...last4); revoked via row trash icon (second icon button) > dialog 'Delete' (does not name the key); row gone, Keyrack deleted the keychain copy. | Engine 7 live re-run 2026-12-05: full automated cycle; row showed 'in 1 month' (30 days applied); check valid; match strong; revoke ok."
   },
   "expiry": {
     "days": 30,
