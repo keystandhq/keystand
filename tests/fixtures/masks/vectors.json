@@ -1,0 +1,144 @@
+{
+ "format": 1,
+ "about": "Mask parse/fit/grade vectors for docs/research/key-masks.md. keyType ids refer to patterns.seed.json. Values are NEVER written out: each value is a spec {prefix?, head, tail, mid?, midAt?, len, fill?} that the test expands as prefix + head + fill (repeated, cut to length) + tail, with the key type's first prefix and a per-alphabet fill (fake0 / feedface0 / fakefake / FAKE2FAKE7) by default. Displays are fake too. expect lists only the parse fields that matter for the case.",
+ "vectors": [
+  {"id": "luma-prefix-head7", "keyType": "luma.api", "display": "luma-api-Fk7Qz2a**********",
+   "expect": {"kind": "mask", "shape": "PREFIX_HEAD", "prefix": "luma-api-", "head": "Fk7Qz2a", "tail": "", "maskChar": "*", "maskLen": 10, "maskLenMeaningful": false, "bits": 41.7},
+   "fits": [{"head": "Fk7Qz2a", "len": 50}, {"head": "Fk7Qz2a", "len": 29}],
+   "misfits": [{"head": "Fk7Qz2b", "len": 50, "why": "7th char differs"}, {"head": "fk7Qz2a", "len": 50, "why": "case differs (display not case-folded)"},
+               {"keyType": "groq.api", "len": 56, "why": "another key type (gsk_)"}]},
+
+  {"id": "luma-display-split-across-nodes", "keyType": "luma.api", "display": " luma-api-Fk7Qz2a ​ ********** ",
+   "expect": {"shape": "PREFIX_HEAD", "head": "Fk7Qz2a", "tail": ""},
+   "fits": [{"head": "Fk7Qz2a", "len": 40}]},
+
+  {"id": "luma-case-folded", "keyType": "luma.api", "display": "LUMA-API-FK7QZ2A****", "displayOverride": {"caseFolded": true},
+   "expect": {"shape": "PREFIX_HEAD", "head": "FK7QZ2A", "caseFolded": true, "bits": 36.2},
+   "fits": [{"head": "Fk7Qz2a", "len": 50}],
+   "misfits": [{"head": "Fk7Qz2b", "len": 50}]},
+
+  {"id": "anthropic-hint", "keyType": "anthropic.api", "display": "sk-ant-xxxxx-xxx...xxxx",
+   "expect": {"shape": "HEAD_TAIL", "prefix": "sk-ant-api03-", "head": "R2D", "tail": "igAA", "maskChar": "...", "maskLen": null, "bits": 30.0},
+   "fits": [{"head": "R2D", "tail": "igAA", "len": 108}],
+   "misfits": [{"head": "R2D", "tail": "ihAA", "len": 108}, {"head": "R2E", "tail": "igAA", "len": 108}]},
+
+  {"id": "openrouter-label-last3", "keyType": "openrouter.api", "display": "ci-runner(3f9)",
+   "expect": {"shape": "LABEL_PLUS_TAIL", "label": "ci-runner", "tail": "3f9", "bits": 12.0},
+   "fits": [{"tail": "3f9", "len": 73}],
+   "misfits": [{"tail": "3fa", "len": 73}]},
+
+  {"id": "openrouter-api-label", "keyType": "openrouter.api", "display": "sk-or-xx-xxx...xxxx",
+   "expect": {"shape": "HEAD_TAIL", "prefix": "sk-or-v1-", "head": "0e6", "tail": "1c96", "bits": 28.0},
+   "fits": [{"head": "0e6", "tail": "1c96", "len": 73}],
+   "misfits": [{"head": "0e6", "tail": "1c97", "len": 73}]},
+
+  {"id": "deepseek-head5-tail4", "keyType": "deepseek.api", "display": "sk-ab12c*****f9e2",
+   "expect": {"shape": "HEAD_TAIL", "prefix": "sk-", "head": "ab12c", "tail": "f9e2", "maskChar": "*", "maskLen": 5, "bits": 36.0},
+   "fits": [{"head": "ab12c", "tail": "f9e2", "len": 35}],
+   "misfits": [{"head": "ab12d", "tail": "f9e2", "len": 35}, {"keyType": "openai.legacy", "len": 51, "mid": "T3BlbkFJ", "midAt": 20, "why": "same sk- prefix, other key type"}]},
+
+  {"id": "deepseek-doc-placeholder", "keyType": "deepseek.api", "display": "sk-xxxxx*****xxxx",
+   "expect": {"kind": "not-a-mask"}},
+
+  {"id": "deepseek-multi-segment", "keyType": "deepseek.api", "display": "sk-ab**cd**f9e2",
+   "expect": {"shape": "MULTI", "head": "ab", "tail": "f9e2", "segments": ["sk-ab", "cd", "f9e2"], "bits": 32.0},
+   "fits": [{"head": "ab", "mid": "cd", "midAt": 10, "tail": "f9e2", "len": 35}],
+   "misfits": [{"head": "ab", "tail": "f9e2", "len": 35, "why": "no 'cd' in the middle"}]},
+
+  {"id": "supabase-bullets", "keyType": "supabase.secret", "display": "sb_secret_Fk7Qz••••••••",
+   "expect": {"shape": "PREFIX_HEAD", "prefix": "sb_secret_", "head": "Fk7Qz", "maskChar": "•", "maskLen": 8, "bits": 30.0},
+   "fits": [{"head": "Fk7Qz", "len": 41}],
+   "misfits": [{"head": "Fk7Qy", "len": 41}]},
+
+  {"id": "posthog-stars-tail4", "keyType": "posthog.personal", "display": "phx_***1a2B",
+   "expect": {"shape": "PREFIX_TAIL", "prefix": "phx_", "head": "", "tail": "1a2B", "bits": 23.8},
+   "fits": [{"tail": "1a2B", "len": 47}],
+   "misfits": [{"tail": "1a2b", "len": 47}]},
+
+  {"id": "mistral-no-prefix", "keyType": "mistral.api", "display": "xxxx...xxxx",
+   "expect": {"shape": "HEAD_TAIL", "prefix": "", "head": "HQSx", "tail": "Ug6Y", "bits": 47.6},
+   "fits": [{"head": "HQSx", "tail": "Ug6Y", "len": 32}],
+   "misfits": [{"head": "HQSx", "tail": "Ug6Z", "len": 32}]},
+
+  {"id": "openai-prefix-only", "keyType": "openai.project", "display": "sk-proj-••••••••",
+   "expect": {"shape": "PREFIX_ONLY", "prefix": "sk-proj-", "head": "", "tail": "", "bits": 0.0},
+   "fits": [{"len": 132, "mid": "T3BlbkFJ", "midAt": 58}, {"head": "Zz", "len": 164, "mid": "T3BlbkFJ", "midAt": 72}]},
+
+  {"id": "openai-display-cuts-prefix", "keyType": "openai.project", "display": "sk-…wXyZ",
+   "expect": {"shape": "PREFIX_TAIL", "prefix": "sk-", "head": "", "tail": "wXyZ", "maskChar": "…", "bits": 24.0},
+   "fits": [{"tail": "wXyZ", "len": 132, "mid": "T3BlbkFJ", "midAt": 58}],
+   "misfits": [{"tail": "wXyz", "len": 132, "mid": "T3BlbkFJ", "midAt": 58}]},
+
+  {"id": "openai-truncated-label", "keyType": "openai.project", "display": "My production key for…",
+   "expect": {"kind": "not-a-mask"}},
+
+  {"id": "openai-truncated-word", "keyType": "openai.project", "display": "Production…",
+   "expect": {"kind": "not-a-mask"}},
+
+  {"id": "luma-full-value-in-dom", "keyType": "luma.api", "displaySpec": {"head": "Fk7Qz2a", "len": 50},
+   "expect": {"kind": "full-value", "shape": "FULL_VALUE"}},
+
+  {"id": "aws-id-visible", "keyType": "aws.accesskey.id", "display": "AKIAIOSFODNN7EXAMPLE",
+   "expect": {"kind": "mask", "shape": "ID_VISIBLE", "siteKeyId": "AKIAIOSFODNN7EXAMPLE"},
+   "fits": [{"head": "IOSFODNN7EXAMPLE", "len": 20}],
+   "misfits": [{"head": "IOSFODNN7EXAMPLF", "len": 20}]},
+
+  {"id": "zai-masked-id", "keyType": "zai.api", "display": "feed...face",
+   "expect": {"shape": "HEAD_TAIL", "head": "feed", "tail": "face", "bits": 32.0},
+   "fits": [{"head": "feed", "len": 49, "fill": "facefeedfacefeedfacefeedface.FAKE0fake0FAKE0f"}],
+   "misfits": [{"head": "feed", "len": 49, "fill": "facefeedfacefeedfacefeedfacf.FAKE0fake0FAKE0f", "why": "id ends 'facf'"}]},
+
+  {"id": "resend-ellipsis-head8", "keyType": "resend.api", "display": "re_Fake2Fak…",
+   "expect": {"shape": "PREFIX_HEAD", "prefix": "re_", "head": "Fake2Fak", "bits": 47.6},
+   "fits": [{"head": "Fake2Fak", "len": 36, "fill": "_fake2fakefake2fakefake2fake"}],
+   "misfits": [{"head": "Fake2Faj", "len": 36, "fill": "_fake2fakefake2fakefake2fake"}]},
+
+  {"id": "hf-unicode-ellipsis", "keyType": "huggingface.user", "display": "hf_abc…wxyZ",
+   "expect": {"shape": "HEAD_TAIL", "prefix": "hf_", "head": "abc", "tail": "wxyZ", "bits": 39.9},
+   "fits": [{"head": "abc", "tail": "wxyZ", "len": 37}],
+   "misfits": [{"head": "abc", "tail": "wxyz", "len": 37}]},
+
+  {"id": "sentry-tail-only", "keyType": "sentry.user", "display": "••••xxxx",
+   "expect": {"shape": "TAIL", "prefix": "", "head": "", "tail": "3fa9", "bits": 16.0},
+   "fits": [{"tail": "3fa9", "len": 71}],
+   "misfits": [{"tail": "3fa8", "len": 71}]},
+
+  {"id": "cloudflare-api-suffix-checksum", "keyType": "cloudflare.user.token", "display": "cfut_…xxxx",
+   "expect": {"shape": "PREFIX_TAIL", "prefix": "cfut_", "tail": "9a3f", "bits": 16.0},
+   "fits": [{"tail": "feed9a3f", "len": 53}],
+   "misfits": [{"tail": "feed9a3e", "len": 53}]},
+
+  {"id": "pinecone-label-structural", "keyType": "pinecone.api", "display": "pcsk_Fake0_****",
+   "expect": {"shape": "PREFIX_HEAD", "prefix": "pcsk_", "head": "Fake0_", "bits": 29.8},
+   "fits": [{"head": "Fake0_", "len": 74}],
+   "misfits": [{"head": "Fake1_", "len": 74}]},
+
+  {"id": "stripe-restricted-tail", "keyType": "stripe.restricted.live", "display": "rk_xxxx_...xxxx",
+   "expect": {"shape": "PREFIX_TAIL", "prefix": "rk_live_", "tail": "Ab3d", "bits": 23.8},
+   "fits": [{"tail": "Ab3d", "len": 107}],
+   "misfits": [{"keyType": "stripe.secret.live", "tail": "Ab3d", "len": 107, "why": "sk_live_ value with the same tail is another key type"}]},
+
+  {"id": "elevenlabs-hex-tail", "keyType": "elevenlabs.api", "display": "sk_...xxxx",
+   "expect": {"shape": "PREFIX_TAIL", "prefix": "sk_", "tail": "9a2f", "bits": 16.0},
+   "fits": [{"tail": "9a2f", "len": 51}],
+   "misfits": [{"keyType": "stripe.secret.live", "tail": "9a2f", "len": 107}]},
+
+  {"id": "mixed-glyph-run", "keyType": "groq.api", "display": "gsk_Ab…****wXyZ",
+   "expect": {"shape": "HEAD_TAIL", "head": "Ab", "tail": "wXyZ", "maskChar": "…", "bits": 35.7},
+   "fits": [{"head": "Ab", "tail": "wXyZ", "len": 56}]}
+ ],
+ "grading": [
+  {"id": "luma-strong", "n": 2, "m": 3, "fit": [[1, 0, 0], [0, 0, 0]], "bits": 41.7, "want": "STRONG"},
+  {"id": "resend-tail4-strong", "n": 4, "m": 2, "fit": [[1, 0], [0, 1], [0, 0], [0, 0]], "bits": 23.8, "want": "STRONG"},
+  {"id": "base62-tail4-big-haystack", "n": 50, "m": 40, "fit": [[1]], "bits": 23.8, "want": "PROBABLE"},
+  {"id": "hex-tail4-probable", "n": 10, "m": 10, "fit": [[1, 0, 0, 0, 0, 0, 0, 0, 0, 0]], "bits": 16.0, "want": "PROBABLE"},
+  {"id": "openrouter-last3-probable", "n": 1, "m": 1, "fit": [[1]], "bits": 12.0, "want": "PROBABLE"},
+  {"id": "prefix-only-two-rows", "n": 1, "m": 2, "fit": [[1, 1]], "bits": 0.0, "want": "AMBIGUOUS"},
+  {"id": "prefix-only-one-row", "n": 1, "m": 1, "fit": [[1]], "bits": 0.0, "want": "PROBABLE"},
+  {"id": "two-values-one-row", "n": 2, "m": 2, "fit": [[1, 0], [1, 0]], "bits": 30.0, "want": "AMBIGUOUS"},
+  {"id": "fits-nothing", "n": 1, "m": 3, "fit": [[0, 0, 0]], "bits": 30.0, "want": "NONE"},
+  {"id": "seen-before-created", "n": 1, "m": 3, "fit": [[0, 1, 0]], "bits": 30.0, "hardConflict": true, "want": "CONFLICT"},
+  {"id": "mtime-before-created", "n": 1, "m": 3, "fit": [[0, 1, 0]], "bits": 30.0, "softConflict": true, "want": "PROBABLE"},
+  {"id": "aws-id-exact", "n": 1, "m": 2, "fit": [[1, 0]], "bits": 64.0, "exact": true, "want": "EXACT"}
+ ]
+}
