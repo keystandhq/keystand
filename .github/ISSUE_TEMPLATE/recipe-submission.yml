@@ -1,5 +1,5 @@
 name: Share a recipe
-description: A recipe you taught KeyGal, as a lead. The maintainer re-verifies it in their own account; nothing submitted is signed as-is.
+description: A recipe you taught Keyrack, as a lead. The maintainer re-verifies it in their own account; nothing submitted is signed as-is.
 title: "[recipe] "
 labels: ["recipe-submission"]
 body:
@@ -20,7 +20,7 @@ body:
     id: recipe
     attributes:
       label: Recipe (scrubbed JSON)
-      description: From the KeyGal popup's Share button or `keygal recipe submit <site>`.
+      description: From the Keyrack popup's Share button or `keyrack recipe submit <site>`.
       render: json
     validations:
       required: true

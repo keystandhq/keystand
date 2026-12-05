@@ -2,8 +2,8 @@
 
 Until now only `keychain` and `gh-secret` had run against real tools; every other store was tested
 against fake CLIs written from the docs. This round ran each store's real lifecycle against the real
-tool, with a fake key (`kgtest_FAKE_` + random hex), through KeyGal's own code paths (`Flow`, the
-same calls `keygal get --to <store>` and `revoke` make). No real cloud accounts, sign-ins or keys.
+tool, with a fake key (`kgtest_FAKE_` + random hex), through Keyrack's own code paths (`Flow`, the
+same calls `keyrack get --to <store>` and `revoke` make). No real cloud accounts, sign-ins or keys.
 
 ## How to rerun
 
@@ -13,9 +13,9 @@ tools/live_stores.sh vault bw secret-tool # just these
 ```
 
 The script starts throwaway local services on random localhost ports, exports their env, runs
-`tests/live/test_live_stores.py` (gated behind `KEYGAL_LIVE=1`; `tests/live/` has no `__init__.py`,
+`tests/live/test_live_stores.py` (gated behind `KEYRACK_LIVE=1`; `tests/live/` has no `__init__.py`,
 so default CI never collects it) and removes every container, dev server and temp dir on exit.
-HOME points at a 0700 scratch dir for the run, so the real `~/.keygal`, `~/.aws`, Bitwarden config,
+HOME points at a 0700 scratch dir for the run, so the real `~/.keyrack`, `~/.aws`, Bitwarden config,
 GnuPG and Keychain are never touched.
 
 What each run checks (`tests/live/lifecycle.py`), read-capable stores:
@@ -26,7 +26,7 @@ is the recovery store, never the Keychain) → `find` → read back, compared in
 Write-only stores: status → deliver (`Flow._deliver`) → cleanup.
 Throughout: every CLI call's argv and env are audited in-process (an audited wrapper around
 `kgstores.runner.run_cli`), a thread polls `ps -axww` for the value and its hex/base64/url forms,
-the child's stdout/stderr are checked by the parent (which generated the value), and the KeyGal
+the child's stdout/stderr are checked by the parent (which generated the value), and the Keyrack
 home (config, both ledgers, `run/`) is scanned for the value.
 
 ## Results
@@ -64,7 +64,7 @@ samples with the value, nothing in the child's output, nothing in the ledgers or
   `latchkey services register`; anything else exits 1 "Unknown service". Now kind `unsupported` with
   that fix. The store's encryption key lives in the system keychain unless `LATCHKEY_ENCRYPTION_KEY` is
   set, so `LATCHKEY_DIRECTORY`/`LATCHKEY_ENCRYPTION_KEY` are forwarded when set. `auth clear <service>`
-  exists, but a Latchkey credential has no KeyGal marker or id, so revoke still leaves it and now names
+  exists, but a Latchkey credential has no Keyrack marker or id, so revoke still leaves it and now names
   the exact command.
 - **wrangler**: `whoami --json` fails ("Unknown argument: json") and plain `whoami` exits 0 even when
   logged out, so status always said "not logged in". Status now reads the `whoami` text.

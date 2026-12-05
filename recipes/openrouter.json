@@ -81,7 +81,7 @@
   "verified": {
     "level": "lifecycle",
     "at": "2026-12-04",
-    "notes": "Full lifecycle run live 2026-12-04 through KeyGal: minted with 90 days / $50, key read from the create response (screen masks it), check valid; matched by label + last 3 key chars; revoked via Row actions > Delete > Delete; row gone. /settings/keys redirects to /workspaces/default/keys."
+    "notes": "Full lifecycle run live 2026-12-04 through Keyrack: minted with 90 days / $50, key read from the create response (screen masks it), check valid; matched by label + last 3 key chars; revoked via Row actions > Delete > Delete; row gone. /settings/keys redirects to /workspaces/default/keys."
   },
   "docs": [
     "https://openrouter.ai/docs/api-reference/authentication"

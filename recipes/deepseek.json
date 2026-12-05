@@ -47,9 +47,9 @@
   "verified": {
     "level": "canary",
     "at": "2026-12-04",
-    "notes": "Seen live in a logged-in Chrome profile via KeyGal: keys table (Name, Tracking ID, Key 'sk-xxxxx*****xxxx', Created, Last used). 'Create new API key' opens dialog with input placeholder 'Name of the API key', buttons Cancel / 'Create API key'. Closed with Cancel. Cap: 300 keys per account. Post-create reveal, tidy-up and per-row revoke not yet seen."
+    "notes": "Seen live in a logged-in Chrome profile via Keyrack: keys table (Name, Tracking ID, Key 'sk-xxxxx*****xxxx', Created, Last used). 'Create new API key' opens dialog with input placeholder 'Name of the API key', buttons Cancel / 'Create API key'. Closed with Cancel. Cap: 300 keys per account. Post-create reveal, tidy-up and per-row revoke not yet seen."
   },
   "account": {
-    "note": "Only in a modal: avatar name -> Settings -> Account shows a masked email. No page or whoami found yet; KeyGal records the account as unknown."
+    "note": "Only in a modal: avatar name -> Settings -> Account shows a masked email. No page or whoami found yet; Keyrack records the account as unknown."
   }
 }

@@ -54,7 +54,7 @@
   "verified": {
     "level": "lifecycle",
     "at": "2026-12-04",
-    "notes": "Full lifecycle run live 2026-12-04 through KeyGal: minted (dotted {id}.{secret} key read whole, check valid), matched by masked display, revoked via the trash icon (rowButtonSelector) and the 'Remove' confirm in an Ant Design modal; row gone. Coding Plan keys (separate page) not covered; bigmodel.cn not covered."
+    "notes": "Full lifecycle run live 2026-12-04 through Keyrack: minted (dotted {id}.{secret} key read whole, check valid), matched by masked display, revoked via the trash icon (rowButtonSelector) and the 'Remove' confirm in an Ant Design modal; row gone. Coding Plan keys (separate page) not covered; bigmodel.cn not covered."
   },
   "docs": [
     "https://docs.z.ai/guides/overview/quick-start"

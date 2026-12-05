@@ -1,12 +1,12 @@
 name: Broken recipe
-description: A recipe from the official feed stopped working. Prefilled by KeyGal with identifiers only.
+description: A recipe from the official feed stopped working. Prefilled by Keyrack with identifiers only.
 title: "[broken] "
 labels: ["broken-recipe"]
 body:
   - type: markdown
     attributes:
       value: |
-        KeyGal fills these fields with identifiers only. Please don't add page URLs, screenshots,
+        Keyrack fills these fields with identifiers only. Please don't add page URLs, screenshots,
         button text from your account, emails or keys.
   - type: input
     id: site
@@ -41,7 +41,7 @@ body:
   - type: input
     id: engine
     attributes:
-      label: KeyGal engine
+      label: Keyrack engine
   - type: input
     id: extension
     attributes:
