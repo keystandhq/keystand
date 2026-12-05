@@ -278,7 +278,9 @@ async function cmdRecipeList(a: Args, w: World): Promise<number> {
 
 async function cmdList(a: Args, w: World): Promise<number> {
   if (a.flags["--check"]) {
-    err("keyrack-next: list --check isn't ported; run `keyrack-next check` (the Phase 2 helper) or `keyrack list --check`");
+    err(
+      "keyrack-next: list --check isn't ported; run `keyrack-next check` (the Phase 2 helper) or `keyrack list --check`",
+    );
     return 1;
   }
   let entries = await new Ledger(join(w.home, "ledger.json")).load();

@@ -511,7 +511,16 @@ Deno.test("CHECK_HOSTS (baked into the helper) = the hosts of every first-party 
 
 Deno.test("fill rules and sensitive hosts (helper side)", () => {
   for (const ok of ["{label}", "{date+90}", "ci runner", "{label}-{date}"]) assertEquals(fillProblem(ok), null, ok);
-  for (const bad of ["someone" + "@example.com", "https://x.example", "evil.com/x", "{token}", "{date+0}", "abc" + "1".repeat(8)]) {
+  for (
+    const bad of [
+      "someone" + "@example.com",
+      "https://x.example",
+      "evil.com/x",
+      "{token}",
+      "{date+0}",
+      "abc" + "1".repeat(8),
+    ]
+  ) {
     assert(fillProblem(bad), bad);
   }
   for (
