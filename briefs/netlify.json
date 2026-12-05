@@ -1,0 +1,143 @@
+{
+  "format": "keyrack.brief/1",
+  "site": "netlify",
+  "name": "Netlify",
+  "updated": "2026-12-05",
+  "domains": {
+    "value": {
+      "official": [
+        "netlify.com",
+        "app.netlify.com",
+        "api.netlify.com"
+      ],
+      "docs": [
+        "docs.netlify.com",
+        "developers.netlify.com",
+        "open-api.netlify.com"
+      ]
+    },
+    "source": "https://docs.netlify.com/api-and-cli-guides/api-guides/get-started-with-api/",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://app.netlify.com/user/applications#personal-access-tokens",
+      "signupUrl": "https://app.netlify.com/signup"
+    },
+    "source": "https://docs.netlify.com/manage/accounts-and-billing/user-settings/",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Path: User settings > Applications > Personal access tokens. Needs login. OAuth apps are at https://app.netlify.com/applications."
+  },
+  "keyTypes": {
+    "value": {
+      "types": [
+        {
+          "kind": "user",
+          "name": "Personal access token (PAT)",
+          "what": "User-owned token for scripts, CLI and the API; can be granted access to one SAML/SSO team."
+        },
+        {
+          "kind": "other",
+          "name": "OAuth2 access token",
+          "what": "Issued to an OAuth application after a user authorizes it; docs say public integrations must use OAuth2."
+        }
+      ],
+      "preferForAgents": "user"
+    },
+    "source": "https://docs.netlify.com/api-and-cli-guides/api-guides/get-started-with-api/",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs describe no service-account or team-owned token. For an agent: a PAT with the shortest expiry you can live with."
+  },
+  "shownOnce": {
+    "value": true,
+    "source": "https://docs.netlify.com/api-and-cli-guides/api-guides/get-started-with-api/",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs: once you navigate away from the page you cannot access the token value again."
+  },
+  "perms": {
+    "value": {
+      "model": "none",
+      "options": [
+        "Optional: allow access to a SAML-based Netlify team (one team per token)"
+      ]
+    },
+    "source": "https://docs.netlify.com/api-and-cli-guides/api-guides/get-started-with-api/",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "No scopes are documented for PATs; a token acts with the owner's access. A 2023 forum thread says read-only PATs do not exist (forum, not docs)."
+  },
+  "expiry": {
+    "value": {
+      "options": [
+        "Expiration date chosen at creation"
+      ],
+      "default": null,
+      "neverExpires": null
+    },
+    "source": "https://docs.netlify.com/api-and-cli-guides/api-guides/get-started-with-api/",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs say you select an expiration date but give no maximum, default or list of presets. A password reset invalidates all earlier PATs and OAuth tokens."
+  },
+  "envVars": {
+    "value": {
+      "primary": "NETLIFY_AUTH_TOKEN"
+    },
+    "source": "https://docs.netlify.com/api-and-cli-guides/cli-guides/get-started-with-cli/",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "CLI docs: set NETLIFY_AUTH_TOKEN to a PAT for CI; NETLIFY_SITE_ID holds the project ID (not a credential)."
+  },
+  "check": {
+    "value": {
+      "url": "https://api.netlify.com/api/v1/user",
+      "method": "GET",
+      "header": "Authorization",
+      "value": "Bearer {key}",
+      "valid": [
+        200
+      ],
+      "invalid": [
+        401
+      ]
+    },
+    "source": "https://open-api.netlify.com/",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Endpoint getCurrentUser (GET /user), 200 on success. Invalid code seen with a bogus key on 2026-12-05. Docs do not state the invalid code or whether a PAT is accepted there; the API guide says PATs go in the Bearer header."
+  },
+  "revoke": {
+    "value": {
+      "how": "Docs do not describe deleting a PAT in the UI or API. Resetting the account password invalidates all earlier PATs and OAuth tokens; OAuth apps are revoked from the user's authorized applications (Options > Revoke access)."
+    },
+    "source": "https://docs.netlify.com/manage/accounts-and-billing/user-settings/",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Gap in docs: no documented per-token revoke."
+  },
+  "managementApi": {
+    "value": {
+      "exists": true,
+      "docs": "https://developers.netlify.com/guides/generating-personal-access-tokens-with-netlify-oauth/",
+      "needs": "POST /api/v1/oauth/applications/create_token with an OAuth2 access token as Bearer; body has name, expires_in, grant_saml, administrator_id."
+    },
+    "source": "https://developers.netlify.com/guides/generating-personal-access-tokens-with-netlify-oauth/",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Found in a developer guide, not the API reference; needs an OAuth app and a user authorization step, so a one-off apiMint candidate only if an OAuth app exists. No documented list/delete token endpoints in the OpenAPI reference."
+  },
+  "tos": {
+    "value": {
+      "automation": "Not reviewed: Netlify terms were not read for this brief."
+    },
+    "source": "https://docs.netlify.com/manage/accounts-and-billing/user-settings/",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Left minimal on purpose; no ToS URL on an allowed host was read."
+  },
+  "notes": "Token format is not stated in the docs read (seed hints say nfp_ prefix from a forum post; not cited here). Docs do not state the check endpoint cost or rate limit."
+}

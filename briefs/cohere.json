@@ -1,0 +1,92 @@
+{
+  "format": "keyrack.brief/1",
+  "site": "cohere",
+  "name": "Cohere",
+  "updated": "2026-12-05",
+  "domains": {
+    "value": {
+      "official": [
+        "cohere.com",
+        "dashboard.cohere.com",
+        "api.cohere.com"
+      ],
+      "docs": [
+        "docs.cohere.com"
+      ]
+    },
+    "source": "https://docs.cohere.com/docs/rate-limits",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://dashboard.cohere.com/api-keys"
+    },
+    "source": "https://docs.cohere.com/docs/rate-limits",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "keyTypes": {
+    "value": {
+      "types": [
+        {
+          "kind": "user",
+          "name": "Trial key",
+          "what": "Free, rate and usage limited (for example 1,000 API calls per month); not for production use."
+        },
+        {
+          "kind": "user",
+          "name": "Production key",
+          "what": "Paid, much higher limits."
+        },
+        {
+          "kind": "other",
+          "name": "Evaluation key",
+          "what": "Free with production-level limits; granted by Cohere on request."
+        }
+      ],
+      "preferForAgents": "user"
+    },
+    "source": "https://docs.cohere.com/docs/rate-limits",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "For an agent use a production key if billing is acceptable, otherwise trial. No scopes are documented."
+  },
+  "envVars": {
+    "value": {
+      "primary": "COHERE_API_KEY"
+    },
+    "source": "https://docs.cohere.com/docs/haystack-and-cohere",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs suggest COHERE_API_KEY as an environment variable; many quickstarts pass the key inline, and docs do not say the SDK reads it automatically."
+  },
+  "check": {
+    "value": {
+      "url": "https://api.cohere.com/v1/check-api-key",
+      "method": "POST",
+      "header": "Authorization",
+      "value": "Bearer {key}",
+      "valid": [
+        200
+      ],
+      "invalid": [
+        200
+      ]
+    },
+    "source": "https://docs.cohere.com/reference/check-api-key",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs: 200 returns valid (boolean). A bogus key returned 200 with {\"valid\":false} on 2026-12-05, so status code alone cannot distinguish; read the valid field. Docs do not state whether the call is free."
+  },
+  "managementApi": {
+    "value": {
+      "exists": false
+    },
+    "source": "https://docs.cohere.com/docs/rate-limits",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs describe creating keys only in the dashboard; no key management API found."
+  },
+  "notes": "Docs do not state key format, shown-once, expiry, revoke steps or ToS automation terms. Rate limits (trial/production): Chat 20/500 req/min, Embed 2,000 inputs/min, Rerank 10/1,000 req/min."
+}

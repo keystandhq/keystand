@@ -1,0 +1,125 @@
+{
+  "format": "keyrack.brief/1",
+  "site": "vercel",
+  "name": "Vercel",
+  "updated": "2026-12-05",
+  "domains": {
+    "value": {
+      "official": ["vercel.com", "api.vercel.com"],
+      "docs": ["vercel.com"]
+    },
+    "source": "https://vercel.com/docs/accounts/access-tokens",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs live under vercel.com/docs."
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://vercel.com/account/tokens",
+      "loginUrl": "https://vercel.com/login",
+      "signupUrl": "https://vercel.com/signup"
+    },
+    "source": "https://vercel.com/docs/accounts/access-tokens",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Account Tokens page, from your personal account (not a team view). Login and signup URLs are common Vercel paths, not stated on this page. The dashboard needs login. Some teams require 2FA or SAML before you can create tokens scoped to them."
+  },
+  "keyTypes": {
+    "value": {
+      "types": [
+        { "kind": "project", "name": "Project-scoped access token", "what": "Reads and writes only one project; requests for other projects, user-level or team-level resources are denied." },
+        { "kind": "organization", "name": "Team-scoped access token", "what": "Reads and writes all resources of one team across its projects." },
+        { "kind": "user", "name": "Full Account access token", "what": "Acts on the personal account and every team the user belongs to." }
+      ],
+      "preferForAgents": "project"
+    },
+    "source": "https://vercel.com/docs/accounts/access-tokens",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs say to choose the narrowest scope. Project scoping is also available through the REST API (projectId on token create). Selecting All Projects makes a team token."
+  },
+  "keyFormat": {
+    "value": { "prefix": "vcp_", "regex": null, "length": null },
+    "source": "https://vercel.com/docs/accounts/access-tokens",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Personal access tokens begin with vcp_. Body length and alphabet are not documented."
+  },
+  "shownOnce": {
+    "value": true,
+    "source": "https://vercel.com/docs/accounts/access-tokens",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "The value appears only once at creation; it cannot be retrieved later."
+  },
+  "perms": {
+    "value": {
+      "model": "resources",
+      "options": ["Full Account", "One team (all projects)", "One project within a team"]
+    },
+    "source": "https://vercel.com/docs/accounts/access-tokens",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Scope is by resource reach only; no per-permission read/write levels are documented for tokens."
+  },
+  "expiry": {
+    "value": { "options": ["Chosen at creation (presets not listed in docs)", "REST API: expiresAt timestamp"], "default": null, "neverExpires": null },
+    "source": "https://vercel.com/docs/accounts/access-tokens",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "An expiration is selected when creating a token; whether a never-expires option exists is not stated."
+  },
+  "envVars": {
+    "value": { "primary": "VERCEL_TOKEN", "aliases": ["VERCEL_ACCESS_TOKEN"] },
+    "source": "https://vercel.com/docs/cli/global-options",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "VERCEL_TOKEN is read by the Vercel CLI (recommended for CI). VERCEL_ACCESS_TOKEN is the name used in the REST API examples on the access tokens page."
+  },
+  "check": {
+    "value": {
+      "url": "https://api.vercel.com/v2/user",
+      "method": "GET",
+      "header": "Authorization",
+      "value": "Bearer {key}",
+      "valid": [200],
+      "invalid": [403]
+    },
+    "source": "https://vercel.com/docs/rest-api/user/get-the-user",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Get the User. Docs list 403 with invalidToken true for a wrong, expired or deleted token. Invalid code seen with a bogus key on 2026-12-05 was 403, not 401. A project- or team-scoped token may be denied on this user-level endpoint; use GET /v9/projects or /v7/deployments (shown in the docs) for those."
+  },
+  "revoke": {
+    "value": {
+      "where": "https://vercel.com/account/tokens",
+      "how": "Delete the token on the Account Tokens page, or DELETE /v3/user/tokens/{tokenId}, or vercel tokens in the CLI."
+    },
+    "source": "https://vercel.com/docs/rest-api/authentication/delete-an-authentication-token",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "The token stops being valid for future requests."
+  },
+  "managementApi": {
+    "value": {
+      "exists": true,
+      "docs": "https://vercel.com/docs/rest-api/authentication/create-an-auth-token",
+      "needs": "An existing valid token. POST /v3/user/tokens (name, optional expiresAt, optional projectId) returns the new bearerToken once; GET /v6/user/tokens lists and DELETE /v3/user/tokens/{tokenId} revokes. The vercel tokens CLI command does the same."
+    },
+    "source": "https://vercel.com/docs/rest-api/authentication/create-an-auth-token",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Apimint candidate: Create an Auth Token (POST /v3/user/tokens), with projectId scoping. Needs a bootstrap token with enough scope; whether a scoped token can mint further tokens is not stated."
+  },
+  "tos": {
+    "value": {
+      "automation": "Not reviewed: no automation clause was read. Docs explicitly support creating tokens via REST API and CLI.",
+      "url": "https://vercel.com/legal/terms"
+    },
+    "source": "https://vercel.com/docs/accounts/access-tokens",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Terms URL was not opened."
+  },
+  "notes": "Docs also offer vercel deploy --temporary to deploy without an account or token. No spend limit applies to a token. Rate limits for the REST API were not read."
+}

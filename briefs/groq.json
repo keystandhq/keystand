@@ -1,0 +1,93 @@
+{
+  "format": "keyrack.brief/1",
+  "site": "groq",
+  "name": "Groq Cloud",
+  "updated": "2026-12-05",
+  "domains": {
+    "value": {
+      "official": [
+        "groq.com",
+        "console.groq.com",
+        "api.groq.com"
+      ],
+      "docs": [
+        "console.groq.com"
+      ]
+    },
+    "source": "https://console.groq.com/docs/quickstart",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://console.groq.com/keys"
+    },
+    "source": "https://console.groq.com/docs/quickstart",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Quickstart links to the relative path /keys on the console host. Login and signup URLs are not stated in docs."
+  },
+  "keyTypes": {
+    "value": {
+      "types": [
+        {
+          "kind": "user",
+          "name": "API key",
+          "what": "Single key type created in the console; docs describe no other kinds."
+        }
+      ],
+      "preferForAgents": "user"
+    },
+    "source": "https://console.groq.com/docs/quickstart",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs do not describe key types, scopes or per-key limits."
+  },
+  "envVars": {
+    "value": {
+      "primary": "GROQ_API_KEY"
+    },
+    "source": "https://console.groq.com/docs/libraries",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Python and JavaScript examples read GROQ_API_KEY."
+  },
+  "check": {
+    "value": {
+      "url": "https://api.groq.com/openai/v1/models",
+      "method": "GET",
+      "header": "Authorization",
+      "value": "Bearer {key}",
+      "valid": [
+        200
+      ],
+      "invalid": [
+        401
+      ]
+    },
+    "source": "https://console.groq.com/docs/api-reference",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs show the models list with Bearer auth but do not state status codes; invalid code seen with a bogus key on 2026-12-05."
+  },
+  "checkCost": {
+    "value": {
+      "free": null,
+      "rateLimit": "Organization-level limits; 429 with retry-after header"
+    },
+    "source": "https://console.groq.com/docs/rate-limits",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs do not say whether listing models is metered; limits apply per organization, not stated per key."
+  },
+  "managementApi": {
+    "value": {
+      "exists": false
+    },
+    "source": "https://console.groq.com/docs/api-reference",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "No key create, list or revoke endpoints appear in the API reference; not an apiMint candidate from docs."
+  },
+  "notes": "Docs say nothing about key format, shown-once, expiry, permissions, spend limits, revoke steps or ToS automation; those fields are omitted rather than guessed. Community-known format gsk_ is not stated in official docs."
+}

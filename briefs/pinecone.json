@@ -1,0 +1,149 @@
+{
+  "format": "keyrack.brief/1",
+  "site": "pinecone",
+  "name": "Pinecone",
+  "updated": "2026-12-05",
+  "domains": {
+    "value": {
+      "official": [
+        "pinecone.io",
+        "app.pinecone.io",
+        "api.pinecone.io",
+        "login.pinecone.io"
+      ],
+      "docs": [
+        "docs.pinecone.io"
+      ]
+    },
+    "source": "https://docs.pinecone.io/guides/projects/manage-api-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://app.pinecone.io/organizations/-/projects",
+      "signupUrl": "https://app.pinecone.io"
+    },
+    "source": "https://docs.pinecone.io/guides/projects/manage-api-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Select a project, then API keys, then + API key. The console needs login."
+  },
+  "keyTypes": {
+    "value": {
+      "types": [
+        {
+          "kind": "project",
+          "name": "Project API key",
+          "what": "Sent as Api-Key; carries ProjectEditor, ProjectViewer or access roles for one project."
+        },
+        {
+          "kind": "service-account",
+          "name": "Service account (Admin API credential)",
+          "what": "Client ID and secret exchanged for a 24-hour access token; manages projects and API keys. Enterprise plan only."
+        }
+      ],
+      "preferForAgents": "project"
+    },
+    "source": "https://docs.pinecone.io/guides/projects/manage-api-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "For an agent: a project key with the narrowest role (e.g. DataPlaneEditor or DataPlaneViewer). Starter and Builder plans can only choose All permissions."
+  },
+  "shownOnce": {
+    "value": true,
+    "source": "https://docs.pinecone.io/guides/projects/manage-api-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs: you cannot view the API key again after closing the dialog."
+  },
+  "perms": {
+    "value": {
+      "model": "roles",
+      "options": [
+        "ProjectEditor",
+        "ProjectViewer",
+        "ControlPlaneEditor",
+        "ControlPlaneViewer",
+        "DataPlaneEditor",
+        "DataPlaneViewer"
+      ],
+      "keyrack": {
+        "perm read": "ProjectViewer or DataPlaneViewer",
+        "perm all": "ProjectEditor",
+        "scope": "role list on the key"
+      }
+    },
+    "source": "https://docs.pinecone.io/guides/projects/understanding-projects",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Keys cannot hold ProjectOwner, ProjectManager or ProjectMember. Effective permissions are the union of roles. Default on create is ProjectEditor."
+  },
+  "expiry": {
+    "value": {
+      "options": [],
+      "default": null,
+      "neverExpires": null
+    },
+    "source": "https://docs.pinecone.io/guides/projects/manage-api-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs do not say whether keys expire."
+  },
+  "envVars": {
+    "value": {
+      "primary": "PINECONE_API_KEY"
+    },
+    "source": "https://docs.pinecone.io/guides/get-started/quickstart",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "SDKs read PINECONE_API_KEY automatically. Admin API examples use PINECONE_ACCESS_TOKEN and PINECONE_API_KEY_ID in the key-management page."
+  },
+  "check": {
+    "value": {
+      "url": "https://api.pinecone.io/indexes",
+      "method": "GET",
+      "header": "Api-Key",
+      "value": "{key}",
+      "valid": [
+        200
+      ],
+      "invalid": [
+        401
+      ]
+    },
+    "source": "https://docs.pinecone.io/reference/api/2025-10/control-plane/list_indexes",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "List indexes; also needs header X-Pinecone-Api-Version (2025-10 in docs). Docs: 401 for invalid API key. Invalid code seen with a bogus key on 2026-12-05."
+  },
+  "revoke": {
+    "value": {
+      "where": "https://app.pinecone.io/organizations/-/projects",
+      "how": "Project owners: key's ellipsis menu > Delete, then enter the key name. By API: DELETE /admin/api-keys/{id}, or pc api-key delete. Irreversible and immediate."
+    },
+    "source": "https://docs.pinecone.io/guides/projects/manage-api-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "managementApi": {
+    "value": {
+      "exists": true,
+      "docs": "https://docs.pinecone.io/reference/api/2025-10/admin/create_api_key",
+      "needs": "POST /admin/projects/{project_id}/api-keys (name, roles; response value is the key, once) with a Bearer access token from a service account (client_credentials at login.pinecone.io/oauth/token; Enterprise plan)."
+    },
+    "source": "https://docs.pinecone.io/guides/organizations/manage-service-accounts",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "apiMint candidate on Enterprise only: POST /admin/projects/{project_id}/api-keys. Needs a service account and header X-Pinecone-Api-Version."
+  },
+  "tos": {
+    "value": {
+      "automation": "Not reviewed: no Pinecone terms page was read for this brief."
+    },
+    "source": "https://docs.pinecone.io/guides/projects/manage-api-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "notes": "Docs give no cost or rate limit for list indexes. Admin API access tokens expire after 86400 seconds. Key format is not in docs (pcsk_ prefix seen only in seed hints)."
+}

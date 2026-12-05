@@ -1,0 +1,129 @@
+{
+  "format": "keyrack.brief/1",
+  "site": "elevenlabs",
+  "name": "ElevenLabs",
+  "updated": "2026-12-05",
+  "domains": {
+    "value": {
+      "official": ["elevenlabs.io", "api.elevenlabs.io"],
+      "docs": ["elevenlabs.io"]
+    },
+    "source": "https://elevenlabs.io/docs/api-reference/authentication",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs live under elevenlabs.io/docs. Regional API servers (US, EU, India, Singapore) are listed on endpoint pages; their hosts are not recorded here."
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://elevenlabs.io/app/settings/api-keys"
+    },
+    "source": "https://elevenlabs.io/docs/overview/administration/workspaces/api-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "That is the personal API keys settings page. Service account keys are under profile icon > Workspace settings > Service Accounts. The dashboard needs login."
+  },
+  "keyTypes": {
+    "value": {
+      "types": [
+        { "kind": "user", "name": "User API key", "what": "Belongs to one person and inherits their workspace access; suited to personal development and scripts. Creating personal keys needs a Full Seat." },
+        { "kind": "service-account", "name": "Service account API key", "what": "Belongs to a service account so it survives membership changes; recommended for backends, automation and production. Needs a multi-seat plan; workspace admins manage them." }
+      ],
+      "preferForAgents": "service-account"
+    },
+    "source": "https://elevenlabs.io/docs/overview/administration/workspaces/api-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "For an agent: a service account key with only the permissions it needs, a character limit and an IP allowlist. Fall back to a restricted user key on single-seat plans."
+  },
+  "shownOnce": {
+    "value": null,
+    "source": "https://elevenlabs.io/docs/api-reference/service-accounts/api-keys/create",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs do not say whether a key can be viewed again. The create endpoint returns the full key (xi-api-key) with key_id."
+  },
+  "perms": {
+    "value": {
+      "model": "scopes",
+      "options": ["all", "text_to_speech", "speech_to_text", "voices_read", "voices_write", "models_read", "user_read", "convai_read", "convai_write", "workspace_read", "service_account_write", "create_user_api_key", "audit_log_read", "(54 named permissions plus all in total)"],
+      "keyrack": {
+        "perm read": "The *_read permissions (for example models_read, voices_read, user_read)",
+        "scope": "Any named permission from the create endpoint's permissions list"
+      }
+    },
+    "source": "https://elevenlabs.io/docs/api-reference/service-accounts/api-keys/create",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs also say both key types can restrict which API endpoints the key reaches, with an optional per-key credit limit and IP allowlist (1 to 100 public IPs or CIDRs; other IPs get 403)."
+  },
+  "expiry": {
+    "value": {
+      "options": ["User keys: Expire After presets from 15 minutes to 30 days, or Never", "API: expires_at_unix, 15 minutes to 90 days ahead, or omit for never"],
+      "default": "Never (user keys in the dashboard)",
+      "neverExpires": true
+    },
+    "source": "https://elevenlabs.io/docs/overview/administration/workspaces/api-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "The dashboard page says service account keys do not expire, but the create endpoint takes expires_at_unix, so the two pages disagree. A workspace may forbid never-expiring keys. Expired keys return 401."
+  },
+  "spendLimit": {
+    "value": { "perKey": true, "options": ["Monthly character limit per key (character_limit)", "Custom credit quota (dashboard)"] },
+    "source": "https://elevenlabs.io/docs/api-reference/service-accounts/api-keys/create",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "character_limit caps monthly usage in characters; charged requests fail once it is reached. Enterprise workspaces can also set TTS, dubbing and music concurrency limits per key."
+  },
+  "envVars": {
+    "value": { "primary": "ELEVENLABS_API_KEY" },
+    "source": "https://elevenlabs.io/docs/api-reference/authentication",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "The page uses $ELEVENLABS_API_KEY as a placeholder in its curl example and does not call it an SDK variable. The key is sent in the xi-api-key header."
+  },
+  "check": {
+    "value": {
+      "url": "https://api.elevenlabs.io/v1/user",
+      "method": "GET",
+      "header": "xi-api-key",
+      "value": "{key}",
+      "valid": [200],
+      "invalid": [401]
+    },
+    "source": "https://elevenlabs.io/docs/api-reference/user/get",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Invalid code seen with a bogus key on 2026-12-05 (also 401 on /v1/models). The page lists only 200 and 422 and does not state the permission needed; a key restricted without user_read may fail here."
+  },
+  "revoke": {
+    "value": {
+      "where": "https://elevenlabs.io/app/settings/api-keys",
+      "how": "Delete or rotate in the dashboard. Service account keys: DELETE /v1/service-accounts/{service_account_user_id}/api-keys/{api_key_id}. A key holder can self-disable with the Disable API key endpoint using api_key_name=self."
+    },
+    "source": "https://elevenlabs.io/docs/api-reference/service-accounts/api-keys/delete",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs recommend rotating by creating the new key, switching apps over, then deleting the old key."
+  },
+  "managementApi": {
+    "value": {
+      "exists": true,
+      "docs": "https://elevenlabs.io/docs/api-reference/service-accounts/api-keys/create",
+      "needs": "An existing service account (list: GET /v1/service-accounts) and a credential allowed to manage it; docs do not state which. Create returns the key (xi-api-key) once."
+    },
+    "source": "https://elevenlabs.io/docs/api-reference/service-accounts/api-keys/create",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "apiMint candidate: POST /v1/service-accounts/{id}/api-keys with name, permissions, character_limit, allowed_ips, expires_at_unix. No create-service-account endpoint was found in the pages read. The service_account_write permission exists but is not tied to this call in the docs."
+  },
+  "tos": {
+    "value": {
+      "automation": "Terms of Use section 3: no sharing individual account credentials; section 5(b): use other than as authorized is prohibited; section 1(c): use must follow the Prohibited Use Policy. No clause on API keys, bots or dashboard automation found; the Prohibited Use Policy was not read.",
+      "url": "https://elevenlabs.io/terms-of-use"
+    },
+    "source": "https://elevenlabs.io/terms-of-use",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "notes": "Key format is not stated in the docs pages read. Single-use tokens exist for client-side use and are time-limited. Docs show no free check beyond reading the user record."
+}

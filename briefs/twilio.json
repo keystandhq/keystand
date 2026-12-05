@@ -1,0 +1,171 @@
+{
+  "format": "keyrack.brief/1",
+  "site": "twilio",
+  "name": "Twilio",
+  "updated": "2026-12-05",
+  "domains": {
+    "value": {
+      "official": [
+        "twilio.com",
+        "www.twilio.com",
+        "console.twilio.com",
+        "1console.twilio.com",
+        "api.twilio.com"
+      ],
+      "docs": []
+    },
+    "source": "https://www.twilio.com/docs/iam/api-keys/keys-in-console",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs are on www.twilio.com/docs."
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://1console.twilio.com/",
+      "loginUrl": "https://www.twilio.com/login"
+    },
+    "source": "https://www.twilio.com/docs/iam/api-keys/keys-in-console",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Console path: Settings > Account settings > API keys & auth tokens > Create API key. Legacy console URL: https://www.twilio.com/console/project/api-keys. Needs login."
+  },
+  "keyTypes": {
+    "value": {
+      "types": [
+        {
+          "kind": "admin",
+          "name": "Main API key",
+          "what": "Full access to all Twilio API resources; can only be created in the Console."
+        },
+        {
+          "kind": "project",
+          "name": "Standard API key",
+          "what": "All resources except Accounts and Keys; creatable in Console or by REST API."
+        },
+        {
+          "kind": "other",
+          "name": "Restricted API key",
+          "what": "Fine-grained access to chosen resources; REST creation only for v1."
+        },
+        {
+          "kind": "admin",
+          "name": "Account SID + Auth Token",
+          "what": "Primary credential pair; equivalent to a Main key."
+        }
+      ],
+      "preferForAgents": "other"
+    },
+    "source": "https://www.twilio.com/docs/iam/api-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "For an agent: a Restricted key (kind other) scoped to the needed resources, else Standard. Never the Auth Token. Keys for the Accounts or Keys endpoints need a Main key."
+  },
+  "keyFormat": {
+    "value": {
+      "prefix": "SK",
+      "regex": "^SK[0-9a-f]{32}$",
+      "length": 34
+    },
+    "source": "https://www.twilio.com/docs/iam/api-keys/key-resource-v2010",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "The key SID (username) is 34 chars: SK + 32 hex. The secret is a separate value whose format is not in the docs read. Account SIDs start AC (not stated on that page)."
+  },
+  "shownOnce": {
+    "value": true,
+    "source": "https://www.twilio.com/docs/iam/api-keys/key-resource-v2010",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs: the secret is returned once on creation and cannot be retrieved again."
+  },
+  "perms": {
+    "value": {
+      "model": "policies",
+      "options": [
+        "Main (full)",
+        "Standard (no Accounts/Keys)",
+        "Restricted (per-resource permissions)"
+      ],
+      "keyrack": {
+        "perm": "Standard or Restricted key type",
+        "scope": "Restricted key permissions list"
+      }
+    },
+    "source": "https://www.twilio.com/docs/iam/api-keys/keys-in-console",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Standard and Main keys can only be renamed; Restricted keys can update name and permissions. Permission names are not enumerated in the page read."
+  },
+  "expiry": {
+    "value": {
+      "options": [],
+      "default": null,
+      "neverExpires": null
+    },
+    "source": "https://www.twilio.com/docs/iam/api-keys/keys-in-console",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Key expiry is not mentioned in the docs read."
+  },
+  "envVars": {
+    "value": {
+      "primary": "TWILIO_API_KEY",
+      "aliases": [
+        "TWILIO_API_SECRET",
+        "TWILIO_ACCOUNT_SID",
+        "TWILIO_AUTH_TOKEN"
+      ]
+    },
+    "source": "https://www.twilio.com/docs/usage/requests-to-twilio",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Basic auth: key SID is username, secret is password; docs examples use TWILIO_API_KEY and TWILIO_API_SECRET. TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN are the Account SID/Auth Token pair and the SDK default names. A key needs both its SID and secret."
+  },
+  "check": {
+    "value": {
+      "url": "https://api.twilio.com/2010-04-01/Accounts/{AccountSid}.json",
+      "method": "GET",
+      "header": "Authorization",
+      "value": "Basic base64({key_sid}:{secret})",
+      "valid": [
+        200
+      ],
+      "invalid": [
+        401
+      ]
+    },
+    "source": "https://www.twilio.com/docs/iam/api/account",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Fetch Account, shown in docs with an API key and secret. Invalid code seen with a bogus key on 2026-12-05. Docs do not list status codes. Needs the account SID in the path."
+  },
+  "revoke": {
+    "value": {
+      "where": "https://1console.twilio.com/",
+      "how": "Open the key in the Console and choose Delete this key. By API: DELETE /2010-04-01/Accounts/{AccountSid}/Keys/{Sid}.json (204), only with Account SID + Auth Token or a Main key."
+    },
+    "source": "https://www.twilio.com/docs/iam/api-keys/key-resource-v2010",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "managementApi": {
+    "value": {
+      "exists": true,
+      "docs": "https://www.twilio.com/docs/iam/api-keys/key-resource-v2010",
+      "needs": "POST /2010-04-01/Accounts/{AccountSid}/Keys.json (Standard key; secret returned once) with Account SID + Auth Token, a Main key, or a Restricted key with the /twilio/iam/api-keys/create permission."
+    },
+    "source": "https://www.twilio.com/docs/iam/api-keys/key-resource-v2010",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "apiMint candidate: create Standard key via Keys.json. Restricted key creation by REST is v1 only (/v1/Keys). Auth Token is the dangerous credential to hold."
+  },
+  "tos": {
+    "value": {
+      "automation": "Not reviewed: no Twilio terms page was read for this brief."
+    },
+    "source": "https://www.twilio.com/docs/iam/api-keys/keys-in-console",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "notes": "Console URL 1console.twilio.com is the new console per the docs. Docs do not state a cost or rate limit for the account fetch."
+}

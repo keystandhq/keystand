@@ -1,0 +1,116 @@
+{
+  "format": "keyrack.brief/1",
+  "site": "tavily",
+  "name": "Tavily",
+  "updated": "2026-12-05",
+  "domains": {
+    "value": {
+      "official": [
+        "tavily.com",
+        "app.tavily.com",
+        "api.tavily.com"
+      ],
+      "docs": [
+        "docs.tavily.com"
+      ]
+    },
+    "source": "https://docs.tavily.com/documentation/quickstart",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://app.tavily.com"
+    },
+    "source": "https://docs.tavily.com/documentation/quickstart",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs link app.tavily.com to get a free key (1,000 free credits per month, no card). A deeper keys path is not stated."
+  },
+  "keyTypes": {
+    "value": {
+      "types": [
+        {
+          "kind": "project",
+          "name": "API key",
+          "what": "Key with optional per-key limit and project usage via X-Project-ID header."
+        }
+      ],
+      "preferForAgents": "project"
+    },
+    "source": "https://docs.tavily.com/documentation/api-reference/endpoint/usage",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs describe one key kind; usage response has key.limit (null if unlimited), implying per-key limits exist but how to set them is not covered."
+  },
+  "keyFormat": {
+    "value": {
+      "prefix": "tvly-",
+      "regex": "^tvly-[A-Za-z0-9_-]+$"
+    },
+    "source": "https://docs.tavily.com/documentation/quickstart",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Prefix from docs placeholders (tvly-YOUR_API_KEY); length and alphabet not documented."
+  },
+  "spendLimit": {
+    "value": {
+      "perKey": null,
+      "options": [
+        "Key limit field returned by usage endpoint (null if unlimited)",
+        "Pay-as-you-go limit on account"
+      ]
+    },
+    "source": "https://docs.tavily.com/documentation/api-reference/endpoint/usage",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs show limits in the usage response only; setting them is not documented in pages read."
+  },
+  "envVars": {
+    "value": {
+      "primary": "TAVILY_API_KEY"
+    },
+    "source": "https://docs.tavily.com/documentation/tavily-cli",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "CLI docs export TAVILY_API_KEY; Python SDK quickstart passes the key inline."
+  },
+  "check": {
+    "value": {
+      "url": "https://api.tavily.com/usage",
+      "method": "GET",
+      "header": "Authorization",
+      "value": "Bearer {key}",
+      "valid": [
+        200
+      ],
+      "invalid": [
+        401
+      ]
+    },
+    "source": "https://docs.tavily.com/documentation/api-reference/endpoint/usage",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs: 401 means key wrong or missing; 429 rate limited. Invalid code seen with a bogus key on 2026-12-05."
+  },
+  "checkCost": {
+    "value": {
+      "free": null,
+      "rateLimit": "429 with optional Retry-After; no numeric limit documented"
+    },
+    "source": "https://docs.tavily.com/documentation/api-reference/endpoint/usage",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs do not state a credit cost for the usage endpoint; basic search costs 1 credit, advanced 2."
+  },
+  "managementApi": {
+    "value": {
+      "exists": false
+    },
+    "source": "https://docs.tavily.com/documentation/api-reference/endpoint/usage",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "No key management endpoints found in the pages read; not an apiMint candidate from docs."
+  },
+  "notes": "Shown-once, expiry, revoke steps and ToS automation terms are not covered by pages read. The Tavily CLI (tvly login) offers browser login as an alternative to a pasted key."
+}

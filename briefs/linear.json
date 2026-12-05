@@ -1,0 +1,108 @@
+{
+  "format": "keyrack.brief/1",
+  "site": "linear",
+  "name": "Linear",
+  "updated": "2026-12-05",
+  "domains": {
+    "value": {
+      "official": [
+        "linear.app",
+        "api.linear.app"
+      ],
+      "docs": []
+    },
+    "source": "https://linear.app/developers/graphql",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://linear.app/settings/account/security",
+      "signupUrl": "https://linear.app/signup"
+    },
+    "source": "https://linear.app/developers/graphql",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs: create and manage personal API keys in Security & access settings. Needs login."
+  },
+  "keyTypes": {
+    "value": {
+      "types": [
+        {
+          "kind": "user",
+          "name": "Personal API key",
+          "what": "Acts as you; sent raw in the Authorization header."
+        },
+        {
+          "kind": "other",
+          "name": "OAuth2 access token",
+          "what": "For apps used by other people; sent as Authorization: Bearer."
+        }
+      ],
+      "preferForAgents": "user"
+    },
+    "source": "https://linear.app/developers/graphql",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs recommend OAuth2 for apps built for other users; a personal key is the simple option for your own scripts."
+  },
+  "keyFormat": {
+    "value": {
+      "prefix": "lin_api_",
+      "regex": null,
+      "length": null
+    },
+    "source": "https://linear.app/developers/graphql",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "The docs page does not state the format; the lin_api_ prefix comes from outside official docs (key-masks research) and is unconfirmed here."
+  },
+  "envVars": {
+    "value": {
+      "primary": "LINEAR_API_KEY"
+    },
+    "source": "https://linear.app/developers/graphql",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Not named on the page read; LINEAR_API_KEY is the common convention and is unconfirmed in official docs."
+  },
+  "check": {
+    "value": {
+      "url": "https://api.linear.app/graphql",
+      "method": "POST",
+      "header": "Authorization",
+      "value": "{key}",
+      "valid": [
+        200
+      ],
+      "invalid": [
+        401
+      ]
+    },
+    "source": "https://linear.app/developers/graphql",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Send a GraphQL body such as a viewer id query with Content-Type application/json. No Bearer prefix for personal keys. Docs do not state the invalid code; 401 seen with a bogus key on 2026-12-05."
+  },
+  "managementApi": {
+    "value": {
+      "exists": false,
+      "needs": "Docs mention no API to create or revoke personal keys; settings UI only."
+    },
+    "source": "https://linear.app/developers/graphql",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Absence in the page read, not an explicit statement."
+  },
+  "checkCost": {
+    "value": {
+      "free": null,
+      "rateLimit": "2,500 requests/hour per user (all keys share it); 3,000,000 complexity points/hour"
+    },
+    "source": "https://linear.app/developers/rate-limiting",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Business gets 2x, Enterprise 5x. Rate-limited calls return 429 RATELIMITED."
+  },
+  "notes": "Not found in docs: key scopes, expiry, shown-once behaviour, revoke steps, ToS automation clause."
+}

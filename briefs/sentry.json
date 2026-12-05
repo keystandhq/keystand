@@ -1,0 +1,165 @@
+{
+  "format": "keyrack.brief/1",
+  "site": "sentry",
+  "name": "Sentry",
+  "updated": "2026-12-05",
+  "domains": {
+    "value": {
+      "official": [
+        "sentry.io"
+      ],
+      "docs": [
+        "docs.sentry.io",
+        "cli.sentry.dev"
+      ]
+    },
+    "source": "https://docs.sentry.io/api/auth/",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Self-hosted Sentry and regional hosts (e.g. us./de.sentry.io) are not covered here."
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://sentry.io/settings/account/api/auth-tokens/",
+      "loginUrl": "https://sentry.io/auth/login/"
+    },
+    "source": "https://docs.sentry.io/account/auth-tokens/",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Personal tokens: Account Settings > Developer Settings > Personal Tokens. Organization tokens: https://sentry.io/orgredirect/organizations/:orgslug/settings/auth-tokens/. Internal integration: Organization Settings > Custom Integrations. loginUrl is not in docs."
+  },
+  "keyTypes": {
+    "value": {
+      "types": [
+        {
+          "kind": "user",
+          "name": "Personal (user) token",
+          "what": "Tied to a user, scopes chosen at creation and not editable; cannot exceed creator's permissions."
+        },
+        {
+          "kind": "organization",
+          "name": "Organization auth token",
+          "what": "Not tied to a user; fixed CI-oriented scopes; created by owners/managers."
+        },
+        {
+          "kind": "service-account",
+          "name": "Internal integration token",
+          "what": "Created via an internal integration with chosen scopes; needs org Manager or Admin."
+        }
+      ],
+      "preferForAgents": "service-account"
+    },
+    "source": "https://docs.sentry.io/api/guides/create-auth-token/",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs recommend organization tokens (not linked to a user). Internal integration tokens carry configurable scopes, so they suit least-privilege agents."
+  },
+  "keyFormat": {
+    "value": {
+      "prefix": "sntryu_",
+      "prefixes": [
+        "sntryu_",
+        "sntrys_"
+      ],
+      "regex": "^sntryu_[a-f0-9]{64}$",
+      "length": 71
+    },
+    "source": "https://docs.sentry.io/security-legal-pii/security/token-formats/",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Personal: sntryu_ + 64 hex (71 chars). Organization: sntrys_ + base64 payload + _ + 43 chars, about 180-250 chars. Internal integration tokens have no prefix (64 hex)."
+  },
+  "shownOnce": {
+    "value": true,
+    "source": "https://docs.sentry.io/account/auth-tokens/",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Organization tokens are visible only once. Personal tokens: docs say they can currently be viewed after creation (legacy, may change)."
+  },
+  "perms": {
+    "value": {
+      "model": "scopes",
+      "options": [
+        "Personal and internal integration tokens: pick scopes (e.g. org:read, project:write)",
+        "Organization tokens: fixed scopes"
+      ],
+      "keyrack": {
+        "scope": "Sentry scope names such as org:read"
+      }
+    },
+    "source": "https://docs.sentry.io/account/auth-tokens/",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Personal token permissions cannot be edited later."
+  },
+  "expiry": {
+    "value": {
+      "options": [],
+      "default": null,
+      "neverExpires": null
+    },
+    "source": "https://docs.sentry.io/account/auth-tokens/",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs do not state expiry for personal, organization or integration tokens. OAuth access tokens expire after 30 days."
+  },
+  "envVars": {
+    "value": {
+      "primary": "SENTRY_AUTH_TOKEN",
+      "aliases": [
+        "SENTRY_TOKEN"
+      ]
+    },
+    "source": "https://cli.sentry.dev/configuration/",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "SENTRY_TOKEN is a legacy alias; SENTRY_AUTH_TOKEN wins if both are set."
+  },
+  "check": {
+    "value": {
+      "url": "https://sentry.io/api/0/organizations/",
+      "method": "GET",
+      "header": "Authorization",
+      "value": "Bearer {key}",
+      "valid": [
+        200
+      ],
+      "invalid": [
+        401
+      ]
+    },
+    "source": "https://docs.sentry.io/api/auth/",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "No dedicated verify endpoint; docs suggest GET /api/0/organizations/ (needs org:read, org:write or org:admin). Docs: 401 means expired or revoked, 403 missing permission. Invalid code seen with a bogus key on 2026-12-05. An org token may return 403 here if it lacks the scope."
+  },
+  "revoke": {
+    "value": {
+      "where": "https://sentry.io/settings/account/api/auth-tokens/",
+      "how": "Any user can revoke their own personal tokens at any time; only org owners and managers can revoke organization tokens."
+    },
+    "source": "https://docs.sentry.io/account/auth-tokens/",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "managementApi": {
+    "value": {
+      "exists": true,
+      "docs": "https://docs.sentry.io/api/auth/",
+      "needs": "Docs read describe token creation in the UI and via 'sentry token create' (CLI, org tokens) but not a documented REST endpoint to mint tokens."
+    },
+    "source": "https://cli.sentry.dev/configuration/",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Not confirmed as an apiMint candidate: the CLI mentions 'sentry token create'; no REST create-token endpoint is cited. Set exists true only for the CLI path; verify before relying on it."
+  },
+  "tos": {
+    "value": {
+      "automation": "Not reviewed: no Sentry terms page was read for this brief."
+    },
+    "source": "https://docs.sentry.io/api/auth/",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "notes": "Docs read give no cost or rate limit for listing organizations."
+}

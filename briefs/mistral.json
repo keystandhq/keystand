@@ -1,0 +1,136 @@
+{
+  "format": "keyrack.brief/1",
+  "site": "mistral",
+  "name": "Mistral AI (La Plateforme / Studio)",
+  "updated": "2026-12-05",
+  "domains": {
+    "value": {
+      "official": [
+        "mistral.ai",
+        "console.mistral.ai",
+        "api.mistral.ai"
+      ],
+      "docs": [
+        "docs.mistral.ai"
+      ]
+    },
+    "source": "https://docs.mistral.ai/getting-started/quickstarts/studio/activate-and-generate-api-key",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://console.mistral.ai/api-keys"
+    },
+    "source": "https://docs.mistral.ai/getting-started/quickstarts/studio/activate-and-generate-api-key",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Needs an account on a plan with API access."
+  },
+  "keyTypes": {
+    "value": {
+      "types": [
+        {
+          "kind": "workspace",
+          "name": "Workspace API key",
+          "what": "Key scoped to the workspace it was created in; has a connector access scope and an expiry set at creation."
+        },
+        {
+          "kind": "service-account",
+          "name": "Service account API key",
+          "what": "Key for a service account, with optional expiration."
+        },
+        {
+          "kind": "admin",
+          "name": "Admin API key",
+          "what": "Enterprise only, not self-serve; manages an organization via /v1/admin with x-api-key header."
+        }
+      ],
+      "preferForAgents": "workspace"
+    },
+    "source": "https://docs.mistral.ai/admin/identity-access/api-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Workspace and org admins can set a maximum expiry policy. Admin keys need Enterprise."
+  },
+  "shownOnce": {
+    "value": true,
+    "source": "https://docs.mistral.ai/getting-started/quickstarts/studio/activate-and-generate-api-key",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Quickstart: the full key appears only once."
+  },
+  "perms": {
+    "value": {
+      "model": "scopes",
+      "options": [
+        "Shared connectors only",
+        "Private and shared connectors"
+      ]
+    },
+    "source": "https://docs.mistral.ai/getting-started/quickstarts/studio/activate-and-generate-api-key",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Only the connector access scope is documented; key is scoped to its workspace. Workspace, scope and expiry cannot be changed after creation."
+  },
+  "expiry": {
+    "value": {
+      "options": [
+        "Expiration date chosen at creation"
+      ],
+      "default": null,
+      "neverExpires": null
+    },
+    "source": "https://docs.mistral.ai/admin/identity-access/api-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs recommend setting an expiry on every key; non-expiring keys exist and keep working until revoked. Org and workspace admins can set a maximum."
+  },
+  "envVars": {
+    "value": {
+      "primary": "MISTRAL_API_KEY"
+    },
+    "source": "https://docs.mistral.ai/getting-started/quickstarts/studio/activate-and-generate-api-key",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "check": {
+    "value": {
+      "url": "https://api.mistral.ai/v1/models",
+      "method": "GET",
+      "header": "Authorization",
+      "value": "Bearer {key}",
+      "valid": [
+        200
+      ],
+      "invalid": [
+        401
+      ]
+    },
+    "source": "https://docs.mistral.ai/getting-started/quickstarts/studio/activate-and-generate-api-key",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Quickstart tests with /v1/chat/completions (billed) and documents 401 {\"detail\":\"Invalid API Key\"}. The free /v1/models endpoint is not in the pages read; invalid code seen with a bogus key on 2026-12-05."
+  },
+  "revoke": {
+    "value": {
+      "where": "https://console.mistral.ai/api-keys",
+      "how": "Admins can rotate or delete a key from the key list; deleting stops it working."
+    },
+    "source": "https://docs.mistral.ai/admin/identity-access/api-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "managementApi": {
+    "value": {
+      "exists": false,
+      "docs": "https://docs.mistral.ai/admin/admin-api/authentication",
+      "needs": "Admin API is Enterprise-only with an admin key (x-api-key); documented endpoints cover users, workspaces, groups and usage, none to create or delete API keys."
+    },
+    "source": "https://docs.mistral.ai/admin/admin-api/authentication",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Not an apiMint candidate from docs."
+  },
+  "notes": "Key prefix/length are not stated in official docs. Spend limits are mentioned for workspaces but not documented per key."
+}

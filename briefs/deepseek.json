@@ -1,0 +1,72 @@
+{
+  "format": "keyrack.brief/1",
+  "site": "deepseek",
+  "name": "DeepSeek Open Platform",
+  "updated": "2026-12-05",
+  "domains": {
+    "value": {
+      "official": ["deepseek.com", "platform.deepseek.com", "api.deepseek.com"],
+      "docs": ["api-docs.deepseek.com"]
+    },
+    "source": "https://api-docs.deepseek.com/",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://platform.deepseek.com/api_keys"
+    },
+    "source": "https://api-docs.deepseek.com/",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "The docs say to apply for a key at this page. No login or signup URL is given in the docs; the dashboard needs login."
+  },
+  "keyTypes": {
+    "value": {
+      "types": [
+        { "kind": "user", "name": "API key", "what": "Single kind of key made on the platform API keys page; the docs describe no other types, projects or service accounts." }
+      ],
+      "preferForAgents": "user"
+    },
+    "source": "https://api-docs.deepseek.com/",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs name no key types; this entry records the one key kind the docs imply. Docs do not mention scoping, so an agent key has full account access."
+  },
+  "envVars": {
+    "value": { "primary": "DEEPSEEK_API_KEY" },
+    "source": "https://api-docs.deepseek.com/",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "The quick start tells readers to set DEEPSEEK_API_KEY before running the examples. Requests send Authorization: Bearer ${DEEPSEEK_API_KEY}."
+  },
+  "check": {
+    "value": {
+      "url": "https://api.deepseek.com/user/balance",
+      "method": "GET",
+      "header": "Authorization",
+      "value": "Bearer {key}",
+      "valid": [200],
+      "invalid": [401]
+    },
+    "source": "https://api-docs.deepseek.com/api/get-user-balance",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Invalid code seen with a bogus key on 2026-12-05. The balance page documents only 200 and no auth; the error-codes page says 401 means a wrong API key (https://api-docs.deepseek.com/quick_start/error_codes)."
+  },
+  "checkCost": {
+    "value": { "free": null, "rateLimit": null },
+    "source": "https://api-docs.deepseek.com/api/get-user-balance",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs state no price or rate limit for the balance call. The error-codes page says 429 means too many requests or a concurrency/QPS limit."
+  },
+  "managementApi": {
+    "value": { "exists": false },
+    "source": "https://api-docs.deepseek.com/",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "The API docs list chat, models and balance endpoints; no key create, list or revoke API is documented. Not an apiMint candidate."
+  },
+  "notes": "Docs say nothing on key format or prefix, shown-once behavior, expiry, per-key spend limits, permissions or how to revoke a key. Key-masks research (sk- plus 32 hex, head/tail mask on the keys page) is not backed by an official page, so it is left out. The docs list both an OpenAI-format and an Anthropic-format base URL."
+}

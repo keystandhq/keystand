@@ -1,0 +1,163 @@
+{
+  "format": "keyrack.brief/1",
+  "site": "mailgun",
+  "name": "Mailgun",
+  "updated": "2026-12-05",
+  "domains": {
+    "value": {
+      "official": [
+        "mailgun.com",
+        "app.mailgun.com",
+        "api.mailgun.net"
+      ],
+      "docs": [
+        "documentation.mailgun.com"
+      ]
+    },
+    "source": "https://documentation.mailgun.com/docs/mailgun/api-reference/mg-auth",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "EU region API host api.eu.mailgun.net is used by EU domains; not stated in the pages read."
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://app.mailgun.com/settings/api-security"
+    },
+    "source": "https://documentation.mailgun.com/docs/mailgun/api-reference/mg-auth",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs give a path, not a URL: Account Settings > API Keys (eye icon next to Private API key). Dashboard is at https://app.mailgun.com/app/dashboard (per get-started docs). The keysPage URL is not in docs: unverified."
+  },
+  "keyTypes": {
+    "value": {
+      "types": [
+        {
+          "kind": "admin",
+          "name": "Primary account API key",
+          "what": "Generated at sign-up; all CRUD operations on any sending domain."
+        },
+        {
+          "kind": "project",
+          "name": "Domain sending key",
+          "what": "Limited to POST /messages and /messages.mime on one domain; created under Domain Settings > Sending API keys."
+        },
+        {
+          "kind": "user",
+          "name": "Keys API key (role admin/basic/sending/developer)",
+          "what": "Created by POST /v1/keys; kind domain, user or web; web keys last at most 1 day."
+        }
+      ],
+      "preferForAgents": "project"
+    },
+    "source": "https://documentation.mailgun.com/docs/mailgun/api-reference/mg-auth",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "For an agent: a domain sending key, which can only send mail for one domain."
+  },
+  "keyFormat": {
+    "value": {
+      "prefix": null,
+      "regex": null,
+      "length": null
+    },
+    "source": "https://documentation.mailgun.com/docs/mailgun/api-reference/mg-auth",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Key format is not documented on the pages read."
+  },
+  "shownOnce": {
+    "value": true,
+    "source": "https://documentation.mailgun.com/docs/mailgun/api-reference/send/mailgun/keys/post-v1-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Keys created by the API return key.secret in plain text only once. The primary key can be re-viewed in the dashboard (eye icon)."
+  },
+  "perms": {
+    "value": {
+      "model": "roles",
+      "options": [
+        "admin",
+        "basic (in place of analyst)",
+        "sending (with domain keys)",
+        "developer"
+      ],
+      "keyrack": {
+        "perm": "role on Keys API; domain sending key = send-only"
+      }
+    },
+    "source": "https://documentation.mailgun.com/docs/mailgun/api-reference/send/mailgun/keys/post-v1-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Keys API roles; domain sending keys are fixed to sending only."
+  },
+  "expiry": {
+    "value": {
+      "options": [
+        "expiration in seconds on create (Keys API)",
+        "web keys max/default 1 day"
+      ],
+      "default": null,
+      "neverExpires": null
+    },
+    "source": "https://documentation.mailgun.com/docs/mailgun/api-reference/send/mailgun/keys/post-v1-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "expiration is optional and must be > 0; expires_at appears in the key list. Dashboard keys: no expiry stated."
+  },
+  "envVars": {
+    "value": {
+      "primary": "MAILGUN_API_KEY"
+    },
+    "source": "https://documentation.mailgun.com/docs/mailgun/sdk/nodejs_sdk",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Official Node SDK docs read process.env.MAILGUN_API_KEY; username is the literal 'api'. A convention in SDK examples, not an SDK-enforced name."
+  },
+  "check": {
+    "value": {
+      "url": "https://api.mailgun.net/v4/domains",
+      "method": "GET",
+      "header": "Authorization",
+      "value": "Basic base64(api:{key})",
+      "valid": [
+        200
+      ],
+      "invalid": [
+        401
+      ]
+    },
+    "source": "https://documentation.mailgun.com/docs/mailgun/api-reference/send/mailgun/domains/get-v4-domains",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Docs list 200 and 401; HTTP Basic with user api. The curl probe used /v3/domains (older path) and /v1/keys, both returning 401 with a bogus key on 2026-12-05; /v4/domains itself was not probed. EU domains use api.eu.mailgun.net."
+  },
+  "revoke": {
+    "value": {
+      "where": "https://app.mailgun.com/app/dashboard",
+      "how": "For Keys API keys: DELETE /v1/keys/{key_id} (200 on success, 404 if not found). Dashboard deletion is not described in the pages read."
+    },
+    "source": "https://documentation.mailgun.com/docs/mailgun/api-reference/send/mailgun/keys/delete-v1-keys--key-id-",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "managementApi": {
+    "value": {
+      "exists": true,
+      "docs": "https://documentation.mailgun.com/docs/mailgun/api-reference/send/mailgun/keys/post-v1-keys",
+      "needs": "POST /v1/keys (multipart: role, kind, domain_name, expiration, description) with HTTP Basic and an admin-level key; secret returned once."
+    },
+    "source": "https://documentation.mailgun.com/docs/mailgun/api-reference/send/mailgun/keys/post-v1-keys",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "apiMint candidate: POST /v1/keys; also GET /v1/keys lists keys and DELETE /v1/keys/{id} deletes. Docs read do not name the role required to call it."
+  },
+  "tos": {
+    "value": {
+      "automation": "Not reviewed: no Mailgun terms page was read for this brief."
+    },
+    "source": "https://documentation.mailgun.com/docs/mailgun/api-reference/mg-auth",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "notes": "Docs read give no cost or rate limit for domain listing. Docs also have POST /v1/keys/public to regenerate the public key."
+}
