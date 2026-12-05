@@ -4,6 +4,7 @@
 //   fill with {placeholders}    -> customStep keyrack.fill;  a literal fill -> change
 //   select                      -> customStep keyrack.select
 //   goto                        -> navigate
+//   gmailCode                   -> customStep keyrack.gmailCode (emailed verification code or link)
 //   readKey                     -> customStep keyrack.readKey
 // v2ToV1 inverts it whenever a v2 recipe only uses these shapes (null otherwise: it needs the v2 engine).
 // Pure: bundled into the extension too.
@@ -65,6 +66,11 @@ export function stepV1ToV2(st: Obj): Obj {
     case "goto": {
       const note = extras(st, ["note"]);
       return { type: "navigate", url: st.url, ...(note ? { keyrack: note } : {}) };
+    }
+    case "gmailCode": {
+      const p: Obj = {};
+      Object.assign(p, extras(st, ["from", "since", "u", "want", "timeout", "hosts", "note"]));
+      return { type: "customStep", name: "keyrack.gmailCode", parameters: p };
     }
     case "readKey": {
       const p: Obj = {};
@@ -141,6 +147,8 @@ export function stepV2ToV1(st: Obj): Obj | null {
       const sel = onlyCss(selectors);
       return sel ? { action: "select", selector: sel, ...rest } : null;
     }
+    case "keyrack.gmailCode":
+      return { action: "gmailCode", ...p };
     case "keyrack.readKey": {
       const { selectors, ...rest } = p;
       const out: Obj = { action: "readKey", ...rest };

@@ -1,6 +1,7 @@
 // What an agent may type (docs/keyrack-v2-plan.md Phase 2, drive-surface hardening 3): the recipe-lint fill rules,
 // checked in the helper and again in the extension (bundled into extension/replay.js). Allowed: {label}, {date},
-// {date+N} (1..3650) and short literals with no @, no URL or domain, no key-like text and no long digit runs.
+// {date+N} (1..3650), {code} (a gmailCode step's emailed verification code, only present inside that run) and
+// short literals with no @, no URL or domain, no key-like text and no long digit runs.
 // A prompt-injected agent can't type an attacker's email or URL into an invite or webhook form. Pure.
 import { KEY_RE } from "./patterns.ts";
 
@@ -15,10 +16,10 @@ export function fillProblem(raw: unknown): string | null {
   if ([...raw].length > 200) return "value too long";
   for (const m of raw.matchAll(PLACEHOLDER)) {
     const p = m[1];
-    if (p === "label" || p === "date") continue;
+    if (p === "label" || p === "date" || p === "code") continue;
     const d = p.match(/^date\+(\d{1,4})$/);
     if (d && Number(d[1]) >= 1 && Number(d[1]) <= 3650) continue;
-    return `unsupported placeholder {${p}} (use {label}, {date} or {date+N})`;
+    return `unsupported placeholder {${p}} (use {label}, {code}, {date} or {date+N})`;
   }
   const lit = raw.replace(PLACEHOLDER, "");
   if ([...lit].length > MAX_FILL) return `literal text over ${MAX_FILL} characters`;

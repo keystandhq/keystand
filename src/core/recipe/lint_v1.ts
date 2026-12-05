@@ -79,6 +79,7 @@ export const TOP_KEYS = new Set([
   "expiry",
   "perms",
   "apiMint",
+  "emailVerify",
 ]);
 export const STEP_KEYS: Record<string, Set<string>> = {
   click: new Set(["action", "text", "textRe", "selector", "pick", "expect", "mints", "note"]),
@@ -86,11 +87,13 @@ export const STEP_KEYS: Record<string, Set<string>> = {
   select: new Set(["action", "selector", "option", "pick", "note"]),
   goto: new Set(["action", "url", "note"]),
   readKey: new Set(["action", "prefix", "selector", "from", "urlPrefix", "reveal", "note"]),
+  gmailCode: new Set(["action", "from", "since", "u", "want", "timeout", "hosts", "note"]),
 };
 export const REVEAL_KEYS = new Set(["text", "selector", "scope"]);
 export const CONFIRM_TYPE_RE = /^(?:\{label\}|\{siteLabel\}|[A-Za-z]{1,20})$/;
 export const EXPIRY_KEYS = new Set(["days", "note"]);
 export const CHECK_KEYS = new Set(["url", "header", "value", "method", "body", "note"]);
+export const EMAIL_VERIFY_KEYS = new Set(["method", "from", "note"]);
 export const REVOKE_KEYS = new Set([
   "rowButton",
   "rowButtonSelector",
@@ -368,13 +371,37 @@ export function fillValueRules(c: Ctx, p: string, v: unknown): void {
     c.E.push(`${p}.value: use {label}, {date}, {date+N} or a short literal (no @, URLs or key-like text)`);
   } else {
     for (const m of findAll(PLACEHOLDER_RE_G, v)) {
-      if (m[0] !== "{label}" && m[0] !== "{date}") c.W.push(`${p}.value: unsupported placeholder ${m[0]}`);
+      // {code}: filled at run time by a keyrack.gmailCode step earlier in the recipe (never typed by an agent)
+      if (m[0] !== "{label}" && m[0] !== "{date}" && m[0] !== "{code}") {
+        c.W.push(`${p}.value: unsupported placeholder ${m[0]}`);
+      }
     }
     for (const m of findAll(DATE_PLUS_RE_G, v)) {
       const n = Number(m[1]);
       if (!(n >= 1 && n <= 3650)) c.E.push(`${p}.value: {date+N} needs 1 <= N <= 3650`);
     }
   }
+}
+
+// keyrack.gmailCode: the profile's own inbox is read for an emailed verification code or confirmation
+// link (the step opens a Gmail search; the drive surface itself stays out of mail).
+export function gmailCodeRules(c: Ctx, p: string, st: Obj): void {
+  if ("from" in st && st.from !== null && (!isStr(st.from) || plen(st.from) > 120)) {
+    c.E.push(`${p}.from: a sender fragment (string, 1-120 characters) or null`);
+  }
+  for (const [k, lo, hi] of [["since", 1, 120], ["u", 0, 9], ["timeout", 5000, 60000]] as const) {
+    if (k in st && !(isInt(st[k]) && st[k] >= lo && st[k] <= hi)) c.E.push(`${p}.${k}: needs ${lo}-${hi}`);
+  }
+  if ("want" in st && st.want !== "code" && st.want !== "link") c.E.push(`${p}.want: "code" or "link"`);
+  if ("hosts" in st) {
+    const hs = st.hosts;
+    if (!Array.isArray(hs) || !hs.length || hs.length > 8 || !hs.every((h) => isStr(h) && HOST_RE.test(h))) {
+      c.E.push(`${p}.hosts: 1-8 hostnames the emailed link may be opened on`);
+    } else if (st.want !== "link") {
+      c.W.push(`${p}.hosts: only used with want: "link"`);
+    }
+  }
+  c.W.push(`${p}: reads the profile's own inbox for an emailed code/link — that Chrome profile must be signed in to Gmail`);
 }
 
 export function readKeyRules(c: Ctx, p: string, st: Obj): void {
@@ -443,7 +470,7 @@ function lintStepsV1(c: Ctx): void {
   steps.forEach((st: unknown, i: number) => {
     const p = `steps[${i}]`;
     if (!isObj(st) || !isStr(st.action) || !Object.hasOwn(STEP_KEYS, st.action)) {
-      E.push(`${p}: action must be one of ['click', 'fill', 'goto', 'readKey', 'select']`);
+      E.push(`${p}: action must be one of ['click', 'fill', 'gmailCode', 'goto', 'readKey', 'select']`);
       return;
     }
     const act: string = st.action;
@@ -482,6 +509,8 @@ function lintStepsV1(c: Ctx): void {
       } else if (!("pick" in st)) E.push(`${p}: select needs an option or a pick`);
     } else if (act === "goto") {
       needUrl(c, `${p}.url`, st.url);
+    } else if (act === "gmailCode") {
+      gmailCodeRules(c, p, st);
     } else if (act === "readKey") {
       reads.push(i);
       readKeyRules(c, p, st);
@@ -504,6 +533,29 @@ function lintStepsV1(c: Ctx): void {
 /** Everything lint_recipe checks after `steps`, then the PII walk over every string. */
 export function lintTail(c: Ctx): void {
   const { r, E, W } = c;
+  // Per-site record of what the site emails when a key is made: what Keyrack has to fetch, and from whom.
+  const stepGmail = (Array.isArray(r.steps) ? r.steps : []).some((s) =>
+    isObj(s) && (s.action === "gmailCode" || (s.type === "customStep" && s.name === "keyrack.gmailCode"))
+  );
+  const ev = r.emailVerify;
+  if (ev !== undefined && ev !== null) {
+    if (!isObj(ev)) E.push("emailVerify: must be an object");
+    else {
+      for (const k of sortedDiff(ev, EMAIL_VERIFY_KEYS)) E.push(`emailVerify: unknown field '${k}'`);
+      if (ev.method !== "code" && ev.method !== "link" && ev.method !== "none") {
+        E.push(`emailVerify.method: "code", "link" or "none"`);
+      }
+      if ("from" in ev && ev.from !== null && (!isStr(ev.from) || plen(ev.from) > 120)) {
+        E.push("emailVerify.from: a sender fragment or null");
+      }
+      if ((ev.method === "code" || ev.method === "link") && !stepGmail) {
+        E.push(`emailVerify.method: "${ev.method}" but no gmailCode step runs`);
+      }
+      if (ev.method === "none" && stepGmail) E.push('emailVerify.method: "none" but a gmailCode step runs');
+    }
+  } else if (stepGmail) {
+    W.push('a gmailCode step runs: add an emailVerify block ({method: "code"|"link", from, note})');
+  }
   const chk = r.check;
   if (chk !== undefined && chk !== null) {
     if (!isObj(chk)) E.push("check: must be an object");

@@ -69,6 +69,8 @@ const VALUED = new Set([
   "--in",
   "--format",
   "--from",
+  "--since",
+  "--u",
   "--owner",
   "--owner-name",
   "--purpose",
@@ -359,6 +361,7 @@ usage:
   keyrack-next pair <code> | pair list | pair revoke <profile|--all>
   keyrack-next session start <site> [--label L] | session | session end
   keyrack-next open <url> | snapshot | look | click <ref> | fill <ref> <value> | rows | info   (in a session)
+  keyrack-next gmail-code [--from S] [--since MIN] [--u N] [--profile P]   read the newest emailed verification code (read-only; types nothing)
   keyrack-next info <site> [--json]       what a key from the site can do (its brief)
   keyrack-next brief lint [files] [--json] | brief show <site>
   keyrack-next get <site> --dry-run [--var V] [--env F] [--to T] [--new] [--perm p] [--scope k=v] [--label L|--id ID]
@@ -417,6 +420,8 @@ export async function main(argv: string[]): Promise<number> {
           "keyrack-next: there is no screenshot for agents (use snapshot); a human can run `keyrack-next debug screenshot`",
         );
         return 2;
+      case "gmail-code":
+        return await next.cmdGmailCode(c, rest1, a.flags);
       case "info":
         return rest1.length
           ? await next.cmdInfoSite(c, rest1[0], a.flags)

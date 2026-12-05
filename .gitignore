@@ -13,3 +13,5 @@ dist/
 !tests/fixtures/repos/**/.env.example
 !tests/fixtures/repos/**/.env.sample
 !tests/fixtures/repos/**/.env.tpl
+site/dist/
+site/drafts/_raw/

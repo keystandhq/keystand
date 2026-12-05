@@ -21,10 +21,10 @@ var KRI = (() => {
     ].length > 200) return "value too long";
     for (const m of raw.matchAll(PLACEHOLDER)) {
       const p = m[1];
-      if (p === "label" || p === "date") continue;
+      if (p === "label" || p === "date" || p === "code") continue;
       const d = p.match(/^date\+(\d{1,4})$/);
       if (d && Number(d[1]) >= 1 && Number(d[1]) <= 3650) continue;
-      return `unsupported placeholder {${p}} (use {label}, {date} or {date+N})`;
+      return `unsupported placeholder {${p}} (use {label}, {code}, {date} or {date+N})`;
     }
     const lit = raw.replace(PLACEHOLDER, "");
     if ([

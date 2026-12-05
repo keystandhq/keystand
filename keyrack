@@ -27,6 +27,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # kgstores/ lives next to this script
 import kgstores  # noqa: E402
+import kggmail  # noqa: E402
 from kgstores import compat as kgcompat  # noqa: E402
 from kgstores import cloudflare as kgcf  # noqa: E402
 from kgstores import config as storeconfig  # noqa: E402
@@ -257,12 +258,13 @@ LEVELS = ("docs-only", "canary", "minted", "lifecycle")
 LEARNED_BY = ("agent", "human", "maintainer")
 TOP_KEYS = {"site", "envVar", "envAliases", "startUrl", "keysPage", "loginPatterns", "steps", "check", "revoke", "account",
             "domains", "learnedBy", "learnedAt", "verified", "docs", "note",
-            "loginCookie", "reauthPatterns", "expiry", "perms", "apiMint"}
+            "loginCookie", "reauthPatterns", "expiry", "perms", "apiMint", "emailVerify"}
 STEP_KEYS = {"click": {"action", "text", "textRe", "selector", "pick", "expect", "mints", "note"},
              "fill": {"action", "selector", "value", "note"},
              "select": {"action", "selector", "option", "pick", "note"},
              "goto": {"action", "url", "note"},
-             "readKey": {"action", "prefix", "selector", "from", "urlPrefix", "reveal", "note"}}
+             "readKey": {"action", "prefix", "selector", "from", "urlPrefix", "reveal", "note"},
+             "gmailCode": {"action", "from", "since", "u", "want", "timeout", "hosts", "note"}}
 REVEAL_KEYS = {"text", "selector", "scope"}
 CONFIRM_TYPE_RE = re.compile(r"^(?:\{label\}|\{siteLabel\}|[A-Za-z]{1,20})$")
 EXPIRY_KEYS = {"days", "note"}
@@ -385,6 +387,7 @@ def regex_problem(src):
         return "doesn't compile"
     return None
 CHECK_KEYS = {"url", "header", "value", "method", "body", "note"}
+EMAIL_VERIFY_KEYS = {"method", "from", "note"}
 REVOKE_KEYS = {"rowButton", "rowButtonSelector", "rowText", "menuItem", "confirmButton", "confirmType", "nativeConfirm", "note"}
 # revoke.rowText: our label plus the last N characters of the key, as the keys page shows a row
 # (e.g. "{label}({last3})"). Placeholders are filled by the helper; the page text must contain it.
@@ -467,6 +470,28 @@ def render_row_text(tpl, label, key):
         return None
     n = int(ROWTEXT_LAST_RE.search(tpl).group(1))
     return ROWTEXT_LAST_RE.sub(key.strip()[-n:], tpl.replace("{label}", label))
+
+
+def gmail_code_rules(p, st, E, W):
+    """keyrack.gmailCode: the profile's own inbox is read for an emailed verification code or
+    confirmation link (the step opens a Gmail search; the drive surface itself stays out of mail)."""
+    frm = st.get("from")
+    if "from" in st and frm is not None and (not isinstance(frm, str) or len(frm) > 120):
+        E.append(f"{p}.from: a sender fragment (string, 1-120 characters) or null")
+    for k, lo, hi in (("since", 1, 120), ("u", 0, 9), ("timeout", 5000, 60000)):
+        v = st.get(k)
+        if k in st and not (isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi):
+            E.append(f"{p}.{k}: needs {lo}-{hi}")
+    if "want" in st and st["want"] not in ("code", "link"):
+        E.append(f'{p}.want: "code" or "link"')
+    if "hosts" in st:
+        hs = st["hosts"]
+        if not (isinstance(hs, list) and hs and len(hs) <= 8
+                and all(isinstance(h, str) and HOST_RE.match(h) for h in hs)):
+            E.append(f"{p}.hosts: 1-8 hostnames the emailed link may be opened on")
+        elif st.get("want") != "link":
+            W.append(f'{p}.hosts: only used with want: "link"')
+    W.append(f"{p}: reads the profile's own inbox for an emailed code/link — that Chrome profile must be signed in to Gmail")
 
 
 def lint_recipe(r, site=None):
@@ -574,7 +599,8 @@ def lint_recipe(r, site=None):
                 E.append(f"{p}.value: use {{label}}, {{date}}, {{date+N}} or a short literal (no @, URLs or key-like text)")
             else:
                 for ph in PLACEHOLDER_RE.findall(v):
-                    if ph not in ("{label}", "{date}"):
+                    # {code}: filled at run time by a keyrack.gmailCode step earlier in the recipe (never typed by an agent)
+                    if ph not in ("{label}", "{date}", "{code}"):
                         W.append(f"{p}.value: unsupported placeholder {ph}")
                 for n in DATE_PLUS_RE.findall(v):
                     if not 1 <= int(n) <= 3650:
@@ -590,6 +616,8 @@ def lint_recipe(r, site=None):
                 E.append(f"{p}: select needs an option or a pick")
         elif act == "goto":
             need_url(f"{p}.url", st.get("url"))
+        elif act == "gmailCode":
+            gmail_code_rules(p, st, E, W)
         elif act == "readKey":
             reads.append(i)
             frm = st.get("from", "dom")
@@ -647,6 +675,28 @@ def lint_recipe(r, site=None):
         for i in range(reads[0] + 1, len(steps)):
             if isinstance(steps[i], dict) and steps[i].get("action") != "click":
                 W.append(f"steps[{i}]: only clicks run after readKey; this step is ignored")
+
+    # Per-site record of what the site emails when a key is made: what Keyrack has to fetch, and from whom.
+    step_gmail = any(isinstance(s, dict) and (s.get("action") == "gmailCode"
+                     or (s.get("type") == "customStep" and s.get("name") == "keyrack.gmailCode"))
+                     for s in steps)
+    ev = r.get("emailVerify")
+    if ev is not None:
+        if not isinstance(ev, dict):
+            E.append("emailVerify: must be an object")
+        else:
+            for k in sorted(set(ev) - EMAIL_VERIFY_KEYS):
+                E.append(f"emailVerify: unknown field '{k}'")
+            if ev.get("method") not in ("code", "link", "none"):
+                E.append('emailVerify.method: "code", "link" or "none"')
+            if "from" in ev and ev["from"] is not None and (not isinstance(ev["from"], str) or len(ev["from"]) > 120):
+                E.append("emailVerify.from: a sender fragment or null")
+            if ev.get("method") in ("code", "link") and not step_gmail:
+                E.append(f'emailVerify.method: "{ev.get("method")}" but no gmailCode step runs')
+            if ev.get("method") == "none" and step_gmail:
+                E.append('emailVerify.method: "none" but a gmailCode step runs')
+    elif step_gmail:
+        W.append('a gmailCode step runs: add an emailVerify block ({method: "code"|"link", from, note})')
 
     chk = r.get("check")
     if chk is not None:
@@ -2139,7 +2189,7 @@ if "--session" in sys.argv:
     _i = sys.argv.index("--session")
     SESSION = sys.argv[_i + 1] if _i + 1 < len(sys.argv) else None
     del sys.argv[_i:_i + 2]
-DRIVE_CMDS = ("open", "look", "screenshot", "rowclick", "rows", "click", "fill", "readkey", "save")
+DRIVE_CMDS = ("open", "look", "screenshot", "rowclick", "rows", "click", "fill", "readkey", "save", "clear")
 SESSION_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 
 
@@ -3739,6 +3789,54 @@ def cmd_cloudflare(a) -> int:
     return emit(kgcf.cli_setup(kgcf.Cloudflare(fl), browser=browser, paste=a.paste, account=a.account), a.json)
 
 
+def cmd_gmail(a) -> int:
+    """`keyrack gmail connect|check|status|disconnect` (kggmail.py): read-only Gmail, its own Keychain
+    service, never the key vault. Not a Store -- a capability Keyrack uses on itself."""
+    as_json = getattr(a, "json", False)
+    try:
+        if a.gmail_cmd == "connect":
+            res = kggmail.connect(a.email, a.client_id, a.client_secret, port=a.port)
+        elif a.gmail_cmd == "check":
+            res = kggmail.check(a.email, frm=a.frm, since_minutes=a.since)
+        elif a.gmail_cmd == "status":
+            res = kggmail.status()
+        elif a.gmail_cmd == "disconnect":
+            res = {"schema": "keyrack.gmail.disconnect/1", "email": a.email, "removed": kggmail.disconnect(a.email)}
+        else:
+            return 2
+    except kggmail.GmailError as e:
+        if as_json:
+            print(json.dumps({"schema": "keyrack.gmail.error/1", "error": str(e)}, indent=2))
+        else:
+            print(f"keyrack: {e}", file=sys.stderr)
+        return 1
+    if as_json:
+        print(json.dumps(res, indent=2))
+        return 0
+    if a.gmail_cmd == "connect":
+        print(f"keyrack: connected {res['email']} (read-only: {res['scope']})")
+    elif a.gmail_cmd == "check":
+        if not res.get("found"):
+            print(f"keyrack: {res.get('note')}")
+        else:
+            print(f"keyrack: {res.get('subject') or '(no subject)'} -- from {res.get('from')}")
+            if res.get("code"):
+                print(f"  code: {res['code']}")
+            if res.get("link"):
+                print(f"  link: {res['link']}")
+            if not res.get("code") and not res.get("link"):
+                print(f"  (no code/link found; snippet: {res.get('snippet')})")
+    elif a.gmail_cmd == "status":
+        conns = res.get("connections") or {}
+        if not conns:
+            print("(no Gmail connections; keyrack gmail connect <email> --client-id ... --client-secret ...)")
+        for email, info in conns.items():
+            print(f"{email:32} connected {info.get('connectedAt')}")
+    elif a.gmail_cmd == "disconnect":
+        print(f"keyrack: {'removed' if res['removed'] else 'nothing stored for'} {res['email']}")
+    return 0
+
+
 def live_profiles(timeout=5):
     """[{profile, lastPoll, doing, engine, ...}] from the helper, or None if it isn't running."""
     try:
@@ -3997,6 +4095,27 @@ def main():
     pm.add_argument("--scope", action="append", help="set scope name=value (repeatable)")
     pm.add_argument("--unscope", action="append", help="remove a scope name (repeatable)")
     pm.add_argument("--json", action="store_true")
+    gm = sub.add_parser("gmail", help="read-only Gmail access, separate from the key vault: find a "
+                        "verification code/link a site just emailed, during a recipe run")
+    gmsub = gm.add_subparsers(dest="gmail_cmd", required=True)
+    gmc = gmsub.add_parser("connect", help="one-time Google consent (you click Allow); stores a read-only "
+                           "refresh token under its own Keychain service, never the key vault's")
+    gmc.add_argument("email")
+    gmc.add_argument("--client-id", required=True, help="from your own Google Cloud OAuth client (Desktop app type)")
+    gmc.add_argument("--client-secret", required=True)
+    gmc.add_argument("--port", type=int, default=kggmail.DEFAULT_PORT, help="local redirect port (default 8923)")
+    gmc.add_argument("--json", action="store_true")
+    gmch = gmsub.add_parser("check", help="search that inbox for a code/link; prints only the extracted "
+                            "code/link + a short snippet, never the full email")
+    gmch.add_argument("email")
+    gmch.add_argument("--from", dest="frm", help="sender address or domain to filter by")
+    gmch.add_argument("--since", type=int, default=30, help="minutes to look back (default 30)")
+    gmch.add_argument("--json", action="store_true")
+    gms = gmsub.add_parser("status", help="which profiles have a Gmail connection")
+    gms.add_argument("--json", action="store_true")
+    gmd = gmsub.add_parser("disconnect", help="remove a profile's stored Gmail connection")
+    gmd.add_argument("email")
+    gmd.add_argument("--json", action="store_true")
     cfp = sub.add_parser("cloudflare", help="Cloudflare API tokens: `setup` gives Keyrack its token creator (once)")
     cfsub = cfp.add_subparsers(dest="cf_cmd", required=True)
     cfs = cfsub.add_parser("setup", help="make (browser) or paste the token-creator token, verify and store it")
@@ -4052,6 +4171,7 @@ def main():
     f = sub.add_parser("fill", help="type into an input")
     f.add_argument("selector")
     f.add_argument("value")
+    sub.add_parser("clear", help="forget in-page run state (baseline keys, pre-mint snapshots)")
     rk = sub.add_parser("readkey", help="grab the new key from the page into .env")
     rk.add_argument("--prefix", default="")
     rk.add_argument("--env", default=".env")
@@ -4125,6 +4245,8 @@ def main():
         sys.exit(cmd_perms(a))
     elif a.cmd == "cloudflare":
         sys.exit(cmd_cloudflare(a))
+    elif a.cmd == "gmail":
+        sys.exit(cmd_gmail(a))
     elif a.cmd == "label":
         sys.exit(cmd_label(a))
     elif a.cmd == "where":

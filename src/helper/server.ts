@@ -605,6 +605,29 @@ export class Helper {
         const r = await this.dispatch("debug-screenshot", {}, { profile: target.target, seconds: 30 });
         return r.error ? json(502, { error: r.error }) : json(200, r.data ?? {});
       }
+      case "/gmail/code": {
+        // The gmail verification-code reader: read-only, its own narrow path (the drive surface stays out of mail).
+        const target = await this.route(typeof b.profile === "string" ? b.profile : null, null);
+        if (target.error) return json(409, { error: target.error, kind: target.kind });
+        const r = await this.dispatch(
+          "gmailcode",
+          {
+            ...(typeof b.from === "string" ? { from: b.from.slice(0, 120) } : {}),
+            ...(Number.isFinite(Number(b.since)) ? { since: Number(b.since) } : {}),
+            ...(Number.isInteger(Number(b.u)) ? { u: Number(b.u) } : {}),
+          },
+          { profile: target.target, seconds: 60 },
+        );
+        if (r.error) return json(r.timeout ? 504 : 502, { error: r.error, kind: r.errorInfo?.kind ?? null });
+        const d = r.data ?? {};
+        return json(200, {
+          schema: "keyrack.gmail-code/1",
+          found: d.code != null,
+          code: d.code ?? null,
+          from: d.from ?? null,
+          ...(typeof d.text === "string" ? { text: d.text } : {}),
+        });
+      }
     }
     const dm = path.match(/^\/drive\/(open|snapshot|look|click|fill|rows|info)$/);
     if (dm) return json(...(await this.driveRoute(dm[1], b)));

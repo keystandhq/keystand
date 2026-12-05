@@ -28,7 +28,7 @@ import {
   wordRules,
 } from "./lint_v1.ts";
 import { inPreferredOrder, parseAlt } from "./selectors.ts";
-import { DATE_PLUS_RE_G, findAll, PLACEHOLDER_RE } from "../patterns.ts";
+import { DATE_PLUS_RE_G, findAll, HOST_RE, PLACEHOLDER_RE } from "../patterns.ts";
 import { codePointCompare } from "../pyjson.ts";
 import { FORMAT_V2, isV2 } from "./types.ts";
 
@@ -56,6 +56,7 @@ export const CUSTOM_PARAMS: Record<string, Set<string>> = {
   "keyrack.readKey": new Set(["prefix", "selectors", "from", "urlPrefix", "reveal", "note"]),
   "keyrack.fill": new Set(["selectors", "value", "note"]),
   "keyrack.select": new Set(["selectors", "option", "pick", "note"]),
+  "keyrack.gmailCode": new Set(["from", "since", "u", "want", "timeout", "hosts", "note"]),
 };
 const CLICKS = new Set(["click", "doubleClick"]);
 
@@ -324,6 +325,27 @@ function lintStepsV2(c: Ctx): void {
             if (prob) E.push(`${pp}.option: ${prob}`);
             wordRules(c, labelAlts(prm.option).map((o): [string, string] => [`${pp}.option`, o]), () => false);
           } else if (!("pick" in prm)) E.push(`${pp}: keyrack.select needs an option or a pick`);
+        } else if (name === "keyrack.gmailCode") {
+          if ("from" in prm && prm.from !== null && (!isStr(prm.from) || plen(prm.from) > 120)) {
+            E.push(`${pp}.from: a sender fragment (1-120 characters) or null`);
+          }
+          for (const [k, lo, hi] of [["since", 1, 120], ["u", 0, 9], ["timeout", 5000, 60000]] as const) {
+            if (k in prm && !(isInt(prm[k]) && prm[k] >= lo && prm[k] <= hi)) {
+              E.push(`${pp}.${k}: needs ${lo}-${hi}`);
+            }
+          }
+          if ("want" in prm && prm.want !== "code" && prm.want !== "link") E.push(`${pp}.want: "code" or "link"`);
+          if ("hosts" in prm) {
+            const hs = prm.hosts;
+            if (!Array.isArray(hs) || !hs.length || hs.length > 8 || !hs.every((h) => isStr(h) && HOST_RE.test(h))) {
+              E.push(`${pp}.hosts: 1-8 hostnames the emailed link may be opened on`);
+            } else if (prm.want !== "link") {
+              c.W.push(`${pp}.hosts: only used with want: "link"`);
+            }
+          }
+          c.W.push(
+            `${pp}: reads the profile's own inbox for an emailed code/link — that Chrome profile must be signed in to Gmail`,
+          );
         }
         break;
       }

@@ -43,7 +43,7 @@ export const isV2Recipe = (r: any): boolean => !!r && typeof r === "object" && r
 
 // ---------------------------------------------------------------- pure: v2 steps -> engine operations
 export interface Op {
-  kind: "goto" | "act" | "readKey" | "wait" | "key" | "skip" | "refuse";
+  kind: "goto" | "act" | "readKey" | "wait" | "key" | "gmailCode" | "skip" | "refuse";
   action?: "click" | "fill" | "select" | "hover" | "doubleClick";
   url?: string;
   selectors?: (string | string[])[];
@@ -56,6 +56,10 @@ export interface Op {
   prefix?: string;
   selector?: string | null; // readKey: the first plain-CSS alternative
   from?: string;
+  since?: number;
+  u?: number;
+  want?: string; // gmailCode: "code" (default) or "link"
+  hosts?: string[]; // gmailCode+link: the only hosts an emailed link may be opened on
   urlPrefix?: string;
   key?: string;
   type?: string;
@@ -163,6 +167,19 @@ export function stepOp(step: any): Op {
             urlPrefix: p.urlPrefix,
             type: "keyrack.readKey",
           };
+        case "keyrack.gmailCode":
+          return {
+            kind: "gmailCode",
+            from: typeof p.from === "string" ? p.from : "",
+            since: numInRange(p.since, 1, 120, 15),
+            u: numInRange(p.u, 0, 9, 0),
+            want: p.want === "link" ? "link" : "code",
+            hosts: Array.isArray(p.hosts)
+              ? p.hosts.filter((h: unknown) => typeof h === "string" && /^[\w.-]+$/.test(h)).slice(0, 8)
+              : [],
+            timeout: numInRange(p.timeout, 5000, 60000, 25000),
+            type: "keyrack.gmailCode",
+          };
       }
       return { kind: "refuse", type: `customStep ${String(step.name)}` };
     }
@@ -174,6 +191,128 @@ export function stepOp(step: any): Op {
 export function mintIndexV2(recipe: any): number {
   const steps = recipe && Array.isArray(recipe.steps) ? recipe.steps : [];
   return steps.findIndex((s: any) => s && s.type === "customStep" && s.name === "keyrack.mint");
+}
+
+const numInRange = (v: unknown, lo: number, hi: number, dflt: number): number => {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : dflt;
+};
+
+// ---------------------------------------------------------------- keyrack.gmailCode (email verification codes)
+// A site that gates key creation behind an emailed code needs the inbox — and the session drive surface stays
+// out of mail on purpose (sensitiveHost). So this is its own narrow path instead, used only by the
+// keyrack.gmailCode recipe step and the `gmail-code` command: open Gmail in the profile's own signed-in
+// session (no credentials, no OAuth, nothing Keyrack stores), read the newest matching message, and return
+// ONLY the extracted code. Never the body, never typed anywhere by itself; multi-account = one Chrome
+// profile per Gmail, or the account index u/0..9 within a profile.
+
+/** The Gmail search URL for recent messages (newest first). Spam too: first-time senders of verification
+ *  mail often land there. `after:` takes epoch seconds — newer_than: has no minutes unit, and an invalid
+ *  value matches nothing. Pure. */
+export function gmailSearchUrl(o: { from?: string; sinceMinutes?: number; u?: number }): string {
+  const epoch = Math.floor(Date.now() / 1000) - numInRange(o.sinceMinutes, 1, 120, 15) * 60;
+  const q = ["in:anywhere", "-in:trash", `after:${epoch}`];
+  const from = String(o.from ?? "").trim();
+  if (from) q.push(`from:${from}`);
+  // Gmail's own hashes carry literal `from:`/`after:`; only spaces become '+', the rest is ASCII-safe
+  const enc = encodeURIComponent(q.join(" ")).replace(/%20/g, "+").replace(/%3A/gi, ":");
+  return `https://mail.google.com/mail/u/${numInRange(o.u, 0, 9, 0)}/#search/${enc}`;
+}
+
+const CODEY = /code|otp|passcode|\bpin\b|verif/i;
+const LINKY = /verif|confirm|activate|magic|sign-?in|log-?in|invite|email/i;
+const BADLINK = /unsub|preferences|privacy|terms|blog|help|calendar\.google|accounts\.google|mail\.google/i;
+
+/** The link in a confirmation email: https only, on one of `hosts` (required when hosts given). Pure. */
+export function pickGmailLink(hrefs: string[], hosts: string[] | null): string | null {
+  const list = (Array.isArray(hrefs) ? hrefs : []).filter((h) => /^https:\/\//i.test(h) && !BADLINK.test(h));
+  const onHost = (u: string): boolean => {
+    try {
+      const h = new URL(u).hostname.toLowerCase();
+      return !!hosts && hosts.some((d) => h === d.toLowerCase() || h.endsWith("." + String(d).toLowerCase()));
+    } catch {
+      return false;
+    }
+  };
+  if (hosts && hosts.length) {
+    return list.find((u) => onHost(u) && LINKY.test(u)) || list.find((u) => onHost(u)) || null;
+  }
+  return list.find((u) => LINKY.test(u)) || list[0] || null;
+}
+
+/** The verification code in an email text: 4-8 digits (spaces/dashes allowed) near a code-ish word. Pure. */
+export function extractGmailCode(text: string): string | null {
+  const t = String(text ?? "");
+  const re = /(?<![\dA-Za-z])(\d[\d -]{2,10}\d)(?![\dA-Za-z])/g;
+  for (const m of t.matchAll(re)) {
+    const digits = m[1].replace(/[\s-]/g, "");
+    if (digits.length < 4 || digits.length > 8) continue;
+    const at = m.index ?? 0;
+    const before = t.slice(Math.max(0, at - 60), at);
+    const after = t.slice(at + m[0].length, at + m[0].length + 40);
+    if (CODEY.test(before) || CODEY.test(after)) return digits;
+  }
+  return null;
+}
+
+/** {code} -> the fetched code (the fill value in the recipe). Pure. */
+export function substituteCode(value: string, code: string): string {
+  return String(value).replace(/\{code\}/g, code);
+}
+
+/** IN-PAGE (Gmail tab, MAIN world): the search result rows. Self-contained. `probe` is a small
+ *  structure fingerprint (counts and title, never message content) for diagnosing an empty search.
+ *  Uses textContent, not innerText: a background tab may never be painted, and layout-dependent
+ *  innerText comes back empty while the DOM is fully populated. */
+export function gmailSearchRows(_arg: null): {
+  rows: { email: string; text: string }[];
+  signedIn: boolean;
+  probe?: string;
+} {
+  const rows: { email: string; text: string }[] = [];
+  for (const tr of Array.from(document.querySelectorAll("tr.zA")) as HTMLElement[]) {
+    const em = tr.querySelector(".yW span[email]");
+    const text = String(tr.textContent || "").replace(/\s+/g, " ").trim();
+    if (text) rows.push({ email: em && em.getAttribute ? String(em.getAttribute("email") || "") : "", text });
+  }
+  const body = String((document.body && document.body.textContent) || "");
+  const signedIn = body.length > 0 && !/to continue to Gmail|sign in to continue/i.test(body.slice(0, 2000));
+  let probe: string | undefined;
+  if (!rows.length) {
+    const cand = ["tr.zA", "[gh=tl] tr", "div[role=listitem]", "tr"].map((s) =>
+      `${s}:${document.querySelectorAll(s).length}`
+    ).join(" ");
+    probe = `${String((document && document.title) || "").slice(0, 60)} | ${cand}`;
+  }
+  return { rows, signedIn, probe };
+}
+
+/** IN-PAGE (Gmail tab): open the n-th search row (the conversation) and say so. Self-contained. */
+export function gmailOpenRow(n: number | null): boolean {
+  const rows = Array.from(document.querySelectorAll("tr.zA")) as HTMLElement[];
+  const tr = rows[Math.max(0, Math.min(rows.length - 1, Number(n) || 0))];
+  if (!tr) return false;
+  const t = (tr.querySelector("div[role=link], .xS") || tr) as HTMLElement;
+  t.click();
+  return true;
+}
+
+/** IN-PAGE (Gmail tab): text of the open conversation's bodies. textContent for the same
+ *  unpainted-background-tab reason as gmailSearchRows. Self-contained. */
+export function gmailBodyText(_arg: null): string | null {
+  const els = Array.from(document.querySelectorAll("div.a3s, div.ii.gt")) as HTMLElement[];
+  const t = els.map((e) => String(e.textContent || "")).join("\n").trim();
+  return t || null;
+}
+
+/** IN-PAGE (Gmail tab, a conversation open): the https links in the message. Self-contained. */
+export function gmailLinks(_arg: null): string[] {
+  const out: string[] = [];
+  for (const a of Array.from(document.querySelectorAll("div.a3s a[href], div.ii a[href]")) as HTMLAnchorElement[]) {
+    const h = String(a.href || "");
+    if (/^https:\/\//i.test(h)) out.push(h);
+  }
+  return out;
 }
 
 /** The readKey operation of a v2 recipe ({} when there is none). */

@@ -573,6 +573,79 @@ async function actV2(tabId, op, label, extra = {}) {
   }
 }
 
+// ---- the keyrack.gmailCode step (email verification codes and confirmation links; see replay.ts) ----
+// Reads the profile's own inbox for the newest matching message. want "code" -> returns the extracted
+// code; want "link" -> opens the confirmation link (https, only on the hosts the recipe allows) in the
+// run's own tab and returns it. Either way it never types anything and never returns a message body.
+async function gmailFetch(op, where = {}, intoTab = null) {
+  const url = KR6.gmailSearchUrl({ from: op.from, sinceMinutes: op.since, u: op.u });
+  const tab = await chrome.tabs.create({ url, active: false });
+  try {
+    const deadline = Date.now() + Math.min(Number(op.timeout) || 25000, 60000);
+    let res = null;
+    while (Date.now() < deadline) {
+      await sleep(1200);
+      const t = await chrome.tabs.get(tab.id).catch(() => null);
+      if (!t) break;
+      if (/accounts\.google\.(com|co\.[a-z]{2})/.test(t.url || "")) {
+        throw new RunError("needs-login", `This Chrome profile isn't signed in to Gmail${op.u ? ` (account ${op.u})` : ""}: sign in once, by hand`, where);
+      }
+      res = await inPage(tab.id, KR6.gmailSearchRows).catch(() => null);
+      if (res && res.rows && res.rows.length) break;
+    }
+    if (res && res.signedIn === false) {
+      throw new RunError("needs-login", "Gmail is showing a sign-in page: this profile isn't signed in", where);
+    }
+    const rows = (res && res.rows) || [];
+    const from = String(op.from || "").toLowerCase();
+    const seen = res ? `${rows.length} row(s) in the search${res.probe ? ` [${res.probe}]` : ""}` : "the search page never produced a row list";
+    if (!rows.length) {
+      throw new RunError("no-email", `No message in the inbox${op.from ? ` from "${op.from}"` : ""} in the last ${op.since || 15} min (${seen})`, where);
+    }
+    const pick = from
+      ? rows.findIndex((r) => (r.email || "").toLowerCase().includes(from) || r.text.toLowerCase().includes(from))
+      : 0;
+    if (pick < 0) {
+      throw new RunError("no-email", `No message from "${op.from}" among ${rows.length} recent row(s)`, where);
+    }
+    const row = rows[pick];
+    if (op.want === "link") { // confirmation link: open the conversation, choose from the real hrefs
+      const hosts = Array.isArray(op.hosts) && op.hosts.length ? op.hosts : null;
+      await inPage(tab.id, KR6.gmailOpenRow, pick >= 0 ? pick : 0).catch(() => {});
+      let hrefs = null;
+      for (let i = 0; i < 6 && !hrefs; i++) {
+        await sleep(900);
+        const ls = await inPage(tab.id, KR6.gmailLinks).catch(() => null);
+        if (ls && ls.length) hrefs = ls;
+      }
+      const link = KR6.pickGmailLink(hrefs || [], hosts);
+      if (!link) {
+        throw new RunError("no-link", hosts
+          ? `The message${row.email ? ` from ${row.email}` : ""} has no link on the allowed hosts (${hosts.join(", ")})`
+          : "The message has no confirmation-looking link", where);
+      }
+      if (intoTab == null) throw new RunError("refused", "an emailed link is opened only inside a recipe run", where);
+      await chrome.tabs.update(intoTab, { url: link, active: true });
+      await sleep(300);
+      await waitLoaded(intoTab);
+      return { link, from: row.email || null, text: row.text.slice(0, 160) };
+    }
+    let code = KR6.extractGmailCode(row.text);
+    if (!code) { // not in the list preview: open the conversation and read the message body (text only)
+      await inPage(tab.id, KR6.gmailOpenRow, pick >= 0 ? pick : 0).catch(() => {});
+      for (let i = 0; i < 6 && !code; i++) {
+        await sleep(900);
+        const body = await inPage(tab.id, KR6.gmailBodyText).catch(() => null);
+        if (body) code = KR6.extractGmailCode(body);
+      }
+    }
+    return { code: code || null, from: row.email || null, text: row.text.slice(0, 160) };
+  } finally {
+    chrome.tabs.remove(tab.id).catch(() => {});
+    if (intoTab != null && op.want !== "link") chrome.tabs.update(intoTab, { active: true }).catch(() => {});
+  }
+}
+
 async function runRecipeV2(site, recipe, opts, onMint) {
   const domains = recipeDomains(recipe);
   if (!onDomain(recipe.startUrl, domains)) throw new RunError("off-domain", "The recipe's start page isn't on its own domains", { step: -1, action: "start" });
@@ -589,13 +662,31 @@ async function runRecipeV2(site, recipe, opts, onMint) {
   const read = KR6.readOpV2(recipe);
   const fromResponse = read.from === "response" && onDomain(read.urlPrefix, domains);
   const nonce = crypto.randomUUID().replace(/-/g, "");
-  let found = null, account = null, before = null, preMint = null;
+  let found = null, account = null, before = null, preMint = null, code = null;
   for (let i = 0; i < recipe.steps.length; i++) {
-    const op = KR6.stepOp(recipe.steps[i]);
+    let op = KR6.stepOp(recipe.steps[i]);
     const where = { step: i, action: op.type || "?" };
     if (op.kind === "refuse") throw new RunError("bad-recipe", `Step ${i} (${op.type}) isn't something Keyrack runs`, where);
     if (found && !(op.kind === "act" && op.action === "click")) continue; // after the key: only tidy-up clicks
     if (op.kind === "skip") continue;
+    if (op.kind === "gmailCode") { // fetch the emailed code (typed later via {code}) or open the emailed link
+      const gop = op.want === "link" && !(op.hosts && op.hosts.length) ? { ...op, hosts: domains } : op;
+      const out = await gmailFetch(gop, where, tab.id);
+      if (op.want === "link") { // the link may bounce through a mailer before it lands on the site
+        const ok = await retry(async () => {
+          const t = await chrome.tabs.get(tab.id).catch(() => null);
+          return t && onDomain(t.url, domains) ? { ok: true } : null;
+        }, 10000);
+        if (!ok) {
+          const t = await chrome.tabs.get(tab.id).catch(() => null);
+          throw new RunError("off-domain", `The emailed link left us on ${(t && KR6.hostOf(t.url)) || "an unexpected page"}; the recipe's hosts may need it`, where);
+        }
+      } else if (!out.code) {
+        throw new RunError("no-code", `Found the message${out.from ? ` from ${out.from}` : ""} but no verification code in it`, where);
+      }
+      if (out.code) code = out.code;
+      continue;
+    }
     if (op.kind === "goto") {
       if (!onDomain(op.url, domains)) throw new RunError("off-domain", `Step ${i} would leave the recipe's domains`, where);
       await chrome.tabs.update(tab.id, { url: op.url });
@@ -624,6 +715,10 @@ async function runRecipeV2(site, recipe, opts, onMint) {
       if (i === mintAt) {
         preMint = await inPage(tab.id, markPreMint, { prefix: read.prefix || "" }).catch(() => null); // as runRecipe
         onMint();
+      }
+      if (op.kind === "act" && typeof op.value === "string" && op.value.includes("{code}")) {
+        if (!code) throw new RunError("no-code", `Step ${i} types {code} but no keyrack.gmailCode step ran before it`, where);
+        op = { ...op, value: KR6.substituteCode(op.value, code) };
       }
       const act = () => actV2(tab.id, op, opts.label != null ? opts.label : null);
       let r;
@@ -897,6 +992,11 @@ async function handleJob(job, opt = {}) {
     case "look": {
       const t = await workTab(ses);
       return { data: await inPage(t.id, describePage) };
+    }
+    case "clear": { // forget in-page run state (baseline keys, pre-mint snapshots): for recovering a
+      // hand-driven page where doStep scans after the mint swallowed the new key into "already seen"
+      const t = await workTab(ses);
+      return { data: await inPage(t.id, clearRunState) };
     }
     case "snapshot": {
       // Playwright-style ref tree, keys masked, input values hidden except args.showValues. Runs in the
@@ -1282,6 +1382,12 @@ async function handleNextJob(job) {
       if (st === "login") return { data: LOGIN_WAIT };
       return { data: { status: "ok", ...(await inPage(t.id, describePage)), hidden: await hiddenProbe(t.id) } };
     }
+    case "clear": { // forget in-page run state (baseline keys, pre-mint snapshots): for recovering a
+      // hand-driven page where doStep scans after the mint swallowed the new key into "already seen"
+      const { t, st } = await sessionTab(a);
+      if (st === "login") return { data: LOGIN_WAIT };
+      return { data: { status: "ok", cleared: await inPage(t.id, clearRunState) } };
+    }
     case "click":
     case "fill": {
       const { t, st } = await sessionTab(a);
@@ -1415,6 +1521,15 @@ async function handleNextJob(job) {
       }
     }
     // ---- Phase 4: keyrack-next mints, revokes and discovers (same code paths as the Python helper's jobs) ----
+    case "gmailcode": // read-only: the newest verification code in this profile's inbox; types nothing anywhere
+      return {
+        data: await gmailFetch({
+          from: typeof a.from === "string" ? a.from : "",
+          since: Number(a.since) || 15,
+          u: Number.isInteger(Number(a.u)) ? Number(a.u) : 0,
+          timeout: Math.min(Number(a.timeout) || 30000, 60000),
+        }, {}),
+      };
     case "get":
     case "revoke":
       return handleJob(job);

@@ -245,6 +245,26 @@ export async function cmdDrive(
   });
 }
 
+/** The Gmail verification-code reader: the newest emailed code in this profile's inbox (read-only). */
+export async function cmdGmailCode(c: Ctx, pos: string[], flags: Record<string, string | true>): Promise<number> {
+  if (pos.length) throw new UsageError("gmail-code [--from SENDER] [--since MINUTES] [--u ACCOUNT] [--profile P]");
+  const asJson = !!flags["--json"];
+  const b: Obj = {};
+  if (typeof flags["--from"] === "string") b.from = flags["--from"];
+  if (typeof flags["--since"] === "string" && Number.isFinite(Number(flags["--since"]))) b.since = Number(flags["--since"]);
+  if (typeof flags["--u"] === "string" && Number.isInteger(Number(flags["--u"]))) b.u = Number(flags["--u"]);
+  if (typeof flags["--profile"] === "string") b.profile = flags["--profile"];
+  const r = await req(c, "POST", "/gmail/code", b);
+  if (!r) return 1;
+  // the message text is untrusted page content: it goes out inside the envelope (§5.3)
+  const body = r[0] < 400 ? forAgent(r[1], "page") : r[1];
+  return report(c, r[0], body, asJson, (d) => [
+    d.found
+      ? `code ${d.code} — from ${d.from || "(unknown sender)"}${d.text ? `: ${d.text}` : ""}`
+      : `no verification code found${d.error ? ` — ${d.error}` : ""}`,
+  ]);
+}
+
 /** Human-only: a screenshot for debugging, never for agents (no MCP tool, TTY confirmation, keys covered first). */
 export async function cmdDebugScreenshot(c: Ctx, pos: string[]): Promise<number> {
   const file = pos[0];

@@ -10,6 +10,11 @@
     "/sign-up",
     "accounts.google.com"
   ],
+  "emailVerify": {
+    "method": "code",
+    "from": "clerk",
+    "note": "Creating a secret key opens 'Verification required': a 6-digit code is emailed by Clerk's notifications sender (first-time senders land in spam; the gmailCode search covers spam). The code input is Clerk's shadow DOM: [aria-label^=\"Enter verification\"]. Clerk auto-submits on the sixth digit; no Continue click."
+  },
   "steps": [
     {
       "type": "click",
@@ -35,14 +40,40 @@
         "selectors": [
           ["aria/Create key"],
           ["text/Create key"]
-        ]
+        ],
+        "note": "Opens 'Verification required' (a code is emailed) before the key is made"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.gmailCode",
+      "parameters": {
+        "from": "clerk",
+        "since": 15,
+        "want": "code",
+        "note": "Reads the emailed 6-digit code (spam included)"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keyrack.fill",
+      "parameters": {
+        "selectors": [
+          ["[aria-label^=\"Enter verification\"]"]
+        ],
+        "value": "{code}",
+        "note": "Six-digit OTP in Clerk's shadow DOM (aria-label 'Enter verification code'); the site auto-submits on the sixth digit"
       }
     },
     {
       "type": "customStep",
       "name": "keyrack.readKey",
       "parameters": {
-        "prefix": "sk_"
+        "prefix": "sk_",
+        "reveal": {
+          "text": "Reveal Secret Key"
+        },
+        "note": "'Secret key created successfully' dialog hides the key behind 'Reveal Secret Key'"
       }
     }
   ],
@@ -63,8 +94,8 @@
   "learnedBy": "agent",
   "learnedAt": "2026-12-05T00:00:00Z",
   "verified": {
-    "level": "docs-only",
+    "level": "minted",
     "at": "2026-12-05",
-    "notes": "Live 2026-12-05 through Keyrack: Google sign-in created the account; an application 'keyrack-test' (Consumer, default auth options) had to be created first; deep link dashboard.clerk.com/last-active?path=api-keys opens the keys page; Add new key > name > Create key; sk_test_ key read from screen; check /v1/users?limit=1 returns 200 by curl, but Keyrack's own check reported 'unauthorised' (same Python-urllib User-Agent suspicion as Groq, unconfirmed). Row has no mask so match is none; revoked by hand (typed 'Delete' confirm): row gone. Ledger entry stays active (stale). Nothing left on site; the site-made 'default' key is untouched. | Engine 7 live run 2026-12-05 FAILED at readKey (kind no-key): after Create key no new row/key appeared on the keys page (only the site default key); nothing left on site. Level unchanged. | Engine 7 round 2 (2026-12-05): BLOCKED: 'Create key' now opens 'Verification required' (a code emailed to the account) before any key is made; Keyrack never completes email verification. No key created; nothing left on site."
+    "notes": "Live 2026-12-05 through Keyrack: Google sign-in created the account; an application 'keyrack-test' (Consumer, default auth options) had to be created first; deep link dashboard.clerk.com/last-active?path=api-keys opens the keys page. Round 2 was BLOCKED at 'Verification required' (code emailed) - completed by hand 2026-12-05 with the gmail machinery: Resend click (shadow DOM), code read from Gmail (the mail had landed in spam; search now covers spam), filled into [aria-label=\"Enter verification code\"] in Clerk's shadow DOM; the site auto-submitted on the sixth digit and minted without any Continue click. Key read behind 'Reveal Secret Key', saved (sk_test_...), check /v1/users?limit=1 returned valid through Keyrack's check. Level minted: mint + check live; the typed-Delete revoke (confirmType Delete) is from round 1 by hand and not yet replayed by the engine. The site-made 'default' key and the user's own 'Test'/'Test2' rows are never touched."
   }
 }

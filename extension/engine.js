@@ -126,9 +126,28 @@ function doStep(step) {
   const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
   const norm = (s) => (s || "").replace(/\s+/g, " ").trim().toLowerCase();
   const textOf = (el) => norm(el.innerText || el.value || el.getAttribute("aria-label") || el.title);
+  // Shadow-aware selector: light DOM first; if nothing, re-run the selector inside every open
+  // shadow root. Clerk-style components (verification modals, OTP inputs) mount in shadow DOM,
+  // where plain document.querySelectorAll finds nothing.
+  const deepQuery = (sel) => {
+    try { const hit = document.querySelectorAll(sel); if (hit.length) return [...hit]; } catch (_) { return []; }
+    const out = [];
+    const walk = (r) => {
+      let all = [];
+      try { all = r.querySelectorAll("*"); } catch (_) { return; }
+      for (const el of all) {
+        if (el.shadowRoot) {
+          try { out.push(...el.shadowRoot.querySelectorAll(sel)); } catch (_) {}
+          walk(el.shadowRoot);
+        }
+      }
+    };
+    walk(document);
+    return out;
+  };
   // Remember key-like strings already on the page so readKey can spot the new one.
   window.__ksBaseline = window.__ksBaseline || [];
-  document.querySelectorAll("input, textarea").forEach((el) => window.__ksBaseline.push(...(String(el.value || "").match(KEY_RE) || [])));
+  deepQuery("input, textarea").forEach((el) => window.__ksBaseline.push(...(String(el.value || "").match(KEY_RE) || [])));
   document.querySelectorAll("code, pre, kbd, span, td, p").forEach((el) => {
     if (el.children.length <= 2) window.__ksBaseline.push(...(el.textContent.match(KEY_RE) || []));
   });
@@ -200,7 +219,7 @@ function doStep(step) {
 
   let el = null;
   if (step.action === "select") {
-    try { el = step.selector ? document.querySelector(step.selector) : null; } catch (_) {}
+    try { el = step.selector ? deepQuery(step.selector)[0] || null : null; } catch (_) {}
     if (!el || !visible(el) || !el.options) return { ok: false, why: el ? "not a visible select" : "not found" };
     const opts = [...el.options].filter((o) => !o.disabled);
     const want = (Array.isArray(step.option) ? step.option : step.option ? [step.option] : []).map(norm).filter(Boolean);
@@ -218,14 +237,14 @@ function doStep(step) {
     return { ok: true, select: true };
   }
   if (step.selector && step.action === "click" && step.pick != null && !labelled) {
-    try { el = choose([...document.querySelectorAll(step.selector)].filter(visible)); } catch (_) {}
+    try { el = choose(deepQuery(step.selector).filter(visible)); } catch (_) {}
   } else {
-    try { el = step.selector ? [...document.querySelectorAll(step.selector)].find((x) => !inPromo(x)) || null : null; } catch (_) {}
+    try { el = step.selector ? deepQuery(step.selector).find((x) => !inPromo(x)) || null : null; } catch (_) {}
     if (el && step.action === "click" && labelled && !rank(el)) el = null;
   }
   if (!el && step.action === "click" && labelled) {
     const sel = "button, a, [role=button], [role=menuitem], [role=tab], [role=option], input[type=submit], label" + (step.attrs ? ", [data-identifier], [data-email], [role=link]" : "");
-    const all = [...document.querySelectorAll(sel)].filter((c) => visible(c) && !inPromo(c));
+    const all = deepQuery(sel).filter((c) => visible(c) && !inPromo(c));
     // If a dialog is open, its buttons win (e.g. "Generate Key" on the page vs in the modal).
     const inDialog = all.filter((c) => { const d = c.closest(DLG); return d && !isConsent(d); });
     for (const cands of [inDialog, all]) {
@@ -241,7 +260,7 @@ function doStep(step) {
       if (el) break;
     }
   }
-  if (!el || !visible(el)) return { ok: false, why: el ? "not visible" : "not found", consent: !!window.__ksConsentDone, seen: [...document.querySelectorAll("button")].filter(visible).map((b) => textOf(b)).slice(0, 15) };
+  if (!el || !visible(el)) return { ok: false, why: el ? "not visible" : "not found", consent: !!window.__ksConsentDone, seen: deepQuery("button").filter(visible).map((b) => textOf(b)).slice(0, 15) };
   if (step.dryRun) return { ok: true, found: (el.innerText || el.value || "").trim().slice(0, 40) }; // canary: locate only
   if (step.action === "click") {
     el.scrollIntoView({ block: "center" });
@@ -640,6 +659,17 @@ function revealKey(r) {
   }
   window.__ksRevealCopy = isCopy;
   return { ok: true, copy: isCopy };
+}
+
+// IN-PAGE: forget this page's run state — baseline keys, pre-mint snapshots, a pending select check.
+// For recovering a hand-driven page: doStep re-baselines on every step, so steps taken after the mint
+// can swallow the new key into "already seen" and readKey then refuses it as not new.
+function clearRunState() {
+  const gone = [];
+  for (const k of ["__ksBaseline", "__ksPreMint", "__ksPreEls", "__ksMintBox", "__ksPendingSelect", "__ksRevealCopy"]) {
+    if (k in window) { delete window[k]; gone.push(k); }
+  }
+  return { cleared: gone };
 }
 
 // Describes what's on screen, with key-like strings masked so a key never reaches the agent.

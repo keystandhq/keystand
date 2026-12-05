@@ -35,6 +35,14 @@ export const TARGETS: [string, string, string[], string | null][] = [
     "webmcpCall",
     "webmcpVet",
     "CREATE_KEY_SOURCE",
+    "gmailSearchUrl",
+    "gmailSearchRows",
+    "gmailOpenRow",
+    "gmailLinks",
+    "gmailBodyText",
+    "pickGmailLink",
+    "extractGmailCode",
+    "substituteCode",
   ], "KR6"],
 ];
 

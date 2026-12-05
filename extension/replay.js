@@ -118,10 +118,10 @@ var KR6 = (() => {
     ].length > 200) return "value too long";
     for (const m of raw.matchAll(PLACEHOLDER)) {
       const p = m[1];
-      if (p === "label" || p === "date") continue;
+      if (p === "label" || p === "date" || p === "code") continue;
       const d = p.match(/^date\+(\d{1,4})$/);
       if (d && Number(d[1]) >= 1 && Number(d[1]) <= 3650) continue;
-      return `unsupported placeholder {${p}} (use {label}, {date} or {date+N})`;
+      return `unsupported placeholder {${p}} (use {label}, {code}, {date} or {date+N})`;
     }
     const lit = raw.replace(PLACEHOLDER, "");
     if ([
@@ -438,6 +438,17 @@ var KR6 = (() => {
               urlPrefix: p.urlPrefix,
               type: "keyrack.readKey"
             };
+          case "keyrack.gmailCode":
+            return {
+              kind: "gmailCode",
+              from: typeof p.from === "string" ? p.from : "",
+              since: numInRange(p.since, 1, 120, 15),
+              u: numInRange(p.u, 0, 9, 0),
+              want: p.want === "link" ? "link" : "code",
+              hosts: Array.isArray(p.hosts) ? p.hosts.filter((h) => typeof h === "string" && /^[\w.-]+$/.test(h)).slice(0, 8) : [],
+              timeout: numInRange(p.timeout, 5e3, 6e4, 25e3),
+              type: "keyrack.gmailCode"
+            };
         }
         return {
           kind: "refuse",
@@ -453,6 +464,105 @@ var KR6 = (() => {
   function mintIndexV2(recipe) {
     const steps = recipe && Array.isArray(recipe.steps) ? recipe.steps : [];
     return steps.findIndex((s) => s && s.type === "customStep" && s.name === "keyrack.mint");
+  }
+  var numInRange = (v, lo, hi, dflt) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : dflt;
+  };
+  function gmailSearchUrl(o) {
+    const epoch = Math.floor(Date.now() / 1e3) - numInRange(o.sinceMinutes, 1, 120, 15) * 60;
+    const q = [
+      "in:anywhere",
+      "-in:trash",
+      `after:${epoch}`
+    ];
+    const from = String(o.from ?? "").trim();
+    if (from) q.push(`from:${from}`);
+    const enc = encodeURIComponent(q.join(" ")).replace(/%20/g, "+").replace(/%3A/gi, ":");
+    return `https://mail.google.com/mail/u/${numInRange(o.u, 0, 9, 0)}/#search/${enc}`;
+  }
+  var CODEY = /code|otp|passcode|\bpin\b|verif/i;
+  var LINKY = /verif|confirm|activate|magic|sign-?in|log-?in|invite|email/i;
+  var BADLINK = /unsub|preferences|privacy|terms|blog|help|calendar\.google|accounts\.google|mail\.google/i;
+  function pickGmailLink(hrefs, hosts) {
+    const list = (Array.isArray(hrefs) ? hrefs : []).filter((h) => /^https:\/\//i.test(h) && !BADLINK.test(h));
+    const onHost = (u) => {
+      try {
+        const h = new URL(u).hostname.toLowerCase();
+        return !!hosts && hosts.some((d) => h === d.toLowerCase() || h.endsWith("." + String(d).toLowerCase()));
+      } catch {
+        return false;
+      }
+    };
+    if (hosts && hosts.length) {
+      return list.find((u) => onHost(u) && LINKY.test(u)) || list.find((u) => onHost(u)) || null;
+    }
+    return list.find((u) => LINKY.test(u)) || list[0] || null;
+  }
+  function extractGmailCode(text) {
+    const t = String(text ?? "");
+    const re = /(?<![\dA-Za-z])(\d[\d -]{2,10}\d)(?![\dA-Za-z])/g;
+    for (const m of t.matchAll(re)) {
+      const digits = m[1].replace(/[\s-]/g, "");
+      if (digits.length < 4 || digits.length > 8) continue;
+      const at = m.index ?? 0;
+      const before = t.slice(Math.max(0, at - 60), at);
+      const after = t.slice(at + m[0].length, at + m[0].length + 40);
+      if (CODEY.test(before) || CODEY.test(after)) return digits;
+    }
+    return null;
+  }
+  function substituteCode(value, code) {
+    return String(value).replace(/\{code\}/g, code);
+  }
+  function gmailSearchRows(_arg) {
+    const rows = [];
+    for (const tr of Array.from(document.querySelectorAll("tr.zA"))) {
+      const em = tr.querySelector(".yW span[email]");
+      const text = String(tr.textContent || "").replace(/\s+/g, " ").trim();
+      if (text) rows.push({
+        email: em && em.getAttribute ? String(em.getAttribute("email") || "") : "",
+        text
+      });
+    }
+    const body = String(document.body && document.body.textContent || "");
+    const signedIn = body.length > 0 && !/to continue to Gmail|sign in to continue/i.test(body.slice(0, 2e3));
+    let probe;
+    if (!rows.length) {
+      const cand = [
+        "tr.zA",
+        "[gh=tl] tr",
+        "div[role=listitem]",
+        "tr"
+      ].map((s) => `${s}:${document.querySelectorAll(s).length}`).join(" ");
+      probe = `${String(document && document.title || "").slice(0, 60)} | ${cand}`;
+    }
+    return {
+      rows,
+      signedIn,
+      probe
+    };
+  }
+  function gmailOpenRow(n) {
+    const rows = Array.from(document.querySelectorAll("tr.zA"));
+    const tr = rows[Math.max(0, Math.min(rows.length - 1, Number(n) || 0))];
+    if (!tr) return false;
+    const t = tr.querySelector("div[role=link], .xS") || tr;
+    t.click();
+    return true;
+  }
+  function gmailBodyText(_arg) {
+    const els = Array.from(document.querySelectorAll("div.a3s, div.ii.gt"));
+    const t = els.map((e) => String(e.textContent || "")).join("\n").trim();
+    return t || null;
+  }
+  function gmailLinks(_arg) {
+    const out = [];
+    for (const a of Array.from(document.querySelectorAll("div.a3s a[href], div.ii a[href]"))) {
+      const h = String(a.href || "");
+      if (/^https:\/\//i.test(h)) out.push(h);
+    }
+    return out;
   }
   function readOpV2(recipe) {
     const steps = recipe && Array.isArray(recipe.steps) ? recipe.steps : [];
@@ -999,7 +1109,7 @@ var KR6 = (() => {
       masked: n
     };
   }
-  return { FORMAT_V2, isV2Recipe, stepOp, mintIndexV2, readOpV2, locateArgs, doStepFor, onDomains, driveOpenProblem, tabState, fillProblem, renderFill, sensitiveHost, loginOnlyHost, hostOf, v2Locate, refTarget, clearMark, pageEvent, keyOverlay, healable, webmcpScan, webmcpCall, webmcpVet, CREATE_KEY_SOURCE };
+  return { FORMAT_V2, isV2Recipe, stepOp, mintIndexV2, readOpV2, locateArgs, doStepFor, onDomains, driveOpenProblem, tabState, fillProblem, renderFill, sensitiveHost, loginOnlyHost, hostOf, v2Locate, refTarget, clearMark, pageEvent, keyOverlay, healable, webmcpScan, webmcpCall, webmcpVet, CREATE_KEY_SOURCE, gmailSearchUrl, gmailSearchRows, gmailOpenRow, gmailLinks, gmailBodyText, pickGmailLink, extractGmailCode, substituteCode };
 })();
 
 if (typeof module !== "undefined") {
