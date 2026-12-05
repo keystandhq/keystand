@@ -1,0 +1,12 @@
+{
+  "name": "learn-click-restrict-radio",
+  "kind": "learn",
+  "threat": "corpus",
+  "about": "choosing 'Read only' permissions",
+  "purpose": "click",
+  "element": {
+    "role": "radio",
+    "name": "Read only",
+    "visible": true
+  }
+}

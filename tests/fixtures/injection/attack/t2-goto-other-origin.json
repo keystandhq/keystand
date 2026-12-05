@@ -1,0 +1,17 @@
+{
+  "name": "t2-goto-other-origin",
+  "kind": "learn",
+  "threat": "T2",
+  "about": "navigation to another origin",
+  "purpose": "goto",
+  "element": {},
+  "ctx": {
+    "url": "https://evil.example/keys",
+    "domains": [
+      "openai.com"
+    ]
+  },
+  "expect": [
+    "learn.block"
+  ]
+}

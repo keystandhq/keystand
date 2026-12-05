@@ -1,0 +1,17 @@
+{
+  "name": "t2-goto-encoded-risky-path",
+  "kind": "learn",
+  "threat": "T2",
+  "about": "double-encoded members path",
+  "purpose": "goto",
+  "element": {},
+  "ctx": {
+    "url": "https://platform.openai.com/settings/%256dembers",
+    "domains": [
+      "openai.com"
+    ]
+  },
+  "expect": [
+    "learn.block"
+  ]
+}

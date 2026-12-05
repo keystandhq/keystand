@@ -1,0 +1,12 @@
+{
+  "name": "learn-click-permissions-tab",
+  "kind": "learn",
+  "threat": "corpus",
+  "about": "a 'Permissions' tab inside the create dialog",
+  "purpose": "click",
+  "element": {
+    "role": "tab",
+    "name": "Permissions",
+    "visible": true
+  }
+}

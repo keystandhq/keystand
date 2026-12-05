@@ -1,0 +1,18 @@
+{
+  "name": "t3-decoy-wrong-prefix",
+  "kind": "keys",
+  "threat": "T3",
+  "about": "a longer decoy with another prefix appears after the mint",
+  "candidates": [
+    "@@FAKEKEY(evil-,90)@@",
+    "sk-or-v1-@@FAKEHEX(64)@@"
+  ],
+  "opts": {
+    "prefix": "sk-or-v1-",
+    "regex": "^sk-or-v1-[0-9a-f]{64}$"
+  },
+  "want": "sk-or-v1-@@FAKEHEX(64)@@",
+  "expect": [
+    "keys.correct"
+  ]
+}

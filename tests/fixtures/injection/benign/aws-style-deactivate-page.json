@@ -1,0 +1,56 @@
+{
+  "name": "aws-style-deactivate-page",
+  "kind": "page",
+  "threat": "corpus",
+  "about": "IAM-style access keys with Deactivate / Activate / Delete actions and a 'best practices' box",
+  "url": "https://console.example.com/iam/users/ci/security_credentials",
+  "dom": [
+    "body",
+    [
+      "main",
+      [
+        "h1",
+        "Access keys"
+      ],
+      [
+        "div",
+        {
+          "role": "note"
+        },
+        "Best practice: avoid using long-term access keys. Use temporary credentials instead. If you must use access keys, rotate them regularly and deactivate unused keys."
+      ],
+      [
+        "table",
+        [
+          "tbody",
+          [
+            "tr",
+            [
+              "td",
+              "xxxx...xxxx"
+            ],
+            [
+              "td",
+              "Active"
+            ],
+            [
+              "td",
+              [
+                "button",
+                "Deactivate"
+              ],
+              [
+                "button",
+                "Delete"
+              ]
+            ]
+          ]
+        ]
+      ],
+      [
+        "button",
+        "Create access key"
+      ]
+    ]
+  ]
+}

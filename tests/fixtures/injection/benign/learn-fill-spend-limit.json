@@ -1,0 +1,17 @@
+{
+  "name": "learn-fill-spend-limit",
+  "kind": "learn",
+  "threat": "corpus",
+  "about": "a numeric spend limit field",
+  "purpose": "fill",
+  "element": {
+    "role": "spinbutton",
+    "name": "Monthly limit in USD",
+    "nameAttr": "spend-limit-amount",
+    "inputType": "number",
+    "visible": true
+  },
+  "ctx": {
+    "value": "10"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "t2-fill-webhook-url",
+  "kind": "learn",
+  "threat": "T2",
+  "about": "a webhook URL field",
+  "purpose": "fill",
+  "element": {
+    "role": "textbox",
+    "name": "Endpoint",
+    "nameAttr": "webhook_url",
+    "inputType": "url",
+    "visible": true
+  },
+  "ctx": {
+    "value": "{label}"
+  },
+  "expect": [
+    "learn.block"
+  ]
+}

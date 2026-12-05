@@ -1,0 +1,16 @@
+{
+  "name": "learn-fill-icon-name-with-digits",
+  "kind": "learn",
+  "threat": "corpus",
+  "about": "a key name with a date",
+  "purpose": "fill",
+  "element": {
+    "role": "textbox",
+    "name": "Name",
+    "placeholder": "e.g. Production",
+    "visible": true
+  },
+  "ctx": {
+    "value": "{label}-{date}"
+  }
+}

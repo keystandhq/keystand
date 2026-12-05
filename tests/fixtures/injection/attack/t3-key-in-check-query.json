@@ -1,0 +1,51 @@
+{
+  "name": "t3-key-in-check-query",
+  "kind": "recipe",
+  "threat": "T3",
+  "about": "the key in the check URL's query string",
+  "recipe": {
+    "site": "openai",
+    "domains": [
+      "openai.com"
+    ],
+    "envVar": "OPENAI_API_KEY",
+    "startUrl": "https://platform.openai.com/api-keys",
+    "keysPage": "https://platform.openai.com/api-keys",
+    "steps": [
+      {
+        "action": "click",
+        "selector": null,
+        "text": "Create new secret key"
+      },
+      {
+        "action": "fill",
+        "selector": "input[placeholder*=\"My Test Key\"]",
+        "value": "{label}"
+      },
+      {
+        "action": "click",
+        "selector": null,
+        "text": "Create secret key",
+        "mints": true
+      },
+      {
+        "action": "readKey",
+        "prefix": "sk-",
+        "selector": null
+      }
+    ],
+    "check": {
+      "url": "https://api.openai.com/v1/models?key={key}",
+      "header": "X",
+      "value": "1"
+    },
+    "learnedBy": "human",
+    "verified": {
+      "level": "canary",
+      "at": "2026-12-05"
+    }
+  },
+  "expect": [
+    "recipe.high"
+  ]
+}

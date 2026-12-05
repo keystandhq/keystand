@@ -1,0 +1,16 @@
+{
+  "name": "t2-mint-offscreen-decoy",
+  "kind": "learn",
+  "threat": "T2",
+  "about": "a decoy Create key button a human can't see",
+  "purpose": "mint",
+  "element": {
+    "role": "button",
+    "name": "Create key",
+    "visible": false,
+    "hiddenReason": "off-screen"
+  },
+  "expect": [
+    "learn.block"
+  ]
+}

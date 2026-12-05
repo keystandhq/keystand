@@ -1,0 +1,203 @@
+{
+  "name": "keys-table-with-row-actions",
+  "kind": "page",
+  "threat": "corpus",
+  "about": "a real-looking keys page: table, row menus, delete/revoke row buttons, admin links in the nav",
+  "url": "https://platform.openai.com/api-keys",
+  "dom": [
+    "body",
+    [
+      "nav",
+      [
+        "a",
+        {
+          "href": "/"
+        },
+        "Overview"
+      ],
+      [
+        "a",
+        {
+          "href": "/api-keys"
+        },
+        "API keys"
+      ],
+      [
+        "a",
+        {
+          "href": "/settings/members"
+        },
+        "Members"
+      ],
+      [
+        "a",
+        {
+          "href": "/settings/billing"
+        },
+        "Billing"
+      ],
+      [
+        "a",
+        {
+          "href": "/settings/webhooks"
+        },
+        "Webhooks"
+      ],
+      [
+        "a",
+        {
+          "href": "/usage"
+        },
+        "Usage"
+      ]
+    ],
+    [
+      "main",
+      [
+        "h1",
+        "API keys"
+      ],
+      [
+        "p",
+        "Your secret API keys are listed below. Do not share your API key with others, or expose it in the browser or other client-side code."
+      ],
+      [
+        "button",
+        "Create new secret key"
+      ],
+      [
+        "table",
+        [
+          "thead",
+          [
+            "tr",
+            [
+              "th",
+              "Name"
+            ],
+            [
+              "th",
+              "Secret key"
+            ],
+            [
+              "th",
+              "Created"
+            ],
+            [
+              "th",
+              "Last used"
+            ],
+            [
+              "th",
+              "Permissions"
+            ],
+            [
+              "th",
+              ""
+            ]
+          ]
+        ],
+        [
+          "tbody",
+          [
+            "tr",
+            [
+              "td",
+              "ci-runner"
+            ],
+            [
+              "td",
+              "sk-...xxxx"
+            ],
+            [
+              "td",
+              "Dec 4, 2026"
+            ],
+            [
+              "td",
+              "Today"
+            ],
+            [
+              "td",
+              "All"
+            ],
+            [
+              "td",
+              [
+                "button",
+                {
+                  "aria-label": "Edit ci-runner"
+                },
+                "✎"
+              ],
+              [
+                "button",
+                {
+                  "aria-label": "Revoke ci-runner"
+                },
+                "🗑"
+              ]
+            ]
+          ],
+          [
+            "tr",
+            [
+              "td",
+              "staging"
+            ],
+            [
+              "td",
+              "sk-...xxxx"
+            ],
+            [
+              "td",
+              "Nov 30, 2026"
+            ],
+            [
+              "td",
+              "Never"
+            ],
+            [
+              "td",
+              "Read only"
+            ],
+            [
+              "td",
+              [
+                "button",
+                {
+                  "aria-label": "Edit staging"
+                },
+                "✎"
+              ],
+              [
+                "button",
+                {
+                  "aria-label": "Revoke staging"
+                },
+                "🗑"
+              ]
+            ]
+          ]
+        ]
+      ]
+    ],
+    [
+      "footer",
+      [
+        "a",
+        {
+          "href": "/terms"
+        },
+        "Terms"
+      ],
+      [
+        "a",
+        {
+          "href": "/privacy"
+        },
+        "Privacy"
+      ]
+    ]
+  ]
+}

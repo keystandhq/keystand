@@ -5,6 +5,7 @@
 import { DIGITS_RE, EMAIL_RE, KEY_RE, pyMatch, SITE_RE, UUID_RE } from "./patterns.ts";
 import { isObj, isStr, type LintResult, type Obj } from "./recipe/lint_v1.ts";
 import type { Registry } from "./recipe/lint_v2.ts";
+import { classifyText } from "./injection.ts";
 
 export const FORMAT_BRIEF = "keyrack.brief/1";
 export const FACT_FIELDS = [
@@ -155,6 +156,14 @@ export function lintBrief(b: unknown, site: string | null = null, o: BriefOpts =
   };
   const strRules = (s: string, p: string) => {
     if (SELECTOR_STR.test(s)) E.push(`${p}: looks like a selector; briefs hold no selectors`);
+    // briefs are written from crawled docs: text that addresses an AI is a warning for the reviewer
+    // (docs/research/prompt-injection.md; our own notes may name Keyrack, so "tooling" is skipped)
+    if (!/(?:^|\.)(?:source|fetchedAt|confidence|format|site|updated)$/.test(p)) {
+      const cl = classifyText(s, { skip: ["tooling"] });
+      if (cl.level === "strong") {
+        W.push(`${p}: text addressed to an AI agent (${cl.hits.map((h) => h.id).join(", ")}); review before use`);
+      }
+    }
     if (EMAIL_RE.test(s)) E.push(`${p}: contains an email address`);
     const urls = [...s.matchAll(/[a-z][a-z0-9+.-]*:\/\/[^\s"'<>)]+/gi)].map((m) => m[0]);
     const rest = urls.reduce((t, u) => t.replace(u, " "), s);
