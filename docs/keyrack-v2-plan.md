@@ -520,7 +520,45 @@ Port `kgstores/` (runner, every store, flow, sync, where, scan, fingerprint, rot
 `doctor`, `profiles`, `perms`, `label`, `import`. Port the Python tests' intent to `deno test` (one TS test
 file per Python test module, same fake CLIs: `tests/fakes/fakecli.py` stays and is put first on PATH).
 Differential: every command with `--json` run by both against the same temp HOME + fakes, outputs compared.
-**Exit:** all ported tests green; differential suite green for every JSON command; the user runs
+
+**Existing keys: discover and adopt** (new in Phase 4, built next to `where`/`rotate`). Keys the user made by
+hand before Keyrack, or outside it, become visible and, once a local copy is found, manageable.
+- `keyrack discover <site> [--json]`: **read-only**. Opens the recipe's `keysPage` and runs the existing `rows`
+  job (`listKeyRows`); every row becomes an **unmanaged** ledger entry with **no value**: site, account,
+  profile, the site's name for the key (`siteLabel`), the masked display verbatim (`siteRecord.display`, as
+  today), `siteKeyId` when the page carries one, and created / last-used / expiry / status where the page shows
+  them; flags `managed: false`, `valueKnown: false`, `source: "discover"`, `discoveredAt`. Re-running updates
+  those rows (matched by `siteKeyId`, else display + name) and marks rows that vanished `status: "gone"`. Where
+  the site has a list API, that is used instead of the page: Cloudflare `GET /user/tokens` (real `expires_on`,
+  `last_used_on`, policies → `perms`/`scope` with `permsSource: "site"`), later others with `managementApi` in
+  their brief (§7.1).
+- **Matching local copies** to site keys: the `where` scanner (`.env` files, stores' listings, shell and git
+  history, rc files) finds key-like values; for each, `mask_fits(value, display)` (the prefix and suffix the site
+  shows) and the recipe's `rowText` rules (e.g. OpenRouter `{label}({last3})`) are tried against the unmanaged
+  rows. Certainty: exactly one row fits → `display`; a prefix-only display (e.g. `sk-proj-…`) or several fits →
+  `ambiguous`, listed as candidates. A value that fits no row is reported as "a key Keyrack can't place".
+- `keyrack adopt <id> --from <path:VAR | store:name>`: only when the local copy fits **exactly one** unmanaged row.
+  Reads the value in memory, records `sha256` + fingerprint, puts a backup copy in the recovery store (Keychain),
+  adds a pointer for where it was found, and links it to that row: the entry becomes `managed: true`,
+  `valueKnown: true`, confidence `strong` (never `certain`: that only comes from a creation diff). Values are
+  never printed; output is id, site, name, display and where.
+- **Tracking unmanaged keys**: `list` shows them (marked `unmanaged`), expiry warnings, last-used, an
+  "unused for N days" finding (from the site's last-used column or API), and `where <id>` lists places by mask
+  match (certainty `display`/`ambiguous`, below `fingerprint`).
+- **Rotate/revoke**: an unmanaged key can be rotated only after `adopt`, or with `--include-unconfirmed` when
+  its places come from mask matching. Same rotate flow as today: mint the replacement with the same name and
+  perms, write it to every found place, grace period, revoke the old one only once the site's last-used stops
+  moving. Revoking an unused unmanaged key needs an explicit confirmation naming it (`--yes <siteLabel>`), and
+  the usual row-scoped revoke checks (display or siteKeyId must identify exactly one row).
+- **Safety**: discover only reads; it stores only the masked display the site already shows (not a secret);
+  Keyrack never infers or reconstructs full values from masks; the ledger still holds no paths (`--from` paths
+  become pointers by project id / store name, as today).
+- Building blocks already there: `rows`/`listKeyRows`, `mask_fits`, `import`, the `where` scanner, fingerprints,
+  Cloudflare's token API.
+
+**Exit:** all ported tests green; differential suite green for every JSON command; discover/adopt tested
+against recorded keys pages (minidom) and the fake Cloudflare API: re-discover marks gone rows, adopt refuses
+ambiguous and zero matches, no value appears in any output or in the ledger; the user runs
 `keyrack-next` for a week with the Python helper as fallback; then `keyrack` is renamed (Python kept as
 `keyrack-py` for one release).
 
