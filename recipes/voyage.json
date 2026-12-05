@@ -28,7 +28,8 @@
       "action": "click",
       "selector": "button[role=\"combobox\"]",
       "text": "Select project",
-      "note": "Project select (Radix); the only project is 'default project'. (No expect: the options list has no stable selector; the select can need a second click if the first races.)"
+      "note": "Project select (Radix); the only project is 'default project'. Re-clicked until its options list ([role=listbox]) appears (engine 3 expect); needs a live canary.",
+      "expect": "[role=listbox]"
     },
     {
       "action": "click",

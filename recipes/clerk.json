@@ -45,7 +45,8 @@
     "menuItem": null,
     "nativeConfirm": null,
     "confirmButton": "Delete key",
-    "note": "Row icon button 'Delete API key <name>' > dialog 'Delete Secret Key' naming the key; requires TYPING Delete (input[name=extraConfirmation]) before 'Delete key': no recipe step for typing, finish by hand. Row shows only name/date, key hidden behind 'Show key', so match is weak. The site-made 'default' key must never be touched."
+    "note": "Row icon button 'Delete API key <name>' > dialog 'Delete Secret Key' naming the key, with a field (input[name=extraConfirmation]) that must read Delete (revoke.confirmType, engine 7) > 'Delete key'. Row shows only name/date, key hidden behind 'Show key', so match is weak. The site-made 'default' key must never be touched.",
+    "confirmType": "Delete"
   },
   "learnedBy": "agent",
   "learnedAt": "2026-12-05T00:00:00Z",

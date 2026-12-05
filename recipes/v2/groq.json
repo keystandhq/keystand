@@ -39,7 +39,8 @@
         ["button[role=\"combobox\"]"]
       ],
       "keyrack": {
-        "note": "Expiration select trigger (shows 'No expiration'); re-clicked until the options list appears. (No expect: the options list has no stable selector; the select can need a second click if the first races.)"
+        "expect": "[role=listbox]",
+        "note": "Expiration select trigger (shows 'No expiration'). Re-clicked until its options list ([role=listbox]) appears (engine 3 expect); needs a live canary."
       }
     },
     {
@@ -49,7 +50,8 @@
         ["text/30 days"]
       ],
       "keyrack": {
-        "note": "Option reads '30 days (<date>)'; substring match."
+        "expect": "button[role=\"combobox\"][data-state=\"closed\"]",
+        "note": "Option reads '30 days (<date>)'; substring match. expect: the select has closed again (the option was taken) before Submit."
       }
     },
     {

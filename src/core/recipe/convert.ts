@@ -70,7 +70,7 @@ export function stepV1ToV2(st: Obj): Obj {
       const p: Obj = {};
       if ("prefix" in st) p.prefix = st.prefix;
       if (isStr(st.selector) && st.selector) p.selectors = css(st.selector);
-      Object.assign(p, extras(st, ["from", "urlPrefix", "note"]));
+      Object.assign(p, extras(st, ["from", "urlPrefix", "reveal", "note"]));
       return { type: "customStep", name: "keyrack.readKey", parameters: p };
     }
   }

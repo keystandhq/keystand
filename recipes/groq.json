@@ -31,13 +31,15 @@
       "action": "click",
       "selector": "button[role=\"combobox\"]",
       "text": null,
-      "note": "Expiration select trigger (shows 'No expiration'); re-clicked until the options list appears. (No expect: the options list has no stable selector; the select can need a second click if the first races.)"
+      "note": "Expiration select trigger (shows 'No expiration'). Re-clicked until its options list ([role=listbox]) appears (engine 3 expect); needs a live canary.",
+      "expect": "[role=listbox]"
     },
     {
       "action": "click",
       "selector": null,
       "text": "30 days",
-      "note": "Option reads '30 days (<date>)'; substring match."
+      "note": "Option reads '30 days (<date>)'; substring match. expect: the select has closed again (the option was taken) before Submit.",
+      "expect": "button[role=\"combobox\"][data-state=\"closed\"]"
     },
     {
       "action": "click",

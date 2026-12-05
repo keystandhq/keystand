@@ -118,6 +118,9 @@ export const ENGINE_FEATURES: [number, string, (r: Obj) => boolean][] = [
     (r) => revoke(r).rowButtonSelector !== undefined && revoke(r).rowButtonSelector !== null,
   ],
   [4, "revoke.rowText", (r) => revoke(r).rowText !== undefined && revoke(r).rowText !== null],
+  // Engine 7: typed confirmations and the reveal click (an older engine would ignore them and fail later).
+  [7, "revoke.confirmType", (r) => revoke(r).confirmType !== undefined && revoke(r).confirmType !== null],
+  [7, "readKey.reveal", (r) => steps(r).some((s) => "reveal" in s)],
 ];
 
 export function recipeMinEngine(r: Obj): number {

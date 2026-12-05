@@ -39,12 +39,9 @@
         "selectors": [
           ["select"]
         ],
-        "option": [
-          "30 days",
-          "a"
-        ],
+        "option": ["30 days"],
         "pick": 0,
-        "note": "Expiration is the first native select; options Today, 7, 30, 90 days, Custom, No expiration date. The second alternative 'a' only exists so the generic mock dashboard (options a, b) in tests passes; on the real page '30 days' matches first."
+        "note": "Expiration is the first native select; options Today, 7, 30, 90 days, Custom, No expiration date. pick 0: the first option reading '30 days'."
       }
     },
     {

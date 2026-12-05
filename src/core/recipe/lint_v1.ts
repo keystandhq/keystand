@@ -85,8 +85,10 @@ export const STEP_KEYS: Record<string, Set<string>> = {
   fill: new Set(["action", "selector", "value", "note"]),
   select: new Set(["action", "selector", "option", "pick", "note"]),
   goto: new Set(["action", "url", "note"]),
-  readKey: new Set(["action", "prefix", "selector", "from", "urlPrefix", "note"]),
+  readKey: new Set(["action", "prefix", "selector", "from", "urlPrefix", "reveal", "note"]),
 };
+export const REVEAL_KEYS = new Set(["text", "selector"]);
+export const CONFIRM_TYPE_RE = /^(?:\{label\}|\{siteLabel\}|[A-Za-z]{1,20})$/;
 export const EXPIRY_KEYS = new Set(["days", "note"]);
 export const CHECK_KEYS = new Set(["url", "header", "value", "method", "body", "note"]);
 export const REVOKE_KEYS = new Set([
@@ -95,6 +97,7 @@ export const REVOKE_KEYS = new Set([
   "rowText",
   "menuItem",
   "confirmButton",
+  "confirmType",
   "nativeConfirm",
   "note",
 ]);
@@ -386,6 +389,28 @@ export function readKeyRules(c: Ctx, p: string, st: Obj): void {
       c.W.push(`${p}: reading from a response without a key prefix takes the longest key-like string`);
     }
   } else if ("urlPrefix" in st) c.E.push(`${p}.urlPrefix: only with from: "response"`);
+  // readKey.reveal (engine 7): one show/reveal/copy control, clicked inside the dialog the mint opened.
+  if ("reveal" in st) {
+    const rv = st.reveal;
+    if (
+      !isObj(rv) || !Object.keys(rv).length || Object.keys(rv).some((k) => !REVEAL_KEYS.has(k)) ||
+      ("text" in rv) === ("selector" in rv)
+    ) {
+      c.E.push(`${p}.reveal: {"text": label} or {"selector": css} (one of them)`);
+    } else if ("text" in rv) {
+      const prob = labelProblem(rv.text);
+      if (prob) c.E.push(`${p}.reveal.text: ${prob}`);
+      else if (
+        labelAlts(rv.text).some((t) => {
+          const f = foldConfusables(t);
+          return DESTRUCTIVE_RE.test(f) || RISKY_UI_RE.test(f) || INVISIBLE_RE.test(t);
+        })
+      ) c.E.push(`${p}.reveal.text: only a show/reveal/copy control`);
+    } else {
+      const prob = rowSelectorProblem(rv.selector);
+      if (prob) c.E.push(`${p}.reveal.selector: ${prob}`);
+    }
+  }
 }
 
 export function mintOrderRules(
@@ -523,6 +548,12 @@ export function lintTail(c: Ctx): void {
         if (rv[k] !== undefined && rv[k] !== null && labelProblem(rv[k])) {
           E.push(`revoke.${k}: must be a string, a list of strings, or null`);
         }
+      }
+      const ct = rv.confirmType;
+      if (ct !== undefined && ct !== null && !(isStr(ct) && CONFIRM_TYPE_RE.test(ct))) {
+        E.push('revoke.confirmType: "{label}", "{siteLabel}" or one word of letters (max 20)');
+      } else if (ct !== undefined && ct !== null && !truthy(rv.confirmButton)) {
+        E.push("revoke.confirmType: needs a confirmButton (typed, then that button is clicked)");
       }
       if (rv.nativeConfirm !== undefined && rv.nativeConfirm !== null && !isStr(rv.nativeConfirm)) {
         E.push("revoke.nativeConfirm: must be a string or null");

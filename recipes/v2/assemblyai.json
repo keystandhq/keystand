@@ -61,7 +61,8 @@
     "menuItem": "Delete",
     "nativeConfirm": null,
     "confirmButton": "Delete",
-    "note": "Row icon button 'Edit <name>' opens a menu (Rename / Delete). Confirm dialog requires TYPING the key name into a textbox before Delete enables: Keyrack has no step for that, so revoke must be finished by hand. Rows show 5 head + ... + 5 tail."
+    "note": "Row icon button 'Edit <name>' opens a menu (Rename / Delete). Confirm dialog requires TYPING the key name into a textbox before Delete enables: typed by revoke.confirmType {siteLabel} (engine 7; not yet run live). Rows show 5 head + ... + 5 tail.",
+    "confirmType": "{siteLabel}"
   },
   "learnedBy": "agent",
   "learnedAt": "2026-12-05T00:00:00Z",

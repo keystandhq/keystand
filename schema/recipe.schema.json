@@ -55,6 +55,7 @@
             "rowText": { "type": "string", "maxLength": 120, "pattern": "\\{label\\}.*\\{last[3-8]\\}|\\{last[3-8]\\}.*\\{label\\}", "description": "How a row shows our key when there is no masked display, e.g. {label}({last3}) (engine 4)" },
             "menuItem": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/label" }] },
             "confirmButton": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/label" }] },
+            "confirmType": { "type": "string", "pattern": "^(\\{label\\}|\\{siteLabel\\}|[A-Za-z]{1,20})$", "description": "Typed into the confirm dialog's one text field before confirmButton (engine 7)" },
             "nativeConfirm": { "type": ["string", "null"] },
             "note": { "type": "string" }
           }
@@ -144,6 +145,11 @@
             "from": { "enum": ["dom", "response"] },
             "urlPrefix": { "$ref": "#/$defs/https" },
             "selector": { "$ref": "#/$defs/nullableString" },
+            "reveal": {
+              "type": "object", "additionalProperties": false, "minProperties": 1, "maxProperties": 1,
+              "properties": { "text": { "$ref": "#/$defs/label" }, "selector": { "type": "string", "minLength": 1, "maxLength": 100 } },
+              "description": "Clicked inside the dialog the mint opened, after the mint, before reading (engine 7)"
+            },
             "note": { "type": "string" }
           }
         }

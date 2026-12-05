@@ -59,7 +59,8 @@
         ["text/No expiration"]
       ],
       "keyrack": {
-        "note": "Expiration select trigger; options No expiration, 30/60/90 days, 1 year, Custom date. (No expect: the options list has no stable selector; the select can need a second click if the first races.)"
+        "expect": "[role=listbox]",
+        "note": "Expiration select trigger; options No expiration, 30/60/90 days, 1 year, Custom date. Re-clicked until its options list ([role=listbox]) appears (engine 3 expect); needs a live canary."
       }
     },
     {
@@ -76,7 +77,8 @@
         ["text/Developer"]
       ],
       "keyrack": {
-        "note": "Role select trigger (shows 'Developer ...'); options Full access, Viewer, Developer, Application, Scores ingestion. (No expect: the options list has no stable selector; the select can need a second click if the first races.)"
+        "expect": "[role=listbox]",
+        "note": "Role select trigger (shows 'Developer ...'); options Full access, Viewer, Developer, Application, Scores ingestion. Re-clicked until its options list ([role=listbox]) appears (engine 3 expect); needs a live canary."
       }
     },
     {

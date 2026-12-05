@@ -217,7 +217,11 @@ function mockDashboard(v1, key) {
       if (t) tree.push(t);
       else if (tree[1].role === undefined && tree[0] !== "button") tree[1].role = "button";
     } else if (st.action === "fill") tree = elementFor(st.selector, "input");
-    else if (st.action === "select") tree = ["select", elementFor(st.selector)[1], ["option", "a"], ["option", "b"]];
+    else if (st.action === "select") {
+      // the recipe's own option labels (first alternative wins), after a decoy option the recipe must not pick
+      const want = Array.isArray(st.option) ? st.option : st.option ? [st.option] : [];
+      tree = ["select", elementFor(st.selector)[1], ["option", "Choose one"], ...want.map((o) => ["option", o]), ...(want.length ? [] : [["option", "b"]])];
+    }
     if (!tree) { els.push(null); return; }
     tree[1] = { ...tree[1], "data-step": String(i) };
     if (i > 0) tree[1].hidden = "";
@@ -236,6 +240,16 @@ function mockDashboard(v1, key) {
     d.addEventListener("click", () => trace.push("decoy:" + t));
     pageEl.append(d);
   }
+  // click.expect: the element the click should open (an options list, a dialog part) appears only after that click;
+  // it goes in the dialog (a "[role=dialog] x" selector is satisfied there), after every step element.
+  const expects = steps.map((st, i) => {
+    if (st.action !== "click" || !st.expect) return null;
+    const tree = elementFor(st.expect);
+    tree[1] = { ...tree[1], hidden: "", "data-expect": String(i) };
+    const el = mini.build(tree);
+    dlg.append(el);
+    return el;
+  });
   const next = (i) => { for (let j = i + 1; j < steps.length; j++) if (els[j]) { els[j].removeAttribute("hidden"); if (steps[j].action !== "readKey") return; } };
   steps.forEach((st, i) => {
     const el = els[i];
@@ -243,6 +257,7 @@ function mockDashboard(v1, key) {
     if (st.action === "click") {
       el.addEventListener("click", () => {
         trace.push(`click:${i}`);
+        if (expects[i]) expects[i].removeAttribute("hidden");
         if (i === mintAt) {
           if (fromResponse) win.fetch(createUrl, { method: "POST" });
           else dlg.append(mini.build(["div", ["p", "Save this key, it is shown once"], ["code", { id: "newkey" }, key]]));

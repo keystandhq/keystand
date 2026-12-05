@@ -29,7 +29,7 @@ function toV2(r) {
     }
     if (st.action === "select") return { type: "customStep", name: "keyrack.select", parameters: { selectors: css(st.selector), ...pickx(st, ["option", "pick", "note"]) } };
     if (st.action === "goto") return { type: "navigate", url: st.url, ...(st.note ? { keyrack: pickx(st, ["note"]) } : {}) };
-    if (st.action === "readKey") return { type: "customStep", name: "keyrack.readKey", parameters: { ...pickx(st, ["prefix"]), ...(st.selector ? { selectors: css(st.selector) } : {}), ...pickx(st, ["from", "urlPrefix", "note"]) } };
+    if (st.action === "readKey") return { type: "customStep", name: "keyrack.readKey", parameters: { ...pickx(st, ["prefix"]), ...(st.selector ? { selectors: css(st.selector) } : {}), ...pickx(st, ["from", "urlPrefix", "reveal", "note"]) } };
     throw new Error("unknown action " + st.action);
   });
   return { format: KR6.FORMAT_V2, ...r, steps };

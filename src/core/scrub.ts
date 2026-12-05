@@ -30,7 +30,7 @@ export const SHARE_KEYS = [
 ];
 const SUB_KEYS: Record<string, string[]> = {
   check: ["url", "header", "value", "method", "body"],
-  revoke: ["rowButton", "rowButtonSelector", "rowText", "menuItem", "confirmButton", "nativeConfirm"],
+  revoke: ["rowButton", "rowButtonSelector", "rowText", "menuItem", "confirmButton", "confirmType", "nativeConfirm"],
   account: ["page", "url", "field"],
   expiry: ["days"],
 };

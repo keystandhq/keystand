@@ -46,7 +46,7 @@ HOME = kgcompat.migrate_home()
 HOST, PORT = "127.0.0.1", 8799
 # Recipe engine version. Bump when the extension learns a new action or field; the bundler
 # stamps each recipe with the engine it needs (ENGINE_FEATURES) and old extensions are refused.
-ENGINE = 5  # keep in step with ENGINE in extension/background.js
+ENGINE = 7  # keep in step with ENGINE in extension/background.js
 RECIPES = Path(__file__).resolve().parent / "recipes"
 SITE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 
@@ -73,6 +73,13 @@ class JobBox:
                 if left <= 0:
                     raise queue.Empty
                 self.cv.wait(left)
+
+    def drop(self, jid):
+        """Withdraw a job nobody has picked up yet (its caller gave up). True if it was still queued."""
+        with self.cv:
+            n = len(self.items)
+            self.items = [j for j in self.items if j.get("id") != jid]
+            return len(self.items) != n
 
 
 jobs = JobBox()
@@ -193,6 +200,14 @@ def requeue_lost_jobs():
         for jid, (job, t) in list(unacked.items()):
             if now - t > ACK_SECONDS and jid in events:
                 unacked.pop(jid, None)
+                if job.get("cmd") == "revoke":
+                    # A revoke is never run twice: the first copy may be half-way through on the site.
+                    results[jid] = {"id": jid, "error": "the extension took the revoke but didn't acknowledge it; not retried "
+                                    "(check the site, then `keyrack match` and revoke again)",
+                                    "errorInfo": {"kind": "revoke-not-acked", "step": None, "action": "revoke"}}
+                    events[jid].set()
+                    sys.stderr.write("keyrack: revoke job not acked; not requeued\n")
+                    continue
                 jobs.put(job)
                 sys.stderr.write(f"keyrack: job {job.get('cmd')} not acked, requeued\n")
 
@@ -247,7 +262,9 @@ STEP_KEYS = {"click": {"action", "text", "textRe", "selector", "pick", "expect",
              "fill": {"action", "selector", "value", "note"},
              "select": {"action", "selector", "option", "pick", "note"},
              "goto": {"action", "url", "note"},
-             "readKey": {"action", "prefix", "selector", "from", "urlPrefix", "note"}}
+             "readKey": {"action", "prefix", "selector", "from", "urlPrefix", "reveal", "note"}}
+REVEAL_KEYS = {"text", "selector"}
+CONFIRM_TYPE_RE = re.compile(r"^(?:\{label\}|\{siteLabel\}|[A-Za-z]{1,20})$")
 EXPIRY_KEYS = {"days", "note"}
 DATE_PLUS_RE = re.compile(r"\{date\+(\d{1,4})\}")
 # Prompt-injection hardening (see docs/research/prompt-injection.md): zero-width/bidi characters and
@@ -368,7 +385,7 @@ def regex_problem(src):
         return "doesn't compile"
     return None
 CHECK_KEYS = {"url", "header", "value", "method", "body", "note"}
-REVOKE_KEYS = {"rowButton", "rowButtonSelector", "rowText", "menuItem", "confirmButton", "nativeConfirm", "note"}
+REVOKE_KEYS = {"rowButton", "rowButtonSelector", "rowText", "menuItem", "confirmButton", "confirmType", "nativeConfirm", "note"}
 # revoke.rowText: our label plus the last N characters of the key, as the keys page shows a row
 # (e.g. "{label}({last3})"). Placeholders are filled by the helper; the page text must contain it.
 ROWTEXT_LAST_RE = re.compile(r"\{last([3-8])\}")
@@ -586,6 +603,21 @@ def lint_recipe(r, site=None):
                     W.append(f"{p}: reading from a response without a key prefix takes the longest key-like string")
             elif "urlPrefix" in st:
                 E.append(f"{p}.urlPrefix: only with from: \"response\"")
+            if "reveal" in st:
+                rv_ = st["reveal"]
+                if not isinstance(rv_, dict) or not rv_ or set(rv_) - REVEAL_KEYS or ("text" in rv_) == ("selector" in rv_):
+                    E.append(f"{p}.reveal: {{\"text\": label}} or {{\"selector\": css}} (one of them)")
+                elif "text" in rv_:
+                    prob = label_problem(rv_["text"])
+                    if prob:
+                        E.append(f"{p}.reveal.text: {prob}")
+                    elif any(DESTRUCTIVE_RE.search(fold_confusables(t)) or RISKY_UI_RE.search(fold_confusables(t)) or INVISIBLE_RE.search(t)
+                             for t in label_alts(rv_["text"])):
+                        E.append(f"{p}.reveal.text: only a show/reveal/copy control")
+                else:
+                    prob = row_selector_problem(rv_["selector"])
+                    if prob:
+                        E.append(f"{p}.reveal.selector: {prob}")
         if act in ("click", "fill", "select"):
             words = [(f"{p}.text", t) for t in label_alts(st.get("text"))] + \
                     [(f"{p}.option", t) for t in label_alts(st.get("option"))] + \
@@ -655,6 +687,11 @@ def lint_recipe(r, site=None):
             for k in ("menuItem", "confirmButton"):
                 if rv.get(k) is not None and label_problem(rv[k]):
                     E.append(f"revoke.{k}: must be a string, a list of strings, or null")
+            ct = rv.get("confirmType")
+            if ct is not None and not (isinstance(ct, str) and CONFIRM_TYPE_RE.fullmatch(ct)):
+                E.append("revoke.confirmType: \"{label}\", \"{siteLabel}\" or one word of letters (max 20)")
+            elif ct is not None and not rv.get("confirmButton"):
+                E.append("revoke.confirmType: needs a confirmButton (typed, then that button is clicked)")
             if rv.get("nativeConfirm") is not None and not isinstance(rv["nativeConfirm"], str):
                 E.append("revoke.nativeConfirm: must be a string or null")
             for k in ("rowButton", "menuItem", "confirmButton", "nativeConfirm"):
@@ -872,6 +909,9 @@ ENGINE_FEATURES = [
     # label + key suffix. An engine 3 extension would ignore both and refuse safely; gate anyway.
     (4, "revoke.rowButtonSelector", lambda r: (r.get("revoke") or {}).get("rowButtonSelector") is not None),
     (4, "revoke.rowText", lambda r: (r.get("revoke") or {}).get("rowText") is not None),
+    # Engine 7: an older engine would ignore both and fail later (a disabled confirm button, a masked key): gate.
+    (7, "revoke.confirmType", lambda r: (r.get("revoke") or {}).get("confirmType") is not None),
+    (7, "readKey.reveal", lambda r: any("reveal" in s for s in _steps(r))),
 ]
 # Revoke jobs that pick the row by masked display or rowText (no site key ID) need this engine.
 ROW_IDENTITY_ENGINE = 4
@@ -1324,14 +1364,38 @@ def check_key(recipe, key: str):
     if method == "POST" and chk.get("body") is not None:
         data = str(chk["body"]).replace("{key}", key).encode()
         headers["Content-Type"] = "application/json"
+    # A plain client User-Agent: Cloudflare-fronted APIs (Groq, Clerk) answer 403 to "Python-urllib/3.x". Nothing
+    # identifying (no email, no profile) goes in it.
+    headers.setdefault("User-Agent", CHECK_UA)
+    headers.setdefault("Accept", "application/json")
     req = urllib.request.Request(chk["url"], data=data, method=method, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=15) as r:
             return 200 <= r.status < 300
     except urllib.error.HTTPError as e:
+        if e.code == 403 and challenge_403(e):
+            return None   # a bot wall, not the API saying no: unknown
         return False if e.code in (401, 403) else None
     except urllib.error.URLError:
         return None
+
+
+CHECK_UA = "keyrack/0.2"   # generic client name and version only
+
+
+def challenge_403(e) -> bool:
+    """Is this 403 a CDN/bot challenge page (HTML, Cloudflare) rather than the API refusing the key?"""
+    try:
+        hdr = e.headers or {}
+        ctype = str(hdr.get("Content-Type") or "").lower()
+        cf = bool(hdr.get("cf-mitigated") or hdr.get("CF-Mitigated")) or "cloudflare" in str(hdr.get("Server") or "").lower()
+        body = (e.read(4096) or b"").decode("utf-8", "replace").lower()
+    except Exception:
+        return False
+    html = "text/html" in ctype or body.lstrip().startswith(("<!doctype html", "<html"))
+    wall = any(w in body for w in ("cloudflare", "cf-chl", "challenge-platform", "attention required", "just a moment",
+                                   "access denied", "enable javascript and cookies"))
+    return html and (cf or wall) or (cf and not ctype.startswith("application/json"))
 
 
 def validate_key(key, prefix=""):
@@ -1394,6 +1458,31 @@ def expiry_note(e, today=None, soon=14):
     return f"expires in {d}d", d <= soon
 
 
+def key_regex_for(site, recipe=None):
+    """The full-match key regex from the pattern catalog (patterns/<site>.json: secret key types at "docs" confidence
+    or better), so readKey only takes a string shaped like this site's key. None when unknown or not consistent
+    with the recipe's prefix."""
+    try:
+        d = json.loads((Path(__file__).resolve().parent / "patterns" / f"{site}.json").read_text())
+    except (OSError, ValueError):
+        return None
+    pre = recipe_prefix(recipe)
+    rx = []
+    for kt in d.get("keyTypes") or []:
+        r_ = kt.get("regex") if isinstance(kt, dict) else None
+        if not (kt.get("secret") and kt.get("site") == site and kt.get("confidence") in ("docs", "verified", "live")
+                and isinstance(r_, str) and 0 < len(r_) <= 300 and "(?<" not in r_ and "(?P" not in r_):
+            continue
+        if pre and not (r_.startswith(pre) or r_.startswith(re.escape(pre))):
+            continue
+        try:
+            re.compile(r_)
+        except re.error:
+            continue
+        rx.append(f"(?:{r_})")
+    return "|".join(rx) or None
+
+
 def recipe_prefix(recipe) -> str:
     return next((s.get("prefix", "") for s in (recipe or {}).get("steps", []) if s.get("action") == "readKey"), "")
 
@@ -1415,10 +1504,18 @@ def visible_random(display: str, prefix: str) -> int:
 
 
 # Row attributes that describe UI state, styling or analytics, never a key's identity (data-state=closed, …).
+# Structural attributes (component names, source files, test hooks: Cohere's data-component=ApiKeyName, Sentry's
+# TableRow) are the same on every row, so they never identify a key.
 SITE_ID_NOISE = re.compile(r"^(?:data-(?:state|color|variant|size|theme|side|align|orientation|disabled|selected|"
-                           r"checked|highlighted|active|open|statsig[\w-]*|testid|tracking[\w-]*|analytics[\w-]*|"
+                           r"checked|highlighted|active|open|statsig[\w-]*|testid|test-id|test|cy|qa|e2e[\w-]*|component|"
+                           r"source[\w-]*|element|sentry[\w-]*|part|scope|tracking[\w-]*|analytics[\w-]*|"
                            r"radix[\w-]*|slot|index|[\w-]*tooltip[\w-]*)|aria-[\w-]+|class|style|role|type|tabindex)=", re.I)
 SITE_ID_VALUE = re.compile(r"^[\w:.\-]{6,}$")
+STRUCTURAL_ID = re.compile(r"^[A-Z][A-Za-z]+$|\.[tj]sx?$")   # "TableRow", "ApiKeyName", "KeyPreview.tsx"
+
+
+def structural_id(v) -> bool:
+    return bool(v) and bool(STRUCTURAL_ID.search(str(v)))
 
 
 def site_id(row) -> str:
@@ -1429,7 +1526,7 @@ def site_id(row) -> str:
         v = i.split("=", 1)[1] if "=" in i else i
         if i.startswith("reactKey=") and ":" in v:   # React keys like "[…]:key_ErYb…": keep the stable tail
             v = v.rsplit(":", 1)[1]
-        if SITE_ID_VALUE.fullmatch(v) and not v.isdigit():
+        if SITE_ID_VALUE.fullmatch(v) and not v.isdigit() and not structural_id(v):
             return v
     return None
 
@@ -1450,6 +1547,8 @@ def site_record(row, matched_by, confidence, rows=None, key=None, row_match=None
     (row_match: our label + key suffix, found in exactly one row); or None (revoke refuses)."""
     import datetime
     sid = site_id(row)
+    if sid and rows is not None and sum(1 for r in rows if site_id(r) == sid) != 1:
+        sid = None   # the same "id" on several rows describes the markup, not this key
     rec = {"display": row.get("display"), "siteKeyId": sid, "rowText": row.get("text"),
            "matchedBy": matched_by, "confidence": confidence, "rowBy": None,
            "checkedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")}
@@ -1470,7 +1569,7 @@ def revoke_identity(e, recipe, key=None):
     sr = e.get("siteRecord") or {}
     if sr.get("confidence") not in ("certain", "strong"):
         return None, "not sure which row on the site is this key; run `keyrack match` first"
-    if sr.get("siteKeyId"):
+    if sr.get("siteKeyId") and not structural_id(sr["siteKeyId"]):
         return {"siteKeyId": sr["siteKeyId"]}, None
     if sr.get("rowBy") == "display" and sr.get("display"):
         if key and not mask_fits(sr["display"], key):
@@ -1494,8 +1593,25 @@ def revoke_job_args(e, recipe, key=None):
     need = recipe_min_engine(recipe)
     if "siteKeyId" not in ident:
         need = max(need, ROW_IDENTITY_ENGINE)
-    how = {k: v for k, v in strip_free_text(recipe["revoke"]).items() if k != "rowText"}  # the template stays here
-    return {"url": recipe["keysPage"], **how, **ident, "domains": recipe_domains(recipe)}, need, None
+    how = {k: v for k, v in strip_free_text(recipe["revoke"]).items() if k not in ("rowText", "confirmType")}  # templates stay here
+    sr = e.get("siteRecord") or {}
+    name = kglabels.site_label(e)
+    # Everything else we know about the row is checked by the engine BEFORE it clicks (a shared or stale site key ID
+    # once pinned another key's row), and the key's name lets it refuse a confirm dialog that names another key.
+    extra = {"name": name or None}
+    if "display" not in ident and sr.get("display"):
+        extra["expectDisplay"] = sr["display"]
+    if "rowText" not in ident and sr.get("rowBy") == "rowText" and sr.get("rowMatch"):
+        extra["expectRowText"] = sr["rowMatch"]
+    ct = recipe["revoke"].get("confirmType")
+    if ct is not None:
+        if not isinstance(ct, str) or not CONFIRM_TYPE_RE.fullmatch(ct):
+            return None, None, "recipe's revoke.confirmType isn't valid"
+        val = {"{label}": e.get("label"), "{siteLabel}": name}.get(ct, ct)
+        if not val:
+            return None, None, f"revoke needs the key's name typed ({ct}) and the ledger doesn't have it"
+        extra["confirmValue"] = val
+    return {"url": recipe["keysPage"], **how, **ident, **extra, "domains": recipe_domains(recipe)}, need, None
 
 
 def match_rows(rows, key, prefix, label=None, row_text=None):
@@ -1805,7 +1921,9 @@ class Handler(BaseHTTPRequestHandler):
                 jobs.put({"id": jid, "profile": target, "cmd": "revoke", "minEngine": need,
                           "args": {**rargs, "recipeMeta": meta}})
                 if not events[jid].wait(timeout=120):
-                    return self._send(504, {"error": "extension didn't answer"})
+                    jobs.drop(jid)   # never picked up later, after the caller gave up
+                    events.pop(jid, None)
+                    return self._send(504, {"error": "extension didn't answer (the revoke was withdrawn, not retried)"})
                 events.pop(jid, None)
                 r = results.pop(jid)
                 if r.get("error"):
@@ -1898,7 +2016,8 @@ class Handler(BaseHTTPRequestHandler):
                     man = {"token": token, "url": (recipe or {}).get("keysPage") or (recipe or {}).get("startUrl"),
                            "prefix": recipe_prefix(recipe)}
                     jobs.put({"id": jid, "profile": target, "cmd": "get", "site": site,
-                              "args": {**args, "site": site, "label": label, "manual": man}, "minEngine": recipe_min_engine(recipe)})
+                              "args": {**args, "site": site, "label": label, "manual": man, "keyRegex": key_regex_for(site, recipe)},
+                              "minEngine": recipe_min_engine(recipe)})
                     if not events[jid].wait(timeout=360):
                         events.pop(jid, None)
                         raise storeflow.MintFailed(504, {"error": "The extension didn't answer. Is Chrome open with Keyrack installed?"},
@@ -2003,6 +2122,16 @@ if "--profile" in sys.argv:
     _i = sys.argv.index("--profile")
     PROFILE = sys.argv[_i + 1] if _i + 1 < len(sys.argv) else None
     del sys.argv[_i:_i + 2]
+
+# Drive mode: `--session ID` (or KEYRACK_SESSION) gives an agent its own work tab and recording in the extension, so
+# agents on the same Chrome profile don't navigate each other's tab. Unset: the one shared work tab, as before.
+SESSION = kgcompat.env("SESSION")
+if "--session" in sys.argv:
+    _i = sys.argv.index("--session")
+    SESSION = sys.argv[_i + 1] if _i + 1 < len(sys.argv) else None
+    del sys.argv[_i:_i + 2]
+DRIVE_CMDS = ("open", "look", "screenshot", "rowclick", "rows", "click", "fill", "readkey", "save")
+SESSION_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 
 
 ACCOUNT = None  # --account <site login> on get/up/rotate: the profile signed in to the site as that account
@@ -4052,6 +4181,10 @@ def main():
         elif a.cmd == "save":
             body.update(site=a.site)
             body["args"] = {"envVar": a.var}
+        if SESSION and a.cmd in DRIVE_CMDS:
+            if not SESSION_RE.fullmatch(SESSION):
+                sys.exit("keyrack: --session: letters, digits, - and _ (up to 40)")
+            body.setdefault("args", {})["session"] = SESSION
         code, r = call("POST", "/request", body)
         if code != 200:
             sys.exit(f"keyrack: failed: {(r or {}).get('error', code)}")

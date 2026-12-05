@@ -41,9 +41,9 @@ function load({ tabUrl = "https://platform.example.com/keys", fetchImpl } = {}) 
 const session = { site: "example", domains: ["example.com"], loginPatterns: ["/login"] };
 const run = (b, job) => vm.runInContext("handleNextJob", b.ctx)(job);
 
-test("ENGINE 6, with replay.js loaded next to the v1 engine", () => {
+test("ENGINE 7 (6 + typed confirms, reveal), with replay.js loaded next to the v1 engine", () => {
   const b = load();
-  assert.strictEqual(vm.runInContext("ENGINE", b.ctx), 6);
+  assert.strictEqual(vm.runInContext("ENGINE", b.ctx), 7);
   assert.strictEqual(typeof vm.runInContext("KR6.v2Locate", b.ctx), "function");
   assert.strictEqual(typeof vm.runInContext("doStep", b.ctx), "function", "v1 engine still there");
   assert.strictEqual(typeof vm.runInContext("sensitiveHost", b.ctx), "function", "probe.js's own function is untouched");

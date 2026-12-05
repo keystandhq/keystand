@@ -14,8 +14,9 @@ const NEXT = "http://127.0.0.1:8798"; // the Deno helper (keyrack-next serve): p
 // engine learns a new action or field; the helper refuses jobs that need a newer engine.
 // 5: the "probe" job (keyrack profiles scan). 6: recipe format v2 replayed natively (selector alternatives,
 // keyrack.* custom steps), snapshot refs, and the paired keyrack-next helper on 8798. The Python helper (8799)
-// is served exactly as before (it never sends v2 recipes).
-const ENGINE = 6;
+// is served exactly as before (it never sends v2 recipes). 7: revoke.confirmType (typed confirmations) and
+// readKey.reveal (click "Show" inside the created-key dialog); revokes scoped to the dialog the row button opened.
+const ENGINE = 7;
 const HDR = { "X-Keyrack": "1", "Content-Type": "application/json" };
 const DEFAULT_LOGIN = ["/login", "/signin", "/sign-in", "/signup", "/sign-up", "/auth", "accounts.google.com"];
 
@@ -428,6 +429,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
   const domains = recipeDomains(recipe);
   if (!onDomain(recipe.startUrl, domains)) throw new RunError("off-domain", "The recipe's start page isn't on its own domains", { step: -1, action: "start" });
   const tab = await chrome.tabs.create({ url: recipe.startUrl, active: true });
+  jobTabs.add(tab.id); // a drive session never adopts this tab (workTab)
   let t = await waitLoaded(tab.id);
   await sleep(1200); // SPA login walls render after load
   if (await isLoginPage(tab.id, recipe)) {
@@ -440,7 +442,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
   const read = recipe.steps.find((s) => s.action === "readKey") || {};
   const fromResponse = read.from === "response" && onDomain(read.urlPrefix, domains);
   const nonce = crypto.randomUUID().replace(/-/g, "");
-  let found = null, account = null, before = null;
+  let found = null, account = null, before = null, preMint = null, fp0 = null;
   for (let i = 0; i < recipe.steps.length; i++) {
     let step = recipe.steps[i];
     const where = { step: i, action: step.action };
@@ -466,7 +468,13 @@ async function runRecipeV1(site, recipe, opts, onMint) {
       if (i === mintAt && fromResponse) {
         await inPage(tab.id, armNetHook, { nonce, urlPrefix: read.urlPrefix, prefix: read.prefix || "", ttl: 180000 }).catch(() => false);
       }
-      if (i === mintAt) onMint();
+      if (i === mintAt) {
+        // The "before" picture for readKey (every key-like string now on the page; kept here so a reload can't
+        // lose it) and for the no-effect check.
+        preMint = await inPage(tab.id, markPreMint).catch(() => null);
+        fp0 = await inPage(tab.id, pageFingerprint).catch(() => null);
+        onMint();
+      }
       let r;
       if (step.action === "click" && step.expect && !found) {
         // Click until the dialog (or field) it should open appears; see clickUntil for the mint rule.
@@ -487,9 +495,28 @@ async function runRecipeV1(site, recipe, opts, onMint) {
       await waitLoaded(tab.id);
       t = await chrome.tabs.get(tab.id);
       if (onLoginPage(t.url, recipe)) throw new RunError("needs-login", "Got sent to a login page mid-flow", where);
+      if (i === mintAt && fp0) {
+        // A create click that changed nothing (no dialog, no new row, no request, same page) made no key:
+        // stop here instead of reading whatever key-like string the page already showed (Algolia).
+        let changed = false;
+        for (let n = 0; n < 8 && !changed; n++) {
+          const fp1 = await inPage(tab.id, pageFingerprint).catch(() => null);
+          changed = !fp1 || JSON.stringify(fp1) !== JSON.stringify(fp0);
+          if (!changed) await sleep(500);
+        }
+        if (!changed) throw new RunError("mint-no-effect", `The create click (step ${i}) changed nothing on the page: no dialog, no new row, no request`, where);
+      }
       if (!found) await waitIfReauth(tab.id, recipe, where);
     } else if (step.action === "readKey") {
-      const key = await retry(() => inPage(tab.id, readKey, { ...step, from: fromResponse ? "response" : "dom", nonce }), 15000);
+      if (step.reveal) {
+        // Only now (after the mint) and only inside the dialog the mint opened (revealKey).
+        const rv = await retry(() => inPage(tab.id, revealKey, step.reveal), 8000);
+        if (!rv) throw new RunError("reveal-failed", "Couldn't click the reveal control in the new key's dialog", where);
+        await sleep(600);
+      }
+      const rk = { ...step, from: fromResponse ? "response" : "dom", nonce, baseline: preMint || [], keyRegex: opts.keyRegex || null };
+      delete rk.reveal;
+      const key = await retry(() => inPage(tab.id, readKey, rk), 15000);
       if (fromResponse) await inPage(tab.id, armNetHook, { nonce, disarm: true }).catch(() => {});
       if (!key) throw new RunError("no-key", "Flow ran but no key appeared", where);
       found = key;
@@ -787,22 +814,38 @@ async function retry(fn, timeout) {
 // The agent is the brain (look → decide → click); the extension is the hands.
 // Every successful action is recorded so it can be saved as a recipe.
 
-async function workTab() {
-  const id = await get("workTabId");
-  if (id != null) {
+// Each drive session (`--session ID` on the CLI; none = the one shared tab, as before) has its own work tab and
+// its own recording, so agents on the same profile don't navigate each other's tab. A tab a get/revoke job is
+// using (jobTabs) is never adopted as a work tab, and jobs never run in a work tab.
+const jobTabs = new Set();
+const SESSION_RE = /^[A-Za-z0-9_-]{1,40}$/;
+function sessionOf(a) {
+  if (a == null || a.session == null || a.session === "") return null;
+  if (typeof a.session !== "string" || !SESSION_RE.test(a.session)) throw new Error("bad session id (letters, digits, - _; up to 40)");
+  return a.session;
+}
+const tabKey = (session) => (session ? `workTab:${session}` : "workTabId");
+async function workTab(session = null) {
+  const id = await get(tabKey(session));
+  if (id != null && !jobTabs.has(id)) {
     try { return await chrome.tabs.get(id); } catch (_) {}
   }
   const t = await chrome.tabs.create({ url: "about:blank", active: true });
-  await set("workTabId", t.id);
+  await set(tabKey(session), t.id);
   return t;
 }
 
-async function drive() { return (await get("drive")) || { startUrl: null, steps: [] }; }
+const driveKey = (session) => (session ? `drive:${session}` : "drive");
+async function drive(session = null) { return (await get(driveKey(session))) || { startUrl: null, steps: [] }; }
+// Destructive-looking labels: a drive click on one must match exactly one element (use rowclick for a row).
+const DESTRUCTIVE = /\b(delete|revoke|remove|destroy|disable|deactivate|rotate|regenerate|roll)\b|i understand/i;
+let revokeBusy = false;
 
 
 
 async function handleJob(job, opt = {}) {
   const a = job.args || {};
+  const ses = ["get", "revoke", "info", "probe", "reload"].includes(job.cmd || "get") ? null : sessionOf(a); // drive commands only
   switch (job.cmd || "get") {
     case "get": {
       // The helper sends the recipe it resolved, so both sides run the same one.
@@ -822,24 +865,24 @@ async function handleJob(job, opt = {}) {
       return { data: { extensionId: chrome.runtime.id, profile: await profileEmail(), userAgent: navigator.userAgent, tabCount: tabs.length, openSites: hosts } };
     }
     case "open": {
-      const t = await workTab();
+      const t = await workTab(ses);
       await chrome.tabs.update(t.id, { url: a.url, active: true });
       await sleep(400);
       const loaded = await waitLoaded(t.id);
-      const d = await drive();
+      const d = await drive(ses);
       if (a.fresh || !d.startUrl) { d.startUrl = a.url; d.steps = []; }
       else d.steps.push({ action: "goto", url: a.url });
-      await set("drive", d);
+      await set(driveKey(ses), d);
       return { data: { url: loaded.url, title: loaded.title, recordingFrom: d.startUrl } };
     }
     case "look": {
-      const t = await workTab();
+      const t = await workTab(ses);
       return { data: await inPage(t.id, describePage) };
     }
     case "snapshot": {
       // Playwright-style ref tree, keys masked, input values hidden except args.showValues. Runs in the
       // extension's isolated world so the element map (refs, per-document epoch) is out of the page's reach.
-      const t = await workTab();
+      const t = await workTab(ses);
       const [res] = await chrome.scripting.executeScript({
         target: { tabId: t.id }, world: "ISOLATED", func: snapshotPage,
         args: [{ showValues: Array.isArray(a.showValues) ? a.showValues.map(String).slice(0, 8) : [] }],
@@ -848,14 +891,14 @@ async function handleJob(job, opt = {}) {
       return { data: res && res.result };
     }
     case "screenshot": {
-      const t = await workTab();
+      const t = await workTab(ses);
       await chrome.tabs.update(t.id, { active: true });
       await chrome.windows.update(t.windowId, { focused: true });
       await sleep(300);
       return { data: { png: await chrome.tabs.captureVisibleTab(t.windowId, { format: "png" }) } };
     }
     case "rowclick": {
-      const t = await workTab();
+      const t = await workTab(ses);
       const r = await inPage(t.id, listKeyRows, { click: { siteKeyId: a.siteKeyId, display: a.display, rowText: a.rowText, text: a.text, selector: a.selector, autoConfirm: a.autoConfirm } });
       if (!r || !r.clicked) throw new Error(`Row click refused: ${(r && r.reason) || "page error"}`);
       await sleep(800);
@@ -863,57 +906,78 @@ async function handleJob(job, opt = {}) {
     }
     case "revoke": {
       // a = { url, siteKeyId? | display? | rowText?, rowButton?, rowButtonSelector?, menuItem?,
-      //       confirmButton? (old name: confirm), nativeConfirm?, domains? }
+      //       confirmButton? (old name: confirm), confirmValue? (revoke.confirmType, filled by the helper),
+      //       nativeConfirm?, domains?, expectDisplay?, expectRowText?, name? (the key's name on the site) }
       // Row identity, in order: the site's key ID, else its masked display, else rowText (our label plus a
-      // few key characters). Exactly one row must match (listKeyRows), never a position or name alone.
+      // few key characters). Exactly one row must match (listKeyRows), never a position or name alone, and every
+      // other identity the ledger has (expectDisplay, expectRowText, name) must agree before the row is clicked.
+      // The menu item and the confirm button are looked for only in what that click opened (revokeStep); a confirm
+      // dialog that names another key is refused. A refusal is final: nothing here retries a revoke.
       const where = { action: "revoke" };
       if (a.domains && !onDomain(a.url, a.domains)) throw new RunError("off-domain", "The keys page isn't on the recipe's domains", where);
       const ident = a.siteKeyId ? { siteKeyId: a.siteKeyId } : a.display ? { display: a.display } : a.rowText ? { rowText: a.rowText } : null;
       if (!ident) throw new RunError("revoke-refused", "Refused to revoke: no row identity", where);
-      const t = await workTab();
-      await chrome.tabs.update(t.id, { url: a.url, active: true });
-      await sleep(400);
-      await waitLoaded(t.id);
-      const ready = await stableRows(t.id, 10000);
-      if (!ready) throw new RunError("step-failed", "Key list didn't load", where);
-      const dialogsBefore = await inPage(t.id, openDialogs).catch(() => 0);
-      const r = await inPage(t.id, listKeyRows, { click: { ...ident, text: a.rowButton, selector: a.rowButtonSelector, autoConfirm: a.nativeConfirm } });
-      if (!r || !r.clicked) throw new RunError("revoke-refused", `Refused to revoke: ${(r && r.reason) || "page error"}`, where);
-      const dialogs = [...(r.dialogs || [])];
-      await sleep(800);
-      const confirmText = a.confirmButton || a.confirm;
-      for (const [text, what] of [[a.menuItem, "menu item"], [confirmText, "confirmation"]]) {
-        if (!text) continue;
-        const c = await retry(() => inPage(t.id, doStep, { action: "click", text, autoConfirm: a.nativeConfirm || null }), 8000);
-        if (!c) throw new RunError("step-failed", `Couldn't find the "${text}" ${what}`, where);
-        dialogs.push(...(c.dialogs || []));
+      if (revokeBusy) throw new RunError("revoke-busy", "Another revoke is running in this browser; this one was not started", where);
+      revokeBusy = true;
+      let t = null;
+      try {
+        // Its own tab: never a drive session's work tab (another agent could navigate it mid-revoke).
+        t = await chrome.tabs.create({ url: a.url, active: true });
+        jobTabs.add(t.id);
+        await sleep(400);
+        await waitLoaded(t.id);
+        const ready = await stableRows(t.id, 10000);
+        if (!ready) throw new RunError("step-failed", "Key list didn't load", where);
+        const dialogsBefore = await inPage(t.id, openDialogs).catch(() => 0);
+        const r = await inPage(t.id, listKeyRows, { click: { ...ident, text: a.rowButton, selector: a.rowButtonSelector, autoConfirm: a.nativeConfirm,
+          expectDisplay: a.expectDisplay || null, expectRowText: a.expectRowText || null, name: a.name || null } });
+        if (!r || !r.clicked) throw new RunError("revoke-refused", `Refused to revoke: ${(r && r.reason) || "page error"}`, where);
+        const dialogs = [...(r.dialogs || [])];
         await sleep(800);
+        const confirmText = a.confirmButton || a.confirm;
+        for (const [kind, text, what] of [["menu", a.menuItem, "menu item"], ["confirm", confirmText, "confirmation"]]) {
+          if (!text) continue;
+          let c = null, last = null;
+          for (const t0 = Date.now(); Date.now() - t0 < 8000;) {
+            last = await inPage(t.id, revokeStep, { kind, text, name: a.name || null, autoConfirm: a.nativeConfirm || null,
+              typeValue: kind === "confirm" && a.confirmValue != null ? String(a.confirmValue) : null }).catch(() => null);
+            if (last && last.ok) { c = last; break; }
+            if (last && last.refuse) throw new RunError("revoke-refused", `Refused to revoke: ${last.why}`, where);
+            await sleep(500);
+          }
+          if (!c) throw new RunError("step-failed", `Couldn't find the "${[].concat(text)[0]}" ${what}` + (last && last.why ? ` (${last.why})` : ""), where);
+          dialogs.push(...(c.dialogs || []));
+          await sleep(800);
+        }
+        if (a.nativeConfirm && !dialogs.some((d) => d.type === "confirm" && d.msg.toLowerCase().includes(a.nativeConfirm.toLowerCase()))) {
+          throw new RunError("confirm-mismatch", `Expected a confirm popup mentioning "${a.nativeConfirm}"; didn't see one`, where);
+        }
+        // A confirmation the recipe can't answer: say so instead of waiting for a row that won't go.
+        const unhandled = async () => !confirmText && (await inPage(t.id, openDialogs).catch(() => 0)) > dialogsBefore;
+        const UNHANDLED = "A confirm dialog appeared after the row button; the recipe has no confirmButton (nothing was confirmed)";
+        if (await unhandled()) throw new RunError("confirm-unhandled", UNHANDLED, where);
+        // Proof: the row with that identity is gone (or no longer active). Empty-state rows are not rows (listKeyRows).
+        const squash = (x) => String(x || "").replace(/\s+/g, "");
+        const ours = (x) => (ident.siteKeyId ? x.ids.some((i) => i.endsWith("=" + ident.siteKeyId))
+          : ident.display ? x.display === ident.display : squash(x.text).includes(squash(ident.rowText)));
+        const gone = await retry(async () => {
+          const rows = await inPage(t.id, listKeyRows);
+          if (!Array.isArray(rows)) return null;
+          const still = rows.filter(ours);
+          return !still.length || still.every((x) => /revoked|inactive/i.test(x.text)) ? { ok: true } : null;
+        }, 10000);
+        if (!gone && await unhandled()) throw new RunError("confirm-unhandled", UNHANDLED, where);
+        return { data: { revoked: !!gone, by: r.by, display: r.display, rowText: r.rowText } };
+      } finally {
+        revokeBusy = false;
+        if (t) jobTabs.delete(t.id);
       }
-      if (a.nativeConfirm && !dialogs.some((d) => d.type === "confirm" && d.msg.toLowerCase().includes(a.nativeConfirm.toLowerCase()))) {
-        throw new RunError("confirm-mismatch", `Expected a confirm popup mentioning "${a.nativeConfirm}"; didn't see one`, where);
-      }
-      // A confirmation the recipe can't answer: say so instead of waiting for a row that won't go.
-      const unhandled = async () => !confirmText && (await inPage(t.id, openDialogs).catch(() => 0)) > dialogsBefore;
-      const UNHANDLED = "A confirm dialog appeared after the row button; the recipe has no confirmButton (nothing was confirmed)";
-      if (await unhandled()) throw new RunError("confirm-unhandled", UNHANDLED, where);
-      // Proof: the row with that identity is gone (or no longer active).
-      const squash = (x) => String(x || "").replace(/\s+/g, "");
-      const ours = (x) => (ident.siteKeyId ? x.ids.some((i) => i.endsWith("=" + ident.siteKeyId))
-        : ident.display ? x.display === ident.display : squash(x.text).includes(squash(ident.rowText)));
-      const gone = await retry(async () => {
-        const rows = await inPage(t.id, listKeyRows);
-        if (!Array.isArray(rows)) return null;
-        const still = rows.filter(ours);
-        return !still.length || still.every((x) => /revoked|inactive/i.test(x.text)) ? { ok: true } : null;
-      }, 10000);
-      if (!gone && await unhandled()) throw new RunError("confirm-unhandled", UNHANDLED, where);
-      return { data: { revoked: !!gone, by: r.by, display: r.display, rowText: r.rowText } };
     }
     case "canary": {
       // Replay a recipe up to (not including) the step that creates a key, then back out.
       // Proves every step still works without minting anything.
       const recipe = a.recipe;
-      const t = opt.tab || await workTab();
+      const t = opt.tab || await workTab(ses);
       const report = { site: recipe.site, steps: [], status: "ok" };
       if (!onDomain(recipe.startUrl, recipeDomains(recipe))) return { data: { ...report, status: "broken", reason: "off-domain start page" } };
       await chrome.tabs.update(t.id, { url: recipe.startUrl, active: true });
@@ -967,7 +1031,7 @@ async function handleJob(job, opt = {}) {
       return { data: report };
     }
     case "rows": {
-      const t = await workTab();
+      const t = await workTab(ses);
       if (a.url) {
         await chrome.tabs.update(t.id, { url: a.url, active: true });
         await sleep(400);
@@ -979,40 +1043,47 @@ async function handleJob(job, opt = {}) {
     }
     case "click":
     case "fill": {
-      const t = await workTab();
+      const t = await workTab(ses);
       const step = job.cmd === "click"
-        ? { action: "click", text: a.text, selector: a.selector || null }
+        ? { action: "click", text: a.text, selector: a.selector || null, attrs: true, unique: DESTRUCTIVE.test(String(a.text || "")) }
         : { action: "fill", selector: a.selector, value: a.value, label: a.selector };
       retry.lastError = null;
-      const r = await retry(() => inPage(t.id, doStep, step), 8000);
+      let amb = null;
+      const r = await retry(async () => {
+        const x = await inPage(t.id, doStep, step);
+        if (x && x.ambiguous) { amb = x; return { ok: true }; } // stop retrying: refused, nothing clicked
+        return x;
+      }, 8000);
+      if (amb) throw new RunError("ambiguous", `Refused to click "${a.text}": ${amb.why}`, { action: job.cmd }); // never "the first one"
       if (!r) throw new Error(`Couldn't ${job.cmd} "${a.text || a.selector}"` + (retry.lastError ? ` (page error: ${retry.lastError})` : ""));
       await sleep(800);
       const loaded = await waitLoaded(t.id);
-      const d = await drive();
-      d.steps.push(step);
-      await set("drive", d);
+      const d = await drive(ses);
+      const { attrs: _a, unique: _u, ...saved } = step; // drive-only matching options are not recipe fields
+      d.steps.push(saved);
+      await set(driveKey(ses), d);
       return { data: { url: loaded.url, title: loaded.title } };
     }
     case "readkey": {
-      const t = await workTab();
+      const t = await workTab(ses);
       const step = { action: "readKey", prefix: a.prefix || "", selector: a.selector || null };
       const key = await retry(() => inPage(t.id, readKey, step), 10000);
       if (!key) throw new Error("No new key found on the page");
       const account = await inPage(t.id, pageAccount).catch(() => null);
-      const d = await drive();
+      const d = await drive(ses);
       d.steps.push(step);
-      await set("drive", d);
+      await set(driveKey(ses), d);
       return { key, account, profile: await profileEmail() };
     }
     case "save": {
-      const d = await drive();
+      const d = await drive(ses);
       if (!d.startUrl || !d.steps.some((s) => s.action === "readKey")) throw new Error("Nothing to save: open a page, click through, and readkey first");
       const recipe = tidyRecipe({
         site: a.site, startUrl: d.startUrl, loginPatterns: DEFAULT_LOGIN, steps: d.steps,
         envVar: a.envVar || `${a.site.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_API_KEY`,
       }, "agent");
       const saved = await saveRecipe(recipe);
-      await chrome.storage.local.remove("drive");
+      await chrome.storage.local.remove(driveKey(ses));
       return { data: { saved: recipe.site, steps: recipe.steps.length, ...(saved.warning ? { warning: saved.warning } : {}) } };
     }
     case "probe": // profile scan: signed in to this site? (helper sends the recipe; nothing is created)

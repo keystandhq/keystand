@@ -51,7 +51,8 @@
     "menuItem": null,
     "nativeConfirm": null,
     "confirmButton": "Confirm",
-    "note": "Row 'Delete' > dialog 'Delete API key' requires TYPING DELETE into #confirm-word-input-delete, then 'Confirm': no recipe step for typing, finish by hand. Rows show the full key and the description."
+    "note": "Row 'Delete' > dialog 'Delete API key' with a text field (#confirm-word-input-delete) that must read DELETE (revoke.confirmType, engine 7) > 'Confirm'. Rows show the full key and the description. Typed confirm not yet run live.",
+    "confirmType": "DELETE"
   },
   "learnedBy": "agent",
   "learnedAt": "2026-12-05T00:00:00Z",

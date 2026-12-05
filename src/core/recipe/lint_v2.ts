@@ -53,7 +53,7 @@ const STEP_TYPES = Object.keys(STEP_KEYS_V2).sort(codePointCompare);
 export const EXTRA_KEYS = new Set(["note", "pick", "textRe", "expect"]);
 export const CUSTOM_PARAMS: Record<string, Set<string>> = {
   "keyrack.mint": new Set(["selectors", "textRe", "pick", "expect", "note"]),
-  "keyrack.readKey": new Set(["prefix", "selectors", "from", "urlPrefix", "note"]),
+  "keyrack.readKey": new Set(["prefix", "selectors", "from", "urlPrefix", "reveal", "note"]),
   "keyrack.fill": new Set(["selectors", "value", "note"]),
   "keyrack.select": new Set(["selectors", "option", "pick", "note"]),
 };

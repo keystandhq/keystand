@@ -49,7 +49,15 @@
       "type": "customStep",
       "name": "keyrack.readKey",
       "parameters": {
-        "prefix": "pcsk_"
+        "prefix": "pcsk_",
+        "reveal": {
+          "text": [
+            "Copy",
+            "Copy API key",
+            "Copy key"
+          ]
+        },
+        "note": "The created dialog shows the key masked with only a copy icon: readKey.reveal clicks it inside that dialog and the clipboard hook captures the copied key (engine 7). Label unverified: check the icon's aria-label live."
       }
     }
   ],
@@ -65,7 +73,8 @@
     "menuItem": "Delete",
     "nativeConfirm": null,
     "confirmButton": "Delete API key",
-    "note": "Icon-only row button (id api-key-actions--<name>-button) > menu Delete > dialog requires TYPING the key name (input[name=deleteName]) before 'Delete API key': no recipe step for typing, finish by hand. Rows show pcsk_ + 6 chars + asterisks."
+    "note": "Icon-only row button (id api-key-actions--<name>-button) > menu Delete > dialog with a field (input[name=deleteName]) that must read the key name (revoke.confirmType {siteLabel}, engine 7) > 'Delete API key'. Rows show pcsk_ + 6 chars + asterisks.",
+    "confirmType": "{siteLabel}"
   },
   "learnedBy": "agent",
   "learnedAt": "2026-12-05T00:00:00Z",

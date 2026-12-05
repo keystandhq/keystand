@@ -43,7 +43,11 @@
       "type": "customStep",
       "name": "keyrack.readKey",
       "parameters": {
-        "prefix": ""
+        "prefix": "",
+        "reveal": {
+          "text": "Show API key"
+        },
+        "note": "The new key is masked until 'Show API key' is clicked inside the created-key dialog (readKey.reveal, engine 7)."
       }
     }
   ],
