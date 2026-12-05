@@ -8,10 +8,13 @@ const REG = JSON.parse(await Deno.readTextFile(`${ROOT}/sites/registry.json`));
 const SEEDS = ["cloudflare", "lumalabs", "openai", "openrouter", "zai"];
 const load = async (s: string) => JSON.parse(await Deno.readTextFile(`${ROOT}/briefs/${s}.json`));
 
-Deno.test("briefs: the five seed briefs lint clean (with the registry), and nothing else is in briefs/", async () => {
-  const files = [...Deno.readDirSync(`${ROOT}/briefs`)].map((e) => e.name).sort();
-  assertEquals(files, SEEDS.map((s) => `${s}.json`));
+Deno.test("briefs: the five seed briefs lint clean (with the registry); every brief in briefs/ passes lint", async () => {
+  const files = [...Deno.readDirSync(`${ROOT}/briefs`)].map((e) => e.name).filter((f) => f.endsWith(".json")).sort();
+  for (const s of SEEDS) assert(files.includes(`${s}.json`), s);
   for (const s of SEEDS) assertEquals(lintBrief(await load(s), s, { registry: REG }), [[], []], s);
+  for (const f of files) {
+    assertEquals(lintBrief(await load(f.slice(0, -5)), f.slice(0, -5), { registry: REG })[0], [], f);
+  }
 });
 
 Deno.test("briefs: Luma records the dream-machine vs agents.lumalabs.ai disagreement, observed winning", async () => {
@@ -66,7 +69,7 @@ Deno.test("CLI: brief lint / brief show / info <site>", async () => {
   const home = await tempHome();
   let r = await tsCli(["brief", "lint"], home);
   assertEquals(r.code, 0, r.stderr);
-  assert(r.stdout.includes("5/5 briefs pass"));
+  assert(/(\d+)\/\1 briefs pass\n$/.test(r.stdout), r.stdout);
   r = await tsCli(["info", "lumalabs", "--json"], home);
   const info = JSON.parse(r.stdout);
   assertEquals([info.schema, info.envVar, info.shownOnce, info.check], [
