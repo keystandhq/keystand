@@ -39,6 +39,7 @@ import { sanitizePage } from "../learn/hooks.ts";
 import type { LearnState, RefInfo } from "../learn/learn.ts";
 import * as p3 from "./phase3.ts";
 import * as p4 from "./phase4.ts";
+import { manualRoute } from "./manual.ts";
 
 export const ENGINE_NEXT = 6; // the extension engine keyrack-next needs (native v2 replay, refs, pairing)
 export const SESSION_SECONDS = 30 * 60;
@@ -497,6 +498,17 @@ export class Helper {
         return json(200, { ok: true });
       }
       return json(405, { error: "method" });
+    }
+    // ---- finish by hand: the paired extension's popup only (the key is in the body; never logged) ----
+    if (path === "/manual" && req.method === "POST") {
+      const who = (req.headers.get("Origin") ?? "").startsWith("chrome-extension://")
+        ? await this.isExtension(req)
+        : null;
+      if (!who) {
+        await req.body?.cancel();
+        return json(403, { error: "the Keyrack popup only" });
+      }
+      return json(...(await manualRoute(this, await body())));
     }
     // ---- everything else: the CLI (or the paired extension for recipe reads) ----
     const cli = await this.isCli(req);

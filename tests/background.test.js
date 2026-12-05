@@ -128,3 +128,46 @@ test("pairing: a 6-digit code and a random token go to /pair/request; the token 
   assert.strictEqual(b.store.nextToken, last[2].token, "the token that was confirmed is the one kept");
   assert.strictEqual(b.store.nextPair, undefined);
 });
+
+test("finish by hand: a get job from keyrack-next saves its paste box for 8798; the paste goes there with the paired token", async () => {
+  const seen = [];
+  const b = load({ fetchImpl: async (url, init) => {
+    if (!String(url).endsWith("/manual")) throw new Error("helper down"); // the poll loops must stop, not spin
+    seen.push({ url: String(url), headers: init && init.headers, body: init && init.body });
+    return { ok: true, status: 200, json: async () => ({ ok: true, summary: "saved as abc (mk_ab...)" }) };
+  } });
+  b.store.nextToken = "ef".repeat(32);
+  // the run fails at readKey (step 3), after the mint click (step 2)
+  vm.runInContext("runRecipe = async () => { throw new RunError('step-failed', 'the page changed', { step: 3, action: 'readKey' }); }", b.ctx);
+  const recipe = { site: "x", domains: ["example.com"], startUrl: "https://example.com/keys", keysPage: "https://example.com/keys",
+    steps: [{ action: "click", text: "New" }, { action: "fill", selector: "#n", value: "{label}" }, { action: "click", text: "Create", mints: true }, { action: "readKey", prefix: "mk_" }] };
+  const tok = "ab".repeat(16);
+  await assert.rejects(run(b, { cmd: "get", site: "x", args: { site: "x", recipe, manual: { token: tok } } }), /page changed/);
+  const items = await vm.runInContext("manualItems", b.ctx)();
+  assert.strictEqual(items.x.helper, "next");
+  assert.strictEqual(items.x.token, tok);
+  const KEY = "mk_" + "fake0".repeat(8) + "9z";
+  const r = await vm.runInContext("submitManual", b.ctx)("x", KEY);
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(seen.length, 1);
+  assert.strictEqual(seen[0].url, "http://127.0.0.1:8798/manual");
+  assert.strictEqual(seen[0].headers["X-Keyrack-Token"], "ef".repeat(32));
+  assert.deepStrictEqual(JSON.parse(seen[0].body), { site: "x", token: tok, key: KEY });
+  assert.strictEqual(Object.keys(await vm.runInContext("manualItems", b.ctx)()).length, 0, "the box is dropped after a good paste");
+  assert.ok(!JSON.stringify(b.store).includes(KEY), "the stored item never holds the key");
+});
+
+test("finish by hand: a job from the Python helper (8799) still pastes back to 8799; unpaired means nothing goes to 8798", async () => {
+  const seen = [];
+  const b = load({ fetchImpl: async (url) => { if (!String(url).endsWith("/manual")) throw new Error("helper down"); seen.push(String(url)); return { ok: true, status: 200, json: async () => ({ ok: true }) }; } });
+  const rec = { steps: [], keysPage: "https://example.com/keys", domains: ["example.com"] };
+  await vm.runInContext("saveManual", b.ctx)("x", rec, "tok", "python");
+  const KEY = "mk_" + "fake0".repeat(8) + "9z";
+  await vm.runInContext("submitManual", b.ctx)("x", KEY);
+  assert.deepStrictEqual(seen, ["http://127.0.0.1:8799/manual"]);
+  await vm.runInContext("saveManual", b.ctx)("y", rec, "tok2", "next");
+  const r = await vm.runInContext("submitManual", b.ctx)("y", KEY); // not paired: no token to send
+  assert.strictEqual(r.ok, false);
+  assert.ok(/paired/.test(r.error));
+  assert.strictEqual(seen.length, 1, "nothing went to 8798");
+});

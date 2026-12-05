@@ -769,11 +769,25 @@ ambiguous and zero matches, no value appears in any output or in the ledger; the
   pairing, config, the recovery store and stores, the ledger, and mentions the Python helper (8799) only when it answers.
   keyrack-next's helper now learns `sites.json` like Python's (a poll, a probe, a canary, a mint, a revoke);
   `profiles.json` is written only by `profiles set|unset` (D14 and D26 in `tests/deno/DIFFERENCES.md`).
-- Not done: `health` as its own command (`track` covers the
-  findings; `docs/key-lifecycle-ux.md` §5.3 is a screen sketch whose findings need public-repo detection, `resolve`,
-  rotation holds and per-site discover summaries that aren't built, so a faithful `health` waits for them),
-  `match --pick`/`resolve`/`forget`, `.env` delivery in the CLI process (the helper writes it, as in
-  Python), finish-by-hand paste into keyrack-next (`/manual` stays with the Python helper).
+- Not done: `health` as its own command (`track` covers the findings; `docs/key-lifecycle-ux.md` §5.3 is a screen
+  sketch whose findings need public-repo detection, rotation holds and per-site discover summaries that aren't built,
+  so a faithful `health` waits for them), `.env` delivery in the CLI process (decided: stays in the helper until the Phase 6 binary split, below).
+- Built after the first Phase 4 pass (2026-12-05): `match <id> --pick`, `resolve <id>`, `forget <id>`
+  (`src/cli/pick.ts`; lifecycle-ux §1.4, §4.5, §6.8, decisions 1-2). A human's pick is the one thing that lifts
+  PROBABLE/AMBIGUOUS to STRONG (`human-pick` evidence + time, never EXACT); an agent (`--json`, no TTY, even with `--yes`)
+  gets exit 2 + candidates. `resolve` is human-only (an agent gets the evidence, exit 2): pick the owner of a row
+  (the others release it), mark a place as holding another key, or forget the entry. `forget` drops the ledger row and
+  never touches the site or any store; a human confirms y/N, an agent needs `--yes`; `--revoked-by-hand` keeps the row
+  as `revoked` only once `check` says invalid. Finish by hand on 8798: `get` hands the extension a single-use token
+  (`args.manual`, helper memory, 30 minutes); a run that failed at or after the mint click returns `needs_human`
+  action `manual` and `POST /manual` (paired extension + `chrome-extension://` origin, `src/helper/manual.ts`) validates
+  the paste (prefix, key pattern, recipe `check`) and delivers through `recordNew`, replacing the pending row. The
+  extension remembers which helper issued the token (`manual.helper`) and pastes back to that one (8798 with its paired
+  token; 8799 unchanged). Popup runs without a token stay with the Python helper.
+- **Decision, `.env` delivery:** the helper keeps writing `.env` (as Python does). §0's "move it into the CLI" only
+  makes sense once the helper loses project access (the Phase 6 binary split); today both Phase 4 profiles hold the
+  same guarded fs access, and moving it now would pass every minted key through the CLI process for no gain and
+  would break finish-by-hand (the helper delivers on `/manual` with no CLI running). Revisit with the split.
 
 ### Phase 5: trust pipeline and scaling
 `recipe share` (PR via gh), tiers, the review workflow, reports + promotion, the site-brief generator

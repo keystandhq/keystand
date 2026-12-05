@@ -33,6 +33,7 @@ import { keyFlags } from "../helper/sitekeys.ts";
 import * as lc from "./lifecycle.ts";
 import * as initUp from "./init.ts";
 import * as pf from "./profiles.ts";
+import * as pick from "./pick.ts";
 
 // ---------- tiny argv parser ----------
 interface Args {
@@ -369,6 +370,7 @@ usage:
   keyrack-next get <site> --dry-run [--var V] [--env F] [--to T] [--new] [--perm p] [--scope k=v] [--label L|--id ID]
   keyrack-next check [<id>] [--json]      validity via each recipe's check endpoint
   keyrack-next recipe test <site> [--v2] [--json]   replay up to (not including) the mint click
+  keyrack-next match <id> [--pick] | resolve <id> | forget <id|label> [--yes] [--revoked-by-hand] [--json]
   keyrack-next feed pull | debug screenshot <file.png> (human only)
   keyrack-next learn start <site> [--start-url U] | learn mint <ref> [--prefix P] | learn finish [--env-var V]
   keyrack-next learn test <site> [--done] | learn undo | learn show      (learning by recording; Phase 3)
@@ -440,7 +442,11 @@ export async function main(argv: string[]): Promise<number> {
       case "revoke":
         return await p4.cmdRevoke(c, rest1, a.flags);
       case "match":
-        return await p4.cmdMatch(c, rest1, a.flags);
+        return a.flags["--pick"] ? await pick.cmdMatchPick(c, rest1, a.flags) : await p4.cmdMatch(c, rest1, a.flags);
+      case "resolve":
+        return await pick.cmdResolve(c, rest1, a.flags);
+      case "forget":
+        return await pick.cmdForget(c, rest1, a.flags);
       case "sync":
         return await p4.cmdSync(c, rest1, a.flags);
       case "import":

@@ -1,0 +1,211 @@
+// Finish by hand on keyrack-next (8798): a `get` that fails at or after the mint click hands the human a single-use
+// token; the popup's paste goes to POST /manual (paired extension origin only), which validates it (prefix, key
+// pattern, the recipe's check) and delivers through the record-new path, replacing the pending ledger row. The helper
+// runs in process on a random port with a scripted paired fake extension (tests/deno/helper_test.ts pattern), temp
+// HOME, fake store CLIs first on PATH. The key never appears in any response, ledger byte or log line.
+import { assert, assertEquals } from "./_assert.ts";
+import { allowTestRoots, fakeTools, ROOT } from "./_helpers.ts";
+import { startHelper } from "../../src/helper/server.ts";
+
+allowTestRoots();
+type Obj = Record<string, any>;
+const REG = JSON.parse(await Deno.readTextFile(`${ROOT}/sites/registry.json`));
+REG.sites.mockdash = { domains: ["mockdash.dev"], reviewed: "2026-12-05", evidence: ["tests/mockdash.js"] };
+const FAKE_KEY = "mk_" + "fake0".repeat(8) + "9z";
+const DEAD_KEY = "mk_" + "dead0".repeat(8) + "8y";
+const EXT = { Origin: "chrome-extension://fakeextensionid" };
+
+const V1 = {
+  site: "mockdash",
+  domains: ["mockdash.dev"],
+  envVar: "MOCKDASH_API_KEY",
+  startUrl: "https://app.mockdash.dev/keys",
+  keysPage: "https://app.mockdash.dev/keys",
+  loginPatterns: ["/login"],
+  steps: [
+    { action: "click", text: "Create API key" },
+    { action: "fill", selector: "#kname", value: "{label}" },
+    { action: "click", text: "Create key", selector: "#mint", mints: true },
+    { action: "readKey", prefix: "mk_" },
+  ],
+  check: { url: "https://api.mockdash.dev/v1/me", header: "Authorization", value: "Bearer {key}" },
+  revoke: { rowButton: "Revoke" },
+  expiry: { days: 30 },
+  learnedBy: "agent",
+  learnedAt: "2026-12-05T00:00:00Z",
+  verified: { level: "minted", at: "2026-12-05T00:00:00Z" },
+};
+
+async function setup(failStep: number) {
+  const home = await Deno.makeTempDir({ prefix: "keyrack-deno-manual-" });
+  allowTestRoots(home);
+  const kr = `${home}/.keyrack`;
+  await Deno.mkdir(`${kr}/recipes`, { recursive: true });
+  await Deno.writeTextFile(`${kr}/recipes/mockdash.json`, JSON.stringify(V1, null, 2));
+  const fake = await fakeTools(home);
+  const oldPath = Deno.env.get("PATH") ?? "", oldHome = Deno.env.get("HOME");
+  Deno.env.set("PATH", fake.path);
+  Deno.env.set("HOME", home);
+  const logs: string[] = [];
+  const h = await startHelper({
+    home: kr,
+    places: { userRecipes: `${kr}/recipes`, devRecipes: null, feedDir: `${kr}/feed`, bundled: null },
+    registry: REG,
+    repo: ROOT,
+    port: 0,
+    pollSeconds: 1,
+    ackSeconds: 3,
+    jobSeconds: 20,
+    feedEverySeconds: null,
+    log: (m: string) => logs.push(m),
+  });
+  const base = `http://127.0.0.1:${h.port}`;
+  const cliTok = (await Deno.readTextFile(`${kr}/next/cli.token`)).trim();
+  const post = async (path: string, body: unknown, headers: Record<string, string>) => {
+    const r = await fetch(base + path, {
+      method: "POST",
+      headers: { "X-Keyrack": "1", "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    });
+    const t = await r.text();
+    return { status: r.status, text: t, body: t ? JSON.parse(t) : null };
+  };
+  // pair a fake extension: `get` jobs fail at failStep; `check` jobs say valid unless the key is the dead one
+  const token = "cd".repeat(32);
+  const code = String(100000 + Math.floor(Math.random() * 899999));
+  await post("/pair/request", { code, token, profile: "me@example.com", engine: 7, version: "0.2.0" }, EXT);
+  assertEquals((await post("/pair/confirm", { code }, { "X-Keyrack-Token": cliTok })).status, 200);
+  const jobs: Obj[] = [];
+  let stop = false;
+  const hdr = { "X-Keyrack": "1", "X-Keyrack-Token": token, "Content-Type": "application/json", ...EXT };
+  const loop = (async () => {
+    while (!stop) {
+      const n = await fetch(`${base}/next`, {
+        headers: { ...hdr, "X-Keyrack-Profile": "me@example.com", "X-Keyrack-Engine": "7" },
+      });
+      if (n.status !== 200) {
+        await n.body?.cancel();
+        continue;
+      }
+      const job = await n.json();
+      jobs.push(job);
+      await (await fetch(`${base}/ack`, { method: "POST", headers: hdr, body: JSON.stringify({ id: job.id }) })).body
+        ?.cancel();
+      let res: Obj;
+      if (job.cmd === "get") {
+        res = { error: "the page changed", errorInfo: { kind: "step-failed", step: failStep, action: "readKey" } };
+      } else if (job.cmd === "check") res = { data: { valid: !String(job.args?.key).includes("dead") } };
+      else res = { error: "unexpected " + job.cmd };
+      await (await fetch(`${base}/result`, {
+        method: "POST",
+        headers: hdr,
+        body: JSON.stringify({ id: job.id, ...res }),
+      }))
+        .body?.cancel();
+    }
+  })();
+  for (let i = 0; i < 100 && !h.connected().length; i++) await new Promise((r) => setTimeout(r, 50));
+  assert(h.connected().length === 1, "the fake extension is connected");
+  const proj = `${home}/proj`;
+  await Deno.mkdir(proj);
+  await new Deno.Command("git", { args: ["init", "-q", proj] }).output();
+  const get = () =>
+    post("/p4/get", { site: "mockdash", env: `${proj}/.env`, cwd: proj }, { "X-Keyrack-Token": cliTok });
+  const manual = (body: unknown, headers: Record<string, string> = { ...EXT, "X-Keyrack-Token": token }) =>
+    post("/manual", body, headers);
+  const close = async () => {
+    stop = true;
+    await h.stop();
+    await loop.catch(() => {});
+    Deno.env.set("PATH", oldPath);
+    if (oldHome) Deno.env.set("HOME", oldHome);
+  };
+  return { home, kr, proj, jobs, get, manual, close, logs, token };
+}
+
+const ledgerOf = async (kr: string): Promise<Obj[]> => JSON.parse(await Deno.readTextFile(`${kr}/ledger.json`));
+const noKey = async (kr: string, ...texts: string[]) => {
+  for (const t of texts) assert(!t.includes(FAKE_KEY) && !t.includes(DEAD_KEY), "a key value leaked");
+  assert(!(await Deno.readTextFile(`${kr}/ledger.json`).catch(() => "")).includes(FAKE_KEY), "ledger holds the key");
+};
+
+Deno.test({
+  name:
+    "finish by hand: a get that fails after the mint click is delivered by POST /manual (extension only, single use)",
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const t = await setup(3); // step 3 = readKey, after the mint click (step 2)
+    try {
+      const g = await t.get();
+      assertEquals(g.status, 200, g.text);
+      assertEquals([g.body.ok, g.body.result.status, g.body.result.action], [false, "needs_human", "manual"], g.text);
+      assert(g.body.result.human.action.includes("Finish by hand in the Keyrack popup"), g.text);
+      const jobToken = t.jobs[0].args.manual.token as string;
+      assert(/^[0-9a-f]{32}$/.test(jobToken), "the job carries a single-use token");
+      assert(!g.text.includes(jobToken), "the token is not echoed to the CLI");
+      // a key may exist on the site: the ledger holds one pending row, and never a value
+      const pend = (await ledgerOf(t.kr)).filter((e) => e.status === "pending");
+      assertEquals(pend.length, 1);
+      // who may paste: web origins and the CLI are refused; no token and unknown tokens are not accepted
+      assertEquals(
+        (await t.manual({ site: "mockdash", token: jobToken, key: FAKE_KEY }, { "X-Keyrack-Token": t.token })).status,
+        403,
+      );
+      assertEquals(
+        (await t.manual({ site: "mockdash", token: jobToken, key: FAKE_KEY }, { Origin: "https://evil.example" }))
+          .status,
+        403,
+      );
+      assertEquals((await t.manual({ site: "mockdash", token: jobToken, key: FAKE_KEY }, { ...EXT })).status, 403); // unpaired
+      assertEquals((await t.manual({ site: "mockdash", key: FAKE_KEY })).status, 400); // popup runs stay with 8799
+      assertEquals((await t.manual({ site: "mockdash", token: "00".repeat(16), key: FAKE_KEY })).status, 410);
+      assertEquals((await t.manual({ site: "other", token: jobToken, key: FAKE_KEY })).status, 410);
+      // validation: prefix, key pattern, the site's own check
+      const bad = await t.manual({ site: "mockdash", token: jobToken, key: "not a key" });
+      assertEquals(bad.status, 400);
+      assert(bad.body.error.startsWith("That doesn't look right"), bad.text);
+      const pre = await t.manual({ site: "mockdash", token: jobToken, key: "zz_" + "ab12Cd".repeat(6) });
+      assertEquals(pre.status, 400);
+      assert(pre.body.error.includes("should start with mk_"), pre.text);
+      const dead = await t.manual({ site: "mockdash", token: jobToken, key: DEAD_KEY });
+      assertEquals(dead.status, 400);
+      assert(dead.body.error.includes("doesn't work"), dead.text);
+      // the real paste: delivered where `get` would have put it, replacing the pending row
+      const ok = await t.manual({ site: "mockdash", token: jobToken, key: FAKE_KEY });
+      assertEquals(ok.status, 200, ok.text);
+      assertEquals(ok.body.ok, true);
+      assert(ok.body.summary.startsWith("saved as "), ok.text);
+      assert(!ok.text.includes(FAKE_KEY), "the response never holds the key");
+      const es = await ledgerOf(t.kr);
+      assertEquals(es.filter((e) => e.status === "pending").length, 0, "the pending row is gone");
+      const e = es.find((x) => x.id === ok.body.result.key_id)!;
+      assertEquals([e.status, e.source, e.origin, e.site], ["active", "manual", "created", "mockdash"]);
+      assert(e.validUntil, "expiry from the recipe");
+      const env = await Deno.readTextFile(`${t.proj}/.env`);
+      assert(env.includes(`MOCKDASH_API_KEY=${FAKE_KEY}`), ".env holds the key");
+      // single use
+      assertEquals((await t.manual({ site: "mockdash", token: jobToken, key: FAKE_KEY })).status, 410);
+      await noKey(t.kr, g.text, ok.text, t.logs.join("\n"));
+    } finally {
+      await t.close();
+    }
+  },
+});
+
+Deno.test({
+  name: "finish by hand: a run that stopped before the mint click offers no paste box",
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const t = await setup(1); // step 1 = fill, before the mint click (step 2)
+    try {
+      const g = await t.get();
+      assert(g.status !== 200 || g.body.result?.action !== "manual", g.text);
+      const token = t.jobs[0].args.manual.token as string;
+      assertEquals((await t.manual({ site: "mockdash", token, key: FAKE_KEY })).status, 410);
+    } finally {
+      await t.close();
+    }
+  },
+});

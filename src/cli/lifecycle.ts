@@ -236,7 +236,7 @@ export async function cmdIdentify(c: Ctx, pos: string[], f: Flags): Promise<numb
 }
 
 // ---------------------------------------------------------------- discover
-function siteLabelOf(row: Obj): string | null {
+export function siteLabelOf(row: Obj): string | null {
   let t = String(row.text ?? "");
   if (row.display) t = t.replace(row.display, " ");
   t = t.replace(/\[KEY-LIKE[^\]]*\]/g, " ").replace(/\s+/g, " ").trim();

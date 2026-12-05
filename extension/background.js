@@ -277,11 +277,11 @@ async function manualItems() {
   if (Object.keys(fresh).length !== Object.keys(items).length) await set("manual", fresh);
   return fresh;
 }
-async function saveManual(site, recipe, token) {
+async function saveManual(site, recipe, token, helper) {
   const items = await manualItems();
   const read = KR6.isV2Recipe(recipe) ? KR6.readOpV2(recipe) : ((recipe && recipe.steps) || []).find((s) => s.action === "readKey") || {};
   const url = (recipe && (recipe.keysPage || recipe.startUrl)) || null;
-  items[site] = { site, token: token || null, url: url && onDomain(url, recipeDomains(recipe)) ? url : null, prefix: read.prefix || "", at: Date.now() };
+  items[site] = { site, token: token || null, helper: helper === "next" ? "next" : "python", url: url && onDomain(url, recipeDomains(recipe)) ? url : null, prefix: read.prefix || "", at: Date.now() };
   await set("manual", items);
   chrome.action.setBadgeText({ text: "KEY" });
   chrome.action.setBadgeBackgroundColor({ color: "#06c" });
@@ -298,12 +298,16 @@ async function submitManual(site, key) {
   if (!item) return { ok: false, error: "Nothing to finish for this site (it may have expired)." };
   const v = validateKey(key, item.prefix);
   if (!v.ok) return { ok: false, error: `That doesn't look right: ${v.why}.` };
+  // The paste goes to the helper that issued the job's token: 8798 (keyrack-next, paired token) or 8799 (Python).
+  const toNext = item.helper === "next";
+  const nextTok = toNext ? await get("nextToken") : null;
+  if (toNext && !nextTok) return { ok: false, error: "The extension isn't paired with keyrack-next any more. Nothing was saved." };
   let r, body;
   try {
-    r = await fetch(`${SERVER}/manual`, { method: "POST", headers: HDR, body: JSON.stringify({ site, token: item.token, key: v.key }) });
+    r = await fetch(`${toNext ? NEXT : SERVER}/manual`, { method: "POST", headers: toNext ? { ...HDR, "X-Keyrack-Token": nextTok } : HDR, body: JSON.stringify({ site, token: item.token, key: v.key }) });
     body = await r.json().catch(() => ({}));
   } catch (_) {
-    return { ok: false, error: "The Keyrack helper isn't running (keyrack serve). Nothing was saved." };
+    return { ok: false, error: `The Keyrack helper isn't running (${toNext ? "keyrack-next serve" : "keyrack serve"}). Nothing was saved.` };
   }
   if (!r.ok) return { ok: false, error: body.error || `helper said ${r.status}` };
   await dropManual(site);
@@ -975,7 +979,7 @@ async function handleJob(job, opt = {}) {
         return { key, account, profile: await profileEmail(), newRows, sawBefore, rowDisplays, envVar: recipe && recipe.envVar };
       } catch (e) {
         // At or after the mint click a key may exist: offer "finish by hand" in the popup.
-        if (a.manual && a.manual.token && pastMint(recipe, errorInfo(e))) await saveManual(job.site || a.site, recipe, a.manual.token);
+        if (a.manual && a.manual.token && pastMint(recipe, errorInfo(e))) await saveManual(job.site || a.site, recipe, a.manual.token, opt.next ? "next" : "python");
         throw e;
       }
     }
@@ -1612,7 +1616,8 @@ async function handleNextJob(job) {
           timeout: Math.min(Number(a.timeout) || 30000, 60000),
         }, {}),
       };
-    case "get":
+    case "get": // a `get` from this helper: finish by hand pastes back to 8798, not 8799
+      return handleJob(job, { next: true });
     case "revoke":
       return handleJob(job);
     case "keyrows": {

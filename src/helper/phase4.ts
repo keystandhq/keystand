@@ -34,6 +34,7 @@ import {
   validateKey,
 } from "./sitekeys.ts";
 import { approve } from "./phase3.ts";
+import { manualSlot, mintStepIndex, newToken, saveSlot } from "./manual.ts";
 import type { Helper } from "./server.ts";
 
 type Obj = Record<string, any>;
@@ -140,6 +141,10 @@ export async function getRoute(h: Helper, b: Obj): Promise<Res> {
     if (pickLabel !== null) label = pickLabel;
     const need = isV2(recipe) ? 6 : recipeMinEngine(recipe);
     const seen: Obj = {};
+    // finish by hand: a single-use token the extension keeps with its paste box; the slot below is what POST /manual
+    // delivers into (only created when the run failed at or after the mint click)
+    const manualToken = newToken();
+    const mintAt = mintStepIndex(recipe);
     const mint = async (lbl: string | null) => {
       h.inflightMint++;
       let r: Obj;
@@ -150,6 +155,7 @@ export async function getRoute(h: Helper, b: Obj): Promise<Res> {
           recipeMeta: meta,
           label: lbl,
           keyRegex: await briefKeyRegex(h, site),
+          manual: { token: manualToken },
         }, {
           profile: target,
           site,
@@ -166,11 +172,32 @@ export async function getRoute(h: Helper, b: Obj): Promise<Res> {
         if (r.errorInfo?.kind === "needs-login") { // remember it: the next routing sees it
           await h.learnSite(site, h.runProfile(target), null, "signed-out", "scan");
         }
+        const step = r.errorInfo?.step;
+        const after = Number.isInteger(step) && mintAt >= 0 && step >= mintAt;
+        if (after) {
+          saveSlot(h, manualToken, {
+            site,
+            varName,
+            env,
+            to: b.to || null,
+            cwd,
+            fwd,
+            label: lbl,
+            recipe,
+            rowId: null,
+            perms: Flow.newKeyPerms(
+              recipe,
+              Array.isArray(b.perms) ? b.perms : [],
+              b.scope && typeof b.scope === "object" ? b.scope : null,
+            ),
+          });
+        }
         throw new MintFailed(502, {
           error: r.error,
           errorInfo: r.errorInfo ?? null,
           recipeMeta: meta,
           hints: failureHints(site, r.errorInfo ?? null),
+          ...(after ? { manual: true } : {}),
         }, r.errorInfo?.kind !== "needs-login" && r.errorInfo?.kind !== "off-domain");
       }
       Object.assign(seen, r);
@@ -199,7 +226,30 @@ export async function getRoute(h: Helper, b: Obj): Promise<Res> {
         pickId,
       });
     } catch (x) {
-      if (x instanceof MintFailed) return [x.code, x.body];
+      if (x instanceof MintFailed) {
+        const slot = x.body?.manual ? manualSlot(h, manualToken) : null;
+        if (slot) {
+          slot.rowId = x.rowId;
+          const url = recipe.keysPage || recipe.startUrl;
+          const pre = recipePrefix(recipe);
+          const r = result("needs_human", {
+            action: "manual",
+            site,
+            variable: varName,
+            human: human(
+              `Finish by hand in the Keyrack popup (Chrome toolbar): the run stopped at or after the create click, ` +
+                `so a key may already exist on ${site}. ${url ? `Open ${url}, ` : "Open the site's keys page, "}` +
+                `copy the new key (or make one) and paste it into the popup${pre ? ` (it starts with ${pre})` : ""}. ` +
+                `Keyrack checks it and stores it like any other key.`,
+              `keyrack-next get ${site}`,
+            ),
+            notes: x.body.hints ?? [],
+          });
+          r.error = x.body.error ?? null;
+          return [200, { ok: false, result: r, errorInfo: x.body.errorInfo ?? null, recipeMeta: meta }];
+        }
+        return [x.code, x.body];
+      }
       if (x instanceof InvalidIdent || x instanceof StoreError) return [400, { error: (x as Error).message }];
       throw x;
     }
@@ -669,5 +719,4 @@ export const P4_ROUTES: Record<string, (h: Helper, b: Obj) => Promise<Res>> = {
   "/p4/checkvalue": checkValueRoute,
   "/p4/approve": approveRoute,
 };
-
 export const _forTests = { join };
