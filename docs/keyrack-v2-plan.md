@@ -1,0 +1,458 @@
+# Keyrack v2: the Deno/TypeScript port, recipe format v2, learning by recording, MCP, trust pipeline, distribution
+
+Written 2026-12-05. The decisions (A–J) were made by the user; this file turns them into phases with exit
+criteria. Paths are relative to the repo root. Where this plan and the code disagree after a phase lands,
+the code and CLAUDE.md win and this file gets a dated note.
+
+**Ground rules for every phase**
+
+- The Python `keyrack` (+ `kgstores/`) stays the working product until the Deno build reaches parity
+  (Phase 4 exit). No phase changes its behaviour. Its test suites run unchanged in every phase.
+- The Deno build ships as `keyrack-next` until the switch, so both can be installed side by side.
+- Zero third-party dependencies: no npm, no jsr (not even `@std`; we write the ~200 lines we'd use).
+  `deno.json` has no `imports`; `deno.lock` stays empty; CI fails if either changes (Phase 1 adds the check).
+- Tests never touch `~/.keyrack` (temp `HOME`), never mint/revoke real keys, never sign in anywhere.
+
+---
+
+## 0. Why Deno, and what "narrow permissions" can and can't mean
+
+Decision A: TypeScript on Deno 2.9, shipped as `deno compile` binaries with permissions baked in. Reason: npm
+worms (s1ngularity, Shai-Hulud, 2025) stole API keys from developer machines; a key getter must not pull a
+dependency tree. Deno gives us a typed language, WebCrypto (Ed25519), `fetch`, subprocesses and a test runner
+with nothing installed, and a permission sandbox the binary can't escape.
+
+**Measured constraint (Phase 1, Deno 2.9.8):** baked permission paths are not expanded at runtime: `~` and
+`$HOME` stay literal, and relative paths resolve against the process's **start directory**. A binary built
+on one machine therefore cannot name "the user's `~/.keyrack`". The design uses this instead of fighting it:
+
+| process | started where | fs permissions (relative, resolved at start) |
+|---|---|---|
+| `keyrack-helper` (the long-running `serve`) | launchd `WorkingDirectory=$HOME` / systemd `WorkingDirectory=%h` | read+write `.keyrack`, `.keygal` (= `~/.keyrack`, `~/.keygal`); read-only the fixed scan places of `where` (`.zsh_history`, `.bash_history`, `.config`, `.zshrc`, `.bashrc`, `.profile`, …) |
+| `keyrack` (CLI, run by agents/humans in a project) | the project folder | read+write `.` (the project: `.env*`, `.keyrack.json`, `.gitignore`); nothing in `$HOME` |
+
+- The CLI reaches `~/.keyrack` **only through the helper** (`/ledger`, `/recipes`, `/config`): one writer,
+  no lock races. When the helper is down, CLI commands that need it say `keyrack service start` (and
+  `keyrack setup` installs it as a service, so that is rare).
+- `.env` delivery moves from the helper into the CLI process (the helper has no project access): the helper
+  returns the minted key to the CLI over the localhost socket **only when `env` is a target**, the CLI writes
+  it (0600, gitignored check) and zeroes its copy. The key is never printed. This is a small change in the
+  threat model (the key transits the CLI process, which is ours); recorded in §11 Risks.
+- The CLI must run from the project root for `.env` writes (Python uses the git toplevel). If `git rev-parse
+  --show-toplevel` differs from the cwd, the CLI says `cd <root>` instead of reaching upwards.
+- `where.paths` from the global config (arbitrary absolute paths) can't be granted; `where` scans only the
+  fixed places, and the doc says so. Custom Vault/OpenBao/Infisical/Render hosts (user config) are the
+  other unbakeable thing: see `--allow-net` below.
+
+**Phase 1 exception, documented:** `keyrack-next` in Phase 1 is a single CLI with no helper, so it needs
+unscoped `--allow-read` to read `~/.keyrack` (ledger, user recipes). Every file read goes through
+`src/core/fs.ts`, which refuses paths outside `~/.keyrack`, `~/.keygal`, the cwd, the dev recipe folder and
+files named on the command line; a test fails if any other module calls `Deno.read*`/`Deno.open*`/`Deno.write*`.
+Writes are baked to `.` (cwd) only.
+
+### 0.1 The exact permission set (final, Phase 4)
+
+Generated from one source, `src/permissions.ts`, by `deno task compile`; `keyrack permissions` prints it.
+
+`keyrack-helper`:
+```
+--allow-read=.keyrack,.keygal,.zsh_history,.bash_history,.history,.config,.zshrc,.bashrc,.bash_profile,.profile,.zprofile
+--allow-write=.keyrack,.keygal
+--allow-net=127.0.0.1:8799,indraneelk.github.io,<check hosts>,<api-mint hosts>,<store REST hosts>
+--allow-run=security,secret-tool,op,bw,pass,gh,vercel,fly,flyctl,wrangler,doppler,infisical,vault,bao,aws,gcloud,az,supabase,firebase,railway,netlify,git
+--allow-env=HOME,USER,LOGNAME,LANG,LC_ALL,TMPDIR,PATH,KEYRACK_*,KEYGAL_*,<every store's auth_env>
+--allow-sys=hostname,osRelease
+--no-prompt
+```
+(`.netrc` and every `scan.DENY` place are deliberately not listed.)
+
+`keyrack` (CLI):
+```
+--allow-read=.            --allow-write=.
+--allow-net=127.0.0.1:8799
+--allow-run=git           (gitignore checks; stores run in the helper)
+--allow-env=HOME,USER,LANG,LC_ALL,TMPDIR,PATH,KEYRACK_*,KEYGAL_*,<forward_env names>
+--no-prompt
+```
+
+- **check hosts** = the host of every first-party recipe's `check.url` at build time (21 today: `api.openai.com`,
+  `api.anthropic.com`, `openrouter.ai`, `api.z.ai`, …). A user recipe whose `check.url` host isn't baked
+  runs its check **in the extension** (it already has host access to the recipe's own domains): the helper
+  sends a `check` job. No key leaves for a host outside `domains` either way.
+- **api-mint hosts** = `api.cloudflare.com` today; Phase 5 adds `api.openai.com`, `api.anthropic.com`,
+  `api.supabase.com`, `api.vercel.com`, `api.github.com`.
+- **store REST hosts** = `app.infisical.com`, `api.render.com`, `127.0.0.1:8200` (dev Vault). Self-hosted
+  Vault/Infisical addresses from the config can't be baked: `keyrack setup` detects them and prints the
+  one-line build command for a local binary with that host added (`deno task compile --extra-net host`), or
+  the user keeps the Python helper for that store. Listed as a risk.
+- `--allow-run` names are resolved on `PATH` at start; `stores.<name>.bin` absolute pins from the config must
+  match the resolved path or the store is refused.
+
+---
+
+## 1. Module map (Python → TypeScript)
+
+```
+src/
+  core/                      shared, pure where possible; also bundled into the extension where marked [ext]
+    patterns.ts              KEY_RE, EMAIL_RE, UUID_RE, …, pyFull()/pyMatch() (Python `re.match` + `$` semantics)   [ext]
+    canonical.ts             canonical JSON (= json.dumps sort_keys, (",",":"), ensure_ascii=False), sha256, recipe_hash
+    fs.ts                    the only file I/O; root allowlist; atomic 0600 writes; file lock
+    compat.ts                env() KEYRACK_ then KEYGAL_, home resolution (~/.keyrack else ~/.keygal; never moves), schema_is
+    perms.ts                 ← kgstores/perms.py (check/parse/matches/describe/encode/decode)
+    labels.ts                ← kgstores/labels.py (check, glob (fnmatchcase), site_label, candidates)
+    idents.ts                ← kgstores/base.py _RULES/validate
+    ledger.ts                ← kgstores/ledger.py + keyrack list/expiry_note/perms_fields
+    config.ts                ← kgstores/config.py (normalize sinks→stores, check, plan, parse_to, project)
+    stores_table.json        exported from kgstores/registry.py (caps, options, auth_env); drift test
+    siteprofiles.ts          ← kgstores/siteprofiles.py (normalize, record, route)
+    scrub.ts                 ← keyrack scrub_recipe + extension/scrub.js                                           [ext]
+    feed.ts                  ← verify_bundle/version_ok/recipe_min_engine (WebCrypto Ed25519)                        [ext]
+    resolve.ts               ← recipe_candidates/resolve_recipe/list_recipes
+    registry.ts              sites/registry.json load + domain checks
+    recipe/
+      types.ts               v1 + v2 types                                                                          [ext]
+      lint_v1.ts             ← lint_recipe/lint_files, byte-for-byte same messages                                  [ext]
+      lint_v2.ts             v2 lint = shared meta rules + v2 step rules + registry + risky pages                    [ext]
+      convert.ts             v1 → v2, v2 → v1 (when representable), round-trip normaliser                           [ext]
+      chrome.ts              Chrome DevTools Recorder JSON import                                                    [ext]
+      selectors.ts           parse/format selector alternatives (aria/, text/, xpath/, pierce/, css)                [ext]
+  extension/
+    snapshot.ts              DOM → Playwright-style ref tree, masked; self-contained in-page function              [ext]
+    webmcp.ts                WebMCP detection (navigator.modelContext, declarative form tools); flagged            [ext, Phase 3]
+  helper/                    Phase 2–4: HTTP server (JobBox, /next /ack /result /request …), feed pull, flow
+    server.ts jobs.ts flow.ts check.ts rotate.ts where.ts scan.ts fingerprint.ts
+    stores/<one per store>.ts runner.ts                                      ← kgstores/*.py
+  mcp/                       Phase 3: stdio JSON-RPC server
+    server.ts tools.ts
+  learn/                     Phase 3: learn sessions, step recording, heal
+  cli/
+    main.ts                  argv parsing (hand-written), command table
+    commands/*.ts
+  generated/                 build_info.ts (version, baked permissions), notices.ts (THIRD_PARTY_NOTICES)
+tools/build_extension.ts     src/core|extension → extension/*.js (deno bundle, iife, no deps)
+tools/compile.ts             deno compile with flags from src/permissions.ts
+tests/deno/                  deno tests; tests/fixtures/deno/ fixtures; py_oracle.py (differential harness)
+```
+
+Python → TS map for everything else (Phase 2–4): `keyrack` Handler → `helper/server.ts`; `kgstores/flow.py` →
+`helper/flow.ts`; `runner.py` → `helper/stores/runner.ts` (`Deno.Command`, `clearEnv: true`, env built from
+the allowlist, stdin piped, process group kill on timeout, output redaction); each store module → one TS
+file with the same `caps/options/detect_rules/list_by`; `project.py` → `cli/init.ts`; `where.py`, `scan.py`,
+`fingerprint.py` (HMAC via WebCrypto), `rotate.py` → `helper/*.ts`; `cloudflare.py` → `helper/apimint/cloudflare.ts`.
+
+---
+
+## 2. Recipe format v2
+
+Schema: `schema/recipe.v2.schema.json` (reference; `lint_v2` is authoritative, as with v1).
+
+- **Outer metadata is v1's, unchanged**: `site, domains, envVar, envAliases, perms, apiMint, startUrl, keysPage,
+  loginPatterns, loginCookie, reauthPatterns, expiry, check, revoke, account, learnedBy, learnedAt, verified,
+  docs, note`. New: `"format": "keyrack.recipe/2"` (required; how v1 and v2 are told apart) and optional
+  `"title"` (Chrome Recorder's title; informational).
+- **Steps are Chrome DevTools Recorder / `@puppeteer/replay` steps.** Each targeting step has `selectors`: a
+  list of alternatives, each alternative a list of strings (more than one string = shadow DOM / frame
+  chain, as in Recorder exports). Preference order, enforced by lint:
+  1. `aria/<accessible name>` or `aria/<name>[role="<role>"]`
+  2. `text/<visible text>`
+  3. CSS (no prefix), `xpath/…`, `pierce/…`
+- Standard step types accepted: `navigate {url}`, `click`, `doubleClick`, `hover`, `change {value}`,
+  `keyDown/keyUp {key}`, `scroll`, `waitForElement`, `setViewport` (ignored), `close` (refused). Standard steps
+  may carry `offsetX/offsetY`, `target`, `frame`, `timeout`, `assertedEvents` (accepted, mostly ignored),
+  and Keyrack's optional extras object `"keyrack": {note?, pick?, textRe?, expect?}`.
+- **Keyrack custom steps** (`{"type": "customStep", "name": …, "parameters": {…}}`):
+  - `keyrack.mint` `{selectors, textRe?, pick?, expect?, note?}`: the one click that creates the key.
+  - `keyrack.readKey` `{prefix?, selectors?, from?: "dom"|"response", urlPrefix?, note?}`.
+  - `keyrack.fill` `{selectors, value}`: a templated fill (`{label}`, `{date}`, `{date+N}`). A literal fill
+    is a plain `change`.
+  - `keyrack.select` `{selectors, option?, pick?, note?}`: v1 `select`.
+- **v1 stays readable forever.** A file without `format` is v1. Both helpers serve v1 to engines ≤ 6; v2 is
+  converted to v1 for them when it only uses the converter's shapes (`v2ToV1` returns `null` otherwise and
+  the recipe needs engine 7, see Phase 2).
+
+**v1 → v2 conversion** (`keyrack recipe convert`), one v2 step per v1 step (so step indexes and lint paths
+stay the same):
+
+| v1 | v2 |
+|---|---|
+| `click {text, selector}` | `click {selectors: [aria/t…] + [text/t…] + [css]}` |
+| `click … textRe/pick/expect/note` | same, extras in `keyrack: {…}` |
+| `click {mints: true}` | `customStep keyrack.mint` |
+| `fill {selector, value with {…}}` | `customStep keyrack.fill` |
+| `fill {selector, literal}` | `change {selectors: [[css]], value}` |
+| `select` | `customStep keyrack.select` |
+| `goto {url}` | `navigate {url}` |
+| `readKey` | `customStep keyrack.readKey` |
+
+`v2ToV1(v1ToV2(r))` equals `normalizeV1(r)` for all 21 recipes (tested); `normalizeV1` only drops
+`selector: null` and orders keys (both are no-ops for the engine).
+
+**Chrome Recorder import** (`keyrack recipe import <recording.json> --site s --mint N [--read-prefix p]`):
+first `navigate` → `startUrl`, `setViewport` dropped, step N becomes `keyrack.mint`, a `keyrack.readKey`
+is appended after it, the domains come from the registry (else from `startUrl`, as a local-tier draft),
+literal `change` values that look personal are replaced by `{label}` (scrubber rules), then lint v2 runs.
+
+---
+
+## 3. Lint v2 and the domain registry (Decision H, rules)
+
+`lint_v1` is a byte-for-byte port of Python `lint_recipe` (differential test). `lint_v2` = the same meta rules
+(shared code) + v2 step rules + these new rules (also available for v1 files with `--strict`):
+
+- **Selectors**: 1–8 alternatives, each 1–4 strings of ≤ 200 chars; aria/text first when the step has any;
+  CSS/xpath alternatives may not contain emails, keys, UUIDs, 8+ digit runs or long attribute values
+  (per-account ids). Every alternative's text is checked for destructive wording and no-expiry wording, as v1
+  checks `text`.
+- **Domain registry** (`sites/registry.json`): `{format: 1, sites: {site: {domains, reviewed, evidence[]}}}`.
+  Seeded in Phase 1 from the 21 recipes. A recipe for a registered site may only use registered domains (or
+  subdomains). An unregistered site: warning for local recipes, **error** for `--tier community|verified`.
+  Registry changes need maintainer review plus evidence (a docs URL on the domain, or the site's
+  `/.well-known/` / DNS proof); CI marks any PR touching it `registry-change`. Runtime: the helper refuses a
+  community/verified recipe whose domains disagree with the registry, and the extension's domain guard
+  uses the intersection.
+- **Risky pages**: outside `revoke`, no URL (`startUrl`, `keysPage`, `navigate`, `goto`, `account.page`) and no
+  click text may point at members/team invites, billing/payment/invoices/subscription/upgrade, webhooks,
+  ownership/transfer, SSO, audit logs, "danger zone". Error.
+- **Key risk warnings**: no `expiry` and no `{date+N}` fill → "keys never expire"; `perms` with `admin`/`*`, or
+  click text like "admin", "full access", "all permissions", "owner" → "admin-level key; prefer the least
+  privilege the site offers".
+
+---
+
+## 4. Agent page view, learning, self-healing, WebMCP (Decisions C, D, E, F)
+
+### Snapshot (Phase 1 core, Phase 2 wiring)
+`snapshotTree(root)` (pure; `src/extension/snapshot.ts`, bundled as `extension/snapshot.js`) returns
+```
+- heading "API keys" [level=1]
+- button "Create new secret key" [ref=e3]
+- textbox "Name" [ref=e4]
+- table:
+  - row "ci-runner sk-…[KEY-LIKE 51 chars] Created Dec 4" [ref=e9]:
+    - button "Row actions" [ref=e10]
+- dialog "Save your key" [ref=e12]:
+  - text: "[KEY-LIKE sk-proj-… 164 chars]"
+```
+plus `refs: {eN: {role, name, selectors: [[aria…], [text…], [css]]}}`. Roles: explicit `role`, else the HTML-AAM
+implicit role; names: `aria-label` > `aria-labelledby` > `<label>` > text content > `title`/`placeholder`/`alt`.
+Hidden subtrees (`hidden`, `aria-hidden=true`, `display:none`, `inert`) are skipped; generic `div/span` are
+flattened. Every name/text/value goes through the key mask (same KEY_RE and `[KEY-LIKE …]` text as
+`describePage`); `password` inputs never show a value. The in-page wrapper stores the element map under a
+per-document random epoch; a ref from another epoch (after navigation) is answered `stale-ref` and the agent
+must snapshot again. Extension: new job type `snapshot` (no ENGINE bump: an older extension answers
+"Unknown command", which the helper maps to "update the extension").
+
+### Learning by recording (Phase 3)
+```
+keyrack learn start <site>           -> session (~/.keyrack/learn/<site>.json), opens startUrl from the registry
+keyrack snapshot | click <ref> | fill <ref> <value> | select <ref> <option> | goto <url>
+                                      -> each SUCCESSFUL action records a v2 step with the ref's selector list
+keyrack learn mint <ref>              -> the mint click (human approval required, as today); then readKey
+keyrack learn finish                  -> builds the recipe (agent never hand-writes it), tidy, lint v2, save to
+                                         ~/.keyrack/recipes/<site>.json, live test create→check→revoke (with approval),
+                                         then offers `keyrack recipe share`
+```
+Fill values are recorded as `{label}`/`{date+N}` when they equal the run's label/date, else checked by
+`safe_literal` and refused if personal.
+
+### Self-healing (Phase 3; Stagehand pattern)
+Replay is deterministic. When every selector of a step fails, the run stops **before** that step and returns
+`{status: "heal", step, action, want: {role, name, text}, snapshot}`. The agent answers with a ref
+(`keyrack heal <ref>` / MCP `keyrack_click` with `heal: true`); the run continues and the step is rewritten in
+the user's local copy (new selector list first, old alternatives kept after it, `learnedBy: agent`,
+`verified.level` drops to `canary` until a full run). A heal at or after the mint step never re-clicks
+(`clickUntil` rules stay). Healed shared recipes go through the same share/review path as new ones.
+
+### WebMCP (Phase 3, behind `KEYRACK_WEBMCP=1`)
+Detection in the extension: `navigator.modelContext` present (imperative tools registered by the page) or
+`form[toolname]` (declarative tools with `tooldescription`). (Attribute and method names follow the WebMCP
+explainer; re-check them against developer.chrome.com/docs/ai/webmcp when the Chrome 149 origin trial
+starts.) A tool whose name or description matches `/(create|new|generate).*(api[ _-]?key|token|secret)/i`
+is preferred over the recipe steps: the extension calls it with `{name: label}` and reads the key from the
+tool result (masked from the agent; same `validateKey`). The ledger records `via: "webmcp"`. Revoke still uses
+recipe rows unless a matching revoke tool exists. Off by default until a real site ships one.
+
+---
+
+## 5. MCP server (Decision G)
+
+`keyrack mcp`: stdio, newline-delimited JSON-RPC 2.0, hand-written, MCP spec revision 2025-11-25
+(`initialize` → `protocolVersion`, `capabilities: {tools: {listChanged: false}}`, `serverInfo`;
+`notifications/initialized`; `tools/list`; `tools/call` → `{content: [{type: "text"}], structuredContent,
+isError}`; `ping`). Unknown methods → `-32601`. Stdout carries only protocol messages; logs go to stderr.
+Results never contain a key (same rules as the CLI). Tool annotations: `readOnlyHint` for snapshot/get-less
+reads, `destructiveHint` for revoke/rotate.
+
+| tool | input schema (JSON Schema, all `additionalProperties: false`) |
+|---|---|
+| `keyrack_snapshot` | `{profile?: string}` |
+| `keyrack_click` | `{ref: string (^e\d+$), epoch?: string, heal?: boolean}` |
+| `keyrack_fill` | `{ref, value: string (≤ 200), epoch?}` |
+| `keyrack_learn_start` | `{site: ^[a-z0-9][a-z0-9_-]{0,63}$, startUrl?: https url}` |
+| `keyrack_learn_mint` | `{ref, prefix?: string}` |
+| `keyrack_learn_finish` | `{envVar?: string, test?: boolean (default true)}` |
+| `keyrack_get` | `{site, label?, id?, new?: boolean, to?: string, var?: string, perm?: string[], scope?: object}` |
+| `keyrack_where` | `{key: string (id or label), repo?: boolean}` |
+| `keyrack_rotate` | `{key, dryRun?: boolean, grace?: string (^\d+[dh]$)}` |
+| `keyrack_list` | `{site?, label?: glob, perm?: string[]}` |
+| `keyrack_check` | `{key?: string}` |
+| `keyrack_revoke` | `{key: string, confirm: const "revoke <key>"}`: anything else → `isError`, nothing done |
+
+`keyrack_get` with `env` delivery runs in the agent's project dir (the MCP server is started there).
+
+---
+
+## 6. Trust pipeline (Decision H)
+
+- **Tiers**: `local` (yours: `~/.keyrack/recipes`), `community` (merged from a PR, unsigned-by-lab), `verified`
+  (maintainer/lab replay or 3 independent reports). Feed v2 entries carry `tier`; the extension shows it.
+- **Share**: `keyrack recipe share <site>`: scrub (v2-aware scrubber: selectors go through the same masks) →
+  preview → `gh pr create` into `recipes/community/<site>.json` when `gh` is authenticated and the user agrees;
+  else the prefilled issue URL (today's path).
+- **CI bot on recipe PRs** (`.github/workflows/recipe-review.yml`): strict lint (`--tier community`), risk
+  diff vs the current version (new domains, changed `check.url`, new fill literals, risky words, new
+  selectors that aren't aria/text), registry check, and an optional LLM review step (runs only if
+  `ANTHROPIC_API_KEY` secret exists; prompt = the diff + rules; posts a comment; never approves). Labels:
+  `risk:low|medium|high`.
+- **Runtime**: community recipes run with a confirm-before-mint prompt (popup/CLI shows site, domains,
+  mint button text, check host). Verified run as today.
+- **Promotion to verified**: a lab replay (our own accounts) **or** 3 independent opt-in success reports.
+  Report format (`keyrack.report/1`, sent only with `keyrack config set reports on`):
+  ```json
+  {"schema": "keyrack.report/1", "site": "groq", "recipeHash": "sha256:…", "stepReached": 4, "ok": true,
+   "engine": 7, "client": "keyrack 2.0.0", "day": "2026-12-05", "nonce": "<random per report>"}
+  ```
+  Nothing personal: no account, profile, URL, label, key hint, IP is not stored by the collector (GitHub
+  issue comment via a bot token, or a static endpoint later). "Independent" = 3 distinct installs (a random
+  install id hashed with the site, rotated yearly) on ≥ 2 different days.
+
+---
+
+## 7. Scaling (Decision I)
+
+- `keyrack recipe draft <site> --from-docs URL`: fetches the docs page (host must be in the registry or be
+  given with `--domain`), extracts the keys-page URL, env var name, key prefix and a `check` endpoint by
+  pattern, writes a `docs-only` v2 draft with no steps beyond `navigate`. The agent workflow
+  (`skills/keyrack/DRAFT.md`): read docs → draft → `learn start` to fill the steps.
+- More API mints (`apiMint`): OpenAI admin API (project API keys), Anthropic Admin API (workspace keys),
+  Supabase Management API, Vercel tokens, GitHub fine-grained tokens (where an API exists; else recipes).
+- **Sign-in sprint**: `keyrack lab signin <site…>` opens N signup/login pages in a dedicated Chrome lab profile
+  (`--user-data-dir ~/.keyrack/lab-profile`), a checklist in the popup; the human does only the Google
+  account click / CAPTCHA / codes. Keyrack never types a password, solves a CAPTCHA or reads a code.
+
+---
+
+## 8. Install and distribution (Decision J; built and tested locally, nothing published)
+
+- `keyrack setup [--json]`: config (salt), service install, store detection, skill install, extension check;
+  `next: [{who: "human"|"agent", do, why}]`.
+- `keyrack service install|uninstall|status` (launchd plist / systemd user unit, `WorkingDirectory` = home,
+  see §0), `keyrack doctor --wait` (polls until helper + extension connected, 120 s).
+- `keyrack skill install [--claude|--cursor|--codex]`, `keyrack extension` (prints/open the unpacked path or
+  the store link), `keyrack update` (download, checksum + signature, swap), `keyrack uninstall [--purge]`.
+- **Pairing**: on first connect the extension shows a 6-digit code; `keyrack pair <code>` (or the setup flow)
+  confirms; the helper then requires the per-extension token on `/next` (replaces "any chrome-extension
+  origin").
+- `install.sh`: detect OS/arch, download the release binary + `SHA256SUMS` + `SHA256SUMS.sig` (Ed25519, key
+  pinned in the script), verify both, install to `~/.local/bin`, run `keyrack setup`.
+- Homebrew tap formula (`Formula/keyrack.rb`, binary download + sha256), npm package `keyrack` that only
+  downloads and verifies the binary in a `bin` shim at first run (**no install scripts**).
+- `agents.md` + `llms.txt` for keyrack.dev; `THIRD_PARTY_NOTICES` (Deno MIT, V8 BSD-3, Rust crates) and
+  `keyrack licenses`.
+- `.github/workflows/release.yml` (`workflow_dispatch` only, not triggered): compile for
+  darwin-arm64/x64, linux-arm64/x64; checksums; sign; draft release.
+
+---
+
+## 9. Phases and exit criteria
+
+### Phase 1: foundation (this change)
+Deliver: `deno.json` + tasks (`test`, `build`, `compile`, `lint`, `fmt`, `check`), the `src/` layout; shared core
+(types, v1→v2 converter + all 21 converted into `recipes/v2/` with round-trip, lint v1 (exact port) + v2 (new
+rules), scrubber, Ed25519 feed verify with RFC 8032 vectors, ledger read/write, config with old-name compat,
+profile routing); `sites/registry.json`; the extension `snapshot` job (bundled from TS); `keyrack-next` binary
+with `recipe lint|convert|show|list`, `list`, `licenses`, `permissions`, `--version`; differential tests.
+**Exit:** `deno task test` green; Python suite (649) and node suite unchanged and green; `./keyrack recipe lint`
+21/21; `keyrack-next recipe lint` 21/21 on v1 and v2; PII check clean; lint and `list --json` match Python on
+fixtures (documented exceptions only); no deps (`deno.json` has no imports, no lockfile entries).
+
+### Phase 2: helper parity (read side) and replay of v2
+TS helper (`keyrack-next serve` on a **different port**, 8798, so it can run next to the Python one): JobBox,
+`/next /ack /result /health /recipes`, feed pull + anti-rollback, recipe resolution, profile routing,
+`get --dry-run`, `look`/`snapshot`/`click`/`fill` by ref, `check` (helper + extension `check` job).
+Extension ENGINE 6: replays v2 steps natively (selector alternatives in order; aria via computed role/name
+from the same snapshot code; text/; css; xpath), `keyrack.*` custom steps, refs. Differential: the same mock
+dashboards (minidom recordings) replayed by both engines give the same results.
+**Exit:** every recording in `tests/recordings` passes under v2 replay; dry-run JSON matches Python for all 21
+sites; nothing minted.
+
+### Phase 3: learning, healing, MCP, WebMCP flag
+`learn start/mint/finish`, heal requests, `keyrack mcp` with the §5 tools, WebMCP detection behind the flag.
+**Exit:** a mock dashboard (minidom + a local HTTPS-less fixture page in the extension test harness) learned
+end to end by a scripted "agent" over MCP produces a recipe that lints and replays; heal rewrites a step after
+a selector change; MCP conformance tests (initialize, list, call, errors) pass.
+
+### Phase 4: stores, ledger writes, rotate, where: parity and switch
+Port `kgstores/` (runner, every store, flow, sync, where, scan, fingerprint, rotate, cloudflare), `init/up`,
+`doctor`, `profiles`, `perms`, `label`, `import`. Port the Python tests' intent to `deno test` (one TS test
+file per Python test module, same fake CLIs: `tests/fakes/fakecli.py` stays and is put first on PATH).
+Differential: every command with `--json` run by both against the same temp HOME + fakes, outputs compared.
+**Exit:** all ported tests green; differential suite green for every JSON command; the user runs
+`keyrack-next` for a week with the Python helper as fallback; then `keyrack` is renamed (Python kept as
+`keyrack-py` for one release).
+
+### Phase 5: trust pipeline and scaling
+`recipe share` (PR via gh), tiers, the review workflow, reports + promotion, `recipe draft --from-docs`,
+API mints (OpenAI, Anthropic, Supabase, Vercel, GitHub), sign-in sprint.
+**Exit:** a test PR in a fork gets the bot's risk diff; promotion logic unit-tested with synthetic reports.
+
+### Phase 6: distribution
+setup/service/doctor --wait/skill/extension/update/uninstall, pairing, install.sh, brew formula, npm shim,
+agents.md, llms.txt, release workflow (not triggered).
+**Exit:** install.sh installs from a local file server into a temp HOME and verifies signature; launchd/systemd
+unit files validated (`plutil -lint`, `systemd-analyze verify` in CI container); nothing published.
+
+---
+
+## 10. Test strategy
+
+- `deno test` in `tests/deno/` (fixtures in `tests/fixtures/deno/`, skipped by the PII check). Pure modules get
+  unit tests that port the intent of the Python tests (`test_lint`, `test_feed` vectors, `test_perms`,
+  `test_labels`, `test_profiles`, `test_config`, `test_rename_compat`), reusing the same fixture files
+  (`tests/fixtures/{good,bad,scrub}`, `tests/vectors/ed25519.json`).
+- **Differential testing**: `tests/deno/py_oracle.py` loads the Python `keyrack` exactly like `tests/_kg.py`
+  (temp HOME, fakes first on PATH) and prints JSON for: lint results per fixture, `list --json` on a fixture
+  ledger, `recipe list --json`, profile routing scenarios, scrub outputs, perms matching, config plans. The TS
+  side computes the same and the tests compare. Intentional differences are listed in
+  `tests/deno/DIFFERENCES.md` and asserted (so a new difference fails).
+- Extension: `node --test tests/` keeps running the existing suites; `tests/snapshot.test.js` runs the bundled
+  `extension/snapshot.js` against `tests/minidom.js` pages, so the shipped JS (not only the TS) is tested.
+- The compiled binary has a smoke test (`deno task compile && tests/deno/binary_test.ts`): version,
+  licenses, lint, list in a temp HOME, and a permission denial (reading `/etc/hosts` is refused by fs.ts;
+  `--allow-net` is absent).
+
+---
+
+## 11. Risks
+
+1. **Fs permissions can't name `$HOME` at build time** (§0). Mitigation: helper/CLI split with relative
+   paths; Phase 1 uses unscoped read guarded by `fs.ts`. If launchd/systemd ever start the helper elsewhere,
+   it would read `<cwd>/.keyrack`: the helper refuses to start unless `cwd == $HOME`.
+2. **The key transits the CLI for `.env`** delivery in the split design. Mitigation: only for `env`, never
+   printed, zeroed buffer, same localhost auth + pairing token.
+3. **Custom store hosts** (self-hosted Vault/Infisical) aren't bakeable. Mitigation: local build with
+   `--extra-net`, or keep the Python helper for those users.
+4. **Regex dialect drift** between Python `re` and JS RegExp (lint `textRe`, `\w` Unicode in Python's
+   `EMAIL_RE`, `$` matching before a trailing newline). Mitigation: `pyFull`/`pyMatch` helpers, the
+   differential lint tests, and DIFFERENCES.md.
+5. **Canonical JSON** must match Python's `json.dumps(sort_keys=True, separators=(",",":"),
+   ensure_ascii=False)` or feed hashes break. Mitigation: hash test over every recipe against Python's
+   `recipe_hash`; floats are refused in recipes.
+6. **Chrome Recorder format churn** (new step types). Mitigation: unknown types are lint errors, the importer
+   lists what it dropped.
+7. **WebMCP is pre-standard** (origin trial). Behind a flag; detection only matches create-key tools.
+8. **Community recipes run in strangers' browsers.** Tiers, registry, confirm-before-mint, risk diff, LLM
+   review only advises, promotion needs lab replay or 3 independent reports.
+9. **Two implementations drift during the port.** The differential suite runs in CI on every push.
+10. **Binary size** (~60–90 MB per platform with V8). Acceptable for a CLI; noted in the release notes.
