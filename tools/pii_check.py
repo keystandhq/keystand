@@ -29,7 +29,7 @@ for name in files:
         continue
     for n, line in enumerate(text.splitlines(), 1):
         for m in EMAIL.finditer(line):
-            if not ALLOWED.search(m.group(1).lower()) and m.group(0) != "git@github.com":  # SSH remotes are fine
+            if not ALLOWED.search(m.group(1).lower()) and m.group(0) not in ("git@github.com", "noreply@anthropic.com"):  # SSH remotes, co-author trailer
                 print(f"{name}:{n}: email address")
                 bad += 1
         if KEYS.search(line):
