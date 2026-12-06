@@ -316,9 +316,9 @@ test("listKeyRows: icon-only row button by selector, row by masked display", () 
   // Row 1 has two matches for this selector: refuse rather than guess.
   const two = engine.listKeyRows({ click: { display: "ab12...cDeF", selector: "td:last-child .cursor-pointer" } });
   assert.strictEqual(two.clicked, false);
-  assert.match(two.reason, /2 elements/);
+  assert.match(two.reason, /2 match rowButtonSelector/);
   // No match in the row, a bad selector, an unknown display, no identity at all: all refused.
-  assert.match(engine.listKeyRows({ click: { display: "gh34...iJkL", selector: "td:first-child .cursor-pointer" } }).reason, /0 elements/);
+  assert.match(engine.listKeyRows({ click: { display: "gh34...iJkL", selector: "td:first-child .cursor-pointer" } }).reason, /0 matched/);
   assert.match(engine.listKeyRows({ click: { display: "gh34...iJkL", selector: "td:last-child .cursor-pointer" , text: "Delete" } }).reason, /label/);
   assert.strictEqual(engine.listKeyRows({ click: { display: "zz99...zzzz", selector: ".cursor-pointer" } }).reason, "0 rows match");
   assert.strictEqual(engine.listKeyRows({ click: { selector: ".cursor-pointer" } }).reason, "no row identity");

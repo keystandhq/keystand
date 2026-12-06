@@ -624,7 +624,8 @@
    "regexFrom": "format facts as documented by trufflehog detector (AGPL-3.0: fact only, regex re-authored)",
    "confidence": "docs",
    "sources": [
-    "https://docs.fireworks.ai/api-reference/list-api-keys"
+    "https://docs.fireworks.ai/api-reference/list-api-keys",
+    "live dashboard 2026-12-06: one-time dialog key measured 47 chars total (fw_ + 44); rows show name + 'ID: key_...' only"
    ],
    "selfTest": {
     "matches": [

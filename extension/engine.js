@@ -291,9 +291,15 @@ function doStep(step) {
       try { const r = n.getBoundingClientRect(); return { clientX: Math.round(r.left + r.width / 2), clientY: Math.round(r.top + r.height / 2) }; } catch (_) { return {}; }
     };
     if (trigger && (item || trigger.getAttribute("aria-expanded") !== "true")) {
-      const o = { bubbles: true, cancelable: true, composed: true, view: window, button: 0, buttons: 1, ...at(trigger) };
+      // Menu items (an already-open row menu): dispatch like revokeStep does — every event at (0,0), no
+      // leading pointermove. A pointer that "teleports" to the item's centre is one Radix menus ignore
+      // (the item never saw the pointer approach), and the move reads as a drag-away (Fireworks "Delete").
+      // Select options keep the real coordinates + pointermove: there the trigger was just pressed and
+      // Radix Select needs the pointer to have travelled (Langfuse "No expiration").
+      const o = { bubbles: true, cancelable: true, composed: true, view: window, button: 0, buttons: 1,
+        ...(item && item.matches('[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]') ? {} : at(trigger)) };
       const p = { pointerId: 1, pointerType: "mouse", isPrimary: true };
-      if (item) trigger.dispatchEvent(new PointerEvent("pointermove", { ...o, ...p, buttons: 0 }));
+      if (item && "clientX" in o) trigger.dispatchEvent(new PointerEvent("pointermove", { ...o, ...p, buttons: 0 }));
       trigger.dispatchEvent(new PointerEvent("pointerdown", { ...o, ...p }));
       trigger.dispatchEvent(new MouseEvent("mousedown", o));
       trigger.dispatchEvent(new PointerEvent("pointerup", { ...o, ...p, buttons: 0 }));
@@ -302,7 +308,18 @@ function doStep(step) {
       if (item ? item.isConnected && visible(item) : trigger.getAttribute("aria-expanded") !== "true") el.click();
       if (!item) window.__ksLastTrigger = trigger;
     } else {
-      el.click();
+      // Plain controls still get the full sequence: a real click is pointerdown → mousedown → pointerup →
+      // mouseup → click, and some menus (Fireworks row menus: plain buttons in a portal, no role=menuitem)
+      // select on pointerdown and ignore a bare click().
+      const o = { bubbles: true, cancelable: true, composed: true, view: window, button: 0, buttons: 1, ...at(el) };
+      const P = typeof PointerEvent === "function" ? PointerEvent : MouseEvent;
+      const p = { pointerId: 1, pointerType: "mouse", isPrimary: true };
+      el.dispatchEvent(new P("pointermove", { ...o, ...p, buttons: 0 }));
+      el.dispatchEvent(new P("pointerdown", { ...o, ...p }));
+      el.dispatchEvent(new MouseEvent("mousedown", o));
+      el.dispatchEvent(new P("pointerup", { ...o, ...p, buttons: 0 }));
+      el.dispatchEvent(new MouseEvent("mouseup", { ...o, buttons: 0 }));
+      if (el.isConnected && visible(el)) el.click();
     }
     // An option of a custom select (Radix/shadcn: the list is in a portal outside the dialog): remember which trigger
     // must show it, for selectApplied. The trigger is the element that controls the list, else the last one opened.
@@ -735,8 +752,12 @@ function describePage() {
   const mask = (s) => String(s || "").replace(KEY_RE, (k) => `[KEY-LIKE ${(k.match(/^[A-Za-z]+[_\-]/) || [""])[0]}… ${k.length} chars]`);
   const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
   const label = (el) => (el.innerText || el.value || el.getAttribute("aria-label") || el.title || "").replace(/\s+/g, " ").trim().slice(0, 80);
+  // Tag + disabled state, so a dead click is diagnosable from look alone (a disabled control still looks clickable).
+  const tag = (el) => el.tagName.toLowerCase().replace(/^(\w*)$/, "<$1>") + (el.getAttribute("role") ? `[${el.getAttribute("role")}]` : "");
+  const dead = (el) => { try { return el.disabled || el.getAttribute("aria-disabled") === "true" || el.closest("[aria-disabled=true], [data-disabled=true]") != null; } catch (_) { return false; } };
   const clickables = [...new Set([...document.querySelectorAll("button, a, [role=button], [role=menuitem], [role=tab], input[type=submit]")]
-    .filter(visible).map(label).filter(Boolean))].slice(0, 120).map(mask);
+    .filter(visible).map((el) => (dead(el) ? `${label(el)} ${tag(el)} DISABLED` : `${label(el)} ${tag(el)}`)).filter((l) => l.replace(/<\w+>(\[\w+\])?/, "").trim())
+  )].slice(0, 120).map(mask);
   const inputs = [...document.querySelectorAll("input:not([type=hidden]), textarea, select")].filter(visible).map((el) => ({
     type: el.type || el.tagName.toLowerCase(),
     name: el.name || "", placeholder: el.placeholder || "",

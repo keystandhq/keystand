@@ -95,9 +95,9 @@
   "learnedBy": "agent",
   "learnedAt": "2026-12-05T00:00:00Z",
   "verified": {
-    "level": "minted",
-    "at": "2026-12-05",
-    "notes": "Live 2026-12-05 through Keyrack: Google sign-in (account existed); Create API key > Personal key > name > expiration 30 days (select; verified expires 4 Jan 2027) > Generate personal key; fw_ key read from screen; check /inference/v1/models valid; match NONE (row shows only name and key_ id, no mask). Revoked by hand: row 'Open menu' > Delete > type key name > 'Delete Key'; row gone, check now unauthorised. Keyrack revoke not run (weak match + typed confirm); ledger entry stays 'active' (stale). Nothing left on site. | Engine 7 live run 2026-12-05 did not start: 'Timed out waiting for you to log in' (kind needs-login) in the profile-b profile. Needs human: re-login. Level unchanged. | Engine 7 round 2 (2026-12-05): needs-login is REAL, not the old false positive: app.fireworks.ai redirects to /login in the profile-b profile. Needs the human to sign in again; not re-tested."
+    "level": "lifecycle",
+    "at": "2026-12-06",
+    "notes": "Full live cycle 2026-12-06 (key kr-fw-r2): mint via this recipe after re-login (Google SSO click-through in the profile-b profile; the 2026-12-05 needs-login was real), one-time dialog captured with drive readkey (prefix fw_), check /inference/v1/models valid, then recipe-path revoke end-to-end (Open menu > Delete > typed confirm {siteLabel} > Delete Key; the engine's plain clicks on the Radix-style menu needed the pointer sequence, and revoke's typed confirm needs input[name=confirmationInput]). Two site changes folded in: keys page moved /account/api-keys -> /settings/users/api-keys (404 on the old URL), and new keys measure 47 chars (fw_ + 44) so the pattern widened ({20,48}, length 23-51; catalog regenerated from seed). Row identity stays weak (rows show name + 'ID: key_...' in text only, no mask, no DOM id): match is mask-fits-none and revoke needed a hand-set rowText siteRecord - a product gap to close (row-text id extraction), noted 2026-12-06. Uncaptured kr-fw-r1 (2026-12-05 era, value never captured) deleted on site 2026-12-06 via the same steps driven by hand; nothing of ours left on site."
   },
   "expiry": {
     "days": 30,

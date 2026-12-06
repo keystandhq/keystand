@@ -985,11 +985,20 @@ async function handleJob(job, opt = {}) {
       return { data: { extensionId: chrome.runtime.id, profile: await profileEmail(), userAgent: navigator.userAgent, tabCount: tabs.length, openSites: hosts } };
     }
     case "open": {
+      if (a.new) { // a wedged work tab (SPA that unmounted, crash loops): retire it, start from a fresh one
+        const old = await get(tabKey(ses));
+        if (old != null) await chrome.tabs.remove(old).catch(() => {});
+        await set(tabKey(ses), null);
+      }
       const t = await workTab(ses);
       await chrome.tabs.update(t.id, { url: a.url, active: true });
       // active:true only activates within its window; a minimized/background window still throttles
-      // the tab (SPA boots stall forever at their loader). Focus the window so the page boots.
-      if (t.windowId != null) await chrome.windows.update(t.windowId, { focused: true }).catch(() => {});
+      // the tab (SPA boots stall forever at their loader). Focus the window so the page boots — and
+      // un-minimize first: on macOS focused:true alone does nothing to a minimized window.
+      if (t.windowId != null) {
+        const w = await chrome.windows.get(t.windowId).catch(() => null);
+        await chrome.windows.update(t.windowId, w && w.state === "minimized" ? { state: "normal", focused: true } : { focused: true }).catch(() => {});
+      }
       await sleep(400);
       const loaded = await waitLoaded(t.id);
       const d = await drive(ses);
@@ -1030,11 +1039,14 @@ async function handleJob(job, opt = {}) {
     }
     case "tabs": { // read-only census of this profile's open tabs (host, short path, title)
       const tabs = await chrome.tabs.query({});
+      const wins = new Map((await chrome.windows.getAll({ populate: false })).map((w) => [w.id, w]));
       const out = [];
       for (const t of tabs) {
         let host = null, path = null;
         try { const u = new URL(t.url || ""); host = u.hostname; path = u.pathname.slice(0, 40); } catch (_) {}
-        out.push({ id: t.id, host, path, title: (t.title || "").slice(0, 60), active: !!t.active });
+        const w = t.windowId != null ? wins.get(t.windowId) : null;
+        out.push({ id: t.id, host, path, title: (t.title || "").slice(0, 60), active: !!t.active,
+          win: w ? { state: w.state, focused: !!w.focused } : null });
       }
       return { data: { count: out.length, tabs: out } };
     }

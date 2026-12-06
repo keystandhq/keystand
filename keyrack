@@ -4156,6 +4156,7 @@ def main():
     o = sub.add_parser("open", help="send the work tab to a URL (starts recording with --fresh)")
     o.add_argument("url")
     o.add_argument("--fresh", action="store_true")
+    o.add_argument("--new", action="store_true", help="retire the work tab (close it) and open in a fresh one")
     sub.add_parser("look", help="what's on the work tab (keys masked)")
     sh = sub.add_parser("screenshot", help="save a PNG of the work tab (debugging; may show secrets)")
     sh.add_argument("out")
@@ -4304,7 +4305,7 @@ def main():
         elif a.cmd == "rows":
             body["args"] = {"url": (a.url if not a.url or "://" in a.url else "https://" + a.url)}
         elif a.cmd == "open":
-            body["args"] = {"url": a.url if "://" in a.url else "https://" + a.url, "fresh": a.fresh}
+            body["args"] = {"url": a.url if "://" in a.url else "https://" + a.url, "fresh": a.fresh, "new": a.new}
         elif a.cmd == "click":
             body["args"] = {"text": a.text, "selector": a.selector}
         elif a.cmd == "fill":
