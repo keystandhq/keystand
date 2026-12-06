@@ -267,7 +267,7 @@ both("flow: reuse to another vault stores it again", async (w0) => {
 both("flow: reuse blocked by a locked store never mints a duplicate", async (w0) => {
   const w = fw(w0);
   await get(w);
-  // the .env copy is gone too (keyrack-next reads a .env pointer from the caller's project; Python never does)
+  // the .env copy is gone too (keystand reads a .env pointer from the caller's project; Python never does)
   await Deno.remove(w.env);
   await w.f.scenario({ security: { mode: "locked", match: "find-generic-password" } });
   const r = await get(w, { to: "keychain" });
@@ -436,7 +436,7 @@ both("flow: two live keys -> ambiguous with candidates, nothing minted", async (
   const r = await get(w);
   assertEquals([r.status, r.action, r.exit], ["needs_human", "ambiguous", 2]);
   assertEquals(r.candidates.map((c: any) => c.label).sort(), ["one", "two"]);
-  assert(r.human.then.startsWith("keyrack get example --id "));
+  assert(r.human.then.startsWith("keystand get example --id "));
   assertEquals(w.minted.length, 2);
   // --label picks one; --id picks one
   let x = await get(w, { pickLabel: "two" });
@@ -572,7 +572,7 @@ print(json.dumps(out))
   for (let i = 0; i < CASES.length; i++) assertEquals(got[i], want[i], `case ${JSON.stringify(CASES[i])}`);
 });
 
-// ---------------- lifecycle decision 7 (keyrack-next only): no backup copy by default ----------------
+// ---------------- lifecycle decision 7 (keystand only): no backup copy by default ----------------
 both("flow: decision 7: no Keychain copy unless every target is write-only", async (w0) => {
   const w = fw(w0);
   Deno.env.delete("KEYRACK_BACKUP");

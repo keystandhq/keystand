@@ -329,7 +329,7 @@ both("rotate: finish respects grace and usage", async (w0) => {
   w.usedAt = Date.now() + DAY; // used after the rotation (writtenAt is the real now): something still has it
   fin = await r.finish();
   assertEquals([fin.keys[0].result, fin.exit], ["still-used", 2]);
-  assert(fin.keys[0].why.includes(`keyrack where ${w.oldId}`));
+  assert(fin.keys[0].why.includes(`keystand where ${w.oldId}`));
   assertEquals(w.calls.revoke, []);
   w.usedAt = Date.now() - DAY; // last used before the rotation
   fin = await r.finish();

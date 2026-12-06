@@ -127,7 +127,7 @@ export async function entries(w: World): Promise<Obj[]> {
       scope: { project: "golf" },
       permsSource: "recipe",
       permsAt: T0,
-      // pinned to its row on the site: keyrack-next's rotate gate lets an agent rotate it (key-lifecycle-ux §3.1)
+      // pinned to its row on the site: keystand's rotate gate lets an agent rotate it (key-lifecycle-ux §3.1)
       siteRecord: { display: null, rowBy: "rowText", confidence: "certain" },
       pointers: [
         ptr("keychain", `groq:${ID.A}`),
@@ -274,8 +274,8 @@ export async function build(w: World, seed: Record<string, string> = {}) {
 // NORMALISED (the documented intentional differences only):
 //  - ISO timestamps -> "<time>" (each side runs at its own moment); random values each side makes on its own:
 //    a new rotation's 8-hex id, new key ids (fixture ids are kept)
-//  - the helper's name / port / command in human texts: "keyrack-next serve" vs "keyrack serve", the
-//    "keyrack-next helper" vs "Keyrack helper", 8798 vs 8799, "the extension paired" vs "the extension" (D10, D12)
+//  - the helper's name / port / command in human texts: "keystand serve" vs "keyrack serve", the
+//    "keystand helper" vs "Keyrack helper", 8798 vs 8799, "the extension paired" vs "the extension" (D10, D12)
 //  - ledger entries TS creates: its extra lifecycle fields origin, owner, ownerEvidence, management, valueKnown (D19)
 export const ISO = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})?/g;
 export const LIFECYCLE_FIELDS = ["origin", "owner", "ownerEvidence", "management", "valueKnown"];
@@ -283,12 +283,12 @@ export const LIFECYCLE_FIELDS = ["origin", "owner", "ownerEvidence", "management
 export function normText(s: string, w: World): string {
   return s.replace(ISO, "<time>")
     .replaceAll(w.base, "<base>")
-    .replaceAll("Start the keyrack-next helper", "Start the Keyrack helper")
+    .replaceAll("Start the keystand helper", "Start the Keyrack helper")
     .replaceAll("open with the extension paired)", "open with the extension)")
-    .replaceAll("keyrack-next serve", "keyrack serve")
-    .replaceAll("keyrack-next get", "keyrack get")
-    .replaceAll("keyrack-next revoke", "keyrack revoke")
-    .replaceAll("keyrack-next rotate", "keyrack rotate")
+    .replaceAll("keystand serve", "keyrack serve")
+    .replaceAll("keystand get", "keyrack get")
+    .replaceAll("keystand revoke", "keyrack revoke")
+    .replaceAll("keystand rotate", "keyrack rotate")
     .replaceAll("8798", "8799");
 }
 
@@ -317,7 +317,7 @@ export function norm(x: any, w: World, newIds: Map<string, string>): any {
   return x;
 }
 
-/** Ledger: drop the lifecycle fields keyrack-next writes on entries it creates (D19). */
+/** Ledger: drop the lifecycle fields keystand writes on entries it creates (D19). */
 export function dropLedgerExtras(entries: Obj[]): Obj[] {
   return entries.map((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !LIFECYCLE_FIELDS.includes(k))));
 }
@@ -340,8 +340,8 @@ export interface SideOut {
 
 export type Cli = (args: string[], home: string, cwd: string, o: Obj) => Promise<Run>;
 
-/** keyrack-next's helper in this process on a random port, reading the fake Keychain; any fetch fails (no
- * network). For `check`, which keyrack-next runs in its helper (D6). */
+/** keystand's helper in this process on a random port, reading the fake Keychain; any fetch fails (no
+ * network). For `check`, which keystand runs in its helper (D6). */
 export async function tsHelper(w: World): Promise<{ port: number; stop: () => Promise<void> }> {
   const oldPath = Deno.env.get("PATH")!;
   Deno.env.set("PATH", w.env.PATH);

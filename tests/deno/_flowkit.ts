@@ -105,7 +105,7 @@ export async function py(code: string, input: unknown): Promise<any> {
   const home = await tempHome();
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(Deno.env.toObject())) {
-    if (!k.startsWith("KEYRACK_") && !k.startsWith("KEYGAL_")) env[k] = v;
+    if (!k.startsWith("KEYSTAND_") && !k.startsWith("KEYRACK_") && !k.startsWith("KEYGAL_")) env[k] = v;
   }
   env.HOME = home;
   const p = new Deno.Command("python3", {

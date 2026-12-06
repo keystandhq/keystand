@@ -1,17 +1,17 @@
-// The compiled keyrack-next (deno task compile): smoke tests and the baked permissions actually biting.
-// Skipped when dist/keyrack-next hasn't been built.
+// The compiled keystand (deno task compile): smoke tests and the baked permissions actually biting.
+// Skipped when dist/keystand hasn't been built.
 import { assert, assertEquals } from "./_assert.ts";
-import { bin, FIX, pyCli, ROOT, tempHome } from "./_helpers.ts";
+import { bin, deadPort, FIX, pyCli, ROOT, tempHome } from "./_helpers.ts";
 
-const BIN = `${ROOT}/dist/keyrack-next`;
-const HELPER = `${ROOT}/dist/keyrack-next-helper`;
+const BIN = `${ROOT}/dist/keystand`;
+const HELPER = `${ROOT}/dist/keystand-helper`;
 const built = await Deno.stat(BIN).then(() => true, () => false);
 const builtHelper = await Deno.stat(HELPER).then(() => true, () => false);
 
 Deno.test({ name: "binary: --version, licenses, permissions", ignore: !built }, async () => {
   const h = await tempHome();
   const v = await bin(BIN, ["--version"], h);
-  assert(/^keyrack-next 2\.0\.0-phase\d \(deno \d+\.\d+\.\d+, engine 6\)\n$/.test(v.stdout), v.stdout);
+  assert(/^keystand 2\.0\.0-phase\d \(deno \d+\.\d+\.\d+, engine \d+\)\n$/.test(v.stdout), v.stdout);
   const l = await bin(BIN, ["licenses"], h);
   assert(l.stdout.includes("MIT License") && l.stdout.includes("V8") && l.stdout.includes("BSD"));
   const p = await bin(BIN, ["permissions"], h);
@@ -29,7 +29,7 @@ Deno.test({
   const h = await tempHome();
   const s = await bin(BIN, ["serve"], h);
   assertEquals(s.code, 1);
-  assert(s.stderr.includes("keyrack-next-helper serve"), s.stderr);
+  assert(s.stderr.includes("keystand-helper serve"), s.stderr);
   const proj = await Deno.makeTempDir();
   const r = await bin(HELPER, ["serve"], h, proj);
   assertEquals(r.code, 1);
@@ -41,7 +41,7 @@ Deno.test({
       p.stdout.includes("--allow-run=security,secret-tool,op,"),
   );
   // drive commands with no helper running: a clear message, nothing else
-  const d = await bin(BIN, ["snapshot"], h);
+  const d = await bin(BIN, ["snapshot"], h, ROOT, { KEYSTAND_NEXT_PORT: String(deadPort()) }); // never a live helper
   assertEquals(d.code, 1);
   assert(d.stderr.includes("helper isn't running"), d.stderr);
   const sc = await bin(BIN, ["screenshot", "x.png"], h);
@@ -99,4 +99,15 @@ Deno.test({
   const ok = await bin(BIN, ["recipe", "convert", "groq.json", "--out", "v2"], h, cwd);
   assertEquals(ok.code, 0, ok.stdout + ok.stderr);
   assertEquals(JSON.parse(await Deno.readTextFile(`${cwd}/v2/groq.json`)).format, "keyrack.recipe/2");
+});
+
+Deno.test({ name: "binary: keystand --help and skill-md name the product keystand", ignore: !built }, async () => {
+  const h = await tempHome();
+  const help = await bin(BIN, ["--help"], h);
+  assert(help.stdout.startsWith("keystand "), help.stdout);
+  assert(!help.stdout.includes("keyrack-next"), help.stdout);
+  const skill = await bin(BIN, ["skill-md"], h);
+  assertEquals(skill.code, 0);
+  assert(skill.stdout.startsWith("---\nname: keystand\n"), skill.stdout.slice(0, 80));
+  assert(skill.stdout.includes("keystand_get"), "the MCP tool names are keystand_*");
 });

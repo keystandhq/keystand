@@ -20,7 +20,7 @@ export async function tempHome(): Promise<string> {
 function cleanEnv(home: string): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(Deno.env.toObject())) {
-    if (!k.startsWith("KEYRACK_") && !k.startsWith("KEYGAL_")) env[k] = v;
+    if (!k.startsWith("KEYSTAND_") && !k.startsWith("KEYRACK_") && !k.startsWith("KEYGAL_")) env[k] = v;
   }
   env.HOME = home;
   return env;
@@ -92,8 +92,14 @@ export async function tsCli(args: string[], home: string, cwd = ROOT, o: CliOpts
   return await run(Deno.execPath(), a, home, undefined, cwd, o.env);
 }
 
-export async function bin(path: string, args: string[], home: string, cwd = ROOT): Promise<Run> {
-  return await run(path, args, home, undefined, cwd);
+export async function bin(
+  path: string,
+  args: string[],
+  home: string,
+  cwd = ROOT,
+  extraEnv: Record<string, string> = {},
+): Promise<Run> {
+  return await run(path, args, home, undefined, cwd, extraEnv);
 }
 
 export async function readJson(path: string): Promise<any> {

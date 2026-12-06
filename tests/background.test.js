@@ -1,5 +1,5 @@
 // extension/background.js loaded in a sandbox with a fake `chrome` (no browser): the ENGINE 6 drive surface that
-// the paired keyrack-next helper (8798) reaches. Proves the extension-side refusals of the Phase 2 hardening:
+// the paired keystand helper (8798) reaches. Proves the extension-side refusals of the Phase 2 hardening:
 // open (http, sensitive, off-session), fill (emails, URLs, key-like text), info (no tab list), debug screenshot
 // (refused from the mint step until the run ends), unknown legacy commands, and the pairing request.
 const test = require("node:test");
@@ -87,7 +87,7 @@ test("drive commands need a session and an on-site tab; a sign-in redirect gets 
   assert.ok(!("text" in r.data) && !("refs" in r.data));
 });
 
-test("no screenshot command from keyrack-next; the debug screenshot masks keys and is refused after a mint click", async () => {
+test("no screenshot command from keystand; the debug screenshot masks keys and is refused after a mint click", async () => {
   const b = load();
   await assert.rejects(run(b, { cmd: "screenshot", args: {} }), /Unknown command screenshot/);
   const ok = await run(b, { cmd: "debug-screenshot", args: {} });
@@ -98,7 +98,7 @@ test("no screenshot command from keyrack-next; the debug screenshot masks keys a
   await assert.rejects(run(b, { cmd: "debug-screenshot", args: {} }), /no screenshots until the run ends/);
 });
 
-test("legacy-only commands are not reachable through keyrack-next", async () => {
+test("legacy-only commands are not reachable through keystand", async () => {
   const b = load();
   for (const cmd of ["screenshot", "rowclick", "save", "readkey", "reload"]) {
     await assert.rejects(run(b, { cmd, args: { session } }), /Unknown command/, cmd);
@@ -129,7 +129,7 @@ test("pairing: a 6-digit code and a random token go to /pair/request; the token 
   assert.strictEqual(b.store.nextPair, undefined);
 });
 
-test("finish by hand: a get job from keyrack-next saves its paste box for 8798; the paste goes there with the paired token", async () => {
+test("finish by hand: a get job from keystand saves its paste box for 8798; the paste goes there with the paired token", async () => {
   const seen = [];
   const b = load({ fetchImpl: async (url, init) => {
     if (!String(url).endsWith("/manual")) throw new Error("helper down"); // the poll loops must stop, not spin

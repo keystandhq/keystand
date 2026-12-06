@@ -2,13 +2,7 @@
 // formats), and the lint rules around it (including the per-site emailVerify block).
 import { assert, assertEquals } from "./_assert.ts";
 import { allowTestRoots, readJson, ROOT } from "./_helpers.ts";
-import {
-  extractGmailCode,
-  gmailSearchUrl,
-  pickGmailLink,
-  stepOp,
-  substituteCode,
-} from "../../src/extension/replay.ts";
+import { extractGmailCode, gmailSearchUrl, pickGmailLink, stepOp, substituteCode } from "../../src/extension/replay.ts";
 import { lintV1 } from "../../src/core/recipe/lint_v1.ts";
 import { lintV2, type Registry } from "../../src/core/recipe/lint_v2.ts";
 import { v1ToV2, v2ToV1 } from "../../src/core/recipe/convert.ts";
@@ -32,7 +26,10 @@ Deno.test("gmailSearchUrl: search terms, the account index, and the window", () 
     q(gmailSearchUrl({ from: "no reply", sinceMinutes: 90, u: 2 })).replace(/after:\d+/, "after:E"),
     "in:anywhere+-in:trash+after:E+from:no+reply",
   );
-  assertEquals(gmailSearchUrl({ from: "no reply", sinceMinutes: 90, u: 2 }).split("#search/")[0], "https://mail.google.com/mail/u/2/");
+  assertEquals(
+    gmailSearchUrl({ from: "no reply", sinceMinutes: 90, u: 2 }).split("#search/")[0],
+    "https://mail.google.com/mail/u/2/",
+  );
   // 15 minutes back, give or take the seconds between the two calls
   const e = epochOf(gmailSearchUrl({ sinceMinutes: 15 }));
   assert(e > now - 15 * 60 - 5 && e <= now - 15 * 60 + 5, `epoch ${e} not ~15 min back of ${now}`);
@@ -71,7 +68,7 @@ Deno.test("pickGmailLink: hosts allowlist first, then link-looking words; https 
 Deno.test("substituteCode replaces every {code}", () => {
   assertEquals(substituteCode("{code}", "123456"), "123456");
   assertEquals(substituteCode("code-{code}-x", "12"), "code-12-x");
-  assertEquals(substituteCode("{code}{code}", "1", ), "11");
+  assertEquals(substituteCode("{code}{code}", "1"), "11");
 });
 
 Deno.test("stepOp maps keyrack.gmailCode (defaults and clamps) and still refuses unknown custom steps", () => {
@@ -85,8 +82,15 @@ Deno.test("stepOp maps keyrack.gmailCode (defaults and clamps) and still refuses
     timeout: 25000,
     type: "keyrack.gmailCode",
   });
-  assertEquals(stepOp({ type: "customStep", name: "keyrack.gmailCode", parameters: { want: "link", hosts: ["clerk.com", "x<>"] } }).want, "link");
-  assertEquals(stepOp({ type: "customStep", name: "keyrack.gmailCode", parameters: { hosts: ["clerk.com", "x<>"] } }).hosts, ["clerk.com"]);
+  assertEquals(
+    stepOp({ type: "customStep", name: "keyrack.gmailCode", parameters: { want: "link", hosts: ["clerk.com", "x<>"] } })
+      .want,
+    "link",
+  );
+  assertEquals(
+    stepOp({ type: "customStep", name: "keyrack.gmailCode", parameters: { hosts: ["clerk.com", "x<>"] } }).hosts,
+    ["clerk.com"],
+  );
   assertEquals(stepOp({ type: "customStep", name: "keyrack.gmailCode", parameters: { since: 99999 } }).since, 120);
   assertEquals(stepOp({ type: "customStep", name: "keyrack.other" }).kind, "refuse");
 });
@@ -99,7 +103,11 @@ Deno.test("gmailCode round-trips v1 <-> v2 with the converter", () => {
   const back = v2ToV1({
     format: "keyrack.recipe/2",
     site: "x",
-    steps: [{ type: "customStep", name: "keyrack.gmailCode", parameters: { from: "clerk", since: 15, want: "code", note: "n" } }],
+    steps: [{
+      type: "customStep",
+      name: "keyrack.gmailCode",
+      parameters: { from: "clerk", since: 15, want: "code", note: "n" },
+    }],
   });
   assertEquals(back!.steps[0], v1step);
 });
@@ -139,7 +147,10 @@ Deno.test("lint (both formats): gmailCode params, {code} fills, and the emailVer
   const noBlock = { ...v1, emailVerify: undefined };
   const [, w4] = lintV1(noBlock, "testsite");
   assert(w4.some((m) => m.includes("emailVerify")));
-  const [e5] = lintV1({ ...v1, steps: [...v1.steps, { action: "gmailCode", want: "both", hosts: ["x<>"] }] }, "testsite");
+  const [e5] = lintV1(
+    { ...v1, steps: [...v1.steps, { action: "gmailCode", want: "both", hosts: ["x<>"] }] },
+    "testsite",
+  );
   assert(e5.some((m) => m.includes('.want: "code" or "link"')));
   assert(e5.some((m) => m.includes(".hosts: 1-8 hostnames")));
   const [e6] = lintV2({ ...v2, emailVerify: { method: "none" } }, "testsite", { registry: REG, tier: "local" });

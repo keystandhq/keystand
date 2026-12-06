@@ -1,5 +1,5 @@
 // The REAL extension/background.js (ENGINE 6: handleNextJob, canaryV2, the approval card logic) run under Node
-// against tests/mockdash.js pages (tests/minidom.js), as a paired extension of a keyrack-next helper on a test
+// against tests/mockdash.js pages (tests/minidom.js), as a paired extension of a keystand helper on a test
 // port. Used by tests/deno/phase3_e2e_test.ts; no browser, no network beyond 127.0.0.1:<port>.
 //
 //   node tests/fake_extension.js <helper port> <variant file> [approve|deny|ignore]

@@ -1,6 +1,6 @@
-// `keyrack-next profiles` (list, scan, set, unset) and `doctor` (src/cli/profiles.ts) and the sites.json learning
-// in keyrack-next's helper (poll, probe, canary). Differential against the Python `keyrack` for everything that
-// needs no live helper (tests/deno/_diff4kit.ts), and against a real keyrack-next helper on a random port with a
+// `keystand profiles` (list, scan, set, unset) and `doctor` (src/cli/profiles.ts) and the sites.json learning
+// in keystand's helper (poll, probe, canary). Differential against the Python `keyrack` for everything that
+// needs no live helper (tests/deno/_diff4kit.ts), and against a real keystand helper on a random port with a
 // scripted fake extension for scan/learning. Temp HOME only; fake `security` first on PATH; never 8798/8799.
 import { assert, assertEquals } from "./_assert.ts";
 import { allowTestRoots, fakeTools, ROOT, tempHome, tsCli } from "./_helpers.ts";
@@ -97,7 +97,7 @@ Deno.test("diff: doctor (json and text) with no helper: config, stores, ledger",
   assertEquals(r.ts.runs[0].code, 1);
 });
 
-// ---------------------------------------------------------------- a real keyrack-next helper + a fake extension
+// ---------------------------------------------------------------- a real keystand helper + a fake extension
 async function boot() {
   const home = await tempHome();
   allowTestRoots(home);
@@ -302,7 +302,7 @@ Deno.test("helper: a probe for an extension older than engine 5 is refused (409 
   }
 });
 
-Deno.test("cli: profiles (live), scan, set, unset and doctor against a real keyrack-next helper", async () => {
+Deno.test("cli: profiles (live), scan, set, unset and doctor against a real keystand helper", async () => {
   const t = await boot();
   const ea = await pairFake(t, A, 6, (j) => ({
     data: {
@@ -328,7 +328,7 @@ Deno.test("cli: profiles (live), scan, set, unset and doctor against a real keyr
     assertEquals(j.sites, []);
     r = await kr(["profiles"]);
     assert(r.stdout.includes(A) && r.stdout.includes("idle (polled") && r.stdout.includes("engine 3"), r.stdout);
-    assert(r.stdout.includes("keyrack-next profiles scan"), r.stdout);
+    assert(r.stdout.includes("keystand profiles scan"), r.stdout);
 
     // scan one site: A signed in, B signed out, C too old (an error row, others fine -> exit 0)
     r = await kr(["profiles", "scan", "groq", "--json"]);

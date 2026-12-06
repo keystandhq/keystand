@@ -149,9 +149,9 @@ Deno.test("hooks (3): MCP tool descriptions carry UNTRUSTED_NOTICE; snapshot/hea
   const s = new McpServer(tc as any, () => {});
   const list = await s.handleLine(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }));
   for (const t of (list as Obj).result.tools) assert(t.description.includes(UNTRUSTED_NOTICE), t.name);
-  const snap = await runTool(tc as any, toolByName.get("keyrack_snapshot")!, {});
+  const snap = await runTool(tc as any, toolByName.get("keystand_snapshot")!, {});
   assert(snap.result.text.startsWith("<<untrusted snapshot from app.mockdash.dev"), snap.result.text);
-  const heal = await runTool(tc as any, toolByName.get("keyrack_heal")!, { site: "mockdash" });
+  const heal = await runTool(tc as any, toolByName.get("keystand_heal")!, { site: "mockdash" });
   assert(heal.result.text.startsWith("<<untrusted heal from app.mockdash.dev"), heal.result.text);
 });
 

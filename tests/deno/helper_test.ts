@@ -1,4 +1,4 @@
-// keyrack-next's helper (src/helper/server.ts) on a random port, with a scripted fake extension: pairing, the
+// keystand's helper (src/helper/server.ts) on a random port, with a scripted fake extension: pairing, the
 // 401 wall, the session-bound drive surface (Phase 2 hardening 1-6), jobs and engine gating, check, feed pull.
 // Temp HOME only; nothing here talks to 8798 or 8799; fake `security` (tests/fakes/fakecli.py) on PATH.
 import { assert, assertEquals } from "./_assert.ts";
@@ -110,7 +110,7 @@ async function pairFake(
 Deno.test("helper: callers - foreign Host, web origins and missing X-Keyrack are 403; no token is 401", async () => {
   const t = await boot();
   try {
-    assertEquals((await t.call("GET", "/health")).body.helper, "keyrack-next");
+    assertEquals((await t.call("GET", "/health")).body.helper, "keystand");
     const r403 = await fetch(`${t.base}/health`);
     assertEquals(r403.status, 403);
     await r403.body?.cancel();
@@ -329,11 +329,11 @@ Deno.test("helper: no screenshot route for agents; the human-only debug path ref
 Deno.test("helper: jobs - engine gating, ack/requeue, v2 canary carries the v2 recipe, v2 recipes to an engine-5 reader", async () => {
   const t = await boot();
   try {
-    // an engine 5 worker never gets a job (keyrack-next jobs need engine 6): refused up front (Python engine_error)
+    // an engine 5 worker never gets a job (keystand jobs need engine 6): refused up front (Python engine_error)
     const old = await pairFake(t, () => ({ data: {} }), 5, "me@example.com");
     const refused = await t.asCli("POST", "/request", { cmd: "canary", site: "groq", format: "v2" });
     assertEquals([refused.status, refused.body.kind], [409, "engine"]);
-    assert(/needs Keyrack engine 6, but the extension in me@example.com has engine 5/.test(refused.body.error));
+    assert(/needs Keystand engine 6, but the extension in me@example.com has engine 5/.test(refused.body.error));
     assertEquals(old.jobs.length, 0);
     // a job queued while nobody is connected still waits, and JobBox hands it only to a new-enough engine
     t.h.jobs.put({ id: "f".repeat(32), cmd: "canary", profile: null, minEngine: 6, args: {} });

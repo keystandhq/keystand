@@ -68,7 +68,7 @@ Deno.test("D5/D6: v1 ledgers are read without migration; list --check is refused
   await assertMissing(`${h}/.keyrack/ledger.json.v1.bak`);
   const chk = await tsCli(["list", "--check"], h);
   assertEquals(chk.code, 1);
-  assert(chk.stderr.includes("keyrack-next check"));
+  assert(chk.stderr.includes("keystand check"));
 });
 
 Deno.test("D7: a v2 user recipe is used by TS and refused by Python", async () => {
@@ -83,7 +83,7 @@ Deno.test("D7: a v2 user recipe is used by TS and refused by Python", async () =
   assert(py.stderr.includes("refused your recipe groq.json"));
 });
 
-Deno.test("D10: the dry-run asks keyrack-next's helper (8798) and says to start it", async () => {
+Deno.test("D10: the dry-run asks keystand's helper (8798) and says to start it", async () => {
   const h = await tempHome();
   const r = await runEnv(
     Deno.execPath(),
@@ -93,17 +93,17 @@ Deno.test("D10: the dry-run asks keyrack-next's helper (8798) and says to start 
   );
   const rep = JSON.parse(r.stdout);
   assertEquals(rep.profiles.helper, "not running");
-  assertEquals(rep.profiles.human, "Start the keyrack-next helper: keyrack-next serve");
+  assertEquals(rep.profiles.human, "Start the keystand helper: keystand serve");
 });
 
 Deno.test("D11: the dry-run probes env, keychain and secret-tool only; other stores say so", async () => {
   const s = await storeStatus("op", {});
   assertEquals([s.ready, s.installed], [false, false]);
-  assert(s.detail.startsWith("not probed by keyrack-next yet"));
+  assert(s.detail.startsWith("not probed by keystand yet"));
   assertEquals((await storeStatus("env", {})).ready, true);
 });
 
-Deno.test("D12-D15: keyrack-next's helper - pairing required, no screenshot/tabs/raw open, no sites.json writes", async () => {
+Deno.test("D12-D15: keystand's helper - pairing required, no screenshot/tabs/raw open, no sites.json writes", async () => {
   const home = await tempHome();
   allowTestRoots(home);
   const kr = `${home}/.keyrack`;
@@ -296,7 +296,7 @@ Deno.test("D18: learn / heal / mcp are TS-only commands", async () => {
 });
 
 // ---------------------------------------------------------------- Phase 4 (tests/deno/diff4_test.ts fixture)
-Deno.test("D19: list --long (keyrack.list/2) and the lifecycle fields on entries keyrack-next creates", async () => {
+Deno.test("D19: list --long (keyrack.list/2) and the lifecycle fields on entries keystand creates", async () => {
   const r = await both([
     { args: ["list", "--json", "--long"] },
     { args: ["import", "groq", "--var", "IMPORT_ME", "--label", "imp"] },
@@ -313,7 +313,7 @@ Deno.test("D19: list --long (keyrack.list/2) and the lifecycle fields on entries
   assertEquals([tsNew.origin, tsNew.owner, tsNew.valueKnown], ["imported", "unknown", true]);
 });
 
-Deno.test("D20: keyrack-next keeps keyrack.db (+ a one-time ledger.json.v2.bak) next to ledger.json", async () => {
+Deno.test("D20: keystand keeps keyrack.db (+ a one-time ledger.json.v2.bak) next to ledger.json", async () => {
   const r = await both([{ args: ["label", ID.K, "renamed", "--json"] }]);
   for (const f of ["keyrack.db", "ledger.json.v2.bak"]) {
     assert(r.ts.krFiles.includes(f), `${f}: ${r.ts.krFiles}`);
@@ -323,7 +323,7 @@ Deno.test("D20: keyrack-next keeps keyrack.db (+ a one-time ledger.json.v2.bak) 
   assertEquals(r.ts.ledger.find((e) => e.id === ID.K)!.label, "renamed");
 });
 
-Deno.test("D21: rotate on a key not pinned to its row: Python plans it, keyrack-next's decision table refuses", async () => {
+Deno.test("D21: rotate on a key not pinned to its row: Python plans it, keystand's decision table refuses", async () => {
   const r = await both([{ args: ["rotate", ID.B, "--dry-run", "--json"] }, { args: ["rotate", ID.B, "--json"] }]);
   const py = JSON.parse(r.py.runs[0].stdout), ts = JSON.parse(r.ts.runs[0].stdout);
   assertEquals([r.py.runs[0].code, py.action, py.status], [0, "dry-run", "ok"]);
@@ -335,14 +335,14 @@ Deno.test("D21: rotate on a key not pinned to its row: Python plans it, keyrack-
     null,
   ]);
   assertEquals(ts.key.management, "tracked");
-  // a real rotation: Python starts it (the mint then fails: no helper); keyrack-next never starts it
+  // a real rotation: Python starts it (the mint then fails: no helper); keystand never starts it
   const ts2 = JSON.parse(r.ts.runs[1].stdout);
   assertEquals([r.ts.runs[1].code, ts2.reason], [2, "not_linked"]);
   assertEquals(r.ts.ledger.find((e) => e.id === ID.B)!.rotation, undefined);
   assertEquals(r.py.ledger.find((e) => e.id === ID.B)!.rotation.state, "aborted");
 });
 
-Deno.test("D22: `check` runs in keyrack-next's helper: no helper, no check (Python checks in the CLI)", async () => {
+Deno.test("D22: `check` runs in keystand's helper: no helper, no check (Python checks in the CLI)", async () => {
   const r = await both([{ args: ["check", ID.K, "--json"] }]);
   const py = JSON.parse(r.py.runs[0].stdout);
   assertEquals(py.checks.map((c: Obj) => [c.key_id, c.validity, c.why]), [[
@@ -369,7 +369,7 @@ Deno.test("D23: ledger / discover / link / track / replace / identify are TS-onl
   assertEquals([ts.code, JSON.parse(ts.stdout).schema], [0, "keyrack.ledger/1"]);
 });
 
-Deno.test("D24: keyrack-next's get adds no Keychain backup copy by default (decision 7); Python always does", async () => {
+Deno.test("D24: keystand's get adds no Keychain backup copy by default (decision 7); Python always does", async () => {
   const { flowFor, closeFlow } = await import("../../src/helper/phase4.ts");
   const { plan } = await import("../../src/core/config.ts");
   const cases = [{ config: {}, site: "groq" }, { config: {}, site: "groq", to: "env,keychain" }];
@@ -403,11 +403,11 @@ Deno.test("D24: keyrack-next's get adds no Keychain backup copy by default (deci
   }
 });
 
-Deno.test("D27: `keyrack gmail` (Gmail API) is Python-only; keyrack-next reads codes through the extension", async () => {
+Deno.test("D27: `keyrack gmail` (Gmail API) is Python-only; keystand reads codes through the extension", async () => {
   const py = await Deno.readTextFile(`${ROOT}/keyrack`);
   assert(py.includes('sub.add_parser("gmail"'), "the Python CLI has `gmail`");
   const main = await Deno.readTextFile(`${ROOT}/src/cli/main.ts`);
-  assert(main.includes('"gmail-code"'), "keyrack-next has gmail-code (extension path)");
+  assert(main.includes('"gmail-code"'), "keystand has gmail-code (extension path)");
   const perms = await Deno.readTextFile(`${ROOT}/src/permissions.ts`);
   assert(!/gmail\.googleapis\.com|oauth2\.googleapis\.com/.test(perms), "no Gmail API host in the baked permissions");
 });

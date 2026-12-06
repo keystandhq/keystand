@@ -1,6 +1,6 @@
-// `keyrack-next init` / `up` against the Python build (tests/test_init_up.py's cases, plus differential runs).
+// `keystand init` / `up` against the Python build (tests/test_init_up.py's cases, plus differential runs).
 // Differential: each scenario copies a fixture repo (tests/fixtures/repos/*) to the same temp path, `git init`s it,
-// runs ./keyrack (Python) then keyrack-next (TS) with a fresh temp HOME, the fake store CLIs first on PATH and both
+// runs ./keyrack (Python) then keystand (TS) with a fresh temp HOME, the fake store CLIs first on PATH and both
 // helper ports dead, and requires identical stdout, stderr, exit code, .keyrack.json and .gitignore. `up` against a
 // fake helper (Deno.serve on a random port) checks the phases and exit codes on the TS side only (Python's FakeHelper
 // test does the same for Python). Nothing touches the real ~/.keyrack, a real vault or a browser.
@@ -126,11 +126,11 @@ async function side(b: Box, sc: Sc, py: boolean) {
   };
 }
 
-// the helper's name in the human texts (D10: "keyrack-next serve" vs "keyrack serve", 8798 vs 8799)
+// the helper's name in the human texts (D10: "keystand serve" vs "keyrack serve", 8798 vs 8799)
 const norm = (s: string) =>
-  s.replaceAll("Start the keyrack-next helper", "Start the Keyrack helper")
+  s.replaceAll("Start the keystand helper", "Start the Keyrack helper")
     .replaceAll("open with the extension paired)", "open with the extension)")
-    .replaceAll("keyrack-next serve", "keyrack serve");
+    .replaceAll("keystand serve", "keyrack serve");
 
 async function same(sc: Sc, b: Box) {
   const py = await side(b, sc, true);
@@ -501,17 +501,17 @@ Deno.test("up (fake helper): exit codes 0/3/1, --new skips reuse, text output an
   );
   assertEquals(t.code, 0);
   assertMatch(t.stdout, /openai\s+reused\s+OPENAI_API_KEY -> keychain, env/);
-  assertStringIncludes(t.stdout, "keyrack up: 1 reused");
+  assertStringIncludes(t.stdout, "keystand up: 1 reused");
   assertStringIncludes(t.stdout, "Run your app: npm start");
   assert(t.stderr !== "");
 });
 
-Deno.test("D25: up with no helper names keyrack-next's helper (Python names its own)", async () => {
+Deno.test("D25: up with no helper names keystand's helper (Python names its own)", async () => {
   const b = await box();
   await reset(b);
   const d = await emptyGitDir(b);
   await Deno.writeTextFile(`${d}/.keyrack.json`, JSON.stringify({ sites: { openai: {} } }));
   const r = await tsCli(["up", "--json"], b.home, d, { env: b.env });
   assertEquals(r.code, 2);
-  assertStringIncludes(JSON.parse(r.stdout)[0].human.action, "keyrack-next serve");
+  assertStringIncludes(JSON.parse(r.stdout)[0].human.action, "keystand serve");
 });

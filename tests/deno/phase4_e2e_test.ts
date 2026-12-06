@@ -1,4 +1,4 @@
-// Phase 4 end to end: keyrack-next really gets keys. The keyrack-next helper (in process, random port, temp HOME)
+// Phase 4 end to end: keystand really gets keys. The keystand helper (in process, random port, temp HOME)
 // drives the REAL extension background.js under Node (tests/fake_extension.js) on the mock dashboard's "lifecycle"
 // variant (tests/mockdash.js: rows with head+tail masks and a Revoke button). The CLI (a child `deno run` of
 // src/cli/main.ts, the same temp HOME, fake store CLIs first on PATH) runs:
@@ -189,7 +189,7 @@ const noKeyOnDisk = async (kr: string) => {
 };
 
 Deno.test({
-  name: "Phase 4: get (mint via the extension) -> check -> revoke on the site, through keyrack-next; learn test --full",
+  name: "Phase 4: get (mint via the extension) -> check -> revoke on the site, through keystand; learn test --full",
   sanitizeResources: false,
   sanitizeOps: false,
   fn: async () => {

@@ -1,5 +1,5 @@
 // Phase 4 differential suite (docs/keyrack-v2-plan.md §9 Phase 4, §10): every JSON-capable command both builds have,
-// run by the Python `keyrack` and by keyrack-next against the same temp HOME (tests/deno/_diff4kit.ts: rebuilt from one
+// run by the Python `keyrack` and by keystand against the same temp HOME (tests/deno/_diff4kit.ts: rebuilt from one
 // fixture at the same path before each side runs), with the fake store CLIs first on PATH and both helpers on dead
 // ports. Outputs, exit codes and the resulting ledger.json must be equal after the normalisation listed in
 // _diff4kit.ts (NORMALISED); every other difference is an intentional Phase 4 behaviour listed in
@@ -141,6 +141,6 @@ Deno.test("diff4: check <id> --json where no network is needed", async () => {
     { args: ["check", "beef", "--json"] },
     { args: ["check", ID.K, "--json"] },
   ];
-  // keyrack-next checks in its helper (D6): run one on a live port for the TS side
+  // keystand checks in its helper (D6): run one on a live port for the TS side
   compare(steps, await both(steps, [], { tsHelper: true }));
 });

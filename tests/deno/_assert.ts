@@ -7,7 +7,13 @@ export function assert(cond: unknown, msg = "assertion failed"): asserts cond {
   if (!cond) throw new AssertionError(msg);
 }
 
+/** The differential tests compare this build's output with the Python build's (`keyrack`). The rename to Keystand
+ * changed only the product name in messages, so strings are compared in the Python spelling (the naming itself is
+ * asserted in binary_test.ts, mcp_test.ts and core_test.ts). */
+const asPython = (s: string) => s.replaceAll("keystand", "keyrack").replaceAll("Keystand", "Keyrack");
+
 function norm(x: unknown): unknown {
+  if (typeof x === "string") return asPython(x);
   if (x instanceof Set) return { __set: [...x].map(norm).sort((a, b) => canonical(a) < canonical(b) ? -1 : 1) };
   if (x instanceof Map) return { __map: [...x].map(([k, v]) => [norm(k), norm(v)]) };
   if (Array.isArray(x)) return x.map(norm);

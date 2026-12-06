@@ -456,7 +456,13 @@ Deno.test("match records, scan history and discover runs round-trip and refuse p
       counts: { rows: 0 },
     });
     assertEquals(await lg.discoverRuns("lumalabs"), [
-      { at: "2026-12-05T09:00:00Z", site: "lumalabs", account: "dev@example.com", complete: true, counts: { rows: 4, gone: 1 } },
+      {
+        at: "2026-12-05T09:00:00Z",
+        site: "lumalabs",
+        account: "dev@example.com",
+        complete: true,
+        counts: { rows: 4, gone: 1 },
+      },
     ]);
     assertEquals((await lg.discoverRuns()).map((r) => r.site), ["groq", "lumalabs"]);
     await assertRejects(

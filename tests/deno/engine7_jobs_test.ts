@@ -1,4 +1,4 @@
-// Engine 7 on the keyrack-next helper (8798): the jobs it queues for the shared extension carry exactly what the
+// Engine 7 on the keystand helper (8798): the jobs it queues for the shared extension carry exactly what the
 // Python helper's do. Differential against tests/deno/py_oracle.py: revoke_job_args (row identity, the engine's
 // pre-click checks name/expectDisplay/expectRowText, the typed confirmValue), site_record and site_id (structural and
 // shared ids are never a site key ID), key_regex_for + the finish-by-hand context of the get job, recipe_min_engine,
@@ -321,7 +321,7 @@ fakeTest("engine 7: revokeOnSite queues Python's revoke job (+ recipeMeta) for e
     try {
       const [code, body] = await revokeOnSite(h, fl2, entries("assemblyai")[0], null);
       assertEquals(code, 409);
-      assert(/needs Keyrack engine 7/.test(body.error), body.error);
+      assert(/needs Keystand engine 7/.test(body.error), body.error);
       assertEquals(sent.length, 0);
     } finally {
       (fl2.ledger.inner as any).close?.();

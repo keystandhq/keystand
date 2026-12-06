@@ -198,7 +198,7 @@ Deno.test("lint: `recipe lint` on files (bad fixtures, good fixtures, repo) matc
   for (const f of files) assertEquals(ts.get(f), py[f], f);
 });
 
-Deno.test("lint: CLI text output is identical (./keyrack recipe lint vs keyrack-next recipe lint)", async () => {
+Deno.test("lint: CLI text output is identical (./keyrack recipe lint vs keystand recipe lint)", async () => {
   const home = await tempHome();
   const files = (await listJson(`${FIX}/bad`)).filter((f) => !f.endsWith("expected.json"));
   for (const args of [["recipe", "lint"], ["recipe", "lint", ...files]]) {

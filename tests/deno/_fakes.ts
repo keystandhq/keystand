@@ -46,6 +46,7 @@ const CLEARED = [
   "RAILWAY_",
   "NETLIFY_",
   "RENDER_",
+  "KEYSTAND_",
   "KEYRACK_",
   "KEYGAL_",
   "LATCHKEY_",

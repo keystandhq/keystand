@@ -1,4 +1,4 @@
-// MCP conformance for `keyrack-next mcp` (spec 2025-11-25, docs/keyrack-v2-plan.md §5): initialize and version
+// MCP conformance for `keystand mcp` (spec 2025-11-25, docs/keyrack-v2-plan.md §5): initialize and version
 // negotiation, notifications, ping, tools/list (the plan's tool set and input schemas), tools/call (results,
 // schema errors as tool errors), JSON-RPC errors (-32700, -32600, -32601, -32602), the stdio framing (stdout only
 // protocol), and the rule that no tool result carries a key value. The helper is faked (no 8798, no network).
@@ -41,7 +41,7 @@ Deno.test("mcp: initialize negotiates the version and declares tools; notificati
   assertEquals(r.id, 1);
   assertEquals(r.result.protocolVersion, "2025-11-25");
   assertEquals(r.result.capabilities, { tools: { listChanged: false } });
-  assertEquals(r.result.serverInfo.name, "keyrack");
+  assert(r.result.serverInfo.name === "keystand", "the MCP server is named keystand (assertEquals folds names)");
   assert(typeof r.result.serverInfo.version === "string" && typeof r.result.instructions === "string");
   const old = await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {} }, 2);
   assertEquals(old.result.protocolVersion, "2025-06-18", "a supported older version is echoed");
@@ -62,20 +62,20 @@ Deno.test("mcp: tools/list = the plan's tools, with strict input schemas and ann
   const names = r.result.tools.map((t: Obj) => t.name).sort();
   for (
     const n of [
-      "keyrack_snapshot",
-      "keyrack_click",
-      "keyrack_fill",
-      "keyrack_learn_start",
-      "keyrack_learn_mint",
-      "keyrack_learn_finish",
-      "keyrack_heal",
-      "keyrack_get",
-      "keyrack_where",
-      "keyrack_list",
-      "keyrack_check",
-      "keyrack_info",
-      "keyrack_link",
-      "keyrack_revoke",
+      "keystand_snapshot",
+      "keystand_click",
+      "keystand_fill",
+      "keystand_learn_start",
+      "keystand_learn_mint",
+      "keystand_learn_finish",
+      "keystand_heal",
+      "keystand_get",
+      "keystand_where",
+      "keystand_list",
+      "keystand_check",
+      "keystand_info",
+      "keystand_link",
+      "keystand_revoke",
     ]
   ) assert(names.includes(n), n);
   assert(!names.some((n: string) => /screenshot/.test(n)), "no screenshot tool for agents");
@@ -87,16 +87,16 @@ Deno.test("mcp: tools/list = the plan's tools, with strict input schemas and ann
     assert(typeof t.annotations.readOnlyHint === "boolean", t.name);
   }
   // the plan's §5 schemas
-  assertEquals(by.keyrack_snapshot.inputSchema.properties.profile.type, "string");
-  assertEquals(by.keyrack_click.inputSchema.required, ["ref"]);
-  assertEquals(by.keyrack_click.inputSchema.properties.ref.pattern, "^e\\d+$");
-  assertEquals(by.keyrack_click.inputSchema.properties.heal.type, "boolean");
-  assertEquals(by.keyrack_fill.inputSchema.required, ["ref", "value"]);
-  assertEquals(by.keyrack_fill.inputSchema.properties.value.maxLength, 200);
-  assertEquals(by.keyrack_learn_start.inputSchema.properties.site.pattern, "^[a-z0-9][a-z0-9_-]{0,63}$");
-  assertEquals(by.keyrack_learn_mint.inputSchema.required, ["ref"]);
-  assertEquals(by.keyrack_learn_finish.inputSchema.properties.test.default, true);
-  assertEquals(Object.keys(by.keyrack_get.inputSchema.properties).sort(), [
+  assertEquals(by.keystand_snapshot.inputSchema.properties.profile.type, "string");
+  assertEquals(by.keystand_click.inputSchema.required, ["ref"]);
+  assertEquals(by.keystand_click.inputSchema.properties.ref.pattern, "^e\\d+$");
+  assertEquals(by.keystand_click.inputSchema.properties.heal.type, "boolean");
+  assertEquals(by.keystand_fill.inputSchema.required, ["ref", "value"]);
+  assertEquals(by.keystand_fill.inputSchema.properties.value.maxLength, 200);
+  assertEquals(by.keystand_learn_start.inputSchema.properties.site.pattern, "^[a-z0-9][a-z0-9_-]{0,63}$");
+  assertEquals(by.keystand_learn_mint.inputSchema.required, ["ref"]);
+  assertEquals(by.keystand_learn_finish.inputSchema.properties.test.default, true);
+  assertEquals(Object.keys(by.keystand_get.inputSchema.properties).sort(), [
     "account",
     "dryRun",
     "id",
@@ -108,22 +108,22 @@ Deno.test("mcp: tools/list = the plan's tools, with strict input schemas and ann
     "to",
     "var",
   ]);
-  assertEquals(by.keyrack_where.inputSchema.required, undefined); // key, or repo: true (Phase 4)
-  for (const n of ["keyrack_rotate", "keyrack_replace", "keyrack_discover", "keyrack_identify", "keyrack_track"]) {
+  assertEquals(by.keystand_where.inputSchema.required, undefined); // key, or repo: true (Phase 4)
+  for (const n of ["keystand_rotate", "keystand_replace", "keystand_discover", "keystand_identify", "keystand_track"]) {
     assert(names.includes(n), n);
   }
-  assertEquals(by.keyrack_revoke.inputSchema.required, ["key", "confirm"]);
-  assertEquals(by.keyrack_link.inputSchema.required, ["key", "from"]);
-  assertEquals(by.keyrack_revoke.annotations.destructiveHint, true);
-  assertEquals(by.keyrack_snapshot.annotations.readOnlyHint, true);
-  assertEquals(by.keyrack_rotate.inputSchema.properties.grace.pattern, "^\\d+[dhm]$");
+  assertEquals(by.keystand_revoke.inputSchema.required, ["key", "confirm"]);
+  assertEquals(by.keystand_link.inputSchema.required, ["key", "from"]);
+  assertEquals(by.keystand_revoke.annotations.destructiveHint, true);
+  assertEquals(by.keystand_snapshot.annotations.readOnlyHint, true);
+  assertEquals(by.keystand_rotate.inputSchema.properties.grace.pattern, "^\\d+[dhm]$");
 });
 
 Deno.test("mcp: tools/call returns content + structuredContent; bad arguments are tool errors, nothing called", async () => {
   const { rpc, calls } = await server((_m, p) =>
     p === "/drive/snapshot" ? [200, { status: "ok", text: '- button "Create" [ref=e3]', refs: {} }] : [200, {}]
   );
-  const r = await rpc("tools/call", { name: "keyrack_snapshot", arguments: {} });
+  const r = await rpc("tools/call", { name: "keystand_snapshot", arguments: {} });
   assertEquals(r.result.isError, false);
   assertEquals(r.result.structuredContent.status, "ok");
   assertEquals(r.result.content[0].type, "text");
@@ -131,12 +131,12 @@ Deno.test("mcp: tools/call returns content + structuredContent; bad arguments ar
   assertEquals(calls.map((c) => c[1]), ["/drive/snapshot"]);
   for (
     const [name, args] of [
-      ["keyrack_click", { ref: "button" }],
-      ["keyrack_click", { ref: "e1", extra: 1 }],
-      ["keyrack_fill", { ref: "e1" }],
-      ["keyrack_fill", { ref: "e1", value: "x".repeat(201) }],
-      ["keyrack_learn_start", { site: "Bad Site" }],
-      ["keyrack_get", { site: "groq", perm: "read" }],
+      ["keystand_click", { ref: "button" }],
+      ["keystand_click", { ref: "e1", extra: 1 }],
+      ["keystand_fill", { ref: "e1" }],
+      ["keystand_fill", { ref: "e1", value: "x".repeat(201) }],
+      ["keystand_learn_start", { site: "Bad Site" }],
+      ["keystand_get", { site: "groq", perm: "read" }],
     ] as [string, Obj][]
   ) {
     const x = await rpc("tools/call", { name, arguments: args });
@@ -165,7 +165,7 @@ Deno.test("mcp: JSON-RPC errors: parse, invalid request, unknown method, unknown
   const nm = await rpc("resources/list", {});
   assertEquals(nm.error.code, ERR.method);
   assertEquals(nm.id, 1);
-  assertEquals((await rpc("tools/call", { name: "keyrack_nope", arguments: {} })).error.code, ERR.params);
+  assertEquals((await rpc("tools/call", { name: "keystand_nope", arguments: {} })).error.code, ERR.params);
   assertEquals((await rpc("tools/call", { arguments: {} })).error.code, ERR.params);
   assertEquals((await rpc("tools/call", [1, 2])).error.code, ERR.params);
   assertEquals((await rpc("initialize", {})).error.code, ERR.params);
@@ -175,7 +175,7 @@ Deno.test("mcp: JSON-RPC errors: parse, invalid request, unknown method, unknown
 
 Deno.test("mcp: no tool result ever carries a key value (helper answers are masked on the way out)", async () => {
   const { rpc } = await server(() => [200, { status: "ok", text: `your key ${KEY}`, nested: [{ v: KEY }] }]);
-  for (const name of ["keyrack_snapshot", "keyrack_check"]) {
+  for (const name of ["keystand_snapshot", "keystand_check"]) {
     const r = await rpc("tools/call", { name, arguments: {} });
     assert(!JSON.stringify(r).includes(KEY), name);
     assert(JSON.stringify(r).includes("[KEY-LIKE sk-… 43 chars]"), name);
@@ -184,21 +184,21 @@ Deno.test("mcp: no tool result ever carries a key value (helper answers are mask
 
 Deno.test("mcp: helper down -> a tool error with the human step; Phase 4 stubs say so; revoke needs the exact confirm", async () => {
   const { rpc } = await server(() => [0, null]);
-  const r = await rpc("tools/call", { name: "keyrack_snapshot", arguments: {} });
+  const r = await rpc("tools/call", { name: "keystand_snapshot", arguments: {} });
   assertEquals(r.result.isError, true);
-  assert(r.result.structuredContent.human.action.includes("keyrack-next serve"));
-  const l = await rpc("tools/call", { name: "keyrack_link", arguments: { key: "abcd", from: "env:.env:X_KEY" } });
+  assert(r.result.structuredContent.human.action.includes("keystand serve"));
+  const l = await rpc("tools/call", { name: "keystand_link", arguments: { key: "abcd", from: "env:.env:X_KEY" } });
   assertEquals([l.result.isError, l.result.structuredContent.reason], [true, "phase_4"]);
-  const v = await rpc("tools/call", { name: "keyrack_revoke", arguments: { key: "abcd", confirm: "revoke abcde" } });
+  const v = await rpc("tools/call", { name: "keystand_revoke", arguments: { key: "abcd", confirm: "revoke abcde" } });
   assertEquals([v.result.isError, v.result.structuredContent.reason], [true, "needs_confirmation"]);
 });
 
-Deno.test("mcp: keyrack_get is a dry run; keyrack_info reads the brief; list/where read the ledger (no values)", async () => {
+Deno.test("mcp: keystand_get is a dry run; keystand_info reads the brief; list/where read the ledger (no values)", async () => {
   const { rpc, home } = await server(() => [200, []]);
-  const g = await rpc("tools/call", { name: "keyrack_get", arguments: { site: "groq" } });
+  const g = await rpc("tools/call", { name: "keystand_get", arguments: { site: "groq" } });
   assertEquals(g.result.structuredContent.schema, "keyrack.dryrun/1");
   assertEquals(g.result.structuredContent.dryRun, true);
-  const i = await rpc("tools/call", { name: "keyrack_info", arguments: { site: "groq" } });
+  const i = await rpc("tools/call", { name: "keystand_info", arguments: { site: "groq" } });
   assertEquals(i.result.structuredContent.envVar, "GROQ_API_KEY");
   await Deno.writeTextFile(
     `${home}/ledger.json`,
@@ -213,16 +213,16 @@ Deno.test("mcp: keyrack_get is a dry run; keyrack_info reads the brief; list/whe
       pointers: [{ store: "keychain", loc: "groq:c3d4e5f6a1b2", scope: {}, at: "2026-12-03T00:00:00+00:00" }],
     }]),
   );
-  const ls = await rpc("tools/call", { name: "keyrack_list", arguments: { site: "groq" } });
+  const ls = await rpc("tools/call", { name: "keystand_list", arguments: { site: "groq" } });
   assertEquals(ls.result.isError, false, JSON.stringify(ls));
-  const w = await rpc("tools/call", { name: "keyrack_where", arguments: { key: "ci" } });
+  const w = await rpc("tools/call", { name: "keystand_where", arguments: { key: "ci" } });
   assertEquals(w.result.structuredContent.places[0].store, "keychain");
-  const w2 = await rpc("tools/call", { name: "keyrack_where", arguments: { key: "nope" } });
+  const w2 = await rpc("tools/call", { name: "keystand_where", arguments: { key: "nope" } });
   assertEquals(w2.result.isError, true);
 });
 
 Deno.test("mcp: the schema validator", () => {
-  const sch = TOOLS.find((t) => t.name === "keyrack_heal")!.inputSchema;
+  const sch = TOOLS.find((t) => t.name === "keystand_heal")!.inputSchema;
   assertEquals(validate(sch, { site: "groq" }), null);
   assertEquals(validate(sch, { site: "groq", scope: { project: "x" } }), null);
   assert(validate(sch, { site: "groq", scope: { project: 1 } }));

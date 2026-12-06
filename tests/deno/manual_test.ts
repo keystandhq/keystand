@@ -1,4 +1,4 @@
-// Finish by hand on keyrack-next (8798): a `get` that fails at or after the mint click hands the human a single-use
+// Finish by hand on keystand (8798): a `get` that fails at or after the mint click hands the human a single-use
 // token; the popup's paste goes to POST /manual (paired extension origin only), which validates it (prefix, key
 // pattern, the recipe's check) and delivers through the record-new path, replacing the pending ledger row. The helper
 // runs in process on a random port with a scripted paired fake extension (tests/deno/helper_test.ts pattern), temp
@@ -140,7 +140,7 @@ Deno.test({
       const g = await t.get();
       assertEquals(g.status, 200, g.text);
       assertEquals([g.body.ok, g.body.result.status, g.body.result.action], [false, "needs_human", "manual"], g.text);
-      assert(g.body.result.human.action.includes("Finish by hand in the Keyrack popup"), g.text);
+      assert(g.body.result.human.action.includes("Finish by hand in the Keystand popup"), g.text);
       const jobToken = t.jobs[0].args.manual.token as string;
       assert(/^[0-9a-f]{32}$/.test(jobToken), "the job carries a single-use token");
       assert(!g.text.includes(jobToken), "the token is not echoed to the CLI");

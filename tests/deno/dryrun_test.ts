@@ -1,4 +1,4 @@
-// Differential: `keyrack-next get <site> --dry-run` vs the Python dry_get_report, for all 21 first-party recipes and
+// Differential: `keystand get <site> --dry-run` vs the Python dry_get_report, for all 21 first-party recipes and
 // for the ledger cases (reuse, ambiguity, --label, --id, --perm, --new, --to). Same temp HOME, same ledger, same
 // fake `security`; the helper port is a dead one on both sides (the live Python helper is never contacted).
 // Intentional differences (tests/deno/DIFFERENCES.md D10) are normalised here and asserted, nothing else.
@@ -97,7 +97,7 @@ function tsArgs(c: Record<string, any>): string[] {
 const normalise = (x: any) =>
   JSON.parse(
     JSON.stringify(x).replaceAll(
-      "Start the keyrack-next helper: keyrack-next serve",
+      "Start the keystand helper: keystand serve",
       "Start the Keyrack helper: keyrack serve",
     ),
   );

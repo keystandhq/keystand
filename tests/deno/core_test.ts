@@ -13,6 +13,26 @@ import { generated } from "../../tools/compile.ts";
 
 allowTestRoots();
 
+Deno.test("compat: env() reads KEYSTAND_ first, then KEYRACK_, then KEYGAL_, then the default", () => {
+  const e: Record<string, string> = {
+    KEYSTAND_A: "s",
+    KEYRACK_A: "r",
+    KEYGAL_A: "g", // all three: KEYSTAND_ wins
+    KEYRACK_B: "r",
+    KEYGAL_B: "g", // KEYRACK_ wins over KEYGAL_
+    KEYGAL_C: "g", // only the old name
+    KEYSTAND_E: "", // an empty value still counts as set
+    KEYRACK_E: "r",
+  };
+  const get = (k: string) => e[k];
+  assertEquals(env("A", undefined, get), "s");
+  assertEquals(env("B", undefined, get), "r");
+  assertEquals(env("C", undefined, get), "g");
+  assertEquals(env("D", "dflt", get), "dflt");
+  assertEquals(env("D", undefined, get), undefined);
+  assertEquals(env("E", undefined, get), "");
+});
+
 Deno.test("compat: KEYRACK_ wins over KEYGAL_; ~/.keygal is used when ~/.keyrack is missing; keygal.* schemas", async () => {
   const e: Record<string, string> = { KEYGAL_DEV: "1", KEYRACK_PROFILE: "a", KEYGAL_PROFILE: "b" };
   assertEquals(env("DEV", undefined, (k) => e[k]), "1");
@@ -131,4 +151,5 @@ Deno.test("generated files are up to date (extension/snapshot.js, src/generated/
   const g = generated("phase4-cli"); // tools/compile.ts builds the helper first, then the CLI (whose info stays)
   assertEquals(await Deno.readTextFile(`${ROOT}/src/generated/build_info.ts`), g.buildInfo, "run deno task compile");
   assertEquals(await Deno.readTextFile(`${ROOT}/src/generated/notices.ts`), g.notices, "run deno task compile");
+  assertEquals(await Deno.readTextFile(`${ROOT}/src/generated/skill.ts`), g.skill, "run deno task compile");
 });
