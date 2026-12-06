@@ -8,6 +8,10 @@
 //         entry.pending (exit 3) and `keystand sync` retries them. The mint is never retried automatically.
 // revoke: (site revoke happens first, in the helper) -> delete every pointer, recovery store last, only items that
 //         carry the Keystand marker and this ledger id; failures -> pending for sync.
+// facts:  (docs/multi-machine.md, src/core/facts.ts) every store that can carry key facts gets them on mint, adopt,
+//         delivery, rotate, revoke, rename and state change; a failed facts write -> pending ("op": "facts") for sync.
+//         Before a mint, a `keystand_minting` marker goes on a per-site marker item in each target vault; another
+//         machine's fresh marker stops this machine's mint (needs_human).
 //
 // Phase 4 additions (docs/key-lifecycle-ux.md §1): every entry this flow creates carries `origin`, `owner`,
 // `ownerEvidence`, `management` and `valueKnown`. The Python build ignores fields it doesn't know.
@@ -18,6 +22,7 @@ import { dirname, join, resolve as resolvePath } from "../core/path.ts";
 import * as config from "../core/config.ts";
 import * as labels from "../core/labels.ts";
 import * as permsMod from "../core/perms.ts";
+import * as facts from "../core/facts.ts";
 import { InvalidIdent, valid, validate } from "../core/idents.ts";
 import { type Human, human, result } from "../core/result.ts";
 import { KeyCtx, now, type Pointer, Query, Secret, Store, StoreError } from "./stores/base.ts";
@@ -113,10 +118,12 @@ export type MintFn = (label: string | null) => Promise<Record<string, any> | nul
 export type Target = config.Target;
 interface PendingOut {
   store: string;
+  op?: string;
   error: string;
   message: string;
   fix: string | null;
 }
+type Marker = [string, Record<string, any>, Pointer, KeyCtx];
 
 function errKind(x: unknown): string {
   return x instanceof StoreError ? x.kind : "invalid";
@@ -157,6 +164,10 @@ export class Flow {
   readonly runner: any;
   readonly registry: Record<string, typeof Store>;
   readonly fetchFn?: typeof fetch;
+  /** This machine's label in key facts and history (global config machine_label, else the short hostname). */
+  readonly machine: string;
+  /** `get --account`: reuse and adopt only keys of that account (set per get call). */
+  wantAccount: string | null = null;
   /** The project the caller runs in (its .env pointers are readable only from there; decision 7 keeps no other copy). */
   here: Project | null = null;
 
@@ -170,6 +181,9 @@ export class Flow {
     this.runner = o.runner;
     this.registry = o.registry ?? STORES;
     this.fetchFn = o.fetchFn;
+    this.machine = typeof (this.cfg as any).machineLabel === "function"
+      ? this.cfg.machineLabel()
+      : facts.machineLabel();
   }
 
   // ---------- stores ----------
@@ -190,7 +204,12 @@ export class Flow {
     return new cls(o, { env, runner: this.runner, home: this.home, fetchFn: this.fetchFn });
   }
 
-  ctx(e: Entry, proj: Project | null = null, varName: string | null = null): KeyCtx {
+  ctx(
+    e: Entry,
+    proj: Project | null = null,
+    varName: string | null = null,
+    f: Record<string, any> | null = null,
+  ): KeyCtx {
     const p = proj ?? new Project();
     return new KeyCtx({
       key_id: e.id,
@@ -203,13 +222,166 @@ export class Flow {
       project_root: p.root,
       env_file: p.envFile,
       meta: permsMod.known(e) ? permsMod.encode(...permsMod.of(e)) : null,
+      facts: f,
     });
   }
 
   static clean(ptr: Pointer): Pointer {
     const out: any = {};
-    for (const [k, v] of Object.entries(ptr)) if (!k.startsWith("_") && k !== "key_id") out[k] = v;
+    for (const [k, v] of Object.entries(ptr)) if (!k.startsWith("_") && k !== "key_id" && k !== "site") out[k] = v;
     return out;
+  }
+
+  // ---------- key facts (src/core/facts.ts) ----------
+  carriesFacts(name: unknown): boolean {
+    return typeof name === "string" && name in this.registry && this.registry[name].carriesFacts();
+  }
+
+  /** Record one history event in the ledger (all of them are kept there; vaults get the last 10). */
+  addEvent(eid: string, kind: string, detail: string | null = null): Promise<Entry> {
+    return this.ledger.update(eid, (x) => {
+      facts.event(x, this.machine, kind, detail);
+    });
+  }
+
+  /** Write the key's facts to every pointer whose store carries them (except `skip`: ptrKey pairs that already have
+   * them). Returns [written, pending]. A failed write -> pending "facts" for sync; an item that isn't ours any more
+   * (refused) is reported, not retried. */
+  async refreshFacts(
+    eid: string,
+    o: { event?: string | null; detail?: string | null; skip?: Iterable<string>; proj?: Project | null } = {},
+  ): Promise<[any[], PendingOut[]]> {
+    const e = o.event ? await this.addEvent(eid, o.event, o.detail ?? null) : await this.ledger.get(eid);
+    if (!e || !valid("key_id", e.id ?? "") || !e.sha256) return [[], []];
+    const skip = new Set(o.skip ?? []);
+    const ptrs: Pointer[] = (e.pointers ?? []).filter((p: Pointer) =>
+      this.carriesFacts(p?.store) && !skip.has(ptrKey(p.store, p.loc))
+    );
+    if (!ptrs.length) return [[], []];
+    const f = facts.build(e);
+    const written: any[] = [], pending: PendingOut[] = [];
+    for (const p of ptrs) {
+      try {
+        await this.openStore(p.store, null, p.scope ?? null).writeFacts(p, this.ctx(e, o.proj ?? null), f);
+      } catch (x) {
+        if (!(x instanceof StoreError || x instanceof InvalidIdent)) throw x;
+        const kind = errKind(x);
+        pending.push({ store: p.store, op: "facts", error: kind, message: msg(x), fix: errFix(x) });
+        if (kind !== "refused") {
+          const item = {
+            op: "facts",
+            store: p.store,
+            loc: p.loc,
+            error: kind,
+            message: msg(x),
+            fix: errFix(x),
+            at: now(),
+          };
+          await this.ledger.update(e.id, (x_) => {
+            x_.pending = [
+              ...(x_.pending ?? []).filter((q: any) => !(q?.op === "facts" && q?.loc === item.loc)),
+              item,
+            ];
+          });
+        }
+        continue;
+      }
+      written.push({ store: p.store, to: this.describe(p) });
+      await this.ledger.update(e.id, (x_) => {
+        x_.pending = (x_.pending ?? []).filter((q: any) => !(q?.op === "facts" && q?.loc === p.loc));
+      });
+    }
+    return [written, pending];
+  }
+
+  /** Target vaults that can hold the per-site minting marker (items named keystand/<site>/<id>). */
+  markerStores(pl: config.Plan): Target[] {
+    const out: Target[] = [];
+    for (const [name, opts] of pl.targets) {
+      const cls = this.registry[name];
+      if (
+        cls && cls.carriesFacts() && cls.markerItem && cls.caps.find &&
+        !out.some(([n, o]) => n === name && JSON.stringify(o) === JSON.stringify(opts))
+      ) out.push([name, opts]);
+    }
+    return out;
+  }
+
+  private async markerCtx(site: string, varName: string): Promise<KeyCtx> {
+    const sha256 = await new Secret(facts.MARKER_VALUE).sha256();
+    return new KeyCtx({ key_id: facts.MARKER_ID, site, var: varName, sha256 });
+  }
+
+  private async findMarker(s: Store, site: string): Promise<Pointer | null> {
+    return (await s.find(new Query(site))).find((p) => p.key_id === facts.MARKER_ID) ?? null;
+  }
+
+  /** [machine, started, store] of another machine's fresh minting marker for this site, else null. A store that
+   * can't be read doesn't block (the readiness preflight already passed). */
+  async mintingElsewhere(site: string, pl: config.Plan): Promise<[string, Date, string] | null> {
+    for (const [name, opts] of this.markerStores(pl)) {
+      let f: Record<string, any> | null = null;
+      try {
+        const s = this.openStore(name, opts);
+        const p = await this.findMarker(s, site);
+        f = p ? facts.parse(await s.readFacts(p)) : null;
+      } catch (x) {
+        if (x instanceof StoreError || x instanceof InvalidIdent) continue;
+        throw x;
+      }
+      const hit = facts.mintingOf(f, this.machine);
+      if (hit) return [hit[0], hit[1], name];
+    }
+    return null;
+  }
+
+  /** Write `keystand_minting` on each target vault's marker item; returns what clearMarkers needs. */
+  async setMarkers(site: string, pl: config.Plan, varName: string): Promise<Marker[]> {
+    const out: Marker[] = [];
+    for (const [name, opts] of this.markerStores(pl)) {
+      const ctx = await this.markerCtx(site, varName);
+      const f = {
+        keystand_id: facts.MARKER_ID,
+        keystand_site: site,
+        keystand_minting: facts.mintingValue(this.machine),
+        keystand_updated: facts.iso(facts.utcnow()),
+      };
+      let p: Pointer | null;
+      try {
+        const s = this.openStore(name, opts);
+        p = await this.findMarker(s, site);
+        if (p) await s.writeFacts(p, ctx, f);
+        else {
+          ctx.facts = s.cls.factsOnCreate ? f : null;
+          p = await s.store(ctx, new Secret(facts.MARKER_VALUE));
+          if (!s.cls.factsOnCreate) await s.writeFacts(p, ctx, f);
+        }
+      } catch (x) {
+        // best effort: the marker narrows a race, the ledger's pending row still guards this machine
+        if (x instanceof StoreError || x instanceof InvalidIdent) continue;
+        throw x;
+      }
+      out.push([name, opts, p, ctx]);
+    }
+    return out;
+  }
+
+  /** Remove the marker item (or, where a deleted name can't be reused soon, as in AWS, clear its field). */
+  async clearMarkers(markers: Marker[]): Promise<void> {
+    for (const [name, opts, p, ctx] of markers) {
+      try {
+        const s = this.openStore(name, opts);
+        if (s.cls.markerKeep) {
+          await s.writeFacts(p, ctx, {
+            keystand_id: facts.MARKER_ID,
+            keystand_site: ctx.site,
+            keystand_updated: facts.iso(facts.utcnow()),
+          });
+        } else await s.delete(p, ctx);
+      } catch (x) {
+        if (!(x instanceof StoreError || x instanceof InvalidIdent)) throw x; // a marker left behind goes stale
+      }
+    }
   }
 
   /** [Secret, errors] from the first readable pointer whose value hashes to the entry, or [null, errors]. */
@@ -259,8 +431,16 @@ export class Flow {
     proj: Project,
     varName: string,
     skip: string[] = [],
+    factsMode: "auto" | "always" | "never" = "auto",
   ): Promise<[Entry, any[], PendingOut[], string[]]> {
+    // factsMode: "auto" refreshes the key facts when a new place was written, "always" also when not, "never" skips
     const delivered: any[] = [], pending: PendingOut[] = [], notes: string[] = [];
+    const planned = factsMode !== "never" && valid("key_id", e.id ?? "")
+      ? facts.build(e, {
+        extraDelivered: targets.filter(([n]) => !skip.includes(n)).map(([n]): [string, string] => [n, varName]),
+      })
+      : null;
+    const fresh = new Set<string>();
     for (const [name, opts] of targets) {
       if (skip.includes(name)) continue;
       const cls = this.registry[name];
@@ -274,7 +454,9 @@ export class Flow {
       }
       let p: Pointer;
       try {
-        p = await this.openStore(name, opts).store(this.ctx(e, proj, varName), secret);
+        const withFacts = planned && cls.carriesFacts() && cls.factsOnCreate ? planned : null;
+        p = await this.openStore(name, opts).store(this.ctx(e, proj, varName, withFacts), secret);
+        if (withFacts) fresh.add(ptrKey(name, p.loc));
       } catch (x) {
         if (!(x instanceof StoreError) && !(x instanceof InvalidIdent)) throw x;
         const kind = errKind(x);
@@ -308,6 +490,13 @@ export class Flow {
         x_.pending = (x_.pending ?? []).filter((q: any) => !(q?.op === "store" && q?.store === name));
       });
       delivered.push({ store: name, to: this.describe(p) });
+    }
+    const isNew = delivered.some((d) => !d.already);
+    if (planned !== null && (factsMode === "always" || isNew)) {
+      const final = facts.build(e);
+      const [, fp] = await this.refreshFacts(e.id, { skip: facts.same(planned, final) ? fresh : [], proj });
+      pending.push(...fp.filter((x) => x.error !== "refused"));
+      e = (await this.ledger.get(e.id)) ?? e;
     }
     return [e, delivered, pending, notes];
   }
@@ -386,9 +575,12 @@ export class Flow {
     scope?: Record<string, string> | null;
     pickLabel?: string | null;
     pickId?: string | null;
+    /** the site login asked for (--account): reuse and adopt only keys of that account */
+    account?: string | null;
   }): Promise<Record<string, any>> {
     const varName = o.varName;
     validate("site", site);
+    this.wantAccount = valid("account", o.account ?? "") ? o.account! : null;
     validate("var", varName);
     let want: [string[], Record<string, string>];
     try {
@@ -524,6 +716,21 @@ export class Flow {
         ),
       });
     }
+    const other = await this.mintingElsewhere(site, pl);
+    if (other) { // another machine is minting this site's key right now: wait for it, don't make a second one
+      return result("needs_human", {
+        action: "minting_elsewhere",
+        site,
+        variable: varName,
+        notes: why,
+        human: human(
+          `A ${site} key is being made on ${other[0]} (started ${facts.iso(other[1])}, marker in ${other[2]}). ` +
+            `Wait for it to land in ${other[2]}, then run get again to reuse it; if it never arrives, the marker ` +
+            `goes stale ${Math.floor(facts.MINTING_FRESH / 60)} minutes after it started.`,
+          `keystand get ${site}`,
+        ),
+      });
+    }
     const rec = Flow.newKeyPerms(o.recipe, ...want);
     const row: Entry = {
       id: "pending-" + crypto.randomUUID().replaceAll("-", "").slice(0, 8),
@@ -539,34 +746,40 @@ export class Flow {
     await this.ledger.edit((entries) => {
       entries.push(row);
     });
-    let r: Record<string, any> | null;
+    const markers = await this.setMarkers(site, pl, varName);
+    let res: Record<string, any>;
     try {
-      r = await o.mint(label);
-    } catch (x) {
-      if (x instanceof MintFailed) {
-        if (why.length && x.body && typeof x.body === "object") x.body.hints = [...why, ...(x.body.hints ?? [])];
-        await this.dropOrFlag(row.id, x.maybeMinted);
-        x.rowId = row.id;
+      let r: Record<string, any> | null;
+      try {
+        r = await o.mint(label);
+      } catch (x) {
+        if (x instanceof MintFailed) {
+          if (why.length && x.body && typeof x.body === "object") x.body.hints = [...why, ...(x.body.hints ?? [])];
+          await this.dropOrFlag(row.id, x.maybeMinted);
+          x.rowId = row.id;
+          throw x;
+        }
+        await this.dropOrFlag(row.id, true);
         throw x;
       }
-      await this.dropOrFlag(row.id, true);
-      throw x;
+      if (!r || !r.key) {
+        await this.dropOrFlag(row.id, false);
+        return result("error", { site, variable: varName, error: "the extension returned no key" });
+      }
+      const secret = new Secret(String(r.key).trim());
+      r.key = null; // drop our reference to the plain value
+      res = await this.recordNew(site, secret, pl, proj, varName, {
+        rowId: row.id,
+        label,
+        prefix: o.prefix ?? "",
+        account: r.account ?? null,
+        profile: r.profile ?? null,
+        source: r.source || "extension",
+        perms: rec,
+      });
+    } finally {
+      await this.clearMarkers(markers);
     }
-    if (!r || !r.key) {
-      await this.dropOrFlag(row.id, false);
-      return result("error", { site, variable: varName, error: "the extension returned no key" });
-    }
-    const secret = new Secret(String(r.key).trim());
-    r.key = null; // drop our reference to the plain value
-    const res = await this.recordNew(site, secret, pl, proj, varName, {
-      rowId: row.id,
-      label,
-      prefix: o.prefix ?? "",
-      account: r.account ?? null,
-      profile: r.profile ?? null,
-      source: r.source || "extension",
-      perms: rec,
-    });
     res.notes = [...why, ...res.notes, ...(backupNote ? [backupNote] : [])];
     return res;
   }
@@ -658,7 +871,7 @@ export class Flow {
       ? only
       : (await this.ledger.load()).filter((x) =>
         x.site === site && x.status === "active" && valid("key_id", x.id ?? "") && permsMod.matches(x, ...want) &&
-        x.valueKnown !== false
+        x.valueKnown !== false && (this.wantAccount === null || sameAccount(x.account, this.wantAccount))
       );
     // sorted(..., key=createdAt, reverse=True): stable, ties keep reverse order like Python's reverse sort
     const entries = [...pool].map((x, i) => [x, i] as const).sort((a, b) => {
@@ -791,7 +1004,8 @@ export class Flow {
     prefix: string,
     want: [string[], Record<string, string>] = [[], {}],
   ): Promise<Record<string, any> | null> {
-    const known = new Set((await this.ledger.load()).map((x) => x?.id));
+    const acct = this.wantAccount;
+    const known = new Set((await this.ledger.load()).filter((x) => x?.status !== "elsewhere").map((x) => x?.id));
     const sources: string[] = [];
     for (const n of [pl.recovery, ...Flow.planNames(pl), ...this.cfg.reuseFrom()]) {
       if (n && n in this.registry && !sources.includes(n) && this.registry[n].caps.find) sources.push(n);
@@ -825,6 +1039,15 @@ export class Flow {
         }
         const cand = meta ? { perms: meta[0], scope: meta[1] } : {};
         if (anyWant && !permsMod.matches(cand, ...want)) continue;
+        let kf: Record<string, any> | null = null;
+        try { // the key's facts, written by the machine that made it (src/core/facts.ts); data only
+          kf = facts.parse(await this.openStore(n, null, p.scope ?? null).readFacts(p));
+        } catch (x) {
+          if (!(x instanceof StoreError || x instanceof InvalidIdent)) throw x;
+        }
+        if (kf && kf.keystand_id !== kid) kf = null;
+        if (kf && ["revoked", "rotating", "invalid"].includes(kf.keystand_state)) continue; // retired elsewhere
+        if (acct !== null && (kf ?? {}).keystand_account !== acct) continue; // --account: only that account's keys
         if (check && (await check(recipe, secret.revealStr())) === false) continue;
         const e: Entry = {
           id: kid,
@@ -843,11 +1066,37 @@ export class Flow {
           var: varName,
           ...lifecycleFields("imported"),
         };
+        if (kf) {
+          const base = facts.rowFromFacts(kf, { via: null, machine: this.machine });
+          for (
+            const k of [
+              "label",
+              "account",
+              "createdAt",
+              "validUntil",
+              "sharedSource",
+              "madeOn",
+              "siteKeyIdHint",
+              "history",
+            ]
+          ) {
+            const v = base[k];
+            if (v && !(Array.isArray(v) && !v.length)) e[k] = v;
+          }
+        }
+        e.via = facts.viaOf(e);
         if (meta) setOn(e, meta[0], meta[1], "import", now());
+        facts.event(e, this.machine, "adopted", facts.detail("from", n));
         await this.ledger.edit((entries) => {
+          const i = entries.findIndex((x) => x?.id === kid && x?.status === "elsewhere");
+          if (i >= 0) { // an export said this key exists; now this machine holds a copy
+            const have: Entry[] = entries[i].history ?? [];
+            e.history = [...have, ...e.history.filter((h: Entry) => !have.some((x) => sameJson(x, h)))];
+            entries.splice(i, 1);
+          }
           entries.push(e);
         });
-        const [e2, delivered, pending, notes] = await this.deliver(e, secret, pl.targets, proj, varName);
+        const [e2, delivered, pending, notes] = await this.deliver(e, secret, pl.targets, proj, varName, [], "always");
         return this.outcome("adopted", site, e2, varName, delivered, pending, notes);
       }
     }
@@ -919,6 +1168,25 @@ export class Flow {
         cur.pending ??= [];
         cur.v = 2;
       } else entries.push(e);
+      if (!old || !(old.history ?? []).length) { // docs/multi-machine.md: where the key came from, its first event
+        if (!("madeOn" in cur)) cur.madeOn = this.machine;
+        const via = facts.viaOf(cur);
+        if (via && !("via" in cur)) cur.via = via;
+        const src = o.source ?? "extension";
+        const kind = src === "import" ? "imported" : src === "manual" ? "pasted" : "minted";
+        facts.event(
+          cur,
+          this.machine,
+          kind,
+          facts.detail(
+            "from",
+            site,
+            cur.account ? `(account ${cur.account})` : null,
+            "->",
+            pl.targets.map(([n]) => n).join(", "),
+          ),
+        );
+      }
       if (recPtr) {
         cur.pointers = [
           ...cur.pointers.filter((q: Pointer) => !(q.store === recPtr!.store && q.loc === recPtr!.loc)),
@@ -1050,10 +1318,13 @@ export class Flow {
   /** Delete every copy of a revoked key, recovery store last. Returns [deleted, pending]. */
   async cleanup(eid: string, proj: Project | null = null): Promise<[any[], PendingOut[]]> {
     const pj = proj ?? new Project();
-    const e = await this.ledger.update(eid, (x) => {
+    let e = await this.ledger.update(eid, (x) => {
       x.status = "revoked";
       if (!("revokedAt" in x)) x.revokedAt = now();
     });
+    // every item says `revoked` first, so a copy that can't be deleted (or another machine reading it) knows
+    await this.refreshFacts(eid, { event: "revoked", detail: facts.detail("on", e.site), proj: pj });
+    e = (await this.ledger.get(eid)) ?? e;
     const rec = this.cfg.recovery();
     const ptrs = [...(e.pointers ?? [])].map((p, i) => [p, i] as const).sort((a, b) =>
       Number(a[0].store === rec) - Number(b[0].store === rec) || a[1] - b[1]
@@ -1087,7 +1358,7 @@ export class Flow {
       deleted.push({ store: p.store, to: this.describe(p), result: how });
       await this.ledger.update(eid, (x_) => {
         x_.pointers = (x_.pointers ?? []).filter((q: Pointer) => !(q.store === p.store && q.loc === p.loc));
-        x_.pending = (x_.pending ?? []).filter((q: any) => !(q?.op === "delete" && q?.loc === p.loc));
+        x_.pending = (x_.pending ?? []).filter((q: any) => !(["delete", "facts"].includes(q?.op) && q?.loc === p.loc));
       });
     }
     return [deleted, pending];
@@ -1133,6 +1404,21 @@ export class Flow {
             x.pending = (x.pending ?? []).filter((q: any) => !sameJson(q, it));
           });
           done.push({ store: name, key_id: e.id, op: "delete", result: how });
+          continue;
+        }
+        if (it.op === "facts") {
+          const p = (e.pointers ?? []).find((q: Pointer) => q.store === name && q.loc === it.loc);
+          if (!p) {
+            await this.ledger.update(e.id, (x) => {
+              x.pending = (x.pending ?? []).filter((q: any) => !sameJson(q, it));
+            });
+            continue;
+          }
+          const others = (e.pointers ?? []).filter((q: Pointer) => !(q.store === name && q.loc === p.loc))
+            .map((q: Pointer) => ptrKey(q.store, q.loc));
+          const [ok, bad] = await this.refreshFacts(e.id, { skip: others, proj: pj });
+          if (ok.length) done.push({ store: name, key_id: e.id, op: "facts", to: ok[0].to });
+          else for (const b of bad) left.push({ ...b, key_id: e.id });
           continue;
         }
         if (e.status !== "active") continue;
@@ -1181,24 +1467,7 @@ export class Flow {
 }
 
 // ---------- small ports of kgstores/perms.py and kgstores/labels.py helpers not yet in src/core ----------
-export function setOn(
-  e: Entry,
-  perms: string[] | null,
-  scope: Record<string, string> | null,
-  source = "user",
-  at: string | null = null,
-): Entry {
-  if (perms !== null) e.perms = permsMod.checkPerms(perms);
-  if (scope !== null) e.scope = permsMod.checkScope(scope);
-  if (perms !== null || scope !== null) {
-    if (!permsMod.SOURCES.includes(source)) {
-      throw new permsMod.PermsError(`permsSource must be one of ${permsMod.SOURCES.join(", ")}`);
-    }
-    e.permsSource = source;
-    if (at) e.permsAt = at;
-  }
-  return e;
-}
+export const setOn = permsMod.setOn;
 
 export function whyNone(
   site: string,
@@ -1240,6 +1509,9 @@ export const howToChoose = (site: string) =>
 function pyQ(s: string): string {
   return s.includes("'") && !s.includes('"') ? `"${s}"` : `'${s.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`;
 }
+
+/** One pointer's identity for sets: Python's (store, loc) tuple. */
+export const ptrKey = (store: unknown, loc: unknown) => `${store}\u0000${loc}`;
 
 function sameJson(a: unknown, b: unknown): boolean {
   return a === b || JSON.stringify(a) === JSON.stringify(b);
