@@ -1025,7 +1025,7 @@ function renderFreeHtml(pages: Page[]): string {
       }</td></tr>`;
     }).join("")
   }</tbody></table></div>
-  <p class="cat-others">Dates are when we last checked the site's own pages. <a href="/keys/">Every site</a>, page by page.</p>
+  <p class="cat-others">Dates are when we last checked the site's own pages. <a href="/api-key-formats/">API key formats</a> · <a href="/keys/">every site</a>, page by page.</p>
 </div>`;
   const ld = [
     {
@@ -1038,7 +1038,7 @@ function renderFreeHtml(pages: Page[]): string {
       ],
     },
   ];
-  return layout({ title, desc, url, body, ld });
+  return layout({ title, desc, url, body, ld, alternate: `${SITE_URL}/free-ai-api-keys.md` });
 }
 
 function renderFreeMd(pages: Page[]): string {
@@ -1085,14 +1085,14 @@ function renderFormatsHtml(pages: Page[]): string {
     <h1>API key formats</h1>
     <p class="lede">${prefixN} of the ${total} keys below start with a recognizable prefix; ${shownN} of the sites warn that the key is shown only once, so copy it when you make it. Each row links to that site's page: where the key lives, what it costs, how to test it and how to revoke it.</p>
   </header>
-  <div class="table-wrap"><table><thead><tr><th>Site</th><th>Starts with</th><th>Length</th><th>Shown only once</th><th>Env var</th></tr></thead><tbody>${
+  <div class="table-wrap"><table><thead><tr><th>Site</th><th>Starts with</th><th>Length</th><th>Shown only once</th><th>Env var</th><th>Checked</th></tr></thead><tbody>${
     rows.map((p) => {
       const f = facts(p);
       return `<tr><td><a href="/keys/${p.site}/">${esc(p.name)}</a></td><td>${
         f.prefixes.length ? `<code>${esc(f.prefixes.join(", "))}</code>` : "not documented"
       }</td><td>${f.length ?? "not documented"}</td><td>${once(f.shownOnce)}</td><td>${
         f.env ? `<code>${esc(f.env)}</code>` : "not stated"
-      }</td></tr>`;
+      }</td><td>${f.verifiedAt ?? "not yet"}</td></tr>`;
     }).join("")
   }</tbody></table></div>
   <p class="cat-others">Comparing costs? <a href="/free-ai-api-keys/">Free API keys, compared</a> · <a href="/keys/">every site</a>, page by page.</p>
@@ -1108,7 +1108,7 @@ function renderFormatsHtml(pages: Page[]): string {
       ],
     },
   ];
-  return layout({ title, desc, url, body, ld });
+  return layout({ title, desc, url, body, ld, alternate: `${SITE_URL}/api-key-formats.md` });
 }
 
 function renderFormatsMd(pages: Page[]): string {
@@ -1133,6 +1133,7 @@ function renderFormatsMd(pages: Page[]): string {
   }
   out.push(
     "",
+    `Dates for each site's last check are on its page.`,
     `Comparing costs: ${SITE_URL}/free-ai-api-keys/. You make the account; ${BRAND} makes the key: \`${CLI} get <site>\`.`,
   );
   return out.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
