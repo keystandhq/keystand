@@ -75,6 +75,8 @@ Deno.test("the two comparison hubs cross-link, carry markdown twins and list eve
     }
     const llms = await Deno.readTextFile(`${out}/llms.txt`);
     assert(llms.includes("/api-key-formats.md") && llms.includes("/free-ai-api-keys.md"), "both twins in llms.txt");
+    assert(llms.includes("## Commands"), "command vocabulary in llms.txt");
+    assert(llms.includes("/docs/"), "docs link in llms.txt");
     const sm = await Deno.readTextFile(`${out}/sitemap.xml`);
     assert(sm.includes("/api-key-formats/") && sm.includes("/free-ai-api-keys/"), "both hubs in sitemap");
   } finally {
