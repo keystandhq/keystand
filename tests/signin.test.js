@@ -133,6 +133,72 @@ test("consent needs sign_up and accept_terms; chooser needs sign_in and the prov
   assert.strictEqual(run(chooser(ME), GOOGLE_CHOOSER, { policy: DEFAULTS }).res.outcome, "clicked", "sign-in alone is the default");
 });
 
+// GitHub App authorize page: the header lines are always there; "Resources on your account" decides.
+const GH_AUTH = "https://github.com/login/oauth/authorize?client_id=placeholder";
+const ghApp = (...resources) => ["body",
+  ["h2", "Authorize Example App"],
+  ["p", "Example App by example-co would like permission to:"],
+  ["ul", ["li", "Verify your GitHub identity (agent-user)"], ["li", "Know which resources you can access"],
+    ["li", "Act on your behalf ", ["a", { href: "https://docs.example.com/apps" }, "Learn more"]]],
+  ...(resources.length ? [["h3", "Resources on your account"], ["ul", ...resources.map((r) => ["li", r])]] : []),
+  ["button", { id: "cancel" }, "Cancel"], ["button", { id: "allow" }, "Authorize Example App"],
+  ["p", "Authorizing will redirect to https://app.example.com"],
+  ["footer", ["ul", ["li", ["a", { href: "https://policies.example.com/terms" }, "Terms"]]]]];
+
+test("GitHub App with email-only resources (or none): accepted; the header lines are boilerplate only here", () => {
+  for (const page of [ghApp("Email addresses (read)"), ghApp()]) {
+    const { res, clicks } = run(page, GH_AUTH);
+    assert.deepStrictEqual(clicks, ["allow"]);
+    assert.strictEqual(res.route, "consent");
+    assert.strictEqual(res.provider, "github");
+  }
+});
+
+test("GitHub App with repository, organization or write resources: stops, nothing clicked", () => {
+  for (const r of ["Repository contents (read)", "Organization members (read)", "Email addresses (read and write)", "Followers (read)", "Gists (read)"]) {
+    const { res, clicks } = run(ghApp("Email addresses (read)", r), GH_AUTH);
+    assert.deepStrictEqual(res, { route: "consent", outcome: "stopped", reason: "consent-not-basic" }, r);
+    assert.deepStrictEqual(clicks, [], r);
+  }
+  // the header lines are no exception on another provider's page
+  const { res } = run(ghApp(), "https://accounts.google.com/signin/oauth/consent");
+  assert.strictEqual(res.reason, "consent-not-basic");
+});
+
+test("GitHub OAuth app asking for user:email only: accepted; with repo scope: stops", () => {
+  const oauth = (...scopes) => ["body",
+    ["h2", "Authorize Example App"], ["p", "Example App by example-co wants to access your agent-user account"],
+    ["h3", "Personal user data"], ["ul", ...scopes.map((s) => ["li", s])],
+    ["button", { id: "cancel" }, "Cancel"], ["button", { id: "allow" }, "Authorize example-co"],
+    ["p", "Authorizing will redirect to https://app.example.com"]];
+  const ok = run(oauth("Email addresses (read-only)"), GH_AUTH);
+  assert.deepStrictEqual(ok.clicks, ["allow"]);
+  const no = run(oauth("Email addresses (read-only)", "Public and private repositories"), GH_AUTH);
+  assert.strictEqual(no.res.reason, "consent-not-basic");
+  assert.deepStrictEqual(no.clicks, []);
+});
+
+const MS_CONSENT = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=placeholder";
+const msConsent = (...perms) => ["body",
+  ["h1", "Permissions requested"], ["div", ME], ["p", "Example App"],
+  ["p", "This app would like to:"], ["ul", ...perms.map((p) => ["li", p])],
+  ["p", "Accepting these permissions means that you allow this app to use your data as specified in their terms of service and privacy statement."],
+  ["button", { id: "cancel" }, "Cancel"], ["button", { id: "allow" }, "Accept"]];
+
+test("Microsoft: profile + offline access is accepted; with Mail.Read it stops", () => {
+  const ok = run(msConsent("Sign you in and read your profile", "Maintain access to data you have given it access to"), MS_CONSENT);
+  assert.deepStrictEqual(ok.clicks, ["allow"]);
+  assert.strictEqual(ok.res.provider, "microsoft");
+  for (const extra of ["Read your mail", "Read your files", "Read your calendars", "Read your contacts", "Read and write your profile"]) {
+    const no = run(msConsent("Sign you in and read your profile", "Maintain access to data you have given it access to", extra), MS_CONSENT);
+    assert.strictEqual(no.res.reason, "consent-not-basic", extra);
+    assert.deepStrictEqual(no.clicks, [], extra);
+  }
+  // offline access alone, or outside Microsoft's page: never an exception
+  assert.strictEqual(run(msConsent("Maintain access to data you have given it access to"), MS_CONSENT).res.reason, "consent-not-basic");
+  assert.strictEqual(run(msConsent("Sign you in and read your profile", "Maintain access to data you have given it access to"), GH_AUTH).res.reason, "consent-not-basic");
+});
+
 test("first sign-up chooser with Google's share sentence: consent, so it needs sign_up + accept_terms", () => {
   const page = [...chooser(ME), ["p", "To continue, Google will share your name, email address, language preference, and profile picture with Example App."]];
   assert.strictEqual(run(page, GOOGLE_CHOOSER, { policy: DEFAULTS }).res.reason, "policy");

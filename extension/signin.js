@@ -168,16 +168,57 @@ function signInPage(arg) {
   // content (not footers or menus) is scanned, emails removed first so an address can't trip the word list: any
   // broad word anywhere -> not basic. Then every listed permission must be a known basic-identity line; none
   // listed, or one we don't know -> unknown, which is never basic.
-  const consentProblem = (withLists) => {
-    const parts = [];
-    const walk = (el) => { for (const c of el.children) { if (chrome_(c) || !visible(c)) continue; if (!c.children.length) parts.push(c.innerText); else walk(c); } };
+  //
+  // Two narrow, provider-specific exceptions (parsed from the page's structure, never by loosening the word list):
+  // - GitHub App authorize pages always show "Verify your GitHub identity (<user>)", "Know which resources you can
+  //   access" and "Act on your behalf". Those three lines are set aside only when every line of the "Resources on
+  //   your account" section (up to the page's buttons) is read-only email/profile, or there is no such section.
+  // - Microsoft's "Maintain access to data you have given it access to" (offline_access) is set aside only when
+  //   every other listed permission is basic identity (sign you in and read your profile, profile, email, openid).
+  // Every other line still goes through the broad-word scan and the known-line check.
+  const consentProblem = (withLists, provider) => {
+    const leaves = []; // {el, t}: visible text in the main content, in document order (mixed-content text too)
+    const push = (el, t) => { const s = lower(t).replace(/[.;:]+$/, ""); if (s) leaves.push({ el, t: s }); };
+    const walk = (el) => {
+      for (const c of el.children) {
+        if (chrome_(c) || !visible(c)) continue;
+        if (!c.children.length) { push(c, c.innerText); continue; }
+        push(c, [...(c.childNodes || [])].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(" "));
+        walk(c);
+      }
+    };
     if (document.body) walk(document.body);
-    const mainText = lower(parts.join("\n")).replace(EMAIL, " ");
+    let items = withLists ? vis("li, [role=listitem]").filter((li) => !chrome_(li)
+      && !(li.querySelector("a") && lower(li.querySelector("a").innerText) === lower(li.innerText)))
+      .map((li) => lower(li.innerText).replace(/[.;:]+$/, ""))
+      .filter(Boolean) : [];
+    let boiler = [];
+    const GH_BOILER = [/^act on your behalf( learn more)?$/, /^verify your github identity \([a-z0-9][a-z0-9-]{0,38}\)$/, /^know which resources you can access$/];
+    const MS_BOILER = [/^maintain access to data you have given it access to$/];
+    if (provider === "github" && items.some((t) => GH_BOILER.some((re) => re.test(t)))) {
+      const at = leaves.findIndex((l) => /^resources on your account$/.test(l.t));
+      if (at >= 0) {
+        const RES_OK = /^(email addresses|email address|profile)( \((read|read-only)\))?$|^(read|read-only|learn more)$/;
+        for (const l of leaves.slice(at + 1)) {
+          if (l.el.closest("button, [role=button], input[type=submit], input[type=button]")) break; // the page's buttons end the section
+          if (!RES_OK.test(l.t)) return "consent-not-basic";
+        }
+      }
+      boiler = GH_BOILER;
+    }
+    if (provider === "microsoft" && items.some((t) => MS_BOILER.some((re) => re.test(t)))) {
+      const MS_ID = [/^sign you in( and read your profile)?$/, /^(view|read) your (basic )?profile$/, /^view your email address$/, /^openid$/, /^profile$/, /^email$/];
+      const rest = items.filter((t) => !MS_BOILER.some((re) => re.test(t)));
+      if (!rest.length || !rest.every((t) => MS_ID.some((re) => re.test(t)))) return "consent-not-basic";
+      boiler = MS_BOILER;
+    }
+    const isBoiler = (t) => boiler.some((re) => re.test(t));
+    const mainText = leaves.filter((l) => !isBoiler(l.t)).map((l) => l.t).join("\n").replace(EMAIL, " ");
     const BROAD = /\b(edit|create|delete|modify|manage|write|send|upload|download|full access|all (of )?your|on (your|their|its) behalf|behalf|act as|offline|maintain access|contacts?|calendars?|drive|gmail|mail|mailbox|photos?|youtube|files?|documents?|repos?|repositor(y|ies)|organi[sz]ations?|orgs?|teams?|workflows?|gists?|admin|billing|payments?|ssh|gpg|keys|tokens?|hooks?|notifications|projects?|packages?|codespaces?|deployments?|actions)\b/;
     if (BROAD.test(mainText)) return "consent-not-basic";
     const BASIC = [
       /^(your )?(full )?name( and profile (picture|photo))?$/,
-      /^(your )?(primary )?(google account )?email address(es)?( \(read-only\))?$/,
+      /^(your )?(primary )?(google account )?email address(es)?( \((read|read-only)\))?$/,
       /^(your )?profile (picture|photo)$/,
       /^(your )?language preference$/,
       /^see your personal info, including any personal info you('|’)ve made publicly available$/,
@@ -191,12 +232,9 @@ function signInPage(arg) {
       /^limited access to your public data$/,
       /^openid$/, /^profile$/, /^email$/,
     ];
-    const items = withLists ? vis("li, [role=listitem]").filter((li) => !chrome_(li)
-      && !(li.querySelector("a") && lower(li.querySelector("a").innerText) === lower(li.innerText)))
-      .map((li) => lower(li.innerText).replace(/[.;:]+$/, ""))
-      .filter(Boolean) : [];
+    items = items.filter((t) => !isBoiler(t));
     items.push(...shareItems);
-    if (!items.length) return "consent-unknown";
+    if (!items.length) return boiler === GH_BOILER ? null : "consent-unknown"; // a GitHub App asking for nothing more
     if (!items.every((t) => t.length <= 120 && BASIC.some((re) => re.test(t)))) return "consent-unknown";
     return null;
   };
@@ -211,7 +249,7 @@ function signInPage(arg) {
     const chooserLike = heads.some((h) => /^(choose|pick|select) an account\b/.test(h));
     if (consentLike && !chooserLike) {
       if (!(pol.sign_up && pol.accept_terms)) return stop("consent", "policy");
-      const why = consentProblem(true);
+      const why = consentProblem(true, a.provider);
       if (why) return stop("consent", why);
       if (accept.length !== 1) return stop("consent", "no-accept-button");
       click(accept[0]);
@@ -240,7 +278,7 @@ function signInPage(arg) {
     // A first sign-up shows Google's share sentence on the chooser itself: picking the account is the consent.
     if (shareItems.length) {
       if (!(pol.sign_up && pol.accept_terms)) return stop("consent", "policy");
-      const why = consentProblem(false);
+      const why = consentProblem(false, a.provider);
       if (why) return stop("consent", why);
     }
     click(target);
