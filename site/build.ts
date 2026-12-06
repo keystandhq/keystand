@@ -624,6 +624,8 @@ function renderMd(p: Page, all: Page[]): string {
     f.pricing.summary ?? "Not checked yet.",
     "",
     sourceMd(d.pricing),
+    "",
+    `Comparing free tiers across all ${all.length} sites: ${SITE_URL}/free-ai-api-keys/`,
   ];
   out.push("", "## Key format", "");
   if (f.types.length) {
@@ -646,6 +648,7 @@ function renderMd(p: Page, all: Page[]): string {
   const perms = b.perms?.value;
   if (perms?.options?.length) out.push("", `Permissions: ${perms.options.join("; ")}`);
   if (f.expiry?.options?.length) out.push("", `Expiry: ${f.expiry.options.join("; ")}`);
+  out.push("", `All ${all.length} sites' formats in one table: ${SITE_URL}/api-key-formats/`);
   const errs = d.errors?.value ?? [];
   if (errs.length) {
     out.push("", "## Errors without a working key", "");
@@ -836,7 +839,8 @@ function renderIndex(pages: Page[]): string {
     <h3>Revokes on the site itself</h3><p>Only keys it made, only after it has matched the exact row. Then it cleans up every copy.</p>
   </div>
 </div>
-${directory(pages.filter(live), "Get an API key for…")}`;
+${directory(pages.filter(live), "Get an API key for…")}
+<p class="cat-others wrap">Comparing options: <a href="/free-ai-api-keys/">which sites are free</a> · <a href="/api-key-formats/">every key format</a>.</p>`;
   return layout({
     title: `${BRAND}: API keys for your agent, from your own browser`,
     desc: `${HERO}. ${HERO_SUB}`,
@@ -957,7 +961,7 @@ function renderDocs(pages: Page[]): string {
         <tr><td><code>3</code></td><td>partial</td><td>The key works; some stores are pending. <code>${CLI} sync</code> retries.</td></tr>
         <tr><td><code>1</code></td><td>error</td><td>Report <code>error</code> to the user.</td></tr>
       </tbody></table></div>
-      <p>Machine-readable: <a href="/llms.txt">llms.txt</a>, <a href="/keys/index.json">keys/index.json</a>, and a Markdown copy of every site page (<a href="/keys/deepseek.md">example</a>). The skill for Claude Code ships with the CLI: <code>${CLI} skill-md</code>.</p>
+      <p>Machine-readable: <a href="/llms.txt">llms.txt</a>, <a href="/keys/index.json">keys/index.json</a>, the <a href="/free-ai-api-keys/">free-tier comparison</a> and <a href="/api-key-formats/">key formats</a> as Markdown, and a Markdown copy of every site page (<a href="/keys/deepseek.md">example</a>). The skill for Claude Code ships with the CLI: <code>${CLI} skill-md</code>.</p>
     </section>
 
     <section id="human"><h2>When you're needed</h2>

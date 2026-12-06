@@ -50,13 +50,28 @@ Deno.test("the two comparison hubs cross-link, carry markdown twins and list eve
     const formats = await Deno.readTextFile(`${out}/api-key-formats/index.html`);
     assert(free.includes('href="/api-key-formats/"'), "free hub links to formats hub");
     assert(formats.includes('href="/free-ai-api-keys/"'), "formats hub links to free hub");
-    // every site page is a row in both tables and links back to the formats hub
-    for (const rel of files.filter((f) => /^keys\/[^/]+\/index\.html$/.test(f))) {
-      const site = rel.split("/")[1];
+    // every site page is a row in both tables and links back to the formats hub,
+    // and every markdown twin carries both comparison-hub URLs
+    const siteFiles = files.filter((f) => /^keys\/[^/]+\/index\.html$/.test(f) || /^keys\/[^/]+\.md$/.test(f));
+    for (const rel of siteFiles) {
+      const isMd = rel.endsWith(".md");
+      const site = rel.split("/")[1].replace(/\.md$/, "");
       assert(free.includes(`href="/keys/${site}/"`), `row for ${site} in free hub`);
       assert(formats.includes(`href="/keys/${site}/"`), `row for ${site} in formats hub`);
-      const html = await Deno.readTextFile(`${out}/${rel}`);
-      assert(html.includes('href="/api-key-formats/"'), `format-section link in ${site}`);
+      const text = await Deno.readTextFile(`${out}/${rel}`);
+      if (isMd) {
+        assert(text.includes("/free-ai-api-keys/"), `free-tier link in ${site} md twin`);
+        assert(text.includes("/api-key-formats/"), `formats link in ${site} md twin`);
+      } else {
+        assert(text.includes('href="/api-key-formats/"'), `format-section link in ${site}`);
+      }
+    }
+    // the homepage and the docs page link both comparison hubs
+    const home = await Deno.readTextFile(`${out}/index.html`);
+    const docs = await Deno.readTextFile(`${out}/docs/index.html`);
+    for (const page of [home, docs]) {
+      assert(page.includes('href="/free-ai-api-keys/"'), "home/docs links the free hub");
+      assert(page.includes('href="/api-key-formats/"'), "home/docs links the formats hub");
     }
     const llms = await Deno.readTextFile(`${out}/llms.txt`);
     assert(llms.includes("/api-key-formats.md") && llms.includes("/free-ai-api-keys.md"), "both twins in llms.txt");
