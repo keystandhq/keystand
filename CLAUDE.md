@@ -256,8 +256,9 @@ can't read `~/Documents`).
 - Paths are relative to the script, never a hardcoded checkout folder.
 - Commit with descriptive messages; `origin` is private: github.com/indraneelk/keystand. Issues go to
   `indraneelk/keystand`.
-- Planned, not built: brand constants per build (`kgstores/brand.py`, `src/core/brand.ts`, `extension/brand.js`),
-  `docs/naming.md` and `tools/name_audit.sh`, so a future rename is one edit per build plus an audit.
+- Renaming: [docs/naming.md](docs/naming.md) lists every place the name lives (contracts, files, display text,
+  outside the repo) with a runbook; `tools/name_audit.sh [name]` counts what's left. Brand constants per build are
+  planned, not built.
 
 ## Renamed (compat)
 
