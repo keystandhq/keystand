@@ -271,5 +271,215 @@ class RowGateTest(Base):
         self.assertEqual((res["status"], res["reason"]), ("needs_human", "confirm_row"))
 
 
+def A(**kw):
+    return type("A", (), kw)()
+
+
+def run(fn, a):
+    out, err = io.StringIO(), io.StringIO()
+    with redirect_stdout(out), redirect_stderr(err):
+        code = fn(a)
+    return code, out.getvalue(), err.getvalue()
+
+
+class VaultOnlyKeysTest(Base):
+    """A machine that never made the key: list, check, adopt --from, from the vault's facts."""
+
+    def setUp(self):
+        super().setUp()
+        self.put_op(KEY, self.desk_facts())
+
+    def test_list_reads_facts_and_marks_where_from(self):
+        code, out, _ = run(kg.cmd_ledger_list, A(json=True, check=False, perm=None, scope=None, label=None, local=False))
+        d = json.loads(out)
+        self.assertEqual(d["keys"], [])
+        self.assertEqual(len(d["fromVaults"]), 1)
+        v = d["fromVaults"][0]
+        self.assertEqual((v["site"], v["state"], v["madeOn"], v["readFrom"], v["readFromTitle"]),
+                         ("example", "live", "desk", "op", "1Password"))
+        self.assertNotIn(KEY, out)
+        code, out, _ = run(kg.cmd_ledger_list, A(json=False, check=False, perm=None, scope=None, label=None, local=False))
+        self.assertIn("read from 1Password; made on desk from the site", out)
+        code, out, _ = run(kg.cmd_ledger_list, A(json=True, check=False, perm=None, scope=None, label=None, local=True))
+        self.assertNotIn("fromVaults", json.loads(out))
+
+    def test_list_without_vaults_is_unchanged(self):
+        write_cfg(self.home, {"machine_label": "laptop"})
+        code, out, _ = run(kg.cmd_ledger_list, A(json=True, check=False, perm=None, scope=None, label=None, local=False))
+        self.assertEqual(json.loads(out), {"schema": "keystand.list/1", "keys": []})
+        self.assertEqual(Fakes.calls("op")[-1]["argv"][:2], ["item", "create"])   # list touched no vault
+
+    def test_check_from_vault_writes_back_only_a_recovery(self):
+        orig, orig_resolve = kg.check_key, kg.resolve_recipe
+        kg.check_key = lambda recipe, key: True
+        kg.resolve_recipe = lambda site: ({"check": {"url": "https://example.com/v"}}, {})
+        try:
+            code, out, _ = run(kg.cmd_check, A(id="example", json=True))
+            rows = json.loads(out)["checks"]
+            self.assertEqual([(r["site"], r["validity"], r["readFrom"]) for r in rows], [("example", "valid", "op")])
+            self.assertNotIn("written", rows[0])   # live already: nothing to write
+            Fakes.reset()
+            self.put_op(KEY, self.desk_facts(status="invalid"))
+            code, out, _ = run(kg.cmd_check, A(id="example", json=True))
+            self.assertTrue(json.loads(out)["checks"][0]["written"])
+            f = list(op_facts().values())[0]
+            self.assertEqual(f["keystand_state"], "live")
+            self.assertIn("laptop  state changed invalid -> live", f["keystand_history"])
+            kg.check_key = lambda recipe, key: False
+            Fakes.reset()
+            self.put_op(KEY, self.desk_facts())
+            code, out, _ = run(kg.cmd_check, A(id="example", json=True))
+            self.assertEqual(json.loads(out)["checks"][0]["validity"], "unknown")   # one answer never makes it invalid
+            self.assertEqual(list(op_facts().values())[0]["keystand_state"], "live")
+        finally:
+            kg.check_key, kg.resolve_recipe = orig, orig_resolve
+        self.assertNotIn(KEY, out)
+
+    def test_adopt_from_rebuilds_rows_without_row_identity(self):
+        code, out, _ = run(kg.cmd_adopt, A(store="op", json=True))
+        r = json.loads(out)
+        self.assertEqual((code, r["status"], len(r["adopted"])), (0, "ok", 1))
+        e = self.ledger()[0]
+        self.assertNotIn("siteRecord", e)
+        self.assertEqual((e["via"], e["sharedSource"], e["madeOn"], e["status"]), ("vault:op", "site", "desk", "active"))
+        self.assertEqual([h["event"] for h in e["history"]], ["minted", "adopted"])
+        self.assertEqual(e["sha256"], Secret(KEY).sha256())
+        self.assertEqual(e["pointers"][0]["store"], "op")
+        self.assertNotIn(KEY, out)
+        self.assertIn("laptop  adopted from op (made on desk)", list(op_facts().values())[0]["keystand_history"])
+        code, out, _ = run(kg.cmd_adopt, A(store="op", json=True))
+        self.assertEqual(json.loads(out)["adopted"], [])   # idempotent
+        self.assertTrue(KF.needs_row_confirm(e))
+
+    def test_adopt_skips_tampered_and_rotating(self):
+        Fakes.reset()
+        self.put_op(KEY, self.desk_facts(status="retiring"))
+        sha2 = Secret(KEY2).sha256()
+        OpStore({"vault": "Keystand"}).store(KeyCtx(key_id=sha2[:12], site="example", var="X_KEY", sha256=sha2,
+                                                    facts=self.desk_facts(KEY2)), Secret(KEY2))
+        items = Fakes.store("op")
+        for it in items["items"].values():   # swap KEY2's value: its id no longer matches
+            if it["title"].endswith(sha2[:12]):
+                for f in it["fields"]:
+                    if f["label"] == "credential":
+                        f["value"] = "ex_" + "q" * 40
+        Fakes.state.joinpath("op.json").write_text(json.dumps(items))
+        code, out, _ = run(kg.cmd_adopt, A(store="op", json=True))
+        r = json.loads(out)
+        self.assertEqual(r["adopted"], [])
+        self.assertEqual(sorted(x["why"][:20] for x in r["skipped"]),
+                         sorted(["being rotated on des", "the item's id doesn'"]))
+
+    def test_adopt_refuses_a_store_without_facts(self):
+        code, out, _ = run(kg.cmd_adopt, A(store="gh-secret", json=True))
+        self.assertEqual((code, json.loads(out)["status"]), (1, "error"))
+
+
+class LedgerExportImportTest(Base):
+    def test_export_holds_facts_and_history_only(self):
+        self.get()
+        f = self.home / "export.json"
+        code, out, _ = run(kg.cmd_ledger, A(ledger_cmd="export", file=str(f), json=True))
+        self.assertEqual(code, 0)
+        self.assertEqual(os.stat(f).st_mode & 0o777, 0o600)
+        text = f.read_text()
+        e = self.ledger()[0]
+        for bad in (KEY, KEY[:12], e["sha256"], e["hint"], e.get("fingerprint") or "h1:", str(self.home), '"loc"',
+                    "siteRecord", "pointers"):
+            self.assertNotIn(bad, text)
+        d = json.loads(text)
+        self.assertEqual(d["schema"], "keystand.ledger-export/1")
+        self.assertEqual(d["keys"][0]["keystand_id"], e["id"])
+        self.assertTrue(d["keys"][0]["keystand_history"][0].startswith("20"))
+
+    def test_import_rows_are_elsewhere_and_never_used(self):
+        self.get()
+        f = self.home / "export.json"
+        run(kg.cmd_ledger, A(ledger_cmd="export", file=str(f), json=True))
+        self.home = fresh_home()
+        write_cfg(self.home, {"machine_label": "desk"})
+        code, out, _ = run(kg.cmd_ledger, A(ledger_cmd="import", file=str(f), json=True))
+        r = json.loads(out)
+        self.assertEqual((code, len(r["imported"])), (0, 1))
+        e = json.loads((self.home / "ledger.json").read_text())[0]
+        self.assertEqual((e["status"], e["sharedState"], e["via"]), ("elsewhere", "live", "import"))
+        self.assertNotIn("sha256", e)
+        self.assertNotIn("siteRecord", e)
+        self.assertEqual([h["event"] for h in e["history"]], ["minted", "imported"])
+        code, out, _ = run(kg.cmd_ledger, A(ledger_cmd="import", file=str(f), json=True))
+        self.assertEqual(json.loads(out)["imported"], [])   # merged, not duplicated
+        self.assertEqual(len(json.loads((self.home / "ledger.json").read_text())), 1)
+        self.assertTrue(KF.needs_row_confirm(e))
+
+    def test_import_rejects_other_files(self):
+        f = self.home / "x.json"
+        f.write_text(json.dumps([{"id": "abc"}]))
+        code, _, err = run(kg.cmd_ledger, A(ledger_cmd="import", file=str(f), json=True))
+        self.assertEqual(code, 1)
+
+
+class MatchPickTest(Base):
+    ROWS = [{"display": "ex_aa....zzzz", "text": "other key", "ids": ["data-id=key_11"]},
+            {"display": "ex_bb....yyyy", "text": "bot", "ids": ["data-id=key_77"]}]
+
+    def setUp(self):
+        super().setUp()
+        write_cfg(self.home, {"machine_label": "laptop", "stores": {"op": {"vault": "Keystand"}}, "reuse_from": ["op"]})
+        self.put_op(KEY, self.desk_facts())
+        self.get(to="env")
+        self.e = self.ledger()[0]
+        self.answers = []
+        self.saved = dict(kg.PICK_UI)
+        self.saved_recipe, self.saved_mask = kg.resolve_recipe, kg.mask_fits
+        kg.resolve_recipe = lambda site: ({"keysPage": "https://example.com/keys"}, {})
+        kg.mask_fits = lambda display, key: True
+        kg.PICK_UI.update(tty=lambda: True, ask=lambda q: self.answers.pop(0), rows=lambda e, r: (self.ROWS, None))
+
+    def tearDown(self):
+        kg.PICK_UI.clear()
+        kg.PICK_UI.update(self.saved)
+        kg.resolve_recipe, kg.mask_fits = self.saved_recipe, self.saved_mask
+        super().tearDown()
+
+    def test_agent_pick_never_counts(self):
+        kg.PICK_UI["tty"] = lambda: False
+        code, out, _ = run(kg.cmd_match_pick, A(id=self.e["id"], json=True))
+        r = json.loads(out)
+        self.assertEqual((code, r["reason"]), (2, "human_only"))
+        self.assertNotIn("siteRecord", self.ledger()[0])
+
+    def test_human_pick_preselects_the_vault_id_and_lifts_to_strong_only(self):
+        asked = []
+        self.answers = ["", "y"]   # Enter takes the pre-selected row
+        kg.PICK_UI["ask"] = lambda q: (asked.append(q), self.answers.pop(0))[1]
+        code, out, err = run(kg.cmd_match_pick, A(id=self.e["id"], json=False))
+        self.assertEqual(code, 0)
+        self.assertIn("<- site key id from the vault", err)
+        self.assertIn("Number [2]", asked[0])
+        e = self.ledger()[0]
+        sr = e["siteRecord"]
+        self.assertEqual((sr["siteKeyId"], sr["confidence"], sr["matchedBy"], sr["rowBy"]),
+                         ("key_77", "strong", "human-pick", "siteKeyId"))
+        self.assertFalse(KF.needs_row_confirm(e))
+        ident, prob = kg.revoke_identity(e, {"revoke": {}, "keysPage": "https://example.com/keys"})
+        self.assertEqual((ident, prob), ({"siteKeyId": "key_77"}, None))
+        self.assertEqual(e["history"][-1]["event"], "row confirmed")
+
+    def test_declined_changes_nothing(self):
+        self.answers = ["2", "n"]
+        code, out, _ = run(kg.cmd_match_pick, A(id=self.e["id"], json=True))
+        self.assertEqual((code, json.loads(out)["reason"]), (2, "declined"))
+        self.assertNotIn("siteRecord", self.ledger()[0])
+
+    def test_row_gone_is_revoked_never_retried(self):
+        kg.mask_fits = lambda display, key: False
+        kg.PICK_UI["rows"] = lambda e, r: ([self.ROWS[0]], None)
+        code, out, _ = run(kg.cmd_match_pick, A(id=self.e["id"], json=True))
+        self.assertEqual((code, json.loads(out)["reason"]), (0, "gone"))
+        e = self.ledger()[0]
+        self.assertEqual((e["status"], e["revokedBy"]), ("revoked", "gone-on-site"))
+        self.assertEqual(list(op_facts(e["id"]).values())[0]["keystand_state"], "revoked")
+
+
 if __name__ == "__main__":
     unittest.main()

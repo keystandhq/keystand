@@ -32,6 +32,7 @@ from kgstores import compat as kgcompat  # noqa: E402
 from kgstores import cloudflare as kgcf  # noqa: E402
 from kgstores import config as storeconfig  # noqa: E402
 from kgstores import facts as kgfacts  # noqa: E402
+from kgstores import multi as kgmulti  # noqa: E402
 from kgstores import flow as storeflow  # noqa: E402
 from kgstores import stores as kgstoreinfo  # noqa: E402
 from kgstores import labels as kglabels  # noqa: E402
@@ -3667,10 +3668,29 @@ def check_entries(entries, only=None, fl=None, check=None, clock=None) -> list:
     return out
 
 
+def check_vault_rows(site=None):
+    """`check` for keys known only from vault facts (docs/multi-machine.md); [] when no such vault is configured."""
+    try:
+        fl = flow(forwarded_env(config()))
+        if not kgmulti.vault_sources(fl):
+            return []
+        return kgmulti.check_vault(fl, check_key, lambda s: resolve_recipe(s)[0] if SITE_RE.match(s) else None, site=site)[0]
+    except (storeconfig.ConfigError, InvalidIdent, StoreError):
+        return []
+
+
 def cmd_check(a) -> int:
     entries, only = load_ledger(), None
     if getattr(a, "id", None):   # exact id, unique prefix or label; several -> exit 2 with candidates
         e, prob, hits = kgwhere.resolve(entries, a.id)
+        vrows = check_vault_rows(a.id) if not e and not hits and SITE_RE.match(a.id) else []
+        if vrows:   # a site this ledger has no key for, but a vault does
+            if getattr(a, "json", False):
+                print(json.dumps({"schema": "keystand.check/1", "checks": vrows}, indent=2))
+            for r in vrows if not getattr(a, "json", False) else []:
+                print(f"{r['key_id']}  {r['site']:<10} {r['validity']:<8}  (read from {r['readFrom']})"
+                      + (f"  ({r['why']})" if r.get("why") else ""))
+            return 0
         if not e:
             if getattr(a, "json", False):
                 print(json.dumps({"schema": "keystand.check/1", "status": "needs_human" if len(hits) > 1 else "error",
@@ -3684,14 +3704,194 @@ def cmd_check(a) -> int:
             return 2 if len(hits) > 1 else 1
         only = e["id"]
     rows = check_entries(entries, only=only)
+    if not only:
+        rows += check_vault_rows()
     if getattr(a, "json", False):
         print(json.dumps({"schema": "keystand.check/1", "checks": rows}, indent=2))
         return 0
     if not rows:
         print("keystand: no active keys to check")
     for r in rows:
-        print(f"{r['key_id']}  {r['site']:<10} {r['validity']:<8}" + (f"  ({r['why']})" if r.get("why") else ""))
+        print(f"{r['key_id']}  {r['site']:<10} {r['validity']:<8}" + (f"  (read from {r['readFrom']})" if r.get("readFrom") else "")
+              + (f"  ({r['why']})" if r.get("why") else ""))
     return 0
+
+
+# ---------- several machines (docs/multi-machine.md, kgstores/multi.py) ----------
+def vault_list_rows(fl):
+    """Keys known only from vault facts (not in this ledger), for `list`. ([rows], [errors]); nothing if no vault
+    that carries facts is configured. No value is read."""
+    if not kgmulti.vault_sources(fl):
+        return None, []
+    found, errors = kgmulti.vault_keys(fl)
+    return [kgmulti.list_row(v) for v in found], errors
+
+
+def origin_of(e, fl=None) -> str:
+    titles = {n: c.title for n, c in kgstores.STORES.items()}
+    return kgmulti.origin_text(e.get("madeOn"), kgfacts.source_of(e), kgfacts.via_of(e) if e.get("via") else None, titles)
+
+
+def cmd_adopt(a) -> int:
+    """`keystand-py adopt --from <store>`: ledger rows from a vault's key facts (no row identity)."""
+    try:
+        fl = flow(forwarded_env(config()))
+    except storeconfig.ConfigError as x:
+        print(f"keystand: ~/.keystand/config.json: {x}", file=sys.stderr)
+        return 1
+    if a.store not in kgstores.STORES:
+        print(f"keystand: unknown store {a.store}", file=sys.stderr)
+        return 1
+    res = kgmulti.adopt_from(fl, a.store, prefix_for=lambda s: recipe_prefix(resolve_recipe(s)[0]) if SITE_RE.match(s) else "")
+    if a.json:
+        print(json.dumps(res, indent=2))
+    else:
+        if res.get("error"):
+            print(f"keystand: {res['error']}", file=sys.stderr)
+        for k in res["adopted"]:
+            print(f"keystand: adopted {k['key_id']}  {k['site']}  {k.get('label') or '(no label)'}"
+                  + (f"  ({k['account']})" if k.get("account") else "") + (f"  made on {k['madeOn']}" if k.get("madeOn") else ""))
+        for k in res["skipped"]:
+            print(f"keystand: skipped {k['key_id']} ({k['site']}): {k['why']}", file=sys.stderr)
+        for x in res["errors"]:
+            print(f"keystand: {x['store']}: {x['message']}", file=sys.stderr)
+        if not res["adopted"] and not res.get("error"):
+            print(f"keystand: nothing new to adopt from {a.store}")
+        for n in res.get("notes") or []:
+            print(f"keystand: {n}")
+    return {"ok": 0, "partial": 3}.get(res["status"], 1)
+
+
+def cmd_ledger(a) -> int:
+    """`keystand-py ledger export <file>` / `ledger import <file>`: facts and history only, for machines without a
+    shared vault. Never values, hints, hashes, paths or row identity."""
+    as_json = getattr(a, "json", False)
+    if a.ledger_cmd == "export":
+        try:
+            data = kgmulti.export_ledger(load_ledger(), config().machine_label())
+            kgmulti.write_export(a.file, data)
+        except (OSError, ValueError, storeconfig.ConfigError) as x:
+            print(f"keystand: couldn't write the export: {x}", file=sys.stderr)
+            return 1
+        out = {"schema": "keystand.ledger/1", "action": "export", "keys": len(data["keys"])}
+        print(json.dumps(out, indent=2) if as_json else
+              f"keystand: exported {len(data['keys'])} key(s): facts and history only (0600; no values)")
+        return 0
+    try:
+        data = json.loads(Path(a.file).read_text())
+        res = kgmulti.import_ledger(flow(), data)
+    except (OSError, ValueError, storeconfig.ConfigError) as x:
+        print(f"keystand: couldn't import: {x}", file=sys.stderr)
+        return 1
+    if as_json:
+        print(json.dumps({"schema": "keystand.ledger/1", "action": "import", **res}, indent=2))
+    else:
+        print(f"keystand: imported {len(res['imported'])} key(s) as `elsewhere` (listed only; never used, checked or "
+              f"revoked here), added history to {len(res['merged'])}, skipped {len(res['skipped'])}")
+    return 0
+
+
+# `match --pick` seams (tests replace them): who is at the keyboard, the questions, the keys page's rows
+def _ask_stderr(q):
+    """A question on stderr (stdout stays clean for --json), the answer from the terminal."""
+    sys.stderr.write(q)
+    sys.stderr.flush()
+    return sys.stdin.readline()
+
+
+PICK_UI = {"tty": lambda: sys.stdin.isatty() and sys.stderr.isatty(), "ask": _ask_stderr, "rows": None}
+
+
+def pick_rows(e, recipe):
+    if PICK_UI["rows"]:
+        return PICK_UI["rows"](e, recipe)
+    try:
+        code, r = call("POST", "/request", {"cmd": "rows", "site": e["site"], "args": {"url": recipe["keysPage"]}},
+                       raise_down=True)
+    except HelperDown:
+        return None, "the helper isn't running (keystand-py serve)"
+    if code != 200 or not isinstance((r or {}).get("data"), list):
+        return None, str((r or {}).get("error") or code)
+    return r["data"], None
+
+
+def cmd_match_pick(a) -> int:
+    """`keystand-py match <id> --pick`: a HUMAN, at a terminal, picks the row on the keys page that is this key.
+    Lifts the row to `strong` (matchedBy human-pick), never `certain`. An agent's pick never counts. A row adopted
+    from a vault gets the row whose site key id equals the vault's keystand_site_key_id pre-selected."""
+    as_json = getattr(a, "json", False)
+
+    def out(status, *, entry=None, reason=None, error=None, human=None, notes=(), **extra):
+        res = storeflow.result(status, action="picked" if status == "ok" else "refused", site=(entry or {}).get("site"),
+                               entry=entry, error=error, human=human, notes=notes)
+        res.update(schema="keystand.match/1", reason=reason, **extra)
+        return emit(res, as_json)
+
+    entries = load_ledger()
+    e, why, hits = kgwhere.resolve(entries, a.id)
+    if not e:
+        return out("needs_human" if len(hits) > 1 else "error", reason="ambiguous" if len(hits) > 1 else "not_found",
+                   error=why)
+    if e.get("status") not in ("active", "invalid", "retiring"):
+        return out("error", entry=e, reason="not_live", error=f"{e.get('label') or e['id']} is {e.get('status')}; there is no row to pick")
+    sr = e.get("siteRecord") or {}
+    if sr.get("confidence") == "certain":
+        return out("ok", entry=e, reason="already", notes=["this machine saw the row appear when the key was made; nothing to pick"])
+    if not PICK_UI["tty"]():
+        return out("needs_human", entry=e, reason="human_only", error="only a human's pick can pin the row (an agent's never counts)",
+                   human=storeflow.human(f"Run it yourself in a terminal: keystand-py match {e['id']} --pick"),
+                   siteKeyIdHint=e.get("siteKeyIdHint"))
+    recipe = resolve_recipe(e["site"])[0] if SITE_RE.match(e.get("site") or "") else None
+    if not (recipe or {}).get("keysPage"):
+        return out("error", entry=e, reason="no_keys_page", error="the recipe has no keysPage to read rows from")
+    rows, err = pick_rows(e, recipe)
+    if err:
+        return out("error", entry=e, reason="rows", error=err)
+    fl = flow()
+    hint = e.get("siteKeyIdHint") or sr.get("siteKeyId")
+    try:
+        secret = fl.read_key(e["id"])
+    except (StoreError, InvalidIdent):
+        secret = None
+    key = secret.reveal_str() if secret else None
+    if hint and rows and not any(site_id(r) == hint for r in rows) \
+            and not (key and any(r.get("display") and mask_fits(r["display"], key) for r in rows)):
+        # gone from the site (its id is missing and no row shows this key): revoked, never retried
+        fl.ledger.update(e["id"], lambda x: (x.__setitem__("status", "revoked"), x.setdefault("revokedAt", storeflow.now()),
+                                            x.__setitem__("revokedBy", "gone-on-site")))
+        fl.refresh_facts(e["id"], "revoked", kgfacts.detail("row gone from", e["site"]))
+        return out("ok", entry=fl.ledger.get(e["id"]), reason="gone",
+                   notes=[f"no row on {e['site']} has site key id {hint} or shows this key: recorded as revoked (nothing "
+                          "is clicked or retried; `keystand-py revoke` deletes the copies)"])
+    cands = kgmulti.pick_candidates(entries, e, rows, site_id)
+    if not cands:
+        return out("needs_human", entry=e, reason="no_candidate",
+                   error=f"no unclaimed row on {e['site']} to pick ({len(rows)} rows; the rest belong to other keys)")
+    pre = kgmulti.preselect(cands, hint)
+    print(f"keystand: which row on {e['site']} is {e.get('label') or e['id']} ({e.get('hint') or 'no hint'})?", file=sys.stderr)
+    for i, (r, sid) in enumerate(cands, 1):
+        text = re.sub(r"\s+", " ", str(r.get("text") or ""))[:60]
+        print(f"  {i}. {r.get('display') or '(no masked key)'}  {('id ' + sid) if sid else ''}  {text}"
+              + ("   <- site key id from the vault" if i == pre else ""), file=sys.stderr)
+    ans = (PICK_UI["ask"](f"Number{f' [{pre}]' if pre else ''} (0 = none of these): ") or "").strip()
+    n = pre if not ans and pre else (int(ans) if ans.isdigit() else 0)
+    if not 1 <= n <= len(cands):
+        return out("needs_human", entry=e, reason="declined", error="nothing was changed")
+    row, sid = cands[n - 1]
+    by = kgmulti.row_identity(row, sid, rows)
+    if not by:
+        return out("needs_human", entry=e, reason="not_pinnable",
+                   error="that row has no id of its own and shares its masked key with another row; Keystand can't find it again")
+    if key and row.get("display") and not mask_fits(row["display"], key):
+        return out("needs_human", entry=e, reason="mask_mismatch", error="that row's masked key doesn't fit this key; nothing was changed")
+    shown = f"{row.get('display') or ''} {('id ' + sid) if sid else ''}".strip()
+    if (PICK_UI["ask"](f"Pin \"{shown}\" as {e.get('label') or e['id']}'s row on {e['site']}? [y/N] ") or "").strip().lower() not in ("y", "yes"):
+        return out("needs_human", entry=e, reason="declined", error="nothing was changed")
+    rec = kgmulti.picked_record(row, sid, by, storeflow.now())
+    fl.ledger.update(e["id"], lambda x: x.__setitem__("siteRecord", rec))
+    fl.refresh_facts(e["id"], "row confirmed", kgfacts.detail("on", e["site"], "by a human pick"))
+    return out("ok", entry=fl.ledger.get(e["id"]), reason="picked",
+               notes=[f"{e.get('label') or e['id']} is pinned to its row on {e['site']} (strong, human pick)"])
 
 
 def perms_fields(e) -> dict:
@@ -3715,14 +3915,24 @@ def cmd_ledger_list(a) -> int:
     pattern = getattr(a, "label", None)
     if pattern is not None:
         entries = kglabels.glob(entries, pattern)
+    vrows, verrs = (None, [])
+    if not getattr(a, "local", False) and not (perms or scope or pattern is not None):
+        try:   # docs/multi-machine.md: keys this machine knows only from vault facts
+            vrows, verrs = vault_list_rows(flow(forwarded_env(config())))
+        except (storeconfig.ConfigError, InvalidIdent, StoreError):
+            vrows, verrs = None, []
     if getattr(a, "json", False):
-        print(json.dumps({"schema": "keystand.list/1", "keys": [
+        doc = {"schema": "keystand.list/1", "keys": [
             {k: e.get(k) for k in ("id", "label", "site", "status", "hint", "account", "createdAt", "validUntil",
                                    "validity", "checkedAt", "siteLabel")} | {"stores": [p["store"] for p in e.get("pointers") or []],
                                                                "expiringSoon": expiry_note(e)[1] and e.get("status") == "active"}
-            | perms_fields(e) for e in entries]}, indent=2))
+            | perms_fields(e) | {k: e[k] for k in ("madeOn", "via", "sharedSource") if e.get(k)} for e in entries]}
+        if vrows is not None:
+            doc["fromVaults"] = vrows
+            doc["vaultErrors"] = verrs
+        print(json.dumps(doc, indent=2))
         return 0
-    if not entries:
+    if not entries and not vrows:
         print("(no keys match)" if perms or scope or pattern is not None else "(ledger empty)")
     for e in entries:
         where = ",".join(p["store"] for p in e.get("pointers") or []) or "-"
@@ -3735,7 +3945,15 @@ def cmd_ledger_list(a) -> int:
         print(f"{e['id']}  {name:<28} {e.get('site', '?'):<10} {e.get('status', '?'):<8} {e.get('hint') or '-':<28} "
               f"{e.get('account') or '-'}{'  [chrome: ' + e['profile'] + ']' if e.get('profile') and e.get('profile') != e.get('account') else ''}"
               f"  {e.get('createdAt', '')}  -> {where}  [{kgperms.describe(e)}]" + (f"  [pending: {pend}]" if pend else "")
-              + (f"  [{exp}]" if exp else "") + (f"  [check: {val} {str(e.get('checkedAt') or '')[:10]}]" if val else ""))
+              + (f"  [{exp}]" if exp else "") + (f"  [check: {val} {str(e.get('checkedAt') or '')[:10]}]" if val else "")
+              + (f"  [{origin_of(e)}]" if origin_of(e) else ""))
+    for v in vrows or []:
+        print(f"{v['id']}  {(v.get('label') or '(no label)'):<28} {v['site']:<10} {v.get('state') or '?':<8} "
+              f"{v.get('account') or '-'}  {v.get('createdAt') or ''}  [read from {v['readFromTitle']}"
+              + (f"; {kgmulti.origin_text(v.get('madeOn'), v.get('source'))}" if v.get("madeOn") or v.get("source") else "")
+              + "; not in this machine's ledger: keystand-py adopt --from " + v["readFrom"] + "]")
+    for x in verrs:
+        print(f"keystand: couldn't read {x['store']}: {x['message']}", file=sys.stderr)
     soon = [e for e in entries if e.get("status") == "active" and expiry_note(e)[1]]
     if soon:
         print("\nexpiring soon (make a new one with `keystand-py get <site> --new`, then revoke the old):")
@@ -4175,6 +4393,16 @@ def main():
     ls.add_argument("--perm", action="append", help="only keys whose recorded perms grant these (comma list)")
     ls.add_argument("--scope", action="append", help="only keys recorded with this scope name=value")
     ls.add_argument("--label", help="only keys whose label matches this glob, e.g. 'ci-*'")
+    ls.add_argument("--local", action="store_true", help="this machine's ledger only (don't read vault facts)")
+    ad = sub.add_parser("adopt", help="track the keys a vault holds, from their key facts (another machine made them)")
+    ad.add_argument("--from", dest="store", required=True, help="the vault store: op, bw, pass, vault, infisical, aws-sm, gcp-sm")
+    ad.add_argument("--json", action="store_true")
+    lg = sub.add_parser("ledger", help="export/import key facts and history (no values) between machines without a vault")
+    lgsub = lg.add_subparsers(dest="ledger_cmd", required=True)
+    for _n in ("export", "import"):
+        _p = lgsub.add_parser(_n)
+        _p.add_argument("file")
+        _p.add_argument("--json", action="store_true")
     lb = sub.add_parser("label", help="rename a key in the ledger (labels are unique per site and account)")
     lb.add_argument("target", help="key id or a unique prefix (keystand-py list)")
     lb.add_argument("new_label", metavar="NEW", help="the new name: letters, digits, . _ - (no keys or emails)")
@@ -4189,6 +4417,9 @@ def main():
     rv.add_argument("--json", action="store_true", help="keystand.result/1 (never a value)")
     mt = sub.add_parser("match", help="find which row on the site is this ledger key")
     mt.add_argument("id")
+    mt.add_argument("--pick", action="store_true", help="you (a human, in a terminal) pick the row; needed once for keys "
+                                                       "adopted from a vault before rotate/revoke")
+    mt.add_argument("--json", action="store_true")
     im = sub.add_parser("import", help="add an existing key (read from an env file) to the ledger")
     im.add_argument("site")
     im.add_argument("--env", default=".env")
@@ -4374,6 +4605,12 @@ def main():
         sys.exit(cmd_gmail(a))
     elif a.cmd == "label":
         sys.exit(cmd_label(a))
+    elif a.cmd == "adopt":
+        sys.exit(cmd_adopt(a))
+    elif a.cmd == "ledger":
+        sys.exit(cmd_ledger(a))
+    elif a.cmd == "match" and a.pick:
+        sys.exit(cmd_match_pick(a))
     elif a.cmd == "where":
         sys.exit(cmd_where(a))
     elif a.cmd == "rotate":
