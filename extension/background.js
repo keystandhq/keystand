@@ -233,7 +233,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     if (msg.type === "status") {
       const np = await get("nextPair");
       return reply({ recording: !!(await get("recording")), rec: await get("rec"), recipes: (await get("recipes")) || {}, server: await serverUp(),
-        nextPairCode: np && !(await get("nextToken")) ? np.code : null });
+        nextServer: await nextUp(), nextPairCode: np && !(await get("nextToken")) ? np.code : null });
     }
     if (msg.type === "delete-recipe") {
       const all = (await get("recipes")) || {};
@@ -1401,6 +1401,11 @@ async function handleJob(job, opt = {}) {
 // ---------- agent jobs from the local helper ----------
 async function serverUp() {
   try { return (await fetch(`${SERVER}/health`, { headers: HDR })).ok; } catch (_) { return false; }
+}
+
+// Is keystand's helper (8798) running? Any answer counts (it may refuse an unpaired caller); only no answer is "down".
+async function nextUp() {
+  try { await fetch(`${NEXT}/health`, { headers: HDR }); return true; } catch (_) { return false; }
 }
 
 let polling = false;
