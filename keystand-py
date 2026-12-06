@@ -31,6 +31,7 @@ import kggmail  # noqa: E402
 from kgstores import compat as kgcompat  # noqa: E402
 from kgstores import cloudflare as kgcf  # noqa: E402
 from kgstores import config as storeconfig  # noqa: E402
+from kgstores import facts as kgfacts  # noqa: E402
 from kgstores import flow as storeflow  # noqa: E402
 from kgstores import stores as kgstoreinfo  # noqa: E402
 from kgstores import labels as kglabels  # noqa: E402
@@ -1704,6 +1705,8 @@ def revoke_identity(e, recipe, key=None):
     """(identity for the revoke job, problem). Never a row position or a name alone."""
     if discovered(e):
         return None, DISCOVERED_REFUSAL
+    if kgfacts.needs_row_confirm(e):   # a vault's facts (even its site key id) are never a row identity
+        return None, f"this key came from a vault; confirm its row first: keystand-py match {e['id']} --pick (in a terminal)"
     sr = e.get("siteRecord") or {}
     if sr.get("confidence") not in ("certain", "strong"):
         return None, "not sure which row on the site is this key; run `keystand-py match` first"
@@ -2194,7 +2197,8 @@ class Handler(BaseHTTPRequestHandler):
                     res = fl.get(site, var=var, env_file=Path(env), to=b.get("to") or None, new=bool(b.get("new")),
                                  recipe=recipe, check=check_key, mint=mint, label=label, prefix=recipe_prefix(recipe),
                                  start=cwd, reuse_only=bool(b.get("reuse_only")), perms=want_perms, scope=want_scope,
-                                 pick_label=pick_label, pick_id=pick_id)
+                                 pick_label=pick_label, pick_id=pick_id,
+                                 account=b.get("account") if isinstance(b.get("account"), str) else None)
                 except storeflow.MintFailed as x:
                     if x.body.get("manual") and manual_slot(token):
                         with manual_lock:
@@ -2751,6 +2755,10 @@ def cmd_revoke(a) -> int:
     if e.get("apiMinted") == kgcf.SITE or e.get("derivedFrom"):
         fl = flow(forwarded_env(config()))
         return emit(kgcf.Cloudflare(fl).revoke(e, storeflow.Project.at(fl.cfg, start=os.getcwd())), as_json)
+    if kgfacts.needs_row_confirm(e):   # adopted from a vault: facts never authorise a revoke (docs/multi-machine.md)
+        return out("needs_human", entry=e, reason="confirm_row", error="this machine hasn't confirmed the key's row on the site",
+                   human=storeflow.human(kgrotate.confirm_row_text(e), f"keystand-py revoke {e['id']} --yes"),
+                   siteKeyIdHint=e.get("siteKeyIdHint"))
     body = {"cmd": "revoke", "id": e["id"], "cwd": os.getcwd(), "fwd_env": forwarded_env(config())}
     try:
         code, r = call("POST", "/request", body, raise_down=True)
@@ -3645,7 +3653,15 @@ def check_entries(entries, only=None, fl=None, check=None, clock=None) -> list:
             if drop_fail:
                 x.pop("checkFailedAt", None)
         load_ledger()
-        ledger().update(e["id"], apply)
+        before = kgfacts.state_of(e)
+        after_e = ledger().update(e["id"], apply)
+        after = kgfacts.state_of(after_e)
+        if after != before and after:   # docs/multi-machine.md: a state change goes to every vault item
+            try:
+                fl.refresh_facts(e["id"], "expiring" if after == "expiring" else "state changed",
+                                 kgfacts.detail(before or "unknown", "->", after))
+            except (InvalidIdent, StoreError):
+                pass
         out.append({"key_id": e["id"], "site": e["site"], "validity": state, "checkedAt": at,
                     "validUntil": e.get("validUntil"), **({"why": why} if why else {})})
     return out
@@ -3782,6 +3798,10 @@ def cmd_label(a) -> int:
         e["label"] = a.new_label
         e["labelAt"] = storeflow.now()
         site_name = kglabels.site_label(e)
+    try:   # docs/multi-machine.md: the new name and a history line go to every vault item that carries facts
+        flow().refresh_facts(e["id"], "label renamed", kgfacts.detail(old or "(none)", "->", a.new_label))
+    except (storeconfig.ConfigError, InvalidIdent, StoreError):
+        pass
     note = "ledger only" + (f"; on {e.get('site')} it is still called {site_name}" if site_name != a.new_label else "")
     return out(0, "ok", f"{e['id']} renamed {old or '(no label)'} -> {a.new_label} ({note})", key_id=e["id"],
                site=e.get("site"), label=a.new_label, previous=old, siteLabel=site_name)

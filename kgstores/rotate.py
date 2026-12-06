@@ -21,6 +21,7 @@ import datetime
 import uuid
 from pathlib import Path
 
+from . import facts as _facts
 from . import fingerprint as _fp
 from . import flow as _flow
 from . import stores as _h
@@ -227,6 +228,9 @@ class Rotator:
         why = self.refuse(old)
         if why:
             return self._result("error", old=old, error=why)
+        if _facts.needs_row_confirm(old):   # adopted from a vault: facts never authorise the old key's revoke
+            return self._result("needs_human", old=old, action="refused", reason="confirm_row", human=_flow.human(
+                confirm_row_text(old), f"keystand-py rotate {old['id']}"))
         grace_set = grace is not None
         grace = DEFAULT_GRACE if grace is None else grace
         plan = self.plan(old, repo, scan_hits)
@@ -282,6 +286,7 @@ class Rotator:
         if ok is False:
             return self._abort_new(old, new, public_plan, "the new key failed the site's check")
         self._set_rot(old["id"], state="writing", newId=nid)
+        self.fl.refresh_facts(old["id"], "rotated", _facts.detail("->", nid))   # the old key's facts: rotating
         return self._write(old["id"], public_plan, redeploy=redeploy, cwd=repo,
                            notes=[] if ok else ["the site has no check endpoint: the new key wasn't tested"])
 
@@ -554,6 +559,14 @@ class Rotator:
                 parts.append(f"{x.get('store')} {x.get('name') or ''}".strip() + f" ({x['place']})")
         more = f" and {len(left) - 4} more" if len(left) > 4 else ""
         return ", ".join(parts) + more
+
+
+def confirm_row_text(e) -> str:
+    """What a human does before a key this machine got from a vault (or an export) can be rotated or revoked."""
+    hint = e.get("siteKeyIdHint")
+    return (f"This {e.get('site')} key came from {(_facts.via_of(e) or 'elsewhere').replace('vault:', '')}, so this machine "
+            f"hasn't seen its row on the site. Confirm the row yourself, in a terminal: keystand-py match {e['id']} --pick"
+            + (f" (the row with site key id {hint} is pre-selected)" if hint else "") + ". Then run this again.")
 
 
 def expiring(entries, within: datetime.timedelta, today=None):
