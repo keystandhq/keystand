@@ -7,6 +7,7 @@ import { pyRepr } from "./pyrepr.ts";
 import { codePointCompare, dumps } from "./pyjson.ts";
 import { InvalidIdent, valid, validate } from "./idents.ts";
 import * as perms from "./perms.ts";
+import * as facts from "./facts.ts";
 import { ID_REF_RE, shapeOk } from "./labels.ts";
 import { urlsplit } from "./pyurl.ts";
 import { projectFile } from "./compat.ts";
@@ -43,6 +44,7 @@ export const GLOBAL_KEYS = new Set([
   "reuse_from",
   "allow_argv_secrets",
   "where",
+  "machine_label",
 ]);
 export const GLOBAL_STORE_KEYS = new Set(["bin", "forward_env"]);
 export const PROJECT_KEYS = new Set(["version", "stores", "sites", "store_options", "strict", "env_file"]);
@@ -197,6 +199,12 @@ export class Config {
         }
       }
     }
+    const m = d.machine_label;
+    if (m !== undefined && m !== null) { // docs/multi-machine.md: names this machine in vault facts and history
+      if (typeof m !== "string" || !facts.MACHINE_RE.test(m) || facts.keylike(m)) {
+        throw new ConfigError("machine_label must be letters, digits, . _ - (max 63 chars), like laptop");
+      }
+    }
     const r = d.recovery;
     if (r !== undefined && r !== null) {
       if (!Object.hasOwn(STORES, r) || !STORES[r].caps.read || STORES[r].caps.detect_only) {
@@ -243,6 +251,10 @@ export class Config {
 
   forwardEnv(name: string): string[] {
     return [...(((this.data.stores ?? {})[name] ?? {}).forward_env ?? [])];
+  }
+
+  machineLabel(): string {
+    return facts.machineLabel(this.data);
   }
 
   reuseFrom(): string[] {

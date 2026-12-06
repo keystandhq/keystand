@@ -215,6 +215,7 @@ export interface KeyCtxInit {
   project_root?: string | null;
   env_file?: string | null;
   meta?: string | null;
+  facts?: Record<string, any> | null;
 }
 
 /** Everything a store may use to name an item. Never holds the secret. project_root/env_file are live only. */
@@ -229,6 +230,8 @@ export class KeyCtx {
   project_root: string | null;
   env_file: string | null;
   meta: string | null;
+  /** key facts (src/core/facts.ts) for stores that write them in the same create (factsOnCreate); never secret */
+  facts: Record<string, any> | null;
   constructor(o: KeyCtxInit) {
     this.key_id = validate("key_id", o.key_id)!;
     this.site = validate("site", o.site)!;
@@ -240,6 +243,7 @@ export class KeyCtx {
     this.project_root = o.project_root ?? null;
     this.env_file = o.env_file ?? null;
     this.meta = o.meta != null && permsMod.decode(o.meta) !== null ? o.meta : null;
+    this.facts = o.facts && typeof o.facts === "object" && !Array.isArray(o.facts) ? { ...o.facts } : null;
   }
 }
 
@@ -466,6 +470,34 @@ export class Store {
   describe(ptr: Pointer): string {
     return `${this.title}: ${ptr.loc}`;
   }
+
+  // ---- key facts (src/core/facts.ts, docs/multi-machine.md) ----
+  /** store() writes ctx.facts in the same write as the value */
+  static factsOnCreate = false;
+  /** items are named keystand/<site>/<id>, so a per-site minting-marker item can exist */
+  static markerItem = false;
+  /** clear the marker's field instead of deleting the item (a deleted name isn't reusable soon) */
+  static markerKeep = false;
+  static carriesFacts(): boolean {
+    return this.prototype.writeFacts !== Store.prototype.writeFacts;
+  }
+  static canFindAll(): boolean {
+    return this.prototype.findAll !== Store.prototype.findAll;
+  }
+  /** Rewrite the key facts on this item. Only an item that carries the Keystand marker and ctx.key_id (and, where the
+   * store can tell, still holds the value with ctx.sha256) is rewritten; otherwise StoreError(kind "refused"). */
+  writeFacts(_ptr: Pointer, _ctx: KeyCtx, _facts: Record<string, any>): Promise<void> {
+    return Promise.reject(new NotSupported("this store can't carry key facts"));
+  }
+  /** The raw facts on this item ({field: text}), or null. Validate with facts.parse before use. */
+  readFacts(_ptr: Pointer): Promise<Record<string, any> | null> {
+    return Promise.resolve(null);
+  }
+  /** Pointers (with key_id and site) to every Keystand item this store holds, for `list` and `adopt --from`. */
+  findAll(): Promise<Pointer[]> {
+    return Promise.reject(new NotSupported("can't list every Keystand item in this store"));
+  }
+
   checkPointer(ptr: unknown): Pointer {
     const p = ptr as Pointer;
     if (!p || typeof p !== "object" || Array.isArray(p) || p.store !== this.name || !valid("opaque", p.loc ?? "")) {
