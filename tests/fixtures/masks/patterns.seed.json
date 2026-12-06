@@ -860,15 +860,15 @@
    "sources": [
     {
      "kind": "docs",
-     "url": "https://www.assemblyai.com/docs/getting-started/authenticating",
-     "checked": "2026-12-05",
-     "note": "official docs describe the secret key's use but state no key format"
+     "url": "https://www.assemblyai.com/docs/account-management.md",
+     "checked": "2026-12-06",
+     "note": "official docs state no key format; keys are project-scoped; plan caps: API keys Free 2 / PAYG 4 / Contracted 25; a project must keep at least one active key; create flow = Create New API Key > name > Create (no ToS step in docs; the ToS modal is a one-time dashboard gate)"
     },
     {
      "kind": "live",
-     "url": "https://www.assemblyai.com/app/",
-     "checked": "2026-12-05",
-     "note": "keys page masks existing keys 5+5; the full value is shown only at creation"
+     "url": "https://www.assemblyai.com/dashboard/api-keys",
+     "checked": "2026-12-06",
+     "note": "keys page masks existing keys 5+5 (xxxxx...xxxxx style) with a copy button and an Edit pencil per row; the full value is shown only at creation; Create new API key renders disabled once the plan's key cap is reached"
     }
    ],
    "selfTest": {
