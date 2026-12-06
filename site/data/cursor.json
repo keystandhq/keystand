@@ -37,14 +37,14 @@
     "source": "https://docs.grok.com/build/agents-window/account/pricing/",
     "fetchedAt": "2026-12-06",
     "confidence": "docs",
-    "note": "Whether the Free plan needs a payment card is not stated in docs."
+    "note": "Whether the Free plan needs a payment card is not stated in docs. Observed live 2026-12-06: a key created on a Free plan authenticates but every API call, including /v1/models, returns 403 plan_required ('Cloud Agent is not available for free users'); the dashboard's 'Grok API' key type additionally demands a payment method, while the 'Cursor' key type does not."
   },
   "steps": {
     "value": [
       "Sign in at [grok.com/dashboard](https://grok.com/dashboard) and open **API Keys**.",
       "On the **User** tab, click **New API Key** (a personal key).",
       "Give the key a name, and pick an expiry if the dialog offers one (30 days, 90 days, 180 days, 1 year, or never).",
-      "Create the key and copy the `crsr_` secret from the dialog; it is shown only once.",
+      "Create the key and copy the secret from the dialog; it is shown only once (live-observed format: `grok_` + 97 characters).",
       "Export it as `CURSOR_API_KEY`, or run `keystand get cursor` to have Keystand make and place the key."
     ],
     "source": "https://docs.grok.com/build/agents-window/security/api-keys",
@@ -57,10 +57,6 @@
     "anthropic"
   ],
   "evidence": [
-    {
-      "url": "https://docs.grok.com/build/agents-window/api",
-      "quote": "Key format: `crsr_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`"
-    },
     {
       "url": "https://docs.grok.com/build/agents-window/security/api-keys",
       "quote": "The secret is shown once after the key is created. Copy it into your secret manager before you close the dialog."

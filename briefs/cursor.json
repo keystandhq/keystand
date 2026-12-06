@@ -26,7 +26,7 @@
     "source": "https://docs.grok.com/build/agents-window/security/api-keys",
     "fetchedAt": "2026-12-06",
     "confidence": "docs",
-    "note": "The page has User / Team / Org tabs; New API Key on the User tab makes a personal key. grok.com sits behind Cloudflare (403 to non-browser clients), unlike api.cursor.com. Grok Build asks you to sign in again if your sign-in is too old to create or change a key."
+    "note": "Observed live 2026-12-06: the page has a Create API key button opening a key-type dialog; Type options are Grok API (prepaid, demands a payment method) and Cursor (bills to the user's plan, no payment method demanded on Free). Not tabs as docs describe. grok.com sits behind Cloudflare (403 to non-browser clients), unlike api.cursor.com. Grok Build asks you to sign in again if your sign-in is too old to create or change a key."
   },
   "keyTypes": {
     "value": {
@@ -86,7 +86,7 @@
     "run": {
       "date": "2026-12-06"
     },
-    "note": "Invalid arm verified 2026-12-06 with a bogus key: 401 with code error and message Invalid User API Key, under curl, keystand/0.2 and Python-urllib user agents, with no CDN challenge. Rate limit 60 per minute. 403 means insufficient permissions, not an invalid key; /v1/models (30 per minute) is an alternative."
+    "note": "Invalid arm verified 2026-12-06 with a bogus key: 401 with code error and message Invalid User API Key, under curl, keystand/0.2 and Python-urllib user agents, with no CDN challenge. Rate limit 60 per minute. On a free plan a real key gets 403 plan_required (Cloud Agent is not available for free users) on every endpoint including /v1/models: the key authenticates but the plan gates all usage, and keystand's check therefore reads unknown and later invalid on Free."
   },
   "checkCost": {
     "value": {
@@ -107,5 +107,5 @@
     "confidence": "docs",
     "note": "The Admin API can mint team keys; the Organization API manages organization keys. Personal keys are dashboard-only, so this is not an apiMint path for the default agent flow."
   },
-  "notes": "Key format is documented as crsr_ followed by 64 characters; charset is not stated (assumed base62 in patterns/cursor.json). Expiry options are 30 days, 90 days, 180 days, 1 year or never, with 180 recommended by the dashboard. Secrets are shown once. Revoke is row menu > Delete key (legacy rows: Delete API Key or Revoke key); team-key deletion asks you to type the key name. Rotation replaces the secret in place. Sign-in observed 2026-12-06: cursor.com/dashboard redirects to authenticator.cursor.sh (email, Google, GitHub, Apple, Grok and X providers, callback cursor.com/api/auth/callback); grok.com login URLs remain unknown (Cloudflare-gated for non-browser clients)."
+  "notes": "Key format observed live 2026-12-06: the dashboard's Cursor key type mints grok_ followed by 97 characters (102 total), shown once; the docs' crsr_ + 64 illustration is stale and was not seen live. Defaults observed live: expiry 180 days (recommended), permissions All permissions. Expiry options per docs: 30 days, 90 days, 180 days, 1 year or never. Revoke is row menu > Delete key (legacy rows: Delete API Key or Revoke key); team-key deletion asks you to type the key name. Rotation replaces the secret in place. Sign-in observed 2026-12-06: grok.com routes through accounts.x.ai (Login with Google / X / Apple / GitHub / email; an existing Google session completed without a password), cursor.com through authenticator.cursor.sh (same providers, callback cursor.com/api/auth/callback)."
 }

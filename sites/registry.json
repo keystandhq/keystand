@@ -395,7 +395,7 @@
       "evidence": [
         "https://docs.grok.com/build/agents-window/security/api-keys",
         "https://docs.grok.com/build/agents-window/api",
-        "recipes/cursor.json (agent-verified: docs-only)"
+        "recipes/cursor.json (agent-verified: minted)"
       ],
       "docs": [
         "docs.grok.com"

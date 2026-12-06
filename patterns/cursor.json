@@ -8,13 +8,13 @@
       "site": "cursor",
       "displayName": "Grok Build (Cursor) API key",
       "secret": true,
-      "regex": "crsr_[A-Za-z0-9]{64}",
+      "regex": "grok_[A-Za-z0-9]{97}",
       "prefixes": [
-        "crsr_"
+        "grok_"
       ],
       "length": {
-        "min": 69,
-        "max": 69
+        "min": 102,
+        "max": 102
       },
       "alphabet": "base62",
       "prefixCollisions": [],
@@ -26,21 +26,21 @@
       "display": {
         "shape": "PREFIX_TAIL",
         "tail": 4,
-        "confidence": "unverified"
+        "confidence": "observed"
       },
       "shownOnce": true,
       "listApi": null,
-      "regexFrom": "format facts from the Grok Build API overview (2026-12 docs): crsr_ followed by 64 placeholder characters; no example value published, charset assumed base62",
-      "confidence": "docs",
+      "regexFrom": "observed live 2026-12-06: a Cursor-type key minted in the Grok dashboard is grok_ followed by 97 characters (102 total); charset assumed alphanumeric, first visible characters were hex-like",
+      "confidence": "observed",
       "sources": [
-        "https://docs.grok.com/build/agents-window/api",
-        "https://docs.grok.com/build/agents-window/security/api-keys"
+        "recipes/cursor.json (agent-verified: minted)",
+        "https://docs.grok.com/build/agents-window/api"
       ],
-      "notes": "Fine-grained keys introduced with the Grok Build dashboard use the crsr_ format; rows labeled Cursor (legacy) are pre-acquisition keys with an undocumented format and are not cataloged here.",
+      "notes": "The docs illustrate crsr_ followed by 64 characters; that format was not seen live — the dashboard's Cursor key type mints grok_ keys (102 chars). Key rows display 'grok_...<last4>' and carry an internal id 'cursor-fine-grained:<32 chars>' in the row key. The Grok API key type (separate, prepaid, payment-method required) may use another format; not cataloged.",
       "selfTest": {
         "matches": [
           {
-            "len": 69
+            "len": 102
           }
         ]
       }

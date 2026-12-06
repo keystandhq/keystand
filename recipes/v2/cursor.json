@@ -16,17 +16,28 @@
     "/sign-up",
     "/auth",
     "authenticator.cursor.sh",
+    "accounts.x.ai",
     "x.com"
   ],
   "steps": [
     {
       "type": "click",
       "selectors": [
-        ["aria/New API Key"],
-        ["text/New API Key"]
+        ["aria/Create API key"],
+        ["text/Create API key"]
       ],
       "keystand": {
-        "note": "User tab: personal fine-grained key (docs also describe a Create API key flow with a Team key toggle; New API Key is the personal path, and the doc's own create walkthrough uses this button)."
+        "note": "Opens the key-type dialog ('Choose a key type. The secret is shown once after the key is created.'); Type defaults to Grok API, which demands a payment method."
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Cursor"],
+        ["text/Cursor"]
+      ],
+      "keystand": {
+        "note": "Type option in the combobox; the other option is Grok API (prepaid, needs payment method). Cursor keys bill to the user's plan. Pick before filling the name: the Type picker replaces the form."
       }
     },
     {
@@ -37,7 +48,7 @@
           ["input[name=\"name\"]"]
         ],
         "value": "{label}",
-        "note": "Dialog name field; docs name no DOM, selector is a guess pending live teach."
+        "note": "Observed live: input name=name, placeholder 'Enter key name'."
       }
     },
     {
@@ -45,18 +56,18 @@
       "name": "keystand.mint",
       "parameters": {
         "selectors": [
-          ["aria/Create"],
-          ["text/Create"]
+          ["aria/Create key"],
+          ["text/Create key"]
         ],
-        "note": "Button label not documented; expiry (30/90/180 days, 1 year, never; 180 recommended) and permissions (Run agents for personal keys) are left at dialog defaults."
+        "note": "Expires defaults to 180 days (recommended), Permissions to All permissions; both left at defaults."
       }
     },
     {
       "type": "customStep",
       "name": "keystand.readKey",
       "parameters": {
-        "prefix": "crsr_",
-        "note": "Secret shown once in the create dialog."
+        "prefix": "grok_",
+        "note": "Secret shown once ('Save your API key ... This key is shown once'), around 102 characters; the docs' crsr_ + 64 format is stale. Close button is Done."
       }
     },
     {
@@ -64,31 +75,29 @@
       "selectors": [
         ["aria/Done"],
         ["text/Done"]
-      ],
-      "keystand": {
-        "note": "Close the one-time dialog; label is a guess pending live teach."
-      }
+      ]
     }
   ],
   "check": {
     "url": "https://api.cursor.com/v1/me",
     "header": "Authorization",
     "value": "Bearer {key}",
-    "note": "Bogus key returns 401 Invalid User API Key (verified 2026-12-06 with curl, keystand/0.2 and Python-urllib UAs; no CDN challenge on api.cursor.com, unlike grok.com). Rate limit 60 per minute; 403 means missing permissions, not a bad key."
+    "note": "Bogus key returns 401 Invalid User API Key (verified 2026-12-06; no CDN challenge on api.cursor.com, unlike grok.com). A real key on a free plan returns 403 plan_required ('Cloud Agent is not available for free users') for every endpoint including /v1/models: the key authenticates but plan gates all usage. Rate limit 60 per minute."
   },
   "revoke": {
-    "rowButton": "Row actions",
+    "rowButton": "Actions",
+    "rowButtonSelector": "button[data-slot=\"table-row-actions\"]",
     "menuItem": "Delete key",
     "nativeConfirm": null,
     "confirmButton": "Delete",
-    "note": "Docs: open the row menu and choose Delete key (older keys without custom permissions: Delete API Key or Revoke key). Row identity, row-button and confirm labels not yet observed live. Team keys ask you to type the key name to confirm, which the engine does not type. Rotate key also exists in the same menu."
+    "note": "Row kebab observed live: one per row, label 'Actions for <name>', data-slot=table-row-actions; row text is '<name> Cursor <display>' with display 'grok_...<last4>'. Menu and confirm labels still unobserved (docs: Delete key; team keys ask you to type the key name, which the engine does not type). Rotate key exists in the same menu."
   },
   "learnedBy": "agent",
   "learnedAt": "2026-12-06T00:00:00Z",
   "verified": {
-    "level": "docs-only",
+    "level": "minted",
     "at": "2026-12-06",
-    "notes": "Drafted from docs.grok.com (Cursor became Grok Build, part of SpaceX, in August 2026; dashboard at grok.com/dashboard/api-keys, cursor.com/dashboard 307s to its own login when signed out). Sign-in observed 2026-12-06: cursor.com/dashboard redirects to authenticator.cursor.sh (email, Google, GitHub, Apple, Grok and X providers, callback cursor.com/api/auth/callback). Dialog labels, name-field selector, expiry default, row display and confirm labels unverified; teach live before shipping. Keys are crsr_ + 64 characters. Re-auth is asked when the sign-in is too old to create or change a key. Check endpoint live-verified (bogus 401)."
+    "notes": "Full mint run live 2026-12-06 in Chrome (profile-b profile): signed in via accounts.x.ai Login with Google (existing Google session, no password typed; cursor.com still routes through authenticator.cursor.sh), Create API key > Type Cursor > name > Create key > key shown once > Done. Key is grok_ + 97 characters (102 total); the docs' crsr_ + 64 is stale. Defaults: expiry 180 days (recommended), permissions All permissions. Delivered to .env and Keychain; /v1/me and /v1/models return 403 plan_required on the free plan, so check reads unknown until the account upgrades. Revoke menu unobserved."
   },
   "docs": [
     "https://docs.grok.com/build/agents-window/security/api-keys",
@@ -97,6 +106,6 @@
   ],
   "expiry": {
     "days": 180,
-    "note": "Create dialog offers 30 days, 90 days, 180 days, 1 year, or never; 180 recommended by the dashboard. Default value to confirm live."
+    "note": "Dialog default observed live: 180 days (recommended); options per docs 30 days, 90 days, 180 days, 1 year, or never."
   }
 }
