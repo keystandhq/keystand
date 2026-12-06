@@ -6,29 +6,29 @@
   /* Keystand design tokens (design/tokens.css), direction B: white ground, navy ink, one blue.
      No webfont fetch from the popup (offline-first): Hanken Grotesk when installed, system fallback otherwise. */
   :root {
-    --bg: #ffffff; --surface: #f6f8fc; --text: #14204a; --muted: #5b6785; --line: #d7deeb;
-    --blue: #2f5bea; --blue-2: #2850d6; --blue-tint: #e8edfe;
-    --ok: #047857; --ok-tint: #e7f6ec;
+    --bg: #ffffff; --ink: #0f1b3d; --on-blue: #ffffff; --surface: #f4f6fb; --text: #1f2a44; --muted: #5a6683; --line: #e3e8f2;
+    --blue: #2f5bea; --blue-2: #2549c9; --blue-tint: #e8eeff;
+    --ok: #15803d; --ok-tint: #dcfce7;
     --code-bg: #0f1b3d; --code-ink: #dbe4ff;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #0e1526; --surface: #101a33; --text: #e6ecff; --muted: #9aa7cc; --line: #1a2440;
-      --blue: #a5bcff; --blue-2: #c9d8ff; --blue-tint: #1b2544;
-      --ok: #34d399; --ok-tint: #0f2a24;
-      --code-bg: #0f1b3d; --code-ink: #dbe4ff;
+      --bg: #0b1020; --ink: #eef2ff; --on-blue: #0b1020; --surface: #121a30; --text: #d5dcf0; --muted: #9aa6c4; --line: #26314f;
+      --blue: #6f8fff; --blue-2: #8ea7ff; --blue-tint: #1a2550;
+      --ok: #34d399; --ok-tint: #0f2a1a;
+      --code-bg: #060a16; --code-ink: #dbe4ff;
     }
   }
   body { font: 13px/1.55 "Hanken Grotesk", system-ui, sans-serif; width: 320px; margin: 0; padding: 12px; background: var(--bg); color: var(--text); }
-  h1 { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 800; letter-spacing: -.035em; margin: 0 0 8px; color: var(--text); }
+  h1 { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 800; letter-spacing: -.035em; margin: 0 0 8px; color: var(--ink); }
   h1 .glyph { height: 15px; width: auto; display: block; }
   @media (prefers-color-scheme: dark) { h1 .glyph-light { display: none; } }
   @media (prefers-color-scheme: light), (prefers-color-scheme: no-preference) { h1 .glyph-dark { display: none; } }
   .muted { color: var(--muted); font-size: 12px; }
   button { font: inherit; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--text); cursor: pointer; }
   button:hover { border-color: var(--muted); }
-  button.primary { background: var(--blue); color: #fff; border-color: transparent; font-weight: 600; }
-  @media (prefers-color-scheme: light), (prefers-color-scheme: no-preference) { button.primary { background: #2f5bea; } button.primary:hover { background: var(--blue-2); } }
+  button.primary { background: var(--blue); color: var(--on-blue); border-color: transparent; font-weight: 600; }
+  button.primary:hover { filter: brightness(1.06); }
   input { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; width: 100%; box-sizing: border-box; margin: 4px 0; background: var(--bg); color: var(--text); }
   .card { border: 1px solid var(--line); border-radius: 12px; padding: 10px; margin: 10px 0; background: var(--bg); }
   .row { display: flex; gap: 6px; align-items: center; justify-content: space-between; margin: 6px 0; }
