@@ -1,0 +1,63 @@
+# Keystand CLI reference
+
+The command list of the Python build (`keystand-py`, also reachable as `keyrack`). The Deno `keystand` implements the same commands and JSON schemas (differences: `tests/deno/DIFFERENCES.md`), except the Python-only ones: `gmail` (D27), `cloudflare setup`, `reload`, `recipe rm|submit`, `list --check`. Deno-only commands (`pair`, `session`, `learn`, `heal`, `mcp`, `discover`, `identify`, `link`, `track`, `replace`, `match --pick`, `resolve`, `forget`) are in [deno-build.md](deno-build.md).
+
+## Commands
+
+```
+keystand serve                         # run the helper (keep running)
+keystand get <site> [--new] [--env .env] [--var NAME] [--to env,op:vault=Work] [--json] [--perm p1,p2] [--scope k=v]
+                                     # reuse (ledger pointers) -> adopt (Keystand items in read-capable stores) -> mint
+                                     # --perm/--scope: only keys recorded with them (kgstores/perms.py)
+keystand get <site> --label NAME | --id ID   # pick a key by name (none -> mint with that name) / by id (never mints)
+keystand label <id|prefix> NEW [--json]  # rename in the ledger (keystand.label/1); unique per site+account among live keys
+keystand perms <key_id|site> [--set p1,p2] [--add p] [--rm p] [--scope k=v] [--unscope k] [--json]
+                                     # show/record a key's perms and scope (not checked with the site)
+keystand init [path] [--yes] [--json]  # scan a repo -> keys needed, vault, run command; writes .keystand.json on y/--yes
+keystand up [--dry-run] [--json] [--new]   # get every site in .keystand.json: reuse pass, one readiness gate, then mints
+keystand stores [--json]                # every store: installed / ready / mode, one next action per line
+keystand doctor [--json]               # helper, extension, config, recovery store, stores, pending work
+keystand sync [<id>] [--json]          # retry failed deliveries/deletions (run inside the project for .env)
+keystand where <id|label> [--json] [--no-scan] [--no-git] [--repo [path]] [--in PATH...]
+                                     # deliveries checked live + store listings + local scan (path/line/var/id only)
+keystand where --repo [path] [--json]  # every key name the repo needs/has -> store -> ledger key + certainty
+keystand where --backfill              # fingerprints for older ledger rows (values read in memory)
+keystand rotate <id|label> [--dry-run] [--grace 3d] [--include-unconfirmed] [--redeploy] [--repo P] [--json]
+keystand rotate --expiring 14d | --finish | --resume [id]   # keystand.rotate/1; exit 0/2/3/1 (id: unique id/prefix/label)
+keystand list [--check] [--json] [--perm p] [--scope k=v] [--label glob] | import [--label] [--perm] [--scope]
+                                     # ledger (destinations, pending, expiry, last check, perms); import = recovery store + ledger
+keystand check [<id>] [--json]         # validity via the recipe's check endpoint -> ledger validity/checkedAt
+                                     # (invalid only after two "unauthorised" answers 10+ min apart: checkFailedAt)
+keystand get|revoke … --dry-run        # keystand.dryrun/1: recipe, profile routing, stores, ledger; no job, nothing done
+keystand skill-md                      # print skills/keystand/SKILL.md
+keystand match <id>                    # find this key's row on the site (mask fit / site key ID / rowText)
+keystand revoke <id> --yes [--json]    # row-scoped revoke on the site; only at certain/strong confidence; keystand.result/1
+# recipes (lint/list/show/rm/submit/bundle/pull don't need the helper):
+keystand recipe lint [files] [--user]  # the rules every shared recipe passes (exit 1 on errors)
+keystand recipe list [--json]          # every usable recipe: source, feed version, level, what it shadows
+keystand recipe show <site>            # the exact recipe `get` would run, with its meta
+keystand recipe test [<site>|--all] [--json [--with-account]] [--dry-run]   # canary; alias `sites test`
+keystand recipe rm <site>              # delete your own recipe so the official one takes over
+keystand recipe submit <site>          # scrubbed JSON + prefilled issue link (a lead for the maintainer)
+keystand recipe pull [--snapshot extension/]   # fetch + verify the feed now (snapshot for releases)
+keystand recipe bundle [--out dist/] [--include-drafts] [--version N]   # build recipes.json (CI)
+keystand recipes                       # alias: site names only
+# drive mode (an agent learns a site):
+keystand info | open <url> [--fresh] | look | rows [url] | click "<text>" | fill <sel> <val>   [--session ID: own work tab]
+keystand readkey --prefix … --site … | save <site> | rowclick <siteKeyId> "<text>" [--confirm text] | screenshot <png> | reload
+```
+
+## Several Chrome profiles
+
+- Keystand can be loaded in more than one Chrome profile. Each copy sends its profile email (`X-Keystand-Profile`) when it polls, and the helper only hands it jobs for that profile.
+- `keystand profiles [--json]` (`keystand.profiles/1`) lists the profiles (connected or just seen before, with firstSeen/lastSeen) and the per-site table: site, profile, site account, state (signed-in / signed-out / unknown), when it was checked, source (scan / mint / manual). A first `/next` poll from an unknown profile records it in `sites.json`.
+- Two files in `~/.keystand/`. `profiles.json` (`{site: profile}`) is hand-written or set with `keystand profiles set|unset <site> [profile]`: **manual, authoritative, never written by a scan or a run**. `sites.json` (`keystand.sites/1`, `kgstores/siteprofiles.py`) is learned: `{profiles: {email: {firstSeen, lastSeen}}, sites: {site: [{profile, account, state, checkedAt, source}]}}`, one row per (site, profile); a bare `{site: [rows]}` or `{site: "profile"}` file is migrated on load. No cookie values, keys or page URLs.
+- Routing (`kgsites.route`, via `pick_profile`; never guesses): `--profile` (or `KEYSTAND_PROFILE`); with `--account <site login>` (on `get`/`up`/`rotate`) the one connected profile recorded signed-in as that login; else the manual `profiles.json` entry if that profile is connected; else the one connected profile recorded signed-in; several signed in -> 409 `kind: ambiguous` listing profile + site account and how to choose (`get` exits 2 `needs_human`; `res.profiles` has the candidates); none signed in with several connected -> 409 telling the human to sign in, then `profiles scan`; a single connected profile is used as before. Drive commands (`open`, `click`, `look`…) have no site, so pass `--profile` when more than one copy is connected. `revoke` prefers the profile the ledger says made the key.
+- `keystand profiles scan [site...]` (default: every recipe) sends a **`probe` job** (engine 5) to each connected profile, one profile and one site at a time. `probeSite` in `background.js` never creates or clicks anything: recipe `loginCookie` presence first (no tab); else one background tab on `keysPage` (or `startUrl`), closed afterwards, checked against `loginPatterns` and `looksLikeLogin`; the site account is read when the recipe has `account` info. 30 s per site. A start page that is not the keys page can only prove signed-out (else `unknown`). The pure decision is `classifyProbe` in `extension/probe.js` (tests: `tests/probe.test.js`); mail/calendar/banking hosts are refused (`sensitiveHost`). An extension older than engine 5 is skipped with a message.
+- Learning: every successful mint and revoke records `{site, profile, account, source: mint}`; a canary (`sites test`) records scan results; a run that ends at a login page (`needs-login`) records signed-out for that profile, so the next routing sees it. `sites test` no longer writes `profiles.json`.
+
+## Which account is logged in
+
+- `pageAccount` tries, in order: the recipe's `account: {url, field}` (the site's own whoami endpoint, called with the session); Clerk's in-page user; an email on the page or in avatar attributes; Firebase's IndexedDB user.
+- The site account can differ from the Chrome profile (e.g. OpenRouter opened in a work Chrome profile can be signed in with a personal account). The ledger stores the site account.
+

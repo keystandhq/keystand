@@ -1,0 +1,69 @@
+# Recipes, the engine and the signed feed
+
+The rules every recipe follows, how the helper and the extension pick one, the ENGINE number, the signed feed and how contributions arrive. `keystand recipe lint` is authoritative; `schema/recipe.schema.json` is a reference.
+
+## Recipe format (lint-enforced)
+
+- Required: `site` (= file name), `domains` (hostnames; every URL must be `https://` on one of them or a subdomain), `envVar` (`*_KEY|_TOKEN|_SECRET`, not reserved like `GITHUB_TOKEN`, unique in the library), `startUrl`, `steps`, `learnedBy` (`agent|human|maintainer`), `verified {level, at, notes}`.
+- `verified.level`: `docs-only` (never replayed; never ships), `canary` (replayed up to the mint), `minted` (a real key was made), `lifecycle` (made, reused, revoked).
+- Steps: `click {text, textRe?, selector, pick?, expect?, mints}`, `fill {selector, value}` (`{label}`, `{date}`, `{date+N}` or a short literal), `select {selector, option?, pick?}`, `goto {url}`, `gmailCode {from?, since?, want?, timeout?, hosts?}`, `readKey {prefix, selector, from?, urlPrefix?, reveal?}`.
+  - `gmailCode`: reads an emailed verification code (or link) from the profile's own Gmail search page, read-only (spam included, newer than the step start); a later `fill` uses `{code}`. A recipe with a `gmailCode` step declares `emailVerify {method: code|link|none, from, note}` (lint checks they agree). The Gmail API path (`keystand-py gmail`) is Python-only.
+  - `readKey.reveal: {text} | {selector}` (engine 7; readKey only): after the mint, clicked inside the dialog the mint opened and nowhere else ("Show API key", an eye icon; a Copy button only when the clipboard hook is installed, the key is then read from the copied text). `reveal.scope: "row"` looks only inside the one new row instead of a dialog (Webshare). Lint refuses destructive/risky words.
+  - readKey only takes a key that appeared after the mint (background keeps a "before" list from just before the mint click, so a reload can't lose it), with the recipe's prefix (required when the recipe has one; a prefixless `prefix: null` recipe takes a key only from the mint dialog or new row with exactly one candidate) and, for `get`, the pattern catalog's regex (`patterns/<site>.json`, secret types at docs confidence). A mint click that changes nothing (same URL, nodes, text, dialogs, request count) stops with `mint-no-effect`. Exactly one click has `mints: true`; one `readKey` follows it; only clicks run after it.
+  - `text` (and `revoke.rowButton|menuItem|confirmButton`, `select.option`) may be a list of up to 8 alternatives. `textRe`: ≤ 100 chars, anchored and case-insensitive by the engine; lint refuses lookarounds/named groups, backreferences, `{}` and quantified groups containing quantifiers. Matching: exact alternative → regex → substring; dialog buttons first.
+  - `pick: "first"|"last"|0-50` chooses among the best matches by position (lint warns without a `note` saying what it picks).
+  - `expect: "<selector>"`: re-click (bounded backoff) until it appears. A `mints` click is re-clicked only if the page fingerprint (URL, node count, text length, open dialogs) **and** the request counter are unchanged; otherwise `expect-missing` → finish by hand.
+  - `readKey.from: "response"` needs `urlPrefix` (https, with a path, on `domains`); falls back to the DOM read.
+- Optional: `perms` (list of permission strings the keys this recipe creates get, e.g. `["r2:read"]`; recorded on minted keys with `permsSource: "recipe"`; a hint, never verified; `get --perm` refuses to mint when they don't cover the request), `envAliases` (≤ 8 other names apps use for this key, e.g. `COHERE_API_KEY`; `keystand init` maps them; unique across the library like `envVar`), `keysPage`, `loginPatterns`, `loginCookie` (name; presence only), `reauthPatterns` (≤ 10 URL parts or page text), `expiry {days}`, `check {url, header, value, method?, body?}` (a free validity endpoint, on `domains`), `revoke {rowButton, rowButtonSelector?, rowText?, menuItem?, confirmButton?, nativeConfirm?}` (`rowButtonSelector`: a ≤ 100-char CSS selector run inside the matched row only, for icon-only delete controls; it must match exactly one element; then `rowButton` is optional. `rowText`: how a row shows our key when the page has no masked display, `{label}` plus one `{lastN}` (N 3-8), e.g. OpenRouter's `"{label}({last3})"`; the helper fills it), `account ({page} | {url, field})`, and free text `note`/`docs` (stripped from the feed). `revoke.confirmType` (engine 7): `"{label}"`, `"{siteLabel}"` or one word of letters (≤ 20), typed into the confirm dialog's one text field before `confirmButton` (needs one); the helper fills it and sends `confirmValue`.
+- Lint also rejects unknown fields/actions, recorder leftovers (`url`, `via`), delete/revoke-style wording outside `revoke` (every alternative and every `textRe`), and emails, keys, UUIDs or 8+ digit runs anywhere (UUIDs are fine in `docs` URLs). It warns on "no expiration" / "no limit" choices.
+- Key pattern (engine, recorder, scrubbers, lint): 24+ of `[A-Za-z0-9_-]` with a letter and a digit; a `.` may sit inside when 8+ key characters follow it (z.ai `{32hex}.{secret}`).
+- `POST /recipes/<site>` (popup Learn, drive `save`) tidies then lints and **rejects** failures; your own recipes in `~/.keystand/recipes` that fail lint are **refused** too (stderr says why once per file version).
+
+## Resolution order (helper and extension)
+
+1. **user**: `~/.keystand/recipes/<site>.json` (the extension: recipes learned in the popup). Always wins. If it fails and an official one exists, the CLI says so: `keystand recipe rm <site>`.
+2. **dev**: the repo's `recipes/`, only in dev mode. `KEYSTAND_DEV=1`/`0` forces it; **unset, dev mode is on when `keystand-py` runs from a git checkout**, so `./keystand-py serve` here keeps serving the repo's recipes as before.
+3. **official**: the newer of the verified feed cache (`~/.keystand/feed/`) and the verified bundled snapshot (`extension/recipes.json`). Recipes needing a newer engine are skipped for a compatible copy.
+
+Helper-started jobs (`get`, `canary`, `revoke`) carry the resolved recipe and `recipeMeta {source, version, hash, level, shadows}`, so the extension runs exactly what the helper chose. The extension's own resolution (user → helper → its feed/bundled) only serves popup runs. **Never fall back to another recipe mid-run** (it could mint twice).
+
+## ENGINE
+
+- An integer in both `keystand-py` and `extension/background.js`: both at **7**, and so is `ENGINE` in `src/core/resolve.ts` (keystand serves engine-7 recipes; its jobs mirror the Python payloads, `tests/deno/engine7_jobs_test.ts`). 7: `revoke.confirmType`, `readKey.reveal`, and revokes scoped to what the row button opened (`revokeStep`). 5: the `probe` job. 6: recipe format v2 replayed natively (`extension/replay.js`), snapshot refs, and the paired keystand helper on 8798 (see [deno-build.md](deno-build.md)). 2: domain guard, `revoke.menuItem`/`confirmButton`, `check.method`/`body`. 3: `readKey.from: "response"`, label lists/`textRe`, `pick`, `expect`, `select`, `{date+N}`. 4: `revoke.rowButtonSelector`, `revoke.rowText`, and revoke jobs that find the row by masked display or rowText (no site key ID). `loginCookie`, `reauthPatterns` and `expiry` are ignored by older engines without harm, so they aren't gated. Bump all three when the engine learns a new action or field that an older engine would get wrong, and add a row to `ENGINE_FEATURES` in `keystand-py` and `src/core/feed.ts`.
+- The bundler stamps each recipe's `minEngine`. The extension sends `X-Keystand-Engine` on `/next`; the helper refuses (409, "update the Keystand extension") jobs needing a newer engine, and `JobBox` filters by engine on top of the profile routing.
+
+## The feed
+
+- `https://indraneelk.github.io/keystand-recipes/v1/recipes.json` + `.sig` (override `KEYSTAND_FEED_URL`). Format: `{format: 1, version: YYYYMMDDHHMM, generatedAt, commit, minEngine, recipes: {site: {hash, minEngine, verified, recipe}}}`; the hash is sha256 of canonical JSON (Python side). The signature file lists `{keyId, alg: "Ed25519", sig}`; any one verifying under a pinned key passes.
+- Only `canary|minted|lifecycle` recipes ship, with `note`, `docs`, `verified.notes` stripped. `keystand recipe bundle` is deterministic per commit (version = HEAD commit time).
+- **Pinned keys:** `TRUSTED_KEYS` in `keystand-py` and `extension/feed.js`. They hold the placeholder `{"UNSET": ""}` until the maintainer generates the real key; with the placeholder the feed (and any snapshot) is **disabled** and only user/dev recipes run. Rotation: add the new key, release, CI signs with both, later drop the old. Compromise: release without that key.
+- Anti-rollback: the last good `version` is stored (`~/.keystand/feed/state.json`, `chrome.storage` `feedLastVersion`) and lower versions are refused. No expiry yet (known freeze-attack gap).
+- The helper pulls hourly (and after a failed job, at most every 5 minutes); the extension refreshes hourly via `chrome.alarms` and at startup. A failed official recipe in the popup offers "Retry with updated recipe" only if the feed changed and the run stopped before the mint.
+- CI (`publish.yml`, environment `publish`) lints, bundles, signs with `KEYSTAND_FEED_SIGNING_KEY`, verifies against the pinned keys in Python, pure Python and WebCrypto, refuses an older version, and pushes to `keystand-recipes` with `KEYSTAND_RECIPES_DEPLOY_KEY`. Without the secrets it skips.
+
+## Contributions (no backend)
+
+- **Share** (popup) / `keystand recipe submit`: scrubbed JSON (known fields only, masked emails/keys/ids) → user reviews → prefilled `recipe-submission.yml` issue (clipboard fallback above ~7 KB).
+- **Report broken** (popup after a failed official run) / the link a failed `keystand get` prints: `broken-recipe.yml` with site, hash, version, source, step, action, error kind, extension version, ENGINE, Chrome major. Never page URLs, buttons, emails or keys.
+- **Request a site**: `request-site.yml`. Issues go to `ISSUES_REPO` (`indraneelk/keystand`, in `keystand-py` and `extension/scrub.js`); it must be public for other users.
+- Nightly canary (`tools/canary.sh`, launchd 03:00) files/closes `[canary] <site>` issues with `gh` and notifies on needs-login.
+
+
+
+## Teaching a new site (drive mode)
+
+1. Run `keystand open <site> --fresh`, then `look` to find Settings → API keys. Use `click` by visible text.
+2. `rows <keysPage>` checks that masked key rows are detected and shows which internal IDs exist.
+3. **Stop before the final "create" click unless the human has approved creating a key on that account.**
+4. With approval: click create, `readkey --prefix … --site …`, close the "shown once" dialog, then `save <site>`.
+5. Add `keysPage`, `check` and `revoke` to the recipe by hand. Learn the revoke flow by probing with `rowclick … --confirm "§decline§"`, which declines any popup.
+6. Verify with `keystand get <site> --new` (a replay) and `keystand revoke <id> --yes`. Then hit the site's API with the dead key and expect a 401/403.
+7. To publish it: copy `~/.keystand/recipes/<site>.json` into `recipes/`, add `domains`, set `learnedBy: "maintainer"` and `verified.level` to what you actually saw (`canary`, `minted` or `lifecycle`), remove anything personal, and run `./keystand-py recipe lint`. Pushing to main publishes it (once the signing secrets exist).
+
+
+## Cookie banners
+
+- `doStep` declines consent banners ("Reject all", "Decline", "Only necessary"…, plus OneTrust/Cookiebot/CookieYes IDs) or closes them with their own close control, and never accepts. Consent dialogs are excluded from the "click inside the open dialog first" rule.
+- Promo/onboarding modals (no form fields, an explicit close control, promo wording, not holding the step's exact target) are closed with that control before acting; nothing else inside them is ever clicked.
+- Next: embed DuckDuckGo `@duckduckgo/autoconsent` (MPL-2.0, maintained, `autoAction: 'optOut'`) for wide coverage; keep the text fallback.
+
