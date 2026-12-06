@@ -19,7 +19,7 @@ from . import perms as _perms
 from .base import InvalidIdent, valid, validate
 
 GLOBAL_KEYS = {"version", "install_salt", "recovery", "default", "sites", "stores", "reuse_from",
-               "allow_argv_secrets", "where"}
+               "allow_argv_secrets", "where", "machine_label"}
 GLOBAL_STORE_KEYS = {"bin", "forward_env"}        # plus the store's own options
 PROJECT_KEYS = {"version", "stores", "sites", "store_options", "strict", "env_file"}
 
@@ -139,6 +139,11 @@ class Config:
                 if k == "paths" and any(os.path.abspath(os.path.expanduser(x)) in ("/", os.path.expanduser("~"))
                                         for x in v):
                     raise ConfigError("where.paths can't be / or your whole home folder")
+        m = d.get("machine_label")
+        if m is not None:   # docs/multi-machine.md: names this machine in vault facts and history (global only)
+            from .facts import MACHINE_RE, keylike
+            if not isinstance(m, str) or not MACHINE_RE.fullmatch(m) or keylike(m):
+                raise ConfigError("machine_label must be letters, digits, . _ - (max 63 chars), like laptop")
         r = d.get("recovery")
         if r is not None:
             if r not in registry.STORES or not registry.STORES[r].caps.read or registry.STORES[r].caps.detect_only:
@@ -182,6 +187,10 @@ class Config:
 
     def forward_env(self, name) -> list:
         return list(((self.data.get("stores") or {}).get(name) or {}).get("forward_env") or [])
+
+    def machine_label(self) -> str:
+        from .facts import machine_label
+        return machine_label(self.data)
 
     def reuse_from(self) -> list:
         return list(self.data.get("reuse_from") or [])

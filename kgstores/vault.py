@@ -20,6 +20,7 @@ import urllib.request
 from .base import (Caps, FIELD_ID, FIELD_PERMS, FIELD_SITE, MARKER, STORED_NAME, STORED_NAMES, Secret, Store, StoreError,
                    StoreStatus, field_value, is_marker, pointer, valid, validate)
 from .runner import redact
+from . import facts as _facts
 
 
 def check_addr(addr):
@@ -134,6 +135,7 @@ class VaultStore(Store):
         self._call("POST", f"{self.mount()}/data/{p}", body, secrets=(secret,))
         if ctx.meta and len(ctx.meta) <= 512:   # custom_metadata values: up to 512 bytes
             meta[FIELD_PERMS] = ctx.meta
+        meta.update(_facts.flat(ctx.facts, max_len=512, skip=_facts.OWN_FIELDS))
         self._call("POST", f"{self.mount()}/metadata/{p}", {"custom_metadata": meta})
         host = urllib.parse.urlsplit(self.addr()).netloc
         return pointer(self.name, f"{self.mount()}/{p}", {"addr": host, "mount": self.mount()})
@@ -194,6 +196,48 @@ class VaultStore(Store):
 
     def describe(self, ptr):
         return f"Vault: {(ptr.get('scope') or {}).get('addr')} {ptr.get('loc')}"
+
+    # ---- key facts: custom_metadata (values up to 512 bytes) ----
+    facts_on_create = True
+    marker_item = True
+
+    def write_facts(self, ptr, ctx, facts):
+        mount, rest = self._parse(ptr)
+        cm = (self._call("GET", f"{mount}/metadata/{rest}").get("data") or {}).get("custom_metadata") or {}
+        d = self._call("GET", f"{mount}/data/{rest}")
+        v = Secret(((d.get("data") or {}).get("data") or {}).get("value") or "")
+        if not is_marker(cm.get("managed_by")) or field_value(cm.get, "id") != ctx.key_id or not self.matches(v, ctx.sha256):
+            raise StoreError("vault: secret isn't Keystand's (metadata/value mismatch); facts not written", kind="refused")
+        keep = {k: x for k, x in cm.items() if not (_facts.is_fact_field(k) and k not in _facts.OWN_FIELDS)}
+        # custom_metadata on this endpoint replaces the whole map, so the marker and id are sent again
+        keep.update(_facts.flat(facts, max_len=512, skip=_facts.OWN_FIELDS))
+        self._call("POST", f"{mount}/metadata/{rest}", {"custom_metadata": keep}, secrets=(v,))
+
+    def read_facts(self, ptr):
+        mount, rest = self._parse(ptr)
+        cm = (self._call("GET", f"{mount}/metadata/{rest}").get("data") or {}).get("custom_metadata") or {}
+        if not is_marker(cm.get("managed_by")):
+            return None
+        return {k: x for k, x in cm.items() if _facts.is_fact_field(k) and isinstance(x, str)}
+
+    def find_all(self):
+        prefixes = [self.opt("prefix")] if self.opt("prefix") else list(STORED_NAMES)
+        host = urllib.parse.urlsplit(self.addr()).netloc
+        out = []
+        for prefix in prefixes:
+            try:
+                sites = (self._call("GET", f"{self.mount()}/metadata/{prefix}/?list=true").get("data") or {}).get("keys") or []
+            except StoreError as e:
+                if e.kind == "not_found":
+                    continue
+                raise
+            for site in [x.rstrip("/") for x in sites if isinstance(x, str)]:   # folders end in "/"
+                if not valid("site", site):
+                    continue
+                d = self._call("GET", f"{self.mount()}/metadata/{prefix}/{site}/?list=true")
+                out += [pointer(self.name, f"{self.mount()}/{self._path(site, k, prefix)}", {"addr": host, "mount": self.mount()},
+                                key_id=k, site=site) for k in (d.get("data") or {}).get("keys") or [] if valid("key_id", k)]
+        return out
 
 
     # ---- store ----

@@ -2,7 +2,7 @@
 
 Verified against https://bitwarden.com/help/cli/ (2026-12-04): `bw status` JSON, `bw create item` and
 `bw create folder` reading base64 JSON from stdin, `bw list items --search --folderid`, `bw get item`,
-`bw delete item [--permanent]`, `--nointeraction`. Keystand never runs `bw unlock` or sees a password.
+`bw delete item [--permanent]`, `bw edit item <id>` (base64 JSON on stdin: key facts), `--nointeraction`. Keystand never runs `bw unlock` or sees a password.
 Items: folder "Keystand", name keystand/<site>/<id>, login.password = key, custom fields managed_by=keystand,
 keystand_id, keystand_site. Items made before the 2026-12-06 rename (folder "KeyGal", keygal/... names, keygal_*
 fields) are still found (with no folder configured, the old default folders are searched too), read and deleted.
@@ -10,6 +10,7 @@ fields) are still found (with no folder configured, the old default folders are 
 import base64
 import json
 
+from . import facts as _facts
 from .base import (Caps, DEFAULT_FOLDER, FIELD_ID, FIELD_PERMS, FIELD_SITE, MARKER, OLD_DEFAULT_FOLDERS, STORED_NAMES, Secret,
                    Store, StoreError, StoreStatus, field_value, is_marker, item_name, parse_item_name, pointer, validate)
 
@@ -88,7 +89,8 @@ class BwStore(Store):
                 "fields": [{"name": "managed_by", "value": MARKER, "type": 0},
                            {"name": FIELD_ID, "value": ctx.key_id, "type": 0},
                            {"name": FIELD_SITE, "value": ctx.site, "type": 0}]
-                + ([{"name": FIELD_PERMS, "value": ctx.meta, "type": 0}] if ctx.meta else [])}
+                + ([{"name": FIELD_PERMS, "value": ctx.meta, "type": 0}] if ctx.meta else [])
+                + [{"name": k, "value": v, "type": 0} for k, v in _facts.flat(ctx.facts, skip=_facts.OWN_FIELDS).items()]}
         out = self.cli(["create", "item", "--nointeraction"], stdin=Secret(_enc(item)), secrets=(secret,)).json() or {}
         if not out.get("id"):
             raise StoreError("bw: created the item but got no id back")
@@ -144,6 +146,46 @@ class BwStore(Store):
     def describe(self, ptr):
         sc = ptr.get("scope") or {}
         return f"Bitwarden: {sc.get('folder', '?')} / {sc.get('name', ptr.get('loc'))}"
+
+    # ---- key facts: custom fields next to the marker ----
+    facts_on_create = True
+    marker_item = True
+
+    def write_facts(self, ptr, ctx, facts):
+        self.check_pointer(ptr)
+        it = self._get(ptr["loc"])
+        pw = Secret(((it.get("login") or {}).get("password")) or "")
+        if not self._ours(it, ctx.key_id) or not self.matches(pw, ctx.sha256):
+            raise StoreError("bw: item isn't Keystand's (marker/id/value mismatch); facts not written", kind="refused")
+        keep = [f for f in it.get("fields") or [] if not (_facts.is_fact_field(f.get("name"))
+                                                         and f.get("name") not in _facts.OWN_FIELDS)]
+        it["fields"] = keep + [{"name": k, "value": v, "type": 0}
+                               for k, v in _facts.flat(facts, skip=_facts.OWN_FIELDS).items()]
+        self.cli(["edit", "item", ptr["loc"], "--nointeraction"], stdin=Secret(_enc(it)), secrets=(pw,))
+
+    def read_facts(self, ptr):
+        self.check_pointer(ptr)
+        it = self._get(ptr["loc"])
+        if not is_marker(self._f(it, "managed_by")):
+            return None
+        return {f.get("name"): f.get("value") for f in it.get("fields") or []
+                if _facts.is_fact_field(f.get("name")) and isinstance(f.get("value"), str)}
+
+    def find_all(self):
+        folders = [self.opt("folder")] if self.opt("folder") else [DEFAULT_FOLDER, *OLD_DEFAULT_FOLDERS]
+        out, seen = [], set()
+        for folder in folders:
+            fid = self._folder_id(create=False, name=folder)
+            if not fid:
+                continue
+            for prefix in STORED_NAMES:
+                for it in self._items(fid, f"{prefix}/"):
+                    parsed = parse_item_name(it.get("name"))
+                    if parsed and self._ours(it, parsed[1]) and it.get("id") not in seen:
+                        seen.add(it.get("id"))
+                        out.append(pointer(self.name, validate("opaque", it["id"]), {"folder": folder, "name": it["name"]},
+                                           key_id=parsed[1], site=parsed[0]))
+        return out
 
 
     # ---- store ----

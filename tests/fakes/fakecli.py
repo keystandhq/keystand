@@ -185,9 +185,19 @@ def op():
         t = json.loads(STDIN)
         iid = uuid.uuid4().hex[:26]
         items[iid] = {"title": flag("--title") or t.get("title"), "tags": (flag("--tags") or "").split(","),
-                      "vault": vault, "fields": t["fields"], "category": flag("--category")}
+                      "vault": vault, "fields": t["fields"], "category": flag("--category"),
+                      "sections": t.get("sections") or []}
         save("op", d)
         out(0, {"id": iid, "title": items[iid]["title"], "vault": {"name": vault}})
+    if ARGS[:2] == ["item", "edit"]:   # the edited item JSON piped on stdin (op 2.x)
+        iid = ARGS[2]
+        if iid not in items or items[iid]["vault"] != vault:
+            out(1, "", f'[ERROR] 2026/12/04 "{iid}" isn\'t an item in the "{vault}" vault.\n')
+        t = json.loads(STDIN)
+        assert all(not str(f.get("value", "")).startswith("[use 'op item get") for f in t["fields"]), "concealed value"
+        items[iid]["fields"], items[iid]["sections"] = t["fields"], t.get("sections") or []
+        save("op", d)
+        out(0, {"id": iid, "title": items[iid]["title"]})
     if ARGS[:2] in (["item", "get"], ["item", "delete"]):
         iid = ARGS[2]
         if iid not in items or items[iid]["vault"] != vault:
@@ -197,7 +207,8 @@ def op():
             save("op", d)
             out(0)
         it = items[iid]
-        out(0, {"id": iid, "title": it["title"], "tags": it["tags"], "fields": it["fields"]})
+        out(0, {"id": iid, "title": it["title"], "tags": it["tags"], "fields": it["fields"],
+                **({"sections": it["sections"]} if it.get("sections") else {})})
     out(1, "", "fake op: unsupported\n")
 
 
@@ -223,6 +234,14 @@ def bw():
         it = json.loads(base64.b64decode(STDIN))
         it["id"] = str(uuid.uuid4())
         items[it["id"]] = it
+        save("bw", d)
+        out(0, it)
+    if ARGS[:2] == ["edit", "item"]:
+        if ARGS[2] not in items:
+            out(1, "", "Not found.\n")
+        it = json.loads(base64.b64decode(STDIN))
+        it["id"] = ARGS[2]
+        items[ARGS[2]] = it
         save("bw", d)
         out(0, it)
     if ARGS[:2] in (["get", "item"], ["delete", "item"]):
@@ -306,6 +325,21 @@ def aws():
                                if k.startswith(prefix) and not v.get("DeletedDate")]})
     if sid not in s:
         out(*nf)
+    if op_ == "tag-resource":
+        new = {t["Key"]: t["Value"] for t in json.loads(flag("--tags"))}
+        s[sid]["Tags"] = [t for t in s[sid]["Tags"] if t["Key"] not in new] + [{"Key": k, "Value": v} for k, v in new.items()]
+        save("aws", d)
+        out(0)
+    if op_ == "untag-resource":
+        i = ARGS.index("--tag-keys")
+        gone = []
+        for t in ARGS[i + 1:]:
+            if t.startswith("--"):
+                break
+            gone.append(t)
+        s[sid]["Tags"] = [t for t in s[sid]["Tags"] if t["Key"] not in gone]
+        save("aws", d)
+        out(0)
     if op_ == "put-secret-value":
         s[sid]["SecretString"] = open(flag("--secret-string")[len("file://"):]).read()
         save("aws", d)
@@ -356,6 +390,15 @@ def gcloud():
     sid = ARGS[2] if len(ARGS) > 2 else ""
     if sid not in s:
         out(*nf)
+    if ARGS[:2] == ["secrets", "update"]:
+        lab = s[sid]["labels"]
+        up, rm = flag("--update-labels"), flag("--remove-labels")
+        if up:
+            lab.update(dict(x.split("=", 1) for x in up.split(",")))
+        for k in (rm.split(",") if rm else []):
+            lab.pop(k, None)
+        save("gcloud", d)
+        out(0, "", f"Updated secret [{sid}].\n")
     if ARGS[:2] == ["secrets", "describe"]:
         out(0, {"name": f"projects/{flag('--project')}/secrets/{sid}", "labels": s[sid]["labels"]})
     if ARGS[:2] == ["secrets", "delete"]:

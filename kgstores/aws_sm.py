@@ -9,7 +9,14 @@ Secrets from before the 2026-12-06 rename (keygal/... names, keygal_* tags) are 
 Revoke schedules deletion with a recovery window (stores.aws-sm.recovery_window_days,
 default 7; 0 = delete without recovery). `stores.aws-sm.endpoint` (global config only; https, or
 http for localhost) is passed as `--endpoint-url`, e.g. for LocalStack or a VPC endpoint.
+Key facts (docs/multi-machine.md) are tags too, written with `tag-resource --tags <JSON>` / `untag-resource
+--tag-keys`: values up to 256 characters of letters, digits, spaces and _ . : / = + - @ (anything else, and the
+history, is left out; `keystand_delivered` is space-separated).
 """
+import json
+import re
+
+from . import facts as _facts
 from .base import (Caps, FIELD_ID, FIELD_PERMS, FIELD_SITE, MARKER, STORED_NAMES, Secret, Store, StoreError, StoreStatus,
                    field_value, is_marker, item_name, parse_item_name, pointer, validate)
 from .runner import secret_file
@@ -146,6 +153,57 @@ class AwsSmStore(Store):
 
     def describe(self, ptr):
         return f"AWS Secrets Manager: {ptr.get('loc')}"
+
+    # ---- key facts: tags ----
+    marker_item = True
+    marker_keep = True    # a deleted secret's name stays reserved for the recovery window
+    TAG_VALUE = re.compile(r"^[\w .:/=+\-@]{1,256}$")
+
+    @classmethod
+    def fact_tags(cls, facts) -> dict:
+        flat = _facts.flat(facts, max_len=256, history=False, skip=_facts.OWN_FIELDS)
+        if "keystand_delivered" in flat:
+            flat["keystand_delivered"] = flat["keystand_delivered"].replace(", ", " ")
+        return {k: v for k, v in flat.items() if cls.TAG_VALUE.fullmatch(v)}
+
+    def write_facts(self, ptr, ctx, facts):
+        name = self._name(ptr)
+        cur = self._describe(name)
+        t = self._tags(cur)
+        if not cur or cur.get("DeletedDate") or not is_marker(t.get("managed_by")) or field_value(t.get, "id") != ctx.key_id:
+            raise StoreError("aws-sm: secret isn't Keystand's (tag mismatch); facts not written", kind="refused")
+        v = self.read(ptr)
+        if not self.matches(v, ctx.sha256):
+            raise StoreError("aws-sm: secret holds another value; facts not written", kind="refused")
+        new = self.fact_tags(facts)
+        gone = [k for k in t if _facts.is_fact_field(k) and k not in _facts.OWN_FIELDS and k not in new]
+        if new:
+            self.cli(["secretsmanager", "tag-resource", "--secret-id", name, "--tags",
+                      json.dumps([{"Key": k, "Value": x} for k, x in new.items()])] + self.common(), secrets=(v,))
+        if gone:
+            self.cli(["secretsmanager", "untag-resource", "--secret-id", name, "--tag-keys"] + gone + self.common(),
+                     secrets=(v,))
+
+    def read_facts(self, ptr):
+        t = self._tags(self._describe(self._name(ptr)))
+        if not is_marker(t.get("managed_by")):
+            return None
+        out = {k: v for k, v in t.items() if _facts.is_fact_field(k) and isinstance(v, str) and k != FIELD_PERMS}
+        if "keystand_delivered" in out:
+            out["keystand_delivered"] = ", ".join(out["keystand_delivered"].split())
+        return out
+
+    def find_all(self):
+        out = []
+        for prefix in STORED_NAMES:
+            d = self.cli(["secretsmanager", "list-secrets", "--filters", f"Key=name,Values={prefix}/",
+                          f"Key=tag-key,Values={prefix}_id"] + self.common()).json() or {}
+            for s in d.get("SecretList") or []:
+                parsed = parse_item_name(s.get("Name"))
+                if parsed and is_marker(self._tags(s).get("managed_by")):
+                    out.append(pointer(self.name, s["Name"], {"region": self.opt("region")} if self.opt("region") else {},
+                                       key_id=parsed[1], site=parsed[0]))
+        return out
 
 
     # ---- store ----

@@ -6,6 +6,7 @@ https://www.1password.dev/cli/item-template-json (2026-12-04):
   op item list --vault V --tags keystand --format json
   op item get <id> --vault V --format json --reveal
   op item delete <id> --vault V [--archive]
+  op item edit <id> --vault V --format json   (the edited item JSON piped on stdin: key facts, docs/multi-machine.md)
   op whoami
   op vault list --format json   (with no vault configured: which default vault exists; `op` can't create one)
 Items (names from base.STORED_NAME etc.): title keystand/<site>/<id>, tag "keystand", fields credential (CONCEALED),
@@ -18,6 +19,7 @@ not ready ("create a vault named Keystand, or set stores.op.vault").
 """
 import json
 
+from . import facts as _facts
 from .base import (Caps, DEFAULT_FOLDER, FIELD_ID, FIELD_PERMS, FIELD_SITE, MARKER, MARKERS, OLD_DEFAULT_FOLDERS, Secret, Store,
                    StoreError, StoreStatus, field_value, is_marker, item_name, parse_item_name, pointer, validate)
 
@@ -111,8 +113,17 @@ class OpStore(Store):
                 {"id": "credential", "label": "credential", "type": "CONCEALED", "value": secret.reveal_str()},
                 {"id": FIELD_ID, "label": FIELD_ID, "type": "STRING", "value": ctx.key_id},
                 {"id": FIELD_SITE, "label": FIELD_SITE, "type": "STRING", "value": ctx.site},
-            ] + ([{"id": FIELD_PERMS, "label": FIELD_PERMS, "type": "STRING", "value": ctx.meta}] if ctx.meta else []),
+            ] + ([{"id": FIELD_PERMS, "label": FIELD_PERMS, "type": "STRING", "value": ctx.meta}] if ctx.meta else [])
+            + self._fact_fields(_facts.flat(ctx.facts, skip=_facts.OWN_FIELDS)),
+            **({"sections": [self.SECTION]} if ctx.facts else {}),
         }).encode()
+
+    SECTION = {"id": "keystand", "label": "Keystand"}
+
+    @classmethod
+    def _fact_fields(cls, flat):
+        return [{"id": k, "label": k, "type": "STRING", "value": v, "section": {"id": cls.SECTION["id"]}}
+                for k, v in flat.items()]
 
     def store(self, ctx, secret):
         title = item_name(ctx.site, ctx.key_id)
@@ -188,6 +199,58 @@ class OpStore(Store):
     def describe(self, ptr):
         sc = ptr.get("scope") or {}
         return f"1Password: {sc.get('vault', '?')} / {sc.get('title', ptr.get('loc'))}"
+
+    # ---- key facts: fields in a "Keystand" section (keystand_id/site/perms stay where create put them) ----
+    facts_on_create = True
+    marker_item = True
+
+    def _ours(self, item, ctx):
+        cred = self._field(item, "credential") or ""
+        return any(is_marker(t) for t in item.get("tags") or []) \
+            and field_value(lambda n: self._field(item, n), "id") == ctx.key_id and self.matches(Secret(cred), ctx.sha256)
+
+    def write_facts(self, ptr, ctx, facts):
+        self.check_pointer(ptr)
+        vault = self._ptr_vault(ptr)
+        item = self._get(ptr["loc"], vault)
+        if not self._ours(item, ctx):
+            raise StoreError("op: item isn't Keystand's (tag/id/value mismatch); facts not written", kind="refused")
+        cred = Secret(self._field(item, "credential") or "")
+        new = _facts.flat(facts, skip=_facts.OWN_FIELDS)
+        fields = [f for f in item.get("fields") or [] if not (_facts.is_fact_field(f.get("label"))
+                                                              and f.get("label") not in _facts.OWN_FIELDS)]
+        item["fields"] = fields + self._fact_fields(new)
+        secs = [x for x in item.get("sections") or [] if isinstance(x, dict) and x.get("id") != self.SECTION["id"]]
+        item["sections"] = secs + ([self.SECTION] if new else [])
+        self.cli(["item", "edit", ptr["loc"], "--format", "json"] + self.common(vault),
+                 stdin=Secret(json.dumps(item)), secrets=(cred,))
+
+    def read_facts(self, ptr):
+        self.check_pointer(ptr)
+        item = self._get(ptr["loc"], self._ptr_vault(ptr))
+        if not any(is_marker(t) for t in item.get("tags") or []):
+            return None
+        return {f.get("label"): f.get("value") for f in item.get("fields") or []
+                if _facts.is_fact_field(f.get("label")) and isinstance(f.get("value"), str)}
+
+    def find_all(self):
+        out, seen, failed, vaults = [], set(), [], self._vaults()
+        for vault in vaults:
+            for tag in MARKERS:
+                try:
+                    items = self._items(tag, vault)
+                except StoreError as e:
+                    failed.append(e)
+                    break
+                for i in items:
+                    parsed = parse_item_name(i.get("title"))
+                    if parsed and any(is_marker(t) for t in i.get("tags") or []) and i.get("id") not in seen:
+                        seen.add(i.get("id"))
+                        out.append(pointer(self.name, validate("opaque", i["id"]), {"vault": vault, "title": i["title"]},
+                                           key_id=parsed[1], site=parsed[0]))
+        if failed and (self.opt("vault") or len(failed) == len(vaults)):
+            raise failed[-1]
+        return out
 
 
     # ---- store ----

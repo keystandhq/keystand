@@ -12,8 +12,13 @@ Secret id keystand-<site>-<id>; labels managed_by=keystand, keystand_id, keystan
 [a-z0-9_-] up to 63 chars; left off when it needs more than 8 labels, and adoption then records
 perms as unknown). Secrets from before the 2026-12-06 rename (keygal-..., keygal_* labels) are still found,
 read and deleted.
+Key facts (docs/multi-machine.md): labels too, ids, dates and states only (no history, account, label or machine
+names), lowercase [a-z0-9_-] up to 63 characters; times as 20261206t100200z. Written with
+`gcloud secrets update ID --update-labels=... --remove-labels=...`.
 """
 import re
+
+from . import facts as _facts
 
 from .base import (Caps, FIELD_ID, FIELD_PERMS, FIELD_SITE, MARKER, STORED_NAME, STORED_NAMES, Secret, Store, StoreError,
                    StoreStatus, field_names, field_value, is_marker, pointer, validate)
@@ -140,6 +145,79 @@ class GcpSmStore(Store):
 
     def describe(self, ptr):
         return f"Google Secret Manager: {(ptr.get('scope') or {}).get('project')}/{ptr.get('loc')}"
+
+    # ---- key facts: labels (ids, dates, states) ----
+    marker_item = True
+    LABEL_FACTS = ("keystand_site_key_id", "keystand_created", "keystand_expires", "keystand_state", "keystand_source",
+                   "keystand_minting", "keystand_updated")
+    LABEL_VALUE = re.compile(r"^[a-z0-9_-]{1,63}$")
+
+    @staticmethod
+    def _time_label(v):
+        t = _facts.parse_time(v)
+        return t.astimezone(_facts.datetime.timezone.utc).strftime("%Y%m%dt%H%M%Sz") if t else None
+
+    @staticmethod
+    def _time_back(v):
+        m = re.fullmatch(r"(\d{4})(\d{2})(\d{2})t(\d{2})(\d{2})(\d{2})z", v or "")
+        return f"{m[1]}-{m[2]}-{m[3]}T{m[4]}:{m[5]}:{m[6]}Z" if m else None
+
+    @classmethod
+    def fact_labels(cls, facts) -> dict:
+        out = {}
+        for k, v in _facts.flat(facts, max_len=100, history=False, only=cls.LABEL_FACTS).items():
+            if k == "keystand_updated":
+                v = cls._time_label(v)
+            elif k == "keystand_minting":
+                m, _, t = v.partition(" ")
+                t = cls._time_label(t)
+                v = f"{m.lower()}_{t}" if t and re.fullmatch(r"[a-z0-9-]{1,40}", m.lower()) else None
+            if v and cls.LABEL_VALUE.fullmatch(v):
+                out[k] = v
+        return out
+
+    def write_facts(self, ptr, ctx, facts):
+        sid = self._sid(ptr)
+        cur = self._describe(sid)
+        lab = (cur or {}).get("labels") or {}
+        if not cur or not is_marker(lab.get("managed_by")) or field_value(lab.get, "id") != ctx.key_id:
+            raise StoreError("gcp-sm: secret isn't Keystand's (label mismatch); facts not written", kind="refused")
+        v = self.read(ptr)
+        if not self.matches(v, ctx.sha256):
+            raise StoreError("gcp-sm: secret holds another value; facts not written", kind="refused")
+        new = self.fact_labels(facts)
+        gone = [k for k in lab if k in self.LABEL_FACTS and k not in new]
+        args = ["secrets", "update", sid]
+        if new:
+            args.append("--update-labels=" + ",".join(f"{k}={x}" for k, x in new.items()))
+        if gone:
+            args.append("--remove-labels=" + ",".join(gone))
+        if new or gone:
+            self.cli(args + self.common(), secrets=(v,))
+
+    def read_facts(self, ptr):
+        lab = (self._describe(self._sid(ptr)) or {}).get("labels") or {}
+        if not is_marker(lab.get("managed_by")):
+            return None
+        out = {k: lab[k] for k in (FIELD_ID, FIELD_SITE) + self.LABEL_FACTS if isinstance(lab.get(k), str)}
+        if "keystand_updated" in out:
+            out["keystand_updated"] = self._time_back(out["keystand_updated"])
+        if "keystand_minting" in out:
+            m, _, t = out["keystand_minting"].rpartition("_")
+            out["keystand_minting"] = f"{m} {self._time_back(t)}" if m and self._time_back(t) else None
+        return {k: v for k, v in out.items() if v}
+
+    def find_all(self):
+        out, seen = [], set()
+        for marker in STORED_NAMES:
+            d = self.cli(["secrets", "list", f"--filter=labels.managed_by={marker}", "--format=json"] + self.common()).json() or []
+            for s in d if isinstance(d, list) else []:
+                sid = (s.get("name") or "").rsplit("/", 1)[-1]
+                m = ID_RE.match(sid)
+                if m and sid not in seen:
+                    seen.add(sid)
+                    out.append(pointer(self.name, sid, {"project": self.opt("project")}, key_id=m.group(2), site=m.group(1)))
+        return out
 
 
     # ---- store ----
