@@ -188,7 +188,7 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
 
 ### Human in the loop
 - **Ask the human before:** creating a real key (it uses the account's key cap); approving an OAuth connection;
-  accepting terms; signing in or up; revoking anything that isn't a Keystand-made test key.
+  accepting terms; revoking anything that isn't a Keystand-made test key.
 - Paid-plan gates are the human's job. The extension detects login and re-auth pages and
   waits (badge, window focused).
 - **Finish by hand:** a run that fails at or after the mint step may have made a key, so it is never retried. The
