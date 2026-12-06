@@ -336,8 +336,9 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
     }
     if (!rec) {
       lines.push([
-        "fail",
-        "no recovery store on this platform: Keystand won't mint",
+        "warn",
+        "no Keychain on this platform: no copy by default and no safety net; Keystand mints only " +
+        "when a chosen store can read the key back",
         'set "recovery" in ~/.keystand/config.json',
       ]);
     }

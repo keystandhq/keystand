@@ -2,10 +2,12 @@
 // callable the helper supplies, so tests drive every branch with fakes.
 //
 // get:    ledger pointers (read, verify sha, recipe check) -> read-capable stores' find (Keystand-tagged items for
-//         the site; verify, check, adopt) -> mint. Before minting: every target store and the recovery store must
-//         be ready, else stop with a human action. A `pending` ledger row is written before the mint. After it:
-//         recovery store first, then the ledger, then every other store independently; failures land in
-//         entry.pending (exit 3) and `keystand sync` retries them. The mint is never retried automatically.
+//         the site; verify, check, adopt) -> mint. Before minting: every target store must be ready (and, when none
+//         of them can read a key back, the Keychain safety net), else stop with a human action. A `pending` ledger
+//         row is written before the mint. After it: the ledger, then every chosen store independently (the Keychain
+//         first, unless "keychain": false); failures land in entry.pending (exit 3) and `keystand sync` retries them.
+//         Safety net: when no chosen store that can read the key back got it, it goes to the Keychain temporarily
+//         (pointer `temp`), deleted by sync once the key is where the user wanted it. The mint is never retried.
 // revoke: (site revoke happens first, in the helper) -> delete every pointer, recovery store last, only items that
 //         carry the Keystand marker and this ledger id; failures -> pending for sync.
 // facts:  (docs/multi-machine.md, src/core/facts.ts) every store that can carry key facts gets them on mint, adopt,
@@ -16,7 +18,6 @@
 // Phase 4 additions (docs/key-lifecycle-ux.md §1): every entry this flow creates carries `origin`, `owner`,
 // `ownerEvidence`, `management` and `valueKnown`. The Python build ignores fields it doesn't know.
 // deno-lint-ignore-file no-explicit-any
-import { env } from "../core/compat.ts";
 import * as fs from "../core/fs.ts";
 import { dirname, join, resolve as resolvePath } from "../core/path.ts";
 import * as config from "../core/config.ts";
@@ -128,10 +129,6 @@ type Marker = [string, Record<string, any>, Pointer, KeyCtx];
 function errKind(x: unknown): string {
   return x instanceof StoreError ? x.kind : "invalid";
 }
-/** The recovery store's error kind: Python's getattr(x, "kind", "error") (an InvalidIdent has no kind). */
-function recKind(x: unknown): string {
-  return x instanceof StoreError ? x.kind : "error";
-}
 function errFix(x: unknown): string | null {
   return x instanceof StoreError ? x.fix : null;
 }
@@ -168,7 +165,7 @@ export class Flow {
   readonly machine: string;
   /** `get --account`: reuse and adopt only keys of that account (set per get call). */
   wantAccount: string | null = null;
-  /** The project the caller runs in (its .env pointers are readable only from there; decision 7 keeps no other copy). */
+  /** The project the caller runs in (its .env pointers are readable only from there). */
   here: Project | null = null;
 
   constructor(home: string, o: FlowInit) {
@@ -449,6 +446,11 @@ export class Flow {
         Object.entries(opts).every(([k, v]) => k.startsWith("_") || ((p.scope ?? {})[k] ?? v) === v)
       );
       if (!cls.caps.scoped_to_project && held) {
+        if (held.temp) { // the safety-net copy is now a place the user chose: keep it
+          e = await this.ledger.update(e.id, (x_) => {
+            for (const q of x_.pointers ?? []) if (q.store === held.store && q.loc === held.loc) delete q.temp;
+          });
+        }
         delivered.push({ store: name, to: this.describe(held), already: true });
         continue;
       }
@@ -532,26 +534,6 @@ export class Flow {
     return config.plan(this.cfg, site, { to, project: projectCfg });
   }
 
-  /** Lifecycle decision 7 (docs/key-lifecycle-ux.md §8): no backup copy by default. When Keystand added the recovery
-   * store itself (the user didn't list it), a new key's first landing place is the user's primary readable store
-   * (a vault if one is a target, else the project's .env) and the Keychain gets no copy; the Keychain is the last
-   * resort only when every target is write-only, and the result says so. KEYSTAND_BACKUP=keychain (or listing the
-   * recovery store in --to/.keystand.json/config) keeps the Python behaviour (always a recovery copy). */
-  backupRule(pl: config.Plan): [config.Plan, string | null] {
-    if (!pl.autoRecovery || !pl.recovery || (env("BACKUP") ?? "") === "keychain") return [pl, null];
-    const rest = pl.targets.filter(([n]) => n !== pl.recovery);
-    const readable = rest.filter(([n]) => this.registry[n]?.caps.read && !this.registry[n]?.caps.detect_only);
-    if (!readable.length) {
-      const wo = rest.map(([n]) => n).join(", ") || "no other store";
-      return [pl, `a copy went to ${pl.recovery}: ${wo} can't be read back (the last-resort backup, decision 7)`];
-    }
-    const primary = readable.find(([n]) => n !== "env") ?? readable[0];
-    return [
-      { ...pl, targets: [primary, ...rest.filter((t) => t !== primary)], recovery: primary[0] },
-      null,
-    ];
-  }
-
   static planNames(pl: config.Plan): string[] {
     return pl.targets.map(([n]) => n);
   }
@@ -617,8 +599,6 @@ export class Flow {
     if (Flow.planNames(pl).includes("env") && !o.envFile) {
       return result("error", { site, error: "env store needs a .env path (--env)", variable: varName });
     }
-    const [pl2, backupNote] = this.backupRule(pl);
-    pl = pl2;
     if (proj.root && !this.here) this.here = proj;
     if (pl.strict) {
       const h = await this.preflight(pl);
@@ -780,7 +760,7 @@ export class Flow {
     } finally {
       await this.clearMarkers(markers);
     }
-    res.notes = [...why, ...res.notes, ...(backupNote ? [backupNote] : [])];
+    res.notes = [...why, ...res.notes];
     return res;
   }
 
@@ -823,19 +803,41 @@ export class Flow {
     });
   }
 
+  readable(name: unknown): boolean {
+    const cls = typeof name === "string" ? this.registry[name] : undefined;
+    return !!cls && cls.caps.read && !cls.caps.detect_only;
+  }
+
+  /** The safety-net store (the Keychain / secret-tool, or the configured recovery store), or null. */
+  net(pl: config.Plan): string | null {
+    return pl.recovery && pl.recovery in this.registry ? pl.recovery : null;
+  }
+
   async preflight(pl: config.Plan): Promise<Human | null> {
-    if (!pl.recovery || !(pl.recovery in this.registry)) {
+    let bad = await this.notReady(pl.targets);
+    if (bad.length) {
+      const rec = bad.filter((b) => b[0] === pl.recovery);
+      const lead = rec.length ? "Keychain unavailable, so Keystand won't mint. " : "";
+      return human(lead + bad.map(([n, d, f]) => `${n}: ${f || d}`).join("; "));
+    }
+    if (Flow.planNames(pl).some((n) => this.readable(n))) return null;
+    // nothing chosen can read the key back: the Keychain must be there to hold it if a delivery fails
+    if (!this.net(pl)) {
       return human(
-        "No recovery store on this machine, so Keystand won't mint (a new key must land somewhere " +
-          "it can be read back). Install and unlock one: macOS Keychain, or on Linux " +
-          '`apt install libsecret-tools` in a desktop session; or set "recovery" in ~/.keystand/config.json.',
+        "No Keychain on this machine and none of the chosen stores can read a key back, so Keystand " +
+          "won't mint (a key the site shows only once could be lost). Choose a store that can (a vault " +
+          "or .env), or install and unlock one: macOS Keychain, or on Linux `apt install libsecret-tools` " +
+          'in a desktop session; or set "recovery" in ~/.keystand/config.json.',
       );
     }
-    const bad = await this.notReady(pl.targets);
-    if (!bad.length) return null;
-    const rec = bad.filter((b) => b[0] === pl.recovery);
-    const lead = rec.length ? "Recovery store unavailable, so Keystand won't mint. " : "";
-    return human(lead + bad.map(([n, d, f]) => `${n}: ${f || d}`).join("; "));
+    bad = await this.notReady([[pl.recovery!, this.cfg.storeOpts(pl.recovery!)]]);
+    if (bad.length) {
+      return human(
+        "Keychain unavailable (none of the chosen stores can read a key back, so it is the safety " +
+          "net), so Keystand won't mint. " + bad.map(([n, d, f]) => `${n}: ${f || d}`).join("; "),
+      );
+    }
+    return null;
   }
 
   /** [[name, detail, fix]] for every target store whose status isn't ready. */
@@ -1144,17 +1146,6 @@ export class Flow {
     if (fp) e.fingerprint = fp;
     if (o.perms) setOn(e, o.perms.perms ?? [], o.perms.scope ?? {}, o.perms.source || "user", e.createdAt);
     Object.assign(e, lifecycleFields(o.origin ?? (o.source === "import" ? "imported" : "created")));
-    let recPtr: Pointer | null = null, recErr: unknown = null;
-    if (pl.recovery) {
-      try {
-        recPtr = Flow.clean(
-          await this.openStore(pl.recovery, Flow.planOpts(pl, pl.recovery)).store(this.ctx(e, proj, varName), secret),
-        );
-      } catch (x) {
-        if (!(x instanceof StoreError || x instanceof InvalidIdent)) throw x;
-        recErr = x;
-      }
-    }
     e = await this.ledger.edit((entries) => {
       const old = entries.find((x) => x?.sha256 === sha);
       const keep = entries.filter((x) => x?.id !== o.rowId);
@@ -1187,32 +1178,16 @@ export class Flow {
           ),
         );
       }
-      if (recPtr) {
-        cur.pointers = [
-          ...cur.pointers.filter((q: Pointer) => !(q.store === recPtr!.store && q.loc === recPtr!.loc)),
-          recPtr,
-        ];
-      } else if (pl.recovery) {
-        cur.pending.push({
-          op: "store",
-          store: pl.recovery,
-          opts: {},
-          var: varName,
-          project: proj.id,
-          error: recKind(recErr),
-          message: msg(recErr),
-          at: now(),
-        });
-      }
       return cur;
     });
-    const rest = pl.targets.filter(([n]) => n !== pl.recovery);
-    const [e2, delivered, pending, notes] = await this.deliver(e, secret, rest, proj, varName);
-    if (recPtr) delivered.unshift({ store: pl.recovery, to: this.describe(recPtr) });
-    else {
-      const readable = (e2.pointers ?? []).filter((p: Pointer) => this.registry[p.store]?.caps.read);
-      pending.unshift({ store: pl.recovery!, error: recKind(recErr), message: msg(recErr), fix: errFix(recErr) });
-      const where = readable.map((p: Pointer) => p.store).join(", ") || "nowhere readable";
+    let [e2, delivered, pending, notes] = await this.deliver(e, secret, pl.targets, proj, varName);
+    let netErr: string | null;
+    [e2, netErr] = await this.safetyNet(e2, secret, pl, proj, varName, pending, notes);
+    const readableHeld = (e2.pointers ?? []).some((p: Pointer) => this.readable(p.store));
+    if (!readableHeld && (pending.length || netErr)) {
+      // nowhere that can read it back (and no safety net): sync has no copy to deliver from
+      const where = (e2.pointers ?? []).map((p: Pointer) => p.store).join(", ") || "nowhere";
+      const why = netErr ?? (pending.length ? pending[0].message : "no store took it");
       return result("needs_human", {
         action: "minted",
         site,
@@ -1222,14 +1197,78 @@ export class Flow {
         pending,
         notes,
         human: human(
-          `The new key couldn't be saved to the recovery store (${msg(recErr)}); it is in: ` +
-            `${where}. Fix the store, then run \`keystand sync\`` +
-            (readable.length ? "" : `, or revoke the key on ${site}: keystand revoke ${e2.id} --yes`),
-          "keystand sync",
+          `The new key couldn't be saved anywhere it can be read back (${why}); it is in: ${where}. ` +
+            `Revoke it on ${site} (keystand revoke ${e2.id} --yes) and make a new one once a store works`,
+          `keystand revoke ${e2.id} --yes`,
         ),
       });
     }
     return this.outcome("minted", site, e2, varName, delivered, pending, notes);
+  }
+
+  /** A key shown only once must never be lost: when a chosen delivery failed and no chosen store that can read the key
+   * back got it, put it in the Keychain TEMPORARILY (pointer `temp`); `sync` delivers it where the user wanted and
+   * then deletes that copy. Returns [entry, error text or null]. */
+  async safetyNet(
+    e: Entry,
+    secret: Secret,
+    pl: config.Plan,
+    proj: Project,
+    varName: string,
+    pending: PendingOut[],
+    notes: string[],
+  ): Promise<[Entry, string | null]> {
+    const ptrs: Pointer[] = e.pointers ?? [];
+    if (ptrs.some((p) => this.readable(p.store)) || (!pending.length && ptrs.length)) return [e, null];
+    const net = this.net(pl);
+    if (!net) return [e, "no Keychain on this machine to hold it"];
+    const failed = pending.find((p) => p.store === net);
+    if (failed) return [e, failed.message]; // the Keychain itself failed
+    let p: Pointer;
+    try {
+      p = Flow.clean(await this.openStore(net, this.cfg.storeOpts(net)).store(this.ctx(e, proj, varName), secret));
+    } catch (x) {
+      if (!(x instanceof StoreError || x instanceof InvalidIdent)) throw x;
+      return [e, msg(x)];
+    }
+    if (!("name" in p)) p.name = varName;
+    p.temp = true;
+    e = await this.ledger.update(e.id, (x_) => {
+      x_.pointers = [...(x_.pointers ?? []).filter((q: Pointer) => !(q.store === p.store && q.loc === p.loc)), p];
+    });
+    const title = this.registry[net].title;
+    notes.push(
+      `every chosen store failed, so the key is in ${title} for now; \`keystand sync\` delivers it where ` +
+        `you chose and then deletes the ${title} copy`,
+    );
+    return [e, null];
+  }
+
+  /** Delete the safety-net copy once the key is delivered where the user wanted it: no store delivery is pending and a
+   * chosen store that can read the key back holds it. Only an item with our marker and this id goes (the adapter
+   * checks). Returns what was removed. */
+  async dropTemp(eid: string, proj: Project): Promise<any[]> {
+    const e = await this.ledger.get(eid);
+    const temps: Pointer[] = (e?.pointers ?? []).filter((p: Pointer) => p.temp);
+    if (
+      !e || !temps.length || (e.pending ?? []).some((q: any) => q?.op === "store") ||
+      !(e.pointers ?? []).some((p: Pointer) => !p.temp && this.readable(p.store))
+    ) return [];
+    const out: any[] = [];
+    for (const p of temps) {
+      let how: string;
+      try {
+        how = await this.openStore(p.store, null, p.scope ?? null).delete(p, this.ctx(e, proj));
+      } catch (x) {
+        if (!(x instanceof StoreError || x instanceof InvalidIdent)) throw x;
+        continue; // tried again on the next sync
+      }
+      await this.ledger.update(eid, (x_) => {
+        x_.pointers = (x_.pointers ?? []).filter((q: Pointer) => !(q.store === p.store && q.loc === p.loc));
+      });
+      out.push({ store: p.store, key_id: eid, op: "temp-removed", result: how });
+    }
+    return out;
   }
 
   /** Track a key the user already has: recovery store + ledger (no other delivery). */
@@ -1378,7 +1417,10 @@ export class Flow {
         continue;
       }
       const items: any[] = [...(e?.pending ?? [])];
-      if (!items.length) continue;
+      if (!items.length) {
+        if ((e?.pointers ?? []).some((p: Pointer) => p.temp)) done.push(...await this.dropTemp(e.id, pj)); // left over
+        continue;
+      }
       let secret: Secret | null = null;
       for (const it of items) {
         const name = it?.store;
@@ -1454,6 +1496,7 @@ export class Flow {
         if (delivered.length) done.push({ store: name, key_id: e.id, op: "store", to: delivered[0].to });
         else for (const p_ of pend) left.push({ ...p_, key_id: e.id, op: "store" });
       }
+      done.push(...await this.dropTemp(e.id, pj)); // delivered where the user wanted it: the temporary copy goes
     }
     let status: "ok" | "partial" | "needs_human" = !left.length ? "ok" : "partial";
     let h: Human | null = null;

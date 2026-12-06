@@ -148,25 +148,6 @@ both("flow: .env in a subfolder: the pointer holds no path; cleanup finds it", a
 }, { git: true });
 
 // ---------------- recovery store ----------------
-both("flow: no recovery store -> needs_human, nothing minted or recorded", async (w0) => {
-  const w = fw(w0);
-  w.recovery = null;
-  const r = await get(w);
-  assertEquals([r.status, r.exit], ["needs_human", 2]);
-  assert(r.human.action.includes("recovery store"));
-  assertEquals(w.minted, []);
-  assertEquals(await rows(w), []);
-}, { git: true });
-
-both("flow: a locked recovery store refuses before the mint", async (w0) => {
-  const w = fw(w0);
-  await w.f.scenario({ security: { mode: "locked" } });
-  const r = await get(w);
-  assertEquals(r.status, "needs_human");
-  assert(r.human.action.includes("Recovery store unavailable"), r.human.action);
-  assertEquals(w.minted, []);
-}, { git: true });
-
 both("flow: a target store that isn't ready refuses before the mint", async (w0) => {
   const w = fw(w0);
   await w.f.scenario({ op: { mode: "logged_out" } });
@@ -572,33 +553,91 @@ print(json.dumps(out))
   for (let i = 0; i < CASES.length; i++) assertEquals(got[i], want[i], `case ${JSON.stringify(CASES[i])}`);
 });
 
-// ---------------- lifecycle decision 7 (keystand only): no backup copy by default ----------------
-both("flow: decision 7: no Keychain copy unless every target is write-only", async (w0) => {
+// ---------------- the Keychain: on by default, can be turned off, always the safety net (both builds) ----------------
+const keychainItems = async (w: World) => (await w.f.store("security")).items ?? {};
+
+both("flow: no Keychain and no store that can read a key back -> refuse to mint", async (w0) => {
   const w = fw(w0);
-  Deno.env.delete("KEYRACK_BACKUP");
-  // built-in default (env + keychain): the key lands in .env only
+  w.recovery = null;
+  const r = await get(w, { to: "gh-secret:repo=me/app" });
+  assertEquals([r.status, r.exit], ["needs_human", 2]);
+  assert(r.human.action.includes("No Keychain"), r.human.action);
+  assertEquals(w.minted, []);
+  assertEquals(await rows(w), []);
+  // with a store that can read it back (.env), the mint goes ahead without a Keychain
+  const ok = await get(w);
+  assertEquals([ok.status, ok.action], ["ok", "minted"]);
+  assertEquals((await rows(w))[0].pointers.map((p: any) => p.store), ["env"]);
+}, { git: true });
+
+both("flow: a locked Keychain refuses before the mint", async (w0) => {
+  const w = fw(w0);
+  await w.f.scenario({ security: { mode: "locked" } });
+  const r = await get(w);
+  assertEquals(r.status, "needs_human");
+  assert(r.human.action.includes("Keychain unavailable"), r.human.action);
+  assertEquals(w.minted, []);
+}, { git: true });
+
+both("flow: Keychain off (globally or per project) -> the key goes only to the chosen store", async (w0) => {
+  const w = fw(w0);
+  await writeCfg(w.home, { keychain: false });
   let r = await get(w);
-  assertEquals([r.status, r.action], ["ok", "minted"], JSON.stringify(r));
-  let e = (await rows(w))[0];
-  assertEquals(e.pointers.map((p: any) => p.store), ["env"]);
-  assertEquals((await w.f.store("security")).items ?? {}, {});
-  // a vault among the targets is the primary copy; still no Keychain item
-  await w.ledger.edit((es) => {
-    es.splice(0);
-  });
-  r = await get(w, { to: "env,op", isNew: true, mint: mint(w, "ex_" + "e".repeat(40)) });
-  assertEquals(r.status, "ok", JSON.stringify(r));
-  e = (await rows(w)).find((x) => x.id === r.key_id)!;
-  assertEquals(e.pointers.map((p: any) => p.store), ["op", "env"]);
-  assertEquals((await w.f.store("security")).items ?? {}, {});
-  // only write-only targets: the Keychain is the last resort, and the result says so
-  r = await get(w, { to: "gh-secret:repo=me/app", isNew: true, mint: mint(w, "ex_" + "f".repeat(40)) });
-  assertEquals(r.status, "ok", JSON.stringify(r));
-  e = (await rows(w)).find((x) => x.id === r.key_id)!;
-  assertEquals(e.pointers.map((p: any) => p.store), ["keychain", "gh-secret"]);
-  assert(r.notes.some((n: string) => n.includes("last-resort backup")), JSON.stringify(r.notes));
-  // listing the recovery store explicitly keeps the Python behaviour
-  r = await get(w, { to: "env,keychain", isNew: true, mint: mint(w, "ex_" + "9".repeat(40)) });
-  e = (await rows(w)).find((x) => x.id === r.key_id)!;
-  assertEquals(e.pointers.map((p: any) => p.store), ["keychain", "env"]);
+  assertEquals([r.status, r.delivered.map((d: any) => d.store)], ["ok", ["env"]]);
+  assertEquals((await rows(w))[0].pointers.map((p: any) => p.store), ["env"]);
+  assertEquals(await keychainItems(w), {});
+  // a project turns it off for itself while the global default stays on
+  await writeCfg(w.home, {});
+  await Deno.writeTextFile(`${w.proj}/.keystand.json`, JSON.stringify({ keychain: false }));
+  r = await get(w, { isNew: true, start: w.proj, mint: mint(w, "ex_" + hexu() + "Q".repeat(30)) });
+  assertEquals(r.delivered.map((d: any) => d.store), ["env"]);
+  assertEquals(await keychainItems(w), {});
+  // on again (the default): the Keychain is one of the chosen stores, first
+  await Deno.writeTextFile(`${w.proj}/.keystand.json`, JSON.stringify({}));
+  r = await get(w, { isNew: true, start: w.proj, mint: mint(w, "ex_" + hexu() + "R".repeat(30)) });
+  assertEquals(r.delivered.map((d: any) => d.store), ["keychain", "env"]);
+}, { git: true });
+
+both(
+  "flow: chosen store fails after the mint -> temporary Keychain copy + pending; sync delivers and removes it",
+  async (w0) => {
+    const w = fw(w0);
+    await writeCfg(w.home, { keychain: false });
+    await w.f.scenario({ op: { mode: "locked", match: "item create" } });
+    const r = await get(w, { to: "op" });
+    assertEquals([r.status, r.exit, w.minted.length], ["partial", 3, 1], JSON.stringify(r));
+    assertEquals(r.pending.map((p: any) => p.store), ["op"]);
+    assert(r.notes.some((n: string) => n.includes("for now")), JSON.stringify(r.notes));
+    let e = (await rows(w))[0];
+    assertEquals(e.pointers.map((p: any) => [p.store, p.temp]), [["keychain", true]]);
+    assertEquals(e.pending.map((x: any) => x.store), ["op"]);
+    assertEquals(Object.keys(await keychainItems(w)).length, 1); // the key is safe while op is down
+    clean(w, e, r);
+    await w.f.scenario({});
+    const s = await (await flowOf(w)).sync(await proj(w, w.proj));
+    assertEquals(s.status, "ok", JSON.stringify(s));
+    assertEquals(s.delivered.map((d: any) => d.op), ["store", "temp-removed"]);
+    e = (await rows(w))[0];
+    assertEquals([e.pointers.map((p: any) => p.store), e.pending], [["op"], []]);
+    assertEquals(await keychainItems(w), {}); // the temporary copy is gone
+    assertEquals(w.minted.length, 1); // never re-minted
+  },
+  { git: true },
+);
+
+both("flow: every chosen store fails and there is no Keychain -> a human revokes", async (w0) => {
+  const w = fw(w0);
+  w.recovery = null;
+  await w.f.scenario({ op: { mode: "locked", match: "item create" } });
+  const r = await get(w, { to: "op" });
+  assertEquals([r.status, r.exit], ["needs_human", 2]);
+  assert(r.human.action.includes("couldn't be saved anywhere it can be read back"), r.human.action);
+}, { git: true });
+
+both("flow: Keychain off, write-only stores that succeed leave no Keychain copy", async (w0) => {
+  const w = fw(w0);
+  await writeCfg(w.home, { keychain: false });
+  const r = await get(w, { to: "gh-secret:repo=me/app" });
+  assertEquals([r.status, (await rows(w))[0].pointers.map((p: any) => p.store)], ["ok", ["gh-secret"]]);
+  assertEquals(await keychainItems(w), {});
 }, { git: true });

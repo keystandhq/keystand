@@ -100,7 +100,7 @@ def main():
             try:
                 cfg = C.Config(os.environ["HOME"], data=c["config"])
                 pl = C.plan(cfg, c["site"], to=c.get("to"), project=C.check_project(c["project"]) if c.get("project") is not None else None)
-                res.append({"targets": [[n, o] for n, o in pl.targets], "recovery": pl.recovery, "source": pl.source, "strict": pl.strict})
+                res.append({"targets": [[n, o] for n, o in pl.targets], "recovery": pl.recovery, "source": pl.source, "strict": pl.strict, "keychain": pl.keychain})
             except (C.ConfigError, ValueError) as e:
                 res.append({"error": str(e)})
         print(json.dumps(res))
