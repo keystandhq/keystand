@@ -1,4 +1,4 @@
-// Site-row helpers of the Python helper (keyrack: recipe_prefix, validate_key, recipe_valid_until, site_record,
+// Site-row helpers of the Python helper (keystand-py: recipe_prefix, validate_key, recipe_valid_until, site_record,
 // revoke_identity, revoke_job_args) plus the Phase 4 lifecycle model (docs/key-lifecycle-ux.md §1, §3): grades from
 // the ledger's siteRecord, origin/management derivation for old entries, the revoke decision table (§3.4), the
 // who-am-I check, and the rotate start gate (§3.1). Pure except whoami (one fetch, to the recipe's own domains).
@@ -9,6 +9,7 @@ import { CONFIRM_TYPE_RE, isObj, renderRowText } from "../core/recipe/lint_v1.ts
 import { recipeMinEngine, stripFreeText } from "../core/feed.ts";
 import { siteLabel } from "../core/labels.ts";
 import { isV2 } from "../core/recipe/types.ts";
+import { isStep } from "../core/recipe/names.ts";
 import { urlOn } from "../core/pyurl.ts";
 import { recipeDomains } from "./check.ts";
 
@@ -19,7 +20,7 @@ export function recipePrefix(recipe: any): string {
   for (const s of recipe?.steps ?? []) {
     if (!s || typeof s !== "object") continue;
     if (s.action === "readKey") return String(s.prefix ?? "");
-    if (s.type === "customStep" && s.name === "keyrack.readKey") return String(s.parameters?.prefix ?? "");
+    if (isStep(s, "readKey")) return String(s.parameters?.prefix ?? "");
   }
   return "";
 }
@@ -177,7 +178,7 @@ export function gradeOf(e: Obj): Grade {
   return CONF_GRADE[e?.siteRecord?.confidence] ?? "NONE";
 }
 
-/** origin for entries written before Phase 4 (§1.1): Keyrack-made sources are `created`. */
+/** origin for entries written before Phase 4 (§1.1): Keystand-made (and Keyrack-made) sources are `created`. */
 export function originOf(e: Obj): string {
   if (e?.origin) return e.origin;
   const s = String(e?.source ?? "");

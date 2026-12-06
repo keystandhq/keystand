@@ -44,7 +44,7 @@ export class GhSecretStore extends Store {
   target(): string[] {
     const repo = this.opt("repo");
     if (!repo) {
-      throw new StoreError("gh-secret: set the repo (--to gh-secret:repo=owner/name or .keyrack.json store_options)", {
+      throw new StoreError("gh-secret: set the repo (--to gh-secret:repo=owner/name or .keystand.json store_options)", {
         kind: "invalid",
       });
     }

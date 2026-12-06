@@ -19,7 +19,7 @@ import {
 import { isObj, lastPart, or } from "./_py.ts";
 
 export const ALLOW_FIX =
-  'set "allow_argv_secrets": true and list "netlify" in ~/.keyrack/config.json (netlify env:set ' +
+  'set "allow_argv_secrets": true and list "netlify" in ~/.keystand/config.json (netlify env:set ' +
   "takes the key on its command line), or set it in the Netlify UI";
 
 export class NetlifyStore extends Store {

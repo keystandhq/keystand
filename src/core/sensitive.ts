@@ -1,4 +1,4 @@
-// Hosts an agent-driven tab must never be sent to (docs/keyrack-v2-plan.md Phase 2, drive-surface hardening 1):
+// Hosts an agent-driven tab must never be sent to (docs/keystand-v2-plan.md Phase 2, drive-surface hardening 1):
 // mail, calendars, banking/brokerage/payments, password managers, and Google's account pages (those only as a
 // login page the human handles, never as a target). One list for the helper and the extension (bundled into
 // extension/replay.js). extension/probe.js keeps its older, smaller list for the profile scan; a test checks

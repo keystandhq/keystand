@@ -1,4 +1,4 @@
-// WebMCP (docs/keyrack-v2-plan.md §4, Phase 3; off unless the helper runs with KEYSTAND_WEBMCP=1). A page can declare
+// WebMCP (docs/keystand-v2-plan.md §4, Phase 3; off unless the helper runs with KEYSTAND_WEBMCP=1). A page can declare
 // its own agent tools; a site that offers a "create API key" tool lets Keystand make the key without replaying clicks.
 // API names follow developer.chrome.com/docs/ai/webmcp (read 2026-12-05; Chrome 149 origin trial, flag
 // chrome://flags/#enable-webmcp-testing):
@@ -104,7 +104,7 @@ export async function webmcpCall(a: any): Promise<any> {
   }
   let res: any;
   try {
-    res = await mc.executeTool(tool, { name: String(a.label || "keyrack") });
+    res = await mc.executeTool(tool, { name: String(a.label || "keystand") });
   } catch (e: any) {
     return { ok: false, why: "the tool failed: " + String((e && e.name) || "error") };
   }

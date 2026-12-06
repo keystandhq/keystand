@@ -2,8 +2,9 @@
 //
 // Writes go through `security -i` with the command on stdin, so nothing secret is in argv. The value is passed as
 // hex (`-X`), and every other interpolated piece is checked against a strict allowlist first.
-// Items: service "keyrack", account "<site>:<id>", label "keyrack <site>:<id>", comment "keyrack:<id>".
-// Keys made before the rename live under service "keygal" (OLD_SERVICE): read and deleted, never written.
+// Items: service "keystand", account "<site>:<id>", label "keystand <site>:<id>", comment "keystand:<id>".
+// Keys made before the renames live under service "keyrack" (Keyrack, until 2026-12-06) or "keygal" (KeyGal)
+// (OLD_SERVICES): read and deleted, never written.
 import {
   Caps,
   type KeyCtx,
@@ -21,8 +22,9 @@ import { rstripBytes, scopeOf } from "./_py.ts";
 
 export const STRICT = /^[A-Za-z0-9_.:-]{1,140}$/;
 export const NOT_FOUND = 44; // errSecItemNotFound exit status of `security`
-export const SERVICE = "keyrack";
-export const OLD_SERVICE = "keygal"; // before the rename: read and deleted, never written
+export const SERVICE = "keystand";
+/** Before the renames (Keyrack, then KeyGal): read and deleted, never written. */
+export const OLD_SERVICES = ["keyrack", "keygal"] as const;
 
 /** Quote one token for `security -i`. Only allowlisted characters ever get here. */
 export function q(s: string): string {
@@ -59,7 +61,7 @@ export class KeychainStore extends Store {
   /** Where to look for an existing item, in order (writes use only service()). */
   services(): string[] {
     const out: string[] = [];
-    for (const s of [this.service(), SERVICE, OLD_SERVICE]) if (!out.includes(s)) out.push(s);
+    for (const s of [this.service(), SERVICE, ...OLD_SERVICES]) if (!out.includes(s)) out.push(s);
     return out;
   }
 
@@ -78,8 +80,8 @@ export class KeychainStore extends Store {
     const svc = this.service();
     const hexv = hex(secret.reveal());
     const kid = account.split(":")[1];
-    const cmd = `add-generic-password -U -s ${q(svc)} -a ${q(account)} -l ${q("keyrack " + account)} ` +
-      `-j ${q("keyrack:" + kid)} -X ${hexv}\n`;
+    const cmd = `add-generic-password -U -s ${q(svc)} -a ${q(account)} -l ${q("keystand " + account)} ` +
+      `-j ${q("keystand:" + kid)} -X ${hexv}\n`;
     return new TextEncoder().encode(cmd);
   }
 

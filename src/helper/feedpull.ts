@@ -1,5 +1,5 @@
-// The signed recipe feed, pulled by the helper (pull_feed in the keyrack script): fetch -> Ed25519 verify against
-// the pinned keys -> anti-rollback -> atomic writes into ~/.keyrack/feed/. Never throws. Disabled while
+// The signed recipe feed, pulled by the helper (pull_feed in keystand-py): fetch -> Ed25519 verify against
+// the pinned keys -> anti-rollback -> atomic writes into ~/.keystand/feed/. Never throws. Disabled while
 // TRUSTED_KEYS holds the placeholder (exactly as the Python build). Both helpers may pull: writes are atomic
 // renames of the same verified bytes, and the version only moves forward.
 import * as fs from "../core/fs.ts";

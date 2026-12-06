@@ -1,7 +1,7 @@
 // The signed feed: Ed25519 (WebCrypto) against the RFC 8032 vectors, bundle verify (signature + hashes),
 // anti-rollback, and a cross-check with the Python build (Python bundles and signs, TS verifies; and back).
 import { assert, assertEquals, assertRejects } from "./_assert.ts";
-import { allowTestRoots, readJson, ROOT, tempHome } from "./_helpers.ts";
+import { allowTestRoots, PY_SCRIPT, readJson, ROOT, tempHome } from "./_helpers.ts";
 import {
   ed25519Verify,
   FeedError,
@@ -114,7 +114,7 @@ async function sh(cmd: string[], env: Record<string, string>, cwd = ROOT) {
 Deno.test("cross-check: Python bundles + signs, TS verifies; TS signs, Python verifies (pure and cryptography)", async () => {
   const home = await tempHome(), d = await Deno.makeTempDir();
   const env = { HOME: home, PATH: Deno.env.get("PATH") ?? "" };
-  let r = await sh(["python3", `${ROOT}/keyrack`, "recipe", "bundle", "--out", d, "--version", "202612050000"], env);
+  let r = await sh(["python3", PY_SCRIPT, "recipe", "bundle", "--out", d, "--version", "202612050000"], env);
   assertEquals(r.code, 0, r.err);
   const seed = crypto.getRandomValues(new Uint8Array(32));
   r = await sh(["python3", `${ROOT}/tools/sign_bundle.py`, "sign", `${d}/recipes.json`], {

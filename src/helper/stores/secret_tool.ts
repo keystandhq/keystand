@@ -1,18 +1,18 @@
 // Linux Secret Service via `secret-tool` (kgstores/secret_tool.py; the default recovery store on Linux).
 // store reads the secret from stdin; attributes are the Keystand marker and id. secret-tool(1): lookup exits 1 with
-// no output when not found; search prints attributes on stderr.
+// no output when not found; search prints attributes on stderr. Items from before the rename carry the KeyGal
+// spelling (service=keygal, keygal_id, keygal_site, managed_by=keygal; keyrack in principle): read, found and
+// cleared too, never written.
 import {
   Caps,
-  FIELD_ID,
-  FIELD_SITE,
   type KeyCtx,
-  MARKER,
   type Pointer,
   pointer,
   type Query,
   Secret,
   Store,
   STORED_NAME,
+  STORED_NAMES,
   StoreError,
   type StoreInit,
   StoreStatus,
@@ -44,24 +44,25 @@ export class SecretToolStore extends Store {
     super(opts, { ...init, env });
   }
 
-  attrs(site: string, keyId: string): string[] {
+  /** The attributes an item carries; `spelling` = keystand for new items, keyrack/keygal for old ones. */
+  attrs(site: string, keyId: string, spelling: string = STORED_NAME): string[] {
     return [
       "service",
-      STORED_NAME,
+      spelling,
       "account",
       accountOf(site, keyId),
-      FIELD_ID,
+      `${spelling}_id`,
       keyId,
-      FIELD_SITE,
+      `${spelling}_site`,
       site,
       "managed_by",
-      MARKER,
+      spelling,
     ];
   }
 
   override async status(): Promise<StoreStatus> {
     if (!(await this.which())) return this.notInstalled();
-    const r = await this.run([this.binary!, "lookup", "service", "keyrack-probe", "account", "none"], {
+    const r = await this.run([this.binary!, "lookup", "service", "keystand-probe", "account", "none"], {
       env: this.childEnv(),
       timeout: 5,
       binary: this.opts._bin ?? null,
@@ -77,7 +78,7 @@ export class SecretToolStore extends Store {
 
   override async store(ctx: KeyCtx, secret: Secret): Promise<Pointer> {
     await this.cli(
-      ["store", `--label=keyrack ${accountOf(ctx.site, ctx.key_id)}`, ...this.attrs(ctx.site, ctx.key_id)],
+      ["store", `--label=keystand ${accountOf(ctx.site, ctx.key_id)}`, ...this.attrs(ctx.site, ctx.key_id)],
       { stdin: secret, secrets: [secret] },
     );
     const p = pointer(this.name, accountOf(ctx.site, ctx.key_id));
@@ -85,10 +86,14 @@ export class SecretToolStore extends Store {
     return p;
   }
 
+  /** The value under any spelling, new first. */
   private async lookup(site: string, kid: string): Promise<Secret | null> {
-    const r = await this.cli(["lookup", ...this.attrs(site, kid)], { ok: [0, 1] });
-    if (r.rc === 1 || !r.out.length) return null;
-    return new Secret(rstripBytes(r.out, "\n"));
+    for (const spelling of STORED_NAMES) {
+      const r = await this.cli(["lookup", ...this.attrs(site, kid, spelling)], { ok: [0, 1] });
+      if (r.rc === 1 || !r.out.length) continue;
+      return new Secret(rstripBytes(r.out, "\n"));
+    }
+    return null;
   }
 
   private parse(ptr: Pointer): [string, string] {
@@ -105,10 +110,13 @@ export class SecretToolStore extends Store {
   }
 
   override async find(q: Query): Promise<Pointer[]> {
-    const r = await this.cli(["search", "--all", "service", STORED_NAME, FIELD_SITE, q.site, "managed_by", MARKER], {
-      ok: [0, 1],
-    });
-    const ids = [...r.errText().matchAll(new RegExp(`attribute\\.${FIELD_ID} = ([0-9a-f]{12})`, "g"))].map((m) => m[1]);
+    const ids: string[] = [];
+    for (const n of STORED_NAMES) {
+      const r = await this.cli(["search", "--all", "service", n, `${n}_site`, q.site, "managed_by", n], {
+        ok: [0, 1],
+      });
+      ids.push(...[...r.errText().matchAll(new RegExp(`attribute\\.${n}_id = ([0-9a-f]{12})`, "g"))].map((m) => m[1]));
+    }
     return [...new Set(ids)].map((k) => pointer(this.name, accountOf(q.site, k), null, { key_id: k }));
   }
 
@@ -117,9 +125,15 @@ export class SecretToolStore extends Store {
     if (kid !== ctx.key_id) {
       throw new StoreError("secret-tool: pointer doesn't belong to this key", { kind: "refused" });
     }
-    if ((await this.lookup(site, kid)) === null) return "absent"; // only items with our marker + id match
-    await this.cli(["clear", ...this.attrs(site, kid)]);
-    return "deleted";
+    // only items with one of our markers + this id match; clear every spelling that holds one
+    let deleted = false;
+    for (const spelling of STORED_NAMES) {
+      const r = await this.cli(["lookup", ...this.attrs(site, kid, spelling)], { ok: [0, 1] });
+      if (r.rc === 1 || !r.out.length) continue;
+      await this.cli(["clear", ...this.attrs(site, kid, spelling)]);
+      deleted = true;
+    }
+    return deleted ? "deleted" : "absent";
   }
 
   override describe(ptr: Pointer): string {

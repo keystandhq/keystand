@@ -557,7 +557,7 @@ export async function whereRepo(
         state: "not set up",
         next: `set ${
           missing.join(", ")
-        } (.keyrack.json store_options.${hname} or ~/.keyrack/config.json stores.${hname})`,
+        } (.keystand.json store_options.${hname} or ~/.keystand/config.json stores.${hname})`,
       });
       storesOut.push(info);
       continue;

@@ -74,8 +74,8 @@ both("flow: mint writes .env and the Keychain", async (w0) => {
   // Phase 4 lifecycle fields (intentional: the Python build doesn't write them)
   assertEquals([e.origin, e.owner, e.management, e.valueKnown], ["created", "yours", "managed", true]);
   const items = (await w.f.store("security")).items;
-  assertEquals(items[`keyrack|example:${e.id}`].value, KEY);
-  assertEquals(items[`keyrack|example:${e.id}`].comment, `keyrack:${e.id}`);
+  assertEquals(items[`keystand|example:${e.id}`].value, KEY);
+  assertEquals(items[`keystand|example:${e.id}`].comment, `keystand:${e.id}`);
   clean(w, e, r);
   for (const c of await w.f.calls()) {
     assert(!c.argv.join(" ").includes(KEY));
@@ -108,7 +108,7 @@ both("flow: other .env lines kept, written atomically at 0600", async (w0) => {
   assertEquals(await Deno.readTextFile(w.env), `OTHER=1\n# comment\nEXAMPLE_API_KEY=${KEY}\n`);
   assertEquals((await Deno.stat(w.env)).mode! & 0o777, 0o600);
   const names: string[] = [];
-  for await (const d of Deno.readDir(w.proj)) if (d.name.includes("keyrack")) names.push(d.name);
+  for await (const d of Deno.readDir(w.proj)) if (/keystand|keyrack/.test(d.name)) names.push(d.name);
   assertEquals(names, []);
 }, { git: true });
 

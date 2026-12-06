@@ -1,5 +1,5 @@
 {
-  "format": "keyrack.recipe/2",
+  "format": "keystand.recipe/2",
   "site": "assemblyai",
   "domains": ["assemblyai.com"],
   "envVar": "ASSEMBLYAI_API_KEY",
@@ -24,7 +24,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.fill",
+      "name": "keystand.fill",
       "parameters": {
         "selectors": [
           ["input[name=\"token_name\"]"]
@@ -34,7 +34,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.mint",
+      "name": "keystand.mint",
       "parameters": {
         "selectors": [
           ["aria/Create"],
@@ -44,7 +44,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.readKey",
+      "name": "keystand.readKey",
       "parameters": {
         "prefix": "",
         "reveal": {

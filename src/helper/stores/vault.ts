@@ -15,6 +15,8 @@ import {
   FIELD_ID,
   FIELD_PERMS,
   FIELD_SITE,
+  fieldOf,
+  isMarker,
   type KeyCtx,
   MARKER,
   type OptionSpec,
@@ -24,6 +26,7 @@ import {
   Secret,
   Store,
   STORED_NAME,
+  STORED_NAMES,
   StoreError,
   type StoreInit,
   StoreStatus,
@@ -183,8 +186,8 @@ export class VaultStore extends Store {
     return new StoreStatus(true, true, `token ok; ${this.mount()}/${this.prefix()}/`);
   }
 
-  private path(site: string, kid: string): string {
-    return `${this.prefix()}/${validate("site", site)}/${validate("key_id", kid)}`;
+  private path(site: string, kid: string, prefix = this.prefix()): string {
+    return `${prefix}/${validate("site", site)}/${validate("key_id", kid)}`;
   }
 
   private host(): string {
@@ -225,28 +228,37 @@ export class VaultStore extends Store {
   }
 
   override async find(q: Query): Promise<Pointer[]> {
-    let d: any;
-    try {
-      d = await this.call("GET", `${this.mount()}/metadata/${this.prefix()}/${q.site}/?list=true`);
-    } catch (e) {
-      if (e instanceof StoreError && e.kind === "not_found") return [];
-      throw e;
+    // no prefix option: the default and the pre-rename defaults (keystand/, keyrack/, keygal/)
+    const prefixes = this.opt("prefix") ? [this.opt("prefix") as string] : [...STORED_NAMES];
+    const out: Pointer[] = [];
+    for (const prefix of prefixes) {
+      let d: any;
+      try {
+        d = await this.call("GET", `${this.mount()}/metadata/${prefix}/${q.site}/?list=true`);
+      } catch (e) {
+        if (e instanceof StoreError && e.kind === "not_found") continue;
+        throw e;
+      }
+      const keys = or(get(or(get(d, "data"), {}), "keys"), []) as unknown[];
+      for (const k of keys.filter((k) => valid("key_id", k))) {
+        out.push(
+          pointer(this.name, `${this.mount()}/${this.path(q.site, k as string, prefix)}`, {
+            addr: this.host(),
+            mount: this.mount(),
+          }, {
+            key_id: k,
+          }),
+        );
+      }
     }
-    const keys = or(get(or(get(d, "data"), {}), "keys"), []) as unknown[];
-    return keys.filter((k) => valid("key_id", k)).map((k) =>
-      pointer(this.name, `${this.mount()}/${this.path(q.site, k as string)}`, {
-        addr: this.host(),
-        mount: this.mount(),
-      }, {
-        key_id: k,
-      })
-    );
+    return out;
   }
 
   override async meta(ptr: Pointer): Promise<string | null> {
     const [mount, rest] = this.parse(ptr);
     const d = await this.call("GET", `${mount}/metadata/${rest}`);
-    return get(or(get(or(get(d, "data"), {}), "custom_metadata"), {}), FIELD_PERMS) ?? null;
+    const cm = or(get(or(get(d, "data"), {}), "custom_metadata"), {});
+    return fieldOf((n) => get(cm, n), "perms");
   }
 
   override async delete(ptr: Pointer, ctx: KeyCtx): Promise<string> {
@@ -259,7 +271,7 @@ export class VaultStore extends Store {
       throw e;
     }
     const cm = or(get(or(get(d, "data"), {}), "custom_metadata"), {});
-    if (get(cm, "managed_by") !== MARKER || get(cm, FIELD_ID) !== ctx.key_id) {
+    if (!isMarker(get(cm, "managed_by")) || fieldOf((n) => get(cm, n), "id") !== ctx.key_id) {
       throw new StoreError("vault: secret isn't Keystand's (metadata mismatch); left alone", { kind: "refused" });
     }
     await this.call("DELETE", `${mount}/metadata/${rest}`);

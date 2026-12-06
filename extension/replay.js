@@ -143,6 +143,27 @@ var KR6 = (() => {
     return raw.replace(/\{label\}/g, label).replace(/\{date(?:\+(\d{1,4}))?\}/g, (_, n) => new Date(now + (n ? Number(n) : 0) * 864e5).toISOString().slice(0, 10));
   }
 
+  // src/core/recipe/names.ts
+  var FORMAT_V2 = "keystand.recipe/2";
+  var OLD_FORMATS_V2 = [
+    "keyrack.recipe/2"
+  ];
+  var STEP_NS = "keystand";
+  var OLD_STEP_NS = "keyrack";
+  var EXTRAS = "keystand";
+  var OLD_EXTRAS = "keyrack";
+  var isFormatV2 = (f) => f === FORMAT_V2 || OLD_FORMATS_V2.includes(f);
+  function stepName(name) {
+    return typeof name === "string" && name.startsWith(OLD_STEP_NS + ".") ? STEP_NS + name.slice(OLD_STEP_NS.length) : name;
+  }
+  function isStep(s, short) {
+    return !!s && typeof s === "object" && s.type === "customStep" && stepName(s.name) === `${STEP_NS}.${short}`;
+  }
+  function extrasOf(s) {
+    if (!s || typeof s !== "object") return void 0;
+    return EXTRAS in s ? s[EXTRAS] : s[OLD_EXTRAS];
+  }
+
   // src/extension/webmcp.ts
   var CREATE_KEY_SOURCE = "(create|new|generate|mint|issue).*(api[ _-]?key|token|secret)";
   var CREATE_KEY_RE = new RegExp(CREATE_KEY_SOURCE, "i");
@@ -241,7 +262,7 @@ var KR6 = (() => {
     let res;
     try {
       res = await mc.executeTool(tool, {
-        name: String(a.label || "keyrack")
+        name: String(a.label || "keystand")
       });
     } catch (e) {
       return {
@@ -312,8 +333,7 @@ var KR6 = (() => {
   function healable(i, mintAt, op) {
     return op.kind === "act" && mintAt >= 0 && i <= mintAt;
   }
-  var FORMAT_V2 = "keyrack.recipe/2";
-  var isV2Recipe = (r) => !!r && typeof r === "object" && r.format === FORMAT_V2;
+  var isV2Recipe = (r) => !!r && typeof r === "object" && isFormatV2(r.format);
   var firstCss = (sels) => {
     if (!Array.isArray(sels)) return null;
     for (const a of sels) {
@@ -336,7 +356,8 @@ var KR6 = (() => {
       kind: "refuse",
       type: "?"
     };
-    const k = step.keyrack && typeof step.keyrack === "object" ? step.keyrack : {};
+    const ex = extrasOf(step);
+    const k = ex && typeof ex === "object" ? ex : {};
     const sels = step.selectors;
     switch (step.type) {
       case "navigate":
@@ -397,8 +418,8 @@ var KR6 = (() => {
         };
       case "customStep": {
         const p = step.parameters && typeof step.parameters === "object" ? step.parameters : {};
-        switch (step.name) {
-          case "keyrack.mint":
+        switch (stepName(step.name)) {
+          case "keystand.mint":
             return {
               kind: "act",
               action: "click",
@@ -407,38 +428,38 @@ var KR6 = (() => {
               pick: p.pick,
               expect: p.expect,
               mints: true,
-              type: "keyrack.mint",
+              type: "keystand.mint",
               label: describeSels(p.selectors)
             };
-          case "keyrack.fill":
+          case "keystand.fill":
             return {
               kind: "act",
               action: "fill",
               selectors: p.selectors,
               value: p.value,
-              type: "keyrack.fill",
+              type: "keystand.fill",
               label: describeSels(p.selectors)
             };
-          case "keyrack.select":
+          case "keystand.select":
             return {
               kind: "act",
               action: "select",
               selectors: p.selectors,
               option: p.option,
               pick: p.pick,
-              type: "keyrack.select",
+              type: "keystand.select",
               label: describeSels(p.selectors)
             };
-          case "keyrack.readKey":
+          case "keystand.readKey":
             return {
               kind: "readKey",
               prefix: typeof p.prefix === "string" ? p.prefix : "",
               selector: firstCss(p.selectors),
               from: p.from || "dom",
               urlPrefix: p.urlPrefix,
-              type: "keyrack.readKey"
+              type: "keystand.readKey"
             };
-          case "keyrack.gmailCode":
+          case "keystand.gmailCode":
             return {
               kind: "gmailCode",
               from: typeof p.from === "string" ? p.from : "",
@@ -447,7 +468,7 @@ var KR6 = (() => {
               want: p.want === "link" ? "link" : "code",
               hosts: Array.isArray(p.hosts) ? p.hosts.filter((h) => typeof h === "string" && /^[\w.-]+$/.test(h)).slice(0, 8) : [],
               timeout: numInRange(p.timeout, 5e3, 6e4, 25e3),
-              type: "keyrack.gmailCode"
+              type: "keystand.gmailCode"
             };
         }
         return {
@@ -463,7 +484,7 @@ var KR6 = (() => {
   }
   function mintIndexV2(recipe) {
     const steps = recipe && Array.isArray(recipe.steps) ? recipe.steps : [];
-    return steps.findIndex((s) => s && s.type === "customStep" && s.name === "keyrack.mint");
+    return steps.findIndex((s) => isStep(s, "mint"));
   }
   var numInRange = (v, lo, hi, dflt) => {
     const n = Number(v);
@@ -566,7 +587,7 @@ var KR6 = (() => {
   }
   function readOpV2(recipe) {
     const steps = recipe && Array.isArray(recipe.steps) ? recipe.steps : [];
-    const s = steps.find((x) => x && x.type === "customStep" && x.name === "keyrack.readKey");
+    const s = steps.find((x) => isStep(x, "readKey"));
     return s ? stepOp(s) : {};
   }
   var hasLabelAlt = (sels) => Array.isArray(sels) && sels.some((a) => {
@@ -586,7 +607,7 @@ var KR6 = (() => {
     };
   }
   function doStepFor(op, mark, label, extra = {}) {
-    const selector = `[data-keyrack-t="${mark}"]`;
+    const selector = `[data-keystand-t="${mark}"]`;
     if (op.action === "fill") {
       const v = String(op.value ?? "");
       return {
@@ -667,8 +688,8 @@ var KR6 = (() => {
     const textOf = (el) => norm(el.innerText || el.value || el.getAttribute && el.getAttribute("aria-label") || el.title);
     try {
       for (const old of [
-        ...doc.querySelectorAll("[data-keyrack-t]")
-      ]) old.removeAttribute("data-keyrack-t");
+        ...doc.querySelectorAll("[data-keystand-t]")
+      ]) old.removeAttribute("data-keystand-t");
     } catch (_) {
     }
     if (typeof g.snapshotPage !== "function") return {
@@ -676,10 +697,10 @@ var KR6 = (() => {
       why: "snapshot code missing"
     };
     const snap = g.snapshotPage({
-      storeAs: "__keyrackLocate",
+      storeAs: "__keystandLocate",
       maxNodes: 8e3
     });
-    const els = g.__keyrackLocate && g.__keyrackLocate.els || /* @__PURE__ */ new Map();
+    const els = g.__keystandLocate && g.__keystandLocate.els || /* @__PURE__ */ new Map();
     const refs = snap.refs || {};
     const CONSENT = /cookie|consent|privacy (preferences|choices)|tracking technologies/i;
     const dialogOf = (el) => {
@@ -865,7 +886,7 @@ var KR6 = (() => {
           why: "pick out of range",
           alt: t.alt
         };
-        el.setAttribute("data-keyrack-t", String(a.mark));
+        el.setAttribute("data-keystand-t", String(a.mark));
         const tag = String(el.tagName || "").toLowerCase();
         return {
           ok: true,
@@ -885,7 +906,7 @@ var KR6 = (() => {
   function refTarget(a) {
     const g = globalThis;
     const doc = g.document;
-    const s = g.__keyrackSnap;
+    const s = g.__keystandSnap;
     if (!s || !s.els) return {
       ok: false,
       why: "stale-ref"
@@ -935,11 +956,11 @@ var KR6 = (() => {
     }
     try {
       for (const old of [
-        ...doc.querySelectorAll("[data-keyrack-t]")
-      ]) old.removeAttribute("data-keyrack-t");
+        ...doc.querySelectorAll("[data-keystand-t]")
+      ]) old.removeAttribute("data-keystand-t");
     } catch (_) {
     }
-    el.setAttribute("data-keyrack-t", String(a.mark));
+    el.setAttribute("data-keystand-t", String(a.mark));
     const at = (n2) => {
       const v = el.getAttribute ? el.getAttribute(n2) : null;
       return v == null ? null : String(v).slice(0, 120);
@@ -1018,9 +1039,9 @@ var KR6 = (() => {
     const doc = globalThis.document;
     try {
       for (const el of [
-        ...doc.querySelectorAll("[data-keyrack-t]")
+        ...doc.querySelectorAll("[data-keystand-t]")
       ]) {
-        if (!mark || el.getAttribute("data-keyrack-t") === String(mark)) el.removeAttribute("data-keyrack-t");
+        if (!mark || el.getAttribute("data-keystand-t") === String(mark)) el.removeAttribute("data-keystand-t");
       }
     } catch (_) {
     }
@@ -1030,7 +1051,7 @@ var KR6 = (() => {
     const g = globalThis;
     const doc = g.document;
     if (a.kind === "hover") {
-      const el = doc.querySelector(`[data-keyrack-t="${String(a.mark).replace(/"/g, "")}"]`);
+      const el = doc.querySelector(`[data-keystand-t="${String(a.mark).replace(/"/g, "")}"]`);
       if (!el) return {
         ok: false,
         why: "not found"
@@ -1070,7 +1091,7 @@ var KR6 = (() => {
     const doc = g.document;
     if (a && a.remove) {
       for (const el of [
-        ...doc.querySelectorAll("[data-keyrack-mask]")
+        ...doc.querySelectorAll("[data-keystand-mask]")
       ]) el.remove();
       return {
         ok: true,
@@ -1085,7 +1106,7 @@ var KR6 = (() => {
     for (const el of [
       ...doc.querySelectorAll("body *")
     ]) {
-      if (el.hasAttribute && el.hasAttribute("data-keyrack-mask")) continue;
+      if (el.hasAttribute && el.hasAttribute("data-keystand-mask")) continue;
       const tag = String(el.tagName || "").toLowerCase();
       const v = tag === "input" || tag === "textarea" ? String(el.value || "") : own(el);
       if (KEY_RE2.test(v)) hits.push(el);
@@ -1093,13 +1114,13 @@ var KR6 = (() => {
     let n = 0;
     for (const el of hits) {
       if (typeof el.getBoundingClientRect !== "function" || typeof doc.createElement !== "function") {
-        el.setAttribute("data-keyrack-masked", "1");
+        el.setAttribute("data-keystand-masked", "1");
         n++;
         continue;
       }
       const r = el.getBoundingClientRect();
       const box = doc.createElement("div");
-      box.setAttribute("data-keyrack-mask", "1");
+      box.setAttribute("data-keystand-mask", "1");
       box.style.cssText = `position:fixed;left:${r.left - 2}px;top:${r.top - 2}px;width:${r.width + 4}px;height:${r.height + 4}px;background:#000;z-index:2147483647;pointer-events:none`;
       doc.documentElement.appendChild(box);
       n++;

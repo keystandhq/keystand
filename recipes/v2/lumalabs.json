@@ -1,5 +1,5 @@
 {
-  "format": "keyrack.recipe/2",
+  "format": "keystand.recipe/2",
   "site": "lumalabs",
   "domains": [
     "platform.lumalabs.ai",
@@ -26,13 +26,13 @@
         ["aria/Create Key"],
         ["text/Create Key"]
       ],
-      "keyrack": {
+      "keystand": {
         "note": "Opens the 'Create API Key' dialog (name + optional metadata)."
       }
     },
     {
       "type": "customStep",
-      "name": "keyrack.fill",
+      "name": "keystand.fill",
       "parameters": {
         "selectors": [
           ["input#key-name"]
@@ -42,7 +42,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.mint",
+      "name": "keystand.mint",
       "parameters": {
         "selectors": [
           ["aria/Create Key"],
@@ -54,7 +54,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.readKey",
+      "name": "keystand.readKey",
       "parameters": {
         "prefix": "luma-api-"
       }

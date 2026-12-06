@@ -1,4 +1,4 @@
-// Phase 3 exit criteria, end to end (docs/keyrack-v2-plan.md §9): a scripted "agent" talks MCP (stdio, the real
+// Phase 3 exit criteria, end to end (docs/keystand-v2-plan.md §9): a scripted "agent" talks MCP (stdio, the real
 // `keystand mcp` process) to keystand's helper (in process, random port, temp HOME), which drives the REAL
 // extension background.js running under Node against a mock dashboard (tests/fake_extension.js + tests/mockdash.js).
 //   1. learn: start -> snapshot -> click -> fill {label} -> select -> learn_mint (popup approval) -> learn_finish;
@@ -199,14 +199,14 @@ Deno.test({
       assertEquals(r.structuredContent.learn.recorded, true, JSON.stringify(r.structuredContent));
       snap = (await t.tool("keystand_snapshot")).structuredContent;
       r = await t.tool("keystand_fill", { ref: refNamed(snap, "textbox", "Name"), value: "{label}" });
-      assertEquals(r.structuredContent.learn.type, "keyrack.fill", JSON.stringify(r.structuredContent));
+      assertEquals(r.structuredContent.learn.type, "keystand.fill", JSON.stringify(r.structuredContent));
       // an email is refused (and nothing is recorded)
       snap = (await t.tool("keystand_snapshot")).structuredContent;
       r = await t.tool("keystand_fill", { ref: refNamed(snap, "textbox", "Name"), value: "someone@example.net" });
       assertEquals(r.isError, true);
       snap = (await t.tool("keystand_snapshot")).structuredContent;
       r = await t.tool("keystand_fill", { ref: refNamed(snap, "combobox", "Expiration"), value: "30 days" });
-      assertEquals(r.structuredContent.learn.type, "keyrack.select", JSON.stringify(r.structuredContent));
+      assertEquals(r.structuredContent.learn.type, "keystand.select", JSON.stringify(r.structuredContent));
       snap = (await t.tool("keystand_snapshot")).structuredContent;
       // the dialog's "Create key", not the decoy on the page
       const mintRef = Object.entries(snap.refs).filter(([, x]: [string, any]) => x.name === "Create key")
@@ -223,10 +223,10 @@ Deno.test({
       const saved = `${t.kr}/recipes/mockdash.json`;
       assert(String(r.structuredContent.next[0].do).includes("learn test mockdash"));
       const recipe = JSON.parse(await Deno.readTextFile(saved));
-      assertEquals(recipe.format, "keyrack.recipe/2");
+      assertEquals(recipe.format, "keystand.recipe/2");
       assertEquals(
         recipe.steps.map((s: Obj) => s.type === "customStep" ? s.name : s.type),
-        ["click", "keyrack.fill", "keyrack.select", "keyrack.mint", "keyrack.readKey"],
+        ["click", "keystand.fill", "keystand.select", "keystand.mint", "keystand.readKey"],
       );
       assertEquals(recipe.steps[0].selectors[0], ['aria/Create API key[role="button"]']);
       assertEquals(recipe.steps[1].parameters.value, "{label}");

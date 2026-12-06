@@ -1,4 +1,4 @@
-// keystand: the Deno build of Keystand (docs/keyrack-v2-plan.md). Phase 1 commands:
+// keystand: the Deno build of Keystand (docs/keystand-v2-plan.md). Phase 1 commands:
 //   keystand --version | licenses | permissions
 //   keystand recipe lint [files] [--user] [--strict] [--tier local|community|verified] [--json]
 //   keystand recipe convert [files] [--out DIR] [--check]       v1 -> v2 (default: recipes/*.json -> recipes/v2/)
@@ -9,10 +9,10 @@
 //   look | click <ref> | fill <ref> <value> | rows | info [site] | check [id] | recipe test <site> [--v2] |
 //   get <site> --dry-run | brief lint [files] | brief show <site> | feed pull | debug screenshot <file.png>
 // Phase 3: learn start|mint|finish|test|undo|show | heal <site> | heal apply <ref> | mcp | webmcp mint <tool>
-// Output matches the Python `keyrack` for the shared commands (tests/deno/diff_test.ts, dryrun_test.ts).
+// Output matches the Python `keystand-py` for the shared commands (tests/deno/diff_test.ts, dryrun_test.ts).
 import * as fs from "../core/fs.ts";
 import { basename, join, resolve, stem } from "../core/path.ts";
-import { dataHome, env, OLD_DIR, userHome } from "../core/compat.ts";
+import { dataHome, DIRS, env, userHome } from "../core/compat.ts";
 import { dumps, prettyRecipe } from "../core/pyjson.ts";
 import { lintFiles } from "../core/recipe/lint_files.ts";
 import type { Registry, Tier } from "../core/recipe/lint_v2.ts";
@@ -123,9 +123,9 @@ const SRC_ROOT = (() => {
 })();
 
 interface World {
-  home: string; // ~/.keyrack (or an old ~/.keygal)
+  home: string; // ~/.keystand (or an old ~/.keyrack / ~/.keygal this binary may not move)
   places: Places;
-  repo: string | null; // a keyrack checkout (dev recipes, sites/registry.json)
+  repo: string | null; // a Keystand checkout (dev recipes, sites/registry.json)
 }
 
 async function isCheckout(dir: string | null): Promise<boolean> {
@@ -134,13 +134,12 @@ async function isCheckout(dir: string | null): Promise<boolean> {
   return await fs.exists(join(dir, "recipes")) && await fs.exists(join(dir, "sites", "registry.json"));
 }
 
-/** KEYRACK_DEV=1/0 forces dev mode; unset, it is on when running from a git checkout (like the Python build). */
+/** KEYSTAND_DEV=1/0 forces dev mode; unset, it is on when running from a git checkout (like the Python build). */
 async function world(): Promise<World> {
   const base = userHome();
-  fs.allow(join(base, ".keyrack"));
-  fs.allow(join(base, OLD_DIR));
+  for (const d of DIRS) fs.allow(join(base, d)); // ~/.keystand, and the old ~/.keyrack and ~/.keygal
   fs.allow(Deno.cwd());
-  const home = await dataHome(base);
+  const home = await dataHome(base, err);
   let repo: string | null = null;
   if (await isCheckout(SRC_ROOT)) repo = SRC_ROOT;
   else if (await isCheckout(Deno.cwd())) repo = Deno.cwd();
@@ -191,7 +190,7 @@ async function cmdLint(a: Args, w: World): Promise<number> {
   if (a.flags["--json"]) {
     const files = [...res].map(([f, [e, wn]]) => ({ file: f, site: stem(f), errors: e, warnings: wn }));
     bad = files.filter((f) => f.errors.length).length;
-    out(JSON.stringify({ schema: "keyrack.lint/1", files, pass: files.length - bad, total: files.length }, null, 2));
+    out(JSON.stringify({ schema: "keystand.lint/1", files, pass: files.length - bad, total: files.length }, null, 2));
     return bad ? 1 : 0;
   }
   for (const [f, [errs, warns]] of res) {
@@ -313,11 +312,11 @@ async function cmdRecipeList(a: Args, w: World): Promise<number> {
 async function cmdList(a: Args, w: World): Promise<number> {
   if (a.flags["--check"]) {
     err(
-      "keystand: list --check isn't ported; run `keystand check` (the Phase 2 helper) or `keyrack list --check`",
+      "keystand: list --check isn't ported; run `keystand check` (the Phase 2 helper) or `keystand-py list --check`",
     );
     return 1;
   }
-  const lg = ledgerFor(w.home); // SQLite (keyrack.db) + the ledger.json export the Python build reads
+  const lg = ledgerFor(w.home); // SQLite (keystand.db) + the ledger.json export the Python build reads
   let entries: ledger.Entry[];
   try {
     entries = await lg.load();
@@ -338,11 +337,11 @@ async function cmdList(a: Args, w: World): Promise<number> {
   const label = typeof a.flags["--label"] === "string" ? a.flags["--label"] : null;
   entries = ledger.filterEntries(entries, { perms: p, scope: s, label });
   if (a.flags["--json"]) {
-    // keyrack.list/1 = the Python build's, byte for byte (differential tests); --long (keyrack.list/2) adds the
+    // keystand.list/1 = the Python build's, byte for byte (differential tests); --long (keystand.list/2) adds the
     // lifecycle flags of docs/key-lifecycle-ux.md §1 under `lifecycle` (never a value)
     const doc = ledger.listJson(entries);
     if (a.flags["--long"]) {
-      doc.schema = "keyrack.list/2";
+      doc.schema = "keystand.list/2";
       doc.keys = doc.keys.map((k: any, i: number) => ({ ...k, lifecycle: keyFlags(entries[i]) }));
     }
     out(dumps(doc, { indent: 2 }));
@@ -359,8 +358,7 @@ function cmdPermissions(): number {
   return 0;
 }
 
-const HELP =
-  `keystand ${VERSION} (the Deno build, was keystand-next; Keyrack stays the Python build, engine ${ENGINE}; Phase 3)
+const HELP = `keystand ${VERSION} (the Deno build; keystand-py is the Python build, engine ${ENGINE}; Phase 3)
 usage:
   keystand serve                      the helper on 127.0.0.1:8798 (the Python helper keeps 8799)
   keystand pair <code> | pair list | pair revoke <profile|--all>

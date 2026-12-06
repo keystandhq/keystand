@@ -252,7 +252,12 @@ export async function build(w: World, seed: Record<string, string> = {}) {
   );
   await Deno.chmod(`${w.kr}/config.json`, 0o600);
   await Deno.writeTextFile(`${w.kr}/ledger.json`, JSON.stringify(await entries(w), null, 1));
-  const items: Obj = { "keyrack-fingerprint|salt:install": { value: FP_SALT } };
+  // the salt under the new name and the pre-rename one, so either build (before or after the 2026-12-06 rename)
+  // reads it without copying it over (the copy itself is tested in fingerprint_test.ts)
+  const items: Obj = {
+    "keystand-fingerprint|salt:install": { value: FP_SALT },
+    "keyrack-fingerprint|salt:install": { value: FP_SALT },
+  };
   for (const k of ["A", "B", "C", "D", "D2", "E", "F", "K", "S1", "S2"] as const) {
     const site = { A: "groq", B: "groq", C: "openrouter", D: "openrouter", D2: "openrouter", E: "openrouter" }[
       k as string
@@ -277,6 +282,8 @@ export async function build(w: World, seed: Record<string, string> = {}) {
 //  - the helper's name / port / command in human texts: "keystand serve" vs "keyrack serve", the
 //    "keystand helper" vs "Keyrack helper", 8798 vs 8799, "the extension paired" vs "the extension" (D10, D12)
 //  - ledger entries TS creates: its extra lifecycle fields origin, owner, ownerEvidence, management, valueKnown (D19)
+//  - the default 1Password vault / Bitwarden folder: "KeyGal" in a Python build from before the 2026-12-06 rename,
+//    "Keystand" after it (store names are folded to the Python spelling by _assert.ts)
 export const ISO = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})?/g;
 export const LIFECYCLE_FIELDS = ["origin", "owner", "ownerEvidence", "management", "valueKnown"];
 
@@ -289,7 +296,8 @@ export function normText(s: string, w: World): string {
     .replaceAll("keystand get", "keyrack get")
     .replaceAll("keystand revoke", "keyrack revoke")
     .replaceAll("keystand rotate", "keyrack rotate")
-    .replaceAll("8798", "8799");
+    .replaceAll("8798", "8799")
+    .replace(/\b(vault|folder) KeyGal\b/g, "$1 Keystand");
 }
 
 export function norm(x: any, w: World, newIds: Map<string, string>): any {

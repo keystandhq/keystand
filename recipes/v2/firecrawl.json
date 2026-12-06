@@ -1,5 +1,5 @@
 {
-  "format": "keyrack.recipe/2",
+  "format": "keystand.recipe/2",
   "site": "firecrawl",
   "domains": ["firecrawl.dev"],
   "envVar": "FIRECRAWL_API_KEY",
@@ -24,7 +24,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.fill",
+      "name": "keystand.fill",
       "parameters": {
         "selectors": [
           ["input[name=\"api-key-name\"]"]
@@ -34,7 +34,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.mint",
+      "name": "keystand.mint",
       "parameters": {
         "selectors": [
           ["aria/Create key"],
@@ -44,7 +44,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.readKey",
+      "name": "keystand.readKey",
       "parameters": {
         "prefix": "fc-",
         "reveal": {

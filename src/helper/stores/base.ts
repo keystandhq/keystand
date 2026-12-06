@@ -15,13 +15,40 @@ import type { Result, RunFn, RunOpts } from "./runner.ts";
 
 export { InvalidIdent, valid, validate };
 
-// Names written INTO the stores keep the pre-rename spelling (kgstores/base.py explains why).
-export const STORED_NAME = "keygal";
-export const MARKER = "keygal";
-export const FIELD_ID = "keygal_id";
-export const FIELD_SITE = "keygal_site";
-export const FIELD_PERMS = "keygal_perms";
-export const DEFAULT_FOLDER = "KeyGal";
+// Names written INTO the stores: new items carry the Keystand spelling only (2026-12-06 rename). Items written
+// before it carry the KeyGal spelling (kept through the Keyrack era) or, in principle, Keyrack's; every reader
+// (find/list/read/meta/delete) accepts all three, newest first. An item is ours if it carries ANY marker plus the
+// matching id.
+export const STORED_NAME = "keystand";
+export const MARKER = "keystand";
+export const FIELD_ID = "keystand_id";
+export const FIELD_SITE = "keystand_site";
+export const FIELD_PERMS = "keystand_perms";
+export const DEFAULT_FOLDER = "Keystand";
+/** Pre-rename spellings, read only (never written): Keyrack, then KeyGal. */
+export const OLD_STORED_NAMES = ["keyrack", "keygal"] as const;
+export const OLD_DEFAULT_FOLDERS = ["Keyrack", "KeyGal"] as const;
+/** Every spelling a reader accepts, newest first. */
+export const STORED_NAMES: readonly string[] = [STORED_NAME, ...OLD_STORED_NAMES];
+export const MARKERS: readonly string[] = STORED_NAMES;
+export const DEFAULT_FOLDERS: readonly string[] = [DEFAULT_FOLDER, ...OLD_DEFAULT_FOLDERS];
+export type FieldKind = "id" | "site" | "perms";
+/** keystand_<kind>, keyrack_<kind>, keygal_<kind>: the names a reader tries, in order. */
+export function fieldNames(kind: FieldKind): string[] {
+  return STORED_NAMES.map((n) => `${n}_${kind}`);
+}
+/** `v` is one of our markers (any spelling). */
+export function isMarker(v: unknown): boolean {
+  return typeof v === "string" && MARKERS.includes(v);
+}
+/** The first present value of keystand_<kind>, keyrack_<kind>, keygal_<kind> through `get`, else null. */
+export function fieldOf(get: (name: string) => unknown, kind: FieldKind): any {
+  for (const n of fieldNames(kind)) {
+    const v = get(n);
+    if (v !== undefined && v !== null) return v;
+  }
+  return null;
+}
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -243,9 +270,12 @@ export function itemName(site: string, keyId: string, sep = "/"): string {
 }
 
 const reEsc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** [site, key_id] from `<name><sep><site><sep><id>` for any spelling of <name> (keystand, keyrack, keygal). */
 export function parseItemName(name: string | null | undefined, sep = "/"): [string, string] | null {
   const m = (name ?? "").match(
-    new RegExp(`^${STORED_NAME}${reEsc(sep)}([a-z0-9][a-z0-9_-]{0,63})${reEsc(sep)}([0-9a-f]{12})$`),
+    new RegExp(
+      `^(?:${STORED_NAMES.join("|")})${reEsc(sep)}([a-z0-9][a-z0-9_-]{0,63})${reEsc(sep)}([0-9a-f]{12})$`,
+    ),
   );
   return m ? [m[1], m[2]] : null;
 }

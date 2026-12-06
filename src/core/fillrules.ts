@@ -1,4 +1,4 @@
-// What an agent may type (docs/keyrack-v2-plan.md Phase 2, drive-surface hardening 3): the recipe-lint fill rules,
+// What an agent may type (docs/keystand-v2-plan.md Phase 2, drive-surface hardening 3): the recipe-lint fill rules,
 // checked in the helper and again in the extension (bundled into extension/replay.js). Allowed: {label}, {date},
 // {date+N} (1..3650), {code} (a gmailCode step's emailed verification code, only present inside that run) and
 // short literals with no @, no URL or domain, no key-like text and no long digit runs.

@@ -184,8 +184,8 @@ const noKeyOnDisk = async (kr: string) => {
     const t = await Deno.readTextFile(`${kr}/${f}`).catch(() => "");
     assert(!t.includes(FAKE_KEY), `${f} holds the key`);
   }
-  const db = await Deno.readFile(`${kr}/keyrack.db`).catch(() => new Uint8Array());
-  assert(!new TextDecoder("latin1").decode(db).includes(FAKE_KEY), "keyrack.db holds the key");
+  const db = await Deno.readFile(`${kr}/keystand.db`).catch(() => new Uint8Array());
+  assert(!new TextDecoder("latin1").decode(db).includes(FAKE_KEY), "keystand.db holds the key");
 };
 
 Deno.test({
@@ -261,7 +261,7 @@ Deno.test({
       );
       const final = JSON.parse(await Deno.readTextFile(`${t.kr}/ledger.json`));
       assert(
-        final.every((x: Obj) => !String(x.label ?? "").startsWith("keyrack-learntest")),
+        final.every((x: Obj) => !String(x.label ?? "").startsWith("keystand-learntest")),
         "learn test wrote nothing",
       );
       await noKeyOnDisk(t.kr);

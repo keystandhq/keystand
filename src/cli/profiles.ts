@@ -1,5 +1,5 @@
 // keystand `profiles` (list, scan, set, unset) and `doctor`: ports of cmd_profiles* and cmd_doctor in the Python
-// `keyrack` (same keyrack.profiles/1, keyrack.profiles.scan/1 and keyrack.doctor/1 JSON, same texts and exit codes;
+// `keystand-py` (same keystand.profiles/1, keystand.profiles.scan/1 and keystand.doctor/1 JSON, same texts and exit codes;
 // the helper is keystand's own on 8798). profiles.json is hand-written and authoritative: only `profiles set|unset`
 // writes it, never a scan or a run. sites.json is learned (the helper writes it; this file only reads it).
 // deno-lint-ignore-file no-explicit-any
@@ -56,7 +56,7 @@ async function sitesLoad(c: Ctx): Promise<sites.SitesDoc> {
   return sites.normalize(await readJson(join(c.home, "sites.json")));
 }
 
-/** keyrack.profiles/1: the Chrome profiles Keystand knows, and which site each is signed in to. */
+/** keystand.profiles/1: the Chrome profiles Keystand knows, and which site each is signed in to. */
 export async function profilesReport(c: Ctx, live: Obj[] | null): Promise<Obj> {
   const store = await sitesLoad(c), manual = await manualProfiles(c);
   const by = new Map<string, Obj>((live ?? []).map((x) => [x.profile as string, x]));
@@ -79,7 +79,7 @@ export async function profilesReport(c: Ctx, live: Obj[] | null): Promise<Obj> {
     ageSeconds: sites.ageSeconds(r.checkedAt),
   }));
   return {
-    schema: "keyrack.profiles/1",
+    schema: "keystand.profiles/1",
     helper: live !== null ? "running" : "not running",
     profiles: profs,
     sites: rows,
@@ -186,7 +186,7 @@ async function scan(c: Ctx, wanted: string[], f: Flags): Promise<number> {
       results.push({ profile: prof, site, state: d.state, account: d.account ?? null, why: d.why ?? null });
     }
   }
-  if (asJson) c.out(dumps({ schema: "keyrack.profiles.scan/1", results }, { indent: 2 }));
+  if (asJson) c.out(dumps({ schema: "keystand.profiles.scan/1", results }, { indent: 2 }));
   else {
     const rep = await profilesReport(c, live);
     printSiteTable(c, rep.sites.filter((r: Obj) => siteList.includes(r.site) && names.includes(r.profile)));
@@ -294,7 +294,7 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
         lines.push([
           "warn",
           `extension in ${x.profile} has engine ${x.engine || 1}; this build runs engine ${ENGINE}`,
-          "reload Keystand in that profile (keyrack reload, or chrome://extensions)",
+          "reload Keystand in that profile (keystand-py reload, or chrome://extensions)",
         ]);
       }
     }
@@ -316,7 +316,7 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
     lines.push([
       good ? "ok" : "warn",
       `config ok (${exists ? "config.json" : "defaults"}` + (mode ? `, mode ${mode}` : "") + ")",
-      good ? null : "chmod 600 ~/.keyrack/config.json",
+      good ? null : "chmod 600 ~/.keystand/config.json",
     ]);
     const rec = cfg.recovery();
     const names = [
@@ -338,12 +338,12 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
       lines.push([
         "fail",
         "no recovery store on this platform: Keystand won't mint",
-        'set "recovery" in ~/.keyrack/config.json',
+        'set "recovery" in ~/.keystand/config.json',
       ]);
     }
   } catch (x) {
     if (!(x instanceof ConfigError)) throw x;
-    lines.push(["fail", `config: ${x.message}`, "fix ~/.keyrack/config.json"]);
+    lines.push(["fail", `config: ${x.message}`, "fix ~/.keystand/config.json"]);
   } finally {
     if (fl) closeFlow(fl);
   }
@@ -369,7 +369,7 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
     ]);
   }
   if (f["--json"]) {
-    c.out(dumps({ schema: "keyrack.doctor/1", checks: lines.map(([l, t, n]) => ({ level: l, text: t, next: n })) }, {
+    c.out(dumps({ schema: "keystand.doctor/1", checks: lines.map(([l, t, n]) => ({ level: l, text: t, next: n })) }, {
       indent: 2,
     }));
   } else {

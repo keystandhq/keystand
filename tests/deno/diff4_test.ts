@@ -1,4 +1,4 @@
-// Phase 4 differential suite (docs/keyrack-v2-plan.md §9 Phase 4, §10): every JSON-capable command both builds have,
+// Phase 4 differential suite (docs/keystand-v2-plan.md §9 Phase 4, §10): every JSON-capable command both builds have,
 // run by the Python `keyrack` and by keystand against the same temp HOME (tests/deno/_diff4kit.ts: rebuilt from one
 // fixture at the same path before each side runs), with the fake store CLIs first on PATH and both helpers on dead
 // ports. Outputs, exit codes and the resulting ledger.json must be equal after the normalisation listed in

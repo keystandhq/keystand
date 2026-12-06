@@ -1,4 +1,4 @@
-// `keystand get <site> --dry-run`: the keyrack.dryrun/1 report of the Python `cmd_dry_get` / `dry_get_report`
+// `keystand get <site> --dry-run`: the keystand.dryrun/1 report of the Python `cmd_dry_get` / `dry_get_report`
 // (recipe, delivery plan + store readiness, ledger reuse candidates, profile routing). No job, nothing minted, no
 // value read. tests/deno/dryrun_test.ts compares it with the Python report for all 21 recipes; the intentional
 // differences are in tests/deno/DIFFERENCES.md (D10-D12).
@@ -9,6 +9,7 @@ import { recipeMinEngine } from "../core/feed.ts";
 import { lintAny } from "../core/recipe/lint_v2.ts";
 import { isV2 } from "../core/recipe/types.ts";
 import { v2ToV1 } from "../core/recipe/convert.ts";
+import { isStep } from "../core/recipe/names.ts";
 import { isObj, type Obj } from "../core/recipe/lint_v1.ts";
 import { Config, ConfigError, loadProject, plan } from "../core/config.ts";
 import { InvalidIdent } from "../core/idents.ts";
@@ -79,10 +80,10 @@ export async function dryRecipe(site: string, places: Places, today?: Date): Pro
   const [errors, warnings] = lintAny(r, site);
   const ss = steps(r);
   const v2 = isV2(r);
-  let mint: number | null = ss.findIndex((s) => v2 ? s.type === "customStep" && s.name === "keyrack.mint" : !!s.mints);
+  let mint: number | null = ss.findIndex((s) => v2 ? isStep(s, "mint") : !!s.mints);
   if (mint < 0) mint = null;
   const read = v2
-    ? (ss.find((s) => s.type === "customStep" && s.name === "keyrack.readKey")?.parameters ?? {})
+    ? (ss.find((s) => isStep(s, "readKey"))?.parameters ?? {})
     : (ss.find((s) => s.action === "readKey") ?? {});
   return {
     found: true,
@@ -182,12 +183,12 @@ export async function storeStatus(name: string, opts: Obj): Promise<StoreStatus>
     return {
       installed: true,
       ready: true,
-      detail: `service "${typeof opts.service === "string" ? opts.service : "keyrack"}"`,
+      detail: `service "${typeof opts.service === "string" ? opts.service : "keystand"}"`,
       fix: null,
     };
   }
   if (name === "secret-tool") {
-    const r = await run("secret-tool", ["lookup", "service", "keyrack-probe", "account", "none"]);
+    const r = await run("secret-tool", ["lookup", "service", "keystand-probe", "account", "none"]);
     if (!r) {
       return {
         installed: false,
@@ -232,11 +233,11 @@ async function projectRoot(start: string): Promise<string> {
 // ---------- the report ----------
 export async function dryGetReport(o: DryOpts): Promise<Obj> {
   const site = o.site;
-  const rep: Obj = { schema: "keyrack.dryrun/1", cmd: "get", site, status: "ok", problems: [] as string[] };
+  const rep: Obj = { schema: "keystand.dryrun/1", cmd: "get", site, status: "ok", problems: [] as string[] };
   const P = o.perms ?? [], S = o.scope ?? {};
   // pick_args / perms_args
   const label = o.label ?? null, kid = o.id ?? null;
-  const fail = (m: string) => ({ schema: "keyrack.dryrun/1", cmd: "get", site, status: "error", problems: [m] });
+  const fail = (m: string) => ({ schema: "keystand.dryrun/1", cmd: "get", site, status: "error", problems: [m] });
   if (label !== null && kid !== null) return fail("give --label or --id, not both");
   if (kid !== null && o.isNew) return fail("--id picks an existing key; it can't be combined with --new");
   if (label !== null && !shapeOk(label)) {

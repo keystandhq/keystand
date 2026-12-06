@@ -1,5 +1,5 @@
 {
-  "format": "keyrack.recipe/2",
+  "format": "keystand.recipe/2",
   "site": "deepseek",
   "domains": ["deepseek.com"],
   "envVar": "DEEPSEEK_API_KEY",
@@ -18,13 +18,13 @@
         ["aria/Create new API key"],
         ["text/Create new API key"]
       ],
-      "keyrack": {
+      "keystand": {
         "note": "Dialog 'Create new API key' has only a name (no expiry, scope or limit). Cap: 300 keys per account."
       }
     },
     {
       "type": "customStep",
-      "name": "keyrack.fill",
+      "name": "keystand.fill",
       "parameters": {
         "selectors": [
           ["input[placeholder=\"Name of the API key\"]"]
@@ -34,7 +34,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.mint",
+      "name": "keystand.mint",
       "parameters": {
         "selectors": [
           ["aria/Create API key"],
@@ -44,7 +44,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.readKey",
+      "name": "keystand.readKey",
       "parameters": {
         "prefix": "sk-"
       }

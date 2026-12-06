@@ -1,5 +1,5 @@
 {
-  "format": "keyrack.recipe/2",
+  "format": "keystand.recipe/2",
   "site": "fireworks",
   "domains": ["fireworks.ai"],
   "envVar": "FIREWORKS_API_KEY",
@@ -28,13 +28,13 @@
         ["aria/Personal key"],
         ["text/Personal key"]
       ],
-      "keyrack": {
+      "keystand": {
         "note": "Choose 'Personal key' (acts as the user; a service account key would need an extra resource)."
       }
     },
     {
       "type": "customStep",
-      "name": "keyrack.fill",
+      "name": "keystand.fill",
       "parameters": {
         "selectors": [
           ["input[name=\"name\"]"]
@@ -48,7 +48,7 @@
         ["aria/1 year"],
         ["text/1 year"]
       ],
-      "keyrack": {
+      "keystand": {
         "expect": "[role=listbox]",
         "note": "Expiration select trigger shows '1 year (<date>)'; options 7 days, 30 days, 90 days, 1 year, Custom. Re-clicked until its options list ([role=listbox]) appears (engine 3 expect); needs a live canary."
       }
@@ -62,7 +62,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.mint",
+      "name": "keystand.mint",
       "parameters": {
         "selectors": [
           ["aria/Generate personal key"],
@@ -72,7 +72,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.readKey",
+      "name": "keystand.readKey",
       "parameters": {
         "prefix": "fw_"
       }

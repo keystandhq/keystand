@@ -1,11 +1,12 @@
-// The share scrubber (scrub_recipe() in the keyrack script and extension/scrub.js; same fixtures in
+// The share scrubber (scrub_recipe() in keystand-py and extension/scrub.js; same fixtures in
 // tests/fixtures/scrub). Keeps the structure (steps, selectors, button text) and drops or masks anything
-// personal. v2 recipes get the same treatment for their selectors and custom-step parameters.
+// personal. v2 recipes (written in the keystand spelling, whatever they came in) get the same treatment for their selectors and custom-step parameters.
 // Pure: bundled into the extension too.
 import { keyRe, PLACEHOLDER_RE_G } from "./patterns.ts";
 import { isObj, isStr, type Obj, safeLiteral, STEP_KEYS } from "./recipe/lint_v1.ts";
 import { CUSTOM_PARAMS, STEP_KEYS_V2 } from "./recipe/lint_v2.ts";
 import { FORMAT_V2 } from "./recipe/types.ts";
+import { isFormatV2, modernStep } from "./recipe/names.ts";
 
 const SCRUB_EMAIL_RE = /[A-Za-z0-9_.+-]+@[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+/g;
 const SCRUB_UUID_RE = /[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/g;
@@ -67,19 +68,20 @@ function stepsV2(v: unknown): Obj[] {
   const out: Obj[] = [];
   for (const s of Array.isArray(v) ? v : []) {
     if (!isObj(s) || !isStr(s.type) || !Object.hasOwn(STEP_KEYS_V2, s.type)) continue;
-    let t = pick(s, STEP_KEYS_V2[s.type]);
-    if (isObj(t.keyrack)) {
-      const { note: _n, ...rest } = t.keyrack;
-      if (Object.keys(rest).length) t.keyrack = rest;
-      else delete t.keyrack;
+    let t = pick(modernStep(s), STEP_KEYS_V2[s.type]);
+    delete t.keyrack; // the old extras field: modernStep renamed it unless a `keystand` one was there too
+    if (isObj(t.keystand)) {
+      const { note: _n, ...rest } = t.keystand;
+      if (Object.keys(rest).length) t.keystand = rest;
+      else delete t.keystand;
     }
     if (t.type === "customStep") {
       if (!isStr(t.name) || !Object.hasOwn(CUSTOM_PARAMS, t.name) || !isObj(t.parameters)) continue;
       t.parameters = pick(t.parameters, [...CUSTOM_PARAMS[t.name]].filter((k) => k !== "note"));
-      if (t.name === "keyrack.fill" && !fillOk(t.parameters.value)) t.parameters.value = "{label}";
+      if (t.name === "keystand.fill" && !fillOk(t.parameters.value)) t.parameters.value = "{label}";
     } else if (t.type === "change" && !fillOk(t.value)) {
       // a personal literal: share it as a templated fill instead
-      t = { type: "customStep", name: "keyrack.fill", parameters: { selectors: t.selectors, value: "{label}" } };
+      t = { type: "customStep", name: "keystand.fill", parameters: { selectors: t.selectors, value: "{label}" } };
     }
     out.push(t);
   }
@@ -89,7 +91,7 @@ function stepsV2(v: unknown): Obj[] {
 /** A copy of a recipe (v1 or v2) that is safe to share. */
 export function scrubRecipe(r: unknown): Obj {
   const src: Obj = isObj(r) ? r : {};
-  const v2 = src.format === FORMAT_V2;
+  const v2 = isFormatV2(src.format);
   const out: Obj = {};
   if (v2) {
     out.format = FORMAT_V2;

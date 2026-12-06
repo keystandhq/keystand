@@ -1,5 +1,5 @@
 {
-  "format": "keyrack.brief/1",
+  "format": "keystand.brief/1",
   "site": "openrouter",
   "name": "OpenRouter",
   "updated": "2026-12-05",
@@ -54,7 +54,7 @@
     "value": {
       "model": "none",
       "options": ["Management keys only: Read/write", "Management keys only: Read only", "Management keys only: Custom (extra_permissions)"],
-      "keyrack": {
+      "keystand": {
         "perm": "not applicable to inference keys; limit them with a credit limit and expiry instead"
       }
     },

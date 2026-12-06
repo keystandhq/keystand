@@ -5,7 +5,7 @@
 // fake helper (Deno.serve on a random port) checks the phases and exit codes on the TS side only (Python's FakeHelper
 // test does the same for Python). Nothing touches the real ~/.keyrack, a real vault or a browser.
 import { assert, assertEquals } from "./_assert.ts";
-import { allowTestRoots, deadPort, pyCli, ROOT, tempHome, tsCli } from "./_helpers.ts";
+import { allowTestRoots, deadPort, PY_SCRIPT, pyCli, ROOT, tempHome, tsCli } from "./_helpers.ts";
 import { FAKE_TOOLS, writeWrapper } from "./_fakes.ts";
 import { lines, unifiedDiff } from "../../src/core/difflib.ts";
 import { mergeAdditive } from "../../src/helper/projectplan.ts";
@@ -98,17 +98,23 @@ interface Sc {
   remote?: string;
   gcfg?: Obj;
   scenario?: Obj;
-  pre?: Obj | string; // an existing .keyrack.json
+  pre?: Obj | string; // an existing project file (projName)
   args: string[];
   cwd?: "repo" | "root";
   extra?: (dir: string) => Promise<void>; // more files in the repo
 }
 
+// Each side's project file under the name that build reads first and writes (.keystand.json; .keyrack.json for a
+// Python build from before its rename), so neither side moves it; the move itself: "init: an old .keyrack.json ..."
+// below.
+const PY_NAME = PY_SCRIPT.endsWith("/keystand-py") ? ".keystand.json" : ".keyrack.json";
+const projName = (py: boolean) => py ? PY_NAME : ".keystand.json";
+
 async function side(b: Box, sc: Sc, py: boolean) {
   await reset(b, sc.gcfg, sc.scenario ?? null);
   const dir = sc.repo ? await repo(b, sc.repo, sc.remote) : await emptyGitDir(b);
   if (sc.pre !== undefined) {
-    await Deno.writeTextFile(`${dir}/.keyrack.json`, typeof sc.pre === "string" ? sc.pre : JSON.stringify(sc.pre));
+    await Deno.writeTextFile(`${dir}/${projName(py)}`, typeof sc.pre === "string" ? sc.pre : JSON.stringify(sc.pre));
   }
   await sc.extra?.(dir);
   const cli = py ? pyCli : tsCli;
@@ -120,7 +126,7 @@ async function side(b: Box, sc: Sc, py: boolean) {
   );
   return {
     r,
-    conf: await read(`${dir}/.keyrack.json`),
+    conf: await read(`${dir}/${projName(py)}`),
     ignore: await read(`${dir}/.gitignore`),
     dir,
   };
@@ -262,14 +268,32 @@ Deno.test("init: non-TTY without --yes writes nothing (exit 2); --yes writes and
   const d = await repo(b, "unknownrepo");
   const r1 = await tsCli(["init", "--json"], b.home, d, { env: b.env });
   assertEquals(r1.code, 2);
-  assertEquals(await read(`${d}/.keyrack.json`), "<missing>");
+  assertEquals(await read(`${d}/.keystand.json`), "<missing>");
   assertEquals(JSON.parse(r1.stdout).write.written, false);
   const r2 = await tsCli(["init", "--json", "--yes"], b.home, d, { env: b.env });
   assertEquals(r2.code, 0);
   assertEquals(JSON.parse(r2.stdout).write.written, true);
-  assertEquals(JSON.parse(await read(`${d}/.keyrack.json`)), { version: 1, stores: ["env"], sites: {} });
+  assertEquals(JSON.parse(await read(`${d}/.keystand.json`)), { version: 1, stores: ["env"], sites: {} });
+  assertEquals(await read(`${d}/.keyrack.json`), "<missing>");
   const r3 = await tsCli(["init", "--json", "--yes"], b.home, d, { env: b.env });
   assertEquals([r3.code, JSON.parse(r3.stdout).write.changes], [0, false]);
+});
+
+Deno.test("init: an old .keyrack.json (or .keygal.json) is read, written back as .keystand.json, and left in place", async () => {
+  for (const old of [".keyrack.json", ".keygal.json"]) {
+    const b = await box();
+    await reset(b);
+    const d = await repo(b, "unknownrepo");
+    const mine = { version: 1, stores: ["env"], sites: {}, strict: true };
+    await Deno.writeTextFile(`${d}/${old}`, JSON.stringify(mine));
+    const r = await tsCli(["init", "--yes"], b.home, d, { env: b.env });
+    assertEquals(r.code, 0, r.stderr);
+    assert(r.stdout.includes(`keystand: ${old} is no longer read now that .keystand.json exists`), r.stdout);
+    assertEquals(JSON.parse(await read(`${d}/.keystand.json`)), mine); // the user's values kept
+    assertEquals(JSON.parse(await read(`${d}/${old}`)), mine); // never deleted by init
+    const j = JSON.parse((await tsCli(["init", "--yes", "--json"], b.home, d, { env: b.env })).stdout);
+    assertEquals([j.write.changes, j.write.replaces ?? null], [false, null]); // .keystand.json now wins
+  }
 });
 
 Deno.test("difflib.unifiedDiff matches Python difflib on small JSON edits", async () => {
@@ -410,7 +434,7 @@ async function withHelper<T>(script: Script, fn: (port: number, reqs: Obj[]) => 
 }
 
 async function up(b: Box, dir: string, port: number, ...args: string[]) {
-  const r = await tsCli(["up", ...args], b.home, dir, { env: { ...b.env, KEYRACK_NEXT_PORT: String(port) } });
+  const r = await tsCli(["up", ...args], b.home, dir, { env: { ...b.env, KEYSTAND_NEXT_PORT: String(port) } });
   return r;
 }
 

@@ -123,22 +123,25 @@ Deno.test("v2: selector rules (order, shape, per-account values, destructive tex
   );
   assert(errs({ type: "click", selectors: [["aria/Delete key"]] }).some((e) => e.includes("destructive")));
   assert(errs({ type: "close" }).some((e) => e.includes("type must be one of")));
-  assert(errs({ type: "change", selectors: [["#n"]], value: "{label}" }).some((e) => e.includes("keyrack.fill")));
-  assert(errs({ type: "customStep", name: "keyrack.eval", parameters: {} }).some((e) => e.includes(".name: one of")));
+  assert(errs({ type: "change", selectors: [["#n"]], value: "{label}" }).some((e) => e.includes("keystand.fill")));
+  assert(errs({ type: "customStep", name: "keystand.eval", parameters: {} }).some((e) => e.includes(".name: one of")));
   assert(
-    errs({ type: "click", selectors: [["aria/Go"]], keyrack: { script: "x" } }).some((e) =>
+    errs({ type: "click", selectors: [["aria/Go"]], keystand: { script: "x" } }).some((e) =>
       e.includes("unknown field 'script'")
     ),
   );
-  assertEquals(errs({ type: "click", selectors: [["aria/Go", "aria/Deeper"]], keyrack: { note: "shadow chain" } }), []);
+  assertEquals(
+    errs({ type: "click", selectors: [["aria/Go", "aria/Deeper"]], keystand: { note: "shadow chain" } }),
+    [],
+  );
 });
 
-Deno.test("v2: format must be keyrack.recipe/2 and mints/readKey order holds", async () => {
+Deno.test("v2: format must be keystand.recipe/2 and mints/readKey order holds", async () => {
   const r = v1ToV2(await readJson(`${ROOT}/recipes/groq.json`)) as any;
-  assert(lintV2({ ...r, format: "keyrack.recipe/3" })[0].some((e) => e.startsWith("format:")));
+  assert(lintV2({ ...r, format: "keystand.recipe/3" })[0].some((e) => e.startsWith("format:")));
   const swapped = { ...r, steps: [...r.steps] };
-  const mi = swapped.steps.findIndex((s: any) => s.name === "keyrack.mint");
-  const ri = swapped.steps.findIndex((s: any) => s.name === "keyrack.readKey");
+  const mi = swapped.steps.findIndex((s: any) => s.name === "keystand.mint");
+  const ri = swapped.steps.findIndex((s: any) => s.name === "keystand.readKey");
   [swapped.steps[mi], swapped.steps[ri]] = [swapped.steps[ri], swapped.steps[mi]];
   assert(lintV2(swapped)[0].includes("steps: readKey must come after the mints step"));
 });
@@ -159,11 +162,11 @@ const v1With = (step: Record<string, unknown>) =>
   }, "example")[0];
 const v2With = (step: Record<string, unknown>) =>
   lintV2({
-    format: "keyrack.recipe/2",
+    format: "keystand.recipe/2",
     ...BASE,
-    steps: [step, { type: "customStep", name: "keyrack.mint", parameters: { selectors: [["aria/Create"]] } }, {
+    steps: [step, { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Create"]] } }, {
       type: "customStep",
-      name: "keyrack.readKey",
+      name: "keystand.readKey",
       parameters: { prefix: "ex_" },
     }],
   }, "example")[0];
@@ -201,16 +204,16 @@ Deno.test("v1: risky and destructive words stay allowed inside revoke", () => {
   assertEquals(hardened(lintV1(r)[0]), []);
 });
 
-Deno.test("v2: the same rules on aria/text/CSS alternatives, keyrack textRe, options and fills", () => {
+Deno.test("v2: the same rules on aria/text/CSS alternatives, keystand textRe, options and fills", () => {
   const cases: [Record<string, unknown>, string][] = [
     [{ type: "click", selectors: [["aria/De​lete"]] }, "steps[0].selectors[0]: contains invisible"],
     [{ type: "click", selectors: [["aria/Rеvоkе"]] }, "steps[0].selectors[0]: destructive wording"],
     [{ type: "doubleClick", selectors: [["text/Billing"]] }, "steps[0].selectors[0]: targets a risky area"],
     [{ type: "click", selectors: [[".danger-zone .btn"]] }, "steps[0].selectors[0]: targets a risky area"],
-    [{ type: "click", selectors: [["aria/x"]], keyrack: { textRe: "Members?" } }, "steps[0].keyrack.textRe: targets"],
+    [{ type: "click", selectors: [["aria/x"]], keystand: { textRe: "Members?" } }, "steps[0].keystand.textRe: targets"],
     [{ type: "change", selectors: [["#invite-email"]], value: "x" }, "steps[0].selectors[0]: targets a risky area"],
     [
-      { type: "customStep", name: "keyrack.select", parameters: { selectors: [["#s"]], option: "Οwner" } },
+      { type: "customStep", name: "keystand.select", parameters: { selectors: [["#s"]], option: "Οwner" } },
       "steps[0].parameters.option: targets a risky area",
     ],
   ];

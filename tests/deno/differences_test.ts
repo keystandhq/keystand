@@ -1,6 +1,6 @@
 // Every intentional difference in tests/deno/DIFFERENCES.md, asserted (so it stays intentional).
 import { assert, assertEquals } from "./_assert.ts";
-import { allowTestRoots, oracle, pyCli, readJson, ROOT, tempHome, tsCli } from "./_helpers.ts";
+import { allowTestRoots, oracle, PY_SCRIPT, pyCli, readJson, ROOT, tempHome, tsCli } from "./_helpers.ts";
 import { lintV1, regexProblem } from "../../src/core/recipe/lint_v1.ts";
 import { recipeHash } from "../../src/core/pyjson.ts";
 import { v1ToV2 } from "../../src/core/recipe/convert.ts";
@@ -313,9 +313,9 @@ Deno.test("D19: list --long (keyrack.list/2) and the lifecycle fields on entries
   assertEquals([tsNew.origin, tsNew.owner, tsNew.valueKnown], ["imported", "unknown", true]);
 });
 
-Deno.test("D20: keystand keeps keyrack.db (+ a one-time ledger.json.v2.bak) next to ledger.json", async () => {
+Deno.test("D20: keystand keeps keystand.db (+ a one-time ledger.json.v2.bak) next to ledger.json", async () => {
   const r = await both([{ args: ["label", ID.K, "renamed", "--json"] }]);
-  for (const f of ["keyrack.db", "ledger.json.v2.bak"]) {
+  for (const f of ["keystand.db", "ledger.json.v2.bak"]) {
     assert(r.ts.krFiles.includes(f), `${f}: ${r.ts.krFiles}`);
     assert(!r.py.krFiles.includes(f), `${f}: ${r.py.krFiles}`);
   }
@@ -404,7 +404,7 @@ Deno.test("D24: keystand's get adds no Keychain backup copy by default (decision
 });
 
 Deno.test("D27: `keyrack gmail` (Gmail API) is Python-only; keystand reads codes through the extension", async () => {
-  const py = await Deno.readTextFile(`${ROOT}/keyrack`);
+  const py = await Deno.readTextFile(PY_SCRIPT);
   assert(py.includes('sub.add_parser("gmail"'), "the Python CLI has `gmail`");
   const main = await Deno.readTextFile(`${ROOT}/src/cli/main.ts`);
   assert(main.includes('"gmail-code"'), "keystand has gmail-code (extension path)");

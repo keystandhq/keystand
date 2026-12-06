@@ -1,4 +1,4 @@
-// The signed recipe feed (verify_bundle()/version_ok() in the keyrack script, extension/feed.js): an
+// The signed recipe feed (verify_bundle()/version_ok() in keystand-py, extension/feed.js): an
 // Ed25519 signature (WebCrypto) over the exact bytes of recipes.json under a pinned key, then every
 // recipe's hash. Pure (WebCrypto only): bundled into the extension too.
 import { recipeHash } from "./pyjson.ts";
@@ -10,7 +10,7 @@ export const TRUSTED_KEYS: Record<string, string> = { UNSET: "" };
 export const FEED_FORMAT = 1;
 export const FEED_MIN_ENGINE = 2;
 export const SHIP_LEVELS = ["canary", "minted", "lifecycle"];
-export const FEED_URL = "https://indraneelk.github.io/keyrack-recipes/v1/recipes.json";
+export const FEED_URL = "https://indraneelk.github.io/keystand-recipes/v1/recipes.json";
 
 export class FeedError extends Error {}
 
@@ -94,7 +94,7 @@ const steps = (r: Obj): Obj[] => (Array.isArray(r.steps) ? r.steps : []).filter(
 const revoke = (r: Obj): Obj => (isObj(r.revoke) ? r.revoke : {});
 const check = (r: Obj): Obj => (isObj(r.check) ? r.check : {});
 
-/** ENGINE_FEATURES in the keyrack script: which engine a v1 recipe needs. */
+/** ENGINE_FEATURES in keystand-py: which engine a v1 recipe needs. */
 export const ENGINE_FEATURES: [number, string, (r: Obj) => boolean][] = [
   [2, "domains guard", (r) => truthy(r.domains)],
   [2, "revoke.menuItem", (r) => truthy(revoke(r).menuItem)],

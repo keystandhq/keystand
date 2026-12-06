@@ -1,4 +1,6 @@
-// Recipe types, formats v1 and v2 (docs/keyrack-v2-plan.md §2, schema/recipe*.schema.json).
+// Recipe types, formats v1 and v2 (docs/keystand-v2-plan.md §2, schema/recipe*.schema.json).
+import { FORMAT_V2, isFormatV2 } from "./names.ts";
+export { FORMAT_V2 };
 
 export type Label = string | string[];
 export type Pick = "first" | "last" | number;
@@ -74,7 +76,7 @@ export interface RecipeV1 extends RecipeMeta {
   steps: StepV1[];
 }
 
-// ---------- v2 (Chrome DevTools Recorder steps + keyrack custom steps) ----------
+// ---------- v2 (Chrome DevTools Recorder steps + keystand custom steps; old keyrack.* names: ./names.ts) ----------
 /** One alternative: a selector string, or a chain of them (shadow DOM / frames), as Recorder exports them. */
 export type SelectorAlt = string | string[];
 
@@ -90,6 +92,8 @@ interface Base {
   frame?: number[];
   timeout?: number;
   assertedEvents?: unknown[];
+  keystand?: Extras;
+  /** the extras field before the 2026-12-06 rename (read, never written) */
   keyrack?: Extras;
 }
 
@@ -142,17 +146,15 @@ export interface SelectParams {
 }
 
 export type CustomStepV2 =
-  | { type: "customStep"; name: "keyrack.mint"; parameters: MintParams; target?: string; timeout?: number }
-  | { type: "customStep"; name: "keyrack.readKey"; parameters: ReadKeyParams; target?: string; timeout?: number }
-  | { type: "customStep"; name: "keyrack.fill"; parameters: FillParams; target?: string; timeout?: number }
-  | { type: "customStep"; name: "keyrack.select"; parameters: SelectParams; target?: string; timeout?: number };
+  | { type: "customStep"; name: "keystand.mint"; parameters: MintParams; target?: string; timeout?: number }
+  | { type: "customStep"; name: "keystand.readKey"; parameters: ReadKeyParams; target?: string; timeout?: number }
+  | { type: "customStep"; name: "keystand.fill"; parameters: FillParams; target?: string; timeout?: number }
+  | { type: "customStep"; name: "keystand.select"; parameters: SelectParams; target?: string; timeout?: number };
 
 export type StepV2 = StdStepV2 | CustomStepV2;
 
-export const FORMAT_V2 = "keyrack.recipe/2";
-
 export interface RecipeV2 extends RecipeMeta {
-  format: typeof FORMAT_V2;
+  format: typeof FORMAT_V2 | "keyrack.recipe/2";
   title?: string;
   steps: StepV2[];
 }
@@ -160,5 +162,5 @@ export interface RecipeV2 extends RecipeMeta {
 export type Recipe = RecipeV1 | RecipeV2;
 
 export function isV2(r: unknown): r is RecipeV2 {
-  return !!r && typeof r === "object" && (r as { format?: unknown }).format === FORMAT_V2;
+  return !!r && typeof r === "object" && isFormatV2((r as { format?: unknown }).format);
 }

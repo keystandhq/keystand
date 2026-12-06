@@ -1,4 +1,4 @@
-// lint_files() in the keyrack script: lint each file, then the library-wide check (every envVar/envAlias
+// lint_files() in keystand-py (the Python build): lint each file, then the library-wide check (every envVar/envAlias
 // is claimed by one recipe only). v2 files get lint_v2; v1 files get Python's exact rules (plus the trust
 // rules with `strict`).
 import * as fs from "../fs.ts";

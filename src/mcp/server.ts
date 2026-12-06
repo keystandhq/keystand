@@ -1,5 +1,5 @@
 // `keystand mcp`: a Model Context Protocol server over stdio, written by hand (no SDK; zero dependencies).
-// Spec revision 2025-11-25 (docs/keyrack-v2-plan.md §5): newline-delimited JSON-RPC 2.0 on stdin/stdout, one
+// Spec revision 2025-11-25 (docs/keystand-v2-plan.md §5): newline-delimited JSON-RPC 2.0 on stdin/stdout, one
 // message per line; stdout carries only protocol messages, logs go to stderr.
 //
 //   initialize                 -> {protocolVersion, capabilities: {tools: {listChanged: false}}, serverInfo, instructions}

@@ -1,5 +1,5 @@
 {
-  "format": "keyrack.recipe/2",
+  "format": "keystand.recipe/2",
   "site": "replicate",
   "domains": ["replicate.com"],
   "envVar": "REPLICATE_API_TOKEN",
@@ -13,7 +13,7 @@
   "steps": [
     {
       "type": "customStep",
-      "name": "keyrack.fill",
+      "name": "keystand.fill",
       "parameters": {
         "selectors": [
           ["input[name=\"name\"]"]
@@ -24,7 +24,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.mint",
+      "name": "keystand.mint",
       "parameters": {
         "selectors": [
           ["aria/Create token"],
@@ -35,7 +35,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.readKey",
+      "name": "keystand.readKey",
       "parameters": {
         "prefix": "r8_",
         "note": "Reveal page shows the raw token once (40 chars: r8_ + 37 alnum). After Done, rows mask as r8_XXX***… to the end (no tail)."
@@ -47,7 +47,7 @@
         ["aria/Done"],
         ["text/Done"]
       ],
-      "keyrack": {
+      "keystand": {
         "note": "Reveal dismissal — back to the list page."
       }
     }

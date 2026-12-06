@@ -1,4 +1,4 @@
-// Site briefs (docs/keyrack-v2-plan.md §7.1, Phase 2 exit): the five seed briefs lint clean; a brief with a step,
+// Site briefs (docs/keystand-v2-plan.md §7.1, Phase 2 exit): the five seed briefs lint clean; a brief with a step,
 // a selector, a fill value, an email, a key, an off-domain or http URL, or an observed fact without its run fails.
 import { assert, assertEquals } from "./_assert.ts";
 import { ROOT, tempHome, tsCli } from "./_helpers.ts";
@@ -55,7 +55,7 @@ Deno.test("brief lint: steps, selectors, fills, PII, off-domain URLs and anonymo
     b.check.confidence = "observed";
     b.check.run = { account: "me" };
   }, "never an account");
-  bad((b) => b.format = "keyrack.recipe/2", "format");
+  bad((b) => b.format = "keystand.recipe/2", "format");
   bad((b) => delete b.envVars, "envVars: required");
   bad((b) => b.check.fetchedAt = "yesterday", "fetchedAt");
   bad((b) => b.expiry = { value: {}, source: "https://openrouter.ai/docs" }, "expiry.confidence: required");

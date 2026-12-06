@@ -1,7 +1,7 @@
-// Chrome DevTools Recorder JSON -> recipe v2 (docs/keyrack-v2-plan.md §2). The first navigate becomes
+// Chrome DevTools Recorder JSON -> recipe v2 (docs/keystand-v2-plan.md §2). The first navigate becomes
 // startUrl, setViewport and recorder-only fields (assertedEvents with page titles/URLs, target, offsets)
-// are dropped, selectors are reordered aria -> text -> CSS, the chosen click becomes keyrack.mint with a
-// keyrack.readKey after it, and personal-looking literals become {label}. Pure: bundled into the extension.
+// are dropped, selectors are reordered aria -> text -> CSS, the chosen click becomes keystand.mint with a
+// keystand.readKey after it, and personal-looking literals become {label}. Pure: bundled into the extension.
 import { FORMAT_V2 } from "./types.ts";
 import { parseAlt } from "./selectors.ts";
 import { isObj, isStr, type Obj, safeLiteral } from "./lint_v1.ts";
@@ -57,10 +57,10 @@ export function importChrome(rec: unknown, o: ImportOpts): ImportResult {
     if (Array.isArray(t.selectors)) t.selectors = reorder(t.selectors);
     if (i === o.mint) {
       if (s.type !== "click") throw new Error(`step ${i} is a ${s.type}, not a click: it can't be the mint step`);
-      steps.push({ type: "customStep", name: "keyrack.mint", parameters: { selectors: t.selectors } });
+      steps.push({ type: "customStep", name: "keystand.mint", parameters: { selectors: t.selectors } });
       steps.push({
         type: "customStep",
-        name: "keyrack.readKey",
+        name: "keystand.readKey",
         parameters: o.readPrefix ? { prefix: o.readPrefix } : {},
       });
       return;
@@ -68,7 +68,7 @@ export function importChrome(rec: unknown, o: ImportOpts): ImportResult {
     if (s.type === "change" && !(isStr(s.value) && safeLiteral(s.value))) {
       steps.push({
         type: "customStep",
-        name: "keyrack.fill",
+        name: "keystand.fill",
         parameters: { selectors: t.selectors, value: "{label}" },
       });
       return;

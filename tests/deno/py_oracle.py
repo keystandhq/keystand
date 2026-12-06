@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""The Python side of the differential tests (tests/deno/diff_test.ts). Loads the `keyrack` script the way
-tests/_kg.py does (HOME is a fresh temp folder first, KEYRACK_/KEYGAL_ env dropped), runs one function over
-JSON input and prints JSON. It never touches the real ~/.keyrack.
+"""The Python side of the differential tests (tests/deno/diff_test.ts). Loads the Python build (`keystand-py`, or
+`keyrack` in a checkout from before the rename) the way tests/_kg.py does (HOME is a fresh temp folder first,
+KEYSTAND_/KEYRACK_/KEYGAL_ env dropped), runs one function over JSON input and prints JSON. It never touches the
+real ~/.keystand or ~/.keyrack.
 
   py_oracle.py lint FILE...          {path: [errors, warnings]}   (lint_files)
   py_oracle.py lintobj               stdin [[site|null, recipe], ...] -> [[errors, warnings], ...]
@@ -35,12 +36,14 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-# KEYRACK_ORACLE_HOME: a temp HOME the TS side shares (dryrun); never the real one (the caller makes it)
-os.environ["HOME"] = os.environ.pop("KEYRACK_ORACLE_HOME", None) or tempfile.mkdtemp(prefix="keyrack-oracle-home-")
-for v in [k for k in os.environ if k.startswith(("KEYRACK_", "KEYGAL_"))]:
+# The Python build: ./keystand-py after the Keystand rename, else ./keyrack (a checkout from before it).
+PY_SCRIPT = ROOT / "keystand-py" if (ROOT / "keystand-py").is_file() else ROOT / "keyrack"
+# KEYSTAND_ORACLE_HOME: a temp HOME the TS side shares (dryrun); never the real one (the caller makes it)
+os.environ["HOME"] = os.environ.pop("KEYSTAND_ORACLE_HOME", None) or tempfile.mkdtemp(prefix="keystand-oracle-home-")
+for v in [k for k in os.environ if k.startswith(("KEYSTAND_", "KEYRACK_", "KEYGAL_"))]:
     os.environ.pop(v)
 sys.path.insert(0, str(ROOT))
-loader = importlib.machinery.SourceFileLoader("keyrack_oracle", str(ROOT / "keyrack"))
+loader = importlib.machinery.SourceFileLoader("keyrack_oracle", str(PY_SCRIPT))
 spec = importlib.util.spec_from_loader("keyrack_oracle", loader)
 kg = importlib.util.module_from_spec(spec)
 loader.exec_module(kg)

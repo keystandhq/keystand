@@ -1,5 +1,5 @@
 {
-  "format": "keyrack.recipe/2",
+  "format": "keystand.recipe/2",
   "site": "sentry",
   "domains": ["sentry.io"],
   "envVar": "SENTRY_AUTH_TOKEN",
@@ -21,7 +21,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.fill",
+      "name": "keystand.fill",
       "parameters": {
         "selectors": [
           ["input[name=\"name\"]"]
@@ -34,7 +34,7 @@
       "selectors": [
         ["#Organization--permission"]
       ],
-      "keyrack": {
+      "keystand": {
         "note": "Organization permission select (react-select); opens No Access / Read / Read & Write / Admin. A token with no scopes is refused."
       }
     },
@@ -44,13 +44,13 @@
         ["aria/Read"],
         ["text/Read"]
       ],
-      "keyrack": {
+      "keystand": {
         "note": "exact match: org:read, least privilege."
       }
     },
     {
       "type": "customStep",
-      "name": "keyrack.mint",
+      "name": "keystand.mint",
       "parameters": {
         "selectors": [
           ["aria/Create Token"],
@@ -60,7 +60,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.readKey",
+      "name": "keystand.readKey",
       "parameters": {
         "prefix": "sntry"
       }

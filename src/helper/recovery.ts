@@ -4,7 +4,9 @@
 // argv, output never logged. Tests put fake `security`/`secret-tool` first on PATH (tests/fakes/fakecli.py).
 import type { Entry } from "../core/ledger.ts";
 
-const SERVICES = ["keyrack", "keygal"]; // keygal: items written before the rename (read only)
+// keystand: written now; keyrack, keygal: items written before the renames (read only). The Keychain service and the
+// secret-tool attribute spelling (service=<s>, <s>_id, <s>_site, managed_by=<s>) are the same word.
+const SERVICES = ["keystand", "keyrack", "keygal"];
 const NOT_FOUND = 44; // security(1): "The specified item could not be found in the keychain."
 
 function childEnv(): Record<string, string> {
@@ -63,23 +65,25 @@ export async function readRecovery(e: Entry): Promise<[string | null, string | n
       }
     } else if (p.store === "secret-tool") {
       const [site, kid] = acct.split(":");
-      // the attributes kgstores/secret_tool.py writes (names keep the KeyGal spelling, kgstores/base.py)
-      const r = await run("secret-tool", [
-        "lookup",
-        "service",
-        "keygal",
-        "account",
-        acct,
-        "keygal_id",
-        kid,
-        "keygal_site",
-        site,
-        "managed_by",
-        "keygal",
-      ]);
-      if (!r) return [null, "secret-tool not found"];
-      const v = r.out.replace(/\n$/, "");
-      if (r.code === 0 && v) return [v, null];
+      // the attributes the secret-tool store writes (src/helper/stores/secret_tool.ts), in every spelling
+      for (const n of SERVICES) {
+        const r = await run("secret-tool", [
+          "lookup",
+          "service",
+          n,
+          "account",
+          acct,
+          `${n}_id`,
+          kid,
+          `${n}_site`,
+          site,
+          "managed_by",
+          n,
+        ]);
+        if (!r) return [null, "secret-tool not found"];
+        const v = r.out.replace(/\n$/, "");
+        if (r.code === 0 && v) return [v, null];
+      }
     }
   }
   return [null, "no copy keystand can read yet (Keychain/secret-tool only until Phase 4; use `keystand check`)"];

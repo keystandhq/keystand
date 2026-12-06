@@ -61,7 +61,7 @@ export class DopplerStore extends Store {
         true,
         false,
         "logged in; no project/config set",
-        "set stores.doppler.project and stores.doppler.config in ~/.keyrack/config.json",
+        "set stores.doppler.project and stores.doppler.config in ~/.keystand/config.json",
       );
     }
     return new StoreStatus(true, true, `logged in; ${this.opt("project")}/${this.opt("config")}`);

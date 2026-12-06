@@ -1,5 +1,5 @@
 {
-  "format": "keyrack.brief/1",
+  "format": "keystand.brief/1",
   "site": "resend",
   "name": "Resend",
   "updated": "2026-12-05",
@@ -69,7 +69,7 @@
         "full_access",
         "sending_access"
       ],
-      "keyrack": {
+      "keystand": {
         "perm read": "not available (no read-only role)",
         "perm all": "full_access",
         "scope": "sending_access, optionally one domain"

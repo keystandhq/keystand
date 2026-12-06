@@ -1,5 +1,5 @@
 {
-  "format": "keyrack.brief/1",
+  "format": "keystand.brief/1",
   "site": "openai",
   "name": "OpenAI API Platform",
   "updated": "2026-12-05",
@@ -56,7 +56,7 @@
     "value": {
       "model": "scopes",
       "options": ["All", "Restricted (per resource: None, Read, Write or request-specific)", "Read only"],
-      "keyrack": {
+      "keystand": {
         "perm read": "Read only, API scopes [api.all.read]",
         "perm all": "All, API scopes empty array (still capped by the owner's permissions)",
         "scope": "Restricted with per-resource scopes such as api.files.read"

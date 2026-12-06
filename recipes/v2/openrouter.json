@@ -1,5 +1,5 @@
 {
-  "format": "keyrack.recipe/2",
+  "format": "keystand.recipe/2",
   "site": "openrouter",
   "domains": ["openrouter.ai"],
   "envVar": "OPENROUTER_API_KEY",
@@ -25,7 +25,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.fill",
+      "name": "keystand.fill",
       "parameters": {
         "selectors": [
           ["input#name"]
@@ -46,7 +46,7 @@
         ["aria/90 days"],
         ["text/90 days"]
       ],
-      "keyrack": {
+      "keystand": {
         "note": "required field; options 1 hour .. 1 year, No expiration"
       }
     },
@@ -63,13 +63,13 @@
         ["aria/$50"],
         ["text/$50"]
       ],
-      "keyrack": {
+      "keystand": {
         "note": "required field; options $50, $250, $1,000, Custom amount, No limit. $50 caps a leaked agent key."
       }
     },
     {
       "type": "customStep",
-      "name": "keyrack.mint",
+      "name": "keystand.mint",
       "parameters": {
         "selectors": [
           ["aria/Create"],
@@ -79,7 +79,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.readKey",
+      "name": "keystand.readKey",
       "parameters": {
         "prefix": "sk-or-v1-",
         "from": "response",

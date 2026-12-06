@@ -1,4 +1,4 @@
-// The keyrack.gmailCode step: the search URL, the code/link extraction, the step mapping (both recipe
+// The keystand.gmailCode step: the search URL, the code/link extraction, the step mapping (both recipe
 // formats), and the lint rules around it (including the per-site emailVerify block).
 import { assert, assertEquals } from "./_assert.ts";
 import { allowTestRoots, readJson, ROOT } from "./_helpers.ts";
@@ -71,8 +71,8 @@ Deno.test("substituteCode replaces every {code}", () => {
   assertEquals(substituteCode("{code}{code}", "1"), "11");
 });
 
-Deno.test("stepOp maps keyrack.gmailCode (defaults and clamps) and still refuses unknown custom steps", () => {
-  assertEquals(stepOp({ type: "customStep", name: "keyrack.gmailCode", parameters: {} }), {
+Deno.test("stepOp maps keystand.gmailCode (defaults and clamps) and still refuses unknown custom steps", () => {
+  assertEquals(stepOp({ type: "customStep", name: "keystand.gmailCode", parameters: {} }), {
     kind: "gmailCode",
     from: "",
     since: 15,
@@ -80,19 +80,23 @@ Deno.test("stepOp maps keyrack.gmailCode (defaults and clamps) and still refuses
     want: "code",
     hosts: [],
     timeout: 25000,
-    type: "keyrack.gmailCode",
+    type: "keystand.gmailCode",
   });
   assertEquals(
-    stepOp({ type: "customStep", name: "keyrack.gmailCode", parameters: { want: "link", hosts: ["clerk.com", "x<>"] } })
+    stepOp({
+      type: "customStep",
+      name: "keystand.gmailCode",
+      parameters: { want: "link", hosts: ["clerk.com", "x<>"] },
+    })
       .want,
     "link",
   );
   assertEquals(
-    stepOp({ type: "customStep", name: "keyrack.gmailCode", parameters: { hosts: ["clerk.com", "x<>"] } }).hosts,
+    stepOp({ type: "customStep", name: "keystand.gmailCode", parameters: { hosts: ["clerk.com", "x<>"] } }).hosts,
     ["clerk.com"],
   );
-  assertEquals(stepOp({ type: "customStep", name: "keyrack.gmailCode", parameters: { since: 99999 } }).since, 120);
-  assertEquals(stepOp({ type: "customStep", name: "keyrack.other" }).kind, "refuse");
+  assertEquals(stepOp({ type: "customStep", name: "keystand.gmailCode", parameters: { since: 99999 } }).since, 120);
+  assertEquals(stepOp({ type: "customStep", name: "keystand.other" }).kind, "refuse");
 });
 
 Deno.test("gmailCode round-trips v1 <-> v2 with the converter", () => {
@@ -101,11 +105,11 @@ Deno.test("gmailCode round-trips v1 <-> v2 with the converter", () => {
   assertEquals(v2.kind, "gmailCode");
   assertEquals(v2.from, "clerk");
   const back = v2ToV1({
-    format: "keyrack.recipe/2",
+    format: "keystand.recipe/2",
     site: "x",
     steps: [{
       type: "customStep",
-      name: "keyrack.gmailCode",
+      name: "keystand.gmailCode",
       parameters: { from: "clerk", since: 15, want: "code", note: "n" },
     }],
   });

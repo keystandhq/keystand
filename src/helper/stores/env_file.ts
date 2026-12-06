@@ -29,7 +29,7 @@ import { scopeOf, sha256Hex } from "./_py.ts";
 
 export const SAFE_VALUE = /^[A-Za-z0-9_\-.:+/=~@%^,]+$/;
 export const ENV_NAME = /^(\.env[A-Za-z0-9_.-]{0,60}|[A-Za-z0-9_.-]{1,60}\.env)$/;
-export const FORBIDDEN_DIRS = [".ssh", ".aws", ".gnupg", ".keyrack", ".keygal", ".config"]; // .keygal: pre-rename
+export const FORBIDDEN_DIRS = [".ssh", ".aws", ".gnupg", ".keystand", ".keyrack", ".keygal", ".config"]; // .keyrack, .keygal: pre-rename
 
 const reEsc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const lineRe = (v: string) => new RegExp(`^\\s*(export\\s+)?${reEsc(v)}\\s*=`);

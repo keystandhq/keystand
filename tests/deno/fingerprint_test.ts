@@ -76,54 +76,70 @@ Deno.test("fingerprint: keyed, normalised like sha256, h1: + 32 hex", async () =
 Deno.test("fingerprint: Keychain salt created once (over stdin) and reused", async () => {
   const home = await tempHome();
   const { run, state } = await fakes(home);
-  const s1 = await new FP.SaltStore(`${home}/.keyrack`, "keychain", run).get();
+  const s1 = await new FP.SaltStore(`${home}/.keystand`, "keychain", run).get();
   assertEquals(s1.length, 32);
-  assertEquals(hex(await new FP.SaltStore(`${home}/.keyrack`, "keychain", run).get()), hex(s1));
+  assertEquals(hex(await new FP.SaltStore(`${home}/.keystand`, "keychain", run).get()), hex(s1));
   const items = JSON.parse(await Deno.readTextFile(`${state}/security.json`)).items;
-  assertEquals(items["keyrack-fingerprint|salt:install"].value, hex(s1));
+  assertEquals(items["keystand-fingerprint|salt:install"].value, hex(s1));
+  assert(!("keyrack-fingerprint|salt:install" in items) && !("keygal-fingerprint|salt:install" in items));
   for (const c of await calls(state)) assert(!c.argv.join(" ").includes(hex(s1)), "salt in argv");
 });
 
-Deno.test("fingerprint: a pre-rename (keygal-fingerprint) salt is used and copied under the new name", async () => {
+for (const oldName of ["keyrack-fingerprint", "keygal-fingerprint"]) {
+  Deno.test(`fingerprint: a pre-rename (${oldName}) salt is used and copied under the new name`, async () => {
+    const home = await tempHome();
+    const { run, state } = await fakes(home);
+    const old = "ab".repeat(32);
+    await Deno.writeTextFile(
+      `${state}/security.json`,
+      JSON.stringify({ items: { [`${oldName}|salt:install`]: { value: old } } }),
+    );
+    assertEquals(hex(await new FP.SaltStore(`${home}/.keystand`, "keychain", run).get()), old);
+    const items = JSON.parse(await Deno.readTextFile(`${state}/security.json`)).items;
+    assertEquals(items["keystand-fingerprint|salt:install"].value, old);
+    assertEquals(items[`${oldName}|salt:install`].value, old); // left in place
+  });
+}
+
+Deno.test("fingerprint: with both old salts, the Keyrack one wins (newest old name first)", async () => {
   const home = await tempHome();
   const { run, state } = await fakes(home);
-  const old = "ab".repeat(32);
+  const kr = "cd".repeat(32), kg = "ef".repeat(32);
   await Deno.writeTextFile(
     `${state}/security.json`,
-    JSON.stringify({ items: { "keygal-fingerprint|salt:install": { value: old } } }),
+    JSON.stringify({
+      items: { "keyrack-fingerprint|salt:install": { value: kr }, "keygal-fingerprint|salt:install": { value: kg } },
+    }),
   );
-  assertEquals(hex(await new FP.SaltStore(`${home}/.keyrack`, "keychain", run).get()), old);
-  const items = JSON.parse(await Deno.readTextFile(`${state}/security.json`)).items;
-  assertEquals(items["keyrack-fingerprint|salt:install"].value, old);
-  assertEquals(items["keygal-fingerprint|salt:install"].value, old); // left in place
+  assertEquals(hex(await new FP.SaltStore(`${home}/.keystand`, "keychain", run).get()), kr);
 });
 
 Deno.test("fingerprint: locked Keychain throws; tryFingerprint returns null", async () => {
   const home = await tempHome();
   const { run, state, path } = await fakes(home);
   await Deno.writeTextFile(`${state}/scenario.json`, JSON.stringify({ security: { mode: "locked" } }));
-  await assertRejects(() => new FP.SaltStore(`${home}/.keyrack`, "keychain", run).get(), "Keychain not readable");
+  await assertRejects(() => new FP.SaltStore(`${home}/.keystand`, "keychain", run).get(), "Keychain not readable");
   // the default runner resolves `security` on PATH: the fake one first, never the real Keychain
   const oldPath = Deno.env.get("PATH")!;
   Deno.env.set("PATH", path);
   FP.settings.defaultBackend = "keychain";
   try {
-    assertEquals(await FP.tryFingerprint(`${home}/.keyrack`, KEY), null);
+    assertEquals(await FP.tryFingerprint(`${home}/.keystand`, KEY), null);
   } finally {
     FP.settings.defaultBackend = "file";
     Deno.env.set("PATH", oldPath);
-    FP.cache.delete(`${home}/.keyrack`);
+    FP.cache.delete(`${home}/.keystand`);
   }
-  await assertRejects(() => new FP.SaltStore(`${home}/.keyrack`, "file").get(false), "no fingerprint salt yet");
+  await assertRejects(() => new FP.SaltStore(`${home}/.keystand`, "file").get(false), "no fingerprint salt yet");
 });
 
 Deno.test("fingerprint: secret-tool and file backends; the file is 0600 and shared with Python", async () => {
   const home = await tempHome();
   const { run } = await fakes(home);
-  const s = await new FP.SaltStore(`${home}/.keyrack`, "secret-tool", run).get();
-  assertEquals(hex(await new FP.SaltStore(`${home}/.keyrack`, "secret-tool", run).get()), hex(s));
+  const s = await new FP.SaltStore(`${home}/.keystand`, "secret-tool", run).get();
+  assertEquals(hex(await new FP.SaltStore(`${home}/.keystand`, "secret-tool", run).get()), hex(s));
 
-  const kr = `${home}/.keyrack`;
+  const kr = `${home}/.keystand`;
   const f = new FP.SaltStore(kr, "file");
   const salt = await f.get();
   assertEquals((await Deno.stat(`${kr}/fp_salt`)).mode! & 0o777, 0o600);
@@ -137,7 +153,7 @@ Deno.test("fingerprint: secret-tool and file backends; the file is 0600 and shar
   assertEquals(hex(await new FP.SaltStore(kr, "file").get()), hex(salt));
 
   // and TS reads a Python-made one
-  const kr2 = `${home}/.keyrack2`;
+  const kr2 = `${home}/.keystand2`;
   const pyFp2 = await py(
     "from kgstores import fingerprint as F\nh, v = json.load(sys.stdin)\nprint(json.dumps(F.SaltStore(h, backend='file').fingerprint(v)))",
     home,
@@ -151,9 +167,9 @@ Deno.test("fingerprint: secret-tool and file backends; the file is 0600 and shar
 
 Deno.test("fingerprint: a malformed salt is refused", async () => {
   const home = await tempHome();
-  await Deno.mkdir(`${home}/.keyrack`);
-  await Deno.writeTextFile(`${home}/.keyrack/fp_salt`, "abcd\n");
-  await assertRejects(() => new FP.SaltStore(`${home}/.keyrack`, "file").get(), "malformed");
-  await Deno.writeTextFile(`${home}/.keyrack/fp_salt`, "zz\n");
-  await assertRejects(() => new FP.SaltStore(`${home}/.keyrack`, "file").get(), "malformed");
+  await Deno.mkdir(`${home}/.keystand`);
+  await Deno.writeTextFile(`${home}/.keystand/fp_salt`, "abcd\n");
+  await assertRejects(() => new FP.SaltStore(`${home}/.keystand`, "file").get(), "malformed");
+  await Deno.writeTextFile(`${home}/.keystand/fp_salt`, "zz\n");
+  await assertRejects(() => new FP.SaltStore(`${home}/.keystand`, "file").get(), "malformed");
 });

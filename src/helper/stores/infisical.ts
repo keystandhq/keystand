@@ -5,13 +5,17 @@
 //   GET    /api/v4/secrets?projectId&environment&secretPath&viewSecretValue=false&metadataFilter=key=K,value=V
 //   DELETE /api/v4/secrets/{name}  (JSON body: projectId, environment, secretPath, type)
 // Auth: Authorization: Bearer $INFISICAL_TOKEN. The secret is named after the env var; secretMetadata carries
-// managed_by / keygal_id / keygal_site.
+// managed_by / keystand_id / keystand_site (secrets from before the rename carry keygal / keygal_id / keygal_site:
+// still found, read and deleted).
 import { ConfigError } from "../../core/config.ts";
 import {
   Caps,
   FIELD_ID,
   FIELD_PERMS,
   FIELD_SITE,
+  fieldNames,
+  fieldOf,
+  isMarker,
   type KeyCtx,
   MARKER,
   type OptionSpec,
@@ -137,7 +141,7 @@ export class InfisicalStore extends Store {
     const body = new TextEncoder().encode(pyDumps({
       ...sc,
       secretValue: secret.revealStr(),
-      secretComment: "Managed by Keyrack",
+      secretComment: "Managed by Keystand",
       secretMetadata: meta,
       type: "shared",
     }));
@@ -192,30 +196,35 @@ export class InfisicalStore extends Store {
 
   override async find(q: Query): Promise<Pointer[]> {
     const sc = this.scope();
-    const d = await this.call("GET", "/api/v4/secrets", null, {
-      ...sc,
-      viewSecretValue: "false",
-      metadataFilter: `key=${FIELD_SITE},value=${q.site}`,
-    });
-    const out: Pointer[] = [];
-    for (const s of or(get(d, "secrets"), []) as unknown[]) {
-      const m = InfisicalStore.metaOf(s);
-      if (m.managed_by === MARKER && m[FIELD_SITE] === q.site && get(s, "secretKey")) {
-        out.push(
-          pointer(
-            this.name,
-            `infisical:${sc.projectId}/${sc.environment}/${validate("var", get(s, "secretKey"))}`,
-            { project_id: sc.projectId, environment: sc.environment, path: sc.secretPath },
-            { key_id: m[FIELD_ID] },
-          ),
-        );
+    const out: Pointer[] = [], seen = new Set<string>();
+    for (const siteField of fieldNames("site")) {
+      const d = await this.call("GET", "/api/v4/secrets", null, {
+        ...sc,
+        viewSecretValue: "false",
+        metadataFilter: `key=${siteField},value=${q.site}`,
+      });
+      for (const s of or(get(d, "secrets"), []) as unknown[]) {
+        const m = InfisicalStore.metaOf(s);
+        const key = get(s, "secretKey");
+        if (isMarker(m.managed_by) && m[siteField] === q.site && key && !seen.has(key)) {
+          seen.add(key);
+          out.push(
+            pointer(
+              this.name,
+              `infisical:${sc.projectId}/${sc.environment}/${validate("var", key)}`,
+              { project_id: sc.projectId, environment: sc.environment, path: sc.secretPath },
+              { key_id: fieldOf((n) => m[n], "id") },
+            ),
+          );
+        }
       }
     }
     return out;
   }
 
   override async meta(ptr: Pointer): Promise<string | null> {
-    return InfisicalStore.metaOf(await this.getSecret(ptr))[FIELD_PERMS] ?? null;
+    const m = InfisicalStore.metaOf(await this.getSecret(ptr));
+    return fieldOf((n) => m[n], "perms");
   }
 
   override async delete(ptr: Pointer, ctx: KeyCtx): Promise<string> {
@@ -228,7 +237,7 @@ export class InfisicalStore extends Store {
       throw e;
     }
     const m = InfisicalStore.metaOf(s);
-    if (m.managed_by !== MARKER || m[FIELD_ID] !== ctx.key_id) return "absent"; // the name now holds something else
+    if (!isMarker(m.managed_by) || fieldOf((n) => m[n], "id") !== ctx.key_id) return "absent"; // the name now holds something else
     await this.call("DELETE", `/api/v4/secrets/${variable}`, { ...q, type: "shared" });
     return "deleted";
   }

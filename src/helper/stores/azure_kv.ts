@@ -4,11 +4,14 @@
 //   az keyvault secret show --vault-name V --name N -o json
 //   az keyvault secret list --vault-name V -o json
 //   az keyvault secret delete --vault-name V --name N   [+ purge if stores.azure-kv.purge]
-// Name keygal-<site>-<id> (only letters, digits, '-'), tags managed_by/keygal_id/keygal_site.
+// Name keystand-<site>-<id> (only letters, digits, '-'), tags managed_by/keystand_id/keystand_site. Secrets from
+// before the rename (keygal-<site>-<id>, keygal_* tags) are still found, read and deleted.
 import {
   Caps,
   FIELD_ID,
   FIELD_SITE,
+  fieldOf,
+  isMarker,
   type KeyCtx,
   MARKER,
   type OptionSpec,
@@ -18,6 +21,7 @@ import {
   Secret,
   Store,
   STORED_NAME,
+  STORED_NAMES,
   StoreError,
   StoreStatus,
   validate,
@@ -25,7 +29,7 @@ import {
 import { type Result, withSecretFile } from "./runner.ts";
 import { get, lastPart, needHome, or, scopeOf } from "./_py.ts";
 
-export const NAME_RE = new RegExp(`^${STORED_NAME}-([a-z0-9-]{1,64})-([0-9a-f]{12})$`);
+export const NAME_RE = new RegExp(`^(?:${STORED_NAMES.join("|")})-([a-z0-9-]{1,64})-([0-9a-f]{12})$`);
 
 export class AzureKvStore extends Store {
   static override storeName = "azure-kv";
@@ -140,8 +144,8 @@ export class AzureKvStore extends Store {
     for (const s of Array.isArray(d) ? d : []) {
       const t = or(get(s, "tags"), {});
       const name = lastPart(String(get(s, "name") || get(s, "id") || "").replace(/\/+$/, ""), "/");
-      if (get(t, "managed_by") === MARKER && get(t, FIELD_SITE) === q.site && NAME_RE.test(name)) {
-        out.push(pointer(this.name, name, { vault: this.vault() }, { key_id: get(t, FIELD_ID) }));
+      if (isMarker(get(t, "managed_by")) && fieldOf((n) => get(t, n), "site") === q.site && NAME_RE.test(name)) {
+        out.push(pointer(this.name, name, { vault: this.vault() }, { key_id: fieldOf((n) => get(t, n), "id") }));
       }
     }
     return out;
@@ -152,7 +156,7 @@ export class AzureKvStore extends Store {
     const cur = await this.show(name);
     if (!cur) return "absent";
     const t = or(get(cur, "tags"), {});
-    if (get(t, "managed_by") !== MARKER || get(t, FIELD_ID) !== ctx.key_id) {
+    if (!isMarker(get(t, "managed_by")) || fieldOf((n) => get(t, n), "id") !== ctx.key_id) {
       throw new StoreError("azure-kv: secret isn't Keystand's (tag mismatch); left alone", { kind: "refused" });
     }
     await this.cli(["keyvault", "secret", "delete", "--vault-name", this.vault(), "--name", name, "-o", "none"]);

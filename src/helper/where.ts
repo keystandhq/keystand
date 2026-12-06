@@ -1,7 +1,7 @@
 // `keystand where` (kgstores/where.py): everywhere a key is (ledger deliveries checked live, store listings, a local
 // scan), or, with --repo, every key name a repo needs/has mapped to stores and ledger keys.
 //
-// Output (keyrack.where/2) carries store names, item names, paths, line numbers, variable names, key ids and
+// Output (keystand.where/2) carries store names, item names, paths, line numbers, variable names, key ids and
 // certainties. Never a value, never matched text. Paths are output only: nothing found here is written to the ledger
 // (only fingerprints are backfilled, which are keyed hashes).
 // deno-lint-ignore-file no-explicit-any
@@ -15,7 +15,7 @@ import * as sv from "./storeview.ts";
 import { StoreError } from "./stores/base.ts";
 import { InvalidIdent } from "../core/idents.ts";
 
-export const SCHEMA = "keyrack.where/2";
+export const SCHEMA = "keystand.where/2";
 export const LIVE = ["active", "retiring"];
 
 type Entry = sv.Entry;

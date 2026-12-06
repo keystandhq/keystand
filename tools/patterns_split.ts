@@ -1,5 +1,5 @@
 // Split the seed key pattern catalog (tests/fixtures/masks/patterns.seed.json, docs/research/key-masks.md §7.2)
-// into one reviewed file per provider, patterns/<site>.json (docs/keyrack-v2-plan.md §8.2). Deterministic and
+// into one reviewed file per provider, patterns/<site>.json (docs/keystand-v2-plan.md §8.2). Deterministic and
 // re-runnable: key types keep their seed order and fields, files are 2-space JSON with a trailing newline.
 //   deno run -A tools/patterns_split.ts            write patterns/*.json
 //   deno run -A tools/patterns_split.ts --check    exit 1 if patterns/ differs from what the seed produces

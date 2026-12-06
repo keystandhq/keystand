@@ -3,7 +3,7 @@
 // For each store: status ready / not installed / logged out; store returns a pointer with no secret and no path; the
 // secret is never in argv or env (stdin, a deleted 0600 temp file, or an HTTPS body); store is idempotent; a
 // 300-character value with special characters reads back exactly; find works without a pointer; delete only removes
-// Keyrack-marked items and is idempotent; errors map to kinds; timeouts kill; tool output is redacted; write-only
+// Keystand-marked items (any spelling: keystand, keyrack, keygal) and is idempotent; errors map to kinds; timeouts kill; tool output is redacted; write-only
 // stores refuse read/find. Plus the registry (and its drift against src/core/stores_table.json) and the env-file rules.
 import { assert, assertEquals } from "./_assert.ts";
 import {
@@ -158,6 +158,52 @@ class Fx {
   }
 }
 
+/** Stores whose items carry Keystand's name (marker, item name, service, folder) and can be read back. */
+const COMPAT_STORES = new Set([
+  "keychain",
+  "secret-tool",
+  "op",
+  "bw",
+  "pass",
+  "aws-sm",
+  "gcp-sm",
+  "azure-kv",
+  "vault",
+  "infisical",
+]);
+const OLD_CAPS: Record<string, string> = { keygal: "KeyGal", keyrack: "Keyrack" };
+/** Text with the Keystand spelling turned into an old one (keygal/KeyGal or keyrack/Keyrack). */
+const spell = (t: string, old: string) => t.replaceAll("keystand", old).replaceAll("Keystand", OLD_CAPS[old]);
+
+async function stateText(x: Fx): Promise<string> {
+  if (x.rest) return JSON.stringify([[...x.rest.store], [...x.rest.meta]]);
+  if (x.name === "pass") {
+    const files = await walk(`${x.f.home}/pass`, ".gpg");
+    const rel = files.map((f) => f.slice(`${x.f.home}/pass/`.length)); // the temp home's own name may say keyrack
+    return rel.join("\n") + (await Promise.all(files.map((f) => Deno.readTextFile(f)))).join("\n");
+  }
+  return await Deno.readTextFile(`${x.f.state}/${x.tool}.json`);
+}
+
+/** Rewrite what the store holds as if a pre-rename build had written it. */
+async function toOld(x: Fx, old: string): Promise<void> {
+  if (x.rest) {
+    for (const m of [x.rest.store, x.rest.meta]) {
+      const rows = JSON.parse(spell(JSON.stringify([...m]), old)) as [string, any][];
+      m.clear();
+      for (const [k, v] of rows) m.set(k, v);
+    }
+  } else if (x.name === "pass") {
+    for (const f of await walk(`${x.f.home}/pass/keystand`, ".gpg")) {
+      await Deno.writeTextFile(f, spell(await Deno.readTextFile(f), old));
+    }
+    await Deno.rename(`${x.f.home}/pass/keystand`, `${x.f.home}/pass/${old}`);
+  } else {
+    const f = `${x.f.state}/${x.tool}.json`;
+    await Deno.writeTextFile(f, spell(await Deno.readTextFile(f), old));
+  }
+}
+
 /** One contract case for one store; `skip` (Python skipTest) marks it ignored instead of passing silently. */
 function contract(name: string, label: string, fn: (x: Fx) => Promise<void>, skip = false) {
   fakeTest(`contract ${name}: ${label}`, async (f) => {
@@ -291,6 +337,46 @@ for (const name of Object.keys(SPECS)) {
     const p2 = clean(await s.store(await ctxFor(other, "example", x.proj), new Secret(other)));
     if (META_STORES.has(name)) assertEquals(await s.meta(p2), null);
   });
+
+  // The 2026-12-06 rename: new items carry only the Keystand spelling; an item (and its ledger pointer) written with
+  // the KeyGal spelling (every item before the rename) or the Keyrack one is still found, read, meta'd and deleted.
+  contract(name, "new items carry the keystand marker only", async (x) => {
+    const s = x.open();
+    await s.store(await ctxFor(VALUE, "example", x.proj, P.encode(["r2:*"], {})), new Secret(VALUE));
+    const text = await stateText(x);
+    assert(text.includes("keystand"), "no keystand marker written");
+    assert(!/keygal|keyrack|KeyGal/.test(text), "an old marker was written");
+  }, !COMPAT_STORES.has(name));
+
+  for (const old of ["keygal", "keyrack"]) {
+    contract(name, `items with the old ${old} marker are found, read, meta'd and deleted`, async (x) => {
+      const s = x.open();
+      const perms = ["r2:*"], scope = { bucket: "media" };
+      const ctx = await ctxFor(VALUE, "example", x.proj, P.encode(perms, scope));
+      const p = clean(await s.store(ctx, new Secret(VALUE)));
+      await toOld(x, old);
+      const oldPtr = JSON.parse(spell(JSON.stringify(p), old)) as Pointer;
+      if (s.caps.find) {
+        const found = await s.find(new Query("example"));
+        assertEquals(found.map((f) => f.loc), [oldPtr.loc]);
+        assertEquals(found[0].key_id, ctx.key_id);
+      }
+      assertEquals((await s.read(oldPtr, ctx)).revealStr(), VALUE);
+      if (META_STORES.has(name)) assertEquals(P.decode(await s.meta(oldPtr)), [perms, scope]);
+      // an old item is still only deleted for the matching ledger id
+      let r: string;
+      try {
+        r = await s.delete(oldPtr, await x.ctx("a-different-key-value-123"));
+      } catch (e) {
+        if (!(e instanceof StoreError)) throw e;
+        r = e.kind;
+      }
+      assert(["refused", "absent"].includes(r), r);
+      assertEquals(await x.items(), 1);
+      assertEquals(await s.delete(oldPtr, ctx), "deleted");
+      assertEquals(await x.items(), 0);
+    }, !COMPAT_STORES.has(name));
+  }
 
   contract(name, "delete needs the matching ledger id", async (x) => {
     const s = x.open();
@@ -518,3 +604,23 @@ fakeTest("vault: refuses a pointer from another address and never follows redire
     await redirect.close();
   }
 });
+
+fakeTest(
+  "op: with no vault option, items in the pre-rename default vault (KeyGal) are found, read and deleted",
+  async (f) => {
+    const env = { OP_SERVICE_ACCOUNT_TOKEN: "ops_fake" };
+    const s = make("op", {}, { env, home: f.home });
+    const ctx = await ctxFor();
+    const p = clean(await s.store(ctx, new Secret(VALUE)));
+    assertEquals(p.scope.vault, "Keystand"); // new items go to the new default vault
+    const file = `${f.state}/op.json`;
+    await Deno.writeTextFile(file, spell(await Deno.readTextFile(file), "keygal"));
+    const oldPtr = JSON.parse(spell(JSON.stringify(p), "keygal")) as Pointer;
+    assertEquals(oldPtr.scope.vault, "KeyGal");
+    const found = await s.find(new Query("example"));
+    assertEquals(found.map((x) => [x.loc, x.scope.vault, x.key_id]), [[p.loc, "KeyGal", ctx.key_id]]);
+    assertEquals((await s.read(found[0], ctx)).revealStr(), VALUE);
+    assertEquals(await s.delete(oldPtr, ctx), "deleted");
+    assertEquals(await s.find(new Query("example")), []);
+  },
+);

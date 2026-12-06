@@ -1,5 +1,5 @@
 {
-  "format": "keyrack.brief/1",
+  "format": "keystand.brief/1",
   "site": "anthropic",
   "name": "Anthropic Claude API",
   "updated": "2026-12-05",
@@ -57,7 +57,7 @@
     "value": {
       "model": "roles",
       "options": ["Key scope: one workspace or the organization", "Linked account: personal, service account or none (legacy)", "Acts with the linked principal's workspace role"],
-      "keyrack": {
+      "keystand": {
         "scope": "Workspace scope maps to a key limited to one workspace; organization scope needs the anthropic-workspace-id header on each request."
       }
     },

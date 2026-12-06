@@ -1,7 +1,8 @@
 // AWS Secrets Manager via the `aws` CLI v2 (kgstores/aws_sm.py).
 // The value goes in a 0600 temp file (`--secret-string file://...`), deleted right after; never argv. Name
-// keygal/<site>/<id>, tags managed_by/keygal_id/keygal_site (+ keygal_perms: perms/scope as "b32-" base32, since tag
-// values can't hold `*`, `,` or `;`). Revoke schedules deletion with a recovery window
+// keystand/<site>/<id>, tags managed_by/keystand_id/keystand_site (+ keystand_perms: perms/scope as "b32-" base32,
+// since tag values can't hold `*`, `,` or `;`). Secrets from before the rename (keygal/... names, keygal_* tags) are
+// still found, read and deleted. Revoke schedules deletion with a recovery window
 // (stores.aws-sm.recovery_window_days, default 7; 0 = delete without recovery). `stores.aws-sm.endpoint` (global
 // config only; https, or http for localhost) is passed as `--endpoint-url`.
 import { checkAddr, ConfigError } from "../../core/config.ts";
@@ -11,6 +12,9 @@ import {
   FIELD_ID,
   FIELD_PERMS,
   FIELD_SITE,
+  fieldNames,
+  fieldOf,
+  isMarker,
   itemName,
   type KeyCtx,
   MARKER,
@@ -21,7 +25,7 @@ import {
   type Query,
   Secret,
   Store,
-  STORED_NAME,
+  STORED_NAMES,
   StoreError,
   StoreStatus,
 } from "./base.ts";
@@ -128,7 +132,8 @@ export class AwsSmStore extends Store {
     const cur = await this.describeSecret(name);
     await withSecretFile(secret, needHome(this.home, this.name), async (f) => {
       if (cur && !get(cur, "DeletedDate")) {
-        if (AwsSmStore.tags(cur)[FIELD_ID] !== ctx.key_id) {
+        const t = AwsSmStore.tags(cur);
+        if (fieldOf((n) => t[n], "id") !== ctx.key_id) {
           throw new StoreError("aws-sm: a secret with that name isn't Keystand's", { kind: "conflict" });
         }
         await this.cli(
@@ -162,7 +167,7 @@ export class AwsSmStore extends Store {
             "--secret-string",
             `file://${f}`,
             "--description",
-            "Managed by Keyrack",
+            "Managed by Keystand",
             "--tags",
             ...tags,
             ...this.common(),
@@ -191,29 +196,35 @@ export class AwsSmStore extends Store {
   }
 
   override async find(q: Query): Promise<Pointer[]> {
-    const d = or(
-      (await this.cli([
-        "secretsmanager",
-        "list-secrets",
-        "--filters",
-        `Key=name,Values=${STORED_NAME}/${q.site}/`,
-        `Key=tag-key,Values=${FIELD_ID}`,
-        ...this.common(),
-      ])).json(),
-      {},
-    );
-    const out: Pointer[] = [];
-    for (const s of or(get(d, "SecretList"), []) as unknown[]) {
-      const parsed = parseItemName(get(s, "Name"));
-      if (parsed && parsed[0] === q.site && AwsSmStore.tags(s).managed_by === MARKER) {
-        out.push(pointer(this.name, get(s, "Name"), this.regionScope(), { key_id: parsed[1] }));
+    const out: Pointer[] = [], seen = new Set<string>();
+    const idFields = fieldNames("id");
+    for (const [i, stored] of STORED_NAMES.entries()) {
+      const d = or(
+        (await this.cli([
+          "secretsmanager",
+          "list-secrets",
+          "--filters",
+          `Key=name,Values=${stored}/${q.site}/`,
+          `Key=tag-key,Values=${idFields[i]}`,
+          ...this.common(),
+        ])).json(),
+        {},
+      );
+      for (const s of or(get(d, "SecretList"), []) as unknown[]) {
+        const name = get(s, "Name");
+        const parsed = parseItemName(name);
+        if (parsed && parsed[0] === q.site && isMarker(AwsSmStore.tags(s).managed_by) && !seen.has(name)) {
+          seen.add(name);
+          out.push(pointer(this.name, name, this.regionScope(), { key_id: parsed[1] }));
+        }
       }
     }
     return out;
   }
 
   override async meta(ptr: Pointer): Promise<string | null> {
-    return AwsSmStore.tags(await this.describeSecret(this.nameOf(ptr)))[FIELD_PERMS] ?? null;
+    const t = AwsSmStore.tags(await this.describeSecret(this.nameOf(ptr)));
+    return fieldOf((n) => t[n], "perms");
   }
 
   override async delete(ptr: Pointer, ctx: KeyCtx): Promise<string> {
@@ -221,7 +232,7 @@ export class AwsSmStore extends Store {
     const cur = await this.describeSecret(name);
     if (!cur || get(cur, "DeletedDate")) return "absent";
     const t = AwsSmStore.tags(cur);
-    if (t.managed_by !== MARKER || t[FIELD_ID] !== ctx.key_id) {
+    if (!isMarker(t.managed_by) || fieldOf((n) => t[n], "id") !== ctx.key_id) {
       throw new StoreError("aws-sm: secret isn't Keystand's (tag mismatch); left alone", { kind: "refused" });
     }
     let days = this.opt("recovery_window_days");

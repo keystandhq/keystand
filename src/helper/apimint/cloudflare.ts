@@ -5,10 +5,10 @@
 //
 // A "token creator" token (User > API Tokens > Edit, the dashboard's "Create additional tokens" template) is kept in
 // the recovery store and tracked in the ledger as site "cloudflare", label CREATOR_LABEL, perms ["api_tokens:edit"].
-// It is minted by the browser recipe (`keystand get cloudflare --label keyrack-token-creator`) or pasted once
-// (`keyrack cloudflare setup --paste`). With it Keystand calls (https://api.cloudflare.com/client/v4 only):
+// It is minted by the browser recipe (`keystand get cloudflare --label keystand-token-creator`) or pasted once
+// (`keystand-py cloudflare setup --paste`). With it Keystand calls (https://api.cloudflare.com/client/v4 only):
 //
-//     GET    /user/tokens/permission_groups   ids, names, scopes (cached in <keyrack home>/cloudflare.json)
+//     GET    /user/tokens/permission_groups   ids, names, scopes (cached in <keystand home>/cloudflare.json)
 //     GET    /accounts, /zones?name=          resolve account=<name>, zone=<domain> (optional)
 //     POST   /user/tokens                     create: {name, policies, expires_on, condition}
 //     GET    /user/tokens/{id}                read back what Cloudflare granted
@@ -47,8 +47,8 @@ import { type Entry, type Flow, human, MintFailed, Project, result, setOn, type 
 
 export const SITE = "cloudflare";
 export const API_MINT = "cloudflare"; // recipe field `apiMint: "cloudflare"` routes perm requests here
-export const CREATOR_LABEL = "keyrack-token-creator";
-export const CREATOR_LABELS = [CREATOR_LABEL, "keygal-token-creator"]; // + the label creators made before the rename
+export const CREATOR_LABEL = "keystand-token-creator";
+export const CREATOR_LABELS = [CREATOR_LABEL, "keyrack-token-creator", "keygal-token-creator"]; // + labels from before the renames
 export const CREATOR_PERMS = ["api_tokens:edit"];
 export const CREATOR_VAR = "CLOUDFLARE_TOKEN_CREATOR";
 export const DEFAULT_VAR = "CLOUDFLARE_API_TOKEN"; // what wrangler and the Cloudflare SDKs read
@@ -187,7 +187,7 @@ export class Client {
       "Authorization": "Bearer " + this.#t.revealStr(),
       "Content-Type": "application/json",
       "Accept": "application/json",
-      "User-Agent": "keyrack",
+      "User-Agent": "keystand",
     };
     const data = body !== null && body !== undefined ? new TextEncoder().encode(JSON.stringify(body)) : null;
     let status: number, raw: Uint8Array;
@@ -604,7 +604,7 @@ export class Cloudflare {
       throw new CFError(
         "Keystand has no Cloudflare token-creator token yet",
         "needs_human",
-        "keyrack cloudflare setup",
+        "keystand-py cloudflare setup",
       );
     }
     let tok: Secret | null;
@@ -615,14 +615,14 @@ export class Cloudflare {
       throw new CFError(
         `the token-creator token couldn't be read from the recovery store (${x.message})`,
         "needs_human",
-        "keyrack cloudflare setup",
+        "keystand-py cloudflare setup",
       );
     }
     if (tok === null) {
       throw new CFError(
         `the token-creator token isn't readable from any store (keystand where ${e.id})`,
         "needs_human",
-        "keyrack cloudflare setup",
+        "keystand-py cloudflare setup",
       );
     }
     return new Client(tok, this.fetchFn);
@@ -696,7 +696,7 @@ export class Cloudflare {
       throw new CFError(
         "Keystand can't list your Cloudflare accounts with the creator token; pass " +
           "--scope account=<account id> (`wrangler whoami` shows it) or re-run " +
-          "`keyrack cloudflare setup --account <id>`",
+          "`keystand-py cloudflare setup --account <id>`",
       );
     }
     throw new CFError(
@@ -861,7 +861,7 @@ export class Cloudflare {
     }
     const minted: { id?: string; tok?: Record<string, any> } = {};
     const mint = async (lbl: string | null) => {
-      const name = lbl || label || `keyrack-${this.clock().toISOString().slice(0, 10)}`;
+      const name = lbl || label || `keystand-${this.clock().toISOString().slice(0, 10)}`;
       let tok: Record<string, any>;
       try {
         tok = await this.create(cf, name, req);
@@ -1032,7 +1032,7 @@ export class Cloudflare {
     return [r?.status === "active", null];
   }
 
-  /** When Cloudflare last saw the token used, as epoch ms for the rotator (keyrack rotation_last_used): null when
+  /** When Cloudflare last saw the token used, as epoch ms for the rotator (keystand-py rotation_last_used): null when
    * the site doesn't say (not API-minted, or no clear answer); 0 (rotate.ts NEVER) when Cloudflare answered with no
    * last_used_on. Throws CFError when the creator can't be used. */
   async lastUsed(e: Entry): Promise<number | null> {
@@ -1073,7 +1073,7 @@ export class Cloudflare {
         site: SITE,
         entry: e,
         error: "that is Keystand's token creator; delete it in the Cloudflare dashboard (My Profile > API Tokens), " +
-          "then `keyrack cloudflare setup`",
+          "then `keystand-py cloudflare setup`",
       });
     }
     if (!["active", "retiring", "orphan"].includes(e.status)) { // retiring/orphan: keystand rotate
@@ -1183,7 +1183,7 @@ export class Cloudflare {
       kind: groupKind(g),
     }));
     return {
-      schema: "keyrack.perms-known/1",
+      schema: "keystand.perms-known/1",
       site: SITE,
       source,
       problem,
@@ -1221,14 +1221,14 @@ export function routesToApi(site: string, recipe: any = null, label: string | nu
 }
 
 // ---------- CLI glue (the CLI calls these) ----------
-/** --scope values as given (list of 'k=v'), or a .keyrack.json scope object -> list of 'k=v'. */
+/** --scope values as given (list of 'k=v'), or a .keystand.json scope object -> list of 'k=v'. */
 export function scopeList(scope: unknown): string[] {
   if (isObj(scope)) return Object.entries(scope).map(([k, v]) => `${k}=${pyStr(v)}`);
   return Array.isArray(scope) ? [...scope] : [];
 }
 
-/** `keystand get cloudflare ...` -> keyrack.result/1. perms/scope are the raw CLI values (or lists from
- * .keyrack.json); exact Cloudflare names with spaces are fine here. */
+/** `keystand get cloudflare ...` -> keystand.result/1. perms/scope are the raw CLI values (or lists from
+ * .keystand.json); exact Cloudflare names with spaces are fine here. */
 export async function runGet(fl: Flow, o: {
   perms: unknown[] | null;
   scope: unknown;
@@ -1275,9 +1275,9 @@ export async function runGet(fl: Flow, o: {
   }
 }
 
-/** `keyrack cloudflare setup`: reuse a working creator; else the browser recipe (browser() -> result of
- * `keystand get cloudflare --label keyrack-token-creator`); else (or with --paste) show the steps and read the
- * token (readToken: the CLI's hidden prompt / stdin). Returns keyrack.result/1. */
+/** `keystand-py cloudflare setup`: reuse a working creator; else the browser recipe (browser() -> result of
+ * `keystand get cloudflare --label keystand-token-creator`); else (or with --paste) show the steps and read the
+ * token (readToken: the CLI's hidden prompt / stdin). Returns keystand.result/1. */
 export async function cliSetup(cf: Cloudflare, o: {
   browser?: (() => Promise<Record<string, any> | null>) | null;
   paste?: boolean;

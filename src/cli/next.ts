@@ -1,9 +1,9 @@
 // keystand Phase 2 commands: the helper (serve), pairing, drive sessions and the ref-based drive surface,
 // check, recipe test (canary, v1 or v2), get --dry-run, and site briefs (brief lint|show, info <site>).
-// The CLI reaches the helper only on 127.0.0.1:8798 with the per-install CLI token (~/.keyrack/next/cli.token).
+// The CLI reaches the helper only on 127.0.0.1:8798 with the per-install CLI token (~/.keystand/next/cli.token).
 import * as fs from "../core/fs.ts";
 import { join, resolve, stem } from "../core/path.ts";
-import { env } from "../core/compat.ts";
+import { env, schemaIs } from "../core/compat.ts";
 import { dumps } from "../core/pyjson.ts";
 import * as perms from "../core/perms.ts";
 import { lintBrief } from "../core/brief.ts";
@@ -45,7 +45,13 @@ export async function call(home: string, method: string, path: string, body?: un
   try {
     r = await fetch(`http://127.0.0.1:${port()}${path}`, {
       method,
-      headers: { "X-Keyrack": "1", "Content-Type": "application/json", ...(token ? { "X-Keyrack-Token": token } : {}) },
+      // both spellings for one release, so a helper started before the rename still answers
+      headers: {
+        "X-Keystand": "1",
+        "X-Keyrack": "1",
+        "Content-Type": "application/json",
+        ...(token ? { "X-Keystand-Token": token, "X-Keyrack-Token": token } : {}),
+      },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(timeoutMs),
     });
@@ -69,7 +75,7 @@ export async function pythonHelperUp(): Promise<number | null> {
   const port = Number(env("PY_PORT") || 8799) || 8799;
   try {
     const r = await fetch(`http://127.0.0.1:${port}/health`, {
-      headers: { "X-Keyrack": "1" },
+      headers: { "X-Keystand": "1", "X-Keyrack": "1" }, // the Python helper: either, by version
       signal: AbortSignal.timeout(1500),
     });
     await r.body?.cancel();
@@ -117,13 +123,13 @@ export async function cmdServe(c: Ctx, flags: Record<string, string | true>): Pr
     return 1;
   }
   if (compiled && (prof === "phase2-helper" || prof === "phase4-helper")) {
-    // baked write permission is `.keyrack,.keygal` relative to the start folder: it must be $HOME (plan §11 risk 1)
+    // baked write permission is `.keystand,.keyrack,.keygal` relative to the start folder: it must be $HOME (plan §11 risk 1)
     const home = Deno.env.get("HOME") ?? "";
     fs.allow(home);
     fs.allow(Deno.cwd());
     if (!home || (await fs.realPath(Deno.cwd())) !== (await fs.realPath(home))) {
       c.err(
-        `keystand-helper: start me in your home folder (cd ~), so .keyrack is ~/.keyrack (now in ${Deno.cwd()})`,
+        `keystand-helper: start me in your home folder (cd ~), so .keystand is ~/.keystand (now in ${Deno.cwd()})`,
       );
       return 1;
     }
@@ -400,7 +406,7 @@ export async function cmdGetDry(
   }
   if (!flags["--dry-run"]) {
     c.err(
-      "keystand: Phase 2 only resolves (get --dry-run); minting stays with the Python `keyrack get` until Phase 4",
+      "keystand: Phase 2 only resolves (get --dry-run); minting stays with the Python `keystand-py get` until Phase 4",
     );
     return 2;
   }
@@ -411,7 +417,11 @@ export async function cmdGetDry(
   } catch (x) {
     if (!(x instanceof perms.PermsError)) throw x;
     c.out(
-      JSON.stringify({ schema: "keyrack.dryrun/1", cmd: "get", site, status: "error", problems: [x.message] }, null, 2),
+      JSON.stringify(
+        { schema: "keystand.dryrun/1", cmd: "get", site, status: "error", problems: [x.message] },
+        null,
+        2,
+      ),
     );
     return 1;
   }
@@ -472,7 +482,11 @@ export async function cmdBriefLint(c: Ctx, pos: string[], flags: Record<string, 
   const bad = res.filter((r) => r.errors.length).length;
   if (flags["--json"]) {
     c.out(
-      JSON.stringify({ schema: "keyrack.brieflint/1", files: res, pass: res.length - bad, total: res.length }, null, 2),
+      JSON.stringify(
+        { schema: "keystand.brieflint/1", files: res, pass: res.length - bad, total: res.length },
+        null,
+        2,
+      ),
     );
     return bad ? 1 : 0;
   }
@@ -531,7 +545,7 @@ export async function cmdInfoSite(c: Ctx, site: string, flags: Record<string, st
   }
   const kt = v(b, "keyTypes"), kf = v(b, "keyFormat"), pm = v(b, "perms"), ex = v(b, "expiry"), sl = v(b, "spendLimit");
   const info: Obj = {
-    schema: "keyrack.info/1",
+    schema: "keystand.info/1",
     site,
     name: b.name,
     keysPage: v(b, "dashboard")?.keysPage ?? null,
@@ -673,7 +687,7 @@ export async function cmdLearn(
         profile: s("--profile"),
       });
       text = (d) =>
-        d.schema === "keyrack.learntest/2"
+        schemaIs(d.schema, "keystand.learntest/2")
           ? [
             `${d.site}: ${d.status} (test key ${d.label}; never stored)`,
             `  create: ${d.create?.status}${d.create?.why ? ` (${d.create.why})` : ""}`,

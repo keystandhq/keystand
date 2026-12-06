@@ -192,7 +192,7 @@ export const runCli: RunFn = async (argv, o = {}) => {
 };
 setDefaultRunner(runCli);
 
-/** A 0600 temp file holding the secret, in a 0700 dir under ~/.keyrack/run, removed after fn (finally).
+/** A 0600 temp file holding the secret, in a 0700 dir under ~/.keystand/run, removed after fn (finally).
  * Only for CLIs that can't read the value from stdin. */
 export async function withSecretFile<T>(secret: Secret, home: string, fn: (path: string) => Promise<T>): Promise<T> {
   const path = await fs.tempFile0600(join(home, "run"), secret.reveal());

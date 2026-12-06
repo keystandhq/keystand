@@ -100,7 +100,7 @@ Deno.test("first use: imports ledger.json, keeps it, writes .v2.bak once (0600);
     assertEquals(await Deno.readTextFile(`${h}/ledger.json`), original, "ledger.json left in place, untouched");
     assertEquals(await Deno.readTextFile(`${h}/ledger.json.v2.bak`), original);
     assertEquals(await mode(`${h}/ledger.json.v2.bak`), 0o600);
-    assertEquals(await mode(`${h}/keyrack.db`), 0o600);
+    assertEquals(await mode(`${h}/keystand.db`), 0o600);
     assertEquals(await lg.needsMigration(), false);
     // a later change to ledger.json doesn't touch the backup
     await Deno.writeTextFile(`${h}/ledger.json`, dumps(synthetic(), { indent: 2 }) + "\n");
@@ -109,7 +109,7 @@ Deno.test("first use: imports ledger.json, keeps it, writes .v2.bak once (0600);
   } finally {
     lg.close();
   }
-  // a second LedgerDb (keyrack.db exists now) doesn't rewrite the backup either
+  // a second LedgerDb (keystand.db exists now) doesn't rewrite the backup either
   await Deno.remove(`${h}/ledger.json.v2.bak`);
   const lg2 = openLedger(h);
   try {
@@ -151,7 +151,7 @@ Deno.test("export is byte-identical to Ledger.save; the Python oracle loads it b
     assertEquals(exported, await Deno.readTextFile(`${other}/ledger.json`), "same bytes as Ledger.save");
     assert(!exported.includes("d1d1d1d1d1d1"), "SQLite-only row not exported");
     assertEquals(await mode(`${h}/ledger.json`), 0o600);
-    assertEquals(await mode(`${h}/keyrack.db`), 0o600);
+    assertEquals(await mode(`${h}/keystand.db`), 0o600);
     const py = await oracle<Obj[]>("ledger", [parse(exported)]);
     assert(py[0].error === undefined, py[0].error);
     assertEquals(py[0].text, exported, "Python writes the same bytes for what it loaded");
@@ -329,7 +329,7 @@ Deno.test("refusals: a path anywhere in an entry, invalid perms, v1 writes, dupl
   try {
     assertEquals((await lg1.load())[0].id, "old1old1old1");
     assert(await lg1.needsMigration());
-    await assertRejects(() => lg1.edit(() => {}), "old format; run the Python `keyrack list` once");
+    await assertRejects(() => lg1.edit(() => {}), "old format; run the Python `keystand-py list` once");
     await assertRejects(() => exportJson(v1), "old format");
     assertEquals(parse(await Deno.readTextFile(`${v1}/ledger.json`)), [{
       id: "old1old1old1",
@@ -479,7 +479,7 @@ Deno.test("match records, scan history and discover runs round-trip and refuse p
     );
     // these tables never reach ledger.json
     await assertRejects(() => Deno.stat(`${h}/ledger.json`));
-    assertEquals(await mode(`${h}/keyrack.db`), 0o600);
+    assertEquals(await mode(`${h}/keystand.db`), 0o600);
   } finally {
     lg.close();
   }

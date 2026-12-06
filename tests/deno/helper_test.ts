@@ -36,13 +36,13 @@ async function boot(extra: Record<string, unknown> = {}) {
   const call = async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) => {
     const r = await fetch(base + path, {
       method,
-      headers: { "X-Keyrack": "1", "Content-Type": "application/json", ...headers },
+      headers: { "X-Keystand": "1", "Content-Type": "application/json", ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const t = await r.text();
     return { status: r.status, body: t ? JSON.parse(t) : null };
   };
-  const asCli = (m: string, p: string, b?: unknown) => call(m, p, b, { "X-Keyrack-Token": cli });
+  const asCli = (m: string, p: string, b?: unknown) => call(m, p, b, { "X-Keystand-Token": cli });
   return { h, home, kr, cli, call, asCli, base };
 }
 
@@ -68,10 +68,10 @@ async function pairFake(
     while (!stop) {
       const n = await fetch(`${t.base}/next`, {
         headers: {
-          "X-Keyrack": "1",
-          "X-Keyrack-Token": token,
-          "X-Keyrack-Profile": profile,
-          "X-Keyrack-Engine": String(engine),
+          "X-Keystand": "1",
+          "X-Keystand-Token": token,
+          "X-Keystand-Profile": profile,
+          "X-Keystand-Engine": String(engine),
           ...EXT,
         },
       });
@@ -81,7 +81,7 @@ async function pairFake(
       }
       const job = await n.json();
       jobs.push(job);
-      const hdr = { "X-Keyrack": "1", "X-Keyrack-Token": token, "Content-Type": "application/json", ...EXT };
+      const hdr = { "X-Keystand": "1", "X-Keystand-Token": token, "Content-Type": "application/json", ...EXT };
       await (await fetch(`${t.base}/ack`, { method: "POST", headers: hdr, body: JSON.stringify({ id: job.id }) })).body
         ?.cancel();
       let res: any;
@@ -107,7 +107,7 @@ async function pairFake(
   };
 }
 
-Deno.test("helper: callers - foreign Host, web origins and missing X-Keyrack are 403; no token is 401", async () => {
+Deno.test("helper: callers - foreign Host, web origins and missing X-Keystand are 403; no token is 401", async () => {
   const t = await boot();
   try {
     assertEquals((await t.call("GET", "/health")).body.helper, "keystand");
@@ -351,8 +351,8 @@ Deno.test("helper: jobs - engine gating, ack/requeue, v2 canary carries the v2 r
     assertEquals(r.status, 200);
     assertEquals(r.body.format, "v2");
     const job = seen.find((j) => j.cmd === "canary");
-    assertEquals(job.args.recipe.format, "keyrack.recipe/2");
-    assert(job.args.recipe.steps.some((s: any) => s.name === "keyrack.mint"));
+    assertEquals(job.args.recipe.format, "keystand.recipe/2");
+    assert(job.args.recipe.steps.some((s: any) => s.name === "keystand.mint"));
     assertEquals(
       (await t.asCli("POST", "/request", { cmd: "get", site: "groq" })).status,
       400,
@@ -366,7 +366,7 @@ Deno.test("helper: jobs - engine gating, ack/requeue, v2 canary carries the v2 r
     const as5 = await t.asCli("GET", "/recipes/groq?engine=5");
     assert(!("format" in as5.body) && as5.body.steps[0].action === "click");
     const as6 = await t.asCli("GET", "/recipes/groq");
-    assertEquals(as6.body.format, "keyrack.recipe/2");
+    assertEquals(as6.body.format, "keystand.recipe/2");
   } finally {
     await t.h.stop();
   }
@@ -602,5 +602,42 @@ Deno.test("fill rules and sensitive hosts (helper side)", () => {
   }
   for (const h of ["https://platform.openai.com", "https://openrouter.ai", "https://dash.cloudflare.com"]) {
     assert(!sensitiveHost(h), h);
+  }
+});
+
+Deno.test("helper: compat - X-Keyrack* and X-KeyGal* headers (an extension or CLI from before the rename) still work", async () => {
+  const t = await boot();
+  try {
+    for (const P of ["X-Keystand", "X-Keyrack", "X-KeyGal"]) {
+      // the CLI token under each spelling
+      const r = await fetch(`${t.base}/profiles`, { headers: { [P]: "1", [`${P}-Token`]: t.cli } });
+      assertEquals(r.status, 200, P);
+      await r.body?.cancel();
+      // the marker alone decides 403 vs 401
+      const n = await fetch(`${t.base}/next`, { headers: { [P]: "1", ...EXT } });
+      assertEquals(n.status, 401, P);
+      await n.body?.cancel();
+    }
+    // no marker under any spelling: 403
+    const r = await fetch(`${t.base}/profiles`, { headers: { "X-Keyring": "1", "X-Keystand-Token": t.cli } });
+    assertEquals(r.status, 403);
+    await r.body?.cancel();
+    // a paired extension polling with old headers gets its jobs, and its profile/engine are read
+    const token = "cd".repeat(32);
+    const code = String(100000 + Math.floor(Math.random() * 899999));
+    await t.call("POST", "/pair/request", { code, token, profile: "old@example.com", engine: 7, version: "0.1" }, EXT);
+    assertEquals((await t.asCli("POST", "/pair/confirm", { code })).status, 200);
+    for (const P of ["X-Keyrack", "X-KeyGal"]) {
+      const nx = fetch(`${t.base}/next`, {
+        headers: { [P]: "1", [`${P}-Token`]: token, [`${P}-Profile`]: "old@example.com", [`${P}-Engine`]: "7", ...EXT },
+      });
+      const st = (await nx).status;
+      assert(st === 200 || st === 204, `${P}: ${st}`);
+      const prof = await t.asCli("GET", "/profiles");
+      assert(JSON.stringify(prof.body).includes("old@example.com"), `${P}: profile recorded`);
+      await (await nx).body?.cancel();
+    }
+  } finally {
+    await t.h.stop();
   }
 });

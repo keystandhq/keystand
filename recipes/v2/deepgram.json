@@ -1,5 +1,5 @@
 {
-  "format": "keyrack.recipe/2",
+  "format": "keystand.recipe/2",
   "site": "deepgram",
   "domains": ["deepgram.com"],
   "envVar": "DEEPGRAM_API_KEY",
@@ -22,7 +22,7 @@
         ["aria/API keys"],
         ["text/API keys"]
       ],
-      "keyrack": {
+      "keystand": {
         "note": "Sidebar link (lowercase k). console.deepgram.com lands on the project dashboard."
       }
     },
@@ -32,13 +32,13 @@
         ["aria/Create a new API key"],
         ["text/Create a new API key"]
       ],
-      "keyrack": {
+      "keystand": {
         "note": "Opens an inline form (not a dialog): name input, expiration radios (Never default), Advanced, Create key. In a background/throttled window this click can stall (Deepgram's SPA schedules it on timers) — run with the drive window focused."
       }
     },
     {
       "type": "customStep",
-      "name": "keyrack.fill",
+      "name": "keystand.fill",
       "parameters": {
         "selectors": [
           ["#key-name-input-id"]
@@ -49,7 +49,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.mint",
+      "name": "keystand.mint",
       "parameters": {
         "selectors": [
           ["aria/Create key"],
@@ -60,7 +60,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.readKey",
+      "name": "keystand.readKey",
       "parameters": {
         "prefix": null,
         "note": "Prefixless: strict mode, read from the fresh mint dialog only (patterns/deepgram.json [a-z0-9]{40} gates the candidate). A hand-driven mint cannot be captured — strict mode needs the pre-mint snapshot only a recipe run takes."
@@ -72,7 +72,7 @@
         ["aria/Got it"],
         ["text/Got it"]
       ],
-      "keyrack": {
+      "keystand": {
         "note": "One-time dialog dismissal; the checkbox before it is clicked by the agent if the button is disabled."
       }
     }

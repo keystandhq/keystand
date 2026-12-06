@@ -34,19 +34,19 @@ Deno.test("recipes/v2/ is exactly the converter's output, is v2, lints clean and
   }
 });
 
-Deno.test("step mapping: mint/readKey/fill become keyrack.* custom steps; literals become change; goto navigate", () => {
+Deno.test("step mapping: mint/readKey/fill become keystand.* custom steps; literals become change; goto navigate", () => {
   assertEquals(
     stepV1ToV2({ action: "click", text: ["New key", "Create key"], selector: "#a", mints: true, pick: "last" }),
     {
       type: "customStep",
-      name: "keyrack.mint",
+      name: "keystand.mint",
       parameters: {
         selectors: [["aria/New key"], ["aria/Create key"], ["text/New key"], ["text/Create key"], ["#a"]],
         pick: "last",
       },
     },
   );
-  assertEquals(stepV1ToV2({ action: "fill", selector: "#n", value: "{label}-{date+30}" }).name, "keyrack.fill");
+  assertEquals(stepV1ToV2({ action: "fill", selector: "#n", value: "{label}-{date+30}" }).name, "keystand.fill");
   assertEquals(stepV1ToV2({ action: "fill", selector: "#n", value: "ci" }), {
     type: "change",
     selectors: [["#n"]],
@@ -58,10 +58,10 @@ Deno.test("step mapping: mint/readKey/fill become keyrack.* custom steps; litera
   });
   assertEquals(stepV1ToV2({ action: "readKey", prefix: "", selector: null, note: "n" }), {
     type: "customStep",
-    name: "keyrack.readKey",
+    name: "keystand.readKey",
     parameters: { prefix: "", note: "n" },
   });
-  assertEquals(stepV1ToV2({ action: "select", selector: "#s", option: "90 days" }).name, "keyrack.select");
+  assertEquals(stepV1ToV2({ action: "select", selector: "#s", option: "90 days" }).name, "keystand.select");
   assertThrows(() => stepV1ToV2({ action: "hover" }), "can't convert");
 });
 
@@ -115,7 +115,7 @@ Deno.test("Chrome Recorder import: start URL, reorder, mint + readKey, personal 
   ]]);
   assertEquals(recipe.steps[1], {
     type: "customStep",
-    name: "keyrack.fill",
+    name: "keystand.fill",
     parameters: { selectors: [["aria/Display name"], ["#key-name"]], value: "{label}" },
   });
   assertEquals(recipe.steps[2], {
@@ -123,8 +123,8 @@ Deno.test("Chrome Recorder import: start URL, reorder, mint + readKey, personal 
     selectors: [["aria/Display name"], ["#key-name"]],
     value: "agent-key",
   });
-  assertEquals(recipe.steps[3].name, "keyrack.mint");
-  assertEquals(recipe.steps[4], { type: "customStep", name: "keyrack.readKey", parameters: { prefix: "gsk_" } });
+  assertEquals(recipe.steps[3].name, "keystand.mint");
+  assertEquals(recipe.steps[4], { type: "customStep", name: "keystand.readKey", parameters: { prefix: "gsk_" } });
   assert(!JSON.stringify(recipe).includes("assertedEvents") && !JSON.stringify(recipe).includes("offsetX"));
   assert(dropped.some((d) => d.includes("setViewport")) && dropped.some((d) => d.includes("close")));
   const [errs, warns] = lintV2(recipe, "groq", { registry: REG });

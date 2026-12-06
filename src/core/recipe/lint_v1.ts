@@ -1,4 +1,4 @@
-// Recipe lint, format v1: a line-for-line port of lint_recipe()/lint_files() in the keyrack script. Same
+// Recipe lint, format v1: a line-for-line port of lint_recipe()/lint_files() in keystand-py (the Python build). Same
 // rules, same order, same messages (tests/deno/diff_test.ts compares them with the Python output).
 // The head/tail parts are shared with lint_v2. Pure: bundled into the extension too.
 import {
@@ -24,6 +24,7 @@ import { urlOn } from "../pyurl.ts";
 import { pyRepr, pyTuple } from "../pyrepr.ts";
 import { codePointCompare } from "../pyjson.ts";
 import { checkPerms, PermsError } from "../perms.ts";
+import { isStep } from "./names.ts";
 
 export type Obj = Record<string, any>;
 export type LintResult = [string[], string[]];
@@ -303,7 +304,7 @@ export function lintHead(r: Obj, site: string | null, topKeys: Set<string>, requ
   return c;
 }
 
-// Prompt-injection hardening (keyrack's INVISIBLE_RE / fold_confusables / RISKY_UI_RE; docs/research/prompt-injection.md):
+// Prompt-injection hardening (keystand-py's INVISIBLE_RE / fold_confusables / RISKY_UI_RE; docs/research/prompt-injection.md):
 // zero-width/bidi characters and Cyrillic/Greek look-alikes would otherwise slip "De\u200blete" or "Rеvоkе" past the
 // word lists. Kept here, not in patterns.ts, so the extension bundles (which include patterns.ts) don't change.
 export const INVISIBLE_RE = /[\u00ad\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/u;
@@ -313,7 +314,7 @@ const CONFUSABLE_TO = "aeopcyxijsdqwABEKMHOPCTXIJSaeoptuxvikABEHIKMNOPTYXZ";
 const CONFUSABLES = new Map([...CONFUSABLE_FROM].map((ch, i) => [ch, CONFUSABLE_TO[i]]));
 const CONFUSABLE_RE_G = new RegExp(`[${CONFUSABLE_FROM}]`, "gu");
 
-/** keyrack's fold_confusables: drop invisible characters, then map look-alike letters to Latin. */
+/** keystand-py's fold_confusables: drop invisible characters, then map look-alike letters to Latin. */
 export function foldConfusables(s: string): string {
   return s.replace(INVISIBLE_RE_G, "").replace(CONFUSABLE_RE_G, (ch) => CONFUSABLES.get(ch)!);
 }
@@ -371,7 +372,7 @@ export function fillValueRules(c: Ctx, p: string, v: unknown): void {
     c.E.push(`${p}.value: use {label}, {date}, {date+N} or a short literal (no @, URLs or key-like text)`);
   } else {
     for (const m of findAll(PLACEHOLDER_RE_G, v)) {
-      // {code}: filled at run time by a keyrack.gmailCode step earlier in the recipe (never typed by an agent)
+      // {code}: filled at run time by a keystand.gmailCode step earlier in the recipe (never typed by an agent)
       if (m[0] !== "{label}" && m[0] !== "{date}" && m[0] !== "{code}") {
         c.W.push(`${p}.value: unsupported placeholder ${m[0]}`);
       }
@@ -383,7 +384,7 @@ export function fillValueRules(c: Ctx, p: string, v: unknown): void {
   }
 }
 
-// keyrack.gmailCode: the profile's own inbox is read for an emailed verification code or confirmation
+// keystand.gmailCode (v1: gmailCode): the profile's own inbox is read for an emailed verification code or confirmation
 // link (the step opens a Gmail search; the drive surface itself stays out of mail).
 export function gmailCodeRules(c: Ctx, p: string, st: Obj): void {
   if ("from" in st && st.from !== null && (!isStr(st.from) || plen(st.from) > 120)) {
@@ -537,7 +538,7 @@ export function lintTail(c: Ctx): void {
   const { r, E, W } = c;
   // Per-site record of what the site emails when a key is made: what Keystand has to fetch, and from whom.
   const stepGmail = (Array.isArray(r.steps) ? r.steps : []).some((s) =>
-    isObj(s) && (s.action === "gmailCode" || (s.type === "customStep" && s.name === "keyrack.gmailCode"))
+    isObj(s) && (s.action === "gmailCode" || isStep(s, "gmailCode"))
   );
   const ev = r.emailVerify;
   if (ev !== undefined && ev !== null) {

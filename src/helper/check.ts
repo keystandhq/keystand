@@ -1,4 +1,4 @@
-// `check`: is a key still valid? The recipe's free check endpoint (check_key in the keyrack script), called by
+// `check`: is a key still valid? The recipe's free check endpoint (check_key in keystand-py), called by
 // the helper when its host is baked into the binary (CHECK_HOSTS, src/permissions.ts), else by the extension
 // (a `check` job: it has host access to the recipe's own domains). Never to a host outside the recipe's domains;
 // no redirects; the key goes only into the request.
@@ -52,14 +52,14 @@ export async function checkKey(recipe: Obj | null, key: string, fetchFn: typeof 
   }
 }
 
-export const CHECK_UA = "keyrack/0.2"; // generic client name and version only (Python CHECK_UA)
+export const CHECK_UA = "keystand/0.2"; // generic client name and version only (Python CHECK_UA)
 
 /** headers.setdefault, case-sensitive like the Python dict. */
 function setDefault(h: Record<string, string>, k: string, v: string) {
   if (!(k in h)) h[k] = v;
 }
 
-/** challenge_403 in the keyrack script: is this 403 a CDN/bot challenge page (HTML, Cloudflare) rather than the API
+/** challenge_403 in keystand-py: is this 403 a CDN/bot challenge page (HTML, Cloudflare) rather than the API
  * refusing the key? Reads at most 4 KB of the body. */
 export async function challenge403(r: Response): Promise<boolean> {
   let ctype = "", cf = false, text = "";

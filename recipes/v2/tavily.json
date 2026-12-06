@@ -1,5 +1,5 @@
 {
-  "format": "keyrack.recipe/2",
+  "format": "keystand.recipe/2",
   "site": "tavily",
   "domains": ["tavily.com"],
   "envVar": "TAVILY_API_KEY",
@@ -12,13 +12,13 @@
         ["aria/Create API key"],
         ["text/Create API key"]
       ],
-      "keyrack": {
+      "keystand": {
         "note": "Dialog 'Create API key' has only a name: 'You can set a usage limit later, in the key's settings' (no expiry, no limit at create time). The engine ignores the cookie banner (also role=dialog)."
       }
     },
     {
       "type": "customStep",
-      "name": "keyrack.fill",
+      "name": "keystand.fill",
       "parameters": {
         "selectors": [
           ["#api-key-name-input"]
@@ -28,7 +28,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.mint",
+      "name": "keystand.mint",
       "parameters": {
         "selectors": [
           ["aria/Create"],
@@ -38,7 +38,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.readKey",
+      "name": "keystand.readKey",
       "parameters": {
         "prefix": "tvly-"
       }

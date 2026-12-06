@@ -8,6 +8,7 @@ import { BASE_ENV, redact, resolveBin, runCli, withSecretFile } from "../../src/
 import { KeychainStore } from "../../src/helper/stores/keychain.ts";
 import { GhSecretStore } from "../../src/helper/stores/gh_secret.ts";
 import "../../src/helper/stores/registry.ts";
+import { readRecovery } from "../../src/helper/recovery.ts";
 
 const hex = (s: string) => [...new TextEncoder().encode(s)].map((x) => x.toString(16).padStart(2, "0")).join("");
 const b64 = (s: string) => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
@@ -224,3 +225,58 @@ Deno.test("keychain: injection fuzz is refused", () => {
     assert(threw, svc);
   }
 });
+
+// ---------- the recovery read (check) across the renames ----------
+for (const svc of ["keystand", "keyrack", "keygal"]) {
+  fakeTest(`recovery: a Keychain item under service "${svc}" is read for check`, async (f) => {
+    await Deno.writeTextFile(
+      `${f.state}/security.json`,
+      JSON.stringify({ items: { [`${svc}|groq:c3d4e5f6a1b2`]: { value: "gsk_" + svc } } }),
+    );
+    const e = { pointers: [{ store: "keychain", loc: "groq:c3d4e5f6a1b2" }] } as any;
+    assertEquals(await readRecovery(e), ["gsk_" + svc, null]);
+  });
+
+  fakeTest(`recovery: a secret-tool item with the ${svc} attributes is read for check`, async (f) => {
+    const attrs = {
+      service: svc,
+      account: "groq:c3d4e5f6a1b2",
+      [`${svc}_id`]: "c3d4e5f6a1b2",
+      [`${svc}_site`]: "groq",
+      managed_by: svc,
+    };
+    await Deno.writeTextFile(
+      `${f.state}/secret-tool.json`,
+      JSON.stringify({ items: [{ label: "x", attrs, secret: "gsk_" + svc }] }),
+    );
+    const e = { pointers: [{ store: "secret-tool", loc: "groq:c3d4e5f6a1b2" }] } as any;
+    assertEquals(await readRecovery(e), ["gsk_" + svc, null]);
+  });
+}
+
+fakeTest(
+  "keychain: new items use service keystand only; old services are read and deleted, never written",
+  async (f) => {
+    const s = new KeychainStore({}, { home: f.home });
+    const val = "kc_" + "a1".repeat(16);
+    const sha = await new Secret(val).sha256();
+    const ctx = new KeyCtx({ key_id: sha.slice(0, 12), site: "groq", var: "GROQ_API_KEY", sha256: sha });
+    const p = await s.store(ctx, new Secret(val));
+    let items = JSON.parse(await Deno.readTextFile(`${f.state}/security.json`)).items;
+    assertEquals(Object.keys(items), [`keystand|${p.loc}`]);
+    assertEquals([items[`keystand|${p.loc}`].label, items[`keystand|${p.loc}`].comment], [
+      `keystand ${p.loc}`,
+      `keystand:${ctx.key_id}`,
+    ]);
+    // move it under an old service, as a pre-rename build wrote it
+    for (const old of ["keyrack", "keygal"]) {
+      items = { [`${old}|${p.loc}`]: items[Object.keys(items)[0]] };
+      await Deno.writeTextFile(`${f.state}/security.json`, JSON.stringify({ items }));
+      assertEquals((await s.read(p)).revealStr(), val);
+      assert(await s.exists("groq", ctx.key_id));
+    }
+    assertEquals(await s.delete(p, ctx), "deleted");
+    assertEquals(JSON.parse(await Deno.readTextFile(`${f.state}/security.json`)).items, {});
+    assertEquals(await s.delete(p, ctx), "absent");
+  },
+);

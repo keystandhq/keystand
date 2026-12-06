@@ -1,5 +1,5 @@
 {
-  "format": "keyrack.recipe/2",
+  "format": "keystand.recipe/2",
   "site": "mistral",
   "domains": ["mistral.ai"],
   "envVar": "MISTRAL_API_KEY",
@@ -24,7 +24,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.fill",
+      "name": "keystand.fill",
       "parameters": {
         "selectors": [
           ["input[name=\"name\"]"]
@@ -34,7 +34,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.select",
+      "name": "keystand.select",
       "parameters": {
         "selectors": [
           ["select"]
@@ -46,7 +46,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.mint",
+      "name": "keystand.mint",
       "parameters": {
         "selectors": [
           ["aria/New key"],
@@ -58,7 +58,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.readKey",
+      "name": "keystand.readKey",
       "parameters": {
         "prefix": "mstrl_"
       }

@@ -414,7 +414,7 @@ Deno.test("doctor: an unpaired helper says so; a broken config and a pending led
     await Deno.writeTextFile(`${t.kr}/config.json`, "{nope");
     r = await tsCli(["doctor"], t.home, ROOT, { env: t.env });
     assertEquals(r.code, 1);
-    assert(r.stdout.includes("fail  config: config.json is not valid JSON  -> fix ~/.keyrack/config.json"), r.stdout);
+    assert(r.stdout.includes("fail  config: config.json is not valid JSON  -> fix ~/.keystand/config.json"), r.stdout);
   } finally {
     await t.stop();
   }

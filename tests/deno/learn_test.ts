@@ -50,7 +50,7 @@ Deno.test("learn: fills become {label}/{date}/{date+N} templates; literals must 
   assertEquals(stepFor("fill", ref, { value: "{label}", label: "l" }), {
     step: {
       type: "customStep",
-      name: "keyrack.fill",
+      name: "keystand.fill",
       parameters: { selectors: [["aria/Name"], ["#n"]], value: "{label}" },
     },
   });
@@ -79,9 +79,9 @@ Deno.test("learn: buildRecipe makes a lint-clean v2 recipe from the steps and th
   st.steps.push(
     { type: "navigate", url: "https://console.groq.com/keys" },
     { type: "click", selectors: [['aria/Create API Key[role="button"]'], ["text/Create API Key"]] },
-    { type: "customStep", name: "keyrack.fill", parameters: { selectors: [["aria/Display name"]], value: "{label}" } },
-    { type: "customStep", name: "keyrack.mint", parameters: { selectors: [["aria/Submit"]] } },
-    { type: "customStep", name: "keyrack.readKey", parameters: { prefix: "gsk_" } },
+    { type: "customStep", name: "keystand.fill", parameters: { selectors: [["aria/Display name"]], value: "{label}" } },
+    { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Submit"]] } },
+    { type: "customStep", name: "keystand.readKey", parameters: { prefix: "gsk_" } },
   );
   st.minted = st.keySeen = true;
   const r = buildRecipe(st, { now: Date.parse("2026-12-05T00:00:00Z") });
@@ -110,23 +110,23 @@ Deno.test("heal: new selectors first, old ones kept, learnedBy agent, level cana
   assertEquals([h.learnedBy, h.verified.level], ["agent", "canary"]);
   assertEquals(JSON.stringify(r), before, "the input recipe is not modified");
   assertEquals(lintV2(h, "groq", { registry: REG })[0], []);
-  const rk = r.steps.findIndex((s: Obj) => s.name === "keyrack.readKey");
+  const rk = r.steps.findIndex((s: Obj) => s.name === "keystand.readKey");
   if (!r.steps[rk].parameters.selectors) assertThrows(() => healRecipe(r, rk, [["aria/x"]]));
   assertThrows(() => healRecipe(r, i, [["text/someone@example.com"]]));
 });
 
 Deno.test("{scope:NAME} in v2: aria/text alternatives become an anchored, flexible textRe; lint places it", () => {
   const r: Obj = {
-    format: "keyrack.recipe/2",
+    format: "keystand.recipe/2",
     steps: [
       { type: "click", selectors: [["aria/{scope:org}"], ["text/{scope:org}"], ["#org"]] },
-      { type: "customStep", name: "keyrack.mint", parameters: { selectors: [["aria/Create"]] } },
+      { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/Create"]] } },
     ],
   };
   const [out, missing] = renderScope(r, { org: "acme-golf" });
   assertEquals(missing, []);
   assertEquals(out.steps[0].selectors, [["#org"]]);
-  const re = new RegExp(`^(?:${out.steps[0].keyrack.textRe})$`, "i");
+  const re = new RegExp(`^(?:${out.steps[0].keystand.textRe})$`, "i");
   assert(re.test("Acme Golf") && re.test("acme_golf") && !re.test("Acme Dance"));
   assertEquals(renderScope(r, {})[1], ["org"]);
   assertEquals(r.steps[0].selectors.length, 3, "input untouched");
@@ -273,7 +273,7 @@ Deno.test({
       assertEquals(r.body.from, "dev");
       assertEquals(await Deno.readTextFile(`${t.dev}/groq.json`), devBefore, "the shared recipe is untouched");
       const mine = await readJson(`${t.kr}/recipes/groq.json`);
-      assertEquals(mine.format, "keyrack.recipe/2");
+      assertEquals(mine.format, "keystand.recipe/2");
       assertEquals(mine.steps[0].selectors[0], ['aria/New API Key[role="button"]']);
       r = await t.asCli("POST", "/heal/apply", { site: "groq", ref: "e3" });
       assertEquals(r.status, 409, "the request is used up");

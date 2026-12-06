@@ -91,7 +91,7 @@ export async function sha256Hex(data: string | Uint8Array): Promise<string> {
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** "sha256:<hex>" of the canonical JSON (keyrack recipe_hash). */
+/** "sha256:<hex>" of the canonical JSON (keystand-py recipe_hash). */
 export async function recipeHash(r: unknown): Promise<string> {
   return "sha256:" + await sha256Hex(canonical(r));
 }

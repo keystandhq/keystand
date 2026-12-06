@@ -113,7 +113,7 @@ Deno.test("get --dry-run: keyrack.dryrun/1 matches Python for every recipe (21+)
   const py = await runEnv(
     "python3",
     [`${ROOT}/tests/deno/py_oracle.py`, "dryrun"],
-    { ...base, KEYRACK_ORACLE_HOME: home },
+    { ...base, KEYSTAND_ORACLE_HOME: home },
     project,
     JSON.stringify({ port, cwd: project, cases: CASES }),
   );

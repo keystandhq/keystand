@@ -1,5 +1,5 @@
 {
-  "format": "keyrack.brief/1",
+  "format": "keystand.brief/1",
   "site": "twilio",
   "name": "Twilio",
   "updated": "2026-12-05",
@@ -86,7 +86,7 @@
         "Standard (no Accounts/Keys)",
         "Restricted (per-resource permissions)"
       ],
-      "keyrack": {
+      "keystand": {
         "perm": "Standard or Restricted key type",
         "scope": "Restricted key permissions list"
       }
