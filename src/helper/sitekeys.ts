@@ -142,7 +142,8 @@ export function revokeJobArgs(
     if (typeof ct !== "string" || !CONFIRM_TYPE_RE.test(ct)) {
       return [null, null, "recipe's revoke.confirmType isn't valid"];
     }
-    const val = ct === "{label}" ? e.label : ct === "{siteLabel}" ? name : ct;
+    // {label} is the name the SITE shows (the ledger label can differ after `keystand label`), as {siteLabel}
+    const val = ct === "{label}" || ct === "{siteLabel}" ? name : ct;
     if (!val) return [null, null, `revoke needs the key's name typed (${ct}) and the ledger doesn't have it`];
     extra.confirmValue = val;
   }
@@ -280,11 +281,8 @@ export function revokeGate(e: Obj, c: RevokeCtx): Gate {
     const want = need.slice("typed:".length);
     return c.typed === want ? ok(message) : human(reason, need, message);
   };
-  if (e.status === "expired") {
-    return consent("yes", "needs_confirmation", `${name} has expired; revoking it is low risk`);
-  }
-  if (e.status === "orphan") return consent("yes", "needs_confirmation", `${name} is an orphan (never delivered)`);
-  // a discovered row Keystand never held (decision 5): human only, pinned by its own id, unused 30+ days
+  // a discovered row Keystand never held (decision 5): human only, pinned by its own id, unused 30+ days.
+  // Checked before the expired/orphan shortcuts, so a plain --yes can never revoke a key the user made.
   if (!valueKnownOf(e) && origin === "discovered") {
     if (!e.siteRecord?.siteKeyId) {
       return { ...human("not_pinned", null, `${name} has no site id to pin the row; revoke it on the site yourself`) };
@@ -302,6 +300,10 @@ export function revokeGate(e: Obj, c: RevokeCtx): Gate {
     if (c.driver === "agent") return c.approved ? ok(msg) : human("needs_approval", "approval", msg);
     return c.typed === name ? ok(msg) : human("needs_confirmation", `typed:${name}`, msg);
   }
+  if (e.status === "expired") {
+    return consent("yes", "needs_confirmation", `${name} has expired; revoking it is low risk`);
+  }
+  if (e.status === "orphan") return consent("yes", "needs_confirmation", `${name} is an orphan (never delivered)`);
   if (!["yours", "team"].includes(owner)) {
     return human("not_owner", null, `${name} isn't known to be yours (owner ${owner}); establish the owner first`);
   }

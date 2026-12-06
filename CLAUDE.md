@@ -142,7 +142,11 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
   URL, nodes, text, dialogs and request count). readKey takes only a key that appeared after the mint.
 - **Confidence is never upgraded.** `certain` comes from the before/after diff at creation; `strong` means the mask
   fits exactly one row with at least 6 random characters visible. An internal-ID match only pins the row. (The one
-  exception: a human's `match --pick` in a TTY may lift to STRONG, never to certain/EXACT.)
+  exception: a human's `match --pick` in a TTY may lift to STRONG, never to certain/EXACT.) A row `discover` wrote
+  (`origin: "discovered"`, `valueKnown: false`, `matchedBy: "discover"`) is a key the user made: its `strong` /
+  `siteKeyId` only pins the row and is never consent to revoke it. `keystand-py` refuses to revoke such rows
+  outright; `keystand`'s `revokeGate` allows it only behind a human (popup click), pinned by the site's own id and
+  unused 30+ days, checked before any other shortcut (D30).
 - Clicks prefer elements inside an open dialog. Links with `target` open in the same tab.
 - Login detection: a password field alone isn't a login page; it takes a login-like URL, or a password field with a
   sign-in button, no change-password fields and no app navigation.

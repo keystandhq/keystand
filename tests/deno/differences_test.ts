@@ -427,3 +427,23 @@ Deno.test("D28: the get job's keyRegex: the pattern catalog first (= Python), el
   const viaBrief = await keyRegexFor({ o: { repo: home, home } } as any, "nocatalog", {});
   assertEquals(viaBrief, "nc_[a-z0-9]{32}");
 });
+
+Deno.test("D30: a discovered row: Python refuses to revoke it, keystand pins it (behind revokeGate)", async () => {
+  const { revokeJobArgs } = await import("../../src/helper/sitekeys.ts");
+  const recipe = JSON.parse(await Deno.readTextFile(`${ROOT}/recipes/resend.json`));
+  const e = {
+    id: "a1b2c3d4e5f6",
+    site: "resend",
+    status: "active",
+    origin: "discovered",
+    valueKnown: false,
+    label: null,
+    siteLabel: "old laptop",
+    siteRecord: { siteKeyId: "key_fake01xyz", confidence: "strong", rowBy: "siteKeyId", matchedBy: "discover" },
+  };
+  const [py] = await oracle<[Obj | null, number | null, string | null][]>("revokeargs", [{ entry: e, recipe }]);
+  assertEquals(py[0], null);
+  assert(/discovered, not made by Keystand/.test(py[2]!), py[2]!);
+  const ts = revokeJobArgs(e, recipe);
+  assertEquals(ts[0]!.siteKeyId, "key_fake01xyz");
+});

@@ -89,6 +89,12 @@ Deno.test("revoke decision table (§3.4): managed, in use, would break, linked, 
   assertEquals(gate(disc, { lastUsed: NOW - 40 * DAY }).need, "approval");
   assertEquals(gate(disc, { lastUsed: 0, driver: "human", typed: "old laptop" }).allow, true);
   assertEquals(gate({ ...disc, siteRecord: { display: "x" } }, { lastUsed: 0 }).reason, "not_pinned");
+  // the expired/orphan shortcuts never apply to a discovered row: --yes alone is not consent for a key the user made
+  assertEquals(gate({ ...disc, status: "expired" }, { lastUsed: 0 }).need, "approval");
+  assertEquals(gate({ ...disc, status: "orphan" }, { lastUsed: 0, yes: true }).allow, false);
+  assertEquals(gate({ ...disc, status: "expired" }).reason, "unknown_usage");
+  // a client claiming to be a human gets nothing: typed text is only read for the human driver
+  assertEquals(gate(disc, { lastUsed: 0, typed: "old laptop" }).allow, false);
   // PROBABLE / AMBIGUOUS / NONE / CONFLICT / not ours / unattended: never
   assertEquals(gate(minted({ siteRecord: { confidence: "weak" } })).reason, "not_linked");
   assertEquals(gate(minted({ siteRecord: { confidence: "ambiguous" } })).reason, "ambiguous");

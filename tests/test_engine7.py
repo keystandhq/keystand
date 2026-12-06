@@ -85,6 +85,19 @@ class ConfirmTypeTest(unittest.TestCase):
         # a renamed ledger label keeps the name on the site (siteLabel)
         e2 = dict(e, label="new-name", siteLabel="agent-one")
         self.assertEqual(kg.revoke_job_args(e2, recipe(confirmType="{siteLabel}"))[0]["confirmValue"], "agent-one")
+        # {label} types the same name: the one the site shows, never the local rename
+        self.assertEqual(kg.revoke_job_args(e2, recipe(confirmType="{label}"))[0]["confirmValue"], "agent-one")
+
+    def test_discovered_rows_get_no_revoke_job(self):
+        e = {"id": "k1", "site": "example", "label": None, "siteLabel": "old laptop", "status": "active",
+             "siteRecord": {"siteKeyId": "row-abc123", "confidence": "strong", "rowBy": "siteKeyId"}}
+        self.assertIsNone(kg.revoke_job_args(e, recipe())[2])
+        for extra in ({"origin": "discovered"}, {"valueKnown": False},
+                      {"siteRecord": dict(e["siteRecord"], matchedBy="discover")}):
+            with self.subTest(extra=extra):
+                args, _, prob = kg.revoke_job_args(dict(e, **extra), recipe())
+                self.assertIsNone(args)
+                self.assertIn("discovered, not made by Keystand", prob)
 
 
 class RevealTest(unittest.TestCase):

@@ -1689,8 +1689,21 @@ def site_record(row, matched_by, confidence, rows=None, key=None, row_match=None
     return rec
 
 
+DISCOVERED_REFUSAL = ("this key was discovered, not made by Keystand; revoke it with `keystand revoke` (Deno build), "
+                      "which asks you to confirm")
+
+
+def discovered(e):
+    """A row `keystand discover` wrote for a key the user made themselves (Keystand never held its value).
+    The Deno build gates revoking those (human only, pinned, unused 30+ days); this build refuses them outright."""
+    sr = e.get("siteRecord") or {}
+    return e.get("origin") == "discovered" or e.get("valueKnown") is False or sr.get("matchedBy") == "discover"
+
+
 def revoke_identity(e, recipe, key=None):
     """(identity for the revoke job, problem). Never a row position or a name alone."""
+    if discovered(e):
+        return None, DISCOVERED_REFUSAL
     sr = e.get("siteRecord") or {}
     if sr.get("confidence") not in ("certain", "strong"):
         return None, "not sure which row on the site is this key; run `keystand-py match` first"
@@ -1732,7 +1745,8 @@ def revoke_job_args(e, recipe, key=None):
     if ct is not None:
         if not isinstance(ct, str) or not CONFIRM_TYPE_RE.fullmatch(ct):
             return None, None, "recipe's revoke.confirmType isn't valid"
-        val = {"{label}": e.get("label"), "{siteLabel}": name}.get(ct, ct)
+        # {label} is the name the SITE shows (the ledger label can differ after `keystand label`), as {siteLabel}
+        val = {"{label}": name, "{siteLabel}": name}.get(ct, ct)
         if not val:
             return None, None, f"revoke needs the key's name typed ({ct}) and the ledger doesn't have it"
         extra["confirmValue"] = val
