@@ -83,7 +83,7 @@ test("#9 a confirm dialog that names the OTHER key is refused (two-row mock)", a
     ["p", "Delete key " + B + "ft8Y?"], // the other row's masked display
   ]) {
     const hits = await twoRows(["div", { role: "dialog" }, named, ["button", "Cancel"], ["button", "I understand, delete this key"]]);
-    const r = engine.revokeStep({ kind: "confirm", text: "I understand, delete this key", name: "keyrack-cohere-test" });
+    const r = await engine.revokeStep({ kind: "confirm", text: "I understand, delete this key", name: "keyrack-cohere-test" });
     assert.strictEqual(r.ok, false);
     assert.strictEqual(r.refuse, true, "a refusal is final, never retried");
     assert.match(r.why, /names another key|isn't ours/);
@@ -93,25 +93,25 @@ test("#9 a confirm dialog that names the OTHER key is refused (two-row mock)", a
 
 test("#9 a dialog that names a key that is not ours, or shows an unknown key, is refused", async () => {
   let hits = await twoRows(["div", { role: "dialog" }, ["p", "Delete ", ["code", "prod-key-7"], "?"], ["button", "Delete"]]);
-  assert.match(engine.revokeStep({ kind: "confirm", text: "Delete", name: "keyrack-cohere-test" }).why, /isn't ours/);
+  assert.match((await engine.revokeStep({ kind: "confirm", text: "Delete", name: "keyrack-cohere-test" })).why, /isn't ours/);
   hits = await twoRows(["div", { role: "dialog" }, ["p", "Delete " + B + "zzzz?"], ["button", "Delete"]]);
-  assert.match(engine.revokeStep({ kind: "confirm", text: "Delete", name: "keyrack-cohere-test" }).why, /isn't ours/);
+  assert.match((await engine.revokeStep({ kind: "confirm", text: "Delete", name: "keyrack-cohere-test" })).why, /isn't ours/);
   assert.deepStrictEqual(hits, ["del-ours"]);
 });
 
 test("#9 a dialog naming our key, or naming none (Cohere), is confirmed inside that dialog only", async () => {
   let hits = await twoRows(["div", { role: "dialog" }, ["p", "Delete ", ["strong", "keyrack-cohere-test"], " (" + B + "e72U)?"], ["button", "Delete"]]);
-  assert.ok(engine.revokeStep({ kind: "confirm", text: "Delete", name: "keyrack-cohere-test" }).ok);
+  assert.ok((await engine.revokeStep({ kind: "confirm", text: "Delete", name: "keyrack-cohere-test" })).ok);
   assert.deepStrictEqual(hits, ["del-ours", "dialog:Delete"], "the dialog's Delete, not a row's");
   hits = await twoRows(["div", { role: "dialog" }, ["p", "Are you sure you want to delete this key? You cannot undo this action."],
     ["button", "Cancel"], ["button", "I understand, delete this key"]]);
-  assert.ok(engine.revokeStep({ kind: "confirm", text: "I understand, delete this key", name: "keyrack-cohere-test" }).ok);
+  assert.ok((await engine.revokeStep({ kind: "confirm", text: "I understand, delete this key", name: "keyrack-cohere-test" })).ok);
   assert.deepStrictEqual(hits, ["del-ours", "dialog:I understand, delete this key"]);
 });
 
 test("#9 Sentry: a confirm label that only exists on the page behind the dialog is never clicked", async () => {
   const hits = await twoRows(["div", { role: "dialog" }, ["p", "Are you sure you want to revoke " + B + "e72U token?"], ["button", "Cancel"], ["button", "Confirm"]]);
-  const r = engine.revokeStep({ kind: "confirm", text: "Delete", name: "keyrack-cohere-test" });
+  const r = await engine.revokeStep({ kind: "confirm", text: "Delete", name: "keyrack-cohere-test" });
   assert.strictEqual(r.ok, false);
   assert.match(r.why, /not found in the dialog/);
   assert.deepStrictEqual(hits, ["del-ours"]);
@@ -119,14 +119,14 @@ test("#9 Sentry: a confirm label that only exists on the page behind the dialog 
 
 test("#9 no row clicked first, a stale dialog, or two new dialogs: refused", async () => {
   mini.install(["body", ["div", { role: "dialog" }, ["button", "Delete"]]]);
-  assert.strictEqual(engine.revokeStep({ kind: "confirm", text: "Delete" }).refuse, true);
+  assert.strictEqual((await engine.revokeStep({ kind: "confirm", text: "Delete" })).refuse, true);
   // A dialog that was already open before the row click is not "the" confirmation.
   mini.install(["body", ["div", { role: "dialog", id: "stale" }, ["p", "Delete key?"], ["button", "Delete"]],
     ["table", ["tbody", ["tr", ["td", "keyrack-a"], ["td", B + "aaaa"], ["td", ["button", { id: "rb" }, "Remove"]]]]]]);
   let staleHit = false;
   document.querySelector("#stale button").addEventListener("click", () => { staleHit = true; });
   assert.ok((await engine.listKeyRows({ click: { display: B + "aaaa", text: "Remove" } })).clicked);
-  const r = engine.revokeStep({ kind: "confirm", text: "Delete" });
+  const r = await engine.revokeStep({ kind: "confirm", text: "Delete" });
   assert.strictEqual(r.ok, false);
   assert.strictEqual(staleHit, false);
 });
@@ -139,8 +139,10 @@ test("menu items: only inside the menu the row button controls", async () => {
   const hits = [];
   document.querySelectorAll("[role=menuitem]").forEach((m) => m.addEventListener("click", () => hits.push(m.parentElement.getAttribute("id"))));
   assert.ok((await engine.listKeyRows({ click: { display: B + "aaaa", text: "Actions" } })).clicked);
-  assert.ok(engine.revokeStep({ kind: "menu", text: "Delete" }).ok);
-  assert.deepStrictEqual(hits, ["menu-ours"]);
+  assert.ok((await engine.revokeStep({ kind: "menu", text: "Delete" })).ok);
+  // The mock menu never reacts, so the click escalation may try the same item again (bare click, then a pointer
+  // sequence). What matters: only our row's menu is ever touched.
+  assert.ok(hits.length >= 1 && hits.every((h) => h === "menu-ours"), `clicked: ${hits}`);
 });
 
 test("#7 revoke.confirmType: the dialog's one text field is filled, then the confirm button is clicked", async () => {
@@ -150,14 +152,14 @@ test("#7 revoke.confirmType: the dialog's one text field is filled, then the con
   const btn = document.querySelector("[role=dialog] button");
   input.addEventListener("input", () => { if (input.value === "keyrack-cohere-test") btn.removeAttribute("disabled"); });
   const a = { kind: "confirm", text: "Delete API key", name: "keyrack-cohere-test", typeValue: "keyrack-cohere-test" };
-  const first = engine.revokeStep(a);
+  const first = await engine.revokeStep(a);
   assert.strictEqual(first.ok, false); // typed; the page enables its button
   assert.strictEqual(input.value, "keyrack-cohere-test");
-  assert.ok(engine.revokeStep(a).ok);
+  assert.ok((await engine.revokeStep(a)).ok);
   assert.deepStrictEqual(hits, ["del-ours", "dialog:Delete API key"]);
   // Two text fields: refuse rather than guess which one.
   await twoRows(["div", { role: "dialog" }, ["input", {}], ["input", {}], ["button", "Delete"]]);
-  const r = engine.revokeStep({ kind: "confirm", text: "Delete", typeValue: "DELETE" });
+  const r = await engine.revokeStep({ kind: "confirm", text: "Delete", typeValue: "DELETE" });
   assert.strictEqual(r.refuse, true);
 });
 

@@ -428,7 +428,7 @@ class Rotator:
                                                   f"keystand-py rotate --resume {oid}"))
         grace = datetime.timedelta(seconds=int(rot.get("graceSeconds", DEFAULT_GRACE.total_seconds())))
         until = _iso(self.clock() + grace)
-        self._set_rot(oid, state="retiring", graceUntil=until, writtenAt=now())
+        self._set_rot(oid, state="retiring", graceUntil=until, writtenAt=_iso(self.clock()))
         old = self._get(oid)
         n = list(notes) + [f"old key {oid} stays valid until {until} (grace); then `keystand-py rotate --finish` revokes it"]
         unconf = rot.get("unconfirmed") or []

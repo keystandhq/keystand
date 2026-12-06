@@ -117,7 +117,7 @@ test("v2Locate: alternatives in order, aria by computed name (not a same-named d
 test("stepOp: every v2 step type maps to an engine operation; close and unknown types are refused", () => {
   assert.strictEqual(KR6.stepOp({ type: "navigate", url: "https://x.example.com/" }).kind, "goto");
   assert.deepStrictEqual(KR6.stepOp({ type: "customStep", name: "keyrack.mint", parameters: { selectors: [["aria/Go"]], pick: "last" } }),
-    { kind: "act", action: "click", selectors: [["aria/Go"]], textRe: undefined, pick: "last", expect: undefined, mints: true, type: "keyrack.mint", label: "Go" });
+    { kind: "act", action: "click", selectors: [["aria/Go"]], textRe: undefined, pick: "last", expect: undefined, mints: true, type: "keystand.mint", label: "Go" });
   assert.strictEqual(KR6.stepOp({ type: "customStep", name: "keyrack.readKey", parameters: { selectors: [["aria/x"], ["code.k"]] } }).selector, "code.k");
   assert.strictEqual(KR6.stepOp({ type: "change", selectors: [["#a"]], value: "v" }).action, "fill");
   assert.strictEqual(KR6.stepOp({ type: "setViewport" }).kind, "skip");

@@ -4,6 +4,7 @@
     "huggingface.co"
   ],
   "envVar": "HF_TOKEN",
+  "envAliases": ["HUGGINGFACE_API_KEY", "HUGGING_FACE_HUB_TOKEN", "HUGGINGFACEHUB_API_TOKEN"],
   "startUrl": "https://huggingface.co/settings/tokens",
   "keysPage": "https://huggingface.co/settings/tokens",
   "loginPatterns": [

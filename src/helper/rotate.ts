@@ -572,7 +572,7 @@ export class Rotator {
     }
     const grace = Number.isFinite(rot.graceSeconds) ? rot.graceSeconds * 1000 : DEFAULT_GRACE;
     const until = iso(this.clock() + grace);
-    await this.setRot(oid, { state: "retiring", graceUntil: until, writtenAt: now() });
+    await this.setRot(oid, { state: "retiring", graceUntil: until, writtenAt: iso(this.clock()) });
     old = await this.get(oid);
     const n = [
       ...notes,
