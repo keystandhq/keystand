@@ -35,6 +35,7 @@ import * as lc from "./lifecycle.ts";
 import * as initUp from "./init.ts";
 import * as pf from "./profiles.ts";
 import * as pick from "./pick.ts";
+import { cmdSettings } from "./settings.ts";
 
 // ---------- tiny argv parser ----------
 interface Args {
@@ -385,6 +386,7 @@ usage:
   keystand list [--json] [--perm p] [--scope k=v] [--label glob]
   keystand init [path] [--yes] [--json] | up [--dry-run] [--json] [--new] [--account A]   (a repo's keys)
   keystand doctor [--json]            helper, extension, config, stores, ledger
+  keystand settings [--json] | settings set <name> on|off   sign-in / sign-up settings (only you can turn one on)
   keystand profiles [--json] | profiles scan [site...] [--json] | profiles set <site> <profile> | profiles unset <site> [profile]
   keystand skill-md                   print the agent skill (skills/keystand/SKILL.md)
   keystand licenses | permissions | --version`;
@@ -460,6 +462,8 @@ export async function main(argv: string[]): Promise<number> {
         return await p4.cmdLabel(c, rest1, a.flags);
       case "perms":
         return await p4.cmdPerms(c, rest1, a.flags, a.multi);
+      case "settings":
+        return await cmdSettings(c, rest1, a.flags);
       case "stores":
         return await p4.cmdStores(c, a.flags);
       case "where":

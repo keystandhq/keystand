@@ -37,6 +37,7 @@ import {
 import { approve } from "./phase3.ts";
 import { manualSlot, mintStepIndex, newToken, saveSlot } from "./manual.ts";
 import type { Helper } from "./server.ts";
+import { jobPolicy } from "./policy.ts";
 
 type Obj = Record<string, any>;
 type Res = [number, Obj];
@@ -213,6 +214,7 @@ export async function getRoute(h: Helper, b: Obj): Promise<Res> {
           recipeMeta: meta,
           label: lbl,
           keyRegex,
+          policy: await jobPolicy(h.o.home, cwd ?? env.slice(0, env.lastIndexOf("/"))), // the extension denies without it
           manual: {
             token: manualToken,
             url: recipe.keysPage || recipe.startUrl || null,
