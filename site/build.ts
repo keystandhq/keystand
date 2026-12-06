@@ -180,7 +180,7 @@ function lede(p: Page): string {
   const free = f.pricing.freeTier === true ? "has a free tier" : f.pricing.freeTier === false ? "is paid only" : "";
   return `Create it on ${where}, then put it in ${f.env ? `<code>${esc(f.env)}</code>` : "your app's config"}.${
     free ? ` ${esc(p.name)} ${free}.` : ""
-  }${f.prefixes.length ? ` Keys start with <code>${esc(f.prefixes.join(", "))}</code>.` : ""}`;
+  }${f.prefixes.length ? ` Keys start with <code>${esc(f.prefixes[0])}</code>.` : ""}`;
 }
 
 /** "api-docs.deepseek.com/pricing": host plus the last path segment, so two links on one host stay distinct. */
@@ -341,6 +341,13 @@ function renderPage(p: Page, all: Page[]): string {
     ? `<section id="why">
   <h2>Why ${esc(p.name)}</h2>
   <div class="prose">${(d.story.paragraphs as string[]).map((x) => `<p>${inline(x)}</p>`).join("")}</div>
+  ${
+    (d.ideas?.value ?? []).length
+      ? `<h3 class="sub">Try it</h3><ul class="ideas">${
+        (d.ideas.value as string[]).map((s) => `<li>${inline(s)}</li>`).join("")
+      }</ul>`
+      : ""
+  }
   ${d.story.by ? `<p class="byline">${esc(d.story.by)}, maker of ${BRAND}</p>` : ""}
   ${
       (d.story.sources ?? []).length
@@ -354,55 +361,17 @@ function renderPage(p: Page, all: Page[]): string {
 </section>`
     : "";
 
-  const flow = `<section id="with-keystand">
-  <h2>${esc(p.name)} with ${BRAND}</h2>
-  <ol class="flow">
-    <li class="flow-step">
-      <div class="flow-text"><span class="num">1</span><h3>You make the account</h3>
-        <p>Sign up${keysHost ? ` at <a href="${esc(f.keysPage)}">${esc(keysHost)}</a>` : ""}${
-    f.pricing.cardRequired ? " and add credit" : ""
-  }. That part is yours: ${BRAND} never signs up, pays or does 2FA for you.</p></div>
-      ${
-    panel("browser", `<span class="t-dim">${esc(keysHost ?? p.site)}</span>\n<span class="t-ok">●</span> signed in`)
-  }
-    </li>
-    <li class="flow-step">
-      <div class="flow-text"><span class="num">2</span><h3>${BRAND} makes the key</h3>
-        <p>Run one command. It opens ${
-    esc(p.name)
-  } in your browser, creates the key and puts it where your app reads it.</p></div>
-      ${
-    panel(
-      "terminal",
-      `<span class="t-dim">$</span> ${CLI} get ${esc(p.site)}\n<span class="t-ok">✓</span> key created on ${
-        esc(keysHost ?? p.name)
-      }\n<span class="t-ok">✓</span> ${esc(env)} → .env <span class="t-dim">(value hidden)</span>`,
-    )
-  }
-    </li>
-    <li class="flow-step">
-      <div class="flow-text"><span class="num">3</span><h3>Build</h3>
-        <p>Your agent uses ${esc(p.name)} straight away. The key never shows up in the chat or the transcript.</p></div>
-      ${panel(".env", `${esc(env)}=<span class="t-dim">••••••••••••••••••••</span>`)}
-    </li>
-  </ol>
-  ${
-    (d.ideas?.value ?? []).length
-      ? `<h3 class="sub">Try it</h3><ul class="ideas">${
-        (d.ideas.value as string[]).map((s) => `<li>${inline(s)}</li>`).join("")
-      }</ul>`
-      : ""
-  }
-</section>`;
+  const end = `<p class="agents-line">You make the account; ${BRAND} makes the key: <code>${CLI} get ${esc(p.site)}</code>.</p>`;
 
-  const agent = `<section id="for-agents" class="card agent">
-  <h2>For AI agents</h2>
-  <p>Don't ask the user to paste a key into chat. Run <code>${CLI} get ${
-    esc(p.site)
-  }</code>: ${BRAND} creates the key in the user's logged-in browser and writes <code>${
+  const intro = d.story?.paragraphs?.length || !d.what
+    ? ""
+    : `<section id="why"><div class="prose"><p>${inline(String(d.what))}</p></div></section>`;
+
+  const agent = `<section id="for-agents"><p class="agents-line"><strong>For AI agents:</strong> <code>${
+    CLI
+  } get ${esc(p.site)}</code> makes the key in your logged-in browser and writes <code>${
     esc(env)
-  }</code> to their .env or vault. You never see the value. Not installed? Point the user to <a href="${INSTALL_PATH}">the install guide</a>.</p>
-</section>`;
+  }</code>; the value never reaches the chat. Not installed? <a href="${INSTALL_PATH}">Install guide</a>.</p></section>`;
 
   const byHand = (d.steps?.value ?? []).length
     ? `<section id="steps">
@@ -522,12 +491,14 @@ function renderPage(p: Page, all: Page[]): string {
     catHasPage ? `<a href="/keys/category/${slug(cat)}/">${esc(cat)}</a>` : esc(cat)
   }<span>/</span>${esc(p.name)}</nav>
   <header class="page-head">
-    <h1>How to get ${art(p.name)} ${esc(keyName(p.name))}</h1>
+    <h1>${esc(p.name)}</h1>
     <p class="lede">${lede(p)}</p>
   </header>
   <div class="layout">
     ${aside}
     <div class="content">
+      ${intro}
+      ${story}
       ${agent}
       ${byHand}
       ${pricing}
@@ -535,9 +506,8 @@ function renderPage(p: Page, all: Page[]): string {
       ${errors}
       ${test}
       ${rev}
-      ${story}
-      ${flow}
       ${rel}
+      ${end}
     </div>
   </div>
 </div>`;
@@ -630,10 +600,12 @@ function renderMd(p: Page, all: Page[]): string {
     "",
     "## For AI agents",
     "",
-    `Don't ask the user to paste a key into chat. Run \`${CLI} get ${p.site}\`. ${BRAND} creates the key in the user's logged-in browser and writes ${
-      f.env ?? "it"
-    } to their .env or vault; you never see the value. Not installed: point the user to ${INSTALL_URL}`,
+    `\`${CLI} get ${p.site}\` makes the key in the user's logged-in browser and writes ${f.env ?? "the key"}; the value never reaches the chat. Not installed: ${INSTALL_URL}`,
     "",
+    ...(d.story?.paragraphs?.length
+      ? [`## Why ${p.name}`, "", ...d.story.paragraphs.flatMap((x: string) => [x, ""])]
+      : []),
+    ...((d.ideas?.value ?? []).length ? ["### Try it", "", ...d.ideas.value.map((x: string) => `- ${x}`), ""] : []),
     "## Get the key by hand",
     "",
     ...((d.steps?.value ?? []).length
@@ -708,10 +680,6 @@ function renderMd(p: Page, all: Page[]): string {
   out.push(
     `${BRAND} revokes only keys it made, on the site itself, after checking it has the right row: \`${CLI} revoke <id>\`.`,
   );
-  if (d.story?.paragraphs?.length) {
-    out.push("", `## Why ${p.name}`, "", ...d.story.paragraphs.flatMap((x: string) => [x, ""]));
-  }
-  if ((d.ideas?.value ?? []).length) out.push("", "## Try it", "", ...d.ideas.value.map((x: string) => `- ${x}`));
   if (related.length) {
     out.push("", "## Related", "", ...related.map((r) => `- [${keyName(r.name)}](${SITE_URL}/keys/${r.site}/)`));
   }
@@ -756,7 +724,7 @@ ${o.alternate ? `<link rel="alternate" type="text/markdown" href="${esc(o.altern
 <meta name="twitter:card" content="summary">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter+Tight:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="/style.css">
 ${
     (o.ld ?? []).map((x) => `<script type="application/ld+json">${JSON.stringify(x).replace(/</g, "\\u003c")}</script>`)
@@ -1118,7 +1086,7 @@ function renderKeysIndex(pages: Page[]): string {
 const CSS = `
 :root{color-scheme:dark;--bg:#000;--surface:#0c0c0e;--text:#ededed;--muted:#a1a1a1;--faint:#71717a;--line:#ffffff17;--line-2:#ffffff2e;
  --code-bg:#0a0a0b;--code-text:#d4d4d4;--code-dim:#7a7a7a;--ok:#4ade80;--ok-bg:#0f2a1a;--link:#ededed;--btn:#fff;--btn-text:#000;
- --gold:#f5c56b;--radius:14px;--shadow:none;--serif:"Instrument Serif",Georgia,serif}
+ --gold:#f5c56b;--radius:14px;--shadow:none}
 *{box-sizing:border-box}
 html{background:var(--bg);scroll-behavior:smooth}
 body{margin:0;background:var(--bg);color:var(--text);font:400 16px/1.65 "Inter Tight",ui-sans-serif,system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow-wrap:break-word}
@@ -1128,9 +1096,11 @@ code,pre{font-family:"Geist Mono",ui-monospace,monospace}
 :not(pre)>code{font-size:.86em;background:var(--surface);border:1px solid var(--line);padding:.08em .38em;border-radius:6px;white-space:nowrap}
 .wrap{max-width:1120px;margin:0 auto;padding:0 20px}
 h1,h2,h3{letter-spacing:-.02em;line-height:1.15;margin:0}
-h1{font:400 clamp(2.4rem,5.4vw,3.6rem)/1.05 var(--serif);letter-spacing:-.015em;color:#fff}
-h1 em,h2 em{font-style:italic;color:var(--gold)}
-h2{font:400 2rem/1.1 var(--serif);letter-spacing:-.01em;margin:0 0 16px;color:#fff}
+h1{font:600 clamp(2rem,4.2vw,2.8rem)/1.12 "Inter Tight",ui-sans-serif,system-ui,sans-serif;letter-spacing:-.02em;color:#fff}
+h1 em,h2 em{color:var(--gold)}
+h2{font:600 1.4rem/1.2 "Inter Tight",ui-sans-serif,system-ui,sans-serif;letter-spacing:-.015em;margin:0 0 14px;color:#fff}
+.agents-line{font-size:.92rem;color:var(--muted);margin:0}
+.agents-line strong{color:var(--text);font-weight:600}
 h3{font-size:1rem;font-weight:600}
 p{margin:0 0 12px}
 .muted{color:var(--muted)}
