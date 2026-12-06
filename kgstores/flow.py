@@ -1,14 +1,14 @@
 """get / revoke / sync orchestration over the stores. No HTTP, no browser: the mint step is a
 callable the helper supplies, so tests drive every branch with fakes.
 
-get:    ledger pointers (read, verify sha, recipe check) -> read-capable stores' find (Keyrack-tagged
+get:    ledger pointers (read, verify sha, recipe check) -> read-capable stores' find (Keystand-tagged
         items for the site; verify, check, adopt) -> mint. Before minting: every target store and the
         recovery store must be ready, else stop with a human action. A `pending` ledger row is written
         before the mint. After it: recovery store first, then the ledger, then every other store
-        independently; failures land in entry.pending (exit 3) and `keyrack sync` retries them.
+        independently; failures land in entry.pending (exit 3) and `keystand-py sync` retries them.
         The mint is never retried automatically.
 revoke: (site revoke happens first, in the helper) -> delete every pointer, recovery store last,
-        only items that carry the Keyrack marker and this ledger id; failures -> pending for sync.
+        only items that carry the Keystand marker and this ledger id; failures -> pending for sync.
 """
 import os
 import uuid
@@ -22,7 +22,7 @@ from .base import (InvalidIdent, KeyCtx, Query, Secret, StoreError, now, valid, 
 from .ledger import Ledger
 from .registry import STORES
 
-SCHEMA = "keyrack.result/1"
+SCHEMA = "keystand.result/1"
 EXIT = {"ok": 0, "partial": 3, "needs_human": 2, "error": 1}
 
 
@@ -193,7 +193,7 @@ class Flow:
     def _outcome(self, action, site, e, var, delivered, pending, notes=()):
         if pending:
             first = pending[0]
-            h = human(f"{first['store']}: {first.get('fix') or first['message']}", "keyrack sync") \
+            h = human(f"{first['store']}: {first.get('fix') or first['message']}", "keystand-py sync") \
                 if first.get("fix") else None
             return result("partial", action=action, site=site, entry=e, var=var, delivered=delivered,
                           pending=pending, human=h, notes=notes)
@@ -254,7 +254,7 @@ class Flow:
                                   f"The {site} key named {pick_label} ({named[0]['id']}) "
                                   + (f"doesn't have {lack}" if lack else "already has that name") +
                                   f", and labels are unique per site. Use another --label, rename it "
-                                  f"(keyrack label {named[0]['id']} NEW) or revoke it.", f"keyrack get {site} --label <other>"))
+                                  f"(keystand-py label {named[0]['id']} NEW) or revoke it.", f"keystand-py get {site} --label <other>"))
             try:
                 _labels.check(pick_label)   # it becomes a new key's name
             except _labels.LabelError as x:
@@ -278,19 +278,19 @@ class Flow:
         if short:   # the recipe says what its keys can do, and it isn't enough: minting would be futile
             return result("needs_human", site=site, var=var, notes=why, human=human(
                 f"The {site} recipe creates keys with {','.join(rec_perms)}; it can't make one with {','.join(short)}. "
-                f"Create that key on the site yourself, then record it: keyrack import {site} --var {var} "
+                f"Create that key on the site yourself, then record it: keystand-py import {site} --var {var} "
                 f"--perm {','.join(want[0])}" + "".join(f" --scope {k}={v}" for k, v in want[1].items())))
-        if reuse_only:   # `keyrack up` phase 1: nothing to reuse; the caller decides whether to mint
+        if reuse_only:   # `keystand-py up` phase 1: nothing to reuse; the caller decides whether to mint
             return result("needs_human", action="mint_needed", site=site, var=var, notes=why,
                           human=human(f"no reusable {site} key" + (f" ({why[0]})" if why else "") +
-                                      "; a new one has to be created", f"keyrack get {site}"))
+                                      "; a new one has to be created", f"keystand-py get {site}"))
         h = self._preflight(pl)
         if h:
             return result("needs_human", site=site, var=var, human=h, notes=why)
         if mint is None:
             return result("needs_human", site=site, var=var, notes=why, human=human(
                 (why[0] + ". " if why else "") + "No working key found and minting isn't available here "
-                "(the browser isn't connected): start `keyrack serve` with Chrome open", f"keyrack get {site}"))
+                "(the browser isn't connected): start `keystand-py serve` with Chrome open", f"keystand-py get {site}"))
         rec = self.new_key_perms(recipe, *want)
         row = {"id": "pending-" + uuid.uuid4().hex[:8], "site": site, "status": "pending", "label": label,
                "createdAt": now(), "v": 2, "pointers": [], "pending": [], "var": var}
@@ -343,14 +343,14 @@ class Flow:
 
     def _preflight(self, pl):
         if not pl.recovery or pl.recovery not in self.registry:
-            return human("No recovery store on this machine, so Keyrack won't mint (a new key must land somewhere "
+            return human("No recovery store on this machine, so Keystand won't mint (a new key must land somewhere "
                          "it can be read back). Install and unlock one: macOS Keychain, or on Linux "
-                         "`apt install libsecret-tools` in a desktop session; or set \"recovery\" in ~/.keyrack/config.json.")
+                         "`apt install libsecret-tools` in a desktop session; or set \"recovery\" in ~/.keystand/config.json.")
         bad = self.not_ready(pl.targets)
         if not bad:
             return None
         rec = [b for b in bad if b[0] == pl.recovery]
-        lead = "Recovery store unavailable, so Keyrack won't mint. " if rec else ""
+        lead = "Recovery store unavailable, so Keystand won't mint. " if rec else ""
         return human(lead + "; ".join(f"{n}: {f or d}" for n, d, f in bad))
 
     def not_ready(self, targets):
@@ -376,8 +376,8 @@ class Flow:
         if len(entries) > 1:
             cands = [_labels.candidate(x) for x in entries]
             return result("needs_human", action="ambiguous", site=site, var=var, candidates=cands,
-                          human=human(f"{len(entries)} live {site} keys match; Keyrack won't pick one for you. "
-                                      + _labels.how_to_choose(site), f"keyrack get {site} --id {entries[0]['id']}"))
+                          human=human(f"{len(entries)} live {site} keys match; Keystand won't pick one for you. "
+                                      + _labels.how_to_choose(site), f"keystand-py get {site} --id {entries[0]['id']}"))
         blocked = []
         for e in entries:
             secret, errors = self._read_any(e, prefer=pl.names())
@@ -396,14 +396,14 @@ class Flow:
             p, x = blocked[0]
             return result("needs_human", site=site, var=var,
                           human=human(f"A {site} key exists but {p['store']} couldn't be read ({x.kind}): "
-                                      f"{x.fix or 'unlock it'}. Keyrack won't mint a duplicate.",
-                                      f"keyrack get {site} (or --new to mint another key anyway)"))
+                                      f"{x.fix or 'unlock it'}. Keystand won't mint a duplicate.",
+                                      f"keystand-py get {site} (or --new to mint another key anyway)"))
         return None
 
     def _get_by_id(self, site, ref, pl, proj, var, recipe, check, want):
         """`get --id`: exactly this key, or needs_human (exit 2). Never mints, never adopts."""
         e, prob, hits = _labels.resolve_id(self.ledger.load(), ref)
-        then = f"keyrack list (then keyrack get {site} --id <key_id>)"
+        then = f"keystand-py list (then keystand-py get {site} --id <key_id>)"
         if prob:
             return result("needs_human", action="not_found", site=site, var=var, human=human(prob, then),
                           candidates=[_labels.candidate(x) for x in hits] if len(hits) > 1 else None)
@@ -413,18 +413,18 @@ class Flow:
         if e.get("status") != "active":
             return result("needs_human", action="not_found", site=site, var=var,
                           human=human(f"key {e['id']} is {e.get('status')}, so it can't be used; --id never mints. "
-                                      f"Pick another key, or make one: keyrack get {site} --label <name>", then))
+                                      f"Pick another key, or make one: keystand-py get {site} --label <name>", then))
         lack = _perms.missing(e, *want)
         if lack:
             return result("needs_human", action="not_found", site=site, var=var,
                           human=human(f"key {e['id']} isn't recorded with {', '.join(lack)} "
-                                      f"(keyrack perms {e['id']} to see or record what it can do)", then))
+                                      f"(keystand-py perms {e['id']} to see or record what it can do)", then))
         r = self._reuse(site, pl, proj, var, recipe, check, want, only=[e])
         if r:
             return r
         return result("needs_human", action="not_found", site=site, var=var, human=human(
             f"key {e['id']} failed the site's check and is now marked invalid; --id never mints. "
-            f"Make a new one: keyrack get {site} --label <name>", then))
+            f"Make a new one: keystand-py get {site} --label <name>", then))
 
     def _adopt(self, site, pl, proj, var, recipe, check, prefix, want=((), {})):
         known = {x.get("id") for x in self.ledger.load()}
@@ -524,9 +524,9 @@ class Flow:
             return result("needs_human", action="minted", site=site, entry=e, var=var, delivered=delivered,
                           pending=pending, notes=notes,
                           human=human(f"The new key couldn't be saved to the recovery store ({rec_err}); it is in: "
-                                      f"{where}. Fix the store, then run `keyrack sync`" +
-                                      ("" if readable else f", or revoke the key on {site}: keyrack revoke {e['id']} --yes"),
-                                      "keyrack sync"))
+                                      f"{where}. Fix the store, then run `keystand-py sync`" +
+                                      ("" if readable else f", or revoke the key on {site}: keystand-py revoke {e['id']} --yes"),
+                                      "keystand-py sync"))
         return self._outcome("minted", site, e, var, delivered, pending, notes)
 
     def import_key(self, site, secret, *, var, label=None, account=None, prefix="", source="import", perms=None,
@@ -542,7 +542,7 @@ class Flow:
             other = _labels.taken_by(self.ledger.load(), site, label, account, exclude=secret.sha256()[:12])
             if other:
                 return result("error", site=site, var=var, error=f"label {label} is already used by live {site} key "
-                              f"{other['id']}; labels are unique per site and account (keyrack label <id> NEW renames)")
+                              f"{other['id']}; labels are unique per site and account (keystand-py label <id> NEW renames)")
         rec = None
         if perms is not None or scope is not None:
             try:
@@ -609,7 +609,7 @@ class Flow:
                 continue
             if e.get("status") == "pending":
                 attention.append(f"{e['site']}: a mint was interrupted ({e.get('createdAt')}); check the site's keys "
-                                 "page for a key Keyrack never stored")
+                                 "page for a key Keystand never stored")
                 continue
             items = list(e.get("pending") or [])
             if not items:
@@ -639,7 +639,7 @@ class Flow:
                     continue
                 if name == "env" and it.get("project") != proj.id:
                     left.append({"store": name, "key_id": e["id"], "op": "store", "error": "unreachable",
-                                 "fix": "run `keyrack sync` inside that project", "message": "env: different project"})
+                                 "fix": "run `keystand-py sync` inside that project", "message": "env: different project"})
                     continue
                 if secret is None:
                     secret, errs = self._read_any(e)
@@ -660,7 +660,7 @@ class Flow:
         status = "ok" if not left else "partial"
         h = None
         if left and left[0].get("fix"):
-            h = human(f"{left[0]['store']}: {left[0]['fix']}", "keyrack sync")
+            h = human(f"{left[0]['store']}: {left[0]['fix']}", "keystand-py sync")
         if attention and not left:
             status, h = "needs_human", human(attention[0])
         r = result(status, action="synced", delivered=done, pending=left, human=h, notes=attention)

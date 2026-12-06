@@ -1,12 +1,12 @@
 """Opt-in live tests: each store's real lifecycle against the real tool, with a fake key.
 
 Never run by default CI (this folder has no __init__.py, so `unittest discover tests` skips it, and
-every test is gated behind KEYRACK_LIVE=1 plus the tool/service being set up). Run them with
+every test is gated behind KEYSTAND_LIVE=1 plus the tool/service being set up). Run them with
 tools/live_stores.sh, which brings up throwaway local services (dev Vault/OpenBao, LocalStack,
 Vaultwarden, a Linux keyring container), exports their env and tears everything down after:
 
-    KEYRACK_LIVE=1 tools/live_stores.sh            # all available
-    KEYRACK_LIVE=1 tools/live_stores.sh pass vault  # some
+    KEYSTAND_LIVE=1 tools/live_stores.sh            # all available
+    KEYSTAND_LIVE=1 tools/live_stores.sh pass vault  # some
 
 Each case runs tests/live/lifecycle.py in a child process with the fake key on stdin, then checks
 the child passed every step and that the value never appears in its stdout/stderr.
@@ -22,7 +22,12 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-LIVE = (os.environ.get("KEYRACK_LIVE") or os.environ.get("KEYGAL_LIVE")) == "1"   # KEYGAL_: the old name
+def _env(name):
+    """KEYSTAND_<name>, else the pre-rename KEYRACK_<name> / KEYGAL_<name>."""
+    return next((os.environ[p + name] for p in ("KEYSTAND_", "KEYRACK_", "KEYGAL_") if p + name in os.environ), None)
+
+
+LIVE = _env("LIVE") == "1"
 
 
 def fake_value() -> bytes:
@@ -58,13 +63,13 @@ def env_without(*prefixes):
     return {k: v for k, v in os.environ.items() if not k.startswith(prefixes)}
 
 
-@unittest.skipUnless(LIVE, "live store tests need KEYRACK_LIVE=1 (see tools/live_stores.sh)")
+@unittest.skipUnless(LIVE, "live store tests need KEYSTAND_LIVE=1 (see tools/live_stores.sh)")
 class LiveStores(unittest.TestCase):
     def test_pass(self):
         if shutil.which("pass") and os.environ.get("PASSWORD_STORE_DIR") and os.environ.get("GNUPGHOME"):
             run_lifecycle(self, "pass")
             return
-        ctr = os.environ.get("KEYRACK_LIVE_LINUX_CONTAINER")
+        ctr = _env("LIVE_LINUX_CONTAINER")
         if not ctr:
             self.skipTest("no pass with a throwaway PASSWORD_STORE_DIR/GNUPGHOME, and no Linux container")
         run_lifecycle(self, "pass", **in_linux(ctr))
@@ -80,7 +85,7 @@ class LiveStores(unittest.TestCase):
         run_lifecycle(self, "vault", env=env_without("VAULT_"))
 
     def test_aws_sm(self):
-        ep = os.environ.get("KEYRACK_LIVE_AWS_ENDPOINT")
+        ep = _env("LIVE_AWS_ENDPOINT")
         if not (shutil.which("aws") and ep and os.environ.get("AWS_CONFIG_FILE")):
             self.skipTest("no LocalStack endpoint / temp AWS config")
         run_lifecycle(self, "aws-sm", {"endpoint": ep, "region": "us-east-1", "recovery_window_days": 0})
@@ -92,13 +97,13 @@ class LiveStores(unittest.TestCase):
         run_lifecycle(self, "bw", {"permanent": True})
 
     def test_infisical(self):
-        dom, pid = os.environ.get("KEYRACK_LIVE_INFISICAL_DOMAIN"), os.environ.get("KEYRACK_LIVE_INFISICAL_PROJECT")
+        dom, pid = _env("LIVE_INFISICAL_DOMAIN"), _env("LIVE_INFISICAL_PROJECT")
         if not (dom and pid and os.environ.get("INFISICAL_TOKEN")):
             self.skipTest("no self-hosted Infisical (domain/project/token)")
         run_lifecycle(self, "infisical", {"domain": dom, "project_id": pid, "environment": "dev"})
 
     def test_secret_tool_linux(self):
-        ctr = os.environ.get("KEYRACK_LIVE_LINUX_CONTAINER")
+        ctr = _env("LIVE_LINUX_CONTAINER")
         if not ctr:
             self.skipTest("no Linux keyring container")
         run_lifecycle(self, "secret-tool", **in_linux(ctr))

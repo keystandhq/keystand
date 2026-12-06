@@ -4,8 +4,8 @@ Verified against https://cli.github.com/manual/gh_secret_set, gh_secret_delete, 
 gh_auth_status (2026-12-04): `gh secret set NAME --repo R [--env E]` reads the value from stdin when
 --body is omitted; `gh secret list --json name,updatedAt`; `gh auth status` exits 1 when logged out.
 
-Deploy targets carry no metadata, so the "marker" is the ledger itself: Keyrack deletes NAME only if
-the secret's updatedAt is not later than Keyrack's own write and no newer Keyrack key took the name
+Deploy targets carry no metadata, so the "marker" is the ledger itself: Keystand deletes NAME only if
+the secret's updatedAt is not later than Keystand's own write and no newer Keystand key took the name
 (checked by the flow).
 """
 import datetime
@@ -37,7 +37,7 @@ class GhSecretStore(Store):
     def target(self):
         repo = self.opt("repo")
         if not repo:
-            raise StoreError("gh-secret: set the repo (--to gh-secret:repo=owner/name or .keyrack.json store_options)",
+            raise StoreError("gh-secret: set the repo (--to gh-secret:repo=owner/name or .keystand.json store_options)",
                             kind="invalid")
         return self._args(repo, self.opt("env"), self.opt("app"))
 
@@ -90,7 +90,7 @@ class GhSecretStore(Store):
             return "absent"
         upd, ours = _ts(row.get("updatedAt")), _ts(ptr.get("at"))
         if upd and ours and upd > ours + datetime.timedelta(minutes=2):
-            return "absent"   # changed after Keyrack wrote it: someone else's value now
+            return "absent"   # changed after Keystand wrote it: someone else's value now
         self.cli(["secret", "delete", var] + t)
         return "deleted"
 

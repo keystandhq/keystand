@@ -4,12 +4,13 @@ Verified against password-store.sh (https://git.zx2c4.com/password-store/plain/s
   pass insert -m -f -- NAME   (stdin to EOF)    pass show -- NAME    pass rm -f -- NAME
   not found: "Error: NAME is not in the password store." exit 1. `pass ls` output is a tree; we walk
   the store directory instead.
-Entry keygal/<site>/<id>: line 1 the key, then managed_by / keygal_id / keygal_site lines.
+Entry keystand/<site>/<id>: line 1 the key, then managed_by / keystand_id / keystand_site lines. Entries from before
+the 2026-12-06 rename (keygal/<site>/<id>, keygal lines) are still found, read and deleted.
 """
 import os
 from pathlib import Path
 
-from .base import Caps, FIELD_ID, FIELD_SITE, MARKER, STORED_NAME, Secret, Store, StoreError, StoreStatus, item_name, \
+from .base import Caps, FIELD_ID, FIELD_SITE, MARKER, STORED_NAMES, Secret, Store, StoreError, StoreStatus, item_name, \
     parse_item_name, pointer, valid
 
 
@@ -63,12 +64,13 @@ class PassStore(Store):
         return Secret(lines[0])
 
     def find(self, q):
-        d = self.store_dir() / STORED_NAME / q.site
         out = []
-        if d.is_dir():
-            for f in sorted(d.glob("*.gpg")):
-                if valid("key_id", f.stem):
-                    out.append(pointer(self.name, item_name(q.site, f.stem), key_id=f.stem))
+        for prefix in STORED_NAMES:     # keystand/, then the folders from before the renames
+            d = self.store_dir() / prefix / q.site
+            if d.is_dir():
+                for f in sorted(d.glob("*.gpg")):
+                    if valid("key_id", f.stem):
+                        out.append(pointer(self.name, f"{prefix}/{q.site}/{f.stem}", key_id=f.stem))
         return out
 
     def delete(self, ptr, ctx):
@@ -79,8 +81,8 @@ class PassStore(Store):
             if e.kind == "not_found":
                 return "absent"
             raise
-        if f"managed_by: {MARKER}" not in lines or f"{FIELD_ID}: {ctx.key_id}" not in lines:
-            raise StoreError("pass: entry isn't Keyrack's (marker/id mismatch); left alone", kind="refused")
+        if not any(f"managed_by: {m}" in lines and f"{m}_id: {ctx.key_id}" in lines for m in STORED_NAMES):
+            raise StoreError("pass: entry isn't Keystand's (marker/id mismatch); left alone", kind="refused")
         self.cli(["rm", "-f", "--", name])
         return "deleted"
 

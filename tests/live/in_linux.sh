@@ -11,9 +11,9 @@ trap 'gpgconf --homedir "$T/gnupg" --kill all >/dev/null 2>&1 || true; rm -rf "$
 mkdir -m 700 "$T/gnupg"
 export GNUPGHOME="$T/gnupg" PASSWORD_STORE_DIR="$T/store"
 gpg --batch --quiet --pinentry-mode loopback --passphrase '' \
-    --quick-gen-key "Keyrack live test <kgtest@example.com>" ed25519 sign,encrypt never >/dev/null 2>&1 \
+    --quick-gen-key "Keystand live test <kgtest@example.com>" ed25519 sign,encrypt never >/dev/null 2>&1 \
   || gpg --batch --quiet --pinentry-mode loopback --passphrase '' \
-       --quick-gen-key "Keyrack live test <kgtest@example.com>" default default never >/dev/null 2>&1
+       --quick-gen-key "Keystand live test <kgtest@example.com>" default default never >/dev/null 2>&1
 pass init "kgtest@example.com" >/dev/null
 dbus-run-session -- sh -c '
   printf "%s" "kgtest-throwaway-keyring" | gnome-keyring-daemon --unlock --components=secrets >/dev/null 2>&1

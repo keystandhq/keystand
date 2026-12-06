@@ -106,7 +106,7 @@ def security():
             if tok[0] != "add-generic-password":
                 out(0, "", f"Unknown command \"{tok[0]}\"\n")
             svc, acct, hexv = flag("-s", args=tok), flag("-a", args=tok), flag("-X", args=tok)
-            if not (svc and acct and hexv) or len(tok) != 12:   # exactly the options Keyrack sends
+            if not (svc and acct and hexv) or len(tok) != 12:   # exactly the options Keystand sends
                 out(0, "", "add-generic-password: unexpected arguments\n")
             items[f"{svc}|{acct}"] = {"value": bytes.fromhex(hexv).decode(), "label": flag("-l", args=tok),
                                       "comment": flag("-j", args=tok)}

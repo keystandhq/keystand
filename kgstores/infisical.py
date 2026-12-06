@@ -8,12 +8,14 @@ Verified against https://infisical.com/docs/api-reference/endpoints/secrets/{cre
   GET    /api/v4/secrets?projectId&environment&secretPath&viewSecretValue=false&metadataFilter=key=K,value=V
   DELETE /api/v4/secrets/{name}  (JSON body: projectId, environment, secretPath, type)
 Auth: Authorization: Bearer $INFISICAL_TOKEN. The secret is named after the env var (what
-`infisical run` injects); secretMetadata carries managed_by / keygal_id / keygal_site.
+`infisical run` injects); secretMetadata carries managed_by / keystand_id / keystand_site
+(secrets from before the 2026-12-06 rename carry keygal / keygal_* and are still found and deleted).
 """
 import json
 import urllib.parse
 
-from .base import Caps, FIELD_ID, FIELD_PERMS, FIELD_SITE, MARKER, Secret, Store, StoreError, StoreStatus, pointer, validate
+from .base import (Caps, FIELD_ID, FIELD_PERMS, FIELD_SITE, MARKER, Secret, Store, StoreError, StoreStatus, field_names,
+                   field_value, is_marker, pointer, validate)
 from .vault import check_addr, http_json
 
 
@@ -83,7 +85,7 @@ class InfisicalStore(Store):
         sc = self.scope()
         meta = [{"key": "managed_by", "value": MARKER}, {"key": FIELD_ID, "value": ctx.key_id},
                 {"key": FIELD_SITE, "value": ctx.site}] + ([{"key": FIELD_PERMS, "value": ctx.meta}] if ctx.meta else [])
-        body = json.dumps({**sc, "secretValue": secret.reveal_str(), "secretComment": "Managed by Keyrack",
+        body = json.dumps({**sc, "secretValue": secret.reveal_str(), "secretComment": "Managed by Keystand",
                            "secretMetadata": meta, "type": "shared"}).encode()
         try:
             d = self._call("POST", f"/api/v4/secrets/{ctx.var}", body, secrets=(secret,))
@@ -121,19 +123,22 @@ class InfisicalStore(Store):
 
     def find(self, q):
         sc = self.scope()
-        d = self._call("GET", "/api/v4/secrets", query={**sc, "viewSecretValue": "false",
-                                                         "metadataFilter": f"key={FIELD_SITE},value={q.site}"})
-        out = []
-        for s in d.get("secrets") or []:
-            m = self._meta(s)
-            if m.get("managed_by") == MARKER and m.get(FIELD_SITE) == q.site and s.get("secretKey"):
-                out.append(pointer(self.name, f"infisical:{sc['projectId']}/{sc['environment']}/{validate('var', s['secretKey'])}",
-                                   {"project_id": sc["projectId"], "environment": sc["environment"],
-                                    "path": sc["secretPath"]}, key_id=m.get(FIELD_ID)))
+        out, seen = [], set()
+        for site_field in field_names("site"):   # keystand_site, then the spellings from before the renames
+            d = self._call("GET", "/api/v4/secrets", query={**sc, "viewSecretValue": "false",
+                                                             "metadataFilter": f"key={site_field},value={q.site}"})
+            for s in d.get("secrets") or []:
+                m = self._meta(s)
+                if is_marker(m.get("managed_by")) and field_value(m.get, "site") == q.site and s.get("secretKey") \
+                        and s["secretKey"] not in seen:
+                    seen.add(s["secretKey"])
+                    out.append(pointer(self.name, f"infisical:{sc['projectId']}/{sc['environment']}/{validate('var', s['secretKey'])}",
+                                       {"project_id": sc["projectId"], "environment": sc["environment"],
+                                        "path": sc["secretPath"]}, key_id=field_value(m.get, "id")))
         return out
 
     def meta(self, ptr):
-        return self._meta(self._get(ptr)).get(FIELD_PERMS)
+        return field_value(self._meta(self._get(ptr)).get, "perms")
 
     def delete(self, ptr, ctx):
         q, var = self._parse(ptr)
@@ -144,7 +149,7 @@ class InfisicalStore(Store):
                 return "absent"
             raise
         m = self._meta(s)
-        if m.get("managed_by") != MARKER or m.get(FIELD_ID) != ctx.key_id:
+        if not is_marker(m.get("managed_by")) or field_value(m.get, "id") != ctx.key_id:
             return "absent"   # the name now holds something else; not ours to delete
         self._call("DELETE", f"/api/v4/secrets/{var}", {**q, "type": "shared"})
         return "deleted"

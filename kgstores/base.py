@@ -12,16 +12,41 @@ import datetime
 import hashlib
 import re
 
-# Names written INTO the stores (item names, tags, fields, default vault/folder). They identify items that
-# already exist in people's vaults, so they keep the spelling from before the rename (the product was
-# called KeyGal). The Keyrack rename leaves them alone on purpose: renaming them needs a find-old-and-new
-# migration in every store. (The macOS Keychain is the exception: see keychain.py.)
-STORED_NAME = "keygal"         # item prefix: keygal/<site>/<id>, keygal-<site>-<id>; pass dir; vault prefix
-MARKER = "keygal"            # tag / label / field value that marks an item as ours
-FIELD_ID = "keygal_id"       # field / attribute / tag name holding the ledger id
-FIELD_SITE = "keygal_site"
-FIELD_PERMS = "keygal_perms"   # perms/scope text (kgstores.perms.encode), where a store can carry it
-DEFAULT_FOLDER = "KeyGal"     # 1Password vault / Bitwarden folder when none is configured
+# Names written INTO the stores (item names, tags, fields, default vault/folder). New items get the Keystand
+# spelling (renamed 2026-12-06). Items already in people's vaults carry the spelling of the product at the time
+# (KeyGal: the Keyrack rename kept it; nothing ever wrote "keyrack", but it is accepted too), so every reader
+# (find/delete/meta) accepts all of them: an item is ours if it carries ANY marker spelling plus the matching id
+# (field_value / is_marker / parse_item_name). (The macOS Keychain service: see keychain.py.)
+STORED_NAME = "keystand"       # item prefix: keystand/<site>/<id>, keystand-<site>-<id>; pass dir; vault prefix
+MARKER = "keystand"            # tag / label / field value that marks an item as ours
+FIELD_ID = "keystand_id"       # field / attribute / tag name holding the ledger id
+FIELD_SITE = "keystand_site"
+FIELD_PERMS = "keystand_perms"   # perms/scope text (kgstores.perms.encode), where a store can carry it
+DEFAULT_FOLDER = "Keystand"    # 1Password vault / Bitwarden folder when none is configured
+# Read only, never written: the spellings before the rename, newest first.
+OLD_STORED_NAMES = ("keyrack", "keygal")
+STORED_NAMES = (STORED_NAME,) + OLD_STORED_NAMES
+MARKERS = STORED_NAMES
+OLD_DEFAULT_FOLDERS = ("Keyrack", "KeyGal")
+
+
+def field_names(kind) -> tuple:
+    """Every spelling of a field: field_names("id") -> ("keystand_id", "keyrack_id", "keygal_id")."""
+    return tuple(f"{n}_{kind}" for n in STORED_NAMES)
+
+
+def field_value(get, kind):
+    """The first value present under any spelling of field `kind`; `get` maps a field name to a value (or None)."""
+    for n in field_names(kind):
+        v = get(n)
+        if v is not None:
+            return v
+    return None
+
+
+def is_marker(value) -> bool:
+    """`value` is our marker under the current or an old spelling."""
+    return value in MARKERS
 
 
 class Secret:
@@ -81,7 +106,7 @@ class Secret:
 # ---------- identifier validation (MUST rule 5) ----------
 ENV_DENY_EXACT = {"PATH", "HOME", "SHELL", "ENV", "BASH_ENV", "IFS", "NODE_OPTIONS", "PS4", "PROMPT_COMMAND",
                   "USER", "LOGNAME", "TMPDIR", "LANG", "PWD", "OLDPWD", "EDITOR", "VISUAL", "PAGER"}
-ENV_DENY_PREFIX = ("LD_", "DYLD_", "PYTHON", "GIT_", "SSH_", "KEYRACK_", "KEYGAL_", "NODE_", "PERL", "RUBY")
+ENV_DENY_PREFIX = ("LD_", "DYLD_", "PYTHON", "GIT_", "SSH_", "KEYSTAND_", "KEYRACK_", "KEYGAL_", "NODE_", "PERL", "RUBY")
 
 _RULES = {
     "site": re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$"),
@@ -91,7 +116,7 @@ _RULES = {
     "account": re.compile(r"^[A-Za-z0-9][A-Za-z0-9._%+@-]{0,253}$"),
     "name": re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"),          # project/config/app/worker names
     "vault": re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.@-]{0,99}$"),        # 1Password/Bitwarden names may have spaces
-    "item": re.compile(r"^[A-Za-z0-9][A-Za-z0-9_./-]{0,250}$"),        # item / secret / path names Keyrack builds
+    "item": re.compile(r"^[A-Za-z0-9][A-Za-z0-9_./-]{0,250}$"),        # item / secret / path names Keystand builds
     "repo": re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$"),
     "project_id": re.compile(r"^p-[0-9a-f]{8}$"),
     "opaque": re.compile(r"^[A-Za-z0-9][A-Za-z0-9_:./@=+-]{0,511}$"),  # ids/ARNs/uuids returned by a backend
@@ -192,13 +217,13 @@ class KeyCtx:
         self.project_root = project_root      # Path, live only
         self.env_file = env_file              # Path, live only (the env store's target)
         # perms/scope as kgstores.perms.encode() text (None = unknown): stores with labels/tags/fields
-        # store it next to the Keyrack marker so adoption on another machine restores them.
+        # store it next to the Keystand marker so adoption on another machine restores them.
         from .perms import decode
         self.meta = meta if decode(meta) is not None else None
 
 
 class Query:
-    """Pointer-less lookup: does this store hold a Keyrack key for this site (and account)?"""
+    """Pointer-less lookup: does this store hold a Keystand key for this site (and account)?"""
 
     def __init__(self, site, account=None):
         self.site = validate("site", site)
@@ -212,13 +237,17 @@ def pointer(store, loc, scope=None, **extra) -> dict:
 
 
 def item_name(site, key_id, sep="/") -> str:
-    """keyrack/<site>/<key_id>: the deterministic name Keyrack gives items in vault-style stores."""
+    """keystand/<site>/<key_id>: the deterministic name Keystand gives items in vault-style stores."""
     return validate("item", f"{STORED_NAME}{sep}{validate('site', site)}{sep}{validate('key_id', key_id)}")
 
 
+_NAMES_RE = "|".join(STORED_NAMES)
+
+
 def parse_item_name(name, sep="/"):
-    """(site, key_id) from a Keyrack item name, or None."""
-    m = re.match(rf"^{STORED_NAME}{re.escape(sep)}([a-z0-9][a-z0-9_-]{{0,63}}){re.escape(sep)}([0-9a-f]{{12}})$", name or "")
+    """(site, key_id) from a Keystand item name (or one written before a rename: keyrack/, keygal/), or None."""
+    m = re.match(rf"^(?:{_NAMES_RE}){re.escape(sep)}([a-z0-9][a-z0-9_-]{{0,63}}){re.escape(sep)}([0-9a-f]{{12}})$",
+                 name or "")
     return (m.group(1), m.group(2)) if m else None
 
 
@@ -324,7 +353,7 @@ class Store:
         raise NotSupported()
 
     def delete(self, ptr: dict, ctx: KeyCtx) -> str:
-        """'deleted' | 'absent'. Only deletes an item that carries the Keyrack marker and ctx.key_id."""
+        """'deleted' | 'absent'. Only deletes an item that carries the Keystand marker and ctx.key_id."""
         raise NotSupported()
 
     def meta(self, ptr: dict):
@@ -382,4 +411,4 @@ class Store:
                 "can_redeploy": type(self).redeploy is not Store.redeploy}
 
     def redeploy(self, ptr=None):
-        raise NotSupported("Keyrack doesn't redeploy this store; run the printed command")
+        raise NotSupported("Keystand doesn't redeploy this store; run the printed command")

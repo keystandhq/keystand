@@ -4,13 +4,13 @@ From cli.netlify.com/commands/env and netlify-cli src/commands/env/env.ts (2026-
 takes the value ONLY on the command line (`env:import FILE` replaces from a file, but can't be scoped to
 one key safely), so writing is refused unless the global config sets "allow_argv_secrets": true and lists
 "netlify". `env:list --json` prints {KEY: value} for the linked site (values hidden for --secret vars),
-which lets `keyrack where` match by fingerprint without writing anything. `env:unset KEY`. The CLI uses the
+which lets `keystand-py where` match by fingerprint without writing anything. `env:unset KEY`. The CLI uses the
 folder's link (.netlify/state.json) or NETLIFY_SITE_ID; auth `netlify login` or NETLIFY_AUTH_TOKEN.
 A new value needs a new deploy.
 """
 from .base import Caps, Secret, Store, StoreError, StoreStatus, pointer, validate
 
-ALLOW_FIX = ('set "allow_argv_secrets": true and list "netlify" in ~/.keyrack/config.json (netlify env:set takes '
+ALLOW_FIX = ('set "allow_argv_secrets": true and list "netlify" in ~/.keystand/config.json (netlify env:set takes '
              'the key on its command line), or set it in the Netlify UI')
 
 

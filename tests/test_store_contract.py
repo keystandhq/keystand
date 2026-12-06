@@ -4,7 +4,7 @@ REST servers. No real vault, no network.
 For each store: status ready / not installed / logged out; store returns a pointer with no secret and
 no path; the secret is never in argv or env (stdin or a deleted 0600 temp file); store is idempotent;
 a 300-character value with special characters reads back exactly; find works without a pointer;
-delete only removes Keyrack-marked items and is idempotent; errors map to kinds; timeouts kill the
+delete only removes Keystand-marked items (any marker spelling) and is idempotent; errors map to kinds; timeouts kill the
 child; tool output is redacted; describe() is safe; write-only stores refuse read/find.
 """
 import json
@@ -180,7 +180,7 @@ SPECS = {
     # name: (opts, env, fake tool, value passed via)
     "keychain": ({}, {}, "security", "stdin"),
     "secret-tool": ({}, {}, "secret-tool", "stdin"),
-    "op": ({"vault": "Keyrack"}, {"OP_SERVICE_ACCOUNT_TOKEN": "ops_fake"}, "op", "stdin"),
+    "op": ({"vault": "Keystand"}, {"OP_SERVICE_ACCOUNT_TOKEN": "ops_fake"}, "op", "stdin"),
     "bw": ({}, {"BW_SESSION": "sess"}, "bw", "stdin"),
     "pass": ({}, {}, "pass", "stdin"),
     "doppler": ({"project": "app", "config": "dev"}, {"DOPPLER_TOKEN": "dp.st.fake"}, "doppler", "stdin"),

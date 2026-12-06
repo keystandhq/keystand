@@ -1,5 +1,5 @@
-"""Naming keys and picking one: `get --label/--id`, refusing ambiguous reuse, `keyrack label`,
-uniqueness, `list --label`, .keyrack.json label/id with `keyrack up`. No browser, fake CLIs, temp homes."""
+"""Naming keys and picking one: `get --label/--id`, refusing ambiguous reuse, `keystand-py label`,
+uniqueness, `list --label`, .keystand.json label/id with `keystand-py up`. No browser, fake CLIs, temp homes."""
 import json
 import os
 import subprocess
@@ -223,7 +223,7 @@ class CliLabelTest(CliBase):
         code, out, _ = run(kg.cmd_label, target="aaaaaaaaaaaa", new_label="stage2", json=True)
         d = json.loads(out)
         self.assertEqual((code, d["schema"], d["label"], d["previous"], d["siteLabel"]),
-                         (0, "keyrack.label/1", "stage2", "staging", "keyrack-app-2026-12-01"))
+                         (0, "keystand.label/1", "stage2", "staging", "keyrack-app-2026-12-01"))
         e = self.ledger()["aaaaaaaaaaaa"]
         recipe = {"revoke": {"rowText": "{label}({last3})"}}
         ident, prob = kg.revoke_identity(e, recipe, key="or_" + "q" * 30 + "xyz")
@@ -315,7 +315,7 @@ class CliLabelTest(CliBase):
         root = self.tmp / "app"
         root.mkdir()
         subprocess.run(["git", "init", "-q", str(root)], check=True)
-        (root / ".keyrack.json").write_text(json.dumps({"stores": ["env"], "sites": sites}))
+        (root / ".keystand.json").write_text(json.dumps({"stores": ["env"], "sites": sites}))
         os.chdir(root)
 
     def test_up_with_label_and_id(self):

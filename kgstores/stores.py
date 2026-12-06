@@ -3,10 +3,10 @@
 Every store in kgstores/registry.py declares, as class attributes, how to detect that a
 repo uses it (`detect_rules`, a table read by `detect_table`), whether and how it can list what it holds
 (`list_by` + `list_held`), and what makes a new value take effect (`after` / `after_update`). This module
-holds the generic parts: detection, certainty matching, and `keyrack where` (one key, or a whole repo).
+holds the generic parts: detection, certainty matching, and `keystand-py where` (one key, or a whole repo).
 
 Certainty (best first): fingerprint (value readable, hash equal), digest (the store's own digest equals
-ours; verified schemes only), delivery (Keyrack's ledger pointer for this place, not changed since our
+ours; verified schemes only), delivery (Keystand's ledger pointer for this place, not changed since our
 write), name+date (name present, updated within 10 minutes of the key's creation; no pointer), none.
 Rotation writes only to CONFIRMED places (fingerprint, digest, delivery).
 
@@ -178,7 +178,7 @@ def detect_misc(root) -> list:
 
 
 def detect(root, sc=None, repo=None) -> list:
-    """Every store the repo uses: project.markers (vaults/deploy targets of `keyrack init`), the store
+    """Every store the repo uses: project.markers (vaults/deploy targets of `keystand-py init`), the store
     tables, GitHub (repo/env/dependabot) and misc hints. One row per (store, options)."""
     from . import project as _project
     root = Path(root)
@@ -221,7 +221,7 @@ def certainty(store, row, entry, ptr=None, secret_of=None) -> str:
     if ptr is not None:
         ours = ts(ptr.get("at"))
         if upd and ours and upd > ours + SLACK:
-            return "none"   # changed after Keyrack's write: someone else's value now
+            return "none"   # changed after Keystand's write: someone else's value now
         return "delivery"
     if upd:
         times = [ts(entry.get("createdAt"))] + [ts(p.get("at")) for p in entry.get("pointers") or []]
@@ -306,7 +306,7 @@ def verify_pointer(cx, e, p, live_rows=None):
     try:
         rows = live_rows if live_rows is not None else h.list_held()
     except NotSupported:
-        place["note"] = "this store can't list; trusting Keyrack's delivery record"
+        place["note"] = "this store can't list; trusting Keystand's delivery record"
         return place
     except (StoreError, InvalidIdent) as x:
         place["error"] = str(x)
@@ -319,7 +319,7 @@ def verify_pointer(cx, e, p, live_rows=None):
         place["certainty"] = certainty(h, row, e, p, cx.secret_of)
         place["updated"] = row.get("updated")
         if place["certainty"] == "none":
-            place["note"] = "changed after Keyrack wrote it"
+            place["note"] = "changed after Keystand wrote it"
     return place
 
 
@@ -364,8 +364,8 @@ def where_repo(cx, root, recipes=None, sc=None, repo=None, global_opts=None) -> 
                 "_names": sorted(needed | set(t.get("names") or []))}
         missing = [o for o in REQUIRED.get(hname, ()) if not opts.get(o)]
         if missing:
-            info.update(state="not set up", next=f"set {', '.join(missing)} (.keyrack.json store_options.{hname} "
-                        f"or ~/.keyrack/config.json stores.{hname})")
+            info.update(state="not set up", next=f"set {', '.join(missing)} (.keystand.json store_options.{hname} "
+                        f"or ~/.keystand/config.json stores.{hname})")
             stores_out.append(info)
             continue
         try:
@@ -380,13 +380,13 @@ def where_repo(cx, root, recipes=None, sc=None, repo=None, global_opts=None) -> 
             continue
         info["after"] = _after(h)
         target = h.target_label() if hasattr(h, "target_label") else ""
-        if rows is None:   # can't list: only Keyrack's own delivery records
+        if rows is None:   # can't list: only Keystand's own delivery records
             for e in cx.entries:
                 for p in e.get("pointers") or []:
                     if ptr_matches_target(p, hname, t["opts"]):
                         add(ptr_name(p), {"store": hname, "target": target, "key_id": e["id"], "label": e.get("label"),
                                           "site": e.get("site"), "status": e.get("status"), "certainty": "delivery",
-                                          "note": "this store can't list; Keyrack's delivery record"})
+                                          "note": "this store can't list; Keystand's delivery record"})
             stores_out.append(info)
             continue
         info.update(state="listed", count=len(rows))

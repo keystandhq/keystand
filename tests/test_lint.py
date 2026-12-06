@@ -1,4 +1,4 @@
-"""Recipe lint tests (the lint itself lands with `keyrack recipe lint`)."""
+"""Recipe lint tests (the lint itself lands with `keystand-py recipe lint`)."""
 import json
 import unittest
 
@@ -349,7 +349,7 @@ class RevokeRowIdentityTest(unittest.TestCase):
         # The recorded display must still fit the key from the recovery store.
         self.assertIn("doesn't fit", kg.revoke_job_args(e, rec, "zz" + self.KEY)[2])
         # Weak/unknown confidence, or no identity at all: refused (never position or name).
-        self.assertIn("keyrack match", kg.revoke_job_args(dict(e, siteRecord=dict(e["siteRecord"], confidence="weak")), rec)[2])
+        self.assertIn("keystand-py match", kg.revoke_job_args(dict(e, siteRecord=dict(e["siteRecord"], confidence="weak")), rec)[2])
         self.assertIn("no way to find", kg.revoke_job_args(self.entry(display="feed...cDeF", confidence="certain"), rec)[2])
         self.assertIn("no way to find", kg.revoke_job_args(self.entry(display="feed...cDeF", confidence="certain", rowBy="display"
                                                                       ) | {"siteRecord": {"confidence": "certain", "rowBy": "display"}}, rec)[2])

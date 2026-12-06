@@ -1,12 +1,14 @@
 """Linux Secret Service via `secret-tool` (libsecret): the default recovery store on Linux.
 
-store reads the secret from stdin; attributes are the Keyrack marker and id.
+store reads the secret from stdin; attributes are the Keystand marker and id (service/managed_by "keystand",
+keystand_id, keystand_site). Items from before the 2026-12-06 rename carry the "keygal" spelling (the Keyrack
+rename kept it): lookups, `find` and deletes try every spelling (base.STORED_NAMES); writes use only the new one.
 Docs: secret-tool(1) and tool/secret-tool.c (lookup: exit 1, no output when not found;
 search prints attributes on stderr).
 """
 import re
 
-from .base import Caps, FIELD_ID, FIELD_SITE, MARKER, STORED_NAME, Secret, Store, StoreError, StoreStatus, pointer, validate
+from .base import Caps, STORED_NAME, STORED_NAMES, Secret, Store, StoreError, StoreStatus, pointer, validate
 from .keychain import account_of
 
 
@@ -29,14 +31,15 @@ class SecretToolStore(Store):
                 env[k] = os.environ[k]
         super().__init__(opts, env=env, runner=runner, home=home)
 
-    def attrs(self, site, key_id):
-        return ["service", STORED_NAME, "account", account_of(site, key_id), FIELD_ID, key_id,
-                FIELD_SITE, site, "managed_by", MARKER]
+    def attrs(self, site, key_id, name=STORED_NAME):
+        """The attributes of an item; `name` is the marker spelling (writes: always STORED_NAME)."""
+        return ["service", name, "account", account_of(site, key_id), f"{name}_id", key_id,
+                f"{name}_site", site, "managed_by", name]
 
     def status(self):
         if not self.which():
             return self.not_installed()
-        r = self.run([self.binary, "lookup", "service", "keyrack-probe", "account", "none"], env=self.child_env(),
+        r = self.run([self.binary, "lookup", "service", "keystand-probe", "account", "none"], env=self.child_env(),
                      timeout=5, binary=self.opts.get("_bin"))
         if r.timed_out:
             return StoreStatus(True, False, "secret-tool didn't answer (keyring locked?)", self.login_hint)
@@ -45,18 +48,25 @@ class SecretToolStore(Store):
         return StoreStatus(True, True, "Secret Service reachable")
 
     def store(self, ctx, secret):
-        self.cli(["store", f"--label=keyrack {account_of(ctx.site, ctx.key_id)}"] + self.attrs(ctx.site, ctx.key_id),
+        self.cli(["store", f"--label=keystand {account_of(ctx.site, ctx.key_id)}"] + self.attrs(ctx.site, ctx.key_id),
                  stdin=secret, secrets=(secret,))
         p = pointer(self.name, account_of(ctx.site, ctx.key_id))
         if self.matches(self._lookup(ctx.site, ctx.key_id), ctx.sha256):
             p["verified"] = p["at"]
         return p
 
-    def _lookup(self, site, kid):
-        r = self.cli(["lookup"] + self.attrs(site, kid), ok=(0, 1))
+    def _lookup1(self, site, kid, name):
+        r = self.cli(["lookup"] + self.attrs(site, kid, name), ok=(0, 1))
         if r.rc == 1 or not r.out:
             return None
         return Secret(r.out.rstrip(b"\n"))
+
+    def _lookup(self, site, kid):
+        for name in STORED_NAMES:
+            s = self._lookup1(site, kid, name)
+            if s is not None:
+                return s
+        return None
 
     def _parse(self, ptr):
         self.check_pointer(ptr)
@@ -70,17 +80,21 @@ class SecretToolStore(Store):
         return s
 
     def find(self, q):
-        r = self.cli(["search", "--all", "service", STORED_NAME, FIELD_SITE, q.site, "managed_by", MARKER], ok=(0, 1))
-        ids = re.findall(rf"attribute\.{FIELD_ID} = ([0-9a-f]{{12}})", r.err.decode(errors="replace"))
+        ids = []
+        for name in STORED_NAMES:
+            r = self.cli(["search", "--all", "service", name, f"{name}_site", q.site, "managed_by", name], ok=(0, 1))
+            ids += re.findall(rf"attribute\.{name}_id = ([0-9a-f]{{12}})", r.err.decode(errors="replace"))
         return [pointer(self.name, account_of(q.site, k), key_id=k) for k in dict.fromkeys(ids)]
 
     def delete(self, ptr, ctx):
         site, kid = self._parse(ptr)
         if kid != ctx.key_id:
             raise StoreError("secret-tool: pointer doesn't belong to this key", kind="refused")
-        if self._lookup(site, kid) is None:      # only items with our marker + id match the attributes
+        found = [n for n in STORED_NAMES if self._lookup1(site, kid, n) is not None]
+        if not found:                            # only items with our marker + id match the attributes
             return "absent"
-        self.cli(["clear"] + self.attrs(site, kid))
+        for name in found:
+            self.cli(["clear"] + self.attrs(site, kid, name))
         return "deleted"
 
     def describe(self, ptr):

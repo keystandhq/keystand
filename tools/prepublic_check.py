@@ -9,7 +9,8 @@ Finds: emails (except noreply@anthropic.com, *@users.noreply.github.com, example
 .env files ever committed, personal identifiers, and author/committer emails.
 
 Personal identifiers (one per line, case-insensitive, '#' comments) come from the env var
-KEYRACK_PREPUBLIC_IDENTIFIERS (comma separated) and/or ~/.keyrack/prepublic-identifiers.txt.
+KEYSTAND_PREPUBLIC_IDENTIFIERS (comma separated; old name KEYRACK_PREPUBLIC_IDENTIFIERS) and/or
+~/.keystand/prepublic-identifiers.txt (an unmoved ~/.keyrack is read too).
 Never commit that file.
 """
 import ast
@@ -43,10 +44,13 @@ SKIP_PREFIX = ("tests/fixtures/", "tests/vectors/")
 
 
 def identifiers():
-    ids = [s.strip() for s in os.environ.get("KEYRACK_PREPUBLIC_IDENTIFIERS", "").split(",")]
-    f = Path.home() / ".keyrack" / "prepublic-identifiers.txt"
-    if f.exists():
-        ids += [l.strip() for l in f.read_text().splitlines()]
+    raw = os.environ.get("KEYSTAND_PREPUBLIC_IDENTIFIERS") or os.environ.get("KEYRACK_PREPUBLIC_IDENTIFIERS") or ""
+    ids = [s.strip() for s in raw.split(",")]
+    for d in (".keystand", ".keyrack"):    # .keyrack: the data dir before the 2026-12-06 rename, if not moved yet
+        f = Path.home() / d / "prepublic-identifiers.txt"
+        if f.exists():
+            ids += [l.strip() for l in f.read_text().splitlines()]
+            break
     return [i.lower() for i in ids if i and not i.startswith("#")]
 
 
@@ -135,8 +139,8 @@ def scan_tree():
 
 def main():
     if not IDS:
-        print("note: no personal identifiers configured (set KEYRACK_PREPUBLIC_IDENTIFIERS "
-              "or ~/.keyrack/prepublic-identifiers.txt); that check was skipped", file=sys.stderr)
+        print("note: no personal identifiers configured (set KEYSTAND_PREPUBLIC_IDENTIFIERS "
+              "or ~/.keystand/prepublic-identifiers.txt); that check was skipped", file=sys.stderr)
     scan_history()
     scan_tree()
     kinds = collections.Counter()

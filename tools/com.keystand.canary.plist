@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Nightly Keystand canary at 03:00 (tools/canary.sh). Not installed by default. To install:
+    sed "s#__KEYSTAND_DIR__#$PWD#g" tools/com.keystand.canary.plist > ~/Library/LaunchAgents/com.keystand.canary.plist
+    launchctl load ~/Library/LaunchAgents/com.keystand.canary.plist
+  Uninstall: launchctl unload ~/Library/LaunchAgents/com.keystand.canary.plist (then delete it).
+  An old com.keyrack.canary agent (before the 2026-12-06 rename): unload and delete it the same way.
+  Log: ~/.keystand/canary.log (an unmoved ~/.keyrack is used instead, so the data dir move still happens). A login shell (bash -l) gives it your PATH (gh, python3).
+  If the Mac is asleep at 03:00, launchd runs it at the next wake.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.keystand.canary</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>-lc</string>
+    <string>d="$HOME/.keystand"; [ -d "$d" ] || { [ -d "$HOME/.keyrack" ] &amp;&amp; d="$HOME/.keyrack"; }; mkdir -p "$d" &amp;&amp; exec "__KEYSTAND_DIR__/tools/canary.sh" &gt;&gt; "$d/canary.log" 2&gt;&amp;1</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>3</integer>
+    <key>Minute</key>
+    <integer>0</integer>
+  </dict>
+  <key>RunAtLoad</key>
+  <false/>
+</dict>
+</plist>

@@ -8,7 +8,7 @@ Verified against https://docs.doppler.com/docs/setting-secrets and the CLI sourc
   doppler secrets delete NAME --yes --silent -p P -c C
   doppler me --json
 Doppler has no tags: the secret is named after the env var (that's what `doppler run` injects), and
-Keyrack only deletes it when the stored value still hashes to the ledger's sha256.
+Keystand only deletes it when the stored value still hashes to the ledger's sha256.
 """
 from .base import Caps, Secret, Store, StoreError, StoreStatus, pointer, validate
 
@@ -41,7 +41,7 @@ class DopplerStore(Store):
             return StoreStatus(True, False, f"not logged in ({e.kind})", self.login_hint)
         if not (self.opt("project") and self.opt("config")):
             return StoreStatus(True, False, "logged in; no project/config set",
-                              "set stores.doppler.project and stores.doppler.config in ~/.keyrack/config.json")
+                              "set stores.doppler.project and stores.doppler.config in ~/.keystand/config.json")
         return StoreStatus(True, True, f"logged in; {self.opt('project')}/{self.opt('config')}")
 
     def error_kind(self, r):

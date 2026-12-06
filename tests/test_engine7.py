@@ -180,7 +180,7 @@ class CheckKeyHeadersTest(unittest.TestCase):
     def test_generic_user_agent(self):
         self.answer(401)
         ua = self.calls[0].get_header("User-agent")
-        self.assertTrue(ua.startswith("keyrack/"), ua)
+        self.assertTrue(ua.startswith("keystand/"), ua)
         self.assertNotIn("@", ua)
         self.assertNotIn("Python-urllib", ua)
 

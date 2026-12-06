@@ -17,7 +17,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from .base import Caps, FIELD_ID, FIELD_PERMS, FIELD_SITE, MARKER, STORED_NAME, Secret, Store, StoreError, StoreStatus, pointer, valid, validate
+from .base import (Caps, FIELD_ID, FIELD_PERMS, FIELD_SITE, MARKER, STORED_NAME, STORED_NAMES, Secret, Store, StoreError,
+                   StoreStatus, field_value, is_marker, pointer, valid, validate)
 from .runner import redact
 
 
@@ -123,8 +124,8 @@ class VaultStore(Store):
             return StoreStatus(True, False, str(e), e.fix or self.login_hint)
         return StoreStatus(True, True, f"token ok; {self.mount()}/{self.prefix()}/")
 
-    def _path(self, site, kid):
-        return f"{self.prefix()}/{validate('site', site)}/{validate('key_id', kid)}"
+    def _path(self, site, kid, prefix=None):
+        return f"{prefix or self.prefix()}/{validate('site', site)}/{validate('key_id', kid)}"
 
     def store(self, ctx, secret):
         p = self._path(ctx.site, ctx.key_id)
@@ -157,19 +158,25 @@ class VaultStore(Store):
         return Secret(v)
 
     def find(self, q):
-        try:
-            d = self._call("GET", f"{self.mount()}/metadata/{self.prefix()}/{q.site}/?list=true")
-        except StoreError as e:
-            if e.kind == "not_found":
-                return []
-            raise
+        # with no prefix configured, also the default prefixes from before the renames (keyrack/, keygal/)
+        prefixes = [self.opt("prefix")] if self.opt("prefix") else list(STORED_NAMES)
         host = urllib.parse.urlsplit(self.addr()).netloc
-        return [pointer(self.name, f"{self.mount()}/{self._path(q.site, k)}", {"addr": host, "mount": self.mount()},
-                        key_id=k) for k in (d.get("data") or {}).get("keys") or [] if valid("key_id", k)]
+        out = []
+        for prefix in prefixes:
+            try:
+                d = self._call("GET", f"{self.mount()}/metadata/{prefix}/{q.site}/?list=true")
+            except StoreError as e:
+                if e.kind == "not_found":
+                    continue
+                raise
+            out += [pointer(self.name, f"{self.mount()}/{self._path(q.site, k, prefix)}", {"addr": host, "mount": self.mount()},
+                            key_id=k) for k in (d.get("data") or {}).get("keys") or [] if valid("key_id", k)]
+        return out
 
     def meta(self, ptr):
         mount, rest = self._parse(ptr)
-        return ((self._call("GET", f"{mount}/metadata/{rest}").get("data") or {}).get("custom_metadata") or {}).get(FIELD_PERMS)
+        cm = (self._call("GET", f"{mount}/metadata/{rest}").get("data") or {}).get("custom_metadata") or {}
+        return field_value(cm.get, "perms")
 
     def delete(self, ptr, ctx):
         mount, rest = self._parse(ptr)
@@ -180,8 +187,8 @@ class VaultStore(Store):
                 return "absent"
             raise
         cm = (d.get("data") or {}).get("custom_metadata") or {}
-        if cm.get("managed_by") != MARKER or cm.get(FIELD_ID) != ctx.key_id:
-            raise StoreError("vault: secret isn't Keyrack's (metadata mismatch); left alone", kind="refused")
+        if not is_marker(cm.get("managed_by")) or field_value(cm.get, "id") != ctx.key_id:
+            raise StoreError("vault: secret isn't Keystand's (metadata mismatch); left alone", kind="refused")
         self._call("DELETE", f"{mount}/metadata/{rest}")
         return "deleted"
 

@@ -1,9 +1,9 @@
-"""~/.keyrack/ledger.json: metadata and pointers only (no secrets, no file paths).
+"""~/.keystand/ledger.json: metadata and pointers only (no secrets, no file paths).
 
 Entry v2 adds:
   "v": 2,
   "pointers": [{"store", "loc", "scope", "at", ...}],   where copies of the key live
-  "pending":  [{"op": "store"|"delete", "store", ...}],  work `keyrack sync` still owes
+  "pending":  [{"op": "store"|"delete", "store", ...}],  work `keystand-py sync` still owes
 Optional (kgstores/perms.py; missing = unknown, so older ledgers need no migration):
   "perms": ["r2:read", ...], "scope": {"bucket": "media", ...}, "permsSource", "permsAt"
 A row with status "pending" is written before a mint click and replaced once the key is stored.

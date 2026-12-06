@@ -3,19 +3,19 @@
 Pure functions over plain dicts (the helper and the CLI own the file I/O and the lock), so the
 routing rules can be tested without a browser.
 
-~/.keyrack/sites.json (keyrack.sites/1):
-  {"schema": "keyrack.sites/1",
+~/.keystand/sites.json (keystand.sites/1):
+  {"schema": "keystand.sites/1",
    "profiles": {"<chrome profile email>": {"firstSeen": iso, "lastSeen": iso}},
    "sites":    {"<site>": [{"profile", "account", "state", "checkedAt", "source"}]}}
 state is signed-in | signed-out | unknown; source is scan | mint | manual.
 
-~/.keyrack/profiles.json ({site: profile}) is hand-written and stays authoritative: it is read as
-"manual" entries, never rewritten by a scan, and only `keyrack profiles set|unset` edits it.
+~/.keystand/profiles.json ({site: profile}) is hand-written and stays authoritative: it is read as
+"manual" entries, never rewritten by a scan, and only `keystand-py profiles set|unset` edits it.
 Nothing here holds a cookie, a key or a page URL.
 """
 import datetime
 
-SCHEMA = "keyrack.sites/1"
+SCHEMA = "keystand.sites/1"
 STATES = ("signed-in", "signed-out", "unknown")
 SOURCES = ("scan", "mint", "manual")
 FMT = "%Y-%m-%dT%H:%M:%SZ"
@@ -163,7 +163,7 @@ def _fmt(p, row):
 def _ambiguous(site, profiles, for_site):
     return (f"several Chrome profiles are signed in to {site}: {', '.join(_fmt(p, for_site.get(p)) for p in profiles)}. "
             f"Choose one with --profile <email>, or --account <{site} login>, "
-            f"or save a default: keyrack profiles set {site} <profile>.")
+            f"or save a default: keystand-py profiles set {site} <profile>.")
 
 
 def route(d, manual, want, site, account, live):
@@ -200,7 +200,7 @@ def route(d, manual, want, site, account, live):
         known = [_fmt(p, for_site[p]) for p in pool if state(p) == "signed-in"]
         return out(error=f"no connected Chrome profile is known to be signed in to {site} as '{account}'"
                          + (f" (signed in: {', '.join(known)})" if known else "")
-                         + f". Run `keyrack profiles scan {site}` to refresh, or pass --profile.", kind="no-account", cands=pool)
+                         + f". Run `keystand-py profiles scan {site}` to refresh, or pass --profile.", kind="no-account", cands=pool)
     mp = manual.get(site) if site else None
     if mp:
         hit = match_profile(mp, live)
@@ -210,8 +210,8 @@ def route(d, manual, want, site, account, live):
         return out()
     if not site:
         if len(live) > 1:
-            return out(error=f"Keyrack is running in several Chrome profiles ({', '.join(live)}). "
-                             "Pass --profile <email> or set KEYRACK_PROFILE.", kind="none-signed-in", cands=live)
+            return out(error=f"Keystand is running in several Chrome profiles ({', '.join(live)}). "
+                             "Pass --profile <email> or set KEYSTAND_PROFILE.", kind="none-signed-in", cands=live)
         return out(live[0])
     signed = [p for p in live if state(p) == "signed-in"]
     if len(signed) == 1:
@@ -224,6 +224,6 @@ def route(d, manual, want, site, account, live):
     if len(maybe) == 1:
         return out(maybe[0])
     return out(error=f"no connected Chrome profile is known to be signed in to {site} (several Chrome profiles are connected: "
-                     f"{', '.join(live)}). Sign in to {site} in one of them, then `keyrack profiles scan {site}`; "
-                     f"or pass --profile <email>, or save a default: keyrack profiles set {site} <profile>.",
+                     f"{', '.join(live)}). Sign in to {site} in one of them, then `keystand-py profiles scan {site}`; "
+                     f"or pass --profile <email>, or save a default: keystand-py profiles set {site} <profile>.",
                kind="none-signed-in", cands=live)

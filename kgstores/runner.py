@@ -1,4 +1,4 @@
-"""The one way Keyrack runs an external CLI (MUST rules 3 and 4).
+"""The one way Keystand runs an external CLI (MUST rules 3 and 4).
 
 - shell=False, argv list only; the binary is resolved to an absolute path at call time
   (or pinned by the global config);
@@ -137,7 +137,7 @@ def run_cli(argv, *, stdin=None, timeout=20.0, env=None, secrets=(), cwd=None, b
 
 @contextmanager
 def secret_file(secret: Secret, home):
-    """A 0600 temp file holding the secret, in a 0700 dir under ~/.keyrack/run, deleted in finally.
+    """A 0600 temp file holding the secret, in a 0700 dir under ~/.keystand/run, deleted in finally.
     Only for CLIs that can't read the value from stdin."""
     d = os.path.join(str(home), "run")
     os.makedirs(d, mode=0o700, exist_ok=True)

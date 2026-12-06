@@ -1,4 +1,4 @@
-"""`keyrack rotate`: replace a key everywhere it lives, then retire the old one after a grace period.
+"""`keystand-py rotate`: replace a key everywhere it lives, then retire the old one after a grace period.
 
 State is kept on the OLD ledger row (`rotation`), so a crash at any point is resumable and nothing in it
 is a secret or a path:
@@ -12,7 +12,7 @@ Steps (docs/stores-plan.md section 4):
   revokes the old key once the grace passed and the site doesn't show it used since the rotation.
 Failure before the writes: the old row goes back to "active"; a new key is revoked (or kept as "orphan",
 out of reuse). Failure during the writes: the targets say exactly which places have the new value;
-`rotate --resume` (or `keyrack sync` for the recorded pending deliveries) finishes them.
+`rotate --resume` (or `keystand-py sync` for the recorded pending deliveries) finishes them.
 
 The mint, check, revoke and last-used calls are injected (the CLI wires the helper, the recipe check and
 Cloudflare's API), so every branch is tested with fakes.
@@ -27,7 +27,7 @@ from . import stores as _h
 from .base import InvalidIdent, NotSupported, StoreError, now, valid
 from .registry import STORES
 
-SCHEMA = "keyrack.rotate/1"
+SCHEMA = "keystand.rotate/1"
 DEFAULT_GRACE = datetime.timedelta(days=3)
 NO_SIGNAL_WAIT = datetime.timedelta(days=7)   # sites that don't show last use (docs/key-lifecycle-ux.md §8.3)
 EXIT = {"ok": 0, "needs_human": 2, "partial": 3, "error": 1}
@@ -55,8 +55,8 @@ def _iso(dt):
 
 
 class Rotator:
-    """mint(old_entry, label) -> keyrack.result/1 (a new key in the recovery store + ledger).
-    check(entry) -> True | False | None.  revoke(entry) -> keyrack.result/1.
+    """mint(old_entry, label) -> keystand.result/1 (a new key in the recovery store + ledger).
+    check(entry) -> True | False | None.  revoke(entry) -> keystand.result/1.
     last_used(entry) -> datetime | None (None = the site doesn't say).
     ready(store, opts) -> (ready: bool, detail, fix): is the store usable right now (unlocked, signed in)?
     Default: the store's own status() probe."""
@@ -121,9 +121,9 @@ class Rotator:
     def refuse(self, e):
         if not e:
             return "no such key"
-        if e.get("label") in ("keyrack-token-creator", "keygal-token-creator"):   # keygal-: before the rename
-            return "that is Keyrack's Cloudflare token creator; rotate it in the Cloudflare dashboard, then " \
-                   "`keyrack cloudflare setup`"
+        if e.get("label") in ("keystand-token-creator", "keyrack-token-creator", "keygal-token-creator"):   # + before the renames
+            return "that is Keystand's Cloudflare token creator; rotate it in the Cloudflare dashboard, then " \
+                   "`keystand-py cloudflare setup`"
         if e.get("derivedFrom"):
             return f"this key is derived from {e['derivedFrom']}; rotate that one"
         if e.get("status") != "active":
@@ -171,7 +171,7 @@ class Rotator:
             if not ok:
                 unwritable.append({**t, "why": why})
             elif _h.confirmed(t["certainty"]) or place.get("error"):
-                # an unreachable store (error) still has Keyrack's delivery record: try to write it
+                # an unreachable store (error) still has Keystand's delivery record: try to write it
                 targets.append(t)
             else:
                 unconfirmed.append(t)
@@ -240,7 +240,7 @@ class Rotator:
             names = ", ".join(f"{x['store']}" + (f" ({x['detail']})" if x.get("detail") else "") for x in not_ready)
             hum = _flow.human(f"{first.get('fix') or 'unlock or sign in to ' + first['store']}"
                               + (f" (and {len(not_ready) - 1} more: see notReady)" if len(not_ready) > 1 else ""),
-                              f"keyrack rotate {old['id']}")
+                              f"keystand-py rotate {old['id']}")
             notes = self._plan_notes(plan, include_unconfirmed) + [
                 f"not ready: {names}. Nothing was changed" + ("" if dry_run else "; no key was made")]
             return self._result("needs_human", old=old, plan=public_plan, action="dry-run" if dry_run else "refused",
@@ -365,7 +365,7 @@ class Rotator:
             from . import config as _config
             root = _config.project_root(cwd)
         if not root or self.fl.cfg.project_id(root) != t.get("project"):
-            return None, "run `keyrack rotate --resume` inside that project (its .env is there)"
+            return None, "run `keystand-py rotate --resume` inside that project (its .env is there)"
         f = t.get("file") or ".env"
         return _flow.Project(root, t["project"], Path(root) / f), None
 
@@ -381,7 +381,7 @@ class Rotator:
             secret = None
         if secret is None:
             return self._result("partial", old=old, new=new, plan=plan, error="the new key isn't readable from the "
-                                "recovery store; unlock it and run keyrack rotate --resume", notes=notes)
+                                "recovery store; unlock it and run keystand-py rotate --resume", notes=notes)
         done, failed, after = [], [], []
         targets = list(rot.get("targets") or [])
         for i, t in enumerate(targets):
@@ -422,22 +422,22 @@ class Rotator:
             self._set_rot(oid, targets=targets)
         if failed:
             return self._result("partial", old=self._get(oid), new=new, plan=plan, done=done, failed=failed, after=after,
-                                notes=list(notes) + ["some places still have the old key; `keyrack rotate --resume` "
-                                                     "(or `keyrack sync`) retries them; the old key stays active until then"],
+                                notes=list(notes) + ["some places still have the old key; `keystand-py rotate --resume` "
+                                                     "(or `keystand-py sync`) retries them; the old key stays active until then"],
                                 human=_flow.human(f"{failed[0]['store']}: {failed[0].get('fix') or failed[0]['error']}",
-                                                  f"keyrack rotate --resume {oid}"))
+                                                  f"keystand-py rotate --resume {oid}"))
         grace = datetime.timedelta(seconds=int(rot.get("graceSeconds", DEFAULT_GRACE.total_seconds())))
         until = _iso(self.clock() + grace)
         self._set_rot(oid, state="retiring", graceUntil=until, writtenAt=now())
         old = self._get(oid)
-        n = list(notes) + [f"old key {oid} stays valid until {until} (grace); then `keyrack rotate --finish` revokes it"]
+        n = list(notes) + [f"old key {oid} stays valid until {until} (grace); then `keystand-py rotate --finish` revokes it"]
         unconf = rot.get("unconfirmed") or []
         manual = (plan or {}).get("manual") or []
         human = None
         if unconf or manual:
             human = _flow.human(f"{len(unconf)} unconfirmed place(s) and {len(manual)} local copy/copies still hold the "
                                 "old key (listed above); update them before the grace period ends",
-                                f"keyrack where {oid}")
+                                f"keystand-py where {oid}")
         return self._result("needs_human" if human else "ok", old=old, new=new, plan=plan, done=done, after=after,
                             notes=n, human=human)
 
@@ -457,7 +457,7 @@ class Rotator:
             self._restore(old["id"], "interrupted mint")
             return self._result("needs_human", old=old, action="aborted", human=_flow.human(
                 f"a rotation of {old['id']} was interrupted while minting; the old key is active again. Check "
-                f"{old.get('site')}'s keys page for a key Keyrack never stored, then run keyrack rotate {old['id']} again"))
+                f"{old.get('site')}'s keys page for a key Keystand never stored, then run keystand-py rotate {old['id']} again"))
         if st == "writing":
             return self._write(old["id"], None, redeploy=redeploy, cwd=cwd, notes=["resumed"])
         return self._result("ok", old=old, action="nothing-to-resume",
@@ -466,7 +466,7 @@ class Rotator:
     # ---------- finish ----------
     def finish(self, only=None):
         """Revoke retiring keys whose grace has passed and that the site doesn't show in use since the
-        rotation. Returns a keyrack.rotate/1 summary over all of them."""
+        rotation. Returns a keystand.rotate/1 summary over all of them."""
         rows, worst = [], "ok"
         order = {"ok": 0, "needs_human": 1, "partial": 2, "error": 3}
         for e in self.fl.ledger.load():
@@ -475,7 +475,7 @@ class Rotator:
             rot = e.get("rotation") or {}
             row = {"key_id": e["id"], "site": e.get("site"), "label": e.get("label"), "new_key_id": rot.get("newId")}
             if rot.get("state") != "retiring":
-                row.update(result="waiting", why=f"rotation is {rot.get('state')} (keyrack rotate --resume {e['id']})")
+                row.update(result="waiting", why=f"rotation is {rot.get('state')} (keystand-py rotate --resume {e['id']})")
                 worst = max(worst, "needs_human", key=order.get)
                 rows.append(row)
                 continue
@@ -491,13 +491,13 @@ class Rotator:
             started = _h.ts(rot.get("writtenAt") or rot.get("startedAt"))
             left = self._left(rot)
             if lu is None and left:
-                # No usage signal and places were left with the old key: Keyrack can't tell whether they still
+                # No usage signal and places were left with the old key: Keystand can't tell whether they still
                 # use it, so it never revokes on its own (G11, decision 3).
                 row.update(result="held", reason="unknown_usage", left=left,
                            why=f"{e.get('site')} doesn't show when a key was last used, and "
                                f"{self._describe_left(left)} may still hold the old key. Update or remove them "
-                               f"(keyrack where {e['id']}); then revoke it yourself if you're sure: "
-                               f"keyrack revoke {e['id']} --yes")
+                               f"(keystand-py where {e['id']}); then revoke it yourself if you're sure: "
+                               f"keystand-py revoke {e['id']} --yes")
                 worst = max(worst, "needs_human", key=order.get)
                 rows.append(row)
                 continue
@@ -510,7 +510,7 @@ class Rotator:
             if lu is not None and started and lu > started:
                 row.update(result="still-used", lastUsed=_iso(lu),
                            why=f"the site says the old key was used at {_iso(lu)}, after the rotation; something still "
-                               f"has it. Find it: keyrack where {e['id']}")
+                               f"has it. Find it: keystand-py where {e['id']}")
                 worst = max(worst, "needs_human", key=order.get)
                 rows.append(row)
                 continue

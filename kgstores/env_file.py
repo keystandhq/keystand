@@ -3,7 +3,7 @@
 - Written atomically: temp file created 0600 with os.open, then renamed; other lines are kept.
 - Single-line values only; the final path component must not be a symlink.
 - If the folder is a git repo, the file is added to .gitignore and verified ignored (and not
-  tracked) *before* the value is written; otherwise Keyrack refuses.
+  tracked) *before* the value is written; otherwise Keystand refuses.
 - The pointer names the project by id (salted hash of its root) and the variable, never a path.
 - Revoke removes the line only if its value still hashes to the ledger's sha256.
 """
@@ -17,7 +17,7 @@ from .base import Caps, Secret, Store, StoreError, StoreStatus, pointer, valid, 
 
 SAFE_VALUE = re.compile(r"^[A-Za-z0-9_\-.:+/=~@%^,]+$")
 ENV_NAME = re.compile(r"^(\.env[A-Za-z0-9_.-]{0,60}|[A-Za-z0-9_.-]{1,60}\.env)$")
-FORBIDDEN_DIRS = (".ssh", ".aws", ".gnupg", ".keyrack", ".keygal", ".config")   # .keygal: the pre-rename data dir
+FORBIDDEN_DIRS = (".ssh", ".aws", ".gnupg", ".keystand", ".keyrack", ".keygal", ".config")   # .keyrack/.keygal: pre-rename data dirs
 
 
 def _line_re(var):
@@ -90,7 +90,7 @@ def _read_lines(path: Path) -> list:
 
 
 def _write_atomic(path: Path, lines: list):
-    tmp = path.with_name(f".{path.name}.keyrack.{os.getpid()}.tmp")
+    tmp = path.with_name(f".{path.name}.keystand.{os.getpid()}.tmp")
     fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
         with os.fdopen(fd, "w") as f:
@@ -162,7 +162,7 @@ class EnvStore(Store):
         self.check_pointer(ptr)
         sc = ptr.get("scope") or {}
         if not ctx or not ctx.project_root or sc.get("project") != ctx.project_id:
-            raise StoreError("env: that project isn't reachable from here; run `keyrack sync` inside it",
+            raise StoreError("env: that project isn't reachable from here; run `keystand-py sync` inside it",
                             kind="unreachable")
         root = Path(ctx.project_root).resolve()
         if sc.get("file"):

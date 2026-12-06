@@ -79,9 +79,9 @@ class CliTest(unittest.TestCase):
             self.assertEqual(kg.cmd_rm(types.SimpleNamespace(site="example")), 1)
 
     def test_lint_command_exit_codes(self):
-        ok = subprocess.run([sys.executable, str(ROOT / "keyrack"), "recipe", "lint"], capture_output=True, text=True)
+        ok = subprocess.run([sys.executable, str(ROOT / "keystand-py"), "recipe", "lint"], capture_output=True, text=True)
         self.assertEqual(ok.returncode, 0, ok.stdout)
-        bad = subprocess.run([sys.executable, str(ROOT / "keyrack"), "recipe", "lint", str(FIXTURES / "bad" / "off-domain-check.json")],
+        bad = subprocess.run([sys.executable, str(ROOT / "keystand-py"), "recipe", "lint", str(FIXTURES / "bad" / "off-domain-check.json")],
                              capture_output=True, text=True)
         self.assertEqual(bad.returncode, 1)
         self.assertIn("check.url", bad.stdout)
@@ -92,7 +92,7 @@ if __name__ == "__main__":
 
 
 class RevokeJsonTest(unittest.TestCase):
-    """G12: `keyrack revoke --json` prints a keyrack.result/1 envelope; ids resolve to exactly one key (G13)."""
+    """G12: `keystand-py revoke --json` prints a keystand.result/1 envelope; ids resolve to exactly one key (G13)."""
     HINT = "ex_AbCdEfGh…wxyz"
 
     def setUp(self):
@@ -122,14 +122,14 @@ class RevokeJsonTest(unittest.TestCase):
 
     def test_ambiguous_prefix_never_reaches_the_helper(self):
         code, r, _ = self.revoke("abcd")
-        self.assertEqual((code, r["status"], r["reason"], r["schema"]), (2, "needs_human", "ambiguous", "keyrack.result/1"))
+        self.assertEqual((code, r["status"], r["reason"], r["schema"]), (2, "needs_human", "ambiguous", "keystand.result/1"))
         self.assertEqual(sorted(c["key_id"] for c in r["candidates"]), ["abcd11112222", "abcd33334444"])
         self.assertEqual(self.sent, [])
 
     def test_without_yes_asks_the_human(self):
         code, r, _ = self.revoke("one", yes=False)
         self.assertEqual((code, r["status"], r["reason"]), (2, "needs_human", "needs_confirmation"))
-        self.assertEqual(r["human"]["then"], "keyrack revoke abcd11112222 --yes --json")
+        self.assertEqual(r["human"]["then"], "keystand-py revoke abcd11112222 --yes --json")
         self.assertEqual(self.sent, [])
         code, _, err = self.revoke("one", yes=False, as_json=False)
         self.assertEqual(code, 1)
@@ -154,7 +154,7 @@ class RevokeJsonTest(unittest.TestCase):
         self.reply = (200, {"ok": True, "data": {"revoked": False, "display": "ex_...wxyz"}})
         code, r, _ = self.revoke("one")
         self.assertEqual((code, r["status"], r["reason"]), (1, "error", "not_confirmed"))
-        self.reply = (502, {"error": "A confirm dialog appeared", "hints": ["Report it: keyrack recipe report"]})
+        self.reply = (502, {"error": "A confirm dialog appeared", "hints": ["Report it: keystand-py recipe report"]})
         code, r, _ = self.revoke("one")
         self.assertEqual((code, r["reason"], r["error"]), (1, "site_failed", "A confirm dialog appeared"))
         self.assertIn("nothing was deleted locally", r["notes"])
