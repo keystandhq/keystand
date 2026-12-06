@@ -3,23 +3,46 @@
 <head>
 <meta charset="utf-8">
 <style>
-  body { font: 13px system-ui, sans-serif; width: 320px; margin: 0; padding: 12px; color: #111; }
-  h1 { font-size: 15px; margin: 0 0 8px; }
-  .muted { color: #666; font-size: 12px; }
-  button { font: inherit; padding: 6px 10px; border-radius: 6px; border: 1px solid #ccc; background: #fff; cursor: pointer; }
-  button.primary { background: #111; color: #fff; border-color: #111; }
-  input { font: inherit; padding: 5px 7px; border: 1px solid #ccc; border-radius: 6px; width: 100%; box-sizing: border-box; margin: 4px 0; }
-  .card { border: 1px solid #eee; border-radius: 8px; padding: 10px; margin: 10px 0; }
+  /* Keystand design tokens (design/tokens.css), direction B: white ground, navy ink, one blue.
+     No webfont fetch from the popup (offline-first): Hanken Grotesk when installed, system fallback otherwise. */
+  :root {
+    --bg: #ffffff; --surface: #f6f8fc; --text: #14204a; --muted: #5b6785; --line: #d7deeb;
+    --blue: #2f5bea; --blue-2: #2850d6; --blue-tint: #e8edfe;
+    --ok: #047857; --ok-tint: #e7f6ec;
+    --code-bg: #0f1b3d; --code-ink: #dbe4ff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0e1526; --surface: #101a33; --text: #e6ecff; --muted: #9aa7cc; --line: #1a2440;
+      --blue: #a5bcff; --blue-2: #c9d8ff; --blue-tint: #1b2544;
+      --ok: #34d399; --ok-tint: #0f2a24;
+      --code-bg: #0f1b3d; --code-ink: #dbe4ff;
+    }
+  }
+  body { font: 13px/1.55 "Hanken Grotesk", system-ui, sans-serif; width: 320px; margin: 0; padding: 12px; background: var(--bg); color: var(--text); }
+  h1 { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 800; letter-spacing: -.035em; margin: 0 0 8px; color: var(--text); }
+  h1 .glyph { height: 15px; width: auto; display: block; }
+  @media (prefers-color-scheme: dark) { h1 .glyph-light { display: none; } }
+  @media (prefers-color-scheme: light), (prefers-color-scheme: no-preference) { h1 .glyph-dark { display: none; } }
+  .muted { color: var(--muted); font-size: 12px; }
+  button { font: inherit; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--text); cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  button.primary { background: var(--blue); color: #fff; border-color: transparent; font-weight: 600; }
+  @media (prefers-color-scheme: light), (prefers-color-scheme: no-preference) { button.primary { background: #2f5bea; } button.primary:hover { background: var(--blue-2); } }
+  input { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; width: 100%; box-sizing: border-box; margin: 4px 0; background: var(--bg); color: var(--text); }
+  .card { border: 1px solid var(--line); border-radius: 12px; padding: 10px; margin: 10px 0; background: var(--bg); }
   .row { display: flex; gap: 6px; align-items: center; justify-content: space-between; margin: 6px 0; }
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
   ol { padding-left: 18px; margin: 6px 0; }
-  code { background: #f3f3f3; padding: 1px 4px; border-radius: 4px; word-break: break-all; }
+  code { background: var(--surface); color: var(--text); padding: 1px 4px; border-radius: 4px; word-break: break-all; }
   #msg { white-space: pre-wrap; }
-  textarea { font: 11px ui-monospace, monospace; width: 100%; height: 160px; box-sizing: border-box; margin: 6px 0; }
+  textarea { font: 11px "IBM Plex Mono", ui-monospace, monospace; width: 100%; height: 160px; box-sizing: border-box; margin: 6px 0;
+    background: var(--code-bg); color: var(--code-ink); border: 1px solid var(--code-bg); border-radius: 8px; }
+  a { color: var(--blue); }
 </style>
 </head>
 <body>
-  <h1>Keystand</h1>
+  <h1><svg class="glyph glyph-light" xmlns="http://www.w3.org/2000/svg" viewBox="4 12 32 16" height="15" aria-hidden="true"><circle cx="12" cy="20" r="5.6" fill="none" stroke="#0f1b3d" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.4"/><path d="M21 14.5 26.5 20 21 25.5M28 14.5 33.5 20 28 25.5" fill="none" stroke="#2f5bea" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.4"/></svg><svg class="glyph glyph-dark" xmlns="http://www.w3.org/2000/svg" viewBox="4 12 32 16" height="15" aria-hidden="true"><circle cx="12" cy="20" r="5.6" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.4"/><path d="M21 14.5 26.5 20 21 25.5M28 14.5 33.5 20 28 25.5" fill="none" stroke="#8ea7ff" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.4"/></svg><span>keystand</span></h1>
   <div class="muted" id="server"></div>
   <div class="card" id="pair" hidden></div>
   <div class="card" id="approvals" hidden></div>
