@@ -396,18 +396,19 @@ async function signInMagicLinkFetch(emailCode, domains) {
   const search = KR6.gmailSearchUrl({ from: cfg.from, sinceMinutes: Math.min(60, Math.max(1, Number(cfg.since) || 10)) });
   const tab = await chrome.tabs.create({ url: search, active: false });
   try {
+    // Still on Gmail? A tab that hasn't committed its first URL yet (empty, about:blank) counts as yes for now.
     const onGmail = async () => {
       const t = await chrome.tabs.get(tab.id).catch(() => null);
-      return !!(t && /^https:\/\/mail\.google\.com\//.test(t.url || ""));
+      return !!(t && (!t.url || t.url === "about:blank" || /^https:\/\/mail\.google\.com\//.test(t.url)));
     };
     let top = null;
     for (const deadline = Date.now() + 25000; Date.now() < deadline;) {
       await sleep(1200);
       if (!(await onGmail())) return { reason: "gmail-signed-out" };
       top = await inSignIn(tab.id, null, signInGmailNewest).catch(() => null);
-      if (top && top.signedIn === false) return { reason: "gmail-signed-out" };
       if (top && top.rows) break;
     }
+    if (top && !top.rows && top.signedIn === false) return { reason: "gmail-signed-out" };
     const why = signInMagicMessage(top, cfg);
     if (why) return { reason: why };
     await inPage(tab.id, KR6.gmailOpenRow, 0).catch(() => {});
