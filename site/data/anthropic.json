@@ -9,7 +9,7 @@
     "paragraphs": [
       "Anthropic builds Claude for serious thinking: models like Opus, Sonnet, and Haiku handle everything from everyday queries to deep analysis. Context windows reach up to 1M tokens depending on the model, and asynchronous message batches run at a 50 percent cost reduction.",
       "The security model is strict: keys link to workspaces and identities, meaning a personal key stops working when someone leaves the team. Organizations can issue service account keys for unattended workloads, with lifespans from 3 hours to 30 days or never. The console shows each secret only once.",
-      "Keystand leaves the human parts to you: we never create accounts, handle payments, or solve two-factor authentication. You stay logged in to the console. Running `keystand get anthropic` opens your browser, creates the key, and stores `ANTHROPIC_API_KEY` in your environment file or vault, keeping the secret away from the agent itself."
+      "Keystand leaves the human parts to you: we never create accounts or handle payments. You stay logged in to the console. Running `keystand get anthropic` opens your browser, creates the key, and stores `ANTHROPIC_API_KEY` in your environment file or vault, keeping the secret away from the agent itself."
     ],
     "sources": [
       "https://anthropic.com/pricing",

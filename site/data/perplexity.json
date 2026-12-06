@@ -9,7 +9,7 @@
     "paragraphs": [
       "Perplexity built its reputation on search-augmented answers: instead of a raw language model guessing facts, the Agent API returns web-grounded answers with built-in citations in one call. Under the hood, its catalog also routes requests across frontier models like `perplexity/glm-5.3` and models from Anthropic and OpenAI using familiar SDK formats.",
       "The billing setup has a firm boundary: the APIs run on pay-as-you-go pricing with no monthly subscription, but sign-up credit alone will not run calls. Every project requires buying API credits in Billing before calling the Agent API or Orchestrator API. Once funded, you get clean web snippets, page scoring, and multi-model access through a single key.",
-      "Keystand never signs up, tops up balances, or handles 2FA for anyone. You register the account, create the project in the web console, and add credits yourself. When you run `keystand get perplexity`, it opens your browser to create the key and writes it directly to `PERPLEXITY_API_KEY` so your tools can run without the agent ever reading the token."
+      "Keystand never tops up balances for anyone. You register the account, create the project in the web console, and add credits yourself. When you run `keystand get perplexity`, it opens your browser to create the key and writes it directly to `PERPLEXITY_API_KEY` so your tools can run without the agent ever reading the token."
     ],
     "sources": [
       "https://docs.perplexity.ai/docs/getting-started/quickstart",

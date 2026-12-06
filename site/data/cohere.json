@@ -9,7 +9,7 @@
     "paragraphs": [
       "Cohere built its reputation around search and retrieval rather than just raw chat: alongside the Command language models, its Embed and Rerank endpoints are standard building blocks for retrieval pipelines. When you create an account, Cohere automatically generates a free Trial key on your dashboard so you can test endpoints immediately.",
       "The downside is strictly drawn: Trial keys are capped at 1,000 API calls a month and 20 requests per minute on Command R. That is enough to prototype, but commercial use requires switching to a pay-as-you-go Production key, where Command R moves to 500 requests per minute and Rerank jumps from 10 to 1,000 requests per minute. Billing for production kicks in at the end of each calendar month or whenever your balance reaches $250.",
-      "Keystand never signs up, adds payment methods, or handles verification for anyone: creating the account and choosing your tier is your job. Once you are logged in, running `keystand get cohere` opens your browser, generates the key, and writes `COHERE_API_KEY` straight to your environment or vault so your agent can build without ever handling raw secrets."
+      "Keystand never adds payment methods for anyone: creating the account and choosing your tier is your job. Once you are logged in, running `keystand get cohere` opens your browser, generates the key, and writes `COHERE_API_KEY` straight to your environment or vault so your agent can build without ever handling raw secrets."
     ],
     "sources": [
       "https://cohere.com/pricing",

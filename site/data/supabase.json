@@ -9,7 +9,7 @@
     "paragraphs": [
       "Supabase turns Postgres into a full backend: each project gets a dedicated database paired with user authentication, file storage, and instant APIs. The free plan gives hobby projects room to run, with 500 MB of database storage, 50,000 monthly active users, and unlimited API requests. When an app outgrows that, the Pro plan starts at $25 a month with 8 GB of disk space.",
       "There is a trade-off: free projects pause after 1 week of inactivity, and the plan caps you at 2 active projects. Access control is where the platform shines. Rather than handing out full account access, Supabase lets you create scoped personal access tokens with read-only permissions, so a leaked token never touches billing or organization settings.",
-      "That boundary is where Keystand steps in. You handle signing up, billing, and 2FA yourself: Keystand never creates accounts or pays fees for anyone. Once you are logged in, running `keystand get supabase` opens the access tokens page in your browser, creates the scoped token, and writes `SUPABASE_ACCESS_TOKEN` straight to your .env file without letting the agent see it."
+      "That boundary is where Keystand steps in. You handle signing up and billing yourself: Keystand never creates accounts or pays fees for anyone. Once you are logged in, running `keystand get supabase` opens the access tokens page in your browser, creates the scoped token, and writes `SUPABASE_ACCESS_TOKEN` straight to your .env file without letting the agent see it."
     ],
     "sources": [
       "https://supabase.com/pricing",

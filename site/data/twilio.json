@@ -9,7 +9,7 @@
     "paragraphs": [
       "Twilio is the standard utility for software that needs to speak to the physical world. If an application sends an SMS alert, routes a voice call, or verifies a user over WhatsApp, it almost certainly runs through Twilio's REST APIs. It turns messy telecom plumbing across hundreds of carriers into predictable HTTP requests.",
       "The credential setup reflects that responsibility. An account has a root Account SID and Auth Token, but handing those to an automated script is dangerous. Twilio lets you mint standalone API keys instead: 34-character SIDs starting with SK, paired with a secret shown only once at creation time. You can pick between Standard keys or fine-grained Restricted keys, keeping day-to-day operations separate from account administration.",
-      "That structure works best when keys are created cleanly and never exposed. Keystand never creates your Twilio account, manages billing, or handles two-factor authentication: you log in yourself and set up your project. When you run `keystand get twilio`, Keystand opens the console in your browser, creates the key, and writes the key SID and secret directly into your environment file. Your AI agent gets straight to building without ever seeing the secret."
+      "That structure works best when keys are created cleanly and never exposed. Keystand never creates your Twilio account or manages billing: you set up your project. When you run `keystand get twilio`, Keystand opens the console in your browser, creates the key, and writes the key SID and secret directly into your environment file. Your AI agent gets straight to building without ever seeing the secret."
     ],
     "sources": [
       "https://www.twilio.com/docs/iam/api-keys",

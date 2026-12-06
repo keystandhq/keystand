@@ -9,7 +9,7 @@
     "paragraphs": [
       "Pinecone solves a messy piece of search: you do not need to generate vectors before you index documents. You pass plain text into a document index, and Pinecone handles both exact keyword terms and semantic search with integrated embedding, defaulting to `llama-text-embed-v2` at 1,024 dimensions. Managed infrastructure takes care of the storage and indexing, so you avoid running separate search clusters.",
       "The boundaries are concrete: the free Starter plan gives you up to 5 indexes and up to 2 GB of storage, but keeps you on AWS in us-east-1. Starter and Builder also cannot customize key permissions; every key receives All permissions. Scoped roles like DataPlaneViewer require upgrading to Standard, which has a $50 monthly minimum after a 3 week trial with $300 in credits.",
-      "Account creation, payment details, and 2FA remain your responsibility; Keystand never signs up or pays for you. When you run `keystand get pinecone`, it opens your project console in the browser, creates the project key, and writes `PINECONE_API_KEY` to your environment file or vault. Your AI agent gets its credential securely without ever seeing your dashboard."
+      "Account creation and payment details remain your responsibility; Keystand never pays for you. When you run `keystand get pinecone`, it opens your project console in the browser, creates the project key, and writes `PINECONE_API_KEY` to your environment file or vault. Your AI agent gets its credential securely without ever seeing your dashboard."
     ],
     "sources": [
       "https://pinecone.io/pricing",

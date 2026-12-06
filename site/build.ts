@@ -822,7 +822,7 @@ function renderIndex(pages: Page[]): string {
 <section class="how wrap" id="how">
   <h2 class="center">How it works</h2>
   <div class="how-grid">
-    <div><span class="num">1</span><h3>Stay logged in</h3><p>Use the sites you already use. Accounts, payments and 2FA stay with you.</p></div>
+    <div><span class="num">1</span><h3>Stay logged in</h3><p>Use the sites you already use. Accounts, payments and paid plans stay with you.</p></div>
     <div><span class="num">2</span><h3>Your agent asks</h3><p>It runs <code>${CLI} get &lt;site&gt;</code> instead of asking you to paste a key into chat.</p></div>
     <div><span class="num">3</span><h3>The key lands in .env</h3><p>${BRAND} makes the key in your browser and writes it to .env or your vault. Your agent uses it without ever seeing it.</p></div>
   </div>
@@ -946,7 +946,7 @@ function renderDocs(pages: Page[]): string {
   }
       <ul class="plain">
         <li><b>Recipes.</b> Each site's flow (where the keys page is, which button makes a key, where the key appears) is saved as a recipe: plain data, no secrets, no code. Official recipes are signed and checked before they run.</li>
-        <li><b>The extension</b> replays the recipe in your browser and reads the new key. It pauses for you on a login, 2FA or CAPTCHA page.</li>
+        <li><b>The extension</b> replays the recipe in your browser and reads the new key. It can sign you in when a site asks, and pauses for you on a CAPTCHA or a paid plan.</li>
         <li><b>The helper</b> puts the key in your stores and remembers it in a ledger: site, account, label, where it went. Never the value.</li>
       </ul>
     </section>
@@ -968,7 +968,7 @@ function renderDocs(pages: Page[]): string {
       ${code(`${CLI} get &lt;site&gt; --json`)}
       <div class="table-wrap"><table><thead><tr><th>Exit</th><th>Means</th><th>Do</th></tr></thead><tbody>
         <tr><td><code>0</code></td><td>ok</td><td>The key is in the env var. Use it through the environment; don't print it.</td></tr>
-        <tr><td><code>2</code></td><td>needs a human</td><td>Tell the user the one step in <code>human.action</code> (log in, unlock a vault) and stop.</td></tr>
+        <tr><td><code>2</code></td><td>needs a human</td><td>Tell the user the one step in <code>human.action</code> (unlock a vault, solve a CAPTCHA) and stop.</td></tr>
         <tr><td><code>3</code></td><td>partial</td><td>The key works; some stores are pending. <code>${CLI} sync</code> retries.</td></tr>
         <tr><td><code>1</code></td><td>error</td><td>Report <code>error</code> to the user.</td></tr>
       </tbody></table></div>
@@ -976,7 +976,7 @@ function renderDocs(pages: Page[]): string {
     </section>
 
     <section id="human"><h2>When you're needed</h2>
-      <p>Signing up, logging in, 2FA, CAPTCHAs, paying and accepting terms are yours. ${BRAND} never does them. It waits on a login page and carries on once you're through.</p>
+      <p>CAPTCHAs, paying, paid plans and accepting terms stay with you. ${BRAND} never does those. Signed out of a site? Your agent can sign you in, or Keystand waits for you.</p>
       <p>If something fails at or after the "create key" click, a key may already exist, so ${BRAND} never retries by itself. The extension popup shows the keys page and a paste box, and the pasted key is stored like any other.</p>
     </section>
 

@@ -9,7 +9,7 @@
     "paragraphs": [
       "Luma AI runs generative media through a focused developer API: one endpoint handles image and video generation alongside editing. The uni-1 model tackles image creation and editing with built-in text rendering, while Ray 3.2 handles text-to-video, image-to-video, and aspect-ratio reframing. Instead of juggling fragmented endpoints for camera movement, reframing, and asset tweaks, one interface covers the whole production loop.",
       "There is no free sandbox to run test jobs: experimenting draws directly from your credit pool. Still, getting started is straightforward. Individual plans begin at $30 a month for Plus with 10,000 credits, and paying yearly cuts the bill by 20%.",
-      "Creating the account, picking a plan, and handling 2FA stay in your hands. Once you are logged in, running `keystand get lumalabs` opens the keys page, creates the key, and writes it straight to your .env or vault. The dashboard shows each `luma-api-` key only once, so Keystand tucks it safely into your environment before an agent can expose it."
+      "Creating the account and picking a plan stay in your hands. Once you are logged in, running `keystand get lumalabs` opens the keys page, creates the key, and writes it straight to your .env or vault. The dashboard shows each `luma-api-` key only once, so Keystand tucks it safely into your environment before an agent can expose it."
     ],
     "sources": [
       "https://lumalabs.ai/pricing",

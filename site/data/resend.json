@@ -9,7 +9,7 @@
     "paragraphs": [
       "Resend takes the friction out of transactional email by treating delivery as clean developer infrastructure. Instead of wrestling with clunky dashboards, sending an email takes a single POST request or a few lines of code with React Email and official SDKs. The free-forever tier gives every account 100 emails a day, 3 custom domains, and 3 inboxes to test delivery for free.",
       "The trade-off is clear: email volume on the free tier is strictly capped at 100 messages each day, and every team shares a baseline limit of 10 requests per second. But for shipping side projects and early prototypes, that ceiling is plenty of room. Resend also supports scoped sending keys restricted to a single domain, which keeps agent permissions tight and safe from misuse.",
-      "Setting up credentials for an agent is where things usually get messy. Keystand never signs up for accounts, pays bills, or handles 2FA; you create the Resend account and stay logged in. Running `keystand get resend` directs your browser to generate the key, grabs the token, and writes `RESEND_API_KEY` straight to your environment file before the secret vanishes from the screen."
+      "Setting up credentials for an agent is where things usually get messy. Keystand never pays bills; you create the Resend account and stay logged in. Running `keystand get resend` directs your browser to generate the key, grabs the token, and writes `RESEND_API_KEY` straight to your environment file before the secret vanishes from the screen."
     ],
     "sources": [
       "https://resend.com/pricing",

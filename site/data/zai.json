@@ -9,7 +9,7 @@
     "paragraphs": [
       "Z.ai powers the GLM model family, built for programming tasks and general reasoning. Its flagship model is GLM-5.4, built on the Loop Transformer architecture, alongside multimodal options like GLM-5.3-Flash. For sustained coding work, the platform offers a GLM Coding Plan from $18/month compatible with 20+ agent tools, alongside usage bundles and pay-as-you-go billing.",
       "There is an important billing detail to watch: key types are split. Since October 16, 2026, Z.ai manages Standard API keys and Coding Plan keys separately, and the key type determines how calls are billed. Using a Standard key in a coding tool deducts from your cash balance instead of your plan quota. Once configured, standard REST endpoints and OpenAI-compatible libraries work out of the box with the base URL `https://api.z.ai/api/paas/v4`.",
-      "Keystand manages the credential handover without touching your account. You sign up, handle any two-factor prompt, and top up your balance yourself. When you run `keystand get zai`, Keystand opens your browser, creates the key on the dashboard, and saves `ZAI_API_KEY` directly to your environment file or vault. Your agent gets working access immediately, without ever seeing the secret in its prompt."
+      "Keystand manages the credential handover without touching your account. You sign up and top up your balance yourself. When you run `keystand get zai`, Keystand opens your browser, creates the key on the dashboard, and saves `ZAI_API_KEY` directly to your environment file or vault. Your agent gets working access immediately, without ever seeing the secret in its prompt."
     ],
     "sources": [
       "https://docs.z.ai/guides/overview/quick-start",

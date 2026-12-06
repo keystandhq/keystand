@@ -9,7 +9,7 @@
     "paragraphs": [
       "Most web scrapers return messy HTML that fills context windows with noise. Firecrawl takes a URL, renders dynamic JavaScript, and returns clean markdown or structured JSON. It combines web search, full crawls, and browser actions under one roof, letting agents read any page directly.",
       "Starting out costs nothing: the free plan gives you 1,000 credits every month with no credit card required. Each basic scrape or crawl uses 1 credit, while search costs 2 credits per 10 results. The ceiling on the free tier is tight at 2 concurrent requests and 10 requests a minute on scrape. If you need more room, the Hobby plan starts at $16 a month billed annually, or $19 billed monthly, with 5,000 credits and 5 concurrent requests.",
-      "You handle the account setup yourself: Keystand never signs up, pays, or deals with 2FA on your behalf. Once you are logged in, running `keystand get firecrawl` opens your dashboard, creates a new team API key, and places `FIRECRAWL_API_KEY` directly into your .env file or vault. Your tools get access without your agent ever handling the raw credentials."
+      "You handle the account setup yourself: Keystand never pays on your behalf. Once you are logged in, running `keystand get firecrawl` opens your dashboard, creates a new team API key, and places `FIRECRAWL_API_KEY` directly into your .env file or vault. Your tools get access without your agent ever handling the raw credentials."
     ],
     "sources": [
       "https://firecrawl.dev/pricing",
