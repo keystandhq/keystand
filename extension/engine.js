@@ -534,6 +534,10 @@ function markPreMint(a) {
   walk(document);
   window.__ksPreMint = els.filter((d) => { try { return d.matches(DLG); } catch (_) { return false; } });
   window.__ksPreEls = new WeakSet(els);
+  // Elements hidden before the mint: some sites pre-render the created-key dialog and just un-hide it,
+  // so no element is "new" after the mint (AssemblyAI). revealKey's un-hide fallback needs this.
+  const hiddenNow = (el) => { try { return el.checkVisibility ? !el.checkVisibility() : getComputedStyle(el).display === "none"; } catch (_) { return false; } };
+  window.__ksPreHidden = new WeakSet(els.filter(hiddenNow));
   window.__ksMintBox = null;
   window.__ksNewRow = null;
   window.__ksRevealCopy = false;
@@ -608,7 +612,46 @@ function revealKey(r) {
       top = fx.filter((el) => !fx.some((o) => o !== el && o.contains(el)));
       if (top.length > 1) return { ok: false, why: `${top.length} new overlays` };
     }
-    if (!top.length) return { ok: false, why: "no new dialog after the mint" };
+    if (!top.length) {
+      // A pre-rendered modal the site merely un-hides (AssemblyAI): no element is new, so the one
+      // container that was hidden before the mint and is visible now is the dialog. Outermost only.
+      const ph = window.__ksPreHidden;
+      if (ph) {
+        const was = all.filter((el) => ph.has(el) && visible(el));
+        top = was.filter((el) => !was.some((o) => o !== el && o.contains(el)));
+        if (top.length > 1) return { ok: false, why: `${top.length} containers un-hid after the mint (pre-rendered dialog is ambiguous)` };
+      }
+    }
+    if (!top.length) {
+      // An in-flow success toast (ARIA live region; not an overlay, hosts no labeled copy control):
+      // the ONE new visible element that announces itself. Outermost only.
+      const pe0 = window.__ksPreEls;
+      const TOAST = '[role=status], [role=alert], [aria-live], [data-slot=alert], [data-testid*=toast i], [class*=toast i]';
+      const ts = pe0 ? all.filter((el) => !pe0.has(el) && visible(el) && (() => { try { return el.matches(TOAST); } catch (_) { return false; } })()) : [];
+      top = ts.filter((el) => !ts.some((o) => o !== el && o.contains(el)));
+      if (top.length > 1) return { ok: false, why: `${top.length} new status/toast regions` };
+    }
+    if (!top.length) {
+      // Still nothing: maybe a new non-overlay container that hosts a copy control (what reveal clicks).
+      const pe = window.__ksPreEls;
+      const hostsCopy = (el) => { try { return deepAll(el).some((c) => { try {
+        return c.matches("button, [role=button], a, [aria-label], [title]") &&
+          /copy/i.test((c.innerText || "") + " " + [...c.attributes].map((at) => at.value).join(" "));
+      } catch (_) { return false; } }); } catch (_) { return false; } };
+      const cp = pe ? all.filter((el) => !pe.has(el) && visible(el) && hostsCopy(el)) : [];
+      top = cp.filter((el) => !cp.some((o) => o !== el && o.contains(el)));
+      if (top.length > 1) return { ok: false, why: `${top.length} new copy-hosting containers` };
+    }
+    if (!top.length) {
+      // Name what actually appeared so one run fixes the recipe or the engine.
+      const pe = window.__ksPreEls;
+      const desc = (el) => `<${el.tagName.toLowerCase()}${[...el.attributes].slice(0, 3).map((at) =>
+        ` ${at.name}=${String(at.value || "").replace(/(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g, "[KEY]")}`).join("")}>`;
+      const fresh = pe ? all.filter((el) => !pe.has(el) && visible(el)) : [];
+      const roots = fresh.filter((el) => !fresh.some((o) => o !== el && o.contains(el)));
+      const inv = roots.slice(0, 8).map(desc).join(" ");
+      return { ok: false, why: `no new dialog after the mint${inv ? `; new visible elements: ${inv}` : "; nothing new is visible (hidden containers may have un-hid without this engine)"}` };
+    }
     const box = top[0];
     scope = [box];
     const ids = new Set();
@@ -637,12 +680,22 @@ function revealKey(r) {
     return out.map(norm).filter(Boolean);
   };
   let els = [];
-  let cands = [];
+  let maskPick = false; // a click-to-copy control picked by its masked-value label (no "copy" in any label)
+  // The inventory scan always runs: a refusal must name what the scope holds even when the recipe
+  // matched by selector (the 2026-12-06 AssemblyAI loop - "2 reveal controls; it has: no controls").
+  const cands = inScope.filter((el) => { try { return el.matches("button, [role=button], a, [aria-label], [title], [data-slot], [data-testid]") && visible(el); } catch (_) { return false; } });
   if (r.selector) {
     try { els = inScope.filter((el) => el.matches(r.selector) && visible(el)); } catch (_) { return { ok: false, why: "bad reveal selector" }; }
+    if (els.length > 1) { // one control labeled with the masked value itself = click-to-copy (AssemblyAI's row);
+      const MASK_LBL = /^[^\s]{1,14}(?:\.{2,}|…|•{2,})[^\s]{1,14}$/; // pick it among transient siblings
+      const masked = els.filter((b) => labels(b).some((l) => MASK_LBL.test(l)));
+      if (masked.length === 1) { els = masked; maskPick = true; }
+    } else if (els.length === 1) {
+      const MASK_LBL = /^[^\s]{1,14}(?:\.{2,}|…|•{2,})[^\s]{1,14}$/;
+      if (labels(els[0]).some((l) => MASK_LBL.test(l))) maskPick = true; // the masked value IS the button
+    }
   } else {
     const alts = (Array.isArray(r.text) ? r.text : [r.text]).map(norm).filter(Boolean);
-    cands = inScope.filter((el) => { try { return el.matches("button, [role=button], a, [aria-label], [title]") && visible(el); } catch (_) { return false; } });
     els = cands.filter((b) => labels(b).some((l) => alts.includes(l)));
     if (!els.length) els = cands.filter((b) => labels(b).some((l) => alts.some((x) => l.includes(x))));
     els = els.filter((b) => !els.some((o) => o !== b && o.contains(b)));
@@ -661,7 +714,7 @@ function revealKey(r) {
     if (typeof el.click === "function") el.click(); // an <svg> eye icon has no click()
     else el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window }));
   }
-  window.__ksRevealCopy = isCopy;
+  window.__ksRevealCopy = isCopy || maskPick; // a masked-value button writes the clipboard too: readKey must read it
   return { ok: true, copy: isCopy };
 }
 

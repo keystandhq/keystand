@@ -987,6 +987,9 @@ async function handleJob(job, opt = {}) {
     case "open": {
       const t = await workTab(ses);
       await chrome.tabs.update(t.id, { url: a.url, active: true });
+      // active:true only activates within its window; a minimized/background window still throttles
+      // the tab (SPA boots stall forever at their loader). Focus the window so the page boots.
+      if (t.windowId != null) await chrome.windows.update(t.windowId, { focused: true }).catch(() => {});
       await sleep(400);
       const loaded = await waitLoaded(t.id);
       const d = await drive(ses);
