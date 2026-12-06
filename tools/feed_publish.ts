@@ -1,0 +1,321 @@
+// Build and sign the recipe feed in one dependency-free step: what bundle_recipes() in the keyrack
+// script and tools/sign_bundle.py do, without leaving the repo's stack. recipes/*.json are linted,
+// filtered to SHIP_LEVELS, stripped of free text and serialized to the exact bytes the Python build
+// writes (json.dumps(sort_keys=True, indent=1, ensure_ascii=False) + "\n"), then signed with Ed25519
+// over those bytes and written to <out>/v1/recipes.json + .sig — the path under FEED_URL. The shipped
+// verifiers (verify_bundle() in keyrack, verifyBundle() in src/core/feed.ts and extension/feed.js)
+// accept the result unchanged; publish is a copy into the keystand-recipes Pages repo.
+// Zero third-party dependencies: Ed25519 is Deno WebCrypto, the same API the verifiers use.
+//
+//   deno run -A tools/feed_publish.ts --keygen [--key-id keystand-main-1]
+//       One-time: write the signing key to ~/.keyrack/ — feed-signing.private.json (0600; the seed is
+//       never printed or logged) and feed-signing.public.json — and print the public key for
+//       TRUSTED_KEYS (keyrack, src/core/feed.ts, extension/feed.js). The seed as "keyId:<base64>" is
+//       the KEYRACK_FEED_SIGNING_KEY value tools/sign_bundle.py takes, so CI and this tool can share a key.
+//
+//   deno run -A tools/feed_publish.ts [--out dist] [--version 202612051030] [--commit sha]
+//       [--include-drafts] [--key-file ~/.keyrack/feed-signing.private.json]
+//       Build, sign, self-verify (src/core/feed.ts verifyBundle: signature + every recipe hash) and
+//       write <out>/v1/recipes.json(.sig). The signing key is --key-file, else KEYRACK_FEED_SIGNING_KEY
+//       ("keyId:<seed>[,...]", one signature each: rotation signs with old and new), else
+//       ~/.keyrack/feed-signing.private.json. --version pins the feed version (default: now, UTC);
+//       Python's bundler defaults both to the HEAD commit — pass --commit (and --version) for a
+//       reproducible release build.
+import * as fs from "../src/core/fs.ts";
+import { basename, dirname, join, resolve } from "../src/core/path.ts";
+import {
+  b64decodeStrict,
+  FEED_MIN_ENGINE,
+  FeedError,
+  recipeMinEngine,
+  SHIP_LEVELS,
+  stripFreeText,
+  verifyBundle,
+} from "../src/core/feed.ts";
+import { isObj, type Obj } from "../src/core/recipe/lint_v1.ts";
+import { lintFiles } from "../src/core/recipe/lint_files.ts";
+import { dumps, recipeHash, sha256Hex } from "../src/core/pyjson.ts";
+
+export const ROOT = new URL("..", import.meta.url).pathname.replace(/\/$/, "");
+export const DEFAULT_KEY_ID = "keystand-main-1";
+const enc = new TextEncoder();
+// RFC 8410 Ed25519 PKCS#8 prefix: the 48-byte DER is these 16 bytes followed by the 32-byte seed.
+const PKCS8_PREFIX = Uint8Array.from(
+  Array.from({ length: 16 }, (_, i) => parseInt("302e020100300506032b657004220420".slice(i * 2, i * 2 + 2), 16)),
+);
+
+export interface FeedKey {
+  keyId: string;
+  seed: Uint8Array;
+  publicB64: string;
+}
+
+export function b64encode(b: Uint8Array): string {
+  let s = "";
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+function b64urlDecode(s: string): Uint8Array {
+  return b64decodeStrict(s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (s.length % 4)) % 4));
+}
+
+/** "sha256:hhhh:hhhh:…" over the raw 32-byte public key: short, comparable by eye. */
+export async function fingerprint(publicB64: string): Promise<string> {
+  const hex = await sha256Hex(b64decodeStrict(publicB64));
+  return "sha256:" + hex.slice(0, 32).match(/.{4}/g)!.join(":");
+}
+
+async function importPriv(seed: Uint8Array, extractable: boolean): Promise<CryptoKey> {
+  const pkcs8 = new Uint8Array(48);
+  pkcs8.set(PKCS8_PREFIX);
+  pkcs8.set(seed, 16);
+  return await crypto.subtle.importKey("pkcs8", pkcs8, { name: "Ed25519" }, extractable, ["sign"]);
+}
+
+/** The raw public key for a seed (WebCrypto only hands it out through the JWK export). */
+async function publicB64FromSeed(seed: Uint8Array): Promise<string> {
+  const j = await crypto.subtle.exportKey("jwk", await importPriv(seed, true)) as JsonWebKey;
+  return b64encode(b64urlDecode(j.x ?? ""));
+}
+
+function defaultKeyFile(): string {
+  const home = Deno.env.get("HOME");
+  if (!home) throw new FeedError("no HOME in the environment; pass --key-file");
+  return `${home}/.keyrack/feed-signing.private.json`;
+}
+
+/** ~/.keyrack/feed-signing.private.json + .public.json: a fresh Ed25519 keypair. The seed is never printed. */
+export async function keygen(o: {
+  keyId: string;
+  privatePath: string;
+  publicPath: string;
+}): Promise<{ keyId: string; publicB64: string; fingerprint: string }> {
+  if (await fs.exists(o.privatePath)) {
+    throw new FeedError(`${o.privatePath} exists; refusing to overwrite (delete it first if you really mean it)`);
+  }
+  const kp = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]) as CryptoKeyPair;
+  const pkcs8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", kp.privateKey));
+  const publicB64 = b64encode(new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey)));
+  const seed = b64encode(pkcs8.slice(pkcs8.length - 32));
+  const created = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+  const fp = await fingerprint(publicB64);
+  await fs.mkdirp(dirname(o.privatePath), 0o700);
+  await fs.writeAtomic0600(
+    o.privatePath,
+    dumps({ format: 1, keyId: o.keyId, alg: "Ed25519", seed, public: publicB64, created }, { indent: 1 }) + "\n",
+  );
+  await fs.writeText(
+    o.publicPath,
+    dumps({ format: 1, keyId: o.keyId, alg: "Ed25519", public: publicB64, fingerprint: fp, created }, { indent: 1 }) +
+      "\n",
+  );
+  return { keyId: o.keyId, publicB64, fingerprint: fp };
+}
+
+/** The private key file (format 1): seed + its public half, both 32 raw bytes, never printed. */
+export async function loadKeyFile(path: string): Promise<FeedKey> {
+  let j: unknown;
+  try {
+    j = JSON.parse(await fs.readText(path));
+  } catch {
+    throw new FeedError(`${path} is not readable JSON`);
+  }
+  if (!isObj(j) || j.alg !== "Ed25519") throw new FeedError(`${path} is not a feed-signing private key file`);
+  if (typeof j.keyId !== "string" || typeof j.seed !== "string" || typeof j.public !== "string") {
+    throw new FeedError(`${path} is missing keyId/seed/public`);
+  }
+  const seed = b64decodeStrict(j.seed), pub = b64decodeStrict(j.public);
+  if (seed.length !== 32 || pub.length !== 32) throw new FeedError(`${path}: seed and public must be 32 raw bytes`);
+  return { keyId: j.keyId, seed, publicB64: b64encode(pub) };
+}
+
+/** --key-file, else KEYRACK_FEED_SIGNING_KEY (one FeedKey per "keyId:<seed>", rotation order kept), else ~/.keyrack. */
+export async function signingKeys(keyFile?: string): Promise<FeedKey[]> {
+  if (keyFile) return [await loadKeyFile(keyFile)];
+  const env = (Deno.env.get("KEYRACK_FEED_SIGNING_KEY") ?? "").trim();
+  if (env) {
+    const out: FeedKey[] = [];
+    for (const part of env.replace("\n", ",").split(",").map((p) => p.trim()).filter(Boolean)) {
+      const i = part.indexOf(":");
+      const keyId = i < 0 ? "" : part.slice(0, i);
+      let seed: Uint8Array;
+      try {
+        seed = b64decodeStrict(part.slice(i + 1));
+      } catch {
+        throw new FeedError("KEYRACK_FEED_SIGNING_KEY must be keyId:<base64 32-byte seed>[,…]");
+      }
+      if (!keyId || seed.length !== 32) {
+        throw new FeedError("KEYRACK_FEED_SIGNING_KEY must be keyId:<base64 32-byte seed>[,…]");
+      }
+      out.push({ keyId, seed, publicB64: await publicB64FromSeed(seed) });
+    }
+    if (out.length) return out;
+  }
+  return [await loadKeyFile(defaultKeyFile())];
+}
+
+export interface BuildOpts {
+  recipesDir?: string;
+  version?: number; // YYYYMMDDHHMM; default: now (UTC). Python: the HEAD commit time.
+  commit?: string; // Python: the HEAD sha; we never run git, so pass it for a reproducible build.
+  includeDrafts?: boolean;
+}
+
+export interface Built {
+  bytes: Uint8Array;
+  bundle: Obj;
+  shipped: string[];
+  skipped: string[];
+}
+
+/** bundle_recipes() in the keyrack script: lint, SHIP_LEVELS, stripFreeText, {hash, minEngine, verified, recipe}. */
+export async function buildBundle(o: BuildOpts = {}): Promise<Built> {
+  const dir = o.recipesDir ?? `${ROOT}/recipes`;
+  const files = (await fs.list(dir, ".json")).sort().map((n) => join(dir, n));
+  const lint = await lintFiles(files);
+  const bad = [...lint.entries()].filter(([, [errs]]) => errs.length);
+  if (bad.length) {
+    throw new FeedError("lint errors: " + bad.map(([f, [errs]]) => `${basename(f)}: ${errs[0]}`).join("; "));
+  }
+  const version = o.version ?? nowVersion();
+  const ts = String(version);
+  if (!/^\d{12}$/.test(ts)) throw new FeedError(`--version must be YYYYMMDDHHMM, got ${version}`);
+  const generatedAt = `${ts.slice(0, 4)}-${ts.slice(4, 6)}-${ts.slice(6, 8)}T${ts.slice(8, 10)}:${
+    ts.slice(10, 12)
+  }:00Z`;
+  const recipes: Record<string, Obj> = {};
+  const shipped: string[] = [], skipped: string[] = [];
+  for (const f of files) {
+    const r = JSON.parse(await fs.readText(f)) as Obj;
+    const level = isObj(r.verified) ? (r.verified.level as string) : "";
+    if (!SHIP_LEVELS.includes(level) && !o.includeDrafts) {
+      skipped.push(`${basename(f)} (${level || "no verified.level"})`);
+      continue;
+    }
+    const clean = stripFreeText(r) as Obj;
+    recipes[clean.site] = {
+      hash: await recipeHash(clean),
+      minEngine: recipeMinEngine(clean),
+      verified: level,
+      recipe: clean,
+    };
+    shipped.push(clean.site);
+  }
+  const bundle: Obj = {
+    format: 1,
+    version,
+    generatedAt,
+    commit: o.commit ?? "unknown",
+    minEngine: FEED_MIN_ENGINE,
+    recipes,
+  };
+  // the exact bytes the Python build writes: json.dumps(bundle, sort_keys=True, indent=1, ensure_ascii=False)+"\n"
+  const bytes = enc.encode(dumps(bundle, { sortKeys: true, indent: 1, ensureAscii: false }) + "\n");
+  return { bytes, bundle, shipped, skipped };
+}
+
+function nowVersion(): number {
+  const d = new Date(), p = (n: number) => String(n).padStart(2, "0");
+  return Number(
+    `${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}${p(d.getUTCHours())}${p(d.getUTCMinutes())}`,
+  );
+}
+
+/** One signature per key over the exact bundle bytes, rotation order kept: {"format":1,"sigs":[…]} as sign_bundle.py writes it. */
+export async function signBundle(
+  data: Uint8Array,
+  keys: FeedKey[],
+): Promise<{ sigText: string; pubs: Record<string, string> }> {
+  const sigs: Obj[] = [];
+  const pubs: Record<string, string> = {};
+  for (const k of keys) {
+    const sk = await importPriv(k.seed, false);
+    const sig = new Uint8Array(await crypto.subtle.sign("Ed25519", sk, data as BufferSource));
+    sigs.push({ keyId: k.keyId, alg: "Ed25519", sig: b64encode(sig) });
+    pubs[k.keyId] = k.publicB64;
+  }
+  return { sigText: dumps({ format: 1, sigs }, { indent: 1 }) + "\n", pubs };
+}
+
+export interface Published {
+  bundlePath: string;
+  version: number;
+  count: number;
+  skipped: string[];
+  keyIds: string[];
+}
+
+/** Build + sign + self-verify (the real verifier: signature and every recipe hash) + write <out>/v1/recipes.json(.sig). */
+export async function publish(o: BuildOpts & { out?: string; keyFile?: string } = {}): Promise<Published> {
+  const built = await buildBundle(o);
+  const keys = await signingKeys(o.keyFile);
+  const { sigText, pubs } = await signBundle(built.bytes, keys);
+  await verifyBundle(built.bytes, sigText, pubs); // fails loudly rather than shipping an unverifiable bundle
+  const bundlePath = join(resolve(o.out ?? `${ROOT}/dist`), "v1", "recipes.json");
+  await fs.writeBytes(bundlePath, built.bytes);
+  await fs.writeText(`${bundlePath}.sig`, sigText);
+  return {
+    bundlePath,
+    version: built.bundle.version as number,
+    count: built.shipped.length,
+    skipped: built.skipped,
+    keyIds: Object.keys(pubs),
+  };
+}
+
+if (import.meta.main) {
+  const args = Deno.args;
+  const flag = (name: string): string | undefined => {
+    const i = args.indexOf(`--${name}`);
+    return i >= 0 ? args[i + 1] : undefined;
+  };
+  const has = (name: string) => args.includes(`--${name}`);
+  const outDir = flag("out") ?? `${ROOT}/dist`;
+  fs.allow(ROOT);
+  fs.allow(resolve(outDir));
+  const home = Deno.env.get("HOME");
+  const kg = home ? `${home}/.keyrack` : "";
+  if (kg) fs.allow(kg);
+  const keyFile = flag("key-file");
+  if (keyFile) fs.allow(dirname(resolve(keyFile)));
+  try {
+    if (has("keygen")) {
+      const keyId = flag("key-id") ?? DEFAULT_KEY_ID;
+      if (!keyFile && !kg) throw new FeedError("no HOME in the environment; pass --key-file");
+      const privatePath = keyFile ?? `${kg}/feed-signing.private.json`;
+      const publicPath = keyFile
+        ? `${keyFile.replace(/\.private\.json$/, "")}.public.json`
+        : `${kg}/feed-signing.public.json`;
+      const k = await keygen({ keyId, privatePath, publicPath });
+      const x = k.publicB64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      console.log("feed signing key written (the seed is never printed):");
+      console.log(`  private  ${privatePath} (0600)`);
+      console.log(`  public   ${publicPath}`);
+      console.log(`key id: ${k.keyId}`);
+      console.log(`public JWK: {"kty":"OKP","crv":"Ed25519","x":"${x}"}`);
+      console.log(`fingerprint: ${k.fingerprint}`);
+      console.log("TRUSTED_KEYS entry (keyrack, src/core/feed.ts, extension/feed.js):");
+      console.log(`  ${JSON.stringify(k.keyId)}: ${JSON.stringify(k.publicB64)}`);
+      console.log(`KEYRACK_FEED_SIGNING_KEY value for tools/sign_bundle.py: ${k.keyId}:<the seed in the private file>`);
+    } else {
+      const v = flag("version");
+      const r = await publish({
+        out: outDir,
+        version: v === undefined ? undefined : Number(v),
+        commit: flag("commit"),
+        includeDrafts: has("include-drafts"),
+        keyFile,
+      });
+      console.log(`signed feed: ${r.bundlePath} (+ .sig)`);
+      console.log(
+        `  version ${r.version}, ${r.count} recipes (skipped ${r.skipped.length}: ${r.skipped.join(", ") || "none"})`,
+      );
+      console.log(`  key(s): ${r.keyIds.join(", ")}`);
+      console.log("  self-verified with src/core/feed.ts verifyBundle");
+    }
+  } catch (e) {
+    console.error(`feed_publish: ${(e as Error).message}`);
+    Deno.exit(1);
+  }
+}

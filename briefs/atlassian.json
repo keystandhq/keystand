@@ -8,7 +8,8 @@
       "official": [
         "atlassian.com",
         "id.atlassian.com",
-        "api.atlassian.com"
+        "api.atlassian.com",
+        "atlassian.net"
       ],
       "docs": [
         "support.atlassian.com",
@@ -50,13 +51,14 @@
   "keyFormat": {
     "value": {
       "prefix": "ATATT3",
-      "length": 191,
+      "length": 192,
       "regex": "ATATT3[A-Za-z0-9_\\-=]{186}"
     },
     "source": "https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/",
     "fetchedAt": "2026-12-06",
-    "confidence": "docs",
-    "note": "Gitleaks: ATATT3[A-Za-z0-9_-=]{186} (total 191). Legacy contextual rule ([a-z0-9]{20}[a-f0-9]{4} near an atlassian/jira/confluence assignment) is a different, older token shape - not keyrack-recognizable without context."
+    "confidence": "verified",
+    "run": { "date": "2026-12-06" },
+    "note": "Live-measured 2026-12-06: 192 chars (ATATT3 + 186). Gitleaks rule ATATT3[A-Za-z0-9_-=]{186} encodes the same tail; 'total 191' in older notes was arithmetic slip. Shown-once: rows carry name/dates only, never a suffix."
   },
   "perms": {
     "value": {
@@ -76,16 +78,17 @@
   "expiry": {
     "value": {
       "options": [
-        "classic: no expiry documented (verify live)",
+        "classic: 7-day default (live-verified 2026-12-06; org policy can vary)",
         "scoped: 1-365 days, required at creation"
       ],
-      "default": "scoped tokens require an expiration",
-      "neverExpires": true
+      "default": "classic defaults to 7 days; scoped requires an expiration",
+      "neverExpires": false
     },
     "source": "https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/",
     "fetchedAt": "2026-12-06",
-    "confidence": "docs",
-    "note": "neverExpires refers to the classic flavor; scoped tokens always carry an expiration."
+    "confidence": "verified",
+    "run": { "date": "2026-12-06" },
+    "note": "Live 2026-12-06: Dec 6 mint showed Expires Dec 13. Atlassian also auto-revokes tokens inactive 90 days (since Dec 1 2026), enforced from Mar 1 2027."
   },
   "envVars": {
     "value": {
@@ -99,25 +102,27 @@
   },
   "check": {
     "value": {
-      "url": "https://api.atlassian.com/me",
+      "url": "https://{$ATLASSIAN_SITE}.atlassian.net/rest/api/3/myself",
       "method": "GET",
       "header": "Authorization",
-      "value": "Basic {b64(ATLASSIAN_EMAIL)}:{key}"
+      "value": "Basic {b64($ATLASSIAN_EMAIL:{key})}"
     },
-    "source": "https://developer.atlassian.com/cloud/jira/platform/rest/v3/intro/#authentication",
+    "source": "https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-myself/#api-rest-api-3-myself-get",
     "fetchedAt": "2026-12-06",
-    "confidence": "docs",
-    "note": "Basic pairing means the check needs the account email, not just the token. The {b64(ENV)} template is DESIRED, not implemented - no engine precedent among the 35 recipes (all Bearer or raw single-value headers); the check runner needs a basicUser/b64 extension before this verifies live."
+    "confidence": "verified",
+    "run": { "date": "2026-12-06" },
+    "note": "api.atlassian.com/me is OAuth-Bearer-only (Basic 401s — live-verified; two-strikes hazard if wired). Correct classic check is site-scoped myself, wired into the recipe 2026-12-06 (url $VAR + {b64()} expansion live in both runners; domain guard runs on the expanded host). Set ATLASSIAN_SITE (e.g. profile-b) + ATLASSIAN_EMAIL. Propagation: brand-new tokens 401 for up to ~a minute — check only after a wait, or you burn a strike toward a false invalid. An unset env var means no request, verdict unknown."
   },
   "revoke": {
     "value": {
       "where": "https://id.atlassian.com/manage-profile/security/api-tokens",
-      "how": "api-tokens page lists each token with a Revoke control; revoked tokens stop working immediately"
+      "how": "Row button carries aria-label 'Revoke token <name>' (substring 'Revoke token' cannot collide with the global 'Revoke all API tokens'); confirm modal 'Are you sure you want to permanently revoke your API token <name>? Revoking an API token is not reversible.' with Cancel | Revoke — plain click, no typed confirmation, no isTrusted gating; the row vanishes immediately."
     },
     "source": "https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/",
     "fetchedAt": "2026-12-06",
-    "confidence": "docs",
-    "note": "Exact row/confirm mechanics to be learned live."
+    "confidence": "verified",
+    "run": { "date": "2026-12-06" },
+    "note": "Learned live 2026-12-06 (hand-driven; synthetic clicks worked throughout). Matching gap: rows show name/created/expires/last-accessed only — no masked key, no suffix — so revoke.rowText's {label}+{lastN} grammar can't express this site; watched-mint siteRecord capture in the get flow is the fix (pending)."
   },
-  "notes": "id.atlassian.com gates token management behind an identity check: when signed in via password or third-party, Atlassian emails a one-time passcode before create/manage (precedent for reading the emailed code: clerk's gmailCode step)."
+  "notes": "Live 2026-12-06: id.atlassian.com step-up gates token management with an emailed 8-digit passcode (input#otp-code-input + Verify) — fetch it with `keyrack-next gmail-code` (extension-side Gmail reader) and fill the ALREADY-OPEN gate tab without revisiting step-up/start (every fresh visit mints a new challenge). Note: the step-up clearance persists — a second recipe-driven mint minutes later passed with NO gate. Classic tokens default to 7-day expiry; brand-new tokens may 401 for up to a minute (wait before checking). Recipe check wired to https://{$ATLASSIAN_SITE}.atlassian.net/rest/api/3/myself with Basic b64(email:token), 200-verified live."
 }

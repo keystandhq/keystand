@@ -1,6 +1,8 @@
 """The helper's HTTP API, run on a random port in a thread (no browser)."""
 import json
+import os
 import unittest
+from unittest import mock
 
 from _kg import FIXTURES, Server, fresh_home, kg
 
@@ -431,6 +433,83 @@ class CheckKeyTest(unittest.TestCase):
         self.assertTrue(kg.check_key(r, "ex_testkey"))
         self.assertEqual(self.calls[0].get_method(), "GET")
         self.assertEqual(self.calls[0].get_header("Authorization"), "Bearer ex_testkey")
+
+    # {b64(...)}: base64 of the inside ({key}, $ENV_VAR, literal text) -- HTTP Basic for atlassian-style
+    # checks. Fake values below ("user@example.com", "testtoken") are test fixtures, not secrets.
+    B64_RECIPE = {
+        "domains": ["api.atlassian.com"],
+        "check": {"url": "https://api.atlassian.com/me", "method": "GET", "header": "Authorization",
+                  "value": "Basic {b64($ATLASSIAN_EMAIL:{key})}"},
+    }
+
+    def test_b64_template_builds_basic_header(self):
+        value, why = kg.expand_check_value("Basic {b64($ATLASSIAN_EMAIL:{key})}", "testtoken",
+                                           env={"ATLASSIAN_EMAIL": "user@example.com"})
+        self.assertIsNone(why)
+        self.assertEqual(value, "Basic dXNlckBleGFtcGxlLmNvbTp0ZXN0dG9rZW4=")
+
+    def test_b64_template_through_check_key(self):
+        with mock.patch.dict(os.environ, {"ATLASSIAN_EMAIL": "user@example.com"}):
+            self.assertTrue(kg.check_key(self.B64_RECIPE, "testtoken"))
+        self.assertEqual(self.calls[0].get_header("Authorization"), "Basic dXNlckBleGFtcGxlLmNvbTp0ZXN0dG9rZW4=")
+
+    def test_b64_template_missing_env_never_sends(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertIsNone(kg.check_key(self.B64_RECIPE, "testtoken"))
+        self.assertEqual(self.calls, [])
+
+    def test_b64_missing_env_why_names_only_the_var(self):
+        value, why = kg.expand_check_value("Basic {b64($ATLASSIAN_EMAIL:{key})}", "testtoken", env={})
+        self.assertIsNone(value)
+        self.assertIn("ATLASSIAN_EMAIL", why)
+        self.assertNotIn("testtoken", why)
+
+    def test_b64_template_malformed_never_sends_the_key(self):
+        r = dict(self.B64_RECIPE, check=dict(self.B64_RECIPE["check"], value="Basic {b64($ATLASSIAN_EMAIL:{key}"))
+        with mock.patch.dict(os.environ, {"ATLASSIAN_EMAIL": "user@example.com"}):
+            self.assertIsNone(kg.check_key(r, "testtoken"))
+        self.assertEqual(self.calls, [])
+
+    # check.url expands the same $VAR / ${VAR} env refs (site-scoped checks: the site name comes from the
+    # environment); the on-domain guard runs on the EXPANDED url. Fake values below are fixtures, not secrets.
+    SITE_RECIPE = {
+        "domains": ["atlassian.net"],
+        "check": {"url": "https://$ATLASSIAN_SITE.atlassian.net/rest/api/3/myself", "method": "GET",
+                  "header": "Authorization", "value": "Basic {b64($ATLASSIAN_EMAIL:{key})}"},
+    }
+
+    def test_url_env_expansion(self):
+        url, why = kg.expand_env("https://$ATLASSIAN_SITE.atlassian.net/x", {"ATLASSIAN_SITE": "acme"}, "check.url")
+        self.assertIsNone(why)
+        self.assertEqual(url, "https://acme.atlassian.net/x")
+
+    def test_url_template_through_check_key(self):
+        env = {"ATLASSIAN_SITE": "acme", "ATLASSIAN_EMAIL": "user@example.com"}
+        with mock.patch.dict(os.environ, env):
+            self.assertTrue(kg.check_key(self.SITE_RECIPE, "testtoken"))
+        self.assertEqual(self.calls[0].full_url, "https://acme.atlassian.net/rest/api/3/myself")
+        self.assertEqual(self.calls[0].get_header("Authorization"), "Basic dXNlckBleGFtcGxlLmNvbTp0ZXN0dG9rZW4=")
+
+    def test_url_template_missing_env_never_sends(self):
+        with mock.patch.dict(os.environ, {"ATLASSIAN_EMAIL": "user@example.com"}):  # the site var is unset
+            self.assertIsNone(kg.check_key(self.SITE_RECIPE, "testtoken"))
+        self.assertEqual(self.calls, [])
+
+    def test_url_expanded_off_domain_never_sends(self):
+        r = dict(self.SITE_RECIPE, domains=["api.atlassian.com"])
+        with mock.patch.dict(os.environ, {"ATLASSIAN_SITE": "acme", "ATLASSIAN_EMAIL": "user@example.com"}):
+            self.assertIsNone(kg.check_key(r, "testtoken"))
+        self.assertEqual(self.calls, [], "the on-domain guard decides on the expanded host")
+
+    def test_url_literal_lower_dollar_word_stays_literal(self):
+        url, why = kg.expand_env("https://x.test/p?$select=a", {}, "check.url")
+        self.assertIsNone(why)
+        self.assertEqual(url, "https://x.test/p?$select=a", "bare lower-case $word is never an env ref")
+
+    def test_url_braced_any_case_is_a_ref(self):
+        url, why = kg.expand_env("https://${site}.atlassian.net/", {}, "check.url")
+        self.assertIsNone(url)
+        self.assertEqual(why, "check.url needs the env var(s) $site (unset or empty)")
 
 
 if __name__ == "__main__":

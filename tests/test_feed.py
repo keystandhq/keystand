@@ -148,7 +148,7 @@ class SignVerifyTest(unittest.TestCase):
     def test_placeholder_trust_set_disables_feed(self):
         with self.assertRaises(kg.FeedError):
             kg.verify_bundle(self.data, self.sig, {"UNSET": ""})
-        self.assertFalse(kg.feed_enabled())  # the shipped TRUSTED_KEYS is a placeholder
+        self.assertTrue(kg.feed_enabled())  # shipped TRUSTED_KEYS pins keystand-main-1
 
     def test_hash_mismatch_rejected_even_if_signed(self):
         b = json.loads(self.data)

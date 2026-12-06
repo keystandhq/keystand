@@ -46,7 +46,7 @@ test("verifyBundle: good, flipped byte, wrong keyId, untrusted key, placeholder"
   await assert.rejects(feed.verifyBundle(data, kp.sign(data, "other"), kp.keys));
   await assert.rejects(feed.verifyBundle(data, keypair().sign(data), kp.keys));
   await assert.rejects(feed.verifyBundle(data, kp.sign(data), { UNSET: "" }), /disabled/);
-  assert.strictEqual(feed.feedEnabled(), false); // the shipped TRUSTED_KEYS is a placeholder
+  assert.strictEqual(feed.feedEnabled(), true); // shipped TRUSTED_KEYS pins keystand-main-1
 });
 
 test("refreshFeed: updated, current, rollback refused, bad signature keeps last good", async () => {
