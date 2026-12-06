@@ -25,7 +25,7 @@ const E = (id: string, o: Obj = {}): Obj => ({
   account: "me@example.com",
   status: "active",
   label: `key-${id.slice(-2)}`,
-  hint: "mk_xxxx…xxxx",
+  hint: "mk_abcd…77qq",
   createdAt: "2026-12-01T00:00:00+00:00",
   source: "import",
   owner: "yours",

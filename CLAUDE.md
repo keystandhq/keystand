@@ -98,9 +98,11 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
   configured stores and print the env var name, a hint and where it went. There is no agent-facing reveal command.
 - Never echo, log or commit a key; never put one on a command line or in a child's env. The one exception is the
   opt-in argv stores (`latchkey`, `netlify`), refused unless global `allow_argv_secrets: true`.
-- **Never write any part of a real key** (not even a prefix+suffix hint like `hf_ab…wxyz`) into recipes, notes,
-  docs, test fixtures or commits. The ledger's `hint` is the only place a masked hint lives. Recordings use
-  `@@FAKEKEY(prefix,len)@@` placeholders.
+- **Never write any part of a real key** into recipes, notes, `regexFrom`, briefs, docs, fixtures or commits: not
+  the key, not its first/last characters, not the masked display a dashboard shows. Refer to a key by its ledger id
+  or label; the ledger's local `hint` is the only place a masked hint lives. Examples use obvious placeholders
+  (`hf_abcd…wxyz`); recordings use `@@FAKEKEY(prefix,len)@@`. Enforced by `tools/pii_check.py` (CI, and the
+  pre-commit hook: `git config core.hooksPath tools/git-hooks` once per clone).
 - Secrets travel as `Secret` (redacted repr; refuses copy/serialisation); `.reveal()` only into stdin, a request body
   or a 0600 temp file (`~/.keystand/run/`, deleted in `finally`).
 - `kgstores/runner.py` (and its Deno port) is the only subprocess path for stores: `shell=False`, absolute binary,

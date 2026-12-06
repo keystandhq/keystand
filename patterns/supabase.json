@@ -170,7 +170,7 @@
       },
       "shownOnce": true,
       "listApi": null,
-      "regexFrom": "Live mint 2026-12-05 (lifecycle): keyrack-supabase-test sbp_xxxxxxxx…xxxx read from screen. Length is not documented (brief records regex null); 40-60 payload is the observed window.",
+      "regexFrom": "Live mint 2026-12-05 (lifecycle): keyrack-supabase-test read from screen. Length is not documented (brief records regex null); 40-60 payload is the observed window.",
       "confidence": "live",
       "sources": [
         "https://supabase.com/docs/reference/api/introduction"

@@ -198,9 +198,9 @@ keystand-py list --perm r2:read                      # filter; `keystand-py list
 
 ```
 $ keystand-py list
-3f9c2a1b7d40  cloudflare active   cfut_xxxx…xxxx  …  -> keychain,env  [r2:read,r2:write account=main,bucket=media]
-8e01d4c2aa17  cloudflare active   cfut_xxxx…xxxx  …  -> keychain,op   [admin]
-c55b0e9f1234  openai     active   sk-xxxx-xxxx…xxxx …  -> keychain,env  [perms ?]
+3f9c2a1b7d40  cloudflare active   cfut_abcd…0001  …  -> keychain,env  [r2:read,r2:write account=main,bucket=media]
+8e01d4c2aa17  cloudflare active   cfut_abcd…0002  …  -> keychain,op   [admin]
+c55b0e9f1234  openai     active   sk-proj-abcd…0003 …  -> keychain,env  [perms ?]
 ```
 
 - **These are what you (or the recipe, or an import) recorded. Keystand does not check them with the site.**

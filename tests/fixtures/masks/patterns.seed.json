@@ -1412,7 +1412,7 @@
       },
       "shownOnce": true,
       "listApi": null,
-      "regexFrom": "Live mint 2026-12-05 (lifecycle): new dashboard keys carry mstrl_ (mstrl_xxxxxxxx…xxxx read from screen); payload body remains the documented 32 alphanumerics. The bare [A-Za-z0-9]{32} type stays for legacy keys.",
+      "regexFrom": "Live mint 2026-12-05 (lifecycle): new dashboard keys carry mstrl_ (read from screen); payload body remains the documented 32 alphanumerics. The bare [A-Za-z0-9]{32} type stays for legacy keys.",
       "confidence": "live",
       "sources": [
         "https://docs.mistral.ai/api/"
@@ -2605,7 +2605,7 @@
       },
       "shownOnce": true,
       "listApi": null,
-      "regexFrom": "Live mint 2026-12-05 (lifecycle): keyrack-supabase-test sbp_xxxxxxxx…xxxx read from screen. Length is not documented (brief records regex null); 40-60 payload is the observed window.",
+      "regexFrom": "Live mint 2026-12-05 (lifecycle): keyrack-supabase-test read from screen. Length is not documented (brief records regex null); 40-60 payload is the observed window.",
       "confidence": "live",
       "sources": [
         "https://supabase.com/docs/reference/api/introduction"

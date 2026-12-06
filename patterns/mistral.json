@@ -87,7 +87,7 @@
       },
       "shownOnce": true,
       "listApi": null,
-      "regexFrom": "Live mint 2026-12-05 (lifecycle): new dashboard keys carry mstrl_ (mstrl_xxxxxxxx…xxxx read from screen); payload body remains the documented 32 alphanumerics. The bare [A-Za-z0-9]{32} type stays for legacy keys.",
+      "regexFrom": "Live mint 2026-12-05 (lifecycle): new dashboard keys carry mstrl_ (read from screen); payload body remains the documented 32 alphanumerics. The bare [A-Za-z0-9]{32} type stays for legacy keys.",
       "confidence": "live",
       "sources": [
         "https://docs.mistral.ai/api/"
