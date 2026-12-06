@@ -231,7 +231,7 @@ first on PATH)
   check the effect independently: the site's API (200/401), `rows`, the ledger file and the Keychain
   (`security find-generic-password -s keystand`).
 
-**Teaching a site:** [docs/recipes.md](docs/recipes.md#teaching-a-new-site-drive-mode). **Stop before the final
+**Teaching a site:** `keystand learn` ([docs/recipes.md](docs/recipes.md#teaching-a-new-site)). **Stop before the final
 create click unless the human approved a key on that account.** Site-specific lessons go in the recipe's `note`.
 
 **Dev machines:** also runs on devbox (Intel, macOS 12; `user@devbox` over Tailscale) via `dev serve` at
