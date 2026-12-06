@@ -237,6 +237,13 @@ class ManualFinishTest(unittest.TestCase):
         return s.call("POST", "/manual", {"site": "example", "token": token, "key": key},
                       headers={"Origin": origin} if origin else None)
 
+    def test_get_job_carries_the_sign_in_policy(self):
+        # docs/agent-sign-in.md#settings: the extension default-denies a job without one
+        with Server() as s:
+            _code, _out, job = self.failed_get(s)
+            self.assertEqual(job["args"]["policy"], {"sign_in": True, "sign_up": False, "accept_terms": False,
+                                                     "email_codes": True, "sso_providers": ["google", "github", "microsoft"]})
+
     def test_finish_by_hand_end_to_end(self):
         with Server() as s:
             code, out, job = self.failed_get(s)

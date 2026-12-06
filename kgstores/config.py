@@ -5,7 +5,9 @@ or env forwarding. A per-project .keystand.json may only choose among stores the
 enables and may only make things stricter. No KEYSTAND_* (or old KEYRACK_*/KEYGAL_*) env var is read here.
 
 Precedence for the delivery set: --to > project (site, then default) > global per-site >
-global default > built-in ["env", <recovery store>] (today's behaviour).
+global default > built-in ["env"]. The Keychain (secret-tool on Linux, or the configured recovery store) is
+added to every set unless "keychain": false (global config, or the project's .keystand.json for itself); when
+it is off it is still the safety net that holds a new key temporarily if every chosen delivery fails.
 """
 import hashlib
 import json
@@ -19,9 +21,9 @@ from . import perms as _perms
 from .base import InvalidIdent, valid, validate
 
 GLOBAL_KEYS = {"version", "install_salt", "recovery", "default", "sites", "stores", "reuse_from",
-               "allow_argv_secrets", "where", "machine_label"}
+               "allow_argv_secrets", "where", "machine_label", "keychain", "policy"}   # policy: kgstores/policy.py
 GLOBAL_STORE_KEYS = {"bin", "forward_env"}        # plus the store's own options
-PROJECT_KEYS = {"version", "stores", "sites", "store_options", "strict", "env_file"}
+PROJECT_KEYS = {"version", "stores", "sites", "store_options", "strict", "env_file", "keychain", "policy"}   # policy: tighten only
 
 
 class ConfigError(ValueError):
@@ -139,6 +141,8 @@ class Config:
                 if k == "paths" and any(os.path.abspath(os.path.expanduser(x)) in ("/", os.path.expanduser("~"))
                                         for x in v):
                     raise ConfigError("where.paths can't be / or your whole home folder")
+        if "keychain" in d and not isinstance(d["keychain"], bool):
+            raise ConfigError("keychain must be true or false (false: no Keychain copy unless a delivery fails)")
         m = d.get("machine_label")
         if m is not None:   # docs/multi-machine.md: names this machine in vault facts and history (global only)
             from .facts import MACHINE_RE, keylike
@@ -177,6 +181,11 @@ class Config:
     def builtin_default(self) -> list:
         r = self.recovery()
         return ["env"] + ([r] if r else [])
+
+    def keychain(self) -> bool:
+        """The Keychain (secret-tool on Linux, or the configured recovery store) gets a copy of every key unless the
+        global config says \"keychain\": false (a project's .keystand.json may say otherwise for itself)."""
+        return self.data.get("keychain") is not False
 
     def store_opts(self, name) -> dict:
         o = dict((self.data.get("stores") or {}).get(name) or {})
@@ -283,6 +292,8 @@ def check_project(d) -> dict:
                 raise ConfigError(f".keystand.json: sites.{site}: give label or id, not both")
     if "env_file" in d and not valid("file", d["env_file"]):
         raise ConfigError(".keystand.json: env_file must be a .env* file name")
+    if "keychain" in d and not isinstance(d["keychain"], bool):
+        raise ConfigError(".keystand.json: keychain must be true or false")
     return d
 
 
@@ -310,9 +321,10 @@ def parse_to(spec: str) -> list:
 
 
 class Plan:
-    def __init__(self, targets, recovery, source, strict=False):
-        self.targets = targets          # [(name, opts)] in delivery order; recovery first
-        self.recovery = recovery        # name or None
+    def __init__(self, targets, recovery, source, strict=False, keychain=True):
+        self.targets = targets          # [(name, opts)] in delivery order; the Keychain (recovery store) first
+        self.recovery = recovery        # name or None: the Keychain/secret-tool, also the safety net after a mint
+        self.keychain = keychain        # the Keychain is one of the targets (on unless "keychain": false)
         self.source = source            # cli | project | global-site | global | builtin
         self.strict = strict
 
@@ -344,7 +356,7 @@ def plan(cfg: Config, site: str, *, to=None, project=None) -> Plan:
                 picked, source = [(n, {}) for n in lst], src
                 break
         if picked is None:
-            picked, source = [(n, {}) for n in cfg.builtin_default()], "builtin"
+            picked, source = [("env", {})], "builtin"
     enabled, listed = cfg.enabled(), cfg.listed()
     popts = project.get("store_options") or {}
     if not isinstance(popts, dict):
@@ -384,12 +396,15 @@ def plan(cfg: Config, site: str, *, to=None, project=None) -> Plan:
         seen.add(name)
         out.append((name, opts))
     rec = cfg.recovery()
-    if rec and rec not in seen:
+    pk = project.get("keychain")
+    on = pk if isinstance(pk, bool) else cfg.keychain()   # the project's choice, else the global one (default on)
+    if rec and on and rec not in seen:
         out.insert(0, (rec, cfg.store_opts(rec)))
-    elif rec:
+        seen.add(rec)
+    elif rec in seen:   # listed by hand: it stays, first
         out.sort(key=lambda t: t[0] != rec)
     if project.get("env_file") and "env" in seen:
         f = project["env_file"]
         if not valid("file", f):
             raise ConfigError(".keystand.json: env_file must be a .env* file name")
-    return Plan(out, rec, source, strict)
+    return Plan(out, rec, source, strict, keychain=bool(rec) and rec in seen)

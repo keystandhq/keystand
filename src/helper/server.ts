@@ -40,6 +40,8 @@ import type { LearnState, RefInfo } from "../learn/learn.ts";
 import * as p3 from "./phase3.ts";
 import * as p4 from "./phase4.ts";
 import { manualRoute } from "./manual.ts";
+import * as facts from "../core/facts.ts";
+import * as multi from "./multi.ts";
 
 /** Header names, newest first: X-Keystand<suffix>, else the Keyrack-era X-Keyrack<suffix>, else the KeyGal-era
  * X-KeyGal<suffix> (an extension or CLI from before the rename). The first one present wins. */
@@ -658,6 +660,15 @@ export class Helper {
           const all = await lg0.load();
           (lg0 as any).close?.();
           const [e, prob, hits] = labels.resolve(all, b.id);
+          if (!e && !hits.length && pyMatch(SITE_RE, b.id)) { // a site this ledger has no key for, but a vault does
+            this.checkCwd = typeof b.cwd === "string" && b.cwd.startsWith("/") ? b.cwd : null;
+            try {
+              const vrows = await this.checkVaultRows(b.id);
+              if (vrows.length) return json(200, { schema: "keystand.check/1", checks: vrows });
+            } finally {
+              this.checkCwd = null;
+            }
+          }
           if (!e) {
             return json(200, {
               schema: "keystand.check/1",
@@ -671,7 +682,9 @@ export class Helper {
         }
         this.checkCwd = typeof b.cwd === "string" && b.cwd.startsWith("/") ? b.cwd : null;
         try {
-          return json(200, { schema: "keystand.check/1", checks: await this.check(only) });
+          const checks = await this.check(only);
+          if (!only) checks.push(...await this.checkVaultRows());
+          return json(200, { schema: "keystand.check/1", checks });
         } finally {
           this.checkCwd = null;
         }
@@ -927,19 +940,7 @@ export class Helper {
       else {
         const [key, err] = await this.readForCheck(e);
         if (key === null) why = err;
-        else if (checkHostBaked(recipe.check.url)) {
-          ok = await checkKey(recipe, key, this.o.fetchFn);
-        } else {
-          const rt = await this.route(null, site);
-          const [pre, preWhy] = preExpandForExtension(recipe, key); // {b64(...)} templates need env: the extension has none
-          const r = !pre
-            ? { error: preWhy! }
-            : rt.target || this.connected().length
-            ? await this.dispatch("check", { recipe: pre, key }, { profile: rt.target, site, seconds: 30 })
-            : { error: "no paired extension to run this check" };
-          ok = r.error ? null : r.data?.valid ?? null;
-          if (r.error) why = String(r.error);
-        }
+        else [ok, why] = await this.verdictFor(recipe, key, site);
         if (ok === null && !why) why = "the check endpoint didn't give a clear answer";
       }
       verdicts.set(e.id, [ok, why]);
@@ -949,11 +950,13 @@ export class Helper {
     const now = Date.now();
     const at = new Date(now).toISOString().replace(/\.\d{3}Z$/, "+00:00");
     const final = new Map<string, Verdict>();
+    const changed: Array<[string, string | null, string]> = []; // [id, state before, state after]
     if (verdicts.size) {
       await lg.edit((es) => {
         for (const x of es) {
           const v = verdicts.get(x.id);
           if (!v) continue;
+          const before = facts.stateOf(x);
           let ok = v[0];
           if (ok === false) {
             const first = Date.parse(String(x.checkFailedAt ?? ""));
@@ -971,6 +974,8 @@ export class Helper {
           x.checkedAt = at;
           if (ok === false) x.status = "invalid";
           else if (ok === true && x.status === "invalid") x.status = "active";
+          const after = facts.stateOf(x);
+          if (after !== before && after) changed.push([x.id, before, after]);
         }
       });
     }
@@ -988,7 +993,56 @@ export class Helper {
       });
     }
     (lg as any).close?.();
+    if (changed.length) await this.refreshStates(changed);
     return out;
+  }
+
+  /** One check verdict for a value: the helper's own fetch for a baked host, else the extension. */
+  async verdictFor(recipe: Obj, key: string, site: string): Promise<[Verdict, string | null]> {
+    if (checkHostBaked(recipe.check.url)) return [await checkKey(recipe, key, this.o.fetchFn), null];
+    const rt = await this.route(null, site);
+    const [pre, preWhy] = preExpandForExtension(recipe, key); // {b64(...)} templates need env: the extension has none
+    const r = !pre
+      ? { error: preWhy! }
+      : rt.target || this.connected().length
+      ? await this.dispatch("check", { recipe: pre, key }, { profile: rt.target, site, seconds: 30 })
+      : { error: "no paired extension to run this check" };
+    return r.error ? [null, String(r.error)] : [r.data?.valid ?? null, null];
+  }
+
+  /** docs/multi-machine.md: a state change goes to every vault item that carries the key's facts. */
+  async refreshStates(changed: Array<[string, string | null, string]>): Promise<void> {
+    let fl: Awaited<ReturnType<typeof p4.flowFor>> | null = null;
+    try {
+      fl = await p4.flowFor(this.o.home, { fetchFn: this.o.fetchFn, cwd: this.checkCwd });
+      for (const [id, before, after] of changed) {
+        await fl.refreshFacts(id, {
+          event: after === "expiring" ? "expiring" : "state changed",
+          detail: facts.detail(before || "unknown", "->", after),
+        });
+      }
+    } catch {
+      /* best effort: a failed write is pending for sync; a broken config changes nothing here */
+    } finally {
+      if (fl) p4.closeFlow(fl);
+    }
+  }
+
+  /** `check` for keys known only from vault facts (docs/multi-machine.md); [] when no such vault is configured. */
+  async checkVaultRows(site: string | null = null): Promise<Obj[]> {
+    let fl: Awaited<ReturnType<typeof p4.flowFor>> | null = null;
+    try {
+      fl = await p4.flowFor(this.o.home, { fetchFn: this.o.fetchFn, cwd: this.checkCwd });
+      if (!multi.vaultSources(fl).length) return [];
+      const recipeFor = async (s: string) =>
+        pyMatch(SITE_RE, s) ? (await resolveRecipe(s, { ...this.o.places, warn: () => {} }))[0] : null;
+      const check = async (recipe: Obj, key: string, s: string) => (await this.verdictFor(recipe, key, s))[0];
+      return (await multi.checkVault(fl, check, recipeFor, site))[0];
+    } catch {
+      return [];
+    } finally {
+      if (fl) p4.closeFlow(fl);
+    }
   }
 }
 

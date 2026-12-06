@@ -121,6 +121,29 @@ async function corpus(): Promise<[string | null, unknown][]> {
     add({ ...b, docs: ["https://docs.example.com/0f8fad5b-d9cb-469f-a165-70867728950e"] });
     add({ ...b, verified: { level: "docs-only", extra: 1 } });
     add({ ...b, learnedBy: "robot" });
+    for (
+      const si of [
+        { sso: ["google", "github"] },
+        { emailCode: { from: "example.com", since: 10 } },
+        { sso: ["google"], emailCode: { from: "noreply" }, note: "x" },
+        {},
+        [],
+        "google",
+        { sso: [] },
+        { sso: ["google", "google"] },
+        { sso: ["apple"] },
+        { sso: ["google", "github", "microsoft", "google"] },
+        { sso: "google" },
+        { emailCode: {} },
+        { emailCode: { from: "" } },
+        { emailCode: { from: "x".repeat(121) } },
+        { emailCode: { from: "a", since: 0 } },
+        { emailCode: { from: "a", since: 61 } },
+        { emailCode: { from: "a", since: true } },
+        { emailCode: { from: "a", want: "link" } },
+        { sso: ["google"], password: "x" },
+      ]
+    ) add({ ...b, signIn: si });
     const steps: Obj[] = Array.isArray(b.steps) ? b.steps : [];
     steps.forEach((st, i) => {
       const withStep = (s: unknown) => ({ ...b, steps: steps.map((x, j) => (j === i ? s : x)) });
@@ -378,6 +401,16 @@ Deno.test("config: delivery plans and errors match kgstores/config.py (incl. sin
     { config: { ...salt }, site: "groq", project: { sites: { groq: { perms: ["BAD"] } } } },
     { config: { ...salt }, site: "groq", project: { env_file: "secrets.txt" } },
     { config: { ...salt }, site: "Bad Site" },
+    // the Keychain: on by default, off globally or per project (either way), listed by hand stays, bad values refused
+    { config: { ...salt, keychain: false }, site: "groq" },
+    { config: { ...salt, keychain: false, default: ["env", "op"] }, site: "groq" },
+    { config: { ...salt, keychain: false }, site: "groq", to: "env,keychain" },
+    { config: { ...salt, keychain: false }, site: "groq", to: "gh-secret:repo=me/app" },
+    { config: { ...salt }, site: "groq", project: { keychain: false } },
+    { config: { ...salt, keychain: false }, site: "groq", project: { keychain: true } },
+    { config: { ...salt }, site: "groq", to: "op", project: { keychain: false } },
+    { config: { ...salt, keychain: "no" }, site: "groq" },
+    { config: { ...salt }, site: "groq", project: { keychain: 0 } },
   ];
   const py = await oracle<Obj[]>("config", cases);
   cases.forEach((c, i) => {
@@ -388,7 +421,7 @@ Deno.test("config: delivery plans and errors match kgstores/config.py (incl. sin
         to: c.to,
         project: c.project !== undefined ? checkProject(structuredClone(c.project)) : null,
       });
-      r = { targets: pl.targets, recovery: pl.recovery, source: pl.source, strict: pl.strict };
+      r = { targets: pl.targets, recovery: pl.recovery, source: pl.source, strict: pl.strict, keychain: pl.keychain };
     } catch (e) {
       if (
         !(e instanceof ConfigError) && (e as Error).name !== "InvalidIdent" &&

@@ -91,7 +91,7 @@ export async function manualRoute(h: Helper, b: Obj): Promise<Res> {
     if (!manualSlot(h, token, true)) return [410, { error: "Already used." }];
     fl = await flowFor(h.o.home, { forwarded: slot.fwd, fetchFn: h.o.fetchFn });
     const proj = await Project.at(fl.cfg, { start: slot.cwd, envFile: slot.env || null });
-    const [pl] = fl.backupRule(await fl.plan(site, slot.to as any, proj));
+    const pl = await fl.plan(site, slot.to as any, proj);
     res = await fl.recordNew(site, secret, pl, proj, slot.varName, {
       rowId: slot.rowId,
       label: slot.label,

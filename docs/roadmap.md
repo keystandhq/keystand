@@ -15,3 +15,5 @@
 9. Several machines: the key's facts travel with it in the vault, every rotate or revoke updates every vault, and
    `list`/`check` work on machines without a browser ([multi-machine.md](multi-machine.md)). Moving secrets between
    machines stays the vault's job.
+10. Agent sign-in without passwords: provider SSO, email codes, Chrome-filled forms; new consent, terms, passkeys and
+    2FA apps stay human ([agent-sign-in.md](agent-sign-in.md)). After the Deno switch.

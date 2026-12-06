@@ -1,6 +1,6 @@
 """Several machines (docs/multi-machine.md) in the Python build: facts written on mint/adopt/rename/state change/
 rotate/revoke, failed facts writes -> pending -> sync, the minting marker, adopt from facts (same site AND account),
-the row gate (facts never authorise a revoke), `list`/`check` from vault facts, `adopt --from`, `ledger export/import`
+the row gate (facts never authorise a revoke), `list`/`check` from vault facts, `adopt --from`, `facts export/import`
 and `match --pick`. Fake op CLI only; no real vault, no real key."""
 import datetime
 import io
@@ -375,11 +375,11 @@ class VaultOnlyKeysTest(Base):
         self.assertEqual((code, json.loads(out)["status"]), (1, "error"))
 
 
-class LedgerExportImportTest(Base):
+class FactsExportImportTest(Base):
     def test_export_holds_facts_and_history_only(self):
         self.get()
         f = self.home / "export.json"
-        code, out, _ = run(kg.cmd_ledger, A(ledger_cmd="export", file=str(f), json=True))
+        code, out, _ = run(kg.cmd_facts, A(facts_cmd="export", file=str(f), json=True))
         self.assertEqual(code, 0)
         self.assertEqual(os.stat(f).st_mode & 0o777, 0o600)
         text = f.read_text()
@@ -388,17 +388,17 @@ class LedgerExportImportTest(Base):
                     "siteRecord", "pointers"):
             self.assertNotIn(bad, text)
         d = json.loads(text)
-        self.assertEqual(d["schema"], "keystand.ledger-export/1")
+        self.assertEqual(d["schema"], "keystand.facts-export/1")
         self.assertEqual(d["keys"][0]["keystand_id"], e["id"])
         self.assertTrue(d["keys"][0]["keystand_history"][0].startswith("20"))
 
     def test_import_rows_are_elsewhere_and_never_used(self):
         self.get()
         f = self.home / "export.json"
-        run(kg.cmd_ledger, A(ledger_cmd="export", file=str(f), json=True))
+        run(kg.cmd_facts, A(facts_cmd="export", file=str(f), json=True))
         self.home = fresh_home()
         write_cfg(self.home, {"machine_label": "desk"})
-        code, out, _ = run(kg.cmd_ledger, A(ledger_cmd="import", file=str(f), json=True))
+        code, out, _ = run(kg.cmd_facts, A(facts_cmd="import", file=str(f), json=True))
         r = json.loads(out)
         self.assertEqual((code, len(r["imported"])), (0, 1))
         e = json.loads((self.home / "ledger.json").read_text())[0]
@@ -406,7 +406,7 @@ class LedgerExportImportTest(Base):
         self.assertNotIn("sha256", e)
         self.assertNotIn("siteRecord", e)
         self.assertEqual([h["event"] for h in e["history"]], ["minted", "imported"])
-        code, out, _ = run(kg.cmd_ledger, A(ledger_cmd="import", file=str(f), json=True))
+        code, out, _ = run(kg.cmd_facts, A(facts_cmd="import", file=str(f), json=True))
         self.assertEqual(json.loads(out)["imported"], [])   # merged, not duplicated
         self.assertEqual(len(json.loads((self.home / "ledger.json").read_text())), 1)
         self.assertTrue(KF.needs_row_confirm(e))
@@ -414,7 +414,7 @@ class LedgerExportImportTest(Base):
     def test_import_rejects_other_files(self):
         f = self.home / "x.json"
         f.write_text(json.dumps([{"id": "abc"}]))
-        code, _, err = run(kg.cmd_ledger, A(ledger_cmd="import", file=str(f), json=True))
+        code, _, err = run(kg.cmd_facts, A(facts_cmd="import", file=str(f), json=True))
         self.assertEqual(code, 1)
 
 

@@ -223,3 +223,25 @@ Deno.test("v2: the same rules on aria/text/CSS alternatives, keystand textRe, op
   }
   assertEquals(hardened(v2With({ type: "click", selectors: [["aria/Create API key"], ["#new-key"]] })), []);
 });
+
+Deno.test("signIn: optional and strict, in v1 and v2 (docs/agent-sign-in.md)", async () => {
+  const withSi = async (si: unknown) => ({ ...(await full()), signIn: si });
+  for (const si of [{ sso: ["google", "github"] }, { emailCode: { from: "example.com", since: 10 } }]) {
+    assertEquals(lintV1(await withSi(si))[0], [], JSON.stringify(si));
+    assertEquals(lintV2(v1ToV2(await withSi(si)))[0].filter((e) => e.startsWith("signIn")), []);
+  }
+  for (
+    const [si, want] of [
+      [[], "signIn: must be an object"],
+      [{}, "signIn: needs sso or emailCode"],
+      [{ sso: ["google"], password: "x" }, "signIn: unknown field 'password'"],
+      [{ sso: ["google", "google"] }, "signIn.sso"],
+      [{ sso: ["apple"] }, "signIn.sso"],
+      [{ emailCode: { from: "a", since: 61 } }, "signIn.emailCode"],
+      [{ emailCode: { from: "a", want: "link" } }, "signIn.emailCode"],
+    ] as [unknown, string][]
+  ) {
+    assert(lintV1(await withSi(si))[0].some((e) => e.startsWith(want)), `${want}: ${JSON.stringify(si)}`);
+    assert(lintV2(v1ToV2(await withSi(si)))[0].some((e) => e.startsWith(want)), `v2 ${want}`);
+  }
+});

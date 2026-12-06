@@ -122,8 +122,13 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
 - Built-in store adapters only: **no webhook/http/exec/script store and no plugin loading, ever.** Only the global
   `~/.keystand/config.json` may define stores, endpoints, binaries or env forwarding; `.keystand.json` may only choose
   among enabled stores. **No `KEYSTAND_*` env var selects or redirects a store.**
-- The recovery store (Keychain / secret-tool) always gets a minted key first. No plaintext-file fallback: without
-  one, Keystand refuses to mint.
+- The Keychain (secret-tool on Linux; the "recovery store") is one of every project's stores by default; the user
+  can turn it off (`"keychain": false` in the global config, or for one project in `.keystand.json`). It is always
+  the safety net: if a mint's delivery to every chosen store that can read a key back fails, the key goes to the
+  Keychain temporarily (pointer `temp`), the row keeps its `pending` deliveries, and `sync` deletes that copy (our
+  marker and matching id only) once the key is where the user wanted it. A key shown only once is never lost. No
+  plaintext-file fallback: with no Keychain and no chosen store that can read a key back, Keystand refuses to mint.
+  `import` respects the setting too (Keychain off: the chosen readable stores, no safety net; none: exit 2).
 - Before a mint every target store must be ready, else exit 2. A `pending` ledger row is written before the mint.
   **The mint is never retried automatically**; failed deliveries go to `pending` for `keystand sync`. If a key exists
   but its stores are locked, refuse to mint a duplicate (`--new` overrides).
@@ -187,9 +192,18 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
   unauthorised. `invalid` needs two unauthorised answers 10+ minutes apart.
 
 ### Human in the loop
-- **Ask the human before:** creating a real key (it uses the account's key cap); approving an OAuth connection;
-  accepting terms; revoking anything that isn't a Keystand-made test key.
-- Paid-plan gates are the human's job. The extension detects login and re-auth pages and
+- **Ask the human before:** creating a real key (it uses the account's key cap); revoking anything that isn't a
+  Keystand-made test key.
+- **Agents may sign in and sign up** (decided 2026-12-06) when it's needed for a key the human asked for: provider
+  SSO, email codes, Chrome-filled passwords, and accepting a site's terms or a basic-identity consent (name, email)
+  during sign-up. Each accepted terms page or consent is recorded in the key's history. Never typed or read: a
+  password. Always the human's: CAPTCHAs (never solved or bypassed), phone/SMS codes, passkeys, authenticator-app
+  codes, payment details and paid plans, consent screens asking for more than basic identity, an account chooser
+  without exactly one match for this profile. Design: [docs/agent-sign-in.md](docs/agent-sign-in.md) (built in the
+  extension, `extension/signin.js`, 2026-12-07; live test pending).
+- Sign-in/sign-up are gated by `policy` settings; only a human at a TTY can loosen them; projects and env can only
+  tighten. A job without a policy (an older helper) gets none: the extension just waits.
+- The extension detects login and re-auth pages, tries the sign-in routes the policy allows, and otherwise
   waits (badge, window focused).
 - **Finish by hand:** a run that fails at or after the mint step may have made a key, so it is never retried. The
   job carries a single-use token (helper memory, 30 minutes); `get` returns `needs_human`; the popup shows a

@@ -1,0 +1,359 @@
+// Keystand agent sign-in and sign-up (docs/agent-sign-in.md). background.js calls these when a run lands on a
+// detected login page, before it waits for the human. Only routes that need no password: provider SSO (the
+// profile's own account in the chooser, consent only for basic identity), an emailed code, a password Chrome
+// already filled. Everything else is the human's: CAPTCHAs, phone/SMS, passkeys, authenticator codes, payment,
+// broad consent, unknown forms, any page off the recipe's domains other than the provider's sign-in pages.
+//
+// Nothing here reads a password value, returns page text, or logs a code. Events carry fixed route and reason
+// kinds only (SIGNIN_ROUTES, SIGNIN_REASONS). `signInPage` is an in-page function (run in the ISOLATED world so
+// the page's own scripts can't patch what it calls) and must stay self-contained: it is serialised into the page.
+
+const SIGNIN_PROVIDERS = ["google", "github", "microsoft"];
+const SIGNIN_ROUTES = ["sso", "chooser", "consent", "email-code", "autofill", "terms", "none"];
+const SIGNIN_REASONS = [
+  "policy", // the job's policy (settings) doesn't allow this route
+  "captcha", "phone", "passkey", "authenticator", "payment", // the stop lines
+  "off-domain", "provider-unknown", "provider-password", "no-profile",
+  "chooser-none", "chooser-several", "consent-not-basic", "consent-unknown", "no-accept-button",
+  "sso-ambiguous", "sso-no-effect",
+  "email-code-unconfigured", "no-code", "code-rejected", "code-field-unknown",
+  "password-empty", "password-signup", "needs-gesture", "no-submit", "signup-form", "terms-not-signup",
+  "no-route", "page-error", "too-many-steps",
+];
+
+// The policy a job carries (`keystand settings`; docs/agent-sign-in.md#settings). No policy (an older helper) is
+// a default deny: no sign-in and no sign-up, the human signs in as before.
+const SIGNIN_DENY = Object.freeze({ sign_in: false, sign_up: false, accept_terms: false, email_codes: false, sso_providers: [] });
+function signInPolicy(p) {
+  if (!p || typeof p !== "object" || Array.isArray(p)) return { ...SIGNIN_DENY, sso_providers: [] };
+  const on = (k) => p[k] === true;
+  const sso = Array.isArray(p.sso_providers) ? p.sso_providers.filter((x) => SIGNIN_PROVIDERS.includes(x)) : [];
+  return { sign_in: on("sign_in"), sign_up: on("sign_up"), accept_terms: on("accept_terms"), email_codes: on("email_codes"),
+    sso_providers: [...new Set(sso)] };
+}
+
+// The SSO providers to try, in order: the recipe's signIn.sso (else all known), narrowed by the policy.
+function signInProviders(recipe, policy) {
+  const want = recipe && recipe.signIn && Array.isArray(recipe.signIn.sso) ? recipe.signIn.sso : SIGNIN_PROVIDERS;
+  return want.filter((p) => SIGNIN_PROVIDERS.includes(p) && policy.sso_providers.includes(p));
+}
+
+// Is this URL one of a provider's own sign-in / chooser / consent pages? -> "google" | "github" | "microsoft" | null.
+// These are the only pages off the recipe's domains where anything is clicked, and only the chooser and the
+// basic-identity consent at that.
+function signInProvider(url) {
+  let u;
+  try { u = new URL(url); } catch (_) { return null; }
+  if (u.protocol !== "https:" || u.username || u.password || u.port) return null;
+  const h = u.hostname.toLowerCase(), p = u.pathname;
+  if (h === "accounts.google.com") return "google";
+  if (h === "github.com" && (p === "/login" || p === "/login/oauth/authorize" || p.startsWith("/login/oauth/authorize/"))) return "github";
+  if (h === "login.microsoftonline.com" || h === "login.live.com") return "microsoft";
+  return null;
+}
+
+// Where the tab is for sign-in: "site" (on the recipe's domains), "provider", or null (refuse: off-domain).
+function signInWhere(url, domains) {
+  try {
+    const u = new URL(url);
+    const h = u.hostname.toLowerCase();
+    if (u.protocol === "https:" && !u.username && !u.password && !u.port && (domains || []).some((d) => h === d || h.endsWith("." + d))) return "site";
+  } catch (_) { return null; }
+  return signInProvider(url) ? "provider" : null;
+}
+
+// One run event, fixed kinds only. kind "signin": {route, outcome: ok|stopped, reason}; "terms": {site, url};
+// "consent": {site, provider}. Anything not in the lists is dropped (never page text).
+function signInEvent(kind, o = {}) {
+  const at = new Date().toISOString();
+  if (kind === "signin") {
+    const route = SIGNIN_ROUTES.includes(o.route) ? o.route : "none";
+    const outcome = o.outcome === "ok" ? "ok" : "stopped";
+    const reason = outcome === "stopped" ? (SIGNIN_REASONS.includes(o.reason) ? o.reason : "no-route") : null;
+    return { event: "signin", route, outcome, ...(reason ? { reason } : {}), at,
+      line: `signin: ${route} ${outcome}${reason ? ` (${reason})` : ""}` };
+  }
+  const site = typeof o.site === "string" && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(o.site) ? o.site : "unknown";
+  if (kind === "terms") {
+    const url = signInTermsUrl(o.url, o.domains);
+    return { event: "terms accepted", site, ...(url ? { url } : {}), at, line: `terms accepted: ${site}${url ? ` ${url}` : ""}` };
+  }
+  if (kind === "consent") {
+    const provider = SIGNIN_PROVIDERS.includes(o.provider) ? o.provider : "unknown";
+    return { event: "consent accepted (basic identity)", site, provider, at, line: `consent accepted (basic identity): ${site} ${provider}` };
+  }
+  return null;
+}
+
+// A terms URL is kept only when it is on the recipe's domains, as origin + path (no query, no fragment).
+function signInTermsUrl(url, domains) {
+  if (typeof url !== "string" || signInWhere(url, domains) !== "site") return null;
+  const u = new URL(url);
+  const out = u.origin + u.pathname;
+  return /^https:\/\/[A-Za-z0-9.-]+(\/[A-Za-z0-9._~\/-]*)?$/.test(out) && out.length <= 140 ? out : null;
+}
+
+// ---------------- in-page (self-contained) ----------------
+// arg: {where: "site"|"provider", provider, profile (the Chrome profile's email), providers (SSO to try, in order),
+//       listed (the providers the recipe's signIn.sso names: SSO with any other needs policy sign_up),
+//       domains, policy {sign_in, sign_up, accept_terms, email_codes}, emailCode (the recipe configures a sender),
+//       code (an emailed code to type), signup (a sign-up this run started), tried {sso, autofill, email, code}}.
+// Returns {route, outcome: "clicked"|"filled"|"need-code"|"stopped", reason?, termsUrl?, provider?}.
+function signInPage(arg) {
+  const a = arg || {};
+  const pol = a.policy || {};
+  const tried = a.tried || {};
+  const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+  const norm = (s) => String(s || "").replace(/\s+/g, " ").trim();
+  const lower = (s) => norm(s).toLowerCase();
+  const label = (b) => norm(b.getAttribute("aria-label") || b.innerText || b.value || b.getAttribute("title") || "");
+  const all = (sel, root) => { try { return [...(root || document).querySelectorAll(sel)]; } catch (_) { return []; } };
+  const vis = (sel, root) => all(sel, root).filter(visible);
+  const stop = (route, reason) => ({ route, outcome: "stopped", reason });
+  const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g;
+  const PROVIDER_HOST = /^https:\/\/(accounts\.google\.com|login\.microsoftonline\.com|login\.live\.com|github\.com\/login)(\/|\?|$)/i;
+  const chrome_ = (el) => !!el.closest("footer, nav, header, [role=contentinfo], [role=navigation], [role=banner]");
+  const cookieBanner = (el) => !!el.closest('[id*=cookie i], [class*=cookie i], [aria-label*=cookie i], [id*=consent i], [class*=consent i], [id*=gdpr i], [class*=gdpr i]');
+  const disabled = (el) => el.hasAttribute("disabled") || el.getAttribute("aria-disabled") === "true";
+  const ctrlSel = "button, a[href], [role=button], [role=link], input[type=submit], input[type=button]";
+  const click = (el) => {
+    if (el.tagName === "A" && el.hasAttribute("target")) el.removeAttribute("target"); // links open in the same tab
+    try { el.scrollIntoView({ block: "center" }); } catch (_) {}
+    el.click();
+  };
+  const setValue = (el, v) => {
+    const d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value");
+    if (d && d.set) d.set.call(el, v); else el.value = v;
+    for (const t of ["input", "change"]) el.dispatchEvent(new Event(t, { bubbles: true }));
+  };
+  const autofilled = (el) => {
+    for (const s of [":autofill", ":-webkit-autofill"]) { try { if (el.matches(s)) return true; } catch (_) {} }
+    return false;
+  };
+  const url = String(location.href);
+  const path = (() => { try { return new URL(url).pathname.toLowerCase(); } catch (_) { return ""; } })();
+  const heads = vis("h1, h2, h3, [role=heading], legend").map((h) => lower(h.innerText));
+  const bodyText = lower(document.body ? document.body.innerText : "");
+
+  if (a.where !== "site" && a.where !== "provider") return stop("none", "off-domain");
+
+  // ---- stop lines (both kinds of page) ----
+  // A challenge actually shown: a visible challenge iframe or interactive widget. reCAPTCHA v3 / invisible reCAPTCHA
+  // (the corner badge, its script, a data-size="invisible" widget) alone is not a stop. Never interacted with.
+  const quiet = (el) => !!el.closest('.grecaptcha-badge, [data-size="invisible"]') || /[?&]size=invisible\b/i.test(el.getAttribute("src") || "");
+  const captcha = vis('iframe[src*=recaptcha i], iframe[src*=hcaptcha i], iframe[src*="challenges.cloudflare.com"], iframe[src*=arkoselabs i], iframe[src*=funcaptcha i], iframe[title*=captcha i], iframe[title*=challenge i], .g-recaptcha, .h-captcha, .cf-turnstile, [id*=arkose i], [id*=funcaptcha i]')
+    .filter((el) => !quiet(el));
+  if (captcha.length || /\b(i'?m not a robot|verify (that )?you are (a )?human|are you a robot)\b/.test(bodyText)) return stop("none", "captcha");
+  const payInputs = all('input[autocomplete^=cc-], iframe[src*="js.stripe.com"], iframe[src*=braintree i], iframe[src*="paypal.com"]');
+  if (payInputs.length || /(^|\/)(billing|checkout|payment|payments|upgrade|plans?|pricing|subscribe)(\/|$)/.test(path)
+    || heads.some((h) => /\b(billing|payment|checkout|upgrade|choose (a|your) plan|select (a|your) plan|subscribe|credit card|add a card)\b/.test(h))) {
+    return stop("none", "payment");
+  }
+  if (heads.some((h) => /\b(passkeys?|security key|webauthn|face id|touch id|windows hello|use your (fingerprint|face|screen lock))\b/.test(h))) return stop("none", "passkey");
+  const tel = vis('input[type=tel], input[autocomplete^=tel], input[name*=phone i], input[id*=phone i]');
+  if (tel.length || heads.some((h) => /\b(phone|sms|text message|mobile number)\b/.test(h))) return stop("none", "phone");
+  const codeFields = vis('input[autocomplete=one-time-code], input[name*=code i], input[id*=code i], input[placeholder*=code i], input[name*=otp i], input[id*=otp i], input[aria-label*=code i]')
+    .filter((el) => !["hidden", "checkbox", "radio", "submit", "button", "password"].includes(el.type));
+  const splitBoxes = vis('input[maxlength="1"]').filter((el) => !["checkbox", "radio", "hidden"].includes(el.type));
+  if ((codeFields.length || splitBoxes.length >= 4) && /\b(authenticator|two-factor|2fa|2-step|two-step|totp|verification app|recovery code|backup code)\b/.test(bodyText)) {
+    return stop("none", "authenticator");
+  }
+  const pw = vis('input[type="password"]');
+  // Google's one-line consent: "To continue, Google will share your name, email address, language preference, and
+  // profile picture with X." (on the chooser itself for a first sign-up)
+  const shareM = bodyText.match(/will share your ([a-z ,]{3,120}?) with /);
+  const shareItems = shareM ? shareM[1].split(/,|\band\b/).map((s) => norm(s)).filter(Boolean) : [];
+
+  // Is a consent screen basic identity only? null if so, else the reason kind. Everything inside the page's main
+  // content (not footers or menus) is scanned, emails removed first so an address can't trip the word list: any
+  // broad word anywhere -> not basic. Then every listed permission must be a known basic-identity line; none
+  // listed, or one we don't know -> unknown, which is never basic.
+  const consentProblem = (withLists) => {
+    const parts = [];
+    const walk = (el) => { for (const c of el.children) { if (chrome_(c) || !visible(c)) continue; if (!c.children.length) parts.push(c.innerText); else walk(c); } };
+    if (document.body) walk(document.body);
+    const mainText = lower(parts.join("\n")).replace(EMAIL, " ");
+    const BROAD = /\b(edit|create|delete|modify|manage|write|send|upload|download|full access|all (of )?your|on (your|their|its) behalf|behalf|act as|offline|maintain access|contacts?|calendars?|drive|gmail|mail|mailbox|photos?|youtube|files?|documents?|repos?|repositor(y|ies)|organi[sz]ations?|orgs?|teams?|workflows?|gists?|admin|billing|payments?|ssh|gpg|keys|tokens?|hooks?|notifications|projects?|packages?|codespaces?|deployments?|actions)\b/;
+    if (BROAD.test(mainText)) return "consent-not-basic";
+    const BASIC = [
+      /^(your )?(full )?name( and profile (picture|photo))?$/,
+      /^(your )?(primary )?(google account )?email address(es)?( \(read-only\))?$/,
+      /^(your )?profile (picture|photo)$/,
+      /^(your )?language preference$/,
+      /^see your personal info, including any personal info you('|’)ve made publicly available$/,
+      /^see your primary google account email address$/,
+      /^associate you with your personal info on google$/,
+      /^(view|read) your (basic )?profile( info(rmation)?)?$/,
+      /^view your email address(es)?$/,
+      /^sign you in( and read your profile)?$/,
+      /^verify your identity$/,
+      /^(read-only access to )?(your )?public (profile|data)( information)?( \(read-only\))?$/,
+      /^limited access to your public data$/,
+      /^openid$/, /^profile$/, /^email$/,
+    ];
+    const items = withLists ? vis("li, [role=listitem]").filter((li) => !chrome_(li)
+      && !(li.querySelector("a") && lower(li.querySelector("a").innerText) === lower(li.innerText)))
+      .map((li) => lower(li.innerText).replace(/[.;:]+$/, ""))
+      .filter(Boolean) : [];
+    items.push(...shareItems);
+    if (!items.length) return "consent-unknown";
+    if (!items.every((t) => t.length <= 120 && BASIC.some((re) => re.test(t)))) return "consent-unknown";
+    return null;
+  };
+
+  // ---- the provider's own pages: the chooser click and the basic-identity consent, nothing else ----
+  if (a.where === "provider") {
+    if (pw.length) return stop("chooser", "provider-password");
+    const actions = vis(ctrlSel).filter((b) => !disabled(b) && !chrome_(b));
+    const accept = actions.filter((b) => /^(continue|allow|accept|confirm|authorize( [\w .@-]{1,60})?)$/i.test(label(b)));
+    const consentLike = /\b(wants (to )?access|wants additional access|will allow|would like to|is requesting|permissions requested|authorize |will share your|will be able to)\b/.test(bodyText)
+      || heads.some((h) => /^authorize\b|\bwants (to )?access\b|^permissions requested\b|^sign in to\b/.test(h));
+    const chooserLike = heads.some((h) => /^(choose|pick|select) an account\b/.test(h));
+    if (consentLike && !chooserLike) {
+      if (!(pol.sign_up && pol.accept_terms)) return stop("consent", "policy");
+      const why = consentProblem(true);
+      if (why) return stop("consent", why);
+      if (accept.length !== 1) return stop("consent", "no-accept-button");
+      click(accept[0]);
+      return { route: "consent", outcome: "clicked", provider: a.provider };
+    }
+    // The account chooser: only the entry whose email is exactly the Chrome profile's.
+    const profile = lower(a.profile);
+    if (!profile) return stop("chooser", "no-profile");
+    const emailsOf = (el) => {
+      const attr = [el.getAttribute("data-identifier"), el.getAttribute("data-email")].filter(Boolean).map(lower);
+      if (attr.length) return attr;
+      return (norm(el.innerText).match(EMAIL) || []).map(lower);
+    };
+    const cands = vis("[data-identifier], [data-email], li, [role=link], [role=button], [role=option], button, a[href], div[tabindex]")
+      .filter((el) => !chrome_(el) && emailsOf(el).length === 1);
+    if (!cands.length) return stop(chooserLike ? "chooser" : "none", chooserLike ? "chooser-none" : "provider-unknown");
+    const mine = cands.filter((el) => emailsOf(el)[0] === profile);
+    // Nested elements of one entry (li > div[role=link] > div[data-email]) are the same account.
+    const roots = mine.filter((el) => !mine.some((o) => o !== el && o.contains(el)));
+    if (!roots.length) return stop("chooser", "chooser-none");
+    if (roots.length > 1) return stop("chooser", "chooser-several");
+    const group = mine.filter((el) => roots[0].contains(el));
+    const target = group.find((el) => el.hasAttribute("data-identifier")) || group.find((el) => /^(link|button|option)$/.test(el.getAttribute("role") || ""))
+      || group.find((el) => el.tagName === "BUTTON" || el.tagName === "A") || roots[0];
+    if (!pol.sign_in || !(a.providers || []).includes(a.provider)) return stop("chooser", "policy");
+    // A first sign-up shows Google's share sentence on the chooser itself: picking the account is the consent.
+    if (shareItems.length) {
+      if (!(pol.sign_up && pol.accept_terms)) return stop("consent", "policy");
+      const why = consentProblem(false);
+      if (why) return stop("consent", why);
+    }
+    click(target);
+    return { route: "chooser", outcome: "clicked", provider: a.provider, consent: shareItems.length > 0 };
+  }
+
+  // ---- the site's own pages ----
+  const signupPage = heads.some((h) => /\b(sign ?up|create (an |your )?account|register|get started|join)\b/.test(h)) || /(^|\/)(sign-?up|register|join)(\/|$)/.test(path);
+  const pwAttrs = (el) => [el.name, el.id, el.getAttribute("autocomplete"), el.placeholder, el.getAttribute("aria-label")].join(" ").toLowerCase();
+  const pwSignup = pw.length > 1 || pw.some((el) => /new-password|confirm|repeat/.test(pwAttrs(el))) || signupPage;
+  // (d, tried first) a password Chrome already filled: the account uses a password, so this beats SSO. Click its
+  // form's sign-in button; the value is never read.
+  if (pw.length && !pwSignup && autofilled(pw[0])) {
+    if (tried.autofill) return stop("autofill", "needs-gesture"); // Chrome withheld the value from a synthetic click
+    if (!pol.sign_in) return stop("autofill", "policy");
+    const form = pw[0].closest("form") || document.body;
+    const sub = vis("button, input[type=submit], [role=button]", form).filter((b) => !disabled(b) && /^(sign ?in|log ?in|login|continue|next|submit)\b/i.test(label(b)) && !/\bwith\b/i.test(label(b)));
+    if (sub.length !== 1) return stop("autofill", "no-submit");
+    click(sub[0]);
+    return { route: "autofill", outcome: "clicked" };
+  }
+  // (a) provider SSO
+  if (!tried.sso && (a.providers || []).length) {
+    for (const p of a.providers) {
+      const name = p === "microsoft" ? "(microsoft|azure|outlook)" : p;
+      const re = new RegExp(`^((continue|sign ?in|log ?in|login|sign ?up|signup|register|connect|authenticate|join) (with|using|via) )?${name}( account)?$`, "i");
+      const hits = vis(ctrlSel).filter((b) => !disabled(b) && !chrome_(b) && re.test(label(b)) && (() => {
+        if (b.tagName !== "A") return true;
+        const href = b.getAttribute("href") || "";
+        if (href.startsWith("/") && !href.startsWith("//")) return true;
+        if (PROVIDER_HOST.test(href)) return true;
+        try { const h = new URL(href, url).hostname.toLowerCase(); return (a.domains || []).some((d) => h === d || h.endsWith("." + d)); } catch (_) { return false; }
+      })());
+      if (!hits.length) continue;
+      if (hits.length > 1) return stop("sso", "sso-ambiguous");
+      if (!pol.sign_in) return stop("sso", "policy");
+      // A provider the recipe doesn't list may belong to an account made with a password: clicking it can create a
+      // second account, so generic SSO counts as a sign-up.
+      if ((signupPage || !(a.listed || []).includes(p)) && !pol.sign_up) return stop("sso", "policy");
+      click(hits[0]);
+      return { route: "sso", outcome: "clicked", provider: p };
+    }
+  }
+  // (c) an emailed code
+  if (codeFields.length || splitBoxes.length >= 4) {
+    if (!pol.email_codes) return stop("email-code", "policy");
+    if (!a.emailCode) return stop("email-code", "email-code-unconfigured");
+    if (codeFields.length !== 1 || splitBoxes.length >= 4) return stop("email-code", "code-field-unknown");
+    if (tried.code) return stop("email-code", "code-rejected");
+    if (!a.code) return { route: "email-code", outcome: "need-code" };
+    const form = codeFields[0].closest("form") || document.body;
+    setValue(codeFields[0], String(a.code));
+    const sub = vis("button, input[type=submit], [role=button]", form).filter((b) => !disabled(b) && /^(verify|continue|submit|sign ?in|log ?in|next|confirm|done)\b/i.test(label(b)) && !/\bwith\b/i.test(label(b)));
+    if (sub.length === 1) click(sub[0]);
+    return { route: "email-code", outcome: "filled" };
+  }
+  // The profile's email, to get a code sent (only when the recipe names the sender, and never with a password field)
+  if (!pw.length && a.emailCode && !tried.email) {
+    const em = vis('input[type=email], input[name=email], input[autocomplete~=email], input[autocomplete~=username]').filter((el) => !el.closest("[role=search]"));
+    if (em.length === 1) {
+      if (!pol.email_codes) return stop("email-code", "policy");
+      if (signupPage && !pol.sign_up) return stop("email-code", "policy");
+      if (!a.profile) return stop("email-code", "no-profile");
+      const form = em[0].closest("form") || document.body;
+      const sub = vis("button, input[type=submit], [role=button]", form).filter((b) => !disabled(b)
+        && /^(continue|next|sign ?in|log ?in|sign ?up|send( me)?( a)?( (sign-?in|login|verification))? code|email me a code|continue with email)$/i.test(label(b)));
+      if (sub.length !== 1) return stop("email-code", "no-submit");
+      setValue(em[0], String(a.profile));
+      click(sub[0]);
+      return { route: "email-code", outcome: "clicked" };
+    }
+  }
+  // A password field nobody filled, or a sign-up form asking for a new password: the human's.
+  if (pw.length) return stop("autofill", pwSignup ? "password-signup" : "password-empty");
+  // (e) sign-up: the site's terms checkbox, only in a sign-up this run started (SSO or the emailed code)
+  const boxes = vis("input[type=checkbox]").filter((el) => !cookieBanner(el) && !chrome_(el));
+  const labelOf = (el) => {
+    const id = el.getAttribute("id");
+    const byFor = id ? all(`label[for="${id.replace(/"/g, "")}"]`)[0] : null;
+    const lab = byFor || el.closest("label");
+    return lower((lab && lab.innerText) || el.getAttribute("aria-label") || (el.parentElement && el.parentElement.innerText) || "");
+  };
+  const TERMS = /\b(terms( of (service|use))?|privacy (policy|notice|statement)|user agreement|eula|acceptable use policy)\b/;
+  const MARKETING = /\b(newsletters?|marketing|promotions?|promotional|offers?|news|updates|tips|communications?|partners?|third[- ]part(y|ies)|surveys?|sms|text messages?|subscribe|share|emails? (me|about))\b/;
+  const termsBoxes = boxes.filter((el) => TERMS.test(labelOf(el)) && !MARKETING.test(labelOf(el)));
+  if (termsBoxes.length) {
+    if (!a.signup) return stop("terms", "terms-not-signup");
+    if (!(pol.sign_up && pol.accept_terms)) return stop("terms", "policy");
+    const form = termsBoxes[0].closest("form") || document.body;
+    // A sign-up form that wants a password is a password account: never ours to create, and never read the field.
+    if (form.querySelector("input[type=password]")) return stop("terms", "signup-form");
+    const needed = vis("input, select, textarea", form).filter((el) => !["hidden", "checkbox", "radio", "submit", "button", "password"].includes(el.type)
+      && (el.hasAttribute("required") || el.getAttribute("aria-required") === "true") && !norm(el.value));
+    if (needed.length) return stop("terms", "signup-form");
+    const sub = vis("button, input[type=submit], [role=button]", form).filter((b) => !disabled(b) || termsBoxes.length)
+      .filter((b) => /^(continue|create( my| an)? account|sign ?up|get started|accept|agree|i agree|finish|submit|complete|next)\b/i.test(label(b)) && !/\bwith\b/i.test(label(b)));
+    if (sub.length !== 1) return stop("terms", "no-submit");
+    let termsUrl = null;
+    for (const el of termsBoxes) {
+      if (el.checked !== true) click(el);
+      const lab = (el.getAttribute("id") && all(`label[for="${el.getAttribute("id").replace(/"/g, "")}"]`)[0]) || el.closest("label") || el.parentElement;
+      const link = lab ? all("a[href]", lab).find((x) => /terms/i.test(x.innerText || "")) || all("a[href]", lab)[0] : null;
+      if (link && !termsUrl) { try { termsUrl = new URL(link.getAttribute("href"), url).href; } catch (_) {} }
+    }
+    click(sub[0]);
+    return { route: "terms", outcome: "clicked", termsUrl };
+  }
+  // We clicked SSO and are back on a sign-in page with nothing to do: a popup flow, or the click did nothing.
+  if (tried.sso) return stop("sso", "sso-no-effect");
+  return stop("none", "no-route");
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = { SIGNIN_PROVIDERS, SIGNIN_ROUTES, SIGNIN_REASONS, SIGNIN_DENY, signInPolicy, signInProviders, signInProvider,
+    signInWhere, signInEvent, signInTermsUrl, signInPage };
+}

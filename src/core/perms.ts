@@ -96,6 +96,24 @@ export function missing(e: Entry, wantPerms: string[] = [], wantScope: Scope | n
 export const matches = (e: Entry, wantPerms: string[] = [], wantScope: Scope | null = null) =>
   missing(e, wantPerms, wantScope).length === 0;
 
+/** Write checked perms/scope onto a ledger entry (either may be null = leave as is). */
+export function setOn(
+  e: Entry,
+  perms: string[] | null,
+  scope: Record<string, string> | null,
+  source = "user",
+  at: string | null = null,
+): Entry {
+  if (perms !== null) e.perms = checkPerms(perms);
+  if (scope !== null) e.scope = checkScope(scope);
+  if (perms !== null || scope !== null) {
+    if (!SOURCES.includes(source)) throw new PermsError(`permsSource must be one of ${SOURCES.join(", ")}`);
+    e.permsSource = source;
+    if (at) e.permsAt = at;
+  }
+  return e;
+}
+
 export function validateEntry(e: Entry): void {
   if ("perms" in e) checkPerms(e.perms);
   if ("scope" in e) checkScope(e.scope);

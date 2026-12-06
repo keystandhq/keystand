@@ -143,6 +143,14 @@ Deno.test({
       assert(g.body.result.human.action.includes("Finish by hand in the Keystand popup"), g.text);
       const jobToken = t.jobs[0].args.manual.token as string;
       assert(/^[0-9a-f]{32}$/.test(jobToken), "the job carries a single-use token");
+      // docs/agent-sign-in.md#settings: every get job carries the effective sign-in policy (here: the defaults)
+      assertEquals(t.jobs[0].args.policy, {
+        sign_in: true,
+        sign_up: false,
+        accept_terms: false,
+        email_codes: true,
+        sso_providers: ["google", "github", "microsoft"],
+      });
       assert(!g.text.includes(jobToken), "the token is not echoed to the CLI");
       // a key may exist on the site: the ledger holds one pending row, and never a value
       const pend = (await ledgerOf(t.kr)).filter((e) => e.status === "pending");

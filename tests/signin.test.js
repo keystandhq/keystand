@@ -1,0 +1,355 @@
+// Agent sign-in and sign-up (extension/signin.js; docs/agent-sign-in.md) against fixture pages in tests/minidom.js:
+// no browser, no network. Emails are example.com placeholders; no password value is ever set or read.
+const test = require("node:test");
+const assert = require("node:assert");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const mini = require("./minidom.js");
+const S = require("../extension/signin.js");
+
+const ME = "agent.user@example.com";
+const OTHER = "someone.else@example.com";
+const ALL = { sign_in: true, sign_up: true, accept_terms: true, email_codes: true, sso_providers: ["google", "github", "microsoft"] };
+const DEFAULTS = { sign_in: true, sign_up: false, accept_terms: false, email_codes: true, sso_providers: ["google", "github", "microsoft"] };
+
+// Run signInPage on a fixture page. Returns the result and every click it made (element ids/text).
+function run(tree, url, arg = {}) {
+  const clicks = [];
+  const tag = (t) => t.map((x) => {
+    if (!Array.isArray(x)) return x;
+    const [name, maybe, ...rest] = x;
+    if (maybe && typeof maybe === "object" && !Array.isArray(maybe)) {
+      const label = maybe.id || maybe["aria-label"] || (typeof rest[0] === "string" ? rest[0] : name);
+      return [name, { ...maybe, "on:click": maybe["on:click"] || (() => clicks.push(label)) }, ...tag(rest)];
+    }
+    return [name, ...tag([maybe, ...rest].filter((y) => y !== undefined))];
+  });
+  const doc = mini.install(tag(tree), { url });
+  // A password field's value must never be read: any read throws.
+  for (const pw of doc.querySelectorAll('input[type="password"]')) {
+    Object.defineProperty(pw, "value", { get() { throw new Error("password value read"); }, set() { throw new Error("password value written"); } });
+  }
+  const where = arg.where || S.signInWhere(url, arg.domains || ["example.com"]);
+  const res = S.signInPage({ where, provider: S.signInProvider(url), profile: ME, providers: ["google", "github", "microsoft"],
+    domains: ["example.com"], policy: ALL, tried: {}, ...arg });
+  return { res, clicks, doc };
+}
+
+const GOOGLE_CHOOSER = "https://accounts.google.com/o/oauth2/auth/oauthchooseaccount?client_id=placeholder";
+const chooser = (...emails) => ["body",
+  ["h1", "Choose an account"], ["p", "to continue to Example App"],
+  ["ul", ...emails.map((e, i) => ["li", ["div", { role: "link", tabindex: "0", "data-identifier": e, id: `acct${i}` }, ["div", "Agent User"], ["div", e]]]),
+    ["li", ["div", { role: "link", tabindex: "0", id: "another" }, "Use another account"]]],
+  ["footer", ["ul", ["li", ["a", { href: "https://policies.example.com/help" }, "Help"]], ["li", ["a", { href: "https://policies.example.com/privacy" }, "Privacy"]]]]];
+
+test("provider pages: Google, GitHub's login/authorize, Microsoft; anything else is off-domain", () => {
+  assert.strictEqual(S.signInProvider(GOOGLE_CHOOSER), "google");
+  assert.strictEqual(S.signInProvider("https://github.com/login/oauth/authorize?client_id=x"), "github");
+  assert.strictEqual(S.signInProvider("https://github.com/login"), "github");
+  assert.strictEqual(S.signInProvider("https://github.com/settings/tokens"), null, "the rest of github.com is off-domain");
+  assert.strictEqual(S.signInProvider("https://login.microsoftonline.com/common/oauth2/v2.0/authorize"), "microsoft");
+  assert.strictEqual(S.signInProvider("https://login.live.com/oauth20_authorize.srf"), "microsoft");
+  assert.strictEqual(S.signInProvider("http://accounts.google.com/"), null, "https only");
+  assert.strictEqual(S.signInProvider("https://accounts.google.com.evil.example/"), null);
+  assert.strictEqual(S.signInWhere("https://app.example.com/login", ["example.com"]), "site");
+  assert.strictEqual(S.signInWhere("https://evil.example.net/login", ["example.com"]), null);
+});
+
+test("off-domain page that isn't a provider: refused, nothing clicked", () => {
+  const { res, clicks } = run(["body", ["h1", "Sign in"], ["button", { id: "g" }, "Continue with Google"]], "https://phish.example.net/login");
+  assert.deepStrictEqual(res, { route: "none", outcome: "stopped", reason: "off-domain" });
+  assert.deepStrictEqual(clicks, []);
+});
+
+test("Google chooser with the profile's account: clicks exactly that account", () => {
+  const { res, clicks } = run(chooser(OTHER, ME), GOOGLE_CHOOSER);
+  assert.strictEqual(res.outcome, "clicked");
+  assert.strictEqual(res.route, "chooser");
+  assert.deepStrictEqual(clicks, ["acct1"]);
+});
+
+test("Google chooser where the profile's account appears twice: stops (never guesses)", () => {
+  const { res, clicks } = run(chooser(ME, ME), GOOGLE_CHOOSER);
+  assert.deepStrictEqual(res, { route: "chooser", outcome: "stopped", reason: "chooser-several" });
+  assert.deepStrictEqual(clicks, []);
+});
+
+test("Google chooser with two other accounts and not the profile's: stops", () => {
+  const { res, clicks } = run(chooser(OTHER, "third.person@example.com"), GOOGLE_CHOOSER);
+  assert.deepStrictEqual(res, { route: "chooser", outcome: "stopped", reason: "chooser-none" });
+  assert.deepStrictEqual(clicks, []);
+});
+
+test("chooser with no Chrome profile email: stops", () => {
+  const { res, clicks } = run(chooser(ME), GOOGLE_CHOOSER, { profile: null });
+  assert.strictEqual(res.reason, "no-profile");
+  assert.deepStrictEqual(clicks, []);
+});
+
+const consent = (...items) => ["body",
+  ["h1", "Example App wants to access your Google Account"], ["div", ME],
+  ["p", "This will allow Example App to:"], ["ul", ...items.map((t) => ["li", t])],
+  ["p", "Make sure you trust Example App"],
+  ["button", { id: "cancel" }, "Cancel"], ["button", { id: "allow" }, "Continue"],
+  ["footer", ["ul", ["li", ["a", { href: "https://policies.example.com/terms" }, "Terms"]]]]];
+const CONSENT_URL = "https://accounts.google.com/signin/oauth/consent?authuser=0";
+
+test("basic-identity consent: accepted (Continue), recorded as an event", () => {
+  const { res, clicks } = run(consent("See your primary Google Account email address", "See your personal info, including any personal info you've made publicly available", "Associate you with your personal info on Google"), CONSENT_URL);
+  assert.deepStrictEqual(clicks, ["allow"]);
+  assert.strictEqual(res.route, "consent");
+  const ev = S.signInEvent("consent", { site: "example", provider: res.provider });
+  assert.strictEqual(ev.event, "consent accepted (basic identity)");
+  assert.strictEqual(ev.line, "consent accepted (basic identity): example google");
+});
+
+test("broad-scope consent (mail, drive): stops, nothing clicked", () => {
+  const { res, clicks } = run(consent("See your primary Google Account email address", "Read, compose, and send emails from your Gmail account", "See, edit, create, and delete all of your Google Drive files"), CONSENT_URL);
+  assert.deepStrictEqual(res, { route: "consent", outcome: "stopped", reason: "consent-not-basic" });
+  assert.deepStrictEqual(clicks, []);
+});
+
+test("consent with an unknown permission line: stops (unknown is never basic)", () => {
+  const { res, clicks } = run(consent("See your primary Google Account email address", "Know where you are when you sign in"), CONSENT_URL);
+  assert.deepStrictEqual(res, { route: "consent", outcome: "stopped", reason: "consent-unknown" });
+  assert.deepStrictEqual(clicks, []);
+});
+
+test("consent with no permission list at all: stops", () => {
+  const { res } = run(["body", ["h1", "Example App wants to access your Google Account"], ["p", "Something we can't parse"], ["button", "Continue"]], CONSENT_URL);
+  assert.strictEqual(res.reason, "consent-unknown");
+});
+
+test("consent needs sign_up and accept_terms; chooser needs sign_in and the provider", () => {
+  const items = ["See your primary Google Account email address"];
+  for (const policy of [DEFAULTS, { ...ALL, accept_terms: false }, { ...ALL, sign_up: false }]) {
+    const { res, clicks } = run(consent(...items), CONSENT_URL, { policy });
+    assert.deepStrictEqual(res, { route: "consent", outcome: "stopped", reason: "policy" });
+    assert.deepStrictEqual(clicks, []);
+  }
+  assert.strictEqual(run(chooser(ME), GOOGLE_CHOOSER, { policy: { ...ALL, sign_in: false } }).res.reason, "policy");
+  assert.strictEqual(run(chooser(ME), GOOGLE_CHOOSER, { providers: ["github"] }).res.reason, "policy");
+  assert.strictEqual(run(chooser(ME), GOOGLE_CHOOSER, { policy: DEFAULTS }).res.outcome, "clicked", "sign-in alone is the default");
+});
+
+test("first sign-up chooser with Google's share sentence: consent, so it needs sign_up + accept_terms", () => {
+  const page = [...chooser(ME), ["p", "To continue, Google will share your name, email address, language preference, and profile picture with Example App."]];
+  assert.strictEqual(run(page, GOOGLE_CHOOSER, { policy: DEFAULTS }).res.reason, "policy");
+  const ok = run(page, GOOGLE_CHOOSER);
+  assert.strictEqual(ok.res.outcome, "clicked");
+  assert.strictEqual(ok.res.consent, true);
+});
+
+test("a provider's password page: never typed into, stops", () => {
+  const { res, clicks } = run(["body", ["h1", "Welcome"], ["form", ["input", { type: "password", name: "Passwd" }], ["button", "Next"]]], "https://accounts.google.com/v3/signin/challenge/pwd");
+  assert.deepStrictEqual(res, { route: "chooser", outcome: "stopped", reason: "provider-password" });
+  assert.deepStrictEqual(clicks, []);
+});
+
+const LOGIN = "https://app.example.com/login";
+const loginPage = (...extra) => ["body", ["h1", "Sign in to Example"],
+  ["button", { id: "google" }, "Continue with Google"], ["button", { id: "github" }, "Continue with GitHub"],
+  ["form", ["input", { type: "email", name: "email" }], ["button", { id: "cont", type: "submit" }, "Continue"]], ...extra,
+  ["footer", ["a", { href: "https://github.com/example/app", id: "footer-gh" }, "GitHub"]]];
+
+test("SSO: clicks the first allowed provider's button (recipe order, then policy)", () => {
+  assert.deepStrictEqual(run(loginPage(), LOGIN).clicks, ["google"]);
+  const gh = run(loginPage(), LOGIN, { providers: ["github"] });
+  assert.deepStrictEqual(gh.clicks, ["github"]);
+  assert.strictEqual(gh.res.provider, "github");
+  const none = run(loginPage(), LOGIN, { providers: [] });
+  assert.ok(!none.clicks.includes("google") && !none.clicks.includes("github"));
+});
+
+test("SSO with sign_in off: stopped (policy); on a sign-up page it also needs sign_up", () => {
+  assert.deepStrictEqual(run(loginPage(), LOGIN, { policy: { ...ALL, sign_in: false } }).res, { route: "sso", outcome: "stopped", reason: "policy" });
+  const signup = ["body", ["h1", "Create your account"], ["button", { id: "google" }, "Sign up with Google"]];
+  const r = run(signup, "https://app.example.com/signup", { policy: DEFAULTS });
+  assert.deepStrictEqual(r.res, { route: "sso", outcome: "stopped", reason: "policy" });
+  assert.deepStrictEqual(r.clicks, []);
+});
+
+test("generic SSO (provider not in the recipe's signIn.sso) is a sign-up: needs sign_up; a listed provider needs sign_in only", () => {
+  const generic = run(loginPage(), LOGIN, { policy: DEFAULTS, listed: [] });
+  assert.deepStrictEqual(generic.res, { route: "sso", outcome: "stopped", reason: "policy" });
+  assert.deepStrictEqual(generic.clicks, []);
+  const listed = run(loginPage(), LOGIN, { policy: DEFAULTS, listed: ["google"] });
+  assert.deepStrictEqual(listed.clicks, ["google"]);
+  assert.deepStrictEqual(run(loginPage(), LOGIN, { listed: [] }).clicks, ["google"], "sign_up on: generic SSO allowed");
+});
+
+test("a Chrome-filled password is tried before SSO; an empty one doesn't block SSO", () => {
+  const both = ["body", ["h1", "Log in"], ["button", { id: "google" }, "Continue with Google"],
+    ["form", ["input", { type: "email", name: "email" }], ["input", { type: "password", name: "password", "is:autofill": true }],
+      ["button", { id: "signin", type: "submit" }, "Sign in"]]];
+  assert.deepStrictEqual(run(both, LOGIN).clicks, ["signin"]);
+  const empty = JSON.parse(JSON.stringify(both).replace(',"is:autofill":true', ""));
+  assert.deepStrictEqual(run(empty, LOGIN).clicks, ["google"]);
+  assert.strictEqual(run(empty, LOGIN, { providers: [] }).res.reason, "password-empty");
+});
+
+test("an invisible reCAPTCHA (badge, script, data-size=invisible, hidden iframe) is not a stop", () => {
+  for (const quiet of [
+    ["div", { class: "grecaptcha-badge" }, ["iframe", { src: "https://www.google.com/recaptcha/api2/anchor?k=placeholder&size=invisible" }]],
+    ["div", { class: "g-recaptcha", "data-size": "invisible", "data-sitekey": "placeholder" }],
+    ["iframe", { src: "https://www.google.com/recaptcha/api2/bframe?k=placeholder", hidden: "" }],
+    ["script", { src: "https://www.google.com/recaptcha/api.js?render=placeholder" }],
+  ]) {
+    const { res, clicks } = run(loginPage(quiet), LOGIN);
+    assert.notStrictEqual(res.reason, "captcha", JSON.stringify(quiet));
+    assert.deepStrictEqual(clicks, ["google"]);
+  }
+});
+
+test("CAPTCHA anywhere on the page: stops before any click", () => {
+  for (const cap of [["iframe", { src: "https://www.google.com/recaptcha/api2/anchor?k=placeholder" }], ["div", { class: "h-captcha", "data-sitekey": "placeholder" }],
+    ["div", { class: "cf-turnstile" }], ["iframe", { src: "https://client-api.arkoselabs.com/fc/gt2" }]]) {
+    const { res, clicks } = run(loginPage(cap), LOGIN);
+    assert.deepStrictEqual(res, { route: "none", outcome: "stopped", reason: "captcha" });
+    assert.deepStrictEqual(clicks, []);
+  }
+});
+
+test("phone, passkey, authenticator and payment pages: stop", () => {
+  assert.strictEqual(run(["body", ["h1", "Verify your phone number"], ["input", { type: "tel" }], ["button", "Send code"]], LOGIN).res.reason, "phone");
+  assert.strictEqual(run(["body", ["h1", "Use your passkey"], ["button", "Continue"]], LOGIN).res.reason, "passkey");
+  assert.strictEqual(run(["body", ["h1", "Two-factor authentication"], ["p", "Enter the code from your authenticator app"], ["input", { autocomplete: "one-time-code" }], ["button", "Verify"]], LOGIN).res.reason, "authenticator");
+  assert.strictEqual(run(["body", ["h1", "Choose a plan"], ["button", "Continue"]], "https://app.example.com/onboarding").res.reason, "payment");
+  assert.strictEqual(run(["body", ["h1", "Welcome"], ["input", { autocomplete: "cc-number" }]], LOGIN).res.reason, "payment");
+});
+
+const pwPage = (autofill, extra = []) => ["body", ["h1", "Log in"],
+  ["form", ["input", { type: "email", name: "email" }], ["input", { type: "password", name: "password", ...(autofill ? { "is:autofill": true } : {}) }],
+    ["button", { id: "signin", type: "submit" }, "Sign in"], ...extra]];
+
+test("Chrome-filled password: clicks the form's sign-in button, never reads the value", () => {
+  const { res, clicks } = run(pwPage(true), LOGIN, { providers: [] });
+  assert.deepStrictEqual(res, { route: "autofill", outcome: "clicked" });
+  assert.deepStrictEqual(clicks, ["signin"]);
+});
+
+test("autofilled password still there after our click: needs-gesture (Chrome withheld it), stop", () => {
+  const { res, clicks } = run(pwPage(true), LOGIN, { providers: [], tried: { autofill: true } });
+  assert.deepStrictEqual(res, { route: "autofill", outcome: "stopped", reason: "needs-gesture" });
+  assert.deepStrictEqual(clicks, []);
+});
+
+test("empty password field: waits for the human", () => {
+  const { res, clicks } = run(pwPage(false), LOGIN, { providers: [] });
+  assert.deepStrictEqual(res, { route: "autofill", outcome: "stopped", reason: "password-empty" });
+  assert.deepStrictEqual(clicks, []);
+});
+
+test("autofill with sign_in off: stopped (policy)", () => {
+  assert.strictEqual(run(pwPage(true), LOGIN, { providers: [], policy: { ...ALL, sign_in: false } }).res.reason, "policy");
+});
+
+test("a sign-up form with a password: never filled, stops", () => {
+  const page = ["body", ["h1", "Create an account"], ["form", ["input", { type: "email" }], ["input", { type: "password", autocomplete: "new-password" }], ["button", "Sign up"]]];
+  assert.strictEqual(run(page, "https://app.example.com/signup", { providers: [] }).res.reason, "password-signup");
+});
+
+const terms = (label, extra = []) => ["body", ["h1", "Almost there"],
+  ["form", ["label", { for: "tos" }, label[0], ["a", { href: "/legal/terms?ref=signup" }, label[1]]], ["input", { type: "checkbox", id: "tos" }],
+    ...extra, ["button", { id: "create", type: "submit" }, "Create account"]]];
+const WELCOME = "https://app.example.com/welcome";
+
+test("terms checkbox in a sign-up this run started: checked, submitted, recorded with the terms URL", () => {
+  const { res, clicks, doc } = run(terms(["I agree to the ", "Terms of Service"]), WELCOME, { signup: true });
+  assert.strictEqual(res.route, "terms");
+  assert.deepStrictEqual(clicks, ["tos", "create"]);
+  assert.strictEqual(doc.querySelector("#tos").checked, true);
+  const ev = S.signInEvent("terms", { site: "example", url: res.termsUrl, domains: ["example.com"] });
+  assert.strictEqual(ev.url, "https://app.example.com/legal/terms", "origin + path only");
+  assert.strictEqual(ev.line, "terms accepted: example https://app.example.com/legal/terms");
+  assert.strictEqual(S.signInEvent("terms", { site: "example", url: "https://other.example.net/terms", domains: ["example.com"] }).url, undefined, "off-domain terms URL dropped");
+});
+
+test("newsletter checkbox: never ticked; terms not in a sign-up we started, or without accept_terms: stop", () => {
+  const news = run(["body", ["h1", "Almost there"], ["form", ["label", { for: "nl" }, "Send me product updates and the newsletter"], ["input", { type: "checkbox", id: "nl" }], ["button", "Continue"]]], WELCOME, { signup: true });
+  assert.deepStrictEqual(news.clicks, []);
+  assert.strictEqual(news.res.outcome, "stopped");
+  const mixed = run(terms(["I agree to the Terms and to receive marketing emails ", "Terms"]), WELCOME, { signup: true });
+  assert.deepStrictEqual(mixed.clicks, [], "terms bundled with marketing: never");
+  assert.strictEqual(run(terms(["I agree to the ", "Terms of Service"]), WELCOME).res.reason, "terms-not-signup");
+  const pol = run(terms(["I agree to the ", "Terms of Service"]), WELCOME, { signup: true, policy: DEFAULTS });
+  assert.deepStrictEqual(pol.res, { route: "terms", outcome: "stopped", reason: "policy" });
+  assert.deepStrictEqual(pol.clicks, []);
+});
+
+test("terms on a form with other required fields: stops (the human fills the questionnaire)", () => {
+  const r = run(terms(["I accept the ", "Privacy Policy"], [["input", { type: "text", name: "company", required: "" }]]), WELCOME, { signup: true });
+  assert.strictEqual(r.res.reason, "signup-form");
+  assert.deepStrictEqual(r.clicks, []);
+});
+
+test("cookie banner checkboxes are never treated as terms", () => {
+  const page = ["body", ["h1", "Sign in"], ["div", { id: "cookie-banner" }, ["label", { for: "c" }, "I accept the privacy policy"], ["input", { type: "checkbox", id: "c" }], ["button", "Accept all"]]];
+  const r = run(page, LOGIN, { signup: true, providers: [] });
+  assert.deepStrictEqual(r.clicks, []);
+});
+
+const codePage = ["body", ["h1", "Check your email"], ["p", "We sent a code to your email"],
+  ["form", ["input", { name: "code", id: "code", autocomplete: "one-time-code" }], ["button", { id: "verify", type: "submit" }, "Verify"]]];
+
+test("email code: asks for the code, then types it and submits; needs the recipe's sender and email_codes", () => {
+  assert.deepStrictEqual(run(codePage, LOGIN, { emailCode: true }).res, { route: "email-code", outcome: "need-code" });
+  const typed = run(codePage, LOGIN, { emailCode: true, code: "123456" });
+  assert.deepStrictEqual(typed.res, { route: "email-code", outcome: "filled" });
+  assert.strictEqual(typed.doc.querySelector("#code").value, "123456");
+  assert.deepStrictEqual(typed.clicks, ["verify"]);
+  assert.strictEqual(run(codePage, LOGIN, { emailCode: false }).res.reason, "email-code-unconfigured");
+  assert.strictEqual(run(codePage, LOGIN, { emailCode: true, policy: { ...ALL, email_codes: false } }).res.reason, "policy");
+  assert.strictEqual(run(codePage, LOGIN, { emailCode: true, tried: { code: true } }).res.reason, "code-rejected");
+});
+
+test("email entry for a code: the profile email, only with a configured sender", () => {
+  const page = ["body", ["h1", "Sign in"], ["form", ["input", { type: "email", name: "email", id: "em" }], ["button", { id: "send", type: "submit" }, "Continue"]]];
+  const r = run(page, LOGIN, { emailCode: true, providers: [] });
+  assert.deepStrictEqual(r.res, { route: "email-code", outcome: "clicked" });
+  assert.strictEqual(r.doc.querySelector("#em").value, ME);
+  assert.deepStrictEqual(run(page, LOGIN, { emailCode: false, providers: [] }).clicks, []);
+});
+
+test("events: fixed kinds only, never page text", () => {
+  const e = S.signInEvent("signin", { route: "sso", outcome: "stopped", reason: "Click here <script>" });
+  assert.strictEqual(e.line, "signin: sso stopped (no-route)");
+  assert.strictEqual(S.signInEvent("signin", { route: "autofill", outcome: "stopped", reason: "needs-gesture" }).line, "signin: autofill stopped (needs-gesture)");
+  assert.strictEqual(S.signInEvent("signin", { route: "chooser", outcome: "ok" }).line, "signin: chooser ok");
+  assert.strictEqual(S.signInEvent("terms", { site: "Bad Site!" }).site, "unknown");
+});
+
+test("policy: a job without one is a default deny; unknown providers are dropped", () => {
+  assert.deepStrictEqual(S.signInPolicy(undefined), { sign_in: false, sign_up: false, accept_terms: false, email_codes: false, sso_providers: [] });
+  assert.deepStrictEqual(S.signInPolicy({ sign_in: "yes", sso_providers: ["google", "evil", "google"] }).sso_providers, ["google"]);
+  assert.strictEqual(S.signInPolicy({ sign_in: "yes" }).sign_in, false, "only true is on");
+  assert.deepStrictEqual(S.signInProviders({ signIn: { sso: ["github", "google"] } }, S.signInPolicy({ sso_providers: ["google"] })), ["google"]);
+});
+
+// background.js: a job with no policy never runs a sign-in route; it waits for the human (badge LOGIN).
+test("background: no policy on the job -> signin: none stopped (policy), then the human", async () => {
+  const calls = [];
+  const tab = { id: 7, windowId: 1, url: "https://app.example.com/login", status: "complete" };
+  const chrome = {
+    storage: { local: { get: async () => ({}), set: async () => {}, remove: async () => {} } },
+    action: { setBadgeText: (o) => calls.push(["badge", o.text]), setBadgeBackgroundColor: () => {} },
+    alarms: { create: () => {}, onAlarm: { addListener: () => {} } },
+    runtime: { onStartup: { addListener: () => {} }, onInstalled: { addListener: () => {} }, onMessage: { addListener: () => {} }, getManifest: () => ({ version: "0.2.0" }), id: "fakeid" },
+    identity: { getProfileUserInfo: async () => ({ email: ME }) },
+    tabs: { get: async () => tab, update: async () => tab, create: async () => tab, query: async () => [tab] },
+    windows: { update: async () => ({}) },
+    scripting: { executeScript: async (o) => { calls.push(["exec", o.world, o.func && o.func.name]); return [{ result: null }]; } },
+    permissions: { contains: async () => false },
+  };
+  const ctx = vm.createContext({ chrome, console, URL, TextEncoder, TextDecoder, setTimeout, clearTimeout, Uint8Array, Uint32Array, atob, btoa,
+    crypto: globalThis.crypto, navigator: { userAgent: "test" }, fetch: async () => { throw new Error("down"); } });
+  ctx.self = ctx;
+  ctx.importScripts = (...files) => { for (const f of files) vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "extension", f), "utf8"), ctx, { filename: f }); };
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "extension", "background.js"), "utf8"), ctx, { filename: "background.js" });
+  const log = [];
+  const ok = await vm.runInContext("trySignIn", ctx)(7, { site: "example", domains: ["example.com"], startUrl: "https://app.example.com/keys" }, undefined, log);
+  assert.strictEqual(ok, false);
+  assert.deepStrictEqual(log.map((e) => e.line), ["signin: none stopped (policy)"]);
+  assert.ok(!calls.some((c) => c[2] === "signInPage"), "no in-page sign-in ran");
+});

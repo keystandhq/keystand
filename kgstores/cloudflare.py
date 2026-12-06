@@ -722,7 +722,7 @@ class Cloudflare:
                           f"\"Create additional tokens\" template ({x})")
         old = self.creator_entry()
         res = self.fl.import_key(SITE, token, var=CREATOR_VAR, label=None if old else CREATOR_LABEL,
-                                 perms=CREATOR_PERMS, scope={})
+                                 perms=CREATOR_PERMS, scope={}, keychain_only=True)
         if res.get("key_id"):
             fields = {"label": CREATOR_LABEL, "cloudflare": {"tokenId": v.get("id") if HEX32.match(str(v.get("id") or "")) else None,
                                                          "expiresOn": v.get("expires_on")}}

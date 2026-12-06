@@ -326,12 +326,12 @@ both("rotate: finish respects grace and usage", async (w0) => {
   let fin = await r.finish();
   assertEquals([fin.keys[0].result, fin.keys[0].why], ["waiting", "grace period until 2026-12-08T12:00:00+00:00"]);
   w.t = T0 + 4 * DAY;
-  w.usedAt = T0 + DAY; // used after the rotation (writtenAt is the injected clock's now): something still has it
+  w.usedAt = T0 + DAY; // used after the rotation's writes (writtenAt is the test clock, T0): something still has it
   fin = await r.finish();
   assertEquals([fin.keys[0].result, fin.exit], ["still-used", 2]);
   assert(fin.keys[0].why.includes(`keystand where ${w.oldId}`));
   assertEquals(w.calls.revoke, []);
-  w.usedAt = T0 - DAY; // last used before the rotation (deterministic; Date.now() passed T0 + DAY on 2026-12-06 evening)
+  w.usedAt = T0 - DAY; // last used before the rotation (date-independent: the clock, not the real now)
   fin = await r.finish();
   assertEquals([fin.keys[0].result, fin.exit, fin.keys[0].usage], [
     "revoked",

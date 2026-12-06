@@ -56,9 +56,6 @@ export async function flowOf(w: World): Promise<Flow> {
 export function both(name: string, fn: (w: World) => Promise<void>, o: { git?: boolean } = {}) {
   for (const kind of KINDS) {
     fakeTest(`${name} [${kind}]`, async (f) => {
-      // the Python behaviour: every new key also gets a recovery-store copy (lifecycle decision 7 drops it unless
-      // this is set; withFakeEnv restores the environment after the test)
-      Deno.env.set("KEYRACK_BACKUP", "keychain");
       const w = await makeWorld(f, kind, o);
       try {
         await fn(w);

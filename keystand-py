@@ -37,6 +37,8 @@ from kgstores import flow as storeflow  # noqa: E402
 from kgstores import stores as kgstoreinfo  # noqa: E402
 from kgstores import labels as kglabels  # noqa: E402
 from kgstores import rotate as kgrotate  # noqa: E402
+from kgstores import policy as kgpolicy  # noqa: E402
+from kgstores import signin as kgsignin  # noqa: E402
 from kgstores import where as kgwhere  # noqa: E402
 from kgstores import perms as kgperms  # noqa: E402
 from kgstores import project as kgproject  # noqa: E402
@@ -261,7 +263,10 @@ LEVELS = ("docs-only", "canary", "minted", "lifecycle")
 LEARNED_BY = ("agent", "human", "maintainer")
 TOP_KEYS = {"site", "envVar", "envAliases", "startUrl", "keysPage", "loginPatterns", "steps", "check", "revoke", "account",
             "domains", "learnedBy", "learnedAt", "verified", "docs", "note",
-            "loginCookie", "reauthPatterns", "expiry", "perms", "apiMint", "emailVerify"}
+            "loginCookie", "reauthPatterns", "expiry", "perms", "apiMint", "emailVerify", "signIn"}
+SIGNIN_KEYS = {"sso", "emailCode", "note"}   # docs/agent-sign-in.md: how an agent may sign in (no password routes)
+SIGNIN_SSO = ("github", "google", "microsoft")
+SIGNIN_EMAIL_KEYS = {"from", "since"}
 STEP_KEYS = {"click": {"action", "text", "textRe", "selector", "pick", "expect", "mints", "note"},
              "fill": {"action", "selector", "value", "note"},
              "select": {"action", "selector", "option", "pick", "note"},
@@ -768,6 +773,25 @@ def lint_recipe(r, site=None):
     rp = r.get("reauthPatterns")
     if rp is not None and not (isinstance(rp, list) and len(rp) <= 10 and all(isinstance(x, str) and 0 < len(x) <= 100 for x in rp)):
         E.append("reauthPatterns: a list of up to 10 short strings (URL parts or page text)")
+    si = r.get("signIn")
+    if si is not None:
+        if not isinstance(si, dict):
+            E.append("signIn: must be an object")
+        else:
+            for k in sorted(set(si) - SIGNIN_KEYS):
+                E.append(f"signIn: unknown field '{k}'")
+            if "sso" not in si and "emailCode" not in si:
+                E.append("signIn: needs sso or emailCode")
+            sso = si.get("sso")
+            if "sso" in si and not (isinstance(sso, list) and 0 < len(sso) <= 3 and len(set(map(str, sso))) == len(sso)
+                                    and all(isinstance(x, str) and x in SIGNIN_SSO for x in sso)):
+                E.append("signIn.sso: a list of providers from github, google, microsoft (no repeats)")
+            ec = si.get("emailCode")
+            if "emailCode" in si and not (isinstance(ec, dict) and not set(ec) - SIGNIN_EMAIL_KEYS
+                                          and isinstance(ec.get("from"), str) and 0 < len(ec["from"]) <= 120
+                                          and ("since" not in ec or (isinstance(ec["since"], int) and not isinstance(ec["since"], bool)
+                                                                     and 1 <= ec["since"] <= 60))):
+                E.append("signIn.emailCode: {from: a sender fragment (1-120 characters), since: 1-60 minutes (optional)}")
     ex = r.get("expiry")
     if ex is not None:
         if not isinstance(ex, dict) or set(ex) - EXPIRY_KEYS or not (isinstance(ex.get("days"), int) and not isinstance(ex.get("days"), bool) and 1 <= ex["days"] <= 3650):
@@ -2163,7 +2187,8 @@ class Handler(BaseHTTPRequestHandler):
                     man = {"token": token, "url": (recipe or {}).get("keysPage") or (recipe or {}).get("startUrl"),
                            "prefix": recipe_prefix(recipe)}
                     jobs.put({"id": jid, "profile": target, "cmd": "get", "site": site,
-                              "args": {**args, "site": site, "label": label, "manual": man, "keyRegex": key_regex_for(site, recipe)},
+                              "args": {**args, "site": site, "label": label, "manual": man, "keyRegex": key_regex_for(site, recipe),
+                                       "policy": job_policy(cwd or str(Path(env).parent))},
                               "minEngine": recipe_min_engine(recipe)})
                     if not events[jid].wait(timeout=360):
                         events.pop(jid, None)
@@ -2235,6 +2260,9 @@ class Handler(BaseHTTPRequestHandler):
                                                                            rows=after if not (row_match or by_id) else None,
                                                                            key=seen["key"], row_match=row_match))
                     res["siteRecord"] = bool(seen.get("sawBefore") and len(new_rows) == 1)
+                if seen.get("key") and res.get("key_id"):   # docs/agent-sign-in.md: sign-in, terms and consent go in the key's history
+                    for kind, det in kgsignin.history(seen.get("signin"), site, (recipe or {}).get("domains") or []):
+                        fl.add_event(res["key_id"], kind, det)
                 seen.clear()
                 return self._send(200, {"ok": res["status"] in ("ok", "partial"), "result": res})
             jid = uuid.uuid4().hex
@@ -3190,6 +3218,29 @@ def store_statuses(names=None, env=None) -> list:
         return list(ex.map(probe, names))
 
 
+def job_policy(start) -> dict:
+    """The sign-in policy a get job carries: global config, tightened by the project's .keystand.json (fails closed)."""
+    try:
+        g = json.loads((HOME / "config.json").read_text()).get("policy") if (HOME / "config.json").exists() else None
+        proj = storeconfig.load_project(storeconfig.project_root(start)).get("policy")
+    except (ValueError, OSError, AttributeError, storeconfig.ConfigError):
+        return dict(kgpolicy.DENY, sso_providers=[])
+    return kgpolicy.for_job(g, proj)
+
+
+def cmd_settings(a) -> int:
+    """`settings [--json]` / `settings set <name> <value>` (kgstores/policy.py)."""
+    if a.settings_cmd == "set":
+        # --json before or after `set` (argparse lets the subparser default hide the parent flag): always refuse to loosen
+        return kgpolicy.set_value(HOME, a.name, a.value, as_json=a.json or "--json" in sys.argv[1:])
+    try:
+        proj = storeconfig.load_project(storeconfig.project_root(os.getcwd())).get("policy")
+    except storeconfig.ConfigError as x:
+        print(f"keystand: {x}", file=sys.stderr)
+        return 1
+    return kgpolicy.show(HOME, proj, as_json=a.json)
+
+
 def cmd_stores(a) -> int:
     try:
         cfg = config()
@@ -3251,7 +3302,8 @@ def cmd_doctor(a) -> int:
             lines.append(("ok" if st.ready else ("fail" if cls.name == rec else "warn"),
                           f"store {cls.name}{role}: {st.detail}", None if st.ready else st.fix))
         if not rec:
-            lines.append(("fail", "no recovery store on this platform: Keystand won't mint", 'set "recovery" in ~/.keystand/config.json'))
+            lines.append(("warn", "no Keychain on this platform: no copy by default and no safety net; Keystand mints only "
+                          "when a chosen store can read the key back", 'set "recovery" in ~/.keystand/config.json'))
     entries = load_ledger()
     pend = sum(len(e.get("pending") or []) for e in entries)
     rows = [e for e in entries if e.get("status") == "pending"]
@@ -3765,29 +3817,29 @@ def cmd_adopt(a) -> int:
     return {"ok": 0, "partial": 3}.get(res["status"], 1)
 
 
-def cmd_ledger(a) -> int:
-    """`keystand-py ledger export <file>` / `ledger import <file>`: facts and history only, for machines without a
+def cmd_facts(a) -> int:
+    """`keystand-py facts export <file>` / `facts import <file>`: facts and history only, for machines without a
     shared vault. Never values, hints, hashes, paths or row identity."""
     as_json = getattr(a, "json", False)
-    if a.ledger_cmd == "export":
+    if a.facts_cmd == "export":
         try:
-            data = kgmulti.export_ledger(load_ledger(), config().machine_label())
+            data = kgmulti.export_facts(load_ledger(), config().machine_label())
             kgmulti.write_export(a.file, data)
         except (OSError, ValueError, storeconfig.ConfigError) as x:
             print(f"keystand: couldn't write the export: {x}", file=sys.stderr)
             return 1
-        out = {"schema": "keystand.ledger/1", "action": "export", "keys": len(data["keys"])}
+        out = {"schema": "keystand.facts/1", "action": "export", "keys": len(data["keys"])}
         print(json.dumps(out, indent=2) if as_json else
               f"keystand: exported {len(data['keys'])} key(s): facts and history only (0600; no values)")
         return 0
     try:
         data = json.loads(Path(a.file).read_text())
-        res = kgmulti.import_ledger(flow(), data)
+        res = kgmulti.import_facts(flow(), data)
     except (OSError, ValueError, storeconfig.ConfigError) as x:
         print(f"keystand: couldn't import: {x}", file=sys.stderr)
         return 1
     if as_json:
-        print(json.dumps({"schema": "keystand.ledger/1", "action": "import", **res}, indent=2))
+        print(json.dumps({"schema": "keystand.facts/1", "action": "import", **res}, indent=2))
     else:
         print(f"keystand: imported {len(res['imported'])} key(s) as `elsewhere` (listed only; never used, checked or "
               f"revoked here), added history to {len(res['merged'])}, skipped {len(res['skipped'])}")
@@ -3976,7 +4028,8 @@ def cmd_import(a) -> int:
         perms, scope = perms_args(a)
         given = bool(getattr(a, "perm", None) or getattr(a, "scope", None))
         res = flow().import_key(a.site, Secret(vals[-1]), var=a.var, label=a.label, account=a.account, prefix=a.prefix,
-                                perms=perms if given else None, scope=scope if given else None)
+                                perms=perms if given else None, scope=scope if given else None, start=os.getcwd(),
+                                env_file=env)
     except (InvalidIdent, storeconfig.ConfigError, kgperms.PermsError) as x:
         res = storeflow.result("error", site=a.site, error=str(x))
     return emit(res, False)
@@ -4376,6 +4429,13 @@ def main():
     up.add_argument("--json", action="store_true", help="a list of keystand.result/1 objects; never contains keys")
     up.add_argument("--new", action="store_true", help="mint new keys even where working ones exist")
     up.add_argument("--account", help="the site login to use (applies to every site that has several profiles signed in)")
+    st = sub.add_parser("settings", help="sign-in / sign-up settings (show; set <name> on|off). Only you, at a terminal, can turn one on")
+    st.add_argument("--json", action="store_true")
+    stsub = st.add_subparsers(dest="settings_cmd")
+    sts = stsub.add_parser("set", help="change one setting in ~/.keystand/config.json")
+    sts.add_argument("name", choices=kgpolicy.NAMES)
+    sts.add_argument("value", help="on|off, or for sso_providers a comma list (google,github,microsoft) or none")
+    sts.add_argument("--json", action="store_true")
     sk = sub.add_parser("stores", help="which secret stores are installed and ready, with the next step for each")
     sk.add_argument("--json", action="store_true")
     dr = sub.add_parser("doctor", help="check the helper, extension, config, stores and ledger")
@@ -4400,8 +4460,8 @@ def main():
     ad = sub.add_parser("adopt", help="track the keys a vault holds, from their key facts (another machine made them)")
     ad.add_argument("--from", dest="store", required=True, help="the vault store: op, bw, pass, vault, infisical, aws-sm, gcp-sm")
     ad.add_argument("--json", action="store_true")
-    lg = sub.add_parser("ledger", help="export/import key facts and history (no values) between machines without a vault")
-    lgsub = lg.add_subparsers(dest="ledger_cmd", required=True)
+    lg = sub.add_parser("facts", help="export/import key facts and history (no values) between machines without a vault")
+    lgsub = lg.add_subparsers(dest="facts_cmd", required=True)
     for _n in ("export", "import"):
         _p = lgsub.add_parser(_n)
         _p.add_argument("file")
@@ -4588,6 +4648,8 @@ def main():
         sys.exit(cmd_init(a))
     elif a.cmd == "up":
         sys.exit(cmd_up(a))
+    elif a.cmd == "settings":
+        sys.exit(cmd_settings(a))
     elif a.cmd == "stores":
         sys.exit(cmd_stores(a))
     elif a.cmd == "doctor":
@@ -4610,8 +4672,8 @@ def main():
         sys.exit(cmd_label(a))
     elif a.cmd == "adopt":
         sys.exit(cmd_adopt(a))
-    elif a.cmd == "ledger":
-        sys.exit(cmd_ledger(a))
+    elif a.cmd == "facts":
+        sys.exit(cmd_facts(a))
     elif a.cmd == "match" and a.pick:
         sys.exit(cmd_match_pick(a))
     elif a.cmd == "where":

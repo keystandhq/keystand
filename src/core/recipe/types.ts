@@ -37,6 +37,8 @@ export interface RecipeMeta {
   loginPatterns?: string[];
   loginCookie?: string;
   reauthPatterns?: string[];
+  /** docs/agent-sign-in.md: SSO providers to try and the sender of an emailed sign-in code (engine: extension/signin.js) */
+  signIn?: { sso?: ("github" | "google" | "microsoft")[]; emailCode?: { from: string; since?: number }; note?: string };
   expiry?: { days: number; note?: string };
   check?: Check;
   revoke?: Revoke | null;

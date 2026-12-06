@@ -81,7 +81,12 @@ export const TOP_KEYS = new Set([
   "perms",
   "apiMint",
   "emailVerify",
+  "signIn",
 ]);
+// docs/agent-sign-in.md: how an agent may sign in (no password routes)
+export const SIGNIN_KEYS = new Set(["sso", "emailCode", "note"]);
+export const SIGNIN_SSO = ["github", "google", "microsoft"];
+export const SIGNIN_EMAIL_KEYS = new Set(["from", "since"]);
 export const STEP_KEYS: Record<string, Set<string>> = {
   click: new Set(["action", "text", "textRe", "selector", "pick", "expect", "mints", "note"]),
   fill: new Set(["action", "selector", "value", "note"]),
@@ -641,6 +646,30 @@ export function lintTail(c: Ctx): void {
     !(Array.isArray(rp) && rp.length <= 10 && rp.every((x) => isStr(x) && plen(x) > 0 && plen(x) <= 100))
   ) {
     E.push("reauthPatterns: a list of up to 10 short strings (URL parts or page text)");
+  }
+  const si = r.signIn;
+  if (si !== undefined && si !== null) {
+    if (!isObj(si)) E.push("signIn: must be an object");
+    else {
+      for (const k of sortedDiff(si, SIGNIN_KEYS)) E.push(`signIn: unknown field '${k}'`);
+      if (!("sso" in si) && !("emailCode" in si)) E.push("signIn: needs sso or emailCode");
+      const sso = si.sso;
+      if (
+        "sso" in si &&
+        !(Array.isArray(sso) && sso.length > 0 && sso.length <= 3 && new Set(sso.map(String)).size === sso.length &&
+          sso.every((x) => isStr(x) && SIGNIN_SSO.includes(x)))
+      ) {
+        E.push("signIn.sso: a list of providers from github, google, microsoft (no repeats)");
+      }
+      const ec = si.emailCode;
+      if (
+        "emailCode" in si &&
+        !(isObj(ec) && !sortedDiff(ec, SIGNIN_EMAIL_KEYS).length && isStr(ec.from) && plen(ec.from) > 0 &&
+          plen(ec.from) <= 120 && (!("since" in ec) || (isInt(ec.since) && ec.since >= 1 && ec.since <= 60)))
+      ) {
+        E.push("signIn.emailCode: {from: a sender fragment (1-120 characters), since: 1-60 minutes (optional)}");
+      }
+    }
   }
   const ex = r.expiry;
   if (ex !== undefined && ex !== null) {

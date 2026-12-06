@@ -140,20 +140,117 @@ class DefaultBehaviourTest(Base):
 
 
 class RecoveryTest(Base):
-    def test_no_recovery_store_refuses_to_mint(self):
+    """The Keychain is on by default, can be turned off, and is always the safety net after a mint."""
+
+    def keychain_items(self):
+        return Fakes.store("security").get("items") or {}
+
+    def test_no_keychain_and_no_readable_store_refuses_to_mint(self):
         C.platform_recovery = lambda: None
-        r = self.get()
+        r = self.get(to="gh-secret:repo=me/app")
         self.assertEqual((r["status"], r["exit"]), ("needs_human", 2))
-        self.assertIn("recovery store", r["human"]["action"])
+        self.assertIn("No Keychain", r["human"]["action"])
         self.assertEqual(self.minted, [])
         self.assertFalse((Path(self.home) / "ledger.json").exists() and self.ledger())
 
-    def test_locked_recovery_store_refuses(self):
+    def test_no_keychain_with_a_readable_store_mints(self):
+        C.platform_recovery = lambda: None
+        r = self.get()
+        self.assertEqual((r["status"], r["action"]), ("ok", "minted"))
+        self.assertEqual([p["store"] for p in self.ledger()[0]["pointers"]], ["env"])
+
+    def test_locked_keychain_refuses(self):
         Fakes.scenario({"security": {"mode": "locked"}})
         r = self.get()
         self.assertEqual(r["status"], "needs_human")
-        self.assertIn("Recovery store unavailable", r["human"]["action"])
+        self.assertIn("Keychain unavailable", r["human"]["action"])
         self.assertEqual(self.minted, [])
+
+    def test_keychain_off_globally_or_per_project_key_goes_only_to_the_chosen_store(self):
+        write_cfg(self.home, {"keychain": False})
+        r = self.get()
+        self.assertEqual((r["status"], [d["store"] for d in r["delivered"]]), ("ok", ["env"]))
+        self.assertEqual([p["store"] for p in self.ledger()[0]["pointers"]], ["env"])
+        self.assertEqual(self.keychain_items(), {})
+        # a project turns it off for itself while the global default stays on
+        write_cfg(self.home, {})
+        (self.proj / ".keystand.json").write_text(json.dumps({"keychain": False}))
+        r = self.get(new=True, mint=self.mint("ex_" + uuid.uuid4().hex + "Q" * 30), start=self.proj)
+        self.assertEqual([d["store"] for d in r["delivered"]], ["env"])
+        self.assertEqual(self.keychain_items(), {})
+        # and on again (the default): the Keychain is one of the chosen stores, first
+        (self.proj / ".keystand.json").write_text(json.dumps({}))
+        r = self.get(new=True, mint=self.mint("ex_" + uuid.uuid4().hex + "R" * 30), start=self.proj)
+        self.assertEqual([d["store"] for d in r["delivered"]], ["keychain", "env"])
+
+    def test_keychain_must_be_true_or_false(self):
+        write_cfg(self.home, {"keychain": "no"})
+        with self.assertRaises(C.ConfigError):
+            C.Config(self.home)
+        with self.assertRaises(C.ConfigError):
+            C.check_project({"keychain": 0})
+
+    def test_chosen_store_fails_after_mint_temporary_keychain_copy_then_sync_removes_it(self):
+        write_cfg(self.home, {"keychain": False})
+        Fakes.scenario({"op": {"mode": "locked", "match": "item create"}})
+        r = self.get(to="op")
+        self.assertEqual((r["status"], r["exit"], len(self.minted)), ("partial", 3, 1))
+        self.assertEqual([p["store"] for p in r["pending"]], ["op"])
+        self.assertTrue(any("for now" in n for n in r["notes"]))
+        e = self.ledger()[0]
+        self.assertEqual([(p["store"], p.get("temp")) for p in e["pointers"]], [("keychain", True)])
+        self.assertEqual([x["store"] for x in e["pending"]], ["op"])
+        self.assertEqual(len(self.keychain_items()), 1)   # the key is safe while op is down
+        self.assert_no_secret_or_path(e, r)
+        Fakes.scenario({})
+        s = self.flow().sync(F.Project.at(C.Config(self.home), start=self.proj))
+        self.assertEqual(s["status"], "ok")
+        self.assertEqual([d["op"] for d in s["delivered"]], ["store", "temp-removed"])
+        e = self.ledger()[0]
+        self.assertEqual(([p["store"] for p in e["pointers"]], e["pending"]), (["op"], []))
+        self.assertEqual(self.keychain_items(), {})   # the temporary copy is gone
+        self.assertEqual(len(self.minted), 1)   # never re-minted
+
+    def test_every_chosen_store_fails_and_no_keychain_needs_a_human(self):
+        C.platform_recovery = lambda: None
+        Fakes.scenario({"op": {"mode": "locked", "match": "item create"}})
+        r = self.get(to="op")
+        self.assertEqual((r["status"], r["exit"]), ("needs_human", 2))
+        self.assertIn("couldn't be saved anywhere it can be read back", r["human"]["action"])
+
+    def test_import_respects_the_keychain_setting(self):
+        # on (the default): the Keychain, as before
+        r = self.flow().import_key("example", Secret(KEY), var="EXAMPLE_API_KEY", start=self.proj)
+        self.assertEqual([d["store"] for d in r["delivered"]], ["keychain"])
+        self.assertEqual(len(self.keychain_items()), 1)
+        # off, and no chosen store that can read it back (.env needs --env): refused, stored nowhere
+        Fakes.reset()
+        (Path(self.home) / "ledger.json").unlink()
+        write_cfg(self.home, {"keychain": False})
+        k2 = "ex_" + uuid.uuid4().hex + "S" * 30
+        r = self.flow().import_key("example", Secret(k2), var="EXAMPLE_API_KEY", start=self.proj)
+        self.assertEqual((r["status"], r["exit"]), ("needs_human", 2))
+        self.assertIn("Keychain is off", r["human"]["action"])
+        self.assertEqual(self.keychain_items(), {})
+        self.assertFalse((Path(self.home) / "ledger.json").exists() and self.ledger())
+        # off, with the .env it came from: that .env is where it lives; no Keychain copy, no safety net
+        self.env.write_text(f"EXAMPLE_API_KEY={k2}\n")
+        r = self.flow().import_key("example", Secret(k2), var="EXAMPLE_API_KEY", start=self.proj, env_file=self.env)
+        self.assertEqual((r["status"], [d["store"] for d in r["delivered"]]), ("ok", ["env"]))
+        self.assertEqual(self.keychain_items(), {})
+        # off for one project only (.keystand.json), global on
+        write_cfg(self.home, {})
+        (self.proj / ".keystand.json").write_text(json.dumps({"keychain": False}))
+        k3 = "ex_" + uuid.uuid4().hex + "T" * 30
+        r = self.flow().import_key("example", Secret(k3), var="EXAMPLE_API_KEY", start=self.proj)
+        self.assertEqual(r["status"], "needs_human")
+        self.assertEqual(self.keychain_items(), {})
+
+    def test_keychain_off_write_only_stores_that_succeed_leave_no_keychain_copy(self):
+        write_cfg(self.home, {"keychain": False})
+        r = self.get(to="gh-secret:repo=me/app")
+        self.assertEqual((r["status"], [p["store"] for p in self.ledger()[0]["pointers"]]), ("ok", ["gh-secret"]))
+        self.assertEqual(self.keychain_items(), {})
 
     def test_not_ready_target_refuses_before_mint(self):
         Fakes.scenario({"op": {"mode": "logged_out"}})

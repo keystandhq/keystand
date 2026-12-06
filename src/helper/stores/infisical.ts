@@ -27,10 +27,12 @@ import {
   StoreError,
   type StoreInit,
   StoreStatus,
+  valid,
   validate,
 } from "./base.ts";
 import { checkAddr, type HttpFn, httpJson } from "./vault.ts";
 import { get, isObj, lastPart, or, pyDumps, scopeOf, urlencode } from "./_py.ts";
+import * as facts from "../../core/facts.ts";
 
 const stripSlashes = (s: string) => s.replace(/^\/+/, "").replace(/\/+$/, "");
 
@@ -137,6 +139,7 @@ export class InfisicalStore extends Store {
       { key: FIELD_ID, value: ctx.key_id },
       { key: FIELD_SITE, value: ctx.site },
       ...(ctx.meta ? [{ key: FIELD_PERMS, value: ctx.meta }] : []),
+      ...Object.entries(facts.flat(ctx.facts, { skip: facts.OWN_FIELDS })).map(([k, v]) => ({ key: k, value: v })),
     ];
     const body = new TextEncoder().encode(pyDumps({
       ...sc,
@@ -244,6 +247,64 @@ export class InfisicalStore extends Store {
 
   override describe(ptr: Pointer): string {
     return `Infisical: ${scopeOf(ptr).environment} ${lastPart(String(ptr.loc), "/")}`;
+  }
+
+  // ---- key facts: secretMetadata (no minting-marker item: secrets are named after the env var) ----
+  static override factsOnCreate = true;
+
+  override async writeFacts(ptr: Pointer, ctx: KeyCtx, f: Record<string, any>): Promise<void> {
+    const [q, variable] = this.parse(ptr);
+    const s = await this.getSecret(ptr);
+    const m = InfisicalStore.metaOf(s);
+    const v = new Secret(or(get(s, "secretValue"), ""));
+    if (!isMarker(m.managed_by) || fieldOf((n) => m[n], "id") !== ctx.key_id || !(await Store.matches(v, ctx.sha256))) {
+      throw new StoreError("infisical: secret isn't Keystand's (metadata/value mismatch); facts not written", {
+        kind: "refused",
+      });
+    }
+    const keep = (or(get(s, "secretMetadata"), []) as unknown[]).filter((x): x is Record<string, any> =>
+      isObj(x) && !(facts.isFactField(x.key) && !facts.OWN_FIELDS.includes(x.key))
+    );
+    const meta = [
+      ...keep.map((x) => ({ key: get(x, "key") ?? null, value: get(x, "value") ?? null })),
+      ...Object.entries(facts.flat(f, { skip: facts.OWN_FIELDS })).map(([k, x]) => ({ key: k, value: x })),
+    ];
+    // PATCH without secretValue: only the metadata changes
+    const body = new TextEncoder().encode(pyDumps({ ...q, secretMetadata: meta, type: "shared" }));
+    await this.call("PATCH", `/api/v4/secrets/${variable}`, body, null, [v]);
+  }
+
+  override async readFacts(ptr: Pointer): Promise<Record<string, any> | null> {
+    const m = InfisicalStore.metaOf(await this.getSecret(ptr));
+    if (!isMarker(m.managed_by)) return null;
+    const out: Record<string, any> = {};
+    for (const [k, x] of Object.entries(m)) if (facts.isFactField(k) && typeof x === "string") out[k] = x;
+    return out;
+  }
+
+  override async findAll(): Promise<Pointer[]> {
+    const sc = this.scope();
+    const out: Pointer[] = [], seen = new Set<string>();
+    const d = await this.call("GET", "/api/v4/secrets", null, {
+      ...sc,
+      viewSecretValue: "false",
+      metadataFilter: `key=managed_by,value=${MARKER}`,
+    });
+    for (const s of or(get(d, "secrets"), []) as unknown[]) {
+      const m = InfisicalStore.metaOf(s);
+      const kid = fieldOf((n) => m[n], "id"), site = fieldOf((n) => m[n], "site");
+      const key = get(s, "secretKey");
+      if (isMarker(m.managed_by) && key && !seen.has(key) && valid("key_id", kid ?? "") && valid("site", site ?? "")) {
+        seen.add(key);
+        out.push(pointer(
+          this.name,
+          `infisical:${sc.projectId}/${sc.environment}/${validate("var", key)}`,
+          { project_id: sc.projectId, environment: sc.environment, path: sc.secretPath },
+          { key_id: kid, site },
+        ));
+      }
+    }
+    return out;
   }
 }
 

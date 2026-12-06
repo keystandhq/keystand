@@ -6,6 +6,7 @@ importScripts("engine.js"); // in-page functions (doStep, readKey, listKeyRows, 
 importScripts("probe.js"); // sensitiveHost, matchesLogin, classifyProbe (the profile scan)
 importScripts("snapshot.js"); // snapshotPage: the agent's ref tree, keys masked (built from src/extension/snapshot.ts)
 importScripts("replay.js"); // KR6: recipe v2 replay + the hardened drive surface (built from src/extension/replay.ts)
+importScripts("signin.js"); // agent sign-in and sign-up before waiting for the human (docs/agent-sign-in.md)
 importScripts("injection.js"); // KRI: prompt-injection checks (built from src/core/injection.ts; docs/research/prompt-injection.md)
 
 const SERVER = "http://127.0.0.1:8799"; // the Python helper (keystand-py serve)
@@ -378,6 +379,69 @@ async function waitForHuman(tabId, badge, done, kind, message) {
 const waitForHumanLogin = (tabId, recipe) =>
   waitForHuman(tabId, "LOGIN", async () => !(await isLoginPage(tabId, recipe)), "needs-login", "Timed out waiting for you to log in");
 
+// ---------- agent sign-in (docs/agent-sign-in.md; extension/signin.js) ----------
+// In the ISOLATED world: the page's own scripts can't patch the DOM methods signInPage calls.
+async function inSignIn(tabId, arg) {
+  const [res] = await chrome.scripting.executeScript({ target: { tabId }, world: "ISOLATED", func: signInPage, args: [arg] });
+  if (res && res.error) throw new Error("page-error");
+  return res && res.result;
+}
+
+// A run landed on a login page: try the routes the job's policy allows, one page at a time, until the tab is on
+// the recipe's domains and no longer a login page (true) or something is the human's (false, after logging why).
+// `log` collects run events (fixed kinds only: signInEvent). Never clicks off the recipe's domains except the
+// provider's chooser and basic-identity consent (signInPage), never types a password, never retries a stop.
+async function trySignIn(tabId, recipe, policy, log) {
+  const pol = signInPolicy(policy);
+  const domains = recipeDomains(recipe);
+  const cfg = (recipe && recipe.signIn) || {};
+  const providers = signInProviders(recipe, pol);
+  const profile = await profileEmail();
+  const tried = { sso: false, autofill: false, email: false, code: false };
+  let code = null, signup = false, route = null;
+  const say = (r, outcome, reason) => log.push(signInEvent("signin", { route: r, outcome, reason }));
+  if (!pol.sign_in && !pol.sign_up) { say("none", "stopped", "policy"); return false; }
+  for (let n = 0; n < 10; n++) {
+    await waitLoaded(tabId);
+    await sleep(n ? 1500 : 300);
+    const t = await chrome.tabs.get(tabId).catch(() => null);
+    if (!t) { say(route || "none", "stopped", "page-error"); return false; }
+    const where = signInWhere(t.url, domains);
+    if (where === "site" && route && !(await isLoginPage(tabId, recipe))) { say(route, "ok"); return true; }
+    if (!where) { say(route || "none", "stopped", "off-domain"); return false; }
+    const provider = where === "provider" ? signInProvider(t.url) : null;
+    const listed = Array.isArray(cfg.sso) ? cfg.sso.filter((x) => SIGNIN_PROVIDERS.includes(x)) : [];
+    const r = await inSignIn(tabId, { where, provider, profile, providers, listed, domains, signup, code, tried: { ...tried },
+      emailCode: !!(cfg.emailCode && cfg.emailCode.from),
+      policy: { sign_in: pol.sign_in, sign_up: pol.sign_up, accept_terms: pol.accept_terms, email_codes: pol.email_codes } }).catch(() => null);
+    if (!r) { say(route || "none", "stopped", "page-error"); return false; }
+    if (r.outcome === "stopped") { say(r.route, "stopped", r.reason); return false; }
+    route = route || r.route;
+    if (r.outcome === "need-code") {
+      const out = await gmailFetch({ from: cfg.emailCode.from, since: cfg.emailCode.since || 10, want: "code" }, {}, tabId).catch(() => null);
+      if (!out || !out.code) { say("email-code", "stopped", "no-code"); return false; }
+      code = out.code;
+      continue;
+    }
+    if (r.route === "sso") { tried.sso = true; signup = true; }
+    if (r.route === "autofill") tried.autofill = true;
+    if (r.route === "email-code" && r.outcome === "clicked") { tried.email = true; signup = true; }
+    if (r.route === "email-code" && r.outcome === "filled") { tried.code = true; code = null; }
+    if ((r.route === "consent" || r.consent) && !log.some((e) => e.event === "consent accepted (basic identity)")) {
+      log.push(signInEvent("consent", { site: recipe.site, provider: r.provider }));
+    }
+    if (r.route === "terms" && !log.some((e) => e.event === "terms accepted")) log.push(signInEvent("terms", { site: recipe.site, url: r.termsUrl, domains }));
+  }
+  say(route || "none", "stopped", "too-many-steps");
+  return false;
+}
+
+// The run's first login page: sign in if the policy allows it, else (or when that stops) wait for the human.
+async function signInOrWait(tabId, recipe, opts) {
+  const log = opts.signinLog || (opts.signinLog = []);
+  if (!(await trySignIn(tabId, recipe, opts.policy, log))) await waitForHumanLogin(tabId, recipe);
+}
+
 // recipe.reauthPatterns: a "confirm your password" (sudo mode) screen is a human step too.
 async function waitIfReauth(tabId, recipe, where) {
   if (!(recipe.reauthPatterns || []).length) return;
@@ -463,7 +527,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
   let t = await waitLoaded(tab.id);
   await sleep(1200); // SPA login walls render after load
   if (await isLoginPage(tab.id, recipe)) {
-    await waitForHumanLogin(tab.id, recipe);
+    await signInOrWait(tab.id, recipe, opts);
     await chrome.tabs.update(tab.id, { url: recipe.startUrl });
     await sleep(300);
     await waitLoaded(tab.id);
@@ -591,7 +655,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
   // dismissed the reveal and the key is stored. A failed run keeps the tab: the CLI's "finish by hand"
   // message points the human at it.
   await chrome.tabs.remove(tab.id).catch(() => {});
-  return { key: found, account, newRows, sawBefore: !!before, rowDisplays };
+  return { key: found, account, newRows, sawBefore: !!before, rowDisplays, signin: opts.signinLog || [] };
 }
 
 // ---------- ENGINE 6: recipe format v2 ----------
@@ -701,7 +765,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
   await waitLoaded(tab.id);
   await sleep(1200);
   if (await isLoginPage(tab.id, recipe)) {
-    await waitForHumanLogin(tab.id, recipe);
+    await signInOrWait(tab.id, recipe, opts);
     await chrome.tabs.update(tab.id, { url: recipe.startUrl });
     await sleep(300);
     await waitLoaded(tab.id);
@@ -819,7 +883,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
   // dismissed the reveal and the key is stored. A failed run keeps the tab: the CLI's "finish by hand"
   // message points the human at it.
   await chrome.tabs.remove(tab.id).catch(() => {});
-  return { key: found, account, newRows, sawBefore: !!before, rowDisplays };
+  return { key: found, account, newRows, sawBefore: !!before, rowDisplays, signin: opts.signinLog || [] };
 }
 
 // Canary for v2 (keystand recipe test): replay up to, not including, the mint click (located, not clicked).
@@ -1023,8 +1087,9 @@ async function handleJob(job, opt = {}) {
       // The helper sends the recipe it resolved, so both sides run the same one.
       const recipe = a.recipe || await getRecipe(job.site || a.site);
       try {
-        const { key, account, newRows, sawBefore, rowDisplays } = await runRecipe(job.site || a.site, { label: a.label, recipe, keyRegex: typeof a.keyRegex === "string" ? a.keyRegex : null });
-        return { key, account, profile: await profileEmail(), newRows, sawBefore, rowDisplays, envVar: recipe && recipe.envVar };
+        // a.policy: the effective sign-in settings the helper sent (`keystand settings`); none -> signInPolicy denies
+        const { key, account, newRows, sawBefore, rowDisplays, signin } = await runRecipe(job.site || a.site, { label: a.label, recipe, keyRegex: typeof a.keyRegex === "string" ? a.keyRegex : null, policy: a.policy || null });
+        return { key, account, profile: await profileEmail(), newRows, sawBefore, rowDisplays, signin, envVar: recipe && recipe.envVar };
       } catch (e) {
         // At or after the mint click a key may exist: offer "finish by hand" in the popup.
         if (a.manual && a.manual.token && pastMint(recipe, errorInfo(e))) await saveManual(job.site || a.site, recipe, a.manual.token, opt.next ? "next" : "python");

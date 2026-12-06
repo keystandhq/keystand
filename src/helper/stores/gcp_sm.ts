@@ -32,6 +32,7 @@ import {
 } from "./base.ts";
 import type { Result } from "./runner.ts";
 import { get, lastPart, or, rstripBytes, scopeOf } from "./_py.ts";
+import * as facts from "../../core/facts.ts";
 
 export const PERM_LABELS = 8; // perms/scope labels at most (GCP allows 64 labels per secret)
 export const ID_RE = new RegExp(`^(?:${STORED_NAMES.join("|")})-([a-z0-9][a-z0-9_-]{0,63})-([0-9a-f]{12})$`);
@@ -206,6 +207,107 @@ export class GcpSmStore extends Store {
 
   override describe(ptr: Pointer): string {
     return `Google Secret Manager: ${scopeOf(ptr).project}/${ptr.loc}`;
+  }
+
+  // ---- key facts: labels (ids, dates, states; lowercase [a-z0-9_-] up to 63; times as 20261206t100200z) ----
+  static override markerItem = true;
+  static readonly LABEL_FACTS = [
+    "keystand_site_key_id",
+    "keystand_created",
+    "keystand_expires",
+    "keystand_state",
+    "keystand_source",
+    "keystand_minting",
+    "keystand_updated",
+  ];
+  static readonly LABEL_VALUE = /^[a-z0-9_-]{1,63}$/;
+
+  private static timeLabel(v: string): string | null {
+    const t = facts.parseTime(v);
+    return t
+      ? t.toISOString().replace(/\.\d{3}Z$/, "z").replaceAll("-", "").replaceAll(":", "").replace("T", "t")
+      : null;
+  }
+
+  private static timeBack(v: string | null | undefined): string | null {
+    const m = (v ?? "").match(/^(\d{4})(\d{2})(\d{2})t(\d{2})(\d{2})(\d{2})z$/);
+    return m ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}Z` : null;
+  }
+
+  static factLabels(f: Record<string, any> | null): Record<string, string> {
+    const out: Record<string, string> = {};
+    for (
+      let [k, v] of Object.entries(
+        facts.flat(f, { maxLen: 100, history: false, only: GcpSmStore.LABEL_FACTS }),
+      ) as Array<[string, string | null]>
+    ) {
+      if (k === "keystand_updated") v = GcpSmStore.timeLabel(v!);
+      else if (k === "keystand_minting") {
+        const i = v!.indexOf(" ");
+        const m = (i < 0 ? v! : v!.slice(0, i)).toLowerCase();
+        const t = GcpSmStore.timeLabel(i < 0 ? "" : v!.slice(i + 1));
+        v = t && /^[a-z0-9-]{1,40}$/.test(m) ? `${m}_${t}` : null;
+      }
+      if (v && GcpSmStore.LABEL_VALUE.test(v)) out[k] = v;
+    }
+    return out;
+  }
+
+  override async writeFacts(ptr: Pointer, ctx: KeyCtx, f: Record<string, any>): Promise<void> {
+    const sid = this.sidOf(ptr);
+    const cur = await this.describeSecret(sid);
+    const lab = or(get(or(cur, {}), "labels"), {});
+    if (!cur || !isMarker(get(lab, "managed_by")) || fieldOf((n) => get(lab, n), "id") !== ctx.key_id) {
+      throw new StoreError("gcp-sm: secret isn't Keystand's (label mismatch); facts not written", { kind: "refused" });
+    }
+    const v = await this.read(ptr);
+    if (!(await Store.matches(v, ctx.sha256))) {
+      throw new StoreError("gcp-sm: secret holds another value; facts not written", { kind: "refused" });
+    }
+    const fresh = GcpSmStore.factLabels(f);
+    const gone = Object.keys(lab).filter((k) => GcpSmStore.LABEL_FACTS.includes(k) && !(k in fresh));
+    const args = ["secrets", "update", sid];
+    if (Object.keys(fresh).length) {
+      args.push("--update-labels=" + Object.entries(fresh).map(([k, x]) => `${k}=${x}`).join(","));
+    }
+    if (gone.length) args.push("--remove-labels=" + gone.join(","));
+    if (Object.keys(fresh).length || gone.length) await this.cli([...args, ...this.common()], { secrets: [v] });
+  }
+
+  override async readFacts(ptr: Pointer): Promise<Record<string, any> | null> {
+    const lab = or(get(or(await this.describeSecret(this.sidOf(ptr)), {}), "labels"), {});
+    if (!isMarker(get(lab, "managed_by"))) return null;
+    const out: Record<string, any> = {};
+    for (const k of [FIELD_ID, FIELD_SITE, ...GcpSmStore.LABEL_FACTS]) {
+      if (typeof get(lab, k) === "string") out[k] = get(lab, k);
+    }
+    if ("keystand_updated" in out) out.keystand_updated = GcpSmStore.timeBack(out.keystand_updated);
+    if ("keystand_minting" in out) {
+      const s = out.keystand_minting as string, i = s.lastIndexOf("_");
+      const m = i < 0 ? "" : s.slice(0, i), t = GcpSmStore.timeBack(i < 0 ? s : s.slice(i + 1));
+      out.keystand_minting = m && t ? `${m} ${t}` : null;
+    }
+    return Object.fromEntries(Object.entries(out).filter(([, x]) => x));
+  }
+
+  override async findAll(): Promise<Pointer[]> {
+    const out: Pointer[] = [], seen = new Set<string>();
+    for (const marker of STORED_NAMES) {
+      const d = or(
+        (await this.cli(["secrets", "list", `--filter=labels.managed_by=${marker}`, "--format=json", ...this.common()]))
+          .json(),
+        [],
+      );
+      for (const s of Array.isArray(d) ? d : []) {
+        const sid = lastPart(String(get(s, "name") || ""), "/");
+        const m = sid.match(ID_RE);
+        if (m && !seen.has(sid)) {
+          seen.add(sid);
+          out.push(pointer(this.name, sid, { project: this.opt("project") }, { key_id: m[2], site: m[1] }));
+        }
+      }
+    }
+    return out;
   }
 }
 

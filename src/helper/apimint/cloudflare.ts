@@ -1132,6 +1132,7 @@ export class Cloudflare {
     }
     const old = await this.creatorEntry();
     const res = await this.fl.importKey(SITE, token, {
+      keychainOnly: true,
       varName: CREATOR_VAR,
       label: old ? null : CREATOR_LABEL,
       perms: CREATOR_PERMS,
