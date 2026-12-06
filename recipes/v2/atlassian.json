@@ -68,10 +68,10 @@
     }
   ],
   "check": {
-    "url": "https://{$ATLASSIAN_SITE}.atlassian.net/rest/api/3/myself",
+    "url": "https://$ATLASSIAN_SITE.atlassian.net/rest/api/3/myself",
     "header": "Authorization",
     "value": "Basic {b64($ATLASSIAN_EMAIL:{key})}",
-    "note": "Site-scoped myself (verified 200 live 2026-12-06: accountId, active). api.atlassian.com/me is OAuth-Bearer-ONLY — Basic 401s, never wire it. Needs ATLASSIAN_SITE (site subdomain, e.g. profile-b) + ATLASSIAN_EMAIL in env; unset var = no request, verdict unknown. url $VAR expansion + {b64()} landed in both runners 2026-12-06."
+    "note": "Site-scoped myself (verified 200 live 2026-12-06: accountId, active). api.atlassian.com/me is OAuth-Bearer-ONLY — Basic 401s, never wire it. Needs ATLASSIAN_SITE (site subdomain, e.g. profile-b) + ATLASSIAN_EMAIL in env; unset var = no request, verdict unknown. SYNTAX TRAP (cost a debug cycle 2026-12-06): env refs in check.url are $VAR or ${VAR} — brace-around {$VAR} expands the var but leaves literal braces in the hostname, which sails the domain guard and dies at DNS as a permanent 'unknown'. {b64()} keeps brace style; env refs don't."
   },
   "revoke": {
     "rowButton": "Revoke token",

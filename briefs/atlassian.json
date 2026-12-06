@@ -102,7 +102,7 @@
   },
   "check": {
     "value": {
-      "url": "https://{$ATLASSIAN_SITE}.atlassian.net/rest/api/3/myself",
+      "url": "https://$ATLASSIAN_SITE.atlassian.net/rest/api/3/myself",
       "method": "GET",
       "header": "Authorization",
       "value": "Basic {b64($ATLASSIAN_EMAIL:{key})}"
