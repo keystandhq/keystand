@@ -1,24 +1,24 @@
 """Read-only Gmail access for a Chrome profile: find a verification code or confirmation link that a
-site just emailed, without Keyrack ever holding the account's password.
+site just emailed, without Keystand ever holding the account's password.
 
 This is deliberately NOT a kgstores.Store: it isn't a secret delivered to a project, it's a capability
-Keyrack uses on itself while running a recipe. Separate storage, separate commands, separate Keychain
-service ("keyrack-gmail", never "keyrack"), so it can never be confused with a tracked API key.
+Keystand uses on itself while running a recipe. Separate storage, separate commands, separate Keychain
+service ("keystand-gmail", never "keystand"; "keyrack-gmail" read from before the rename), so it can never be confused with a tracked API key.
 
-One-time setup (`keyrack gmail connect <email> --client-id ... --client-secret ...`):
+One-time setup (`keystand-py gmail connect <email> --client-id ... --client-secret ...`):
   - You create your own Google Cloud OAuth client (type "Desktop app" needs no redirect URI
-    allowlisting; any 127.0.0.1 port works). Keyrack never creates or touches that Cloud project.
+    allowlisting; any 127.0.0.1 port works). Keystand never creates or touches that Cloud project.
   - This opens a real browser tab to Google's own consent screen. You pick the account and click
-    Allow; Keyrack never sees the Google password, never drives that click.
+    Allow; Keystand never sees the Google password, never drives that click.
   - Scope requested: gmail.readonly only (never send, never modify, never delete).
-  - The refresh token is stored in Keychain under its own service; `~/.keyrack/gmail.json` keeps only
+  - The refresh token is stored in Keychain under its own service; `~/.keystand/gmail.json` keeps only
     non-secret bookkeeping (which emails are connected, when).
 
-Day to day (`keyrack gmail check <email> --from <sender>`):
+Day to day (`keystand-py gmail check <email> --from <sender>`):
   - Refreshes a short-lived access token (never persisted), searches for the newest matching message,
     and extracts a short verification code or the first confirmation-looking link.
   - Returns only that extracted code/link plus a short snippet for context -- never the full email body,
-    never printed to a log file, same spirit as Keyrack never logging a key value.
+    never printed to a log file, same spirit as Keystand never logging a key value.
 """
 import http.server
 import json
@@ -37,8 +37,11 @@ SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 GMAIL_API = "https://gmail.googleapis.com/gmail/v1/users/me"
-SERVICE = "keyrack-gmail"          # Keychain service; never shares "keyrack" (the key vault's service)
-REGISTRY = Path.home() / ".keyrack" / "gmail.json"   # non-secret bookkeeping only: no tokens in here
+SERVICE = "keystand-gmail"         # Keychain service; never shares "keystand" (the key vault's service)
+OLD_SERVICES = ("keyrack-gmail",)  # before the 2026-12-06 rename: read and deleted, never written
+REGISTRY = Path.home() / ".keystand" / "gmail.json"   # non-secret bookkeeping only: no tokens in here
+if not REGISTRY.parent.is_dir() and (Path.home() / ".keyrack").is_dir():   # data dir not moved (yet): compat.py
+    REGISTRY = Path.home() / ".keyrack" / "gmail.json"
 DEFAULT_PORT = 8923
 
 CODE_RE = re.compile(r"(?<![0-9A-Za-z])(\d[\d -]{3,9}\d)(?![0-9A-Za-z])")
@@ -62,22 +65,25 @@ def _security(args, stdin=None):
 def _store_secret(email: str, blob: dict):
     import binascii
     hexv = binascii.hexlify(json.dumps(blob).encode()).decode()
-    cmd = (f'add-generic-password -U -s "{SERVICE}" -a "{email}" -l "keyrack-gmail {email}" -X {hexv}\n').encode()
+    cmd = (f'add-generic-password -U -s "{SERVICE}" -a "{email}" -l "keystand-gmail {email}" -X {hexv}\n').encode()
     rc, _, err = _security(["-i"], stdin=cmd)
     if rc != 0:
         raise GmailError(f"keychain write failed: {err.decode(errors='replace').strip()}")
 
 
 def _read_secret(email: str) -> dict:
-    rc, out, err = _security(["find-generic-password", "-s", SERVICE, "-a", email, "-w"])
+    for svc in (SERVICE, *OLD_SERVICES):
+        rc, out, err = _security(["find-generic-password", "-s", svc, "-a", email, "-w"])
+        if rc == 0:
+            break
     if rc != 0:
-        raise GmailError(f"no Gmail connection stored for {email} (run: keyrack gmail connect {email} ...)")
+        raise GmailError(f"no Gmail connection stored for {email} (run: keystand-py gmail connect {email} ...)")
     return json.loads(out.decode())
 
 
 def _delete_secret(email: str) -> bool:
-    rc, _, _ = _security(["delete-generic-password", "-s", SERVICE, "-a", email])
-    return rc == 0
+    gone = [_security(["delete-generic-password", "-s", svc, "-a", email])[0] == 0 for svc in (SERVICE, *OLD_SERVICES)]
+    return any(gone)
 
 
 # ---------------------------------------------------------------- non-secret bookkeeping
@@ -97,7 +103,7 @@ def _save_registry(reg: dict):
 
 def status() -> dict:
     reg = _load_registry()
-    return {"schema": "keyrack.gmail.status/1", "connections": reg.get("connections", {})}
+    return {"schema": "keystand.gmail.status/1", "connections": reg.get("connections", {})}
 
 
 # ---------------------------------------------------------------- OAuth (loopback / "Desktop app" flow)
@@ -121,7 +127,7 @@ def _catch_redirect(port: int, expected_state: str, timeout: int) -> str:
             self.send_response(200)
             self.send_header("Content-Type", "text/html")
             self.end_headers()
-            msg = "Connected. You can close this tab." if "code" in result else f"Keyrack: {result.get('error')}"
+            msg = "Connected. You can close this tab." if "code" in result else f"Keystand: {result.get('error')}"
             self.wfile.write(f"<html><body style='font-family:sans-serif'>{msg}</body></html>".encode())
             done.set()
 
@@ -154,7 +160,7 @@ def connect(email: str, client_id: str, client_secret: str, *, port: int = DEFAU
         open_browser(url)
     except Exception:
         pass
-    print(f"keyrack: opening your browser for Google's consent screen (sign in as {email}, read-only Gmail "
+    print(f"keystand: opening your browser for Google's consent screen (sign in as {email}, read-only Gmail "
           f"access). If it didn't open: {url}")
     code = _catch_redirect(port, state, timeout)
     tok = _post(TOKEN_URL, {"code": code, "client_id": client_id, "client_secret": client_secret,
@@ -170,7 +176,7 @@ def connect(email: str, client_id: str, client_secret: str, *, port: int = DEFAU
     reg = _load_registry()
     reg.setdefault("connections", {})[email] = {"connectedAt": _now(), "scope": SCOPE}
     _save_registry(reg)
-    return {"schema": "keyrack.gmail.connect/1", "email": email, "scope": SCOPE}
+    return {"schema": "keystand.gmail.connect/1", "email": email, "scope": SCOPE}
 
 
 def disconnect(email: str) -> bool:
@@ -273,13 +279,13 @@ def check(email: str, *, frm: str = None, since_minutes: int = 30) -> dict:
     listing = _get(f"{GMAIL_API}/messages", access, q=" ".join(q_parts), maxResults=5)
     msgs = listing.get("messages") or []
     if not msgs:
-        return {"schema": "keyrack.gmail.check/1", "email": email, "found": False,
+        return {"schema": "keystand.gmail.check/1", "email": email, "found": False,
                 "note": f"nothing from the last {since_minutes}m" + (f" from {frm}" if frm else "")}
     full = _get(f"{GMAIL_API}/messages/{msgs[0]['id']}", access, format="full")
     headers = {h["name"].lower(): h["value"] for h in (full.get("payload") or {}).get("headers", [])}
     text = _flatten_text(full.get("payload") or {})
     found = _extract(text)
-    return {"schema": "keyrack.gmail.check/1", "email": email, "found": True,
+    return {"schema": "keystand.gmail.check/1", "email": email, "found": True,
             "from": headers.get("from"), "subject": headers.get("subject"), "date": headers.get("date"),
             "code": found.get("code"), "link": found.get("link"),
             "snippet": (full.get("snippet") or "")[:200]}

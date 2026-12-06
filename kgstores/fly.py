@@ -64,7 +64,7 @@ class FlyStore(Store):
     # ---- store ----
     # DIGEST in `fly secrets list` is computed server-side with a key (Fly staff, community.fly.io/t/1049;
     # flyctl passes fly-go AppSecret.Digest through): it can't be recomputed from a value, so matching is by
-    # name + updated time and Keyrack's own delivery record, never by digest.
+    # name + updated time and Keystand's own delivery record, never by digest.
     detect_rules = ({"file": "fly.toml", "why": "fly.toml",
                      "opts": {"app": ("fly.toml", "re", r"^\s*app\s*=\s*['\"]([^'\"]+)['\"]")}},)
     list_by = "date"

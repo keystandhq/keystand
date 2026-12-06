@@ -1,5 +1,5 @@
-"""`keyrack init`: read a repo, work out which keys it needs and where they should go, and build a
-.keyrack.json the existing config rules accept. Stdlib only; no network, no subprocess except
+"""`keystand-py init`: read a repo, work out which keys it needs and where they should go, and build a
+.keystand.json the existing config rules accept. Stdlib only; no network, no subprocess except
 `git` (remote URL, ignore check) through env_file's git helper. Values in .env files are never kept or printed: only variable
 names, plus whether a value is a 1Password `op://` reference.
 
@@ -252,7 +252,7 @@ def _printable(s):
 
 
 def run_command(stores, start: dict, env_file=".env", op_file=None, infisical_env=None) -> dict:
-    """How the app receives the keys Keyrack placed: {"command", "how"}."""
+    """How the app receives the keys Keystand placed: {"command", "how"}."""
     cmd = (start or {}).get("cmd") or "<your start command>"
     stores = set(stores)
     if "doppler" in stores:
@@ -263,7 +263,7 @@ def run_command(stores, start: dict, env_file=".env", op_file=None, infisical_en
     if "op" in stores:
         f = op_file or ".env.tpl"
         return {"command": f"op run --env-file {f} -- {cmd}",
-                "how": f"1Password resolves the op:// references in {f} (point them at the Keyrack items)"}
+                "how": f"1Password resolves the op:// references in {f} (point them at the Keystand items)"}
     if "env" in stores:
         le = (start or {}).get("loads_env")
         if le:
@@ -321,8 +321,8 @@ def build(root, sc: dict, recipes: dict, cfg, status) -> dict:
         missing = [o for o in REQUIRED.get(name, ()) if not merged.get(o)]
         if missing:
             row.update(state="not set up", next=(m.get("missing_why") + "; " if m.get("missing_why") else "") +
-                       f"set {', '.join(f'{name}.{o}' for o in missing)} in ~/.keyrack/config.json "
-                       f"(stores.{name}) or .keyrack.json store_options, then rerun keyrack init")
+                       f"set {', '.join(f'{name}.{o}' for o in missing)} in ~/.keystand/config.json "
+                       f"(stores.{name}) or .keystand.json store_options, then rerun keystand-py init")
             detected.append(row)
             continue
         st = status(name, {k: v for k, v in merged.items() if not k.startswith("_")})
@@ -334,7 +334,7 @@ def build(root, sc: dict, recipes: dict, cfg, status) -> dict:
             usable[name] = row
         elif not cls.experimental and not cls.caps.detect_only and st.ready:
             row.update(state="suggested", next=f"ready, but your global config doesn't enable it: add \"{name}\" to "
-                       f"\"default\" (or \"stores\": {{\"{name}\": {{}}}}) in ~/.keyrack/config.json, then rerun keyrack init")
+                       f"\"default\" (or \"stores\": {{\"{name}\": {{}}}}) in ~/.keystand/config.json, then rerun keystand-py init")
         else:
             row.update(state="not set up", next=st.fix or cls.install_hint or st.detail)
         detected.append(row)
@@ -370,7 +370,7 @@ def build(root, sc: dict, recipes: dict, cfg, status) -> dict:
         notes.append({"fly": "fly: secrets are staged; the next `fly deploy` applies them",
                       "wrangler": "wrangler: each secret put deploys a new Worker version",
                       "vercel": "vercel: production env vars; redeploy to pick them up"}[d])
-    return {"schema": "keyrack.init/1", "root": str(root), "needed": needed, "unknown": unknown,
+    return {"schema": "keystand.init/1", "root": str(root), "needed": needed, "unknown": unknown,
             "vault": {"store": vault or "env", "why": why}, "deploy": deploy, "detected": detected,
             "config": conf, "run": run, "notes": notes,
             "scan": {"files": sc["files"], "truncated": sc["truncated"], "env_files": sc["env_files"]}}
@@ -404,7 +404,7 @@ def dumps(d) -> str:
 
 def diff(old_text: str, new_text: str) -> str:
     return "".join(difflib.unified_diff(old_text.splitlines(True), new_text.splitlines(True),
-                                        ".keyrack.json (now)", ".keyrack.json (after init)"))
+                                        ".keystand.json (now)", ".keystand.json (after init)"))
 
 
 def gitignore_state(root: Path, name=".env") -> str:

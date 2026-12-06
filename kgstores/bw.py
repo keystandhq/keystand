@@ -2,15 +2,16 @@
 
 Verified against https://bitwarden.com/help/cli/ (2026-12-04): `bw status` JSON, `bw create item` and
 `bw create folder` reading base64 JSON from stdin, `bw list items --search --folderid`, `bw get item`,
-`bw delete item [--permanent]`, `--nointeraction`. Keyrack never runs `bw unlock` or sees a password.
-Items: folder "KeyGal", name keygal/<site>/<id>, login.password = key, custom fields managed_by=keygal,
-keygal_id, keygal_site.
+`bw delete item [--permanent]`, `--nointeraction`. Keystand never runs `bw unlock` or sees a password.
+Items: folder "Keystand", name keystand/<site>/<id>, login.password = key, custom fields managed_by=keystand,
+keystand_id, keystand_site. Items made before the 2026-12-06 rename (folder "KeyGal", keygal/... names, keygal_*
+fields) are still found (with no folder configured, the old default folders are searched too), read and deleted.
 """
 import base64
 import json
 
-from .base import (Caps, DEFAULT_FOLDER, FIELD_ID, FIELD_PERMS, FIELD_SITE, MARKER, STORED_NAME, Secret, Store, StoreError, StoreStatus, item_name,
-                   parse_item_name, pointer, validate)
+from .base import (Caps, DEFAULT_FOLDER, FIELD_ID, FIELD_PERMS, FIELD_SITE, MARKER, OLD_DEFAULT_FOLDERS, STORED_NAMES, Secret,
+                   Store, StoreError, StoreStatus, field_value, is_marker, item_name, parse_item_name, pointer, validate)
 
 
 def _enc(obj) -> bytes:
@@ -54,8 +55,8 @@ class BwStore(Store):
             return "locked"
         return super().error_kind(r)
 
-    def _folder_id(self, create):
-        name = self.folder_name()
+    def _folder_id(self, create, name=None):
+        name = name or self.folder_name()
         for f in self.cli(["list", "folders", "--search", name, "--nointeraction"]).json() or []:
             if f.get("name") == name:
                 return validate("opaque", f["id"])
@@ -73,7 +74,7 @@ class BwStore(Store):
         return next((f.get("value") for f in item.get("fields") or [] if f.get("name") == name), None)
 
     def _ours(self, item, kid):
-        return self._f(item, "managed_by") == MARKER and self._f(item, FIELD_ID) == kid
+        return is_marker(self._f(item, "managed_by")) and field_value(lambda n: self._f(item, n), "id") == kid
 
     def store(self, ctx, secret):
         fid = self._folder_id(create=True)
@@ -82,7 +83,7 @@ class BwStore(Store):
             if it.get("name") == name and self._ours(it, ctx.key_id) and \
                     self.matches(Secret(((it.get("login") or {}).get("password")) or ""), ctx.sha256):
                 return pointer(self.name, validate("opaque", it["id"]), {"folder": self.folder_name(), "name": name})
-        item = {"type": 1, "name": name, "folderId": fid, "notes": "Managed by Keyrack", "favorite": False,
+        item = {"type": 1, "name": name, "folderId": fid, "notes": "Managed by Keystand", "favorite": False,
                 "login": {"username": None, "password": secret.reveal_str(), "uris": []},
                 "fields": [{"name": "managed_by", "value": MARKER, "type": 0},
                            {"name": FIELD_ID, "value": ctx.key_id, "type": 0},
@@ -107,20 +108,25 @@ class BwStore(Store):
         return Secret(pw)
 
     def find(self, q):
-        fid = self._folder_id(create=False)
-        if not fid:
-            return []
-        out = []
-        for it in self._items(fid, f"{STORED_NAME}/{q.site}/"):
-            parsed = parse_item_name(it.get("name"))
-            if parsed and parsed[0] == q.site and self._ours(it, parsed[1]):
-                out.append(pointer(self.name, validate("opaque", it["id"]), {"folder": self.folder_name(),
-                                                                             "name": it["name"]}, key_id=parsed[1]))
+        folders = [self.opt("folder")] if self.opt("folder") else [DEFAULT_FOLDER, *OLD_DEFAULT_FOLDERS]
+        out, seen = [], set()
+        for folder in folders:
+            fid = self._folder_id(create=False, name=folder)
+            if not fid:
+                continue
+            for prefix in STORED_NAMES:
+                for it in self._items(fid, f"{prefix}/{q.site}/"):
+                    parsed = parse_item_name(it.get("name"))
+                    if parsed and parsed[0] == q.site and self._ours(it, parsed[1]) and it.get("id") not in seen:
+                        seen.add(it.get("id"))
+                        out.append(pointer(self.name, validate("opaque", it["id"]), {"folder": folder,
+                                                                                     "name": it["name"]}, key_id=parsed[1]))
         return out
 
     def meta(self, ptr):
         self.check_pointer(ptr)
-        return self._f(self._get(ptr["loc"]), FIELD_PERMS)
+        it = self._get(ptr["loc"])
+        return field_value(lambda n: self._f(it, n), "perms")
 
     def delete(self, ptr, ctx):
         self.check_pointer(ptr)
@@ -131,7 +137,7 @@ class BwStore(Store):
                 return "absent"
             raise
         if not self._ours(it, ctx.key_id):
-            raise StoreError("bw: item isn't Keyrack's (marker/id mismatch); left alone", kind="refused")
+            raise StoreError("bw: item isn't Keystand's (marker/id mismatch); left alone", kind="refused")
         self.cli(["delete", "item", ptr["loc"], "--nointeraction"] + (["--permanent"] if self.opt("permanent") else []))
         return "deleted"
 

@@ -4,10 +4,10 @@ Writes go through `security -i` with the command on stdin, so nothing secret is 
 The value is passed as hex (`-X`), so any key works (the old SAFE_RE refusal is gone) and the
 command line `security -i` parses can't be broken out of: every other interpolated piece is
 checked against a strict allowlist first (fuzz-tested).
-Items: service "keyrack", account "<site>:<id>", label "keyrack <site>:<id>", comment "keyrack:<id>".
-Keys made before the rename live under service "keygal" (OLD_SERVICE). They are not moved: reads, `exists`
-and deletes look under the configured/pointer service, then "keyrack", then "keygal"; writes only go to
-the first. The account names a single key, so finding it under either service is the same key.
+Items: service "keystand", account "<site>:<id>", label "keystand <site>:<id>", comment "keystand:<id>".
+Keys made before the renames live under service "keyrack" (2026-12-05..06) or "keygal" (OLD_SERVICES). They
+are not moved: reads, `exists` and deletes look under the configured service, then "keystand", then "keyrack",
+then "keygal"; writes only go to the first. The account names a single key, so finding it under either service is the same key.
 """
 import binascii
 import re
@@ -16,8 +16,9 @@ from .base import Caps, Secret, Store, StoreError, StoreStatus, pointer, validat
 
 STRICT = re.compile(r"^[A-Za-z0-9_.:-]{1,140}$")
 NOT_FOUND = 44   # errSecItemNotFound exit status of `security`
-SERVICE = "keyrack"
-OLD_SERVICE = "keygal"   # before the rename: read and deleted, never written
+SERVICE = "keystand"
+OLD_SERVICES = ("keyrack", "keygal")   # before the renames (newest first): read and deleted, never written
+OLD_SERVICE = OLD_SERVICES[-1]         # kept for callers from the KeyGal rename
 
 
 def _q(s: str) -> str:
@@ -48,7 +49,7 @@ class KeychainStore(Store):
     def services(self):
         """Where to look for an existing item, in order (writes use only service())."""
         out = []
-        for s in (self.service(), SERVICE, OLD_SERVICE):
+        for s in (self.service(), SERVICE, *OLD_SERVICES):
             if s not in out:
                 out.append(s)
         return out
@@ -66,8 +67,8 @@ class KeychainStore(Store):
         svc = self.service()
         hexv = binascii.hexlify(secret.reveal()).decode()
         kid = account.split(":")[1]
-        cmd = (f"add-generic-password -U -s {_q(svc)} -a {_q(account)} -l {_q('keyrack ' + account)} "
-               f"-j {_q('keyrack:' + kid)} -X {hexv}\n")
+        cmd = (f"add-generic-password -U -s {_q(svc)} -a {_q(account)} -l {_q('keystand ' + account)} "
+               f"-j {_q('keystand:' + kid)} -X {hexv}\n")
         return cmd.encode()
 
     def store(self, ctx, secret):
@@ -107,7 +108,7 @@ class KeychainStore(Store):
 
     def delete(self, ptr, ctx):
         acct = self._acct(ptr)
-        if acct.split(":")[1] != ctx.key_id:   # the account name is the Keyrack marker + id
+        if acct.split(":")[1] != ctx.key_id:   # the account name is the Keystand marker + id
             raise StoreError("keychain: pointer doesn't belong to this key", kind="refused")
         gone = [self.cli(["delete-generic-password", "-s", svc, "-a", acct], ok=(0, NOT_FOUND)).rc != NOT_FOUND
                 for svc in self.services()]

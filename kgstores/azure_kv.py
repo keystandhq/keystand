@@ -1,4 +1,4 @@
-"""Azure Key Vault via `az` (EXPERIMENTAL: flags are documented, but the JSON shapes Keyrack parses
+"""Azure Key Vault via `az` (EXPERIMENTAL: flags are documented, but the JSON shapes Keystand parses
 (tags in `secret list`, `.value` in `secret show`) aren't shown in the docs, and `secret delete` is
 marked deprecated there).
 
@@ -7,14 +7,16 @@ https://learn.microsoft.com/en-us/cli/azure/keyvault/secret?view=azure-cli-lates
   az keyvault secret show --vault-name V --name N -o json
   az keyvault secret list --vault-name V -o json
   az keyvault secret delete --vault-name V --name N   [+ purge if stores.azure-kv.purge]
-Name keygal-<site>-<id> (only letters, digits, '-'), tags managed_by/keygal_id/keygal_site.
+Name keystand-<site>-<id> (only letters, digits, '-'), tags managed_by/keystand_id/keystand_site. Secrets from
+before the 2026-12-06 rename (keygal-..., keygal_* tags) are still found and deleted.
 """
 import re
 
-from .base import Caps, FIELD_ID, FIELD_SITE, MARKER, STORED_NAME, Secret, Store, StoreError, StoreStatus, pointer, validate
+from .base import (Caps, FIELD_ID, FIELD_SITE, MARKER, STORED_NAME, STORED_NAMES, Secret, Store, StoreError, StoreStatus,
+                   field_value, is_marker, pointer, validate)
 from .runner import secret_file
 
-NAME_RE = re.compile(rf"^{STORED_NAME}-([a-z0-9-]{{1,64}})-([0-9a-f]{{12}})$")
+NAME_RE = re.compile(rf"^(?:{'|'.join(STORED_NAMES)})-([a-z0-9-]{{1,64}})-([0-9a-f]{{12}})$")
 
 
 class AzureKvStore(Store):
@@ -96,8 +98,8 @@ class AzureKvStore(Store):
         for s in d if isinstance(d, list) else []:
             t = s.get("tags") or {}
             name = (s.get("name") or s.get("id") or "").rstrip("/").rsplit("/", 1)[-1]
-            if t.get("managed_by") == MARKER and t.get(FIELD_SITE) == q.site and NAME_RE.match(name):
-                out.append(pointer(self.name, name, {"vault": self.vault()}, key_id=t.get(FIELD_ID)))
+            if is_marker(t.get("managed_by")) and field_value(t.get, "site") == q.site and NAME_RE.match(name):
+                out.append(pointer(self.name, name, {"vault": self.vault()}, key_id=field_value(t.get, "id")))
         return out
 
     def delete(self, ptr, ctx):
@@ -106,8 +108,8 @@ class AzureKvStore(Store):
         if not cur:
             return "absent"
         t = cur.get("tags") or {}
-        if t.get("managed_by") != MARKER or t.get(FIELD_ID) != ctx.key_id:
-            raise StoreError("azure-kv: secret isn't Keyrack's (tag mismatch); left alone", kind="refused")
+        if not is_marker(t.get("managed_by")) or field_value(t.get, "id") != ctx.key_id:
+            raise StoreError("azure-kv: secret isn't Keystand's (tag mismatch); left alone", kind="refused")
         self.cli(["keyvault", "secret", "delete", "--vault-name", self.vault(), "--name", name, "-o", "none"])
         if self.opt("purge"):
             self.cli(["keyvault", "secret", "purge", "--vault-name", self.vault(), "--name", name])

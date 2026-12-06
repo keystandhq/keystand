@@ -6,7 +6,7 @@ Ledger fields (metadata only, no secrets, no paths):
   "permsSource": "recipe" | "user" | "import" | "site" | "cloudflare-api" (read back from the site's API)
   "permsAt":     ISO time they were recorded
 
-Matching (`keyrack get <site> --perm ... --scope k=v`): a key qualifies when every requested perm is
+Matching (`keystand-py get <site> --perm ... --scope k=v`): a key qualifies when every requested perm is
 granted and every requested scope pair is equal. A granted perm grants a requested one when they are
 equal, or when both have the same number of `:` segments (two or more) and each granted segment is
 the same or `*` ("r2:*" grants "r2:read"; "r2:*" doesn't grant "r2:bucket:read"). A bare "*" or
@@ -19,7 +19,7 @@ import re
 PERM_RE = re.compile(r"^[a-z0-9*][a-z0-9:._*-]{0,63}$")
 SCOPE_KEY_RE = re.compile(r"^[a-z][a-z0-9_.-]{0,31}$")
 SCOPE_VAL_RE = re.compile(r"^[a-z0-9*][a-z0-9:._*-]{0,63}$")
-# Same shape as keyrack's KEY_RE: a long run of letters+digits with no separators looks like a key.
+# Same shape as keystand-py's KEY_RE: a long run of letters+digits with no separators looks like a key.
 KEYLIKE_RE = re.compile(r"(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}")
 MAX_PERMS = 32
 MAX_SCOPE = 12
@@ -147,7 +147,7 @@ def validate_entry(e):
 
 
 def describe(e, unknown="perms ?") -> str:
-    """Compact one-liner for `keyrack list`: 'r2:read,r2:write bucket=media' / 'perms ?'."""
+    """Compact one-liner for `keystand-py list`: 'r2:read,r2:write bucket=media' / 'perms ?'."""
     if not known(e):
         return unknown
     perms, scope = of(e)
@@ -166,7 +166,7 @@ def why_none(site, entries, want_perms=(), want_scope=None) -> str:
     what = (need + (f" on {on}" if on else "")) if need else (on or "the requested scope")
     unknown = sum(1 for x in entries if not known(x))
     n = len(entries)
-    tail = f" ({unknown} with no perms recorded: `keyrack perms <id> --set ...`)" if unknown else ""
+    tail = f" ({unknown} with no perms recorded: `keystand-py perms <id> --set ...`)" if unknown else ""
     return f"{n} {site} key{'s' if n != 1 else ''} exist{'s' if n == 1 else ''} but none has {what}{tail}"
 
 
