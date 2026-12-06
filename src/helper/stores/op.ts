@@ -4,9 +4,11 @@
 //   op item get <id> --vault V --format json --reveal
 //   op item delete <id> --vault V [--archive]
 //   op whoami
+//   op vault list --format json   (no vault configured: which default vault exists; `op` can't create vaults)
 // Items: title keystand/<site>/<id>, tag "keystand", fields credential (CONCEALED), keystand_id, keystand_site.
 // Items from before the rename (title keygal/..., tag "keygal", keygal_* fields, default vault "KeyGal") are still
-// found, read and deleted; with no vault option set, the old default vaults are searched too.
+// found, read and deleted; with no vault option set, the old default vaults are searched too. With no vault
+// configured, new items go to the first of Keystand, Keyrack, KeyGal that exists; with none, op is not ready.
 import {
   Caps,
   DEFAULT_FOLDER,
@@ -60,8 +62,26 @@ export class OpStore extends Store {
   static override after = "restart" as const;
   static override afterNote = "`op run` / `op read` pick it up on the next start";
 
+  static readonly NO_VAULT_FIX = `create a vault named ${DEFAULT_FOLDER} in 1Password, or set stores.op.vault`;
+  private writeVaultCache: string | null = null;
+
   private vaultName(): string {
     return this.opt("vault") || DEFAULT_FOLDER;
+  }
+
+  /** Where new items go: the configured vault, else the first default (Keystand, Keyrack, KeyGal) that exists. */
+  async writeVault(): Promise<string | null> {
+    if (this.opt("vault")) return this.opt("vault");
+    if (this.writeVaultCache === null) {
+      const r = await this.cli(
+        ["vault", "list", "--format", "json", ...(this.opt("account") ? ["--account", this.opt("account")] : [])],
+        { timeout: 15 },
+      );
+      const d = or(r.json(), []);
+      const names = new Set((Array.isArray(d) ? d : []).map((v: any) => get(v, "name")));
+      this.writeVaultCache = DEFAULT_FOLDERS.find((v) => names.has(v)) ?? "";
+    }
+    return this.writeVaultCache || null;
   }
 
   /** Where find looks: the configured vault, else the default and the pre-rename defaults. */
@@ -89,7 +109,17 @@ export class OpStore extends Store {
       if (!(e instanceof StoreError)) throw e;
       return new StoreStatus(true, false, `not signed in (${e.kind})`, this.cls.loginHint);
     }
-    return new StoreStatus(true, true, `signed in; vault ${this.vaultName()}`);
+    let vault: string | null;
+    try {
+      vault = await this.writeVault();
+    } catch (e) {
+      if (!(e instanceof StoreError)) throw e;
+      return new StoreStatus(true, false, `couldn't list vaults (${e.kind})`, OpStore.NO_VAULT_FIX);
+    }
+    if (!vault) {
+      return new StoreStatus(true, false, `signed in; no vault named ${DEFAULT_FOLDER}`, OpStore.NO_VAULT_FIX);
+    }
+    return new StoreStatus(true, true, `signed in; vault ${vault}`);
   }
 
   override errorKind(r: Result) {
@@ -108,17 +138,11 @@ export class OpStore extends Store {
     return super.errorKind(r);
   }
 
-  /** Items tagged with any of our markers in `vault`, each once (an old vault that doesn't exist lists nothing). */
-  private async items(vault = this.vaultName(), tolerateMissing = false): Promise<any[]> {
+  /** Items tagged with any of our markers in `vault`, each once. */
+  private async items(vault = this.vaultName()): Promise<any[]> {
     const out: any[] = [], seen = new Set<string>();
     for (const tag of MARKERS) {
-      let r: Result;
-      try {
-        r = await this.cli(["item", "list", "--tags", tag, "--format", "json", ...this.common(vault)]);
-      } catch (e) {
-        if (tolerateMissing && e instanceof StoreError && e.kind === "not_found") return out;
-        throw e;
-      }
+      const r: Result = await this.cli(["item", "list", "--tags", tag, "--format", "json", ...this.common(vault)]);
       const d = or(r.json(), []);
       for (const i of Array.isArray(d) ? d : []) {
         if (i && typeof i.id === "string" && !seen.has(i.id)) {
@@ -163,14 +187,18 @@ export class OpStore extends Store {
 
   override async store(ctx: KeyCtx, secret: Secret): Promise<Pointer> {
     const title = itemName(ctx.site, ctx.key_id);
-    const existing = (await this.items()).find((i) => get(i, "title") === title);
+    const vault = await this.writeVault();
+    if (!vault) {
+      throw new StoreError(`op: no vault named ${DEFAULT_FOLDER}; ${OpStore.NO_VAULT_FIX}`, { kind: "not_ready" });
+    }
+    const existing = (await this.items(vault)).find((i) => get(i, "title") === title);
     if (existing) {
-      const item = await this.getItem(existing.id);
+      const item = await this.getItem(existing.id, vault);
       if (
         fieldOf((n) => OpStore.field(item, n), "id") === ctx.key_id &&
         await Store.matches(new Secret(or(OpStore.field(item, "credential"), "")), ctx.sha256)
       ) {
-        return pointer(this.name, existing.id, { vault: this.vaultName(), title }, { verified: null });
+        return pointer(this.name, existing.id, { vault, title }, { verified: null });
       }
     }
     const r = await this.cli(
@@ -185,14 +213,14 @@ export class OpStore extends Store {
         MARKER,
         "--format",
         "json",
-        ...this.common(),
+        ...this.common(vault),
         "-",
       ],
       { stdin: new Secret(this.template(ctx, secret)), secrets: [secret] },
     );
     const iid = get(or(r.json(), {}), "id");
     if (!iid) throw new StoreError("op: created the item but got no id back", { kind: "error" });
-    return pointer(this.name, validate("opaque", iid)!, { vault: this.vaultName(), title });
+    return pointer(this.name, validate("opaque", iid)!, { vault, title });
   }
 
   override async read(ptr: Pointer, _ctx: KeyCtx | null = null): Promise<Secret> {
@@ -203,11 +231,21 @@ export class OpStore extends Store {
   }
 
   override async find(q: Query): Promise<Pointer[]> {
-    const out: Pointer[] = [];
+    const out: Pointer[] = [], failed: StoreError[] = [];
     const vaults = this.readVaults();
     for (const vault of vaults) {
-      // the old default vaults may not exist: that's "nothing there", not an error
-      for (const i of await this.items(vault, vault !== vaults[0])) {
+      // as kgstores/op.py: with no vault configured, a default vault that doesn't exist (or can't be listed) is
+      // skipped; only a configured vault failing, or every default failing, is an error (else adoption would silently
+      // never happen and a duplicate key would be minted)
+      let items: any[];
+      try {
+        items = await this.items(vault);
+      } catch (e) {
+        if (!(e instanceof StoreError)) throw e;
+        failed.push(e);
+        continue;
+      }
+      for (const i of items) {
         const parsed = parseItemName(get(i, "title"));
         if (parsed && parsed[0] === q.site && OpStore.ours(i)) {
           out.push(
@@ -218,6 +256,7 @@ export class OpStore extends Store {
         }
       }
     }
+    if (failed.length && (this.opt("vault") || failed.length === vaults.length)) throw failed[failed.length - 1];
     return out;
   }
 

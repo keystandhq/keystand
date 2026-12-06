@@ -64,7 +64,11 @@ export function expandEnvVars(text: string, env: EnvGet, what: string): [string,
  * Inside {b64(...)}: {key} is the key, $VAR / ${VAR} an env var, everything else literal; the whole inside
  * becomes one standard base64 string (HTTP Basic: "Basic {b64($EMAIL:{key})}"). The b64 blocks resolve
  * first, so the key text is never re-scanned; a {b64( that never closes refuses the check (nothing sent). */
-export function expandCheckValue(template: string, key: string, env: EnvGet = denoEnvGet): [string, null] | [null, string] {
+export function expandCheckValue(
+  template: string,
+  key: string,
+  env: EnvGet = denoEnvGet,
+): [string, null] | [null, string] {
   const matches = [...template.matchAll(B64_TPL)];
   if (template.includes("{b64(") && !matches.length) return [null, "check.value: {b64( template never closes"];
   let out = "";
@@ -84,7 +88,11 @@ export function expandCheckValue(template: string, key: string, env: EnvGet = de
  * base64 are resolved HERE, because the extension has no process env and only substitutes {key}.
  * A recipe with no template in sight goes as is ({key} stays the extension's job).
  * Returns [recipe for the dispatch, null], or [null, why]. */
-export function preExpandForExtension(recipe: Obj, key: string, env: EnvGet = denoEnvGet): [Obj, null] | [null, string] {
+export function preExpandForExtension(
+  recipe: Obj,
+  key: string,
+  env: EnvGet = denoEnvGet,
+): [Obj, null] | [null, string] {
   const chk = recipe?.check;
   if (!chk) return [recipe, null];
   const rawUrl = String(chk.url ?? "");

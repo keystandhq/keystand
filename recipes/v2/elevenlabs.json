@@ -118,7 +118,7 @@
   "verified": {
     "level": "lifecycle",
     "at": "2026-12-05",
-    "notes": "Full lifecycle run live 2026-12-05 through Keyrack (profile-b profile): Create Key > name > Expire After 90 days > 10000-credit usage limit > Restrict Key off > Create Key; key (sk_) read from screen; check /v1/user valid; Expires column showed Mar 5; match strong by masked display + label; revoked via Open menu > Delete > Delete; row gone. Needed engine fixes: row climb stops at tr, tooltip/useId attrs aren't ids, row menu triggers get pointer events; helper visible_random counted the unshown sk_ prefix."
+    "notes": "Full lifecycle run live 2026-12-05 through Keyrack (a test Chrome profile): Create Key > name > Expire After 90 days > 10000-credit usage limit > Restrict Key off > Create Key; key (sk_) read from screen; check /v1/user valid; Expires column showed Mar 5; match strong by masked display + label; revoked via Open menu > Delete > Delete; row gone. Needed engine fixes: row climb stops at tr, tooltip/useId attrs aren't ids, row menu triggers get pointer events; helper visible_random counted the unshown sk_ prefix."
   },
   "docs": ["https://elevenlabs.io/docs/api-reference/authentication"],
   "account": {

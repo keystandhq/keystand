@@ -165,8 +165,17 @@ def op():
     d = load("op")
     items = d.setdefault("items", {})
     vault = flag("--vault")
+    # "vaults": the vaults that exist (op can't create one). Unset: every vault exists, and `vault list` shows the
+    # default names plus every vault an item sits in.
+    vaults = d.get("vaults")
     if ARGS[:1] == ["whoami"]:
         out(0, {"user_type": "SERVICE_ACCOUNT"})
+    if ARGS[:2] == ["vault", "list"]:
+        names = vaults if vaults is not None else \
+            sorted({"Keystand", "Keyrack", "KeyGal"} | {it["vault"] for it in items.values()})
+        out(0, [{"id": f"v{i:025d}", "name": n, "content_version": 1} for i, n in enumerate(names)])
+    if vaults is not None and vault is not None and vault not in vaults:
+        out(1, "", f'[ERROR] 2026/12/04 "{vault}" isn\'t a vault in this account. Specify the vault with its UUID or name.\n')
     if ARGS[:2] == ["item", "list"]:
         tag = flag("--tags")
         out(0, [{"id": i, "title": it["title"], "tags": it["tags"], "vault": {"name": it["vault"]}}

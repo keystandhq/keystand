@@ -54,7 +54,7 @@ Failure handling: extension not detected after 90 s prints the exact reason (hel
 2. K resolves site (alias table: "tavily" -> recipe), resolves stores from project config, checks the ledger/stores for an existing working key (S3).
 3. No key: K queues a mint job; the logged-in profile's extension replays the recipe. Popup badge shows "1"; the human sees nothing if confirmation policy allows silent mint (section 5), else a one-tap confirm.
 4. K validates the key (recipe `check` endpoint), writes it to the store(s), records metadata in the ledger.
-5. K prints to A (stdout JSON): `{"status":"ok","site":"tavily","action":"minted","env":"TAVILY_API_KEY","delivered":[{"store":"env","target":".env"},{"store":"1password","target":"op://Dev/Keystand tavily/credential"}],"key_id":"kg_01H…","hint":"tvly-…xxxx"}`.
+5. K prints to A (stdout JSON): `{"status":"ok","site":"tavily","action":"minted","env":"TAVILY_API_KEY","delivered":[{"store":"env","target":".env"},{"store":"1password","target":"op://Dev/Keystand tavily/credential"}],"key_id":"kg_01H…","hint":"tvly-…a1b2"}`.
 6. A continues: it knows the variable exists; it loads it via `keystand run -- <cmd>` or by reading `.env` as its project already does.
 Timing target: under 20 s warm, with at most one human tap on first use of a site.
 
@@ -100,11 +100,11 @@ Safety rule: secrets-looking variables for payment/production (`STRIPE_*`, `AWS_
 5. Batch: `keystand-py revoke --all --site openai --older-than 90d` produces a plan first.
 
 ### S8. Key leaked -> revoke now
-Trigger paths: H runs `keystand panic <key_id|--site X|--hint a9f2>`; the popup has a **"Leaked?"** button per recent key; later, a GitHub secret-scanning email/webhook could trigger it.
+Trigger paths: H runs `keystand panic <key_id|--site X|--hint a1b2>`; the popup has a **"Leaked?"** button per recent key; later, a GitHub secret-scanning email/webhook could trigger it.
 1. Fast path ignoring politeness: bypass reuse logic and `--yes` friction for **that single key only** (the human explicitly invoked it, so one tap is the confirm).
 2. Order: **revoke first, then replace**. Revoke on the site (find row), verify 401, delete from stores. Then offer "Mint replacement and redeliver" (S6 steps).
-3. If the site row cannot be matched with confidence: open the site's key page in the right profile with the likely rows highlighted, and tell H "delete the row ending `…xxxx`". Speed beats certainty here, but state which rule was relaxed.
-4. For keys Keystand never made (pasted hint only): `keystand panic --site openai --hint a9f2 --adopt` matches the hint to a masked row.
+3. If the site row cannot be matched with confidence: open the site's key page in the right profile with the likely rows highlighted, and tell H "delete the row ending `…a1b2`". Speed beats certainty here, but state which rule was relaxed.
+4. For keys Keystand never made (pasted hint only): `keystand panic --site openai --hint a1b2 --adopt` matches the hint to a masked row.
 5. Output includes a post-incident checklist for the human (check usage dashboard, rotate dependent keys, scrub git history), since revoke alone does not undo exposure.
 
 ### S9. New machine
@@ -216,7 +216,7 @@ Compatibility: keep `get` default behavior (`.env` + Keychain) so nothing in the
   "status": "ok | needs_human | error",
   "code": "ok | needs_login | needs_choice | needs_confirm | store_locked | unsupported | ...",
   "site": "tavily", "action": "minted | reused | rotated | revoked | none",
-  "key_id": "kg_01H...", "hint": "tvly-…xxxx",
+  "key_id": "kg_01H...", "hint": "tvly-…a1b2",
   "account": "user@…", "workspace": "acme-corp",
   "env": "TAVILY_API_KEY",
   "delivered": [{"store":"env","target":".env","ok":true},{"store":"1password","target":"op://Dev/Tavily/credential","ok":true}],
@@ -412,9 +412,9 @@ The popup cannot start a process itself; the button uses a native-messaging laun
 |  [ Get key ]  -> .env + 1Password        |
 |                                          |
 | Recent                                   |
-|  OpenAI   sk-…xxxx  today   [..]         |
-|  Tavily   tvly-…xxxx 2d     [..]         |
-|  HF       hf_…xxxx  9d      [..]         |
+|  OpenAI   sk-…1a2b  today   [..]         |
+|  Tavily   tvly-…a1b2 2d     [..]         |
+|  HF       hf_…wXYz  9d      [..]         |
 |                                          |
 | [ Teach a new site ]      Request a site |
 +----------------------------------------+
@@ -504,7 +504,7 @@ Same card appears in an OS notification with action buttons (macOS UNUserNotific
 
 **H. Done** (toast, auto-dismiss after 3 s; never show the key)
 ```
-| (v) Tavily key ready: tvly-…xxxx         |
+| (v) Tavily key ready: tvly-…a1b2         |
 |     saved to .env and 1Password          |
 ```
 Existing behavior copies the key to the clipboard after a manual "Get key". Keep that **only for popup-initiated, human-requested** runs and auto-clear after 30 s; never for agent jobs.
@@ -515,12 +515,12 @@ Existing behavior copies the key to the clipboard after a manual "Get key". Keep
 | Keys   Stores   Sites                     |
 | [ Search ]   filter: all accounts v      |
 +----------------------------------------+
-| OpenAI  sk-…xxxx    acme-corp   today    |
+| OpenAI  sk-…1a2b    acme-corp   today    |
 |   in: .env, 1Password          [ ... ]   |
 |   [ Rotate ] [ Leaked? ] [ Revoke ]      |
-| Tavily  tvly-…xxxx  n…@gmail    2d       |
+| Tavily  tvly-…a1b2  n…@gmail    2d       |
 |   in: .env                               |
-| HF      hf_…xxxx    neel-hf    9d  stale |
+| HF      hf_…wXYz    neel-hf    9d  stale |
 |   match: weak  [ Verify row ]            |
 +----------------------------------------+
 | Show revoked (4)                         |

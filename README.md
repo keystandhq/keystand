@@ -20,6 +20,8 @@ Keyrack is now Keystand. An existing install keeps working, and every old name i
 - **JSON:** schema names are `keystand.*` (e.g. `keystand.result/1`); `keyrack.*` and `keygal.*` names are still accepted wherever one is read. Recipe v2 step names and extras (`keystand.mint|fill|select|readKey|gmailCode`, field `keystand`) are accepted in both spellings; `recipe convert` writes the new ones.
 - **Keychain / secret-tool:** new keys go under service `keystand`; reads, existence checks and deletes fall back to `keyrack`, then `keygal` (old items are never moved or written). The fingerprint salt item `keyrack-fingerprint` is read and copied to `keystand-fingerprint`.
 - **Other stores** (1Password, Bitwarden, AWS, GCP, Azure, Vault, pass, Infisical): new items carry Keystand markers, tags and names; older items with `keyrack` or `keygal` markers are still found, adopted and deleted (an item is ours if it carries any of them plus the matching id).
+- **1Password vault:** with no `stores.op.vault` set, new items go to a vault named `Keystand` if it exists, else to an existing `Keyrack` or `KeyGal` vault. `op` can't create vaults: with none of them, 1Password shows as not ready ("create a vault named Keystand, or set stores.op.vault"). Bitwarden creates its `Keystand` folder itself.
+- **Restart running helpers after upgrading** (`keystand serve`, `keystand-py serve`): a helper started before the upgrade keeps its open SQLite handle on the old `keyrack.db` after the rename, and its old code writes the old names.
 - **Feed:** `https://indraneelk.github.io/keystand-recipes/v1/recipes.json` (override `KEYSTAND_FEED_URL`; the maintainer has to create or rename the Pages repo; signing keys are unchanged). Issues go to `indraneelk/keystand`. Nightly canary: `com.keystand.canary`. Check requests send `User-Agent: keystand/0.2`.
 
 ### Renamed from KeyGal (2026-12-05)
@@ -30,7 +32,7 @@ Keyrack was called KeyGal, and "stores" were called "sinks". Those compatibility
 - **Data:** `~/.keygal` -> `~/.keyrack` -> `~/.keystand` chain of symlinks resolves.
 - **Env vars:** the old `KEYGAL_*` (`KEYGAL_PROFILE`, `KEYGAL_DEV`, `KEYGAL_FEED_URL`, `KEYGAL_LIVE`, ...) still work.
 - **Keychain:** keys made under service `keygal` are still read and deleted there.
-- **Other stores:** items keep their `keygal/<site>/<id>` names, `keygal` tags and fields and the default `KeyGal` vault/folder, so existing items are still found.
+- **Other stores:** new items use Keystand markers, names (`keystand/<site>/<id>`) and the `Keystand` vault/folder; old ones with `keygal/<site>/<id>` names, `keygal` tags and fields, or in the old default `KeyGal` vault/folder, are still found.
 - **Files:** an old `.keygal.json` is read; `config.json` `"stores"` / `"store_options"` (old `"sinks"` / `"sink_options"` are read); ledger pointers `store` (old `sink` fields are read forever).
 - **JSON:** a `keygal.*` schema name is still accepted where Keystand reads one (sites.json). Result fields that named a sink (`sink`) now say `store`.
 
@@ -438,7 +440,7 @@ Tested 2026-12-03: both test keys were revoked, and Virlo's API returns 401 for 
 | Site | Result | Steps | Notes |
 |---|---|---|---|
 | Virlo | Full: learn, replay, reuse, revoke | 6 | Masks the prefix plus 8 characters; native `confirm()` on revoke |
-| Hugging Face | Learned up to the form | 3 | Settings → Access Tokens → Create (name + Read/Write/Fine-grained). Masks `hf_...xxxx` (last 4). Account shows as a username, not an email |
+| Hugging Face | Learned up to the form | 3 | Settings → Access Tokens → Create (name + Read/Write/Fine-grained). Masks `hf_...wXYz` (last 4). Account shows as a username, not an email |
 | Mobbin | No API keys exist | – | OAuth MCP only. The "connected apps" list is a lifecycle opportunity (track and disconnect) |
 | LTX | Login wall | 1 | `console.ltx.io` has a separate login, and signing in accepts the API License Agreement. "Get API Key" opened a new tab (fixed: same-tab clicks) |
 | OpenRouter | Not logged in | – | Login detected correctly |

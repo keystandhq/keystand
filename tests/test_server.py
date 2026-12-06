@@ -370,6 +370,27 @@ class RevokeByDisplayTest(GetThroughHelperTest):
         self.assertFalse(out["data"]["revoked"])
         self.assertIn(self.KEY, (self.home / ".env").read_text())
 
+    def test_discovered_rows_are_never_revoked_here(self):
+        """A key the user made (keystand discover) is refused outright: no job, nothing deleted, even with an
+        exact site key ID and strong confidence. Only the Deno build's gated revoke may touch it."""
+        import time
+        variants = [{"origin": "discovered"}, {"valueKnown": False},
+                    {"siteRecord": {"siteKeyId": "key_fake01xyz", "display": "feed...cDeF", "confidence": "strong",
+                                    "rowBy": "siteKeyId", "matchedBy": "discover"}}]
+        for extra in variants:
+            with self.subTest(extra=extra):
+                kg.update_entry(self.eid, **{"siteRecord": {"siteKeyId": "key_fake01xyz", "display": "feed...cDeF",
+                                                            "confidence": "strong", "rowBy": "siteKeyId"}, **extra})
+                kg.workers["a@example.com"], kg.engines["a@example.com"] = time.time(), kg.ENGINE
+                with Server() as s:
+                    code, out = s.call("POST", "/request", {"cmd": "revoke", "id": self.eid, "cwd": str(self.home)})
+                self.assertEqual(code, 400, out)
+                self.assertIn("discovered, not made by Keystand", out["error"])
+                self.assertEqual(kg.jobs.items, [])
+                self.assertIn(self.KEY, (self.home / ".env").read_text())
+                for k in ("origin", "valueKnown"):
+                    kg.update_entry(self.eid, **{k: None})
+
     def test_old_extension_refused(self):
         import time
         kg.workers["a@example.com"], kg.engines["a@example.com"] = time.time(), 3

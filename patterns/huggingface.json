@@ -32,7 +32,7 @@
       "display": {
         "shape": "HEAD_TAIL",
         "maskChar": "…",
-        "note": "first and last few chars; live rows show hf_...xxxx style masks",
+        "note": "first and last few chars; live rows show hf_...wxYz style masks",
         "confidence": "live"
       },
       "shownOnce": true,

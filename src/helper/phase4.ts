@@ -32,6 +32,7 @@ import {
   revokeJobArgs,
   siteRecord,
   validateKey,
+  valueKnownOf,
 } from "./sitekeys.ts";
 import { approve } from "./phase3.ts";
 import { manualSlot, mintStepIndex, newToken, saveSlot } from "./manual.ts";
@@ -403,7 +404,8 @@ export async function revokeWith(h: Helper, b: Obj, approvedClick: boolean): Pro
     // rotate --finish: the consent was captured when the rotation started (§3.3); the ledger shows it is due
     const rot = e.rotation ?? {};
     const due = Date.parse(String(rot.graceUntil ?? ""));
-    const finishOk = b.finish === true && e.status === "retiring" && rot.state === "retiring" &&
+    // never for a discovered row (Keystand never held its value, so it can't have rotated it)
+    const finishOk = b.finish === true && e.status === "retiring" && rot.state === "retiring" && valueKnownOf(e) &&
       (!Number.isFinite(due) || Date.now() >= due) && ["yours", "team", undefined].includes(e.owner);
     let gate = finishOk
       ? { allow: true, status: "ok" as const, reason: null, need: null, message: "rotation finish" }

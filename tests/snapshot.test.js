@@ -7,7 +7,7 @@ const vm = require("node:vm");
 const { snapshotPage } = require("../extension/snapshot.js");
 const mini = require("./minidom.js");
 
-const KEY = "sk-proj-" + "Ab3x".repeat(10); // runtime-built: no key-shaped string in the file
+const KEY = "sk-proj-" + "Ab1c".repeat(10); // runtime-built: no key-shaped string in the file
 
 const page = () => ["body",
   ["h1", "API keys"],

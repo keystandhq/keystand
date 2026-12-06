@@ -165,7 +165,7 @@ Flag the weak spots once, in `docs`: `bws secret create`, `infisical secrets set
 ```json
 {
   "id": "1a2b3c4d5e6f", "site": "virlo", "status": "active",
-  "label": "...", "account": "...", "profile": "...", "hint": "virlo_xxx_xx…xxxx",
+  "label": "...", "account": "...", "profile": "...", "hint": "virlo_tkn_ab…wxyz",
   "sha256": "...", "createdAt": "...", "source": "extension", "siteRecord": {},
   "v": 2,
   "pointers": [

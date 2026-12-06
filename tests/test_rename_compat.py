@@ -15,6 +15,7 @@ import tempfile
 import threading
 import types
 import unittest
+import unittest.mock
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -87,6 +88,26 @@ class HomeMigrationTest(unittest.TestCase):
             self.assertEqual(compat.migrate_home(self.base), self.base / ".keystand")
         self.assertEqual(err.getvalue().count("both"), 1, err.getvalue())
         self.assertFalse((self.base / ".keyrack").is_symlink())     # nothing is merged or removed
+
+    def test_losing_the_move_race_uses_the_new_dir(self):
+        """Another process renames ~/.keyrack first (before its symlink exists) and our rename fails: use ~/.keystand,
+        never the old path (whose first write would recreate a real ~/.keyrack)."""
+        (self.base / ".keyrack").mkdir()
+        (self.base / ".keyrack" / "ledger.json").write_text("[]")
+        real = os.rename
+
+        def other_process_wins(a, b):
+            real(a, b)
+            raise FileNotFoundError(a)
+        with unittest.mock.patch.object(compat.os, "rename", other_process_wins):
+            self.assertEqual(compat.migrate_home(self.base), self.base / ".keystand")
+        self.assertFalse(os.path.lexists(self.base / ".keyrack"))
+        self.assertEqual((self.base / ".keystand" / "ledger.json").read_text(), "[]")
+        # a rename that fails with nothing moved: the old folder is read where it is
+        other = Path(tempfile.mkdtemp(prefix="keystand-mig-"))
+        (other / ".keyrack").mkdir()
+        with unittest.mock.patch.object(compat.os, "rename", side_effect=PermissionError("no")):
+            self.assertEqual(compat.migrate_home(other), other / ".keyrack")
 
     def test_cli_first_run_migrates_temp_home(self):
         for cmd in ("keystand-py", "keyrack"):
@@ -488,6 +509,42 @@ class StoreMarkerTest(unittest.TestCase):
                          ("Keystand", ["keystand"], f"keystand/example/{ctx.key_id}"))
         self.assertEqual({f["label"] for f in items[0]["fields"]},
                          {"credential", "keystand_id", "keystand_site", "keystand_perms"})
+
+    def op_vaults(self, names):
+        import json
+        Fakes.reset()
+        (Fakes.state / "op.json").write_text(json.dumps({"items": {}, "vaults": names}))
+
+    def test_op_default_vault_must_exist(self):
+        """op can't create vaults: with none configured, write to Keystand, else an old default that exists, else
+        report not ready with the fix (and never create an item anywhere)."""
+        ctx = ctx_for("kgnew_" + "Q8" * 14)
+        for names, want in ((["Private", "Keystand", "KeyGal"], "Keystand"), (["Private", "Keyrack", "KeyGal"], "Keyrack"),
+                            (["Private", "KeyGal"], "KeyGal")):
+            with self.subTest(vaults=names):
+                self.op_vaults(names)
+                st = self.open("op").status()
+                self.assertEqual((st.ready, st.detail), (True, f"signed in; vault {want}"))
+                ptr = self.open("op").store(ctx, Secret("kgnew_" + "Q8" * 14))
+                self.assertEqual(ptr["scope"]["vault"], want)
+                self.assertEqual([i["vault"] for i in Fakes.store("op")["items"].values()], [want])
+        self.op_vaults(["Private"])
+        st = self.open("op").status()
+        self.assertFalse(st.ready)
+        self.assertIn("no vault named Keystand", st.detail)
+        self.assertIn("create a vault named Keystand in 1Password, or set stores.op.vault", st.fix)
+        with self.assertRaises(kgstores.StoreError) as cm:
+            self.open("op").store(ctx, Secret("kgnew_" + "Q8" * 14))
+        self.assertEqual(cm.exception.kind, "not_ready")
+        self.assertEqual(Fakes.store("op")["items"], {})
+        # a configured vault is used as is (its existence is op's to report)
+        self.assertEqual(self.open("op", vault="Private").status().detail, "signed in; vault Private")
+        # find with no vault configured skips default vaults that don't exist; only when every one fails is it an error
+        self.op_vaults(["KeyGal"])
+        self.assertEqual(self.open("op").find(Query("example")), [])
+        self.op_vaults(["Private"])
+        with self.assertRaises(kgstores.StoreError):
+            self.open("op").find(Query("example"))
 
     def test_old_and_new_items_both_found(self):
         a, b = "kgold_" + "A1" * 14, "kgnew_" + "B2" * 14

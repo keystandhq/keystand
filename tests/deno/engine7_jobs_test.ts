@@ -140,6 +140,9 @@ Deno.test("engine 7: revoke job args == Python revoke_job_args for every repo re
   const renamed = revokeJobArgs(entries("resend")[5], RECIPES.resend);
   assertEquals(renamed[0]!.confirmValue, "keyrack-t-6", "{siteLabel}: the name the site shows, not the local rename");
   assertEquals(renamed[0]!.name, "keyrack-t-6");
+  const rs2 = structuredClone(RECIPES.resend);
+  rs2.revoke = { ...rs2.revoke, confirmButton: rs2.revoke.confirmButton ?? "Delete", confirmType: "{label}" };
+  assertEquals(revokeJobArgs(entries("resend")[5], rs2)[0]!.confirmValue, "keyrack-t-6", "{label} = the site's name");
   assertEquals(renamed[0]!.expectDisplay, "cd...wx", "a site key ID still checks the display before the click");
   const structural = revokeJobArgs(entries("webshare")[1], RECIPES.webshare);
   assertEquals(structural[0]!.siteKeyId, undefined, "ApiKeyName is never a site key ID");

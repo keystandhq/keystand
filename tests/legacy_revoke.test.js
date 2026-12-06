@@ -49,8 +49,8 @@ const URL_ = "https://dashboard.example.com/api-keys";
 function page(dialog) {
   mini.install(["body",
     ["table", ["tbody",
-      ["tr", { id: "row-ours" }, ["td", "keyrack-test"], ["td", B + "e72U"], ["td", ["button", { id: "del-ours" }, "Delete"]]],
-      ["tr", { id: "row-default" }, ["td", "default"], ["td", B + "ft8Y"], ["td", ["button", { id: "del-default" }, "Delete"]]]]],
+      ["tr", { id: "row-ours" }, ["td", "keyrack-test"], ["td", B + "a12B"], ["td", ["button", { id: "del-ours" }, "Delete"]]],
+      ["tr", { id: "row-default" }, ["td", "default"], ["td", B + "cd3E"], ["td", ["button", { id: "del-default" }, "Delete"]]]]],
     ["div", { id: "portal" }]], { url: URL_ });
   const hits = [];
   document.querySelector("#del-default").addEventListener("click", () => hits.push("del-default"));
@@ -74,7 +74,7 @@ const kind = async (p) => { try { await p; return "ok"; } catch (e) { return e.k
 
 test("Cohere regression: a confirm dialog naming the other key stops the revoke; nothing is confirmed", async () => {
   const hits = page(["div", { role: "dialog" }, ["p", "Delete ", ["strong", "default"], "?"], ["button", "Delete"]]);
-  assert.strictEqual(await kind(handleJob(job({ display: B + "e72U", name: "keyrack-test" }))), "revoke-refused");
+  assert.strictEqual(await kind(handleJob(job({ display: B + "a12B", name: "keyrack-test" }))), "revoke-refused");
   assert.deepStrictEqual(hits, ["del-ours"]);
 });
 
@@ -82,24 +82,34 @@ test("Cohere regression: a stale/shared site key id with only the other key's ro
   const hits = page(["div", { role: "dialog" }, ["button", "Delete"]]);
   document.querySelector("#row-ours").remove(); // deleted by hand earlier
   document.querySelector("#row-default").setAttribute("data-key", "keyfake0001");
-  assert.strictEqual(await kind(handleJob(job({ siteKeyId: "keyfake0001", expectDisplay: B + "e72U", name: "keyrack-test" }))), "revoke-refused");
+  assert.strictEqual(await kind(handleJob(job({ siteKeyId: "keyfake0001", expectDisplay: B + "a12B", name: "keyrack-test" }))), "revoke-refused");
   assert.deepStrictEqual(hits, []);
 });
 
 test("typed confirmation, then the dialog's button; the row is verified gone; its own tab, not a drive tab", async () => {
   const hits = page(["div", { role: "dialog" }, ["p", "Type the key name"], ["input", { name: "deleteName" }], ["button", { disabled: "" }, "Delete"]]);
   const before = created.length;
-  const r = await handleJob(job({ display: B + "e72U", name: "keyrack-test", confirmValue: "keyrack-test" }));
+  const r = await handleJob(job({ display: B + "a12B", name: "keyrack-test", confirmValue: "keyrack-test" }));
   assert.strictEqual(r.data.revoked, true, JSON.stringify(r));
   assert.deepStrictEqual(hits, ["del-ours", "confirm:Delete(keyrack-test)"]);
   assert.strictEqual(created.length, before + 1, "a fresh tab for the revoke");
   assert.notStrictEqual(created.at(-1), store.workTabId);
 });
 
+test("a step that finds nothing fails with the recipe's label only: no page text in the error", async () => {
+  page(["div", { role: "dialog" }, ["p", "Secret page words"], ["button", "Close"]]);
+  let err = null;
+  try { await handleJob(job({ display: B + "a12B", name: "keyrack-test", menuItem: "Revoke", confirmButton: null })); }
+  catch (e) { err = e; }
+  assert.ok(err, "the run failed");
+  assert.strictEqual(err.kind, "step-failed");
+  assert.strictEqual(err.message, 'Couldn\'t find the "Revoke" menu item');
+});
+
 test("one revoke at a time: a second revoke while one runs is refused, not queued", async () => {
   page(["div", { role: "dialog" }, ["button", "Delete"]]);
-  const first = handleJob(job({ display: B + "e72U", name: "keyrack-test" }));
-  const second = await kind(handleJob(job({ display: B + "e72U", name: "keyrack-test" })));
+  const first = handleJob(job({ display: B + "a12B", name: "keyrack-test" }));
+  const second = await kind(handleJob(job({ display: B + "a12B", name: "keyrack-test" })));
   assert.strictEqual(second, "revoke-busy");
   assert.strictEqual(await kind(first), "ok");
 });

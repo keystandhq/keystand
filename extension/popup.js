@@ -101,9 +101,12 @@ function showShare(site, recipe) {
 async function render() {
   const s = await send({ type: "status" });
 
+  // two helpers: keystand (Deno, 8798) and keystand-py (Python, 8799); name the one that answers
+  const up = [s.nextServer && "keystand", s.server && "keystand-py"].filter(Boolean);
   fill($("server"),
-    h("span", { class: "dot", style: `background:${s.server ? "#2a2" : "#bbb"}` }),
-    s.server ? "Agent helper connected" : "Agent helper not running (run: keystand serve)");
+    h("span", { class: "dot", style: `background:${up.length ? "#2a2" : "#bbb"}` }),
+    up.length ? `Agent helper connected (${up.join(", ")})`
+      : "Agent helper not running (run: keystand serve, or keystand-py serve)");
   // keystand (the Deno helper on 8798) asks to pair once: the human confirms this code in a terminal.
   if (s.nextPairCode) {
     $("pair").hidden = false;

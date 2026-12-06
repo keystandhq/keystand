@@ -1623,7 +1623,7 @@ def mask_fits(display: str, key: str) -> bool:
 
 def visible_random(display: str, prefix: str) -> int:
     shown = re.sub(MASK_CHARS, "", display)
-    # Only a prefix the display actually shows is non-random ("••••••xxxx" shows no "sk_").
+    # Only a prefix the display actually shows is non-random ("••••••123a" shows no "sk_").
     return max(0, len(shown) - len(prefix)) if prefix and shown.startswith(prefix) else len(shown)
 
 
@@ -1689,8 +1689,21 @@ def site_record(row, matched_by, confidence, rows=None, key=None, row_match=None
     return rec
 
 
+DISCOVERED_REFUSAL = ("this key was discovered, not made by Keystand; revoke it with `keystand revoke` (Deno build), "
+                      "which asks you to confirm")
+
+
+def discovered(e):
+    """A row `keystand discover` wrote for a key the user made themselves (Keystand never held its value).
+    The Deno build gates revoking those (human only, pinned, unused 30+ days); this build refuses them outright."""
+    sr = e.get("siteRecord") or {}
+    return e.get("origin") == "discovered" or e.get("valueKnown") is False or sr.get("matchedBy") == "discover"
+
+
 def revoke_identity(e, recipe, key=None):
     """(identity for the revoke job, problem). Never a row position or a name alone."""
+    if discovered(e):
+        return None, DISCOVERED_REFUSAL
     sr = e.get("siteRecord") or {}
     if sr.get("confidence") not in ("certain", "strong"):
         return None, "not sure which row on the site is this key; run `keystand-py match` first"
@@ -1732,7 +1745,8 @@ def revoke_job_args(e, recipe, key=None):
     if ct is not None:
         if not isinstance(ct, str) or not CONFIRM_TYPE_RE.fullmatch(ct):
             return None, None, "recipe's revoke.confirmType isn't valid"
-        val = {"{label}": e.get("label"), "{siteLabel}": name}.get(ct, ct)
+        # {label} is the name the SITE shows (the ledger label can differ after `keystand label`), as {siteLabel}
+        val = {"{label}": name, "{siteLabel}": name}.get(ct, ct)
         if not val:
             return None, None, f"revoke needs the key's name typed ({ct}) and the ledger doesn't have it"
         extra["confirmValue"] = val
@@ -1753,7 +1767,7 @@ def match_rows(rows, key, prefix, label=None, row_text=None):
         vis = visible_random(fits[0]["display"], prefix)
         if vis >= 6:
             return fits[0], ("mask-fits-one-row", "strong")
-        # A short tail (e.g. OpenAI "sk-...xxxx", ~24 bits) plus our own label, which is unique per site and
+        # A short tail (e.g. OpenAI "sk-...WxYz", ~24 bits) plus our own label, which is unique per site and
         # account and appears in exactly that one row, are two independent pieces of evidence.
         if vis >= 4 and label and sum(1 for r in rows if label in (r.get("text") or "")) == 1 \
                 and label in (fits[0].get("text") or ""):

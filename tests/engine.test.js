@@ -289,37 +289,37 @@ test("listKeyRows: one key on the page stays inside its table row (ElevenLabs)",
   mini.install(["body", ["div", { "data-agent-id": "page-root" },
     ["div", ["a", { "data-agent-id": "search-trigger-_r_8e_" }, "Search everything..."]],
     ["div", ["a", { "data-agent-id": "mcp-and-api-api-pricing-link" }, "API Pricing"],
-      ["table", ["tbody", ["tr", { "data-agent-id": "row-_r_9a_", "data-agent-tooltip": "Disable" }, ["td", "keyrack-test"], ["td", "••••••xxxx"],
+      ["table", ["tbody", ["tr", { "data-agent-id": "row-_r_9a_", "data-agent-tooltip": "Disable" }, ["td", "keyrack-test"], ["td", "••••••123a"],
         ["td", ["button", { "aria-label": "Open menu" }, ""]]]]]]]]);
   const rows = await engine.listKeyRows();
-  const ours = rows.find((r) => r.display === "••••••xxxx");
+  const ours = rows.find((r) => r.display === "••••••123a");
   assert.ok(ours, JSON.stringify(rows));
   assert.ok(!ours.text.includes("API Pricing"), ours.text);
   // React useId values (_r_9a_, :r1:) are per-render and tooltips are UI text: never a row identity.
   assert.deepStrictEqual(ours.ids, []);
   // "everything..." is a search placeholder, not a masked key.
-  assert.deepStrictEqual(rows.map((r) => r.display), ["\u2022\u2022\u2022\u2022\u2022\u2022331e"]);
+  assert.deepStrictEqual(rows.map((r) => r.display), ["\u2022\u2022\u2022\u2022\u2022\u2022123a"]);
 });
 
 test("listKeyRows: a Radix row menu trigger gets pointer events, not just click() (ElevenLabs)", async () => {
-  mini.install(["body", ["table", ["tbody", ["tr", ["td", "keyrack-test"], ["td", "\u2022\u2022\u2022\u2022\u2022\u2022331e"],
+  mini.install(["body", ["table", ["tbody", ["tr", ["td", "keyrack-test"], ["td", "\u2022\u2022\u2022\u2022\u2022\u2022123a"],
     ["td", ["button", { "aria-label": "Open menu", "aria-haspopup": "menu", "aria-expanded": "false" }, ""]]]]]]);
   const b = document.querySelector("button");
   const got = [];
   b.addEventListener("pointerdown", () => { got.push("pointerdown"); b.setAttribute("aria-expanded", "true"); });
   b.addEventListener("click", () => got.push("click"));
-  const r = await engine.listKeyRows({ click: { display: "\u2022\u2022\u2022\u2022\u2022\u2022331e", text: "Open menu" } });
+  const r = await engine.listKeyRows({ click: { display: "\u2022\u2022\u2022\u2022\u2022\u2022123a", text: "Open menu" } });
   assert.ok(r.clicked, JSON.stringify(r));
   assert.deepStrictEqual(got, ["pointerdown"]); // opened by pointerdown; no extra click() to toggle it shut
 });
 
-test("listKeyRows: 'Key ending in L87x' after bullets is a masked display (Tavily)", async () => {
+test("listKeyRows: 'Key ending in W12x' after bullets is a masked display (Tavily)", async () => {
   const row = (n, tail) => ["tr", { "data-key-name": n }, ["td", n], ["td", "0 / 1,000"],
     ["td", ["div", ["span", "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022"], ["div", ["span", "Key ending in"], ["span", tail]]]],
     ["td", ["button", { "aria-label": `Actions for ${n}` }, ""]]];
-  mini.install(["body", ["p", "Checking status\u2026"], ["table", ["tbody", row("agent-one", "L87x"), row("agent-two", "LnmT")]]]);
+  mini.install(["body", ["p", "Checking status\u2026"], ["table", ["tbody", row("agent-one", "W12x"), row("agent-two", "WxyZ")]]]);
   const rows = await engine.listKeyRows();
-  assert.deepStrictEqual(rows.map((r) => r.display), ["\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022L87x", "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022LnmT"]);
+  assert.deepStrictEqual(rows.map((r) => r.display), ["\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022W12x", "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022WxyZ"]);
   assert.ok(rows[0].text.startsWith("agent-one"), rows[0].text);
 });
 

@@ -624,3 +624,58 @@ fakeTest(
     assertEquals(await s.find(new Query("example")), []);
   },
 );
+
+/** The fake op's vaults that exist (op can't create one). */
+async function opVaults(f: Fakes, names: string[], items: Record<string, unknown> = {}) {
+  await f.reset();
+  await Deno.writeTextFile(`${f.state}/op.json`, JSON.stringify({ items, vaults: names }));
+}
+
+fakeTest(
+  "op: with no vault option, new items go to Keystand, else an old default that exists, else not ready",
+  async (f) => {
+    const env = { OP_SERVICE_ACCOUNT_TOKEN: "ops_fake" };
+    const ctx = await ctxFor();
+    for (
+      const [names, want] of [
+        [["Private", "Keystand", "KeyGal"], "Keystand"],
+        [["Private", "Keyrack", "KeyGal"], "Keyrack"],
+        [["Private", "KeyGal"], "KeyGal"],
+      ] as [string[], string][]
+    ) {
+      await opVaults(f, names);
+      const st = await make("op", {}, { env, home: f.home }).status();
+      assertEquals([st.ready, st.detail], [true, `signed in; vault ${want}`]);
+      const p = await make("op", {}, { env, home: f.home }).store(ctx, new Secret(VALUE));
+      assertEquals(p.scope.vault, want);
+      assertEquals(Object.values((await f.store("op")).items).map((i: any) => i.vault), [want]);
+    }
+    await opVaults(f, ["Private"]);
+    const st = await make("op", {}, { env, home: f.home }).status();
+    assert(!st.ready && st.detail.includes("no vault named Keystand"), st.detail);
+    assertEquals(st.fix, "create a vault named Keystand in 1Password, or set stores.op.vault");
+    const e = await caught(() => make("op", {}, { env, home: f.home }).store(ctx, new Secret(VALUE)));
+    assert(e instanceof StoreError && e.kind === "not_ready", String(e));
+    assertEquals((await f.store("op")).items, {});
+    assertEquals(
+      (await make("op", { vault: "Private" }, { env, home: f.home }).status()).detail,
+      "signed in; vault Private",
+    );
+  },
+);
+
+fakeTest("op: find skips a default vault that doesn't exist (no silent miss, so no duplicate mint)", async (f) => {
+  const env = { OP_SERVICE_ACCOUNT_TOKEN: "ops_fake" };
+  const ctx = await ctxFor();
+  // only the pre-rename KeyGal vault exists, holding our item: Keystand and Keyrack error, KeyGal is still searched
+  await opVaults(f, ["KeyGal"]);
+  const p = await make("op", { vault: "KeyGal" }, { env, home: f.home }).store(ctx, new Secret(VALUE));
+  const found = await make("op", {}, { env, home: f.home }).find(new Query("example"));
+  assertEquals(found.map((x) => [x.loc, x.scope.vault, x.key_id]), [[p.loc, "KeyGal", ctx.key_id]]);
+  // every default missing, or a configured vault missing: an error, never "nothing there"
+  await opVaults(f, ["Private"]);
+  const e = await caught(() => make("op", {}, { env, home: f.home }).find(new Query("example")));
+  assert(e instanceof StoreError && /isn't a vault/.test(e.message), String(e));
+  const e2 = await caught(() => make("op", { vault: "Gone" }, { env, home: f.home }).find(new Query("example")));
+  assert(e2 instanceof StoreError, String(e2));
+});

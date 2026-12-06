@@ -37,20 +37,20 @@ vars is in `patterns.seed.json`. GL = gitleaks rule (MIT), TH = format facts fro
 | provider | format (regex) | page display | list API (fields) | once | conf. / source |
 |---|---|---|---|---|---|
 | **OpenAI** | `sk-proj-…T3BlbkFJ…` (also `sk-svcacct-`, `sk-admin-`; legacy `sk-[A-Za-z0-9]{20}T3BlbkFJ[A-Za-z0-9]{20}`), ~132–164 chars, base64url (GL) | `sk-…abcd`-style short form (U) | `GET /v1/organization/projects/{id}/api_keys` (admin key): `id` (`key_…`), `name`, `redacted_value` (`sk-abc...def`: head+tail, ASCII `...`), `created_at`, `last_used_at`, `owner` (V) | yes (V) | API V, page U. [list](https://developers.openai.com/api/reference/resources/organization/subresources/projects/subresources/api_keys/methods/list), [help](https://help.openai.com/en/articles/4936850) |
-| **Anthropic** | `sk-ant-api03-[A-Za-z0-9_-]{93}AA` (108); admin `sk-ant-admin01-…AA` (GL) | same hint style as API (U) | `GET /v1/organizations/api_keys` (admin key): `id` (`apikey_…`), `name`, `partial_key_hint` = prefix + 3 + `...` + last 4 (`sk-ant-xxxxx-xxx...xxxx`), `created_at`, `created_by`, `expires_at`, `status`, `scope.workspace_id` (V) | yes (U) | V. [list-api-keys](https://platform.claude.com/docs/en/api/admin-api/apikeys/list-api-keys) |
+| **Anthropic** | `sk-ant-api03-[A-Za-z0-9_-]{93}AA` (108); admin `sk-ant-admin01-…AA` (GL) | same hint style as API (U) | `GET /v1/organizations/api_keys` (admin key): `id` (`apikey_…`), `name`, `partial_key_hint` = prefix + 3 + `...` + last 4 (`sk-ant-api03-A1B...zzAA`), `created_at`, `created_by`, `expires_at`, `status`, `scope.workspace_id` (V) | yes (U) | V. [list-api-keys](https://platform.claude.com/docs/en/api/admin-api/apikeys/list-api-keys) |
 | **Google AI Studio** | standard `AIza[0-9A-Za-z_-]{35}` (39, GL); new "auth keys" `AQ.…` (length undocumented, U) | AI Studio: name, key type, restriction labels, copy button; Cloud console "Show key" = **FULL_VALUE** (U) | Cloud API Keys API `keys.list` (`uid`, `displayName`, restrictions) and `getKeyString` (full value) (U) | no for AIza (U) | mixed. [api-key](https://aistudio.google.com/docs/api-key.md.txt), [AQ. report](https://dev.to/rapls/i-created-a-gemini-api-key-and-got-aq-instead-of-aiza-3dp3) |
 | **Groq** | `gsk_[A-Za-z0-9]{52}` (56, TH) | names; masked column unknown (U) | none found | yes | format V, display U. console.groq.com/keys |
-| **Mistral** | 32 base62, **no prefix** (U; a prefixed "v2" format reportedly exists) | type, workspace, last used, expiry (V); hint U | `GET /v1/admin/api-keys`: `key_id` (UUID), `name`, `hidden_key` (`xxxx...xxxx`, head 4 + tail 4), `created_at`, `expiration_date`, `last_used`, `workspace_id` (V); can filter by last 4 | yes (V) | API V. [admin api-keys](https://docs.mistral.ai/api/endpoint/beta/admin/api-keys) |
+| **Mistral** | 32 base62, **no prefix** (U; a prefixed "v2" format reportedly exists) | type, workspace, last used, expiry (V); hint U | `GET /v1/admin/api-keys`: `key_id` (UUID), `name`, `hidden_key` (`ABCd...Wx1Y`, head 4 + tail 4), `created_at`, `expiration_date`, `last_used`, `workspace_id` (V); can filter by last 4 | yes (V) | API V. [admin api-keys](https://docs.mistral.ai/api/endpoint/beta/admin/api-keys) |
 | **Cohere** | 40 base62, no prefix (GL, context-anchored) | unknown (U) | none | U | low. recipe notes |
 | **Together AI** | `tgp_v1_…` (recipe guess, **unconfirmed**); legacy 64 hex | **NAME_ONLY**: Name, Last seen, Status, "Deprecated" badge (V) | none | yes (V) | [api-keys](https://docs.together.ai/docs/api-keys-authentication) |
 | **Fireworks** | `fw_[A-Za-z0-9]{20,40}` (TH) | U | `GET /v1/accounts/{a}/users/{u}/apiKeys`: `keyId`, `displayName`, `prefix` (first chars), `createTime`, `expireTime`, `lastUsed` (V) | yes (V) | [list-api-keys](https://docs.fireworks.ai/api-reference/list-api-keys) |
 | **Replicate** | `r8_[A-Za-z0-9]{37}` (40, docs: "40 chars, always r8_") | historically full token + copy (U) | none | U (maybe no) | format V. [api-tokens](https://replicate.com/docs/topics/security/api-tokens) |
 | **Hugging Face** | `hf_[A-Za-z]{34}` (37, letters only, GL); org `api_org_` | **HEAD_TAIL** "first and last few characters, with … in between" (Unicode `…`; counts U); no copy, "Invalidate and refresh" (V forum) | none; introspect `GET /api/whoami-v2` returns the token's own `displayName`, role (U) | yes | [forum](https://discuss.huggingface.co/t/cant-view-or-copy-access-token/149346) |
-| **ElevenLabs** | `sk_[a-f0-9]{48}` (51, TH) | U (`sk_…xxxx`-style tail from a mirror, U); row menu "Copy Key ID" = HASH_ID (O) | service accounts: `GET /v1/service-accounts/{id}/api-keys`: `name`, `hint`, `key_id`, `hashed_xi_api_key`, `permissions`, `is_disabled`, `expires_at_unix` (V); hint format undocumented | yes (V) | [list](https://elevenlabs.io/docs/api-reference/service-accounts/api-keys/list) |
+| **ElevenLabs** | `sk_[a-f0-9]{48}` (51, TH) | U (`sk_…1a2b`-style tail from a mirror, U); row menu "Copy Key ID" = HASH_ID (O) | service accounts: `GET /v1/service-accounts/{id}/api-keys`: `name`, `hint`, `key_id`, `hashed_xi_api_key`, `permissions`, `is_disabled`, `expires_at_unix` (V); hint format undocumented | yes (V) | [list](https://elevenlabs.io/docs/api-reference/service-accounts/api-keys/list) |
 | **Deepgram** | 40 `[a-z0-9]`, no prefix (TH; recipe says hex) | U | `GET /v1/projects/{id}/keys`: `api_key_id`, `comment` (name), `scopes`, `created`; no partial value (V) | yes (U) | [keys/list](https://developers.deepgram.com/reference/manage/keys/list) |
 | **AssemblyAI** | 32 `[a-z0-9]`, no prefix (TH) | sources conflict: partly hidden with reveal vs shown once (U) | none | U | low |
 | **DeepSeek** | `sk-[a-f0-9]{32}` (35; TH, narrowed to hex) | **HEAD_TAIL** `sk-xxxxx*****xxxx` + Name, **Tracking ID**, Created, Last used (O, recipe notes; x = placeholders) | none | yes (U) | O. recipes/deepseek.json |
-| **OpenRouter** | `sk-or-v1-[a-f0-9]{64}` (73, TH) | **LABEL_PLUS_TAIL** `Name(abc)`, abc = last 3 of the key (O, full lifecycle run) | `GET /api/v1/keys` (management key): `hash`, `name`, `label` (masked: `sk-or-xx-xxx...xxxx`), `disabled`, `limit`, `usage`, `created_at`, `updated_at`, `expires_at`, `last_used_at`, `workspace_id`; `GET /api/v1/key` (introspect) returns `label` (V). Whether `hash` = SHA-256(key) is unverified | yes | [list-api-keys](https://openrouter.ai/docs/api/api-reference/api-keys/list-api-keys) |
+| **OpenRouter** | `sk-or-v1-[a-f0-9]{64}` (73, TH) | **LABEL_PLUS_TAIL** `Name(abc)`, abc = last 3 of the key (O, full lifecycle run) | `GET /api/v1/keys` (management key): `hash`, `name`, `label` (masked: `sk-or-v1-0a1...2b34`), `disabled`, `limit`, `usage`, `created_at`, `updated_at`, `expires_at`, `last_used_at`, `workspace_id`; `GET /api/v1/key` (introspect) returns `label` (V). Whether `hash` = SHA-256(key) is unverified | yes | [list-api-keys](https://openrouter.ai/docs/api/api-reference/api-keys/list-api-keys) |
 | **z.ai / Zhipu** | `{32 hex id}.{16 char secret}` (structure V from SDK; lengths O) | masked id (`feed...face` style) and the row key `data-row-key` = the **id** (O, `tests/recordings/zai-dotted.json`) | none public | yes (O) | [bigmodel http](https://docs.bigmodel.cn/cn/guide/develop/http/introduction) |
 | **Luma AI** | `luma-api-…` (length undocumented) | **PREFIX_HEAD(7)** `luma-api-` + 7 chars + `**********` (O, full lifecycle run) | none | yes (V: "shown exactly once, server stores a hash") | [faq](https://docs.agents.lumalabs.ai/guides/faq/index.md) |
 | **Pinecone** | `pcsk_{5–6 char label}_{63 base62}` (74–75, TH) | "partial values" (shape U, probably `pcsk_<label>_` + mask) | Admin `GET /admin/projects/{id}/api-keys`: `id` (UUID), `name`, `roles`, `created_at`; CLI `pc api-key list` (V) | yes (V) | [manage-api-keys](https://docs.pinecone.io/guides/projects/manage-api-keys) |
@@ -107,10 +107,10 @@ visible random characters at the end. Only `head`, `tail` and any middle segment
 |---|---|---|---|
 | `PREFIX_ONLY` | `sk-proj-••••••••` , `sk-…` | nothing (0 bits) | some OpenAI views, many "copy" chips |
 | `PREFIX_HEAD(h)` | `luma-api-Fk7Qz2a**********` | first h random chars | Luma (h=7, observed), Supabase `sb_secret_Fk7Qz••••` (h=5), Fireworks API `prefix`, Resend (h=8, unverified) |
-| `HEAD(h)` | `Ab3d…` (no fixed prefix) | first h chars | prefixless keys; rare alone |
-| `TAIL(t)` | `••••xxxx` | last t chars | Sentry org/user tokens ("last characters") |
-| `PREFIX_TAIL(t)` | `sk-…wXyZ`, `phx_***1a2B`, `cfut_…xxxx` | last t chars | PostHog (docs), Vercel and Cloudflare list APIs (`prefix`+`suffix`), OpenAI/Stripe pages (unverified) |
-| `HEAD_TAIL(h,t)` | `sk-ant-xxxxx-xxx...xxxx`, `sk-ab12c*****f9e2`, `xxxx...xxxx` | first h and last t | Anthropic API (3,4), DeepSeek page (5,4, observed), Mistral API (4,4), OpenAI API `redacted_value`, OpenRouter API `label` (3,4), Hugging Face page (`…`), z.ai (of the id) |
+| `HEAD(h)` | `Ab1c…` (no fixed prefix) | first h chars | prefixless keys; rare alone |
+| `TAIL(t)` | `••••1ab2` | last t chars | Sentry org/user tokens ("last characters") |
+| `PREFIX_TAIL(t)` | `sk-…wXyZ`, `phx_***1a2B`, `cfut_…1a2b` | last t chars | PostHog (docs), Vercel and Cloudflare list APIs (`prefix`+`suffix`), OpenAI/Stripe pages (unverified) |
+| `HEAD_TAIL(h,t)` | `sk-ant-api03-A1B...zzAA`, `sk-ab12c*****f9e2`, `ABCd...Wx1Y` | first h and last t | Anthropic API (3,4), DeepSeek page (5,4, observed), Mistral API (4,4), OpenAI API `redacted_value`, OpenRouter API `label` (3,4), Hugging Face page (`…`), z.ai (of the id) |
 | `MULTI` | `sk-ab**cd**wxyz` | several visible segments in order | rare; supported by the parser |
 | `LABEL_PLUS_TAIL(t)` | `ci-runner(3f9)` | label + last t | OpenRouter (t=3) |
 | `ID_VISIBLE` | `AKIA` + 16 chars (AWS docs example `AKIA` `IOSFODNN7EXAMPLE`) | a non-secret id that is **part of the value** | AWS access key id, Twilio `SK…` sid, z.ai row key (`{id}` of `{id}.{secret}`), SendGrid API Key ID (`SG.<id>.…`, unverified), Mailgun Key ID (last two segments) |
@@ -169,7 +169,7 @@ b = (len(head) + len(middle segments) + len(tail) - fixed) × log2(|alphabet|)
   different keys they differ like random chars, but they are counted in *their* alphabet (Cloudflare's tail
   is hex, 4 bits a char, not base62);
 - the **prefix carries 0 bits** (every key of that type has it), and so do structural constants: Anthropic
-  keys end in `AA` (gitleaks: `sk-ant-api03-[A-Za-z0-9_-]{93}AA`), so a tail of `igAA` gives 2 random chars,
+  keys end in `AA` (gitleaks: `sk-ant-api03-[A-Za-z0-9_-]{93}AA`), so a tail of `zzAA` gives 2 random chars,
   not 4; OpenAI's `T3BlbkFJ` marker inside `sk-proj-…` keys is constant if it ever shows; Notion `ntn_` is
   followed by 11 digits (digits only: 3.32 bits each);
 - `|alphabet|`: hex 16 (4 bits), lower36 (5.17), base32 upper (5), letters 52 (5.70), base62 (5.95),
@@ -181,10 +181,10 @@ b = (len(head) + len(middle segments) + len(tail) - fixed) × log2(|alphabet|)
 |---|---|---|---|
 | `sk-proj-••••` | OpenAI project | 0 | 0 |
 | `ci-runner(3f9)` | OpenRouter page, hex tail | 3 hex | 12.0 |
-| `cfut_…xxxx` | Cloudflare API suffix (inside the 8-hex checksum) | 4 hex | 16.0 |
+| `cfut_…1a2b` | Cloudflare API suffix (inside the 8-hex checksum) | 4 hex | 16.0 |
 | `phx_***1a2B` | PostHog, base62 tail | 4 | 23.8 |
-| `sk-or-xx-xxx...xxxx` | OpenRouter API `label` | 7 hex | 28.0 |
-| `sk-ant-xxxxx-xxx...xxxx` | Anthropic | 3 + 2 (AA constant) | 30.0 (base64url) |
+| `sk-or-v1-0a1...2b34` | OpenRouter API `label` | 7 hex | 28.0 |
+| `sk-ant-api03-A1B...zzAA` | Anthropic | 3 + 2 (AA constant) | 30.0 (base64url) |
 | `luma-api-Fk7Qz2a**********` | Luma | 7 base62 | 41.7 |
 | `sk-ab12c*****f9e2` | DeepSeek, hex | 9 hex | 36.0 |
 | `AKIA` + 16 base32 | AWS id (ID_VISIBLE) | 16 base32 | 80 nominal; count 64 (the leading chars encode the account) |
@@ -244,9 +244,9 @@ v2 plan says.
 - **PREFIX_HEAD (Luma)**: row `luma-api-Fk7Qz2a**********`; local `.env` has `luma-api-Fk7Qz2a…` (fits);
   another project has `luma-api-Pq81…` (does not). `b = 7 × 5.95 = 41.7`; `N = 2`, `M = 3`:
   `E = 6 × 2^-41.7 ≈ 2e-12` → **STRONG**.
-- **PREFIX_TAIL (PostHog)**: rows `phx_***wXyZ`, `phx_***xxxx`; a value ending `wXyZ` fits one row; `b = 23.8`,
+- **PREFIX_TAIL (PostHog)**: rows `phx_***wXyZ`, `phx_***a1B2`; a value ending `wXyZ` fits one row; `b = 23.8`,
   `N = 4`, `M = 2`: `E = 8 × 6.8e-8 = 5e-7 ≤ 1e-4` → **STRONG**.
-- **HEAD_TAIL (Anthropic)**: row `sk-ant-xxxxx-xxx...xxxx`; `b = (3 + 2) × 6 = 30`; one fit → **STRONG**.
+- **HEAD_TAIL (Anthropic)**: row `sk-ant-api03-A1B...zzAA`; `b = (3 + 2) × 6 = 30`; one fit → **STRONG**.
   If git history shows that value committed 10 days before the row's `created_at` → **CONFLICT**.
 - **HEAD_TAIL hex (DeepSeek)**: `sk-ab12c*****f9e2`, 9 hex = 36 bits → **STRONG** when unique.
 - **TAIL hex**: 4 hex = 16 bits, `N = 10`, `M = 10`: `E = 100 / 65536 = 1.5e-3 > 1e-4` → **PROBABLE**
@@ -254,7 +254,7 @@ v2 plan says.
 - **LABEL_PLUS_TAIL (OpenRouter)**: `ci-runner(3f9)`; `b = 12`. Unique fit → **PROBABLE** (with `N × M = 1`:
   `E = 2.4e-4`, still above 1e-4). The label is the site's name, which the local copy usually doesn't
   carry. Two ways up: the management API (`GET /api/v1/keys`) returns each key's `label`, which is a
-  HEAD_TAIL mask (`sk-or-xx-xxx...xxxx`, 28 bits) → STRONG; or opt-in `introspect` (`GET /api/v1/key`
+  HEAD_TAIL mask (`sk-or-v1-0a1...2b34`, 28 bits) → STRONG; or opt-in `introspect` (`GET /api/v1/key`
   with the local value returns its own `label`, compared verbatim to the row's) → EXACT-equivalent for
   that row.
 - **PREFIX_ONLY (OpenAI page with `sk-proj-••••`)**: `b = 0`; every value fits every row → AMBIGUOUS when

@@ -90,32 +90,32 @@
     {
       "id": "anthropic-hint",
       "keyType": "anthropic.api",
-      "display": "sk-ant-xxxxx-xxx...xxxx",
+      "display": "sk-ant-api03-A1B...zzAA",
       "expect": {
         "shape": "HEAD_TAIL",
         "prefix": "sk-ant-api03-",
-        "head": "R2D",
-        "tail": "igAA",
+        "head": "A1B",
+        "tail": "zzAA",
         "maskChar": "...",
         "maskLen": null,
         "bits": 30.0
       },
       "fits": [
         {
-          "head": "R2D",
-          "tail": "igAA",
+          "head": "A1B",
+          "tail": "zzAA",
           "len": 108
         }
       ],
       "misfits": [
         {
-          "head": "R2D",
-          "tail": "ihAA",
+          "head": "A1B",
+          "tail": "zyAA",
           "len": 108
         },
         {
-          "head": "R2E",
-          "tail": "igAA",
+          "head": "A1C",
+          "tail": "zzAA",
           "len": 108
         }
       ]
@@ -146,25 +146,25 @@
     {
       "id": "openrouter-api-label",
       "keyType": "openrouter.api",
-      "display": "sk-or-xx-xxx...xxxx",
+      "display": "sk-or-v1-0a1...2b34",
       "expect": {
         "shape": "HEAD_TAIL",
         "prefix": "sk-or-v1-",
-        "head": "0e6",
-        "tail": "1c96",
+        "head": "0a1",
+        "tail": "2b34",
         "bits": 28.0
       },
       "fits": [
         {
-          "head": "0e6",
-          "tail": "1c96",
+          "head": "0a1",
+          "tail": "2b34",
           "len": 73
         }
       ],
       "misfits": [
         {
-          "head": "0e6",
-          "tail": "1c97",
+          "head": "0a1",
+          "tail": "2b35",
           "len": 73
         }
       ]
@@ -297,25 +297,25 @@
     {
       "id": "mistral-no-prefix",
       "keyType": "mistral.api",
-      "display": "xxxx...xxxx",
+      "display": "ABCd...Wx1Y",
       "expect": {
         "shape": "HEAD_TAIL",
         "prefix": "",
-        "head": "HQSx",
-        "tail": "Ug6Y",
+        "head": "ABCd",
+        "tail": "Wx1Y",
         "bits": 47.6
       },
       "fits": [
         {
-          "head": "HQSx",
-          "tail": "Ug6Y",
+          "head": "ABCd",
+          "tail": "Wx1Y",
           "len": 32
         }
       ],
       "misfits": [
         {
-          "head": "HQSx",
-          "tail": "Ug6Z",
+          "head": "ABCd",
+          "tail": "Wx1Z",
           "len": 32
         }
       ]
@@ -504,17 +504,17 @@
     {
       "id": "sentry-tail-only",
       "keyType": "sentry.user",
-      "display": "••••xxxx",
+      "display": "••••1ab2",
       "expect": {
         "shape": "TAIL",
         "prefix": "",
         "head": "",
-        "tail": "3fa9",
+        "tail": "1ab2",
         "bits": 16.0
       },
       "fits": [
         {
-          "tail": "3fa9",
+          "tail": "1ab2",
           "len": 71
         }
       ],
@@ -528,22 +528,22 @@
     {
       "id": "cloudflare-api-suffix-checksum",
       "keyType": "cloudflare.user.token",
-      "display": "cfut_…xxxx",
+      "display": "cfut_…1a2b",
       "expect": {
         "shape": "PREFIX_TAIL",
         "prefix": "cfut_",
-        "tail": "9a3f",
+        "tail": "1a2b",
         "bits": 16.0
       },
       "fits": [
         {
-          "tail": "feed9a3f",
+          "tail": "feed1a2b",
           "len": 53
         }
       ],
       "misfits": [
         {
-          "tail": "feed9a3e",
+          "tail": "feed1a2c",
           "len": 53
         }
       ]
@@ -574,23 +574,23 @@
     {
       "id": "stripe-restricted-tail",
       "keyType": "stripe.restricted.live",
-      "display": "rk_xxxx_...xxxx",
+      "display": "rk_live_...Ab1c",
       "expect": {
         "shape": "PREFIX_TAIL",
         "prefix": "rk_live_",
-        "tail": "Ab3d",
+        "tail": "Ab1c",
         "bits": 23.8
       },
       "fits": [
         {
-          "tail": "Ab3d",
+          "tail": "Ab1c",
           "len": 107
         }
       ],
       "misfits": [
         {
           "keyType": "stripe.secret.live",
-          "tail": "Ab3d",
+          "tail": "Ab1c",
           "len": 107,
           "why": "sk_live_ value with the same tail is another key type"
         }
@@ -599,23 +599,23 @@
     {
       "id": "elevenlabs-hex-tail",
       "keyType": "elevenlabs.api",
-      "display": "sk_...xxxx",
+      "display": "sk_...1a2b",
       "expect": {
         "shape": "PREFIX_TAIL",
         "prefix": "sk_",
-        "tail": "9a2f",
+        "tail": "1a2b",
         "bits": 16.0
       },
       "fits": [
         {
-          "tail": "9a2f",
+          "tail": "1a2b",
           "len": 51
         }
       ],
       "misfits": [
         {
           "keyType": "stripe.secret.live",
-          "tail": "9a2f",
+          "tail": "1a2b",
           "len": 107
         }
       ]

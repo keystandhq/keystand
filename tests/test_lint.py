@@ -309,22 +309,22 @@ class RevokeRowIdentityTest(unittest.TestCase):
         self.assertEqual(kg.match_rows(twice, key, "sk-test-", "agent-one", lit), (None, ("row-text-2-rows", "ambiguous")))
 
     def test_short_tail_plus_own_label_is_strong(self):
-        key = "sk-proj-" + "k9" * 20 + "HMcA"
-        rows = [{"display": "sk-...xxxx", "text": "agent-one Active sk-...xxxx", "ids": []},
-                {"display": "sk-...xxxx", "text": "old Active sk-...xxxx", "ids": []}]
+        key = "sk-proj-" + "k9" * 20 + "WxYz"
+        rows = [{"display": "sk-...WxYz", "text": "agent-one Active sk-...WxYz", "ids": []},
+                {"display": "sk-...b23C", "text": "old Active sk-...b23C", "ids": []}]
         self.assertEqual(kg.match_rows(rows, key, "sk-", "agent-one"), (rows[0], ("mask+label", "strong")))
         self.assertEqual(kg.match_rows(rows, key, "sk-")[1], ("mask-fits-one-row", "weak"))       # no label
-        other = [dict(rows[0], text="someone Active sk-...xxxx"), rows[1]]
+        other = [dict(rows[0], text="someone Active sk-...WxYz"), rows[1]]
         self.assertEqual(kg.match_rows(other, key, "sk-", "agent-one")[1], ("mask-fits-one-row", "weak"))
         twice = rows + [{"display": "sk-...zzzz", "text": "agent-one Revoked sk-...zzzz", "ids": []}]
         self.assertEqual(kg.match_rows(twice, key, "sk-", "agent-one")[1], ("mask-fits-one-row", "weak"))
 
     def test_tail_only_display_counts_all_shown_chars(self):
-        # ElevenLabs shows "••••••xxxx" (no "sk_" prefix): the 4 shown characters are all random.
-        key = "sk_" + "k9" * 20 + "331e"
-        self.assertEqual(kg.visible_random("\u2022" * 6 + "331e", "sk_"), 4)
-        self.assertEqual(kg.visible_random("sk-...xxxx", "sk-"), 4)
-        rows = [{"display": "\u2022" * 6 + "331e", "text": "agent-one \u2022\u2022\u2022\u2022\u2022\u2022331e Dec 5", "ids": []}]
+        # ElevenLabs shows "••••••123a" (no "sk_" prefix): the 4 shown characters are all random.
+        key = "sk_" + "k9" * 20 + "123a"
+        self.assertEqual(kg.visible_random("\u2022" * 6 + "123a", "sk_"), 4)
+        self.assertEqual(kg.visible_random("sk-...WxYz", "sk-"), 4)
+        rows = [{"display": "\u2022" * 6 + "123a", "text": "agent-one \u2022\u2022\u2022\u2022\u2022\u2022123a Dec 5", "ids": []}]
         self.assertEqual(kg.match_rows(rows, key, "sk_", "agent-one"), (rows[0], ("mask+label", "strong")))
 
     def test_tooltip_attribute_is_not_a_site_id(self):

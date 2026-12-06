@@ -13,7 +13,9 @@ distribution; §9 has per-phase status). Intentional Python/TS differences: `tes
 - Still needs live browser runs before it replaces Python: mint, reveal, revoke and finish-by-hand through the 8798
   helper on real sites, with the effect checked independently (site API, `rows`, ledger, Keychain).
 - Python-only on purpose: `gmail` (the Gmail API, D27; the `gmailCode` step runs in the extension for both
-  helpers), `cloudflare setup`, `reload`, `recipe rm|submit`, `list --check`. Hints for these still name the Python
+  helpers), `cloudflare setup`, `reload`, `recipe rm|submit|pull|bundle` (Deno: `feed pull`), `recipes`, `sites`,
+  `list --check` (Deno: `check`), and the legacy drive commands `readkey|save|rowclick|openlink|closetabs|tabs|
+  tidytabs|clear` (the Deno drive surface is session-bound, by snapshot refs). Hints for these still name the Python
   command.
 - Not built: `health` as its own command (`track` covers the findings); `.env` delivery in the CLI process (decided:
   the helper keeps writing `.env` until the Phase 6 binary split).

@@ -44,7 +44,7 @@
     "source": "https://platform.claude.com/docs/en/manage-claude/admin-api-keys",
     "fetchedAt": "2026-12-05",
     "confidence": "docs",
-    "note": "Docs state the Console Admin key starts with sk-ant-admin01-. The sk-ant-api03- prefix is shown only in the List API Keys partial_key_hint example (sk-ant-xxxxx-xxx...xxxx); length is not documented. The Enterprise (claude.ai) Admin key starts with sk-ant-api01-."
+    "note": "Docs state the Console Admin key starts with sk-ant-admin01-. The sk-ant-api03- prefix is shown only in the List API Keys partial_key_hint example (sk-ant-api03-A1B...zzAA); length is not documented. The Enterprise (claude.ai) Admin key starts with sk-ant-api01-."
   },
   "shownOnce": {
     "value": true,

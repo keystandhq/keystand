@@ -52,7 +52,7 @@ recipes/ ──CI: lint → bundle → sign (Ed25519)──▶ indraneelk.github
 | Role | the future product | the fallback until Deno is proven live in a real browser |
 | Helper port | 8798 (paired extension) | 8799 |
 | Status | parity with Python incl. engine 7; differential tests | reference implementation; also `keyrack`, `keygal` symlinks |
-| Only here | `pair`, `session`, `learn`, `heal`, `mcp`, `discover`/`link`/`track`, `resolve`, `forget` | `gmail` (D27), `cloudflare setup`, `reload`, `recipe rm\|submit`, `list --check` |
+| Only here | `pair`, `session`, `snapshot`, `debug`, `learn`, `heal`, `mcp`, `webmcp`, `brief`, `feed`, `gmail-code`, `discover`/`identify`/`link`/`track`/`replace`, `ledger`, `match --pick`, `resolve`, `forget` | `gmail` (D27), `cloudflare setup`, `reload`, `recipe rm\|submit\|pull\|bundle`, `recipes`, `sites`, `list --check`, drive `readkey\|save\|rowclick\|openlink\|closetabs\|tabs\|tidytabs\|clear` |
 
 Both share `~/.keystand`, the ledger, the recipes and the JSON schemas. Never change Python behaviour for the port.
 Details: [docs/deno-build.md](docs/deno-build.md), plan: [docs/keystand-v2-plan.md](docs/keystand-v2-plan.md),
@@ -102,7 +102,7 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
   the key, not its first/last characters, not the masked display a dashboard shows. Refer to a key by its ledger id
   or label; the ledger's local `hint` is the only place a masked hint lives. Examples use obvious placeholders
   (`hf_abcd…wxyz`); recordings use `@@FAKEKEY(prefix,len)@@`. Enforced by `tools/pii_check.py` (CI, and the
-  pre-commit hook: `git config core.hooksPath tools/git-hooks` once per clone).
+  pre-commit hook, which checks the staged content: `git config core.hooksPath tools/git-hooks` once per clone).
 - Secrets travel as `Secret` (redacted repr; refuses copy/serialisation); `.reveal()` only into stdin, a request body
   or a 0600 temp file (`~/.keystand/run/`, deleted in `finally`).
 - `kgstores/runner.py` (and its Deno port) is the only subprocess path for stores: `shell=False`, absolute binary,
@@ -142,7 +142,11 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
   URL, nodes, text, dialogs and request count). readKey takes only a key that appeared after the mint.
 - **Confidence is never upgraded.** `certain` comes from the before/after diff at creation; `strong` means the mask
   fits exactly one row with at least 6 random characters visible. An internal-ID match only pins the row. (The one
-  exception: a human's `match --pick` in a TTY may lift to STRONG, never to certain/EXACT.)
+  exception: a human's `match --pick` in a TTY may lift to STRONG, never to certain/EXACT.) A row `discover` wrote
+  (`origin: "discovered"`, `valueKnown: false`, `matchedBy: "discover"`) is a key the user made: its `strong` /
+  `siteKeyId` only pins the row and is never consent to revoke it. `keystand-py` refuses to revoke such rows
+  outright; `keystand`'s `revokeGate` allows it only behind a human (popup click), pinned by the site's own id and
+  unused 30+ days, checked before any other shortcut (D30).
 - Clicks prefer elements inside an open dialog. Links with `target` open in the same tab.
 - Login detection: a password field alone isn't a login page; it takes a login-like URL, or a password field with a
   sign-in button, no change-password fields and no app navigation.
@@ -220,8 +224,7 @@ first on PATH)
 | Recipes | `./keystand-py recipe lint`, `python3 tools/schema_check.py`, `python3 tools/pii_check.py` |
 | Website | `deno task site` |
 
-- Known failure: `test_rotate` `test_no_signal_default_grace_waits_seven_days` is date-dependent and currently fails
-  (`'waiting' != 'revoked'`). Not a regression from your change.
+- There are no known test failures: every suite above passes.
 - A change to `patterns/*.json` must be mirrored in `tests/fixtures/masks/patterns.seed.json`.
 - What each suite covers, recordings, live store tests: [docs/testing.md](docs/testing.md).
 - Unit tests don't prove browser behaviour. Before claiming an engine change works, run it against a real site and
@@ -274,9 +277,12 @@ names. Code: `kgstores/compat.py`, `src/core/compat.ts`; tests: `tests/test_rena
 | Store item markers | keystand spelling | keyrack and KeyGal markers (ours if any marker + matching id) |
 | Config / ledger fields | `stores`, `store_options`, pointer `store` | `sinks`, `sink_options`, `sink` (forever) |
 | Recipe v2 step names | `keystand.*`, extras `keystand` | `keyrack.*` |
-| Extension storage | `keystand` keys, `data-keystand-*` | old keys read, rewritten, deleted |
 | Feed | `indraneelk.github.io/keystand-recipes` | `KEYSTAND_FEED_URL` > `KEYRACK_` > `KEYGAL_` override |
 | Python package | `kgstores` | `kgsinks/` shim (old class names) |
+
+**Restart running helpers after upgrading** (`keystand serve`, `keystand-py serve`): a helper started before the
+rename keeps its SQLite handle on the old `keyrack.db` (it survives the rename to `keystand.db`) and its old code
+writes old names. The README's upgrade note says the same.
 
 Drop the one-release shims (symlinks, `sinks`, `kgsinks/`, env/header fallbacks) in a later release; keep the data
 readers forever.
