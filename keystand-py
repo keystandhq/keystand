@@ -2214,8 +2214,8 @@ def call(method: str, path: str, body=None, timeout=400, raise_down=False):
         f"http://{HOST}:{PORT}{path}",
         method=method,
         data=json.dumps(body).encode() if body is not None else None,
-        # X-Keystand too, so a helper started before the rename (not restarted yet) still answers
-        headers={"X-Keystand": "1", "X-Keystand": "1", "Content-Type": "application/json"},
+        # X-Keyrack too, so a helper started before the rename (not restarted yet) still answers
+        headers={"X-Keystand": "1", "X-Keyrack": "1", "Content-Type": "application/json"},
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
