@@ -148,9 +148,11 @@ const yesNo = (x: boolean | null | undefined, yes: string, no: string) =>
 function answer(p: Page): string {
   const f = facts(p);
   const free = f.pricing.freeTier === true ? "has a free tier" : f.pricing.freeTier === false ? "is paid only" : "";
-  return `Create ${an(p.name)} API key on ${f.keysPage ? host(f.keysPage) : "the dashboard"}${
-    f.keysPage ? ` (${f.keysPage})` : ""
-  }. Put it in ${f.env ?? "your app's config"}. ${p.name} ${free || "pricing: see below"}.`;
+  return `Create ${an(p.name)} API key on ${
+    f.keysPage ? f.keysPage.replace(/^https?:\/\//, "") : "the dashboard"
+  }${f.env ? `, then put it in ${f.env}` : ""}. ${p.name} ${free || "pricing: see below"}.${
+    f.prefixes.length ? ` Keys start with ${f.prefixes.join(", ")}.` : ""
+  }`;
 }
 
 function lede(p: Page): string {
@@ -159,7 +161,7 @@ function lede(p: Page): string {
   const free = f.pricing.freeTier === true ? "has a free tier" : f.pricing.freeTier === false ? "is paid only" : "";
   return `Create it on ${where}, then put it in ${f.env ? `<code>${esc(f.env)}</code>` : "your app's config"}.${
     free ? ` ${esc(p.name)} ${free}.` : ""
-  }`;
+  }${f.prefixes.length ? ` Keys start with <code>${esc(f.prefixes.join(", "))}</code>.` : ""}`;
 }
 
 /** "api-docs.deepseek.com/pricing": host plus the last path segment, so two links on one host stay distinct. */
@@ -221,10 +223,6 @@ function renderPage(p: Page, all: Page[]): string {
   const d = p.data;
   const b = p.brief ?? {};
   const url = `${SITE_URL}/keys/${p.site}/`;
-  const title = `How to get ${an(p.name)} API key: free tier, key format, limits (${new Date().getFullYear()})`;
-  const desc = `${answer(p)} Steps, key format${
-    f.prefixes.length ? ` (${f.prefixes.join(", ")})` : ""
-  }, testing and revoking.`;
   const cat = CATEGORIES[d.category] ?? d.category;
   const curated = (d.related ?? []).map((s: string) => all.find((x) => x.site === s)).filter(Boolean) as Page[];
   // One-way links miss half the graph: a page that lists us belongs in our Related even if we do not list it.
@@ -248,6 +246,23 @@ function renderPage(p: Page, all: Page[]): string {
   const modified = [d.pricing?.fetchedAt, d.steps?.fetchedAt, p.brief?.updated, f.verifiedAt].filter(Boolean).sort().at(
     -1,
   );
+
+  // The title and description promise only what this page actually answers: free tier or pricing,
+  // key format when we have prefixes, test & revoke, and the year for freshness.
+  const bits: string[] = [];
+  if (f.pricing.freeTier === true) bits.push("free tier");
+  else if (f.pricing.freeTier === false) bits.push("pricing");
+  if (f.prefixes.length && bits.length === 0) bits.push("key format");
+  bits.push(curl ? "test & revoke" : "revoke");
+  const title = `How to get ${an(p.name)} API key: ${bits.join(", ")} (${new Date().getFullYear()})`;
+  const head = `Create ${an(p.name)} API key on ${
+    f.keysPage ? f.keysPage.replace(/^https?:\/\//, "") : "the dashboard"
+  }${f.env ? ` and put it in ${f.env}` : ""}. ${
+    f.pricing.freeTier === true ? "Free tier. " : f.pricing.freeTier === false ? "No free tier. " : ""
+  }${f.prefixes.length ? `Keys start with ${f.prefixes.slice(0, 2).join(", ")}. ` : ""}`;
+  const tail = ` Step by step, or ${CLI} get ${p.site} in one command.`;
+  // Search snippets cut near 160: the verified facts keep the room, the brand tail gives it up first.
+  const desc = (head + tail).length > 165 ? head.trimEnd() : head + tail;
 
   const ld = [
     {
