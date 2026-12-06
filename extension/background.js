@@ -410,7 +410,8 @@ async function trySignIn(tabId, recipe, policy, log) {
     if (where === "site" && route && !(await isLoginPage(tabId, recipe))) { say(route, "ok"); return true; }
     if (!where) { say(route || "none", "stopped", "off-domain"); return false; }
     const provider = where === "provider" ? signInProvider(t.url) : null;
-    const r = await inSignIn(tabId, { where, provider, profile, providers, domains, signup, code, tried: { ...tried },
+    const listed = Array.isArray(cfg.sso) ? cfg.sso.filter((x) => SIGNIN_PROVIDERS.includes(x)) : [];
+    const r = await inSignIn(tabId, { where, provider, profile, providers, listed, domains, signup, code, tried: { ...tried },
       emailCode: !!(cfg.emailCode && cfg.emailCode.from),
       policy: { sign_in: pol.sign_in, sign_up: pol.sign_up, accept_terms: pol.accept_terms, email_codes: pol.email_codes } }).catch(() => null);
     if (!r) { say(route || "none", "stopped", "page-error"); return false; }

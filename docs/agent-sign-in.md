@@ -27,7 +27,9 @@ none.
 
 ## Stop lines (the human's, always)
 
-- CAPTCHAs of any kind: never solved, never bypassed.
+- CAPTCHAs of any kind: never solved, never bypassed, never interacted with. A challenge actually shown (a visible
+  challenge iframe, the reCAPTCHA checkbox, an hCaptcha, Turnstile or Arkose widget) stops the run; an invisible
+  reCAPTCHA alone (the corner badge, its script, a `data-size="invisible"` widget) is not a challenge and doesn't.
 - Phone or SMS verification, passkeys, authenticator-app codes.
 - Payment details, plan upgrades, billing pages.
 - A consent screen asking for more than basic identity (mail, drive, calendar, repository or org access, "act on your
@@ -43,8 +45,8 @@ the effective values and where each came from, `settings set <name> on|off` chan
 
 | Setting | Default | Allows |
 |---|---|---|
-| `sign_in` | on | the SSO click and the chooser click (with the provider in `sso_providers`), the Chrome-filled password click |
-| `sign_up` | off | any sign-up step: SSO or the email route on a sign-up page, terms; needed (with `accept_terms`) for consent |
+| `sign_in` | on | the SSO click for a provider the recipe's `signIn.sso` lists, the chooser click (provider in `sso_providers`), the Chrome-filled password click |
+| `sign_up` | off | any sign-up step: SSO or the email route on a sign-up page, terms; **generic SSO** (a provider the recipe doesn't list: on an account made with a password it can create a second account); needed (with `accept_terms`) for consent |
 | `accept_terms` | off | ticking a terms/privacy checkbox and accepting a basic-identity consent, only in a sign-up (needs `sign_up`) |
 | `email_codes` | on | typing the profile's email and an emailed code (still only with the recipe's `signIn.emailCode.from`) |
 | `sso_providers` | google, github, microsoft | which providers' buttons and choosers may be clicked |
@@ -69,8 +71,9 @@ Rules (enforced and tested in both builds):
   service's code). No ENGINE bump: an older extension ignores the field and waits, as before.
 - The login detector stays as it is (CLAUDE.md "Login detection"); the run's first detected login page now tries
   sign-in, then waits. A login page *mid-flow* still stops the run (`needs-login`), as before.
-- Order on the site's own pages: stop lines first (CAPTCHA, payment, passkey, phone, authenticator), then (a) SSO,
-  (c) emailed code (code field; or the profile email into a lone email field), (d) Chrome-filled password, (e)
+- Order on the site's own pages: stop lines first (CAPTCHA, payment, passkey, phone, authenticator), then a
+  Chrome-filled password (the account uses a password, so it beats SSO), then SSO, then the emailed code (code field;
+  or the profile email into a lone email field), then an empty password or password sign-up form stops, then
   sign-up terms. Order on provider pages: a password field stops; a consent screen is checked; otherwise the chooser.
 - Provider pages (accounts.google.com, github.com/login and /login/oauth/authorize, login.microsoftonline.com,
   login.live.com) are exempt from the domain guard only for the chooser click and the basic-identity consent click.
@@ -97,7 +100,7 @@ Rules (enforced and tested in both builds):
 `tests/signin.test.js` (fixture pages in `tests/minidom.js`): a Google chooser with the profile account (click), the
 profile account twice (stop), two other accounts (stop), no profile email (stop); a basic-identity consent (accept,
 recorded), a broad-scope consent (stop), an unknown permission line (stop), no list (stop); the share-sentence
-chooser; a provider password page (stop); SSO order and policy; CAPTCHAs (reCAPTCHA, hCaptcha, Turnstile, Arkose:
+chooser; a provider password page (stop); SSO order and policy, generic SSO needing sign_up, a filled password before SSO; an invisible reCAPTCHA (no stop); visible CAPTCHAs (reCAPTCHA, hCaptcha, Turnstile, Arkose:
 stop); phone, passkey, authenticator, payment (stop); a Chrome-filled password (click, value never read), the same
 page after our click (needs-gesture), an empty password (wait), a password sign-up form (stop); a terms checkbox
 (accept, recorded with the terms URL), a newsletter checkbox and terms bundled with marketing (never), terms outside a
@@ -132,7 +135,7 @@ profile, one site at a time, signed out of the site first. Watch the tab, then c
    (signed in) or Chrome withholds the value (`signin: autofill stopped (needs-gesture)`, then the human).
 7. **Email code**: a recipe with `signIn.emailCode.from` set; observe the profile email typed, the code fetched from
    Gmail in a background tab, typed, and the site signed in.
-8. **Stop lines**: a login page with a visible reCAPTCHA or Turnstile, and one with only the invisible reCAPTCHA
-   badge: both stop (`captcha`) by design; record how many common sites this blocks.
+8. **Stop lines**: a login page with a visible reCAPTCHA checkbox or Turnstile stops (`captcha`) with nothing
+   clicked in it; one with only the invisible reCAPTCHA badge carries on.
 9. After each run: `rows`, the ledger file (history lines), the Keychain (`security find-generic-password -s
    keystand`), and that no password, code or page text appears in the helper log or the result JSON.

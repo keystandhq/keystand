@@ -170,6 +170,38 @@ test("SSO with sign_in off: stopped (policy); on a sign-up page it also needs si
   assert.deepStrictEqual(r.clicks, []);
 });
 
+test("generic SSO (provider not in the recipe's signIn.sso) is a sign-up: needs sign_up; a listed provider needs sign_in only", () => {
+  const generic = run(loginPage(), LOGIN, { policy: DEFAULTS, listed: [] });
+  assert.deepStrictEqual(generic.res, { route: "sso", outcome: "stopped", reason: "policy" });
+  assert.deepStrictEqual(generic.clicks, []);
+  const listed = run(loginPage(), LOGIN, { policy: DEFAULTS, listed: ["google"] });
+  assert.deepStrictEqual(listed.clicks, ["google"]);
+  assert.deepStrictEqual(run(loginPage(), LOGIN, { listed: [] }).clicks, ["google"], "sign_up on: generic SSO allowed");
+});
+
+test("a Chrome-filled password is tried before SSO; an empty one doesn't block SSO", () => {
+  const both = ["body", ["h1", "Log in"], ["button", { id: "google" }, "Continue with Google"],
+    ["form", ["input", { type: "email", name: "email" }], ["input", { type: "password", name: "password", "is:autofill": true }],
+      ["button", { id: "signin", type: "submit" }, "Sign in"]]];
+  assert.deepStrictEqual(run(both, LOGIN).clicks, ["signin"]);
+  const empty = JSON.parse(JSON.stringify(both).replace(',"is:autofill":true', ""));
+  assert.deepStrictEqual(run(empty, LOGIN).clicks, ["google"]);
+  assert.strictEqual(run(empty, LOGIN, { providers: [] }).res.reason, "password-empty");
+});
+
+test("an invisible reCAPTCHA (badge, script, data-size=invisible, hidden iframe) is not a stop", () => {
+  for (const quiet of [
+    ["div", { class: "grecaptcha-badge" }, ["iframe", { src: "https://www.google.com/recaptcha/api2/anchor?k=placeholder&size=invisible" }]],
+    ["div", { class: "g-recaptcha", "data-size": "invisible", "data-sitekey": "placeholder" }],
+    ["iframe", { src: "https://www.google.com/recaptcha/api2/bframe?k=placeholder", hidden: "" }],
+    ["script", { src: "https://www.google.com/recaptcha/api.js?render=placeholder" }],
+  ]) {
+    const { res, clicks } = run(loginPage(quiet), LOGIN);
+    assert.notStrictEqual(res.reason, "captcha", JSON.stringify(quiet));
+    assert.deepStrictEqual(clicks, ["google"]);
+  }
+});
+
 test("CAPTCHA anywhere on the page: stops before any click", () => {
   for (const cap of [["iframe", { src: "https://www.google.com/recaptcha/api2/anchor?k=placeholder" }], ["div", { class: "h-captcha", "data-sitekey": "placeholder" }],
     ["div", { class: "cf-turnstile" }], ["iframe", { src: "https://client-api.arkoselabs.com/fc/gt2" }]]) {

@@ -95,6 +95,7 @@ function signInTermsUrl(url, domains) {
 
 // ---------------- in-page (self-contained) ----------------
 // arg: {where: "site"|"provider", provider, profile (the Chrome profile's email), providers (SSO to try, in order),
+//       listed (the providers the recipe's signIn.sso names: SSO with any other needs policy sign_up),
 //       domains, policy {sign_in, sign_up, accept_terms, email_codes}, emailCode (the recipe configures a sender),
 //       code (an emailed code to type), signup (a sign-up this run started), tried {sso, autofill, email, code}}.
 // Returns {route, outcome: "clicked"|"filled"|"need-code"|"stopped", reason?, termsUrl?, provider?}.
@@ -137,7 +138,11 @@ function signInPage(arg) {
   if (a.where !== "site" && a.where !== "provider") return stop("none", "off-domain");
 
   // ---- stop lines (both kinds of page) ----
-  const captcha = all('iframe[src*=recaptcha i], iframe[src*=hcaptcha i], iframe[src*="challenges.cloudflare.com"], iframe[src*=arkoselabs i], iframe[src*=funcaptcha i], iframe[src*=captcha i], iframe[title*=captcha i], .g-recaptcha, .grecaptcha-badge, .h-captcha, .cf-turnstile, [data-sitekey], [id*=captcha i], [class*=captcha i], [id*=arkose i], [name=cf-turnstile-response]');
+  // A challenge actually shown: a visible challenge iframe or interactive widget. reCAPTCHA v3 / invisible reCAPTCHA
+  // (the corner badge, its script, a data-size="invisible" widget) alone is not a stop. Never interacted with.
+  const quiet = (el) => !!el.closest('.grecaptcha-badge, [data-size="invisible"]') || /[?&]size=invisible\b/i.test(el.getAttribute("src") || "");
+  const captcha = vis('iframe[src*=recaptcha i], iframe[src*=hcaptcha i], iframe[src*="challenges.cloudflare.com"], iframe[src*=arkoselabs i], iframe[src*=funcaptcha i], iframe[title*=captcha i], iframe[title*=challenge i], .g-recaptcha, .h-captcha, .cf-turnstile, [id*=arkose i], [id*=funcaptcha i]')
+    .filter((el) => !quiet(el));
   if (captcha.length || /\b(i'?m not a robot|verify (that )?you are (a )?human|are you a robot)\b/.test(bodyText)) return stop("none", "captcha");
   const payInputs = all('input[autocomplete^=cc-], iframe[src*="js.stripe.com"], iframe[src*=braintree i], iframe[src*="paypal.com"]');
   if (payInputs.length || /(^|\/)(billing|checkout|payment|payments|upgrade|plans?|pricing|subscribe)(\/|$)/.test(path)
@@ -244,6 +249,19 @@ function signInPage(arg) {
 
   // ---- the site's own pages ----
   const signupPage = heads.some((h) => /\b(sign ?up|create (an |your )?account|register|get started|join)\b/.test(h)) || /(^|\/)(sign-?up|register|join)(\/|$)/.test(path);
+  const pwAttrs = (el) => [el.name, el.id, el.getAttribute("autocomplete"), el.placeholder, el.getAttribute("aria-label")].join(" ").toLowerCase();
+  const pwSignup = pw.length > 1 || pw.some((el) => /new-password|confirm|repeat/.test(pwAttrs(el))) || signupPage;
+  // (d, tried first) a password Chrome already filled: the account uses a password, so this beats SSO. Click its
+  // form's sign-in button; the value is never read.
+  if (pw.length && !pwSignup && autofilled(pw[0])) {
+    if (tried.autofill) return stop("autofill", "needs-gesture"); // Chrome withheld the value from a synthetic click
+    if (!pol.sign_in) return stop("autofill", "policy");
+    const form = pw[0].closest("form") || document.body;
+    const sub = vis("button, input[type=submit], [role=button]", form).filter((b) => !disabled(b) && /^(sign ?in|log ?in|login|continue|next|submit)\b/i.test(label(b)) && !/\bwith\b/i.test(label(b)));
+    if (sub.length !== 1) return stop("autofill", "no-submit");
+    click(sub[0]);
+    return { route: "autofill", outcome: "clicked" };
+  }
   // (a) provider SSO
   if (!tried.sso && (a.providers || []).length) {
     for (const p of a.providers) {
@@ -259,7 +277,9 @@ function signInPage(arg) {
       if (!hits.length) continue;
       if (hits.length > 1) return stop("sso", "sso-ambiguous");
       if (!pol.sign_in) return stop("sso", "policy");
-      if (signupPage && !pol.sign_up) return stop("sso", "policy");
+      // A provider the recipe doesn't list may belong to an account made with a password: clicking it can create a
+      // second account, so generic SSO counts as a sign-up.
+      if ((signupPage || !(a.listed || []).includes(p)) && !pol.sign_up) return stop("sso", "policy");
       click(hits[0]);
       return { route: "sso", outcome: "clicked", provider: p };
     }
@@ -293,19 +313,8 @@ function signInPage(arg) {
       return { route: "email-code", outcome: "clicked" };
     }
   }
-  // (d) a password Chrome already filled: click its form's sign-in button. The value is never read.
-  if (pw.length) {
-    const attrs = (el) => [el.name, el.id, el.getAttribute("autocomplete"), el.placeholder, el.getAttribute("aria-label")].join(" ").toLowerCase();
-    if (pw.length > 1 || pw.some((el) => /new-password|confirm|repeat/.test(attrs(el))) || signupPage) return stop("autofill", "password-signup");
-    if (!autofilled(pw[0])) return stop("autofill", "password-empty");
-    if (tried.autofill) return stop("autofill", "needs-gesture"); // Chrome withheld the value from a synthetic click
-    if (!pol.sign_in) return stop("autofill", "policy");
-    const form = pw[0].closest("form") || document.body;
-    const sub = vis("button, input[type=submit], [role=button]", form).filter((b) => !disabled(b) && /^(sign ?in|log ?in|login|continue|next|submit)\b/i.test(label(b)) && !/\bwith\b/i.test(label(b)));
-    if (sub.length !== 1) return stop("autofill", "no-submit");
-    click(sub[0]);
-    return { route: "autofill", outcome: "clicked" };
-  }
+  // A password field nobody filled, or a sign-up form asking for a new password: the human's.
+  if (pw.length) return stop("autofill", pwSignup ? "password-signup" : "password-empty");
   // (e) sign-up: the site's terms checkbox, only in a sign-up this run started (SSO or the emailed code)
   const boxes = vis("input[type=checkbox]").filter((el) => !cookieBanner(el) && !chrome_(el));
   const labelOf = (el) => {
