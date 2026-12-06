@@ -360,7 +360,7 @@ def build(root, sc: dict, recipes: dict, cfg, status) -> dict:
     if vault:
         why = f"{usable[vault]['why']} and your global config enables {vault}"
     else:
-        why = "no vault detected that your global config enables: .env (gitignored) + recovery store (the default)"
+        why = "no vault detected that your global config enables: .env (gitignored) + the Keychain (the default; \"keychain\": false turns it off)"
     run = run_command(used, sc.get("start"), ".env", (m.get("op") or {}).get("env_file"),
                       merged_opt(cfg, m, "infisical", "environment"))
     notes = []

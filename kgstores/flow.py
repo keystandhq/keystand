@@ -2,11 +2,13 @@
 callable the helper supplies, so tests drive every branch with fakes.
 
 get:    ledger pointers (read, verify sha, recipe check) -> read-capable stores' find (Keystand-tagged
-        items for the site; verify, check, adopt) -> mint. Before minting: every target store and the
-        recovery store must be ready, else stop with a human action. A `pending` ledger row is written
-        before the mint. After it: recovery store first, then the ledger, then every other store
-        independently; failures land in entry.pending (exit 3) and `keystand-py sync` retries them.
-        The mint is never retried automatically.
+        items for the site; verify, check, adopt) -> mint. Before minting: every target store must be
+        ready (and, when none of them can read a key back, the Keychain safety net), else stop with a
+        human action. A `pending` ledger row is written before the mint. After it: the ledger, then
+        every chosen store independently (the Keychain first, unless "keychain": false); failures land
+        in entry.pending (exit 3) and `keystand-py sync` retries them. Safety net: when no chosen store
+        that can read the key back got it, it goes to the Keychain temporarily (pointer `temp`), deleted
+        by sync once the key is where the user wanted it. The mint is never retried automatically.
 revoke: (site revoke happens first, in the helper) -> delete every pointer, recovery store last,
         only items that carry the Keystand marker and this ledger id; failures -> pending for sync.
 facts:  (docs/multi-machine.md, kgstores/facts.py) every store that can carry key facts gets them on mint, adopt,
@@ -272,6 +274,9 @@ class Flow:
             held = next((p for p in e.get("pointers") or [] if p["store"] == name and all(
                 (p.get("scope") or {}).get(k, v) == v for k, v in opts.items() if not k.startswith("_"))), None)
             if not cls.caps.scoped_to_project and held:
+                if held.get("temp"):   # the safety-net copy is now a place the user chose: keep it
+                    e = self.ledger.update(e["id"], lambda x_, h=held: [q.pop("temp", None) for q in x_.get("pointers") or []
+                                                                         if q["store"] == h["store"] and q["loc"] == h["loc"]])
                 delivered.append({"store": name, "to": self._describe(held), "already": True})
                 continue
             try:
@@ -479,17 +484,33 @@ class Flow:
                         del entries[i]
                     break
 
+    def _readable(self, name):
+        cls = self.registry.get(name)
+        return bool(cls and cls.caps.read and not cls.caps.detect_only)
+
+    def _net(self, pl):
+        """The safety-net store (the Keychain / secret-tool, or the configured recovery store), or None."""
+        return pl.recovery if pl.recovery and pl.recovery in self.registry else None
+
     def _preflight(self, pl):
-        if not pl.recovery or pl.recovery not in self.registry:
-            return human("No recovery store on this machine, so Keystand won't mint (a new key must land somewhere "
-                         "it can be read back). Install and unlock one: macOS Keychain, or on Linux "
-                         "`apt install libsecret-tools` in a desktop session; or set \"recovery\" in ~/.keystand/config.json.")
         bad = self.not_ready(pl.targets)
-        if not bad:
+        if bad:
+            rec = [b for b in bad if b[0] == pl.recovery]
+            lead = "Keychain unavailable, so Keystand won't mint. " if rec else ""
+            return human(lead + "; ".join(f"{n}: {f or d}" for n, d, f in bad))
+        if any(self._readable(n) for n in pl.names()):
             return None
-        rec = [b for b in bad if b[0] == pl.recovery]
-        lead = "Recovery store unavailable, so Keystand won't mint. " if rec else ""
-        return human(lead + "; ".join(f"{n}: {f or d}" for n, d, f in bad))
+        # nothing chosen can read the key back: the Keychain must be there to hold it if a delivery fails
+        if not self._net(pl):
+            return human("No Keychain on this machine and none of the chosen stores can read a key back, so Keystand "
+                         "won't mint (a key the site shows only once could be lost). Choose a store that can (a vault "
+                         "or .env), or install and unlock one: macOS Keychain, or on Linux `apt install libsecret-tools` "
+                         "in a desktop session; or set \"recovery\" in ~/.keystand/config.json.")
+        bad = self.not_ready([(pl.recovery, self.cfg.store_opts(pl.recovery))])
+        if bad:
+            return human("Keychain unavailable (none of the chosen stores can read a key back, so it is the safety "
+                         "net), so Keystand won't mint. " + "; ".join(f"{n}: {f or d}" for n, d, f in bad))
+        return None
 
     def not_ready(self, targets):
         """[(name, detail, fix)] for every target store whose status isn't ready."""
@@ -650,12 +671,6 @@ class Flow:
         if perms:
             _perms.set_on(e, perms.get("perms") or [], perms.get("scope") or {}, source=perms.get("source") or "user",
                           at=e["createdAt"])
-        rec_ptr, rec_err = None, None
-        if pl.recovery:
-            try:
-                rec_ptr = self._clean(self.open_store(pl.recovery, pl.opts(pl.recovery)).store(self.ctx(e, proj, var), secret))
-            except (StoreError, InvalidIdent) as x:
-                rec_err = x
         with self.ledger.edit() as entries:
             old = next((x for x in entries if x.get("sha256") == sha), None)
             entries[:] = [x for x in entries if x.get("id") != row_id]
@@ -679,27 +694,62 @@ class Flow:
                 _facts.event(e, self.machine, kind, _facts.detail(
                     "from", site, f"(account {e['account']})" if e.get("account") else None,
                     "->", ", ".join(n for n, _ in pl.targets)))
-            if rec_ptr:
-                e["pointers"] = [q for q in e["pointers"] if not (q["store"] == rec_ptr["store"] and q["loc"] == rec_ptr["loc"])] + [rec_ptr]
-            elif pl.recovery:
-                e["pending"].append({"op": "store", "store": pl.recovery, "opts": {}, "var": var, "project": proj.id,
-                                     "error": getattr(rec_err, "kind", "error"), "message": str(rec_err)[:200], "at": now()})
-        rest = [(n, o) for n, o in pl.targets if n != pl.recovery]
-        e, delivered, pending, notes = self._deliver(e, secret, rest, proj, var)
-        if rec_ptr:
-            delivered.insert(0, {"store": pl.recovery, "to": self._describe(rec_ptr)})
-        else:
-            readable = [p for p in e.get("pointers") or [] if self.registry[p["store"]].caps.read]
-            pending.insert(0, {"store": pl.recovery, "error": getattr(rec_err, "kind", "error"),
-                               "message": str(rec_err)[:200], "fix": getattr(rec_err, "fix", None)})
-            where = ", ".join(p["store"] for p in readable) or "nowhere readable"
+        e, delivered, pending, notes = self._deliver(e, secret, pl.targets, proj, var)
+        e, net_err = self._safety_net(e, secret, pl, proj, var, pending, notes)
+        if not any(self._readable(p.get("store")) for p in e.get("pointers") or []) and (pending or net_err):
+            # nowhere that can read it back (and no safety net): sync has no copy to deliver from
+            where = ", ".join(p["store"] for p in e.get("pointers") or []) or "nowhere"
+            why = net_err or (pending[0]["message"] if pending else "no store took it")
             return result("needs_human", action="minted", site=site, entry=e, var=var, delivered=delivered,
                           pending=pending, notes=notes,
-                          human=human(f"The new key couldn't be saved to the recovery store ({rec_err}); it is in: "
-                                      f"{where}. Fix the store, then run `keystand-py sync`" +
-                                      ("" if readable else f", or revoke the key on {site}: keystand-py revoke {e['id']} --yes"),
-                                      "keystand-py sync"))
+                          human=human(f"The new key couldn't be saved anywhere it can be read back ({why}); it is in: "
+                                      f"{where}. Revoke it on {site} (keystand-py revoke {e['id']} --yes) and make a "
+                                      "new one once a store works", f"keystand-py revoke {e['id']} --yes"))
         return self._outcome("minted", site, e, var, delivered, pending, notes)
+
+    def _safety_net(self, e, secret, pl, proj, var, pending, notes):
+        """A key shown only once must never be lost: when a chosen delivery failed and no chosen store that can read
+        the key back got it, put it in the Keychain TEMPORARILY (pointer `temp`); `sync` delivers it where the user
+        wanted and then deletes that copy. Returns (entry, error text or None)."""
+        if any(self._readable(p.get("store")) for p in e.get("pointers") or []) or not pending and e.get("pointers"):
+            return e, None
+        net = self._net(pl)
+        if not net:
+            return e, "no Keychain on this machine to hold it"
+        if net in [p["store"] for p in pending]:
+            return e, next(p["message"] for p in pending if p["store"] == net)   # the Keychain itself failed
+        try:
+            p = self._clean(self.open_store(net, self.cfg.store_opts(net)).store(self.ctx(e, proj, var), secret))
+        except (StoreError, InvalidIdent) as x:
+            return e, str(x)[:200]
+        p.setdefault("name", var)
+        p["temp"] = True
+        e = self.ledger.update(e["id"], lambda x_: x_.__setitem__("pointers", [q for q in x_.get("pointers") or [] if not (
+            q["store"] == p["store"] and q["loc"] == p["loc"])] + [p]))
+        title = self.registry[net].title
+        notes.append(f"every chosen store failed, so the key is in {title} for now; `keystand-py sync` delivers it where "
+                     f"you chose and then deletes the {title} copy")
+        return e, None
+
+    def _drop_temp(self, eid, proj):
+        """Delete the safety-net copy once the key is delivered where the user wanted it: no store delivery is pending
+        and a chosen store that can read the key back holds it. Only an item with our marker and this id goes (the
+        adapter checks). Returns what was removed."""
+        e = self.ledger.get(eid)
+        temps = [p for p in (e or {}).get("pointers") or [] if p.get("temp")]
+        if not temps or any(q.get("op") == "store" for q in e.get("pending") or []) or not any(
+                self._readable(p.get("store")) for p in e.get("pointers") or [] if not p.get("temp")):
+            return []
+        out = []
+        for p in temps:
+            try:
+                how = self.open_store(p["store"], scope=p.get("scope")).delete(p, self.ctx(e, proj))
+            except (StoreError, InvalidIdent):
+                continue   # tried again on the next sync
+            self.ledger.update(eid, lambda x_, p=p: x_.__setitem__("pointers", [q for q in x_.get("pointers") or [] if not (
+                q["store"] == p["store"] and q["loc"] == p["loc"])]))
+            out.append({"store": p["store"], "key_id": eid, "op": "temp-removed", "result": how})
+        return out
 
     def import_key(self, site, secret, *, var, label=None, account=None, prefix="", source="import", perms=None,
                    scope=None):
@@ -788,6 +838,8 @@ class Flow:
                 continue
             items = list(e.get("pending") or [])
             if not items:
+                if any(p.get("temp") for p in e.get("pointers") or []):
+                    done += self._drop_temp(e["id"], proj)   # a safety-net copy left from an earlier sync
                 continue
             secret = None
             for it in items:
@@ -844,6 +896,7 @@ class Flow:
                     done.append({"store": name, "key_id": e["id"], "op": "store", "to": delivered[0]["to"]})
                 else:
                     left += [{**p_, "key_id": e["id"], "op": "store"} for p_ in pend]
+            done += self._drop_temp(e["id"], proj)   # delivered where the user wanted it: the temporary copy goes
         status = "ok" if not left else "partial"
         h = None
         if left and left[0].get("fix"):
