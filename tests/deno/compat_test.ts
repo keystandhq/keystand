@@ -2,7 +2,15 @@
 // real ~/.keystand or ~/.keyrack.
 import { assert, assertExact as assertEquals } from "./_assert.ts";
 import { allowTestRoots, ROOT, tempHome } from "./_helpers.ts";
-import { dataHome, DIRS, projectFile, resetWarnedForTests, schema, schemaIs } from "../../src/core/compat.ts";
+import {
+  dataHome,
+  DIRS,
+  projectFile,
+  resetWarnedForTests,
+  schema,
+  schemaIs,
+  setRenameForTests,
+} from "../../src/core/compat.ts";
 import { DB_FILE, LedgerDb, OLD_DB_FILE, renameOldDb } from "../../src/core/db.ts";
 import { CREATOR_LABEL, CREATOR_LABELS } from "../../src/helper/apimint/cloudflare.ts";
 import { HEADER_PREFIXES } from "../../src/helper/server.ts";
@@ -150,4 +158,31 @@ Deno.test("compat: the SQLite ledger opens through the ~/.keyrack symlink (a hel
   assertEquals(await early.load(), []);
   early.close();
   assert(await Deno.stat(`${h}/.keystand/keystand.db`).then(() => true), "the database is in the real folder");
+});
+
+Deno.test("compat: losing the move race to another process uses ~/.keystand, never a recreated ~/.keyrack", async () => {
+  const h = await tempHome();
+  await Deno.mkdir(`${h}/.keyrack`);
+  await Deno.writeTextFile(`${h}/.keyrack/ledger.json`, "{}");
+  // the other process renames first (and hasn't left its symlink yet); our rename then fails
+  setRenameForTests(async (from, to) => {
+    await Deno.rename(from, to);
+    throw new Error("ENOENT: the other process won");
+  });
+  try {
+    assertEquals(await dataHome(h), `${h}/.keystand`);
+  } finally {
+    setRenameForTests(null);
+  }
+  assertEquals(await Deno.readTextFile(`${h}/.keystand/ledger.json`), "{}");
+  assert(!(await Deno.lstat(`${h}/.keyrack`).then(() => true, () => false)), "no ~/.keyrack recreated");
+  // a rename that fails with nothing moved: read the old folder where it is
+  const g = await tempHome();
+  await Deno.mkdir(`${g}/.keyrack`);
+  setRenameForTests(() => Promise.reject(new Error("EBUSY")));
+  try {
+    assertEquals(await dataHome(g), `${g}/.keyrack`);
+  } finally {
+    setRenameForTests(null);
+  }
 });

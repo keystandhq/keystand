@@ -67,7 +67,9 @@ def migrate_home(base=None) -> Path:
                 try:
                     os.rename(old, new)
                 except OSError:
-                    pass   # another process moved it first, or we may not: decided below
+                    # another process may have moved it first: then `new` exists now and is used below (never the
+                    # old path, which would recreate a real ~/.keyrack); else we may not move it: decided below
+                    pass
                 else:
                     try:
                         os.symlink(DIR, old)

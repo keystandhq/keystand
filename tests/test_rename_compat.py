@@ -15,6 +15,7 @@ import tempfile
 import threading
 import types
 import unittest
+import unittest.mock
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -87,6 +88,26 @@ class HomeMigrationTest(unittest.TestCase):
             self.assertEqual(compat.migrate_home(self.base), self.base / ".keystand")
         self.assertEqual(err.getvalue().count("both"), 1, err.getvalue())
         self.assertFalse((self.base / ".keyrack").is_symlink())     # nothing is merged or removed
+
+    def test_losing_the_move_race_uses_the_new_dir(self):
+        """Another process renames ~/.keyrack first (before its symlink exists) and our rename fails: use ~/.keystand,
+        never the old path (whose first write would recreate a real ~/.keyrack)."""
+        (self.base / ".keyrack").mkdir()
+        (self.base / ".keyrack" / "ledger.json").write_text("[]")
+        real = os.rename
+
+        def other_process_wins(a, b):
+            real(a, b)
+            raise FileNotFoundError(a)
+        with unittest.mock.patch.object(compat.os, "rename", other_process_wins):
+            self.assertEqual(compat.migrate_home(self.base), self.base / ".keystand")
+        self.assertFalse(os.path.lexists(self.base / ".keyrack"))
+        self.assertEqual((self.base / ".keystand" / "ledger.json").read_text(), "[]")
+        # a rename that fails with nothing moved: the old folder is read where it is
+        other = Path(tempfile.mkdtemp(prefix="keystand-mig-"))
+        (other / ".keyrack").mkdir()
+        with unittest.mock.patch.object(compat.os, "rename", side_effect=PermissionError("no")):
+            self.assertEqual(compat.migrate_home(other), other / ".keyrack")
 
     def test_cli_first_run_migrates_temp_home(self):
         for cmd in ("keystand-py", "keyrack"):

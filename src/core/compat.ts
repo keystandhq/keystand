@@ -54,6 +54,12 @@ export function resetWarnedForTests(): void {
   warned = false;
 }
 
+let renameFolder: (from: string, to: string) => Promise<void> = fs.rename;
+/** Test hook: replace the folder rename (null restores it), e.g. to act out another process moving first. */
+export function setRenameForTests(f: ((from: string, to: string) => Promise<void>) | null): void {
+  renameFolder = f ?? fs.rename;
+}
+
 /** The data dir under `base` (normally $HOME). ~/.keystand when it is a folder. Else a real ~/.keyrack folder is
  * moved to ~/.keystand (one rename) and ~/.keyrack becomes a symlink to `.keystand`, so the Python build and older
  * binaries keep finding everything; when this process may not do that (a binary with scoped write permission),
@@ -72,9 +78,12 @@ export async function dataHome(base: string, warn: (s: string) => void = console
   if (midReal) {
     if (!(await fs.exists(now)) && fs.mayMoveFolders()) {
       try {
-        await fs.rename(mid, now);
+        await renameFolder(mid, now);
       } catch {
-        return mid; // someone else holds it in a way we can't move: read it where it is
+        // another process (a second helper, the Python build) may have moved it first: use where it went, so nothing
+        // ever recreates a real ~/.keyrack; else someone holds it in a way we can't move: read it where it is
+        if (await fs.isDir(now)) return now;
+        return mid;
       }
       try {
         await fs.symlink(DIR, mid);
