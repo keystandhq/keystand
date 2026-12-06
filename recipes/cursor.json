@@ -68,14 +68,14 @@
     "menuItem": "Delete key",
     "nativeConfirm": null,
     "confirmButton": "Delete",
-    "note": "Row kebab observed live: one per row, label 'Actions for <name>', data-slot=table-row-actions; row text is '<name> Cursor <display>' with display 'grok_...<last4>'. Menu and confirm labels still unobserved (docs: Delete key; team keys ask you to type the key name, which the engine does not type). Rotate key exists in the same menu."
+    "note": "Observed live: row kebab is one per row (data-slot=table-row-actions, label 'Actions for <name>'); bare drive click does not open the menu, trusted click does. Menu item Delete key, confirm dialog button Delete. Row text is '<name> Cursor <display> Used <age>'. Team keys ask you to type the key name to confirm, which the engine does not type. Rotate key exists in the same menu."
   },
   "learnedBy": "agent",
   "learnedAt": "2026-12-06T00:00:00Z",
   "verified": {
-    "level": "minted",
+    "level": "lifecycle",
     "at": "2026-12-06",
-    "notes": "Full mint run live 2026-12-06 in Chrome (profile-b profile): signed in via accounts.x.ai Login with Google (existing Google session, no password typed; cursor.com still routes through authenticator.cursor.sh), Create API key > Type Cursor > name > Create key > key shown once > Done. Key is grok_ + 97 characters (102 total); the docs' crsr_ + 64 is stale. Defaults: expiry 180 days (recommended), permissions All permissions. Delivered to .env and Keychain; /v1/me and /v1/models return 403 plan_required on the free plan, so check reads unknown until the account upgrades. Revoke menu unobserved."
+    "notes": "Full lifecycle run live 2026-12-06 in Chrome (profile-b profile): signed in via accounts.x.ai Login with Google (existing Google session, no password typed; cursor.com still routes through authenticator.cursor.sh), Create API key > Type Cursor > name > Create key > key shown once > Done. Key is grok_ + 97 characters (102 total); the docs' crsr_ + 64 is stale. Defaults: expiry 180 days (recommended), permissions All permissions. Delivered to .env and Keychain; /v1/me and /v1/models return 403 plan_required on the free plan, so check reads unknown until the account upgrades. Revoked same day: bare click on the row kebab does not open the menu; trusted click via rowButtonSelector worked, menu Delete key, confirm Delete, row verified gone, .env and Keychain pointers removed."
   },
   "docs": [
     "https://docs.grok.com/build/agents-window/security/api-keys",
