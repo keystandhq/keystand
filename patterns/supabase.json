@@ -137,6 +137,51 @@
           }
         ]
       }
+    },
+    {
+      "id": "supabase.management",
+      "site": "supabase",
+      "displayName": "Supabase management access token",
+      "secret": true,
+      "regex": "sbp_[A-Za-z0-9]{40,60}",
+      "prefixes": [
+        "sbp_"
+      ],
+      "length": {
+        "min": 44,
+        "max": 64
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [
+        "sbp_ vs sb_secret_/sb_publishable_: distinct literal prefixes, no overlap"
+      ],
+      "envVars": [
+        "SUPABASE_ACCESS_TOKEN"
+      ],
+      "brief": "briefs/supabase.json",
+      "recipe": "recipes/supabase.json",
+      "display": {
+        "shape": "HEAD_TAIL",
+        "head": 11,
+        "tail": 4,
+        "maskChar": "…",
+        "note": "first and last few chars",
+        "confidence": "live"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "Live mint 2026-12-05 (lifecycle): keyrack-supabase-test sbp_xxxxxxxx…xxxx read from screen. Length is not documented (brief records regex null); 40-60 payload is the observed window.",
+      "confidence": "live",
+      "sources": [
+        "https://supabase.com/docs/reference/api/introduction"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 58
+          }
+        ]
+      }
     }
   ]
 }

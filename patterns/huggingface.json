@@ -11,7 +11,7 @@
       "site": "huggingface",
       "displayName": "Hugging Face user access token",
       "secret": true,
-      "regex": "hf_[A-Za-z]{34}",
+      "regex": "hf_[A-Za-z0-9_\\-]{34}",
       "prefixes": [
         "hf_"
       ],
@@ -19,7 +19,7 @@
         "min": 37,
         "max": 37
       },
-      "alphabet": "alpha",
+      "alphabet": "base64url",
       "prefixCollisions": [],
       "envVars": [
         "HF_TOKEN",
@@ -32,8 +32,8 @@
       "display": {
         "shape": "HEAD_TAIL",
         "maskChar": "…",
-        "note": "first and last few chars; counts unverified",
-        "confidence": "docs"
+        "note": "first and last few chars; live rows show hf_...xxxx style masks",
+        "confidence": "live"
       },
       "shownOnce": true,
       "listApi": {
@@ -44,8 +44,8 @@
         ],
         "confidence": "unverified"
       },
-      "regexFrom": "gitleaks (MIT) rule",
-      "confidence": "docs",
+      "regexFrom": "gitleaks (MIT) rule, widened twice from live captures 2026-12-06: the old rule was letters-only hf_[A-Za-z]{34}; fine-grained tokens carry digits AND underscores/dashes in the payload (clipboard-hook shape diagnostic: len 37, alnum+dash/under). KEY_RE's digit lookahead cannot see a digit-less token at all - extraction needs this pattern regex or the prefix-anchored scan.",
+      "confidence": "live",
       "sources": [
         "https://discuss.huggingface.co/t/cant-view-or-copy-access-token/149346"
       ],

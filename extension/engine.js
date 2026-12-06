@@ -463,6 +463,29 @@ function readKey(step) {
     try { rxs.push(new RegExp(`^(?:${src})$`)); } catch (_) { return null; }
   }
   const fits = (k) => (!prefix || k.startsWith(prefix)) && rxs.every((r) => r.test(k));
+  // Extractors beyond the generic KEY_RE: the pattern itself when attached (exact shape — HF's
+  // fine-grained tokens carry underscores and may carry NO digits at all, which KEY_RE's digit
+  // lookahead never extracts; learned live 2026-12-06), else a prefix-anchored loose scan when
+  // no pattern is attached. Only used for FINDING; fits() still validates every candidate.
+  const scanRe = [];
+  for (const src of [step.regex, step.keyRegex]) {
+    if (typeof src !== "string" || !src) continue;
+    try { scanRe.push(new RegExp(src, "g")); } catch (_) {}
+  }
+  if (!scanRe.length && prefix) {
+    try { scanRe.push(new RegExp(prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "[A-Za-z0-9_\\-.]{23,}", "g")); } catch (_) {}
+  }
+  const extract = (s) => {
+    const t = String(s == null ? "" : s);
+    const out = [];
+    for (const sr of scanRe) for (const m of t.match(sr) || []) out.push(m);
+    for (const m of t.match(KEY_RE) || []) {
+      out.push(m);
+      const i = prefix ? m.indexOf(prefix) : -1; // "Secret keysk-lf-..." (a label run into the key)
+      if (i > 0 && new RegExp(`^(?:${KEY_RE.source})$`).test(m.slice(i))) out.push(m.slice(i));
+    }
+    return out;
+  };
   if (step.from === "response" && typeof window.__ksNetTake === "function") {
     const k = window.__ksNetTake(step.nonce);
     if (k && fits(k)) return k;
@@ -498,11 +521,7 @@ function readKey(step) {
     const add = (s) => {
       s = String(s == null ? "" : s);
       if (s.length < 20) return;
-      for (const m of s.match(KEY_RE) || []) {
-        out.push(m);
-        const i = prefix ? m.indexOf(prefix) : -1; // "Secret keysk-lf-..." (a label run into the key)
-        if (i > 0 && new RegExp(`^(?:${KEY_RE.source})$`).test(m.slice(i))) out.push(m.slice(i));
-      }
+      for (const m of extract(s)) out.push(m);
     };
     for (const el of deepAll(root)) {
       if (/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(el.tagName)) continue;
@@ -588,7 +607,7 @@ function readKey(step) {
   }
   if (!strict || window.__ksRevealCopy) {
     const clip = (window.__keyrackClip || []).slice(window.__ksClipMark || 0);
-    const k = pick(clip.flatMap((t) => String(t).match(KEY_RE) || []));
+    const k = pick(clip.flatMap(extract));
     if (k) return done(k);
   }
   if (strict) return null;
@@ -621,12 +640,17 @@ function markPreMint(a) {
   window.__ksRevealCopy = false;
   window.__ksClipMark = (window.__keyrackClip || []).length;
   const all = [];
+  // Prefix-anchored scan alongside KEY_RE: a token with no digit anywhere (HF fine-grained) is
+  // invisible to KEY_RE's digit lookahead, and a baseline that misses it can't mark it "seen".
+  const PFX_SCAN = prefix ? new RegExp(prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "[A-Za-z0-9_\\-.]{23,}", "g") : null;
   const add = (s) => {
-    for (const m of String(s == null ? "" : s).match(KEY_RE) || []) {
+    const t = String(s == null ? "" : s);
+    for (const m of t.match(KEY_RE) || []) {
       all.push(m);
       const i = prefix ? m.indexOf(prefix) : -1;
       if (i > 0) all.push(m.slice(i));
     }
+    if (PFX_SCAN) for (const m of t.match(PFX_SCAN) || []) all.push(m);
   };
   add(document.body.innerText);
   for (const el of els) {
@@ -836,7 +860,50 @@ function describePage() {
     })),
     hiddenFields: [...f.querySelectorAll("input[type=hidden]")].map((h) => h.name).slice(0, 12),
   })).slice(0, 6);
-  return { url: location.href, title: document.title, clickables, inputs, forms, text: mask(document.body.innerText).slice(0, 4000) };
+  // Clipboard-hook state, masked: did the page get hooked, and what has it tried to copy? Values are
+  // described by shape only (prefix + length + charset) — never the content (HF's token modal
+  // delivers the key ONLY through a copy path, so this tells a dead capture apart from an un-armed hook).
+  let clip = null;
+  try {
+    const shape = (s) => {
+      const t = String(s == null ? "" : s);
+      const m = t.match(/^[A-Za-z][A-Za-z0-9_\-]{1,7}_/);
+      const pre = m ? m[0] : t.slice(0, 2);
+      return `${pre}… (len ${t.length}, ${/^[A-Za-z0-9]+$/.test(t) ? "alnum" : /^[A-Za-z0-9_\-]+$/.test(t) ? "alnum+dash/under" : "mixed"})`;
+    };
+    clip = {
+      hooked: !!window.__keyrackHooked,
+      entries: (window.__keyrackClip || []).map(shape).slice(0, 8),
+      writeWrapped: (() => { try { return String(navigator.clipboard.write).includes("origWrite"); } catch (_) { return false; } })(),
+      writeTextWrapped: (() => { try { return String(navigator.clipboard.writeText).includes("remember"); } catch (_) { return false; } })(),
+    };
+  } catch (_) {}
+  // Roleless overlays (menus, confirm popovers) the dialog selectors can't see: sites keep building
+  // class-only dropdowns (replicate .r8-dialog, HF's Token actions menu — learned live 2026-12-06).
+  // Described by shape only, so a recipe/engine fix can name the right handle from one run.
+  let overlays = null;
+  try {
+    const pos = (el) => { try { return getComputedStyle(el).position; } catch (_) { return "static"; } };
+    const floating = [...document.querySelectorAll("div, section, [role], ul, nav")]
+      .filter((el) => { try { return visible(el) && (pos(el) === "fixed" || pos(el) === "absolute"); } catch (_) { return false; } })
+      .filter((el) => { // topmost floating: no ANCESTOR that is itself floating (the portal root, not its children)
+        for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) if (pos(p) === "fixed" || pos(p) === "absolute") return false;
+        return true;
+      })
+      .filter((el) => el.offsetWidth + el.offsetHeight > 20 && [...el.querySelectorAll("*")].length < 400)
+      .sort((a, b) => (b.offsetWidth * b.offsetHeight) - (a.offsetWidth * a.offsetHeight))
+      .slice(0, 6);
+    overlays = floating.map((el) => ({
+      tag: el.tagName.toLowerCase(),
+      id: el.id || null,
+      class: (el.className && typeof el.className === "string" ? el.className : "").slice(0, 90) || null,
+      role: el.getAttribute("role"),
+      dataState: el.getAttribute("data-state"),
+      parentChain: (() => { const c = []; for (let p = el.parentElement; p && p !== document.body && c.length < 3; p = p.parentElement) c.push(`<${p.tagName.toLowerCase()}${p.id ? "#" + p.id : ""}>`); return c; })(),
+      buttons: [...el.querySelectorAll("button, [role=button], a")].filter((b) => visible(b)).map((b) => mask(label(b))).slice(0, 8),
+    }));
+  } catch (_) {}
+  return { url: location.href, title: document.title, clickables, inputs, forms, clip, overlays, text: mask(document.body.innerText).slice(0, 4000) };
 }
 
 // Finds each key row on a "your API keys" list: the site's masked display (e.g. virlo_tkn_03uM••••),
@@ -1115,7 +1182,8 @@ async function listKeyRows(opts) {
 //    otherwise refuse. a.typeValue is typed into the dialog's one text field (revoke.confirmType). The confirm
 //    button is looked for inside that dialog only, never on the page behind it (Sentry: "Revoke" on the page).
 // Returns {ok} | {ok: false, why, refuse?}: refuse = never retry, nothing was clicked.
-function revokeStep(a) {
+async function revokeStep(a) { try { // self-contained wrapper (no module refs inside): an error in the page must
+  // come back as data — executeScript can lose a thrown error's message in transit (HF live, 2026-12-06).
   const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
   const norm = (x) => (x || "").replace(/\s+/g, " ").trim().toLowerCase();
   const MASK_RE = /[•*·●]{3,}\s*(?:key\s+)?ending\s+in\s*[A-Za-z0-9_\-]{3,8}|[A-Za-z0-9_\-]{2,}(?:[•*·●]{3,}[A-Za-z0-9_\-]{0,8}|(?:\.{3,}|…)[A-Za-z0-9_\-]{2,8})|(?:[•*·●]{3,}|\.{3,}|…)[A-Za-z0-9_\-]{3,8}/gi;
@@ -1143,21 +1211,55 @@ function revokeStep(a) {
     });
     return open.filter((d) => !open.some((o) => o !== d && o.contains(d)));
   };
-  const click = (el) => {
+  const click = async (el) => {
     const seen = (window.__ksDialogs || []).length;
     if (a.autoConfirm != null) window.__ksAutoConfirm = a.autoConfirm;
+    // In-menu treatment for menu-step clicks and roleless/roleful items alike is decided by ESCALATION, not
+    // by role: 1) bare click() — untrusted and coordinate-less, but the least invasive gesture; HF acts on
+    // it while a synthetic pointer sequence actively closes its menu without acting (live 2026-12-06).
+    // 2) full pointer sequence — Radix/Headless kits gate on real pointerdown/up and ignore bare clicks.
+    // Escalation is judged by effect: the element detaching/visually disappearing, or something opening.
     const item = el.closest('[role="menuitem"], [role="option"], [role="menuitemradio"], [role="menuitemcheckbox"]');
+    const o = { bubbles: true, cancelable: true, composed: true, view: window, button: 0, buttons: 1 };
+    const P = typeof PointerEvent === "function" ? PointerEvent : MouseEvent;
+    const p = { pointerId: 1, pointerType: "mouse", isPrimary: true };
+    const at = (() => { try { const r = el.getBoundingClientRect(); return { clientX: Math.round(r.left + r.width / 2), clientY: Math.round(r.top + r.height / 2) }; } catch (_) { return {}; } })();
+    const settle = (ms) => new Promise((r) => setTimeout(r, ms));
+    const effected = () => !el.isConnected || !visible(el)
+      || (window.__ksDialogs || []).length > seen
+      || !!fresh(BOX + ", [role=menu], [role=listbox]").length;
+    const done = () => { window.__ksAutoConfirm = null; return { ok: true, dialogs: (window.__ksDialogs || []).slice(seen) }; };
+    el.click();
+    await settle(350);
+    if (effected()) return done();
     if (item) {
-      const o = { bubbles: true, cancelable: true, composed: true, view: window, button: 0, buttons: 1 };
-      const P = typeof PointerEvent === "function" ? PointerEvent : MouseEvent;
-      item.dispatchEvent(new P("pointerdown", { ...o, pointerId: 1, pointerType: "mouse", isPrimary: true }));
+      // In-menu items: every event at (0,0), no leading pointermove — a pointer that "teleports" to the
+      // item's centre is one Radix menus ignore, and the move reads as a drag-away (Fireworks "Delete").
+      item.dispatchEvent(new P("pointerdown", { ...o, ...p }));
       item.dispatchEvent(new MouseEvent("mousedown", o));
-      item.dispatchEvent(new P("pointerup", { ...o, buttons: 0, pointerId: 1, pointerType: "mouse", isPrimary: true }));
+      item.dispatchEvent(new P("pointerup", { ...o, buttons: 0, ...p }));
       item.dispatchEvent(new MouseEvent("mouseup", { ...o, buttons: 0 }));
-      if (item.isConnected && visible(item)) el.click();
-    } else el.click();
+    } else {
+      // Dialog buttons and page-level controls: events at the element's centre (a hidden element's rect is
+      // empty; that lands at 0,0 too, which is what those kits see for a real click on a just-revealed node).
+      el.dispatchEvent(new P("pointermove", { ...o, ...at, ...p, buttons: 0 }));
+      el.dispatchEvent(new P("pointerdown", { ...o, ...at, ...p }));
+      el.dispatchEvent(new MouseEvent("mousedown", { ...o, ...at }));
+      el.dispatchEvent(new P("pointerup", { ...o, ...at, ...p, buttons: 0 }));
+      el.dispatchEvent(new MouseEvent("mouseup", { ...o, ...at, buttons: 0 }));
+    }
+    await settle(350);
+    if (effected()) return done();
+    if (el.isConnected) el.click(); // some kits need the click after the pointer events
+    await settle(150);
+    if (effected()) return done();
+    // Every synthetic gesture was a no-op: some kits gate on isTrusted (HF's Token actions menu ignores
+    // bare clicks AND pointer sequences entirely, live 2026-12-06). Hand the real coordinates back so the
+    // background can click through chrome.debugger (CDP input is trusted at the same level as the user's mouse).
+    const c2 = (() => { try { const r = el.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; } catch (_) { return null; } })();
     window.__ksAutoConfirm = null;
-    return { ok: true, dialogs: (window.__ksDialogs || []).slice(seen) };
+    return c2 ? { ok: false, needTrusted: c2, why: "found the target but no synthetic gesture had an effect" }
+              : { ok: true, dialogs: (window.__ksDialogs || []).slice(seen) };
   };
   const ITEMS = "[role=menuitem], [role=option], [role=menuitemradio], button, a, [role=button], li";
   if (a.kind === "menu") {
@@ -1171,7 +1273,7 @@ function revokeStep(a) {
     const t = best([...scopes[0].querySelectorAll(ITEMS)].filter(visible));
     if (t.length > 1) return { ok: false, refuse: true, why: `${t.length} menu items match` };
     if (!t.length) return { ok: false, why: "menu item not found" };
-    const r = click(t[0]);
+    const r = await click(t[0]);
     ctx.pre = (ctx.pre || []).filter((x) => x.d.isConnected); // the menu closes; whatever opens next is the confirmation
     for (const d of fresh("[role=menu], [role=listbox], [data-radix-popper-content-wrapper], .ant-dropdown")) ctx.pre.push({ d, was: true });
     return r;
@@ -1228,11 +1330,16 @@ function revokeStep(a) {
   const t = best([...box.querySelectorAll("button, [role=button], input[type=submit], a")].filter((b) => visible(b) && b !== ctx.trigger && !b.contains(ctx.trigger)));
   if (t.length > 1) return { ok: false, refuse: true, why: `${t.length} confirm buttons match` };
   if (!t.length) { // name the dialog's actual buttons so the recipe can be fixed from one run
+    // maskKeys is module-scope; this function runs ALONE in the page MAIN world. Referencing it here threw
+    // ReferenceError inside the page and the injection lost its result entirely (HF live, 2026-12-06) —
+    // so this branch carries its own local masker.
+    const mk = (s) => String(s || "").replace(/[A-Za-z0-9_\-]{16,}/g, (k) => k.slice(0, 4) + "…");
     const all = [...box.querySelectorAll("button, [role=button], input[type=submit], a")].filter((b) => visible(b) && b !== ctx.trigger && !b.contains(ctx.trigger));
-    return { ok: false, why: `confirm button not found in the dialog; it has: ${all.map((b) => `"${maskKeys(norm(label(b))) || "(unlabeled)"}"`).join(", ") || "no buttons"}` };
+    return { ok: false, why: `confirm button not found in the dialog; it has: ${all.map((b) => `"${mk(norm(label(b))) || "(unlabeled)"}"`).join(", ") || "no buttons"}` };
   }
   if (t[0].disabled || t[0].hasAttribute("disabled") || t[0].getAttribute("aria-disabled") === "true") return { ok: false, why: "confirm button disabled" };
-  return click(t[0]);
+  return await click(t[0]);
+  } catch (e) { return { ok: false, why: "threw-in-page: " + (e && e.message ? e.message : String(e)) }; }
 }
 
 // How many dialogs/confirm popovers are open and visible (modal, alertdialog, Ant Design popconfirm).

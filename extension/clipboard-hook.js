@@ -18,6 +18,26 @@
       };
     }
   } catch (_) {}
+  // Modern copy API: write(ClipboardItem) carries the text as a (Promise of) Blob, not a string —
+  // HF's token modal (learned live 2026-12-06) exposes the key ONLY through this path. The text is
+  // read out of the item before the call, so it is remembered even when the browser then refuses
+  // the write for lack of user activation (synthetic clicks).
+  try {
+    const origWrite = navigator.clipboard && navigator.clipboard.write;
+    if (origWrite) {
+      navigator.clipboard.write = function (items) {
+        try {
+          for (const it of items || []) {
+            try {
+              const p = it && it.getType && it.getType("text/plain");
+              if (p && p.then) p.then((b) => (b && b.text ? b.text().then(remember).catch(() => {}) : null)).catch(() => {});
+            } catch (_) {}
+          }
+        } catch (_) {}
+        return origWrite.call(navigator.clipboard, items);
+      };
+    }
+  } catch (_) {}
   // Native confirm()/alert() popups freeze automation. Record them, and during
   // a Keyrack action (window.__ksAutoConfirm set by Keyrack for one step),
   // answer "OK" only if the message contains the expected text.

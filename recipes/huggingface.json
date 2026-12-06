@@ -4,75 +4,72 @@
     "huggingface.co"
   ],
   "envVar": "HF_TOKEN",
-  "envAliases": [
-    "HUGGINGFACE_API_KEY",
-    "HUGGING_FACE_HUB_TOKEN",
-    "HUGGINGFACEHUB_API_TOKEN"
-  ],
   "startUrl": "https://huggingface.co/settings/tokens",
   "keysPage": "https://huggingface.co/settings/tokens",
   "loginPatterns": [
     "/login",
-    "/signin",
-    "/sign-in",
-    "/signup",
-    "/sign-up",
-    "/auth",
-    "accounts.google.com"
+    "/join",
+    "security-checkup"
   ],
   "steps": [
     {
       "action": "click",
       "selector": null,
-      "text": "Create new token"
+      "text": "Create new token",
+      "note": "Header button; a GET form (form[action=\"/settings/tokens/new\"] button[type=submit]) that navigates to /settings/tokens/new?tokenType=fineGrained."
     },
     {
       "action": "fill",
       "selector": "input[name=\"displayName\"]",
-      "value": "{label}"
+      "value": "{label}",
+      "note": "Token name field. Preset radios (name=tokenPreset: Read-Only / Inference / Write / CI/CD / Full Access / Custom) sync into the URL (?preset=read-only)."
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Read-Only",
+      "note": "Least-privilege preset radio — the click matches the label element and the URL flips to ?preset=read-only; the permissions panel shows the read scopes (read repository contents, gated repos you can access)."
     },
     {
       "action": "click",
       "selector": null,
       "text": "Create token",
-      "mints": true
+      "mints": true,
+      "note": "POST /api/settings/tokens (hidden csrf field); the submit starts disabled and enables once the form is valid. Opens the 'Create new Access Token' modal: 'Save your token value somewhere safe. You will not be able to see it again after you close this modal.'"
     },
     {
       "action": "readKey",
       "prefix": "hf_",
-      "selector": null
+      "selector": null,
+      "note": "The modal exposes the token ONLY as an input value (and through its Copy button) — never in page text, so describePage/innerText show nothing. readKey scans input values and the clipboard log. SHAPE: hf_ + 34 chars that may include digits, underscores and dashes (fine-grained); the old letters-only gitleaks rule is obsolete. Requires patterns/huggingface.json — KEY_RE's digit lookahead cannot see a digit-less token at all, and extraction needs the pattern regex or the prefix-anchored scan (engine.js readKey extract, 2026-12-06)."
     },
     {
       "action": "click",
       "selector": null,
-      "text": "Done"
+      "text": "Done",
+      "note": "Modal dismissal; back to the tokens list."
     }
   ],
   "check": {
     "url": "https://huggingface.co/api/whoami-v2",
     "header": "Authorization",
     "value": "Bearer {key}",
-    "note": "bogus key returned 401 via curl"
+    "note": "Cheapest authenticated endpoint; introspects the token itself (name, role). Bogus token returns 401."
   },
   "revoke": {
-    "rowButton": "Manage",
-    "nativeConfirm": null,
-    "confirmButton": null,
-    "note": "UNVERIFIED: row has a Manage menu with Delete/Invalidate and refresh; labels inferred from memory"
+    "rowButton": "Token actions",
+    "menuItem": "Delete",
+    "confirmButton": "I understand, delete this token",
+    "note": "Learned live 2026-12-06. Each row has a labeled 'Token actions' button whose menu offers: Edit permissions (a), Generate S3 credentials, Invalidate and refresh, Delete. Delete is the revocation — HF removes the row entirely (unlike replicate, no disabled-persist), and the confirm dialog states '… using \"<name>\" will stop working. You cannot undo this action.' with the single confirm button 'I understand, delete this token'. Invalidate and refresh rotates the value instead — never what keyrack wants. The user's own pre-existing tokens (e.g. 'hugging') are never touched; only keyrack-labeled learning tokens are."
   },
   "learnedBy": "agent",
-  "learnedAt": "2026-12-05T00:00:00Z",
+  "learnedAt": "2026-12-06T00:00:00.000Z",
   "verified": {
-    "level": "docs-only",
-    "at": "2026-12-05",
-    "notes": "needs human 2026-12-05: already signed in, but /settings/tokens redirects to huggingface.co/security-checkup ('Confirm your identity', password field) before the tokens page; password not entered. Steps unverified. Recipe domains/check unchanged."
+    "level": "lifecycle",
+    "at": "2026-12-06",
+    "notes": "Full lifecycle walked live 2026-12-06 in the keyrack profile. LOGIN: settings/tokens sits behind HF's sudo-mode security-checkup (huggingface.co/security-checkup?cookieId=…, 'Confirm your identity / Password / Confirm') — the USER types the password, never the agent; it then returns to the requested page; signed-out sessions get the full /login path. MINT: create flow walked by hand three times (keyrack-learn, -b, -c), then recipe-driven (keyrack-learn2, -learn3): inline displayName fill, Read-Only preset radio, Create token, reveal modal, Done. The reveal modal exposes the token ONLY as an input value (and Copy) — never in page text — so readKey scans input values and the clipboard log; the payload may contain NO digits at all (hf_ + 34 alnum/_/-), which KEY_RE's digit lookahead cannot extract, hence the pattern-regex/prefix-anchored extraction in engine readKey (2026-12-06). CHECK: GET /api/whoami-v2 with Authorization: Bearer — verified live against a minted learning token (200, name+role; bogus token 401). REVOKE: recipe-driven revoke verified live (keyrack-learn3 deleted on-site 2026-12-06 08:12, row-gone proof passed, env+Keychain copies cleaned automatically). Mechanics: row button 'Token actions' opens a ROLELESS in-row menu (div.absolute.top-full, no role/data-state) offering Edit permissions / Generate S3 credentials / Invalidate and refresh / Delete; the confirm morphs into the same in-row container (no new overlay node) with the single button 'I understand, delete this token'; rows vanish entirely (no disabled-persist). CRITICAL CLICK MECHANIC: HF's menu items and dialog buttons gate on isTrusted — synthetic bare clicks AND full pointer sequences are ignored (the menu stays open, nothing happens); the working tier is chrome.debugger CDP Input (trusted at the same level as the user's mouse), wired as revoke's last escalation (background trustedClick, 2026-12-06). 'Invalidate and refresh' rotates the value — never what keyrack wants. The user's own pre-existing tokens are never touched; only keyrack-labeled learning tokens are. REAL KEY: the account's standing keyrack token was minted by this recipe (hf_xxxxxxxx…xxxx) into the repo .env + Keychain and whoami-v2-valid (2026-12-06)."
   },
   "docs": [
     "https://huggingface.co/docs/hub/security-tokens"
-  ],
-  "account": {
-    "url": "https://huggingface.co/api/whoami-v2",
-    "field": "email",
-    "note": "session-cookie whoami; field 'name' = username"
-  }
+  ]
 }

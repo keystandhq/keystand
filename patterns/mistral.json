@@ -56,6 +56,49 @@
           }
         ]
       }
+    },
+    {
+      "id": "mistral.api.prefixed",
+      "site": "mistral",
+      "displayName": "Mistral API key (mstrl_ prefixed)",
+      "secret": true,
+      "regex": "mstrl_[A-Za-z0-9]{32}",
+      "prefixes": [
+        "mstrl_"
+      ],
+      "length": {
+        "min": 38,
+        "max": 38
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [],
+      "envVars": [
+        "MISTRAL_API_KEY"
+      ],
+      "brief": "briefs/mistral.json",
+      "recipe": "recipes/mistral.json",
+      "display": {
+        "shape": "HEAD_TAIL",
+        "head": 7,
+        "tail": 4,
+        "maskChar": "…",
+        "note": "first and last few chars",
+        "confidence": "live"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "Live mint 2026-12-05 (lifecycle): new dashboard keys carry mstrl_ (mstrl_xxxxxxxx…xxxx read from screen); payload body remains the documented 32 alphanumerics. The bare [A-Za-z0-9]{32} type stays for legacy keys.",
+      "confidence": "live",
+      "sources": [
+        "https://docs.mistral.ai/api/"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 38
+          }
+        ]
+      }
     }
   ]
 }
