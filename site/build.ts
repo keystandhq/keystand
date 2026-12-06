@@ -226,7 +226,12 @@ function renderPage(p: Page, all: Page[]): string {
     f.prefixes.length ? ` (${f.prefixes.join(", ")})` : ""
   }, testing and revoking.`;
   const cat = CATEGORIES[d.category] ?? d.category;
-  const related = (d.related ?? []).map((s: string) => all.find((x) => x.site === s)).filter(Boolean) as Page[];
+  const curated = (d.related ?? []).map((s: string) => all.find((x) => x.site === s)).filter(Boolean) as Page[];
+  // One-way links miss half the graph: a page that lists us belongs in our Related even if we do not list it.
+  const back = all
+    .filter((x) => (x.data.related ?? []).includes(p.site) && !(d.related ?? []).includes(x.site))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const related = [...curated, ...back].slice(0, 6);
   const check = b.check?.value;
   const curl = check?.url
     ? `curl -s -o /dev/null -w "%{http_code}\\n" ${
@@ -369,7 +374,19 @@ function renderPage(p: Page, all: Page[]): string {
   <ol class="steps">${(d.steps.value as string[]).map((s) => `<li>${inline(s)}</li>`).join("")}</ol>
   ${sourceLink(d.steps)}
 </section>`
-    : "";
+    : `<section id="steps">
+  <h2>Get ${esc(an(p.name))} API key by hand</h2>
+  <p>${
+    f.keysPage
+      ? `Keys live on the <a href="${esc(f.keysPage)}" rel="nofollow">${
+        esc(f.keysPage.replace(/^https?:\/\//, ""))
+      }</a> page. Create one there${
+        f.env ? ` and put it in <code>${esc(f.env)}</code>` : ", then copy it into your app's config"
+      }.`
+      : `Where ${esc(p.name)} lists its keys is not stated in our sources yet.`
+  }</p>
+  <p class="note">The click-by-click steps are not collected yet; the link and the env var above are verified.</p>
+</section>`;
 
   const pricing = `<section id="pricing">
   <h2>Is the ${esc(p.name)} API free?</h2>
@@ -444,7 +461,17 @@ function renderPage(p: Page, all: Page[]): string {
   <p class="note">${BRAND} revokes only keys it made, on the site itself, after checking it has the right row: <code>${CLI} revoke &lt;id&gt;</code>.</p>
   ${sourceLink(b.revoke)}
 </section>`
-    : "";
+    : `<section id="revoke">
+  <h2>Revoke or rotate ${esc(an(p.name))} key</h2>
+  <p>${
+    f.keysPage
+      ? `Keys are listed on the <a href="${esc(f.keysPage)}" rel="nofollow">keys page</a>; how ${
+        esc(p.name)
+      } revokes them is not stated in our sources yet.`
+      : `How ${esc(p.name)} revokes keys is not stated in our sources yet.`
+  }</p>
+  <p class="note">${BRAND} revokes only keys it made, on the site itself, after checking it has the right row: <code>${CLI} revoke &lt;id&gt;</code>.</p>
+</section>`;
 
   const rel = related.length
     ? `<section id="related"><h2>Related</h2><ul class="grid">${
@@ -464,8 +491,6 @@ function renderPage(p: Page, all: Page[]): string {
   <div class="layout">
     ${aside}
     <div class="content">
-      ${story}
-      ${flow}
       ${agent}
       ${byHand}
       ${pricing}
@@ -473,6 +498,8 @@ function renderPage(p: Page, all: Page[]): string {
       ${errors}
       ${test}
       ${rev}
+      ${story}
+      ${flow}
       ${rel}
     </div>
   </div>
