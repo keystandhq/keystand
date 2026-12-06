@@ -637,11 +637,12 @@ function revealKey(r) {
     return out.map(norm).filter(Boolean);
   };
   let els = [];
+  let cands = [];
   if (r.selector) {
     try { els = inScope.filter((el) => el.matches(r.selector) && visible(el)); } catch (_) { return { ok: false, why: "bad reveal selector" }; }
   } else {
     const alts = (Array.isArray(r.text) ? r.text : [r.text]).map(norm).filter(Boolean);
-    const cands = inScope.filter((el) => { try { return el.matches("button, [role=button], a, [aria-label], [title]") && visible(el); } catch (_) { return false; } });
+    cands = inScope.filter((el) => { try { return el.matches("button, [role=button], a, [aria-label], [title]") && visible(el); } catch (_) { return false; } });
     els = cands.filter((b) => labels(b).some((l) => alts.includes(l)));
     if (!els.length) els = cands.filter((b) => labels(b).some((l) => alts.some((x) => l.includes(x))));
     els = els.filter((b) => !els.some((o) => o !== b && o.contains(b)));
@@ -651,7 +652,10 @@ function revealKey(r) {
   const sig = (b) => labels(b).join("|");
   const isCopy = els.some((b) => labels(b).some((l) => /copy/.test(l)));
   const twins = els.length > 1 && !isCopy && els.every((b) => sig(b) === sig(els[0]));
-  if (els.length !== 1 && !twins) return { ok: false, why: `${els.length} reveal controls in ${where}` };
+  if (els.length !== 1 && !twins) { // name what the scope actually holds so the recipe is fixable from one run
+    const inv = cands.slice(0, 8).map((b) => `"${labels(b)[0] || "(unlabeled)"}"<${b.tagName.toLowerCase()}>`).join(" ");
+    return { ok: false, why: `${els.length} reveal controls in ${where}; it has: ${inv || "no controls"}` };
+  }
   if (isCopy && !Array.isArray(window.__keyrackClip)) return { ok: false, why: "copy button but no clipboard hook" };
   for (const el of els) {
     if (typeof el.click === "function") el.click(); // an <svg> eye icon has no click()

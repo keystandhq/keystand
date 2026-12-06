@@ -46,7 +46,15 @@
       "type": "customStep",
       "name": "keyrack.readKey",
       "parameters": {
-        "prefix": ""
+        "prefix": "",
+        "reveal": {
+          "text": [
+            "Copy",
+            "Copy API key",
+            "Copy key"
+          ]
+        },
+        "note": "The created dialog shows no key text at all - only a copy control; readKey.reveal clicks it inside that dialog and the clipboard hook captures the value (same mechanism as pinecone). The dialog auto-closes within seconds of 'Congratulations! API key created successfully.'"
       }
     }
   ],

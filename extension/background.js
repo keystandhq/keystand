@@ -520,8 +520,14 @@ async function runRecipeV1(site, recipe, opts, onMint) {
       }
       if (step.reveal) {
         // Only now (after the mint) and only inside the dialog the mint opened, or the new row (revealKey).
-        const rv = await retry(() => inPage(tab.id, revealKey, step.reveal), 8000);
-        if (!rv) throw new RunError("reveal-failed", `Couldn't click the reveal control in the new key's ${rowScope ? "row" : "dialog"}`, where);
+        let lastRv = null; // keep the engine's refusal reason (it names the dialog's controls) across retries
+        const rv = await retry(async () => {
+          const x = await inPage(tab.id, revealKey, step.reveal).catch(() => null);
+          if (x && x.ok) return x;
+          lastRv = x;
+          return null;
+        }, 8000);
+        if (!rv) throw new RunError("reveal-failed", `Couldn't click the reveal control in the new key's ${rowScope ? "row" : "dialog"}${lastRv && lastRv.why ? `: ${lastRv.why}` : ""}`, where);
         await sleep(600);
       }
       const rk = { ...step, from: fromResponse ? "response" : "dom", nonce, baseline: preMint || [], keyRegex: opts.keyRegex || null, rowScope };
