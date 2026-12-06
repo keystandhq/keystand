@@ -37,11 +37,53 @@ The same fields on every store that can hold them, under a `keystand` namespace:
 | `keystand_origin` | `minted` / `discovered` / `imported` | ledger |
 | `keystand_delivered` | `env:recipe-bot, gh-secret:indraneelk/recipe-bot` | store kinds and names only, **never file paths** |
 | `keystand_home` | `laptop (Chrome: Work)` | a label the user chose, so other machines know where to rotate |
+| `keystand_source` | `site` / `discovered` / `imported` / `pasted` | how the key first entered Keystand (see below) |
+| `keystand_made_on` | `laptop` | the machine that first got it, by its label |
+| `keystand_history` | `2026-12-06 minted on laptop from console.groq.com; 2026-12-08 adopted on desktop from op; …` | the last 10 events, one line each (see below) |
 | `keystand_updated` | ISO time | last write by Keystand |
 
 Never written: the masked hint, the sha256, the fingerprint, the site row identity (`siteRecord`), file paths. The
 row identity stays only in the home ledger: it is what makes a revoke safe, and only the machine with the browser
 revokes.
+
+## Where each key, and each copy, came from
+
+Two questions, kept apart:
+
+1. **Where the key came from** (`keystand_source`, the same on every machine):
+   - `site`: Keystand created it on the site, through the browser (a mint);
+   - `discovered`: it already existed on the site and Keystand found it (`discover`); a key the user made;
+   - `imported`: the user gave Keystand an existing value (`import`);
+   - `pasted`: a "finish by hand" paste after a run that stopped at or after the create click.
+2. **How this machine got its copy** (a new ledger field `via`, per machine, local only):
+   - `site`: this machine ran the mint or discover itself, in its own Chrome;
+   - `vault:<store>`: adopted from a vault item another machine wrote (e.g. `vault:op`), with that machine's label;
+   - `env` / `keychain`: adopted from a local file or store already on this machine;
+   - `import` / `paste`: the user handed it over on this machine.
+
+`list` shows both, for example `groq · made on laptop from the site · this copy from 1Password`. A copy that arrived
+through a vault can be listed, checked and used, but only the home machine (`via: site`) can revoke it, because only
+the home ledger knows the site row. Making another machine the home is explicit: `keystand home set <id>` on a
+machine with Chrome, after `match` pins the row on the site.
+
+**History** (`keystand_history` in the vault, the full list in each machine's ledger): one line per event, with date,
+machine label and what happened:
+
+```
+2026-12-06  laptop   minted from console.groq.com (account Personal) → .env, Keychain, op
+2026-12-08  desktop  adopted from op
+2026-12-20  laptop   check: still working
+2027-02-27  laptop   expiring in 7 days
+2027-03-01  laptop   rotated → new key ks_…; old key revoked on the site
+2027-03-01  desktop  updated from op (new key)
+```
+
+Events: minted, discovered, imported, pasted, adopted (from where), delivered (store kinds), checked (state change
+only), expiring, rotated (old → new id), revoked, home moved, label renamed. No values, hints, hashes, paths or page
+text. The vault copy keeps the last 10 events; the ledger keeps all of them.
+
+When the machine changes (a new laptop, or the home moves), nothing is lost: the new machine adopts from the vault,
+gets the source, the original machine and the history, and adds its own `adopted` line.
 
 ## Store by store
 
