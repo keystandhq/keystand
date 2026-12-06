@@ -418,3 +418,32 @@ class InjectionHardeningTest(unittest.TestCase):
             if t.startswith("Members"):
                 continue   # 'members' is deliberately risky
             self.assertEqual(errs, [], t)
+
+
+class SignInLintTest(unittest.TestCase):
+    """recipe.signIn (docs/agent-sign-in.md): optional, strict; ignored by older engines (no ENGINE gate)."""
+
+    def lint(self, si):
+        r = json.loads((FIXTURES / "good" / "full.json").read_text())
+        r["signIn"] = si
+        return kg.lint_recipe(r)[0], r
+
+    def test_good(self):
+        for si in ({"sso": ["google", "github"]}, {"emailCode": {"from": "example.com"}},
+                   {"sso": ["microsoft"], "emailCode": {"from": "noreply", "since": 10}, "note": "x"}):
+            errs, r = self.lint(si)
+            self.assertEqual(errs, [], si)
+            self.assertEqual(kg.recipe_min_engine(r), 2, "degrades gracefully: no newer engine needed")
+
+    def test_bad(self):
+        for si, want in (([], "signIn: must be an object"), ({}, "signIn: needs sso or emailCode"),
+                         ({"sso": ["google"], "password": "x"}, "signIn: unknown field 'password'"),
+                         ({"sso": []}, "signIn.sso"), ({"sso": ["google", "google"]}, "signIn.sso"),
+                         ({"sso": ["apple"]}, "signIn.sso"), ({"sso": "google"}, "signIn.sso"),
+                         ({"emailCode": {}}, "signIn.emailCode"), ({"emailCode": {"from": ""}}, "signIn.emailCode"),
+                         ({"emailCode": {"from": "a", "since": 61}}, "signIn.emailCode"),
+                         ({"emailCode": {"from": "a", "since": True}}, "signIn.emailCode"),
+                         ({"emailCode": {"from": "a", "want": "link"}}, "signIn.emailCode"),
+                         ({"emailCode": {"from": "someone@example.com"}}, "contains an email address")):
+            errs, _ = self.lint(si)
+            self.assertTrue(any(want in e for e in errs), (si, errs))

@@ -81,6 +81,51 @@
       },
       "description": "URL parts or page text of a 'confirm your password' screen: a human step"
     },
+    "signIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "sso": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "github",
+              "google",
+              "microsoft"
+            ]
+          },
+          "description": "Providers whose 'Sign in with' button the engine may click, in order"
+        },
+        "emailCode": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "from"
+          ],
+          "properties": {
+            "from": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            },
+            "since": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 60
+            }
+          },
+          "description": "Sign in with the profile's email and a code emailed by this sender (read from the profile's own Gmail)"
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "description": "How an agent may sign in when a run lands on a login page (docs/agent-sign-in.md). Optional: without it the generic routes apply."
+    },
     "expiry": {
       "type": "object",
       "additionalProperties": false,

@@ -261,7 +261,10 @@ LEVELS = ("docs-only", "canary", "minted", "lifecycle")
 LEARNED_BY = ("agent", "human", "maintainer")
 TOP_KEYS = {"site", "envVar", "envAliases", "startUrl", "keysPage", "loginPatterns", "steps", "check", "revoke", "account",
             "domains", "learnedBy", "learnedAt", "verified", "docs", "note",
-            "loginCookie", "reauthPatterns", "expiry", "perms", "apiMint", "emailVerify"}
+            "loginCookie", "reauthPatterns", "expiry", "perms", "apiMint", "emailVerify", "signIn"}
+SIGNIN_KEYS = {"sso", "emailCode", "note"}   # docs/agent-sign-in.md: how an agent may sign in (no password routes)
+SIGNIN_SSO = ("github", "google", "microsoft")
+SIGNIN_EMAIL_KEYS = {"from", "since"}
 STEP_KEYS = {"click": {"action", "text", "textRe", "selector", "pick", "expect", "mints", "note"},
              "fill": {"action", "selector", "value", "note"},
              "select": {"action", "selector", "option", "pick", "note"},
@@ -768,6 +771,25 @@ def lint_recipe(r, site=None):
     rp = r.get("reauthPatterns")
     if rp is not None and not (isinstance(rp, list) and len(rp) <= 10 and all(isinstance(x, str) and 0 < len(x) <= 100 for x in rp)):
         E.append("reauthPatterns: a list of up to 10 short strings (URL parts or page text)")
+    si = r.get("signIn")
+    if si is not None:
+        if not isinstance(si, dict):
+            E.append("signIn: must be an object")
+        else:
+            for k in sorted(set(si) - SIGNIN_KEYS):
+                E.append(f"signIn: unknown field '{k}'")
+            if "sso" not in si and "emailCode" not in si:
+                E.append("signIn: needs sso or emailCode")
+            sso = si.get("sso")
+            if "sso" in si and not (isinstance(sso, list) and 0 < len(sso) <= 3 and len(set(map(str, sso))) == len(sso)
+                                    and all(isinstance(x, str) and x in SIGNIN_SSO for x in sso)):
+                E.append("signIn.sso: a list of providers from github, google, microsoft (no repeats)")
+            ec = si.get("emailCode")
+            if "emailCode" in si and not (isinstance(ec, dict) and not set(ec) - SIGNIN_EMAIL_KEYS
+                                          and isinstance(ec.get("from"), str) and 0 < len(ec["from"]) <= 120
+                                          and ("since" not in ec or (isinstance(ec["since"], int) and not isinstance(ec["since"], bool)
+                                                                     and 1 <= ec["since"] <= 60))):
+                E.append("signIn.emailCode: {from: a sender fragment (1-120 characters), since: 1-60 minutes (optional)}")
     ex = r.get("expiry")
     if ex is not None:
         if not isinstance(ex, dict) or set(ex) - EXPIRY_KEYS or not (isinstance(ex.get("days"), int) and not isinstance(ex.get("days"), bool) and 1 <= ex["days"] <= 3650):

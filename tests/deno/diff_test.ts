@@ -121,6 +121,29 @@ async function corpus(): Promise<[string | null, unknown][]> {
     add({ ...b, docs: ["https://docs.example.com/0f8fad5b-d9cb-469f-a165-70867728950e"] });
     add({ ...b, verified: { level: "docs-only", extra: 1 } });
     add({ ...b, learnedBy: "robot" });
+    for (
+      const si of [
+        { sso: ["google", "github"] },
+        { emailCode: { from: "example.com", since: 10 } },
+        { sso: ["google"], emailCode: { from: "noreply" }, note: "x" },
+        {},
+        [],
+        "google",
+        { sso: [] },
+        { sso: ["google", "google"] },
+        { sso: ["apple"] },
+        { sso: ["google", "github", "microsoft", "google"] },
+        { sso: "google" },
+        { emailCode: {} },
+        { emailCode: { from: "" } },
+        { emailCode: { from: "x".repeat(121) } },
+        { emailCode: { from: "a", since: 0 } },
+        { emailCode: { from: "a", since: 61 } },
+        { emailCode: { from: "a", since: true } },
+        { emailCode: { from: "a", want: "link" } },
+        { sso: ["google"], password: "x" },
+      ]
+    ) add({ ...b, signIn: si });
     const steps: Obj[] = Array.isArray(b.steps) ? b.steps : [];
     steps.forEach((st, i) => {
       const withStep = (s: unknown) => ({ ...b, steps: steps.map((x, j) => (j === i ? s : x)) });
