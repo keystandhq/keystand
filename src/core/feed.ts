@@ -5,8 +5,15 @@ import { recipeHash } from "./pyjson.ts";
 import { DATE_PLUS_RE_G } from "./patterns.ts";
 import { isObj, type Obj, pyStr, truthy } from "./recipe/lint_v1.ts";
 
-/** {keyId: base64 raw public key}. "UNSET" = placeholder: the feed is disabled (same as the Python build). */
-export const TRUSTED_KEYS: Record<string, string> = { UNSET: "" };
+/** {keyId: base64 raw public key}. "UNSET" = placeholder: with no real key listed the feed is disabled (same as the Python build). */
+export const TRUSTED_KEYS: Record<string, string> = {
+  UNSET: "",
+  // keystand-main-1 — the feed signing key (tools/feed_publish.ts --keygen; seed in
+  // ~/.keystand/feed-signing.private.json, never committed; fingerprint
+  // sha256:894a:62aa:370d:1ec3:a0c4:54cc:59eb:32f9). Rotate: keygen a new id, list both here, in the
+  // keyrack script and extension/feed.js, publish feeds signed by both, then drop the old id.
+  "keystand-main-1": "9C0uEoevqa6dHpbR2VmkhZmt/tQYGWPX73sMlzkJ8zk=",
+};
 export const FEED_FORMAT = 1;
 export const FEED_MIN_ENGINE = 2;
 export const SHIP_LEVELS = ["canary", "minted", "lifecycle"];

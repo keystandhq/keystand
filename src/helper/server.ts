@@ -31,7 +31,7 @@ import { v1ToV2, v2ToV1 } from "../core/recipe/convert.ts";
 import type { Registry } from "../core/recipe/lint_v2.ts";
 import type { Obj } from "../core/recipe/lint_v1.ts";
 import { NEXT_PORT } from "../permissions.ts";
-import { checkHostBaked, checkKey, type Verdict } from "./check.ts";
+import { checkHostBaked, checkKey, preExpandForExtension, type Verdict } from "./check.ts";
 import { readRecovery } from "./recovery.ts";
 import { pullFeed, type PullResult } from "./feedpull.ts";
 import { renderScope, scopeMissingError } from "../core/scope.ts";
@@ -931,8 +931,11 @@ export class Helper {
           ok = await checkKey(recipe, key, this.o.fetchFn);
         } else {
           const rt = await this.route(null, site);
-          const r = rt.target || this.connected().length
-            ? await this.dispatch("check", { recipe, key }, { profile: rt.target, site, seconds: 30 })
+          const [pre, preWhy] = preExpandForExtension(recipe, key); // {b64(...)} templates need env: the extension has none
+          const r = !pre
+            ? { error: preWhy! }
+            : rt.target || this.connected().length
+            ? await this.dispatch("check", { recipe: pre, key }, { profile: rt.target, site, seconds: 30 })
             : { error: "no paired extension to run this check" };
           ok = r.error ? null : r.data?.valid ?? null;
           if (r.error) why = String(r.error);

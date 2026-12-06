@@ -75,7 +75,7 @@ Deno.test("verifyBundle: good signature passes; wrong key, tampered bytes, bad h
   assertEquals((await verifyBundle(data, two, trusted)).format, 1);
   await assertRejects(() => verifyBundle(data, sig, { k1: b64(other.pub) }), "no valid signature");
   await assertRejects(() => verifyBundle(data, sig, { UNSET: "" }), "feed disabled");
-  await assertRejects(() => verifyBundle(data, sig), "feed disabled"); // the shipped TRUSTED_KEYS placeholder
+  await assertRejects(() => verifyBundle(data, sig), "no valid signature"); // shipped TRUSTED_KEYS pins keystand-main-1, not local test keys
   await assertRejects(() => verifyBundle(data, "{", trusted), "malformed");
   const t = data.slice();
   t[t.length - 2] ^= 1;

@@ -21,7 +21,7 @@ import { CONFIRM_TYPE_RE, renderRowText } from "../core/recipe/lint_v1.ts";
 import { human, result } from "../core/result.ts";
 import { Flow, MintFailed, Project } from "./flow.ts";
 import { StoreError } from "./stores/base.ts";
-import { checkHostBaked, checkKey } from "./check.ts";
+import { checkHostBaked, checkKey, preExpandForExtension } from "./check.ts";
 import {
   type Driver,
   jobMinEngine,
@@ -66,7 +66,12 @@ export async function checkWith(h: Helper, recipe: any, key: string, site: strin
   if (checkHostBaked(recipe.check.url)) return await checkKey(recipe, key, h.o.fetchFn);
   const rt = await h.route(null, site);
   if (!rt.target && !h.connected().length) return null;
-  const r = await h.dispatch("check", { recipe, key }, { profile: rt.target, site, seconds: 30 });
+  const [pre, preWhy] = preExpandForExtension(recipe, key); // {b64(...)} templates need env: the extension has none
+  if (!pre) {
+    h.log(preWhy!);
+    return null;
+  }
+  const r = await h.dispatch("check", { recipe: pre, key }, { profile: rt.target, site, seconds: 30 });
   return r.error ? null : r.data?.valid ?? null;
 }
 

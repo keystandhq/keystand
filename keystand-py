@@ -936,10 +936,11 @@ def submit_url(site: str, scrubbed: dict, limit=7000):
     u = issue_url("recipe-submission.yml", f"[recipe] {site}", {"site": site, "recipe": body})
     return (u, True) if len(u) <= limit else (issue_url("recipe-submission.yml", f"[recipe] {site}", {"site": site}), False)
 # Public keys allowed to sign the feed: {keyId: base64 of the raw 32-byte Ed25519 public key}.
-# "UNSET" is a placeholder. Until the maintainer runs `tools/sign_bundle.py keygen` and pastes the
-# real key here (and in extension/feed.js), the feed is disabled: Keystand uses your own, dev and
-# bundled-snapshot recipes only, and a snapshot can't verify either, so only user/dev recipes run.
-TRUSTED_KEYS = {"UNSET": ""}
+# "UNSET" is a placeholder; with no real key listed the feed is disabled: Keystand uses your own, dev
+# and bundled-snapshot recipes only. keystand-main-1 was made by `tools/feed_publish.ts --keygen`
+# (seed in ~/.keystand/feed-signing.private.json, never committed; also in extension/feed.js).
+# Rotate: keygen a new id, list both, publish feeds signed by both, then drop the old id.
+TRUSTED_KEYS = {"UNSET": "", "keystand-main-1": "9C0uEoevqa6dHpbR2VmkhZmt/tQYGWPX73sMlzkJ8zk="}
 SHIP_LEVELS = ("canary", "minted", "lifecycle")  # docs-only recipes never ship
 FEED_FORMAT = 1
 FEED_MIN_ENGINE = 2
@@ -1404,15 +1405,85 @@ def key_hint(key: str, prefix: str = "") -> str:
     return storeflow.key_hint(key, prefix)
 
 
+B64_TMPL = re.compile(r"\{b64\((.*?)\)\}")
+# ${any_name} is always an env ref; a bare $REF only when UPPER_CASE (a literal "$select" in a URL must
+# stay a literal; check.url expands the same refs as check.value).
+ENV_REF = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Z_][A-Z0-9_]*)")
+
+
+class EnvMissing(Exception):
+    """A check template names an env var that isn't set; carries the name only."""
+
+
+def _env_ref(m, env):
+    name = m.group(1) or m.group(2)
+    v = env.get(name)
+    if not v:
+        raise EnvMissing(name)
+    return v
+
+
+def expand_env(text: str, env, what="check.value"):
+    """$VAR / ${VAR} env refs in a check field -> (text, None), or (None, why). The why carries at most
+    env var NAMES (deduped); values never reach it, a log or an error message. Bare $REF is UPPER_CASE
+    only; ${any_name} always a ref."""
+    missing = []
+
+    def ref(m):
+        try:
+            return _env_ref(m, env)
+        except EnvMissing as e:
+            missing.append(e.args[0])
+            return ""
+
+    out = ENV_REF.sub(ref, text)
+    if missing:
+        names = ", ".join("$" + n for n in dict.fromkeys(missing))
+        return None, f"{what} needs the env var(s) {names} (unset or empty)"
+    return out, None
+
+
+def expand_check_value(template: str, key: str, env=None):
+    """check.value with {key} and {b64(...)} applied -> (value, None), or (None, why). The why carries at
+    most env var NAMES; values (and the key) never reach it, a log or an error message.
+    Inside {b64(...)}: {key} is the key, $VAR / ${VAR} an env var, everything else literal; the whole inside
+    becomes one standard base64 string (HTTP Basic: "Basic {b64($EMAIL:{key})}"). The b64 blocks resolve
+    first, so the key text is never re-scanned; a {b64( that never closes refuses the check (nothing sent).
+    env: lookup for the $VARs (default os.environ)."""
+    import base64
+    env = os.environ if env is None else env
+
+    def b64(m):
+        inner = ENV_REF.sub(lambda mm: _env_ref(mm, env), m.group(1).replace("{key}", key))
+        return base64.b64encode(inner.encode()).decode("ascii")
+
+    if template.count("{b64(") > len(B64_TMPL.findall(template)):
+        return None, "check.value: {b64( template never closes"
+    try:
+        expanded = B64_TMPL.sub(b64, template)
+    except EnvMissing as e:
+        return None, f"check.value needs the env var(s) ${e.args[0]} (unset or empty)"
+    except UnicodeEncodeError:
+        return None, "check.value: an env value isn't valid header text"
+    return expanded.replace("{key}", key), None
+
+
 def check_key(recipe, key: str):
     """True/False if the recipe has a free validity check, None if it doesn't (or it's unsafe)."""
     chk = (recipe or {}).get("check")
-    if not chk or not url_on(chk.get("url"), recipe_domains(recipe)):
-        return None  # never send a key to a host outside the recipe's own domains
+    if not chk:
+        return None
+    env = os.environ
+    url, _why = expand_env(str(chk.get("url") or ""), env, what="check.url")
+    if url is None or not url_on(url, recipe_domains(recipe)):
+        return None  # never send a key to a host outside the recipe's own domains (checked post-expansion)
     method = chk.get("method", "GET")
     if method not in ("GET", "POST"):
         return None
-    headers = {chk.get("header", "Authorization"): chk.get("value", "Bearer {key}").replace("{key}", key)}
+    value, _why = expand_check_value(str(chk.get("value", "Bearer {key}")), key, env)
+    if value is None:
+        return None   # a template needed an env var that isn't set (or is malformed): no request, no verdict
+    headers = {chk.get("header", "Authorization"): value}
     data = None
     if method == "POST" and chk.get("body") is not None:
         data = str(chk["body"]).replace("{key}", key).encode()
@@ -1421,7 +1492,7 @@ def check_key(recipe, key: str):
     # identifying (no email, no profile) goes in it.
     headers.setdefault("User-Agent", CHECK_UA)
     headers.setdefault("Accept", "application/json")
-    req = urllib.request.Request(chk["url"], data=data, method=method, headers=headers)
+    req = urllib.request.Request(url, data=data, method=method, headers=headers)   # the expanded url
     try:
         with urllib.request.urlopen(req, timeout=15) as r:
             return 200 <= r.status < 300

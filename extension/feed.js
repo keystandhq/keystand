@@ -4,9 +4,10 @@
 
 const FEED_URL = "https://indraneelk.github.io/keystand-recipes/v1/recipes.json";
 // Public keys allowed to sign the feed: {keyId: base64 raw Ed25519 public key}. Keep in step
-// with TRUSTED_KEYS in the keystand-py script. "UNSET" is a placeholder: until the maintainer pastes
-// the real key, the feed is disabled and only your own (and the helper's) recipes are used.
-const TRUSTED_KEYS = { UNSET: "" };
+// with TRUSTED_KEYS in the keystand-py script. "UNSET" is a placeholder: with no real key listed the
+// feed is disabled and only your own (and the helper's) recipes are used. keystand-main-1 comes
+// from tools/feed_publish.ts --keygen (its seed lives in ~/.keystand/, never committed).
+const TRUSTED_KEYS = { UNSET: "", "keystand-main-1": "9C0uEoevqa6dHpbR2VmkhZmt/tQYGWPX73sMlzkJ8zk=" };
 const FEED_FORMAT = 1;
 
 function activeKeys(keys) {

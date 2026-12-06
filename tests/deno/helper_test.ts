@@ -9,6 +9,7 @@ import { CHECK_HOSTS } from "../../src/permissions.ts";
 import { canonical, recipeHash } from "../../src/core/pyjson.ts";
 import { fillProblem } from "../../src/core/fillrules.ts";
 import { sensitiveHost } from "../../src/core/sensitive.ts";
+import { type EnvGet, expandCheckValue, expandEnvVars, preExpandForExtension } from "../../src/helper/check.ts";
 
 allowTestRoots();
 const REG = JSON.parse(await Deno.readTextFile(`${ROOT}/sites/registry.json`));
@@ -553,7 +554,7 @@ Deno.test("feed pull: verify, anti-rollback, disabled without a pinned key, refu
   const fetchFn =
     ((url: string | URL | Request) =>
       Promise.resolve(new Response(String(url).endsWith(".sig") ? cur[1] : cur[0], { status: 200 }))) as typeof fetch;
-  assertEquals((await pullFeed(dir, { fetchFn })).status, "disabled");
+  assertEquals((await pullFeed(dir, { fetchFn, trusted: { UNSET: "" } })).status, "disabled"); // placeholder trust set disables
   assertEquals((await pullFeed(dir, { fetchFn, trusted })).status, "updated");
   assertEquals((await pullFeed(dir, { fetchFn, trusted })).status, "current");
   cur = await bundle(202601010000);
@@ -565,12 +566,12 @@ Deno.test("feed pull: verify, anti-rollback, disabled without a pinned key, refu
   assertEquals((await Deno.stat(`${dir}/recipes.json`)).mode! & 0o777, 0o600);
 });
 
-Deno.test("CHECK_HOSTS (baked into the helper) = the hosts of every first-party recipe's check.url", async () => {
+Deno.test("CHECK_HOSTS (baked into the helper) = the static hosts of first-party recipes' check.url; templated (per-user) urls are always extension-side", async () => {
   const hosts = new Set<string>();
   for (const e of Deno.readDirSync(`${ROOT}/recipes`)) {
     if (!e.name.endsWith(".json")) continue;
     const r = JSON.parse(await Deno.readTextFile(`${ROOT}/recipes/${e.name}`));
-    if (r.check?.url) hosts.add(new URL(r.check.url).hostname);
+    if (r.check?.url && !r.check.url.includes("$")) hosts.add(new URL(r.check.url).hostname);
   }
   assertEquals([...CHECK_HOSTS].sort(), [...hosts].sort());
 });
@@ -640,4 +641,88 @@ Deno.test("helper: compat - X-Keyrack* and X-KeyGal* headers (an extension or CL
   } finally {
     await t.h.stop();
   }
+});
+
+// {b64(...)} in check.value: base64 of the inside ({key}, $ENV_VAR, literal text) -- HTTP Basic for
+// atlassian-style checks. The values below ("user@example.com", "testtoken") are fixtures, not secrets.
+Deno.test("expandCheckValue: Basic b64 template, missing env, malformed {b64(", () => {
+  const env: EnvGet = (n) => ({ ATLASSIAN_EMAIL: "user@example.com" } as Record<string, string>)[n];
+  const [value, why] = expandCheckValue("Basic {b64($ATLASSIAN_EMAIL:{key})}", "testtoken", env);
+  assertEquals(why, null);
+  assertEquals(value, "Basic dXNlckBleGFtcGxlLmNvbTp0ZXN0dG9rZW4=");
+  assertEquals(expandCheckValue("Bearer {key}", "k", env), ["Bearer k", null]);
+  assertEquals(
+    expandCheckValue("Basic {b64($ATLASSIAN_EMAIL:{key})}", "k", () => undefined),
+    [null, "check.value needs the env var(s) $ATLASSIAN_EMAIL (unset or empty)"],
+  );
+  const [malformed, malformedWhy] = expandCheckValue("Basic {b64($ATLASSIAN_EMAIL:{key}", "k", env);
+  assertEquals(malformed, null);
+  assertEquals(malformedWhy, "check.value: {b64( template never closes");
+});
+
+Deno.test("preExpandForExtension: resolves the b64 template before dispatch, passes plain templates through", () => {
+  const env: EnvGet = (n) => ({ ATLASSIAN_EMAIL: "user@example.com" } as Record<string, string>)[n];
+  const recipe = {
+    domains: ["api.atlassian.com"],
+    check: {
+      url: "https://api.atlassian.com/me",
+      header: "Authorization",
+      value: "Basic {b64($ATLASSIAN_EMAIL:{key})}",
+    },
+  };
+  const [pre, why] = preExpandForExtension(recipe, "testtoken", env);
+  assertEquals(why, null);
+  assertEquals(pre!.check.value, "Basic dXNlckBleGFtcGxlLmNvbTp0ZXN0dG9rZW4=");
+  const [plain] = preExpandForExtension({ ...recipe, check: { ...recipe.check, value: "Bearer {key}" } }, "k", env);
+  assertEquals(plain!.check.value, "Bearer {key}", "nothing to resolve: the recipe goes as is");
+  const [none, noneWhy] = preExpandForExtension(recipe, "k", () => undefined);
+  assertEquals(none, null);
+  assert(noneWhy!.includes("ATLASSIAN_EMAIL"), noneWhy!);
+});
+
+// check.url expands the same $VAR / ${VAR} env refs (site-scoped checks); the on-domain guard runs on the
+// EXPANDED url. The values below ("acme", "user@example.com") are fixtures, not secrets.
+Deno.test("expandEnvVars: check.url refs, UPPER_CASE-only bare form, missing env refuses", () => {
+  const env: EnvGet = (n) => ({ ATLASSIAN_SITE: "acme" } as Record<string, string>)[n];
+  assertEquals(
+    expandEnvVars("https://$ATLASSIAN_SITE.atlassian.net/rest/api/3/myself", env, "check.url")[0],
+    "https://acme.atlassian.net/rest/api/3/myself",
+  );
+  assertEquals(
+    expandEnvVars("https://x.test/p?$select=a", () => undefined, "check.url")[0],
+    "https://x.test/p?$select=a",
+    "bare lower-case $word stays literal",
+  );
+  assertEquals(expandEnvVars("https://${site}.atlassian.net/", () => undefined, "check.url"), [
+    null,
+    "check.url needs the env var(s) $site (unset or empty)",
+  ], "braced any-case is a ref");
+  assertEquals(expandEnvVars("https://$ATLASSIAN_SITE.atlassian.net/", () => undefined, "check.url"), [
+    null,
+    "check.url needs the env var(s) $ATLASSIAN_SITE (unset or empty)",
+  ]);
+});
+
+Deno.test("preExpandForExtension: resolves a templated check.url and value; unset url env refuses dispatch", () => {
+  const env: EnvGet = (n) =>
+    ({ ATLASSIAN_SITE: "acme", ATLASSIAN_EMAIL: "user@example.com" } as Record<string, string>)[n];
+  const recipe = {
+    domains: ["atlassian.net"],
+    check: {
+      url: "https://$ATLASSIAN_SITE.atlassian.net/rest/api/3/myself",
+      header: "Authorization",
+      value: "Basic {b64($ATLASSIAN_EMAIL:{key})}",
+    },
+  };
+  const [pre, why] = preExpandForExtension(recipe, "testtoken", env);
+  assertEquals(why, null);
+  assertEquals(pre!.check.url, "https://acme.atlassian.net/rest/api/3/myself");
+  assertEquals(pre!.check.value, "Basic dXNlckBleGFtcGxlLmNvbTp0ZXN0dG9rZW4=");
+  const [none, noneWhy] = preExpandForExtension(
+    recipe,
+    "k",
+    (n) => (n === "ATLASSIAN_EMAIL" ? "user@example.com" : undefined),
+  );
+  assertEquals(none, null, "unset site var: nothing dispatched");
+  assertEquals(noneWhy, "check.url needs the env var(s) $ATLASSIAN_SITE (unset or empty)");
 });
