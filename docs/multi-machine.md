@@ -1,7 +1,8 @@
 # Several machines: the key and its facts travel together in the vault
 
-Status: design, not built. Agreed 2026-12-06 after a two-sided review (vault-as-record vs ledger-as-authority); this
-is the hybrid both sides converged on.
+Status: built in keystand-py (2026-12-06), all seven build steps; Deno port pending (`tests/deno/DIFFERENCES.md`,
+"Pending port"). Agreed 2026-12-06 after a two-sided review (vault-as-record vs ledger-as-authority); this is the
+hybrid both sides converged on. How the Python build does it: "As built" below.
 
 ## The problem
 
@@ -135,6 +136,37 @@ Store, Chrome sync installs it on every computer of that profile.
 5. The `keystand_minting` marker.
 6. One-tap `match` from the vault hint, then rotate/revoke from any Chrome machine.
 7. `ledger export` / `import`; `aws-sm`, `gcp-sm` and Doppler companion writers.
+
+Each step: built in keystand-py (2026-12-06); Deno port pending.
+
+## As built (keystand-py)
+
+- **Facts** (`kgstores/facts.py`): `build(entry)` computes each `keystand_*` field from one named ledger field and
+  validates it (allowlist; key-like or path-like values are dropped); `parse(raw)` validates what a store gives back
+  and drops the rest. `keystand_label` is the ledger label (a rename updates it). Tests: `tests/test_facts.py`
+  (the allowlist test runs a row carrying a fake key in every field it could leak through).
+- **Writers**: each adapter's `write_facts` rewrites only an item with the Keystand marker, the ledger id and the
+  value hash (`refused` otherwise, never retried). op/bw/pass/vault/infisical write facts in the same create as the
+  value; aws-sm/gcp-sm/doppler right after it. Details per store: [stores.md](stores.md#key-facts-several-machines).
+- **When**: mint/import/paste (event minted/imported/pasted), adopt (adopted), a delivery to a new place (the
+  `delivered` list), `label` (label renamed), `check` when the state changes (state changed / expiring), `rotate`
+  (old key: rotated, state rotating), revoke (every item says revoked before the copies are deleted). A failed write
+  is a pending `{"op": "facts"}` that `sync` retries.
+- **Ledger**: `madeOn` (machine label: global config `machine_label`, else the short hostname), `via` (this copy:
+  `site`, `vault:<store>`, `keychain`, `import`, `paste`), `history` (every event; vaults get the last 10),
+  `sharedSource`, `siteKeyIdHint` (from a vault: pre-selects a row for `match --pick`, never a row identity).
+- **Minting marker**: a per-site item `keystand/<site>/000000000000` (holds a placeholder, never a key) in each
+  target vault that names items `keystand/<site>/<id>` (op, bw, pass, vault, aws-sm, gcp-sm; not infisical or
+  doppler, which name secrets after the env var). Set before the mint, removed after (aws-sm: its field cleared,
+  since a deleted name stays reserved). Another machine's marker younger than 10 minutes: `needs_human`
+  (`action: "minting_elsewhere"`). Best effort: a vault that can't be written doesn't block the mint.
+- **Reuse/adopt from a vault**: `get` adopts an item only when its facts don't say revoked/rotating/invalid and,
+  with `--account`, only that account's. `adopt --from <store>` rebuilds rows without a `siteRecord`; `list` and
+  `check` show/check keys known only from facts. Rows from a vault (or a ledger import) need one `match <id> --pick`
+  by a human at a terminal before rotate/revoke (`needs_human`, `reason: "confirm_row"`); the pick is strong at most.
+- **Left out on purpose**: a vault-only `check` never writes `invalid` (two answers 10+ minutes apart need state
+  this machine doesn't keep for an untracked key; adopt it). Doppler has no `find_all`, so `list`/`adopt --from`
+  can't enumerate it. Infisical and Doppler carry no minting marker (see above).
 
 Considered and not taken: storing the full row identity in the vault (makes whoever can edit the item part of
 revoke's trust base, and puts a masked key fragment into cloud audit logs); signing a row pin with a per-user key
