@@ -1,4 +1,4 @@
-"""keyrack rotate: the state machine in kgstores/rotate.py with fake mint/check/revoke/last-used and the
+"""keystand-py rotate: the state machine in kgstores/rotate.py with fake mint/check/revoke/last-used and the
 fake CLIs. Success, failure at each step, resume, grace, still-in-use, unconfirmed places, dry run, and
 no value anywhere in the output or the ledger."""
 import datetime
@@ -185,7 +185,7 @@ class RotateTest(Base):
         self.used_at = T0 + datetime.timedelta(days=1)   # used after the rotation: something still has it
         fin = rt.finish()
         self.assertEqual((fin["keys"][0]["result"], fin["exit"]), ("still-used", 2))
-        self.assertIn(f"keyrack where {self.old_id}", fin["keys"][0]["why"])
+        self.assertIn(f"keystand-py where {self.old_id}", fin["keys"][0]["why"])
         self.assertEqual(self.calls["revoke"], [])
         self.used_at = T0 - datetime.timedelta(days=1)   # last used before the rotation
         fin = rt.finish()
@@ -224,7 +224,7 @@ class UnconfirmedTest(Base):
     TO = "env"
 
     def test_unknown_copy_needs_flag(self):
-        # a Fly secret with the key's name that Keyrack never wrote: unconfirmed
+        # a Fly secret with the key's name that Keystand never wrote: unconfirmed
         (self.proj / "fly.toml").write_text('app = "app9"\n')
         Fakes.store("fly")
         import json as _j
@@ -265,7 +265,7 @@ class PreflightTest(Base):
                          ("needs_human", 2, "locked_store", "refused"))
         self.assertEqual([x["store"] for x in res["notReady"]], ["gh-secret"])
         self.assertIn("Nothing was changed", " ".join(res["notes"]))
-        self.assertEqual(res["human"]["then"], f"keyrack rotate {self.old_id}")
+        self.assertEqual(res["human"]["then"], f"keystand-py rotate {self.old_id}")
         self.assertEqual(self.calls["mint"], 0)
         self.assertEqual(kg.LEDGER.read_text(), before)            # old key untouched, still active
         self.assertEqual((self.proj / ".env").read_text(), env_before)

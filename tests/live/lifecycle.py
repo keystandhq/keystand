@@ -1,12 +1,12 @@
-"""One store's real lifecycle against a real tool, through Keyrack's own code paths (Flow).
+"""One store's real lifecycle against a real tool, through Keystand's own code paths (Flow).
 
 Run by tests/live/test_live_stores.py (never by default CI). Usage:
 
     python3 tests/live/lifecycle.py <store> '<global store options JSON>' [--allow-argv] < value
 
 The fake key value arrives on stdin (the parent generated it, so it can grep our output and the
-process table for it). Everything happens in a throwaway Keyrack home: config, ledger and the
-`run/` temp dir; the real ~/.keyrack is never read. Steps (read-capable stores):
+process table for it). Everything happens in a throwaway Keystand home: config, ledger and the
+`run/` temp dir; the real ~/.keystand is never read. Steps (read-capable stores):
 
   status ready -> plan(--to <store>) -> record_new (what `get` does after a mint) -> find ->
   read back (compared in-process) -> get on an empty ledger (adopt via find+read) -> get again
@@ -151,17 +151,17 @@ def _read_write(run, flow, cfg, home, store, secret):
     s = flow.open_store(store, scope=ptr.get("scope"))
     try:
         found = s.find(Query(SITE))
-        run.step("find", kid in [p.get("key_id") for p in found], f"{len(found)} Keyrack item(s) for {SITE}")
+        run.step("find", kid in [p.get("key_id") for p in found], f"{len(found)} Keystand item(s) for {SITE}")
     except (StoreError, InvalidIdent) as x:
         run.step("find", False, x)
     got = flow.read_key(kid)
     run.step("read", got is not None and got == secret, "value matches" if got == secret else "mismatch or unreadable")
-    # `keyrack get` on a machine whose ledger doesn't know the key: find + read + adopt
+    # `keystand-py get` on a machine whose ledger doesn't know the key: find + read + adopt
     flow2 = Flow(home, ledger_path=home / "ledger-adopt.json", cfg=cfg, runner=flow.runner)
     r2 = flow2.get(SITE, var=VAR, to=store)
     run.step("get_adopt", r2["status"] == "ok" and r2["action"] == "adopted" and r2["key_id"] == kid,
              {k: r2[k] for k in ("status", "action", "error")})
-    # `keyrack get` again: reuse through the ledger pointer
+    # `keystand-py get` again: reuse through the ledger pointer
     r3 = flow.get(SITE, var=VAR, to=store)
     run.step("get_reuse", r3["status"] == "ok" and r3["action"] == "reused" and r3["key_id"] == kid,
              {k: r3[k] for k in ("status", "action", "error")})
@@ -169,7 +169,7 @@ def _read_write(run, flow, cfg, home, store, secret):
     run.step("delete", not pending and [d["result"] for d in deleted] == ["deleted"], {"deleted": deleted, "pending": pending})
     try:
         found = s.find(Query(SITE))
-        run.step("gone_find", kid not in [p.get("key_id") for p in found], f"{len(found)} Keyrack item(s) left for {SITE}")
+        run.step("gone_find", kid not in [p.get("key_id") for p in found], f"{len(found)} Keystand item(s) left for {SITE}")
     except StoreError as x:
         run.step("gone_find", x.kind == "not_found", x)
     try:
@@ -198,7 +198,7 @@ def _write_only(run, flow, store, secret):
         run.step("find", svc in held, f"latchkey auth list: {sorted(held)}")
     deleted, pending = flow.cleanup(e["id"])
     run.step("delete", not pending and len(deleted) == 1, {"deleted": deleted, "pending": pending})
-    if held is not None:   # Keyrack leaves it (no marker to check); the test clears its own fake key
+    if held is not None:   # Keystand leaves it (no marker to check); the test clears its own fake key
         s = flow.open_store(store)
         s.cli(["auth", "clear", svc], timeout=20)
         run.step("gone_find", svc not in _latchkey_services(flow), "cleared with `latchkey auth clear`")

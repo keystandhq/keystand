@@ -78,8 +78,8 @@ class DefaultBehaviourTest(Base):
         self.assertEqual(e["pointers"][0]["loc"], f"example:{e['id']}")
         self.assertTrue(e["pointers"][0].get("verified"))
         items = Fakes.store("security")["items"]
-        self.assertEqual(items[f"keyrack|example:{e['id']}"]["value"], KEY)
-        self.assertEqual(items[f"keyrack|example:{e['id']}"]["comment"], f"keyrack:{e['id']}")
+        self.assertEqual(items[f"keystand|example:{e['id']}"]["value"], KEY)
+        self.assertEqual(items[f"keystand|example:{e['id']}"]["comment"], f"keystand:{e['id']}")
         self.assert_no_secret_or_path(e, r)
         for c in Fakes.calls():
             self.assertNotIn(KEY, " ".join(c["argv"]))
@@ -105,7 +105,7 @@ class DefaultBehaviourTest(Base):
         self.get()
         self.assertEqual(self.env.read_text(), f"OTHER=1\n# comment\nEXAMPLE_API_KEY={KEY}\n")
         self.assertEqual(os.stat(self.env).st_mode & 0o777, 0o600)
-        self.assertEqual([f.name for f in self.proj.iterdir() if "keyrack" in f.name], [])
+        self.assertEqual([f.name for f in self.proj.iterdir() if "keystand" in f.name], [])
 
     def test_tracked_env_refused(self):
         self.env.write_text("X=1\n")
@@ -310,7 +310,7 @@ class MigrationTest(Base):
         v1 = [{"id": a, "site": "virlo", "status": "active", "hint": "x", "sha256": a + "0" * 52, "createdAt": "2026-12-03T00:00:00+00:00", "source": "extension"},
               {"id": b, "site": "virlo", "status": "active", "hint": "y", "sha256": b + "0" * 52, "createdAt": "2026-12-03T00:00:00+00:00", "source": "extension"}]
         (Path(self.home) / "ledger.json").write_text(json.dumps(v1))
-        (Fakes.state / "security.json").write_text(json.dumps({"items": {f"keyrack|virlo:{a}": {"value": "k"}}}))
+        (Fakes.state / "security.json").write_text(json.dumps({"items": {f"keystand|virlo:{a}": {"value": "k"}}}))
         entries = kg.load_ledger()
         self.assertEqual([e["v"] for e in entries], [2, 2])
         self.assertEqual(entries[0]["pointers"][0]["loc"], f"virlo:{a}")

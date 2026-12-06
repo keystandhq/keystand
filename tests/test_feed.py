@@ -178,22 +178,22 @@ class ResolveAndPullTest(unittest.TestCase):
         self.home = fresh_home()
         self.tmp = kg.Path(tempfile.mkdtemp())
         self.sk, keys = ephemeral()
-        self.saved = (kg.TRUSTED_KEYS, kg.BUNDLED, kg.RECIPES, os.environ.get("KEYRACK_DEV"))
+        self.saved = (kg.TRUSTED_KEYS, kg.BUNDLED, kg.RECIPES, os.environ.get("KEYSTAND_DEV"))
         kg.TRUSTED_KEYS = keys
         kg.BUNDLED = self.tmp / "ext" / "recipes.json"
         kg.RECIPES = self.tmp / "repo" / "recipes"
         kg.RECIPES.mkdir(parents=True)
         kg._verified_cache.clear()
         kg._last_pull[0] = 0.0
-        os.environ["KEYRACK_DEV"] = "1"
+        os.environ["KEYSTAND_DEV"] = "1"
 
     def tearDown(self):
         import os
         kg.TRUSTED_KEYS, kg.BUNDLED, kg.RECIPES, dev = self.saved
         if dev is None:
-            os.environ.pop("KEYRACK_DEV", None)
+            os.environ.pop("KEYSTAND_DEV", None)
         else:
-            os.environ["KEYRACK_DEV"] = dev
+            os.environ["KEYSTAND_DEV"] = dev
 
     def bundle(self, version, recipe, min_engine=None):
         src = self.tmp / f"src{version}"
@@ -224,9 +224,9 @@ class ResolveAndPullTest(unittest.TestCase):
         self.assertEqual(m["shadows"], ["bundled"])
         (kg.RECIPES / "example.json").write_text(json.dumps(example("/dev")))
         self.assertEqual(kg.resolve_recipe("example")[1]["source"], "dev")
-        os.environ["KEYRACK_DEV"] = "0"
+        os.environ["KEYSTAND_DEV"] = "0"
         self.assertEqual(kg.resolve_recipe("example")[1]["source"], "feed")
-        os.environ["KEYRACK_DEV"] = "1"
+        os.environ["KEYSTAND_DEV"] = "1"
         self.put_user(example("/mine"))
         r, m = kg.resolve_recipe("example")
         self.assertEqual((m["source"], m["shadows"]), ("user", ["dev", "feed", "bundled"]))
@@ -296,7 +296,7 @@ class ResolveAndPullTest(unittest.TestCase):
         r, m = kg.resolve_recipe("example")
         kg._last_pull[0] = 9e18  # no pull
         hints = kg.failure_hints("example", m, {"kind": "step-failed", "step": 0}, r)
-        self.assertTrue(any("keyrack recipe rm example" in h for h in hints))
+        self.assertTrue(any("keystand-py recipe rm example" in h for h in hints))
 
 
 if __name__ == "__main__":

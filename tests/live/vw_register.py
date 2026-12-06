@@ -7,7 +7,7 @@ The email and password come from the environment (the script that generated them
 throwaway test CA in NODE_EXTRA_CA_CERTS (the same one bw gets) is trusted for its TLS.
 Does the client-side Bitwarden key derivation (PBKDF2-SHA256 600k, HKDF-expanded stretch key,
 AES-256-CBC + HMAC-SHA256 type-2 EncStrings, RSA-2048 key pair) because the bw CLI can't register.
-Needs the `cryptography` package (test-only; Keyrack itself never imports it for this).
+Needs the `cryptography` package (test-only; Keystand itself never imports it for this).
 """
 import base64
 import hashlib
@@ -75,12 +75,12 @@ def main():
     pub_der = priv.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
     priv_der = priv.private_bytes(serialization.Encoding.DER, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
     keys = {"publicKey": b64(pub_der), "encryptedPrivateKey": enc_string(priv_der, user_key[:32], user_key[32:])}
-    body = {"email": email, "name": "Keyrack live test", "masterPasswordHash": mp_hash, "masterPasswordHint": None,
+    body = {"email": email, "name": "Keystand live test", "masterPasswordHash": mp_hash, "masterPasswordHint": None,
             "key": protected, "kdf": 0, "kdfIterations": ITER, "keys": keys}
     code, text = post(f"{base}/identity/accounts/register", body)
     if code >= 300:   # newer flow: verification token (returned directly when mail is off), then finish
         c2, tok = post(f"{base}/identity/accounts/register/send-verification-email",
-                       {"email": email, "name": "Keyrack live test", "receiveMarketingEmails": False})
+                       {"email": email, "name": "Keystand live test", "receiveMarketingEmails": False})
         if c2 >= 300:
             sys.exit(f"register failed: HTTP {code} / {c2}")
         body2 = {"email": email, "emailVerificationToken": json.loads(tok) if tok.startswith('"') else tok,

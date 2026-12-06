@@ -40,7 +40,7 @@ GROUPS = [G("Workers R2 Storage Read", A), G("Workers R2 Storage Write", A),
 
 
 class FakeCloudflare:
-    """Just enough of api.cloudflare.com/client/v4 for Keyrack. Tokens are random strings."""
+    """Just enough of api.cloudflare.com/client/v4 for Keystand. Tokens are random strings."""
 
     def __init__(self, accounts=((ACCT, "Main"),), drop_on_create=()):
         self.creator = "cfc_" + uuid.uuid4().hex + "Zz9"
@@ -257,7 +257,7 @@ class ClientTest(unittest.TestCase):
 class CreatorTest(Base):
     def test_no_creator_is_needs_human(self):
         r = self.cf().get(["r2:read"], [], env_file=self.env)
-        self.assertEqual((r["status"], r["human"]["then"]), ("needs_human", "keyrack cloudflare setup"))
+        self.assertEqual((r["status"], r["human"]["then"]), ("needs_human", "keystand-py cloudflare setup"))
         self.assertEqual(self.api.created(), [])
 
     def test_import_creator_verifies_and_records(self):
@@ -445,7 +445,7 @@ class KnownTest(Base):
 
 
 class CliTest(Base):
-    """The `keyrack` glue: get routing, setup (paste and browser), perms --known/--verify, check, revoke, lint."""
+    """The `keystand-py` glue: get routing, setup (paste and browser), perms --known/--verify, check, revoke, lint."""
 
     def setUp(self):
         super().setUp()
@@ -509,7 +509,7 @@ class CliTest(Base):
     def test_setup_browser_path_labels_the_creator(self):
         fl = self.flow()
 
-        def browser():   # stands in for `keyrack get cloudflare --label keyrack-token-creator` (browser recipe)
+        def browser():   # stands in for `keystand-py get cloudflare --label keyrack-token-creator` (browser recipe)
             return fl.import_key("cloudflare", Secret(self.api.creator), var="CLOUDFLARE_TOKEN_CREATOR")
         r = CF.cli_setup(CF.Cloudflare(fl, transport=self.api), browser=browser, read_token=lambda: self.fail("pasted"),
                          say=lambda m: None)

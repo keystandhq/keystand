@@ -1,4 +1,4 @@
-"""keyrack where: the fingerprint salt, the local scanner (fixture trees with fake keys), backfill, and the
+"""keystand-py where: the fingerprint salt, the local scanner (fixture trees with fake keys), backfill, and the
 CLI. The rule checked everywhere: no key value (or a long piece of one) in stdout, stderr or JSON."""
 import io
 import json
@@ -57,7 +57,7 @@ class SaltTest(unittest.TestCase):
         self.assertEqual(len(s1), 32)
         b = FP.SaltStore(self.home, backend="keychain")
         self.assertEqual(b.get(), s1)
-        item = Fakes.store("security")["items"]["keyrack-fingerprint|salt:install"]
+        item = Fakes.store("security")["items"]["keystand-fingerprint|salt:install"]
         self.assertEqual(bytes.fromhex(item["value"]), s1)
         for c in Fakes.calls("security"):
             self.assertNotIn(s1.hex(), " ".join(c["argv"]))   # the salt goes over stdin only
@@ -215,7 +215,7 @@ class WhereCliTest(unittest.TestCase):
         code, out, err = run(kg.cmd_where, **self.args(id="svc-a"))
         self.assertEqual(code, 0, err)
         d = json.loads(out)
-        self.assertEqual(d["schema"], "keyrack.where/2")
+        self.assertEqual(d["schema"], "keystand.where/2")
         by = {p["store"]: p for p in d["places"]}
         self.assertEqual(by["env"]["certainty"], "fingerprint")   # read back live and hashed
         self.assertEqual(by["gh-secret"]["certainty"], "delivery")

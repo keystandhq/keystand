@@ -69,10 +69,10 @@ class GetJsonTest(Base):
     def test_helper_down_is_needs_human(self):
         code, out, _ = run(kg.cmd_get, site="example", env=".env", var=None, new=False, to=None, json=True)
         self.assertEqual(code, 2)
-        self.assertIn("keyrack serve", json.loads(out)["human"]["action"])
+        self.assertIn("keystand-py serve", json.loads(out)["human"]["action"])
 
     def test_extension_missing_is_needs_human_and_failure_is_error(self):
-        self.stub(504, {"error": "The extension didn't answer. Is Chrome open with Keyrack installed?"})
+        self.stub(504, {"error": "The extension didn't answer. Is Chrome open with Keystand installed?"})
         code, out, _ = run(kg.cmd_get, site="example", env=".env", var=None, new=False, to=None, json=True)
         self.assertEqual((code, json.loads(out)["status"]), (2, "needs_human"))
         self.stub(502, {"error": "Couldn't click", "recipeMeta": {"source": "user"}})
@@ -120,7 +120,7 @@ class StoresDoctorTest(Base):
         self.assertEqual(code, 1)
         checks = json.loads(out)["checks"]
         self.assertEqual(checks[0]["level"], "fail")
-        self.assertEqual(checks[0]["next"], "keyrack serve")
+        self.assertEqual(checks[0]["next"], "keystand-py serve")
         self.assertTrue(any("recovery store" in c["text"] and c["level"] == "ok" for c in checks))
 
     def test_doctor_with_helper(self):
@@ -129,7 +129,7 @@ class StoresDoctorTest(Base):
             kg.PORT = s.port
             code, out, _ = run(kg.cmd_doctor, json=False)
         self.assertIn("helper running", out)
-        self.assertIn("no Keyrack extension connected", out)
+        self.assertIn("no Keystand extension connected", out)
 
 
 class LedgerCommandsTest(Base):
@@ -182,7 +182,7 @@ class LedgerCommandsTest(Base):
 
 
 class ValidityTest(Base):
-    """Ledger validUntil and validity (keyrack check / list --check). The check endpoint is stubbed."""
+    """Ledger validUntil and validity (keystand-py check / list --check). The check endpoint is stubbed."""
     seed = LedgerCommandsTest.seed
 
     def setUp(self):
@@ -318,11 +318,11 @@ class DryRunTest(Base):
 
     def test_get_without_helper_needs_a_human_and_mints_nothing(self):
         code, r = self.get()
-        self.assertEqual((code, r["status"], r["schema"]), (2, "needs_human", "keyrack.dryrun/1"))
+        self.assertEqual((code, r["status"], r["schema"]), (2, "needs_human", "keystand.dryrun/1"))
         self.assertEqual(r["recipe"]["source"], "user")
         self.assertEqual(r["recipe"]["mintStep"], 2)
         self.assertEqual([t["store"] for t in r["delivery"]["targets"]], ["keychain", "env"])
-        self.assertIn("keyrack serve", " ".join(r["problems"]))
+        self.assertIn("keystand-py serve", " ".join(r["problems"]))
         self.assertEqual(r["wouldDo"], "mint a new key")
         self.assertEqual(kg.load_ledger(), [])
         self.assertFalse((self.proj / ".env").exists())
@@ -336,7 +336,7 @@ class DryRunTest(Base):
         self.helper([{"profile": "a@example.com", "engine": 1}])
         code, r = self.get()
         self.assertEqual(code, 2)
-        self.assertIn("update Keyrack", " ".join(r["problems"]))
+        self.assertIn("update Keystand", " ".join(r["problems"]))
         self.helper([{"profile": "a@example.com", "engine": 3}, {"profile": "b@example.com", "engine": 3}])
         code, r = self.get()
         self.assertEqual(code, 2)
@@ -365,7 +365,7 @@ class DryRunTest(Base):
         code, out, _ = run(kg.cmd_dry_revoke, id=r_["key_id"][:6])
         r = json.loads(out)
         self.assertEqual(code, 1)
-        self.assertIn("keyrack match", " ".join(r["problems"]))
+        self.assertIn("keystand-py match", " ".join(r["problems"]))
         kg.update_entry(r_["key_id"], siteRecord={"display": "ex_ab…cd", "siteKeyId": "k1", "confidence": "certain"})
         code, out, _ = run(kg.cmd_dry_revoke, id=r_["key_id"])
         r = json.loads(out)
@@ -386,18 +386,20 @@ class DryRunTest(Base):
 
 class SubprocessCliTest(Base):
     def test_skill_md_prints_the_repo_skill(self):
-        r = subprocess.run([sys.executable, str(ROOT / "keyrack"), "skill-md"], capture_output=True, text=True, timeout=60)
+        r = subprocess.run([sys.executable, str(ROOT / "keystand-py"), "skill-md"], capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(r.stdout, (ROOT / "skills" / "keyrack" / "SKILL.md").read_text())
-        self.assertTrue(r.stdout.startswith("---\nname: keyrack\n"))
-        for must in ("never see", "needs_human", "keyrack get", "keyrack revoke", "--dry-run"):
+        skill = (ROOT / "skills" / "keystand" / "SKILL.md").read_text()
+        self.assertTrue(r.stdout.startswith(skill))                 # the one skill (the Deno CLI's), verbatim
+        self.assertTrue(r.stdout.startswith("---\nname: keystand\n"))
+        self.assertIn("`keystand-py` (also `keyrack`) is the legacy Python build", r.stdout[len(skill):])
+        for must in ("never see", "needs_human", "keystand get", "keystand revoke", "--dry-run"):
             self.assertIn(must, r.stdout)
 
     def test_stores_runs_from_a_checkout_on_python39_floor(self):
-        r = subprocess.run([sys.executable, str(ROOT / "keyrack"), "stores", "--json"], capture_output=True, text=True,
+        r = subprocess.run([sys.executable, str(ROOT / "keystand-py"), "stores", "--json"], capture_output=True, text=True,
                            timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(json.loads(r.stdout)["schema"], "keyrack.stores/1")
+        self.assertEqual(json.loads(r.stdout)["schema"], "keystand.stores/1")
 
 
 if __name__ == "__main__":
