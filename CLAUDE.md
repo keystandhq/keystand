@@ -187,9 +187,16 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
   unauthorised. `invalid` needs two unauthorised answers 10+ minutes apart.
 
 ### Human in the loop
-- **Ask the human before:** creating a real key (it uses the account's key cap); approving an OAuth connection;
-  accepting terms; signing in or up; revoking anything that isn't a Keystand-made test key.
-- Logins, 2FA, CAPTCHAs and paid-plan gates are the human's job. The extension detects login and re-auth pages and
+- **Ask the human before:** creating a real key (it uses the account's key cap); revoking anything that isn't a
+  Keystand-made test key.
+- **Agents may sign in and sign up** (decided 2026-12-06) when it's needed for a key the human asked for: provider
+  SSO, email codes, Chrome-filled passwords, and accepting a site's terms or a basic-identity consent (name, email)
+  during sign-up. Each accepted terms page or consent is recorded in the key's history. Never typed or read: a
+  password. Always the human's: CAPTCHAs (never solved or bypassed), phone/SMS codes, passkeys, authenticator-app
+  codes, payment details and paid plans, consent screens asking for more than basic identity, an account chooser
+  without exactly one match for this profile. Design: [docs/agent-sign-in.md](docs/agent-sign-in.md) (not built yet;
+  today the extension detects login pages and waits).
+- The extension detects login and re-auth pages and
   waits (badge, window focused).
 - **Finish by hand:** a run that fails at or after the mint step may have made a key, so it is never retried. The
   job carries a single-use token (helper memory, 30 minutes); `get` returns `needs_human`; the popup shows a
