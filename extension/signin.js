@@ -330,7 +330,9 @@ function signInPage(arg) {
     if (!a.signup) return stop("terms", "terms-not-signup");
     if (!(pol.sign_up && pol.accept_terms)) return stop("terms", "policy");
     const form = termsBoxes[0].closest("form") || document.body;
-    const needed = vis("input, select, textarea", form).filter((el) => !["hidden", "checkbox", "radio", "submit", "button"].includes(el.type)
+    // A sign-up form that wants a password is a password account: never ours to create, and never read the field.
+    if (form.querySelector("input[type=password]")) return stop("terms", "signup-form");
+    const needed = vis("input, select, textarea", form).filter((el) => !["hidden", "checkbox", "radio", "submit", "button", "password"].includes(el.type)
       && (el.hasAttribute("required") || el.getAttribute("aria-required") === "true") && !norm(el.value));
     if (needed.length) return stop("terms", "signup-form");
     const sub = vis("button, input[type=submit], [role=button]", form).filter((b) => !disabled(b) || termsBoxes.length)
