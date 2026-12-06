@@ -15,7 +15,7 @@ import { STORES } from "./stores/registry.ts";
 import { tryFingerprint } from "./fingerprint.ts";
 import * as sv from "./storeview.ts";
 
-export const SCHEMA = "keyrack.rotate/1";
+export const SCHEMA = "keystand.rotate/1";
 export const DAY = 86400_000;
 export const DEFAULT_GRACE = 3 * DAY;
 export const NO_SIGNAL_WAIT = 7 * DAY;
@@ -150,9 +150,9 @@ export class Rotator {
 
   refuse(e: any): string | null {
     if (!e) return "no such key";
-    if (["keyrack-token-creator", "keygal-token-creator"].includes(e.label)) {
+    if (["keystand-token-creator", "keyrack-token-creator", "keygal-token-creator"].includes(e.label)) {
       return "that is Keystand's Cloudflare token creator; rotate it in the Cloudflare dashboard, then " +
-        "`keyrack cloudflare setup`";
+        "`keystand-py cloudflare setup`";
     }
     if (e.derivedFrom) return `this key is derived from ${e.derivedFrom}; rotate that one`;
     if (e.status !== "active") return `key is ${e.status}, not active`;

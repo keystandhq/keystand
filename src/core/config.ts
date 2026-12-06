@@ -1,6 +1,6 @@
-// Configuration: which stores a key goes to (kgstores/config.py). The global ~/.keyrack/config.json is the
-// only file that may define stores, endpoints, binaries or env forwarding; a project .keyrack.json may only
-// choose among enabled stores. Old key names (sinks, sink_options) still load. No KEYRACK_* env var is read.
+// Configuration: which stores a key goes to (kgstores/config.py). The global ~/.keystand/config.json is the
+// only file that may define stores, endpoints, binaries or env forwarding; a project .keystand.json may only
+// choose among enabled stores. Old key names (sinks, sink_options) still load. No KEYSTAND_* (or older KEYRACK_*) env var is read.
 import * as fs from "./fs.ts";
 import { join } from "./path.ts";
 import { pyRepr } from "./pyrepr.ts";
@@ -126,7 +126,7 @@ export class Config {
     this.check();
   }
 
-  /** Load ~/.keyrack/config.json; like the Python build, a missing/short install_salt is created and saved. */
+  /** Load ~/.keystand/config.json; like the Python build, a missing/short install_salt is created and saved. */
   static async load(home: string, opts: { writeSalt?: boolean } = {}): Promise<Config> {
     const path = join(home, "config.json");
     let d: Obj;
@@ -258,48 +258,48 @@ export class Config {
 }
 
 export function checkProject(d: unknown): Obj {
-  if (!isObj(d)) throw new ConfigError(".keyrack.json must be a JSON object");
-  normalize(d, ".keyrack.json");
+  if (!isObj(d)) throw new ConfigError(".keystand.json must be a JSON object");
+  normalize(d, ".keystand.json");
   const bad = Object.keys(d).filter((k) => !PROJECT_KEYS.has(k));
   if (bad.length) {
     throw new ConfigError(
-      `.keyrack.json: not allowed here: ${
+      `.keystand.json: not allowed here: ${
         sortedStr(bad)
       } (a project file can only choose among stores your global config enables)`,
     );
   }
   const sites = d.sites;
   if (sites !== undefined && sites !== null) {
-    if (!isObj(sites)) throw new ConfigError(".keyrack.json: sites must be an object");
+    if (!isObj(sites)) throw new ConfigError(".keystand.json: sites must be an object");
     for (const [site, e] of Object.entries(sites)) {
-      if (!valid("site", site)) throw new ConfigError(`.keyrack.json: ${pyRepr(site)} is not a site name`);
+      if (!valid("site", site)) throw new ConfigError(`.keystand.json: ${pyRepr(site)} is not a site name`);
       if (e === null) continue;
-      if (!isObj(e)) throw new ConfigError(`.keyrack.json: sites.${site} must be an object`);
+      if (!isObj(e)) throw new ConfigError(`.keystand.json: sites.${site} must be an object`);
       const b = Object.keys(e).filter((k) => !PROJECT_SITE_KEYS.has(k));
-      if (b.length) throw new ConfigError(`.keyrack.json: sites.${site}: not allowed here: ${sortedStr(b)}`);
+      if (b.length) throw new ConfigError(`.keystand.json: sites.${site}: not allowed here: ${sortedStr(b)}`);
       if ("var" in e && !valid("var", e.var)) {
-        throw new ConfigError(`.keyrack.json: sites.${site}.var is not an allowed variable name`);
+        throw new ConfigError(`.keystand.json: sites.${site}.var is not an allowed variable name`);
       }
       try {
         if ("perms" in e) perms.checkPerms(e.perms);
         if ("scope" in e) perms.checkScope(e.scope);
       } catch (x) {
-        if (x instanceof perms.PermsError) throw new ConfigError(`.keyrack.json: sites.${site}: ${x.message}`);
+        if (x instanceof perms.PermsError) throw new ConfigError(`.keystand.json: sites.${site}: ${x.message}`);
         throw x;
       }
       if ("label" in e && !shapeOk(e.label)) {
         throw new ConfigError(
-          `.keyrack.json: sites.${site}.label must be a key name: letters, digits, . _ - (max 128 chars)`,
+          `.keystand.json: sites.${site}.label must be a key name: letters, digits, . _ - (max 128 chars)`,
         );
       }
       if ("id" in e && !(typeof e.id === "string" && ID_REF_RE.test(e.id))) {
-        throw new ConfigError(`.keyrack.json: sites.${site}.id must be a key id (4-12 hex characters)`);
+        throw new ConfigError(`.keystand.json: sites.${site}.id must be a key id (4-12 hex characters)`);
       }
-      if ("label" in e && "id" in e) throw new ConfigError(`.keyrack.json: sites.${site}: give label or id, not both`);
+      if ("label" in e && "id" in e) throw new ConfigError(`.keystand.json: sites.${site}: give label or id, not both`);
     }
   }
   if ("env_file" in d && !valid("file", d.env_file)) {
-    throw new ConfigError(".keyrack.json: env_file must be a .env* file name");
+    throw new ConfigError(".keystand.json: env_file must be a .env* file name");
   }
   return d;
 }
@@ -387,7 +387,7 @@ export function plan(cfg: Config, site: string, o: { to?: string | Target[] | nu
   }
   const enabled = cfg.enabled(), listed = cfg.listed();
   const popts = project.store_options ?? {};
-  if (!isObj(popts)) throw new ConfigError(".keyrack.json: store_options must be an object");
+  if (!isObj(popts)) throw new ConfigError(".keystand.json: store_options must be an object");
   const out: Target[] = [];
   const seen = new Set<string>();
   for (const [name, inline] of picked) {
@@ -396,26 +396,26 @@ export function plan(cfg: Config, site: string, o: { to?: string | Target[] | nu
     if (cls.caps.detect_only) throw new ConfigError(`${name} can't store keys; ${cls.consumes}`);
     if (cls.experimental && !listed.has(name)) {
       throw new ConfigError(
-        `${name} is experimental (flags not verified against its docs); list it in ~/.keyrack/config.json to use it`,
+        `${name} is experimental (flags not verified against its docs); list it in ~/.keystand/config.json to use it`,
       );
     }
     if (source === "project" && !enabled.has(name)) {
-      throw new ConfigError(`.keyrack.json selects ${name}, which your global config doesn't enable`);
+      throw new ConfigError(`.keystand.json selects ${name}, which your global config doesn't enable`);
     }
     if (cls.caps.argv_secret && !cfg.allowArgv) {
       throw new ConfigError(
-        `${name} can only take the key on a command line; set allow_argv_secrets in ~/.keyrack/config.json to allow it`,
+        `${name} can only take the key on a command line; set allow_argv_secrets in ~/.keystand/config.json to allow it`,
       );
     }
     const opts = cfg.storeOpts(name);
     const po = popts[name] ?? {};
     if (Object.keys(po).length) {
       if (!enabled.has(name)) {
-        throw new ConfigError(`.keyrack.json: store_options for ${name}, which your global config doesn't enable`);
+        throw new ConfigError(`.keystand.json: store_options for ${name}, which your global config doesn't enable`);
       }
       for (const [k, v] of Object.entries(po)) {
         if (!(k in cls.options) || !cls.options[k][1].includes("project")) {
-          throw new ConfigError(`.keyrack.json: ${name}.${k} can't be set by a project`);
+          throw new ConfigError(`.keystand.json: ${name}.${k} can't be set by a project`);
         }
         checkOpt(cls, k, v, `store_options.${name}`);
         opts[k] = v;
@@ -440,7 +440,7 @@ export function plan(cfg: Config, site: string, o: { to?: string | Target[] | nu
     out.splice(0, out.length, ...first, ...rest);
   }
   if (project.env_file && seen.has("env") && !valid("file", project.env_file)) {
-    throw new ConfigError(".keyrack.json: env_file must be a .env* file name");
+    throw new ConfigError(".keystand.json: env_file must be a .env* file name");
   }
   return { targets: out, recovery: rec, source, strict, autoRecovery };
 }

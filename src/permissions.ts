@@ -1,6 +1,6 @@
 // The one source of the permissions baked into compiled binaries (tools/compile.ts reads this;
-// `keystand permissions` prints what was baked). docs/keyrack-v2-plan.md §0 explains why file access
-// can't be narrowed to ~/.keyrack at build time and what guards it instead (src/core/fs.ts).
+// `keystand permissions` prints what was baked). docs/keystand-v2-plan.md §0 explains why file access
+// can't be narrowed to ~/.keystand at build time and what guards it instead (src/core/fs.ts).
 
 export interface Profile {
   name: string;
@@ -11,7 +11,7 @@ export interface Profile {
 /** Phase 1 (`keystand`): recipe lint/convert/show/list/import, ledger list, licenses. No network, no subprocesses. */
 export const PHASE1: Profile = {
   name: "phase1",
-  why: "read ~/.keyrack (ledger, your recipes) and the files you name; write only under the current folder " +
+  why: "read ~/.keystand (ledger, your recipes) and the files you name; write only under the current folder " +
     "(recipe convert/import --out); no network, no subprocesses, no system info",
   flags: [
     "--no-prompt",
@@ -93,7 +93,7 @@ export const STORE_CLIS = [
  * `secret-tool` only for the dry-run's recovery-store readiness and `git` for the project root. */
 export const PHASE2_CLI: Profile = {
   name: "phase2-cli",
-  why: "read ~/.keyrack (ledger, recipes, your CLI token) and the files you name; write only under the current " +
+  why: "read ~/.keystand (ledger, recipes, your CLI token) and the files you name; write only under the current " +
     `folder; network only to the keystand helper (${HELPER_NEXT}); run only security, secret-tool, git`,
   flags: [
     "--no-prompt",
@@ -105,16 +105,17 @@ export const PHASE2_CLI: Profile = {
   ],
 };
 
-/** Phase 2 helper (`keystand-helper serve`, started in $HOME so `.keyrack` is ~/.keyrack; it refuses to start
+/** Phase 2 helper (`keystand-helper serve`, started in $HOME so `.keystand` is ~/.keystand; it refuses to start
  * anywhere else). Network: its own port, the feed host, the recipes' check hosts. Runs only the recovery stores. */
 export const PHASE2_HELPER: Profile = {
   name: "phase2-helper",
-  why: `serve ${HELPER_NEXT}; read ~/.keyrack; write only ~/.keyrack and ~/.keygal; network: the signed feed and the ` +
+  why:
+    `serve ${HELPER_NEXT}; read ~/.keystand; write only ~/.keystand (and an old ~/.keyrack or ~/.keygal); network: the signed feed and the ` +
     "recipes' check endpoints; run only security and secret-tool (check reads the recovery store)",
   flags: [
     "--no-prompt",
     "--allow-read",
-    "--allow-write=.keyrack,.keygal",
+    "--allow-write=.keystand,.keyrack,.keygal", // the old names: read and written where a scoped binary finds them
     `--allow-net=${HELPER_NEXT},${FEED_HOST},${CHECK_HOSTS.join(",")}`,
     "--allow-run=security,secret-tool",
     ENV,
@@ -188,10 +189,10 @@ const NET4 = [HELPER_NEXT, FEED_HOST, ...CHECK_HOSTS, ...API_MINT_HOSTS, ...STOR
 
 /** Phase 4 CLI (`keystand`): as in the Python build, the stores, the ledger (SQLite + ledger.json) and the
  * local scan run in this process; only browser jobs go to the helper. Exception to plan §0 until Phase 6 splits the
- * binaries again: write is unscoped (Deno can't bake ~/.keyrack), and every write goes through src/core/fs.ts. */
+ * binaries again: write is unscoped (Deno can't bake ~/.keystand), and every write goes through src/core/fs.ts. */
 export const PHASE4_CLI: Profile = {
   name: "phase4-cli",
-  why: "read and write ~/.keyrack (ledger, keyrack.db) and your project's .env files, only through Keystand's " +
+  why: "read and write ~/.keystand (ledger, keystand.db) and your project's .env files, only through Keystand's " +
     "folder guard; network: the keystand helper, the recipes' check endpoints, Cloudflare's API and the REST " +
     "stores; run only the store CLIs and git",
   flags: [
@@ -208,7 +209,7 @@ export const PHASE4_CLI: Profile = {
  * stores (incl. a project's .env), so the same write/run/net set as the CLI plus its own port. */
 export const PHASE4_HELPER: Profile = {
   name: "phase4-helper",
-  why: `serve ${HELPER_NEXT}; read and write ~/.keyrack and projects' .env files only through Keystand's folder ` +
+  why: `serve ${HELPER_NEXT}; read and write ~/.keystand and projects' .env files only through Keystand's folder ` +
     "guard; network: the signed feed, the recipes' check endpoints, Cloudflare's API, the REST stores; run only " +
     "the store CLIs and git",
   flags: [

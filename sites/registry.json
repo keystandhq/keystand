@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "about": "Official domains per site. Lint and the helper refuse shared recipes whose domains are not listed here. Changes need maintainer review plus evidence (a docs URL on the domain, or a /.well-known or DNS proof). See docs/keyrack-v2-plan.md section 3. `docs` lists extra hosts a site's brief (briefs/<site>.json) may cite: its docs sites and official SDK repos; they are never recipe domains.",
+  "about": "Official domains per site. Lint and the helper refuse shared recipes whose domains are not listed here. Changes need maintainer review plus evidence (a docs URL on the domain, or a /.well-known or DNS proof). See docs/keystand-v2-plan.md section 3. `docs` lists extra hosts a site's brief (briefs/<site>.json) may cite: its docs sites and official SDK repos; they are never recipe domains.",
   "sites": {
     "algolia": {
       "domains": [

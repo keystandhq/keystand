@@ -79,7 +79,7 @@ export function urlsplit(url: string): Split {
   };
 }
 
-/** https, no userinfo/port, host equal to or under one of the recipe's domains (keyrack url_on). */
+/** https, no userinfo/port, host equal to or under one of the recipe's domains (keystand-py url_on). */
 export function urlOn(url: unknown, domains: unknown): boolean {
   if (typeof url !== "string") return false;
   const u = urlsplit(url);
@@ -90,7 +90,7 @@ export function urlOn(url: unknown, domains: unknown): boolean {
   return ds.some((d) => typeof d === "string" && (h === d || h.endsWith("." + d)));
 }
 
-/** keyrack base_domain: the registrable-ish domain (two labels, three for co.uk-style). */
+/** keystand-py base_domain: the registrable-ish domain (two labels, three for co.uk-style). */
 export function baseDomain(host: string): string {
   const parts = host.toLowerCase().split(".");
   const n = parts.length >= 3 && parts[parts.length - 1].length === 2 &&

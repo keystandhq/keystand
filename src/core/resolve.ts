@@ -1,5 +1,5 @@
-// Where recipes come from (recipe_candidates/resolve_recipe/list_recipes in the keyrack script):
-//   1. user:     ~/.keyrack/recipes/<site>.json (always wins; must pass lint)
+// Where recipes come from (recipe_candidates/resolve_recipe/list_recipes in keystand-py):
+//   1. user:     ~/.keystand/recipes/<site>.json (always wins; must pass lint)
 //   2. dev:      the repo's recipes/, only in dev mode
 //   3. official: the newer of the verified feed cache and the verified bundled snapshot (feed disabled while
 //                TRUSTED_KEYS holds the placeholder, exactly as in the Python build)
@@ -11,7 +11,7 @@ import { feedEnabled, type FeedError, verifyBundle } from "./feed.ts";
 import { lintAny } from "./recipe/lint_v2.ts";
 import { isObj, type Obj } from "./recipe/lint_v1.ts";
 
-export const ENGINE = 7; // the extension engine keystand serves recipes for (= ENGINE in keyrack and extension/background.js)
+export const ENGINE = 7; // the extension engine keystand serves recipes for (= ENGINE in keystand-py and extension/background.js)
 
 export interface Places {
   userRecipes: string;
@@ -40,7 +40,7 @@ async function userRecipeOk(f: string, r: unknown, warn: (m: string) => void): P
     warned.set(f, stamp);
     const name = f.slice(f.lastIndexOf("/") + 1);
     for (const m of errs) warn(`keystand: refused your recipe ${name}: ${m}`);
-    warn(`keystand: fix it (keystand recipe lint --user) or remove it (keyrack recipe rm ${stem(f)})`);
+    warn(`keystand: fix it (keystand recipe lint --user) or remove it (keystand-py recipe rm ${stem(f)})`);
   }
   return false;
 }

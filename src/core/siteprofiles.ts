@@ -1,10 +1,10 @@
-// Which Chrome profile is signed in to which site (kgstores/siteprofiles.py): sites.json (keyrack.sites/1)
+// Which Chrome profile is signed in to which site (kgstores/siteprofiles.py): sites.json (keystand.sites/1)
 // plus the hand-written profiles.json ({site: profile}, manual and authoritative), and the routing rule
 // that picks the profile for a job. Pure functions over plain objects; the caller owns file I/O.
 import { schemaIs } from "./compat.ts";
 import { codePointCompare } from "./pyjson.ts";
 
-export const SCHEMA = "keyrack.sites/1";
+export const SCHEMA = "keystand.sites/1";
 export const STATES = ["signed-in", "signed-out", "unknown"];
 export const SOURCES = ["scan", "mint", "manual"];
 
@@ -239,7 +239,7 @@ export function route(
         null,
         `Keystand is running in several Chrome profiles (${
           live.join(", ")
-        }). Pass --profile <email> or set KEYRACK_PROFILE.`,
+        }). Pass --profile <email> or set KEYSTAND_PROFILE.`,
         "none-signed-in",
         live,
       );

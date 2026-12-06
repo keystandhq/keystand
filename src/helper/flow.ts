@@ -1,7 +1,7 @@
 // get / revoke / sync orchestration over the stores (kgstores/flow.py). No HTTP, no browser: the mint step is a
 // callable the helper supplies, so tests drive every branch with fakes.
 //
-// get:    ledger pointers (read, verify sha, recipe check) -> read-capable stores' find (Keyrack-tagged items for
+// get:    ledger pointers (read, verify sha, recipe check) -> read-capable stores' find (Keystand-tagged items for
 //         the site; verify, check, adopt) -> mint. Before minting: every target store and the recovery store must
 //         be ready, else stop with a human action. A `pending` ledger row is written before the mint. After it:
 //         recovery store first, then the ledger, then every other store independently; failures land in
@@ -346,8 +346,8 @@ export class Flow {
   /** Lifecycle decision 7 (docs/key-lifecycle-ux.md §8): no backup copy by default. When Keystand added the recovery
    * store itself (the user didn't list it), a new key's first landing place is the user's primary readable store
    * (a vault if one is a target, else the project's .env) and the Keychain gets no copy; the Keychain is the last
-   * resort only when every target is write-only, and the result says so. KEYRACK_BACKUP=keychain (or listing the
-   * recovery store in --to/.keyrack.json/config) keeps the Python behaviour (always a recovery copy). */
+   * resort only when every target is write-only, and the result says so. KEYSTAND_BACKUP=keychain (or listing the
+   * recovery store in --to/.keystand.json/config) keeps the Python behaviour (always a recovery copy). */
   backupRule(pl: config.Plan): [config.Plan, string | null] {
     if (!pl.autoRecovery || !pl.recovery || (env("BACKUP") ?? "") === "keychain") return [pl, null];
     const rest = pl.targets.filter(([n]) => n !== pl.recovery);
@@ -615,7 +615,7 @@ export class Flow {
       return human(
         "No recovery store on this machine, so Keystand won't mint (a new key must land somewhere " +
           "it can be read back). Install and unlock one: macOS Keychain, or on Linux " +
-          '`apt install libsecret-tools` in a desktop session; or set "recovery" in ~/.keyrack/config.json.',
+          '`apt install libsecret-tools` in a desktop session; or set "recovery" in ~/.keystand/config.json.',
       );
     }
     const bad = await this.notReady(pl.targets);

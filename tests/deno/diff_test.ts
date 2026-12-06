@@ -2,7 +2,18 @@
 // build; the JSON outputs must be equal. Intentional differences are listed in tests/deno/DIFFERENCES.md and
 // asserted in differences_test.ts, so a new difference fails here.
 import { assert, assertEquals } from "./_assert.ts";
-import { allowTestRoots, FIX, listJson, oracle, pyCli, readJson, ROOT, tempHome, tsCli } from "./_helpers.ts";
+import {
+  allowTestRoots,
+  FIX,
+  listJson,
+  oracle,
+  PY_SCRIPT,
+  pyCli,
+  readJson,
+  ROOT,
+  tempHome,
+  tsCli,
+} from "./_helpers.ts";
 import { lintV1 } from "../../src/core/recipe/lint_v1.ts";
 import { scrubRecipe } from "../../src/core/scrub.ts";
 import { recipeHash } from "../../src/core/pyjson.ts";
@@ -453,7 +464,7 @@ Deno.test("recipes: `recipe list --json`, `recipe list` and `recipe show` match 
 
 async function pyCliEnv(args: string[], home: string, dev: string): Promise<string> {
   const o = await new Deno.Command("python3", {
-    args: [`${ROOT}/keyrack`, ...args],
+    args: [PY_SCRIPT, ...args],
     env: { HOME: home, KEYRACK_DEV: dev },
     stdout: "piped",
     stderr: "null",

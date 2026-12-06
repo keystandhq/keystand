@@ -44,7 +44,7 @@ async function sha256Hex(s: string): Promise<string> {
 
 // ---------------------------------------------------------------- the catalog
 let catalogCache: Catalog | null = null;
-/** The shipped catalog (the checkout's patterns/) merged with the user's ~/.keyrack/patterns/ (same id: the user's). */
+/** The shipped catalog (the checkout's patterns/) merged with the user's ~/.keystand/patterns/ (same id: the user's). */
 export async function catalog(c: Ctx): Promise<Catalog | null> {
   if (catalogCache) return catalogCache;
   const byId = new Map<string, any>();
@@ -195,7 +195,7 @@ export async function cmdIdentify(c: Ctx, pos: string[], f: Flags): Promise<numb
     const r = await identifyValue(c, fl, value, src, cat);
     value = "";
     const doc = {
-      schema: "keyrack.identify/1",
+      schema: "keystand.identify/1",
       source: src.shown,
       length: r.id?.length ?? null,
       certainty: r.id?.certainty ?? "unknown",
@@ -400,7 +400,7 @@ export async function cmdDiscover(c: Ctx, pos: string[], f: Flags): Promise<numb
             error: (x as Error).message,
             human: human("keystand cloudflare setup"),
           }),
-          schema: "keyrack.discover/1",
+          schema: "keystand.discover/1",
         };
         if (asJson) show(c, res);
         else c.err(`keystand: ${(x as Error).message}`);
@@ -418,7 +418,7 @@ export async function cmdDiscover(c: Ctx, pos: string[], f: Flags): Promise<numb
             error: "the helper isn't running",
             human: human("Start it: keystand serve", `keystand discover ${site}`),
           }),
-          schema: "keyrack.discover/1",
+          schema: "keystand.discover/1",
           reason: "helper_down",
         };
         if (asJson) show(c, res);
@@ -428,7 +428,7 @@ export async function cmdDiscover(c: Ctx, pos: string[], f: Flags): Promise<numb
       if (st !== 200) {
         const res = {
           ...result(st === 409 ? "needs_human" : "error", { site, error: String(r?.error ?? st) }),
-          schema: "keyrack.discover/1",
+          schema: "keystand.discover/1",
         };
         if (asJson) show(c, res);
         else c.err(`keystand: ${r?.error ?? st}`);
@@ -442,7 +442,7 @@ export async function cmdDiscover(c: Ctx, pos: string[], f: Flags): Promise<numb
             error: `the keys page didn't load (${d.status})`,
             human: human(`Sign in to ${site} in Chrome, then run it again`, `keystand discover ${site}`),
           }),
-          schema: "keyrack.discover/1",
+          schema: "keystand.discover/1",
           reason: "signed_out",
         };
         if (asJson) show(c, res);
@@ -452,7 +452,7 @@ export async function cmdDiscover(c: Ctx, pos: string[], f: Flags): Promise<numb
       if (account && d.account && d.account !== account) {
         const res = {
           ...result("needs_human", { site, error: `signed in as ${d.account}, not ${account}` }),
-          schema: "keyrack.discover/1",
+          schema: "keystand.discover/1",
           reason: "wrong_account",
         };
         if (asJson) show(c, res);
@@ -490,7 +490,7 @@ export async function cmdDiscover(c: Ctx, pos: string[], f: Flags): Promise<numb
       );
     }
     const doc = {
-      schema: "keyrack.discover/1",
+      schema: "keystand.discover/1",
       status: "ok",
       exit: 0,
       site,
@@ -511,7 +511,7 @@ export async function cmdDiscover(c: Ctx, pos: string[], f: Flags): Promise<numb
     else {
       c.out(`${site}${account ? `, account ${account}` : ""}: ${outRows.length} key(s) on the site.`);
       for (const r of outRows) {
-        c.out(`  ${r.linked ? "keyrack's" : "found    "} ${r.siteLabel ?? "(no name)"}  ${r.display ?? ""}`);
+        c.out(`  ${r.linked ? "keystand's" : "found    "} ${r.siteLabel ?? "(no name)"}  ${r.display ?? ""}`);
       }
       if (gone.length) c.out(`  ${gone.length} no longer on the site (marked gone): ${gone.join(", ")}`);
       if (!complete) c.out("  (the page or account couldn't be confirmed, so nothing was marked gone)");
@@ -539,7 +539,7 @@ export async function cmdLink(c: Ctx, pos: string[], f: Flags): Promise<number> 
         candidates: o.candidates ?? null,
         action: o.action ?? "refused",
       }),
-      schema: "keyrack.link/1",
+      schema: "keystand.link/1",
       reason: o.reason ?? null,
       ...(o.extra ?? {}),
     };
@@ -851,7 +851,7 @@ export async function cmdTrack(c: Ctx, _pos: string[], f: Flags): Promise<number
     const code = items.some((i) => i.severity === "red") ? 2 : items.some((i) => i.severity === "yellow") ? 3 : 0;
     if (f["--json"]) {
       show(c, {
-        schema: "keyrack.track/1",
+        schema: "keystand.track/1",
         status: code === 0 ? "ok" : code === 2 ? "needs_human" : "partial",
         exit: code,
         items,
@@ -890,7 +890,7 @@ export async function cmdReplace(c: Ctx, pos: string[], f: Flags): Promise<numbe
         pending: o.pending ?? [],
         action: o.action ?? "refused",
       }),
-      schema: "keyrack.replace/1",
+      schema: "keystand.replace/1",
       reason: o.reason ?? null,
       ...(o.extra ?? {}),
     };

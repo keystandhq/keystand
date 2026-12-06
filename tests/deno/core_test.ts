@@ -33,22 +33,24 @@ Deno.test("compat: env() reads KEYSTAND_ first, then KEYRACK_, then KEYGAL_, the
   assertEquals(env("E", undefined, get), "");
 });
 
-Deno.test("compat: KEYRACK_ wins over KEYGAL_; ~/.keygal is used when ~/.keyrack is missing; keygal.* schemas", async () => {
+Deno.test("compat: KEYRACK_ wins over KEYGAL_; data dir and project file fall back to the old names; old schemas", async () => {
   const e: Record<string, string> = { KEYGAL_DEV: "1", KEYRACK_PROFILE: "a", KEYGAL_PROFILE: "b" };
   assertEquals(env("DEV", undefined, (k) => e[k]), "1");
   assertEquals(env("PROFILE", undefined, (k) => e[k]), "a");
   assertEquals(env("NOPE", "d", (k) => e[k]), "d");
   const h = await tempHome();
-  assertEquals(await dataHome(h), `${h}/.keyrack`);
+  assertEquals(await dataHome(h), `${h}/.keystand`);
   await Deno.mkdir(`${h}/.keygal`);
   assertEquals(await dataHome(h), `${h}/.keygal`);
   await Deno.mkdir(`${h}/.keyrack`);
-  assertEquals(await dataHome(h), `${h}/.keyrack`);
+  assertEquals(await dataHome(h), `${h}/.keystand`); // moved (compat_test.ts has the details)
   await Deno.writeTextFile(`${h}/.keygal.json`, "{}");
   assertEquals(await projectFile(h), `${h}/.keygal.json`);
   await Deno.writeTextFile(`${h}/.keyrack.json`, "{}");
   assertEquals(await projectFile(h), `${h}/.keyrack.json`);
-  assert(schemaIs("keygal.sites/1", "keyrack.sites/1") && !schemaIs("other.sites/1", "keyrack.sites/1"));
+  await Deno.writeTextFile(`${h}/.keystand.json`, "{}");
+  assertEquals(await projectFile(h), `${h}/.keystand.json`);
+  assert(schemaIs("keygal.sites/1", "keystand.sites/1") && !schemaIs("other.sites/1", "keystand.sites/1"));
 });
 
 Deno.test("config: a missing salt is created and saved 0600 (as Python does); sinks read as stores; both is an error", async () => {

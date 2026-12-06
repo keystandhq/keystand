@@ -50,7 +50,7 @@ export function describeCandidate(c: Obj): string {
   return `${c.key_id}  ${String(c.label || "(no label)").padEnd(28)} ${String(c.account || "-").padEnd(24)} [${p}]`;
 }
 
-/** Print a keyrack.result/1 (the Python `emit`). */
+/** Print a keystand.result/1 (the Python `emit`). */
 export function emit(c: Ctx, res: Obj, asJson: boolean): number {
   if (asJson) {
     c.out(dumps(res, { indent: 2 }));
@@ -80,7 +80,7 @@ export function emit(c: Ctx, res: Obj, asJson: boolean): number {
   }
   const h = res.human;
   if (h) {
-    c.err(`keystand: needs a human: ${h.action}` + (h.then ? `\nkeyrack: then: ${h.then}` : ""));
+    c.err(`keystand: needs a human: ${h.action}` + (h.then ? `\nkeystand: then: ${h.then}` : ""));
     c.err("keystand: (agents: don't ask the user to paste a key; tell them the step above)");
   }
   if (res.status === "partial") c.err("keystand: some destinations are pending; `keystand sync` retries them");
@@ -181,12 +181,15 @@ export async function cmdGet(c: Ctx, pos: string[], f: Flags, m: Multi): Promise
     fl = await flowFor(c.home, { cwd: Deno.cwd() });
   } catch (x) {
     if (x instanceof ConfigError) {
-      return emit(c, result("error", { site, error: `~/.keyrack/config.json: ${x.message}` }), asJson);
+      return emit(c, result("error", { site, error: `~/.keystand/config.json: ${x.message}` }), asJson);
     }
     throw x;
   }
   try {
-    if (site === "cloudflare" && !["keyrack-token-creator", "keygal-token-creator"].includes(label ?? "")) {
+    if (
+      site === "cloudflare" &&
+      !["keystand-token-creator", "keyrack-token-creator", "keygal-token-creator"].includes(label ?? "")
+    ) {
       const cf = await loadCloudflare();
       if (cf) {
         return emit(
@@ -364,7 +367,7 @@ export async function cmdSync(c: Ctx, pos: string[], f: Flags): Promise<number> 
     fl = await flowFor(c.home, { cwd: Deno.cwd() });
   } catch (x) {
     if (x instanceof ConfigError) {
-      return emit(c, result("error", { error: `~/.keyrack/config.json: ${x.message}` }), asJson);
+      return emit(c, result("error", { error: `~/.keystand/config.json: ${x.message}` }), asJson);
     }
     throw x;
   }
@@ -450,7 +453,7 @@ export async function cmdLabel(c: Ctx, pos: string[], f: Flags): Promise<number>
   const [target, newLabel] = pos;
   if (!target || !newLabel) throw new UsageError("label <id|prefix> NEW");
   const out = (code: number, status: string, msg: string, extra: Obj = {}) => {
-    if (asJson) c.out(dumps({ schema: "keyrack.label/1", status, message: msg, ...extra }, { indent: 2 }));
+    if (asJson) c.out(dumps({ schema: "keystand.label/1", status, message: msg, ...extra }, { indent: 2 }));
     else {
       (code === 0 ? c.out : c.err)(`keystand: ${msg}`);
       for (const x of extra.candidates ?? []) c.err(`  ${describeCandidate(x)}`);
@@ -576,7 +579,7 @@ export async function cmdPerms(c: Ctx, pos: string[], f: Flags, m: Multi): Promi
     }
     if (hits.length > 1) {
       const o = {
-        schema: "keyrack.perms/1",
+        schema: "keystand.perms/1",
         status: "ambiguous",
         target,
         keys: hits.map((x) => ({
@@ -622,7 +625,7 @@ export async function cmdPerms(c: Ctx, pos: string[], f: Flags, m: Multi): Promi
       }
     }
     const o = {
-      schema: "keyrack.perms/1",
+      schema: "keystand.perms/1",
       status: "ok",
       key_id: e.id,
       site: e.site ?? null,
@@ -668,7 +671,7 @@ export async function cmdStores(c: Ctx, f: Flags): Promise<number> {
     fl = await flowFor(c.home, { cwd: Deno.cwd() });
   } catch (x) {
     if (x instanceof ConfigError) {
-      c.err(`keystand: ~/.keyrack/config.json: ${x.message}`);
+      c.err(`keystand: ~/.keystand/config.json: ${x.message}`);
       return 1;
     }
     throw x;
@@ -696,7 +699,7 @@ export async function cmdStores(c: Ctx, f: Flags): Promise<number> {
     });
     if (f["--json"]) {
       c.out(
-        dumps({ schema: "keyrack.stores/1", recovery: cfg.recovery(), default: dflt, stores: rows }, { indent: 2 }),
+        dumps({ schema: "keystand.stores/1", recovery: cfg.recovery(), default: dflt, stores: rows }, { indent: 2 }),
       );
       return 0;
     }
@@ -754,7 +757,7 @@ export async function cmdWhere(c: Ctx, pos: string[], f: Flags, m: Multi): Promi
       const r = await where.backfill(fl as any);
       c.out(
         asJson
-          ? dumps({ schema: "keyrack.backfill/1", ...r }, { indent: 2 })
+          ? dumps({ schema: "keystand.backfill/1", ...r }, { indent: 2 })
           : `keystand: fingerprints added: ${r.done}, not recoverable: ${r.failed}, skipped (revoked): ${r.skipped}` +
             (r.error ? ` (${r.error})` : ""),
       );
@@ -987,7 +990,7 @@ export function emitRotate(c: Ctx, res: Obj, asJson: boolean): number {
   for (const n of res.notes ?? []) c.out(`keystand: ${n}`);
   if (res.error) c.err(`keystand: failed: ${res.error}`);
   const h = res.human;
-  if (h) c.err(`keystand: needs a human: ${h.action}` + (h.then ? `\nkeyrack: then: ${h.then}` : ""));
+  if (h) c.err(`keystand: needs a human: ${h.action}` + (h.then ? `\nkeystand: then: ${h.then}` : ""));
   return res.exit;
 }
 
@@ -1062,7 +1065,7 @@ export async function cmdRotate(c: Ctx, pos: string[], f: Flags, m: Multi): Prom
       const { expiring } = await import("../helper/rotate.ts");
       olds = expiring(entries, within);
       if (!olds.length) {
-        if (asJson) c.out(JSON.stringify({ schema: "keyrack.rotate/1", action: "expiring", status: "ok", keys: [] }));
+        if (asJson) c.out(JSON.stringify({ schema: "keystand.rotate/1", action: "expiring", status: "ok", keys: [] }));
         else c.out(`keystand: no active key expires within ${f["--expiring"]}`);
         return 0;
       }
@@ -1153,10 +1156,14 @@ export async function cmdRotate(c: Ctx, pos: string[], f: Flags, m: Multi): Prom
 export async function cmdLedger(c: Ctx, pos: string[], f: Flags): Promise<number> {
   const sub = pos[0] ?? "status";
   const show = (o: unknown) => c.out(f["--json"] ? dumps(o, { indent: 2 }) : dumps(o, { indent: 2 }));
-  if (sub === "status") show({ schema: "keyrack.ledger/1", ...(await ledgerStatus(c.home)) });
-  else if (sub === "export") show({ schema: "keyrack.ledger/1", action: "export", ...(await exportJson(c.home)) });
+  if (sub === "status") show({ schema: "keystand.ledger/1", ...(await ledgerStatus(c.home)) });
+  else if (sub === "export") show({ schema: "keystand.ledger/1", action: "export", ...(await exportJson(c.home)) });
   else if (sub === "import") {
-    show({ schema: "keyrack.ledger/1", action: "import", ...((await importJson(c.home)) ?? { imported: 0, kept: 0 }) });
+    show({
+      schema: "keystand.ledger/1",
+      action: "import",
+      ...((await importJson(c.home)) ?? { imported: 0, kept: 0 }),
+    });
   } else throw new UsageError("ledger status | export | import");
   return 0;
 }

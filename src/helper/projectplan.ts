@@ -1,4 +1,4 @@
-// The `init` / `up` half of kgstores/project.py: start_command, run_command, recipe_vars, build (the keyrack.init/1
+// The `init` / `up` half of kgstores/project.py: start_command, run_command, recipe_vars, build (the keystand.init/1
 // plan), merge_additive, dumps/diff and gitignore_state. The repo reader (scan, markers) is projectscan.ts.
 // Values in .env files are never kept: only names. Nothing here writes; src/cli/init.ts does.
 // deno-lint-ignore-file no-explicit-any
@@ -169,7 +169,7 @@ export function mergedOpt(cfg: Config, m: Obj, name: string, key: string): strin
   return v || cfg.storeOpts(name)[key] || null;
 }
 
-/** The init plan (keyrack.init/1). `status(name, opts)` probes a store; never throws on content. */
+/** The init plan (keystand.init/1). `status(name, opts)` probes a store; never throws on content. */
 export async function build(root: string, sc: ProjectScan, recipes: Obj, cfg: Config, status: Probe): Promise<Obj> {
   const byvar = recipeVars(recipes);
   const allvars: Record<string, string[]> = { ...sc.vars };
@@ -200,8 +200,8 @@ export async function build(root: string, sc: ProjectScan, recipes: Obj, cfg: Co
     if (missing.length) {
       row.state = "not set up";
       row.next = (m.missing_why ? m.missing_why + "; " : "") +
-        `set ${missing.map((o) => `${name}.${o}`).join(", ")} in ~/.keyrack/config.json ` +
-        `(stores.${name}) or .keyrack.json store_options, then rerun keystand init`;
+        `set ${missing.map((o) => `${name}.${o}`).join(", ")} in ~/.keystand/config.json ` +
+        `(stores.${name}) or .keystand.json store_options, then rerun keystand init`;
       detected.push(row);
       continue;
     }
@@ -214,7 +214,7 @@ export async function build(root: string, sc: ProjectScan, recipes: Obj, cfg: Co
     } else if (!cls.experimental && !cls.caps.detect_only && st.ready) {
       row.state = "suggested";
       row.next = `ready, but your global config doesn't enable it: add "${name}" to ` +
-        `"default" (or "stores": {"${name}": {}}) in ~/.keyrack/config.json, then rerun keystand init`;
+        `"default" (or "stores": {"${name}": {}}) in ~/.keystand/config.json, then rerun keystand init`;
     } else {
       row.state = "not set up";
       row.next = st.fix || cls.installHint || st.detail;
@@ -255,7 +255,7 @@ export async function build(root: string, sc: ProjectScan, recipes: Obj, cfg: Co
   };
   for (const d of deploy) notes.push(dn[d]);
   return {
-    schema: "keyrack.init/1",
+    schema: "keystand.init/1",
     root,
     needed,
     unknown,
@@ -307,7 +307,7 @@ export function mergeAdditive(old: Obj, neu: Obj, path = ""): [Obj, [string, any
 export const dumps = (d: unknown): string => pyDumps(d, { indent: 2 }) + "\n";
 
 export const diff = (oldText: string, newText: string): string =>
-  unifiedDiff(oldText, newText, ".keyrack.json (now)", ".keyrack.json (after init)");
+  unifiedDiff(oldText, newText, ".keystand.json (now)", ".keystand.json (after init)");
 
 /** 'ignored' | 'missing' (would append) | 'tracked' | 'no-git'. */
 export async function gitignoreState(root: string, name = ".env"): Promise<string> {

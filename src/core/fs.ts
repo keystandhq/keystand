@@ -1,7 +1,7 @@
 // The only module that touches the file system. Every path is checked against a short list of roots
 // (the Keystand data dir, the current folder, the dev recipe folder, files named on the command line).
-// The compiled binary can't bake "~/.keyrack" as a permission (Deno doesn't expand ~ or $HOME at runtime;
-// docs/keyrack-v2-plan.md §0), so this guard is what keeps reads narrow. tests/deno/fs_guard_test.ts fails if
+// The compiled binary can't bake "~/.keystand" as a permission (Deno doesn't expand ~ or $HOME at runtime;
+// docs/keystand-v2-plan.md §0), so this guard is what keeps reads narrow. tests/deno/fs_guard_test.ts fails if
 // any other module calls Deno's file APIs.
 import { dirname, resolve, within } from "./path.ts";
 
@@ -108,7 +108,7 @@ export async function writeAtomic0600(path: string, text: string): Promise<void>
 }
 
 /** Atomic write with the default mode (tmp file + rename), like Python's `write_text` to a tmp name + os.replace
- * (`keystand init` writing a project's .keyrack.json, which is safe to commit). */
+ * (`keystand init` writing a project's .keystand.json, which is safe to commit). */
 export async function writeAtomic(path: string, text: string): Promise<void> {
   const p = guard(path);
   const tmp = p + ".tmp";
@@ -144,6 +144,31 @@ export async function withLock<T>(lockPath: string, fn: () => Promise<T>): Promi
     return await fn();
   } finally {
     f.close();
+  }
+}
+
+/** Rename a file or folder (both ends guarded): the one-time ~/.keyrack -> ~/.keystand and keyrack.db -> keystand.db moves. */
+export async function rename(from: string, to: string): Promise<void> {
+  const a = guard(from), b = guard(to);
+  await Deno.rename(a, b);
+}
+
+/** A symlink at `path` pointing to `target` (relative to the link's folder, e.g. ".keystand"); the link path is
+ * guarded and the target must resolve inside an allowed root too. Deno needs full read and write permission. */
+export async function symlink(target: string, path: string): Promise<void> {
+  const p = guard(path);
+  guard(target.startsWith("/") ? target : `${dirname(p)}/${target}`);
+  await Deno.symlink(target, p);
+}
+
+/** Whether this process may move a data folder and leave a symlink behind: Deno grants symlinks only with
+ * unscoped read and write (the Phase 4 binaries, deno task, tests); scoped binaries leave old folders alone. */
+export function mayMoveFolders(): boolean {
+  try {
+    return Deno.permissions.querySync({ name: "write" }).state === "granted" &&
+      Deno.permissions.querySync({ name: "read" }).state === "granted";
+  } catch {
+    return false;
   }
 }
 
@@ -260,6 +285,26 @@ export async function dbPath(path: string): Promise<string> {
   const p = guard(path);
   await Deno.mkdir(dirname(p), { recursive: true, mode: 0o700 });
   return p;
+}
+
+/** The path to hand SQLite for a database at `path` (already checked by dbPath): its folder by real path,
+ * because SQLite won't open a database through a symlinked folder, and ~/.keyrack is a symlink to ~/.keystand
+ * after the rename. The real path must still lie under an allowed root's real path. File operations keep using
+ * `path`. */
+export async function sqlitePath(path: string): Promise<string> {
+  const p = guard(path);
+  const dir = dirname(p);
+  const real = `${await Deno.realPath(dir)}/${p.slice(dir.length + 1)}`;
+  for (const r of roots) { // each root's real path (a symlinked root; /var -> /private/var on macOS)
+    let rr: string;
+    try {
+      rr = await Deno.realPath(r);
+    } catch {
+      continue;
+    }
+    if (within(real, rr)) return real;
+  }
+  throw new FsDenied(`keystand: refusing to touch ${real} (outside Keystand's folders)`);
 }
 
 /** shutil.which / os.access(X_OK) for the store runner: a stat of an absolute path, nothing read. Unguarded on

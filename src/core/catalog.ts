@@ -1,4 +1,4 @@
-// The key pattern catalog (docs/research/key-masks.md §7; docs/keyrack-v2-plan.md §8.2, Phase 4): one file per
+// The key pattern catalog (docs/research/key-masks.md §7; docs/keystand-v2-plan.md §8.2, Phase 4): one file per
 // provider in patterns/<site>.json, compiled into an in-memory prefix index (an Aho-Corasick automaton over every
 // literal prefix) that prefilters, then the full regex confirms. identify() names one value (§7.3); scanText()
 // finds key-shaped substrings of a file's text in one pass for the `where` scanner; lintCatalog() enforces §7.1.

@@ -6,7 +6,7 @@
 // queued args equal the Python ones. Placeholder keys only; nothing talks to a browser, 8798/8799 or ~/.keyrack.
 // deno-lint-ignore-file no-explicit-any
 import { assert, assertEquals } from "./_assert.ts";
-import { allowTestRoots, oracle, ROOT } from "./_helpers.ts";
+import { allowTestRoots, oracle, PY_SCRIPT, ROOT } from "./_helpers.ts";
 import { fakeTest } from "./_fakes.ts";
 import { jobMinEngine, revokeJobArgs, siteRecord } from "../../src/helper/sitekeys.ts";
 import { keyHint } from "../../src/helper/flow.ts";
@@ -91,7 +91,7 @@ function confirmVariants(r: Obj): Obj[] {
 
 Deno.test("engine 7: resolve.ts serves engine-7 recipes (ENGINE 7, as in keyrack and extension/background.js)", async () => {
   assertEquals(ENGINE, 7);
-  const py = await Deno.readTextFile(`${ROOT}/keyrack`);
+  const py = await Deno.readTextFile(PY_SCRIPT);
   const js = await Deno.readTextFile(`${ROOT}/extension/background.js`);
   assert(/^ENGINE = 7\b/m.test(py), "keyrack ENGINE");
   assert(/^const ENGINE = 7\b/m.test(js), "background.js ENGINE");

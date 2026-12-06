@@ -1,10 +1,10 @@
-// keystand's helper (docs/keyrack-v2-plan.md Phase 2): an HTTP server on 127.0.0.1:8798, next to the Python
+// keystand's helper (docs/keystand-v2-plan.md Phase 2): an HTTP server on 127.0.0.1:8798, next to the Python
 // helper on 8799, with the read side of the Python Handler (JobBox, /next /ack /result /health /recipes /profiles,
 // feed pull, recipe resolution, profile routing, check, canary and probe jobs) and the hardened drive surface:
 //
-//   - every extension call (/next /ack /result) carries the pairing token (X-Keyrack-Token) the human confirmed
-//     with `keystand pair <code>`; every CLI call carries the per-install CLI token (~/.keyrack/next/cli.token,
-//     0600). Anything else that reaches 127.0.0.1 gets 401 (403 for web origins, foreign Host, no X-Keyrack).
+//   - every extension call (/next /ack /result) carries the pairing token (X-Keystand-Token) the human confirmed
+//     with `keystand pair <code>`; every CLI call carries the per-install CLI token (~/.keystand/next/cli.token,
+//     0600). Anything else that reaches 127.0.0.1 gets 401 (403 for web origins, foreign Host, no X-Keystand: 1).
 //   - drive commands (open/snapshot/look/click/fill/rows/info) run only inside a session bound to one site's
 //     domains (registry first); open is https-only and never a sensitive or sign-in host; fill values follow the
 //     recipe-lint fill rules; snapshots hide every input value except what Keystand typed from a template in this
@@ -41,6 +41,17 @@ import * as p3 from "./phase3.ts";
 import * as p4 from "./phase4.ts";
 import { manualRoute } from "./manual.ts";
 
+/** Header names, newest first: X-Keystand<suffix>, else the Keyrack-era X-Keyrack<suffix>, else the KeyGal-era
+ * X-KeyGal<suffix> (an extension or CLI from before the rename). The first one present wins. */
+export const HEADER_PREFIXES = ["X-Keystand", "X-Keyrack", "X-KeyGal"] as const;
+export function hdr(req: Request, suffix: string): string | null {
+  for (const p of HEADER_PREFIXES) {
+    const v = req.headers.get(p + suffix);
+    if (v !== null) return v;
+  }
+  return null;
+}
+
 export const ENGINE_NEXT = 6; // the extension engine keystand needs (native v2 replay, refs, pairing)
 export const SESSION_SECONDS = 30 * 60;
 export const PAIR_SECONDS = 10 * 60;
@@ -48,7 +59,7 @@ const MAX_PENDING = 8;
 export const STRIKE_GAP_MS = 10 * 60 * 1000;
 
 export interface HelperOpts {
-  home: string; // ~/.keyrack
+  home: string; // ~/.keystand
   places: Places;
   registry: Registry | null;
   repo: string | null;
@@ -231,7 +242,7 @@ export class Helper {
     await fs.mkdirp(join(this.o.home, "next"), 0o700);
     await fs.writeAtomic0600(
       pairingsPath(this.o.home),
-      JSON.stringify({ schema: "keyrack.pairings/1", paired: this.paired }, null, 2) + "\n",
+      JSON.stringify({ schema: "keystand.pairings/1", paired: this.paired }, null, 2) + "\n",
     );
   }
   private prunePending() {
@@ -245,7 +256,7 @@ export class Helper {
     return [...this.workers].filter(([p, t]) => now - t < 40000 || this.doing.has(p)).map(([p]) => p).sort();
   }
 
-  /** engine_error in the keyrack script: refuse a job the extension that would run it is too old for (null = fine;
+  /** engine_error in keystand-py: refuse a job the extension that would run it is too old for (null = fine;
    * nobody connected yet: the job waits and JobBox filters by engine). */
   engineError(target: string | null, need: number): string | null {
     const who = target ? target : this.connected()[0];
@@ -253,7 +264,7 @@ export class Helper {
     const have = this.engines.get(who) ?? 1;
     if (have < need) {
       return `this recipe needs Keystand engine ${need}, but the extension in ${who} has engine ${have}. ` +
-        "Update the Keystand extension (pull the repo, then `keyrack reload` or reload it in chrome://extensions).";
+        "Update the Keystand extension (pull the repo, then `keystand-py reload` or reload it in chrome://extensions).";
     }
     return null;
   }
@@ -390,7 +401,7 @@ export class Helper {
       site,
       domains,
       loginPatterns: Array.isArray(recipe?.loginPatterns) ? recipe!.loginPatterns : [],
-      label: label ?? `keyrack-${site}-${today}`,
+      label: label ?? `keystand-${site}-${today}`,
       typed: [],
       expires: Date.now() + SESSION_SECONDS * 1000,
     };
@@ -416,13 +427,13 @@ export class Helper {
   private caller(req: Request): "ok" | "forbidden" {
     const host = req.headers.get("Host");
     if (host !== `127.0.0.1:${this.port}` && host !== `localhost:${this.port}`) return "forbidden";
-    if (req.headers.get("X-Keyrack") !== "1") return "forbidden";
+    if (hdr(req, "") !== "1") return "forbidden";
     const origin = req.headers.get("Origin");
     if (origin !== null && !origin.startsWith("chrome-extension://")) return "forbidden";
     return "ok";
   }
   private async isExtension(req: Request): Promise<string | null> {
-    const t = req.headers.get("X-Keyrack-Token") ?? "";
+    const t = hdr(req, "-Token") ?? "";
     if (!/^[0-9a-f]{64}$/.test(t)) return null;
     const h = await sha256(t);
     const p = this.paired.find((x) => x.hash === h);
@@ -430,7 +441,7 @@ export class Helper {
   }
   private async isCli(req: Request): Promise<boolean> {
     if (req.headers.get("Origin")) return false;
-    const t = req.headers.get("X-Keyrack-Token") ?? "";
+    const t = hdr(req, "-Token") ?? "";
     return t.length === 64 && (await sha256(t)) === (await sha256(this.cliToken));
   }
 
@@ -494,11 +505,11 @@ export class Helper {
         return json(401, { error: "not paired: the extension shows a code; run `keystand pair <code>`" });
       }
       if (path === "/next" && req.method === "GET") {
-        const prof = req.headers.get("X-Keyrack-Profile") || "unknown";
-        const eng = Number(req.headers.get("X-Keyrack-Engine") || 1) || 1;
+        const prof = hdr(req, "-Profile") || "unknown";
+        const eng = Number(hdr(req, "-Engine") || 1) || 1;
         this.workers.set(prof, Date.now());
         this.engines.set(prof, eng);
-        this.versions.set(prof, (req.headers.get("X-Keyrack-Version") || "?").slice(0, 32));
+        this.versions.set(prof, (hdr(req, "-Version") || "?").slice(0, 32));
         this.doing.delete(prof);
         // a profile we haven't met is recorded (firstSeen/lastSeen); a known one at most every 5 minutes
         if (!this.touched.has(prof) || Date.now() - this.touched.get(prof)! > 300_000) {
@@ -649,7 +660,7 @@ export class Helper {
           const [e, prob, hits] = labels.resolve(all, b.id);
           if (!e) {
             return json(200, {
-              schema: "keyrack.check/1",
+              schema: "keystand.check/1",
               status: hits.length > 1 ? "needs_human" : "error",
               error: prob,
               checks: [],
@@ -660,7 +671,7 @@ export class Helper {
         }
         this.checkCwd = typeof b.cwd === "string" && b.cwd.startsWith("/") ? b.cwd : null;
         try {
-          return json(200, { schema: "keyrack.check/1", checks: await this.check(only) });
+          return json(200, { schema: "keystand.check/1", checks: await this.check(only) });
         } finally {
           this.checkCwd = null;
         }
@@ -695,7 +706,7 @@ export class Helper {
         if (r.error) return json(r.timeout ? 504 : 502, { error: r.error, kind: r.errorInfo?.kind ?? null });
         const d = r.data ?? {};
         return json(200, {
-          schema: "keyrack.gmail-code/1",
+          schema: "keystand.gmail-code/1",
           found: d.code != null,
           code: d.code ?? null,
           from: d.from ?? null,
@@ -844,7 +855,7 @@ export class Helper {
       if (have < want) {
         return json(409, {
           error: `this recipe needs Keystand engine ${want}, but the extension in ${rt.target} has engine ${have}. ` +
-            "Update the Keystand extension (pull the repo, then `keyrack reload` or reload it in chrome://extensions).",
+            "Update the Keystand extension (pull the repo, then `keystand-py reload` or reload it in chrome://extensions).",
           kind: "engine",
         });
       }
@@ -898,7 +909,7 @@ export class Helper {
 
   // ---------- check ----------
   async check(only: string | null): Promise<Obj[]> {
-    const lg = ledgerFor(this.o.home); // SQLite (keyrack.db), exporting ledger.json for the Python build
+    const lg = ledgerFor(this.o.home); // SQLite (keystand.db), exporting ledger.json for the Python build
     const entries = await lg.load();
     const out: Obj[] = [];
     const verdicts = new Map<string, [Verdict, string | null]>();

@@ -1,4 +1,4 @@
-// Which row on a site's keys page is our key (keyrack: mask_fits, visible_random, site_id, match_rows and the
+// Which row on a site's keys page is our key (keystand-py: mask_fits, visible_random, site_id, match_rows and the
 // "gone" rule of the helper's match). Ported ahead of Phase 4 so the TS side never drifts from the rules the
 // live OpenAI run produced (2026-12-05): UI-state attributes are never a row id, "gone" needs two proofs, and a
 // short mask tail plus our own unique label is strong. Differential test: tests/deno/rows_test.ts. Pure.

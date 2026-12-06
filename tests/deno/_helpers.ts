@@ -2,6 +2,13 @@
 import * as fs from "../../src/core/fs.ts";
 
 export const ROOT = new URL("../..", import.meta.url).pathname.replace(/\/$/, "");
+/** The Python build: ./keystand-py after the Keystand rename, else ./keyrack (a checkout from before it). */
+export const PY_SCRIPT = (() => {
+  try {
+    if (Deno.statSync(`${ROOT}/keystand-py`).isFile) return `${ROOT}/keystand-py`;
+  } catch { /* not renamed yet */ }
+  return `${ROOT}/keyrack`;
+})();
 export const FIX = `${ROOT}/tests/fixtures`;
 
 /** Let src/core/fs.ts touch the repo and the temp folder (tests run with broad Deno permissions). */
@@ -80,9 +87,9 @@ export async function oracle<T = unknown>(cmd: string, input?: unknown, args: st
   return JSON.parse(r.stdout);
 }
 
-/** The Python CLI (./keyrack) with HOME set. */
+/** The Python CLI (PY_SCRIPT) with HOME set. */
 export async function pyCli(args: string[], home: string, cwd = ROOT, o: CliOpts = {}): Promise<Run> {
-  const head = o.pyPort === undefined ? [`${ROOT}/keyrack`] : [`${ROOT}/tests/deno/py_port.py`, String(o.pyPort)];
+  const head = o.pyPort === undefined ? [PY_SCRIPT] : [`${ROOT}/tests/deno/py_port.py`, String(o.pyPort)];
   return await run("python3", [...head, ...args], home, undefined, cwd, o.env);
 }
 

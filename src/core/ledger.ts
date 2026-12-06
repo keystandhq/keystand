@@ -1,4 +1,4 @@
-// ~/.keyrack/ledger.json (kgstores/ledger.py): metadata and pointers only, no secrets, no file paths.
+// ~/.keystand/ledger.json (kgstores/ledger.py): metadata and pointers only, no secrets, no file paths.
 // Same file, same fields, same bytes on save (Python json.dumps(indent=2) + "\n", 0600, atomic, flock on
 // ledger.json.lock), so the Python helper and this build can share it. Old ledgers are read forever
 // (pointer/pending "sink" -> "store"); a v1 ledger is read as it is but not written (the Python build
@@ -67,7 +67,7 @@ export class Ledger {
 
   async save(entries: Entry[]): Promise<void> {
     if (entries.some((e) => e && typeof e === "object" && e.v !== 2)) {
-      throw new LedgerError("this ledger is in the old format; run the Python `keyrack list` once to migrate it");
+      throw new LedgerError("this ledger is in the old format; run the Python `keystand-py list` once to migrate it");
     }
     const text = serialize(entries);
     const dir = this.path.slice(0, this.path.lastIndexOf("/"));
@@ -101,7 +101,7 @@ function parseDate(s: string): Date | null {
   return d;
 }
 
-/** ['EXPIRED' | 'expires in Nd' | '', soon?] for a ledger entry with validUntil (keyrack expiry_note). */
+/** ['EXPIRED' | 'expires in Nd' | '', soon?] for a ledger entry with validUntil (keystand-py expiry_note). */
 export function expiryNote(e: Entry, today: Date = localToday(), soon = 14): [string, boolean] {
   const vu = e.validUntil;
   if (!vu) return ["", false];
@@ -151,10 +151,10 @@ export function filterEntries(entries: Entry[], f: ListFilter): Entry[] {
   return out;
 }
 
-/** The `keystand list --json` document (keyrack.list/1). */
+/** The `keystand list --json` document (keystand.list/1). */
 export function listJson(entries: Entry[], today?: Date): Entry {
   return {
-    schema: "keyrack.list/1",
+    schema: "keystand.list/1",
     keys: entries.map((e) => ({
       ...Object.fromEntries(LIST_FIELDS.map((k) => [k, e[k] ?? null])),
       stores: (e.pointers ?? []).map((p: Entry) => p.store),

@@ -1,8 +1,8 @@
-// The ledger in local SQLite (<home>/keyrack.db, 0600) through Deno's built-in node:sqlite (plan §8.2, Phase 4),
-// next to the JSON ledger the Python `keyrack` keeps reading and writing. Same API as Ledger (src/core/ledger.ts)
+// The ledger in local SQLite (<home>/keystand.db, 0600) through Deno's built-in node:sqlite (plan §8.2, Phase 4),
+// next to the JSON ledger the Python `keystand-py` keeps reading and writing. Same API as Ledger (src/core/ledger.ts)
 // so call sites can swap it in, plus match records, scan history and discover runs.
 //
-// Coexistence with ~/.keyrack/ledger.json (the Python build's file; it must never break):
+// Coexistence with ~/.keystand/ledger.json (the Python build's file; it must never break):
 // - Every load()/edit()/save() takes the SAME flock as Python (ledger.json.lock).
 // - Re-import: under that lock, if the sha256 of ledger.json's bytes differs from meta.json_hash (the hash of the
 //   ledger.json SQLite last imported or exported), ledger.json is imported again. The JSON wins for the entries it
@@ -30,10 +30,12 @@ import { type Entry, Ledger, LedgerError, parse, PATHLIKE, serialize } from "./l
 import { env } from "./compat.ts";
 
 export const SCHEMA_VERSION = 1;
-export const DB_FILE = "keyrack.db";
+export const DB_FILE = "keystand.db";
+/** The database's name before the Keystand rename: renamed to DB_FILE (with its -journal/-wal/-shm) on first open. */
+export const OLD_DB_FILE = "keyrack.db";
 export const JSON_FILE = "ledger.json";
 export const BAK_FILE = "ledger.json.v2.bak";
-const V1_MESSAGE = "this ledger is in the old format; run the Python `keyrack list` once to migrate it";
+const V1_MESSAGE = "this ledger is in the old format; run the Python `keystand-py list` once to migrate it";
 
 /** True when the entry goes to ledger.json (the Python build understands it). False only for rows that exist for
  * discover/where: origin "discovered"/"found" with valueKnown false (a site row or a sighting, no value), or
@@ -242,6 +244,18 @@ const nowIso = () => new Date().toISOString();
 const col = (v: unknown) => (typeof v === "string" ? v : null);
 type Row = Record<string, any>;
 
+/** Only keyrack.db exists: rename it to keystand.db. Companion files go first and the database last, so a crash in
+ * between leaves keyrack.db to be moved next time and never a keystand.db without its journal. Runs under the
+ * ledger lock (every open does). */
+export async function renameOldDb(old: string, now: string): Promise<boolean> {
+  if ((await fs.exists(now)) || !(await fs.exists(old))) return false;
+  for (const sfx of ["-journal", "-wal", "-shm"]) {
+    if ((await fs.exists(old + sfx)) && !(await fs.exists(now + sfx))) await fs.rename(old + sfx, now + sfx);
+  }
+  await fs.rename(old, now);
+  return true;
+}
+
 export class LedgerDb {
   readonly dbFile: string;
   readonly path: string; // ledger.json (the interchange file), as Ledger.path
@@ -256,14 +270,15 @@ export class LedgerDb {
   private async open(): Promise<DatabaseSync> {
     if (this.db) return this.db;
     const p = await fs.dbPath(this.dbFile);
+    await renameOldDb(join(this.home, OLD_DB_FILE), p);
     if (!(await fs.exists(p))) await fs.writeAtomic0600Bytes(p, new Uint8Array()); // 0600 from creation
-    const db = new DatabaseSync(p);
+    const db = new DatabaseSync(await fs.sqlitePath(p));
     try {
       batch(db, "PRAGMA journal_mode = DELETE; PRAGMA busy_timeout = 10000;");
       batch(db, SCHEMA);
       const v = this.metaGet(db, "schema_version");
       if (v === null) this.metaSet(db, "schema_version", String(SCHEMA_VERSION));
-      else if (Number(v) > SCHEMA_VERSION) throw new LedgerError(`keyrack.db is from a newer Keystand (schema ${v})`);
+      else if (Number(v) > SCHEMA_VERSION) throw new LedgerError(`keystand.db is from a newer Keystand (schema ${v})`);
     } catch (e) {
       db.close();
       throw e;
@@ -595,19 +610,19 @@ export class LedgerDb {
 }
 
 // ---------- entry points ----------
-/** The SQLite ledger for a data home (~/.keyrack). Opens lazily; close() when done. */
+/** The SQLite ledger for a data home (~/.keystand). Opens lazily; close() when done. */
 export function openLedger(home: string): LedgerDb {
   return new LedgerDb(home);
 }
 
-/** LedgerDb by default; the plain JSON Ledger when KEYRACK_LEDGER=json (or KEYGAL_LEDGER=json). */
+/** LedgerDb by default; the plain JSON Ledger when KEYSTAND_LEDGER=json (or the old KEYRACK_LEDGER / KEYGAL_LEDGER). */
 export function ledgerFor(home: string): LedgerDb | Ledger {
   return env("LEDGER") === "json" ? new Ledger(join(home, JSON_FILE)) : new SafeLedgerDb(home);
 }
 
 /** The Python build keeps working on any ledger.json it can read; if keystand's stricter import refuses one
  * (path-like text outside pointers, duplicate ids), this process falls back to the JSON file with the Python rules
- * and says so once, instead of failing every command. Nothing is written to keyrack.db until the JSON is clean. */
+ * and says so once, instead of failing every command. Nothing is written to keystand.db until the JSON is clean. */
 export class SafeLedgerDb extends LedgerDb {
   private json: Ledger | null = null;
   private warned = false;
@@ -616,7 +631,7 @@ export class SafeLedgerDb extends LedgerDb {
     if (!this.warned) {
       this.warned = true;
       console.error(
-        `keystand: keyrack.db can't import ledger.json (${(x as Error).message}); using ledger.json directly ` +
+        `keystand: keystand.db can't import ledger.json (${(x as Error).message}); using ledger.json directly ` +
           "for now (keystand ledger status)",
       );
     }
@@ -657,12 +672,12 @@ async function once<T>(home: string, fn: (lg: LedgerDb) => Promise<T>): Promise<
   }
 }
 
-/** keystand ledger import: re-import ledger.json into keyrack.db now (null when there is no ledger.json). */
+/** keystand ledger import: re-import ledger.json into keystand.db now (null when there is no ledger.json). */
 export async function importJson(home: string): Promise<{ imported: number; kept: number } | null> {
   return await once(home, (lg) => lg.importJson());
 }
 
-/** keystand ledger export: write ledger.json from keyrack.db now. */
+/** keystand ledger export: write ledger.json from keystand.db now. */
 export async function exportJson(home: string): Promise<{ exported: number; sqliteOnly: number }> {
   return await once(home, (lg) => lg.exportJson());
 }

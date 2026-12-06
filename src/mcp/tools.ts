@@ -1,4 +1,4 @@
-// keystand's MCP tools (docs/keyrack-v2-plan.md §5). Each tool is a JSON Schema (all additionalProperties:
+// keystand's MCP tools (docs/keystand-v2-plan.md §5). Each tool is a JSON Schema (all additionalProperties:
 // false) plus a handler that talks to the keystand helper on 127.0.0.1:8798 with the CLI token, exactly like
 // the CLI. No tool ever returns a key value: every result passes through noKeys() (key-like strings masked) and
 // page text through the injection seams (src/learn/hooks.ts) in the helper.
@@ -83,7 +83,7 @@ const phase4 = (what: string) =>
     status: "needs_human",
     reason: "phase_4",
     error: `${what} arrives with keystand Phase 4 (stores, discover/link, rotate)`,
-    human: { who: "human", action: `Use the Python build for now (keyrack ${what.split(" ")[0]} …)` },
+    human: { who: "human", action: `Use the Python build for now (keystand-py ${what.split(" ")[0]} …)` },
   }, true);
 
 const prof = (c: ToolCtx, a: Obj) => (a.profile ?? c.profile ?? undefined);
@@ -159,7 +159,7 @@ export const TOOLS: Tool[] = [
     title: "Build, lint and save the learned recipe",
     description:
       "Builds the v2 recipe from the recorded steps (never hand-written), lints it, saves it to your own recipes " +
-      "(~/.keyrack/recipes) and says how to run the live test (create -> check -> revoke).",
+      "(~/.keystand/recipes) and says how to run the live test (create -> check -> revoke).",
     inputSchema: obj({
       envVar: { type: "string", pattern: "^[A-Z][A-Z0-9_]{0,62}_(KEY|TOKEN|SECRET)$" },
       test: { type: "boolean", default: true },
@@ -213,7 +213,7 @@ export const TOOLS: Tool[] = [
         S = perms.parseScope(Object.entries(a.scope ?? {}).map(([k, v]) => `${k}=${v}`));
       } catch (x) {
         return ok({
-          schema: "keyrack.dryrun/1",
+          schema: "keystand.dryrun/1",
           cmd: "get",
           site: a.site,
           status: "error",
@@ -277,7 +277,7 @@ export const TOOLS: Tool[] = [
           }, true);
         }
         return ok({
-          schema: "keyrack.where/1",
+          schema: "keystand.where/1",
           status: "ok",
           key: labels.candidate(e),
           places: (Array.isArray(e.pointers) ? e.pointers : []).map((p: Obj) => ({
@@ -336,7 +336,7 @@ export const TOOLS: Tool[] = [
       if (!b) return ok({ status: "error", error: `no brief for ${a.site}` }, true);
       const v = (f: string) => (b[f] && typeof b[f] === "object" ? b[f].value : undefined);
       return ok({
-        schema: "keyrack.info/1",
+        schema: "keystand.info/1",
         site: a.site,
         name: b.name ?? null,
         keysPage: v("dashboard")?.keysPage ?? null,
@@ -365,7 +365,7 @@ export const TOOLS: Tool[] = [
     run: async (c, a) => {
       if (a.confirm !== `revoke ${a.key}`) {
         return ok({
-          schema: "keyrack.result/1",
+          schema: "keystand.result/1",
           status: "error",
           reason: "needs_confirmation",
           error: `confirm must be exactly "revoke ${a.key}"; nothing was done`,

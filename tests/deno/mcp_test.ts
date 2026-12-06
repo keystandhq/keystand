@@ -1,4 +1,4 @@
-// MCP conformance for `keystand mcp` (spec 2025-11-25, docs/keyrack-v2-plan.md §5): initialize and version
+// MCP conformance for `keystand mcp` (spec 2025-11-25, docs/keystand-v2-plan.md §5): initialize and version
 // negotiation, notifications, ping, tools/list (the plan's tool set and input schemas), tools/call (results,
 // schema errors as tool errors), JSON-RPC errors (-32700, -32600, -32601, -32602), the stdio framing (stdout only
 // protocol), and the rule that no tool result carries a key value. The helper is faked (no 8798, no network).
