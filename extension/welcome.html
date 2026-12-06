@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keystand — connect</title>
+<link rel="stylesheet" href="welcome.css">
+</head>
+<body>
+<main class="wrap">
+  <header class="head">
+    <svg class="mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="2" width="36" height="36" rx="10" fill="#2f5bea"/><circle cx="12" cy="20" r="5.6" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.4" stroke="#ffffff"/><path d="M21 14.5 26.5 20 21 25.5M28 14.5 33.5 20 28 25.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.4" stroke="#ffffff"/></svg>
+    <span class="wordmark">keystand</span>
+  </header>
+
+  <h1>API keys give your agents superpowers. Getting them is the bottleneck.</h1>
+  <p class="sub">Keystand gets them for you.</p>
+
+  <div class="boxes">
+    <section class="box">
+      <h2>What it does</h2>
+      <ul class="list">
+        <li><span class="m ok" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M2 6.5l3 3L10.5 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>Works in your own Chrome, where you're already signed in</li>
+        <li><span class="m ok" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M2 6.5l3 3L10.5 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>Opens the site, creates the key and saves it where your project expects it</li>
+        <li><span class="m ok" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M2 6.5l3 3L10.5 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>Remembers each key, so it can rotate or revoke it when you ask</li>
+      </ul>
+    </section>
+
+    <section class="box">
+      <h2>What it doesn't do</h2>
+      <ul class="list">
+        <li><span class="m no" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>Send your keys anywhere except where you store them</li>
+        <li><span class="m no" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>Keep your keys. It keeps only notes for rotating them</li>
+        <li><span class="m no" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>Track you</li>
+        <li><span class="m no" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>Show keys to your agent</li>
+      </ul>
+    </section>
+
+    <section class="box">
+      <h2>What it needs</h2>
+      <ol class="needs">
+        <li>
+          <span class="n" aria-hidden="true">1</span>
+          <div><b>Browser automation</b><small>On your API key pages, only while you've asked for a key</small></div>
+        </li>
+        <li>
+          <span class="n" aria-hidden="true">2</span>
+          <div><b>Creating, rotating and revoking keys</b><small>Only when you ask</small></div>
+        </li>
+      </ol>
+    </section>
+  </div>
+
+  <p class="reassure">Signing in and two-factor codes stay with you. Keystand waits.</p>
+
+  <footer class="foot">
+    <div id="ask">
+      <div class="pairrow">
+        <span class="code" id="code" aria-label="Pairing code placeholder"><i>·</i><i>·</i><i>·</i><i>·</i><i>·</i><i>·</i></span>
+        <span class="btns">
+          <button id="connect" class="primary" type="button">Connect</button>
+          <button id="later" class="secondary" type="button">Not now</button>
+        </span>
+      </div>
+      <p class="small">Check the code matches your terminal. Using several Chrome profiles? Connect each one.</p>
+    </div>
+    <div id="done" hidden>
+      <p class="connected"><span class="m ok" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M2 6.5l3 3L10.5 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>You're connected</p>
+    </div>
+  </footer>
+</main>
+<script src="welcome.js"></script>
+</body>
+</html>

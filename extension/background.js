@@ -1826,6 +1826,9 @@ chrome.alarms.onAlarm.addListener((a) => a.name === "poll" && pollNextLoop());
 chrome.alarms.onAlarm.addListener((a) => a.name === "feed" && refreshFeedNow());
 chrome.runtime.onStartup.addListener(pollLoop);
 chrome.runtime.onInstalled.addListener(pollLoop);
+chrome.runtime.onInstalled.addListener((details) => {
+  if (details.reason === "install") chrome.tabs.create({ url: "welcome.html" });
+});
 chrome.runtime.onStartup.addListener(pollNextLoop);
 chrome.runtime.onInstalled.addListener(pollNextLoop);
 chrome.runtime.onStartup.addListener(refreshFeedNow);
