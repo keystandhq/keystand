@@ -468,10 +468,33 @@ Built 2026-12-05 from `docs/stores-plan.md`. Recipes say where a key comes **fro
 - Commit with descriptive messages and push to `origin` (private: github.com/indraneelk/keyrack).
 - Paths are relative to the script (`Path(__file__).resolve().parent`), never a hardcoded checkout folder, so the repo can live anywhere.
 
-## Keyrack v2: the Deno/TypeScript build (keyrack-next)
+## Keystand (the Deno build, was keyrack-next)
 
 Plan: `docs/keyrack-v2-plan.md` (phases, permissions, recipe v2, MCP, trust pipeline, distribution). The Python
 `keyrack` stays the product until the Deno build reaches parity (Phase 4); never change its behaviour for the port.
+
+**Renamed 2026-12-06: keyrack-next -> Keystand (command `keystand`).** The Python build stays `keyrack` and the two
+run side by side for a week sharing data, so only the product name changed in the Deno build; every shared
+interface kept its `keyrack` spelling. Older text below that says `keyrack-next` means `keystand`.
+- **Renamed:** binaries `dist/keystand` and `dist/keystand-helper` (`tools/compile.ts`), CLI program name, usage/help
+  and user-facing messages/hints, `claude mcp add keystand -- keystand mcp`, MCP server name `keystand` and tools
+  `keystand_*` (was `keyrack_*`), `/health` `helper: "keystand"`, extension user-visible name (manifest, popup title)
+  and the popup's pairing hint (`keystand pair <code>`), `skills/keystand/SKILL.md` (for this CLI; `keystand skill-md`
+  prints it, embedded as `src/generated/skill.ts` by `tools/compile.ts`; `skills/keyrack/` stays for Python).
+- **Env vars:** `compat.env()` (`src/core/compat.ts`, the only reader) takes `KEYSTAND_<NAME>`, then `KEYRACK_<NAME>`,
+  then `KEYGAL_<NAME>` (test: `tests/deno/core_test.ts`). `KEYSTAND_*` is also in the baked `--allow-env` and in the
+  env deny prefixes. Python reads only `KEYRACK_*`/`KEYGAL_*`.
+- **Hints that stay `keyrack`:** anything that tells the user to run a Python-only command (`keyrack cloudflare
+  setup`, `keyrack reload`, `keyrack recipe rm|submit`, `keyrack list --check`, `keyrack gmail`, the Python `keyrack
+  list` ledger migration, `keyrack get` fallbacks for MCP tools not ported).
+- **Kept as `keyrack` until Python retires, then renamed (each one is shared with the Python build or the
+  extension):** data dir `~/.keyrack` and `~/.keyrack/next/`, `keyrack.db`, `ledger.json`, `config.json`, project
+  file `.keyrack.json`; port 8798, `X-Keyrack*` headers, pairing tokens; the feed URL, the `keyrack-recipes` repo,
+  `TRUSTED_KEYS`; the JSON schema names (`keyrack.result/1`, `keyrack.list/1`, `keyrack.dryrun/1`, ... Python and
+  agents parse them; Keystand keeps emitting them); v2 recipe step names `keyrack.mint|fill|select|readKey|gmailCode`
+  and the `keyrack` extras field; Keychain service names, store markers and item names (KeyGal spelling, see "Renamed
+  from KeyGal"); the extension's internal identifiers (`data-keyrack-*`, `__keyrackSnap`, message names); the
+  `tools/canary.sh` launchd label. Listed as intentional difference D29 in `tests/deno/DIFFERENCES.md`.
 
 - Phase 1 (done 2026-12-05): `deno.json` (no imports, `lock: false`, **zero dependencies**, not even `@std`),
   `src/core/` (patterns, Python-exact JSON/repr/urlsplit, fs guard, compat, perms, labels, ledger, config +

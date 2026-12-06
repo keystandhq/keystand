@@ -6,6 +6,8 @@
 > Formerly "Keysmith" (renamed 2026-12-03: name taken on npm/PyPI), then "KeyGal" (renamed 2026-12-05, see below). Moved out of `personal/solo-ideas/five-k/agent-keychain`.
 Started 2026-12-03.
 
+> **Keystand (2026-12-06):** the Deno/TypeScript build (formerly `keyrack-next`) is now called **Keystand**, command `keystand`. It runs next to this Python `keyrack` and shares its data (`~/.keyrack`, `.keyrack.json`, the ledger and the `keyrack.*` JSON schemas), so you can use either for a week. Env vars: `KEYSTAND_*` are read first, then `KEYRACK_*`. Agent skill: `skills/keystand/SKILL.md` (`keystand skill-md`); MCP: `claude mcp add keystand -- keystand mcp`.
+
 ### Renamed from KeyGal (2026-12-05)
 
 Keyrack was called KeyGal, and "stores" were called "sinks". An existing install keeps working:

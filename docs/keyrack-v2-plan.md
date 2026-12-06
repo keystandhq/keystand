@@ -8,7 +8,7 @@ the code and CLAUDE.md win and this file gets a dated note.
 
 - The Python `keyrack` (+ `kgstores/`) stays the working product until the Deno build reaches parity
   (Phase 4 exit). No phase changes its behaviour. Its test suites run unchanged in every phase.
-- The Deno build ships as `keyrack-next` until the switch, so both can be installed side by side.
+- The Deno build ships as `keystand` until the switch, so both can be installed side by side.
 - Zero third-party dependencies: no npm, no jsr (not even `@std`; we write the ~200 lines we'd use).
   `deno.json` has no `imports`; `deno.lock` stays empty; CI fails if either changes (Phase 1 adds the check).
 - Tests never touch `~/.keyrack` (temp `HOME`), never mint/revoke real keys, never sign in anywhere.
@@ -44,7 +44,7 @@ on one machine therefore cannot name "the user's `~/.keyrack`". The design uses 
   fixed places, and the doc says so. Custom Vault/OpenBao/Infisical/Render hosts (user config) are the
   other unbakeable thing: see `--allow-net` below.
 
-**Phase 1 exception, documented:** `keyrack-next` in Phase 1 is a single CLI with no helper, so it needs
+**Phase 1 exception, documented:** `keystand` in Phase 1 is a single CLI with no helper, so it needs
 unscoped `--allow-read` to read `~/.keyrack` (ledger, user recipes). Every file read goes through
 `src/core/fs.ts`, which refuses paths outside `~/.keyrack`, `~/.keygal`, the cwd, the dev recipe folder and
 files named on the command line; a test fails if any other module calls `Deno.read*`/`Deno.open*`/`Deno.write*`.
@@ -475,21 +475,21 @@ Two kinds of data, stored differently:
   transition the TS build also writes `ledger.json` after every change, so the **Python `keyrack` keeps reading
   the JSON** until it is retired (Phase 4 exit). One writer: the helper.
 - **As built (Phase 4, 2026-12-05): the coexistence rules, exactly** (`src/core/db.ts`):
-  1. `keyrack-next` keeps the ledger in `~/.keyrack/keyrack.db` (node:sqlite, 0600, journal mode DELETE: no -wal/-shm
+  1. `keystand` keeps the ledger in `~/.keyrack/keyrack.db` (node:sqlite, 0600, journal mode DELETE: no -wal/-shm
      files) and **mirrors it to `~/.keyrack/ledger.json` after every write**, byte-identical to what the Python
      `Ledger.save` writes for that list. Every load and edit takes the same `ledger.json.lock` flock the Python build
      takes, so the two never write at once.
-  2. Before every load/edit, if `ledger.json`'s sha256 differs from the last one keyrack-next imported or exported
+  2. Before every load/edit, if `ledger.json`'s sha256 differs from the last one keystand imported or exported
      (i.e. the Python build wrote it), the JSON is imported again: **the JSON wins** for every entry it holds.
   3. Entries the Python build doesn't need (discovered rows Keyrack never held a value for: `origin`
      `discovered`/`found` with `valueKnown: false`, and tracked entries with no pointers) live only in SQLite and
      survive a re-import; everything else is exported. Match records, scan history and discover runs are SQLite-only.
   4. First use: `ledger.json` is imported, kept in place, and copied once to `ledger.json.v2.bak` (0600).
-  5. Entries keyrack-next creates carry extra fields (`origin`, `owner`, `ownerEvidence`, `management`, `valueKnown`,
+  5. Entries keystand creates carry extra fields (`origin`, `owner`, `ownerEvidence`, `management`, `valueKnown`,
      `row`); the Python build ignores unknown fields and keeps them through its own edits (it edits dicts in place).
   6. No secrets and no paths: every entry is validated as `serialize()` does (path check over the whole entry, perms)
-     and the table has CHECK constraints mirroring `PATHLIKE`. `KEYRACK_LEDGER=json` makes keyrack-next use the JSON
-     file only (no database). `keyrack-next ledger status|export|import` shows and forces the sync.
+     and the table has CHECK constraints mirroring `PATHLIKE`. `KEYRACK_LEDGER=json` makes keystand use the JSON
+     file only (no database). `keystand ledger status|export|import` shows and forces the sync.
   7. Retiring the Python build (switch-over): stop running `keyrack`; keep the mirror for one release, then drop
      step 1's JSON write (`ledgerFor()` is the only switch).
 - **The only server-side database is the reports Worker's D1** (§8.1 item 5): anonymous success reports, no IP,
@@ -503,14 +503,14 @@ Two kinds of data, stored differently:
 Deliver: `deno.json` + tasks (`test`, `build`, `compile`, `lint`, `fmt`, `check`), the `src/` layout; shared core
 (types, v1→v2 converter + all 21 converted into `recipes/v2/` with round-trip, lint v1 (exact port) + v2 (new
 rules), scrubber, Ed25519 feed verify with RFC 8032 vectors, ledger read/write, config with old-name compat,
-profile routing); `sites/registry.json`; the extension `snapshot` job (bundled from TS); `keyrack-next` binary
+profile routing); `sites/registry.json`; the extension `snapshot` job (bundled from TS); `keystand` binary
 with `recipe lint|convert|show|list`, `list`, `licenses`, `permissions`, `--version`; differential tests.
 **Exit:** `deno task test` green; Python suite (649) and node suite unchanged and green; `./keyrack recipe lint`
-21/21; `keyrack-next recipe lint` 21/21 on v1 and v2; PII check clean; lint and `list --json` match Python on
+21/21; `keystand recipe lint` 21/21 on v1 and v2; PII check clean; lint and `list --json` match Python on
 fixtures (documented exceptions only); no deps (`deno.json` has no imports, no lockfile entries).
 
 ### Phase 2: helper parity (read side) and replay of v2
-TS helper (`keyrack-next serve` on a **different port**, 8798, so it can run next to the Python one): JobBox,
+TS helper (`keystand serve` on a **different port**, 8798, so it can run next to the Python one): JobBox,
 `/next /ack /result /health /recipes`, feed pull + anti-rollback, recipe resolution, profile routing,
 `get --dry-run`, `look`/`snapshot`/`click`/`fill` by ref, `check` (helper + extension `check` job).
 Extension ENGINE 6: replays v2 steps natively (selector alternatives in order; aria via computed role/name
@@ -553,15 +553,15 @@ masks and refuses after mint; `fill` with an email/URL/key-like value is refused
 `info` has no tab list; drive calls without the token get 401; snapshot hides values other than `showValues`.
 
 **Status (2026-12-05): done.** What shipped and where it differs from the text above:
-- `keyrack-next serve` (from source: `deno task serve`; compiled: `dist/keyrack-next-helper`, which only starts in
-  `$HOME`) on 127.0.0.1:8798, `src/helper/server.ts`. The CLI is a separate binary (`dist/keyrack-next`, net only
+- `keystand serve` (from source: `deno task serve`; compiled: `dist/keystand-helper`, which only starts in
+  `$HOME`) on 127.0.0.1:8798, `src/helper/server.ts`. The CLI is a separate binary (`dist/keystand`, net only
   to 8798), as §0 splits them. Phase 2 has **no `get` job**: the TS helper resolves and dry-runs, it never mints.
 - Pairing (built here rather than in Phase 6, because hardening 5 needs it): the extension makes a 6-digit code
   and a random token, registers both (`POST /pair/request`; the helper stores only the token's sha256 in
-  `~/.keyrack/next/pairings.json`), shows the code (badge PAIR, popup); `keyrack-next pair <code>` confirms. The
+  `~/.keyrack/next/pairings.json`), shows the code (badge PAIR, popup); `keystand pair <code>` confirms. The
   CLI authenticates with `~/.keyrack/next/cli.token` (0600, made by the helper). Everything but `/health` and
   `/pair/request` needs one of the two tokens (401); pending pair requests are capped at 8, 10 minutes each.
-- Drive sessions: `keyrack-next session start <site>` (domains from the registry, else the recipe, else the
+- Drive sessions: `keystand session start <site>` (domains from the registry, else the recipe, else the
   brief; `{label}` fixed per session; 30-minute idle expiry) is a helper-side session the CLI token owns; the
   "short-lived session token" of item 5 is this session id (the CLI doesn't hold a second token).
 - ENGINE 6 (`extension/replay.js`, built from `src/extension/replay.ts`): a v2 targeting step is located in the
@@ -588,7 +588,7 @@ end to end by a scripted "agent" over MCP produces a recipe that lints and repla
 a selector change; MCP conformance tests (initialize, list, call, errors) pass.
 
 **Status (2026-12-05): done.** What shipped and where it differs from the text above:
-- `keyrack-next learn start <site> [--start-url U]` / `learn mint <ref> [--prefix P]` / `learn finish [--env-var V]` /
+- `keystand learn start <site> [--start-url U]` / `learn mint <ref> [--prefix P]` / `learn finish [--env-var V]` /
   `learn test <site> [--done]` / `learn undo|show` (`src/learn/learn.ts` pure, `src/helper/phase3.ts` routes). A
   learning session is a drive session with a recorder: every successful `open`/`click`/`fill` (by a ref from the
   session's LAST snapshot) becomes one v2 step with that element's selectors as the snapshot computed them (aria
@@ -597,24 +597,24 @@ a selector change; MCP conformance tests (initialize, list, call, errors) pass.
   the priors (keys page opened at start, key prefix for `readKey`, check endpoint, env var). `finish` builds the
   recipe (the agent never writes it), lints v2 with the registry, saves it to `~/.keyrack/recipes/<site>.json` (user
   tier; tool output names it `~/.keyrack/…`, never an absolute path) and reports the live test as the next step.
-- **The mint key and the live test.** keyrack-next has no stores until Phase 4, so `learn mint` (popup approval
+- **The mint key and the live test.** keystand has no stores until Phase 4, so `learn mint` (popup approval
   first) keeps the new key **in the extension's memory only** (30 minutes, never stored, never sent to a helper; the
   agent gets `keyFound`, length, masked new rows). `learn test <site>` = replay to the mint (located, not clicked) +
   check the held key against the recipe's check endpoint (in the extension) + revoke: the human deletes the row
-  (`--done` drops the held key); keyrack-next can't revoke on a site until Phase 4.
-- Heal: `keyrack-next heal <site> [--scope k=v]` (MCP `keyrack_heal {site}`) replays up to the mint with `heal: true`;
+  (`--done` drops the held key); keystand can't revoke on a site until Phase 4.
+- Heal: `keystand heal <site> [--scope k=v]` (MCP `keyrack_heal {site}`) replays up to the mint with `heal: true`;
   the extension's `canaryV2` stops BEFORE a step whose alternatives all fail (only steps up to and including the mint:
   `KR6.healable`; nothing after a mint ever heals, so nothing is clicked twice) and returns `{status: "heal", step,
   action, mint, snapshot}`; the helper answers the agent with the failed selectors, the masked snapshot text and the
   refs' role+name. `heal apply <ref>` (MCP `keyrack_heal {site, ref}` or `keyrack_click {ref, heal: true}`) writes the
   user's copy only (new alternatives first, old kept, `learnedBy: agent`, `verified.level: canary`), after lint;
   dev/feed recipes are never modified (the user copy shadows them; `keyrack recipe rm` goes back).
-- `keyrack-next mcp` (`src/mcp/`): hand-written stdio JSON-RPC, spec 2025-11-25 (also answers 2025-06-18,
+- `keystand mcp` (`src/mcp/`): hand-written stdio JSON-RPC, spec 2025-11-25 (also answers 2025-06-18,
   2025-03-26, 2024-11-05). Tools: `keyrack_snapshot, _click, _fill, _learn_start, _learn_mint, _learn_finish, _heal,
   _get, _where, _list, _check, _info, _revoke, _link, _rotate`. Schema errors are tool errors (`isError`), unknown
   tools `-32602`. Every result goes through `noKeys` (key-like strings masked). `keyrack_get` is **always a dry run**
   (the TS helper can't mint until Phase 4); `keyrack_where` reads ledger pointers only; `keyrack_link`/`_rotate`
-  answer `phase_4`. Add it to Claude Code: `claude mcp add keyrack -- keyrack-next mcp` (from source:
+  answer `phase_4`. Add it to Claude Code: `claude mcp add keyrack -- keystand mcp` (from source:
   `claude mcp add keyrack -- deno run -A <repo>/src/cli/main.ts mcp`).
 - Popup approvals (lifecycle decision 2): the helper parks an `approve` job; the extension shows an Approve/Deny card
   in the popup (badge `OK?`), only a click there answers (`approval-answer` from a tab or another extension is
@@ -710,7 +710,7 @@ behaviour is unchanged):**
 5. Discovered keys whose value Keyrack never held: revoke only by a human, pinned by the site's own id, unused 30+
    days.
 6. **Two strikes**: a key is `invalid` only after two clear "unauthorised" answers at least 10 minutes apart; the
-   first is "check failed, will retry". (Built into `keyrack-next check` in Phase 2: `checkFailedAt` on the entry.)
+   first is "check failed, will retry". (Built into `keystand check` in Phase 2: `checkFailedAt` on the entry.)
 7. **Backup copy: none by default**; Keyrack reads from where the key already lives; the user's primary vault is
    the backup when there is one; the Keychain only as a last resort, when a key would otherwise live only in
    write-only stores, and Keyrack says so. `link` follows this rule.
@@ -724,10 +724,9 @@ to `~/.keyrack/keyrack.db` in this phase, with the JSON migration.
 **Exit:** all ported tests green; the ledger lives in SQLite (JSON migrated, Python still reads the JSON); differential suite green for every JSON command; discover/link tested
 against recorded keys pages (minidom) and the fake Cloudflare API: re-discover marks gone rows, link refuses
 ambiguous and zero matches, no value appears in any output or in the ledger; the user runs
-`keyrack-next` for a week with the Python helper as fallback; then `keyrack` is renamed (Python kept as
-`keyrack-py` for one release).
+`keystand` for a week with the Python helper as fallback; then the shared `keyrack` names (data dir, schemas, headers, feed) are renamed and Python retires.
 
-**Status (2026-12-05): built; the week of side-by-side use and the rename are what's left.** What shipped:
+**Status (2026-12-06): built and renamed to Keystand (command `keystand`, was keystand-next; see CLAUDE.md "Keystand" for what kept the `keyrack` spelling until Python retires). The week of side-by-side use is what's left.** What shipped:
 - Stores: every `kgstores` adapter in `src/helper/stores/*.ts` (runner: argv only, env from scratch, stdin or a 0600
   temp file under `~/.keyrack/run` for secrets, timeouts kill, output redacted; registry checked against
   `src/core/stores_table.json`). Flow (`src/helper/flow.ts`): reuse -> find in read stores (adopt) -> mint through the
@@ -767,7 +766,7 @@ ambiguous and zero matches, no value appears in any output or in the ledger; the
   (`keyrack.profiles/1`, `keyrack.profiles.scan/1`; `src/cli/profiles.ts`): same JSON, texts and exit codes as Python
   (differential `tests/deno/profiles_test.ts`); doctor checks the 8798 helper, the connected extensions' engine and
   pairing, config, the recovery store and stores, the ledger, and mentions the Python helper (8799) only when it answers.
-  keyrack-next's helper now learns `sites.json` like Python's (a poll, a probe, a canary, a mint, a revoke);
+  keystand's helper now learns `sites.json` like Python's (a poll, a probe, a canary, a mint, a revoke);
   `profiles.json` is written only by `profiles set|unset` (D14 and D26 in `tests/deno/DIFFERENCES.md`).
 - Not done: `health` as its own command (`track` covers the findings; `docs/key-lifecycle-ux.md` §5.3 is a screen
   sketch whose findings need public-repo detection, rotation holds and per-site discover summaries that aren't built,
@@ -789,7 +788,7 @@ ambiguous and zero matches, no value appears in any output or in the ledger; the
   same guarded fs access, and moving it now would pass every minted key through the CLI process for no gain and
   would break finish-by-hand (the helper delivers on `/manual` with no CLI running). Revisit with the split.
 
-- Engine 7 parity (2026-12-06): keyrack-next serves engine-7 recipes (`ENGINE = 7` in `src/core/resolve.ts`) and its
+- Engine 7 parity (2026-12-06): keystand serves engine-7 recipes (`ENGINE = 7` in `src/core/resolve.ts`) and its
   8798 jobs carry exactly the Python helper's payloads (`tests/deno/engine7_jobs_test.ts`, differential): revoke jobs
   fill `revoke.confirmType` (`{label}`/`{siteLabel}`/a word -> `confirmValue`; the template stays in the helper) and
   carry `name`, `expectDisplay`, `expectRowText` for the engine's pre-click checks; structural or shared row ids are
