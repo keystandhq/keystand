@@ -142,6 +142,19 @@ function facts(p: Page) {
 /** "a Groq" / "an OpenAI". */
 const an = (name: string) => `${/^[AEIOU]/i.test(name) ? "an" : "a"} ${name}`;
 
+/** "LLM inference" -> "llm-inference". */
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
+/** Category label -> the pages in it, biggest first. Shared by the directory, the crumbs and the category pages. */
+function byCategory(pages: Page[]): [string, Page[]][] {
+  const byCat = new Map<string, Page[]>();
+  for (const p of pages) {
+    const c = CATEGORIES[p.data.category] ?? p.data.category;
+    byCat.set(c, [...(byCat.get(c) ?? []), p]);
+  }
+  return [...byCat].sort((a, b) => b[1].length - a[1].length);
+}
+
 const yesNo = (x: boolean | null | undefined, yes: string, no: string) =>
   x === true ? yes : x === false ? no : "Not stated";
 
@@ -224,6 +237,7 @@ function renderPage(p: Page, all: Page[]): string {
   const b = p.brief ?? {};
   const url = `${SITE_URL}/keys/${p.site}/`;
   const cat = CATEGORIES[d.category] ?? d.category;
+  const catHasPage = all.filter((x) => (CATEGORIES[x.data.category] ?? x.data.category) === cat).length >= 2;
   const curated = (d.related ?? []).map((s: string) => all.find((x) => x.site === s)).filter(Boolean) as Page[];
   // One-way links miss half the graph: a page that lists us belongs in our Related even if we do not list it.
   const back = all
@@ -281,7 +295,8 @@ function renderPage(p: Page, all: Page[]): string {
       itemListElement: [
         { "@type": "ListItem", position: 1, name: BRAND, item: `${SITE_URL}/` },
         { "@type": "ListItem", position: 2, name: "API keys", item: `${SITE_URL}/keys/` },
-        { "@type": "ListItem", position: 3, name: p.name, item: url },
+        { "@type": "ListItem", position: 3, name: cat, ...(catHasPage ? { item: `${SITE_URL}/keys/category/${slug(cat)}/` } : {}) },
+        { "@type": "ListItem", position: 4, name: p.name, item: url },
       ],
     },
   ];
@@ -496,9 +511,9 @@ function renderPage(p: Page, all: Page[]): string {
 
   const body = `
 <div class="wrap">
-  <nav class="crumbs" aria-label="Breadcrumb"><a href="/keys/">API keys</a><span>/</span>${esc(cat)}<span>/</span>${
-    esc(p.name)
-  }</nav>
+  <nav class="crumbs" aria-label="Breadcrumb"><a href="/keys/">API keys</a><span>/</span>${
+    catHasPage ? `<a href="/keys/category/${slug(cat)}/">${esc(cat)}</a>` : esc(cat)
+  }<span>/</span>${esc(p.name)}</nav>
   <header class="page-head">
     <h1>How to get ${esc(an(p.name))} API key</h1>
     <p class="lede">${lede(p)}</p>
@@ -541,6 +556,44 @@ function siteCard(p: Page): string {
     f.level ? `<span class="pill pill-ok">Verified</span>` : ""
   }</span>
   </a></li>`;
+}
+
+// ---------- the category hub page ----------
+
+/** A category earns a hub page once it has at least two sites; the numbers below are computed from the data. */
+function renderCat(cat: string, members: Page[], cats: [string, Page[]][]): string {
+  const url = `${SITE_URL}/keys/category/${slug(cat)}/`;
+  const freeN = members.filter((p) => facts(p).pricing.freeTier === true).length;
+  const names = members.slice(0, 2).map((p) => p.name).join(", ");
+  const rest = members.length - 2;
+  const title = `${cat} API keys: ${rest > 0 ? `${names} and ${rest} more` : names} · ${BRAND}`;
+  const desc = `How to get an API key for each of the ${members.length} ${cat} sites we have checked; ${
+    freeN
+  } have a free tier. Every page: the keys page, env var, key format, testing, revoking.`;
+  const others = cats.filter(([c]) => c !== cat).map(([c]) => `<a href="/keys/category/${slug(c)}/">${esc(c)}</a>`);
+  const ld = [
+    {
+      "@context": "https://schema.org",
+      "@type": "BreadcrumbList",
+      itemListElement: [
+        { "@type": "ListItem", position: 1, name: BRAND, item: `${SITE_URL}/` },
+        { "@type": "ListItem", position: 2, name: "API keys", item: `${SITE_URL}/keys/` },
+        { "@type": "ListItem", position: 3, name: cat, item: url },
+      ],
+    },
+  ];
+  const body = `<div class="wrap">
+  <nav class="crumbs" aria-label="Breadcrumb"><a href="/keys/">API keys</a><span>/</span>${esc(cat)}</nav>
+  <header class="page-head">
+    <h1>${esc(cat)} API keys</h1>
+    <p class="lede">${freeN} of the ${members.length} sites below ${
+    freeN === 1 ? "has" : "have"
+  } a free tier. Each page says where the key lives, which env var it goes in, what the key looks like, and how to test and revoke it.</p>
+  </header>
+  <ul class="grid">${members.map((p) => siteCard(p)).join("")}</ul>
+  <p class="cat-others">Other categories: ${others.join(" · ")} · <a href="/keys/">every site</a></p>
+</div>`;
+  return layout({ title, desc, url, body, ld });
 }
 
 // ---------- markdown twin ----------
@@ -669,13 +722,7 @@ ${
 // ---------- home and directory ----------
 
 function directory(pages: Page[], heading: string): string {
-  const byCat = new Map<string, Page[]>();
-  for (const p of pages) {
-    const c = CATEGORIES[p.data.category] ?? p.data.category;
-    byCat.set(c, [...(byCat.get(c) ?? []), p]);
-  }
-  const cats = [...byCat].sort((a, b) => b[1].length - a[1].length);
-  const slug = (c: string) => c.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  const cats = byCategory(pages);
   return `<section class="dir wrap" id="sites">
   <div class="dir-head"><h2>${
     esc(heading)
@@ -686,7 +733,9 @@ function directory(pages: Page[], heading: string): string {
   }</nav>
     <div>${
     cats.map(([c, ps]) =>
-      `<h3 class="dir-cat" id="${slug(c)}">${esc(c)}</h3><ul class="grid">${ps.map((p) => siteCard(p)).join("")}</ul>`
+      `<h3 class="dir-cat" id="${slug(c)}">${
+        ps.length >= 2 ? `<a href="/keys/category/${slug(c)}/">${esc(c)}</a>` : esc(c)
+      }</h3><ul class="grid">${ps.map((p) => siteCard(p)).join("")}</ul>`
     ).join("")
   }</div>
   </div>
@@ -1097,6 +1146,11 @@ td code{white-space:nowrap}
 .dir-cats a:hover{background:var(--surface);color:var(--text)}
 .dir-cats span{color:var(--faint);font-size:.8rem}
 .dir-cat{margin:28px 0 12px;font-size:.95rem;color:var(--muted);font-weight:500;scroll-margin-top:80px}
+.dir-cat a{color:inherit;text-decoration:none}
+.dir-cat a:hover{text-decoration:underline}
+.cat-others{color:var(--muted);font-size:.9rem;margin:24px 0 12px}
+.cat-others a{color:var(--muted);text-decoration:none}
+.cat-others a:hover{text-decoration:underline}
 .dir-cat:first-child{margin-top:0}
 /* footer */
 .foot{border-top:1px solid var(--line);padding:32px 0 48px;color:var(--muted);font-size:.88rem}
@@ -1153,6 +1207,12 @@ export async function build(out = OUT): Promise<string[]> {
     await put(`keys/${p.site}/index.html`, renderPage(p, pages));
     await put(`keys/${p.site}.md`, renderMd(p));
   }
+  // Category hub pages: every category with two or more sites. Categories with one site get
+  // no page (the directory anchor and the site page cover them).
+  const cats = byCategory(pages);
+  for (const [c, ps] of cats) {
+    if (ps.length >= 2) await put(`keys/category/${slug(c)}/index.html`, renderCat(c, ps, cats));
+  }
   await put(
     "keys/index.json",
     JSON.stringify(
@@ -1164,6 +1224,7 @@ export async function build(out = OUT): Promise<string[]> {
             const f = facts(p);
             return [p.site, {
               name: p.name,
+              category: p.data.category,
               page: `${SITE_URL}/keys/${p.site}/`,
               markdown: `${SITE_URL}/keys/${p.site}.md`,
               keysPage: f.keysPage,
@@ -1213,6 +1274,13 @@ export async function build(out = OUT): Promise<string[]> {
         `  <url><loc>${SITE_URL}/</loc></url>`,
         `  <url><loc>${SITE_URL}/keys/</loc></url>`,
         `  <url><loc>${SITE_URL}/docs/</loc></url>`,
+        ...cats.flatMap(([c, ps]) =>
+          ps.length >= 2
+            ? [`  <url><loc>${SITE_URL}/keys/category/${slug(c)}/</loc><lastmod>${
+              ps.map(lastmod).filter(Boolean).sort().at(-1)
+            }</lastmod></url>`]
+            : []
+        ),
         ...pages.filter(live).map((p) =>
           `  <url><loc>${SITE_URL}/keys/${p.site}/</loc><lastmod>${lastmod(p)}</lastmod></url>`
         ),
