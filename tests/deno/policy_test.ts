@@ -82,6 +82,20 @@ Deno.test("settings set: loosening refused without a TTY (either side) or with -
   assertEquals(await cmdSettings(c, ["set", "sso_providers", "google,github"], {}, term(false)), 2);
 });
 
+Deno.test("magic_links: default off, only a human at a TTY turns it on, a project can only turn it off", async () => {
+  assertEquals([P.DEFAULTS.magic_links, P.deny().magic_links], [false, false]);
+  const { c, home, outs } = await ctx();
+  assertEquals(await cmdSettings(c, ["set", "magic_links", "on"], {}, term(false, "yes")), 2);
+  assertEquals(await cmdSettings(c, ["set", "magic_links", "on"], {}, term(true, "yes")), 0);
+  assert(outs.some((o) => o.includes("sign-in link")), "the prompt says what it allows");
+  assertEquals(await pol(home), { magic_links: true });
+  assertEquals(P.effective({ magic_links: true }, { magic_links: false })[0].magic_links, false);
+  const [v, src] = P.effective(null, { magic_links: true });
+  assertEquals(v.magic_links, false);
+  assert(src.magic_links.includes("ignored"));
+  assertEquals(await cmdSettings(c, ["set", "magic_links", "off"], { "--json": true }, term(false)), 0);
+});
+
 Deno.test("settings set: at a TTY, loosening needs exactly 'yes'", async () => {
   const { c, home, outs } = await ctx();
   assertEquals(await cmdSettings(c, ["set", "sign_up", "on"], {}, term(true, "y")), 1);
@@ -116,6 +130,8 @@ Deno.test("policy: same answers as kgstores/policy.py", async () => {
     [{ sign_up: true, accept_terms: true }, { accept_terms: false }],
     [{ sso_providers: ["github", "google"] }, { sso_providers: ["google", "microsoft"] }],
     [{ sign_in: false }, { sign_in: true }],
+    [{ magic_links: true }, null],
+    [null, { magic_links: true }],
     [{ sign_in: "x" }, null],
     [null, { nope: 1 }],
   ];

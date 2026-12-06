@@ -5,7 +5,7 @@
 // everything when a job carries none.
 
 export const PROVIDERS = ["google", "github", "microsoft"] as const;
-export const BOOLS = ["sign_in", "sign_up", "accept_terms", "email_codes"] as const;
+export const BOOLS = ["sign_in", "sign_up", "accept_terms", "email_codes", "magic_links"] as const;
 export const NAMES = [...BOOLS, "sso_providers"] as const;
 export type Name = typeof NAMES[number];
 export interface Policy {
@@ -13,6 +13,7 @@ export interface Policy {
   sign_up: boolean;
   accept_terms: boolean;
   email_codes: boolean;
+  magic_links: boolean;
   sso_providers: string[];
 }
 export const DEFAULTS: Policy = {
@@ -20,6 +21,7 @@ export const DEFAULTS: Policy = {
   sign_up: false,
   accept_terms: false,
   email_codes: true,
+  magic_links: false,
   sso_providers: [...PROVIDERS],
 };
 export const deny = (): Policy => ({
@@ -27,6 +29,7 @@ export const deny = (): Policy => ({
   sign_up: false,
   accept_terms: false,
   email_codes: false,
+  magic_links: false,
   sso_providers: [],
 });
 export const HELP: Record<Name, string> = {
@@ -35,6 +38,8 @@ export const HELP: Record<Name, string> = {
   accept_terms: "tick a site's terms/privacy checkbox and accept a basic-identity consent screen during a sign-up " +
     "(only with sign_up; recorded in the key's history)",
   email_codes: "read a sign-in code from this profile's own Gmail and type it into the site",
+  magic_links: "open the one sign-in link a site emailed to this profile's own Gmail (only from the recipe's sender, " +
+    "only to the recipe's own domains), in the run's tab",
   sso_providers: "which 'Sign in with ...' providers Keystand may use",
 };
 export const SCHEMA = "keystand.settings/1";

@@ -393,6 +393,7 @@ fakeTest(
         assertEquals(Object.keys(a.policy).sort(), [
           "accept_terms",
           "email_codes",
+          "magic_links",
           "sign_in",
           "sign_up",
           "sso_providers",
