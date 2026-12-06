@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Validate recipes against the reference JSON schema (needs `pip install jsonschema`).
-The authoritative rules are `keyrack recipe lint`; this keeps schema/ honest."""
+The authoritative rules are `keystand-py recipe lint`; this keeps schema/ honest."""
 import json
 import sys
 from pathlib import Path
@@ -19,7 +19,7 @@ for f in files:
         print(f"{f.name}: {'/'.join(map(str, e.absolute_path)) or '(top)'}: {e.message[:160]}")
     bad += bool(errs)
 print(f"schema: {len(files) - bad}/{len(files)} recipes valid")
-# site briefs (keyrack.brief/1) against schema/brief.v1.schema.json (`keystand brief lint` is authoritative)
+# site briefs (keystand.brief/1; old keyrack.brief/1) against schema/brief.v1.schema.json (`keystand brief lint` is authoritative)
 bschema = json.loads((ROOT / "schema" / "brief.v1.schema.json").read_text())
 jsonschema.Draft202012Validator.check_schema(bschema)
 bv = jsonschema.Draft202012Validator(bschema)

@@ -11,7 +11,7 @@
 # Needs Docker for pass/secret-tool/aws/bw/infisical; `cryptography` for the Vaultwarden signup.
 #
 # Safety: everything lives in a 0700 scratch dir; HOME points there (vault token, aws/bw/latchkey
-# config), so the real ~/.keyrack, ~/.aws, Bitwarden config, Keychain and GnuPG are never touched.
+# config), so the real ~/.keystand (and ~/.keyrack), ~/.aws, Bitwarden config, Keychain and GnuPG are never touched.
 # Only dummy credentials, localhost ports (random, never 8799), and kgtest_FAKE_ keys. Containers,
 # dev servers and the scratch dir are removed on exit, even on failure.
 set -uo pipefail
@@ -25,9 +25,9 @@ export DOCKER_CONFIG="${DOCKER_CONFIG:-$HOME/.docker}"   # keep Docker's context
 S="$(mktemp -d "${TMPDIR:-/tmp}/kg-live.XXXXXX")"; chmod 700 "$S"
 mkdir -p "$S/home"; export HOME="$S/home"
 for v in $(env | grep -oE '^(AWS_|VAULT_|BAO_|BW_|BITWARDENCLI_|INFISICAL_|LATCHKEY_|PASSWORD_STORE_|GNUPGHOME|OP_)[A-Z_]*' ); do unset "$v"; done
-export KEYRACK_LIVE=1
+export KEYSTAND_LIVE=1
 PIDS=(); CTRS=(); NET=""
-LINUX_IMAGE="keyrack-live-linux"
+LINUX_IMAGE="keystand-live-linux"
 
 cleanup() {
   for p in "${PIDS[@]:-}"; do [ -n "$p" ] && kill "$p" 2>/dev/null; done
@@ -52,7 +52,7 @@ if want pass || want secret-tool; then
       'RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 libsecret-tools dbus gnome-keyring pass gnupg procps ca-certificates && rm -rf /var/lib/apt/lists/*' \
       'RUN useradd -m kg' 'USER kg' 'WORKDIR /home/kg' | docker build -q -t "$LINUX_IMAGE" - >/dev/null
     c="kg-live-linux-$SFX"; docker run -d --name "$c" -v "$ROOT":/src:ro "$LINUX_IMAGE" sleep 3600 >/dev/null && CTRS+=("$c")
-    export KEYRACK_LIVE_LINUX_CONTAINER="$c"
+    export KEYSTAND_LIVE_LINUX_CONTAINER="$c"
   else skip "pass/secret-tool" "no Docker"; fi
 fi
 
@@ -75,7 +75,7 @@ if want aws; then
     if wait_for "curl -sf http://127.0.0.1:$p/_localstack/health" 60; then
       mkdir -p "$S/aws"; printf '[default]\nregion = us-east-1\n' > "$S/aws/config"
       printf '[default]\naws_access_key_id = test\naws_secret_access_key = test\n' > "$S/aws/credentials"
-      export AWS_CONFIG_FILE="$S/aws/config" AWS_SHARED_CREDENTIALS_FILE="$S/aws/credentials" KEYRACK_LIVE_AWS_ENDPOINT="http://127.0.0.1:$p"
+      export AWS_CONFIG_FILE="$S/aws/config" AWS_SHARED_CREDENTIALS_FILE="$S/aws/credentials" KEYSTAND_LIVE_AWS_ENDPOINT="http://127.0.0.1:$p"
     else skip aws "LocalStack didn't start"; fi
   else skip aws "needs Docker and the aws CLI"; fi
 fi
@@ -84,7 +84,7 @@ fi
 if want bw; then
   if have_docker && command -v bw >/dev/null && python3 -c 'import cryptography' 2>/dev/null; then
     t="$S/tls"; mkdir -p "$t"
-    openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=Keyrack live test CA" -keyout "$t/ca.key" -out "$t/ca.pem" \
+    openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=Keystand live test CA" -keyout "$t/ca.key" -out "$t/ca.pem" \
       -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign" 2>/dev/null
     openssl req -newkey rsa:2048 -nodes -subj "/CN=127.0.0.1" -keyout "$t/key.pem" -out "$t/req.csr" 2>/dev/null
     printf 'subjectAltName=IP:127.0.0.1,DNS:localhost\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n' > "$t/ext.cnf"
@@ -96,7 +96,7 @@ if want bw; then
     if wait_for "curl -sf --cacert $t/ca.pem https://127.0.0.1:$p/alive" 30; then
       export NODE_EXTRA_CA_CERTS="$t/ca.pem" BITWARDENCLI_APPDATA_DIR="$S/bw"
       mkdir -p -m 700 "$S/bw"
-      export KG_BW_EMAIL="keyrack-test-$(openssl rand -hex 4)@example.com" KG_BW_PW="$(openssl rand -hex 20)"
+      export KG_BW_EMAIL="keystand-test-$(openssl rand -hex 4)@example.com" KG_BW_PW="$(openssl rand -hex 20)"
       if python3 "$ROOT/tests/live/vw_register.py" "https://127.0.0.1:$p" >/dev/null \
          && bw config server "https://127.0.0.1:$p" >/dev/null 2>&1 \
          && BW_SESSION="$(bw login "$KG_BW_EMAIL" --passwordenv KG_BW_PW --raw --nointeraction 2>/dev/null)" && [ -n "$BW_SESSION" ]; then
@@ -120,7 +120,7 @@ if want infisical; then
       -e REDIS_URL="redis://$rd:6379" -e SITE_URL="http://127.0.0.1:$p" -e TELEMETRY_ENABLED=false infisical/infisical:latest >/dev/null && CTRS+=("$c")
     if wait_for "curl -sf http://127.0.0.1:$p/api/status" 90 && mkdir -p -m 700 "$S/inf" \
        && python3 "$ROOT/tests/live/infisical_bootstrap.py" "http://127.0.0.1:$p" "$S/inf" >/dev/null; then
-      export INFISICAL_TOKEN="$(cat "$S/inf/token")" KEYRACK_LIVE_INFISICAL_DOMAIN="http://127.0.0.1:$p" KEYRACK_LIVE_INFISICAL_PROJECT="$(cat "$S/inf/project")"
+      export INFISICAL_TOKEN="$(cat "$S/inf/token")" KEYSTAND_LIVE_INFISICAL_DOMAIN="http://127.0.0.1:$p" KEYSTAND_LIVE_INFISICAL_PROJECT="$(cat "$S/inf/project")"
     else skip infisical "server didn't come up or bootstrap failed"; fi
   else skip infisical "no Docker"; fi
 fi

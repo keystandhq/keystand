@@ -1,12 +1,12 @@
 name: publish recipes
 
 # Bundles recipes/, signs the bundle, checks it verifies under the keys pinned in the code
-# (Python, pure Python and WebCrypto), and pushes it to the public keyrack-recipes repo
-# (GitHub Pages: https://indraneelk.github.io/keyrack-recipes/v1/recipes.json).
+# (Python, pure Python and WebCrypto), and pushes it to the public keystand-recipes repo
+# (GitHub Pages: https://indraneelk.github.io/keystand-recipes/v1/recipes.json).
 # Secrets live in the `publish` environment (protect it with a required reviewer):
-#   KEYRACK_FEED_SIGNING_KEY    keyId:<base64 seed>[,keyId:<seed>]  (tools/sign_bundle.py keygen)
-#   KEYRACK_RECIPES_DEPLOY_KEY  private SSH deploy key with write access to keyrack-recipes
-#   (the pre-rename secret names KEYGAL_FEED_SIGNING_KEY / KEYGAL_RECIPES_DEPLOY_KEY still work)
+#   KEYSTAND_FEED_SIGNING_KEY    keyId:<base64 seed>[,keyId:<seed>]  (tools/sign_bundle.py keygen)
+#   KEYSTAND_RECIPES_DEPLOY_KEY  private SSH deploy key with write access to keystand-recipes
+#   (the pre-rename secret names KEYRACK_* and then KEYGAL_* still work, in that order)
 on:
   push:
     branches: [main]
@@ -28,11 +28,11 @@ jobs:
       - name: Check the publish secrets exist
         id: gate
         env:
-          SIGNING_KEY: ${{ secrets.KEYRACK_FEED_SIGNING_KEY || secrets.KEYGAL_FEED_SIGNING_KEY }}
-          DEPLOY_KEY: ${{ secrets.KEYRACK_RECIPES_DEPLOY_KEY || secrets.KEYGAL_RECIPES_DEPLOY_KEY }}
+          SIGNING_KEY: ${{ secrets.KEYSTAND_FEED_SIGNING_KEY || secrets.KEYRACK_FEED_SIGNING_KEY || secrets.KEYGAL_FEED_SIGNING_KEY }}
+          DEPLOY_KEY: ${{ secrets.KEYSTAND_RECIPES_DEPLOY_KEY || secrets.KEYRACK_RECIPES_DEPLOY_KEY || secrets.KEYGAL_RECIPES_DEPLOY_KEY }}
         run: |
           if [ -z "$SIGNING_KEY" ] || [ -z "$DEPLOY_KEY" ]; then
-            echo "::notice::KEYRACK_FEED_SIGNING_KEY or KEYRACK_RECIPES_DEPLOY_KEY is not set; skipping publish."
+            echo "::notice::KEYSTAND_FEED_SIGNING_KEY or KEYSTAND_RECIPES_DEPLOY_KEY is not set; skipping publish."
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
 
@@ -50,11 +50,11 @@ jobs:
       - name: Lint, bundle and sign
         if: steps.gate.outputs.skip != 'true'
         env:
-          KEYRACK_FEED_SIGNING_KEY: ${{ secrets.KEYRACK_FEED_SIGNING_KEY || secrets.KEYGAL_FEED_SIGNING_KEY }}
+          KEYSTAND_FEED_SIGNING_KEY: ${{ secrets.KEYSTAND_FEED_SIGNING_KEY || secrets.KEYRACK_FEED_SIGNING_KEY || secrets.KEYGAL_FEED_SIGNING_KEY }}
         run: |
           python3 -m pip install cryptography
-          ./keyrack recipe lint
-          ./keyrack recipe bundle --out dist
+          ./keystand-py recipe lint
+          ./keystand-py recipe bundle --out dist
           python3 tools/sign_bundle.py sign dist/recipes.json
 
       - name: Verify both ways against the pinned TRUSTED_KEYS
@@ -64,16 +64,16 @@ jobs:
           python3 tools/sign_bundle.py verify dist/recipes.json --pure
           node tools/verify_bundle.js dist/recipes.json
 
-      - name: Push to keyrack-recipes
+      - name: Push to keystand-recipes
         if: steps.gate.outputs.skip != 'true'
         env:
-          DEPLOY_KEY: ${{ secrets.KEYRACK_RECIPES_DEPLOY_KEY || secrets.KEYGAL_RECIPES_DEPLOY_KEY }}
+          DEPLOY_KEY: ${{ secrets.KEYSTAND_RECIPES_DEPLOY_KEY || secrets.KEYRACK_RECIPES_DEPLOY_KEY || secrets.KEYGAL_RECIPES_DEPLOY_KEY }}
         run: |
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
           ssh-keyscan github.com >> ~/.ssh/known_hosts 2>/dev/null
           export GIT_SSH_COMMAND="ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes"
-          git clone --depth 1 git@github.com:indraneelk/keyrack-recipes.git site
+          git clone --depth 1 git@github.com:indraneelk/keystand-recipes.git site
           new="$(python3 -c 'import json; print(json.load(open("dist/recipes.json"))["version"])')"
           if [ -f site/v1/recipes.json ]; then
             old="$(python3 -c 'import json; print(json.load(open("site/v1/recipes.json"))["version"])')"
@@ -87,5 +87,5 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           if git diff --cached --quiet; then echo "nothing changed"; exit 0; fi
-          git commit -m "recipes v$new (keyrack ${GITHUB_SHA::12})"
+          git commit -m "recipes v$new (keystand ${GITHUB_SHA::12})"
           git push origin HEAD
