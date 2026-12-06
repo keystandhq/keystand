@@ -1,0 +1,78 @@
+{
+  "format": "keystand.page/1",
+  "site": "huggingface",
+  "name": "Hugging Face Hub",
+  "category": "devtools",
+  "what": "A platform for hosting and collaborating on AI models, datasets, and Spaces with managed compute and inference.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Hugging Face Hub is the central gathering place for open-source machine learning. Developers use it to host models, share datasets, and launch demos on Spaces. Whether you download existing checkpoints or build applications with their Python libraries, the repository ecosystem keeps project assets in one place.",
+      "Token permissions require some thought: tokens can grant broad read or write privileges, or fine-grained access limited to chosen models. Tokens left unused for a year expire automatically, though active requests reset the countdown. For heavier workloads, the PRO plan starts at $9 a month with $2 in monthly inference credits.",
+      "Running `keystand get huggingface` makes credential setup straightforward. You handle the sign up, 2FA, and billing directly on the site. Keystand opens the token settings, creates the token, and writes `HF_TOKEN` straight to your environment file so your agent never handles the secret."
+    ],
+    "sources": [
+      "https://huggingface.co/docs/hub/security-tokens",
+      "https://huggingface.co/pricing"
+    ],
+    "fetchedAt": "2026-12-05"
+  },
+  "ideas": {
+    "value": [
+      "Ask your coding agent: \"Download a dataset from Hugging Face Hub and build an evaluation script using the datasets library.\"",
+      "Have your agent set up an inference client pointing to `https://api-inference.huggingface.co` using your `HF_TOKEN`.",
+      "Ask your agent to write a script that loads a model with transformers using `AutoModel.from_pretrained` and your access token."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-05"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "summary": "PRO accounts cost $9/month with $2 of monthly inference credits. Team plans are $20/month per user, and Enterprise starts at $500/month per user.",
+      "cardRequired": null,
+      "paidFrom": "$9/month"
+    },
+    "source": "https://huggingface.co/pricing",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Tokens unused for one year expire automatically; each use resets the countdown (https://huggingface.co/docs/hub/security-tokens)."
+  },
+  "steps": {
+    "value": [
+      "Sign in and go to **Access Tokens** ([huggingface.co/settings/tokens](https://huggingface.co/settings/tokens)).",
+      "Click **Create new token**.",
+      "Enter a name for your token and click **Create token**.",
+      "Copy the key and click **Done**."
+    ],
+    "source": "keystand-run",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed"
+  },
+  "related": [
+    "github",
+    "replicate",
+    "together",
+    "fireworks"
+  ],
+  "evidence": [
+    {
+      "url": "https://huggingface.co/pricing",
+      "quote": "Boost your personal HF experience \n $9 /month \n Get Pro \n 10× private storage capacity \n 2× public storage capacity \n $2 of included inference credits monthly"
+    },
+    {
+      "url": "https://huggingface.co/pricing",
+      "quote": "Team Most popular \nInstant setup for growing teams \n $20 /month per user \n Get Team (via credit card)"
+    },
+    {
+      "url": "https://huggingface.co/pricing",
+      "quote": "Enterprise \nCustom onboarding and enterprise features \n $500 /month per user \n Talk to sales"
+    },
+    {
+      "url": "https://huggingface.co/docs/hub/security-tokens",
+      "quote": "Access tokens that haven’t been used for a year expire automatically, to limit the risk of forgotten tokens. Each use of a token resets this one-year countdown."
+    }
+  ],
+  "review": "pending",
+  "drafted": "gemini-swarm 2026-12-05"
+}

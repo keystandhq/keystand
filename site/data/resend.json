@@ -1,0 +1,94 @@
+{
+  "format": "keystand.page/1",
+  "site": "resend",
+  "name": "Resend",
+  "category": "email",
+  "what": "An email API and platform for developers to send transactional emails, manage inboxes, and build templates with React Email.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Resend takes the friction out of transactional email by treating delivery as clean developer infrastructure. Instead of wrestling with clunky dashboards, sending an email takes a single POST request or a few lines of code with React Email and official SDKs. The free-forever tier gives every account 100 emails a day, 3 custom domains, and 3 inboxes to test delivery for free.",
+      "The trade-off is clear: email volume on the free tier is strictly capped at 100 messages each day, and every team shares a baseline limit of 10 requests per second. But for shipping side projects and early prototypes, that ceiling is plenty of room. Resend also supports scoped sending keys restricted to a single domain, which keeps agent permissions tight and safe from misuse.",
+      "Setting up credentials for an agent is where things usually get messy. Keystand never signs up for accounts, pays bills, or handles 2FA; you create the Resend account and stay logged in. Running `keystand get resend` directs your browser to generate the key, grabs the token, and writes `RESEND_API_KEY` straight to your environment file before the secret vanishes from the screen."
+    ],
+    "sources": [
+      "https://resend.com/pricing",
+      "https://resend.com/docs/api-reference/introduction",
+      "https://resend.com/docs/dashboard/api-keys/introduction"
+    ],
+    "fetchedAt": "2026-12-05"
+  },
+  "ideas": {
+    "value": [
+      "Ask your coding agent: \"Wire up a contact form in Next.js that sends visitor messages to an inbox using Resend and React Email.\"",
+      "Ask your coding agent: \"Create an automated welcome email triggered whenever a new user signs up on our site.\"",
+      "Ask your coding agent: \"Write a script using the Resend SDK to dispatch transactional alerts when a background job fails.\""
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-05"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "summary": "Resend provides a free-forever plan with a daily limit of 100 emails, 3 custom domains, and 3 inboxes. Paid plans remove the daily limit, and pay-as-you-go overages are billed in buckets of 1,000 emails.",
+      "cardRequired": null,
+      "paidFrom": null
+    },
+    "source": "https://resend.com/pricing",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "The default rate limit is 10 requests per second per team across all plans. Batch API requests can send up to 100 emails in a single request."
+  },
+  "steps": {
+    "value": [
+      "Sign in and open **API Keys** ([resend.com/api-keys](https://resend.com/api-keys)).",
+      "Click **Create API key**.",
+      "Enter a name for your key and click **Add**.",
+      "Copy the key, then click **Done**."
+    ],
+    "source": "keystand-run",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed"
+  },
+  "related": [
+    "postmark",
+    "sendgrid",
+    "mailgun"
+  ],
+  "evidence": [
+    {
+      "url": "https://resend.com/pricing",
+      "quote": "Is there a free trial available? \nNo, but we provide a free-forever plan."
+    },
+    {
+      "url": "https://resend.com/pricing",
+      "quote": "Free Pro Scale Enterprise \n Daily limit 100 No limit No limit No limit"
+    },
+    {
+      "url": "https://resend.com/pricing",
+      "quote": "Deliverability & reliability \n Free Pro Scale Enterprise \n Custom domains 3 10 1,000 Flexible"
+    },
+    {
+      "url": "https://resend.com/pricing",
+      "quote": "Every plan includes 3 inboxes. On paid plans with pay-as-you-go enabled, each additional inbox is billed at $1 per month."
+    },
+    {
+      "url": "https://resend.com/pricing",
+      "quote": "Overages are billed in buckets of 1,000 emails at your plan's overage rate."
+    },
+    {
+      "url": "https://resend.com/pricing",
+      "quote": "If you're hitting the limit, the Batch Email API sends up to 100 emails in one request, and each batch request counts as a single request against the limit."
+    },
+    {
+      "url": "https://resend.com/docs/api-reference/introduction",
+      "quote": "The default maximum rate limit is 10 requests per second per team . This limit applies across all API keys associated with your team."
+    },
+    {
+      "url": "https://resend.com/docs/dashboard/api-keys/introduction",
+      "quote": "You cannot view or edit an API key value after it has been created."
+    }
+  ],
+  "review": "pending",
+  "drafted": "gemini-swarm 2026-12-05"
+}

@@ -1,0 +1,82 @@
+{
+  "format": "keystand.page/1",
+  "site": "lumalabs",
+  "name": "Luma AI (Luma Agents API)",
+  "category": "image-video",
+  "what": "Image and video generation and editing with Luma's uni-1, uni-1-max, and Ray 3.2 models through the Luma Agents API.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Luma AI runs generative media through a focused developer API: one endpoint handles image and video generation alongside editing. The uni-1 model tackles image creation and editing with built-in text rendering, while Ray 3.2 handles text-to-video, image-to-video, and aspect-ratio reframing. Instead of juggling fragmented endpoints for camera movement, reframing, and asset tweaks, one interface covers the whole production loop.",
+      "There is no free sandbox to run test jobs: experimenting draws directly from your credit pool. Still, getting started is straightforward. Individual plans begin at $30 a month for Plus with 10,000 credits, and paying yearly cuts the bill by 20%.",
+      "Creating the account, picking a plan, and handling 2FA stay in your hands. Once you are logged in, running `keystand get lumalabs` opens the keys page, creates the key, and writes it straight to your .env or vault. The dashboard shows each `luma-api-` key only once, so Keystand tucks it safely into your environment before an agent can expose it."
+    ],
+    "sources": [
+      "https://lumalabs.ai/pricing",
+      "https://docs.agents.lumalabs.ai/guides/faq"
+    ],
+    "fetchedAt": "2026-12-05"
+  },
+  "ideas": {
+    "value": [
+      "Ask your coding agent: \"Build a script with luma-agents that generates marketing images from product prompts using uni-1.\"",
+      "Ask your coding agent: \"Create a video pipeline that animates storyboard stills into clips with Ray 3.2.\"",
+      "Ask your coding agent: \"Build an automated tool that reframes widescreen videos for social feeds using the Luma Agents API.\""
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-05"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": false,
+      "summary": "Individual plans start at $30 /month (or $300 billed yearly) for Plus with 10,000 credits, saving up to 20% with yearly billing.",
+      "cardRequired": null,
+      "paidFrom": "$30 /month"
+    },
+    "source": "https://lumalabs.ai/pricing",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Generations, rate limits, and concurrent-job slots are scoped to the client rather than the individual key."
+  },
+  "steps": {
+    "value": [
+      "Open [platform.lumalabs.ai/keys](https://platform.lumalabs.ai/keys).",
+      "Click **Create Key**.",
+      "Enter a name for the key and click **Create Key**.",
+      "Copy the key from the dialog before you close it."
+    ],
+    "source": "keystand-run",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed"
+  },
+  "related": [
+    "replicate",
+    "openai",
+    "elevenlabs",
+    "together"
+  ],
+  "evidence": [
+    {
+      "url": "https://lumalabs.ai/pricing",
+      "quote": "Save up to 20% with yearly \n Monthly Yearly \nIndividual plans \nPlus \n $30 /month \n$300 billed yearly Start Now \n 10,000 credits"
+    },
+    {
+      "url": "https://docs.agents.lumalabs.ai/guides/faq",
+      "quote": "Ray 3.2 is Luma’s video model on the Agents API. It handles text-to-video and image-to-video"
+    },
+    {
+      "url": "https://docs.agents.lumalabs.ai/guides/faq",
+      "quote": "uni-1 is Luma’s unified image generation and editing model. It handles text-to-image and image-to-image through the same endpoint, with support for text rendering"
+    },
+    {
+      "url": "https://docs.agents.lumalabs.ai/guides/faq",
+      "quote": "What is uni-1-max? \n uni-1-max produces higher-quality output than uni-1 . Same wire format and parameter set"
+    },
+    {
+      "url": "https://docs.agents.lumalabs.ai/guides/faq",
+      "quote": "The raw key is shown exactly once, at creation. The server stores only a hash. Revoke the lost key from the dashboard and create a new one."
+    }
+  ],
+  "review": "pending",
+  "drafted": "gemini-swarm 2026-12-05"
+}

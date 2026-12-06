@@ -66,6 +66,47 @@
       }
     },
     {
+      "id": "anthropic.user",
+      "site": "anthropic",
+      "displayName": "Anthropic user key",
+      "secret": true,
+      "regex": "sk-ant-usr-[A-Za-z0-9_-]{93}AA",
+      "prefixes": [
+        "sk-ant-usr-"
+      ],
+      "length": {
+        "min": 106,
+        "max": 106
+      },
+      "alphabet": "base64url",
+      "fixedTail": "AA",
+      "prefixCollisions": [],
+      "envVars": [
+        "ANTHROPIC_API_KEY"
+      ],
+      "brief": "briefs/anthropic.json",
+      "recipe": "recipes/anthropic.json",
+      "display": {
+        "shape": "HEAD_TAIL",
+        "head": 3,
+        "tail": 4,
+        "confidence": "live"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "live console mint 2026-12-06 (console 'Create key' mints usr keys for Individual orgs; api03/admin01 come from the workspaces/admin API)",
+      "confidence": "live",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 106,
+            "tail": "AA"
+          }
+        ]
+      }
+    },
+    {
       "id": "anthropic.admin",
       "site": "anthropic",
       "displayName": "Anthropic admin key",

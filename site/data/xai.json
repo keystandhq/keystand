@@ -1,0 +1,72 @@
+{
+  "format": "keystand.page/1",
+  "site": "xai",
+  "name": "xAI API (Grok)",
+  "category": "llm-inference",
+  "what": "Unified API access to Grok models for coding, reasoning, and image generation.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Grok models run on xAI's unified API, handling coding prompts with grok-4.7 alongside chat, reasoning, and image generation. The service provides an OpenAI-compatible endpoint at `https://api.x.ai/v1`, so existing applications connect simply by updating the base address. Permissions are unusually strict: keys rely on explicit access control lists for models and endpoints, and an empty list rejects every request.",
+      "Managing credentials comes with friction, though. The console separates administrative management keys from inference keys, and it displays an API key secret only once when you create it. You still have to do the human parts yourself: register at console.x.ai, complete authentication, and load credits to fund your team balance. Keystand never creates accounts, handles billing, or deals with login checks.",
+      "Once you are logged in, `keystand get xai` takes care of the key setup. It opens the console in your browser, creates an API key with the necessary permissions, and writes `XAI_API_KEY` straight into your local environment file or vault. Your agent gets the credential it needs without ever handling raw secrets, and nobody has to copy tokens by hand."
+    ],
+    "sources": [
+      "https://docs.grok.com/docs/quickstart",
+      "https://docs.grok.com/developers/management-api-guide.md",
+      "https://docs.grok.com/developers/rest-api-reference/management/auth.md"
+    ],
+    "fetchedAt": "2026-12-05"
+  },
+  "ideas": {
+    "value": [
+      "Ask your coding agent: \"Use grok-4.7 to inspect git diffs and suggest fixes for syntax and logic errors.\"",
+      "Connect an existing OpenAI client to Grok by setting the base URL to `https://api.x.ai/v1` and passing your `XAI_API_KEY`.",
+      "Ask your agent to build an image generation workflow that sends text prompts to the Grok image endpoint."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-05"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "summary": "Public pricing details require signing in to console.x.ai. API access requires funding the account with credits, and the models reference returns token pricing in USD cents per 100 million tokens.",
+      "cardRequired": null,
+      "paidFrom": null
+    },
+    "source": "https://console.x.ai/pricing",
+    "confidence": "docs",
+    "note": "Individual keys can enforce custom rate limits; official documentation examples show limits of 5 queries per second and 100 queries per minute."
+  },
+  "steps": null,
+  "related": [
+    "openai",
+    "anthropic",
+    "groq",
+    "deepseek"
+  ],
+  "evidence": [
+    {
+      "url": "https://docs.grok.com/docs/quickstart",
+      "quote": "Sign up for an account at console.x.ai , then load it with credits to start using the API."
+    },
+    {
+      "url": "https://docs.grok.com/docs/quickstart",
+      "quote": "Send a coding prompt to Grok Build ( grok-4.7 ) and get a response."
+    },
+    {
+      "url": "https://docs.grok.com/developers/management-api-guide.md",
+      "quote": "An example to create an API key with all models and endpoints enabled, limiting requests to 5 queries per second and 100 queries per minute, without token number restrictions."
+    },
+    {
+      "url": "https://docs.grok.com/developers/rest-api-reference/inference/models.md",
+      "quote": "Price of a prompt text token (in USD cents per 100 million tokens) that was cached previously."
+    },
+    {
+      "url": "https://console.x.ai/pricing",
+      "quote": "Create an API key and start building today. \n Continue with Google \n Continue with X \n Continue with Apple \n Continue with GitHub \n Continue with email"
+    }
+  ],
+  "review": "pending",
+  "drafted": "gemini-swarm 2026-12-05"
+}

@@ -6,8 +6,8 @@
     "claude.com"
   ],
   "envVar": "ANTHROPIC_API_KEY",
-  "startUrl": "https://platform.claude.com/settings/keys",
-  "keysPage": "https://platform.claude.com/settings/keys",
+  "startUrl": "https://platform.claude.com/keys/api-keys",
+  "keysPage": "https://platform.claude.com/keys/api-keys",
   "loginPatterns": [
     "/login",
     "/signin",
@@ -15,24 +15,39 @@
     "/signup",
     "/sign-up",
     "/auth",
-    "accounts.google.com"
+    "accounts.google.com",
+    "platform.claude.com/create"
   ],
   "steps": [
     {
       "type": "click",
       "selectors": [
-        ["aria/Create Key"],
-        ["text/Create Key"]
-      ]
+        ["aria/Create key"],
+        ["text/Create key"]
+      ],
+      "keyrack": {
+        "note": "Lowercase k. Two identical buttons on an empty key list (page-header CTA and empty-state card); replay clicks the first (header) — both open the same dialog. With keys already listed there is only the header button."
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Somewhere else"],
+        ["text/Somewhere else"]
+      ],
+      "keyrack": {
+        "note": "A 'Where does your code run?' chooser opens first (2026 console): Your own machine / Cloud or Kubernetes / CI pipeline all say 'No key needed'; 'Somewhere else' = 'Use an API key, including with tools that require one.'"
+      }
     },
     {
       "type": "customStep",
       "name": "keyrack.fill",
       "parameters": {
         "selectors": [
-          ["input[type=\"text\"]"]
+          ["input[placeholder=\"my-dev-key\"]"]
         ],
-        "value": "{label}"
+        "value": "{label}",
+        "note": "Label 'Name'. The id (base-ui-_r_k_) is generated per render — use the placeholder. Expires defaults to 30 days (combobox 'Expires'); Linked account 'acts as you'; Scope defaults to 'Default workspace'."
       }
     },
     {
@@ -40,16 +55,18 @@
       "name": "keyrack.mint",
       "parameters": {
         "selectors": [
-          ["aria/Add"],
-          ["text/Add"]
-        ]
+          ["aria/Create key"],
+          ["text/Create key"]
+        ],
+        "note": "Same label as the page-header CTA; doStep prefers buttons inside the open dialog. Opens the one-time 'Save your API key' reveal ('You won't be able to view it again')."
       }
     },
     {
       "type": "customStep",
       "name": "keyrack.readKey",
       "parameters": {
-        "prefix": "sk-ant-"
+        "prefix": "sk-ant-",
+        "note": "Reveal dialog shows the raw key (106 chars, sk-ant-usr-… for user keys). 'This key won't work until you add credits' — a free-org key stays in the reveal but API calls fail until credits exist."
       }
     },
     {
@@ -57,7 +74,10 @@
       "selectors": [
         ["aria/Done"],
         ["text/Done"]
-      ]
+      ],
+      "keyrack": {
+        "note": "Reveal dismissal. 'Copy key' sits next to it — never click it (clipboard is fine, but Done is the only needed step)."
+      }
     }
   ],
   "check": {
@@ -67,17 +87,17 @@
     "note": "also needs header anthropic-version: 2023-06-01; bogus key curl returned 401"
   },
   "revoke": {
-    "rowButton": "Delete key",
-    "nativeConfirm": null,
+    "rowButton": ["More actions"],
+    "menuItem": "Delete API key",
     "confirmButton": "Delete",
-    "note": "INFERRED: row actions menu (...) then Delete key, in-page confirm"
+    "note": "Learned live 2026-12-06. The row has no text buttons: two icon-only controls (edit, overflow menu). The overflow icon's aria-label is 'More actions for <name>' (rowButton matches by includes); it opens a menu (View cost / Disable API key / Delete API key); 'Delete API key' opens the confirm 'Are you sure you want to delete <name>? This action can't be undone.' with Cancel / Delete — no typed confirmation."
   },
   "learnedBy": "agent",
   "learnedAt": "2026-12-03T06:30:00.000Z",
   "verified": {
-    "level": "docs-only",
-    "at": "2026-12-03T06:30:00.000Z",
-    "notes": "Not logged in. console.anthropic.com/settings/keys redirected to platform.claude.com/keys/api-keys showing 'Continue with Google / email' sign-in (no /login in URL! loginPatterns may miss it; page text detection needed). Button labels ('Create Key', 'Add'), input selector and revoke UI are from memory, NOT seen; the name input selector is a guess. Key prefix sk-ant-api03-. Workspace selection may matter."
+    "level": "lifecycle",
+    "at": "2026-12-06",
+    "notes": "Full lifecycle run 2026-12-06: signed in, minted via `keyrack get` (pattern bug found and fixed first: the pattern catalog only knew sk-ant-api03-/admin01- full-match regexes; the console mints sk-ant-usr- 106-char keys for Individual orgs, so readKey's fits() rejected every candidate and every get died at 'no key appeared' — patterns/anthropic.json now has anthropic.user, confidence live). Revoke verified end-to-end via `keyrack match` (mask-fits-one-row, strong) then `keyrack revoke`: rowButton 'More actions' (aria-label 'More actions for <name>'; the button's innerText is an icon-font glyph \\ue061, so matching must fall back to the aria-label), menu item 'Delete API key', confirm 'Delete' — row gone, copies cleaned. Login: 'Continue with Google' is Google Identity Services POPUP mode (redirect_uri=gis_transform) — synthetic clicks cannot complete it: no user activation means the popup is blocked, and same-tab navigation loses the opener that gsi/transform postMessages the credential to. 'Continue with email' sends a MAGIC LINK (no code variant): mail-app link handlers gate on isTrusted, so the link must be opened via the drive openlink command (background tab navigation has no activation gate). First run also created the org: onboarding is Individual vs Organization, then a credits wall ($5 min, card) with 'Skip for now' — skipped, never touched payment. Free-org keys show 'This key won't work until you add credits', so check (x-api-key -> /v1/models) is expected to 401 on credits, not on key validity."
   },
   "docs": ["https://docs.claude.com/en/api/overview"]
 }

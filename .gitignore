@@ -15,3 +15,4 @@ dist/
 !tests/fixtures/repos/**/.env.tpl
 site/dist/
 site/drafts/_raw/
+firebase-debug.log

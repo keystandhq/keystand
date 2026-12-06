@@ -1,0 +1,73 @@
+{
+  "format": "keystand.page/1",
+  "site": "deepseek",
+  "name": "DeepSeek",
+  "category": "llm-inference",
+  "what": "DeepSeek V4 models (Flash and Pro) with a 1M-token context, behind OpenAI- and Anthropic-format APIs.",
+  "story": {
+    "by": "Neel",
+    "paragraphs": [
+      "DeepSeek models are amazing, and the deal around them is refreshingly simple: pay as you go. You top up a balance and every call draws from it. No tiers to climb, no daily caps to babysit, no limit nonsense. The one ceiling is how many requests you run at the same time (2,500 at once on Flash), and if you need more, you ask and they raise it at no extra cost.",
+      "My favourite part, though, is that they have honour. On 15 October 2026 the API went down for nearly five hours. DeepSeek apologised and gave every API user back what they had spent from 8 to 14 October, as credit, deposited automatically. Nobody had to file a ticket. I found the note in my inbox. Not many companies do that.",
+      "The models hold up their end too. Flash for everyday work, V4 Pro for the hard thinking, both with a 1M-token context, tool calls and JSON output. The API speaks both the OpenAI and the Anthropic format, so most code written for GPT or Claude runs on DeepSeek by changing one URL. And off-peak hours cost half."
+    ],
+    "source": "neel+docs",
+    "sources": [
+      "https://api-docs.deepseek.com/quick_start/pricing",
+      "https://api-docs.deepseek.com/quick_start/rate_limit",
+      "https://scmp.com/tech/big-tech/article/3371047/deepseek-offers-user-refunds-after-suffering-another-major-outage"
+    ],
+    "fetchedAt": "2026-12-05"
+  },
+  "ideas": {
+    "value": [
+      "Ask your coding agent: \"Build me a one-page site that summarises the Hacker News front page with DeepSeek Flash.\"",
+      "Move an existing OpenAI app over: set the base URL to `https://api.deepseek.com` and the model to `deepseek-flash`.",
+      "Run long, cheap batch jobs (summaries, tagging, translation) in off-peak hours, at half price."
+    ],
+    "source": "https://api-docs.deepseek.com/quick_start/pricing",
+    "fetchedAt": "2026-12-05"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": false,
+      "summary": "Pay as you go from a prepaid balance, billed per million tokens. Flash costs $0.15 per million input tokens and $0.60 per million output tokens off-peak; peak hours (01:00-04:00 and 06:00-10:00 UTC on weekdays) cost double. Cache hits are far cheaper.",
+      "cardRequired": true,
+      "paidFrom": "Pay as you go"
+    },
+    "source": "https://api-docs.deepseek.com/quick_start/pricing",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Limits: 2,500 concurrent requests on Flash and 500 on V4 Pro, per account; more on request at no extra cost (https://api-docs.deepseek.com/quick_start/rate_limit)."
+  },
+  "steps": {
+    "value": [
+      "Sign in at [platform.deepseek.com](https://platform.deepseek.com) and top up your balance.",
+      "Open **API keys** ([platform.deepseek.com/api_keys](https://platform.deepseek.com/api_keys)).",
+      "Click **Create new API key**, give it a name, and click **Create API key**.",
+      "Copy the key from the dialog before you close it."
+    ],
+    "source": "keystand-run",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed"
+  },
+  "errors": {
+    "value": [
+      {
+        "when": "missing",
+        "sdk": "openai SDK pointed at DeepSeek",
+        "text": "Missing credentials. Please pass an `api_key`, `workload_identity`, `admin_api_key`, or set the `OPENAI_API_KEY` or `OPENAI_ADMIN_KEY` environment variable."
+      },
+      {
+        "when": "invalid",
+        "sdk": "HTTP 401",
+        "text": "{\"error\":{\"message\":\"Authentication Fails, Your api key: ****0000 is invalid\",\"type\":\"authentication_error\",\"param\":null,\"code\":\"authentication_error\"}}"
+      }
+    ],
+    "source": "https://api-docs.deepseek.com/api/get-user-balance",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed",
+    "note": "DeepSeek has no SDK of its own; its docs use the OpenAI SDK with base_url https://api.deepseek.com, so a missing DEEPSEEK_API_KEY shows the OpenAI SDK's message. The 401 is from a request with a fake key (request id removed)."
+  },
+  "related": ["openai", "groq", "openrouter", "together"]
+}

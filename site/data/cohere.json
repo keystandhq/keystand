@@ -1,0 +1,95 @@
+{
+  "format": "keystand.page/1",
+  "site": "cohere",
+  "name": "Cohere",
+  "category": "llm-inference",
+  "what": "Language, embedding, and reranking models accessible via API for enterprise chat, search, and retrieval.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Cohere built its reputation around search and retrieval rather than just raw chat: alongside the Command language models, its Embed and Rerank endpoints are standard building blocks for retrieval pipelines. When you create an account, Cohere automatically generates a free Trial key on your dashboard so you can test endpoints immediately.",
+      "The downside is strictly drawn: Trial keys are capped at 1,000 API calls a month and 20 requests per minute on Command R. That is enough to prototype, but commercial use requires switching to a pay-as-you-go Production key, where Command R moves to 500 requests per minute and Rerank jumps from 10 to 1,000 requests per minute. Billing for production kicks in at the end of each calendar month or whenever your balance reaches $250.",
+      "Keystand never signs up, adds payment methods, or handles verification for anyone: creating the account and choosing your tier is your job. Once you are logged in, running `keystand get cohere` opens your browser, generates the key, and writes `COHERE_API_KEY` straight to your environment or vault so your agent can build without ever handling raw secrets."
+    ],
+    "sources": [
+      "https://cohere.com/pricing",
+      "https://docs.cohere.com/docs/rate-limits",
+      "https://docs.cohere.com/docs/haystack-and-cohere"
+    ],
+    "fetchedAt": "2026-12-05"
+  },
+  "ideas": {
+    "value": [
+      "Ask your coding agent: \"Wire up a Haystack retrieval pipeline that indexes documents with Cohere embeddings and answers questions with Command R.\"",
+      "Ask your coding agent: \"Add a reranking step using the Cohere Rerank API to sort search results before passing them to the model.\"",
+      "Ask your coding agent: \"Build a semantic search script using Cohere Embed and configure it to read COHERE_API_KEY from the environment.\""
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-05"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "summary": "Trial keys are free and limited to 1,000 API calls per month, with rate limits such as 20 requests per minute on Command R. Production keys are billed pay-as-you-go, with bills issued at the end of each calendar month or upon reaching $250 in outstanding balances; Command R costs $0.50 per million input tokens and $1.50 per million output tokens.",
+      "cardRequired": null,
+      "paidFrom": "Pay as you go"
+    },
+    "source": "https://cohere.com/pricing",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Rate limits on production keys include 500 requests per minute for Command R and 1,000 requests per minute for Rerank (https://docs.cohere.com/docs/rate-limits)."
+  },
+  "steps": {
+    "value": [
+      "Sign in and open **API Keys** ([dashboard.cohere.com/api-keys](https://dashboard.cohere.com/api-keys)).",
+      "Click **New Trial Key**.",
+      "Enter a name for the key and click **Generate Trial Key**.",
+      "Copy the key and click **Done**."
+    ],
+    "source": "keystand-run",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed"
+  },
+  "related": [
+    "openai",
+    "mistral",
+    "anthropic",
+    "together"
+  ],
+  "evidence": [
+    {
+      "url": "https://cohere.com/pricing",
+      "quote": "When an account is created, we automatically create an Trial API key for you. This API key will be available on the dashboard for you to copy"
+    },
+    {
+      "url": "https://cohere.com/pricing",
+      "quote": "API calls made from a Trial API key are free. However, trial keys are rate limited and are not permitted to be used for production or commercial purposes."
+    },
+    {
+      "url": "https://cohere.com/pricing",
+      "quote": "Your bill will be issued at the end of every calendar month or when you reach $250 in outstanding balances."
+    },
+    {
+      "url": "https://cohere.com/pricing",
+      "quote": "Command R 03-2024 pricing is $0.50/1M tokens for input and $1.50/1M tokens for output"
+    },
+    {
+      "url": "https://docs.cohere.com/docs/rate-limits",
+      "quote": "Trial keys (and prod keys on newer Chat model variants) are limited to 1,000 API calls a month."
+    },
+    {
+      "url": "https://docs.cohere.com/docs/rate-limits",
+      "quote": "Command R 20 req / min 500 req / min"
+    },
+    {
+      "url": "https://docs.cohere.com/docs/rate-limits",
+      "quote": "Rerank 10 req / min 1,000 req / min"
+    },
+    {
+      "url": "https://docs.cohere.com/docs/haystack-and-cohere",
+      "quote": "We suggest using an environment variable, COHERE_API_KEY . Don’t commit API keys to source control!"
+    }
+  ],
+  "review": "pending",
+  "drafted": "gemini-swarm 2026-12-05"
+}

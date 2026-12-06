@@ -429,6 +429,9 @@ async function runRecipeV1(site, recipe, opts, onMint) {
   const domains = recipeDomains(recipe);
   if (!onDomain(recipe.startUrl, domains)) throw new RunError("off-domain", "The recipe's start page isn't on its own domains", { step: -1, action: "start" });
   const tab = await chrome.tabs.create({ url: recipe.startUrl, active: true });
+  // Mint reveals render on SPA timers, and Chrome throttles timers in unfocused windows: a reveal that
+  // never renders reads as "no key appeared" even though the key was minted (Anthropic, Deepgram).
+  await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
   jobTabs.add(tab.id); // a drive session never adopts this tab (workTab)
   let t = await waitLoaded(tab.id);
   await sleep(1200); // SPA login walls render after load
@@ -534,7 +537,13 @@ async function runRecipeV1(site, recipe, opts, onMint) {
       delete rk.reveal;
       const key = await retry(() => inPage(tab.id, readKey, rk), 15000);
       if (fromResponse) await inPage(tab.id, armNetHook, { nonce, disarm: true }).catch(() => {});
-      if (!key) throw new RunError("no-key", "Flow ran but no key appeared", where);
+      if (!key) {
+        // Diagnose the miss: what does the tab actually show after the mint? (all masked — describePage)
+        const now = await chrome.tabs.get(tab.id).catch(() => null);
+        const page = await inPage(tab.id, describePage).catch((e) => ({ pageErr: String(e) }));
+        const dbg = await inPage(tab.id, () => window.__ksDbg || null).catch(() => null);
+        throw new RunError("no-key", `Flow ran but no key appeared. Tab was on ${now ? now.url : "?"} — page showed: ${JSON.stringify(page).slice(0, 700)} | last readKey attempt saw: ${JSON.stringify(dbg)}`, where);
+      }
       found = key;
       if (!(recipe.account && recipe.account.page)) account = await inPage(tab.id, pageAccount, recipe.account || null).catch(() => null);
     }
@@ -551,6 +560,10 @@ async function runRecipeV1(site, recipe, opts, onMint) {
   // Every masked display on the page afterwards (not secrets: the site shows them), so the helper can
   // tell whether our row's display is unique when the site has no non-key-like row ID.
   const rowDisplays = after ? after.r.map((r) => r.display).filter(Boolean) : [];
+  // Tab hygiene (native): a successful run closes its own job tab — the recipe's tidy-up step already
+  // dismissed the reveal and the key is stored. A failed run keeps the tab: the CLI's "finish by hand"
+  // message points the human at it.
+  await chrome.tabs.remove(tab.id).catch(() => {});
   return { key: found, account, newRows, sawBefore: !!before, rowDisplays };
 }
 
@@ -656,6 +669,8 @@ async function runRecipeV2(site, recipe, opts, onMint) {
   const domains = recipeDomains(recipe);
   if (!onDomain(recipe.startUrl, domains)) throw new RunError("off-domain", "The recipe's start page isn't on its own domains", { step: -1, action: "start" });
   const tab = await chrome.tabs.create({ url: recipe.startUrl, active: true });
+  // See runRecipeV1: a throttled (unfocused) window stalls the mint reveal's SPA timers.
+  await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
   await waitLoaded(tab.id);
   await sleep(1200);
   if (await isLoginPage(tab.id, recipe)) {
@@ -750,7 +765,13 @@ async function runRecipeV2(site, recipe, opts, onMint) {
     } else if (op.kind === "readKey") {
       const key = await retry(() => inPage(tab.id, readKey, { action: "readKey", prefix: op.prefix, selector: op.selector, from: fromResponse ? "response" : "dom", nonce, baseline: preMint || [], keyRegex: opts.keyRegex || null }), 15000);
       if (fromResponse) await inPage(tab.id, armNetHook, { nonce, disarm: true }).catch(() => {});
-      if (!key) throw new RunError("no-key", "Flow ran but no key appeared", where);
+      if (!key) {
+        // Diagnose the miss: what does the tab actually show after the mint? (all masked — describePage)
+        const now = await chrome.tabs.get(tab.id).catch(() => null);
+        const page = await inPage(tab.id, describePage).catch((e) => ({ pageErr: String(e) }));
+        const dbg = await inPage(tab.id, () => window.__ksDbg || null).catch(() => null);
+        throw new RunError("no-key", `Flow ran but no key appeared. Tab was on ${now ? now.url : "?"} — page showed: ${JSON.stringify(page).slice(0, 700)} | last readKey attempt saw: ${JSON.stringify(dbg)}`, where);
+      }
       // §5.7: the candidate must be key-shaped, carry the recipe's prefix and match the brief's format (opts.keyRegex)
       const bad = KRI.keyProblem(key, { prefix: op.prefix || null, regex: opts.keyRegex || null });
       if (bad) throw new RunError("key-rejected", `The key read after the mint was refused (${bad}); nothing was stored`, where);
@@ -767,6 +788,10 @@ async function runRecipeV2(site, recipe, opts, onMint) {
   const newRows = after ? newRowsOf(prev, after.r) : [];
   if (!account) account = await readAccount(tab.id, recipe).catch(() => null);
   const rowDisplays = after ? after.r.map((r) => r.display).filter(Boolean) : [];
+  // Tab hygiene (native): a successful run closes its own job tab — the recipe's tidy-up step already
+  // dismissed the reveal and the key is stored. A failed run keeps the tab: the CLI's "finish by hand"
+  // message points the human at it.
+  await chrome.tabs.remove(tab.id).catch(() => {});
   return { key: found, account, newRows, sawBefore: !!before, rowDisplays };
 }
 
@@ -1052,7 +1077,15 @@ async function handleJob(job, opt = {}) {
     }
     case "tidytabs": { // close duplicate-host tabs (the active one wins per host) and stray new-tab
       // or blank pages (inactive only). Gmail, the work tab and whatever the user is looking at stay.
+      // Also closes other sessions' stored work tabs: tab management is keyrack's own job, and a dead
+      // agent session's tab (deepgram, resend, ...) is this tool's litter, not the user's.
       const keep = await workTab(ses);
+      const stored = await chrome.storage.session.get(null);
+      for (const [k, v] of Object.entries(stored || {})) {
+        if (!k.startsWith("workTab:") || typeof v !== "number" || v === keep.id) continue;
+        await chrome.tabs.remove(v).catch(() => {});
+        await chrome.storage.session.remove(k).catch(() => {});
+      }
       const tabs = await chrome.tabs.query({});
       const seen = new Map(); // host -> kept tab
       const closed = [];
@@ -1146,7 +1179,8 @@ async function handleJob(job, opt = {}) {
             if (last && last.refuse) throw new RunError("revoke-refused", `Refused to revoke: ${last.why}`, where);
             await sleep(500);
           }
-          if (!c) throw new RunError("step-failed", `Couldn't find the "${[].concat(text)[0]}" ${what}` + (last && last.why ? ` (${last.why})` : ""), where);
+          if (!c) throw new RunError("step-failed", `Couldn't find the "${[].concat(text)[0]}" ${what}` + (last && last.why ? ` (${last.why})` : "")
+            + (r.armed ? ` [armed: ${JSON.stringify(r.armed)}]` : ""), where);
           dialogs.push(...(c.dialogs || []));
           await sleep(800);
         }
@@ -1165,9 +1199,12 @@ async function handleJob(job, opt = {}) {
           const rows = await inPage(t.id, listKeyRows);
           if (!Array.isArray(rows)) return null;
           const still = rows.filter(ours);
-          return !still.length || still.every((x) => /revoked|inactive/i.test(x.text)) ? { ok: true } : null;
+          return !still.length || still.every((x) => /revoked|inactive|disabled/i.test(x.text)) ? { ok: true } : null;
         }, 10000);
         if (!gone && await unhandled()) throw new RunError("confirm-unhandled", UNHANDLED, where);
+        // Tab hygiene: a successful revoke closes its own tab (the row is gone, copies are cleaned);
+        // a refusal keeps it — the human may want to see the dialog the recipe wouldn't answer.
+        await chrome.tabs.remove(t.id).catch(() => {});
         return { data: { revoked: !!gone, by: r.by, display: r.display, rowText: r.rowText } };
       } finally {
         revokeBusy = false;
@@ -1246,7 +1283,7 @@ async function handleJob(job, opt = {}) {
     case "fill": {
       const t = await workTab(ses);
       const step = job.cmd === "click"
-        ? { action: "click", text: a.text, selector: a.selector || null, attrs: true, unique: DESTRUCTIVE.test(String(a.text || "")) }
+        ? { action: "click", text: a.text, selector: a.selector || null, attrs: true, unique: DESTRUCTIVE.test(String(a.text || "")), ...(a.sameTab ? { sameTab: true } : {}), ...(a.pick != null ? { pick: a.pick } : {}) }
         : { action: "fill", selector: a.selector, value: a.value, label: a.selector };
       retry.lastError = null;
       let amb = null;
@@ -1260,9 +1297,25 @@ async function handleJob(job, opt = {}) {
       await sleep(800);
       const loaded = await waitLoaded(t.id);
       const d = await drive(ses);
-      const { attrs: _a, unique: _u, ...saved } = step; // drive-only matching options are not recipe fields
+      const { attrs: _a, unique: _u, sameTab: _st, pick: _pk, ...saved } = step; // drive-only matching options are not recipe fields
       d.steps.push(saved);
       await set(driveKey(ses), d);
+      return { data: { url: loaded.url, title: loaded.title, ...(r && r.ok && r.opened != null ? { opened: r.opened, hit: r.hit } : {}) } };
+    }
+    case "openlink": {
+      // Magic-link logins: the page's own click handler never fires for a synthetic click (see findLink in
+      // engine.js), so the background takes the href and navigates the work tab to it. Tab navigation needs
+      // no user activation; the link's redirect chain signs the profile in like any other page load.
+      const t = await workTab(ses);
+      const found = await inPage(t.id, findLink, { text: a.text }).catch(() => null);
+      if (!found || !found.ok) {
+        const seen = found && Array.isArray(found.seen) ? ` (saw: ${found.seen.join(" | ").slice(0, 300)})` : "";
+        throw new Error(`Couldn't open link "${a.text}": ${found ? found.why : "page error"}${seen}`);
+      }
+      await chrome.tabs.update(t.id, { url: found.href, active: true });
+      await waitLoaded(t.id);
+      await sleep(800);
+      const loaded = await waitLoaded(t.id);
       return { data: { url: loaded.url, title: loaded.title } };
     }
     case "readkey": {

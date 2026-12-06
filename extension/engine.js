@@ -240,14 +240,17 @@ function doStep(step) {
     window.__ksPendingSelect = { el, value: opt.value, want: [norm(opt.text)] };
     return { ok: true, select: true };
   }
-  if (step.selector && step.action === "click" && step.pick != null && !labelled) {
+  if (step.selector && step.action === "click" && step.pick != null) {
+    // selector + --pick = an explicit positional pick of the selector's Nth visible match. Works for
+    // unlabeled icon controls (replicate's row dialog triggers: no aria-label, no text) where the
+    // text tiers below would refuse.
     try { el = choose(deepQuery(step.selector).filter(visible)); } catch (_) {}
   } else {
     try { el = step.selector ? deepQuery(step.selector).find((x) => !inPromo(x)) || null : null; } catch (_) {}
     if (el && step.action === "click" && labelled && !rank(el)) el = null;
   }
   if (!el && step.action === "click" && labelled) {
-    const sel = "button, a, [role=button], [role=menuitem], [role=tab], [role=option], input[type=submit], label" + (step.attrs ? ", [data-identifier], [data-email], [role=link]" : "");
+    const sel = "button, a, [role=button], [role=menuitem], [role=tab], [role=option], input[type=submit], label, summary" + (step.attrs ? ", [data-identifier], [data-email], [role=link]" : "");
     const all = deepQuery(sel).filter((c) => visible(c) && !inPromo(c));
     // If a dialog is open, its buttons win (e.g. "Generate Key" on the page vs in the modal).
     const inDialog = all.filter((c) => { const d = c.closest(DLG); return d && !isConsent(d); });
@@ -267,6 +270,15 @@ function doStep(step) {
   if (!el || !visible(el)) return { ok: false, why: el ? "not visible" : "not found", consent: !!window.__ksConsentDone, seen: deepQuery("button").filter(visible).map((b) => maskKeys(textOf(b))).slice(0, 15) };
   if (step.dryRun) return { ok: true, found: maskKeys((el.innerText || el.value || "").trim().slice(0, 40)) }; // canary: locate only
   if (step.action === "click") {
+    // SSO popups ("Continue with Google") need the user activation a synthetic click doesn't carry: the
+    // site's window.open is popup-blocked and the site says "Google didn't open". Drive clicks can ask for
+    // same-tab navigation instead: the OAuth redirect chain works identically in this tab. Restored shortly
+    // after, so the page keeps its normal behavior for everything else.
+    if (step.sameTab) {
+      const orig = window.open;
+      window.open = (u) => { try { if (u) window.location.href = String(u); } catch (_) {} return null; };
+      setTimeout(() => { try { window.open = orig; } catch (_) {} }, 5000);
+    }
     el.scrollIntoView({ block: "center" });
     // Links that open a new tab would leave our work tab behind: open them here instead.
     const link = el.closest("a[target]");
@@ -274,6 +286,11 @@ function doStep(step) {
     // Revoke flows: answer a native confirm() OK only if its text contains step.autoConfirm.
     const seen = (window.__ksDialogs || []).length;
     if (step.autoConfirm != null) window.__ksAutoConfirm = step.autoConfirm;
+    // What this click visibly opens (menus/popovers/dialogs): diagnostics for a press that opens and
+    // instantly closes again (Base UI row menus toggle on click), and the guard for the plain branch below.
+    const OPENABLE = '[role=menu], [role=listbox], [role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]';
+    const openNow = () => [...document.querySelectorAll(OPENABLE)].filter(visible).length;
+    const openBefore = openNow();
     // The dialog the create click sits in: readKey/revealKey look there when the dialog shows the new key in place
     // (Firecrawl, Exa: the same dialog node turns into "here is your key", so no NEW dialog ever opens).
     // No dialog role (Firecrawl: a plain position:fixed overlay div): the nearest fixed ancestor below <body>.
@@ -301,9 +318,15 @@ function doStep(step) {
       // Select options keep the real coordinates + pointermove: there the trigger was just pressed and
       // Radix Select needs the pointer to have travelled (Langfuse "No expiration").
       const o = { bubbles: true, cancelable: true, composed: true, view: window, button: 0, buttons: 1,
-        ...(item && item.matches('[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]') ? {} : at(trigger)) };
+        ...(item && item.matches('[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]') ? {}
+          // Menu triggers (Base UI row menus, Anthropic console overflow): the dispatch shape that provably
+          // opens them is the arming click's — every event at (0,0), no leading pointermove. A centre-
+          // coordinate pointermove before the press reads as a pointer that teleports in, and Base UI
+          // treats the press as a drag-away: the menu never opens. (Select/combobox triggers keep the
+          // real coordinates: there the pointer travel is required — Langfuse.)
+          : !item && trigger.matches('[aria-haspopup], button[aria-controls]') ? {} : at(trigger)) };
       const p = { pointerId: 1, pointerType: "mouse", isPrimary: true };
-      if (item && "clientX" in o) trigger.dispatchEvent(new PointerEvent("pointermove", { ...o, ...p, buttons: 0 }));
+      if ("clientX" in o) trigger.dispatchEvent(new PointerEvent("pointermove", { ...o, ...p, buttons: 0 }));
       trigger.dispatchEvent(new PointerEvent("pointerdown", { ...o, ...p }));
       trigger.dispatchEvent(new MouseEvent("mousedown", o));
       trigger.dispatchEvent(new PointerEvent("pointerup", { ...o, ...p, buttons: 0 }));
@@ -318,12 +341,17 @@ function doStep(step) {
       const o = { bubbles: true, cancelable: true, composed: true, view: window, button: 0, buttons: 1, ...at(el) };
       const P = typeof PointerEvent === "function" ? PointerEvent : MouseEvent;
       const p = { pointerId: 1, pointerType: "mouse", isPrimary: true };
+      // A press can itself open the control (Base UI row menus — Anthropic console overflow — open on
+      // pointerdown, and their click handler toggles): if the pointer sequence visibly opened a menu,
+      // listbox, or dialog, the trailing click() would close it again. The arming click in listKeyRows
+      // avoids this via the trigger's aria-expanded; controls without that attribute get the same guard
+      // by counting what opened.
       el.dispatchEvent(new P("pointermove", { ...o, ...p, buttons: 0 }));
       el.dispatchEvent(new P("pointerdown", { ...o, ...p }));
       el.dispatchEvent(new MouseEvent("mousedown", o));
       el.dispatchEvent(new P("pointerup", { ...o, ...p, buttons: 0 }));
       el.dispatchEvent(new MouseEvent("mouseup", { ...o, buttons: 0 }));
-      if (el.isConnected && visible(el)) el.click();
+      if (el.isConnected && visible(el) && openNow() <= openBefore) el.click();
     }
     // An option of a custom select (Radix/shadcn: the list is in a portal outside the dialog): remember which trigger
     // must show it, for selectApplied. The trigger is the element that controls the list, else the last one opened.
@@ -342,7 +370,11 @@ function doStep(step) {
     }
     window.__ksPendingSelect = pending;
     if (step.autoConfirm != null) window.__ksAutoConfirm = null;
-    return { ok: true, dialogs: (window.__ksDialogs || []).slice(seen), ...(pending ? { select: true } : {}) };
+    // (self-contained mask: module globals don't survive inPage serialization)
+    const KM = /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
+    const mk = (s) => String(s || "").replace(KM, "[KEY]");
+    const hitDesc = `${el.tagName.toLowerCase()}${el.getAttribute("aria-label") ? `[${mk(el.getAttribute("aria-label"))}]` : `[${mk((el.innerText || "").trim().slice(0, 30))}]`}`;
+    return { ok: true, dialogs: (window.__ksDialogs || []).slice(seen), opened: Math.max(0, openNow() - openBefore), hit: hitDesc, ...(pending ? { select: true } : {}) };
   } else {
     // {date} = today, {date+N} = N days from today (an expiry date field).
     const value = String(step.value || "").replace(/\{date(?:\+(\d{1,4}))?\}/g, (_, n) =>
@@ -353,6 +385,31 @@ function doStep(step) {
     el.dispatchEvent(new Event("change", { bubbles: true }));
   }
   return { ok: true };
+}
+
+// Magic-link logins (Anthropic's console email, and most "click the link we sent you" flows): the link
+// can't be clicked synthetically — mail apps gate their link handlers on isTrusted and open through a
+// window.open reference captured at page load, so neither a synthetic click nor a click-time sameTab
+// patch reaches it. Instead the background reads the href and navigates the tab to it itself; the
+// link's redirect chain then signs the profile in like any other page load. One match only: a refusal
+// lists what was seen (masked), never picks "the first one".
+function findLink(step) {
+  // self-contained: inPage serializes the function alone, so no module globals here
+  const KEY_RE = /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
+  const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+  const norm = (s) => (s || "").replace(/\s+/g, " ").trim().toLowerCase();
+  const textOf = (el) => norm(el.innerText || el.getAttribute("aria-label") || el.title);
+  const maskKeys = (s) => String(s || "").replace(KEY_RE, (k) => `[KEY-LIKE ${(k.match(/^[A-Za-z]+[_\-]/) || [""])[0]}… ${k.length} chars]`);
+  const want = norm(step.text);
+  if (!want) return { ok: false, why: "no text given" };
+  const links = [...document.querySelectorAll("a[href]")].filter(visible);
+  const label = (a) => textOf(a) || norm(a.textContent);
+  const hits = links.filter((a) => label(a) === want || label(a).includes(want));
+  if (!hits.length) return { ok: false, why: "not found", seen: links.slice(0, 15).map((a) => maskKeys(label(a))) };
+  if (hits.length > 1) return { ok: false, why: `${hits.length} links match`, seen: hits.slice(0, 15).map((a) => maskKeys(label(a))) };
+  const href = hits[0].href || hits[0].getAttribute("href"); // the property resolves relative hrefs; the attribute is minidom's only channel
+  if (!href || !/^https?:/i.test(href)) return { ok: false, why: "link is not an http(s) URL", seen: [maskKeys(String(href || "(empty)"))] };
+  return { ok: true, href };
 }
 
 // Did the last select step stick? (doStep left window.__ksPendingSelect.) A custom select's trigger must show the
@@ -759,7 +816,7 @@ function describePage() {
   // Tag + disabled state, so a dead click is diagnosable from look alone (a disabled control still looks clickable).
   const tag = (el) => el.tagName.toLowerCase().replace(/^(\w*)$/, "<$1>") + (el.getAttribute("role") ? `[${el.getAttribute("role")}]` : "");
   const dead = (el) => { try { return el.disabled || el.getAttribute("aria-disabled") === "true" || el.closest("[aria-disabled=true], [data-disabled=true]") != null; } catch (_) { return false; } };
-  const clickables = [...new Set([...document.querySelectorAll("button, a, [role=button], [role=menuitem], [role=tab], input[type=submit]")]
+  const clickables = [...new Set([...document.querySelectorAll("button, a, [role=button], [role=menuitem], [role=tab], input[type=submit], summary")]
     .filter(visible).map((el) => (dead(el) ? `${label(el)} ${tag(el)} DISABLED` : `${label(el)} ${tag(el)}`)).filter((l) => l.replace(/<\w+>(\[\w+\])?/, "").trim())
   )].slice(0, 120).map(mask);
   const inputs = [...document.querySelectorAll("input:not([type=hidden]), textarea, select")].filter(visible).map((el) => ({
@@ -768,14 +825,25 @@ function describePage() {
     label: (el.labels && el.labels[0] ? el.labels[0].innerText.trim() : el.getAttribute("aria-label") || ""),
     id: el.id || "",
   }));
-  return { url: location.href, title: document.title, clickables, inputs, text: mask(document.body.innerText).slice(0, 4000) };
+  // Form diagnostics: what would actually submit, and what gates it (disabled attr vs aria-disabled,
+  // CSRF token present). Self-contained + masked: inPage serialization means no module globals here.
+  const forms = [...document.querySelectorAll("form")].filter(visible).map((f) => ({
+    action: f.getAttribute("action") || "", method: (f.method || "get").toUpperCase(),
+    buttons: [...f.querySelectorAll("button, input[type=submit]")].map((b) => ({
+      label: mask(label(b)), type: b.getAttribute("type") || "submit",
+      disabled: !!b.disabled, ariaDisabled: b.getAttribute("aria-disabled") || "",
+      name: b.name || "",
+    })),
+    hiddenFields: [...f.querySelectorAll("input[type=hidden]")].map((h) => h.name).slice(0, 12),
+  })).slice(0, 6);
+  return { url: location.href, title: document.title, clickables, inputs, forms, text: mask(document.body.innerText).slice(0, 4000) };
 }
 
 // Finds each key row on a "your API keys" list: the site's masked display (e.g. virlo_tkn_03uM••••),
 // the row's text, and any internal key ID the page carries (data-* attributes, links, React keys).
 // Pages that show no masked key at all (e.g. "name (d3f)") fall back to table/grid rows
 // (tbody tr, [role=row]) with display null; those rows can only be picked by click.rowText.
-function listKeyRows(opts) {
+async function listKeyRows(opts) {
   // A word ending in "..." / "…" ("Search everything...", "Checking status…") is UI text, not a mask:
   // a dotted mask needs 2+ shown characters after the dots ("sk-...xxxx"); bullets may end the display.
   // "•••••••• Key ending in L87x" (Tavily) is a mask too; its display is kept as "••••••••xxxx".
@@ -783,6 +851,20 @@ function listKeyRows(opts) {
   const KEY_RE = /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
   const masks = (s) => (String(s || "").match(MASK_RE) || []).map((m) => m.replace(/\s*(?:key\s+)?ending\s+in\s*/i, ""));
   const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+  // Hover-gated row controls (replicate's token rows conjure a delete icon on hover): React delegates
+  // mouseover at the root, so synthetic over/move events fire its onMouseEnter and render the controls
+  // before we scan. Row first, then children — mimicking the cursor moving inward. Sync: the caller
+  // sleeps once for all rows, not once per row.
+  const hoverRow = (el) => {
+    const o = { bubbles: true, cancelable: true, composed: true, view: window, buttons: 0 };
+    const P = typeof PointerEvent === "function" ? PointerEvent : MouseEvent;
+    for (const t of [el, ...el.querySelectorAll("*")].slice(0, 40)) {
+      t.dispatchEvent(new P("pointerover", { ...o, pointerId: 1, pointerType: "mouse", isPrimary: true }));
+      t.dispatchEvent(new MouseEvent("mouseover", o));
+      t.dispatchEvent(new P("pointermove", { ...o, pointerId: 1, pointerType: "mouse", isPrimary: true }));
+      t.dispatchEvent(new MouseEvent("mousemove", o));
+    }
+  };
   // Smallest visible elements whose text contains exactly one masked key
   // (the prefix and the dots are often in separate text nodes).
   const hits = [...document.body.querySelectorAll("*")].filter((el) =>
@@ -819,6 +901,10 @@ function listKeyRows(opts) {
     for (const el of cands) if (!cands.some((o) => o !== el && el.contains(o))) found.push([el, null]);
   }
   const rows = [];
+  if (found.length) {
+    for (const [row] of found) hoverRow(row); // conjure hover-gated controls on every row at once
+    await new Promise((r) => setTimeout(r, 400)); // one beat for JS-rendered controls to appear
+  }
   for (const [row, hit] of found) {
     const ids = new Set();
     [row, ...row.querySelectorAll("*")].forEach((el) => {
@@ -837,6 +923,16 @@ function listKeyRows(opts) {
       ids: [...ids].map((x) => x.replace(KEY_RE, (k) =>
         /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(k) ? k
           : `[KEY-LIKE ${k.length} chars, starts ${k.slice(0, 4)}…]`)).slice(0, 12),
+      // Row buttons with no visible label (icon-only controls, Anthropic/Voyage): their aria-label / title,
+      // masked like everything else. This is what a recipe's revoke.rowButton has to match.
+      buttons: [...row.querySelectorAll("button, [role=button], [aria-controls]")].filter(visible).slice(0, 8).map((b) =>
+        String(b.getAttribute("aria-label") || b.title || b.innerText || "").replace(KEY_RE, (k) => `[KEY-LIKE ${k.length} chars]`)
+          .replace(/\s+/g, " ").trim().slice(0, 60)).filter((s) => s),
+      // Controls present in the row but not visible (hover-gated rows). Tells a failed revoke whether a
+      // hover pass (synthetic pointerover) can conjure the control or it simply doesn't exist unhovered.
+      hiddenButtons: [...row.querySelectorAll("button, [role=button], [aria-controls], a, [onclick]")].filter((b) => !visible(b)).slice(0, 8).map((b) =>
+        String(b.getAttribute("aria-label") || b.title || b.innerText || "").replace(KEY_RE, (k) => `[KEY-LIKE ${k.length} chars]`)
+          .replace(/\s+/g, " ").trim().slice(0, 60)).filter((s) => s),
     });
   }
   if (opts && opts.newRow) {
@@ -932,6 +1028,10 @@ function listKeyRows(opts) {
     // Compact element description for refusal messages; attribute values are masked like row ids.
     const desc = (el) => `<${el.tagName.toLowerCase()}${[...el.attributes].slice(0, 4).map((a) =>
       ` ${a.name}=${(a.value || "").replace(KEY_RE, "[KEY]")}`).join("")}>`;
+    // Hover-gated controls (replicate's trash icon) must be conjured before any scan below: one hover
+    // pass + beat, then both branches search a settled row.
+    hoverRow(row.el);
+    await new Promise((r) => setTimeout(r, 400));
     if (want.selector) {
       // An icon-only control (no text, no aria-label): a CSS selector evaluated inside this row only.
       const els = deepAll(row.el, want.selector);
@@ -945,9 +1045,18 @@ function listKeyRows(opts) {
       btn = els[0];
     } else {
       if (!alts.length) return { clicked: false, reason: "no rowButton label" };
-      const btns = deepAll(row.el, "button, a, [role=button]");
+      // [aria-haspopup]: some rows' overflow trigger is a plain element with a menu aria-label but no
+      // button role (Anthropic 2026 console: <div aria-haspopup="menu" aria-label="More actions for <name>">).
+      // [onclick]: icon controls that are bare clickable elements (replicate's hover trash).
+      const btns = deepAll(row.el, "button, a, [role=button], [aria-haspopup], [onclick]");
       let tier = btns.filter((b) => alts.includes(label(b)));
       if (!tier.length) tier = btns.filter((b) => alts.some((a) => label(b).includes(a)));
+      // Icon-only buttons whose innerText is an icon-font glyph (Anthropic's "" overflow): the glyph
+      // shadows the aria-label in label(), so match on the aria-label/title when text found nothing.
+      if (!tier.length) {
+        const al = (b) => norm(b.getAttribute("aria-label") || b.title);
+        tier = btns.filter((b) => alts.some((x) => { const l = al(b); return l && (alts.includes(l) || l.includes(x)); }));
+      }
       tier = tier.filter((b) => !tier.some((o) => o !== b && o.contains(b)));
       if (tier.length > 1) return { clicked: false, reason: `${tier.length} matching buttons in that row` };
       btn = tier[0] || null;
@@ -955,11 +1064,14 @@ function listKeyRows(opts) {
     if (!btn) return { clicked: false, reason: "no matching button in that row" };
     // Context for revokeStep: our row, its name and display, every other row's name/display, the dialogs and
     // menus already open (so the confirmation this click opens is told apart from anything stale).
-    const DSEL = '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open], .ant-popconfirm, .ant-popover, .ant-modal-confirm, [role=menu], [role=listbox]';
+    const DSEL = '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open], .ant-popconfirm, .ant-popover, .ant-modal-confirm, [role=menu], [role=listbox], .r8-dialog';
     window.__ksRevoke = {
       row: row.el, trigger: btn, display: row.display, name: want.name || leafName(row.el), rowName: leafName(row.el),
       others: rows.filter((r) => r !== row).map((r) => ({ display: r.display, name: leafName(r.el) })),
-      pre: [...document.querySelectorAll(DSEL)],
+      // Pre-click dialogs/menus WITH their visibility: replicate pre-renders every row's confirm dialog
+      // hidden and UNHIDES the same node on click — a pre-existing node isn't stale if it was hidden
+      // before our click (that's the one that opened).
+      pre: [...document.querySelectorAll(DSEL)].map((d) => ({ d, was: !!visible(d) })),
     };
     if (want.autoConfirm != null) window.__ksAutoConfirm = want.autoConfirm;
     const seen = (window.__ksDialogs || []).length;
@@ -977,8 +1089,18 @@ function listKeyRows(opts) {
     } else {
       btn.click();
     }
+    // Did the trigger's dialog actually open? Diagnoses a confirm step that finds nothing: expanded=false
+    // means the synthetic click never opened it (trust-gated library); expanded=true means it opened but
+    // the confirm step couldn't see it (stale ctx.pre filter, portal role mismatch, …).
+    await new Promise((r) => setTimeout(r, 400));
+    const openBoxes = '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open], .r8-dialog';
     window.__ksAutoConfirm = null;
     return { clicked: true, by, display: row.display, rowText: by === "rowText" ? want.rowText : null,
+      armed: {
+        expanded: trig ? trig.getAttribute("aria-expanded") : null,
+        open: [...document.querySelectorAll(openBoxes)].filter(visible).length,
+        openAll: document.querySelectorAll(openBoxes).length,
+      },
       hooked: !!window.__ksDialogs, dialogs: (window.__ksDialogs || []).slice(seen) };
   }
   return rows.map(({ el, ...r }) => r);
@@ -1010,9 +1132,15 @@ function revokeStep(a) {
     if (!t.length) t = cands.filter((b) => alts.some((x) => label(b).includes(x)));
     return t.filter((b) => !t.some((o) => o !== b && o.contains(b)));
   };
-  const BOX = '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open], .ant-popconfirm, .ant-popover, .ant-modal-confirm';
+  // .r8-dialog: replicate's dialog carries no dialog role at all — class-only (learned live 2026-12-06).
+  const BOX = '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open], .ant-popconfirm, .ant-popover, .ant-modal-confirm, .r8-dialog';
   const fresh = (sel) => {
-    const open = [...document.querySelectorAll(sel)].filter((d) => visible(d) && !CONSENT_TXT.test(d.innerText || "") && !ctx.pre.includes(d));
+    const was = new Map((ctx.pre || []).filter((x) => x.d && x.d.isConnected).map((x) => [x.d, x.was]));
+    const open = [...document.querySelectorAll(sel)].filter((d) => {
+      if (!visible(d) || CONSENT_TXT.test(d.innerText || "")) return false;
+      const p = was.get(d);
+      return p === undefined ? true : !p; // new node, or a pre-existing node hidden before our click
+    });
     return open.filter((d) => !open.some((o) => o !== d && o.contains(d)));
   };
   const click = (el) => {
@@ -1044,8 +1172,8 @@ function revokeStep(a) {
     if (t.length > 1) return { ok: false, refuse: true, why: `${t.length} menu items match` };
     if (!t.length) return { ok: false, why: "menu item not found" };
     const r = click(t[0]);
-    ctx.pre = ctx.pre.filter((d) => d.isConnected); // the menu closes; whatever opens next is the confirmation
-    for (const d of fresh("[role=menu], [role=listbox], [data-radix-popper-content-wrapper], .ant-dropdown")) ctx.pre.push(d);
+    ctx.pre = (ctx.pre || []).filter((x) => x.d.isConnected); // the menu closes; whatever opens next is the confirmation
+    for (const d of fresh("[role=menu], [role=listbox], [data-radix-popper-content-wrapper], .ant-dropdown")) ctx.pre.push({ d, was: true });
     return r;
   }
   // confirm
@@ -1118,5 +1246,5 @@ function openDialogs() {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { KEY_SOURCE, keyRegExp, validateKey, clickUntil, looksLikeLogin, pageFingerprint, hasSelector, reauthHit,
-    doStep, readKey, markPreMint, revealKey, describePage, listKeyRows, revokeStep, openDialogs };
+    doStep, readKey, markPreMint, revealKey, describePage, listKeyRows, revokeStep, openDialogs, findLink };
 }

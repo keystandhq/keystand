@@ -1,0 +1,103 @@
+{
+  "format": "keystand.page/1",
+  "site": "replicate",
+  "name": "Replicate",
+  "category": "image-video",
+  "what": "Run thousands of open-source and proprietary machine learning models in the cloud through an API, or deploy custom models with Cog.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "The premise is straightforward: Replicate runs thousands of open-source machine learning models behind clean API endpoints without forcing you to manage GPU servers. The catalog covers everything from text-to-image models like black-forest-labs/flux-schnell to custom code packaged with Cog. You only pay for what you run, whether that is billed by output images or hardware execution time down to the second.",
+      "The catch sits in how private hardware is billed: custom models on dedicated machines charge for setup and idle waiting time, unless they qualify as fast booting fine-tunes. On public models, though, you only pay for active processing time. Replicate also polices token safety aggressively, scanning public GitHub repositories and disabling leaked credentials automatically.",
+      "Keystand takes care of the handoff. You create the Replicate account, handle billing, and complete any two-factor verification yourself. When an AI agent needs access, `keystand get replicate` opens the tokens page in your browser, creates a 40-character token starting with r8_, and saves REPLICATE_API_TOKEN directly into your environment file so the agent never handles the raw key."
+    ],
+    "sources": [
+      "https://replicate.com/pricing",
+      "https://replicate.com/docs/topics/security/api-tokens",
+      "https://replicate.com/docs/get-started/python"
+    ],
+    "fetchedAt": "2026-12-05"
+  },
+  "ideas": {
+    "value": [
+      "Ask your coding agent: \"Build a Node.js script that generates images from text descriptions using black-forest-labs/flux-schnell.\"",
+      "Create a Python utility to submit prediction jobs and handle file outputs from public models.",
+      "Set up a webhook endpoint to receive prediction results automatically when long-running jobs complete."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-05"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "summary": "Pay as you go for what you use. Models are billed by hardware runtime or by output: CPU time is $0.000100 /sec ($0.36 /hr), while output-billed models include black-forest-labs/flux-schnell at $3.00 / thousand output images and black-forest-labs/flux-1.1-pro at $0.04 / output image.",
+      "cardRequired": null,
+      "paidFrom": "$0.000100 /sec"
+    },
+    "source": "https://replicate.com/pricing",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Limits: 3,000 requests per minute for endpoints other than create prediction (600/min) (https://replicate.com/docs/reference/http)."
+  },
+  "steps": {
+    "value": [
+      "Sign in at [replicate.com](https://replicate.com).",
+      "Open **API tokens** ([replicate.com/account/api-tokens](https://replicate.com/account/api-tokens)).",
+      "Enter a name for the token and click **Create token**.",
+      "Copy the generated token."
+    ],
+    "source": "keystand-run",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed"
+  },
+  "related": [
+    "huggingface",
+    "together",
+    "fireworks",
+    "lumalabs"
+  ],
+  "evidence": [
+    {
+      "url": "https://replicate.com/pricing",
+      "quote": "You only pay for what you use on Replicate. Some models are billed by hardware and time, others by input and output."
+    },
+    {
+      "url": "https://replicate.com/pricing",
+      "quote": "Thousands of open-source machine learning models have been contributed by our community and more are added every day. We also host a wide variety of proprietary models."
+    },
+    {
+      "url": "https://replicate.com/pricing",
+      "quote": "You aren't limited to the public models on Replicate: you can deploy your own custom models using Cog , our open-source tool for packaging machine learning models."
+    },
+    {
+      "url": "https://replicate.com/pricing",
+      "quote": "Unlike public models, most private models (with the exception of fast booting fine-tunes ) run on dedicated hardware so you don't have to share a queue with anyone else."
+    },
+    {
+      "url": "https://replicate.com/pricing",
+      "quote": "CPU \n cpu \n$ 0.000100 /sec\n $ 0.36 /hr \n GPU - CPU 4x GPU RAM - RAM 8GB"
+    },
+    {
+      "url": "https://replicate.com/pricing",
+      "quote": "black-forest-labs / flux-schnell \n The fastest image generation model tailored for local development and personal use \n $3.00 / thousand output images"
+    },
+    {
+      "url": "https://replicate.com/pricing",
+      "quote": "black-forest-labs / flux-1.1-pro \n Faster, better FLUX Pro. Text-to-image model with excellent image quality, prompt adherence, and output diversity. \n $0.04 / output image"
+    },
+    {
+      "url": "https://replicate.com/docs/topics/security/api-tokens",
+      "quote": "They are 40-character strings that always start with r8_ and are required when making API requests."
+    },
+    {
+      "url": "https://replicate.com/docs/topics/security/api-tokens",
+      "quote": "Scans public GitHub repositories for accidentally committed API tokens \n Detects potential token compromise through various security monitoring techniques"
+    },
+    {
+      "url": "https://replicate.com/docs/get-started/python",
+      "quote": "You can run any public model on Replicate from your Python code. Here’s an example that runs black-forest-labs/flux-schnell to generate an image:"
+    }
+  ],
+  "review": "pending",
+  "drafted": "gemini-swarm 2026-12-05"
+}

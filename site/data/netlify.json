@@ -1,0 +1,98 @@
+{
+  "format": "keystand.page/1",
+  "site": "netlify",
+  "name": "Netlify",
+  "category": "hosting",
+  "what": "A hosting platform for deploying web applications, atomic deploys, and serverless functions through Git or a REST API.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Netlify treats web hosting as an automated pipeline: push code to Git or send files to the API, and your site deploys globally with its own preview URL and atomic rollbacks. Everything runs around a unified credit pool for deploys, compute, bandwidth, and web requests, so there are no separate meters to juggle.",
+      "The free tier includes a 300 credit limit each month, and the API allows up to 500 requests per minute. The downside is token permissions: Netlify personal access tokens grant full user account access without narrower scopes, and the UI displays the value only once upon creation. If you ever reset your account password, every existing token is permanently invalidated.",
+      "Keystand keeps automated tools running without giving them raw access to your credentials. You take care of signing up, billing, and two-factor authentication in the browser. When ready, run `keystand get netlify`. Keystand generates the personal access token and saves it directly to `NETLIFY_AUTH_TOKEN` in your environment, so your coding agent never sees the secret."
+    ],
+    "sources": [
+      "https://netlify.com/pricing",
+      "https://docs.netlify.com/api-and-cli-guides/api-guides/get-started-with-api/",
+      "https://docs.netlify.com/manage/accounts-and-billing/user-settings/",
+      "https://open-api.netlify.com/"
+    ],
+    "fetchedAt": "2026-12-05"
+  },
+  "ideas": {
+    "value": [
+      "Ask your coding agent: \"Deploy our documentation site to Netlify and send back the live URL.\"",
+      "Configure automated preview deployments for incoming pull requests using the Netlify CLI.",
+      "Set up a serverless function on Netlify to receive form submissions and forward them to a webhook."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-05"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "summary": "Free forever with a 300 credit limit per month for deploys, compute, bandwidth, and requests. The Personal plan costs $9 a month and includes 1,000 credits, with additional credits at $5 per 500 credits.",
+      "cardRequired": null,
+      "paidFrom": "$9 a month"
+    },
+    "source": "https://netlify.com/pricing",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Rate limits allow up to 500 requests per minute for most API operations, and up to 3 deploys per minute or 100 deploys per day."
+  },
+  "steps": null,
+  "related": [
+    "vercel",
+    "cloudflare",
+    "github",
+    "supabase"
+  ],
+  "evidence": [
+    {
+      "url": "https://netlify.com/pricing",
+      "quote": "Free forever. \nBuild and deploy free forever. \n $0 / forever Close \n Private until you share"
+    },
+    {
+      "url": "https://netlify.com/pricing",
+      "quote": "One credit pool covers deploys, compute, bandwidth, and requests, so you don’t have to watch multiple cost meters."
+    },
+    {
+      "url": "https://netlify.com/pricing",
+      "quote": "Includes usage credits for production deploys, compute, form submissions, bandwidth, and web requests. \n300 credit limit \n1,000 credits included"
+    },
+    {
+      "url": "https://netlify.com/pricing",
+      "quote": "Plan that fits: Personal \n$9 a month \n Choose Free \n Choose Personal \n Choose Pro \n Contact sales"
+    },
+    {
+      "url": "https://netlify.com/pricing",
+      "quote": "Additional credits are available when you enable auto recharge (disabled by default). \n — Not included \n$5 / 500 additional credits"
+    },
+    {
+      "url": "https://docs.netlify.com/api-and-cli-guides/api-guides/get-started-with-api/",
+      "quote": "You can make up to 500 requests per minute for most requests."
+    },
+    {
+      "url": "https://docs.netlify.com/api-and-cli-guides/api-guides/get-started-with-api/",
+      "quote": "Certain operations have their own stricter limits. For example, you can deploy through the Netlify API up to 3 times per minute and up to 100 times per day."
+    },
+    {
+      "url": "https://docs.netlify.com/api-and-cli-guides/api-guides/get-started-with-api/",
+      "quote": "Once you navigate away from this page, you won’t be able to access the value again."
+    },
+    {
+      "url": "https://docs.netlify.com/api-and-cli-guides/api-guides/get-started-with-api/",
+      "quote": "If you reset your Netlify password, all personal access tokens and OAuth tokens created before the reset will be permanently invalidated."
+    },
+    {
+      "url": "https://docs.netlify.com/manage/accounts-and-billing/user-settings/",
+      "quote": "From your Netlify user settings, you can set up 2FA with an authentication app."
+    },
+    {
+      "url": "https://open-api.netlify.com/",
+      "quote": "Netlify is a hosting service for the programmable web. It understands your documents and provides an API to handle atomic deploys of websites"
+    }
+  ],
+  "review": "pending",
+  "drafted": "gemini-swarm 2026-12-05"
+}

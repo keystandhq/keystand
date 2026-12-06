@@ -1,0 +1,69 @@
+{
+  "format": "keystand.page/1",
+  "site": "sendgrid",
+  "name": "Twilio SendGrid",
+  "category": "email",
+  "what": "Cloud email platform and API for sending transactional messages and marketing campaigns.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "SendGrid is the email workhorse of the web. It handles transactional messages and marketing campaigns through a focused API, with endpoints for sending mail, managing contacts, and tracking delivery events. The permissions model is built for safety: rather than handing an application full access to an entire account, custom keys can be restricted to individual actions like mail send.",
+      "Starting out is straightforward: a new account gets a free trial of 100 emails per day for 60 days, with no credit card required. The limitation is time: once those 60 days end, sending more mail requires an upgraded plan. Accounts are also capped at 100 API keys, and the console displays each key only once at creation.",
+      "You handle account registration and two-factor authentication in your browser. Once logged in, running `keystand get sendgrid` generates the key and writes it directly to your SENDGRID_API_KEY environment variable. Your coding agent gets the credential it needs to dispatch email, while the secret token stays off the screen."
+    ],
+    "sources": [
+      "https://sendgrid.com/pricing",
+      "https://www.twilio.com/docs/sendgrid/for-developers/sending-email/quickstart-nodejs",
+      "https://www.twilio.com/docs/sendgrid/ui/account-and-settings/api-keys"
+    ],
+    "fetchedAt": "2026-12-05"
+  },
+  "ideas": {
+    "value": [
+      "Ask your coding agent: \"Write a script that sends a transactional welcome email to new users through the SendGrid Mail Send API.\"",
+      "Ask your coding agent: \"Build a contact form backend that validates submissions and forwards them using SENDGRID_API_KEY.\"",
+      "Ask your coding agent: \"Set up an automated notification service in Node.js using @sendgrid/mail to alert on build failures.\""
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-05"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": false,
+      "summary": "Free trial allows sending up to 100 emails per day for 60 days with no credit card required. After the 60-day trial period ends, an upgraded plan is required to continue sending emails.",
+      "cardRequired": false,
+      "paidFrom": null
+    },
+    "source": "https://sendgrid.com/pricing",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Accounts are limited to 100 API keys (https://www.twilio.com/docs/sendgrid/ui/account-and-settings/api-keys)."
+  },
+  "steps": null,
+  "related": [
+    "resend",
+    "postmark",
+    "mailgun",
+    "twilio"
+  ],
+  "evidence": [
+    {
+      "url": "https://sendgrid.com/pricing",
+      "quote": "Transparent pricing with discounts as you scale. Sign up for a free trial—no credit card required."
+    },
+    {
+      "url": "https://www.twilio.com/docs/sendgrid/for-developers/sending-email/quickstart-nodejs",
+      "quote": "allows you to send up to 100 emails per day for 60 days. After the 60-day trial period ends, you'll need to upgrade your plan to continue sending emails."
+    },
+    {
+      "url": "https://www.twilio.com/docs/sendgrid/for-developers/sending-email/quickstart-nodejs",
+      "quote": "Twilio SendGrid requires customers to enable Two-factor authentication (2FA). You can enable 2FA with SMS"
+    },
+    {
+      "url": "https://www.twilio.com/docs/sendgrid/ui/account-and-settings/api-keys",
+      "quote": "The Twilio SendGrid Console displays the API key only once at creation."
+    }
+  ],
+  "review": "pending",
+  "drafted": "gemini-swarm 2026-12-05"
+}

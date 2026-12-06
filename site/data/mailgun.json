@@ -1,0 +1,68 @@
+{
+  "format": "keystand.page/1",
+  "site": "mailgun",
+  "name": "Mailgun",
+  "category": "email",
+  "what": "Email API and SMTP relay service to send, receive, and track application emails.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Mailgun focuses squarely on developer email delivery through REST APIs and SMTP relay. What sets it apart is domain-level isolation: rather than handing an application full control over the account, sending can be restricted to a domain sending key that only posts messages for one domain. That boundary keeps a project confined to its own sending address.",
+      "Testing is inexpensive, but tight: the free plan provides 100 emails per day and keeps logs for 1 day. Stepping up to real production traffic starts on the Basic plan at $15/mo for 10,000 emails per month. The trade-off is well worth it, since incoming routes and webhook tracking work right away without running an email server.",
+      "Keystand makes handing credentials to local tools safe and quick. You create the Mailgun account, verify your domain, and handle any two-factor checks yourself. When your coding agent needs credentials, running `keystand get mailgun` opens the dashboard in your browser, creates the key, and writes `MAILGUN_API_KEY` straight to your environment file while keeping the secret away from the agent's prompt."
+    ],
+    "sources": [
+      "https://mailgun.com/pricing",
+      "https://documentation.mailgun.com/docs/mailgun/api-reference/mg-auth"
+    ],
+    "fetchedAt": "2026-12-05"
+  },
+  "ideas": {
+    "value": [
+      "Ask your coding agent: \"Wire up transactional welcome emails using the Mailgun Node SDK and `MAILGUN_API_KEY`.\"",
+      "Build an inbound email webhook handler that receives incoming messages and forwards them to a Slack channel.",
+      "Set up automated password reset notifications using domain sending keys restricted to your verified domain."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-05"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "summary": "Free plan includes 100 emails per day, 1 custom sending domain, and 1 day log retention. Basic plan starts at $15/mo for 10,000 emails per month with 5 inbound routes.",
+      "cardRequired": null,
+      "paidFrom": "$15/mo"
+    },
+    "source": "https://mailgun.com/pricing",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": null
+  },
+  "steps": null,
+  "related": [
+    "resend",
+    "sendgrid",
+    "postmark",
+    "twilio"
+  ],
+  "evidence": [
+    {
+      "url": "https://mailgun.com/pricing",
+      "quote": "100 \r\n emails/day included \r\n Try for free \r\nFeatures include: \r\n 100 emails per day \r\n Ticket support \r\n RESTful email APIs and SMTP relay \r\n 1 custom sending domain"
+    },
+    {
+      "url": "https://mailgun.com/pricing",
+      "quote": "Basic \r\n Starting at \r\n $ 15 /mo \r\n 10,000 \r\n emails/mo included \r\n Get started \r\nFeatures include: \r\n No daily email limit"
+    },
+    {
+      "url": "https://mailgun.com/pricing",
+      "quote": "Customizable dashboard New \r\n 1 day log retention \r\n 5 inbound routes \r\n Extra emails & validations"
+    },
+    {
+      "url": "https://documentation.mailgun.com/docs/mailgun/api-reference/mg-auth",
+      "quote": "Domain Sending Keys are API keys that only allow sending messages via a POST call on /messages and /messages.mime endpoints for the domain in which they are created for."
+    }
+  ],
+  "review": "pending",
+  "drafted": "gemini-swarm 2026-12-05"
+}

@@ -1,0 +1,81 @@
+{
+  "format": "keystand.page/1",
+  "site": "perplexity",
+  "name": "Perplexity API",
+  "category": "search",
+  "what": "Search and web-grounded answer APIs with built-in citations, alongside unified routing for frontier models.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Perplexity built its reputation on search-augmented answers: instead of a raw language model guessing facts, the Agent API returns web-grounded answers with built-in citations in one call. Under the hood, its catalog also routes requests across frontier models like `perplexity/glm-5.3` and models from Anthropic and OpenAI using familiar SDK formats.",
+      "The billing setup has a firm boundary: the APIs run on pay-as-you-go pricing with no monthly subscription, but sign-up credit alone will not run calls. Every project requires buying API credits in Billing before calling the Agent API or Orchestrator API. Once funded, you get clean web snippets, page scoring, and multi-model access through a single key.",
+      "Keystand never signs up, tops up balances, or handles 2FA for anyone. You register the account, create the project in the web console, and add credits yourself. When you run `keystand get perplexity`, it opens your browser to create the key and writes it directly to `PERPLEXITY_API_KEY` so your tools can run without the agent ever reading the token."
+    ],
+    "sources": [
+      "https://docs.perplexity.ai/docs/getting-started/quickstart",
+      "https://docs.perplexity.ai/docs/admin/api-key-management",
+      "https://docs.perplexity.ai/api-reference/models-get"
+    ],
+    "fetchedAt": "2026-12-05"
+  },
+  "ideas": {
+    "value": [
+      "Ask your coding agent: \"Build a CLI research assistant that queries the Agent API and displays web citations alongside each answer.\"",
+      "Point an existing OpenAI SDK script to `https://api.perplexity.ai/orchestrator/v1` and test chat completions using model `perplexity/glm-5.3`.",
+      "Build a daily monitoring script using the Search API to fetch ranked web snippets for target search queries."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-05"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": false,
+      "summary": "Pay-as-you-go pricing with no subscription required. Projects must purchase API credits in Billing before calling the Agent API or Orchestrator API; sign-up credit alone is not sufficient.",
+      "cardRequired": null,
+      "paidFrom": "Pay as you go"
+    },
+    "source": "https://docs.perplexity.ai/docs/getting-started/quickstart",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "API credits must be purchased on the Billing page; accounts with only sign-up credit cannot make calls to the Agent or Orchestrator APIs."
+  },
+  "steps": null,
+  "related": [
+    "tavily",
+    "exa",
+    "openrouter",
+    "openai"
+  ],
+  "evidence": [
+    {
+      "url": "https://docs.perplexity.ai/docs/getting-started/quickstart",
+      "quote": "The APIs use pay-as-you-go pricing. You do not need a subscription."
+    },
+    {
+      "url": "https://docs.perplexity.ai/docs/getting-started/quickstart",
+      "quote": "Your project needs API credits. If you only have sign-up credit, open Billing . Buy API credits before you call the Agent API or Orchestrator API."
+    },
+    {
+      "url": "https://docs.perplexity.ai/docs/getting-started/quickstart",
+      "quote": "Get web-grounded answers with built-in citations in one call, or access third-party models from OpenAI, Anthropic, Google, and xAI with web search tools and effort levels."
+    },
+    {
+      "url": "https://docs.perplexity.ai/docs/getting-started/quickstart",
+      "quote": "Frontier and open-weight models through one API key, in the OpenAI or Anthropic request format."
+    },
+    {
+      "url": "https://docs.perplexity.ai/docs/getting-started/quickstart",
+      "quote": "Copy the key before you leave the page. The console shows the full key only once."
+    },
+    {
+      "url": "https://docs.perplexity.ai/docs/admin/api-key-management",
+      "quote": "Important Prerequisites : Before you can generate any API keys, you must first create a project through the Perplexity web interface."
+    },
+    {
+      "url": "https://docs.perplexity.ai/api-reference/models-get",
+      "quote": "List the models available for the Agent API. Returns model identifiers that can be used with the POST /v1/agent endpoint."
+    }
+  ],
+  "review": "pending",
+  "drafted": "gemini-swarm 2026-12-05"
+}

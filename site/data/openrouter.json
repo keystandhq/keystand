@@ -1,0 +1,87 @@
+{
+  "format": "keystand.page/1",
+  "site": "openrouter",
+  "name": "OpenRouter",
+  "category": "llm-inference",
+  "what": "Unified API gateway routing completions across multiple model providers with automatic fallbacks and per-key spend limits.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Most model aggregators tack a markup onto every token, turning routing into an expensive tax. OpenRouter takes a different path: models sell at the provider's list price. Instead of charging per token, OpenRouter takes a flat fee when you buy credits, 5.5% on the Standard plan. That keeps costs predictable when experimenting across different labs.",
+      "The real strength is reliability when providers stumble. If an endpoint errors, fallback routing automatically shifts traffic to an alternative provider, and Zero Completion Insurance ensures you never pay for a failed attempt. Better yet, individual API keys can carry strict credit limits like $50 and an expiry like 90 days. A rogue prompt loop cannot drain your entire account balance.",
+      "Setting up an account and funding credits remains your job, along with any two-factor checks. When it is time to wire up an agent, run `keystand get openrouter`. We open your dashboard in the browser, generate a scoped key, and save it straight to your `.env` file so the agent never handles raw secrets."
+    ],
+    "sources": [
+      "https://openrouter.ai/pricing",
+      "https://openrouter.ai/docs/api-reference/authentication"
+    ],
+    "fetchedAt": "2026-12-05"
+  },
+  "ideas": {
+    "value": [
+      "Ask your coding agent: \"Build a command-line question answering tool using OpenRouter with automatic provider fallbacks.\"",
+      "Point an existing OpenAI SDK project to OpenRouter by setting the base URL to `https://openrouter.ai/api/v1` and configuring `OPENROUTER_API_KEY`.",
+      "Prototype an application using free models on OpenRouter before committing credits to paid upstream providers."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-05"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "summary": "Free models allow 50 requests per day at no cost without a payment card. Paid models draw from prepaid credits at provider list price plus a 5.5% purchase fee on Standard (8% on Business), with no minimum spend.",
+      "cardRequired": false,
+      "paidFrom": "Pay as you go"
+    },
+    "source": "https://openrouter.ai/pricing",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Free model limits rise to 1,000 requests per day after purchasing $10 of credits. Paid models use provider limits."
+  },
+  "steps": {
+    "value": [
+      "Sign in at [openrouter.ai](https://openrouter.ai) and go to **API Keys** ([openrouter.ai/settings/keys](https://openrouter.ai/settings/keys)).",
+      "Click **New key** and enter a name.",
+      "Click **Select expiration** to choose a lifespan (such as **90 days**).",
+      "Click **Choose a credit limit** to set a cap (such as **$50**), then click **Create**.",
+      "Copy the key from the dialog before closing it."
+    ],
+    "source": "keystand-run",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed"
+  },
+  "related": [
+    "openai",
+    "deepseek",
+    "groq",
+    "together"
+  ],
+  "evidence": [
+    {
+      "url": "https://openrouter.ai/pricing",
+      "quote": "Free models are capped at 20 requests per minute and 50 per day, rising to 1,000 per day once your account has bought at least $10 of credits."
+    },
+    {
+      "url": "https://openrouter.ai/pricing",
+      "quote": "OpenRouter's fee is charged when you buy credits, 5.5% on Standard and 8% on Business, never on individual requests."
+    },
+    {
+      "url": "https://openrouter.ai/pricing",
+      "quote": "Routing/fallback can automatically try alternative models, and an attempt that errors is not charged for its model tokens under Zero Completion Insurance ."
+    },
+    {
+      "url": "https://openrouter.ai/pricing",
+      "quote": "Standard and Business have no minimums and no lock-in. You pay only for what you use."
+    },
+    {
+      "url": "https://openrouter.ai/pricing",
+      "quote": "Standard and Business: credit and debit cards, AliPay, and crypto (USDC). Enterprise: invoicing and purchase orders through sales."
+    },
+    {
+      "url": "https://openrouter.ai/docs/api-reference/authentication",
+      "quote": "We recommend setting a credit limit on every key. A key with no limit lets a leaked key or a runaway agent spend your entire balance, including any auto top-ups."
+    }
+  ],
+  "review": "pending",
+  "drafted": "gemini-swarm 2026-12-05"
+}
