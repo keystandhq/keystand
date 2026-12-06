@@ -109,19 +109,10 @@ h1 {
 .m.ok { background: var(--ks-ok-tint); color: var(--ks-ok); }
 .m.no { background: var(--ks-danger-tint); color: var(--ks-danger); }
 
-.needs { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
-.needs li { display: flex; gap: 10px; align-items: flex-start; }
-.n {
-  flex: none;
-  width: 20px; height: 20px;
-  margin-top: 2px;
-  border-radius: 50%;
-  display: inline-grid; place-items: center;
-  background: var(--ks-blue-tint); color: var(--ks-blue-text);
-  font: 600 11px/1 var(--ks-mono);
-}
-.needs b { display: block; font-weight: 600; color: var(--ks-ink); }
-.needs small { display: block; color: var(--ks-muted); font-size: 13px/20px; font: 400 13px/20px var(--ks-font); margin-top: 2px; }
+.need-line { margin: 0 0 6px; font-weight: 600; color: var(--ks-ink); }
+.need-mut { margin: 0 0 10px; color: var(--ks-muted); }
+.need-link { margin: 0; }
+.need-link a { color: var(--ks-blue-text); }
 
 .reassure { text-align: center; color: var(--ks-muted); margin: 32px auto; }
 
