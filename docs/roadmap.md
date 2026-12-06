@@ -12,3 +12,6 @@
    (`docs/recipe-system-plan.md` E).
 8. Recipe lookup: demand (miss lookups) and breakage (failure re-checks with step and kind) from requests the
    product makes anyway, no telemetry ([recipe-lookup.md](recipe-lookup.md)).
+9. Several machines: the key's facts travel with it in the vault, every rotate or revoke updates every vault, and
+   `list`/`check` work on machines without a browser ([multi-machine.md](multi-machine.md)). Moving secrets between
+   machines stays the vault's job.
