@@ -3657,7 +3657,7 @@ def check_entries(entries, only=None, fl=None, check=None, clock=None) -> list:
         before = kgfacts.state_of(e)
         after_e = ledger().update(e["id"], apply)
         after = kgfacts.state_of(after_e)
-        if after != before and after:   # docs/multi-machine.md: a state change goes to every vault item
+        if after != before and after and hasattr(fl, "refresh_facts"):   # docs/multi-machine.md: to every vault item
             try:
                 fl.refresh_facts(e["id"], "expiring" if after == "expiring" else "state changed",
                                  kgfacts.detail(before or "unknown", "->", after))
@@ -3728,6 +3728,9 @@ def vault_list_rows(fl):
 
 
 def origin_of(e, fl=None) -> str:
+    """Only for rows written since docs/multi-machine.md (madeOn/via): older rows show what they always did."""
+    if not (e.get("madeOn") or e.get("via")):
+        return ""
     titles = {n: c.title for n, c in kgstores.STORES.items()}
     return kgmulti.origin_text(e.get("madeOn"), kgfacts.source_of(e), kgfacts.via_of(e) if e.get("via") else None, titles)
 
