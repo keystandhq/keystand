@@ -33,7 +33,7 @@
         "head": 3,
         "tail": 4,
         "maskChar": "...",
-        "example": "sk-ant-xxxxx-xxx...xxxx",
+        "example": "sk-ant-api03-A1B...zzAA",
         "api": "partial_key_hint",
         "confidence": "docs"
       },

@@ -28,7 +28,7 @@
         "tail": 5,
         "maskChar": "...",
         "confidence": "verified-live",
-        "note": "live rows page masks existing keys 5+5 (xxxxx...xxxxx style); no reveal control seen"
+        "note": "live rows page masks existing keys 5+5 (12345...a12b3 style); no reveal control seen"
       },
       "shownOnce": false,
       "listApi": null,
@@ -45,7 +45,7 @@
           "kind": "live",
           "url": "https://www.assemblyai.com/dashboard/api-keys",
           "checked": "2026-12-06",
-          "note": "keys page masks existing keys 5+5 (xxxxx...xxxxx style) with a copy button and an Edit pencil per row; the full value is shown only at creation; Create new API key renders disabled once the plan's key cap is reached"
+          "note": "keys page masks existing keys 5+5 (12345...a12b3 style) with a copy button and an Edit pencil per row; the full value is shown only at creation; Create new API key renders disabled once the plan's key cap is reached"
         }
       ],
       "selfTest": {

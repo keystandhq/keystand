@@ -102,7 +102,7 @@
   "verified": {
     "level": "docs-only",
     "at": "2026-12-05",
-    "notes": "needs human / partial 2026-12-05: Google sign-in created the account (new org 'keyrack-test', role Other). Keys page /settings/user-api-keys > 'Create personal API key' > label, expiration select (needs click with selector 'button'; options 1 day, 7, 30, 90 days, 1 year) and scope preset select map fine, but 'Create key' did nothing (no error text, no key) with a preset chosen and the label filled; scopes default to none and per-group Read/Write buttons are not distinguishable by text. No key created; nothing left on site."
+    "notes": "needs human / partial 2026-12-05: Google sign-in created the account (a new test org, role Other). Keys page /settings/user-api-keys > 'Create personal API key' > label, expiration select (needs click with selector 'button'; options 1 day, 7, 30, 90 days, 1 year) and scope preset select map fine, but 'Create key' did nothing (no error text, no key) with a preset chosen and the label filled; scopes default to none and per-group Read/Write buttons are not distinguishable by text. No key created; nothing left on site."
   },
   "expiry": {
     "days": 30,

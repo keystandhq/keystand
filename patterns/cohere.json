@@ -73,7 +73,7 @@
       },
       "shownOnce": true,
       "listApi": null,
-      "regexFrom": "Live mint 2026-12-05 (lifecycle): dashboard keys carry the cohere_ prefix (cohere_x…xxxx read from screen); payload body remains the documented 40 alphanumerics. The bare [A-Za-z0-9]{40} type stays for older bare keys.",
+      "regexFrom": "Live mint 2026-12-05 (lifecycle): dashboard keys carry the cohere_ prefix (cohere_O…a12B read from screen); payload body remains the documented 40 alphanumerics. The bare [A-Za-z0-9]{40} type stays for older bare keys.",
       "confidence": "live",
       "sources": [
         "https://docs.cohere.com/reference/about"

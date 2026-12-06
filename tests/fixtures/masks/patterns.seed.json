@@ -78,7 +78,7 @@
         "head": 3,
         "tail": 4,
         "maskChar": "...",
-        "example": "sk-ant-xxxxx-xxx...xxxx",
+        "example": "sk-ant-api03-A1B...zzAA",
         "api": "partial_key_hint",
         "confidence": "docs"
       },
@@ -217,7 +217,7 @@
         "tail": 5,
         "maskChar": "...",
         "confidence": "verified-live",
-        "note": "live rows page masks existing keys 5+5 (xxxxx...xxxxx style); no reveal control seen"
+        "note": "live rows page masks existing keys 5+5 (12345...a12b3 style); no reveal control seen"
       },
       "shownOnce": false,
       "listApi": null,
@@ -234,7 +234,7 @@
           "kind": "live",
           "url": "https://www.assemblyai.com/dashboard/api-keys",
           "checked": "2026-12-06",
-          "note": "keys page masks existing keys 5+5 (xxxxx...xxxxx style) with a copy button and an Edit pencil per row; the full value is shown only at creation; Create new API key renders disabled once the plan's key cap is reached"
+          "note": "keys page masks existing keys 5+5 (12345...a12b3 style) with a copy button and an Edit pencil per row; the full value is shown only at creation; Create new API key renders disabled once the plan's key cap is reached"
         }
       ],
       "selfTest": {
@@ -588,7 +588,7 @@
       },
       "shownOnce": true,
       "listApi": null,
-      "regexFrom": "Live mint 2026-12-05 (lifecycle): dashboard keys carry the cohere_ prefix (cohere_x…xxxx read from screen); payload body remains the documented 40 alphanumerics. The bare [A-Za-z0-9]{40} type stays for older bare keys.",
+      "regexFrom": "Live mint 2026-12-05 (lifecycle): dashboard keys carry the cohere_ prefix (cohere_O…a12B read from screen); payload body remains the documented 40 alphanumerics. The bare [A-Za-z0-9]{40} type stays for older bare keys.",
       "confidence": "live",
       "sources": [
         "https://docs.cohere.com/reference/about"
@@ -1130,7 +1130,7 @@
       "display": {
         "shape": "HEAD_TAIL",
         "maskChar": "…",
-        "note": "first and last few chars; live rows show hf_...xxxx style masks",
+        "note": "first and last few chars; live rows show hf_...wxYz style masks",
         "confidence": "live"
       },
       "shownOnce": true,
@@ -1352,7 +1352,7 @@
         "head": 4,
         "tail": 4,
         "maskChar": "...",
-        "example": "xxxx...xxxx",
+        "example": "ABCd...Wx1Y",
         "api": "hidden_key",
         "confidence": "docs"
       },
@@ -1750,7 +1750,7 @@
         "shape": "LABEL_PLUS_TAIL",
         "tail": 3,
         "example": "Name(abc)",
-        "api": "label 'sk-or-xx-xxx...xxxx' (head 3 + tail 3-4)",
+        "api": "label 'sk-or-v1-0a1...2b34' (head 3 + tail 3-4)",
         "confidence": "observed live by Keyrack"
       },
       "shownOnce": true,

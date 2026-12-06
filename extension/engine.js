@@ -912,8 +912,8 @@ function describePage() {
 // (tbody tr, [role=row]) with display null; those rows can only be picked by click.rowText.
 async function listKeyRows(opts) {
   // A word ending in "..." / "…" ("Search everything...", "Checking status…") is UI text, not a mask:
-  // a dotted mask needs 2+ shown characters after the dots ("sk-...xxxx"); bullets may end the display.
-  // "•••••••• Key ending in L87x" (Tavily) is a mask too; its display is kept as "••••••••xxxx".
+  // a dotted mask needs 2+ shown characters after the dots ("sk-...WxYz"); bullets may end the display.
+  // "•••••••• Key ending in W12x" (Tavily) is a mask too; its display is kept as "••••••••W12x".
   const MASK_RE = /[•*·●]{3,}\s*(?:key\s+)?ending\s+in\s*[A-Za-z0-9_\-]{3,8}|[A-Za-z0-9_\-]{2,}(?:[•*·●]{3,}[A-Za-z0-9_\-]{0,8}|(?:\.{3,}|…)[A-Za-z0-9_\-]{2,8})|(?:[•*·●]{3,}|\.{3,}|…)[A-Za-z0-9_\-]{3,8}/gi;
   const KEY_RE = /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
   const masks = (s) => (String(s || "").match(MASK_RE) || []).map((m) => m.replace(/\s*(?:key\s+)?ending\s+in\s*/i, ""));

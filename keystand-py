@@ -1623,7 +1623,7 @@ def mask_fits(display: str, key: str) -> bool:
 
 def visible_random(display: str, prefix: str) -> int:
     shown = re.sub(MASK_CHARS, "", display)
-    # Only a prefix the display actually shows is non-random ("••••••xxxx" shows no "sk_").
+    # Only a prefix the display actually shows is non-random ("••••••123a" shows no "sk_").
     return max(0, len(shown) - len(prefix)) if prefix and shown.startswith(prefix) else len(shown)
 
 
@@ -1767,7 +1767,7 @@ def match_rows(rows, key, prefix, label=None, row_text=None):
         vis = visible_random(fits[0]["display"], prefix)
         if vis >= 6:
             return fits[0], ("mask-fits-one-row", "strong")
-        # A short tail (e.g. OpenAI "sk-...xxxx", ~24 bits) plus our own label, which is unique per site and
+        # A short tail (e.g. OpenAI "sk-...WxYz", ~24 bits) plus our own label, which is unique per site and
         # account and appears in exactly that one row, are two independent pieces of evidence.
         if vis >= 4 and label and sum(1 for r in rows if label in (r.get("text") or "")) == 1 \
                 and label in (fits[0].get("text") or ""):

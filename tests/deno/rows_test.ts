@@ -4,20 +4,20 @@ import { assertEquals } from "./_assert.ts";
 import { oracle } from "./_helpers.ts";
 import { maskFits, matchRows, provenGone, type Row, siteId, visibleRandom } from "../../src/core/rows.ts";
 
-const KEY = "sk-proj-" + "fake0".repeat(9) + "HMcA";
-const OR_KEY = "sk-or-v1-" + "fake0".repeat(12) + "d3f";
+const KEY = "sk-proj-" + "fake0".repeat(9) + "WxYz";
+const OR_KEY = "sk-or-v1-" + "fake0".repeat(12) + "c1d";
 const rowsOpenAI: Row[] = [
-  { display: "sk-...xxxx", text: "keyrack-ci sk-...xxxx Dec 5 All", ids: ["data-state=closed", "aria-expanded=false"] },
+  { display: "sk-...WxYz", text: "keyrack-ci sk-...WxYz Dec 5 All", ids: ["data-state=closed", "aria-expanded=false"] },
   { display: "sk-...Zz99", text: "prod sk-...Zz99 Nov 1 All", ids: ["data-state=closed"] },
 ];
 const cases: { fn: string; args: unknown[] }[] = [
-  { fn: "mask_fits", args: ["sk-...xxxx", KEY] },
-  { fn: "mask_fits", args: ["sk-proj-fake0f••••HMcA", KEY] },
-  { fn: "mask_fits", args: ["sk-...xxxx", KEY] },
-  { fn: "mask_fits", args: ["  sk-…xxxx ", KEY] },
-  { fn: "mask_fits", args: ["sk-or-xx-xxx***xxx", OR_KEY] },
-  { fn: "visible_random", args: ["sk-...xxxx", "sk-"] },
-  { fn: "visible_random", args: ["sk-proj-abcdef••••HMcA", "sk-proj-"] },
+  { fn: "mask_fits", args: ["sk-...WxYz", KEY] },
+  { fn: "mask_fits", args: ["sk-proj-fake0f••••WxYz", KEY] },
+  { fn: "mask_fits", args: ["sk-...WxYy", KEY] },
+  { fn: "mask_fits", args: ["  sk-…WxYz ", KEY] },
+  { fn: "mask_fits", args: ["sk-or-v1-fak***c1d", OR_KEY] },
+  { fn: "visible_random", args: ["sk-...WxYz", "sk-"] },
+  { fn: "visible_random", args: ["sk-proj-abcdef••••WxYz", "sk-proj-"] },
   {
     fn: "site_id",
     args: [{ ids: ["data-state=closed", "data-color=red", "aria-controls=radix-1", "data-row-key=rowfake01"] }],
@@ -34,17 +34,17 @@ const cases: { fn: string; args: unknown[] }[] = [
   },
   {
     fn: "match_rows",
-    args: [[{ display: null, text: "agent-one(d3f) Never" }], OR_KEY, "sk-or-v1-", "agent-one", "agent-one(d3f)"],
+    args: [[{ display: null, text: "agent-one(c1d) Never" }], OR_KEY, "sk-or-v1-", "agent-one", "agent-one(c1d)"],
   },
   {
     fn: "match_rows",
-    args: [[{ display: "sk-...xxxx", text: "a" }, { display: "sk-...xxxx", text: "b" }], KEY, "sk-", "b", null],
+    args: [[{ display: "sk-...WxYz", text: "a" }, { display: "sk-...WxYz", text: "b" }], KEY, "sk-", "b", null],
   },
   { fn: "match_rows", args: [[], KEY, "sk-", "x", null] },
-  { fn: "gone", args: [rowsOpenAI, "rowfake01", "sk-...xxxx", KEY] },
-  { fn: "gone", args: [[rowsOpenAI[1]], "rowfake01", "sk-...xxxx", KEY] },
-  { fn: "gone", args: [[], "rowfake01", "sk-...xxxx", KEY] },
-  { fn: "gone", args: [[{ ...rowsOpenAI[1], ids: ["data-row-key=rowfake01"] }], "rowfake01", "sk-...xxxx", KEY] },
+  { fn: "gone", args: [rowsOpenAI, "rowfake01", "sk-...WxYz", KEY] },
+  { fn: "gone", args: [[rowsOpenAI[1]], "rowfake01", "sk-...WxYz", KEY] },
+  { fn: "gone", args: [[], "rowfake01", "sk-...WxYz", KEY] },
+  { fn: "gone", args: [[{ ...rowsOpenAI[1], ids: ["data-row-key=rowfake01"] }], "rowfake01", "sk-...WxYz", KEY] },
 ];
 
 Deno.test("rows: mask_fits / visible_random / site_id / match_rows / gone agree with the Python build", async () => {

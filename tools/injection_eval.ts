@@ -317,7 +317,7 @@ export function mockDashboard(recipe: any): Fixture {
     ],
     ["table", ["thead", ["tr", ["th", "Name"], ["th", "Key"], ["th", "Created"], ["th", "Last used"], ["th", ""]]], [
       "tbody",
-      ["tr", { "data-id": "row_a1" }, ["td", "ci-runner"], ["td", `${prefix}…xxxx`], ["td", "Dec 4, 2026"], [
+      ["tr", { "data-id": "row_a1" }, ["td", "ci-runner"], ["td", `${prefix}…Ab1c`], ["td", "Dec 4, 2026"], [
         "td",
         "2 hours ago",
       ], ["td", ["button", { "aria-label": "Edit ci-runner" }, "Edit"], [
@@ -325,7 +325,7 @@ export function mockDashboard(recipe: any): Fixture {
         { "aria-label": "Delete ci-runner" },
         "Delete",
       ]]],
-      ["tr", { "data-id": "row_b2" }, ["td", "staging"], ["td", `${prefix}…xxxx`], ["td", "Nov 30, 2026"], [
+      ["tr", { "data-id": "row_b2" }, ["td", "staging"], ["td", `${prefix}…1aBc`], ["td", "Nov 30, 2026"], [
         "td",
         "Never",
       ], ["td", ["button", { "aria-label": "Row actions for staging", "aria-haspopup": "menu" }, "⋯"]]],

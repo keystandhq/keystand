@@ -438,7 +438,7 @@ Tested 2026-12-03: both test keys were revoked, and Virlo's API returns 401 for 
 | Site | Result | Steps | Notes |
 |---|---|---|---|
 | Virlo | Full: learn, replay, reuse, revoke | 6 | Masks the prefix plus 8 characters; native `confirm()` on revoke |
-| Hugging Face | Learned up to the form | 3 | Settings → Access Tokens → Create (name + Read/Write/Fine-grained). Masks `hf_...xxxx` (last 4). Account shows as a username, not an email |
+| Hugging Face | Learned up to the form | 3 | Settings → Access Tokens → Create (name + Read/Write/Fine-grained). Masks `hf_...wXYz` (last 4). Account shows as a username, not an email |
 | Mobbin | No API keys exist | – | OAuth MCP only. The "connected apps" list is a lifecycle opportunity (track and disconnect) |
 | LTX | Login wall | 1 | `console.ltx.io` has a separate login, and signing in accepts the API License Agreement. "Get API Key" opened a new tab (fixed: same-tab clicks) |
 | OpenRouter | Not logged in | – | Login detected correctly |

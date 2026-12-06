@@ -24,10 +24,10 @@ def errs(r):
 
 
 class StructuralIdTest(unittest.TestCase):
-    COHERE = [{"display": "•" * 7 + "e72U", "text": "keyrack-cohere-test •••••••xxxx Rename Delete",
+    COHERE = [{"display": "•" * 7 + "a12B", "text": "keyrack-cohere-test •••••••a12B Rename Delete",
                "ids": ["data-testid=td-before", "data-component=ApiKeyName", "data-component=ApiKeyString",
                        "data-source-file=KeyPreview.tsx", "data-component=ApiKeyActions", "data-element=Button"]},
-              {"display": "•" * 7 + "ft8Y", "text": "default •••••••xxxx Rename Delete",
+              {"display": "•" * 7 + "cd3E", "text": "default •••••••cd3E Rename Delete",
                "ids": ["data-testid=td-before", "data-component=ApiKeyName", "data-component=ApiKeyString",
                        "data-source-file=KeyPreview.tsx", "data-component=ApiKeyActions", "data-element=Button"]}]
 
@@ -39,7 +39,7 @@ class StructuralIdTest(unittest.TestCase):
         self.assertEqual(kg.site_id({"ids": ["data-row-key=rowfake01"]}), "rowfake01")
 
     def test_cohere_rows_are_recorded_by_display(self):
-        key = "cohere_" + "k9" * 15 + "e72U"
+        key = "cohere_" + "k9" * 15 + "a12B"
         rec = kg.site_record(self.COHERE[0], "mask+label", "strong", rows=self.COHERE, key=key)
         self.assertEqual((rec["siteKeyId"], rec["rowBy"]), (None, "display"))
 
@@ -49,7 +49,7 @@ class StructuralIdTest(unittest.TestCase):
 
     def test_a_ledger_with_a_structural_id_must_be_matched_again(self):
         e = {"id": "k1", "site": "cohere", "label": "keyrack-cohere-test", "status": "active",
-             "siteRecord": {"siteKeyId": "ApiKeyName", "display": "•" * 7 + "e72U", "confidence": "strong", "rowBy": "siteKeyId"}}
+             "siteRecord": {"siteKeyId": "ApiKeyName", "display": "•" * 7 + "a12B", "confidence": "strong", "rowBy": "siteKeyId"}}
         self.assertIn("no way to find", kg.revoke_job_args(e, recipe())[2])
 
     def test_revoke_job_carries_every_identity(self):

@@ -38,7 +38,7 @@ Keystand's whole premise is "the agent never sees the key". Stores must preserve
 
 Consequences:
 
-- `keystand-py get` returns metadata only: `{id, site, account, store, pointer, masked: "sk-…xxxx", created, reused: true|false}`. Mask shows at most the known public prefix plus last 4, and never for keys shorter than 20 chars (then show length only).
+- `keystand-py get` returns metadata only: `{id, site, account, store, pointer, masked: "sk-…a1b2", created, reused: true|false}`. Mask shows at most the known public prefix plus last 4, and never for keys shorter than 20 chars (then show length only).
 - There is no `keystand read` / `keystand reveal` command that prints a secret in the agent-facing CLI. A human-only reveal exists (section 8) behind an out-of-band confirmation and prints to a TTY that is not the agent's (or copies to clipboard with a 30 s auto-clear), never to a pipe.
 - `find` on a store returns a pointer plus a boolean "exists/works", never the value. Reuse checking uses the recipe's `check` endpoint inside the helper (value stays in helper memory), and the outcome is "reusable: yes/no".
 - Delivery to the agent's runtime is by reference: `.env` file (0600, gitignored), or a store that injects at process launch (`keystand run -- cmd`, which resolves pointers into the child's env, see 3.2). The agent sees `OPENAI_API_KEY` as a variable name, not a value.

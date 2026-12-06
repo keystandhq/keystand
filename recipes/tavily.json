@@ -46,7 +46,7 @@
   "verified": {
     "level": "lifecycle",
     "at": "2026-12-05",
-    "notes": "Full lifecycle run live 2026-12-05 through Keyrack (profile-b profile): Create API key > name > Create; key (tvly-) read from screen; check /usage valid; row matched certain (creation diff; data-key-name + display '\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022XXXX'); revoked via Actions for > Delete key > Delete key; row gone. Tavily offers no expiry or limit in the create dialog (a usage limit is only in Key settings after creation), so these keys have neither. Needed engine fixes: 'Key ending in XXXX' recognised as a mask; 'Checking status\u2026' no longer mistaken for one."
+    "notes": "Full lifecycle run live 2026-12-05 through Keyrack (a test Chrome profile): Create API key > name > Create; key (tvly-) read from screen; check /usage valid; row matched certain (creation diff; data-key-name + display '\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022XXXX'); revoked via Actions for > Delete key > Delete key; row gone. Tavily offers no expiry or limit in the create dialog (a usage limit is only in Key settings after creation), so these keys have neither. Needed engine fixes: 'Key ending in XXXX' recognised as a mask; 'Checking status\u2026' no longer mistaken for one."
   },
   "docs": [
     "https://docs.tavily.com/documentation/api-reference/endpoint/usage"

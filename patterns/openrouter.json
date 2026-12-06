@@ -27,7 +27,7 @@
         "shape": "LABEL_PLUS_TAIL",
         "tail": 3,
         "example": "Name(abc)",
-        "api": "label 'sk-or-xx-xxx...xxxx' (head 3 + tail 3-4)",
+        "api": "label 'sk-or-v1-0a1...2b34' (head 3 + tail 3-4)",
         "confidence": "observed live by Keyrack"
       },
       "shownOnce": true,

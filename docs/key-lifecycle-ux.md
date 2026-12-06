@@ -283,7 +283,7 @@ Text (H):
 $ keystand discover openai
 OpenAI, account acme: 7 keys on the site.
   3 are Keystand's (exact)        prod-backend, ci-tests, keystand-myapp-1203
-  1 matches a key you imported   staging (strong: sk-xxxx-xx…xxxx)
+  1 matches a key you imported   staging (strong: sk-proj-ab…wxyz)
   3 Keystand has never seen       "Old laptop" (last used 142 days ago), "zapier", "test"
   1 Keystand key is gone          keystand-old-1101 (not on the site any more; nothing to revoke)
 Nothing on the site was changed. Next: keystand-py where --site openai   (find local copies of the 3 new ones)

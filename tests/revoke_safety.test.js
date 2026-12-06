@@ -25,20 +25,20 @@ const clicks = () => {
 };
 
 test("#9 Cohere: a component attribute shared by every row is never a site key id", async () => {
-  mini.install(["body", ["table", ["tbody", cohereRow("keyrack-cohere-test", "e72U"), cohereRow("default", "ft8Y")]]]);
+  mini.install(["body", ["table", ["tbody", cohereRow("keyrack-cohere-test", "a12B"), cohereRow("default", "cd3E")]]]);
   const hits = clicks();
   // The old engine took "ApiKeyName" as the id: 2 rows matched, then (with our row gone) the default row matched.
   assert.strictEqual((await engine.listKeyRows({ click: { siteKeyId: "ApiKeyName", text: "Delete" } })).reason, "0 rows match");
-  mini.install(["body", ["table", ["tbody", cohereRow("default", "ft8Y")]]]);
+  mini.install(["body", ["table", ["tbody", cohereRow("default", "cd3E")]]]);
   assert.strictEqual((await engine.listKeyRows({ click: { siteKeyId: "ApiKeyName", text: "Delete" } })).reason, "0 rows match");
   assert.deepStrictEqual(hits, []);
 });
 
 test("#9 every identity the ledger has must agree before the row is clicked", async () => {
   // Only the other key's row is left and it carries an id that (wrongly) equals ours: the display check refuses.
-  mini.install(["body", ["table", ["tbody", ["tr", { "data-key-id": "keyfake0001" }, ["td", "default"], ["td", B + "ft8Y"], ["td", ["button", "Delete"]]]]]]);
+  mini.install(["body", ["table", ["tbody", ["tr", { "data-key-id": "keyfake0001" }, ["td", "default"], ["td", B + "cd3E"], ["td", ["button", "Delete"]]]]]]);
   const hits = clicks();
-  const r = (await engine.listKeyRows({ click: { siteKeyId: "keyfake0001", text: "Delete", expectDisplay: B + "e72U" } }));
+  const r = (await engine.listKeyRows({ click: { siteKeyId: "keyfake0001", text: "Delete", expectDisplay: B + "a12B" } }));
   assert.strictEqual(r.clicked, false);
   assert.match(r.reason, /different masked key/);
   // Our name shows in another row, not in the matched one: refused.
@@ -62,8 +62,8 @@ test("#9 a row with two matching buttons is refused, never 'the first one'", asy
 async function twoRows(dialog) {
   mini.install(["body",
     ["table", ["tbody",
-      ["tr", ["td", "keyrack-cohere-test"], ["td", B + "e72U"], ["td", ["button", { id: "del-ours" }, "Delete"]]],
-      ["tr", ["td", "default"], ["td", B + "ft8Y"], ["td", ["button", { id: "del-default" }, "Delete"]]]]],
+      ["tr", ["td", "keyrack-cohere-test"], ["td", B + "a12B"], ["td", ["button", { id: "del-ours" }, "Delete"]]],
+      ["tr", ["td", "default"], ["td", B + "cd3E"], ["td", ["button", { id: "del-default" }, "Delete"]]]]],
     ["div", { id: "portal" }]]);
   const hits = [];
   document.querySelector("#del-ours").addEventListener("click", () => {
@@ -73,14 +73,14 @@ async function twoRows(dialog) {
     document.querySelector("#portal").append(d);
   });
   document.querySelector("#del-default").addEventListener("click", () => hits.push("del-default"));
-  assert.ok((await engine.listKeyRows({ click: { display: B + "e72U", text: "Delete", name: "keyrack-cohere-test" } })).clicked);
+  assert.ok((await engine.listKeyRows({ click: { display: B + "a12B", text: "Delete", name: "keyrack-cohere-test" } })).clicked);
   return hits;
 }
 
 test("#9 a confirm dialog that names the OTHER key is refused (two-row mock)", async () => {
   for (const named of [
     ["p", "Delete the key ", ["strong", "default"], "?"], // the other row's name
-    ["p", "Delete key " + B + "ft8Y?"], // the other row's masked display
+    ["p", "Delete key " + B + "cd3E?"], // the other row's masked display
   ]) {
     const hits = await twoRows(["div", { role: "dialog" }, named, ["button", "Cancel"], ["button", "I understand, delete this key"]]);
     const r = await engine.revokeStep({ kind: "confirm", text: "I understand, delete this key", name: "keyrack-cohere-test" });
@@ -100,7 +100,7 @@ test("#9 a dialog that names a key that is not ours, or shows an unknown key, is
 });
 
 test("#9 a dialog naming our key, or naming none (Cohere), is confirmed inside that dialog only", async () => {
-  let hits = await twoRows(["div", { role: "dialog" }, ["p", "Delete ", ["strong", "keyrack-cohere-test"], " (" + B + "e72U)?"], ["button", "Delete"]]);
+  let hits = await twoRows(["div", { role: "dialog" }, ["p", "Delete ", ["strong", "keyrack-cohere-test"], " (" + B + "a12B)?"], ["button", "Delete"]]);
   assert.ok((await engine.revokeStep({ kind: "confirm", text: "Delete", name: "keyrack-cohere-test" })).ok);
   assert.deepStrictEqual(hits, ["del-ours", "dialog:Delete"], "the dialog's Delete, not a row's");
   hits = await twoRows(["div", { role: "dialog" }, ["p", "Are you sure you want to delete this key? You cannot undo this action."],
@@ -110,7 +110,7 @@ test("#9 a dialog naming our key, or naming none (Cohere), is confirmed inside t
 });
 
 test("#9 Sentry: a confirm label that only exists on the page behind the dialog is never clicked", async () => {
-  const hits = await twoRows(["div", { role: "dialog" }, ["p", "Are you sure you want to revoke " + B + "e72U token?"], ["button", "Cancel"], ["button", "Confirm"]]);
+  const hits = await twoRows(["div", { role: "dialog" }, ["p", "Are you sure you want to revoke " + B + "a12B token?"], ["button", "Cancel"], ["button", "Confirm"]]);
   const r = await engine.revokeStep({ kind: "confirm", text: "Delete", name: "keyrack-cohere-test" });
   assert.strictEqual(r.ok, false);
   assert.match(r.why, /not found in the dialog/);

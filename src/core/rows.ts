@@ -77,7 +77,7 @@ export function matchRows(
   if (fits.length === 1) {
     const vis = visibleRandom(fits[0].display!, prefix);
     if (vis >= 6) return [fits[0], ["mask-fits-one-row", "strong"]];
-    // a short tail (OpenAI "sk-...xxxx") plus our own label, unique per site and account, in exactly that row
+    // a short tail (OpenAI "sk-...WxYz") plus our own label, unique per site and account, in exactly that row
     if (
       vis >= 4 && label && rows.filter((r) => (r.text ?? "").includes(label)).length === 1 &&
       (fits[0].text ?? "").includes(label)

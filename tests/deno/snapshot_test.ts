@@ -27,7 +27,7 @@ function h(tag: string, attrs: Record<string, string | boolean> = {}, ...kids: (
   return el;
 }
 
-const KEY = "sk-proj-" + "Ab3x".repeat(10); // runtime-built, never in the source as a key
+const KEY = "sk-proj-" + "Ab1c".repeat(10); // runtime-built, never in the source as a key
 const snap = (root: N, o: Record<string, unknown> = {}) => snapshotPage({ root, epoch: "t", store: false, ...o });
 
 Deno.test("roles, names, levels and refs in Playwright style", () => {

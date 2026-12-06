@@ -27,7 +27,7 @@
         "head": 4,
         "tail": 4,
         "maskChar": "...",
-        "example": "xxxx...xxxx",
+        "example": "ABCd...Wx1Y",
         "api": "hidden_key",
         "confidence": "docs"
       },

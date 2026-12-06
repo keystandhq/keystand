@@ -69,7 +69,7 @@
   "verified": {
     "level": "lifecycle",
     "at": "2026-12-05",
-    "notes": "Engine 7 live 2026-12-05 through Keyrack (profile-b profile): Create API Key > label in the dialog > Create; the dialog closes and the key appears only as dots in its new table row, so readKey.reveal {scope: row} marks the one new row (listKeyRows newRow) and clicks its eye icon ('toggle password visibility'); the key (40 lowercase alphanumerics, no prefix; patterns/webshare.json) is read from that row only. Check GET proxy.webshare.io/api/v2/profile/ valid. Rows show no key characters; the row is pinned at creation by its numeric React row key (the site's key id). Revoke via the row's 'delete api key' > 'Are you sure?' dialog (names no key) > 'Yes, delete it'; row gone. Other rows on the account untouched."
+    "notes": "Engine 7 live 2026-12-05 through Keyrack (a test Chrome profile): Create API Key > label in the dialog > Create; the dialog closes and the key appears only as dots in its new table row, so readKey.reveal {scope: row} marks the one new row (listKeyRows newRow) and clicks its eye icon ('toggle password visibility'); the key (40 lowercase alphanumerics, no prefix; patterns/webshare.json) is read from that row only. Check GET proxy.webshare.io/api/v2/profile/ valid. Rows show no key characters; the row is pinned at creation by its numeric React row key (the site's key id). Revoke via the row's 'delete api key' > 'Are you sure?' dialog (names no key) > 'Yes, delete it'; row gone. Other rows on the account untouched."
   },
   "docs": ["https://apidocs.webshare.io/"]
 }

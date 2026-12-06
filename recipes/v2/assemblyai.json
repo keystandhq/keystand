@@ -51,7 +51,7 @@
           "scope": "row",
           "selector": "button"
         },
-        "note": "No dialog: the mint shows a new table row plus an in-flow success alert (role=status, fades in seconds; the alert hosts no controls). The key is captured from the NEW KEY ROW: the masked display value is itself the copy control - a bare <button> whose label is the masked key (e.g. 'xxxxx...xxxxx'); clicking it copies the real key and the clipboard hook captures it. The engine picks that button among transient siblings by its mask-shaped label (no labeled Copy control exists; text labels Copy/Copy API key/Copy key all missed). Learned 2026-12-06 from three refusal inventories."
+        "note": "No dialog: the mint shows a new table row plus an in-flow success alert (role=status, fades in seconds; the alert hosts no controls). The key is captured from the NEW KEY ROW: the masked display value is itself the copy control - a bare <button> whose label is the masked key (e.g. '12345...abcde'); clicking it copies the real key and the clipboard hook captures it. The engine picks that button among transient siblings by its mask-shaped label (no labeled Copy control exists; text labels Copy/Copy API key/Copy key all missed). Learned 2026-12-06 from three refusal inventories."
       }
     }
   ],

@@ -55,7 +55,7 @@
   "verified": {
     "level": "lifecycle",
     "at": "2026-12-05",
-    "notes": "Full lifecycle run live 2026-12-05 through Keyrack (user@acme profile, zero balance is fine): Create new API key > name > Create API key; key (sk-) read from screen; check /user/balance valid; matched certain at creation, strong by display on re-match; revoked via the row's 2nd icon button > Revoke; row gone. DeepSeek offers no expiry, scope or spend limit per key."
+    "notes": "Full lifecycle run live 2026-12-05 through Keyrack (a personal Chrome profile, zero balance is fine): Create new API key > name > Create API key; key (sk-) read from screen; check /user/balance valid; matched certain at creation, strong by display on re-match; revoked via the row's 2nd icon button > Revoke; row gone. DeepSeek offers no expiry, scope or spend limit per key."
   },
   "account": {
     "note": "Only in a modal: avatar name -> Settings -> Account shows a masked email. No page or whoami found yet; Keyrack records the account as unknown."

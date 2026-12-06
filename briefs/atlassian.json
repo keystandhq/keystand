@@ -111,7 +111,7 @@
     "fetchedAt": "2026-12-06",
     "confidence": "verified",
     "run": { "date": "2026-12-06" },
-    "note": "api.atlassian.com/me is OAuth-Bearer-only (Basic 401s — live-verified; two-strikes hazard if wired). Correct classic check is site-scoped myself, wired into the recipe 2026-12-06 (url $VAR + {b64()} expansion live in both runners; domain guard runs on the expanded host). Set ATLASSIAN_SITE (e.g. profile-b) + ATLASSIAN_EMAIL. Propagation: brand-new tokens 401 for up to ~a minute — check only after a wait, or you burn a strike toward a false invalid. An unset env var means no request, verdict unknown."
+    "note": "api.atlassian.com/me is OAuth-Bearer-only (Basic 401s — live-verified; two-strikes hazard if wired). Correct classic check is site-scoped myself, wired into the recipe 2026-12-06 (url $VAR + {b64()} expansion live in both runners; domain guard runs on the expanded host). Set ATLASSIAN_SITE (e.g. your-site) + ATLASSIAN_EMAIL. Propagation: brand-new tokens 401 for up to ~a minute — check only after a wait, or you burn a strike toward a false invalid. An unset env var means no request, verdict unknown."
   },
   "revoke": {
     "value": {
