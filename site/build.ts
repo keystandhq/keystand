@@ -425,6 +425,7 @@ function renderPage(p: Page, all: Page[]): string {
       }</ul>`
       : ""
   }
+  <p class="cat-others">Every site's key format: <a href="/api-key-formats/">API key formats</a>.</p>
   ${perms?.options?.length ? `<h3 class="sub">Permissions</h3><p>${esc(perms.options.join("; "))}.</p>` : ""}
   ${f.expiry?.options?.length ? `<h3 class="sub">Expiry</h3><p>${esc(f.expiry.options.join("; "))}.</p>` : ""}
   ${
