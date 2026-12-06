@@ -1,9 +1,9 @@
-// The local half of `keyrack where` (kgstores/scan.py): look for copies of ledger keys in a FIXED list of places.
+// The local half of `keystand where` (kgstores/scan.py): look for copies of ledger keys in a FIXED list of places.
 //
 // What is scanned (never the whole disk):
 //   - the repo: .env*, *.env, config files, docker-compose files, scripts and code (no node_modules/.git/vendor/...,
 //     <= 5000 files, <= 512 KB each);
-//   - the repo's git history, via pickaxe (`git log -S<hint head>`; the head is already public in `keyrack list`);
+//   - the repo's git history, via pickaxe (`git log -S<hint head>`; the head is already public in `keystand list`);
 //   - shell history and shell rc files; a short list of dotfiles where keys end up (~/.npmrc, ~/.aws/*, ~/.config);
 //   - extra paths from the global config (`"where": {"paths": [...], "exclude": [...]}`).
 // Never browser profiles, mail, messages, photos, the Keychain, ~/.ssh, ~/.gnupg or ~/.keyrack (DENY), even if the
@@ -419,7 +419,7 @@ export class Scanner {
           line: h.line,
           key_id: h.key_id,
           advice:
-            "delete that line from the history file (then open a new shell), and rotate the key: keyrack rotate " +
+            "delete that line from the history file (then open a new shell), and rotate the key: keystand rotate " +
             h.key_id,
         });
       }
@@ -602,7 +602,7 @@ export class Scanner {
                   line: newline,
                   key_id: t.id,
                   advice:
-                    "the key is in this repo's history (and any clone or fork of it): rotate it (keyrack rotate " +
+                    "the key is in this repo's history (and any clone or fork of it): rotate it (keystand rotate " +
                     t.id + "); rewriting history (git filter-repo) only helps if nobody else has a copy",
                 });
               }

@@ -1,5 +1,5 @@
-// Keyrack used to be called KeyGal (kgstores/compat.py). What the old names still reach, read side:
-// KEYRACK_<NAME> wins over KEYGAL_<NAME>; the data dir is ~/.keyrack, else an old ~/.keygal; schema names
+// Keyrack used to be called KeyGal (kgstores/compat.py); this build is now Keystand. What the old names still reach,
+// read side: KEYSTAND_<NAME> wins over KEYRACK_<NAME>, which wins over KEYGAL_<NAME>; the data dir is ~/.keyrack, else an old ~/.keygal; schema names
 // keygal.* are accepted where keyrack.* is expected. Unlike the Python build, this build never moves
 // ~/.keygal (the Python helper does that once); it only reads what is there.
 import * as fs from "./fs.ts";
@@ -22,9 +22,12 @@ export const denoEnv: EnvGet = (name) => {
   }
 };
 
-/** KEYRACK_<name>, else the old KEYGAL_<name>, else `dflt`. */
+/** Env var prefixes, newest first: this build is Keystand; KEYRACK_ is shared with the Python build; KEYGAL_ is old. */
+export const ENV_PREFIXES = ["KEYSTAND_", "KEYRACK_", "KEYGAL_"] as const;
+
+/** KEYSTAND_<name>, else KEYRACK_<name>, else the old KEYGAL_<name>, else `dflt`. The one way this build reads them. */
 export function env(name: string, dflt?: string, get: EnvGet = denoEnv): string | undefined {
-  for (const prefix of ["KEYRACK_", "KEYGAL_"]) {
+  for (const prefix of ENV_PREFIXES) {
     const v = get(prefix + name);
     if (v !== undefined) return v;
   }
@@ -33,7 +36,7 @@ export function env(name: string, dflt?: string, get: EnvGet = denoEnv): string 
 
 export function userHome(get: EnvGet = denoEnv): string {
   const h = get("HOME");
-  if (!h) throw new Error("keyrack: HOME is not set");
+  if (!h) throw new Error("keystand: HOME is not set");
   return h;
 }
 

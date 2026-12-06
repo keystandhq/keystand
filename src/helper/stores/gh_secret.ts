@@ -1,8 +1,8 @@
 // GitHub Actions secrets via `gh secret` (kgstores/gh_secret.py; write-only: GitHub never returns a value).
 // `gh secret set NAME --repo R [--env E]` reads the value from stdin when --body is omitted; `gh secret list --json
 // name,updatedAt`; `gh auth status` exits 1 when logged out.
-// Deploy targets carry no metadata, so the "marker" is the ledger itself: Keyrack deletes NAME only if the secret's
-// updatedAt is not later than Keyrack's own write (and the flow checks no newer Keyrack key took the name).
+// Deploy targets carry no metadata, so the "marker" is the ledger itself: Keystand deletes NAME only if the secret's
+// updatedAt is not later than Keystand's own write (and the flow checks no newer Keystand key took the name).
 import {
   Caps,
   type HeldRow,
@@ -108,7 +108,7 @@ export class GhSecretStore extends Store {
     const row = rows.find((r) => get(r, "name") === variable);
     if (!row) return "absent";
     const upd = parseTs(get(row, "updatedAt")), ours = parseTs(ptr.at);
-    if (upd !== null && ours !== null && upd > ours + 2 * 60_000) return "absent"; // changed after Keyrack wrote it
+    if (upd !== null && ours !== null && upd > ours + 2 * 60_000) return "absent"; // changed after Keystand wrote it
     await this.cli(["secret", "delete", variable, ...t]);
     return "deleted";
   }

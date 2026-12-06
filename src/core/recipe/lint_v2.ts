@@ -154,7 +154,7 @@ export function riskRules(c: Ctx): void {
   const fills = JSON.stringify(r.steps ?? []);
   if (!isObj(r.expiry) && !findAll(DATE_PLUS_RE_G, fills).length) {
     c.W.push(
-      "expiry: keys made by this recipe don't expire as far as Keyrack knows; prefer an expiry (expiry.days or a {date+N} fill)",
+      "expiry: keys made by this recipe don't expire as far as Keystand knows; prefer an expiry (expiry.days or a {date+N} fill)",
     );
   }
   const perms = Array.isArray(r.perms) ? r.perms : [];

@@ -1,18 +1,18 @@
-// keyrack-next's helper (docs/keyrack-v2-plan.md Phase 2): an HTTP server on 127.0.0.1:8798, next to the Python
+// keystand's helper (docs/keyrack-v2-plan.md Phase 2): an HTTP server on 127.0.0.1:8798, next to the Python
 // helper on 8799, with the read side of the Python Handler (JobBox, /next /ack /result /health /recipes /profiles,
 // feed pull, recipe resolution, profile routing, check, canary and probe jobs) and the hardened drive surface:
 //
 //   - every extension call (/next /ack /result) carries the pairing token (X-Keyrack-Token) the human confirmed
-//     with `keyrack-next pair <code>`; every CLI call carries the per-install CLI token (~/.keyrack/next/cli.token,
+//     with `keystand pair <code>`; every CLI call carries the per-install CLI token (~/.keyrack/next/cli.token,
 //     0600). Anything else that reaches 127.0.0.1 gets 401 (403 for web origins, foreign Host, no X-Keyrack).
 //   - drive commands (open/snapshot/look/click/fill/rows/info) run only inside a session bound to one site's
 //     domains (registry first); open is https-only and never a sensitive or sign-in host; fill values follow the
-//     recipe-lint fill rules; snapshots hide every input value except what Keyrack typed from a template in this
+//     recipe-lint fill rules; snapshots hide every input value except what Keystand typed from a template in this
 //     session; there is no screenshot route (only the human-only /debug/screenshot, refused while a run is past
 //     its mint click). The extension re-checks open, fill and the tab's domain itself.
 //
 // Phase 2 never mints: there is no `get` job here (Phase 4 ports the stores). Nothing here writes profiles.json
-// (manual and authoritative: only `keyrack-next profiles set|unset` does); sites.json (what each Chrome profile is
+// (manual and authoritative: only `keystand profiles set|unset` does); sites.json (what each Chrome profile is
 // signed in to) is learned here like the Python helper: a poll, a probe, a canary, a mint, a revoke. `check` writes
 // validity to the ledger under the same flock as the Python build.
 import * as fs from "../core/fs.ts";
@@ -41,7 +41,7 @@ import * as p3 from "./phase3.ts";
 import * as p4 from "./phase4.ts";
 import { manualRoute } from "./manual.ts";
 
-export const ENGINE_NEXT = 6; // the extension engine keyrack-next needs (native v2 replay, refs, pairing)
+export const ENGINE_NEXT = 6; // the extension engine keystand needs (native v2 replay, refs, pairing)
 export const SESSION_SECONDS = 30 * 60;
 export const PAIR_SECONDS = 10 * 60;
 const MAX_PENDING = 8;
@@ -69,7 +69,7 @@ export interface Session {
   domains: string[];
   loginPatterns: string[];
   label: string;
-  typed: string[]; // values Keyrack typed from a template in this session (snapshot showValues)
+  typed: string[]; // values Keystand typed from a template in this session (snapshot showValues)
   expires: number;
   learn?: LearnState; // Phase 3: a learning session records every successful action as a v2 step
   snap?: { epoch: string | null; url: string | null; refs: Record<string, RefInfo> }; // the last snapshot's refs
@@ -176,7 +176,7 @@ export class Helper {
   }
 
   log(m: string) {
-    (this.o.log ?? ((x: string) => console.error(x)))(`keyrack-next: ${m}`);
+    (this.o.log ?? ((x: string) => console.error(x)))(`keystand: ${m}`);
   }
 
   async start(): Promise<this> {
@@ -252,8 +252,8 @@ export class Helper {
     if (!who) return null;
     const have = this.engines.get(who) ?? 1;
     if (have < need) {
-      return `this recipe needs Keyrack engine ${need}, but the extension in ${who} has engine ${have}. ` +
-        "Update the Keyrack extension (pull the repo, then `keyrack reload` or reload it in chrome://extensions).";
+      return `this recipe needs Keystand engine ${need}, but the extension in ${who} has engine ${have}. ` +
+        "Update the Keystand extension (pull the repo, then `keyrack reload` or reload it in chrome://extensions).";
     }
     return null;
   }
@@ -268,7 +268,7 @@ export class Helper {
           this.waiting.get(id)!({
             id,
             error: "the extension took the revoke but didn't acknowledge it; not retried " +
-              "(check the site, then `keyrack-next match` and revoke again)",
+              "(check the site, then `keystand match` and revoke again)",
             errorInfo: { kind: "revoke-not-acked", step: null, action: "revoke" },
           });
           this.log("revoke job not acked; not requeued");
@@ -300,7 +300,7 @@ export class Helper {
     const timeout = new Promise<Obj>((res) => {
       timer = setTimeout(
         () =>
-          res({ error: "The extension didn't answer. Is Chrome open with Keyrack (engine 6) paired?", timeout: true }),
+          res({ error: "The extension didn't answer. Is Chrome open with Keystand (engine 6) paired?", timeout: true }),
         (o.seconds ?? this.o.jobSeconds) * 1000,
       );
     });
@@ -454,12 +454,12 @@ export class Helper {
     };
     // ---- open to any caller that passed the checks above ----
     if (path === "/health" && req.method === "GET") {
-      return json(200, { ok: true, helper: "keyrack-next", engine: ENGINE_NEXT, paired: this.paired.length });
+      return json(200, { ok: true, helper: "keystand", engine: ENGINE_NEXT, paired: this.paired.length });
     }
     if (path === "/pair/request" && req.method === "POST") {
       const b = await body();
       if (!(req.headers.get("Origin") ?? "").startsWith("chrome-extension://")) {
-        return json(403, { error: "the Keyrack extension only" });
+        return json(403, { error: "the Keystand extension only" });
       }
       if (
         typeof b.code !== "string" || !/^\d{6}$/.test(b.code) || typeof b.token !== "string" ||
@@ -482,7 +482,7 @@ export class Helper {
           engine: Number.isInteger(b.engine) ? b.engine : 0,
           version: typeof b.version === "string" ? b.version.slice(0, 32) : "?",
         });
-        this.log(`pairing requested by the extension in ${profile}: run \`keyrack-next pair <the code it shows>\``);
+        this.log(`pairing requested by the extension in ${profile}: run \`keystand pair <the code it shows>\``);
       }
       return json(200, { paired: false });
     }
@@ -491,7 +491,7 @@ export class Helper {
       const who = await this.isExtension(req);
       if (!who) {
         await req.body?.cancel();
-        return json(401, { error: "not paired: the extension shows a code; run `keyrack-next pair <code>`" });
+        return json(401, { error: "not paired: the extension shows a code; run `keystand pair <code>`" });
       }
       if (path === "/next" && req.method === "GET") {
         const prof = req.headers.get("X-Keyrack-Profile") || "unknown";
@@ -530,7 +530,7 @@ export class Helper {
         : null;
       if (!who) {
         await req.body?.cancel();
-        return json(403, { error: "the Keyrack popup only" });
+        return json(403, { error: "the Keystand popup only" });
       }
       return json(...(await manualRoute(this, await body())));
     }
@@ -540,7 +540,7 @@ export class Helper {
       const ext = path.startsWith("/recipes") && req.method === "GET" ? await this.isExtension(req) : null;
       if (!ext) {
         await req.body?.cancel();
-        return json(401, { error: "unauthorized (keyrack-next CLI token or a paired extension required)" });
+        return json(401, { error: "unauthorized (keystand CLI token or a paired extension required)" });
       }
     }
     return await this.cliRoute(req, path, url, body);
@@ -558,7 +558,7 @@ export class Helper {
         if (!r) return json(404, { error: "no recipe" });
         if (isV2(r) && engine < ENGINE_NEXT) {
           const v1 = v2ToV1(r);
-          return v1 ? json(200, v1) : json(409, { error: "this recipe needs Keyrack engine 6: update the extension" });
+          return v1 ? json(200, v1) : json(409, { error: "this recipe needs Keystand engine 6: update the extension" });
         }
         return json(200, r);
       }
@@ -587,16 +587,14 @@ export class Helper {
       }
       if (path === "/session") {
         const s = this.session(url.searchParams.get("id"));
-        return s
-          ? json(200, this.sessionView(s))
-          : json(404, { error: "no session (keyrack-next session start <site>)" });
+        return s ? json(200, this.sessionView(s)) : json(404, { error: "no session (keystand session start <site>)" });
       }
       if (path === "/feed") return json(200, this.lastFeed ?? { status: "not pulled yet" });
       if (path === "/learn") {
         const s = this.session(url.searchParams.get("id"));
         return s?.learn
           ? json(200, p3.learnView(s))
-          : json(404, { error: "no learn session (keyrack-next learn start <site>)" });
+          : json(404, { error: "no learn session (keystand learn start <site>)" });
       }
       return json(404, { error: "not found" });
     }
@@ -671,7 +669,7 @@ export class Helper {
         return await this.request(b);
       case "/debug/screenshot": {
         if (b.confirm !== "human") {
-          return json(400, { error: "human-only: run `keyrack-next debug screenshot` in a terminal" });
+          return json(400, { error: "human-only: run `keystand debug screenshot` in a terminal" });
         }
         if (this.inflightMint > 0) {
           return json(409, { error: "a key is being made right now: no screenshots until the run ends" });
@@ -739,12 +737,12 @@ export class Helper {
     if (cmd === "info") {
       const rt = await this.route(want, null);
       if (rt.error) return tup(409, { error: rt.error, kind: rt.kind, profiles: rt.candidates });
-      if (!rt.target) return tup(409, { error: "no paired Keyrack extension is connected" });
+      if (!rt.target) return tup(409, { error: "no paired Keystand extension is connected" });
       const r = await this.dispatch("info", {}, { profile: rt.target, seconds: 20 });
       return r.error ? tup(502, { error: r.error }) : tup(200, r.data ?? {});
     }
     const s = this.session(b.session);
-    if (!s) return tup(409, { error: "no drive session: run `keyrack-next session start <site>` first" });
+    if (!s) return tup(409, { error: "no drive session: run `keystand session start <site>` first" });
     const args: Obj = { session: { site: s.site, domains: s.domains, loginPatterns: s.loginPatterns } };
     if (cmd === "open") {
       const u = String(b.url ?? "");
@@ -764,7 +762,7 @@ export class Helper {
       if (why) return tup(403, { error: `open refused: ${why}` });
       args.url = u;
     }
-    if (cmd === "click" && b.heal === true) return await p3.healApply(this, b); // MCP keyrack_click {heal: true}
+    if (cmd === "click" && b.heal === true) return await p3.healApply(this, b); // MCP keystand_click {heal: true}
     if (cmd === "click" || cmd === "fill") {
       if (typeof b.ref !== "string" || !/^e\d{1,5}$/.test(b.ref)) return tup(400, { error: "ref must look like e12" });
       args.ref = b.ref;
@@ -778,13 +776,13 @@ export class Helper {
     }
     if (cmd === "snapshot") {
       args.showValues = [...s.typed];
-      if (p3.WEBMCP()) args.webmcp = true; // report the site's own "create key" tools (KEYRACK_WEBMCP=1)
+      if (p3.WEBMCP()) args.webmcp = true; // report the site's own "create key" tools (KEYSTAND_WEBMCP=1)
     }
     const pre = p3.learnPrecheck(this, s, cmd, b, args); // prompt-injection §5.4: refused before acting
     if (pre) return pre;
     const rt = await this.route(want, s.site);
     if (rt.error) return tup(409, { error: rt.error, kind: rt.kind, profiles: rt.candidates });
-    if (!rt.target) return tup(409, { error: "no paired Keyrack extension is connected" });
+    if (!rt.target) return tup(409, { error: "no paired Keystand extension is connected" });
     const r = await this.dispatch(cmd, args, { profile: rt.target, site: s.site, seconds: cmd === "open" ? 60 : 30 });
     if (r.error) {
       const kind = r.errorInfo?.kind ?? null;
@@ -816,7 +814,7 @@ export class Helper {
   private async request(b: Obj): Promise<Response> {
     const cmd = b.cmd, site = String(b.site ?? "");
     if (cmd !== "canary" && cmd !== "probe") {
-      return json(400, { error: "keyrack-next runs canary and probe jobs (no minting in Phase 2)" });
+      return json(400, { error: "keystand runs canary and probe jobs (no minting in Phase 2)" });
     }
     if (!pyMatch(SITE_RE, site)) return json(400, { error: "bad site name" });
     let [recipe, meta] = await resolveRecipe(site, { ...this.o.places, warn: (m) => this.log(m) });
@@ -829,7 +827,7 @@ export class Helper {
     const rt = await this.route(typeof b.profile === "string" ? b.profile : null, cmd === "probe" ? null : site);
     if (rt.error) return json(409, { error: rt.error, kind: rt.kind, profiles: rt.candidates });
     if (!rt.target && this.connected().length === 0) {
-      return json(409, { error: "no paired Keyrack extension is connected" });
+      return json(409, { error: "no paired Keystand extension is connected" });
     }
     const need = jobMinEngine(recipe);
     if (cmd === "canary") {
@@ -839,14 +837,14 @@ export class Helper {
     if (cmd === "probe") { // the extension that would run it must know the probe job (engine 5)
       if (!rt.target) {
         return json(409, {
-          error: "no Keyrack connected: open Chrome with the extension and run `keyrack-next serve`",
+          error: "no Keystand connected: open Chrome with the extension and run `keystand serve`",
         });
       }
       const have = this.engines.get(rt.target) ?? 1, want = Math.max(5, need);
       if (have < want) {
         return json(409, {
-          error: `this recipe needs Keyrack engine ${want}, but the extension in ${rt.target} has engine ${have}. ` +
-            "Update the Keyrack extension (pull the repo, then `keyrack reload` or reload it in chrome://extensions).",
+          error: `this recipe needs Keystand engine ${want}, but the extension in ${rt.target} has engine ${have}. ` +
+            "Update the Keystand extension (pull the repo, then `keyrack reload` or reload it in chrome://extensions).",
           kind: "engine",
         });
       }
@@ -889,7 +887,7 @@ export class Helper {
       if (s) return [s.revealStr(), null];
       return [
         null,
-        errs.length ? errs[0][1].message : "no readable copy of this key (keyrack-next where " + e.id + ")",
+        errs.length ? errs[0][1].message : "no readable copy of this key (keystand where " + e.id + ")",
       ];
     } catch {
       return await readRecovery(e);
@@ -912,8 +910,9 @@ export class Helper {
         ? await resolveRecipe(site, { ...this.o.places, warn: () => {} })
         : [null];
       let ok: Verdict = null, why: string | null = null;
-      if (e.apiMinted === "cloudflare") why = "Cloudflare API tokens are checked by `keyrack check` (Phase 4 ports it)";
-      else if (!recipe?.check) why = "the recipe has no check endpoint";
+      if (e.apiMinted === "cloudflare") {
+        why = "Cloudflare API tokens are checked by `keystand check` (Phase 4 ports it)";
+      } else if (!recipe?.check) why = "the recipe has no check endpoint";
       else {
         const [key, err] = await this.readForCheck(e);
         if (key === null) why = err;

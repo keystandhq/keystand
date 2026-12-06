@@ -98,7 +98,7 @@ export class GcpSmStore extends Store {
     const cur = await this.describeSecret(sid);
     if (cur) {
       if (get(or(get(cur, "labels"), {}), FIELD_ID) !== ctx.key_id) {
-        throw new StoreError("gcp-sm: a secret with that id isn't Keyrack's", { kind: "conflict" });
+        throw new StoreError("gcp-sm: a secret with that id isn't Keystand's", { kind: "conflict" });
       }
       await this.cli(["secrets", "versions", "add", sid, "--data-file=-", ...this.common()], {
         stdin: secret,
@@ -183,7 +183,7 @@ export class GcpSmStore extends Store {
     if (!cur) return "absent";
     const lab = or(get(cur, "labels"), {});
     if (get(lab, "managed_by") !== MARKER || get(lab, FIELD_ID) !== ctx.key_id) {
-      throw new StoreError("gcp-sm: secret isn't Keyrack's (label mismatch); left alone", { kind: "refused" });
+      throw new StoreError("gcp-sm: secret isn't Keystand's (label mismatch); left alone", { kind: "refused" });
     }
     await this.cli(["secrets", "delete", sid, ...this.common()]);
     return "deleted";

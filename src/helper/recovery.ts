@@ -82,5 +82,5 @@ export async function readRecovery(e: Entry): Promise<[string | null, string | n
       if (r.code === 0 && v) return [v, null];
     }
   }
-  return [null, "no copy keyrack-next can read yet (Keychain/secret-tool only until Phase 4; use `keyrack check`)"];
+  return [null, "no copy keystand can read yet (Keychain/secret-tool only until Phase 4; use `keystand check`)"];
 }

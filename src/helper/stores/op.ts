@@ -192,7 +192,7 @@ export class OpStore extends Store {
       throw e;
     }
     if (!(or(get(item, "tags"), []) as unknown[]).includes(MARKER) || OpStore.field(item, FIELD_ID) !== ctx.key_id) {
-      throw new StoreError("op: item isn't Keyrack's (tag/id mismatch); left alone", { kind: "refused" });
+      throw new StoreError("op: item isn't Keystand's (tag/id mismatch); left alone", { kind: "refused" });
     }
     await this.cli(["item", "delete", ptr.loc, ...this.common(), ...(this.opt("archive") ? ["--archive"] : [])]);
     return "deleted";

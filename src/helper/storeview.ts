@@ -1,8 +1,8 @@
 // Stores: where a key LIVES (kgstores/stores.py). Generic parts: detection (which stores a repo uses), certainty
-// matching, and the store side of `keyrack where` (one key, or a whole repo).
+// matching, and the store side of `keystand where` (one key, or a whole repo).
 //
 // Certainty (best first): fingerprint (value readable, hash equal), digest (the store's own digest equals ours;
-// verified schemes only), delivery (Keyrack's ledger pointer for this place, not changed since our write), name+date
+// verified schemes only), delivery (Keystand's ledger pointer for this place, not changed since our write), name+date
 // (name present, updated within 10 minutes of the key's creation; no pointer), none. Rotation writes only to
 // CONFIRMED places (fingerprint, digest, delivery).
 //
@@ -271,7 +271,7 @@ export async function detectMisc(root: string): Promise<Detected[]> {
   return out;
 }
 
-/** Every store the repo uses: project markers (vaults/deploy targets of `keyrack init`), the store tables, GitHub
+/** Every store the repo uses: project markers (vaults/deploy targets of `keystand init`), the store tables, GitHub
  * (repo/env/dependabot) and misc hints. One row per (store, options). */
 export async function detect(
   root: string,
@@ -330,7 +330,7 @@ export async function certainty(
   const upd = ts(row.updated);
   if (ptr !== null) {
     const ours = ts(ptr.at);
-    if (upd !== null && ours !== null && upd > ours + SLACK) return "none"; // changed after Keyrack's write
+    if (upd !== null && ours !== null && upd > ours + SLACK) return "none"; // changed after Keystand's write
     return "delivery";
   }
   if (upd !== null) {
@@ -465,7 +465,7 @@ export async function verifyPointer(
     rows = liveRows ?? await h.listHeld();
   } catch (x) {
     if (x instanceof NotSupported) {
-      place.note = "this store can't list; trusting Keyrack's delivery record";
+      place.note = "this store can't list; trusting Keystand's delivery record";
       return place;
     }
     if (!isStoreErr(x)) throw x;
@@ -478,7 +478,7 @@ export async function verifyPointer(
   else {
     place.certainty = await certainty(h, row, e, p, (x) => cx.secretOf(x));
     place.updated = row.updated ?? null;
-    if (place.certainty === "none") place.note = "changed after Keyrack wrote it";
+    if (place.certainty === "none") place.note = "changed after Keystand wrote it";
   }
   return place;
 }
@@ -580,7 +580,7 @@ export async function whereRepo(
     }
     info.after = after(h);
     const target = h.targetLabel();
-    if (rows === null) { // can't list: only Keyrack's own delivery records
+    if (rows === null) { // can't list: only Keystand's own delivery records
       for (const e of cx.entries) {
         for (const p of e.pointers ?? []) {
           if (ptrMatchesTarget(p, hname, t.opts)) {
@@ -592,7 +592,7 @@ export async function whereRepo(
               site: e.site ?? null,
               status: e.status ?? null,
               certainty: "delivery",
-              note: "this store can't list; Keyrack's delivery record",
+              note: "this store can't list; Keystand's delivery record",
             });
           }
         }

@@ -38,7 +38,7 @@ export class VercelStore extends Store {
     { dir: ".vercel", why: ".vercel/", opts: { project: [".vercel/project.json", "json", "projectName"] } },
     { file: "vercel.json", why: "vercel.json", opts: { project: ["vercel.json", "json", "name"] } },
   ];
-  static override listBy = null; // `vercel env ls` prints a table only: matching relies on Keyrack's delivery record
+  static override listBy = null; // `vercel env ls` prints a table only: matching relies on Keystand's delivery record
   static override after = "redeploy" as const;
   static override afterNote = "running deployments keep the old value until the next deployment";
 

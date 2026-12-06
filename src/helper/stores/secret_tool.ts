@@ -1,5 +1,5 @@
 // Linux Secret Service via `secret-tool` (kgstores/secret_tool.py; the default recovery store on Linux).
-// store reads the secret from stdin; attributes are the Keyrack marker and id. secret-tool(1): lookup exits 1 with
+// store reads the secret from stdin; attributes are the Keystand marker and id. secret-tool(1): lookup exits 1 with
 // no output when not found; search prints attributes on stderr.
 import {
   Caps,

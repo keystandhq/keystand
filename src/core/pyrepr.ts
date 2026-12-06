@@ -1,4 +1,4 @@
-// Python repr() for the values Keyrack puts into messages ({x!r}, printed lists), so messages match.
+// Python repr() for the values Keystand puts into messages ({x!r}, printed lists), so messages match.
 
 export function pyStrRepr(s: string): string {
   const q = s.includes("'") && !s.includes('"') ? '"' : "'";

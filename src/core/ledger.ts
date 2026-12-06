@@ -86,7 +86,7 @@ export class Ledger {
   }
 }
 
-// ---------- `keyrack list` ----------
+// ---------- `keystand list` ----------
 function localToday(): Date {
   const n = new Date();
   return new Date(Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()));
@@ -151,7 +151,7 @@ export function filterEntries(entries: Entry[], f: ListFilter): Entry[] {
   return out;
 }
 
-/** The `keyrack list --json` document (keyrack.list/1). */
+/** The `keystand list --json` document (keyrack.list/1). */
 export function listJson(entries: Entry[], today?: Date): Entry {
   return {
     schema: "keyrack.list/1",
@@ -166,7 +166,7 @@ export function listJson(entries: Entry[], today?: Date): Entry {
 
 const ljust = (s: string, n: number) => s + " ".repeat(Math.max(0, n - [...s].length));
 
-/** The `keyrack list` text, line for line. */
+/** The `keystand list` text, line for line. */
 export function listText(entries: Entry[], filtered: boolean, today?: Date): string[] {
   const out: string[] = [];
   if (!entries.length) out.push(filtered ? "(no keys match)" : "(ledger empty)");
@@ -189,7 +189,7 @@ export function listText(entries: Entry[], filtered: boolean, today?: Date): str
   }
   const soon = entries.filter((e) => e.status === "active" && expiryNote(e, today)[1]);
   if (soon.length) {
-    out.push("", "expiring soon (make a new one with `keyrack get <site> --new`, then revoke the old):");
+    out.push("", "expiring soon (make a new one with `keystand get <site> --new`, then revoke the old):");
     for (const e of soon) out.push(`  ${e.id}  ${e.site}  ${expiryNote(e, today)[0]} (${e.validUntil})`);
   }
   return out;

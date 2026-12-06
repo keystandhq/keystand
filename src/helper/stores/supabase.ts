@@ -1,5 +1,5 @@
 // Supabase Edge Function secrets via `supabase secrets` (kgstores/supabase.py; write-only: only a digest comes
-// back). `set --env-file <file>` reads a dotenv file; there is no stdin flag, so Keyrack writes one `NAME='value'` line
+// back). `set --env-file <file>` reads a dotenv file; there is no stdin flag, so Keystand writes one `NAME='value'` line
 // to a 0600 temp file under <home>/run and deletes it in `finally`. `--yes` answers prompts; `--project-ref` picks the
 // project. `list -o json` prints `[{name, value, updated_at?}]` where `value` is the server's DIGEST, sha256 hex of
 // the value (verified live); never the secret. Secrets reach Edge Functions without a redeploy.
@@ -107,7 +107,7 @@ export class SupabaseStore extends Store {
     const row = (await this.rows(ref)).find((r) => r.name === variable);
     if (!row) return "absent";
     const upd = parseTs(get(row, "updated_at")), ours = parseTs(ptr.at);
-    if (upd !== null && ours !== null && upd > ours + 2 * 60_000) return "absent"; // changed after Keyrack wrote it
+    if (upd !== null && ours !== null && upd > ours + 2 * 60_000) return "absent"; // changed after Keystand wrote it
     await this.cli(["secrets", "unset", variable, "--yes", ...this.target(ref)]);
     return "deleted";
   }

@@ -1,4 +1,4 @@
-// `keyrack-next get <site> --dry-run`: the keyrack.dryrun/1 report of the Python `cmd_dry_get` / `dry_get_report`
+// `keystand get <site> --dry-run`: the keyrack.dryrun/1 report of the Python `cmd_dry_get` / `dry_get_report`
 // (recipe, delivery plan + store readiness, ledger reuse candidates, profile routing). No job, nothing minted, no
 // value read. tests/deno/dryrun_test.ts compares it with the Python report for all 21 recipes; the intentional
 // differences are in tests/deno/DIFFERENCES.md (D10-D12).
@@ -212,7 +212,7 @@ export async function storeStatus(name: string, opts: Obj): Promise<StoreStatus>
   return {
     installed: false,
     ready: false,
-    detail: `not probed by keyrack-next yet (stores arrive in Phase 4; \`keyrack stores\` checks ${name})`,
+    detail: `not probed by keystand yet (stores arrive in Phase 4; \`keystand stores\` checks ${name})`,
     fix: null,
   };
 }
@@ -243,7 +243,7 @@ export async function dryGetReport(o: DryOpts): Promise<Obj> {
     return fail(`invalid label ${pyRepr(label)}: letters, digits, . _ - (max 128 chars)`);
   }
   if (kid !== null && !ID_REF_RE.test(kid)) {
-    return fail(`invalid key id ${pyRepr(kid)}: 4-12 hex characters (keyrack list)`);
+    return fail(`invalid key id ${pyRepr(kid)}: 4-12 hex characters (keystand list)`);
   }
   if (P.length || Object.keys(S).length) rep.want = { perms: [...P], scope: { ...S } };
   if (label !== null || kid !== null) rep.want = { ...(rep.want ?? {}), ...(label !== null ? { label } : { id: kid }) };
@@ -314,8 +314,8 @@ export async function dryGetReport(o: DryOpts): Promise<Obj> {
     rep.candidates = active.map(candidate);
     rep.status = "needs_human";
     rep.problems.push(
-      `${active.length} live ${site} keys match; say which: keyrack get ${site} --id <key_id>, or --label <label>, or narrow ` +
-        "it with --perm/--scope (keyrack list --json shows them)",
+      `${active.length} live ${site} keys match; say which: keystand get ${site} --id <key_id>, or --label <label>, or narrow ` +
+        "it with --perm/--scope (keystand list --json shows them)",
     );
     return rep;
   }
@@ -375,14 +375,14 @@ function whyNone(site: string, entries: Obj[], want: string[], scope: perms.Scop
   const what = need ? need + (on ? ` on ${on}` : "") : (on || "the requested scope");
   const unknown = entries.filter((x) => !perms.known(x)).length;
   const n = entries.length;
-  const tail = unknown ? ` (${unknown} with no perms recorded: \`keyrack perms <id> --set ...\`)` : "";
+  const tail = unknown ? ` (${unknown} with no perms recorded: \`keystand perms <id> --set ...\`)` : "";
   return `${n} ${site} key${n !== 1 ? "s" : ""} exist${n === 1 ? "s" : ""} but none has ${what}${tail}`;
 }
 
 async function dryProfiles(o: DryOpts, site: string, need: number): Promise<Obj> {
   const live = o.helper ? await o.helper() : null;
   if (live === null) {
-    return { helper: "not running", ok: false, human: "Start the keyrack-next helper: keyrack-next serve" };
+    return { helper: "not running", ok: false, human: "Start the keystand helper: keystand serve" };
   }
   const names = live.map((x) => String(x.profile));
   const read = async (f: string) => {
@@ -403,7 +403,7 @@ async function dryProfiles(o: DryOpts, site: string, need: number): Promise<Obj>
   const out: Obj = { helper: "running", connected: names, target: rt.target, ok: !rt.error && names.length > 0 };
   if (rt.error) out.error = rt.error;
   else if (!names.length) {
-    out.human = "Open Chrome with the Keyrack extension (engine 6) and pair it: keyrack-next pair <code>";
+    out.human = "Open Chrome with the Keystand extension (engine 6) and pair it: keystand pair <code>";
   }
   const eng = rt.target
     ? live.find((x) => x.profile === rt.target)?.engine ?? null
@@ -412,7 +412,7 @@ async function dryProfiles(o: DryOpts, site: string, need: number): Promise<Obj>
     : null;
   if (need && typeof eng === "number" && eng < need) {
     out.ok = false;
-    out.error = `the extension runs engine ${eng}; this recipe needs ${need}: update Keyrack`;
+    out.error = `the extension runs engine ${eng}; this recipe needs ${need}: update Keystand`;
   }
   out.engine = eng;
   return out;

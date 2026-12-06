@@ -1,12 +1,13 @@
-// keyrack-next Phase 3 in the helper (docs/keyrack-v2-plan.md §4, §5): learning by recording, self-healing, popup
-// approvals, revoke behind an approval, and WebMCP (behind KEYRACK_WEBMCP=1). Routes are dispatched from
+// keystand Phase 3 in the helper (docs/keyrack-v2-plan.md §4, §5): learning by recording, self-healing, popup
+// approvals, revoke behind an approval, and WebMCP (behind KEYSTAND_WEBMCP=1). Routes are dispatched from
 // src/helper/server.ts; each function returns [HTTP status, body].
 //
 // Approvals (lifecycle decision 2, docs/key-lifecycle-ux.md §8): a risky action parks an `approve` job for the
-// paired extension, which shows an Approve / Deny card in the Keyrack popup; only a click there approves (an agent's
+// paired extension, which shows an Approve / Deny card in the Keystand popup; only a click there approves (an agent's
 // flag can't). No answer within the timeout = denied. Nothing in this file ever returns a key value: minted keys stay
 // in the extension (held in memory for the live test) and WebMCP tool output is read like readKey (masked).
 // deno-lint-ignore-file no-explicit-any
+import { env } from "../core/compat.ts";
 import * as fs from "../core/fs.ts";
 import { join } from "../core/path.ts";
 import { keyRe, pyMatch, SITE_RE } from "../core/patterns.ts";
@@ -49,7 +50,7 @@ import type { Helper, Session } from "./server.ts";
 type Obj = Record<string, any>;
 type Res = [number, Obj];
 
-export const WEBMCP = () => (Deno.env.get("KEYRACK_WEBMCP") ?? "") === "1";
+export const WEBMCP = () => (env("WEBMCP") ?? "") === "1";
 const now = () => Date.now();
 
 /** Mask anything key-like in a string (the last guard before text reaches an agent). */
@@ -83,20 +84,20 @@ export async function approve(
 ): Promise<{ ok: boolean; why: string }> {
   const rt = await h.route(profile, a.site);
   if (rt.error) return { ok: false, why: rt.error };
-  if (!rt.target && !h.connected().length) return { ok: false, why: "no paired Keyrack extension is connected" };
+  if (!rt.target && !h.connected().length) return { ok: false, why: "no paired Keystand extension is connected" };
   const seconds = h.o.approvalSeconds ?? 120;
   const id = crypto.randomUUID();
-  h.log(`waiting up to ${seconds}s for a click on Approve in the Keyrack popup: ${a.title}`);
+  h.log(`waiting up to ${seconds}s for a click on Approve in the Keystand popup: ${a.title}`);
   const r = await h.dispatch("approve", { id, ...a, seconds }, {
     profile: rt.target,
     site: a.site ?? undefined,
     seconds: seconds + 5,
   });
-  if (r.error) return { ok: false, why: r.timeout ? "no answer in the Keyrack popup" : String(r.error) };
-  if (r.data?.approved === true) return { ok: true, why: "approved in the Keyrack popup" };
+  if (r.error) return { ok: false, why: r.timeout ? "no answer in the Keystand popup" : String(r.error) };
+  if (r.data?.approved === true) return { ok: true, why: "approved in the Keystand popup" };
   return {
     ok: false,
-    why: r.data?.why === "timeout" ? "no answer in the Keyrack popup (timed out)" : "denied in the Keyrack popup",
+    why: r.data?.why === "timeout" ? "no answer in the Keystand popup (timed out)" : "denied in the Keystand popup",
   };
 }
 
@@ -174,13 +175,13 @@ export async function learnStart(h: Helper, b: Obj): Promise<Res> {
     opened,
     briefUsed: !!brief,
     next: [
-      { who: "agent", do: "keyrack-next snapshot", why: "see the page; act with click <ref> / fill <ref> <value>" },
+      { who: "agent", do: "keystand snapshot", why: "see the page; act with click <ref> / fill <ref> <value>" },
       {
         who: "agent",
-        do: "keyrack-next learn mint <ref>",
+        do: "keystand learn mint <ref>",
         why: "the click that creates the key (a human approves it)",
       },
-      { who: "agent", do: "keyrack-next learn finish", why: "build, lint and save the recipe (never written by hand)" },
+      { who: "agent", do: "keystand learn finish", why: "build, lint and save the recipe (never written by hand)" },
     ],
   }];
 }
@@ -306,8 +307,8 @@ export function recordAction(s: Session, cmd: string, b: Obj, data: Obj): Obj | 
 
 function learning(h: Helper, b: Obj): Session | Res {
   const s = h.session(b.session);
-  if (!s) return [409, { error: "no session: run keyrack-next learn start <site>" }];
-  if (!s.learn) return [409, { error: `session ${s.id} isn't learning (keyrack-next learn start ${s.site})` }];
+  if (!s) return [409, { error: "no session: run keystand learn start <site>" }];
+  if (!s.learn) return [409, { error: `session ${s.id} isn't learning (keystand learn start ${s.site})` }];
   return s;
 }
 
@@ -340,7 +341,7 @@ export async function learnMint(h: Helper, b: Obj): Promise<Res> {
       `Create a ${s.site} key: click "${String(ref.name ?? "?").slice(0, 80)}" on ${s.domains[0]}`,
     detail:
       (s.hostile ? `Hostile page: ${s.hostile}. Approve only if this is the site's real create-key button. ` : "") +
-      "Keyrack is learning this site. The key stays in the extension for the live test; the agent never sees it.",
+      "Keystand is learning this site. The key stays in the extension for the live test; the agent never sees it.",
   }, typeof b.profile === "string" ? b.profile : null);
   if (!ok.ok) return [403, { error: `mint not approved: ${ok.why}`, approved: false }];
   const rt = await h.route(typeof b.profile === "string" ? b.profile : null, s.site);
@@ -393,7 +394,7 @@ export async function learnFinish(h: Helper, b: Obj): Promise<Res> {
   if (Array.isArray(s)) return s;
   const L = s.learn!;
   if (!L.steps.some((x) => x.type === "customStep" && x.name === "keyrack.mint")) {
-    return [409, { error: "no mint step yet: keyrack-next learn mint <ref> records the click that creates the key" }];
+    return [409, { error: "no mint step yet: keystand learn mint <ref> records the click that creates the key" }];
   }
   const envVar = typeof b.envVar === "string" ? b.envVar : null;
   const built = buildRecipe(L, { envVar });
@@ -436,7 +437,7 @@ export async function learnFinish(h: Helper, b: Obj): Promise<Res> {
     next: test
       ? [{
         who: "agent",
-        do: `keyrack-next learn test ${s.site}`,
+        do: `keystand learn test ${s.site}`,
         why: "live test: replay to the mint (not clicked), check the key the learn run made, then revoke it " +
           "(the human confirms the revoke)",
       }]
@@ -501,9 +502,9 @@ export async function learnTest(h: Helper, b: Obj): Promise<Res> {
     out.revoke = {
       status: "needs_human",
       human: human(
-        `Revoke the test key Keyrack made while learning ${site}: open ${keysPage} and delete the row ` +
+        `Revoke the test key Keystand made while learning ${site}: open ${keysPage} and delete the row ` +
           `${(chk.data.rows ?? []).join(" / ") || "made just now (newest)"}`,
-        `keyrack-next learn test ${site} --done`,
+        `keystand learn test ${site} --done`,
       ),
       why: heldRows.length === 1
         ? "the recipe has no revoke steps"
@@ -589,7 +590,7 @@ export async function healRun(h: Helper, b: Obj): Promise<Res> {
       hostile: !!snap.hostile,
       next: [{
         who: "agent",
-        do: `keyrack-next heal apply <ref>`,
+        do: `keystand heal apply <ref>`,
         why: `choose the element step ${d.step} should act on; it is recorded in your own copy of the recipe only`,
       }],
     }),
@@ -602,7 +603,7 @@ export async function healApply(h: Helper, b: Obj): Promise<Res> {
   const site = typeof b.site === "string" && b.site ? b.site : h.heals.size === 1 ? [...h.heals.keys()][0] : "";
   const p = h.heals.get(site);
   if (!p || now() - p.at > HEAL_SECONDS * 1000) {
-    return [409, { error: "no heal request pending (keyrack-next heal <site> replays and asks)" }];
+    return [409, { error: "no heal request pending (keystand heal <site> replays and asks)" }];
   }
   if (typeof b.epoch === "string" && p.epoch && b.epoch !== p.epoch) return [409, { error: "stale-ref: heal again" }];
   const ref = p.refs[b.ref];
@@ -644,7 +645,7 @@ export async function healApply(h: Helper, b: Obj): Promise<Res> {
     selectors: selectorsOf(healed.steps[p.step]),
     verified: healed.verified.level,
     risk: review.risk,
-    next: [{ who: "agent", do: `keyrack-next heal ${site}`, why: "replay again: it should pass this step now" }],
+    next: [{ who: "agent", do: `keystand heal ${site}`, why: "replay again: it should pass this step now" }],
   }];
 }
 
@@ -661,7 +662,7 @@ export async function revokeRoute(h: Helper, b: Obj): Promise<Res> {
           candidates: hits.map(labels.candidate),
           human: human(
             "Say which key to revoke (by its full id)",
-            'keyrack_revoke {key: <key_id>, confirm: "revoke <key_id>"}',
+            'keystand_revoke {key: <key_id>, confirm: "revoke <key_id>"}',
           ),
         }),
         reason: "ambiguous",
@@ -700,7 +701,7 @@ export async function revokeRoute(h: Helper, b: Obj): Promise<Res> {
         entry: e,
         site: e.site,
         error: `not approved: ${ok.why}`,
-        human: human(`Approve the revoke of ${name} in the Keyrack popup (it shows an Approve card)`),
+        human: human(`Approve the revoke of ${name} in the Keystand popup (it shows an Approve card)`),
       }),
       reason: ok.why.includes("no answer") ? "approval_timeout" : ok.why.includes("denied") ? "denied" : "no_extension",
     }];
@@ -711,11 +712,11 @@ export async function revokeRoute(h: Helper, b: Obj): Promise<Res> {
   return await revokeWith(h, { id: e.id, driver: "agent", approve: false, yes: true }, true);
 }
 
-// ---------------------------------------------------------------- WebMCP (behind KEYRACK_WEBMCP=1)
+// ---------------------------------------------------------------- WebMCP (behind KEYSTAND_WEBMCP=1)
 export async function webmcpMint(h: Helper, b: Obj): Promise<Res> {
-  if (!WEBMCP()) return [404, { error: "WebMCP is off (KEYRACK_WEBMCP=1 turns it on)" }];
+  if (!WEBMCP()) return [404, { error: "WebMCP is off (KEYSTAND_WEBMCP=1 turns it on)" }];
   const s = h.session(b.session);
-  if (!s) return [409, { error: "WebMCP tools run only in a session (keyrack-next learn start / session start)" }];
+  if (!s) return [409, { error: "WebMCP tools run only in a session (keystand learn start / session start)" }];
   const tool = String(b.tool ?? "");
   if (!tool || tool.length > 128) return [400, { error: "tool: the WebMCP tool name from the snapshot" }];
   const ok = await approve(h, {

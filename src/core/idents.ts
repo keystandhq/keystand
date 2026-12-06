@@ -44,6 +44,7 @@ export const ENV_DENY_PREFIX = [
   "PYTHON",
   "GIT_",
   "SSH_",
+  "KEYSTAND_",
   "KEYRACK_",
   "KEYGAL_",
   "NODE_",

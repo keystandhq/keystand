@@ -1,10 +1,10 @@
-// keyrack-next: the Deno build of Keyrack (docs/keyrack-v2-plan.md). Phase 1 commands:
-//   keyrack-next --version | licenses | permissions
-//   keyrack-next recipe lint [files] [--user] [--strict] [--tier local|community|verified] [--json]
-//   keyrack-next recipe convert [files] [--out DIR] [--check]       v1 -> v2 (default: recipes/*.json -> recipes/v2/)
-//   keyrack-next recipe import <recording.json> --site S --mint N [--read-prefix P] [--env-var V] [--out FILE]
-//   keyrack-next recipe show <site> | recipe list [--json]
-//   keyrack-next list [--json] [--perm p] [--scope k=v] [--label glob]
+// keystand: the Deno build of Keystand (docs/keyrack-v2-plan.md). Phase 1 commands:
+//   keystand --version | licenses | permissions
+//   keystand recipe lint [files] [--user] [--strict] [--tier local|community|verified] [--json]
+//   keystand recipe convert [files] [--out DIR] [--check]       v1 -> v2 (default: recipes/*.json -> recipes/v2/)
+//   keystand recipe import <recording.json> --site S --mint N [--read-prefix P] [--env-var V] [--out FILE]
+//   keystand recipe show <site> | recipe list [--json]
+//   keystand list [--json] [--perm p] [--scope k=v] [--label glob]
 // Phase 2 (src/cli/next.ts): serve | pair <code>|list|revoke | session start <site>|end | open <url> | snapshot |
 //   look | click <ref> | fill <ref> <value> | rows | info [site] | check [id] | recipe test <site> [--v2] |
 //   get <site> --dry-run | brief lint [files] | brief show <site> | feed pull | debug screenshot <file.png>
@@ -26,6 +26,7 @@ import * as ledger from "../core/ledger.ts";
 import * as perms from "../core/perms.ts";
 import { PERMISSIONS, PERMISSIONS_WHY, PROFILE, VERSION } from "../generated/build_info.ts";
 import { NOTICES } from "../generated/notices.ts";
+import { SKILL_MD } from "../generated/skill.ts";
 import * as next from "./next.ts";
 import * as p4 from "./phase4.ts";
 import { ledgerFor } from "../core/db.ts";
@@ -178,7 +179,7 @@ async function cmdLint(a: Args, w: World): Promise<number> {
     if (dir) paths = (await fs.list(dir, ".json")).map((f) => join(dir, f));
   }
   if (!paths.length) {
-    out("keyrack: no recipes to lint");
+    out("keystand: no recipes to lint");
     return 0;
   }
   const tier = (typeof a.flags["--tier"] === "string" ? a.flags["--tier"] : "local") as Tier;
@@ -266,10 +267,10 @@ async function cmdImport(a: Args, w: World): Promise<number> {
     envVar: typeof a.flags["--env-var"] === "string" ? a.flags["--env-var"] : undefined,
     registry: reg,
   });
-  for (const d of dropped) err(`keyrack: note: ${d}`);
+  for (const d of dropped) err(`keystand: note: ${d}`);
   const [errs, warns] = lintV2(recipe, site, reg ? { registry: reg } : {});
-  for (const m of errs) err(`keyrack: error: ${m}`);
-  for (const m of warns) err(`keyrack: warn: ${m}`);
+  for (const m of errs) err(`keystand: error: ${m}`);
+  for (const m of warns) err(`keystand: warn: ${m}`);
   const text = prettyRecipe(recipe);
   if (typeof a.flags["--out"] === "string") {
     const dst = resolve(a.flags["--out"]);
@@ -284,7 +285,7 @@ async function cmdShow(a: Args, w: World): Promise<number> {
   if (!site) throw new UsageError("recipe show <site>");
   const [r, meta] = await resolveRecipe(site, w.places);
   if (!r) {
-    err(`keyrack: no recipe for ${site}`);
+    err(`keystand: no recipe for ${site}`);
     return 1;
   }
   out(dumps({ meta, recipe: r }, { indent: 2, ensureAscii: false }));
@@ -312,7 +313,7 @@ async function cmdRecipeList(a: Args, w: World): Promise<number> {
 async function cmdList(a: Args, w: World): Promise<number> {
   if (a.flags["--check"]) {
     err(
-      "keyrack-next: list --check isn't ported; run `keyrack-next check` (the Phase 2 helper) or `keyrack list --check`",
+      "keystand: list --check isn't ported; run `keystand check` (the Phase 2 helper) or `keyrack list --check`",
     );
     return 1;
   }
@@ -329,7 +330,7 @@ async function cmdList(a: Args, w: World): Promise<number> {
     s = perms.parseScope(a.multi["--scope"]);
   } catch (x) {
     if (x instanceof perms.PermsError) {
-      err(`keyrack: ${x.message}`);
+      err(`keystand: ${x.message}`);
       return 1;
     }
     throw x;
@@ -352,48 +353,50 @@ async function cmdList(a: Args, w: World): Promise<number> {
 }
 
 function cmdPermissions(): number {
-  out(`keyrack-next ${VERSION}: permissions baked into this binary (profile ${PROFILE})`);
+  out(`keystand ${VERSION}: permissions baked into this binary (profile ${PROFILE})`);
   out(`  ${PERMISSIONS.join(" ")}`);
   out(`  ${PERMISSIONS_WHY}`);
   return 0;
 }
 
-const HELP = `keyrack-next ${VERSION} (Deno build of Keyrack, engine ${ENGINE}; Phase 3)
+const HELP =
+  `keystand ${VERSION} (the Deno build, was keystand-next; Keyrack stays the Python build, engine ${ENGINE}; Phase 3)
 usage:
-  keyrack-next serve                      the helper on 127.0.0.1:8798 (the Python helper keeps 8799)
-  keyrack-next pair <code> | pair list | pair revoke <profile|--all>
-  keyrack-next session start <site> [--label L] | session | session end
-  keyrack-next open <url> | snapshot | look | click <ref> | fill <ref> <value> | rows | info   (in a session)
-  keyrack-next gmail-code [--from S] [--since MIN] [--u N] [--profile P]   read the newest emailed verification code (read-only; types nothing)
-  keyrack-next info <site> [--json]       what a key from the site can do (its brief)
-  keyrack-next brief lint [files] [--json] | brief show <site>
-  keyrack-next get <site> --dry-run [--var V] [--env F] [--to T] [--new] [--perm p] [--scope k=v] [--label L|--id ID]
-  keyrack-next check [<id>] [--json]      validity via each recipe's check endpoint
-  keyrack-next recipe test <site> [--v2] [--json]   replay up to (not including) the mint click
-  keyrack-next match <id> [--pick] | resolve <id> | forget <id|label> [--yes] [--revoked-by-hand] [--json]
-  keyrack-next feed pull | debug screenshot <file.png> (human only)
-  keyrack-next learn start <site> [--start-url U] | learn mint <ref> [--prefix P] | learn finish [--env-var V]
-  keyrack-next learn test <site> [--done] | learn undo | learn show      (learning by recording; Phase 3)
-  keyrack-next heal <site> [--scope k=v] | heal apply <ref>              (replay up to the mint; fix a broken step)
-  keyrack-next mcp                        the MCP server on stdio (claude mcp add keyrack -- keyrack-next mcp)
-  keyrack-next webmcp mint <tool>         a site's own WebMCP create-key tool (KEYRACK_WEBMCP=1; approval)
-  keyrack-next recipe lint [files] [--user] [--strict] [--tier local|community|verified] [--json]
-  keyrack-next recipe convert [files] [--out DIR] [--check]
-  keyrack-next recipe import <recording.json> --site S --mint N [--read-prefix P] [--env-var V] [--out FILE]
-  keyrack-next recipe show <site>
-  keyrack-next recipe list [--json]
-  keyrack-next list [--json] [--perm p] [--scope k=v] [--label glob]
-  keyrack-next init [path] [--yes] [--json] | up [--dry-run] [--json] [--new] [--account A]   (a repo's keys)
-  keyrack-next doctor [--json]            helper, extension, config, stores, ledger
-  keyrack-next profiles [--json] | profiles scan [site...] [--json] | profiles set <site> <profile> | profiles unset <site> [profile]
-  keyrack-next licenses | permissions | --version`;
+  keystand serve                      the helper on 127.0.0.1:8798 (the Python helper keeps 8799)
+  keystand pair <code> | pair list | pair revoke <profile|--all>
+  keystand session start <site> [--label L] | session | session end
+  keystand open <url> | snapshot | look | click <ref> | fill <ref> <value> | rows | info   (in a session)
+  keystand gmail-code [--from S] [--since MIN] [--u N] [--profile P]   read the newest emailed verification code (read-only; types nothing)
+  keystand info <site> [--json]       what a key from the site can do (its brief)
+  keystand brief lint [files] [--json] | brief show <site>
+  keystand get <site> --dry-run [--var V] [--env F] [--to T] [--new] [--perm p] [--scope k=v] [--label L|--id ID]
+  keystand check [<id>] [--json]      validity via each recipe's check endpoint
+  keystand recipe test <site> [--v2] [--json]   replay up to (not including) the mint click
+  keystand match <id> [--pick] | resolve <id> | forget <id|label> [--yes] [--revoked-by-hand] [--json]
+  keystand feed pull | debug screenshot <file.png> (human only)
+  keystand learn start <site> [--start-url U] | learn mint <ref> [--prefix P] | learn finish [--env-var V]
+  keystand learn test <site> [--done] | learn undo | learn show      (learning by recording; Phase 3)
+  keystand heal <site> [--scope k=v] | heal apply <ref>              (replay up to the mint; fix a broken step)
+  keystand mcp                        the MCP server on stdio (claude mcp add keystand -- keystand mcp)
+  keystand webmcp mint <tool>         a site's own WebMCP create-key tool (KEYSTAND_WEBMCP=1; approval)
+  keystand recipe lint [files] [--user] [--strict] [--tier local|community|verified] [--json]
+  keystand recipe convert [files] [--out DIR] [--check]
+  keystand recipe import <recording.json> --site S --mint N [--read-prefix P] [--env-var V] [--out FILE]
+  keystand recipe show <site>
+  keystand recipe list [--json]
+  keystand list [--json] [--perm p] [--scope k=v] [--label glob]
+  keystand init [path] [--yes] [--json] | up [--dry-run] [--json] [--new] [--account A]   (a repo's keys)
+  keystand doctor [--json]            helper, extension, config, stores, ledger
+  keystand profiles [--json] | profiles scan [site...] [--json] | profiles set <site> <profile> | profiles unset <site> [profile]
+  keystand skill-md                   print the agent skill (skills/keystand/SKILL.md)
+  keystand licenses | permissions | --version`;
 
 export async function main(argv: string[]): Promise<number> {
   try {
     const a = parseArgs(argv);
     const [cmd, sub] = a.pos;
     if (a.flags["--version"] || cmd === "version") {
-      out(`keyrack-next ${VERSION} (deno ${Deno.version.deno}, engine ${ENGINE})`);
+      out(`keystand ${VERSION} (deno ${Deno.version.deno}, engine ${ENGINE})`);
       return 0;
     }
     if (!cmd || a.flags["--help"] || cmd === "help") {
@@ -405,6 +408,10 @@ export async function main(argv: string[]): Promise<number> {
       return 0;
     }
     if (cmd === "permissions") return cmdPermissions();
+    if (cmd === "skill-md") {
+      out(SKILL_MD.trimEnd());
+      return 0;
+    }
     const w = await world();
     const c: next.Ctx = { home: w.home, places: w.places, repo: w.repo, registry: await registry(w), out, err };
     const rest1 = a.pos.slice(1);
@@ -424,7 +431,7 @@ export async function main(argv: string[]): Promise<number> {
         return await next.cmdDrive(c, cmd, rest1, a.flags);
       case "screenshot":
         err(
-          "keyrack-next: there is no screenshot for agents (use snapshot); a human can run `keyrack-next debug screenshot`",
+          "keystand: there is no screenshot for agents (use snapshot); a human can run `keystand debug screenshot`",
         );
         return 2;
       case "gmail-code":
@@ -518,11 +525,11 @@ export async function main(argv: string[]): Promise<number> {
           return await next.cmdRecipeTest(c, rest.pos, a.flags, a.multi);
       }
     }
-    err(`keyrack-next: unknown command: ${a.pos.join(" ")}\n${HELP}`);
+    err(`keystand: unknown command: ${a.pos.join(" ")}\n${HELP}`);
     return 2;
   } catch (e) {
     if (e instanceof UsageError) {
-      err(`keyrack-next: ${e.message}`);
+      err(`keystand: ${e.message}`);
       return 2;
     }
     if (e instanceof fs.FsDenied) {
@@ -532,8 +539,8 @@ export async function main(argv: string[]): Promise<number> {
     const denied = (Deno.errors as Record<string, unknown>).NotCapable ?? Deno.errors.PermissionDenied;
     if (e instanceof (denied as typeof Error) || e instanceof Deno.errors.PermissionDenied) {
       err(
-        `keyrack-next: not allowed by this binary's baked permissions: ${(e as Error).message.split("\n")[0]}` +
-          " (see `keyrack-next permissions`)",
+        `keystand: not allowed by this binary's baked permissions: ${(e as Error).message.split("\n")[0]}` +
+          " (see `keystand permissions`)",
       );
       return 1;
     }

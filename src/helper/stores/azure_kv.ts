@@ -1,4 +1,4 @@
-// Azure Key Vault via `az` (kgstores/azure_kv.py; EXPERIMENTAL: the JSON shapes Keyrack parses aren't shown in the
+// Azure Key Vault via `az` (kgstores/azure_kv.py; EXPERIMENTAL: the JSON shapes Keystand parses aren't shown in the
 // docs, and `secret delete` is marked deprecated there).
 //   az keyvault secret set --vault-name V --name N --file F --encoding utf-8 --tags k=v ...   (0600 temp file)
 //   az keyvault secret show --vault-name V --name N -o json
@@ -153,7 +153,7 @@ export class AzureKvStore extends Store {
     if (!cur) return "absent";
     const t = or(get(cur, "tags"), {});
     if (get(t, "managed_by") !== MARKER || get(t, FIELD_ID) !== ctx.key_id) {
-      throw new StoreError("azure-kv: secret isn't Keyrack's (tag mismatch); left alone", { kind: "refused" });
+      throw new StoreError("azure-kv: secret isn't Keystand's (tag mismatch); left alone", { kind: "refused" });
     }
     await this.cli(["keyvault", "secret", "delete", "--vault-name", this.vault(), "--name", name, "-o", "none"]);
     if (this.opt("purge")) {

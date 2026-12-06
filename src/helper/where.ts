@@ -1,4 +1,4 @@
-// `keyrack where` (kgstores/where.py): everywhere a key is (ledger deliveries checked live, store listings, a local
+// `keystand where` (kgstores/where.py): everywhere a key is (ledger deliveries checked live, store listings, a local
 // scan), or, with --repo, every key name a repo needs/has mapped to stores and ledger keys.
 //
 // Output (keyrack.where/2) carries store names, item names, paths, line numbers, variable names, key ids and
@@ -32,9 +32,9 @@ export function resolve(entries: Entry[], ref: unknown): Hit3 {
   hits = live.length ? live : hits;
   if (hits.length === 1) return [hits[0], null, hits];
   if (hits.length > 1) {
-    return [null, `${hits.length} keys are labelled ${ref}; give the key id (keyrack list --label ${ref})`, hits];
+    return [null, `${hits.length} keys are labelled ${ref}; give the key id (keystand list --label ${ref})`, hits];
   }
-  return [null, `no key ${pyRepr(ref)} in the ledger (an id, a unique id prefix, or a label: keyrack list)`, []];
+  return [null, `no key ${pyRepr(ref)} in the ledger (an id, a unique id prefix, or a label: keystand list)`, []];
 }
 
 /** Add a fingerprint to rows that lack one, reading the value from the recovery store / pointers in memory.

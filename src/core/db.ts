@@ -263,7 +263,7 @@ export class LedgerDb {
       batch(db, SCHEMA);
       const v = this.metaGet(db, "schema_version");
       if (v === null) this.metaSet(db, "schema_version", String(SCHEMA_VERSION));
-      else if (Number(v) > SCHEMA_VERSION) throw new LedgerError(`keyrack.db is from a newer Keyrack (schema ${v})`);
+      else if (Number(v) > SCHEMA_VERSION) throw new LedgerError(`keyrack.db is from a newer Keystand (schema ${v})`);
     } catch (e) {
       db.close();
       throw e;
@@ -434,7 +434,7 @@ export class LedgerDb {
     });
   }
 
-  // ----- explicit interchange (keyrack-next ledger import|export|status) -----
+  // ----- explicit interchange (keystand ledger import|export|status) -----
   /** Re-import ledger.json now, even if unchanged. Missing ledger.json: null. */
   async importJson(): Promise<{ imported: number; kept: number } | null> {
     return await this.locked(async (db) => await this.sync(db, true));
@@ -605,7 +605,7 @@ export function ledgerFor(home: string): LedgerDb | Ledger {
   return env("LEDGER") === "json" ? new Ledger(join(home, JSON_FILE)) : new SafeLedgerDb(home);
 }
 
-/** The Python build keeps working on any ledger.json it can read; if keyrack-next's stricter import refuses one
+/** The Python build keeps working on any ledger.json it can read; if keystand's stricter import refuses one
  * (path-like text outside pointers, duplicate ids), this process falls back to the JSON file with the Python rules
  * and says so once, instead of failing every command. Nothing is written to keyrack.db until the JSON is clean. */
 export class SafeLedgerDb extends LedgerDb {
@@ -616,8 +616,8 @@ export class SafeLedgerDb extends LedgerDb {
     if (!this.warned) {
       this.warned = true;
       console.error(
-        `keyrack-next: keyrack.db can't import ledger.json (${(x as Error).message}); using ledger.json directly ` +
-          "for now (keyrack-next ledger status)",
+        `keystand: keyrack.db can't import ledger.json (${(x as Error).message}); using ledger.json directly ` +
+          "for now (keystand ledger status)",
       );
     }
     return this.json;
@@ -637,7 +637,7 @@ export class SafeLedgerDb extends LedgerDb {
       return await super.edit(fn);
     } catch (x) {
       if (!(x instanceof LedgerError) || !/import|duplicate|path/i.test((x as Error).message)) throw x;
-      // only an import problem falls back; a refused write of keyrack-next's own (a path in a new entry) stays an error
+      // only an import problem falls back; a refused write of keystand's own (a path in a new entry) stays an error
       try {
         await super.load();
       } catch (y) {
@@ -657,17 +657,17 @@ async function once<T>(home: string, fn: (lg: LedgerDb) => Promise<T>): Promise<
   }
 }
 
-/** keyrack-next ledger import: re-import ledger.json into keyrack.db now (null when there is no ledger.json). */
+/** keystand ledger import: re-import ledger.json into keyrack.db now (null when there is no ledger.json). */
 export async function importJson(home: string): Promise<{ imported: number; kept: number } | null> {
   return await once(home, (lg) => lg.importJson());
 }
 
-/** keyrack-next ledger export: write ledger.json from keyrack.db now. */
+/** keystand ledger export: write ledger.json from keyrack.db now. */
 export async function exportJson(home: string): Promise<{ exported: number; sqliteOnly: number }> {
   return await once(home, (lg) => lg.exportJson());
 }
 
-/** keyrack-next ledger status. */
+/** keystand ledger status. */
 export async function ledgerStatus(home: string): Promise<LedgerStatus> {
   return await once(home, (lg) => lg.status());
 }

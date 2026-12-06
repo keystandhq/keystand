@@ -1,4 +1,4 @@
-// The one way keyrack-next runs an external CLI (kgstores/runner.py, MUST rules 3 and 4):
+// The one way keystand runs an external CLI (kgstores/runner.py, MUST rules 3 and 4):
 // - argv list only, no shell; the binary is resolved to an absolute path at call time (or pinned by the config);
 // - the child's env is built from scratch: a small base (PATH, HOME, ...) plus only the auth variables the store
 //   allows (`clearEnv: true`);

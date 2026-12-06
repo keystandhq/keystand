@@ -35,7 +35,7 @@ jobs:
         with:
           deno-version: v2.9.8
 
-      - name: Deno build (keyrack-next): zero deps, generated files current, lint, fmt, type check
+      - name: Deno build (keystand): zero deps, generated files current, lint, fmt, type check
         run: |
           deno task build --check
           deno lint

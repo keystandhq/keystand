@@ -1,4 +1,4 @@
-// `keyrack rotate` (kgstores/rotate.py): replace a key everywhere it lives, then retire the old one after a grace
+// `keystand rotate` (kgstores/rotate.py): replace a key everywhere it lives, then retire the old one after a grace
 // period. State lives on the OLD ledger row (`rotation`), so a crash at any point is resumable; nothing in it is a
 // secret or a path. Includes the G9 preflight (every write target + the recovery store ready before the mint) and
 // the G11 usage-aware finish (no usage signal + places left -> held; no signal and nothing left -> 7 days).
@@ -151,7 +151,7 @@ export class Rotator {
   refuse(e: any): string | null {
     if (!e) return "no such key";
     if (["keyrack-token-creator", "keygal-token-creator"].includes(e.label)) {
-      return "that is Keyrack's Cloudflare token creator; rotate it in the Cloudflare dashboard, then " +
+      return "that is Keystand's Cloudflare token creator; rotate it in the Cloudflare dashboard, then " +
         "`keyrack cloudflare setup`";
     }
     if (e.derivedFrom) return `this key is derived from ${e.derivedFrom}; rotate that one`;
@@ -297,7 +297,7 @@ export class Rotator {
       const hum = human(
         `${first.fix || "unlock or sign in to " + first.store}` +
           (notReady.length > 1 ? ` (and ${notReady.length - 1} more: see notReady)` : ""),
-        `keyrack rotate ${old.id}`,
+        `keystand rotate ${old.id}`,
       );
       const notes = [
         ...this.planNotes(plan, inc),
@@ -478,7 +478,7 @@ export class Rotator {
     if (t.store !== "env") return [new Project(), null];
     const root = cwd ? await projectRoot(cwd) : null;
     if (!root || (await this.fl.cfg.projectId(root)) !== t.project) {
-      return [null, "run `keyrack rotate --resume` inside that project (its .env is there)"];
+      return [null, "run `keystand rotate --resume` inside that project (its .env is there)"];
     }
     return [new Project(root, t.project, join(root, t.file || ".env")), null];
   }
@@ -500,7 +500,7 @@ export class Rotator {
         old,
         new: nw,
         plan,
-        error: "the new key isn't readable from the recovery store; unlock it and run keyrack rotate --resume",
+        error: "the new key isn't readable from the recovery store; unlock it and run keystand rotate --resume",
         notes,
       });
     }
@@ -564,10 +564,10 @@ export class Rotator {
         after,
         notes: [
           ...notes,
-          "some places still have the old key; `keyrack rotate --resume` " +
-          "(or `keyrack sync`) retries them; the old key stays active until then",
+          "some places still have the old key; `keystand rotate --resume` " +
+          "(or `keystand sync`) retries them; the old key stays active until then",
         ],
-        human: human(`${failed[0].store}: ${failed[0].fix || failed[0].error}`, `keyrack rotate --resume ${oid}`),
+        human: human(`${failed[0].store}: ${failed[0].fix || failed[0].error}`, `keystand rotate --resume ${oid}`),
       });
     }
     const grace = Number.isFinite(rot.graceSeconds) ? rot.graceSeconds * 1000 : DEFAULT_GRACE;
@@ -576,7 +576,7 @@ export class Rotator {
     old = await this.get(oid);
     const n = [
       ...notes,
-      `old key ${oid} stays valid until ${until} (grace); then \`keyrack rotate --finish\` revokes it`,
+      `old key ${oid} stays valid until ${until} (grace); then \`keystand rotate --finish\` revokes it`,
     ];
     const unconf = rot.unconfirmed ?? [];
     const manual = plan?.manual ?? [];
@@ -585,7 +585,7 @@ export class Rotator {
       hum = human(
         `${unconf.length} unconfirmed place(s) and ${manual.length} local copy/copies still hold the ` +
           "old key (listed above); update them before the grace period ends",
-        `keyrack where ${oid}`,
+        `keystand where ${oid}`,
       );
     }
     return this.result(hum ? "needs_human" : "ok", { old, new: nw, plan, done, after, notes: n, human: hum });
@@ -615,7 +615,7 @@ export class Rotator {
         action: "aborted",
         human: human(
           `a rotation of ${old.id} was interrupted while minting; the old key is active again. Check ` +
-            `${old.site}'s keys page for a key Keyrack never stored, then run keyrack rotate ${old.id} again`,
+            `${old.site}'s keys page for a key Keystand never stored, then run keystand rotate ${old.id} again`,
         ),
       });
     }
@@ -640,7 +640,7 @@ export class Rotator {
       if (rot.state !== "retiring") {
         Object.assign(row, {
           result: "waiting",
-          why: `rotation is ${rot.state ?? "None"} (keyrack rotate --resume ${e.id})`,
+          why: `rotation is ${rot.state ?? "None"} (keystand rotate --resume ${e.id})`,
         });
         worst = worse(worst, "needs_human");
         rows.push(row);
@@ -667,8 +667,8 @@ export class Rotator {
           left,
           why: `${e.site} doesn't show when a key was last used, and ` +
             `${Rotator.describeLeft(left)} may still hold the old key. Update or remove them ` +
-            `(keyrack where ${e.id}); then revoke it yourself if you're sure: ` +
-            `keyrack revoke ${e.id} --yes`,
+            `(keystand where ${e.id}); then revoke it yourself if you're sure: ` +
+            `keystand revoke ${e.id} --yes`,
         });
         worst = worse(worst, "needs_human");
         rows.push(row);
@@ -689,7 +689,7 @@ export class Rotator {
           result: "still-used",
           lastUsed: iso(lu),
           why: `the site says the old key was used at ${iso(lu)}, after the rotation; something still ` +
-            `has it. Find it: keyrack where ${e.id}`,
+            `has it. Find it: keystand where ${e.id}`,
         });
         worst = worse(worst, "needs_human");
         rows.push(row);

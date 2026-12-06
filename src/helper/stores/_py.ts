@@ -6,10 +6,10 @@ import { StoreError } from "./base.ts";
 
 export type Obj = Record<string, any>;
 
-/** The Keyrack data folder a store's 0600 temp files go under (<home>/run). Python passes it always; a store made
+/** The Keystand data folder a store's 0600 temp files go under (<home>/run). Python passes it always; a store made
  * without one refuses rather than guessing a folder. */
 export function needHome(home: string | null, store: string): string {
-  if (!home) throw new StoreError(`${store}: no Keyrack folder for the temporary file`, { kind: "error" });
+  if (!home) throw new StoreError(`${store}: no Keystand folder for the temporary file`, { kind: "error" });
   return home;
 }
 

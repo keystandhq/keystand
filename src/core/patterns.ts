@@ -1,4 +1,4 @@
-// The patterns every part of Keyrack shares (lint, scrubbers, the extension's masks), written so they
+// The patterns every part of Keystand shares (lint, scrubbers, the extension's masks), written so they
 // match what Python's `re` matches in the keyrack script. Python str patterns are Unicode-aware (\w, \d,
 // \b); JS's are ASCII unless spelled out, so W/D/B below spell out Python's classes. Pure: bundled into
 // the extension too.

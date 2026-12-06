@@ -35,7 +35,7 @@ export class FlyStore extends Store {
   static override loginHint = "run `fly auth login` (or set FLY_API_TOKEN and list it in stores.fly.forward_env)";
   static override timeout = 60.0;
   // DIGEST in `fly secrets list` is computed server-side with a key: it can't be recomputed from a value, so matching
-  // is by name + updated time and Keyrack's own delivery record, never by digest.
+  // is by name + updated time and Keystand's own delivery record, never by digest.
   static override detectRules = [
     {
       file: "fly.toml",

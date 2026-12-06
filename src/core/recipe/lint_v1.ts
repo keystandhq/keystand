@@ -401,7 +401,9 @@ export function gmailCodeRules(c: Ctx, p: string, st: Obj): void {
       c.W.push(`${p}.hosts: only used with want: "link"`);
     }
   }
-  c.W.push(`${p}: reads the profile's own inbox for an emailed code/link — that Chrome profile must be signed in to Gmail`);
+  c.W.push(
+    `${p}: reads the profile's own inbox for an emailed code/link — that Chrome profile must be signed in to Gmail`,
+  );
 }
 
 export function readKeyRules(c: Ctx, p: string, st: Obj): void {
@@ -533,7 +535,7 @@ function lintStepsV1(c: Ctx): void {
 /** Everything lint_recipe checks after `steps`, then the PII walk over every string. */
 export function lintTail(c: Ctx): void {
   const { r, E, W } = c;
-  // Per-site record of what the site emails when a key is made: what Keyrack has to fetch, and from whom.
+  // Per-site record of what the site emails when a key is made: what Keystand has to fetch, and from whom.
   const stepGmail = (Array.isArray(r.steps) ? r.steps : []).some((s) =>
     isObj(s) && (s.action === "gmailCode" || (s.type === "customStep" && s.name === "keyrack.gmailCode"))
   );

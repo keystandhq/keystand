@@ -1,4 +1,4 @@
-// POSIX path helpers (no std dependency). Keyrack targets macOS and Linux.
+// POSIX path helpers (no std dependency). Keystand targets macOS and Linux.
 
 export function normalize(p: string): string {
   const abs = p.startsWith("/");

@@ -3,7 +3,7 @@
 //   not found: "Error: NAME is not in the password store." exit 1. `pass ls` prints a tree; find walks the store
 //   folder instead.
 // Entry keygal/<site>/<id>: line 1 the key, then managed_by / keygal_id / keygal_site lines.
-// The store folder lives outside Keyrack's folders, so this adapter allows exactly the two paths it reads there
+// The store folder lives outside Keystand's folders, so this adapter allows exactly the two paths it reads there
 // (<store>/.gpg-id and <store>/keygal) with fs.allow before looking.
 import * as fs from "../../core/fs.ts";
 import { userHome } from "../../core/compat.ts";
@@ -119,7 +119,7 @@ export class PassStore extends Store {
       throw e;
     }
     if (!lines.includes(`managed_by: ${MARKER}`) || !lines.includes(`${FIELD_ID}: ${ctx.key_id}`)) {
-      throw new StoreError("pass: entry isn't Keyrack's (marker/id mismatch); left alone", { kind: "refused" });
+      throw new StoreError("pass: entry isn't Keystand's (marker/id mismatch); left alone", { kind: "refused" });
     }
     await this.cli(["rm", "-f", "--", name]);
     return "deleted";

@@ -164,7 +164,7 @@ const fmt = (p: string, r: Row | undefined) => r && r.account ? `${p} (as ${r.ac
 function ambiguous(site: string, profiles: string[], forSite: Record<string, Row>): string {
   return `several Chrome profiles are signed in to ${site}: ${profiles.map((p) => fmt(p, forSite[p])).join(", ")}. ` +
     `Choose one with --profile <email>, or --account <${site} login>, ` +
-    `or save a default: keyrack profiles set ${site} <profile>.`;
+    `or save a default: keystand profiles set ${site} <profile>.`;
 }
 
 export interface Route {
@@ -222,7 +222,7 @@ export function route(
       null,
       `no connected Chrome profile is known to be signed in to ${site} as '${account}'` +
         (known.length ? ` (signed in: ${known.join(", ")})` : "") +
-        `. Run \`keyrack profiles scan ${site}\` to refresh, or pass --profile.`,
+        `. Run \`keystand profiles scan ${site}\` to refresh, or pass --profile.`,
       "no-account",
       pool,
     );
@@ -237,7 +237,7 @@ export function route(
     if (live.length > 1) {
       return out(
         null,
-        `Keyrack is running in several Chrome profiles (${
+        `Keystand is running in several Chrome profiles (${
           live.join(", ")
         }). Pass --profile <email> or set KEYRACK_PROFILE.`,
         "none-signed-in",
@@ -255,8 +255,8 @@ export function route(
   return out(
     null,
     `no connected Chrome profile is known to be signed in to ${site} (several Chrome profiles are connected: ` +
-      `${live.join(", ")}). Sign in to ${site} in one of them, then \`keyrack profiles scan ${site}\`; ` +
-      `or pass --profile <email>, or save a default: keyrack profiles set ${site} <profile>.`,
+      `${live.join(", ")}). Sign in to ${site} in one of them, then \`keystand profiles scan ${site}\`; ` +
+      `or pass --profile <email>, or save a default: keystand profiles set ${site} <profile>.`,
     "none-signed-in",
     live,
   );

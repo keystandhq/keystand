@@ -1,4 +1,4 @@
-// keyrack-next Phase 2 commands: the helper (serve), pairing, drive sessions and the ref-based drive surface,
+// keystand Phase 2 commands: the helper (serve), pairing, drive sessions and the ref-based drive surface,
 // check, recipe test (canary, v1 or v2), get --dry-run, and site briefs (brief lint|show, info <site>).
 // The CLI reaches the helper only on 127.0.0.1:8798 with the per-install CLI token (~/.keyrack/next/cli.token).
 import * as fs from "../core/fs.ts";
@@ -79,7 +79,7 @@ export async function pythonHelperUp(): Promise<number | null> {
   }
 }
 
-const DOWN = "keyrack-next: the helper isn't running. Start it: keyrack-next serve (it listens on 127.0.0.1:8798, " +
+const DOWN = "keystand: the helper isn't running. Start it: keystand serve (it listens on 127.0.0.1:8798, " +
   "next to the Python helper on 8799)";
 
 async function req(c: Ctx, method: string, path: string, body?: unknown): Promise<[number, any] | null> {
@@ -97,7 +97,7 @@ async function req(c: Ctx, method: string, path: string, body?: unknown): Promis
 function report(c: Ctx, st: number, data: any, asJson: boolean, text: (d: any) => string[]): number {
   if (st >= 400) {
     if (asJson) c.out(JSON.stringify({ ok: false, status: st, ...(data ?? {}) }, null, 2));
-    else c.err(`keyrack-next: ${data?.error ?? `helper said ${st}`}`);
+    else c.err(`keystand: ${data?.error ?? `helper said ${st}`}`);
     return st === 401 || st === 403 ? 1 : st === 409 || st === 410 ? 2 : 1;
   }
   if (asJson) c.out(JSON.stringify(data, null, 2));
@@ -112,7 +112,7 @@ export async function cmdServe(c: Ctx, flags: Record<string, string | true>): Pr
   const compiled = import.meta.url.includes("/deno-compile-"); // from source the build profile doesn't apply
   if (compiled && (prof === "phase2-cli" || prof === "phase4-cli" || prof === "phase1")) {
     c.err(
-      "keyrack-next: this binary has no network permission to serve; run keyrack-next-helper serve (or from source: deno task serve)",
+      "keystand: this binary has no network permission to serve; run keystand-helper serve (or from source: deno task serve)",
     );
     return 1;
   }
@@ -123,17 +123,17 @@ export async function cmdServe(c: Ctx, flags: Record<string, string | true>): Pr
     fs.allow(Deno.cwd());
     if (!home || (await fs.realPath(Deno.cwd())) !== (await fs.realPath(home))) {
       c.err(
-        `keyrack-next-helper: start me in your home folder (cd ~), so .keyrack is ~/.keyrack (now in ${Deno.cwd()})`,
+        `keystand-helper: start me in your home folder (cd ~), so .keyrack is ~/.keyrack (now in ${Deno.cwd()})`,
       );
       return 1;
     }
   }
   const p = typeof flags["--port"] === "string" ? Number(flags["--port"]) : port();
   const h = await startHelper({ home: c.home, places: c.places, registry: c.registry, repo: c.repo, port: p });
-  c.out(`keyrack-next: listening on http://127.0.0.1:${h.port} (engine 6; the Python helper keeps 8799)`);
+  c.out(`keystand: listening on http://127.0.0.1:${h.port} (engine 6; the Python helper keeps 8799)`);
   c.out(
-    `keyrack-next: ${h.paired.length} paired extension(s). New ones show a 6-digit code in the Keyrack popup: ` +
-      "keyrack-next pair <code>",
+    `keystand: ${h.paired.length} paired extension(s). New ones show a 6-digit code in the Keystand popup: ` +
+      "keystand pair <code>",
   );
   await h.server!.finished;
   return 0;
@@ -151,7 +151,7 @@ export async function cmdPair(c: Ctx, pos: string[], flags: Record<string, strin
         ? d.paired.map((p: Obj) => `paired   ${p.profile}  engine ${p.engine}  extension ${p.version}  since ${p.at}`)
         : ["(no paired extension)"]),
       ...d.pending.map((p: Obj) =>
-        `waiting  ${p.profile}  engine ${p.engine}: confirm with keyrack-next pair <code shown in its popup>`
+        `waiting  ${p.profile}  engine ${p.engine}: confirm with keystand pair <code shown in its popup>`
       ),
     ]);
   }
@@ -168,13 +168,13 @@ export async function cmdPair(c: Ctx, pos: string[], flags: Record<string, strin
     return report(c, r[0], r[1], asJson, (d) => [`removed ${d.removed} pairing(s)`]);
   }
   if (!/^\d{6}$/.test(sub)) {
-    c.err("keyrack-next: pair <6-digit code from the Keyrack popup> | pair list | pair revoke <profile>");
+    c.err("keystand: pair <6-digit code from the Keystand popup> | pair list | pair revoke <profile>");
     return 2;
   }
   const r = await req(c, "POST", "/pair/confirm", { code: sub });
   if (!r) return 1;
   return report(c, r[0], r[1], asJson, (d) => [
-    `paired: the Keyrack extension in Chrome profile ${d.profile} (engine ${d.engine}, extension ${d.version})`,
+    `paired: the Keystand extension in Chrome profile ${d.profile} (engine ${d.engine}, extension ${d.version})`,
   ]);
 }
 
@@ -194,7 +194,7 @@ export async function cmdSession(c: Ctx, pos: string[], flags: Record<string, st
       `session ${d.session}: ${d.site} (${d.domains.join(", ")}), {label} = ${d.label}, ${
         Math.round(d.expiresIn / 60)
       } min idle limit`,
-      "drive: keyrack-next open <url on those domains> | snapshot | click <ref> | fill <ref> <value> | session end",
+      "drive: keystand open <url on those domains> | snapshot | click <ref> | fill <ref> <value> | session end",
     ]);
   }
   if (sub === "end") {
@@ -229,7 +229,7 @@ export async function cmdDrive(
   }
   if (cmd === "click" || cmd === "fill") {
     if (!pos[0]) {
-      throw new UsageError(`${cmd} <ref>${cmd === "fill" ? " <value>" : ""}  (refs come from keyrack-next snapshot)`);
+      throw new UsageError(`${cmd} <ref>${cmd === "fill" ? " <value>" : ""}  (refs come from keystand snapshot)`);
     }
     b.ref = pos[0];
   }
@@ -267,7 +267,9 @@ export async function cmdGmailCode(c: Ctx, pos: string[], flags: Record<string, 
   const asJson = !!flags["--json"];
   const b: Obj = {};
   if (typeof flags["--from"] === "string") b.from = flags["--from"];
-  if (typeof flags["--since"] === "string" && Number.isFinite(Number(flags["--since"]))) b.since = Number(flags["--since"]);
+  if (typeof flags["--since"] === "string" && Number.isFinite(Number(flags["--since"]))) {
+    b.since = Number(flags["--since"]);
+  }
   if (typeof flags["--u"] === "string" && Number.isInteger(Number(flags["--u"]))) b.u = Number(flags["--u"]);
   if (typeof flags["--profile"] === "string") b.profile = flags["--profile"];
   const r = await req(c, "POST", "/gmail/code", b);
@@ -286,17 +288,17 @@ export async function cmdDebugScreenshot(c: Ctx, pos: string[]): Promise<number>
   const file = pos[0];
   if (!file || !file.endsWith(".png")) throw new UsageError("debug screenshot <file.png>");
   if (!Deno.stdin.isTerminal() || !Deno.stdout.isTerminal()) {
-    c.err("keyrack-next: debug screenshot is for a human at a terminal (agents use snapshot); refused");
+    c.err("keystand: debug screenshot is for a human at a terminal (agents use snapshot); refused");
     return 1;
   }
-  const answer = prompt("Capture the Keyrack work tab (key-like text is covered first)? Type yes:");
+  const answer = prompt("Capture the Keystand work tab (key-like text is covered first)? Type yes:");
   if (answer !== "yes") return 1;
   const r = await req(c, "POST", "/debug/screenshot", { confirm: "human" });
   if (!r) return 1;
   if (r[0] >= 400) return report(c, r[0], r[1], false, () => []);
   const m = String(r[1].png ?? "").match(/^data:image\/png;base64,(.*)$/);
   if (!m) {
-    c.err("keyrack-next: no image came back");
+    c.err("keystand: no image came back");
     return 1;
   }
   const dst = resolve(file);
@@ -315,7 +317,7 @@ export async function cmdCheck(c: Ctx, pos: string[], flags: Record<string, stri
     const many = r[1].status === "needs_human";
     if (flags["--json"]) c.out(JSON.stringify(r[1], null, 2));
     else {
-      c.err(`keyrack: ${r[1].error}`);
+      c.err(`keystand: ${r[1].error}`);
       for (const x of many ? r[1].candidates : []) {
         c.err(`  ${x.key_id}  ${String(x.label || "(no label)").padEnd(28)} ${String(x.account || "-").padEnd(24)}`);
       }
@@ -332,7 +334,7 @@ export async function cmdCheck(c: Ctx, pos: string[], flags: Record<string, stri
         ? d.checks.map((x: Obj) =>
           `${x.key_id}  ${String(x.site).padEnd(10)} ${String(x.validity).padEnd(8)}${x.why ? `  (${x.why})` : ""}`
         )
-        : ["keyrack-next: no active keys to check"],
+        : ["keystand: no active keys to check"],
   );
 }
 
@@ -398,7 +400,7 @@ export async function cmdGetDry(
   }
   if (!flags["--dry-run"]) {
     c.err(
-      "keyrack-next: Phase 2 only resolves (get --dry-run); minting stays with the Python `keyrack get` until Phase 4",
+      "keystand: Phase 2 only resolves (get --dry-run); minting stays with the Python `keyrack get` until Phase 4",
     );
     return 2;
   }
@@ -452,7 +454,7 @@ async function briefFiles(c: Ctx, pos: string[]): Promise<string[]> {
 export async function cmdBriefLint(c: Ctx, pos: string[], flags: Record<string, string | true>): Promise<number> {
   const files = await briefFiles(c, pos);
   if (!files.length) {
-    c.out("keyrack-next: no briefs to lint");
+    c.out("keystand: no briefs to lint");
     return 0;
   }
   const res: Obj[] = [];
@@ -494,7 +496,7 @@ export async function loadBrief(c: Ctx, site: string): Promise<Obj | null> {
       const b = JSON.parse(await fs.readText(f));
       const [errs] = lintBrief(b, site, { registry: c.registry });
       if (errs.length) {
-        c.err(`keyrack-next: ${f} fails brief lint (${errs[0]}); ignored`);
+        c.err(`keystand: ${f} fails brief lint (${errs[0]}); ignored`);
         continue;
       }
       return b;
@@ -508,7 +510,7 @@ export async function cmdBriefShow(c: Ctx, pos: string[]): Promise<number> {
   if (!site) throw new UsageError("brief show <site>");
   const b = await loadBrief(c, site);
   if (!b) {
-    c.err(`keyrack-next: no brief for ${site}`);
+    c.err(`keystand: no brief for ${site}`);
     return 1;
   }
   c.out(dumps(b, { indent: 2, ensureAscii: false }));
@@ -518,12 +520,12 @@ export async function cmdBriefShow(c: Ctx, pos: string[]): Promise<number> {
 const v = (b: Obj, f: string) => (b[f] && typeof b[f] === "object" ? b[f].value : undefined);
 const conf = (b: Obj, f: string) => (b[f]?.confidence && b[f].confidence !== "docs" ? ` [${b[f].confidence}]` : "");
 
-/** `keyrack-next info <site>`: what a key from this site will be able to do, before anything is minted. */
+/** `keystand info <site>`: what a key from this site will be able to do, before anything is minted. */
 export async function cmdInfoSite(c: Ctx, site: string, flags: Record<string, string | true>): Promise<number> {
   const b = await loadBrief(c, site);
   if (!b) {
     c.err(
-      `keyrack-next: no brief for ${site} yet (briefs/<site>.json); keyrack-next recipe show ${site} has the recipe`,
+      `keystand: no brief for ${site} yet (briefs/<site>.json); keystand recipe show ${site} has the recipe`,
     );
     return 1;
   }
@@ -591,7 +593,7 @@ export async function cmdInfoSite(c: Ctx, site: string, flags: Record<string, st
   c.out(`  check:         ${info.check ?? "none"}${conf(b, "check")}`);
   c.out(`  key API:       ${yn(info.managementApi)}`);
   if (info.disagreements.length) {
-    c.out(`  docs disagree with what Keyrack saw on: ${info.disagreements.join(", ")} (observed wins)`);
+    c.out(`  docs disagree with what Keystand saw on: ${info.disagreements.join(", ")} (observed wins)`);
   }
   return 0;
 }
@@ -609,7 +611,7 @@ function scopeArg(multi: Record<string, string[]>): Record<string, string> {
 
 const lines = (d: any): string[] => [JSON.stringify(d, null, 2)];
 
-/** keyrack-next learn start <site> [--start-url U] | mint <ref> [--prefix P] | finish [--env-var V] [--no-test]
+/** keystand learn start <site> [--start-url U] | mint <ref> [--prefix P] | finish [--env-var V] [--no-test]
  *  | test <site> [--done] | undo | show */
 export async function cmdLearn(
   c: Ctx,
@@ -637,13 +639,13 @@ export async function cmdLearn(
         }`,
         d.opened
           ? `  opened: ${d.opened.status ?? d.opened.error}`
-          : "  (nothing opened: keyrack-next open <keys page url>)",
-        "  next: keyrack-next snapshot | click <ref> | fill <ref> <value> | learn mint <ref> | learn finish",
+          : "  (nothing opened: keystand open <keys page url>)",
+        "  next: keystand snapshot | click <ref> | fill <ref> <value> | learn mint <ref> | learn finish",
       ];
       break;
     case "mint":
-      if (!pos[1]) throw new UsageError("learn mint <ref> [--prefix P]  (a human approves it in the Keyrack popup)");
-      c.err("keyrack-next: waiting for Approve in the Keyrack popup…");
+      if (!pos[1]) throw new UsageError("learn mint <ref> [--prefix P]  (a human approves it in the Keystand popup)");
+      c.err("keystand: waiting for Approve in the Keystand popup…");
       r = await req(c, "POST", "/learn/mint", { ref: pos[1], prefix: s("--prefix"), profile: s("--profile") });
       text = (d) => [
         d.keyFound
@@ -705,14 +707,14 @@ export async function cmdLearn(
   }
   if (!r) return 1;
   if (r[0] === 422 && !asJson) {
-    c.err(`keyrack-next: ${r[1].error}`);
+    c.err(`keystand: ${r[1].error}`);
     for (const e of r[1].lint?.errors ?? []) c.err(`  error: ${e}`);
     return 1;
   }
   return report(c, r[0], r[1], asJson, text);
 }
 
-/** keyrack-next heal <site> [--scope k=v] (replay with healing) | heal apply <ref> [--site S] */
+/** keystand heal <site> [--scope k=v] (replay with healing) | heal apply <ref> [--site S] */
 export async function cmdHeal(
   c: Ctx,
   pos: string[],
@@ -754,13 +756,13 @@ export async function cmdHeal(
         `# ${d.url}  epoch ${d.epoch}${d.hostile ? "  (HOSTILE PAGE)" : ""}`,
         `# ${UNTRUSTED_NOTICE}`,
         untrusted("heal", d.url, String(d.text ?? "")),
-        "  pick the element: keyrack-next heal apply <ref>",
+        "  pick the element: keystand heal apply <ref>",
       ]
       : [`${site}: ${d.status}${d.failedAt != null ? ` at step ${d.failedAt}` : ""}`]);
   return code || (r[1]?.status === "ok" ? 0 : r[1]?.status === "heal" ? 2 : 1);
 }
 
-/** keyrack-next mcp: the MCP server on stdio (add it to Claude Code with `claude mcp add`). */
+/** keystand mcp: the MCP server on stdio (add it to Claude Code with `claude mcp add`). */
 export async function cmdMcp(c: Ctx, flags: Record<string, string | true>): Promise<number> {
   const { McpServer } = await import("../mcp/server.ts");
   const ctx = {
@@ -827,7 +829,7 @@ export async function cmdMcp(c: Ctx, flags: Record<string, string | true>): Prom
   return 0;
 }
 
-/** keyrack-next webmcp mint <tool> (KEYRACK_WEBMCP=1 on the helper; in a session; popup approval). */
+/** keystand webmcp mint <tool> (KEYSTAND_WEBMCP=1 on the helper; in a session; popup approval). */
 export async function cmdWebmcp(c: Ctx, pos: string[], flags: Record<string, string | true>): Promise<number> {
   if (pos[0] !== "mint" || !pos[1]) throw new UsageError("webmcp mint <tool name from the snapshot>");
   const r = await req(c, "POST", "/webmcp/mint", { tool: pos[1] });

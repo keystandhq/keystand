@@ -9,11 +9,11 @@ importScripts("replay.js"); // KR6: recipe v2 replay + the hardened drive surfac
 importScripts("injection.js"); // KRI: prompt-injection checks (built from src/core/injection.ts; docs/research/prompt-injection.md)
 
 const SERVER = "http://127.0.0.1:8799"; // the Python helper (keyrack serve)
-const NEXT = "http://127.0.0.1:8798"; // the Deno helper (keyrack-next serve): paired, hardened drive surface
+const NEXT = "http://127.0.0.1:8798"; // the Deno helper (keystand serve): paired, hardened drive surface
 // Recipe engine version. Keep in step with ENGINE in the keyrack script. Bump when the
 // engine learns a new action or field; the helper refuses jobs that need a newer engine.
 // 5: the "probe" job (keyrack profiles scan). 6: recipe format v2 replayed natively (selector alternatives,
-// keyrack.* custom steps), snapshot refs, and the paired keyrack-next helper on 8798. The Python helper (8799)
+// keyrack.* custom steps), snapshot refs, and the paired keystand helper on 8798. The Python helper (8799)
 // is served exactly as before (it never sends v2 recipes). 7: revoke.confirmType (typed confirmations) and
 // readKey.reveal (click "Show" inside the created-key dialog); revokes scoped to the dialog the row button opened.
 const ENGINE = 7;
@@ -298,16 +298,16 @@ async function submitManual(site, key) {
   if (!item) return { ok: false, error: "Nothing to finish for this site (it may have expired)." };
   const v = validateKey(key, item.prefix);
   if (!v.ok) return { ok: false, error: `That doesn't look right: ${v.why}.` };
-  // The paste goes to the helper that issued the job's token: 8798 (keyrack-next, paired token) or 8799 (Python).
+  // The paste goes to the helper that issued the job's token: 8798 (keystand, paired token) or 8799 (Python).
   const toNext = item.helper === "next";
   const nextTok = toNext ? await get("nextToken") : null;
-  if (toNext && !nextTok) return { ok: false, error: "The extension isn't paired with keyrack-next any more. Nothing was saved." };
+  if (toNext && !nextTok) return { ok: false, error: "The extension isn't paired with keystand any more. Nothing was saved." };
   let r, body;
   try {
     r = await fetch(`${toNext ? NEXT : SERVER}/manual`, { method: "POST", headers: toNext ? { ...HDR, "X-Keyrack-Token": nextTok } : HDR, body: JSON.stringify({ site, token: item.token, key: v.key }) });
     body = await r.json().catch(() => ({}));
   } catch (_) {
-    return { ok: false, error: `The Keyrack helper isn't running (${toNext ? "keyrack-next serve" : "keyrack serve"}). Nothing was saved.` };
+    return { ok: false, error: `The helper isn't running (${toNext ? "keystand serve" : "keyrack serve"}). Nothing was saved.` };
   }
   if (!r.ok) return { ok: false, error: body.error || `helper said ${r.status}` };
   await dropManual(site);
@@ -799,7 +799,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
   return { key: found, account, newRows, sawBefore: !!before, rowDisplays };
 }
 
-// Canary for v2 (keyrack-next recipe test): replay up to, not including, the mint click (located, not clicked).
+// Canary for v2 (keystand recipe test): replay up to, not including, the mint click (located, not clicked).
 async function canaryV2(tabId, recipe, o = {}) {
   const report = { site: recipe.site, format: "v2", steps: [], status: "ok" };
   const domains = recipeDomains(recipe);
@@ -835,7 +835,7 @@ async function canaryV2(tabId, recipe, o = {}) {
       if (await isLoginPage(tabId, recipe)) { report.status = "needs-login"; break; }
       if (o.heal && KR6.healable(i, mintAt, op)) {
         // Phase 3 heal: every selector of step i failed. Stop BEFORE it (nothing clicked; never past the mint) and
-        // hand back a fresh masked snapshot; the agent picks the element by ref (keyrack-next heal apply <ref>).
+        // hand back a fresh masked snapshot; the agent picks the element by ref (keystand heal apply <ref>).
         report.steps.pop();
         const [snap] = await chrome.scripting.executeScript({ target: { tabId }, world: "ISOLATED", func: snapshotPage, args: [{ showValues: [] }] });
         return { ...report, status: "heal", step: i, action: op.type, mint: i === mintAt, snapshot: snap && snap.result ? { ...snap.result, hidden: await hiddenProbe(tabId) } : null };
@@ -1390,10 +1390,10 @@ async function pollLoop() {
   }
 }
 
-// ---------- keyrack-next (the Deno helper on 8798): pairing + the hardened, session-bound drive surface ----------
+// ---------- keystand (the Deno helper on 8798): pairing + the hardened, session-bound drive surface ----------
 // Pairing: this extension makes a 6-digit code and a random token, registers both with the helper
 // (POST /pair/request; the helper keeps only the token's hash), and shows the code (badge PAIR, popup). The human
-// runs `keyrack-next pair <code>`; from then on every /next, /ack and /result carries the token, and the helper
+// runs `keystand pair <code>`; from then on every /next, /ack and /result carries the token, and the helper
 // answers 401 to anything without it. Nothing from 8798 can reach the legacy commands (screenshot, open of any
 // URL, tab lists): handleNextJob only knows the commands below.
 const hexToken = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -1445,7 +1445,7 @@ const LOGIN_WAIT = { status: "login", message: "The tab is on a sign-in page: th
 
 async function sessionTab(a, need = "ok") {
   const s = a.session;
-  if (!s || !Array.isArray(s.domains) || !s.domains.length) throw new RunError("no-session", "Drive commands need a session (keyrack-next session start <site>)");
+  if (!s || !Array.isArray(s.domains) || !s.domains.length) throw new RunError("no-session", "Drive commands need a session (keystand session start <site>)");
   const t = await nextTab();
   const st = await sessionState(t, s);
   if (st === "off") throw new RunError("off-session", `The tab is not on ${s.site}'s domains; refused (open a page of the site first)`);
@@ -1579,7 +1579,7 @@ async function handleNextJob(job) {
     case "check":
       return { data: await checkInExtension(a.recipe, String(a.key || "")) };
     case "debug-screenshot": {
-      // Human-only (keyrack-next debug screenshot asks on a TTY; never reachable over MCP). Key-like text is
+      // Human-only (keystand debug screenshot asks on a TTY; never reachable over MCP). Key-like text is
       // covered first, and nothing is captured from a mint click until that run has ended.
       if (runState.pastMint) throw new RunError("refused", "A key is being made right now: no screenshots until the run ends");
       const t = await nextTab();
@@ -1659,7 +1659,7 @@ async function handleNextJob(job) {
         runState.pastMint--;
       }
     }
-    // ---- Phase 4: keyrack-next mints, revokes and discovers (same code paths as the Python helper's jobs) ----
+    // ---- Phase 4: keystand mints, revokes and discovers (same code paths as the Python helper's jobs) ----
     case "gmailcode": // read-only: the newest verification code in this profile's inbox; types nothing anywhere
       return {
         data: await gmailFetch({
@@ -1741,7 +1741,7 @@ async function pollNextLoop() {
       const token = await get("nextToken");
       if (!token) {
         let ok;
-        try { ok = await pairNext(); } catch (_) { break; } // keyrack-next isn't running; the alarm retries
+        try { ok = await pairNext(); } catch (_) { break; } // keystand isn't running; the alarm retries
         if (!ok) { await sleep(3000); continue; }
         continue;
       }

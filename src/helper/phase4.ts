@@ -1,4 +1,4 @@
-// keyrack-next Phase 4 in the helper: the jobs that need the browser. `get` (reuse -> find in read stores -> mint
+// keystand Phase 4 in the helper: the jobs that need the browser. `get` (reuse -> find in read stores -> mint
 // through the extension, then deliver), the site revoke behind the lifecycle decision table and popup approvals,
 // `match` (which row on the keys page is this key) and `discover` (read the keys page's rows; Cloudflare's token API).
 // Everything that needs no browser (stores, sync, import, where, rotate's bookkeeping, link, replace, track) runs in
@@ -72,7 +72,7 @@ export async function checkWith(h: Helper, recipe: any, key: string, site: strin
 function failureHints(site: string, errorInfo: Obj | null): string[] {
   const k = errorInfo?.kind;
   if (k === "needs-login") return [`sign in to ${site} in Chrome, then run the same command again`];
-  if (k === "step-failed") return [`the ${site} page changed: keyrack-next heal ${site}`];
+  if (k === "step-failed") return [`the ${site} page changed: keystand heal ${site}`];
   return [];
 }
 
@@ -80,7 +80,7 @@ function failureHints(site: string, errorInfo: Obj | null): string[] {
 /** The brief's key regex for the extension's keyProblem check on readKey (prompt-injection §5.7), or null. */
 /** key_regex_for in the keyrack script: the full-match key regex from the pattern catalog (the checkout's
  * patterns/<site>.json: secret key types at "docs" confidence or better, consistent with the recipe's prefix), so
- * readKey only takes a string shaped like this site's key. Else the site brief's keyFormat regex (keyrack-next's
+ * readKey only takes a string shaped like this site's key. Else the site brief's keyFormat regex (keystand's
  * own source); null when neither knows. */
 export async function keyRegexFor(h: Helper, site: string, recipe: any): Promise<string | null> {
   if (h.o.repo && pyMatch(SITE_RE, site)) {
@@ -221,7 +221,7 @@ export async function getRoute(h: Helper, b: Obj): Promise<Res> {
         h.inflightMint--;
       }
       if (r.timeout) {
-        throw new MintFailed(504, { error: "The extension didn't answer. Is Chrome open with Keyrack paired?" }, true);
+        throw new MintFailed(504, { error: "The extension didn't answer. Is Chrome open with Keystand paired?" }, true);
       }
       if (r.error) {
         if (r.errorInfo?.kind === "needs-login") { // remember it: the next routing sees it
@@ -292,11 +292,11 @@ export async function getRoute(h: Helper, b: Obj): Promise<Res> {
             site,
             variable: varName,
             human: human(
-              `Finish by hand in the Keyrack popup (Chrome toolbar): the run stopped at or after the create click, ` +
+              `Finish by hand in the Keystand popup (Chrome toolbar): the run stopped at or after the create click, ` +
                 `so a key may already exist on ${site}. ${url ? `Open ${url}, ` : "Open the site's keys page, "}` +
                 `copy the new key (or make one) and paste it into the popup${pre ? ` (it starts with ${pre})` : ""}. ` +
-                `Keyrack checks it and stores it like any other key.`,
-              `keyrack-next get ${site}`,
+                `Keystand checks it and stores it like any other key.`,
+              `keystand get ${site}`,
             ),
             notes: x.body.hints ?? [],
           });
@@ -360,10 +360,10 @@ export async function revokeRoute(h: Helper, b: Obj): Promise<Res> {
   return await revokeWith(h, b, false);
 }
 
-/** approvedClick: the caller (phase3's keyrack_revoke) already got a click in the popup. Never set from HTTP input. */
+/** approvedClick: the caller (phase3's keystand_revoke) already got a click in the popup. Never set from HTTP input. */
 export async function revokeWith(h: Helper, b: Obj, approvedClick: boolean): Promise<Res> {
   // Never trust a client-claimed "human": every caller of this route is treated as an agent (a claim of
-  // "unattended" only restricts more). Human-only consent is a click in the Keyrack popup (approve(), below).
+  // "unattended" only restricts more). Human-only consent is a click in the Keystand popup (approve(), below).
   const driver: Driver = b.driver === "unattended" ? "unattended" : "agent";
   const fl = await flowFor(h.o.home, { fetchFn: h.o.fetchFn, cwd: typeof b.cwd === "string" ? b.cwd : null });
   try {
@@ -375,7 +375,7 @@ export async function revokeWith(h: Helper, b: Obj, approvedClick: boolean): Pro
         ...result(amb ? "needs_human" : "error", {
           error: prob,
           candidates: amb ? hits.map(labels.candidate) : null,
-          human: amb ? human("Say which key (its full id)", "keyrack-next revoke <key_id>") : null,
+          human: amb ? human("Say which key (its full id)", "keystand revoke <key_id>") : null,
         }),
         reason: amb ? "ambiguous" : "not_found",
       }];
@@ -430,7 +430,7 @@ export async function revokeWith(h: Helper, b: Obj, approvedClick: boolean): Pro
             site: e.site,
             error: `not approved: ${ok.why}`,
             human: human(
-              `Approve revoking ${e.label || e.id} (${e.site}) in the Keyrack popup, or run it in a terminal`,
+              `Approve revoking ${e.label || e.id} (${e.site}) in the Keystand popup, or run it in a terminal`,
             ),
           }),
           reason: ok.why.includes("no answer")
@@ -449,7 +449,7 @@ export async function revokeWith(h: Helper, b: Obj, approvedClick: boolean): Pro
           entry: e,
           site: e.site,
           error: gate.message,
-          human: human(gate.message, gate.need?.startsWith("typed:") ? `keyrack-next revoke ${e.id}` : undefined),
+          human: human(gate.message, gate.need?.startsWith("typed:") ? `keystand revoke ${e.id}` : undefined),
         }),
         reason: gate.reason,
         need: gate.need,
@@ -544,7 +544,7 @@ export async function revokeOnSite(
     delivered: deleted,
     pending,
     human: pending.length
-      ? human(`${pending[0].store}: ${pending[0].fix || pending[0].message}`, "keyrack sync")
+      ? human(`${pending[0].store}: ${pending[0].fix || pending[0].message}`, "keystand sync")
       : null,
   });
   return [200, { ...res, reason: null, display: d.display ?? null, key: { ...flags, status: "revoked" }, blast }];
@@ -566,7 +566,7 @@ export async function matchRoute(h: Helper, b: Obj): Promise<Res> {
     const secret = await fl.readKey(e.id);
     const key = secret ? secret.revealStr() : null;
     if (!key || !recipe?.keysPage) {
-      return [400, { error: "need a readable copy of the key (keyrack where) and a keysPage in the recipe" }];
+      return [400, { error: "need a readable copy of the key (keystand where) and a keysPage in the recipe" }];
     }
     const rt = await h.route(null, e.site, null);
     if (rt.error) return [409, { error: rt.error, kind: rt.kind, profiles: rt.candidates }];
@@ -634,7 +634,7 @@ export async function keyRowsRoute(h: Helper, b: Obj): Promise<Res> {
   if (!recipe?.keysPage) return [404, { error: `no recipe with a keysPage for ${site}` }];
   const rt = await h.route(typeof b.profile === "string" ? b.profile : null, site, b.account ?? null);
   if (rt.error) return [409, { error: rt.error, kind: rt.kind, profiles: rt.candidates }];
-  if (!rt.target && !h.connected().length) return [409, { error: "no paired Keyrack extension is connected" }];
+  if (!rt.target && !h.connected().length) return [409, { error: "no paired Keystand extension is connected" }];
   const r = await h.dispatch("keyrows", { url: recipe.keysPage, recipe }, { profile: rt.target, site, seconds: 120 });
   if (r.error) return [502, { error: r.error, errorInfo: r.errorInfo ?? null }];
   return [200, { ok: true, site, profile: rt.target, data: r.data ?? {}, prefix: recipePrefix(recipe) }];
@@ -650,7 +650,7 @@ export async function checkValueRoute(h: Helper, b: Obj): Promise<Res> {
   return [200, { valid: await checkWith(h, recipe, k, site) }];
 }
 
-/** A popup approval for one key and action (rotate of a key Keyrack didn't make; lifecycle decision 2). */
+/** A popup approval for one key and action (rotate of a key Keystand didn't make; lifecycle decision 2). */
 export async function approveRoute(h: Helper, b: Obj): Promise<Res> {
   const fl = await flowFor(h.o.home, { fetchFn: h.o.fetchFn });
   try {
@@ -663,7 +663,7 @@ export async function approveRoute(h: Helper, b: Obj): Promise<Res> {
       title: `${action[0].toUpperCase()}${action.slice(1)} ${e.label || e.id} on ${e.site}${
         e.hint ? ` (${e.hint})` : ""
       }`,
-      detail: "Keyrack didn't make this key.",
+      detail: "Keystand didn't make this key.",
     });
     return [200, { approved: ok.ok, why: ok.why }];
   } finally {
@@ -770,13 +770,13 @@ export async function learnTestFull(
   if (!recipe.revoke || !recipe.keysPage) {
     out.revoke = {
       status: "needs_human",
-      human: human(`Delete the test key Keyrack just made on ${site} by hand (the recipe has no revoke steps)`),
+      human: human(`Delete the test key Keystand just made on ${site} by hand (the recipe has no revoke steps)`),
     };
   } else if (!ident) {
     out.revoke = {
       status: "needs_human",
       human: human(
-        `Delete the test key Keyrack just made on ${site} by hand: its row couldn't be pinned (${news.length} new rows)`,
+        `Delete the test key Keystand just made on ${site} by hand: its row couldn't be pinned (${news.length} new rows)`,
       ),
     };
   } else out.revoke = await revokeTestRow(h, site, recipe, meta, profile, ident, label);

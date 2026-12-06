@@ -129,7 +129,7 @@ export class AwsSmStore extends Store {
     await withSecretFile(secret, needHome(this.home, this.name), async (f) => {
       if (cur && !get(cur, "DeletedDate")) {
         if (AwsSmStore.tags(cur)[FIELD_ID] !== ctx.key_id) {
-          throw new StoreError("aws-sm: a secret with that name isn't Keyrack's", { kind: "conflict" });
+          throw new StoreError("aws-sm: a secret with that name isn't Keystand's", { kind: "conflict" });
         }
         await this.cli(
           [
@@ -222,7 +222,7 @@ export class AwsSmStore extends Store {
     if (!cur || get(cur, "DeletedDate")) return "absent";
     const t = AwsSmStore.tags(cur);
     if (t.managed_by !== MARKER || t[FIELD_ID] !== ctx.key_id) {
-      throw new StoreError("aws-sm: secret isn't Keyrack's (tag mismatch); left alone", { kind: "refused" });
+      throw new StoreError("aws-sm: secret isn't Keystand's (tag mismatch); left alone", { kind: "refused" });
     }
     let days = this.opt("recovery_window_days");
     days = days === null ? 7 : days;

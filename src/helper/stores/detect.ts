@@ -1,4 +1,4 @@
-// Tools Keyrack detects but doesn't write to (kgstores/detect.py): shown by `keyrack stores` with how they get keys.
+// Tools Keystand detects but doesn't write to (kgstores/detect.py): shown by `keystand stores` with how they get keys.
 // authsome: no non-interactive store command; `authsome onboard` imports keys from .env files, then `authsome run --
 // cmd` injects them. So deliver with the env store, then run `authsome onboard`.
 // OneCLI: keys are added in its dashboard (or `onecli vaults items add`); not wired as a store yet.
@@ -16,7 +16,7 @@ export class Detect extends Store {
       if (!(e instanceof StoreError)) throw e;
       return new StoreStatus(true, false, `installed; ${e.kind}`, this.cls.loginHint);
     }
-    return new StoreStatus(true, true, "installed (detect only; Keyrack doesn't write here)");
+    return new StoreStatus(true, true, "installed (detect only; Keystand doesn't write here)");
   }
 
   override store(_ctx: KeyCtx, _secret: Secret): Promise<Pointer> {

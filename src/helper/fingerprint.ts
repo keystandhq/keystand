@@ -240,7 +240,7 @@ export class SaltStore {
   }
 }
 
-/** One SaltStore per Keyrack home per process (the salt is read once). Tests may clear it. */
+/** One SaltStore per Keystand home per process (the salt is read once). Tests may clear it. */
 export const cache = new Map<string, SaltStore>();
 
 export function storeFor(home: string): SaltStore {

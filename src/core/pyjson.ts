@@ -1,7 +1,7 @@
 // JSON text exactly as Python's json.dumps writes it, so files the Python build and this build both write
 // (ledger.json, config.json, sites.json) stay byte-identical, and recipe hashes (canonical JSON) match.
 // Floats: integer-valued floats are indistinguishable from ints after JSON.parse, so 1.0 is written as 1.
-// Keyrack's files hold no floats; recipes with non-integer numbers are refused by lint.
+// Keystand's files hold no floats; recipes with non-integer numbers are refused by lint.
 
 export interface DumpOpts {
   indent?: number | null;

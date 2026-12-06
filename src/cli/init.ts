@@ -1,4 +1,4 @@
-// keyrack-next `init` and `up`: the ports of `cmd_init` / `cmd_up` in the Python `keyrack` (plan §9 Phase 4). Both run in
+// keystand `init` and `up`: the ports of `cmd_init` / `cmd_up` in the Python `keyrack` (plan §9 Phase 4). Both run in
 // this process like the Python CLI; `up` asks the helper (8798) only for the browser part of `get`. The scan and plan
 // live in src/helper/projectscan.ts + projectplan.ts. Output shapes (keyrack.init/1, a list of keyrack.result/1, the
 // keyrack.dryrun/1 `up` report) and exit codes (0 ok, 2 needs a human, 3 partial, 1 error) match Python.
@@ -52,7 +52,7 @@ async function initPlan(c: Ctx, root: string, cfg: Config): Promise<Obj> {
   return await pp.build(root, sc, recipes, cfg, probe(c.home));
 }
 
-/** The command that starts the app with the keys Keyrack placed (same logic as init). */
+/** The command that starts the app with the keys Keystand placed (same logic as init). */
 async function projectRun(root: string, proj: Obj, cfg: Config, names: string[]): Promise<Obj> {
   let tpl: string | null = null;
   for (const n of [".env.tpl", ".env.template"]) {
@@ -75,36 +75,36 @@ async function envHasOp(p: string): Promise<boolean> {
 // ---------------------------------------------------------------- init
 function initText(c: Ctx, plan: Obj, w: Obj) {
   const p = (s = "") => c.out(s);
-  p(`keyrack init: ${plan.root}`);
+  p(`keystand init: ${plan.root}`);
   if (plan.scan.truncated) p(`  (stopped after ${plan.scan.files} files; big repos may need a second look)`);
   const needed: Obj[] = plan.needed;
   p(
-    needed.length ? `\nKeys this repo needs (${needed.length}):` : "\nNo keys Keyrack knows how to get were found.",
+    needed.length ? `\nKeys this repo needs (${needed.length}):` : "\nNo keys Keystand knows how to get were found.",
   );
   for (const n of needed) {
     const extra = n.workflow ? " [GitHub Actions]" : "";
     p(`  ${n.var.padEnd(28)} -> ${n.site.padEnd(12)} from ${n.sources.slice(0, 3).join(", ")}${extra}`);
   }
   if (plan.unknown.length) {
-    p("\nNo recipe yet (not written; `keyrack recipe list` shows what Keyrack can get):");
+    p("\nNo recipe yet (not written; `keystand recipe list` shows what Keystand can get):");
     for (const u of plan.unknown) p(`  ${u.var.padEnd(28)}    from ${u.sources.slice(0, 3).join(", ")}`);
   }
   p(`\nVault: ${plan.vault.store} (${plan.vault.why})`);
   if (plan.deploy.length) p(`Deploy targets: ${plan.deploy.join(", ")}`);
   for (const d of plan.detected) {
     if (d.state === "use") {
-      if (!(d.ready ?? true)) p(`  ${d.store} isn't ready yet: ${d.next}  (keyrack up will stop until it is)`);
+      if (!(d.ready ?? true)) p(`  ${d.store} isn't ready yet: ${d.next}  (keystand up will stop until it is)`);
     } else if (d.state === "suggested") p(`Suggested: ${d.store} (${d.why}): ${d.next}`);
     else p(`Detected but not set up: ${d.store} (${d.why}): ${d.next}`);
   }
   p(`\nRun your app: ${plan.run.command}\n  (${plan.run.how})`);
   for (const n of plan.notes) p(`  ${n}`);
-  p("Keyrack only places the keys; your vault, framework or CI hands them to the app.");
+  p("Keystand only places the keys; your vault, framework or CI hands them to the app.");
   const gi = w.gitignore;
   if (gi === "missing") p(`\n.gitignore: will add ${w.env_file} (the env store writes keys there)`);
   else if (gi === "tracked") {
     p(
-      `\nwarning: ${w.env_file} is tracked by git; Keyrack will refuse to write keys into it ` +
+      `\nwarning: ${w.env_file} is tracked by git; Keystand will refuse to write keys into it ` +
         `(git rm --cached ${w.env_file})`,
     );
   }
@@ -124,7 +124,7 @@ export async function cmdInit(c: Ctx, pos: string[], f: Flags): Promise<number> 
   const start = resolve(startRaw);
   fs.allow(start);
   if (!(await fs.isDir(start))) {
-    c.err(`keyrack: ${path ? startRaw : start} is not a folder`);
+    c.err(`keystand: ${path ? startRaw : start} is not a folder`);
     return 1;
   }
   const root = path ? await fs.realPath(start) : await projectRoot(start);
@@ -134,7 +134,7 @@ export async function cmdInit(c: Ctx, pos: string[], f: Flags): Promise<number> 
     cfg = await Config.load(c.home);
   } catch (x) {
     if (x instanceof ConfigError) {
-      c.err(`keyrack: ~/.keyrack/config.json: ${x.message}`);
+      c.err(`keystand: ~/.keyrack/config.json: ${x.message}`);
       return 1;
     }
     throw x;
@@ -149,18 +149,18 @@ export async function cmdInit(c: Ctx, pos: string[], f: Flags): Promise<number> 
     try {
       parsed = JSON.parse(await fs.readText(src));
     } catch {
-      c.err("keyrack: .keyrack.json is not valid JSON; fix or remove it first");
+      c.err("keystand: .keyrack.json is not valid JSON; fix or remove it first");
       return 1;
     }
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      c.err("keyrack: .keyrack.json must be a JSON object; fix or remove it first");
+      c.err("keystand: .keyrack.json must be a JSON object; fix or remove it first");
       return 1;
     }
     try { // old key names ("sinks", "sink_options") are read as the new ones and written back renamed
       old = normalize(parsed as Obj, ".keyrack.json");
     } catch (x) {
       if (x instanceof ConfigError) {
-        c.err(`keyrack: ${x.message}`);
+        c.err(`keystand: ${x.message}`);
         return 1;
       }
       throw x;
@@ -175,7 +175,7 @@ export async function cmdInit(c: Ctx, pos: string[], f: Flags): Promise<number> 
     }
   } catch (x) {
     if (x instanceof ConfigError || x instanceof InvalidIdent) {
-      c.err(`keyrack: the resulting .keyrack.json wouldn't be valid: ${x.message}`);
+      c.err(`keystand: the resulting .keyrack.json wouldn't be valid: ${x.message}`);
       return 1;
     }
     throw x;
@@ -227,7 +227,7 @@ export async function cmdInit(c: Ctx, pos: string[], f: Flags): Promise<number> 
         for (const site of Object.keys(back.sites ?? {})) deliveryPlan(cfg, site, { project: back });
       } catch (x) {
         if (x instanceof ConfigError || x instanceof InvalidIdent) {
-          c.err(`keyrack: wrote .keyrack.json but it doesn't load: ${x.message}`);
+          c.err(`keystand: wrote .keyrack.json but it doesn't load: ${x.message}`);
           return 1;
         }
         throw x;
@@ -236,17 +236,17 @@ export async function cmdInit(c: Ctx, pos: string[], f: Flags): Promise<number> 
       const srcName = src.slice(src.lastIndexOf("/") + 1);
       if (moving) w.replaces = srcName;
       if (!asJson) {
-        c.out(`keyrack: wrote ${file}` + (note ? `; ${note}` : "") + "\nkeyrack: next: keyrack up");
+        c.out(`keystand: wrote ${file}` + (note ? `; ${note}` : "") + "\nkeyrack: next: keystand up");
         if (moving) {
           c.out(
-            `keyrack: ${srcName} is no longer read now that ${
+            `keystand: ${srcName} is no longer read now that ${
               file.slice(file.lastIndexOf("/") + 1)
             } exists; delete it ` +
               `(git rm ${srcName}) when you're ready`,
           );
         }
       }
-    } else if (!asJson && code === 1) c.out("keyrack: nothing written");
+    } else if (!asJson && code === 1) c.out("keystand: nothing written");
   }
   plan.write = Object.fromEntries(Object.entries(w).filter(([k]) => k !== "config"));
   plan.write.kept = kept.map(([p, o, n]) => ({ path: p, yours: o, init: n }));
@@ -299,11 +299,11 @@ export async function cmdUp(c: Ctx, f: Flags): Promise<number> {
   const fail = (msg: string, status: "error" | "needs_human" = "error") => {
     const res = result(status, status === "error" ? { error: msg } : { human: human(msg) });
     if (asJson) c.out(dumps([res], { indent: 2 }));
-    else c.err(`keyrack: ${msg}`);
+    else c.err(`keystand: ${msg}`);
     return res.exit as number;
   };
   if (!(await fs.exists(await projectFile(root)))) {
-    return fail(`no .keyrack.json in ${root}: run \`keyrack init\` first`);
+    return fail(`no .keyrack.json in ${root}: run \`keystand init\` first`);
   }
   let fl: Flow, projCfg: Obj;
   try {
@@ -321,7 +321,7 @@ export async function cmdUp(c: Ctx, f: Flags): Promise<number> {
   try {
     const cfg = fl.cfg;
     const sites = Object.keys(projCfg.sites ?? {});
-    if (!sites.length) return fail(".keyrack.json lists no sites: run `keyrack init`");
+    if (!sites.length) return fail(".keyrack.json lists no sites: run `keystand init`");
     const envPath = join(root, projCfg.env_file || ".env");
     const proj = await Project.at(cfg, { envFile: envPath });
     const rows: [string, string | null][] = [];
@@ -401,7 +401,7 @@ export async function cmdUp(c: Ctx, f: Flags): Promise<number> {
       c.out(dumps(rep, { indent: 2 }));
       return ({ ok: 0, needs_human: 2, error: 1 } as Obj)[rep.status];
     }
-    if (!asJson) c.err(`keyrack up: ${sites.length} site(s) from ${join(root, ".keyrack.json")}`);
+    if (!asJson) c.err(`keystand up: ${sites.length} site(s) from ${join(root, ".keyrack.json")}`);
     const results: Record<string, Obj> = { ...errors };
     let down = false;
     try {
@@ -412,8 +412,8 @@ export async function cmdUp(c: Ctx, f: Flags): Promise<number> {
     }
     if (down) {
       const h = human(
-        "Start the keyrack-next helper in a terminal: keyrack-next serve (and keep Chrome open with the extension paired)",
-        "keyrack up",
+        "Start the keystand helper in a terminal: keystand serve (and keep Chrome open with the extension paired)",
+        "keystand up",
       );
       for (const [site, v] of rows) results[site] ??= result("needs_human", { site, variable: v, human: h });
     }
@@ -447,14 +447,14 @@ export async function cmdUp(c: Ctx, f: Flags): Promise<number> {
           results[site] = result("needs_human", {
             site,
             variable: v,
-            human: human(`not ready, so nothing was minted: ${msg}`, "keyrack up"),
+            human: human(`not ready, so nothing was minted: ${msg}`, "keystand up"),
           });
         }
         need = [];
       }
     }
     for (const [site, v] of need) { // phase 3: mint what's missing, one site at a time
-      if (!asJson) c.err(`keyrack: ${site}: no reusable key; creating one in the browser (log in if Chrome asks)…`);
+      if (!asJson) c.err(`keystand: ${site}: no reusable key; creating one in the browser (log in if Chrome asks)…`);
       results[site] = await requestSite(c, fl, site, common(site, v, { isNew }));
     }
     const out = rows.map(([s]) => results[s]);
@@ -462,7 +462,7 @@ export async function cmdUp(c: Ctx, f: Flags): Promise<number> {
     const code = st.has("error") ? 1 : st.has("needs_human") ? 2 : st.has("partial") ? 3 : 0;
     if (asJson) {
       c.out(dumps(out, { indent: 2 }));
-      c.err(`keyrack: run your app: ${run.command}`);
+      c.err(`keystand: run your app: ${run.command}`);
       return code;
     }
     for (const r of out) {
@@ -476,8 +476,8 @@ export async function cmdUp(c: Ctx, f: Flags): Promise<number> {
     }
     const counts = new Map<string, number>();
     for (const r of out) counts.set(upLabel(r), (counts.get(upLabel(r)) ?? 0) + 1);
-    c.out("keyrack up: " + [...counts].map(([k, v]) => `${v} ${k}`).join(", "));
-    if (counts.has("partial")) c.out("keyrack: `keyrack sync` retries the pending destinations");
+    c.out("keystand up: " + [...counts].map(([k, v]) => `${v} ${k}`).join(", "));
+    if (counts.has("partial")) c.out("keystand: `keystand sync` retries the pending destinations");
     c.out(`Run your app: ${run.command}\n  (${run.how})`);
     return code;
   } finally {

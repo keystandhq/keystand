@@ -1,4 +1,4 @@
-// The repo reader `keyrack where --repo` (and later `init`) needs, from kgstores/project.py: scan() (variable names
+// The repo reader `keystand where --repo` (and later `init`) needs, from kgstores/project.py: scan() (variable names
 // the repo needs, .env files, workflow secrets, vault/deploy markers), markers(), githubRepo() and KEYISH.
 // Values in .env files are never kept: only variable names, plus whether a value is a 1Password `op://` reference.
 // The init/up half (start_command, run_command, build, merge_additive, gitignore_state) is in projectplan.ts.

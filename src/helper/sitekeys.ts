@@ -92,25 +92,25 @@ export function revokeIdentity(e: Obj, recipe: any, key: string | null = null): 
   // a discovered row revoked by its own id (§3.4); never a structural "id" (that pins no row at all)
   const discoveredPin = e.origin === "discovered" && sr.siteKeyId && !structuralId(sr.siteKeyId);
   if (!["certain", "strong"].includes(sr.confidence) && !discoveredPin) {
-    return [null, "not sure which row on the site is this key; run `keyrack match` first"];
+    return [null, "not sure which row on the site is this key; run `keystand match` first"];
   }
   if (sr.siteKeyId && !structuralId(sr.siteKeyId)) return [{ siteKeyId: sr.siteKeyId }, null];
   if (sr.rowBy === "display" && sr.display) {
     if (key && !maskFits(sr.display, key)) {
-      return [null, "the recorded row display doesn't fit this key; run `keyrack match` again"];
+      return [null, "the recorded row display doesn't fit this key; run `keystand match` again"];
     }
     return [{ display: sr.display }, null];
   }
   if (sr.rowBy === "rowText" && sr.rowMatch) {
     const tpl = recipe?.revoke?.rowText;
     if (key && siteLabel(e) && tpl && renderRowText(tpl, siteLabel(e), key) !== sr.rowMatch) {
-      return [null, "the recorded row text doesn't match this key and label; run `keyrack match` again"];
+      return [null, "the recorded row text doesn't match this key and label; run `keystand match` again"];
     }
     return [{ rowText: sr.rowMatch }, null];
   }
   return [
     null,
-    "no way to find this key's row on the site (no site key ID, unique display or row text); run `keyrack match` first",
+    "no way to find this key's row on the site (no site key ID, unique display or row text); run `keystand match` first",
   ];
 }
 
@@ -233,11 +233,11 @@ export interface RevokeCtx {
   driver: Driver;
   /** ms of the site's last use; null = the site doesn't say; 0 = never used */
   lastUsed: number | null;
-  /** places Keyrack can't delete (unconfirmed, write-only stores it didn't write, files, other machines) */
+  /** places Keystand can't delete (unconfirmed, write-only stores it didn't write, files, other machines) */
   breaks: string[];
   yes: boolean;
   typed?: string | null; // the human's typed confirmation (TTY)
-  approved?: boolean; // a click in the Keyrack popup
+  approved?: boolean; // a click in the Keystand popup
   now?: number;
 }
 
@@ -270,11 +270,11 @@ export function revokeGate(e: Obj, c: RevokeCtx): Gate {
   }
   if (c.driver === "unattended") return human("unattended", null, "the nightly job never revokes outside a rotation");
   const g = gradeOf(e), mg = managementOf(e), origin = originOf(e), owner = ownerOf(e);
-  if (g === "CONFLICT") return human("conflict", null, `conflicting evidence about ${name}: keyrack resolve ${e.id}`);
+  if (g === "CONFLICT") return human("conflict", null, `conflicting evidence about ${name}: keystand resolve ${e.id}`);
   const consent = (need: string, reason: string, message: string): Gate => {
     if (need === "yes") return c.yes || c.approved ? ok(message) : human("needs_confirmation", "yes", message);
     if (c.driver === "agent") {
-      return c.approved ? ok(`approved in the Keyrack popup: ${message}`) : human(reason, "approval", message);
+      return c.approved ? ok(`approved in the Keystand popup: ${message}`) : human(reason, "approval", message);
     }
     const want = need.slice("typed:".length);
     return c.typed === want ? ok(message) : human(reason, need, message);
@@ -283,7 +283,7 @@ export function revokeGate(e: Obj, c: RevokeCtx): Gate {
     return consent("yes", "needs_confirmation", `${name} has expired; revoking it is low risk`);
   }
   if (e.status === "orphan") return consent("yes", "needs_confirmation", `${name} is an orphan (never delivered)`);
-  // a discovered row Keyrack never held (decision 5): human only, pinned by its own id, unused 30+ days
+  // a discovered row Keystand never held (decision 5): human only, pinned by its own id, unused 30+ days
   if (!valueKnownOf(e) && origin === "discovered") {
     if (!e.siteRecord?.siteKeyId) {
       return { ...human("not_pinned", null, `${name} has no site id to pin the row; revoke it on the site yourself`) };
@@ -297,7 +297,7 @@ export function revokeGate(e: Obj, c: RevokeCtx): Gate {
           "; revoke it on the site yourself if you're sure",
       );
     }
-    const msg = `Keyrack has never seen ${name}'s value; anything using it will break`;
+    const msg = `Keystand has never seen ${name}'s value; anything using it will break`;
     if (c.driver === "agent") return c.approved ? ok(msg) : human("needs_approval", "approval", msg);
     return c.typed === name ? ok(msg) : human("needs_confirmation", `typed:${name}`, msg);
   }
@@ -308,7 +308,7 @@ export function revokeGate(e: Obj, c: RevokeCtx): Gate {
     return human(
       g === "AMBIGUOUS" ? "ambiguous" : "not_linked",
       null,
-      `Keyrack can't pin ${name} to one row on the site (${g.toLowerCase()}); pick the row first (keyrack match)`,
+      `Keystand can't pin ${name} to one row on the site (${g.toLowerCase()}); pick the row first (keystand match)`,
     );
   }
   if (mg === "managed") {
@@ -324,8 +324,8 @@ export function revokeGate(e: Obj, c: RevokeCtx): Gate {
     }
     return consent("yes", "needs_confirmation", `revoke ${name}`);
   }
-  // linked (STRONG/EXACT, value known, not created by Keyrack)
-  return consent(`typed:${name}`, "needs_approval", `Keyrack didn't make ${name}; type its name to revoke it`);
+  // linked (STRONG/EXACT, value known, not created by Keystand)
+  return consent(`typed:${name}`, "needs_approval", `Keystand didn't make ${name}; type its name to revoke it`);
 }
 
 /** Rotate: may it start (§3.1)? null = yes, else the refusal. */
@@ -342,10 +342,10 @@ export function rotateGate(
     message,
   });
   const g = gradeOf(e), mg = managementOf(e);
-  if (g === "CONFLICT") return nh("conflict", null, `conflicting evidence about ${name}: keyrack resolve ${e.id}`);
-  if (!valueKnownOf(e)) return nh("not_linked", null, `link ${name} first (keyrack link ${e.id} --from …)`);
+  if (g === "CONFLICT") return nh("conflict", null, `conflicting evidence about ${name}: keystand resolve ${e.id}`);
+  if (!valueKnownOf(e)) return nh("not_linked", null, `link ${name} first (keystand link ${e.id} --from …)`);
   if (!["yours", "team"].includes(ownerOf(e))) {
-    return nh("not_owner", null, `${name} isn't known to be yours; use keyrack replace ${e.id} --from … instead`);
+    return nh("not_owner", null, `${name} isn't known to be yours; use keystand replace ${e.id} --from … instead`);
   }
   if (c.driver === "unattended") return nh("unattended", null, "the nightly job only finishes rotations");
   if (mg === "managed") {
@@ -353,7 +353,7 @@ export function rotateGate(
   }
   if (mg === "linked") {
     if (c.driver === "agent") {
-      return c.approved ? null : nh("needs_approval", "approval", `Keyrack didn't make ${name}`);
+      return c.approved ? null : nh("needs_approval", "approval", `Keystand didn't make ${name}`);
     }
     return null; // the terminal asks for the typed name
   }
@@ -363,7 +363,7 @@ export function rotateGate(
   return nh(
     g === "AMBIGUOUS" ? "ambiguous" : "not_linked",
     null,
-    `${name} isn't pinned to one row on the site (${g.toLowerCase()}); keyrack match ${e.id} --pick, or --replace-only`,
+    `${name} isn't pinned to one row on the site (${g.toLowerCase()}); keystand match ${e.id} --pick, or --replace-only`,
   );
 }
 
@@ -398,7 +398,7 @@ export async function whoami(
   }
 }
 
-/** owner from a who-am-I answer and the site logins Keyrack has seen (sites.json). Never `external` from absence. */
+/** owner from a who-am-I answer and the site logins Keystand has seen (sites.json). Never `external` from absence. */
 export function ownerFromWhoami(account: string | null, knownLogins: string[]): { owner: string; evidence: string[] } {
   if (!account) return { owner: "unknown", evidence: [] };
   if (knownLogins.includes(account)) return { owner: "yours", evidence: ["whoami"] };

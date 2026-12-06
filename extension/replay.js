@@ -219,7 +219,7 @@ var KR6 = (() => {
     if (!CREATE.test(String(tool.name) + " " + String(tool.description || ""))) {
       return {
         ok: false,
-        why: "Keyrack only calls a site's create-key tool"
+        why: "Keystand only calls a site's create-key tool"
       };
     }
     if (a.expect) {
@@ -234,7 +234,7 @@ var KR6 = (() => {
       if (cl(tool.description, 1e3) !== String(a.expect.description || "") || props.join("\0") !== want.join("\0")) {
         return {
           ok: false,
-          why: "the tool changed after Keyrack checked it"
+          why: "the tool changed after Keystand checked it"
         };
       }
     }
@@ -288,7 +288,7 @@ var KR6 = (() => {
           ]))
         }
       }, host);
-      const why = !v.allow ? v.why : t.source !== "imperative" ? "declarative tools are never submitted by Keyrack" : t.truncated ? "the tool's description or parameter list is too long to check" : null;
+      const why = !v.allow ? v.why : t.source !== "imperative" ? "declarative tools are never submitted by Keystand" : t.truncated ? "the tool's description or parameter list is too long to check" : null;
       return {
         ...why ? {} : {
           name: String(t.name)
@@ -627,7 +627,7 @@ var KR6 = (() => {
   }
   function driveOpenProblem(url, s) {
     if (!s || !Array.isArray(s.domains) || !s.domains.length) {
-      return "no drive session (keyrack-next session start <site>)";
+      return "no drive session (keystand session start <site>)";
     }
     let u;
     try {

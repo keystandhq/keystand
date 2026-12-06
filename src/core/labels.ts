@@ -66,12 +66,12 @@ type Hit<T> = [T | null, string | null, T[]];
 /** [entry, null, hits] for an exact id or a unique prefix (4-12 hex chars); else [null, problem, hits]. */
 export function resolveId<T extends { id?: unknown }>(entries: T[], ref: unknown): Hit<T> {
   if (typeof ref !== "string" || !ID_REF_RE.test(ref)) {
-    return [null, `${reprStr(ref)} isn't a key id (4-12 hex characters; see \`keyrack list\`)`, []];
+    return [null, `${reprStr(ref)} isn't a key id (4-12 hex characters; see \`keystand list\`)`, []];
   }
   const hits = entries.filter((x) => x && typeof x === "object" && String(x.id ?? "").startsWith(ref));
   const exact = hits.filter((x) => x.id === ref);
   if (exact.length) return [exact[0], null, exact];
-  if (!hits.length) return [null, `no key ${ref} in the ledger (keyrack list)`, []];
+  if (!hits.length) return [null, `no key ${ref} in the ledger (keystand list)`, []];
   if (hits.length > 1) return [null, `${hits.length} keys start with ${ref}; give more of the id`, hits];
   return [hits[0], null, hits];
 }
@@ -90,9 +90,9 @@ export function resolve<T extends { id?: unknown; label?: unknown; status?: unkn
   hits = live.length ? live : hits;
   if (hits.length === 1) return [hits[0], null, hits];
   if (hits.length > 1) {
-    return [null, `${hits.length} keys are labelled ${ref}; give the key id (keyrack list --label ${ref})`, hits];
+    return [null, `${hits.length} keys are labelled ${ref}; give the key id (keystand list --label ${ref})`, hits];
   }
-  return [null, `no key ${reprStr(ref)} in the ledger (an id, a unique id prefix, or a label: keyrack list)`, []];
+  return [null, `no key ${reprStr(ref)} in the ledger (an id, a unique id prefix, or a label: keystand list)`, []];
 }
 
 /** What an agent needs to choose a key (never a value). */

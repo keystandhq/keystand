@@ -1,7 +1,7 @@
 // Netlify site environment variables via the `netlify` CLI (kgstores/netlify.py; experimental; argv opt-in).
 // `env:set KEY VALUE` takes the value ONLY on the command line, so writing is refused unless the global config sets
 // "allow_argv_secrets": true and lists "netlify" (the flow then passes opts._allow_argv). `env:list --json` prints
-// {KEY: value} for the linked site, which lets `keyrack where` match by fingerprint without writing anything.
+// {KEY: value} for the linked site, which lets `keystand where` match by fingerprint without writing anything.
 // `env:unset KEY`. The CLI uses the folder's link (.netlify/state.json, cwd = opts._root) or NETLIFY_SITE_ID.
 import {
   Caps,

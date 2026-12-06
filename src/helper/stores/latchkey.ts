@@ -1,8 +1,8 @@
 // Latchkey (github.com/imbue-ai/latchkey) via `latchkey auth set` (kgstores/latchkey.py; write-only, opt-in,
 // experimental). `latchkey auth set <service> -H "Authorization: Bearer <key>"` takes the credential only on the
-// command line, so Keyrack refuses this store unless the global config sets `"allow_argv_secrets": true` and lists
+// command line, so Keystand refuses this store unless the global config sets `"allow_argv_secrets": true` and lists
 // `latchkey` (the flow then passes opts._allow_argv). `auth set` only accepts a built-in or registered service
-// ("Unknown service" otherwise); the service defaults to the site name. A Latchkey credential carries no Keyrack
+// ("Unknown service" otherwise); the service defaults to the site name. A Latchkey credential carries no Keystand
 // marker or id, so on revoke the pointer is dropped and the user is given `latchkey auth clear <service>`.
 import {
   Caps,
@@ -99,7 +99,7 @@ export class LatchkeyStore extends Store {
     const svc = scopeOf(ptr).service;
     const how = svc ? `\`latchkey auth clear ${validate("name", svc)}\`` : "`latchkey auth clear <service>`";
     return Promise.resolve(
-      `left in Latchkey (it can't be checked as Keyrack's; the key is already revoked on the site): ${how}`,
+      `left in Latchkey (it can't be checked as Keystand's; the key is already revoked on the site): ${how}`,
     );
   }
 

@@ -3,7 +3,7 @@
 // - Written atomically, 0600 from creation (fs.writeAtomic0600); other lines are kept.
 // - Single-line values only; the final path component must not be a symlink.
 // - If the folder is a git repo, the file is added to .gitignore and verified ignored (and not tracked) *before*
-//   the value is written; otherwise Keyrack refuses.
+//   the value is written; otherwise Keystand refuses.
 // - The pointer names the project by id (salted hash of its root) and the variable, never a path.
 // - Revoke removes the line only if its value still hashes to the ledger's sha256.
 // Every file touch goes through src/core/fs.ts, so the caller allows the project root (fs.allow) first.
@@ -75,7 +75,7 @@ async function git(d: string, ...args: string[]) {
   }
 }
 
-/** Path.resolve() of a folder: the real path when Keyrack may look at it, else the normalized path. */
+/** Path.resolve() of a folder: the real path when Keystand may look at it, else the normalized path. */
 async function resolveDir(p: string): Promise<string> {
   try {
     return await fs.realPath(p);
@@ -89,7 +89,7 @@ async function guarded<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof FsDenied) throw new StoreError("env: that folder isn't one Keyrack may use", { kind: "refused" });
+    if (e instanceof FsDenied) throw new StoreError("env: that folder isn't one Keystand may use", { kind: "refused" });
     throw e;
   }
 }
@@ -244,7 +244,7 @@ export class EnvStore extends Store {
     this.checkPointer(ptr);
     const sc = scopeOf(ptr);
     if (!ctx || !ctx.project_root || sc.project !== ctx.project_id) {
-      throw new StoreError("env: that project isn't reachable from here; run `keyrack sync` inside it", {
+      throw new StoreError("env: that project isn't reachable from here; run `keystand sync` inside it", {
         kind: "unreachable",
       });
     }

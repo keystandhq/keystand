@@ -1,6 +1,6 @@
-// keyrack-next `profiles` (list, scan, set, unset) and `doctor`: ports of cmd_profiles* and cmd_doctor in the Python
+// keystand `profiles` (list, scan, set, unset) and `doctor`: ports of cmd_profiles* and cmd_doctor in the Python
 // `keyrack` (same keyrack.profiles/1, keyrack.profiles.scan/1 and keyrack.doctor/1 JSON, same texts and exit codes;
-// the helper is keyrack-next's own on 8798). profiles.json is hand-written and authoritative: only `profiles set|unset`
+// the helper is keystand's own on 8798). profiles.json is hand-written and authoritative: only `profiles set|unset`
 // writes it, never a scan or a run. sites.json is learned (the helper writes it; this file only reads it).
 // deno-lint-ignore-file no-explicit-any
 import * as fs from "../core/fs.ts";
@@ -56,7 +56,7 @@ async function sitesLoad(c: Ctx): Promise<sites.SitesDoc> {
   return sites.normalize(await readJson(join(c.home, "sites.json")));
 }
 
-/** keyrack.profiles/1: the Chrome profiles Keyrack knows, and which site each is signed in to. */
+/** keyrack.profiles/1: the Chrome profiles Keystand knows, and which site each is signed in to. */
 export async function profilesReport(c: Ctx, live: Obj[] | null): Promise<Obj> {
   const store = await sitesLoad(c), manual = await manualProfiles(c);
   const by = new Map<string, Obj>((live ?? []).map((x) => [x.profile as string, x]));
@@ -119,8 +119,8 @@ export async function cmdProfiles(c: Ctx, pos: string[], f: Flags): Promise<numb
     c.out(dumps(rep, { indent: 2 }));
     return 0;
   }
-  if (live === null) c.out("(helper isn't running: keyrack-next serve; showing what was saved)");
-  else if (!live.length) c.out("(no Keyrack connected)");
+  if (live === null) c.out("(helper isn't running: keystand serve; showing what was saved)");
+  else if (!live.length) c.out("(no Keystand connected)");
   for (const x of rep.profiles) {
     const d = x.doing;
     const state = x.connected
@@ -134,7 +134,7 @@ export async function cmdProfiles(c: Ctx, pos: string[], f: Flags): Promise<numb
   if (rep.sites.length) {
     c.out();
     printSiteTable(c, rep.sites);
-  } else if (rep.profiles.length) c.out("\n(no site logins recorded yet: keyrack-next profiles scan)");
+  } else if (rep.profiles.length) c.out("\n(no site logins recorded yet: keystand profiles scan)");
   return 0;
 }
 
@@ -142,7 +142,7 @@ async function scan(c: Ctx, wanted: string[], f: Flags): Promise<number> {
   const asJson = !!f["--json"];
   const live = await liveProfiles(c);
   if (live === null) {
-    c.err("keyrack: helper isn't running. Start it with `keyrack-next serve`.");
+    c.err("keystand: helper isn't running. Start it with `keystand serve`.");
     return 1;
   }
   const [, listed] = await call(c.home, "GET", "/recipes");
@@ -150,14 +150,14 @@ async function scan(c: Ctx, wanted: string[], f: Flags): Promise<number> {
   const siteList = wanted.length ? [...new Set(wanted)] : known;
   const bad = siteList.filter((s) => !known.includes(s));
   if (bad.length) {
-    c.err(`keyrack: no recipe for ${bad.join(", ")} (keyrack-next recipe list)`);
+    c.err(`keystand: no recipe for ${bad.join(", ")} (keystand recipe list)`);
     return 1;
   }
   const want = profileOpt(f);
   let names = live.map((x) => x.profile as string);
   if (want) names = sites.matchProfile(want, names);
   if (!names.length) {
-    c.err("keyrack: no Chrome profile with Keyrack is connected" + (want ? ` matching '${want}'` : ""));
+    c.err("keystand: no Chrome profile with Keystand is connected" + (want ? ` matching '${want}'` : ""));
     return 1;
   }
   const eng = new Map<string, number>(live.map((x) => [x.profile as string, x.engine || 1]));
@@ -167,19 +167,19 @@ async function scan(c: Ctx, wanted: string[], f: Flags): Promise<number> {
     if ((eng.get(prof) ?? 1) < PROBE_ENGINE) {
       const msg = `extension engine ${
         eng.get(prof) ?? 1
-      } can't scan (needs ${PROBE_ENGINE}): reload Keyrack in that profile`;
+      } can't scan (needs ${PROBE_ENGINE}): reload Keystand in that profile`;
       results.push({ profile: prof, site: null, state: null, error: msg });
       errors++;
-      if (!asJson) c.err(`keyrack: ${prof}: ${msg}`);
+      if (!asJson) c.err(`keystand: ${prof}: ${msg}`);
       continue;
     }
     for (const site of siteList) {
-      if (!asJson) c.err(`keyrack: scanning ${site} in ${prof}…`);
+      if (!asJson) c.err(`keystand: scanning ${site} in ${prof}…`);
       const [code, r] = await call(c.home, "POST", "/request", { cmd: "probe", site, profile: prof }, 120_000);
       if (code !== 200) {
         errors++;
         results.push({ profile: prof, site, state: null, error: String((r ?? {}).error ?? code) });
-        if (!asJson) c.err(`keyrack:   failed: ${results[results.length - 1].error}`);
+        if (!asJson) c.err(`keystand:   failed: ${results[results.length - 1].error}`);
         continue;
       }
       const d = r.data;
@@ -209,11 +209,11 @@ async function saveManual(c: Ctx, m: Obj) {
 async function setProfile(c: Ctx, pos: string[]): Promise<number> {
   const [site, profile] = pos;
   if (!site || !profile) {
-    c.err("usage: keyrack-next profiles set <site> <profile>");
+    c.err("usage: keystand profiles set <site> <profile>");
     return 2;
   }
   if (!pyMatch(SITE_RE, site)) {
-    c.err(`keyrack: bad site name ${pyRepr(site)}`);
+    c.err(`keystand: bad site name ${pyRepr(site)}`);
     return 1;
   }
   const live = (await liveProfiles(c, 3000)) ?? [];
@@ -222,36 +222,36 @@ async function setProfile(c: Ctx, pos: string[]): Promise<number> {
   const hits = sites.matchProfile(profile, known);
   if (hits.length !== 1) {
     c.err(
-      `keyrack: '${profile}' doesn't name one known Chrome profile (known: ${known.join(", ") || "none yet"})`,
+      `keystand: '${profile}' doesn't name one known Chrome profile (known: ${known.join(", ") || "none yet"})`,
     );
     return 1;
   }
   const m = await manualProfiles(c);
   m[site] = hits[0];
   await saveManual(c, m);
-  c.out(`keyrack: ${site} will use ${hits[0]} (saved in ${join(c.home, "profiles.json")}; a scan never changes it)`);
+  c.out(`keystand: ${site} will use ${hits[0]} (saved in ${join(c.home, "profiles.json")}; a scan never changes it)`);
   return 0;
 }
 
 async function unsetProfile(c: Ctx, pos: string[]): Promise<number> {
   const [site, profile] = pos;
   if (!site) {
-    c.err("usage: keyrack-next profiles unset <site> [profile]");
+    c.err("usage: keystand profiles unset <site> [profile]");
     return 2;
   }
   const m = await manualProfiles(c);
   if (!(site in m)) {
-    c.err(`keyrack: no saved profile for ${site}`);
+    c.err(`keystand: no saved profile for ${site}`);
     return 1;
   }
   if (profile && !sites.matchProfile(profile, [m[site]]).length) {
-    c.err(`keyrack: ${site} is saved as ${m[site]}, not '${profile}'; nothing changed`);
+    c.err(`keystand: ${site} is saved as ${m[site]}, not '${profile}'; nothing changed`);
     return 1;
   }
   const gone = m[site];
   delete m[site];
   await saveManual(c, m);
-  c.out(`keyrack: ${site} no longer pinned to ${gone}`);
+  c.out(`keystand: ${site} no longer pinned to ${gone}`);
   return 0;
 }
 
@@ -267,7 +267,7 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
     lines.push(
       code === 200
         ? ["ok", `helper running on ${HOST}:${PORT}`, null]
-        : ["fail", `helper answered ${code}`, "restart it: keyrack-next serve"],
+        : ["fail", `helper answered ${code}`, "restart it: keystand serve"],
     );
     let live: Obj[] = [];
     try {
@@ -279,14 +279,14 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
     lines.push(
       live.length
         ? ["ok", `extension connected (${live.length} Chrome profile(s))`, null]
-        : ["warn", "no Keyrack extension connected", "open Chrome with the Keyrack extension loaded"],
+        : ["warn", "no Keystand extension connected", "open Chrome with the Keystand extension loaded"],
     );
-    // keyrack-next only: the pairing and engine of what connected (an extension talks to 8798 only when paired)
+    // keystand only: the pairing and engine of what connected (an extension talks to 8798 only when paired)
     if (code === 200 && health && health.paired === 0) {
       lines.push([
         "warn",
         "no extension is paired with this helper",
-        "keyrack-next pair <the code the extension shows>",
+        "keystand pair <the code the extension shows>",
       ]);
     }
     for (const x of live) {
@@ -294,13 +294,13 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
         lines.push([
           "warn",
           `extension in ${x.profile} has engine ${x.engine || 1}; this build runs engine ${ENGINE}`,
-          "reload Keyrack in that profile (keyrack reload, or chrome://extensions)",
+          "reload Keystand in that profile (keyrack reload, or chrome://extensions)",
         ]);
       }
     }
   } catch (e) {
     if (!(e instanceof HelperDown) && (e as Error).name !== "TimeoutError") throw e;
-    lines.push(["fail", "helper isn't running", "keyrack-next serve"]);
+    lines.push(["fail", "helper isn't running", "keystand serve"]);
   }
   const py = await pythonHelperUp();
   if (py) lines.push(["ok", `the Python helper is also running on ${HOST}:${py} (a separate ledger writer)`, null]);
@@ -337,7 +337,7 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
     if (!rec) {
       lines.push([
         "fail",
-        "no recovery store on this platform: Keyrack won't mint",
+        "no recovery store on this platform: Keystand won't mint",
         'set "recovery" in ~/.keyrack/config.json',
       ]);
     }
@@ -359,13 +359,13 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
   lines.push([
     pend ? "warn" : "ok",
     `ledger: ${entries.length} entries, ${pend} pending deliveries/deletions`,
-    pend ? "keyrack sync" : null,
+    pend ? "keystand sync" : null,
   ]);
   if (rows.length) {
     lines.push([
       "warn",
-      `${rows.length} interrupted mint(s): a key may exist on the site that Keyrack never stored`,
-      "check the site's keys page (keyrack sync shows which)",
+      `${rows.length} interrupted mint(s): a key may exist on the site that Keystand never stored`,
+      "check the site's keys page (keystand sync shows which)",
     ]);
   }
   if (f["--json"]) {
@@ -373,7 +373,7 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
       indent: 2,
     }));
   } else {
-    c.out("Keyrack doctor");
+    c.out("Keystand doctor");
     for (const [l, t, n] of lines) c.out(`  ${l.padEnd(5)} ${t}` + (n ? `  -> ${n}` : ""));
   }
   return lines.some(([l]) => l === "fail") ? 1 : 0;

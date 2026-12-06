@@ -1,12 +1,12 @@
 // Cloudflare API tokens with real permissions, through Cloudflare's own API (kgstores/cloudflare.py; no dashboard
 // driving).
 //
-//     keyrack get cloudflare --perm r2:edit --scope bucket=media --label media-uploader
+//     keystand get cloudflare --perm r2:edit --scope bucket=media --label media-uploader
 //
 // A "token creator" token (User > API Tokens > Edit, the dashboard's "Create additional tokens" template) is kept in
 // the recovery store and tracked in the ledger as site "cloudflare", label CREATOR_LABEL, perms ["api_tokens:edit"].
-// It is minted by the browser recipe (`keyrack get cloudflare --label keyrack-token-creator`) or pasted once
-// (`keyrack cloudflare setup --paste`). With it Keyrack calls (https://api.cloudflare.com/client/v4 only):
+// It is minted by the browser recipe (`keystand get cloudflare --label keyrack-token-creator`) or pasted once
+// (`keyrack cloudflare setup --paste`). With it Keystand calls (https://api.cloudflare.com/client/v4 only):
 //
 //     GET    /user/tokens/permission_groups   ids, names, scopes (cached in <keyrack home>/cloudflare.json)
 //     GET    /accounts, /zones?name=          resolve account=<name>, zone=<domain> (optional)
@@ -302,7 +302,7 @@ export function suggest(word: string, groups: any[], n = 4): string[] {
 export type Resolved = Array<[string, any[]]>;
 
 /** [[canonical perm, [group, ...]]] for the requested aliases / exact names, sorted by perm. Throws CFError for
- * unknown names (with suggestions) and for user-level groups (Keyrack never mints user-level tokens). */
+ * unknown names (with suggestions) and for user-level groups (Keystand never mints user-level tokens). */
 export function resolvePerms(raw: string[], groups: any[], bucket = false): Resolved {
   const byName = new Map<string, any[]>();
   for (const g of groups) {
@@ -323,7 +323,7 @@ export function resolvePerms(raw: string[], groups: any[], bucket = false): Reso
       if (!gs) {
         throw new CFError(
           `${item} maps to Cloudflare's "${ALIASES[low]}", which your account's permission ` +
-            "list doesn't have; pick an exact name from `keyrack perms --known cloudflare`",
+            "list doesn't have; pick an exact name from `keystand perms --known cloudflare`",
         );
       }
     } else if (bySlug.has(low)) gs = bySlug.get(low)!;
@@ -333,12 +333,12 @@ export function resolvePerms(raw: string[], groups: any[], bucket = false): Reso
       throw new CFError(
         `unknown Cloudflare permission ${pyRepr(item)}` +
           (close.length ? `; did you mean: ${close.join(", ")}?` : "") +
-          " (all of them: keyrack perms --known cloudflare)",
+          " (all of them: keystand perms --known cloudflare)",
       );
     }
     if (gs.some((g) => [USER, "other"].includes(groupKind(g)))) {
       throw new CFError(
-        `${item} ("${gs[0].name}") is a user-level permission; Keyrack only creates account/zone/bucket tokens`,
+        `${item} ("${gs[0].name}") is a user-level permission; Keystand only creates account/zone/bucket tokens`,
       );
     }
     out.set(canonical(gs[0].name), gs);
@@ -601,7 +601,11 @@ export class Cloudflare {
   async creator(): Promise<Client> {
     const e = await this.creatorEntry();
     if (!e) {
-      throw new CFError("Keyrack has no Cloudflare token-creator token yet", "needs_human", "keyrack cloudflare setup");
+      throw new CFError(
+        "Keystand has no Cloudflare token-creator token yet",
+        "needs_human",
+        "keyrack cloudflare setup",
+      );
     }
     let tok: Secret | null;
     try {
@@ -616,7 +620,7 @@ export class Cloudflare {
     }
     if (tok === null) {
       throw new CFError(
-        `the token-creator token isn't readable from any store (keyrack where ${e.id})`,
+        `the token-creator token isn't readable from any store (keystand where ${e.id})`,
         "needs_human",
         "keyrack cloudflare setup",
       );
@@ -690,7 +694,7 @@ export class Cloudflare {
     if (accts.length === 1) return accts[0].id;
     if (!accts.length) {
       throw new CFError(
-        "Keyrack can't list your Cloudflare accounts with the creator token; pass " +
+        "Keystand can't list your Cloudflare accounts with the creator token; pass " +
           "--scope account=<account id> (`wrangler whoami` shows it) or re-run " +
           "`keyrack cloudflare setup --account <id>`",
       );
@@ -731,7 +735,7 @@ export class Cloudflare {
   /** Everything a mint needs, plus what reuse matches on. No token is created here. */
   async planRequest(rawPerms: string[], scopeValues: unknown[], cf: Client | null = null): Promise<PlannedRequest> {
     if (!rawPerms.length) {
-      throw new CFError("say what the token may do: --perm r2:read (list: keyrack perms --known cloudflare)");
+      throw new CFError("say what the token may do: --perm r2:read (list: keystand perms --known cloudflare)");
     }
     const sc = parseScope(scopeValues);
     const c = cf ?? await this.creator();
@@ -941,7 +945,7 @@ export class Cloudflare {
       return result("needs_human", {
         site: SITE,
         entry: e,
-        human: human("the R2 token isn't readable from the recovery store", `keyrack where ${e!.id}`),
+        human: human("the R2 token isn't readable from the recovery store", `keystand where ${e!.id}`),
       });
     }
     const proj = await Project.at(fl.cfg, { start, envFile });
@@ -1016,7 +1020,7 @@ export class Cloudflare {
       return [ok, ok !== null ? null : "Cloudflare's verify endpoint didn't give a clear answer"];
     }
     const tid = parent.cloudflare?.tokenId;
-    if (!tid) return [null, "no readable copy (keyrack where)"];
+    if (!tid) return [null, "no readable copy (keystand where)"];
     let r: any;
     try {
       r = await (await this.creator()).call("GET", `/user/tokens/${tid}`, null, { ok404: true });
@@ -1061,18 +1065,18 @@ export class Cloudflare {
         site: SITE,
         entry: e,
         error: `this is derived from Cloudflare token ${e.derivedFrom}; revoke that one: ` +
-          `keyrack revoke ${e.derivedFrom} --yes`,
+          `keystand revoke ${e.derivedFrom} --yes`,
       });
     }
     if (CREATOR_LABELS.includes(e.label)) {
       return result("error", {
         site: SITE,
         entry: e,
-        error: "that is Keyrack's token creator; delete it in the Cloudflare dashboard (My Profile > API Tokens), " +
+        error: "that is Keystand's token creator; delete it in the Cloudflare dashboard (My Profile > API Tokens), " +
           "then `keyrack cloudflare setup`",
       });
     }
-    if (!["active", "retiring", "orphan"].includes(e.status)) { // retiring/orphan: keyrack rotate
+    if (!["active", "retiring", "orphan"].includes(e.status)) { // retiring/orphan: keystand rotate
       return result("error", { site: SITE, entry: e, error: `key is ${pyStr(e.status)}, not active` });
     }
     const tid = e.cloudflare?.tokenId;
@@ -1092,7 +1096,7 @@ export class Cloudflare {
     }
     const notes = gone ? ["Cloudflare had already removed it"] : [];
     const h = pending.length
-      ? human(`${pending[0].store}: ${pending[0].fix || pending[0].message}`, "keyrack sync")
+      ? human(`${pending[0].store}: ${pending[0].fix || pending[0].message}`, "keystand sync")
       : null;
     return result(pending.length ? "partial" : "ok", {
       action: "revoked",
@@ -1186,7 +1190,7 @@ export class Cloudflare {
       aliases,
       groups: gl,
       scope: [...SCOPE_NAMES],
-      usage: "keyrack get cloudflare --perm <perm or exact name>[,...] --scope account=<name|id>" +
+      usage: "keystand get cloudflare --perm <perm or exact name>[,...] --scope account=<name|id>" +
         "[,zone=<domain>][,bucket=<name>][,ttl=90d][,ip=<cidr>] --label <name> [--format s3]",
     };
   }
@@ -1200,7 +1204,7 @@ export function asResult(x: CFError): Record<string, any> {
 }
 
 export const SETUP_STEPS =
-  `Cloudflare: give Keyrack a "token creator" token (once). Keyrack uses it only to create, read back and
+  `Cloudflare: give Keystand a "token creator" token (once). Keystand uses it only to create, read back and
 delete the tokens you ask for; it stays in your recovery store and is never printed.
 
   1. Open https://dash.cloudflare.com/profile/api-tokens and click "Create Token".
@@ -1223,7 +1227,7 @@ export function scopeList(scope: unknown): string[] {
   return Array.isArray(scope) ? [...scope] : [];
 }
 
-/** `keyrack get cloudflare ...` -> keyrack.result/1. perms/scope are the raw CLI values (or lists from
+/** `keystand get cloudflare ...` -> keyrack.result/1. perms/scope are the raw CLI values (or lists from
  * .keyrack.json); exact Cloudflare names with spaces are fine here. */
 export async function runGet(fl: Flow, o: {
   perms: unknown[] | null;
@@ -1272,7 +1276,7 @@ export async function runGet(fl: Flow, o: {
 }
 
 /** `keyrack cloudflare setup`: reuse a working creator; else the browser recipe (browser() -> result of
- * `keyrack get cloudflare --label keyrack-token-creator`); else (or with --paste) show the steps and read the
+ * `keystand get cloudflare --label keyrack-token-creator`); else (or with --paste) show the steps and read the
  * token (readToken: the CLI's hidden prompt / stdin). Returns keyrack.result/1. */
 export async function cliSetup(cf: Cloudflare, o: {
   browser?: (() => Promise<Record<string, any> | null>) | null;
@@ -1341,7 +1345,7 @@ export async function cliSetup(cf: Cloudflare, o: {
   }
   res.notes = [
     ...(res.notes ?? []),
-    "Cloudflare token creator ready: keyrack perms --known cloudflare lists what you can ask for",
+    "Cloudflare token creator ready: keystand perms --known cloudflare lists what you can ask for",
   ];
   return res;
 }

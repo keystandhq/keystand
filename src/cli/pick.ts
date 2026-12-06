@@ -1,4 +1,4 @@
-// keyrack-next Phase 4: the human-only decisions about which row on the site is a key (docs/key-lifecycle-ux.md
+// keystand Phase 4: the human-only decisions about which row on the site is a key (docs/key-lifecycle-ux.md
 // §1.4, §4.5, §6.8, decision 1 of §8).
 //   match <id> --pick   a HUMAN picks the row on the keys page that is this key: PROBABLE/AMBIGUOUS -> STRONG with
 //                       evidence `human-pick` (+ time). Never EXACT. An agent's pick never counts (exit 2 + candidates).
@@ -175,9 +175,9 @@ function emitter(c: Ctx, schema: string, asJson: boolean) {
     };
     if (asJson) show(c, r);
     else {
-      if (o.error) c.err(`keyrack: ${o.error}`);
-      for (const n of o.notes ?? []) c.out(`keyrack: ${n}`);
-      if (o.human) c.err(`keyrack: needs a human: ${o.human.action}`);
+      if (o.error) c.err(`keystand: ${o.error}`);
+      for (const n of o.notes ?? []) c.out(`keystand: ${n}`);
+      if (o.human) c.err(`keystand: needs a human: ${o.human.action}`);
     }
     return r.exit as number;
   };
@@ -204,7 +204,7 @@ async function fetchRows(c: Ctx, e: Obj, f: Flags): Promise<Obj> {
     );
   } catch (x) {
     if (!(x instanceof HelperDown)) throw x;
-    return { error: "the helper isn't running (keyrack-next serve)", reason: "helper_down" };
+    return { error: "the helper isn't running (keystand serve)", reason: "helper_down" };
   }
   if (st !== 200) return { error: String(r?.error ?? st), reason: st === 409 ? "no_profile" : "site_failed" };
   const d = r.data ?? {};
@@ -257,16 +257,16 @@ export async function cmdMatchPick(c: Ctx, pos: string[], f: Flags): Promise<num
       return out("needs_human", {
         ...base,
         reason: "conflict",
-        error: "conflicting evidence: Keyrack won't pin a row until it is resolved",
-        human: human(`keyrack-next resolve ${e.id}`),
+        error: "conflicting evidence: Keystand won't pin a row until it is resolved",
+        human: human(`keystand resolve ${e.id}`),
       });
     }
     if (grade === "NONE") {
       return out("needs_human", {
         ...base,
         reason: "no_candidate",
-        error: `Keyrack can't place ${e.label || e.id} on ${e.site} yet; there is nothing to pick`,
-        human: human(`Run keyrack-next match ${e.id} (or discover ${e.site}) first`),
+        error: `Keystand can't place ${e.label || e.id} on ${e.site} yet; there is nothing to pick`,
+        human: human(`Run keystand match ${e.id} (or discover ${e.site}) first`),
       });
     }
     const known = (Array.isArray(e.row?.candidates) ? e.row.candidates : []).map((id: string) => ({ siteKeyId: id }));
@@ -277,7 +277,7 @@ export async function cmdMatchPick(c: Ctx, pos: string[], f: Flags): Promise<num
         reason: "human_only",
         error: `${grade}: only a human's pick can pin the row (an agent's never counts)`,
         candidates: known.length ? known : e.siteRecord?.display ? [{ display: e.siteRecord.display }] : [],
-        human: human(`Run it yourself in a terminal: keyrack-next match ${e.id} --pick`),
+        human: human(`Run it yourself in a terminal: keystand match ${e.id} --pick`),
       });
     }
     const got = await fetchRows(c, e, f);
@@ -297,7 +297,7 @@ export async function cmdMatchPick(c: Ctx, pos: string[], f: Flags): Promise<num
         error: `no unclaimed row on ${e.site} to pick (${rows.length} rows, the rest belong to other keys)`,
       });
     }
-    c.out(`keyrack: which row on ${e.site} is ${e.label || e.id} (${e.hint ?? ""})? ${grade} now.`);
+    c.out(`keystand: which row on ${e.site} is ${e.label || e.id} (${e.hint ?? ""})? ${grade} now.`);
     cands.forEach((r, i) => c.out(`  ${i + 1}. ${shownRow(r)}`));
     const n = parseInt((ui.ask("Number (0 = none of these): ") ?? "").trim(), 10);
     if (!Number.isInteger(n) || n < 1 || n > cands.length) {
@@ -309,7 +309,8 @@ export async function cmdMatchPick(c: Ctx, pos: string[], f: Flags): Promise<num
       return out("needs_human", {
         ...base,
         reason: "not_pinnable",
-        error: "that row has no id of its own and shares its masked text with another row; Keyrack can't find it again",
+        error:
+          "that row has no id of its own and shares its masked text with another row; Keystand can't find it again",
       });
     }
     if (!yes(ui.ask(`Pin "${shownRow(row)}" as ${e.label || e.id}'s row on ${e.site}? [y/N] `))) {
@@ -357,10 +358,10 @@ export async function cmdResolve(c: Ctx, pos: string[], f: Flags): Promise<numbe
         ...base,
         reason: "human_only",
         error: "conflicting evidence: nothing destructive runs on this key until a human resolves it",
-        human: human(`Run it yourself in a terminal: keyrack-next resolve ${e.id}`),
+        human: human(`Run it yourself in a terminal: keystand resolve ${e.id}`),
       });
     }
-    c.out("keyrack: what is true?");
+    c.out("keystand: what is true?");
     c.out("  1. one of these entries owns the row");
     c.out("  2. a place (store item) holds another key, not this one");
     c.out("  3. forget this entry (the ledger row only; the site is untouched)");
@@ -449,7 +450,7 @@ export async function cmdResolve(c: Ctx, pos: string[], f: Flags): Promise<numbe
         notes: [
           `${gone.store} no longer counts as a copy (the item itself was not touched)` +
           (gradeOf(updated) === "CONFLICT"
-            ? `; the row is still CONFLICT: pick its owner (keyrack-next resolve ${e.id}, choice 1)`
+            ? `; the row is still CONFLICT: pick its owner (keystand resolve ${e.id}, choice 1)`
             : ""),
         ],
         extra: { key: keyFlags(updated), grade: gradeOf(updated) },
@@ -480,15 +481,15 @@ async function doForget(
       ...base,
       reason: "rotating",
       error: "a rotation is in progress for this key; finish it first",
-      human: human(`keyrack-next rotate --resume ${e.id}`),
+      human: human(`keystand rotate --resume ${e.id}`),
     });
   }
   if (byHand && e.validity !== "invalid") {
     return out("needs_human", {
       ...base,
       reason: "still_valid",
-      error: "--revoked-by-hand needs `check` to say the key no longer works first (keyrack-next check " + e.id + ")",
-      human: human(`keyrack-next check ${e.id}`),
+      error: "--revoked-by-hand needs `check` to say the key no longer works first (keystand check " + e.id + ")",
+      human: human(`keystand check ${e.id}`),
     });
   }
   const human_ = ui.isHuman(f);
@@ -498,11 +499,11 @@ async function doForget(
         ...base,
         reason: "needs_yes",
         error: `${byHand ? "marking" : "forgetting"} ${e.label || e.id} changes the ledger; re-run with --yes`,
-        human: human(`keyrack-next forget ${e.id}${byHand ? " --revoked-by-hand" : ""} --yes`),
+        human: human(`keystand forget ${e.id}${byHand ? " --revoked-by-hand" : ""} --yes`),
       });
     }
     c.out(
-      `keyrack: ${byHand ? "mark as revoked by hand" : "forget"} ${e.label || e.id} (${e.hint ?? ""}) on ${e.site}. ` +
+      `keystand: ${byHand ? "mark as revoked by hand" : "forget"} ${e.label || e.id} (${e.hint ?? ""}) on ${e.site}. ` +
         "The site is not touched and no copy is deleted" +
         (where.length ? `; copies stay in: ${where.join(", ")}` : "") + ".",
     );
@@ -533,7 +534,7 @@ async function doForget(
     action: "forgotten",
     notes: [
       `forgot ${e.label || e.id}; ${e.site} was not touched` +
-      (where.length ? `; copies still in: ${where.join(", ")} (keyrack-next where / adopt finds them again)` : ""),
+      (where.length ? `; copies still in: ${where.join(", ")} (keystand where / adopt finds them again)` : ""),
     ],
     extra: base.extra,
   });

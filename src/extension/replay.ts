@@ -1,5 +1,5 @@
 // ENGINE 6: native replay of recipe format v2 (docs/keyrack-v2-plan.md §2, Phase 2) and the hardened drive
-// surface the TS helper (keyrack-next, 127.0.0.1:8798) uses. Built to extension/replay.js (importScripts in
+// surface the TS helper (keystand, 127.0.0.1:8798) uses. Built to extension/replay.js (importScripts in
 // background.js, require() in the node tests) by tools/build_extension.ts.
 //
 // Two kinds of functions live here:
@@ -202,7 +202,7 @@ const numInRange = (v: unknown, lo: number, hi: number, dflt: number): number =>
 // A site that gates key creation behind an emailed code needs the inbox — and the session drive surface stays
 // out of mail on purpose (sensitiveHost). So this is its own narrow path instead, used only by the
 // keyrack.gmailCode recipe step and the `gmail-code` command: open Gmail in the profile's own signed-in
-// session (no credentials, no OAuth, nothing Keyrack stores), read the newest matching message, and return
+// session (no credentials, no OAuth, nothing Keystand stores), read the newest matching message, and return
 // ONLY the extracted code. Never the body, never typed anywhere by itself; multi-account = one Chrome
 // profile per Gmail, or the account index u/0..9 within a profile.
 
@@ -377,7 +377,7 @@ export interface DriveSession {
 /** Why `open <url>` is refused in this session, or null. */
 export function driveOpenProblem(url: unknown, s: DriveSession | null | undefined): string | null {
   if (!s || !Array.isArray(s.domains) || !s.domains.length) {
-    return "no drive session (keyrack-next session start <site>)";
+    return "no drive session (keystand session start <site>)";
   }
   let u: URL;
   try {

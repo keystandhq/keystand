@@ -1,5 +1,5 @@
 // The keyrack.result/1 envelope (kgstores/flow.py `result` / `human`), used by revoke --json in the Python build
-// (G12) and by keyrack-next's MCP tools. Never carries a key value. Pure.
+// (G12) and by keystand's MCP tools. Never carries a key value. Pure.
 // deno-lint-ignore-file no-explicit-any
 export const RESULT_SCHEMA = "keyrack.result/1";
 export const EXIT: Record<string, number> = { ok: 0, partial: 3, needs_human: 2, error: 1 };

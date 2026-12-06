@@ -17,7 +17,7 @@ export interface SnapshotOpts {
   epoch?: string; // fixed epoch (tests)
   maxNodes?: number; // default 3000
   maxText?: number; // per text line, default 300
-  showValues?: string[]; // input values Keyrack typed from a template this session; all others are [hidden]
+  showValues?: string[]; // input values Keystand typed from a template this session; all others are [hidden]
   storeAs?: string; // global name for the element map (default __keyrackSnap; replay's locator uses its own)
 }
 
@@ -351,7 +351,7 @@ export function snapshotPage(opts?: SnapshotOpts): Snapshot {
     if (FORM.has(role) && role !== "checkbox" && role !== "radio" && role !== "switch") {
       const isPw = t === "input" && inputType(n) === "password";
       const v = n.value != null ? String(n.value) : attr(n, "value") || (t === "textarea" ? visibleText(n) : "");
-      // Values are hidden unless Keyrack typed them from a template in this session (showValues).
+      // Values are hidden unless Keystand typed them from a template in this session (showValues).
       if (v) node.value = !isPw && show.has(squash(v)) ? clip(mask(squash(v)), MAXT) : "[hidden]";
     }
     if (INTERACTIVE.has(role)) {

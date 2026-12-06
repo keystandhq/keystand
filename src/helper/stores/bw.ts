@@ -1,6 +1,6 @@
 // Bitwarden Password Manager via `bw` (kgstores/bw.py; needs an unlocked session: BW_SESSION).
 // `bw status` JSON, `bw create item` / `bw create folder` reading base64 JSON from stdin, `bw list items --search
-// --folderid`, `bw get item`, `bw delete item [--permanent]`, `--nointeraction`. Keyrack never runs `bw unlock`.
+// --folderid`, `bw get item`, `bw delete item [--permanent]`, `--nointeraction`. Keystand never runs `bw unlock`.
 // Items: folder "KeyGal", name keygal/<site>/<id>, login.password = key, custom fields managed_by=keygal,
 // keygal_id, keygal_site.
 import {
@@ -184,7 +184,7 @@ export class BwStore extends Store {
       throw e;
     }
     if (!this.ours(it, ctx.key_id)) {
-      throw new StoreError("bw: item isn't Keyrack's (marker/id mismatch); left alone", { kind: "refused" });
+      throw new StoreError("bw: item isn't Keystand's (marker/id mismatch); left alone", { kind: "refused" });
     }
     await this.cli(["delete", "item", ptr.loc, "--nointeraction", ...(this.opt("permanent") ? ["--permanent"] : [])]);
     return "deleted";

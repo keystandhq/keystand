@@ -157,7 +157,7 @@ export function lintBrief(b: unknown, site: string | null = null, o: BriefOpts =
   const strRules = (s: string, p: string) => {
     if (SELECTOR_STR.test(s)) E.push(`${p}: looks like a selector; briefs hold no selectors`);
     // briefs are written from crawled docs: text that addresses an AI is a warning for the reviewer
-    // (docs/research/prompt-injection.md; our own notes may name Keyrack, so "tooling" is skipped)
+    // (docs/research/prompt-injection.md; our own notes may name Keystand, so "tooling" is skipped)
     if (!/(?:^|\.)(?:source|fetchedAt|confidence|format|site|updated)$/.test(p)) {
       const cl = classifyText(s, { skip: ["tooling"] });
       if (cl.level === "strong") {

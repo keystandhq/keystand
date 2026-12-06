@@ -53,7 +53,7 @@ async function renderManual() {
     const note = h("div", { class: "muted" });
     return h("div", {},
       h("b", {}, `Finish ${it.site} by hand`),
-      h("div", { class: "muted" }, "Keyrack got as far as creating the key but couldn't read it. ",
+      h("div", { class: "muted" }, "Keystand got as far as creating the key but couldn't read it. ",
         it.url ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); openTab(it.url); } }, "Open the keys page") : "Open the site's keys page",
         ", copy the new key (or make one), and paste it here." + (it.prefix ? ` It starts with ${it.prefix}.` : "")),
       input,
@@ -70,7 +70,7 @@ async function renderManual() {
   c.hidden = !!cookies;
   fill(c, h("button", { onclick: async () => {
     const ok = await chrome.permissions.request({ permissions: ["cookies"] }).catch(() => false);
-    say(ok ? "Keyrack can now tell you're logged in by the site's session cookie (presence only, never its value)." : "Not allowed; login checks keep using the page.");
+    say(ok ? "Keystand can now tell you're logged in by the site's session cookie (presence only, never its value)." : "Not allowed; login checks keep using the page.");
     renderManual();
   } }, "Use session cookies for login checks"));
 }
@@ -104,12 +104,12 @@ async function render() {
   fill($("server"),
     h("span", { class: "dot", style: `background:${s.server ? "#2a2" : "#bbb"}` }),
     s.server ? "Agent helper connected" : "Agent helper not running (run: keyrack serve)");
-  // keyrack-next (the Deno helper on 8798) asks to pair once: the human confirms this code in a terminal.
+  // keystand (the Deno helper on 8798) asks to pair once: the human confirms this code in a terminal.
   if (s.nextPairCode) {
     $("pair").hidden = false;
-    fill($("pair"), h("b", {}, "Pair keyrack-next"), h("div", {}, "Run in a terminal: "),
-      h("code", {}, `keyrack-next pair ${s.nextPairCode}`),
-      h("div", { class: "muted" }, "Only pair if you just started keyrack-next yourself."));
+    fill($("pair"), h("b", {}, "Pair keystand"), h("div", {}, "Run in a terminal: "),
+      h("code", {}, `keystand pair ${s.nextPairCode}`),
+      h("div", { class: "muted" }, "Only pair if you just started keystand yourself."));
   }
 
   if (s.recording) {
@@ -137,7 +137,7 @@ async function render() {
   } else {
     fill($("learn"),
       h("b", {}, "Teach a new site"),
-      h("div", { class: "muted" }, "Open the site's dashboard (logged in), press Learn, then make an API key the normal way. Keyrack records the steps once and repeats them for your agents."),
+      h("div", { class: "muted" }, "Open the site's dashboard (logged in), press Learn, then make an API key the normal way. Keystand records the steps once and repeats them for your agents."),
       h("div", { class: "row" },
         h("button", { class: "primary", onclick: async () => {
           const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -158,7 +158,7 @@ async function render() {
       h("button", { onclick: async () => { await send({ type: "delete-recipe", site: n }); render(); } }, "✕")))));
 }
 
-// Approvals (keyrack-next, lifecycle decision 2): a risky agent action waits for a click here. Only this popup can
+// Approvals (keystand, lifecycle decision 2): a risky agent action waits for a click here. Only this popup can
 // answer; the card says what will happen, and closing the popup or waiting answers nothing (it times out = denied).
 async function renderApprovals() {
   const r = await send({ type: "approvals" }).catch(() => null);

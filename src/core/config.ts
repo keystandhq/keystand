@@ -347,7 +347,7 @@ export interface Plan {
   recovery: string | null;
   source: string;
   strict: boolean;
-  /** Phase 4: the recovery store was added by Keyrack, not listed by the user (lifecycle decision 7 may drop it) */
+  /** Phase 4: the recovery store was added by Keystand, not listed by the user (lifecycle decision 7 may drop it) */
   autoRecovery?: boolean;
 }
 
@@ -392,7 +392,7 @@ export function plan(cfg: Config, site: string, o: { to?: string | Target[] | nu
   const seen = new Set<string>();
   for (const [name, inline] of picked) {
     const cls = STORES[name];
-    if (!cls) throw new ConfigError(`unknown store ${pyRepr(name)} (see \`keyrack stores\`)`);
+    if (!cls) throw new ConfigError(`unknown store ${pyRepr(name)} (see \`keystand stores\`)`);
     if (cls.caps.detect_only) throw new ConfigError(`${name} can't store keys; ${cls.consumes}`);
     if (cls.experimental && !listed.has(name)) {
       throw new ConfigError(
@@ -433,7 +433,7 @@ export function plan(cfg: Config, site: string, o: { to?: string | Target[] | nu
     out.push([name, opts]);
   }
   const rec = cfg.recovery();
-  const autoRecovery = !!rec && (!seen.has(rec) || source === "builtin"); // Keyrack chose it, not the user
+  const autoRecovery = !!rec && (!seen.has(rec) || source === "builtin"); // Keystand chose it, not the user
   if (rec && !seen.has(rec)) out.unshift([rec, cfg.storeOpts(rec)]);
   else if (rec) {
     const first = out.filter(([n]) => n === rec), rest = out.filter(([n]) => n !== rec);

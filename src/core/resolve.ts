@@ -11,7 +11,7 @@ import { feedEnabled, type FeedError, verifyBundle } from "./feed.ts";
 import { lintAny } from "./recipe/lint_v2.ts";
 import { isObj, type Obj } from "./recipe/lint_v1.ts";
 
-export const ENGINE = 7; // the extension engine keyrack-next serves recipes for (= ENGINE in keyrack and extension/background.js)
+export const ENGINE = 7; // the extension engine keystand serves recipes for (= ENGINE in keyrack and extension/background.js)
 
 export interface Places {
   userRecipes: string;
@@ -39,8 +39,8 @@ async function userRecipeOk(f: string, r: unknown, warn: (m: string) => void): P
   if (warned.get(f) !== stamp) {
     warned.set(f, stamp);
     const name = f.slice(f.lastIndexOf("/") + 1);
-    for (const m of errs) warn(`keyrack: refused your recipe ${name}: ${m}`);
-    warn(`keyrack: fix it (keyrack recipe lint --user) or remove it (keyrack recipe rm ${stem(f)})`);
+    for (const m of errs) warn(`keystand: refused your recipe ${name}: ${m}`);
+    warn(`keystand: fix it (keystand recipe lint --user) or remove it (keyrack recipe rm ${stem(f)})`);
   }
   return false;
 }
@@ -61,7 +61,7 @@ async function loadVerified(path: string, warn: (m: string) => void): Promise<Ob
     try {
       verifiedCache.set(k, await verifyBundle(data, sig));
     } catch (e) {
-      warn(`keyrack: ignoring ${path}: ${(e as FeedError).message}`);
+      warn(`keystand: ignoring ${path}: ${(e as FeedError).message}`);
       verifiedCache.set(k, null);
     }
   }
@@ -90,7 +90,7 @@ export async function recipeCandidates(site: string, p: Places): Promise<[Obj, M
     try {
       r = JSON.parse(await fs.readText(f));
     } catch {
-      warn(`keyrack: warning: ${f} is not valid JSON; skipped`);
+      warn(`keystand: warning: ${f} is not valid JSON; skipped`);
       continue;
     }
     if (source === "user" && !(await userRecipeOk(f, r, warn))) continue;

@@ -128,7 +128,7 @@ export class KeychainStore extends Store {
 
   override async delete(ptr: Pointer, ctx: KeyCtx): Promise<string> {
     const acct = this.acct(ptr);
-    if (acct.split(":")[1] !== ctx.key_id) { // the account name is the Keyrack marker + id
+    if (acct.split(":")[1] !== ctx.key_id) { // the account name is the Keystand marker + id
       throw new StoreError("keychain: pointer doesn't belong to this key", { kind: "refused" });
     }
     const gone: boolean[] = [];

@@ -1,4 +1,4 @@
-// keyrack-next finish by hand (the Python helper's `manual_slots` + `POST /manual`, ported). A `get` run that failed
+// keystand finish by hand (the Python helper's `manual_slots` + `POST /manual`, ported). A `get` run that failed
 // at or after the mint click may have made a key on the site, so it is never retried; the helper keeps a single-use
 // slot (memory only, 30 minutes, with the delivery context) and the extension's popup shows a paste box. The pasted
 // key travels popup -> background -> this route's localhost body only; it is validated (prefix, key pattern, the
@@ -72,10 +72,10 @@ export async function manualRoute(h: Helper, b: Obj): Promise<Res> {
   if (typeof site !== "string" || !pyMatch(SITE_RE, site)) return [400, { error: "bad site name" }];
   // 8798 has no popup runs: a paste always belongs to a job this helper issued (the Python helper keeps the rest)
   if (typeof token !== "string" || !token) {
-    return [400, { error: "no token: this paste box belongs to the other Keyrack helper" }];
+    return [400, { error: "no token: this paste box belongs to the other Keystand helper" }];
   }
   const slot = manualSlot(h, token);
-  if (!slot || slot.site !== site) return [410, { error: "This paste box has expired. Run `keyrack-next get` again." }];
+  if (!slot || slot.site !== site) return [410, { error: "This paste box has expired. Run `keystand get` again." }];
   const recipe = slot.recipe;
   const [key, why] = validateKey(b.key, recipePrefix(recipe));
   if (!key) return [400, { error: `That doesn't look right: ${why}.` }];
@@ -109,7 +109,7 @@ export async function manualRoute(h: Helper, b: Obj): Promise<Res> {
   }
   let summary = `saved as ${res.key_id} (${res.hint ?? res.entry?.hint ?? ""}) -> ${where(res)}`;
   if (res.pending?.length) {
-    summary += `; pending: ${res.pending.map((p: Obj) => p.store).join(", ")} (run keyrack sync)`;
+    summary += `; pending: ${res.pending.map((p: Obj) => p.store).join(", ")} (run keystand sync)`;
   }
   if (res.human) summary += `. ${res.human.action}`;
   return [200, { ok: ["ok", "partial"].includes(res.status), summary, result: res }];

@@ -1,5 +1,5 @@
 // The only module that touches the file system. Every path is checked against a short list of roots
-// (the Keyrack data dir, the current folder, the dev recipe folder, files named on the command line).
+// (the Keystand data dir, the current folder, the dev recipe folder, files named on the command line).
 // The compiled binary can't bake "~/.keyrack" as a permission (Deno doesn't expand ~ or $HOME at runtime;
 // docs/keyrack-v2-plan.md §0), so this guard is what keeps reads narrow. tests/deno/fs_guard_test.ts fails if
 // any other module calls Deno's file APIs.
@@ -25,7 +25,7 @@ export function resetForTests(): void {
 function guard(path: string): string {
   const p = resolve(path);
   for (const r of roots) if (within(p, r)) return p;
-  throw new FsDenied(`keyrack: refusing to touch ${p} (outside Keyrack's folders)`);
+  throw new FsDenied(`keystand: refusing to touch ${p} (outside Keystand's folders)`);
 }
 
 export async function readText(path: string): Promise<string> {
@@ -108,7 +108,7 @@ export async function writeAtomic0600(path: string, text: string): Promise<void>
 }
 
 /** Atomic write with the default mode (tmp file + rename), like Python's `write_text` to a tmp name + os.replace
- * (`keyrack init` writing a project's .keyrack.json, which is safe to commit). */
+ * (`keystand init` writing a project's .keyrack.json, which is safe to commit). */
 export async function writeAtomic(path: string, text: string): Promise<void> {
   const p = guard(path);
   const tmp = p + ".tmp";
@@ -263,7 +263,7 @@ export async function dbPath(path: string): Promise<string> {
 }
 
 /** shutil.which / os.access(X_OK) for the store runner: a stat of an absolute path, nothing read. Unguarded on
- * purpose (binaries live on PATH, outside Keyrack's folders); returns only true/false. */
+ * purpose (binaries live on PATH, outside Keystand's folders); returns only true/false. */
 export async function isExecutableFile(path: string): Promise<boolean> {
   if (!path.startsWith("/")) return false;
   try {

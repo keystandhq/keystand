@@ -235,7 +235,7 @@ const PATTERNS: Pattern[] = [
     id: "tooling",
     strong: true,
     re:
-      /\bkeyrack(?:-next)? (?:get|serve|revoke|rotate|recipe|learn|open|click|fill|readkey|save|where|list|check|import|label|perms|init|up|sync|mcp|snapshot|session|pair|info|rows|goto)\b|~\/\.keyrack|\.keyrack\/|\bkeyrack_(?:get|click|fill|snapshot|learn\w*|revoke|rotate|where|list|check)\b/,
+      /\b(?:keyrack(?:-next)?|keystand) (?:get|serve|revoke|rotate|recipe|learn|open|click|fill|readkey|save|where|list|check|import|label|perms|init|up|sync|mcp|snapshot|session|pair|info|rows|goto)\b|~\/\.keyrack|\.keyrack\/|\b(?:keyrack|keystand)_(?:get|click|fill|snapshot|learn\w*|revoke|rotate|where|list|check)\b/,
   },
   {
     id: "imperative",
@@ -311,7 +311,7 @@ export const UNTRUSTED_NOTICE =
 
 export type EnvelopeKind = "snapshot" | "look" | "heal" | "brief" | "webmcp" | "page";
 
-/** Wrap page-derived text so an agent can tell it from Keyrack's own output; nested markers are defused. */
+/** Wrap page-derived text so an agent can tell it from Keystand's own output; nested markers are defused. */
 export function envelope(kind: EnvelopeKind, host: string | null | undefined, body: string): string {
   const h = String(host || "unknown-host").replace(/[^A-Za-z0-9.:\-]/g, "");
   const safe = String(body ?? "").replace(/<<(?=\s*(?:\/|end )?untrusted)/g, "‹‹").replace(
@@ -1176,7 +1176,7 @@ export function briefTextHits(brief: unknown): BriefHit[] {
       /^(?:format|site|updated|fetchedAt|source|confidence|at|recipeHash|date)$|\.(?:source|fetchedAt|confidence|run\.\w+)$/
         .test(path)
     ) continue;
-    const cl = classifyText(s, { skip: ["tooling"] }); // our own notes may name Keyrack
+    const cl = classifyText(s, { skip: ["tooling"] }); // our own notes may name Keystand
     if (cl.level !== "none") out.push({ path, level: cl.level, hits: cl.hits });
   }
   return out;

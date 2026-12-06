@@ -86,7 +86,7 @@ export async function startCommand(root: string): Promise<StartCommand> {
   return out;
 }
 
-/** How the app receives the keys Keyrack placed: {command, how}. */
+/** How the app receives the keys Keystand placed: {command, how}. */
 export function runCommand(
   stores: Iterable<string>,
   start: StartCommand | null | undefined,
@@ -105,7 +105,7 @@ export function runCommand(
     const f = opFile || ".env.tpl";
     return {
       command: `op run --env-file ${f} -- ${cmd}`,
-      how: `1Password resolves the op:// references in ${f} (point them at the Keyrack items)`,
+      how: `1Password resolves the op:// references in ${f} (point them at the Keystand items)`,
     };
   }
   if (s.has("env")) {
@@ -201,7 +201,7 @@ export async function build(root: string, sc: ProjectScan, recipes: Obj, cfg: Co
       row.state = "not set up";
       row.next = (m.missing_why ? m.missing_why + "; " : "") +
         `set ${missing.map((o) => `${name}.${o}`).join(", ")} in ~/.keyrack/config.json ` +
-        `(stores.${name}) or .keyrack.json store_options, then rerun keyrack init`;
+        `(stores.${name}) or .keyrack.json store_options, then rerun keystand init`;
       detected.push(row);
       continue;
     }
@@ -214,7 +214,7 @@ export async function build(root: string, sc: ProjectScan, recipes: Obj, cfg: Co
     } else if (!cls.experimental && !cls.caps.detect_only && st.ready) {
       row.state = "suggested";
       row.next = `ready, but your global config doesn't enable it: add "${name}" to ` +
-        `"default" (or "stores": {"${name}": {}}) in ~/.keyrack/config.json, then rerun keyrack init`;
+        `"default" (or "stores": {"${name}": {}}) in ~/.keyrack/config.json, then rerun keystand init`;
     } else {
       row.state = "not set up";
       row.next = st.fix || cls.installHint || st.detail;

@@ -1,4 +1,4 @@
-// keyrack-next Phase 4: existing keys (docs/key-lifecycle-ux.md §2.2-2.5, §2.9; docs/research/key-masks.md).
+// keystand Phase 4: existing keys (docs/key-lifecycle-ux.md §2.2-2.5, §2.9; docs/research/key-masks.md).
 //   discover <site>              read the keys page (or Cloudflare's token API): every row becomes a tracked entry
 //                                with no value (origin discovered); rows that vanished from a complete page -> gone
 //   identify <src>               which site/key type a local value is, which ledger key or site row it fits (local)
@@ -189,7 +189,7 @@ export async function cmdIdentify(c: Ctx, pos: string[], f: Flags): Promise<numb
     try {
       [value, src] = await readSource(c, fl, pos[0], cat);
     } catch (x) {
-      c.err(`keyrack: ${(x as Error).message}`);
+      c.err(`keystand: ${(x as Error).message}`);
       return 1;
     }
     const r = await identifyValue(c, fl, value, src, cat);
@@ -217,7 +217,7 @@ export async function cmdIdentify(c: Ctx, pos: string[], f: Flags): Promise<numb
       next: r.known ? [] : r.id?.candidates?.length
         ? [{
           who: "agent",
-          command: `keyrack-next discover ${r.id.candidates[0].site}`,
+          command: `keystand discover ${r.id.candidates[0].site}`,
           why: "list the site's keys, then link",
         }]
         : [],
@@ -225,7 +225,7 @@ export async function cmdIdentify(c: Ctx, pos: string[], f: Flags): Promise<numb
     if (f["--json"]) show(c, doc);
     else {
       c.out(`${src.shown}: ${doc.types.length ? doc.types.map((t: Obj) => t.name).join(" or ") : "unknown key type"}`);
-      if (r.known) c.out(`  already in Keyrack: ${r.known.id} ${r.known.label || ""} (${r.known.site})`);
+      if (r.known) c.out(`  already in Keystand: ${r.known.id} ${r.known.label || ""} (${r.known.site})`);
       for (const m of doc.rows) c.out(`  ${m.site}: ${m.grade.toLowerCase()}${m.entry ? ` (${m.entry})` : ""}`);
       c.out("No values were shown or stored.");
     }
@@ -275,7 +275,7 @@ export async function upsertDiscovered(
     );
     let linked: string | null = null;
     if (!e) {
-      // a key Keyrack made or linked that shows the same row: keep it, just note the sighting
+      // a key Keystand made or linked that shows the same row: keep it, just note the sighting
       e = entries.find((x) =>
         x.site === site && x.origin !== "discovered" && x.status !== "revoked" &&
         ((sid && x.siteRecord?.siteKeyId === sid) || (disp && x.siteRecord?.display === disp))
@@ -384,7 +384,7 @@ export async function cmdDiscover(c: Ctx, pos: string[], f: Flags): Promise<numb
       if (!cf?.listTokens) {
         show(
           c,
-          result("error", { site, error: "Cloudflare discover needs the API module (keyrack-next cloudflare setup)" }),
+          result("error", { site, error: "Cloudflare discover needs the API module (keystand cloudflare setup)" }),
         );
         return 1;
       }
@@ -398,12 +398,12 @@ export async function cmdDiscover(c: Ctx, pos: string[], f: Flags): Promise<numb
           ...result("needs_human", {
             site,
             error: (x as Error).message,
-            human: human("keyrack-next cloudflare setup"),
+            human: human("keystand cloudflare setup"),
           }),
           schema: "keyrack.discover/1",
         };
         if (asJson) show(c, res);
-        else c.err(`keyrack: ${(x as Error).message}`);
+        else c.err(`keystand: ${(x as Error).message}`);
         return 2;
       }
     } else {
@@ -416,13 +416,13 @@ export async function cmdDiscover(c: Ctx, pos: string[], f: Flags): Promise<numb
           ...result("needs_human", {
             site,
             error: "the helper isn't running",
-            human: human("Start it: keyrack-next serve", `keyrack-next discover ${site}`),
+            human: human("Start it: keystand serve", `keystand discover ${site}`),
           }),
           schema: "keyrack.discover/1",
           reason: "helper_down",
         };
         if (asJson) show(c, res);
-        else c.err("keyrack-next: the helper isn't running (keyrack-next serve)");
+        else c.err("keystand: the helper isn't running (keystand serve)");
         return 2;
       }
       if (st !== 200) {
@@ -431,7 +431,7 @@ export async function cmdDiscover(c: Ctx, pos: string[], f: Flags): Promise<numb
           schema: "keyrack.discover/1",
         };
         if (asJson) show(c, res);
-        else c.err(`keyrack: ${r?.error ?? st}`);
+        else c.err(`keystand: ${r?.error ?? st}`);
         return st === 409 ? 2 : 1;
       }
       const d = r.data ?? {};
@@ -440,13 +440,13 @@ export async function cmdDiscover(c: Ctx, pos: string[], f: Flags): Promise<numb
           ...result("needs_human", {
             site,
             error: `the keys page didn't load (${d.status})`,
-            human: human(`Sign in to ${site} in Chrome, then run it again`, `keyrack-next discover ${site}`),
+            human: human(`Sign in to ${site} in Chrome, then run it again`, `keystand discover ${site}`),
           }),
           schema: "keyrack.discover/1",
           reason: "signed_out",
         };
         if (asJson) show(c, res);
-        else c.err(`keyrack: sign in to ${site} in Chrome (nothing was written)`);
+        else c.err(`keystand: sign in to ${site} in Chrome (nothing was written)`);
         return 2;
       }
       if (account && d.account && d.account !== account) {
@@ -456,7 +456,7 @@ export async function cmdDiscover(c: Ctx, pos: string[], f: Flags): Promise<numb
           reason: "wrong_account",
         };
         if (asJson) show(c, res);
-        else c.err(`keyrack: Chrome is signed in to ${site} as ${d.account}, not ${account}. Nothing was written.`);
+        else c.err(`keystand: Chrome is signed in to ${site} as ${d.account}, not ${account}. Nothing was written.`);
         return 2;
       }
       account = d.account ?? account;
@@ -502,8 +502,8 @@ export async function cmdDiscover(c: Ctx, pos: string[], f: Flags): Promise<numb
       next: outRows.some((r) => r.origin === "discovered")
         ? [{
           who: "agent",
-          command: `keyrack-next where --site ${site} --json`,
-          why: "find local copies of the keys Keyrack has never seen",
+          command: `keystand where --site ${site} --json`,
+          why: "find local copies of the keys Keystand has never seen",
         }]
         : [],
     };
@@ -545,9 +545,9 @@ export async function cmdLink(c: Ctx, pos: string[], f: Flags): Promise<number> 
     };
     if (asJson) show(c, r);
     else {
-      if (o.error) c.err(`keyrack: ${o.error}`);
-      for (const n of o.notes ?? []) c.out(`keyrack: ${n}`);
-      if (o.human) c.err(`keyrack: needs a human: ${o.human.action}`);
+      if (o.error) c.err(`keystand: ${o.error}`);
+      for (const n of o.notes ?? []) c.out(`keystand: ${n}`);
+      if (o.human) c.err(`keystand: needs a human: ${o.human.action}`);
     }
     return r.exit;
   };
@@ -628,11 +628,11 @@ export async function cmdLink(c: Ctx, pos: string[], f: Flags): Promise<number> 
         ? "conflict"
         : "no_fit";
       const msg = grade === "AMBIGUOUS"
-        ? `several ${e.site} keys fit that value; Keyrack can't tell which one it is`
+        ? `several ${e.site} keys fit that value; Keystand can't tell which one it is`
         : grade === "PROBABLE"
         ? `that value probably is ${e.siteLabel || e.id}, but too few characters are visible to be sure`
         : grade === "CONFLICT"
-        ? "conflicting evidence: Keyrack won't link it"
+        ? "conflicting evidence: Keystand won't link it"
         : `that value doesn't fit ${e.siteLabel || e.id}'s masked text on ${e.site}`;
       return out("needs_human", {
         entry: e,
@@ -641,9 +641,9 @@ export async function cmdLink(c: Ctx, pos: string[], f: Flags): Promise<number> 
         candidates: alternatives.map((a) => labels.candidate(entries.find((x) => x.id === a) ?? { id: a })),
         human: human(
           grade === "PROBABLE"
-            ? `Compare on ${e.site}; a human can pin the row: keyrack match ${e.id} --pick`
+            ? `Compare on ${e.site}; a human can pin the row: keystand match ${e.id} --pick`
             : "Nothing was linked.",
-          grade === "NONE" ? `keyrack-next discover ${e.site}` : undefined,
+          grade === "NONE" ? `keystand discover ${e.site}` : undefined,
         ),
         extra: { grade, evidence },
       });
@@ -670,7 +670,7 @@ export async function cmdLink(c: Ctx, pos: string[], f: Flags): Promise<number> 
     const w = ownerFromWhoami(acct, logins);
     let owner = acct ? w.owner : (e.owner ?? "unknown");
     const ownerEvidence = [...new Set([...(e.ownerEvidence ?? []), ...w.evidence])];
-    // --owner: what the human says (evidence "user"), proven by a click in the Keyrack popup (never by a flag alone)
+    // --owner: what the human says (evidence "user"), proven by a click in the Keystand popup (never by a flag alone)
     const said = str(f, "--owner");
     if (said && ["yours", "team", "external"].includes(said)) {
       let approved = false;
@@ -688,12 +688,12 @@ export async function cmdLink(c: Ctx, pos: string[], f: Flags): Promise<number> 
         entry: e,
         error: `${e.siteLabel || e.id} isn't known to be yours (owner ${owner}); link needs owner yours or team`,
         reason: "not_owner",
-        human: human("Say whose key it is: keyrack-next link … --owner yours (if it is yours)"),
+        human: human("Say whose key it is: keystand link … --owner yours (if it is yours)"),
       });
     }
     if (driverOf(f) === "human" && !f["--yes"]) {
       c.err(
-        `keyrack: link ${src.shown} to "${e.siteLabel || e.id}" (${
+        `keystand: link ${src.shown} to "${e.siteLabel || e.id}" (${
           e.siteRecord?.display ?? ""
         }) on ${e.site}? re-run with --yes`,
       );
@@ -717,7 +717,7 @@ export async function cmdLink(c: Ctx, pos: string[], f: Flags): Promise<number> 
           const p = await fl.openStore(rec).store(fl.ctx(tmp), new Secret(value));
           pointers.push(Object.fromEntries(Object.entries(p).filter(([kk]) => !kk.startsWith("_"))));
           notes.push(
-            `${src.shown} can't be read back by Keyrack, so a copy went to ${rec} (the only place Keyrack keeps one)`,
+            `${src.shown} can't be read back by Keystand, so a copy went to ${rec} (the only place Keystand keeps one)`,
           );
         } catch (x) {
           if (!(x instanceof StoreError)) throw x;
@@ -783,7 +783,7 @@ export function trackFindings(entries: Obj[], nowMs = Date.now()): Obj[] {
           "expired-in-places",
           e,
           `${f.label ?? e.id} expired but is still in ${e.pointers.length} place(s)`,
-          `keyrack-next rotate ${e.id}`,
+          `keystand rotate ${e.id}`,
         );
       } else if (vu - nowMs <= 14 * DAY && e.status === "active") {
         add(
@@ -791,7 +791,7 @@ export function trackFindings(entries: Obj[], nowMs = Date.now()): Obj[] {
           "expiring",
           e,
           `${f.label ?? e.id} expires ${String(e.validUntil).slice(0, 10)}`,
-          `keyrack-next rotate ${e.id}`,
+          `keystand rotate ${e.id}`,
         );
       }
     }
@@ -811,7 +811,7 @@ export function trackFindings(entries: Obj[], nowMs = Date.now()): Obj[] {
           `${f.label ?? e.id} ${
             t === null ? "was never used" : `unused for ${Math.floor((nowMs - t) / DAY)} days`
           } (the site says)`,
-          `keyrack-next revoke ${e.id}`,
+          `keystand revoke ${e.id}`,
         );
       }
     }
@@ -821,7 +821,7 @@ export function trackFindings(entries: Obj[], nowMs = Date.now()): Obj[] {
         "no-local-copy",
         e,
         `${f.label ?? e.id}: no local copy found on this machine (could be a server)`,
-        `keyrack-next where --site ${e.site}`,
+        `keystand where --site ${e.site}`,
       );
     }
     const ck = Date.parse(e.checkedAt ?? "");
@@ -833,7 +833,7 @@ export function trackFindings(entries: Obj[], nowMs = Date.now()): Obj[] {
         `${f.label ?? e.id} not checked for ${
           Number.isFinite(ck) ? Math.floor((nowMs - ck) / DAY) + " days" : "a long time"
         }`,
-        `keyrack-next check ${e.id}`,
+        `keystand check ${e.id}`,
       );
     }
   }
@@ -896,9 +896,9 @@ export async function cmdReplace(c: Ctx, pos: string[], f: Flags): Promise<numbe
     };
     if (asJson) show(c, r);
     else {
-      for (const d of o.delivered ?? []) c.out(`keyrack:   ✓ ${d.to || d.store}`);
-      for (const n of o.notes ?? []) c.out(`keyrack: ${n}`);
-      if (o.error) c.err(`keyrack: ${o.error}`);
+      for (const d of o.delivered ?? []) c.out(`keystand:   ✓ ${d.to || d.store}`);
+      for (const n of o.notes ?? []) c.out(`keystand: ${n}`);
+      if (o.error) c.err(`keystand: ${o.error}`);
     }
     return r.exit;
   };
@@ -990,7 +990,7 @@ export async function cmdReplace(c: Ctx, pos: string[], f: Flags): Promise<numbe
           pending.push({
             store: t.store,
             error: "unreachable",
-            message: "run `keyrack-next replace` inside that project",
+            message: "run `keystand replace` inside that project",
             fix: null,
           });
           continue;
@@ -1021,8 +1021,8 @@ export async function cmdReplace(c: Ctx, pos: string[], f: Flags): Promise<numbe
     const left = [...plan.unconfirmed, ...plan.unwritable, ...plan.manual];
     const notes = [
       `the new value is in ${delivered.length} place(s)` +
-      (left.length ? `; ${left.length} other place(s) may still hold the old one (keyrack-next where ${nid})` : ""),
-      "the old key wasn't revoked by Keyrack (its owner rotates it on their side)",
+      (left.length ? `; ${left.length} other place(s) may still hold the old one (keystand where ${nid})` : ""),
+      "the old key wasn't revoked by Keystand (its owner rotates it on their side)",
     ];
     return emitR(pending.length ? "partial" : left.length ? "needs_human" : "ok", {
       entry: await fl.ledger.get(nid),
@@ -1030,9 +1030,7 @@ export async function cmdReplace(c: Ctx, pos: string[], f: Flags): Promise<numbe
       delivered,
       pending,
       notes,
-      human: left.length
-        ? human(`Update the other ${left.length} place(s) by hand`, `keyrack-next where ${nid}`)
-        : null,
+      human: left.length ? human(`Update the other ${left.length} place(s) by hand`, `keystand where ${nid}`) : null,
       extra: { old_key_id: old.id, key: keyFlags((await fl.ledger.get(nid))!) },
     });
   } finally {

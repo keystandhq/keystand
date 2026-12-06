@@ -1,4 +1,4 @@
-// keyrack-next Phase 4 commands: get (real), revoke, match, sync, import, label, perms, stores, where, rotate,
+// keystand Phase 4 commands: get (real), revoke, match, sync, import, label, perms, stores, where, rotate,
 // ledger. As in the Python build, everything that needs no browser runs in this process (the stores, the ledger,
 // the scan); `get`, the site revoke and `match` go through the helper (127.0.0.1:8798), which drives the paired
 // extension. Output mirrors the Python CLI (emit / emit_rotate) so the differential suite compares them; nothing
@@ -64,26 +64,26 @@ export function emit(c: Ctx, res: Obj, asJson: boolean): number {
     synced: "synced",
   };
   const act = acts[res.action] ?? res.action;
-  if (res.key_id) c.out(`keyrack: ${act} ${res.hint || ""} (id ${res.key_id})` + (res.var ? ` -> ${res.var}` : ""));
-  if (res.key_id && (res.perms != null || res.scope != null)) c.out(`keyrack:   perms: ${perms.describe(res)}`);
+  if (res.key_id) c.out(`keystand: ${act} ${res.hint || ""} (id ${res.key_id})` + (res.var ? ` -> ${res.var}` : ""));
+  if (res.key_id && (res.perms != null || res.scope != null)) c.out(`keystand:   perms: ${perms.describe(res)}`);
   for (const d of res.delivered ?? []) {
-    c.out(`keyrack:   ✓ ${d.to || d.store}` + (d.result ? ` (${d.result})` : ""));
+    c.out(`keystand:   ✓ ${d.to || d.store}` + (d.result ? ` (${d.result})` : ""));
   }
-  for (const n of res.notes ?? []) c.out(`keyrack: ${n}`);
+  for (const n of res.notes ?? []) c.out(`keystand: ${n}`);
   for (const x of res.pending ?? []) {
-    c.err(`keyrack:   ✗ ${x.store}: ${x.message || x.error}` + (x.fix ? `  -> ${x.fix}` : ""));
+    c.err(`keystand:   ✗ ${x.store}: ${x.message || x.error}` + (x.fix ? `  -> ${x.fix}` : ""));
   }
-  if (res.error) c.err(`keyrack: failed: ${res.error}`);
+  if (res.error) c.err(`keystand: failed: ${res.error}`);
   if (res.candidates?.length) {
-    c.err(`keyrack: ${res.candidates.length} candidate key(s) (id, label, account, perms):`);
-    for (const x of res.candidates) c.err(`keyrack:   ${describeCandidate(x)}`);
+    c.err(`keystand: ${res.candidates.length} candidate key(s) (id, label, account, perms):`);
+    for (const x of res.candidates) c.err(`keystand:   ${describeCandidate(x)}`);
   }
   const h = res.human;
   if (h) {
-    c.err(`keyrack: needs a human: ${h.action}` + (h.then ? `\nkeyrack: then: ${h.then}` : ""));
-    c.err("keyrack: (agents: don't ask the user to paste a key; tell them the step above)");
+    c.err(`keystand: needs a human: ${h.action}` + (h.then ? `\nkeyrack: then: ${h.then}` : ""));
+    c.err("keystand: (agents: don't ask the user to paste a key; tell them the step above)");
   }
-  if (res.status === "partial") c.err("keyrack: some destinations are pending; `keyrack sync` retries them");
+  if (res.status === "partial") c.err("keystand: some destinations are pending; `keystand sync` retries them");
   return res.exit;
 }
 
@@ -135,8 +135,8 @@ export async function requestGet(c: Ctx, fl: Flow, site: string, o: Obj, quiet: 
     return result("needs_human", {
       site,
       human: human(
-        "Start the keyrack-next helper in a terminal: keyrack-next serve (and keep Chrome open with the extension paired)",
-        `keyrack-next get ${site}`,
+        "Start the keystand helper in a terminal: keystand serve (and keep Chrome open with the extension paired)",
+        `keystand get ${site}`,
       ),
     });
   }
@@ -144,11 +144,11 @@ export async function requestGet(c: Ctx, fl: Flow, site: string, o: Obj, quiet: 
   if (st === 200 && r.result) return r.result;
   let res: Obj = result("error", { site, error: String(r.error ?? st) });
   if (st === 409 || st === 504) {
-    res = result("needs_human", { site, human: human(String(r.error ?? st), `keyrack-next get ${site}`) });
+    res = result("needs_human", { site, human: human(String(r.error ?? st), `keystand get ${site}`) });
   }
   if (st === 409 && r.profiles) res.profiles = r.profiles;
   res.hints = r.hints ?? [];
-  if (!quiet) { for (const h of res.hints) c.err(`keyrack: ${h}`); }
+  if (!quiet) { for (const h of res.hints) c.err(`keystand: ${h}`); }
   return res;
 }
 
@@ -171,7 +171,7 @@ export async function cmdGet(c: Ctx, pos: string[], f: Flags, m: Multi): Promise
       throw new Error(`invalid label ${pyRepr(label)}: letters, digits, . _ - (max 128 chars)`);
     }
     if (kid !== null && !labels.ID_REF_RE.test(kid)) {
-      throw new Error(`invalid key id ${pyRepr(kid)}: 4-12 hex characters (keyrack list)`);
+      throw new Error(`invalid key id ${pyRepr(kid)}: 4-12 hex characters (keystand list)`);
     }
   } catch (x) {
     return emit(c, result("error", { site, error: (x as Error).message }), asJson);
@@ -208,7 +208,7 @@ export async function cmdGet(c: Ctx, pos: string[], f: Flags, m: Multi): Promise
       }
     }
     if (!asJson) {
-      c.err(`keyrack: getting a ${site} key (checks the ledger first, then the browser; log in if Chrome asks)…`);
+      c.err(`keystand: getting a ${site} key (checks the ledger first, then the browser; log in if Chrome asks)…`);
     }
     return emit(
       c,
@@ -268,7 +268,7 @@ export async function cmdRevoke(c: Ctx, pos: string[], f: Flags): Promise<number
         reason: "ambiguous",
         error: why,
         candidates: hits.map(labels.candidate),
-        human: human("Say which key to revoke (by its full id)", "keyrack revoke <key_id> --yes"),
+        human: human("Say which key to revoke (by its full id)", "keystand revoke <key_id> --yes"),
       });
     }
     return out("error", { reason: "not_found", error: why });
@@ -286,11 +286,11 @@ export async function cmdRevoke(c: Ctx, pos: string[], f: Flags): Promise<number
         human: human(
           `Ask the user whether to revoke ${name} (${e.hint || "no hint"}); ` +
             "it can't be undone and anything still using it will break",
-          `keyrack revoke ${e.id} --yes --json`,
+          `keystand revoke ${e.id} --yes --json`,
         ),
       });
     }
-    c.err("keyrack: revoking can't be undone; re-run with --yes");
+    c.err("keystand: revoking can't be undone; re-run with --yes");
     return 1;
   }
   if (e.apiMinted === "cloudflare" || e.derivedFrom) {
@@ -303,9 +303,9 @@ export async function cmdRevoke(c: Ctx, pos: string[], f: Flags): Promise<number
       );
     }
   }
-  // The helper never takes "a human is here" from the request: anything beyond --yes (a key Keyrack didn't make,
-  // in use, would break) needs a click in the Keyrack popup, which the helper asks for itself.
-  if (driverOf(f) === "human") c.err("keyrack: if Keyrack asks, approve it in the Keyrack popup (Chrome toolbar)");
+  // The helper never takes "a human is here" from the request: anything beyond --yes (a key Keystand didn't make,
+  // in use, would break) needs a click in the Keystand popup, which the helper asks for itself.
+  if (driverOf(f) === "human") c.err("keystand: if Keystand asks, approve it in the Keystand popup (Chrome toolbar)");
   let st: number, r: any;
   try {
     [st, r] = await call(c.home, "POST", "/p4/revoke", { id: e.id, cwd: Deno.cwd(), yes: true }, 300_000);
@@ -315,7 +315,7 @@ export async function cmdRevoke(c: Ctx, pos: string[], f: Flags): Promise<number
       entry: e,
       reason: "helper_down",
       error: "the helper isn't running",
-      human: human("Start the helper: keyrack-next serve", `keyrack-next revoke ${e.id} --yes`),
+      human: human("Start the helper: keystand serve", `keystand revoke ${e.id} --yes`),
     });
   }
   r = r && typeof r === "object" ? r : {};
@@ -338,7 +338,7 @@ export async function cmdMatch(c: Ctx, pos: string[], f: Flags): Promise<number>
     [st, r] = await call(c.home, "POST", "/p4/match", { id: pos[0], cwd: Deno.cwd() }, 200_000);
   } catch (x) {
     if (!(x instanceof HelperDown)) throw x;
-    c.err("keyrack-next: the helper isn't running (keyrack-next serve)");
+    c.err("keystand: the helper isn't running (keystand serve)");
     return 1;
   }
   if (f["--json"]) {
@@ -346,12 +346,12 @@ export async function cmdMatch(c: Ctx, pos: string[], f: Flags): Promise<number>
     return st === 200 ? 0 : 1;
   }
   if (st !== 200) {
-    c.err(`keyrack: ${r?.error ?? st}`);
+    c.err(`keystand: ${r?.error ?? st}`);
     return 1;
   }
   const d = r.data;
   c.out(
-    `keyrack: ${d.rows} rows; ${d.matchedBy} (${d.confidence})` + (d.row ? `: ${d.row.display ?? d.row.text}` : ""),
+    `keystand: ${d.rows} rows; ${d.matchedBy} (${d.confidence})` + (d.row ? `: ${d.row.display ?? d.row.text}` : ""),
   );
   return 0;
 }
@@ -386,7 +386,7 @@ export async function cmdSync(c: Ctx, pos: string[], f: Flags): Promise<number> 
     }
     const res = await fl.sync(await Project.at(fl.cfg, { start: Deno.cwd() }), only);
     if (!asJson && !res.delivered.length && !res.pending.length && !res.notes.length) {
-      c.out("keyrack: nothing pending");
+      c.out("keystand: nothing pending");
       return 0;
     }
     return emit(c, res, asJson);
@@ -420,7 +420,7 @@ export async function cmdImport(c: Ctx, pos: string[], f: Flags, m: Multi): Prom
     v = null;
   }
   if (v === null) {
-    c.err(`keyrack: ${varName} not found in ${envPath.slice(envPath.lastIndexOf("/") + 1)}`);
+    c.err(`keystand: ${varName} not found in ${envPath.slice(envPath.lastIndexOf("/") + 1)}`);
     return 1;
   }
   let res: Obj;
@@ -452,7 +452,7 @@ export async function cmdLabel(c: Ctx, pos: string[], f: Flags): Promise<number>
   const out = (code: number, status: string, msg: string, extra: Obj = {}) => {
     if (asJson) c.out(dumps({ schema: "keyrack.label/1", status, message: msg, ...extra }, { indent: 2 }));
     else {
-      (code === 0 ? c.out : c.err)(`keyrack: ${msg}`);
+      (code === 0 ? c.out : c.err)(`keystand: ${msg}`);
       for (const x of extra.candidates ?? []) c.err(`  ${describeCandidate(x)}`);
     }
     return code;
@@ -536,7 +536,7 @@ export async function cmdPerms(c: Ctx, pos: string[], f: Flags, m: Multi): Promi
   if (known) {
     const cf = known === "cloudflare" ? await loadCloudflare() : null;
     if (!cf) {
-      c.err(`keyrack: no permission list for ${known} (only cloudflare has one)`);
+      c.err(`keystand: no permission list for ${known} (only cloudflare has one)`);
       return 1;
     }
     const k = await withFlow(c, (fl) => new cf.Cloudflare(fl).known());
@@ -545,7 +545,7 @@ export async function cmdPerms(c: Ctx, pos: string[], f: Flags, m: Multi): Promi
   }
   const target = pos[0];
   if (!target) {
-    c.err("keyrack: give a key id or site (or --known cloudflare)");
+    c.err("keystand: give a key id or site (or --known cloudflare)");
     return 1;
   }
   return await withFlow(c, async (fl) => {
@@ -553,13 +553,13 @@ export async function cmdPerms(c: Ctx, pos: string[], f: Flags, m: Multi): Promi
       const e = where.resolve(await fl.ledger.load(), target)[0];
       const cf = await loadCloudflare();
       if (!e || e.apiMinted !== "cloudflare" || !cf) {
-        c.err("keyrack: --verify needs the id of a key made through the Cloudflare API");
+        c.err("keystand: --verify needs the id of a key made through the Cloudflare API");
         return 1;
       }
       try {
         await new cf.Cloudflare(fl).refresh(e);
       } catch (x: any) {
-        c.err(`keyrack: ${x.message}`);
+        c.err(`keystand: ${x.message}`);
         return x.kind === "needs_human" ? 2 : 1;
       }
     }
@@ -571,7 +571,7 @@ export async function cmdPerms(c: Ctx, pos: string[], f: Flags, m: Multi): Promi
       hits = entries.filter((x) => x.site === target && ["active", "invalid"].includes(x.status));
     } else hits = [];
     if (!hits.length) {
-      c.err(`keyrack: no key or site ${pyRepr(target)} in the ledger (keyrack list)`);
+      c.err(`keystand: no key or site ${pyRepr(target)} in the ledger (keystand list)`);
       return 1;
     }
     if (hits.length > 1) {
@@ -589,7 +589,7 @@ export async function cmdPerms(c: Ctx, pos: string[], f: Flags, m: Multi): Promi
       };
       if (asJson) c.out(dumps(o, { indent: 2 }));
       else {
-        c.err(`keyrack: ${hits.length} keys match ${pyRepr(target)}; say which one (keyrack perms <key_id> ...):`);
+        c.err(`keystand: ${hits.length} keys match ${pyRepr(target)}; say which one (keystand perms <key_id> ...):`);
         for (const x of hits) {
           c.err(
             `  ${x.id}  ${String(x.site ?? "?").padEnd(10)} ${String(x.hint || "-").padEnd(24)} ${
@@ -617,7 +617,7 @@ export async function cmdPerms(c: Ctx, pos: string[], f: Flags, m: Multi): Promi
         e = await fl.ledger.update(e.id, (x) => Object.assign(x, fields));
       } catch (x) {
         if (!(x instanceof perms.PermsError)) throw x;
-        c.err(`keyrack: ${x.message}`);
+        c.err(`keystand: ${x.message}`);
         return 1;
       }
     }
@@ -636,7 +636,7 @@ export async function cmdPerms(c: Ctx, pos: string[], f: Flags, m: Multi): Promi
     const [p, scope] = perms.of(e);
     c.out(`${e.id}  ${e.site}  ${e.hint || ""}` + (edit ? "  (updated)" : ""));
     if (!perms.known(e)) {
-      c.out(`  perms: unknown (none recorded; set them: keyrack perms ${e.id} --set p1,p2 --scope k=v)`);
+      c.out(`  perms: unknown (none recorded; set them: keystand perms ${e.id} --set p1,p2 --scope k=v)`);
       return 0;
     }
     c.out(`  perms: ${p.join(", ") || "(none)"}`);
@@ -668,7 +668,7 @@ export async function cmdStores(c: Ctx, f: Flags): Promise<number> {
     fl = await flowFor(c.home, { cwd: Deno.cwd() });
   } catch (x) {
     if (x instanceof ConfigError) {
-      c.err(`keyrack: ~/.keyrack/config.json: ${x.message}`);
+      c.err(`keystand: ~/.keyrack/config.json: ${x.message}`);
       return 1;
     }
     throw x;
@@ -755,13 +755,13 @@ export async function cmdWhere(c: Ctx, pos: string[], f: Flags, m: Multi): Promi
       c.out(
         asJson
           ? dumps({ schema: "keyrack.backfill/1", ...r }, { indent: 2 })
-          : `keyrack: fingerprints added: ${r.done}, not recoverable: ${r.failed}, skipped (revoked): ${r.skipped}` +
+          : `keystand: fingerprints added: ${r.done}, not recoverable: ${r.failed}, skipped (revoked): ${r.skipped}` +
             (r.error ? ` (${r.error})` : ""),
       );
       return r.error ? 1 : 0;
     }
     if (!target && !repoGiven) {
-      c.err("keyrack: give a key id or label, or --repo [path]");
+      c.err("keystand: give a key id or label, or --repo [path]");
       return 1;
     }
     const recipes = await ledgerRecipes(c, entries);
@@ -770,7 +770,7 @@ export async function cmdWhere(c: Ctx, pos: string[], f: Flags, m: Multi): Promi
       const root = arg !== "." ? resolve(arg!) : ((await repoRoot()) ?? Deno.cwd());
       fs.allow(root);
       if (!(await fs.isDir(root))) {
-        c.err(`keyrack: ${arg} isn't a folder`);
+        c.err(`keystand: ${arg} isn't a folder`);
         return 1;
       }
       await where.backfill(fl as any, entries.filter((e) => where.LIVE.includes(e.status)));
@@ -790,7 +790,7 @@ export async function cmdWhere(c: Ctx, pos: string[], f: Flags, m: Multi): Promi
           }, { indent: 2 }),
         );
       } else {
-        c.err(`keyrack: ${prob}`);
+        c.err(`keystand: ${prob}`);
         for (const x of hits) c.err(`  ${describeCandidate(labels.candidate(x))}`);
       }
       return hits.length ? 2 : 1;
@@ -897,7 +897,7 @@ function rotator(c: Ctx, fl: Flow, f: Flags, recipes: Obj): Rotator {
         });
       } catch (x) {
         if (!(x instanceof HelperDown)) throw x;
-        return result("error", { site: e.site, entry: e, error: "the helper isn't running (keyrack-next serve)" });
+        return result("error", { site: e.site, entry: e, error: "the helper isn't running (keystand serve)" });
       }
     },
     lastUsed: async (e) => {
@@ -936,13 +936,13 @@ export function emitRotate(c: Ctx, res: Obj, asJson: boolean): number {
     return res.exit;
   }
   if (res.action === "finish") {
-    if (!res.keys.length) c.out("keyrack: no keys are retiring");
+    if (!res.keys.length) c.out("keystand: no keys are retiring");
     for (const k of res.keys) {
       c.out(
-        `keyrack: ${k.key_id} (${k.label || k.site}): ${k.result}` + (k.why ? `: ${k.why}` : "") +
+        `keystand: ${k.key_id} (${k.label || k.site}): ${k.result}` + (k.why ? `: ${k.why}` : "") +
           (k.usage ? ` [last use: ${k.usage}]` : ""),
       );
-      if (k.stale) c.out(`keyrack:   stale copies of the old key to delete: ${Rotator.describeLeft(k.stale)}`);
+      if (k.stale) c.out(`keystand:   stale copies of the old key to delete: ${Rotator.describeLeft(k.stale)}`);
     }
     return res.exit;
   }
@@ -953,41 +953,41 @@ export function emitRotate(c: Ctx, res: Obj, asJson: boolean): number {
     "nothing-to-resume": "nothing to resume",
   };
   c.out(
-    `keyrack: ${heads[res.action] ?? res.action} ${res.key_id} (${res.label || res.site})` +
+    `keystand: ${heads[res.action] ?? res.action} ${res.key_id} (${res.label || res.site})` +
       (res.new_key_id ? ` -> new key ${res.new_key_id} (${res.new_hint})` : ""),
   );
   const p = res.plan ?? {};
   for (const t of p.write ?? []) {
     c.out(
-      `keyrack:   ${res.action === "dry-run" ? "write" : "target"}: ${t.where || t.store} ${t.name} [${t.certainty}]`,
+      `keystand:   ${res.action === "dry-run" ? "write" : "target"}: ${t.where || t.store} ${t.name} [${t.certainty}]`,
     );
   }
   for (const t of p.unconfirmed ?? []) {
     c.out(
-      `keyrack:   unconfirmed (left alone; --include-unconfirmed): ${t.where || t.store} ${t.name} [${t.certainty}]`,
+      `keystand:   unconfirmed (left alone; --include-unconfirmed): ${t.where || t.store} ${t.name} [${t.certainty}]`,
     );
   }
-  for (const t of p.unwritable ?? []) c.out(`keyrack:   can't write: ${t.where || t.store} ${t.name} (${t.why})`);
-  for (const m of p.manual ?? []) c.out(`keyrack:   update by hand: ${m.path}:${m.line}` + (m.var ? ` ${m.var}` : ""));
+  for (const t of p.unwritable ?? []) c.out(`keystand:   can't write: ${t.where || t.store} ${t.name} (${t.why})`);
+  for (const m of p.manual ?? []) c.out(`keystand:   update by hand: ${m.path}:${m.line}` + (m.var ? ` ${m.var}` : ""));
   for (const x of res.notReady ?? []) {
     c.err(
-      `keyrack:   not ready: ${x.store}` + (x.name ? ` ${x.name}` : "") + (x.detail ? ` (${x.detail})` : "") +
+      `keystand:   not ready: ${x.store}` + (x.name ? ` ${x.name}` : "") + (x.detail ? ` (${x.detail})` : "") +
         (x.fix ? ` -> ${x.fix}` : ""),
     );
   }
-  for (const x of res.candidates ?? []) c.err(`keyrack:   ${describeCandidate(x)}`);
-  for (const d of res.written ?? []) c.out(`keyrack:   ✓ ${d.to || d.store}`);
-  for (const x of res.failed ?? []) c.err(`keyrack:   ✗ ${x.store} ${x.name}: ${x.error}`);
+  for (const x of res.candidates ?? []) c.err(`keystand:   ${describeCandidate(x)}`);
+  for (const d of res.written ?? []) c.out(`keystand:   ✓ ${d.to || d.store}`);
+  for (const x of res.failed ?? []) c.err(`keystand:   ✗ ${x.store} ${x.name}: ${x.error}`);
   for (const x of res.after ?? []) {
     c.out(
-      `keyrack:   then (${x.kind}): ` + (x.command || x.note || "") + (x.redeployed ? " [done]" : "") +
+      `keystand:   then (${x.kind}): ` + (x.command || x.note || "") + (x.redeployed ? " [done]" : "") +
         (x.redeploy_error ? ` [redeploy failed: ${x.redeploy_error}]` : ""),
     );
   }
-  for (const n of res.notes ?? []) c.out(`keyrack: ${n}`);
-  if (res.error) c.err(`keyrack: failed: ${res.error}`);
+  for (const n of res.notes ?? []) c.out(`keystand: ${n}`);
+  if (res.error) c.err(`keystand: failed: ${res.error}`);
   const h = res.human;
-  if (h) c.err(`keyrack: needs a human: ${h.action}` + (h.then ? `\nkeyrack: then: ${h.then}` : ""));
+  if (h) c.err(`keystand: needs a human: ${h.action}` + (h.then ? `\nkeyrack: then: ${h.then}` : ""));
   return res.exit;
 }
 
@@ -1001,7 +1001,7 @@ export async function cmdRotate(c: Ctx, pos: string[], f: Flags, m: Multi): Prom
     if (typeof f["--grace"] === "string") grace = parseDuration(f["--grace"]);
   } catch (x) {
     if (x instanceof ConfigError || x instanceof Error) {
-      c.err(`keyrack: ${(x as Error).message}`);
+      c.err(`keystand: ${(x as Error).message}`);
       return 1;
     }
     throw x;
@@ -1056,24 +1056,24 @@ export async function cmdRotate(c: Ctx, pos: string[], f: Flags, m: Multi): Prom
       try {
         within = parseDuration(f["--expiring"]);
       } catch (x) {
-        c.err(`keyrack: ${(x as Error).message}`);
+        c.err(`keystand: ${(x as Error).message}`);
         return 1;
       }
       const { expiring } = await import("../helper/rotate.ts");
       olds = expiring(entries, within);
       if (!olds.length) {
         if (asJson) c.out(JSON.stringify({ schema: "keyrack.rotate/1", action: "expiring", status: "ok", keys: [] }));
-        else c.out(`keyrack: no active key expires within ${f["--expiring"]}`);
+        else c.out(`keystand: no active key expires within ${f["--expiring"]}`);
         return 0;
       }
     } else {
       if (!target) {
-        c.err("keyrack: give a key id or label, --expiring 14d, --finish or --resume");
+        c.err("keystand: give a key id or label, --expiring 14d, --finish or --resume");
         return 1;
       }
       const [e, prob, hits] = where.resolve(entries, target);
       if (!e) {
-        c.err(`keyrack: ${prob}`);
+        c.err(`keystand: ${prob}`);
         return hits.length ? 2 : 1;
       }
       olds = [e];
@@ -1083,8 +1083,8 @@ export async function cmdRotate(c: Ctx, pos: string[], f: Flags, m: Multi): Prom
     if (repo) fs.allow(repo);
     let worst = 0;
     for (let old of olds) {
-      // §3.1: may it start? (agents need a popup approval for keys Keyrack didn't make)
-      // the driver is never taken on trust: keys Keyrack didn't make always need the popup (as an agent would)
+      // §3.1: may it start? (agents need a popup approval for keys Keystand didn't make)
+      // the driver is never taken on trust: keys Keystand didn't make always need the popup (as an agent would)
       let gate = rotateGate(old, { driver: "agent", yes: true, replaceOnly: !!f["--replace-only"] });
       // decision 2: --grace 0 from an agent needs a click in the popup too (the old key dies at finish right away)
       if (!gate && grace === 0 && !f["--dry-run"]) {
@@ -1105,7 +1105,7 @@ export async function cmdRotate(c: Ctx, pos: string[], f: Flags, m: Multi): Prom
               action: "refused",
               reason: gate.reason,
               key: keyFlags(old),
-              human: human(gate.message + ": approve it in the Keyrack popup", `keyrack-next rotate ${old.id}`),
+              human: human(gate.message + ": approve it in the Keystand popup", `keystand rotate ${old.id}`),
             }),
             asJson,
           );

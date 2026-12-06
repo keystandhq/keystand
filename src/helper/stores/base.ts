@@ -425,8 +425,8 @@ export class Store {
   read(_ptr: Pointer, _ctx?: KeyCtx | null): Promise<Secret> {
     return Promise.reject(new NotSupported());
   }
-  /** "deleted" | "absent" (latchkey returns a sentence instead: it can't prove the item is Keyrack's).
-   * Only deletes an item that carries the Keyrack marker and ctx.key_id. */
+  /** "deleted" | "absent" (latchkey returns a sentence instead: it can't prove the item is Keystand's).
+   * Only deletes an item that carries the Keystand marker and ctx.key_id. */
   delete(_ptr: Pointer, _ctx: KeyCtx | null): Promise<string> {
     return Promise.reject(new NotSupported());
   }
@@ -481,7 +481,7 @@ export class Store {
     };
   }
   redeploy(_ptr?: Pointer | null): Promise<unknown> {
-    return Promise.reject(new NotSupported("Keyrack doesn't redeploy this store; run the printed command"));
+    return Promise.reject(new NotSupported("Keystand doesn't redeploy this store; run the printed command"));
   }
 }
 

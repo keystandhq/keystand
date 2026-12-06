@@ -3,7 +3,7 @@
 //   doppler secrets get NAME --plain -p P -c C                      ("Could not find requested secret")
 //   doppler secrets delete NAME --yes --silent -p P -c C
 //   doppler me --json
-// Doppler has no tags: the secret is named after the env var, and Keyrack only deletes it when the stored value
+// Doppler has no tags: the secret is named after the env var, and Keystand only deletes it when the stored value
 // still hashes to the ledger's sha256.
 import {
   Caps,

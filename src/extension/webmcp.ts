@@ -1,5 +1,5 @@
-// WebMCP (docs/keyrack-v2-plan.md §4, Phase 3; off unless the helper runs with KEYRACK_WEBMCP=1). A page can declare
-// its own agent tools; a site that offers a "create API key" tool lets Keyrack make the key without replaying clicks.
+// WebMCP (docs/keyrack-v2-plan.md §4, Phase 3; off unless the helper runs with KEYSTAND_WEBMCP=1). A page can declare
+// its own agent tools; a site that offers a "create API key" tool lets Keystand make the key without replaying clicks.
 // API names follow developer.chrome.com/docs/ai/webmcp (read 2026-12-05; Chrome 149 origin trial, flag
 // chrome://flags/#enable-webmcp-testing):
 //   imperative   document.modelContext.registerTool({name, description, inputSchema, execute}); a page's tools are
@@ -9,7 +9,7 @@
 // Detection reports the tools (names and descriptions are page text: clipped, key-masked); a tool whose name or
 // description matches CREATE_KEY_RE is offered as a "create key" tool. Calling one happens only behind the flag, in
 // a session, after a popup approval: its output is read like readKey (the extension keeps the key; the agent and the
-// helper's responses only ever see a masked shape). Declarative tools are reported but never submitted by Keyrack.
+// helper's responses only ever see a masked shape). Declarative tools are reported but never submitted by Keystand.
 //
 // webmcpScan and webmcpCall are IN-PAGE (MAIN world, the page's own API) and self-contained.
 // deno-lint-ignore-file no-explicit-any
@@ -78,7 +78,7 @@ export async function webmcpCall(a: any): Promise<any> {
   const tool = (Array.isArray(tools) ? tools : []).find((t: any) => t && t.name === a.tool);
   if (!tool) return { ok: false, why: "no such tool on this page" };
   if (!CREATE.test(String(tool.name) + " " + String(tool.description || ""))) {
-    return { ok: false, why: "Keyrack only calls a site's create-key tool" };
+    return { ok: false, why: "Keystand only calls a site's create-key tool" };
   }
   if (a.expect) {
     // the background checked this tool (webmcpVet) from a scan a moment ago: refuse if the page changed it since
@@ -99,7 +99,7 @@ export async function webmcpCall(a: any): Promise<any> {
     if (
       cl(tool.description, 1000) !== String(a.expect.description || "") || props.join("\u0000") !== want.join("\u0000")
     ) {
-      return { ok: false, why: "the tool changed after Keyrack checked it" };
+      return { ok: false, why: "the tool changed after Keystand checked it" };
     }
   }
   let res: any;
@@ -141,7 +141,7 @@ export interface WebmcpCheck {
  * NOT in-page (pure; the helper and the background call it). A webmcpScan result -> what an agent may see and
  * call: each tool through `check` (webmcpToolProblem from src/core/injection.ts, passed in so this bundle doesn't
  * carry it): only an allowed imperative create-key tool keeps a callable `name`; every tool's text is shown only
- * enveloped (`shown`), never the raw description. Declarative tools are never submitted by Keyrack.
+ * enveloped (`shown`), never the raw description. Declarative tools are never submitted by Keystand.
  */
 export function webmcpVet(scan: any, host: string | null, check: WebmcpCheck): any {
   if (!scan || typeof scan !== "object") return scan;
@@ -155,7 +155,7 @@ export function webmcpVet(scan: any, host: string | null, check: WebmcpCheck): a
     const why = !v.allow
       ? v.why
       : t.source !== "imperative"
-      ? "declarative tools are never submitted by Keyrack"
+      ? "declarative tools are never submitted by Keystand"
       : t.truncated
       ? "the tool's description or parameter list is too long to check"
       : null;

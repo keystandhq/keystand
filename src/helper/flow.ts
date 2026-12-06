@@ -5,13 +5,14 @@
 //         the site; verify, check, adopt) -> mint. Before minting: every target store and the recovery store must
 //         be ready, else stop with a human action. A `pending` ledger row is written before the mint. After it:
 //         recovery store first, then the ledger, then every other store independently; failures land in
-//         entry.pending (exit 3) and `keyrack sync` retries them. The mint is never retried automatically.
+//         entry.pending (exit 3) and `keystand sync` retries them. The mint is never retried automatically.
 // revoke: (site revoke happens first, in the helper) -> delete every pointer, recovery store last, only items that
-//         carry the Keyrack marker and this ledger id; failures -> pending for sync.
+//         carry the Keystand marker and this ledger id; failures -> pending for sync.
 //
 // Phase 4 additions (docs/key-lifecycle-ux.md §1): every entry this flow creates carries `origin`, `owner`,
 // `ownerEvidence`, `management` and `valueKnown`. The Python build ignores fields it doesn't know.
 // deno-lint-ignore-file no-explicit-any
+import { env } from "../core/compat.ts";
 import * as fs from "../core/fs.ts";
 import { dirname, join, resolve as resolvePath } from "../core/path.ts";
 import * as config from "../core/config.ts";
@@ -129,7 +130,7 @@ function errFix(x: unknown): string | null {
 }
 const msg = (x: unknown) => String((x as Error)?.message ?? x).slice(0, 200);
 
-/** The new lifecycle fields for an entry Keyrack itself created or imported (key-lifecycle-ux §1). */
+/** The new lifecycle fields for an entry Keystand itself created or imported (key-lifecycle-ux §1). */
 export function lifecycleFields(origin: "created" | "imported"): Entry {
   return origin === "created"
     ? { origin, owner: "yours", ownerEvidence: ["created"], management: "managed", valueKnown: true }
@@ -330,7 +331,7 @@ export class Flow {
   ) {
     if (pending.length) {
       const first = pending[0];
-      const h = first.fix ? human(`${first.store}: ${first.fix || first.message}`, "keyrack sync") : null;
+      const h = first.fix ? human(`${first.store}: ${first.fix || first.message}`, "keystand sync") : null;
       return result("partial", { action, site, entry: e, variable: varName, delivered, pending, human: h, notes });
     }
     return result("ok", { action, site, entry: e, variable: varName, delivered, notes });
@@ -342,13 +343,13 @@ export class Flow {
     return config.plan(this.cfg, site, { to, project: projectCfg });
   }
 
-  /** Lifecycle decision 7 (docs/key-lifecycle-ux.md §8): no backup copy by default. When Keyrack added the recovery
+  /** Lifecycle decision 7 (docs/key-lifecycle-ux.md §8): no backup copy by default. When Keystand added the recovery
    * store itself (the user didn't list it), a new key's first landing place is the user's primary readable store
    * (a vault if one is a target, else the project's .env) and the Keychain gets no copy; the Keychain is the last
    * resort only when every target is write-only, and the result says so. KEYRACK_BACKUP=keychain (or listing the
    * recovery store in --to/.keyrack.json/config) keeps the Python behaviour (always a recovery copy). */
   backupRule(pl: config.Plan): [config.Plan, string | null] {
-    if (!pl.autoRecovery || !pl.recovery || (Deno.env.get("KEYRACK_BACKUP") ?? "") === "keychain") return [pl, null];
+    if (!pl.autoRecovery || !pl.recovery || (env("BACKUP") ?? "") === "keychain") return [pl, null];
     const rest = pl.targets.filter(([n]) => n !== pl.recovery);
     const readable = rest.filter(([n]) => this.registry[n]?.caps.read && !this.registry[n]?.caps.detect_only);
     if (!readable.length) {
@@ -464,8 +465,8 @@ export class Flow {
             `The ${site} key named ${pick} (${named[0].id}) ` +
               (lack ? `doesn't have ${lack}` : "already has that name") +
               `, and labels are unique per site. Use another --label, rename it ` +
-              `(keyrack label ${named[0].id} NEW) or revoke it.`,
-            `keyrack get ${site} --label <other>`,
+              `(keystand label ${named[0].id} NEW) or revoke it.`,
+            `keystand get ${site} --label <other>`,
           ),
         });
       }
@@ -492,7 +493,7 @@ export class Flow {
         notes: why,
         human: human(
           `The ${site} recipe creates keys with ${recPerms!.join(",")}; it can't make one with ${short.join(",")}. ` +
-            `Create that key on the site yourself, then record it: keyrack import ${site} --var ${varName} ` +
+            `Create that key on the site yourself, then record it: keystand import ${site} --var ${varName} ` +
             `--perm ${want[0].join(",")}` + Object.entries(want[1]).map(([k, v]) => ` --scope ${k}=${v}`).join(""),
         ),
       });
@@ -505,7 +506,7 @@ export class Flow {
         notes: why,
         human: human(
           `no reusable ${site} key` + (why.length ? ` (${why[0]})` : "") + "; a new one has to be created",
-          `keyrack get ${site}`,
+          `keystand get ${site}`,
         ),
       });
     }
@@ -518,8 +519,8 @@ export class Flow {
         notes: why,
         human: human(
           (why.length ? why[0] + ". " : "") + "No working key found and minting isn't available here " +
-            "(the browser isn't connected): start `keyrack serve` with Chrome open",
-          `keyrack get ${site}`,
+            "(the browser isn't connected): start `keystand serve` with Chrome open",
+          `keystand get ${site}`,
         ),
       });
     }
@@ -612,7 +613,7 @@ export class Flow {
   async preflight(pl: config.Plan): Promise<Human | null> {
     if (!pl.recovery || !(pl.recovery in this.registry)) {
       return human(
-        "No recovery store on this machine, so Keyrack won't mint (a new key must land somewhere " +
+        "No recovery store on this machine, so Keystand won't mint (a new key must land somewhere " +
           "it can be read back). Install and unlock one: macOS Keychain, or on Linux " +
           '`apt install libsecret-tools` in a desktop session; or set "recovery" in ~/.keyrack/config.json.',
       );
@@ -620,7 +621,7 @@ export class Flow {
     const bad = await this.notReady(pl.targets);
     if (!bad.length) return null;
     const rec = bad.filter((b) => b[0] === pl.recovery);
-    const lead = rec.length ? "Recovery store unavailable, so Keyrack won't mint. " : "";
+    const lead = rec.length ? "Recovery store unavailable, so Keystand won't mint. " : "";
     return human(lead + bad.map(([n, d, f]) => `${n}: ${f || d}`).join("; "));
   }
 
@@ -671,8 +672,8 @@ export class Flow {
         variable: varName,
         candidates: entries.map(labels.candidate),
         human: human(
-          `${entries.length} live ${site} keys match; Keyrack won't pick one for you. ` + howToChoose(site),
-          `keyrack get ${site} --id ${entries[0].id}`,
+          `${entries.length} live ${site} keys match; Keystand won't pick one for you. ` + howToChoose(site),
+          `keystand get ${site} --id ${entries[0].id}`,
         ),
       });
     }
@@ -704,8 +705,8 @@ export class Flow {
         variable: varName,
         human: human(
           `A ${site} key exists but ${p.store} couldn't be read (${x.kind}): ` +
-            `${x.fix || "unlock it"}. Keyrack won't mint a duplicate.`,
-          `keyrack get ${site} (or --new to mint another key anyway)`,
+            `${x.fix || "unlock it"}. Keystand won't mint a duplicate.`,
+          `keystand get ${site} (or --new to mint another key anyway)`,
         ),
       });
     }
@@ -723,7 +724,7 @@ export class Flow {
     want: [string[], Record<string, string>],
   ) {
     const [e, prob, hits] = labels.resolveId(await this.ledger.load(), ref);
-    const then = `keyrack list (then keyrack get ${site} --id <key_id>)`;
+    const then = `keystand list (then keystand get ${site} --id <key_id>)`;
     if (prob || !e) {
       return result("needs_human", {
         action: "not_found",
@@ -748,7 +749,7 @@ export class Flow {
         variable: varName,
         human: human(
           `key ${e.id} is ${e.status}, so it can't be used; --id never mints. ` +
-            `Pick another key, or make one: keyrack get ${site} --label <name>`,
+            `Pick another key, or make one: keystand get ${site} --label <name>`,
           then,
         ),
       });
@@ -761,7 +762,7 @@ export class Flow {
         variable: varName,
         human: human(
           `key ${e.id} isn't recorded with ${lack.join(", ")} ` +
-            `(keyrack perms ${e.id} to see or record what it can do)`,
+            `(keystand perms ${e.id} to see or record what it can do)`,
           then,
         ),
       });
@@ -774,7 +775,7 @@ export class Flow {
       variable: varName,
       human: human(
         `key ${e.id} failed the site's check and is now marked invalid; --id never mints. ` +
-          `Make a new one: keyrack get ${site} --label <name>`,
+          `Make a new one: keystand get ${site} --label <name>`,
         then,
       ),
     });
@@ -954,9 +955,9 @@ export class Flow {
         notes,
         human: human(
           `The new key couldn't be saved to the recovery store (${msg(recErr)}); it is in: ` +
-            `${where}. Fix the store, then run \`keyrack sync\`` +
-            (readable.length ? "" : `, or revoke the key on ${site}: keyrack revoke ${e2.id} --yes`),
-          "keyrack sync",
+            `${where}. Fix the store, then run \`keystand sync\`` +
+            (readable.length ? "" : `, or revoke the key on ${site}: keystand revoke ${e2.id} --yes`),
+          "keystand sync",
         ),
       });
     }
@@ -993,7 +994,7 @@ export class Flow {
           site,
           variable: varName,
           error: `label ${o.label} is already used by live ${site} key ` +
-            `${other.id}; labels are unique per site and account (keyrack label <id> NEW renames)`,
+            `${other.id}; labels are unique per site and account (keystand label <id> NEW renames)`,
         });
       }
     }
@@ -1101,7 +1102,7 @@ export class Flow {
       if (e?.status === "pending") {
         attention.push(
           `${e.site}: a mint was interrupted (${e.createdAt ?? "None"}); check the site's keys ` +
-            "page for a key Keyrack never stored",
+            "page for a key Keystand never stored",
         );
         continue;
       }
@@ -1141,7 +1142,7 @@ export class Flow {
             key_id: e.id,
             op: "store",
             error: "unreachable",
-            fix: "run `keyrack sync` inside that project",
+            fix: "run `keystand sync` inside that project",
             message: "env: different project",
           });
           continue;
@@ -1170,7 +1171,7 @@ export class Flow {
     }
     let status: "ok" | "partial" | "needs_human" = !left.length ? "ok" : "partial";
     let h: Human | null = null;
-    if (left.length && left[0].fix) h = human(`${left[0].store}: ${left[0].fix}`, "keyrack sync");
+    if (left.length && left[0].fix) h = human(`${left[0].store}: ${left[0].fix}`, "keystand sync");
     if (attention.length && !left.length) {
       status = "needs_human";
       h = human(attention[0]);
@@ -1211,7 +1212,7 @@ export function whyNone(
   const what = need ? need + (on ? ` on ${on}` : "") : (on || "the requested scope");
   const unknown = entries.filter((x) => !permsMod.known(x)).length;
   const n = entries.length;
-  const tail = unknown ? ` (${unknown} with no perms recorded: \`keyrack perms <id> --set ...\`)` : "";
+  const tail = unknown ? ` (${unknown} with no perms recorded: \`keystand perms <id> --set ...\`)` : "";
   return `${n} ${site} key${n !== 1 ? "s" : ""} exist${n === 1 ? "s" : ""} but none has ${what}${tail}`;
 }
 
@@ -1233,8 +1234,8 @@ export function takenBy(
 }
 
 export const howToChoose = (site: string) =>
-  `say which: keyrack get ${site} --id <key_id>, or --label <label>, or narrow it with --perm/--scope ` +
-  `(keyrack list --json shows them)`;
+  `say which: keystand get ${site} --id <key_id>, or --label <label>, or narrow it with --perm/--scope ` +
+  `(keystand list --json shows them)`;
 
 function pyQ(s: string): string {
   return s.includes("'") && !s.includes('"') ? `"${s}"` : `'${s.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`;

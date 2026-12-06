@@ -260,7 +260,7 @@ export class VaultStore extends Store {
     }
     const cm = or(get(or(get(d, "data"), {}), "custom_metadata"), {});
     if (get(cm, "managed_by") !== MARKER || get(cm, FIELD_ID) !== ctx.key_id) {
-      throw new StoreError("vault: secret isn't Keyrack's (metadata mismatch); left alone", { kind: "refused" });
+      throw new StoreError("vault: secret isn't Keystand's (metadata mismatch); left alone", { kind: "refused" });
     }
     await this.call("DELETE", `${mount}/metadata/${rest}`);
     return "deleted";

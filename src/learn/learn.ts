@@ -206,10 +206,10 @@ export function buildRecipe(st: LearnState, o: { envVar?: string | null; now?: n
       level: st.minted && st.keySeen ? "minted" : "canary",
       at,
       notes: st.minted
-        ? `learned by an agent with keyrack learn; ${
+        ? `learned by an agent with keystand learn; ${
           st.keySeen ? "a key appeared after the mint click" : "no key was read after the mint click"
         }`
-        : "learned by an agent with keyrack learn (no mint yet)",
+        : "learned by an agent with keystand learn (no mint yet)",
     },
   };
   return r;
