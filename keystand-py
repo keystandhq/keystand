@@ -3231,7 +3231,8 @@ def job_policy(start) -> dict:
 def cmd_settings(a) -> int:
     """`settings [--json]` / `settings set <name> <value>` (kgstores/policy.py)."""
     if a.settings_cmd == "set":
-        return kgpolicy.set_value(HOME, a.name, a.value, as_json=a.json)
+        # --json before or after `set` (argparse lets the subparser default hide the parent flag): always refuse to loosen
+        return kgpolicy.set_value(HOME, a.name, a.value, as_json=a.json or "--json" in sys.argv[1:])
     try:
         proj = storeconfig.load_project(storeconfig.project_root(os.getcwd())).get("policy")
     except storeconfig.ConfigError as x:
