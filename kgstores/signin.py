@@ -10,12 +10,15 @@ from urllib.parse import urlsplit
 from . import facts as _facts
 
 PROVIDERS = ("google", "github", "microsoft")
-ROUTES = ("sso", "chooser", "consent", "email-code", "autofill", "terms", "none")
+ROUTES = ("sso", "chooser", "consent", "email-code", "magic-link", "autofill", "terms", "none")
 REASONS = ("policy", "captcha", "phone", "passkey", "authenticator", "payment", "off-domain", "provider-unknown",
            "provider-password", "no-profile", "chooser-none", "chooser-several", "consent-not-basic", "consent-unknown",
            "no-accept-button", "sso-ambiguous", "sso-no-effect", "email-code-unconfigured", "no-code", "code-rejected",
            "code-field-unknown", "password-empty", "password-signup", "needs-gesture", "no-submit", "signup-form",
-           "terms-not-signup", "no-route", "page-error", "too-many-steps")
+           "terms-not-signup", "no-route", "page-error", "too-many-steps",
+           # magic links (policy magic_links)
+           "gmail-signed-out", "no-email", "wrong-sender", "message-stale", "no-link", "links-several",
+           "link-off-domain", "link-not-https", "link-rejected")
 SITE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 URL_RE = re.compile(r"^https://[A-Za-z0-9.-]+(/[A-Za-z0-9._~/-]*)?$")
 MAX_EVENTS = 20

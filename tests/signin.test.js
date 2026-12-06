@@ -378,6 +378,19 @@ test("email entry for a code: the profile email, only with a configured sender",
   assert.deepStrictEqual(run(page, LOGIN, { emailCode: false, providers: [] }).clicks, []);
 });
 
+test("routes and reasons: the same fixed lists as both helpers' re-validation (kgstores/signin.py, src/core/signin.ts)", () => {
+  const strs = (src, name) => {
+    const code = src.split("\n").filter((l) => !/^\s*(#|\/\/)/.test(l)).join("\n"); // comment lines out
+    const m = code.match(new RegExp(`${name} = [\\[(]([\\s\\S]*?)[\\])]`));
+    return m[1].match(/"([^"]+)"/g).map((x) => x.slice(1, -1));
+  };
+  for (const f of ["kgstores/signin.py", "src/core/signin.ts"]) {
+    const src = fs.readFileSync(path.join(__dirname, "..", f), "utf8");
+    assert.deepStrictEqual(strs(src, "ROUTES"), S.SIGNIN_ROUTES, f);
+    assert.deepStrictEqual(strs(src, "REASONS"), S.SIGNIN_REASONS, f);
+  }
+});
+
 test("events: fixed kinds only, never page text", () => {
   const e = S.signInEvent("signin", { route: "sso", outcome: "stopped", reason: "Click here <script>" });
   assert.strictEqual(e.line, "signin: sso stopped (no-route)");
@@ -387,7 +400,7 @@ test("events: fixed kinds only, never page text", () => {
 });
 
 test("policy: a job without one is a default deny; unknown providers are dropped", () => {
-  assert.deepStrictEqual(S.signInPolicy(undefined), { sign_in: false, sign_up: false, accept_terms: false, email_codes: false, sso_providers: [] });
+  assert.deepStrictEqual(S.signInPolicy(undefined), { sign_in: false, sign_up: false, accept_terms: false, email_codes: false, magic_links: false, sso_providers: [] });
   assert.deepStrictEqual(S.signInPolicy({ sign_in: "yes", sso_providers: ["google", "evil", "google"] }).sso_providers, ["google"]);
   assert.strictEqual(S.signInPolicy({ sign_in: "yes" }).sign_in, false, "only true is on");
   assert.deepStrictEqual(S.signInProviders({ signIn: { sso: ["github", "google"] } }, S.signInPolicy({ sso_providers: ["google"] })), ["google"]);
@@ -418,4 +431,142 @@ test("background: no policy on the job -> signin: none stopped (policy), then th
   assert.strictEqual(ok, false);
   assert.deepStrictEqual(log.map((e) => e.line), ["signin: none stopped (policy)"]);
   assert.ok(!calls.some((c) => c[2] === "signInPage"), "no in-page sign-in ran");
+});
+
+// ---------------- magic links (policy magic_links) ----------------
+const SENDER = "login@example.com";
+const MAGIC = "https://app.example.com/auth/magic?token=placeholder";
+const linkSentPage = ["body", ["h1", "Check your email"], ["p", "We sent a sign-in link to your email address."],
+  ["form", ["input", { type: "email", name: "email", id: "em" }], ["button", { id: "resend", type: "submit" }, "Resend"]]];
+
+test("magic link: the site said it sent a link -> need-link only with magic_links and the recipe's sender", () => {
+  const on = { ...ALL, magic_links: true };
+  assert.deepStrictEqual(run(linkSentPage, LOGIN, { emailCode: true, policy: on }).res, { route: "magic-link", outcome: "need-link" });
+  const off = run(linkSentPage, LOGIN, { emailCode: true, policy: ALL });
+  assert.deepStrictEqual(off.res, { route: "magic-link", outcome: "stopped", reason: "policy" }, "policy off (the default)");
+  assert.deepStrictEqual(off.clicks, []);
+  assert.strictEqual(run(linkSentPage, LOGIN, { emailCode: false, policy: on }).res.reason, "email-code-unconfigured");
+  assert.strictEqual(run(linkSentPage, LOGIN, { emailCode: true, policy: on, tried: { email: true, link: true } }).res.reason, "link-rejected");
+  assert.strictEqual(S.signInPolicy({ magic_links: "yes" }).magic_links, false, "only true is on");
+});
+
+test("magic link: the profile email goes in with magic_links on even when email_codes is off; neither -> policy", () => {
+  const page = ["body", ["h1", "Sign in"], ["form", ["input", { type: "email", name: "email", id: "em" }], ["button", { id: "send", type: "submit" }, "Send me a magic link"]]];
+  const r = run(page, LOGIN, { emailCode: true, providers: [], policy: { ...ALL, email_codes: false, magic_links: true } });
+  assert.deepStrictEqual(r.res, { route: "email-code", outcome: "clicked" });
+  assert.deepStrictEqual(r.clicks, ["send"]);
+  assert.strictEqual(run(page, LOGIN, { emailCode: true, providers: [], policy: { ...ALL, email_codes: false, magic_links: false } }).res.reason, "policy");
+});
+
+test("magic link: the message must be from the recipe's sender and recent", () => {
+  const now = Date.parse("2026-12-07T12:00:00Z");
+  const cfg = { from: SENDER, since: 10, now };
+  assert.strictEqual(S.signInMagicMessage({ rows: 1, email: SENDER, at: now - 60000 }, cfg), null);
+  assert.strictEqual(S.signInMagicMessage({ rows: 1, email: SENDER, at: null }, cfg), null, "no row date: Gmail's after: search decides");
+  assert.strictEqual(S.signInMagicMessage({ rows: 1, email: SENDER, at: now - 11 * 60000 }, cfg), "message-stale");
+  assert.strictEqual(S.signInMagicMessage({ rows: 1, email: "someone.else@example.net", at: now }, cfg), "wrong-sender");
+  assert.strictEqual(S.signInMagicMessage({ rows: 1, email: "login@example.com.evil.example", at: now }, { ...cfg, from: "example.com" }), "wrong-sender");
+  assert.strictEqual(S.signInMagicMessage({ rows: 1, email: "login@mail.example.com", at: now }, { ...cfg, from: "example.com" }), null, "a sender domain covers its subdomains");
+  assert.strictEqual(S.signInMagicMessage({ rows: 0 }, cfg), "no-email");
+  assert.strictEqual(S.signInMagicMessage(null, cfg), "no-email");
+});
+
+test("magic link: exactly one https sign-in link on the recipe's domains; several, off-domain or http stop", () => {
+  const D = ["example.com"];
+  const footer = [{ href: "https://app.example.com/unsubscribe?u=placeholder", text: "Unsubscribe" }, { href: "https://www.example.com/privacy", text: "Privacy" }];
+  assert.deepStrictEqual(S.signInMagicPick([{ href: MAGIC, text: "Sign in to Example" }, { href: MAGIC, text: MAGIC }, ...footer], D), { url: MAGIC },
+    "the button and its plain-text copy are one link");
+  assert.deepStrictEqual(S.signInMagicPick([{ href: "https://auth.app.example.com/l/placeholder", text: "Log in" }], D), { url: "https://auth.app.example.com/l/placeholder" }, "a subdomain of the recipe's domain");
+  assert.deepStrictEqual(S.signInMagicPick([{ href: MAGIC, text: "Sign in" }, { href: "https://app.example.com/auth/magic?token=other", text: "Sign in" }], D), { reason: "links-several" });
+  assert.deepStrictEqual(S.signInMagicPick([{ href: "https://click.mailer.example.net/ls/placeholder", text: "Sign in to Example" }], D), { reason: "link-off-domain" });
+  assert.deepStrictEqual(S.signInMagicPick([{ href: "https://example.com.evil.example/auth/magic", text: "Sign in" }], D), { reason: "link-off-domain" });
+  assert.deepStrictEqual(S.signInMagicPick([{ href: "http://app.example.com/auth/magic?token=placeholder", text: "Sign in" }], D), { reason: "link-not-https" });
+  assert.deepStrictEqual(S.signInMagicPick([{ href: "https://app.example.com:8443/auth/magic", text: "Sign in" }], D), { reason: "link-off-domain" });
+  assert.deepStrictEqual(S.signInMagicPick(footer, D), { reason: "no-link" });
+  assert.deepStrictEqual(S.signInMagicPick([{ href: "https://app.example.com/reset-password?t=placeholder", text: "Reset your password" }], D), { reason: "no-link" });
+  assert.deepStrictEqual(S.signInMagicPick(null, D), { reason: "no-link" });
+});
+
+test("magic link: the Gmail readers return the newest row's sender and date (no text) and the last message's links", () => {
+  mini.install(["body", ["table", ["tbody",
+    ["tr", { class: "zA" }, ["td", ["div", { class: "yW" }, ["span", { email: SENDER }, "Example"]]], ["td", "Your sign-in link - Click to sign in"], ["td", { class: "xW" }, ["span", { title: "Mon, Dec 7, 2026, 11:58 AM" }, "11:58"]]],
+    ["tr", { class: "zA" }, ["td", ["div", { class: "yW" }, ["span", { email: "older@example.com" }, "Older"]]]]]]], { url: "https://mail.google.com/mail/u/0/#search/placeholder" });
+  const top = S.signInGmailNewest();
+  assert.deepStrictEqual(Object.keys(top).sort(), ["at", "email", "rows", "signedIn"], "never the row's text");
+  assert.strictEqual(top.email, SENDER);
+  assert.strictEqual(top.rows, 2);
+  assert.ok(Number.isFinite(top.at));
+  mini.install(["body",
+    ["div", { class: "a3s" }, ["a", { href: "https://app.example.com/auth/magic?token=older" }, "Sign in"]],
+    ["div", { class: "a3s" }, ["a", { href: MAGIC }, "Sign in"], ["a", { href: "https://app.example.com/unsubscribe" }, "Unsubscribe"]]], { url: "https://mail.google.com/mail/u/0/#search/placeholder" });
+  const links = S.signInGmailLinks();
+  assert.deepStrictEqual(links.map((l) => l.href), [MAGIC, "https://app.example.com/unsubscribe"], "only the newest open message");
+  assert.deepStrictEqual(S.signInMagicPick(links, ["example.com"]), { url: MAGIC });
+});
+
+// background.js trySignIn with a fake chrome: the Gmail tab, the run tab, scripted page answers.
+async function magicRun({ links, landing, top, policy = { ...ALL, magic_links: true } }) {
+  const runTab = { id: 7, windowId: 1, url: "https://app.example.com/login/check-email", status: "complete" };
+  const gmailTab = { id: 9, windowId: 1, url: "", status: "complete" };
+  const updates = [], removed = [], calls = [];
+  const chrome = {
+    storage: { local: { get: async () => ({}), set: async () => {}, remove: async () => {} } },
+    action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
+    alarms: { create: () => {}, onAlarm: { addListener: () => {} } },
+    runtime: { onStartup: { addListener: () => {} }, onInstalled: { addListener: () => {} }, onMessage: { addListener: () => {} }, getManifest: () => ({ version: "0.2.0" }), id: "fakeid" },
+    identity: { getProfileUserInfo: async () => ({ email: ME }) },
+    cookies: { getAll: async () => [] },
+    tabs: {
+      get: async (id) => (id === 9 ? gmailTab : runTab),
+      create: async (o) => { gmailTab.url = o.url; calls.push(["create", o.active]); return gmailTab; },
+      update: async (id, o) => { if (o.url) { updates.push([id, o.url]); if (id === 7) runTab.url = landing || o.url; } return id === 9 ? gmailTab : runTab; },
+      remove: async (id) => { removed.push(id); },
+      query: async () => [runTab],
+    },
+    windows: { update: async () => ({}) },
+    scripting: { executeScript: async (o) => {
+      const name = o.func && o.func.name;
+      calls.push(["exec", o.target.tabId, o.world, name]);
+      if (name === "signInPage") return [{ result: runTab.url.includes("check-email") ? { route: "magic-link", outcome: "need-link" } : { route: "none", outcome: "stopped", reason: "no-route" } }];
+      if (name === "signInGmailNewest") return [{ result: top || { signedIn: true, rows: 1, email: SENDER, at: Date.now() - 60000 } }];
+      if (name === "gmailOpenRow") return [{ result: true }];
+      if (name === "signInGmailLinks") return [{ result: links }];
+      return [{ result: null }];
+    } },
+    permissions: { contains: async () => false },
+  };
+  const ctx = vm.createContext({ chrome, console, URL, TextEncoder, TextDecoder, setTimeout: (f) => setImmediate(f), clearTimeout, Uint8Array, Uint32Array, atob, btoa,
+    crypto: globalThis.crypto, navigator: { userAgent: "test" }, fetch: async () => { throw new Error("down"); } });
+  ctx.self = ctx;
+  ctx.importScripts = (...files) => { for (const f of files) vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "extension", f), "utf8"), ctx, { filename: f }); };
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "extension", "background.js"), "utf8"), ctx, { filename: "background.js" });
+  const log = [];
+  const recipe = { site: "example", domains: ["example.com"], startUrl: "https://app.example.com/keys", signIn: { emailCode: { from: SENDER, since: 10 } } };
+  const ok = await vm.runInContext("trySignIn", ctx)(7, recipe, policy, log);
+  return { ok, log, updates, removed, calls, runTab };
+}
+
+test("background magic link: one valid link -> opened in the run's tab, the Gmail tab closed, nothing of it logged", async () => {
+  const r = await magicRun({ links: [{ href: MAGIC, text: "Sign in" }], landing: "https://app.example.com/dashboard" });
+  assert.strictEqual(r.ok, true);
+  assert.deepStrictEqual(r.log.map((e) => e.line), ["signin: magic-link ok"]);
+  assert.deepStrictEqual(r.updates, [[7, MAGIC]], "the run's own tab, nothing else navigated");
+  assert.deepStrictEqual(r.removed, [9], "the Gmail tab is closed");
+  assert.ok(r.calls.some((c) => c[0] === "create" && c[1] === false), "Gmail opened in a background tab");
+  assert.ok(!JSON.stringify(r.log).includes("token"), "the link is never in the events");
+  const gm = r.calls.filter((c) => c[1] === 9).map((c) => c[3]);
+  assert.deepStrictEqual([...new Set(gm)], ["signInGmailNewest", "gmailOpenRow", "signInGmailLinks"], "only the minimal Gmail reads and the one row click");
+});
+
+test("background magic link: two links, wrong sender, stale, off-domain landing -> stopped with a fixed reason", async () => {
+  const two = await magicRun({ links: [{ href: MAGIC, text: "Sign in" }, { href: "https://app.example.com/auth/magic?token=other", text: "Sign in" }] });
+  assert.deepStrictEqual([two.ok, two.log.map((e) => e.line), two.updates], [false, ["signin: magic-link stopped (links-several)"], []]);
+  const wrong = await magicRun({ links: [{ href: MAGIC, text: "Sign in" }], top: { signedIn: true, rows: 1, email: "someone.else@example.net", at: Date.now() } });
+  assert.deepStrictEqual([wrong.log.map((e) => e.line), wrong.updates], [["signin: magic-link stopped (wrong-sender)"], []]);
+  assert.ok(!wrong.calls.some((c) => c[3] === "gmailOpenRow"), "a message from someone else is never opened");
+  const stale = await magicRun({ links: [{ href: MAGIC, text: "Sign in" }], top: { signedIn: true, rows: 1, email: SENDER, at: Date.now() - 3600000 } });
+  assert.deepStrictEqual(stale.log.map((e) => e.line), ["signin: magic-link stopped (message-stale)"]);
+  const off = await magicRun({ links: [{ href: MAGIC, text: "Sign in" }], landing: "https://phish.example.net/landing" });
+  assert.deepStrictEqual([off.ok, off.log.map((e) => e.line)], [false, ["signin: magic-link stopped (off-domain)"]]);
+  assert.ok(!JSON.stringify(off.log).includes("phish"), "never the landing URL either");
 });

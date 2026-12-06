@@ -13,6 +13,9 @@ const EVS = [
   { event: "consent accepted (basic identity)", provider: "apple" },
   { event: "signin", route: "sso", outcome: "stopped", reason: "Click <b>here</b>" },
   { event: "signin", route: "dance", outcome: "ok" },
+  { event: "signin", route: "magic-link", outcome: "ok" },
+  { event: "signin", route: "magic-link", outcome: "stopped", reason: "links-several" },
+  { event: "signin", route: "magic-link", outcome: "stopped", reason: "https://app.example.com/auth/magic" },
   { event: "page text", text: "anything" },
   "junk",
   null,
@@ -26,6 +29,8 @@ Deno.test("sign-in history: fixed kinds only, terms URL on the recipe's domains 
     ["terms accepted", "example"],
     ["consent accepted", "(basic identity) example google"],
     ["consent accepted", "(basic identity) example unknown"],
+    ["signin", "magic-link ok"],
+    ["signin", "magic-link stopped (links-several)"],
   ]);
   assertEquals(history(null, "example", []), []);
   assertEquals(history([{ event: "terms accepted" }], "Bad Site!", []), [["terms accepted", "unknown"]]);
@@ -35,7 +40,7 @@ Deno.test("sign-in history: events are valid ledger history (round trip through 
   const e: Record<string, unknown> = {};
   for (const [k, d] of history(EVS, "example", ["example.com"])) facts.event(e, "laptop", k, d);
   const lines = facts.historyLines(e);
-  assertEquals(lines.length, 6);
+  assertEquals(lines.length, 8);
   assertEquals(facts.eventsFromLines(lines).map((x) => x.event), [
     "signin",
     "signin",
@@ -43,6 +48,8 @@ Deno.test("sign-in history: events are valid ledger history (round trip through 
     "terms accepted",
     "consent accepted",
     "consent accepted",
+    "signin",
+    "signin",
   ]);
 });
 
