@@ -165,7 +165,7 @@ function hostName(): string | null {
   try {
     return Deno.hostname();
   } catch {
-    return null; // no --allow-sys=hostname: the label falls back to "machine" (set machine_label to name it)
+    return null; // not allowed to read it (the baked profiles allow --allow-sys=hostname): "machine"
   }
 }
 

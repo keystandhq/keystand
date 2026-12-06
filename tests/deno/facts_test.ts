@@ -354,6 +354,9 @@ const CASES: Case[] = [
   { fn: "machine_label", args: [{}], kw: { hostname: "Neels-MacBook-Pro.local" } },
   { fn: "machine_label", args: [{ machine_label: "bad label!" }], kw: { hostname: "desk" } },
   { fn: "machine_label", args: [{}], kw: { hostname: "$$$" } },
+  // this machine's real hostname, read by each build itself (Python socket.gethostname, Deno.hostname): same label
+  { fn: "machine_label", args: [{}] },
+  { fn: "machine_label", args: [{ machine_label: "desk" }] },
   {
     fn: "row_from_facts",
     args: [F.parse(F.flat(F.build(fullEntry(), { now: NOW })))],
@@ -483,6 +486,13 @@ Deno.test("facts: minting markers (fresh, own, stale, future, garbage)", () => {
   assertExact(F.mintingOf(at(-11), "laptop", NOW), null);
   assertExact(F.mintingOf(at(5), "laptop", NOW), null);
   assertExact(F.mintingOf({ keystand_minting: "desk not-a-time" }, "laptop", NOW), null);
+});
+
+Deno.test("facts: the default machine label is the short hostname (the baked profiles allow reading it)", async () => {
+  const { PROFILES } = await import("../../src/permissions.ts");
+  for (const p of ["phase4-cli", "phase4-helper"]) assert(PROFILES[p].flags.includes("--allow-sys=hostname"), p);
+  assertExact(F.machineLabel({}), F.cleanMachine(Deno.hostname()) || "machine");
+  assertExact(F.machineLabel({ machine_label: "desk" }), "desk"); // the config still wins
 });
 
 Deno.test("facts: machine label from config or hostname", () => {

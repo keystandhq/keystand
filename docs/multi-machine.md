@@ -146,8 +146,8 @@ Python: `kgstores/facts.py`, `kgstores/multi.py`, the adapters in `kgstores/`. D
 `src/helper/multi.ts`, `src/helper/flow.ts` and the adapters in `src/helper/stores/` (`tests/deno/facts_stores_test.ts`,
 `tests/deno/multi_machine_test.ts`). The file commands are `facts export|import <file>` in both builds (Deno already
 used `ledger export|import` for its SQLite <-> ledger.json sync); the file's schema is `keystand.facts-export/1`, and
-files written as `keystand.ledger-export/1` before the rename are still read. The Deno build reads the hostname only
-with `--allow-sys=hostname`; without it `machine_label` (or "machine") names the machine.
+files written as `keystand.ledger-export/1` before the rename are still read. The default machine label is the short hostname in
+both builds (the Deno helper and CLI profiles allow `--allow-sys=hostname` for this); `machine_label` overrides it.
 
 - **Facts** (`kgstores/facts.py`): `build(entry)` computes each `keystand_*` field from one named ledger field and
   validates it (allowlist; key-like or path-like values are dropped); `parse(raw)` validates what a store gives back
