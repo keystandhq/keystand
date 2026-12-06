@@ -847,6 +847,13 @@ ${directory(pages.filter(live), "Get an API key for…")}
     url: `${SITE_URL}/`,
     body,
     dark: true,
+    ld: [{
+      "@context": "https://schema.org",
+      "@type": "WebSite",
+      name: BRAND,
+      url: `${SITE_URL}/`,
+      description: `${HERO}. ${HERO_SUB}`,
+    }],
   });
 }
 
