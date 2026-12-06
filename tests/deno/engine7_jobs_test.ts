@@ -387,9 +387,16 @@ fakeTest(
         assertEquals(gets[0].o.minEngine, py[i].minEngine, s);
         assertEquals(
           Object.keys(a).sort(),
-          ["keyRegex", "label", "manual", "recipe", "recipeMeta", "site"],
+          ["keyRegex", "label", "manual", "policy", "recipe", "recipeMeta", "site"], // policy: docs/agent-sign-in.md#settings
           "nothing else rides along",
         );
+        assertEquals(Object.keys(a.policy).sort(), [
+          "accept_terms",
+          "email_codes",
+          "sign_in",
+          "sign_up",
+          "sso_providers",
+        ]);
       }
     } finally {
       await h.stop();
