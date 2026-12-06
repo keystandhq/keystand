@@ -270,8 +270,9 @@ export const infisicalHandler: RestHandler = (srv, method, raw, body, headers) =
     srv.store.set(name, JSON.parse(body));
     return [200, { secret: { secretKey: name } }];
   }
-  if (method === "PATCH") {
-    srv.store.set(name, JSON.parse(body));
+  if (method === "PATCH") { // real API: fields left out (secretValue on a metadata-only update) keep their values
+    if (!srv.store.has(name)) return [404, { message: "not found" }];
+    srv.store.set(name, { ...srv.store.get(name), ...JSON.parse(body) });
     return [200, { secret: { secretKey: name } }];
   }
   if (!srv.store.has(name)) return [404, { message: "not found" }];
