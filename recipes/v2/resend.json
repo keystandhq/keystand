@@ -55,15 +55,17 @@
     "note": "Free read-only. Bogus key (even re_-prefixed) returns 400 validation_error 'API key is invalid', NOT 401; treat 400 as invalid. A sending-only key gets 401 restricted_api_key here, which still means the key is valid."
   },
   "revoke": {
-    "rowButton": "Delete API key",
+    "rowButton": "More actions",
+    "menuItem": "Delete API key",
     "nativeConfirm": null,
-    "confirmButton": "Delete",
-    "note": "UNVERIFIED guess; likely a row menu (...) then Delete"
+    "confirmButton": "Delete API Key",
+    "confirmType": "{siteLabel}",
+    "note": "Learned live 2026-12-06. The row's 'Delete API key' NAME is a trap twice over: the row itself has no such button - it has 'More actions' (kebab) whose menu holds 'Edit API key' / 'Delete API key' (div[role=menuitem]); and the drawer behind 'Open API drawer' hosts a 'Delete API key' <a> that is a LINK TO THE DOCS PAGE for the delete endpoint, not a delete control. Confirm dialog: input[name=confirmationText] must read the key name (revoke.confirmType {siteLabel}) before 'Delete API Key' enables (typed confirm, like fireworks)."
   },
   "verified": {
-    "level": "docs-only",
-    "at": "2026-12-03T07:00:00.000Z",
-    "notes": "Not logged in (redirected to /login). Labels/selector guessed from memory of the UI. 2026-12-05: the profile scan said the acme gmail profile was signed in, but /api-keys redirected to the marketing page resend.com/home (a 'Log in' link, no login form, so neither loginPatterns nor the login-wall heuristic fired): a false positive. Added 'resend.com/home' to loginPatterns; a loginCookie name still needs a signed-in session to learn."
+    "level": "lifecycle",
+    "at": "2026-12-06",
+    "notes": "Full live cycle 2026-12-06 (key kr-re-r1, ledger 9abcefba2a8a): Google SSO click-through in the profile-b profile (account chooser picked the profile's own account; consent email+profile) created the account and landed on resend.com/onboarding - a guided 'send your first email' flow with its own embedded 'Add API Key' step (skipped; see the onboarding-recipes idea). The 2026-12-05 false positive is dead: loginPatterns now include resend.com/home and the SSO flow was driven live. Mint: recipe steps all correct as guessed - 'Create API key' > input[name=name] > 'Add' (button label is 'Add ⌘ ↩︎'; matches by containment) > one-time 'View API Key' panel shows the key raw (no reveal click needed); captured via drive readkey prefix re_. check api.resend.com/api-keys valid. Revoke learned live (see revoke.note): rowButton 'More actions' > menuitem 'Delete API key' > typed confirm input[name=confirmationText] ({siteLabel}) > 'Delete API Key'; recipe-path revoke succeeded end-to-end; row gone, 'No API keys yet' after. Row identity stays weak: the row's mask (re_Kd3KFxyn...) is a truncated shape that mask-fits-none against the key, so match is unusable and revoke needed a hand-set rowText siteRecord with display null (a display value trips 'different masked key'). Product gaps noted 2026-12-06: row-text id extraction; onboarding flows as a recipe class."
   },
   "docs": ["https://resend.com/docs/api-reference/api-keys/list-api-keys"],
   "learnedBy": "agent",
