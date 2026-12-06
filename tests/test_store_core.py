@@ -91,7 +91,9 @@ class RunnerTest(unittest.TestCase):
         self.assertNotIn("SOME_RANDOM_PARENT_VAR", call["env"])
         self.assertEqual(call["env"]["GH_TOKEN"], "t0k")
         self.assertEqual(call["stdin"], "")
-        self.assertTrue(set(call["env"]) <= set(runner.BASE_ENV) | {"GH_TOKEN", "PWD", "SHLVL", "_", "__CF_USER_TEXT_ENCODING"},
+        # PWD/SHLVL/_ come from /bin/sh wrappers; __CF_USER_TEXT_ENCODING and LC_CTYPE are injected
+        # by macOS's python3 shim into any child python, whatever env we pass (not a parent leak).
+        self.assertTrue(set(call["env"]) <= set(runner.BASE_ENV) | {"GH_TOKEN", "PWD", "SHLVL", "_", "__CF_USER_TEXT_ENCODING", "LC_CTYPE"},
                         call["env"].keys())
 
     def test_absolute_binary_resolved_at_call_time(self):
