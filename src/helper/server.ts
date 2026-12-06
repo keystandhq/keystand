@@ -20,7 +20,7 @@ import { join } from "../core/path.ts";
 import { dumps } from "../core/pyjson.ts";
 import { pyMatch, SITE_RE } from "../core/patterns.ts";
 import { listRecipes, type Places, resolveRecipe } from "../core/resolve.ts";
-import { recipeMinEngine } from "../core/feed.ts";
+import { jobMinEngine } from "./sitekeys.ts";
 import * as sites from "../core/siteprofiles.ts";
 import { ledgerFor } from "../core/db.ts";
 import * as labels from "../core/labels.ts";
@@ -245,11 +245,35 @@ export class Helper {
     return [...this.workers].filter(([p, t]) => now - t < 40000 || this.doing.has(p)).map(([p]) => p).sort();
   }
 
+  /** engine_error in the keyrack script: refuse a job the extension that would run it is too old for (null = fine;
+   * nobody connected yet: the job waits and JobBox filters by engine). */
+  engineError(target: string | null, need: number): string | null {
+    const who = target ? target : this.connected()[0];
+    if (!who) return null;
+    const have = this.engines.get(who) ?? 1;
+    if (have < need) {
+      return `this recipe needs Keyrack engine ${need}, but the extension in ${who} has engine ${have}. ` +
+        "Update the Keyrack extension (pull the repo, then `keyrack reload` or reload it in chrome://extensions).";
+    }
+    return null;
+  }
+
   private requeue() {
     const now = Date.now();
     for (const [id, [job, t]] of this.unacked) {
       if (now - t > this.o.ackSeconds * 1000 && this.waiting.has(id)) {
         this.unacked.delete(id);
+        if (job.cmd === "revoke") {
+          // A revoke is never run twice: the first copy may be half-way through on the site (Python requeue_lost_jobs).
+          this.waiting.get(id)!({
+            id,
+            error: "the extension took the revoke but didn't acknowledge it; not retried " +
+              "(check the site, then `keyrack-next match` and revoke again)",
+            errorInfo: { kind: "revoke-not-acked", step: null, action: "revoke" },
+          });
+          this.log("revoke job not acked; not requeued");
+          continue;
+        }
         this.jobs.put(job);
         this.log(`job ${job.cmd} not acked, requeued`);
       }
@@ -807,7 +831,11 @@ export class Helper {
     if (!rt.target && this.connected().length === 0) {
       return json(409, { error: "no paired Keyrack extension is connected" });
     }
-    const need = isV2(recipe) ? ENGINE_NEXT : recipeMinEngine(recipe);
+    const need = jobMinEngine(recipe);
+    if (cmd === "canary") {
+      const eerr = this.engineError(rt.target, need);
+      if (eerr) return json(409, { error: eerr, kind: "engine" });
+    }
     if (cmd === "probe") { // the extension that would run it must know the probe job (engine 5)
       if (!rt.target) {
         return json(409, {

@@ -329,11 +329,17 @@ Deno.test("helper: no screenshot route for agents; the human-only debug path ref
 Deno.test("helper: jobs - engine gating, ack/requeue, v2 canary carries the v2 recipe, v2 recipes to an engine-5 reader", async () => {
   const t = await boot();
   try {
-    // an engine 5 worker never gets a job (keyrack-next jobs need engine 6)
+    // an engine 5 worker never gets a job (keyrack-next jobs need engine 6): refused up front (Python engine_error)
     const old = await pairFake(t, () => ({ data: {} }), 5, "me@example.com");
-    const p = t.asCli("POST", "/request", { cmd: "canary", site: "groq", format: "v2" });
+    const refused = await t.asCli("POST", "/request", { cmd: "canary", site: "groq", format: "v2" });
+    assertEquals([refused.status, refused.body.kind], [409, "engine"]);
+    assert(/needs Keyrack engine 6, but the extension in me@example.com has engine 5/.test(refused.body.error));
+    assertEquals(old.jobs.length, 0);
+    // a job queued while nobody is connected still waits, and JobBox hands it only to a new-enough engine
+    t.h.jobs.put({ id: "f".repeat(32), cmd: "canary", profile: null, minEngine: 6, args: {} });
     await new Promise((r) => setTimeout(r, 1500));
     assertEquals(old.jobs.length, 0);
+    t.h.jobs.items.length = 0;
     await old.stop();
     await t.asCli("POST", "/pair/revoke", { all: true });
     const seen: any[] = [];
@@ -341,7 +347,7 @@ Deno.test("helper: jobs - engine gating, ack/requeue, v2 canary carries the v2 r
       seen.push(job);
       return { data: { status: "ok", format: "v2", steps: [] } };
     });
-    const r = await p;
+    const r = await t.asCli("POST", "/request", { cmd: "canary", site: "groq", format: "v2" });
     assertEquals(r.status, 200);
     assertEquals(r.body.format, "v2");
     const job = seen.find((j) => j.cmd === "canary");
@@ -391,6 +397,37 @@ Deno.test("helper: unacked jobs are requeued (an extension reload never loses a 
       body: JSON.stringify({ id: again.id, data: { profile: "me@example.com", version: "0.2.0", engine: 6 } }),
     })).body?.cancel();
     assertEquals((await pending).body.engine, 6);
+  } finally {
+    await t.h.stop();
+  }
+});
+
+Deno.test("helper: an unacked revoke is never requeued (it fails as revoke-not-acked; Python requeue_lost_jobs)", async () => {
+  const t = await boot();
+  try {
+    const token = "ab".repeat(32);
+    await t.call("POST", "/pair/request", { code: "222222", token, profile: "me@example.com", engine: 7 }, EXT);
+    await t.asCli("POST", "/pair/confirm", { code: "222222" });
+    const H = {
+      "X-Keyrack": "1",
+      "X-Keyrack-Token": token,
+      "X-Keyrack-Profile": "me@example.com",
+      "X-Keyrack-Engine": "7",
+      ...EXT,
+    };
+    await (await fetch(`${t.base}/next`, { headers: H })).body?.cancel(); // connect
+    const pending = t.h.dispatch("revoke", { url: "https://example.com/keys", siteKeyId: "key_fake01" }, {
+      profile: "me@example.com",
+      seconds: 20,
+    });
+    const first = await (await fetch(`${t.base}/next`, { headers: H })).json(); // taken, never acked
+    assertEquals(first.cmd, "revoke");
+    const r = await pending;
+    assertEquals(r.errorInfo?.kind, "revoke-not-acked");
+    assert(/not retried/.test(r.error), r.error);
+    const again = await fetch(`${t.base}/next`, { headers: H });
+    assertEquals(again.status, 204, "the revoke is not handed out a second time");
+    await again.body?.cancel();
   } finally {
     await t.h.stop();
   }

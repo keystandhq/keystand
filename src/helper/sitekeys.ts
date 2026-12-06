@@ -4,8 +4,8 @@
 // who-am-I check, and the rotate start gate (§3.1). Pure except whoami (one fetch, to the recipe's own domains).
 // deno-lint-ignore-file no-explicit-any
 import { KEY_RE, pyFull } from "../core/patterns.ts";
-import { maskFits, siteId, squash } from "../core/rows.ts";
-import { renderRowText } from "../core/recipe/lint_v1.ts";
+import { maskFits, siteId, squash, structuralId } from "../core/rows.ts";
+import { CONFIRM_TYPE_RE, isObj, renderRowText } from "../core/recipe/lint_v1.ts";
 import { recipeMinEngine, stripFreeText } from "../core/feed.ts";
 import { siteLabel } from "../core/labels.ts";
 import { isV2 } from "../core/recipe/types.ts";
@@ -57,7 +57,10 @@ export function siteRecord(
   confidence: string,
   o: { rows?: Obj[] | null; key?: string | null; rowMatch?: string | null } = {},
 ): Obj {
-  const sid = siteId(row as any);
+  const rows = o.rows ?? null, key = o.key ?? null, rm = o.rowMatch ?? null;
+  let sid = siteId(row as any);
+  // the same "id" on several rows describes the markup, not this key
+  if (sid && rows !== null && rows.filter((r) => siteId(r as any) === sid).length !== 1) sid = null;
   const rec: Obj = {
     display: row.display ?? null,
     siteKeyId: sid,
@@ -68,7 +71,6 @@ export function siteRecord(
     checkedAt: new Date().toISOString().replace(/\.\d{3}Z$/, "+00:00"),
   };
   const disp = row.display;
-  const rows = o.rows ?? null, key = o.key ?? null, rm = o.rowMatch ?? null;
   if (sid) rec.rowBy = "siteKeyId";
   else if (
     disp && rows !== null && rows.filter((r) => r.display === disp).length === 1 &&
@@ -87,11 +89,12 @@ export function siteRecord(
 /** [identity for the revoke job, problem]. Never a row position or a name alone. */
 export function revokeIdentity(e: Obj, recipe: any, key: string | null = null): [Obj | null, string | null] {
   const sr = e.siteRecord ?? {};
-  const discoveredPin = e.origin === "discovered" && sr.siteKeyId; // a discovered row revoked by its own id (§3.4)
+  // a discovered row revoked by its own id (§3.4); never a structural "id" (that pins no row at all)
+  const discoveredPin = e.origin === "discovered" && sr.siteKeyId && !structuralId(sr.siteKeyId);
   if (!["certain", "strong"].includes(sr.confidence) && !discoveredPin) {
     return [null, "not sure which row on the site is this key; run `keyrack match` first"];
   }
-  if (sr.siteKeyId) return [{ siteKeyId: sr.siteKeyId }, null];
+  if (sr.siteKeyId && !structuralId(sr.siteKeyId)) return [{ siteKeyId: sr.siteKeyId }, null];
   if (sr.rowBy === "display" && sr.display) {
     if (key && !maskFits(sr.display, key)) {
       return [null, "the recorded row display doesn't fit this key; run `keyrack match` again"];
@@ -120,11 +123,42 @@ export function revokeJobArgs(
   if (!recipe?.revoke || !recipe.keysPage) return [null, null, "recipe doesn't know how to revoke on this site yet"];
   const [ident, prob] = revokeIdentity(e, recipe, key);
   if (prob) return [null, null, prob];
-  let need = isV2(recipe) ? 6 : recipeMinEngine(recipe);
+  let need = jobMinEngine(recipe);
   if (!("siteKeyId" in ident!)) need = Math.max(need, ROW_IDENTITY_ENGINE);
-  const how: Obj = {};
-  for (const [k, v] of Object.entries(stripFreeText(recipe.revoke) as Obj)) if (k !== "rowText") how[k] = v;
-  return [{ url: recipe.keysPage, ...how, ...ident, domains: recipeDomains(recipe) }, need, null];
+  const how: Obj = {}; // the templates (rowText, confirmType) stay here: the helper fills them
+  for (const [k, v] of Object.entries(stripFreeText(recipe.revoke) as Obj)) {
+    if (k !== "rowText" && k !== "confirmType") how[k] = v;
+  }
+  const sr = e.siteRecord ?? {};
+  const name = siteLabel(e);
+  // Everything else we know about the row is checked by the engine BEFORE it clicks (a shared or stale site key ID
+  // once pinned another key's row), and the key's name lets it refuse a confirm dialog that names another key.
+  const extra: Obj = { name: name || null };
+  if (!("display" in ident!) && sr.display) extra.expectDisplay = sr.display;
+  if (!("rowText" in ident!) && sr.rowBy === "rowText" && sr.rowMatch) extra.expectRowText = sr.rowMatch;
+  const ct = recipe.revoke.confirmType;
+  if (ct !== undefined && ct !== null) {
+    if (typeof ct !== "string" || !CONFIRM_TYPE_RE.test(ct)) {
+      return [null, null, "recipe's revoke.confirmType isn't valid"];
+    }
+    const val = ct === "{label}" ? e.label : ct === "{siteLabel}" ? name : ct;
+    if (!val) return [null, null, `revoke needs the key's name typed (${ct}) and the ledger doesn't have it`];
+    extra.confirmValue = val;
+  }
+  return [{ url: recipe.keysPage, ...how, ...ident, ...extra, domains: recipeDomains(recipe) }, need, null];
+}
+
+/** The engine a job running this recipe needs (Python recipe_min_engine; v2 recipes need the v2 engine, 6, and the
+ * engine-7 fields are read from their steps' parameters). */
+export function jobMinEngine(recipe: any): number {
+  if (!isV2(recipe)) return recipeMinEngine(recipe ?? {});
+  const flat = {
+    ...recipe,
+    steps: (Array.isArray(recipe.steps) ? recipe.steps : []).map((s: any) =>
+      isObj(s) ? { ...(isObj(s.parameters) ? s.parameters : {}) } : s
+    ),
+  };
+  return Math.max(6, recipeMinEngine(flat));
 }
 
 // ---------------------------------------------------------------- the key model (key-lifecycle-ux §1)

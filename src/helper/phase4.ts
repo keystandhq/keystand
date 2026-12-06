@@ -10,21 +10,20 @@ import { join } from "../core/path.ts";
 import { keyRegexOf } from "../learn/hooks.ts";
 import { pyMatch, SITE_RE } from "../core/patterns.ts";
 import { resolveRecipe } from "../core/resolve.ts";
-import { recipeMinEngine } from "../core/feed.ts";
-import { isV2 } from "../core/recipe/types.ts";
 import { Config, ConfigError } from "../core/config.ts";
 import { ledgerFor } from "../core/db.ts";
 import * as labels from "../core/labels.ts";
 import { InvalidIdent, valid } from "../core/idents.ts";
 import { renderScope, scopeMissingError } from "../core/scope.ts";
 import { maskFits, matchRows, siteId, squash } from "../core/rows.ts";
-import { renderRowText } from "../core/recipe/lint_v1.ts";
+import { CONFIRM_TYPE_RE, renderRowText } from "../core/recipe/lint_v1.ts";
 import { human, result } from "../core/result.ts";
 import { Flow, MintFailed, Project } from "./flow.ts";
 import { StoreError } from "./stores/base.ts";
 import { checkHostBaked, checkKey } from "./check.ts";
 import {
   type Driver,
+  jobMinEngine,
   keyFlags,
   recipePrefix,
   recipeValidUntil,
@@ -79,6 +78,55 @@ function failureHints(site: string, errorInfo: Obj | null): string[] {
 
 // ---------------------------------------------------------------- get
 /** The brief's key regex for the extension's keyProblem check on readKey (prompt-injection §5.7), or null. */
+/** key_regex_for in the keyrack script: the full-match key regex from the pattern catalog (the checkout's
+ * patterns/<site>.json: secret key types at "docs" confidence or better, consistent with the recipe's prefix), so
+ * readKey only takes a string shaped like this site's key. Else the site brief's keyFormat regex (keyrack-next's
+ * own source); null when neither knows. */
+export async function keyRegexFor(h: Helper, site: string, recipe: any): Promise<string | null> {
+  if (h.o.repo && pyMatch(SITE_RE, site)) {
+    let d: any = null;
+    try {
+      d = JSON.parse(await fs.readText(join(h.o.repo, "patterns", `${site}.json`)));
+    } catch { /* no catalog entry */ }
+    const pre = recipePrefixRaw(recipe);
+    const rx: string[] = [];
+    for (const kt of Array.isArray(d?.keyTypes) ? d.keyTypes : []) {
+      if (!kt || typeof kt !== "object") continue;
+      const r = kt.regex;
+      if (
+        !(kt.secret && kt.site === site && ["docs", "verified", "live"].includes(kt.confidence) &&
+          typeof r === "string" && r.length > 0 && r.length <= 300 && !r.includes("(?<") && !r.includes("(?P"))
+      ) continue;
+      if (pre && !(r.startsWith(pre) || r.startsWith(pyEscape(pre)))) continue;
+      try {
+        new RegExp(r);
+      } catch {
+        continue;
+      }
+      rx.push(`(?:${r})`);
+    }
+    if (d !== null) return rx.join("|") || null;
+  }
+  return await briefKeyRegex(h, site);
+}
+
+/** re.escape (Python 3.7+): only the characters with a special meaning in a regex get a backslash. */
+function pyEscape(s: string): string {
+  return s.replace(/[()[\]{}?*+\-|^$\\.&~# \t\n\r\v\f]/g, (c) => "\\" + c);
+}
+
+/** recipe_prefix as the Python helper returns it: the readKey's prefix as written (null for a prefixless site). */
+export function recipePrefixRaw(recipe: any): string | null {
+  for (const s of recipe?.steps ?? []) {
+    if (!s || typeof s !== "object") continue;
+    if (s.action === "readKey") return "prefix" in s ? s.prefix : "";
+    if (s.type === "customStep" && s.name === "keyrack.readKey") {
+      return s.parameters && "prefix" in s.parameters ? s.parameters.prefix : "";
+    }
+  }
+  return "";
+}
+
 async function briefKeyRegex(h: Helper, site: string): Promise<string | null> {
   for (const dir of [join(h.o.home, "briefs"), ...(h.o.repo ? [join(h.o.repo, "briefs")] : [])]) {
     try {
@@ -139,7 +187,10 @@ export async function getRoute(h: Helper, b: Obj): Promise<Res> {
       return [400, { error: "bad key id (4-12 hex characters)" }];
     }
     if (pickLabel !== null) label = pickLabel;
-    const need = isV2(recipe) ? 6 : recipeMinEngine(recipe);
+    const need = jobMinEngine(recipe);
+    const eerr = h.engineError(target, need);
+    if (eerr) return [409, { error: eerr }];
+    const keyRegex = await keyRegexFor(h, site, recipe);
     const seen: Obj = {};
     // finish by hand: a single-use token the extension keeps with its paste box; the slot below is what POST /manual
     // delivers into (only created when the run failed at or after the mint click)
@@ -154,8 +205,12 @@ export async function getRoute(h: Helper, b: Obj): Promise<Res> {
           recipe,
           recipeMeta: meta,
           label: lbl,
-          keyRegex: await briefKeyRegex(h, site),
-          manual: { token: manualToken },
+          keyRegex,
+          manual: {
+            token: manualToken,
+            url: recipe.keysPage || recipe.startUrl || null,
+            prefix: recipePrefixRaw(recipe),
+          },
         }, {
           profile: target,
           site,
@@ -265,7 +320,10 @@ export async function getRoute(h: Helper, b: Obj): Promise<Res> {
       }
       let byId = false;
       const lab = seen._label || label;
-      if (!newRows.length && !rowMatch && news.length === 1 && siteId(news[0]) && lab && String(news[0].text ?? "").includes(lab)) {
+      if (
+        !newRows.length && !rowMatch && news.length === 1 && siteId(news[0]) && lab &&
+        String(news[0].text ?? "").includes(lab)
+      ) {
         // no masked key and no key text in the row (Webshare): the one new row, by the site's own id
         newRows = news;
         byId = true;
@@ -435,6 +493,8 @@ export async function revokeOnSite(
   const rt = await h.route(want, e.site, null);
   if (rt.error) return [409, { error: rt.error, kind: rt.kind, profiles: rt.candidates }];
   want = rt.target;
+  const eerr = h.engineError(want, need!);
+  if (eerr) return [409, { error: eerr }];
   const r = await h.dispatch("revoke", { ...rargs, recipeMeta: meta }, {
     profile: want,
     site: e.site,
@@ -459,7 +519,7 @@ export async function revokeOnSite(
     if (d.rowText !== rargs!.rowText) {
       return [500, { error: "clicked row wasn't matched by our row text. Check the site!" }];
     }
-  } else if (!rargs!.siteKeyId && d.display !== sr.display) {
+  } else if ((d.display ?? null) !== (sr.display ?? null)) { // as Python: even a row pinned by the site's own id
     return [500, { error: `clicked row shows ${d.display}, expected ${sr.display}. Check the site!` }];
   }
   if (!d.revoked) {
@@ -620,18 +680,31 @@ export async function revokeTestRow(
   meta: Obj | null,
   profile: string | null,
   ident: { display?: string; rowText?: string },
+  label: string | null = null,
 ): Promise<Obj> {
   const how: Obj = {};
   for (const [k, v] of Object.entries(recipe.revoke ?? {})) {
-    if (!["rowText", "note", "notes", "docs"].includes(k)) how[k] = v;
+    if (!["rowText", "confirmType", "note", "notes", "docs"].includes(k)) how[k] = v;
+  }
+  // as revoke_job_args: the key's name for the engine's dialog checks, and a typed confirmation filled here
+  const extra: Obj = { name: label || null };
+  const ct = recipe.revoke?.confirmType;
+  if (ct !== undefined && ct !== null) {
+    if (typeof ct !== "string" || !CONFIRM_TYPE_RE.test(ct)) {
+      return { status: "error", error: "recipe's revoke.confirmType isn't valid" };
+    }
+    const val = ct === "{label}" || ct === "{siteLabel}" ? label : ct;
+    if (!val) return { status: "error", error: `revoke needs the key's name typed (${ct}) and it isn't known` };
+    extra.confirmValue = val;
   }
   const r = await h.dispatch("revoke", {
     url: recipe.keysPage,
     ...how,
     ...ident,
+    ...extra,
     domains: Array.isArray(recipe.domains) ? recipe.domains : [],
     recipeMeta: meta,
-  }, { profile, site, minEngine: 6, seconds: 120 });
+  }, { profile, site, minEngine: Math.max(jobMinEngine(recipe), 4), seconds: 120 });
   if (r.error) return { status: "error", error: String(r.error), errorInfo: r.errorInfo ?? null };
   const d = r.data ?? {};
   if (ident.display && d.display !== ident.display) {
@@ -656,12 +729,16 @@ export async function learnTestFull(
   h.inflightMint++;
   let r: Obj;
   try {
-    r = await h.dispatch("get", { site, recipe, recipeMeta: meta, label, keyRegex: await briefKeyRegex(h, site) }, {
-      profile,
-      site,
-      minEngine: 6,
-      seconds: 360,
-    });
+    r = await h.dispatch(
+      "get",
+      { site, recipe, recipeMeta: meta, label, keyRegex: await keyRegexFor(h, site, recipe) },
+      {
+        profile,
+        site,
+        minEngine: jobMinEngine(recipe),
+        seconds: 360,
+      },
+    );
   } finally {
     h.inflightMint--;
   }
@@ -702,7 +779,7 @@ export async function learnTestFull(
         `Delete the test key Keyrack just made on ${site} by hand: its row couldn't be pinned (${news.length} new rows)`,
       ),
     };
-  } else out.revoke = await revokeTestRow(h, site, recipe, meta, profile, ident);
+  } else out.revoke = await revokeTestRow(h, site, recipe, meta, profile, ident, label);
   out.status = out.create.status === "ok" && out.check.valid !== false && out.revoke.status === "ok"
     ? "ok"
     : out.revoke.status === "needs_human" && out.create.status === "ok"

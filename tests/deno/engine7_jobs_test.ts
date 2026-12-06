@@ -1,0 +1,453 @@
+// Engine 7 on the keyrack-next helper (8798): the jobs it queues for the shared extension carry exactly what the
+// Python helper's do. Differential against tests/deno/py_oracle.py: revoke_job_args (row identity, the engine's
+// pre-click checks name/expectDisplay/expectRowText, the typed confirmValue), site_record and site_id (structural and
+// shared ids are never a site key ID), key_regex_for + the finish-by-hand context of the get job, recipe_min_engine,
+// key_hint with a prefixless recipe. Then the real routes (revokeOnSite, getRoute) with the dispatch captured: the
+// queued args equal the Python ones. Placeholder keys only; nothing talks to a browser, 8798/8799 or ~/.keyrack.
+// deno-lint-ignore-file no-explicit-any
+import { assert, assertEquals } from "./_assert.ts";
+import { allowTestRoots, oracle, ROOT } from "./_helpers.ts";
+import { fakeTest } from "./_fakes.ts";
+import { jobMinEngine, revokeJobArgs, siteRecord } from "../../src/helper/sitekeys.ts";
+import { keyHint } from "../../src/helper/flow.ts";
+import { siteId } from "../../src/core/rows.ts";
+import { v1ToV2 } from "../../src/core/recipe/convert.ts";
+import { ENGINE } from "../../src/core/resolve.ts";
+import { flowFor, getRoute, keyRegexFor, recipePrefixRaw, revokeOnSite } from "../../src/helper/phase4.ts";
+import { startHelper } from "../../src/helper/server.ts";
+
+allowTestRoots();
+type Obj = Record<string, any>;
+
+const SITES: string[] = [];
+for await (const e of Deno.readDir(`${ROOT}/recipes`)) {
+  if (e.isFile && e.name.endsWith(".json")) SITES.push(e.name.slice(0, -5));
+}
+SITES.sort();
+const RECIPES: Record<string, Obj> = {};
+for (const s of SITES) RECIPES[s] = JSON.parse(await Deno.readTextFile(`${ROOT}/recipes/${s}.json`));
+const ENGINE7 = SITES.filter((s) => jobMinEngine(RECIPES[s]) >= 7);
+const WITH_REVOKE = SITES.filter((s) => RECIPES[s].revoke && RECIPES[s].keysPage);
+
+/** Ledger entries that exercise every branch of revoke_identity / revoke_job_args. */
+function entries(site: string): Obj[] {
+  const base = { id: "a1b2c3d4e5f6", site, status: "active", account: null };
+  return [
+    {
+      ...base,
+      label: "keyrack-t-1",
+      siteRecord: { siteKeyId: "key_fake01xyz", display: "ab...yz", confidence: "certain", rowBy: "siteKeyId" },
+    },
+    // a component name pinned before the safety fix: never a site key ID; falls through to the display
+    {
+      ...base,
+      label: "keyrack-t-2",
+      siteRecord: { siteKeyId: "ApiKeyName", display: "abcd...wxyz", confidence: "certain", rowBy: "display" },
+    },
+    {
+      ...base,
+      label: "keyrack-t-3",
+      siteRecord: { siteKeyId: "KeyPreview.tsx", display: null, confidence: "strong", rowBy: null },
+    },
+    { ...base, label: "keyrack-t-4", siteRecord: { display: "abcd...wxyz", confidence: "strong", rowBy: "display" } },
+    {
+      ...base,
+      label: "keyrack-t-5",
+      siteRecord: { display: null, confidence: "certain", rowBy: "rowText", rowMatch: "keyrack-t-5(xyz)" },
+    },
+    // renamed in the ledger: the site still shows the old name (siteLabel); {siteLabel} types that one
+    {
+      ...base,
+      label: "renamed-locally",
+      siteLabel: "keyrack-t-6",
+      siteRecord: { siteKeyId: "key_fake06xyz", display: "cd...wx", confidence: "certain", rowBy: "siteKeyId" },
+    },
+    // no name at all: a typed {label}/{siteLabel} confirm is refused, a literal word still works
+    {
+      ...base,
+      label: null,
+      siteRecord: { siteKeyId: "key_fake07xyz", display: null, confidence: "certain", rowBy: "siteKeyId" },
+    },
+    { ...base, label: "keyrack-t-8", siteRecord: { siteKeyId: "key_fake08xyz", confidence: "weak" } },
+    {
+      ...base,
+      label: "keyrack-t-9",
+      siteRecord: { display: "abcd...wxyz", confidence: "certain", rowBy: "display" },
+      origin: "created",
+    },
+  ];
+}
+
+/** The engine-7 revoke variants of a recipe that may not have them: every confirmType shape. */
+function confirmVariants(r: Obj): Obj[] {
+  const out: Obj[] = [];
+  for (const ct of ["{label}", "{siteLabel}", "DELETE", "bad word!", 7]) {
+    const v = structuredClone(r);
+    v.revoke = { rowButton: "Delete", confirmButton: "Delete", ...(v.revoke ?? {}), confirmType: ct };
+    out.push(v);
+  }
+  return out;
+}
+
+Deno.test("engine 7: resolve.ts serves engine-7 recipes (ENGINE 7, as in keyrack and extension/background.js)", async () => {
+  assertEquals(ENGINE, 7);
+  const py = await Deno.readTextFile(`${ROOT}/keyrack`);
+  const js = await Deno.readTextFile(`${ROOT}/extension/background.js`);
+  assert(/^ENGINE = 7\b/m.test(py), "keyrack ENGINE");
+  assert(/^const ENGINE = 7\b/m.test(js), "background.js ENGINE");
+  assert(ENGINE7.length >= 8, `engine-7 recipes in the repo: ${ENGINE7}`);
+});
+
+Deno.test("engine 7: minEngine of every repo recipe == Python recipe_min_engine; v2 copies need max(6, that)", async () => {
+  const py = await oracle<number[]>("minengine", SITES.map((s) => RECIPES[s]));
+  assertEquals(SITES.map((s) => jobMinEngine(RECIPES[s])), py);
+  assertEquals(SITES.map((s) => jobMinEngine(v1ToV2(structuredClone(RECIPES[s])))), py.map((n) => Math.max(6, n)));
+  // the generated recipes/v2 copies agree with their v1 source
+  for (const s of SITES) {
+    const v2 = JSON.parse(await Deno.readTextFile(`${ROOT}/recipes/v2/${s}.json`));
+    assertEquals(jobMinEngine(v2), Math.max(6, py[SITES.indexOf(s)]), `recipes/v2/${s}.json`);
+  }
+});
+
+Deno.test("engine 7: revoke job args == Python revoke_job_args for every repo recipe x every row identity", async () => {
+  const cases: Obj[] = [];
+  for (const s of WITH_REVOKE) {
+    for (const r of [RECIPES[s], ...confirmVariants(RECIPES[s])]) {
+      for (const e of entries(s)) cases.push({ entry: e, recipe: r, key: null });
+    }
+  }
+  // with a key: the recorded display / row text must still fit it
+  const KEY = "re_" + "fake0".repeat(6) + "wxyz";
+  const rs = structuredClone(RECIPES.resend);
+  rs.revoke.rowText = "{label}({last3})";
+  for (const e of entries("resend")) cases.push({ entry: e, recipe: rs, key: KEY });
+  cases.push({
+    entry: { ...entries("resend")[3], siteRecord: { display: "re_f...wxyz", confidence: "strong", rowBy: "display" } },
+    recipe: RECIPES.resend,
+    key: KEY,
+  });
+  const py = await oracle<[Obj | null, number | null, string | null][]>("revokeargs", cases);
+  const ts = cases.map((c) => revokeJobArgs(c.entry, c.recipe, c.key));
+  for (let i = 0; i < cases.length; i++) {
+    assertEquals(ts[i], py[i], `case ${i}: ${cases[i].recipe.site} ${JSON.stringify(cases[i].entry.siteRecord)}`);
+  }
+  // the safety-relevant shapes, spelled out
+  const asm = revokeJobArgs(entries("assemblyai")[3], RECIPES.assemblyai);
+  assertEquals(asm[0]!.confirmValue, "keyrack-t-4", "assemblyai types the key's name ({siteLabel})");
+  assert(!("confirmType" in asm[0]!) && !("rowText" in asm[0]!), "templates stay in the helper");
+  assertEquals(asm[0]!.display, "abcd...wxyz");
+  assertEquals(asm[1], 7);
+  const renamed = revokeJobArgs(entries("resend")[5], RECIPES.resend);
+  assertEquals(renamed[0]!.confirmValue, "keyrack-t-6", "{siteLabel}: the name the site shows, not the local rename");
+  assertEquals(renamed[0]!.name, "keyrack-t-6");
+  assertEquals(renamed[0]!.expectDisplay, "cd...wx", "a site key ID still checks the display before the click");
+  const structural = revokeJobArgs(entries("webshare")[1], RECIPES.webshare);
+  assertEquals(structural[0]!.siteKeyId, undefined, "ApiKeyName is never a site key ID");
+  assertEquals(structural[0]!.display, "abcd...wxyz");
+  const noName = revokeJobArgs(entries("assemblyai")[6], RECIPES.assemblyai);
+  assertEquals(noName[0], null);
+  assert(/typed \(\{siteLabel\}\)/.test(noName[2]!), noName[2]!);
+  assertEquals(revokeJobArgs(entries("webshare")[2], RECIPES.webshare)[0], null, "a structural id alone: no row");
+});
+
+Deno.test("engine 7: v2 recipes give the same revoke job (engine >= 6)", async () => {
+  for (const s of WITH_REVOKE) {
+    const v2 = JSON.parse(await Deno.readTextFile(`${ROOT}/recipes/v2/${s}.json`));
+    for (const e of entries(s)) {
+      const [a1, n1, p1] = revokeJobArgs(e, RECIPES[s]);
+      const [a2, n2, p2] = revokeJobArgs(e, v2);
+      assertEquals([a2, p2], [a1, p1], `${s} v2`);
+      if (n1 !== null) assertEquals(n2, Math.max(6, n1));
+    }
+  }
+});
+
+Deno.test("engine 7: site_record / site_id agree with Python (structural and shared ids are never a key's id)", async () => {
+  const KEY = "sk-" + "fake0".repeat(8) + "wxyz";
+  const rowsShared = [
+    { display: "sk-...wxyz", text: "ours", ids: ["data-component=ApiKeyName", "data-row=keyfake01"] },
+    { display: "sk-...abcd", text: "other", ids: ["data-component=ApiKeyName", "data-row=keyfake01"] },
+  ];
+  const rowsOwn = [
+    { display: "sk-...wxyz", text: "ours", ids: ["data-row=keyfake01"] },
+    { display: "sk-...abcd", text: "other", ids: ["data-row=keyfake02"] },
+  ];
+  const webshare = [{ display: null, text: "keyrack-ws 2026-12-06", ids: ["reactKey=1234567"] }];
+  const cases: Obj[] = [
+    { row: rowsShared[0], by: "diff-at-creation", conf: "certain", rows: rowsShared, key: KEY },
+    { row: rowsShared[0], by: "diff-at-creation", conf: "certain", rows: null, key: KEY },
+    { row: rowsOwn[0], by: "diff-at-creation", conf: "certain", rows: rowsOwn, key: KEY },
+    { row: webshare[0], by: "diff-at-creation", conf: "certain", rows: null, key: KEY },
+    {
+      row: { display: null, text: "a(xyz)", ids: ["data-test=TableRow"] },
+      by: "x",
+      conf: "strong",
+      rows: null,
+      rowMatch: "a(xyz)",
+    },
+    {
+      row: { display: "sk-...wxyz", text: "t", ids: ["data-source-file=KeyRow.tsx"] },
+      by: "x",
+      conf: "strong",
+      rows: rowsOwn,
+      key: KEY,
+    },
+  ];
+  const py = await oracle<Obj[]>("siterecord", cases);
+  const ts = cases.map((c) => {
+    const r = siteRecord(c.row, c.by, c.conf, { rows: c.rows, key: c.key ?? null, rowMatch: c.rowMatch ?? null });
+    delete r.checkedAt;
+    return r;
+  });
+  assertEquals(ts, py);
+  assertEquals(ts[0].siteKeyId, null, "the same id on every row describes the markup");
+  assertEquals(ts[0].rowBy, "display");
+  assertEquals(ts[3].siteKeyId, "1234567", "Webshare: a React row key of digits is the database id");
+  const idCases = [
+    ["data-component=ApiKeyName"],
+    ["data-source-file=KeyRow.tsx"],
+    ["id=TableRow"],
+    ["data-test-id=row-123456"],
+    ["data-cy=keyrowfake"],
+    ["data-qa=keyrowfake"],
+    ["data-e2e-row=keyrowfake"],
+    ["data-element=keyrowfake"],
+    ["data-sentry-component=Row"],
+    ["data-part=keyrowfake"],
+    ["data-scope=keyrowfake"],
+    ["data-mytooltip-id=fake123"],
+    ["data-id=key_fake01"],
+    ["id=row.tsx"],
+    ["id=Row7abcdef"],
+    ["reactKey=[x]:9876543"],
+    ["data-row=123456"],
+  ].map((ids) => ({ fn: "site_id", args: [{ ids }] }));
+  const pyIds = await oracle<unknown[]>("rows", idCases);
+  assertEquals(idCases.map((c) => siteId(c.args[0] as any)), pyIds);
+});
+
+Deno.test("engine 7: the get job's key regex and finish-by-hand context == Python (key_regex_for, recipe_prefix)", async () => {
+  const fakeH: any = { o: { repo: ROOT, home: "/nonexistent-keyrack-home" } };
+  const cases = SITES.map((s) => ({ site: s, recipe: RECIPES[s] }));
+  // a recipe whose prefix disagrees with the catalog: no regex (the readKey prefix wins)
+  cases.push({
+    site: "openai",
+    recipe: { ...structuredClone(RECIPES.openai), steps: [{ action: "readKey", prefix: "zz-" }] },
+  });
+  const py = await oracle<Obj[]>("getjob", cases);
+  for (let i = 0; i < cases.length; i++) {
+    const { site, recipe } = cases[i];
+    const hasCatalog = await Deno.stat(`${ROOT}/patterns/${site}.json`).then(() => true, () => false);
+    const ts = {
+      keyRegex: hasCatalog ? await keyRegexFor(fakeH, site, recipe) : null, // no catalog: TS may use the brief
+      prefix: recipePrefixRaw(recipe),
+      url: recipe.keysPage || recipe.startUrl || null,
+      minEngine: jobMinEngine(recipe),
+    };
+    assertEquals(ts, py[i], site);
+  }
+  assertEquals(recipePrefixRaw(RECIPES.deepgram), null, "deepgram is prefixless (readKey.prefix: null)");
+  const pyHints = await oracle<string[]>("keyhint", [["a".repeat(30) + "wxyz", null], ["re_" + "b".repeat(30), "re_"]]);
+  assertEquals([keyHint("a".repeat(30) + "wxyz", null), keyHint("re_" + "b".repeat(30), "re_")], pyHints);
+});
+
+// ---------------------------------------------------------------- the real routes, dispatch captured
+async function capturingHelper(home: string, reply: (cmd: string, args: Obj) => Obj) {
+  const kr = `${home}/.keyrack`;
+  await Deno.mkdir(`${kr}/recipes`, { recursive: true });
+  const h = await startHelper({
+    home: kr,
+    places: { userRecipes: `${kr}/recipes`, devRecipes: `${ROOT}/recipes`, feedDir: `${kr}/feed`, bundled: null },
+    registry: JSON.parse(await Deno.readTextFile(`${ROOT}/sites/registry.json`)),
+    repo: ROOT,
+    port: 0,
+    pollSeconds: 1,
+    ackSeconds: 3,
+    jobSeconds: 5,
+    approvalSeconds: 1,
+    feedEverySeconds: null,
+    log: () => {},
+  });
+  const sent: { cmd: string; args: Obj; o: Obj }[] = [];
+  const PROFILE = "tester@example.com";
+  (h as any).route = () => Promise.resolve({ target: PROFILE, error: null });
+  h.engines.set(PROFILE, 7);
+  h.workers.set(PROFILE, Date.now());
+  (h as any).dispatch = (cmd: string, args: Obj, o: Obj = {}) => {
+    sent.push({ cmd, args: structuredClone(args), o });
+    return Promise.resolve(reply(cmd, args));
+  };
+  return { h, kr, sent, PROFILE };
+}
+
+fakeTest("engine 7: revokeOnSite queues Python's revoke job (+ recipeMeta) for every engine-7 recipe", async (f) => {
+  const { h, kr, sent } = await capturingHelper(
+    f.home,
+    (_c, a) => ({ data: { revoked: false, display: a.display ?? a.expectDisplay ?? null, rowText: a.rowText } }),
+  );
+  try {
+    const fl = await flowFor(kr);
+    try {
+      const cases: Obj[] = [];
+      for (const s of ENGINE7.filter((x) => WITH_REVOKE.includes(x))) {
+        for (const e of entries(s)) cases.push({ entry: e, recipe: RECIPES[s], key: null });
+      }
+      const py = await oracle<[Obj | null, number | null, string | null][]>("revokeargs", cases);
+      for (let i = 0; i < cases.length; i++) {
+        sent.length = 0;
+        const [, body] = await revokeOnSite(h, fl, cases[i].entry, null);
+        const [args, need, prob] = py[i];
+        if (prob) {
+          assertEquals(sent.length, 0, `nothing queued when Python refuses: ${prob}`);
+          assertEquals(body.error, prob);
+          continue;
+        }
+        assertEquals(sent.length, 1);
+        const { recipeMeta, ...rest } = sent[0].args;
+        assertEquals(sent[0].cmd, "revoke");
+        assertEquals(rest, args, `${cases[i].recipe.site} #${i}`);
+        assertEquals(recipeMeta?.source, "dev");
+        assertEquals(sent[0].o.minEngine, need);
+        // Python's after-click check: the clicked row must show the recorded display
+        assertEquals(body.reason ?? null, "not_confirmed");
+      }
+    } finally {
+      (fl.ledger.inner as any).close?.();
+    }
+    // an extension too old for the recipe: refused before anything is queued (Python engine_error)
+    h.engines.set("tester@example.com", 6);
+    sent.length = 0;
+    const fl2 = await flowFor(kr);
+    try {
+      const [code, body] = await revokeOnSite(h, fl2, entries("assemblyai")[0], null);
+      assertEquals(code, 409);
+      assert(/needs Keyrack engine 7/.test(body.error), body.error);
+      assertEquals(sent.length, 0);
+    } finally {
+      (fl2.ledger.inner as any).close?.();
+    }
+  } finally {
+    await h.stop();
+  }
+});
+
+fakeTest(
+  "engine 7: a clicked row showing another display is refused after the click, even when pinned by id",
+  async (f) => {
+    const { h, kr } = await capturingHelper(f.home, () => ({ data: { revoked: true, display: "zz...zz" } }));
+    try {
+      const fl = await flowFor(kr);
+      try {
+        const [code, body] = await revokeOnSite(h, fl, entries("resend")[0], null);
+        assertEquals(code, 500);
+        assert(/clicked row shows zz\.\.\.zz, expected ab\.\.\.yz/.test(body.error), body.error);
+      } finally {
+        (fl.ledger.inner as any).close?.();
+      }
+    } finally {
+      await h.stop();
+    }
+  },
+);
+
+fakeTest(
+  "engine 7: getRoute queues Python's get job (key regex, manual url/prefix, minEngine) for engine-7 recipes",
+  async (f) => {
+    const { h, sent } = await capturingHelper(
+      f.home,
+      () => ({ error: "stopped before the mint", errorInfo: { kind: "step-failed", step: 0, action: "click" } }),
+    );
+    try {
+      const proj = `${f.home}/proj`;
+      await Deno.mkdir(proj);
+      await new Deno.Command("git", { args: ["init", "-q", proj] }).output();
+      await Deno.writeTextFile(`${proj}/.gitignore`, ".env\n");
+      const sites = [...new Set([...ENGINE7, "deepgram"])].filter((s) => !RECIPES[s].apiMint);
+      const py = await oracle<Obj[]>("getjob", sites.map((s) => ({ site: s, recipe: RECIPES[s] })));
+      for (let i = 0; i < sites.length; i++) {
+        const s = sites[i];
+        sent.length = 0;
+        const [code, body] = await getRoute(h, { site: s, env: `${proj}/.env`, cwd: proj, label: "keyrack-t-get" });
+        assertEquals(code, 502, `${s}: ${JSON.stringify(body)}`);
+        const gets = sent.filter((x) => x.cmd === "get");
+        assertEquals(gets.length, 1, s);
+        const a = gets[0].args;
+        assertEquals(a.site, s);
+        assertEquals(a.label, "keyrack-t-get");
+        assertEquals(a.recipe, RECIPES[s], "the resolved recipe, as is");
+        assertEquals(a.recipeMeta.source, "dev");
+        const { token, ...man } = a.manual;
+        assert(/^[0-9a-f]{16,}$/.test(token), "a finish-by-hand token");
+        assertEquals(man, { url: py[i].url, prefix: py[i].prefix }, s);
+        if (py[i].keyRegex !== null) assertEquals(a.keyRegex, py[i].keyRegex, s);
+        assertEquals(Math.max(6, gets[0].o.minEngine), Math.max(6, py[i].minEngine), s);
+        assertEquals(gets[0].o.minEngine, py[i].minEngine, s);
+        assertEquals(
+          Object.keys(a).sort(),
+          ["keyRegex", "label", "manual", "recipe", "recipeMeta", "site"],
+          "nothing else rides along",
+        );
+      }
+    } finally {
+      await h.stop();
+    }
+  },
+);
+
+// ---------------------------------------------------------------- check_key: User-Agent and bot walls (Python)
+Deno.test("check: a plain User-Agent, Accept json; a Cloudflare challenge 403 is unknown, an API 403 is invalid", async () => {
+  const { checkKey, CHECK_UA } = await import("../../src/helper/check.ts");
+  const recipe = {
+    domains: ["api.groq.com"],
+    check: { url: "https://api.groq.com/openai/v1/models", header: "Authorization", value: "Bearer {key}" },
+  };
+  const seen: Headers[] = [];
+  const answer = (status: number, body: string, headers: Record<string, string>) =>
+    ((_u: string, init: RequestInit) => {
+      seen.push(new Headers(init.headers));
+      return Promise.resolve(new Response(body, { status, headers }));
+    }) as unknown as typeof fetch;
+  const K = "gsk_" + "fake0".repeat(10);
+  assertEquals(await checkKey(recipe, K, answer(200, "{}", { "Content-Type": "application/json" })), true);
+  assertEquals(seen[0].get("User-Agent"), CHECK_UA);
+  assertEquals(CHECK_UA, "keyrack/0.2");
+  assertEquals(seen[0].get("Accept"), "application/json");
+  assertEquals(seen[0].get("Authorization"), `Bearer ${K}`);
+  const wall = "<!DOCTYPE html><html><title>Just a moment...</title>cf-chl</html>";
+  assertEquals(
+    await checkKey(recipe, K, answer(403, wall, { "Content-Type": "text/html", Server: "cloudflare" })),
+    null,
+  );
+  assertEquals(await checkKey(recipe, K, answer(403, "", { "cf-mitigated": "challenge" })), null);
+  assertEquals(
+    await checkKey(recipe, K, answer(403, '{"error":"invalid"}', { "Content-Type": "application/json" })),
+    false,
+  );
+  assertEquals(
+    await checkKey(
+      recipe,
+      K,
+      answer(403, '{"error":"x"}', { "Content-Type": "application/json", Server: "cloudflare" }),
+    ),
+    false,
+    "a JSON 403 from behind Cloudflare is the API answering",
+  );
+  assertEquals(await checkKey(recipe, K, answer(401, "", {})), false);
+  assertEquals(await checkKey(recipe, K, answer(500, "", {})), null);
+});
+
+Deno.test("engine 7: a discovered row pinned by a structural 'id' gets no revoke identity (no confidence bypass)", () => {
+  const e = {
+    id: "a1b2c3d4e5f6",
+    site: "resend",
+    status: "active",
+    origin: "discovered",
+    label: "x",
+    siteRecord: { siteKeyId: "ApiKeyName", display: "re_a...wxyz", confidence: "weak", rowBy: "display" },
+  };
+  const [args, , prob] = revokeJobArgs(e, RECIPES.resend);
+  assertEquals(args, null);
+  assert(/not sure which row/.test(prob!), prob!);
+  const ok = revokeJobArgs({ ...e, siteRecord: { ...e.siteRecord, siteKeyId: "key_fake01xyz" } }, RECIPES.resend);
+  assertEquals(ok[0]!.siteKeyId, "key_fake01xyz");
+});

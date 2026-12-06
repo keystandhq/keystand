@@ -25,14 +25,24 @@ export function visibleRandom(display: string, prefix: string): number {
   return Math.max(0, [...display.replace(MASK_G, "")].length - [...prefix].length);
 }
 
-/** Row attributes that describe UI state, styling or analytics, never a key's identity (data-state=closed, ...). */
+/** Row attributes that describe UI state, styling or analytics, never a key's identity (data-state=closed, ...).
+ * Structural attributes (component names, source files, test hooks: Cohere's data-component=ApiKeyName, Sentry's
+ * TableRow) are the same on every row, so they never identify a key (Python SITE_ID_NOISE, engine 7 safety fixes). */
+const W = "[\\p{L}\\p{N}_-]";
 export const SITE_ID_NOISE = new RegExp(
   "^(?:data-(?:state|color|variant|size|theme|side|align|orientation|disabled|selected|" +
-    "checked|highlighted|active|open|statsig[\\p{L}\\p{N}_-]*|testid|tracking[\\p{L}\\p{N}_-]*|analytics[\\p{L}\\p{N}_-]*|" +
-    "radix[\\p{L}\\p{N}_-]*|slot|index)|aria-[\\p{L}\\p{N}_-]+|class|style|role|type|tabindex)=",
+    `checked|highlighted|active|open|statsig${W}*|testid|test-id|test|cy|qa|e2e${W}*|component|` +
+    `source${W}*|element|sentry${W}*|part|scope|tracking${W}*|analytics${W}*|` +
+    `radix${W}*|slot|index|${W}*tooltip${W}*)|aria-${W}+|class|style|role|type|tabindex)=`,
   "iu",
 );
 const SITE_ID_VALUE = /^[\p{L}\p{N}_:.\-]{6,}$/u;
+/** "TableRow", "ApiKeyName", "KeyPreview.tsx": a component or source-file name, never a key's id. */
+const STRUCTURAL_ID = /^[A-Z][A-Za-z]+$|\.[tj]sx?$/;
+
+export function structuralId(v: unknown): boolean {
+  return !!v && STRUCTURAL_ID.test(String(v));
+}
 
 /** The site's own stable id for a row, if one is exposed: never a UI-state attribute or a key-like value. */
 export function siteId(row: Row): string | null {
@@ -41,7 +51,9 @@ export function siteId(row: Row): string | null {
     let v = i.includes("=") ? i.slice(i.indexOf("=") + 1) : i;
     if (i.startsWith("reactKey=") && v.includes(":")) v = v.slice(v.lastIndexOf(":") + 1);
     // digits alone aren't an id (indexes, counts), except a 6+ digit React row key: a database id (Webshare)
-    if (SITE_ID_VALUE.test(v) && (!/^\p{Nd}+$/u.test(v) || i.startsWith("reactKey="))) return v;
+    if (SITE_ID_VALUE.test(v) && (!/^\p{Nd}+$/u.test(v) || i.startsWith("reactKey=")) && !structuralId(v)) {
+      return v;
+    }
   }
   return null;
 }

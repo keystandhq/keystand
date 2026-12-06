@@ -34,10 +34,12 @@ export class MintFailed extends Error {
 }
 
 /** Enough to match the site's masked row; not enough to use. Short keys: length only. */
-export function keyHint(key: string, prefix = ""): string {
+/** prefix null (a recipe's readKey.prefix: null, a prefixless site) means the same as "": no prefix. */
+export function keyHint(key: string, prefix: string | null = ""): string {
   const cp = [...key];
   if (cp.length < 20) return `(${cp.length} chars)`;
-  return `${cp.slice(0, [...prefix].length + 8).join("")}…${cp.slice(-4).join("")}`;
+  const n = prefix ? [...prefix].length : 0;
+  return `${cp.slice(0, n + 8).join("")}…${cp.slice(-4).join("")}`;
 }
 
 /** The git toplevel above `start`, or `start` itself (config.project_root). */

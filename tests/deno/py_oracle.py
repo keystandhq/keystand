@@ -19,6 +19,12 @@ JSON input and prints JSON. It never touches the real ~/.keyrack.
                                      {checks, entry}   (check_entries with a fake store, check and clock: two strikes)
   py_oracle.py resolve               stdin [{entries, ref}, ...] -> [[id|null, problem|null, [hit ids]], ...]
   py_oracle.py scope                 stdin [{recipe, scope}, ...] -> [[rendered, missing], ...]   (render_scope)
+  py_oracle.py revokeargs            stdin [{entry, recipe, key}, ...] -> [[args, minEngine, problem], ...]
+                                     (revoke_job_args: the revoke job the helper queues, without recipeMeta)
+  py_oracle.py siterecord            stdin [{row, by, conf, rows, key, rowMatch}, ...] -> [site_record minus checkedAt]
+  py_oracle.py getjob                stdin [{site, recipe}, ...] -> [{keyRegex, prefix, url, minEngine}, ...]
+                                     (what the helper's get job carries besides the recipe: key_regex_for, manual)
+  py_oracle.py keyhint               stdin [[key, prefix], ...] -> [hint, ...]
 """
 import importlib.machinery
 import importlib.util
@@ -147,6 +153,26 @@ def main():
         print(json.dumps(out))
     elif cmd == "scope":
         print(json.dumps([list(kg.render_scope(c["recipe"], c["scope"])) for c in data]))
+    elif cmd == "revokeargs":
+        print(json.dumps([list(kg.revoke_job_args(c["entry"], c["recipe"], c.get("key"))) for c in data]))
+    elif cmd == "siterecord":
+        out = []
+        for c in data:
+            rec = kg.site_record(c["row"], c["by"], c["conf"], rows=c.get("rows"), key=c.get("key"),
+                                 row_match=c.get("rowMatch"))
+            rec.pop("checkedAt", None)
+            out.append(rec)
+        print(json.dumps(out))
+    elif cmd == "getjob":
+        out = []
+        for c in data:
+            r = c["recipe"]
+            out.append({"keyRegex": kg.key_regex_for(c["site"], r), "prefix": kg.recipe_prefix(r),
+                        "url": (r or {}).get("keysPage") or (r or {}).get("startUrl"),
+                        "minEngine": kg.recipe_min_engine(r)})
+        print(json.dumps(out))
+    elif cmd == "keyhint":
+        print(json.dumps([kg.key_hint(k, p) for k, p in data]))
     else:
         sys.exit(f"unknown command {cmd}")
 
