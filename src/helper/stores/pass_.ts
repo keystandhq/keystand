@@ -2,9 +2,10 @@
 //   pass insert -m -f -- NAME   (stdin to EOF)    pass show -- NAME    pass rm -f -- NAME
 //   not found: "Error: NAME is not in the password store." exit 1. `pass ls` prints a tree; find walks the store
 //   folder instead.
-// Entry keygal/<site>/<id>: line 1 the key, then managed_by / keygal_id / keygal_site lines.
-// The store folder lives outside Keystand's folders, so this adapter allows exactly the two paths it reads there
-// (<store>/.gpg-id and <store>/keygal) with fs.allow before looking.
+// Entry keystand/<site>/<id>: line 1 the key, then managed_by / keystand_id / keystand_site lines. Entries from
+// before the rename (keygal/<site>/<id>, keygal_* lines; keyrack/ in principle) are still found, read and deleted.
+// The store folder lives outside Keystand's folders, so this adapter allows exactly the paths it reads there
+// (<store>/.gpg-id and <store>/keystand, <store>/keyrack, <store>/keygal) with fs.allow before looking.
 import * as fs from "../../core/fs.ts";
 import { userHome } from "../../core/compat.ts";
 import { join } from "../../core/path.ts";
@@ -12,16 +13,18 @@ import {
   Caps,
   FIELD_ID,
   FIELD_SITE,
+  fieldNames,
   itemName,
   type KeyCtx,
   MARKER,
+  MARKERS,
   parseItemName,
   type Pointer,
   pointer,
   type Query,
   Secret,
   Store,
-  STORED_NAME,
+  STORED_NAMES,
   StoreError,
   StoreStatus,
   valid,
@@ -52,7 +55,7 @@ export class PassStore extends Store {
   private allowStore(): string {
     const d = this.storeDir();
     fs.allow(join(d, ".gpg-id"));
-    fs.allow(join(d, STORED_NAME));
+    for (const n of STORED_NAMES) fs.allow(join(d, n));
     return d;
   }
 
@@ -97,13 +100,17 @@ export class PassStore extends Store {
   }
 
   override async find(q: Query): Promise<Pointer[]> {
-    const d = join(this.allowStore(), STORED_NAME, q.site);
+    const root = this.allowStore();
     const out: Pointer[] = [];
-    if (await fs.isDir(d)) {
+    for (const stored of STORED_NAMES) {
+      const d = join(root, stored, q.site);
+      if (!(await fs.isDir(d))) continue;
       for (const e of (await fs.readDir(d)) ?? []) {
         if (!e.name.endsWith(".gpg")) continue;
         const stem = e.name.slice(0, -4);
-        if (valid("key_id", stem)) out.push(pointer(this.name, itemName(q.site, stem), null, { key_id: stem }));
+        if (valid("key_id", stem)) {
+          out.push(pointer(this.name, `${itemName(q.site, stem).replace(/^[^/]+/, stored)}`, null, { key_id: stem }));
+        }
       }
     }
     return out;
@@ -118,7 +125,10 @@ export class PassStore extends Store {
       if (e instanceof StoreError && e.kind === "not_found") return "absent";
       throw e;
     }
-    if (!lines.includes(`managed_by: ${MARKER}`) || !lines.includes(`${FIELD_ID}: ${ctx.key_id}`)) {
+    if (
+      !MARKERS.some((m) => lines.includes(`managed_by: ${m}`)) ||
+      !fieldNames("id").some((f) => lines.includes(`${f}: ${ctx.key_id}`))
+    ) {
       throw new StoreError("pass: entry isn't Keystand's (marker/id mismatch); left alone", { kind: "refused" });
     }
     await this.cli(["rm", "-f", "--", name]);

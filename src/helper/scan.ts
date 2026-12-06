@@ -6,7 +6,8 @@
 //   - the repo's git history, via pickaxe (`git log -S<hint head>`; the head is already public in `keystand list`);
 //   - shell history and shell rc files; a short list of dotfiles where keys end up (~/.npmrc, ~/.aws/*, ~/.config);
 //   - extra paths from the global config (`"where": {"paths": [...], "exclude": [...]}`).
-// Never browser profiles, mail, messages, photos, the Keychain, ~/.ssh, ~/.gnupg or ~/.keyrack (DENY), even if the
+// Never browser profiles, mail, messages, photos, the Keychain, ~/.ssh, ~/.gnupg or ~/.keystand (and the pre-rename
+// ~/.keyrack, ~/.keygal) (DENY), even if the
 // config names them.
 //
 // A copy is recognised by the key's hint (prefix + 8 chars ... last 4), then CONFIRMED by hash (the ledger's HMAC
@@ -135,7 +136,9 @@ export const DENY = [
   "~/.config/microsoft-edge",
   "~/.ssh",
   "~/.gnupg",
-  "~/.keyrack",
+  "~/.keystand",
+  "~/.keyrack", // pre-rename data dir (a symlink to ~/.keystand after the move)
+  "~/.keygal",
   "~/.password-store",
   "~/.local/share/keyrings",
 ];

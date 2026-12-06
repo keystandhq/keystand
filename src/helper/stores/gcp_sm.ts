@@ -4,14 +4,18 @@
 //   gcloud secrets versions access latest --secret=ID
 //   gcloud secrets list --filter=labels.k=v --format=json
 //   gcloud secrets delete ID --quiet
-// Secret id keygal-<site>-<id>; labels managed_by=keygal, keygal_id, keygal_site, and keygal_perms_0..7 (perms/scope
-// as "b32-" + lowercase base32 split into 63-char pieces; left off when it needs more than 8 labels).
+// Secret id keystand-<site>-<id>; labels managed_by=keystand, keystand_id, keystand_site, and keystand_perms_0..7
+// (perms/scope as "b32-" + lowercase base32 split into 63-char pieces; left off when it needs more than 8 labels).
+// Secrets from before the rename (keygal-<site>-<id>, keygal_* labels) are still found, read and deleted.
 import { decode, encodeB32 } from "../../core/perms.ts";
 import {
   Caps,
   FIELD_ID,
   FIELD_PERMS,
   FIELD_SITE,
+  fieldNames,
+  fieldOf,
+  isMarker,
   type KeyCtx,
   MARKER,
   type OptionSpec,
@@ -21,6 +25,7 @@ import {
   Secret,
   Store,
   STORED_NAME,
+  STORED_NAMES,
   StoreError,
   StoreStatus,
   validate,
@@ -29,7 +34,7 @@ import type { Result } from "./runner.ts";
 import { get, lastPart, or, rstripBytes, scopeOf } from "./_py.ts";
 
 export const PERM_LABELS = 8; // perms/scope labels at most (GCP allows 64 labels per secret)
-export const ID_RE = new RegExp(`^${STORED_NAME}-([a-z0-9][a-z0-9_-]{0,63})-([0-9a-f]{12})$`);
+export const ID_RE = new RegExp(`^(?:${STORED_NAMES.join("|")})-([a-z0-9][a-z0-9_-]{0,63})-([0-9a-f]{12})$`);
 
 export class GcpSmStore extends Store {
   static override storeName = "gcp-sm";
@@ -97,7 +102,8 @@ export class GcpSmStore extends Store {
     const sid = GcpSmStore.sid(ctx.site, ctx.key_id);
     const cur = await this.describeSecret(sid);
     if (cur) {
-      if (get(or(get(cur, "labels"), {}), FIELD_ID) !== ctx.key_id) {
+      const lab = or(get(cur, "labels"), {});
+      if (fieldOf((n) => get(lab, n), "id") !== ctx.key_id) {
         throw new StoreError("gcp-sm: a secret with that id isn't Keystand's", { kind: "conflict" });
       }
       await this.cli(["secrets", "versions", "add", sid, "--data-file=-", ...this.common()], {
@@ -147,34 +153,43 @@ export class GcpSmStore extends Store {
   }
 
   override async find(q: Query): Promise<Pointer[]> {
-    const d = or(
-      (await this.cli([
-        "secrets",
-        "list",
-        `--filter=labels.${FIELD_SITE}=${q.site} AND labels.managed_by=${MARKER}`,
-        "--format=json",
-        ...this.common(),
-      ])).json(),
-      [],
-    );
-    const out: Pointer[] = [];
-    for (const s of Array.isArray(d) ? d : []) {
-      const sid = lastPart(String(get(s, "name") || ""), "/");
-      const m = sid.match(ID_RE);
-      if (m && m[1] === q.site) out.push(pointer(this.name, sid, { project: this.opt("project") }, { key_id: m[2] }));
+    const out: Pointer[] = [], seen = new Set<string>();
+    const siteFields = fieldNames("site");
+    for (const [i, marker] of STORED_NAMES.entries()) {
+      const d = or(
+        (await this.cli([
+          "secrets",
+          "list",
+          `--filter=labels.${siteFields[i]}=${q.site} AND labels.managed_by=${marker}`,
+          "--format=json",
+          ...this.common(),
+        ])).json(),
+        [],
+      );
+      for (const s of Array.isArray(d) ? d : []) {
+        const sid = lastPart(String(get(s, "name") || ""), "/");
+        const m = sid.match(ID_RE);
+        if (m && m[1] === q.site && !seen.has(sid)) {
+          seen.add(sid);
+          out.push(pointer(this.name, sid, { project: this.opt("project") }, { key_id: m[2] }));
+        }
+      }
     }
     return out;
   }
 
   override async meta(ptr: Pointer): Promise<string | null> {
     const lab = or(get(or(await this.describeSecret(this.sidOf(ptr)), {}), "labels"), {});
-    const parts: string[] = [];
-    for (let i = 0; i < PERM_LABELS; i++) {
-      const v = get(lab, `${FIELD_PERMS}_${i}`);
-      if (v === undefined || v === null) break;
-      parts.push(v);
+    for (const field of fieldNames("perms")) {
+      const parts: string[] = [];
+      for (let i = 0; i < PERM_LABELS; i++) {
+        const v = get(lab, `${field}_${i}`);
+        if (v === undefined || v === null) break;
+        parts.push(v);
+      }
+      if (parts.length) return parts.join("");
     }
-    return parts.join("") || null;
+    return null;
   }
 
   override async delete(ptr: Pointer, ctx: KeyCtx): Promise<string> {
@@ -182,7 +197,7 @@ export class GcpSmStore extends Store {
     const cur = await this.describeSecret(sid);
     if (!cur) return "absent";
     const lab = or(get(cur, "labels"), {});
-    if (get(lab, "managed_by") !== MARKER || get(lab, FIELD_ID) !== ctx.key_id) {
+    if (!isMarker(get(lab, "managed_by")) || fieldOf((n) => get(lab, n), "id") !== ctx.key_id) {
       throw new StoreError("gcp-sm: secret isn't Keystand's (label mismatch); left alone", { kind: "refused" });
     }
     await this.cli(["secrets", "delete", sid, ...this.common()]);

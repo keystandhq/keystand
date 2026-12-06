@@ -21,7 +21,7 @@ import type { Result } from "./runner.ts";
 import { concat, scopeOf } from "./_py.ts";
 
 export const ALLOW_FIX =
-  'set "allow_argv_secrets": true and list "latchkey" in ~/.keyrack/config.json (the key goes on its command line)';
+  'set "allow_argv_secrets": true and list "latchkey" in ~/.keystand/config.json (the key goes on its command line)';
 
 /** bytes.strip() */
 function stripBytes(b: Uint8Array): Uint8Array {

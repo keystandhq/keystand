@@ -1,14 +1,18 @@
 // Bitwarden Password Manager via `bw` (kgstores/bw.py; needs an unlocked session: BW_SESSION).
 // `bw status` JSON, `bw create item` / `bw create folder` reading base64 JSON from stdin, `bw list items --search
 // --folderid`, `bw get item`, `bw delete item [--permanent]`, `--nointeraction`. Keystand never runs `bw unlock`.
-// Items: folder "KeyGal", name keygal/<site>/<id>, login.password = key, custom fields managed_by=keygal,
-// keygal_id, keygal_site.
+// Items: folder "Keystand", name keystand/<site>/<id>, login.password = key, custom fields managed_by=keystand,
+// keystand_id, keystand_site. Items from before the rename (folder "KeyGal", keygal/... names, managed_by=keygal,
+// keygal_* fields) are still found, read and deleted; with no folder option, the old default folders are searched.
 import {
   Caps,
   DEFAULT_FOLDER,
+  DEFAULT_FOLDERS,
   FIELD_ID,
   FIELD_PERMS,
   FIELD_SITE,
+  fieldOf,
+  isMarker,
   itemName,
   type KeyCtx,
   MARKER,
@@ -19,7 +23,7 @@ import {
   type Query,
   Secret,
   Store,
-  STORED_NAME,
+  STORED_NAMES,
   StoreError,
   StoreStatus,
   validate,
@@ -76,8 +80,7 @@ export class BwStore extends Store {
     return super.errorKind(r);
   }
 
-  private async folderId(create: boolean): Promise<string | null> {
-    const name = this.folderName();
+  private async folderId(create: boolean, name = this.folderName()): Promise<string | null> {
     for (const f of or((await this.cli(["list", "folders", "--search", name, "--nointeraction"])).json(), [])) {
       if (get(f, "name") === name) return validate("opaque", f.id)!;
     }
@@ -100,7 +103,7 @@ export class BwStore extends Store {
   }
 
   private ours(item: any, kid: string): boolean {
-    return BwStore.f(item, "managed_by") === MARKER && BwStore.f(item, FIELD_ID) === kid;
+    return isMarker(BwStore.f(item, "managed_by")) && fieldOf((n) => BwStore.f(item, n), "id") === kid;
   }
 
   override async store(ctx: KeyCtx, secret: Secret): Promise<Pointer> {
@@ -118,7 +121,7 @@ export class BwStore extends Store {
       type: 1,
       name,
       folderId: fid,
-      notes: "Managed by Keyrack",
+      notes: "Managed by Keystand",
       favorite: false,
       login: { username: null, password: secret.revealStr(), uris: [] },
       fields: [
@@ -153,17 +156,23 @@ export class BwStore extends Store {
   }
 
   override async find(q: Query): Promise<Pointer[]> {
-    const fid = await this.folderId(false);
-    if (!fid) return [];
-    const out: Pointer[] = [];
-    for (const it of await this.items(fid, `${STORED_NAME}/${q.site}/`)) {
-      const parsed = parseItemName(get(it, "name"));
-      if (parsed && parsed[0] === q.site && this.ours(it, parsed[1])) {
-        out.push(
-          pointer(this.name, validate("opaque", it.id)!, { folder: this.folderName(), name: it.name }, {
-            key_id: parsed[1],
-          }),
-        );
+    const out: Pointer[] = [], seen = new Set<string>();
+    const folders = this.opt("folder") ? [this.opt("folder")] : [...DEFAULT_FOLDERS];
+    for (const folder of folders) {
+      const fid = await this.folderId(false, folder);
+      if (!fid) continue;
+      for (const stored of STORED_NAMES) {
+        for (const it of await this.items(fid, `${stored}/${q.site}/`)) {
+          const parsed = parseItemName(get(it, "name"));
+          if (parsed && parsed[0] === q.site && this.ours(it, parsed[1]) && !seen.has(it.id)) {
+            seen.add(it.id);
+            out.push(
+              pointer(this.name, validate("opaque", it.id)!, { folder, name: it.name }, {
+                key_id: parsed[1],
+              }),
+            );
+          }
+        }
       }
     }
     return out;
@@ -171,7 +180,8 @@ export class BwStore extends Store {
 
   override async meta(ptr: Pointer): Promise<string | null> {
     this.checkPointer(ptr);
-    return BwStore.f(await this.getItem(ptr.loc), FIELD_PERMS);
+    const it = await this.getItem(ptr.loc);
+    return fieldOf((n) => BwStore.f(it, n), "perms");
   }
 
   override async delete(ptr: Pointer, ctx: KeyCtx): Promise<string> {

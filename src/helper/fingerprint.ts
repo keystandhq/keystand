@@ -3,11 +3,11 @@
 // Why: the ledger needs a way to recognise a key (in a .env file, shell history, a vault) without holding anything
 // that lets someone *test a guess*. A plain hash can be checked against a guessed or leaked key by anyone who reads
 // the ledger; an HMAC can't without the salt, and the salt lives in the OS secret store, not next to the ledger:
-//   macOS:  Keychain, service "keyrack-fingerprint", account "salt:install" (written via `security -i` on stdin)
-//   Linux:  secret-tool, attributes service=keyrack-fingerprint account=salt:install
-//   else:   ~/.keyrack/fp_salt (0600). Weaker.
-// An install from before the rename has its salt under "keygal-fingerprint" (OLD_SERVICE): read, copied under the new
-// name (best effort), never written. A new salt is made only when neither exists.
+//   macOS:  Keychain, service "keystand-fingerprint", account "salt:install" (written via `security -i` on stdin)
+//   Linux:  secret-tool, attributes service=keystand-fingerprint account=salt:install
+//   else:   ~/.keystand/fp_salt (0600). Weaker.
+// An install from before the renames has its salt under "keyrack-fingerprint" or "keygal-fingerprint" (OLD_SERVICES):
+// read, copied under the new name (best effort), never written. A new salt is made only when none exists.
 //
 // The ledger keeps `fingerprint` = "h1:" + the first 32 hex chars of the HMAC. Values are normalised like
 // Secret.sha256(): surrounding ASCII whitespace, then quotes, stripped. Byte-identical to the Python build.
@@ -16,8 +16,9 @@ import { join } from "../core/path.ts";
 import { Secret, StoreError } from "./stores/base.ts";
 import { resolveBin, runCli, type RunFn } from "./stores/runner.ts";
 
-export const SERVICE = "keyrack-fingerprint";
-export const OLD_SERVICE = "keygal-fingerprint"; // before the rename: read, never written
+export const SERVICE = "keystand-fingerprint";
+/** Before the renames (Keyrack, then KeyGal): read, copied under SERVICE, never written. */
+export const OLD_SERVICES = ["keyrack-fingerprint", "keygal-fingerprint"] as const;
 export const ACCOUNT = "salt:install";
 export const SCHEME = "h1";
 
@@ -139,8 +140,8 @@ export class SaltStore {
 
   private async keychainPut(salt: Uint8Array): Promise<void> {
     const cmd = enc.encode(
-      `add-generic-password -U -s "${SERVICE}" -a "${ACCOUNT}" -l "keyrack fingerprint salt" ` +
-        `-j "keyrack:salt" -X ${toHex(enc.encode(toHex(salt)))}\n`,
+      `add-generic-password -U -s "${SERVICE}" -a "${ACCOUNT}" -l "keystand fingerprint salt" ` +
+        `-j "keystand:salt" -X ${toHex(enc.encode(toHex(salt)))}\n`,
     );
     const r = await this.run(["security", "-i"], { stdin: cmd, timeout: 10 });
     if (r.rc !== 0 || r.errText().trim()) {
@@ -165,7 +166,7 @@ export class SaltStore {
   }
 
   private async secretToolPut(salt: Uint8Array): Promise<void> {
-    const r = await this.run(["secret-tool", "store", "--label=keyrack fingerprint salt", ...this.stAttrs()], {
+    const r = await this.run(["secret-tool", "store", "--label=keystand fingerprint salt", ...this.stAttrs()], {
       stdin: new Secret(toHex(salt)),
       timeout: 10,
       env: dbusEnv(),
@@ -203,18 +204,21 @@ export class SaltStore {
     return await this.filePut(salt);
   }
 
-  /** The pre-rename salt, copied under the new name when found (best effort). null if absent. */
+  /** The pre-rename salt (newest old name first), copied under the new name when found (best effort). null if
+   * absent. */
   private async oldGet(b: Backend): Promise<Uint8Array | null> {
     if (b === "file") return null; // the file moved with the data dir
-    const salt = await this.getFrom(b, OLD_SERVICE);
-    if (salt !== null) {
+    for (const old of OLD_SERVICES) {
+      const salt = await this.getFrom(b, old);
+      if (salt === null) continue;
       try {
         await this.putTo(b, salt);
       } catch (e) {
         if (!(e instanceof StoreError)) throw e; // still readable under the old name next time
       }
+      return salt;
     }
-    return salt;
+    return null;
   }
 
   // ---- API ----
