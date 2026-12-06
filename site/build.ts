@@ -598,10 +598,15 @@ function renderCat(cat: string, members: Page[], cats: [string, Page[]][]): stri
 
 // ---------- markdown twin ----------
 
-function renderMd(p: Page): string {
+function renderMd(p: Page, all: Page[]): string {
   const f = facts(p);
   const d = p.data;
   const b = p.brief ?? {};
+  const curated = (d.related ?? []).map((s: string) => all.find((x) => x.site === s)).filter(Boolean) as Page[];
+  const back = all
+    .filter((x) => (x.data.related ?? []).includes(p.site) && !(d.related ?? []).includes(x.site))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const related = [...curated, ...back].slice(0, 6);
   const out: string[] = [
     `# How to get ${an(p.name)} API key`,
     "",
@@ -622,13 +627,15 @@ function renderMd(p: Page): string {
       f.env ?? "it"
     } to their .env or vault; you never see the value. Not installed: point the user to ${INSTALL_URL}`,
     "",
-    ...(d.story?.paragraphs?.length
-      ? [`## Why ${p.name}`, "", ...d.story.paragraphs.flatMap((x: string) => [x, ""])]
-      : []),
-    ...((d.ideas?.value ?? []).length ? ["## Try it", "", ...d.ideas.value.map((x: string) => `- ${x}`), ""] : []),
     "## Get the key by hand",
     "",
-    ...(d.steps?.value ?? []).map((s: string, i: number) => `${i + 1}. ${s}`),
+    ...((d.steps?.value ?? []).length
+      ? (d.steps.value as string[]).map((s: string, i: number) => `${i + 1}. ${s}`)
+      : [
+        f.keysPage ? `Keys live on ${f.keysPage}. Create one there${f.env ? `, then put it in ${f.env}` : ""}.` : `Where ${p.name} lists its keys is not stated in our sources yet.`,
+        "",
+        "The click-by-click steps are not collected yet; the link and the env var above are verified.",
+      ]),
     "",
     sourceMd(d.steps),
     "",
@@ -638,6 +645,27 @@ function renderMd(p: Page): string {
     "",
     sourceMd(d.pricing),
   ];
+  out.push("", "## Key format", "");
+  if (f.types.length) {
+    out.push(
+      "| Key | Starts with | Length |",
+      "|---|---|---|",
+      ...f.types.map((t: Obj) =>
+        `| ${t.displayName} | ${String((t.prefixes ?? []).join(", ")) || "?"} | ${
+          t.length ? (t.length.min === t.length.max ? String(t.length.min) : `${t.length.min}–${t.length.max}`) : "?"
+        } |`
+      ),
+    );
+  } else if (f.prefixes.length) {
+    out.push(`Keys start with ${f.prefixes.join(", ")}.${f.length ? ` ${f.length}.` : ""}`);
+  } else {
+    out.push("The format is not documented.");
+  }
+  const keyTypes = b.keyTypes?.value?.types ?? [];
+  if (keyTypes.length > 1) out.push("", ...keyTypes.map((k: Obj) => `- **${k.name}.** ${k.what}`));
+  const perms = b.perms?.value;
+  if (perms?.options?.length) out.push("", `Permissions: ${perms.options.join("; ")}`);
+  if (f.expiry?.options?.length) out.push("", `Expiry: ${f.expiry.options.join("; ")}`);
   const errs = d.errors?.value ?? [];
   if (errs.length) {
     out.push("", "## Errors without a working key", "");
@@ -651,14 +679,41 @@ function renderMd(p: Page): string {
       "## Test a key",
       "",
       "```sh",
-      `curl -s -o /dev/null -w "%{http_code}\\n" -H "${check.header}: ${
+      `curl -s -o /dev/null -w "%{http_code}\\n" ${
+        check.method && check.method !== "GET" ? `-X ${check.method} ` : ""
+      }-H "${check.header}: ${
         String(check.value).replace("{key}", `$${f.env ?? "KEY"}`)
       }" ${check.url}`,
       "```",
       "",
     );
   }
-  if (b.revoke?.value?.how) out.push("## Revoke", "", b.revoke.value.how, "");
+  out.push("", "## Revoke", "");
+  if (b.revoke?.value?.how) out.push(b.revoke.value.how, "");
+  else {
+    out.push(
+      f.keysPage
+        ? `Keys are listed on ${f.keysPage}; how ${p.name} revokes them is not stated in our sources yet.`
+        : `How ${p.name} revokes keys is not stated in our sources yet.`,
+      "",
+    );
+  }
+  out.push(
+    `${BRAND} revokes only keys it made, on the site itself, after checking it has the right row: \`${CLI} revoke <id>\`.`,
+  );
+  if (d.story?.paragraphs?.length) {
+    out.push("", `## Why ${p.name}`, "", ...d.story.paragraphs.flatMap((x: string) => [x, ""]));
+  }
+  if ((d.ideas?.value ?? []).length) out.push("", "## Try it", "", ...d.ideas.value.map((x: string) => `- ${x}`));
+  if (related.length) {
+    out.push("", "## Related", "", ...related.map((r) => `- [${r.name} API key](${SITE_URL}/keys/${r.site}/)`));
+  }
+  out.push(
+    "",
+    `You make the account; ${BRAND} makes the key: \`${CLI} get ${p.site}\` opens ${
+      host(f.keysPage ?? "") || p.name
+    } in your logged-in browser and writes ${f.env ?? "the key"} to your .env or vault.`,
+  );
   return out.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
 }
 
@@ -1205,7 +1260,7 @@ export async function build(out = OUT): Promise<string[]> {
   await put("docs/index.html", renderDocs(pages));
   for (const p of pages) {
     await put(`keys/${p.site}/index.html`, renderPage(p, pages));
-    await put(`keys/${p.site}.md`, renderMd(p));
+    await put(`keys/${p.site}.md`, renderMd(p, pages));
   }
   // Category hub pages: every category with two or more sites. Categories with one site get
   // no page (the directory anchor and the site page cover them).
