@@ -555,9 +555,9 @@ async function runRecipeV1(site, recipe, opts, onMint) {
         if (found) break; // we already have the key; skip the tidy-up rather than click off-site
         throw new RunError("off-domain", `The page left the recipe's domains before step ${i}; stopped`, where);
       }
-      if (!before && !found) { // first non-empty key list we see = the "before" picture
+      if (!before && !found) { // first key list we see = the "before" picture; an empty list counts (first key on the account)
         const rows = await inPage(tab.id, listKeyRows).catch(() => null);
-        if (rows && rows.length) before = rows;
+        if (Array.isArray(rows)) before = rows;
       }
       if (i === mintAt && fromResponse) {
         await inPage(tab.id, armNetHook, { nonce, urlPrefix: read.urlPrefix, prefix: read.prefix || "", ttl: 180000 }).catch(() => false);
@@ -817,9 +817,9 @@ async function runRecipeV2(site, recipe, opts, onMint) {
         if (found) break;
         throw new RunError("off-domain", `The page left the recipe's domains before step ${i}; stopped`, where);
       }
-      if (!before && !found) {
+      if (!before && !found) { // first key list we see = the "before" picture; an empty list counts (first key on the account)
         const rows = await inPage(tab.id, listKeyRows).catch(() => null);
-        if (rows && rows.length) before = rows;
+        if (Array.isArray(rows)) before = rows;
       }
       if (i === mintAt && fromResponse) {
         await inPage(tab.id, armNetHook, { nonce, urlPrefix: read.urlPrefix, prefix: read.prefix || "", ttl: 180000 }).catch(() => false);

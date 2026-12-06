@@ -8,7 +8,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-function load({ tabUrl = "https://platform.example.com/keys", fetchImpl } = {}) {
+function load({ tabUrl = "https://platform.example.com/keys", fetchImpl, script } = {}) {
   const store = {};
   const calls = [];
   const tab = { id: 7, windowId: 1, url: tabUrl, title: "Keys", status: "complete" };
@@ -20,12 +20,22 @@ function load({ tabUrl = "https://platform.example.com/keys", fetchImpl } = {}) 
     identity: { getProfileUserInfo: async () => ({ email: "" }) },
     tabs: {
       get: async () => tab, create: async (o) => { calls.push(["create", o.url]); return tab; },
+      remove: async (_id) => { calls.push(["remove"]); },
       update: async (_id, o) => { calls.push(["update", o.url]); if (o.url) tab.url = o.url; return tab; },
       query: async () => { calls.push(["query"]); return [tab]; },
       captureVisibleTab: async () => { calls.push(["capture"]); return "data:image/png;base64,AAAA"; },
     },
     windows: { update: async () => ({}) },
-    scripting: { executeScript: async (o) => { calls.push(["exec", o.world, o.func ? o.func.name : (o.files || []).join()]); const n = o.func && o.func.name; return [{ result: n === "keyOverlay" ? { ok: true, masked: 1 } : n === "looksLikeLogin" ? false : { ok: false, why: "fake page" } }]; } },
+    scripting: { executeScript: async (o) => {
+      calls.push(["exec", o.world, o.func ? o.func.name : (o.files || []).join()]);
+      const n = o.func && o.func.name;
+      let result = n === "keyOverlay" ? { ok: true, masked: 1 } : n === "looksLikeLogin" ? false : { ok: false, why: "fake page" };
+      if (script && n && Object.prototype.hasOwnProperty.call(script, n)) {
+        const v = script[n];
+        result = typeof v === "function" ? v((o.args || [])[0]) : v;
+      }
+      return [{ result }];
+    } },
     permissions: { contains: async () => false },
   };
   const ctx = vm.createContext({
@@ -173,4 +183,37 @@ test("finish by hand: a job from the Python helper (8799) still pastes back to 8
   assert.strictEqual(r.ok, false);
   assert.ok(/paired/.test(r.error));
   assert.strictEqual(seen.length, 1, "nothing went to 8798");
+});
+
+test("a first key on an empty keys page still pins the row: the empty before-picture counts", async () => {
+  // The keys table starts empty ("no keys yet"): the run still takes its before-picture, so the one
+  // row that appears after the mint is pinned (certain) instead of landing unpinable (grade none).
+  let minted = false;
+  const ROW = { ids: ["row-1"], display: "mk_ab...9z", text: "test mk_ab...9z" };
+  const b = load({
+    script: {
+      listKeyRows: () => (minted ? [ROW] : []),
+      doStep: (step) => { if (step && step.mints) minted = true; return { ok: true }; },
+      readKey: () => (minted ? "mk_" + "fake0".repeat(8) + "9z" : null),
+      markPreMint: () => ({ ok: true, count: 0 }),
+      pageAccount: () => null,
+      pageFingerprint: () => null,
+    },
+  });
+  const recipe = {
+    domains: ["platform.example.com"],
+    startUrl: "https://platform.example.com/keys",
+    steps: [
+      { action: "click", text: "New" },
+      { action: "fill", selector: "#name", value: "test" },
+      { action: "click", text: "Create", mints: true },
+      { action: "readKey", prefix: "mk_" },
+    ],
+  };
+  const r = await run(b, { cmd: "get", site: "example", args: { site: "example", label: "test", recipe } });
+  assert.ok(r.key, "read a key");
+  assert.strictEqual(r.sawBefore, true, "the empty list was still a before-picture");
+  assert.strictEqual(r.newRows.length, 1, "exactly one new row");
+  assert.strictEqual(r.newRows[0].display, "mk_ab...9z");
+  assert.ok(b.calls.some((c) => c[0] === "remove"), "work tab closed");
 });
