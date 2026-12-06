@@ -142,6 +142,12 @@ function facts(p: Page) {
 /** "a Groq" / "an OpenAI". */
 const an = (name: string) => `${/^[AEIOU]/i.test(name) ? "an" : "a"} ${name}`;
 
+/** The article alone: "a Groq", "an OpenAI". */
+const art = (name: string) => (/^[AEIOU]/i.test(name) ? "an" : "a");
+
+/** Never "API API": "Anthropic Claude API" -> "Anthropic Claude API key", "Groq" -> "Groq API key". */
+const keyName = (name: string) => (/ api$/i.test(name) ? `${name} key` : `${name} API key`);
+
 /** "LLM inference" -> "llm-inference". */
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
@@ -161,7 +167,7 @@ const yesNo = (x: boolean | null | undefined, yes: string, no: string) =>
 function answer(p: Page): string {
   const f = facts(p);
   const free = f.pricing.freeTier === true ? "has a free tier" : f.pricing.freeTier === false ? "is paid only" : "";
-  return `Create ${an(p.name)} API key on ${
+  return `Create ${art(p.name)} ${keyName(p.name)} on ${
     f.keysPage ? f.keysPage.replace(/^https?:\/\//, "") : "the dashboard"
   }${f.env ? `, then put it in ${f.env}` : ""}. ${p.name} ${free || "pricing: see below"}.${
     f.prefixes.length ? ` Keys start with ${f.prefixes.join(", ")}.` : ""
@@ -268,8 +274,8 @@ function renderPage(p: Page, all: Page[]): string {
   else if (f.pricing.freeTier === false) bits.push("pricing");
   if (f.prefixes.length && bits.length === 0) bits.push("key format");
   bits.push(curl ? "test & revoke" : "revoke");
-  const title = `How to get ${an(p.name)} API key: ${bits.join(", ")} (${new Date().getFullYear()})`;
-  const head = `Create ${an(p.name)} API key on ${
+  const title = `How to get ${art(p.name)} ${keyName(p.name)}: ${bits.join(", ")} (${new Date().getFullYear()})`;
+  const head = `Create ${art(p.name)} ${keyName(p.name)} on ${
     f.keysPage ? f.keysPage.replace(/^https?:\/\//, "") : "the dashboard"
   }${f.env ? ` and put it in ${f.env}` : ""}. ${
     f.pricing.freeTier === true ? "Free tier. " : f.pricing.freeTier === false ? "No free tier. " : ""
@@ -285,7 +291,7 @@ function renderPage(p: Page, all: Page[]): string {
       headline: title,
       description: desc,
       dateModified: modified,
-      about: { "@type": "SoftwareApplication", name: `${p.name} API`, applicationCategory: cat },
+      about: { "@type": "SoftwareApplication", name: `${p.name.replace(/ api$/i, "")} API`, applicationCategory: cat },
       publisher: { "@type": "Organization", name: BRAND, url: SITE_URL },
       mainEntityOfPage: url,
     },
@@ -400,12 +406,12 @@ function renderPage(p: Page, all: Page[]): string {
 
   const byHand = (d.steps?.value ?? []).length
     ? `<section id="steps">
-  <h2>Get ${esc(an(p.name))} API key by hand</h2>
+  <h2>Get ${art(p.name)} ${esc(keyName(p.name))} by hand</h2>
   <ol class="steps">${(d.steps.value as string[]).map((s) => `<li>${inline(s)}</li>`).join("")}</ol>
   ${sourceLink(d.steps)}
 </section>`
     : `<section id="steps">
-  <h2>Get ${esc(an(p.name))} API key by hand</h2>
+  <h2>Get ${art(p.name)} ${esc(keyName(p.name))} by hand</h2>
   <p>${
     f.keysPage
       ? `Keys live on the <a href="${esc(f.keysPage)}" rel="nofollow">${
@@ -419,7 +425,7 @@ function renderPage(p: Page, all: Page[]): string {
 </section>`;
 
   const pricing = `<section id="pricing">
-  <h2>Is the ${esc(p.name)} API free?</h2>
+  <h2>Is the ${esc(p.name.replace(/ api$/i, ""))} API free?</h2>
   <p>${inline(f.pricing.summary ?? "Not checked yet.")}</p>
   ${d.pricing?.note ? `<p class="note">${inline(d.pricing.note)}</p>` : ""}
   ${sourceLink(d.pricing)}
@@ -515,7 +521,7 @@ function renderPage(p: Page, all: Page[]): string {
     catHasPage ? `<a href="/keys/category/${slug(cat)}/">${esc(cat)}</a>` : esc(cat)
   }<span>/</span>${esc(p.name)}</nav>
   <header class="page-head">
-    <h1>How to get ${esc(an(p.name))} API key</h1>
+    <h1>How to get ${art(p.name)} ${esc(keyName(p.name))}</h1>
     <p class="lede">${lede(p)}</p>
   </header>
   <div class="layout">
@@ -608,7 +614,7 @@ function renderMd(p: Page, all: Page[]): string {
     .sort((a, b) => a.name.localeCompare(b.name));
   const related = [...curated, ...back].slice(0, 6);
   const out: string[] = [
-    `# How to get ${an(p.name)} API key`,
+    `# How to get ${art(p.name)} ${keyName(p.name)}`,
     "",
     answer(p),
     "",
@@ -706,7 +712,7 @@ function renderMd(p: Page, all: Page[]): string {
   }
   if ((d.ideas?.value ?? []).length) out.push("", "## Try it", "", ...d.ideas.value.map((x: string) => `- ${x}`));
   if (related.length) {
-    out.push("", "## Related", "", ...related.map((r) => `- [${r.name} API key](${SITE_URL}/keys/${r.site}/)`));
+    out.push("", "## Related", "", ...related.map((r) => `- [${keyName(r.name)}](${SITE_URL}/keys/${r.site}/)`));
   }
   out.push(
     "",
@@ -1310,7 +1316,7 @@ export async function build(out = OUT): Promise<string[]> {
       "",
       "## Sites",
       "",
-      ...pages.filter(live).map((p) => `- [${p.name} API key](${SITE_URL}/keys/${p.site}.md): ${answer(p)}`),
+      ...pages.filter(live).map((p) => `- [${keyName(p.name)}](${SITE_URL}/keys/${p.site}.md): ${answer(p)}`),
       "",
       "## Data",
       "",
