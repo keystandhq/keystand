@@ -9,7 +9,7 @@
     "paragraphs": [
       "Mistral pairs open-weight releases with hosted Studio APIs. Builders get flexible choices for different workloads: Mistral Large 4 handles heavy coding and reasoning, Mistral Small keeps everyday jobs lightweight, and open weights like Mistral 7B remain available under Apache 2.0.",
       "Token billing is straightforward: Mistral Large costs $0.5 /M tokens in and $1.5 /M tokens out. Running high-volume work through batch processing knocks 50% off the bill, while prompt caching cuts input costs by up to 90%. Every key belongs to a specific workspace and shows its full secret only once at creation.",
-      "API access requires an account with billing enabled, and you take care of the account creation, payments, and two-factor authentication yourself. When you need credentials in place, `keystand get mistral` opens the keys page in your browser, creates the workspace key, and writes `MISTRAL_API_KEY` straight to your environment or vault so your agent never handles the plaintext."
+      "API access requires an account with billing enabled, and you take care of the account creation and payments yourself. When you need credentials in place, `keystand get mistral` opens the keys page in your browser, creates the workspace key, and writes `MISTRAL_API_KEY` straight to your environment or vault so your agent never handles the plaintext."
     ],
     "sources": [
       "https://mistral.ai/pricing",

@@ -9,7 +9,7 @@
     "paragraphs": [
       "SendGrid is the email workhorse of the web. It handles transactional messages and marketing campaigns through a focused API, with endpoints for sending mail, managing contacts, and tracking delivery events. The permissions model is built for safety: rather than handing an application full access to an entire account, custom keys can be restricted to individual actions like mail send.",
       "Starting out is straightforward: a new account gets a free trial of 100 emails per day for 60 days, with no credit card required. The limitation is time: once those 60 days end, sending more mail requires an upgraded plan. Accounts are also capped at 100 API keys, and the console displays each key only once at creation.",
-      "You handle account registration and two-factor authentication in your browser. Once logged in, running `keystand get sendgrid` generates the key and writes it directly to your SENDGRID_API_KEY environment variable. Your coding agent gets the credential it needs to dispatch email, while the secret token stays off the screen."
+      "You handle account registration in your browser. Once logged in, running `keystand get sendgrid` generates the key and writes it directly to your SENDGRID_API_KEY environment variable. Your coding agent gets the credential it needs to dispatch email, while the secret token stays off the screen."
     ],
     "sources": [
       "https://sendgrid.com/pricing",

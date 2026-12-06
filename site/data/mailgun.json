@@ -9,7 +9,7 @@
     "paragraphs": [
       "Mailgun focuses squarely on developer email delivery through REST APIs and SMTP relay. What sets it apart is domain-level isolation: rather than handing an application full control over the account, sending can be restricted to a domain sending key that only posts messages for one domain. That boundary keeps a project confined to its own sending address.",
       "Testing is inexpensive, but tight: the free plan provides 100 emails per day and keeps logs for 1 day. Stepping up to real production traffic starts on the Basic plan at $15/mo for 10,000 emails per month. The trade-off is well worth it, since incoming routes and webhook tracking work right away without running an email server.",
-      "Keystand makes handing credentials to local tools safe and quick. You create the Mailgun account, verify your domain, and handle any two-factor checks yourself. When your coding agent needs credentials, running `keystand get mailgun` opens the dashboard in your browser, creates the key, and writes `MAILGUN_API_KEY` straight to your environment file while keeping the secret away from the agent's prompt."
+      "Keystand makes handing credentials to local tools safe and quick. You create the Mailgun account and verify your domain. When your coding agent needs credentials, running `keystand get mailgun` opens the dashboard in your browser, creates the key, and writes `MAILGUN_API_KEY` straight to your environment file while keeping the secret away from the agent's prompt."
     ],
     "sources": [
       "https://mailgun.com/pricing",

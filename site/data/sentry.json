@@ -9,7 +9,7 @@
     "paragraphs": [
       "Sentry tracks crashes and traces spans across your stack so bugs get caught before users report them. When an unhandled exception fires, it captures the stack trace, request headers, and release version. For solo developers, the free Developer plan costs $0 and covers 1 user with 5k errors, 5GB of logs, and 5M spans each month.",
       "Managing credentials comes with strict trade-offs: personal tokens prefixed with sntryu_ cannot change their scopes after creation, while organization tokens starting with sntrys_ are shown only once in the dashboard. Lose an organization token, and it is gone for good.",
-      "Keystand keeps your agent from handling raw secrets. You set up the account, handle billing, and complete two-factor authentication in the browser: Keystand never signs up, pays, or manages 2FA for you. Running `keystand get sentry` opens the token settings, creates the credential, and writes `SENTRY_AUTH_TOKEN` to your environment file so your app can ship telemetry safely."
+      "Keystand keeps your agent from handling raw secrets. You set up the account and handle billing in the browser: Keystand never pays for you. Running `keystand get sentry` opens the token settings, creates the credential, and writes `SENTRY_AUTH_TOKEN` to your environment file so your app can ship telemetry safely."
     ],
     "sources": [
       "https://sentry.io/pricing",

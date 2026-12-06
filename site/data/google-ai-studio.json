@@ -9,7 +9,7 @@
     "paragraphs": [
       "Google AI Studio is the direct door to the Gemini API, tied into Google Cloud. New accounts get an automatic default project and a key after accepting terms, while existing Cloud users can import up to 50 projects alongside 10 created in the studio. Since 2026-05-28, new keys default to authorization keys bound to a Google Cloud service account, keeping requests restricted to the Generative Language API with fast enforcement if a credential leaks.",
       "Budgeting has its own quirk: monthly spending caps apply per project or billing tier, never per key. The project spend cap is experimental, with billing latency around 10 minutes, so batch jobs and long agent sessions can still cause overages. Gemini API also rejects unrestricted standard keys, making service account auth keys the sensible choice.",
-      "You handle the Google account sign-in, project setup, and billing. When you run `keystand get google-ai-studio`, Keystand opens the dashboard in your browser, creates the key, and saves `GEMINI_API_KEY` directly to your .env file or vault. Your agent gets access without ever touching your browser session."
+      "You handle the project setup and billing. When you run `keystand get google-ai-studio`, Keystand opens the dashboard in your browser, creates the key, and saves `GEMINI_API_KEY` directly to your .env file or vault. Your agent gets access without ever touching your browser session."
     ],
     "sources": [
       "https://ai.google.dev/gemini-api/docs/api-key",

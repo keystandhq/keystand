@@ -9,7 +9,7 @@
     "paragraphs": [
       "Search engines built for people return page titles and blue links, but agents need something else entirely: clean text, page extraction, and cited research ready for an LLM prompt. Tavily serves as that web access layer, running real-time searches, URL mapping, and site crawls. You start with 1,000 free API credits every month without entering a credit card.",
       "There is a sensible ceiling: basic searches consume 1 credit and advanced queries take 2, and once credits run out, requests stop until the first day of each month. Higher volume simply draws from Pay As You Go at $0.008 per credit.",
-      "Setting up the account is your job, since Keystand never signs up, pays, or completes 2FA for anyone. Once you are logged in, running `keystand get tavily` launches your browser, generates a new API key, and stores `TAVILY_API_KEY` directly in your local environment file so your tools can reach the web while keeping credentials out of agent prompts."
+      "Setting up the account is your job, since Keystand never pays for anyone. Once you are logged in, running `keystand get tavily` launches your browser, generates a new API key, and stores `TAVILY_API_KEY` directly in your local environment file so your tools can reach the web while keeping credentials out of agent prompts."
     ],
     "sources": [
       "https://docs.tavily.com/documentation/quickstart",

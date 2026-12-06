@@ -9,7 +9,7 @@
     "paragraphs": [
       "Cloudflare runs an enormous global edge network where compute sits right next to the user. Workers spin up instantly, and the free allowance is generous: 100k requests every day at zero cost. Fast DNS, unmetered DDoS protection, and universal SSL come standard without paying a cent.",
       "Managing permissions requires careful attention, though. You navigate policies across accounts and zones, choose between Edit or Read access, configure client IP filters or TTL expirations, and face one strict rule: the token secret is only shown once. Miss copying it from the confirmation screen, and you have to roll a new token.",
-      "You handle account registration and two-factor authentication yourself; Keystand never touches signups, billing, or login credentials. When you run `keystand get cloudflare`, it opens your dashboard, mints a scoped user token with the `cfut_` prefix, and deposits `CLOUDFLARE_API_TOKEN` directly into your local environment file so your AI agent never sees the secret."
+      "You handle account registration and billing yourself; Keystand never touches your login credentials. When you run `keystand get cloudflare`, it opens your dashboard, mints a scoped user token with the `cfut_` prefix, and deposits `CLOUDFLARE_API_TOKEN` directly into your local environment file so your AI agent never sees the secret."
     ],
     "sources": [
       "https://cloudflare.com/pricing",

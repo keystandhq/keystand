@@ -3036,6 +3036,48 @@
           }
         ]
       }
+    },
+    {
+      "id": "cursor.api",
+      "site": "cursor",
+      "displayName": "Grok Build (Cursor) API key",
+      "secret": true,
+      "regex": "grok_[A-Za-z0-9]{97}",
+      "prefixes": [
+        "grok_"
+      ],
+      "length": {
+        "min": 102,
+        "max": 102
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [],
+      "envVars": [
+        "CURSOR_API_KEY"
+      ],
+      "brief": "briefs/cursor.json",
+      "recipe": "recipes/cursor.json",
+      "display": {
+        "shape": "PREFIX_TAIL",
+        "tail": 4,
+        "confidence": "observed"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "observed live 2026-12-06: a Cursor-type key minted in the Grok dashboard is grok_ followed by 97 characters (102 total); charset assumed alphanumeric, first visible characters were hex-like",
+      "confidence": "observed",
+      "sources": [
+        "recipes/cursor.json (agent-verified: minted)",
+        "https://docs.grok.com/build/agents-window/api"
+      ],
+      "notes": "The docs illustrate crsr_ followed by 64 characters; that format was not seen live — the dashboard's Cursor key type mints grok_ keys (102 chars). Key rows display 'grok_...<last4>' and carry an internal id 'cursor-fine-grained:<32 chars>' in the row key. The Grok API key type (separate, prepaid, payment-method required) may use another format; not cataloged.",
+      "selfTest": {
+        "matches": [
+          {
+            "len": 102
+          }
+        ]
+      }
     }
   ]
 }

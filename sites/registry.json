@@ -385,6 +385,21 @@
         "https://developer.atlassian.com/cloud/jira/platform/rest/v3/intro/#authentication",
         "https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-myself/#api-rest-api-3-myself-get"
       ]
+    },
+    "cursor": {
+      "domains": [
+        "grok.com",
+        "cursor.com"
+      ],
+      "reviewed": "2026-12-06",
+      "evidence": [
+        "https://docs.grok.com/build/agents-window/security/api-keys",
+        "https://docs.grok.com/build/agents-window/api",
+        "recipes/cursor.json (agent-verified: lifecycle)"
+      ],
+      "docs": [
+        "docs.grok.com"
+      ]
     }
   }
 }

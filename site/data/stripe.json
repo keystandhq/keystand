@@ -9,7 +9,7 @@
     "paragraphs": [
       "Stripe turned internet commerce into clean developer primitives: card, wallet, and bank payments across 195+ countries, backed by pay-as-you-go pricing with no setup or monthly fees. The per-charge rate depends on your country, and live API requests sustain 100 requests per second. It is the foundation for online commerce for good reason.",
       "Giving an autonomous agent free rein with money is risky. Unrestricted secret keys (`sk_`) grant full access to every API resource, but Stripe offers restricted keys (`rk_`) scoped to specific resources with Read or Write permissions. Better yet: restricted keys tagged for AI agents trigger approval rules on sensitive actions like payouts and refunds before any money moves.",
-      "Creating the account, handling two-factor verification, and topping up remain your responsibility. Once you are signed in, running `keystand get stripe` opens your dashboard, creates the restricted key, and writes `STRIPE_API_KEY` directly to your .env or vault. Your software gets the credentials it needs, while the agent itself never touches the key."
+      "Creating the account and topping up remain your responsibility. Once you are signed in, running `keystand get stripe` opens your dashboard, creates the restricted key, and writes `STRIPE_API_KEY` directly to your .env or vault. Your software gets the credentials it needs, while the agent itself never touches the key."
     ],
     "sources": [
       "https://stripe.com/pricing",

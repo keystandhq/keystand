@@ -9,7 +9,7 @@
     "paragraphs": [
       "Together AI is an open-source model powerhouse: it serves over 100 open-weight models through serverless APIs with no provisioning latency. You get instant access to models like DeepSeek V4.1 Flash alongside Whisper Large v3 for speech and Qwen3.8 Flash for fast chat. Better yet, Together supports both OpenAI and Anthropic client formats, so existing code migrates over by swapping the endpoint URL.",
       "The pricing runs strictly on serverless tokens: DeepSeek V4.1 Flash costs $0.30 per million input tokens, while Ternary Bonsai 27B is completely free. There is one real drawback to keep in mind: Together does not support per-key spend caps or rate limits. Every project key has full run of that project's resources, and if auto-recharge is active, runaway calls will keep drawing against your card.",
-      "You handle creating the account, adding billing, and passing any 2FA checks. When your agent needs credentials, run `keystand get together`. Keystand opens the keys page in your active browser, creates a dedicated project key, and writes `TOGETHER_API_KEY` to your `.env` or vault so the agent never touches the raw secret."
+      "You handle creating the account and adding billing. When your agent needs credentials, run `keystand get together`. Keystand opens the keys page in your active browser, creates a dedicated project key, and writes `TOGETHER_API_KEY` to your `.env` or vault so the agent never touches the raw secret."
     ],
     "sources": [
       "https://together.ai/pricing",

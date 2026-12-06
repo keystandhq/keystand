@@ -9,7 +9,7 @@
     "paragraphs": [
       "GitHub hosts code repositories and powers developer automation through its REST and GraphQL APIs. When scripts or coding agents need to interact with repositories from the command line, personal access tokens take the place of passwords.",
       "The recommended route is fine-grained personal access tokens: each token belongs to one user or organization, targets only selected repositories, and grants narrow permissions. GitHub caps each user at 50 fine-grained personal access tokens, and any token left unused for a year is deleted automatically.",
-      "Account security stays in your hands: you handle your login and two-factor authentication in the browser. When your agent needs credentials, running `keystand get github` creates the scoped token and writes `GH_TOKEN` directly into your environment file or vault so the agent never touches your account secrets."
+      "Account security stays in your hands: your agent can sign you in when a site asks, or Keystand waits for you. When your agent needs credentials, running `keystand get github` creates the scoped token and writes `GH_TOKEN` directly into your environment file or vault so the agent never touches your account secrets."
     ],
     "sources": [
       "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens",

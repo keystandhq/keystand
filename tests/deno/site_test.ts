@@ -36,6 +36,54 @@ Deno.test("site builds, and no page carries an email or a key-shaped string", as
   }
 });
 
+Deno.test("the two comparison hubs cross-link, carry markdown twins and list every site", async () => {
+  const out = await Deno.makeTempDir();
+  try {
+    const files = await build(out);
+    for (const hub of ["free-ai-api-keys", "api-key-formats"]) {
+      assert(files.includes(`${hub}/index.html`), `${hub} page built`);
+      assert(files.includes(`${hub}.md`), `${hub} markdown twin built`);
+      const html = await Deno.readTextFile(`${out}/${hub}/index.html`);
+      assert(html.includes('rel="alternate"'), `alternate markdown link in ${hub}`);
+    }
+    const free = await Deno.readTextFile(`${out}/free-ai-api-keys/index.html`);
+    const formats = await Deno.readTextFile(`${out}/api-key-formats/index.html`);
+    assert(free.includes('href="/api-key-formats/"'), "free hub links to formats hub");
+    assert(formats.includes('href="/free-ai-api-keys/"'), "formats hub links to free hub");
+    // every site page is a row in both tables and links back to the formats hub,
+    // and every markdown twin carries both comparison-hub URLs
+    const siteFiles = files.filter((f) => /^keys\/[^/]+\/index\.html$/.test(f) || /^keys\/[^/]+\.md$/.test(f));
+    for (const rel of siteFiles) {
+      const isMd = rel.endsWith(".md");
+      const site = rel.split("/")[1].replace(/\.md$/, "");
+      assert(free.includes(`href="/keys/${site}/"`), `row for ${site} in free hub`);
+      assert(formats.includes(`href="/keys/${site}/"`), `row for ${site} in formats hub`);
+      const text = await Deno.readTextFile(`${out}/${rel}`);
+      if (isMd) {
+        assert(text.includes("/free-ai-api-keys/"), `free-tier link in ${site} md twin`);
+        assert(text.includes("/api-key-formats/"), `formats link in ${site} md twin`);
+      } else {
+        assert(text.includes('href="/api-key-formats/"'), `format-section link in ${site}`);
+      }
+    }
+    // the homepage and the docs page link both comparison hubs
+    const home = await Deno.readTextFile(`${out}/index.html`);
+    const docs = await Deno.readTextFile(`${out}/docs/index.html`);
+    for (const page of [home, docs]) {
+      assert(page.includes('href="/free-ai-api-keys/"'), "home/docs links the free hub");
+      assert(page.includes('href="/api-key-formats/"'), "home/docs links the formats hub");
+    }
+    const llms = await Deno.readTextFile(`${out}/llms.txt`);
+    assert(llms.includes("/api-key-formats.md") && llms.includes("/free-ai-api-keys.md"), "both twins in llms.txt");
+    assert(llms.includes("## Commands"), "command vocabulary in llms.txt");
+    assert(llms.includes("/docs/"), "docs link in llms.txt");
+    const sm = await Deno.readTextFile(`${out}/sitemap.xml`);
+    assert(sm.includes("/api-key-formats/") && sm.includes("/free-ai-api-keys/"), "both hubs in sitemap");
+  } finally {
+    await Deno.remove(out, { recursive: true });
+  }
+});
+
 Deno.test("recipe notes never reach the site (same rule as the feed)", async () => {
   const out = await Deno.makeTempDir();
   try {

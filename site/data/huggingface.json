@@ -9,7 +9,7 @@
     "paragraphs": [
       "Hugging Face Hub is the central gathering place for open-source machine learning. Developers use it to host models, share datasets, and launch demos on Spaces. Whether you download existing checkpoints or build applications with their Python libraries, the repository ecosystem keeps project assets in one place.",
       "Token permissions require some thought: tokens can grant broad read or write privileges, or fine-grained access limited to chosen models. Tokens left unused for a year expire automatically, though active requests reset the countdown. For heavier workloads, the PRO plan starts at $9 a month with $2 in monthly inference credits.",
-      "Running `keystand get huggingface` makes credential setup straightforward. You handle the sign up, 2FA, and billing directly on the site. Keystand opens the token settings, creates the token, and writes `HF_TOKEN` straight to your environment file so your agent never handles the secret."
+      "Running `keystand get huggingface` makes credential setup straightforward. You handle the sign up and billing directly on the site. Keystand opens the token settings, creates the token, and writes `HF_TOKEN` straight to your environment file so your agent never handles the secret."
     ],
     "sources": [
       "https://huggingface.co/docs/hub/security-tokens",

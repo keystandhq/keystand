@@ -9,7 +9,7 @@
     "paragraphs": [
       "The premise is straightforward: Replicate runs thousands of open-source machine learning models behind clean API endpoints without forcing you to manage GPU servers. The catalog covers everything from text-to-image models like black-forest-labs/flux-schnell to custom code packaged with Cog. You only pay for what you run, whether that is billed by output images or hardware execution time down to the second.",
       "The catch sits in how private hardware is billed: custom models on dedicated machines charge for setup and idle waiting time, unless they qualify as fast booting fine-tunes. On public models, though, you only pay for active processing time. Replicate also polices token safety aggressively, scanning public GitHub repositories and disabling leaked credentials automatically.",
-      "Keystand takes care of the handoff. You create the Replicate account, handle billing, and complete any two-factor verification yourself. When an AI agent needs access, `keystand get replicate` opens the tokens page in your browser, creates a 40-character token starting with r8_, and saves REPLICATE_API_TOKEN directly into your environment file so the agent never handles the raw key."
+      "Keystand takes care of the handoff. You create the Replicate account and handle billing yourself. When an AI agent needs access, `keystand get replicate` opens the tokens page in your browser, creates a 40-character token starting with r8_, and saves REPLICATE_API_TOKEN directly into your environment file so the agent never handles the raw key."
     ],
     "sources": [
       "https://replicate.com/pricing",

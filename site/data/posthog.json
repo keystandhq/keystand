@@ -9,7 +9,7 @@
     "paragraphs": [
       "PostHog bundles product analytics, session replay, feature flags, and error tracking in its developer platform. The commercial stance is unusual: 97% of companies use PostHog for free, and getting started requires no credit card. Every month the free allowance resets completely, giving teams 1M analytics events, 5K session replays, and 1M feature flag requests.",
       "There is a trade-off to keep in mind. On the free plan, usage stops hard once you cross the limits: extra events drop, and data retention caps at 1 year. Account access uses personal API keys, capped at 10 per user, and PostHog never shows the secret again after you leave the page.",
-      "Keystand never creates your account, pays, or manages 2FA; that remains your responsibility. You sign up, log in through your browser, and run `keystand get posthog`. The tool opens your settings, creates a personal API key with only the scopes your script needs, and writes it directly to your environment file, so your AI agent never sees the secret."
+      "Keystand never creates your account or pays; that remains your responsibility. You sign up through your browser and run `keystand get posthog`. The tool opens your settings, creates a personal API key with only the scopes your script needs, and writes it directly to your environment file, so your AI agent never sees the secret."
     ],
     "sources": [
       "https://posthog.com/pricing",

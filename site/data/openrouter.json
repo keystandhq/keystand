@@ -9,7 +9,7 @@
     "paragraphs": [
       "Most model aggregators tack a markup onto every token, turning routing into an expensive tax. OpenRouter takes a different path: models sell at the provider's list price. Instead of charging per token, OpenRouter takes a flat fee when you buy credits, 5.5% on the Standard plan. That keeps costs predictable when experimenting across different labs.",
       "The real strength is reliability when providers stumble. If an endpoint errors, fallback routing automatically shifts traffic to an alternative provider, and Zero Completion Insurance ensures you never pay for a failed attempt. Better yet, individual API keys can carry strict credit limits like $50 and an expiry like 90 days. A rogue prompt loop cannot drain your entire account balance.",
-      "Setting up an account and funding credits remains your job, along with any two-factor checks. When it is time to wire up an agent, run `keystand get openrouter`. We open your dashboard in the browser, generate a scoped key, and save it straight to your `.env` file so the agent never handles raw secrets."
+      "Setting up an account and funding credits remains your job. When it is time to wire up an agent, run `keystand get openrouter`. We open your dashboard in the browser, generate a scoped key, and save it straight to your `.env` file so the agent never handles raw secrets."
     ],
     "sources": [
       "https://openrouter.ai/pricing",

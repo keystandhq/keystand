@@ -9,7 +9,7 @@
     "paragraphs": [
       "Most speech platforms round up audio or demand a credit card before letting anyone test an API. Deepgram does neither: new accounts get a $200 free credit with no expiration and no card required, which covers over 700 hours of Nova-3 transcription. On Pay as you go, audio is billed per second with no minimum duration or rounding, costing $0.29 an hour for streaming Nova-3 monolingual speech-to-text.",
       "Beyond transcription, text-to-speech costs are billed per 1,000 characters across models like Aura-1, Aura-2, and Flux TTS, while streaming with Flux STT runs $0.39 an hour. Pay as you go accounts support 150 concurrent streaming connections, with Smart Formatting included at no cost. Keys require careful handling: Deepgram shows the key secret only once upon creation, and access is governed by project roles including owner, admin, and member.",
-      "Account creation, billing, and two-factor authentication remain strictly your responsibility. When your tools need access, running `keystand get deepgram` opens the console in your browser, creates a project key, and writes `DEEPGRAM_API_KEY` directly to your environment file or secret vault so agents never inspect it. Keystand never signs up, pays, or manages accounts for you, keeping control firmly in human hands."
+      "Account creation and billing remain strictly your responsibility. When your tools need access, running `keystand get deepgram` opens the console in your browser, creates a project key, and writes `DEEPGRAM_API_KEY` directly to your environment file or secret vault so agents never inspect it. Keystand never pays or manages accounts for you, keeping control firmly in human hands."
     ],
     "sources": [
       "https://deepgram.com/pricing",

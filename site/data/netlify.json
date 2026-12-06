@@ -9,7 +9,7 @@
     "paragraphs": [
       "Netlify treats web hosting as an automated pipeline: push code to Git or send files to the API, and your site deploys globally with its own preview URL and atomic rollbacks. Everything runs around a unified credit pool for deploys, compute, bandwidth, and web requests, so there are no separate meters to juggle.",
       "The free tier includes a 300 credit limit each month, and the API allows up to 500 requests per minute. The downside is token permissions: Netlify personal access tokens grant full user account access without narrower scopes, and the UI displays the value only once upon creation. If you ever reset your account password, every existing token is permanently invalidated.",
-      "Keystand keeps automated tools running without giving them raw access to your credentials. You take care of signing up, billing, and two-factor authentication in the browser. When ready, run `keystand get netlify`. Keystand generates the personal access token and saves it directly to `NETLIFY_AUTH_TOKEN` in your environment, so your coding agent never sees the secret."
+      "Keystand keeps automated tools running without giving them raw access to your credentials. You take care of billing in the browser. When ready, run `keystand get netlify`. Keystand generates the personal access token and saves it directly to `NETLIFY_AUTH_TOKEN` in your environment, so your coding agent never sees the secret."
     ],
     "sources": [
       "https://netlify.com/pricing",

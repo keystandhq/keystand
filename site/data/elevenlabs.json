@@ -9,7 +9,7 @@
     "paragraphs": [
       "ElevenLabs is known for lifelike synthetic voices, and its speech API runs on a straightforward credit system: one character of text-to-speech costs one credit on flagship models like Eleven v4. The free plan gives 10,000 credits each month at no cost. If you outgrow that, the Starter plan begins at $1 for the first month and $6 per month after, giving you 30,000 credits.",
       "Keeping voice usage under control takes a little discipline. ElevenLabs lets you guard against surprise bills by setting a monthly character limit, scoped permissions, or an IP allowlist with up to 100 public addresses per key. Paid subscriptions roll unused credits over for up to two months, capped at twice your monthly quota, though entry tiers cap simultaneous traffic at 2 concurrent requests on Free and 3 on Starter.",
-      "When you wire ElevenLabs into an application, you handle the human steps: you create the account, choose your plan, and finish any two-factor verification. Once you are logged in, running `keystand get elevenlabs` opens your dashboard, creates the key, and writes `ELEVENLABS_API_KEY` to your `.env` or vault. Your agent never sees the raw credential."
+      "When you wire ElevenLabs into an application, you handle the human steps: you create the account and choose your plan. Once you are logged in, running `keystand get elevenlabs` opens your dashboard, creates the key, and writes `ELEVENLABS_API_KEY` to your `.env` or vault. Your agent never sees the raw credential."
     ],
     "sources": [
       "https://elevenlabs.io/pricing",
