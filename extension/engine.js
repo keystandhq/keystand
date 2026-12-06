@@ -11,6 +11,10 @@
 
 const KEY_SOURCE = "(?=[A-Za-z0-9_\\-.]*\\d)(?=[A-Za-z0-9_\\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\\-]|\\.(?=[A-Za-z0-9_\\-]{8})){23,}";
 const keyRegExp = (flags = "g") => new RegExp(KEY_SOURCE, flags);
+// Key-like strings never reach the agent: refusal diagnostics and error text use the same mask as `look`
+// (describePage). A page can carry secrets in surprising places (a project switcher button, a confirm dialog
+// listing the row), and the refusal's "what I saw" is exactly where they would leak into the CLI.
+const maskKeys = (s) => String(s || "").replace(keyRegExp(), (k) => `[KEY-LIKE ${(k.match(/^[A-Za-z]+[_\-]/) || [""])[0]}… ${k.length} chars]`);
 
 // Does a pasted string look like this site's key? {ok} or {ok: false, why} (why never echoes the value).
 function validateKey(key, prefix) {
@@ -260,8 +264,8 @@ function doStep(step) {
       if (el) break;
     }
   }
-  if (!el || !visible(el)) return { ok: false, why: el ? "not visible" : "not found", consent: !!window.__ksConsentDone, seen: deepQuery("button").filter(visible).map((b) => textOf(b)).slice(0, 15) };
-  if (step.dryRun) return { ok: true, found: (el.innerText || el.value || "").trim().slice(0, 40) }; // canary: locate only
+  if (!el || !visible(el)) return { ok: false, why: el ? "not visible" : "not found", consent: !!window.__ksConsentDone, seen: deepQuery("button").filter(visible).map((b) => maskKeys(textOf(b))).slice(0, 15) };
+  if (step.dryRun) return { ok: true, found: maskKeys((el.innerText || el.value || "").trim().slice(0, 40)) }; // canary: locate only
   if (step.action === "click") {
     el.scrollIntoView({ block: "center" });
     // Links that open a new tab would leave our work tab behind: open them here instead.
@@ -373,7 +377,7 @@ function selectApplied() {
     window.__ksPendingSelect = null;
     return { ok: true };
   }
-  return { ok: false, why: `the select shows "${shown.slice(0, 40)}", not "${(p.want || [""])[0]}"` };
+  return { ok: false, why: `the select shows "${maskKeys(shown.slice(0, 40))}", not "${maskKeys((p.want || [""])[0])}"` };
 }
 
 // step.from === "response": take what net-hook.js captured for this run (step.nonce), then fall back to the page.
@@ -1097,7 +1101,7 @@ function revokeStep(a) {
   if (t.length > 1) return { ok: false, refuse: true, why: `${t.length} confirm buttons match` };
   if (!t.length) { // name the dialog's actual buttons so the recipe can be fixed from one run
     const all = [...box.querySelectorAll("button, [role=button], input[type=submit], a")].filter((b) => visible(b) && b !== ctx.trigger && !b.contains(ctx.trigger));
-    return { ok: false, why: `confirm button not found in the dialog; it has: ${all.map((b) => `"${norm(label(b)) || "(unlabeled)"}"`).join(", ") || "no buttons"}` };
+    return { ok: false, why: `confirm button not found in the dialog; it has: ${all.map((b) => `"${maskKeys(norm(label(b))) || "(unlabeled)"}"`).join(", ") || "no buttons"}` };
   }
   if (t[0].disabled || t[0].hasAttribute("disabled") || t[0].getAttribute("aria-disabled") === "true") return { ok: false, why: "confirm button disabled" };
   return click(t[0]);

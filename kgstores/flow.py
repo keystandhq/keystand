@@ -55,10 +55,12 @@ def human(action, then=None):
 
 
 def key_hint(key: str, prefix: str = "") -> str:
-    """Enough to match the site's masked row; not enough to use. Short keys: length only."""
+    """Enough to match the site's masked row; not enough to use. Short keys: length only.
+    prefix=None (a recipe's readKey.prefix: null, a prefixless site) means the same as "": no prefix."""
+    n = len(prefix) if prefix else 0
     if len(key) < 20:
         return f"({len(key)} chars)"
-    return f"{key[:len(prefix) + 8]}…{key[-4:]}"
+    return f"{key[:n + 8]}…{key[-4:]}"
 
 
 class Project:

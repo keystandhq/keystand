@@ -239,6 +239,16 @@ test("doStep: fill {date+N}, pick by index, dialog first, labels with regex", ()
   assert.strictEqual(engine.doStep({ action: "click", textRe: "(" }).why, "bad textRe");
 });
 
+test("doStep: a not-found refusal masks key-like text in its seen list (no raw keys to the agent)", () => {
+  const kid = "p-" + "ab12".repeat(7); // key-shaped: 30 chars, letters and digits
+  mini.install(["body", ["button", "project id: " + kid], ["button", "Save"]]);
+  const r = engine.doStep({ action: "click", text: "Nope" });
+  assert.strictEqual(r.why, "not found");
+  assert.ok(r.seen.length >= 1, JSON.stringify(r));
+  for (const s of r.seen) assert.ok(!s.includes(kid), "raw key-like text in seen: " + s);
+  assert.ok(r.seen.some((s) => s.includes("[KEY-LIKE p-… 30 chars]")), JSON.stringify(r.seen));
+});
+
 test("listKeyRows: row button by any of several labels", () => {
   mini.install(["body", ["table", ["tbody",
     ["tr", { "data-row-key": "rowfake01" }, ["td", "agent-one"], ["td", "ex-ab...cdef"], ["td", ["button", { "aria-label": "Remove key" }, ""]]],

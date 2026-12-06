@@ -20,33 +20,39 @@
     {
       "action": "click",
       "selector": null,
-      "text": "API Keys"
+      "text": "API keys",
+      "note": "Sidebar link (lowercase k). console.deepgram.com lands on the project dashboard."
     },
     {
       "action": "click",
       "selector": null,
-      "text": "Create a New API Key"
+      "text": "Create a new API key",
+      "note": "Opens an inline form (not a dialog): name input, expiration radios (Never default), Advanced, Create key. In a background/throttled window this click can stall (Deepgram's SPA schedules it on timers) — run with the drive window focused."
     },
     {
       "action": "fill",
-      "selector": "input[name=\"comment\"]",
-      "value": "{label}"
+      "selector": "#key-name-input-id",
+      "value": "{label}",
+      "note": "Label 'Friendly name (comment)', placeholder 'My first useful key'"
     },
     {
       "action": "click",
       "selector": null,
-      "text": "Create Key",
-      "mints": true
+      "text": "Create key",
+      "mints": true,
+      "note": "Lowercase k. Opens a one-time dialog: Friendly name, Secret (40 chars), 'I know I can't access this key's secret again' checkbox + 'Got it' to close."
     },
     {
       "action": "readKey",
       "prefix": null,
-      "selector": null
+      "selector": null,
+      "note": "Prefixless: strict mode, read from the fresh mint dialog only (patterns/deepgram.json [a-z0-9]{40} gates the candidate). A hand-driven mint cannot be captured — strict mode needs the pre-mint snapshot only a recipe run takes."
     },
     {
       "action": "click",
       "selector": null,
-      "text": "Done"
+      "text": "Got it",
+      "note": "One-time dialog dismissal; the checkbox before it is clicked by the agent if the button is disabled."
     }
   ],
   "check": {
@@ -56,17 +62,17 @@
     "note": "Bogus key curl returned 401. Scoped keys may lack project read access."
   },
   "revoke": {
-    "rowButton": "Delete",
+    "rowButton": "Delete API key",
     "nativeConfirm": null,
-    "confirmButton": "Delete",
-    "note": "UNVERIFIED guess"
+    "confirmButton": "Delete key",
+    "note": "Learned live 2026-12-06. The row has a direct 'Delete API key' button (no menu). It opens an in-page confirm — 'Delete this API key? / This will remove access for all apps and integrations that use this key.' — with a single 'Delete key' button: no typed confirmation (unlike fireworks/resend)."
   },
   "learnedBy": "agent",
   "learnedAt": "2026-12-03T06:30:00.000Z",
   "verified": {
-    "level": "docs-only",
-    "at": "2026-12-03T06:30:00.000Z",
-    "notes": "Not logged in (console.deepgram.com shows Create an account page). Deepgram keys have no documented prefix (40-char hex), so readKey prefix is null; engine may need a length/pattern fallback. Project/key pages are inferred, start URL is generic."
+    "level": "lifecycle",
+    "at": "2026-12-06",
+    "notes": "Full live cycle 2026-12-06 (key kr-dg-r2, id b59daf320c57). Account made via Google SSO click-through (the profile's own account; onboarding surveys skipped with their Skip buttons). Mint verified: nav 'API keys' (lowercase k) -> 'Create a new API key' opens an INLINE FORM (not a dialog): #key-name-input-id ('Friendly name (comment)'), expiration radios (Never default), 'Create key' (lowercase k) mints and opens a one-time dialog (Secret, 40 chars, checkbox + 'Got it' to close). Prefixless capture: readKey strict mode reads only the fresh mint dialog, gated by patterns/deepgram.json [a-z0-9]{40} — recipe-path capture worked first try once the helper recorded it; a hand-driven mint CANNOT be captured (strict mode needs the pre-mint snapshot only a recipe run takes). check verified (Authorization: Token -> /v1/projects, valid). Revoke learned live: row's 'Delete API key' button -> in-page confirm 'Delete this API key?' -> 'Delete key' (no typed confirm). REVOKE GAP: the recipe-path revoke could not run — Deepgram's console is project-scoped and has no project-agnostic /keys route (tested /project -> dashboard, /project/keys -> dead route; pinecone-style '-/-' placeholders don't exist), so keysPage (kept generic: lint refuses UUIDs in any field) never shows the key list and revoke fails 'Key list didn't load'; the row was deleted on-site (same confirm flow) and the ledger reconciled by hand. Product follow-ups: per-account keysPage override (user recipes hit the same lint), row-text id extraction for the **************** mask (mask-fits-none, hand-set siteRecord needed, display null). Lessons: Deepgram's SPA schedules clicks on timers — in a background/throttled window clicks stall (create key, checkbox, confirm all stalled once); run with the drive window focused, and a tab that ignored clicks for minutes never recovers — retire it with `open --new`. Three orphaned kr-dg-r2 keys from crashed get runs were deleted on-site 2026-12-06 (helper bug: key_hint crashed on prefix=None, recording failed after the mint; fixed in kgstores/flow.py same day)."
   },
   "docs": [
     "https://developers.deepgram.com/docs/create-additional-api-keys"
