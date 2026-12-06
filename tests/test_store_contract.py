@@ -123,8 +123,10 @@ def infisical_handler(srv, method, path, body, headers):
             return 400, {"message": "Secret already exist"}
         srv.store[name] = json.loads(body)
         return 200, {"secret": {"secretKey": name}}
-    if method == "PATCH":
-        srv.store[name] = json.loads(body)
+    if method == "PATCH":   # real API: fields left out (secretValue on a metadata-only update) keep their values
+        if name not in srv.store:
+            return 404, {"message": "not found"}
+        srv.store[name] = {**srv.store[name], **json.loads(body)}
         return 200, {"secret": {"secretKey": name}}
     if name not in srv.store:
         return 404, {"message": "not found"}

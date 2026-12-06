@@ -27,12 +27,23 @@ keystand rotate --expiring 14d | --finish | --resume [id]   # keystand.rotate/1;
 keystand list [--json] [--perm p] [--scope k=v] [--label glob] | import [--label] [--perm] [--scope]
                                      # ledger (destinations, pending, expiry, last check, perms); import = recovery store + ledger
 keystand-py list --check               # also check each key via the helper (Deno: keystand check)
-keystand check [<id>] [--json]         # validity via the recipe's check endpoint -> ledger validity/checkedAt
+keystand-py list [--local]             # also keys known only from vault facts ("read from 1Password"; --json: fromVaults)
+keystand check [<id>|<site>] [--json]  # validity via the recipe's check endpoint -> ledger validity/checkedAt
                                      # (invalid only after two "unauthorised" answers 10+ min apart: checkFailedAt)
+                                     # keystand-py: also keys known only from vault facts (readFrom); writes back only invalid -> live
 keystand get|revoke … --dry-run        # keystand.dryrun/1: recipe, profile routing, stores, ledger; no job, nothing done
 keystand skill-md                      # print skills/keystand/SKILL.md
 keystand match <id>                    # find this key's row on the site (mask fit / site key ID / rowText)
+keystand match <id> --pick [--json]    # a human at a terminal picks the row (strong, never certain); keystand-py
+                                     # pre-selects the row with the vault's site key id; needed once per key adopted
+                                     # from a vault before rotate/revoke (else needs_human, reason confirm_row)
 keystand revoke <id> --yes [--json]    # row-scoped revoke on the site; only at certain/strong confidence; keystand.result/1
+# several machines (docs/multi-machine.md; keystand-py, Deno port pending):
+keystand-py adopt --from <store> [--json]     # ledger rows from a vault's key facts (keystand.adopt/1): no row identity,
+                                            # via vault:<store>, history + an adopted event; each item's id checked against its value
+keystand-py ledger export <file> [--json]     # facts + full history of every key, 0600; no values, hints, hashes, paths, siteRecord
+keystand-py ledger import <file> [--json]     # rows with status `elsewhere`: listed, never used, checked or revoked here
+# global config "machine_label": "laptop" names this machine in facts and history (default: the short hostname)
 # recipes (lint/list/show, and keystand-py rm/submit/bundle/pull, don't need the helper):
 keystand recipe lint [files] [--user]  # the rules every shared recipe passes (exit 1 on errors)
 keystand recipe list [--json]          # every usable recipe: source, feed version, level, what it shadows

@@ -9,12 +9,17 @@ get:    ledger pointers (read, verify sha, recipe check) -> read-capable stores'
         The mint is never retried automatically.
 revoke: (site revoke happens first, in the helper) -> delete every pointer, recovery store last,
         only items that carry the Keystand marker and this ledger id; failures -> pending for sync.
+facts:  (docs/multi-machine.md, kgstores/facts.py) every store that can carry key facts gets them on mint, adopt,
+        delivery, rotate, revoke, rename and state change; a failed facts write -> pending ("op": "facts") for sync.
+        Before a mint, a `keystand_minting` marker goes on a per-site marker item in each target vault; another
+        machine's fresh marker stops this machine's mint (needs_human).
 """
 import os
 import uuid
 from pathlib import Path
 
 from . import config as _config
+from . import facts as _facts
 from . import fingerprint as _fp
 from . import labels as _labels
 from . import perms as _perms
@@ -88,6 +93,8 @@ class Flow:
         self.fwd = dict(forwarded or {})                       # values the CLI forwarded (global forward_env only)
         self.runner = runner
         self.registry = registry or STORES
+        ml = getattr(self.cfg, "machine_label", None)
+        self.machine = ml() if callable(ml) else _facts.machine_label()
 
     # ---------- stores ----------
     def open_store(self, name, opts=None, scope=None):
@@ -105,16 +112,121 @@ class Flow:
             o["_allow_argv"] = True
         return cls(o, env=env, runner=self.runner, home=self.home)
 
-    def ctx(self, e, proj=None, var=None):
+    def ctx(self, e, proj=None, var=None, facts=None):
         proj = proj or Project()
         return KeyCtx(key_id=e["id"], site=e["site"], var=var or e.get("var") or f"{e['site'].upper().replace('-', '_')}_API_KEY",
                       sha256=e["sha256"], label=e.get("label"), account=e.get("account"), project_id=proj.id,
                       project_root=proj.root, env_file=proj.env_file,
-                      meta=_perms.encode(*_perms.of(e)) if _perms.known(e) else None)
+                      meta=_perms.encode(*_perms.of(e)) if _perms.known(e) else None, facts=facts)
 
     @staticmethod
     def _clean(ptr):
-        return {k: v for k, v in ptr.items() if not k.startswith("_") and k != "key_id"}
+        return {k: v for k, v in ptr.items() if not k.startswith("_") and k not in ("key_id", "site")}
+
+    # ---------- key facts (kgstores/facts.py) ----------
+    def carries_facts(self, name):
+        return name in self.registry and self.registry[name].carries_facts()
+
+    def add_event(self, eid, kind, detail=None):
+        """Record one history event in the ledger (all of them are kept there; vaults get the last 10)."""
+        return self.ledger.update(eid, lambda x: _facts.event(x, self.machine, kind, detail))
+
+    def refresh_facts(self, eid, event=None, detail=None, skip=(), proj=None):
+        """Write the key's facts to every pointer whose store carries them (except `skip`: (store, loc) pairs that
+        already have them). Returns (written, pending). A failed write -> pending "facts" for sync; an item that
+        isn't ours any more (refused) is reported, not retried."""
+        e = self.add_event(eid, event, detail) if event else self.ledger.get(eid)
+        if not e or not valid("key_id", e.get("id") or "") or not e.get("sha256"):
+            return [], []
+        ptrs = [p for p in e.get("pointers") or [] if self.carries_facts(p.get("store"))
+                and (p.get("store"), p.get("loc")) not in set(skip)]
+        if not ptrs:
+            return [], []
+        facts = _facts.build(e)
+        written, pending = [], []
+        for p in ptrs:
+            try:
+                self.open_store(p["store"], scope=p.get("scope")).write_facts(p, self.ctx(e, proj), facts)
+            except (StoreError, InvalidIdent) as x:
+                kind = getattr(x, "kind", "invalid")
+                pending.append({"store": p["store"], "op": "facts", "error": kind, "message": str(x)[:200],
+                                "fix": getattr(x, "fix", None)})
+                if kind != "refused":
+                    item = {"op": "facts", "store": p["store"], "loc": p["loc"], "error": kind, "message": str(x)[:200],
+                            "fix": getattr(x, "fix", None), "at": now()}
+                    self.ledger.update(e["id"], lambda x_, item=item: x_.__setitem__("pending", [
+                        q for q in x_.get("pending") or [] if not (q.get("op") == "facts" and q.get("loc") == item["loc"])]
+                        + [item]))
+                continue
+            written.append({"store": p["store"], "to": self._describe(p)})
+            self.ledger.update(e["id"], lambda x_, p=p: x_.__setitem__("pending", [
+                q for q in x_.get("pending") or [] if not (q.get("op") == "facts" and q.get("loc") == p["loc"])]))
+        return written, pending
+
+    def _marker_stores(self, pl):
+        """Target vaults that can hold the per-site minting marker (items named keystand/<site>/<id>)."""
+        out = []
+        for name, opts in pl.targets:
+            cls = self.registry.get(name)
+            if cls and cls.carries_facts() and cls.marker_item and cls.caps.find and (name, opts) not in out:
+                out.append((name, opts))
+        return out
+
+    def _marker_ctx(self, site, var):
+        return KeyCtx(key_id=_facts.MARKER_ID, site=site, var=var, sha256=Secret(_facts.MARKER_VALUE).sha256())
+
+    def _find_marker(self, s, site):
+        return next((p for p in s.find(Query(site)) if p.get("key_id") == _facts.MARKER_ID), None)
+
+    def minting_elsewhere(self, site, pl):
+        """(machine, started, store) of another machine's fresh minting marker for this site, else None.
+        A store that can't be read doesn't block (the readiness preflight already passed)."""
+        for name, opts in self._marker_stores(pl):
+            try:
+                s = self.open_store(name, opts)
+                p = self._find_marker(s, site)
+                f = _facts.parse(s.read_facts(p)) if p else None
+            except (StoreError, InvalidIdent):
+                continue
+            hit = _facts.minting_of(f, self.machine)
+            if hit:
+                return hit[0], hit[1], name
+        return None
+
+    def set_markers(self, site, pl, var):
+        """Write `keystand_minting` on each target vault's marker item; returns what clear_markers needs."""
+        out = []
+        for name, opts in self._marker_stores(pl):
+            ctx = self._marker_ctx(site, var)
+            facts = {"keystand_id": _facts.MARKER_ID, "keystand_site": site,
+                     "keystand_minting": _facts.minting_value(self.machine), "keystand_updated": _facts.iso(_facts.utcnow())}
+            try:
+                s = self.open_store(name, opts)
+                p = self._find_marker(s, site)
+                if p:
+                    s.write_facts(p, ctx, facts)
+                else:
+                    ctx.facts = facts if s.facts_on_create else None
+                    p = s.store(ctx, Secret(_facts.MARKER_VALUE))
+                    if not s.facts_on_create:
+                        s.write_facts(p, ctx, facts)
+            except (StoreError, InvalidIdent):
+                continue   # best effort: the marker narrows a race, the ledger's pending row still guards this machine
+            out.append((name, opts, p, ctx))
+        return out
+
+    def clear_markers(self, markers):
+        """Remove the marker item (or, where a deleted name can't be reused soon, as in AWS, clear its field)."""
+        for name, opts, p, ctx in markers:
+            try:
+                s = self.open_store(name, opts)
+                if s.marker_keep:
+                    s.write_facts(p, ctx, {"keystand_id": _facts.MARKER_ID, "keystand_site": ctx.site,
+                                           "keystand_updated": _facts.iso(_facts.utcnow())})
+                else:
+                    s.delete(p, ctx)
+            except (StoreError, InvalidIdent):
+                pass   # a marker left behind goes stale after 10 minutes
 
     def _read_any(self, e, prefer=()):
         """(Secret, None) from the first readable pointer whose value hashes to the entry, or (None, errors)."""
@@ -147,8 +259,12 @@ class Flow:
         return self._read_any(e)[0] if e else None
 
     # ---------- delivery ----------
-    def _deliver(self, e, secret, targets, proj, var, skip=()):
+    def _deliver(self, e, secret, targets, proj, var, skip=(), facts="auto"):
+        """facts: "auto" refreshes the key facts when a new place was written, "always" also when not, "never" skips."""
         delivered, pending, notes = [], [], []
+        planned = _facts.build(e, extra_delivered=[(n, var) for n, _ in targets if n not in skip]) \
+            if facts != "never" and valid("key_id", e.get("id") or "") else None
+        fresh = set()
         for name, opts in targets:
             if name in skip:
                 continue
@@ -159,7 +275,10 @@ class Flow:
                 delivered.append({"store": name, "to": self._describe(held), "already": True})
                 continue
             try:
-                p = self.open_store(name, opts).store(self.ctx(e, proj, var), secret)
+                with_facts = planned if planned and cls.carries_facts() and cls.facts_on_create else None
+                p = self.open_store(name, opts).store(self.ctx(e, proj, var, facts=with_facts), secret)
+                if with_facts:
+                    fresh.add((name, p.get("loc")))
             except (StoreError, InvalidIdent) as x:
                 kind = getattr(x, "kind", "invalid")
                 item = {"op": "store", "store": name, "opts": {k: v for k, v in opts.items() if not k.startswith("_")},
@@ -182,6 +301,12 @@ class Flow:
                 x_["pending"] = [q for q in x_.get("pending") or [] if not (q.get("op") == "store" and q.get("store") == name)]
             e = self.ledger.update(e["id"], add_ptr)
             delivered.append({"store": name, "to": self._describe(p)})
+        new = any(not d.get("already") for d in delivered)
+        if planned is not None and (facts == "always" or new):
+            final = _facts.build(e)
+            _, fp = self.refresh_facts(e["id"], skip=fresh if _facts.same(planned, final) else (), proj=proj)
+            pending += [x for x in fp if x.get("error") != "refused"]
+            e = self.ledger.get(e["id"]) or e
         return e, delivered, pending, notes
 
     def _describe(self, p):
@@ -206,13 +331,16 @@ class Flow:
 
     def get(self, site, *, var, env_file=None, to=None, new=False, recipe=None, check=None, mint=None,
             label=None, prefix="", start=None, reuse_only=False, perms=None, scope=None, pick_label=None,
-            pick_id=None):
+            pick_id=None, account=None):
         """perms/scope: only reuse/adopt a key whose recorded perms grant every requested one and
         whose scope has every requested name=value (kgstores/perms.py). None = any key (as before).
         pick_label: only the live key with this label; none -> mint one with it (`label` is then the
         same). pick_id: exactly this key (id or unique prefix); never mints. More than one live key
-        matching -> needs_human "ambiguous" with the candidates (kgstores/labels.py)."""
+        matching -> needs_human "ambiguous" with the candidates (kgstores/labels.py).
+        account: the site login asked for (--account): reuse and adopt only keys of that account."""
         validate("site", site)
+        account = account if valid("account", account or "") else None
+        self._want_account = account
         validate("var", var)
         try:
             want = (_perms.check_perms(perms or []), _perms.check_scope(scope or {}))
@@ -291,29 +419,39 @@ class Flow:
             return result("needs_human", site=site, var=var, notes=why, human=human(
                 (why[0] + ". " if why else "") + "No working key found and minting isn't available here "
                 "(the browser isn't connected): start `keystand-py serve` with Chrome open", f"keystand-py get {site}"))
+        other = self.minting_elsewhere(site, pl)
+        if other:   # another machine is minting this site's key right now: wait for it, don't make a second one
+            return result("needs_human", action="minting_elsewhere", site=site, var=var, notes=why, human=human(
+                f"A {site} key is being made on {other[0]} (started {_facts.iso(other[1])}, marker in {other[2]}). "
+                f"Wait for it to land in {other[2]}, then run get again to reuse it; if it never arrives, the marker "
+                f"goes stale {_facts.MINTING_FRESH // 60} minutes after it started.", f"keystand-py get {site}"))
         rec = self.new_key_perms(recipe, *want)
         row = {"id": "pending-" + uuid.uuid4().hex[:8], "site": site, "status": "pending", "label": label,
                "createdAt": now(), "v": 2, "pointers": [], "pending": [], "var": var}
         with self.ledger.edit() as entries:
             entries.append(row)
+        markers = self.set_markers(site, pl, var)
         try:
-            r = mint(label)
-        except MintFailed as x:
-            if why and isinstance(x.body, dict):
-                x.body["hints"] = why + list(x.body.get("hints") or [])
-            self._drop_or_flag(row["id"], x.maybe_minted)
-            x.row_id = row["id"]   # a "finish by hand" paste replaces this row
-            raise
-        except BaseException:
-            self._drop_or_flag(row["id"], True)
-            raise
-        if not r or not r.get("key"):
-            self._drop_or_flag(row["id"], False)
-            return result("error", site=site, var=var, error="the extension returned no key")
-        secret = Secret(str(r["key"]).strip())
-        res = self.record_new(site, secret, pl, proj, var, row_id=row["id"], label=label, prefix=prefix,
-                              account=r.get("account"), profile=r.get("profile"), source=r.get("source") or "extension",
-                              perms=rec)
+            try:
+                r = mint(label)
+            except MintFailed as x:
+                if why and isinstance(x.body, dict):
+                    x.body["hints"] = why + list(x.body.get("hints") or [])
+                self._drop_or_flag(row["id"], x.maybe_minted)
+                x.row_id = row["id"]   # a "finish by hand" paste replaces this row
+                raise
+            except BaseException:
+                self._drop_or_flag(row["id"], True)
+                raise
+            if not r or not r.get("key"):
+                self._drop_or_flag(row["id"], False)
+                return result("error", site=site, var=var, error="the extension returned no key")
+            secret = Secret(str(r["key"]).strip())
+            res = self.record_new(site, secret, pl, proj, var, row_id=row["id"], label=label, prefix=prefix,
+                                  account=r.get("account"), profile=r.get("profile"), source=r.get("source") or "extension",
+                                  perms=rec)
+        finally:
+            self.clear_markers(markers)
         res["notes"] = why + res["notes"]
         return res
 
@@ -369,9 +507,11 @@ class Flow:
     def _reuse(self, site, pl, proj, var, recipe, check, want=((), {}), only=None):
         """Reuse the one live ledger key that matches (only: these candidates instead of every
         matching key). Several -> needs_human "ambiguous" listing them; never a silent pick."""
+        acct = getattr(self, "_want_account", None)
         pool = only if only is not None else [x for x in self.ledger.load() if x.get("site") == site
                                                and x.get("status") == "active" and valid("key_id", x.get("id") or "")
-                                               and _perms.matches(x, *want)]
+                                               and _perms.matches(x, *want)
+                                               and (acct is None or _labels.same_account(x.get("account"), acct))]
         entries = sorted(pool, key=lambda x: x.get("createdAt") or "", reverse=True)
         if len(entries) > 1:
             cands = [_labels.candidate(x) for x in entries]
@@ -427,7 +567,8 @@ class Flow:
             f"Make a new one: keystand-py get {site} --label <name>", then))
 
     def _adopt(self, site, pl, proj, var, recipe, check, prefix, want=((), {})):
-        known = {x.get("id") for x in self.ledger.load()}
+        acct = getattr(self, "_want_account", None)
+        known = {x.get("id") for x in self.ledger.load() if x.get("status") != "elsewhere"}
         sources = []
         for n in [pl.recovery] + pl.names() + self.cfg.reuse_from():
             if n and n in self.registry and n not in sources and self.registry[n].caps.find:
@@ -456,16 +597,39 @@ class Flow:
                 cand = {"perms": meta[0], "scope": meta[1]} if meta else {}
                 if any(want) and not _perms.matches(cand, *want):
                     continue
+                facts = None
+                try:   # the key's facts, written by the machine that made it (kgstores/facts.py); data only
+                    facts = _facts.parse(self.open_store(n, scope=p.get("scope")).read_facts(p))
+                except (StoreError, InvalidIdent):
+                    pass
+                if facts and facts.get("keystand_id") != kid:
+                    facts = None
+                if facts and facts.get("keystand_state") in ("revoked", "rotating", "invalid"):
+                    continue   # another machine retired it (or is replacing it): never reuse
+                if acct is not None and (facts or {}).get("keystand_account") != acct:
+                    continue   # --account: only that account's keys (unknown account doesn't match)
                 if check and check(recipe, secret.reveal_str()) is False:
                     continue
                 e = {"id": kid, "site": site, "status": "active", "label": None, "account": None, "profile": None,
                      "hint": key_hint(secret.reveal_str(), prefix), "sha256": secret.sha256(), "createdAt": now(),
                      "source": f"adopted:{n}", "v": 2, "pointers": [self._clean(p)], "pending": [], "var": var}
+                if facts:
+                    base = _facts.row_from_facts(facts, via=None, machine=self.machine)
+                    for k in ("label", "account", "createdAt", "validUntil", "sharedSource", "madeOn", "siteKeyIdHint",
+                              "history"):
+                        if base.get(k):
+                            e[k] = base[k]
+                e["via"] = _facts.via_of(e)
                 if meta:
                     _perms.set_on(e, meta[0], meta[1], source="import", at=now())   # restored from the store
+                _facts.event(e, self.machine, "adopted", _facts.detail("from", n))
                 with self.ledger.edit() as entries:
+                    old = next((x for x in entries if x.get("id") == kid and x.get("status") == "elsewhere"), None)
+                    if old:   # an export said this key exists; now this machine holds a copy
+                        e["history"] = (old.get("history") or []) + [h for h in e["history"] if h not in (old.get("history") or [])]
+                        entries.remove(old)
                     entries.append(e)
-                e, delivered, pending, notes = self._deliver(e, secret, pl.targets, proj, var)
+                e, delivered, pending, notes = self._deliver(e, secret, pl.targets, proj, var, facts="always")
                 return self._outcome("adopted", site, e, var, delivered, pending, notes)
         return None
 
@@ -507,6 +671,14 @@ class Flow:
                 e["v"] = 2
             else:
                 entries.append(e)
+            if not old or not old.get("history"):   # docs/multi-machine.md: where the key came from, and its first event
+                e.setdefault("madeOn", self.machine)
+                if _facts.via_of(e):
+                    e.setdefault("via", _facts.via_of(e))
+                kind = {"import": "imported", "manual": "pasted"}.get(source, "minted")
+                _facts.event(e, self.machine, kind, _facts.detail(
+                    "from", site, f"(account {e['account']})" if e.get("account") else None,
+                    "->", ", ".join(n for n, _ in pl.targets)))
             if rec_ptr:
                 e["pointers"] = [q for q in e["pointers"] if not (q["store"] == rec_ptr["store"] and q["loc"] == rec_ptr["loc"])] + [rec_ptr]
             elif pl.recovery:
@@ -579,6 +751,9 @@ class Flow:
         proj = proj or Project()
         e = self.ledger.update(eid, lambda x: (x.__setitem__("status", "revoked"),
                                                x.setdefault("revokedAt", now())))
+        # every item says `revoked` first, so a copy that can't be deleted (or another machine reading it) knows
+        self.refresh_facts(eid, "revoked", _facts.detail("on", e.get("site")), proj=proj)
+        e = self.ledger.get(eid) or e
         rec = self.cfg.recovery()
         ptrs = sorted(e.get("pointers") or [], key=lambda p: p.get("store") == rec)
         deleted, pending = [], []
@@ -596,7 +771,7 @@ class Flow:
             deleted.append({"store": p["store"], "to": self._describe(p), "result": how})
             self.ledger.update(eid, lambda x_, p=p: (
                 x_.__setitem__("pointers", [q for q in x_.get("pointers") or [] if not (q["store"] == p["store"] and q["loc"] == p["loc"])]),
-                x_.__setitem__("pending", [q for q in x_.get("pending") or [] if not (q.get("op") == "delete" and q.get("loc") == p["loc"])])))
+                x_.__setitem__("pending", [q for q in x_.get("pending") or [] if not (q.get("op") in ("delete", "facts") and q.get("loc") == p["loc"])])))
         return deleted, pending
 
     # ---------- sync ----------
@@ -634,6 +809,18 @@ class Flow:
                         x.__setitem__("pointers", [q for q in x.get("pointers") or [] if not (q["store"] == p["store"] and q["loc"] == p["loc"])]),
                         x.__setitem__("pending", [q for q in x.get("pending") or [] if q != it])))
                     done.append({"store": name, "key_id": e["id"], "op": "delete", "result": how})
+                    continue
+                if it.get("op") == "facts":
+                    p = next((q for q in e.get("pointers") or [] if q["store"] == name and q["loc"] == it.get("loc")), None)
+                    if not p:
+                        self.ledger.update(e["id"], lambda x, it=it: x.__setitem__("pending", [q for q in x.get("pending") or [] if q != it]))
+                        continue
+                    ok, bad = self.refresh_facts(e["id"], skip=[(q["store"], q["loc"]) for q in e.get("pointers") or []
+                                                                if (q["store"], q["loc"]) != (name, p["loc"])], proj=proj)
+                    if ok:
+                        done.append({"store": name, "key_id": e["id"], "op": "facts", "to": ok[0]["to"]})
+                    else:
+                        left += [{**b, "key_id": e["id"]} for b in bad]
                     continue
                 if e.get("status") != "active":
                     continue

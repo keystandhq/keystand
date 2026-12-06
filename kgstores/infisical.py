@@ -15,8 +15,9 @@ import json
 import urllib.parse
 
 from .base import (Caps, FIELD_ID, FIELD_PERMS, FIELD_SITE, MARKER, Secret, Store, StoreError, StoreStatus, field_names,
-                   field_value, is_marker, pointer, validate)
+                   field_value, is_marker, pointer, valid, validate)
 from .vault import check_addr, http_json
+from . import facts as _facts
 
 
 class InfisicalStore(Store):
@@ -84,7 +85,8 @@ class InfisicalStore(Store):
     def store(self, ctx, secret):
         sc = self.scope()
         meta = [{"key": "managed_by", "value": MARKER}, {"key": FIELD_ID, "value": ctx.key_id},
-                {"key": FIELD_SITE, "value": ctx.site}] + ([{"key": FIELD_PERMS, "value": ctx.meta}] if ctx.meta else [])
+                {"key": FIELD_SITE, "value": ctx.site}] + ([{"key": FIELD_PERMS, "value": ctx.meta}] if ctx.meta else []) \
+            + [{"key": k, "value": v} for k, v in _facts.flat(ctx.facts, skip=_facts.OWN_FIELDS).items()]
         body = json.dumps({**sc, "secretValue": secret.reveal_str(), "secretComment": "Managed by Keystand",
                            "secretMetadata": meta, "type": "shared"}).encode()
         try:
@@ -157,6 +159,46 @@ class InfisicalStore(Store):
     def describe(self, ptr):
         sc = ptr.get("scope") or {}
         return f"Infisical: {sc.get('environment')} {ptr['loc'].rsplit('/', 1)[-1]}"
+
+    # ---- key facts: secretMetadata (no minting-marker item: secrets are named after the env var) ----
+    facts_on_create = True
+
+    def write_facts(self, ptr, ctx, facts):
+        q, var = self._parse(ptr)
+        s = self._get(ptr)
+        m = self._meta(s)
+        v = Secret(s.get("secretValue") or "")
+        if not is_marker(m.get("managed_by")) or field_value(m.get, "id") != ctx.key_id or not self.matches(v, ctx.sha256):
+            raise StoreError("infisical: secret isn't Keystand's (metadata/value mismatch); facts not written", kind="refused")
+        keep = [x for x in s.get("secretMetadata") or [] if isinstance(x, dict)
+                and not (_facts.is_fact_field(x.get("key")) and x.get("key") not in _facts.OWN_FIELDS)]
+        meta = [{"key": x.get("key"), "value": x.get("value")} for x in keep] \
+            + [{"key": k, "value": x} for k, x in _facts.flat(facts, skip=_facts.OWN_FIELDS).items()]
+        # PATCH without secretValue: only the metadata changes
+        self._call("PATCH", f"/api/v4/secrets/{var}", json.dumps({**q, "secretMetadata": meta, "type": "shared"}).encode(),
+                   secrets=(v,))
+
+    def read_facts(self, ptr):
+        m = self._meta(self._get(ptr))
+        if not is_marker(m.get("managed_by")):
+            return None
+        return {k: x for k, x in m.items() if _facts.is_fact_field(k) and isinstance(x, str)}
+
+    def find_all(self):
+        sc = self.scope()
+        out, seen = [], set()
+        d = self._call("GET", "/api/v4/secrets", query={**sc, "viewSecretValue": "false",
+                                                         "metadataFilter": f"key=managed_by,value={MARKER}"})
+        for s in d.get("secrets") or []:
+            m = self._meta(s)
+            kid, site = field_value(m.get, "id"), field_value(m.get, "site")
+            if is_marker(m.get("managed_by")) and s.get("secretKey") and s["secretKey"] not in seen \
+                    and valid("key_id", kid or "") and valid("site", site or ""):
+                seen.add(s["secretKey"])
+                out.append(pointer(self.name, f"infisical:{sc['projectId']}/{sc['environment']}/{validate('var', s['secretKey'])}",
+                                   {"project_id": sc["projectId"], "environment": sc["environment"], "path": sc["secretPath"]},
+                                   key_id=kid, site=site))
+        return out
 
 
     # ---- store ----

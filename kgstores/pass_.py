@@ -10,6 +10,7 @@ the 2026-12-06 rename (keygal/<site>/<id>, keygal lines) are still found, read a
 import os
 from pathlib import Path
 
+from . import facts as _facts
 from .base import Caps, FIELD_ID, FIELD_SITE, MARKER, STORED_NAMES, Secret, Store, StoreError, StoreStatus, item_name, \
     parse_item_name, pointer, valid
 
@@ -41,9 +42,19 @@ class PassStore(Store):
             return "not_found"
         return super().error_kind(r)
 
+    @staticmethod
+    def _fact_lines(facts) -> str:
+        """Key facts as metadata lines (history: one `keystand_history:` line per event)."""
+        out = ""
+        for k, v in _facts.flat(facts, skip=(FIELD_ID, FIELD_SITE)).items():
+            for line in (v.split("\n") if k == "keystand_history" else [v]):
+                out += f"{k}: {line}\n"
+        return out
+
     def store(self, ctx, secret):
         name = item_name(ctx.site, ctx.key_id)
-        body = secret.reveal() + f"\nmanaged_by: {MARKER}\n{FIELD_ID}: {ctx.key_id}\n{FIELD_SITE}: {ctx.site}\n".encode()
+        body = secret.reveal() + (f"\nmanaged_by: {MARKER}\n{FIELD_ID}: {ctx.key_id}\n{FIELD_SITE}: {ctx.site}\n"
+                                  + self._fact_lines(ctx.facts)).encode()
         self.cli(["insert", "-m", "-f", "--", name], stdin=Secret(body), secrets=(secret,))
         return pointer(self.name, name)
 
@@ -88,6 +99,48 @@ class PassStore(Store):
 
     def describe(self, ptr):
         return f"pass: {ptr.get('loc')}"
+
+    # ---- key facts: metadata lines 2+ ----
+    facts_on_create = True
+    marker_item = True
+
+    def write_facts(self, ptr, ctx, facts):
+        name = self._name(ptr)
+        lines = self._show(name)
+        if not lines or not any(f"managed_by: {m}" in lines and f"{m}_id: {ctx.key_id}" in lines for m in STORED_NAMES) \
+                or not self.matches(Secret(lines[0]), ctx.sha256):
+            raise StoreError("pass: entry isn't Keystand's (marker/id/value mismatch); facts not written", kind="refused")
+        value = Secret(lines[0])
+        keep = [l for l in lines[1:] if l and not (_facts.is_fact_field(l.split(":", 1)[0])
+                                                    and l.split(":", 1)[0] not in (FIELD_ID, FIELD_SITE))]
+        body = value.reveal() + ("\n" + "\n".join(keep) + "\n" + self._fact_lines(facts)).encode()
+        self.cli(["insert", "-m", "-f", "--", name], stdin=Secret(body), secrets=(value,))
+
+    def read_facts(self, ptr):
+        lines = self._show(self._name(ptr))
+        if not any(f"managed_by: {m}" in lines for m in STORED_NAMES):
+            return None
+        out = {}
+        for l in lines[1:]:
+            k, sep, v = l.partition(": ")
+            if sep and _facts.is_fact_field(k):
+                if k == "keystand_history":
+                    out.setdefault(k, []).append(v)
+                else:
+                    out[k] = v
+        return out
+
+    def find_all(self):
+        out = []
+        for prefix in STORED_NAMES:
+            root = self.store_dir() / prefix
+            if not root.is_dir():
+                continue
+            for d in sorted(x for x in root.iterdir() if x.is_dir() and valid("site", x.name)):
+                for f in sorted(d.glob("*.gpg")):
+                    if valid("key_id", f.stem):
+                        out.append(pointer(self.name, f"{prefix}/{d.name}/{f.stem}", key_id=f.stem, site=d.name))
+        return out
 
 
     # ---- store ----

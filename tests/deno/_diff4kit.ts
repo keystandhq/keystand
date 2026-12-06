@@ -330,6 +330,13 @@ export function dropLedgerExtras(entries: Obj[]): Obj[] {
   return entries.map((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !LIFECYCLE_FIELDS.includes(k))));
 }
 
+/** Ledger fields only keystand-py writes until the multi-machine port (DIFFERENCES.md, "Pending port"). */
+export const PY_PENDING_PORT_FIELDS = ["history", "madeOn", "via", "sharedSource", "siteKeyIdHint"];
+
+export function dropPyPendingPort(entries: Obj[]): Obj[] {
+  return entries.map((e) => Object.fromEntries(Object.entries(e).filter(([k]) => !PY_PENDING_PORT_FIELDS.includes(k))));
+}
+
 // ---------------------------------------------------------------- running both sides
 export interface Step {
   args: string[];
@@ -449,7 +456,7 @@ export function compare(
   if (o.ledger !== false) {
     assertEquals(
       norm(dropLedgerExtras(r.ts.ledger), r.w, tsIds),
-      norm(r.py.ledger, r.w, pyIds),
+      norm(dropPyPendingPort(r.py.ledger), r.w, pyIds),
       "ledger.json after the steps",
     );
   }

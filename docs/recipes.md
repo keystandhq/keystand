@@ -50,16 +50,36 @@ Helper-started jobs (`get`, `canary`, `revoke`) carry the resolved recipe and `r
 
 
 
-## Teaching a new site (drive mode)
+## Teaching a new site
 
-1. Run `keystand open <site> --fresh`, then `look` to find Settings → API keys. Use `click` by visible text.
-2. `rows <keysPage>` checks that masked key rows are detected and shows which internal IDs exist.
+Use the Deno build (`keystand`, helper on 8798, extension paired with `keystand pair`). Everything runs in one
+session tab: `keystand session start <site>` first, `keystand session end` when done.
+
+1. **Find the keys page.** `keystand open <url>`, then `snapshot` (or `look`) to see the page with numbered refs;
+   `click <ref>` / `fill <ref> <value>` to move through Settings → API keys. `rows` checks that masked key rows are
+   detected and shows which internal IDs exist. `keystand info <site>` shows what the site's brief already knows.
+2. **Start recording.** `keystand learn start <site> [--start-url U]`. Every `click`/`fill` from here is recorded as a
+   v2 step from snapshot refs; `learn show` prints what's recorded, `learn undo` drops the last step.
 3. **Stop before the final "create" click unless the human has approved creating a key on that account.**
-4. With approval: click create, `readkey --prefix … --site …`, close the "shown once" dialog, then `save <site>`.
-5. Add `keysPage`, `check` and `revoke` to the recipe by hand. Learn the revoke flow by probing with `keystand-py rowclick … --confirm NONE`, which declines any native confirm popup (OK only when its message contains the `--confirm` text).
-6. Verify with `keystand get <site> --new` (a replay) and `keystand revoke <id> --yes`. Then hit the site's API with the dead key and expect a 401/403.
-7. To publish it: copy `~/.keystand/recipes/<site>.json` into `recipes/`, add `domains`, set `learnedBy: "maintainer"` and `verified.level` to what you actually saw (`canary`, `minted` or `lifecycle`), remove anything personal, and run `./keystand-py recipe lint`. Pushing to main publishes it (once the signing secrets exist).
+4. **The mint.** With approval: `keystand learn mint <ref> [--prefix P]` clicks create and captures the new key (it
+   stays in the extension's memory for the live test; the agent never sees it).
+5. **Finish.** `keystand learn finish [--env-var V]` builds the recipe, lints it and saves it to
+   `~/.keystand/recipes/<site>.json`. Add `keysPage`, `check` and `revoke` by hand where the recording can't infer
+   them.
+6. **Verify.** `keystand learn test <site>` replays it up to the mint (`--done` after a real run). Then
+   `keystand get <site> --new` and `keystand revoke <id> --yes`, and hit the site's API with the dead key: expect
+   a 401/403.
+7. **Publish.** Copy `~/.keystand/recipes/<site>.json` into `recipes/`, add `domains`, set `learnedBy: "maintainer"`
+   and `verified.level` to what you actually saw (`canary`, `minted` or `lifecycle`), remove anything personal, and
+   run `keystand recipe lint`. Pushing to main publishes it (once the signing secrets exist).
 
+A broken step on an existing recipe: `keystand heal <site>` replays up to the failing step (never past a mint) and
+`heal apply <ref>` fixes it.
+
+**Legacy (Python, until it's retired):** `keystand-py open/look/click/rows/readkey/save` and
+`keystand-py rowclick … --confirm NONE` (probes a revoke flow, declining any native confirm unless its text matches)
+still work against the 8799 helper, as does the popup's "Learn on this tab" demonstration. Don't start new work on
+them.
 
 ## Cookie banners
 

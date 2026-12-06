@@ -82,7 +82,31 @@ Project `sites.<site>` entries may hold only `stores`, `var` (the name the app r
 - Reuse never picks silently: `Flow._reuse` with more than one live (status `active`) matching key returns `needs_human` (exit 2), `action: "ambiguous"`, `candidates` (`labels.candidate`: key_id, label, site, account, status, hint, createdAt, perms, scope; never values). Exactly one → reused as before. `reuse_only` (`up` phase 1) refuses the same way, so `up` mints nothing for that site. Adoption is unchanged (it only runs when no ledger key matches).
 - `Flow.get(pick_label=)`: reuse only live keys of that site with that label (perms/scope still filter); none → skip adoption and mint with that label (the site gets it too, via the recipe's `{label}`). A label held only by revoked/other-site keys doesn't block. A live same-site key with it that doesn't match (or `--new`) → `label_taken`, exit 2, no mint. `pick_id=`: exact id or unique prefix; missing/ambiguous prefix/other site/not active/lacking perms/failing check → `not_found`, exit 2; never mints or adopts. The helper takes `label`/`key_id` in the `/request` body (400 on bad shape).
 - Text rules: lookups need the `label` identifier allowlist; a *new* label (mint, rename, `import --label`) must also pass the perms secret check (no KEY_RE shape, no `@`). The helper's automatic `keystand-<project>-<date>` labels (older keys: `keyrack-…`, `keygal-…`) can look key-shaped, so they can be picked but not given. Unique per site + account among live keys (unknown account = same as any).
-- `keystand label` edits only the ledger: no store stores the label (stores carry id, site and perms metadata). The first rename keeps the old name as `siteLabel`; `revoke_identity`/`match` use `labels.site_label(e)` so row-text matching (`{label}({last3})`) still finds the row. `list` shows the label right after the id (and "on site: …" when it differs); `list --label` is an `fnmatchcase` glob.
+- `keystand label` edits the ledger (keystand-py also rewrites `keystand_label` in the key facts of vault items, below; the site's name for the key doesn't change). The first rename keeps the old name as `siteLabel`; `revoke_identity`/`match` use `labels.site_label(e)` so row-text matching (`{label}({last3})`) still finds the row. `list` shows the label right after the id (and "on site: …" when it differs); `list --label` is an `fnmatchcase` glob.
+
+## Key facts: several machines (kgstores/facts.py, kgstores/multi.py)
+
+keystand-py (Deno port pending); the design is [multi-machine.md](multi-machine.md). Facts are the `keystand_*`
+fields built from an allowlist (`facts.build`) and validated on the way back (`facts.parse`); never a value, hint,
+masked display, hash, `siteRecord`, path or page text. `Store.write_facts(ptr, ctx, facts)` rewrites an item only
+if it carries the Keystand marker, `ctx.key_id` and still holds the value with `ctx.sha256` (else `refused`, never
+retried); `read_facts(ptr)` returns raw fields; `find_all()` lists every Keystand item (for `list`/`adopt --from`).
+
+| store | where | written | limits |
+|---|---|---|---|
+| `op` | fields in a "Keystand" section (`keystand_id/site/perms` stay where create put them) | in the create template; rewrites `op item edit <id> --vault V --format json` with the edited item JSON on stdin (`--reveal` read, value redacted) | none |
+| `bw` | custom fields (type text) next to `managed_by` | in `create item`; rewrites `bw edit item <id>` (base64 JSON on stdin) | none |
+| `pass` | metadata lines `keystand_<field>: value`, one `keystand_history:` line per event | in `insert -m -f`; rewrite = the same insert with the value read back | none |
+| `vault` | `custom_metadata` (the POST replaces the map, so marker and id are sent again) | in the create's metadata POST | 512 bytes per value: oldest history lines dropped |
+| `infisical` | `secretMetadata` | in the create; rewrites PATCH without `secretValue` | none |
+| `aws-sm` | tags, `tag-resource --tags <JSON>` / `untag-resource --tag-keys` | after the create | 256 chars of letters, digits, spaces, `_ . : / = + - @`; no history; `delivered` space-separated |
+| `gcp-sm` | labels, `secrets update --update-labels / --remove-labels` | after the create | ids, dates, states only (`site_key_id`, `created`, `expires`, `state`, `source`, `minting`, `updated`), lowercase `[a-z0-9_-]` ≤ 63, times as `20261206t100200z` |
+| `doppler` | companion secret `KEYSTAND_META__<VAR>` holding the facts as JSON (no value), `secrets set` on stdin | after the create; only while `<VAR>` still holds this key; deleted with it | `<VAR>` ≤ 49 chars; can't be listed (`find_all`) |
+| `env`, `keychain`, `secret-tool`, write-only stores | none (local to one machine / can't be read back) | | |
+
+Facts go only to the stores the user chose for that key (its pointers). The minting marker is a per-site item
+`keystand/<site>/000000000000` (op, bw, pass, vault, aws-sm, gcp-sm), invisible to `find`/adopt (its value doesn't
+hash to its id). A failed facts write -> `pending` `{"op": "facts", "store", "loc"}`; `sync` retries it.
 
 ## Cloudflare API tokens (kgstores/cloudflare.py)
 

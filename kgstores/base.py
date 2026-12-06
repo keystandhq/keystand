@@ -206,7 +206,7 @@ class KeyCtx:
     `project_root` is live (from the caller) and is never persisted."""
 
     def __init__(self, *, key_id, site, var, sha256, label=None, account=None, project_id=None,
-                 project_root=None, env_file=None, meta=None):
+                 project_root=None, env_file=None, meta=None, facts=None):
         self.key_id = validate("key_id", key_id)
         self.site = validate("site", site)
         self.var = validate("var", var)
@@ -220,6 +220,8 @@ class KeyCtx:
         # store it next to the Keystand marker so adoption on another machine restores them.
         from .perms import decode
         self.meta = meta if decode(meta) is not None else None
+        # key facts (kgstores/facts.py) for stores that write them in the same create (facts_on_create); never secret
+        self.facts = dict(facts) if isinstance(facts, dict) else None
 
 
 class Query:
@@ -363,6 +365,28 @@ class Store:
 
     def describe(self, ptr: dict) -> str:
         return f"{self.title}: {ptr.get('loc')}"
+
+    # ---- key facts (kgstores/facts.py, docs/multi-machine.md) ----
+    facts_on_create = False      # store() writes ctx.facts in the same write as the value
+    marker_item = False          # items are named keystand/<site>/<id>, so a per-site minting-marker item can exist
+    marker_keep = False          # clear the marker's field instead of deleting the item (a deleted name isn't reusable soon)
+
+    @classmethod
+    def carries_facts(cls) -> bool:
+        return cls.write_facts is not Store.write_facts
+
+    def write_facts(self, ptr: dict, ctx: KeyCtx, facts: dict):
+        """Rewrite the key facts on this item. Only an item that carries the Keystand marker and ctx.key_id (and, where
+        the store can tell, still holds the value with ctx.sha256) is rewritten; otherwise StoreError(kind="refused")."""
+        raise NotSupported("this store can't carry key facts")
+
+    def read_facts(self, ptr: dict):
+        """The raw facts on this item ({field: text}), or None. Validate with kgstores.facts.parse before use."""
+        return None
+
+    def find_all(self) -> list:
+        """Pointers (with key_id and site) to every Keystand item this store holds, for `list` and `adopt --from`."""
+        raise NotSupported("can't list every Keystand item in this store")
 
     def check_pointer(self, ptr: dict) -> dict:
         """Pointers come from a file anyone with the user's rights can edit: parse strictly."""

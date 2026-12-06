@@ -9,8 +9,17 @@ Verified against https://docs.doppler.com/docs/setting-secrets and the CLI sourc
   doppler me --json
 Doppler has no tags: the secret is named after the env var (that's what `doppler run` injects), and
 Keystand only deletes it when the stored value still hashes to the ledger's sha256.
+Key facts (docs/multi-machine.md) go in a companion secret KEYSTAND_META__<VAR> holding the facts as JSON (never the
+value), set the same way (JSON on stdin). It is rewritten only while <VAR> still holds this key, and deleted with it.
 """
+import json
+import re
+
+from . import facts as _facts
 from .base import Caps, Secret, Store, StoreError, StoreStatus, pointer, validate
+
+COMPANION = "KEYSTAND_META__"
+COMPANION_RE = re.compile(r"^KEYSTAND_META__[A-Z][A-Z0-9_]{0,63}$")
 
 
 class DopplerStore(Store):
@@ -76,7 +85,43 @@ class DopplerStore(Store):
         if not self.matches(cur, ctx.sha256):
             return "absent"   # someone changed it since: not our key any more
         self.cli(["secrets", "delete", var, "--yes", "--silent"] + a)
+        try:   # its facts go with it (only a companion that names this key)
+            if (self.read_facts(ptr) or {}).get("keystand_id") == ctx.key_id:
+                self.cli(["secrets", "delete", self.companion(var), "--yes", "--silent"] + a)
+        except StoreError:
+            pass
         return "deleted"
+
+    # ---- key facts: the companion secret KEYSTAND_META__<VAR> (JSON, no value) ----
+    @staticmethod
+    def companion(var):
+        name = COMPANION + var
+        if not COMPANION_RE.fullmatch(name):
+            raise StoreError("doppler: variable name too long for a facts companion", kind="invalid")
+        return name
+
+    def write_facts(self, ptr, ctx, facts):
+        a, var = self._parse(ptr)
+        cur = self.read(ptr)
+        if not self.matches(cur, ctx.sha256):
+            raise StoreError(f"doppler: {var} holds another value now; facts not written", kind="refused")
+        body = {k: v for k, v in (facts or {}).items() if _facts.is_fact_field(k)}
+        self.cli(["secrets", "set", self.companion(var), "--silent", "--no-interactive"] + a,
+                 stdin=Secret(json.dumps(body, sort_keys=True)), secrets=(cur,))
+
+    def read_facts(self, ptr):
+        a, var = self._parse(ptr)
+        try:
+            r = self.cli(["secrets", "get", self.companion(var), "--plain"] + a)
+        except StoreError as e:
+            if e.kind == "not_found":
+                return None
+            raise
+        try:
+            d = json.loads(r.out.decode(errors="replace") or "null")
+        except ValueError:
+            return None
+        return {k: v for k, v in d.items() if _facts.is_fact_field(k)} if isinstance(d, dict) else None
 
     def describe(self, ptr):
         sc = ptr.get("scope") or {}
