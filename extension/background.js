@@ -1,4 +1,4 @@
-// Keyrack background: records recipes (learn mode), replays them (run mode),
+// Keystand background: records recipes (learn mode), replays them (run mode),
 // and takes jobs from the local helper so agents can ask for keys.
 
 importScripts("feed.js"); // FEED_URL, TRUSTED_KEYS, verifyBundle, refreshFeed, loadBundled, officialRecipe
@@ -8,16 +8,17 @@ importScripts("snapshot.js"); // snapshotPage: the agent's ref tree, keys masked
 importScripts("replay.js"); // KR6: recipe v2 replay + the hardened drive surface (built from src/extension/replay.ts)
 importScripts("injection.js"); // KRI: prompt-injection checks (built from src/core/injection.ts; docs/research/prompt-injection.md)
 
-const SERVER = "http://127.0.0.1:8799"; // the Python helper (keyrack serve)
+const SERVER = "http://127.0.0.1:8799"; // the Python helper (keystand-py serve)
 const NEXT = "http://127.0.0.1:8798"; // the Deno helper (keystand serve): paired, hardened drive surface
-// Recipe engine version. Keep in step with ENGINE in the keyrack script. Bump when the
+// Recipe engine version. Keep in step with ENGINE in the keystand-py script. Bump when the
 // engine learns a new action or field; the helper refuses jobs that need a newer engine.
-// 5: the "probe" job (keyrack profiles scan). 6: recipe format v2 replayed natively (selector alternatives,
-// keyrack.* custom steps), snapshot refs, and the paired keystand helper on 8798. The Python helper (8799)
+// 5: the "probe" job (keystand profiles scan). 6: recipe format v2 replayed natively (selector alternatives,
+// keystand.* custom steps), snapshot refs, and the paired keystand helper on 8798. The Python helper (8799)
 // is served exactly as before (it never sends v2 recipes). 7: revoke.confirmType (typed confirmations) and
 // readKey.reveal (click "Show" inside the created-key dialog); revokes scoped to the dialog the row button opened.
 const ENGINE = 7;
-const HDR = { "X-Keyrack": "1", "Content-Type": "application/json" };
+// Both header spellings are sent for one release so old helpers (X-Keyrack*) and new ones (X-Keystand*) both accept us.
+const HDR = { "X-Keystand": "1", "X-Keyrack": "1", "Content-Type": "application/json" };
 const DEFAULT_LOGIN = ["/login", "/signin", "/sign-in", "/signup", "/sign-up", "/auth", "accounts.google.com"];
 
 // ---------- storage helpers ----------
@@ -25,7 +26,7 @@ const get = async (k) => (await chrome.storage.local.get(k))[k];
 const set = (k, v) => chrome.storage.local.set({ [k]: v });
 
 // Where a recipe comes from (the same order as the helper): your own, learned in this browser
-// -> the helper's pick (your ~/.keyrack recipes, the repo in dev mode, its verified feed)
+// -> the helper's pick (your ~/.keystand recipes, the repo in dev mode, its verified feed)
 // -> this extension's verified feed copy or bundled snapshot, whichever is newer.
 // Jobs from the helper carry their recipe, so this is only used for popup runs.
 let bundledCache;
@@ -49,7 +50,7 @@ async function getRecipe(site) {
 }
 async function refreshFeedNow() {
   const st = await refreshFeed({ storage: { get, set } });
-  if (!st.ok && st.status !== "disabled") console.warn("Keyrack feed:", st.status, st.error || "");
+  if (!st.ok && st.status !== "disabled") console.warn("Keystand feed:", st.status, st.error || "");
   return st;
 }
 
@@ -269,7 +270,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 
 // ---------- finish by hand ----------
 // After a run failed at/after the mint click, the popup offers a paste box for that site. The token
-// (from a helper job) lets the helper deliver the pasted key exactly where `keyrack get` would have.
+// (from a helper job) lets the helper deliver the pasted key exactly where `keystand get` would have.
 // Stored: site, token, dashboard URL, prefix hint. Never the key.
 async function manualItems() {
   const items = (await get("manual")) || {};
@@ -304,10 +305,10 @@ async function submitManual(site, key) {
   if (toNext && !nextTok) return { ok: false, error: "The extension isn't paired with keystand any more. Nothing was saved." };
   let r, body;
   try {
-    r = await fetch(`${toNext ? NEXT : SERVER}/manual`, { method: "POST", headers: toNext ? { ...HDR, "X-Keyrack-Token": nextTok } : HDR, body: JSON.stringify({ site, token: item.token, key: v.key }) });
+    r = await fetch(`${toNext ? NEXT : SERVER}/manual`, { method: "POST", headers: toNext ? { ...HDR, "X-Keystand-Token": nextTok, "X-Keyrack-Token": nextTok } : HDR, body: JSON.stringify({ site, token: item.token, key: v.key }) });
     body = await r.json().catch(() => ({}));
   } catch (_) {
-    return { ok: false, error: `The helper isn't running (${toNext ? "keystand serve" : "keyrack serve"}). Nothing was saved.` };
+    return { ok: false, error: `The helper isn't running (${toNext ? "keystand serve" : "keystand-py serve"}). Nothing was saved.` };
   }
   if (!r.ok) return { ok: false, error: body.error || `helper said ${r.status}` };
   await dropManual(site);
@@ -439,7 +440,7 @@ const pastMint = (recipe, info) => { const m = mintIndex(recipe); return m >= 0 
 
 async function runRecipe(site, opts = {}) {
   const recipe = opts.recipe || await getRecipe(site);
-  if (!recipe) throw new RunError("no-recipe", `No recipe for "${site}". Open the site and use Learn in the Keyrack popup.`);
+  if (!recipe) throw new RunError("no-recipe", `No recipe for "${site}". Open the site and use Learn in the Keystand popup.`);
   runState.active++;
   let mintSeen = false;
   try {
@@ -618,7 +619,7 @@ async function actV2(tabId, op, label, extra = {}) {
   }
 }
 
-// ---- the keyrack.gmailCode step (email verification codes and confirmation links; see replay.ts) ----
+// ---- the keystand.gmailCode step (email verification codes and confirmation links; see replay.ts) ----
 // Reads the profile's own inbox for the newest matching message. want "code" -> returns the extracted
 // code; want "link" -> opens the confirmation link (https, only on the hosts the recipe allows) in the
 // run's own tab and returns it. Either way it never types anything and never returns a message body.
@@ -713,7 +714,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
   for (let i = 0; i < recipe.steps.length; i++) {
     let op = KR6.stepOp(recipe.steps[i]);
     const where = { step: i, action: op.type || "?" };
-    if (op.kind === "refuse") throw new RunError("bad-recipe", `Step ${i} (${op.type}) isn't something Keyrack runs`, where);
+    if (op.kind === "refuse") throw new RunError("bad-recipe", `Step ${i} (${op.type}) isn't something Keystand runs`, where);
     if (found && !(op.kind === "act" && op.action === "click")) continue; // after the key: only tidy-up clicks
     if (op.kind === "skip") continue;
     if (op.kind === "gmailCode") { // fetch the emailed code (typed later via {code}) or open the emailed link
@@ -764,7 +765,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
         onMint();
       }
       if (op.kind === "act" && typeof op.value === "string" && op.value.includes("{code}")) {
-        if (!code) throw new RunError("no-code", `Step ${i} types {code} but no keyrack.gmailCode step ran before it`, where);
+        if (!code) throw new RunError("no-code", `Step ${i} types {code} but no keystand.gmailCode step ran before it`, where);
         op = { ...op, value: KR6.substituteCode(op.value, code) };
       }
       const act = () => actV2(tab.id, op, opts.label != null ? opts.label : null);
@@ -805,7 +806,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
       if (!(recipe.account && recipe.account.page)) account = await inPage(tab.id, pageAccount, recipe.account || null).catch(() => null);
     }
   }
-  if (!found) throw new RunError("bad-recipe", "Recipe has no keyrack.readKey step");
+  if (!found) throw new RunError("bad-recipe", "Recipe has no keystand.readKey step");
   const prev = before || [];
   const after = await retry(async () => {
     const r = await inPage(tab.id, listKeyRows).catch(() => null);
@@ -832,7 +833,7 @@ async function canaryV2(tabId, recipe, o = {}) {
   await sleep(1200);
   if (await isLoginPage(tabId, recipe)) return { ...report, status: "needs-login" };
   const mintAt = KR6.mintIndexV2(recipe);
-  if (mintAt < 0) return { ...report, status: "broken", reason: "recipe has no keyrack.mint step" };
+  if (mintAt < 0) return { ...report, status: "broken", reason: "recipe has no keystand.mint step" };
   for (let i = 0; i <= mintAt; i++) {
     const op = KR6.stepOp(recipe.steps[i]);
     if (op.kind === "refuse") { report.status = "broken"; report.failedAt = i; report.reason = `unsupported step ${op.type}`; break; }
@@ -851,7 +852,7 @@ async function canaryV2(tabId, recipe, o = {}) {
     const dry = i === mintAt;
     const r = dry
       ? await retry(async () => { const l = await inIsolated(tabId, KR6.v2Locate, KR6.locateArgs(op, newMark())); return l && l.ok ? l : null; }, 10000)
-      : await retry(() => actV2(tabId, op, "keyrack-canary"), 10000);
+      : await retry(() => actV2(tabId, op, "keystand-canary"), 10000);
     report.steps.push({ i, type: op.type, target: op.label, ok: !!r, ...(r && r.alt != null ? { alt: r.alt } : {}), ...(dry ? { mints: true, clicked: false } : {}) });
     if (!r) {
       if (await isLoginPage(tabId, recipe)) { report.status = "needs-login"; break; }
@@ -1103,7 +1104,7 @@ async function handleJob(job, opt = {}) {
     }
     case "tidytabs": { // close duplicate-host tabs (the active one wins per host) and stray new-tab
       // or blank pages (inactive only). Gmail, the work tab and whatever the user is looking at stay.
-      // Also closes other sessions' stored work tabs: tab management is keyrack's own job, and a dead
+      // Also closes other sessions' stored work tabs: tab management is keystand's own job, and a dead
       // agent session's tab (deepgram, resend, ...) is this tool's litter, not the user's.
       const keep = await workTab(ses);
       const stored = await chrome.storage.session.get(null);
@@ -1272,7 +1273,7 @@ async function handleJob(job, opt = {}) {
       if (mintAt < 0) return { data: { ...report, status: "broken", reason: "recipe has no step marked mints:true" } };
       for (let i = 0; i <= mintAt; i++) {
         let step = recipe.steps[i];
-        if (step.value) step = { ...step, value: step.value.replace("{label}", "keyrack-canary") };
+        if (step.value) step = { ...step, value: step.value.replace("{label}", "keystand-canary") };
         const ds = step.action === "goto" ? (onDomain(step.url, recipeDomains(recipe)) ? "ok" : "off") : await domainState(t.id, recipe);
         if (ds === "login") { report.status = "needs-login"; report.at = (await chrome.tabs.get(t.id)).url; break; }
         if (ds === "off") { report.status = "broken"; report.failedAt = i; report.reason = "off-domain"; break; }
@@ -1411,8 +1412,8 @@ async function pollLoop() {
     for (;;) {
       let job;
       try {
-        const me = await profileEmail(); // tells the helper which Chrome profile this Keyrack lives in
-        const r = await fetch(`${SERVER}/next`, { headers: { ...HDR, "X-Keyrack-Profile": me || "unknown", "X-Keyrack-Engine": String(ENGINE) } }); // long-poll
+        const me = await profileEmail(); // tells the helper which Chrome profile this Keystand lives in
+        const r = await fetch(`${SERVER}/next`, { headers: { ...HDR, "X-Keystand-Profile": me || "unknown", "X-Keyrack-Profile": me || "unknown", "X-Keystand-Engine": String(ENGINE), "X-Keyrack-Engine": String(ENGINE) } }); // long-poll
         if (r.status === 204) continue;
         if (r.status !== 200) { await sleep(5000); continue; }
         job = await r.json();
@@ -1576,7 +1577,7 @@ async function handleNextJob(job) {
       if (job.cmd === "fill") {
         const why = KR6.fillProblem(a.raw);
         if (why) throw new RunError("fill-refused", `fill refused: ${why}`);
-        value = KR6.renderFill(a.raw, String(a.label || "keyrack"));
+        value = KR6.renderFill(a.raw, String(a.label || "keystand"));
       }
       const mark = newMark();
       const tg = await inIsolated(t.id, KR6.refTarget, { ref: a.ref, epoch: a.epoch || null, mark, fill: job.cmd === "fill" });
@@ -1591,9 +1592,9 @@ async function handleNextJob(job) {
           throw new RunError("learn-refused", `${job.cmd} ${a.ref} refused: ${v.block}`);
         }
       }
-      const step = job.cmd === "click" ? { action: "click", selector: `[data-keyrack-t="${mark}"]` }
-        : tg.type === "select" ? { action: "select", selector: `[data-keyrack-t="${mark}"]`, option: value }
-        : { action: "fill", selector: `[data-keyrack-t="${mark}"]`, value };
+      const step = job.cmd === "click" ? { action: "click", selector: `[data-keystand-t="${mark}"]` }
+        : tg.type === "select" ? { action: "select", selector: `[data-keystand-t="${mark}"]`, option: value }
+        : { action: "fill", selector: `[data-keystand-t="${mark}"]`, value };
       const r = await inPage(t.id, doStep, step).catch((e) => ({ ok: false, why: String(e && e.message || e) }));
       inPage(t.id, KR6.clearMark, mark).catch(() => {});
       if (!r || !r.ok) throw new RunError("step-failed", `Couldn't ${job.cmd} ${a.ref}`);
@@ -1654,7 +1655,7 @@ async function handleNextJob(job) {
       }
       runState.pastMint++;
       try {
-        const r = await inPage(t.id, doStep, { action: "click", selector: `[data-keyrack-t="${mark}"]` }).catch(() => null);
+        const r = await inPage(t.id, doStep, { action: "click", selector: `[data-keystand-t="${mark}"]` }).catch(() => null);
         inPage(t.id, KR6.clearMark, mark).catch(() => {});
         if (!r || !r.ok) throw new RunError("step-failed", `Couldn't click ${a.ref}`);
         await sleep(800);
@@ -1691,7 +1692,7 @@ async function handleNextJob(job) {
       if (!raw || !vet.tools[at].allow) return { data: { status: "refused", why: raw ? vet.tools[at].why : "no such tool on this page", ...(raw ? { shown: vet.tools[at].shown } : {}) } };
       runState.pastMint++;
       try {
-        const r = await inPage(t.id, KR6.webmcpCall, { tool: raw.name, label: String(a.label || "keyrack"), expect: { description: raw.description, params: raw.params || [] } }).catch((e) => ({ ok: false, why: String(e && e.message || e) }));
+        const r = await inPage(t.id, KR6.webmcpCall, { tool: raw.name, label: String(a.label || "keystand"), expect: { description: raw.description, params: raw.params || [] } }).catch((e) => ({ ok: false, why: String(e && e.message || e) }));
         const bad = r && r.ok ? KRI.keyProblem(r.key, { prefix: a.prefix || null, regex: a.keyRegex || null }) : null;
         if (!r || !r.ok || bad || !validateKey(r.key).ok) return { data: { status: "failed", why: bad ? `the tool's key was refused (${bad})` : (r && r.why) || "no valid key in the tool's answer" } };
         heldKeys.set(a.session.site, { key: r.key, at: Date.now(), rows: [] });
@@ -1786,11 +1787,11 @@ async function pollNextLoop() {
         if (!ok) { await sleep(3000); continue; }
         continue;
       }
-      const auth = { ...HDR, "X-Keyrack-Token": token };
+      const auth = { ...HDR, "X-Keystand-Token": token, "X-Keyrack-Token": token };
       let job;
       try {
         const me = await profileEmail();
-        const r = await fetch(`${NEXT}/next`, { headers: { ...auth, "X-Keyrack-Profile": me || "unknown", "X-Keyrack-Engine": String(ENGINE), "X-Keyrack-Version": extVersion() } });
+        const r = await fetch(`${NEXT}/next`, { headers: { ...auth, "X-Keystand-Profile": me || "unknown", "X-Keyrack-Profile": me || "unknown", "X-Keystand-Engine": String(ENGINE), "X-Keyrack-Engine": String(ENGINE), "X-Keystand-Version": extVersion(), "X-Keyrack-Version": extVersion() } });
         if (r.status === 204) continue;
         if (r.status === 401) { await chrome.storage.local.remove("nextToken"); continue; } // unpaired: pair again
         if (r.status !== 200) { await sleep(5000); continue; }

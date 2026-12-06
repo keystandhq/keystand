@@ -54,6 +54,11 @@ for (const name of H.RECORDINGS) {
 const RECIPES = path.join(__dirname, "..", "recipes");
 const SITES = fs.readdirSync(RECIPES).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)).sort();
 
+// The mark attribute is data-keystand-t (renamed from data-keyrack-t, 2026-12-06); accept either so this test
+// also runs against a replay.js built before the rename.
+const markEl = (v) => document.querySelector(`[data-keystand-t="${v}"]`) || document.querySelector(`[data-keyrack-t="${v}"]`);
+const markCount = () => document.querySelectorAll("[data-keystand-t]").length + document.querySelectorAll("[data-keyrack-t]").length;
+
 test("there is a mock dashboard for every first-party recipe (21+)", () => {
   assert.ok(SITES.length >= 21);
   for (const s of SITES) assert.ok(fs.existsSync(path.join(RECIPES, "v2", `${s}.json`)), `recipes/v2/${s}.json`);
@@ -88,7 +93,7 @@ test("v2Locate: alternatives in order, aria by computed name (not a same-named d
     ["a", { href: "/docs", id: "lnk" }, "Docs"],
     ["input", { id: "nm", "aria-label": "Key name" }]]);
   const mark = (a) => KR6.v2Locate({ mark: "m1", ...a });
-  const at = () => document.querySelector('[data-keyrack-t="m1"]');
+  const at = () => markEl("m1");
   assert.ok(mark({ selectors: [["aria/Create key"]], labelled: true }).ok);
   assert.strictEqual(at().getAttribute("id"), "in", "dialog first, and the button, not the dialog itself");
   assert.ok(mark({ selectors: [["aria/Create key"]] }).ok);
@@ -104,9 +109,9 @@ test("v2Locate: alternatives in order, aria by computed name (not a same-named d
   assert.deepStrictEqual(mark({ selectors: [["aria/Nope"], ["text/nothing"]] }).ok, false);
   assert.strictEqual(mark({ selectors: [["#out"]], textRe: "(" }).why, "bad textRe");
   assert.ok(mark({ selectors: [["text/reate k"]] }).ok, "text/ is a substring match");
-  assert.strictEqual(document.querySelectorAll("[data-keyrack-t]").length, 1, "one mark at a time");
+  assert.strictEqual(markCount(), 1, "one mark at a time");
   KR6.clearMark("m1");
-  assert.strictEqual(document.querySelectorAll("[data-keyrack-t]").length, 0);
+  assert.strictEqual(markCount(), 0);
 });
 
 test("stepOp: every v2 step type maps to an engine operation; close and unknown types are refused", () => {
@@ -127,7 +132,7 @@ test("refTarget: refs from the agent's snapshot, stale after a new snapshot epoc
   const s = snapshotPage({});
   const refOf = (name) => Object.keys(s.refs).find((r) => s.refs[r].name === name);
   assert.ok(KR6.refTarget({ ref: refOf("Create"), epoch: s.epoch, mark: "r1" }).ok);
-  assert.strictEqual(document.querySelector('[data-keyrack-t="r1"]').textContent, "Create");
+  assert.strictEqual(markEl("r1").textContent, "Create");
   assert.strictEqual(KR6.refTarget({ ref: refOf("Password"), mark: "r2", fill: true }).why, "password fields are never filled by an agent");
   assert.strictEqual(KR6.refTarget({ ref: refOf("Create"), mark: "r2", fill: true }).why, "not a text field");
   assert.ok(KR6.refTarget({ ref: refOf("Name"), mark: "r2", fill: true }).ok);

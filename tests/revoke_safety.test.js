@@ -209,9 +209,9 @@ test("#5 readKey.reveal: clicked only inside the dialog the mint opened; Copy on
   engine.markPreMint();
   document.body.append(mini.build(["div", { role: "dialog" }, ["p", "********-****"], ["button", { "aria-label": "Copy" }, ""]]));
   assert.match(engine.revealKey({ text: "Copy" }).why, /no clipboard hook/);
-  window.__keyrackClip = [];
+  window.__keystandClip = [];
   const pk = fake("pcsk_", 60);
-  document.querySelector("[aria-label=Copy]").addEventListener("click", () => window.__keyrackClip.push(pk));
+  document.querySelector("[aria-label=Copy]").addEventListener("click", () => window.__keystandClip.push(pk));
   assert.deepStrictEqual(engine.revealKey({ text: "Copy" }), { ok: true, copy: true });
   assert.strictEqual(engine.readKey({ action: "readKey", prefix: "pcsk_", baseline: [] }), pk);
 });

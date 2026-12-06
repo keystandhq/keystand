@@ -1,11 +1,11 @@
-// Keyrack recipe engine: the functions that run inside the page, plus small pure helpers.
+// Keystand recipe engine: the functions that run inside the page, plus small pure helpers.
 // Loaded by background.js with importScripts and by the Node tests with require.
 //
 // In-page functions (looksLikeLogin, doStep, readKey, describePage, listKeyRows, openDialogs,
 // pageFingerprint, hasSelector, reauthHit) are serialised into the page with chrome.scripting.executeScript, so each
 // must be self-contained: no references to anything outside its own body.
 //
-// Key pattern (same everywhere: recorder.js, scrub.js, the keyrack script): 24+ key characters with
+// Key pattern (same everywhere: recorder.js, scrub.js, the keystand-py script): 24+ key characters with
 // at least one letter and one digit. A "." may sit inside a key when 8+ key characters follow it,
 // so z.ai's {32hex}.{secret} reads whole, while "...", sentence dots and "example.com" don't join.
 
@@ -606,7 +606,7 @@ function readKey(step) {
     if (k) return done(k);
   }
   if (!strict || window.__ksRevealCopy) {
-    const clip = (window.__keyrackClip || []).slice(window.__ksClipMark || 0);
+    const clip = (window.__keystandClip || []).slice(window.__ksClipMark || 0);
     const k = pick(clip.flatMap(extract));
     if (k) return done(k);
   }
@@ -638,7 +638,7 @@ function markPreMint(a) {
   window.__ksMintBox = null;
   window.__ksNewRow = null;
   window.__ksRevealCopy = false;
-  window.__ksClipMark = (window.__keyrackClip || []).length;
+  window.__ksClipMark = (window.__keystandClip || []).length;
   const all = [];
   // Prefix-anchored scan alongside KEY_RE: a token with no digit anywhere (HF fine-grained) is
   // invisible to KEY_RE's digit lookahead, and a baseline that misses it can't mark it "seen".
@@ -662,12 +662,12 @@ function markPreMint(a) {
     const t = el.textContent || "";
     if (t.length <= 400) add(el.innerText != null ? el.innerText : t);
   }
-  (window.__keyrackClip || []).forEach((t) => add(t));
+  (window.__keystandClip || []).forEach((t) => add(t));
   return [...new Set(all)].slice(0, 4000);
 }
 
 // readKey.reveal: after the mint, click "Show" / "Reveal" / an eye icon (or a Copy button when the clipboard hook is
-// installed, so the copied key is read from window.__keyrackClip) INSIDE the dialog the mint opened, and nowhere else.
+// installed, so the copied key is read from window.__keystandClip) INSIDE the dialog the mint opened, and nowhere else.
 // That dialog is the one new dialog, else the dialog the mint button was in (the same node can turn into the "your new
 // key" view), plus portals tied to it by aria ids. {text} matches the control's text, aria-label, title or
 // aria-labelledby text (icon-only buttons); {selector} is evaluated inside that dialog only. Exactly one control (or identical non-copy show twins).
@@ -811,7 +811,7 @@ function revealKey(r) {
     const inv = cands.slice(0, 8).map((b) => `"${labels(b)[0] || "(unlabeled)"}"<${b.tagName.toLowerCase()}>`).join(" ");
     return { ok: false, why: `${els.length} reveal controls in ${where}; it has: ${inv || "no controls"}` };
   }
-  if (isCopy && !Array.isArray(window.__keyrackClip)) return { ok: false, why: "copy button but no clipboard hook" };
+  if (isCopy && !Array.isArray(window.__keystandClip)) return { ok: false, why: "copy button but no clipboard hook" };
   for (const el of els) {
     if (typeof el.click === "function") el.click(); // an <svg> eye icon has no click()
     else el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window }));
@@ -872,8 +872,8 @@ function describePage() {
       return `${pre}… (len ${t.length}, ${/^[A-Za-z0-9]+$/.test(t) ? "alnum" : /^[A-Za-z0-9_\-]+$/.test(t) ? "alnum+dash/under" : "mixed"})`;
     };
     clip = {
-      hooked: !!window.__keyrackHooked,
-      entries: (window.__keyrackClip || []).map(shape).slice(0, 8),
+      hooked: !!window.__keystandHooked,
+      entries: (window.__keystandClip || []).map(shape).slice(0, 8),
       writeWrapped: (() => { try { return String(navigator.clipboard.write).includes("origWrite"); } catch (_) { return false; } })(),
       writeTextWrapped: (() => { try { return String(navigator.clipboard.writeText).includes("remember"); } catch (_) { return false; } })(),
     };
@@ -1308,7 +1308,7 @@ async function revokeStep(a) { try { // self-contained wrapper (no module refs i
     }
     const namesOurs = ourNames.some((n) => has(text, n)) || shownMasks.some(oursMask);
     if ((shownMasks.length || shownKeys.length) && !namesOurs) return { ok: false, refuse: true, why: "the confirm dialog shows a key that isn't ours" };
-    // a quoted or emphasised name-like token (keyrack-x-1, prod_key) that isn't ours
+    // a quoted or emphasised name-like token (keystand-x-1, prod_key) that isn't ours
     const emph = [...box.querySelectorAll("strong, b, code, em, kbd, q")].map((e) => (e.textContent || "").trim());
     const quoted = [...text.matchAll(/["“'‘]([^"”'’\n]{2,80})["”'’]/g)].map((m) => m[1].trim());
     const nameLike = [...emph, ...quoted].filter((t) => /^[\w.@-]{2,80}$/.test(t) && /[-_\d]/.test(t) && !masks(t).length);

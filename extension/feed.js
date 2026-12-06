@@ -1,10 +1,10 @@
-// Keyrack recipe feed, extension side. background.js loads this with importScripts();
-// Node tests load it with require(). It mirrors the helper (keyrack): same URL, same
+// Keystand recipe feed, extension side. background.js loads this with importScripts();
+// Node tests load it with require(). It mirrors the helper (keystand-py): same URL, same
 // pinned keys, same checks. Recipes are data only; nothing here runs remote code.
 
-const FEED_URL = "https://indraneelk.github.io/keyrack-recipes/v1/recipes.json";
+const FEED_URL = "https://indraneelk.github.io/keystand-recipes/v1/recipes.json";
 // Public keys allowed to sign the feed: {keyId: base64 raw Ed25519 public key}. Keep in step
-// with TRUSTED_KEYS in the keyrack script. "UNSET" is a placeholder: until the maintainer pastes
+// with TRUSTED_KEYS in the keystand-py script. "UNSET" is a placeholder: until the maintainer pastes
 // the real key, the feed is disabled and only your own (and the helper's) recipes are used.
 const TRUSTED_KEYS = { UNSET: "" };
 const FEED_FORMAT = 1;

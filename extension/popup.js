@@ -103,7 +103,7 @@ async function render() {
 
   fill($("server"),
     h("span", { class: "dot", style: `background:${s.server ? "#2a2" : "#bbb"}` }),
-    s.server ? "Agent helper connected" : "Agent helper not running (run: keyrack serve)");
+    s.server ? "Agent helper connected" : "Agent helper not running (run: keystand serve)");
   // keystand (the Deno helper on 8798) asks to pair once: the human confirms this code in a terminal.
   if (s.nextPairCode) {
     $("pair").hidden = false;

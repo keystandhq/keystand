@@ -1,4 +1,4 @@
-// Keyrack profile scan: pure decisions for "is this Chrome profile signed in to that site?".
+// Keystand profile scan: pure decisions for "is this Chrome profile signed in to that site?".
 // No browser calls here, so it is unit-tested (tests/probe.test.js). background.js does the
 // tab and cookie work and calls these. Nothing here reads a cookie value or clicks anything.
 

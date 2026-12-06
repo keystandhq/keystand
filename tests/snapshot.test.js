@@ -25,8 +25,8 @@ test("snapshot of a minidom page: refs, masking, element map stored under an epo
   assert.ok(s.text.includes('- dialog "Save your key" [ref=e3]:'));
   assert.ok(!s.text.includes(KEY) && s.text.includes("[KEY-LIKE sk-… 48 chars]"));
   assert.deepStrictEqual(s.refs.e1.selectors, [['aria/Create new secret key[role="button"]'], ["text/Create new secret key"], ["#create"]]);
-  assert.equal(globalThis.__keyrackSnap.epoch, s.epoch);
-  assert.equal(globalThis.__keyrackSnap.els.get("e1").getAttribute("id"), "create");
+  assert.equal((globalThis.__keystandSnap || globalThis.__keyrackSnap).epoch, s.epoch);
+  assert.equal((globalThis.__keystandSnap || globalThis.__keyrackSnap).els.get("e1").getAttribute("id"), "create");
   assert.equal(s.url, "https://app.example.com/keys");
 });
 
@@ -37,5 +37,5 @@ test("self-contained: works after serialisation into a fresh context (as chrome.
   const s = vm.runInContext(`(${snapshotPage.toString()})({})`, ctx);
   assert.ok(s.text.includes('- button "Done" [ref=e4]'));
   assert.ok(s.text.includes('- textbox "Name" [ref=e2]: "[hidden]"'));
-  assert.ok(ctx.__keyrackSnap && ctx.__keyrackSnap.els.size === 4);
+  assert.ok((ctx.__keystandSnap || ctx.__keyrackSnap) && (ctx.__keystandSnap || ctx.__keyrackSnap).els.size === 4);
 });

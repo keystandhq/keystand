@@ -151,7 +151,10 @@ test("finish by hand: a get job from keystand saves its paste box for 8798; the 
   assert.strictEqual(r.ok, true);
   assert.strictEqual(seen.length, 1);
   assert.strictEqual(seen[0].url, "http://127.0.0.1:8798/manual");
-  assert.strictEqual(seen[0].headers["X-Keyrack-Token"], "ef".repeat(32));
+  assert.strictEqual(seen[0].headers["X-Keystand-Token"], "ef".repeat(32));
+  assert.strictEqual(seen[0].headers["X-Keyrack-Token"], "ef".repeat(32), "the old spelling is still sent for one release");
+  assert.strictEqual(seen[0].headers["X-Keystand"], "1");
+  assert.strictEqual(seen[0].headers["X-Keyrack"], "1");
   assert.deepStrictEqual(JSON.parse(seen[0].body), { site: "x", token: tok, key: KEY });
   assert.strictEqual(Object.keys(await vm.runInContext("manualItems", b.ctx)()).length, 0, "the box is dropped after a good paste");
   assert.ok(!JSON.stringify(b.store).includes(KEY), "the stored item never holds the key");
