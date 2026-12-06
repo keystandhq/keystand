@@ -1420,6 +1420,7 @@ export async function build(out = OUT): Promise<string[]> {
               keysPage: f.keysPage,
               envVar: f.env,
               prefixes: f.prefixes,
+              length: f.length,
               freeTier: f.pricing.freeTier ?? null,
               cardRequired: f.pricing.cardRequired ?? null,
               shownOnce: f.shownOnce,
@@ -1454,7 +1455,7 @@ export async function build(out = OUT): Promise<string[]> {
       "",
       "## Data",
       "",
-      `- [All sites as JSON](${SITE_URL}/keys/index.json): keys page, env var, key prefixes, free tier, verification date`,
+      `- [All sites as JSON](${SITE_URL}/keys/index.json): keys page, env var, key prefixes and lengths, free tier, verification date`,
       "",
     ].join("\n"),
   );
@@ -1496,7 +1497,7 @@ export async function build(out = OUT): Promise<string[]> {
       desc: "Page not found.",
       url: `${SITE_URL}/404.html`,
       noindex: true,
-      body: `<header class="hero"><h1>Not here.</h1><p class="lede"><a href="/keys/">See every site</a>.</p></header>`,
+      body: `<header class="hero"><h1>Not here.</h1><p class="lede"><a href="/keys/">See every site</a>, compare <a href="/free-ai-api-keys/">free tiers</a> and <a href="/api-key-formats/">key formats</a>.</p></header>`,
     }),
   );
   return written;
