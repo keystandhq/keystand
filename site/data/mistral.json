@@ -1,0 +1,95 @@
+{
+  "format": "keystand.page/1",
+  "site": "mistral",
+  "name": "Mistral AI",
+  "category": "llm-inference",
+  "what": "General-purpose, coding, and multimodal models including Mistral Large 4 and Mistral Small, served through Mistral Studio APIs.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Mistral pairs open-weight releases with hosted Studio APIs. Builders get flexible choices for different workloads: Mistral Large 4 handles heavy coding and reasoning, Mistral Small keeps everyday jobs lightweight, and open weights like Mistral 7B remain available under Apache 2.0.",
+      "Token billing is straightforward: Mistral Large costs $0.5 /M tokens in and $1.5 /M tokens out. Running high-volume work through batch processing knocks 50% off the bill, while prompt caching cuts input costs by up to 90%. Every key belongs to a specific workspace and shows its full secret only once at creation.",
+      "API access requires an account with billing enabled, and you take care of the account creation, payments, and two-factor authentication yourself. When you need credentials in place, `keystand get mistral` opens the keys page in your browser, creates the workspace key, and writes `MISTRAL_API_KEY` straight to your environment or vault so your agent never handles the plaintext."
+    ],
+    "sources": [
+      "https://mistral.ai/pricing",
+      "https://docs.mistral.ai/getting-started/quickstarts/studio/activate-and-generate-api-key",
+      "https://docs.mistral.ai/admin/identity-access/api-keys"
+    ],
+    "fetchedAt": "2026-12-05"
+  },
+  "ideas": {
+    "value": [
+      "Ask your coding agent: \"Build a document analysis pipeline that extracts text from PDFs using OCR 4.1 and drafts summaries with Mistral Small.\"",
+      "Send high-volume classification jobs through the batch API to cut token costs by 50%.",
+      "Point your agent at `https://api.mistral.ai/v1/chat/completions` using Mistral Large 4 for code generation tasks."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-05"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": false,
+      "summary": "API access requires setting up billing with a payment method. Models are priced per million tokens: Mistral Large costs $0.5 /M input tokens and $1.5 /M output tokens. Batch processing reduces token costs by 50%, and cached prompts reduce input costs by up to 90%.",
+      "cardRequired": true,
+      "paidFrom": "Pay as you go"
+    },
+    "source": "https://mistral.ai/pricing",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Generating an API key requires an account on a plan with API access and a payment method added."
+  },
+  "steps": {
+    "value": [
+      "Sign in to [console.mistral.ai](https://console.mistral.ai) on an account with active API billing.",
+      "Open **API Keys** ([console.mistral.ai/api-keys](https://console.mistral.ai/api-keys)).",
+      "Click **New key**, enter a key name, choose an expiration date and connector scope, and click **New key**.",
+      "Copy the key before closing the confirmation dialog; it will not be shown again."
+    ],
+    "source": "keystand-run",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed"
+  },
+  "related": [
+    "openai",
+    "anthropic",
+    "deepseek",
+    "groq"
+  ],
+  "evidence": [
+    {
+      "url": "https://mistral.ai/pricing",
+      "quote": "For most tasks and coding: Mistral Large 4 . For document AI: OCR 4.1 ."
+    },
+    {
+      "url": "https://mistral.ai/pricing",
+      "quote": "For cost-sensitive projects: Mistral Small . See the Models overview for more information."
+    },
+    {
+      "url": "https://mistral.ai/pricing",
+      "quote": "For example, Mistral Large costs $0.5 /M tokens in and $1.5 /M tokens out."
+    },
+    {
+      "url": "https://mistral.ai/pricing",
+      "quote": "Batch processing, for high-volume work, reduces the price by 50%, and cached input tokens reduce input cost by up to 90% for repeated prompts."
+    },
+    {
+      "url": "https://mistral.ai/pricing",
+      "quote": "Open-weight models (e.g., Mistral 7B) are Apache 2.0 licensed for research/individual use; while commercial deployments require a Mistral license with separate terms for derivatives and production use."
+    },
+    {
+      "url": "https://docs.mistral.ai/getting-started/quickstarts/studio/activate-and-generate-api-key",
+      "quote": "The full key appears only once. You can't retrieve it after you close the confirmation dialog."
+    },
+    {
+      "url": "https://docs.mistral.ai/getting-started/quickstarts/studio/activate-and-generate-api-key",
+      "quote": "The Mistral SDKs and the examples in these docs read the key from the MISTRAL_API_KEY environment variable."
+    },
+    {
+      "url": "https://docs.mistral.ai/admin/identity-access/api-keys",
+      "quote": "API keys are not scoped to plans. You cannot create a Free mode API key or a pay-as-you-go API key."
+    }
+  ],
+  "review": "pending",
+  "drafted": "gemini-swarm 2026-12-05"
+}

@@ -1,0 +1,68 @@
+{
+  "format": "keystand.page/1",
+  "site": "openai",
+  "name": "OpenAI",
+  "category": "llm-inference",
+  "what": "GPT models, embeddings, images, speech and the Responses API.",
+  "pricing": {
+    "value": {
+      "freeTier": false,
+      "summary": "No free tier for new API accounts: billing is prepaid. Buy credits (minimum $5, default $10) before the key does anything; credits expire after a year.",
+      "cardRequired": true,
+      "paidFrom": "$5 prepaid credit"
+    },
+    "source": "https://help.openai.com/en/articles/8264778",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "A ChatGPT subscription does not include API credit."
+  },
+  "signup": {
+    "value": {
+      "methods": null,
+      "card": true,
+      "phone": null,
+      "approval": false,
+      "note": "A card is needed for prepaid credit before calls succeed."
+    },
+    "source": "https://platform.openai.com/login",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "steps": {
+    "value": [
+      "Sign in at [platform.openai.com](https://platform.openai.com/login) and pick the project the key should belong to.",
+      "Open **API keys** ([platform.openai.com/api-keys](https://platform.openai.com/api-keys)).",
+      "Click **Create new secret key** and give it a name.",
+      "Under **Select an expiration**, pick one (for example 30 days).",
+      "Optional but wise for agents: **Set hard limit** to a monthly dollar cap, and choose Restricted or Read only permissions.",
+      "Click **Create secret key** and copy it now. OpenAI shows it only once."
+    ],
+    "source": "keystand-run",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed"
+  },
+  "errors": {
+    "value": [
+      {
+        "when": "missing",
+        "sdk": "openai (Python and JavaScript, current)",
+        "text": "Missing credentials. Please pass an `api_key`, `workload_identity`, `admin_api_key`, or set the `OPENAI_API_KEY` or `OPENAI_ADMIN_KEY` environment variable."
+      },
+      {
+        "when": "missing",
+        "sdk": "openai (older versions)",
+        "text": "The api_key client option must be set either by passing api_key to the client or by setting the OPENAI_API_KEY environment variable"
+      },
+      {
+        "when": "invalid",
+        "sdk": "HTTP 401",
+        "text": "Incorrect API key provided: sk-…. You can find your API key at https://platform.openai.com/account/api-keys."
+      }
+    ],
+    "source": "https://github.com/openai/openai-python",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed",
+    "note": "Current messages read from openai/openai-python (src/openai/lib/_client_auth.py) and openai/openai-node; the 401 text from a request with a fake key."
+  },
+  "related": ["anthropic", "groq", "openrouter", "mistral"]
+}

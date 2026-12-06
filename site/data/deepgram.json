@@ -1,0 +1,103 @@
+{
+  "format": "keystand.page/1",
+  "site": "deepgram",
+  "name": "Deepgram",
+  "category": "speech",
+  "what": "Speech-to-text, text-to-speech, voice agents, and audio intelligence APIs billed by usage without rounding.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Most speech platforms round up audio or demand a credit card before letting anyone test an API. Deepgram does neither: new accounts get a $200 free credit with no expiration and no card required, which covers over 700 hours of Nova-3 transcription. On Pay as you go, audio is billed per second with no minimum duration or rounding, costing $0.29 an hour for streaming Nova-3 monolingual speech-to-text.",
+      "Beyond transcription, text-to-speech costs are billed per 1,000 characters across models like Aura-1, Aura-2, and Flux TTS, while streaming with Flux STT runs $0.39 an hour. Pay as you go accounts support 150 concurrent streaming connections, with Smart Formatting included at no cost. Keys require careful handling: Deepgram shows the key secret only once upon creation, and access is governed by project roles including owner, admin, and member.",
+      "Account creation, billing, and two-factor authentication remain strictly your responsibility. When your tools need access, running `keystand get deepgram` opens the console in your browser, creates a project key, and writes `DEEPGRAM_API_KEY` directly to your environment file or secret vault so agents never inspect it. Keystand never signs up, pays, or manages accounts for you, keeping control firmly in human hands."
+    ],
+    "sources": [
+      "https://deepgram.com/pricing",
+      "https://developers.deepgram.com/docs/create-additional-api-keys",
+      "https://developers.deepgram.com/guides/deep-dives/working-with-roles"
+    ],
+    "fetchedAt": "2026-12-05"
+  },
+  "ideas": {
+    "value": [
+      "Ask your coding agent: \"Build a Node.js script that transcribes audio files using Nova-3 with Smart Formatting.\"",
+      "Ask your coding agent: \"Stream microphone audio over WebSockets to Flux STT for real-time speech-to-text.\"",
+      "Ask your coding agent: \"Convert text articles into spoken audio using Aura-1 or Flux TTS.\""
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-05"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "summary": "New accounts receive a $200 free credit with no expiration and no credit card required to start, covering over 700 hours of Nova-3 transcription. Pay as you go bills audio per second with no rounding, running $0.29 an hour for streaming Nova-3 monolingual and $0.39 an hour for Flux STT. Text-to-speech is billed per 1,000 characters across Aura-1, Aura-2, and Flux TTS.",
+      "cardRequired": false,
+      "paidFrom": "Pay as you go"
+    },
+    "source": "https://deepgram.com/pricing",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Limits: Pay as you go allows 150 concurrent streaming speech-to-text connections (up to 100 concurrent requests per project for pre-recorded Nova, Base, and Enhanced models). Growth starts at $4,000 a year for up to 20% off."
+  },
+  "steps": {
+    "value": [
+      "Sign in at [console.deepgram.com](https://console.deepgram.com).",
+      "Open your project settings and click **API Keys**.",
+      "Click **Create a New API Key**, enter a name for the key, and click **Create Key**.",
+      "Copy the key secret and click **Done**."
+    ],
+    "source": "keystand-run",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed"
+  },
+  "related": [
+    "assemblyai",
+    "elevenlabs",
+    "openai",
+    "groq"
+  ],
+  "evidence": [
+    {
+      "url": "https://deepgram.com/pricing",
+      "quote": "Roughly 43,000 minutes, over 700 hours, of Nova-3 transcription. It does not expire, so you can prototype without a clock running. No credit card is required to start."
+    },
+    {
+      "url": "https://deepgram.com/pricing",
+      "quote": "Billing is per second of processed audio, so a 14-second file bills as 14 seconds. There is no minimum duration and no rounding up to the next block."
+    },
+    {
+      "url": "https://deepgram.com/pricing",
+      "quote": "Monolingual streaming is $0.29 an hour for Nova-3 and $0.39 for Flux STT on Pay as you go, and $0.25 and $0.34 on Growth."
+    },
+    {
+      "url": "https://deepgram.com/pricing",
+      "quote": "Optional features billed on top of transcription. Smart formatting is included at no cost."
+    },
+    {
+      "url": "https://deepgram.com/pricing",
+      "quote": "Per 1,000 characters of input text, across Flux TTS, Aura-2, and Aura-1. Rates differ by model and plan, and the table above carries the current figures."
+    },
+    {
+      "url": "https://deepgram.com/pricing",
+      "quote": "Pay as you go allows 150 concurrent streaming speech-to-text connections and Growth 225; Enterprise limits are set to your peak traffic."
+    },
+    {
+      "url": "https://deepgram.com/pricing",
+      "quote": "Growth starts at $4,000 a year in pre-paid annual credits for up to 20% off and higher streaming concurrency."
+    },
+    {
+      "url": "https://developers.deepgram.com/docs/pre-recorded-audio",
+      "quote": "Up to 100 concurrent requests per project for Deepgram Nova, Base, and Enhanced models. For full details, see API Rate Limits ."
+    },
+    {
+      "url": "https://developers.deepgram.com/docs/create-additional-api-keys",
+      "quote": "Copy the key secret and save it somewhere safe, then select Got it . For security reasons, we won’t be able to show you the key again."
+    },
+    {
+      "url": "https://developers.deepgram.com/guides/deep-dives/working-with-roles",
+      "quote": "At the project level, users can have access to several roles, including owner , admin , and member , which, similar to account permissions, imply access to another set of permissions:"
+    }
+  ],
+  "review": "pending",
+  "drafted": "gemini-swarm 2026-12-05"
+}

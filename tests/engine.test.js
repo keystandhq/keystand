@@ -249,21 +249,41 @@ test("doStep: a not-found refusal masks key-like text in its seen list (no raw k
   assert.ok(r.seen.some((s) => s.includes("[KEY-LIKE p-… 30 chars]")), JSON.stringify(r.seen));
 });
 
-test("listKeyRows: row button by any of several labels", () => {
+test("findLink: one matching link by text returns its href; ambiguous, absent, or non-http refuses", () => {
+  // minidom has an opaque document base, so relative hrefs don't resolve here; the real DOM property does.
+  mini.install(["body",
+    ["a", { href: "https://mail.example/redirect?to=console" }, "Sign in"],
+    ["a", { href: "https://example.com/other" }, "Help"],
+    ["button", "Sign in (button is not a link)"]]);
+  const one = engine.findLink({ text: "Sign in" });
+  assert.ok(one.ok, JSON.stringify(one));
+  assert.strictEqual(one.href, "https://mail.example/redirect?to=console");
+  mini.install(["body", ["a", { href: "https://a.example/" }, "Sign in"], ["a", { href: "https://b.example/" }, "sign in"]]);
+  const amb = engine.findLink({ text: "Sign in" });
+  assert.strictEqual(amb.ok, false);
+  assert.ok(/2 links match/.test(amb.why), amb.why);
+  mini.install(["body", ["a", { href: "https://a.example/" }, "Sign in"]]);
+  assert.strictEqual(engine.findLink({ text: "Nope" }).why, "not found");
+  assert.strictEqual(engine.findLink({ text: "" }).why, "no text given");
+  mini.install(["body", ["a", { href: "javascript:void(0)" }, "Sign in"]]);
+  assert.strictEqual(engine.findLink({ text: "Sign in" }).why, "link is not an http(s) URL");
+});
+
+test("listKeyRows: row button by any of several labels", async () => {
   mini.install(["body", ["table", ["tbody",
     ["tr", { "data-row-key": "rowfake01" }, ["td", "agent-one"], ["td", "ex-ab...cdef"], ["td", ["button", { "aria-label": "Remove key" }, ""]]],
     ["tr", { "data-row-key": "rowfake02" }, ["td", "agent-two"], ["td", "ex-gh...ijkl"], ["td", ["button", "Edit"]]]]]]);
   let hit = null;
   document.querySelector("[data-row-key=rowfake01] button").addEventListener("click", () => { hit = "one"; });
-  const rows = engine.listKeyRows();
+  const rows = await engine.listKeyRows();
   assert.strictEqual(rows.length, 2);
-  const r = engine.listKeyRows({ click: { siteKeyId: "rowfake01", text: ["Revoke", "Remove key"] } });
+  const r = await engine.listKeyRows({ click: { siteKeyId: "rowfake01", text: ["Revoke", "Remove key"] } });
   assert.ok(r.clicked, JSON.stringify(r));
   assert.strictEqual(hit, "one");
-  assert.strictEqual(engine.listKeyRows({ click: { siteKeyId: "rowfake02", text: ["Revoke", "Remove key"] } }).clicked, false);
+  assert.strictEqual((await engine.listKeyRows({ click: { siteKeyId: "rowfake02", text: ["Revoke", "Remove key"] } })).clicked, false);
 });
 
-test("listKeyRows: one key on the page stays inside its table row (ElevenLabs)", () => {
+test("listKeyRows: one key on the page stays inside its table row (ElevenLabs)", async () => {
   // One masked key, plus a search box whose "everything..." also looks like a mask: the climb used to
   // stop just below their common ancestor and take the page's nav link ids as the "site key id".
   mini.install(["body", ["div", { "data-agent-id": "page-root" },
@@ -271,7 +291,7 @@ test("listKeyRows: one key on the page stays inside its table row (ElevenLabs)",
     ["div", ["a", { "data-agent-id": "mcp-and-api-api-pricing-link" }, "API Pricing"],
       ["table", ["tbody", ["tr", { "data-agent-id": "row-_r_9a_", "data-agent-tooltip": "Disable" }, ["td", "keyrack-test"], ["td", "••••••xxxx"],
         ["td", ["button", { "aria-label": "Open menu" }, ""]]]]]]]]);
-  const rows = engine.listKeyRows();
+  const rows = await engine.listKeyRows();
   const ours = rows.find((r) => r.display === "••••••xxxx");
   assert.ok(ours, JSON.stringify(rows));
   assert.ok(!ours.text.includes("API Pricing"), ours.text);
@@ -281,24 +301,24 @@ test("listKeyRows: one key on the page stays inside its table row (ElevenLabs)",
   assert.deepStrictEqual(rows.map((r) => r.display), ["\u2022\u2022\u2022\u2022\u2022\u2022331e"]);
 });
 
-test("listKeyRows: a Radix row menu trigger gets pointer events, not just click() (ElevenLabs)", () => {
+test("listKeyRows: a Radix row menu trigger gets pointer events, not just click() (ElevenLabs)", async () => {
   mini.install(["body", ["table", ["tbody", ["tr", ["td", "keyrack-test"], ["td", "\u2022\u2022\u2022\u2022\u2022\u2022331e"],
     ["td", ["button", { "aria-label": "Open menu", "aria-haspopup": "menu", "aria-expanded": "false" }, ""]]]]]]);
   const b = document.querySelector("button");
   const got = [];
   b.addEventListener("pointerdown", () => { got.push("pointerdown"); b.setAttribute("aria-expanded", "true"); });
   b.addEventListener("click", () => got.push("click"));
-  const r = engine.listKeyRows({ click: { display: "\u2022\u2022\u2022\u2022\u2022\u2022331e", text: "Open menu" } });
+  const r = await engine.listKeyRows({ click: { display: "\u2022\u2022\u2022\u2022\u2022\u2022331e", text: "Open menu" } });
   assert.ok(r.clicked, JSON.stringify(r));
   assert.deepStrictEqual(got, ["pointerdown"]); // opened by pointerdown; no extra click() to toggle it shut
 });
 
-test("listKeyRows: 'Key ending in L87x' after bullets is a masked display (Tavily)", () => {
+test("listKeyRows: 'Key ending in L87x' after bullets is a masked display (Tavily)", async () => {
   const row = (n, tail) => ["tr", { "data-key-name": n }, ["td", n], ["td", "0 / 1,000"],
     ["td", ["div", ["span", "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022"], ["div", ["span", "Key ending in"], ["span", tail]]]],
     ["td", ["button", { "aria-label": `Actions for ${n}` }, ""]]];
   mini.install(["body", ["p", "Checking status\u2026"], ["table", ["tbody", row("agent-one", "L87x"), row("agent-two", "LnmT")]]]);
-  const rows = engine.listKeyRows();
+  const rows = await engine.listKeyRows();
   assert.deepStrictEqual(rows.map((r) => r.display), ["\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022L87x", "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022LnmT"]);
   assert.ok(rows[0].text.startsWith("agent-one"), rows[0].text);
 });
@@ -310,34 +330,34 @@ const zaiTable = () => ["body", ["table", ["tbody",
   ["tr", { "data-row-key": "feedface0feedface0feedface0feed2" }, ["td", "agent-two"], ["td", "gh34...iJkL"],
     ["td", ["div", { class: "cursor-pointer" }, ["svg"]]]]]]];
 
-test("listKeyRows: icon-only row button by selector, row by masked display", () => {
+test("listKeyRows: icon-only row button by selector, row by masked display", async () => {
   mini.install(zaiTable());
   const hits = [];
   document.querySelectorAll("tr").forEach((tr, i) => tr.querySelectorAll("td:last-child .cursor-pointer").forEach((d) =>
     d.addEventListener("click", () => hits.push(i))));
-  const rows = engine.listKeyRows();
+  const rows = await engine.listKeyRows();
   assert.deepStrictEqual(rows.map((r) => r.display), ["ab12...cDeF", "gh34...iJkL"]);
   assert.ok(rows.every((r) => r.ids.every((i) => i.includes("[KEY-LIKE"))), "the key-like row id is masked");
   // Row 2: one match in the row -> clicked.
-  const r = engine.listKeyRows({ click: { display: "gh34...iJkL", selector: "td:last-child .cursor-pointer" } });
+  const r = await engine.listKeyRows({ click: { display: "gh34...iJkL", selector: "td:last-child .cursor-pointer" } });
   assert.ok(r.clicked, JSON.stringify(r));
   assert.strictEqual(r.by, "display");
   assert.deepStrictEqual(hits, [1]);
   // Row 1 has two matches for this selector: refuse rather than guess.
-  const two = engine.listKeyRows({ click: { display: "ab12...cDeF", selector: "td:last-child .cursor-pointer" } });
+  const two = await engine.listKeyRows({ click: { display: "ab12...cDeF", selector: "td:last-child .cursor-pointer" } });
   assert.strictEqual(two.clicked, false);
   assert.match(two.reason, /2 match rowButtonSelector/);
   // No match in the row, a bad selector, an unknown display, no identity at all: all refused.
-  assert.match(engine.listKeyRows({ click: { display: "gh34...iJkL", selector: "td:first-child .cursor-pointer" } }).reason, /0 matched/);
-  assert.match(engine.listKeyRows({ click: { display: "gh34...iJkL", selector: "td:last-child .cursor-pointer" , text: "Delete" } }).reason, /label/);
-  assert.strictEqual(engine.listKeyRows({ click: { display: "zz99...zzzz", selector: ".cursor-pointer" } }).reason, "0 rows match");
-  assert.strictEqual(engine.listKeyRows({ click: { selector: ".cursor-pointer" } }).reason, "no row identity");
+  assert.match((await engine.listKeyRows({ click: { display: "gh34...iJkL", selector: "td:first-child .cursor-pointer" } })).reason, /0 matched/);
+  assert.match((await engine.listKeyRows({ click: { display: "gh34...iJkL", selector: "td:last-child .cursor-pointer" , text: "Delete" } })).reason, /label/);
+  assert.strictEqual((await engine.listKeyRows({ click: { display: "zz99...zzzz", selector: ".cursor-pointer" } })).reason, "0 rows match");
+  assert.strictEqual((await engine.listKeyRows({ click: { selector: ".cursor-pointer" } })).reason, "no row identity");
   // Without a selector and without a label nothing is clicked.
-  assert.strictEqual(engine.listKeyRows({ click: { display: "gh34...iJkL" } }).reason, "no rowButton label");
+  assert.strictEqual((await engine.listKeyRows({ click: { display: "gh34...iJkL" } })).reason, "no rowButton label");
   assert.deepStrictEqual(hits, [1]);
 });
 
-test("listKeyRows: rows without any masked key (tbody tr, role=row grid), picked by rowText", () => {
+test("listKeyRows: rows without any masked key (tbody tr, role=row grid), picked by rowText", async () => {
   const grid = (wrap) => ["body", ["div", { role: "grid" },
     ["div", { role: "row" }, ["div", { role: "columnheader" }, "Name"], ["div", { role: "columnheader" }, "Usage"]],
     ...[["agent-one", "d3f"], ["agent-two", "a01"], ["agent-two", "b02"]].map(([n, s]) => wrap(
@@ -347,31 +367,31 @@ test("listKeyRows: rows without any masked key (tbody tr, role=row grid), picked
     mini.install(grid(wrap));
     let hit = null;
     document.querySelectorAll("button").forEach((b) => b.addEventListener("click", function () { hit = this.id; }));
-    const rows = engine.listKeyRows();
+    const rows = await engine.listKeyRows();
     assert.strictEqual(rows.length, 3, JSON.stringify(rows));
     assert.ok(rows.every((r) => r.display === null));
     assert.match(rows[0].text, /agent-one\s*\(d3f\)/);
-    const r = engine.listKeyRows({ click: { rowText: "agent-one(d3f)", text: "Row actions" } });
+    const r = await engine.listKeyRows({ click: { rowText: "agent-one(d3f)", text: "Row actions" } });
     assert.ok(r.clicked, JSON.stringify(r));
     assert.deepStrictEqual([r.by, r.rowText], ["rowText", "agent-one(d3f)"]);
     assert.strictEqual(hit, "btn-agent-one-d3f");
     // The name alone is ambiguous, and the name alone is never enough anyway.
-    assert.strictEqual(engine.listKeyRows({ click: { rowText: "agent-two", text: "Row actions" } }).reason, "2 rows match");
-    assert.strictEqual(engine.listKeyRows({ click: { rowText: "agent-two(zzz)", text: "Row actions" } }).reason, "0 rows match");
+    assert.strictEqual((await engine.listKeyRows({ click: { rowText: "agent-two", text: "Row actions" } })).reason, "2 rows match");
+    assert.strictEqual((await engine.listKeyRows({ click: { rowText: "agent-two(zzz)", text: "Row actions" } })).reason, "0 rows match");
   }
   // A plain table without ids: header row (th) skipped.
   mini.install(["body", ["table", ["thead", ["tr", ["th", "Name"]]], ["tbody",
     ["tr", ["td", "agent-one (d3f)"], ["td", ["button", "Row actions"]]],
     ["tr", ["td", "agent-two (a01)"], ["td", ["button", "Row actions"]]]]]]);
-  assert.strictEqual(engine.listKeyRows().length, 2);
-  assert.ok(engine.listKeyRows({ click: { rowText: "agent-two(a01)", text: "Row actions" } }).clicked);
+  assert.strictEqual((await engine.listKeyRows()).length, 2);
+  assert.ok((await engine.listKeyRows({ click: { rowText: "agent-two(a01)", text: "Row actions" } })).clicked);
 });
 
-test("listKeyRows: masked rows still win over the plain-row fallback", () => {
+test("listKeyRows: masked rows still win over the plain-row fallback", async () => {
   mini.install(["body", ["table", ["tbody",
     ["tr", ["td", "agent-one"], ["td", "ex-ab...cdef"]],
     ["tr", ["td", "a note row without a key"]]]]]);
-  const rows = engine.listKeyRows();
+  const rows = await engine.listKeyRows();
   assert.deepStrictEqual(rows.map((r) => r.display), ["ex-ab...cdef"]);
 });
 

@@ -1,0 +1,67 @@
+{
+  "format": "keystand.page/1",
+  "site": "groq",
+  "name": "Groq",
+  "category": "llm-inference",
+  "what": "Fast inference for open models (Llama, GPT-OSS, Qwen and others) behind an OpenAI-compatible API.",
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "summary": "Free plan with per-model, per-organization rate limits; going over returns 429, not a charge. Paid Developer tier raises the limits.",
+      "cardRequired": false,
+      "paidFrom": "Pay as you go (Developer tier)"
+    },
+    "source": "https://community.groq.com/t/is-there-a-free-tier-and-what-are-its-limits/790",
+    "fetchedAt": "2026-12-05",
+    "confidence": "community",
+    "note": "Exact free limits change per model; the live table is at https://console.groq.com/docs/rate-limits and in your console's Limits page."
+  },
+  "signup": {
+    "value": {
+      "methods": ["Google"],
+      "card": false,
+      "phone": null,
+      "approval": false,
+      "note": "Signing in with Google created a GroqCloud account on the spot."
+    },
+    "source": "keystand-run",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed"
+  },
+  "steps": {
+    "value": [
+      "Sign in to the GroqCloud console.",
+      "Open **API Keys** ([console.groq.com/keys](https://console.groq.com/keys)).",
+      "Click **Create API Key** and give it a name.",
+      "Pick an expiration: No expiration, 7, 30, 60 or 90 days, or Custom. For an agent, choose a short one.",
+      "Click **Submit**, then copy the key from the dialog before you close it."
+    ],
+    "source": "keystand-run",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed"
+  },
+  "errors": {
+    "value": [
+      {
+        "when": "missing",
+        "sdk": "groq (Python)",
+        "text": "The api_key client option must be set either by passing api_key to the client or by setting the GROQ_API_KEY environment variable"
+      },
+      {
+        "when": "missing",
+        "sdk": "groq-sdk (JavaScript)",
+        "text": "The GROQ_API_KEY environment variable is missing or empty; either provide it, or instantiate the Groq client with an apiKey option, like new Groq({ apiKey: 'My API Key' })."
+      },
+      {
+        "when": "invalid",
+        "sdk": "HTTP 401",
+        "text": "{\"error\":{\"message\":\"Invalid API Key\",\"type\":\"invalid_request_error\",\"code\":\"invalid_api_key\"}}"
+      }
+    ],
+    "source": "https://github.com/groq/groq-python",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed",
+    "note": "SDK messages read from groq/groq-python and groq/groq-typescript source; the 401 body from a request with a fake key."
+  },
+  "related": ["openai", "together", "fireworks", "openrouter"]
+}

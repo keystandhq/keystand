@@ -1,0 +1,89 @@
+{
+  "format": "keystand.page/1",
+  "site": "vercel",
+  "name": "Vercel",
+  "category": "hosting",
+  "what": "Cloud deployment platform for hosting web applications and serverless compute with Git integration and CLI automation.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Vercel turns git repositories into live web deployments in seconds. The starting setup is generous: Hobby costs $0 /mo. and includes 100 GB of fast data transfer and 1M CDN requests each month. You get automatic CI/CD builds and global edge delivery without paying upfront.",
+      "Managing access requires care. Personal access tokens start with the prefix `vcp_` and only show their value once at creation. A full-account token can touch every project across your teams, but project-scoped tokens lock an automated caller down to a single project and deny access to everything else.",
+      "Keystand handles the credential handover. You create your account, manage your billing, and complete any two-factor authentication on your own. When you run `keystand get vercel`, Keystand opens the dashboard in your browser, creates the token, and writes `VERCEL_TOKEN` straight to your local environment file so your coding agent can build without ever handling your secret."
+    ],
+    "sources": [
+      "https://vercel.com/pricing",
+      "https://vercel.com/docs/accounts/access-tokens",
+      "https://vercel.com/docs/cli/global-options"
+    ],
+    "fetchedAt": "2026-12-05"
+  },
+  "ideas": {
+    "value": [
+      "Ask your coding agent: \"Deploy our Next.js frontend to Vercel and return the production URL.\"",
+      "Configure a CI script that uses `VERCEL_TOKEN` with the Vercel CLI to deploy preview branches.",
+      "Build an automation that queries the Vercel deployments API to report status updates to your team."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-05"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "summary": "Hobby is $0 /mo. and includes 100 GB of fast data transfer, 1M CDN requests, and 1M function invocations per month. Pro costs $20 /mo. and includes $20 of usage credit.",
+      "cardRequired": null,
+      "paidFrom": "$20 /mo."
+    },
+    "source": "https://vercel.com/pricing",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": null
+  },
+  "steps": null,
+  "related": [
+    "cloudflare",
+    "netlify",
+    "github",
+    "supabase"
+  ],
+  "evidence": [
+    {
+      "url": "https://vercel.com/pricing",
+      "quote": "Hobby \n $0 /mo. \nThe perfect starting place for your web app. \n Import your repo, deploy in seconds"
+    },
+    {
+      "url": "https://vercel.com/pricing",
+      "quote": "Pro \n Popular \n $20 /mo. \nEverything you need to build and scale your app. \n All Hobby features, plus: \n $20 of included usage credit"
+    },
+    {
+      "url": "https://vercel.com/pricing",
+      "quote": "Fast Data Transfer \n100 GB / month included \nIncluded in Flat Rate CDN"
+    },
+    {
+      "url": "https://vercel.com/pricing",
+      "quote": "CDN Requests \n1M / month included \nIncluded in Flat Rate CDN \nCustom"
+    },
+    {
+      "url": "https://vercel.com/pricing",
+      "quote": "Function Invocations \n1M / month included \n$0.60 per 1M \nCustom"
+    },
+    {
+      "url": "https://vercel.com/docs/accounts/access-tokens",
+      "quote": "A token's value appears only once, at creation, so copy it then and store it somewhere secure because you cannot retrieve it again afterward."
+    },
+    {
+      "url": "https://vercel.com/docs/accounts/access-tokens",
+      "quote": "A project-scoped token denies any request to another project, to a user-level resource, or to a team-level resource."
+    },
+    {
+      "url": "https://vercel.com/docs/accounts/access-tokens",
+      "quote": "Copy the token now. Personal access tokens begin with the prefix `vcp_`, and the value will not be shown again."
+    },
+    {
+      "url": "https://vercel.com/docs/cli/global-options",
+      "quote": "Using the `VERCEL_TOKEN` environment variable is recommended for CI/CD pipelines because it avoids exposing the token in command-line arguments, which can be visible in process lists and logs."
+    }
+  ],
+  "review": "pending",
+  "drafted": "gemini-swarm 2026-12-05"
+}

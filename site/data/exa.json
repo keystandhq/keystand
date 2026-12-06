@@ -1,0 +1,101 @@
+{
+  "format": "keystand.page/1",
+  "site": "exa",
+  "name": "Exa",
+  "category": "search",
+  "what": "A web search API designed for AI agents that takes natural language queries and returns ranked results with clean page content and highlights.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Standard search engines return link lists and messy HTML that quickly swamp an LLM context window. Exa takes a different route: it searches with natural language queries and extracts clean page content or focused highlights sized to relevance. Agents receive the exact evidence they need without hauling whole web pages across the wire.",
+      "The pricing makes starting painless: the Starter plan provides $10 in credits a month plus a $10 bonus, with no payment method required. That covers about 2,500 Lite searches. The compromise lies in search depth: Lite search is fast at ~200 ms and costs $4 per 1,000 requests, but it serves only from cache. For live crawls or multi-step synthesis, requests move to auto or deep mode.",
+      "Keystand never creates your account, pays, or manages login: you sign up and set your spending limits in Exa yourself. Once you are logged in, run `keystand get exa`. Keystand opens the dashboard in your browser, creates the API key, and writes `EXA_API_KEY` directly to your .env or vault so your agent can search without ever seeing the credential!"
+    ],
+    "sources": [
+      "https://exa.ai/pricing",
+      "https://docs.exa.ai/reference/getting-started"
+    ],
+    "fetchedAt": "2026-12-05"
+  },
+  "ideas": {
+    "value": [
+      "Ask your coding agent: \"Build a CLI research assistant that searches recent technical papers using Exa's highlights.\"",
+      "Add live web search to your agent loop using Lite search for fast ~200 ms retrieval.",
+      "Connect Exa's hosted MCP server to your agent so it can search the web and read documentation while writing code."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-05"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "summary": "The Starter plan is free with $10 in credits a month plus a $10 bonus, no payment method required. Developer is pay as you go starting from $4 per 1k requests. Lite search costs $4 per 1,000 requests, and results above 10 cost $1 per 1,000 results.",
+      "cardRequired": false,
+      "paidFrom": "Pay as you go"
+    },
+    "source": "https://exa.ai/pricing",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Limits: 10 Search QPS and 50 Agent concurrency on Starter; 25 Search QPS on Developer. Keys also support per-key rate limits and billing-period budgets."
+  },
+  "steps": {
+    "value": [
+      "Open **API keys** ([dashboard.exa.ai/api-keys](https://dashboard.exa.ai/api-keys)).",
+      "Click **Create Key**.",
+      "Enter a name for the key and click **Create a Key**.",
+      "Copy the key."
+    ],
+    "source": "keystand-run",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed"
+  },
+  "related": [
+    "tavily",
+    "firecrawl",
+    "perplexity"
+  ],
+  "evidence": [
+    {
+      "url": "https://docs.exa.ai/reference/getting-started",
+      "quote": "Exa Search is a web search API that takes a natural language query and returns ranked web results with clean page content."
+    },
+    {
+      "url": "https://docs.exa.ai/reference/getting-started",
+      "quote": "lite is Exa’s low-cost search type, at $4 per 1,000 requests with up to 10 results."
+    },
+    {
+      "url": "https://docs.exa.ai/reference/getting-started",
+      "quote": "lite Cost or latency matters most, such as high-volume or real-time workloads ~200 ms"
+    },
+    {
+      "url": "https://docs.exa.ai/reference/getting-started",
+      "quote": "lite serves page content from Exa’s cache and never fetches a page live."
+    },
+    {
+      "url": "https://docs.exa.ai/reference/getting-started",
+      "quote": "Each result above 10 costs $1 per 1,000 results"
+    },
+    {
+      "url": "https://exa.ai/pricing",
+      "quote": "$10 credits a month plus a $10 bonus, no payment method required"
+    },
+    {
+      "url": "https://exa.ai/pricing",
+      "quote": "$10 of free credits per month (about 2,500 Lite searches)"
+    },
+    {
+      "url": "https://exa.ai/pricing",
+      "quote": "No commitment. Search from $4 per 1k requests. All rates"
+    },
+    {
+      "url": "https://exa.ai/pricing",
+      "quote": "10 Search QPS \n Up to 100 results per search \n 50 Agent concurrency"
+    },
+    {
+      "url": "https://exa.ai/docs/reference/team-management/create-api-key.md",
+      "quote": "Tool-using agents can call Exa without writing code through the hosted MCP server at https://mcp.exa.ai/mcp, or install the Exa agent skill"
+    }
+  ],
+  "review": "pending",
+  "drafted": "gemini-swarm 2026-12-05"
+}

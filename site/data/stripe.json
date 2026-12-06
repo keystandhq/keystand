@@ -1,0 +1,73 @@
+{
+  "format": "keystand.page/1",
+  "site": "stripe",
+  "name": "Stripe",
+  "category": "payments",
+  "what": "Online and in-person payments, subscription billing, and financial infrastructure accessible through developer APIs across 195+ countries.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Stripe turned internet commerce into clean developer primitives: card, wallet, and bank payments across 195+ countries, backed by pay-as-you-go pricing with no setup or monthly fees. The per-charge rate depends on your country, and live API requests sustain 100 requests per second. It is the foundation for online commerce for good reason.",
+      "Giving an autonomous agent free rein with money is risky. Unrestricted secret keys (`sk_`) grant full access to every API resource, but Stripe offers restricted keys (`rk_`) scoped to specific resources with Read or Write permissions. Better yet: restricted keys tagged for AI agents trigger approval rules on sensitive actions like payouts and refunds before any money moves.",
+      "Creating the account, handling two-factor verification, and topping up remain your responsibility. Once you are signed in, running `keystand get stripe` opens your dashboard, creates the restricted key, and writes `STRIPE_API_KEY` directly to your .env or vault. Your software gets the credentials it needs, while the agent itself never touches the key."
+    ],
+    "sources": [
+      "https://stripe.com/pricing",
+      "https://docs.stripe.com/keys",
+      "https://docs.stripe.com/rate-limits"
+    ],
+    "fetchedAt": "2026-12-05"
+  },
+  "ideas": {
+    "value": [
+      "Ask your coding agent: \"Create a checkout session using Stripe Checkout for a monthly SaaS subscription.\"",
+      "Build a command-line customer portal that lists recent charges and checks current account balance via `/v1/balance`.",
+      "Generate no-code payment links for digital product sales and listen for completed checkout webhook events."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-05"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "summary": "Pay as you go with no setup or monthly fees. The rate per successful card charge depends on the country your account is in; Stripe's pricing page shows yours.",
+      "cardRequired": null,
+      "paidFrom": "Pay as you go"
+    },
+    "source": "https://stripe.com/pricing",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Live mode has a global limit of 100 requests per second and a default concurrency limit of 50 in-progress requests (https://docs.stripe.com/rate-limits). Pricing pages are localised; we don't quote one country's rate."
+  },
+  "steps": null,
+  "related": [
+    "supabase",
+    "twilio",
+    "resend",
+    "postmark"
+  ],
+  "evidence": [
+    {
+      "url": "https://stripe.com/pricing",
+      "quote": "Accept payments around the world with cardholder support in 195+ countries."
+    },
+    {
+      "url": "https://stripe.com/pricing",
+      "quote": "Access a complete payments platform with simple, pay-as-you-go pricing. No setup fees, monthly fees, or hidden fees."
+    },
+    {
+      "url": "https://docs.stripe.com/rate-limits",
+      "quote": "Live mode : 100 requests per second \n Sandbox : 25 requests per second \n Individual API endpoints (unless otherwise noted) 25 requests per second"
+    },
+    {
+      "url": "https://docs.stripe.com/rate-limits",
+      "quote": "The default global concurrency limit for standard API traffic in live mode is 50 in-progress requests."
+    },
+    {
+      "url": "https://docs.stripe.com/keys",
+      "quote": "The difference is in governance: agent-tagged keys are automatically subject to approval rules , which require a designated reviewer to approve sensitive actions before they take effect."
+    }
+  ],
+  "review": "pending",
+  "drafted": "gemini-swarm 2026-12-05"
+}

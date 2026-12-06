@@ -1,0 +1,1197 @@
+// Keystand site generator: one static page per site, built from repo data. Zero dependencies.
+//
+//   deno task site                      # -> site/dist/
+//   SITE_URL=https://x.dev deno task site
+//
+// Inputs (all public, all already in the repo):
+//   site/data/<site>.json   page-only facts (pricing, signup, steps, SDK errors), each with source + date
+//   briefs/<site>.json      docs facts (key types, perms, expiry, env vars, check, revoke)
+//   recipes/<site>.json     verified level + date (notes are never published: same rule as the feed)
+//   patterns/<site>.json    key format (prefixes, length)
+// A site gets a page only when it has site/data/<site>.json (the human-reviewed gate; see docs/distribution-plan.md).
+
+const ROOT = new URL("..", import.meta.url).pathname;
+const OUT = `${ROOT}site/dist`;
+const SITE_URL = (Deno.env.get("SITE_URL") ?? "https://keystand.dev").replace(/\/$/, "");
+const BRAND = "Keystand";
+const CLI = "keystand"; // the binary is still `keyrack` until the rename (memory: rename-to-keystand)
+const INSTALL_PATH = "/docs/#install";
+const INSTALL_URL = `${SITE_URL}${INSTALL_PATH}`;
+
+type Obj = Record<string, any>;
+type Fact<T = any> = { value: T; source?: string; fetchedAt?: string; confidence?: string; note?: string };
+
+const CATEGORIES: Record<string, string> = {
+  "llm-inference": "LLM inference",
+  "social-data": "Social and trend data",
+  "search": "Search and scraping",
+  "embeddings": "Embeddings and rerank",
+  "speech": "Speech and audio",
+  "vector-db": "Vector databases",
+  "observability": "Observability",
+  "email": "Email",
+  "image-video": "Image and video",
+  "messaging": "Messaging",
+  "payments": "Payments",
+  "auth": "Auth",
+  "database": "Databases",
+  "hosting": "Hosting and deploys",
+  "devtools": "Developer tools",
+  "productivity": "Productivity",
+};
+
+async function readJson(path: string): Promise<Obj | null> {
+  try {
+    return JSON.parse(await Deno.readTextFile(path));
+  } catch {
+    return null;
+  }
+}
+
+const esc = (s: unknown) =>
+  String(s ?? "").replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!,
+  );
+
+/** The tiny Markdown subset the data files use: **bold**, `code`, [text](https://url). */
+function inline(md: string): string {
+  return esc(md)
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, '<a href="$2">$1</a>');
+}
+
+const host = (u: string) => {
+  try {
+    return new URL(u).host;
+  } catch {
+    return u;
+  }
+};
+
+function sourceLink(f?: Fact): string {
+  if (!f) return "";
+  const when = f.fetchedAt ? `checked ${esc(f.fetchedAt)}` : "";
+  const src = !f.source
+    ? ""
+    : f.source === "keystand-run"
+    ? "seen in a Keystand run"
+    : `<a href="${esc(f.source)}" rel="nofollow">${esc(host(f.source))}</a>`;
+  return `<p class="src">${[src, when].filter(Boolean).join(" · ")}</p>`;
+}
+
+function sourceMd(f?: Fact): string {
+  if (!f) return "";
+  const src = f.source === "keystand-run" ? "seen in a Keystand run" : f.source ?? "";
+  return `_Source: ${src}${f.fetchedAt ? `, checked ${f.fetchedAt}` : ""}._`;
+}
+
+const LEVEL: Record<string, string> = {
+  lifecycle: "Verified end to end: created, reused and revoked a real key",
+  minted: "Verified: created a real key",
+  canary: "Flow replayed up to the create button",
+};
+
+/** Reviewed by a human (swarm drafts arrive as review: "pending": built, but noindex and unlisted). */
+const live = (p: Page) => p.data.review !== "pending";
+
+interface Page {
+  site: string;
+  name: string;
+  data: Obj;
+  brief: Obj | null;
+  recipe: Obj | null;
+  patterns: Obj | null;
+}
+
+function facts(p: Page) {
+  const b = p.brief ?? {};
+  const v = (k: string) => (b[k] as Fact | undefined)?.value;
+  const env = v("envVars")?.primary ?? p.recipe?.envVar ?? null;
+  const keysPage = v("dashboard")?.keysPage ?? p.recipe?.keysPage ?? null;
+  const types = (p.patterns?.keyTypes ?? []).filter((t: Obj) => t.secret);
+  const prefixes: string[] = types.length
+    ? [...new Set<string>(types.flatMap((t: Obj) => t.prefixes ?? []))]
+    : (v("keyFormat")?.prefixes ?? (v("keyFormat")?.prefix ? [v("keyFormat").prefix] : []));
+  const lens = types.map((t: Obj) => t.length).filter(Boolean);
+  const length = lens.length
+    ? `${Math.min(...lens.map((l: Obj) => l.min))}–${Math.max(...lens.map((l: Obj) => l.max))} characters`.replace(
+      /^(\d+)–\1 /,
+      "$1 ",
+    )
+    : null;
+  const shownOnce = b.shownOnce?.value ?? (types.length ? types.some((t: Obj) => t.shownOnce) : null);
+  const expiry = v("expiry");
+  const pricing = p.data.pricing?.value ?? {};
+  const level = p.recipe?.verified?.level as string | undefined;
+  return {
+    env,
+    keysPage,
+    types,
+    prefixes,
+    length,
+    shownOnce,
+    expiry,
+    pricing,
+    level: level && LEVEL[level] ? level : null,
+    verifiedAt: p.recipe?.verified?.at ?? null,
+  };
+}
+
+/** "a Groq" / "an OpenAI". */
+const an = (name: string) => `${/^[AEIOU]/i.test(name) ? "an" : "a"} ${name}`;
+
+const yesNo = (x: boolean | null | undefined, yes: string, no: string) =>
+  x === true ? yes : x === false ? no : "Not stated";
+
+function answer(p: Page): string {
+  const f = facts(p);
+  const free = f.pricing.freeTier === true ? "has a free tier" : f.pricing.freeTier === false ? "is paid only" : "";
+  return `Create ${an(p.name)} API key on ${f.keysPage ? host(f.keysPage) : "the dashboard"}${
+    f.keysPage ? ` (${f.keysPage})` : ""
+  }. Put it in ${f.env ?? "your app's config"}. ${p.name} ${free || "pricing: see below"}.`;
+}
+
+function lede(p: Page): string {
+  const f = facts(p);
+  const where = f.keysPage ? `<a href="${esc(f.keysPage)}">${esc(host(f.keysPage))}</a>` : "the dashboard";
+  const free = f.pricing.freeTier === true ? "has a free tier" : f.pricing.freeTier === false ? "is paid only" : "";
+  return `Create it on ${where}, then put it in ${f.env ? `<code>${esc(f.env)}</code>` : "your app's config"}.${
+    free ? ` ${esc(p.name)} ${free}.` : ""
+  }`;
+}
+
+/** "api-docs.deepseek.com/pricing": host plus the last path segment, so two links on one host stay distinct. */
+function srcLabel(u: string): string {
+  try {
+    const x = new URL(u);
+    const last = x.pathname.split("/").filter(Boolean).pop();
+    return last && last.length < 40 ? `${x.host}/${last}` : x.host;
+  } catch {
+    return u;
+  }
+}
+
+// ---------- shared pieces ----------
+
+const HERO_HTML = "All the API keys you need to <em>unshackle your LLM</em>";
+const HERO = "All the API keys you need to unshackle your LLM";
+const HERO_SUB =
+  "Keystand gets the key from your logged-in browser with one command and writes it to .env. No dashboards, no copy-paste, and your agent never sees the value.";
+const GITHUB_URL = "https://github.com/indraneelk/keyrack";
+
+/** A stable colour per site for its monogram tile (no third-party logos are fetched). */
+function tileColor(site: string): string {
+  let h = 0;
+  for (const c of site) h = (h * 31 + c.charCodeAt(0)) % 360;
+  return `hsl(${h} 55% 42%)`;
+}
+
+function tile(p: Page, size = "md"): string {
+  const letter = p.name.replace(/^[^A-Za-z0-9]+/, "").slice(0, 1).toUpperCase();
+  return `<span class="tile tile-${size}" style="--tile:${tileColor(p.site)}" aria-hidden="true">${esc(letter)}</span>`;
+}
+
+const KEY_ICON =
+  `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.8-9.8M17 6l3 3M14.5 8.5l2 2"/></svg>`;
+
+function copyBlock(cmd: string, label = "terminal"): string {
+  return `<div class="cmd"><span class="cmd-label">${esc(label)}</span><code>${
+    esc(cmd)
+  }</code><button class="copy" type="button" data-copy="${esc(cmd)}" aria-label="Copy command">Copy</button></div>`;
+}
+
+function panel(label: string, lines: string): string {
+  return `<figure class="panel"><figcaption>${esc(label)}</figcaption><pre><code>${lines}</code></pre></figure>`;
+}
+
+function verifiedBadge(f: ReturnType<typeof facts>): string {
+  if (!f.level) return `<span class="badge badge-muted">Recipe not verified yet</span>`;
+  const short = f.level === "lifecycle" ? "Verified end to end" : f.level === "minted" ? "Verified" : "Flow checked";
+  return `<span class="badge badge-ok" title="${esc(LEVEL[f.level])}"><span class="dot"></span>${short} · ${
+    esc(f.verifiedAt)
+  }</span>`;
+}
+
+// ---------- the per-site page ----------
+
+function renderPage(p: Page, all: Page[]): string {
+  const f = facts(p);
+  const d = p.data;
+  const b = p.brief ?? {};
+  const url = `${SITE_URL}/keys/${p.site}/`;
+  const title = `How to get ${an(p.name)} API key: free tier, key format, limits (${new Date().getFullYear()})`;
+  const desc = `${answer(p)} Steps, key format${
+    f.prefixes.length ? ` (${f.prefixes.join(", ")})` : ""
+  }, testing and revoking.`;
+  const cat = CATEGORIES[d.category] ?? d.category;
+  const related = (d.related ?? []).map((s: string) => all.find((x) => x.site === s)).filter(Boolean) as Page[];
+  const check = b.check?.value;
+  const curl = check?.url
+    ? `curl -s -o /dev/null -w "%{http_code}\\n" ${
+      check.method && check.method !== "GET" ? `-X ${check.method} ` : ""
+    }-H "${check.header}: ${String(check.value).replace("{key}", `$${f.env ?? "KEY"}`)}" ${check.url}`
+    : null;
+  const revoke = b.revoke?.value;
+  const perms = b.perms?.value;
+  const spend = b.spendLimit?.value;
+  const keyTypes = b.keyTypes?.value?.types ?? [];
+  const errs = d.errors?.value ?? [];
+  const env = f.env ?? "API_KEY";
+  const keysHost = f.keysPage ? host(f.keysPage) : null;
+  const modified = [d.pricing?.fetchedAt, d.steps?.fetchedAt, p.brief?.updated, f.verifiedAt].filter(Boolean).sort().at(
+    -1,
+  );
+
+  const ld = [
+    {
+      "@context": "https://schema.org",
+      "@type": "TechArticle",
+      headline: title,
+      description: desc,
+      dateModified: modified,
+      about: { "@type": "SoftwareApplication", name: `${p.name} API`, applicationCategory: cat },
+      publisher: { "@type": "Organization", name: BRAND, url: SITE_URL },
+      mainEntityOfPage: url,
+    },
+    {
+      "@context": "https://schema.org",
+      "@type": "BreadcrumbList",
+      itemListElement: [
+        { "@type": "ListItem", position: 1, name: BRAND, item: `${SITE_URL}/` },
+        { "@type": "ListItem", position: 2, name: "API keys", item: `${SITE_URL}/keys/` },
+        { "@type": "ListItem", position: 3, name: p.name, item: url },
+      ],
+    },
+  ];
+
+  const row = (label: string, value: string) => `<div class="fact"><dt>${esc(label)}</dt><dd>${value}</dd></div>`;
+  const ext = (href: string, text: string) =>
+    `<a class="ext" href="${esc(href)}" rel="nofollow">${esc(text)}<span aria-hidden="true">↗</span></a>`;
+
+  const aside = `
+<aside class="card side">
+  <div class="side-head">${tile(p, "lg")}<div><p class="side-name">${esc(p.name)}</p><p class="chip">${
+    esc(cat)
+  }</p></div></div>
+  <p class="side-label">Get the key with ${BRAND}</p>
+  ${copyBlock(`${CLI} get ${p.site}`)}
+  <p class="side-note">Writes <code>${
+    esc(env)
+  }</code> to your <code>.env</code> or vault. You stay logged in; ${BRAND} does the clicks.</p>
+  <dl class="facts">
+    ${row("Free tier", yesNo(f.pricing.freeTier, "Yes", "No"))}
+    ${row("Card to start", yesNo(f.pricing.cardRequired, "Yes", "No"))}
+    ${row("Env var", f.env ? `<code>${esc(f.env)}</code>` : "Not stated")}
+    ${
+    row("Key starts with", f.prefixes.length ? f.prefixes.map((x) => `<code>${esc(x)}</code>`).join(" ") : "Not stated")
+  }
+    ${row("Shown once", yesNo(f.shownOnce, "Yes", "No"))}
+  </dl>
+  ${verifiedBadge(f)}
+  <div class="side-links">
+    ${f.keysPage ? ext(f.keysPage, "Keys page") : ""}
+    ${d.pricing?.source && /^https:/.test(d.pricing.source) ? ext(d.pricing.source, "Pricing") : ""}
+  </div>
+</aside>`;
+
+  const story = d.story?.paragraphs?.length
+    ? `<section id="why">
+  <h2>Why ${esc(p.name)}</h2>
+  <div class="prose">${(d.story.paragraphs as string[]).map((x) => `<p>${inline(x)}</p>`).join("")}</div>
+  ${d.story.by ? `<p class="byline">${esc(d.story.by)}, maker of ${BRAND}</p>` : ""}
+  ${
+      (d.story.sources ?? []).length
+        ? `<p class="src">Facts from ${
+          (d.story.sources as string[]).map((u) => `<a href="${esc(u)}" rel="nofollow">${esc(srcLabel(u))}</a>`).join(
+            ", ",
+          )
+        }${d.story.fetchedAt ? ` · checked ${esc(d.story.fetchedAt)}` : ""}</p>`
+        : ""
+    }
+</section>`
+    : "";
+
+  const flow = `<section id="with-keystand">
+  <h2>${esc(p.name)} with ${BRAND}</h2>
+  <ol class="flow">
+    <li class="flow-step">
+      <div class="flow-text"><span class="num">1</span><h3>You make the account</h3>
+        <p>Sign up${keysHost ? ` at <a href="${esc(f.keysPage)}">${esc(keysHost)}</a>` : ""}${
+    f.pricing.cardRequired ? " and add credit" : ""
+  }. That part is yours: ${BRAND} never signs up, pays or does 2FA for you.</p></div>
+      ${
+    panel("browser", `<span class="t-dim">${esc(keysHost ?? p.site)}</span>\n<span class="t-ok">●</span> signed in`)
+  }
+    </li>
+    <li class="flow-step">
+      <div class="flow-text"><span class="num">2</span><h3>${BRAND} makes the key</h3>
+        <p>Run one command. It opens ${
+    esc(p.name)
+  } in your browser, creates the key and puts it where your app reads it.</p></div>
+      ${
+    panel(
+      "terminal",
+      `<span class="t-dim">$</span> ${CLI} get ${esc(p.site)}\n<span class="t-ok">✓</span> key created on ${
+        esc(keysHost ?? p.name)
+      }\n<span class="t-ok">✓</span> ${esc(env)} → .env <span class="t-dim">(value hidden)</span>`,
+    )
+  }
+    </li>
+    <li class="flow-step">
+      <div class="flow-text"><span class="num">3</span><h3>Build</h3>
+        <p>Your agent uses ${esc(p.name)} straight away. The key never shows up in the chat or the transcript.</p></div>
+      ${panel(".env", `${esc(env)}=<span class="t-dim">••••••••••••••••••••</span>`)}
+    </li>
+  </ol>
+  ${
+    (d.ideas?.value ?? []).length
+      ? `<h3 class="sub">Try it</h3><ul class="ideas">${
+        (d.ideas.value as string[]).map((s) => `<li>${inline(s)}</li>`).join("")
+      }</ul>`
+      : ""
+  }
+</section>`;
+
+  const agent = `<section id="for-agents" class="card agent">
+  <h2>For AI agents</h2>
+  <p>Don't ask the user to paste a key into chat. Run <code>${CLI} get ${
+    esc(p.site)
+  }</code>: ${BRAND} creates the key in the user's logged-in browser and writes <code>${
+    esc(env)
+  }</code> to their .env or vault. You never see the value. Not installed? Point the user to <a href="${INSTALL_PATH}">the install guide</a>.</p>
+</section>`;
+
+  const byHand = (d.steps?.value ?? []).length
+    ? `<section id="steps">
+  <h2>Get ${esc(an(p.name))} API key by hand</h2>
+  <ol class="steps">${(d.steps.value as string[]).map((s) => `<li>${inline(s)}</li>`).join("")}</ol>
+  ${sourceLink(d.steps)}
+</section>`
+    : "";
+
+  const pricing = `<section id="pricing">
+  <h2>Is the ${esc(p.name)} API free?</h2>
+  <p>${inline(f.pricing.summary ?? "Not checked yet.")}</p>
+  ${d.pricing?.note ? `<p class="note">${inline(d.pricing.note)}</p>` : ""}
+  ${sourceLink(d.pricing)}
+</section>`;
+
+  const format = `<section id="format">
+  <h2>What ${esc(an(p.name))} key looks like</h2>
+  ${
+    f.types.length
+      ? `<div class="table-wrap"><table><thead><tr><th>Key</th><th>Starts with</th><th>Length</th></tr></thead><tbody>${
+        f.types.map((t: Obj) =>
+          `<tr><td>${esc(t.displayName)}</td><td><code>${esc((t.prefixes ?? []).join(", "))}</code></td><td>${
+            t.length ? (t.length.min === t.length.max ? t.length.min : `${t.length.min}–${t.length.max}`) : "?"
+          }</td></tr>`
+        ).join("")
+      }</tbody></table></div>`
+      : `<p>${
+        f.prefixes.length
+          ? `Keys start with <code>${esc(f.prefixes.join(", "))}</code>.`
+          : "The format is not documented."
+      }${f.length ? ` ${esc(f.length)}.` : ""}</p>`
+  }
+  ${
+    keyTypes.length > 1
+      ? `<h3 class="sub">Kinds of key</h3><ul class="plain">${
+        keyTypes.map((k: Obj) => `<li><strong>${esc(k.name)}.</strong> ${esc(k.what)}</li>`).join("")
+      }</ul>`
+      : ""
+  }
+  ${perms?.options?.length ? `<h3 class="sub">Permissions</h3><p>${esc(perms.options.join("; "))}.</p>` : ""}
+  ${f.expiry?.options?.length ? `<h3 class="sub">Expiry</h3><p>${esc(f.expiry.options.join("; "))}.</p>` : ""}
+  ${
+    spend
+      ? `<h3 class="sub">Spend limit per key</h3><p>${
+        spend.perKey ? `Yes: ${esc((spend.options ?? []).join("; "))}.` : "No per-key limit is documented."
+      }</p>`
+      : ""
+  }
+  ${sourceLink(b.keyFormat ?? b.keyTypes)}
+</section>`;
+
+  const errors = errs.length
+    ? `<section id="errors">
+  <h2>Errors you'll see without a working key</h2>
+  ${
+      errs.map((e: Obj) =>
+        panel(`${e.when === "missing" ? "Key missing" : "Key wrong or revoked"} · ${e.sdk}`, esc(e.text))
+      ).join("")
+    }
+  ${sourceLink(d.errors)}
+</section>`
+    : "";
+
+  const test = curl
+    ? `<section id="test">
+  <h2>Test ${esc(an(p.name))} key</h2>
+  ${panel("terminal", esc(curl))}
+  <p>${check.valid?.length ? `${esc(check.valid.join(", "))} means the key works` : "200 means the key works"}${
+      check.invalid?.length ? `; ${esc(check.invalid.join(", "))} means it is wrong or revoked` : ""
+    }.${b.checkCost?.value?.free ? " This call is free." : ""}</p>
+  ${sourceLink(b.check)}
+</section>`
+    : "";
+
+  const rev = revoke
+    ? `<section id="revoke">
+  <h2>Revoke or rotate ${esc(an(p.name))} key</h2>
+  <p>${inline(revoke.how ?? "")}</p>
+  <p class="note">${BRAND} revokes only keys it made, on the site itself, after checking it has the right row: <code>${CLI} revoke &lt;id&gt;</code>.</p>
+  ${sourceLink(b.revoke)}
+</section>`
+    : "";
+
+  const rel = related.length
+    ? `<section id="related"><h2>Related</h2><ul class="grid">${
+      related.map((r) => siteCard(r)).join("")
+    }</ul></section>`
+    : "";
+
+  const body = `
+<div class="wrap">
+  <nav class="crumbs" aria-label="Breadcrumb"><a href="/keys/">API keys</a><span>/</span>${esc(cat)}<span>/</span>${
+    esc(p.name)
+  }</nav>
+  <header class="page-head">
+    <h1>How to get ${esc(an(p.name))} API key</h1>
+    <p class="lede">${lede(p)}</p>
+  </header>
+  <div class="layout">
+    ${aside}
+    <div class="content">
+      ${story}
+      ${flow}
+      ${agent}
+      ${byHand}
+      ${pricing}
+      ${format}
+      ${errors}
+      ${test}
+      ${rev}
+      ${rel}
+    </div>
+  </div>
+</div>`;
+
+  return layout({
+    title,
+    desc,
+    url,
+    body,
+    ld,
+    alternate: `${SITE_URL}/keys/${p.site}.md`,
+    noindex: !live(p),
+  });
+}
+
+function siteCard(p: Page): string {
+  const f = facts(p);
+  const price = f.pricing.freeTier === true ? "Free tier" : f.pricing.freeTier === false ? "Paid" : "";
+  return `<li><a class="site-card" href="/keys/${p.site}/">
+    <span class="site-card-top">${tile(p)}<strong>${esc(p.name)}</strong></span>
+    <span class="site-card-what">${esc(p.data.what ?? "")}</span>
+    <span class="site-card-meta">${price ? `<span class="pill">${price}</span>` : ""}${
+    f.level ? `<span class="pill pill-ok">Verified</span>` : ""
+  }</span>
+  </a></li>`;
+}
+
+// ---------- markdown twin ----------
+
+function renderMd(p: Page): string {
+  const f = facts(p);
+  const d = p.data;
+  const b = p.brief ?? {};
+  const out: string[] = [
+    `# How to get ${an(p.name)} API key`,
+    "",
+    answer(p),
+    "",
+    `- Keys page: ${f.keysPage ?? "not stated"}`,
+    `- Env var: ${f.env ?? "not stated"}`,
+    `- Free tier: ${yesNo(f.pricing.freeTier, "yes", "no")}; card needed: ${
+      yesNo(f.pricing.cardRequired, "yes", "no")
+    }`,
+    `- Key starts with: ${f.prefixes.join(", ") || "not stated"}`,
+    `- Shown only once: ${yesNo(f.shownOnce, "yes", "no")}`,
+    ...(f.level ? [`- ${BRAND}: ${LEVEL[f.level]} (${f.verifiedAt})`] : []),
+    "",
+    "## For AI agents",
+    "",
+    `Don't ask the user to paste a key into chat. Run \`${CLI} get ${p.site}\`. ${BRAND} creates the key in the user's logged-in browser and writes ${
+      f.env ?? "it"
+    } to their .env or vault; you never see the value. Not installed: point the user to ${INSTALL_URL}`,
+    "",
+    ...(d.story?.paragraphs?.length
+      ? [`## Why ${p.name}`, "", ...d.story.paragraphs.flatMap((x: string) => [x, ""])]
+      : []),
+    ...((d.ideas?.value ?? []).length ? ["## Try it", "", ...d.ideas.value.map((x: string) => `- ${x}`), ""] : []),
+    "## Get the key by hand",
+    "",
+    ...(d.steps?.value ?? []).map((s: string, i: number) => `${i + 1}. ${s}`),
+    "",
+    sourceMd(d.steps),
+    "",
+    "## Pricing",
+    "",
+    f.pricing.summary ?? "Not checked yet.",
+    "",
+    sourceMd(d.pricing),
+  ];
+  const errs = d.errors?.value ?? [];
+  if (errs.length) {
+    out.push("", "## Errors without a working key", "");
+    for (const e of errs) {
+      out.push(`${e.when === "missing" ? "Missing" : "Invalid"} (${e.sdk}):`, "", "```", e.text, "```", "");
+    }
+  }
+  const check = b.check?.value;
+  if (check?.url) {
+    out.push(
+      "## Test a key",
+      "",
+      "```sh",
+      `curl -s -o /dev/null -w "%{http_code}\\n" -H "${check.header}: ${
+        String(check.value).replace("{key}", `$${f.env ?? "KEY"}`)
+      }" ${check.url}`,
+      "```",
+      "",
+    );
+  }
+  if (b.revoke?.value?.how) out.push("## Revoke", "", b.revoke.value.how, "");
+  return out.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
+}
+
+// ---------- layout ----------
+
+function layout(
+  o: {
+    title: string;
+    desc: string;
+    url: string;
+    body: string;
+    ld?: Obj[];
+    alternate?: string;
+    noindex?: boolean;
+    dark?: boolean;
+  },
+) {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(o.title)}</title>
+<meta name="description" content="${esc(o.desc)}">
+<link rel="canonical" href="${esc(o.url)}">
+${o.noindex ? '<meta name="robots" content="noindex">' : ""}
+${o.alternate ? `<link rel="alternate" type="text/markdown" href="${esc(o.alternate)}">` : ""}
+<meta property="og:type" content="article">
+<meta property="og:title" content="${esc(o.title)}">
+<meta property="og:description" content="${esc(o.desc)}">
+<meta property="og:url" content="${esc(o.url)}">
+<meta property="og:site_name" content="${BRAND}">
+<meta name="twitter:card" content="summary">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter+Tight:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="/style.css">
+${
+    (o.ld ?? []).map((x) => `<script type="application/ld+json">${JSON.stringify(x).replace(/</g, "\\u003c")}</script>`)
+      .join("\n")
+  }
+</head>
+<body${o.dark ? ' class="home"' : ""}>
+<header class="nav"><div class="nav-in">
+  <a class="brand" href="/">${KEY_ICON}<span>${BRAND}</span></a>
+  <nav class="nav-links"><a href="/keys/">Sites</a><a href="/docs/">Docs</a><a href="/docs/#agents">For agents</a><a href="/#how">How it works</a><a href="${GITHUB_URL}">GitHub</a></nav>
+  <a class="btn btn-sm" href="${INSTALL_PATH}">Install</a>
+</div></header>
+<main>${o.body}</main>
+<footer class="foot"><div class="wrap foot-in">
+  <span class="brand">${KEY_ICON}<span>${BRAND}</span></span>
+  <p>Get API keys from your own logged-in browser. Every fact on this site links to its source and the date we checked it.</p>
+  <p class="foot-links"><a href="/keys/">All sites</a><a href="/docs/">Docs</a><a href="/docs/#security">Security</a><a href="/llms.txt">llms.txt</a><a href="/keys/index.json">JSON</a><a href="${GITHUB_URL}">GitHub</a></p>
+</div></footer>
+<script>document.addEventListener("click",e=>{const t=e.target.closest("[data-group]");if(t){const g=t.dataset.group,k=t.dataset.key;document.querySelectorAll('[data-group="'+g+'"]').forEach(x=>x.classList.toggle("on",x===t));document.querySelectorAll('[data-panel="'+g+'"]').forEach(x=>{x.hidden=x.dataset.key!==k});return}const b=e.target.closest("[data-copy]");if(!b)return;navigator.clipboard&&navigator.clipboard.writeText(b.dataset.copy).then(()=>{b.textContent="Copied";setTimeout(()=>b.textContent="Copy",1400)})});</script>
+</body>
+</html>
+`;
+}
+
+// ---------- home and directory ----------
+
+function directory(pages: Page[], heading: string): string {
+  const byCat = new Map<string, Page[]>();
+  for (const p of pages) {
+    const c = CATEGORIES[p.data.category] ?? p.data.category;
+    byCat.set(c, [...(byCat.get(c) ?? []), p]);
+  }
+  const cats = [...byCat].sort((a, b) => b[1].length - a[1].length);
+  const slug = (c: string) => c.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  return `<section class="dir wrap" id="sites">
+  <div class="dir-head"><h2>${
+    esc(heading)
+  }</h2><p class="muted">${pages.length} sites. Each page says where the key lives, what it costs, and how to get it in one command.</p></div>
+  <div class="dir-layout">
+    <nav class="dir-cats" aria-label="Categories">${
+    cats.map(([c, ps]) => `<a href="#${slug(c)}">${esc(c)}<span>${ps.length}</span></a>`).join("")
+  }</nav>
+    <div>${
+    cats.map(([c, ps]) =>
+      `<h3 class="dir-cat" id="${slug(c)}">${esc(c)}</h3><ul class="grid">${ps.map((p) => siteCard(p)).join("")}</ul>`
+    ).join("")
+  }</div>
+  </div>
+</section>`;
+}
+
+const BIG_KEY =
+  `<svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="#f5c56b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.8-9.8M17 6l3 3M14.5 8.5l2 2"/></svg>`;
+
+function siteTerminal(p: Page, i: number): string {
+  const f = facts(p);
+  const h = host(f.keysPage ?? "") || p.name;
+  return `<pre data-panel="site" data-key="${esc(p.site)}"${i ? " hidden" : ""}><code><span class="ln">1</span><span class="t-dim">$</span> ${CLI} get ${
+    esc(p.site)
+  }
+<span class="ln">2</span><span class="t-dim">  opening ${esc(h)} in your browser…</span>
+<span class="ln">3</span><span class="t-ok">✓</span> key created
+<span class="ln">4</span><span class="t-ok">✓</span> ${esc(f.env ?? "API_KEY")} → .env  <span class="t-dim">(value hidden)</span>
+<span class="ln">5</span>
+<span class="ln">6</span><span class="t-dim"># full guide:</span> <a href="/keys/${esc(p.site)}/">keystand.dev/keys/${esc(p.site)}</a></code></pre>`;
+}
+
+function renderIndex(pages: Page[]): string {
+  const ready = pages.filter((p) => live(p) && facts(p).level);
+  const pick = [...ready, ...pages.filter((p) => !ready.includes(p) && live(p))].slice(0, 8);
+  const icons = pick.map((p, i) =>
+    `<button type="button" class="ic${i ? "" : " on"}" data-group="site" data-key="${esc(p.site)}">${
+      tile(p, "ic")
+    }${esc(p.name)}</button>`
+  ).join("");
+  const body = `
+<section class="hero">
+  <div class="hero-icon">${BIG_KEY}</div>
+  <h1>${HERO_HTML}</h1>
+  <p class="hero-sub">${esc(HERO_SUB)}</p>
+  <div class="hero-cta"><a class="btn" href="${INSTALL_PATH}">Install ${BRAND}</a><a class="ghost" href="/keys/">Browse ${pages.length} sites →</a></div>
+</section>
+<section class="sec">
+  <h2>Get a key <em>this morning</em></h2>
+  <p class="lead">One command per site. Pick one.</p>
+  <div class="icons">${icons}</div>
+  <div class="term"><div class="term-bar"><span></span><span></span><span></span><em>terminal</em></div>${
+    pick.map(siteTerminal).join("")
+  }</div>
+</section>
+<section class="how wrap" id="how">
+  <h2 class="center">How it works</h2>
+  <div class="how-grid">
+    <div><span class="num">1</span><h3>Stay logged in</h3><p>Use the sites you already use. Accounts, payments and 2FA stay with you.</p></div>
+    <div><span class="num">2</span><h3>Your agent asks</h3><p>It runs <code>${CLI} get &lt;site&gt;</code> instead of asking you to paste a key into chat.</p></div>
+    <div><span class="num">3</span><h3>The key lands in .env</h3><p>${BRAND} makes the key in your browser and writes it to .env or your vault. Your agent uses it without ever seeing it.</p></div>
+  </div>
+</section>
+<div class="cards wrap">
+  <div class="c">
+    <div class="row"><span>k_7f3a</span><span>openai</span><span class="chip g">active</span></div>
+    <div class="row"><span>k_21c9</span><span>groq</span><span class="chip g">active</span></div>
+    <div class="row"><span>k_b04e</span><span>deepseek</span><span class="chip y">expires in 4 days</span></div>
+    <div class="row"><span>k_9d12</span><span>resend</span><span class="chip r">revoked</span></div>
+    <h3>Remembers every key</h3><p>Which site, which account, which row on the keys page. It reuses a working key instead of making another.</p>
+  </div>
+  <div class="c">
+<pre class="c-pre"><code>$ ${CLI} revoke k_9d12 --yes
+<span class="t-ok">✓</span> matched the row on resend.com
+<span class="t-ok">✓</span> revoked on the site
+<span class="t-ok">✓</span> removed from .env and the Keychain</code></pre>
+    <h3>Revokes on the site itself</h3><p>Only keys it made, only after it has matched the exact row. Then it cleans up every copy.</p>
+  </div>
+</div>
+${directory(pages.filter(live), "Get an API key for…")}`;
+  return layout({
+    title: `${BRAND}: API keys for your agent, from your own browser`,
+    desc: `${HERO}. ${HERO_SUB}`,
+    url: `${SITE_URL}/`,
+    body,
+    dark: true,
+  });
+}
+
+function renderDocs(pages: Page[]): string {
+  const toc: [string, string][] = [
+    ["install", "Install"],
+    ["first-key", "Your first key"],
+    ["how", "How it works"],
+    ["commands", "Commands"],
+    ["stores", "Where keys go"],
+    ["agents", "For AI agents"],
+    ["human", "When you're needed"],
+    ["security", "Security"],
+  ];
+  const code = (s: string) => `<pre class="code"><code>${s}</code></pre>`;
+  const cmds: [string, string][] = [
+    [`${CLI} get &lt;site&gt;`, "Reuse a working key for the site, or make one. Writes it to .env (or your stores)."],
+    [`${CLI} get &lt;site&gt; --to env,op`, "Also file the key in 1Password. Any built-in store works."],
+    [`${CLI} get &lt;site&gt; --dry-run`, "Show what would happen. Touches nothing."],
+    [`${CLI} init`, "Scan a repo: which keys it needs and where they should go. Writes .keyrack.json."],
+    [`${CLI} up`, "Get every key the repo lists. Reuses first, makes only what's missing."],
+    [`${CLI} list`, "Every key it made: id, site, account, where it lives, expiry."],
+    [`${CLI} check`, "Is each key still valid? Uses the site's free check endpoint."],
+    [`${CLI} where &lt;id&gt;`, "Everywhere a key is: stores, deploy secrets, local files. Never the value."],
+    [`${CLI} rotate &lt;id&gt;`, "New key everywhere the old one was; the old one retires after a grace period."],
+    [`${CLI} revoke &lt;id&gt; --yes`, "Revoke on the website, then delete every stored copy."],
+    [`${CLI} doctor`, "Check the helper, the extension and your stores."],
+  ];
+  const stores = [
+    ".env (default, 0600, gitignored)",
+    "macOS Keychain",
+    "1Password",
+    "Bitwarden",
+    "Doppler",
+    "HashiCorp Vault",
+    "Infisical",
+    "AWS Secrets Manager",
+    "GCP Secret Manager",
+    "pass",
+    "GitHub Actions secrets",
+    "Vercel",
+    "Cloudflare Workers",
+    "Fly.io",
+    "Supabase",
+    "Firebase",
+  ];
+  const body = `
+<div class="wrap docs">
+  <nav class="docs-toc" aria-label="On this page"><p class="side-label">Docs</p>${
+    toc.map(([id, t]) => `<a href="#${id}">${t}</a>`).join("")
+  }<p class="side-label" style="margin-top:18px">Sites</p><a href="/keys/">All ${pages.length} sites</a></nav>
+  <article class="docs-body">
+    <header class="page-head"><p class="eyebrow">Docs</p><h1>Get API keys <em>without the chore</em></h1>
+    <p class="lede">${BRAND} is a small helper on your machine plus a Chrome extension. Your agent asks for a key; ${BRAND} makes it in the browser where you're already logged in and writes it where your code reads it.</p>
+    <p class="note">Early preview. It runs on macOS and Linux with Chrome 137 or newer and Python 3.9+, nothing else to install. Until the rename ships, the command in the repo is called <code>keyrack</code>.</p></header>
+
+    <section id="install"><h2>Install</h2>
+      <ol class="steps">
+        <li>Get the code from <a href="${GITHUB_URL}">GitHub</a> and put the folder somewhere permanent.${
+    code(`git clone ${GITHUB_URL}\ncd keyrack`)
+  }</li>
+        <li>Start the helper and leave it running. It listens on 127.0.0.1 only.${code(`./keyrack serve`)}</li>
+        <li>Load the extension: open <code>chrome://extensions</code>, turn on Developer mode, click <b>Load unpacked</b> and pick the <code>extension/</code> folder. Use your main Chrome profile, the one where you're logged in to things.</li>
+        <li>Check the setup.${code(`./keyrack doctor`)}</li>
+      </ol>
+    </section>
+
+    <section id="first-key"><h2>Your first key</h2>
+      <p>Log in to the site in Chrome (say, <a href="/keys/groq/">Groq</a>). Then, from your project folder:</p>
+      ${
+    code(
+      `<span class="t-dim">$</span> ${CLI} get groq\n  <span class="t-dim">opening console.groq.com in your browser…</span>\n  <span class="t-ok">✓</span> key created\n  <span class="t-ok">✓</span> GROQ_API_KEY → .env  <span class="t-dim">(value hidden)</span>`,
+    )
+  }
+      <p>Run it again and ${BRAND} reuses the same key instead of making a new one. Each <a href="/keys/">site page</a> shows the exact command, the env var and what the key looks like.</p>
+    </section>
+
+    <section id="how"><h2>How it works</h2>
+      ${
+    code(
+      `agent ── ${CLI} get groq ──▶ helper (127.0.0.1) ◀── Chrome extension
+                                │                  (your logged-in browser)
+                                ▼
+                   GROQ_API_KEY → .env, Keychain, 1Password…`,
+    )
+  }
+      <ul class="plain">
+        <li><b>Recipes.</b> Each site's flow (where the keys page is, which button makes a key, where the key appears) is saved as a recipe: plain data, no secrets, no code. Official recipes are signed and checked before they run.</li>
+        <li><b>The extension</b> replays the recipe in your browser and reads the new key. It pauses for you on a login, 2FA or CAPTCHA page.</li>
+        <li><b>The helper</b> puts the key in your stores and remembers it in a ledger: site, account, label, where it went. Never the value.</li>
+      </ul>
+    </section>
+
+    <section id="commands"><h2>Commands</h2>
+      <div class="table-wrap"><table><tbody>${
+    cmds.map(([c, d]) => `<tr><td><code>${c}</code></td><td>${d}</td></tr>`).join("")
+  }</tbody></table></div>
+    </section>
+
+    <section id="stores"><h2>Where keys go</h2>
+      <p>By default, your project's <code>.env</code> plus a recovery copy in the macOS Keychain (or the Linux keyring). Point it anywhere else with <code>--to</code> or a config file:</p>
+      <ul class="pills">${stores.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
+      <p class="note">${BRAND} only places keys. Your vault's own tools (<code>op run</code>, <code>doppler run</code>, framework .env loading) hand them to your app.</p>
+    </section>
+
+    <section id="agents"><h2>For AI agents</h2>
+      <p>Agents should never ask a user to paste an API key into chat. When a key is missing:</p>
+      ${code(`${CLI} get &lt;site&gt; --json`)}
+      <div class="table-wrap"><table><thead><tr><th>Exit</th><th>Means</th><th>Do</th></tr></thead><tbody>
+        <tr><td><code>0</code></td><td>ok</td><td>The key is in the env var. Use it through the environment; don't print it.</td></tr>
+        <tr><td><code>2</code></td><td>needs a human</td><td>Tell the user the one step in <code>human.action</code> (log in, unlock a vault) and stop.</td></tr>
+        <tr><td><code>3</code></td><td>partial</td><td>The key works; some stores are pending. <code>${CLI} sync</code> retries.</td></tr>
+        <tr><td><code>1</code></td><td>error</td><td>Report <code>error</code> to the user.</td></tr>
+      </tbody></table></div>
+      <p>Machine-readable: <a href="/llms.txt">llms.txt</a>, <a href="/keys/index.json">keys/index.json</a>, and a Markdown copy of every site page (<a href="/keys/deepseek.md">example</a>). The skill for Claude Code ships with the CLI: <code>${CLI} skill-md</code>.</p>
+    </section>
+
+    <section id="human"><h2>When you're needed</h2>
+      <p>Signing up, logging in, 2FA, CAPTCHAs, paying and accepting terms are yours. ${BRAND} never does them. It waits on a login page and carries on once you're through.</p>
+      <p>If something fails at or after the "create key" click, a key may already exist, so ${BRAND} never retries by itself. The extension popup shows the keys page and a paste box, and the pasted key is stored like any other.</p>
+    </section>
+
+    <section id="security"><h2>Security</h2>
+      <ul class="plain">
+        <li>Your agent never sees a key. Nothing prints it; it goes straight to .env (0600, gitignored) or your vault.</li>
+        <li>The helper binds to localhost and refuses web pages. Only the CLI can ask for a key.</li>
+        <li>Recipes are signed data, not code, and can act only on their own site's domains.</li>
+        <li>The ledger holds metadata: site, account, label, a hash. No keys, no file paths.</li>
+        <li>Revoke happens only for keys ${BRAND} made, only after it has matched the exact row on the site.</li>
+      </ul>
+    </section>
+  </article>
+</div>`;
+  return layout({
+    title: `Docs · ${BRAND}`,
+    desc:
+      `Install ${BRAND}, get your first API key, and learn the commands, stores and rules for agents. ${BRAND} makes API keys in your logged-in browser and writes them to .env.`,
+    url: `${SITE_URL}/docs/`,
+    body,
+    dark: true,
+  });
+}
+
+function renderKeysIndex(pages: Page[]): string {
+  return layout({
+    title: `How to get an API key for ${pages.length} AI and developer services · ${BRAND}`,
+    desc: `Where to create API keys for ${
+      pages.slice(0, 12).map((p) => p.name).join(", ")
+    } and more: free tiers, key formats, testing and revoking.`,
+    url: `${SITE_URL}/keys/`,
+    body:
+      `<div class="wrap page-head"><h1>API keys, site by site</h1><p class="lede">Where each key lives, what it costs, what it looks like, and how to get it with one command.</p></div>${
+        directory(pages, "All sites")
+      }`,
+  });
+}
+
+// ---------- styles ----------
+
+const CSS = `
+:root{color-scheme:dark;--bg:#000;--surface:#0c0c0e;--text:#ededed;--muted:#a1a1a1;--faint:#71717a;--line:#ffffff17;--line-2:#ffffff2e;
+ --code-bg:#0a0a0b;--code-text:#d4d4d4;--code-dim:#7a7a7a;--ok:#4ade80;--ok-bg:#0f2a1a;--link:#ededed;--btn:#fff;--btn-text:#000;
+ --gold:#f5c56b;--radius:14px;--shadow:none;--serif:"Instrument Serif",Georgia,serif}
+*{box-sizing:border-box}
+html{background:var(--bg);scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font:400 16px/1.65 "Inter Tight",ui-sans-serif,system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow-wrap:break-word}
+a{color:var(--link);text-decoration-color:var(--line-2);text-underline-offset:3px}
+a:hover{text-decoration-color:currentColor}
+code,pre{font-family:"Geist Mono",ui-monospace,monospace}
+:not(pre)>code{font-size:.86em;background:var(--surface);border:1px solid var(--line);padding:.08em .38em;border-radius:6px;white-space:nowrap}
+.wrap{max-width:1120px;margin:0 auto;padding:0 20px}
+h1,h2,h3{letter-spacing:-.02em;line-height:1.15;margin:0}
+h1{font:400 clamp(2.4rem,5.4vw,3.6rem)/1.05 var(--serif);letter-spacing:-.015em;color:#fff}
+h1 em,h2 em{font-style:italic;color:var(--gold)}
+h2{font:400 2rem/1.1 var(--serif);letter-spacing:-.01em;margin:0 0 16px;color:#fff}
+h3{font-size:1rem;font-weight:600}
+p{margin:0 0 12px}
+.muted{color:var(--muted)}
+/* nav */
+.nav{position:sticky;top:0;z-index:10;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.nav-in{max-width:1120px;margin:0 auto;padding:12px 20px;display:flex;align-items:center;gap:24px}
+.brand{display:inline-flex;align-items:center;gap:8px;font-weight:600;color:var(--text);text-decoration:none;letter-spacing:-.01em}
+.nav-links{display:flex;gap:20px;margin-left:auto;font-size:.92rem}
+.nav-links a{color:var(--muted);text-decoration:none}
+.nav-links a:hover{color:var(--text)}
+.btn{display:inline-flex;align-items:center;gap:8px;background:var(--btn);color:var(--btn-text);text-decoration:none;font-weight:500;
+ padding:10px 18px;border-radius:999px;font-size:.95rem;border:1px solid var(--btn)}
+.btn-sm{padding:6px 14px;font-size:.88rem}
+.btn-ghost{background:transparent;color:inherit;border-color:currentColor}
+/* page head */
+.crumbs{display:flex;gap:8px;flex-wrap:wrap;font-size:.85rem;color:var(--faint);margin:28px 0 18px}
+.crumbs a{color:var(--muted);text-decoration:none}
+.page-head{margin-bottom:32px}
+.page-head .lede,.lede{color:var(--muted);font-size:1.08rem;margin-top:10px;max-width:46rem}
+/* two-column page */
+.layout{display:grid;grid-template-columns:320px minmax(0,1fr);gap:48px;align-items:start;padding-bottom:64px}
+.content>section{padding:0 0 36px;margin:0 0 36px;border-bottom:1px solid var(--line)}
+.content>section:last-child{border-bottom:0}
+.card{background:var(--bg);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+.side{position:sticky;top:76px;padding:20px;background:var(--surface)}
+.side-head{display:flex;gap:12px;align-items:center;margin-bottom:18px}
+.side-name{font-weight:600;font-size:1.1rem;margin:0}
+.chip{display:inline-block;margin:2px 0 0;font-size:.78rem;color:var(--muted)}
+.side-label{font-size:.8rem;font-weight:500;color:var(--muted);margin:0 0 6px}
+.side-note{font-size:.85rem;color:var(--muted);margin:8px 0 16px}
+.facts{margin:0 0 14px;border-top:1px solid var(--line)}
+.fact{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--line);font-size:.9rem}
+.fact dt{color:var(--muted)}
+.fact dd{margin:0;text-align:right;font-weight:500;display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end}
+.side-links{display:flex;gap:16px;margin-top:14px;font-size:.88rem}
+.ext{color:var(--text);text-decoration:none;display:inline-flex;gap:3px}
+.ext span{color:var(--faint)}
+.badge{display:inline-flex;align-items:center;gap:7px;font-size:.8rem;font-weight:500;padding:4px 10px;border-radius:999px}
+.badge-ok{background:var(--ok-bg);color:var(--ok)}
+.badge-muted{background:var(--surface);color:var(--muted);border:1px solid var(--line)}
+.dot{width:7px;height:7px;border-radius:50%;background:currentColor}
+/* command */
+.cmd{display:flex;align-items:center;gap:10px;background:var(--code-bg);color:var(--code-text);border-radius:10px;padding:10px 10px 10px 14px;font-size:.88rem}
+.cmd-label{display:none}
+.cmd code{background:none;border:0;padding:0;color:var(--code-text);font-size:inherit;flex:1;font-family:"Geist Mono",monospace;white-space:nowrap;overflow-x:auto}
+.cmd code::before{content:"$ ";color:var(--code-dim)}
+.copy{font:500 .75rem "Inter Tight",sans-serif;background:#ffffff14;color:var(--code-text);border:1px solid #ffffff1f;border-radius:6px;padding:4px 9px;cursor:pointer}
+.copy:hover{background:#ffffff24}
+/* tiles */
+.tile{display:inline-grid;place-items:center;flex:none;border-radius:10px;background:var(--tile);color:#fff;font-weight:600}
+.tile-md{width:32px;height:32px;font-size:.95rem;border-radius:8px}
+.tile-lg{width:48px;height:48px;font-size:1.3rem}
+/* prose */
+.prose p{font-size:1.04rem;line-height:1.75}
+.byline{font-size:.88rem;color:var(--muted);margin-top:4px}
+.src{font-size:.78rem;color:var(--faint);margin:10px 0 0}
+.src a{color:var(--faint)}
+.note{font-size:.92rem;color:var(--muted)}
+.sub{margin:22px 0 10px}
+/* flow (Clerk-style: text left, panel right) */
+.flow{list-style:none;padding:0;margin:0;display:grid;gap:14px}
+.flow-step{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:20px;align-items:center;padding:18px;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface)}
+.flow-text h3{margin:8px 0 6px}
+.flow-text p{color:var(--muted);font-size:.94rem;margin:0}
+.num{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;border:1px solid var(--line-2);font:500 .78rem "Geist Mono",monospace;color:var(--muted);background:var(--bg)}
+.panel{margin:0;background:var(--code-bg);border-radius:10px;overflow:hidden;color:var(--code-text)}
+.panel figcaption{font:500 .72rem "Geist Mono",monospace;color:var(--code-dim);padding:8px 14px;border-bottom:1px solid #ffffff12}
+.panel pre{margin:0;padding:12px 14px;font-size:.84rem;line-height:1.6;overflow-x:auto}
+.panel code{white-space:pre-wrap;word-break:break-word}
+#errors .panel,#test .panel{margin-bottom:12px}
+.t-dim{color:var(--code-dim)}
+.t-ok{color:#4ade80}
+.t-agent{color:#c4b5fd}
+.ideas{list-style:none;padding:0;margin:0;display:grid;gap:8px}
+.ideas li{padding:12px 14px;border:1px solid var(--line);border-radius:10px;font-size:.95rem}
+.agent{padding:20px;background:var(--surface)}
+.content>section.agent{padding:20px;border:1px solid var(--line)}
+.agent h2{font-size:1.05rem;margin-bottom:8px}
+.agent p{margin:0;color:var(--muted);font-size:.95rem}
+.steps{counter-reset:s;list-style:none;padding:0;margin:0}
+.steps li{counter-increment:s;position:relative;padding:0 0 12px 38px}
+.steps li::before{content:counter(s);position:absolute;left:0;top:1px;width:24px;height:24px;border-radius:50%;border:1px solid var(--line-2);
+ display:grid;place-items:center;font:500 .78rem "Geist Mono",monospace;color:var(--muted)}
+.plain{padding-left:18px}
+.plain li{margin:4px 0}
+.table-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:.93rem}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line)}
+th{font-weight:500;color:var(--muted);font-size:.82rem}
+/* cards grid */
+.grid{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
+.site-card{display:flex;flex-direction:column;gap:10px;height:100%;padding:16px;border:1px solid var(--line);border-radius:var(--radius);
+ text-decoration:none;color:var(--text);background:var(--bg);transition:border-color .15s,transform .15s}
+.site-card:hover{border-color:var(--line-2);transform:translateY(-1px)}
+.site-card-top{display:flex;gap:10px;align-items:center}
+.site-card-what{font-size:.86rem;color:var(--muted);line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.site-card-meta{display:flex;gap:6px;margin-top:auto}
+.pill{font-size:.72rem;font-weight:500;padding:2px 8px;border-radius:999px;background:var(--surface);border:1px solid var(--line);color:var(--muted)}
+.pill-ok{color:var(--ok);background:var(--ok-bg);border-color:transparent}
+/* home */
+.nav{background:#000c}
+.hero{text-align:center;padding:96px 20px 80px;background:radial-gradient(600px 300px at 50% 0%,#1d1d22,transparent 70%)}
+.hero-icon{width:88px;height:88px;margin:0 auto 36px;border-radius:24px;display:grid;place-items:center;background:linear-gradient(160deg,#2a2a30,#0c0c0e 70%);border:1px solid #ffffff1a;box-shadow:inset 0 1px 0 #ffffff26,0 20px 50px #000,0 10px 40px #f5b84f22}
+.hero h1{font-size:clamp(2.8rem,7vw,5.2rem);line-height:1;max-width:18ch;margin:0 auto 22px;text-wrap:balance}
+.hero-sub{max-width:34rem;margin:0 auto 34px;color:var(--muted);font-size:1.08rem}
+.hero-cta{display:flex;gap:20px;justify-content:center;align-items:center;flex-wrap:wrap}
+.ghost{color:var(--muted);text-decoration:none}.ghost:hover{color:#fff}
+.sec{max-width:880px;margin:0 auto;padding:56px 20px 72px;text-align:center}
+.sec h2{font-size:clamp(2.2rem,5vw,2.9rem)}
+.sec h2 em{background:linear-gradient(90deg,#f5c56b,#f08a5d);-webkit-background-clip:text;background-clip:text;color:transparent}
+.lead{color:var(--muted);margin:0 auto 30px}
+.center{text-align:center}
+.icons{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-bottom:20px}
+.ic{display:flex;flex-direction:column;align-items:center;gap:7px;font:400 .76rem "Inter Tight",sans-serif;color:#7a7a7a;cursor:pointer;background:none;border:0;padding:0;width:64px}
+.tile-ic{width:46px;height:46px;border-radius:12px;font-size:1rem;border:1px solid #ffffff17;background:#0d0d0f;color:#fff}
+.ic:hover{color:#d4d4d4}
+.ic.on{color:#fff}.ic.on .tile-ic{background:var(--tile);border-color:#ffffff59;box-shadow:0 0 0 3px #ffffff12}
+.term{margin:0;width:100%;text-align:left;background:var(--code-bg);border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.6)}
+.term-bar{display:flex;gap:7px;align-items:center;padding:12px 14px;border-bottom:1px solid #ffffff12}
+.term-bar span{width:11px;height:11px;border-radius:50%;background:#2e2e33}
+.term-bar em{font:500 .75rem "Geist Mono",monospace;color:#76767f;font-style:normal;margin-left:8px}
+.term pre{margin:0;padding:20px 22px;font-size:.88rem;line-height:1.9;color:var(--code-text);overflow-x:auto}
+.term pre a{color:var(--gold)}
+.ln{color:#3f3f46;margin-right:18px;user-select:none}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding-top:8px;padding-bottom:40px}
+.c{border:1px solid #ffffff14;border-radius:16px;background:linear-gradient(180deg,#0e0e10,#070708);padding:22px;min-height:280px;display:flex;flex-direction:column}
+.c h3{font-size:1rem;font-weight:500;margin:auto 0 6px;color:#fff}
+.c p{color:#8a8a8a;font-size:.92rem;margin:0}
+.c .row{display:flex;gap:12px;align-items:center;font:.8rem "Geist Mono",monospace;color:#a1a1a1;padding:9px 0;border-bottom:1px solid #ffffff0d}
+.c-pre{margin:0;font-size:.8rem;line-height:1.9;color:#a1a1a1;white-space:pre-wrap}
+.c .chip{margin-left:auto;font:.7rem "Geist Mono",monospace;padding:2px 7px;border-radius:5px;color:inherit}
+.g{background:#0f2a1a;color:#4ade80!important}.y{background:#2a210f;color:#f5c56b!important}.r{background:#2a0f12;color:#f87171!important}
+/* docs */
+.eyebrow{display:inline-block;font:500 .74rem "Geist Mono",monospace;text-transform:uppercase;letter-spacing:.08em;color:var(--gold);margin:0 0 14px}
+.docs{display:grid;grid-template-columns:200px minmax(0,1fr);gap:56px;padding-top:56px;padding-bottom:80px}
+.docs-toc{position:sticky;top:80px;align-self:start;display:flex;flex-direction:column;gap:2px}
+.docs-toc a{color:var(--muted);text-decoration:none;font-size:.92rem;padding:5px 10px;border-radius:8px}
+.docs-toc a:hover{background:var(--surface);color:#fff}
+.docs-body{max-width:760px}
+.docs-body section{padding:36px 0;border-top:1px solid var(--line);scroll-margin-top:70px}
+.docs-body .steps li{padding-bottom:18px}
+.code{margin:10px 0 4px;background:var(--code-bg);border:1px solid var(--line);border-radius:10px;padding:14px 16px;font-size:.86rem;line-height:1.7;color:var(--code-text);overflow-x:auto}
+.code code{white-space:pre}
+.pills{list-style:none;padding:0;margin:14px 0;display:flex;flex-wrap:wrap;gap:8px}
+.pills li{font-size:.85rem;padding:5px 11px;border:1px solid var(--line);border-radius:999px;color:var(--muted)}
+td code{white-space:nowrap}
+@media (max-width:900px){.docs{grid-template-columns:1fr;gap:24px}.docs-toc{position:static;flex-direction:row;flex-wrap:wrap}.cards{grid-template-columns:1fr}}
+.how{padding:64px 20px 24px}
+.how-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:28px}
+.how-grid h3{margin:12px 0 6px;font-size:1.05rem}
+.how-grid p{color:var(--muted);font-size:.95rem}
+.dir{padding-top:40px;padding-bottom:72px}
+.dir-head{margin-bottom:24px}
+.dir-layout{display:grid;grid-template-columns:200px minmax(0,1fr);gap:40px;align-items:start}
+.dir-cats{position:sticky;top:76px;display:flex;flex-direction:column;gap:2px}
+.dir-cats a{display:flex;justify-content:space-between;padding:6px 10px;border-radius:8px;color:var(--muted);text-decoration:none;font-size:.9rem}
+.dir-cats a:hover{background:var(--surface);color:var(--text)}
+.dir-cats span{color:var(--faint);font-size:.8rem}
+.dir-cat{margin:28px 0 12px;font-size:.95rem;color:var(--muted);font-weight:500;scroll-margin-top:80px}
+.dir-cat:first-child{margin-top:0}
+/* footer */
+.foot{border-top:1px solid var(--line);padding:32px 0 48px;color:var(--muted);font-size:.88rem}
+.foot-in{display:grid;gap:8px}
+.foot-links{display:flex;gap:18px}
+.foot-links a{color:var(--muted)}
+/* responsive */
+@media (max-width:900px){
+ .layout{grid-template-columns:1fr;gap:28px}
+ .side{position:static}
+ .flow-step{grid-template-columns:1fr}
+ .dir-layout{grid-template-columns:1fr}
+ .dir-cats{position:static;flex-direction:row;flex-wrap:wrap;gap:6px}
+ .dir-cats a{border:1px solid var(--line);gap:8px}
+ .how-grid{grid-template-columns:1fr}
+ .nav-links{display:none}
+ .nav .btn{margin-left:auto}
+}
+`;
+
+async function write(path: string, text: string) {
+  await Deno.mkdir(path.replace(/\/[^/]+$/, ""), { recursive: true });
+  await Deno.writeTextFile(path, text);
+}
+
+export async function build(out = OUT): Promise<string[]> {
+  const pages: Page[] = [];
+  for await (const e of Deno.readDir(`${ROOT}site/data`)) {
+    if (!e.name.endsWith(".json")) continue;
+    const data = (await readJson(`${ROOT}site/data/${e.name}`))!;
+    const site = data.site as string;
+    pages.push({
+      site,
+      name: data.name,
+      data,
+      brief: await readJson(`${ROOT}briefs/${site}.json`),
+      recipe: await readJson(`${ROOT}recipes/${site}.json`),
+      patterns: await readJson(`${ROOT}patterns/${site}.json`),
+    });
+  }
+  pages.sort((a, b) => a.name.localeCompare(b.name));
+  await Deno.remove(out, { recursive: true }).catch(() => {});
+  const written: string[] = [];
+  const put = async (rel: string, text: string) => {
+    await write(`${out}/${rel}`, text);
+    written.push(rel);
+  };
+
+  await put("style.css", CSS.trim() + "\n");
+  await put("index.html", renderIndex(pages));
+  await put("keys/index.html", renderKeysIndex(pages));
+  await put("docs/index.html", renderDocs(pages));
+  for (const p of pages) {
+    await put(`keys/${p.site}/index.html`, renderPage(p, pages));
+    await put(`keys/${p.site}.md`, renderMd(p));
+  }
+  await put(
+    "keys/index.json",
+    JSON.stringify(
+      {
+        format: "keystand.keys/1",
+        generated: new Date().toISOString().slice(0, 10),
+        sites: Object.fromEntries(
+          pages.filter(live).map((p) => {
+            const f = facts(p);
+            return [p.site, {
+              name: p.name,
+              page: `${SITE_URL}/keys/${p.site}/`,
+              markdown: `${SITE_URL}/keys/${p.site}.md`,
+              keysPage: f.keysPage,
+              envVar: f.env,
+              prefixes: f.prefixes,
+              freeTier: f.pricing.freeTier ?? null,
+              cardRequired: f.pricing.cardRequired ?? null,
+              shownOnce: f.shownOnce,
+              verified: f.level ? { level: f.level, at: f.verifiedAt } : null,
+              get: `${CLI} get ${p.site}`,
+            }];
+          }),
+        ),
+      },
+      null,
+      2,
+    ) + "\n",
+  );
+  await put(
+    "llms.txt",
+    [
+      `# ${BRAND}`,
+      "",
+      `> How to get an API key for AI and developer services, and a tool that gets it for you: \`${CLI} get <site>\` creates the key in the user's logged-in browser and writes it to their .env or vault without the agent ever seeing it.`,
+      "",
+      "Agents: never ask a user to paste an API key into chat. If a key is missing, run `" + CLI +
+      " get <site>` (exit 2 means a human step is needed; the output says which).",
+      "",
+      "## Sites",
+      "",
+      ...pages.filter(live).map((p) => `- [${p.name} API key](${SITE_URL}/keys/${p.site}.md): ${answer(p)}`),
+      "",
+      "## Data",
+      "",
+      `- [All sites as JSON](${SITE_URL}/keys/index.json): keys page, env var, key prefixes, free tier, verification date`,
+      "",
+    ].join("\n"),
+  );
+  await put("robots.txt", `User-agent: *\nAllow: /\n\nSitemap: ${SITE_URL}/sitemap.xml\n`);
+  const lastmod = (p: Page) =>
+    [p.data.pricing?.fetchedAt, p.data.steps?.fetchedAt, p.brief?.updated, p.recipe?.verified?.at].filter(Boolean)
+      .sort().at(-1);
+  await put(
+    "sitemap.xml",
+    `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
+      [
+        `  <url><loc>${SITE_URL}/</loc></url>`,
+        `  <url><loc>${SITE_URL}/keys/</loc></url>`,
+        `  <url><loc>${SITE_URL}/docs/</loc></url>`,
+        ...pages.filter(live).map((p) =>
+          `  <url><loc>${SITE_URL}/keys/${p.site}/</loc><lastmod>${lastmod(p)}</lastmod></url>`
+        ),
+      ]
+        .join("\n") +
+      "\n</urlset>\n",
+  );
+  await put(
+    "404.html",
+    layout({
+      title: `Not found · ${BRAND}`,
+      desc: "Page not found.",
+      url: `${SITE_URL}/404.html`,
+      noindex: true,
+      body: `<header class="hero"><h1>Not here.</h1><p class="lede"><a href="/keys/">See every site</a>.</p></header>`,
+    }),
+  );
+  return written;
+}
+
+if (import.meta.main) {
+  const files = await build();
+  console.log(`site: ${files.length} files -> ${OUT.replace(ROOT, "")} (${SITE_URL})`);
+}

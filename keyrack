@@ -2189,7 +2189,7 @@ if "--session" in sys.argv:
     _i = sys.argv.index("--session")
     SESSION = sys.argv[_i + 1] if _i + 1 < len(sys.argv) else None
     del sys.argv[_i:_i + 2]
-DRIVE_CMDS = ("open", "look", "screenshot", "rowclick", "rows", "click", "fill", "readkey", "save", "clear", "closetabs", "tabs", "tidytabs")
+DRIVE_CMDS = ("open", "look", "screenshot", "rowclick", "rows", "click", "fill", "openlink", "readkey", "save", "clear", "closetabs", "tabs", "tidytabs")
 SESSION_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 
 
@@ -4169,6 +4169,12 @@ def main():
     c = sub.add_parser("click", help="click a button or link by its visible text")
     c.add_argument("text")
     c.add_argument("--selector")
+    c.add_argument("--same-tab", action="store_true",
+                   help="turn the click's popups (SSO: Continue with Google) into a same-tab navigation")
+    c.add_argument("--pick", type=int, metavar="N",
+                   help="which of several equal matches to click (0-based); overrides the unique-match refusal")
+    c = sub.add_parser("openlink", help="navigate the work tab to a matching link's own URL (magic-link logins)")
+    c.add_argument("text")
     f = sub.add_parser("fill", help="type into an input")
     f.add_argument("selector")
     f.add_argument("value")
@@ -4182,6 +4188,7 @@ def main():
     rk.add_argument("--env", default=".env")
     rk.add_argument("--var")
     rk.add_argument("--site", default="")
+    rk.add_argument("--label", help="name recorded with the key (matches the name typed on-site)")
     s = sub.add_parser("save", help="save the steps so far as a recipe")
     s.add_argument("site")
     s.add_argument("--var")
@@ -4307,12 +4314,14 @@ def main():
         elif a.cmd == "open":
             body["args"] = {"url": a.url if "://" in a.url else "https://" + a.url, "fresh": a.fresh, "new": a.new}
         elif a.cmd == "click":
-            body["args"] = {"text": a.text, "selector": a.selector}
+            body["args"] = {"text": a.text, "selector": a.selector, "sameTab": a.same_tab, "pick": a.pick}
+        elif a.cmd == "openlink":
+            body["args"] = {"text": a.text}
         elif a.cmd == "fill":
             body["args"] = {"selector": a.selector, "value": a.value}
         elif a.cmd == "readkey":
             body.update(env=str(Path(a.env).resolve()), var=a.var, site=a.site, cwd=os.getcwd(),
-                        fwd_env=forwarded_env(config()))
+                        fwd_env=forwarded_env(config()), label=a.label)
             body["args"] = {"prefix": a.prefix}
         elif a.cmd == "save":
             body.update(site=a.site)

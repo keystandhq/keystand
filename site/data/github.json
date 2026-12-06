@@ -1,0 +1,73 @@
+{
+  "format": "keystand.page/1",
+  "site": "github",
+  "name": "GitHub",
+  "category": "devtools",
+  "what": "Git repository hosting and developer platform providing REST and GraphQL APIs authenticated via personal access tokens.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "GitHub hosts code repositories and powers developer automation through its REST and GraphQL APIs. When scripts or coding agents need to interact with repositories from the command line, personal access tokens take the place of passwords.",
+      "The recommended route is fine-grained personal access tokens: each token belongs to one user or organization, targets only selected repositories, and grants narrow permissions. GitHub caps each user at 50 fine-grained personal access tokens, and any token left unused for a year is deleted automatically.",
+      "Account security stays in your hands: you handle your login and two-factor authentication in the browser. When your agent needs credentials, running `keystand get github` creates the scoped token and writes `GH_TOKEN` directly into your environment file or vault so the agent never touches your account secrets."
+    ],
+    "sources": [
+      "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens",
+      "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/about-authentication-to-github",
+      "https://docs.github.com/en/actions/using-workflows/using-github-cli-in-workflows"
+    ],
+    "fetchedAt": "2026-12-05"
+  },
+  "ideas": {
+    "value": [
+      "Ask your coding agent: \"Create an issue triage script that adds a welcome comment to newly opened issues using GitHub CLI.\"",
+      "Build an automated release reporter: fetch open pull requests with the REST API and generate changelog summaries.",
+      "Inspect your repository health: query repository issue counts via the GitHub API and save daily status reports."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-05"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "summary": "GitHub personal access tokens carry permissions rather than direct charges, with a limit of 50 fine-grained personal access tokens per user. Inactive tokens are automatically removed after a year.",
+      "cardRequired": null,
+      "paidFrom": null
+    },
+    "source": "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Tokens carry permissions rather than billing, so no per-token spend limit exists."
+  },
+  "steps": null,
+  "related": [
+    "vercel",
+    "linear",
+    "cloudflare",
+    "netlify"
+  ],
+  "evidence": [
+    {
+      "url": "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens",
+      "quote": "Personal access tokens are an alternative to using passwords for authentication to GitHub when using the GitHub API or the command line ."
+    },
+    {
+      "url": "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens",
+      "quote": "There is a limit of 50 fine-grained personal access tokens you can create."
+    },
+    {
+      "url": "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens",
+      "quote": "As a security precaution, GitHub automatically removes personal access tokens that haven't been used in a year."
+    },
+    {
+      "url": "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/about-authentication-to-github",
+      "quote": "As of March 2023, GitHub required all users who contribute code on GitHub.com to enable one or more forms of two-factor authentication (2FA)."
+    },
+    {
+      "url": "https://docs.github.com/en/actions/using-workflows/using-github-cli-in-workflows",
+      "quote": "For each step that uses GitHub CLI, you must set an environment variable called GH_TOKEN to a token with the required scopes."
+    }
+  ],
+  "review": "pending",
+  "drafted": "gemini-swarm 2026-12-05"
+}

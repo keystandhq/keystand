@@ -1,0 +1,87 @@
+{
+  "format": "keystand.page/1",
+  "site": "elevenlabs",
+  "name": "ElevenLabs",
+  "category": "speech",
+  "what": "Voice synthesis, text-to-speech, and audio generation models accessible through an API.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "ElevenLabs is known for lifelike synthetic voices, and its speech API runs on a straightforward credit system: one character of text-to-speech costs one credit on flagship models like Eleven v4. The free plan gives 10,000 credits each month at no cost. If you outgrow that, the Starter plan begins at $1 for the first month and $6 per month after, giving you 30,000 credits.",
+      "Keeping voice usage under control takes a little discipline. ElevenLabs lets you guard against surprise bills by setting a monthly character limit, scoped permissions, or an IP allowlist with up to 100 public addresses per key. Paid subscriptions roll unused credits over for up to two months, capped at twice your monthly quota, though entry tiers cap simultaneous traffic at 2 concurrent requests on Free and 3 on Starter.",
+      "When you wire ElevenLabs into an application, you handle the human steps: you create the account, choose your plan, and finish any two-factor verification. Once you are logged in, running `keystand get elevenlabs` opens your dashboard, creates the key, and writes `ELEVENLABS_API_KEY` to your `.env` or vault. Your agent never sees the raw credential."
+    ],
+    "sources": [
+      "https://elevenlabs.io/pricing",
+      "https://elevenlabs.io/docs/overview/administration/workspaces/api-keys",
+      "https://elevenlabs.io/docs/api-reference/service-accounts/api-keys/create"
+    ],
+    "fetchedAt": "2026-12-05"
+  },
+  "ideas": {
+    "value": [
+      "Ask your coding agent: \"Write a Python script using the elevenlabs SDK to convert an article into spoken audio with Eleven v4.\"",
+      "Build a voice notification worker that calls the Text to Speech API and plays audio alerts for incoming webhook events.",
+      "Create a podcast generator that passes dialogue scripts to the Text to Speech API and streams the output."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-05"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "summary": "Free plan includes 10,000 credits per month at $0. Starter costs $6 per month ($1 for the first month) with 30,000 credits, and Creator costs $22 per month with 121,000 credits. Text-to-speech on Eleven v4 costs 1 credit per character, while Speech to Text costs 330 credits per minute.",
+      "cardRequired": null,
+      "paidFrom": "$6/month"
+    },
+    "source": "https://elevenlabs.io/pricing",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Paid plans roll unused credits over for up to two months (up to 2x monthly quota). Concurrency limits start at 2 simultaneous requests on Free and 3 on Starter."
+  },
+  "steps": {
+    "value": [
+      "Sign in at [elevenlabs.io](https://elevenlabs.io) and open **API Keys** ([elevenlabs.io/app/developers/api-keys](https://elevenlabs.io/app/developers/api-keys)).",
+      "Click **Create Key** and enter a name for the key.",
+      "Select an expiration preset, such as **Never** or **90 days**.",
+      "Configure optional restrictions, then click **Create Key** to generate the key.",
+      "Copy the key and click **Close**."
+    ],
+    "source": "keystand-run",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed"
+  },
+  "related": [
+    "deepgram",
+    "assemblyai",
+    "openai"
+  ],
+  "evidence": [
+    {
+      "url": "https://elevenlabs.io/pricing",
+      "quote": "On ElevenCreative , Free is $0 with 10,000 credits. Starter is $6 per month with 30,000 credits, Creator $22 with 121,000"
+    },
+    {
+      "url": "https://elevenlabs.io/pricing",
+      "quote": "First-month offers (Starter $1, Creator $11) can be used once."
+    },
+    {
+      "url": "https://elevenlabs.io/pricing",
+      "quote": "Text to Speech uses 1 credit per character. Speech to Text uses 330 per minute."
+    },
+    {
+      "url": "https://elevenlabs.io/pricing",
+      "quote": "On paid plans, unused credits roll over for up to two months, up to 2x your quota (balance capped at 3x)."
+    },
+    {
+      "url": "https://elevenlabs.io/docs/overview/administration/workspaces/api-keys",
+      "quote": "You can add between 1 and 100 entries per API key. Bare IP addresses are automatically normalized to /32 (IPv4) or /128 (IPv6)."
+    },
+    {
+      "url": "https://elevenlabs.io/docs/api-reference/service-accounts/api-keys/create",
+      "quote": "If provided this will limit the usage of this api key to n characters per month where n is the chosen value."
+    }
+  ],
+  "review": "pending",
+  "drafted": "gemini-swarm 2026-12-05"
+}

@@ -1,0 +1,108 @@
+{
+  "format": "keystand.page/1",
+  "site": "anthropic",
+  "name": "Anthropic Claude API",
+  "category": "llm-inference",
+  "what": "Claude frontier models including Opus, Sonnet, and Haiku with up to a 1M-token context, accessible through the Messages API.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Anthropic builds Claude for serious thinking: models like Opus, Sonnet, and Haiku handle everything from everyday queries to deep analysis. Context windows reach up to 1M tokens depending on the model, and asynchronous message batches run at a 50 percent cost reduction.",
+      "The security model is strict: keys link to workspaces and identities, meaning a personal key stops working when someone leaves the team. Organizations can issue service account keys for unattended workloads, with lifespans from 3 hours to 30 days or never. The console shows each secret only once.",
+      "Keystand leaves the human parts to you: we never create accounts, handle payments, or solve two-factor authentication. You stay logged in to the console. Running `keystand get anthropic` opens your browser, creates the key, and stores `ANTHROPIC_API_KEY` in your environment file or vault, keeping the secret away from the agent itself."
+    ],
+    "sources": [
+      "https://anthropic.com/pricing",
+      "https://platform.claude.com/docs/en/api/overview",
+      "https://platform.claude.com/docs/en/get-api-key",
+      "https://platform.claude.com/docs/en/manage-claude/api-keys"
+    ],
+    "fetchedAt": "2026-12-05"
+  },
+  "ideas": {
+    "value": [
+      "Ask your coding agent: \"Create an interactive CLI in Python that streams responses from Sonnet using the Messages API.\"",
+      "Set up an asynchronous batch pipeline with the Message Batches API to analyze customer tickets at a 50 percent discount.",
+      "Build an automated code review script that sends large diffs to Opus using the official SDK."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-05"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": false,
+      "summary": "Anthropic includes monthly API credits on higher-tier plans: the Max plan is $100 per month with $100 a month in API credits, and Ultra is $200 per month with $200 a month in API credits. The Free and Pro plans include no monthly API credits. Asynchronous requests through the Message Batches API receive a 50 percent cost reduction.",
+      "cardRequired": null,
+      "paidFrom": "$100/month"
+    },
+    "source": "https://anthropic.com/pricing",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Request size limits: 128 MB for Messages and Token Counting, 256 MB for Message Batches, 500 MB for Files, and 32 MB for Sessions, Agents, and Environments."
+  },
+  "steps": {
+    "value": [
+      "Sign in at [platform.claude.com](https://platform.claude.com).",
+      "Open **API keys** ([platform.claude.com/keys/api-keys](https://platform.claude.com/keys/api-keys)).",
+      "Click **Create Key**, enter a name for the key, and click **Add**.",
+      "Copy the key and click **Done**."
+    ],
+    "source": "keystand-run",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed"
+  },
+  "related": [
+    "openai",
+    "deepseek",
+    "groq",
+    "mistral"
+  ],
+  "evidence": [
+    {
+      "url": "https://anthropic.com/pricing",
+      "quote": "Context window \n More information Up to 1M varies by model"
+    },
+    {
+      "url": "https://anthropic.com/pricing",
+      "quote": "Models \n Mythos (including Fable) \n Opus \n Sonnet \n Haiku \n Import to Claude \n Download apps"
+    },
+    {
+      "url": "https://anthropic.com/pricing",
+      "quote": "Max \nFor all-day work \n$100 \nPer month \n Try Claude \nEverything in Pro, plus:"
+    },
+    {
+      "url": "https://anthropic.com/pricing",
+      "quote": "$100 a month in API credits to build on the Claude Platform † New \n Early access to advanced Claude features"
+    },
+    {
+      "url": "https://anthropic.com/pricing",
+      "quote": "$200 a month in API credits, up from $100 on Max † New"
+    },
+    {
+      "url": "https://anthropic.com/pricing",
+      "quote": "New Monthly API credits † \n No \n No $100/month $200/month"
+    },
+    {
+      "url": "https://platform.claude.com/docs/en/api/overview",
+      "quote": "Process large volumes of Messages requests asynchronously with a 50 percent cost reduction ( POST /v1/messages/batches )"
+    },
+    {
+      "url": "https://platform.claude.com/docs/en/api/overview",
+      "quote": "Messages, Token Counting 128 MB \n Message Batches API (see Batch processing ) 256 MB \n Files API 500 MB \n Sessions, Agents, Environments 32 MB"
+    },
+    {
+      "url": "https://platform.claude.com/docs/en/manage-claude/api-keys",
+      "quote": "A preset: 3 hours, 1 day, 7 days, or 30 days \nA custom date and time \n Never"
+    },
+    {
+      "url": "https://platform.claude.com/docs/en/get-api-key",
+      "quote": "The Console shows the full key only once. Copy it and store it somewhere safe, such as a secrets manager."
+    },
+    {
+      "url": "https://platform.claude.com/docs/en/get-api-key",
+      "quote": "The SDK and the CLI read ANTHROPIC_API_KEY automatically. To set it for every new shell or on Windows, see API key on the CLI authentication options page."
+    }
+  ],
+  "review": "pending",
+  "drafted": "gemini-swarm 2026-12-05"
+}

@@ -1,0 +1,56 @@
+{
+  "format": "keystand.page/1",
+  "site": "virlo",
+  "name": "Virlo",
+  "category": "social-data",
+  "what": "Short-form video trend data: trending hooks, content formats and creator tracking, with an MCP server.",
+  "pricing": {
+    "value": {
+      "freeTier": false,
+      "summary": "Prepaid, usage-based: calls draw on a dollar balance the team shares (100 credits = $1, the balance never expires). Example calls cost $0.25. Generating a key needs credits.",
+      "cardRequired": true,
+      "paidFrom": "Prepaid credit"
+    },
+    "source": "https://dev.virlo.ai/docs/credits",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "The virlo.ai plans page suggests API and MCP access is not part of the Starter plan; check it before buying."
+  },
+  "signup": {
+    "value": {
+      "methods": ["Email"],
+      "card": true,
+      "phone": null,
+      "approval": false,
+      "note": "The developer console (dev.virlo.ai) has its own sign-up. Only team owners and admins can create or revoke keys."
+    },
+    "source": "https://dev.virlo.ai/signup",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs"
+  },
+  "steps": {
+    "value": [
+      "Sign in to the developer console at [dev.virlo.ai](https://dev.virlo.ai/dashboard). It is separate from the main Virlo app.",
+      "Open **API Keys** ([dev.virlo.ai/dashboard/api-keys](https://dev.virlo.ai/dashboard/api-keys)).",
+      "Click **Generate Key**, give it a name, and click **Generate Key** again.",
+      "Copy the key (it starts with `virlo_tkn_`), then click **I've saved my key**. It is not shown again."
+    ],
+    "source": "keystand-run",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed"
+  },
+  "errors": {
+    "value": [
+      {
+        "when": "invalid",
+        "sdk": "HTTP 401",
+        "text": "{\"message\":\"Invalid API key format: send `Authorization: Bearer virlo_tkn_...`\",\"error\":\"Unauthorized\",\"statusCode\":401,\"code\":\"invalid_api_key\"}"
+      }
+    ],
+    "source": "https://dev.virlo.ai/docs",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed",
+    "note": "From a request with a fake key. Virlo has no official SDK."
+  },
+  "related": ["firecrawl", "exa", "tavily"]
+}

@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Direction C · Warm and editorial</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=Inter:wght@400;500&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+:root{--bg:#f6f4ef;--paper:#fffdf8;--text:#1b1a17;--muted:#6f6a60;--line:#e4dfd4;--accent:#5b4ce0}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:400 15px/1.65 Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+code,pre{font-family:"IBM Plex Mono",monospace}
+.frame{max-width:1180px;margin:0 auto;border-left:1px solid var(--line);border-right:1px solid var(--line)}
+nav{display:flex;align-items:center;gap:26px;padding:16px 28px;border-bottom:1px solid var(--line);font:500 .76rem "IBM Plex Mono",monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.logo{font:500 1.2rem Newsreader,serif;letter-spacing:0;text-transform:none;color:var(--text)}
+.mid{display:flex;gap:26px;margin:0 auto}
+.btn{border:1px solid var(--line);padding:5px 12px;border-radius:6px;color:var(--text);background:var(--paper)}
+.btn.p{background:var(--accent);border-color:var(--accent);color:#fff}
+.hero{display:grid;grid-template-columns:.9fr 1.1fr;gap:44px;align-items:center;padding:80px 28px}
+h1{font:400 clamp(2.6rem,5vw,3.9rem)/1.05 Newsreader,serif;letter-spacing:-.02em;margin:0 0 20px}
+h1 em{font-style:italic}
+.sub{color:var(--muted);font-size:1.02rem;max-width:30rem;margin:0 0 26px}
+.ctas{display:flex;gap:10px}
+.ctas .btn{padding:9px 16px;font:500 .8rem "IBM Plex Mono",monospace;text-transform:uppercase;letter-spacing:.05em}
+.panel{background:var(--paper);border:1px solid var(--line);border-radius:12px;box-shadow:0 18px 40px rgba(60,50,30,.08);overflow:hidden}
+.tabs{display:flex;border-bottom:1px solid var(--line);overflow-x:auto}
+.tab{font:500 .8rem "IBM Plex Mono",monospace;padding:10px 14px;border:0;border-right:1px solid var(--line);background:none;color:var(--muted);cursor:pointer;white-space:nowrap}
+.tab.on{color:var(--text);box-shadow:inset 0 -2px 0 var(--accent)}
+.panel pre{margin:0;padding:22px;font-size:.86rem;line-height:1.85}
+.cm{color:#8a8478}.dots{color:#b8b0a0}
+.stats{display:grid;grid-template-columns:260px 1fr;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.stat{padding:22px 28px;border-right:1px solid var(--line)}
+.stat b{display:block;font:400 2.4rem/1.1 Newsreader,serif}
+.stat span{font-size:.82rem;color:var(--muted)}
+.names{display:flex;flex-wrap:wrap;align-items:center;gap:10px 30px;padding:22px 28px;font:500 1.15rem Newsreader,serif;color:#8a8478}
+.story{display:grid;grid-template-columns:1fr 1.3fr;gap:56px;padding:80px 28px}
+.story h2{font:400 2.4rem/1.1 Newsreader,serif;margin:0}
+.story p{font:400 1.14rem/1.75 Newsreader,serif;margin:0 0 16px}
+.by{font:500 .76rem "IBM Plex Mono",monospace;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+@media(max-width:860px){.hero,.story{grid-template-columns:1fr}.mid{display:none}.stats{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<div class="frame">
+<nav><span class="logo">Keystand</span><span class="mid"><span>Sites</span><span>Docs</span><span>Blog</span></span><a class="btn" href="#">Log in</a><a class="btn p" href="#">Install</a></nav>
+<section class="hero">
+  <div>
+    <h1>API keys for your agent,<br><em>without the dashboard chores.</em></h1>
+    <p class="sub">Stay logged in to the sites you use. Keystand creates the key in your browser and writes it to .env. Nothing gets pasted into chat.</p>
+    <div class="ctas"><a class="btn p" href="#">Install</a><a class="btn" href="#">Browse sites</a></div>
+  </div>
+  <div class="panel"><div class="tabs"><button class="tab" data-group="site" data-key="openai">openai</button><button class="tab" data-group="site" data-key="groq">groq</button><button class="tab on" data-group="site" data-key="deepseek">deepseek</button><button class="tab" data-group="site" data-key="anthropic">anthropic</button><button class="tab" data-group="site" data-key="stripe">stripe</button><button class="tab" data-group="site" data-key="resend">resend</button></div><pre data-panel="site" data-key="openai" hidden><span class="cm"># your agent runs</span>
+$ keystand get openai
+
+<span class="cm"># Keystand opens platform.openai.com, makes the key, and writes</span>
+OPENAI_API_KEY=<span class="dots">••••••••••••••••••••</span>
+
+<span class="cm"># the agent sees the name, never the value</span></pre><pre data-panel="site" data-key="groq" hidden><span class="cm"># your agent runs</span>
+$ keystand get groq
+
+<span class="cm"># Keystand opens console.groq.com, makes the key, and writes</span>
+GROQ_API_KEY=<span class="dots">••••••••••••••••••••</span>
+
+<span class="cm"># the agent sees the name, never the value</span></pre><pre data-panel="site" data-key="deepseek"><span class="cm"># your agent runs</span>
+$ keystand get deepseek
+
+<span class="cm"># Keystand opens platform.deepseek.com, makes the key, and writes</span>
+DEEPSEEK_API_KEY=<span class="dots">••••••••••••••••••••</span>
+
+<span class="cm"># the agent sees the name, never the value</span></pre><pre data-panel="site" data-key="anthropic" hidden><span class="cm"># your agent runs</span>
+$ keystand get anthropic
+
+<span class="cm"># Keystand opens platform.claude.com, makes the key, and writes</span>
+ANTHROPIC_API_KEY=<span class="dots">••••••••••••••••••••</span>
+
+<span class="cm"># the agent sees the name, never the value</span></pre><pre data-panel="site" data-key="stripe" hidden><span class="cm"># your agent runs</span>
+$ keystand get stripe
+
+<span class="cm"># Keystand opens dashboard.stripe.com, makes the key, and writes</span>
+STRIPE_API_KEY=<span class="dots">••••••••••••••••••••</span>
+
+<span class="cm"># the agent sees the name, never the value</span></pre><pre data-panel="site" data-key="resend" hidden><span class="cm"># your agent runs</span>
+$ keystand get resend
+
+<span class="cm"># Keystand opens resend.com, makes the key, and writes</span>
+RESEND_API_KEY=<span class="dots">••••••••••••••••••••</span>
+
+<span class="cm"># the agent sees the name, never the value</span></pre></div>
+</section>
+<div class="stats"><div class="stat"><b>40</b><span>sites, each with a page, a recipe and sources</span></div>
+<div class="names">OpenAI · Groq · DeepSeek · Anthropic · Stripe · Resend · Cohere · Pinecone · Mistral · Supabase</div></div>
+<section class="story">
+  <h2>Why DeepSeek</h2>
+  <div>
+    <p>DeepSeek models are amazing, and the deal around them is simple: pay as you go. No tiers to climb, no daily caps to babysit, no limit nonsense.</p>
+    <p>My favourite part, though, is that they have honour. When the API went down for nearly five hours in October, DeepSeek gave every API user back a week of spend, as credit. Nobody had to ask.</p>
+    <span class="by">Neel, maker of Keystand</span>
+  </div>
+</section>
+</div>
+<script>
+document.querySelectorAll("[data-group]").forEach(btn => btn.addEventListener("click", () => {
+  const g = btn.dataset.group, k = btn.dataset.key;
+  document.querySelectorAll(`[data-group="${g}"]`).forEach(b => b.classList.toggle("on", b === btn));
+  document.querySelectorAll(`[data-panel="${g}"]`).forEach(p => { p.hidden = p.dataset.key !== k; });
+}));
+</script>
+</body>
+</html>

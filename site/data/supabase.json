@@ -1,0 +1,95 @@
+{
+  "format": "keystand.page/1",
+  "site": "supabase",
+  "name": "Supabase",
+  "category": "database",
+  "what": "A hosted Postgres platform pairing dedicated database instances with built-in authentication, serverless storage, and instant APIs.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Supabase turns Postgres into a full backend: each project gets a dedicated database paired with user authentication, file storage, and instant APIs. The free plan gives hobby projects room to run, with 500 MB of database storage, 50,000 monthly active users, and unlimited API requests. When an app outgrows that, the Pro plan starts at $25 a month with 8 GB of disk space.",
+      "There is a trade-off: free projects pause after 1 week of inactivity, and the plan caps you at 2 active projects. Access control is where the platform shines. Rather than handing out full account access, Supabase lets you create scoped personal access tokens with read-only permissions, so a leaked token never touches billing or organization settings.",
+      "That boundary is where Keystand steps in. You handle signing up, billing, and 2FA yourself: Keystand never creates accounts or pays fees for anyone. Once you are logged in, running `keystand get supabase` opens the access tokens page in your browser, creates the scoped token, and writes `SUPABASE_ACCESS_TOKEN` straight to your .env file without letting the agent see it."
+    ],
+    "sources": [
+      "https://supabase.com/pricing",
+      "https://supabase.com/docs/guides/platform/personal-access-tokens"
+    ],
+    "fetchedAt": "2026-12-05"
+  },
+  "ideas": {
+    "value": [
+      "Ask your coding agent: \"Create a Next.js waitlist app with Supabase Auth for sign-ups and a Postgres table to store leads.\"",
+      "Inspect your remote database schema and generate TypeScript types by running the Supabase CLI with `SUPABASE_ACCESS_TOKEN`.",
+      "Build a webhook handler in an Edge Function that receives user events and updates records in your Postgres database."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-05"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "summary": "Free tier includes 500 MB database size, 50,000 monthly active users, 5 GB egress, and unlimited API requests across 2 active projects; projects pause after 1 week of inactivity. Paid Pro plan starts from $25/month with 8 GB disk size and 250 GB egress.",
+      "cardRequired": null,
+      "paidFrom": "$25/month"
+    },
+    "source": "https://supabase.com/pricing",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Paid plans include $10/mo in compute credits, enough to cover one Micro instance."
+  },
+  "steps": {
+    "value": [
+      "Sign in and open **Access Tokens** ([supabase.com/dashboard/account/tokens](https://supabase.com/dashboard/account/tokens)).",
+      "Click **Generate new token** and enter a name for the token.",
+      "Click **Select an organization** and **Select projects** to pick your target scope.",
+      "Click **Preset · No access**, choose **Read-only**, and click **Review access**.",
+      "Click **Create token** and copy the key before closing the page."
+    ],
+    "source": "keystand-run",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed"
+  },
+  "related": [
+    "vercel",
+    "resend",
+    "pinecone",
+    "stripe"
+  ],
+  "evidence": [
+    {
+      "url": "https://supabase.com/pricing",
+      "quote": "Free projects are paused after 1 week of inactivity.\nLimit of 2 active projects."
+    },
+    {
+      "url": "https://supabase.com/pricing",
+      "quote": "Unlimited API requests \n 50,000 monthly active users \n 500 MB database size \nShared CPU • 500 MB RAM \n 5 GB egress"
+    },
+    {
+      "url": "https://supabase.com/pricing",
+      "quote": "From \n$ 25 \n/ month Get Started \n First project included.\nAdditional from $10/mo."
+    },
+    {
+      "url": "https://supabase.com/pricing",
+      "quote": "8 GB disk size per project \nthen $0.125 per GB \n 250 GB egress \nthen $0.09 per GB"
+    },
+    {
+      "url": "https://supabase.com/pricing",
+      "quote": "Paid plans include $10/mo in compute credits, enough to cover one Micro instance."
+    },
+    {
+      "url": "https://supabase.com/docs/guides/platform/personal-access-tokens",
+      "quote": "For example, a token can read one project's database and view its logs without touching billing or organization settings."
+    },
+    {
+      "url": "https://supabase.com/docs/guides/platform/personal-access-tokens",
+      "quote": "We recommend scoping every token, especially tokens for AI agents, automation scripts, and CI environments. If a token leaks, the blast radius stays small."
+    },
+    {
+      "url": "https://supabase.com/docs/guides/api/api-keys",
+      "quote": "Supabase is deprecating the anon and service_role keys in early 2027. Use the publishable ( sb_publishable_xxx ) and secret ( sb_secret_xxx ) keys instead."
+    }
+  ],
+  "review": "pending",
+  "drafted": "gemini-swarm 2026-12-05"
+}

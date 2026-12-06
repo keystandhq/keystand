@@ -1,0 +1,99 @@
+{
+  "format": "keystand.page/1",
+  "site": "together",
+  "name": "Together AI",
+  "category": "llm-inference",
+  "what": "Serverless inference and training for 100+ open-source models, behind OpenAI- and Anthropic-compatible APIs.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Together AI is an open-source model powerhouse: it serves over 100 open-weight models through serverless APIs with no provisioning latency. You get instant access to models like DeepSeek V4.1 Flash alongside Whisper Large v3 for speech and Qwen3.8 Flash for fast chat. Better yet, Together supports both OpenAI and Anthropic client formats, so existing code migrates over by swapping the endpoint URL.",
+      "The pricing runs strictly on serverless tokens: DeepSeek V4.1 Flash costs $0.30 per million input tokens, while Ternary Bonsai 27B is completely free. There is one real drawback to keep in mind: Together does not support per-key spend caps or rate limits. Every project key has full run of that project's resources, and if auto-recharge is active, runaway calls will keep drawing against your card.",
+      "You handle creating the account, adding billing, and passing any 2FA checks. When your agent needs credentials, run `keystand get together`. Keystand opens the keys page in your active browser, creates a dedicated project key, and writes `TOGETHER_API_KEY` to your `.env` or vault so the agent never touches the raw secret."
+    ],
+    "sources": [
+      "https://together.ai/pricing",
+      "https://docs.together.ai/docs/api-keys-authentication",
+      "https://docs.together.ai/llms.txt"
+    ],
+    "fetchedAt": "2026-12-05"
+  },
+  "ideas": {
+    "value": [
+      "Ask your coding agent: \"Build a chat interface powered by DeepSeek V4.1 Flash using the Together AI TypeScript SDK.\"",
+      "Deploy a real-time transcription worker using Whisper Large v3 on the Together audio API.",
+      "Run a lightweight classification pipeline with Qwen3.8 Flash by pointing your existing OpenAI client at Together."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-05"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "summary": "Pay as you go per million tokens for serverless inference. Chat models range from free for Ternary Bonsai 27B to paid options like Qwen3.8 Flash at $0.15 per million input tokens and $0.47 per million output tokens, or DeepSeek V4.1 Flash at $0.30 per million input tokens ($0.006 cached) and $1.20 per million output tokens.",
+      "cardRequired": null,
+      "paidFrom": "Pay as you go"
+    },
+    "source": "https://together.ai/pricing",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Limits: individual API keys cannot be capped or rate-limited; usage limits apply at the organization level (https://docs.together.ai/docs/api-keys-authentication)."
+  },
+  "steps": {
+    "value": [
+      "Open the **API keys** settings page ([api.together.ai/settings/api-keys](https://api.together.ai/settings/api-keys)).",
+      "Click **Create key**.",
+      "Enter a name for the key and click **Create**.",
+      "Copy the key before clicking **Close**."
+    ],
+    "source": "keystand-run",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed"
+  },
+  "related": [
+    "openai",
+    "groq",
+    "fireworks",
+    "deepseek"
+  ],
+  "evidence": [
+    {
+      "url": "https://docs.together.ai/llms.txt",
+      "quote": "Call 100+ open-source models with per-token pricing and no provisioning latency."
+    },
+    {
+      "url": "https://docs.together.ai/llms.txt",
+      "quote": "Point your OpenAI Python or TypeScript client at Together AI to call open-source models without rewriting your app."
+    },
+    {
+      "url": "https://docs.together.ai/llms.txt",
+      "quote": "Call Together AI models with the Anthropic Messages API through the Anthropic Python and TypeScript SDKs."
+    },
+    {
+      "url": "https://docs.together.ai/docs/api-keys-authentication",
+      "quote": "No per-key usage limits: You can’t cap spend or rate-limit individual API keys. Usage limits apply at the organization level."
+    },
+    {
+      "url": "https://docs.together.ai/docs/api-keys-authentication",
+      "quote": "Anyone holding a key has full access to its project’s resources and can spend your credit balance, which auto-recharge tops back up."
+    },
+    {
+      "url": "https://docs.together.ai/docs/api-keys-authentication",
+      "quote": "The Together Python and TypeScript SDKs read your key from the TOGETHER_API_KEY environment variable."
+    },
+    {
+      "url": "https://together.ai/pricing",
+      "quote": "Qwen3.8 Flash \n$0.15 \n$0.47 \nMuse Spark Open 816B A42B \n$1.25 \n$0.15 \n(cached) \n$4.25"
+    },
+    {
+      "url": "https://together.ai/pricing",
+      "quote": "Ternary Bonsai 27B \nFree \nFree \nKimi K3 \n$3.00 \n$0.30 \n(cached) \n$15.00 \nMuse Glimmer 30B \n$0.35 \n$0.04 \n(cached) \n$1.50 \nDeepSeek V4.1 Flash \n$0.30 \n$0.006 \n(cached) \n$1.20"
+    },
+    {
+      "url": "https://together.ai/pricing",
+      "quote": "NVIDIA Nemotron 3 ASR Streaming 0.6B \n$0.0015 \nWhisper Large v3 \n$0.0015 \nWhisper Large v3 (Streaming) \n$0.0035"
+    }
+  ],
+  "review": "pending",
+  "drafted": "gemini-swarm 2026-12-05"
+}

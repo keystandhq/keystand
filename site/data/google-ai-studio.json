@@ -1,0 +1,66 @@
+{
+  "format": "keystand.page/1",
+  "site": "google-ai-studio",
+  "name": "Google AI Studio (Gemini API)",
+  "category": "llm-inference",
+  "what": "API key access to the Gemini API and Generative Language API for Google Cloud projects.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Google AI Studio is the direct door to the Gemini API, tied into Google Cloud. New accounts get an automatic default project and a key after accepting terms, while existing Cloud users can import up to 50 projects alongside 10 created in the studio. Since 2026-05-28, new keys default to authorization keys bound to a Google Cloud service account, keeping requests restricted to the Generative Language API with fast enforcement if a credential leaks.",
+      "Budgeting has its own quirk: monthly spending caps apply per project or billing tier, never per key. The project spend cap is experimental, with billing latency around 10 minutes, so batch jobs and long agent sessions can still cause overages. Gemini API also rejects unrestricted standard keys, making service account auth keys the sensible choice.",
+      "You handle the Google account sign-in, project setup, and billing. When you run `keystand get google-ai-studio`, Keystand opens the dashboard in your browser, creates the key, and saves `GEMINI_API_KEY` directly to your .env file or vault. Your agent gets access without ever touching your browser session."
+    ],
+    "sources": [
+      "https://ai.google.dev/gemini-api/docs/api-key",
+      "https://ai.google.dev/gemini-api/docs/billing"
+    ],
+    "fetchedAt": "2026-12-05"
+  },
+  "ideas": {
+    "value": [
+      "Ask your coding agent: \"Inspect available models using the Gemini API models endpoint at generativelanguage.googleapis.com.\"",
+      "Connect your agent framework by exporting GEMINI_API_KEY in your environment.",
+      "Build a Python script that calls the Gemini API using x-goog-api-key authentication to generate structured responses."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-05"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": null,
+      "summary": "Viewing pricing details requires a Google account login. Spending can be managed with experimental project monthly spend caps or billing account tier caps rather than per-key limits.",
+      "cardRequired": null,
+      "paidFrom": null
+    },
+    "source": "https://aistudio.google.com/pricing",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Caps are per project and per billing tier, not per key. Experimental; overages possible for about 10 minutes of billing latency and for batch jobs and long agent sessions. Not available for invoiced accounts."
+  },
+  "steps": {
+    "value": [
+      "Open **API keys** ([aistudio.google.com/apikey](https://aistudio.google.com/apikey)) and sign in with your Google account.",
+      "Click **Create API key**.",
+      "Enter a name for the key and click **Create key**.",
+      "Copy the key before you close the dialog."
+    ],
+    "source": "keystand-run",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed"
+  },
+  "related": [
+    "openai",
+    "anthropic",
+    "groq",
+    "deepseek"
+  ],
+  "evidence": [
+    {
+      "url": "https://aistudio.google.com/pricing",
+      "quote": "Sign in \nto continue to Google AI Studio \nEmail or phone"
+    }
+  ],
+  "review": "pending",
+  "drafted": "gemini-swarm 2026-12-05"
+}

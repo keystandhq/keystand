@@ -1,0 +1,87 @@
+{
+  "format": "keystand.page/1",
+  "site": "assemblyai",
+  "name": "AssemblyAI",
+  "category": "speech",
+  "what": "Voice AI models and APIs for pre-recorded and streaming speech-to-text, audio analysis, and text-to-speech.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "AssemblyAI focuses purely on speech models and voice workflows rather than trying to host every generic LLM. Its workhorse transcription model, Universal-2, was trained on over 12.5 million hours of audio data and handles 99 languages for $0.15 per hour. For newer workloads with speaker diarization and language detection on recorded audio, AssemblyAI-STT-3.7 covers 32 languages at $0.21 per hour.",
+      "The boundary is straightforward: projects are strictly isolated, and key limits are tight on smaller tiers. Free accounts get 2 API keys and 5 parallel transcriptions, while pay-as-you-go accounts get 4 keys. A project must always keep at least one active key, and keys grant whole-project access without fine-grained permission scopes. In exchange, the rate ceiling is generous: accounts get 20,000 requests per 5 minutes across endpoints.",
+      "AssemblyAI requires a human to sign up, manage billing, and handle account security. Once you are logged in to the dashboard, `keystand get assemblyai` automates the rest: it creates the project key and stores it as `ASSEMBLYAI_API_KEY` in your environment or vault. Your AI agent receives the credential it needs without ever seeing your browser or touching your account settings."
+    ],
+    "sources": [
+      "https://www.assemblyai.com/pricing",
+      "https://www.assemblyai.com/docs/account-management.md",
+      "https://www.assemblyai.com/docs/errors.md"
+    ],
+    "fetchedAt": "2026-12-05"
+  },
+  "ideas": {
+    "value": [
+      "Ask your coding agent: \"Write a Python script using the assemblyai SDK to transcribe audio files and print timestamps with speaker labels.\"",
+      "Transcribe podcasts or meetings with Universal-2 by passing public audio URLs to the transcription endpoint.",
+      "Build a batch transcription worker that polls the transcription endpoint and exports completed transcripts."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-05"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "summary": "Start on a free plan with up to 2 API keys and 5 parallel transcriptions. Paid transcription runs on pay-as-you-go pricing, starting at $0.15 per hour of audio for Universal-2 and $0.21 per hour for AssemblyAI-STT-3.7.",
+      "cardRequired": null,
+      "paidFrom": "Pay as you go"
+    },
+    "source": "https://www.assemblyai.com/pricing",
+    "fetchedAt": "2026-12-05",
+    "confidence": "docs",
+    "note": "Free accounts allow 2 API keys and 5 parallel transcriptions; paid accounts provide 4 or more keys and 200 or more parallel transcriptions."
+  },
+  "steps": {
+    "value": [
+      "Sign in to your [AssemblyAI dashboard](https://www.assemblyai.com/dashboard).",
+      "Open **API Keys** ([assemblyai.com/dashboard/api-keys](https://www.assemblyai.com/dashboard/api-keys)).",
+      "Click **Create New API Key**, enter a descriptive name, and click **Create**.",
+      "Copy the key before leaving the page."
+    ],
+    "source": "keystand-run",
+    "fetchedAt": "2026-12-05",
+    "confidence": "observed"
+  },
+  "related": [
+    "deepgram",
+    "elevenlabs",
+    "openai",
+    "groq"
+  ],
+  "evidence": [
+    {
+      "url": "https://www.assemblyai.com/pricing",
+      "quote": "Try our API for free Contact sales \n Start free, pay-as-you-go after that – no commitments required."
+    },
+    {
+      "url": "https://www.assemblyai.com/pricing",
+      "quote": "Universal-2 \nOur highly accurate speech-to-text model trained on over 12.5 million hours of audio data. Supports 99 languages. Exceptional accuracy at a lower price. \n $0.15 /hr"
+    },
+    {
+      "url": "https://www.assemblyai.com/pricing",
+      "quote": "AssemblyAI-STT-3.7 New \nThe most accurate model for recorded audio, across 32 languages with automatic language detection and native code switching"
+    },
+    {
+      "url": "https://www.assemblyai.com/pricing",
+      "quote": "across 32 languages with automatic language detection and native code switching, plus a new speaker diarization model that holds up on short clips. \n $0.21 /hr"
+    },
+    {
+      "url": "https://www.assemblyai.com/docs/errors.md",
+      "quote": "| Pre-recorded | Parallel transcriptions | 5 | 200+ | New jobs wait in a queue and run in order."
+    },
+    {
+      "url": "https://www.assemblyai.com/docs/account-management.md",
+      "quote": "Each project must have at least one active API key at all times. You cannot delete the last remaining key in a project."
+    }
+  ],
+  "review": "pending",
+  "drafted": "gemini-swarm 2026-12-05"
+}
