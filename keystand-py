@@ -37,6 +37,8 @@ from kgstores import flow as storeflow  # noqa: E402
 from kgstores import stores as kgstoreinfo  # noqa: E402
 from kgstores import labels as kglabels  # noqa: E402
 from kgstores import rotate as kgrotate  # noqa: E402
+from kgstores import policy as kgpolicy  # noqa: E402
+from kgstores import signin as kgsignin  # noqa: E402
 from kgstores import where as kgwhere  # noqa: E402
 from kgstores import perms as kgperms  # noqa: E402
 from kgstores import project as kgproject  # noqa: E402
@@ -2185,7 +2187,8 @@ class Handler(BaseHTTPRequestHandler):
                     man = {"token": token, "url": (recipe or {}).get("keysPage") or (recipe or {}).get("startUrl"),
                            "prefix": recipe_prefix(recipe)}
                     jobs.put({"id": jid, "profile": target, "cmd": "get", "site": site,
-                              "args": {**args, "site": site, "label": label, "manual": man, "keyRegex": key_regex_for(site, recipe)},
+                              "args": {**args, "site": site, "label": label, "manual": man, "keyRegex": key_regex_for(site, recipe),
+                                       "policy": job_policy(cwd or str(Path(env).parent))},
                               "minEngine": recipe_min_engine(recipe)})
                     if not events[jid].wait(timeout=360):
                         events.pop(jid, None)
@@ -2257,6 +2260,9 @@ class Handler(BaseHTTPRequestHandler):
                                                                            rows=after if not (row_match or by_id) else None,
                                                                            key=seen["key"], row_match=row_match))
                     res["siteRecord"] = bool(seen.get("sawBefore") and len(new_rows) == 1)
+                if seen.get("key") and res.get("key_id"):   # docs/agent-sign-in.md: sign-in, terms and consent go in the key's history
+                    for kind, det in kgsignin.history(seen.get("signin"), site, (recipe or {}).get("domains") or []):
+                        fl.add_event(res["key_id"], kind, det)
                 seen.clear()
                 return self._send(200, {"ok": res["status"] in ("ok", "partial"), "result": res})
             jid = uuid.uuid4().hex
@@ -3210,6 +3216,28 @@ def store_statuses(names=None, env=None) -> list:
             return cls, StoreStatus(False, False, f"probe failed ({type(x).__name__})")
     with ThreadPoolExecutor(max_workers=8) as ex:
         return list(ex.map(probe, names))
+
+
+def job_policy(start) -> dict:
+    """The sign-in policy a get job carries: global config, tightened by the project's .keystand.json (fails closed)."""
+    try:
+        g = json.loads((HOME / "config.json").read_text()).get("policy") if (HOME / "config.json").exists() else None
+        proj = storeconfig.load_project(storeconfig.project_root(start)).get("policy")
+    except (ValueError, OSError, AttributeError, storeconfig.ConfigError):
+        return dict(kgpolicy.DENY, sso_providers=[])
+    return kgpolicy.for_job(g, proj)
+
+
+def cmd_settings(a) -> int:
+    """`settings [--json]` / `settings set <name> <value>` (kgstores/policy.py)."""
+    if a.settings_cmd == "set":
+        return kgpolicy.set_value(HOME, a.name, a.value, as_json=a.json)
+    try:
+        proj = storeconfig.load_project(storeconfig.project_root(os.getcwd())).get("policy")
+    except storeconfig.ConfigError as x:
+        print(f"keystand: {x}", file=sys.stderr)
+        return 1
+    return kgpolicy.show(HOME, proj, as_json=a.json)
 
 
 def cmd_stores(a) -> int:
@@ -4398,6 +4426,13 @@ def main():
     up.add_argument("--json", action="store_true", help="a list of keystand.result/1 objects; never contains keys")
     up.add_argument("--new", action="store_true", help="mint new keys even where working ones exist")
     up.add_argument("--account", help="the site login to use (applies to every site that has several profiles signed in)")
+    st = sub.add_parser("settings", help="sign-in / sign-up settings (show; set <name> on|off). Only you, at a terminal, can turn one on")
+    st.add_argument("--json", action="store_true")
+    stsub = st.add_subparsers(dest="settings_cmd")
+    sts = stsub.add_parser("set", help="change one setting in ~/.keystand/config.json")
+    sts.add_argument("name", choices=kgpolicy.NAMES)
+    sts.add_argument("value", help="on|off, or for sso_providers a comma list (google,github,microsoft) or none")
+    sts.add_argument("--json", action="store_true")
     sk = sub.add_parser("stores", help="which secret stores are installed and ready, with the next step for each")
     sk.add_argument("--json", action="store_true")
     dr = sub.add_parser("doctor", help="check the helper, extension, config, stores and ledger")
@@ -4610,6 +4645,8 @@ def main():
         sys.exit(cmd_init(a))
     elif a.cmd == "up":
         sys.exit(cmd_up(a))
+    elif a.cmd == "settings":
+        sys.exit(cmd_settings(a))
     elif a.cmd == "stores":
         sys.exit(cmd_stores(a))
     elif a.cmd == "doctor":

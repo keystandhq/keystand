@@ -48,6 +48,9 @@ export const GLOBAL_STORE_KEYS = new Set(["bin", "forward_env"]);
 export const PROJECT_KEYS = new Set(["version", "stores", "sites", "store_options", "strict", "env_file"]);
 export const PROJECT_SITE_KEYS = new Set(["stores", "var", "perms", "scope", "label", "id"]);
 export const LEGACY_KEYS: Record<string, string> = { sinks: "stores", sink_options: "store_options" };
+// Sign-in settings (src/core/policy.ts): set globally; a project file may only tighten them.
+GLOBAL_KEYS.add("policy");
+PROJECT_KEYS.add("policy");
 
 export class ConfigError extends Error {}
 

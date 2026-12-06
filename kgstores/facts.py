@@ -24,7 +24,8 @@ FIELDS = ("keystand_id", "keystand_site", "keystand_account", "keystand_label", 
 STATES = ("live", "expiring", "invalid", "rotating", "revoked")
 SOURCES = ("site", "discovered", "imported", "pasted")
 EVENTS = ("minted", "discovered", "imported", "pasted", "adopted", "delivered", "state changed", "expiring",
-          "row confirmed", "rotated", "revoked", "label renamed")
+          "row confirmed", "rotated", "revoked", "label renamed",
+          "signin", "terms accepted", "consent accepted")   # the last three: agent sign-in (kgstores/signin.py)
 HISTORY_KEEP = 10            # the vault keeps the last 10 events; the ledger keeps all
 MINTING_FRESH = 600          # seconds: a minting marker older than this is stale and ignored
 EXPIRING_DAYS = 14           # same window as `list`'s "expiring soon"

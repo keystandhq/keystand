@@ -19,9 +19,9 @@ from . import perms as _perms
 from .base import InvalidIdent, valid, validate
 
 GLOBAL_KEYS = {"version", "install_salt", "recovery", "default", "sites", "stores", "reuse_from",
-               "allow_argv_secrets", "where", "machine_label"}
+               "allow_argv_secrets", "where", "machine_label", "policy"}   # policy: kgstores/policy.py
 GLOBAL_STORE_KEYS = {"bin", "forward_env"}        # plus the store's own options
-PROJECT_KEYS = {"version", "stores", "sites", "store_options", "strict", "env_file"}
+PROJECT_KEYS = {"version", "stores", "sites", "store_options", "strict", "env_file", "policy"}   # policy: tighten only
 
 
 class ConfigError(ValueError):
