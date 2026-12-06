@@ -427,6 +427,7 @@ function renderPage(p: Page, all: Page[]): string {
   const pricing = `<section id="pricing">
   <h2>Is the ${esc(p.name.replace(/ api$/i, ""))} API free?</h2>
   <p>${inline(f.pricing.summary ?? "Not checked yet.")}</p>
+  <p class="cat-others">Comparing free tiers across all ${all.length} sites: <a href="/free-ai-api-keys/">free API keys, compared</a>.</p>
   ${d.pricing?.note ? `<p class="note">${inline(d.pricing.note)}</p>` : ""}
   ${sourceLink(d.pricing)}
 </section>`;
@@ -1016,6 +1017,88 @@ function renderDocs(pages: Page[]): string {
   });
 }
 
+// ---------- the free-tier comparison hub ----------
+
+// Everything here is computed from the per-site facts: no invented numbers, the lede is arithmetic.
+function freeRows(pages: Page[]): Page[] {
+  const rank = (p: Page) => (facts(p).pricing.freeTier === true ? 0 : facts(p).pricing.freeTier === null ? 1 : 2);
+  return [...pages].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+}
+
+function renderFreeHtml(pages: Page[]): string {
+  const rows = freeRows(pages);
+  const freeN = pages.filter((p) => facts(p).pricing.freeTier === true).length;
+  const cardFreeN = pages.filter((p) => facts(p).pricing.freeTier === true && facts(p).pricing.cardRequired === true)
+    .length;
+  const total = pages.length;
+  const url = `${SITE_URL}/free-ai-api-keys/`;
+  const title = `Free API keys: ${freeN} of ${total} sites have one (${new Date().getFullYear()}) · ${BRAND}`;
+  const cardBit = cardFreeN === 0
+    ? "none of them needs a card first"
+    : `${cardFreeN} of them ${cardFreeN === 1 ? "asks" : "ask"} for a card first`;
+  const desc = `${freeN} of the ${total} sites we have checked have a free tier; ${cardBit}. Key prefixes, env vars and the verified keys page for each site.`;
+  const cell = (v: boolean | null) => (v === true ? "yes" : v === false ? "no" : "not checked");
+  const body = `<div class="wrap">
+  <nav class="crumbs" aria-label="Breadcrumb"><a href="/keys/">API keys</a><span>/</span>free</nav>
+  <header class="page-head">
+    <h1>Free API keys, compared</h1>
+    <p class="lede">${freeN} of the ${total} sites below have a free tier; ${cardBit}. Each row links to that site's page: where the key lives, the env var it goes in, the key format, how to test it and how to revoke it.</p>
+  </header>
+  <div class="table-wrap"><table><thead><tr><th>Site</th><th>Free tier</th><th>Card needed</th><th>Key starts with</th><th>Env var</th><th>Checked</th></tr></thead><tbody>${
+    rows.map((p) => {
+      const f = facts(p);
+      return `<tr><td><a href="/keys/${p.site}/">${esc(p.name)}</a></td><td>${
+        cell(f.pricing.freeTier)
+      }</td><td>${cell(f.pricing.cardRequired)}</td><td>${
+        f.prefixes.length ? `<code>${esc(f.prefixes.join(", "))}</code>` : "not stated"
+      }</td><td>${f.env ? `<code>${esc(f.env)}</code>` : "not stated"}</td><td>${
+        f.verifiedAt ?? "not yet"
+      }</td></tr>`;
+    }).join("")
+  }</tbody></table></div>
+  <p class="cat-others">Dates are when we last checked the site's own pages. <a href="/keys/">Every site</a>, page by page.</p>
+</div>`;
+  const ld = [
+    {
+      "@context": "https://schema.org",
+      "@type": "BreadcrumbList",
+      itemListElement: [
+        { "@type": "ListItem", position: 1, name: BRAND, item: `${SITE_URL}/` },
+        { "@type": "ListItem", position: 2, name: "API keys", item: `${SITE_URL}/keys/` },
+        { "@type": "ListItem", position: 3, name: "Free API keys", item: url },
+      ],
+    },
+  ];
+  return layout({ title, desc, url, body, ld });
+}
+
+function renderFreeMd(pages: Page[]): string {
+  const rows = freeRows(pages);
+  const freeN = pages.filter((p) => facts(p).pricing.freeTier === true).length;
+  const out: string[] = [
+    `# Free API keys, compared`,
+    "",
+    `${freeN} of the ${pages.length} sites we have checked have a free tier. Each row links to that site's page: where the key lives, the env var, the key format, testing, revoking.`,
+    "",
+    "| Site | Free tier | Card needed | Key starts with | Env var |",
+    "|---|---|---|---|---|",
+  ];
+  for (const p of rows) {
+    const f = facts(p);
+    const cell = (v: boolean | null) => (v === true ? "yes" : v === false ? "no" : "not checked");
+    out.push(
+      `| [${p.name}](${SITE_URL}/keys/${p.site}/) | ${cell(f.pricing.freeTier)} | ${
+        cell(f.pricing.cardRequired)
+      } | ${f.prefixes.join(", ") || "not stated"} | ${f.env ?? "not stated"} |`,
+    );
+  }
+  out.push(
+    "",
+    `Dates for each site's last check are on its page. You make the account; ${BRAND} makes the key: \`${CLI} get <site>\`.`,
+  );
+  return out.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
+}
+
 function renderKeysIndex(pages: Page[]): string {
   return layout({
     title: `How to get an API key for ${pages.length} AI and developer services · ${BRAND}`,
@@ -1024,7 +1107,7 @@ function renderKeysIndex(pages: Page[]): string {
     } and more: free tiers, key formats, testing and revoking.`,
     url: `${SITE_URL}/keys/`,
     body:
-      `<div class="wrap page-head"><h1>API keys, site by site</h1><p class="lede">Where each key lives, what it costs, what it looks like, and how to get it with one command.</p></div>${
+      `<div class="wrap page-head"><h1>API keys, site by site</h1><p class="lede">Where each key lives, what it costs, what it looks like, and how to get it with one command.</p><p class="cat-others">Hunting a free tier? <a href="/free-ai-api-keys/">Free API keys, compared</a>.</p></div>${
         directory(pages, "All sites")
       }`,
   });
@@ -1274,6 +1357,8 @@ export async function build(out = OUT): Promise<string[]> {
   for (const [c, ps] of cats) {
     if (ps.length >= 2) await put(`keys/category/${slug(c)}/index.html`, renderCat(c, ps, cats));
   }
+  await put("free-ai-api-keys/index.html", renderFreeHtml(pages));
+  await put("free-ai-api-keys.md", renderFreeMd(pages));
   await put(
     "keys/index.json",
     JSON.stringify(
@@ -1318,6 +1403,10 @@ export async function build(out = OUT): Promise<string[]> {
       "",
       ...pages.filter(live).map((p) => `- [${keyName(p.name)}](${SITE_URL}/keys/${p.site}.md): ${answer(p)}`),
       "",
+      "## Compare",
+      "",
+      `- [Free API keys, compared](${SITE_URL}/free-ai-api-keys.md): which of the ${pages.length} sites have a free tier, which want a card, key prefixes and env vars`,
+      "",
       "## Data",
       "",
       `- [All sites as JSON](${SITE_URL}/keys/index.json): keys page, env var, key prefixes, free tier, verification date`,
@@ -1334,6 +1423,9 @@ export async function build(out = OUT): Promise<string[]> {
       [
         `  <url><loc>${SITE_URL}/</loc></url>`,
         `  <url><loc>${SITE_URL}/keys/</loc></url>`,
+        `  <url><loc>${SITE_URL}/free-ai-api-keys/</loc><lastmod>${
+          pages.map(lastmod).filter(Boolean).sort().at(-1)
+        }</lastmod></url>`,
         `  <url><loc>${SITE_URL}/docs/</loc></url>`,
         ...cats.flatMap(([c, ps]) =>
           ps.length >= 2
