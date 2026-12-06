@@ -83,6 +83,9 @@
     "source": "https://docs.grok.com/build/agents-window/api",
     "fetchedAt": "2026-12-06",
     "confidence": "observed",
+    "run": {
+      "date": "2026-12-06"
+    },
     "note": "Invalid arm verified 2026-12-06 with a bogus key: 401 with code error and message Invalid User API Key, under curl, keystand/0.2 and Python-urllib user agents, with no CDN challenge. Rate limit 60 per minute. 403 means insufficient permissions, not an invalid key; /v1/models (30 per minute) is an alternative."
   },
   "checkCost": {
