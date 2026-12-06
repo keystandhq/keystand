@@ -56,7 +56,7 @@ Helper-started jobs (`get`, `canary`, `revoke`) carry the resolved recipe and `r
 2. `rows <keysPage>` checks that masked key rows are detected and shows which internal IDs exist.
 3. **Stop before the final "create" click unless the human has approved creating a key on that account.**
 4. With approval: click create, `readkey --prefix … --site …`, close the "shown once" dialog, then `save <site>`.
-5. Add `keysPage`, `check` and `revoke` to the recipe by hand. Learn the revoke flow by probing with `rowclick … --confirm "§decline§"`, which declines any popup.
+5. Add `keysPage`, `check` and `revoke` to the recipe by hand. Learn the revoke flow by probing with `keystand-py rowclick … --confirm NONE`, which declines any native confirm popup (OK only when its message contains the `--confirm` text).
 6. Verify with `keystand get <site> --new` (a replay) and `keystand revoke <id> --yes`. Then hit the site's API with the dead key and expect a 401/403.
 7. To publish it: copy `~/.keystand/recipes/<site>.json` into `recipes/`, add `domains`, set `learnedBy: "maintainer"` and `verified.level` to what you actually saw (`canary`, `minted` or `lifecycle`), remove anything personal, and run `./keystand-py recipe lint`. Pushing to main publishes it (once the signing secrets exist).
 

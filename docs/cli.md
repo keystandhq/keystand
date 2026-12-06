@@ -1,6 +1,6 @@
 # Keystand CLI reference
 
-The command list of the Python build (`keystand-py`, also reachable as `keyrack`). The Deno `keystand` implements the same commands and JSON schemas (differences: `tests/deno/DIFFERENCES.md`), except the Python-only ones: `gmail` (D27), `cloudflare setup`, `reload`, `recipe rm|submit`, `list --check`. Deno-only commands (`pair`, `session`, `learn`, `heal`, `mcp`, `discover`, `identify`, `link`, `track`, `replace`, `match --pick`, `resolve`, `forget`) are in [deno-build.md](deno-build.md).
+The command list of the Python build (`keystand-py`, also reachable as `keyrack`). The Deno `keystand` implements the same commands and JSON schemas (differences: `tests/deno/DIFFERENCES.md`), except the Python-only ones, written `keystand-py` below: `gmail` (D27), `cloudflare setup`, `reload`, `recipe rm|submit|pull|bundle`, `recipes`, `sites`, `list --check`, and the drive commands `readkey`, `save`, `rowclick`, `openlink`, `closetabs`, `tabs`, `tidytabs`, `clear` (and `open --fresh`, CSS-selector `fill`, `screenshot`: the Deno drive surface is session-bound and works by snapshot refs). Deno-only commands (`pair`, `session`, `snapshot`, `debug`, `learn`, `heal`, `mcp`, `webmcp`, `brief`, `feed`, `gmail-code`, `discover`, `identify`, `link`, `track`, `replace`, `ledger`, `match --pick`, `resolve`, `forget`, `recipe convert|import`, `licenses`, `permissions`) are in [deno-build.md](deno-build.md).
 
 ## Commands
 
@@ -24,27 +24,30 @@ keystand where --repo [path] [--json]  # every key name the repo needs/has -> st
 keystand where --backfill              # fingerprints for older ledger rows (values read in memory)
 keystand rotate <id|label> [--dry-run] [--grace 3d] [--include-unconfirmed] [--redeploy] [--repo P] [--json]
 keystand rotate --expiring 14d | --finish | --resume [id]   # keystand.rotate/1; exit 0/2/3/1 (id: unique id/prefix/label)
-keystand list [--check] [--json] [--perm p] [--scope k=v] [--label glob] | import [--label] [--perm] [--scope]
+keystand list [--json] [--perm p] [--scope k=v] [--label glob] | import [--label] [--perm] [--scope]
                                      # ledger (destinations, pending, expiry, last check, perms); import = recovery store + ledger
+keystand-py list --check               # also check each key via the helper (Deno: keystand check)
 keystand check [<id>] [--json]         # validity via the recipe's check endpoint -> ledger validity/checkedAt
                                      # (invalid only after two "unauthorised" answers 10+ min apart: checkFailedAt)
 keystand get|revoke … --dry-run        # keystand.dryrun/1: recipe, profile routing, stores, ledger; no job, nothing done
 keystand skill-md                      # print skills/keystand/SKILL.md
 keystand match <id>                    # find this key's row on the site (mask fit / site key ID / rowText)
 keystand revoke <id> --yes [--json]    # row-scoped revoke on the site; only at certain/strong confidence; keystand.result/1
-# recipes (lint/list/show/rm/submit/bundle/pull don't need the helper):
+# recipes (lint/list/show, and keystand-py rm/submit/bundle/pull, don't need the helper):
 keystand recipe lint [files] [--user]  # the rules every shared recipe passes (exit 1 on errors)
 keystand recipe list [--json]          # every usable recipe: source, feed version, level, what it shadows
 keystand recipe show <site>            # the exact recipe `get` would run, with its meta
-keystand recipe test [<site>|--all] [--json [--with-account]] [--dry-run]   # canary; alias `sites test`
-keystand recipe rm <site>              # delete your own recipe so the official one takes over
-keystand recipe submit <site>          # scrubbed JSON + prefilled issue link (a lead for the maintainer)
-keystand recipe pull [--snapshot extension/]   # fetch + verify the feed now (snapshot for releases)
-keystand recipe bundle [--out dist/] [--include-drafts] [--version N]   # build recipes.json (CI)
-keystand recipes                       # alias: site names only
-# drive mode (an agent learns a site):
-keystand info | open <url> [--fresh] | look | rows [url] | click "<text>" | fill <sel> <val>   [--session ID: own work tab]
-keystand readkey --prefix … --site … | save <site> | rowclick <siteKeyId> "<text>" [--confirm text] | screenshot <png> | reload
+keystand recipe test [<site>|--all] [--json [--with-account]] [--dry-run]   # canary (Deno: recipe test <site> [--v2])
+keystand-py sites test …                  # alias of recipe test
+keystand-py recipe rm <site>              # delete your own recipe so the official one takes over
+keystand-py recipe submit <site>          # scrubbed JSON + prefilled issue link (a lead for the maintainer)
+keystand-py recipe pull [--snapshot extension/]   # fetch + verify the feed now (Deno: keystand feed pull)
+keystand-py recipe bundle [--out dist/] [--include-drafts] [--version N]   # build recipes.json (CI)
+keystand-py recipes                       # alias: site names only
+# drive mode (an agent learns a site; the Deno build's session-bound drive is in deno-build.md):
+keystand-py info | open <url> [--fresh] | look | rows [url] | click "<text>" | fill <sel> <val>   [--session ID: own work tab]
+keystand-py readkey --prefix … --site … | save <site> | rowclick <siteKeyId> "<text>" [--confirm text|NONE]
+keystand-py openlink … | tabs | closetabs | tidytabs | clear | screenshot <png> | reload
 ```
 
 ## Several Chrome profiles
