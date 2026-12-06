@@ -96,6 +96,16 @@ test("typed confirmation, then the dialog's button; the row is verified gone; it
   assert.notStrictEqual(created.at(-1), store.workTabId);
 });
 
+test("a step that finds nothing fails with the recipe's label only: no page text in the error", async () => {
+  page(["div", { role: "dialog" }, ["p", "Secret page words"], ["button", "Close"]]);
+  let err = null;
+  try { await handleJob(job({ display: B + "a12B", name: "keyrack-test", menuItem: "Revoke", confirmButton: null })); }
+  catch (e) { err = e; }
+  assert.ok(err, "the run failed");
+  assert.strictEqual(err.kind, "step-failed");
+  assert.strictEqual(err.message, 'Couldn\'t find the "Revoke" menu item');
+});
+
 test("one revoke at a time: a second revoke while one runs is refused, not queued", async () => {
   page(["div", { role: "dialog" }, ["button", "Delete"]]);
   const first = handleJob(job({ display: B + "a12B", name: "keyrack-test" }));

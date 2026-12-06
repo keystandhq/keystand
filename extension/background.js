@@ -1215,8 +1215,11 @@ async function handleJob(job, opt = {}) {
             await sleep(500);
           }
           if (!c) {
-            const msg = `Couldn't find the "${[].concat(text)[0]}" ${what}` + (last ? ` [last: ${JSON.stringify(last)}]` : " [last: null]")
-              + (r.armed ? ` [armed: ${JSON.stringify(r.armed)}]` : "");
+            // The error (it reaches the CLI's JSON and reports) names only the recipe's own label. What the page showed
+            // (dialog buttons, element descriptions) goes to this service worker's console only, for a human
+            // debugging in chrome://extensions, key-like text masked; never into the result.
+            const msg = `Couldn't find the "${[].concat(text)[0]}" ${what}`;
+            console.debug("keystand: revoke step detail (human-only)", maskKeys(JSON.stringify({ last, armed: r.armed || null })));
             if (kind !== "confirm") throw new RunError("step-failed", msg, where);
             // HF live 2026-12-06: the confirm click CAN land while the page tears down with it — the result
             // never comes back and this fires although the token was deleted. Don't trust it either way:
