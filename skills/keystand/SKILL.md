@@ -5,7 +5,7 @@ description: Get, reuse, check and revoke API keys for websites through the user
 
 # Keystand: API keys without seeing them
 
-Keystand (the Deno build of Keyrack; command `keystand`) creates API keys on websites in the user's own logged-in Chrome, remembers every key it made,
+Keystand (command `keystand`) creates API keys on websites in the user's own logged-in Chrome, remembers every key it made,
 and puts each key straight into the user's stores (a project `.env`, the macOS Keychain, 1Password,
 Doppler, ...). **You never see a key and must never ask for one.**
 
@@ -25,8 +25,8 @@ keystand get <site> --account LOGIN     # use the Chrome profile signed in to th
 keystand profiles [--json]              # Chrome profiles, and which site each is signed in to (and as whom)
 keystand profiles scan [site...]        # re-check logins in every connected profile (creates nothing)
 keystand get <site> --dry-run           # what would happen (recipe, Chrome profile, stores, reuse); acts on nothing
-keystand init [path] [--yes] [--json]   # scan the repo: keys it needs, vault, run command; writes .keyrack.json
-keystand up [--dry-run] [--json] [--new]  # every key .keyrack.json lists: reuse first, mint only what's missing
+keystand init [path] [--yes] [--json]   # scan the repo: keys it needs, vault, run command; writes .keystand.json
+keystand up [--dry-run] [--json] [--new]  # every key .keystand.json lists: reuse first, mint only what's missing
 keystand list [--json] [--perm p] [--scope k=v] [--label 'glob']   # keys: id, label, site, stores, perms
 keystand label <id> NEW                 # rename a key (ledger only; ask the user first)
 keystand perms <key_id|site> [--json]   # what a key may do and is limited to (as recorded)
@@ -42,9 +42,9 @@ keystand doctor                         # helper, extension, stores
 ```
 Run `keystand serve` once in a terminal if the helper isn't running (`keystand doctor` says). The Chrome extension must be paired once (`keystand pair <code from the popup>`).
 
-Keystand runs next to the Python `keyrack` for now and shares its data (`~/.keyrack`, `.keyrack.json`, the `keyrack.*` JSON schemas below). Use one command name per task; both see the same keys.
+Keystand runs next to the legacy Python build (`keystand-py`, with `keyrack` and `keygal` symlinks to it) for now and shares its data (`~/.keystand`, `.keystand.json`, the `keystand.*` JSON schemas below). Use one command name per task; both see the same keys. Older names are still read: `~/.keyrack`, `.keyrack.json`, `KEYRACK_*`, `keyrack.*` schema names.
 
-## Results (`--json`, schema `keyrack.result/1`)
+## Results (`--json`, schema `keystand.result/1`)
 `{status, action, site, key_id, label, hint, var, delivered[], pending[], human, error, exit, perms, scope}`, plus
 `candidates[]` when the request was ambiguous. Never contains the key.
 
@@ -65,7 +65,7 @@ Keystand runs next to the Python `keyrack` for now and shares its data (`~/.keyr
 - `--id` never makes a key: missing/revoked/other site → exit 2; tell the user.
 - `--label NAME` with no such key makes a new one named NAME (ask first, as for any new key). If a live key
   already has that name but doesn't fit `--perm`/`--scope`, it's exit 2 `label_taken`: ask the user.
-- Labels: letters, digits, `.` `_` `-`; never a key or an email. `.keyrack.json` sites may carry `"label"` or `"id"`.
+- Labels: letters, digits, `.` `_` `-`; never a key or an email. `.keystand.json` sites may carry `"label"` or `"id"`.
 
 ## Which Chrome profile (several profiles, several site accounts)
 Keystand knows which Chrome profile is signed in to which site, and as which site login (`keystand profiles`).
@@ -73,7 +73,7 @@ Keystand knows which Chrome profile is signed in to which site, and as which sit
 - If several profiles are signed in, `get`/`up` exit 2 (`needs_human`) and list them as `profile (as site login)`,
   also in `result.profiles[]`. Choose with `--account <site login>` (the login the *task* needs, e.g. the user's
   work account on that site) or `--profile <email>`. If you can't tell which one the task needs, ask the user; never guess.
-- `keystand profiles --json` (`keyrack.profiles/1`): `profiles[]` (`connected`, `firstSeen`) and `sites[]` (`site`, `profile`,
+- `keystand profiles --json` (`keystand.profiles/1`): `profiles[]` (`connected`, `firstSeen`) and `sites[]` (`site`, `profile`,
   `account`, `state`, `checkedAt`, `source`). Read it to pick an `--account`; it holds no keys or cookies.
 - `keystand profiles scan [site...]` re-checks logins in every connected profile (opens background tabs, creates and clicks
   nothing, takes a while; ask first if there are many sites). Run it when the table is stale or a site is `unknown`.
@@ -91,7 +91,7 @@ Keystand knows which Chrome profile is signed in to which site, and as which sit
   call fails with a permission error, tell the user; don't assume the record is right, and don't edit perms to
   make a request match. Recording perms (`keystand perms <id> --set ...`) is the user's call.
 - `keystand perms <site>` with several keys exits 2 and lists them: ask the user which key id they mean.
-- In a repo, `.keyrack.json` sites may list `"perms"` and `"scope"`; `keystand up` asks for them.
+- In a repo, `.keystand.json` sites may list `"perms"` and `"scope"`; `keystand up` asks for them.
 
 ## Cloudflare tokens (real permissions, through Cloudflare's API)
 1. `keystand perms --known cloudflare --json`: pick the least you need from `aliases[].perm` (e.g. `r2:read`,
@@ -101,9 +101,9 @@ Keystand knows which Chrome profile is signed in to which site, and as which sit
    `ip=<cidr>`. R2 via S3 SDKs: add `--format s3` (gives `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`).
 3. Cloudflare's own grant is read back and recorded (`permsSource: "cloudflare-api"`), so `perms` in the result
    is what the token really has. If `notes` say it got less than asked, tell the user.
-- `needs_human` with `then: keyrack cloudflare setup`: Keystand has no token creator yet; ask the user to run it (that command still lives in the Python build: `keyrack cloudflare setup`)
+- `needs_human` with `then: keystand-py cloudflare setup`: Keystand has no token creator yet; ask the user to run it (that command still lives in the Python build: `keystand-py cloudflare setup`)
   (it uses their logged-in browser or asks them to paste a token into a hidden prompt, never into the chat).
-- Never ask for `--label keyrack-token-creator`: that is Keystand's own token for making tokens.
+- Never ask for `--label keystand-token-creator`: that is Keystand's own token for making tokens.
 - `keystand revoke <id> --yes` deletes the token at Cloudflare (ask first); `keystand perms <id> --verify` re-reads it.
 
 ## A whole repo (`keystand init`, `keystand up`)
@@ -111,14 +111,14 @@ Keystand knows which Chrome profile is signed in to which site, and as which sit
   values), code (`process.env.X`, `os.environ[...]`, `os.getenv`, `ENV[...]`, `std::env::var`, `os.Getenv`)
   and `${{ secrets.X }}` in workflows; maps names to recipes; picks a vault only if the user's global config
   enables it. Without a terminal it prints the plan and exits 2: show the user the summary and ask before
-  re-running with `--yes` (which only adds to an existing `.keyrack.json`).
-- `keystand up --json` prints a list of `keyrack.result/1` (one per site). Exit 0 all ok, 3 partial, 2 needs a
+  re-running with `--yes` (which only adds to an existing `.keystand.json`).
+- `keystand up --json` prints a list of `keystand.result/1` (one per site). Exit 0 all ok, 3 partial, 2 needs a
   human (relay each `human.action`), 1 error. Nothing is minted if any store isn't ready.
 - Vaults deliver keys to the app, not Keystand: start the app with the printed run command
   (`doppler run -- …`, `op run --env-file .env.tpl -- …`, or the framework's own `.env` loading).
 
 ## Where a key is, and rotating it
-- `keystand where <id|label> --json` (`keyrack.where/2`): `places[]` (`store`, `name`, `where`, `certainty`:
+- `keystand where <id|label> --json` (`keystand.where/2`): `places[]` (`store`, `name`, `where`, `certainty`:
   `fingerprint` | `digest` | `delivery` | `name+date` | `none`, `note`), `scan.hits[]` (`path`, `line`, `var`,
   `key_id`), `scan.unreadable[]`, `scan.findings[]`. Never values. Don't open the files it names to look at the
   key; tell the user where it is.
@@ -127,7 +127,7 @@ Keystand knows which Chrome profile is signed in to which site, and as which sit
 - `keystand where --repo --json`: `names{NAME: [{store, key_id|null, certainty}]}`; `key_id: null` is an unknown
   copy (not a ledger key, or can't tell). `stores[]` says which stores were detected, listed or not set up.
 - Rotating creates a key on the user's account and changes deploy secrets: **ask first**, and show the
-  `--dry-run` plan. Then `keystand rotate <id> --json` (`keyrack.rotate/1`): `new_key_id`, `written[]`, `failed[]`,
+  `--dry-run` plan. Then `keystand rotate <id> --json` (`keystand.rotate/1`): `new_key_id`, `written[]`, `failed[]`,
   `after[]` (what makes each place pick up the new value: `restart`, or `redeploy` with the exact `command`;
   relay those, don't run deploys yourself unless asked), `plan.unconfirmed[]` (left alone; only the user decides
   on `--include-unconfirmed`), `plan.manual[]` (copies to update by hand).
@@ -137,7 +137,7 @@ Keystand knows which Chrome profile is signed in to which site, and as which sit
   (`keystand rotate --resume`); 1 error (nothing changed).
 - The old key keeps working for the grace period (default 3 days; 7 days for sites that don't show last use).
   `keystand rotate --finish` revokes it later. Don't pass `--grace` unless the user asked.
-  Never rotate `keyrack-token-creator`.
+  Never rotate `keystand-token-creator`.
 
 ## Typical flow
 1. `keystand get openrouter --json` in the project folder.

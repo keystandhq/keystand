@@ -1,4 +1,4 @@
-# Stores, `keyrack where` and `keyrack rotate`: plan
+# Stores, `keystand-py where` and `keystand-py rotate`: plan
 
 Written 2026-12-05. Recipes say where a key comes **from**; stores say where a key **lives**. Until now a
 store could write/delete (and some read). Rotation needs the rest: detect, list, match, after-update. Stores
@@ -55,12 +55,12 @@ enabled only after a live check with a throwaway secret set and unset in the sam
 ## 2. Fingerprints
 
 `kgstores/fingerprint.py`: `h1:` + HMAC-SHA256(salt, key)[:32 hex]; the 32-byte salt is random per install,
-in the Keychain (service `keyrack-fingerprint`), secret-tool on Linux, else a 0600 file. Stored at mint and
-import (`record_new`); `keyrack where --backfill` (and `rotate`) backfill rows whose value is recoverable
+in the Keychain (service `keystand-fingerprint`), secret-tool on Linux, else a 0600 file. Stored at mint and
+import (`record_new`); `keystand-py where --backfill` (and `rotate`) backfill rows whose value is recoverable
 from the recovery store, in memory only. The `hint` stays. Pointers gain `name` (the name in the store).
 The old `sha256`/id remain (separate migration).
 
-## 3. `keyrack where`
+## 3. `keystand-py where`
 
 - `where <id|label>`: ledger pointers (each verified live where readable) + live listing of the stores
   those pointers name + the local scan.
@@ -70,9 +70,9 @@ The old `sha256`/id remain (separate migration).
   history, rc/dotfiles, `~/.config` depth 3, config `where.paths`); never browser/mail/photos/keystores.
   Narrow by hint, confirm by hash. Output path, line, var, key id only. Unreadable → `couldn't read: grant
   access`. Shell/git history hits are cleanup findings with advice.
-- `--json` (`keyrack.where/2`). Paths are output only, never stored.
+- `--json` (`keystand.where/2`). Paths are output only, never stored.
 
-## 4. `keyrack rotate`
+## 4. `keystand-py rotate`
 
 State lives on the old ledger row (`rotation`), no paths:
 
@@ -82,7 +82,7 @@ State lives on the old ledger row (`rotation`), no paths:
    API tokens through `kgstores/cloudflare.py`). Failure → old row back to `active`, nothing else changed.
 4. check the new key (recipe `check`). Fails → revoke it (or mark it `orphan`), old back to `active`.
 5. `rotation.state: writing`; write each confirmed target (unconfirmed only with `--include-unconfirmed`),
-   recording each as done; failures land in the new row's `pending` (so `keyrack sync` retries) and
+   recording each as done; failures land in the new row's `pending` (so `keystand-py sync` retries) and
    `rotate --resume` continues. Exit 3.
 6. `rotation.state: retiring`, `graceUntil = now + --grace (3d)`; print after-update actions
    (`--redeploy` runs them where the store supports it).

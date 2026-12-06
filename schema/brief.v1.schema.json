@@ -1,26 +1,59 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://indraneelk.github.io/keyrack-recipes/schema/brief.v1.schema.json",
-  "title": "Keyrack site brief v1 (keyrack.brief/1)",
-  "description": "Sourced facts about one provider's API keys (docs/keyrack-v2-plan.md section 7.1). Facts only: no steps, selectors or fill values, so a brief can never drive the browser. `keyrack brief lint` is authoritative; this schema is a reference.",
+  "$id": "https://indraneelk.github.io/keystand-recipes/schema/brief.v1.schema.json",
+  "title": "Keystand site brief v1 (keystand.brief/1)",
+  "description": "Sourced facts about one provider's API keys (docs/keystand-v2-plan.md section 7.1). Facts only: no steps, selectors or fill values, so a brief can never drive the browser. `keystand brief lint` is authoritative; this schema is a reference.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["format", "site", "name", "updated", "domains", "dashboard", "envVars"],
+  "required": [
+    "format",
+    "site",
+    "name",
+    "updated",
+    "domains",
+    "dashboard",
+    "envVars"
+  ],
   "properties": {
-    "format": { "const": "keyrack.brief/1" },
-    "site": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$" },
-    "name": { "type": "string", "maxLength": 80 },
-    "updated": { "$ref": "#/$defs/date" },
+    "format": {
+      "const": "keystand.brief/1"
+    },
+    "site": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+    },
+    "name": {
+      "type": "string",
+      "maxLength": 80
+    },
+    "updated": {
+      "$ref": "#/$defs/date"
+    },
     "domains": {
       "$ref": "#/$defs/fact",
       "properties": {
         "value": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["official"],
+          "required": [
+            "official"
+          ],
           "properties": {
-            "official": { "type": "array", "items": { "$ref": "#/$defs/host" }, "minItems": 1, "maxItems": 12 },
-            "docs": { "type": "array", "items": { "$ref": "#/$defs/host" }, "maxItems": 12 }
+            "official": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/host"
+              },
+              "minItems": 1,
+              "maxItems": 12
+            },
+            "docs": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/host"
+              },
+              "maxItems": 12
+            }
           }
         }
       }
@@ -31,11 +64,19 @@
         "value": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["keysPage"],
+          "required": [
+            "keysPage"
+          ],
           "properties": {
-            "keysPage": { "$ref": "#/$defs/url" },
-            "loginUrl": { "$ref": "#/$defs/urlOrNull" },
-            "signupUrl": { "$ref": "#/$defs/urlOrNull" }
+            "keysPage": {
+              "$ref": "#/$defs/url"
+            },
+            "loginUrl": {
+              "$ref": "#/$defs/urlOrNull"
+            },
+            "signupUrl": {
+              "$ref": "#/$defs/urlOrNull"
+            }
           }
         }
       }
@@ -46,7 +87,9 @@
         "value": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["types"],
+          "required": [
+            "types"
+          ],
           "properties": {
             "types": {
               "type": "array",
@@ -54,15 +97,28 @@
               "items": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["kind", "name"],
+                "required": [
+                  "kind",
+                  "name"
+                ],
                 "properties": {
-                  "kind": { "$ref": "#/$defs/keyKind" },
-                  "name": { "type": "string", "maxLength": 80 },
-                  "what": { "type": "string", "maxLength": 300 }
+                  "kind": {
+                    "$ref": "#/$defs/keyKind"
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 80
+                  },
+                  "what": {
+                    "type": "string",
+                    "maxLength": 300
+                  }
                 }
               }
             },
-            "preferForAgents": { "$ref": "#/$defs/keyKind" }
+            "preferForAgents": {
+              "$ref": "#/$defs/keyKind"
+            }
           }
         }
       }
@@ -74,17 +130,48 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "prefix": { "type": ["string", "null"], "maxLength": 32 },
-            "prefixes": { "type": "array", "items": { "type": "string", "maxLength": 32 }, "maxItems": 8 },
-            "regex": { "type": ["string", "null"], "maxLength": 200 },
+            "prefix": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 32
+            },
+            "prefixes": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "maxItems": 8
+            },
+            "regex": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 200
+            },
             "length": {
               "oneOf": [
-                { "type": "null" },
-                { "type": "integer", "minimum": 8 },
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "integer",
+                  "minimum": 8
+                },
                 {
                   "type": "object",
                   "additionalProperties": false,
-                  "properties": { "min": { "type": "integer" }, "max": { "type": "integer" } }
+                  "properties": {
+                    "min": {
+                      "type": "integer"
+                    },
+                    "max": {
+                      "type": "integer"
+                    }
+                  }
                 }
               ]
             }
@@ -92,21 +179,59 @@
         }
       }
     },
-    "shownOnce": { "$ref": "#/$defs/fact", "properties": { "value": { "type": ["boolean", "null"] } } },
+    "shownOnce": {
+      "$ref": "#/$defs/fact",
+      "properties": {
+        "value": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      }
+    },
     "perms": {
       "$ref": "#/$defs/fact",
       "properties": {
         "value": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["model"],
+          "required": [
+            "model"
+          ],
           "properties": {
-            "model": { "enum": ["none", "scopes", "roles", "resources", "policies"] },
-            "options": { "type": "array", "items": { "type": "string", "maxLength": 300 }, "maxItems": 64 },
+            "model": {
+              "enum": [
+                "none",
+                "scopes",
+                "roles",
+                "resources",
+                "policies"
+              ]
+            },
+            "options": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "maxItems": 64
+            },
+            "keystand": {
+              "type": "object",
+              "description": "How the site's vocabulary maps to keystand --perm / --scope",
+              "additionalProperties": {
+                "type": "string",
+                "maxLength": 200
+              }
+            },
             "keyrack": {
               "type": "object",
-              "description": "How the site's vocabulary maps to keyrack --perm / --scope",
-              "additionalProperties": { "type": "string", "maxLength": 200 }
+              "description": "How the site's vocabulary maps to keystand --perm / --scope",
+              "additionalProperties": {
+                "type": "string",
+                "maxLength": 200
+              }
             }
           }
         }
@@ -119,9 +244,27 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "options": { "type": "array", "items": { "type": "string", "maxLength": 200 }, "maxItems": 16 },
-            "default": { "type": ["string", "null"], "maxLength": 200 },
-            "neverExpires": { "type": ["boolean", "null"] }
+            "options": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "maxItems": 16
+            },
+            "default": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 200
+            },
+            "neverExpires": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
           }
         }
       }
@@ -133,8 +276,20 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "perKey": { "type": ["boolean", "null"] },
-            "options": { "type": "array", "items": { "type": "string", "maxLength": 200 }, "maxItems": 16 }
+            "perKey": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "options": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "maxItems": 16
+            }
           }
         }
       }
@@ -145,10 +300,20 @@
         "value": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["primary"],
+          "required": [
+            "primary"
+          ],
           "properties": {
-            "primary": { "$ref": "#/$defs/envVar" },
-            "aliases": { "type": "array", "items": { "$ref": "#/$defs/envVar" }, "maxItems": 8 }
+            "primary": {
+              "$ref": "#/$defs/envVar"
+            },
+            "aliases": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/envVar"
+              },
+              "maxItems": 8
+            }
           }
         }
       }
@@ -159,14 +324,42 @@
         "value": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["url"],
+          "required": [
+            "url"
+          ],
           "properties": {
-            "url": { "$ref": "#/$defs/url" },
-            "method": { "enum": ["GET", "POST"] },
-            "header": { "type": "string", "maxLength": 64 },
-            "value": { "type": "string", "maxLength": 64, "description": "header value template, e.g. Bearer {key}" },
-            "valid": { "type": "array", "items": { "type": "integer" }, "maxItems": 8 },
-            "invalid": { "type": "array", "items": { "type": "integer" }, "maxItems": 8 }
+            "url": {
+              "$ref": "#/$defs/url"
+            },
+            "method": {
+              "enum": [
+                "GET",
+                "POST"
+              ]
+            },
+            "header": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "value": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "header value template, e.g. Bearer {key}"
+            },
+            "valid": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              },
+              "maxItems": 8
+            },
+            "invalid": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              },
+              "maxItems": 8
+            }
           }
         }
       }
@@ -178,8 +371,13 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "where": { "$ref": "#/$defs/urlOrNull" },
-            "how": { "type": "string", "maxLength": 300 }
+            "where": {
+              "$ref": "#/$defs/urlOrNull"
+            },
+            "how": {
+              "type": "string",
+              "maxLength": 300
+            }
           }
         }
       }
@@ -190,11 +388,20 @@
         "value": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["exists"],
+          "required": [
+            "exists"
+          ],
           "properties": {
-            "exists": { "type": "boolean" },
-            "docs": { "$ref": "#/$defs/urlOrNull" },
-            "needs": { "type": "string", "maxLength": 300 }
+            "exists": {
+              "type": "boolean"
+            },
+            "docs": {
+              "$ref": "#/$defs/urlOrNull"
+            },
+            "needs": {
+              "type": "string",
+              "maxLength": 300
+            }
           }
         }
       }
@@ -206,8 +413,19 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "free": { "type": ["boolean", "null"] },
-            "rateLimit": { "type": ["string", "null"], "maxLength": 200 }
+            "free": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "rateLimit": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 200
+            }
           }
         }
       }
@@ -219,8 +437,13 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "automation": { "type": "string", "maxLength": 400 },
-            "url": { "$ref": "#/$defs/urlOrNull" }
+            "automation": {
+              "type": "string",
+              "maxLength": 400
+            },
+            "url": {
+              "$ref": "#/$defs/urlOrNull"
+            }
           }
         }
       }
@@ -231,44 +454,115 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["field", "docs", "observed", "at"],
+        "required": [
+          "field",
+          "docs",
+          "observed",
+          "at"
+        ],
         "properties": {
-          "field": { "type": "string", "maxLength": 64 },
+          "field": {
+            "type": "string",
+            "maxLength": 64
+          },
           "docs": {},
           "observed": {},
-          "at": { "$ref": "#/$defs/date" },
-          "note": { "type": "string", "maxLength": 600 }
+          "at": {
+            "$ref": "#/$defs/date"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 600
+          }
         }
       }
     },
-    "notes": { "type": "string", "maxLength": 1000 }
+    "notes": {
+      "type": "string",
+      "maxLength": 1000
+    }
   },
   "$defs": {
-    "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
-    "host": { "type": "string", "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$" },
-    "url": { "type": "string", "pattern": "^https://", "maxLength": 300 },
-    "urlOrNull": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/url" }] },
-    "envVar": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]{0,62}$" },
-    "keyKind": { "enum": ["user", "project", "service-account", "admin", "workspace", "organization", "other"] },
+    "date": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "host": {
+      "type": "string",
+      "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$"
+    },
+    "url": {
+      "type": "string",
+      "pattern": "^https://",
+      "maxLength": 300
+    },
+    "urlOrNull": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/url"
+        }
+      ]
+    },
+    "envVar": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{0,62}$"
+    },
+    "keyKind": {
+      "enum": [
+        "user",
+        "project",
+        "service-account",
+        "admin",
+        "workspace",
+        "organization",
+        "other"
+      ]
+    },
     "fact": {
       "type": "object",
-      "required": ["value", "source", "fetchedAt", "confidence"],
+      "required": [
+        "value",
+        "source",
+        "fetchedAt",
+        "confidence"
+      ],
       "additionalProperties": false,
       "properties": {
         "value": {},
-        "source": { "$ref": "#/$defs/url" },
-        "fetchedAt": { "$ref": "#/$defs/date" },
-        "confidence": { "enum": ["docs", "observed", "verified"] },
+        "source": {
+          "$ref": "#/$defs/url"
+        },
+        "fetchedAt": {
+          "$ref": "#/$defs/date"
+        },
+        "confidence": {
+          "enum": [
+            "docs",
+            "observed",
+            "verified"
+          ]
+        },
         "run": {
           "type": "object",
           "description": "Required for observed/verified facts: which run saw it (never an account)",
           "additionalProperties": false,
           "properties": {
-            "recipeHash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
-            "date": { "$ref": "#/$defs/date" }
+            "recipeHash": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "date": {
+              "$ref": "#/$defs/date"
+            }
           }
         },
-        "note": { "type": "string", "maxLength": 600 }
+        "note": {
+          "type": "string",
+          "maxLength": 600
+        }
       }
     }
   }

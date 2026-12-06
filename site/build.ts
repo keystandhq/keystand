@@ -14,7 +14,7 @@ const ROOT = new URL("..", import.meta.url).pathname;
 const OUT = `${ROOT}site/dist`;
 const SITE_URL = (Deno.env.get("SITE_URL") ?? "https://keystand.dev").replace(/\/$/, "");
 const BRAND = "Keystand";
-const CLI = "keystand"; // the binary is still `keyrack` until the rename (memory: rename-to-keystand)
+const CLI = "keystand";
 const INSTALL_PATH = "/docs/#install";
 const INSTALL_URL = `${SITE_URL}${INSTALL_PATH}`;
 
@@ -179,7 +179,7 @@ const HERO_HTML = "All the API keys you need to <em>unshackle your LLM</em>";
 const HERO = "All the API keys you need to unshackle your LLM";
 const HERO_SUB =
   "Keystand gets the key from your logged-in browser with one command and writes it to .env. No dashboards, no copy-paste, and your agent never sees the value.";
-const GITHUB_URL = "https://github.com/indraneelk/keyrack";
+const GITHUB_URL = "https://github.com/indraneelk/keystand";
 
 /** A stable colour per site for its monogram tile (no third-party logos are fetched). */
 function tileColor(site: string): string {
@@ -740,7 +740,7 @@ function renderDocs(pages: Page[]): string {
     [`${CLI} get &lt;site&gt;`, "Reuse a working key for the site, or make one. Writes it to .env (or your stores)."],
     [`${CLI} get &lt;site&gt; --to env,op`, "Also file the key in 1Password. Any built-in store works."],
     [`${CLI} get &lt;site&gt; --dry-run`, "Show what would happen. Touches nothing."],
-    [`${CLI} init`, "Scan a repo: which keys it needs and where they should go. Writes .keyrack.json."],
+    [`${CLI} init`, "Scan a repo: which keys it needs and where they should go. Writes .keystand.json."],
     [`${CLI} up`, "Get every key the repo lists. Reuses first, makes only what's missing."],
     [`${CLI} list`, "Every key it made: id, site, account, where it lives, expiry."],
     [`${CLI} check`, "Is each key still valid? Uses the site's free check endpoint."],
@@ -775,16 +775,16 @@ function renderDocs(pages: Page[]): string {
   <article class="docs-body">
     <header class="page-head"><p class="eyebrow">Docs</p><h1>Get API keys <em>without the chore</em></h1>
     <p class="lede">${BRAND} is a small helper on your machine plus a Chrome extension. Your agent asks for a key; ${BRAND} makes it in the browser where you're already logged in and writes it where your code reads it.</p>
-    <p class="note">Early preview. It runs on macOS and Linux with Chrome 137 or newer and Python 3.9+, nothing else to install. Until the rename ships, the command in the repo is called <code>keyrack</code>.</p></header>
+    <p class="note">Early preview. It runs on macOS and Linux with Chrome 137 or newer and Python 3.9+, nothing else to install. In the repo, the command is called <code>keystand-py</code> (the Python build); it was called <code>keyrack</code> before 2026-12-06.</p></header>
 
     <section id="install"><h2>Install</h2>
       <ol class="steps">
         <li>Get the code from <a href="${GITHUB_URL}">GitHub</a> and put the folder somewhere permanent.${
-    code(`git clone ${GITHUB_URL}\ncd keyrack`)
+    code(`git clone ${GITHUB_URL}\ncd keystand`)
   }</li>
-        <li>Start the helper and leave it running. It listens on 127.0.0.1 only.${code(`./keyrack serve`)}</li>
+        <li>Start the helper and leave it running. It listens on 127.0.0.1 only.${code(`./keystand-py serve`)}</li>
         <li>Load the extension: open <code>chrome://extensions</code>, turn on Developer mode, click <b>Load unpacked</b> and pick the <code>extension/</code> folder. Use your main Chrome profile, the one where you're logged in to things.</li>
-        <li>Check the setup.${code(`./keyrack doctor`)}</li>
+        <li>Check the setup.${code(`./keystand-py doctor`)}</li>
       </ol>
     </section>
 

@@ -11,7 +11,7 @@ Date: 2026-12-06. Method: full inventory of all catalogs (not a sample) — 35 r
 | `briefs/<site>.json` | 40 | per-fact research with provenance (`source`/`fetchedAt`/`confidence`) | humans, agents learning sites |
 | `site/data/<site>.json` | 40 (+drafts) | landing-page copy with evidence quotes | keystand site build |
 
-Union across catalogs: **47 distinct sites**. Only **26 sites** exist in all three of recipes/patterns/briefs. 12 patterns are recognition-only (aws, github, linear, mailgun, netlify, notion, postmark, sendgrid, slack, stripe, twilio, vercel — keys keyrack can *recognize* but not *mint*); 7 recipes have no pattern (cerebras, clerk, langfuse, neon, upstash, virlo, voyage — keys keyrack can *mint* but not *recognize*). That asymmetry is fine, but it means every "make these agree" mechanism must handle absent halves.
+Union across catalogs: **47 distinct sites**. Only **26 sites** exist in all three of recipes/patterns/briefs. 12 patterns are recognition-only (aws, github, linear, mailgun, netlify, notion, postmark, sendgrid, slack, stripe, twilio, vercel — keys keystand can *recognize* but not *mint*); 7 recipes have no pattern (cerebras, clerk, langfuse, neon, upstash, virlo, voyage — keys keystand can *mint* but not *recognize*). That asymmetry is fine, but it means every "make these agree" mechanism must handle absent halves.
 
 ## 2. Duplication inventory (counts from the full corpus)
 
@@ -28,7 +28,7 @@ The same six facts are written in multiple catalogs today:
 
 **The drift that already exists is instructive.** All five prefix mismatches are the same failure mode — the pattern and the recipe are updated by hand at different moments:
 
-- `supabase`: recipe mints `sbp_` keys; `patterns/supabase.json` knows only `sb_secret_`/`sb_publishable_`/`eyJ…`. **A key keyrack itself minted is invisible to the recognition catalog** (scrub, masks, ledger re-detection). This is a live latent bug, not a hypothetical.
+- `supabase`: recipe mints `sbp_` keys; `patterns/supabase.json` knows only `sb_secret_`/`sb_publishable_`/`eyJ…`. **A key keystand itself minted is invisible to the recognition catalog** (scrub, masks, ledger re-detection). This is a live latent bug, not a hypothetical.
 - `cohere`, `mistral`: recipes carry `readKey.prefix` (`cohere_`, `mstrl_`); patterns have `prefixes: []` — format knowledge lives on the wrong side.
 - `anthropic`, `sentry`: recipe uses a broad prefix (`sk-ant-`, `sntry`), pattern has finer per-type prefixes — benign, but only because a human remembered the relationship.
 
@@ -39,7 +39,7 @@ The replicate/huggingface `verified.notes` describe the manual process that caus
 - The runtime **already has** a perms model: `src/core/perms.ts` (perms list + scope map, validated, `permsSource ∈ {recipe, user, import, site, cloudflare-api}`) and the ledger stores `perms`/`permsSource`/`permsAt` per key (`src/core/ledger.ts`).
 - The recipe schema has `perms?: string[]` and `expiry?: {days, note?}`. Adoption: **perms on 4/35 recipes** (algolia `["search"]`, supabase `["read-only"]`, upstash `["read-only"]`, langfuse `["application"]`), **expiry on 10/35** (cloudflare 90, elevenlabs 90, supabase 7, the rest 30).
 - Where a site has a scope picker, the *intent* is buried in an anonymous click step with a note. Sites with real scope pickers in their recipes: **huggingface** (`Read-Only` preset radio; presets Read-Only/Inference/Write/CI-CD/Full Access/Custom, URL flips to `?preset=read-only`), **sentry** (`Read` = org:read, least privilege), **supabase** (`Preset · No access` → `Read-only`; presets No access/Read-only/Full access), **upstash** (`Read Only` radio), **posthog** (`Select preset` scope select). Expiration pickers (a sibling concern): openai, openrouter, langfuse, fireworks, groq, mistral.
-- Briefs already carry a hand-started bridge: `briefs/huggingface.json` `perms.value.keyrack` maps `"perm read" → "read role"`, `"perm all" → "write role"`.
+- Briefs already carry a hand-started bridge: `briefs/huggingface.json` `perms.value.keystand` maps `"perm read" → "read role"`, `"perm all" → "write role"`.
 
 So "no scope model" is really: **the click that enacts a scope, the `perms[]` that records it, and the brief that documents it are three unconnected encodings**, and 31/35 recipes record no mint intent at all. The single highest-value semantic addition in this whole review is a scope-preset library where `default: read-only` both generates the preset-click step and populates `recipe.perms` → ledger.
 
@@ -86,12 +86,12 @@ This proposal does not introduce a new pattern — it generalizes two that exist
 
 ## 6. Proposed model
 
-One source-of-truth document per site, `facts/<site>.json` (`keyrack.facts/1`), from which `recipes/` and `patterns/` are **generated, byte-stable** (existing canonical JSON formatting). The extension/helper runtime is untouched — it keeps reading the flat files it reads today, via the same helper. Briefs and site/data stay separate (§8).
+One source-of-truth document per site, `facts/<site>.json` (`keystand.facts/1`), from which `recipes/` and `patterns/` are **generated, byte-stable** (existing canonical JSON formatting). The extension/helper runtime is untouched — it keeps reading the flat files it reads today, via the same helper. Briefs and site/data stay separate (§8).
 
 ```jsonc
 // facts/replicate.json — the whole site in one file
 {
-  "format": "keyrack.facts/1",
+  "format": "keystand.facts/1",
   "site": "replicate",
   "name": "Replicate",
   "category": "image-video",
@@ -150,7 +150,7 @@ One source-of-truth document per site, `facts/<site>.json` (`keyrack.facts/1`), 
 ```jsonc
 // facts/huggingface.json — the interesting deltas only
 {
-  "format": "keyrack.facts/1",
+  "format": "keystand.facts/1",
   "site": "huggingface",
   "name": "Hugging Face",
   "category": "ml-platform",
@@ -194,7 +194,7 @@ One source-of-truth document per site, `facts/<site>.json` (`keyrack.facts/1`), 
                 "rowButton": "Token actions", "menuItem": "Delete",
                 "confirmButton": "I understand, delete this token",
                 "semantics": "delete",
-                "neverClick": ["Invalidate and refresh"] }   // rotates the value — never what keyrack wants
+                "neverClick": ["Invalidate and refresh"] }   // rotates the value — never what keystand wants
   },
   // verification / provenance as above
 }
@@ -214,7 +214,7 @@ One source-of-truth document per site, `facts/<site>.json` (`keyrack.facts/1`), 
 1. **Freeze semantics, not files.** No behavior change. Add `tools/gen_catalog.ts` with a pure extractor: read today's `recipes/` + `patterns/`, emit `facts/*.json` (round-trip-clean for the ~25 archetype-shaped sites; carry the rest as literal steps). Verify: regenerate → byte-identical recipes/patterns.
 2. **Fix the found bugs in the source layer as they migrate**: add `supabase.sbp` keyFormat (recipe mints `sbp_`, catalog doesn't recognize it); give cohere/mistral their recipe prefixes in the pattern; record anthropic/sentry's broad-vs-fine prefix relationship explicitly (`prefixOf: [...]` on the fine types).
 3. **Add scopePresets/expiryPresets** for the 5 scope-picker sites + 6 expiry-picker sites, wire `default: read-only` semantics. Generated recipes gain `perms`/`expiry` and the preset clicks from one field.
-4. **Switch the learning loop**: `keyrack learn` writes `facts/<site>.json`; `gen` produces the runtime pair. The two-file synchronized hand-edit during live sessions (the documented anthropic/replicate failure mode) becomes impossible.
+4. **Switch the learning loop**: `keystand learn` writes `facts/<site>.json`; `gen` produces the runtime pair. The two-file synchronized hand-edit during live sessions (the documented anthropic/replicate failure mode) becomes impossible.
 5. **Flip the lint on** in `deno task check` (gen --check + rules 1–5). From here recipes/patterns are build artifacts: diffs show generated changes, reviews happen on facts/.
 6. **Briefs get a one-way relationship**: facts cites `provenance.brief`; a lint warns when a brief's `keyFormat`/`check` diverges from facts *without* a `verified.level ≥ canary` on the facts side — i.e., docs-claims vs live-verified divergence is allowed but must be deliberate.
 
@@ -228,7 +228,7 @@ One source-of-truth document per site, `facts/<site>.json` (`keyrack.facts/1`), 
 
 ## 9. Honest assessment: is it worth it?
 
-**Yes, but for the semantics, not the dedup.** The raw duplication cost today is modest — the catalog was written in a recent burst (nearly everything learned 2026-12-05/06) and is currently in near-agreement. If keyrack had 15 stable sites I would say leave it alone. At 47 sites with a learning loop that edits 2–3 files per session by hand, the drift mechanics (not the current drift) are the cost: one already-real bug (supabase `sbp_` unrecognized), two format facts living on the wrong side (cohere, mistral), and a class of bug the repo's own verified-notes name twice.
+**Yes, but for the semantics, not the dedup.** The raw duplication cost today is modest — the catalog was written in a recent burst (nearly everything learned 2026-12-05/06) and is currently in near-agreement. If keystand had 15 stable sites I would say leave it alone. At 47 sites with a learning loop that edits 2–3 files per session by hand, the drift mechanics (not the current drift) are the cost: one already-real bug (supabase `sbp_` unrecognized), two format facts living on the wrong side (cohere, mistral), and a class of bug the repo's own verified-notes name twice.
 
 Ranked by payoff:
 1. **Scope preset library** — new capability, not consolidation: default read-only minting across sites, one field generating both the click and the ledger perms (runtime model already exists in `perms.ts`; adoption is 4/35 today).
@@ -236,4 +236,4 @@ Ranked by payoff:
 3. **Generated views + no-op-diff lint** — mechanical, precedented (`patterns_split.ts --check`), zero runtime risk, and it makes the supabase-class bug unrepresentable.
 4. **`endpoints{}` → `check{}`** — 22/32 derived; nice, but the smallest win; do it as part of facts rather than for its own sake.
 
-If only one thing is done from this review, do the scope preset library; it is the only item that changes what keyrack can *do* rather than how cleanly it stores what it already does.
+If only one thing is done from this review, do the scope preset library; it is the only item that changes what keystand can *do* rather than how cleanly it stores what it already does.

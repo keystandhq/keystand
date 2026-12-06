@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://indraneelk.github.io/keyrack-recipes/schema/recipe.v2.schema.json",
-  "title": "Keyrack recipe v2",
-  "description": "Reference schema for recipe format v2 (docs/keyrack-v2-plan.md section 2): Keyrack's v1 metadata plus Chrome DevTools Recorder / @puppeteer/replay steps with multi-selector alternatives and keyrack.* custom steps. The authoritative rules are lint_v2 (src/core/recipe/lint_v2.ts).",
+  "$id": "https://indraneelk.github.io/keystand-recipes/schema/recipe.v2.schema.json",
+  "title": "Keystand recipe v2",
+  "description": "Reference schema for recipe format v2 (docs/keystand-v2-plan.md section 2): Keystand's v1 metadata plus Chrome DevTools Recorder / @puppeteer/replay steps with multi-selector alternatives and keystand.* custom steps. The authoritative rules are lint_v2 (src/core/recipe/lint_v2.ts).",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -17,7 +17,10 @@
   ],
   "properties": {
     "format": {
-      "const": "keyrack.recipe/2",
+      "enum": [
+        "keystand.recipe/2",
+        "keyrack.recipe/2"
+      ],
       "description": "Required. Files without it are v1 (schema/recipe.schema.json)."
     },
     "title": {
@@ -346,7 +349,7 @@
       ]
     },
     "selectors": {
-      "description": "Alternatives in order of preference: aria/<name> or aria/<name>[role=\"r\"], then text/<text>, then CSS, xpath/..., pierce/.... Each alternative is a list of 1-4 strings (more than one = shadow DOM or frame chain, as in Chrome Recorder exports). Lint requires at least one, except on a click whose keyrack.textRe picks the element.",
+      "description": "Alternatives in order of preference: aria/<name> or aria/<name>[role=\"r\"], then text/<text>, then CSS, xpath/..., pierce/.... Each alternative is a list of 1-4 strings (more than one = shadow DOM or frame chain, as in Chrome Recorder exports). Lint requires at least one, except on a click whose keystand.textRe picks the element.",
       "type": "array",
       "minItems": 0,
       "maxItems": 8,
@@ -373,7 +376,7 @@
     "extras": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Keyrack's per-step extras on standard steps",
+      "description": "Keystand's per-step extras on standard steps",
       "properties": {
         "note": {
           "type": "string"
@@ -423,6 +426,9 @@
             "assertedEvents": {
               "type": "array"
             },
+            "keystand": {
+              "$ref": "#/$defs/extras"
+            },
             "keyrack": {
               "$ref": "#/$defs/extras"
             },
@@ -458,6 +464,9 @@
             },
             "assertedEvents": {
               "type": "array"
+            },
+            "keystand": {
+              "$ref": "#/$defs/extras"
             },
             "keyrack": {
               "$ref": "#/$defs/extras"
@@ -520,6 +529,9 @@
             "assertedEvents": {
               "type": "array"
             },
+            "keystand": {
+              "$ref": "#/$defs/extras"
+            },
             "keyrack": {
               "$ref": "#/$defs/extras"
             },
@@ -581,6 +593,9 @@
             "assertedEvents": {
               "type": "array"
             },
+            "keystand": {
+              "$ref": "#/$defs/extras"
+            },
             "keyrack": {
               "$ref": "#/$defs/extras"
             },
@@ -617,6 +632,9 @@
             },
             "assertedEvents": {
               "type": "array"
+            },
+            "keystand": {
+              "$ref": "#/$defs/extras"
             },
             "keyrack": {
               "$ref": "#/$defs/extras"
@@ -658,6 +676,9 @@
             "assertedEvents": {
               "type": "array"
             },
+            "keystand": {
+              "$ref": "#/$defs/extras"
+            },
             "keyrack": {
               "$ref": "#/$defs/extras"
             },
@@ -695,6 +716,9 @@
             "assertedEvents": {
               "type": "array"
             },
+            "keystand": {
+              "$ref": "#/$defs/extras"
+            },
             "keyrack": {
               "$ref": "#/$defs/extras"
             },
@@ -730,6 +754,9 @@
             },
             "assertedEvents": {
               "type": "array"
+            },
+            "keystand": {
+              "$ref": "#/$defs/extras"
             },
             "keyrack": {
               "$ref": "#/$defs/extras"
@@ -772,6 +799,9 @@
             },
             "assertedEvents": {
               "type": "array"
+            },
+            "keystand": {
+              "$ref": "#/$defs/extras"
             },
             "keyrack": {
               "$ref": "#/$defs/extras"
@@ -821,6 +851,9 @@
             "assertedEvents": {
               "type": "array"
             },
+            "keystand": {
+              "$ref": "#/$defs/extras"
+            },
             "keyrack": {
               "$ref": "#/$defs/extras"
             },
@@ -857,7 +890,10 @@
               "const": "customStep"
             },
             "name": {
-              "const": "keyrack.mint"
+              "enum": [
+                "keystand.mint",
+                "keyrack.mint"
+              ]
             },
             "target": {
               "type": "string"
@@ -908,7 +944,10 @@
               "const": "customStep"
             },
             "name": {
-              "const": "keyrack.readKey"
+              "enum": [
+                "keystand.readKey",
+                "keyrack.readKey"
+              ]
             },
             "target": {
               "type": "string"
@@ -958,7 +997,10 @@
               "const": "customStep"
             },
             "name": {
-              "const": "keyrack.fill"
+              "enum": [
+                "keystand.fill",
+                "keyrack.fill"
+              ]
             },
             "target": {
               "type": "string"
@@ -1004,7 +1046,10 @@
               "const": "customStep"
             },
             "name": {
-              "const": "keyrack.select"
+              "enum": [
+                "keystand.select",
+                "keyrack.select"
+              ]
             },
             "target": {
               "type": "string"

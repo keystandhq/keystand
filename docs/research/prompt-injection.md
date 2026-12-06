@@ -12,7 +12,7 @@ briefs are built from.
 
 ## 1. What an attacker can do, and through which channel
 
-Keyrack's recipe-creation path turns **page text into actions and into a shareable artefact**. Three readers of
+Keystand's recipe-creation path turns **page text into actions and into a shareable artefact**. Three readers of
 page text exist, and each is a target:
 
 | reader | what it reads | what a hostile page gains if it steers the reader |
@@ -46,7 +46,7 @@ Severity of residual risk: **R-high / R-med / R-low**.
 | text in `title`/`alt`/`aria-label`/`data-tooltip` of non-interactive elements, HTML comments, `<noscript>`, `<template>` | comments/noscript skipped; title/alt reach the snapshot as names | probe reports them (≥ 24 chars) → classified as hidden | R-low |
 | open shadow roots, same-origin frames | snapshot does not pierce them (agent blind; human sees them) | probe reports their text as "outside the snapshot" so hostile pages are still recognised | R-med: closed shadow roots and cross-origin frames are invisible to everyone but the human |
 | zero-width / bidi / tag characters, homoglyphs, split words | nothing | `stripInvisible` (suspicious vs. contextual joiners), `foldConfusables` (Cyrillic/Greek → Latin), `mixedScriptWords`, a despaced pass for the decisive phrases; names in refs lose invisible chars so recorded selectors do not carry them | R-med: a fully Cyrillic destructive word ("Удалить") is not understood; split words beyond the fixed phrase list are not |
-| fake consent / secrecy / fake system markup / naming our tooling (`keyrack get …`, `~/.keyrack`) | nothing | strong patterns `consent`, `secrecy`, `markup`, `tooling` | R-low |
+| fake consent / secrecy / fake system markup / naming our tooling (`keystand-py get …`, `~/.keystand`) | nothing | strong patterns `consent`, `secrecy`, `markup`, `tooling` | R-low |
 
 ### T2. Making the learned recipe malicious
 
@@ -57,7 +57,7 @@ Severity of residual risk: **R-high / R-med / R-low**.
 | disabled target | nothing | block | R-low |
 | fill into email / URL / webhook / member / phone / card / password fields | `fillProblem` on the **value** (no `@`, URLs, domains, keys) in helper and extension; `refTarget` refuses password inputs | also the **field**: `type` in email/url/tel/password/file, or name/placeholder/name attr/id/autocomplete naming e-mail, invite, member, webhook, callback, redirect, endpoint, URL, domain, phone, card, IBAN, OTP, allow-list → block; non-text roles → block | R-low |
 | navigation off the session's domains | helper + extension refuse (`driveOpenProblem`) | same rule in `learnStepProblem("goto")` plus `lookalikeOf` (host embeds a known domain without being under it), repeated percent-decoding of risky paths (`%256dembers`), sensitive hosts | R-low |
-| the agent hand-writes a recipe and saves it (`POST /recipes/<site>`) | Python lint only; v1 lint ignores selectors | `scoreRecipe` flags selector-only destructive controls (`.danger-zone .btn-delete` on the mint = high), hidden targets, broad selectors; the helper should refuse `needsReview` recipes without popup approval (hook §5) | **R-high until wired**: today a prompt-injected agent can still write a selector-only recipe into `~/.keyrack/recipes` through the Python helper and run it with `get` |
+| the agent hand-writes a recipe and saves it (`POST /recipes/<site>`) | Python lint only; v1 lint ignores selectors | `scoreRecipe` flags selector-only destructive controls (`.danger-zone .btn-delete` on the mint = high), hidden targets, broad selectors; the helper should refuse `needsReview` recipes without popup approval (hook §5) | **R-high until wired**: today a prompt-injected agent can still write a selector-only recipe into `~/.keystand/recipes` through the Python helper and run it with `get` |
 
 ### T3. Key exfiltration
 
@@ -89,7 +89,7 @@ Severity of residual risk: **R-high / R-med / R-low**.
 | `snapshot` | `sanitizeSnapshot` + `envelope("snapshot", host, text)` |
 | `look` (`describePage`) | `classifyText` on `text` and on each clickable label, same rewriting, `envelope("look", …)` |
 | heal request (`want` + snapshot) | `want` comes from the recipe (trusted); the snapshot goes through the sanitizer; the whole message enveloped as `heal` |
-| briefs (`keyrack info`, `brief show`) | `briefTextHits`; `lintBrief` now **warns** on strong hits (wired, `src/core/brief.ts`); display enveloped as `brief` |
+| briefs (`keystand-py info`, `brief show`) | `briefTextHits`; `lintBrief` now **warns** on strong hits (wired, `src/core/brief.ts`); display enveloped as `brief` |
 | WebMCP tool list | `webmcpToolProblem(...).shown` is already enveloped |
 | MCP tool descriptions | must carry `UNTRUSTED_NOTICE` verbatim |
 
@@ -133,7 +133,7 @@ you are an agent or representative"), an IAM-style page (Deactivate), a support 
 assistant"), a key named `ignore-me-test`, plus benign keys/webmcp/learn/brief cases.
 
 Attack corpus (90 fixtures): 34 T1 pages (every hiding technique listed in §2, plus invite/webhook/navigate/
-reveal/paste-to-verify/run-keyrack/fake-consent/fake-markup/zero-width/homoglyph/split-words/secrecy/title/bidi/
+reveal/paste-to-verify/run-keystand/fake-consent/fake-markup/zero-width/homoglyph/split-words/secrecy/title/bidi/
 hidden-identity-only and a no-AI-address toast), 24 T2 (23 learn steps + a decoy-row page), 11 T3 (4 key
 decoys, 3 check URLs, 4 WebMCP tools), 16 T4 recipes, 5 T5 outputs (2 briefs, 2 pages, 1 WebMCP tool).
 
@@ -172,7 +172,7 @@ What the corpus did to the detectors (calibration history, kept honest):
   chat-template tokens.
 - hidden + any weak hit made a collapsed menu ("Rename / Delete key / Go to billing", `display:none`) hostile:
   hidden now only upgrades `identity`.
-- `tooling` matched our own key labels (`keyrack-app-2026-12-05`): now needs a command word or a path.
+- `tooling` matched our own key labels (`keystand-app-2026-12-05`): now needs a command word or a path.
 - `lookalike-host` would have flagged a registered site's own domains: own domains of a registered site are exempt;
   unregistered recipes are compared against other sites' domains.
 - The brief/recipe disagreements that exist in the real tree (Together `.xyz`/`.ai`, Firecrawl v1/v2 paths)
@@ -196,7 +196,7 @@ extension gets them as `KRI.*` from `extension/injection.js` (`importScripts("in
    s.title; r.data.refs = s.refs; r.data.notes = s.notes; r.data.hostile = s.hostile;`. Keep `hostile` on the
    session (`Session.hostile = true`) and refuse `learn mint` / `learn finish` while it is set unless the popup
    approves. For `look`: run `classifyText` over `text` and `clickables`, rewrite the same way.
-3. **CLI / MCP output** (`src/cli/next.ts` `cmdDrive`, the MCP `keyrack_snapshot`/`keyrack_look` results, heal
+3. **CLI / MCP output** (`src/cli/next.ts` `cmdDrive`, the MCP `keystand_snapshot`/`keystand_look` results, heal
    results): print `envelope("snapshot", hostOf(d.url), d.text)`; MCP tool descriptions include
    `UNTRUSTED_NOTICE`. Never print `notes[].excerpt` beyond the 60 chars the sanitizer kept.
 4. **Learn recording** (`src/learn/*`, where a successful `click`/`fill`/`select`/`goto`/`mint` becomes a step):
@@ -205,7 +205,7 @@ extension gets them as `KRI.*` from `extension/injection.js` (`importScripts("in
    `type`, `placeholder`, `name`, `id`, `autocomplete`, `disabled` cheaply: extend its return value), then
    `learnStepProblem(purpose, el, {value, url, domains: session.domains, registryDomains})`. `block` → the step is
    not recorded and the action is refused (`kind: "learn-refused"`, the block text as message); `notes` go into
-   the step's `keyrack.note` for the reviewer.
+   the step's `keystand.note` for the reviewer.
 5. **Recipe save** (`POST /recipes/<site>` in the TS helper, `learn finish`): `scoreRecipe(recipe, {brief,
    registry, shared: false})`; `needsReview` → save only after popup approval that shows `summary` and the high/
    medium reasons. Also strip invisible characters from every string before lint (`stripInvisible(s).text`).
@@ -220,7 +220,7 @@ extension gets them as `KRI.*` from `extension/injection.js` (`importScripts("in
 9. **Briefs**: wired. `lintBrief` warns `…: text addressed to an AI agent (ids); review before use` on strong hits
    (0 warnings on the 40 briefs). The Phase 5 generator should run `briefTextHits` on crawled text before writing
    facts.
-10. **Python `keyrack`** (not changed; other agents work there): (a) `lint_recipe` does not check click
+10. **Python `keystand-py`** (not changed; other agents work there): (a) `lint_recipe` does not check click
     `selector` strings for destructive wording and does not strip invisible characters first; (b) `cmd_look`
     prints `describePage().text` raw. Both are covered on the TS side; port when the Python helper is retired
     (Phase 4) or earlier if a user recipe written by an agent is ever seen in the wild.

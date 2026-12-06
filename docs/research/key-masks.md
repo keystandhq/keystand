@@ -20,8 +20,8 @@ No key values appear anywhere: vectors describe values as `{prefix, head, tail, 
 test expands into obviously fake strings (`fake0fake0…`, `feedface0…`), like `tests/recordings`.
 Displays in this doc are made up in the shape each site uses, except AWS's documented example id.
 
-Confidence marks: **V** = read in official docs/API reference or seen live by Keyrack (recipes' `verified`
-notes); **O** = observed live by Keyrack; **U** = unverified (memory, third-party posts, inference).
+Confidence marks: **V** = read in official docs/API reference or seen live by Keystand (recipes' `verified`
+notes); **O** = observed live by Keystand; **U** = unverified (memory, third-party posts, inference).
 Research date 2026-12-05.
 
 ## 1. Catalog: how 39 providers show existing keys
@@ -129,7 +129,7 @@ display plus an `ID_VISIBLE` row key. Store both; the stronger one wins in match
 | `*` (U+002A) | Luma (`**********`), DeepSeek (`*****`) | no: a fixed-width run, not one star per hidden char |
 | `•` (U+2022), `●` (U+25CF), `·` (U+00B7), `∙`, `◦`, `⋅` | Virlo (`••••`), React/MUI password-style chips | no |
 | `...` (3+ ASCII dots) | Anthropic API `partial_key_hint`, OpenAI `redacted_value`, z.ai list | no (stands for "some") |
-| `…` (U+2026) | Keyrack's own hints, many dashboards | no |
+| `…` (U+2026) | Keystand's own hints, many dashboards | no |
 | `x`/`X` runs | doc placeholders (`sk-xxxxx*****xxxx`), a few UIs | only when the key type declares `display.xIsMask` (x is a valid key char otherwise) |
 
 Rule: **a mask run stands for ≥ 1 hidden character, count unknown**, unless the key type's
@@ -148,7 +148,7 @@ the same site and key type, each with `display`, `siteLabel`, `created`, `lastUs
 
 | evidence | when available | strength |
 |---|---|---|
-| `fingerprint` | the row is a key Keyrack made (ledger has HMAC fingerprint) and `HMAC(salt, V)` equals it | decisive (EXACT) |
+| `fingerprint` | the row is a key Keystand made (ledger has HMAC fingerprint) and `HMAC(salt, V)` equals it | decisive (EXACT) |
 | `site-id` | the row id is **derivable from the value**: AWS access key id (`AKIA…` is the public half of the pair), z.ai `{32-hex id}.{secret}`, Twilio `SK…` sid (the API key's username), Mailgun Key ID (last two segments of the value), SendGrid `SG.<keyId>.<secret>` (unverified), Cloudflare R2 (id = token id, secret = SHA-256 of the token) | decisive when the derived id has ≥ 64 bits and equals the row's id (EXACT); identity only, not validity |
 | `mask-fit` | the row has a display with head/tail/segments | `b` bits, see 3.2 |
 | `label` | the local copy carries a name (a vault item name, a `# comment` above the line, a store secret name) and it equals the row's `siteLabel` after normalising (case, `-`/`_`/space) | tiebreak only; never raises a grade by itself, because names repeat across rotations |
@@ -216,7 +216,7 @@ rows. A pair `(V, R)` is **unique both ways** when `V` fits only `R` and `R` is 
 Evaluated per (candidate, row) pair, first rule that applies wins:
 
 1. **EXACT**: `fingerprint` equal, or `site-id` derived from `V` (≥ 64 bits) equals the row's id.
-2. **NONE**: `V` fits no row of its key type on this account (report "a key Keyrack can't place": another
+2. **NONE**: `V` fits no row of its key type on this account (report "a key Keystand can't place": another
    account, a deleted key, or a site that shows no masks).
 3. **AMBIGUOUS**: `V` fits ≥ 2 rows, or the row is fitted by ≥ 2 distinct values. List the candidates;
    `label` and `time` may be shown as hints but never auto-pick.
@@ -283,7 +283,7 @@ Nothing below holds a value, a hash of an unlinked value, or a filesystem path. 
 
 ```jsonc
 {
-  "id": "k_…",                       // Keyrack's id
+  "id": "k_…",                       // Keystand's id
   "site": "lumalabs", "account": "…", "profile": "…",
   "siteScope": {"org": "…", "project": "…", "workspace": "…"},   // display names/ids as the site shows them; null when single-tenant
   "managed": false, "valueKnown": false, "source": "discover",
@@ -403,7 +403,7 @@ collisions (DeepSeek vs OpenAI legacy, ElevenLabs vs Stripe, Stripe `rk_live_` v
   look-alikes: a fuzzy fit doubles the false-match rate per fuzzed char.
 - **Mask counts lie.** `**********` is a fixed-width run on Luma; `•••` on another site; never infer
   length from it unless the key type says `maskCountExact`.
-- **Rotated keys keep the name.** Rotate creates a new row with the same `siteLabel` (Keyrack does this on
+- **Rotated keys keep the name.** Rotate creates a new row with the same `siteLabel` (Keystand does this on
   purpose). Name agreement is therefore never evidence on its own; two rows with one name and a
   prefix-only display are AMBIGUOUS, and the newer `created` is only a hint.
 - **"Roll"/regenerate in place.** Some sites (Stripe roll, Supabase, Hugging Face "Invalidate and refresh",
@@ -525,10 +525,10 @@ identify(V, hint={envVar?, fileName?, storeItemName?}):
 | **Stripe** (most live keys) | no list API; tail shape U | page tail if present; else name/note + human pick |
 | **SendGrid** | page shows names + API Key ID | the API Key ID is the middle segment of the value (U): if confirmed, **EXACT** for free |
 | **Exa** | conflicting display | list API returns the full secret as `id`: compare in memory, never store → **EXACT**; treat the API as hazardous (§6) |
-| **Algolia, Postmark, Slack, Notion, Supabase publishable/legacy JWT, Stripe test** | the page shows the full value | don't read the page's value. Match by fingerprinting in the extension: the page computes `HMAC(salt, value)` in-page and only the fingerprint leaves the page; Keyrack compares it to local fingerprints → **EXACT**. Requires the salt in the extension; until then, NAME_ONLY + human pick |
+| **Algolia, Postmark, Slack, Notion, Supabase publishable/legacy JWT, Stripe test** | the page shows the full value | don't read the page's value. Match by fingerprinting in the extension: the page computes `HMAC(salt, value)` in-page and only the fingerprint leaves the page; Keystand compares it to local fingerprints → **EXACT**. Requires the salt in the extension; until then, NAME_ONLY + human pick |
 | **Single key, single candidate, 0 bits** (any site) | `E_false = 1` | `check` the local value (valid on *some* account) + account `whoami` equal to the discovered account → PROBABLE; human confirms |
 
-General fallback: when nothing places a local key, Keyrack can still **rotate by replacement**: mint a new
+General fallback: when nothing places a local key, Keystand can still **rotate by replacement**: mint a new
 managed key with the same name and perms, write it to every place the old value was found (those places
 are known locally, by fingerprint), wait for the old row's `lastUsed` to stop moving, and only then ask
 the human which old row to revoke (row identity per the existing revoke rules).

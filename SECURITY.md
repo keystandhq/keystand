@@ -1,12 +1,12 @@
 # Security policy
 
-Keyrack drives a logged-in browser and handles API keys, so security reports are taken seriously.
+Keystand drives a logged-in browser and handles API keys, so security reports are taken seriously.
 
 ## Reporting a vulnerability
 
 Please report privately. Do not open a public issue or pull request for a security problem.
 
-1. Use GitHub private vulnerability reporting: go to the **Security** tab of this repository and choose **Report a vulnerability** (https://github.com/indraneelk/keyrack/security/advisories/new).
+1. Use GitHub private vulnerability reporting: go to the **Security** tab of this repository and choose **Report a vulnerability** (https://github.com/indraneelk/keystand/security/advisories/new).
 2. Include what you found, the steps to reproduce, the affected version or commit, and the impact you expect.
 3. Never include real API keys, tokens or personal data in a report. If you captured one by accident, revoke it first.
 
@@ -14,9 +14,9 @@ You can expect an acknowledgement within 7 days and a status update within 30 da
 
 ## What is in scope
 
-- The helper (`keyrack`, loopback server on 127.0.0.1:8799), the Chrome extension, and the key stores (`kgstores/`).
+- The helper (`keystand-py` or `keystand serve`, loopback server on 127.0.0.1:8799), the Chrome extension, and the key stores (`kgstores/`).
 - The signed recipe feed: signature verification, anti-rollback, the domain guard, and recipe lint. A recipe that could run outside its declared domains, leak a key, or clobber an environment variable is a vulnerability.
-- Anything that lets a web page, another local user, or a malicious recipe read a key, or make Keyrack mint or revoke keys without the user's approval.
+- Anything that lets a web page, another local user, or a malicious recipe read a key, or make Keystand mint or revoke keys without the user's approval.
 
 ## What is out of scope
 
