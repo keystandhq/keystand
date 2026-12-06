@@ -14,7 +14,8 @@ none.
 | Route | What Keystand does |
 |---|---|
 | "Sign in with Google / GitHub / Microsoft" | Clicks the provider button; in the provider's account chooser, picks the account this Chrome profile is signed in to (the profile email Keystand already reads). A consent screen is accepted only for basic identity (see below). |
-| Email code | The `gmailCode` mechanics read the newest code from the profile's own Gmail search page, from the recipe's `signIn.emailCode.from` sender only; the profile's email is typed into the site's email field to get it sent. (Magic links: not built; a link is only ever opened by a recipe's own `gmailCode` step, on the recipe's `domains`.) |
+| Email code | The `gmailCode` mechanics read the newest code from the profile's own Gmail search page, from the recipe's `signIn.emailCode.from` sender only; the profile's email is typed into the site's email field to get it sent. |
+| Magic link (setting `magic_links`, default off) | After the site says it emailed a sign-in link (or after the profile's email went into a lone email field), the `gmailCode` mechanics read the newest message from `signIn.emailCode.from`, received within `since` minutes (default 10). Exactly one https sign-in link on the recipe's `domains` (or a subdomain) in that one message is opened in the run's own tab; anything else stops (below). |
 | Password already filled by Chrome | If Chrome's password manager has filled the form on its own, click the sign-in button. Keystand never types, reads or stores a password (extensions can't read saved passwords, by design). |
 | Anything else | Wait for the human, as today: passkeys, authenticator-app 2FA codes, CAPTCHAs, SMS codes, unknown forms. |
 
@@ -33,7 +34,9 @@ none.
 - Phone or SMS verification, passkeys, authenticator-app codes.
 - Payment details, plan upgrades, billing pages.
 - A consent screen asking for more than basic identity (mail, drive, calendar, repository or org access, "act on your
-  behalf").
+  behalf" beyond the GitHub App header, offline access beyond Microsoft's basic sign-in; see the consent rules).
+- A magic link that isn't exactly one https sign-in link on the recipe's domains in the newest message from the
+  recipe's sender, or one that lands off those domains.
 - An account chooser where the profile's account isn't listed, or several accounts match: never guess.
 - Any page off the recipe's `domains` other than the provider's own sign-in and consent pages.
 
@@ -49,6 +52,7 @@ the effective values and where each came from, `settings set <name> on|off` chan
 | `sign_up` | off | any sign-up step: SSO or the email route on a sign-up page, terms; **generic SSO** (a provider the recipe doesn't list: on an account made with a password it can create a second account); needed (with `accept_terms`) for consent |
 | `accept_terms` | off | ticking a terms/privacy checkbox and accepting a basic-identity consent, only in a sign-up (needs `sign_up`) |
 | `email_codes` | on | typing the profile's email and an emailed code (still only with the recipe's `signIn.emailCode.from`) |
+| `magic_links` | off | typing the profile's email and opening the one sign-in link the site emailed (only from the recipe's `signIn.emailCode.from`, only to the recipe's `domains`, in the run's tab) |
 | `sso_providers` | google, github, microsoft | which providers' buttons and choosers may be clicked |
 
 Rules (enforced and tested in both builds):
@@ -68,13 +72,16 @@ Rules (enforced and tested in both builds):
 - Recipe field `signIn` (optional, strict lint in both builds): `{ "sso": ["google", "github"], "emailCode": {
   "from": "…", "since": 10 } }`. `sso` lists providers to try in order (default all three, narrowed by the policy);
   the email route runs only when `emailCode.from` names the sender (a code from an unknown sender could be another
-  service's code). No ENGINE bump: an older extension ignores the field and waits, as before.
+  service's code). No ENGINE bump: an older extension ignores the field and waits, as before. Magic links (added
+  2026-12-07) reuse `emailCode.from`/`since` and add no recipe field; the job's policy gains `magic_links`, which an
+  older extension ignores (no magic links) and a job from an older helper lacks (off), so no ENGINE bump either.
 - The login detector stays as it is (CLAUDE.md "Login detection"); the run's first detected login page now tries
   sign-in, then waits. A login page *mid-flow* still stops the run (`needs-login`), as before.
 - Order on the site's own pages: stop lines first (CAPTCHA, payment, passkey, phone, authenticator), then a
   Chrome-filled password (the account uses a password, so it beats SSO), then SSO, then the emailed code (code field;
   or the profile email into a lone email field), then an empty password or password sign-up form stops, then
   sign-up terms. Order on provider pages: a password field stops; a consent screen is checked; otherwise the chooser.
+  A "we sent you a sign-in link" page comes after the code field and before the email field.
 - Provider pages (accounts.google.com, github.com/login and /login/oauth/authorize, login.microsoftonline.com,
   login.live.com) are exempt from the domain guard only for the chooser click and the basic-identity consent click.
 - Consent parsing is conservative: any broad word anywhere in the page's main content (mail, drive, calendar,
@@ -82,7 +89,34 @@ Rules (enforced and tested in both builds):
   basic-identity line (name, email address, profile picture, language preference, "verify your identity", Google's
   "see your personal info…"/"associate you…", Microsoft's "sign you in and read your profile", GitHub's
   "email addresses (read-only)"); nothing listed or an unknown line stops. Google's first-sign-up chooser ("Google
-  will share your name, email address, …") is treated as consent too.
+  will share your name, email address, …") is treated as consent too. The scan reads mixed-content text too (a line
+  with a link inside it).
+- Two narrow provider exceptions, parsed from the page's structure (the word list is not loosened):
+  - **GitHub App** (github.com/login/oauth/authorize): the header lines "Verify your GitHub identity (<user>)", "Know
+    which resources you can access" and "Act on your behalf" are set aside only when every line of the "Resources on
+    your account" section, up to the page's buttons, is read-only email or profile ("Email addresses (read)"), or the
+    section is absent. Any repository, organization, gist, workflow, followers, write or admin line stops
+    (`consent-not-basic`). A GitHub OAuth app asking only for `user:email` ("Email addresses (read-only)") needs no
+    exception. An app or owner name containing a broad word (e.g. "-org") still stops: conservative on purpose.
+  - **Microsoft** (login.microsoftonline.com, login.live.com): "Maintain access to data you have given it access to"
+    (offline_access) is set aside only when every other listed permission is "Sign you in and read your profile",
+    "Sign you in", "View/Read your (basic) profile", "View your email address", openid, profile or email. Mail, files,
+    calendars, contacts, Teams, "read and write", directory, or offline access alone stops. An admin "consent on
+    behalf of your organization" checkbox trips the word scan and stops.
+- Magic links (`magic_links` on, recipe `signIn.emailCode.from` set): the site's page must say a link was sent
+  ("we sent you a sign-in link", "check your email for a link"). The Gmail search (the `gmailCode` URL: `from:` the
+  sender, `after:` now minus `since`) opens in a background tab; only the newest row is looked at: its sender address
+  must be the recipe's (an address exactly, or a domain and its subdomains) and its date, when Gmail's markup gives
+  one, within `since` minutes (else `wrong-sender` / `message-stale`, and the message is never opened). That one row is
+  opened (the only click in Gmail: nothing is marked read/unread, labelled or changed by Keystand, though Gmail itself
+  marks an opened message read, as with `gmailCode`), the links of the newest open message are read, and the tab is
+  closed. A candidate is a link whose path or text looks like sign-in/verify/magic/confirm/auth (not
+  unsubscribe/privacy/terms/help/reset/password); exactly one distinct https candidate on the recipe's domains (no port,
+  no userinfo) is opened in the run's tab, never a new tab. Zero (`no-link`, `link-off-domain`, `link-not-https`) or
+  several (`links-several`) stop. After the navigation the tab must settle on the recipe's domains or a provider page
+  within 10 seconds, else `signin: magic-link stopped (off-domain)`. The same "link sent" page again after a link was
+  opened is `link-rejected`. The link and the email's text are never stored, logged or returned: events are
+  `signin: magic-link ok|stopped (<reason>)`.
 - Chrome-filled password: detected with `:autofill` / `:-webkit-autofill`, the value is never read. Chrome may withhold
   an autofilled password until a real user gesture; trusted (CDP) input stays revoke-only, so if the plain click
   leaves the form there the run logs `signin: autofill stopped (needs-gesture)` and waits.
@@ -105,7 +139,16 @@ stop); phone, passkey, authenticator, payment (stop); a Chrome-filled password (
 page after our click (needs-gesture), an empty password (wait), a password sign-up form (stop); a terms checkbox
 (accept, recorded with the terms URL), a newsletter checkbox and terms bundled with marketing (never), terms outside a
 sign-up we started or without `accept_terms` (stop), other required fields (stop), a cookie banner (never); the email
-code route; an off-domain page that isn't a provider (refuse); a job with no policy (deny). Lint: `tests/test_lint.py`
+code route; an off-domain page that isn't a provider (refuse); a job with no policy (deny). Consent exceptions: a
+GitHub App with email-only resources or none (accept), with repository/organization/write/followers/gists resources
+(stop), the header lines on a non-GitHub page (stop); a GitHub OAuth app with `user:email` (accept) and with repo scope
+(stop); Microsoft profile + offline access (accept), with mail/files/calendars/contacts/read-and-write (stop), offline
+access alone or on another provider's page (stop). Magic links: the "link sent" page with the setting off (stop,
+policy), on (need-link), no sender (stop), after a link (link-rejected); the email entry with only `magic_links`;
+sender and staleness checks; one valid link (navigate, in the run's tab, Gmail tab closed, nothing of the link in the
+events), the same link twice (one), two valid links, off-domain, http, a port, reset/unsubscribe links (stop); the
+Gmail readers (newest row's sender and date only, links of the last open message only); wrong sender (message never
+opened), stale message, a landing redirect off-domain (stop). The route/reason lists match both helpers'. Lint: `tests/test_lint.py`
 `SignInLintTest`, `tests/deno/lint_test.ts`, the differential corpus in `tests/deno/diff_test.ts`. Settings:
 `tests/test_policy.py`, `tests/deno/policy_test.ts`, the job's `policy` in `tests/test_server.py` and
 `tests/deno/manual_test.ts`.
@@ -128,13 +171,23 @@ profile, one site at a time, signed out of the site first. Watch the tab, then c
    terminal. Observe Google's consent text; it is accepted only if it lists name/email/profile picture/language. Note
    any boilerplate line or word that made it stop (`consent-unknown` / `consent-not-basic`) and widen the lists only
    for real basic-identity wording.
-5. **GitHub and Microsoft**: a site offering "Sign in with GitHub" (GitHub's authorize page, expected to stop as
-   `consent-unknown` until its permission markup is confirmed) and one with Microsoft (expected to stop on
-   "maintain access", the offline scope).
+5. **GitHub and Microsoft**: a site offering "Sign in with GitHub" as a GitHub App (expect the header lines plus
+   "Resources on your account: Email addresses (read)" to be accepted) and one as an OAuth app with `user:email`
+   (accepted). Note whether GitHub renders the resources as list items or another structure, and whether an
+   "Organization access" section appears for an OAuth app (it would stop on "organization": decide then). Then a
+   site with Microsoft sign-in: "Sign you in and read your profile" + "Maintain access…" should be accepted; check that
+   the descriptions under each permission stay collapsed (expanded text is read and may stop it).
 6. **Chrome-filled password**: a site with a saved password and no SSO. Observe whether the synthetic click submits
    (signed in) or Chrome withholds the value (`signin: autofill stopped (needs-gesture)`, then the human).
 7. **Email code**: a recipe with `signIn.emailCode.from` set; observe the profile email typed, the code fetched from
    Gmail in a background tab, typed, and the site signed in.
+7a. **Magic link**: the human turns on `magic_links` at a terminal; a site that signs in by emailed link (with the
+   recipe's `signIn.emailCode.from` set to its sender). Observe: the profile email typed, the "check your email" page
+   recognised, Gmail opened in a background tab, only the newest row from that sender opened, the tab closed, the link
+   opened in the run's tab (no new tab), the site signed in, `signin: magic-link ok` in the history. Also check that a
+   mailer's click-tracking link (off the recipe's domains) stops as `link-off-domain`, that Gmail's row date parses (or
+   note it doesn't and only the `after:` search bounded it), and that nothing in Gmail changed except the message
+   being read. With `magic_links` off the run waits at the "check your email" page (`magic-link stopped (policy)`).
 8. **Stop lines**: a login page with a visible reCAPTCHA checkbox or Turnstile stops (`captcha`) with nothing
    clicked in it; one with only the invisible reCAPTCHA badge carries on.
 9. After each run: `rows`, the ledger file (history lines), the Keychain (`security find-generic-password -s
