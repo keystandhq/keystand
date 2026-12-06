@@ -489,6 +489,42 @@ class StoreMarkerTest(unittest.TestCase):
         self.assertEqual({f["label"] for f in items[0]["fields"]},
                          {"credential", "keystand_id", "keystand_site", "keystand_perms"})
 
+    def op_vaults(self, names):
+        import json
+        Fakes.reset()
+        (Fakes.state / "op.json").write_text(json.dumps({"items": {}, "vaults": names}))
+
+    def test_op_default_vault_must_exist(self):
+        """op can't create vaults: with none configured, write to Keystand, else an old default that exists, else
+        report not ready with the fix (and never create an item anywhere)."""
+        ctx = ctx_for("kgnew_" + "Q8" * 14)
+        for names, want in ((["Private", "Keystand", "KeyGal"], "Keystand"), (["Private", "Keyrack", "KeyGal"], "Keyrack"),
+                            (["Private", "KeyGal"], "KeyGal")):
+            with self.subTest(vaults=names):
+                self.op_vaults(names)
+                st = self.open("op").status()
+                self.assertEqual((st.ready, st.detail), (True, f"signed in; vault {want}"))
+                ptr = self.open("op").store(ctx, Secret("kgnew_" + "Q8" * 14))
+                self.assertEqual(ptr["scope"]["vault"], want)
+                self.assertEqual([i["vault"] for i in Fakes.store("op")["items"].values()], [want])
+        self.op_vaults(["Private"])
+        st = self.open("op").status()
+        self.assertFalse(st.ready)
+        self.assertIn("no vault named Keystand", st.detail)
+        self.assertIn("create a vault named Keystand in 1Password, or set stores.op.vault", st.fix)
+        with self.assertRaises(kgstores.StoreError) as cm:
+            self.open("op").store(ctx, Secret("kgnew_" + "Q8" * 14))
+        self.assertEqual(cm.exception.kind, "not_ready")
+        self.assertEqual(Fakes.store("op")["items"], {})
+        # a configured vault is used as is (its existence is op's to report)
+        self.assertEqual(self.open("op", vault="Private").status().detail, "signed in; vault Private")
+        # find with no vault configured skips default vaults that don't exist; only when every one fails is it an error
+        self.op_vaults(["KeyGal"])
+        self.assertEqual(self.open("op").find(Query("example")), [])
+        self.op_vaults(["Private"])
+        with self.assertRaises(kgstores.StoreError):
+            self.open("op").find(Query("example"))
+
     def test_old_and_new_items_both_found(self):
         a, b = "kgold_" + "A1" * 14, "kgnew_" + "B2" * 14
         ca, cb = ctx_for(a), ctx_for(b)

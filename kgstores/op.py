@@ -7,11 +7,14 @@ https://www.1password.dev/cli/item-template-json (2026-12-04):
   op item get <id> --vault V --format json --reveal
   op item delete <id> --vault V [--archive]
   op whoami
+  op vault list --format json   (with no vault configured: which default vault exists; `op` can't create one)
 Items (names from base.STORED_NAME etc.): title keystand/<site>/<id>, tag "keystand", fields credential (CONCEALED),
 keystand_id, keystand_site. Items made before the 2026-12-06 rename (keygal/..., tag "keygal", keygal_* fields, default
 vault "KeyGal") are still found, read, and deleted: every marker spelling is accepted, a pointer's recorded vault is used
 for reads/deletes, and with no vault configured `find` also looks in the old default vaults.
 Service accounts can't see the Private vault and need --vault: set stores.op.vault.
+With no vault configured, new items go to the first of Keystand, Keyrack, KeyGal that exists; with none of them, op is
+not ready ("create a vault named Keystand, or set stores.op.vault").
 """
 import json
 
@@ -40,6 +43,21 @@ class OpStore(Store):
             a += ["--account", self.opt("account")]
         return a
 
+    NO_VAULT_FIX = f"create a vault named {DEFAULT_FOLDER} in 1Password, or set stores.op.vault"
+
+    def write_vault(self):
+        """Where new items go: the configured vault, else the first default (Keystand, then the pre-rename Keyrack and
+        KeyGal) that exists. None when none does (`op` can't create vaults)."""
+        if self.opt("vault"):
+            return self.opt("vault")
+        if getattr(self, "_write_vault", None) is None:
+            r = self.cli(["vault", "list", "--format", "json"]
+                         + (["--account", self.opt("account")] if self.opt("account") else []), timeout=15)
+            d = r.json() or []
+            names = {v.get("name") for v in d if isinstance(v, dict)} if isinstance(d, list) else set()
+            self._write_vault = next((v for v in (DEFAULT_FOLDER, *OLD_DEFAULT_FOLDERS) if v in names), "")
+        return self._write_vault or None
+
     def status(self):
         if not self.which():
             return self.not_installed()
@@ -47,7 +65,13 @@ class OpStore(Store):
             self.cli(["whoami"] + (["--account", self.opt("account")] if self.opt("account") else []), timeout=10)
         except StoreError as e:
             return StoreStatus(True, False, f"not signed in ({e.kind})", self.login_hint)
-        return StoreStatus(True, True, f"signed in; vault {self.opt('vault') or DEFAULT_FOLDER}")
+        try:
+            vault = self.write_vault()
+        except StoreError as e:
+            return StoreStatus(True, False, f"couldn't list vaults ({e.kind})", self.NO_VAULT_FIX)
+        if not vault:
+            return StoreStatus(True, False, f"signed in; no vault named {DEFAULT_FOLDER}", self.NO_VAULT_FIX)
+        return StoreStatus(True, True, f"signed in; vault {vault}")
 
     def error_kind(self, r):
         e = r.err.decode(errors="replace").lower()
@@ -92,21 +116,23 @@ class OpStore(Store):
 
     def store(self, ctx, secret):
         title = item_name(ctx.site, ctx.key_id)
-        existing = next((i for i in self._items() if i.get("title") == title), None)
+        vault = self.write_vault()
+        if not vault:
+            raise StoreError(f"op: no vault named {DEFAULT_FOLDER}; {self.NO_VAULT_FIX}", kind="not_ready")
+        existing = next((i for i in self._items(vault=vault) if i.get("title") == title), None)
         if existing:
-            item = self._get(existing["id"])
+            item = self._get(existing["id"], vault)
             if self._field(item, FIELD_ID) == ctx.key_id and self.matches(
                     Secret(self._field(item, "credential") or ""), ctx.sha256):
-                return pointer(self.name, existing["id"], {"vault": self.opt("vault") or DEFAULT_FOLDER, "title": title},
-                               verified=None)
+                return pointer(self.name, existing["id"], {"vault": vault, "title": title}, verified=None)
         r = self.cli(["item", "create", "--category", "API Credential", "--title", title, "--tags", MARKER,
-                      "--format", "json"] + self.common() + ["-"], stdin=Secret(self._template(ctx, secret)),
+                      "--format", "json"] + self.common(vault) + ["-"], stdin=Secret(self._template(ctx, secret)),
                      secrets=(secret,))
         d = r.json() or {}
         iid = d.get("id")
         if not iid:
             raise StoreError("op: created the item but got no id back", kind="error")
-        return pointer(self.name, validate("opaque", iid), {"vault": self.opt("vault") or DEFAULT_FOLDER, "title": title})
+        return pointer(self.name, validate("opaque", iid), {"vault": vault, "title": title})
 
     def read(self, ptr, ctx=None):
         self.check_pointer(ptr)
