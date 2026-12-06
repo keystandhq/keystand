@@ -7,6 +7,7 @@ import * as fs from "./fs.ts";
 import { dumps } from "./pyjson.ts";
 import * as perms from "./perms.ts";
 import { glob } from "./labels.ts";
+import * as facts from "./facts.ts";
 
 export type Entry = Record<string, any>;
 
@@ -160,16 +161,34 @@ export function listJson(entries: Entry[], today?: Date): Entry {
       stores: (e.pointers ?? []).map((p: Entry) => p.store),
       expiringSoon: expiryNote(e, today)[1] && e.status === "active",
       ...permsFields(e),
+      ...Object.fromEntries(ORIGIN_FIELDS.filter((k) => e[k]).map((k) => [k, e[k]])),
     })),
   };
+}
+
+/** list rows written since docs/multi-machine.md carry where the key and this copy came from. */
+const ORIGIN_FIELDS = ["madeOn", "via", "sharedSource"];
+
+/** Only for rows written since multi-machine (madeOn/via): older rows show what they always did. */
+export function originOf(e: Entry, titles: Record<string, string> = {}): string {
+  if (!(e.madeOn || e.via)) return "";
+  return facts.originText(e.madeOn, facts.sourceOf(e), e.via ? facts.viaOf(e) : null, titles);
+}
+
+/** Keys known only from vault facts (keystand.list/1 `fromVaults` rows), for the text list. */
+export interface VaultRows {
+  rows: Entry[] | null;
+  errors: Entry[];
+  titles: Record<string, string>;
 }
 
 const ljust = (s: string, n: number) => s + " ".repeat(Math.max(0, n - [...s].length));
 
 /** The `keystand list` text, line for line. */
-export function listText(entries: Entry[], filtered: boolean, today?: Date): string[] {
+export function listText(entries: Entry[], filtered: boolean, today?: Date, vault: VaultRows | null = null): string[] {
   const out: string[] = [];
-  if (!entries.length) out.push(filtered ? "(no keys match)" : "(ledger empty)");
+  const vrows = vault?.rows ?? [];
+  if (!entries.length && !vrows.length) out.push(filtered ? "(no keys match)" : "(ledger empty)");
   for (const e of entries) {
     const where = (e.pointers ?? []).map((p: Entry) => p.store).join(",") || "-";
     const pend = (e.pending ?? []).map((x: Entry) => x.store).join(",");
@@ -184,7 +203,16 @@ export function listText(entries: Entry[], filtered: boolean, today?: Date): str
       } ` +
         `${e.account || "-"}${chrome}  ${e.createdAt ?? ""}  -> ${where}  [${perms.describe(e)}]` +
         (pend ? `  [pending: ${pend}]` : "") + (exp ? `  [${exp}]` : "") +
-        (val ? `  [check: ${val} ${String(e.checkedAt || "").slice(0, 10)}]` : ""),
+        (val ? `  [check: ${val} ${String(e.checkedAt || "").slice(0, 10)}]` : "") +
+        (originOf(e, vault?.titles ?? {}) ? `  [${originOf(e, vault?.titles ?? {})}]` : ""),
+    );
+  }
+  for (const v of vrows) {
+    out.push(
+      `${v.id}  ${ljust(v.label || "(no label)", 28)} ${ljust(v.site, 10)} ${ljust(v.state || "?", 8)} ` +
+        `${v.account || "-"}  ${v.createdAt || ""}  [read from ${v.readFromTitle}` +
+        (v.madeOn || v.source ? `; ${facts.originText(v.madeOn, v.source)}` : "") +
+        `; not in this machine's ledger: keystand adopt --from ${v.readFrom}]`,
     );
   }
   const soon = entries.filter((e) => e.status === "active" && expiryNote(e, today)[1]);

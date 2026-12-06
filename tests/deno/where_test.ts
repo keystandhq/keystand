@@ -265,17 +265,9 @@ interface World {
   ledgerPath: string;
 }
 
-/** Flow.get with the Python behaviour of a recovery-store copy for every new key (lifecycle decision 7 drops it
- * unless KEYRACK_BACKUP=keychain); the variable is restored afterwards. */
+/** Flow.get: every new key also gets a Keychain copy (the default, as in the Python build). */
 async function getWithBackup(fl: Flow, site: string, o: Parameters<Flow["get"]>[1]) {
-  const old = Deno.env.get("KEYRACK_BACKUP");
-  Deno.env.set("KEYRACK_BACKUP", "keychain");
-  try {
-    return await fl.get(site, o);
-  } finally {
-    if (old === undefined) Deno.env.delete("KEYRACK_BACKUP");
-    else Deno.env.set("KEYRACK_BACKUP", old);
-  }
+  return await fl.get(site, o);
 }
 
 async function world(): Promise<World> {

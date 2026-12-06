@@ -12,7 +12,9 @@
 import { dumps } from "../core/pyjson.ts";
 import * as labels from "../core/labels.ts";
 import { human, result } from "../core/result.ts";
-import { siteId } from "../core/rows.ts";
+import { maskFits, siteId } from "../core/rows.ts";
+import * as facts from "../core/facts.ts";
+import { InvalidIdent, StoreError } from "../helper/stores/base.ts";
 import { closeFlow, flowFor } from "../helper/phase4.ts";
 import { gradeOf, keyFlags, managementOf } from "../helper/sitekeys.ts";
 import { now } from "../helper/stores/base.ts";
@@ -62,6 +64,13 @@ export function pickCandidates(entries: Obj[], e: Obj, rows: Row[]): Row[] {
   const disp = e.siteRecord?.display;
   if (disp && out.some((r) => r.display === disp)) out = out.filter((r) => r.display === disp);
   return out;
+}
+
+/** The 1-based index of the candidate whose site key id equals the vault's keystand_site_key_id, else null. */
+export function preselect(cands: Row[], hint: string | null | undefined): number | null {
+  if (!hint) return null;
+  const hits = cands.map((r, i) => [r, i] as const).filter(([r]) => r.siteKeyId === hint);
+  return hits.length === 1 ? hits[0][1] + 1 : null;
 }
 
 /** How the row can be found again: its own site id, else a masked display no other row shows. null = can't pin it. */
@@ -237,6 +246,8 @@ export async function cmdMatchPick(c: Ctx, pos: string[], f: Flags): Promise<num
       });
     }
     const grade = gradeOf(e);
+    // a row from a vault (or a facts import) has no row identity of its own: the human pick is what pins it
+    const fromVault = facts.needsRowConfirm(e);
     const base = { entry: e, extra: { key: keyFlags(e), grade } };
     if (!labels.isLive(e)) {
       return out("error", {
@@ -245,7 +256,7 @@ export async function cmdMatchPick(c: Ctx, pos: string[], f: Flags): Promise<num
         reason: "not_live",
       });
     }
-    if (grade === "EXACT" || grade === "STRONG") {
+    if ((grade === "EXACT" || grade === "STRONG") && !fromVault) {
       return out("ok", {
         ...base,
         action: "already",
@@ -261,7 +272,7 @@ export async function cmdMatchPick(c: Ctx, pos: string[], f: Flags): Promise<num
         human: human(`keystand resolve ${e.id}`),
       });
     }
-    if (grade === "NONE") {
+    if (grade === "NONE" && !fromVault) {
       return out("needs_human", {
         ...base,
         reason: "no_candidate",
@@ -278,6 +289,7 @@ export async function cmdMatchPick(c: Ctx, pos: string[], f: Flags): Promise<num
         error: `${grade}: only a human's pick can pin the row (an agent's never counts)`,
         candidates: known.length ? known : e.siteRecord?.display ? [{ display: e.siteRecord.display }] : [],
         human: human(`Run it yourself in a terminal: keystand match ${e.id} --pick`),
+        extra: { ...base.extra, siteKeyIdHint: e.siteKeyIdHint ?? null },
       });
     }
     const got = await fetchRows(c, e, f);
@@ -289,6 +301,33 @@ export async function cmdMatchPick(c: Ctx, pos: string[], f: Flags): Promise<num
       });
     }
     const rows: Row[] = got.rows;
+    const hint: string | null = e.siteKeyIdHint || e.siteRecord?.siteKeyId || null;
+    let key: string | null = null;
+    try {
+      key = (await fl.readKey(e.id))?.revealStr() ?? null; // in memory only: does a row's mask fit this key?
+    } catch (x) {
+      if (!(x instanceof StoreError || x instanceof InvalidIdent)) throw x;
+    }
+    if (
+      hint && rows.length && !rows.some((r) => r.siteKeyId === hint) &&
+      !(key && rows.some((r) => r.display && maskFits(r.display, key!)))
+    ) { // gone from the site (its id is missing and no row shows this key): revoked, never retried
+      await fl.ledger.update(e.id, (x) => {
+        x.status = "revoked";
+        if (!("revokedAt" in x)) x.revokedAt = now();
+        x.revokedBy = "gone-on-site";
+      });
+      await fl.refreshFacts(e.id, { event: "revoked", detail: facts.detail("row gone from", e.site) });
+      return out("ok", {
+        entry: await fl.ledger.get(e.id),
+        action: "gone",
+        reason: "gone",
+        notes: [
+          `no row on ${e.site} has site key id ${hint} or shows this key: recorded as revoked (nothing is clicked ` +
+          "or retried; `keystand revoke` deletes the copies)",
+        ],
+      });
+    }
     const cands = pickCandidates(entries, e, rows);
     if (!cands.length) {
       return out("needs_human", {
@@ -298,8 +337,12 @@ export async function cmdMatchPick(c: Ctx, pos: string[], f: Flags): Promise<num
       });
     }
     c.out(`keystand: which row on ${e.site} is ${e.label || e.id} (${e.hint ?? ""})? ${grade} now.`);
-    cands.forEach((r, i) => c.out(`  ${i + 1}. ${shownRow(r)}`));
-    const n = parseInt((ui.ask("Number (0 = none of these): ") ?? "").trim(), 10);
+    const pre = preselect(cands, hint);
+    cands.forEach((r, i) =>
+      c.out(`  ${i + 1}. ${shownRow(r)}` + (i + 1 === pre ? "   <- site key id from the vault" : ""))
+    );
+    const ans = (ui.ask(`Number${pre ? ` [${pre}]` : ""} (0 = none of these): `) ?? "").trim();
+    const n = !ans && pre ? pre : parseInt(ans, 10);
     if (!Number.isInteger(n) || n < 1 || n > cands.length) {
       return out("needs_human", { ...base, reason: "declined", error: "nothing was changed", notes: [] });
     }
@@ -313,11 +356,20 @@ export async function cmdMatchPick(c: Ctx, pos: string[], f: Flags): Promise<num
           "that row has no id of its own and shares its masked text with another row; Keystand can't find it again",
       });
     }
+    if (key && row.display && !maskFits(row.display, key)) {
+      return out("needs_human", {
+        ...base,
+        reason: "mask_mismatch",
+        error: "that row's masked key doesn't fit this key; nothing was changed",
+      });
+    }
     if (!yes(ui.ask(`Pin "${shownRow(row)}" as ${e.label || e.id}'s row on ${e.site}? [y/N] `))) {
       return out("needs_human", { ...base, reason: "declined", error: "nothing was changed" });
     }
     const at = now();
-    const updated = await fl.ledger.update(e.id, (x) => applyPick(x, row, by, at));
+    await fl.ledger.update(e.id, (x) => applyPick(x, row, by, at));
+    await fl.refreshFacts(e.id, { event: "row confirmed", detail: facts.detail("on", e.site, "by a human pick") });
+    const updated = (await fl.ledger.get(e.id))!;
     return out("ok", {
       entry: updated,
       action: "picked",

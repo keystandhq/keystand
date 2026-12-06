@@ -194,7 +194,7 @@ export const PHASE4_CLI: Profile = {
   name: "phase4-cli",
   why: "read and write ~/.keystand (ledger, keystand.db) and your project's .env files, only through Keystand's " +
     "folder guard; network: the keystand helper, the recipes' check endpoints, Cloudflare's API and the REST " +
-    "stores; run only the store CLIs and git",
+    "stores; run only the store CLIs and git; system info: the hostname only (the default machine label in key facts)",
   flags: [
     "--no-prompt",
     "--allow-read",
@@ -202,6 +202,7 @@ export const PHASE4_CLI: Profile = {
     `--allow-net=${NET4.join(",")}`,
     `--allow-run=${STORE_CLIS.join(",")}`,
     ENV4,
+    "--allow-sys=hostname",
   ],
 };
 
@@ -211,7 +212,7 @@ export const PHASE4_HELPER: Profile = {
   name: "phase4-helper",
   why: `serve ${HELPER_NEXT}; read and write ~/.keystand and projects' .env files only through Keystand's folder ` +
     "guard; network: the signed feed, the recipes' check endpoints, Cloudflare's API, the REST stores; run only " +
-    "the store CLIs and git",
+    "the store CLIs and git; system info: the hostname only (the default machine label in key facts)",
   flags: [
     "--no-prompt",
     "--allow-read",
@@ -219,6 +220,7 @@ export const PHASE4_HELPER: Profile = {
     `--allow-net=${NET4.join(",")}`,
     `--allow-run=${STORE_CLIS.join(",")}`,
     ENV4,
+    "--allow-sys=hostname",
   ],
 };
 

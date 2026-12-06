@@ -31,6 +31,7 @@ import {
 } from "./base.ts";
 import type { Result } from "./runner.ts";
 import { concat } from "./_py.ts";
+import * as facts from "../../core/facts.ts";
 
 export class PassStore extends Store {
   static override storeName = "pass";
@@ -76,7 +77,8 @@ export class PassStore extends Store {
     const name = itemName(ctx.site, ctx.key_id);
     const body = concat(
       secret.reveal(),
-      `\nmanaged_by: ${MARKER}\n${FIELD_ID}: ${ctx.key_id}\n${FIELD_SITE}: ${ctx.site}\n`,
+      `\nmanaged_by: ${MARKER}\n${FIELD_ID}: ${ctx.key_id}\n${FIELD_SITE}: ${ctx.site}\n` +
+        PassStore.factLines(ctx.facts),
     );
     await this.cli(["insert", "-m", "-f", "--", name], { stdin: new Secret(body), secrets: [secret] });
     return pointer(this.name, name);
@@ -137,6 +139,77 @@ export class PassStore extends Store {
 
   override describe(ptr: Pointer): string {
     return `pass: ${ptr.loc}`;
+  }
+
+  // ---- key facts: metadata lines 2+ ----
+  static override factsOnCreate = true;
+  static override markerItem = true;
+
+  /** Key facts as metadata lines (history: one `keystand_history:` line per event). */
+  private static factLines(f: Record<string, any> | null): string {
+    let out = "";
+    for (const [k, v] of Object.entries(facts.flat(f, { skip: [FIELD_ID, FIELD_SITE] }))) {
+      for (const line of k === "keystand_history" ? v.split("\n") : [v]) out += `${k}: ${line}\n`;
+    }
+    return out;
+  }
+
+  override async writeFacts(ptr: Pointer, ctx: KeyCtx, f: Record<string, any>): Promise<void> {
+    const name = this.nameOf(ptr);
+    const lines = await this.show(name);
+    if (
+      !lines.length ||
+      !STORED_NAMES.some((m) => lines.includes(`managed_by: ${m}`) && lines.includes(`${m}_id: ${ctx.key_id}`)) ||
+      !(await Store.matches(new Secret(lines[0]), ctx.sha256))
+    ) {
+      throw new StoreError("pass: entry isn't Keystand's (marker/id/value mismatch); facts not written", {
+        kind: "refused",
+      });
+    }
+    const value = new Secret(lines[0]);
+    const keep = lines.slice(1).filter((l) => {
+      const k = l.split(":", 1)[0];
+      return l && !(facts.isFactField(k) && ![FIELD_ID, FIELD_SITE].includes(k));
+    });
+    const body = concat(value.reveal(), "\n" + keep.join("\n") + "\n" + PassStore.factLines(f));
+    await this.cli(["insert", "-m", "-f", "--", name], { stdin: new Secret(body), secrets: [value] });
+  }
+
+  override async readFacts(ptr: Pointer): Promise<Record<string, any> | null> {
+    const lines = await this.show(this.nameOf(ptr));
+    if (!STORED_NAMES.some((m) => lines.includes(`managed_by: ${m}`))) return null;
+    const out: Record<string, any> = {};
+    for (const l of lines.slice(1)) {
+      const i = l.indexOf(": ");
+      if (i < 0) continue;
+      const k = l.slice(0, i), v = l.slice(i + 2);
+      if (!facts.isFactField(k)) continue;
+      if (k === "keystand_history") (out[k] ??= []).push(v);
+      else out[k] = v;
+    }
+    return out;
+  }
+
+  override async findAll(): Promise<Pointer[]> {
+    const root = this.allowStore();
+    const out: Pointer[] = [];
+    for (const prefix of STORED_NAMES) {
+      const base = join(root, prefix);
+      if (!(await fs.isDir(base))) continue;
+      const sites = ((await fs.readDir(base)) ?? []).filter((e) => e.isDir && valid("site", e.name)).map((e) => e.name)
+        .sort();
+      for (const site of sites) {
+        const files = ((await fs.readDir(join(base, site))) ?? []).map((e) => e.name).filter((n) => n.endsWith(".gpg"))
+          .sort();
+        for (const f of files) {
+          const stem = f.slice(0, -4);
+          if (valid("key_id", stem)) {
+            out.push(pointer(this.name, `${prefix}/${site}/${stem}`, null, { key_id: stem, site }));
+          }
+        }
+      }
+    }
+    return out;
   }
 }
 

@@ -70,7 +70,10 @@ Deno.test("fingerprint: keyed, normalised like sha256, h1: + 32 hex", async () =
   const f = await FP.compute(a, KEY);
   assert(f.startsWith("h1:") && f.length === 35);
   assert(!f.includes(KEY.slice(0, 8)));
-  assert(FP.same(f, f) && !FP.same(f, f.slice(0, -1) + "0") && !FP.same(f, null) && !FP.same(null, null));
+  assert(
+    FP.same(f, f) && !FP.same(f, f.slice(0, -1) + (f.endsWith("0") ? "1" : "0")) && !FP.same(f, null) &&
+      !FP.same(null, null),
+  );
 });
 
 Deno.test("fingerprint: Keychain salt created once (over stdin) and reused", async () => {

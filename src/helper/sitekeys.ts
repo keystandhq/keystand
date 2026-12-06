@@ -8,6 +8,7 @@ import { maskFits, siteId, squash, structuralId } from "../core/rows.ts";
 import { CONFIRM_TYPE_RE, isObj, renderRowText } from "../core/recipe/lint_v1.ts";
 import { recipeMinEngine, stripFreeText } from "../core/feed.ts";
 import { siteLabel } from "../core/labels.ts";
+import { needsRowConfirm, viaOf } from "../core/facts.ts";
 import { isV2 } from "../core/recipe/types.ts";
 import { isStep } from "../core/recipe/names.ts";
 import { urlOn } from "../core/pyurl.ts";
@@ -89,6 +90,9 @@ export function siteRecord(
 
 /** [identity for the revoke job, problem]. Never a row position or a name alone. */
 export function revokeIdentity(e: Obj, recipe: any, key: string | null = null): [Obj | null, string | null] {
+  if (needsRowConfirm(e)) { // a vault's facts (even its site key id) are never a row identity
+    return [null, `this key came from a vault; confirm its row first: keystand match ${e.id} --pick (in a terminal)`];
+  }
   const sr = e.siteRecord ?? {};
   // a discovered row revoked by its own id (§3.4); never a structural "id" (that pins no row at all)
   const discoveredPin = e.origin === "discovered" && sr.siteKeyId && !structuralId(sr.siteKeyId);
@@ -271,6 +275,14 @@ export function revokeGate(e: Obj, c: RevokeCtx): Gate {
     return { ...ok(`${name} was already ${e.status === "gone" ? "gone from the site" : "revoked"}`), already: true };
   }
   if (c.driver === "unattended") return human("unattended", null, "the nightly job never revokes outside a rotation");
+  if (needsRowConfirm(e)) { // adopted from a vault (or a facts import): facts never authorise a revoke
+    return human(
+      "confirm_row",
+      null,
+      `${name} came from ${(viaOf(e) || "elsewhere").replace("vault:", "")}, so this machine hasn't seen its row on ` +
+        `the site; confirm the row yourself, in a terminal: keystand match ${e.id} --pick`,
+    );
+  }
   const g = gradeOf(e), mg = managementOf(e), origin = originOf(e), owner = ownerOf(e);
   if (g === "CONFLICT") return human("conflict", null, `conflicting evidence about ${name}: keystand resolve ${e.id}`);
   const consent = (need: string, reason: string, message: string): Gate => {

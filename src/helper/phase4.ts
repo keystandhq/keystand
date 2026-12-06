@@ -286,6 +286,7 @@ export async function getRoute(h: Helper, b: Obj): Promise<Res> {
         scope: b.scope && typeof b.scope === "object" ? b.scope : null,
         pickLabel,
         pickId,
+        account: typeof b.account === "string" ? b.account : null,
       });
     } catch (x) {
       if (x instanceof MintFailed) {

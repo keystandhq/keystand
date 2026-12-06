@@ -35,6 +35,7 @@ import {
 } from "./base.ts";
 import { redact, type SecretLike } from "./runner.ts";
 import { get, or, pyDumps, scopeOf } from "./_py.ts";
+import * as facts from "../../core/facts.ts";
 
 export { checkAddr };
 
@@ -200,6 +201,7 @@ export class VaultStore extends Store {
     const body = enc.encode(pyDumps({ data: { value: secret.revealStr(), ...meta } }));
     await this.call("POST", `${this.mount()}/data/${p}`, body, [secret]);
     if (ctx.meta && ctx.meta.length <= 512) meta[FIELD_PERMS] = ctx.meta; // custom_metadata values: up to 512 bytes
+    Object.assign(meta, facts.flat(ctx.facts, { maxLen: 512, skip: facts.OWN_FIELDS }));
     await this.call("POST", `${this.mount()}/metadata/${p}`, { custom_metadata: meta });
     return pointer(this.name, `${this.mount()}/${p}`, { addr: this.host(), mount: this.mount() });
   }
@@ -280,6 +282,69 @@ export class VaultStore extends Store {
 
   override describe(ptr: Pointer): string {
     return `Vault: ${scopeOf(ptr).addr} ${ptr.loc}`;
+  }
+
+  // ---- key facts: custom_metadata (values up to 512 bytes) ----
+  static override factsOnCreate = true;
+  static override markerItem = true;
+
+  override async writeFacts(ptr: Pointer, ctx: KeyCtx, f: Record<string, any>): Promise<void> {
+    const [mount, rest] = this.parse(ptr);
+    const cm = or(get(or(get(await this.call("GET", `${mount}/metadata/${rest}`), "data"), {}), "custom_metadata"), {});
+    const d = await this.call("GET", `${mount}/data/${rest}`);
+    const v = new Secret(or(get(or(get(or(get(d, "data"), {}), "data"), {}), "value"), ""));
+    if (
+      !isMarker(get(cm, "managed_by")) || fieldOf((n) => get(cm, n), "id") !== ctx.key_id ||
+      !(await Store.matches(v, ctx.sha256))
+    ) {
+      throw new StoreError("vault: secret isn't Keystand's (metadata/value mismatch); facts not written", {
+        kind: "refused",
+      });
+    }
+    const keep: Record<string, any> = {};
+    for (const [k, x] of Object.entries(cm)) {
+      if (!(facts.isFactField(k) && !facts.OWN_FIELDS.includes(k))) keep[k] = x;
+    }
+    // custom_metadata on this endpoint replaces the whole map, so the marker and id are sent again
+    Object.assign(keep, facts.flat(f, { maxLen: 512, skip: facts.OWN_FIELDS }));
+    await this.call("POST", `${mount}/metadata/${rest}`, { custom_metadata: keep }, [v]);
+  }
+
+  override async readFacts(ptr: Pointer): Promise<Record<string, any> | null> {
+    const [mount, rest] = this.parse(ptr);
+    const cm = or(get(or(get(await this.call("GET", `${mount}/metadata/${rest}`), "data"), {}), "custom_metadata"), {});
+    if (!isMarker(get(cm, "managed_by"))) return null;
+    const out: Record<string, any> = {};
+    for (const [k, x] of Object.entries(cm)) if (facts.isFactField(k) && typeof x === "string") out[k] = x;
+    return out;
+  }
+
+  override async findAll(): Promise<Pointer[]> {
+    const prefixes = this.opt("prefix") ? [this.opt("prefix") as string] : [...STORED_NAMES];
+    const out: Pointer[] = [];
+    for (const prefix of prefixes) {
+      let d: any;
+      try {
+        d = await this.call("GET", `${this.mount()}/metadata/${prefix}/?list=true`);
+      } catch (e) {
+        if (e instanceof StoreError && e.kind === "not_found") continue;
+        throw e;
+      }
+      const sites = (or(get(or(get(d, "data"), {}), "keys"), []) as unknown[])
+        .filter((x): x is string => typeof x === "string").map((x) => x.replace(/\/+$/, "")); // folders end in "/"
+      for (const site of sites) {
+        if (!valid("site", site)) continue;
+        const dd = await this.call("GET", `${this.mount()}/metadata/${prefix}/${site}/?list=true`);
+        for (const k of or(get(or(get(dd, "data"), {}), "keys"), []) as unknown[]) {
+          if (!valid("key_id", k)) continue;
+          out.push(pointer(this.name, `${this.mount()}/${this.path(site, k as string, prefix)}`, {
+            addr: this.host(),
+            mount: this.mount(),
+          }, { key_id: k, site }));
+        }
+      }
+    }
+    return out;
   }
 }
 

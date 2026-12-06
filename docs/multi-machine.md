@@ -1,8 +1,8 @@
 # Several machines: the key and its facts travel together in the vault
 
-Status: built in keystand-py (2026-12-06), all seven build steps; Deno port pending (`tests/deno/DIFFERENCES.md`,
-"Pending port"). Agreed 2026-12-06 after a two-sided review (vault-as-record vs ledger-as-authority); this is the
-hybrid both sides converged on. How the Python build does it: "As built" below.
+Status: built in both builds (keystand-py and the Deno `keystand`, 2026-12-06), all seven build steps, with
+differential tests. Agreed 2026-12-06 after a two-sided review (vault-as-record vs ledger-as-authority); this is the
+hybrid both sides converged on. How it is built: "As built" below.
 
 ## The problem
 
@@ -22,7 +22,7 @@ name on the site, when it expires, where else it went and how to rotate it stay 
 5. **Any machine with Chrome can rotate or revoke**, after one human tap confirming the row on the site (a fresh
    `match`, helped by the site key id from the vault). Every in-page revoke check still runs. There is no "home
    machine" to manage; the last machine that verified the row is recorded in the history.
-6. **No vault (`.env` only):** machines don't know about each other. `keystand ledger export` / `import` copies the
+6. **No vault (`.env` only):** machines don't know about each other. `keystand facts export` / `import` copies the
    history (facts only, never values) by hand.
 
 ## What goes in the vault item
@@ -135,11 +135,19 @@ Store, Chrome sync installs it on every computer of that profile.
 4. `adopt --from <store>`.
 5. The `keystand_minting` marker.
 6. One-tap `match` from the vault hint, then rotate/revoke from any Chrome machine.
-7. `ledger export` / `import`; `aws-sm`, `gcp-sm` and Doppler companion writers.
+7. `facts export` / `import`; `aws-sm`, `gcp-sm` and Doppler companion writers.
 
-Each step: built in keystand-py (2026-12-06); Deno port pending.
+Each step: built in both builds (2026-12-06).
 
-## As built (keystand-py)
+## As built
+
+Python: `kgstores/facts.py`, `kgstores/multi.py`, the adapters in `kgstores/`. Deno: straight translations in
+`src/core/facts.ts` (pure, differential-tested against the Python module: `tests/deno/facts_test.ts`),
+`src/helper/multi.ts`, `src/helper/flow.ts` and the adapters in `src/helper/stores/` (`tests/deno/facts_stores_test.ts`,
+`tests/deno/multi_machine_test.ts`). The file commands are `facts export|import <file>` in both builds (Deno already
+used `ledger export|import` for its SQLite <-> ledger.json sync); the file's schema is `keystand.facts-export/1`, and
+files written as `keystand.ledger-export/1` before the rename are still read. The default machine label is the short hostname in
+both builds (the Deno helper and CLI profiles allow `--allow-sys=hostname` for this); `machine_label` overrides it.
 
 - **Facts** (`kgstores/facts.py`): `build(entry)` computes each `keystand_*` field from one named ledger field and
   validates it (allowlist; key-like or path-like values are dropped); `parse(raw)` validates what a store gives back
@@ -162,7 +170,7 @@ Each step: built in keystand-py (2026-12-06); Deno port pending.
   (`action: "minting_elsewhere"`). Best effort: a vault that can't be written doesn't block the mint.
 - **Reuse/adopt from a vault**: `get` adopts an item only when its facts don't say revoked/rotating/invalid and,
   with `--account`, only that account's. `adopt --from <store>` rebuilds rows without a `siteRecord`; `list` and
-  `check` show/check keys known only from facts. Rows from a vault (or a ledger import) need one `match <id> --pick`
+  `check` show/check keys known only from facts. Rows from a vault (or a facts import) need one `match <id> --pick`
   by a human at a terminal before rotate/revoke (`needs_human`, `reason: "confirm_row"`); the pick is strong at most.
 - **Left out on purpose**: a vault-only `check` never writes `invalid` (two answers 10+ minutes apart need state
   this machine doesn't keep for an untracked key; adopt it). Doppler has no `find_all`, so `list`/`adopt --from`

@@ -35,6 +35,7 @@ import {
 } from "./base.ts";
 import type { Result } from "./runner.ts";
 import { get, or, pyDumps, scopeOf } from "./_py.ts";
+import * as facts from "../../core/facts.ts";
 
 export class OpStore extends Store {
   static override storeName = "op";
@@ -181,7 +182,21 @@ export class OpStore extends Store {
         { id: FIELD_ID, label: FIELD_ID, type: "STRING", value: ctx.key_id },
         { id: FIELD_SITE, label: FIELD_SITE, type: "STRING", value: ctx.site },
         ...(ctx.meta ? [{ id: FIELD_PERMS, label: FIELD_PERMS, type: "STRING", value: ctx.meta }] : []),
+        ...OpStore.factFields(facts.flat(ctx.facts, { skip: facts.OWN_FIELDS })),
       ],
+      ...(ctx.facts ? { sections: [OpStore.SECTION] } : {}),
+    }));
+  }
+
+  static readonly SECTION = { id: "keystand", label: "Keystand" };
+
+  private static factFields(flat: Record<string, string>): any[] {
+    return Object.entries(flat).map(([k, v]) => ({
+      id: k,
+      label: k,
+      type: "STRING",
+      value: v,
+      section: { id: OpStore.SECTION.id },
     }));
   }
 
@@ -291,6 +306,78 @@ export class OpStore extends Store {
   override describe(ptr: Pointer): string {
     const sc = scopeOf(ptr);
     return `1Password: ${sc.vault ?? "?"} / ${sc.title ?? ptr.loc}`;
+  }
+
+  // ---- key facts: fields in a "Keystand" section (keystand_id/site/perms stay where create put them) ----
+  static override factsOnCreate = true;
+  static override markerItem = true;
+
+  private static async isOurs(item: any, ctx: KeyCtx): Promise<boolean> {
+    const cred = or(OpStore.field(item, "credential"), "");
+    return OpStore.ours(item) && fieldOf((n) => OpStore.field(item, n), "id") === ctx.key_id &&
+      await Store.matches(new Secret(cred), ctx.sha256);
+  }
+
+  override async writeFacts(ptr: Pointer, ctx: KeyCtx, f: Record<string, any>): Promise<void> {
+    this.checkPointer(ptr);
+    const vault = this.vaultOf(ptr);
+    const item = await this.getItem(ptr.loc, vault);
+    if (!(await OpStore.isOurs(item, ctx))) {
+      throw new StoreError("op: item isn't Keystand's (tag/id/value mismatch); facts not written", { kind: "refused" });
+    }
+    const cred = new Secret(or(OpStore.field(item, "credential"), ""));
+    const fresh = facts.flat(f, { skip: facts.OWN_FIELDS });
+    const fields = (or(get(item, "fields"), []) as any[]).filter((x) =>
+      !(facts.isFactField(get(x, "label")) && !facts.OWN_FIELDS.includes(get(x, "label")))
+    );
+    item.fields = [...fields, ...OpStore.factFields(fresh)];
+    const secs = (or(get(item, "sections"), []) as any[]).filter((x) =>
+      x && typeof x === "object" && !Array.isArray(x) && x.id !== OpStore.SECTION.id
+    );
+    item.sections = [...secs, ...(Object.keys(fresh).length ? [OpStore.SECTION] : [])];
+    await this.cli(["item", "edit", ptr.loc, "--format", "json", ...this.common(vault)], {
+      stdin: new Secret(pyDumps(item)),
+      secrets: [cred],
+    });
+  }
+
+  override async readFacts(ptr: Pointer): Promise<Record<string, any> | null> {
+    this.checkPointer(ptr);
+    const item = await this.getItem(ptr.loc, this.vaultOf(ptr));
+    if (!OpStore.ours(item)) return null;
+    const out: Record<string, any> = {};
+    for (const x of or(get(item, "fields"), []) as any[]) {
+      const k = get(x, "label"), v = get(x, "value");
+      if (facts.isFactField(k) && typeof v === "string") out[k] = v;
+    }
+    return out;
+  }
+
+  override async findAll(): Promise<Pointer[]> {
+    const out: Pointer[] = [], seen = new Set<string>(), failed: StoreError[] = [];
+    const vaults = this.readVaults();
+    for (const vault of vaults) {
+      let items: any[];
+      try {
+        items = await this.items(vault);
+      } catch (e) {
+        if (!(e instanceof StoreError)) throw e;
+        failed.push(e);
+        continue;
+      }
+      for (const i of items) {
+        const parsed = parseItemName(get(i, "title"));
+        if (parsed && OpStore.ours(i) && !seen.has(i.id)) {
+          seen.add(i.id);
+          out.push(pointer(this.name, validate("opaque", i.id)!, { vault, title: i.title }, {
+            key_id: parsed[1],
+            site: parsed[0],
+          }));
+        }
+      }
+    }
+    if (failed.length && (this.opt("vault") || failed.length === vaults.length)) throw failed[failed.length - 1];
+    return out;
   }
 }
 

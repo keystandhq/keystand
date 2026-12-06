@@ -199,8 +199,8 @@ Deno.test({
       const g = await t.cli("get", "mockdash", "--env", `${t.proj}/.env`, "--json");
       assertEquals(g.json?.status, "ok", g.out + g.err);
       assertEquals(g.json?.action, "minted");
-      // decision 7: no backup copy by default; the project's .env is where Keyrack reads the key from
-      assertEquals(g.json?.delivered.map((d: Obj) => d.store).sort(), ["env"]);
+      // the default delivery set: the project's .env plus the Keychain (on unless "keychain": false)
+      assertEquals(g.json?.delivered.map((d: Obj) => d.store).sort(), ["env", "keychain"]);
       const id = g.json!.key_id;
       const env = await Deno.readTextFile(`${t.proj}/.env`);
       assert(env.includes(`MOCKDASH_API_KEY=${FAKE_KEY}`), "the key is in .env");

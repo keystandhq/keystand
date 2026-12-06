@@ -116,7 +116,7 @@
   "revoke": {
     "value": {
       "where": "https://id.atlassian.com/manage-profile/security/api-tokens",
-      "how": "Row button carries aria-label 'Revoke token <name>' (substring 'Revoke token' cannot collide with the global 'Revoke all API tokens'); confirm modal 'Are you sure you want to permanently revoke your API token <name>? Revoking an API token is not reversible.' with Cancel | Revoke — plain click, no typed confirmation, no isTrusted gating; the row vanishes immediately."
+      "how": "Row button aria-label 'Revoke token <name>' (can't collide with the global 'Revoke all API tokens'); confirm modal 'Are you sure you want to permanently revoke your API token <name>?' with Cancel | Revoke: a plain click, no typed confirmation, no isTrusted gating; the row vanishes at once."
     },
     "source": "https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/",
     "fetchedAt": "2026-12-06",
