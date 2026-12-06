@@ -396,7 +396,7 @@ function renderPage(p: Page, all: Page[]): string {
   const pricing = `<section id="pricing">
   <h2>Is the ${esc(p.name.replace(/ api$/i, ""))} API free?</h2>
   <p>${inline(f.pricing.summary ?? "Not checked yet.")}</p>
-  <p class="cat-others">Comparing free tiers across all ${all.length} sites: <a href="/free-ai-api-keys/">free API keys, compared</a>.</p>
+  <p class="cat-others">Comparing free tiers across all ${all.length} sites: <a href="/free-ai-api-keys/">free API keys, compared</a>. What keys look like: <a href="/api-key-formats/">API key formats</a>.</p>
   ${d.pricing?.note ? `<p class="note">${inline(d.pricing.note)}</p>` : ""}
   ${sourceLink(d.pricing)}
 </section>`;
@@ -1067,6 +1067,76 @@ function renderFreeMd(pages: Page[]): string {
   return out.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
 }
 
+// ---------- the key-format reference hub ----------
+
+function renderFormatsHtml(pages: Page[]): string {
+  const rows = [...pages].sort((a, b) => a.name.localeCompare(b.name));
+  const prefixN = pages.filter((p) => facts(p).prefixes.length > 0).length;
+  const shownN = pages.filter((p) => facts(p).shownOnce === true).length;
+  const total = pages.length;
+  const url = `${SITE_URL}/api-key-formats/`;
+  const title = `API key formats: prefixes and lengths for ${total} sites (${new Date().getFullYear()}) · ${BRAND}`;
+  const desc = `${prefixN} of ${total} keys start with a known prefix. Lengths, shown-only-once warnings and env vars for every site, each with its checked date.`;
+  const once = (v: boolean | null) => (v === true ? "yes" : v === false ? "no" : "not stated");
+  const body = `<div class="wrap">
+  <nav class="crumbs" aria-label="Breadcrumb"><a href="/keys/">API keys</a><span>/</span>formats</nav>
+  <header class="page-head">
+    <h1>API key formats</h1>
+    <p class="lede">${prefixN} of the ${total} keys below start with a recognizable prefix; ${shownN} of the sites warn that the key is shown only once, so copy it when you make it. Each row links to that site's page: where the key lives, what it costs, how to test it and how to revoke it.</p>
+  </header>
+  <div class="table-wrap"><table><thead><tr><th>Site</th><th>Starts with</th><th>Length</th><th>Shown only once</th><th>Env var</th></tr></thead><tbody>${
+    rows.map((p) => {
+      const f = facts(p);
+      return `<tr><td><a href="/keys/${p.site}/">${esc(p.name)}</a></td><td>${
+        f.prefixes.length ? `<code>${esc(f.prefixes.join(", "))}</code>` : "not documented"
+      }</td><td>${f.length ?? "not documented"}</td><td>${once(f.shownOnce)}</td><td>${
+        f.env ? `<code>${esc(f.env)}</code>` : "not stated"
+      }</td></tr>`;
+    }).join("")
+  }</tbody></table></div>
+  <p class="cat-others">Comparing costs? <a href="/free-ai-api-keys/">Free API keys, compared</a> · <a href="/keys/">every site</a>, page by page.</p>
+</div>`;
+  const ld = [
+    {
+      "@context": "https://schema.org",
+      "@type": "BreadcrumbList",
+      itemListElement: [
+        { "@type": "ListItem", position: 1, name: BRAND, item: `${SITE_URL}/` },
+        { "@type": "ListItem", position: 2, name: "API keys", item: `${SITE_URL}/keys/` },
+        { "@type": "ListItem", position: 3, name: "API key formats", item: url },
+      ],
+    },
+  ];
+  return layout({ title, desc, url, body, ld });
+}
+
+function renderFormatsMd(pages: Page[]): string {
+  const rows = [...pages].sort((a, b) => a.name.localeCompare(b.name));
+  const prefixN = pages.filter((p) => facts(p).prefixes.length > 0).length;
+  const out: string[] = [
+    "# API key formats",
+    "",
+    `${prefixN} of the ${pages.length} keys start with a recognizable prefix. Lengths, shown-only-once warnings and env vars for every site.`,
+    "",
+    "| Site | Starts with | Length | Shown only once | Env var |",
+    "|---|---|---|---|---|",
+  ];
+  for (const p of rows) {
+    const f = facts(p);
+    const once = f.shownOnce === true ? "yes" : f.shownOnce === false ? "no" : "not stated";
+    out.push(
+      `| [${p.name}](${SITE_URL}/keys/${p.site}/) | ${f.prefixes.join(", ") || "not documented"} | ${
+        f.length ?? "not documented"
+      } | ${once} | ${f.env ?? "not stated"} |`,
+    );
+  }
+  out.push(
+    "",
+    `Comparing costs: ${SITE_URL}/free-ai-api-keys/. You make the account; ${BRAND} makes the key: \`${CLI} get <site>\`.`,
+  );
+  return out.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
+}
+
 function renderKeysIndex(pages: Page[]): string {
   return layout({
     title: `How to get an API key for ${pages.length} AI and developer services · ${BRAND}`,
@@ -1075,7 +1145,7 @@ function renderKeysIndex(pages: Page[]): string {
     } and more: free tiers, key formats, testing and revoking.`,
     url: `${SITE_URL}/keys/`,
     body:
-      `<div class="wrap page-head"><h1>API keys, site by site</h1><p class="lede">Where each key lives, what it costs, what it looks like, and how to get it with one command.</p><p class="cat-others">Hunting a free tier? <a href="/free-ai-api-keys/">Free API keys, compared</a>.</p></div>${
+      `<div class="wrap page-head"><h1>API keys, site by site</h1><p class="lede">Where each key lives, what it costs, what it looks like, and how to get it with one command.</p><p class="cat-others">Hunting a free tier? <a href="/free-ai-api-keys/">Free API keys, compared</a>. Curious what a key looks like? <a href="/api-key-formats/">API key formats</a>.</p></div>${
         directory(pages, "All sites")
       }`,
   });
@@ -1329,6 +1399,8 @@ export async function build(out = OUT): Promise<string[]> {
   }
   await put("free-ai-api-keys/index.html", renderFreeHtml(pages));
   await put("free-ai-api-keys.md", renderFreeMd(pages));
+  await put("api-key-formats/index.html", renderFormatsHtml(pages));
+  await put("api-key-formats.md", renderFormatsMd(pages));
   await put(
     "keys/index.json",
     JSON.stringify(
@@ -1376,6 +1448,7 @@ export async function build(out = OUT): Promise<string[]> {
       "## Compare",
       "",
       `- [Free API keys, compared](${SITE_URL}/free-ai-api-keys.md): which of the ${pages.length} sites have a free tier, which want a card, key prefixes and env vars`,
+      `- [API key formats](${SITE_URL}/api-key-formats.md): prefixes, lengths, shown-only-once warnings and env vars for every site`,
       "",
       "## Data",
       "",
@@ -1394,6 +1467,9 @@ export async function build(out = OUT): Promise<string[]> {
         `  <url><loc>${SITE_URL}/</loc></url>`,
         `  <url><loc>${SITE_URL}/keys/</loc></url>`,
         `  <url><loc>${SITE_URL}/free-ai-api-keys/</loc><lastmod>${
+          pages.map(lastmod).filter(Boolean).sort().at(-1)
+        }</lastmod></url>`,
+        `  <url><loc>${SITE_URL}/api-key-formats/</loc><lastmod>${
           pages.map(lastmod).filter(Boolean).sort().at(-1)
         }</lastmod></url>`,
         `  <url><loc>${SITE_URL}/docs/</loc></url>`,
