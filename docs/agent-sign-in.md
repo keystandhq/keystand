@@ -92,8 +92,8 @@ Rules (enforced and tested in both builds):
 - Every attempt is logged in the run as `signin: <route> ok|stopped (<reason>)` with fixed route and reason kinds
   (`SIGNIN_ROUTES`, `SIGNIN_REASONS`), never page text, plus `terms accepted: <site> [terms URL on the recipe's
   domains, origin + path]` and `consent accepted (basic identity): <site> <provider>`. The get result carries them
-  (`signin`); keystand-py re-validates them (`kgstores/signin.py`) and appends them to the new key's ledger history.
-  The Deno helper doesn't record them yet (tests/deno/DIFFERENCES.md, pending port).
+  (`signin`); both helpers re-validate them (`kgstores/signin.py`, `src/core/signin.ts`) and append them to the new
+  key's ledger history.
 
 ## Tests
 

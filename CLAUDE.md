@@ -122,8 +122,13 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
 - Built-in store adapters only: **no webhook/http/exec/script store and no plugin loading, ever.** Only the global
   `~/.keystand/config.json` may define stores, endpoints, binaries or env forwarding; `.keystand.json` may only choose
   among enabled stores. **No `KEYSTAND_*` env var selects or redirects a store.**
-- The recovery store (Keychain / secret-tool) always gets a minted key first. No plaintext-file fallback: without
-  one, Keystand refuses to mint.
+- The Keychain (secret-tool on Linux; the "recovery store") is one of every project's stores by default; the user
+  can turn it off (`"keychain": false` in the global config, or for one project in `.keystand.json`). It is always
+  the safety net: if a mint's delivery to every chosen store that can read a key back fails, the key goes to the
+  Keychain temporarily (pointer `temp`), the row keeps its `pending` deliveries, and `sync` deletes that copy (our
+  marker and matching id only) once the key is where the user wanted it. A key shown only once is never lost. No
+  plaintext-file fallback: with no Keychain and no chosen store that can read a key back, Keystand refuses to mint.
+  `import` respects the setting too (Keychain off: the chosen readable stores, no safety net; none: exit 2).
 - Before a mint every target store must be ready, else exit 2. A `pending` ledger row is written before the mint.
   **The mint is never retried automatically**; failed deliveries go to `pending` for `keystand sync`. If a key exists
   but its stores are locked, refuse to mint a duplicate (`--new` overrides).

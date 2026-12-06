@@ -242,7 +242,7 @@ export async function build(root: string, sc: ProjectScan, recipes: Obj, cfg: Co
   const m = sc.markers;
   const why = vault
     ? `${usable[vault].why} and your global config enables ${vault}`
-    : "no vault detected that your global config enables: .env (gitignored) + recovery store (the default)";
+    : 'no vault detected that your global config enables: .env (gitignored) + the Keychain (the default; "keychain": false turns it off)';
   const run = runCommand(used, sc.start, ".env", m.op?.env_file ?? null, mergedOpt(cfg, m, "infisical", "environment"));
   const notes: string[] = [];
   if (gh && used.has("gh-secret")) {

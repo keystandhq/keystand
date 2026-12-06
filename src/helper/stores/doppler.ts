@@ -18,7 +18,11 @@ import {
   validate,
 } from "./base.ts";
 import type { Result } from "./runner.ts";
-import { lastPart, rstripBytes, scopeOf } from "./_py.ts";
+import { lastPart, pyDumps, rstripBytes, scopeOf } from "./_py.ts";
+import * as facts from "../../core/facts.ts";
+
+const COMPANION = "KEYSTAND_META__";
+const COMPANION_RE = /^KEYSTAND_META__[A-Z][A-Z0-9_]{0,63}$/;
 
 export class DopplerStore extends Store {
   static override storeName = "doppler";
@@ -105,12 +109,61 @@ export class DopplerStore extends Store {
     }
     if (!(await Store.matches(cur, ctx.sha256))) return "absent"; // someone changed it since: not our key any more
     await this.cli(["secrets", "delete", variable, "--yes", "--silent", ...a]);
+    try { // its facts go with it (only a companion that names this key)
+      if ((await this.readFacts(ptr))?.keystand_id === ctx.key_id) {
+        await this.cli(["secrets", "delete", DopplerStore.companion(variable), "--yes", "--silent", ...a]);
+      }
+    } catch (e) {
+      if (!(e instanceof StoreError)) throw e;
+    }
     return "deleted";
   }
 
   override describe(ptr: Pointer): string {
     const sc = scopeOf(ptr);
     return `Doppler: ${sc.project}/${sc.config} ${lastPart(String(ptr.loc), "/")}`;
+  }
+
+  // ---- key facts: the companion secret KEYSTAND_META__<VAR> (JSON, no value) ----
+  static companion(variable: string): string {
+    const name = COMPANION + variable;
+    if (!COMPANION_RE.test(name)) {
+      throw new StoreError("doppler: variable name too long for a facts companion", { kind: "invalid" });
+    }
+    return name;
+  }
+
+  override async writeFacts(ptr: Pointer, ctx: KeyCtx, f: Record<string, any>): Promise<void> {
+    const [a, variable] = this.parse(ptr);
+    const cur = await this.read(ptr);
+    if (!(await Store.matches(cur, ctx.sha256))) {
+      throw new StoreError(`doppler: ${variable} holds another value now; facts not written`, { kind: "refused" });
+    }
+    const body: Record<string, any> = {};
+    for (const k of Object.keys(f ?? {}).filter(facts.isFactField).sort()) body[k] = f[k]; // json.dumps(sort_keys=True)
+    await this.cli(["secrets", "set", DopplerStore.companion(variable), "--silent", "--no-interactive", ...a], {
+      stdin: new Secret(pyDumps(body)),
+      secrets: [cur],
+    });
+  }
+
+  override async readFacts(ptr: Pointer): Promise<Record<string, any> | null> {
+    const [a, variable] = this.parse(ptr);
+    let r: Result;
+    try {
+      r = await this.cli(["secrets", "get", DopplerStore.companion(variable), "--plain", ...a]);
+    } catch (e) {
+      if (e instanceof StoreError && e.kind === "not_found") return null;
+      throw e;
+    }
+    let d: unknown;
+    try {
+      d = JSON.parse(new TextDecoder().decode(r.out) || "null");
+    } catch {
+      return null;
+    }
+    if (!d || typeof d !== "object" || Array.isArray(d)) return null;
+    return Object.fromEntries(Object.entries(d).filter(([k]) => facts.isFactField(k)));
   }
 }
 

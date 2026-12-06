@@ -401,6 +401,16 @@ Deno.test("config: delivery plans and errors match kgstores/config.py (incl. sin
     { config: { ...salt }, site: "groq", project: { sites: { groq: { perms: ["BAD"] } } } },
     { config: { ...salt }, site: "groq", project: { env_file: "secrets.txt" } },
     { config: { ...salt }, site: "Bad Site" },
+    // the Keychain: on by default, off globally or per project (either way), listed by hand stays, bad values refused
+    { config: { ...salt, keychain: false }, site: "groq" },
+    { config: { ...salt, keychain: false, default: ["env", "op"] }, site: "groq" },
+    { config: { ...salt, keychain: false }, site: "groq", to: "env,keychain" },
+    { config: { ...salt, keychain: false }, site: "groq", to: "gh-secret:repo=me/app" },
+    { config: { ...salt }, site: "groq", project: { keychain: false } },
+    { config: { ...salt, keychain: false }, site: "groq", project: { keychain: true } },
+    { config: { ...salt }, site: "groq", to: "op", project: { keychain: false } },
+    { config: { ...salt, keychain: "no" }, site: "groq" },
+    { config: { ...salt }, site: "groq", project: { keychain: 0 } },
   ];
   const py = await oracle<Obj[]>("config", cases);
   cases.forEach((c, i) => {
@@ -411,7 +421,7 @@ Deno.test("config: delivery plans and errors match kgstores/config.py (incl. sin
         to: c.to,
         project: c.project !== undefined ? checkProject(structuredClone(c.project)) : null,
       });
-      r = { targets: pl.targets, recovery: pl.recovery, source: pl.source, strict: pl.strict };
+      r = { targets: pl.targets, recovery: pl.recovery, source: pl.source, strict: pl.strict, keychain: pl.keychain };
     } catch (e) {
       if (
         !(e instanceof ConfigError) && (e as Error).name !== "InvalidIdent" &&

@@ -22,8 +22,10 @@ import { type Flow, Project, projectRoot, setOn } from "../helper/flow.ts";
 import { Secret, StoreError, StoreStatus } from "../helper/stores/base.ts";
 import { STORES } from "../helper/stores/registry.ts";
 import { checkKey } from "../helper/check.ts";
-import { parseDuration, Rotator } from "../helper/rotate.ts";
-import { keyFlags, rotateGate } from "../helper/sitekeys.ts";
+import { confirmRowText, parseDuration, Rotator } from "../helper/rotate.ts";
+import * as facts from "../core/facts.ts";
+import * as multi from "../helper/multi.ts";
+import { keyFlags, recipePrefix, rotateGate } from "../helper/sitekeys.ts";
 import * as where from "../helper/where.ts";
 import { call, type Ctx, HelperDown, UsageError } from "./next.ts";
 
@@ -306,6 +308,15 @@ export async function cmdRevoke(c: Ctx, pos: string[], f: Flags): Promise<number
       );
     }
   }
+  if (facts.needsRowConfirm(e)) { // adopted from a vault: facts never authorise a revoke (docs/multi-machine.md)
+    return out("needs_human", {
+      entry: e,
+      reason: "confirm_row",
+      error: "this machine hasn't confirmed the key's row on the site",
+      human: human(confirmRowText(e), `keystand revoke ${e.id} --yes`),
+      siteKeyIdHint: e.siteKeyIdHint ?? null,
+    });
+  }
   // The helper never takes "a human is here" from the request: anything beyond --yes (a key Keystand didn't make,
   // in use, would break) needs a click in the Keystand popup, which the helper asks for itself.
   if (driverOf(f) === "human") c.err("keystand: if Keystand asks, approve it in the Keystand popup (Chrome toolbar)");
@@ -432,6 +443,8 @@ export async function cmdImport(c: Ctx, pos: string[], f: Flags, m: Multi): Prom
     const given = !!(m["--perm"]?.length || m["--scope"]?.length);
     res = await withFlow(c, (fl) =>
       fl.importKey(site, new Secret(v!), {
+        start: Deno.cwd(),
+        envFile: envPath,
         varName,
         label: str(f, "--label"),
         account: str(f, "--account"),
@@ -510,6 +523,11 @@ export async function cmdLabel(c: Ctx, pos: string[], f: Flags): Promise<number>
     });
     if (ret !== null) return ret;
     const { e, old } = done!;
+    try { // docs/multi-machine.md: the new name and a history line go to every vault item that carries facts
+      await fl.refreshFacts(e.id, { event: "label renamed", detail: facts.detail(old || "(none)", "->", newLabel) });
+    } catch (x) {
+      if (!(x instanceof StoreError || x instanceof InvalidIdent)) throw x;
+    }
     const siteName = labels.siteLabel(e);
     const note = "ledger only" + (siteName !== newLabel ? `; on ${e.site} it is still called ${siteName}` : "");
     return out(0, "ok", `${e.id} renamed ${old || "(no label)"} -> ${newLabel} (${note})`, {
@@ -1165,6 +1183,118 @@ export async function cmdLedger(c: Ctx, pos: string[], f: Flags): Promise<number
       ...((await importJson(c.home)) ?? { imported: 0, kept: 0 }),
     });
   } else throw new UsageError("ledger status | export | import");
+  return 0;
+}
+
+// ---------------------------------------------------------------- several machines (docs/multi-machine.md)
+/** Keys known only from vault facts (not in this ledger), for `list`: null when no vault that carries facts is
+ * configured. No value is read. */
+export async function vaultListRows(home: string): Promise<{ rows: Obj[]; errors: Obj[] } | null> {
+  let fl: Flow;
+  try {
+    fl = await flowFor(home, { cwd: Deno.cwd() });
+  } catch (x) {
+    if (x instanceof ConfigError) return null;
+    throw x;
+  }
+  try {
+    if (!multi.vaultSources(fl).length) return null;
+    const [found, errors] = await multi.vaultKeys(fl);
+    return { rows: found.map(multi.listRow), errors };
+  } catch (x) {
+    if (x instanceof StoreError || x instanceof InvalidIdent) return null;
+    throw x;
+  } finally {
+    closeFlow(fl);
+  }
+}
+
+/** `keystand adopt --from <store>`: ledger rows from a vault's key facts (no row identity). */
+export async function cmdAdopt(c: Ctx, pos: string[], f: Flags): Promise<number> {
+  const name = str(f, "--from") ?? pos[0];
+  if (!name) throw new UsageError("adopt --from <store> [--json]");
+  if (!(name in STORES)) {
+    c.err(`keystand: unknown store ${name}`);
+    return 1;
+  }
+  let fl: Flow;
+  try {
+    fl = await flowFor(c.home, { cwd: Deno.cwd() });
+  } catch (x) {
+    if (x instanceof ConfigError) {
+      c.err(`keystand: ~/.keystand/config.json: ${x.message}`);
+      return 1;
+    }
+    throw x;
+  }
+  let res: Obj;
+  try {
+    res = await multi.adoptFrom(
+      fl,
+      name,
+      async (s) =>
+        pyMatch(SITE_RE, s) ? recipePrefix((await resolveRecipe(s, { ...c.places, warn: () => {} }))[0]) : "",
+    );
+  } finally {
+    closeFlow(fl);
+  }
+  if (f["--json"]) c.out(dumps(res, { indent: 2 }));
+  else {
+    if (res.error) c.err(`keystand: ${res.error}`);
+    for (const k of res.adopted) {
+      c.out(
+        `keystand: adopted ${k.key_id}  ${k.site}  ${k.label || "(no label)"}` + (k.account ? `  (${k.account})` : "") +
+          (k.madeOn ? `  made on ${k.madeOn}` : ""),
+      );
+    }
+    for (const k of res.skipped) c.err(`keystand: skipped ${k.key_id} (${k.site}): ${k.why}`);
+    for (const x of res.errors) c.err(`keystand: ${x.store}: ${x.message}`);
+    if (!res.adopted.length && !res.error) c.out(`keystand: nothing new to adopt from ${name}`);
+    for (const n of res.notes ?? []) c.out(`keystand: ${n}`);
+  }
+  return ({ ok: 0, partial: 3 } as Obj)[res.status] ?? 1;
+}
+
+/** `keystand facts export <file>` / `facts import <file>`: key facts and history only, for machines without a shared
+ * vault. Never values, hints, hashes, paths or row identity. */
+export async function cmdFacts(c: Ctx, pos: string[], f: Flags): Promise<number> {
+  const [sub, file] = pos;
+  if (!["export", "import"].includes(sub) || !file) throw new UsageError("facts export <file> | facts import <file>");
+  const asJson = !!f["--json"];
+  if (sub === "export") {
+    let n: number;
+    try {
+      n = await withFlow(c, async (fl) => {
+        const data = multi.exportFacts(await fl.ledger.load(), fl.cfg.machineLabel());
+        await multi.writeExport(file, data);
+        return data.keys.length;
+      });
+    } catch (x) {
+      c.err(`keystand: couldn't write the export: ${(x as Error)?.message ?? x}`);
+      return 1;
+    }
+    c.out(
+      asJson
+        ? dumps({ schema: "keystand.facts/1", action: "export", keys: n }, { indent: 2 })
+        : `keystand: exported ${n} key(s): facts and history only (0600; no values)`,
+    );
+    return 0;
+  }
+  let res: Obj;
+  try {
+    const data = await multi.readExport(file);
+    res = await withFlow(c, (fl) => multi.importFacts(fl, data));
+  } catch (x) {
+    c.err(`keystand: couldn't import: ${(x as Error).message}`);
+    return 1;
+  }
+  if (asJson) c.out(dumps({ schema: "keystand.facts/1", action: "import", ...res }, { indent: 2 }));
+  else {
+    c.out(
+      `keystand: imported ${res.imported.length} key(s) as \`elsewhere\` (listed only; never used, checked or ` +
+        `revoked here), added history to ${res.merged.length}, skipped ${res.skipped.length}`,
+    );
+  }
   return 0;
 }
 

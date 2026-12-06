@@ -338,7 +338,8 @@ export async function cmdCheck(c: Ctx, pos: string[], flags: Record<string, stri
     (d) =>
       d.checks.length
         ? d.checks.map((x: Obj) =>
-          `${x.key_id}  ${String(x.site).padEnd(10)} ${String(x.validity).padEnd(8)}${x.why ? `  (${x.why})` : ""}`
+          `${x.key_id}  ${String(x.site).padEnd(10)} ${String(x.validity).padEnd(8)}` +
+          (x.readFrom ? `  (read from ${x.readFrom})` : "") + (x.why ? `  (${x.why})` : "")
         )
         : ["keystand: no active keys to check"],
   );

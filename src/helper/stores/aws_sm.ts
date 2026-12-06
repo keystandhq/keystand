@@ -30,7 +30,8 @@ import {
   StoreStatus,
 } from "./base.ts";
 import { type Result, withSecretFile } from "./runner.ts";
-import { get, needHome, or } from "./_py.ts";
+import { get, needHome, or, pyDumps } from "./_py.ts";
+import * as facts from "../../core/facts.ts";
 
 export class AwsSmStore extends Store {
   static override storeName = "aws-sm";
@@ -246,6 +247,88 @@ export class AwsSmStore extends Store {
 
   override describe(ptr: Pointer): string {
     return `AWS Secrets Manager: ${ptr.loc}`;
+  }
+
+  // ---- key facts: tags (values up to 256 chars of letters, digits, spaces and _ . : / = + - @; no history) ----
+  static override markerItem = true;
+  static override markerKeep = true; // a deleted secret's name stays reserved for the recovery window
+  static readonly TAG_VALUE = /^[\p{L}\p{N}_ .:/=+\-@]{1,256}$/u;
+
+  static factTags(f: Record<string, any> | null): Record<string, string> {
+    const flat = facts.flat(f, { maxLen: 256, history: false, skip: facts.OWN_FIELDS });
+    if ("keystand_delivered" in flat) flat.keystand_delivered = flat.keystand_delivered.replaceAll(", ", " ");
+    return Object.fromEntries(Object.entries(flat).filter(([, v]) => AwsSmStore.TAG_VALUE.test(v)));
+  }
+
+  override async writeFacts(ptr: Pointer, ctx: KeyCtx, f: Record<string, any>): Promise<void> {
+    const name = this.nameOf(ptr);
+    const cur = await this.describeSecret(name);
+    const t = AwsSmStore.tags(cur);
+    if (!cur || get(cur, "DeletedDate") || !isMarker(t.managed_by) || fieldOf((n) => t[n], "id") !== ctx.key_id) {
+      throw new StoreError("aws-sm: secret isn't Keystand's (tag mismatch); facts not written", { kind: "refused" });
+    }
+    const v = await this.read(ptr);
+    if (!(await Store.matches(v, ctx.sha256))) {
+      throw new StoreError("aws-sm: secret holds another value; facts not written", { kind: "refused" });
+    }
+    const fresh = AwsSmStore.factTags(f);
+    const gone = Object.keys(t).filter((k) => facts.isFactField(k) && !facts.OWN_FIELDS.includes(k) && !(k in fresh));
+    if (Object.keys(fresh).length) {
+      await this.cli([
+        "secretsmanager",
+        "tag-resource",
+        "--secret-id",
+        name,
+        "--tags",
+        pyDumps(Object.entries(fresh).map(([k, x]) => ({ Key: k, Value: x }))),
+        ...this.common(),
+      ], { secrets: [v] });
+    }
+    if (gone.length) {
+      await this.cli(
+        ["secretsmanager", "untag-resource", "--secret-id", name, "--tag-keys", ...gone, ...this.common()],
+        {
+          secrets: [v],
+        },
+      );
+    }
+  }
+
+  override async readFacts(ptr: Pointer): Promise<Record<string, any> | null> {
+    const t = AwsSmStore.tags(await this.describeSecret(this.nameOf(ptr)));
+    if (!isMarker(t.managed_by)) return null;
+    const out: Record<string, any> = {};
+    for (const [k, v] of Object.entries(t)) {
+      if (facts.isFactField(k) && typeof v === "string" && k !== FIELD_PERMS) out[k] = v;
+    }
+    if ("keystand_delivered" in out) {
+      out.keystand_delivered = out.keystand_delivered.split(/\s+/).filter(Boolean).join(", ");
+    }
+    return out;
+  }
+
+  override async findAll(): Promise<Pointer[]> {
+    const out: Pointer[] = [];
+    for (const prefix of STORED_NAMES) {
+      const d = or(
+        (await this.cli([
+          "secretsmanager",
+          "list-secrets",
+          "--filters",
+          `Key=name,Values=${prefix}/`,
+          `Key=tag-key,Values=${prefix}_id`,
+          ...this.common(),
+        ])).json(),
+        {},
+      );
+      for (const s of or(get(d, "SecretList"), []) as unknown[]) {
+        const parsed = parseItemName(get(s, "Name"));
+        if (parsed && isMarker(AwsSmStore.tags(s).managed_by)) {
+          out.push(pointer(this.name, get(s, "Name"), this.regionScope(), { key_id: parsed[1], site: parsed[0] }));
+        }
+      }
+    }
+    return out;
   }
 }
 

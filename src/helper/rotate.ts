@@ -9,6 +9,7 @@
 import * as fs from "../core/fs.ts";
 import { join, resolve as resolvePath } from "../core/path.ts";
 import { valid } from "../core/idents.ts";
+import * as facts from "../core/facts.ts";
 import { type Flow, human, Project, projectRoot } from "./flow.ts";
 import { InvalidIdent, NotSupported, now, StoreError } from "./stores/base.ts";
 import { STORES } from "./stores/registry.ts";
@@ -284,6 +285,14 @@ export class Rotator {
   } = {}) {
     const why = this.refuse(old);
     if (why) return this.result("error", { old, error: why });
+    if (facts.needsRowConfirm(old)) { // adopted from a vault: facts never authorise the old key's revoke
+      return this.result("needs_human", {
+        old,
+        action: "refused",
+        reason: "confirm_row",
+        human: human(confirmRowText(old), `keystand rotate ${old.id}`),
+      });
+    }
     const graceSet = o.grace != null;
     const grace = o.grace ?? DEFAULT_GRACE;
     const inc = !!o.includeUnconfirmed;
@@ -371,6 +380,7 @@ export class Rotator {
     }
     if (ok === false) return await this.abortNew(old, nw, publicPlan, "the new key failed the site's check");
     await this.setRot(old.id, { state: "writing", newId: nid });
+    await this.fl.refreshFacts(old.id, { event: "rotated", detail: facts.detail("->", nid) }); // old key: rotating
     return await this.write(old.id, publicPlan, {
       redeploy: !!o.redeploy,
       cwd: o.repo ?? null,
@@ -750,6 +760,14 @@ export class Rotator {
 }
 
 /** Active keys whose validUntil is within `withinMs` (or already past). */
+/** What a human does before a key this machine got from a vault (or an export) can be rotated or revoked. */
+export function confirmRowText(e: any): string {
+  const hint = e.siteKeyIdHint;
+  return `This ${e.site} key came from ${(facts.viaOf(e) || "elsewhere").replace("vault:", "")}, so this machine ` +
+    `hasn't seen its row on the site. Confirm the row yourself, in a terminal: keystand match ${e.id} --pick` +
+    (hint ? ` (the row with site key id ${hint} is pre-selected)` : "") + ". Then run this again.";
+}
+
 export function expiring(entries: any[], withinMs: number, today: Date = new Date()): any[] {
   const t0 = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
   const limit = t0 + Math.max(0, Math.floor(withinMs / DAY)) * DAY;

@@ -240,38 +240,3 @@ fakeTest(
     assertEquals([nw.status, nw.owner, nw.label, nw.replaces], ["active", "external", "prod", r.key_id]);
   },
 );
-
-fakeTest(
-  "decision 7: no backup copy by default; a vault target is the backup; the Keychain only for write-only targets",
-  async (f) => {
-    const home = `${f.home}/.keyrack`;
-    await Deno.mkdir(home, { recursive: true });
-    const cfg = await Config.load(home);
-    const lg = new LedgerDb(home);
-    try {
-      const fl = new Flow(home, { cfg, ledger: lg, env: {} });
-      const rec = cfg.recovery()!;
-      // the built-in default (env + the recovery store Keyrack added): the .env is where the key lives; no copy
-      const [p1, n1] = fl.backupRule(await fl.plan("mysite", null, null));
-      assertEquals([p1.recovery, p1.targets.map(([n]) => n), n1], ["env", ["env"], null]);
-      // a vault among the targets is the primary copy
-      const [p2] = fl.backupRule({
-        ...(await fl.plan("mysite", null, null)),
-        targets: [[rec, {}], ["env", {}], ["op", {}]],
-      });
-      assertEquals([p2.recovery, p2.targets.map(([n]) => n)], ["op", ["op", "env"]]);
-      // only write-only stores: the Keychain is the last resort, and the result says so
-      const [p3, n3] = fl.backupRule({
-        ...(await fl.plan("mysite", null, null)),
-        targets: [[rec, {}], ["gh-secret", {}]],
-      });
-      assertEquals(p3.recovery, rec);
-      assert(n3 && n3.includes("can't be read back"), String(n3));
-      // the user listed the recovery store (or KEYRACK_BACKUP=keychain): the Python behaviour
-      const [p4] = fl.backupRule(await fl.plan("mysite", `env,${rec}`, null));
-      assertEquals(p4.recovery, rec);
-    } finally {
-      lg.close();
-    }
-  },
-);

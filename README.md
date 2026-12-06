@@ -72,7 +72,7 @@ Needs Python 3.9+ (stock macOS `python3` works) and nothing else.
 
 ## Where keys go (stores)
 
-By default a key goes to the project's `.env` (0600, gitignored) and the **recovery store** (macOS Keychain; `secret-tool` on Linux), exactly as before. You can add or swap destinations:
+By default a key goes to the project's `.env` (0600, gitignored) and the **Keychain** (macOS; `secret-tool` on Linux). `"keychain": false` in `~/.keystand/config.json` (or in one project's `.keystand.json`) turns the Keychain copy off; it then only holds a new key temporarily if every chosen delivery fails, until `sync` delivers it. You can add or swap destinations:
 
 ```
 keystand-py stores                          # installed / ready / next step, per store
@@ -88,7 +88,7 @@ keystand-py doctor
 | `env`, `keychain`, `secret-tool`, `op` (1Password), `bw` (Bitwarden), `pass`, `doppler`, `vault` (HashiCorp/OpenBao KV v2), `infisical`, `aws-sm`, `gcp-sm`, `azure-kv` (experimental), `firebase` (Functions secrets), `railway` and `render` (experimental) | `gh-secret` (repo, environment or Dependabot secrets), `vercel`, `wrangler` (Cloudflare Workers), `fly`, `supabase` (Edge Function secrets), `netlify` and `latchkey` (experimental, opt-in: they take the key on their command line, so only with `"allow_argv_secrets": true`) | `authsome`, `onecli` (`keystand-py stores` says how they pick keys up) |
 
 - **Reuse first:** `get` reuses a working key from the ledger, or finds a Keystand-tagged one in a configured vault (`reuse_from`) and adopts it, before minting.
-- **Before minting** it checks every destination is unlocked and a recovery store exists; otherwise it stops and says what to do (exit 2). The key goes to the recovery store first, then everywhere else; a failed destination is retried by `keystand-py sync` (exit 3). A mint is never retried by itself.
+- **Before minting** it checks every destination is unlocked and that the key can land somewhere it can be read back (a chosen store, or the Keychain as the safety net); otherwise it stops and says what to do (exit 2). A failed destination is retried by `keystand-py sync` (exit 3). A mint is never retried by itself.
 - **Revoke** deletes the key on the site first, then every copy Keystand made (only items it tagged, a `.env` line only if it still holds that key).
 - **Config:** `~/.keystand/config.json` decides which stores exist and their settings (vaults, endpoints, which auth variables to forward). A project's `.keystand.json` can only pick among those and make things stricter, so a cloned repo can't redirect your keys. Format and rules: CLAUDE.md "Stores".
 
@@ -116,7 +116,7 @@ maps each name to a recipe (`envVar`, plus a recipe's `envAliases`). Names that 
 recipe are listed, not written. Vault hints: `doppler.yaml` → doppler, `.infisical.json` → infisical, `op://`
 references → 1Password, `fly.toml`, `wrangler.toml`/`.jsonc`, `.vercel/` → deploy targets, workflow secrets →
 `gh-secret` (repo from the GitHub `origin`). A hinted store is written only if your **global** config enables it;
-otherwise init says what to enable or set up. Nothing detected: `.env` + recovery store, as before. It shows
+otherwise init says what to enable or set up. Nothing detected: `.env` + the Keychain, as before. It shows
 a summary (or a diff of an existing `.keystand.json`), asks y/N (no terminal: prints and exits 2), offers to
 add `.env` to `.gitignore`, and loads the result back through the normal config checks.
 

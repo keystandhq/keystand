@@ -26,6 +26,8 @@ real ~/.keystand or ~/.keyrack.
   py_oracle.py getjob                stdin [{site, recipe}, ...] -> [{keyRegex, prefix, url, minEngine}, ...]
                                      (what the helper's get job carries besides the recipe: key_regex_for, manual)
   py_oracle.py keyhint               stdin [[key, prefix], ...] -> [hint, ...]
+  py_oracle.py facts                 stdin [{fn, args, kw}, ...] -> [{ok, value} | {error}, ...]   (kgstores/facts.py;
+                                     datetimes as ISO text in and out: kw now/at, results iso())
 """
 import importlib.machinery
 import importlib.util
@@ -98,7 +100,7 @@ def main():
             try:
                 cfg = C.Config(os.environ["HOME"], data=c["config"])
                 pl = C.plan(cfg, c["site"], to=c.get("to"), project=C.check_project(c["project"]) if c.get("project") is not None else None)
-                res.append({"targets": [[n, o] for n, o in pl.targets], "recovery": pl.recovery, "source": pl.source, "strict": pl.strict})
+                res.append({"targets": [[n, o] for n, o in pl.targets], "recovery": pl.recovery, "source": pl.source, "strict": pl.strict, "keychain": pl.keychain})
             except (C.ConfigError, ValueError) as e:
                 res.append({"error": str(e)})
         print(json.dumps(res))
@@ -176,6 +178,44 @@ def main():
         print(json.dumps(out))
     elif cmd == "keyhint":
         print(json.dumps([kg.key_hint(k, p) for k, p in data]))
+    elif cmd == "facts":
+        import datetime
+        from kgstores import facts as F
+
+        def conv(v):
+            if isinstance(v, datetime.datetime):
+                return F.iso(v)
+            if isinstance(v, (list, tuple)):
+                return [conv(x) for x in v]
+            if isinstance(v, dict):
+                return {k: conv(x) for k, x in v.items()}
+            return v
+        res = []
+        for c in data:
+            kw = dict(c.get("kw") or {})
+            for k in ("now",):
+                if isinstance(kw.get(k), str):
+                    kw[k] = F.parse_time(kw[k])
+            if isinstance(kw.get("today"), str):
+                kw["today"] = datetime.date.fromisoformat(kw["today"])
+            args = list(c.get("args") or [])
+            if c["fn"] in ("minting_of",) and len(args) > 2 and isinstance(args[2], str):
+                args[2] = F.parse_time(args[2])
+            if c["fn"] == "state_of" and len(args) > 1 and isinstance(args[1], str):
+                args[1] = datetime.date.fromisoformat(args[1])
+            if c["fn"] == "build" and isinstance(kw.get("extra_delivered"), list):
+                kw["extra_delivered"] = [tuple(x) for x in kw["extra_delivered"]]
+            try:
+                fn = getattr(F, c["fn"])
+                if c["fn"] == "event":   # mutates its first argument: return the entry
+                    e = args[0]
+                    fn(*args, **kw)
+                    res.append({"ok": True, "value": e})
+                    continue
+                res.append({"ok": True, "value": conv(fn(*args, **kw))})
+            except Exception as x:   # noqa: BLE001
+                res.append({"ok": False, "error": x.__class__.__name__})
+        print(json.dumps(res))
     else:
         sys.exit(f"unknown command {cmd}")
 

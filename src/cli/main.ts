@@ -24,6 +24,7 @@ import { ENGINE, listRecipes, type Places, resolveRecipe } from "../core/resolve
 import { feedEnabled } from "../core/feed.ts";
 import * as ledger from "../core/ledger.ts";
 import * as perms from "../core/perms.ts";
+import { STORES as STORE_TABLE } from "../core/config.ts";
 import { PERMISSIONS, PERMISSIONS_WHY, PROFILE, VERSION } from "../generated/build_info.ts";
 import { NOTICES } from "../generated/notices.ts";
 import { SKILL_MD } from "../generated/skill.ts";
@@ -337,6 +338,9 @@ async function cmdList(a: Args, w: World): Promise<number> {
   }
   const label = typeof a.flags["--label"] === "string" ? a.flags["--label"] : null;
   entries = ledger.filterEntries(entries, { perms: p, scope: s, label });
+  const filtered = p.length > 0 || Object.keys(s).length > 0 || label !== null;
+  // docs/multi-machine.md: keys this machine knows only from vault facts (--local: this ledger only)
+  const vault = a.flags["--local"] || filtered ? null : await p4.vaultListRows(w.home);
   if (a.flags["--json"]) {
     // keystand.list/1 = the Python build's, byte for byte (differential tests); --long (keystand.list/2) adds the
     // lifecycle flags of docs/key-lifecycle-ux.md §1 under `lifecycle` (never a value)
@@ -345,10 +349,25 @@ async function cmdList(a: Args, w: World): Promise<number> {
       doc.schema = "keystand.list/2";
       doc.keys = doc.keys.map((k: any, i: number) => ({ ...k, lifecycle: keyFlags(entries[i]) }));
     }
+    if (vault) {
+      doc.fromVaults = vault.rows;
+      doc.vaultErrors = vault.errors;
+    }
     out(dumps(doc, { indent: 2 }));
     return 0;
   }
-  for (const l of ledger.listText(entries, p.length > 0 || Object.keys(s).length > 0 || label !== null)) out(l);
+  const titles = Object.fromEntries(Object.entries(STORE_TABLE).map(([n, x]) => [n, x.title]));
+  for (
+    const l of ledger.listText(
+      entries,
+      filtered,
+      undefined,
+      vault ? { ...vault, titles } : { rows: null, errors: [], titles },
+    )
+  ) {
+    out(l);
+  }
+  for (const x of vault?.errors ?? []) err(`keystand: couldn't read ${x.store}: ${x.message}`);
   return 0;
 }
 
@@ -383,7 +402,9 @@ usage:
   keystand recipe import <recording.json> --site S --mint N [--read-prefix P] [--env-var V] [--out FILE]
   keystand recipe show <site>
   keystand recipe list [--json]
-  keystand list [--json] [--perm p] [--scope k=v] [--label glob]
+  keystand list [--json] [--perm p] [--scope k=v] [--label glob] [--local]   (+ keys known only from vault facts)
+  keystand adopt --from <store> [--json]   track the keys a vault holds, from their key facts (no row identity)
+  keystand facts export <file> | facts import <file> [--json]   key facts + history between machines (no values)
   keystand init [path] [--yes] [--json] | up [--dry-run] [--json] [--new] [--account A]   (a repo's keys)
   keystand doctor [--json]            helper, extension, config, stores, ledger
   keystand settings [--json] | settings set <name> on|off   sign-in / sign-up settings (only you can turn one on)
@@ -472,6 +493,10 @@ export async function main(argv: string[]): Promise<number> {
         return await p4.cmdRotate(c, rest1, a.flags, a.multi);
       case "ledger":
         return await p4.cmdLedger(c, rest1, a.flags);
+      case "adopt":
+        return await p4.cmdAdopt(c, rest1, a.flags);
+      case "facts":
+        return await p4.cmdFacts(c, rest1, a.flags);
       case "init":
         return await initUp.cmdInit(c, rest1, a.flags);
       case "up":

@@ -38,6 +38,7 @@ import { approve } from "./phase3.ts";
 import { manualSlot, mintStepIndex, newToken, saveSlot } from "./manual.ts";
 import type { Helper } from "./server.ts";
 import { jobPolicy } from "./policy.ts";
+import { history as signinHistory } from "../core/signin.ts";
 
 type Obj = Record<string, any>;
 type Res = [number, Obj];
@@ -288,6 +289,7 @@ export async function getRoute(h: Helper, b: Obj): Promise<Res> {
         scope: b.scope && typeof b.scope === "object" ? b.scope : null,
         pickLabel,
         pickId,
+        account: typeof b.account === "string" ? b.account : null,
       });
     } catch (x) {
       if (x instanceof MintFailed) {
@@ -355,6 +357,10 @@ export async function getRoute(h: Helper, b: Obj): Promise<Res> {
         if (typeof seen.account === "string" && seen.account) e.ownerAccountId ??= seen.account;
       });
       res.siteRecord = pinned;
+      // docs/agent-sign-in.md: sign-in, terms and consent events go in the key's history
+      for (const [kind, det] of signinHistory(seen.signin, site, recipe.domains ?? [])) {
+        await fl.addEvent(res.key_id, kind, det);
+      }
     }
     for (const k of Object.keys(seen)) delete seen[k];
     return [200, { ok: ["ok", "partial"].includes(res.status), result: res }];

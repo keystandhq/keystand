@@ -369,40 +369,6 @@ Deno.test("D23: ledger / discover / link / track / replace / identify are TS-onl
   assertEquals([ts.code, JSON.parse(ts.stdout).schema], [0, "keyrack.ledger/1"]);
 });
 
-Deno.test("D24: keystand's get adds no Keychain backup copy by default (decision 7); Python always does", async () => {
-  const { flowFor, closeFlow } = await import("../../src/helper/phase4.ts");
-  const { plan } = await import("../../src/core/config.ts");
-  const cases = [{ config: {}, site: "groq" }, { config: {}, site: "groq", to: "env,keychain" }];
-  const py = await oracle<Obj[]>("config", cases);
-  // Python: the recovery store (keychain on macOS) is always a target, listed or not
-  for (const p of py) assert(p.targets.some((t: any[]) => t[0] === p.recovery), JSON.stringify(p));
-  const home = await tempHome();
-  allowTestRoots(home);
-  const fl = await flowFor(home);
-  const saved = Deno.env.get("KEYRACK_BACKUP");
-  try {
-    Deno.env.delete("KEYRACK_BACKUP");
-    const names = (to: string | null) => {
-      const [pl, note] = fl.backupRule(plan(fl.cfg, "groq", { to }));
-      return [pl.targets.map(([n]) => n), pl.recovery, note];
-    };
-    const rec = py[0].recovery;
-    // default: Keyrack added the recovery store itself -> no copy there; the .env is the first landing place
-    const [t0, r0] = names(null);
-    assert(!(t0 as string[]).includes(rec), JSON.stringify(t0));
-    assertEquals(r0, "env");
-    // the user listed the recovery store: same targets as Python
-    assertEquals(names("env,keychain")[0], py[1].targets.map((t: any[]) => t[0]));
-    // KEYRACK_BACKUP=keychain: the Python behaviour (a recovery copy) again
-    Deno.env.set("KEYRACK_BACKUP", "keychain");
-    assertEquals(names(null)[0], py[0].targets.map((t: any[]) => t[0]));
-  } finally {
-    if (saved === undefined) Deno.env.delete("KEYRACK_BACKUP");
-    else Deno.env.set("KEYRACK_BACKUP", saved);
-    closeFlow(fl);
-  }
-});
-
 Deno.test("D27: `keyrack gmail` (Gmail API) is Python-only; keystand reads codes through the extension", async () => {
   const py = await Deno.readTextFile(PY_SCRIPT);
   assert(py.includes('sub.add_parser("gmail"'), "the Python CLI has `gmail`");

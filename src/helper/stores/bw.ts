@@ -30,6 +30,7 @@ import {
 } from "./base.ts";
 import type { Result } from "./runner.ts";
 import { b64, get, or, pyDumps, scopeOf } from "./_py.ts";
+import * as facts from "../../core/facts.ts";
 
 const enc = (obj: unknown): Uint8Array => new TextEncoder().encode(b64(pyDumps(obj)));
 
@@ -129,6 +130,7 @@ export class BwStore extends Store {
         { name: FIELD_ID, value: ctx.key_id, type: 0 },
         { name: FIELD_SITE, value: ctx.site, type: 0 },
         ...(ctx.meta ? [{ name: FIELD_PERMS, value: ctx.meta, type: 0 }] : []),
+        ...BwStore.factFields(facts.flat(ctx.facts, { skip: facts.OWN_FIELDS })),
       ],
     };
     const out = or(
@@ -203,6 +205,64 @@ export class BwStore extends Store {
   override describe(ptr: Pointer): string {
     const sc = scopeOf(ptr);
     return `Bitwarden: ${sc.folder ?? "?"} / ${sc.name ?? ptr.loc}`;
+  }
+
+  // ---- key facts: custom fields next to the marker ----
+  static override factsOnCreate = true;
+  static override markerItem = true;
+
+  private static factFields(flat: Record<string, string>): any[] {
+    return Object.entries(flat).map(([k, v]) => ({ name: k, value: v, type: 0 }));
+  }
+
+  override async writeFacts(ptr: Pointer, ctx: KeyCtx, f: Record<string, any>): Promise<void> {
+    this.checkPointer(ptr);
+    const it = await this.getItem(ptr.loc);
+    const pw = new Secret(or(get(or(get(it, "login"), {}), "password"), ""));
+    if (!this.ours(it, ctx.key_id) || !(await Store.matches(pw, ctx.sha256))) {
+      throw new StoreError("bw: item isn't Keystand's (marker/id/value mismatch); facts not written", {
+        kind: "refused",
+      });
+    }
+    const keep = (or(get(it, "fields"), []) as any[]).filter((x) =>
+      !(facts.isFactField(get(x, "name")) && !facts.OWN_FIELDS.includes(get(x, "name")))
+    );
+    it.fields = [...keep, ...BwStore.factFields(facts.flat(f, { skip: facts.OWN_FIELDS }))];
+    await this.cli(["edit", "item", ptr.loc, "--nointeraction"], { stdin: new Secret(enc(it)), secrets: [pw] });
+  }
+
+  override async readFacts(ptr: Pointer): Promise<Record<string, any> | null> {
+    this.checkPointer(ptr);
+    const it = await this.getItem(ptr.loc);
+    if (!isMarker(BwStore.f(it, "managed_by"))) return null;
+    const out: Record<string, any> = {};
+    for (const x of or(get(it, "fields"), []) as any[]) {
+      const k = get(x, "name"), v = get(x, "value");
+      if (facts.isFactField(k) && typeof v === "string") out[k] = v;
+    }
+    return out;
+  }
+
+  override async findAll(): Promise<Pointer[]> {
+    const out: Pointer[] = [], seen = new Set<string>();
+    const folders = this.opt("folder") ? [this.opt("folder")] : [...DEFAULT_FOLDERS];
+    for (const folder of folders) {
+      const fid = await this.folderId(false, folder);
+      if (!fid) continue;
+      for (const prefix of STORED_NAMES) {
+        for (const it of await this.items(fid, `${prefix}/`)) {
+          const parsed = parseItemName(get(it, "name"));
+          if (parsed && this.ours(it, parsed[1]) && !seen.has(it.id)) {
+            seen.add(it.id);
+            out.push(pointer(this.name, validate("opaque", it.id)!, { folder, name: it.name }, {
+              key_id: parsed[1],
+              site: parsed[0],
+            }));
+          }
+        }
+      }
+    }
+    return out;
   }
 }
 

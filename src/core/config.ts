@@ -7,6 +7,7 @@ import { pyRepr } from "./pyrepr.ts";
 import { codePointCompare, dumps } from "./pyjson.ts";
 import { InvalidIdent, valid, validate } from "./idents.ts";
 import * as perms from "./perms.ts";
+import * as facts from "./facts.ts";
 import { ID_REF_RE, shapeOk } from "./labels.ts";
 import { urlsplit } from "./pyurl.ts";
 import { projectFile } from "./compat.ts";
@@ -43,9 +44,11 @@ export const GLOBAL_KEYS = new Set([
   "reuse_from",
   "allow_argv_secrets",
   "where",
+  "machine_label",
+  "keychain",
 ]);
 export const GLOBAL_STORE_KEYS = new Set(["bin", "forward_env"]);
-export const PROJECT_KEYS = new Set(["version", "stores", "sites", "store_options", "strict", "env_file"]);
+export const PROJECT_KEYS = new Set(["version", "stores", "sites", "store_options", "strict", "env_file", "keychain"]);
 export const PROJECT_SITE_KEYS = new Set(["stores", "var", "perms", "scope", "label", "id"]);
 export const LEGACY_KEYS: Record<string, string> = { sinks: "stores", sink_options: "store_options" };
 // Sign-in settings (src/core/policy.ts): set globally; a project file may only tighten them.
@@ -200,6 +203,15 @@ export class Config {
         }
       }
     }
+    if ("keychain" in d && typeof d.keychain !== "boolean") {
+      throw new ConfigError("keychain must be true or false (false: no Keychain copy unless a delivery fails)");
+    }
+    const m = d.machine_label;
+    if (m !== undefined && m !== null) { // docs/multi-machine.md: names this machine in vault facts and history
+      if (typeof m !== "string" || !facts.MACHINE_RE.test(m) || facts.keylike(m)) {
+        throw new ConfigError("machine_label must be letters, digits, . _ - (max 63 chars), like laptop");
+      }
+    }
     const r = d.recovery;
     if (r !== undefined && r !== null) {
       if (!Object.hasOwn(STORES, r) || !STORES[r].caps.read || STORES[r].caps.detect_only) {
@@ -232,6 +244,12 @@ export class Config {
     return this.data.recovery || platformRecovery();
   }
 
+  /** The Keychain (secret-tool on Linux, or the configured recovery store) gets a copy of every key unless the global
+   * config says "keychain": false (a project's .keystand.json may say otherwise for itself). */
+  keychain(): boolean {
+    return this.data.keychain !== false;
+  }
+
   builtinDefault(): string[] {
     const r = this.recovery();
     return ["env", ...(r ? [r] : [])];
@@ -246,6 +264,10 @@ export class Config {
 
   forwardEnv(name: string): string[] {
     return [...(((this.data.stores ?? {})[name] ?? {}).forward_env ?? [])];
+  }
+
+  machineLabel(): string {
+    return facts.machineLabel(this.data);
   }
 
   reuseFrom(): string[] {
@@ -304,6 +326,9 @@ export function checkProject(d: unknown): Obj {
   if ("env_file" in d && !valid("file", d.env_file)) {
     throw new ConfigError(".keystand.json: env_file must be a .env* file name");
   }
+  if ("keychain" in d && typeof d.keychain !== "boolean") {
+    throw new ConfigError(".keystand.json: keychain must be true or false");
+  }
   return d;
 }
 
@@ -346,12 +371,15 @@ export function parseTo(spec: string): Target[] {
 }
 
 export interface Plan {
+  /** in delivery order; the Keychain (recovery store) first when it is one of them */
   targets: Target[];
+  /** the Keychain / secret-tool (or the configured recovery store): a target unless turned off, and always the
+   * safety net that holds a new key temporarily when every chosen delivery fails */
   recovery: string | null;
   source: string;
   strict: boolean;
-  /** Phase 4: the recovery store was added by Keystand, not listed by the user (lifecycle decision 7 may drop it) */
-  autoRecovery?: boolean;
+  /** the Keychain is one of the targets (on unless "keychain": false) */
+  keychain?: boolean;
 }
 
 /** Resolve the delivery set for one key (kgstores.config.plan). */
@@ -384,7 +412,7 @@ export function plan(cfg: Config, site: string, o: { to?: string | Target[] | nu
       }
     }
     if (picked === null) {
-      picked = cfg.builtinDefault().map((n): Target => [n, {}]);
+      picked = [["env", {}]];
       source = "builtin";
     }
   }
@@ -436,14 +464,16 @@ export function plan(cfg: Config, site: string, o: { to?: string | Target[] | nu
     out.push([name, opts]);
   }
   const rec = cfg.recovery();
-  const autoRecovery = !!rec && (!seen.has(rec) || source === "builtin"); // Keystand chose it, not the user
-  if (rec && !seen.has(rec)) out.unshift([rec, cfg.storeOpts(rec)]);
-  else if (rec) {
+  const on = typeof project.keychain === "boolean" ? project.keychain : cfg.keychain(); // project, else global
+  if (rec && on && !seen.has(rec)) {
+    out.unshift([rec, cfg.storeOpts(rec)]);
+    seen.add(rec);
+  } else if (rec && seen.has(rec)) { // listed by hand: it stays, first
     const first = out.filter(([n]) => n === rec), rest = out.filter(([n]) => n !== rec);
     out.splice(0, out.length, ...first, ...rest);
   }
   if (project.env_file && seen.has("env") && !valid("file", project.env_file)) {
     throw new ConfigError(".keystand.json: env_file must be a .env* file name");
   }
-  return { targets: out, recovery: rec, source, strict, autoRecovery };
+  return { targets: out, recovery: rec, source, strict, keychain: !!rec && seen.has(rec) };
 }
