@@ -2,7 +2,7 @@
 // Supports what extension/engine.js uses: elements built from a JSON tree, attributes, text,
 // visibility (the `hidden` attribute), value setters on the prototype (React-style fills),
 // click handlers, events, and the selector subset: tag, #id, .class, [attr], [attr=v], [attr="v"],
-// [attr^=v], [attr*=v], [attr$=v], [attr=v i], :not(<compound>), :first-child, :last-child, descendant (space) and child (>) combinators, comma lists.
+// [attr^=v], [attr*=v], [attr$=v], [attr=v i], :not(<compound>), :first-child, :last-child, :autofill (attr "is:autofill"), descendant (space) and child (>) combinators, comma lists.
 //
 // Tree format: ["tag", {attrs..., "on:click": fn}, child, "text", ...]  (attrs object optional).
 
@@ -24,6 +24,7 @@ class Element extends Node_ {
     this._listeners = {};
     for (const [k, v] of Object.entries(attrs || {})) {
       if (k.startsWith("on:")) this.addEventListener(k.slice(3), v);
+      else if (k === "is:autofill") this._autofilled = !!v; // Chrome's autofill state (matches :autofill)
       else this._attrs.set(k, String(v));
     }
   }
@@ -101,6 +102,13 @@ class InputElement extends Element {
   constructor(tag, attrs) { super(tag, attrs); this._value = (attrs && attrs.value) || ""; }
   get value() { return this._value; }
   set value(v) { this._value = String(v); }
+  get checked() { return this._checked ?? this.hasAttribute("checked"); }
+  set checked(v) { this._checked = !!v; }
+  click() {
+    if (this.hasAttribute("disabled")) return;
+    if (this.type === "checkbox" || this.type === "radio") this.checked = this.type === "radio" ? true : !this.checked;
+    super.click();
+  }
 }
 class SelectElement extends Element {
   get options() { return this.querySelectorAll("option").map((o) => ({ text: o.textContent, value: o.getAttribute("value") ?? o.textContent, disabled: o.hasAttribute("disabled") })); }
@@ -135,7 +143,7 @@ function parseList(sel) {
     return parts;
   });
 }
-const COMPOUND_RE = /(\*|[a-zA-Z][a-zA-Z0-9-]*)|#([\w-]+)|\.([\w-]+)|\[([\w-]+)(?:([\^*$]?)=("[^"]*"|'[^']*'|[^\]\s]*)(?:\s+(i))?)?\]|:not\(([^)]*)\)|:(first|last)-child/g;
+const COMPOUND_RE = /(\*|[a-zA-Z][a-zA-Z0-9-]*)|#([\w-]+)|\.([\w-]+)|\[([\w-]+)(?:([\^*$]?)=("[^"]*"|'[^']*'|[^\]\s]*)(?:\s+(i))?)?\]|:not\(([^)]*)\)|:(first|last)-child|:((?:-webkit-)?autofill)/g;
 function matchCompound(el, comp) {
   let used = 0;
   for (const m of comp.matchAll(COMPOUND_RE)) {
@@ -158,6 +166,7 @@ function matchCompound(el, comp) {
       }
     }
     if (m[8] !== undefined && matchCompound(el, m[8].trim())) return false;
+    if (m[10] && !el._autofilled) return false;
     if (m[9]) { const sib = el.parentElement ? el.parentElement.children : [el]; if (sib[m[9] === "first" ? 0 : sib.length - 1] !== el) return false; }
   }
   return used === comp.length;
