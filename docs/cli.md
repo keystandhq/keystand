@@ -16,7 +16,7 @@ keystand perms <key_id|site> [--set p1,p2] [--add p] [--rm p] [--scope k=v] [--u
 keystand init [path] [--yes] [--json]  # scan a repo -> keys needed, vault, run command; writes .keystand.json on y/--yes
 keystand up [--dry-run] [--json] [--new]   # get every site in .keystand.json: reuse pass, one readiness gate, then mints
 keystand stores [--json]                # every store: installed / ready / mode, one next action per line
-keystand doctor [--json]               # helper, extension, config, recovery store, stores, pending work
+keystand doctor [--json]               # helper, extension, config, Keychain, stores, pending work
 keystand sync [<id>] [--json]          # retry failed deliveries/deletions (run inside the project for .env)
 keystand where <id|label> [--json] [--no-scan] [--no-git] [--repo [path]] [--in PATH...]
                                      # deliveries checked live + store listings + local scan (path/line/var/id only)

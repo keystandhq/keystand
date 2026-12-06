@@ -919,7 +919,7 @@ Settled with the recommended defaults. Neel asked for these to be decided, not a
 4. **The nightly job never creates keys.** It only checks, warns, and finishes rotations that meet the rules.
 5. **Discovered keys whose value Keyrack never held** can be revoked only by a human, pinned by the site's own id, and only if unused for 30+ days.
 6. **A key is `invalid` only after two clear "unauthorised" answers** at least 10 minutes apart. One failure is "check failed, will retry".
-7. **Backup copy:** none by default; Keyrack reads from where the key already lives. The user's primary vault is the backup when there is one. Keychain is a last resort, used only when a key lives only in write-only stores, and Keyrack says when it does that.
+7. **Backup copy:** none by default; Keyrack reads from where the key already lives. The user's primary vault is the backup when there is one. Keychain is a last resort, used only when a key lives only in write-only stores, and Keyrack says when it does that. **Superseded 2026-12-06** (both builds): the Keychain is on by default for every project and can be turned off (`"keychain": false`, global or per project); it is always the safety net that holds a new key temporarily when every chosen delivery fails ([stores.md](stores.md#model)).
 8. **`keyrack init`** shows the summary and waits for one Enter. It never links or changes anything silently.
 9. **`.keyrack.json`** is committed by default (names and needs only). Personal choices go in a gitignored `.keyrack.local.json`.
 10. **Teammates** each get their own keys from their own accounts by default. A shared team vault is supported when the repo declares one (Doppler/1Password/Infisical).
