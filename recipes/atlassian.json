@@ -1,0 +1,52 @@
+{
+  "site": "atlassian",
+  "domains": ["atlassian.com", "id.atlassian.com", "api.atlassian.com"],
+  "envVar": "ATLASSIAN_API_TOKEN",
+  "startUrl": "https://id.atlassian.com/manage-profile/security/api-tokens",
+  "keysPage": "https://id.atlassian.com/manage-profile/security/api-tokens",
+  "loginPatterns": ["/login", "/signup"],
+  "steps": [
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create API token",
+      "note": "Classic token button (docs-drafted; exact label verified live 2026-12-06 pending). The page also offers 'Create API token with scopes' — the scoped flavor picks app(s), view/write/delete scopes and a 1-365 day expiration; prefer it when the target app supports it, classic otherwise."
+    },
+    {
+      "action": "fill",
+      "selector": "input",
+      "value": "{label}",
+      "note": "Token label field in the creation dialog; selector to be pinned live."
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create",
+      "mints": true,
+      "note": "Reveals the shown-once token modal ('Select Copy to clipboard... You can't recover the API token after you're done with this step')."
+    },
+    {
+      "action": "readKey",
+      "prefix": "ATATT3",
+      "selector": null,
+      "note": "ATATT3 + 186 chars of [A-Za-z0-9_-] and optional trailing '=' (gitleaks rule; total 191). Reveal mechanics (innerText vs input value vs clipboard) to be learned live."
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Done",
+      "note": "Modal dismissal; back to the token list."
+    }
+  ],
+  "revoke": {
+    "rowButton": "Revoke",
+    "note": "Docs: each token row has a Revoke control and revocation is immediate. Confirm-dialog mechanics unknown — learn live before the first recipe-driven revoke; if a confirm the recipe lacks appears, the unhandled-confirm guard refuses safely."
+  },
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-06T00:00:00.000Z",
+  "verified": {
+    "level": "docs-only",
+    "at": "2026-12-06",
+    "notes": "Drafted from support.atlassian.com manage-api-tokens doc on 2026-12-06, not yet walked live. Known wrinkles to resolve during the live session: (1) identity verification emails a one-time passcode before create/manage when signed in via password or third-party — clerk's gmailCode precedent applies; (2) the account used must be the keyrack profile's own Google session (SSO click-through authorized; other listed Google accounts are never selected); (3) check needs Basic auth pairing email+token — no engine template for that yet, so recipe check is omitted until the check runner gains a b64/basicUser extension; (4) Atlassian tokens act as the full account (classic flavor) — least privilege means using the scoped flavor where supported."
+  }
+}

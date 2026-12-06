@@ -394,6 +394,28 @@ async function inPage(tabId, func, arg) {
   return res && res.result;
 }
 
+// Tabs this session attached the debugger to (trusted-input escalation; detached in each job's finally).
+const dbgAttached = new Set();
+// A real mouse click through chrome.debugger (CDP Input): the events are trusted at the same level as the
+// user's own clicks. The last tier of revoke click escalation — some kits (HF's Token actions menu, live
+// 2026-12-06) ignore every synthetic gesture because they gate on isTrusted. Attach can fail when DevTools
+// owns the tab; then the ordinary synthetic retry loop just continues.
+async function trustedClick(tabId, at) {
+  try {
+    if (!dbgAttached.has(tabId)) {
+      await chrome.debugger.attach({ tabId }, "1.3");
+      dbgAttached.add(tabId);
+    }
+    await chrome.debugger.sendCommand({ tabId }, "Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y, buttons: 0, pointerType: "mouse" });
+    await sleep(60);
+    await chrome.debugger.sendCommand({ tabId }, "Input.dispatchMouseEvent", { type: "mousePressed", x: at.x, y: at.y, button: "left", buttons: 1, clickCount: 1, pointerType: "mouse" });
+    await sleep(60);
+    await chrome.debugger.sendCommand({ tabId }, "Input.dispatchMouseEvent", { type: "mouseReleased", x: at.x, y: at.y, button: "left", buttons: 0, clickCount: 1, pointerType: "mouse" });
+  } catch (e) {
+    dbgAttached.delete(tabId);
+  }
+}
+
 // Where is the tab, relative to the recipe's domains? "ok", "login" (a login/SSO page: exempt) or "off".
 async function domainState(tabId, recipe) {
   const t = await chrome.tabs.get(tabId);
@@ -1158,6 +1180,7 @@ async function handleJob(job, opt = {}) {
       if (revokeBusy) throw new RunError("revoke-busy", "Another revoke is running in this browser; this one was not started", where);
       revokeBusy = true;
       let t = null;
+      let confirmUncertain = null;
       try {
         // Its own tab: never a drive session's work tab (another agent could navigate it mid-revoke).
         t = await chrome.tabs.create({ url: a.url, active: true });
@@ -1178,14 +1201,28 @@ async function handleJob(job, opt = {}) {
           let c = null, last = null;
           for (const t0 = Date.now(); Date.now() - t0 < 8000;) {
             last = await inPage(t.id, revokeStep, { kind, text, name: a.name || null, autoConfirm: a.nativeConfirm || null,
-              typeValue: kind === "confirm" && a.confirmValue != null ? String(a.confirmValue) : null }).catch(() => null);
+              typeValue: kind === "confirm" && a.confirmValue != null ? String(a.confirmValue) : null })
+              .then(async (v) => {
+                if (v != null) return v;
+                const probe = await inPage(t.id, () => ({ hasCtx: !!window.__ksRevoke, pre: (window.__ksRevoke || {}).pre ? window.__ksRevoke.pre.length : -1, url: location.href, dialogs: typeof openDialogs === "function" ? "fn-present" : "fn-absent" })).catch((e) => ({ probeFailed: String(e && e.message || e) }));
+                return { ok: false, why: "the page returned nothing for this step [probe: " + JSON.stringify(probe) + "]" };
+              })
+              .catch((e) => ({ ok: false, why: "threw: " + (e && e.message ? e.message : String(e)) }));
+            if (last && last.needTrusted) await trustedClick(t.id, last.needTrusted);
             if (last && last.ok) { c = last; break; }
             if (last && last.refuse) throw new RunError("revoke-refused", `Refused to revoke: ${last.why}`, where);
             await sleep(500);
           }
-          if (!c) throw new RunError("step-failed", `Couldn't find the "${[].concat(text)[0]}" ${what}` + (last && last.why ? ` (${last.why})` : "")
-            + (r.armed ? ` [armed: ${JSON.stringify(r.armed)}]` : ""), where);
-          dialogs.push(...(c.dialogs || []));
+          if (!c) {
+            const msg = `Couldn't find the "${[].concat(text)[0]}" ${what}` + (last ? ` [last: ${JSON.stringify(last)}]` : " [last: null]")
+              + (r.armed ? ` [armed: ${JSON.stringify(r.armed)}]` : "");
+            if (kind !== "confirm") throw new RunError("step-failed", msg, where);
+            // HF live 2026-12-06: the confirm click CAN land while the page tears down with it — the result
+            // never comes back and this fires although the token was deleted. Don't trust it either way:
+            // fall through to the gone-check, which is the only real proof.
+            confirmUncertain = msg;
+          }
+          if (c) dialogs.push(...(c.dialogs || []));
           await sleep(800);
         }
         if (a.nativeConfirm && !dialogs.some((d) => d.type === "confirm" && d.msg.toLowerCase().includes(a.nativeConfirm.toLowerCase()))) {
@@ -1205,14 +1242,18 @@ async function handleJob(job, opt = {}) {
           const still = rows.filter(ours);
           return !still.length || still.every((x) => /revoked|inactive|disabled/i.test(x.text)) ? { ok: true } : null;
         }, 10000);
+        if (!gone && confirmUncertain) throw new RunError("step-failed", confirmUncertain + " — and the row is still on the page", where);
         if (!gone && await unhandled()) throw new RunError("confirm-unhandled", UNHANDLED, where);
         // Tab hygiene: a successful revoke closes its own tab (the row is gone, copies are cleaned);
         // a refusal keeps it — the human may want to see the dialog the recipe wouldn't answer.
         await chrome.tabs.remove(t.id).catch(() => {});
-        return { data: { revoked: !!gone, by: r.by, display: r.display, rowText: r.rowText } };
+        return { data: { revoked: !!gone, by: r.by, display: r.display, rowText: r.rowText, confirmLost: !!confirmUncertain } };
       } finally {
         revokeBusy = false;
-        if (t) jobTabs.delete(t.id);
+        if (t) {
+          jobTabs.delete(t.id);
+          if (dbgAttached.has(t.id)) { await chrome.debugger.detach({ tabId: t.id }).catch(() => {}); dbgAttached.delete(t.id); }
+        }
       }
     }
     case "canary": {

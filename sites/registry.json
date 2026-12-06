@@ -371,6 +371,18 @@
         "https://apidocs.webshare.io/",
         "recipes/webshare.json (agent-verified: lifecycle)"
       ]
+    },
+    "atlassian": {
+      "domains": [
+        "atlassian.com",
+        "id.atlassian.com",
+        "api.atlassian.com"
+      ],
+      "reviewed": "2026-12-06",
+      "evidence": [
+        "https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/",
+        "https://developer.atlassian.com/cloud/jira/platform/rest/v3/intro/#authentication"
+      ]
     }
   }
 }

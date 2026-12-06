@@ -1,2862 +1,3041 @@
 {
- "format": 1,
- "about": "SEED key pattern catalog (proposal, docs/research/key-masks.md section 7). Regexes are matched anchored (fullmatch). No real key values: selfTest entries are specs the test expands into obviously fake values. 'gitleaks (MIT)' regexes are copied with attribution; trufflehog (AGPL-3.0) is cited for facts only, regexes re-authored.",
- "attribution": {
-  "gitleaks": "Copyright (c) 2019 Zachary Rice, MIT License, https://github.com/gitleaks/gitleaks/blob/master/config/gitleaks.toml"
- },
- "keyTypes": [
-  {
-   "id": "openai.project",
-   "site": "openai",
-   "displayName": "OpenAI project key",
-   "secret": true,
-   "regex": "sk-proj-(?:[A-Za-z0-9_-]{74}|[A-Za-z0-9_-]{58})T3BlbkFJ(?:[A-Za-z0-9_-]{74}|[A-Za-z0-9_-]{58})",
-   "prefixes": [
-    "sk-proj-"
-   ],
-   "length": {
-    "min": 132,
-    "max": 164
-   },
-   "alphabet": "base64url",
-   "entropyNotes": "T3BlbkFJ ('OpenAI' base64) is a constant inside the body; it carries 0 bits if a display ever shows it",
-   "prefixCollisions": [
-    "sk- is shared by OpenAI legacy, DeepSeek, Moonshot, DashScope and others: decide by the full regex, not the prefix"
-   ],
-   "envVars": [
-    "OPENAI_API_KEY"
-   ],
-   "brief": "briefs/openai.json",
-   "recipe": "recipes/openai.json",
-   "display": {
-    "shape": "PREFIX_TAIL",
-    "head": 0,
-    "tail": 4,
-    "maskChar": "...",
-    "api": "redacted_value 'sk-abc...def' (head+tail)",
-    "confidence": "unverified"
-   },
-   "shownOnce": true,
-   "listApi": {
-    "endpoint": "GET /v1/organization/projects/{id}/api_keys (admin key)",
-    "fields": [
-     "id",
-     "name",
-     "redacted_value",
-     "created_at",
-     "last_used_at",
-     "owner"
-    ]
-   },
-   "regexFrom": "gitleaks (MIT) rule",
-   "confidence": "docs",
-   "sources": [
-    "https://developers.openai.com/api/reference/resources/organization/subresources/projects/subresources/api_keys/methods/list",
-    "https://help.openai.com/en/articles/4936850"
-   ],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 132,
-      "mid": "T3BlbkFJ",
-      "midAt": 58
-     }
-    ]
-   }
+  "format": 1,
+  "attribution": {
+    "gitleaks": "Copyright (c) 2019 Zachary Rice, MIT License, https://github.com/gitleaks/gitleaks/blob/master/config/gitleaks.toml"
   },
-  {
-   "id": "openai.svcacct",
-   "site": "openai",
-   "displayName": "OpenAI service-account key",
-   "secret": true,
-   "regex": "sk-svcacct-(?:[A-Za-z0-9_-]{74}|[A-Za-z0-9_-]{58})T3BlbkFJ(?:[A-Za-z0-9_-]{74}|[A-Za-z0-9_-]{58})",
-   "prefixes": [
-    "sk-svcacct-"
-   ],
-   "length": {
-    "min": 135,
-    "max": 167
-   },
-   "alphabet": "base64url",
-   "prefixCollisions": [],
-   "envVars": [
-    "OPENAI_API_KEY"
-   ],
-   "brief": "briefs/openai.json",
-   "recipe": "recipes/openai.json",
-   "display": {
-    "shape": "PREFIX_TAIL",
-    "tail": 4,
-    "confidence": "unverified"
-   },
-   "shownOnce": true,
-   "listApi": null,
-   "regexFrom": "gitleaks (MIT) rule",
-   "confidence": "docs",
-   "sources": [],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 135,
-      "mid": "T3BlbkFJ",
-      "midAt": 58
-     }
-    ]
-   }
-  },
-  {
-   "id": "openai.admin",
-   "site": "openai",
-   "displayName": "OpenAI admin key",
-   "secret": true,
-   "regex": "sk-admin-(?:[A-Za-z0-9_-]{74}|[A-Za-z0-9_-]{58})T3BlbkFJ(?:[A-Za-z0-9_-]{74}|[A-Za-z0-9_-]{58})",
-   "prefixes": [
-    "sk-admin-"
-   ],
-   "length": {
-    "min": 133,
-    "max": 165
-   },
-   "alphabet": "base64url",
-   "prefixCollisions": [],
-   "envVars": [
-    "OPENAI_ADMIN_KEY"
-   ],
-   "brief": "briefs/openai.json",
-   "recipe": null,
-   "display": {
-    "shape": "HEAD_TAIL",
-    "api": "redacted_value 'sk-admin...def'",
-    "confidence": "docs"
-   },
-   "shownOnce": true,
-   "listApi": null,
-   "regexFrom": "gitleaks (MIT) rule",
-   "confidence": "docs",
-   "sources": [],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 133,
-      "mid": "T3BlbkFJ",
-      "midAt": 58
-     }
-    ]
-   }
-  },
-  {
-   "id": "openai.legacy",
-   "site": "openai",
-   "displayName": "OpenAI legacy user key",
-   "secret": true,
-   "regex": "sk-[A-Za-z0-9]{20}T3BlbkFJ[A-Za-z0-9]{20}",
-   "prefixes": [
-    "sk-"
-   ],
-   "length": {
-    "min": 51,
-    "max": 51
-   },
-   "alphabet": "base62",
-   "prefixCollisions": [
-    "sk-"
-   ],
-   "envVars": [
-    "OPENAI_API_KEY"
-   ],
-   "brief": "briefs/openai.json",
-   "recipe": "recipes/openai.json",
-   "display": {
-    "shape": "PREFIX_TAIL",
-    "tail": 4,
-    "confidence": "unverified"
-   },
-   "shownOnce": true,
-   "listApi": null,
-   "regexFrom": "gitleaks (MIT) rule",
-   "confidence": "docs",
-   "sources": [],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 51,
-      "mid": "T3BlbkFJ",
-      "midAt": 20
-     }
-    ]
-   }
-  },
-  {
-   "id": "anthropic.api",
-   "site": "anthropic",
-   "displayName": "Anthropic API key",
-   "secret": true,
-   "regex": "sk-ant-api03-[A-Za-z0-9_-]{93}AA",
-   "prefixes": [
-    "sk-ant-api03-"
-   ],
-   "length": {
-    "min": 108,
-    "max": 108
-   },
-   "alphabet": "base64url",
-   "fixedTail": "AA",
-   "entropyNotes": "every key ends in 'AA': a 4-char tail gives 2 random chars (12 bits)",
-   "prefixCollisions": [],
-   "envVars": [
-    "ANTHROPIC_API_KEY"
-   ],
-   "brief": "briefs/anthropic.json",
-   "recipe": "recipes/anthropic.json",
-   "display": {
-    "shape": "HEAD_TAIL",
-    "head": 3,
-    "tail": 4,
-    "maskChar": "...",
-    "example": "sk-ant-xxxxx-xxx...xxxx",
-    "api": "partial_key_hint",
-    "confidence": "docs"
-   },
-   "shownOnce": true,
-   "listApi": {
-    "endpoint": "GET /v1/organizations/api_keys (admin key)",
-    "fields": [
-     "id",
-     "name",
-     "partial_key_hint",
-     "created_at",
-     "created_by",
-     "expires_at",
-     "status",
-     "scope.workspace_id"
-    ]
-   },
-   "regexFrom": "gitleaks (MIT) rule",
-   "confidence": "docs",
-   "sources": [
-    "https://platform.claude.com/docs/en/api/admin-api/apikeys/list-api-keys"
-   ],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 108,
-      "tail": "AA"
-     }
-    ]
-   }
-  },
-  {
-   "id": "anthropic.user",
-   "site": "anthropic",
-   "displayName": "Anthropic user key",
-   "secret": true,
-   "regex": "sk-ant-usr-[A-Za-z0-9_-]{93}AA",
-   "prefixes": [
-    "sk-ant-usr-"
-   ],
-   "length": {
-    "min": 106,
-    "max": 106
-   },
-   "alphabet": "base64url",
-   "fixedTail": "AA",
-   "prefixCollisions": [],
-   "envVars": [
-    "ANTHROPIC_API_KEY"
-   ],
-   "brief": "briefs/anthropic.json",
-   "recipe": "recipes/anthropic.json",
-   "display": {
-    "shape": "HEAD_TAIL",
-    "head": 3,
-    "tail": 4,
-    "confidence": "live"
-   },
-   "shownOnce": true,
-   "listApi": null,
-   "regexFrom": "live console mint 2026-12-06 (console 'Create key' mints usr keys for Individual orgs; api03/admin01 come from the workspaces/admin API)",
-   "confidence": "live",
-   "sources": [],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 106,
-      "tail": "AA"
-     }
-    ]
-   }
-  },
-  {
-   "id": "anthropic.admin",
-   "site": "anthropic",
-   "displayName": "Anthropic admin key",
-   "secret": true,
-   "regex": "sk-ant-admin01-[A-Za-z0-9_-]{93}AA",
-   "prefixes": [
-    "sk-ant-admin01-"
-   ],
-   "length": {
-    "min": 110,
-    "max": 110
-   },
-   "alphabet": "base64url",
-   "fixedTail": "AA",
-   "prefixCollisions": [],
-   "envVars": [
-    "ANTHROPIC_ADMIN_KEY"
-   ],
-   "brief": "briefs/anthropic.json",
-   "recipe": null,
-   "display": {
-    "shape": "HEAD_TAIL",
-    "head": 3,
-    "tail": 4,
-    "confidence": "docs"
-   },
-   "shownOnce": true,
-   "listApi": null,
-   "regexFrom": "gitleaks (MIT) rule",
-   "confidence": "docs",
-   "sources": [],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 110,
-      "tail": "AA"
-     }
-    ]
-   }
-  },
-  {
-   "id": "google.apikey",
-   "site": "google-ai-studio",
-   "displayName": "Google API key (AI Studio / Gemini, standard)",
-   "secret": true,
-   "regex": "AIza[0-9A-Za-z_-]{35}",
-   "prefixes": [
-    "AIza"
-   ],
-   "length": {
-    "min": 39,
-    "max": 39
-   },
-   "alphabet": "base64url",
-   "prefixCollisions": [
-    "AIza is every Google Cloud API key (Maps, Firebase web config): the site may be any Google project, and Firebase web keys are public"
-   ],
-   "envVars": [
-    "GEMINI_API_KEY",
-    "GOOGLE_API_KEY"
-   ],
-   "brief": "briefs/google-ai-studio.json",
-   "recipe": null,
-   "display": {
-    "shape": "FULL_VALUE",
-    "note": "Cloud console 'Show key'; AI Studio has a copy button",
-    "confidence": "unverified"
-   },
-   "shownOnce": false,
-   "listApi": {
-    "endpoint": "apikeys.googleapis.com keys.list / getKeyString",
-    "fields": [
-     "uid",
-     "displayName",
-     "restrictions"
-    ],
-    "confidence": "unverified"
-   },
-   "regexFrom": "gitleaks (MIT) rule",
-   "confidence": "docs",
-   "sources": [
-    "https://aistudio.google.com/docs/api-key.md.txt"
-   ],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 39
-     }
-    ]
-   }
-  },
-  {
-   "id": "google.authkey",
-   "site": "google-ai-studio",
-   "displayName": "Google AI Studio auth key (AQ.)",
-   "secret": true,
-   "regex": "AQ\\.[A-Za-z0-9_-]{20,}",
-   "prefixes": [
-    "AQ."
-   ],
-   "length": {
-    "min": 24,
-    "max": 300
-   },
-   "alphabet": "base64url",
-   "prefixCollisions": [],
-   "envVars": [
-    "GEMINI_API_KEY",
-    "GOOGLE_API_KEY"
-   ],
-   "brief": "briefs/google-ai-studio.json",
-   "recipe": null,
-   "display": {
-    "shape": "UNKNOWN",
-    "confidence": "unverified"
-   },
-   "shownOnce": null,
-   "listApi": null,
-   "regexFrom": "provider docs",
-   "confidence": "unverified",
-   "sources": [
-    "https://dev.to/rapls/i-created-a-gemini-api-key-and-got-aq-instead-of-aiza-3dp3"
-   ],
-   "notes": "new AI Studio keys bound to a service account; length/alphabet undocumented",
-   "selfTest": {
-    "matches": [
-     {
-      "len": 60
-     }
-    ]
-   }
-  },
-  {
-   "id": "groq.api",
-   "site": "groq",
-   "displayName": "Groq API key",
-   "secret": true,
-   "regex": "gsk_[A-Za-z0-9]{52}",
-   "prefixes": [
-    "gsk_"
-   ],
-   "length": {
-    "min": 56,
-    "max": 56
-   },
-   "alphabet": "base62",
-   "prefixCollisions": [],
-   "envVars": [
-    "GROQ_API_KEY"
-   ],
-   "brief": "briefs/groq.json",
-   "recipe": "recipes/groq.json",
-   "display": {
-    "shape": "PREFIX_TAIL",
-    "tail": 4,
-    "confidence": "unverified"
-   },
-   "shownOnce": true,
-   "listApi": null,
-   "regexFrom": "format facts as documented by trufflehog detector (AGPL-3.0: fact only, regex re-authored)",
-   "confidence": "docs",
-   "sources": [],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 56
-     }
-    ]
-   }
-  },
-  {
-   "id": "mistral.api",
-   "site": "mistral",
-   "displayName": "Mistral API key",
-   "secret": true,
-   "regex": "[A-Za-z0-9]{32}",
-   "prefixes": [],
-   "length": {
-    "min": 32,
-    "max": 32
-   },
-   "alphabet": "base62",
-   "prefixCollisions": [],
-   "needsContext": "no prefix: identify only from the env var name / file context; never from the value alone",
-   "envVars": [
-    "MISTRAL_API_KEY"
-   ],
-   "brief": "briefs/mistral.json",
-   "recipe": "recipes/mistral.json",
-   "display": {
-    "shape": "HEAD_TAIL",
-    "head": 4,
-    "tail": 4,
-    "maskChar": "...",
-    "example": "xxxx...xxxx",
-    "api": "hidden_key",
-    "confidence": "docs"
-   },
-   "shownOnce": true,
-   "listApi": {
-    "endpoint": "GET /v1/admin/api-keys (admin key)",
-    "fields": [
-     "key_id",
-     "name",
-     "hidden_key",
-     "created_at",
-     "expiration_date",
-     "last_used",
-     "workspace_id"
-    ]
-   },
-   "regexFrom": "provider docs",
-   "confidence": "unverified",
-   "sources": [
-    "https://docs.mistral.ai/api/endpoint/beta/admin/api-keys"
-   ],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 32
-     }
-    ]
-   }
-  },
-  {
-   "id": "cohere.api",
-   "site": "cohere",
-   "displayName": "Cohere API key",
-   "secret": true,
-   "regex": "[A-Za-z0-9]{40}",
-   "prefixes": [],
-   "length": {
-    "min": 40,
-    "max": 40
-   },
-   "alphabet": "base62",
-   "prefixCollisions": [],
-   "needsContext": "no prefix: env var / context only",
-   "envVars": [
-    "CO_API_KEY",
-    "COHERE_API_KEY"
-   ],
-   "brief": "briefs/cohere.json",
-   "recipe": "recipes/cohere.json",
-   "display": {
-    "shape": "UNKNOWN",
-    "confidence": "unverified"
-   },
-   "shownOnce": null,
-   "listApi": null,
-   "regexFrom": "gitleaks (MIT) rule (context-anchored there)",
-   "confidence": "unverified",
-   "sources": [],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 40
-     }
-    ]
-   }
-  },
-  {
-   "id": "together.v1",
-   "site": "together",
-   "displayName": "Together AI key (tgp_v1_)",
-   "secret": true,
-   "regex": "tgp_v1_[A-Za-z0-9_-]{30,}",
-   "prefixes": [
-    "tgp_v1_"
-   ],
-   "length": {
-    "min": 37,
-    "max": 120
-   },
-   "alphabet": "base64url",
-   "prefixCollisions": [],
-   "envVars": [
-    "TOGETHER_API_KEY"
-   ],
-   "brief": "briefs/together.json",
-   "recipe": "recipes/together.json",
-   "display": {
-    "shape": "NAME_ONLY",
-    "note": "Name, Last seen, Status",
-    "confidence": "docs"
-   },
-   "shownOnce": true,
-   "listApi": null,
-   "regexFrom": "provider docs",
-   "confidence": "unverified",
-   "sources": [
-    "https://docs.together.ai/docs/api-keys-authentication"
-   ],
-   "notes": "prefix from recipe notes, not confirmed by any public source",
-   "selfTest": {
-    "matches": [
-     {
-      "len": 50
-     }
-    ]
-   }
-  },
-  {
-   "id": "together.legacy",
-   "site": "together",
-   "displayName": "Together AI legacy key",
-   "secret": true,
-   "regex": "[a-f0-9]{64}",
-   "prefixes": [],
-   "length": {
-    "min": 64,
-    "max": 64
-   },
-   "alphabet": "hex",
-   "prefixCollisions": [],
-   "needsContext": "64 hex is also a SHA-256, a Sentry legacy token, an OpenRouter body...: env var only",
-   "envVars": [
-    "TOGETHER_API_KEY"
-   ],
-   "brief": "briefs/together.json",
-   "recipe": null,
-   "display": {
-    "shape": "UNKNOWN",
-    "confidence": "unverified"
-   },
-   "shownOnce": null,
-   "listApi": null,
-   "regexFrom": "provider docs",
-   "confidence": "unverified",
-   "sources": [],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 64
-     }
-    ]
-   }
-  },
-  {
-   "id": "fireworks.api",
-   "site": "fireworks",
-   "displayName": "Fireworks API key",
-   "secret": true,
-   "regex": "fw_[A-Za-z0-9]{20,40}",
-   "prefixes": [
-    "fw_"
-   ],
-   "length": {
-    "min": 23,
-    "max": 43
-   },
-   "alphabet": "base62",
-   "prefixCollisions": [],
-   "envVars": [
-    "FIREWORKS_API_KEY"
-   ],
-   "brief": "briefs/fireworks.json",
-   "recipe": "recipes/fireworks.json",
-   "display": {
-    "shape": "PREFIX_HEAD",
-    "api": "prefix (first chars)",
-    "confidence": "docs"
-   },
-   "shownOnce": true,
-   "listApi": {
-    "endpoint": "GET /v1/accounts/{a}/users/{u}/apiKeys",
-    "fields": [
-     "keyId",
-     "displayName",
-     "prefix",
-     "createTime",
-     "expireTime",
-     "lastUsed"
-    ]
-   },
-   "regexFrom": "format facts as documented by trufflehog detector (AGPL-3.0: fact only, regex re-authored)",
-   "confidence": "docs",
-   "sources": [
-    "https://docs.fireworks.ai/api-reference/list-api-keys",
-    "live dashboard 2026-12-06: one-time dialog key measured 47 chars total (fw_ + 44); rows show name + 'ID: key_...' only"
-   ],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 27
-     }
-    ]
-   }
-  },
-  {
-   "id": "replicate.token",
-   "site": "replicate",
-   "displayName": "Replicate API token",
-   "secret": true,
-   "regex": "r8_[A-Za-z0-9]{37}",
-   "prefixes": [
-    "r8_"
-   ],
-   "length": {
-    "min": 40,
-    "max": 40
-   },
-   "alphabet": "base62",
-   "entropyNotes": "r8_ prefix plus 37 mixed-case alphanumeric chars",
-   "prefixCollisions": [],
-   "envVars": [
-    "REPLICATE_API_TOKEN"
-   ],
-   "brief": "briefs/replicate.json",
-   "recipe": "recipes/replicate.json",
-   "display": {
-    "shape": "HEAD_TAIL",
-    "head": 11,
-    "tail": 4,
-    "confidence": "live"
-   },
-   "shownOnce": true,
-   "listApi": null,
-   "regexFrom": "live mint 2026-12-06 (reveal page showed a 40-char token, r8_ + 37 alnum; the list page masks as r8_XXX****************… to the end, no tail shown)",
-   "confidence": "live",
-   "sources": [
-    "https://replicate.com/docs/topics/security/api-tokens"
-   ],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 40,
-      "tail": "none"
-     }
-    ]
-   }
-  },
-  {
-   "id": "huggingface.user",
-   "site": "huggingface",
-   "displayName": "Hugging Face user access token",
-   "secret": true,
-   "regex": "hf_[A-Za-z]{34}",
-   "prefixes": [
-    "hf_"
-   ],
-   "length": {
-    "min": 37,
-    "max": 37
-   },
-   "alphabet": "alpha",
-   "prefixCollisions": [],
-   "envVars": [
-    "HF_TOKEN",
-    "HUGGING_FACE_HUB_TOKEN",
-    "HUGGINGFACEHUB_API_TOKEN",
-    "HUGGINGFACE_API_KEY"
-   ],
-   "brief": "briefs/huggingface.json",
-   "recipe": "recipes/huggingface.json",
-   "display": {
-    "shape": "HEAD_TAIL",
-    "maskChar": "…",
-    "note": "first and last few chars; counts unverified",
-    "confidence": "docs"
-   },
-   "shownOnce": true,
-   "listApi": {
-    "endpoint": "GET /api/whoami-v2 (introspect: the token's own displayName)",
-    "fields": [
-     "auth.accessToken.displayName",
-     "role"
-    ],
-    "confidence": "unverified"
-   },
-   "regexFrom": "gitleaks (MIT) rule",
-   "confidence": "docs",
-   "sources": [
-    "https://discuss.huggingface.co/t/cant-view-or-copy-access-token/149346"
-   ],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 37,
-      "fill": "fakeFAKE"
-     }
-    ]
-   }
-  },
-  {
-   "id": "elevenlabs.api",
-   "site": "elevenlabs",
-   "displayName": "ElevenLabs API key",
-   "secret": true,
-   "regex": "sk_[a-f0-9]{48}",
-   "prefixes": [
-    "sk_"
-   ],
-   "length": {
-    "min": 51,
-    "max": 51
-   },
-   "alphabet": "hex",
-   "prefixCollisions": [
-    "sk_ is also Stripe (sk_live_/sk_test_): the hex body tells them apart"
-   ],
-   "envVars": [
-    "ELEVENLABS_API_KEY",
-    "ELEVEN_API_KEY"
-   ],
-   "brief": "briefs/elevenlabs.json",
-   "recipe": "recipes/elevenlabs.json",
-   "display": {
-    "shape": "PREFIX_TAIL",
-    "tail": 4,
-    "api": "hint (format undocumented); Copy Key ID gives a HASH_ID",
-    "confidence": "unverified"
-   },
-   "shownOnce": true,
-   "listApi": {
-    "endpoint": "GET /v1/service-accounts/{id}/api-keys",
-    "fields": [
-     "name",
-     "hint",
-     "key_id",
-     "hashed_xi_api_key",
-     "permissions",
-     "is_disabled",
-     "expires_at_unix"
-    ]
-   },
-   "regexFrom": "format facts as documented by trufflehog detector (AGPL-3.0: fact only, regex re-authored)",
-   "confidence": "docs",
-   "sources": [
-    "https://elevenlabs.io/docs/api-reference/service-accounts/api-keys/list"
-   ],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 51
-     }
-    ]
-   }
-  },
-  {
-   "id": "deepgram.api",
-   "site": "deepgram",
-   "displayName": "Deepgram API key",
-   "secret": true,
-   "regex": "[a-z0-9]{40}",
-   "prefixes": [],
-   "length": {
-    "min": 40,
-    "max": 40
-   },
-   "alphabet": "lower36",
-   "prefixCollisions": [],
-   "needsContext": "no prefix: env var only",
-   "envVars": [
-    "DEEPGRAM_API_KEY"
-   ],
-   "brief": "briefs/deepgram.json",
-   "recipe": "recipes/deepgram.json",
-   "display": {
-    "shape": "NAME_ONLY",
-    "confidence": "unverified"
-   },
-   "shownOnce": true,
-   "listApi": {
-    "endpoint": "GET /v1/projects/{id}/keys",
-    "fields": [
-     "api_key_id",
-     "comment",
-     "scopes",
-     "created"
-    ]
-   },
-   "regexFrom": "provider docs",
-   "confidence": "unverified",
-   "sources": [
-    "https://developers.deepgram.com/reference/manage/keys/list"
-   ],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 40
-     }
-    ]
-   }
-  },
-  {
-   "id": "assemblyai.api",
-   "site": "assemblyai",
-   "displayName": "AssemblyAI API key",
-   "secret": true,
-   "regex": "[a-z0-9]{32}",
-   "prefixes": [],
-   "length": {
-    "min": 32,
-    "max": 32
-   },
-   "alphabet": "lower36",
-   "prefixCollisions": [],
-   "needsContext": "no prefix: env var only",
-   "envVars": [
-    "ASSEMBLYAI_API_KEY"
-   ],
-   "brief": "briefs/assemblyai.json",
-   "recipe": null,
-   "display": {
-    "shape": "HEAD_TAIL",
-    "head": 5,
-    "tail": 5,
-    "maskChar": "...",
-    "confidence": "verified-live",
-    "note": "live rows page masks existing keys 5+5 (xxxxx...xxxxx style); no reveal control seen"
-   },
-   "shownOnce": false,
-   "listApi": null,
-   "regexFrom": "provider docs",
-   "confidence": "unverified",
-   "sources": [
+  "keyTypes": [
     {
-     "kind": "docs",
-     "url": "https://www.assemblyai.com/docs/account-management.md",
-     "checked": "2026-12-06",
-     "note": "official docs state no key format; keys are project-scoped; plan caps: API keys Free 2 / PAYG 4 / Contracted 25; a project must keep at least one active key; create flow = Create New API Key > name > Create (no ToS step in docs; the ToS modal is a one-time dashboard gate)"
+      "id": "algolia.key",
+      "site": "algolia",
+      "displayName": "Algolia API key",
+      "secret": true,
+      "regex": "[a-z0-9]{32}",
+      "prefixes": [],
+      "length": {
+        "min": 32,
+        "max": 32
+      },
+      "alphabet": "lower36",
+      "prefixCollisions": [],
+      "needsContext": "env var only; search-only keys are public",
+      "envVars": [
+        "ALGOLIA_API_KEY",
+        "ALGOLIA_ADMIN_KEY",
+        "ALGOLIA_SEARCH_KEY"
+      ],
+      "brief": "briefs/algolia.json",
+      "recipe": null,
+      "display": {
+        "shape": "FULL_VALUE",
+        "confidence": "docs"
+      },
+      "shownOnce": false,
+      "listApi": {
+        "endpoint": "GET /1/keys",
+        "fields": [
+          "value (full)",
+          "description",
+          "acl",
+          "validity",
+          "createdAt"
+        ]
+      },
+      "regexFrom": "gitleaks (MIT) rule (context-anchored there)",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 32
+          }
+        ]
+      }
     },
     {
-     "kind": "live",
-     "url": "https://www.assemblyai.com/dashboard/api-keys",
-     "checked": "2026-12-06",
-     "note": "keys page masks existing keys 5+5 (xxxxx...xxxxx style) with a copy button and an Edit pencil per row; the full value is shown only at creation; Create new API key renders disabled once the plan's key cap is reached"
+      "id": "anthropic.api",
+      "site": "anthropic",
+      "displayName": "Anthropic API key",
+      "secret": true,
+      "regex": "sk-ant-api03-[A-Za-z0-9_-]{93}AA",
+      "prefixes": [
+        "sk-ant-api03-"
+      ],
+      "length": {
+        "min": 108,
+        "max": 108
+      },
+      "alphabet": "base64url",
+      "fixedTail": "AA",
+      "entropyNotes": "every key ends in 'AA': a 4-char tail gives 2 random chars (12 bits)",
+      "prefixCollisions": [],
+      "envVars": [
+        "ANTHROPIC_API_KEY"
+      ],
+      "brief": "briefs/anthropic.json",
+      "recipe": "recipes/anthropic.json",
+      "display": {
+        "shape": "HEAD_TAIL",
+        "head": 3,
+        "tail": 4,
+        "maskChar": "...",
+        "example": "sk-ant-xxxxx-xxx...xxxx",
+        "api": "partial_key_hint",
+        "confidence": "docs"
+      },
+      "shownOnce": true,
+      "listApi": {
+        "endpoint": "GET /v1/organizations/api_keys (admin key)",
+        "fields": [
+          "id",
+          "name",
+          "partial_key_hint",
+          "created_at",
+          "created_by",
+          "expires_at",
+          "status",
+          "scope.workspace_id"
+        ]
+      },
+      "regexFrom": "gitleaks (MIT) rule",
+      "confidence": "docs",
+      "sources": [
+        "https://platform.claude.com/docs/en/api/admin-api/apikeys/list-api-keys"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 108,
+            "tail": "AA"
+          }
+        ]
+      }
+    },
+    {
+      "id": "anthropic.user",
+      "site": "anthropic",
+      "displayName": "Anthropic user key",
+      "secret": true,
+      "regex": "sk-ant-usr-[A-Za-z0-9_-]{93}AA",
+      "prefixes": [
+        "sk-ant-usr-"
+      ],
+      "length": {
+        "min": 106,
+        "max": 106
+      },
+      "alphabet": "base64url",
+      "fixedTail": "AA",
+      "prefixCollisions": [],
+      "envVars": [
+        "ANTHROPIC_API_KEY"
+      ],
+      "brief": "briefs/anthropic.json",
+      "recipe": "recipes/anthropic.json",
+      "display": {
+        "shape": "HEAD_TAIL",
+        "head": 3,
+        "tail": 4,
+        "confidence": "live"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "live console mint 2026-12-06 (console 'Create key' mints usr keys for Individual orgs; api03/admin01 come from the workspaces/admin API)",
+      "confidence": "live",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 106,
+            "tail": "AA"
+          }
+        ]
+      }
+    },
+    {
+      "id": "anthropic.admin",
+      "site": "anthropic",
+      "displayName": "Anthropic admin key",
+      "secret": true,
+      "regex": "sk-ant-admin01-[A-Za-z0-9_-]{93}AA",
+      "prefixes": [
+        "sk-ant-admin01-"
+      ],
+      "length": {
+        "min": 110,
+        "max": 110
+      },
+      "alphabet": "base64url",
+      "fixedTail": "AA",
+      "prefixCollisions": [],
+      "envVars": [
+        "ANTHROPIC_ADMIN_KEY"
+      ],
+      "brief": "briefs/anthropic.json",
+      "recipe": null,
+      "display": {
+        "shape": "HEAD_TAIL",
+        "head": 3,
+        "tail": 4,
+        "confidence": "docs"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "gitleaks (MIT) rule",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 110,
+            "tail": "AA"
+          }
+        ]
+      }
+    },
+    {
+      "id": "assemblyai.api",
+      "site": "assemblyai",
+      "displayName": "AssemblyAI API key",
+      "secret": true,
+      "regex": "[a-z0-9]{32}",
+      "prefixes": [],
+      "length": {
+        "min": 32,
+        "max": 32
+      },
+      "alphabet": "lower36",
+      "prefixCollisions": [],
+      "needsContext": "no prefix: env var only",
+      "envVars": [
+        "ASSEMBLYAI_API_KEY"
+      ],
+      "brief": "briefs/assemblyai.json",
+      "recipe": null,
+      "display": {
+        "shape": "HEAD_TAIL",
+        "head": 5,
+        "tail": 5,
+        "maskChar": "...",
+        "confidence": "verified-live",
+        "note": "live rows page masks existing keys 5+5 (xxxxx...xxxxx style); no reveal control seen"
+      },
+      "shownOnce": false,
+      "listApi": null,
+      "regexFrom": "provider docs",
+      "confidence": "unverified",
+      "sources": [
+        {
+          "kind": "docs",
+          "url": "https://www.assemblyai.com/docs/account-management.md",
+          "checked": "2026-12-06",
+          "note": "official docs state no key format; keys are project-scoped; plan caps: API keys Free 2 / PAYG 4 / Contracted 25; a project must keep at least one active key; create flow = Create New API Key > name > Create (no ToS step in docs; the ToS modal is a one-time dashboard gate)"
+        },
+        {
+          "kind": "live",
+          "url": "https://www.assemblyai.com/dashboard/api-keys",
+          "checked": "2026-12-06",
+          "note": "keys page masks existing keys 5+5 (xxxxx...xxxxx style) with a copy button and an Edit pencil per row; the full value is shown only at creation; Create new API key renders disabled once the plan's key cap is reached"
+        }
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 32
+          }
+        ]
+      }
+    },
+    {
+      "id": "atlassian.user",
+      "site": "atlassian",
+      "displayName": "Atlassian API token",
+      "secret": true,
+      "regex": "ATATT3[A-Za-z0-9_\\-=]{186}",
+      "prefixes": [
+        "ATATT3"
+      ],
+      "length": {
+        "min": 192,
+        "max": 192
+      },
+      "alphabet": "base64url",
+      "prefixCollisions": [],
+      "envVars": [
+        "ATLASSIAN_API_TOKEN"
+      ],
+      "brief": "briefs/atlassian.json",
+      "recipe": "recipes/atlassian.json",
+      "display": {
+        "shape": "HEAD_TAIL",
+        "maskChar": "…",
+        "note": "first and last few chars; counts from the gitleaks rule, unverified live",
+        "confidence": "docs"
+      },
+      "shownOnce": true,
+      "listApi": {
+        "endpoint": "GET https://api.atlassian.com/me (Basic base64(email:token); introspects the paired account)",
+        "fields": [
+          "accountId",
+          "email"
+        ],
+        "confidence": "unverified"
+      },
+      "regexFrom": "gitleaks (MIT) rule atlassian-api-token: ATATT3[A-Za-z0-9_-=]{186} (6+186=192). Basic-auth pairing (email + token) is the known wrinkle: 401 with the token alone.",
+      "confidence": "docs",
+      "sources": [
+        "https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/",
+        "https://developer.atlassian.com/cloud/jira/platform/rest/v3/intro/#authentication"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 192,
+            "fill": "fakeFAKE"
+          }
+        ]
+      }
+    },
+    {
+      "id": "aws.accesskey.id",
+      "site": "aws",
+      "displayName": "AWS access key ID (public half)",
+      "secret": false,
+      "regex": "(?:AKIA|ASIA)[A-Z2-7]{16}",
+      "prefixes": [
+        "AKIA",
+        "ASIA"
+      ],
+      "length": {
+        "min": 20,
+        "max": 20
+      },
+      "alphabet": "upper32",
+      "entropyNotes": "16 base32 chars = 80 bits, but the first chars encode the account (not uniform); count 64 bits",
+      "prefixCollisions": [],
+      "envVars": [
+        "AWS_ACCESS_KEY_ID"
+      ],
+      "brief": "briefs/aws.json",
+      "recipe": null,
+      "display": {
+        "shape": "ID_VISIBLE",
+        "note": "console shows the full id, status, created, last used",
+        "confidence": "docs"
+      },
+      "idRegex": "AKIA[A-Z2-7]{16}",
+      "idFromValue": "(AKIA[A-Z2-7]{16})",
+      "shownOnce": null,
+      "listApi": {
+        "endpoint": "aws iam list-access-keys; aws iam get-access-key-last-used",
+        "fields": [
+          "AccessKeyId",
+          "Status",
+          "CreateDate",
+          "LastUsedDate",
+          "ServiceName",
+          "Region"
+        ]
+      },
+      "regexFrom": "gitleaks (MIT) rule",
+      "confidence": "docs",
+      "sources": [
+        "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_access-keys.html"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 20
+          }
+        ]
+      }
+    },
+    {
+      "id": "aws.secretkey",
+      "site": "aws",
+      "displayName": "AWS secret access key",
+      "secret": true,
+      "regex": "[A-Za-z0-9/+]{40}",
+      "prefixes": [],
+      "length": {
+        "min": 40,
+        "max": 40
+      },
+      "alphabet": "base64",
+      "prefixCollisions": [],
+      "needsContext": "pair with the AKIA id in the same file/profile",
+      "envVars": [
+        "AWS_SECRET_ACCESS_KEY"
+      ],
+      "brief": "briefs/aws.json",
+      "recipe": null,
+      "display": {
+        "shape": "NONE",
+        "confidence": "docs"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "provider docs",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 40
+          }
+        ]
+      }
+    },
+    {
+      "id": "cloudflare.user.token",
+      "site": "cloudflare",
+      "displayName": "Cloudflare user API token (cfut_)",
+      "secret": true,
+      "regex": "cfut_[A-Za-z0-9]{40}[a-f0-9]{8}",
+      "prefixes": [
+        "cfut_"
+      ],
+      "length": {
+        "min": 53,
+        "max": 53
+      },
+      "alphabet": "base62",
+      "tailAlphabet": {
+        "chars": 8,
+        "alphabet": "hex"
+      },
+      "entropyNotes": "last 8 hex are a checksum: a 4-char tail is 16 bits",
+      "prefixCollisions": [],
+      "envVars": [
+        "CLOUDFLARE_API_TOKEN"
+      ],
+      "brief": "briefs/cloudflare.json",
+      "recipe": "recipes/cloudflare.json",
+      "display": {
+        "shape": "NAME_ONLY",
+        "api": "token_prefix + token_suffix (last 4)",
+        "confidence": "docs"
+      },
+      "shownOnce": true,
+      "listApi": {
+        "endpoint": "GET /user/tokens; GET /user/tokens/verify (introspect: returns id)",
+        "fields": [
+          "id",
+          "name",
+          "status",
+          "issued_on",
+          "last_used_on",
+          "expires_on",
+          "policies",
+          "token_prefix",
+          "token_suffix"
+        ]
+      },
+      "regexFrom": "Cloudflare token-formats doc",
+      "confidence": "docs",
+      "sources": [
+        "https://developers.cloudflare.com/fundamentals/api/get-started/token-formats/",
+        "https://developers.cloudflare.com/r2/api/tokens/"
+      ],
+      "notes": "R2 S3 Access Key ID = token id; R2 Secret Access Key = SHA-256 hex of the token value (derivable)",
+      "selfTest": {
+        "matches": [
+          {
+            "len": 53,
+            "tail": "feedface"
+          }
+        ]
+      }
+    },
+    {
+      "id": "cloudflare.legacy.token",
+      "site": "cloudflare",
+      "displayName": "Cloudflare legacy API token",
+      "secret": true,
+      "regex": "[A-Za-z0-9_-]{40}",
+      "prefixes": [],
+      "length": {
+        "min": 40,
+        "max": 40
+      },
+      "alphabet": "base64url",
+      "prefixCollisions": [],
+      "needsContext": "no prefix: env var only",
+      "envVars": [
+        "CLOUDFLARE_API_TOKEN",
+        "CF_API_TOKEN"
+      ],
+      "brief": "briefs/cloudflare.json",
+      "recipe": null,
+      "display": {
+        "shape": "NAME_ONLY",
+        "confidence": "docs"
+      },
+      "shownOnce": null,
+      "listApi": null,
+      "regexFrom": "gitleaks (MIT) rule (context-anchored there)",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 40
+          }
+        ]
+      }
+    },
+    {
+      "id": "cloudflare.global",
+      "site": "cloudflare",
+      "displayName": "Cloudflare Global API key (legacy)",
+      "secret": true,
+      "regex": "[a-f0-9]{37}",
+      "prefixes": [],
+      "length": {
+        "min": 37,
+        "max": 37
+      },
+      "alphabet": "hex",
+      "prefixCollisions": [],
+      "needsContext": "env var only",
+      "envVars": [
+        "CLOUDFLARE_API_KEY",
+        "CF_API_KEY"
+      ],
+      "brief": "briefs/cloudflare.json",
+      "recipe": null,
+      "display": {
+        "shape": "NONE",
+        "note": "'View' after re-auth",
+        "confidence": "unverified"
+      },
+      "shownOnce": false,
+      "listApi": null,
+      "regexFrom": "gitleaks (MIT) rule",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 37
+          }
+        ]
+      }
+    },
+    {
+      "id": "cohere.api",
+      "site": "cohere",
+      "displayName": "Cohere API key",
+      "secret": true,
+      "regex": "[A-Za-z0-9]{40}",
+      "prefixes": [],
+      "length": {
+        "min": 40,
+        "max": 40
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [],
+      "needsContext": "no prefix: env var / context only",
+      "envVars": [
+        "CO_API_KEY",
+        "COHERE_API_KEY"
+      ],
+      "brief": "briefs/cohere.json",
+      "recipe": "recipes/cohere.json",
+      "display": {
+        "shape": "UNKNOWN",
+        "confidence": "unverified"
+      },
+      "shownOnce": null,
+      "listApi": null,
+      "regexFrom": "gitleaks (MIT) rule (context-anchored there)",
+      "confidence": "unverified",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 40
+          }
+        ]
+      }
+    },
+    {
+      "id": "cohere.api.prefixed",
+      "site": "cohere",
+      "displayName": "Cohere API key (dashboard, cohere_ prefixed)",
+      "secret": true,
+      "regex": "cohere_[A-Za-z0-9]{40}",
+      "prefixes": [
+        "cohere_"
+      ],
+      "length": {
+        "min": 47,
+        "max": 47
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [],
+      "envVars": [
+        "CO_API_KEY"
+      ],
+      "brief": "briefs/cohere.json",
+      "recipe": "recipes/cohere.json",
+      "display": {
+        "shape": "HEAD_TAIL",
+        "head": 8,
+        "tail": 4,
+        "maskChar": "…",
+        "note": "first and last few chars",
+        "confidence": "live"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "Live mint 2026-12-05 (lifecycle): dashboard keys carry the cohere_ prefix (cohere_x…xxxx read from screen); payload body remains the documented 40 alphanumerics. The bare [A-Za-z0-9]{40} type stays for older bare keys.",
+      "confidence": "live",
+      "sources": [
+        "https://docs.cohere.com/reference/about"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 47
+          }
+        ]
+      }
+    },
+    {
+      "id": "deepgram.api",
+      "site": "deepgram",
+      "displayName": "Deepgram API key",
+      "secret": true,
+      "regex": "[a-z0-9]{40}",
+      "prefixes": [],
+      "length": {
+        "min": 40,
+        "max": 40
+      },
+      "alphabet": "lower36",
+      "prefixCollisions": [],
+      "needsContext": "no prefix: env var only",
+      "envVars": [
+        "DEEPGRAM_API_KEY"
+      ],
+      "brief": "briefs/deepgram.json",
+      "recipe": "recipes/deepgram.json",
+      "display": {
+        "shape": "NAME_ONLY",
+        "confidence": "unverified"
+      },
+      "shownOnce": true,
+      "listApi": {
+        "endpoint": "GET /v1/projects/{id}/keys",
+        "fields": [
+          "api_key_id",
+          "comment",
+          "scopes",
+          "created"
+        ]
+      },
+      "regexFrom": "provider docs",
+      "confidence": "unverified",
+      "sources": [
+        "https://developers.deepgram.com/reference/manage/keys/list"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 40
+          }
+        ]
+      }
+    },
+    {
+      "id": "deepseek.api",
+      "site": "deepseek",
+      "displayName": "DeepSeek API key",
+      "secret": true,
+      "regex": "sk-[a-f0-9]{32}",
+      "prefixes": [
+        "sk-"
+      ],
+      "length": {
+        "min": 35,
+        "max": 35
+      },
+      "alphabet": "hex",
+      "prefixCollisions": [
+        "sk- + 32 hex is also Alibaba DashScope (Qwen) and other OpenAI-compatible hosts: return candidates, use the env var"
+      ],
+      "envVars": [
+        "DEEPSEEK_API_KEY"
+      ],
+      "brief": "briefs/deepseek.json",
+      "recipe": "recipes/deepseek.json",
+      "display": {
+        "shape": "HEAD_TAIL",
+        "head": 5,
+        "tail": 4,
+        "maskChar": "*",
+        "example": "sk-xxxxx*****xxxx (Keyrack note, placeholders)",
+        "note": "also a Tracking ID column",
+        "confidence": "observed live by Keyrack"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "format facts as documented by trufflehog detector (AGPL-3.0: fact only, regex re-authored) (narrowed to hex, observed)",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 35
+          }
+        ]
+      }
+    },
+    {
+      "id": "elevenlabs.api",
+      "site": "elevenlabs",
+      "displayName": "ElevenLabs API key",
+      "secret": true,
+      "regex": "sk_[a-f0-9]{48}",
+      "prefixes": [
+        "sk_"
+      ],
+      "length": {
+        "min": 51,
+        "max": 51
+      },
+      "alphabet": "hex",
+      "prefixCollisions": [
+        "sk_ is also Stripe (sk_live_/sk_test_): the hex body tells them apart"
+      ],
+      "envVars": [
+        "ELEVENLABS_API_KEY",
+        "ELEVEN_API_KEY"
+      ],
+      "brief": "briefs/elevenlabs.json",
+      "recipe": "recipes/elevenlabs.json",
+      "display": {
+        "shape": "PREFIX_TAIL",
+        "tail": 4,
+        "api": "hint (format undocumented); Copy Key ID gives a HASH_ID",
+        "confidence": "unverified"
+      },
+      "shownOnce": true,
+      "listApi": {
+        "endpoint": "GET /v1/service-accounts/{id}/api-keys",
+        "fields": [
+          "name",
+          "hint",
+          "key_id",
+          "hashed_xi_api_key",
+          "permissions",
+          "is_disabled",
+          "expires_at_unix"
+        ]
+      },
+      "regexFrom": "format facts as documented by trufflehog detector (AGPL-3.0: fact only, regex re-authored)",
+      "confidence": "docs",
+      "sources": [
+        "https://elevenlabs.io/docs/api-reference/service-accounts/api-keys/list"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 51
+          }
+        ]
+      }
+    },
+    {
+      "id": "exa.api",
+      "site": "exa",
+      "displayName": "Exa API key",
+      "secret": true,
+      "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+      "prefixes": [],
+      "length": {
+        "min": 36,
+        "max": 36
+      },
+      "alphabet": "hex",
+      "structural": "-",
+      "prefixCollisions": [],
+      "needsContext": "UUID shape: env var only (UUIDs are everywhere)",
+      "envVars": [
+        "EXA_API_KEY"
+      ],
+      "brief": "briefs/exa.json",
+      "recipe": "recipes/exa.json",
+      "display": {
+        "shape": "HEAD",
+        "head": 6,
+        "maskChar": "*",
+        "note": "rows show the first 6 characters then asterisks; the created dialog shows the full key after 'Show API key'",
+        "confidence": "observed live by Keyrack"
+      },
+      "shownOnce": true,
+      "listApi": {
+        "endpoint": "GET admin-api.exa.ai/team-management/api-keys (service key)",
+        "fields": [
+          "id (the FULL secret)",
+          "publicId",
+          "name",
+          "rateLimit",
+          "budgetCents"
+        ]
+      },
+      "regexFrom": "provider docs; lowercase UUID observed live by Keyrack",
+      "confidence": "docs",
+      "sources": [
+        "https://exa.ai/docs/reference/team-management/list-api-keys"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 36,
+            "fill": "feedface-0000-4000-8000-feedface0000"
+          }
+        ]
+      }
+    },
+    {
+      "id": "firecrawl.api",
+      "site": "firecrawl",
+      "displayName": "Firecrawl API key",
+      "secret": true,
+      "regex": "fc-[a-f0-9]{32}",
+      "prefixes": [
+        "fc-"
+      ],
+      "length": {
+        "min": 35,
+        "max": 35
+      },
+      "alphabet": "hex",
+      "prefixCollisions": [],
+      "envVars": [
+        "FIRECRAWL_API_KEY"
+      ],
+      "brief": "briefs/firecrawl.json",
+      "recipe": "recipes/firecrawl.json",
+      "display": {
+        "shape": "FULL_VALUE",
+        "note": "copy button; older keys were UUIDs",
+        "confidence": "unverified"
+      },
+      "shownOnce": null,
+      "listApi": null,
+      "regexFrom": "provider docs",
+      "confidence": "unverified",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 35
+          }
+        ]
+      }
+    },
+    {
+      "id": "fireworks.api",
+      "site": "fireworks",
+      "displayName": "Fireworks API key",
+      "secret": true,
+      "regex": "fw_[A-Za-z0-9]{20,40}",
+      "prefixes": [
+        "fw_"
+      ],
+      "length": {
+        "min": 23,
+        "max": 43
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [],
+      "envVars": [
+        "FIREWORKS_API_KEY"
+      ],
+      "brief": "briefs/fireworks.json",
+      "recipe": "recipes/fireworks.json",
+      "display": {
+        "shape": "PREFIX_HEAD",
+        "api": "prefix (first chars)",
+        "confidence": "docs"
+      },
+      "shownOnce": true,
+      "listApi": {
+        "endpoint": "GET /v1/accounts/{a}/users/{u}/apiKeys",
+        "fields": [
+          "keyId",
+          "displayName",
+          "prefix",
+          "createTime",
+          "expireTime",
+          "lastUsed"
+        ]
+      },
+      "regexFrom": "format facts as documented by trufflehog detector (AGPL-3.0: fact only, regex re-authored)",
+      "confidence": "docs",
+      "sources": [
+        "https://docs.fireworks.ai/api-reference/list-api-keys",
+        "live dashboard 2026-12-06: one-time dialog key measured 47 chars total (fw_ + 44); rows show name + 'ID: key_...' only"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 27
+          }
+        ]
+      }
+    },
+    {
+      "id": "github.pat.classic",
+      "site": "github",
+      "displayName": "GitHub classic PAT",
+      "secret": true,
+      "regex": "ghp_[A-Za-z0-9]{36}",
+      "prefixes": [
+        "ghp_"
+      ],
+      "length": {
+        "min": 40,
+        "max": 40
+      },
+      "alphabet": "base62",
+      "entropyNotes": "last 6 chars are a CRC32 checksum of the body: still distinct between keys",
+      "prefixCollisions": [],
+      "envVars": [
+        "GITHUB_TOKEN",
+        "GH_TOKEN"
+      ],
+      "brief": "briefs/github.json",
+      "recipe": null,
+      "display": {
+        "shape": "NAME_ONLY",
+        "note": "note, scopes, last used, expiry",
+        "confidence": "docs"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "gitleaks (MIT) rule",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 40
+          }
+        ]
+      }
+    },
+    {
+      "id": "github.pat.fine",
+      "site": "github",
+      "displayName": "GitHub fine-grained PAT",
+      "secret": true,
+      "regex": "github_pat_[A-Za-z0-9_]{82}",
+      "prefixes": [
+        "github_pat_"
+      ],
+      "length": {
+        "min": 93,
+        "max": 93
+      },
+      "alphabet": "base62",
+      "structural": "_",
+      "prefixCollisions": [],
+      "envVars": [
+        "GITHUB_TOKEN",
+        "GH_TOKEN"
+      ],
+      "brief": "briefs/github.json",
+      "recipe": null,
+      "display": {
+        "shape": "NAME_ONLY",
+        "confidence": "docs"
+      },
+      "shownOnce": true,
+      "listApi": {
+        "endpoint": "GET /orgs/{org}/personal-access-tokens (org admins only)",
+        "fields": [
+          "id",
+          "token_name",
+          "token_expires_at",
+          "token_last_used_at"
+        ]
+      },
+      "regexFrom": "gitleaks (MIT) rule",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 93
+          }
+        ]
+      }
+    },
+    {
+      "id": "google.apikey",
+      "site": "google-ai-studio",
+      "displayName": "Google API key (AI Studio / Gemini, standard)",
+      "secret": true,
+      "regex": "AIza[0-9A-Za-z_-]{35}",
+      "prefixes": [
+        "AIza"
+      ],
+      "length": {
+        "min": 39,
+        "max": 39
+      },
+      "alphabet": "base64url",
+      "prefixCollisions": [
+        "AIza is every Google Cloud API key (Maps, Firebase web config): the site may be any Google project, and Firebase web keys are public"
+      ],
+      "envVars": [
+        "GEMINI_API_KEY",
+        "GOOGLE_API_KEY"
+      ],
+      "brief": "briefs/google-ai-studio.json",
+      "recipe": null,
+      "display": {
+        "shape": "FULL_VALUE",
+        "note": "Cloud console 'Show key'; AI Studio has a copy button",
+        "confidence": "unverified"
+      },
+      "shownOnce": false,
+      "listApi": {
+        "endpoint": "apikeys.googleapis.com keys.list / getKeyString",
+        "fields": [
+          "uid",
+          "displayName",
+          "restrictions"
+        ],
+        "confidence": "unverified"
+      },
+      "regexFrom": "gitleaks (MIT) rule",
+      "confidence": "docs",
+      "sources": [
+        "https://aistudio.google.com/docs/api-key.md.txt"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 39
+          }
+        ]
+      }
+    },
+    {
+      "id": "google.authkey",
+      "site": "google-ai-studio",
+      "displayName": "Google AI Studio auth key (AQ.)",
+      "secret": true,
+      "regex": "AQ\\.[A-Za-z0-9_-]{20,}",
+      "prefixes": [
+        "AQ."
+      ],
+      "length": {
+        "min": 24,
+        "max": 300
+      },
+      "alphabet": "base64url",
+      "prefixCollisions": [],
+      "envVars": [
+        "GEMINI_API_KEY",
+        "GOOGLE_API_KEY"
+      ],
+      "brief": "briefs/google-ai-studio.json",
+      "recipe": null,
+      "display": {
+        "shape": "UNKNOWN",
+        "confidence": "unverified"
+      },
+      "shownOnce": null,
+      "listApi": null,
+      "regexFrom": "provider docs",
+      "confidence": "unverified",
+      "sources": [
+        "https://dev.to/rapls/i-created-a-gemini-api-key-and-got-aq-instead-of-aiza-3dp3"
+      ],
+      "notes": "new AI Studio keys bound to a service account; length/alphabet undocumented",
+      "selfTest": {
+        "matches": [
+          {
+            "len": 60
+          }
+        ]
+      }
+    },
+    {
+      "id": "groq.api",
+      "site": "groq",
+      "displayName": "Groq API key",
+      "secret": true,
+      "regex": "gsk_[A-Za-z0-9]{52}",
+      "prefixes": [
+        "gsk_"
+      ],
+      "length": {
+        "min": 56,
+        "max": 56
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [],
+      "envVars": [
+        "GROQ_API_KEY"
+      ],
+      "brief": "briefs/groq.json",
+      "recipe": "recipes/groq.json",
+      "display": {
+        "shape": "PREFIX_TAIL",
+        "tail": 4,
+        "confidence": "unverified"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "format facts as documented by trufflehog detector (AGPL-3.0: fact only, regex re-authored)",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 56
+          }
+        ]
+      }
+    },
+    {
+      "id": "huggingface.user",
+      "site": "huggingface",
+      "displayName": "Hugging Face user access token",
+      "secret": true,
+      "regex": "hf_[A-Za-z0-9_\\-]{34}",
+      "prefixes": [
+        "hf_"
+      ],
+      "length": {
+        "min": 37,
+        "max": 37
+      },
+      "alphabet": "base64url",
+      "prefixCollisions": [],
+      "envVars": [
+        "HF_TOKEN",
+        "HUGGING_FACE_HUB_TOKEN",
+        "HUGGINGFACEHUB_API_TOKEN",
+        "HUGGINGFACE_API_KEY"
+      ],
+      "brief": "briefs/huggingface.json",
+      "recipe": "recipes/huggingface.json",
+      "display": {
+        "shape": "HEAD_TAIL",
+        "maskChar": "…",
+        "note": "first and last few chars; live rows show hf_...xxxx style masks",
+        "confidence": "live"
+      },
+      "shownOnce": true,
+      "listApi": {
+        "endpoint": "GET /api/whoami-v2 (introspect: the token's own displayName)",
+        "fields": [
+          "auth.accessToken.displayName",
+          "role"
+        ],
+        "confidence": "unverified"
+      },
+      "regexFrom": "gitleaks (MIT) rule, widened twice from live captures 2026-12-06: the old rule was letters-only hf_[A-Za-z]{34}; fine-grained tokens carry digits AND underscores/dashes in the payload (clipboard-hook shape diagnostic: len 37, alnum+dash/under). KEY_RE's digit lookahead cannot see a digit-less token at all - extraction needs this pattern regex or the prefix-anchored scan.",
+      "confidence": "live",
+      "sources": [
+        "https://discuss.huggingface.co/t/cant-view-or-copy-access-token/149346"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 37,
+            "fill": "fakeFAKE"
+          }
+        ]
+      }
+    },
+    {
+      "id": "linear.personal",
+      "site": "linear",
+      "displayName": "Linear personal API key",
+      "secret": true,
+      "regex": "lin_api_[A-Za-z0-9]{40}",
+      "prefixes": [
+        "lin_api_"
+      ],
+      "length": {
+        "min": 48,
+        "max": 48
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [],
+      "envVars": [
+        "LINEAR_API_KEY"
+      ],
+      "brief": "briefs/linear.json",
+      "recipe": null,
+      "display": {
+        "shape": "NAME_ONLY",
+        "confidence": "unverified"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "gitleaks (MIT) rule",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 48
+          }
+        ]
+      }
+    },
+    {
+      "id": "luma.api",
+      "site": "lumalabs",
+      "displayName": "Luma API key",
+      "secret": true,
+      "regex": "luma-api-[A-Za-z0-9_-]{20,}",
+      "prefixes": [
+        "luma-api-"
+      ],
+      "length": {
+        "min": 29,
+        "max": 120
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [],
+      "envVars": [
+        "LUMA_AGENTS_API_KEY",
+        "LUMAAI_API_KEY",
+        "LUMA_API_KEY"
+      ],
+      "brief": "briefs/lumalabs.json",
+      "recipe": "recipes/lumalabs.json",
+      "display": {
+        "shape": "PREFIX_HEAD",
+        "head": 7,
+        "maskChar": "*",
+        "example": "luma-api-zd74GD5**********",
+        "confidence": "observed live by Keyrack"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "provider docs",
+      "confidence": "unverified",
+      "sources": [
+        "https://docs.agents.lumalabs.ai/guides/faq/index.md"
+      ],
+      "notes": "length/alphabet not documented; observed display",
+      "selfTest": {
+        "matches": [
+          {
+            "len": 50
+          }
+        ]
+      }
+    },
+    {
+      "id": "mailgun.key",
+      "site": "mailgun",
+      "displayName": "Mailgun API key",
+      "secret": true,
+      "regex": "[a-f0-9]{32}-[a-f0-9]{8}-[a-f0-9]{8}",
+      "prefixes": [],
+      "length": {
+        "min": 50,
+        "max": 50
+      },
+      "alphabet": "hex",
+      "structural": "-",
+      "prefixCollisions": [
+        "same 32-8-8 hex shape as Mailgun webhook signing keys"
+      ],
+      "envVars": [
+        "MAILGUN_API_KEY"
+      ],
+      "brief": "briefs/mailgun.json",
+      "recipe": null,
+      "display": {
+        "shape": "HASH_ID",
+        "note": "Key ID = last two segments of the value (derivable, 64 bits)",
+        "confidence": "unverified"
+      },
+      "idFromValue": "[a-f0-9]{32}-([a-f0-9]{8}-[a-f0-9]{8})",
+      "shownOnce": true,
+      "listApi": {
+        "endpoint": "GET /v1/keys",
+        "fields": [
+          "id",
+          "description",
+          "role",
+          "created_at",
+          "expires_at",
+          "is_disabled"
+        ]
+      },
+      "regexFrom": "provider docs",
+      "confidence": "docs",
+      "sources": [
+        "https://documentation.mailgun.com/docs/mailgun/api-reference/send/mailgun/keys/get-v1-keys"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 50,
+            "fill": "feedfacefeedfacefeedfacefeedface-feedface-feedface"
+          }
+        ]
+      }
+    },
+    {
+      "id": "mailgun.legacy",
+      "site": "mailgun",
+      "displayName": "Mailgun legacy private key",
+      "secret": true,
+      "regex": "key-[a-f0-9]{32}",
+      "prefixes": [
+        "key-"
+      ],
+      "length": {
+        "min": 36,
+        "max": 36
+      },
+      "alphabet": "hex",
+      "prefixCollisions": [],
+      "envVars": [
+        "MAILGUN_API_KEY"
+      ],
+      "brief": "briefs/mailgun.json",
+      "recipe": null,
+      "display": {
+        "shape": "UNKNOWN",
+        "confidence": "unverified"
+      },
+      "shownOnce": null,
+      "listApi": null,
+      "regexFrom": "gitleaks (MIT) rule",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 36
+          }
+        ]
+      }
+    },
+    {
+      "id": "mistral.api",
+      "site": "mistral",
+      "displayName": "Mistral API key",
+      "secret": true,
+      "regex": "[A-Za-z0-9]{32}",
+      "prefixes": [],
+      "length": {
+        "min": 32,
+        "max": 32
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [],
+      "needsContext": "no prefix: identify only from the env var name / file context; never from the value alone",
+      "envVars": [
+        "MISTRAL_API_KEY"
+      ],
+      "brief": "briefs/mistral.json",
+      "recipe": "recipes/mistral.json",
+      "display": {
+        "shape": "HEAD_TAIL",
+        "head": 4,
+        "tail": 4,
+        "maskChar": "...",
+        "example": "xxxx...xxxx",
+        "api": "hidden_key",
+        "confidence": "docs"
+      },
+      "shownOnce": true,
+      "listApi": {
+        "endpoint": "GET /v1/admin/api-keys (admin key)",
+        "fields": [
+          "key_id",
+          "name",
+          "hidden_key",
+          "created_at",
+          "expiration_date",
+          "last_used",
+          "workspace_id"
+        ]
+      },
+      "regexFrom": "provider docs",
+      "confidence": "unverified",
+      "sources": [
+        "https://docs.mistral.ai/api/endpoint/beta/admin/api-keys"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 32
+          }
+        ]
+      }
+    },
+    {
+      "id": "mistral.api.prefixed",
+      "site": "mistral",
+      "displayName": "Mistral API key (mstrl_ prefixed)",
+      "secret": true,
+      "regex": "mstrl_[A-Za-z0-9]{32}",
+      "prefixes": [
+        "mstrl_"
+      ],
+      "length": {
+        "min": 38,
+        "max": 38
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [],
+      "envVars": [
+        "MISTRAL_API_KEY"
+      ],
+      "brief": "briefs/mistral.json",
+      "recipe": "recipes/mistral.json",
+      "display": {
+        "shape": "HEAD_TAIL",
+        "head": 7,
+        "tail": 4,
+        "maskChar": "…",
+        "note": "first and last few chars",
+        "confidence": "live"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "Live mint 2026-12-05 (lifecycle): new dashboard keys carry mstrl_ (mstrl_xxxxxxxx…xxxx read from screen); payload body remains the documented 32 alphanumerics. The bare [A-Za-z0-9]{32} type stays for legacy keys.",
+      "confidence": "live",
+      "sources": [
+        "https://docs.mistral.ai/api/"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 38
+          }
+        ]
+      }
+    },
+    {
+      "id": "netlify.pat",
+      "site": "netlify",
+      "displayName": "Netlify personal access token",
+      "secret": true,
+      "regex": "nfp_[A-Za-z0-9_]{36}",
+      "prefixes": [
+        "nfp_"
+      ],
+      "length": {
+        "min": 40,
+        "max": 40
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [],
+      "envVars": [
+        "NETLIFY_AUTH_TOKEN"
+      ],
+      "brief": "briefs/netlify.json",
+      "recipe": null,
+      "display": {
+        "shape": "NAME_ONLY",
+        "confidence": "unverified"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "format facts as documented by trufflehog detector (AGPL-3.0: fact only, regex re-authored)",
+      "confidence": "docs",
+      "sources": [
+        "https://answers.netlify.com/t/change-to-the-netlify-authentication-token-format/106146"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 40
+          }
+        ]
+      }
+    },
+    {
+      "id": "notion.integration",
+      "site": "notion",
+      "displayName": "Notion internal integration secret",
+      "secret": true,
+      "regex": "ntn_[0-9]{11}[A-Za-z0-9]{35}",
+      "prefixes": [
+        "ntn_"
+      ],
+      "length": {
+        "min": 50,
+        "max": 50
+      },
+      "alphabet": "base62",
+      "entropyNotes": "11 digits after ntn_ (3.32 bits each)",
+      "prefixCollisions": [],
+      "envVars": [
+        "NOTION_TOKEN",
+        "NOTION_API_KEY"
+      ],
+      "brief": "briefs/notion.json",
+      "recipe": null,
+      "display": {
+        "shape": "FULL_VALUE",
+        "note": "masked with Show",
+        "confidence": "docs"
+      },
+      "shownOnce": false,
+      "listApi": null,
+      "regexFrom": "gitleaks (MIT) rule",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 50,
+            "head": "01234567890"
+          }
+        ]
+      }
+    },
+    {
+      "id": "notion.legacy",
+      "site": "notion",
+      "displayName": "Notion legacy integration secret",
+      "secret": true,
+      "regex": "secret_[A-Za-z0-9]{43}",
+      "prefixes": [
+        "secret_"
+      ],
+      "length": {
+        "min": 50,
+        "max": 50
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [
+        "secret_ is a generic word: require the env var"
+      ],
+      "envVars": [
+        "NOTION_TOKEN",
+        "NOTION_API_KEY"
+      ],
+      "brief": "briefs/notion.json",
+      "recipe": null,
+      "display": {
+        "shape": "UNKNOWN",
+        "confidence": "unverified"
+      },
+      "shownOnce": null,
+      "listApi": null,
+      "regexFrom": "format facts as documented by trufflehog detector (AGPL-3.0: fact only, regex re-authored)",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 50
+          }
+        ]
+      }
+    },
+    {
+      "id": "openai.project",
+      "site": "openai",
+      "displayName": "OpenAI project key",
+      "secret": true,
+      "regex": "sk-proj-(?:[A-Za-z0-9_-]{74}|[A-Za-z0-9_-]{58})T3BlbkFJ(?:[A-Za-z0-9_-]{74}|[A-Za-z0-9_-]{58})",
+      "prefixes": [
+        "sk-proj-"
+      ],
+      "length": {
+        "min": 132,
+        "max": 164
+      },
+      "alphabet": "base64url",
+      "entropyNotes": "T3BlbkFJ ('OpenAI' base64) is a constant inside the body; it carries 0 bits if a display ever shows it",
+      "prefixCollisions": [
+        "sk- is shared by OpenAI legacy, DeepSeek, Moonshot, DashScope and others: decide by the full regex, not the prefix"
+      ],
+      "envVars": [
+        "OPENAI_API_KEY"
+      ],
+      "brief": "briefs/openai.json",
+      "recipe": "recipes/openai.json",
+      "display": {
+        "shape": "PREFIX_TAIL",
+        "head": 0,
+        "tail": 4,
+        "maskChar": "...",
+        "api": "redacted_value 'sk-abc...def' (head+tail)",
+        "confidence": "unverified"
+      },
+      "shownOnce": true,
+      "listApi": {
+        "endpoint": "GET /v1/organization/projects/{id}/api_keys (admin key)",
+        "fields": [
+          "id",
+          "name",
+          "redacted_value",
+          "created_at",
+          "last_used_at",
+          "owner"
+        ]
+      },
+      "regexFrom": "gitleaks (MIT) rule",
+      "confidence": "docs",
+      "sources": [
+        "https://developers.openai.com/api/reference/resources/organization/subresources/projects/subresources/api_keys/methods/list",
+        "https://help.openai.com/en/articles/4936850"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 132,
+            "mid": "T3BlbkFJ",
+            "midAt": 58
+          }
+        ]
+      }
+    },
+    {
+      "id": "openai.svcacct",
+      "site": "openai",
+      "displayName": "OpenAI service-account key",
+      "secret": true,
+      "regex": "sk-svcacct-(?:[A-Za-z0-9_-]{74}|[A-Za-z0-9_-]{58})T3BlbkFJ(?:[A-Za-z0-9_-]{74}|[A-Za-z0-9_-]{58})",
+      "prefixes": [
+        "sk-svcacct-"
+      ],
+      "length": {
+        "min": 135,
+        "max": 167
+      },
+      "alphabet": "base64url",
+      "prefixCollisions": [],
+      "envVars": [
+        "OPENAI_API_KEY"
+      ],
+      "brief": "briefs/openai.json",
+      "recipe": "recipes/openai.json",
+      "display": {
+        "shape": "PREFIX_TAIL",
+        "tail": 4,
+        "confidence": "unverified"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "gitleaks (MIT) rule",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 135,
+            "mid": "T3BlbkFJ",
+            "midAt": 58
+          }
+        ]
+      }
+    },
+    {
+      "id": "openai.admin",
+      "site": "openai",
+      "displayName": "OpenAI admin key",
+      "secret": true,
+      "regex": "sk-admin-(?:[A-Za-z0-9_-]{74}|[A-Za-z0-9_-]{58})T3BlbkFJ(?:[A-Za-z0-9_-]{74}|[A-Za-z0-9_-]{58})",
+      "prefixes": [
+        "sk-admin-"
+      ],
+      "length": {
+        "min": 133,
+        "max": 165
+      },
+      "alphabet": "base64url",
+      "prefixCollisions": [],
+      "envVars": [
+        "OPENAI_ADMIN_KEY"
+      ],
+      "brief": "briefs/openai.json",
+      "recipe": null,
+      "display": {
+        "shape": "HEAD_TAIL",
+        "api": "redacted_value 'sk-admin...def'",
+        "confidence": "docs"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "gitleaks (MIT) rule",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 133,
+            "mid": "T3BlbkFJ",
+            "midAt": 58
+          }
+        ]
+      }
+    },
+    {
+      "id": "openai.legacy",
+      "site": "openai",
+      "displayName": "OpenAI legacy user key",
+      "secret": true,
+      "regex": "sk-[A-Za-z0-9]{20}T3BlbkFJ[A-Za-z0-9]{20}",
+      "prefixes": [
+        "sk-"
+      ],
+      "length": {
+        "min": 51,
+        "max": 51
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [
+        "sk-"
+      ],
+      "envVars": [
+        "OPENAI_API_KEY"
+      ],
+      "brief": "briefs/openai.json",
+      "recipe": "recipes/openai.json",
+      "display": {
+        "shape": "PREFIX_TAIL",
+        "tail": 4,
+        "confidence": "unverified"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "gitleaks (MIT) rule",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 51,
+            "mid": "T3BlbkFJ",
+            "midAt": 20
+          }
+        ]
+      }
+    },
+    {
+      "id": "openrouter.api",
+      "site": "openrouter",
+      "displayName": "OpenRouter API key",
+      "secret": true,
+      "regex": "sk-or-v1-[a-f0-9]{64}",
+      "prefixes": [
+        "sk-or-v1-"
+      ],
+      "length": {
+        "min": 73,
+        "max": 73
+      },
+      "alphabet": "hex",
+      "prefixCollisions": [],
+      "envVars": [
+        "OPENROUTER_API_KEY"
+      ],
+      "brief": "briefs/openrouter.json",
+      "recipe": "recipes/openrouter.json",
+      "display": {
+        "shape": "LABEL_PLUS_TAIL",
+        "tail": 3,
+        "example": "Name(abc)",
+        "api": "label 'sk-or-xx-xxx...xxxx' (head 3 + tail 3-4)",
+        "confidence": "observed live by Keyrack"
+      },
+      "shownOnce": true,
+      "listApi": {
+        "endpoint": "GET /api/v1/keys (management key); GET /api/v1/key (introspect)",
+        "fields": [
+          "hash",
+          "name",
+          "label",
+          "disabled",
+          "limit",
+          "usage",
+          "created_at",
+          "updated_at",
+          "expires_at",
+          "last_used_at",
+          "workspace_id"
+        ]
+      },
+      "regexFrom": "format facts as documented by trufflehog detector (AGPL-3.0: fact only, regex re-authored)",
+      "confidence": "docs",
+      "sources": [
+        "https://openrouter.ai/docs/api/api-reference/api-keys/list-api-keys"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 73
+          }
+        ]
+      }
+    },
+    {
+      "id": "pinecone.api",
+      "site": "pinecone",
+      "displayName": "Pinecone API key",
+      "secret": true,
+      "regex": "pcsk_[A-Za-z0-9]{5,6}_[A-Za-z0-9]{63}",
+      "prefixes": [
+        "pcsk_"
+      ],
+      "length": {
+        "min": 74,
+        "max": 75
+      },
+      "alphabet": "base62",
+      "structural": "_",
+      "prefixCollisions": [],
+      "envVars": [
+        "PINECONE_API_KEY"
+      ],
+      "brief": "briefs/pinecone.json",
+      "recipe": null,
+      "display": {
+        "shape": "PREFIX_HEAD",
+        "note": "'partial values'; probably pcsk_<label>_ + mask",
+        "confidence": "unverified"
+      },
+      "shownOnce": true,
+      "listApi": {
+        "endpoint": "GET /admin/projects/{id}/api-keys",
+        "fields": [
+          "id",
+          "name",
+          "project_id",
+          "roles",
+          "created_at"
+        ]
+      },
+      "regexFrom": "format facts as documented by trufflehog detector (AGPL-3.0: fact only, regex re-authored)",
+      "confidence": "docs",
+      "sources": [
+        "https://docs.pinecone.io/guides/projects/manage-api-keys"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 74,
+            "head": "Fake0_"
+          }
+        ]
+      }
+    },
+    {
+      "id": "posthog.personal",
+      "site": "posthog",
+      "displayName": "PostHog personal API key",
+      "secret": true,
+      "regex": "phx_[A-Za-z0-9_]{43,48}",
+      "prefixes": [
+        "phx_"
+      ],
+      "length": {
+        "min": 47,
+        "max": 52
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [],
+      "envVars": [
+        "POSTHOG_PERSONAL_API_KEY"
+      ],
+      "brief": "briefs/posthog.json",
+      "recipe": null,
+      "display": {
+        "shape": "PREFIX_TAIL",
+        "tail": 4,
+        "maskChar": "*",
+        "example": "phx_***1234",
+        "confidence": "docs"
+      },
+      "shownOnce": true,
+      "listApi": {
+        "endpoint": "GET /api/personal_api_keys/",
+        "fields": [
+          "id",
+          "label",
+          "mask_value",
+          "created_at",
+          "last_used_at",
+          "scopes"
+        ],
+        "confidence": "unverified"
+      },
+      "regexFrom": "format facts as documented by trufflehog detector (AGPL-3.0: fact only, regex re-authored)",
+      "confidence": "docs",
+      "sources": [
+        "https://posthog.com/docs/api/personal-api-keys"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 47
+          }
+        ]
+      }
+    },
+    {
+      "id": "posthog.project",
+      "site": "posthog",
+      "displayName": "PostHog project key (public)",
+      "secret": false,
+      "regex": "phc_[A-Za-z0-9]{43}",
+      "prefixes": [
+        "phc_"
+      ],
+      "length": {
+        "min": 47,
+        "max": 47
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [],
+      "envVars": [
+        "POSTHOG_API_KEY",
+        "NEXT_PUBLIC_POSTHOG_KEY"
+      ],
+      "brief": "briefs/posthog.json",
+      "recipe": null,
+      "display": {
+        "shape": "FULL_VALUE",
+        "confidence": "docs"
+      },
+      "shownOnce": null,
+      "listApi": null,
+      "regexFrom": "provider docs",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 47
+          }
+        ]
+      }
+    },
+    {
+      "id": "postmark.server",
+      "site": "postmark",
+      "displayName": "Postmark server/account token",
+      "secret": true,
+      "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+      "prefixes": [],
+      "length": {
+        "min": 36,
+        "max": 36
+      },
+      "alphabet": "hex",
+      "structural": "-",
+      "prefixCollisions": [],
+      "needsContext": "UUID: env var only",
+      "envVars": [
+        "POSTMARK_SERVER_TOKEN",
+        "POSTMARK_API_TOKEN",
+        "POSTMARK_ACCOUNT_TOKEN"
+      ],
+      "brief": "briefs/postmark.json",
+      "recipe": null,
+      "display": {
+        "shape": "FULL_VALUE",
+        "confidence": "docs"
+      },
+      "shownOnce": false,
+      "listApi": null,
+      "regexFrom": "provider docs",
+      "confidence": "docs",
+      "sources": [
+        "https://postmarkapp.com/support/article/1008-what-are-the-account-and-server-api-tokens"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 36,
+            "fill": "feedface-0000-4000-8000-feedface0000"
+          }
+        ]
+      }
+    },
+    {
+      "id": "replicate.token",
+      "site": "replicate",
+      "displayName": "Replicate API token",
+      "secret": true,
+      "regex": "r8_[A-Za-z0-9]{37}",
+      "prefixes": [
+        "r8_"
+      ],
+      "length": {
+        "min": 40,
+        "max": 40
+      },
+      "alphabet": "base62",
+      "entropyNotes": "r8_ prefix plus 37 mixed-case alphanumeric chars",
+      "prefixCollisions": [],
+      "envVars": [
+        "REPLICATE_API_TOKEN"
+      ],
+      "brief": "briefs/replicate.json",
+      "recipe": "recipes/replicate.json",
+      "display": {
+        "shape": "HEAD_TAIL",
+        "head": 11,
+        "tail": 4,
+        "confidence": "live"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "live mint 2026-12-06 (reveal page showed a 40-char token, r8_ + 37 alnum; the list page masks as r8_XXX****************… to the end, no tail shown)",
+      "confidence": "live",
+      "sources": [
+        "https://replicate.com/docs/topics/security/api-tokens"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 40
+          }
+        ]
+      }
+    },
+    {
+      "id": "resend.api",
+      "site": "resend",
+      "displayName": "Resend API key",
+      "secret": true,
+      "regex": "re_[1-9A-HJ-NP-Za-km-z]{8}_[1-9A-HJ-NP-Za-km-z]{24}",
+      "prefixes": [
+        "re_"
+      ],
+      "length": {
+        "min": 36,
+        "max": 36
+      },
+      "alphabet": "base62",
+      "structural": "_",
+      "prefixCollisions": [],
+      "envVars": [
+        "RESEND_API_KEY"
+      ],
+      "brief": "briefs/resend.json",
+      "recipe": "recipes/resend.json",
+      "display": {
+        "shape": "PREFIX_HEAD",
+        "head": 8,
+        "maskChar": "…",
+        "note": "Token column 're_XXXXXXXX…' from memory",
+        "confidence": "unverified"
+      },
+      "shownOnce": true,
+      "listApi": {
+        "endpoint": "GET /api-keys",
+        "fields": [
+          "id",
+          "name",
+          "created_at",
+          "last_used_at"
+        ]
+      },
+      "regexFrom": "format facts as documented by trufflehog detector (AGPL-3.0: fact only, regex re-authored)",
+      "confidence": "docs",
+      "sources": [
+        "https://resend.com/docs/api-reference/api-keys/list-api-keys"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 36,
+            "head": "Fake2Fak",
+            "fill": "_fake2fakefake2fakefake2fake"
+          }
+        ]
+      }
+    },
+    {
+      "id": "sendgrid.api",
+      "site": "sendgrid",
+      "displayName": "SendGrid API key",
+      "secret": true,
+      "regex": "SG\\.[A-Za-z0-9_-]{22}\\.[A-Za-z0-9_-]{43}",
+      "prefixes": [
+        "SG."
+      ],
+      "length": {
+        "min": 69,
+        "max": 69
+      },
+      "alphabet": "base64url",
+      "structural": ".",
+      "prefixCollisions": [],
+      "envVars": [
+        "SENDGRID_API_KEY"
+      ],
+      "brief": "briefs/sendgrid.json",
+      "recipe": null,
+      "display": {
+        "shape": "HASH_ID",
+        "note": "Name, API Key ID",
+        "confidence": "docs"
+      },
+      "idFromValue": "SG\\.([A-Za-z0-9_-]{22})\\.",
+      "shownOnce": true,
+      "listApi": {
+        "endpoint": "GET /v3/api_keys",
+        "fields": [
+          "api_key_id",
+          "name"
+        ]
+      },
+      "regexFrom": "docs (69 chars); gitleaks rule is looser",
+      "confidence": "docs",
+      "sources": [
+        "https://www.twilio.com/docs/sendgrid/ui/account-and-settings/api-keys"
+      ],
+      "notes": "API Key ID = the 22-char middle segment (widely relied on, not documented): ID_VISIBLE-derived, 132 bits",
+      "selfTest": {
+        "matches": [
+          {
+            "len": 69,
+            "head": "Fake0Fake0Fake0Fake0Fa",
+            "fill": ".fake0fake0fake0fake0fake0fake0fake0fake0fake0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "sentry.user",
+      "site": "sentry",
+      "displayName": "Sentry user auth token",
+      "secret": true,
+      "regex": "sntryu_[a-f0-9]{64}",
+      "prefixes": [
+        "sntryu_"
+      ],
+      "length": {
+        "min": 71,
+        "max": 71
+      },
+      "alphabet": "hex",
+      "prefixCollisions": [],
+      "envVars": [
+        "SENTRY_AUTH_TOKEN"
+      ],
+      "brief": "briefs/sentry.json",
+      "recipe": null,
+      "display": {
+        "shape": "TAIL",
+        "note": "last characters only",
+        "confidence": "docs"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "gitleaks (MIT) rule",
+      "confidence": "docs",
+      "sources": [
+        "https://docs.sentry.io/security-legal-pii/security/token-formats/"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 71
+          }
+        ]
+      }
+    },
+    {
+      "id": "sentry.org",
+      "site": "sentry",
+      "displayName": "Sentry org auth token",
+      "secret": true,
+      "regex": "sntrys_eyJ[A-Za-z0-9+/=]{20,400}_[A-Za-z0-9+/]{43}",
+      "prefixes": [
+        "sntrys_"
+      ],
+      "length": {
+        "min": 100,
+        "max": 460
+      },
+      "alphabet": "base64",
+      "structural": "_=",
+      "prefixCollisions": [],
+      "envVars": [
+        "SENTRY_AUTH_TOKEN"
+      ],
+      "brief": "briefs/sentry.json",
+      "recipe": null,
+      "display": {
+        "shape": "TAIL",
+        "confidence": "docs"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "Sentry token-formats doc (simplified from gitleaks)",
+      "confidence": "docs",
+      "sources": [],
+      "notes": "payload is base64 JSON with the org slug and region: decode locally to pick the org",
+      "selfTest": {
+        "matches": [
+          {
+            "len": 120,
+            "head": "eyJ",
+            "fill": "fake0",
+            "tail": "_fake0fake0fake0fake0fake0fake0fake0fake0fak"
+          }
+        ]
+      }
+    },
+    {
+      "id": "slack.bot",
+      "site": "slack",
+      "displayName": "Slack bot token",
+      "secret": true,
+      "regex": "xoxb-[0-9]{10,13}-[0-9]{10,13}-[A-Za-z0-9]{24}",
+      "prefixes": [
+        "xoxb-"
+      ],
+      "length": {
+        "min": 50,
+        "max": 60
+      },
+      "alphabet": "base62",
+      "structural": "-",
+      "prefixCollisions": [],
+      "envVars": [
+        "SLACK_BOT_TOKEN"
+      ],
+      "brief": "briefs/slack.json",
+      "recipe": null,
+      "display": {
+        "shape": "FULL_VALUE",
+        "confidence": "docs"
+      },
+      "shownOnce": false,
+      "listApi": null,
+      "regexFrom": "gitleaks (MIT) rule (tightened)",
+      "confidence": "docs",
+      "sources": [],
+      "notes": "numeric segments carry team/bot ids; auth.test (introspect) returns team and bot ids",
+      "selfTest": {
+        "matches": [
+          {
+            "len": 51,
+            "head": "1234567890-1234567890-"
+          }
+        ]
+      }
+    },
+    {
+      "id": "slack.app",
+      "site": "slack",
+      "displayName": "Slack app-level token",
+      "secret": true,
+      "regex": "xapp-[0-9]-[A-Z0-9]+-[0-9]+-[a-z0-9]+",
+      "prefixes": [
+        "xapp-"
+      ],
+      "length": {
+        "min": 30,
+        "max": 140
+      },
+      "alphabet": "base62",
+      "structural": "-",
+      "prefixCollisions": [],
+      "envVars": [
+        "SLACK_APP_TOKEN"
+      ],
+      "brief": "briefs/slack.json",
+      "recipe": null,
+      "display": {
+        "shape": "FULL_VALUE",
+        "confidence": "docs"
+      },
+      "shownOnce": null,
+      "listApi": null,
+      "regexFrom": "gitleaks (MIT) rule",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 60,
+            "head": "1-AFAKE0-1234567890-",
+            "fill": "feedface0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "stripe.secret.live",
+      "site": "stripe",
+      "displayName": "Stripe live secret key",
+      "secret": true,
+      "regex": "sk_live_[A-Za-z0-9]{24,247}",
+      "prefixes": [
+        "sk_live_"
+      ],
+      "length": {
+        "min": 32,
+        "max": 255
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [
+        "sk_ also ElevenLabs"
+      ],
+      "envVars": [
+        "STRIPE_SECRET_KEY",
+        "STRIPE_API_KEY"
+      ],
+      "brief": "briefs/stripe.json",
+      "recipe": null,
+      "display": {
+        "shape": "PREFIX_TAIL",
+        "tail": 4,
+        "note": "'Reveal live key' only for Stripe-generated keys",
+        "confidence": "unverified"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "gitleaks (MIT) rule (prefix) + docs",
+      "confidence": "docs",
+      "sources": [
+        "https://docs.stripe.com/keys"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 107
+          }
+        ]
+      }
+    },
+    {
+      "id": "stripe.secret.test",
+      "site": "stripe",
+      "displayName": "Stripe test secret key",
+      "secret": true,
+      "regex": "sk_test_[A-Za-z0-9]{24,247}",
+      "prefixes": [
+        "sk_test_"
+      ],
+      "length": {
+        "min": 32,
+        "max": 255
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [],
+      "envVars": [
+        "STRIPE_SECRET_KEY",
+        "STRIPE_API_KEY"
+      ],
+      "brief": "briefs/stripe.json",
+      "recipe": null,
+      "display": {
+        "shape": "FULL_VALUE",
+        "note": "test keys can be revealed any time",
+        "confidence": "docs"
+      },
+      "shownOnce": false,
+      "listApi": null,
+      "regexFrom": "provider docs",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 107
+          }
+        ]
+      }
+    },
+    {
+      "id": "stripe.restricted.live",
+      "site": "stripe",
+      "displayName": "Stripe live restricted key",
+      "secret": true,
+      "regex": "rk_live_[A-Za-z0-9]{24,247}",
+      "prefixes": [
+        "rk_live_"
+      ],
+      "length": {
+        "min": 32,
+        "max": 255
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [],
+      "envVars": [
+        "STRIPE_SECRET_KEY",
+        "STRIPE_RESTRICTED_KEY"
+      ],
+      "brief": "briefs/stripe.json",
+      "recipe": null,
+      "display": {
+        "shape": "PREFIX_TAIL",
+        "tail": 4,
+        "confidence": "unverified"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "provider docs",
+      "confidence": "docs",
+      "sources": [
+        "https://docs.stripe.com/keys/restricted-api-keys"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 107
+          }
+        ]
+      }
+    },
+    {
+      "id": "stripe.publishable.live",
+      "site": "stripe",
+      "displayName": "Stripe live publishable key",
+      "secret": false,
+      "regex": "pk_live_[A-Za-z0-9]{24,247}",
+      "prefixes": [
+        "pk_live_"
+      ],
+      "length": {
+        "min": 32,
+        "max": 255
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [],
+      "envVars": [
+        "STRIPE_PUBLISHABLE_KEY",
+        "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY"
+      ],
+      "brief": "briefs/stripe.json",
+      "recipe": null,
+      "display": {
+        "shape": "FULL_VALUE",
+        "confidence": "docs"
+      },
+      "shownOnce": null,
+      "listApi": null,
+      "regexFrom": "provider docs",
+      "confidence": "docs",
+      "sources": [],
+      "notes": "public: never a rotation target; useful only to tell which Stripe account a project uses",
+      "selfTest": {
+        "matches": [
+          {
+            "len": 107
+          }
+        ]
+      }
+    },
+    {
+      "id": "supabase.secret",
+      "site": "supabase",
+      "displayName": "Supabase secret key",
+      "secret": true,
+      "regex": "sb_secret_[A-Za-z0-9_-]{30,}",
+      "prefixes": [
+        "sb_secret_"
+      ],
+      "length": {
+        "min": 40,
+        "max": 80
+      },
+      "alphabet": "base64url",
+      "entropyNotes": "22 random + 8 checksum chars (self-hosting doc)",
+      "prefixCollisions": [],
+      "envVars": [
+        "SUPABASE_SECRET_KEY",
+        "SUPABASE_SERVICE_ROLE_KEY"
+      ],
+      "brief": "briefs/supabase.json",
+      "recipe": null,
+      "display": {
+        "shape": "PREFIX_HEAD",
+        "head": 5,
+        "maskChar": "•",
+        "example": "sb_secret_Fk7Qz••••••••",
+        "confidence": "unverified"
+      },
+      "shownOnce": false,
+      "listApi": {
+        "endpoint": "GET /v1/projects/{ref}/api-keys",
+        "fields": [
+          "id",
+          "type",
+          "prefix",
+          "name",
+          "hash",
+          "inserted_at",
+          "updated_at"
+        ]
+      },
+      "regexFrom": "provider docs",
+      "confidence": "unverified",
+      "sources": [
+        "https://supabase.com/docs/guides/api/api-keys"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 41
+          }
+        ]
+      }
+    },
+    {
+      "id": "supabase.publishable",
+      "site": "supabase",
+      "displayName": "Supabase publishable key",
+      "secret": false,
+      "regex": "sb_publishable_[A-Za-z0-9_-]{30,}",
+      "prefixes": [
+        "sb_publishable_"
+      ],
+      "length": {
+        "min": 45,
+        "max": 90
+      },
+      "alphabet": "base64url",
+      "prefixCollisions": [],
+      "envVars": [
+        "SUPABASE_PUBLISHABLE_KEY",
+        "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"
+      ],
+      "brief": "briefs/supabase.json",
+      "recipe": null,
+      "display": {
+        "shape": "FULL_VALUE",
+        "confidence": "docs"
+      },
+      "shownOnce": null,
+      "listApi": null,
+      "regexFrom": "provider docs",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 46
+          }
+        ]
+      }
+    },
+    {
+      "id": "supabase.legacy.jwt",
+      "site": "supabase",
+      "displayName": "Supabase legacy anon/service_role JWT",
+      "secret": true,
+      "regex": "eyJ[A-Za-z0-9_-]+\\.eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+",
+      "prefixes": [
+        "eyJ"
+      ],
+      "length": {
+        "min": 100,
+        "max": 400
+      },
+      "alphabet": "base64url",
+      "structural": ".",
+      "prefixCollisions": [],
+      "needsContext": "any JWT starts eyJ; decode the payload (iss=supabase, role) locally to classify; anon is public",
+      "envVars": [
+        "SUPABASE_ANON_KEY",
+        "SUPABASE_SERVICE_ROLE_KEY"
+      ],
+      "brief": "briefs/supabase.json",
+      "recipe": null,
+      "display": {
+        "shape": "FULL_VALUE",
+        "confidence": "docs"
+      },
+      "shownOnce": null,
+      "listApi": null,
+      "regexFrom": "provider docs",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 113,
+            "head": "",
+            "fill": "fake0fake0fake0fake0fake0fake0.eyJfake0fake0fake0fake0fake0fake0fake0fake0fake0.fake0fake0fake0fake0fake0fake0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "supabase.management",
+      "site": "supabase",
+      "displayName": "Supabase management access token",
+      "secret": true,
+      "regex": "sbp_[A-Za-z0-9]{40,60}",
+      "prefixes": [
+        "sbp_"
+      ],
+      "length": {
+        "min": 44,
+        "max": 64
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [
+        "sbp_ vs sb_secret_/sb_publishable_: distinct literal prefixes, no overlap"
+      ],
+      "envVars": [
+        "SUPABASE_ACCESS_TOKEN"
+      ],
+      "brief": "briefs/supabase.json",
+      "recipe": "recipes/supabase.json",
+      "display": {
+        "shape": "HEAD_TAIL",
+        "head": 11,
+        "tail": 4,
+        "maskChar": "…",
+        "note": "first and last few chars",
+        "confidence": "live"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "Live mint 2026-12-05 (lifecycle): keyrack-supabase-test sbp_xxxxxxxx…xxxx read from screen. Length is not documented (brief records regex null); 40-60 payload is the observed window.",
+      "confidence": "live",
+      "sources": [
+        "https://supabase.com/docs/reference/api/introduction"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 58
+          }
+        ]
+      }
+    },
+    {
+      "id": "tavily.api",
+      "site": "tavily",
+      "displayName": "Tavily API key",
+      "secret": true,
+      "regex": "tvly-(?:dev-|prod-)?[A-Za-z0-9]{20,}",
+      "prefixes": [
+        "tvly-dev-",
+        "tvly-prod-",
+        "tvly-"
+      ],
+      "length": {
+        "min": 25,
+        "max": 80
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [],
+      "envVars": [
+        "TAVILY_API_KEY"
+      ],
+      "brief": "briefs/tavily.json",
+      "recipe": "recipes/tavily.json",
+      "display": {
+        "shape": "FULL_VALUE",
+        "note": "reveal/copy believed available",
+        "confidence": "unverified"
+      },
+      "shownOnce": null,
+      "listApi": null,
+      "regexFrom": "provider docs",
+      "confidence": "unverified",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 41,
+            "prefix": "tvly-dev-"
+          }
+        ]
+      }
+    },
+    {
+      "id": "together.v1",
+      "site": "together",
+      "displayName": "Together AI key (tgp_v1_)",
+      "secret": true,
+      "regex": "tgp_v1_[A-Za-z0-9_-]{30,}",
+      "prefixes": [
+        "tgp_v1_"
+      ],
+      "length": {
+        "min": 37,
+        "max": 120
+      },
+      "alphabet": "base64url",
+      "prefixCollisions": [],
+      "envVars": [
+        "TOGETHER_API_KEY"
+      ],
+      "brief": "briefs/together.json",
+      "recipe": "recipes/together.json",
+      "display": {
+        "shape": "NAME_ONLY",
+        "note": "Name, Last seen, Status",
+        "confidence": "docs"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "provider docs",
+      "confidence": "unverified",
+      "sources": [
+        "https://docs.together.ai/docs/api-keys-authentication"
+      ],
+      "notes": "prefix from recipe notes, not confirmed by any public source",
+      "selfTest": {
+        "matches": [
+          {
+            "len": 50
+          }
+        ]
+      }
+    },
+    {
+      "id": "together.legacy",
+      "site": "together",
+      "displayName": "Together AI legacy key",
+      "secret": true,
+      "regex": "[a-f0-9]{64}",
+      "prefixes": [],
+      "length": {
+        "min": 64,
+        "max": 64
+      },
+      "alphabet": "hex",
+      "prefixCollisions": [],
+      "needsContext": "64 hex is also a SHA-256, a Sentry legacy token, an OpenRouter body...: env var only",
+      "envVars": [
+        "TOGETHER_API_KEY"
+      ],
+      "brief": "briefs/together.json",
+      "recipe": null,
+      "display": {
+        "shape": "UNKNOWN",
+        "confidence": "unverified"
+      },
+      "shownOnce": null,
+      "listApi": null,
+      "regexFrom": "provider docs",
+      "confidence": "unverified",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 64
+          }
+        ]
+      }
+    },
+    {
+      "id": "twilio.apikey.sid",
+      "site": "twilio",
+      "displayName": "Twilio API key SID (public half)",
+      "secret": false,
+      "regex": "SK[0-9a-f]{32}",
+      "prefixes": [
+        "SK"
+      ],
+      "length": {
+        "min": 34,
+        "max": 34
+      },
+      "alphabet": "hex",
+      "prefixCollisions": [],
+      "envVars": [
+        "TWILIO_API_KEY",
+        "TWILIO_API_KEY_SID"
+      ],
+      "brief": "briefs/twilio.json",
+      "recipe": null,
+      "display": {
+        "shape": "ID_VISIBLE",
+        "confidence": "docs"
+      },
+      "idRegex": "SK[0-9a-f]{32}",
+      "idFromValue": "(SK[0-9a-f]{32})",
+      "shownOnce": null,
+      "listApi": {
+        "endpoint": "GET /2010-04-01/Accounts/{AC}/Keys.json",
+        "fields": [
+          "sid",
+          "friendly_name",
+          "date_created"
+        ]
+      },
+      "regexFrom": "gitleaks (MIT) rule",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 34
+          }
+        ]
+      }
+    },
+    {
+      "id": "twilio.apikey.secret",
+      "site": "twilio",
+      "displayName": "Twilio API key secret",
+      "secret": true,
+      "regex": "[A-Za-z0-9]{32}",
+      "prefixes": [],
+      "length": {
+        "min": 32,
+        "max": 32
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [],
+      "needsContext": "no prefix: pair with the SK sid in the same file",
+      "envVars": [
+        "TWILIO_API_SECRET",
+        "TWILIO_API_KEY_SECRET"
+      ],
+      "brief": "briefs/twilio.json",
+      "recipe": null,
+      "display": {
+        "shape": "NONE",
+        "confidence": "docs"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "provider docs",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 32
+          }
+        ]
+      }
+    },
+    {
+      "id": "twilio.account.sid",
+      "site": "twilio",
+      "displayName": "Twilio Account SID",
+      "secret": false,
+      "regex": "AC[0-9a-f]{32}",
+      "prefixes": [
+        "AC"
+      ],
+      "length": {
+        "min": 34,
+        "max": 34
+      },
+      "alphabet": "hex",
+      "prefixCollisions": [],
+      "envVars": [
+        "TWILIO_ACCOUNT_SID"
+      ],
+      "brief": "briefs/twilio.json",
+      "recipe": null,
+      "display": {
+        "shape": "ID_VISIBLE",
+        "confidence": "docs"
+      },
+      "shownOnce": null,
+      "listApi": null,
+      "regexFrom": "provider docs",
+      "confidence": "docs",
+      "sources": [],
+      "notes": "identifies the account (multi-account disambiguation), not a key",
+      "selfTest": {
+        "matches": [
+          {
+            "len": 34
+          }
+        ]
+      }
+    },
+    {
+      "id": "twilio.authtoken",
+      "site": "twilio",
+      "displayName": "Twilio auth token",
+      "secret": true,
+      "regex": "[a-f0-9]{32}",
+      "prefixes": [],
+      "length": {
+        "min": 32,
+        "max": 32
+      },
+      "alphabet": "hex",
+      "prefixCollisions": [],
+      "needsContext": "env var only",
+      "envVars": [
+        "TWILIO_AUTH_TOKEN"
+      ],
+      "brief": "briefs/twilio.json",
+      "recipe": null,
+      "display": {
+        "shape": "FULL_VALUE",
+        "note": "masked with Show",
+        "confidence": "unverified"
+      },
+      "shownOnce": false,
+      "listApi": null,
+      "regexFrom": "provider docs",
+      "confidence": "docs",
+      "sources": [],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 32
+          }
+        ]
+      }
+    },
+    {
+      "id": "vercel.personal",
+      "site": "vercel",
+      "displayName": "Vercel personal token (vcp_)",
+      "secret": true,
+      "regex": "vcp_[A-Za-z0-9]{20,}",
+      "prefixes": [
+        "vcp_"
+      ],
+      "length": {
+        "min": 24,
+        "max": 120
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [],
+      "envVars": [
+        "VERCEL_TOKEN"
+      ],
+      "brief": "briefs/vercel.json",
+      "recipe": null,
+      "display": {
+        "shape": "NAME_ONLY",
+        "api": "prefix + suffix",
+        "confidence": "docs"
+      },
+      "shownOnce": true,
+      "listApi": {
+        "endpoint": "GET /v6/user/tokens",
+        "fields": [
+          "id",
+          "name",
+          "prefix",
+          "suffix",
+          "scopes",
+          "createdAt",
+          "activeAt",
+          "expiresAt",
+          "revokedAt",
+          "leakedAt"
+        ]
+      },
+      "regexFrom": "provider docs",
+      "confidence": "unverified",
+      "sources": [
+        "https://vercel.com/docs/rest-api/authentication/list-auth-tokens",
+        "https://vercel.com/changelog/new-token-formats-and-secret-scanning"
+      ],
+      "notes": "API suffix makes PREFIX_TAIL matching possible via API even though the page shows names",
+      "selfTest": {
+        "matches": [
+          {
+            "len": 60
+          }
+        ]
+      }
+    },
+    {
+      "id": "webshare.api",
+      "site": "webshare",
+      "displayName": "Webshare API key",
+      "secret": true,
+      "regex": "[a-z0-9]{40}",
+      "prefixes": [],
+      "length": {
+        "min": 40,
+        "max": 40
+      },
+      "alphabet": "lower36",
+      "prefixCollisions": [],
+      "needsContext": "no prefix: any 40-char lowercase alphanumeric string; env var or recipe context only",
+      "envVars": [
+        "WEBSHARE_API_KEY"
+      ],
+      "brief": null,
+      "recipe": "recipes/webshare.json",
+      "display": {
+        "shape": "FULL_VALUE",
+        "note": "masked with dots in the keys table until the row's eye icon ('toggle password visibility') is clicked",
+        "confidence": "observed live by Keyrack"
+      },
+      "shownOnce": false,
+      "listApi": null,
+      "regexFrom": "format observed live by Keyrack (40 lowercase alphanumerics; 'Authorization: Token <key>')",
+      "confidence": "docs",
+      "sources": [
+        "https://apidocs.webshare.io/"
+      ],
+      "selfTest": {
+        "matches": [
+          {
+            "len": 40
+          }
+        ]
+      }
+    },
+    {
+      "id": "zai.api",
+      "site": "zai",
+      "displayName": "z.ai / Zhipu API key",
+      "secret": true,
+      "regex": "[0-9a-f]{32}\\.[A-Za-z0-9]{16}",
+      "prefixes": [],
+      "length": {
+        "min": 49,
+        "max": 49
+      },
+      "alphabet": "hex",
+      "structural": ".",
+      "prefixCollisions": [],
+      "envVars": [
+        "ZAI_API_KEY",
+        "ZHIPUAI_API_KEY"
+      ],
+      "brief": "briefs/zai.json",
+      "recipe": "recipes/zai.json",
+      "display": {
+        "shape": "HEAD_TAIL",
+        "head": 4,
+        "tail": 4,
+        "maskChar": "...",
+        "of": "id",
+        "note": "the list masks the 32-hex id part; the row key (data-row-key) is the id itself",
+        "confidence": "observed live by Keyrack"
+      },
+      "idFromValue": "([0-9a-f]{32})\\.",
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "provider docs",
+      "confidence": "unverified",
+      "sources": [
+        "https://docs.bigmodel.cn/cn/guide/develop/http/introduction"
+      ],
+      "notes": "{id}.{secret}; SDK signs a JWT with the secret, api_key=id (verified); lengths from observation",
+      "selfTest": {
+        "matches": [
+          {
+            "len": 49,
+            "fill": "feedfacefeedfacefeedfacefeedface.FAKE0fake0FAKE0f"
+          }
+        ]
+      }
     }
-   ],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 32
-     }
-    ]
-   }
-  },
-  {
-   "id": "tavily.api",
-   "site": "tavily",
-   "displayName": "Tavily API key",
-   "secret": true,
-   "regex": "tvly-(?:dev-|prod-)?[A-Za-z0-9]{20,}",
-   "prefixes": [
-    "tvly-dev-",
-    "tvly-prod-",
-    "tvly-"
-   ],
-   "length": {
-    "min": 25,
-    "max": 80
-   },
-   "alphabet": "base62",
-   "prefixCollisions": [],
-   "envVars": [
-    "TAVILY_API_KEY"
-   ],
-   "brief": "briefs/tavily.json",
-   "recipe": "recipes/tavily.json",
-   "display": {
-    "shape": "FULL_VALUE",
-    "note": "reveal/copy believed available",
-    "confidence": "unverified"
-   },
-   "shownOnce": null,
-   "listApi": null,
-   "regexFrom": "provider docs",
-   "confidence": "unverified",
-   "sources": [],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 41,
-      "prefix": "tvly-dev-"
-     }
-    ]
-   }
-  },
-  {
-   "id": "exa.api",
-   "site": "exa",
-   "displayName": "Exa API key",
-   "secret": true,
-   "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
-   "prefixes": [],
-   "length": {
-    "min": 36,
-    "max": 36
-   },
-   "alphabet": "hex",
-   "structural": "-",
-   "prefixCollisions": [],
-   "needsContext": "UUID shape: env var only (UUIDs are everywhere)",
-   "envVars": [
-    "EXA_API_KEY"
-   ],
-   "brief": "briefs/exa.json",
-   "recipe": "recipes/exa.json",
-   "display": {
-    "shape": "HEAD",
-    "head": 6,
-    "maskChar": "*",
-    "note": "rows show the first 6 characters then asterisks; the created dialog shows the full key after 'Show API key'",
-    "confidence": "observed live by Keyrack"
-   },
-   "shownOnce": true,
-   "listApi": {
-    "endpoint": "GET admin-api.exa.ai/team-management/api-keys (service key)",
-    "fields": [
-     "id (the FULL secret)",
-     "publicId",
-     "name",
-     "rateLimit",
-     "budgetCents"
-    ]
-   },
-   "regexFrom": "provider docs; lowercase UUID observed live by Keyrack",
-   "confidence": "docs",
-   "sources": [
-    "https://exa.ai/docs/reference/team-management/list-api-keys"
-   ],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 36,
-      "fill": "feedface-0000-4000-8000-feedface0000"
-     }
-    ]
-   }
-  },
-  {
-   "id": "firecrawl.api",
-   "site": "firecrawl",
-   "displayName": "Firecrawl API key",
-   "secret": true,
-   "regex": "fc-[a-f0-9]{32}",
-   "prefixes": [
-    "fc-"
-   ],
-   "length": {
-    "min": 35,
-    "max": 35
-   },
-   "alphabet": "hex",
-   "prefixCollisions": [],
-   "envVars": [
-    "FIRECRAWL_API_KEY"
-   ],
-   "brief": "briefs/firecrawl.json",
-   "recipe": "recipes/firecrawl.json",
-   "display": {
-    "shape": "FULL_VALUE",
-    "note": "copy button; older keys were UUIDs",
-    "confidence": "unverified"
-   },
-   "shownOnce": null,
-   "listApi": null,
-   "regexFrom": "provider docs",
-   "confidence": "unverified",
-   "sources": [],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 35
-     }
-    ]
-   }
-  },
-  {
-   "id": "resend.api",
-   "site": "resend",
-   "displayName": "Resend API key",
-   "secret": true,
-   "regex": "re_[1-9A-HJ-NP-Za-km-z]{8}_[1-9A-HJ-NP-Za-km-z]{24}",
-   "prefixes": [
-    "re_"
-   ],
-   "length": {
-    "min": 36,
-    "max": 36
-   },
-   "alphabet": "base62",
-   "structural": "_",
-   "prefixCollisions": [],
-   "envVars": [
-    "RESEND_API_KEY"
-   ],
-   "brief": "briefs/resend.json",
-   "recipe": "recipes/resend.json",
-   "display": {
-    "shape": "PREFIX_HEAD",
-    "head": 8,
-    "maskChar": "…",
-    "note": "Token column 're_XXXXXXXX…' from memory",
-    "confidence": "unverified"
-   },
-   "shownOnce": true,
-   "listApi": {
-    "endpoint": "GET /api-keys",
-    "fields": [
-     "id",
-     "name",
-     "created_at",
-     "last_used_at"
-    ]
-   },
-   "regexFrom": "format facts as documented by trufflehog detector (AGPL-3.0: fact only, regex re-authored)",
-   "confidence": "docs",
-   "sources": [
-    "https://resend.com/docs/api-reference/api-keys/list-api-keys"
-   ],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 36,
-      "head": "Fake2Fak",
-      "fill": "_fake2fakefake2fakefake2fake"
-     }
-    ]
-   }
-  },
-  {
-   "id": "sendgrid.api",
-   "site": "sendgrid",
-   "displayName": "SendGrid API key",
-   "secret": true,
-   "regex": "SG\\.[A-Za-z0-9_-]{22}\\.[A-Za-z0-9_-]{43}",
-   "prefixes": [
-    "SG."
-   ],
-   "length": {
-    "min": 69,
-    "max": 69
-   },
-   "alphabet": "base64url",
-   "structural": ".",
-   "prefixCollisions": [],
-   "envVars": [
-    "SENDGRID_API_KEY"
-   ],
-   "brief": "briefs/sendgrid.json",
-   "recipe": null,
-   "display": {
-    "shape": "HASH_ID",
-    "note": "Name, API Key ID",
-    "confidence": "docs"
-   },
-   "idFromValue": "SG\\.([A-Za-z0-9_-]{22})\\.",
-   "shownOnce": true,
-   "listApi": {
-    "endpoint": "GET /v3/api_keys",
-    "fields": [
-     "api_key_id",
-     "name"
-    ]
-   },
-   "regexFrom": "docs (69 chars); gitleaks rule is looser",
-   "confidence": "docs",
-   "sources": [
-    "https://www.twilio.com/docs/sendgrid/ui/account-and-settings/api-keys"
-   ],
-   "notes": "API Key ID = the 22-char middle segment (widely relied on, not documented): ID_VISIBLE-derived, 132 bits",
-   "selfTest": {
-    "matches": [
-     {
-      "len": 69,
-      "head": "Fake0Fake0Fake0Fake0Fa",
-      "fill": ".fake0fake0fake0fake0fake0fake0fake0fake0fake0"
-     }
-    ]
-   }
-  },
-  {
-   "id": "twilio.apikey.sid",
-   "site": "twilio",
-   "displayName": "Twilio API key SID (public half)",
-   "secret": false,
-   "regex": "SK[0-9a-f]{32}",
-   "prefixes": [
-    "SK"
-   ],
-   "length": {
-    "min": 34,
-    "max": 34
-   },
-   "alphabet": "hex",
-   "prefixCollisions": [],
-   "envVars": [
-    "TWILIO_API_KEY",
-    "TWILIO_API_KEY_SID"
-   ],
-   "brief": "briefs/twilio.json",
-   "recipe": null,
-   "display": {
-    "shape": "ID_VISIBLE",
-    "confidence": "docs"
-   },
-   "idRegex": "SK[0-9a-f]{32}",
-   "idFromValue": "(SK[0-9a-f]{32})",
-   "shownOnce": null,
-   "listApi": {
-    "endpoint": "GET /2010-04-01/Accounts/{AC}/Keys.json",
-    "fields": [
-     "sid",
-     "friendly_name",
-     "date_created"
-    ]
-   },
-   "regexFrom": "gitleaks (MIT) rule",
-   "confidence": "docs",
-   "sources": [],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 34
-     }
-    ]
-   }
-  },
-  {
-   "id": "twilio.apikey.secret",
-   "site": "twilio",
-   "displayName": "Twilio API key secret",
-   "secret": true,
-   "regex": "[A-Za-z0-9]{32}",
-   "prefixes": [],
-   "length": {
-    "min": 32,
-    "max": 32
-   },
-   "alphabet": "base62",
-   "prefixCollisions": [],
-   "needsContext": "no prefix: pair with the SK sid in the same file",
-   "envVars": [
-    "TWILIO_API_SECRET",
-    "TWILIO_API_KEY_SECRET"
-   ],
-   "brief": "briefs/twilio.json",
-   "recipe": null,
-   "display": {
-    "shape": "NONE",
-    "confidence": "docs"
-   },
-   "shownOnce": true,
-   "listApi": null,
-   "regexFrom": "provider docs",
-   "confidence": "docs",
-   "sources": [],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 32
-     }
-    ]
-   }
-  },
-  {
-   "id": "twilio.account.sid",
-   "site": "twilio",
-   "displayName": "Twilio Account SID",
-   "secret": false,
-   "regex": "AC[0-9a-f]{32}",
-   "prefixes": [
-    "AC"
-   ],
-   "length": {
-    "min": 34,
-    "max": 34
-   },
-   "alphabet": "hex",
-   "prefixCollisions": [],
-   "envVars": [
-    "TWILIO_ACCOUNT_SID"
-   ],
-   "brief": "briefs/twilio.json",
-   "recipe": null,
-   "display": {
-    "shape": "ID_VISIBLE",
-    "confidence": "docs"
-   },
-   "shownOnce": null,
-   "listApi": null,
-   "regexFrom": "provider docs",
-   "confidence": "docs",
-   "sources": [],
-   "notes": "identifies the account (multi-account disambiguation), not a key",
-   "selfTest": {
-    "matches": [
-     {
-      "len": 34
-     }
-    ]
-   }
-  },
-  {
-   "id": "twilio.authtoken",
-   "site": "twilio",
-   "displayName": "Twilio auth token",
-   "secret": true,
-   "regex": "[a-f0-9]{32}",
-   "prefixes": [],
-   "length": {
-    "min": 32,
-    "max": 32
-   },
-   "alphabet": "hex",
-   "prefixCollisions": [],
-   "needsContext": "env var only",
-   "envVars": [
-    "TWILIO_AUTH_TOKEN"
-   ],
-   "brief": "briefs/twilio.json",
-   "recipe": null,
-   "display": {
-    "shape": "FULL_VALUE",
-    "note": "masked with Show",
-    "confidence": "unverified"
-   },
-   "shownOnce": false,
-   "listApi": null,
-   "regexFrom": "provider docs",
-   "confidence": "docs",
-   "sources": [],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 32
-     }
-    ]
-   }
-  },
-  {
-   "id": "stripe.secret.live",
-   "site": "stripe",
-   "displayName": "Stripe live secret key",
-   "secret": true,
-   "regex": "sk_live_[A-Za-z0-9]{24,247}",
-   "prefixes": [
-    "sk_live_"
-   ],
-   "length": {
-    "min": 32,
-    "max": 255
-   },
-   "alphabet": "base62",
-   "prefixCollisions": [
-    "sk_ also ElevenLabs"
-   ],
-   "envVars": [
-    "STRIPE_SECRET_KEY",
-    "STRIPE_API_KEY"
-   ],
-   "brief": "briefs/stripe.json",
-   "recipe": null,
-   "display": {
-    "shape": "PREFIX_TAIL",
-    "tail": 4,
-    "note": "'Reveal live key' only for Stripe-generated keys",
-    "confidence": "unverified"
-   },
-   "shownOnce": true,
-   "listApi": null,
-   "regexFrom": "gitleaks (MIT) rule (prefix) + docs",
-   "confidence": "docs",
-   "sources": [
-    "https://docs.stripe.com/keys"
-   ],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 107
-     }
-    ]
-   }
-  },
-  {
-   "id": "stripe.secret.test",
-   "site": "stripe",
-   "displayName": "Stripe test secret key",
-   "secret": true,
-   "regex": "sk_test_[A-Za-z0-9]{24,247}",
-   "prefixes": [
-    "sk_test_"
-   ],
-   "length": {
-    "min": 32,
-    "max": 255
-   },
-   "alphabet": "base62",
-   "prefixCollisions": [],
-   "envVars": [
-    "STRIPE_SECRET_KEY",
-    "STRIPE_API_KEY"
-   ],
-   "brief": "briefs/stripe.json",
-   "recipe": null,
-   "display": {
-    "shape": "FULL_VALUE",
-    "note": "test keys can be revealed any time",
-    "confidence": "docs"
-   },
-   "shownOnce": false,
-   "listApi": null,
-   "regexFrom": "provider docs",
-   "confidence": "docs",
-   "sources": [],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 107
-     }
-    ]
-   }
-  },
-  {
-   "id": "stripe.restricted.live",
-   "site": "stripe",
-   "displayName": "Stripe live restricted key",
-   "secret": true,
-   "regex": "rk_live_[A-Za-z0-9]{24,247}",
-   "prefixes": [
-    "rk_live_"
-   ],
-   "length": {
-    "min": 32,
-    "max": 255
-   },
-   "alphabet": "base62",
-   "prefixCollisions": [],
-   "envVars": [
-    "STRIPE_SECRET_KEY",
-    "STRIPE_RESTRICTED_KEY"
-   ],
-   "brief": "briefs/stripe.json",
-   "recipe": null,
-   "display": {
-    "shape": "PREFIX_TAIL",
-    "tail": 4,
-    "confidence": "unverified"
-   },
-   "shownOnce": true,
-   "listApi": null,
-   "regexFrom": "provider docs",
-   "confidence": "docs",
-   "sources": [
-    "https://docs.stripe.com/keys/restricted-api-keys"
-   ],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 107
-     }
-    ]
-   }
-  },
-  {
-   "id": "stripe.publishable.live",
-   "site": "stripe",
-   "displayName": "Stripe live publishable key",
-   "secret": false,
-   "regex": "pk_live_[A-Za-z0-9]{24,247}",
-   "prefixes": [
-    "pk_live_"
-   ],
-   "length": {
-    "min": 32,
-    "max": 255
-   },
-   "alphabet": "base62",
-   "prefixCollisions": [],
-   "envVars": [
-    "STRIPE_PUBLISHABLE_KEY",
-    "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY"
-   ],
-   "brief": "briefs/stripe.json",
-   "recipe": null,
-   "display": {
-    "shape": "FULL_VALUE",
-    "confidence": "docs"
-   },
-   "shownOnce": null,
-   "listApi": null,
-   "regexFrom": "provider docs",
-   "confidence": "docs",
-   "sources": [],
-   "notes": "public: never a rotation target; useful only to tell which Stripe account a project uses",
-   "selfTest": {
-    "matches": [
-     {
-      "len": 107
-     }
-    ]
-   }
-  },
-  {
-   "id": "github.pat.classic",
-   "site": "github",
-   "displayName": "GitHub classic PAT",
-   "secret": true,
-   "regex": "ghp_[A-Za-z0-9]{36}",
-   "prefixes": [
-    "ghp_"
-   ],
-   "length": {
-    "min": 40,
-    "max": 40
-   },
-   "alphabet": "base62",
-   "entropyNotes": "last 6 chars are a CRC32 checksum of the body: still distinct between keys",
-   "prefixCollisions": [],
-   "envVars": [
-    "GITHUB_TOKEN",
-    "GH_TOKEN"
-   ],
-   "brief": "briefs/github.json",
-   "recipe": null,
-   "display": {
-    "shape": "NAME_ONLY",
-    "note": "note, scopes, last used, expiry",
-    "confidence": "docs"
-   },
-   "shownOnce": true,
-   "listApi": null,
-   "regexFrom": "gitleaks (MIT) rule",
-   "confidence": "docs",
-   "sources": [],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 40
-     }
-    ]
-   }
-  },
-  {
-   "id": "github.pat.fine",
-   "site": "github",
-   "displayName": "GitHub fine-grained PAT",
-   "secret": true,
-   "regex": "github_pat_[A-Za-z0-9_]{82}",
-   "prefixes": [
-    "github_pat_"
-   ],
-   "length": {
-    "min": 93,
-    "max": 93
-   },
-   "alphabet": "base62",
-   "structural": "_",
-   "prefixCollisions": [],
-   "envVars": [
-    "GITHUB_TOKEN",
-    "GH_TOKEN"
-   ],
-   "brief": "briefs/github.json",
-   "recipe": null,
-   "display": {
-    "shape": "NAME_ONLY",
-    "confidence": "docs"
-   },
-   "shownOnce": true,
-   "listApi": {
-    "endpoint": "GET /orgs/{org}/personal-access-tokens (org admins only)",
-    "fields": [
-     "id",
-     "token_name",
-     "token_expires_at",
-     "token_last_used_at"
-    ]
-   },
-   "regexFrom": "gitleaks (MIT) rule",
-   "confidence": "docs",
-   "sources": [],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 93
-     }
-    ]
-   }
-  },
-  {
-   "id": "vercel.personal",
-   "site": "vercel",
-   "displayName": "Vercel personal token (vcp_)",
-   "secret": true,
-   "regex": "vcp_[A-Za-z0-9]{20,}",
-   "prefixes": [
-    "vcp_"
-   ],
-   "length": {
-    "min": 24,
-    "max": 120
-   },
-   "alphabet": "base62",
-   "prefixCollisions": [],
-   "envVars": [
-    "VERCEL_TOKEN"
-   ],
-   "brief": "briefs/vercel.json",
-   "recipe": null,
-   "display": {
-    "shape": "NAME_ONLY",
-    "api": "prefix + suffix",
-    "confidence": "docs"
-   },
-   "shownOnce": true,
-   "listApi": {
-    "endpoint": "GET /v6/user/tokens",
-    "fields": [
-     "id",
-     "name",
-     "prefix",
-     "suffix",
-     "scopes",
-     "createdAt",
-     "activeAt",
-     "expiresAt",
-     "revokedAt",
-     "leakedAt"
-    ]
-   },
-   "regexFrom": "provider docs",
-   "confidence": "unverified",
-   "sources": [
-    "https://vercel.com/docs/rest-api/authentication/list-auth-tokens",
-    "https://vercel.com/changelog/new-token-formats-and-secret-scanning"
-   ],
-   "notes": "API suffix makes PREFIX_TAIL matching possible via API even though the page shows names",
-   "selfTest": {
-    "matches": [
-     {
-      "len": 60
-     }
-    ]
-   }
-  },
-  {
-   "id": "netlify.pat",
-   "site": "netlify",
-   "displayName": "Netlify personal access token",
-   "secret": true,
-   "regex": "nfp_[A-Za-z0-9_]{36}",
-   "prefixes": [
-    "nfp_"
-   ],
-   "length": {
-    "min": 40,
-    "max": 40
-   },
-   "alphabet": "base62",
-   "prefixCollisions": [],
-   "envVars": [
-    "NETLIFY_AUTH_TOKEN"
-   ],
-   "brief": "briefs/netlify.json",
-   "recipe": null,
-   "display": {
-    "shape": "NAME_ONLY",
-    "confidence": "unverified"
-   },
-   "shownOnce": true,
-   "listApi": null,
-   "regexFrom": "format facts as documented by trufflehog detector (AGPL-3.0: fact only, regex re-authored)",
-   "confidence": "docs",
-   "sources": [
-    "https://answers.netlify.com/t/change-to-the-netlify-authentication-token-format/106146"
-   ],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 40
-     }
-    ]
-   }
-  },
-  {
-   "id": "supabase.secret",
-   "site": "supabase",
-   "displayName": "Supabase secret key",
-   "secret": true,
-   "regex": "sb_secret_[A-Za-z0-9_-]{30,}",
-   "prefixes": [
-    "sb_secret_"
-   ],
-   "length": {
-    "min": 40,
-    "max": 80
-   },
-   "alphabet": "base64url",
-   "entropyNotes": "22 random + 8 checksum chars (self-hosting doc)",
-   "prefixCollisions": [],
-   "envVars": [
-    "SUPABASE_SECRET_KEY",
-    "SUPABASE_SERVICE_ROLE_KEY"
-   ],
-   "brief": "briefs/supabase.json",
-   "recipe": null,
-   "display": {
-    "shape": "PREFIX_HEAD",
-    "head": 5,
-    "maskChar": "•",
-    "example": "sb_secret_Fk7Qz••••••••",
-    "confidence": "unverified"
-   },
-   "shownOnce": false,
-   "listApi": {
-    "endpoint": "GET /v1/projects/{ref}/api-keys",
-    "fields": [
-     "id",
-     "type",
-     "prefix",
-     "name",
-     "hash",
-     "inserted_at",
-     "updated_at"
-    ]
-   },
-   "regexFrom": "provider docs",
-   "confidence": "unverified",
-   "sources": [
-    "https://supabase.com/docs/guides/api/api-keys"
-   ],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 41
-     }
-    ]
-   }
-  },
-  {
-   "id": "supabase.publishable",
-   "site": "supabase",
-   "displayName": "Supabase publishable key",
-   "secret": false,
-   "regex": "sb_publishable_[A-Za-z0-9_-]{30,}",
-   "prefixes": [
-    "sb_publishable_"
-   ],
-   "length": {
-    "min": 45,
-    "max": 90
-   },
-   "alphabet": "base64url",
-   "prefixCollisions": [],
-   "envVars": [
-    "SUPABASE_PUBLISHABLE_KEY",
-    "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"
-   ],
-   "brief": "briefs/supabase.json",
-   "recipe": null,
-   "display": {
-    "shape": "FULL_VALUE",
-    "confidence": "docs"
-   },
-   "shownOnce": null,
-   "listApi": null,
-   "regexFrom": "provider docs",
-   "confidence": "docs",
-   "sources": [],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 46
-     }
-    ]
-   }
-  },
-  {
-   "id": "supabase.legacy.jwt",
-   "site": "supabase",
-   "displayName": "Supabase legacy anon/service_role JWT",
-   "secret": true,
-   "regex": "eyJ[A-Za-z0-9_-]+\\.eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+",
-   "prefixes": [
-    "eyJ"
-   ],
-   "length": {
-    "min": 100,
-    "max": 400
-   },
-   "alphabet": "base64url",
-   "structural": ".",
-   "prefixCollisions": [],
-   "needsContext": "any JWT starts eyJ; decode the payload (iss=supabase, role) locally to classify; anon is public",
-   "envVars": [
-    "SUPABASE_ANON_KEY",
-    "SUPABASE_SERVICE_ROLE_KEY"
-   ],
-   "brief": "briefs/supabase.json",
-   "recipe": null,
-   "display": {
-    "shape": "FULL_VALUE",
-    "confidence": "docs"
-   },
-   "shownOnce": null,
-   "listApi": null,
-   "regexFrom": "provider docs",
-   "confidence": "docs",
-   "sources": [],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 113,
-      "head": "",
-      "fill": "fake0fake0fake0fake0fake0fake0.eyJfake0fake0fake0fake0fake0fake0fake0fake0fake0.fake0fake0fake0fake0fake0fake0"
-     }
-    ]
-   }
-  },
-  {
-   "id": "cloudflare.user.token",
-   "site": "cloudflare",
-   "displayName": "Cloudflare user API token (cfut_)",
-   "secret": true,
-   "regex": "cfut_[A-Za-z0-9]{40}[a-f0-9]{8}",
-   "prefixes": [
-    "cfut_"
-   ],
-   "length": {
-    "min": 53,
-    "max": 53
-   },
-   "alphabet": "base62",
-   "tailAlphabet": {
-    "chars": 8,
-    "alphabet": "hex"
-   },
-   "entropyNotes": "last 8 hex are a checksum: a 4-char tail is 16 bits",
-   "prefixCollisions": [],
-   "envVars": [
-    "CLOUDFLARE_API_TOKEN"
-   ],
-   "brief": "briefs/cloudflare.json",
-   "recipe": "recipes/cloudflare.json",
-   "display": {
-    "shape": "NAME_ONLY",
-    "api": "token_prefix + token_suffix (last 4)",
-    "confidence": "docs"
-   },
-   "shownOnce": true,
-   "listApi": {
-    "endpoint": "GET /user/tokens; GET /user/tokens/verify (introspect: returns id)",
-    "fields": [
-     "id",
-     "name",
-     "status",
-     "issued_on",
-     "last_used_on",
-     "expires_on",
-     "policies",
-     "token_prefix",
-     "token_suffix"
-    ]
-   },
-   "regexFrom": "Cloudflare token-formats doc",
-   "confidence": "docs",
-   "sources": [
-    "https://developers.cloudflare.com/fundamentals/api/get-started/token-formats/",
-    "https://developers.cloudflare.com/r2/api/tokens/"
-   ],
-   "notes": "R2 S3 Access Key ID = token id; R2 Secret Access Key = SHA-256 hex of the token value (derivable)",
-   "selfTest": {
-    "matches": [
-     {
-      "len": 53,
-      "tail": "feedface"
-     }
-    ]
-   }
-  },
-  {
-   "id": "cloudflare.legacy.token",
-   "site": "cloudflare",
-   "displayName": "Cloudflare legacy API token",
-   "secret": true,
-   "regex": "[A-Za-z0-9_-]{40}",
-   "prefixes": [],
-   "length": {
-    "min": 40,
-    "max": 40
-   },
-   "alphabet": "base64url",
-   "prefixCollisions": [],
-   "needsContext": "no prefix: env var only",
-   "envVars": [
-    "CLOUDFLARE_API_TOKEN",
-    "CF_API_TOKEN"
-   ],
-   "brief": "briefs/cloudflare.json",
-   "recipe": null,
-   "display": {
-    "shape": "NAME_ONLY",
-    "confidence": "docs"
-   },
-   "shownOnce": null,
-   "listApi": null,
-   "regexFrom": "gitleaks (MIT) rule (context-anchored there)",
-   "confidence": "docs",
-   "sources": [],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 40
-     }
-    ]
-   }
-  },
-  {
-   "id": "cloudflare.global",
-   "site": "cloudflare",
-   "displayName": "Cloudflare Global API key (legacy)",
-   "secret": true,
-   "regex": "[a-f0-9]{37}",
-   "prefixes": [],
-   "length": {
-    "min": 37,
-    "max": 37
-   },
-   "alphabet": "hex",
-   "prefixCollisions": [],
-   "needsContext": "env var only",
-   "envVars": [
-    "CLOUDFLARE_API_KEY",
-    "CF_API_KEY"
-   ],
-   "brief": "briefs/cloudflare.json",
-   "recipe": null,
-   "display": {
-    "shape": "NONE",
-    "note": "'View' after re-auth",
-    "confidence": "unverified"
-   },
-   "shownOnce": false,
-   "listApi": null,
-   "regexFrom": "gitleaks (MIT) rule",
-   "confidence": "docs",
-   "sources": [],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 37
-     }
-    ]
-   }
-  },
-  {
-   "id": "aws.accesskey.id",
-   "site": "aws",
-   "displayName": "AWS access key ID (public half)",
-   "secret": false,
-   "regex": "(?:AKIA|ASIA)[A-Z2-7]{16}",
-   "prefixes": [
-    "AKIA",
-    "ASIA"
-   ],
-   "length": {
-    "min": 20,
-    "max": 20
-   },
-   "alphabet": "upper32",
-   "entropyNotes": "16 base32 chars = 80 bits, but the first chars encode the account (not uniform); count 64 bits",
-   "prefixCollisions": [],
-   "envVars": [
-    "AWS_ACCESS_KEY_ID"
-   ],
-   "brief": "briefs/aws.json",
-   "recipe": null,
-   "display": {
-    "shape": "ID_VISIBLE",
-    "note": "console shows the full id, status, created, last used",
-    "confidence": "docs"
-   },
-   "idRegex": "AKIA[A-Z2-7]{16}",
-   "idFromValue": "(AKIA[A-Z2-7]{16})",
-   "shownOnce": null,
-   "listApi": {
-    "endpoint": "aws iam list-access-keys; aws iam get-access-key-last-used",
-    "fields": [
-     "AccessKeyId",
-     "Status",
-     "CreateDate",
-     "LastUsedDate",
-     "ServiceName",
-     "Region"
-    ]
-   },
-   "regexFrom": "gitleaks (MIT) rule",
-   "confidence": "docs",
-   "sources": [
-    "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_access-keys.html"
-   ],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 20
-     }
-    ]
-   }
-  },
-  {
-   "id": "aws.secretkey",
-   "site": "aws",
-   "displayName": "AWS secret access key",
-   "secret": true,
-   "regex": "[A-Za-z0-9/+]{40}",
-   "prefixes": [],
-   "length": {
-    "min": 40,
-    "max": 40
-   },
-   "alphabet": "base64",
-   "prefixCollisions": [],
-   "needsContext": "pair with the AKIA id in the same file/profile",
-   "envVars": [
-    "AWS_SECRET_ACCESS_KEY"
-   ],
-   "brief": "briefs/aws.json",
-   "recipe": null,
-   "display": {
-    "shape": "NONE",
-    "confidence": "docs"
-   },
-   "shownOnce": true,
-   "listApi": null,
-   "regexFrom": "provider docs",
-   "confidence": "docs",
-   "sources": [],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 40
-     }
-    ]
-   }
-  },
-  {
-   "id": "postmark.server",
-   "site": "postmark",
-   "displayName": "Postmark server/account token",
-   "secret": true,
-   "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
-   "prefixes": [],
-   "length": {
-    "min": 36,
-    "max": 36
-   },
-   "alphabet": "hex",
-   "structural": "-",
-   "prefixCollisions": [],
-   "needsContext": "UUID: env var only",
-   "envVars": [
-    "POSTMARK_SERVER_TOKEN",
-    "POSTMARK_API_TOKEN",
-    "POSTMARK_ACCOUNT_TOKEN"
-   ],
-   "brief": "briefs/postmark.json",
-   "recipe": null,
-   "display": {
-    "shape": "FULL_VALUE",
-    "confidence": "docs"
-   },
-   "shownOnce": false,
-   "listApi": null,
-   "regexFrom": "provider docs",
-   "confidence": "docs",
-   "sources": [
-    "https://postmarkapp.com/support/article/1008-what-are-the-account-and-server-api-tokens"
-   ],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 36,
-      "fill": "feedface-0000-4000-8000-feedface0000"
-     }
-    ]
-   }
-  },
-  {
-   "id": "mailgun.key",
-   "site": "mailgun",
-   "displayName": "Mailgun API key",
-   "secret": true,
-   "regex": "[a-f0-9]{32}-[a-f0-9]{8}-[a-f0-9]{8}",
-   "prefixes": [],
-   "length": {
-    "min": 50,
-    "max": 50
-   },
-   "alphabet": "hex",
-   "structural": "-",
-   "prefixCollisions": [
-    "same 32-8-8 hex shape as Mailgun webhook signing keys"
-   ],
-   "envVars": [
-    "MAILGUN_API_KEY"
-   ],
-   "brief": "briefs/mailgun.json",
-   "recipe": null,
-   "display": {
-    "shape": "HASH_ID",
-    "note": "Key ID = last two segments of the value (derivable, 64 bits)",
-    "confidence": "unverified"
-   },
-   "idFromValue": "[a-f0-9]{32}-([a-f0-9]{8}-[a-f0-9]{8})",
-   "shownOnce": true,
-   "listApi": {
-    "endpoint": "GET /v1/keys",
-    "fields": [
-     "id",
-     "description",
-     "role",
-     "created_at",
-     "expires_at",
-     "is_disabled"
-    ]
-   },
-   "regexFrom": "provider docs",
-   "confidence": "docs",
-   "sources": [
-    "https://documentation.mailgun.com/docs/mailgun/api-reference/send/mailgun/keys/get-v1-keys"
-   ],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 50,
-      "fill": "feedfacefeedfacefeedfacefeedface-feedface-feedface"
-     }
-    ]
-   }
-  },
-  {
-   "id": "mailgun.legacy",
-   "site": "mailgun",
-   "displayName": "Mailgun legacy private key",
-   "secret": true,
-   "regex": "key-[a-f0-9]{32}",
-   "prefixes": [
-    "key-"
-   ],
-   "length": {
-    "min": 36,
-    "max": 36
-   },
-   "alphabet": "hex",
-   "prefixCollisions": [],
-   "envVars": [
-    "MAILGUN_API_KEY"
-   ],
-   "brief": "briefs/mailgun.json",
-   "recipe": null,
-   "display": {
-    "shape": "UNKNOWN",
-    "confidence": "unverified"
-   },
-   "shownOnce": null,
-   "listApi": null,
-   "regexFrom": "gitleaks (MIT) rule",
-   "confidence": "docs",
-   "sources": [],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 36
-     }
-    ]
-   }
-  },
-  {
-   "id": "pinecone.api",
-   "site": "pinecone",
-   "displayName": "Pinecone API key",
-   "secret": true,
-   "regex": "pcsk_[A-Za-z0-9]{5,6}_[A-Za-z0-9]{63}",
-   "prefixes": [
-    "pcsk_"
-   ],
-   "length": {
-    "min": 74,
-    "max": 75
-   },
-   "alphabet": "base62",
-   "structural": "_",
-   "prefixCollisions": [],
-   "envVars": [
-    "PINECONE_API_KEY"
-   ],
-   "brief": "briefs/pinecone.json",
-   "recipe": null,
-   "display": {
-    "shape": "PREFIX_HEAD",
-    "note": "'partial values'; probably pcsk_<label>_ + mask",
-    "confidence": "unverified"
-   },
-   "shownOnce": true,
-   "listApi": {
-    "endpoint": "GET /admin/projects/{id}/api-keys",
-    "fields": [
-     "id",
-     "name",
-     "project_id",
-     "roles",
-     "created_at"
-    ]
-   },
-   "regexFrom": "format facts as documented by trufflehog detector (AGPL-3.0: fact only, regex re-authored)",
-   "confidence": "docs",
-   "sources": [
-    "https://docs.pinecone.io/guides/projects/manage-api-keys"
-   ],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 74,
-      "head": "Fake0_"
-     }
-    ]
-   }
-  },
-  {
-   "id": "algolia.key",
-   "site": "algolia",
-   "displayName": "Algolia API key",
-   "secret": true,
-   "regex": "[a-z0-9]{32}",
-   "prefixes": [],
-   "length": {
-    "min": 32,
-    "max": 32
-   },
-   "alphabet": "lower36",
-   "prefixCollisions": [],
-   "needsContext": "env var only; search-only keys are public",
-   "envVars": [
-    "ALGOLIA_API_KEY",
-    "ALGOLIA_ADMIN_KEY",
-    "ALGOLIA_SEARCH_KEY"
-   ],
-   "brief": "briefs/algolia.json",
-   "recipe": null,
-   "display": {
-    "shape": "FULL_VALUE",
-    "confidence": "docs"
-   },
-   "shownOnce": false,
-   "listApi": {
-    "endpoint": "GET /1/keys",
-    "fields": [
-     "value (full)",
-     "description",
-     "acl",
-     "validity",
-     "createdAt"
-    ]
-   },
-   "regexFrom": "gitleaks (MIT) rule (context-anchored there)",
-   "confidence": "docs",
-   "sources": [],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 32
-     }
-    ]
-   }
-  },
-  {
-   "id": "sentry.user",
-   "site": "sentry",
-   "displayName": "Sentry user auth token",
-   "secret": true,
-   "regex": "sntryu_[a-f0-9]{64}",
-   "prefixes": [
-    "sntryu_"
-   ],
-   "length": {
-    "min": 71,
-    "max": 71
-   },
-   "alphabet": "hex",
-   "prefixCollisions": [],
-   "envVars": [
-    "SENTRY_AUTH_TOKEN"
-   ],
-   "brief": "briefs/sentry.json",
-   "recipe": null,
-   "display": {
-    "shape": "TAIL",
-    "note": "last characters only",
-    "confidence": "docs"
-   },
-   "shownOnce": true,
-   "listApi": null,
-   "regexFrom": "gitleaks (MIT) rule",
-   "confidence": "docs",
-   "sources": [
-    "https://docs.sentry.io/security-legal-pii/security/token-formats/"
-   ],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 71
-     }
-    ]
-   }
-  },
-  {
-   "id": "sentry.org",
-   "site": "sentry",
-   "displayName": "Sentry org auth token",
-   "secret": true,
-   "regex": "sntrys_eyJ[A-Za-z0-9+/=]{20,400}_[A-Za-z0-9+/]{43}",
-   "prefixes": [
-    "sntrys_"
-   ],
-   "length": {
-    "min": 100,
-    "max": 460
-   },
-   "alphabet": "base64",
-   "structural": "_=",
-   "prefixCollisions": [],
-   "envVars": [
-    "SENTRY_AUTH_TOKEN"
-   ],
-   "brief": "briefs/sentry.json",
-   "recipe": null,
-   "display": {
-    "shape": "TAIL",
-    "confidence": "docs"
-   },
-   "shownOnce": true,
-   "listApi": null,
-   "regexFrom": "Sentry token-formats doc (simplified from gitleaks)",
-   "confidence": "docs",
-   "sources": [],
-   "notes": "payload is base64 JSON with the org slug and region: decode locally to pick the org",
-   "selfTest": {
-    "matches": [
-     {
-      "len": 120,
-      "head": "eyJ",
-      "fill": "fake0",
-      "tail": "_fake0fake0fake0fake0fake0fake0fake0fake0fak"
-     }
-    ]
-   }
-  },
-  {
-   "id": "posthog.personal",
-   "site": "posthog",
-   "displayName": "PostHog personal API key",
-   "secret": true,
-   "regex": "phx_[A-Za-z0-9_]{43,48}",
-   "prefixes": [
-    "phx_"
-   ],
-   "length": {
-    "min": 47,
-    "max": 52
-   },
-   "alphabet": "base62",
-   "prefixCollisions": [],
-   "envVars": [
-    "POSTHOG_PERSONAL_API_KEY"
-   ],
-   "brief": "briefs/posthog.json",
-   "recipe": null,
-   "display": {
-    "shape": "PREFIX_TAIL",
-    "tail": 4,
-    "maskChar": "*",
-    "example": "phx_***1234",
-    "confidence": "docs"
-   },
-   "shownOnce": true,
-   "listApi": {
-    "endpoint": "GET /api/personal_api_keys/",
-    "fields": [
-     "id",
-     "label",
-     "mask_value",
-     "created_at",
-     "last_used_at",
-     "scopes"
-    ],
-    "confidence": "unverified"
-   },
-   "regexFrom": "format facts as documented by trufflehog detector (AGPL-3.0: fact only, regex re-authored)",
-   "confidence": "docs",
-   "sources": [
-    "https://posthog.com/docs/api/personal-api-keys"
-   ],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 47
-     }
-    ]
-   }
-  },
-  {
-   "id": "posthog.project",
-   "site": "posthog",
-   "displayName": "PostHog project key (public)",
-   "secret": false,
-   "regex": "phc_[A-Za-z0-9]{43}",
-   "prefixes": [
-    "phc_"
-   ],
-   "length": {
-    "min": 47,
-    "max": 47
-   },
-   "alphabet": "base62",
-   "prefixCollisions": [],
-   "envVars": [
-    "POSTHOG_API_KEY",
-    "NEXT_PUBLIC_POSTHOG_KEY"
-   ],
-   "brief": "briefs/posthog.json",
-   "recipe": null,
-   "display": {
-    "shape": "FULL_VALUE",
-    "confidence": "docs"
-   },
-   "shownOnce": null,
-   "listApi": null,
-   "regexFrom": "provider docs",
-   "confidence": "docs",
-   "sources": [],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 47
-     }
-    ]
-   }
-  },
-  {
-   "id": "linear.personal",
-   "site": "linear",
-   "displayName": "Linear personal API key",
-   "secret": true,
-   "regex": "lin_api_[A-Za-z0-9]{40}",
-   "prefixes": [
-    "lin_api_"
-   ],
-   "length": {
-    "min": 48,
-    "max": 48
-   },
-   "alphabet": "base62",
-   "prefixCollisions": [],
-   "envVars": [
-    "LINEAR_API_KEY"
-   ],
-   "brief": "briefs/linear.json",
-   "recipe": null,
-   "display": {
-    "shape": "NAME_ONLY",
-    "confidence": "unverified"
-   },
-   "shownOnce": true,
-   "listApi": null,
-   "regexFrom": "gitleaks (MIT) rule",
-   "confidence": "docs",
-   "sources": [],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 48
-     }
-    ]
-   }
-  },
-  {
-   "id": "notion.integration",
-   "site": "notion",
-   "displayName": "Notion internal integration secret",
-   "secret": true,
-   "regex": "ntn_[0-9]{11}[A-Za-z0-9]{35}",
-   "prefixes": [
-    "ntn_"
-   ],
-   "length": {
-    "min": 50,
-    "max": 50
-   },
-   "alphabet": "base62",
-   "entropyNotes": "11 digits after ntn_ (3.32 bits each)",
-   "prefixCollisions": [],
-   "envVars": [
-    "NOTION_TOKEN",
-    "NOTION_API_KEY"
-   ],
-   "brief": "briefs/notion.json",
-   "recipe": null,
-   "display": {
-    "shape": "FULL_VALUE",
-    "note": "masked with Show",
-    "confidence": "docs"
-   },
-   "shownOnce": false,
-   "listApi": null,
-   "regexFrom": "gitleaks (MIT) rule",
-   "confidence": "docs",
-   "sources": [],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 50,
-      "head": "01234567890"
-     }
-    ]
-   }
-  },
-  {
-   "id": "notion.legacy",
-   "site": "notion",
-   "displayName": "Notion legacy integration secret",
-   "secret": true,
-   "regex": "secret_[A-Za-z0-9]{43}",
-   "prefixes": [
-    "secret_"
-   ],
-   "length": {
-    "min": 50,
-    "max": 50
-   },
-   "alphabet": "base62",
-   "prefixCollisions": [
-    "secret_ is a generic word: require the env var"
-   ],
-   "envVars": [
-    "NOTION_TOKEN",
-    "NOTION_API_KEY"
-   ],
-   "brief": "briefs/notion.json",
-   "recipe": null,
-   "display": {
-    "shape": "UNKNOWN",
-    "confidence": "unverified"
-   },
-   "shownOnce": null,
-   "listApi": null,
-   "regexFrom": "format facts as documented by trufflehog detector (AGPL-3.0: fact only, regex re-authored)",
-   "confidence": "docs",
-   "sources": [],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 50
-     }
-    ]
-   }
-  },
-  {
-   "id": "slack.bot",
-   "site": "slack",
-   "displayName": "Slack bot token",
-   "secret": true,
-   "regex": "xoxb-[0-9]{10,13}-[0-9]{10,13}-[A-Za-z0-9]{24}",
-   "prefixes": [
-    "xoxb-"
-   ],
-   "length": {
-    "min": 50,
-    "max": 60
-   },
-   "alphabet": "base62",
-   "structural": "-",
-   "prefixCollisions": [],
-   "envVars": [
-    "SLACK_BOT_TOKEN"
-   ],
-   "brief": "briefs/slack.json",
-   "recipe": null,
-   "display": {
-    "shape": "FULL_VALUE",
-    "confidence": "docs"
-   },
-   "shownOnce": false,
-   "listApi": null,
-   "regexFrom": "gitleaks (MIT) rule (tightened)",
-   "confidence": "docs",
-   "sources": [],
-   "notes": "numeric segments carry team/bot ids; auth.test (introspect) returns team and bot ids",
-   "selfTest": {
-    "matches": [
-     {
-      "len": 51,
-      "head": "1234567890-1234567890-"
-     }
-    ]
-   }
-  },
-  {
-   "id": "slack.app",
-   "site": "slack",
-   "displayName": "Slack app-level token",
-   "secret": true,
-   "regex": "xapp-[0-9]-[A-Z0-9]+-[0-9]+-[a-z0-9]+",
-   "prefixes": [
-    "xapp-"
-   ],
-   "length": {
-    "min": 30,
-    "max": 140
-   },
-   "alphabet": "base62",
-   "structural": "-",
-   "prefixCollisions": [],
-   "envVars": [
-    "SLACK_APP_TOKEN"
-   ],
-   "brief": "briefs/slack.json",
-   "recipe": null,
-   "display": {
-    "shape": "FULL_VALUE",
-    "confidence": "docs"
-   },
-   "shownOnce": null,
-   "listApi": null,
-   "regexFrom": "gitleaks (MIT) rule",
-   "confidence": "docs",
-   "sources": [],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 60,
-      "head": "1-AFAKE0-1234567890-",
-      "fill": "feedface0"
-     }
-    ]
-   }
-  },
-  {
-   "id": "deepseek.api",
-   "site": "deepseek",
-   "displayName": "DeepSeek API key",
-   "secret": true,
-   "regex": "sk-[a-f0-9]{32}",
-   "prefixes": [
-    "sk-"
-   ],
-   "length": {
-    "min": 35,
-    "max": 35
-   },
-   "alphabet": "hex",
-   "prefixCollisions": [
-    "sk- + 32 hex is also Alibaba DashScope (Qwen) and other OpenAI-compatible hosts: return candidates, use the env var"
-   ],
-   "envVars": [
-    "DEEPSEEK_API_KEY"
-   ],
-   "brief": "briefs/deepseek.json",
-   "recipe": "recipes/deepseek.json",
-   "display": {
-    "shape": "HEAD_TAIL",
-    "head": 5,
-    "tail": 4,
-    "maskChar": "*",
-    "example": "sk-xxxxx*****xxxx (Keyrack note, placeholders)",
-    "note": "also a Tracking ID column",
-    "confidence": "observed live by Keyrack"
-   },
-   "shownOnce": true,
-   "listApi": null,
-   "regexFrom": "format facts as documented by trufflehog detector (AGPL-3.0: fact only, regex re-authored) (narrowed to hex, observed)",
-   "confidence": "docs",
-   "sources": [],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 35
-     }
-    ]
-   }
-  },
-  {
-   "id": "openrouter.api",
-   "site": "openrouter",
-   "displayName": "OpenRouter API key",
-   "secret": true,
-   "regex": "sk-or-v1-[a-f0-9]{64}",
-   "prefixes": [
-    "sk-or-v1-"
-   ],
-   "length": {
-    "min": 73,
-    "max": 73
-   },
-   "alphabet": "hex",
-   "prefixCollisions": [],
-   "envVars": [
-    "OPENROUTER_API_KEY"
-   ],
-   "brief": "briefs/openrouter.json",
-   "recipe": "recipes/openrouter.json",
-   "display": {
-    "shape": "LABEL_PLUS_TAIL",
-    "tail": 3,
-    "example": "Name(abc)",
-    "api": "label 'sk-or-xx-xxx...xxxx' (head 3 + tail 3-4)",
-    "confidence": "observed live by Keyrack"
-   },
-   "shownOnce": true,
-   "listApi": {
-    "endpoint": "GET /api/v1/keys (management key); GET /api/v1/key (introspect)",
-    "fields": [
-     "hash",
-     "name",
-     "label",
-     "disabled",
-     "limit",
-     "usage",
-     "created_at",
-     "updated_at",
-     "expires_at",
-     "last_used_at",
-     "workspace_id"
-    ]
-   },
-   "regexFrom": "format facts as documented by trufflehog detector (AGPL-3.0: fact only, regex re-authored)",
-   "confidence": "docs",
-   "sources": [
-    "https://openrouter.ai/docs/api/api-reference/api-keys/list-api-keys"
-   ],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 73
-     }
-    ]
-   }
-  },
-  {
-   "id": "zai.api",
-   "site": "zai",
-   "displayName": "z.ai / Zhipu API key",
-   "secret": true,
-   "regex": "[0-9a-f]{32}\\.[A-Za-z0-9]{16}",
-   "prefixes": [],
-   "length": {
-    "min": 49,
-    "max": 49
-   },
-   "alphabet": "hex",
-   "structural": ".",
-   "prefixCollisions": [],
-   "envVars": [
-    "ZAI_API_KEY",
-    "ZHIPUAI_API_KEY"
-   ],
-   "brief": "briefs/zai.json",
-   "recipe": "recipes/zai.json",
-   "display": {
-    "shape": "HEAD_TAIL",
-    "head": 4,
-    "tail": 4,
-    "maskChar": "...",
-    "of": "id",
-    "note": "the list masks the 32-hex id part; the row key (data-row-key) is the id itself",
-    "confidence": "observed live by Keyrack"
-   },
-   "idFromValue": "([0-9a-f]{32})\\.",
-   "shownOnce": true,
-   "listApi": null,
-   "regexFrom": "provider docs",
-   "confidence": "unverified",
-   "sources": [
-    "https://docs.bigmodel.cn/cn/guide/develop/http/introduction"
-   ],
-   "notes": "{id}.{secret}; SDK signs a JWT with the secret, api_key=id (verified); lengths from observation",
-   "selfTest": {
-    "matches": [
-     {
-      "len": 49,
-      "fill": "feedfacefeedfacefeedfacefeedface.FAKE0fake0FAKE0f"
-     }
-    ]
-   }
-  },
-  {
-   "id": "luma.api",
-   "site": "lumalabs",
-   "displayName": "Luma API key",
-   "secret": true,
-   "regex": "luma-api-[A-Za-z0-9_-]{20,}",
-   "prefixes": [
-    "luma-api-"
-   ],
-   "length": {
-    "min": 29,
-    "max": 120
-   },
-   "alphabet": "base62",
-   "prefixCollisions": [],
-   "envVars": [
-    "LUMA_AGENTS_API_KEY",
-    "LUMAAI_API_KEY",
-    "LUMA_API_KEY"
-   ],
-   "brief": "briefs/lumalabs.json",
-   "recipe": "recipes/lumalabs.json",
-   "display": {
-    "shape": "PREFIX_HEAD",
-    "head": 7,
-    "maskChar": "*",
-    "example": "luma-api-zd74GD5**********",
-    "confidence": "observed live by Keyrack"
-   },
-   "shownOnce": true,
-   "listApi": null,
-   "regexFrom": "provider docs",
-   "confidence": "unverified",
-   "sources": [
-    "https://docs.agents.lumalabs.ai/guides/faq/index.md"
-   ],
-   "notes": "length/alphabet not documented; observed display",
-   "selfTest": {
-    "matches": [
-     {
-      "len": 50
-     }
-    ]
-   }
-  },
-  {
-   "id": "webshare.api",
-   "site": "webshare",
-   "displayName": "Webshare API key",
-   "secret": true,
-   "regex": "[a-z0-9]{40}",
-   "prefixes": [],
-   "length": {
-    "min": 40,
-    "max": 40
-   },
-   "alphabet": "lower36",
-   "prefixCollisions": [],
-   "needsContext": "no prefix: any 40-char lowercase alphanumeric string; env var or recipe context only",
-   "envVars": [
-    "WEBSHARE_API_KEY"
-   ],
-   "brief": null,
-   "recipe": "recipes/webshare.json",
-   "display": {
-    "shape": "FULL_VALUE",
-    "note": "masked with dots in the keys table until the row's eye icon ('toggle password visibility') is clicked",
-    "confidence": "observed live by Keyrack"
-   },
-   "shownOnce": false,
-   "listApi": null,
-   "regexFrom": "format observed live by Keyrack (40 lowercase alphanumerics; 'Authorization: Token <key>')",
-   "confidence": "docs",
-   "sources": [
-    "https://apidocs.webshare.io/"
-   ],
-   "selfTest": {
-    "matches": [
-     {
-      "len": 40
-     }
-    ]
-   }
-  }
- ]
+  ]
 }

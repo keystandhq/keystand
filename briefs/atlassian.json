@@ -1,0 +1,123 @@
+{
+  "format": "keyrack.brief/1",
+  "site": "atlassian",
+  "name": "Atlassian",
+  "updated": "2026-12-06",
+  "domains": {
+    "value": {
+      "official": [
+        "atlassian.com",
+        "id.atlassian.com",
+        "api.atlassian.com"
+      ],
+      "docs": [
+        "support.atlassian.com",
+        "developer.atlassian.com"
+      ]
+    },
+    "source": "https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/",
+    "fetchedAt": "2026-12-06",
+    "confidence": "docs"
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://id.atlassian.com/manage-profile/security/api-tokens"
+    },
+    "source": "https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/",
+    "fetchedAt": "2026-12-06",
+    "confidence": "docs"
+  },
+  "keyTypes": {
+    "value": {
+      "types": [
+        {
+          "kind": "user",
+          "name": "API token (no scopes)",
+          "what": "Classic account-wide token; acts as the user with no scope restriction. Required by apps that do not support scoped tokens. Used with HTTP Basic auth (email + token)."
+        },
+        {
+          "kind": "user",
+          "name": "API token with scopes",
+          "what": "Scoped token for Jira/Confluence REST APIs via api.atlassian.com/ex/jira/{cloudId} and /ex/confluence/{cloudId}; pick app(s), scopes (view/write/delete), and an expiration of 1-365 days."
+        }
+      ],
+      "preferForAgents": "user"
+    },
+    "source": "https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/",
+    "fetchedAt": "2026-12-06",
+    "confidence": "docs"
+  },
+  "keyFormat": {
+    "value": {
+      "prefix": "ATATT3",
+      "length": 191,
+      "regex": "ATATT3[A-Za-z0-9_\\-=]{186}"
+    },
+    "source": "https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/",
+    "fetchedAt": "2026-12-06",
+    "confidence": "docs",
+    "note": "Gitleaks: ATATT3[A-Za-z0-9_-=]{186} (total 191). Legacy contextual rule ([a-z0-9]{20}[a-f0-9]{4} near an atlassian/jira/confluence assignment) is a different, older token shape - not keyrack-recognizable without context."
+  },
+  "perms": {
+    "value": {
+      "model": "scopes",
+      "options": [
+        "classic: acts as the account, no scope picker",
+        "scoped: view / write / delete per app (Jira, Confluence)"
+      ],
+      "keyrack": {
+        "default": "scoped view-only where supported"
+      }
+    },
+    "source": "https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/",
+    "fetchedAt": "2026-12-06",
+    "confidence": "docs"
+  },
+  "expiry": {
+    "value": {
+      "options": [
+        "classic: no expiry documented (verify live)",
+        "scoped: 1-365 days, required at creation"
+      ],
+      "default": "scoped tokens require an expiration",
+      "neverExpires": true
+    },
+    "source": "https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/",
+    "fetchedAt": "2026-12-06",
+    "confidence": "docs",
+    "note": "neverExpires refers to the classic flavor; scoped tokens always carry an expiration."
+  },
+  "envVars": {
+    "value": {
+      "primary": "ATLASSIAN_API_TOKEN",
+      "aliases": []
+    },
+    "source": "https://developer.atlassian.com/cloud/jira/platform/rest/v3/intro/#authentication",
+    "fetchedAt": "2026-12-06",
+    "confidence": "docs",
+    "note": "Basic auth pairs the account email with the token; tools commonly also set ATLASSIAN_EMAIL or ATLASSIAN_USER."
+  },
+  "check": {
+    "value": {
+      "url": "https://api.atlassian.com/me",
+      "method": "GET",
+      "header": "Authorization",
+      "value": "Basic {b64(ATLASSIAN_EMAIL)}:{key}"
+    },
+    "source": "https://developer.atlassian.com/cloud/jira/platform/rest/v3/intro/#authentication",
+    "fetchedAt": "2026-12-06",
+    "confidence": "docs",
+    "note": "Basic pairing means the check needs the account email, not just the token. The {b64(ENV)} template is DESIRED, not implemented - no engine precedent among the 35 recipes (all Bearer or raw single-value headers); the check runner needs a basicUser/b64 extension before this verifies live."
+  },
+  "revoke": {
+    "value": {
+      "where": "https://id.atlassian.com/manage-profile/security/api-tokens",
+      "how": "api-tokens page lists each token with a Revoke control; revoked tokens stop working immediately"
+    },
+    "source": "https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/",
+    "fetchedAt": "2026-12-06",
+    "confidence": "docs",
+    "note": "Exact row/confirm mechanics to be learned live."
+  },
+  "notes": "id.atlassian.com gates token management behind an identity check: when signed in via password or third-party, Atlassian emails a one-time passcode before create/manage (precedent for reading the emailed code: clerk's gmailCode step)."
+}
