@@ -789,6 +789,18 @@ ambiguous and zero matches, no value appears in any output or in the ledger; the
   same guarded fs access, and moving it now would pass every minted key through the CLI process for no gain and
   would break finish-by-hand (the helper delivers on `/manual` with no CLI running). Revisit with the split.
 
+- Engine 7 parity (2026-12-06): keyrack-next serves engine-7 recipes (`ENGINE = 7` in `src/core/resolve.ts`) and its
+  8798 jobs carry exactly the Python helper's payloads (`tests/deno/engine7_jobs_test.ts`, differential): revoke jobs
+  fill `revoke.confirmType` (`{label}`/`{siteLabel}`/a word -> `confirmValue`; the template stays in the helper) and
+  carry `name`, `expectDisplay`, `expectRowText` for the engine's pre-click checks; structural or shared row ids are
+  never a site key ID (`site_id`/`site_record`/`revoke_identity`); the clicked row's display is checked after every
+  revoke; an unacked revoke is failed, never requeued; jobs an extension is too old for are refused up front
+  (`engine_error`). `get` jobs carry the pattern catalog's `keyRegex` (`key_regex_for`) and the finish-by-hand context
+  (`manual: {token, url, prefix}`); `minEngine` follows `recipe_min_engine` (v2: at least 6, engine-7 fields read from
+  step parameters). `check` sends `User-Agent: keyrack/0.2` and treats a CDN challenge 403 as unknown. `key_hint` takes
+  a prefixless (`prefix: null`) recipe. `keyrack gmail` (the Gmail API) stays Python-only (D27); the `gmailCode` step
+  runs in the extension for both helpers.
+
 ### Phase 5: trust pipeline and scaling
 `recipe share` (PR via gh), tiers, the review workflow, reports + promotion, the site-brief generator
 (`brief draft --from-docs`, batch runs) and `recipe draft` from a brief, API mints (OpenAI, Anthropic, Supabase,

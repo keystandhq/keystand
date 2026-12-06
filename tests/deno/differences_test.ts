@@ -402,3 +402,28 @@ Deno.test("D24: keyrack-next's get adds no Keychain backup copy by default (deci
     closeFlow(fl);
   }
 });
+
+Deno.test("D27: `keyrack gmail` (Gmail API) is Python-only; keyrack-next reads codes through the extension", async () => {
+  const py = await Deno.readTextFile(`${ROOT}/keyrack`);
+  assert(py.includes('sub.add_parser("gmail"'), "the Python CLI has `gmail`");
+  const main = await Deno.readTextFile(`${ROOT}/src/cli/main.ts`);
+  assert(main.includes('"gmail-code"'), "keyrack-next has gmail-code (extension path)");
+  const perms = await Deno.readTextFile(`${ROOT}/src/permissions.ts`);
+  assert(!/gmail\.googleapis\.com|oauth2\.googleapis\.com/.test(perms), "no Gmail API host in the baked permissions");
+});
+
+Deno.test("D28: the get job's keyRegex: the pattern catalog first (= Python), else the brief's keyFormat", async () => {
+  const { keyRegexFor } = await import("../../src/helper/phase4.ts");
+  const recipe = JSON.parse(await Deno.readTextFile(`${ROOT}/recipes/groq.json`));
+  const viaCatalog = await keyRegexFor({ o: { repo: ROOT, home: "/nonexistent" } } as any, "groq", recipe);
+  assert(viaCatalog && viaCatalog.startsWith("(?:"), "groq: the catalog's regex");
+  const home = await Deno.makeTempDir({ prefix: "keyrack-d28-" });
+  allowTestRoots(home);
+  await Deno.mkdir(`${home}/briefs`);
+  await Deno.writeTextFile(
+    `${home}/briefs/nocatalog.json`,
+    JSON.stringify({ keyFormat: { value: { regex: "nc_[a-z0-9]{32}" } } }),
+  );
+  const viaBrief = await keyRegexFor({ o: { repo: home, home } } as any, "nocatalog", {});
+  assertEquals(viaBrief, "nc_[a-z0-9]{32}");
+});
