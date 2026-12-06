@@ -23,7 +23,7 @@ Deno.test("catalog: patterns/ is exactly the seed split one file per provider, a
   const seed = await seedTypes();
   const byId = (xs: KeyType[]) => [...xs].sort((a, b) => (a.id < b.id ? -1 : 1));
   assertEquals(byId(cat.types), byId(seed), "patterns/*.json key types = the seed's");
-  assertEquals(cat.types.length, 63);
+  assertEquals(cat.types.length, 64);
   const files = await loadPatternFiles(`${ROOT}/patterns`);
   assertEquals(files.length, 40);
   const want = split(JSON.parse(await Deno.readTextFile(`${ROOT}/tests/fixtures/masks/patterns.seed.json`)));

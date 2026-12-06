@@ -16,8 +16,7 @@
         "min": 40,
         "max": 40
       },
-      "alphabet": "alphanumeric",
-      "fixedTail": null,
+      "alphabet": "base62",
       "entropyNotes": "r8_ prefix plus 37 mixed-case alphanumeric chars",
       "prefixCollisions": [],
       "envVars": [

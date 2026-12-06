@@ -25,6 +25,7 @@ globalThis.chrome = {
     get: async (id) => { if (!tabs.has(id)) throw new Error("no tab"); return { ...tabs.get(id) }; },
     create: async (o) => { const t = mk(o.url || "about:blank"); created.push(t.id); return { ...t }; },
     update: async (id, o) => { const t = tabs.get(id); if (o.url) t.url = o.url; return { ...t }; },
+    remove: async (id) => { tabs.delete(id); },
     query: async () => [...tabs.values()],
   },
   windows: { update: async () => ({}) },

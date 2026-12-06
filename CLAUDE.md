@@ -523,6 +523,9 @@ Plan: `docs/keyrack-v2-plan.md` (phases, permissions, recipe v2, MCP, trust pipe
   upgrade to STRONG, evidence `human-pick`, never EXACT), `resolve <id>` (human only), `forget <id>` (ledger row only,
   site untouched; human y/N or agent `--yes`). Finish by hand works on 8798: `get` jobs carry `args.manual.token`, the
   extension pastes to `POST /manual` on the helper that issued it. `.env` stays written by the helper (plan §9 Phase 4).
+- Keeping the Deno tests green: a change to `patterns/*.json` must be mirrored in `tests/fixtures/masks/patterns.seed.json` (alphabets
+  must be ones `reference.py`/`masks.ts` know, e.g. `base62`; the catalog test counts the key types); `engine.listKeyRows` is async,
+  so tests `await` it; `tests/replay_harness.js` skips `gmailCode` steps (no inbox) and types `{code}` as `123456`.
 - After changing `src/extension/*.ts` run `deno task build`; after `THIRD_PARTY_NOTICES` or `src/permissions.ts`,
   `deno task compile`. After changing a v1 recipe, `deno run -A src/cli/main.ts recipe convert`.
 

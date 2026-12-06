@@ -70,9 +70,9 @@ async function replayV1(recipe, page, label = "keyrack-test") {
   let found = null;
   for (let i = 0; i < steps.length; i++) {
     let step = steps[i];
-    if (step.value) step = { ...step, value: step.value.replace("{label}", label) };
+    if (step.value) step = { ...step, value: step.value.replace("{label}", label).replace("{code}", "123456") };
     if (found && step.action !== "click") continue;
-    if (step.action === "goto") continue;
+    if (step.action === "goto" || step.action === "gmailCode") continue; // gmailCode: the mock has no inbox; {code} is typed as 123456
     if (step.action === "readKey") {
       for (let t = 0; t < 20 && !found; t++) {
         found = engine.readKey({ ...step, from: fromResponse ? "response" : "dom", nonce });
@@ -117,10 +117,11 @@ async function replayV2(recipe, page, label = "keyrack-test") {
   const alts = {};
   let found = null, n = 0;
   for (let i = 0; i < steps.length; i++) {
-    const op = KR6.stepOp(steps[i]);
+    let op = KR6.stepOp(steps[i]);
     if (op.kind === "refuse") return { error: "bad-recipe", step: i, clicks };
     if (found && !(op.kind === "act" && op.action === "click")) continue;
-    if (op.kind === "goto" || op.kind === "skip") continue;
+    if (op.kind === "goto" || op.kind === "skip" || op.kind === "gmailCode") continue; // gmailCode: no inbox in the mock
+    if (op.kind === "act" && typeof op.value === "string" && op.value.includes("{code}")) op = { ...op, value: KR6.substituteCode(op.value, "123456") };
     if (op.kind === "readKey") {
       for (let t = 0; t < 20 && !found; t++) {
         found = engine.readKey({ action: "readKey", prefix: op.prefix, selector: op.selector, from: fromResponse ? "response" : "dom", nonce });
@@ -253,6 +254,12 @@ function mockDashboard(v1, key) {
     return el;
   });
   const next = (i) => { for (let j = i + 1; j < steps.length; j++) if (els[j]) { els[j].removeAttribute("hidden"); if (steps[j].action !== "readKey") return; } };
+  // A step between the mint and readKey (Clerk: the emailed code is typed first) means the key only appears once
+  // that last step has acted; an earlier appearance would be on the page when the step's doStep takes its baseline.
+  let lastAfterMint = -1;
+  const readAt = steps.findIndex((x) => x.action === "readKey");
+  steps.forEach((st, j) => { if (j > mintAt && (readAt < 0 || j < readAt) && els[j]) lastAfterMint = j; });
+  const showKey = () => dlg.append(mini.build(["div", ["p", "Save this key, it is shown once"], ["code", { id: "newkey" }, key]]));
   steps.forEach((st, i) => {
     const el = els[i];
     if (!el) return;
@@ -262,13 +269,13 @@ function mockDashboard(v1, key) {
         if (expects[i]) expects[i].removeAttribute("hidden");
         if (i === mintAt) {
           if (fromResponse) win.fetch(createUrl, { method: "POST" });
-          else dlg.append(mini.build(["div", ["p", "Save this key, it is shown once"], ["code", { id: "newkey" }, key]]));
+          else if (lastAfterMint < 0) showKey();
           if (fromResponse) dlg.append(mini.build(["p", key.slice(0, 8) + "...masked"]));
         }
         next(i);
       });
     } else {
-      el.addEventListener("change", () => { trace.push(`${st.action}:${i}=${el.value}`); next(i); });
+      el.addEventListener("change", () => { trace.push(`${st.action}:${i}=${el.value}`); if (i === lastAfterMint && !fromResponse) showKey(); next(i); });
     }
   });
   if (steps[0] && steps[0].action === "readKey") next(-1);
