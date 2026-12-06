@@ -3765,29 +3765,29 @@ def cmd_adopt(a) -> int:
     return {"ok": 0, "partial": 3}.get(res["status"], 1)
 
 
-def cmd_ledger(a) -> int:
-    """`keystand-py ledger export <file>` / `ledger import <file>`: facts and history only, for machines without a
+def cmd_facts(a) -> int:
+    """`keystand-py facts export <file>` / `facts import <file>`: facts and history only, for machines without a
     shared vault. Never values, hints, hashes, paths or row identity."""
     as_json = getattr(a, "json", False)
-    if a.ledger_cmd == "export":
+    if a.facts_cmd == "export":
         try:
-            data = kgmulti.export_ledger(load_ledger(), config().machine_label())
+            data = kgmulti.export_facts(load_ledger(), config().machine_label())
             kgmulti.write_export(a.file, data)
         except (OSError, ValueError, storeconfig.ConfigError) as x:
             print(f"keystand: couldn't write the export: {x}", file=sys.stderr)
             return 1
-        out = {"schema": "keystand.ledger/1", "action": "export", "keys": len(data["keys"])}
+        out = {"schema": "keystand.facts/1", "action": "export", "keys": len(data["keys"])}
         print(json.dumps(out, indent=2) if as_json else
               f"keystand: exported {len(data['keys'])} key(s): facts and history only (0600; no values)")
         return 0
     try:
         data = json.loads(Path(a.file).read_text())
-        res = kgmulti.import_ledger(flow(), data)
+        res = kgmulti.import_facts(flow(), data)
     except (OSError, ValueError, storeconfig.ConfigError) as x:
         print(f"keystand: couldn't import: {x}", file=sys.stderr)
         return 1
     if as_json:
-        print(json.dumps({"schema": "keystand.ledger/1", "action": "import", **res}, indent=2))
+        print(json.dumps({"schema": "keystand.facts/1", "action": "import", **res}, indent=2))
     else:
         print(f"keystand: imported {len(res['imported'])} key(s) as `elsewhere` (listed only; never used, checked or "
               f"revoked here), added history to {len(res['merged'])}, skipped {len(res['skipped'])}")
@@ -4400,8 +4400,8 @@ def main():
     ad = sub.add_parser("adopt", help="track the keys a vault holds, from their key facts (another machine made them)")
     ad.add_argument("--from", dest="store", required=True, help="the vault store: op, bw, pass, vault, infisical, aws-sm, gcp-sm")
     ad.add_argument("--json", action="store_true")
-    lg = sub.add_parser("ledger", help="export/import key facts and history (no values) between machines without a vault")
-    lgsub = lg.add_subparsers(dest="ledger_cmd", required=True)
+    lg = sub.add_parser("facts", help="export/import key facts and history (no values) between machines without a vault")
+    lgsub = lg.add_subparsers(dest="facts_cmd", required=True)
     for _n in ("export", "import"):
         _p = lgsub.add_parser(_n)
         _p.add_argument("file")
@@ -4610,8 +4610,8 @@ def main():
         sys.exit(cmd_label(a))
     elif a.cmd == "adopt":
         sys.exit(cmd_adopt(a))
-    elif a.cmd == "ledger":
-        sys.exit(cmd_ledger(a))
+    elif a.cmd == "facts":
+        sys.exit(cmd_facts(a))
     elif a.cmd == "match" and a.pick:
         sys.exit(cmd_match_pick(a))
     elif a.cmd == "where":

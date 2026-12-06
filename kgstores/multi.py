@@ -1,5 +1,5 @@
 """Several machines (docs/multi-machine.md): keys this machine knows only from vault facts, `adopt --from <store>`,
-`check` of vault-only keys, `ledger export/import` and the pure rules of `match --pick`.
+`check` of vault-only keys, `facts export/import` and the pure rules of `match --pick`.
 
 Values are read only to verify an item's id (sha256(value)[:12]) and, for adopt/check, kept in memory. Nothing
 here prints, logs or writes a value; facts are validated with kgstores.facts.parse before use and never authorise
@@ -13,7 +13,8 @@ from . import facts as _facts
 from . import fingerprint as _fp
 from .base import InvalidIdent, NotSupported, Store, StoreError, now, valid
 
-EXPORT_SCHEMA = "keystand.ledger-export/1"
+EXPORT_SCHEMA = "keystand.facts-export/1"
+OLD_EXPORT_SCHEMAS = ("keystand.ledger-export/1",)   # written before the `ledger export` -> `facts export` rename
 ADOPT_SCHEMA = "keystand.adopt/1"
 
 
@@ -147,7 +148,7 @@ def adopt_from(fl, name, prefix_for=None):
             old = next((x for x in entries if x.get("id") == kid), None)
             if old and old.get("status") != "elsewhere":
                 continue
-            if old:   # a row from a ledger export: keep its history, now with a copy on this machine
+            if old:   # a row from a facts export: keep its history, now with a copy on this machine
                 e["history"] = (old.get("history") or []) + [h for h in e["history"] if h not in (old.get("history") or [])]
                 entries.remove(old)
             entries.append(e)
@@ -205,8 +206,8 @@ def check_vault(fl, check, recipe_for, site=None, clock=None):
     return rows, errors
 
 
-# ---------------------------------------------------------------- ledger export / import (no vault)
-def export_ledger(entries, machine):
+# ---------------------------------------------------------------- facts export / import (no vault)
+def export_facts(entries, machine):
     """Facts and full history of every key (never values, hints, hashes, paths or siteRecord)."""
     keys = []
     for e in entries:
@@ -232,11 +233,11 @@ def write_export(path, data):
     os.replace(tmp, path)
 
 
-def import_ledger(fl, data):
+def import_facts(fl, data):
     """Rows from another machine's export, status `elsewhere`: listed, never reused, checked, rotated or revoked here
     (no value, no row identity). A key this ledger already holds keeps its row; its history gains the other
     machine's events. Returns {imported, merged, skipped}."""
-    if not isinstance(data, dict) or data.get("schema") != EXPORT_SCHEMA or not isinstance(data.get("keys"), list):
+    if not isinstance(data, dict) or data.get("schema") not in (EXPORT_SCHEMA,) + OLD_EXPORT_SCHEMAS or not isinstance(data.get("keys"), list):
         raise ValueError(f"not a {EXPORT_SCHEMA} file")
     imported, merged, skipped = [], [], []
     with fl.ledger.edit() as entries:
@@ -264,7 +265,7 @@ def import_ledger(fl, data):
             if f.get("keystand_state"):
                 e["sharedState"] = f["keystand_state"]
             e["history"] = hist
-            _facts.event(e, fl.machine, "imported", _facts.detail("from a ledger export",
+            _facts.event(e, fl.machine, "imported", _facts.detail("from a facts export",
                                                                   f"(machine {data['machine']})" if isinstance(data.get("machine"), str)
                                                                   and _facts.MACHINE_RE.fullmatch(data["machine"]) else None))
             entries.append(e)
