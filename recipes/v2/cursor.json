@@ -15,6 +15,7 @@
     "/signup",
     "/sign-up",
     "/auth",
+    "authenticator.cursor.sh",
     "x.com"
   ],
   "steps": [
@@ -87,7 +88,7 @@
   "verified": {
     "level": "docs-only",
     "at": "2026-12-06",
-    "notes": "Drafted from docs.grok.com (Cursor became Grok Build, part of SpaceX, in August 2026; dashboard at grok.com/dashboard/api-keys, cursor.com/dashboard 307s to its own login when signed out). Dialog labels, name-field selector, expiry default, row display and confirm labels unverified; teach live before shipping. Keys are crsr_ + 64 characters. Re-auth is asked when the sign-in is too old to create or change a key. Check endpoint live-verified (bogus 401)."
+    "notes": "Drafted from docs.grok.com (Cursor became Grok Build, part of SpaceX, in August 2026; dashboard at grok.com/dashboard/api-keys, cursor.com/dashboard 307s to its own login when signed out). Sign-in observed 2026-12-06: cursor.com/dashboard redirects to authenticator.cursor.sh (email, Google, GitHub, Apple, Grok and X providers, callback cursor.com/api/auth/callback). Dialog labels, name-field selector, expiry default, row display and confirm labels unverified; teach live before shipping. Keys are crsr_ + 64 characters. Re-auth is asked when the sign-in is too old to create or change a key. Check endpoint live-verified (bogus 401)."
   },
   "docs": [
     "https://docs.grok.com/build/agents-window/security/api-keys",
