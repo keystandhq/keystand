@@ -3036,6 +3036,48 @@
           }
         ]
       }
+    },
+    {
+      "id": "cursor.api",
+      "site": "cursor",
+      "displayName": "Grok Build (Cursor) API key",
+      "secret": true,
+      "regex": "crsr_[A-Za-z0-9]{64}",
+      "prefixes": [
+        "crsr_"
+      ],
+      "length": {
+        "min": 69,
+        "max": 69
+      },
+      "alphabet": "base62",
+      "prefixCollisions": [],
+      "envVars": [
+        "CURSOR_API_KEY"
+      ],
+      "brief": "briefs/cursor.json",
+      "recipe": "recipes/cursor.json",
+      "display": {
+        "shape": "PREFIX_TAIL",
+        "tail": 4,
+        "confidence": "unverified"
+      },
+      "shownOnce": true,
+      "listApi": null,
+      "regexFrom": "format facts from the Grok Build API overview (2026-12 docs): crsr_ followed by 64 placeholder characters; no example value published, charset assumed base62",
+      "confidence": "docs",
+      "sources": [
+        "https://docs.grok.com/build/agents-window/api",
+        "https://docs.grok.com/build/agents-window/security/api-keys"
+      ],
+      "notes": "Fine-grained keys introduced with the Grok Build dashboard use the crsr_ format; rows labeled Cursor (legacy) are pre-acquisition keys with an undocumented format and are not cataloged here.",
+      "selfTest": {
+        "matches": [
+          {
+            "len": 69
+          }
+        ]
+      }
     }
   ]
 }

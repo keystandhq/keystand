@@ -1,0 +1,108 @@
+{
+  "format": "keystand.brief/1",
+  "site": "cursor",
+  "name": "Grok Build (Cursor)",
+  "updated": "2026-12-06",
+  "domains": {
+    "value": {
+      "official": [
+        "grok.com",
+        "cursor.com",
+        "api.cursor.com"
+      ],
+      "docs": [
+        "docs.grok.com"
+      ]
+    },
+    "source": "https://docs.grok.com/build/agents-window/api",
+    "fetchedAt": "2026-12-06",
+    "confidence": "docs",
+    "note": "Cursor became Grok Build (part of SpaceX) in August 2026. Docs moved to docs.grok.com and the dashboard to grok.com/dashboard; the API host is api.cursor.com. cursor.com still serves the site, and cursor.com/dashboard 307s to its own login (api/auth/login) when signed out, observed 2026-12-06."
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://grok.com/dashboard/api-keys"
+    },
+    "source": "https://docs.grok.com/build/agents-window/security/api-keys",
+    "fetchedAt": "2026-12-06",
+    "confidence": "docs",
+    "note": "The page has User / Team / Org tabs; New API Key on the User tab makes a personal key. grok.com sits behind Cloudflare (403 to non-browser clients), unlike api.cursor.com. Grok Build asks you to sign in again if your sign-in is too old to create or change a key."
+  },
+  "keyTypes": {
+    "value": {
+      "types": [
+        {
+          "kind": "user",
+          "name": "personal key",
+          "what": "Any member, for themselves; fine-grained. For your own scripts, the legacy Cursor CLI (cursor-agent) and the SDK. Permissions include Run agents (sign in to the Cursor CLI and SDK)."
+        },
+        {
+          "kind": "team",
+          "name": "team key",
+          "what": "Created by team admins, optionally with a service account. Permissions include Run Cloud Agents, billed to the team. Supports Rotate key."
+        },
+        {
+          "kind": "org",
+          "name": "organization / Admin API key",
+          "what": "Enterprise only; scope-based permissions (admin:* style scopes) for the Admin, Analytics and AI Code Tracking APIs."
+        },
+        {
+          "kind": "legacy",
+          "name": "Cursor (legacy)",
+          "what": "Pre-acquisition keys labeled Cursor (legacy); can be revoked but not rotated; format undocumented."
+        }
+      ],
+      "preferForAgents": "user"
+    },
+    "source": "https://docs.grok.com/build/agents-window/security/api-keys",
+    "fetchedAt": "2026-12-06",
+    "confidence": "docs"
+  },
+  "envVars": {
+    "value": {
+      "primary": "CURSOR_API_KEY"
+    },
+    "source": "https://docs.grok.com/build/agents-window/sdk/typescript",
+    "fetchedAt": "2026-12-06",
+    "confidence": "docs",
+    "note": "The SDK keeps its published names (@cursor/sdk, the Cursor namespace, CURSOR_API_KEY, .cursor/) because they are what npm and existing code use. The Python SDK uses the same variable, and the same key works for local and cloud agents."
+  },
+  "check": {
+    "value": {
+      "url": "https://api.cursor.com/v1/me",
+      "method": "GET",
+      "header": "Authorization",
+      "value": "Bearer {key}",
+      "valid": [
+        200
+      ],
+      "invalid": [
+        401
+      ]
+    },
+    "source": "https://docs.grok.com/build/agents-window/api",
+    "fetchedAt": "2026-12-06",
+    "confidence": "observed",
+    "note": "Invalid arm verified 2026-12-06 with a bogus key: 401 with code error and message Invalid User API Key, under curl, keystand/0.2 and Python-urllib user agents, with no CDN challenge. Rate limit 60 per minute. 403 means insufficient permissions, not an invalid key; /v1/models (30 per minute) is an alternative."
+  },
+  "checkCost": {
+    "value": {
+      "free": true,
+      "rateLimit": "/v1/me: 60 requests per minute; 429 responses ask for exponential backoff"
+    },
+    "source": "https://docs.grok.com/build/agents-window/api",
+    "fetchedAt": "2026-12-06",
+    "confidence": "docs",
+    "note": "Key creation is not metered. Usage is billed by key type: service account keys to the owning team, user keys to that user's plan."
+  },
+  "managementApi": {
+    "value": {
+      "exists": true
+    },
+    "source": "https://docs.grok.com/build/agents-window/api",
+    "fetchedAt": "2026-12-06",
+    "confidence": "docs",
+    "note": "The Admin API can mint team keys; the Organization API manages organization keys. Personal keys are dashboard-only, so this is not an apiMint path for the default agent flow."
+  },
+  "notes": "Key format is documented as crsr_ followed by 64 characters; charset is not stated (assumed base62 in patterns/cursor.json). Expiry options are 30 days, 90 days, 180 days, 1 year or never, with 180 recommended by the dashboard. Secrets are shown once. Revoke is row menu > Delete key (legacy rows: Delete API Key or Revoke key); team-key deletion asks you to type the key name. Rotation replaces the secret in place. Login and signup URLs on grok.com are not stated in docs (grok.com is Cloudflare-gated for non-browser clients)."
+}

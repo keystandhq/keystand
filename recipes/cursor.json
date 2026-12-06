@@ -1,0 +1,81 @@
+{
+  "site": "cursor",
+  "domains": [
+    "grok.com",
+    "cursor.com"
+  ],
+  "envVar": "CURSOR_API_KEY",
+  "startUrl": "https://grok.com/dashboard/api-keys",
+  "keysPage": "https://grok.com/dashboard/api-keys",
+  "loginPatterns": [
+    "/login",
+    "/signin",
+    "/sign-in",
+    "/signup",
+    "/sign-up",
+    "/auth",
+    "x.com"
+  ],
+  "steps": [
+    {
+      "action": "click",
+      "selector": null,
+      "text": "New API Key",
+      "note": "User tab: personal fine-grained key (docs also describe a Create API key flow with a Team key toggle; New API Key is the personal path, and the doc's own create walkthrough uses this button)."
+    },
+    {
+      "action": "fill",
+      "selector": "input[name=\"name\"]",
+      "value": "{label}",
+      "note": "Dialog name field; docs name no DOM, selector is a guess pending live teach."
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create",
+      "mints": true,
+      "note": "Button label not documented; expiry (30/90/180 days, 1 year, never; 180 recommended) and permissions (Run agents for personal keys) are left at dialog defaults."
+    },
+    {
+      "action": "readKey",
+      "prefix": "crsr_",
+      "selector": null,
+      "note": "Secret shown once in the create dialog."
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Done",
+      "note": "Close the one-time dialog; label is a guess pending live teach."
+    }
+  ],
+  "check": {
+    "url": "https://api.cursor.com/v1/me",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "Bogus key returns 401 Invalid User API Key (verified 2026-12-06 with curl, keystand/0.2 and Python-urllib UAs; no CDN challenge on api.cursor.com, unlike grok.com). Rate limit 60 per minute; 403 means missing permissions, not a bad key."
+  },
+  "revoke": {
+    "rowButton": "Row actions",
+    "menuItem": "Delete key",
+    "nativeConfirm": null,
+    "confirmButton": "Delete",
+    "note": "Docs: open the row menu and choose Delete key (older keys without custom permissions: Delete API Key or Revoke key). Row identity, row-button and confirm labels not yet observed live. Team keys ask you to type the key name to confirm, which the engine does not type. Rotate key also exists in the same menu."
+  },
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-06T00:00:00Z",
+  "verified": {
+    "level": "docs-only",
+    "at": "2026-12-06",
+    "notes": "Drafted from docs.grok.com (Cursor became Grok Build, part of SpaceX, in August 2026; dashboard at grok.com/dashboard/api-keys, cursor.com/dashboard 307s to its own login when signed out). Dialog labels, name-field selector, expiry default, row display and confirm labels unverified; teach live before shipping. Keys are crsr_ + 64 characters. Re-auth is asked when the sign-in is too old to create or change a key. Check endpoint live-verified (bogus 401)."
+  },
+  "docs": [
+    "https://docs.grok.com/build/agents-window/security/api-keys",
+    "https://docs.grok.com/build/agents-window/api",
+    "https://docs.grok.com/build/agents-window/sdk/typescript"
+  ],
+  "expiry": {
+    "days": 180,
+    "note": "Create dialog offers 30 days, 90 days, 180 days, 1 year, or never; 180 recommended by the dashboard. Default value to confirm live."
+  }
+}
