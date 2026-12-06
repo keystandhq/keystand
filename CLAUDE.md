@@ -194,9 +194,11 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
   during sign-up. Each accepted terms page or consent is recorded in the key's history. Never typed or read: a
   password. Always the human's: CAPTCHAs (never solved or bypassed), phone/SMS codes, passkeys, authenticator-app
   codes, payment details and paid plans, consent screens asking for more than basic identity, an account chooser
-  without exactly one match for this profile. Design: [docs/agent-sign-in.md](docs/agent-sign-in.md) (not built yet;
-  today the extension detects login pages and waits).
-- The extension detects login and re-auth pages and
+  without exactly one match for this profile. Design: [docs/agent-sign-in.md](docs/agent-sign-in.md) (built in the
+  extension, `extension/signin.js`, 2026-12-07; live test pending).
+- Sign-in/sign-up are gated by `policy` settings; only a human at a TTY can loosen them; projects and env can only
+  tighten. A job without a policy (an older helper) gets none: the extension just waits.
+- The extension detects login and re-auth pages, tries the sign-in routes the policy allows, and otherwise
   waits (badge, window focused).
 - **Finish by hand:** a run that fails at or after the mint step may have made a key, so it is never retried. The
   job carries a single-use token (helper memory, 30 minutes); `get` returns `needs_human`; the popup shows a

@@ -17,6 +17,10 @@ keystand init [path] [--yes] [--json]  # scan a repo -> keys needed, vault, run 
 keystand up [--dry-run] [--json] [--new]   # get every site in .keystand.json: reuse pass, one readiness gate, then mints
 keystand stores [--json]                # every store: installed / ready / mode, one next action per line
 keystand doctor [--json]               # helper, extension, config, recovery store, stores, pending work
+keystand settings [--json]             # sign-in / sign-up settings: effective value and where each came from
+keystand settings set <name> on|off    # sign_in, sign_up, accept_terms, email_codes; sso_providers google,github|none
+                                     # turning one ON: only you at a terminal, typing "yes" (never --json, never an agent);
+                                     # turning one off works anywhere. Global config only; .keystand.json may only tighten
 keystand sync [<id>] [--json]          # retry failed deliveries/deletions (run inside the project for .env)
 keystand where <id|label> [--json] [--no-scan] [--no-git] [--repo [path]] [--in PATH...]
                                      # deliveries checked live + store listings + local scan (path/line/var/id only)
@@ -75,3 +79,21 @@ keystand-py openlink … | tabs | closetabs | tidytabs | clear | screenshot <png
 - `pageAccount` tries, in order: the recipe's `account: {url, field}` (the site's own whoami endpoint, called with the session); Clerk's in-page user; an email on the page or in avatar attributes; Firebase's IndexedDB user.
 - The site account can differ from the Chrome profile (e.g. OpenRouter opened in a work Chrome profile can be signed in with a personal account). The ledger stores the site account.
 
+
+## Sign-in settings
+
+`keystand settings` (and `keystand-py settings`) shows the `policy` block of `~/.keystand/config.json` with each
+value's source (default, global config, or the project's `.keystand.json`). Defaults: `sign_in` on, `sign_up` off,
+`accept_terms` off, `email_codes` on, `sso_providers` google, github, microsoft. What each one allows and the
+rules (loosen only at a TTY, projects and env only tighten, jobs without a policy are denied):
+[agent-sign-in.md](agent-sign-in.md#settings).
+
+```
+$ keystand settings set sign_up on
+sign_up = on: Keystand may create an account on a site when there isn't one (SSO or this profile's email + an emailed code).
+Type yes to allow it: yes
+sign_up = on
+$ keystand settings set sso_providers google      # narrowing works anywhere, agents included
+```
+
+A project can only tighten: `.keystand.json` `{"policy": {"sign_up": false, "sso_providers": ["google"]}}`.
