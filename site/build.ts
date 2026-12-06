@@ -203,19 +203,23 @@ const HERO_SUB =
 const GITHUB_URL = "https://github.com/indraneelk/keystand";
 
 /** A stable colour per site for its monogram tile (no third-party logos are fetched). */
-function tileColor(site: string): string {
-  let h = 0;
-  for (const c of site) h = (h * 31 + c.charCodeAt(0)) % 360;
-  return `hsl(${h} 55% 42%)`;
-}
-
+/** Site monogram tile (no third-party logos are fetched). Colour comes from CSS (one blue), not per-site hues. */
 function tile(p: Page, size = "md"): string {
   const letter = p.name.replace(/^[^A-Za-z0-9]+/, "").slice(0, 1).toUpperCase();
-  return `<span class="tile tile-${size}" style="--tile:${tileColor(p.site)}" aria-hidden="true">${esc(letter)}</span>`;
+  return `<span class="tile tile-${size}" aria-hidden="true">${esc(letter)}</span>`;
 }
 
-const KEY_ICON =
-  `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.8-9.8M17 6l3 3M14.5 8.5l2 2"/></svg>`;
+/** The chosen logo (option 19, direction B): ring plus two arrows. Light and reversed variants, and the
+ * blue-tile mark used as the favicon and hero icon. Inlined from design/logo so the files stay the source
+ * of truth; size is set by CSS (class attribute replaces the fixed width/height). */
+const glyph = (await Deno.readTextFile(`${ROOT}design/logo/keystand-glyph.svg`))
+  .replace(/ width="64" height="32"/, ` class="glyph" aria-hidden="true"`);
+const glyphRev = (await Deno.readTextFile(`${ROOT}design/logo/keystand-glyph-reversed.svg`))
+  .replace(/ width="64" height="32"/, ` class="glyph glyph-r" aria-hidden="true"`);
+const mark = (await Deno.readTextFile(`${ROOT}design/logo/keystand-mark.svg`))
+  .replace(/ width="40" height="40"/, ` class="mark" aria-hidden="true"`);
+const WORDMARK = "keystand";
+const FAVICON_SVG = `${ROOT}design/logo/keystand-mark.svg`;
 
 function copyBlock(cmd: string, label = "terminal"): string {
   return `<div class="cmd"><span class="cmd-label">${esc(label)}</span><code>${
@@ -726,9 +730,12 @@ ${o.alternate ? `<link rel="alternate" type="text/markdown" href="${esc(o.altern
 <meta property="og:url" content="${esc(o.url)}">
 <meta property="og:site_name" content="${BRAND}">
 <meta name="twitter:card" content="summary">
+<link rel="icon" type="image/svg+xml" href="/keystand-mark.svg">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0e1526">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;600&display=swap">
 <link rel="stylesheet" href="/style.css">
 ${
     (o.ld ?? []).map((x) => `<script type="application/ld+json">${JSON.stringify(x).replace(/</g, "\\u003c")}</script>`)
@@ -737,13 +744,13 @@ ${
 </head>
 <body${o.dark ? ' class="home"' : ""}>
 <header class="nav"><div class="nav-in">
-  <a class="brand" href="/">${KEY_ICON}<span>${BRAND}</span></a>
+  <a class="brand" href="/"><span class="brand-marks">${glyph}${glyphRev}</span><span class="wordmark">${WORDMARK}</span></a>
   <nav class="nav-links"><a href="/keys/">Sites</a><a href="/docs/">Docs</a><a href="/docs/#agents">For agents</a><a href="/#how">How it works</a><a href="${GITHUB_URL}">GitHub</a></nav>
   <a class="btn btn-sm" href="${INSTALL_PATH}">Install</a>
 </div></header>
 <main>${o.body}</main>
 <footer class="foot"><div class="wrap foot-in">
-  <span class="brand">${KEY_ICON}<span>${BRAND}</span></span>
+  <span class="brand"><span class="brand-marks">${glyph}${glyphRev}</span><span class="wordmark">${WORDMARK}</span></span>
   <p>Get API keys from your own logged-in browser. Every fact on this site links to its source and the date we checked it.</p>
   <p class="foot-links"><a href="/keys/">All sites</a><a href="/docs/">Docs</a><a href="/docs/#security">Security</a><a href="/llms.txt">llms.txt</a><a href="/keys/index.json">JSON</a><a href="${GITHUB_URL}">GitHub</a></p>
 </div></footer>
@@ -776,9 +783,6 @@ function directory(pages: Page[], heading: string): string {
 </section>`;
 }
 
-const BIG_KEY =
-  `<svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="#f5c56b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.8-9.8M17 6l3 3M14.5 8.5l2 2"/></svg>`;
-
 function siteTerminal(p: Page, i: number): string {
   const f = facts(p);
   const h = host(f.keysPage ?? "") || p.name;
@@ -802,7 +806,7 @@ function renderIndex(pages: Page[]): string {
   ).join("");
   const body = `
 <section class="hero">
-  <div class="hero-icon">${BIG_KEY}</div>
+  <div class="hero-icon">${mark}</div>
   <h1>${HERO_HTML}</h1>
   <p class="hero-sub">${esc(HERO_SUB)}</p>
   <div class="hero-cta"><a class="btn" href="${INSTALL_PATH}">Install ${BRAND}</a><a class="ghost" href="/keys/">Browse ${pages.length} sites →</a></div>
@@ -1167,40 +1171,56 @@ function renderKeysIndex(pages: Page[]): string {
 // ---------- styles ----------
 
 const CSS = `
-:root{color-scheme:dark;--bg:#000;--surface:#0c0c0e;--text:#ededed;--muted:#a1a1a1;--faint:#71717a;--line:#ffffff17;--line-2:#ffffff2e;
- --code-bg:#0a0a0b;--code-text:#d4d4d4;--code-dim:#7a7a7a;--ok:#4ade80;--ok-bg:#0f2a1a;--link:#ededed;--btn:#fff;--btn-text:#000;
- --gold:#f5c56b;--radius:14px;--shadow:none}
+:root{color-scheme:light;
+ --bg:#fff;--surface:#f6f8fc;--text:#14204a;--muted:#5b6785;--faint:#8b95b0;--line:#d7deeb;--line-2:#c3cddd;
+ --link:#2f5bea;--link-2:#2850d6;--blue:#2f5bea;--blue-tint:#e8edfe;
+ --ok:#047857;--ok-tint:#e7f6ec;--warn:#92400e;--warn-tint:#fdf3e1;--danger:#b42318;--danger-tint:#fdeceb;
+ --code-bg:#0f1b3d;--code-ink:#dbe4ff;--code-dim:#6c7bd0;--code-title:#97a8ff;--code-line:#1d2a52;
+ --radius:16px;--shadow:0 1px 2px rgba(20,32,74,.07);--shadow-lg:0 16px 40px rgba(20,32,74,.15)}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;
+ --bg:#0e1526;--surface:#101a33;--text:#e6ecff;--muted:#9aa7cc;--faint:#6f7ba3;--line:#1a2440;--line-2:#283656;
+ --link:#a5bcff;--link-2:#c9d8ff;--blue:#a5bcff;--blue-tint:#1b2544;
+ --ok:#34d399;--ok-tint:#0f2a24;--warn:#fbbf24;--warn-tint:#2a210f;--danger:#f87171;--danger-tint:#2a0f12;
+ --shadow:0 1px 2px rgba(0,0,0,.35);--shadow-lg:0 16px 40px rgba(0,0,0,.5)}}
 *{box-sizing:border-box}
 html{background:var(--bg);scroll-behavior:smooth}
-body{margin:0;background:var(--bg);color:var(--text);font:400 16px/1.65 "Inter Tight",ui-sans-serif,system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow-wrap:break-word}
-a{color:var(--link);text-decoration-color:var(--line-2);text-underline-offset:3px}
-a:hover{text-decoration-color:currentColor}
-code,pre{font-family:"Geist Mono",ui-monospace,monospace}
-:not(pre)>code{font-size:.86em;background:var(--surface);border:1px solid var(--line);padding:.08em .38em;border-radius:6px;white-space:nowrap}
+body{margin:0;background:var(--bg);color:var(--text);font:400 16px/1.65 "Hanken Grotesk",ui-sans-serif,system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow-wrap:break-word}
+a{color:var(--link);text-decoration-color:color-mix(in srgb,var(--link) 35%,transparent);text-underline-offset:3px}
+a:hover{color:var(--link-2);text-decoration-color:currentColor}
+code,pre{font-family:"IBM Plex Mono",ui-monospace,monospace}
+:not(pre)>code{font-size:.86em;background:var(--surface);border:1px solid var(--line);padding:.08em .38em;border-radius:6px;white-space:nowrap;color:var(--text)}
 .wrap{max-width:1120px;margin:0 auto;padding:0 20px}
 h1,h2,h3{letter-spacing:-.02em;line-height:1.15;margin:0}
-h1{font:600 clamp(2rem,4.2vw,2.8rem)/1.12 "Inter Tight",ui-sans-serif,system-ui,sans-serif;letter-spacing:-.02em;color:#fff}
-h1 em,h2 em{color:var(--gold)}
-h2{font:600 1.4rem/1.2 "Inter Tight",ui-sans-serif,system-ui,sans-serif;letter-spacing:-.015em;margin:0 0 14px;color:#fff}
+h1{font:700 clamp(2rem,4.2vw,2.8rem)/1.12 "Hanken Grotesk",ui-sans-serif,system-ui,sans-serif;letter-spacing:-.025em;color:var(--text)}
+h1 em,h2 em{color:var(--blue)}
+h2{font:700 1.4rem/1.2 "Hanken Grotesk",ui-sans-serif,system-ui,sans-serif;letter-spacing:-.015em;margin:0 0 14px;color:var(--text)}
 .agents-line{font-size:.92rem;color:var(--muted);margin:0}
 .agents-line strong{color:var(--text);font-weight:600}
 h3{font-size:1rem;font-weight:600}
 p{margin:0 0 12px}
 .muted{color:var(--muted)}
+a:focus-visible,button:focus-visible{outline:2px solid rgba(47,91,234,.55);outline-offset:2px}
 /* nav */
 .nav{position:sticky;top:0;z-index:10;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
 .nav-in{max-width:1120px;margin:0 auto;padding:12px 20px;display:flex;align-items:center;gap:24px}
-.brand{display:inline-flex;align-items:center;gap:8px;font-weight:600;color:var(--text);text-decoration:none;letter-spacing:-.01em}
+.brand{display:inline-flex;align-items:center;gap:10px;color:var(--text);text-decoration:none}
+.brand-marks{display:inline-flex;align-items:center;flex:none}
+.glyph{display:block;height:22px;width:auto}
+.glyph-r{display:none}
+@media (prefers-color-scheme:dark){.glyph{display:none}.glyph-r{display:block}}
+.wordmark{font-weight:800;letter-spacing:-.035em;font-size:1.08rem;color:var(--text)}
 .nav-links{display:flex;gap:20px;margin-left:auto;font-size:.92rem}
 .nav-links a{color:var(--muted);text-decoration:none}
 .nav-links a:hover{color:var(--text)}
-.btn{display:inline-flex;align-items:center;gap:8px;background:var(--btn);color:var(--btn-text);text-decoration:none;font-weight:500;
- padding:10px 18px;border-radius:999px;font-size:.95rem;border:1px solid var(--btn)}
-.btn-sm{padding:6px 14px;font-size:.88rem}
-.btn-ghost{background:transparent;color:inherit;border-color:currentColor}
+.btn{display:inline-flex;align-items:center;gap:8px;background:#2f5bea;color:#fff;text-decoration:none;font-weight:600;
+ padding:10px 20px;border-radius:999px;font-size:.95rem;border:0;box-shadow:0 6px 16px rgba(47,91,234,.28);transition:background .15s,transform .15s}
+.btn:hover{background:#2850d6;color:#fff;transform:translateY(-1px)}
+.btn-sm{padding:6px 14px;font-size:.88rem;box-shadow:none}
+.btn-ghost{background:transparent;color:inherit;border:1px solid currentColor;box-shadow:none}
 /* page head */
 .crumbs{display:flex;gap:8px;flex-wrap:wrap;font-size:.85rem;color:var(--faint);margin:28px 0 18px}
 .crumbs a{color:var(--muted);text-decoration:none}
+.crumbs a:hover{color:var(--text)}
 .page-head{margin-bottom:32px}
 .page-head .lede,.lede{color:var(--muted);font-size:1.08rem;margin-top:10px;max-width:46rem}
 /* two-column page */
@@ -1222,18 +1242,18 @@ p{margin:0 0 12px}
 .ext{color:var(--text);text-decoration:none;display:inline-flex;gap:3px}
 .ext span{color:var(--faint)}
 .badge{display:inline-flex;align-items:center;gap:7px;font-size:.8rem;font-weight:500;padding:4px 10px;border-radius:999px}
-.badge-ok{background:var(--ok-bg);color:var(--ok)}
+.badge-ok{background:var(--ok-tint);color:var(--ok)}
 .badge-muted{background:var(--surface);color:var(--muted);border:1px solid var(--line)}
 .dot{width:7px;height:7px;border-radius:50%;background:currentColor}
 /* command */
-.cmd{display:flex;align-items:center;gap:10px;background:var(--code-bg);color:var(--code-text);border-radius:10px;padding:10px 10px 10px 14px;font-size:.88rem}
+.cmd{display:flex;align-items:center;gap:10px;background:var(--code-bg);color:var(--code-ink);border-radius:12px;padding:10px 10px 10px 14px;font-size:.88rem}
 .cmd-label{display:none}
-.cmd code{background:none;border:0;padding:0;color:var(--code-text);font-size:inherit;flex:1;font-family:"Geist Mono",monospace;white-space:nowrap;overflow-x:auto}
+.cmd code{background:none;border:0;padding:0;color:var(--code-ink);font-size:inherit;flex:1;font-family:"IBM Plex Mono",monospace;white-space:nowrap;overflow-x:auto}
 .cmd code::before{content:"$ ";color:var(--code-dim)}
-.copy{font:500 .75rem "Inter Tight",sans-serif;background:#ffffff14;color:var(--code-text);border:1px solid #ffffff1f;border-radius:6px;padding:4px 9px;cursor:pointer}
+.copy{font:500 .75rem "IBM Plex Mono",monospace;background:#ffffff14;color:var(--code-ink);border:1px solid #ffffff1f;border-radius:6px;padding:4px 9px;cursor:pointer}
 .copy:hover{background:#ffffff24}
 /* tiles */
-.tile{display:inline-grid;place-items:center;flex:none;border-radius:10px;background:var(--tile);color:#fff;font-weight:600}
+.tile{display:inline-grid;place-items:center;flex:none;border-radius:10px;background:var(--blue-tint);color:var(--blue);font-weight:700}
 .tile-md{width:32px;height:32px;font-size:.95rem;border-radius:8px}
 .tile-lg{width:48px;height:48px;font-size:1.3rem}
 /* prose */
@@ -1243,22 +1263,22 @@ p{margin:0 0 12px}
 .src a{color:var(--faint)}
 .note{font-size:.92rem;color:var(--muted)}
 .sub{margin:22px 0 10px}
-/* flow (Clerk-style: text left, panel right) */
+/* flow (text left, panel right) */
 .flow{list-style:none;padding:0;margin:0;display:grid;gap:14px}
-.flow-step{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:20px;align-items:center;padding:18px;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface)}
+.flow-step{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:20px;align-items:center;padding:18px;border:1px solid var(--line);border-radius:var(--radius);background:var(--bg);box-shadow:var(--shadow)}
 .flow-text h3{margin:8px 0 6px}
 .flow-text p{color:var(--muted);font-size:.94rem;margin:0}
-.num{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;border:1px solid var(--line-2);font:500 .78rem "Geist Mono",monospace;color:var(--muted);background:var(--bg)}
-.panel{margin:0;background:var(--code-bg);border-radius:10px;overflow:hidden;color:var(--code-text)}
-.panel figcaption{font:500 .72rem "Geist Mono",monospace;color:var(--code-dim);padding:8px 14px;border-bottom:1px solid #ffffff12}
+.num{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;border:1px solid var(--line-2);font:500 .78rem "IBM Plex Mono",monospace;color:var(--muted);background:var(--bg)}
+.panel{margin:0;background:var(--code-bg);border-radius:12px;overflow:hidden;color:var(--code-ink)}
+.panel figcaption{font:500 .72rem "IBM Plex Mono",monospace;color:var(--code-title);padding:8px 14px;border-bottom:1px solid var(--code-line)}
 .panel pre{margin:0;padding:12px 14px;font-size:.84rem;line-height:1.6;overflow-x:auto}
 .panel code{white-space:pre-wrap;word-break:break-word}
 #errors .panel,#test .panel{margin-bottom:12px}
 .t-dim{color:var(--code-dim)}
-.t-ok{color:#4ade80}
-.t-agent{color:#c4b5fd}
+.t-ok{color:#34d399}
+.t-agent{color:var(--code-title)}
 .ideas{list-style:none;padding:0;margin:0;display:grid;gap:8px}
-.ideas li{padding:12px 14px;border:1px solid var(--line);border-radius:10px;font-size:.95rem}
+.ideas li{padding:12px 14px;border:1px solid var(--line);border-radius:12px;font-size:.95rem;background:var(--surface)}
 .agent{padding:20px;background:var(--surface)}
 .content>section.agent{padding:20px;border:1px solid var(--line)}
 .agent h2{font-size:1.05rem;margin-bottom:8px}
@@ -1266,66 +1286,67 @@ p{margin:0 0 12px}
 .steps{counter-reset:s;list-style:none;padding:0;margin:0}
 .steps li{counter-increment:s;position:relative;padding:0 0 12px 38px}
 .steps li::before{content:counter(s);position:absolute;left:0;top:1px;width:24px;height:24px;border-radius:50%;border:1px solid var(--line-2);
- display:grid;place-items:center;font:500 .78rem "Geist Mono",monospace;color:var(--muted)}
+ display:grid;place-items:center;font:500 .78rem "IBM Plex Mono",monospace;color:var(--muted);background:var(--bg)}
 .plain{padding-left:18px}
 .plain li{margin:4px 0}
 .table-wrap{overflow-x:auto}
 table{width:100%;border-collapse:collapse;font-size:.93rem}
 th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line)}
-th{font-weight:500;color:var(--muted);font-size:.82rem}
+th{font-weight:600;color:var(--muted);font-size:.8rem}
+tbody tr:nth-child(even){background:color-mix(in srgb,var(--surface) 55%,transparent)}
 /* cards grid */
 .grid{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
 .site-card{display:flex;flex-direction:column;gap:10px;height:100%;padding:16px;border:1px solid var(--line);border-radius:var(--radius);
- text-decoration:none;color:var(--text);background:var(--bg);transition:border-color .15s,transform .15s}
-.site-card:hover{border-color:var(--line-2);transform:translateY(-1px)}
+ text-decoration:none;color:var(--text);background:var(--bg);box-shadow:var(--shadow);transition:border-color .15s,transform .15s,box-shadow .15s}
+.site-card:hover{border-color:color-mix(in srgb,var(--blue) 45%,var(--line));transform:translateY(-1px);box-shadow:var(--shadow-lg)}
 .site-card-top{display:flex;gap:10px;align-items:center}
 .site-card-what{font-size:.86rem;color:var(--muted);line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .site-card-meta{display:flex;gap:6px;margin-top:auto}
 .pill{font-size:.72rem;font-weight:500;padding:2px 8px;border-radius:999px;background:var(--surface);border:1px solid var(--line);color:var(--muted)}
-.pill-ok{color:var(--ok);background:var(--ok-bg);border-color:transparent}
+.pill-ok{color:var(--ok);background:var(--ok-tint);border-color:transparent}
 /* home */
-.nav{background:#000c}
-.hero{text-align:center;padding:96px 20px 80px;background:radial-gradient(600px 300px at 50% 0%,#1d1d22,transparent 70%)}
-.hero-icon{width:88px;height:88px;margin:0 auto 36px;border-radius:24px;display:grid;place-items:center;background:linear-gradient(160deg,#2a2a30,#0c0c0e 70%);border:1px solid #ffffff1a;box-shadow:inset 0 1px 0 #ffffff26,0 20px 50px #000,0 10px 40px #f5b84f22}
+.hero{text-align:center;padding:96px 20px 80px;background:radial-gradient(600px 300px at 50% 0%,var(--blue-tint),transparent 70%)}
+.hero-icon{width:64px;height:64px;margin:0 auto 34px;filter:drop-shadow(0 12px 28px rgba(47,91,234,.35))}
+.hero-icon svg{width:100%;height:100%;display:block}
 .hero h1{font-size:clamp(2.8rem,7vw,5.2rem);line-height:1;max-width:18ch;margin:0 auto 22px;text-wrap:balance}
 .hero-sub{max-width:34rem;margin:0 auto 34px;color:var(--muted);font-size:1.08rem}
 .hero-cta{display:flex;gap:20px;justify-content:center;align-items:center;flex-wrap:wrap}
-.ghost{color:var(--muted);text-decoration:none}.ghost:hover{color:#fff}
+.ghost{color:var(--link);text-decoration:none;font-weight:600}.ghost:hover{color:var(--link-2);text-decoration:underline}
 .sec{max-width:880px;margin:0 auto;padding:56px 20px 72px;text-align:center}
 .sec h2{font-size:clamp(2.2rem,5vw,2.9rem)}
-.sec h2 em{background:linear-gradient(90deg,#f5c56b,#f08a5d);-webkit-background-clip:text;background-clip:text;color:transparent}
+.sec h2 em{color:var(--blue)}
 .lead{color:var(--muted);margin:0 auto 30px}
 .center{text-align:center}
 .icons{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-bottom:20px}
-.ic{display:flex;flex-direction:column;align-items:center;gap:7px;font:400 .76rem "Inter Tight",sans-serif;color:#7a7a7a;cursor:pointer;background:none;border:0;padding:0;width:64px}
-.tile-ic{width:46px;height:46px;border-radius:12px;font-size:1rem;border:1px solid #ffffff17;background:#0d0d0f;color:#fff}
-.ic:hover{color:#d4d4d4}
-.ic.on{color:#fff}.ic.on .tile-ic{background:var(--tile);border-color:#ffffff59;box-shadow:0 0 0 3px #ffffff12}
-.term{margin:0;width:100%;text-align:left;background:var(--code-bg);border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.6)}
-.term-bar{display:flex;gap:7px;align-items:center;padding:12px 14px;border-bottom:1px solid #ffffff12}
-.term-bar span{width:11px;height:11px;border-radius:50%;background:#2e2e33}
-.term-bar em{font:500 .75rem "Geist Mono",monospace;color:#76767f;font-style:normal;margin-left:8px}
-.term pre{margin:0;padding:20px 22px;font-size:.88rem;line-height:1.9;color:var(--code-text);overflow-x:auto}
-.term pre a{color:var(--gold)}
-.ln{color:#3f3f46;margin-right:18px;user-select:none}
+.ic{display:flex;flex-direction:column;align-items:center;gap:7px;font:400 .76rem "Hanken Grotesk",sans-serif;color:var(--faint);cursor:pointer;background:none;border:0;padding:0;width:64px}
+.tile-ic{width:46px;height:46px;border-radius:12px;font-size:1rem;border:1px solid transparent;background:var(--surface);color:var(--muted);font-weight:700}
+.ic:hover{color:var(--muted)}
+.ic.on{color:var(--text)}.ic.on .tile-ic{background:var(--blue-tint);border-color:color-mix(in srgb,var(--blue) 30%,transparent);color:var(--blue);box-shadow:0 0 0 3px color-mix(in srgb,var(--blue) 18%,transparent)}
+.term{margin:0;width:100%;text-align:left;background:var(--code-bg);border:1px solid var(--code-line);border-radius:14px;overflow:hidden;box-shadow:var(--shadow-lg)}
+.term-bar{display:flex;gap:7px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--code-line)}
+.term-bar span{width:11px;height:11px;border-radius:50%;background:#2e3a63}
+.term-bar em{font:500 .75rem "IBM Plex Mono",monospace;color:var(--code-title);font-style:normal;margin-left:8px}
+.term pre{margin:0;padding:20px 22px;font-size:.88rem;line-height:1.9;color:var(--code-ink);overflow-x:auto}
+.term pre a{color:var(--code-title)}
+.ln{color:#3a4a80;margin-right:18px;user-select:none}
 .cards{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding-top:8px;padding-bottom:40px}
-.c{border:1px solid #ffffff14;border-radius:16px;background:linear-gradient(180deg,#0e0e10,#070708);padding:22px;min-height:280px;display:flex;flex-direction:column}
-.c h3{font-size:1rem;font-weight:500;margin:auto 0 6px;color:#fff}
-.c p{color:#8a8a8a;font-size:.92rem;margin:0}
-.c .row{display:flex;gap:12px;align-items:center;font:.8rem "Geist Mono",monospace;color:#a1a1a1;padding:9px 0;border-bottom:1px solid #ffffff0d}
-.c-pre{margin:0;font-size:.8rem;line-height:1.9;color:#a1a1a1;white-space:pre-wrap}
-.c .chip{margin-left:auto;font:.7rem "Geist Mono",monospace;padding:2px 7px;border-radius:5px;color:inherit}
-.g{background:#0f2a1a;color:#4ade80!important}.y{background:#2a210f;color:#f5c56b!important}.r{background:#2a0f12;color:#f87171!important}
+.c{border:1px solid var(--line);border-radius:16px;background:var(--bg);padding:22px;min-height:280px;display:flex;flex-direction:column;box-shadow:var(--shadow)}
+.c h3{font-size:1rem;font-weight:600;margin:auto 0 6px;color:var(--text)}
+.c p{color:var(--muted);font-size:.92rem;margin:0}
+.c .row{display:flex;gap:12px;align-items:center;font:.8rem "IBM Plex Mono",monospace;color:var(--muted);padding:9px 0;border-bottom:1px solid var(--line)}
+.c-pre{margin:0;font-size:.8rem;line-height:1.9;color:var(--muted);white-space:pre-wrap}
+.c .chip{margin-left:auto;font:.7rem "IBM Plex Mono",monospace;padding:2px 7px;border-radius:5px;color:inherit}
+.g{background:var(--ok-tint);color:var(--ok)!important}.y{background:var(--warn-tint);color:var(--warn)!important}.r{background:var(--danger-tint);color:var(--danger)!important}
 /* docs */
-.eyebrow{display:inline-block;font:500 .74rem "Geist Mono",monospace;text-transform:uppercase;letter-spacing:.08em;color:var(--gold);margin:0 0 14px}
+.eyebrow{display:inline-block;font:500 .74rem "IBM Plex Mono",monospace;text-transform:uppercase;letter-spacing:.08em;color:var(--blue);margin:0 0 14px}
 .docs{display:grid;grid-template-columns:200px minmax(0,1fr);gap:56px;padding-top:56px;padding-bottom:80px}
 .docs-toc{position:sticky;top:80px;align-self:start;display:flex;flex-direction:column;gap:2px}
 .docs-toc a{color:var(--muted);text-decoration:none;font-size:.92rem;padding:5px 10px;border-radius:8px}
-.docs-toc a:hover{background:var(--surface);color:#fff}
+.docs-toc a:hover{background:var(--surface);color:var(--text)}
 .docs-body{max-width:760px}
 .docs-body section{padding:36px 0;border-top:1px solid var(--line);scroll-margin-top:70px}
 .docs-body .steps li{padding-bottom:18px}
-.code{margin:10px 0 4px;background:var(--code-bg);border:1px solid var(--line);border-radius:10px;padding:14px 16px;font-size:.86rem;line-height:1.7;color:var(--code-text);overflow-x:auto}
+.code{margin:10px 0 4px;background:var(--code-bg);border:1px solid var(--code-line);border-radius:12px;padding:14px 16px;font-size:.86rem;line-height:1.7;color:var(--code-ink);overflow-x:auto}
 .code code{white-space:pre}
 .pills{list-style:none;padding:0;margin:14px 0;display:flex;flex-wrap:wrap;gap:8px}
 .pills li{font-size:.85rem;padding:5px 11px;border:1px solid var(--line);border-radius:999px;color:var(--muted)}
@@ -1342,18 +1363,21 @@ td code{white-space:nowrap}
 .dir-cats a{display:flex;justify-content:space-between;padding:6px 10px;border-radius:8px;color:var(--muted);text-decoration:none;font-size:.9rem}
 .dir-cats a:hover{background:var(--surface);color:var(--text)}
 .dir-cats span{color:var(--faint);font-size:.8rem}
-.dir-cat{margin:28px 0 12px;font-size:.95rem;color:var(--muted);font-weight:500;scroll-margin-top:80px}
+.dir-cat{margin:28px 0 12px;font-size:.95rem;color:var(--muted);font-weight:600;scroll-margin-top:80px}
 .dir-cat a{color:inherit;text-decoration:none}
 .dir-cat a:hover{text-decoration:underline}
 .cat-others{color:var(--muted);font-size:.9rem;margin:24px 0 12px}
-.cat-others a{color:var(--muted);text-decoration:none}
+.cat-others a{color:var(--link);text-decoration:none}
 .cat-others a:hover{text-decoration:underline}
 .dir-cat:first-child{margin-top:0}
 /* footer */
 .foot{border-top:1px solid var(--line);padding:32px 0 48px;color:var(--muted);font-size:.88rem}
 .foot-in{display:grid;gap:8px}
-.foot-links{display:flex;gap:18px}
+.foot .brand .glyph,.foot .brand .glyph-r{height:18px}
+.foot .wordmark{font-size:1rem}
+.foot-links{display:flex;gap:18px;flex-wrap:wrap}
 .foot-links a{color:var(--muted)}
+.foot-links a:hover{color:var(--text)}
 /* responsive */
 @media (max-width:900px){
  .layout{grid-template-columns:1fr;gap:28px}
@@ -1366,6 +1390,7 @@ td code{white-space:nowrap}
  .nav-links{display:none}
  .nav .btn{margin-left:auto}
 }
+
 `;
 
 async function write(path: string, text: string) {
@@ -1397,6 +1422,7 @@ export async function build(out = OUT): Promise<string[]> {
   };
 
   await put("style.css", CSS.trim() + "\n");
+  await put("keystand-mark.svg", (await Deno.readTextFile(FAVICON_SVG)).trim() + "\n");
   await put("index.html", renderIndex(pages));
   await put("keys/index.html", renderKeysIndex(pages));
   await put("docs/index.html", renderDocs(pages));
