@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://indraneelk.github.io/keyrack-recipes/schema/brief.v1.schema.json",
-  "title": "Keyrack site brief v1 (keyrack.brief/1)",
-  "description": "Sourced facts about one provider's API keys (docs/keyrack-v2-plan.md section 7.1). Facts only: no steps, selectors or fill values, so a brief can never drive the browser. `keyrack brief lint` is authoritative; this schema is a reference.",
+  "$id": "https://indraneelk.github.io/keystand-recipes/schema/brief.v1.schema.json",
+  "title": "Keystand site brief v1 (keystand.brief/1)",
+  "description": "Sourced facts about one provider's API keys (docs/keystand-v2-plan.md section 7.1). Facts only: no steps, selectors or fill values, so a brief can never drive the browser. `keystand brief lint` is authoritative; this schema is a reference.",
   "type": "object",
   "additionalProperties": false,
   "required": ["format", "site", "name", "updated", "domains", "dashboard", "envVars"],
   "properties": {
-    "format": { "const": "keyrack.brief/1" },
+    "format": { "enum": ["keystand.brief/1", "keyrack.brief/1"], "description": "keystand.brief/1; keyrack.brief/1 is the name before the 2026-12-06 rename (still accepted)" },
     "site": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$" },
     "name": { "type": "string", "maxLength": 80 },
     "updated": { "$ref": "#/$defs/date" },
@@ -103,9 +103,14 @@
           "properties": {
             "model": { "enum": ["none", "scopes", "roles", "resources", "policies"] },
             "options": { "type": "array", "items": { "type": "string", "maxLength": 300 }, "maxItems": 64 },
+            "keystand": {
+              "type": "object",
+              "description": "How the site's vocabulary maps to keystand --perm / --scope",
+              "additionalProperties": { "type": "string", "maxLength": 200 }
+            },
             "keyrack": {
               "type": "object",
-              "description": "How the site's vocabulary maps to keyrack --perm / --scope",
+              "description": "The same mapping under its name before the 2026-12-06 rename (still accepted)",
               "additionalProperties": { "type": "string", "maxLength": 200 }
             }
           }

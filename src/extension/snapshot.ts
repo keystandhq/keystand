@@ -1,4 +1,4 @@
-// The agent's view of a page (docs/keyrack-v2-plan.md §4): a Playwright-MCP-style accessibility snapshot,
+// The agent's view of a page (docs/keystand-v2-plan.md §4): a Playwright-MCP-style accessibility snapshot,
 //   - heading "API keys" [level=1]
 //   - button "Create new secret key" [ref=e3]
 //   - textbox "Name" [ref=e4]
@@ -18,7 +18,7 @@ export interface SnapshotOpts {
   maxNodes?: number; // default 3000
   maxText?: number; // per text line, default 300
   showValues?: string[]; // input values Keystand typed from a template this session; all others are [hidden]
-  storeAs?: string; // global name for the element map (default __keyrackSnap; replay's locator uses its own)
+  storeAs?: string; // global name for the element map (default __keystandSnap; replay's locator uses its own)
 }
 
 export interface SnapshotRef {
@@ -394,7 +394,7 @@ export function snapshotPage(opts?: SnapshotOpts): Snapshot {
 
   const epoch = o.epoch || Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
   const store = o.store !== undefined ? o.store : !!(doc && !o.root);
-  if (store) g[o.storeAs || "__keyrackSnap"] = { epoch, url: g.location ? String(g.location.href) : "", els };
+  if (store) g[o.storeAs || "__keystandSnap"] = { epoch, url: g.location ? String(g.location.href) : "", els };
   return {
     url: g.location && !o.root ? String(g.location.href) : "",
     title: doc && !o.root ? mask(String(doc.title || "")) : "",

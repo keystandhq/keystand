@@ -1,5 +1,5 @@
 {
-  "format": "keyrack.recipe/2",
+  "format": "keystand.recipe/2",
   "site": "zai",
   "domains": ["z.ai"],
   "envVar": "ZAI_API_KEY",
@@ -17,13 +17,13 @@
         ["aria/Add API Key"],
         ["text/Add API Key"]
       ],
-      "keyrack": {
+      "keystand": {
         "note": "A 'Value Subscription' (GLM Coding Plan) promo modal may open first or cover the page; close it with its Close (X) button, then click Add API Key again."
       }
     },
     {
       "type": "customStep",
-      "name": "keyrack.fill",
+      "name": "keystand.fill",
       "parameters": {
         "selectors": [
           ["input#apiKeyName"]
@@ -33,7 +33,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.mint",
+      "name": "keystand.mint",
       "parameters": {
         "selectors": [
           ["aria/Create"],
@@ -43,7 +43,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.readKey",
+      "name": "keystand.readKey",
       "parameters": {
         "prefix": "",
         "note": "Key format is {32-hex API Key ID}.{secret}, shown in full only once. Engine 3's key pattern allows an inner '.', so a DOM read now takes the whole key (tests/recordings/zai-dotted.json). Post-create reveal not seen live yet."

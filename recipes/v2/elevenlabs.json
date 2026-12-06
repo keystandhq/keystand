@@ -1,5 +1,5 @@
 {
-  "format": "keyrack.recipe/2",
+  "format": "keystand.recipe/2",
   "site": "elevenlabs",
   "domains": ["elevenlabs.io"],
   "envVar": "ELEVENLABS_API_KEY",
@@ -22,14 +22,14 @@
         ["aria/Create Key"],
         ["text/Create Key"]
       ],
-      "keyrack": {
+      "keystand": {
         "expect": "input[placeholder=\"API Key Name\"]",
         "note": "Opens the 'Create API Key' side sheet (role=dialog). On a fresh load the button can render before React hydrates, so the first click may do nothing; expect re-clicks until the name input shows."
       }
     },
     {
       "type": "customStep",
-      "name": "keyrack.fill",
+      "name": "keystand.fill",
       "parameters": {
         "selectors": [
           ["input[placeholder=\"API Key Name\"]"]
@@ -43,7 +43,7 @@
         ["aria/Never"],
         ["text/Never"]
       ],
-      "keyrack": {
+      "keystand": {
         "note": "Expire After dropdown (defaults to Never). Options: 15 minutes, 1 hour, 1 day, 7 days, 30 days, 90 days, Never."
       }
     },
@@ -60,7 +60,7 @@
         ["input[placeholder=\"Unlimited\"]"]
       ],
       "value": "10000",
-      "keyrack": {
+      "keystand": {
         "note": "Usage limit: credits per credit refresh period (blank = Unlimited). Caps a leaked key's spend."
       }
     },
@@ -69,13 +69,13 @@
       "selectors": [
         ["[role=dialog] button[id^=\"restrict-key-toggle\"][aria-checked=\"true\"]"]
       ],
-      "keyrack": {
+      "keystand": {
         "note": "Keys default to Restrict Key ON with No Access to every endpoint (a useless key that also fails the /v1/user check); switch it off. Selector only matches while it is on. Expiry, the credit cap and the default-on 'Auto-disable if leaked' bound the risk."
       }
     },
     {
       "type": "customStep",
-      "name": "keyrack.mint",
+      "name": "keystand.mint",
       "parameters": {
         "selectors": [
           ["aria/Create Key"],
@@ -87,7 +87,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.readKey",
+      "name": "keystand.readKey",
       "parameters": {
         "prefix": "sk_"
       }

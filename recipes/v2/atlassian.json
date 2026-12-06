@@ -1,5 +1,5 @@
 {
-  "format": "keyrack.recipe/2",
+  "format": "keystand.recipe/2",
   "site": "atlassian",
   "domains": [
     "atlassian.com",
@@ -20,13 +20,13 @@
         ["aria/Create API token"],
         ["text/Create API token"]
       ],
-      "keyrack": {
+      "keystand": {
         "note": "Classic token button (docs-drafted; exact label verified live 2026-12-06 pending). The page also offers 'Create API token with scopes' — the scoped flavor picks app(s), view/write/delete scopes and a 1-365 day expiration; prefer it when the target app supports it, classic otherwise."
       }
     },
     {
       "type": "customStep",
-      "name": "keyrack.fill",
+      "name": "keystand.fill",
       "parameters": {
         "selectors": [
           ["input"]
@@ -37,7 +37,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.mint",
+      "name": "keystand.mint",
       "parameters": {
         "selectors": [
           ["aria/Create"],
@@ -48,7 +48,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.readKey",
+      "name": "keystand.readKey",
       "parameters": {
         "prefix": "ATATT3",
         "note": "ATATT3 + 186 chars of [A-Za-z0-9_-] and optional trailing '=' (gitleaks rule; total 191). Reveal mechanics (innerText vs input value vs clipboard) to be learned live."
@@ -60,7 +60,7 @@
         ["aria/Done"],
         ["text/Done"]
       ],
-      "keyrack": {
+      "keystand": {
         "note": "Modal dismissal; back to the token list."
       }
     }

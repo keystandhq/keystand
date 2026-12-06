@@ -1,5 +1,5 @@
 {
-  "format": "keyrack.recipe/2",
+  "format": "keystand.recipe/2",
   "site": "resend",
   "domains": ["resend.com"],
   "envVar": "RESEND_API_KEY",
@@ -15,7 +15,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.fill",
+      "name": "keystand.fill",
       "parameters": {
         "selectors": [
           ["input[name=\"name\"]"]
@@ -25,7 +25,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.mint",
+      "name": "keystand.mint",
       "parameters": {
         "selectors": [
           ["aria/Add"],
@@ -35,7 +35,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.readKey",
+      "name": "keystand.readKey",
       "parameters": {
         "prefix": "re_"
       }

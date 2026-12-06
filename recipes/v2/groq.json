@@ -1,5 +1,5 @@
 {
-  "format": "keyrack.recipe/2",
+  "format": "keystand.recipe/2",
   "site": "groq",
   "domains": ["groq.com"],
   "envVar": "GROQ_API_KEY",
@@ -25,7 +25,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.fill",
+      "name": "keystand.fill",
       "parameters": {
         "selectors": [
           ["input[name=\"keyName\"]"]
@@ -38,7 +38,7 @@
       "selectors": [
         ["button[role=\"combobox\"]"]
       ],
-      "keyrack": {
+      "keystand": {
         "expect": "[role=listbox]",
         "note": "Expiration select trigger (shows 'No expiration'). Re-clicked until its options list ([role=listbox]) appears (engine 3 expect); needs a live canary."
       }
@@ -49,14 +49,14 @@
         ["aria/30 days"],
         ["text/30 days"]
       ],
-      "keyrack": {
+      "keystand": {
         "expect": "button[role=\"combobox\"][data-state=\"closed\"]",
         "note": "Option reads '30 days (<date>)'; substring match. expect: the select has closed again (the option was taken) before Submit."
       }
     },
     {
       "type": "customStep",
-      "name": "keyrack.mint",
+      "name": "keystand.mint",
       "parameters": {
         "selectors": [
           ["aria/Submit"],
@@ -66,7 +66,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.readKey",
+      "name": "keystand.readKey",
       "parameters": {
         "prefix": "gsk_"
       }

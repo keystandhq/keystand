@@ -1,5 +1,5 @@
 {
-  "format": "keyrack.recipe/2",
+  "format": "keystand.recipe/2",
   "site": "langfuse",
   "domains": ["langfuse.com"],
   "envVar": "LANGFUSE_SECRET_KEY",
@@ -17,7 +17,7 @@
         ["aria/Go to project"],
         ["text/Go to project"]
       ],
-      "keyrack": {
+      "keystand": {
         "note": "Org landing page: opens the first project."
       }
     },
@@ -44,7 +44,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.fill",
+      "name": "keystand.fill",
       "parameters": {
         "selectors": [
           ["#apiKeyName"]
@@ -58,7 +58,7 @@
         ["aria/No expiration"],
         ["text/No expiration"]
       ],
-      "keyrack": {
+      "keystand": {
         "expect": "[role=listbox]",
         "note": "Expiration select trigger; options No expiration, 30/60/90 days, 1 year, Custom date. Re-clicked until its options list ([role=listbox]) appears (engine 3 expect); needs a live canary."
       }
@@ -76,7 +76,7 @@
         ["aria/Developer"],
         ["text/Developer"]
       ],
-      "keyrack": {
+      "keystand": {
         "expect": "[role=listbox]",
         "note": "Role select trigger (shows 'Developer ...'); options Full access, Viewer, Developer, Application, Scores ingestion. Re-clicked until its options list ([role=listbox]) appears (engine 3 expect); needs a live canary."
       }
@@ -87,13 +87,13 @@
         ["aria/Application"],
         ["text/Application"]
       ],
-      "keyrack": {
+      "keystand": {
         "note": "Least privilege that still sends traces."
       }
     },
     {
       "type": "customStep",
-      "name": "keyrack.mint",
+      "name": "keystand.mint",
       "parameters": {
         "selectors": [
           ["aria/Create API key"],
@@ -105,7 +105,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.readKey",
+      "name": "keystand.readKey",
       "parameters": {
         "prefix": "sk-lf-",
         "reveal": {

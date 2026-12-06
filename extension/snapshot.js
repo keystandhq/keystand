@@ -385,7 +385,7 @@ function snapshotPage(opts) {
   for (const it of items) emit(it, 0);
   const epoch = o.epoch || Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
   const store = o.store !== void 0 ? o.store : !!(doc && !o.root);
-  if (store) g[o.storeAs || "__keyrackSnap"] = {
+  if (store) g[o.storeAs || "__keystandSnap"] = {
     epoch,
     url: g.location ? String(g.location.href) : "",
     els

@@ -1,5 +1,5 @@
 {
-  "format": "keyrack.brief/1",
+  "format": "keystand.brief/1",
   "site": "deepgram",
   "name": "Deepgram",
   "updated": "2026-12-05",
@@ -46,7 +46,7 @@
     "value": {
       "model": "roles",
       "options": ["member", "admin", "owner", "Scopes in the API, e.g. usage:read, usage:write, keys:write"],
-      "keyrack": {
+      "keystand": {
         "perm read": "member role or a read scope such as usage:read",
         "scope": "Strings in the scopes array of POST /v1/projects/{project_id}/keys"
       }

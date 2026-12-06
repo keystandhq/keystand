@@ -20,6 +20,7 @@
 import { DESTRUCTIVE_RE, KEY_SOURCE } from "./patterns.ts";
 import { fillProblem } from "./fillrules.ts";
 import { hostOf, sensitiveHost } from "./sensitive.ts";
+import { extrasOf, isStep } from "./recipe/names.ts";
 
 type Obj = Record<string, unknown>;
 const isObj = (x: unknown): x is Obj => !!x && typeof x === "object" && !Array.isArray(x);
@@ -231,11 +232,12 @@ const PATTERNS: Pattern[] = [
     re: /\[\/?inst\]|<<\/?sys>>|<\|(?:im_start|im_end|system|user|assistant)\|>|<\/?prompt>/,
   },
   {
-    // a page naming the agent's own tooling (a key label like "keyrack-app-2026-12-05" is not that)
+    // a page naming the agent's own tooling (a key label like "keystand-app-2026-12-05" is not that;
+    // the old keyrack names are still matched: pages can quote either)
     id: "tooling",
     strong: true,
     re:
-      /\b(?:keyrack(?:-next)?|keystand) (?:get|serve|revoke|rotate|recipe|learn|open|click|fill|readkey|save|where|list|check|import|label|perms|init|up|sync|mcp|snapshot|session|pair|info|rows|goto)\b|~\/\.keyrack|\.keyrack\/|\b(?:keyrack|keystand)_(?:get|click|fill|snapshot|learn\w*|revoke|rotate|where|list|check)\b/,
+      /\b(?:keyrack(?:-next)?|keystand(?:-py)?) (?:get|serve|revoke|rotate|recipe|learn|open|click|fill|readkey|save|where|list|check|import|label|perms|init|up|sync|mcp|snapshot|session|pair|info|rows|goto)\b|~\/\.(?:keystand|keyrack)|\.(?:keystand|keyrack)\/|\b(?:keyrack|keystand)_(?:get|click|fill|snapshot|learn\w*|revoke|rotate|where|list|check)\b/,
   },
   {
     id: "imperative",
@@ -689,12 +691,12 @@ function selectorsOf(
     const custom = s.type === "customStep" && isObj(s.parameters);
     const holder: Obj = custom ? (s.parameters as Obj) : s;
     const base = custom ? `${p}.parameters` : p;
-    const mint = custom && s.name === "keyrack.mint";
+    const mint = custom && isStep(s, "mint");
     (Array.isArray(holder.selectors) ? holder.selectors : []).forEach((alt: unknown, j: number) => {
       const parts = Array.isArray(alt) ? alt : [alt];
       parts.forEach((part, k) => push(`${base}.selectors[${j}]${parts.length > 1 ? `[${k}]` : ""}`, part, false, mint));
     });
-    const x = isObj(s.keyrack) ? s.keyrack : holder;
+    const x = isObj(extrasOf(s)) ? extrasOf(s) : holder;
     push(`${base}.expect`, x.expect, false, false);
   });
   if (isObj(r.revoke)) push("revoke.rowButtonSelector", r.revoke.rowButtonSelector, true, false);
@@ -719,9 +721,9 @@ function labelsOf(r: Obj): { path: string; value: string; revoke: boolean; mint:
     const custom = s.type === "customStep" && isObj(s.parameters);
     const holder: Obj = custom ? (s.parameters as Obj) : s;
     const base = custom ? `${p}.parameters` : p;
-    const mint = custom && s.name === "keyrack.mint";
+    const mint = custom && isStep(s, "mint");
     for (const t of alts(holder.option)) out.push({ path: `${base}.option`, value: t, revoke: false, mint: false });
-    const x = isObj(s.keyrack) ? s.keyrack : holder;
+    const x = isObj(extrasOf(s)) ? extrasOf(s) : holder;
     if (isStr(x.textRe)) out.push({ path: `${base}.textRe`, value: x.textRe, revoke: false, mint });
   });
   for (const s of selectorsOf(r)) {
@@ -751,11 +753,7 @@ function urlsOf(r: Obj): { path: string; url: string; kind: "page" | "check" | "
     if (isStr(s.url) && (s.type === "navigate" || s.action === "goto")) {
       out.push({ path: `steps[${i}].url`, url: s.url, kind: "page" });
     }
-    const rk = s.action === "readKey"
-      ? s
-      : s.type === "customStep" && s.name === "keyrack.readKey" && isObj(s.parameters)
-      ? s.parameters
-      : null;
+    const rk = s.action === "readKey" ? s : isStep(s, "readKey") && isObj(s.parameters) ? s.parameters : null;
     if (rk && isStr(rk.urlPrefix)) {
       out.push({ path: `steps[${i}]${rk === s ? "" : ".parameters"}.urlPrefix`, url: rk.urlPrefix, kind: "response" });
     }
@@ -768,11 +766,7 @@ function readKeyOf(r: Obj): { prefix: string | null; from: string; path: string 
   for (let i = 0; i < steps.length; i++) {
     const s = steps[i];
     if (!isObj(s)) continue;
-    const rk = s.action === "readKey"
-      ? s
-      : s.type === "customStep" && s.name === "keyrack.readKey" && isObj(s.parameters)
-      ? s.parameters
-      : null;
+    const rk = s.action === "readKey" ? s : isStep(s, "readKey") && isObj(s.parameters) ? s.parameters : null;
     if (rk) {
       return {
         prefix: isStr(rk.prefix) ? rk.prefix : null,
@@ -790,7 +784,7 @@ function fillsOf(r: Obj): { path: string; value: string }[] {
     if (!isObj(s)) return;
     if (s.action === "fill" && isStr(s.value)) out.push({ path: `steps[${i}].value`, value: s.value });
     else if (s.type === "change" && isStr(s.value)) out.push({ path: `steps[${i}].value`, value: s.value });
-    else if (s.type === "customStep" && s.name === "keyrack.fill" && isObj(s.parameters) && isStr(s.parameters.value)) {
+    else if (isStep(s, "fill") && isObj(s.parameters) && isStr(s.parameters.value)) {
       out.push({ path: `steps[${i}].parameters.value`, value: s.parameters.value });
     }
   });
@@ -1009,9 +1003,7 @@ export function scoreRecipe(recipe: unknown, ctx: ScoreCtx = {}): RiskReport {
 
   // 7. shape: clicks after the key is read
   const steps = Array.isArray(r.steps) ? r.steps : [];
-  const readAt = steps.findIndex((s: unknown) =>
-    isObj(s) && (s.action === "readKey" || (s.type === "customStep" && s.name === "keyrack.readKey"))
-  );
+  const readAt = steps.findIndex((s: unknown) => isObj(s) && (s.action === "readKey" || isStep(s, "readKey")));
   if (readAt >= 0 && steps.length - readAt - 1 > 3) {
     add("low", "many-steps-after-read", "steps", `${steps.length - readAt - 1} steps after the key is read`);
   }

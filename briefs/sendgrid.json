@@ -1,5 +1,5 @@
 {
-  "format": "keyrack.brief/1",
+  "format": "keystand.brief/1",
   "site": "sendgrid",
   "name": "Twilio SendGrid",
   "updated": "2026-12-05",
@@ -86,7 +86,7 @@
         "Billing Access",
         "Email Address Validation Access"
       ],
-      "keyrack": {
+      "keystand": {
         "perm all": "Full Access",
         "scope": "Custom Access with the listed scopes, e.g. mail.send"
       }

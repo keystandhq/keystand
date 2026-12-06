@@ -1,5 +1,5 @@
 {
-  "format": "keyrack.brief/1",
+  "format": "keystand.brief/1",
   "site": "mailgun",
   "name": "Mailgun",
   "updated": "2026-12-05",
@@ -81,7 +81,7 @@
         "sending (with domain keys)",
         "developer"
       ],
-      "keyrack": {
+      "keystand": {
         "perm": "role on Keys API; domain sending key = send-only"
       }
     },

@@ -1,5 +1,5 @@
 {
-  "format": "keyrack.brief/1",
+  "format": "keystand.brief/1",
   "site": "pinecone",
   "name": "Pinecone",
   "updated": "2026-12-05",
@@ -68,7 +68,7 @@
         "DataPlaneEditor",
         "DataPlaneViewer"
       ],
-      "keyrack": {
+      "keystand": {
         "perm read": "ProjectViewer or DataPlaneViewer",
         "perm all": "ProjectEditor",
         "scope": "role list on the key"

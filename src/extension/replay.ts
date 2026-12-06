@@ -1,4 +1,4 @@
-// ENGINE 6: native replay of recipe format v2 (docs/keyrack-v2-plan.md §2, Phase 2) and the hardened drive
+// ENGINE 6: native replay of recipe format v2 (docs/keystand-v2-plan.md §2, Phase 2) and the hardened drive
 // surface the TS helper (keystand, 127.0.0.1:8798) uses. Built to extension/replay.js (importScripts in
 // background.js, require() in the node tests) by tools/build_extension.ts.
 //
@@ -12,11 +12,12 @@
 //     share module code (the bundler inlines src/core/sensitive.ts and src/core/fillrules.ts).
 //
 // Replay of a v2 targeting step = v2Locate (ISOLATED: pick the element from the selector alternatives, in
-// order, and mark it with data-keyrack-t=<nonce>) + the v1 engine's doStep (MAIN: click / fill / select the
+// order, and mark it with data-keystand-t=<nonce>) + the v1 engine's doStep (MAIN: click / fill / select the
 // marked element, with the same cookie-banner, native-confirm and key-baseline behaviour as v1).
 // deno-lint-ignore-file no-explicit-any
 import { hostOf, loginOnlyHost, sensitiveHost } from "../core/sensitive.ts";
 import { fillProblem, renderFill } from "../core/fillrules.ts";
+import { extrasOf, FORMAT_V2, isFormatV2, isStep, stepName } from "../core/recipe/names.ts";
 
 import { CREATE_KEY_SOURCE, webmcpCall, webmcpScan, webmcpVet } from "./webmcp.ts";
 
@@ -38,8 +39,9 @@ export function healable(i: number, mintAt: number, op: { kind?: string }): bool
   return op.kind === "act" && mintAt >= 0 && i <= mintAt;
 }
 
-export const FORMAT_V2 = "keyrack.recipe/2";
-export const isV2Recipe = (r: any): boolean => !!r && typeof r === "object" && r.format === FORMAT_V2;
+// format, step names and extras: keystand.* written, the old keyrack.* spelling still run (src/core/recipe/names.ts)
+export { FORMAT_V2 };
+export const isV2Recipe = (r: any): boolean => !!r && typeof r === "object" && isFormatV2(r.format);
 
 // ---------------------------------------------------------------- pure: v2 steps -> engine operations
 export interface Op {
@@ -87,7 +89,8 @@ const describeSels = (sels: unknown): string => {
 /** What the engine does for one v2 step. Unknown or refused steps come back as {kind: "refuse"}. */
 export function stepOp(step: any): Op {
   if (!step || typeof step !== "object") return { kind: "refuse", type: "?" };
-  const k = step.keyrack && typeof step.keyrack === "object" ? step.keyrack : {};
+  const ex = extrasOf(step);
+  const k = ex && typeof ex === "object" ? ex : {};
   const sels = step.selectors;
   switch (step.type) {
     case "navigate":
@@ -126,8 +129,8 @@ export function stepOp(step: any): Op {
       return { kind: "skip", type: step.type };
     case "customStep": {
       const p = step.parameters && typeof step.parameters === "object" ? step.parameters : {};
-      switch (step.name) {
-        case "keyrack.mint":
+      switch (stepName(step.name)) {
+        case "keystand.mint":
           return {
             kind: "act",
             action: "click",
@@ -136,38 +139,38 @@ export function stepOp(step: any): Op {
             pick: p.pick,
             expect: p.expect,
             mints: true,
-            type: "keyrack.mint",
+            type: "keystand.mint",
             label: describeSels(p.selectors),
           };
-        case "keyrack.fill":
+        case "keystand.fill":
           return {
             kind: "act",
             action: "fill",
             selectors: p.selectors,
             value: p.value,
-            type: "keyrack.fill",
+            type: "keystand.fill",
             label: describeSels(p.selectors),
           };
-        case "keyrack.select":
+        case "keystand.select":
           return {
             kind: "act",
             action: "select",
             selectors: p.selectors,
             option: p.option,
             pick: p.pick,
-            type: "keyrack.select",
+            type: "keystand.select",
             label: describeSels(p.selectors),
           };
-        case "keyrack.readKey":
+        case "keystand.readKey":
           return {
             kind: "readKey",
             prefix: typeof p.prefix === "string" ? p.prefix : "",
             selector: firstCss(p.selectors),
             from: p.from || "dom",
             urlPrefix: p.urlPrefix,
-            type: "keyrack.readKey",
+            type: "keystand.readKey",
           };
-        case "keyrack.gmailCode":
+        case "keystand.gmailCode":
           return {
             kind: "gmailCode",
             from: typeof p.from === "string" ? p.from : "",
@@ -178,7 +181,7 @@ export function stepOp(step: any): Op {
               ? p.hosts.filter((h: unknown) => typeof h === "string" && /^[\w.-]+$/.test(h)).slice(0, 8)
               : [],
             timeout: numInRange(p.timeout, 5000, 60000, 25000),
-            type: "keyrack.gmailCode",
+            type: "keystand.gmailCode",
           };
       }
       return { kind: "refuse", type: `customStep ${String(step.name)}` };
@@ -187,10 +190,10 @@ export function stepOp(step: any): Op {
   return { kind: "refuse", type: String(step.type) }; // close, unknown types
 }
 
-/** Index of the step that creates the key (keyrack.mint), or -1. */
+/** Index of the step that creates the key (keystand.mint, or the old keyrack.mint), or -1. */
 export function mintIndexV2(recipe: any): number {
   const steps = recipe && Array.isArray(recipe.steps) ? recipe.steps : [];
-  return steps.findIndex((s: any) => s && s.type === "customStep" && s.name === "keyrack.mint");
+  return steps.findIndex((s: any) => isStep(s, "mint"));
 }
 
 const numInRange = (v: unknown, lo: number, hi: number, dflt: number): number => {
@@ -198,10 +201,10 @@ const numInRange = (v: unknown, lo: number, hi: number, dflt: number): number =>
   return Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : dflt;
 };
 
-// ---------------------------------------------------------------- keyrack.gmailCode (email verification codes)
+// ---------------------------------------------------------------- keystand.gmailCode (email verification codes)
 // A site that gates key creation behind an emailed code needs the inbox — and the session drive surface stays
 // out of mail on purpose (sensitiveHost). So this is its own narrow path instead, used only by the
-// keyrack.gmailCode recipe step and the `gmail-code` command: open Gmail in the profile's own signed-in
+// keystand.gmailCode recipe step and the `gmail-code` command: open Gmail in the profile's own signed-in
 // session (no credentials, no OAuth, nothing Keystand stores), read the newest matching message, and return
 // ONLY the extracted code. Never the body, never typed anywhere by itself; multi-account = one Chrome
 // profile per Gmail, or the account index u/0..9 within a profile.
@@ -318,7 +321,7 @@ export function gmailLinks(_arg: null): string[] {
 /** The readKey operation of a v2 recipe ({} when there is none). */
 export function readOpV2(recipe: any): Op | Record<string, never> {
   const steps = recipe && Array.isArray(recipe.steps) ? recipe.steps : [];
-  const s = steps.find((x: any) => x && x.type === "customStep" && x.name === "keyrack.readKey");
+  const s = steps.find((x: any) => isStep(x, "readKey"));
   return s ? stepOp(s) : {};
 }
 
@@ -343,7 +346,7 @@ export function locateArgs(op: Op, mark: string): Record<string, unknown> {
 
 /** The v1 doStep that performs an "act" operation on the element v2Locate marked. {label} is filled here. */
 export function doStepFor(op: Op, mark: string, label: string | null, extra: Record<string, unknown> = {}) {
-  const selector = `[data-keyrack-t="${mark}"]`;
+  const selector = `[data-keystand-t="${mark}"]`;
   if (op.action === "fill") {
     const v = String(op.value ?? "");
     return { action: "fill", selector, value: label != null ? v.replace("{label}", label) : v, ...extra };
@@ -407,13 +410,13 @@ export function tabState(url: unknown, s: DriveSession, loginHit = false): "ok" 
 
 // ---------------------------------------------------------------- in-page (self-contained)
 /**
- * ISOLATED world. Find the element a v2 step targets and mark it (data-keyrack-t = a.mark).
+ * ISOLATED world. Find the element a v2 step targets and mark it (data-keystand-t = a.mark).
  *   a = {selectors, textRe?, pick?, mark, labelled?: boolean (dialog-first rule), fill?: boolean}
  * Alternatives are tried in order; the first that yields a visible element wins:
  *   aria/<name>[role="r"]  computed accessible name (and role) from snapshotPage, compared case-insensitively
  *                          after squashing whitespace; without a role, containers (dialog, row, listbox) don't
  *                          count; if nothing has that name, a control whose visible text equals it does (v1)
- *   (textRe)               keyrack.textRe, anchored, case-insensitive, slotted after the aria alternatives
+ *   (textRe)               keystand.textRe, anchored, case-insensitive, slotted after the aria alternatives
  *   text/<t>               clickable elements whose text contains t, else the deepest element containing it
  *   css | xpath/ | pierce/ querySelectorAll / XPath / through open shadow roots; a chain walks shadow roots
  * Labelled clicks prefer elements inside an open (non-cookie) dialog, as v1 does. `pick` chooses among the
@@ -428,11 +431,11 @@ export function v2Locate(a: any): any {
   const textOf = (el: any) =>
     norm(el.innerText || el.value || (el.getAttribute && el.getAttribute("aria-label")) || el.title);
   try {
-    for (const old of [...doc.querySelectorAll("[data-keyrack-t]")]) old.removeAttribute("data-keyrack-t");
+    for (const old of [...doc.querySelectorAll("[data-keystand-t]")]) old.removeAttribute("data-keystand-t");
   } catch (_) { /* ignore */ }
   if (typeof g.snapshotPage !== "function") return { ok: false, why: "snapshot code missing" };
-  const snap = g.snapshotPage({ storeAs: "__keyrackLocate", maxNodes: 8000 });
-  const els: Map<string, any> = (g.__keyrackLocate && g.__keyrackLocate.els) || new Map();
+  const snap = g.snapshotPage({ storeAs: "__keystandLocate", maxNodes: 8000 });
+  const els: Map<string, any> = (g.__keystandLocate && g.__keystandLocate.els) || new Map();
   const refs: Record<string, any> = snap.refs || {};
   const CONSENT = /cookie|consent|privacy (preferences|choices)|tracking technologies/i;
   const dialogOf = (el: any) => {
@@ -556,7 +559,7 @@ export function v2Locate(a: any): any {
       if (!list.length) continue;
       const el = choose(list);
       if (!el) return { ok: false, why: "pick out of range", alt: t.alt };
-      el.setAttribute("data-keyrack-t", String(a.mark));
+      el.setAttribute("data-keystand-t", String(a.mark));
       const tag = String(el.tagName || "").toLowerCase();
       return { ok: true, alt: t.alt, kind: t.kind, matches: list.length, tag };
     }
@@ -572,7 +575,7 @@ export function v2Locate(a: any): any {
 export function refTarget(a: any): any {
   const g: any = globalThis as any;
   const doc: any = g.document;
-  const s = g.__keyrackSnap;
+  const s = g.__keystandSnap;
   if (!s || !s.els) return { ok: false, why: "stale-ref" };
   if (a.epoch && a.epoch !== s.epoch) return { ok: false, why: "stale-ref" };
   const el = s.els.get(String(a.ref));
@@ -593,9 +596,9 @@ export function refTarget(a: any): any {
     if (type === "password") return { ok: false, why: "password fields are never filled by an agent" };
   }
   try {
-    for (const old of [...doc.querySelectorAll("[data-keyrack-t]")]) old.removeAttribute("data-keyrack-t");
+    for (const old of [...doc.querySelectorAll("[data-keystand-t]")]) old.removeAttribute("data-keystand-t");
   } catch (_) { /* ignore */ }
-  el.setAttribute("data-keyrack-t", String(a.mark));
+  el.setAttribute("data-keystand-t", String(a.mark));
   // what the learn-time check (learnStepProblem, docs/research/prompt-injection.md §5.4) needs: attributes (never
   // the value), whether a human can see it (an ancestor chain without opacity 0 / visibility hidden / clipping /
   // off-screen placement) and the visible text
@@ -673,8 +676,8 @@ export function refTarget(a: any): any {
 export function clearMark(mark: any): boolean {
   const doc: any = (globalThis as any).document;
   try {
-    for (const el of [...doc.querySelectorAll("[data-keyrack-t]")]) {
-      if (!mark || el.getAttribute("data-keyrack-t") === String(mark)) el.removeAttribute("data-keyrack-t");
+    for (const el of [...doc.querySelectorAll("[data-keystand-t]")]) {
+      if (!mark || el.getAttribute("data-keystand-t") === String(mark)) el.removeAttribute("data-keystand-t");
     }
   } catch (_) { /* ignore */ }
   return true;
@@ -685,7 +688,7 @@ export function pageEvent(a: any): any {
   const g: any = globalThis as any;
   const doc: any = g.document;
   if (a.kind === "hover") {
-    const el = doc.querySelector(`[data-keyrack-t="${String(a.mark).replace(/"/g, "")}"]`);
+    const el = doc.querySelector(`[data-keystand-t="${String(a.mark).replace(/"/g, "")}"]`);
     if (!el) return { ok: false, why: "not found" };
     for (const t of ["pointerover", "mouseover", "mouseenter", "pointermove", "mousemove"]) {
       el.dispatchEvent(new g.MouseEvent(t, { bubbles: t !== "mouseenter" }));
@@ -708,7 +711,7 @@ export function keyOverlay(a: any): any {
   const g: any = globalThis as any;
   const doc: any = g.document;
   if (a && a.remove) {
-    for (const el of [...doc.querySelectorAll("[data-keyrack-mask]")]) el.remove();
+    for (const el of [...doc.querySelectorAll("[data-keystand-mask]")]) el.remove();
     return { ok: true, removed: true };
   }
   const KEY_RE =
@@ -718,7 +721,7 @@ export function keyOverlay(a: any): any {
       .join(" ");
   const hits: any[] = [];
   for (const el of [...doc.querySelectorAll("body *")]) {
-    if (el.hasAttribute && el.hasAttribute("data-keyrack-mask")) continue;
+    if (el.hasAttribute && el.hasAttribute("data-keystand-mask")) continue;
     const tag = String(el.tagName || "").toLowerCase();
     const v = tag === "input" || tag === "textarea" ? String(el.value || "") : own(el);
     if (KEY_RE.test(v)) hits.push(el);
@@ -726,13 +729,13 @@ export function keyOverlay(a: any): any {
   let n = 0;
   for (const el of hits) {
     if (typeof el.getBoundingClientRect !== "function" || typeof doc.createElement !== "function") {
-      el.setAttribute("data-keyrack-masked", "1");
+      el.setAttribute("data-keystand-masked", "1");
       n++;
       continue;
     }
     const r = el.getBoundingClientRect();
     const box = doc.createElement("div");
-    box.setAttribute("data-keyrack-mask", "1");
+    box.setAttribute("data-keystand-mask", "1");
     box.style.cssText = `position:fixed;left:${r.left - 2}px;top:${r.top - 2}px;width:${r.width + 4}px;` +
       `height:${r.height + 4}px;background:#000;z-index:2147483647;pointer-events:none`;
     doc.documentElement.appendChild(box);

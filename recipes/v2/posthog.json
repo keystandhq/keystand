@@ -1,5 +1,5 @@
 {
-  "format": "keyrack.recipe/2",
+  "format": "keystand.recipe/2",
   "site": "posthog",
   "domains": ["posthog.com"],
   "envVar": "POSTHOG_PERSONAL_API_KEY",
@@ -21,7 +21,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.fill",
+      "name": "keystand.fill",
       "parameters": {
         "selectors": [
           ["input[placeholder*=\"Reports bot\"]"]
@@ -35,7 +35,7 @@
         ["aria/Never"],
         ["text/Never"]
       ],
-      "keyrack": {
+      "keystand": {
         "note": "Expiration select; options 1 day, 7, 30, 90 days, 1 year."
       }
     },
@@ -52,7 +52,7 @@
         ["aria/Select preset"],
         ["text/Select preset"]
       ],
-      "keyrack": {
+      "keystand": {
         "note": "Scope preset select."
       }
     },
@@ -62,13 +62,13 @@
         ["aria/Project & user management"],
         ["text/Project & user management"]
       ],
-      "keyrack": {
+      "keystand": {
         "note": "Preset; scopes otherwise default to none."
       }
     },
     {
       "type": "customStep",
-      "name": "keyrack.mint",
+      "name": "keystand.mint",
       "parameters": {
         "selectors": [
           ["aria/Create key"],
@@ -78,7 +78,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.readKey",
+      "name": "keystand.readKey",
       "parameters": {
         "prefix": "phx_"
       }

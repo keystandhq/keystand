@@ -1,5 +1,5 @@
 {
-  "format": "keyrack.brief/1",
+  "format": "keystand.brief/1",
   "site": "cloudflare",
   "name": "Cloudflare",
   "updated": "2026-12-05",
@@ -68,7 +68,7 @@
         "Client IP Address Filtering (optional)",
         "Templates or custom token"
       ],
-      "keyrack": {
+      "keystand": {
         "perm": "a permission group plus level, e.g. Workers Scripts Edit or Zone DNS Read",
         "scope": "the accounts or zones a policy covers, plus optional client IP filter"
       }

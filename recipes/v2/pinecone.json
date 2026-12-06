@@ -1,5 +1,5 @@
 {
-  "format": "keyrack.recipe/2",
+  "format": "keystand.recipe/2",
   "site": "pinecone",
   "domains": ["pinecone.io"],
   "envVar": "PINECONE_API_KEY",
@@ -21,13 +21,13 @@
         ["aria/API key"],
         ["text/API key"]
       ],
-      "keyrack": {
+      "keystand": {
         "note": "Page button above the table (exact match, not the 'API keys' nav link). Reached via project > API keys."
       }
     },
     {
       "type": "customStep",
-      "name": "keyrack.fill",
+      "name": "keystand.fill",
       "parameters": {
         "selectors": [
           ["input[name=\"apiKeyName\"]"]
@@ -37,7 +37,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.mint",
+      "name": "keystand.mint",
       "parameters": {
         "selectors": [
           ["aria/Create key"],
@@ -47,7 +47,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.readKey",
+      "name": "keystand.readKey",
       "parameters": {
         "prefix": "pcsk_",
         "reveal": {

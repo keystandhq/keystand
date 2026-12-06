@@ -37,7 +37,7 @@ const ctx = { site: "mockdash", index: 0, domains: ["mockdash.dev"], phase: "lea
 // ---------------------------------------------------------------- the seam's defaults (pure)
 Deno.test("hooks (4): checkStep defaults to learnStepProblem: destructive/risky clicks, sensitive fields, hidden targets, gotos", () => {
   const click = { type: "click", selectors: [["aria/x"]] };
-  const mint = { type: "customStep", name: "keyrack.mint", parameters: { selectors: [["aria/x"]] } };
+  const mint = { type: "customStep", name: "keystand.mint", parameters: { selectors: [["aria/x"]] } };
   assertEquals(stepVerdict(click, { ...ctx, ref: { role: "button", name: "Create API key" } }).block, null);
   assert(
     stepVerdict(click, { ...ctx, ref: { role: "button", name: "Delete all keys" } }).block!.includes("destructive"),
@@ -51,7 +51,7 @@ Deno.test("hooks (4): checkStep defaults to learnStepProblem: destructive/risky 
       element: { visible: false, hiddenReason: "off-screen" },
     }).block!.includes("not visible"),
   );
-  const fill = { type: "customStep", name: "keyrack.fill", parameters: { selectors: [["aria/x"]], value: "{label}" } };
+  const fill = { type: "customStep", name: "keystand.fill", parameters: { selectors: [["aria/x"]], value: "{label}" } };
   assertEquals(stepVerdict(fill, { ...ctx, ref: { role: "textbox", name: "Name" } }).block, null);
   assert(
     stepVerdict(fill, { ...ctx, ref: { role: "textbox", name: "Name" }, element: { inputType: "email" } }).block!
@@ -72,7 +72,7 @@ Deno.test("hooks (4): checkStep defaults to learnStepProblem: destructive/risky 
   assertEquals(v.block, null);
   assert(v.notes.some((n) => n.includes("differs")), JSON.stringify(v));
   const noted = withNotes(click, v.notes);
-  assert(noted.keyrack.note.startsWith("injection check: "));
+  assert(noted.keystand.note.startsWith("injection check: "));
   assert(withNotes(mint, ["x"]).parameters.note.includes("x"));
   // a hook returning a bare string still refuses (old seam contract)
   installHooks({ checkStep: () => "nope" });
@@ -157,15 +157,15 @@ Deno.test("hooks (3): MCP tool descriptions carry UNTRUSTED_NOTICE; snapshot/hea
 
 Deno.test("hooks (5): scoreRecipe defaults to injection.ts; cleanRecipe strips invisible characters before lint", () => {
   const bad = {
-    format: "keyrack.recipe/2",
+    format: "keystand.recipe/2",
     site: "mockdash",
     domains: ["mockdash.dev"],
     envVar: "MOCKDASH_API_KEY",
     startUrl: "https://app.mockdash.dev/keys",
     steps: [
       { type: "click", selectors: [[".danger-zone .btn-delete"]] },
-      { type: "customStep", name: "keyrack.mint", parameters: { selectors: [[".danger-zone .btn-delete"]] } },
-      { type: "customStep", name: "keyrack.readKey", parameters: { prefix: "mk_" } },
+      { type: "customStep", name: "keystand.mint", parameters: { selectors: [[".danger-zone .btn-delete"]] } },
+      { type: "customStep", name: "keystand.readKey", parameters: { prefix: "mk_" } },
     ],
   };
   const r = recipeRisk(bad, { registry: REG });
@@ -445,7 +445,7 @@ Deno.test({
       assertEquals(r.status, 200, JSON.stringify(r.body));
       assertEquals(r.body.approved, true);
       const saved = await readJson(`${t.kr}/recipes/mockdash.json`);
-      assert(saved.steps[0].keyrack.note.startsWith("injection check: "), JSON.stringify(saved.steps[0]));
+      assert(saved.steps[0].keystand.note.startsWith("injection check: "), JSON.stringify(saved.steps[0]));
       assertEquals(lintV2(saved, "mockdash", { registry: REG })[0], []);
     } finally {
       await t.stop();

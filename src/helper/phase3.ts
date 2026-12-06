@@ -1,4 +1,4 @@
-// keystand Phase 3 in the helper (docs/keyrack-v2-plan.md §4, §5): learning by recording, self-healing, popup
+// keystand Phase 3 in the helper (docs/keystand-v2-plan.md §4, §5): learning by recording, self-healing, popup
 // approvals, revoke behind an approval, and WebMCP (behind KEYSTAND_WEBMCP=1). Routes are dispatched from
 // src/helper/server.ts; each function returns [HTTP status, body].
 //
@@ -14,6 +14,7 @@ import { keyRe, pyMatch, SITE_RE } from "../core/patterns.ts";
 import { resolveRecipe } from "../core/resolve.ts";
 import { lintBrief } from "../core/brief.ts";
 import { isV2 } from "../core/recipe/types.ts";
+import { isStep } from "../core/recipe/names.ts";
 import { v1ToV2 } from "../core/recipe/convert.ts";
 import { lintV2 } from "../core/recipe/lint_v2.ts";
 import { prettyRecipe } from "../core/pyjson.ts";
@@ -115,7 +116,7 @@ async function loadBrief(h: Helper, site: string): Promise<Obj | null> {
   return null;
 }
 
-/** How a saved recipe is named to the agent: ~/.keyrack/recipes/<site>.json (no absolute paths in tool output). */
+/** How a saved recipe is named to the agent: ~/.keystand/recipes/<site>.json (no absolute paths in tool output). */
 const shown = (h: Helper, site: string) => `~/${h.o.home.split("/").filter(Boolean).pop()}/recipes/${site}.json`;
 
 const learnFile = (h: Helper, site: string) => join(h.o.home, "learn", `${site}.json`);
@@ -216,7 +217,7 @@ export function learnPrecheck(h: Helper, s: Session, cmd: string, b: Obj, args: 
   const step = cmd === "click"
     ? { type: "click" }
     : role === "combobox" || role === "listbox"
-    ? { type: "customStep", name: "keyrack.select", parameters: { option: String(b.value ?? "") } }
+    ? { type: "customStep", name: "keystand.select", parameters: { option: String(b.value ?? "") } }
     : { type: "change", value: String(b.value ?? "") };
   const v = stepVerdict(step, { ...ctx, ref });
   return v.block ? refused(`${cmd} ${b.ref} refused: ${v.block}`) : null;
@@ -393,7 +394,7 @@ export async function learnFinish(h: Helper, b: Obj): Promise<Res> {
   const s = learning(h, b);
   if (Array.isArray(s)) return s;
   const L = s.learn!;
-  if (!L.steps.some((x) => x.type === "customStep" && x.name === "keyrack.mint")) {
+  if (!L.steps.some((x) => isStep(x, "mint"))) {
     return [409, { error: "no mint step yet: keystand learn mint <ref> records the click that creates the key" }];
   }
   const envVar = typeof b.envVar === "string" ? b.envVar : null;
@@ -442,7 +443,7 @@ export async function learnFinish(h: Helper, b: Obj): Promise<Res> {
           "(the human confirms the revoke)",
       }]
       : [],
-    note: "saved to your own recipes only (user tier); `keyrack recipe submit` shares it later",
+    note: "saved to your own recipes only (user tier); `keystand-py recipe submit` shares it later",
   }];
 }
 
@@ -452,7 +453,7 @@ export async function learnUndo(h: Helper, b: Obj): Promise<Res> {
   const L = s.learn!;
   const last = L.steps[L.steps.length - 1];
   if (!last) return [409, { error: "nothing recorded" }];
-  if (last.type === "customStep" && (last.name === "keyrack.readKey" || last.name === "keyrack.mint")) {
+  if (isStep(last, "readKey") || isStep(last, "mint")) {
     return [409, { error: "the mint is recorded and can't be undone (a key was made); start a new learn session" }];
   }
   L.steps.pop();
@@ -481,7 +482,7 @@ export async function learnTest(h: Helper, b: Obj): Promise<Res> {
     seconds: 240,
   });
   const out: Obj = {
-    schema: "keyrack.learntest/1",
+    schema: "keystand.learntest/1",
     site,
     replay: replay.error ? { status: "error", error: replay.error } : sanitizePage(replay.data ?? {}, "replay"),
   };
@@ -641,7 +642,7 @@ export async function healApply(h: Helper, b: Obj): Promise<Res> {
     from: p.source,
     note: p.source === "user"
       ? "your own recipe was updated (new selectors first, the old ones kept after them)"
-      : `the ${p.source} recipe is untouched; your own copy now shadows it (keyrack recipe rm ${site} goes back)`,
+      : `the ${p.source} recipe is untouched; your own copy now shadows it (keystand-py recipe rm ${site} goes back)`,
     selectors: selectorsOf(healed.steps[p.step]),
     verified: healed.verified.level,
     risk: review.risk,

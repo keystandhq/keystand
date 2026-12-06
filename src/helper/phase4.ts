@@ -10,6 +10,7 @@ import { join } from "../core/path.ts";
 import { keyRegexOf } from "../learn/hooks.ts";
 import { pyMatch, SITE_RE } from "../core/patterns.ts";
 import { resolveRecipe } from "../core/resolve.ts";
+import { isStep } from "../core/recipe/names.ts";
 import { Config, ConfigError } from "../core/config.ts";
 import { ledgerFor } from "../core/db.ts";
 import * as labels from "../core/labels.ts";
@@ -78,7 +79,7 @@ function failureHints(site: string, errorInfo: Obj | null): string[] {
 
 // ---------------------------------------------------------------- get
 /** The brief's key regex for the extension's keyProblem check on readKey (prompt-injection §5.7), or null. */
-/** key_regex_for in the keyrack script: the full-match key regex from the pattern catalog (the checkout's
+/** key_regex_for in keystand-py: the full-match key regex from the pattern catalog (the checkout's
  * patterns/<site>.json: secret key types at "docs" confidence or better, consistent with the recipe's prefix), so
  * readKey only takes a string shaped like this site's key. Else the site brief's keyFormat regex (keystand's
  * own source); null when neither knows. */
@@ -120,7 +121,7 @@ export function recipePrefixRaw(recipe: any): string | null {
   for (const s of recipe?.steps ?? []) {
     if (!s || typeof s !== "object") continue;
     if (s.action === "readKey") return "prefix" in s ? s.prefix : "";
-    if (s.type === "customStep" && s.name === "keyrack.readKey") {
+    if (isStep(s, "readKey")) {
       return s.parameters && "prefix" in s.parameters ? s.parameters.prefix : "";
     }
   }
@@ -170,14 +171,14 @@ export async function getRoute(h: Helper, b: Obj): Promise<Res> {
   try {
     fl = await flowFor(h.o.home, { forwarded: fwd, fetchFn: h.o.fetchFn });
   } catch (x) {
-    if (x instanceof ConfigError) return [400, { error: `~/.keyrack/config.json: ${x.message}` }];
+    if (x instanceof ConfigError) return [400, { error: `~/.keystand/config.json: ${x.message}` }];
     throw x;
   }
   try {
     const envDir = env.slice(0, env.lastIndexOf("/"));
     const project = (envDir.slice(envDir.lastIndexOf("/") + 1).toLowerCase().replace(/[^a-z0-9-]/g, "-")
       .replace(/^-+|-+$/g, "")) || "project";
-    let label = `keyrack-${project}-${new Date().toISOString().slice(0, 10)}`.slice(0, 120);
+    let label = `keystand-${project}-${new Date().toISOString().slice(0, 10)}`.slice(0, 120);
     const pickLabel = b.label != null ? b.label : null;
     const pickId = b.key_id != null ? b.key_id : null;
     if (pickLabel !== null && !labels.shapeOk(pickLabel)) {
@@ -724,8 +725,8 @@ export async function learnTestFull(
   meta: Obj | null,
   profile: string | null,
 ): Promise<Obj> {
-  const label = `keyrack-learntest-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}`;
-  const out: Obj = { schema: "keyrack.learntest/2", site, label, create: null, check: null, revoke: null };
+  const label = `keystand-learntest-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}`;
+  const out: Obj = { schema: "keystand.learntest/2", site, label, create: null, check: null, revoke: null };
   h.inflightMint++;
   let r: Obj;
   try {

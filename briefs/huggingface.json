@@ -1,5 +1,5 @@
 {
-  "format": "keyrack.brief/1",
+  "format": "keystand.brief/1",
   "site": "huggingface",
   "name": "Hugging Face Hub",
   "updated": "2026-12-05",
@@ -72,7 +72,7 @@
         "read",
         "write"
       ],
-      "keyrack": {
+      "keystand": {
         "perm read": "read role",
         "perm all": "write role",
         "scope": "fine-grained with specific resources"

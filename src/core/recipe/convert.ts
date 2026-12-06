@@ -1,14 +1,16 @@
 // Recipe v1 <-> v2. One v2 step per v1 step, so step indexes (and lint paths) stay the same.
-//   click {text, selector}      -> click {selectors: [aria/t...] + [text/t...] + [css]}, extras in `keyrack`
-//   click {mints: true}         -> customStep keyrack.mint
-//   fill with {placeholders}    -> customStep keyrack.fill;  a literal fill -> change
-//   select                      -> customStep keyrack.select
+//   click {text, selector}      -> click {selectors: [aria/t...] + [text/t...] + [css]}, extras in `keystand`
+//   click {mints: true}         -> customStep keystand.mint
+//   fill with {placeholders}    -> customStep keystand.fill;  a literal fill -> change
+//   select                      -> customStep keystand.select
 //   goto                        -> navigate
-//   gmailCode                   -> customStep keyrack.gmailCode (emailed verification code or link)
-//   readKey                     -> customStep keyrack.readKey
+//   gmailCode                   -> customStep keystand.gmailCode (emailed verification code or link)
+//   readKey                     -> customStep keystand.readKey
+// Written in the keystand spelling; v2 -> v1 also reads the old keyrack.* names and `keyrack` extras.
 // v2ToV1 inverts it whenever a v2 recipe only uses these shapes (null otherwise: it needs the v2 engine).
 // Pure: bundled into the extension too.
 import { FORMAT_V2 } from "./types.ts";
+import { extrasOf, stepName } from "./names.ts";
 import { aria, parseAlt, text } from "./selectors.ts";
 import { isObj, isStr, labelAlts, type Obj, STEP_KEYS } from "./lint_v1.ts";
 import { canonical } from "../pyjson.ts";
@@ -41,43 +43,43 @@ export function stepV1ToV2(st: Obj): Obj {
       if (st.mints === true) {
         return {
           type: "customStep",
-          name: "keyrack.mint",
+          name: "keystand.mint",
           parameters: { selectors: clickSelectors(st), ...extras(st) },
         };
       }
       const x = extras(st);
-      return { type: "click", selectors: clickSelectors(st), ...(x ? { keyrack: x } : {}) };
+      return { type: "click", selectors: clickSelectors(st), ...(x ? { keystand: x } : {}) };
     }
     case "fill": {
       const note = extras(st, ["note"]);
       if (isStr(st.value) && TEMPLATE.test(st.value)) {
         return {
           type: "customStep",
-          name: "keyrack.fill",
+          name: "keystand.fill",
           parameters: { selectors: css(st.selector), value: st.value, ...note },
         };
       }
-      return { type: "change", selectors: css(st.selector), value: st.value, ...(note ? { keyrack: note } : {}) };
+      return { type: "change", selectors: css(st.selector), value: st.value, ...(note ? { keystand: note } : {}) };
     }
     case "select": {
       const p: Obj = { selectors: css(st.selector), ...extras(st, ["option", "pick", "note"]) };
-      return { type: "customStep", name: "keyrack.select", parameters: p };
+      return { type: "customStep", name: "keystand.select", parameters: p };
     }
     case "goto": {
       const note = extras(st, ["note"]);
-      return { type: "navigate", url: st.url, ...(note ? { keyrack: note } : {}) };
+      return { type: "navigate", url: st.url, ...(note ? { keystand: note } : {}) };
     }
     case "gmailCode": {
       const p: Obj = {};
       Object.assign(p, extras(st, ["from", "since", "u", "want", "timeout", "hosts", "note"]));
-      return { type: "customStep", name: "keyrack.gmailCode", parameters: p };
+      return { type: "customStep", name: "keystand.gmailCode", parameters: p };
     }
     case "readKey": {
       const p: Obj = {};
       if ("prefix" in st) p.prefix = st.prefix;
       if (isStr(st.selector) && st.selector) p.selectors = css(st.selector);
       Object.assign(p, extras(st, ["from", "urlPrefix", "reveal", "note"]));
-      return { type: "customStep", name: "keyrack.readKey", parameters: p };
+      return { type: "customStep", name: "keystand.readKey", parameters: p };
     }
   }
   throw new Error(`can't convert a step with action ${JSON.stringify(st.action)}`);
@@ -117,7 +119,8 @@ function onlyCss(alts: unknown): string | null | undefined {
 }
 
 export function stepV2ToV1(st: Obj): Obj | null {
-  const k = isObj(st.keyrack) ? st.keyrack : {};
+  const ex = extrasOf(st);
+  const k = isObj(ex) ? ex : {};
   if (st.type === "click") {
     const ts = textAndSelector(st.selectors);
     if (!ts) return null;
@@ -130,26 +133,26 @@ export function stepV2ToV1(st: Obj): Obj | null {
   }
   if (st.type !== "customStep" || !isObj(st.parameters)) return null;
   const p = st.parameters;
-  switch (st.name) {
-    case "keyrack.mint": {
+  switch (stepName(st.name)) {
+    case "keystand.mint": {
       const { selectors, ...rest } = p;
       const ts = textAndSelector(selectors);
       return ts ? { action: "click", ...ts, ...rest, mints: true } : null;
     }
-    case "keyrack.fill": {
+    case "keystand.fill": {
       const sel = onlyCss(p.selectors);
       return sel
         ? { action: "fill", selector: sel, value: p.value, ...(p.note !== undefined ? { note: p.note } : {}) }
         : null;
     }
-    case "keyrack.select": {
+    case "keystand.select": {
       const { selectors, ...rest } = p;
       const sel = onlyCss(selectors);
       return sel ? { action: "select", selector: sel, ...rest } : null;
     }
-    case "keyrack.gmailCode":
+    case "keystand.gmailCode":
       return { action: "gmailCode", ...p };
-    case "keyrack.readKey": {
+    case "keystand.readKey": {
       const { selectors, ...rest } = p;
       const out: Obj = { action: "readKey", ...rest };
       if (selectors !== undefined) {

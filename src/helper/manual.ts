@@ -7,6 +7,7 @@
 // deno-lint-ignore-file no-explicit-any
 import { pyMatch, SITE_RE } from "../core/patterns.ts";
 import { InvalidIdent } from "../core/idents.ts";
+import { isStep } from "../core/recipe/names.ts";
 import { ConfigError } from "../core/config.ts";
 import { Flow, Project } from "./flow.ts";
 import { Secret, StoreError } from "./stores/base.ts";
@@ -58,10 +59,11 @@ export function saveSlot(h: Helper, token: string, s: Omit<Slot, "expires">) {
   slots(h).set(token, { ...s, expires: Date.now() / 1000 + MANUAL_SECONDS });
 }
 
-/** Index of the mint step as the extension numbers it (v1: the click with `mints`; v2: the keyrack.mint step). */
+/** Index of the mint step as the extension numbers it (v1: the click with `mints`; v2: the keystand.mint step, or
+ * the old keyrack.mint). */
 export function mintStepIndex(recipe: any): number {
   const steps = Array.isArray(recipe?.steps) ? recipe.steps : [];
-  return steps.findIndex((s: any) => s && (s.mints === true || (s.type === "customStep" && s.name === "keyrack.mint")));
+  return steps.findIndex((s: any) => s && (s.mints === true || isStep(s, "mint")));
 }
 
 /** Store names for the popup summary. */

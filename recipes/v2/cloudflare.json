@@ -1,5 +1,5 @@
 {
-  "format": "keyrack.recipe/2",
+  "format": "keystand.recipe/2",
   "site": "cloudflare",
   "domains": [
     "dash.cloudflare.com",
@@ -25,14 +25,14 @@
     {
       "type": "click",
       "selectors": [],
-      "keyrack": {
+      "keystand": {
         "textRe": "Create additional tokens.*",
         "note": "Template card 'Create additional tokens 1 permission': fills one User policy, API Tokens Write. This recipe only mints Keyrack's token-creating token; tokens with other permissions are made through the API (kgstores/cloudflare.py)."
       }
     },
     {
       "type": "customStep",
-      "name": "keyrack.fill",
+      "name": "keystand.fill",
       "parameters": {
         "selectors": [
           ["input[name=\"name\"]"]
@@ -46,7 +46,7 @@
         ["aria/90 days"],
         ["text/90 days"]
       ],
-      "keyrack": {
+      "keystand": {
         "note": "Expiry options: No expiration, 7 days, 30 days, 90 days, 1 year, Custom."
       }
     },
@@ -59,7 +59,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.mint",
+      "name": "keystand.mint",
       "parameters": {
         "selectors": [
           ["aria/Create Token"],
@@ -69,7 +69,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.readKey",
+      "name": "keystand.readKey",
       "parameters": {
         "from": "response",
         "urlPrefix": "https://dash.cloudflare.com/api/v4/user/tokens"

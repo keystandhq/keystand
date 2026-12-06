@@ -8,6 +8,7 @@
 // A name with no value comes back in `missing` (the job is refused: "pass --scope NAME=<name>"). Pure; the input
 // recipe is never modified.
 import { isV2 } from "./recipe/types.ts";
+import { extrasKey, extrasOf, isStep } from "./recipe/names.ts";
 
 export const SCOPE_PH_RE = /\{scope:([a-z][a-z0-9_]{0,31})\}/g;
 const ANY_SCOPE = /\{scope:/;
@@ -70,14 +71,16 @@ function renderV1(r: any, scope: Scope, missing: string[]) {
   }
 }
 
-/** v2: aria/ and text/ alternatives of click, doubleClick and keyrack.mint, and their textRe. */
+/** v2: aria/ and text/ alternatives of click, doubleClick and keystand.mint (or the old keyrack.mint), and their
+ * textRe. */
 function renderV2(r: any, scope: Scope, missing: string[]) {
   for (const st of Array.isArray(r.steps) ? r.steps : []) {
     if (!st || typeof st !== "object") continue;
-    const mint = st.type === "customStep" && st.name === "keyrack.mint";
+    const mint = isStep(st, "mint");
     if (!mint && st.type !== "click" && st.type !== "doubleClick") continue;
     const holder: any = mint ? (st.parameters ??= {}) : st;
-    const extras: any = mint ? holder : (st.keyrack && typeof st.keyrack === "object" ? st.keyrack : null);
+    const ex = extrasOf(st);
+    const extras: any = mint ? holder : (ex && typeof ex === "object" ? ex : null);
     const res: string[] = [];
     if (Array.isArray(holder.selectors)) {
       holder.selectors = holder.selectors.filter((alt: unknown) => {
@@ -97,7 +100,7 @@ function renderV2(r: any, scope: Scope, missing: string[]) {
     if (res.length) re = [...(re ? [re] : []), ...res].map((x, _i, a) => (a.length > 1 ? `(?:${x})` : x)).join("|");
     if (re !== undefined) {
       if (mint) holder.textRe = re;
-      else (st.keyrack ??= {}).textRe = re;
+      else (st[extrasKey(st)] ??= {}).textRe = re;
     }
   }
 }

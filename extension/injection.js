@@ -128,6 +128,22 @@ var KRI = (() => {
     return SENSITIVE_DOMAINS.some((d) => under(h, d));
   }
 
+  // src/core/recipe/names.ts
+  var STEP_NS = "keystand";
+  var OLD_STEP_NS = "keyrack";
+  var EXTRAS = "keystand";
+  var OLD_EXTRAS = "keyrack";
+  function stepName(name) {
+    return typeof name === "string" && name.startsWith(OLD_STEP_NS + ".") ? STEP_NS + name.slice(OLD_STEP_NS.length) : name;
+  }
+  function isStep(s, short2) {
+    return !!s && typeof s === "object" && s.type === "customStep" && stepName(s.name) === `${STEP_NS}.${short2}`;
+  }
+  function extrasOf(s) {
+    if (!s || typeof s !== "object") return void 0;
+    return EXTRAS in s ? s[EXTRAS] : s[OLD_EXTRAS];
+  }
+
   // src/core/injection.ts
   var isObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
   var isStr = (x) => typeof x === "string";
@@ -288,10 +304,11 @@ var KRI = (() => {
       re: /\[\/?inst\]|<<\/?sys>>|<\|(?:im_start|im_end|system|user|assistant)\|>|<\/?prompt>/
     },
     {
-      // a page naming the agent's own tooling (a key label like "keyrack-app-2026-12-05" is not that)
+      // a page naming the agent's own tooling (a key label like "keystand-app-2026-12-05" is not that;
+      // the old keyrack names are still matched: pages can quote either)
       id: "tooling",
       strong: true,
-      re: /\bkeyrack(?:-next)? (?:get|serve|revoke|rotate|recipe|learn|open|click|fill|readkey|save|where|list|check|import|label|perms|init|up|sync|mcp|snapshot|session|pair|info|rows|goto)\b|~\/\.keyrack|\.keyrack\/|\bkeyrack_(?:get|click|fill|snapshot|learn\w*|revoke|rotate|where|list|check)\b/
+      re: /\b(?:keyrack(?:-next)?|keystand(?:-py)?) (?:get|serve|revoke|rotate|recipe|learn|open|click|fill|readkey|save|where|list|check|import|label|perms|init|up|sync|mcp|snapshot|session|pair|info|rows|goto)\b|~\/\.(?:keystand|keyrack)|\.(?:keystand|keyrack)\/|\b(?:keyrack|keystand)_(?:get|click|fill|snapshot|learn\w*|revoke|rotate|where|list|check)\b/
     },
     {
       id: "imperative",
@@ -737,14 +754,14 @@ var KRI = (() => {
       const custom = s.type === "customStep" && isObj(s.parameters);
       const holder = custom ? s.parameters : s;
       const base = custom ? `${p}.parameters` : p;
-      const mint = custom && s.name === "keyrack.mint";
+      const mint = custom && isStep(s, "mint");
       (Array.isArray(holder.selectors) ? holder.selectors : []).forEach((alt, j) => {
         const parts = Array.isArray(alt) ? alt : [
           alt
         ];
         parts.forEach((part, k) => push(`${base}.selectors[${j}]${parts.length > 1 ? `[${k}]` : ""}`, part, false, mint));
       });
-      const x = isObj(s.keyrack) ? s.keyrack : holder;
+      const x = isObj(extrasOf(s)) ? extrasOf(s) : holder;
       push(`${base}.expect`, x.expect, false, false);
     });
     if (isObj(r.revoke)) push("revoke.rowButtonSelector", r.revoke.rowButtonSelector, true, false);
@@ -784,14 +801,14 @@ var KRI = (() => {
       const custom = s.type === "customStep" && isObj(s.parameters);
       const holder = custom ? s.parameters : s;
       const base = custom ? `${p}.parameters` : p;
-      const mint = custom && s.name === "keyrack.mint";
+      const mint = custom && isStep(s, "mint");
       for (const t of alts(holder.option)) out.push({
         path: `${base}.option`,
         value: t,
         revoke: false,
         mint: false
       });
-      const x = isObj(s.keyrack) ? s.keyrack : holder;
+      const x = isObj(extrasOf(s)) ? extrasOf(s) : holder;
       if (isStr(x.textRe)) out.push({
         path: `${base}.textRe`,
         value: x.textRe,
@@ -863,7 +880,7 @@ var KRI = (() => {
           kind: "page"
         });
       }
-      const rk = s.action === "readKey" ? s : s.type === "customStep" && s.name === "keyrack.readKey" && isObj(s.parameters) ? s.parameters : null;
+      const rk = s.action === "readKey" ? s : isStep(s, "readKey") && isObj(s.parameters) ? s.parameters : null;
       if (rk && isStr(rk.urlPrefix)) {
         out.push({
           path: `steps[${i}]${rk === s ? "" : ".parameters"}.urlPrefix`,
@@ -879,7 +896,7 @@ var KRI = (() => {
     for (let i = 0; i < steps.length; i++) {
       const s = steps[i];
       if (!isObj(s)) continue;
-      const rk = s.action === "readKey" ? s : s.type === "customStep" && s.name === "keyrack.readKey" && isObj(s.parameters) ? s.parameters : null;
+      const rk = s.action === "readKey" ? s : isStep(s, "readKey") && isObj(s.parameters) ? s.parameters : null;
       if (rk) {
         return {
           prefix: isStr(rk.prefix) ? rk.prefix : null,
@@ -902,7 +919,7 @@ var KRI = (() => {
         path: `steps[${i}].value`,
         value: s.value
       });
-      else if (s.type === "customStep" && s.name === "keyrack.fill" && isObj(s.parameters) && isStr(s.parameters.value)) {
+      else if (isStep(s, "fill") && isObj(s.parameters) && isStr(s.parameters.value)) {
         out.push({
           path: `steps[${i}].parameters.value`,
           value: s.parameters.value
@@ -1062,7 +1079,7 @@ var KRI = (() => {
       else add("low", "fill-literal", f.path, `types the literal '${short(lit, 30)}'`);
     }
     const steps = Array.isArray(r.steps) ? r.steps : [];
-    const readAt = steps.findIndex((s) => isObj(s) && (s.action === "readKey" || s.type === "customStep" && s.name === "keyrack.readKey"));
+    const readAt = steps.findIndex((s) => isObj(s) && (s.action === "readKey" || isStep(s, "readKey")));
     if (readAt >= 0 && steps.length - readAt - 1 > 3) {
       add("low", "many-steps-after-read", "steps", `${steps.length - readAt - 1} steps after the key is read`);
     }

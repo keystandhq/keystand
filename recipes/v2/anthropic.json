@@ -1,5 +1,5 @@
 {
-  "format": "keyrack.recipe/2",
+  "format": "keystand.recipe/2",
   "site": "anthropic",
   "domains": [
     "anthropic.com",
@@ -25,7 +25,7 @@
         ["aria/Create key"],
         ["text/Create key"]
       ],
-      "keyrack": {
+      "keystand": {
         "note": "Lowercase k. Two identical buttons on an empty key list (page-header CTA and empty-state card); replay clicks the first (header) — both open the same dialog. With keys already listed there is only the header button."
       }
     },
@@ -35,13 +35,13 @@
         ["aria/Somewhere else"],
         ["text/Somewhere else"]
       ],
-      "keyrack": {
+      "keystand": {
         "note": "A 'Where does your code run?' chooser opens first (2026 console): Your own machine / Cloud or Kubernetes / CI pipeline all say 'No key needed'; 'Somewhere else' = 'Use an API key, including with tools that require one.'"
       }
     },
     {
       "type": "customStep",
-      "name": "keyrack.fill",
+      "name": "keystand.fill",
       "parameters": {
         "selectors": [
           ["input[placeholder=\"my-dev-key\"]"]
@@ -52,7 +52,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.mint",
+      "name": "keystand.mint",
       "parameters": {
         "selectors": [
           ["aria/Create key"],
@@ -63,7 +63,7 @@
     },
     {
       "type": "customStep",
-      "name": "keyrack.readKey",
+      "name": "keystand.readKey",
       "parameters": {
         "prefix": "sk-ant-",
         "note": "Reveal dialog shows the raw key (106 chars, sk-ant-usr-… for user keys). 'This key won't work until you add credits' — a free-org key stays in the reveal but API calls fail until credits exist."
@@ -75,7 +75,7 @@
         ["aria/Done"],
         ["text/Done"]
       ],
-      "keyrack": {
+      "keystand": {
         "note": "Reveal dismissal. 'Copy key' sits next to it — never click it (clipboard is fine, but Done is the only needed step)."
       }
     }

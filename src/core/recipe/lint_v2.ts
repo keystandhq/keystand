@@ -1,6 +1,6 @@
-// Recipe lint, format v2 (docs/keyrack-v2-plan.md §3): v1's metadata rules (shared code, same messages),
-// rules for Recorder steps and keyrack.* custom steps, plus the new trust rules: the domain registry,
-// risky pages and key-risk warnings. The new rules also run on v1 recipes with `strict`.
+// Recipe lint, format v2 (docs/keystand-v2-plan.md §3): v1's metadata rules (shared code, same messages),
+// rules for Recorder steps and keystand.* custom steps (old keyrack.* names still accepted), plus the new trust
+// rules: the domain registry, risky pages and key-risk warnings. The new rules also run on v1 recipes with `strict`.
 // Pure: bundled into the extension too.
 import {
   type Ctx,
@@ -31,9 +31,10 @@ import { inPreferredOrder, parseAlt } from "./selectors.ts";
 import { DATE_PLUS_RE_G, findAll, HOST_RE, PLACEHOLDER_RE } from "../patterns.ts";
 import { codePointCompare } from "../pyjson.ts";
 import { FORMAT_V2, isV2 } from "./types.ts";
+import { EXTRAS, extrasKey, extrasOf, isFormatV2, isStep, OLD_EXTRAS, stepName } from "./names.ts";
 
 export const TOP_KEYS_V2 = new Set([...TOP_KEYS, "format", "title"]);
-const COMMON = ["type", "target", "frame", "timeout", "assertedEvents", "keyrack"];
+const COMMON = ["type", "target", "frame", "timeout", "assertedEvents", EXTRAS, OLD_EXTRAS];
 const SEL = ["selectors"];
 const OFFSETS = ["offsetX", "offsetY", "button", "deviceType", "duration"];
 export const STEP_KEYS_V2: Record<string, Set<string>> = {
@@ -52,11 +53,11 @@ export const STEP_KEYS_V2: Record<string, Set<string>> = {
 const STEP_TYPES = Object.keys(STEP_KEYS_V2).sort(codePointCompare);
 export const EXTRA_KEYS = new Set(["note", "pick", "textRe", "expect"]);
 export const CUSTOM_PARAMS: Record<string, Set<string>> = {
-  "keyrack.mint": new Set(["selectors", "textRe", "pick", "expect", "note"]),
-  "keyrack.readKey": new Set(["prefix", "selectors", "from", "urlPrefix", "reveal", "note"]),
-  "keyrack.fill": new Set(["selectors", "value", "note"]),
-  "keyrack.select": new Set(["selectors", "option", "pick", "note"]),
-  "keyrack.gmailCode": new Set(["from", "since", "u", "want", "timeout", "hosts", "note"]),
+  "keystand.mint": new Set(["selectors", "textRe", "pick", "expect", "note"]),
+  "keystand.readKey": new Set(["prefix", "selectors", "from", "urlPrefix", "reveal", "note"]),
+  "keystand.fill": new Set(["selectors", "value", "note"]),
+  "keystand.select": new Set(["selectors", "option", "pick", "note"]),
+  "keystand.gmailCode": new Set(["from", "since", "u", "want", "timeout", "hosts", "note"]),
 };
 const CLICKS = new Set(["click", "doubleClick"]);
 
@@ -135,7 +136,8 @@ export function stepWords(r: Obj): [string, string][] {
       if (ps.kind === "aria" || ps.kind === "text") out.push([`${base}.selectors[${j}]`, ps.value]);
     });
     for (const t of labelAlts(holder.option)) out.push([`${base}.option`, t]);
-    const x = isObj(s.keyrack) ? s.keyrack : holder;
+    const ex = extrasOf(s);
+    const x = isObj(ex) ? ex : holder;
     if (isStr(x.textRe)) out.push([`${base}.textRe`, x.textRe]);
   });
   return out;
@@ -170,7 +172,7 @@ export function riskRules(c: Ctx): void {
 
 // ---------- v2 steps ----------
 // {scope:NAME} (G25): the user's own org/project, filled from --scope at run time (src/core/scope.ts). Allowed only
-// in the aria/ and text/ alternatives of a click or keyrack.mint (a click target, never typed or a CSS selector).
+// in the aria/ and text/ alternatives of a click or keystand.mint (a click target, never typed or a CSS selector).
 const SCOPE_ANY = /\{scope:/;
 const SCOPE_OK = /\{scope:[a-z][a-z0-9_]{0,31}\}/g;
 
@@ -251,14 +253,16 @@ function lintStepsV2(c: Ctx): void {
     if ("timeout" in st && !(isInt(st.timeout) && st.timeout >= 0 && st.timeout <= 120000)) {
       E.push(`${p}.timeout: 0-120000 ms`);
     }
+    const xn = extrasKey(st); // `keystand`, or the old `keyrack` when only that is there
     if (t !== "customStep") {
-      const x = st.keyrack;
+      if (EXTRAS in st && OLD_EXTRAS in st) E.push(`${p}: give ${EXTRAS} or the old ${OLD_EXTRAS}, not both`);
+      const x = extrasOf(st);
       if (x !== undefined) {
-        if (!isObj(x)) E.push(`${p}.keyrack: must be an object`);
-        else extrasRules(c, `${p}.keyrack`, x, EXTRA_KEYS);
+        if (!isObj(x)) E.push(`${p}.${xn}: must be an object`);
+        else extrasRules(c, `${p}.${xn}`, x, EXTRA_KEYS);
       }
     }
-    const xk: Obj = isObj(st.keyrack) ? st.keyrack : {};
+    const xk: Obj = isObj(extrasOf(st)) ? extrasOf(st) : {};
     switch (t) {
       case "navigate":
         needUrl(c, `${p}.url`, st.url);
@@ -277,7 +281,7 @@ function lintStepsV2(c: Ctx): void {
       case "change":
         selectorRules(c, p, st.selectors, true);
         if (isStr(st.value) && PLACEHOLDER_RE.test(st.value.replace(DATE_PLUS_RE_G, "{x}"))) {
-          E.push(`${p}.value: templated values ({label}, {date}, {date+N}) go in a keyrack.fill step`);
+          E.push(`${p}.value: templated values ({label}, {date}, {date+N}) go in a keystand.fill step`);
         } else fillValueRules(c, p, st.value);
         if (isStr(st.value) && noExpiry(st.value)) {
           c.W.push(`${p}.value: '${st.value}' looks like no expiry / no limit`);
@@ -290,7 +294,7 @@ function lintStepsV2(c: Ctx): void {
         }
         break;
       case "customStep": {
-        const name = st.name;
+        const name = stepName(st.name); // keyrack.* (before the rename) reads as keystand.*
         if (!isStr(name) || !Object.hasOwn(CUSTOM_PARAMS, name)) {
           E.push(`${p}.name: one of ${Object.keys(CUSTOM_PARAMS).map((n) => `'${n}'`).join(", ")}`);
           return;
@@ -302,30 +306,30 @@ function lintStepsV2(c: Ctx): void {
           return;
         }
         extrasRules(c, pp, prm, CUSTOM_PARAMS[name]);
-        if (name === "keyrack.mint") {
+        if (name === "keystand.mint") {
           mints.push(i);
           selectorRules(c, pp, prm.selectors, !truthy(prm.textRe), true);
-        } else if (name === "keyrack.readKey") {
+        } else if (name === "keystand.readKey") {
           reads.push(i);
           if ("prefix" in prm && prm.prefix !== null && !isStr(prm.prefix)) {
             E.push(`${pp}.prefix: must be a string or null`);
           }
           selectorRules(c, pp, prm.selectors, false);
           readKeyRules(c, pp, prm);
-        } else if (name === "keyrack.fill") {
+        } else if (name === "keystand.fill") {
           selectorRules(c, pp, prm.selectors, true);
           fillValueRules(c, pp, prm.value);
           if (isStr(prm.value) && noExpiry(prm.value)) {
             c.W.push(`${pp}.value: '${prm.value}' looks like no expiry / no limit`);
           }
-        } else if (name === "keyrack.select") {
+        } else if (name === "keystand.select") {
           selectorRules(c, pp, prm.selectors, true);
           if (prm.option !== undefined && prm.option !== null) {
             const prob = labelProblem(prm.option);
             if (prob) E.push(`${pp}.option: ${prob}`);
             wordRules(c, labelAlts(prm.option).map((o): [string, string] => [`${pp}.option`, o]), () => false);
-          } else if (!("pick" in prm)) E.push(`${pp}: keyrack.select needs an option or a pick`);
-        } else if (name === "keyrack.gmailCode") {
+          } else if (!("pick" in prm)) E.push(`${pp}: keystand.select needs an option or a pick`);
+        } else if (name === "keystand.gmailCode") {
           if ("from" in prm && prm.from !== null && (!isStr(prm.from) || plen(prm.from) > 120)) {
             E.push(`${pp}.from: a sender fragment (1-120 characters) or null`);
           }
@@ -351,14 +355,14 @@ function lintStepsV2(c: Ctx): void {
       }
     }
     if (isStr(xk.textRe) || (t === "customStep" && isObj(st.parameters) && isStr(st.parameters.textRe))) {
-      const where = t === "customStep" ? `${p}.parameters.textRe` : `${p}.keyrack.textRe`;
+      const where = t === "customStep" ? `${p}.parameters.textRe` : `${p}.${xn}.textRe`;
       wordRules(c, [[where, t === "customStep" ? st.parameters.textRe : xk.textRe]], () => false);
     }
   });
   mintOrderRules(c, mints, reads, steps.length, (i) => {
     const s = steps[i];
     if (!isObj(s)) return null;
-    return CLICKS.has(s.type) || (s.type === "customStep" && s.name === "keyrack.mint");
+    return CLICKS.has(s.type) || isStep(s, "mint");
   });
 }
 
@@ -366,7 +370,7 @@ function lintStepsV2(c: Ctx): void {
 export function lintV2(r: unknown, site: string | null = null, opts: V2Opts = {}): LintResult {
   if (!isObj(r)) return [["recipe is not a JSON object"], []];
   const c = lintHead(r, site, TOP_KEYS_V2, ["format", ...REQUIRED_V1]);
-  if (r.format !== FORMAT_V2) c.E.push(`format: must be "${FORMAT_V2}"`);
+  if (!isFormatV2(r.format)) c.E.push(`format: must be "${FORMAT_V2}"`);
   if ("title" in r && !(isStr(r.title) && plen(r.title) <= 200)) c.E.push("title: a string of up to 200 characters");
   lintStepsV2(c);
   lintTail(c);

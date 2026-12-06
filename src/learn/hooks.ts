@@ -17,6 +17,7 @@
 // deno-lint-ignore-file no-explicit-any
 import * as inj from "../core/injection.ts";
 import { hostOf } from "../core/sensitive.ts";
+import { EXTRAS, extrasKey, stepName } from "../core/recipe/names.ts";
 import { webmcpVet } from "../extension/webmcp.ts";
 
 export type Obj = Record<string, any>;
@@ -72,14 +73,14 @@ const PURPOSE: Record<string, inj.Purpose> = {
   click: "click",
   doubleClick: "click",
   change: "fill",
-  "keyrack.mint": "mint",
-  "keyrack.fill": "fill",
-  "keyrack.select": "select",
+  "keystand.mint": "mint",
+  "keystand.fill": "fill",
+  "keystand.select": "select",
 };
 
 /** learnStepProblem for a recorded v2 step: ElementInfo from the ref (role, name) and what the extension saw. */
 export function injectionCheckStep(step: Obj, ctx: StepCtx): StepVerdict {
-  const kind = step?.type === "customStep" ? String(step.name ?? "") : String(step?.type ?? "");
+  const kind = step?.type === "customStep" ? String(stepName(step.name) ?? "") : String(step?.type ?? "");
   const purpose = PURPOSE[kind];
   if (!purpose) return { block: null, notes: [] };
   const el: inj.ElementInfo = {
@@ -156,22 +157,25 @@ export function recipeRisk(recipe: Obj, ctx: RiskCtx = {}): RiskSummary | null {
 
 const NOTE_HEAD = "injection check: ";
 
-/** A copy of the step with the reviewer notes in its note field (keyrack.note, or parameters.note for keyrack.*). */
+/** A copy of the step with the reviewer notes in its note field (keystand.note, or parameters.note for keystand.*). */
 export function withNotes(step: Obj, notes: string[]): Obj {
   if (!notes.length) return step;
   const note = (NOTE_HEAD + notes.join("; ")).slice(0, 300);
   if (step.type === "customStep") return { ...step, parameters: { ...(step.parameters ?? {}), note } };
-  return { ...step, keyrack: { ...(step.keyrack ?? {}), note } };
+  const xk = extrasKey(step); // an old step keeps its `keyrack` field
+  return { ...step, [xk]: { ...(step[xk] ?? {}), note } };
 }
 
 /** Drop the injection-check notes again (when lint refuses one of them). */
 export function withoutNotes(recipe: Obj): Obj {
   const r = JSON.parse(JSON.stringify(recipe));
   for (const s of Array.isArray(r.steps) ? r.steps : []) {
-    for (const holder of [s?.parameters, s?.keyrack]) {
+    for (const holder of [s?.parameters, s?.[EXTRAS], s?.keyrack]) {
       if (holder && typeof holder.note === "string" && holder.note.startsWith(NOTE_HEAD)) delete holder.note;
     }
-    if (s?.keyrack && typeof s.keyrack === "object" && !Object.keys(s.keyrack).length) delete s.keyrack;
+    for (const k of [EXTRAS, "keyrack"]) {
+      if (s?.[k] && typeof s[k] === "object" && !Object.keys(s[k]).length) delete s[k];
+    }
   }
   return r;
 }

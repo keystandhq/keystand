@@ -1,4 +1,4 @@
-// Learning by recording and self-healing (docs/keyrack-v2-plan.md §4, Phase 3). Pure: the helper
+// Learning by recording and self-healing (docs/keystand-v2-plan.md §4, Phase 3). Pure: the helper
 // (src/helper/server.ts) owns the sessions, the extension does the clicking; this module turns what happened into
 // v2 recipe steps, builds the recipe at `learn finish`, and rewrites a step after a heal.
 //
@@ -32,7 +32,7 @@ export interface Priors {
 }
 
 export interface LearnState {
-  schema: "keyrack.learn/1";
+  schema: "keystand.learn/1";
   site: string;
   domains: string[];
   startUrl: string | null;
@@ -97,11 +97,11 @@ export function stepFor(
   const why = fillProblem(raw);
   if (why) return { error: `not recorded: ${why}` };
   if (kind === "select") {
-    return { step: { type: "customStep", name: "keyrack.select", parameters: { selectors, option: raw } } };
+    return { step: { type: "customStep", name: "keystand.select", parameters: { selectors, option: raw } } };
   }
   const t = fillTemplate(raw, o.label, o.now);
   if (t.templated) {
-    return { step: { type: "customStep", name: "keyrack.fill", parameters: { selectors, value: t.value } } };
+    return { step: { type: "customStep", name: "keystand.fill", parameters: { selectors, value: t.value } } };
   }
   return { step: { type: "change", selectors, value: t.value } };
 }
@@ -109,11 +109,11 @@ export function stepFor(
 export function mintStep(ref: RefInfo): Recorded {
   const selectors = tidySelectors(ref?.selectors);
   if (!selectors.length) return { error: "the mint button has no selector a recipe can keep (snapshot again)" };
-  return { step: { type: "customStep", name: "keyrack.mint", parameters: { selectors } } };
+  return { step: { type: "customStep", name: "keystand.mint", parameters: { selectors } } };
 }
 
 export function readKeyStep(prefix: string | null): Obj {
-  return { type: "customStep", name: "keyrack.readKey", parameters: prefix ? { prefix } : {} };
+  return { type: "customStep", name: "keystand.readKey", parameters: prefix ? { prefix } : {} };
 }
 
 /** Brief facts -> priors (only what lint will accept on the session's domains). */
@@ -154,7 +154,7 @@ export function priorsFromBrief(b: Obj | null, domains: string[]): Priors {
 
 export function newState(site: string, domains: string[], priors: Priors, startUrl: string | null, now = Date.now()) {
   const s: LearnState = {
-    schema: "keyrack.learn/1",
+    schema: "keystand.learn/1",
     site,
     domains,
     startUrl,
@@ -215,7 +215,7 @@ export function buildRecipe(st: LearnState, o: { envVar?: string | null; now?: n
   return r;
 }
 
-/** The step's targeting selectors (click, change, keyrack.* with selectors), or null. */
+/** The step's targeting selectors (click, change, keystand.* with selectors), or null. */
 export function selectorsOf(step: Obj): unknown[] | null {
   if (!step || typeof step !== "object") return null;
   if (step.type === "customStep") return Array.isArray(step.parameters?.selectors) ? step.parameters.selectors : null;

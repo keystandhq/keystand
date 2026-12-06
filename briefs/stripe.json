@@ -1,5 +1,5 @@
 {
-  "format": "keyrack.brief/1",
+  "format": "keystand.brief/1",
   "site": "stripe",
   "name": "Stripe",
   "updated": "2026-12-05",
@@ -55,7 +55,7 @@
     "value": {
       "model": "resources",
       "options": ["Per resource: None, Read or Write (default None)", "Connect: permission for connected accounts", "Access policies (limit where a key can be used)"],
-      "keyrack": {
+      "keystand": {
         "perm read": "Read on the needed resources",
         "perm all": "Write on the needed resources; unrestricted secret keys are not recommended"
       }

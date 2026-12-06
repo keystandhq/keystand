@@ -1,5 +1,6 @@
-// Site briefs (docs/keyrack-v2-plan.md §7.1): sourced facts about a provider's keys, `briefs/<site>.json`,
-// format keyrack.brief/1 (schema/brief.v1.schema.json is the reference; this lint is authoritative). A brief holds
+// Site briefs (docs/keystand-v2-plan.md §7.1): sourced facts about a provider's keys, `briefs/<site>.json`,
+// format keystand.brief/1, or the old keyrack.brief/1 (schema/brief.v1.schema.json is the reference; this lint
+// is authoritative). A brief holds
 // facts, never steps: no steps, selectors or fill values anywhere, so it can never drive the browser. Shares the
 // PII patterns with recipe lint. Pure.
 import { DIGITS_RE, EMAIL_RE, KEY_RE, pyMatch, SITE_RE, UUID_RE } from "./patterns.ts";
@@ -7,7 +8,9 @@ import { isObj, isStr, type LintResult, type Obj } from "./recipe/lint_v1.ts";
 import type { Registry } from "./recipe/lint_v2.ts";
 import { classifyText } from "./injection.ts";
 
-export const FORMAT_BRIEF = "keyrack.brief/1";
+export const FORMAT_BRIEF = "keystand.brief/1";
+/** The format briefs had before the 2026-12-06 rename (still accepted). */
+export const OLD_FORMATS_BRIEF: readonly string[] = ["keyrack.brief/1"];
 export const FACT_FIELDS = [
   "domains",
   "dashboard",
@@ -68,7 +71,9 @@ const hostOk = (h: string, hosts: string[]) => hosts.some((d) => h === d || h.en
 export function lintBrief(b: unknown, site: string | null = null, o: BriefOpts = {}): LintResult {
   const E: string[] = [], W: string[] = [];
   if (!isObj(b)) return [["a brief must be a JSON object"], []];
-  if (b.format !== FORMAT_BRIEF) E.push(`format: must be "${FORMAT_BRIEF}"`);
+  if (b.format !== FORMAT_BRIEF && !OLD_FORMATS_BRIEF.includes(b.format as string)) {
+    E.push(`format: must be "${FORMAT_BRIEF}"`);
+  }
   for (const k of REQUIRED) if (!(k in b)) E.push(`${k}: required`);
   for (const k of Object.keys(b)) if (!TOP.has(k)) E.push(`${k}: unknown field`);
   if (!isStr(b.site) || !pyMatch(SITE_RE, b.site)) E.push("site: lowercase letters, digits, - and _");

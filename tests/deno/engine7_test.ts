@@ -94,7 +94,7 @@ Deno.test("engine 7 fields: v1 -> v2 -> v1 keeps reveal and confirmType; v2 lint
     assertEquals(recipeMinEngine(r), 7, site);
   }
   const fc = v1ToV2(await readJson(`${ROOT}/recipes/firecrawl.json`));
-  const rk = fc.steps.find((s: Obj) => s.name === "keyrack.readKey");
+  const rk = fc.steps.find((s: Obj) => s.name === "keystand.readKey");
   assertEquals(rk.parameters.reveal, { text: "Show API key" });
   // a bad reveal is refused by v2 lint too
   rk.parameters.reveal = { text: "Delete key" };
