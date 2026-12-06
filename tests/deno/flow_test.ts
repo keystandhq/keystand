@@ -634,6 +634,43 @@ both("flow: every chosen store fails and there is no Keychain -> a human revokes
   assert(r.human.action.includes("couldn't be saved anywhere it can be read back"), r.human.action);
 }, { git: true });
 
+both("flow: import respects the Keychain setting (no safety net for an imported value)", async (w0) => {
+  const w = fw(w0);
+  const imp = async (key: string, envFile: string | null = null) =>
+    await (await flowOf(w)).importKey("example", new Secret(key), {
+      varName: "EXAMPLE_API_KEY",
+      start: w.proj,
+      envFile,
+    });
+  // on (the default): the Keychain, as before
+  let r = await imp(KEY);
+  assertEquals(r.delivered.map((d: any) => d.store), ["keychain"]);
+  assertEquals(Object.keys(await keychainItems(w)).length, 1);
+  // off, and no chosen store that can read it back (.env needs --env): refused, stored nowhere
+  await w.f.reset();
+  await w.ledger.edit((es) => {
+    es.splice(0);
+  });
+  await writeCfg(w.home, { keychain: false });
+  const k2 = "ex_" + hexu() + "S".repeat(30);
+  r = await imp(k2);
+  assertEquals([r.status, r.exit], ["needs_human", 2]);
+  assert(r.human.action.includes("Keychain is off"), r.human.action);
+  assertEquals(await keychainItems(w), {});
+  assertEquals(await rows(w), []);
+  // off, with the .env it came from: that .env is where it lives; no Keychain copy
+  await Deno.writeTextFile(w.env, `EXAMPLE_API_KEY=${k2}\n`);
+  r = await imp(k2, w.env);
+  assertEquals([r.status, r.delivered.map((d: any) => d.store)], ["ok", ["env"]]);
+  assertEquals(await keychainItems(w), {});
+  // off for one project only (.keystand.json), global on
+  await writeCfg(w.home, {});
+  await Deno.writeTextFile(`${w.proj}/.keystand.json`, JSON.stringify({ keychain: false }));
+  r = await imp("ex_" + hexu() + "T".repeat(30));
+  assertEquals(r.status, "needs_human");
+  assertEquals(await keychainItems(w), {});
+}, { git: true });
+
 both("flow: Keychain off, write-only stores that succeed leave no Keychain copy", async (w0) => {
   const w = fw(w0);
   await writeCfg(w.home, { keychain: false });

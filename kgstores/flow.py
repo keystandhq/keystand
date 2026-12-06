@@ -702,9 +702,12 @@ class Flow:
             why = net_err or (pending[0]["message"] if pending else "no store took it")
             return result("needs_human", action="minted", site=site, entry=e, var=var, delivered=delivered,
                           pending=pending, notes=notes,
-                          human=human(f"The new key couldn't be saved anywhere it can be read back ({why}); it is in: "
-                                      f"{where}. Revoke it on {site} (keystand-py revoke {e['id']} --yes) and make a "
-                                      "new one once a store works", f"keystand-py revoke {e['id']} --yes"))
+                          human=human(f"The key couldn't be saved anywhere it can be read back ({why}); it is in: "
+                                      f"{where}. Fix the store and import it again", f"keystand-py import {site}")
+                          if source == "import" else
+                          human(f"The new key couldn't be saved anywhere it can be read back ({why}); it is in: "
+                                f"{where}. Revoke it on {site} (keystand-py revoke {e['id']} --yes) and make a "
+                                "new one once a store works", f"keystand-py revoke {e['id']} --yes"))
         return self._outcome("minted", site, e, var, delivered, pending, notes)
 
     def _safety_net(self, e, secret, pl, proj, var, pending, notes):
@@ -752,8 +755,11 @@ class Flow:
         return out
 
     def import_key(self, site, secret, *, var, label=None, account=None, prefix="", source="import", perms=None,
-                   scope=None):
-        """Track a key the user already has: recovery store + ledger (no other delivery).
+                   scope=None, start=None, env_file=None, keychain_only=False):
+        """Track a key the user already has: the Keychain + ledger (no other delivery). With the Keychain turned off
+        ("keychain": false, global or the project's), the chosen stores that can read it back instead, and no
+        safety net (an imported value isn't shown once); none of those -> needs_human. keychain_only: the Cloudflare
+        token creator, which always lives in the recovery store.
         perms/scope (optional): what the user says this key can do, recorded with permsSource "import"."""
         validate("site", site)
         if label is not None:
@@ -772,12 +778,30 @@ class Flow:
                        "source": "import"}
             except _perms.PermsError as x:
                 return result("error", site=site, error=str(x), var=var)
-        pl = _config.Plan([(self.cfg.recovery(), self.cfg.store_opts(self.cfg.recovery() or ""))] if self.cfg.recovery() else [],
-                          self.cfg.recovery(), "import")
+        proj = Project.at(self.cfg, start=start, env_file=env_file) if (start or env_file) else Project()
+        rec_store = self.cfg.recovery()
+        keychain_pl = _config.Plan([(rec_store, self.cfg.store_opts(rec_store))] if rec_store else [], rec_store, "import")
+        if keychain_only:
+            pl = keychain_pl
+        else:
+            try:
+                chosen = self.plan(site, None, proj)
+            except (_config.ConfigError, InvalidIdent) as x:
+                return result("error", site=site, error=str(x), var=var)
+            if chosen.keychain:
+                pl = keychain_pl
+            else:   # the Keychain is off (or missing): the chosen stores that can read it back, no safety net
+                pl = _config.Plan([t for t in chosen.targets if self._readable(t[0]) and (t[0] != "env" or proj.env_file)],
+                                  None, "import", keychain=False)
+            if not pl.targets:
+                return result("needs_human", site=site, var=var, human=human(
+                    "The Keychain is off (or missing) and none of the chosen stores can read a key back, so Keystand won't import "
+                    "(it would be stored nowhere). Choose one (a vault, or .env with --env), or turn the Keychain on "
+                    "(\"keychain\": true)", f"keystand-py import {site} --var {var}"))
         h = self._preflight(pl)
         if h:
             return result("needs_human", site=site, var=var, human=h)
-        return self.record_new(site, secret, pl, Project(), var, label=label, prefix=prefix, account=account,
+        return self.record_new(site, secret, pl, proj, var, label=label, prefix=prefix, account=account,
                                source=source, perms=rec)
 
     # ---------- revoke (after the site said yes) ----------

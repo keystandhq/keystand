@@ -443,6 +443,8 @@ export async function cmdImport(c: Ctx, pos: string[], f: Flags, m: Multi): Prom
     const given = !!(m["--perm"]?.length || m["--scope"]?.length);
     res = await withFlow(c, (fl) =>
       fl.importKey(site, new Secret(v!), {
+        start: Deno.cwd(),
+        envFile: envPath,
         varName,
         label: str(f, "--label"),
         account: str(f, "--account"),

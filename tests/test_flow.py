@@ -218,6 +218,34 @@ class RecoveryTest(Base):
         self.assertEqual((r["status"], r["exit"]), ("needs_human", 2))
         self.assertIn("couldn't be saved anywhere it can be read back", r["human"]["action"])
 
+    def test_import_respects_the_keychain_setting(self):
+        # on (the default): the Keychain, as before
+        r = self.flow().import_key("example", Secret(KEY), var="EXAMPLE_API_KEY", start=self.proj)
+        self.assertEqual([d["store"] for d in r["delivered"]], ["keychain"])
+        self.assertEqual(len(self.keychain_items()), 1)
+        # off, and no chosen store that can read it back (.env needs --env): refused, stored nowhere
+        Fakes.reset()
+        (Path(self.home) / "ledger.json").unlink()
+        write_cfg(self.home, {"keychain": False})
+        k2 = "ex_" + uuid.uuid4().hex + "S" * 30
+        r = self.flow().import_key("example", Secret(k2), var="EXAMPLE_API_KEY", start=self.proj)
+        self.assertEqual((r["status"], r["exit"]), ("needs_human", 2))
+        self.assertIn("Keychain is off", r["human"]["action"])
+        self.assertEqual(self.keychain_items(), {})
+        self.assertFalse((Path(self.home) / "ledger.json").exists() and self.ledger())
+        # off, with the .env it came from: that .env is where it lives; no Keychain copy, no safety net
+        self.env.write_text(f"EXAMPLE_API_KEY={k2}\n")
+        r = self.flow().import_key("example", Secret(k2), var="EXAMPLE_API_KEY", start=self.proj, env_file=self.env)
+        self.assertEqual((r["status"], [d["store"] for d in r["delivered"]]), ("ok", ["env"]))
+        self.assertEqual(self.keychain_items(), {})
+        # off for one project only (.keystand.json), global on
+        write_cfg(self.home, {})
+        (self.proj / ".keystand.json").write_text(json.dumps({"keychain": False}))
+        k3 = "ex_" + uuid.uuid4().hex + "T" * 30
+        r = self.flow().import_key("example", Secret(k3), var="EXAMPLE_API_KEY", start=self.proj)
+        self.assertEqual(r["status"], "needs_human")
+        self.assertEqual(self.keychain_items(), {})
+
     def test_keychain_off_write_only_stores_that_succeed_leave_no_keychain_copy(self):
         write_cfg(self.home, {"keychain": False})
         r = self.get(to="gh-secret:repo=me/app")

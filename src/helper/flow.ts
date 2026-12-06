@@ -173,7 +173,7 @@ export class Flow {
     if (o.ledger) this.ledger = new LedgerOps(o.ledger);
     else throw new Error("Flow needs a ledger (src/core/db.ts ledgerFor(home) or a JSON Ledger)");
     this.cfg = o.cfg;
-    this.env = { ...(o.env ?? Deno.env.toObject()) };
+    this.env = { ...(o.env ?? storeEnv(o.registry ?? STORES)) };
     this.fwd = { ...(o.forwarded ?? {}) };
     this.runner = o.runner;
     this.registry = o.registry ?? STORES;
@@ -1196,11 +1196,17 @@ export class Flow {
         delivered,
         pending,
         notes,
-        human: human(
-          `The new key couldn't be saved anywhere it can be read back (${why}); it is in: ${where}. ` +
-            `Revoke it on ${site} (keystand revoke ${e2.id} --yes) and make a new one once a store works`,
-          `keystand revoke ${e2.id} --yes`,
-        ),
+        human: (o.source ?? "extension") === "import"
+          ? human(
+            `The key couldn't be saved anywhere it can be read back (${why}); it is in: ${where}. ` +
+              "Fix the store and import it again",
+            `keystand import ${site}`,
+          )
+          : human(
+            `The new key couldn't be saved anywhere it can be read back (${why}); it is in: ${where}. ` +
+              `Revoke it on ${site} (keystand revoke ${e2.id} --yes) and make a new one once a store works`,
+            `keystand revoke ${e2.id} --yes`,
+          ),
       });
     }
     return this.outcome("minted", site, e2, varName, delivered, pending, notes);
@@ -1271,8 +1277,14 @@ export class Flow {
     return out;
   }
 
-  /** Track a key the user already has: recovery store + ledger (no other delivery). */
+  /** Track a key the user already has: the Keychain + ledger (no other delivery). With the Keychain turned off
+   * ("keychain": false, global or the project's), the chosen stores that can read it back instead, and no safety
+   * net (an imported value isn't shown once); none of those -> needs_human. keychainOnly: the Cloudflare token
+   * creator, which always lives in the recovery store. */
   async importKey(site: string, secret: Secret, o: {
+    start?: string | null;
+    envFile?: string | null;
+    keychainOnly?: boolean;
     varName: string;
     label?: string | null;
     account?: string | null;
@@ -1317,16 +1329,52 @@ export class Flow {
         return result("error", { site, error: msg(x), variable: varName });
       }
     }
+    const proj = o.start || o.envFile
+      ? await Project.at(this.cfg, { start: o.start ?? null, envFile: o.envFile ?? null })
+      : new Project();
     const r = this.cfg.recovery();
-    const pl: config.Plan = {
+    const keychainPl: config.Plan = {
       targets: r ? [[r, this.cfg.storeOpts(r)]] : [],
       recovery: r,
       source: "import",
       strict: false,
     };
+    let pl = keychainPl;
+    if (!o.keychainOnly) {
+      let chosen: config.Plan;
+      try {
+        chosen = await this.plan(site, null, proj);
+      } catch (x) {
+        if (x instanceof config.ConfigError || x instanceof InvalidIdent) {
+          return result("error", { site, error: msg(x), variable: varName });
+        }
+        throw x;
+      }
+      if (!chosen.keychain) { // the Keychain is off (or missing): the chosen stores that can read it back, no net
+        pl = {
+          targets: chosen.targets.filter(([n]) => this.readable(n) && (n !== "env" || !!proj.envFile)),
+          recovery: null,
+          source: "import",
+          strict: false,
+          keychain: false,
+        };
+      }
+      if (!pl.targets.length) {
+        return result("needs_human", {
+          site,
+          variable: varName,
+          human: human(
+            "The Keychain is off (or missing) and none of the chosen stores can read a key back, so Keystand " +
+              "won't import (it would be stored nowhere). Choose one (a vault, or .env with --env), or turn the " +
+              'Keychain on ("keychain": true)',
+            `keystand import ${site} --var ${varName}`,
+          ),
+        });
+      }
+    }
     const h = await this.preflight(pl);
     if (h) return result("needs_human", { site, variable: varName, human: h });
-    return await this.recordNew(site, secret, pl, new Project(), varName, {
+    return await this.recordNew(site, secret, pl, proj, varName, {
       label: o.label ?? null,
       prefix: o.prefix ?? "",
       account: o.account ?? null,
@@ -1551,6 +1599,24 @@ export const howToChoose = (site: string) =>
 
 function pyQ(s: string): string {
   return s.includes("'") && !s.includes('"') ? `"${s}"` : `'${s.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`;
+}
+
+/** The process env a store may see: only its allowlisted auth variables, read one by one (a compiled binary may
+ * read only the variables its profile names, so the whole environment can't be listed). */
+export function storeEnv(registry: Record<string, typeof Store>): Record<string, string> {
+  try {
+    return Deno.env.toObject();
+  } catch { /* baked --allow-env=<list>: read the names one by one */ }
+  const out: Record<string, string> = {};
+  for (const cls of Object.values(registry)) {
+    for (const k of cls.authEnv) {
+      try {
+        const v = Deno.env.get(k);
+        if (v !== undefined) out[k] = v;
+      } catch { /* not in this binary's allowlist */ }
+    }
+  }
+  return out;
 }
 
 /** One pointer's identity for sets: Python's (store, loc) tuple. */

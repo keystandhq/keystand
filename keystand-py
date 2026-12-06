@@ -3977,7 +3977,8 @@ def cmd_import(a) -> int:
         perms, scope = perms_args(a)
         given = bool(getattr(a, "perm", None) or getattr(a, "scope", None))
         res = flow().import_key(a.site, Secret(vals[-1]), var=a.var, label=a.label, account=a.account, prefix=a.prefix,
-                                perms=perms if given else None, scope=scope if given else None)
+                                perms=perms if given else None, scope=scope if given else None, start=os.getcwd(),
+                                env_file=env)
     except (InvalidIdent, storeconfig.ConfigError, kgperms.PermsError) as x:
         res = storeflow.result("error", site=a.site, error=str(x))
     return emit(res, False)

@@ -25,7 +25,7 @@ keystand where --backfill              # fingerprints for older ledger rows (val
 keystand rotate <id|label> [--dry-run] [--grace 3d] [--include-unconfirmed] [--redeploy] [--repo P] [--json]
 keystand rotate --expiring 14d | --finish | --resume [id]   # keystand.rotate/1; exit 0/2/3/1 (id: unique id/prefix/label)
 keystand list [--json] [--perm p] [--scope k=v] [--label glob] | import [--label] [--perm] [--scope]
-                                     # ledger (destinations, pending, expiry, last check, perms); import = recovery store + ledger
+                                     # ledger (destinations, pending, expiry, last check, perms); import = Keychain + ledger (Keychain off: the chosen stores that can read it back, else exit 2)
 keystand-py list --check               # also check each key via the helper (Deno: keystand check)
 keystand list [--local]                # also keys known only from vault facts ("read from 1Password"; --json: fromVaults)
 keystand check [<id>|<site>] [--json]  # validity via the recipe's check endpoint -> ledger validity/checkedAt
