@@ -59,17 +59,18 @@
     "note": "Costs a few tokens of the free allowance; bogus 401."
   },
   "revoke": {
-    "rowButton": "Delete",
+    "rowButton": null,
+    "rowButtonSelector": "[data-state=\"closed\"].text-red-500",
     "menuItem": null,
     "nativeConfirm": null,
-    "confirmButton": "Delete",
-    "note": "UNVERIFIED"
+    "confirmButton": "Revoke key",
+    "note": "Row has two icon-only shadcn buttons (both data-state=closed): neutral and text-red-500 (destructive). The red one opens a confirm dialog with buttons cancel / 'Revoke key' / close; 'Revoke key' confirms."
   },
   "learnedBy": "agent",
   "learnedAt": "2026-12-05T00:00:00Z",
   "verified": {
-    "level": "docs-only",
-    "at": "2026-12-05",
-    "notes": "needs human / partial 2026-12-05: Google sign-in created the account (Terms agreed, org 'keyrack-test' created, default project). Create new secret key > name > Project select maps (Radix combobox opens) but its option 'default project' is not clickable by text (a click lands on the header breadcrumb), so no key could be created; no key exists on site. Check endpoint (POST /v1/embeddings, bogus 401) and the rest are unverified. | Engine 7 live run 2026-12-05 did not start: 'Timed out waiting for you to log in' (kind needs-login). Needs human: re-login. Level unchanged. | Engine 7 round 2 (2026-12-05): needs-login is REAL: the dashboard redirects to the Auth0 login page in the profile-b profile. Needs the human to sign in again; not re-tested."
+    "level": "lifecycle",
+    "at": "2026-12-06",
+    "notes": "Full live cycle 2026-12-06 through Keyrack: Google SSO sign-in (two clicks on the account chooser, no password typed), canary ALL steps (the option click pick:last handles the project breadcrumb), mint (pa- key), check valid, match strong (row name + masked display + Never used), revoke end-to-end: the row's icon-only destructive trigger [data-state=closed].text-red-500 opens a confirm dialog (cancel / 'Revoke key' / close) and 'Revoke key' deletes the key; .env and Keychain copies were removed by the revoke. The row buttons have no aria-haspopup and no text, so the engine's row-scoped selector now also walks open shadow roots and refusals list what the row/dialog actually contains (engine fix 2026-12-06). The site-made 'default_abilities' key row is never touched."
   }
 }

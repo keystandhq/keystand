@@ -698,7 +698,7 @@
    "recipe": "recipes/huggingface.json",
    "display": {
     "shape": "HEAD_TAIL",
-    "maskChar": "…",
+    "maskChar": "\u2026",
     "note": "first and last few chars; counts unverified",
     "confidence": "docs"
    },
@@ -846,15 +846,31 @@
    "brief": "briefs/assemblyai.json",
    "recipe": null,
    "display": {
-    "shape": "FULL_VALUE",
-    "note": "sources conflict: partially hidden with reveal",
-    "confidence": "unverified"
+    "shape": "HEAD_TAIL",
+    "head": 5,
+    "tail": 5,
+    "maskChar": "...",
+    "confidence": "verified-live",
+    "note": "live rows page masks existing keys 5+5 (xxxxx...xxxxx style); no reveal control seen"
    },
    "shownOnce": false,
    "listApi": null,
    "regexFrom": "provider docs",
    "confidence": "unverified",
-   "sources": [],
+   "sources": [
+    {
+     "kind": "docs",
+     "url": "https://www.assemblyai.com/docs/getting-started/authenticating",
+     "checked": "2026-12-05",
+     "note": "official docs describe the secret key's use but state no key format"
+    },
+    {
+     "kind": "live",
+     "url": "https://www.assemblyai.com/app/",
+     "checked": "2026-12-05",
+     "note": "keys page masks existing keys 5+5; the full value is shown only at creation"
+    }
+   ],
    "selfTest": {
     "matches": [
      {
@@ -1018,8 +1034,8 @@
    "display": {
     "shape": "PREFIX_HEAD",
     "head": 8,
-    "maskChar": "…",
-    "note": "Token column 're_XXXXXXXX…' from memory",
+    "maskChar": "\u2026",
+    "note": "Token column 're_XXXXXXXX\u2026' from memory",
     "confidence": "unverified"
    },
    "shownOnce": true,
@@ -1627,8 +1643,8 @@
    "display": {
     "shape": "PREFIX_HEAD",
     "head": 5,
-    "maskChar": "•",
-    "example": "sb_secret_Fk7Qz••••••••",
+    "maskChar": "\u2022",
+    "example": "sb_secret_Fk7Qz\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022",
     "confidence": "unverified"
    },
    "shownOnce": false,

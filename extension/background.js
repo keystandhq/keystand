@@ -998,6 +998,67 @@ async function handleJob(job, opt = {}) {
       const t = await workTab(ses);
       return { data: await inPage(t.id, clearRunState) };
     }
+    case "closetabs": { // agent hygiene: close this profile's tabs on finished site hosts. Only exact
+      // host matches from the caller's list; this session's work tab is always kept.
+      const keep = await workTab(ses);
+      const hosts = Array.isArray(a.hosts) ? a.hosts.map((h) => String(h).toLowerCase().trim().replace(/^\.+/, ""))
+        .filter((h) => /^[a-z0-9.-]+$/.test(h) && h.includes(".")) : [];
+      if (!hosts.length) throw new Error("closetabs needs hosts (comma-separated site hosts)");
+      const tabs = await chrome.tabs.query({});
+      const closed = [];
+      const failed = [];
+      for (const tab of tabs) {
+        let host = null;
+        try { host = new URL(tab.url || "").hostname.toLowerCase(); } catch (_) { continue; }
+        if (!hosts.some((h) => host === h || host.endsWith("." + h))) continue;
+        if (tab.id === keep.id) continue;
+        try { await chrome.tabs.remove(tab.id); closed.push(host); }
+        catch (e) { failed.push({ host, error: String((e && e.message) || e) }); }
+      }
+      let keptHost = null;
+      try { keptHost = new URL(keep.url || "").hostname; } catch (_) {}
+      return { data: { closed, failed, kept: keptHost } };
+    }
+    case "tabs": { // read-only census of this profile's open tabs (host, short path, title)
+      const tabs = await chrome.tabs.query({});
+      const out = [];
+      for (const t of tabs) {
+        let host = null, path = null;
+        try { const u = new URL(t.url || ""); host = u.hostname; path = u.pathname.slice(0, 40); } catch (_) {}
+        out.push({ id: t.id, host, path, title: (t.title || "").slice(0, 60), active: !!t.active });
+      }
+      return { data: { count: out.length, tabs: out } };
+    }
+    case "tidytabs": { // close duplicate-host tabs (the active one wins per host) and stray new-tab
+      // or blank pages (inactive only). Gmail, the work tab and whatever the user is looking at stay.
+      const keep = await workTab(ses);
+      const tabs = await chrome.tabs.query({});
+      const seen = new Map(); // host -> kept tab
+      const closed = [];
+      for (const t of tabs) {
+        let host = "(no-url)";
+        try { host = new URL(t.url || "").hostname.toLowerCase(); } catch (_) {}
+        const junk = host === "(no-url)" || host === "newtab" || host === "new-tab-page";
+        if (t.id === keep.id) { // the work tab always wins its host, even if a duplicate came first
+          const prev = seen.get(host);
+          if (prev) { await chrome.tabs.remove(prev.id).catch(() => {}); closed.push(host); }
+          seen.set(host, t);
+          continue;
+        }
+        const prev = seen.get(host);
+        if (prev) {
+          const loser = t.active && !prev.active ? prev : t;
+          await chrome.tabs.remove(loser.id).catch(() => {});
+          closed.push(host);
+          if (loser !== t) continue;
+          seen.set(host, t);
+          continue;
+        }
+        if (junk && !t.active) { await chrome.tabs.remove(t.id).catch(() => {}); closed.push(host); continue; }
+        seen.set(host, t);
+      }
+      return { data: { closed, remaining: seen.size } };
+    }
     case "snapshot": {
       // Playwright-style ref tree, keys masked, input values hidden except args.showValues. Runs in the
       // extension's isolated world so the element map (refs, per-document epoch) is out of the page's reach.

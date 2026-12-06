@@ -2189,7 +2189,7 @@ if "--session" in sys.argv:
     _i = sys.argv.index("--session")
     SESSION = sys.argv[_i + 1] if _i + 1 < len(sys.argv) else None
     del sys.argv[_i:_i + 2]
-DRIVE_CMDS = ("open", "look", "screenshot", "rowclick", "rows", "click", "fill", "readkey", "save", "clear")
+DRIVE_CMDS = ("open", "look", "screenshot", "rowclick", "rows", "click", "fill", "readkey", "save", "clear", "closetabs", "tabs", "tidytabs")
 SESSION_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 
 
@@ -4172,6 +4172,10 @@ def main():
     f.add_argument("selector")
     f.add_argument("value")
     sub.add_parser("clear", help="forget in-page run state (baseline keys, pre-mint snapshots)")
+    ct = sub.add_parser("closetabs", help="close this profile's tabs on the given site hosts (the work tab is kept)")
+    ct.add_argument("hosts", help="comma-separated site hosts, e.g. clerk.com,pinecone.io")
+    sub.add_parser("tabs", help="list this profile's open tabs (host, short path, title)")
+    sub.add_parser("tidytabs", help="close duplicate-host tabs and stray new-tab pages (actives stay)")
     rk = sub.add_parser("readkey", help="grab the new key from the page into .env")
     rk.add_argument("--prefix", default="")
     rk.add_argument("--env", default=".env")
@@ -4312,6 +4316,8 @@ def main():
         elif a.cmd == "save":
             body.update(site=a.site)
             body["args"] = {"envVar": a.var}
+        elif a.cmd == "closetabs":
+            body["args"] = {"hosts": [h.strip().lower() for h in a.hosts.split(",") if h.strip()]}
         if SESSION and a.cmd in DRIVE_CMDS:
             if not SESSION_RE.fullmatch(SESSION):
                 sys.exit("keyrack: --session: letters, digits, - and _ (up to 40)")

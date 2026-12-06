@@ -828,17 +828,42 @@ function listKeyRows(opts) {
     const alts = (Array.isArray(want.text) ? want.text : [want.text]).map(norm).filter(Boolean);
     const label = (b) => norm(b.innerText || b.getAttribute("aria-label") || b.title);
     const fits = (b) => alts.includes(label(b)) || alts.some((a) => label(b).includes(a));
+    // Row-scoped query that also sees open shadow roots inside the row (Clerk/Voyage mount row
+    // controls behind them; the plain query finds nothing). Self-contained: runs injected.
+    const deepAll = (root, sel) => {
+      let out = [];
+      try { out = [...root.querySelectorAll(sel)]; } catch (_) { return []; }
+      const walk = (r) => {
+        let all = [];
+        try { all = r.querySelectorAll("*"); } catch (_) { return; }
+        for (const el of all) {
+          if (el.shadowRoot) {
+            try { out.push(...el.shadowRoot.querySelectorAll(sel)); } catch (_) {}
+            walk(el.shadowRoot);
+          }
+        }
+      };
+      walk(root);
+      return out;
+    };
     let btn = null;
+    // Compact element description for refusal messages; attribute values are masked like row ids.
+    const desc = (el) => `<${el.tagName.toLowerCase()}${[...el.attributes].slice(0, 4).map((a) =>
+      ` ${a.name}=${(a.value || "").replace(KEY_RE, "[KEY]")}`).join("")}>`;
     if (want.selector) {
       // An icon-only control (no text, no aria-label): a CSS selector evaluated inside this row only.
-      let els;
-      try { els = [...row.el.querySelectorAll(want.selector)]; } catch (_) { return { clicked: false, reason: "bad rowButtonSelector" }; }
-      if (els.length !== 1) return { clicked: false, reason: `${els.length} elements match rowButtonSelector in that row` };
+      const els = deepAll(row.el, want.selector);
+      if (!els.length) {
+        // Say what the row actually has, so the recipe can be fixed from one run (see voyage's trigger).
+        const cand = deepAll(row.el, "button, [role=button], [aria-haspopup], [aria-expanded]");
+        return { clicked: false, reason: `bad rowButtonSelector (0 matched); the row has: ${cand.map(desc).join(" ") || "no controls"}` };
+      }
+      if (els.length !== 1) return { clicked: false, reason: `${els.length} match rowButtonSelector in that row: ${els.slice(0, 4).map(desc).join(" ")}` };
       if (alts.length && !fits(els[0])) return { clicked: false, reason: "rowButtonSelector element doesn't carry the rowButton label" };
       btn = els[0];
     } else {
       if (!alts.length) return { clicked: false, reason: "no rowButton label" };
-      const btns = [...row.el.querySelectorAll("button, a, [role=button]")];
+      const btns = deepAll(row.el, "button, a, [role=button]");
       let tier = btns.filter((b) => alts.includes(label(b)));
       if (!tier.length) tier = btns.filter((b) => alts.some((a) => label(b).includes(a)));
       tier = tier.filter((b) => !tier.some((o) => o !== b && o.contains(b)));
@@ -992,7 +1017,10 @@ function revokeStep(a) {
   // never the row button again (an inline confirm in the row, or a dialog label equal to the row button's)
   const t = best([...box.querySelectorAll("button, [role=button], input[type=submit], a")].filter((b) => visible(b) && b !== ctx.trigger && !b.contains(ctx.trigger)));
   if (t.length > 1) return { ok: false, refuse: true, why: `${t.length} confirm buttons match` };
-  if (!t.length) return { ok: false, why: "confirm button not found in the dialog" };
+  if (!t.length) { // name the dialog's actual buttons so the recipe can be fixed from one run
+    const all = [...box.querySelectorAll("button, [role=button], input[type=submit], a")].filter((b) => visible(b) && b !== ctx.trigger && !b.contains(ctx.trigger));
+    return { ok: false, why: `confirm button not found in the dialog; it has: ${all.map((b) => `"${norm(label(b)) || "(unlabeled)"}"`).join(", ") || "no buttons"}` };
+  }
   if (t[0].disabled || t[0].hasAttribute("disabled") || t[0].getAttribute("aria-disabled") === "true") return { ok: false, why: "confirm button disabled" };
   return click(t[0]);
 }
