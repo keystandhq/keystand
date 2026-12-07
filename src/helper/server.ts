@@ -268,7 +268,7 @@ export class Helper {
     const have = this.engines.get(who) ?? 1;
     if (have < need) {
       return `this recipe needs Keystand engine ${need}, but the extension in ${who} has engine ${have}. ` +
-        "Update the Keystand extension (pull the repo, then `keystand-py reload` or reload it in chrome://extensions).";
+        "Update the Keystand extension (pull the repo, then `keystand reload` or reload it in chrome://extensions).";
     }
     return null;
   }
@@ -900,7 +900,7 @@ export class Helper {
       if (have < want) {
         return json(409, {
           error: `this recipe needs Keystand engine ${want}, but the extension in ${rt.target} has engine ${have}. ` +
-            "Update the Keystand extension (pull the repo, then `keystand-py reload` or reload it in chrome://extensions).",
+            "Update the Keystand extension (pull the repo, then `keystand reload` or reload it in chrome://extensions).",
           kind: "engine",
         });
       }

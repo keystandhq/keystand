@@ -153,7 +153,7 @@ export class Rotator {
     if (!e) return "no such key";
     if (["keystand-token-creator", "keyrack-token-creator", "keygal-token-creator"].includes(e.label)) {
       return "that is Keystand's Cloudflare token creator; rotate it in the Cloudflare dashboard, then " +
-        "`keystand-py cloudflare setup`";
+        "`keystand cloudflare setup`";
     }
     if (e.derivedFrom) return `this key is derived from ${e.derivedFrom}; rotate that one`;
     if (e.status !== "active") return `key is ${e.status}, not active`;

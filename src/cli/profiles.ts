@@ -294,7 +294,7 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
         lines.push([
           "warn",
           `extension in ${x.profile} has engine ${x.engine || 1}; this build runs engine ${ENGINE}`,
-          "reload Keystand in that profile (keystand-py reload, or chrome://extensions)",
+          "reload Keystand in that profile (keystand reload, or chrome://extensions)",
         ]);
       }
     }

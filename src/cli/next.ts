@@ -412,7 +412,7 @@ export async function cmdGetDry(
   }
   if (!flags["--dry-run"]) {
     c.err(
-      "keystand: Phase 2 only resolves (get --dry-run); minting stays with the Python `keystand-py get` until Phase 4",
+      "keystand: get without --dry-run mints through the helper (keystand get <site>)",
     );
     return 2;
   }

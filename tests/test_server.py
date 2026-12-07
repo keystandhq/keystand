@@ -196,7 +196,7 @@ class GetThroughHelperTest(unittest.TestCase):
         self.assertEqual([d["store"] for d in res["delivered"]], ["keychain"])
         self.assertIn(CF.CREATOR_ONLY_NOTE, res["notes"])
         self.assertFalse((self.home / ".env").exists() and key in (self.home / ".env").read_text())
-        e = json.loads(kg.LEDGER.read_text())[0]
+        e = next(x for x in json.loads(kg.LEDGER.read_text()) if x.get("id") == res["key_id"])
         self.assertEqual((e["label"], e["var"]), (CF.CREATOR_LABEL, CF.CREATOR_VAR))
         self.assertEqual([p_["store"] for p_ in e["pointers"]], ["keychain"])
 
