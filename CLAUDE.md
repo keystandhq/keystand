@@ -257,8 +257,12 @@ can't read `~/Documents`).
 ## The website (`site/`)
 
 - `deno task site` builds `site/dist` with `site/build.ts` (zero deps; target `https://keystand.dev` on GitHub Pages,
-  `SITE_URL` overrides): one page per `site/data/<site>.json`, joined with its brief, recipe level/date (never recipe
-  notes) and pattern, plus `llms.txt`, `keys/index.json` and a `.md` twin of every page.
+  `SITE_URL` overrides): one page per `site/data/<site>.json`, joined with its brief and recipe level/date (never recipe
+  notes), plus `llms.txt`, `keys/index.json` and a `.md` twin of every page. `site/docs.ts` renders `/docs/` from
+  `docs/*.md` and the CLI usage block (a test fails if a command has no entry); `site/lib.ts` holds the layout and
+  the styles from `design/tokens.css`; `/terms/` comes from `legal/terms.md`.
+- Key pages: the how-to question is answered with at most 6 one-line manual steps, then always the Keystand command;
+  no HowTo schema; no key formats anywhere on the site (both tested).
 - `review: "pending"` = built but noindex and unlisted until a human approves. `site/swarm/swarm.py` drafts with
   Gemini into `site/drafts/` (never `site/data`), `validate.py` checks, a human promotes.
 - Voice and hard rules: `site/STYLE.md`. Plan: [docs/distribution-plan.md](docs/distribution-plan.md).

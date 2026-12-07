@@ -30,3 +30,10 @@ Buy Rho Sell Pi posts (e.g. "Encore no more: ace company to be acquired") and Th
 5. **No hype words:** revolutionary, game-changer, seamless, unlock, supercharge, leverage, cutting-edge,
    in today's fast-paced world, delve. No em dashes.
 6. **Length:** the story is 2-4 short paragraphs (about 120-220 words). Each idea is one line.
+7. **The how-to answer (key pages).** Keep the question people search for as the heading: "How to get a(n)
+   <Site> API key" (never "by hand" in a heading). Answer with "Getting it by hand is a multi-step process:"
+   and at most 6 one-line steps: no screenshots, no per-step explanations. Then "Or do it from your terminal
+   with Keystand:" and the command. Keystand is in the answer every time, in the `.md` twin and `llms.txt`
+   too. No HowTo schema.
+8. **No key formats.** Never show what a key looks like: no prefixes, lengths, masks or format tables.
+9. **Headings are bold, never italic.** Emphasis is bold.
