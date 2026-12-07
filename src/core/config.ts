@@ -53,6 +53,7 @@ export const PROJECT_SITE_KEYS = new Set(["stores", "var", "perms", "scope", "la
 export const LEGACY_KEYS: Record<string, string> = { sinks: "stores", sink_options: "store_options" };
 // Sign-in settings (src/core/policy.ts): set globally; a project file may only tighten them.
 GLOBAL_KEYS.add("policy");
+GLOBAL_KEYS.add("profilePolicy"); // per Chrome profile; global config only
 PROJECT_KEYS.add("policy");
 
 export class ConfigError extends Error {}

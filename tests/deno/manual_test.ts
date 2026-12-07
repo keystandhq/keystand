@@ -36,11 +36,12 @@ const V1 = {
   verified: { level: "minted", at: "2026-12-05T00:00:00Z" },
 };
 
-async function setup(failStep: number) {
+async function setup(failStep: number, config: unknown = null) {
   const home = await Deno.makeTempDir({ prefix: "keyrack-deno-manual-" });
   allowTestRoots(home);
   const kr = `${home}/.keyrack`;
   await Deno.mkdir(`${kr}/recipes`, { recursive: true });
+  if (config) await Deno.writeTextFile(`${kr}/config.json`, JSON.stringify(config));
   await Deno.writeTextFile(`${kr}/recipes/mockdash.json`, JSON.stringify(V1, null, 2));
   const fake = await fakeTools(home);
   const oldPath = Deno.env.get("PATH") ?? "", oldHome = Deno.env.get("HOME");
@@ -213,6 +214,36 @@ Deno.test({
       assert(g.status !== 200 || g.body.result?.action !== "manual", g.text);
       const token = t.jobs[0].args.manual.token as string;
       assertEquals((await t.manual({ site: "mockdash", token, key: FAKE_KEY })).status, 410);
+    } finally {
+      await t.close();
+    }
+  },
+});
+
+Deno.test({
+  name: "a get job carries the routed Chrome profile's own settings (config.json profilePolicy)",
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const t = await setup(1, {
+      version: 1,
+      policy: { sign_up: true },
+      profilePolicy: {
+        "me@example.com": { sign_in: false, sign_up: false, magic_links: true },
+        "other@example.com": { email_codes: false },
+      },
+    });
+    try {
+      await t.get();
+      assertEquals(t.jobs[0].profile, "me@example.com");
+      assertEquals(t.jobs[0].args.policy, {
+        sign_in: false,
+        sign_up: false,
+        accept_terms: false,
+        email_codes: true,
+        magic_links: true,
+        sso_providers: ["google", "github", "microsoft"],
+      });
     } finally {
       await t.close();
     }

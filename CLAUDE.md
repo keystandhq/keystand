@@ -205,6 +205,8 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
   extension, `extension/signin.js`, 2026-12-07; live test pending).
 - Sign-in/sign-up are gated by `policy` settings; only a human at a TTY can loosen them; projects and env can only
   tighten. A job without a policy (an older helper) gets none: the extension just waits.
+- Per Chrome profile: global-config `profilePolicy` overrides `policy` for jobs routed to that profile (looser or
+  tighter); any change that loosens any profile's effective value needs a human typing "yes" at a TTY.
 - The extension detects login and re-auth pages, tries the sign-in routes the policy allows, and otherwise
   waits (badge, window focused).
 - **Finish by hand:** a run that fails at or after the mint step may have made a key, so it is never retried. The

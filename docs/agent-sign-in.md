@@ -42,9 +42,11 @@ none.
 
 ## Settings
 
-The global `~/.keystand/config.json` holds them under `"policy"`; `keystand settings` / `keystand-py settings` show
-the effective values and where each came from, `settings set <name> on|off` changes one
-([cli.md](cli.md#sign-in-settings)).
+The global `~/.keystand/config.json` holds them under `"policy"` (the default for every Chrome profile) and, per
+Chrome profile, under `"profilePolicy": {"<profile email>": {<any subset>}}`; `keystand settings` / `keystand-py
+settings` show the effective values and where each came from (default, global config, profile config, project),
+`settings set <name> on|off [--profile EMAIL]` changes one, `settings unset <name> --profile EMAIL|--all-profiles`
+removes a profile's own value ([cli.md](cli.md#per-chrome-profile)).
 
 | Setting | Default | Allows |
 |---|---|---|
@@ -57,14 +59,23 @@ the effective values and where each came from, `settings set <name> on|off` chan
 
 Rules (enforced and tested in both builds):
 
+- Effective policy for a job: defaults, then the global `policy`, then the routed profile's `profilePolicy` entry
+  (may loosen or tighten; the email matches ignoring case), then the project's tightening. A job routed to no profile
+  (nobody connected when it was queued) gets the global values. Only the global config may hold `profilePolicy`; a
+  project file with it is refused.
 - **Loosening** (off -> on, adding a provider) needs a human at a real terminal: refused when stdin or stdout isn't a
-  TTY, or with `--json`; the prompt says what the setting allows and only a typed `yes` applies it. No flag bypasses
-  it. **Tightening** works anywhere, so agents may tighten.
+  TTY, or with `--json`; the prompt says what the setting allows and for which profiles, and only a typed `yes`
+  applies it. No flag bypasses it. A change loosens when it makes the effective value looser for any profile or for
+  an unrouted job: a global `set` that a profile without its own value inherits, a profile `set`, or an `unset` whose
+  global value is looser than the profile's own. **Tightening** works anywhere, so agents may tighten.
+- `--profile EMAIL` must name a profile Keystand knows (`sites.json`, `profiles.json`); an unknown one is refused with
+  the list, and `--force-unknown-profile` is honoured only at a terminal. `KEYSTAND_PROFILE` never picks it.
 - A project's `.keystand.json` `policy` may only tighten (a `false`, a narrower provider list); a loosening value is
   ignored and shown as such. No `KEYSTAND_*` env var is read for the policy.
-- The helper sends the effective policy with every get job (`args.policy`). The extension enforces it, and a job
+- The helper sends the effective policy for the job's routed profile with every get job (`args.policy`). The extension enforces it, and a job
   without one (an older helper; a popup run) gets **no** sign-in and no sign-up: it waits for the human as before.
-  A broken policy (bad JSON, unknown names, wrong types) fails closed: everything off.
+  A broken policy (bad JSON, unknown names, wrong types, in `policy` or any `profilePolicy` entry) fails closed:
+  everything off.
 - A blocked route logs `signin: <route> stopped (policy)`.
 
 ## Recipe and engine

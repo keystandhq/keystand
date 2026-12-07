@@ -245,6 +245,19 @@ class ManualFinishTest(unittest.TestCase):
                                                      "email_codes": True, "magic_links": False,
                                                      "sso_providers": ["google", "github", "microsoft"]})
 
+    def test_get_job_carries_the_routed_profiles_policy(self):
+        # config.json profilePolicy: the job routed to a@example.com gets that profile's own values
+        (kg.HOME / "config.json").write_text(json.dumps({
+            "version": 1, "policy": {"sign_up": True},
+            "profilePolicy": {"a@example.com": {"sign_in": False, "sign_up": False, "magic_links": True},
+                              "b@example.com": {"email_codes": False}}}))
+        with Server() as s:
+            _code, _out, job = self.failed_get(s)
+            self.assertEqual(job["profile"], "a@example.com")
+            self.assertEqual(job["args"]["policy"], {"sign_in": False, "sign_up": False, "accept_terms": False,
+                                                     "email_codes": True, "magic_links": True,
+                                                     "sso_providers": ["google", "github", "microsoft"]})
+
     def test_finish_by_hand_end_to_end(self):
         with Server() as s:
             code, out, job = self.failed_get(s)
