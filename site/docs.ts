@@ -299,8 +299,9 @@ export const COMMANDS: Record<string, Cmd> = {
   rotate: { group: "rotate", summary: "Make a new key, put it everywhere the old one was, and retire the old one after a grace period. --dry-run shows the plan; --finish revokes retired keys nothing uses any more." },
   revoke: { group: "rotate", summary: "Revoke a key on the website itself, then delete every stored copy, the recovery store last. Only keys Keystand made, only after it matched the exact row. Never retried." },
   // init / up
-  init: { group: "init", summary: "Scan a repo: which keys it needs, which vault it uses, how it runs. Writes .keystand.json after you confirm (or --yes)." },
+  init: { group: "init", summary: "Scan a repo or app folder: which keys it needs, how it stores and reads them, and which store to use and why. Writes .keystand.json after you confirm (or --yes); --apply-wiring runs the dev scripts under your vault's runner." },
   up: { group: "init", summary: "Get every key .keystand.json lists: reuse first, check that every store is ready, then make only what's missing." },
+  copy: { group: "init", summary: "Copy keys from one store to another (a .env to Doppler, Doppler to 1Password) without printing them. Shows the plan first; --migrate removes the old copy only after the new one checks out." },
   stores: { group: "init", summary: "Every store: installed, ready, mode, and one next step per line." },
   // settings
   settings: { group: "settings", summary: "Show the sign-in and sign-up settings and where each value came from. settings set turns one on or off; only you, at a terminal, typing yes, can turn one on." },
@@ -357,7 +358,7 @@ const GROUPS: Group[] = [
   { id: "get", title: "get", intro: "The command your agent runs when a key is missing. It reuses before it makes anything new, and it never prints the key." },
   { id: "list", title: "list, check, where", intro: "See what Keystand knows about your keys, whether they still work and where every copy lives. None of these ever shows a value." },
   { id: "rotate", title: "rotate, revoke", intro: "Replace a key everywhere it lives, or kill it on the site and clean up every copy. Ask the human before either." },
-  { id: "init", title: "init, up, stores", intro: "Set up a whole repo at once: find the keys it needs, choose where they go, then get them all." },
+  { id: "init", title: "init, up, copy, stores", intro: "Set up a whole repo at once: find the keys it needs, choose where they go, move the ones you have, then get the rest." },
   { id: "settings", title: "settings", intro: "What Keystand may do on a sign-in or sign-up page. Loosening a setting is a human's decision at a terminal; tightening works anywhere." },
   { id: "profiles", title: "profiles", intro: "Which Chrome profile, and which account on the site, a key is made in. Keystand never guesses between two." },
   { id: "learn", title: "learn, heal, recipes", intro: "Teach Keystand a new site, fix one whose page changed, and the drive commands both use. Everything runs in a session's own tab, and nothing goes past the create click without approval." },
