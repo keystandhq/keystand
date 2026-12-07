@@ -1,0 +1,145 @@
+// The Deno suite, one `deno test` process per test file, several at a time (deno task test / test:quick).
+//
+// Why processes and not `deno test --parallel`: --parallel runs the files as workers inside ONE process, and many
+// tests set HOME, PATH or KEYSTAND_* with Deno.env.set or Deno.chdir for their duration (tests/deno/_fakes.ts
+// withFakeEnv and others). Those are process-wide, so one file restoring the real HOME while another runs could
+// point it at the real ~/.keystand. A process per file keeps every file's env, cwd and module state its own; the
+// rest is already per test (temp HOMEs, ports picked by the OS, fake CLIs in the temp HOME).
+//
+//   deno task test                     every file (CI, before a push)
+//   deno task test:quick               the quick tier: every file except SLOW below (the dev loop)
+//   deno task test:quick tests/deno/rotate_test.ts   ... plus the files you touched
+//   deno task test -- --jobs 4         fewer at a time (default: the CPU count, at most 8)
+//   deno task test -- --serial         the old way: one `deno test` over the whole folder
+
+export const DIR = "tests/deno";
+
+/** Files left out of the quick tier: differential runs against the Python build, end-to-end runs through the real
+ * extension under Node, and suites that spawn hundreds of fake-CLI processes. Each rule they guard also has a fast
+ * test in the quick tier (named after the colon), or is a Python/TS parity check. */
+export const SLOW: Record<string, string> = {
+  "diff_test.ts": "TS vs Python lint/ledger/CLI parity (75 s; lint mutation corpus)",
+  "diff4_test.ts": "TS vs Python on every JSON command (16 s)",
+  "differences_test.ts": "the intentional TS/Python differences (6 s)",
+  "dryrun_test.ts": "get --dry-run parity for every recipe (6 s)",
+  "init_up_test.ts": "init/up/copy parity on fixture repos (44 s)",
+  "phase3_e2e_test.ts": "MCP -> helper -> real background.js e2e (45 s; approval timeouts)",
+  "phase4_e2e_test.ts": "get -> check -> revoke e2e through the real background.js (50 s)",
+  "rotate_test.ts": "the rotate state machine on both ledgers (39 s)",
+  "multi_machine_test.ts": "vault facts across machines (24 s): the row gate is in facts_test",
+  "stores_contract_test.ts":
+    "every store's contract via fake CLIs (48 s): Secret/runner/redaction are in stores_core_test",
+  "facts_stores_test.ts": "facts in every store (7 s)",
+  "profiles_test.ts": "profiles/doctor parity (10 s): profilePolicy loosening is in policy_test",
+};
+
+/** In the quick tier only, these files run just the tests matching the filter. flow_test runs every case on both
+ * ledgers ([db], the default, and the legacy [json]); quick runs the [db] half. */
+export const QUICK_FILTER: Record<string, string> = {
+  "flow_test.ts": "/\\[db\\]$/",
+};
+
+/** Slowest first, so the long files don't start last (rough seconds from a serial run). */
+const WEIGHT: Record<string, number> = {
+  "diff_test.ts": 76,
+  "phase4_e2e_test.ts": 50,
+  "stores_contract_test.ts": 48,
+  "phase3_e2e_test.ts": 45,
+  "init_up_test.ts": 44,
+  "flow_test.ts": 39,
+  "rotate_test.ts": 39,
+  "multi_machine_test.ts": 24,
+  "helper_test.ts": 18,
+  "diff4_test.ts": 17,
+  "learn_test.ts": 16,
+  "profiles_test.ts": 10,
+  "where_test.ts": 8,
+};
+
+const PERMS = [
+  "--no-prompt",
+  "--allow-read",
+  "--allow-write",
+  "--allow-env",
+  "--allow-run",
+  "--allow-net=127.0.0.1",
+  "--allow-sys=hostname,osRelease",
+];
+
+function base(f: string): string {
+  return f.split("/").pop()!;
+}
+
+async function allFiles(): Promise<string[]> {
+  const out: string[] = [];
+  for await (const e of Deno.readDir(DIR)) if (e.isFile && e.name.endsWith("_test.ts")) out.push(`${DIR}/${e.name}`);
+  return out.sort();
+}
+
+async function main(argv: string[]): Promise<number> {
+  let quick = false, serial = false, jobs = Math.min(8, navigator.hardwareConcurrency || 4);
+  const extra: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "--quick") quick = true;
+    else if (a === "--serial") serial = true;
+    else if (a === "--jobs" || a === "-j") jobs = Math.max(1, Number(argv[++i]) || 1);
+    else if (a.startsWith("--jobs=")) jobs = Math.max(1, Number(a.slice(7)) || 1);
+    else if (a === "--list-slow") {
+      for (const [f, why] of Object.entries(SLOW)) console.log(`${f}: ${why}`);
+      return 0;
+    } else if (a.startsWith("-")) {
+      console.error(`unknown option ${a}`);
+      return 1;
+    } else extra.push(a.startsWith("./") ? a.slice(2) : a);
+  }
+  const deno = Deno.execPath();
+  if (serial) {
+    const p = new Deno.Command(deno, { args: ["test", ...PERMS, ...(extra.length ? extra : [`${DIR}/`])] }).spawn();
+    return (await p.status).code;
+  }
+  let files = await allFiles();
+  if (quick) files = files.filter((f) => !(base(f) in SLOW));
+  else if (extra.length) files = [];
+  for (const f of extra) if (!files.includes(f)) files.push(f);
+  files.sort((a, b) => (WEIGHT[base(b)] ?? 0) - (WEIGHT[base(a)] ?? 0) || a.localeCompare(b));
+
+  const t0 = performance.now();
+  const queue = [...files];
+  const failed: { file: string; out: string }[] = [];
+  let passed = 0, ignored = 0, tests = 0;
+  const dec = new TextDecoder();
+  async function worker() {
+    for (let f = queue.shift(); f; f = queue.shift()) {
+      const t = performance.now();
+      const filter = quick && !extra.includes(f) && QUICK_FILTER[base(f)];
+      const args = ["test", ...PERMS, ...(filter ? ["--filter", filter] : []), f];
+      const o = await new Deno.Command(deno, { args, stdout: "piped", stderr: "piped" })
+        .output();
+      const out = dec.decode(o.stdout) + dec.decode(o.stderr);
+      // deno-lint-ignore no-control-regex
+      const plain = out.replace(/\x1b\[[0-9;]*m/g, "");
+      const m = plain.match(/(\d+) passed[^|\n]*\| (\d+) failed(?: \| (\d+) ignored)?/);
+      if (m) {
+        passed += Number(m[1]);
+        ignored += Number(m[3] ?? 0);
+        tests += Number(m[1]) + Number(m[2]);
+      }
+      const secs = ((performance.now() - t) / 1000).toFixed(1).padStart(6);
+      console.log(`${o.code === 0 ? "ok    " : "FAILED"} ${secs}s  ${f}${filter ? ` (only ${filter})` : ""}`);
+      if (o.code !== 0) failed.push({ file: f, out });
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(jobs, files.length) }, worker));
+  for (const { file, out } of failed) console.log(`\n========== ${file} ==========\n${out}`);
+  const secs = ((performance.now() - t0) / 1000).toFixed(1);
+  const tier = quick ? "quick tier" : extra.length ? "selected files" : "full suite";
+  console.log(
+    `\n${tier}: ${files.length} files, ${tests} tests, ${passed} passed, ${failed.length} file(s) failed, ` +
+      `${ignored} ignored, ${secs}s with ${jobs} at a time` +
+      (failed.length ? `\nfailed: ${failed.map((f) => f.file).join(" ")}` : ""),
+  );
+  return failed.length ? 1 : 0;
+}
+
+if (import.meta.main) Deno.exit(await main(Deno.args));

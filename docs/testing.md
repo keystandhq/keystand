@@ -2,6 +2,34 @@
 
 What each suite covers. The commands are in CLAUDE.md.
 
+## Tiers
+
+- **Quick** (the dev loop, about 45 s): `tools/test_quick.sh`. It runs `deno task test:quick`,
+  `python3 tools/test_py.py --quick` and `node --test tests/*.test.js` side by side, plus `node --check`, recipe lint,
+  the brief schema and the PII check. Quick leaves out only the slow files (`deno run -A tools/test.ts --list-slow`
+  and `SLOW` in `tools/test_py.py`, each with its reason): the TS/Python differential suites, the two end-to-end runs
+  through the real `background.js`, and the suites that spawn hundreds of fake-CLI processes. Every file not listed
+  there is in quick, including the ones for the rules in CLAUDE.md "Rules that must never break": Secret, the
+  runner and redaction (`stores_core_test`, `test_store_core`), no paths in the ledger (`ledger_test`, `db_test`),
+  the fs guard and env access (`core_test`, `env_access_test`), mint never retried, pending and the recovery store
+  (`flow_test`, its `[db]` half in quick), revoke row gates and confidence (`lifecycle_test`, `pick_test`,
+  `engine7_jobs_test`, `facts_test`, `helper_test`, `learn_test`, node `revoke_safety`/`legacy_revoke`), policy
+  loosening only at a TTY (`policy_test`, `test_policy`), recipe domains and lint (`lint_test`, `test_lint`), the
+  feed (`feed_test`), finish by hand (`manual_test`) and PII (`site_test`, `pii_check`). Touched a slow area? Name
+  its files: `tools/test_quick.sh tests/deno/rotate_test.ts tests/test_rotate.py`.
+- **Full** (before a push; CI runs the same): `tools/test_full.sh`, about 3 minutes. Every test file, lint, check,
+  fmt, the extension build check, recipe lint, schema, PII and the site build.
+- Both Deno and Python run **one process per test file**, several at a time (`--jobs N`; default the CPU count, at
+  most 8). Not `deno test --parallel`: that runs files as workers in one process, and tests set HOME/PATH/KEYSTAND_*
+  (`Deno.env.set`) and `Deno.chdir` for their duration, which are process-wide, so one file restoring the real HOME
+  could expose `~/.keystand` to another. `deno task test:serial` is the old single `deno test` run.
+- Where the time goes: subprocesses (the Python oracle and `./keystand-py`, `deno run src/cli/main.ts`, a Python
+  fake CLI per store call), and timeouts the tests exercise on purpose (fake servers that hang 3 s, approval
+  timeouts, the extension's own wait-for-element limits in the node tests). Not fixed sleeps: the few in the test
+  helpers wait for a fake extension to connect or check that something did *not* happen within a window.
+
+## Suites
+
 - Unit tests: `python3 -m unittest discover tests` (lint, scrubber, bundle/sign/verify incl. RFC 8032 vectors and the pure-Python path, resolution order, feed pull/rollback, engine gating and job flow against the HTTP handler on a random port, CLI with a stubbed helper, finish by hand, dry-run, validity) and `node --test tests/` (extension `feed.js`, `scrub.js`, and `engine.js`/`net-hook.js` against `tests/recordings/` in `tests/minidom.js`). A new recording: replace every key with `@@FAKEKEY(prefix,len)@@` / `@@FAKEHEX(n)@@` and add new elements with `insert` actions (a key must not sit hidden in the page before the click). Then `node --check extension/*.js` and `./keystand-py recipe lint`. CI runs these plus the schema check, an ephemeral sign/verify round trip and `tools/pii_check.py`.
 - Tests never need a browser and never touch `~/.keystand` (HOME is a temp folder), real keys or real vaults: every store CLI (`security`, `op`, `gh`, …) is a fake first on PATH, Vault/Infisical are fake HTTP servers on random ports, and nothing talks to a helper on 8799. Signing tests use throwaway keys. CI runs Python 3.9 (the floor) and 3.11.
 - `test_init_up`: fixture repos in `tests/fixtures/repos/` (copied to a temp dir and `git init`ed; no key-shaped strings), detection, refusal to pick non-enabled stores, non-TTY/TTY/`--yes` behaviour, additive merge, and `up` ordering / readiness gate / exit codes against a fake helper on a random port.
