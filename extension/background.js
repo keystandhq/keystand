@@ -985,13 +985,14 @@ async function runRecipeV1(site, recipe, opts, onMint) {
         if (found) break; // we already have the key; skip the tidy-up rather than click off-site
         throw new RunError("off-domain", `The page left the recipe's domains before step ${i}; stopped`, where);
       }
-      if (!before && !found) { // first key list we see = the "before" picture; an empty list counts (first key on the account)
-        const rows = await inPage(tab.id, listKeyRows).catch(() => null);
-        if (Array.isArray(rows)) before = rows;
-        if (before && !before.length) { // a single-page app may not have drawn its list yet: an empty "before" would make every row look new
-          const later = await retry(async () => { const r = await inPage(tab.id, listKeyRows).catch(() => null); return Array.isArray(r) && r.length ? { ok: true, r } : null; }, 3000);
-          if (later) before = later.r;
+      if (!found && (mintAt < 0 || i <= mintAt)) { // the "before" picture: the latest key list seen before the mint (a page earlier in the flow may show none); an empty list counts (first key on the account)
+        let rows = await inPage(tab.id, listKeyRows).catch(() => null);
+        if (i === mintAt && Array.isArray(rows) && !rows.length && (!before || !before.length)) {
+          // a single-page app may not have drawn its list yet: an empty "before" would make every row look new
+          const later = await retry(async () => { const r = await inPage(tab.id, listKeyRows).catch(() => null); return Array.isArray(r) && r.length ? { ok: true, r } : null; }, 2500);
+          if (later) rows = later.r;
         }
+        if (Array.isArray(rows) && (!before || rows.length)) before = rows;
       }
       if (i === mintAt && fromResponse) {
         await inPage(tab.id, armNetHook, { nonce, urlPrefix: read.urlPrefix, prefix: read.prefix || "", ttl: 180000 }).catch(() => false);
@@ -1267,13 +1268,14 @@ async function runRecipeV2(site, recipe, opts, onMint) {
         if (found) break;
         throw new RunError("off-domain", `The page left the recipe's domains before step ${i}; stopped`, where);
       }
-      if (!before && !found) { // first key list we see = the "before" picture; an empty list counts (first key on the account)
-        const rows = await inPage(tab.id, listKeyRows).catch(() => null);
-        if (Array.isArray(rows)) before = rows;
-        if (before && !before.length) { // a single-page app may not have drawn its list yet: an empty "before" would make every row look new
-          const later = await retry(async () => { const r = await inPage(tab.id, listKeyRows).catch(() => null); return Array.isArray(r) && r.length ? { ok: true, r } : null; }, 3000);
-          if (later) before = later.r;
+      if (!found && (mintAt < 0 || i <= mintAt)) { // the "before" picture: the latest key list seen before the mint (a page earlier in the flow may show none); an empty list counts (first key on the account)
+        let rows = await inPage(tab.id, listKeyRows).catch(() => null);
+        if (i === mintAt && Array.isArray(rows) && !rows.length && (!before || !before.length)) {
+          // a single-page app may not have drawn its list yet: an empty "before" would make every row look new
+          const later = await retry(async () => { const r = await inPage(tab.id, listKeyRows).catch(() => null); return Array.isArray(r) && r.length ? { ok: true, r } : null; }, 2500);
+          if (later) rows = later.r;
         }
+        if (Array.isArray(rows) && (!before || rows.length)) before = rows;
       }
       if (i === mintAt && fromResponse) {
         await inPage(tab.id, armNetHook, { nonce, urlPrefix: read.urlPrefix, prefix: read.prefix || "", ttl: 180000 }).catch(() => false);
