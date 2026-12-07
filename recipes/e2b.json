@@ -1,0 +1,67 @@
+{
+  "site": "e2b",
+  "domains": [
+    "e2b.dev",
+    "console.e2b.dev",
+    "api.e2b.dev"
+  ],
+  "envVar": "E2B_API_KEY",
+  "startUrl": "https://console.e2b.dev/project/indraneels-project/keys",
+  "keysPage": "https://console.e2b.dev/project/indraneels-project/keys",
+  "loginPatterns": [
+    "/sign-in",
+    "accounts.google.com"
+  ],
+  "steps": [
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create a key",
+      "note": "Opens the Create new key dialog"
+    },
+    {
+      "action": "fill",
+      "selector": "[role='dialog'] input[placeholder*='name'], [role='dialog'] input",
+      "value": "{label}",
+      "note": "Key name input in the creation dialog"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create",
+      "mints": true,
+      "note": "Submits dialog and reveals the newly created e2b_ key once"
+    },
+    {
+      "action": "readKey",
+      "prefix": "e2b_",
+      "selector": null,
+      "note": "Extracts the key from the created modal"
+    }
+  ],
+  "check": {
+    "url": "https://api.e2b.dev/sandboxes",
+    "header": "X-API-KEY",
+    "value": "{key}",
+    "note": "GET /sandboxes with X-API-KEY returns 200 on valid, 401 on malformed/invalid"
+  },
+  "revoke": {
+    "rowText": "{label} e2b_{last4}",
+    "rowButton": "Actions",
+    "rowButtonSelector": "button[aria-label*='Actions']",
+    "menuItem": "Delete",
+    "nativeConfirm": null,
+    "confirmButton": "Delete",
+    "note": "Row menu button reveals Delete option; modal confirms deletion."
+  },
+  "learnedBy": "maintainer",
+  "learnedAt": "2026-12-08T00:00:00Z",
+  "verified": {
+    "level": "minted",
+    "at": "2026-12-08",
+    "notes": "Live: signed in with Google SSO, created test key (e2b_), read to Keychain and .env, checked against api.e2b.dev/sandboxes (valid)."
+  },
+  "docs": [
+    "https://docs.e2b.dev/api-key"
+  ]
+}
