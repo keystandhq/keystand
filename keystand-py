@@ -42,6 +42,8 @@ from kgstores import signin as kgsignin  # noqa: E402
 from kgstores import where as kgwhere  # noqa: E402
 from kgstores import perms as kgperms  # noqa: E402
 from kgstores import project as kgproject  # noqa: E402
+from kgstores import onboard as kgonboard  # noqa: E402
+from kgstores import transfer as kgtransfer  # noqa: E402
 from kgstores import siteprofiles as kgsites  # noqa: E402
 from kgstores.base import InvalidIdent, Secret, StoreError, valid as ident_ok  # noqa: E402
 from kgstores.ledger import LOCK as _LEDGER_LOCK, Ledger  # noqa: E402
@@ -2909,15 +2911,121 @@ def _probe(env):
     return status
 
 
-def init_plan(root, cfg) -> dict:
-    """Scan the repo and build the keystand.init/1 plan (nothing written)."""
+def init_plan(root, cfg, with_scan=False):
+    """Scan the repo and build the keystand.init/1 plan (nothing written). with_scan: (plan, scan)."""
     recipes = {}
     for x in list_recipes():
         r = resolve_recipe(x["site"])[0]
         if isinstance(r, dict):
             recipes[x["site"]] = r
     sc = kgproject.scan(root)
-    return kgproject.build(root, sc, recipes, cfg, _probe({**os.environ, **forwarded_env(cfg)}))
+    plan = kgproject.build(root, sc, recipes, cfg, _probe({**os.environ, **forwarded_env(cfg)}))
+    return (plan, sc) if with_scan else plan
+
+
+def init_onboard(root, cfg, plan, sc, store=None, wiring_mode=None, entries=()) -> dict:
+    """docs/onboarding-init.md: how the folder stores and reads secrets, the recommendation, the run-script wiring
+    for the chosen (or recommended) store, coverage and next steps. Names and files only; nothing written."""
+    probe = _probe({**os.environ, **forwarded_env(cfg)})
+    det = kgonboard.detect(root, sc)
+
+    def status(n):
+        opts = {**cfg.store_opts(n), **(((sc["markers"].get(n) or {}).get("opts")) or {})}
+        return probe(n, {k: v for k, v in opts.items() if not k.startswith("_")})
+    tools = {}
+    for n in ("op", "doppler", "infisical"):
+        st = status(n)
+        tools[n] = {"installed": bool(st.installed), "ready": bool(st.ready),
+                    "fix": None if st.ready else (st.fix or st.detail or None)}
+    rec = kgonboard.recommend(det, tools)
+    vault = plan["vault"]["store"]
+    w_store = store or (vault if vault != "env" else rec["store"])
+    mode = wiring_mode or (rec["wiring"] if w_store == rec["store"] else kgonboard.default_wiring(det, w_store))
+    if w_store == "env":
+        mode = "env"
+    wire = kgonboard.wiring(root, det, w_store, mode, sc.get("start"), entries, kgcompat.CMD)
+    if w_store == "env":
+        ready, fix, installed = True, None, True
+    elif w_store in tools:
+        ready, fix, installed = tools[w_store]["ready"], tools[w_store]["fix"], tools[w_store]["installed"]
+    else:
+        st = status(w_store)
+        ready, fix, installed = bool(st.ready), None if st.ready else (st.fix or st.detail or None), bool(st.installed)
+    tpl = wire["files"].get(".env.tpl")
+    if tpl is None and (Path(root) / ".env.tpl").is_file():
+        tpl = kgproject._read(Path(root) / ".env.tpl") or ""
+    cov = kgonboard.coverage(det, w_store, wire["mode"], entries, tpl)
+    title = kgonboard.TITLES.get(w_store, w_store)
+    steps = []
+    if w_store != "env":
+        cls = kgstores.STORES.get(w_store)
+        if not installed:
+            steps.append({"do": f"install {title}", "command": getattr(cls, "install_hint", None)})
+        elif not ready:
+            steps.append({"do": f"set up {title}: {fix}", "command": None})
+        if w_store not in cfg.enabled():
+            steps.append({"do": f"enable {w_store} in ~/.keystand/config.json: add \"{w_store}\" to \"default\" "
+                                "(init never edits the global config)", "command": None})
+        if (plan["config"].get("stores") or [None])[0] != w_store:
+            steps.append({"do": f"choose {title} for this project",
+                          "command": f"{kgcompat.CMD} init --store {w_store} --yes"})
+    if cov["copy"]:
+        steps.append({"do": f"copy {len(cov['copy'])} key(s) from .env to {title} (shows the plan first)",
+                      "command": f"{kgcompat.CMD} copy --all --from env --to {w_store}"})
+    if wire["changes"]:
+        steps.append({"do": "run the dev scripts under the vault's runner",
+                      "command": f"{kgcompat.CMD} init --store {w_store} --wiring {wire['mode']} --apply-wiring --yes"})
+    if plan["needed"]:
+        steps.append({"do": "get the keys the code needs (reuse first)", "command": f"{kgcompat.CMD} up"})
+    return {"detected": det, "recommendation": rec, "chosen": store,
+            "wiring": {**{k: v for k, v in wire.items() if k != "files"}, "ready": ready, "fix": fix, "applied": False},
+            "coverage": cov, "steps": steps, "_files": wire["files"]}
+
+
+def _onboard_text(ob, p):
+    det, rec, wire, cov = ob["detected"], ob["recommendation"], ob["wiring"], ob["coverage"]
+    p("\nHow this folder handles secrets:")
+    if det["kinds"]:
+        p(f"  project: {', '.join(det['kinds'])}")
+    p(f"  now: {rec['current']}")
+    if det["apps"]:
+        p(f"  apps below this folder: {', '.join(det['apps'])} (run `{kgcompat.CMD} init <folder>` in each)")
+    for x in rec["warnings"]:
+        p(f"  warning: {x}")
+    p(f"Recommended: {rec['title']}")
+    for x in rec["reasons"]:
+        p(f"  - {x}")
+    for x in rec["alternatives"]:
+        p(f"  also good: {x['title']}: {x['why']}")
+    for x in rec["deploy"]:
+        p(f"  deploy: {x['title']}: {x['why']}")
+    title = kgonboard.TITLES.get(wire["store"], wire["store"])
+    p(f"Wiring ({wire['mode']}) for {title}: {wire['run']}")
+    if wire["changes"]:
+        p("  changes: " + ", ".join(f"{c['file']} {c['what']}" for c in wire["changes"]))
+    for x in wire["skipped"]:
+        p(f"  skipped: {x['file']} {x['what']} ({x['why']})")
+    for x in wire["notes"]:
+        p(f"  {x}")
+    if wire["diff"]:
+        p(wire["diff"].rstrip("\n"))
+    if wire["changes"] and not wire["ready"]:
+        p(f"  {title} isn't ready here, so the wiring can't be applied yet: {wire['fix']}")
+    n = len(cov["used"])
+    if cov["store"] == "env":
+        parts = [f"{len(cov['provided'])} in .env"]
+    else:
+        parts = [f"{sum(1 for v in cov['provided'].values() if v != 'env')} in {cov['store']}",
+                 f"{len(cov['copy'])} only in .env"]
+    p(f"Names the code reads: {n}" + (f" ({', '.join(parts + [str(len(cov['gaps'])) + ' missing'])})" if n else ""))
+    if cov["copy"]:
+        p(f"  only in .env: {', '.join(cov['copy'])}")
+    if cov["gaps"]:
+        p(f"  missing: {', '.join(cov['gaps'])}")
+    if ob["steps"]:
+        p("Next:")
+        for s_ in ob["steps"]:
+            p(f"  - {s_['do']}" + (f": {s_['command']}" if s_["command"] else ""))
 
 
 def project_run(root, proj_cfg, cfg, names) -> dict:
@@ -2960,6 +3068,8 @@ def _init_text(plan, w):
     for n in plan["notes"]:
         p(f"  {n}")
     p("Keystand only places the keys; your vault, framework or CI hands them to the app.")
+    if plan.get("onboard"):
+        _onboard_text(plan["onboard"], p)
     gi = w["gitignore"]
     if gi == "missing":
         p(f"\n.gitignore: will add {w['env_file']} (the env store writes keys there)")
@@ -2983,13 +3093,43 @@ def cmd_init(a) -> int:
     if not start.is_dir():
         print(f"keystand: {start} is not a folder", file=sys.stderr)
         return 1
-    root = storeconfig.project_root(start) if not a.path else start.resolve()
+    root = kgonboard.init_root(start) if not a.path else start.resolve()
     try:
         cfg = config()
     except storeconfig.ConfigError as x:
         print(f"keystand: ~/.keystand/config.json: {x}", file=sys.stderr)
         return 1
-    plan = init_plan(root, cfg)
+    store, wmode = getattr(a, "store", None), getattr(a, "wiring", None)
+    apply_w = bool(getattr(a, "apply_wiring", False))
+    if store and store not in kgstores.STORES:
+        print(f"keystand: unknown store {store} (keystand-py stores lists them)", file=sys.stderr)
+        return 1
+    if store and store != "env" and store not in cfg.enabled():
+        msg = (f"{store} isn't enabled in ~/.keystand/config.json, and a project file can't enable a store: add "
+               f"\"{store}\" to \"default\" (or \"stores\": {{\"{store}\": {{}}}}) there, then rerun keystand-py init "
+               f"--store {store}")
+        if a.json:
+            print(json.dumps(storeflow.result("needs_human", human=storeflow.human(msg)), indent=2))
+        else:
+            print(f"keystand: {msg}", file=sys.stderr)
+        return 2
+    plan, sc = init_plan(root, cfg, with_scan=True)
+    if store or wmode == "env":   # the human (or an agent with --store) chose: this replaces the stores list
+        conf = plan["config"]
+        first = store or conf["stores"][0]
+        base = [first] + (["env"] if wmode == "env" and first != "env" else []) + \
+            [d for d in plan["deploy"] if d != first]
+        conf["stores"] = base
+        for e in conf["sites"].values():
+            if "stores" in e:
+                e["stores"] = base + ["gh-secret"]
+    try:
+        entries = load_ledger()
+    except (OSError, ValueError):
+        entries = []
+    ob = init_onboard(root, cfg, plan, sc, store, wmode, entries)
+    files = ob.pop("_files")
+    plan["onboard"] = ob
     f = root / kgcompat.PROJECT_FILE
     src = kgcompat.project_file(root)   # an old .keyrack.json/.keygal.json is read, and written back as .keystand.json
     moving = src != f
@@ -3009,6 +3149,9 @@ def cmd_init(a) -> int:
             print(f"keystand: {x}", file=sys.stderr)
             return 1
     new, kept = kgproject.merge_additive(old, plan["config"]) if old is not None else (plan["config"], [])
+    if old is not None and (store or wmode == "env"):   # an explicit choice replaces the stores list (shown as a diff)
+        new["stores"] = list(plan["config"]["stores"])
+        kept = [k for k in kept if k[0] != "stores"]
     try:   # the same rules `get` applies: shape, then every site's delivery plan
         storeconfig.check_project(new)
         names = set()
@@ -3070,12 +3213,135 @@ def cmd_init(a) -> int:
                           f"(git rm {src.name}) when you're ready")
         elif not a.json and code == 1:
             print("keystand: nothing written")
+    code = _init_wiring(root, ob, files, apply_w, a.json, code)
     plan["write"] = {k: v for k, v in w.items() if k != "config"}
     plan["write"]["kept"] = [{"path": p_, "yours": o, "init": n} for p_, o, n in kept]
     plan["config"] = new
     if a.json:
         print(json.dumps(plan, indent=2))
     return code
+
+
+def _init_wiring(root, ob, files, apply_w, as_json, code) -> int:
+    """Apply the run-script wiring only on --apply-wiring or a yes at a terminal, and only when its store is ready."""
+    wire = ob["wiring"]
+    if not wire["changes"]:
+        return code
+    title = kgonboard.TITLES.get(wire["store"], wire["store"])
+    go = False
+    if not wire["ready"]:
+        if apply_w:
+            if not as_json:
+                print(f"keystand: wiring not applied: {title} isn't ready here ({wire['fix']})", file=sys.stderr)
+            return 2 if code == 0 else code
+        return code
+    if apply_w:
+        go = True
+    elif not as_json and sys.stdin.isatty():
+        try:
+            go = input(f"\nApply the wiring changes above (run scripts under {title})? [y/N] ").strip().lower() in ("y", "yes")
+        except EOFError:
+            go = False
+    if go:
+        wire["written"] = kgonboard.apply_wiring(root, {"files": files})
+        wire["applied"] = True
+        ob["steps"] = [s_ for s_ in ob["steps"] if "--apply-wiring" not in (s_["command"] or "")]
+        if not as_json:
+            print(f"keystand: wiring applied: {', '.join(wire['written'])}; run the app with `{wire['run']}`")
+    return code
+
+
+def cmd_copy(a) -> int:
+    """`keystand-py copy <id|label|VAR|--all> --from S --to T [--migrate]`: through the store adapters, never printing a
+    value. A plan unless confirmed (TTY or --yes); untracked keys need a TTY yes or --include-untracked --yes."""
+    as_json = a.json
+    try:
+        cfg = config()
+        fl = flow(forwarded_env(cfg))
+    except storeconfig.ConfigError as x:
+        return emit(storeflow.result("error", error=f"~/.keystand/config.json: {x}"), as_json)
+    if not a.ref and not a.all:
+        return emit(storeflow.result("error", error="name a key (id, label or VAR) or pass --all"), as_json)
+    src, dst_spec = a.source, a.to
+    dst = dst_spec.split(":", 1)[0]
+    if a.migrate and src == cfg.recovery():
+        return emit(storeflow.result("error", error=f"{src} is the recovery store: it always keeps its copy, so it "
+                                     "can't be a --migrate source (copy without --migrate)"), as_json)
+    root = storeconfig.project_root(Path.cwd())
+    try:
+        proj_cfg = storeconfig.load_project(root)
+    except storeconfig.ConfigError as x:
+        return emit(storeflow.result("error", error=str(x)), as_json)
+    proj = storeflow.Project.at(fl.cfg, env_file=root / (proj_cfg.get("env_file") or ".env"))
+    recipes = {}
+    for x in list_recipes():
+        r = resolve_recipe(x["site"])[0]
+        if isinstance(r, dict):
+            recipes[x["site"]] = r
+    if a.site and not ident_ok("site", a.site):
+        return emit(storeflow.result("error", error="invalid --site"), as_json)
+    pl = kgtransfer.plan(fl, src=src, dst=dst, proj=proj, ref=a.ref, all_=a.all, var_sites=kgproject.recipe_vars(recipes),
+                         site=a.site, to=dst_spec if dst_spec != dst else None, project_cfg=proj_cfg)
+    if pl["error"]:
+        return emit(storeflow.result("error", error=pl["error"]), as_json)
+    items, skipped = pl["items"], pl["skipped"]
+    work = [i for i in items if i["action"] != "already" or a.migrate]
+    untracked = [i for i in work if not i["tracked"]]
+    tty = not as_json and sys.stdin.isatty()
+    if not as_json:
+        verb = "Move" if a.migrate else "Copy"
+        print(f"keystand: {verb} from {src} to {dst_spec} ({'migrate: the source copy is removed once the target is verified' if a.migrate else 'the source is left as it is'}):")
+        for i in items:
+            tag = "tracked " + i["key_id"] if i["tracked"] else "NOT made by Keystand (imported if you confirm)"
+            print(f"  {i['var']:28} {i['site'] or '?':12} {tag}" + (f"  [{i['file']}]" if i.get("file") else "")
+                  + ("  (already there)" if i["action"] == "already" else ""))
+        for s_ in skipped:
+            print(f"  skipped {s_.get('var') or ''}: {s_['why']}".replace("skipped : ", "skipped: "))
+        if not items:
+            print("  nothing to copy")
+    go = bool(a.yes)
+    if work and not go and tty:
+        try:
+            go = input(f"\n{'Move' if a.migrate else 'Copy'} {len(work)} key(s)? [y/N] ").strip().lower() in ("y", "yes")
+        except EOFError:
+            go = False
+    untracked_ok = bool(a.include_untracked and a.yes)
+    if go and untracked and not untracked_ok and tty:
+        try:
+            untracked_ok = input(f"{len(untracked)} of them weren't made by Keystand; import them into the ledger "
+                                 "(as imported) and copy them? [y/N] ").strip().lower() in ("y", "yes")
+        except EOFError:
+            untracked_ok = False
+    if not go or not work:
+        res = kgtransfer.summarize(src, dst_spec, bool(a.migrate), True, kgtransfer.public(work), skipped,
+                                   cmd=kgcompat.CMD)
+        if not work:
+            res.update(status="ok", exit=0, human=None)
+        return _copy_out(res, as_json)
+    out = kgtransfer.run(fl, {"items": work}, src=src, dst=dst, proj=proj, to=dst_spec, migrate=bool(a.migrate),
+                         untracked_ok=untracked_ok, prefix_for=lambda s: recipe_prefix(recipes.get(s)))
+    res = kgtransfer.summarize(src, dst_spec, bool(a.migrate), False, out, skipped, cmd=kgcompat.CMD)
+    return _copy_out(res, as_json)
+
+
+def _copy_out(res, as_json) -> int:
+    if as_json:
+        print(json.dumps(res, indent=2))
+        return res["exit"]
+    if not res["dry_run"]:
+        for i in res["items"]:
+            line = f"keystand: {i['var']}: {i.get('result')}"
+            if i.get("verified"):
+                line += f", verified by {i['verified']}"
+            if "removed" in i:
+                line += ", source removed" if i["removed"] else ", source left"
+            if i.get("why"):
+                line += f" ({i['why']})"
+            print(line)
+    if res["human"]:
+        print(f"keystand: {res['human']['action']}" + (f": {res['human']['then']}" if res["human"].get("then") else ""),
+              file=sys.stderr)
+    return res["exit"]
 
 
 def _up_label(res):
@@ -4466,9 +4732,29 @@ def main():
     g.add_argument("--format", choices=["s3"], help="cloudflare: deliver R2 S3 credentials (--var ID_VAR,SECRET_VAR; "
                    "default R2_ACCESS_KEY_ID,R2_SECRET_ACCESS_KEY)")
     it = sub.add_parser("init", help="scan this repo: which keys it needs, where they go; writes .keystand.json")
-    it.add_argument("path", nargs="?", help="repo folder (default: the git root of the current folder)")
+    it.add_argument("path", nargs="?", help="repo or app folder (default: the nearest folder with .keystand.json or an "
+                    "app manifest, up to the git root)")
     it.add_argument("--yes", action="store_true", help="write without asking (additive changes only)")
     it.add_argument("--json", action="store_true", help="print the plan as JSON (keystand.init/1)")
+    it.add_argument("--store", help="choose the project's store (must be enabled in ~/.keystand/config.json)")
+    it.add_argument("--wiring", choices=["runner", "env"], help="runner: dev scripts under the vault's own runner; "
+                    "env: keep a local .env copy Keystand refreshes")
+    it.add_argument("--apply-wiring", action="store_true", help="apply the run-script wiring shown (only when its "
+                    "store is ready); never edits application code")
+    cp = sub.add_parser("copy", help="copy (or --migrate) keys between stores through their adapters; a plan unless "
+                        "confirmed; never prints a value")
+    cp.add_argument("ref", nargs="?", help="key id, label or env var name")
+    cp.add_argument("--all", action="store_true", help="every key the source holds (env: key-like names and names a "
+                    "recipe knows)")
+    cp.add_argument("--from", dest="source", required=True, help="source store (env = this project's .env files)")
+    cp.add_argument("--to", required=True, help="target store, e.g. doppler or op:vault=Dev")
+    cp.add_argument("--migrate", action="store_true", help="after a verified copy, remove the source copy (only one "
+                    "provably Keystand's)")
+    cp.add_argument("--include-untracked", action="store_true", help="with --yes: also import .env keys Keystand "
+                    "didn't make (recorded as imported)")
+    cp.add_argument("--site", help="the site of an untracked key no recipe names")
+    cp.add_argument("--yes", action="store_true", help="do it without asking")
+    cp.add_argument("--json", action="store_true", help="keystand.copy/1; never contains a value")
     up = sub.add_parser("up", help="get every key .keystand.json lists: reuse first, mint only what's missing")
     up.add_argument("--dry-run", action="store_true", help="what each get would do; contacts nothing")
     up.add_argument("--json", action="store_true", help="a list of keystand.result/1 objects; never contains keys")
@@ -4700,6 +4986,8 @@ def main():
         sys.exit(cmd_revoke(a))
     elif a.cmd == "init":
         sys.exit(cmd_init(a))
+    elif a.cmd == "copy":
+        sys.exit(cmd_copy(a))
     elif a.cmd == "up":
         sys.exit(cmd_up(a))
     elif a.cmd == "settings":

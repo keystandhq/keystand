@@ -227,13 +227,23 @@ def _check_opt(cls, key, value, where):
             raise ConfigError(f"{where}.{key}: {e}")
 
 
+PROJECT_FILES = (".keystand.json", ".keyrack.json", ".keygal.json")
+
+
 def project_root(start) -> Path:
-    """The git toplevel above `start`, or `start` itself."""
+    """The project `start` is in: the nearest folder up to the git toplevel that holds a project file (monorepos:
+    one .keystand.json per app folder), else the git toplevel, else `start` itself."""
     p = Path(start).resolve()
-    for d in (p, *p.parents):
-        if (d / ".git").exists():
+    top = next((d for d in (p, *p.parents) if (d / ".git").exists()), None)
+    if top is None:
+        return p
+    d = p
+    while True:
+        if any((d / n).is_file() for n in PROJECT_FILES):
             return d
-    return p
+        if d == top or d.parent == d:
+            return top
+        d = d.parent
 
 
 def load_project(root) -> dict:

@@ -13,7 +13,18 @@ keystand get <site> --label NAME | --id ID   # pick a key by name (none -> mint 
 keystand label <id|prefix> NEW [--json]  # rename in the ledger (keystand.label/1); unique per site+account among live keys
 keystand perms <key_id|site> [--set p1,p2] [--add p] [--rm p] [--scope k=v] [--unscope k] [--json]
                                      # show/record a key's perms and scope (not checked with the site)
-keystand init [path] [--yes] [--json]  # scan a repo -> keys needed, vault, run command; writes .keystand.json on y/--yes
+keystand init [path] [--yes] [--json]  # scan a repo or app folder -> keys needed, vault, run command; writes .keystand.json on y/--yes
+             [--store S] [--wiring runner|env] [--apply-wiring]
+                                     # also: how secrets are stored/read now, a recommended store with reasons, the
+                                     # run-script diff for the vault's runner (applied only with --apply-wiring or a
+                                     # TTY yes, and only when the store is ready), and whether every name the code
+                                     # reads is provided (docs/onboarding-init.md). No path: the nearest folder with a
+                                     # .keystand.json or app manifest, up to the git root (monorepo apps)
+keystand copy <id|label|VAR|--all> --from S --to T [--migrate] [--include-untracked] [--site S] [--yes] [--json]
+                                     # copy keys between stores through their adapters (keystand.copy/1); a plan
+                                     # (exit 2) unless confirmed; --migrate removes the source only after the target
+                                     # is verified and only a copy provably Keystand's; untracked .env keys need a TTY
+                                     # yes or --include-untracked --yes and are recorded as imported
 keystand up [--dry-run] [--json] [--new]   # get every site in .keystand.json: reuse pass, one readiness gate, then mints
 keystand stores [--json]                # every store: installed / ready / mode, one next action per line
 keystand doctor [--json]               # helper, extension, config, Keychain, stores, pending work

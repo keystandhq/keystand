@@ -87,6 +87,10 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
   `version`; only `canary|minted|lifecycle` recipes ship, notes stripped.
 - **get:** reuse (ledger pointers, value re-hashed, recipe `check`) → adopt (Keystand-marked items in readable
   stores) → mint. More than one matching live key → `needs_human` with candidates, never a silent pick.
+- **Onboarding** ([docs/onboarding-init.md](docs/onboarding-init.md)): `init` reports how a folder stores and reads
+  secrets (names only) and *suggests* a store; it edits only run scripts/README/`.env.tpl`, after confirmation, never
+  app code. `copy --migrate` deletes a source only after a verified copy, through its adapter. The project root is the
+  nearest `.keystand.json` up to the git top level (one per monorepo app).
 - **Exit codes / output:** `keystand.result/1` with status `ok|partial|needs_human|error`; exit 0 ok, 2 needs human,
   3 partial delivery, 1 error.
 - **Perms and scope** record what the user, recipe or import said. Keystand never verifies them with the site.

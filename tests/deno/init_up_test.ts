@@ -102,6 +102,10 @@ interface Sc {
   args: string[];
   cwd?: "repo" | "root";
   extra?: (dir: string) => Promise<void>; // more files in the repo
+  sub?: string; // run in this folder below the repo (monorepo apps)
+  files?: string[]; // more repo files to compare after the run (wiring)
+  seed?: (b: Box, dir: string) => Promise<void>; // after the repo exists (a ledger.json, fake store state)
+  check?: (b: Box, dir: string) => Promise<unknown>; // what to compare besides output (fake stores, the ledger)
 }
 
 // Each side's project file under the name that build reads first and writes (.keystand.json; .keyrack.json for a
@@ -117,17 +121,22 @@ async function side(b: Box, sc: Sc, py: boolean) {
     await Deno.writeTextFile(`${dir}/${projName(py)}`, typeof sc.pre === "string" ? sc.pre : JSON.stringify(sc.pre));
   }
   await sc.extra?.(dir);
+  await sc.seed?.(b, dir);
   const cli = py ? pyCli : tsCli;
   const r = await cli(
     sc.args.map((a) => a.replace("{dir}", dir)),
     b.home,
-    sc.cwd === "root" ? ROOT : dir,
-    py ? { env: b.env, pyPort: b.pyPort } : { env: b.env },
+    sc.cwd === "root" ? ROOT : sc.sub ? `${dir}/${sc.sub}` : dir,
+    py ? { env: b.env, pyPort: b.pyPort } : { env: { ...b.env, KEYSTAND_LEDGER: "json" } },
   );
+  const files: Record<string, string> = {};
+  for (const f of sc.files ?? []) files[f] = await read(`${dir}/${f}`);
   return {
     r,
-    conf: await read(`${dir}/${projName(py)}`),
+    conf: await read(`${dir}/${sc.sub ? sc.sub + "/" : ""}${projName(py)}`),
     ignore: await read(`${dir}/.gitignore`),
+    files,
+    checked: await sc.check?.(b, dir),
     dir,
   };
 }
@@ -147,6 +156,8 @@ async function same(sc: Sc, b: Box) {
   assertEquals(ts.r.code, py.r.code, `${tag}: exit code`);
   assertEquals(ts.conf, py.conf, `${tag}: .keyrack.json`);
   assertEquals(ts.ignore, py.ignore, `${tag}: .gitignore`);
+  assertEquals(ts.files, py.files, `${tag}: wired files`);
+  assertEquals(ts.checked, py.checked, `${tag}: stores and ledger`);
   return { py, ts };
 }
 
@@ -538,4 +549,292 @@ Deno.test("D25: up with no helper names keystand's helper (Python names its own)
   const r = await tsCli(["up", "--json"], b.home, d, { env: b.env });
   assertEquals(r.code, 2);
   assertStringIncludes(JSON.parse(r.stdout)[0].human.action, "keystand serve");
+});
+
+// ---------------------------------------------------------------- onboarding (docs/onboarding-init.md)
+const DOPPLER = {
+  default: ["env", "doppler"],
+  stores: { doppler: { project: "p", config: "dev" }, op: { vault: "Keystand" } },
+};
+
+Deno.test("init vs Python: onboarding per project type (detection, recommendation, wiring diff, coverage)", async () => {
+  const b = await box();
+  const scs: Sc[] = [
+    { name: "dotenv text", repo: "dotenvapp", args: ["init"] },
+    { name: "dotenv json", repo: "dotenvapp", args: ["init", "--json"] },
+    { name: "vite json", repo: "viteapp", args: ["init", "--json"] },
+    { name: "vite text", repo: "viteapp", args: ["init"] },
+    { name: "flutter text", repo: "flutterapp", args: ["init"] },
+    { name: "flutter json", repo: "flutterapp", args: ["init", "--json"] },
+    { name: "python text", repo: "pyapp", args: ["init"] },
+    { name: "monorepo root", repo: "monorepo", args: ["init"] },
+    { name: "monorepo app (cwd)", repo: "monorepo", sub: "apps/web", args: ["init", "--json", "--yes"] },
+    { name: "monorepo app (path)", repo: "monorepo", args: ["init", "{dir}/apps/api"], cwd: "root" },
+    { name: "next + doppler.yaml", repo: "nodeapp", gcfg: DOPPLER, args: ["init"] },
+    { name: "op .env.tpl", repo: "oprepo", gcfg: { default: ["env", "op"] }, args: ["init", "--store", "op"] },
+    {
+      name: "a .env and vercel",
+      repo: "dotenvapp",
+      args: ["init", "--json"],
+      extra: async (d) => {
+        await Deno.writeTextFile(`${d}/.env`, `OPENAI_API_KEY=${VALUE}\nPORT=3000\n`);
+        await Deno.writeTextFile(`${d}/vercel.json`, '{"name": "dotenvapp"}');
+      },
+    },
+    {
+      name: "inline value in a dev script is skipped, never printed",
+      repo: "viteapp",
+      gcfg: DOPPLER,
+      args: ["init", "--store", "doppler"],
+      extra: (d) =>
+        Deno.writeTextFile(
+          `${d}/package.json`,
+          JSON.stringify({ scripts: { dev: `OPENAI_API_KEY=${VALUE} vite` }, devDependencies: { vite: "5" } }),
+        ),
+    },
+  ];
+  for (const sc of scs) {
+    const { ts } = await same(sc, b);
+    assertEquals((ts.r.stdout + ts.r.stderr).includes(VALUE), false, sc.name);
+  }
+});
+
+Deno.test("init vs Python: --store, --wiring and --apply-wiring (only when the store is ready)", async () => {
+  const b = await box();
+  const wired = ["package.json", "Makefile", "README.md", ".env.tpl"];
+  const scs: Sc[] = [
+    { name: "store not enabled", repo: "dotenvapp", args: ["init", "--store", "doppler"] },
+    { name: "store not enabled json", repo: "dotenvapp", args: ["init", "--store", "doppler", "--json"] },
+    { name: "unknown store", repo: "dotenvapp", args: ["init", "--store", "nope"] },
+    {
+      name: "doppler not ready (no project/config)",
+      repo: "dotenvapp",
+      gcfg: { default: ["env", "doppler"] },
+      args: ["init", "--store", "doppler", "--apply-wiring", "--yes"],
+      files: wired,
+    },
+    {
+      name: "doppler ready: applied",
+      repo: "dotenvapp",
+      gcfg: DOPPLER,
+      args: ["init", "--store", "doppler", "--apply-wiring", "--yes"],
+      files: wired,
+    },
+    {
+      name: "doppler ready: json, applied",
+      repo: "dotenvapp",
+      gcfg: DOPPLER,
+      args: ["init", "--store", "doppler", "--apply-wiring", "--yes", "--json"],
+      files: wired,
+    },
+    {
+      name: "env wiring keeps a synced .env",
+      repo: "dotenvapp",
+      gcfg: DOPPLER,
+      args: ["init", "--store", "doppler", "--wiring", "env", "--yes"],
+      files: wired,
+    },
+    {
+      name: "op: .env.tpl references",
+      repo: "dotenvapp",
+      gcfg: DOPPLER,
+      args: ["init", "--store", "op", "--apply-wiring", "--yes"],
+      files: wired,
+    },
+    {
+      name: "an existing stores list is replaced only by an explicit choice",
+      repo: "dotenvapp",
+      gcfg: DOPPLER,
+      pre: { version: 1, stores: ["env"], sites: {} },
+      args: ["init", "--store", "doppler", "--yes"],
+    },
+  ];
+  for (const sc of scs) await same(sc, b);
+  // what the applied wiring looks like (TS side; the Python side matched it above)
+  await reset(b, DOPPLER);
+  const d = await repo(b, "dotenvapp");
+  const r = await tsCli(["init", "--store", "doppler", "--apply-wiring", "--yes", "--json"], b.home, d, { env: b.env });
+  assertEquals(r.code, 0, r.stderr);
+  const j = JSON.parse(r.stdout);
+  assertEquals(j.onboard.wiring.applied, true);
+  assertEquals(j.onboard.wiring.written, ["package.json", "Makefile", "README.md"]);
+  const pkg = JSON.parse(await read(`${d}/package.json`));
+  assertEquals(pkg.scripts.start, "node index.js"); // production start untouched
+  assertEquals(pkg.scripts["start:local"], "doppler run -- npm start");
+  assertStringIncludes(await read(`${d}/Makefile`), "\t@doppler run -- node index.js");
+  assertEquals(await read(`${d}/index.js`), await read(`${REPOS}/dotenvapp/index.js`)); // never application code
+  assertEquals(JSON.parse(await read(`${d}/.keystand.json`)).stores, ["doppler"]);
+});
+
+// ---------------------------------------------------------------- copy / migrate
+const PLACE_A = "exampleplaceholder" + "A1".repeat(12); // fake values only
+const PLACE_B = "exampleplaceholder" + "B2".repeat(12);
+const PLACE_C = "exampleplaceholder" + "C3".repeat(12);
+
+async function sha256hex(s: string) {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return [...new Uint8Array(d)].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+async function ledgerRow(value: string, site: string, v: string, pointers: Obj[] = []) {
+  const sha = await sha256hex(value);
+  return {
+    id: sha.slice(0, 12),
+    site,
+    status: "active",
+    label: null,
+    account: null,
+    hint: `(${value.length} chars)`,
+    sha256: sha,
+    createdAt: "2026-12-01T00:00:00+00:00",
+    source: "import",
+    v: 2,
+    pointers,
+    pending: [],
+    var: v,
+  };
+}
+
+async function seedCopy(b: Box, d: string, o: { doppler?: Record<string, string>; rows?: Obj[] } = {}) {
+  await Deno.writeTextFile(`${d}/.env`, `OPENAI_API_KEY=${PLACE_A}\nGROQ_API_KEY=${PLACE_B}\nPORT=3000\n`);
+  await Deno.writeTextFile(`${d}/.gitignore`, ".env\n");
+  const rows = o.rows ?? [await ledgerRow(PLACE_A, "openai", "OPENAI_API_KEY")];
+  await Deno.writeTextFile(`${b.kr}/ledger.json`, JSON.stringify(rows, null, 2));
+  if (o.doppler) await Deno.writeTextFile(`${b.state}/doppler.json`, JSON.stringify(o.doppler));
+}
+
+const mask = (s: string) => s.replaceAll(PLACE_A, "<A>").replaceAll(PLACE_B, "<B>").replaceAll(PLACE_C, "<C>");
+
+/** The fake stores, the .env and the ledger after a copy: values masked, timestamps and facts left out. */
+async function copyState(b: Box, d: string) {
+  const fake = async (t: string) => {
+    const x = await read(`${b.state}/${t}.json`);
+    return JSON.parse(x === "<missing>" ? "{}" : x);
+  };
+  const dop = await fake("doppler");
+  const op = await fake("op");
+  let led: Obj[] = [];
+  for (const dirName of [".keystand", ".keyrack"]) {
+    const t = await read(`${b.home}/${dirName}/ledger.json`);
+    if (t !== "<missing>") {
+      led = JSON.parse(t);
+      break;
+    }
+  }
+  return {
+    doppler: Object.fromEntries(
+      Object.entries(dop).filter(([k]) => !k.includes("KEYSTAND_META")).map(([k, v]) => [k, mask(String(v))]),
+    ),
+    dopplerMeta: Object.keys(dop).filter((k) => k.includes("KEYSTAND_META")).sort(),
+    op: Object.values(op.items ?? {}).map((it: any) => it.title).sort(),
+    env: mask(await read(`${d}/.env`)),
+    ledger: led.map((e) => ({
+      id: e.id,
+      site: e.site,
+      source: e.source,
+      ptrs: (e.pointers ?? []).map((p: Obj) => `${p.store}:${p.name}`).sort(),
+      events: (e.history ?? []).map((h: Obj) => `${h.event} ${h.detail ?? ""}`),
+    })),
+  };
+}
+
+Deno.test("copy vs Python: env -> doppler (plan, copy, untracked confirmation, migrate) and doppler -> op", async () => {
+  const b = await box();
+  const dopPtr = {
+    store: "doppler",
+    loc: "doppler:p/dev/OPENAI_API_KEY",
+    scope: { project: "p", config: "dev" },
+    at: "2026-12-01T00:00:00+00:00",
+    name: "OPENAI_API_KEY",
+  };
+  const gh = { ...DOPPLER, stores: { ...DOPPLER.stores, "gh-secret": { repo: "example-owner/app" } } };
+  const base = { repo: "dotenvapp", gcfg: DOPPLER, check: copyState };
+  const env2dop = ["copy", "--all", "--from", "env", "--to", "doppler"];
+  const scs: Sc[] = [
+    { ...base, name: "plan (json)", args: [...env2dop, "--json"], seed: seedCopy },
+    { ...base, name: "plan (text)", args: env2dop, seed: seedCopy },
+    { ...base, name: "--yes copies tracked keys only", args: [...env2dop, "--yes"], seed: seedCopy },
+    {
+      ...base,
+      name: "untracked with --include-untracked, migrate",
+      args: [...env2dop, "--yes", "--include-untracked", "--migrate", "--json"],
+      seed: seedCopy,
+    },
+    {
+      ...base,
+      name: "one name, migrate",
+      args: ["copy", "OPENAI_API_KEY", "--from", "env", "--to", "doppler", "--yes", "--migrate"],
+      seed: seedCopy,
+    },
+    { ...base, name: "by key id", args: ["copy", "{id}", "--from", "env", "--to", "doppler", "--yes"], seed: seedCopy },
+    {
+      ...base,
+      name: "recovery store is never a migrate source",
+      args: ["copy", "--all", "--from", "keychain", "--to", "doppler", "--migrate"],
+      seed: seedCopy,
+    },
+    {
+      ...base,
+      name: "doppler -> op, migrate (verified by value, doppler copy removed)",
+      args: ["copy", "OPENAI_API_KEY", "--from", "doppler", "--to", "op", "--migrate", "--yes", "--json"],
+      seed: async (b2, d) =>
+        seedCopy(b2, d, {
+          doppler: { "p/dev/OPENAI_API_KEY": PLACE_A },
+          rows: [await ledgerRow(PLACE_A, "openai", "OPENAI_API_KEY", [dopPtr])],
+        }),
+    },
+    {
+      ...base,
+      name: "doppler holds another value now: nothing read, nothing removed",
+      args: ["copy", "OPENAI_API_KEY", "--from", "doppler", "--to", "op", "--migrate", "--yes", "--json"],
+      seed: async (b2, d) =>
+        seedCopy(b2, d, {
+          doppler: { "p/dev/OPENAI_API_KEY": PLACE_C },
+          rows: [await ledgerRow(PLACE_A, "openai", "OPENAI_API_KEY", [dopPtr])],
+        }),
+    },
+    {
+      ...base,
+      gcfg: gh,
+      name: "a write-only target can't be verified: the source is left",
+      args: ["copy", "OPENAI_API_KEY", "--from", "env", "--to", "gh-secret", "--migrate", "--yes", "--json"],
+      seed: seedCopy,
+    },
+  ];
+  const idA = (await sha256hex(PLACE_A)).slice(0, 12);
+  const got: Record<string, any> = {};
+  for (const sc of scs) {
+    sc.args = sc.args.map((a) => (a === "{id}" ? idA : a));
+    const { ts } = await same(sc, b);
+    const all = ts.r.stdout + ts.r.stderr + JSON.stringify(ts.checked);
+    for (const v of [PLACE_A, PLACE_B, PLACE_C]) assertEquals(all.includes(v), false, `${sc.name}: a value leaked`);
+    got[sc.name] = { code: ts.r.code, state: ts.checked as Obj };
+  }
+  const envAll = "OPENAI_API_KEY=<A>\nGROQ_API_KEY=<B>\nPORT=3000\n";
+  // a plan changes nothing and asks the human (exit 2)
+  assertEquals(got["plan (json)"].code, 2);
+  assertEquals(got["plan (json)"].state.doppler, {});
+  assertEquals(got["plan (json)"].state.env, envAll);
+  // --yes alone: the tracked key only; the untracked one waits for a human (exit 2)
+  assertEquals(got["--yes copies tracked keys only"].code, 2);
+  assertEquals(got["--yes copies tracked keys only"].state.doppler, { "p/dev/OPENAI_API_KEY": "<A>" });
+  assertEquals(got["--yes copies tracked keys only"].state.env, envAll);
+  // --include-untracked --yes --migrate: both moved, the untracked one imported, .env keeps only non-keys
+  const m = got["untracked with --include-untracked, migrate"];
+  assertEquals(m.code, 0);
+  assertEquals(m.state.doppler, { "p/dev/OPENAI_API_KEY": "<A>", "p/dev/GROQ_API_KEY": "<B>" });
+  assertEquals(m.state.env, "PORT=3000\n");
+  const groq = m.state.ledger.find((e: Obj) => e.site === "groq");
+  assertEquals([groq.source, groq.events[0].split(" ")[0]], ["import", "imported"]);
+  assertEquals(groq.ptrs, ["doppler:GROQ_API_KEY", "keychain:GROQ_API_KEY"]);
+  // doppler -> op: verified by value, the doppler copy (value still ours) removed
+  const o = got["doppler -> op, migrate (verified by value, doppler copy removed)"];
+  assertEquals([o.code, o.state.op.length, o.state.doppler], [0, 1, {}]);
+  assertEquals(o.state.ledger[0].ptrs, ["op:OPENAI_API_KEY"]);
+  // doppler holds another value: unreadable as this key, nothing copied or removed
+  const c = got["doppler holds another value now: nothing read, nothing removed"];
+  assertEquals([c.state.op.length, c.state.doppler], [0, { "p/dev/OPENAI_API_KEY": "<C>" }]);
+  // a write-only target: copied, the .env line left
+  assertEquals(got["a write-only target can't be verified: the source is left"].state.env, envAll);
+  assertEquals(got["recovery store is never a migrate source"].code, 1);
 });
