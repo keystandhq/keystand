@@ -605,6 +605,17 @@
         "https://deepinfra.com/dash/keys",
         "https://deepinfra.com/docs/api"
       ]
+    },
+    "novita": {
+      "domains": [
+        "novita.ai",
+        "api.novita.ai"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://novita.ai/settings/key-management",
+        "https://novita.ai/docs/guides/quickstart"
+      ]
     }
   }
 }
