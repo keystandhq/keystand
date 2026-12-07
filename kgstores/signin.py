@@ -60,4 +60,7 @@ def history(events, site, domains):
         elif kind == "consent accepted (basic identity)":
             prov = ev.get("provider") if ev.get("provider") in PROVIDERS else "unknown"
             out.append(("consent accepted", f"(basic identity) {site} {prov}"))
+        elif kind == "consent accepted (broad, by setting)":   # consent = any (docs/settings.md)
+            prov = ev.get("provider") if ev.get("provider") in PROVIDERS else "unknown"
+            out.append(("consent accepted", f"(broad, consent=any) {site} {prov}"))
     return [(k, d) for k, d in out if _facts.DETAIL_RE.fullmatch(d)]

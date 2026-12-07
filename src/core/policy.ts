@@ -1,4 +1,6 @@
-// Sign-in / sign-up settings (`keystand settings`; docs/agent-sign-in.md#settings). Port of kgstores/policy.py.
+// Keystand's settings (`keystand settings`; docs/settings.md): sign-in / sign-up and every human-approval gate. Port
+// of kgstores/policy.py. The approval settings (ENUMS) take a mode, strictest first; moving later loosens. They are
+// enforced in src/helper/approvals.ts (mint, revoke, delete clicks, recipe review) and extension/signin.js (consent).
 // The global ~/.keystand/config.json holds them under "policy" (every Chrome profile) and, per Chrome profile, under
 // "profilePolicy": {"<profile email>": {<any subset>}}, which replaces the global values for jobs routed to that
 // profile (looser or tighter). A project's .keystand.json may only tighten the result. No KEYSTAND_* env var is read
@@ -8,7 +10,25 @@
 
 export const PROVIDERS = ["google", "github", "microsoft"] as const;
 export const BOOLS = ["sign_in", "sign_up", "accept_terms", "email_codes", "magic_links"] as const;
-export const NAMES = [...BOOLS, "sso_providers"] as const;
+/** Approval modes, strictest first (the index is how loose); the first is the default and what a broken file gives. */
+export const ENUMS = {
+  mint_approval: ["popup", "terminal", "trusted"],
+  revoke_approval: ["popup", "trusted_own", "trusted"],
+  delete_click_approval: ["popup", "trusted"],
+  recipe_review: ["popup", "trusted"],
+  consent: ["basic_only", "any"],
+} as const;
+export type EnumName = keyof typeof ENUMS;
+export const ENUM_NAMES = Object.keys(ENUMS) as EnumName[];
+export const NAMES = [
+  ...BOOLS,
+  "sso_providers",
+  "mint_approval",
+  "revoke_approval",
+  "delete_click_approval",
+  "recipe_review",
+  "consent",
+] as const;
 export type Name = typeof NAMES[number];
 export interface Policy {
   sign_in: boolean;
@@ -17,7 +37,17 @@ export interface Policy {
   email_codes: boolean;
   magic_links: boolean;
   sso_providers: string[];
+  mint_approval: string;
+  revoke_approval: string;
+  delete_click_approval: string;
+  recipe_review: string;
+  consent: string;
 }
+export type Value = boolean | string | string[];
+export const APPROVAL_DEFAULTS = Object.fromEntries(ENUM_NAMES.map((k) => [k, ENUMS[k][0]])) as Record<
+  EnumName,
+  string
+>;
 export const DEFAULTS: Policy = {
   sign_in: true,
   sign_up: false,
@@ -25,6 +55,7 @@ export const DEFAULTS: Policy = {
   email_codes: true,
   magic_links: false,
   sso_providers: [...PROVIDERS],
+  ...APPROVAL_DEFAULTS,
 };
 export const deny = (): Policy => ({
   sign_in: false,
@@ -33,7 +64,24 @@ export const deny = (): Policy => ({
   email_codes: false,
   magic_links: false,
   sso_providers: [],
+  ...APPROVAL_DEFAULTS,
 });
+/** `settings set --all trusted-defaults`: one yes at a terminal turns these on (not consent=any, not recipe_review). */
+export const PRESETS: Record<string, Partial<Policy>> = {
+  "trusted-defaults": {
+    sign_in: true,
+    sign_up: true,
+    accept_terms: true,
+    email_codes: true,
+    magic_links: true,
+    mint_approval: "trusted",
+    revoke_approval: "trusted_own",
+    delete_click_approval: "trusted",
+  },
+};
+export const isEnum = (k: string): k is EnumName => k in ENUMS;
+/** How loose an approval mode is (0 = strictest). */
+export const rank = (name: EnumName, v: string): number => (ENUMS[name] as readonly string[]).indexOf(v);
 export const HELP: Record<Name, string> = {
   sign_in: "sign in for you on a site's login page (SSO with this Chrome profile's account, a password Chrome filled)",
   sign_up: "create an account on a site when there isn't one (SSO or this profile's email + an emailed code)",
@@ -43,6 +91,29 @@ export const HELP: Record<Name, string> = {
   magic_links: "open the one sign-in link a site emailed to this profile's own Gmail (only from the recipe's sender, " +
     "only to the recipe's own domains), in the run's tab",
   sso_providers: "which 'Sign in with ...' providers Keystand may use",
+  mint_approval: "create a key (drive click --mint, learn mint, webmcp mint): popup = a click on Approve in the " +
+    "Keystand popup; terminal = you type yes where the command runs; trusted = no question (recorded " +
+    "in the key's history)",
+  revoke_approval: "revoke or rotate a key on its site: popup = a click in the Keystand popup; trusted_own = " +
+    "keys Keystand made go ahead without one; trusted = also keys Keystand didn't make (and " +
+    "discovered rows pinned by the site's own id, unused 30+ days). Row identity checks always apply",
+  delete_click_approval: "a drive rowclick on a delete/revoke-like button: popup or trusted",
+  recipe_review: "save a learned or healed recipe the injection check flags for review: popup or trusted (a " +
+    "session that saw hidden instructions to an AI agent always asks in the popup)",
+  consent: "which OAuth consent screens a sign-up may accept (with sign_up and accept_terms): basic_only = basic " +
+    "identity (name, email, picture); any = broader access too (recorded in the key's history)",
+};
+export const VALUE_HELP: Record<string, string> = {
+  "mint_approval=terminal": "a person types yes in the terminal that runs the create command (never over MCP)",
+  "mint_approval=trusted": "an agent may create keys without asking; each one is recorded in the key's history",
+  "revoke_approval=trusted_own": "an agent may revoke or rotate keys Keystand made without a popup click",
+  "revoke_approval=trusted": "an agent may revoke or rotate any key Keystand tracks without a popup click, " +
+    "including keys Keystand didn't make",
+  "delete_click_approval=trusted": "an agent may click a delete/revoke-like button in a key row without a " +
+    "popup click",
+  "recipe_review=trusted": "a recipe the injection check flags is saved without a popup click (not after a " +
+    "page that hid instructions to an AI agent)",
+  "consent=any": "a sign-up may accept OAuth consent screens that ask for more than basic identity",
 };
 export const SCHEMA = "keystand.settings/1";
 export const PROFILE_MAX = 200;
@@ -74,6 +145,14 @@ export function check(d: unknown, where = "policy"): Partial<Policy> {
         new Set(v).size === v.length)
     ) throw new PolicyError(`${where}.sso_providers: a list from ${PROVIDERS.join(", ")} (no repeats)`);
     out.sso_providers = [...v];
+  }
+  for (const k of ENUM_NAMES) {
+    if (k in d) {
+      if (!(ENUMS[k] as readonly string[]).includes(d[k])) {
+        throw new PolicyError(`${where}.${k}: one of ${ENUMS[k].join(", ")}`);
+      }
+      out[k] = d[k];
+    }
   }
   return out;
 }
@@ -128,6 +207,11 @@ export function effective(
       } else if ((v as string[]).some((p) => !vals.sso_providers.includes(p))) {
         src.sso_providers += " (project tried to add providers: ignored)";
       }
+    } else if (isEnum(k)) {
+      if (rank(k, v as string) < rank(k, vals[k])) {
+        vals[k] = v as string;
+        src[k] = "project (.keystand.json)";
+      } else if (rank(k, v as string) > rank(k, vals[k])) src[k] += " (project tried to loosen it: ignored)";
     } else {
       const b = k as typeof BOOLS[number];
       if (v === false && vals[b] === true) {
@@ -179,6 +263,7 @@ export function strictest(cfg: unknown, projectPolicy: unknown): Policy {
   for (const c of cands.slice(1)) {
     for (const k of BOOLS) out[k] = out[k] && c[k];
     out.sso_providers = out.sso_providers.filter((p) => c.sso_providers.includes(p));
+    for (const k of ENUM_NAMES) if (rank(k, c[k]) < rank(k, out[k])) out[k] = c[k];
   }
   return out;
 }
@@ -190,7 +275,7 @@ export function forPuller(cfg: unknown, profile: string | null | undefined, proj
   return forConfig(cfg, profile, projectPolicy);
 }
 
-export function parseValue(name: string, text: string): boolean | string[] {
+export function parseValue(name: string, text: string): Value {
   if (!(NAMES as readonly string[]).includes(name)) {
     throw new PolicyError(`unknown setting '${name}' (known: ${NAMES.join(", ")})`);
   }
@@ -202,13 +287,21 @@ export function parseValue(name: string, text: string): boolean | string[] {
     }
     return items;
   }
+  if (isEnum(name)) {
+    const m = t.replaceAll("-", "_");
+    if (!(ENUMS[name] as readonly string[]).includes(m)) {
+      throw new PolicyError(`${name}: one of ${ENUMS[name].join(", ")}`);
+    }
+    return m;
+  }
   if (["on", "true", "yes"].includes(t)) return true;
   if (["off", "false", "no"].includes(t)) return false;
   throw new PolicyError(`${name}: on or off`);
 }
 
-export function loosens(name: Name, old: boolean | string[], next: boolean | string[]): boolean {
+export function loosens(name: Name, old: Value, next: Value): boolean {
   if (name === "sso_providers") return (next as string[]).some((p) => !(old as string[]).includes(p));
+  if (isEnum(name)) return rank(name, next as string) > rank(name, old as string);
   return next === true && old !== true;
 }
 
@@ -226,7 +319,8 @@ export function loosenedFor(before: Obj, after: Obj, name: Name): (string | null
   return out;
 }
 
-export function describe(name: Name, value: boolean | string[]): string {
+export function describe(name: Name, value: Value): string {
+  if (isEnum(name)) return `${name} = ${value}: ` + (VALUE_HELP[`${name}=${value}`] ?? HELP[name]) + ".";
   if (name === "sso_providers") {
     return `sso_providers = ${(value as string[]).join(", ") || "none"}: Keystand may click 'Sign in with ...' for ` +
       "these providers and pick this Chrome profile's account in their chooser.";

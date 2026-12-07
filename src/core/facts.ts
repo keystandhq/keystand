@@ -54,6 +54,9 @@ export const EVENTS = [
   "signin",
   "terms accepted",
   "consent accepted",
+  // approvals a setting gave instead of a person (docs/settings.md)
+  "mint approved by setting",
+  "revoke approved by setting",
 ];
 export const HISTORY_KEEP = 10; // the vault keeps the last 10 events; the ledger keeps all
 export const MINTING_FRESH = 600; // seconds: a minting marker older than this is stale and ignored

@@ -75,5 +75,5 @@ page text. Accepted terms and consents are added to the new key's history, so yo
 
 ## Related
 
-- The full design and the consent rules: [Sign-in settings and policy](/docs/concepts/settings/).
+- The full design and the consent rules: [Settings: sign-in and approvals](/docs/concepts/settings/).
 - Every flag: [`keystand settings`](cmd:settings), [`keystand gmail-code`](cmd:gmail-code).

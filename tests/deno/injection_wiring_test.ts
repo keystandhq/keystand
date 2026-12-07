@@ -354,6 +354,11 @@ Deno.test({
     let approve: boolean | null = false; // the popup's answer (null = never answers)
     let refuseFill = false; // the extension's own check (refTarget + learnStepProblem) refuses the next fill
     const hidden: Obj[] = [{ text: INSTR, reason: "hidden attribute" }];
+    // docs/settings.md: even with every approval trusted, a hostile session asks in the popup
+    await Deno.writeTextFile(
+      `${t.kr}/config.json`,
+      JSON.stringify({ version: 1, policy: { mint_approval: "trusted", recipe_review: "trusted" } }),
+    );
     try {
       t.setAnswer((j) => {
         if (j.cmd === "snapshot") {

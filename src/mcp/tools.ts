@@ -146,9 +146,10 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "keystand_learn_mint",
-    title: "Click the create-key button (needs approval)",
+    title: "Click the create-key button (mint_approval decides)",
     description:
-      "The click that creates the key. A human must click Approve in the Keystand popup first. The new key stays in " +
+      "The click that creates the key. Under the human's mint_approval setting: popup (default) = they click " +
+      "Approve in the Keystand popup first; trusted = no question (recorded); terminal = refused here. The new key stays in " +
       "the extension for the live test; you get only whether one appeared.",
     inputSchema: obj({ ref: REF, prefix: { type: "string", maxLength: 32 } }, ["ref"]),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },

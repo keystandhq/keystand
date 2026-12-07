@@ -22,7 +22,7 @@ import { keyRegexOf } from "../learn/hooks.ts";
 import type { Obj } from "../core/recipe/lint_v1.ts";
 import { InvalidIdent, Secret, StoreError, valid } from "./stores/base.ts";
 import { Project } from "./flow.ts";
-import { approve, noKeys } from "./phase3.ts";
+import { gatedApprove, noKeys } from "./phase3.ts";
 import { closeFlow, flowFor } from "./phase4.ts";
 import { CREATOR_ONLY_NOTE, CREATOR_VAR, isCreatorRequest } from "./apimint/cloudflare.ts";
 import type { Helper, Session } from "./server.ts";
@@ -68,12 +68,20 @@ export async function driveExtraPre(h: Helper, s: Session, cmd: string, b: Obj, 
     args.text = text;
     if (typeof b.confirm === "string" && b.confirm.length <= 80) args.autoConfirm = b.confirm;
     if (DESTRUCTIVE.test(text) || DESTRUCTIVE.test(String(b.confirm ?? ""))) { // a revoke the human didn't make
-      const ok = await approve(h, {
+      // delete_click_approval (docs/settings.md) may stand in for the popup click; the row is still found by its own
+      // id and the button must be the only match in it
+      const ok = await gatedApprove(h, {
         kind: "drive-rowclick",
         site: s.site,
         title: `Click "${text.slice(0, 60)}" in the ${s.site} key row ${id.slice(0, 40)}`,
         detail: "An agent is driving this site. This click can delete or change a key; approve only if you meant it.",
-      }, typeof b.profile === "string" ? b.profile : null);
+      }, {
+        setting: "delete_click_approval",
+        trusted: (m) => m === "trusted",
+        profile: typeof b.profile === "string" ? b.profile : null,
+        cwd: typeof b.cwd === "string" && b.cwd.startsWith("/") ? b.cwd : null,
+        hostile: !!s.hostile,
+      });
       if (!ok.ok) return [403, { error: `rowclick not approved: ${ok.why}`, approved: false }];
     }
   }
@@ -108,20 +116,36 @@ export async function driveExtraPre(h: Helper, s: Session, cmd: string, b: Obj, 
   return null;
 }
 
-/** `click <ref> --mint`: the human approves the create click in the popup; the job then carries mint: {prefix}. */
+/** `click <ref> --mint`: mint_approval decides (docs/settings.md): popup = the human approves the create click in the
+ * popup; terminal = the CLI asked a person at its TTY (terminal_yes); trusted = no question, recorded in the key's
+ * history at readkey. The job then carries mint: {prefix}. */
 export async function mintClickPre(h: Helper, s: Session, b: Obj, args: Obj): Promise<Res | null> {
   if (s.learn) return [409, { error: "while learning, the create click is `keystand learn mint <ref>`" }];
   const name = s.snap?.refs?.[String(b.ref)]?.name ?? "?";
-  const ok = await approve(h, {
+  const ok = await gatedApprove(h, {
     kind: "drive-mint",
     site: s.site,
     title: (s.hostile ? "WARNING: a page in this session hid instructions to an AI agent. " : "") +
       `Create a ${s.site} key: click "${String(name).slice(0, 80)}" on ${s.domains[0]}`,
     detail:
       "An agent is driving this site. The new key goes to your stores (keystand readkey); the agent never sees it.",
-  }, typeof b.profile === "string" ? b.profile : null);
-  if (!ok.ok) return [403, { error: `mint click not approved: ${ok.why}`, approved: false }];
+  }, {
+    setting: "mint_approval",
+    trusted: (m) => m === "trusted",
+    profile: typeof b.profile === "string" ? b.profile : null,
+    cwd: typeof b.cwd === "string" && b.cwd.startsWith("/") ? b.cwd : null,
+    hostile: !!s.hostile,
+    terminalYes: b.terminal_yes === true,
+  });
+  if (!ok.ok) {
+    return [403, {
+      error: `mint click not approved: ${ok.why}`,
+      approved: false,
+      ...(ok.terminal ? { kind: "needs-terminal" } : {}),
+    }];
+  }
   args.mint = { prefix: typeof b.prefix === "string" ? b.prefix : "" };
+  s.mintApproval = ok.by ?? null; // readkey records "mint approved by setting (trusted)" in the key's history
   return null;
 }
 
@@ -167,7 +191,12 @@ export async function deliverReadKey(h: Helper, s: Session, b: Obj, r: Obj): Pro
       source: "drive",
     });
     if (creator) res.notes = [...(res.notes ?? []), CREATOR_ONLY_NOTE];
+    if (s.mintApproval && res.key_id) { // docs/settings.md: the setting that approved the create click
+      await fl.addEvent(res.key_id, "mint approved by setting", `(${s.mintApproval})`).catch(() => {});
+      res.approval = `mint approved by setting (${s.mintApproval})`;
+    }
     s.mintAt = undefined; // one mint click, one key
+    s.mintApproval = null;
     return [200, { ok: ["ok", "partial"].includes(res.status), result: res }];
   } catch (x) {
     if (x instanceof ConfigError || x instanceof InvalidIdent || x instanceof StoreError) {

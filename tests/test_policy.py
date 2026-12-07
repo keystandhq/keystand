@@ -43,7 +43,9 @@ class PolicyTest(unittest.TestCase):
     def test_defaults(self):
         vals, src = P.effective()
         self.assertEqual(vals, {"sign_in": True, "sign_up": False, "accept_terms": False, "email_codes": True,
-                                "magic_links": False, "sso_providers": ["google", "github", "microsoft"]})
+                                "magic_links": False, "sso_providers": ["google", "github", "microsoft"],
+                                "mint_approval": "popup", "revoke_approval": "popup", "delete_click_approval": "popup",
+                                "recipe_review": "popup", "consent": "basic_only"})
         self.assertEqual(set(src.values()), {"default"})
 
     def test_project_only_tightens(self):
@@ -210,7 +212,7 @@ class ProfilePolicyTest(unittest.TestCase):
         for unknown in (None, "", "unknown"):
             self.assertEqual(P.for_puller(cfg, unknown, {"sign_up": False}), {
                 "sign_in": False, "sign_up": False, "accept_terms": False, "email_codes": True, "magic_links": True,
-                "sso_providers": ["github"]})
+                "sso_providers": ["github"], **P.APPROVAL_DEFAULTS})
         self.assertEqual(P.strictest({"profilePolicy": {self.WORK: {"x": 1}}}, None), P.DENY)
 
     def test_profile_loosening_refused_without_a_tty(self):
@@ -334,6 +336,83 @@ class ProfilePolicyTest(unittest.TestCase):
         self.assertEqual(json.loads(r.stdout)["profiles"], [self.WORK], r.stderr)
         r = run("settings", "--json", "--profile", self.WORK)
         self.assertEqual(json.loads(r.stdout)["settings"]["sign_in"]["source"], "global config")
+
+
+class ApprovalSettingsTest(unittest.TestCase):
+    """docs/settings.md: every human-approval gate is a setting; same rules as the sign-in ones."""
+    def setUp(self):
+        self.home = Path(tempfile.mkdtemp())
+        self.cfg = self.home / "config.json"
+        self.cfg.write_text(json.dumps({"version": 1}))
+
+    def conf(self):
+        return json.loads(self.cfg.read_text())
+
+    def test_modes_defaults_project_and_strictest(self):
+        for k, modes in P.ENUMS.items():
+            self.assertEqual((P.DEFAULTS[k], P.DENY[k]), (modes[0], modes[0]))
+        self.assertEqual(P.effective({"mint_approval": "trusted"}, {"mint_approval": "popup"})[0]["mint_approval"], "popup")
+        vals, src = P.effective({"mint_approval": "popup"}, {"mint_approval": "trusted"})
+        self.assertEqual(vals["mint_approval"], "popup")
+        self.assertIn("ignored", src["mint_approval"])
+        self.assertEqual(P.for_config({"policy": {"revoke_approval": "all"}}, None, None), P.DENY, "bad mode fails closed")
+        cfg = {"policy": {"mint_approval": "trusted"}, "profilePolicy": {"w@example.com": {"mint_approval": "terminal"}}}
+        self.assertEqual(P.for_puller(cfg, "unknown", None)["mint_approval"], "terminal")
+        self.assertEqual(P.for_puller(cfg, "me@example.com", None)["mint_approval"], "trusted")
+        self.assertEqual(P.parse_value("revoke_approval", "trusted-own"), "trusted_own")
+        with self.assertRaises(P.PolicyError):
+            P.parse_value("consent", "everything")
+        self.assertTrue(P.loosens("revoke_approval", "trusted_own", "trusted"))
+        self.assertFalse(P.loosens("revoke_approval", "trusted", "popup"))
+        with unittest.mock.patch.dict(os.environ, {"KEYSTAND_MINT_APPROVAL": "trusted"}):
+            self.assertEqual(P.effective()[0]["mint_approval"], "popup", "no env var loosens")
+
+    def test_loosening_needs_a_tty_and_yes(self):
+        self.assertEqual(P.set_value(self.home, "mint_approval", "trusted", stdin=Term(False, "yes\n"), stdout=Term(True)), 2)
+        self.assertEqual(P.set_value(self.home, "mint_approval", "trusted", as_json=True, stdin=Term(True, "yes\n"),
+                                     stdout=Term(True)), 2)
+        self.assertNotIn("policy", self.conf())
+        out = Term(True)
+        self.assertEqual(P.set_value(self.home, "mint_approval", "trusted", stdin=Term(True, "yes\n"), stdout=out), 0)
+        self.assertIn("create keys without asking", out.getvalue())
+        self.assertEqual(self.conf()["policy"], {"mint_approval": "trusted"})
+        self.assertEqual(P.set_value(self.home, "mint_approval", "popup", stdin=Term(False), stdout=Term(False)), 0,
+                         "tightening works anywhere")
+
+    def test_preset_one_yes(self):
+        self.assertEqual(P.set_preset(self.home, "trusted-defaults", stdin=Term(False, "yes\n"), stdout=Term(False)), 2)
+        self.assertNotIn("policy", self.conf())
+        out = Term(True)
+        self.assertEqual(P.set_preset(self.home, "trusted-defaults", stdin=Term(True, "yes\n"), stdout=out), 0)
+        self.assertEqual(out.getvalue().count("Type yes"), 1, "one yes for the whole preset")
+        self.assertEqual(self.conf()["policy"], P.PRESETS["trusted-defaults"])
+        self.assertNotIn("consent", self.conf()["policy"], "consent = any is never in the preset")
+        self.assertEqual(P.set_preset(self.home, "nope", stdin=Term(True, "yes\n"), stdout=Term(True)), 1)
+
+    def test_cli_preset_without_tty_refused(self):
+        env = {**os.environ, "HOME": str(self.home.parent / "clihome-preset")}
+        Path(env["HOME"]).mkdir(exist_ok=True)
+        r = subprocess.run([sys.executable, str(ROOT / "keystand-py"), "settings", "set", "--all", "trusted-defaults"],
+                           env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("needs you at a terminal", r.stderr)
+        r = subprocess.run([sys.executable, str(ROOT / "keystand-py"), "settings", "set", "mint_approval", "popup"],
+                           env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        r = subprocess.run([sys.executable, str(ROOT / "keystand-py"), "settings", "--json"], env=env,
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+        self.assertEqual(json.loads(r.stdout)["settings"]["mint_approval"]["value"], "popup")
+
+    def test_history_events(self):
+        e = {}
+        kgfacts.event(e, "laptop", "mint approved by setting", "(trusted)")
+        for kind, det in SI.history([{"event": "consent accepted (broad, by setting)", "provider": "github"}], "example", []):
+            kgfacts.event(e, "laptop", kind, det)
+        lines = kgfacts.history_lines(e)
+        self.assertTrue(lines[0].endswith("mint approved by setting (trusted)"), lines)
+        self.assertTrue(lines[1].endswith("consent accepted (broad, consent=any) example github"), lines)
+        self.assertEqual([x["event"] for x in kgfacts.events_from_lines(lines)],
+                         ["mint approved by setting", "consent accepted"])
 
 
 class SignInHistoryTest(unittest.TestCase):

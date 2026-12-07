@@ -28,13 +28,14 @@ const SIGNIN_REASONS = [
 
 // The policy a job carries (`keystand settings`; docs/agent-sign-in.md#settings). No policy (an older helper) is
 // a default deny: no sign-in and no sign-up, the human signs in as before.
-const SIGNIN_DENY = Object.freeze({ sign_in: false, sign_up: false, accept_terms: false, email_codes: false, magic_links: false, sso_providers: [] });
+// consent (docs/settings.md): basic_only (default, and without a policy) or any (broader OAuth consent screens too).
+const SIGNIN_DENY = Object.freeze({ sign_in: false, sign_up: false, accept_terms: false, email_codes: false, magic_links: false, sso_providers: [], consent: "basic_only" });
 function signInPolicy(p) {
   if (!p || typeof p !== "object" || Array.isArray(p)) return { ...SIGNIN_DENY, sso_providers: [] };
   const on = (k) => p[k] === true;
   const sso = Array.isArray(p.sso_providers) ? p.sso_providers.filter((x) => SIGNIN_PROVIDERS.includes(x)) : [];
   return { sign_in: on("sign_in"), sign_up: on("sign_up"), accept_terms: on("accept_terms"), email_codes: on("email_codes"),
-    magic_links: on("magic_links"), sso_providers: [...new Set(sso)] };
+    magic_links: on("magic_links"), sso_providers: [...new Set(sso)], consent: p.consent === "any" ? "any" : "basic_only" };
 }
 
 // The SSO providers to try, in order: the recipe's signIn.sso (else all known), narrowed by the policy.
@@ -86,7 +87,9 @@ function signInEvent(kind, o = {}) {
   }
   if (kind === "consent") {
     const provider = SIGNIN_PROVIDERS.includes(o.provider) ? o.provider : "unknown";
-    return { event: "consent accepted (basic identity)", site, provider, at, line: `consent accepted (basic identity): ${site} ${provider}` };
+    // o.broad: more than basic identity, accepted only because the policy has consent = any
+    const what = o.broad === true ? "broad, by setting" : "basic identity";
+    return { event: `consent accepted (${what})`, site, provider, at, line: `consent accepted (${what}): ${site} ${provider}` };
   }
   return null;
 }
@@ -411,10 +414,10 @@ function signInPage(arg) {
     if (consentLike && !chooserLike) {
       if (!(pol.sign_up && pol.accept_terms)) return stop("consent", "policy");
       const why = consentProblem(true, a.provider);
-      if (why) return stop("consent", why);
+      if (why && pol.consent !== "any") return stop("consent", why); // consent = any: broader screens too (recorded)
       if (accept.length !== 1) return stop("consent", "no-accept-button");
       click(accept[0]);
-      return { route: "consent", outcome: "clicked", provider: a.provider };
+      return { route: "consent", outcome: "clicked", provider: a.provider, broad: !!why };
     }
     // The account chooser: only the entry whose email is exactly the Chrome profile's.
     const profile = lower(a.profile);
@@ -436,14 +439,16 @@ function signInPage(arg) {
     const target = group.find((el) => el.hasAttribute("data-identifier")) || group.find((el) => /^(link|button|option)$/.test(el.getAttribute("role") || ""))
       || group.find((el) => el.tagName === "BUTTON" || el.tagName === "A") || roots[0];
     if (!pol.sign_in || !(a.providers || []).includes(a.provider)) return stop("chooser", "policy");
+    let broadShare = false;
     // A first sign-up shows Google's share sentence on the chooser itself: picking the account is the consent.
     if (shareItems.length) {
       if (!(pol.sign_up && pol.accept_terms)) return stop("consent", "policy");
       const why = consentProblem(false, a.provider);
-      if (why) return stop("consent", why);
+      if (why && pol.consent !== "any") return stop("consent", why);
+      if (why) broadShare = true;
     }
     click(target);
-    return { route: "chooser", outcome: "clicked", provider: a.provider, consent: shareItems.length > 0 };
+    return { route: "chooser", outcome: "clicked", provider: a.provider, consent: shareItems.length > 0, broad: broadShare };
   }
 
   // ---- the site's own pages ----
