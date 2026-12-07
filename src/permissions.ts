@@ -33,6 +33,7 @@ export const CHECK_HOSTS: readonly string[] = [
   "api.anthropic.com",
   "api.apify.com",
   "api.assemblyai.com",
+  "api.braintrust.dev",
   "api.cerebras.ai",
   "api.clerk.com",
   "api.cloudflare.com",
