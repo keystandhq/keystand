@@ -84,7 +84,6 @@ export const LOGIN_ONLY_HOSTS: readonly string[] = [
   "account.live.com",
   "appleid.apple.com",
   "id.apple.com",
-  "github.com",
 ];
 
 export function hostOf(url: string): string | null {

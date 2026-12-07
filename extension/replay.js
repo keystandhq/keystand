@@ -75,8 +75,7 @@ var KR6 = (() => {
     "login.microsoftonline.com",
     "account.live.com",
     "appleid.apple.com",
-    "id.apple.com",
-    "github.com"
+    "id.apple.com"
   ];
   function hostOf(url) {
     try {
