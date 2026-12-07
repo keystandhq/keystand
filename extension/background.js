@@ -1,7 +1,7 @@
 // Keystand background: records recipes (learn mode), replays them (run mode),
 // and takes jobs from the local helper so agents can ask for keys.
 
-importScripts("feed.js"); // FEED_URL, TRUSTED_KEYS, verifyBundle, refreshFeed, loadBundled, officialRecipe
+importScripts("bundled.js"); // TRUSTED_KEYS, verifyBundle, loadBundled, officialRecipe: the snapshot in this package (no network)
 importScripts("engine.js"); // in-page functions (doStep, readKey, listKeyRows, ...), validateKey, clickUntil
 importScripts("probe.js"); // sensitiveHost, matchesLogin, classifyProbe (the profile scan)
 importScripts("snapshot.js"); // snapshotPage: the agent's ref tree, keys masked (built from src/extension/snapshot.ts)
@@ -28,9 +28,10 @@ const get = async (k) => (await chrome.storage.local.get(k))[k];
 const set = (k, v) => chrome.storage.local.set({ [k]: v });
 
 // Where a recipe comes from (the same order as the helper): your own, learned in this browser
-// -> the helper's pick (your ~/.keystand recipes, the repo in dev mode, its verified feed)
-// -> this extension's verified feed copy or bundled snapshot, whichever is newer.
-// Jobs from the helper carry their recipe, so this is only used for popup runs.
+// -> the local helper's pick (your ~/.keystand recipes, the repo in dev mode, the signed feed it pulled and verified)
+// -> the verified snapshot bundled in this extension package.
+// This extension never fetches recipes or the feed from the network itself: newer official recipes arrive only
+// from the helper on 127.0.0.1. Jobs from the helper carry their recipe, so this is only used for popup runs.
 let bundledCache;
 async function bundledFeed() {
   if (bundledCache === undefined) bundledCache = await loadBundled();
@@ -43,17 +44,11 @@ async function resolveRecipe(site) {
     const r = await fetch(`${SERVER}/recipes/${encodeURIComponent(site)}`, { headers: HDR });
     if (r.ok) return { recipe: await r.json(), meta: { source: "helper" } };
   } catch (_) {}
-  const feed = await get("feed");
-  return officialRecipe(site, { feed: feed && feed.bundle, bundled: await bundledFeed(), engine: ENGINE });
+  return officialRecipe(site, { bundled: await bundledFeed(), engine: ENGINE });
 }
 async function getRecipe(site) {
   const r = await resolveRecipe(site);
   return r ? r.recipe : null;
-}
-async function refreshFeedNow() {
-  const st = await refreshFeed({ storage: { get, set } });
-  if (!st.ok && st.status !== "disabled") console.warn("Keystand feed:", st.status, st.error || "");
-  return st;
 }
 
 // Which Google account is this Chrome profile signed in as? ("" if not signed in to Chrome.)
@@ -140,6 +135,69 @@ function onDomain(url, domains) {
   } catch (_) { return false; }
 }
 
+// ---------- consent and on-demand content scripts (docs/store-listing.md) ----------
+// The disclosure the person agreed to on welcome.html ("I agree"). Until they agree to this version the extension
+// takes no helper jobs, doesn't pair, handles no key and drives no page. Reading Gmail has its own consent on top
+// (off by default, welcome page or popup), in addition to the CLI's email_codes / magic_links settings.
+const CONSENT_VERSION = "disclosure-1";
+const GMAIL_CONSENT_VERSION = "gmail-1";
+async function consented() {
+  const c = await get("consent");
+  return !!(c && c.version === CONSENT_VERSION);
+}
+async function gmailConsented() {
+  const c = await get("gmailConsent");
+  return !!(c && c.version === GMAIL_CONSENT_VERSION && c.on === true);
+}
+async function needConsent() {
+  if (!(await consented())) {
+    throw new RunError("needs-consent", "The Keystand extension is waiting for you to review what it does and agree (click the Keystand icon); nothing was done");
+  }
+}
+
+// The sites Keystand works on: a recipe's own domains, as match patterns (https only, the domain and its subdomains).
+function domainOrigins(domains) {
+  const out = [];
+  for (const d of domains || []) {
+    const h = String(d || "").toLowerCase().replace(/^\*?\.+/, "");
+    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(h)) continue;
+    out.push(`https://${h}/*`, `https://*.${h}/*`);
+  }
+  return [...new Set(out)];
+}
+
+// net-hook.js and clipboard-hook.js must run at document_start in the page's own world, before the page's scripts
+// (they wrap fetch/XHR, the clipboard and confirm()), so they can't be injected after the page loaded. They are not
+// manifest content scripts on every page: they are registered on demand, only for the domains of the recipes and
+// drive sessions Keystand has run in this browser (hookSites, called right before a run opens its tab), never on
+// Gmail, other Google account pages or the sign-in providers (HOOK_EXCLUDE). recorder.js (learn mode) is injected
+// into the recording tab only (startRecording).
+const HOOKS_ID = "ks-hooks";
+const HOOK_EXCLUDE = ["https://mail.google.com/*", "https://accounts.google.com/*", "https://calendar.google.com/*",
+  "https://login.microsoftonline.com/*", "https://login.live.com/*", "https://github.com/login*"];
+let hooksQueue = Promise.resolve();
+function hookSites(origins) {
+  const run = async () => {
+    if (!chrome.scripting || !chrome.scripting.registerContentScripts) return;
+    try {
+      const add = (origins || []).filter((o) => /^https:\/\/[^/]+\/\*$/.test(o) && !HOOK_EXCLUDE.includes(o));
+      const known = (await get("hookOrigins")) || [];
+      const matches = [...new Set([...known, ...add])].sort().slice(-400);
+      if (matches.length !== known.length || matches.some((m, i) => m !== known[i])) await set("hookOrigins", matches);
+      const have = await chrome.scripting.getRegisteredContentScripts({ ids: [HOOKS_ID] });
+      if (have.length === 1 && JSON.stringify([...(have[0].matches || [])].sort()) === JSON.stringify(matches)) return;
+      if (have.length) await chrome.scripting.unregisterContentScripts({ ids: [HOOKS_ID] });
+      if (!matches.length) return;
+      await chrome.scripting.registerContentScripts([
+        { id: HOOKS_ID, matches, excludeMatches: HOOK_EXCLUDE, js: ["clipboard-hook.js", "net-hook.js"], runAt: "document_start", world: "MAIN", persistAcrossSessions: true },
+      ]);
+    } catch (e) {
+      console.warn("Keystand: content scripts:", String((e && e.message) || e));
+    }
+  };
+  return (hooksQueue = hooksQueue.then(run, run));
+}
+
 // Errors from a recipe run carry a fixed kind, the step index and the action, never page text,
 // so they can go into a "report broken recipe" issue as they are.
 class RunError extends Error {
@@ -209,9 +267,21 @@ function tidyRecipe(recipe, learnedBy) {
 }
 
 // ---------- learn mode ----------
+// Learn mode needs recorder.js (and clipboard-hook.js, to see a Copy button's key) in the recording tab only: injected
+// now, and again after each navigation of that tab while recording (tabs.onUpdated below).
+async function injectRecorder(tabId) {
+  await chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", files: ["clipboard-hook.js"] }).catch(() => {});
+  await chrome.scripting.executeScript({ target: { tabId }, files: ["recorder.js"] }).catch(() => {});
+}
 async function startRecording(tab) {
+  await needConsent();
+  let host = null;
+  try { const u = new URL(tab.url); if (u.protocol === "https:") host = u.hostname; } catch (_) {}
+  if (!host) return { ok: false, error: "Open the site's dashboard (an https page) in this tab first, then press Learn." };
+  await hookSites(domainOrigins([baseDomain(host)]));
   await set("rec", { tabId: tab.id, startUrl: tab.url, steps: [], key: null });
   await set("recording", true);
+  await injectRecorder(tab.id);
   chrome.action.setBadgeText({ text: "REC" });
   chrome.action.setBadgeBackgroundColor({ color: "#d33" });
   return { ok: true };
@@ -261,11 +331,12 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       if (x) x.finish(msg.approved === true, msg.approved === true ? "approved" : "denied");
       return reply({ ok: !!x });
     }
-    if (msg.type === "start-recording") return reply(await startRecording(msg.tab));
+    if (msg.type === "start-recording") return reply(await startRecording(msg.tab).catch((e) => ({ ok: false, error: String(e.message || e) })));
     if (msg.type === "stop-recording") return reply(await stopRecording(msg));
     if (msg.type === "status") {
       const np = await get("nextPair");
-      return reply({ recording: !!(await get("recording")), rec: await get("rec"), recipes: (await get("recipes")) || {}, server: await serverUp(),
+      return reply({ consent: await consented(), gmail: await gmailConsented(),
+        recording: !!(await get("recording")), rec: await get("rec"), recipes: (await get("recipes")) || {}, server: await serverUp(),
         nextServer: await nextUp(), nextPairCode: np && !(await get("nextToken")) ? np.code : null });
     }
     if (msg.type === "delete-recipe") {
@@ -276,7 +347,10 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     }
     if (msg.type === "manual-list") return reply({ items: await manualItems(), cookies: await cookiesGranted() });
     if (msg.type === "manual-dismiss") return reply(await dropManual(msg.site));
-    if (msg.type === "manual-submit") return reply(await submitManual(msg.site, msg.key));
+    if (msg.type === "manual-submit") {
+      if (!(await consented())) return reply({ ok: false, error: "Agree to what Keystand does first (the welcome page); nothing was saved." });
+      return reply(await submitManual(msg.site, msg.key));
+    }
     if (msg.type === "run") {
       const res = await resolveRecipe(msg.site);
       try { return reply({ ok: true, key: (await runRecipe(msg.site, { recipe: res && res.recipe })).key }); }
@@ -286,15 +360,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
           await saveManual(msg.site, res.recipe, null);
           return reply({ ok: false, error: String(e.message || e), errorInfo: info, recipeMeta: res.meta, manual: true, engine: ENGINE });
         }
-        let retryable = false;
-        if (res && ["feed", "bundled"].includes(res.meta.source)) {
-          // An official recipe failed: maybe it was fixed since. Offer a retry only if the feed
-          // changed and the run stopped before the mint click (never risk minting twice).
-          const st = await refreshFeedNow();
-          const mint = res.recipe.steps.findIndex((s) => s.mints);
-          retryable = st.status === "updated" && info.step != null && mint >= 0 && info.step < mint;
-        }
-        return reply({ ok: false, error: String(e.message || e), errorInfo: info, recipeMeta: res && res.meta, retryable, engine: ENGINE });
+        // No automatic retry: a fixed official recipe arrives with the helper (`keystand feed`), never from here.
+        return reply({ ok: false, error: String(e.message || e), errorInfo: info, recipeMeta: res && res.meta, engine: ENGINE });
       }
     }
   })();
@@ -428,6 +495,7 @@ async function inSignIn(tabId, arg, func = signInPage) {
 // clicked but that one row: no mark read/unread, no labels, no other message. Returns {url} for the one link
 // signInMagicPick accepts, else {reason}. The link and the message are never logged, stored or returned further.
 async function signInMagicLinkFetch(emailCode, domains) {
+  if (!(await gmailConsented())) return { reason: "policy" }; // the extension's own Gmail consent is off
   const cfg = { from: String(emailCode.from || ""), since: emailCode.since || 10 };
   const search = KR6.gmailSearchUrl({ from: cfg.from, sinceMinutes: Math.min(60, Math.max(1, Number(cfg.since) || 10)) });
   const tab = await chrome.tabs.create({ url: search, active: false });
@@ -465,7 +533,8 @@ async function signInMagicLinkFetch(emailCode, domains) {
 // `log` collects run events (fixed kinds only: signInEvent). Never clicks off the recipe's domains except the
 // provider's chooser and basic-identity consent (signInPage), never types a password, never retries a stop.
 async function trySignIn(tabId, recipe, policy, log, only = null) {
-  const pol = signInPolicy(policy);
+  const pol = { ...signInPolicy(policy) };
+  if (!(await gmailConsented())) { pol.email_codes = false; pol.magic_links = false; } // the extension's own Gmail consent
   const domains = recipeDomains(recipe);
   const cfg = (recipe && recipe.signIn) || {};
   const providers = signInProviders(recipe, pol);
@@ -641,6 +710,8 @@ async function applyPerms(tabId, recipe, scope, requested, where, mintAt) {
 async function runRecipe(site, opts = {}) {
   const recipe = opts.recipe || await getRecipe(site);
   if (!recipe) throw new RunError("no-recipe", `No recipe for "${site}". Open the site and use Learn in the Keystand popup.`);
+  await needConsent();
+  await hookSites(domainOrigins(recipeDomains(recipe)));
   runState.active++;
   let mintSeen = false;
   try {
@@ -828,6 +899,10 @@ async function actV2(tabId, op, label, extra = {}) {
 // code; want "link" -> opens the confirmation link (https, only on the hosts the recipe allows) in the
 // run's own tab and returns it. Either way it never types anything and never returns a message body.
 async function gmailFetch(op, where = {}, intoTab = null) {
+  await needConsent();
+  if (!(await gmailConsented())) {
+    throw new RunError("gmail-off", "Reading Gmail is off in the Keystand extension (click the Keystand icon to turn on \"Read sign-in codes from Gmail\"); nothing was read", where);
+  }
   const url = KR6.gmailSearchUrl({ from: op.from, sinceMinutes: op.since, u: op.u });
   const tab = await chrome.tabs.create({ url, active: false });
   try {
@@ -1264,6 +1339,8 @@ async function handleJob(job, opt = {}) {
         if (old != null) await chrome.tabs.remove(old).catch(() => {});
         await set(tabKey(ses), null);
       }
+      await needConsent();
+      try { await hookSites(domainOrigins([baseDomain(new URL(a.url).hostname)])); } catch (_) { /* not a URL: the tab update says so */ }
       const t = await workTab(ses);
       await chrome.tabs.update(t.id, { url: a.url, active: true });
       // active:true only activates within its window; a minimized/background window still throttles
@@ -1401,6 +1478,9 @@ async function handleJob(job, opt = {}) {
       const ident = a.siteKeyId ? { siteKeyId: a.siteKeyId } : a.display ? { display: a.display } : a.rowText ? { rowText: a.rowText } : null;
       if (!ident) throw new RunError("revoke-refused", "Refused to revoke: no row identity", where);
       if (revokeBusy) throw new RunError("revoke-busy", "Another revoke is running in this browser; this one was not started", where);
+      await needConsent();
+      await hookSites(domainOrigins(recipeDomains({ domains: a.domains, startUrl: a.url })));
+      if (revokeBusy) throw new RunError("revoke-busy", "Another revoke is running in this browser; this one was not started", where);
       revokeBusy = true;
       let t = null;
       let confirmUncertain = null;
@@ -1489,6 +1569,7 @@ async function handleJob(job, opt = {}) {
       const t = opt.tab || await workTab(ses);
       const report = { site: recipe.site, steps: [], status: "ok" };
       if (!onDomain(recipe.startUrl, recipeDomains(recipe))) return { data: { ...report, status: "broken", reason: "off-domain start page" } };
+      await hookSites(domainOrigins(recipeDomains(recipe)));
       await chrome.tabs.update(t.id, { url: recipe.startUrl, active: true });
       await sleep(400);
       let tab = await waitLoaded(t.id);
@@ -1548,6 +1629,7 @@ async function handleJob(job, opt = {}) {
     case "rows": {
       const t = await workTab(ses);
       if (a.url) {
+        try { await hookSites(domainOrigins([baseDomain(new URL(a.url).hostname)])); } catch (_) { /* not a URL */ }
         await chrome.tabs.update(t.id, { url: a.url, active: true });
         await sleep(400);
         await waitLoaded(t.id);
@@ -1662,6 +1744,7 @@ async function pollLoop() {
   polling = true;
   try {
     for (;;) {
+      if (!(await consented())) { await consentBadge(); break; } // no jobs before the person agreed (welcome.html)
       let job;
       try {
         const me = await profileEmail(); // tells the helper which Chrome profile this Keystand lives in
@@ -1884,6 +1967,8 @@ async function handleNextJob(job) {
     case "open": {
       const why = KR6.driveOpenProblem(a.url, a.session);
       if (why) throw new RunError("open-refused", `open refused: ${why}`);
+      await needConsent();
+      await hookSites(domainOrigins(a.session.domains));
       const t = await nextTab();
       await chrome.tabs.update(t.id, { url: a.url, active: true });
       await sleep(400);
@@ -2092,7 +2177,10 @@ async function handleNextJob(job) {
     case "canary": {
       const recipe = a.recipe;
       const t = await nextTab();
-      if (KR6.isV2Recipe(recipe)) return { data: await canaryV2(t.id, recipe, { heal: a.heal === true }) };
+      if (KR6.isV2Recipe(recipe)) {
+        await hookSites(domainOrigins(recipeDomains(recipe)));
+        return { data: await canaryV2(t.id, recipe, { heal: a.heal === true }) };
+      }
       return handleJob({ ...job, cmd: "canary" }, { tab: t });
     }
     case "probe":
@@ -2294,6 +2382,7 @@ async function pollNextLoop() {
   pollingNext = true;
   try {
     for (;;) {
+      if (!(await consented())) { await consentBadge(); break; } // no pairing and no jobs before the person agreed
       const token = await get("nextToken");
       if (!token) {
         let ok;
@@ -2331,19 +2420,46 @@ async function pollNextLoop() {
   }
 }
 
+// Not agreed yet (a fresh install, or a new disclosure version after an update): badge "!" and the popup links the
+// welcome page. Agreeing there starts the loops at once.
+async function consentBadge() {
+  const b = await chrome.action.getBadgeText({}).catch(() => "");
+  if (!b || b === "!") {
+    chrome.action.setBadgeText({ text: "!" });
+    chrome.action.setBadgeBackgroundColor({ color: "#c33" });
+  }
+}
+if (chrome.storage.onChanged) {
+  chrome.storage.onChanged.addListener((c, area) => {
+    if (area !== "local" || !c.consent) return;
+    consented().then(async (ok) => {
+      if (!ok) return;
+      if ((await chrome.action.getBadgeText({}).catch(() => "")) === "!") chrome.action.setBadgeText({ text: "" });
+      pollLoop();
+      pollNextLoop();
+    });
+  });
+}
+if (chrome.tabs.onUpdated) {
+  chrome.tabs.onUpdated.addListener(async (tabId, info) => {
+    if (info.status !== "complete") return;
+    const rec = (await get("recording")) ? await get("rec") : null;
+    if (rec && rec.tabId === tabId) await injectRecorder(tabId);
+  });
+}
+
 chrome.alarms.create("poll", { periodInMinutes: 0.5 });
-chrome.alarms.create("feed", { periodInMinutes: 60 });
 chrome.alarms.onAlarm.addListener((a) => a.name === "poll" && pollLoop());
 chrome.alarms.onAlarm.addListener((a) => a.name === "poll" && pollNextLoop());
-chrome.alarms.onAlarm.addListener((a) => a.name === "feed" && refreshFeedNow());
 chrome.runtime.onStartup.addListener(pollLoop);
 chrome.runtime.onInstalled.addListener(pollLoop);
-chrome.runtime.onInstalled.addListener((details) => {
-  if (details.reason === "install") chrome.tabs.create({ url: "welcome.html" });
+chrome.runtime.onInstalled.addListener(async (details) => {
+  // Earlier versions kept a copy of the recipe feed they fetched themselves; this one never fetches it.
+  await chrome.storage.local.remove(["feed", "feedLastVersion"]).catch(() => {});
+  await hookSites([]); // restore the on-demand content scripts for the sites already used
+  if (details.reason === "install" || !(await consented())) chrome.tabs.create({ url: "welcome.html" });
 });
 chrome.runtime.onStartup.addListener(pollNextLoop);
 chrome.runtime.onInstalled.addListener(pollNextLoop);
-chrome.runtime.onStartup.addListener(refreshFeedNow);
-chrome.runtime.onInstalled.addListener(refreshFeedNow);
 pollLoop();
 pollNextLoop();

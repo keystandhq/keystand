@@ -1,0 +1,86 @@
+{
+  "format": "keystand.recipe/2",
+  "site": "apify",
+  "domains": [
+    "apify.com",
+    "console.apify.com",
+    "api.apify.com"
+  ],
+  "envVar": "APIFY_API_TOKEN",
+  "startUrl": "https://console.apify.com/settings/integrations",
+  "keysPage": "https://console.apify.com/settings/integrations",
+  "loginPatterns": [
+    "/sign-in",
+    "accounts.google.com"
+  ],
+  "steps": [
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Create a new token"],
+        ["text/Create a new token"]
+      ],
+      "keystand": {
+        "note": "API tokens section near the bottom of Settings > Integrations; opens the create dialog"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.fill",
+      "parameters": {
+        "selectors": [
+          ["[role=\"dialog\"] input"]
+        ],
+        "value": "{label}",
+        "note": "Name field (the first input in the create dialog; Description is the second input, optional)"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.mint",
+      "parameters": {
+        "selectors": [
+          ["aria/Create"],
+          ["text/Create"]
+        ],
+        "note": "Dialog: 'Make sure to copy your API token now. You won't be able to see it again.' with a Copy to clipboard button; the token also lands in the tokens list. Default expiry 90 days (adjustable in the dialog's Expiration combobox)"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.readKey",
+      "parameters": {
+        "prefix": "apify_api"
+      }
+    }
+  ],
+  "check": {
+    "url": "https://api.apify.com/v2/users/me",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "Live: bogus Bearer token 401, valid token 200"
+  },
+  "revoke": {
+    "rowButton": "Delete",
+    "menuItem": null,
+    "nativeConfirm": null,
+    "confirmButton": null,
+    "rowText": "{label} apify_api_{last4}",
+    "note": "Wording to pin on the first live revoke: token rows show '<name> apify_api_ABCD...WXYZ' (first4...last4); deletion is behind the row's hover control with a confirm dialog. The row text carries the label and the key's last 4 (the first-4 chars sit between them and the matcher treats gaps as literal, so verify the match shape live). Until pinned, revoke runs with the mask pin (mask-fits-one-row is strong here)."
+  },
+  "learnedBy": "maintainer",
+  "learnedAt": "2026-12-08T00:00:00Z",
+  "verified": {
+    "level": "minted",
+    "at": "2026-12-08",
+    "notes": "Live: signed up via Google SSO (drive flow), minted a 46-char token through the recorded drive steps (shown once in a dialog), delivered to .env. v1 selector assumed ([role=dialog] first input) - verify on the first replay. Note: a default token is created on Apify sign-up automatically; Keystand never touches it."
+  },
+  "expiry": {
+    "days": 90,
+    "note": "Apify's dialog defaults to a 90-day expiration; adjustable per token"
+  },
+  "docs": [
+    "https://docs.apify.com/api/v2",
+    "https://console.apify.com/settings/integrations"
+  ]
+}

@@ -16,7 +16,7 @@ const vm = require("node:vm");
 const mock = require("./mockdash.js");
 
 const [port, variantFile, answer = "approve"] = process.argv.slice(2);
-const store = {}, session = {};
+const store = { consent: { version: "disclosure-1" }, gmailConsent: { version: "gmail-1", on: true } }, session = {}; // the person agreed on welcome.html, Gmail reading on
 let listener = null;
 const tab = { id: 7, windowId: 1, url: "about:blank", title: "", status: "complete" };
 const variant = () => { try { return fs.readFileSync(variantFile, "utf8").trim() || "v1"; } catch (_) { return "v1"; } };

@@ -1,4 +1,4 @@
-// The signed recipe feed (verify_bundle()/version_ok() in keystand-py, extension/feed.js): an
+// The signed recipe feed (verify_bundle()/version_ok() in keystand-py, extension/bundled.js): an
 // Ed25519 signature (WebCrypto) over the exact bytes of recipes.json under a pinned key, then every
 // recipe's hash. Pure (WebCrypto only): bundled into the extension too.
 import { recipeHash } from "./pyjson.ts";
@@ -11,7 +11,7 @@ export const TRUSTED_KEYS: Record<string, string> = {
   // keystand-main-1 — the feed signing key (tools/feed_publish.ts --keygen; seed in
   // ~/.keystand/feed-signing.private.json, never committed; fingerprint
   // sha256:894a:62aa:370d:1ec3:a0c4:54cc:59eb:32f9). Rotate: keygen a new id, list both here, in the
-  // keyrack script and extension/feed.js, publish feeds signed by both, then drop the old id.
+  // keyrack script and extension/bundled.js, publish feeds signed by both, then drop the old id.
   "keystand-main-1": "9C0uEoevqa6dHpbR2VmkhZmt/tQYGWPX73sMlzkJ8zk=",
 };
 export const FEED_FORMAT = 1;

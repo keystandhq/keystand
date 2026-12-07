@@ -25,7 +25,6 @@ async function runSite(n) {
     say(r.error);
     if (r.manual) return renderManual();
     const row = h("div", { class: "row" });
-    if (r.retryable) row.append(h("button", { class: "primary", onclick: () => runSite(n) }, "Retry with updated recipe"));
     if (r.recipeMeta && r.recipeMeta.source !== "user") {
       // Identifiers only: no page URLs, button text, emails or keys go into the report.
       const env = { engine: r.engine, extension: chrome.runtime.getManifest().version, chrome: chromeMajor() };
@@ -98,6 +97,61 @@ function showShare(site, recipe) {
       h("button", { onclick: () => { box.hidden = true; } }, "Close")));
 }
 
+// Keystand works with a helper on this computer (127.0.0.1). Without it the extension does nothing on its own, and
+// the popup says so plainly, with the install command and the docs.
+const INSTALL_CMD = "curl -fsSL https://keystand.dev/install.sh | sh";
+const DOCS_URL = "https://keystand.dev/docs/";
+function renderHelperMissing() {
+  const box = $("helper");
+  box.hidden = false;
+  fill(box,
+    h("b", {}, "Helper not running: install keystand"),
+    h("div", { class: "muted" }, "Keystand's extension works for the keystand command-line helper on this computer. Install it once:"),
+    h("code", {}, INSTALL_CMD),
+    h("div", { class: "muted" }, "then start the helper (it stays running) and pair this browser:"),
+    h("code", {}, "keystand-helper serve"),
+    h("div", { class: "row" },
+      h("a", { href: "#", onclick: (e) => { e.preventDefault(); openTab(DOCS_URL); } }, "Setup guide"),
+      h("button", { onclick: () => navigator.clipboard.writeText(INSTALL_CMD).then(() => say("Install command copied.")).catch(() => {}) }, "Copy command")));
+}
+
+// The disclosure (welcome.html) must be agreed to before anything else works.
+function renderConsent() {
+  const box = $("consent");
+  box.hidden = false;
+  fill(box,
+    h("b", {}, "Review what Keystand does"),
+    h("div", { class: "muted" }, "Before it gets any key, Keystand shows exactly what it reads in your browser and where keys go. Nothing works until you agree."),
+    h("div", { class: "row" }, h("button", { class: "primary", onclick: () => openTab(chrome.runtime.getURL("welcome.html")) }, "Review and agree")));
+}
+
+// Reading sign-in codes from Gmail: its own consent, off by default, in addition to `keystand settings` email_codes.
+// Turning it on shows exactly what is read and needs a second, explicit click.
+const GMAIL_DISCLOSURE = "Keystand will open your Gmail in a background tab only while a key run you or your agent " +
+  "started is signing in to a site that emailed a code or sign-in link, and only when `keystand settings` allows emailed " +
+  "codes. It reads only the newest message from the sender that site's recipe names, takes the code or link, and closes " +
+  "the tab. It never reads other mail, never stores or sends anything from Gmail anywhere, and never sends it to Keystand's authors.";
+const setGmail = (on) => chrome.storage.local.set({ gmailConsent: { version: "gmail-1", on, at: new Date().toISOString() } });
+function renderGmail(on, asking = false) {
+  const box = $("gmail");
+  box.hidden = false;
+  if (on) {
+    return fill(box, h("b", {}, "Gmail sign-in codes: on"),
+      h("div", { class: "muted" }, "Keystand may read the newest message from a site's own sender during a sign-in it is running."),
+      h("div", { class: "row" }, h("button", { onclick: async () => { await setGmail(false); say("Gmail sign-in codes: off."); renderGmail(false); } }, "Turn off")));
+  }
+  if (asking) {
+    return fill(box, h("b", {}, "Read sign-in codes from Gmail?"),
+      h("div", { class: "muted" }, GMAIL_DISCLOSURE),
+      h("div", { class: "row" },
+        h("button", { class: "primary", onclick: async () => { await setGmail(true); say("Gmail sign-in codes: on."); renderGmail(true); } }, "I agree: read my sign-in codes"),
+        h("button", { onclick: () => renderGmail(false) }, "Cancel")));
+  }
+  fill(box, h("b", {}, "Gmail sign-in codes: off"),
+    h("div", { class: "muted" }, "Keystand never opens Gmail; a site that emails a code waits for you."),
+    h("div", { class: "row" }, h("button", { onclick: () => renderGmail(false, true) }, "Turn on…")));
+}
+
 async function render() {
   const s = await send({ type: "status" });
 
@@ -105,8 +159,16 @@ async function render() {
   const up = [s.nextServer && "keystand", s.server && "keystand-py"].filter(Boolean);
   fill($("server"),
     h("span", { class: "dot", style: `background:${up.length ? "#2a2" : "#bbb"}` }),
-    up.length ? `Agent helper connected (${up.join(", ")})`
-      : "Agent helper not running (run: keystand serve, or keystand-py serve)");
+    up.length ? `Agent helper connected (${up.join(", ")})` : "Agent helper not running");
+  $("helper").hidden = true;
+  if (!up.length) renderHelperMissing();
+  if (!s.consent) {
+    renderConsent();
+    for (const id of ["learn", "learned", "gmail"]) $(id).hidden = true;
+    return;
+  }
+  $("consent").hidden = true;
+  renderGmail(s.gmail);
   // keystand (the Deno helper on 8798) asks to pair once: the human confirms this code in a terminal.
   if (s.nextPairCode) {
     $("pair").hidden = false;
@@ -144,7 +206,8 @@ async function render() {
       h("div", { class: "row" },
         h("button", { class: "primary", onclick: async () => {
           const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-          await send({ type: "start-recording", tab: { id: tab.id, url: tab.url } });
+          const r = await send({ type: "start-recording", tab: { id: tab.id, url: tab.url } });
+          if (r && r.ok === false) return say(r.error);
           window.close();
         } }, "Learn on this tab")));
   }

@@ -154,3 +154,10 @@ button.secondary:hover { background: var(--ks-surface-2); }
   .boxes { grid-template-columns: 1fr; }
   h1 { font: 700 26px/32px var(--ks-font); }
 }
+
+/* The disclosure (what the extension reads and does) and the optional Gmail consent */
+.disclosure { margin-top: 16px; }
+.disclosure .list li { display: flex; gap: 10px; align-items: flex-start; }
+.disclosure code, .gmail code, .connected code { font-size: 0.92em; }
+.gmail { margin-top: 16px; }
+.gmail h2 { margin: 0 0 8px; font: 600 15px/22px var(--ks-font); color: var(--ks-ink); }

@@ -1021,7 +1021,7 @@ def submit_url(site: str, scrubbed: dict, limit=7000):
 # Public keys allowed to sign the feed: {keyId: base64 of the raw 32-byte Ed25519 public key}.
 # "UNSET" is a placeholder; with no real key listed the feed is disabled: Keystand uses your own, dev
 # and bundled-snapshot recipes only. keystand-main-1 was made by `tools/feed_publish.ts --keygen`
-# (seed in ~/.keystand/feed-signing.private.json, never committed; also in extension/feed.js).
+# (seed in ~/.keystand/feed-signing.private.json, never committed; also in extension/bundled.js).
 # Rotate: keygen a new id, list both, publish feeds signed by both, then drop the old id.
 TRUSTED_KEYS = {"UNSET": "", "keystand-main-1": "9C0uEoevqa6dHpbR2VmkhZmt/tQYGWPX73sMlzkJ8zk="}
 SHIP_LEVELS = ("canary", "minted", "lifecycle")  # docs-only recipes never ship

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Keystand — connect</title>
+<title>Keystand — before you start</title>
 <link rel="stylesheet" href="welcome.css">
 </head>
 <body>
@@ -38,29 +38,53 @@
 
     <section class="box">
       <h2>What it needs</h2>
-      <p class="need-line">By connecting, you let Keystand drive your browser to get your API keys.</p>
-      <p class="need-mut">Don't worry: it's all secure and transparent. Have your agent check our code. It's all open source.</p>
+      <p class="need-line">Access to the websites it gets keys from, in this browser, while a run you or your agent started is going.</p>
+      <p class="need-mut">It's open source: have your agent check the code.</p>
       <p class="need-link"><a href="https://github.com/indraneelk/keystand">github.com/indraneelk/keystand</a></p>
     </section>
   </div>
+
+  <section class="box disclosure" id="disclosure" aria-labelledby="disclosure-h">
+    <h2 id="disclosure-h">Exactly what the extension reads and does</h2>
+    <ul class="list">
+      <li><span class="m ok" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M2 6.5l3 3L10.5 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span><b>Key pages.</b> When you or your agent asks for a key (<code>keystand get</code>), it opens that site's pages, only on the domains its recipe lists, and reads the buttons, fields and key rows there to create, read, check or revoke your key.</span></li>
+      <li><span class="m ok" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M2 6.5l3 3L10.5 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span><b>Sign-in pages.</b> That site's own sign-in and sign-up pages, and Google, GitHub or Microsoft's sign-in, account-chooser and basic consent pages, only as your <code>keystand settings</code> allow. It never reads or types a password; CAPTCHAs, phone codes, passkeys and payments are always yours.</span></li>
+      <li><span class="m ok" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M2 6.5l3 3L10.5 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span><b>Your Gmail, only if you turn it on below.</b> The newest message from the sender a site's recipe names, to take a sign-in code or link. Off by default.</span></li>
+      <li><span class="m ok" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M2 6.5l3 3L10.5 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span><b>Your Chrome profile's email address</b>, so the helper sends each job to the right Chrome profile and picks your own account in a sign-in chooser.</span></li>
+      <li><span class="m ok" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M2 6.5l3 3L10.5 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span><b>Where keys go:</b> only to the Keystand helper on this computer (<code>127.0.0.1</code>), which saves them where you chose (your vault, keychain or <code>.env</code>). Your agent never sees a key.</span></li>
+      <li><span class="m no" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><span><b>Nothing is sent to Keystand's authors</b> or anyone else: no analytics, no tracking, no remote code. Recipes ship inside the extension; updates come only through your local helper.</span></li>
+      <li><span class="m no" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><span><b>The "Keystand started debugging this browser" bar</b> appears only while Keystand presses a site's Delete button for a key you asked to revoke, after a normal click didn't work, or (only if you set <code>trusted_clicks chooser</code>) for one click on your own account or Continue in a Google, GitHub or Microsoft sign-in page. It goes away when that job ends. It is never used to create keys, type anything or touch passwords.</span></li>
+    </ul>
+  </section>
 
   <p class="reassure">Signed out of a site? Your agent can sign you in, or Keystand waits for you.</p>
 
   <footer class="foot">
     <div id="ask">
+      <p class="small terms">By clicking I agree, you allow the extension to do what is listed above, and you agree to the
+        <a href="terms.html" target="_blank" rel="noopener">Terms of Use</a>. See how your data is handled in the
+        <a href="privacy.html" target="_blank" rel="noopener">Privacy Policy</a>. Keystand is provided as is, without any
+        warranty, including for security. You use it at your own risk.</p>
       <div class="pairrow">
-        <span class="code" id="code" aria-label="Pairing code placeholder"><i>·</i><i>·</i><i>·</i><i>·</i><i>·</i><i>·</i></span>
         <span class="btns">
-          <button id="connect" class="primary" type="button">Connect</button>
+          <button id="connect" class="primary" type="button">I agree</button>
           <button id="later" class="secondary" type="button">Not now</button>
         </span>
       </div>
-      <p class="small">Check the code matches your terminal. Using several Chrome profiles? Connect each one.</p>
-      <p class="small terms">By connecting, you agree to the <a href="terms.html" target="_blank" rel="noopener">Terms of Use</a>. See how your data is handled in the <a href="privacy.html" target="_blank" rel="noopener">Privacy Policy</a>.
-        Keystand is provided as is, without any warranty, including for security. You use it at your own risk.</p>
+      <p class="small">Until you agree, the extension does nothing: it doesn't connect to the helper, open pages or handle keys.</p>
     </div>
     <div id="done" hidden>
-      <p class="connected"><span class="m ok" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M2 6.5l3 3L10.5 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>You're connected</p>
+      <p class="connected"><span class="m ok" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M2 6.5l3 3L10.5 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>You agreed. Next: start the helper (<code>keystand-helper serve</code>) and pair this browser with the code the Keystand icon shows.</p>
+      <section class="gmail" id="gmail">
+        <h2>Optional: read sign-in codes from Gmail</h2>
+        <p class="small" id="gmail-text">Some sites email a sign-in code or link. With this on, and only when <code>keystand settings</code> allows emailed codes,
+          Keystand opens your Gmail in a background tab during a sign-in it is running, reads only the newest message from the
+          sender that site's recipe names, takes the code or link, and closes the tab. It never reads other mail and never
+          stores or sends anything from Gmail anywhere. You can turn it off any time from the Keystand icon.</p>
+        <p class="small" id="gmail-state">Off: Keystand never opens Gmail.</p>
+        <button id="gmail-on" class="secondary" type="button">I agree: read my sign-in codes</button>
+        <button id="gmail-off" class="secondary" type="button" hidden>Turn off</button>
+      </section>
     </div>
   </footer>
 </main>

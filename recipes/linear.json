@@ -47,13 +47,12 @@
     "note": "GraphQL viewer{id}; bogus key 401 AUTHENTICATION_ERROR, valid key 200 (both live)"
   },
   "revoke": {
-    "rowText": "{label}",
     "rowButton": "Open menu",
     "rowButtonSelector": "button[aria-label=\"Open menu\"]",
     "menuItem": "Revoke API key",
     "nativeConfirm": null,
     "confirmButton": "Revoke API key",
-    "note": "Rows show the key's name (our label), created date and last-used; rowText {label} pins the row. Row menu button is hover-only (opacity 0 until the row is hovered); the engine's press handles it. Menu item 'Revoke API key' opens a confirm dialog; the confirm button repeats the action (unverified wording - complete the first live revoke to pin it). The row also has an 'Edit settings' link to the key's own page with the same Open menu > Revoke API key flow."
+    "note": "Rows show the key's name (our label), created date and last-used; rowText {label} pins the row. Row menu button is hover-only (opacity 0 until the row is hovered); the engine's press handles it. Menu item 'Revoke API key' opens a confirm dialog; the confirm button repeats the action (unverified wording - complete the first live revoke to pin it). The row also has an 'Edit settings' link to the key's own page with the same Open menu > Revoke API key flow. rowText removed 2026-12-07: a name alone may not pick the row to revoke (CLAUDE.md revoke rules); revoke needs a site key id or the masked display before it can run."
   },
   "learnedBy": "maintainer",
   "learnedAt": "2026-12-08T00:00:00Z",

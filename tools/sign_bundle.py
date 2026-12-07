@@ -3,7 +3,7 @@
 
   tools/sign_bundle.py keygen --key-id k2026a [--out k2026a.seed]
       Make a signing key OFFLINE. Writes "keyId:<base64 seed>" to --out (chmod 600) and prints
-      the public key to paste into TRUSTED_KEYS (keystand-py and extension/feed.js). Store the seed
+      the public key to paste into TRUSTED_KEYS (keystand-py and extension/bundled.js). Store the seed
       file's content in a password manager and in the KEYSTAND_FEED_SIGNING_KEY secret
       (GitHub Environment `publish`), then delete the file.
 

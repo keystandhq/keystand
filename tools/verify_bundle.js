@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Verify a feed bundle the way the extension does (extension/feed.js, WebCrypto Ed25519).
-//   node tools/verify_bundle.js dist/recipes.json [--pub keyId:base64]...   (default: feed.js TRUSTED_KEYS)
+// Verify a feed bundle the way the extension does (extension/bundled.js, WebCrypto Ed25519).
+//   node tools/verify_bundle.js dist/recipes.json [--pub keyId:base64]...   (default: bundled.js TRUSTED_KEYS)
 const fs = require("node:fs");
-const { verifyBundle } = require("../extension/feed.js");
+const { verifyBundle } = require("../extension/bundled.js");
 
 const args = process.argv.slice(2);
 const file = args.find((a) => !a.startsWith("--") && args[args.indexOf(a) - 1] !== "--pub");

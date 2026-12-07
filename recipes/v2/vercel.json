@@ -1,0 +1,135 @@
+{
+  "format": "keystand.recipe/2",
+  "site": "vercel",
+  "domains": [
+    "vercel.com",
+    "api.vercel.com"
+  ],
+  "envVar": "VERCEL_TOKEN",
+  "startUrl": "https://vercel.com/account/settings/tokens",
+  "keysPage": "https://vercel.com/account/settings/tokens",
+  "loginPatterns": [
+    "/login",
+    "accounts.google.com"
+  ],
+  "steps": [
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Create Token"],
+        ["text/Create Token"]
+      ],
+      "keystand": {
+        "note": "The page-level button at the top of the Tokens settings; opens the Create Token dialog"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.fill",
+      "parameters": {
+        "selectors": [
+          ["[role=\"dialog\"] input"]
+        ],
+        "value": "{label}",
+        "note": "Token name (the first input in the dialog)"
+      }
+    },
+    {
+      "type": "change",
+      "selectors": [
+        ["[role=\"dialog\"] input[placeholder=\"Select scope\"]"]
+      ],
+      "value": "Keystand Test",
+      "keystand": {
+        "note": "Types into the scope combobox's search box so the workspace option appears"
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Full Account"],
+        ["text/Full Account"]
+      ],
+      "keystand": {
+        "note": "The scope option (the workspace row inside the combobox list)"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.select",
+      "parameters": {
+        "selectors": [
+          ["[role=\"dialog\"] select"]
+        ],
+        "option": "7 Days",
+        "note": "Expiration (native select). 7 Days keeps leaked test tokens short-lived; pick longer when the key should live longer"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.mint",
+      "parameters": {
+        "selectors": [
+          ["aria/Create Token"],
+          ["text/Create Token"],
+          ["[role=\"dialog\"] button"]
+        ],
+        "note": "The dialog's Create button (the page-level button sits behind the modal overlay)"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.gmailCode",
+      "parameters": {
+        "from": "vercel",
+        "since": 5,
+        "want": "code",
+        "note": "Vercel emails a security code before creating tokens ('Your Vercel security code'); the dialog verifies it"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.fill",
+      "parameters": {
+        "selectors": [
+          ["[role=\"dialog\"] input"]
+        ],
+        "value": "{code}",
+        "note": "The 6-digit security code; Vercel submits it automatically"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.readKey",
+      "parameters": {
+        "prefix": "vcp_",
+        "note": "The token is shown once in a 'Copy your token and store it in a safe place' dialog with a Copy to clipboard button"
+      }
+    }
+  ],
+  "check": {
+    "url": "https://api.vercel.com/v2/user",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "Live: bogus Bearer 403, valid 200"
+  },
+  "revoke": {
+    "rowButton": "Menu",
+    "menuItem": "Delete",
+    "nativeConfirm": null,
+    "confirmButton": "Delete",
+    "note": "Each token row has a Menu button; Delete inside it with a confirm dialog (wording to pin on the first live revoke). Vercel may email a security code for the deletion - the human confirms that part. Rows show the token name only (no key characters), so the pin comes from the mint-time siteRecord or the human's match."
+  },
+  "learnedBy": "maintainer",
+  "learnedAt": "2026-12-08T00:00:00Z",
+  "verified": {
+    "level": "minted",
+    "at": "2026-12-08",
+    "notes": "Live: signed in via Google SSO, walked the whole dialog (name, scope combobox search, expiry select, security-code email verification), minted a vcp_-prefixed token delivered to .env. The v1 selectors (dialog inputs, scope placeholder, create button) are from the live DOM."
+  },
+  "expiry": {
+    "days": 7,
+    "note": "The dialog's Expiration select defaults to none; the recipe picks 7 Days (30 Days also available) so leaked test tokens die fast"
+  },
+  "docs": ["https://vercel.com/docs/accounts/create-an-access-token"]
+}
