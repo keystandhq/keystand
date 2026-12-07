@@ -89,27 +89,33 @@ class Lab {
     this.browserLabel = spec.label;
     const port = this.server.port;
     const rules = [...LAB_HOSTS.map((h) => `MAP ${h} 127.0.0.1:${port}`), "EXCLUDE 127.0.0.1", "MAP * ~NOTFOUND"].join(", ");
-    this.ctx = await pw.chromium.launchPersistentContext(this.userDir, {
-      ...spec.opts,
-      headless: process.env.LAB_HEADED !== "1",
-      viewport: o.viewport || { width: 1280, height: 800 },
-      deviceScaleFactor: o.deviceScaleFactor || 1,
-      colorScheme: o.colorScheme || "light",
-      ignoreHTTPSErrors: true,
-      args: [
-        `--disable-extensions-except=${this.extDir}`,
-        `--load-extension=${this.extDir}`,
-        `--host-resolver-rules=${rules}`,
-        "--ignore-certificate-errors",
-        "--no-first-run",
-        "--no-default-browser-check",
-        "--disable-sync",
-        "--disable-background-networking",
-        "--disable-component-update",
-        ...(spec.extraArgs || []),
-      ],
-    });
-    this.sw = this.ctx.serviceWorkers()[0] || await this.ctx.waitForEvent("serviceworker", { timeout: 15000 }).catch(() => null);
+    const args = [
+      `--disable-extensions-except=${this.extDir}`,
+      `--load-extension=${this.extDir}`,
+      `--host-resolver-rules=${rules}`,
+      "--ignore-certificate-errors",
+      "--no-first-run",
+      "--no-default-browser-check",
+      "--disable-sync",
+      "--disable-background-networking",
+      "--disable-component-update",
+      ...(spec.extraArgs || []),
+    ];
+    if (o.backgrounding) await this.launchBackgrounding(pw, spec, args);
+    else {
+      this.ctx = await pw.chromium.launchPersistentContext(this.userDir, {
+        ...spec.opts,
+        headless: process.env.LAB_HEADED !== "1",
+        viewport: o.viewport || { width: 1280, height: 800 },
+        deviceScaleFactor: o.deviceScaleFactor || 1,
+        colorScheme: o.colorScheme || "light",
+        ignoreHTTPSErrors: true,
+        args,
+      });
+    }
+    const ours = (w) => w && /background\.js$/.test(w.url());
+    this.sw = this.ctx.serviceWorkers().find(ours) ||
+      await this.ctx.waitForEvent("serviceworker", { predicate: ours, timeout: 15000 }).catch(() => null);
     if (!this.sw) { await this.stop(); throw new Error(`extension didn't load in ${spec.label}`); }
     this.browserVersion = this.ctx.browser() ? this.ctx.browser().version() : await this.sw.evaluate(() => navigator.userAgent.match(/Chrome\/([\d.]+)/)?.[1] || "?");
     await this.profile(PROFILE);
@@ -122,6 +128,28 @@ class Lab {
     const info = await this.job("info", {}, { timeout: 45000 });
     if (!info || !info.data || info.data.profile !== PROFILE) throw new Error(`lab: info job answered ${JSON.stringify(info)}`);
     this.engine = info.data.engine;
+  }
+
+  // A browser Playwright launches stays visible in every tab (focus emulation keeps each page it attaches to
+  // "captured", and its default switches turn renderer backgrounding off), so a hidden tab never stalls a fade-in.
+  // For the backgrounding scenarios the browser is started here as a person's Chrome would run (no such switches)
+  // and Playwright connects over CDP with noDefaults (no focus emulation in the default context).
+  async launchBackgrounding(pw, spec, args) {
+    const { spawn } = require("node:child_process");
+    const exe = spec.opts.executablePath || pw.chromium.executablePath();
+    const headless = process.env.LAB_HEADED !== "1";
+    this.proc = spawn(exe, [
+      ...args, `--user-data-dir=${this.userDir}`, "--remote-debugging-port=0", "--window-size=1280,800",
+      "--password-store=basic", "--use-mock-keychain", "--disable-default-apps", "--disable-search-engine-choice-screen",
+      "--disable-component-extensions-with-background-pages", "--disable-field-trial-config",
+      ...(headless ? ["--headless=new"] : []), "about:blank",
+    ], { stdio: "ignore" });
+    const portFile = path.join(this.userDir, "DevToolsActivePort");
+    for (let i = 0; i < 150 && !fs.existsSync(portFile); i++) await new Promise((r) => setTimeout(r, 100));
+    const [cdpPort] = fs.existsSync(portFile) ? fs.readFileSync(portFile, "utf8").split("\n") : [];
+    if (!cdpPort) throw new Error(`browserType.launch: ${spec.label} didn't open a DevTools port`);
+    this.browser = await pw.chromium.connectOverCDP(`http://127.0.0.1:${cdpPort.trim()}`, { noDefaults: true });
+    this.ctx = this.browser.contexts()[0];
   }
 
   // The Chrome profile's email as the extension sees it (chrome.identity, via lab-shim.js).
@@ -157,6 +185,11 @@ class Lab {
 
   async stop() {
     await this.ctx?.close().catch(() => {});
+    if (this.proc) {
+      await this.browser?.close().catch(() => {});
+      this.proc.kill();
+      await new Promise((r) => setTimeout(r, 300));
+    }
     await this.server?.stop();
     await this.py?.stop();
     await this.next?.stop();

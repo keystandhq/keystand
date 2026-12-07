@@ -197,6 +197,7 @@ labSuite("learning-run bugs (2026-12-07)", (test) => {
     install(lab);
     const r = await lab.job("open", { url: `https://${HOST}/redir`, session: SESSION });
     assert.ok(!r.error, r.error);
-    assert.deepEqual(r.data, { status: "off", host: OTHER });
+    assert.deepEqual({ status: r.data.status, host: r.data.host }, { status: "off", host: OTHER });
+    assert.equal(r.data.tab.host, OTHER, "the tab block (docs/tabs.md) names the same host");
   });
 });

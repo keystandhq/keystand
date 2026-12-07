@@ -87,6 +87,7 @@ export interface Session {
   id: string;
   site: string;
   domains: string[];
+  addedDomains?: string[]; // --domains hosts added to a known site's for this session only (a redirect host)
   loginPatterns: string[];
   signIn?: Obj; // the recipe's signIn ({sso, emailCode}): which SSO counts as sign-in, the emailed-code sender
   label: string;
@@ -417,6 +418,7 @@ export class Helper {
   // ---------- sessions ----------
   async startSession(site: string, label?: string, name?: string, given?: unknown): Promise<Session | string> {
     if (!pyMatch(SITE_RE, site)) return "bad site name";
+    if (name !== undefined) name = name.toLowerCase(); // --session Taylor-1 is taylor-1
     if (name !== undefined && !/^[a-z0-9][a-z0-9-]{0,31}$/.test(name)) {
       return "bad session name (a-z, 0-9, -; up to 32)";
     }
@@ -434,15 +436,14 @@ export class Helper {
       } catch { /* no brief */ }
     }
     domains = domains.filter((d) => typeof d === "string" && !sensitiveHost(`https://${d}/`));
+    let added: string[] = [];
     if (given !== undefined) {
-      // --domains (learning a new site): only for a site Keystand doesn't know yet; kept in this session only
-      if (domains.length) {
-        return `${site} already has domains (${domains.join(", ")}); --domains is only for a site with no registry ` +
-          "entry, recipe or brief (add a redirect host to the registry or the recipe instead)";
-      }
+      // --domains: a new site's hosts, or hosts ADDED to a known site's (a key page that redirects to a host its
+      // registry entry or recipe doesn't list yet); same validation either way, kept in this session only
       const v = drive.sessionDomains(given);
       if (typeof v === "string") return v;
-      domains = v;
+      added = v.filter((d) => !domains.some((k) => d === k || d.endsWith("." + k)));
+      domains = [...domains, ...added];
     }
     if (!domains.length) {
       return `no known domains for ${site} (no registry entry, recipe or brief); to learn a new site, name them: ` +
@@ -460,13 +461,14 @@ export class Helper {
       typed: [],
       expires: Date.now() + SESSION_SECONDS * 1000,
     };
+    if (added.length && s.domains.length > added.length) s.addedDomains = added;
     this.sessions.set(s.id, s);
     if (!name) this.current = s.id; // a named session never becomes the shared default
     return s;
   }
 
   session(id: unknown): Session | null {
-    const sid = typeof id === "string" && id ? id : this.current;
+    const sid = typeof id === "string" && id ? id.toLowerCase() : this.current; // names are stored lowercase
     const s = sid ? this.sessions.get(sid) : undefined;
     if (!s) return null;
     if (Date.now() > s.expires) {
@@ -812,7 +814,7 @@ export class Helper {
       }
     }
     const dm = path.match(
-      /^\/drive\/(open|snapshot|look|click|fill|rows|info|clear|rowclick|openlink|readkey|tabs|closetabs|tidytabs|signin)$/,
+      /^\/drive\/(open|snapshot|look|click|fill|rows|info|clear|rowclick|openlink|readkey|tabs|closetabs|tidytabs|signin|tab)$/,
     );
     if (dm) return json(...(await this.driveRoute(dm[1], b)));
     if (path === "/reload") return json(...(await drive.reloadRoute(this, b)));
@@ -835,6 +837,7 @@ export class Helper {
   /** What a drive job carries about its session (the extension's tab guard and sign-in rules). */
   sessionArg(s: Session): Obj {
     return {
+      id: s.id, // the extension keeps one work tab per session id (docs/tabs.md §2)
       site: s.site,
       domains: s.domains,
       loginPatterns: s.loginPatterns,
@@ -847,6 +850,7 @@ export class Helper {
       session: s.id,
       site: s.site,
       domains: s.domains,
+      ...(s.addedDomains ? { addedDomains: s.addedDomains } : {}),
       label: s.label,
       expiresIn: Math.round((s.expires - Date.now()) / 1000),
     };
@@ -978,7 +982,7 @@ export class Helper {
           ? 504
           : kind === "learn-refused" || kind === "signin-refused"
           ? 403
-          : kind === "needs-mint" || kind === "stale-extension"
+          : kind === "needs-mint" || kind === "stale-extension" || TAB_KINDS.includes(kind)
           ? 409
           : 502,
         { error: r.error, kind },
@@ -996,6 +1000,7 @@ export class Helper {
           : `the tab is not on ${s.site}'s domains (${s.domains.join(", ")})`,
       };
     }
+    if (r.data && typeof r.data === "object" && "tab" in r.data) r.data.tab = tabBlock(r.data.tab);
     const stale = rt.target ? this.staleNote(rt.target) : null;
     if (stale && r.data && typeof r.data === "object") r.data.warning = stale;
     if (cmd === "signin") return tup(200, signinResult(r.data, s));
@@ -1241,4 +1246,44 @@ export class Helper {
 
 export async function startHelper(o: HelperOpts): Promise<Helper> {
   return await new Helper(o).start();
+}
+
+/** The run-error kinds about the session's tab (docs/tabs.md §1). */
+export const TAB_KINDS = ["tab-closed", "tab-navigated-away", "tab-discarded", "tab-hidden", "wrong-tab"];
+const TAB_EVENTS = [
+  "switched-away",
+  "other-session",
+  "moved-window",
+  "replaced",
+  "discarded",
+  "frozen",
+  "closed",
+  "shown",
+  "restored",
+];
+const WINDOW_STATES = ["normal", "minimized", "maximized", "fullscreen", "locked-fullscreen"];
+
+/** The extension's `tab` block, fixed fields only (never page text): docs/tabs.md §1. */
+export function tabBlock(t: unknown): Obj | null {
+  if (!t || typeof t !== "object") return null;
+  const x = t as Obj;
+  const bool = (v: unknown) => v === true;
+  const out: Obj = {
+    session: typeof x.session === "string" && /^[a-z0-9-]{1,40}$/.test(x.session) ? x.session : "default",
+  };
+  if (x.none === true) return { ...out, none: true, events: [] };
+  if (x.closed === true) out.closed = true;
+  else {
+    const w = x.window && typeof x.window === "object" ? x.window as Obj : null;
+    out.active = bool(x.active);
+    out.window = w ? { focused: bool(w.focused), state: WINDOW_STATES.includes(w.state) ? w.state : "unknown" } : null;
+    out.visibility = ["visible", "hidden"].includes(x.visibility) ? x.visibility : "unknown";
+    out.focused = bool(x.focused);
+    out.discarded = bool(x.discarded);
+    out.frozen = bool(x.frozen);
+    out.loading = bool(x.loading);
+    if (typeof x.host === "string" && /^[a-z0-9.-]{1,253}$/.test(x.host)) out.host = x.host;
+  }
+  out.events = Array.isArray(x.events) ? x.events.filter((e) => TAB_EVENTS.includes(e)).slice(-8) : [];
+  return out;
 }

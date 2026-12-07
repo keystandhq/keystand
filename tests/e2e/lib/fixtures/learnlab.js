@@ -106,6 +106,59 @@ customElements.define("lab-cookies", class extends HTMLElement {
 });
 </script>`);
 
+// Fade-ins driven by requestAnimationFrame (framer-motion / Motion, Headless UI, react-spring): a hidden tab never
+// runs a frame, so they stay at opacity 0 until the tab is drawn (docs/tabs.md). /fade?v=...
+//   raf-dialog   "Create API key" (aria-haspopup) opens a dialog that fades in from opacity 0 in a frame loop
+//   class-dialog the same dialog, but Headless UI style: opacity-0 class, swapped for a CSS transition on the next frame
+//   raf-button   Hyperbolic: "Create API Key" (mints on its first click) fades in on load in a frame loop
+//   decoy        an opacity-0 "Create API Key" that never fades in (no animation, no hover rule)
+// The fades start only after a delay (2.5 s), so the test can background the tab first.
+function fadePage(v) {
+  const css = `<style>.fade{opacity:0}.fade.in{opacity:1;transition:opacity .2s ease}</style>`;
+  const js = `<script>
+function rafFade(el) { // framer-motion style: start on the next frame, step opacity every frame for 200 ms
+  el.style.opacity = "0";
+  requestAnimationFrame(function (t0) {
+    function step(t) { var p = Math.min(1, (t - t0) / 200); el.style.opacity = String(p); if (p < 1) requestAnimationFrame(step); }
+    requestAnimationFrame(step);
+  });
+}
+function openForm(kind) {
+  if (document.querySelector("[role=dialog]")) return;
+  var name = h("input", { name: "name", "data-lab": "name-input", placeholder: "My key" });
+  var box = h("div", { role: "dialog", "aria-modal": "true", "aria-label": "Create API key", class: kind === "class" ? "fade" : "" },
+    h("h2", { text: "Create API key" }), h("label", {}, "Name ", name),
+    h("button", { "data-lab": "mint", onclick: function () { mint(box); } }, "Create"));
+  document.body.append(box);
+  if (kind === "class") requestAnimationFrame(function () { box.classList.add("in"); });
+  else rafFade(box);
+}
+</script>`;
+  let control = "";
+  if (v === "raf-dialog") control = `<button data-lab="opener" aria-haspopup="dialog" onclick="setTimeout(function(){openForm('raf')}, 2500)">Create API key</button>`;
+  else if (v === "class-dialog") control = `<button data-lab="opener" aria-haspopup="dialog" onclick="setTimeout(function(){openForm('class')}, 2500)">Create API key</button>`;
+  else if (v === "raf-button") {
+    control = `<button id="cb" data-lab="mint" style="opacity:0" onclick="mint(document.getElementById('out'))">Create API Key</button>
+<script>setTimeout(function () { rafFade(document.getElementById("cb")); }, 1500);</script>`;
+  } else if (v === "decoy") control = `<button data-lab="decoy" style="opacity:0" onclick="mint(document.getElementById('out'))">Create API Key</button>`;
+  return page("API Keys · Learnlab", `<div class="shell">${appNav}<main><h1>API Keys</h1>
+<div class="card" id="card"><span>Keys let your apps call the API.</span>${control}</div><div id="out"></div>
+<button data-lab="usage" onclick="this.textContent = 'Usage shown'">Show usage</button></main></div>${js}`, css);
+}
+
+// Jina-style: an app page whose "Log in" opens a sign-in dialog (email first, no login URL)
+const jinaPage = () => page("Labjina", `<div class="shell">${appNav}<main><h1>Embeddings</h1>
+<button data-lab="login-open" onclick="openLogin()">Log in</button></main></div>
+<script>
+function openLogin() {
+  document.body.append(h("div", { role: "dialog", "aria-modal": "true" },
+    h("h2", { text: "Log in to Labjina" }),
+    h("label", {}, "Email ", h("input", { type: "email", name: "email", "data-lab": "jina-email" })),
+    h("button", { "data-lab": "jina-next", type: "button" }, "Continue")));
+}
+openLogin();
+</script>`);
+
 const consolePage = () => page("Console · Novita Lab", `<div class="shell">${appNav}<main><h1>Console</h1><button data-lab="sign-out">Sign out</button></main></div>`);
 
 function learnlab() {
@@ -113,6 +166,9 @@ function learnlab() {
   const handler = ({ method, url }) => {
     const p = url.pathname;
     if (p === "/hb/keys") return keysPage(url.searchParams.get("v") || "plain");
+    if (p === "/fade/keys") return fadePage(url.searchParams.get("v") || "raf-dialog");
+    if (p === "/jina") return jinaPage();
+    if (p === "/blank") return page("Elsewhere · Learnlab", "<main><h1>Another page</h1></main>");
     if (p === "/api/mint" && method === "POST") {
       state.mintRequests++;
       const key = fakeKey();

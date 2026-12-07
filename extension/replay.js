@@ -1242,6 +1242,58 @@ var KR6 = (() => {
       ].includes(type) && !f.readOnly && !f.disabled && !String(f.value || "");
     }));
   }
+  async function settleTarget(a) {
+    const g = globalThis;
+    const doc = g.document;
+    const el = doc.querySelector(`[data-keystand-t="${String(a && a.mark).replace(/["\\]/g, "")}"]`);
+    if (!el) return {
+      ok: false,
+      why: "not found"
+    };
+    const max = Math.min(Number(a && a.max) || 2e3, 3e3);
+    const frame = () => new Promise((r) => {
+      const t = setTimeout(r, 250);
+      try {
+        g.requestAnimationFrame(() => {
+          clearTimeout(t);
+          r(null);
+        });
+      } catch (_) {
+      }
+    });
+    await frame();
+    await frame();
+    const running = [];
+    for (let p = el, i = 0; p && p !== doc.documentElement && i < 40; p = p.parentElement, i++) {
+      let list = [];
+      try {
+        list = typeof p.getAnimations === "function" ? p.getAnimations() : [];
+      } catch (_) {
+      }
+      for (const an of list) {
+        try {
+          if (an.playState !== "running" && !an.pending) continue;
+          const ct = an.effect && an.effect.getComputedTiming ? an.effect.getComputedTiming() : null;
+          const end = ct ? Number(ct.endTime) : Infinity;
+          if (!Number.isFinite(end)) continue;
+          const left = end - Number(an.currentTime || 0);
+          if (left <= max) running.push(an.finished);
+        } catch (_) {
+        }
+      }
+    }
+    if (running.length) {
+      await Promise.race([
+        Promise.allSettled(running),
+        new Promise((r) => setTimeout(r, max))
+      ]);
+      await frame();
+    }
+    return {
+      ok: true,
+      animations: running.length
+    };
+  }
   async function hoverReveal(a) {
     const g = globalThis;
     const doc = g.document;
@@ -1693,7 +1745,7 @@ var KR6 = (() => {
       masked: n
     };
   }
-  return { FORMAT_V2, isV2Recipe, stepOp, mintIndexV2, readOpV2, locateArgs, doStepFor, onDomains, driveOpenProblem, tabState, fillProblem, renderFill, sensitiveHost, loginOnlyHost, hostOf, v2Locate, refTarget, clearMark, pageEvent, keyOverlay, healable, webmcpScan, webmcpCall, webmcpVet, CREATE_KEY_SOURCE, gmailSearchUrl, gmailSearchRows, gmailOpenRow, gmailLinks, gmailBodyText, gmailOpenThread, gmailExpandNewest, pickGmailRow, pickGmailLink, extractGmailCode, substituteCode, permsToTick, mintLikeClick, mintGateMessage, hoverReveal, hoverRuleReveals, declineConsent, createFormOpen };
+  return { FORMAT_V2, isV2Recipe, stepOp, mintIndexV2, readOpV2, locateArgs, doStepFor, onDomains, driveOpenProblem, tabState, fillProblem, renderFill, sensitiveHost, loginOnlyHost, hostOf, v2Locate, refTarget, clearMark, pageEvent, keyOverlay, healable, webmcpScan, webmcpCall, webmcpVet, CREATE_KEY_SOURCE, gmailSearchUrl, gmailSearchRows, gmailOpenRow, gmailLinks, gmailBodyText, gmailOpenThread, gmailExpandNewest, pickGmailRow, pickGmailLink, extractGmailCode, substituteCode, permsToTick, mintLikeClick, mintGateMessage, hoverReveal, hoverRuleReveals, settleTarget, declineConsent, createFormOpen };
 })();
 
 if (typeof module !== "undefined") {

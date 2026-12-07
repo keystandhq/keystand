@@ -73,6 +73,22 @@ function looksLikeLogin() {
   const signedIn = ctrls.some((b) => /^(sign ?out|log ?out|logout|signout)\b/i.test(label(b)));
   const navLinks = [...document.querySelectorAll("nav a, [role=navigation] a, aside a, nav button, aside button")].filter(visible).length;
   const appPage = !loginUrl && (signedIn || navLinks >= 4);
+  // A sign-in dialog over an app page (Jina: "Log in" opens a modal with "Continue with Google" and an email field).
+  // An open, visible, non-cookie dialog that asks to sign in (its heading, label or a sign-in button) and offers a
+  // provider button, or an email field with its own Continue / Sign in button. An "add integration" dialog with a
+  // "Connect GitHub" button doesn't ask to sign in, so it isn't one.
+  const SSO_D = /^(continue|sign in|log in|login|sign up) with (google|github|gitlab|email|sso|microsoft|apple|azure|passkey)$/i;
+  const ASK_D = /^(log ?in|sign ?in|login|sign ?up|create (an|your) account|welcome( back)?)\b|\b(log ?in|sign ?in|sign ?up) to\b/i;
+  const NEXT_D = /^(continue|next|sign ?in|log ?in|login|continue with email|sign ?in with email|log ?in with email|send (code|link|magic link))$/i;
+  for (const d of document.querySelectorAll('[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]')) {
+    if (!visible(d) || /cookie|consent|tracking technologies/i.test(String(d.innerText || "").slice(0, 3000))) continue;
+    const dc = [...d.querySelectorAll("button, a, [role=button], input[type=submit]")].filter(visible);
+    const heads = [...d.querySelectorAll("h1, h2, h3, h4, [role=heading], legend")].filter(visible).map((h) => norm(h.innerText));
+    const asks = heads.some((t) => ASK_D.test(t)) || ASK_D.test(norm(d.getAttribute("aria-label") || "")) || dc.some((b) => /^(sign ?in|log ?in|login|sign ?up)$/i.test(label(b)));
+    if (!asks || [...d.querySelectorAll('input[type="password"]')].filter(visible).some((el) => /new-password|\bnew\b|old|confirm|change/i.test([el.name, el.id, el.getAttribute("autocomplete")].join(" ")))) continue;
+    const em = [...d.querySelectorAll('input[type=email], input[autocomplete~=email], input[autocomplete~=username], input[name=email]')].filter(visible);
+    if (dc.some((b) => SSO_D.test(label(b))) || (em.length === 1 && dc.some((b) => NEXT_D.test(label(b))))) return true;
+  }
   const pw = [...document.querySelectorAll('input[type="password"]')].filter(visible);
   if (pw.length) {
     if (loginUrl) return true;

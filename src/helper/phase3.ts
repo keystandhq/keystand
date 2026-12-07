@@ -234,7 +234,9 @@ export async function learnStart(h: Helper, b: Obj): Promise<Res> {
   const s = await h.startSession(
     site,
     typeof b.label === "string" ? b.label : undefined,
-    undefined, // no name: a learn session is the shared default
+    // --session NAME: this agent's own named session (and tab), so later `--session NAME` drive commands, learn mint
+    // and learn finish find it; without one, the learn session is the shared default
+    typeof b.session === "string" && b.session ? b.session : undefined,
     b.domains === undefined ? undefined : b.domains,
   );
   if (typeof s === "string") return [400, { error: s }];
