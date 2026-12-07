@@ -56,6 +56,7 @@ const RECIPES = path.join(__dirname, "..", "recipes");
 // Recipes learned live whose flows the generated mock can't model yet (tracked; the test still runs and reports).
 const MOCK_GAPS = {
   netlify: "first step's selector is a selector list inside a dialog; the mock builds one element per selector",
+  runway: "the name field is found by a structural selector inside a dialog (section > form > div > input); the mock builds one element per selector",
   vercel: "an emailed security code arrives mid-mint (gmailCode); the mock has no inbox",
 };
 const SITES = fs.readdirSync(RECIPES).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)).sort();
