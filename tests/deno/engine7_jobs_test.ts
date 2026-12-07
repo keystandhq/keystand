@@ -365,7 +365,10 @@ fakeTest(
       await Deno.mkdir(proj);
       await new Deno.Command("git", { args: ["init", "-q", proj] }).output();
       await Deno.writeTextFile(`${proj}/.gitignore`, ".env\n");
-      const sites = [...new Set([...ENGINE7, "deepgram"])].filter((s) => !RECIPES[s].apiMint);
+      // (a recipe whose first step is the mint, Hyperbolic, can't fail "before the mint" at step 0: skipped here)
+      const sites = [...new Set([...ENGINE7, "deepgram"])].filter((s) =>
+        !RECIPES[s].apiMint && !RECIPES[s].steps?.[0]?.mints
+      );
       const py = await oracle<Obj[]>("getjob", sites.map((s) => ({ site: s, recipe: RECIPES[s] })));
       for (let i = 0; i < sites.length; i++) {
         const s = sites[i];

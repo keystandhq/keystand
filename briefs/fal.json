@@ -13,7 +13,8 @@
     },
     "source": "https://fal.ai/dashboard/keys",
     "fetchedAt": "2026-12-08",
-    "confidence": "observed"
+    "confidence": "observed",
+    "run": { "date": "2026-12-08" }
   },
   "dashboard": {
     "value": {
@@ -21,7 +22,8 @@
     },
     "source": "https://fal.ai/dashboard/keys",
     "fetchedAt": "2026-12-08",
-    "confidence": "observed"
+    "confidence": "observed",
+    "run": { "date": "2026-12-08" }
   },
   "envVars": {
     "value": {
@@ -39,7 +41,8 @@
     },
     "source": "https://fal.ai/dashboard/keys",
     "fetchedAt": "2026-12-08",
-    "confidence": "observed"
+    "confidence": "observed",
+    "run": { "date": "2026-12-08" }
   },
   "check": {
     "value": {
@@ -50,6 +53,7 @@
     },
     "source": "https://fal.ai/dashboard/keys",
     "fetchedAt": "2026-12-08",
-    "confidence": "observed"
+    "confidence": "observed",
+    "run": { "date": "2026-12-08" }
   }
 }
