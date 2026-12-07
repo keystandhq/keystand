@@ -320,6 +320,25 @@ test("CAPTCHA anywhere on the page: stops before any click", () => {
   }
 });
 
+test("payment: hidden Stripe/PayPal helper frames on a login page are not a stop; shown ones are, with the signal", () => {
+  const hidden = [["iframe", { src: "https://js.stripe.com/v3/m-outer-placeholder.html", style: "width: 1px; height: 1px;" }],
+    ["div", { style: "display: none;" }, ["iframe", { src: "https://js.stripe.com/v3/controller-placeholder.html" }]],
+    ["iframe", { src: "https://www.paypal.com/sdk/placeholder", hidden: "" }]];
+  for (const h of hidden) {
+    const { res, clicks } = run(loginPage(h), LOGIN);
+    assert.notStrictEqual(res.reason, "payment", JSON.stringify(h));
+    assert.deepStrictEqual(clicks, ["google"]);
+  }
+  const card = run(loginPage(["iframe", { src: "https://js.stripe.com/v3/elements-inner-card-placeholder.html", style: "width: 300px; height: 40px;" }]), LOGIN);
+  assert.strictEqual(card.res.reason, "payment");
+  assert.strictEqual(card.res.signal, "stripe-frame");
+  assert.deepStrictEqual(card.clicks, []);
+  assert.strictEqual(run(["body", ["h1", "Choose a plan"], ["button", "Continue"]], "https://app.example.com/onboarding").res.signal, "heading");
+  const ev = S.signInEvent("signin", { route: "none", outcome: "stopped", reason: "payment", signal: "heading" });
+  assert.strictEqual(ev.line, "signin: none stopped (payment: heading)");
+  assert.strictEqual(S.signInEvent("signin", { route: "none", outcome: "stopped", reason: "payment", signal: "Pay $5 now" }).signal, undefined);
+});
+
 test("phone, passkey, authenticator and payment pages: stop", () => {
   assert.strictEqual(run(["body", ["h1", "Verify your phone number"], ["input", { type: "tel" }], ["button", "Send code"]], LOGIN).res.reason, "phone");
   assert.strictEqual(run(["body", ["h1", "Use your passkey"], ["button", "Continue"]], LOGIN).res.reason, "passkey");

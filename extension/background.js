@@ -468,7 +468,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
   const profile = await profileEmail();
   const tried = { sso: false, autofill: false, email: false, code: false, link: false };
   let code = null, signup = false, route = null;
-  const say = (r, outcome, reason) => log.push(signInEvent("signin", { route: r, outcome, reason }));
+  const say = (r, outcome, reason, signal) => log.push(signInEvent("signin", { route: r, outcome, reason, signal }));
   if (!pol.sign_in && !pol.sign_up) { say("none", "stopped", "policy"); return false; }
   for (let n = 0; n < 10; n++) {
     await waitLoaded(tabId);
@@ -487,7 +487,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
       policy: { sign_in: pol.sign_in, sign_up: pol.sign_up, accept_terms: pol.accept_terms, email_codes: pol.email_codes,
         magic_links: pol.magic_links } }).catch(() => null);
     if (!r) { say(route || "none", "stopped", "page-error"); return false; }
-    if (r.outcome === "stopped") { say(r.route, "stopped", r.reason); return false; }
+    if (r.outcome === "stopped") { say(r.route, "stopped", r.reason, r.signal); return false; }
     route = route || r.route;
     if (r.outcome === "need-code") {
       const out = await gmailFetch({ from: cfg.emailCode.from, since: cfg.emailCode.since || 10, want: "code" }, {}, tabId).catch(() => null);

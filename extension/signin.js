@@ -10,6 +10,8 @@
 
 const SIGNIN_PROVIDERS = ["google", "github", "microsoft"];
 const SIGNIN_ROUTES = ["sso", "chooser", "consent", "email-code", "magic-link", "autofill", "terms", "none"];
+// Which payment signal stopped a run (fixed codes, never page text), so a false stop can be traced.
+const PAY_SIGNALS = ["card-field", "stripe-frame", "braintree-frame", "paypal-frame", "path", "heading"];
 const SIGNIN_REASONS = [
   "policy", // the job's policy (settings) doesn't allow this route
   "captcha", "phone", "passkey", "authenticator", "payment", // the stop lines
@@ -73,8 +75,9 @@ function signInEvent(kind, o = {}) {
     const route = SIGNIN_ROUTES.includes(o.route) ? o.route : "none";
     const outcome = o.outcome === "ok" ? "ok" : "stopped";
     const reason = outcome === "stopped" ? (SIGNIN_REASONS.includes(o.reason) ? o.reason : "no-route") : null;
-    return { event: "signin", route, outcome, ...(reason ? { reason } : {}), at,
-      line: `signin: ${route} ${outcome}${reason ? ` (${reason})` : ""}` };
+    const signal = reason === "payment" && PAY_SIGNALS.includes(o.signal) ? o.signal : null;
+    return { event: "signin", route, outcome, ...(reason ? { reason } : {}), ...(signal ? { signal } : {}), at,
+      line: `signin: ${route} ${outcome}${reason ? ` (${reason}${signal ? `: ${signal}` : ""})` : ""}` };
   }
   const site = typeof o.site === "string" && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(o.site) ? o.site : "unknown";
   if (kind === "terms") {
@@ -256,14 +259,21 @@ function signInPage(arg) {
   const quiet = (el) => !!el.closest('.grecaptcha-badge, [data-size="invisible"]') || /[?&]size=invisible\b/i.test(el.getAttribute("src") || "");
   const codeFields = vis(CODE_SEL).filter((el) => !["hidden", "checkbox", "radio", "submit", "button", "password"].includes(el.type));
   const splitBoxes = vis('input[maxlength="1"]').filter((el) => !["checkbox", "radio", "hidden"].includes(el.type));
+  let paySignal = null;
   const stopLine = (() => {
     const captcha = all(CAPTCHA_SEL).filter((el) => !quiet(el) && shown(el));
     if (captcha.length || /\b(i'?m not a robot|verify (that )?you are (a )?human|are you a robot)\b/.test(bodyText)) return "captcha";
-    const payInputs = all('input[autocomplete^=cc-], iframe[src*="js.stripe.com"], iframe[src*=braintree i], iframe[src*="paypal.com"]');
-    if (payInputs.length || /(^|\/)(billing|checkout|payment|payments|upgrade|plans?|pricing|subscribe)(\/|$)/.test(path)
-      || heads.some((h) => /\b(billing|payment|checkout|upgrade|choose (a|your) plan|select (a|your) plan|subscribe|credit card|add a card)\b/.test(h))) {
-      return "payment";
-    }
+    // Payment fields actually on screen: Stripe.js, Braintree and PayPal load hidden helper frames on every page of a
+    // site that uses them (login included); only a shown card field or payment frame counts.
+    const payShown = (sel) => all(sel).some(shown);
+    paySignal = payShown("input[autocomplete^=cc-]") ? "card-field"
+      : payShown('iframe[src*="js.stripe.com"]') ? "stripe-frame"
+      : payShown("iframe[src*=braintree i]") ? "braintree-frame"
+      : payShown('iframe[src*="paypal.com"]') ? "paypal-frame"
+      : /(^|\/)(billing|checkout|payment|payments|upgrade|plans?|pricing|subscribe)(\/|$)/.test(path) ? "path"
+      : heads.some((h) => /\b(billing|payment|checkout|upgrade|choose (a|your) plan|select (a|your) plan|subscribe|credit card|add a card)\b/.test(h)) ? "heading"
+      : null;
+    if (paySignal) return "payment";
     if (heads.some((h) => PASSKEY.test(h))) return "passkey";
     const tel = vis('input[type=tel], input[autocomplete^=tel], input[name*=phone i], input[id*=phone i]');
     if (tel.length || heads.some((h) => /\b(phone|sms|text message|mobile number)\b/.test(h))) return "phone";
@@ -307,7 +317,7 @@ function signInPage(arg) {
     }
     return { probe: true, stop: stopLine, signup: signupPage, el: kind, ...(kind === "sso" ? { provider: ssoOf(el) } : {}) };
   }
-  if (stopLine) return stop("none", stopLine);
+  if (stopLine) return { ...stop("none", stopLine), ...(paySignal && stopLine === "payment" ? { signal: paySignal } : {}) };
   const pw = vis('input[type="password"]');
   // Google's one-line consent: "To continue, Google will share your name, email address, language preference, and
   // profile picture with X." (on the chooser itself for a first sign-up)
