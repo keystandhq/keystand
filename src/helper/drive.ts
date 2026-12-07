@@ -28,6 +28,7 @@ import { CREATOR_ONLY_NOTE, CREATOR_VAR, isCreatorRequest } from "./apimint/clou
 import type { Helper, Session } from "./server.ts";
 import * as fs from "../core/fs.ts";
 import { join } from "../core/path.ts";
+import { loginOnlyHost, sensitiveHost } from "../core/sensitive.ts";
 
 type Res = [number, Obj];
 
@@ -37,6 +38,58 @@ export const EXTRA_DRIVE = ["clear", "rowclick", "openlink", "readkey", "tabs", 
 
 const HOST_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
 const onDomains = (host: string, domains: string[]) => domains.some((d) => host === d || host.endsWith("." + d));
+
+/** Whole identity-provider / platform domains a learning session may never claim as a site's own (their sign-in
+ * pages are reached only as the site's redirect, where `keystand signin` acts). */
+const PLATFORM_ROOTS = [
+  "google.com",
+  "github.com",
+  "microsoft.com",
+  "microsoftonline.com",
+  "live.com",
+  "apple.com",
+  "icloud.com",
+  "okta.com",
+  "auth0.com",
+  "googleusercontent.com",
+  "gstatic.com",
+  "cloudflare.com",
+  "amazonaws.com",
+];
+
+/**
+ * `session start <site> --domains a.com,b.com`: the domains a learning session for a site Keystand doesn't know acts
+ * on (they stay in the session; nothing is written to the registry). Hostnames only, at most 8; never a sensitive
+ * host (mail, banking ...), a provider sign-in host, a whole platform domain, a bare public suffix or an IP. Returns
+ * the cleaned list, or why not.
+ */
+export function sessionDomains(given: unknown): string[] | string {
+  const raw = Array.isArray(given) ? given : typeof given === "string" ? given.split(",") : null;
+  if (!raw) return "--domains: a comma-separated list of hostnames (example.com,api.example.com)";
+  const out: string[] = [];
+  for (const x of raw) {
+    const d = String(x).trim().toLowerCase().replace(/\.$/, "");
+    if (!d) continue;
+    if (d.length > 253 || !HOST_RE.test(d)) {
+      return `--domains: ${d.slice(0, 60)} is not a hostname (no scheme, path or port)`;
+    }
+    if (/^[0-9.]+$/.test(d)) return `--domains: ${d} is an IP address; name the site's hostname`;
+    if (/^(com?|net|org|gov|edu|ac|ne|or|go)\.[a-z]{2}$/.test(d)) {
+      return `--domains: ${d} is a public suffix, not a site`;
+    }
+    if (PLATFORM_ROOTS.includes(d)) return `--domains: ${d} is a whole platform's domain, not one site's`;
+    if (loginOnlyHost(`https://${d}/`)) {
+      return `--domains: ${d} is a provider sign-in host (reached as a redirect only)`;
+    }
+    if (sensitiveHost(`https://${d}/`)) {
+      return `--domains: ${d} is a sensitive site (mail, calendar, banking, passwords)`;
+    }
+    if (!out.includes(d)) out.push(d);
+  }
+  if (!out.length) return "--domains: name at least one hostname";
+  if (out.length > 8) return "--domains: at most 8 hostnames";
+  return out;
+}
 
 async function briefRegex(h: Helper, site: string): Promise<string | null> {
   for (const dir of [join(h.o.home, "briefs"), ...(h.o.repo ? [join(h.o.repo, "briefs")] : [])]) {

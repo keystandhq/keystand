@@ -1,0 +1,350 @@
+// The drive-surface fixes from the 2026-12-07 learning runs (Hyperbolic, NVIDIA, Novita, example), helper side:
+//   1. the mint gate on plain clicks (mintLikeClick; a create-key control needs `click --mint` / `learn mint`)
+//   6. `open` landing off the session's domains names the host it was redirected to
+//   7. `session start <site> --domains` for a site with no registry entry or recipe
+//   8. a stale extension ("Unknown command") -> "reload the Keystand extension in <profile>"
+//   and `learn mint` on a button that only opened the create form (recorded as a click; the mint is still to come).
+// The browser side of each is in tests/e2e/scenarios/learnbugs.lab.js. Temp HOME only; no 8798/8799.
+import { assert, assertEquals } from "./_assert.ts";
+import { allowTestRoots, ROOT } from "./_helpers.ts";
+import { mintGateMessage, mintLikeClick } from "../../src/core/mintgate.ts";
+import { sessionDomains } from "../../src/helper/drive.ts";
+import { startHelper } from "../../src/helper/server.ts";
+import { ENGINE } from "../../src/core/resolve.ts";
+
+allowTestRoots();
+type Obj = Record<string, any>;
+const REG = JSON.parse(await Deno.readTextFile(`${ROOT}/sites/registry.json`));
+REG.sites.mockdash = { domains: ["mockdash.dev"], reviewed: "2026-12-05", evidence: ["tests/mockdash.js"] };
+
+// ---------------------------------------------------------------- pure
+Deno.test("mint gate: create verb + key word, or a bare create on a keys page / key dialog; openers and links pass", () => {
+  for (
+    const name of ["Create API Key", "+ New token", "Generate new secret key", "Create key", "New API key", "Add token"]
+  ) {
+    assert(mintLikeClick({ role: "button", name }), name);
+  }
+  // the label may come from the element's own text or aria-label only (the snapshot name can be empty)
+  assert(mintLikeClick({ role: "button", name: "", text: "Create API Key", tag: "button" }));
+  assert(mintLikeClick({ tag: "button", ariaLabel: "Generate token" }));
+  for (const name of ["Create", "+ New", "Generate", "+", "Submit"]) {
+    assertEquals(mintLikeClick({ role: "button", name }), null, `${name} anywhere`);
+    assert(mintLikeClick({ role: "button", name, tag: "button", keysPage: true }), `${name} on a keys page`);
+    assert(mintLikeClick({ role: "button", name, tag: "button", keyDialog: true }), `${name} in a key dialog`);
+  }
+  // not create-key controls
+  for (
+    const name of ["API keys", "Settings", "Copy key", "Show key", "Create project", "Next", "Cancel", "Delete key"]
+  ) {
+    assertEquals(mintLikeClick({ role: "button", name, keysPage: true, tag: "button" }), null, name);
+  }
+  // it says it opens a menu or dialog; a real link navigates (makes nothing); the helper can't see a link's href
+  assertEquals(mintLikeClick({ role: "button", name: "Create API key", opener: true }), null);
+  assertEquals(mintLikeClick({ role: "link", name: "Create API key", tag: "a", href: "/keys/new" }), null);
+  assert(mintLikeClick({ role: "link", name: "Create API key", tag: "a", href: "#" }), "href=# is a button");
+  assert(mintLikeClick({ role: "button", name: "Create API key", tag: "a", href: "javascript:void(0)" }));
+  assertEquals(mintLikeClick({ role: "link", name: "Create API key" }), null);
+  const m = mintGateMessage("e7", "'Create API Key' looks like a create-key control", false);
+  assert(m.includes("keystand click e7 --mint"), m);
+  assert(mintGateMessage("e7", "x", true).includes("keystand learn mint e7"));
+});
+
+Deno.test("session --domains: hostnames only, at most 8, never sensitive, sign-in, platform, suffix or IP", () => {
+  assertEquals(sessionDomains("Example.ai, console.example.ai,example.ai"), ["example.ai", "console.example.ai"]);
+  assertEquals(sessionDomains(["a.dev"]), ["a.dev"]);
+  for (
+    const [bad, why] of [
+      ["https://example.ai", "not a hostname"],
+      ["example.ai/keys", "not a hostname"],
+      ["example.ai:8443", "not a hostname"],
+      ["localhost", "not a hostname"],
+      ["10.0.0.1", "IP"],
+      ["co.uk", "public suffix"],
+      ["google.com", "platform"],
+      ["github.com", "platform"],
+      ["mail.google.com", "sensitive"],
+      ["accounts.google.com", "sign-in host"],
+      ["", "at least one"],
+    ] as const
+  ) {
+    const r = sessionDomains(bad);
+    assert(typeof r === "string" && r.includes(why), `${bad}: ${r}`);
+  }
+  assert(String(sessionDomains(Array.from({ length: 9 }, (_, i) => `s${i}.example.ai`))).includes("at most 8"));
+  assert(typeof sessionDomains(42) === "string");
+});
+
+// ---------------------------------------------------------------- the helper, with a scripted fake extension
+async function boot(engine = ENGINE) {
+  const home = await Deno.makeTempDir({ prefix: "keystand-deno-gates-" });
+  allowTestRoots(home);
+  const kr = `${home}/.keystand`;
+  await Deno.mkdir(kr, { recursive: true });
+  const dev = `${home}/dev-recipes`;
+  await Deno.mkdir(dev);
+  const h = await startHelper({
+    home: kr,
+    places: { userRecipes: `${kr}/recipes`, devRecipes: dev, feedDir: `${kr}/feed`, bundled: null },
+    registry: REG,
+    repo: ROOT,
+    port: 0,
+    pollSeconds: 1,
+    ackSeconds: 2,
+    jobSeconds: 10,
+    approvalSeconds: 1,
+    feedEverySeconds: null,
+    log: () => {},
+  });
+  const cli = (await Deno.readTextFile(`${kr}/next/cli.token`)).trim();
+  const base = `http://127.0.0.1:${h.port}`;
+  const call = async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) => {
+    const r = await fetch(base + path, {
+      method,
+      headers: { "X-Keystand": "1", "Content-Type": "application/json", ...headers },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const t = await r.text();
+    return { status: r.status, body: t ? JSON.parse(t) : null };
+  };
+  const asCli = (m: string, p: string, b?: unknown) => call(m, p, b, { "X-Keystand-Token": cli });
+  const EXT = { Origin: "chrome-extension://fakeextensionid" };
+  const token = "cd".repeat(32);
+  const code = String(100000 + Math.floor(Math.random() * 899999));
+  await call("POST", "/pair/request", { code, token, profile: "me@example.com", engine, version: "0.2.0" }, EXT);
+  await asCli("POST", "/pair/confirm", { code });
+  const jobs: Obj[] = [];
+  let answer: (j: Obj) => Obj | null = () => ({ data: {} });
+  let stop = false;
+  const hdr = { "X-Keystand": "1", "X-Keystand-Token": token, "Content-Type": "application/json", ...EXT };
+  const loop = (async () => {
+    while (!stop) {
+      const n = await fetch(`${base}/next`, {
+        headers: { ...hdr, "X-Keystand-Profile": "me@example.com", "X-Keystand-Engine": String(engine) },
+      });
+      if (n.status !== 200) {
+        await n.body?.cancel();
+        continue;
+      }
+      const job = await n.json();
+      jobs.push(job);
+      await (await fetch(`${base}/ack`, { method: "POST", headers: hdr, body: JSON.stringify({ id: job.id }) })).body
+        ?.cancel();
+      const res = answer(job);
+      if (res === null) continue;
+      await (await fetch(`${base}/result`, {
+        method: "POST",
+        headers: hdr,
+        body: JSON.stringify({ id: job.id, ...res }),
+      }))
+        .body?.cancel();
+    }
+  })();
+  for (let i = 0; i < 50 && !h.connected().length; i++) await new Promise((r) => setTimeout(r, 50));
+  return {
+    h,
+    kr,
+    asCli,
+    jobs,
+    setAnswer: (f: typeof answer) => (answer = f),
+    stop: async () => {
+      stop = true;
+      await loop;
+      await h.stop();
+    },
+  };
+}
+
+const REFS = {
+  e1: { role: "button", name: "Create API Key", selectors: [['aria/Create API Key[role="button"]']] },
+  e2: { role: "button", name: "Create API key", selectors: [['aria/Create API key[role="button"]']], opener: true },
+  e3: { role: "link", name: "Usage", selectors: [['aria/Usage[role="link"]']] },
+};
+const snapAnswer = (j: Obj) =>
+  j.cmd === "snapshot"
+    ? { data: { status: "ok", url: "https://app.mockdash.dev/keys", epoch: "x1", text: "", refs: REFS } }
+    : null;
+
+Deno.test({
+  name: "helper: a plain click on a create-key control is refused before any job (drive and learn); openers pass",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  fn: async () => {
+    const t = await boot();
+    try {
+      t.setAnswer((j) =>
+        snapAnswer(j) ??
+          (j.cmd === "open" || j.cmd === "click"
+            ? { data: { status: "ok", url: "https://app.mockdash.dev/keys", title: "Keys" } }
+            : { data: {} })
+      );
+      let r = await t.asCli("POST", "/session/start", { site: "mockdash" });
+      assertEquals(r.status, 200, JSON.stringify(r.body));
+      await t.asCli("POST", "/drive/snapshot", {});
+      const n0 = t.jobs.length;
+      r = await t.asCli("POST", "/drive/click", { ref: "e1", epoch: "x1" });
+      assertEquals([r.status, r.body.kind], [409, "needs-mint"], JSON.stringify(r.body));
+      assert(r.body.error.includes("keystand click e1 --mint"), r.body.error);
+      assertEquals(t.jobs.length, n0, "nothing went to the extension");
+      // the dialog opener and an ordinary link: plain clicks; the extension gets the ref's role and name to re-check
+      r = await t.asCli("POST", "/drive/click", { ref: "e2", epoch: "x1" });
+      assertEquals(r.status, 200, JSON.stringify(r.body));
+      assertEquals(t.jobs.at(-1)!.args.refInfo, { role: "button", name: "Create API key" });
+      await t.asCli("POST", "/drive/snapshot", {});
+      r = await t.asCli("POST", "/drive/click", { ref: "e3", epoch: "x1" });
+      assertEquals(r.status, 200, JSON.stringify(r.body));
+      // the extension's own refusal (it sees the element: a keys page, a key dialog, a link's href) is a 409 too
+      t.setAnswer((j) =>
+        snapAnswer(j) ??
+          (j.cmd === "click"
+            ? {
+              error: "click e3 refused: 'Create' on a keys page looks like a create-key control",
+              errorInfo: { kind: "needs-mint" },
+            }
+            : { data: {} })
+      );
+      await t.asCli("POST", "/drive/snapshot", {});
+      r = await t.asCli("POST", "/drive/click", { ref: "e3", epoch: "x1" });
+      assertEquals([r.status, r.body.kind], [409, "needs-mint"]);
+      // while learning, the message points at learn mint
+      t.setAnswer((j) =>
+        snapAnswer(j) ?? (j.cmd === "open" ? { data: { status: "ok", url: j.args.url, title: "Keys" } } : { data: {} })
+      );
+      r = await t.asCli("POST", "/learn/start", { site: "mockdash", startUrl: "https://app.mockdash.dev/keys" });
+      assertEquals(r.status, 200, JSON.stringify(r.body));
+      await t.asCli("POST", "/drive/snapshot", {});
+      r = await t.asCli("POST", "/drive/click", { ref: "e1", epoch: "x1" });
+      assertEquals([r.status, r.body.kind], [409, "needs-mint"]);
+      assert(r.body.error.includes("keystand learn mint e1"), r.body.error);
+    } finally {
+      await t.stop();
+    }
+  },
+});
+
+Deno.test({
+  name:
+    "helper: learn mint on a button that only opened the create form is a recorded click; the mint is still to come",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  fn: async () => {
+    const t = await boot();
+    await Deno.writeTextFile(
+      `${t.kr}/config.json`,
+      JSON.stringify({ version: 1, policy: { mint_approval: "trusted" } }),
+    );
+    try {
+      let opened = true;
+      t.setAnswer((j) => {
+        const s = snapAnswer(j);
+        if (s) return s;
+        if (j.cmd === "open") return { data: { status: "ok", url: j.args.url, title: "Keys" } };
+        if (j.cmd === "learn-mint") {
+          return opened
+            ? { data: { status: "ok", keyFound: false, opened: true, newRows: [] } }
+            : { data: { status: "ok", keyFound: true, keyLength: 40, foundIn: "dom", newRows: [] } };
+        }
+        return { data: {} };
+      });
+      let r = await t.asCli("POST", "/learn/start", { site: "mockdash", startUrl: "https://app.mockdash.dev/keys" });
+      assertEquals(r.status, 200, JSON.stringify(r.body));
+      await t.asCli("POST", "/drive/snapshot", {});
+      r = await t.asCli("POST", "/learn/mint", { ref: "e1" });
+      assertEquals(r.status, 200, JSON.stringify(r.body));
+      assertEquals([r.body.opened, r.body.minted, r.body.learn.recorded], [true, false, true], JSON.stringify(r.body));
+      r = await t.asCli("GET", "/learn");
+      assertEquals(r.body.minted, false);
+      assertEquals(r.body.steps.map((s: Obj) => s.type), ["navigate", "click"]);
+      // the form's own create button is the one mint
+      opened = false;
+      await t.asCli("POST", "/drive/snapshot", {});
+      r = await t.asCli("POST", "/learn/mint", { ref: "e1" });
+      assertEquals([r.status, r.body.keyFound], [200, true], JSON.stringify(r.body));
+      r = await t.asCli("POST", "/learn/mint", { ref: "e1" });
+      assertEquals(r.status, 409, "one mint per learn session");
+    } finally {
+      await t.stop();
+    }
+  },
+});
+
+Deno.test({
+  name: "helper: open redirected off the domains names the host; an extension that doesn't know a job says reload",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  fn: async () => {
+    const t = await boot(ENGINE - 1);
+    try {
+      t.setAnswer((j) => {
+        if (j.cmd === "open") return { data: { status: "off", host: "auth.elsewhere-sso.dev" } };
+        if (j.cmd === "signin") return { error: "Unknown command signin", errorInfo: { kind: "unknown" } };
+        if (j.cmd === "look") return { data: { status: "ok", url: "https://app.mockdash.dev/keys", text: "" } };
+        return { data: {} };
+      });
+      let r = await t.asCli("POST", "/session/start", { site: "mockdash" });
+      assertEquals(r.status, 200);
+      r = await t.asCli("POST", "/drive/open", { url: "https://app.mockdash.dev/keys" });
+      assertEquals(
+        [r.status, r.body.status, r.body.host],
+        [200, "off", "auth.elsewhere-sso.dev"],
+        JSON.stringify(r.body),
+      );
+      assert(
+        r.body.message.startsWith("the site redirected to auth.elsewhere-sso.dev, which isn't in mockdash's domains"),
+        r.body.message,
+      );
+      assert(r.body.message.includes("add it to the registry/recipe"));
+      r = await t.asCli("POST", "/drive/signin", {});
+      assertEquals([r.status, r.body.kind], [409, "stale-extension"], JSON.stringify(r.body));
+      assert(r.body.error.includes("reload the Keystand extension in me@example.com"), r.body.error);
+      assert(r.body.error.includes(`engine ${ENGINE - 1}`), r.body.error);
+      assert(!r.body.error.includes("Unknown command"));
+      // a command it does know still works, with the same advice alongside
+      r = await t.asCli("POST", "/drive/look", {});
+      assertEquals(r.status, 200, JSON.stringify(r.body));
+      assert(
+        String(r.body.warning).includes("reload the Keystand extension in me@example.com"),
+        JSON.stringify(r.body),
+      );
+    } finally {
+      await t.stop();
+    }
+  },
+});
+
+Deno.test({
+  name: "helper: session start --domains only for a site with no registry entry or recipe; kept in the session",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  fn: async () => {
+    const t = await boot();
+    try {
+      let r = await t.asCli("POST", "/session/start", { site: "brandnewsite" });
+      assertEquals(r.status, 400);
+      assert(r.body.error.includes("--domains"), r.body.error);
+      r = await t.asCli("POST", "/session/start", { site: "brandnewsite", domains: "brandnew.ai,console.brandnew.ai" });
+      assertEquals(r.status, 200, JSON.stringify(r.body));
+      assertEquals(r.body.domains, ["brandnew.ai", "console.brandnew.ai"]);
+      r = await t.asCli("POST", "/drive/open", { url: "https://evil.example/keys" });
+      assertEquals(r.status, 403, "still only on those domains");
+      // with a named session (--session NAME) too
+      r = await t.asCli("POST", "/session/start", { site: "brandnewsite", session: "agent-2", domains: "brandnew.ai" });
+      assertEquals(
+        [r.status, r.body.session, r.body.domains],
+        [200, "agent-2", ["brandnew.ai"]],
+        JSON.stringify(r.body),
+      );
+      r = await t.asCli("POST", "/session/start", { site: "brandnewsite", domains: "mail.google.com" });
+      assertEquals(r.status, 400);
+      r = await t.asCli("POST", "/session/start", { site: "mockdash", domains: "evil.example" });
+      assertEquals(r.status, 400, "a known site can't widen its domains");
+      assert(r.body.error.includes("already has domains"), r.body.error);
+      r = await t.asCli("POST", "/learn/start", { site: "brandnewsite", domains: ["brandnew.ai"] });
+      assertEquals([r.status, r.body.domains], [200, ["brandnew.ai"]], JSON.stringify(r.body));
+      // nothing written to a registry or recipe
+      assert(!JSON.stringify(REG.sites).includes("brandnew"));
+      assert(!(await Array.fromAsync(Deno.readDir(t.kr))).some((e) => e.name === "registry.json"));
+    } finally {
+      await t.stop();
+    }
+  },
+});

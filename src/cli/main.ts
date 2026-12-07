@@ -101,6 +101,8 @@ const VALUED = new Set([
   // signin (docs/agent-sign-in.md)
   "--route",
   "--email-from",
+  // session start / learn start for a site with no registry entry (docs/recipes.md)
+  "--domains",
 ]);
 // flags whose value is optional (Python nargs="?"): `--repo` alone means the current repo
 const OPTIONAL = new Set(["--repo"]);
@@ -403,7 +405,7 @@ const HELP = `keystand ${VERSION} (the Deno build, engine ${ENGINE}; keystand-py
 usage:
   keystand serve                      the helper on 127.0.0.1:8798 (the Python helper keeps 8799)
   keystand pair <code> | pair list | pair revoke <profile|--all>
-  keystand session start <site> [--label L] | session | session end
+  keystand session start <site> [--label L] [--domains a.com,b.com] | session | session end
   keystand open <url> | snapshot | look | click <ref> [--mint] | fill <ref> <value> | rows | info   (in a session)
   keystand signin [--route sso|email|autofill|auto] [--email-from S]   sign in on the session tab (policy-gated; keystand settings)
   keystand readkey [--prefix P] [--var V] [--env F] [--to T] [--label L]   the key the --mint click made -> stores
@@ -423,7 +425,7 @@ usage:
   keystand cloudflare setup [--paste] [--account LOGIN|ACCOUNT] [--json]   the token creator (one per Cloudflare login)
   keystand get cloudflare [--preset wrangler | --perm p] [--scope k=v]   no --perm: the wrangler preset (+ CLOUDFLARE_ACCOUNT_ID)
   keystand gmail          the Python build's Gmail-API commands are not ported: it points to gmail-code
-  keystand learn start <site> [--start-url U] | learn mint <ref> [--prefix P] | learn finish [--env-var V]
+  keystand learn start <site> [--start-url U] [--domains D] | learn mint <ref> [--prefix P] | learn finish [--env-var V]
   keystand learn test <site> [--done] | learn undo | learn show      (learning by recording; Phase 3)
   keystand heal <site> [--scope k=v] | heal apply <ref>              (replay up to the mint; fix a broken step)
   keystand mcp                        the MCP server on stdio (claude mcp add keystand -- keystand mcp)

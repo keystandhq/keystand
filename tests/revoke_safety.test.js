@@ -234,6 +234,25 @@ test("#6 login heuristic: a settings page with a change-password form is not a l
   assert.strictEqual(engine.looksLikeLogin(), true);
 });
 
+test("login heuristic: an email-first sign-in inside a single-page app, no login URL (NVIDIA, 2026-12-07)", async () => {
+  mini.install(["body", ["div", ["h2", "Welcome"], ["label", "Email", ["input", { type: "email", name: "email" }]], ["button", "Next"]]],
+    { url: "https://build.example.com/" });
+  assert.strictEqual(engine.looksLikeLogin(), true);
+  mini.install(["body", ["form", ["input", { type: "email", autocomplete: "username" }], ["button", { type: "submit" }, "Continue"]]],
+    { url: "https://app.example.com/#/start" });
+  assert.strictEqual(engine.looksLikeLogin(), true);
+  // not: a newsletter box, an email field in the footer, the same form inside an app with navigation, or a lone field
+  mini.install(["body", ["form", ["input", { type: "email" }], ["button", "Subscribe"]]], { url: "https://example.com/blog" });
+  assert.strictEqual(engine.looksLikeLogin(), false);
+  mini.install(["body", ["main", ["h1", "Pricing"]], ["footer", ["input", { type: "email" }], ["button", "Continue"]]], { url: "https://example.com/" });
+  assert.strictEqual(engine.looksLikeLogin(), false);
+  const nav = ["nav", ...["Projects", "Billing", "Settings", "Members", "Docs"].map((t) => ["a", { href: "/" + t }, t])];
+  mini.install(["body", nav, ["form", ["input", { type: "email" }], ["button", "Continue"]]], { url: "https://app.example.com/team/invite" });
+  assert.strictEqual(engine.looksLikeLogin(), false);
+  mini.install(["body", ["input", { type: "email" }]], { url: "https://example.com/" });
+  assert.strictEqual(engine.looksLikeLogin(), false);
+});
+
 test("#8 empty-state rows are not key rows (Sentry)", async () => {
   mini.install(["body", ["table", ["thead", ["tr", ["th", "Token"]]], ["tbody", ["tr", ["td", { colspan: "4" }, "You haven't created any authentication tokens yet."]]]]]);
   assert.deepStrictEqual((await engine.listKeyRows()), []);

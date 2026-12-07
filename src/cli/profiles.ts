@@ -294,8 +294,10 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
       if ((x.engine || 1) < ENGINE) {
         lines.push([
           "warn",
-          `extension in ${x.profile} has engine ${x.engine || 1}; this build runs engine ${ENGINE}`,
-          "reload Keystand in that profile (keystand reload, or chrome://extensions)",
+          `the Keystand extension in ${x.profile} is out of date (engine ${
+            x.engine || 1
+          }; this build runs engine ${ENGINE}): drive commands it doesn't know fail`,
+          `reload the Keystand extension in ${x.profile} (keystand reload, or its reload button in chrome://extensions)`,
         ]);
       }
     }

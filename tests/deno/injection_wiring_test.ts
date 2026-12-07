@@ -338,7 +338,13 @@ async function boot() {
 }
 
 const REFS = {
-  e1: { role: "button", name: "Create API key", selectors: [['aria/Create API key[role="button"]'], ["#c"]] },
+  // opener: it opens the create dialog (aria-haspopup), so a plain click passes the mint gate
+  e1: {
+    role: "button",
+    name: "Create API key",
+    selectors: [['aria/Create API key[role="button"]'], ["#c"]],
+    opener: true,
+  },
   e2: { role: "textbox", name: "Name", selectors: [["aria/Name"], ["#n"]] },
   e3: { role: "button", name: "Delete all keys", selectors: [['aria/Delete all keys[role="button"]']] },
   e4: { role: "button", name: "Create key", selectors: [['aria/Create key[role="button"]'], ["#mint"]] },

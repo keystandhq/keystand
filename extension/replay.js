@@ -328,6 +328,41 @@ var KR6 = (() => {
     };
   }
 
+  // src/core/mintgate.ts
+  var MINT_VERB_RE = /(^|[\s+])(create|new|generate|add|issue|mint|make)\b/i;
+  var MINT_NOUN_RE = /\b(api[\s_-]?keys?|keys?|access[\s_-]?keys?|secret[\s_-]?keys?|tokens?|secrets?|credentials?|pats?)\b/i;
+  var BARE_CREATE_RE = /^\+?\s*(create|new|generate|add|issue|submit)(\s+(new|one|it|now))?\s*\+?$|^\+$/i;
+  function mintLikeClick(t) {
+    if (!t) return null;
+    const tag = String(t.tag ?? "").toLowerCase();
+    const role = String(t.role ?? "").toLowerCase();
+    if (t.opener) return null;
+    const href = typeof t.href === "string" ? t.href.trim() : "";
+    if ((tag === "a" || !tag && role === "link") && href && !/^(#|javascript:)/i.test(href)) return null;
+    if (!tag && role === "link") return null;
+    const labels = [
+      t.name,
+      t.text,
+      t.ariaLabel
+    ].filter((x) => typeof x === "string").map((x) => x.replace(/\s+/g, " ").trim()).filter(Boolean);
+    for (const l of labels) {
+      if (l.length <= 60 && MINT_VERB_RE.test(l) && MINT_NOUN_RE.test(l)) {
+        return `'${l.slice(0, 40)}' looks like a create-key control`;
+      }
+    }
+    if (t.keysPage || t.keyDialog) {
+      for (const l of labels) {
+        if (BARE_CREATE_RE.test(l)) {
+          return `'${l.slice(0, 40)}' on a ${t.keyDialog ? "key dialog" : "keys page"} looks like a create-key control`;
+        }
+      }
+    }
+    return null;
+  }
+  function mintGateMessage(ref, why, learning) {
+    return `click ${ref} refused: ${why}, and it may create a key on the first click. ` + (learning ? `While learning, the create click is \`keystand learn mint ${ref}\` (a human approves it).` : `Use \`keystand click ${ref} --mint\` (a human approves it; then keystand readkey).`);
+  }
+
   // src/extension/replay.ts
   function healable(i, mintAt, op) {
     return op.kind === "act" && mintAt >= 0 && i <= mintAt;
@@ -1155,8 +1190,26 @@ var KR6 = (() => {
       }
     }
     const text = String(el.innerText != null ? el.innerText : el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 120);
+    const KEYWORD = /\b(api[\s_-]?keys?|keys|access keys?|secret keys?|tokens?|credentials?)\b/i;
+    const pop = at("aria-haspopup");
+    const href = tag === "a" ? at("href") : null;
+    let keysPage = false, keyDialog = false;
+    try {
+      const path = String(g.location && g.location.pathname || "");
+      keysPage = /(^|\/)(api[-_]?keys?|keys|tokens?|secrets?|credentials|access[-_]?keys?)(\/|$)/i.test(path) || [
+        ...doc.querySelectorAll("h1, h2")
+      ].slice(0, 6).some((h) => (h.offsetWidth || h.offsetHeight) && KEYWORD.test(String(h.innerText || "").slice(0, 80)));
+      const dlg = el.closest && el.closest('[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]');
+      keyDialog = !!dlg && KEYWORD.test(String(dlg.innerText || "").slice(0, 2e3)) && !/cookie|consent|tracking technologies/i.test(String(dlg.innerText || "").slice(0, 2e3));
+    } catch (_) {
+    }
     return {
       ok: true,
+      ariaLabel: at("aria-label"),
+      opener: pop != null && pop !== "false" || at("aria-expanded") != null,
+      href,
+      keysPage,
+      keyDialog,
       tag,
       type: tag === "select" ? "select" : type || tag,
       epoch: s.epoch,
@@ -1169,6 +1222,380 @@ var KR6 = (() => {
       visible: !hiddenReason,
       hiddenReason,
       text
+    };
+  }
+  function createFormOpen() {
+    const g = globalThis;
+    const doc = g.document;
+    const shown = (el) => !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects && el.getClientRects().length));
+    const dialogs = [
+      ...doc.querySelectorAll('[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]')
+    ].filter((d) => shown(d) && !/cookie|consent|tracking technologies/i.test(String(d.innerText || "").slice(0, 3e3)));
+    return dialogs.some((d) => [
+      ...d.querySelectorAll("input, textarea")
+    ].some((f) => {
+      const type = String(f.getAttribute("type") || "text").toLowerCase();
+      return shown(f) && [
+        "text",
+        "search",
+        ""
+      ].includes(type) && !f.readOnly && !f.disabled && !String(f.value || "");
+    }));
+  }
+  async function hoverReveal(a) {
+    const g = globalThis;
+    const doc = g.document;
+    const el = doc.querySelector(`[data-keystand-t="${String(a && a.mark).replace(/["\\]/g, "")}"]`);
+    if (!el) return {
+      ok: false,
+      why: "not found"
+    };
+    const chain = [];
+    for (let p = el, i = 0; p && p !== doc.body && p !== doc.documentElement && i < 8; p = p.parentElement, i++) {
+      chain.push(p);
+    }
+    let at = {};
+    try {
+      const r = el.getBoundingClientRect();
+      at = {
+        clientX: Math.round(r.left + r.width / 2),
+        clientY: Math.round(r.top + r.height / 2)
+      };
+    } catch (_) {
+    }
+    const base = {
+      cancelable: true,
+      composed: true,
+      view: g,
+      ...at
+    };
+    for (const p of [
+      ...chain
+    ].reverse()) {
+      try {
+        if (typeof g.PointerEvent === "function") {
+          p.dispatchEvent(new g.PointerEvent("pointerover", {
+            ...base,
+            bubbles: true,
+            pointerType: "mouse"
+          }));
+          p.dispatchEvent(new g.PointerEvent("pointerenter", {
+            ...base,
+            bubbles: false,
+            pointerType: "mouse"
+          }));
+        }
+        p.dispatchEvent(new g.MouseEvent("mouseover", {
+          ...base,
+          bubbles: true
+        }));
+        p.dispatchEvent(new g.MouseEvent("mouseenter", {
+          ...base,
+          bubbles: false
+        }));
+        p.dispatchEvent(new g.MouseEvent("mousemove", {
+          ...base,
+          bubbles: true
+        }));
+      } catch (_) {
+      }
+    }
+    try {
+      if (typeof el.focus === "function") el.focus({
+        preventScroll: true
+      });
+    } catch (_) {
+    }
+    const secs = (v) => String(v || "").split(",").map((s) => {
+      const m = s.trim().match(/^(-?\d*\.?\d+)(ms|s)$/);
+      return m ? Number(m[1]) * (m[2] === "s" ? 1e3 : 1) : 0;
+    });
+    let wait = 0;
+    for (const p of chain) {
+      try {
+        const cs = g.getComputedStyle(p);
+        const d = secs(cs.transitionDuration), dl = secs(cs.transitionDelay);
+        d.forEach((x, i) => wait = Math.max(wait, x + (dl[i] ?? dl[0] ?? 0)));
+        const ad = secs(cs.animationDuration), adl = secs(cs.animationDelay);
+        ad.forEach((x, i) => wait = Math.max(wait, x + (adl[i] ?? adl[0] ?? 0)));
+      } catch (_) {
+      }
+    }
+    const waited = Math.min(1500, Math.max(150, wait + 100));
+    await new Promise((r) => setTimeout(r, waited));
+    return {
+      ok: true,
+      waited
+    };
+  }
+  function hoverRuleReveals(a) {
+    const g = globalThis;
+    const doc = g.document;
+    const el = doc.querySelector(`[data-keystand-t="${String(a && a.mark).replace(/["\\]/g, "")}"]`);
+    if (!el) return {
+      ok: false,
+      why: "not found"
+    };
+    const hidden = [];
+    for (let p = el; p && p !== doc.documentElement; p = p.parentElement) {
+      try {
+        const cs = g.getComputedStyle(p);
+        if (parseFloat(cs.opacity) <= 0.05) hidden.push([
+          p,
+          "opacity"
+        ]);
+        else if (cs.visibility === "hidden") hidden.push([
+          p,
+          "visibility"
+        ]);
+      } catch (_) {
+      }
+    }
+    if (!hidden.length) return {
+      ok: true,
+      hidden: 0
+    };
+    if (hidden.length > 3) return {
+      ok: false,
+      why: "hidden too deep"
+    };
+    const HOVER = /:(hover|focus-within|focus-visible|focus)(?![\w-])/;
+    const rules = [];
+    const compose = (parent, sel) => !parent ? sel : sel.split(",").map((s) => s.includes("&") ? s.split("&").join(`:is(${parent})`) : `:is(${parent}) ${s}`).join(",");
+    const walk = (list, parent, depth) => {
+      if (!list || depth > 6) return;
+      for (const r of [
+        ...list
+      ].slice(0, 2e4)) {
+        try {
+          if (typeof r.selectorText === "string") {
+            const sel = compose(parent, r.selectorText);
+            if (r.style && r.style.length) rules.push([
+              sel,
+              r.style
+            ]);
+            walk(r.cssRules, sel, depth + 1);
+          } else if (r.style && parent) {
+            rules.push([
+              parent,
+              r.style
+            ]);
+          } else if (r.cssRules) walk(r.cssRules, parent, depth + 1);
+        } catch (_) {
+        }
+      }
+    };
+    for (const sh of [
+      ...doc.styleSheets || []
+    ]) {
+      let rs = null;
+      try {
+        rs = sh.cssRules;
+      } catch (_) {
+        continue;
+      }
+      walk(rs, null, 0);
+    }
+    const shows = (st, kind) => {
+      if (kind === "opacity") {
+        const v2 = String(st.getPropertyValue ? st.getPropertyValue("opacity") : st.opacity || "").trim();
+        return v2 !== "" && parseFloat(v2) > 0.05;
+      }
+      const v = String(st.getPropertyValue ? st.getPropertyValue("visibility") : st.visibility || "").trim();
+      return v === "visible";
+    };
+    const matches = (p, sel) => {
+      for (const part of sel.split(/,(?![^(]*\))/)) {
+        if (!HOVER.test(part)) continue;
+        const plain = part.replace(/:(hover|focus-within|focus-visible|focus)(?![\w-])/g, ":is(*)");
+        try {
+          if (p.matches(plain)) return true;
+        } catch (_) {
+        }
+      }
+      return false;
+    };
+    const revealed = (p, kind) => rules.some(([sel, st]) => HOVER.test(sel) && shows(st, kind) && matches(p, sel));
+    return {
+      ok: hidden.every(([p, kind]) => revealed(p, kind)),
+      hidden: hidden.length
+    };
+  }
+  async function declineConsent(a) {
+    const g = globalThis;
+    const doc = g.document;
+    const o = a || {};
+    const norm = (s) => String(s || "").replace(/\s+/g, " ").trim();
+    const CONSENT = /\b(cookies?|consent|tracking technologies|privacy (preferences|choices|settings))\b/i;
+    const REJECT = /^(reject all( cookies)?|reject( cookies)?|reject (all )?(non-essential|optional|additional)( cookies)?|decline( all)?( optional| non-essential)?( cookies)?|deny( all)?|refuse( all)?|(use )?(only|strictly)? ?necessary( cookies)?( only)?|only (essential|necessary|required)( cookies)?|(essential|required) (cookies )?only|necessary only|continue without accepting|disagree|i (do not|don't) agree|do not (sell|share)( my (personal )?(info|information))?)$/i;
+    const CLOSE = /^(close|dismiss|close (banner|cookie banner|notice|dialog|this)|×|✕|✖|x)$/i;
+    const ACCEPTISH = /\b(accept|agree|allow|ok|okay|got it|consent|save|confirm|enable)\b/i;
+    const KNOWN = "#onetrust-banner-sdk, #onetrust-consent-sdk, #CybotCookiebotDialog, .cky-consent-container, #usercentrics-root, .fc-consent-root, #didomi-host, #truste-consent-track, .cc-window, #cookie-law-info-bar, #qc-cmp2-container, [id^=sp_message_container], #cmpbox, .osano-cm-window, #iubenda-cs-banner";
+    const KNOWN_REJECT = "#onetrust-reject-all-handler, #CybotCookiebotDialogBodyButtonDecline, .cky-btn-reject, [data-cookiefirst-action=reject], .fc-cta-do-not-consent, [data-testid=uc-deny-all-button], .didomi-continue-without-agreeing";
+    const shown = (el) => {
+      if (!el || !(el.offsetWidth || el.offsetHeight || el.getClientRects && el.getClientRects().length)) return false;
+      try {
+        for (let n = el; n && n.nodeType === 1; n = n.parentElement || n.getRootNode && n.getRootNode().host) {
+          const cs = g.getComputedStyle(n);
+          if (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) === 0) return false;
+        }
+      } catch (_) {
+      }
+      return true;
+    };
+    const roots = [
+      doc
+    ];
+    const addRoots = (r, depth) => {
+      if (depth > 4) return;
+      let all = [];
+      try {
+        all = [
+          ...r.querySelectorAll("*")
+        ];
+      } catch (_) {
+      }
+      for (const el of all.slice(0, 2e4)) {
+        if (el.shadowRoot) {
+          roots.push(el.shadowRoot);
+          addRoots(el.shadowRoot, depth + 1);
+        }
+      }
+    };
+    addRoots(doc, 0);
+    const q = (sel) => roots.flatMap((r) => {
+      try {
+        return [
+          ...r.querySelectorAll(sel)
+        ];
+      } catch (_) {
+        return [];
+      }
+    });
+    const textOf = (el) => norm(el.innerText || el.shadowRoot && el.shadowRoot.textContent || el.textContent);
+    const label = (b) => norm(b.getAttribute("aria-label") || b.innerText || b.value || b.getAttribute("title") || "");
+    const up = (n) => n.parentElement || n.getRootNode && n.getRootNode().host || null;
+    const within = (box, el) => {
+      for (let n = el, i = 0; n && i < 60; n = up(n), i++) if (n === box) return true;
+      return false;
+    };
+    const pinned = (el) => {
+      for (let n = el, i = 0; n && n.nodeType === 1 && i < 8; n = up(n), i++) {
+        try {
+          const pos = g.getComputedStyle(n).position;
+          if (pos === "fixed" || pos === "sticky") return true;
+        } catch (_) {
+        }
+      }
+      return false;
+    };
+    const boxes = [];
+    const add = (b) => {
+      if (b && shown(b) && !boxes.some((x) => within(x, b))) {
+        for (let i = boxes.length - 1; i >= 0; i--) if (within(b, boxes[i])) boxes.splice(i, 1);
+        boxes.push(b);
+      }
+    };
+    for (const b of q(KNOWN)) add(b);
+    const inFrame = g.top !== g;
+    if (inFrame && doc.body && CONSENT.test(textOf(doc.body).slice(0, 3e3)) && textOf(doc.body).length < 4e3) {
+      add(doc.body);
+    }
+    const hosts = roots.slice(1).map((r) => r.host).filter(Boolean);
+    const cands = [
+      ...hosts,
+      ...q("div, section, aside, footer, form, dialog, [role=dialog], [role=alertdialog], [role=region]")
+    ];
+    for (const el of cands.slice(0, 2e4)) {
+      if (boxes.length > 5) break;
+      const dialogish = el.matches("dialog, [role=dialog], [role=alertdialog], [aria-modal=true]");
+      if (!dialogish && !pinned(el)) continue;
+      const t = textOf(el);
+      if (!t || t.length > 2e3 || !CONSENT.test(t)) continue;
+      const inside = (sel) => [
+        el,
+        ...el.shadowRoot ? [
+          el.shadowRoot
+        ] : []
+      ].flatMap((r) => [
+        ...r.querySelectorAll(sel)
+      ]);
+      if (inside("input[type=password], input[type=email]").length) continue;
+      const ctls = inside("button, a, [role=button]");
+      if (ctls.length > 12) continue;
+      if (!ctls.some((b) => REJECT.test(label(b)) || /^(accept|allow|agree|ok|got it)\b/i.test(label(b)))) continue;
+      add(el);
+    }
+    const controlsIn = (box) => {
+      const out = [];
+      const walk = (r) => {
+        try {
+          out.push(...r.querySelectorAll("button, a, [role=button], input[type=button], input[type=submit]"));
+          for (const e of r.querySelectorAll("*")) if (e.shadowRoot) walk(e.shadowRoot);
+        } catch (_) {
+        }
+      };
+      walk(box.shadowRoot || box);
+      if (box.shadowRoot) walk(box);
+      return out.filter(shown);
+    };
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    let pressed = 0, gone = 0, hidden = 0;
+    for (const box of boxes) {
+      const ctl = controlsIn(box);
+      const known = q(KNOWN_REJECT).filter((b) => shown(b) && (box.contains(b) || b.getRootNode && box.contains(b.getRootNode().host)));
+      const rejects = [
+        ...known,
+        ...ctl.filter((b) => !known.includes(b) && REJECT.test(label(b)))
+      ];
+      const closes = ctl.filter((b) => CLOSE.test(label(b)) && !ACCEPTISH.test(norm(b.innerText || "")));
+      let away = false;
+      for (const b of [
+        ...rejects,
+        ...closes
+      ].slice(0, 6)) {
+        if (b.tagName === "A" && b.hasAttribute("href") && !/^(#|javascript:)/i.test(b.getAttribute("href") || "")) {
+          continue;
+        }
+        try {
+          b.click();
+          pressed++;
+        } catch (_) {
+        }
+        await sleep(500);
+        if (!shown(box) || !box.isConnected) {
+          away = true;
+          break;
+        }
+      }
+      if (away) gone++;
+      else if (o.hide) {
+        try {
+          box.style.setProperty("display", "none", "important");
+          hidden++;
+        } catch (_) {
+        }
+      }
+    }
+    if (o.hide && !inFrame) {
+      for (const f of q("iframe")) {
+        const id = `${f.getAttribute("id") || ""} ${f.getAttribute("title") || ""} ${f.getAttribute("src") || ""}`;
+        let pos = "";
+        try {
+          pos = g.getComputedStyle(f).position;
+        } catch (_) {
+        }
+        if (/cookie|consent|\bcmp\b|privacy-?manager|sp_message/i.test(id) && (pos === "fixed" || pos === "sticky") && shown(f)) {
+          f.style.setProperty("display", "none", "important");
+          hidden++;
+        }
+      }
+    }
+    return {
+      found: boxes.length,
+      gone,
+      pressed,
+      hidden
     };
   }
   function clearMark(mark) {
@@ -1266,7 +1693,7 @@ var KR6 = (() => {
       masked: n
     };
   }
-  return { FORMAT_V2, isV2Recipe, stepOp, mintIndexV2, readOpV2, locateArgs, doStepFor, onDomains, driveOpenProblem, tabState, fillProblem, renderFill, sensitiveHost, loginOnlyHost, hostOf, v2Locate, refTarget, clearMark, pageEvent, keyOverlay, healable, webmcpScan, webmcpCall, webmcpVet, CREATE_KEY_SOURCE, gmailSearchUrl, gmailSearchRows, gmailOpenRow, gmailLinks, gmailBodyText, gmailOpenThread, gmailExpandNewest, pickGmailRow, pickGmailLink, extractGmailCode, substituteCode, permsToTick };
+  return { FORMAT_V2, isV2Recipe, stepOp, mintIndexV2, readOpV2, locateArgs, doStepFor, onDomains, driveOpenProblem, tabState, fillProblem, renderFill, sensitiveHost, loginOnlyHost, hostOf, v2Locate, refTarget, clearMark, pageEvent, keyOverlay, healable, webmcpScan, webmcpCall, webmcpVet, CREATE_KEY_SOURCE, gmailSearchUrl, gmailSearchRows, gmailOpenRow, gmailLinks, gmailBodyText, gmailOpenThread, gmailExpandNewest, pickGmailRow, pickGmailLink, extractGmailCode, substituteCode, permsToTick, mintLikeClick, mintGateMessage, hoverReveal, hoverRuleReveals, declineConsent, createFormOpen };
 })();
 
 if (typeof module !== "undefined") {

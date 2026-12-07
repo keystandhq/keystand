@@ -465,11 +465,19 @@ export const REF: Record<string, Ref> = {
       ["session", "Show the current session."],
       ["session end", "End it."],
     ],
-    flags: [[
-      "--label L",
-      "The name typed wherever a recipe step fills `{label}` (default: a dated `keystand-…` name).",
-    ], J],
-    examples: [["keystand session start openrouter"], ["keystand session end"]],
+    flags: [
+      ["--label L", "The name typed wherever a recipe step fills `{label}` (default: a dated `keystand-…` name)."],
+      [
+        "--domains a.com,b.com",
+        "Learning a site Keystand doesn't know yet (no registry entry or recipe): the hostnames this session may act on. Kept in the session only.",
+      ],
+      J,
+    ],
+    examples: [
+      ["keystand session start openrouter"],
+      ["keystand session start newsite --domains newsite.ai,console.newsite.ai"],
+      ["keystand session end"],
+    ],
     related: ["open", "snapshot", "learn"],
   },
   open: {
@@ -677,6 +685,7 @@ export const REF: Record<string, Ref> = {
     flags: [
       ["--start-url U", "With `start`: the page to begin on."],
       ["--label L", "With `start`: the name to type for `{label}`."],
+      ["--domains D", "With `start`, for a site with no registry entry or recipe: its hostnames (comma-separated)."],
       ["--prefix P", "With `mint`: the new key's prefix."],
       ["--env-var V", "With `finish`: the variable name apps read for this key."],
       ["--no-test", "With `finish`: save without the live test."],

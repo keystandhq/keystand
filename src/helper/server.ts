@@ -19,7 +19,8 @@ import * as fs from "../core/fs.ts";
 import { join } from "../core/path.ts";
 import { dumps } from "../core/pyjson.ts";
 import { pyMatch, SITE_RE } from "../core/patterns.ts";
-import { listRecipes, type Places, resolveRecipe } from "../core/resolve.ts";
+import { ENGINE, listRecipes, type Places, resolveRecipe } from "../core/resolve.ts";
+import { mintGateMessage, mintLikeClick } from "../core/mintgate.ts";
 import { jobMinEngine } from "./sitekeys.ts";
 import * as sites from "../core/siteprofiles.ts";
 import { jobPolicy } from "./policy.ts";
@@ -336,7 +337,26 @@ export class Helper {
     this.policyStarts.delete(id);
     const i = this.jobs.items.findIndex((j) => j.id === id);
     if (i >= 0) this.jobs.items.splice(i, 1);
+    // an extension older than this helper (example, 2026-12-07): it answers a job it doesn't know with "Unknown
+    // command"; say what to do instead
+    if (typeof r.error === "string" && /^(Error: )?Unknown command\b/.test(r.error)) {
+      const who = o.profile ?? this.connected()[0] ?? "that Chrome profile";
+      r.error = this.staleNote(who, cmd) ?? r.error;
+      r.errorInfo = { ...(r.errorInfo ?? {}), kind: "stale-extension" };
+    }
     return r;
+  }
+
+  /** "reload the Keystand extension in <profile>": for an extension older than this helper (its engine, or a job it
+   * doesn't know). null when it is up to date and no command was refused. */
+  staleNote(profile: string, unknownCmd: string | null = null): string | null {
+    const have = this.engines.get(profile);
+    const old = have != null && have < ENGINE;
+    if (!old && !unknownCmd) return null;
+    return `the Keystand extension in ${profile} is older than this helper (` +
+      (old ? `engine ${have}; the helper runs engine ${ENGINE}` : "an earlier copy") +
+      (unknownCmd ? `, and it doesn't know \`${unknownCmd}\`` : "") +
+      `): reload the Keystand extension in ${profile} (keystand reload, or its reload button in chrome://extensions)`;
   }
 
   // ---------- sites.json (learned; profiles.json is never written here) ----------
@@ -395,7 +415,7 @@ export class Helper {
   }
 
   // ---------- sessions ----------
-  async startSession(site: string, label?: string, name?: string): Promise<Session | string> {
+  async startSession(site: string, label?: string, name?: string, given?: unknown): Promise<Session | string> {
     if (!pyMatch(SITE_RE, site)) return "bad site name";
     if (name !== undefined && !/^[a-z0-9][a-z0-9-]{0,31}$/.test(name)) {
       return "bad session name (a-z, 0-9, -; up to 32)";
@@ -414,7 +434,20 @@ export class Helper {
       } catch { /* no brief */ }
     }
     domains = domains.filter((d) => typeof d === "string" && !sensitiveHost(`https://${d}/`));
-    if (!domains.length) return `no known domains for ${site} (no registry entry, recipe or brief)`;
+    if (given !== undefined) {
+      // --domains (learning a new site): only for a site Keystand doesn't know yet; kept in this session only
+      if (domains.length) {
+        return `${site} already has domains (${domains.join(", ")}); --domains is only for a site with no registry ` +
+          "entry, recipe or brief (add a redirect host to the registry or the recipe instead)";
+      }
+      const v = drive.sessionDomains(given);
+      if (typeof v === "string") return v;
+      domains = v;
+    }
+    if (!domains.length) {
+      return `no known domains for ${site} (no registry entry, recipe or brief); to learn a new site, name them: ` +
+        `keystand session start ${site} --domains example.com[,other.com]`;
+    }
     if (label !== undefined && fillProblem(label)) return `bad label: ${fillProblem(label)}`;
     const today = new Date().toISOString().slice(0, 10).replaceAll("-", "");
     const s: Session = {
@@ -693,6 +726,7 @@ export class Helper {
           String(b.site ?? ""),
           typeof b.label === "string" ? b.label : undefined,
           typeof b.session === "string" && b.session ? b.session : undefined,
+          b.domains === undefined ? undefined : b.domains,
         );
         return typeof s === "string" ? json(400, { error: s }) : json(200, this.sessionView(s));
       }
@@ -858,6 +892,16 @@ export class Helper {
       args.ref = b.ref;
       if (typeof b.epoch === "string" && /^[a-z0-9]{1,40}$/.test(b.epoch)) args.epoch = b.epoch;
     }
+    if (cmd === "click") {
+      // the mint gate (CLAUDE.md): a plain click on a create-key control is refused here on the snapshot ref, and
+      // again in the extension on the element (which also sees links, the keys page and key dialogs)
+      const ref: RefInfo & { opener?: boolean } | undefined = s.snap?.refs?.[String(b.ref)];
+      args.refInfo = { role: ref?.role ?? null, name: ref?.name ?? null };
+      const why = b.mint === true
+        ? null
+        : mintLikeClick({ role: ref?.role ?? null, name: ref?.name ?? null, opener: !!ref?.opener });
+      if (why) return tup(409, { error: mintGateMessage(String(b.ref), why, !!s.learn), kind: "needs-mint" });
+    }
     // {email} / {code}: only on a sign-in page, only into an email / code field, rendered by the extension
     // (docs/agent-sign-in.md "Driving sign-in pages"); never recorded into a recipe
     const signinFill = cmd === "fill" && SIGNIN_FILLS.includes(b.value);
@@ -929,11 +973,31 @@ export class Helper {
     }
     if (r.error) {
       const kind = r.errorInfo?.kind ?? null;
-      return tup(r.timeout ? 504 : kind === "learn-refused" || kind === "signin-refused" ? 403 : 502, {
-        error: r.error,
-        kind,
-      });
+      return tup(
+        r.timeout
+          ? 504
+          : kind === "learn-refused" || kind === "signin-refused"
+          ? 403
+          : kind === "needs-mint" || kind === "stale-extension"
+          ? 409
+          : 502,
+        { error: r.error, kind },
+      );
     }
+    if (r.data?.status === "off") {
+      // the tab left the session's domains: name the host it went to (a redirect the registry/recipe doesn't know)
+      const host = typeof r.data.host === "string" && /^[a-z0-9.-]{1,253}$/.test(r.data.host) ? r.data.host : null;
+      r.data = {
+        status: "off",
+        ...(host ? { host } : {}),
+        message: host
+          ? `the site redirected to ${host}, which isn't in ${s.site}'s domains (${s.domains.join(", ")}); ` +
+            `add it to the registry/recipe (sites/registry.json, or the recipe's domains) if it belongs to ${s.site}`
+          : `the tab is not on ${s.site}'s domains (${s.domains.join(", ")})`,
+      };
+    }
+    const stale = rt.target ? this.staleNote(rt.target) : null;
+    if (stale && r.data && typeof r.data === "object") r.data.warning = stale;
     if (cmd === "signin") return tup(200, signinResult(r.data, s));
     if (r.data?.status === "login") r.data = loginAnswer(r.data, !!s.learn);
     if (signinFill) delete r.data?.typed;

@@ -360,7 +360,13 @@ Deno.test({
     const t = await boot();
     try {
       const refs = {
-        e1: { role: "button", name: "Create API key", selectors: [['aria/Create API key[role="button"]'], ["#c"]] },
+        // opener: it opens the create dialog (aria-haspopup), so a plain click passes the mint gate
+        e1: {
+          role: "button",
+          name: "Create API key",
+          selectors: [['aria/Create API key[role="button"]'], ["#c"]],
+          opener: true,
+        },
         e2: { role: "textbox", name: "Name", selectors: [["aria/Name"], ["#n"]] },
       };
       t.setAnswer((j) => {

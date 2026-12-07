@@ -520,6 +520,18 @@ async function waitLoaded(tabId, timeout = 20000) {
   return chrome.tabs.get(tabId);
 }
 
+// Until the tab leaves `url` (or starts loading another page), at most `timeout` ms. Returns whether it moved.
+async function waitUrlChange(tabId, url, timeout = 8000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeout) {
+    await sleep(250);
+    const t = await chrome.tabs.get(tabId).catch(() => null);
+    if (!t) return false;
+    if (t.url !== url || (t.pendingUrl && t.pendingUrl !== url)) return true;
+  }
+  return false;
+}
+
 // Pages only the human should get past: sign-up questionnaires, age/terms confirmation.
 const HUMAN_ONLY = ["/onboarding", "/welcome", "/getting-started", "/verify-email", "/accept-terms"];
 const onLoginPage = (url, recipe) => [...(recipe.loginPatterns || DEFAULT_LOGIN), ...HUMAN_ONLY].some((p) => url.includes(p));
@@ -651,6 +663,9 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
     // A provider page still there after our click (same URL): one real click with trusted_clicks = chooser, then stop.
     const onChooser = where === "provider" && tried.provSame > 0 && t.url === tried.provUrl;
     if (onChooser && (tried.provSame >= 2 || pol.trusted_clicks !== "chooser")) { say("chooser", "stopped", "chooser-no-effect"); return false; }
+    // A cookie/consent banner over the site's sign-in or sign-up page (Novita's covered the terms step): declined or
+    // closed, never accepted; one that ignores its own buttons is hidden from view.
+    if (where === "site") await declineBanners(tabId);
     const r = await inSignIn(tabId, { where, provider, profile, providers, listed, domains, signup, code, tried: { ...tried }, only,
       emailCode: !!(cfg.emailCode && cfg.emailCode.from), trustedAt: onChooser,
       policy: { sign_in: pol.sign_in, sign_up: pol.sign_up, accept_terms: pol.accept_terms, email_codes: pol.email_codes,
@@ -669,6 +684,11 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
     if ((r.route === "chooser" || r.route === "consent") && r.outcome === "trusted" && r.needTrusted) {
       await trustedClick(tabId, r.needTrusted);
       if (dbgAttached.has(tabId)) { await chrome.debugger.detach({ tabId }).catch(() => {}); dbgAttached.delete(tabId); }
+    }
+    // A press on the provider's chooser or consent navigates, but not always within the loop's 1.5 s (Google's often
+    // takes longer): wait for the URL to change before the next look, so a slow navigation isn't judged "no effect".
+    if (where === "provider" && (r.route === "chooser" || r.route === "consent") && (r.outcome === "clicked" || r.outcome === "trusted")) {
+      await waitUrlChange(tabId, t.url, 8000);
     }
     if (r.outcome === "need-code") {
       const out = await gmailFetch({ from: cfg.emailCode.from, since: cfg.emailCode.since || 10, want: "code" }, {}, tabId).catch(() => null);
@@ -1929,6 +1949,36 @@ async function sessionState(tab, session) {
   return KR6.tabState(tab.url, session, !!looks);
 }
 const LOGIN_WAIT = { status: "login", message: "The tab is on a sign-in page: run `keystand signin` (what the profile's policy allows), or the human signs in; snapshot again when it is back on the site.", next: "keystand signin" };
+// The tab left the session's domains (a redirect, usually): say where to, by host only (the helper words the message).
+function offTab(tab) {
+  const host = KR6.hostOf(String((tab && tab.url) || ""));
+  return { status: "off", ...(host && /^[a-z0-9.-]{1,253}$/.test(host) ? { host } : {}) };
+}
+
+// A control shown only on hover (opacity 0 / visibility hidden until its row is hovered, or fading in): hover it,
+// wait for the transition and look again; if the page's own CSS reveals it on :hover (which a synthetic event can't
+// trigger), it counts as visible. Anything else stays hidden (decoys). tg: refTarget's answer for this mark.
+async function revealIfHover(tabId, a, mark, tg) {
+  if (!tg || !tg.ok || tg.visible !== false || !/^(opacity:0|visibility:hidden)$/.test(String(tg.hiddenReason || ""))) return tg;
+  const h = await inIsolated(tabId, KR6.hoverReveal, { mark }).catch(() => null);
+  if (!h || !h.ok) return tg;
+  const again = await inIsolated(tabId, KR6.refTarget, { ref: a.ref, epoch: a.epoch || null, mark, fill: false }).catch(() => null);
+  if (!again || !again.ok) return tg;
+  if (again.visible !== false) return { ...again, revealedBy: "hover" };
+  if (!/^(opacity:0|visibility:hidden)$/.test(String(again.hiddenReason || ""))) return again;
+  const css = await inIsolated(tabId, KR6.hoverRuleReveals, { mark }).catch(() => null);
+  return css && css.ok ? { ...again, visible: true, hiddenReason: null, revealedBy: "hover-css" } : again;
+}
+
+// Cookie / consent banners on a sign-in page: declined or closed, never accepted (KR6.declineConsent, in every frame).
+async function declineBanners(tabId) {
+  try {
+    const out = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, world: "ISOLATED", func: KR6.declineConsent, args: [{ hide: true }] });
+    return out.reduce((s, r) => ({ found: s.found + ((r && r.result && r.result.found) || 0), gone: s.gone + ((r && r.result && r.result.gone) || 0), hidden: s.hidden + ((r && r.result && r.result.hidden) || 0) }), { found: 0, gone: 0, hidden: 0 });
+  } catch (_) {
+    return null;
+  }
+}
 
 // ---- drive on sign-in pages (docs/agent-sign-in.md "Driving sign-in pages") ----
 // Login pages are not a categorical block: on the site's own domains, snapshot/look/click/fill work when the job's
@@ -2075,7 +2125,7 @@ async function handleNextJob(job) {
       await sleep(400);
       const loaded = await waitLoaded(t.id);
       const st = await sessionState(loaded, a.session);
-      return { data: st === "ok" ? { status: "ok", url: loaded.url, title: loaded.title } : st === "login" ? LOGIN_WAIT : { status: "off" } };
+      return { data: st === "ok" ? { status: "ok", url: loaded.url, title: loaded.title } : st === "login" ? LOGIN_WAIT : offTab(loaded) };
     }
     case "snapshot": {
       const { t, st } = await sessionTab(a);
@@ -2114,8 +2164,21 @@ async function handleNextJob(job) {
         value = KR6.renderFill(a.raw, String(a.label || "keystand"));
       }
       const mark = newMark();
-      const tg = await inIsolated(t.id, KR6.refTarget, { ref: a.ref, epoch: a.epoch || null, mark, fill: job.cmd === "fill" });
+      let tg = await inIsolated(t.id, KR6.refTarget, { ref: a.ref, epoch: a.epoch || null, mark, fill: job.cmd === "fill" });
       if (!tg || !tg.ok) throw new RunError(tg && tg.why === "stale-ref" ? "stale-ref" : "ref-failed", `${job.cmd} ${a.ref}: ${(tg && tg.why) || "page error"}${tg && tg.why === "stale-ref" ? " (snapshot again)" : ""}`);
+      // The mint gate (CLAUDE.md): a plain click on what looks like a create-key control is refused before anything
+      // happens; some sites mint on the first click (Hyperbolic). The create click is `click <ref> --mint` (or, while
+      // learning, `learn mint <ref>`), which a human approves.
+      if (job.cmd === "click" && !a.mint && !gate) {
+        const ri = a.learn || a.refInfo || {};
+        const why = KR6.mintLikeClick({ role: ri.role || null, name: ri.name || null, text: tg.text, ariaLabel: tg.ariaLabel, tag: tg.tag,
+          href: tg.href, opener: tg.opener, keysPage: tg.keysPage, keyDialog: tg.keyDialog });
+        if (why) {
+          inPage(t.id, KR6.clearMark, mark).catch(() => {});
+          throw new RunError("needs-mint", KR6.mintGateMessage(String(a.ref), why, !!a.learn));
+        }
+      }
+      if (job.cmd === "click" && a.learn) tg = await revealIfHover(t.id, a, mark, tg);
       if (gate) {
         const no = await loginTargetProblem(t, a, gate.ok, mark, job.cmd);
         if (no) {
@@ -2173,8 +2236,8 @@ async function handleNextJob(job) {
       const loaded = await waitLoaded(t.id);
       const st2 = await sessionState(loaded, a.session);
       const target = a.learn ? { target: learnElement(a.learn, tg) } : {};
-      if (gate) return { data: st2 === "ok" ? { status: "ok", url: loaded.url, title: loaded.title, signin: signinView(gate) } : st2 === "login" ? LOGIN_WAIT : { status: "off" } };
-      return { data: st2 === "ok" ? { status: "ok", url: loaded.url, title: loaded.title, ...(value != null ? { typed: value, field: tg.type === "select" ? "select" : "text" } : {}), ...target } : st2 === "login" ? LOGIN_WAIT : { status: "off" } };
+      if (gate) return { data: st2 === "ok" ? { status: "ok", url: loaded.url, title: loaded.title, signin: signinView(gate) } : st2 === "login" ? LOGIN_WAIT : offTab(loaded) };
+      return { data: st2 === "ok" ? { status: "ok", url: loaded.url, title: loaded.title, ...(value != null ? { typed: value, field: tg.type === "select" ? "select" : "text" } : {}), ...target } : st2 === "login" ? LOGIN_WAIT : offTab(loaded) };
     }
     case "signin": {
       // `keystand signin [--route sso|email|autofill|auto]`: the get job's policy-gated sign-in routine (trySignIn) on
@@ -2220,7 +2283,7 @@ async function handleNextJob(job) {
       await sleep(800);
       const loaded = await waitLoaded(t.id);
       const st2 = await sessionState(loaded, a.session);
-      return { data: st2 === "ok" ? { status: "ok", url: loaded.url, ...r } : st2 === "login" ? LOGIN_WAIT : { status: "off" } };
+      return { data: st2 === "ok" ? { status: "ok", url: loaded.url, ...r } : st2 === "login" ? LOGIN_WAIT : offTab(loaded) };
     }
     case "openlink": {
       // a link's own URL (magic-link sign-ins): only on the session's domains, never a sensitive or sign-in-only host
@@ -2234,7 +2297,7 @@ async function handleNextJob(job) {
       await sleep(400);
       const loaded = await waitLoaded(t.id);
       const st2 = await sessionState(loaded, a.session);
-      return { data: st2 === "ok" ? { status: "ok", url: loaded.url, title: loaded.title } : st2 === "login" ? LOGIN_WAIT : { status: "off" } };
+      return { data: st2 === "ok" ? { status: "ok", url: loaded.url, title: loaded.title } : st2 === "login" ? LOGIN_WAIT : offTab(loaded) };
     }
     case "tabs":
     case "closetabs":
@@ -2315,8 +2378,9 @@ async function handleNextJob(job) {
       if (st === "login") return { data: LOGIN_WAIT };
       const before = (await inPage(t.id, listKeyRows).catch(() => null)) || [];
       const mark = newMark();
-      const tg = await inIsolated(t.id, KR6.refTarget, { ref: a.ref, epoch: a.epoch || null, mark, fill: false });
+      let tg = await inIsolated(t.id, KR6.refTarget, { ref: a.ref, epoch: a.epoch || null, mark, fill: false });
       if (!tg || !tg.ok) throw new RunError(tg && tg.why === "stale-ref" ? "stale-ref" : "ref-failed", `mint ${a.ref}: ${(tg && tg.why) || "page error"}`);
+      tg = await revealIfHover(t.id, a, mark, tg); // a create button shown only on hover (Hyperbolic)
       const v = KRI.learnStepProblem("mint", learnElement(a.target, tg), { domains: a.session.domains });
       if (v.block) {
         inPage(t.id, KR6.clearMark, mark).catch(() => {});
@@ -2336,8 +2400,11 @@ async function handleNextJob(job) {
         const bad = key ? KRI.keyProblem(key, { prefix: a.prefix || null, regex: a.keyRegex || null }) : null;
         const good = key && !bad ? key : null;
         if (good) heldKeys.set(a.session.site, { key: good, at: Date.now(), rows: newRows });
+        // no key, no new row, and a create form is open (a dialog with an empty name field): that click only opened
+        // the form; the helper records it as a plain click and the mint is the form's own button
+        const opened = !key && !newRows.length && !!(await inPage(t.id, KR6.createFormOpen).catch(() => false));
         // the key stays here (memory only, for the live test); the helper gets its shape, never the value
-        return { data: { status: "ok", keyFound: !!good, ...(bad ? { keyRejected: bad } : {}), keyLength: good ? good.length : null, prefixOk: good ? (!a.prefix || good.startsWith(a.prefix)) : null, foundIn: good ? "dom" : null, newRows } };
+        return { data: { status: "ok", keyFound: !!good, ...(opened ? { opened: true } : {}), ...(bad ? { keyRejected: bad } : {}), keyLength: good ? good.length : null, prefixOk: good ? (!a.prefix || good.startsWith(a.prefix)) : null, foundIn: good ? "dom" : null, newRows } };
       } finally {
         runState.pastMint--;
       }

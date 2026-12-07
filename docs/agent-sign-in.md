@@ -104,8 +104,10 @@ Rules (enforced and tested in both builds):
   service's code). No ENGINE bump: an older extension ignores the field and waits, as before. Magic links (added
   2026-12-07) reuse `emailCode.from`/`since` and add no recipe field; the job's policy gains `magic_links`, which an
   older extension ignores (no magic links) and a job from an older helper lacks (off), so no ENGINE bump either.
-- The login detector stays as it is (CLAUDE.md "Login detection"); the run's first detected login page now tries
-  sign-in, then waits. A login page *mid-flow* still stops the run (`needs-login`), as before.
+- The login detector follows CLAUDE.md "Login detection"; the run's first detected login page tries sign-in, then
+  waits. A login page *mid-flow* still stops the run (`needs-login`), as before. Since 2026-12-07 it also knows an
+  email-first sign-in a single-page app renders itself (NVIDIA): no login URL and no password field, one email field
+  (not in a footer, search or navigation) with its own Continue / Next / Sign in button, and no app navigation.
 - Order on the site's own pages: stop lines first (CAPTCHA, payment, passkey, phone, authenticator), then a
   Chrome-filled password (the account uses a password, so it beats SSO), then SSO, then the emailed code (code field;
   or the profile email into a lone email field), then an empty password or password sign-up form stops, then
@@ -150,8 +152,13 @@ Rules (enforced and tested in both builds):
   an autofilled password until a real user gesture; trusted (CDP) input stays revoke-only, so if the plain click
   leaves the form there the run logs `signin: autofill stopped (needs-gesture)` and waits.
 - Terms: only a checkbox whose label names terms/privacy and nothing marketing (newsletter, updates, offers, partners,
-  share, …), outside cookie banners, in a sign-up this run started (SSO or the email route), with no other required
-  field empty and exactly one submit button. Cookie banners are still declined, never accepted.
+  share, …), outside cookie banners, in a sign-up this run started (SSO or the email route) or on a page whose URL
+  says it is the sign-up (`/signup`, `/register`, a provider's `oauth_signup` step: Novita, 2026-12-07), with no other
+  required field empty and exactly one submit button. Before each step on the site's pages a cookie banner is
+  declined or closed (every decline control, then every close control, in shadow roots and frames too), never
+  accepted; one whose buttons do nothing is hidden from view.
+- After a press on a provider's chooser or consent page the routine waits up to 8 s for the page to navigate before
+  it looks again, so a slow chooser is not judged `chooser-no-effect` on the first call.
 - Every attempt is logged in the run as `signin: <route> ok|stopped (<reason>)` with fixed route and reason kinds
   (`SIGNIN_ROUTES`, `SIGNIN_REASONS`), never page text, plus `terms accepted: <site> [terms URL on the recipe's
   domains, origin + path]` and `consent accepted (basic identity): <site> <provider>`. The get result carries them

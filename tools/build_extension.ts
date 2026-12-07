@@ -47,6 +47,12 @@ export const TARGETS: [string, string, string[], string | null][] = [
     "extractGmailCode",
     "substituteCode",
     "permsToTick",
+    "mintLikeClick",
+    "mintGateMessage",
+    "hoverReveal",
+    "hoverRuleReveals",
+    "declineConsent",
+    "createFormOpen",
   ], "KR6"],
 ];
 

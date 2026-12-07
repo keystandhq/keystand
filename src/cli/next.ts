@@ -205,11 +205,13 @@ export async function cmdSession(c: Ctx, pos: string[], flags: Record<string, st
   const sub = pos[0];
   if (sub === "start") {
     const site = pos[1];
-    if (!site) throw new UsageError("session start <site> [--label L]");
+    if (!site) throw new UsageError("session start <site> [--label L] [--domains a.com,b.com]");
     const r = await req(c, "POST", "/session/start", {
       site,
       ...(typeof flags["--session"] === "string" ? { session: flags["--session"] } : {}),
       ...(typeof flags["--label"] === "string" ? { label: flags["--label"] } : {}),
+      // a site with no registry entry or recipe yet (learning it): the domains it may act on, this session only
+      ...(typeof flags["--domains"] === "string" ? { domains: flags["--domains"] } : {}),
     });
     if (!r) return 1;
     return report(c, r[0], r[1], asJson, (d) => [
@@ -303,8 +305,9 @@ export async function cmdDrive(
     }
     if (cmd === "rows") return [JSON.stringify(d, null, 2)];
     return [
-      d.status === "ok" ? `ok: ${d.url}` : `tab is ${d.status}`,
+      d.status === "ok" ? `ok: ${d.url}` : `tab is ${d.status}${d.message ? `: ${d.message}` : ""}`,
       ...(b.mint && d.approval ? [`  ${d.approval}`] : []),
+      ...(d.warning ? [`  warning: ${d.warning}`] : []),
     ];
   });
 }
@@ -701,10 +704,13 @@ export async function cmdLearn(
   let text: (d: any) => string[] = lines;
   switch (sub) {
     case "start":
-      if (!pos[1]) throw new UsageError("learn start <site> [--start-url https://…] [--label L]");
+      if (!pos[1]) {
+        throw new UsageError("learn start <site> [--start-url https://…] [--label L] [--domains a.com,b.com]");
+      }
       r = await req(c, "POST", "/learn/start", {
         site: pos[1],
         startUrl: s("--start-url"),
+        domains: s("--domains"),
         label: s("--label"),
         profile: s("--profile"),
       });
@@ -728,15 +734,16 @@ export async function cmdLearn(
         profile: s("--profile"),
         cwd: Deno.cwd(),
       }, !!flags["--json"]);
-      text = (d) => [
-        ...(d.approval ? [d.approval] : []),
-        d.keyFound
-          ? `mint clicked; a key appeared (${d.keyLength} chars${
-            d.prefixOk === false ? ", unexpected prefix" : ""
-          }); the extension holds it for the live test`
-          : `mint clicked; no key appeared yet (${d.note ?? ""})`,
-        `  ${d.recorded} steps recorded`,
-      ];
+      text = (d) =>
+        d.opened ? [...(d.approval ? [d.approval] : []), `opened the create form: ${d.note}`] : [
+          ...(d.approval ? [d.approval] : []),
+          d.keyFound
+            ? `mint clicked; a key appeared (${d.keyLength} chars${
+              d.prefixOk === false ? ", unexpected prefix" : ""
+            }); the extension holds it for the live test`
+            : `mint clicked; no key appeared yet (${d.note ?? ""})`,
+          `  ${d.recorded} steps recorded`,
+        ];
       break;
     case "finish":
       r = await req(c, "POST", "/learn/finish", { envVar: s("--env-var"), test: !flags["--no-test"] });

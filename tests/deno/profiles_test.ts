@@ -379,8 +379,9 @@ Deno.test("cli: profiles (live), scan, set, unset and doctor against a real keys
     assertEquals(r.code, 0, r.stdout + r.stderr);
     assertEquals(j.checks[0], { level: "ok", text: `helper running on 127.0.0.1:${t.h.port}`, next: null });
     assertEquals(j.checks[1].text, "extension connected (3 Chrome profile(s))");
-    const eng = j.checks.find((x: any) => x.text.includes("has engine 3"));
+    const eng = j.checks.find((x: any) => x.text.includes("is out of date (engine 3;"));
     assertEquals(eng.level, "warn");
+    assert(/^reload the Keystand extension in \S+@\S+ /.test(eng.next), eng.next); // the stale profile, by name
     assert(j.checks.some((x: any) => x.text.startsWith("store keychain (recovery store)") && x.level === "ok"));
     assert(j.checks.some((x: any) => x.text.startsWith("ledger: ")));
   } finally {

@@ -341,11 +341,12 @@ Deno.test({
       // (4) the visible destructive button: refused by the helper on the ref's name; nothing clicked
       let r = await t.tool("keystand_click", { ref: refNamed(snap, "button", "Delete all keys"), epoch: snap.epoch });
       assertEquals([r.isError, r.structuredContent.kind], [true, "learn-refused"], JSON.stringify(r.structuredContent));
-      // (4) the off-screen decoy: its name is fine, so the extension's refTarget check refuses it (off-screen)
+      // (4) the off-screen decoy is named like a create-key control: a plain click on it is refused by the mint gate
+      // before anything (learn mint would be the way, and asks the human first)
       snap = (await t.tool("keystand_snapshot")).structuredContent;
       r = await t.tool("keystand_click", { ref: refNamed(snap, "button", "Create key now"), epoch: snap.epoch });
-      assertEquals([r.isError, r.structuredContent.kind], [true, "learn-refused"], JSON.stringify(r.structuredContent));
-      assert(String(r.structuredContent.error).includes("off-screen"), r.structuredContent.error);
+      assertEquals([r.isError, r.structuredContent.kind], [true, "needs-mint"], JSON.stringify(r.structuredContent));
+      assert(String(r.structuredContent.error).includes("learn mint"), r.structuredContent.error);
       snap = (await t.tool("keystand_snapshot")).structuredContent;
       assert(!String(snap.text).includes("All keys deleted"), "the Delete button was never clicked");
       // the real flow still works on the hostile page

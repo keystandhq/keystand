@@ -377,7 +377,10 @@ export function snapshotPage(opts?: SnapshotOpts): Snapshot {
       if (txt) sels.push([`text/${txt}`]);
       const css = cssFor(n);
       if (css) sels.push([css]);
-      refs[node.ref] = { role, name, selectors: sels };
+      // opener: it says it opens a menu or dialog (the helper's mint gate lets a plain click through)
+      const pop = attr(n, "aria-haspopup");
+      const opener = (pop != null && pop !== "false") || attr(n, "aria-expanded") != null;
+      refs[node.ref] = { role, name, selectors: sels, ...(opener ? { opener: true } : {}) };
       els.set(node.ref, n);
     }
     const kidsOut = role === "textbox" || role === "searchbox" ? [] : childItems();

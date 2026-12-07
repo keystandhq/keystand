@@ -361,10 +361,15 @@ function snapshotPage(opts) {
       if (css) sels.push([
         css
       ]);
+      const pop = attr(n, "aria-haspopup");
+      const opener = pop != null && pop !== "false" || attr(n, "aria-expanded") != null;
       refs[node.ref] = {
         role,
         name,
-        selectors: sels
+        selectors: sels,
+        ...opener ? {
+          opener: true
+        } : {}
       };
       els.set(node.ref, n);
     }

@@ -520,6 +520,20 @@ test("newsletter checkbox: never ticked; terms not in a sign-up we started, or w
   assert.deepStrictEqual(pol.clicks, []);
 });
 
+test("an OAuth sign-up step by its URL (Novita's ...oauth_signup, 2026-12-07) is a sign-up page for the terms route", () => {
+  for (const u of ["https://novita.example.com/user/oauth_signup", "https://app.example.com/user/login?type=oauth_signup", "https://app.example.com/signup/finish"]) {
+    const { res, clicks } = run(terms(["I agree to the ", "Terms of Service"]), u);
+    assert.strictEqual(res.route, "terms", u);
+    assert.deepStrictEqual(clicks, ["tos", "create"], u);
+  }
+  // still only with sign_up + accept_terms
+  const pol = run(terms(["I agree to the ", "Terms of Service"]), "https://novita.example.com/user/oauth_signup", { policy: DEFAULTS });
+  assert.deepStrictEqual(pol.res, { route: "terms", outcome: "stopped", reason: "policy" });
+  assert.deepStrictEqual(pol.clicks, []);
+  // a /welcome or /oauth/callback page is not a sign-up by its URL
+  assert.strictEqual(run(terms(["I agree to the ", "Terms of Service"]), "https://app.example.com/oauth/callback?x=1").res.reason, "terms-not-signup");
+});
+
 test("terms on a form with other required fields: stops (the human fills the questionnaire)", () => {
   const r = run(terms(["I accept the ", "Privacy Policy"], [["input", { type: "text", name: "company", required: "" }]]), WELCOME, { signup: true });
   assert.strictEqual(r.res.reason, "signup-form");

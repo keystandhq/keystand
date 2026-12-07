@@ -118,6 +118,7 @@ export const TOOLS: Tool[] = [
     title: "Click a ref",
     description:
       "Click the element behind a snapshot ref in the session's tab (recorded as a recipe step while learning). " +
+      "A create-key control is refused here (it may mint on the first click): use keystand_learn_mint. " +
       "heal: true records the ref as the fix for the pending heal request instead of clicking.",
     inputSchema: obj({ ref: REF, epoch: EPOCH, heal: { type: "boolean" } }, ["ref"]),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
@@ -138,11 +139,21 @@ export const TOOLS: Tool[] = [
     title: "Start learning a site",
     description:
       "Open a learning session bound to the site's registry domains, go to its keys page (from the site brief), " +
-      "and load the brief's priors (key prefix, check endpoint). Then snapshot / click / fill, learn_mint, learn_finish.",
-    inputSchema: obj({ site: SITE, startUrl: { type: "string", pattern: "^https://", maxLength: 2000 } }, ["site"]),
+      "and load the brief's priors (key prefix, check endpoint). Then snapshot / click / fill, learn_mint, learn_finish. " +
+      "A site with no registry entry yet: pass its hostnames in domains (kept in this session only).",
+    inputSchema: obj({
+      site: SITE,
+      startUrl: { type: "string", pattern: "^https://", maxLength: 2000 },
+      domains: { type: "array", items: { type: "string", maxLength: 253 }, maxItems: 8 },
+    }, ["site"]),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     run: (c, a) =>
-      helper(c, "POST", "/learn/start", { site: a.site, startUrl: a.startUrl, profile: c.profile ?? undefined }),
+      helper(c, "POST", "/learn/start", {
+        site: a.site,
+        startUrl: a.startUrl,
+        domains: a.domains,
+        profile: c.profile ?? undefined,
+      }),
   },
   {
     name: "keystand_learn_mint",

@@ -56,6 +56,28 @@ Helper-started jobs (`get`, `canary`, `revoke`) carry the resolved recipe and `r
 Use the Deno build (`keystand`, helper on 8798, extension paired with `keystand pair`). Everything runs in one
 session tab: `keystand session start <site>` first, `keystand session end` when done.
 
+**A site Keystand doesn't know yet** (no `sites/registry.json` entry, recipe or brief): name its hostnames when the
+session starts, `keystand session start <site> --domains example.ai,console.example.ai` (or `keystand learn start
+<site> --domains …`). No hand-made stub is needed. The list is validated (hostnames only, at most 8; never a mail,
+banking or password host, a provider sign-in host such as accounts.google.com, a whole platform domain such as
+google.com or github.com, a public suffix or an IP) and kept in that session only: nothing is written to the
+registry. A known site can't widen its domains this way; when it redirects somewhere new, `open` says so ("the site
+redirected to <host>, which isn't in this recipe's domains; add it to the registry/recipe") and the host goes into
+the registry entry or the recipe's `domains`.
+
+**The create click is always the mint gate.** A plain `click` (or a `click` while learning) on a control that looks
+like it creates a key is refused before anything happens: a create verb with a key word ("Create API Key",
+"+ New token", "Generate secret"), or a bare "Create" / "New" / "+" on a keys page or inside a dialog about keys.
+Some sites mint on the first click with no dialog in between (Hyperbolic). Use `keystand click <ref> --mint` (then
+`readkey`) or, while learning, `keystand learn mint <ref>`; a human approves either. A control that declares it opens
+a menu or dialog (`aria-haspopup`, `aria-expanded`) and a real link pass as a plain click. When `learn mint` was used
+on a button that only opened the create form (no key, no new row, a dialog with an empty name field), it is recorded
+as a plain click and the session keeps its one mint for the form's own create button.
+
+Create buttons shown only on hover (opacity 0 until the row or card is hovered, or fading in) are hovered and focused
+first, the transition is waited out, and the page's own `:hover` / `:focus-within` CSS is read; a control a hover
+reveals counts as visible, while a decoy hidden with no such rule is still refused.
+
 1. **Find the keys page.** `keystand open <url>`, then `snapshot` (or `look`) to see the page with numbered refs;
    `click <ref>` / `fill <ref> <value>` to move through Settings → API keys. `rows` checks that masked key rows are
    detected and shows which internal IDs exist. `keystand info <site>` shows what the site's brief already knows.
@@ -85,6 +107,10 @@ them.
 ## Cookie banners
 
 - `doStep` declines consent banners ("Reject all", "Decline", "Only necessary"…, plus OneTrust/Cookiebot/CookieYes IDs) or closes them with their own close control, and never accepts. Consent dialogs are excluded from the "click inside the open dialog first" rule.
+- On sign-in and sign-up pages (`keystand signin`, and a get job's sign-in), banners are handled before each step by
+  `declineConsent`, in every frame and in open shadow roots: each decline control is pressed in turn, then each close
+  control, until the banner goes away; never one that accepts, agrees, allows or saves. A banner whose buttons do
+  nothing (Novita's "Reject optional", 2026-12-07) is hidden from view, which consents to nothing.
 - Promo/onboarding modals (no form fields, an explicit close control, promo wording, not holding the step's exact target) are closed with that control before acting; nothing else inside them is ever clicked.
 - Next: embed DuckDuckGo `@duckduckgo/autoconsent` (MPL-2.0, maintained, `autoAction: 'optOut'`) for wide coverage; keep the text fallback.
 

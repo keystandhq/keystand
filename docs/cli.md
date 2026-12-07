@@ -106,6 +106,9 @@ keystand get cloudflare [--preset wrangler | --perm p,...] [--scope account=,zon
 keystand reload                        # reload the extension after code changes (the 8798 helper asks it)
 # drive mode (an agent learns a site; keystand: inside `session start <site>`, by snapshot refs):
 keystand info | open <url> | snapshot | look | rows | click <ref> [--mint] | fill <ref> <value>
+                                     # a plain click on a create-key control ("Create API Key", "+ New" on a keys
+                                     # page) is refused (409 needs-mint): use --mint, which a human approves
+keystand session start <site> --domains a.com,b.com   # a site with no registry entry/recipe yet (this session only)
 keystand readkey [--prefix P] [--var V] [--env F] [--to T] [--label L]   # the key the approved `click <ref> --mint`
                                      # made, into the stores; only a key that appeared after that click counts
 keystand rowclick <siteKeyId> "<text>" [--confirm text|NONE]   # delete/revoke-like text: approved in the popup

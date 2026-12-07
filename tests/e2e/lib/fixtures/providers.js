@@ -42,10 +42,10 @@ footer{margin:16px auto;max-width:450px;font-size:12px;color:#555;display:flex;g
 
 // ---------------------------------------------------------------- Google
 // cfg: {accounts: [{name, email, signedOut?}], rowMode, after: "direct" | "signingBack" | "consent", share (first-time
-//       share sentence on the chooser), scopes: "basic" | "broad", continueMode, app, callback, rowDelay}
+//       share sentence on the chooser), scopes: "basic" | "broad", continueMode, app, callback, rowDelay, navDelay (ms from a row press to the navigation: a slow chooser)}
 function google(cfg, P = new Perturb(null)) {
   const c = { accounts: [{ name: "Lab User", email: "lab.user@example.com" }], rowMode: "trusted", after: "direct", share: false,
-    scopes: "basic", continueMode: "click", app: "Keylab", callback: "https://app.keylab.test/auth/callback", rowDelay: 0, ...cfg };
+    scopes: "basic", continueMode: "click", app: "Keylab", callback: "https://app.keylab.test/auth/callback", rowDelay: 0, navDelay: 0, ...cfg };
   const back = (q) => `${c.callback}?code=lab-google&state=${encodeURIComponent(q.get("state") || "")}`;
   const avatar = (n) => `<div class="${P.cls()}" style="width:28px;height:28px;border-radius:50%;background:#7b1fa2;color:#fff;text-align:center;line-height:28px">${n[0]}</div>`;
   const shareLine = `<div class="${P.cls()}">To continue, Google will share your name, email address, language preference, and profile picture with ${c.app}. Before using this app, you can review ${c.app}'s <a href="#">privacy policy</a> and <a href="#">terms of service</a>.</div>`;
@@ -70,7 +70,7 @@ function google(cfg, P = new Perturb(null)) {
 setTimeout(function () {
   labMount("g-rows");
   document.querySelectorAll("[data-lab^=g-row-]").forEach(function (row) {
-    labAct(row, ${JSON.stringify(c.rowMode)}, function () { location.href = ${JSON.stringify(next)}; });
+    labAct(row, ${JSON.stringify(c.rowMode)}, function () { setTimeout(function () { location.href = ${JSON.stringify(next)}; }, ${Number(c.navDelay) || 0}); });
   });
   labAct(document.querySelector("[data-lab=g-another]"), "click", function () { location.href = "/v3/signin/identifier?lab=1"; });
 }, ${P.delay(c.rowDelay, 1200)});

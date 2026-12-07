@@ -322,7 +322,11 @@ function signInPage(arg) {
     }
     return null;
   })();
-  const signupPage = heads.some((h) => /\b(sign ?up|create (an |your )?account|register|get started|join)\b/.test(h)) || /(^|\/)(sign-?up|register|join)(\/|$)/.test(path);
+  // A sign-up by its URL: /signup, /register, and the page a site shows after a first OAuth sign-in to finish making
+  // the account (Novita's ...oauth_signup, in the path or the query).
+  const query = (() => { try { return new URL(url).search.toLowerCase(); } catch (_) { return ""; } })();
+  const signupUrl = /(^|[\/_-])(sign-?up|register|join)([\/_-]|$)/.test(path) || /[?&=_-](oauth[_-]?)?sign-?up([&_-]|$)/.test(query);
+  const signupPage = heads.some((h) => /\b(sign ?up|create (an |your )?account|register|get started|join)\b/.test(h)) || signupUrl;
   const ssoOf = (b) => {
     for (const p of SSO_ALL) {
       const name = p === "microsoft" ? "(microsoft|azure|outlook)" : p;
@@ -662,7 +666,9 @@ function signInPage(arg) {
   const MARKETING = /\b(newsletters?|marketing|promotions?|promotional|offers?|news|updates|tips|communications?|partners?|third[- ]part(y|ies)|surveys?|sms|text messages?|subscribe|share|emails? (me|about))\b/;
   const termsBoxes = boxes.filter((el) => TERMS.test(labelOf(el)) && !MARKETING.test(labelOf(el)));
   if (termsBoxes.length) {
-    if (!a.signup) return stop("terms", "terms-not-signup");
+    // a sign-up this run started, or a page whose URL says it is the sign-up step (where a provider's OAuth sends a
+    // new account); sign_up + accept_terms still decide below
+    if (!a.signup && !signupUrl) return stop("terms", "terms-not-signup");
     if (!(pol.sign_up && pol.accept_terms)) return stop("terms", "policy");
     const form = termsBoxes[0].closest("form") || document.body;
     // A sign-up form that wants a password is a password account: never ours to create, and never read the field.

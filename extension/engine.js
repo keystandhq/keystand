@@ -94,7 +94,19 @@ function looksLikeLogin() {
   const email = [...document.querySelectorAll('input[type=email], input[autocomplete~=email], input[autocomplete~=username], input[name=email], input[name=identifier], input[name=username]')].filter(visible);
   if (ctrls.some((b) => sso.test(label(b)))) return signInPrompt || email.length > 0;
   if (ctrls.some((b) => bare.test(label(b)))) return signInPrompt && email.length > 0;
-  return loginUrl && email.length > 0 && signInPrompt;
+  if (loginUrl && email.length > 0 && signInPrompt) return true;
+  // An email-first sign-in inside a single-page app (NVIDIA, 2026-12-07): no login URL and no password field yet, just
+  // one email field with its own Continue / Next button, and no app navigation (appPage returned above). A newsletter
+  // box ("Subscribe") or a search field is not one.
+  if (email.length === 1 && !email[0].closest("footer, [role=contentinfo], [role=search], nav, [role=navigation]")) {
+    const NEXT = /^(continue|next|sign ?in|log ?in|login|continue with email|sign ?in with email|log ?in with email)$/i;
+    let scope = email[0].closest("form");
+    for (let n = email[0].parentElement, i = 0; !scope && n && i < 5; n = n.parentElement, i++) {
+      if ([...n.querySelectorAll("button, input[type=submit], [role=button]")].some(visible)) scope = n;
+    }
+    if (scope && [...scope.querySelectorAll("button, input[type=submit], [role=button]")].filter(visible).some((b) => NEXT.test(label(b)))) return true;
+  }
+  return false;
 }
 
 // A cheap picture of the page, to tell "the click did nothing" from "something happened".

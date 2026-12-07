@@ -231,7 +231,12 @@ function describeStep(st: Obj) {
 export async function learnStart(h: Helper, b: Obj): Promise<Res> {
   const site = String(b.site ?? "");
   if (!pyMatch(SITE_RE, site)) return [400, { error: "site must look like groq or my-site" }];
-  const s = await h.startSession(site, typeof b.label === "string" ? b.label : undefined);
+  const s = await h.startSession(
+    site,
+    typeof b.label === "string" ? b.label : undefined,
+    undefined, // no name: a learn session is the shared default
+    b.domains === undefined ? undefined : b.domains,
+  );
   if (typeof s === "string") return [400, { error: s }];
   const brief = await loadBrief(h, site);
   const priors = priorsFromBrief(brief, s.domains);
@@ -464,6 +469,24 @@ export async function learnMint(h: Helper, b: Obj): Promise<Res> {
   }
   const d = r.data ?? {};
   if (d.status !== "ok") return [200, noKeys(sanitizePage(d, "mint"))];
+  if (d.opened === true && !d.keyFound && !(Array.isArray(d.newRows) && d.newRows.length)) {
+    // the create-labelled control only opened the create form (a dialog with an empty name field; no key, no new
+    // row): a plain click step, and the session still has its one mint (the form's own create button)
+    const rec = recordAction(s, "click", { ref: b.ref, ...(s.snap?.epoch ? { epoch: s.snap.epoch } : {}) }, {
+      status: "ok",
+    });
+    s.snap = undefined;
+    await saveLearn(h, L);
+    return [200, {
+      status: "ok",
+      opened: true,
+      minted: false,
+      ...(ok.by ? { approval: ok.why } : {}),
+      learn: rec,
+      note: "that click opened the create form; no key was made. Fill it (keystand snapshot, fill <ref> {label}), " +
+        "then keystand learn mint <the form's create button>",
+    }];
+  }
   L.minted = true;
   L.keySeen = !!d.keyFound;
   const guard = hooks.readKeyGuard({ site: s.site, prefix, foundIn: d.foundIn ?? null });

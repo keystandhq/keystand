@@ -20,12 +20,15 @@ import { fillProblem, renderFill } from "../core/fillrules.ts";
 import { extrasOf, FORMAT_V2, isFormatV2, isStep, stepName } from "../core/recipe/names.ts";
 
 import { CREATE_KEY_SOURCE, webmcpCall, webmcpScan, webmcpVet } from "./webmcp.ts";
+import { mintGateMessage, mintLikeClick } from "../core/mintgate.ts";
 
 export {
   CREATE_KEY_SOURCE,
   fillProblem,
   hostOf,
   loginOnlyHost,
+  mintGateMessage,
+  mintLikeClick,
   renderFill,
   sensitiveHost,
   webmcpCall,
@@ -813,8 +816,29 @@ export function refTarget(a: any): any {
   }
   const text = String(el.innerText != null ? el.innerText : el.textContent || "").replace(/\s+/g, " ").trim()
     .slice(0, 120);
+  // what mintLikeClick needs: does the control say it opens a menu/dialog, is it a real link, is the page a keys page
+  // (its path or a visible top heading), is it inside an open dialog about keys
+  const KEYWORD = /\b(api[\s_-]?keys?|keys|access keys?|secret keys?|tokens?|credentials?)\b/i;
+  const pop = at("aria-haspopup");
+  const href = tag === "a" ? at("href") : null;
+  let keysPage = false, keyDialog = false;
+  try {
+    const path = String(g.location && g.location.pathname || "");
+    keysPage = /(^|\/)(api[-_]?keys?|keys|tokens?|secrets?|credentials|access[-_]?keys?)(\/|$)/i.test(path) ||
+      [...doc.querySelectorAll("h1, h2")].slice(0, 6).some((h: any) =>
+        (h.offsetWidth || h.offsetHeight) && KEYWORD.test(String(h.innerText || "").slice(0, 80))
+      );
+    const dlg = el.closest && el.closest('[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]');
+    keyDialog = !!dlg && KEYWORD.test(String(dlg.innerText || "").slice(0, 2000)) &&
+      !/cookie|consent|tracking technologies/i.test(String(dlg.innerText || "").slice(0, 2000));
+  } catch (_) { /* ignore */ }
   return {
     ok: true,
+    ariaLabel: at("aria-label"),
+    opener: (pop != null && pop !== "false") || at("aria-expanded") != null,
+    href,
+    keysPage,
+    keyDialog,
     tag,
     type: tag === "select" ? "select" : type || tag,
     epoch: s.epoch,
@@ -828,6 +852,331 @@ export function refTarget(a: any): any {
     hiddenReason,
     text,
   };
+}
+
+/**
+ * Any world. After a `learn mint` click that showed no key and added no row: did it only open the create form (an
+ * open, non-consent dialog with an empty name-like text field to fill)? Then that click was the form's opener, not
+ * the mint. Reads attributes and emptiness only, never a value.
+ */
+export function createFormOpen(): boolean {
+  const g: any = globalThis as any;
+  const doc: any = g.document;
+  const shown = (el: any) =>
+    !!(el && (el.offsetWidth || el.offsetHeight || (el.getClientRects && el.getClientRects().length)));
+  const dialogs = [...doc.querySelectorAll('[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]')]
+    .filter((d: any) =>
+      shown(d) && !/cookie|consent|tracking technologies/i.test(String(d.innerText || "").slice(0, 3000))
+    );
+  return dialogs.some((d: any) =>
+    [...d.querySelectorAll("input, textarea")].some((f: any) => {
+      const type = String(f.getAttribute("type") || "text").toLowerCase();
+      return shown(f) && ["text", "search", ""].includes(type) && !f.readOnly && !f.disabled && !String(f.value || "");
+    })
+  );
+}
+
+// ---------------------------------------------------------------- in-page: hover-revealed controls
+/**
+ * ISOLATED world, async. A control a human sees only on hover (opacity 0 until its row or card is hovered, or faded
+ * in): hover it the way a pointer would (pointer/mouse over and enter on the control and its containers, which is
+ * what React's onMouseEnter and hover-state scripts listen to) and focus it (:focus / :focus-within are real), then
+ * wait for the opacity/visibility transition. Clicks nothing. Returns {ok, waited}.
+ */
+export async function hoverReveal(a: any): Promise<any> {
+  const g: any = globalThis as any;
+  const doc: any = g.document;
+  const el = doc.querySelector(`[data-keystand-t="${String(a && a.mark).replace(/["\\]/g, "")}"]`);
+  if (!el) return { ok: false, why: "not found" };
+  const chain: any[] = [];
+  for (let p = el, i = 0; p && p !== doc.body && p !== doc.documentElement && i < 8; p = p.parentElement, i++) {
+    chain.push(p);
+  }
+  let at: any = {};
+  try {
+    const r = el.getBoundingClientRect();
+    at = { clientX: Math.round(r.left + r.width / 2), clientY: Math.round(r.top + r.height / 2) };
+  } catch (_) { /* ignore */ }
+  const base = { cancelable: true, composed: true, view: g, ...at };
+  for (const p of [...chain].reverse()) { // outermost first, as a pointer arriving would
+    try {
+      if (typeof g.PointerEvent === "function") {
+        p.dispatchEvent(new g.PointerEvent("pointerover", { ...base, bubbles: true, pointerType: "mouse" }));
+        p.dispatchEvent(new g.PointerEvent("pointerenter", { ...base, bubbles: false, pointerType: "mouse" }));
+      }
+      p.dispatchEvent(new g.MouseEvent("mouseover", { ...base, bubbles: true }));
+      p.dispatchEvent(new g.MouseEvent("mouseenter", { ...base, bubbles: false }));
+      p.dispatchEvent(new g.MouseEvent("mousemove", { ...base, bubbles: true }));
+    } catch (_) { /* ignore */ }
+  }
+  try {
+    if (typeof el.focus === "function") el.focus({ preventScroll: true });
+  } catch (_) { /* ignore */ }
+  // the longest opacity/visibility transition or animation on the chain (capped), plus a frame
+  const secs = (v: any) =>
+    String(v || "").split(",").map((s) => {
+      const m = s.trim().match(/^(-?\d*\.?\d+)(ms|s)$/);
+      return m ? Number(m[1]) * (m[2] === "s" ? 1000 : 1) : 0;
+    });
+  let wait = 0;
+  for (const p of chain) {
+    try {
+      const cs = g.getComputedStyle(p);
+      const d = secs(cs.transitionDuration), dl = secs(cs.transitionDelay);
+      d.forEach((x, i) => (wait = Math.max(wait, x + (dl[i] ?? dl[0] ?? 0))));
+      const ad = secs(cs.animationDuration), adl = secs(cs.animationDelay);
+      ad.forEach((x, i) => (wait = Math.max(wait, x + (adl[i] ?? adl[0] ?? 0))));
+    } catch (_) { /* ignore */ }
+  }
+  const waited = Math.min(1500, Math.max(150, wait + 100));
+  await new Promise((r) => setTimeout(r, waited));
+  return { ok: true, waited };
+}
+
+/**
+ * ISOLATED world. The page's own CSS shows this control on hover: every element up the chain that is now opacity 0 /
+ * visibility hidden has a :hover / :focus-within rule that matches it and makes it visible (Tailwind's
+ * `opacity-0 group-hover:opacity-100`, plain `.row:hover .actions {opacity: 1}`, nested CSS). A synthetic event can't
+ * set :hover, so the rule is read instead. A decoy hidden with no such rule stays hidden. {ok: true} = revealed on hover.
+ */
+export function hoverRuleReveals(a: any): any {
+  const g: any = globalThis as any;
+  const doc: any = g.document;
+  const el = doc.querySelector(`[data-keystand-t="${String(a && a.mark).replace(/["\\]/g, "")}"]`);
+  if (!el) return { ok: false, why: "not found" };
+  const hidden: [any, string][] = [];
+  for (let p = el; p && p !== doc.documentElement; p = p.parentElement) {
+    try {
+      const cs = g.getComputedStyle(p);
+      if (parseFloat(cs.opacity) <= 0.05) hidden.push([p, "opacity"]);
+      else if (cs.visibility === "hidden") hidden.push([p, "visibility"]);
+    } catch (_) { /* ignore */ }
+  }
+  if (!hidden.length) return { ok: true, hidden: 0 };
+  if (hidden.length > 3) return { ok: false, why: "hidden too deep" };
+  const HOVER = /:(hover|focus-within|focus-visible|focus)(?![\w-])/;
+  const rules: [string, any][] = [];
+  const compose = (parent: string | null, sel: string) =>
+    !parent
+      ? sel
+      : sel.split(",").map((s) => s.includes("&") ? s.split("&").join(`:is(${parent})`) : `:is(${parent}) ${s}`)
+        .join(",");
+  const walk = (list: any, parent: string | null, depth: number) => {
+    if (!list || depth > 6) return;
+    for (const r of [...list].slice(0, 20000)) {
+      try {
+        if (typeof r.selectorText === "string") {
+          const sel = compose(parent, r.selectorText);
+          if (r.style && r.style.length) rules.push([sel, r.style]);
+          walk(r.cssRules, sel, depth + 1);
+        } else if (r.style && parent) { // nested declarations inside @media within a style rule
+          rules.push([parent, r.style]);
+        } else if (r.cssRules) walk(r.cssRules, parent, depth + 1);
+      } catch (_) { /* ignore */ }
+    }
+  };
+  for (const sh of [...(doc.styleSheets || [])]) {
+    let rs = null;
+    try {
+      rs = sh.cssRules;
+    } catch (_) {
+      continue; // cross-origin sheet
+    }
+    walk(rs, null, 0);
+  }
+  const shows = (st: any, kind: string) => {
+    if (kind === "opacity") {
+      const v = String(st.getPropertyValue ? st.getPropertyValue("opacity") : st.opacity || "").trim();
+      return v !== "" && parseFloat(v) > 0.05;
+    }
+    const v = String(st.getPropertyValue ? st.getPropertyValue("visibility") : st.visibility || "").trim();
+    return v === "visible";
+  };
+  const matches = (p: any, sel: string) => {
+    for (const part of sel.split(/,(?![^(]*\))/)) {
+      if (!HOVER.test(part)) continue;
+      const plain = part.replace(/:(hover|focus-within|focus-visible|focus)(?![\w-])/g, ":is(*)");
+      try {
+        if (p.matches(plain)) return true;
+      } catch (_) { /* not a selector we can test */ }
+    }
+    return false;
+  };
+  const revealed = (p: any, kind: string) =>
+    rules.some(([sel, st]) => HOVER.test(sel) && shows(st, kind) && matches(p, sel));
+  return { ok: hidden.every(([p, kind]) => revealed(p, kind)), hidden: hidden.length };
+}
+
+// ---------------------------------------------------------------- in-page: cookie / consent banners
+/**
+ * Any world (ISOLATED), async; run in every frame. CLAUDE.md: consent banners are declined or closed, never accepted.
+ * Finds visible consent banners (known consent-manager containers, or a fixed / sticky / dialog box whose short text
+ * is about cookies or consent; in a consent manager's own frame, the whole document), in the light DOM and open
+ * shadow roots. Presses each decline control in turn ("Reject all", "Reject optional", "Necessary only" ...), then
+ * each close control (×, Close, Dismiss), checking after each press whether the banner went away; never a control
+ * that accepts, agrees, allows or saves. A banner still on screen after every control (a "Reject" that does nothing)
+ * is hidden from view (a.hide), which consents to nothing. Returns {found, gone, pressed, hidden}: counts only.
+ */
+export async function declineConsent(a: any): Promise<any> {
+  const g: any = globalThis as any;
+  const doc: any = g.document;
+  const o = a || {};
+  const norm = (s: any) => String(s || "").replace(/\s+/g, " ").trim();
+  const CONSENT = /\b(cookies?|consent|tracking technologies|privacy (preferences|choices|settings))\b/i;
+  const REJECT =
+    /^(reject all( cookies)?|reject( cookies)?|reject (all )?(non-essential|optional|additional)( cookies)?|decline( all)?( optional| non-essential)?( cookies)?|deny( all)?|refuse( all)?|(use )?(only|strictly)? ?necessary( cookies)?( only)?|only (essential|necessary|required)( cookies)?|(essential|required) (cookies )?only|necessary only|continue without accepting|disagree|i (do not|don't) agree|do not (sell|share)( my (personal )?(info|information))?)$/i;
+  const CLOSE = /^(close|dismiss|close (banner|cookie banner|notice|dialog|this)|×|✕|✖|x)$/i;
+  const ACCEPTISH = /\b(accept|agree|allow|ok|okay|got it|consent|save|confirm|enable)\b/i;
+  const KNOWN = "#onetrust-banner-sdk, #onetrust-consent-sdk, #CybotCookiebotDialog, .cky-consent-container, " +
+    "#usercentrics-root, .fc-consent-root, #didomi-host, #truste-consent-track, .cc-window, #cookie-law-info-bar, " +
+    "#qc-cmp2-container, [id^=sp_message_container], #cmpbox, .osano-cm-window, #iubenda-cs-banner";
+  const KNOWN_REJECT = "#onetrust-reject-all-handler, #CybotCookiebotDialogBodyButtonDecline, .cky-btn-reject, " +
+    "[data-cookiefirst-action=reject], .fc-cta-do-not-consent, [data-testid=uc-deny-all-button], .didomi-continue-without-agreeing";
+  const shown = (el: any) => {
+    if (!el || !(el.offsetWidth || el.offsetHeight || (el.getClientRects && el.getClientRects().length))) return false;
+    try {
+      for (let n = el; n && n.nodeType === 1; n = n.parentElement || (n.getRootNode && n.getRootNode().host)) {
+        const cs = g.getComputedStyle(n);
+        if (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) === 0) return false;
+      }
+    } catch (_) { /* can't tell */ }
+    return true;
+  };
+  const roots: any[] = [doc];
+  const addRoots = (r: any, depth: number) => {
+    if (depth > 4) return;
+    let all: any[] = [];
+    try {
+      all = [...r.querySelectorAll("*")];
+    } catch (_) { /* ignore */ }
+    for (const el of all.slice(0, 20000)) {
+      if (el.shadowRoot) {
+        roots.push(el.shadowRoot);
+        addRoots(el.shadowRoot, depth + 1);
+      }
+    }
+  };
+  addRoots(doc, 0);
+  const q = (sel: string) =>
+    roots.flatMap((r) => {
+      try {
+        return [...r.querySelectorAll(sel)];
+      } catch (_) {
+        return [];
+      }
+    });
+  const textOf = (el: any) => norm(el.innerText || (el.shadowRoot && el.shadowRoot.textContent) || el.textContent);
+  const label = (b: any) =>
+    norm(b.getAttribute("aria-label") || b.innerText || b.value || b.getAttribute("title") || "");
+  const up = (n: any) => n.parentElement || (n.getRootNode && n.getRootNode().host) || null;
+  const within = (box: any, el: any) => { // contains, across shadow roots
+    for (let n = el, i = 0; n && i < 60; n = up(n), i++) if (n === box) return true;
+    return false;
+  };
+  const pinned = (el: any) => { // fixed or sticky itself, or inside something that is (a banner's inner box)
+    for (let n = el, i = 0; n && n.nodeType === 1 && i < 8; n = up(n), i++) {
+      try {
+        const pos = g.getComputedStyle(n).position;
+        if (pos === "fixed" || pos === "sticky") return true;
+      } catch (_) { /* ignore */ }
+    }
+    return false;
+  };
+  const boxes: any[] = [];
+  const add = (b: any) => {
+    if (b && shown(b) && !boxes.some((x) => within(x, b))) {
+      for (let i = boxes.length - 1; i >= 0; i--) if (within(b, boxes[i])) boxes.splice(i, 1);
+      boxes.push(b);
+    }
+  };
+  for (const b of q(KNOWN)) add(b);
+  const inFrame = g.top !== g;
+  if (inFrame && doc.body && CONSENT.test(textOf(doc.body).slice(0, 3000)) && textOf(doc.body).length < 4000) {
+    add(doc.body);
+  }
+  const hosts = roots.slice(1).map((r) => r.host).filter(Boolean);
+  const cands = [
+    ...hosts,
+    ...q("div, section, aside, footer, form, dialog, [role=dialog], [role=alertdialog], [role=region]"),
+  ];
+  for (const el of cands.slice(0, 20000)) {
+    if (boxes.length > 5) break;
+    const dialogish = el.matches("dialog, [role=dialog], [role=alertdialog], [aria-modal=true]");
+    if (!dialogish && !pinned(el)) continue;
+    const t = textOf(el);
+    if (!t || t.length > 2000 || !CONSENT.test(t)) continue;
+    const inside = (sel: string) =>
+      [el, ...(el.shadowRoot ? [el.shadowRoot] : [])].flatMap((r: any) => [...r.querySelectorAll(sel)]);
+    if (inside("input[type=password], input[type=email]").length) continue; // a sign-in form, not a banner
+    const ctls = inside("button, a, [role=button]");
+    if (ctls.length > 12) continue; // a page or a panel, not a banner
+    // a consent banner asks: it has an accept or a decline control (a footer's "Cookie policy" link alone doesn't)
+    if (!ctls.some((b: any) => REJECT.test(label(b)) || /^(accept|allow|agree|ok|got it)\b/i.test(label(b)))) continue;
+    add(el);
+  }
+  const controlsIn = (box: any) => {
+    const out: any[] = [];
+    const walk = (r: any) => {
+      try {
+        out.push(...r.querySelectorAll("button, a, [role=button], input[type=button], input[type=submit]"));
+        for (const e of r.querySelectorAll("*")) if (e.shadowRoot) walk(e.shadowRoot);
+      } catch (_) { /* ignore */ }
+    };
+    walk(box.shadowRoot || box);
+    if (box.shadowRoot) walk(box);
+    return out.filter(shown);
+  };
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  let pressed = 0, gone = 0, hidden = 0;
+  for (const box of boxes) {
+    const ctl = controlsIn(box);
+    const known = q(KNOWN_REJECT).filter((b) =>
+      shown(b) && (box.contains(b) || (b.getRootNode && box.contains(b.getRootNode().host)))
+    );
+    const rejects = [...known, ...ctl.filter((b) => !known.includes(b) && REJECT.test(label(b)))];
+    const closes = ctl.filter((b) => CLOSE.test(label(b)) && !ACCEPTISH.test(norm(b.innerText || "")));
+    let away = false;
+    for (const b of [...rejects, ...closes].slice(0, 6)) {
+      if (b.tagName === "A" && b.hasAttribute("href") && !/^(#|javascript:)/i.test(b.getAttribute("href") || "")) {
+        continue;
+      }
+      try {
+        b.click();
+        pressed++;
+      } catch (_) { /* ignore */ }
+      await sleep(500);
+      if (!shown(box) || !box.isConnected) {
+        away = true;
+        break;
+      }
+    }
+    if (away) gone++;
+    else if (o.hide) {
+      try {
+        box.style.setProperty("display", "none", "important");
+        hidden++;
+      } catch (_) { /* ignore */ }
+    }
+  }
+  // a consent manager's cross-origin frame (its own document is reached by running this in every frame): when its
+  // controls did nothing, hide the frame element itself from the top document
+  if (o.hide && !inFrame) {
+    for (const f of q("iframe")) {
+      const id = `${f.getAttribute("id") || ""} ${f.getAttribute("title") || ""} ${f.getAttribute("src") || ""}`;
+      let pos = "";
+      try {
+        pos = g.getComputedStyle(f).position;
+      } catch (_) { /* ignore */ }
+      if (
+        /cookie|consent|\bcmp\b|privacy-?manager|sp_message/i.test(id) && (pos === "fixed" || pos === "sticky") &&
+        shown(f)
+      ) {
+        f.style.setProperty("display", "none", "important");
+        hidden++;
+      }
+    }
+  }
+  return { found: boxes.length, gone, pressed, hidden };
 }
 
 /** Any world. Remove the target mark (best effort, after an action). */
