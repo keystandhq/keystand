@@ -7,6 +7,7 @@ import { cmdSettings, type Term } from "../../src/cli/settings.ts";
 import { jobPolicy } from "../../src/helper/policy.ts";
 import { gatedApprove } from "../../src/helper/phase3.ts";
 import { revokeTrusted } from "../../src/helper/sitekeys.ts";
+import * as fs from "../../src/core/fs.ts";
 
 allowTestRoots();
 
@@ -482,4 +483,25 @@ Deno.test("gatedApprove: each approval setting stands in for the popup only in i
     true,
   );
   assertEquals(popups.length, 0);
+});
+Deno.test("jobPolicy: a project outside the guard's roots is still read (no silent deny-all)", async () => {
+  // Regression (2026-12-07): the helper only allows its own folders, so reading the project the command ran in threw
+  // FsDenied and every job failed closed: `keystand signin` said "stopped (policy)" although sign_in was on.
+  const { home } = await ctx();
+  await Deno.writeTextFile(
+    `${home}/config.json`,
+    JSON.stringify({ version: 1, policy: { sign_in: true, sign_up: true } }),
+  );
+  const proj = await Deno.makeTempDir();
+  await Deno.mkdir(`${proj}/.git`);
+  await Deno.writeTextFile(`${proj}/.keystand.json`, JSON.stringify({ policy: { sign_up: false } }));
+  fs.resetForTests();
+  fs.allow(home);
+  try {
+    const p = await jobPolicy(home, proj, null, true);
+    assertEquals(p.sign_in, true);
+    assertEquals(p.sign_up, false, "the project still tightens");
+  } finally {
+    allowTestRoots();
+  }
 });

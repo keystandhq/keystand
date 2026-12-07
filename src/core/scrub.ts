@@ -28,6 +28,8 @@ export const SHARE_KEYS = [
   "loginCookie",
   "reauthPatterns",
   "expiry",
+  "perms",
+  "permsAllowed", // engine 8: a shared checkPerms step needs its label list
 ];
 const SUB_KEYS: Record<string, string[]> = {
   check: ["url", "header", "value", "method", "body"],

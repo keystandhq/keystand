@@ -53,7 +53,7 @@ HOME = kgcompat.migrate_home()
 HOST, PORT = "127.0.0.1", 8799
 # Recipe engine version. Bump when the extension learns a new action or field; the bundler
 # stamps each recipe with the engine it needs (ENGINE_FEATURES) and old extensions are refused.
-ENGINE = 7  # keep in step with ENGINE in extension/background.js
+ENGINE = 8  # keep in step with ENGINE in extension/background.js
 RECIPES = Path(__file__).resolve().parent / "recipes"
 SITE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 
@@ -268,7 +268,7 @@ LEVELS = ("docs-only", "canary", "minted", "lifecycle")
 LEARNED_BY = ("agent", "human", "maintainer")
 TOP_KEYS = {"site", "envVar", "envAliases", "startUrl", "keysPage", "loginPatterns", "steps", "check", "revoke", "account",
             "domains", "learnedBy", "learnedAt", "verified", "docs", "note",
-            "loginCookie", "reauthPatterns", "expiry", "perms", "apiMint", "emailVerify", "signIn"}
+            "loginCookie", "reauthPatterns", "expiry", "perms", "permsAllowed", "apiMint", "emailVerify", "signIn"}
 SIGNIN_KEYS = {"sso", "emailCode", "note"}   # docs/agent-sign-in.md: how an agent may sign in (no password routes)
 SIGNIN_SSO = ("github", "google", "microsoft")
 SIGNIN_EMAIL_KEYS = {"from", "since"}
@@ -277,7 +277,8 @@ STEP_KEYS = {"click": {"action", "text", "textRe", "selector", "pick", "expect",
              "select": {"action", "selector", "option", "pick", "note"},
              "goto": {"action", "url", "note"},
              "readKey": {"action", "prefix", "selector", "from", "urlPrefix", "reveal", "note"},
-             "gmailCode": {"action", "from", "since", "u", "want", "timeout", "hosts", "note"}}
+             "gmailCode": {"action", "from", "since", "u", "want", "timeout", "hosts", "note"},
+             "checkPerms": {"action", "scope", "note"}}
 REVEAL_KEYS = {"text", "selector", "scope"}
 CONFIRM_TYPE_RE = re.compile(r"^(?:\{label\}|\{siteLabel\}|[A-Za-z]{1,20})$")
 EXPIRY_KEYS = {"days", "note"}
@@ -445,6 +446,51 @@ def _strings(x, path=""):
     elif isinstance(x, list):
         for i, v in enumerate(x):
             yield from _strings(v, f"{path}[{i}]")
+
+
+def perms_scope_problem(sel):
+    """None if sel is an acceptable checkPerms.scope: the CSS selector of the permission list (one element)."""
+    if not isinstance(sel, str) or not 0 < len(sel) <= 200:
+        return "a CSS selector of 1-200 characters"
+    if any(x.search(sel) for x in (EMAIL_RE, KEY_RE, UUID_RE, DIGITS_RE)) or "://" in sel:
+        return "no emails, keys, ids, long digit runs or URLs (it is shared)"
+    return None
+
+
+def _is_custom(s, short):
+    return isinstance(s, dict) and s.get("type") == "customStep" and s.get("name") in (f"keystand.{short}", f"keyrack.{short}")
+
+
+def perms_allowed_rules(r, steps, E):
+    """permsAllowed + the checkPerms step (engine 8): the permission checkboxes the extension ticks from `get --perm`.
+    permsAllowed lists the only labels it may tick; `perms` is what it ticks when get names none."""
+    cp = [i for i, s in enumerate(steps) if isinstance(s, dict) and (s.get("action") == "checkPerms" or _is_custom(s, "checkPerms"))]
+    mint_at = next((i for i, s in enumerate(steps) if isinstance(s, dict) and (s.get("mints") is True or _is_custom(s, "mint"))), None)
+    pa = r.get("permsAllowed")
+    if pa is not None:
+        try:
+            if not (isinstance(pa, list) and pa and all(isinstance(x, str) for x in pa)) or len(set(pa)) != len(pa):
+                raise kgperms.PermsError("must be a non-empty list without repeats")
+            kgperms.check_perms(pa)
+            if any("*" in x for x in pa):
+                raise kgperms.PermsError("exact checkbox labels, no *")
+        except kgperms.PermsError as x:
+            E.append(f"permsAllowed: {x}")
+        if not cp:
+            E.append("permsAllowed: only with a checkPerms step (the checkbox labels that step may tick)")
+    if len(cp) > 1:
+        E.append(f"steps: at most one checkPerms step (found {len(cp)})")
+    for i in cp:
+        if pa is None:
+            E.append(f"steps[{i}]: checkPerms needs permsAllowed (the checkbox labels it may tick)")
+        if mint_at is not None and i > mint_at:
+            E.append(f"steps[{i}]: checkPerms must come before the mints step")
+    if cp and isinstance(pa, list):
+        pm = r.get("perms")
+        if pm is None:
+            E.append("perms: a checkPerms recipe needs default perms (ticked when get names none)")
+        elif isinstance(pm, list) and any(x not in pa for x in pm):
+            E.append("perms: every default perm must be in permsAllowed")
 
 
 def row_selector_problem(sel):
@@ -631,6 +677,10 @@ def lint_recipe(r, site=None):
             need_url(f"{p}.url", st.get("url"))
         elif act == "gmailCode":
             gmail_code_rules(p, st, E, W)
+        elif act == "checkPerms":
+            prob = perms_scope_problem(st["scope"]) if "scope" in st else None
+            if prob:
+                E.append(f"{p}.scope: {prob}")
         elif act == "readKey":
             reads.append(i)
             frm = st.get("from", "dom")
@@ -710,6 +760,7 @@ def lint_recipe(r, site=None):
                 E.append('emailVerify.method: "none" but a gmailCode step runs')
     elif step_gmail:
         W.append('a gmailCode step runs: add an emailVerify block ({method: "code"|"link", from, note})')
+    perms_allowed_rules(r, steps, E)
 
     chk = r.get("check")
     if chk is not None:
@@ -906,7 +957,8 @@ SCRUB_EMAIL_RE = re.compile(r"[A-Za-z0-9_.+-]+@[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+
 SCRUB_UUID_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 SCRUB_DIGITS_RE = re.compile(r"[0-9]{8,}")
 SHARE_KEYS = ("site", "domains", "envVar", "startUrl", "keysPage", "loginPatterns", "steps", "check", "revoke",
-              "account", "learnedBy", "learnedAt", "verified", "loginCookie", "reauthPatterns", "expiry")
+              "account", "learnedBy", "learnedAt", "verified", "loginCookie", "reauthPatterns", "expiry",
+              "perms", "permsAllowed")   # engine 8: a shared checkPerms step needs its label list
 
 
 def _scrub_str(s: str) -> str:
@@ -997,6 +1049,9 @@ ENGINE_FEATURES = [
     # Engine 7: an older engine would ignore both and fail later (a disabled confirm button, a masked key): gate.
     (7, "revoke.confirmType", lambda r: (r.get("revoke") or {}).get("confirmType") is not None),
     (7, "readKey.reveal", lambda r: any("reveal" in s for s in _steps(r))),
+    # Engine 8: permission checkboxes from `get --perm`. An older engine would refuse the unknown step only when it
+    # reached it, mid-form; gate on the recipe field too (v2 steps are flattened to their parameters).
+    (8, "checkPerms", lambda r: "permsAllowed" in r or any(s.get("action") == "checkPerms" for s in _steps(r))),
 ]
 # Revoke jobs that pick the row by masked display or rowText (no site key ID) need this engine.
 ROW_IDENTITY_ENGINE = 4
@@ -2205,9 +2260,13 @@ class Handler(BaseHTTPRequestHandler):
                     policy_starts[jid] = cwd or str(Path(env).parent)   # the policy is recomputed for the puller (/next)
                     man = {"token": token, "url": (recipe or {}).get("keysPage") or (recipe or {}).get("startUrl"),
                            "prefix": recipe_prefix(recipe)}
+                    # engine 8: a recipe with permsAllowed ticks these checkboxes (get --perm, else its default perms)
+                    tick = (storeflow.Flow.new_key_perms(recipe, want_perms) or {}).get("perms") \
+                        if kgperms.allowed_of(recipe) is not None else None
                     jobs.put({"id": jid, "profile": target, "cmd": "get", "site": site,
-                              "args": {**args, "site": site, "label": label, "manual": man, "keyRegex": key_regex_for(site, recipe),
-                                       "policy": job_policy(cwd or str(Path(env).parent), target)},
+                              "args": {**{k: v for k, v in args.items() if k != "perms"}, "site": site, "label": label, "manual": man, "keyRegex": key_regex_for(site, recipe),
+                                       "policy": job_policy(cwd or str(Path(env).parent), target),
+                                       **({"perms": list(tick)} if tick else {})},
                               "minEngine": recipe_min_engine(recipe)})
                     try:
                         answered = events[jid].wait(timeout=360)

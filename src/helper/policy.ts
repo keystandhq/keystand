@@ -2,7 +2,7 @@
 // Chrome profile's own values ("profilePolicy"; none when the job isn't routed to a profile), tightened by the
 // project's .keystand.json. Anything broken fails closed (everything off). Port of keystand-py job_policy.
 import * as fs from "../core/fs.ts";
-import { join } from "../core/path.ts";
+import { join, resolve as resolvePath } from "../core/path.ts";
 import { loadProject } from "../core/config.ts";
 import { projectRoot } from "./flow.ts";
 import * as P from "../core/policy.ts";
@@ -16,9 +16,18 @@ export async function jobPolicy(
   try {
     const f = join(home, "config.json");
     const d = (await fs.exists(f)) ? JSON.parse(await fs.readText(f)) : {};
-    const proj = start ? (await loadProject(await projectRoot(start))).policy : undefined;
+    let proj: unknown = undefined;
+    if (start) {
+      // The project the command ran in: allow its folder through the fs guard first, as Project.at does; without
+      // this every read was FsDenied and the whole policy failed closed (sign-in refused despite the settings).
+      fs.allow(resolvePath(start));
+      const root = await projectRoot(start);
+      fs.allow(root);
+      proj = (await loadProject(root)).policy;
+    }
     return pulled ? P.forPuller(d, profile, proj) : P.forConfig(d, profile, proj);
-  } catch {
+  } catch (e) {
+    console.error(`keystand: sign-in policy failed closed (${(e as Error)?.constructor?.name ?? "Error"})`);
     return P.deny();
   }
 }

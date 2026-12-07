@@ -52,6 +52,17 @@
       },
       "description": "What keys this recipe creates can do, e.g. [\"r2:read\"]; recorded on minted keys (a hint, never verified with the site)"
     },
+    "permsAllowed": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9:._-]{0,63}$"
+      },
+      "description": "Engine 8: the only checkbox labels the checkPerms step may tick (exact names, no *); get --perm must name some of them, and `perms` (the default) must be among them"
+    },
     "startUrl": {
       "$ref": "#/$defs/https"
     },
@@ -623,6 +634,27 @@
                 "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$"
               },
               "description": "hostnames the emailed link may be opened on (want: link)"
+            },
+            "note": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "keystand.checkPerms (engine 8): tick exactly the permission checkboxes labelled with the requested perms (get --perm, else the recipe's perms), untick the other permsAllowed boxes; before the mint",
+          "required": [
+            "action"
+          ],
+          "properties": {
+            "action": {
+              "const": "checkPerms"
+            },
+            "scope": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "CSS selector of the one element holding the permission checkboxes (optional; default the whole page)"
             },
             "note": {
               "type": "string"

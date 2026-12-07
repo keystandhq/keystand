@@ -407,7 +407,16 @@ class Flow:
                 others = [x for x in self.ledger.load() if x.get("site") == site and x.get("status") == "active"]
                 why = [w for w in [_perms.why_none(site, others, *want)] if w]
         rec_perms = (self.new_key_perms(recipe) or {}).get("perms")
-        short = [p for p in want[0] if not any(_perms.grants(h, p) for h in rec_perms or [])] if rec_perms else []
+        allowed = _perms.allowed_of(recipe)
+        if allowed is not None:   # the recipe ticks the requested perms itself (checkPerms); only from its list
+            short = [p for p in want[0] if p not in allowed]
+            if short:
+                return result("needs_human", site=site, var=var, notes=why, human=human(
+                    f"The {site} recipe can choose only these permissions: {','.join(allowed)}; not {','.join(short)}. "
+                    f"Ask for some of those (keystand-py get {site} --perm ...), or create that key on the site yourself "
+                    f"and record it: keystand-py import {site} --var {var} --perm {','.join(want[0])}"))
+        short = [p for p in want[0] if not any(_perms.grants(h, p) for h in rec_perms or [])] \
+            if rec_perms and allowed is None else []
         if short:   # the recipe says what its keys can do, and it isn't enough: minting would be futile
             return result("needs_human", site=site, var=var, notes=why, human=human(
                 f"The {site} recipe creates keys with {','.join(rec_perms)}; it can't make one with {','.join(short)}. "
@@ -463,12 +472,16 @@ class Flow:
     @staticmethod
     def new_key_perms(recipe, want_perms=(), want_scope=None):
         """What a newly minted key is recorded with (never verified with the site): the recipe's
-        declared `perms` if it has them, else the requested perms; the requested scope. None = unknown."""
+        declared `perms` if it has them, else the requested perms; the requested scope. None = unknown.
+        A recipe with `permsAllowed` ticks the requested perms itself (checkPerms, engine 8): those, else its default
+        `perms`, recorded with source "recipe"; the same list is what the get job hands the extension."""
         try:
             rp = _perms.check_perms((recipe or {}).get("perms")) or None
         except _perms.PermsError:
             rp = None
         want_perms, want_scope = list(want_perms or ()), dict(want_scope or {})
+        if want_perms and _perms.allowed_of(recipe) is not None:
+            rp = _perms.check_perms(want_perms)
         if not (want_perms or want_scope or rp):
             return None
         return {"perms": rp if rp is not None else want_perms, "scope": want_scope,

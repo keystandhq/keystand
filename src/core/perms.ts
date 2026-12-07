@@ -93,6 +93,20 @@ export function missing(e: Entry, wantPerms: string[] = [], wantScope: Scope | n
   return out;
 }
 
+/** The recipe's `permsAllowed` (engine 8: the only checkbox labels its checkPerms step may tick), checked; null when
+ * it has none (or an invalid one: then nothing may be chosen). kgstores/perms.py allowed_of. */
+export function allowedOf(recipe: unknown): string[] | null {
+  const pa = recipe && typeof recipe === "object" && !Array.isArray(recipe)
+    ? (recipe as Record<string, unknown>).permsAllowed
+    : null;
+  if (!(Array.isArray(pa) && pa.length && pa.every((x) => typeof x === "string" && !x.includes("*")))) return null;
+  try {
+    return checkPerms(pa);
+  } catch {
+    return null;
+  }
+}
+
 export const matches = (e: Entry, wantPerms: string[] = [], wantScope: Scope | null = null) =>
   missing(e, wantPerms, wantScope).length === 0;
 

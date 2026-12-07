@@ -672,7 +672,25 @@ export class Flow {
       if (anyWant) why = await this.whyNone(site, want);
     }
     const recPerms = Flow.newKeyPerms(o.recipe)?.perms ?? null;
-    const short = recPerms ? want[0].filter((p) => !recPerms.some((h: string) => permsMod.grants(h, p))) : [];
+    const allowed = permsMod.allowedOf(o.recipe);
+    if (allowed) { // the recipe ticks the requested perms itself (checkPerms); only from its list
+      const out = want[0].filter((p) => !allowed.includes(p));
+      if (out.length) {
+        return result("needs_human", {
+          site,
+          variable: varName,
+          notes: why,
+          human: human(
+            `The ${site} recipe can choose only these permissions: ${allowed.join(",")}; not ${out.join(",")}. ` +
+              `Ask for some of those (keystand get ${site} --perm ...), or create that key on the site yourself ` +
+              `and record it: keystand import ${site} --var ${varName} --perm ${want[0].join(",")}`,
+          ),
+        });
+      }
+    }
+    const short = recPerms && !allowed
+      ? want[0].filter((p) => !recPerms.some((h: string) => permsMod.grants(h, p)))
+      : [];
     if (short.length) {
       return result("needs_human", {
         site,
@@ -785,7 +803,9 @@ export class Flow {
     return w ? [w] : [];
   }
 
-  /** What a newly minted key is recorded with: the recipe's declared perms, else the requested; the requested scope. */
+  /** What a newly minted key is recorded with: the recipe's declared perms, else the requested; the requested scope.
+   * A recipe with `permsAllowed` ticks the requested perms itself (checkPerms, engine 8): those, else its default
+   * `perms`, recorded with source "recipe"; the same list is what the get job hands the extension. */
   static newKeyPerms(
     recipe: any,
     wantPerms: string[] = [],
@@ -799,6 +819,7 @@ export class Flow {
       rp = null;
     }
     const wp = [...(wantPerms ?? [])], ws = { ...(wantScope ?? {}) };
+    if (wp.length && permsMod.allowedOf(recipe)) rp = permsMod.checkPerms(wp);
     if (!(wp.length || Object.keys(ws).length || rp)) return null;
     return {
       perms: rp !== null ? rp : wp,

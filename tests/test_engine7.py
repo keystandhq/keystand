@@ -71,7 +71,7 @@ class ConfirmTypeTest(unittest.TestCase):
         self.assertTrue(any("needs a confirmButton" in x for x in errs(recipe(confirmType="DELETE", confirmButton=None))))
 
     def test_engine_gate(self):
-        self.assertEqual(kg.ENGINE, 7)
+        self.assertGreaterEqual(kg.ENGINE, 7)   # 8: checkPerms (tests/test_engine8_perms.py)
         self.assertEqual(kg.recipe_min_engine(recipe(confirmType="DELETE")), 7)
         self.assertLess(kg.recipe_min_engine(recipe()), 7)
 

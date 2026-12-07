@@ -17,7 +17,8 @@ const NEXT = "http://127.0.0.1:8798"; // the Deno helper (keystand serve): paire
 // keystand.* custom steps), snapshot refs, and the paired keystand helper on 8798. The Python helper (8799)
 // is served exactly as before (it never sends v2 recipes). 7: revoke.confirmType (typed confirmations) and
 // readKey.reveal (click "Show" inside the created-key dialog); revokes scoped to the dialog the row button opened.
-const ENGINE = 7;
+// 8: permsAllowed + the checkPerms step (permission checkboxes from the get job's perms; applyPerms).
+const ENGINE = 8;
 // Both header spellings are sent for one release so old helpers (X-Keyrack*) and new ones (X-Keystand*) both accept us.
 const HDR = { "X-Keystand": "1", "X-Keyrack": "1", "Content-Type": "application/json" };
 const DEFAULT_LOGIN = ["/login", "/signin", "/sign-in", "/signup", "/sign-up", "/auth", "accounts.google.com"];
@@ -592,6 +593,30 @@ const mintIndex = (recipe) => (KR6.isV2Recipe(recipe) ? KR6.mintIndexV2(recipe)
 const runState = { active: 0, pastMint: 0 };
 const pastMint = (recipe, info) => { const m = mintIndex(recipe); return m >= 0 && info && info.step != null && info.step >= m; };
 
+// Engine 8, the checkPerms step (always before the mint): set the permission checkboxes to exactly the job's perms
+// (else the recipe's default perms), every one from the recipe's permsAllowed (KR6.permsToTick), with the in-page
+// checkPerms pass repeated until nothing needs changing. Any failure stops the run before the create click.
+async function applyPerms(tabId, recipe, scope, requested, where, mintAt) {
+  if (mintAt >= 0 && where.step > mintAt) throw new RunError("bad-recipe", `Step ${where.step} sets permissions after the create click`, where);
+  const want = KR6.permsToTick(recipe, requested);
+  if (!want.ok) throw new RunError("perms-refused", `Step ${where.step}: ${want.why}; nothing was ticked`, where);
+  const ds = await domainState(tabId, recipe);
+  if (ds === "login") throw new RunError("needs-login", "Got sent to a login page mid-flow", where);
+  if (ds === "off") throw new RunError("off-domain", `The page left the recipe's domains before step ${where.step}; stopped`, where);
+  const arg = { scope: scope || null, want: want.perms, allowed: recipe.permsAllowed };
+  const t0 = Date.now();
+  let r = null, passes = 0;
+  while (Date.now() - t0 < 12000) {
+    r = await inPage(tabId, checkPerms, arg).catch(() => ({ ok: false, why: "the page didn't answer" }));
+    if (r && r.ok && r.done) return { ok: true, perms: want.perms };
+    if (r && r.refused) break;
+    if (r && r.ok && ++passes > 4) { r = { ok: false, why: "the page didn't keep the ticks" }; break; }
+    await sleep(r && r.ok ? 400 : 600);
+  }
+  throw new RunError(r && r.missing ? "perms-missing" : "perms-failed",
+    `Couldn't set the permission checkboxes (step ${where.step}: ${(r && r.why) || "no answer"}); stopped before the create click`, where);
+}
+
 async function runRecipe(site, opts = {}) {
   const recipe = opts.recipe || await getRecipe(site);
   if (!recipe) throw new RunError("no-recipe", `No recipe for "${site}". Open the site and use Learn in the Keystand popup.`);
@@ -637,6 +662,10 @@ async function runRecipeV1(site, recipe, opts, onMint) {
       await chrome.tabs.update(tab.id, { url: step.url });
       await sleep(300);
       await waitLoaded(tab.id);
+    } else if (step.action === "checkPerms") {
+      await waitIfReauth(tab.id, recipe, where);
+      await applyPerms(tab.id, recipe, step.scope, opts.perms, where, mintAt);
+      await sleep(300);
     } else if (step.action === "click" || step.action === "fill" || step.action === "select") {
       if (!found) await waitIfReauth(tab.id, recipe, where);
       const ds = await domainState(tab.id, recipe);
@@ -901,6 +930,10 @@ async function runRecipeV2(site, recipe, opts, onMint) {
       await chrome.tabs.update(tab.id, { url: op.url });
       await sleep(300);
       await waitLoaded(tab.id);
+    } else if (op.kind === "checkPerms") {
+      await waitIfReauth(tab.id, recipe, where);
+      await applyPerms(tab.id, recipe, op.scope, opts.perms, where, mintAt);
+      await sleep(300);
     } else if (op.kind === "wait") {
       const ok = await retry(async () => { const r = await inIsolated(tab.id, KR6.v2Locate, { selectors: op.selectors, mark: newMark() }); return r && r.ok ? r : null; }, Math.min(op.timeout || 10000, 30000));
       if (!ok) throw new RunError("step-failed", `Step ${i}: what it waits for never appeared`, where);
@@ -1007,6 +1040,12 @@ async function canaryV2(tabId, recipe, o = {}) {
       await sleep(300);
       await waitLoaded(tabId);
       report.steps.push({ i, type: op.type, ok: true });
+      continue;
+    }
+    if (op.kind === "checkPerms") { // ticks the default perms (harmless: nothing is created before the mint)
+      const ok = await applyPerms(tabId, recipe, op.scope, null, { step: i, action: op.type }, mintAt).catch(() => null);
+      report.steps.push({ i, type: op.type, ok: !!ok });
+      if (!ok) { report.status = "broken"; report.failedAt = i; break; }
       continue;
     }
     if (op.kind !== "act") continue;
@@ -1185,7 +1224,7 @@ async function handleJob(job, opt = {}) {
       const recipe = a.recipe || await getRecipe(job.site || a.site);
       try {
         // a.policy: the effective sign-in settings the helper sent (`keystand settings`); none -> signInPolicy denies
-        const { key, account, newRows, sawBefore, rowDisplays, signin } = await runRecipe(job.site || a.site, { label: a.label, recipe, keyRegex: typeof a.keyRegex === "string" ? a.keyRegex : null, policy: a.policy || null });
+        const { key, account, newRows, sawBefore, rowDisplays, signin } = await runRecipe(job.site || a.site, { label: a.label, recipe, keyRegex: typeof a.keyRegex === "string" ? a.keyRegex : null, policy: a.policy || null, perms: Array.isArray(a.perms) ? a.perms : null });
         return { key, account, profile: await profileEmail(), newRows, sawBefore, rowDisplays, signin, envVar: recipe && recipe.envVar };
       } catch (e) {
         // At or after the mint click a key may exist: offer "finish by hand" in the popup.
@@ -1447,6 +1486,12 @@ async function handleJob(job, opt = {}) {
           await sleep(300);
           await waitLoaded(t.id);
           report.steps.push({ i, action: "goto", ok: true });
+          continue;
+        }
+        if (step.action === "checkPerms") { // ticks the default perms (harmless: nothing is created before the mint)
+          const ok = await applyPerms(t.id, recipe, step.scope, null, { step: i, action: "checkPerms" }, mintAt).catch(() => null);
+          report.steps.push({ i, action: "checkPerms", ok: !!ok });
+          if (!ok) { report.status = "broken"; report.failedAt = i; break; }
           continue;
         }
         const dry = i === mintAt;

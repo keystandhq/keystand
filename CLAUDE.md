@@ -52,7 +52,7 @@ recipes/ ──CI: lint → bundle → sign (Ed25519)──▶ indraneelk.github
 |---|---|---|
 | Role | the future product | the fallback until Deno is proven live in a real browser |
 | Helper port | 8798 (paired extension) | 8799 |
-| Status | parity with Python incl. engine 7; differential tests | reference implementation; also `keyrack`, `keygal` symlinks |
+| Status | parity with Python incl. engine 8; differential tests | reference implementation; also `keyrack`, `keygal` symlinks |
 | Only here | `pair`, `session`, `snapshot`, `signin`, `debug`, `learn`, `heal`, `mcp`, `webmcp`, `brief`, `feed`, `gmail-code`, `discover`/`identify`/`link`/`track`/`replace`, `ledger`, `match --pick`, `resolve`, `forget` | `gmail` (D27), `cloudflare setup`, `reload`, `recipe rm\|submit\|pull\|bundle`, `recipes`, `sites`, `list --check`, drive `readkey\|save\|rowclick\|openlink\|closetabs\|tabs\|tidytabs\|clear` |
 
 Both share `~/.keystand`, the ledger, the recipes and the JSON schemas. Never change Python behaviour for the port.
@@ -82,7 +82,7 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
 - **Recipe resolution:** user (`~/.keystand/recipes`, always wins) → dev (repo `recipes/`, on when run from a git
   checkout; `KEYSTAND_DEV`) → official (newer of the verified feed cache and the bundled snapshot). Helper jobs carry
   the resolved recipe; **never fall back to another recipe mid-run** (it could mint twice).
-- **ENGINE** is 7 in `keystand-py`, `extension/background.js` and `src/core/resolve.ts`. Bump all three when the
+- **ENGINE** is 8 in `keystand-py`, `extension/background.js` and `src/core/resolve.ts`. Bump all three when the
   engine learns a field an older engine would get wrong, and add a row to `ENGINE_FEATURES` (Python and
   `src/core/feed.ts`). Helpers refuse jobs an extension is too old for.
 - **Feed trust:** pinned `TRUSTED_KEYS` (the `{"UNSET": ""}` placeholder disables the feed); anti-rollback on
