@@ -655,6 +655,16 @@
       "evidence": [
         "https://dashboard.composio.dev/"
       ]
+    },
+    "gitlab": {
+      "domains": [
+        "api.gitlab.com",
+        "gitlab.com"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://gitlab.com/-/user_settings/personal_access_tokens"
+      ]
     }
   }
 }
