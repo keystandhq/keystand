@@ -466,7 +466,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
   const cfg = (recipe && recipe.signIn) || {};
   const providers = signInProviders(recipe, pol);
   const profile = await profileEmail();
-  const tried = { sso: false, autofill: false, email: false, code: false, link: false, chooser: 0 };
+  const tried = { sso: false, autofill: false, email: false, code: false, link: false, provUrl: null, provSame: 0 };
   let code = null, signup = false, route = null;
   const say = (r, outcome, reason, signal) => log.push(signInEvent("signin", { route: r, outcome, reason, signal }));
   if (!pol.sign_in && !pol.sign_up) { say("none", "stopped", "policy"); return false; }
@@ -484,8 +484,9 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
     const listed = Array.isArray(cfg.sso) ? cfg.sso.filter((x) => SIGNIN_PROVIDERS.includes(x)) : [];
     // The account chooser ignored a page press (Google acts only on real input): with trusted_clicks = chooser, one
     // real click on the same verified row; without it, or if that did nothing either, stop instead of looping.
-    const onChooser = where === "provider" && tried.chooser > 0 && t.url === tried.chooserUrl;
-    if (onChooser && (tried.chooser >= 2 || pol.trusted_clicks !== "chooser")) { say("chooser", "stopped", "chooser-no-effect"); return false; }
+    // A provider page still there after our click (same URL): one real click with trusted_clicks = chooser, then stop.
+    const onChooser = where === "provider" && tried.provSame > 0 && t.url === tried.provUrl;
+    if (onChooser && (tried.provSame >= 2 || pol.trusted_clicks !== "chooser")) { say("chooser", "stopped", "chooser-no-effect"); return false; }
     const r = await inSignIn(tabId, { where, provider, profile, providers, listed, domains, signup, code, tried: { ...tried }, only,
       emailCode: !!(cfg.emailCode && cfg.emailCode.from), trustedAt: onChooser,
       policy: { sign_in: pol.sign_in, sign_up: pol.sign_up, accept_terms: pol.accept_terms, email_codes: pol.email_codes,
@@ -498,8 +499,10 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
       const pg = (() => { try { const u = new URL(t.url); return where === "provider" && /^\/[a-z0-9/_-]{0,80}$/i.test(u.pathname) ? u.pathname : null; } catch (_) { return null; } })();
       log.push({ event: "signin-step", step: n + 1, where, route: rt, outcome: oc, ...(pg ? { page: pg } : {}), at: new Date().toISOString() }); }
     route = route || r.route;
-    if (r.route === "chooser") { tried.chooser++; tried.chooserUrl = t.url; }
-    if (r.route === "chooser" && r.outcome === "trusted" && r.needTrusted) {
+    if (where === "provider" && (r.route === "chooser" || r.route === "consent")) {
+      if (t.url === tried.provUrl) tried.provSame++; else { tried.provUrl = t.url; tried.provSame = 1; }
+    }
+    if ((r.route === "chooser" || r.route === "consent") && r.outcome === "trusted" && r.needTrusted) {
       await trustedClick(tabId, r.needTrusted);
       if (dbgAttached.has(tabId)) { await chrome.debugger.detach({ tabId }).catch(() => {}); dbgAttached.delete(tabId); }
     }
@@ -532,7 +535,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
     if (r.route === "autofill") tried.autofill = true;
     if (r.route === "email-code" && r.outcome === "clicked") { tried.email = true; signup = true; }
     if (r.route === "email-code" && r.outcome === "filled") { tried.code = true; code = null; }
-    if ((r.route === "consent" || r.consent) && !log.some((e) => String(e.event).startsWith("consent accepted"))) {
+    if ((r.route === "consent" || r.consent) && !r.returning && !log.some((e) => String(e.event).startsWith("consent accepted"))) {
       log.push(signInEvent("consent", { site: recipe.site, provider: r.provider, broad: r.broad === true }));
     }
     if (r.route === "terms" && !log.some((e) => e.event === "terms accepted")) log.push(signInEvent("terms", { site: recipe.site, url: r.termsUrl, domains }));

@@ -428,12 +428,35 @@ function signInPage(arg) {
     const consentLike = /\b(wants (to )?access|wants additional access|will allow|would like to|is requesting|permissions requested|authorize |will share your|will be able to)\b/.test(bodyText)
       || heads.some((h) => /^authorize\b|\bwants (to )?access\b|^permissions requested\b|^sign in to\b/.test(h));
     const chooserLike = heads.some((h) => /^(choose|pick|select) an account\b/.test(h));
+    // One real click on a verified control, for a provider page that ignored the scripted press (trusted_clicks =
+    // chooser): return its centre only if that point really is the control.
+    const trustedTarget = (el, route, extra) => {
+      try { el.scrollIntoView({ block: "center" }); } catch (_) {}
+      const r = el.getBoundingClientRect();
+      const at = { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+      const hit = typeof document.elementFromPoint === "function" ? document.elementFromPoint(at.x, at.y) : null;
+      if (!hit || !(el === hit || el.contains(hit)) || r.width < 4 || r.height < 4) return stop(route, "chooser-no-effect");
+      return { route, outcome: "trusted", provider: a.provider, needTrusted: at, ...extra };
+    };
+    // "You're signing back in to <app>": a returning user's confirmation (consented before; no new access listed
+    // and no share sentence). Only Continue, with sign_in; anything asking for access goes the consent way below.
+    const signingBack = (heads.some((h) => /\b(you'?re|you are) signing back in to\b/.test(h))
+      || /\b(you'?re|you are) signing back in to\b/.test(bodyText)) && !consentLike && !shareItems.length && !chooserLike;
+    if (signingBack) {
+      if (!pol.sign_in || !(a.providers || []).includes(a.provider)) return stop("consent", "policy");
+      const cont = actions.filter((b) => /^continue$/i.test(label(b)));
+      if (cont.length !== 1) return stop("consent", "no-accept-button");
+      if (a.trustedAt) return trustedTarget(cont[0], "consent", { returning: true });
+      press(cont[0]);
+      return { route: "consent", outcome: "clicked", provider: a.provider, returning: true };
+    }
     if (consentLike && !chooserLike) {
       if (!(pol.sign_up && pol.accept_terms)) return stop("consent", "policy");
       const why = consentProblem(true, a.provider);
       if (why && pol.consent !== "any") return stop("consent", why); // consent = any: broader screens too (recorded)
       if (accept.length !== 1) return stop("consent", "no-accept-button");
-      click(accept[0]);
+      if (a.trustedAt) return trustedTarget(accept[0], "consent", { broad: !!why });
+      press(accept[0]);
       return { route: "consent", outcome: "clicked", provider: a.provider, broad: !!why };
     }
     // The account chooser: only the entry whose email is exactly the Chrome profile's.
@@ -467,12 +490,9 @@ function signInPage(arg) {
     // a.trustedAt (trusted_clicks = chooser, after a page press had no effect): don't click here; return the row's
     // centre for one real click from the background, and only if that point really is this row.
     if (a.trustedAt) {
-      try { target.scrollIntoView({ block: "center" }); } catch (_) {}
-      const r = target.getBoundingClientRect();
-      const at = { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
-      const hit = typeof document.elementFromPoint === "function" ? document.elementFromPoint(at.x, at.y) : null;
-      if (!hit || !roots[0].contains(hit) || r.width < 4 || r.height < 4) return stop("chooser", "chooser-no-effect");
-      return { route: "chooser", outcome: "trusted", provider: a.provider, needTrusted: at, consent: shareItems.length > 0, broad: broadShare };
+      const tr = trustedTarget(target, "chooser", { consent: shareItems.length > 0, broad: broadShare });
+      if (tr.outcome === "trusted") { const hit = document.elementFromPoint(tr.needTrusted.x, tr.needTrusted.y); if (!roots[0].contains(hit)) return stop("chooser", "chooser-no-effect"); }
+      return tr;
     }
     press(target);
     return { route: "chooser", outcome: "clicked", provider: a.provider, consent: shareItems.length > 0, broad: broadShare };
