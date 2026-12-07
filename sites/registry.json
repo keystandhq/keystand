@@ -437,7 +437,9 @@
       "domains": [
         "www.deepl.com",
         "api-free.deepl.com",
-        "api.deepl.com"
+        "api.deepl.com",
+        "auth.deepl.com",
+        "deepl.com"
       ],
       "reviewed": "2026-12-08",
       "evidence": [
@@ -566,7 +568,8 @@
       "domains": [
         "stability.ai",
         "platform.stability.ai",
-        "api.stability.ai"
+        "api.stability.ai",
+        "auth.stability.ai"
       ],
       "reviewed": "2026-12-08",
       "evidence": [
@@ -676,6 +679,19 @@
       "evidence": [
         "https://spider.cloud/api-keys/",
         "https://spider.cloud/docs/api"
+      ]
+    },
+    "logfire": {
+      "domains": [
+        "api.logfire.pydantic.dev",
+        "logfire-api.pydantic.dev",
+        "logfire-us.pydantic.dev",
+        "logfire.pydantic.dev",
+        "pydantic.dev"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://logfire.pydantic.dev/"
       ]
     }
   }
