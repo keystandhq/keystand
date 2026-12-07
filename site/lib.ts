@@ -298,8 +298,9 @@ pre.code code{white-space:pre}
 .search-status{font-size:14px;color:var(--ks-muted);min-height:22px;margin:0 0 8px}
 /* home */
 .hero{padding:64px 0 8px}
-.hero h1{font:var(--ks-text-display);font-weight:800;letter-spacing:-.035em;font-size:clamp(34px,5.6vw,58px);line-height:1.04;margin:0;max-width:18ch;text-wrap:balance}
-.hero h1 span{display:block}
+.hero h1{font:var(--ks-text-display);font-weight:800;letter-spacing:-.035em;font-size:clamp(30px,5.2vw,58px);line-height:1.06;margin:0;max-width:none;text-wrap:balance}
+.hero h1 span{display:block;white-space:nowrap}
+@media (max-width:560px){.hero h1 span{white-space:normal}}
 .hero h1 span+span{color:var(--ks-blue-text)}
 .hero-sub{font-size:18px;line-height:1.55;color:var(--ks-muted);max-width:56ch;margin:18px 0 24px}
 .hero-cta{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
