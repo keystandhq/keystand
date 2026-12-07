@@ -4,11 +4,12 @@
 //   dist/keystand         profile phase4-cli    (the CLI agents and humans run in a project)
 // For each: regenerate src/generated/ (version, baked permissions, THIRD_PARTY_NOTICES) so the binary can print
 // them, then deno compile with exactly the profile's flags (src/permissions.ts). The committed build_info.ts is the
-// CLI's (built last).
+// CLI's (built last). Cross-compiled release archives: tools/release.ts (deno task release), which calls compileOne
+// with a --target. The version's one source of truth is deno.json "version".
 import { PROFILES } from "../src/permissions.ts";
 
 const ROOT = new URL("..", import.meta.url).pathname;
-export const VERSION = "2.0.0-phase4";
+export const VERSION: string = JSON.parse(Deno.readTextFileSync(`${ROOT}deno.json`)).version;
 
 export function generated(profile: string): { buildInfo: string; notices: string; skill: string } {
   const p = PROFILES[profile];
@@ -34,7 +35,7 @@ async function writeIfChanged(path: string, text: string) {
   if (cur !== text) await Deno.writeTextFile(path, text);
 }
 
-const OUT: Record<string, string> = {
+export const OUT: Record<string, string> = {
   "phase2-helper": "keystand-helper",
   "phase2-cli": "keystand",
   "phase4-helper": "keystand-helper",
@@ -42,7 +43,8 @@ const OUT: Record<string, string> = {
   phase1: "keystand",
 };
 
-async function compileOne(profile: string, genOnly: boolean) {
+/** Regenerate src/generated/ for the profile, then compile it (host target, dist/<name>, unless `opts` says). */
+export async function compileOne(profile: string, genOnly: boolean, opts: { target?: string; out?: string } = {}) {
   const g = generated(profile);
   await Deno.mkdir(`${ROOT}src/generated`, { recursive: true });
   await writeIfChanged(`${ROOT}src/generated/build_info.ts`, g.buildInfo);
@@ -50,13 +52,16 @@ async function compileOne(profile: string, genOnly: boolean) {
   await writeIfChanged(`${ROOT}src/generated/skill.ts`, g.skill);
   if (genOnly) return;
   await Deno.mkdir(`${ROOT}dist`, { recursive: true });
-  const out = `${ROOT}dist/${OUT[profile]}`;
-  const args = ["compile", "--quiet", ...PROFILES[profile].flags, "--output", out, `${ROOT}src/cli/main.ts`];
+  const out = opts.out ?? `${ROOT}dist/${OUT[profile]}`;
+  const target = opts.target ? ["--target", opts.target] : [];
+  const args = ["compile", "--quiet", ...target, ...PROFILES[profile].flags, "--output", out, `${ROOT}src/cli/main.ts`];
   console.log("deno " + args.join(" ").replaceAll(ROOT, ""));
   const r = await new Deno.Command("deno", { args, stdout: "inherit", stderr: "inherit" }).output();
   if (!r.success) Deno.exit(1);
-  const size = (await Deno.stat(out)).size;
-  console.log(`dist/${OUT[profile]}: ${(size / 1048576).toFixed(1)} MB (${size} bytes)`);
+  // deno compile adds .exe for Windows targets when --output has no extension
+  const file = await Deno.stat(out).then(() => out, () => `${out}.exe`);
+  const size = (await Deno.stat(file)).size;
+  console.log(`${file.replace(ROOT, "")}: ${(size / 1048576).toFixed(1)} MB (${size} bytes)`);
 }
 
 if (import.meta.main) {

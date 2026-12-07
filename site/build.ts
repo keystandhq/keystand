@@ -9,6 +9,7 @@
 //   recipes/<site>.json     verified level + date (notes are never published: same rule as the feed)
 //   docs/*.md, src/cli/main.ts, skills/keystand/SKILL.md   the /docs/ section (site/docs.ts)
 //   legal/terms.md          the /terms/ page (same source as the extension's copy)
+//   site/install.sh         served as /install.sh (docs/release.md)
 // A site gets a page only when it has site/data/<site>.json (the human-reviewed gate; see docs/distribution-plan.md).
 //
 // Rules (site/STYLE.md): a key page keeps the question people search for ("How to get an X API key"), answers it
@@ -930,6 +931,8 @@ export async function build(out = OUT): Promise<string[]> {
     ].join("\n"),
   );
   await put("robots.txt", `User-agent: *\nAllow: /\n\nSitemap: ${SITE_URL}/sitemap.xml\n`);
+  // curl -fsSL https://keystand.dev/install.sh | sh  (the release installer; tests/deno/install_test.ts)
+  await put("install.sh", await Deno.readTextFile(`${ROOT}site/install.sh`));
   const lastmod = (p: Page) => [facts(p).checked, p.recipe?.verified?.at].filter(Boolean).sort().at(-1);
   const newest = pages.map(lastmod).filter(Boolean).sort().at(-1);
   await put(

@@ -70,7 +70,8 @@ intentional differences: `tests/deno/DIFFERENCES.md`.
 | `briefs/`, `patterns/`, `sites/registry.json` | per-site docs facts, key pattern catalog, domain registry |
 | `site/` | the public website generator |
 | `skills/keystand/SKILL.md` | the agent skill (`keystand skill-md`) |
-| `tools/`, `tests/`, `.github/` | signing, canary, PII check; test suites; CI, publish, issue forms |
+| `tools/`, `tests/`, `.github/` | signing, canary, PII check, `release.ts`; test suites; CI, publish, release, site deploy, issue forms |
+| `site/install.sh`, `packages/npm/`, `packaging/` | release channels: curl installer, npm launcher, Homebrew formula, macOS entitlements ([release](docs/release.md)) |
 
 Details: [repo-layout](docs/repo-layout.md) (every file), [cli](docs/cli.md) (every command, profiles),
 [settings](docs/settings.md) (every approval, defaults, hard limits),
@@ -252,6 +253,8 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
    navigate; a first load or a moved folder needs "Load unpacked" by the human).
 3. Deno: `deno task serve` (8798). After `src/extension/*.ts`: `deno task build`; after `src/permissions.ts` or
    `THIRD_PARTY_NOTICES`: `deno task compile`; after a v1 recipe: `deno run -A src/cli/main.ts recipe convert`.
+   Release archives (every target, publishes nothing): `deno task release build`; the version is deno.json
+   `version`, a tag `v<version>` makes a draft release ([docs/release.md](docs/release.md)).
 4. See what the extension sees with `look` (keys masked) or `screenshot /tmp/x.png`. Don't guess at UI behaviour.
 5. Use `bash -c` for shell loops over word lists (zsh doesn't word-split `$VAR`).
 
