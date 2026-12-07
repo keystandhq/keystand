@@ -139,6 +139,32 @@ def for_config(cfg, profile, project_policy):
         return dict(DENY, sso_providers=[])
 
 
+def strictest(cfg, project_policy):
+    """The most restrictive effective policy across the global values and every profile's overrides (each tightened
+    by the project): what a job gets when the helper can't tell which profile runs it. Broken -> everything off."""
+    try:
+        if not isinstance(cfg, dict):
+            raise PolicyError("config must be a JSON object")
+        pp = check_profiles(cfg.get("profilePolicy"))
+        cands = [effective(cfg.get("policy"), project_policy, v)[0] for v in [None, *pp.values()]]
+    except PolicyError:
+        return dict(DENY, sso_providers=[])
+    out = cands[0]
+    for c in cands[1:]:
+        for k in BOOLS:
+            out[k] = out[k] and c[k]
+        out["sso_providers"] = [p for p in out["sso_providers"] if p in c["sso_providers"]]
+    return out
+
+
+def for_puller(cfg, profile, project_policy):
+    """The policy a job gets when Chrome profile `profile` pulls it (GET /next): that profile's effective policy; an
+    unknown puller (no profile header) gets the strictest one."""
+    if not profile or profile == "unknown":
+        return strictest(cfg, project_policy)
+    return for_config(cfg, profile, project_policy)
+
+
 def parse_value(name, text):
     if name not in NAMES:
         raise PolicyError(f"unknown setting {name!r} (known: {', '.join(NAMES)})")

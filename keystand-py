@@ -191,6 +191,9 @@ unacked: dict = {}  # job id -> (job, time handed out)
 # use, MANUAL_SECONDS). Holds the delivery context (env path, --to, cwd, forwarded auth env), never a key.
 manual_slots: dict = {}
 manual_lock = threading.Lock()
+# get job id -> the project dir its sign-in policy is computed for. The policy is recomputed when a profile pulls the
+# job (GET /next), so a job never carries a policy looser than the effective policy of the profile that runs it.
+policy_starts: dict = {}
 MANUAL_SECONDS = 30 * 60
 ACK_SECONDS = 5
 
@@ -1973,6 +1976,9 @@ class Handler(BaseHTTPRequestHandler):
                 job = jobs.get(prof, timeout=25, engine=engines[prof])
             except queue.Empty:
                 return self._send(204)
+            if job.get("id") in policy_starts and isinstance(job.get("args"), dict) and "policy" in job["args"]:
+                # the puller's own effective policy (an unknown puller: the strictest across all profiles)
+                job = {**job, "args": {**job["args"], "policy": job_policy(policy_starts[job["id"]], prof, pulled=True)}}
             doing[prof] = {"cmd": job.get("cmd"), "site": job.get("site") or (job.get("args") or {}).get("url"), "since": time.time()}
             sys.stderr.write(f"keystand: {prof} took job {job.get('cmd')} {job.get('site') or ''}\n")
             unacked[job["id"]] = (job, time.time())
@@ -2184,13 +2190,18 @@ class Handler(BaseHTTPRequestHandler):
                 def mint(label):
                     jid = uuid.uuid4().hex
                     events[jid] = threading.Event()
+                    policy_starts[jid] = cwd or str(Path(env).parent)   # the policy is recomputed for the puller (/next)
                     man = {"token": token, "url": (recipe or {}).get("keysPage") or (recipe or {}).get("startUrl"),
                            "prefix": recipe_prefix(recipe)}
                     jobs.put({"id": jid, "profile": target, "cmd": "get", "site": site,
                               "args": {**args, "site": site, "label": label, "manual": man, "keyRegex": key_regex_for(site, recipe),
                                        "policy": job_policy(cwd or str(Path(env).parent), target)},
                               "minEngine": recipe_min_engine(recipe)})
-                    if not events[jid].wait(timeout=360):
+                    try:
+                        answered = events[jid].wait(timeout=360)
+                    finally:
+                        policy_starts.pop(jid, None)
+                    if not answered:
                         events.pop(jid, None)
                         raise storeflow.MintFailed(504, {"error": "The extension didn't answer. Is Chrome open with Keystand installed?"},
                                                   maybe_minted=True)
@@ -3219,7 +3230,7 @@ def store_statuses(names=None, env=None) -> list:
         return list(ex.map(probe, names))
 
 
-def job_policy(start, profile=None) -> dict:
+def job_policy(start, profile=None, pulled=False) -> dict:
     """The sign-in policy a get job carries: the global config, then the routed Chrome profile's own values
     (profilePolicy; none when the job isn't routed to a profile), tightened by the project's .keystand.json.
     Anything broken fails closed."""
@@ -3228,7 +3239,7 @@ def job_policy(start, profile=None) -> dict:
         proj = storeconfig.load_project(storeconfig.project_root(start)).get("policy")
     except (ValueError, OSError, AttributeError, storeconfig.ConfigError):
         return dict(kgpolicy.DENY, sso_providers=[])
-    return kgpolicy.for_config(cfg, profile, proj)
+    return kgpolicy.for_puller(cfg, profile, proj) if pulled else kgpolicy.for_config(cfg, profile, proj)
 
 
 def cmd_settings(a) -> int:

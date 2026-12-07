@@ -60,8 +60,10 @@ removes a profile's own value ([cli.md](cli.md#per-chrome-profile)).
 Rules (enforced and tested in both builds):
 
 - Effective policy for a job: defaults, then the global `policy`, then the routed profile's `profilePolicy` entry
-  (may loosen or tighten; the email matches ignoring case), then the project's tightening. A job routed to no profile
-  (nobody connected when it was queued) gets the global values. Only the global config may hold `profilePolicy`; a
+  (may loosen or tighten; the email matches ignoring case), then the project's tightening. The helper computes it when a
+  profile's extension pulls the job (`GET /next`), for that profile and the project the job was made for, so a job
+  never carries a policy looser than the profile that runs it (a job queued before any profile connected included).
+  A puller with no profile header gets the strictest effective policy across global and every profile. Only the global config may hold `profilePolicy`; a
   project file with it is refused.
 - **Loosening** (off -> on, adding a provider) needs a human at a real terminal: refused when stdin or stdout isn't a
   TTY, or with `--json`; the prompt says what the setting allows and for which profiles, and only a typed `yes`

@@ -36,7 +36,9 @@ const V1 = {
   verified: { level: "minted", at: "2026-12-05T00:00:00Z" },
 };
 
-async function setup(failStep: number, config: unknown = null) {
+// late: the fake extension connects only after go() (so a get queued before is routed to no profile) and pulls
+// as late.profile (null: no profile header)
+async function setup(failStep: number, config: unknown = null, late: { profile: string | null } | null = null) {
   const home = await Deno.makeTempDir({ prefix: "keyrack-deno-manual-" });
   allowTestRoots(home);
   const kr = `${home}/.keyrack`;
@@ -79,11 +81,15 @@ async function setup(failStep: number, config: unknown = null) {
   const jobs: Obj[] = [];
   let stop = false;
   const hdr = { "X-Keyrack": "1", "X-Keyrack-Token": token, "Content-Type": "application/json", ...EXT };
+  let go = () => {};
+  const gate = late ? new Promise<void>((r) => go = r) : Promise.resolve();
+  const pullAs: Record<string, string> = late
+    ? (late.profile ? { "X-Keyrack-Profile": late.profile } : {})
+    : { "X-Keyrack-Profile": "me@example.com" };
   const loop = (async () => {
+    await gate;
     while (!stop) {
-      const n = await fetch(`${base}/next`, {
-        headers: { ...hdr, "X-Keyrack-Profile": "me@example.com", "X-Keyrack-Engine": "7" },
-      });
+      const n = await fetch(`${base}/next`, { headers: { ...hdr, ...pullAs, "X-Keyrack-Engine": "7" } });
       if (n.status !== 200) {
         await n.body?.cancel();
         continue;
@@ -105,8 +111,10 @@ async function setup(failStep: number, config: unknown = null) {
         .body?.cancel();
     }
   })();
-  for (let i = 0; i < 100 && !h.connected().length; i++) await new Promise((r) => setTimeout(r, 50));
-  assert(h.connected().length === 1, "the fake extension is connected");
+  if (!late) {
+    for (let i = 0; i < 100 && !h.connected().length; i++) await new Promise((r) => setTimeout(r, 50));
+    assert(h.connected().length === 1, "the fake extension is connected");
+  }
   const proj = `${home}/proj`;
   await Deno.mkdir(proj);
   await new Deno.Command("git", { args: ["init", "-q", proj] }).output();
@@ -116,12 +124,13 @@ async function setup(failStep: number, config: unknown = null) {
     post("/manual", body, headers);
   const close = async () => {
     stop = true;
+    go();
     await h.stop();
     await loop.catch(() => {});
     Deno.env.set("PATH", oldPath);
     if (oldHome) Deno.env.set("HOME", oldHome);
   };
-  return { home, kr, proj, jobs, get, manual, close, logs, token };
+  return { home, kr, proj, jobs, get, manual, close, logs, token, h, go };
 }
 
 const ledgerOf = async (kr: string): Promise<Obj[]> => JSON.parse(await Deno.readTextFile(`${kr}/ledger.json`));
@@ -249,3 +258,45 @@ Deno.test({
     }
   },
 });
+
+for (
+  const [who, want] of [
+    ["work@example.com", { sign_in: false, sign_up: false, email_codes: true, sso: ["google", "github", "microsoft"] }],
+    [null, { sign_in: false, sign_up: false, email_codes: false, sso: ["github"] }],
+  ] as const
+) {
+  Deno.test({
+    name: `an unrouted get job gets its policy when pulled: ${who ?? "an unknown puller gets the strictest"}`,
+    sanitizeResources: false,
+    sanitizeOps: false,
+    fn: async () => {
+      const t = await setup(1, {
+        version: 1,
+        policy: { sign_up: true, magic_links: true },
+        profilePolicy: {
+          "work@example.com": { sign_in: false, sign_up: false },
+          "b@example.com": { email_codes: false, sso_providers: ["github"] },
+        },
+      }, { profile: who });
+      try {
+        const g = t.get();
+        // deno-lint-ignore no-explicit-any
+        const box = (t.h as any).jobs.items as Obj[];
+        for (let i = 0; i < 200 && !box.length; i++) await new Promise((r) => setTimeout(r, 25));
+        assertEquals(box[0].profile, null, "queued with no profile");
+        t.go();
+        await g;
+        assertEquals(t.jobs[0].args.policy, {
+          sign_in: want.sign_in,
+          sign_up: want.sign_up,
+          accept_terms: false,
+          email_codes: want.email_codes,
+          magic_links: true,
+          sso_providers: [...want.sso],
+        });
+      } finally {
+        await t.close();
+      }
+    },
+  });
+}

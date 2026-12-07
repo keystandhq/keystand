@@ -258,6 +258,48 @@ class ManualFinishTest(unittest.TestCase):
                                                      "email_codes": True, "magic_links": True,
                                                      "sso_providers": ["google", "github", "microsoft"]})
 
+    def pulled_unrouted_get(self, s, profile):
+        """Queue a get while no profile is connected (an unrouted job), then pull it as `profile` (None: no header)."""
+        import threading
+        import time
+        out = {}
+
+        def request():
+            out["r"] = s.call("POST", "/request", {"cmd": "get", "site": "example", "env": str(self.home / ".env"),
+                                                   "new": True, "cwd": str(self.home)}, timeout=30)
+        th = threading.Thread(target=request)
+        th.start()
+        for _ in range(500):
+            if kg.jobs.items:
+                break
+            time.sleep(0.02)
+        self.assertIsNone(kg.jobs.items[0].get("profile"), "queued with no profile")
+        h = {"X-Keystand-Engine": "7"} | ({"X-Keystand-Profile": profile} if profile else {})
+        _code, job = s.call("GET", "/next", headers=h, timeout=30)
+        s.call("POST", "/ack", {"id": job["id"]})
+        s.call("POST", "/result", {"id": job["id"], "error": "stopped",
+                                   "errorInfo": {"kind": "no-key", "step": 1, "action": "fill"}})
+        th.join(10)
+        return job
+
+    def test_unrouted_job_gets_the_pulling_profiles_policy(self):
+        # computed at hand-out: never looser than the effective policy of the profile that runs it
+        (kg.HOME / "config.json").write_text(json.dumps({
+            "version": 1, "policy": {"sign_up": True, "magic_links": True},
+            "profilePolicy": {"work@example.com": {"sign_in": False, "sign_up": False},
+                              "b@example.com": {"email_codes": False, "sso_providers": ["github"]}}}))
+        with Server() as s:
+            job = self.pulled_unrouted_get(s, "work@example.com")
+            self.assertEqual(job["args"]["policy"], {"sign_in": False, "sign_up": False, "accept_terms": False,
+                                                     "email_codes": True, "magic_links": True,
+                                                     "sso_providers": ["google", "github", "microsoft"]})
+        reset_state()
+        with Server() as s:
+            job = self.pulled_unrouted_get(s, None)   # no profile header: the strictest across global and every profile
+            self.assertEqual(job["args"]["policy"], {"sign_in": False, "sign_up": False, "accept_terms": False,
+                                                     "email_codes": False, "magic_links": True,
+                                                     "sso_providers": ["github"]})
+
     def test_finish_by_hand_end_to_end(self):
         with Server() as s:
             code, out, job = self.failed_get(s)

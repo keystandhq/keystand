@@ -7,12 +7,17 @@ import { loadProject } from "../core/config.ts";
 import { projectRoot } from "./flow.ts";
 import * as P from "../core/policy.ts";
 
-export async function jobPolicy(home: string, start: string | null, profile: string | null = null): Promise<P.Policy> {
+export async function jobPolicy(
+  home: string,
+  start: string | null,
+  profile: string | null = null,
+  pulled = false,
+): Promise<P.Policy> {
   try {
     const f = join(home, "config.json");
     const d = (await fs.exists(f)) ? JSON.parse(await fs.readText(f)) : {};
     const proj = start ? (await loadProject(await projectRoot(start))).policy : undefined;
-    return P.forConfig(d, profile, proj);
+    return pulled ? P.forPuller(d, profile, proj) : P.forConfig(d, profile, proj);
   } catch {
     return P.deny();
   }

@@ -202,6 +202,17 @@ class ProfilePolicyTest(unittest.TestCase):
         with self.assertRaises(storeconfig.ConfigError):
             storeconfig.check_project({"profilePolicy": {self.WORK: {"sign_up": True}}})
 
+    def test_puller_policy_unknown_gets_the_strictest(self):
+        cfg = {"policy": {"sign_up": True, "magic_links": True},
+               "profilePolicy": {self.WORK: {"sign_in": False}, self.ME: {"sso_providers": ["github"], "magic_links": True}}}
+        self.assertEqual(P.for_puller(cfg, self.WORK, None), P.for_config(cfg, self.WORK, None))
+        self.assertEqual(P.for_puller(cfg, "other@example.org", None)["sign_in"], True, "a profile without overrides: global")
+        for unknown in (None, "", "unknown"):
+            self.assertEqual(P.for_puller(cfg, unknown, {"sign_up": False}), {
+                "sign_in": False, "sign_up": False, "accept_terms": False, "email_codes": True, "magic_links": True,
+                "sso_providers": ["github"]})
+        self.assertEqual(P.strictest({"profilePolicy": {self.WORK: {"x": 1}}}, None), P.DENY)
+
     def test_profile_loosening_refused_without_a_tty(self):
         self.write({"version": 1})
         for js, tin, tout in ((False, Term(False, "yes\n"), Term(False)), (True, Term(True, "yes\n"), Term(True))):

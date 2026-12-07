@@ -163,6 +163,33 @@ export function forConfig(cfg: unknown, profile: string | null | undefined, proj
   }
 }
 
+/** The most restrictive effective policy across the global values and every profile's overrides (each tightened by
+ * the project): what a job gets when the helper can't tell which profile runs it. Broken -> everything off. */
+export function strictest(cfg: unknown, projectPolicy: unknown): Policy {
+  let cands: Policy[];
+  try {
+    if (!isObj(cfg)) throw new PolicyError("config must be a JSON object");
+    const pp = checkProfiles(cfg.profilePolicy);
+    cands = [undefined, ...Object.values(pp)].map((v) => effective(cfg.policy, projectPolicy, v)[0]);
+  } catch (e) {
+    if (e instanceof PolicyError) return deny();
+    throw e;
+  }
+  const out = cands[0];
+  for (const c of cands.slice(1)) {
+    for (const k of BOOLS) out[k] = out[k] && c[k];
+    out.sso_providers = out.sso_providers.filter((p) => c.sso_providers.includes(p));
+  }
+  return out;
+}
+
+/** The policy a job gets when Chrome profile `profile` pulls it (GET /next): that profile's effective policy; an
+ * unknown puller (no profile header) gets the strictest one. */
+export function forPuller(cfg: unknown, profile: string | null | undefined, projectPolicy: unknown): Policy {
+  if (!profile || profile === "unknown") return strictest(cfg, projectPolicy);
+  return forConfig(cfg, profile, projectPolicy);
+}
+
 export function parseValue(name: string, text: string): boolean | string[] {
   if (!(NAMES as readonly string[]).includes(name)) {
     throw new PolicyError(`unknown setting '${name}' (known: ${NAMES.join(", ")})`);

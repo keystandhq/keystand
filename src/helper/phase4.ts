@@ -226,6 +226,7 @@ export async function getRoute(h: Helper, b: Obj): Promise<Res> {
           site,
           minEngine: need,
           seconds: 360,
+          policyStart: cwd ?? env.slice(0, env.lastIndexOf("/")),
         });
       } finally {
         h.inflightMint--;

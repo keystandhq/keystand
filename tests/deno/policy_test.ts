@@ -310,7 +310,8 @@ Deno.test("profilePolicy: both builds compute the same effective policy and the 
   ];
   const script = "import json,sys\nsys.path.insert(0, sys.argv[1])\nfrom kgstores import policy as P\n" +
     "c, ch = json.loads(sys.stdin.read())\n" +
-    "print(json.dumps([[P.for_config(a, b, p) for a, b, p in c], [P.loosened_for(a, b, n) for a, b, n in ch]]))";
+    "print(json.dumps([[P.for_config(a, b, p) for a, b, p in c], [P.loosened_for(a, b, n) for a, b, n in ch],\n" +
+    "                  [P.for_puller(a, b, p) for a, b, p in c]]))";
   const p = new Deno.Command("python3", { args: ["-c", script, ROOT], stdin: "piped", stdout: "piped" }).spawn();
   const w = p.stdin.getWriter();
   await w.write(new TextEncoder().encode(JSON.stringify([cases, changes])));
@@ -320,4 +321,13 @@ Deno.test("profilePolicy: both builds compute the same effective policy and the 
   // deno-lint-ignore no-explicit-any
   assertEquals(changes.map(([a, b, n]) => P.loosenedFor(a as any, b as any, n as P.Name)), py[1]);
   assert(py[1].some((x: unknown[]) => x.length), "the corpus has loosening changes");
+  // computed when a profile pulls the job; an unknown puller (null) gets the strictest across all profiles
+  assertEquals(cases.map(([cfg, prof, proj]) => P.forPuller(cfg, prof, proj)), py[2]);
+  assertEquals(P.forPuller(base, null, null), {
+    ...P.DEFAULTS,
+    sign_in: false,
+    sign_up: true,
+    sso_providers: ["github"],
+  });
+  assertEquals(P.forPuller(base, "unknown", null), P.strictest(base, null));
 });
