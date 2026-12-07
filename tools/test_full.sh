@@ -20,6 +20,7 @@ step extension-build deno task build --check
 step recipe-lint ./keystand-py recipe lint
 step schema python3 tools/schema_check.py
 step pii python3 tools/pii_check.py
+step access python3 tools/access_check.py
 step site deno task site
 echo "full tier: $(( $(date +%s) - start ))s, $( [ $fail = 0 ] && echo 'all passed' || echo 'FAILURES above')"
 exit $fail
