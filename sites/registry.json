@@ -465,6 +465,17 @@
       "evidence": [
         "https://console.apify.com/settings/integrations"
       ]
+    },
+    "linear": {
+      "domains": [
+        "linear.app",
+        "api.linear.app"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://linear.app/settings/account/security",
+        "https://docs.linear.app/concepts/personal-api-keys"
+      ]
     }
   }
 }

@@ -23,7 +23,7 @@
     "source": "https://linear.app/developers/graphql",
     "fetchedAt": "2026-12-05",
     "confidence": "docs",
-    "note": "Docs: create and manage personal API keys in Security & access settings. Needs login."
+    "note": "Live 2026-12-08: Personal API keys section near the bottom of Account > Security; New API key opens the create form at /settings/account/security/api-keys/new (Key name + Create). Keys never expire."
   },
   "keyTypes": {
     "value": {
@@ -48,14 +48,15 @@
   },
   "keyFormat": {
     "value": {
-      "prefix": "lin_api_",
-      "regex": null,
-      "length": null
+      "prefix": "lin_",
+      "note": "48 chars, shown only once"
     },
-    "source": "https://linear.app/developers/graphql",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": "The docs page does not state the format; the lin_api_ prefix comes from outside official docs (key-masks research) and is unconfirmed here."
+    "source": "https://docs.linear.app/concepts/personal-api-keys",
+    "fetchedAt": "2026-12-08",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-08"
+    }
   },
   "envVars": {
     "value": {
@@ -72,17 +73,15 @@
       "method": "POST",
       "header": "Authorization",
       "value": "{key}",
-      "valid": [
-        200
-      ],
-      "invalid": [
-        401
-      ]
+      "body": "{\"query\":\"{viewer{id}}\"}"
     },
-    "source": "https://linear.app/developers/graphql",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": "Send a GraphQL body such as a viewer id query with Content-Type application/json. No Bearer prefix for personal keys. Docs do not state the invalid code; 401 seen with a bogus key on 2026-12-05."
+    "source": "https://docs.linear.app/api-reference",
+    "fetchedAt": "2026-12-08",
+    "confidence": "observed",
+    "note": "Live: bogus key 401 AUTHENTICATION_ERROR, valid key 200.",
+    "run": {
+      "date": "2026-12-08"
+    }
   },
   "managementApi": {
     "value": {
