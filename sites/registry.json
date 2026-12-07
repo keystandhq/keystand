@@ -476,6 +476,29 @@
         "https://linear.app/settings/account/security",
         "https://docs.linear.app/concepts/personal-api-keys"
       ]
+    },
+    "vercel": {
+      "domains": [
+        "vercel.com",
+        "api.vercel.com"
+      ],
+      "reviewed": "2026-12-07",
+      "evidence": [
+        "https://vercel.com/account/settings/tokens",
+        "https://vercel.com/docs/accounts/create-an-access-token"
+      ]
+    },
+    "netlify": {
+      "domains": [
+        "netlify.com",
+        "app.netlify.com",
+        "api.netlify.com"
+      ],
+      "reviewed": "2026-12-07",
+      "evidence": [
+        "https://app.netlify.com/user/applications/personal",
+        "https://docs.netlify.com/api-and-cli/get-started-with-api/"
+      ]
     }
   }
 }
