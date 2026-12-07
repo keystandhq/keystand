@@ -728,12 +728,19 @@ function signInPage(arg) {
     if (!a.emailCode) return stop("email-code", "email-code-unconfigured");
     if (codeFields.length !== 1 || splitBoxes.length >= 4) return stop("email-code", "code-field-unknown");
     if (tried.code) return stop("email-code", "code-rejected");
-    if (!a.code) return { route: "email-code", outcome: "need-code" };
+    if (!a.code) {
+      // A form that shows its code box next to the email box (Kimi): no code has been asked for yet, so the
+      // email step below sends one first; only after that does the run wait for the emailed code.
+      const emailBox = vis('input[type=email], input[name=email], input[autocomplete~=email], input[autocomplete~=username]').filter((el) => !el.closest("[role=search]"));
+      if (!(emailBox.length === 1 && !tried.email && !pw.length && a.profile)) return { route: "email-code", outcome: "need-code" };
+    }
+    if (a.code) {
     const form = codeFields[0].closest("form") || document.body;
     setValue(codeFields[0], String(a.code));
     const sub = vis("button, input[type=submit], [role=button]", form).filter((b) => !disabled(b) && /^(verify|continue|submit|sign ?in|log ?in|next|confirm|done)\b/i.test(label(b)) && !/\bwith\b/i.test(label(b)));
     if (sub.length === 1) click(sub[0]);
     return { route: "email-code", outcome: "filled" };
+    }
   }
   // (c2) the site says it emailed a sign-in link: only with magic_links and the recipe's sender. Background reads it.
   const LINK_SENT = /\b(we('ve| have)? (just )?(sent|emailed) (you )?(an? )?(magic |sign[- ]?in |login |log[- ]?in |verification |confirmation |secure )?link|check your (email|inbox)\b[^.]{0,80}\blink|(magic|sign[- ]?in|login|log[- ]?in) link (has been |was )?(sent|emailed))\b/;
