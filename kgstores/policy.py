@@ -49,7 +49,8 @@ HELP = {
     "sign_in": "sign in for you on a site's login page (SSO with this Chrome profile's account, a password Chrome filled)",
     "sign_up": "create an account on a site when there isn't one (SSO or this profile's email + an emailed code)",
     "accept_terms": "tick a site's terms/privacy checkbox and accept a basic-identity consent screen during a sign-up "
-                    "(only with sign_up; recorded in the key's history)",
+                    "(with sign_up), or a site's updated terms on an existing account (with sign_in); recorded in the "
+                    "key's history",
     "email_codes": "read a sign-in code from this profile's own Gmail and type it into the site",
     "magic_links": "open the one sign-in link a site emailed to this profile's own Gmail (only from the recipe's sender, "
                    "only to the recipe's own domains), in the run's tab",

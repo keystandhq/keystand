@@ -13,6 +13,11 @@
     "/signup",
     "accounts.google.com"
   ],
+  "signIn": {
+    "sso": [
+      "google"
+    ]
+  },
   "steps": [
     {
       "action": "click",

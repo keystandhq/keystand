@@ -387,7 +387,11 @@ async function isLoginPage(tabId, recipe) {
   const t = await chrome.tabs.get(tabId);
   if (onLoginPage(t.url, recipe)) return true;
   if ((await sessionCookiePresent(recipe)) === false) return true;
-  return !!(await inPage(tabId, looksLikeLogin).catch(() => false));
+  if (await inPage(tabId, looksLikeLogin).catch(() => false)) return true;
+  // A full-page "we updated our terms, accept to continue" gate counts too (signin.js handles it, else the human).
+  const p = recipeDomains(recipe).length && signInWhere(t.url, recipeDomains(recipe)) === "site"
+    ? await inSignIn(tabId, { where: "site", probe: true }).catch(() => null) : null;
+  return !!(p && p.termsGate);
 }
 
 // A human is needed (log in, or confirm the password again): show the tab, badge, wait.
@@ -538,7 +542,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
     if ((r.route === "consent" || r.consent) && !r.returning && !log.some((e) => String(e.event).startsWith("consent accepted"))) {
       log.push(signInEvent("consent", { site: recipe.site, provider: r.provider, broad: r.broad === true }));
     }
-    if (r.route === "terms" && !log.some((e) => e.event === "terms accepted")) log.push(signInEvent("terms", { site: recipe.site, url: r.termsUrl, domains }));
+    if ((r.route === "terms" || r.terms) && !log.some((e) => e.event === "terms accepted")) log.push(signInEvent("terms", { site: recipe.site, url: r.termsUrl, domains }));
   }
   say(route || "none", "stopped", "too-many-steps");
   return false;
@@ -1650,6 +1654,8 @@ async function nextUp() {
 }
 
 let polling = false;
+const doneJobs = new Set(); // job ids this SW has started (per SW lifetime): the helper's 5s requeue monitor can
+// race an ack that lands just after it fires, delivering the same job twice; the second take must not run again.
 let stopping = false;
 async function pollLoop() {
   if (polling) return;
@@ -1665,8 +1671,16 @@ async function pollLoop() {
         job = await r.json();
         if (stopping) break; // about to reload: don't ack, so the helper requeues it
         await fetch(`${SERVER}/ack`, { method: "POST", headers: HDR, body: JSON.stringify({ id: job.id }) });
+        if (doneJobs.has(job.id)) continue; // requeue race: a job re-delivered after the 5s monitor raced its ack must not run twice
+        doneJobs.add(job.id);
+        if (doneJobs.size > 200) doneJobs.clear(); // per-SW-lifetime memory; ids are unique per job
       } catch (_) {
-        break; // helper not running; the alarm retries every 30s
+        // Helper down (restarting, or the network dropped): stop the loop - never spin - but retry fast:
+        // a one-shot alarm 1.5s out wakes the SW and re-enters pollLoop, and the 30s "poll" alarm is the
+        // backstop. Before this, a single connection error left the extension dark for the full 30s and
+        // jobs sat unacked (the helper requeues them, the CLI shows a fast empty stop).
+        try { chrome.alarms.create("poll", { when: Date.now() + 1500 }); } catch (_) {}
+        break;
       }
       let body;
       try { body = { id: job.id, ...(await handleJob(job)) }; }
@@ -2298,7 +2312,13 @@ async function pollNextLoop() {
         job = await r.json();
         if (stopping) break;
         await fetch(`${NEXT}/ack`, { method: "POST", headers: auth, body: JSON.stringify({ id: job.id }) });
+        if (doneJobs.has(job.id)) continue; // requeue race: a job re-delivered after the 5s monitor raced its ack must not run twice
+        doneJobs.add(job.id);
+        if (doneJobs.size > 200) doneJobs.clear(); // per-SW-lifetime memory; ids are unique per job
       } catch (_) {
+        // Helper down: stop the loop - never spin - but retry fast via a one-shot alarm (the 30s "poll"
+        // alarm stays the backstop). See the same note in pollLoop.
+        try { chrome.alarms.create("poll", { when: Date.now() + 1500 }); } catch (_) {}
         break;
       }
       let body;
