@@ -2,7 +2,14 @@
 // formats), and the lint rules around it (including the per-site emailVerify block).
 import { assert, assertEquals } from "./_assert.ts";
 import { allowTestRoots, readJson, ROOT } from "./_helpers.ts";
-import { extractGmailCode, gmailSearchUrl, pickGmailLink, stepOp, substituteCode } from "../../src/extension/replay.ts";
+import {
+  extractGmailCode,
+  gmailSearchUrl,
+  pickGmailLink,
+  pickGmailRow,
+  stepOp,
+  substituteCode,
+} from "../../src/extension/replay.ts";
 import { lintV1 } from "../../src/core/recipe/lint_v1.ts";
 import { lintV2, type Registry } from "../../src/core/recipe/lint_v2.ts";
 import { v1ToV2, v2ToV1 } from "../../src/core/recipe/convert.ts";
@@ -47,6 +54,32 @@ Deno.test("extractGmailCode: codes near code-ish words, spaced and dashed forms;
   assertEquals(extractGmailCode("Your API key sk_live_482913 was created"), null); // no code-ish word
   assertEquals(extractGmailCode("Invoice #10234 for $1,234 due soon"), null);
   assertEquals(extractGmailCode(""), null);
+});
+
+Deno.test("extractGmailCode: the candidate nearest a code-ish word; upper-case alphanumeric codes; a code then a time", () => {
+  assertEquals(
+    extractGmailCode("Order 482913 shipped. Your verification code is 771204. Call 5551234 for help"),
+    "771204",
+  );
+  assertEquals(extractGmailCode("Here's your one-time sign-in code 615204 Use the code to sign in."), "615204");
+  assertEquals(extractGmailCode("Your code: X7K9QP2 (expires soon)"), "X7K9QP2");
+  assertEquals(extractGmailCode("Your code expires in 20 minutes"), null); // a word, not a code
+  assertEquals(extractGmailCode("Your verification code is 482913 11:58 AM"), "482913");
+  assertEquals(extractGmailCode("code 482 913"), "482913");
+});
+
+Deno.test("pickGmailRow: the newest row from the sender inside the window, else -1", () => {
+  const now = Date.UTC(2026, 11, 7, 12, 0);
+  const rows = [
+    { email: "news@other.example", text: "Other", at: now - 60000 },
+    { email: "donotreply@sender.example", text: "Sender code", at: now - 120000 },
+    { email: "donotreply@sender.example", text: "Sender code", at: now - 3600000 },
+  ];
+  assertEquals(pickGmailRow(rows, { from: "sender", sinceMinutes: 20, now }), 1);
+  assertEquals(pickGmailRow(rows, { from: "nobody", sinceMinutes: 20, now }), -1);
+  assertEquals(pickGmailRow([rows[2]], { from: "sender", sinceMinutes: 20, now }), -1); // too old
+  assertEquals(pickGmailRow([{ ...rows[2], at: null }], { from: "sender", sinceMinutes: 20, now }), 0); // no date: search decides
+  assertEquals(pickGmailRow([], { now }), -1);
 });
 
 Deno.test("pickGmailLink: hosts allowlist first, then link-looking words; https only; junk skipped", () => {

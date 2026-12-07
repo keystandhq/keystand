@@ -771,11 +771,10 @@ async function gmailFetch(op, where = {}, intoTab = null) {
     if (!rows.length) {
       throw new RunError("no-email", `No message in the inbox${op.from ? ` from "${op.from}"` : ""} in the last ${op.since || 15} min (${seen})`, where);
     }
-    const pick = from
-      ? rows.findIndex((r) => (r.email || "").toLowerCase().includes(from) || r.text.toLowerCase().includes(from))
-      : 0;
+    // the newest row from the sender, inside the window (never an older one, never anyone else's)
+    const pick = KR6.pickGmailRow(rows, { from, sinceMinutes: op.since });
     if (pick < 0) {
-      throw new RunError("no-email", `No message from "${op.from}" among ${rows.length} recent row(s)`, where);
+      throw new RunError("no-email", `No message${op.from ? ` from "${op.from}"` : ""} in the last ${op.since || 15} min among ${rows.length} recent row(s)`, where);
     }
     const row = rows[pick];
     if (op.want === "link") { // confirmation link: open the conversation, choose from the real hrefs
@@ -800,12 +799,20 @@ async function gmailFetch(op, where = {}, intoTab = null) {
       return { link, from: row.email || null, text: row.text.slice(0, 160) };
     }
     let code = KR6.extractGmailCode(row.text);
-    if (!code) { // not in the list preview: open the conversation and read the message body (text only)
-      await inPage(tab.id, KR6.gmailOpenRow, pick >= 0 ? pick : 0).catch(() => {});
-      for (let i = 0; i < 6 && !code; i++) {
+    if (!code) { // not in the list preview: open THAT conversation and read its newest message's body
+      // The body text stays in this function: only the extracted code leaves it (never logged, never returned).
+      await inPage(tab.id, KR6.gmailOpenRow, pick).catch(() => {});
+      let expanded = false;
+      for (let i = 0; i < 10 && !code; i++) {
         await sleep(900);
+        const t = await chrome.tabs.get(tab.id).catch(() => null);
+        if (!t || !/^https:\/\/mail\.google\.com\//.test(t.url || "")) break; // left Gmail: read nothing more
         const body = await inPage(tab.id, KR6.gmailBodyText).catch(() => null);
-        if (body) code = KR6.extractGmailCode(body);
+        if (body) { code = KR6.extractGmailCode(body); continue; } // no code yet: it may still be loading
+        // The row click didn't open it: the same conversation by its thread id (no click at all).
+        if (i === 2 && row.thread) await inPage(tab.id, KR6.gmailOpenThread, row.thread).catch(() => {});
+        // Open, but its newest message is collapsed: expand that one message, once.
+        if (i >= 3 && !expanded) expanded = !!(await inPage(tab.id, KR6.gmailExpandNewest).catch(() => false));
       }
     }
     return { code: code || null, from: row.email || null, text: row.text.slice(0, 160) };
