@@ -22,6 +22,7 @@ Code: `kgstores/policy.py`, `src/core/policy.ts` (values and rules), `src/cli/se
 | `delete_click_approval` | `popup`, `trusted` | `popup` | a drive `rowclick` on a delete/revoke-like button |
 | `recipe_review` | `popup`, `trusted` | `popup` | saving a learned or healed recipe the injection check flags for review |
 | `consent` | `basic_only`, `any` | `basic_only` | which OAuth consent screens a sign-up may accept (still needs `sign_up` and `accept_terms`) |
+| `anonymous_telemetry` | off, on | on | the `keystand` CLI's anonymous usage events ([telemetry.md](telemetry.md)); per machine: never per Chrome profile, never part of a job's policy |
 
 The sign-in settings are described in detail in [agent-sign-in.md](agent-sign-in.md#settings). The approval modes:
 
@@ -50,7 +51,11 @@ the settings say.
   replace the global ones for jobs that profile runs (looser or tighter).
 - **Projects only tighten**: `.keystand.json` `{"policy": {"mint_approval": "popup"}}` makes this project stricter;
   a looser value there is ignored (and shown as ignored).
-- **No environment variable loosens** anything; none is read.
+- **No environment variable loosens** anything; none is read, except that `KEYSTAND_TELEMETRY=0` and
+  `DO_NOT_TRACK=1` turn `anonymous_telemetry` off (they can't turn it on).
+- **`anonymous_telemetry` is per machine**: global config and a project's `.keystand.json` (off only); `--profile`
+  and `profilePolicy` refuse it. On by default, so turning it off is tightening (anyone may) and turning it on is
+  loosening (a human at a terminal). `keystand-py` accepts and shows it but sends nothing.
 - **Computed at hand-out**: the helper computes the effective value when the approval is needed, for the Chrome profile
   the job is routed to and the project it was made for; a job pulled by an unknown profile gets the strictest value
   across all profiles. A broken config, or a job without a policy, gets the strictest: `popup` everywhere, sign-in off.

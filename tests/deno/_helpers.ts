@@ -30,6 +30,7 @@ function cleanEnv(home: string): Record<string, string> {
     if (!k.startsWith("KEYSTAND_") && !k.startsWith("KEYRACK_") && !k.startsWith("KEYGAL_")) env[k] = v;
   }
   env.HOME = home;
+  env.DO_NOT_TRACK = "1"; // CLIs under test never record or send anonymous telemetry (telemetry_test.ts unsets it)
   return env;
 }
 

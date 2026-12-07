@@ -398,7 +398,7 @@ export const REF: Record<string, Ref> = {
     flags: [
       [
         "<name>",
-        "`sign_in`, `sign_up`, `accept_terms`, `email_codes`, `magic_links`, `sso_providers`, `mint_approval`, `revoke_approval`, `delete_click_approval` (popup|trusted), `recipe_review` (popup|trusted) or `consent` (basic_only|any).",
+        "`sign_in`, `sign_up`, `accept_terms`, `email_codes`, `magic_links`, `sso_providers`, `mint_approval`, `revoke_approval`, `delete_click_approval` (popup|trusted), `recipe_review` (popup|trusted), `consent` (basic_only|any) or `anonymous_telemetry` (on|off; per machine, no `--profile`; see [telemetry](/docs/telemetry/)).",
       ],
       ["--all trusted-defaults", "With `set`: several settings in one go, one `yes`."],
       ["--profile EMAIL", "That Chrome profile only (it must be one Keystand has seen: `keystand profiles`)."],
@@ -413,7 +413,26 @@ export const REF: Record<string, Ref> = {
     ],
     humanOnly:
       "Turning a setting on (or anything that loosens one) needs a person typing `yes` at a terminal; `--json` and agents can't.",
-    related: ["profiles", "get"],
+    related: ["profiles", "get", "telemetry"],
+  },
+  telemetry: {
+    group: "settings",
+    summary:
+      "The anonymous usage events this machine's `keystand` sends (command, site, outcome; no keys, accounts, IP or ID), at most once a day. On by default; off with `keystand settings set anonymous_telemetry off`, `KEYSTAND_TELEMETRY=0` or `DO_NOT_TRACK=1`.",
+    about:
+      "Every field and the server's source: [telemetry](/docs/telemetry/). The Chrome extension and the helper send nothing.",
+    subs: [
+      ["telemetry show", "The queued events and the exact JSON the next batch would send."],
+      ["telemetry status", "On or off, and why (the setting, a project, or an environment variable)."],
+    ],
+    flags: [J],
+    examples: [
+      ["keystand telemetry show"],
+      ["keystand telemetry status"],
+      ["keystand settings set anonymous_telemetry off", "no usage events from this machine"],
+    ],
+    humanOnly: "Turning it back on (`settings set anonymous_telemetry on`) needs a person typing `yes` at a terminal.",
+    related: ["settings"],
   },
   // ------------------------------------------------------------------ profiles
   profiles: {

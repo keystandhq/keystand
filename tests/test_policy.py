@@ -45,7 +45,9 @@ class PolicyTest(unittest.TestCase):
         self.assertEqual(vals, {"sign_in": True, "sign_up": False, "accept_terms": False, "email_codes": True,
                                 "magic_links": False, "sso_providers": ["google", "github", "microsoft"],
                                 "mint_approval": "popup", "revoke_approval": "popup", "delete_click_approval": "popup",
-                                "recipe_review": "popup", "consent": "basic_only", "trusted_clicks": "delete_only"})
+                                "recipe_review": "popup", "consent": "basic_only", "trusted_clicks": "delete_only",
+                                "anonymous_telemetry": True})
+        self.assertNotIn("anonymous_telemetry", P.for_job(None, None), "a job never carries per-machine settings")
         self.assertEqual(set(src.values()), {"default"})
 
     def test_project_only_tightens(self):
@@ -441,6 +443,41 @@ class SignInHistoryTest(unittest.TestCase):
         self.assertEqual(len(lines), 1)
         self.assertTrue(lines[0].endswith("terms accepted example https://app.example.com/terms"), lines)
         self.assertEqual(kgfacts.events_from_lines(lines)[0]["event"], "terms accepted")
+
+
+class MachineSettingsTest(unittest.TestCase):
+    """anonymous_telemetry (docs/telemetry.md): this build sends nothing, but reads the shared config without
+    crashing, shows the setting, and changes it under the same rules (off anywhere, on only at a TTY)."""
+
+    def test_accepted_shown_and_gated(self):
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d)
+            (home / "config.json").write_text(json.dumps({"policy": {"anonymous_telemetry": False}}))
+            vals, src = P.effective({"anonymous_telemetry": False})
+            self.assertFalse(vals["anonymous_telemetry"])
+            self.assertTrue(P.effective()[0]["anonymous_telemetry"], "on by default")
+            self.assertNotIn("anonymous_telemetry", P.for_config({"policy": {"anonymous_telemetry": False}}, None, None))
+            self.assertFalse(P.effective(None, {"anonymous_telemetry": False})[0]["anonymous_telemetry"])
+            self.assertTrue(P.effective({"anonymous_telemetry": False}, {"anonymous_telemetry": True})[0]
+                            ["anonymous_telemetry"] is False, "a project can't turn it on")
+            with self.assertRaises(P.PolicyError):
+                P.check_profiles({"me@example.com": {"anonymous_telemetry": False}})
+            out = io.StringIO()
+            self.assertEqual(P.show(home, out=out), 0)
+            self.assertIn("anonymous_telemetry", out.getvalue())
+            writes = []
+            rc = P.set_value(home, "anonymous_telemetry", "on", stdin=Term(False), stdout=Term(False),
+                             write=lambda p, d: writes.append(d))
+            self.assertEqual((rc, writes), (2, []), "turning it on needs a human at a terminal")
+            rc = P.set_value(home, "anonymous_telemetry", "on", stdin=Term(True, "yes\n"), stdout=Term(True),
+                             write=lambda p, d: writes.append(d))
+            self.assertEqual(rc, 0)
+            self.assertTrue(writes[-1]["policy"]["anonymous_telemetry"])
+            (home / "config.json").write_text("{}")
+            rc = P.set_value(home, "anonymous_telemetry", "off", as_json=True, stdin=Term(False), stdout=Term(False),
+                             write=lambda p, d: writes.append(d))
+            self.assertEqual(rc, 0)
+            self.assertFalse(writes[-1]["policy"]["anonymous_telemetry"])
 
 
 if __name__ == "__main__":

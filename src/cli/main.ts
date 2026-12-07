@@ -39,6 +39,8 @@ import * as pf from "./profiles.ts";
 import * as pick from "./pick.ts";
 import { cmdSettings } from "./settings.ts";
 import * as port from "./port.ts";
+import * as T from "../core/telemetry.ts";
+import { cmdTelemetry, projectPolicy } from "./telemetry.ts";
 
 // ---------- tiny argv parser ----------
 interface Args {
@@ -439,10 +441,36 @@ usage:
   keystand doctor [--json]            helper, extension, config, stores, ledger
   keystand settings [--json] [--profile EMAIL] | settings set <name> <value> [--profile EMAIL] | settings set --all trusted-defaults | settings unset <name> --profile EMAIL|--all-profiles   sign-in and approval settings (mint_approval, revoke_approval, ...), globally or per Chrome profile (only you can loosen one)
   keystand profiles [--json] | profiles scan [site...] [--json] | profiles set <site> <profile> | profiles unset <site> [profile]
+  keystand telemetry show [--json] | telemetry status [--json]   the anonymous usage events queued here and the exact JSON sent next; on/off and why (off: keystand settings set anonymous_telemetry off)
   keystand skill-md                   print the agent skill (skills/keystand/SKILL.md)
   keystand licenses | permissions | --version`;
 
+/** The command, then its anonymous usage event (src/core/telemetry.ts; never throws, never changes the exit code). */
 export async function main(argv: string[]): Promise<number> {
+  const started = Date.now();
+  let code = 1;
+  try {
+    code = await dispatch(argv);
+    return code;
+  } catch (e) {
+    T.note({ kind: "exception" });
+    throw e;
+  } finally {
+    if (telemetryHome && T.active()) {
+      try {
+        await T.finish(
+          { home: telemetryHome, version: VERSION, projectPolicy: await projectPolicy() },
+          code,
+          Date.now() - started,
+        );
+      } catch { /* never */ }
+    }
+  }
+}
+
+let telemetryHome: string | null = null;
+
+async function dispatch(argv: string[]): Promise<number> {
   try {
     // `recipe bundle --version N` is the feed version, not this binary's
     if (argv[0] === "recipe" && argv[1] === "bundle") {
@@ -467,9 +495,12 @@ export async function main(argv: string[]): Promise<number> {
       out(SKILL_MD.trimEnd());
       return 0;
     }
+    T.begin(cmd);
     const w = await world();
+    telemetryHome = w.home;
     const c: next.Ctx = { home: w.home, places: w.places, repo: w.repo, registry: await registry(w), out, err };
     const rest1 = a.pos.slice(1);
+    if (["get", "info", "heal"].includes(cmd) && rest1[0] && rest1[0] !== "apply") T.note({ site: rest1[0] });
     switch (cmd) {
       case "serve":
         return await next.cmdServe(c, a.flags);
@@ -520,6 +551,8 @@ export async function main(argv: string[]): Promise<number> {
         return await p4.cmdPerms(c, rest1, a.flags, a.multi);
       case "settings":
         return await cmdSettings(c, rest1, a.flags);
+      case "telemetry":
+        return await cmdTelemetry(c, rest1, a.flags);
       case "stores":
         return await p4.cmdStores(c, a.flags);
       case "where":
@@ -621,6 +654,7 @@ export async function main(argv: string[]): Promise<number> {
     return 2;
   } catch (e) {
     if (e instanceof UsageError) {
+      T.note({ kind: "usage" });
       err(`keystand: ${e.message}`);
       return 2;
     }

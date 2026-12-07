@@ -1,0 +1,149 @@
+// keystand-telemetry: the Cloudflare Worker behind https://telemetry.keystand.dev (docs/telemetry.md). Zero deps.
+//
+// POST /v1/events takes one batch of anonymous usage events from the keystand CLI, validates every field against the
+// same allowlists the CLI uses (src/core/telemetry_schema.ts; any bad field rejects the whole batch), inserts the
+// rows into D1 and answers 204. Anything else is 404. It never reads or stores the IP or any header except
+// Content-Length / Content-Type (the per-IP rate limit is a Cloudflare rule at the edge; nothing here sees it).
+// A daily cron deletes rows older than RETENTION_DAYS.
+import { batchProblem, type Event, MAX_BODY, MAX_EVENTS } from "../../../src/core/telemetry_schema.ts";
+
+export const RETENTION_DAYS = 180;
+
+/** The slice of the D1 binding this Worker uses. */
+export interface D1Stmt {
+  bind(...v: unknown[]): D1Stmt;
+}
+export interface D1 {
+  prepare(sql: string): D1Stmt;
+  batch(stmts: D1Stmt[]): Promise<unknown>;
+}
+export interface Env {
+  DB: D1;
+}
+
+const EVENT_COLS = [
+  "received_day",
+  "ts",
+  "action",
+  "step",
+  "outcome",
+  "kind",
+  "site",
+  "store",
+  "duration",
+  "version",
+  "os",
+  "browser",
+  "run",
+  "install_age",
+  "first_key",
+] as const;
+export const INSERT_EVENT = `INSERT INTO events (${EVENT_COLS.join(", ")}) VALUES (${
+  EVENT_COLS.map(() => "?").join(", ")
+})`;
+export const INSERT_BATCH = "INSERT INTO batches (received_day, version, os, install_age, events) VALUES (?, ?, ?, ?, ?)";
+
+const empty = (status: number) => new Response(null, { status });
+
+/** The body as a batch, or the HTTP status to refuse it with. Pure: the unit tests call it directly. */
+export function parseBatch(text: string): { events: Event[] } | { status: number; why: string } {
+  if (new TextEncoder().encode(text).length > MAX_BODY) return { status: 413, why: "too large" };
+  let d: unknown;
+  try {
+    d = JSON.parse(text);
+  } catch {
+    return { status: 400, why: "not JSON" };
+  }
+  const p = batchProblem(d);
+  if (p) return { status: 400, why: p };
+  return { events: (d as { events: Event[] }).events };
+}
+
+/** The statements for one valid batch: one row per event, and one batches row (the day's active-install count by
+ * version, os and install age; no id of any kind). */
+export function statements(db: D1, events: Event[], day: string): D1Stmt[] {
+  const ins = db.prepare(INSERT_EVENT);
+  const rows = events.map((e) =>
+    ins.bind(
+      day,
+      e.ts,
+      e.action,
+      e.step,
+      e.outcome,
+      e.kind,
+      e.site,
+      e.store,
+      e.duration,
+      e.version,
+      e.os,
+      e.browser,
+      e.run,
+      e.install_age,
+      e.first_key ? 1 : 0,
+    )
+  );
+  const last = events[events.length - 1];
+  return [...rows, db.prepare(INSERT_BATCH).bind(day, last.version, last.os, last.install_age, events.length)];
+}
+
+async function readCapped(req: Request): Promise<string | null> {
+  const len = Number(req.headers.get("content-length") ?? "0");
+  if (len > MAX_BODY) return null;
+  if (!req.body) return "";
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    n += value.length;
+    if (n > MAX_BODY) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(n);
+  let o = 0;
+  for (const c of chunks) {
+    all.set(c, o);
+    o += c.length;
+  }
+  return new TextDecoder().decode(all);
+}
+
+export async function handle(req: Request, env: Env, now = Date.now()): Promise<Response> {
+  const url = new URL(req.url);
+  if (url.pathname !== "/v1/events" || req.method !== "POST") return empty(404);
+  if (!(req.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json")) return empty(415);
+  const text = await readCapped(req);
+  if (text === null) return empty(413);
+  const b = parseBatch(text);
+  if ("status" in b) return empty(b.status);
+  if (b.events.length > MAX_EVENTS) return empty(400);
+  const day = new Date(now).toISOString().slice(0, 10);
+  await env.DB.batch(statements(env.DB, b.events, day));
+  return empty(204);
+}
+
+/** The daily cleanup: rows older than RETENTION_DAYS (by the day they arrived). */
+export function cleanupStatements(db: D1, now = Date.now()): D1Stmt[] {
+  const cutoff = new Date(now - RETENTION_DAYS * 86_400_000).toISOString().slice(0, 10);
+  return [
+    db.prepare("DELETE FROM events WHERE received_day < ?").bind(cutoff),
+    db.prepare("DELETE FROM batches WHERE received_day < ?").bind(cutoff),
+  ];
+}
+
+export default {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    try {
+      return await handle(req, env);
+    } catch {
+      return empty(500); // never echoes anything back
+    }
+  },
+  async scheduled(_ev: unknown, env: Env): Promise<void> {
+    await env.DB.batch(cleanupStatements(env.DB));
+  },
+};

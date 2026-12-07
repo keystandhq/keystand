@@ -830,6 +830,22 @@ ${pre(`<span class="t-dim">$</span> ${CLI} get groq --to op:vault=Dev\n<span cla
         })() + from("docs/settings.md", "docs/agent-sign-in.md", "docs/cli.md"),
     },
     {
+      path: "telemetry",
+      nav: "Anonymous telemetry",
+      section: "Concepts",
+      title: "Anonymous telemetry",
+      desc:
+        `Exactly what ${CLI} sends: one anonymous event per command (command, site, outcome; no keys, accounts, IP or ID), at most once a day, and how to turn it off.`,
+      body: () =>
+        `<p class="lede">The ${CLI} command-line tool sends a few anonymous usage events so we can see which sites and steps break. The Chrome extension sends nothing. Turn it off with <code>${CLI} settings set anonymous_telemetry off</code>.</p>` +
+        mdSections("docs/telemetry.md", [
+          "Turn it off",
+          "What is sent",
+          "How it is sent",
+          "The server",
+        ]) + from("docs/telemetry.md"),
+    },
+    {
       path: "concepts/multi-machine",
       nav: "Several machines",
       section: "Concepts",

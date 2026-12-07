@@ -68,6 +68,7 @@ Needs Python 3.9+ (stock macOS `python3` works) and nothing else.
 - `keystand`: local helper and CLI (Python standard library only; uses `cryptography` if installed).
 - `recipes/*.json`: the first-party recipe library (CC-BY-4.0), published as a signed feed.
 - `tools/`: signing, verification, schema/PII checks and the nightly canary. `tests/`: unit tests and `tests/recordings/` (sanitized page/response replays).
+- `telemetry/worker/`: the receiver for the `keystand` CLI's anonymous usage events (command, site, outcome; no keys, accounts, IP or ID; on by default, off with `keystand settings set anonymous_telemetry off` or `DO_NOT_TRACK=1`; the extension sends nothing): [docs/telemetry.md](docs/telemetry.md).
 - `skills/keystand/SKILL.md`: the agent skill (`keystand-py skill-md` prints it; `npx skills add indraneelk/keystand` will find it).
 
 ## Where keys go (stores)

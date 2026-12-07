@@ -797,7 +797,7 @@ const LEGAL: Record<string, string> = {
   terms:
     `The terms for using ${BRAND}: the CLI and helper, the Chrome extension, the signed recipe feed and this website. Provided as is, without warranty.`,
   privacy:
-    `How ${BRAND} handles your data: it runs on your computer, your API keys never reach us, and there is no analytics or telemetry.`,
+    `How ${BRAND} handles your data: it runs on your computer, your API keys never reach us, the extension sends nothing, and the CLI's anonymous usage events turn off with one command.`,
 };
 async function renderTerms(name = "terms"): Promise<string> {
   const src = await Deno.readTextFile(`${ROOT}legal/${name}.md`);

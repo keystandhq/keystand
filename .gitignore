@@ -26,3 +26,8 @@ extension/recipes.json.sig
 
 # private maintainer notes (Claude Code loads it)
 CLAUDE.local.md
+
+# telemetry Worker: the local deploy config (real D1 id) and wrangler state
+telemetry/worker/wrangler.local.toml
+telemetry/worker/.wrangler/
+telemetry/worker/node_modules/

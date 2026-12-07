@@ -138,7 +138,8 @@ only to your own computer.
 > - It acts only on the site you asked for (the domains in that site's recipe), its sign-in pages, and Google, GitHub or
 >   Microsoft sign-in if you allow it. It never types or reads a password. CAPTCHAs, phone codes, passkeys and payments
 >   stay yours.
-> - Keys go only to the helper on 127.0.0.1. Nothing is sent to Keystand's authors: no account, no analytics.
+> - Keys go only to the helper on 127.0.0.1. The extension sends nothing to Keystand's authors: no account, no
+>   analytics. (The separate `keystand` command-line tool sends anonymous usage events, off with one command.)
 > - Reading sign-in codes from Gmail is off unless you turn it on.
 > - Recipes (how to reach each site's key page) ship inside the extension; updates come only through your helper.
 >

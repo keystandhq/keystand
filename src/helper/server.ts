@@ -46,6 +46,7 @@ import * as multi from "./multi.ts";
 import * as drive from "./drive.ts";
 import { loginAnswer, SENDER_RE, SIGNIN_DRIVE_ROUTES, SIGNIN_FILLS, signInOf, signinResult } from "./signindrive.ts";
 import { deny } from "../core/policy.ts";
+import { saveBrowser } from "../core/telemetry.ts";
 
 /** Header names, newest first: X-Keystand<suffix>, else the Keyrack-era X-Keyrack<suffix>, else the KeyGal-era
  * X-KeyGal<suffix> (an extension or CLI from before the rename). The first one present wins. */
@@ -532,6 +533,7 @@ export class Helper {
         if (!this.touched.has(prof) || Date.now() - this.touched.get(prof)! > 300_000) {
           this.touched.set(prof, Date.now());
           await this.updateSites((d) => sites.touchProfile(d, prof));
+          await saveBrowser(this.o.home, req.headers.get("User-Agent")); // one word for telemetry's browser field
         }
         let job = await this.jobs.get(prof, eng, this.o.pollSeconds * 1000);
         if (!job) return new Response(null, { status: 204 });

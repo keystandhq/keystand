@@ -69,7 +69,8 @@ export const CHECK_HOSTS: readonly string[] = [
   "sentry.io",
   "us.posthog.com",
 ];
-const ENV = "--allow-env=HOME,USER,LOGNAME,LANG,LC_ALL,TMPDIR,PATH,NO_COLOR,KEYSTAND_*,KEYRACK_*,KEYGAL_*";
+// DO_NOT_TRACK: read only to turn anonymous telemetry off (docs/telemetry.md)
+const ENV = "--allow-env=HOME,USER,LOGNAME,LANG,LC_ALL,TMPDIR,PATH,NO_COLOR,DO_NOT_TRACK,KEYSTAND_*,KEYRACK_*,KEYGAL_*";
 export const API_MINT_HOSTS = ["api.cloudflare.com"];
 export const STORE_CLIS = [
   "security",
@@ -189,6 +190,8 @@ export const STORE_AUTH_ENV: readonly string[] = [
   "XDG_RUNTIME_DIR",
 ];
 /** REST stores (Infisical cloud, Render, a local dev Vault/OpenBao); self-hosted addresses need a local build. */
+/** Anonymous usage events (src/core/telemetry_schema.ts HOST; docs/telemetry.md): the CLI only, never the helper. */
+export const TELEMETRY_HOST = "telemetry.keystand.dev";
 export const STORE_REST_HOSTS = ["app.infisical.com", "api.render.com", "127.0.0.1:8200"];
 const ENV4 = `${ENV},${STORE_AUTH_ENV.join(",")}`;
 const NET4 = [HELPER_NEXT, FEED_HOST, ...CHECK_HOSTS, ...API_MINT_HOSTS, ...STORE_REST_HOSTS]
@@ -200,13 +203,13 @@ const NET4 = [HELPER_NEXT, FEED_HOST, ...CHECK_HOSTS, ...API_MINT_HOSTS, ...STOR
 export const PHASE4_CLI: Profile = {
   name: "phase4-cli",
   why: "read and write ~/.keystand (ledger, keystand.db) and your project's .env files, only through Keystand's " +
-    "folder guard; network: the keystand helper, the recipes' check endpoints, Cloudflare's API and the REST " +
-    "stores; run only the store CLIs and git; system info: the hostname only (the default machine label in key facts)",
+    "folder guard; network: the keystand helper, the recipes' check endpoints, Cloudflare's API, the REST " +
+    "stores and the anonymous telemetry endpoint (once a day at most; keystand telemetry status); run only the store CLIs and git; system info: the hostname only (the default machine label in key facts)",
   flags: [
     "--no-prompt",
     "--allow-read",
     "--allow-write",
-    `--allow-net=${NET4.join(",")}`,
+    `--allow-net=${[...NET4, TELEMETRY_HOST].join(",")}`,
     `--allow-run=${STORE_CLIS.join(",")}`,
     ENV4,
     "--allow-sys=hostname",

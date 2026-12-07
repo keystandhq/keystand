@@ -117,6 +117,7 @@ const NET_OK = [
   "/src/helper/recovery.ts",
   "/src/cli/next.ts",
   "/src/cli/dryrun.ts",
+  "/src/core/telemetry.ts", // the one anonymous-telemetry POST (docs/telemetry.md; its host is baked, CLI only)
 ];
 
 Deno.test("only src/core/fs.ts touches the file system; only the helper and its client spawn or connect", async () => {

@@ -28,6 +28,7 @@ import * as multi from "../helper/multi.ts";
 import { keyFlags, recipePrefix, rotateGate } from "../helper/sitekeys.ts";
 import * as where from "../helper/where.ts";
 import { call, type Ctx, HelperDown, UsageError } from "./next.ts";
+import * as T from "../core/telemetry.ts";
 
 type Obj = Record<string, any>;
 type Flags = Record<string, string | true>;
@@ -54,6 +55,7 @@ export function describeCandidate(c: Obj): string {
 
 /** Print a keystand.result/1 (the Python `emit`). */
 export function emit(c: Ctx, res: Obj, asJson: boolean): number {
+  T.noteResult(res);
   if (asJson) {
     c.out(dumps(res, { indent: 2 }));
     return res.exit;
@@ -134,6 +136,7 @@ export async function requestGet(c: Ctx, fl: Flow, site: string, o: Obj, quiet: 
     [st, r] = await call(c.home, "POST", "/p4/get", body, 400_000);
   } catch (x) {
     if (!(x instanceof HelperDown)) throw x;
+    T.note({ kind: "helper-down" });
     return result("needs_human", {
       site,
       human: human(
@@ -144,6 +147,7 @@ export async function requestGet(c: Ctx, fl: Flow, site: string, o: Obj, quiet: 
   }
   r = r ?? {};
   if (st === 200 && r.result) return r.result;
+  T.note({ kind: r.errorInfo?.kind ?? r.kind ?? (st === 504 ? "timeout" : null) });
   let res: Obj = result("error", { site, error: String(r.error ?? st) });
   if (st === 409 || st === 504) {
     res = result("needs_human", { site, human: human(String(r.error ?? st), `keystand get ${site}`) });
@@ -980,6 +984,7 @@ function rotator(c: Ctx, fl: Flow, f: Flags, recipes: Obj): Rotator {
 }
 
 export function emitRotate(c: Ctx, res: Obj, asJson: boolean): number {
+  T.noteResult(res);
   if (asJson) {
     c.out(dumps(res, { indent: 2 }));
     return res.exit;

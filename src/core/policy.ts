@@ -7,9 +7,15 @@
 // here. Loosening (any change that makes the effective policy of any profile, or of an unrouted job, looser) needs a
 // human at a real terminal (src/cli/settings.ts); tightening works anywhere. Every get job carries
 // `forConfig(...)` for the profile it is routed to; the extension denies everything when a job carries none.
+// MACHINE settings (anonymous_telemetry) are per machine, not per job: global config and project (tightening) only,
+// never in profilePolicy, and never in a job's policy (forJob/forConfig/strictest leave them out).
 
 export const PROVIDERS = ["google", "github", "microsoft"] as const;
 export const BOOLS = ["sign_in", "sign_up", "accept_terms", "email_codes", "magic_links"] as const;
+/** Per-machine on/off settings (docs/telemetry.md): off is the tight value, like the BOOLS. */
+export const MACHINE_BOOLS = ["anonymous_telemetry"] as const;
+export type MachineName = typeof MACHINE_BOOLS[number];
+export const isMachine = (k: string): k is MachineName => (MACHINE_BOOLS as readonly string[]).includes(k);
 /** Approval modes, strictest first (the index is how loose); the first is the default and what a broken file gives. */
 export const ENUMS = {
   mint_approval: ["popup", "terminal", "trusted"],
@@ -30,6 +36,7 @@ export const NAMES = [
   "recipe_review",
   "consent",
   "trusted_clicks",
+  ...MACHINE_BOOLS,
 ] as const;
 export type Name = typeof NAMES[number];
 export interface Policy {
@@ -46,6 +53,10 @@ export interface Policy {
   consent: string;
   trusted_clicks: string;
 }
+/** What `keystand settings` shows and changes: the job policy plus the machine settings. */
+export interface Settings extends Policy {
+  anonymous_telemetry: boolean;
+}
 export type Value = boolean | string | string[];
 export const APPROVAL_DEFAULTS = Object.fromEntries(ENUM_NAMES.map((k) => [k, ENUMS[k][0]])) as Record<
   EnumName,
@@ -60,6 +71,9 @@ export const DEFAULTS: Policy = {
   sso_providers: [...PROVIDERS],
   ...APPROVAL_DEFAULTS,
 };
+/** The machine settings' defaults: anonymous_telemetry is on (opt-out; docs/telemetry.md). */
+export const MACHINE_DEFAULTS: Record<MachineName, boolean> = { anonymous_telemetry: true };
+export const SETTINGS_DEFAULTS: Settings = { ...DEFAULTS, ...MACHINE_DEFAULTS };
 export const deny = (): Policy => ({
   sign_in: false,
   sign_up: false,
@@ -107,6 +121,8 @@ export const HELP: Record<Name, string> = {
     "session that saw hidden instructions to an AI agent always asks in the popup)",
   consent: "which OAuth consent screens a sign-up may accept (with sign_up and accept_terms): basic_only = basic " +
     "identity (name, email, picture); any = broader access too (recorded in the key's history)",
+  anonymous_telemetry: "send anonymous usage events (command, site, outcome; no keys, accounts, IP or ID) once " +
+    "a day; see exactly what with keystand telemetry show (docs/telemetry.md)",
   trusted_clicks: "real (trusted) mouse clicks through Chrome's debugger: delete_only = only a revoke's delete " +
     "click, after page clicks had no effect; chooser = also this profile's own account row on Google/GitHub/" +
     "Microsoft's account chooser, after a page click had no effect (nothing else on those pages)",
@@ -135,14 +151,19 @@ export class PolicyError extends Error {}
 type Obj = Record<string, any>;
 const isObj = (x: unknown): x is Obj => typeof x === "object" && x !== null && !Array.isArray(x);
 
-/** A validated copy of a policy object (only known names, the right types). */
-export function check(d: unknown, where = "policy"): Partial<Policy> {
+/** A validated copy of a policy object (only known names, the right types). `machine` false: the per-machine
+ * settings aren't allowed here (a Chrome profile's overrides). */
+export function check(d: unknown, where = "policy", machine = true): Partial<Settings> {
   if (d === undefined || d === null) return {};
   if (!isObj(d)) throw new PolicyError(`${where}: must be an object`);
   const bad = Object.keys(d).filter((k) => !(NAMES as readonly string[]).includes(k)).sort();
   if (bad.length) throw new PolicyError(`${where}: unknown setting(s) ${bad.join(", ")} (known: ${NAMES.join(", ")})`);
-  const out: Partial<Policy> = {};
-  for (const k of BOOLS) {
+  const perMachine = Object.keys(d).filter(isMachine);
+  if (!machine && perMachine.length) {
+    throw new PolicyError(`${where}: ${perMachine.join(", ")} is per machine, not per Chrome profile`);
+  }
+  const out: Partial<Settings> = {};
+  for (const k of [...BOOLS, ...MACHINE_BOOLS]) {
     if (k in d) {
       if (typeof d[k] !== "boolean") throw new PolicyError(`${where}.${k}: true or false`);
       out[k] = d[k];
@@ -168,16 +189,16 @@ export function check(d: unknown, where = "policy"): Partial<Policy> {
 }
 
 /** A validated copy of config.json "profilePolicy": {Chrome profile email: policy subset}. */
-export function checkProfiles(d: unknown): Record<string, Partial<Policy>> {
+export function checkProfiles(d: unknown): Record<string, Partial<Settings>> {
   if (d === undefined || d === null) return {};
   if (!isObj(d)) throw new PolicyError("config.json profilePolicy: must be an object");
-  const out: Record<string, Partial<Policy>> = {};
+  const out: Record<string, Partial<Settings>> = {};
   for (const [prof, pol] of Object.entries(d)) {
     const ctl = [...prof].some((ch) => ch.charCodeAt(0) < 32);
     if (!(prof.length > 0 && prof.length <= PROFILE_MAX && prof.trim() === prof && !ctl)) {
       throw new PolicyError("config.json profilePolicy: each key is a Chrome profile email");
     }
-    out[prof] = check(pol, `config.json profilePolicy.${prof}`);
+    out[prof] = check(pol, `config.json profilePolicy.${prof}`, false);
   }
   return out;
 }
@@ -197,14 +218,14 @@ export function effective(
   globalPolicy?: unknown,
   projectPolicy?: unknown,
   profilePolicy?: unknown,
-): [Policy, Record<Name, string>] {
-  const vals: Policy = { ...DEFAULTS, sso_providers: [...DEFAULTS.sso_providers] };
+): [Settings, Record<Name, string>] {
+  const vals: Settings = { ...SETTINGS_DEFAULTS, sso_providers: [...DEFAULTS.sso_providers] };
   const src = Object.fromEntries(NAMES.map((k) => [k, "default"])) as Record<Name, string>;
   for (const [k, v] of Object.entries(check(globalPolicy, "config.json policy"))) {
     (vals as unknown as Obj)[k] = v;
     src[k as Name] = "global config";
   }
-  for (const [k, v] of Object.entries(check(profilePolicy, "config.json profilePolicy"))) {
+  for (const [k, v] of Object.entries(check(profilePolicy, "config.json profilePolicy", false))) {
     (vals as unknown as Obj)[k] = v;
     src[k as Name] = "profile config";
   }
@@ -223,7 +244,7 @@ export function effective(
         src[k] = "project (.keystand.json)";
       } else if (rank(k, v as string) > rank(k, vals[k])) src[k] += " (project tried to loosen it: ignored)";
     } else {
-      const b = k as typeof BOOLS[number];
+      const b = k as typeof BOOLS[number] | MachineName;
       if (v === false && vals[b] === true) {
         vals[b] = false;
         src[b] = "project (.keystand.json)";
@@ -233,10 +254,17 @@ export function effective(
   return [vals, src];
 }
 
+/** A job's policy: the settings without the per-machine ones. */
+export function jobOnly(s: Settings | Policy): Policy {
+  const out = { ...s } as Obj;
+  for (const k of MACHINE_BOOLS) delete out[k];
+  return out as Policy;
+}
+
 /** The policy a job carries. A broken file fails closed: everything off. */
 export function forJob(globalPolicy: unknown, projectPolicy: unknown, profilePolicy?: unknown): Policy {
   try {
-    return effective(globalPolicy, projectPolicy, profilePolicy)[0];
+    return jobOnly(effective(globalPolicy, projectPolicy, profilePolicy)[0]);
   } catch (e) {
     if (e instanceof PolicyError) return deny();
     throw e;
@@ -250,7 +278,7 @@ export function forConfig(cfg: unknown, profile: string | null | undefined, proj
     if (!isObj(cfg)) throw new PolicyError("config must be a JSON object");
     const pp = checkProfiles(cfg.profilePolicy);
     const key = profileKey(Object.keys(pp), profile);
-    return effective(cfg.policy, projectPolicy, key ? pp[key] : undefined)[0];
+    return jobOnly(effective(cfg.policy, projectPolicy, key ? pp[key] : undefined)[0]);
   } catch (e) {
     if (e instanceof PolicyError) return deny();
     throw e;
@@ -264,7 +292,7 @@ export function strictest(cfg: unknown, projectPolicy: unknown): Policy {
   try {
     if (!isObj(cfg)) throw new PolicyError("config must be a JSON object");
     const pp = checkProfiles(cfg.profilePolicy);
-    cands = [undefined, ...Object.values(pp)].map((v) => effective(cfg.policy, projectPolicy, v)[0]);
+    cands = [undefined, ...Object.values(pp)].map((v) => jobOnly(effective(cfg.policy, projectPolicy, v)[0]));
   } catch (e) {
     if (e instanceof PolicyError) return deny();
     throw e;
@@ -330,6 +358,10 @@ export function loosenedFor(before: Obj, after: Obj, name: Name): (string | null
 }
 
 export function describe(name: Name, value: Value): string {
+  if (name === "anonymous_telemetry") {
+    return "anonymous_telemetry = on: Keystand may send anonymous usage events (command, site, outcome; no keys, " +
+      "accounts, IP or ID) once a day. See exactly what: keystand telemetry show.";
+  }
   if (isEnum(name)) return `${name} = ${value}: ` + (VALUE_HELP[`${name}=${value}`] ?? HELP[name]) + ".";
   if (name === "sso_providers") {
     return `sso_providers = ${(value as string[]).join(", ") || "none"}: Keystand may click 'Sign in with ...' for ` +

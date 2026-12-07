@@ -33,7 +33,8 @@ const term = (tty: boolean, answer: string | null = null, outTty = tty): Term =>
 const pol = async (home: string) => JSON.parse(await Deno.readTextFile(`${home}/config.json`)).policy ?? {};
 
 Deno.test("policy: defaults, project tightens only, broken fails closed", () => {
-  assertEquals(P.effective()[0], P.DEFAULTS);
+  assertEquals(P.effective()[0], P.SETTINGS_DEFAULTS);
+  assertEquals(P.jobOnly(P.effective()[0]), P.DEFAULTS, "a job never carries the per-machine settings");
   const [v, src] = P.effective({ sign_up: true }, { sign_in: false, accept_terms: true, sso_providers: ["google"] });
   assertEquals([v.sign_in, v.sign_up, v.accept_terms, v.sso_providers], [false, true, false, ["google"]]);
   assertEquals(src.sign_in, "project (.keystand.json)");

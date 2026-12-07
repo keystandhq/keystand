@@ -18,6 +18,10 @@ global value loosens too. Tightening works anywhere, so agents may tighten.
 
 The helper sends `for_config(...)` (for the profile the job is routed to) with every get job; the extension enforces
 it and denies everything when a job carries no policy (an older helper, a popup run).
+
+MACHINE_BOOLS (anonymous_telemetry, docs/telemetry.md) are per-machine settings the Deno build uses (this build sends
+no telemetry): validated, shown and changed here like the others (off by anyone, on only at a terminal), accepted in
+the global config and a project file (tightening), refused in profilePolicy, and never part of a job's policy.
 """
 import json
 import re
@@ -34,10 +38,13 @@ ENUMS = {
     "consent": ("basic_only", "any"),
     "trusted_clicks": ("delete_only", "chooser"),
 }
-NAMES = BOOLS + ("sso_providers",) + tuple(ENUMS)
+MACHINE_BOOLS = ("anonymous_telemetry",)
+NAMES = BOOLS + ("sso_providers",) + tuple(ENUMS) + MACHINE_BOOLS
+MACHINE_DEFAULTS = {"anonymous_telemetry": True}
 APPROVAL_DEFAULTS = {k: v[0] for k, v in ENUMS.items()}
 DEFAULTS = {"sign_in": True, "sign_up": False, "accept_terms": False, "email_codes": True, "magic_links": False,
             "sso_providers": list(PROVIDERS), **{k: v[0] for k, v in ENUMS.items()}}
+SETTINGS_DEFAULTS = {**DEFAULTS, **MACHINE_DEFAULTS}
 # Everything off / strictest: what a broken policy file gives a job (fail closed).
 DENY = {"sign_in": False, "sign_up": False, "accept_terms": False, "email_codes": False, "magic_links": False,
         "sso_providers": [], **{k: v[0] for k, v in ENUMS.items()}}
@@ -66,6 +73,8 @@ HELP = {
                      "session that saw hidden instructions to an AI agent always asks in the popup)",
     "consent": "which OAuth consent screens a sign-up may accept (with sign_up and accept_terms): basic_only = basic "
                "identity (name, email, picture); any = broader access too (recorded in the key's history)",
+    "anonymous_telemetry": "send anonymous usage events (command, site, outcome; no keys, accounts, IP or ID) once a "
+                           "day; see exactly what with keystand telemetry show (docs/telemetry.md; the Deno build)",
     "trusted_clicks": "real (trusted) mouse clicks through Chrome's debugger: delete_only = only a revoke's delete "
                       "click, after page clicks had no effect; chooser = also this profile's own account row on "
                       "Google/GitHub/Microsoft's account chooser, after a page click had no effect (nothing else on "
@@ -96,8 +105,9 @@ class PolicyError(ValueError):
     pass
 
 
-def check(d, where="policy") -> dict:
-    """A validated copy of a policy object (only known names, the right types)."""
+def check(d, where="policy", machine=True) -> dict:
+    """A validated copy of a policy object (only known names, the right types). `machine` False: the per-machine
+    settings aren't allowed (a Chrome profile's overrides)."""
     if d is None:
         return {}
     if not isinstance(d, dict):
@@ -105,8 +115,11 @@ def check(d, where="policy") -> dict:
     bad = sorted(set(d) - set(NAMES))
     if bad:
         raise PolicyError(f"{where}: unknown setting(s) {', '.join(bad)} (known: {', '.join(NAMES)})")
+    per_machine = [k for k in d if k in MACHINE_BOOLS]
+    if not machine and per_machine:
+        raise PolicyError(f"{where}: {', '.join(per_machine)} is per machine, not per Chrome profile")
     out = {}
-    for k in BOOLS:
+    for k in BOOLS + MACHINE_BOOLS:
         if k in d:
             if not isinstance(d[k], bool):
                 raise PolicyError(f"{where}.{k}: true or false")
@@ -140,7 +153,7 @@ def check_profiles(d) -> dict:
         if not (isinstance(prof, str) and 0 < len(prof) <= PROFILE_MAX and prof.strip() == prof
                 and not any(ord(ch) < 32 for ch in prof)):
             raise PolicyError("config.json profilePolicy: each key is a Chrome profile email")
-        out[prof] = check(pol, f"config.json profilePolicy.{prof}")
+        out[prof] = check(pol, f"config.json profilePolicy.{prof}", machine=False)
     return out
 
 
@@ -158,11 +171,11 @@ def effective(global_policy=None, project_policy=None, profile_policy=None):
     """(values, sources): defaults, then the global config, then the Chrome profile's overrides (may loosen or
     tighten), then the project file (tightening only). A project value that would loosen is ignored (and named in
     sources as such)."""
-    vals = {k: (list(v) if isinstance(v, list) else v) for k, v in DEFAULTS.items()}
+    vals = {k: (list(v) if isinstance(v, list) else v) for k, v in SETTINGS_DEFAULTS.items()}
     src = {k: "default" for k in NAMES}
     for k, v in check(global_policy, "config.json policy").items():
         vals[k], src[k] = v, "global config"
-    for k, v in check(profile_policy, "config.json profilePolicy").items():
+    for k, v in check(profile_policy, "config.json profilePolicy", machine=False).items():
         vals[k], src[k] = v, "profile config"
     for k, v in check(project_policy, ".keystand.json policy").items():
         if k == "sso_providers":
@@ -183,10 +196,15 @@ def effective(global_policy=None, project_policy=None, profile_policy=None):
     return vals, src
 
 
+def job_only(settings) -> dict:
+    """A job's policy: the settings without the per-machine ones."""
+    return {k: v for k, v in settings.items() if k not in MACHINE_BOOLS}
+
+
 def for_job(global_policy, project_policy, profile_policy=None):
     """The policy a job carries. A broken file fails closed: everything off."""
     try:
-        return effective(global_policy, project_policy, profile_policy)[0]
+        return job_only(effective(global_policy, project_policy, profile_policy)[0])
     except PolicyError:
         return dict(DENY, sso_providers=[])
 
@@ -199,7 +217,7 @@ def for_config(cfg, profile, project_policy):
             raise PolicyError("config must be a JSON object")
         pp = check_profiles(cfg.get("profilePolicy"))
         key = profile_key(pp, profile)
-        return effective(cfg.get("policy"), project_policy, pp[key] if key else None)[0]
+        return job_only(effective(cfg.get("policy"), project_policy, pp[key] if key else None)[0])
     except PolicyError:
         return dict(DENY, sso_providers=[])
 
@@ -211,7 +229,7 @@ def strictest(cfg, project_policy):
         if not isinstance(cfg, dict):
             raise PolicyError("config must be a JSON object")
         pp = check_profiles(cfg.get("profilePolicy"))
-        cands = [effective(cfg.get("policy"), project_policy, v)[0] for v in [None, *pp.values()]]
+        cands = [job_only(effective(cfg.get("policy"), project_policy, v)[0]) for v in [None, *pp.values()]]
     except PolicyError:
         return dict(DENY, sso_providers=[])
     out = cands[0]
@@ -300,6 +318,9 @@ def _shown(name, v):
 
 
 def _describe(name, value):
+    if name == "anonymous_telemetry":
+        return "anonymous_telemetry = on: Keystand may send anonymous usage events (command, site, outcome; no keys, " \
+               "accounts, IP or ID) once a day. See exactly what: keystand telemetry show."
     if name in ENUMS:
         return f"{name} = {value}: " + VALUE_HELP.get((name, value), HELP[name]) + "."
     if name == "sso_providers":

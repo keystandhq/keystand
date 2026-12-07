@@ -12,6 +12,7 @@ import { ConfigError, loadProject } from "../core/config.ts";
 import { normalize as normalizeSites } from "../core/siteprofiles.ts";
 import { projectRoot } from "../helper/flow.ts";
 import * as P from "../core/policy.ts";
+import { dropQueue } from "../core/telemetry.ts";
 import type { Ctx } from "./next.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -135,7 +136,7 @@ interface Change {
   asJson: boolean;
   again: string;
   after: (d: Obj, key: string | null) => Obj | null;
-  done: (key: string | null) => void;
+  done: (key: string | null) => void | Promise<void>;
 }
 
 async function change(c: Ctx, term: Term, ch: Change): Promise<number> {
@@ -185,7 +186,7 @@ async function change(c: Ctx, term: Term, ch: Change): Promise<number> {
     }
   }
   await fs.writeAtomic0600(join(c.home, "config.json"), dumps(after, { indent: 2 }) + "\n");
-  ch.done(key);
+  await ch.done(key);
   return 0;
 }
 
@@ -237,6 +238,10 @@ export async function cmdSettings(c: Ctx, rest: string[], flags: Record<string, 
         return 2;
       }
       const next = P.parseValue(name, text);
+      if (P.isMachine(name) && profile) {
+        c.err(`keystand: ${name} is per machine, not per Chrome profile: drop --profile`);
+        return 2;
+      }
       return await change(c, term, {
         name,
         profile,
@@ -251,12 +256,14 @@ export async function cmdSettings(c: Ctx, rest: string[], flags: Record<string, 
           } else d.policy = { ...(d.policy ?? {}), [name]: next };
           return d;
         },
-        done: (key) =>
+        done: async (key) => {
+          if (name === "anonymous_telemetry" && next === false) await dropQueue(c.home); // nothing queued is sent
           c.out(
             asJson
               ? JSON.stringify({ schema: P.SCHEMA, profile: key, set: { [name]: next } })
               : `${name} = ${shown(name, next)}` + (key ? ` for Chrome profile ${key}` : ""),
-          ),
+          );
+        },
       });
     }
     if (rest[0] === "unset") {
