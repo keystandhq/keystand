@@ -222,3 +222,166 @@ test("finish by hand: a job from the Python helper (8799) still pastes back to 8
   assert.ok(/paired/.test(r.error));
   assert.strictEqual(seen.length, 1, "nothing went to 8798");
 });
+
+// ---- drive on sign-in pages (docs/agent-sign-in.md "Driving sign-in pages") ----
+// A fake page: looksLikeLogin says sign-in; signInPage's probe answers `page` (and `el` for a marked element).
+function loginPage({ url = "https://platform.example.com/login", page = {}, el = "control", provider = null } = {}) {
+  const b = load({ tabUrl: url });
+  const chrome = vm.runInContext("chrome", b.ctx);
+  const seen = [];
+  chrome.identity.getProfileUserInfo = async () => ({ email: "agent.user@example.com" });
+  chrome.scripting.executeScript = async (o) => {
+    const n = o.func && o.func.name;
+    seen.push([n, o.args && o.args[0]]);
+    if (n === "looksLikeLogin") return [{ result: true }];
+    if (n === "signInPage") {
+      const a = o.args[0] || {};
+      if (a.probe) return [{ result: { probe: true, stop: null, signup: false, el: a.mark ? el : null, ...(provider ? { provider } : {}), ...page } }];
+      return [{ result: { route: "none", outcome: "stopped", reason: "no-route" } }];
+    }
+    if (n === "snapshotPage") return [{ result: { url, epoch: "e1", text: "- button \"Sign in\" [e1]", refs: {} } }];
+    if (n === "refTarget") return [{ result: { ok: true, tag: el === "email" || el === "code" || el === "password" ? "input" : "button", type: el === "password" ? "password" : "text" } }];
+    if (n === "doStep") return [{ result: { ok: true } }];
+    return [{ result: null }];
+  };
+  return { ...b, seen };
+}
+const ON = { sign_in: true, sign_up: false, accept_terms: false, email_codes: true, magic_links: false, sso_providers: ["google", "github", "microsoft"] };
+const OFF = { ...ON, sign_in: false };
+
+test("sign-in page with the policy off (or no policy): refused with what the policy allows and the setting to change", async () => {
+  for (const policy of [OFF, undefined]) {
+    const b = loginPage();
+    for (const cmd of ["snapshot", "look"]) {
+      const r = await run(b, { cmd, args: { session, policy } });
+      assert.strictEqual(r.data.status, "login");
+      assert.strictEqual(r.data.need, "sign_in");
+      assert.match(r.data.message, /keystand settings set sign_in on/);
+      assert.strictEqual(r.data.policy.sign_in, false);
+      assert.ok(!("text" in r.data) && !("refs" in r.data), "no snapshot");
+    }
+    const c = await run(b, { cmd: "click", args: { ref: "e1", session, policy } });
+    assert.strictEqual(c.data.status, "login");
+    assert.ok(!b.seen.some(([n]) => n === "doStep"), "nothing clicked");
+  }
+});
+
+test("sign-in page with sign_in on: snapshot works, the SSO button (listed provider) is clicked, nothing is recorded", async () => {
+  let b = loginPage({ el: "sso", provider: "google" });
+  const s = await run(b, { cmd: "snapshot", args: { session, policy: ON } });
+  assert.strictEqual(s.data.status, "ok");
+  assert.strictEqual(s.data.signin.page, "sign-in");
+  assert.strictEqual(s.data.signin.next, "keystand signin");
+  const ses = { ...session, signIn: { sso: ["google"] } };
+  const c = await run(b, { cmd: "click", args: { ref: "e1", session: ses, policy: ON } });
+  assert.strictEqual(c.data.status, "ok");
+  assert.ok(c.data.signin, "marked as a sign-in step (the helper doesn't record it)");
+  assert.ok(b.seen.some(([n]) => n === "doStep"));
+  // a provider the recipe doesn't list counts as a sign-up (as in get jobs): sign_up off refuses it
+  b = loginPage({ el: "sso", provider: "google" });
+  await assert.rejects(run(b, { cmd: "click", args: { ref: "e1", session, policy: ON } }), /counts as a sign-up/);
+  await assert.rejects(run(b, { cmd: "click", args: { ref: "e1", session: ses, policy: { ...ON, sso_providers: ["github"] } } }), /sso_providers/);
+  assert.ok(!b.seen.some(([n]) => n === "doStep"), "nothing clicked");
+});
+
+test("sign-in page: password, captcha, phone, payment and passkey controls are refused; fill takes only {email}/{code}", async () => {
+  for (const el of ["password", "captcha", "phone", "payment", "passkey"]) {
+    const b = loginPage({ el });
+    await assert.rejects(run(b, { cmd: "click", args: { ref: "e1", session, policy: ON } }), /refused on a sign-in page/, el);
+    assert.ok(!b.seen.some(([n]) => n === "doStep"), el);
+  }
+  let b = loginPage({ el: "password" });
+  await assert.rejects(run(b, { cmd: "fill", args: { ref: "e1", raw: "{email}", label: "x", session, policy: ON } }), /never a password field/);
+  b = loginPage({ el: "email" });
+  await assert.rejects(run(b, { cmd: "fill", args: { ref: "e1", raw: "hello", label: "x", session, policy: ON } }), /only \{email\}/);
+  await assert.rejects(run(b, { cmd: "fill", args: { ref: "e1", raw: "{code}", label: "x", session, policy: ON } }), /only into a code field/);
+  const ok = await run(b, { cmd: "fill", args: { ref: "e1", raw: "{email}", label: "x", session, policy: ON } });
+  assert.strictEqual(ok.data.status, "ok");
+  assert.ok(!JSON.stringify(ok.data).includes("agent.user@example.com"), "the typed email isn't echoed");
+  const typed = b.seen.find(([n]) => n === "doStep")[1];
+  assert.strictEqual(typed.value, "agent.user@example.com", "the profile's own email");
+  b = loginPage({ el: "email" });
+  await assert.rejects(run(b, { cmd: "fill", args: { ref: "e1", raw: "{email}", label: "x", session, policy: { ...ON, email_codes: false } } }), /email_codes/);
+  b = loginPage({ el: "code" });
+  await assert.rejects(run(b, { cmd: "fill", args: { ref: "e1", raw: "{code}", label: "x", session, policy: ON } }), /no sender/);
+  // {email} on a page the probe can't read as a sign-in page: refused, nothing typed
+  b = load();
+  const odd = await run(b, { cmd: "fill", args: { ref: "e1", raw: "{email}", label: "x", session, policy: ON } });
+  assert.strictEqual(odd.data.status, "login");
+  assert.ok(!b.calls.some((c) => c[0] === "exec" && c[2] === "doStep"), "nothing typed");
+});
+
+test("stop lines and sign-up pages: a CAPTCHA page stops; a sign-up page needs sign_up", async () => {
+  let b = loginPage({ page: { stop: "captcha" } });
+  let r = await run(b, { cmd: "snapshot", args: { session, policy: ON } });
+  assert.deepStrictEqual([r.data.status, r.data.stop], ["login", "captcha"]);
+  r = await run(b, { cmd: "click", args: { ref: "e1", session, policy: ON } });
+  assert.strictEqual(r.data.stop, "captcha");
+  assert.ok(!b.seen.some(([n]) => n === "doStep"));
+  b = loginPage({ url: "https://platform.example.com/signup", page: { signup: true } });
+  r = await run(b, { cmd: "snapshot", args: { session, policy: ON } });
+  assert.deepStrictEqual([r.data.status, r.data.need, r.data.page], ["login", "sign_up", "sign-up"]);
+  r = await run(b, { cmd: "snapshot", args: { session, policy: { ...ON, sign_up: true } } });
+  assert.strictEqual(r.data.status, "ok");
+});
+
+test("provider pages: no raw snapshot/click/fill, only keystand signin; signin runs the routine with the job's policy", async () => {
+  const b = loginPage({ url: "https://accounts.google.com/o/oauth2/auth/oauthchooseaccount?client_id=placeholder" });
+  for (const cmd of ["snapshot", "look", "click"]) {
+    const r = await run(b, { cmd, args: { ref: "e1", session, policy: ON } });
+    assert.deepStrictEqual([r.data.status, r.data.where, r.data.provider, r.data.next], ["login", "provider", "google", "keystand signin"], cmd);
+  }
+  assert.ok(!b.seen.some(([n]) => n === "doStep" || n === "snapshotPage" || n === "refTarget"), "nothing acted on");
+  const r = await run(b, { cmd: "signin", args: { session: { ...session, signIn: { sso: ["google"] } }, policy: ON, route: "sso" } });
+  assert.strictEqual(r.data.status, "stopped");
+  assert.ok(r.data.events.every((e) => /^signin: \S+ (ok|stopped)/.test(e.line)), "fixed events only");
+  const call = b.seen.find(([n, a]) => n === "signInPage" && a && !a.probe)[1];
+  assert.strictEqual(call.only, "sso");
+  assert.strictEqual(call.where, "provider");
+  assert.strictEqual(call.policy.sign_in, true, "the job's policy");
+  // no policy on the job: deny (nothing tried)
+  const d = await run(loginPage(), { cmd: "signin", args: { session } });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(d.data.events.map((e) => e.line))), ["signin: none stopped (policy)"]);
+});
+
+// ---- legacy drive (8799) save and click --selector (GoDaddy, 2026-12-07) ----
+test("legacy drive save: steps off the recipe's domains go, navigation is deduped, exactly one mint", () => {
+  const b = load();
+  const save = (steps) => JSON.parse(JSON.stringify(vm.runInContext("driveSaveSteps", b.ctx)(steps, ["example.com"], "https://dash.example.com/")));
+  const steps = [
+    { action: "goto", url: "https://dash.example.com/" }, // where the run already is
+    { action: "click", text: "Sign in", at: "https://dash.example.com/" },
+    { action: "click", text: "Continue with Google", at: "https://sso.example.net/login" },
+    { action: "click", text: "Agent User", at: "https://accounts.google.com/o/oauth2/auth" },
+    { action: "goto", url: "https://mail.google.com/mail/u/0" },
+    { action: "click", text: "Verify", at: "https://mail.google.com/mail/u/0" },
+    { action: "goto", url: "https://dash.example.com/a" },
+    { action: "goto", url: "https://dash.example.com/keys" },
+    { action: "goto", url: "https://dash.example.com/keys" },
+    { action: "click", text: "Create key", mints: true, at: "https://dash.example.com/keys" },
+    { action: "readKey", prefix: "ex_", at: "https://dash.example.com/keys" },
+  ];
+  const r = save(steps);
+  assert.deepStrictEqual(r.steps.map((s) => s.action + ":" + (s.url || s.text || s.prefix)),
+    ["click:Sign in", "goto:https://dash.example.com/keys", "click:Create key", "readKey:ex_"]);
+  assert.strictEqual(r.dropped, 7);
+  const two = save([...steps.slice(0, 10), { action: "click", text: "Create key", mints: true, at: "https://dash.example.com/keys" }, steps[10]]);
+  assert.match(two.error, /2 steps are marked as the mint \(step \d+ \(click "Create key"\), step \d+/);
+  // tidyRecipe keeps a goto's url and drops the drive-only `at`
+  const rec = JSON.parse(JSON.stringify(vm.runInContext("tidyRecipe", b.ctx)({ site: "x", startUrl: "https://dash.example.com/", steps: r.steps }, "agent")));
+  assert.strictEqual(rec.steps[1].url, "https://dash.example.com/keys");
+  assert.ok(rec.steps.every((s) => !("at" in s)));
+});
+
+test("legacy drive click --selector: a selector miss is an error, never a text match", async () => {
+  const b = load();
+  const chrome = vm.runInContext("chrome", b.ctx);
+  const steps = [];
+  chrome.scripting.executeScript = async (o) => {
+    const n = o.func && o.func.name;
+    if (n === "doStep") { steps.push(o.args[0]); return [{ result: { ok: false, why: "the selector matched nothing", selectorMiss: true } }]; }
+    return [{ result: null }];
+  };
+  await assert.rejects(vm.runInContext("handleJob", b.ctx)({ cmd: "click", args: { text: "Create", selector: "#nope" } }, {}), /--selector "#nope" matched nothing with the text "Create"/);
+  assert.ok(steps.length && steps.every((s) => s.strictSelector === true));
+});

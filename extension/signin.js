@@ -199,6 +199,7 @@ function signInPage(arg) {
   const chrome_ = (el) => !!el.closest("footer, nav, header, [role=contentinfo], [role=navigation], [role=banner]");
   const cookieBanner = (el) => !!el.closest('[id*=cookie i], [class*=cookie i], [aria-label*=cookie i], [id*=consent i], [class*=consent i], [id*=gdpr i], [class*=gdpr i]');
   const disabled = (el) => el.hasAttribute("disabled") || el.getAttribute("aria-disabled") === "true";
+  const SSO_ALL = ["google", "github", "microsoft"];
   const ctrlSel = "button, a[href], [role=button], [role=link], input[type=submit], input[type=button]";
   const click = (el) => {
     if (el.tagName === "A" && el.hasAttribute("target")) el.removeAttribute("target"); // links open in the same tab
@@ -220,28 +221,71 @@ function signInPage(arg) {
   const bodyText = lower(document.body ? document.body.innerText : "");
 
   if (a.where !== "site" && a.where !== "provider") return stop("none", "off-domain");
+  // a.only (`keystand signin --route`): "sso" (the SSO button, the provider's chooser and consent), "email" (an
+  // emailed code or link), "autofill" (a Chrome-filled password); "auto" or none = every route. Terms follow any.
+  const allow = (r) => !a.only || a.only === "auto" || a.only === r;
 
   // ---- stop lines (both kinds of page) ----
   // A challenge actually shown: a visible challenge iframe or interactive widget. reCAPTCHA v3 / invisible reCAPTCHA
   // (the corner badge, its script, a data-size="invisible" widget) alone is not a stop. Never interacted with.
+  const CAPTCHA_SEL = 'iframe[src*=recaptcha i], iframe[src*=hcaptcha i], iframe[src*="challenges.cloudflare.com"], iframe[src*=arkoselabs i], iframe[src*=funcaptcha i], iframe[title*=captcha i], iframe[title*=challenge i], .g-recaptcha, .h-captcha, .cf-turnstile, [id*=arkose i], [id*=funcaptcha i]';
+  const CODE_SEL = 'input[autocomplete=one-time-code], input[name*=code i], input[id*=code i], input[placeholder*=code i], input[name*=otp i], input[id*=otp i], input[aria-label*=code i]';
+  const PASSKEY = /\b(passkeys?|security key|webauthn|face id|touch id|windows hello|use your (fingerprint|face|screen lock))\b/;
   const quiet = (el) => !!el.closest('.grecaptcha-badge, [data-size="invisible"]') || /[?&]size=invisible\b/i.test(el.getAttribute("src") || "");
-  const captcha = vis('iframe[src*=recaptcha i], iframe[src*=hcaptcha i], iframe[src*="challenges.cloudflare.com"], iframe[src*=arkoselabs i], iframe[src*=funcaptcha i], iframe[title*=captcha i], iframe[title*=challenge i], .g-recaptcha, .h-captcha, .cf-turnstile, [id*=arkose i], [id*=funcaptcha i]')
-    .filter((el) => !quiet(el));
-  if (captcha.length || /\b(i'?m not a robot|verify (that )?you are (a )?human|are you a robot)\b/.test(bodyText)) return stop("none", "captcha");
-  const payInputs = all('input[autocomplete^=cc-], iframe[src*="js.stripe.com"], iframe[src*=braintree i], iframe[src*="paypal.com"]');
-  if (payInputs.length || /(^|\/)(billing|checkout|payment|payments|upgrade|plans?|pricing|subscribe)(\/|$)/.test(path)
-    || heads.some((h) => /\b(billing|payment|checkout|upgrade|choose (a|your) plan|select (a|your) plan|subscribe|credit card|add a card)\b/.test(h))) {
-    return stop("none", "payment");
-  }
-  if (heads.some((h) => /\b(passkeys?|security key|webauthn|face id|touch id|windows hello|use your (fingerprint|face|screen lock))\b/.test(h))) return stop("none", "passkey");
-  const tel = vis('input[type=tel], input[autocomplete^=tel], input[name*=phone i], input[id*=phone i]');
-  if (tel.length || heads.some((h) => /\b(phone|sms|text message|mobile number)\b/.test(h))) return stop("none", "phone");
-  const codeFields = vis('input[autocomplete=one-time-code], input[name*=code i], input[id*=code i], input[placeholder*=code i], input[name*=otp i], input[id*=otp i], input[aria-label*=code i]')
-    .filter((el) => !["hidden", "checkbox", "radio", "submit", "button", "password"].includes(el.type));
+  const codeFields = vis(CODE_SEL).filter((el) => !["hidden", "checkbox", "radio", "submit", "button", "password"].includes(el.type));
   const splitBoxes = vis('input[maxlength="1"]').filter((el) => !["checkbox", "radio", "hidden"].includes(el.type));
-  if ((codeFields.length || splitBoxes.length >= 4) && /\b(authenticator|two-factor|2fa|2-step|two-step|totp|verification app|recovery code|backup code)\b/.test(bodyText)) {
-    return stop("none", "authenticator");
+  const stopLine = (() => {
+    const captcha = vis(CAPTCHA_SEL).filter((el) => !quiet(el));
+    if (captcha.length || /\b(i'?m not a robot|verify (that )?you are (a )?human|are you a robot)\b/.test(bodyText)) return "captcha";
+    const payInputs = all('input[autocomplete^=cc-], iframe[src*="js.stripe.com"], iframe[src*=braintree i], iframe[src*="paypal.com"]');
+    if (payInputs.length || /(^|\/)(billing|checkout|payment|payments|upgrade|plans?|pricing|subscribe)(\/|$)/.test(path)
+      || heads.some((h) => /\b(billing|payment|checkout|upgrade|choose (a|your) plan|select (a|your) plan|subscribe|credit card|add a card)\b/.test(h))) {
+      return "payment";
+    }
+    if (heads.some((h) => PASSKEY.test(h))) return "passkey";
+    const tel = vis('input[type=tel], input[autocomplete^=tel], input[name*=phone i], input[id*=phone i]');
+    if (tel.length || heads.some((h) => /\b(phone|sms|text message|mobile number)\b/.test(h))) return "phone";
+    if ((codeFields.length || splitBoxes.length >= 4) && /\b(authenticator|two-factor|2fa|2-step|two-step|totp|verification app|recovery code|backup code)\b/.test(bodyText)) {
+      return "authenticator";
+    }
+    return null;
+  })();
+  const signupPage = heads.some((h) => /\b(sign ?up|create (an |your )?account|register|get started|join)\b/.test(h)) || /(^|\/)(sign-?up|register|join)(\/|$)/.test(path);
+  const ssoOf = (b) => {
+    for (const p of SSO_ALL) {
+      const name = p === "microsoft" ? "(microsoft|azure|outlook)" : p;
+      if (new RegExp(`^((continue|sign ?in|log ?in|login|sign ?up|signup|register|connect|authenticate|join) (with|using|via) )?${name}( account)?$`, "i").test(label(b))) return p;
+    }
+    return null;
+  };
+  // Drive on a sign-in page (background.js, docs/agent-sign-in.md "Driving sign-in pages"): what the page is and,
+  // with a.mark, what the marked element is. Reads attributes and labels only; never a field's value; acts on nothing.
+  if (a.probe) {
+    const el = a.mark ? document.querySelector(`[data-keystand-t="${String(a.mark).replace(/["\\]/g, "")}"]`) : null;
+    let kind = null;
+    if (el) {
+      const tag = String(el.tagName || "").toLowerCase(), type = String(el.getAttribute("type") || "").toLowerCase();
+      const attrs = [el.getAttribute("name"), el.getAttribute("id"), el.getAttribute("autocomplete"), el.getAttribute("placeholder"), el.getAttribute("aria-label")].join(" ").toLowerCase();
+      const ac = String(el.getAttribute("autocomplete") || "").toLowerCase();
+      // never label(el) on a field: it would read the value (a password)
+      const own = tag === "input" || tag === "textarea" || tag === "select"
+        ? lower(el.getAttribute("aria-label") || (el.closest("label") ? el.closest("label").innerText : ""))
+        : lower(label(el));
+      const TERMS_RE = /\b(terms( of (service|use))?|privacy (policy|notice|statement)|user agreement|eula|acceptable use policy)\b/;
+      if (tag === "input" && type === "password") kind = "password";
+      else if (el.closest(CAPTCHA_SEL) || tag === "iframe") kind = "captcha";
+      else if (/^cc-/.test(ac) || el.closest('[data-stripe], [class*=stripe i], [class*=braintree i]')) kind = "payment";
+      else if ((tag === "input" && (type === "tel" || /^tel/.test(ac))) || /\b(phone|mobile|sms)\b/.test(attrs)) kind = "phone";
+      else if (PASSKEY.test(own) || PASSKEY.test(attrs)) kind = "passkey";
+      else if (tag === "input" && type === "checkbox") kind = TERMS_RE.test(own) || TERMS_RE.test(lower(el.parentElement ? el.parentElement.innerText : "")) ? "terms" : "checkbox";
+      else if (tag === "input" && (type === "email" || /\b(email|username)\b/.test(ac) || /^(email|username|identifier)$/.test(String(el.getAttribute("name") || "").toLowerCase()))) kind = "email";
+      else if (tag === "input" && codeFields.includes(el)) kind = "code";
+      else if (tag === "input" || tag === "textarea" || tag === "select") kind = "field";
+      else kind = ssoOf(el) ? "sso" : "control";
+    }
+    return { probe: true, stop: stopLine, signup: signupPage, el: kind, ...(kind === "sso" ? { provider: ssoOf(el) } : {}) };
   }
+  if (stopLine) return stop("none", stopLine);
   const pw = vis('input[type="password"]');
   // Google's one-line consent: "To continue, Google will share your name, email address, language preference, and
   // profile picture with X." (on the chooser itself for a first sign-up)
@@ -325,6 +369,7 @@ function signInPage(arg) {
 
   // ---- the provider's own pages: the chooser click and the basic-identity consent, nothing else ----
   if (a.where === "provider") {
+    if (!allow("sso")) return stop("none", "no-route");
     if (pw.length) return stop("chooser", "provider-password");
     const actions = vis(ctrlSel).filter((b) => !disabled(b) && !chrome_(b));
     const accept = actions.filter((b) => /^(continue|allow|accept|confirm|authorize( [\w .@-]{1,60})?)$/i.test(label(b)));
@@ -370,12 +415,11 @@ function signInPage(arg) {
   }
 
   // ---- the site's own pages ----
-  const signupPage = heads.some((h) => /\b(sign ?up|create (an |your )?account|register|get started|join)\b/.test(h)) || /(^|\/)(sign-?up|register|join)(\/|$)/.test(path);
   const pwAttrs = (el) => [el.name, el.id, el.getAttribute("autocomplete"), el.placeholder, el.getAttribute("aria-label")].join(" ").toLowerCase();
   const pwSignup = pw.length > 1 || pw.some((el) => /new-password|confirm|repeat/.test(pwAttrs(el))) || signupPage;
   // (d, tried first) a password Chrome already filled: the account uses a password, so this beats SSO. Click its
   // form's sign-in button; the value is never read.
-  if (pw.length && !pwSignup && autofilled(pw[0])) {
+  if (allow("autofill") && pw.length && !pwSignup && autofilled(pw[0])) {
     if (tried.autofill) return stop("autofill", "needs-gesture"); // Chrome withheld the value from a synthetic click
     if (!pol.sign_in) return stop("autofill", "policy");
     const form = pw[0].closest("form") || document.body;
@@ -385,7 +429,7 @@ function signInPage(arg) {
     return { route: "autofill", outcome: "clicked" };
   }
   // (a) provider SSO
-  if (!tried.sso && (a.providers || []).length) {
+  if (allow("sso") && !tried.sso && (a.providers || []).length) {
     for (const p of a.providers) {
       const name = p === "microsoft" ? "(microsoft|azure|outlook)" : p;
       const re = new RegExp(`^((continue|sign ?in|log ?in|login|sign ?up|signup|register|connect|authenticate|join) (with|using|via) )?${name}( account)?$`, "i");
@@ -407,7 +451,7 @@ function signInPage(arg) {
     }
   }
   // (c) an emailed code
-  if (codeFields.length || splitBoxes.length >= 4) {
+  if (allow("email") && (codeFields.length || splitBoxes.length >= 4)) {
     if (!pol.email_codes) return stop("email-code", "policy");
     if (!a.emailCode) return stop("email-code", "email-code-unconfigured");
     if (codeFields.length !== 1 || splitBoxes.length >= 4) return stop("email-code", "code-field-unknown");
@@ -421,7 +465,7 @@ function signInPage(arg) {
   }
   // (c2) the site says it emailed a sign-in link: only with magic_links and the recipe's sender. Background reads it.
   const LINK_SENT = /\b(we('ve| have)? (just )?(sent|emailed) (you )?(an? )?(magic |sign[- ]?in |login |log[- ]?in |verification |confirmation |secure )?link|check your (email|inbox)\b[^.]{0,80}\blink|(magic|sign[- ]?in|login|log[- ]?in) link (has been |was )?(sent|emailed))\b/;
-  if (!pw.length && LINK_SENT.test(bodyText)) {
+  if (allow("email") && !pw.length && LINK_SENT.test(bodyText)) {
     if (!pol.magic_links) return stop("magic-link", "policy");
     if (!a.emailCode) return stop("magic-link", "email-code-unconfigured");
     if (tried.link) return stop("magic-link", "link-rejected");
@@ -429,7 +473,7 @@ function signInPage(arg) {
   }
   // The profile's email, to get a code or a sign-in link sent (only when the recipe names the sender, and never
   // with a password field)
-  if (!pw.length && a.emailCode && !tried.email) {
+  if (allow("email") && !pw.length && a.emailCode && !tried.email) {
     const em = vis('input[type=email], input[name=email], input[autocomplete~=email], input[autocomplete~=username]').filter((el) => !el.closest("[role=search]"));
     if (em.length === 1) {
       if (!pol.email_codes && !pol.magic_links) return stop("email-code", "policy");

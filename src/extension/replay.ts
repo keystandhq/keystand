@@ -515,7 +515,9 @@ export function driveOpenProblem(url: unknown, s: DriveSession | null | undefine
   }
   if (u.protocol !== "https:") return "https only";
   if (u.username || u.password || u.port) return "no user info or port in the URL";
-  if (loginOnlyHost(u.href)) return `${u.hostname} is a sign-in page: only the human goes there (as a login redirect)`;
+  if (loginOnlyHost(u.href)) {
+    return `${u.hostname} is a provider sign-in page: never an open target (reached as the site's redirect; then keystand signin)`;
+  }
   if (sensitiveHost(u.href)) return `${u.hostname} is a sensitive site (mail, calendar, banking, passwords): refused`;
   if (!onDomains(u.href, s.domains)) return `${u.hostname} is not one of ${s.site}'s domains (${s.domains.join(", ")})`;
   return null;
@@ -523,7 +525,11 @@ export function driveOpenProblem(url: unknown, s: DriveSession | null | undefine
 
 const DEFAULT_LOGIN = ["/login", "/signin", "/sign-in", "/signup", "/sign-up", "/auth", "accounts.google.com"];
 
-/** Where the session's tab is: "ok" (on the site), "login" (a login redirect: no snapshot, no actions), "off". */
+/**
+ * Where the session's tab is: "ok" (on the site; background.js still checks for a sign-in page there), "login" (a
+ * sign-in page off the site: a provider page, where only `keystand signin` acts, or another login page, the
+ * human's), "off". docs/agent-sign-in.md "Driving sign-in pages".
+ */
 export function tabState(url: unknown, s: DriveSession, loginHit = false): "ok" | "login" | "off" {
   const u = String(url || "");
   if (onDomains(u, s.domains)) return "ok";

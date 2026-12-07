@@ -726,3 +726,84 @@ Deno.test("preExpandForExtension: resolves a templated check.url and value; unse
   assertEquals(none, null, "unset site var: nothing dispatched");
   assertEquals(noneWhy, "check.url needs the env var(s) $ATLASSIAN_SITE (unset or empty)");
 });
+
+// ---- drive on sign-in pages (docs/agent-sign-in.md "Driving sign-in pages") ----
+Deno.test("helper: drive on sign-in pages - every drive job carries the profile's policy; signin; nothing recorded", async () => {
+  const t = await boot();
+  // the human's settings: sign_in off for this profile (the global default stays on)
+  await Deno.writeTextFile(
+    `${t.kr}/config.json`,
+    JSON.stringify({ policy: { sign_up: false }, profilePolicy: { "me@example.com": { sign_in: false } } }),
+  );
+  const fake = await pairFake(t, (job) => {
+    if (job.cmd === "signin") {
+      return {
+        data: {
+          status: job.args.policy.sign_in ? "ok" : "stopped",
+          route: job.args.route,
+          events: [
+            { event: "signin", route: "sso", outcome: "stopped", reason: "policy", line: "x", text: "page text" },
+            { event: "signin", route: "bogus", outcome: "ok" },
+          ],
+        },
+      };
+    }
+    if (job.cmd === "snapshot") {
+      return {
+        data: {
+          status: "login",
+          where: "site",
+          page: "sign-in",
+          need: "sign_in",
+          message: "The tab is on a sign-in page and this Chrome profile's policy has sign_in off",
+          policy: { ...job.args.policy, extra: "dropped" },
+          next: null,
+          text: "never passed on",
+        },
+      };
+    }
+    if (job.cmd === "fill" && job.args.raw === "{email}") {
+      return { data: { status: "ok", url: "https://platform.openai.com/login", signin: { page: "sign-in" } } };
+    }
+    if (job.cmd === "click") {
+      return { error: "click e9 refused on a sign-in page: x", errorInfo: { kind: "signin-refused" } };
+    }
+    return { data: { status: "ok", url: "https://platform.openai.com/x" } };
+  });
+  try {
+    await t.asCli("POST", "/learn/start", { site: "openai" });
+    const snap = await t.asCli("POST", "/drive/snapshot", {});
+    assertEquals(snap.status, 200);
+    assertEquals(snap.body.status, "login");
+    assertEquals(snap.body.policy.sign_in, false, "the profile's own value, computed at hand-out");
+    assert(!("extra" in snap.body.policy) && !("text" in snap.body), "only the fixed fields");
+    assert(String(snap.body.learn).includes("keystand signin"), "the learn flow says what to run");
+    assertEquals(fake.jobs.at(-1).args.policy.sign_in, false);
+    // signin: the route and the sender are validated; events come back as fixed lines only
+    assertEquals((await t.asCli("POST", "/drive/signin", { route: "password" })).status, 400);
+    assertEquals((await t.asCli("POST", "/drive/signin", { emailFrom: "not a sender" })).status, 400);
+    const si = await t.asCli("POST", "/drive/signin", { route: "email", emailFrom: "NoReply@Example.com" });
+    assertEquals(si.status, 200);
+    assertEquals(si.body.status, "stopped");
+    assertEquals(si.body.events, ["signin: sso stopped (policy)"]);
+    const sj = fake.jobs.at(-1);
+    assertEquals([sj.cmd, sj.args.route, sj.args.session.signIn.emailCode.from], [
+      "signin",
+      "email",
+      "noreply@example.com",
+    ]);
+    assertEquals(sj.args.policy.sign_in, false, "no job carries a policy looser than its profile's");
+    // {email} passes the helper's fill rules (the extension renders and checks it) and is never recorded
+    const before = (await t.asCli("GET", "/learn")).body.steps?.length ?? 0;
+    const f = await t.asCli("POST", "/drive/fill", { ref: "e2", value: "{email}" });
+    assertEquals(f.status, 200);
+    assertEquals(f.body.learn.recorded, false);
+    assertEquals((await t.asCli("GET", "/learn")).body.steps?.length ?? 0, before, "no step recorded");
+    assertEquals((await t.asCli("POST", "/drive/fill", { ref: "e2", value: "me@example.com" })).status, 403);
+    const c = await t.asCli("POST", "/drive/click", { ref: "e9" });
+    assertEquals([c.status, c.body.kind], [403, "signin-refused"]);
+  } finally {
+    await fake.stop();
+    await t.h.stop();
+  }
+});

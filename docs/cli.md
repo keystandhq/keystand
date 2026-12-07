@@ -36,6 +36,12 @@ keystand settings unset <name> --profile EMAIL | --all-profiles   # drop a profi
                                      # loosening any profile's effective value: only you at a terminal, typing "yes"
                                      # (never --json, never an agent); tightening works anywhere. Global config only;
                                      # .keystand.json may only tighten
+keystand signin [--route sso|email|autofill|auto] [--email-from SENDER] [--json]
+                                     # drive: sign in on the session's tab with the policy-gated routine get jobs use
+                                     # (SSO + this profile's account in the chooser, emailed code or link, a
+                                     # Chrome-filled password; sign-up only with sign_up). Prints fixed events
+                                     # (`signin: <route> ok|stopped (<reason>)`), never page text. --email-from: the
+                                     # code's sender when the recipe has no signIn.emailCode.from
 keystand sync [<id>] [--json]          # retry failed deliveries/deletions (run inside the project for .env)
 keystand where <id|label> [--json] [--no-scan] [--no-git] [--repo [path]] [--in PATH...]
                                      # deliveries checked live + store listings + local scan (path/line/var/id only)
@@ -90,6 +96,9 @@ keystand openlink "<text>" | tabs | closetabs [hosts] | tidytabs | clear   # the
 keystand save <site> [--var V]         # write your own recipe from the learn session (= learn finish)
 keystand-py info | open <url> [--fresh] | click "<text>" [--mint] | fill <sel> <val>   [--session ID: own work tab]
 keystand-py readkey --prefix … --site … | save <site> | screenshot <png>   # the legacy drive (any tab, CSS selectors)
+                                     # legacy: `click TEXT --selector CSS` fails when the selector misses (no text
+                                     # fallback); `save` drops steps taken off the site's domains (sign-in, email
+                                     # pages), dedupes gotos, and refuses more than one mint step (it lists them)
 ```
 
 ## Several Chrome profiles
@@ -124,6 +133,20 @@ $ keystand settings set sso_providers google      # narrowing works anywhere, ag
 ```
 
 A project can only tighten: `.keystand.json` `{"policy": {"sign_up": false, "sso_providers": ["google"]}}`.
+
+The drive surface follows the same settings on sign-in pages ([agent-sign-in.md](agent-sign-in.md#driving-sign-in-pages)):
+a drive command that lands on one prints what the policy allows and what to run next, e.g.
+
+```
+$ keystand snapshot
+sign-in page (sign-in): The tab is on a sign-in page and this Chrome profile's policy has sign_in off, ...
+  policy: sign_in off, sign_up off, accept_terms off, email_codes on, magic_links off, sso_providers google,github,microsoft
+  next: the human signs in, then keystand snapshot
+$ keystand signin --route sso
+signin: ok
+  signin: sso ok
+next: keystand snapshot (back on the site)
+```
 
 ### Per Chrome profile
 

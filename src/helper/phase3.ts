@@ -358,7 +358,7 @@ export async function learnMint(h: Helper, b: Obj): Promise<Res> {
   let r: Obj;
   try {
     r = await h.dispatch("learn-mint", {
-      session: { site: s.site, domains: s.domains, loginPatterns: s.loginPatterns },
+      session: h.sessionArg(s),
       ref: b.ref,
       ...(s.snap?.epoch ? { epoch: s.snap.epoch } : {}),
       prefix,
@@ -402,6 +402,14 @@ export async function learnFinish(h: Helper, b: Obj): Promise<Res> {
   const s = learning(h, b);
   if (Array.isArray(s)) return s;
   const L = s.learn!;
+  const mints = L.steps.map((x, i) => [x, i] as const).filter(([x]) => isStep(x, "mint"));
+  if (mints.length > 1) { // learn mint refuses a second one; a hand-edited learn file could still hold two
+    return [409, {
+      error: `${mints.length} steps are marked as the mint (steps ${
+        mints.map(([, i]) => i).join(", ")
+      }); a recipe has exactly one: learn undo back to one, then learn finish`,
+    }];
+  }
   if (!L.steps.some((x) => isStep(x, "mint"))) {
     return [409, { error: "no mint step yet: keystand learn mint <ref> records the click that creates the key" }];
   }
@@ -739,7 +747,7 @@ export async function webmcpMint(h: Helper, b: Obj): Promise<Res> {
   h.inflightMint++;
   try {
     const r = await h.dispatch("webmcp-mint", {
-      session: { site: s.site, domains: s.domains, loginPatterns: s.loginPatterns },
+      session: h.sessionArg(s),
       tool,
       label: s.label,
     }, { profile: rt.target, site: s.site, seconds: 60 });

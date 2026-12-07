@@ -325,6 +325,7 @@ export const COMMANDS: Record<string, Cmd> = {
   tabs: { group: "learn", summary: "The open tabs on the session's site (host, short path, title). Tabs on other sites are never listed." },
   closetabs: { group: "learn", summary: "Close tabs on the session's site (the work tab stays)." },
   tidytabs: { group: "learn", summary: "Close duplicate tabs on the session's site, one per host (the work tab stays)." },
+  signin: { group: "learn", summary: "Sign in on the session's tab with the same routine get uses (SSO with this profile's own account, an emailed code, a password Chrome filled), only as your sign-in settings allow. It never types a password; CAPTCHAs, phone codes, passkeys and payment stay yours." },
   clear: { group: "learn", summary: "Forget the page's run state (baseline keys, the pre-create snapshot)." },
   save: { group: "learn", summary: "Write your own recipe from the learn session (the same as learn finish)." },
   recipes: { group: "learn", summary: "The sites this Keystand has a recipe for, one per line (recipe list shows where each comes from)." },

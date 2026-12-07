@@ -226,9 +226,14 @@ export async function cmdDrive(
   flags: Record<string, string | true>,
 ): Promise<number> {
   const asJson = !!flags["--json"];
-  const b: Obj = {};
+  const b: Obj = { cwd: Deno.cwd() }; // the project's .keystand.json may tighten the sign-in policy
   if (typeof flags["--profile"] === "string") b.profile = flags["--profile"];
   if (typeof flags["--epoch"] === "string") b.epoch = flags["--epoch"];
+  if (cmd === "signin") {
+    if (pos.length) throw new UsageError("signin [--route sso|email|autofill|auto] [--email-from SENDER]");
+    if (typeof flags["--route"] === "string") b.route = flags["--route"];
+    if (typeof flags["--email-from"] === "string") b.emailFrom = flags["--email-from"];
+  }
   if (cmd === "open") {
     if (!pos[0]) throw new UsageError("open <https url on the session's domains>");
     b.url = pos[0];
@@ -255,7 +260,14 @@ export async function cmdDrive(
   // prompt-injection §5.3: page text goes out inside the untrusted-data envelope (JSON too)
   const body = (cmd === "snapshot" || cmd === "look") && r[0] < 400 ? forAgent(r[1], cmd) : r[1];
   return report(c, r[0], body, asJson, (d) => {
-    if (d.status === "login") return [`(sign-in page) ${d.message}`];
+    if (d.status === "login") return loginLines(d);
+    if (cmd === "signin") {
+      return [
+        `signin: ${d.status}${d.note ? ` (${d.note})` : ""}`,
+        ...(d.events ?? []).map((e: string) => `  ${e}`),
+        `next: ${d.next}`,
+      ];
+    }
     if (cmd === "snapshot") {
       return [
         `# ${d.url}  epoch ${d.epoch}${d.truncated ? "  (truncated)" : ""}${d.hostile ? "  (HOSTILE PAGE)" : ""}`,
@@ -270,6 +282,25 @@ export async function cmdDrive(
     if (cmd === "rows") return [JSON.stringify(d, null, 2)];
     return [d.status === "ok" ? `ok: ${d.url}` : `tab is ${d.status}`];
   });
+}
+
+/** A drive answer on a sign-in page: the fixed message, what the policy allows, and what to run next. */
+export function loginLines(d: any): string[] {
+  const p = d.policy ?? {};
+  const on = (k: string) => (p[k] ? "on" : "off");
+  return [
+    `sign-in page${d.where === "provider" ? ` (${d.provider})` : d.page ? ` (${d.page})` : ""}: ${d.message}`,
+    ...(d.policy
+      ? [
+        `  policy: sign_in ${on("sign_in")}, sign_up ${on("sign_up")}, accept_terms ${on("accept_terms")}, ` +
+        `email_codes ${on("email_codes")}, magic_links ${on("magic_links")}, sso_providers ${
+          (p.sso_providers ?? []).join(",") || "none"
+        }`,
+      ]
+      : []),
+    `  next: ${d.next ?? "the human signs in, then keystand snapshot"}`,
+    ...(d.learn ? [`  learn: ${d.learn}`] : []),
+  ];
 }
 
 /** The Gmail verification-code reader: the newest emailed code in this profile's inbox (read-only). */

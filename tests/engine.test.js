@@ -430,3 +430,24 @@ test("openDialogs: counts visible modals and popconfirms, not consent banners", 
     ["div", { role: "dialog" }, "We use cookies", ["button", "Reject all"]]]);
   assert.strictEqual(engine.openDialogs(), 2);
 });
+
+test("drive click --selector (strictSelector): a selector miss fails, never falls back to the text (GoDaddy)", () => {
+  mini.install(["body",
+    ["a", { href: "/unrelated", id: "other" }, "Create"],
+    ["button", { id: "real", class: "make-key" }, "Create key"],
+  ]);
+  let clicked = null;
+  for (const el of document.querySelectorAll("a, button")) el.addEventListener("click", function () { clicked = this; });
+  const miss = engine.doStep({ action: "click", text: "Create", selector: "#nope", strictSelector: true, attrs: true });
+  assert.deepStrictEqual([miss.ok, miss.selectorMiss], [false, true]);
+  assert.strictEqual(clicked, null, "nothing clicked");
+  const wrongText = engine.doStep({ action: "click", text: "Delete", selector: ".make-key", strictSelector: true });
+  assert.deepStrictEqual([wrongText.ok, wrongText.selectorMiss], [false, true]);
+  assert.strictEqual(clicked, null);
+  assert.ok(engine.doStep({ action: "click", text: "Create key", selector: ".make-key", strictSelector: true }).ok);
+  assert.strictEqual(clicked.id, "real");
+  // a recipe step (no strictSelector) keeps its documented text fallback
+  clicked = null;
+  assert.ok(engine.doStep({ action: "click", text: "Create key", selector: "#nope" }).ok);
+  assert.strictEqual(clicked.id, "real");
+});
