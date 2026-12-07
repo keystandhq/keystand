@@ -348,6 +348,18 @@ test("Google chooser: the account row gets the full press (down/up events) and e
   }
 });
 
+test("Google 'You're signing back in to <app>': presses Continue (not the account row), with sign_in only", () => {
+  const page = () => ["body", ["h1", "You're signing back in to Example"],
+    ["div", { role: "link", "data-identifier": ME, id: "acct" }, ME],
+    ["button", { id: "cancel" }, "Cancel"], ["button", { id: "continue" }, "Continue"]];
+  const url = "https://accounts.google.com/signin/oauth/id?authuser=0&client_id=placeholder";
+  const r = run(page(), url, { where: "provider", provider: "google", policy: { ...ALL, sign_up: false, accept_terms: false } });
+  assert.deepStrictEqual([r.res.route, r.res.outcome, r.res.returning], ["consent", "clicked", true]);
+  assert.deepStrictEqual(r.clicks, ["continue"]);
+  const off = run(page(), url, { where: "provider", provider: "google", policy: { ...ALL, sign_in: false } });
+  assert.deepStrictEqual([off.res.reason, off.clicks], ["policy", []]);
+});
+
 test("CAPTCHA anywhere on the page: stops before any click", () => {
   for (const cap of [["iframe", { src: "https://www.google.com/recaptcha/api2/anchor?k=placeholder" }], ["div", { class: "h-captcha", "data-sitekey": "placeholder" }],
     ["div", { class: "cf-turnstile" }], ["iframe", { src: "https://client-api.arkoselabs.com/fc/gt2" }]]) {
