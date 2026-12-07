@@ -164,9 +164,12 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
   sign-in button, no change-password fields and no app navigation.
 - Consent banners are declined or closed, never accepted. Promo modals are closed with their own close control;
   nothing else inside them is clicked.
-- Trusted input (CDP through `chrome.debugger`, attached per job, detached in `finally`) exists **for revoke clicks
-  only**, as the last escalation after a bare click and a pointer sequence had no effect. Decided 2026-12-07: never for
-  sign-in, sign-up, mints or anything else (`docs/open-questions.md`).
+- Trusted input (CDP through `chrome.debugger`, attached per job, detached in `finally`) is the last escalation after a
+  bare click and a pointer sequence had no effect, and only for: a revoke's delete click (always), and, with the setting
+  `trusted_clicks chooser` (off by default; a human loosens it at a TTY), ONE click on a provider's sign-in page
+  (Google/GitHub/Microsoft) on the profile's own exact-email account row or that page's single Continue/Accept,
+  verified with `elementFromPoint`. Never for mints, fills, passwords, CAPTCHAs or anything else (decided 2026-12-07;
+  `docs/open-questions.md`).
 - A link that only *names* an action is not the control (e.g. a "Delete API key" `<a>` that opens the docs).
 
 ### Revoke (row-scoped, every check must pass)
