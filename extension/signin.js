@@ -411,6 +411,12 @@ function signInPage(arg) {
       /^(read-only access to )?(your )?public (profile|data)( information)?( \(read-only\))?$/,
       /^limited access to your public data$/,
       /^openid$/, /^profile$/, /^email$/,
+      // Google's 2026 consent layout personalises the rows: the account's own display name or email as the
+      // prefix ("<display name> name and profile picture", "<account email> email address"). The email prefix
+      // must look like an address, and the broad-word scan above still rejects any verb-prefixed row
+      // ("edit your name and profile picture" trips BROAD before the item check runs).
+      /^[a-z0-9 .’'-]{1,60} name and profile (picture|photo)( \(private\))?$/,
+      /^[a-z0-9._%+-]+@[a-z0-9.-]+ email address( \(private\))?$/,
     ];
     items = items.filter((t) => !isBoiler(t));
     items.push(...shareItems);
