@@ -17,6 +17,14 @@ export function allowTestRoots(...extra: string[]) {
   fs.allow(Deno.env.get("TMPDIR") ?? "/tmp");
   fs.allow("/tmp");
   fs.allow("/private");
+  // With TMPDIR unset (ssh, launchd) the OS temp dir is e.g. /var/folders/..: allow wherever makeTempDir really lands.
+  try {
+    const probe = Deno.makeTempDirSync({ prefix: "keyrack-deno-test-root-" });
+    const real = Deno.realPathSync(probe);
+    Deno.removeSync(probe);
+    fs.allow(real.slice(0, real.lastIndexOf("/")) || "/");
+    fs.allow(probe.slice(0, probe.lastIndexOf("/")) || "/");
+  } catch { /* keep the static list */ }
   for (const e of extra) fs.allow(e);
 }
 

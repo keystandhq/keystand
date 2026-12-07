@@ -548,7 +548,7 @@ export class Scanner {
       }
     }
     if (!heads.size) return;
-    const r0 = await run(root, ["rev-parse", "--is-inside-work-tree"], 10);
+    const r0 = await run(root, ["rev-parse", "--is-inside-work-tree"], GIT_TIMEOUT);
     if (r0 === null || r0[0] !== 0) return;
     for (const [head, ts] of heads) {
       const r = await run(root, [
