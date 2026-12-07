@@ -269,6 +269,7 @@ first on PATH)
 | Deno | `deno task test` (a process per file, in parallel; `test:quick`, `test:serial`), `deno task check`, `deno lint`, `deno fmt --check`, `deno task build --check` |
 | Recipes | `./keystand-py recipe lint`, `python3 tools/schema_check.py`, `python3 tools/pii_check.py` |
 | Website | `deno task site` |
+| Click lab (real Chromium, dev-only Playwright; skips without a browser) | `deno task e2e` ([docs/testing.md](docs/testing.md#real-browser-click-lab)) |
 
 - There are no known test failures: every suite above passes.
 - A change to `patterns/*.json` must be mirrored in `tests/fixtures/masks/patterns.seed.json`.

@@ -17,3 +17,5 @@ site/dist/
 site/drafts/_raw/
 firebase-debug.log
 .claude/
+tests/e2e/node_modules/
+tests/e2e/.out/

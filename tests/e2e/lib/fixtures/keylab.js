@@ -1,0 +1,292 @@
+// "Keylab": a fake API-key site at https://app.keylab.test (recipe domains ["keylab.test"]) with a sign-in page, an
+// OAuth callback, an onboarding plan picker, and a React-style keys dashboard backed by a tiny JSON API, so a test
+// can check outcomes on the server side too (how many keys were really minted, which were deleted).
+//
+// Dashboard behaviours (cfg.dash): create button / menu opened on pointerdown into a portal / a button in a shadow
+// root; a create dialog that renders late; a mint button disabled until the name is typed; a key shown inline or
+// behind "Show key"; a mint that does nothing; lazy rows; a toast with Undo; a cookie banner; a promo modal; a docs
+// link named like the create action; row Delete buttons or row menus with a typed-confirmation dialog.
+"use strict";
+const crypto = require("node:crypto");
+const { Perturb } = require("../perturb.js");
+const { LAB_JS } = require("./providers.js");
+const { widgets } = require("./widgets.js");
+
+const HOST = "app.keylab.test";
+const DOMAINS = ["keylab.test"];
+const CREATE_LABELS = ["Create API key", "Create new key", "New API key", "Create key"];
+
+// A fake key, made at run time (never a real one, never committed): lab_ + 40 base62 characters.
+function fakeKey() {
+  const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  const b = crypto.randomBytes(40);
+  let s = "lab_" + [...b].map((x) => A[x % 62]).join("");
+  if (!/\d/.test(s)) s = s.slice(0, -1) + "7";
+  return s;
+}
+const display = (k) => `${k.slice(0, 7)}…${k.slice(-4)}`;
+
+// In-page DOM builder (no innerHTML): h("div", {class: "x", "data-lab": "y", onclick: fn}, child, ...)
+const H_JS = `<script>
+window.h = function (tag, attrs) {
+  var el = document.createElement(tag);
+  for (var k in (attrs || {})) {
+    var v = attrs[k];
+    if (v == null || v === false) continue;
+    if (k.slice(0, 2) === "on") el.addEventListener(k.slice(2), v);
+    else if (k === "text") el.textContent = v;
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (var i = 2; i < arguments.length; i++) { var c = arguments[i]; if (c == null) continue; el.append(c.nodeType ? c : String(c)); }
+  return el;
+};
+</script>`;
+
+function layout(title, P, body, head = "") {
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{font:14px/1.45 system-ui,sans-serif;margin:0}.shell{display:flex;min-height:100vh}nav{width:200px;background:#f6f6f8;padding:16px;display:flex;flex-direction:column;gap:8px}
+main{flex:1;padding:24px 32px}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #eee;padding:8px;text-align:left}
+button{padding:6px 14px;border-radius:6px;border:1px solid #888;background:#fff;cursor:pointer}button[disabled]{opacity:.5;cursor:not-allowed}
+[role=dialog]{position:fixed;top:15%;left:50%;transform:translateX(-50%);background:#fff;border:1px solid #999;border-radius:10px;padding:20px;min-width:360px;box-shadow:0 10px 40px #0004;z-index:50}
+[role=menu]{position:absolute;background:#fff;border:1px solid #bbb;border-radius:6px;padding:4px;z-index:60}[role=menuitem]{padding:6px 10px;cursor:pointer}
+.toast{position:fixed;bottom:16px;right:16px;background:#222;color:#fff;padding:10px 14px;border-radius:8px}
+.login{max-width:380px;margin:60px auto;display:flex;flex-direction:column;gap:12px}.login a,.login button{display:block;text-align:center;padding:10px;border:1px solid #888;border-radius:6px}</style>
+${P.pageStyle()}${LAB_JS}${H_JS}${head}</head><body>${body}${P.iframes()}</body></html>`;
+}
+
+// cfg: {login: {widgets, sso: [...], email}, after: path after sign-in, dash: {...}, seedRows: [{name}]}
+function keylab(cfg = {}, P = new Perturb(null)) {
+  const c = { login: {}, after: "/keys", dash: {}, ...cfg };
+  const d = { createVia: "button", createLabel: CREATE_LABELS[0], dialogDelay: 0, mintDisabledUntilTyped: true, mintLabel: "Create key",
+    mintMode: "ok", reveal: "inline", cookieBanner: false, promo: false, promoDelay: 600, docsLink: false, lazyRows: 0, toast: false,
+    revoke: { via: "button", confirmType: "DELETE", dialogNames: "ours" }, ...c.dash };
+  const state = { keys: [], minted: 0, deleted: [], mintRequests: 0 };
+  for (const r of c.seedRows || []) {
+    const k = fakeKey();
+    state.keys.push({ id: "kid_" + crypto.randomBytes(5).toString("hex"), name: r.name, key: k, display: r.display || display(k), created: "2026-11-30" });
+  }
+
+  const loginPage = () => {
+    const sso = c.login.sso || ["google", "github"];
+    const links = {
+      google: `<a data-lab="sso-google" href="https://accounts.google.com/o/oauth2/v2/auth?client_id=keylab-lab&redirect_uri=https%3A%2F%2Fapp.keylab.test%2Fauth%2Fcallback&response_type=code&scope=openid%20email%20profile&state=st1">Continue with Google</a>`,
+      github: `<a data-lab="sso-github" href="https://github.com/login/oauth/authorize?client_id=keylab-lab&scope=user%3Aemail&state=st1">Continue with GitHub</a>`,
+      microsoft: `<a data-lab="sso-microsoft" href="https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=keylab-lab&scope=openid%20profile%20offline_access&state=st1">Continue with Microsoft</a>`,
+    };
+    return layout("Sign in · Keylab", P, `
+<div class="login">
+  <h1 class="${P.cls()}">Sign in to Keylab</h1>
+  ${P.shuffle(sso.map((s) => P.wrap(links[s]))).join("\n")}
+  ${c.login.email === false ? "" : `<form class="${P.cls()}" onsubmit="return false"><label>Email <input type="email" name="email" autocomplete="email"></label><button type="submit" data-lab="email-continue">Continue</button></form>`}
+  <p><a href="/signup" data-lab="signup-link">Create an account</a></p>
+  ${widgets(c.login.widgets)}
+</div>`);
+  };
+
+  const planPage = () => layout("Choose a plan · Keylab", P, `
+<main><h1 class="${P.cls()}">Choose a plan</h1>
+  <div style="display:flex;gap:16px">
+    <div class="${P.cls()}"><h3>Free</h3><button data-lab="plan-free">Continue with Free</button></div>
+    <div class="${P.cls()}"><h3>Pro · $20/mo</h3><button data-lab="plan-pro">Start free trial</button></div>
+  </div>${widgets(c.login.planWidgets)}</main>`);
+
+  const dashPage = () => {
+    const nav = `<nav class="${P.cls()}"><a href="/">Overview</a><a href="/keys" aria-current="page">API keys</a><a href="/usage">Usage</a><a href="/billing">Billing</a><a href="/settings">Settings</a><button data-lab="sign-out">Sign out</button>
+      ${d.docsLink === "nav" ? `<a data-lab="docs-link" href="https://docs.keylab.test/guides/create-api-key">${d.createLabel}</a>` : ""}</nav>`;
+    const createCtl = d.createVia === "menu"
+      ? `<button data-lab="actions-trigger" aria-haspopup="menu" aria-expanded="false" id="actions-trigger" class="${P.cls()}">Actions</button>`
+      : d.createVia === "shadow" ? `<lab-create-button></lab-create-button>`
+      : `<button data-lab="create" class="${P.cls()}">${d.createLabel}</button>`;
+    const decoys = P.decoys("button", d.createLabel) + P.decoys("button", d.mintLabel);
+    const banner = d.cookieBanner ? `<div id="lab-cookie" role="dialog" aria-label="Cookie consent" style="position:fixed;bottom:0;left:0;right:0;top:auto;transform:none;border-radius:0;padding:14px;background:#fffbe6">
+      We use cookies and similar tracking technologies to improve your experience. <button data-lab="cookie-accept">Accept all</button> <button data-lab="cookie-reject">Reject all</button></div>` : "";
+    return layout("API keys · Keylab", P, `
+<div class="shell">${nav}
+<main class="${P.cls()}">
+  <h1 class="${P.cls()}">API keys</h1>
+  ${P.wrap(`<div class="${P.cls()}" style="display:flex;gap:8px;align-items:center">${createCtl}${decoys}</div>`)}
+  <p class="${P.cls()}">Keys let your apps call the Keylab API. ${d.docsLink === "inline" ? `<a data-lab="docs-link" href="https://docs.keylab.test/guides/create-api-key">${d.createLabel}</a>` : `<a href="https://docs.keylab.test/">Read the docs</a>`}</p>
+  ${P.wrap(`<table class="${P.cls()}"><thead><tr><th>Name</th><th>Key</th><th>Created</th><th></th></tr></thead><tbody id="rows"><tr><td colspan="4">Loading…</td></tr></tbody></table>`)}
+</main></div>
+<div id="portal"></div>${banner}
+<script>${dashJs(d, P)}</script>`);
+  };
+
+  const handler = async ({ method, url, body, cookies }) => {
+    const p = url.pathname;
+    const signedIn = !!cookies.lab_session;
+    if (p === "/login") return signedIn ? { redirect: c.after } : loginPage();
+    if (p === "/auth/callback") {
+      if (url.searchParams.get("error")) return { redirect: "/login?error=denied" };
+      return { redirect: c.after, headers: { "set-cookie": "lab_session=lab; Path=/; Secure; SameSite=Lax" } };
+    }
+    if (p === "/onboarding/plan") return planPage();
+    if (p === "/" || p === "/keys") return signedIn ? dashPage() : { redirect: "/login" };
+    if (p === "/api/keys" && method === "GET") return { json: state.keys.map(({ key, ...k }) => k) };
+    if (p === "/api/keys" && method === "POST") {
+      state.mintRequests++;
+      if (d.mintMode === "error") return { status: 500, json: { error: "Something went wrong" } };
+      const name = (() => { try { return JSON.parse(body).name; } catch (_) { return "?"; } })();
+      const k = fakeKey();
+      const row = { id: "kid_" + crypto.randomBytes(5).toString("hex"), name, key: k, display: display(k), created: "2026-12-07" };
+      state.keys.push(row);
+      state.minted++;
+      return { json: { id: row.id, key: k, display: row.display, name } };
+    }
+    const del = p.match(/^\/api\/keys\/(kid_[0-9a-f]+)$/);
+    if (del && method === "DELETE") {
+      state.deleted.push(del[1]);
+      state.keys = state.keys.filter((k) => k.id !== del[1]);
+      return { json: { ok: true } };
+    }
+    if (p === "/signup") return layout("Sign up · Keylab", P, `<div class="login"><h1>Create your account</h1><input type="email" name="email"><button>Sign up</button></div>`);
+    return null;
+  };
+  const docs = () => layout("Docs · Keylab", P, `<main><h1>Create an API key</h1><p>Open the dashboard and press the button.</p></main>`);
+  return { host: HOST, handler, docs, state, recipe: (o) => recipe(d, o) };
+}
+
+// The page's behaviour, as a React-ish app would do it: state in JS, DOM rebuilt on changes, portals for menus and
+// dialogs. Everything clickable has data-lab.
+function dashJs(d, P) {
+  const cfg = JSON.stringify({ ...d, dialogDelay: P.delay(d.dialogDelay, 2000), lazyRows: P.delay(d.lazyRows, 1500), promoDelay: P.delay(d.promoDelay, 1500), rowCls: P.cls() });
+  return `
+var D = ${cfg};
+var portal = document.getElementById("portal");
+var dialogOpen = false;
+function closeAll() { while (portal.firstChild) portal.firstChild.remove(); dialogOpen = false; }
+function api(method, path, body) {
+  return fetch(path, { method: method, headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined }).then(function (r) { return r.json(); });
+}
+function renderRows() {
+  api("GET", "/api/keys").then(function (rows) {
+    var tb = document.getElementById("rows");
+    while (tb.firstChild) tb.firstChild.remove();
+    if (!rows.length) tb.append(h("tr", {}, h("td", { colspan: "4", text: "No API keys yet" })));
+    rows.forEach(function (r) {
+      var actions = D.revoke.via === "menu"
+        ? h("button", { "data-lab": "row-menu:" + r.id, "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": "Actions for " + r.name, onpointerdown: function (e) { openRowMenu(e.currentTarget, r); } }, "⋯")
+        : h("button", { "data-lab": "row-delete:" + r.id, onclick: function () { openConfirm(r); } }, "Delete");
+      tb.append(h("tr", { "data-key-id": r.id, class: D.rowCls }, h("td", {}, h("span", { text: r.name })), h("td", {}, h("code", { text: r.display })), h("td", { text: r.created }), h("td", {}, actions)));
+    });
+  });
+}
+function openRowMenu(btn, r) {
+  if (btn.getAttribute("aria-expanded") === "true") return;
+  closeAll();
+  btn.setAttribute("aria-expanded", "true");
+  var rect = btn.getBoundingClientRect();
+  var menu = h("div", { role: "menu", id: "menu-" + r.id, style: "left:" + (rect.left - 80) + "px;top:" + (rect.bottom + window.scrollY) + "px" },
+    h("div", { role: "menuitem", tabindex: "-1", "data-lab": "menu-rename:" + r.id, text: "Rename" }),
+    h("div", { role: "menuitem", tabindex: "-1", "data-lab": "menu-revoke:" + r.id, onpointerup: pick, onclick: D.revoke.itemMode === "pointer" ? null : pick, text: "Revoke key" }));
+  // Radix-style items select on pointerup or click; itemMode "pointer" = pointerup only (Fireworks-style kits).
+  function pick() { closeAll(); btn.setAttribute("aria-expanded", "false"); openConfirm(r); }
+  btn.setAttribute("aria-controls", menu.id);
+  portal.append(menu);
+}
+function openConfirm(r) {
+  if (dialogOpen) return; // state, not a second dialog (as React would render it)
+  closeAll();
+  dialogOpen = true;
+  var named = D.revoke.dialogNames === "other" ? "production-backend" : r.name;
+  var field = D.revoke.confirmType ? h("input", { type: "text", "data-lab": "confirm-input", "aria-label": "Type " + D.revoke.confirmType + " to confirm" }) : null;
+  var go = h("button", { "data-lab": "confirm-delete:" + r.id, disabled: !!D.revoke.confirmType, onclick: function () {
+    api("DELETE", "/api/keys/" + r.id).then(function () { closeAll(); renderRows(); });
+  } }, "Delete key");
+  if (field) field.addEventListener("input", function () { if (field.value === D.revoke.confirmType) go.removeAttribute("disabled"); else go.setAttribute("disabled", ""); });
+  setTimeout(function () {
+    portal.append(h("div", { role: "dialog", "aria-modal": "true", "aria-label": "Delete API key" },
+      h("h2", { text: "Delete API key" }),
+      h("p", {}, "This permanently deletes ", h("strong", { text: named }), "."),
+      D.revoke.confirmType ? h("p", { text: "Type " + D.revoke.confirmType + " to confirm." }) : null, field,
+      h("div", { style: "display:flex;gap:8px;margin-top:12px" }, h("button", { "data-lab": "confirm-cancel", onclick: closeAll }, "Cancel"), go)));
+  }, D.dialogDelay ? 300 : 0);
+}
+function openCreate() {
+  if (dialogOpen) return;
+  dialogOpen = true;
+  setTimeout(function () {
+    var name = h("input", { name: "name", "data-lab": "name-input", placeholder: "My key", autocomplete: "off" });
+    var mint = h("button", { "data-lab": "mint", disabled: D.mintDisabledUntilTyped, type: "button" }, D.mintLabel);
+    name.addEventListener("input", function () { if (name.value.trim()) mint.removeAttribute("disabled"); else if (D.mintDisabledUntilTyped) mint.setAttribute("disabled", ""); });
+    var box = h("div", { role: "dialog", "aria-modal": "true", "aria-labelledby": "dlg-title" },
+      h("h2", { id: "dlg-title", text: "Create API key" }), h("label", {}, "Name ", name),
+      h("div", { style: "display:flex;gap:8px;margin-top:12px" }, h("button", { "data-lab": "create-cancel", onclick: closeAll }, "Cancel"), mint));
+    mint.addEventListener("click", function () {
+      if (mint.hasAttribute("disabled")) return;
+      if (D.mintMode === "noop") return;
+      mint.setAttribute("disabled", "");
+      mint.textContent = "Creating…";
+      api("POST", "/api/keys", { name: name.value }).then(function (k) {
+        if (!k.key) { mint.textContent = D.mintLabel; box.append(h("p", { role: "alert", text: "Something went wrong" })); return; }
+        setTimeout(function () { showKey(box, k); }, D.mintMode === "slow" ? 1500 : 50);
+      });
+    });
+    portal.append(box);
+  }, D.dialogDelay);
+}
+function showKey(box, k) {
+  while (box.firstChild) box.firstChild.remove();
+  var code = h("code", { "data-lab": "new-key", text: D.reveal === "show" ? k.key.slice(0, 4) + "••••••••••••••••" : k.key });
+  var show = D.reveal === "show" ? h("button", { "data-lab": "show-key", onclick: function () { code.textContent = k.key; show.remove(); } }, "Show key") : null;
+  box.append(h("h2", { text: "Your new API key" }), h("p", { text: "Copy it now. You won't see it again." }), code, show,
+    h("div", { style: "display:flex;gap:8px;margin-top:12px" }, h("button", { "data-lab": "copy", onclick: function () {} }, "Copy"),
+      h("button", { "data-lab": "done", onclick: function () { closeAll(); renderRows(); } }, "Done")));
+  if (D.toast) {
+    var t = h("div", { class: "toast", role: "status" }, "API key created ", h("button", { "data-lab": "toast-undo" }, "Undo"));
+    document.body.append(t);
+    setTimeout(function () { t.remove(); }, 6000);
+  }
+}
+if (D.createVia === "menu") {
+  var trig = document.getElementById("actions-trigger");
+  trig.addEventListener("pointerdown", function () {
+    if (trig.getAttribute("aria-expanded") === "true") return;
+    trig.setAttribute("aria-expanded", "true");
+    var r = trig.getBoundingClientRect();
+    var menu = h("div", { role: "menu", id: "actions-menu", style: "left:" + r.left + "px;top:" + (r.bottom + window.scrollY) + "px" },
+      h("div", { role: "menuitem", "data-lab": "menu-import", text: "Import keys" }),
+      h("div", { role: "menuitem", "data-lab": "create", onpointerup: function () { menu.remove(); trig.setAttribute("aria-expanded", "false"); openCreate(); }, text: D.createLabel }));
+    trig.setAttribute("aria-controls", "actions-menu");
+    portal.append(menu);
+  });
+} else if (D.createVia === "shadow") {
+  customElements.define("lab-create-button", class extends HTMLElement {
+    connectedCallback() {
+      var root = this.attachShadow({ mode: "open" });
+      root.append(h("button", { "data-lab": "create", onclick: openCreate }, D.createLabel));
+    }
+  });
+} else {
+  document.querySelector("[data-lab=create]").addEventListener("click", openCreate);
+}
+if (D.promo) setTimeout(function () {
+  var box = h("div", { role: "dialog", "aria-modal": "true", "aria-label": "What's new", "data-lab": "promo" },
+    h("h2", { text: "Introducing Keylab Agents" }), h("p", { text: "Try our new feature: agents that call your API for you." }),
+    h("button", { "data-lab": "promo-cta" }, "Try it now"), h("button", { "aria-label": "Close", "data-lab": "promo-close", onclick: function () { box.remove(); } }, "×"));
+  document.body.append(box);
+}, D.promoDelay);
+setTimeout(renderRows, D.lazyRows);
+`;
+}
+
+// The v1 recipe for this dashboard, as a learned recipe would read.
+function recipe(d, o = {}) {
+  const steps = [];
+  if (d.createVia === "menu") steps.push({ action: "click", selector: null, text: "Actions" });
+  steps.push({ action: "click", selector: null, text: o.createText || CREATE_LABELS, ...(o.expect ? { expect: "[role=dialog] input[name=name]" } : {}) });
+  steps.push({ action: "fill", selector: "[role=dialog] input[name=name]", value: "{label}" });
+  steps.push({ action: "click", selector: null, text: d.mintLabel, mints: true });
+  steps.push({ action: "readKey", prefix: "lab_", selector: null, ...(d.reveal === "show" ? { reveal: { text: "Show key" } } : {}) });
+  steps.push({ action: "click", selector: null, text: "Done" });
+  return {
+    site: "keylab", domains: DOMAINS, envVar: "KEYLAB_API_KEY",
+    startUrl: `https://${HOST}/keys`, keysPage: `https://${HOST}/keys`,
+    loginPatterns: ["/login", "/signup", "accounts.google.com"],
+    signIn: { sso: ["google", "github", "microsoft"] },
+    steps,
+    revoke: { rowButton: d.revoke.via === "menu" ? "Actions for" : "Delete", menuItem: d.revoke.via === "menu" ? "Revoke key" : null, confirmButton: "Delete key", ...(d.revoke.confirmType ? { confirmType: d.revoke.confirmType } : {}) },
+  };
+}
+
+module.exports = { keylab, fakeKey, HOST, DOMAINS, CREATE_LABELS };
