@@ -499,6 +499,68 @@
         "https://app.netlify.com/user/applications/personal",
         "https://docs.netlify.com/api-and-cli/get-started-with-api/"
       ]
+    },
+    "modal": {
+      "domains": [
+        "modal.com",
+        "api.modal.com"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://modal.com/settings"
+      ]
+    },
+    "flyio": {
+      "domains": [
+        "fly.io",
+        "api.fly.io"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://fly.io/dashboard/personal-tokens"
+      ]
+    },
+    "contentful": {
+      "domains": [
+        "contentful.com",
+        "app.contentful.com",
+        "api.contentful.com"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://app.contentful.com/account/profile/"
+      ]
+    },
+    "sanity": {
+      "domains": [
+        "sanity.io",
+        "api.sanity.io"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://www.sanity.io/manage"
+      ]
+    },
+    "appwrite": {
+      "domains": [
+        "appwrite.io",
+        "cloud.appwrite.io"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://cloud.appwrite.io/console/keys"
+      ]
+    },
+    "stability": {
+      "domains": [
+        "stability.ai",
+        "platform.stability.ai",
+        "api.stability.ai"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://platform.stability.ai/account/keys"
+      ]
     }
   }
 }

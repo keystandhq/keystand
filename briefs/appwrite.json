@@ -1,0 +1,46 @@
+{
+  "format": "keystand.brief/1",
+  "site": "appwrite",
+  "name": "Appwrite",
+  "updated": "2026-12-08",
+  "domains": {
+    "value": {
+      "official": [
+        "appwrite.io"
+      ]
+    },
+    "source": "https://cloud.appwrite.io/console/keys",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://cloud.appwrite.io/console/keys",
+      "loginUrl": "https://cloud.appwrite.io/login"
+    },
+    "source": "https://cloud.appwrite.io/console/keys",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs",
+    "note": "To be confirmed live in a learning run."
+  },
+  "envVars": {
+    "value": {
+      "primary": "APPWRITE_API_KEY"
+    },
+    "source": "https://appwrite.io/docs/advanced/authentication/api-keys",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "check": {
+    "value": {
+      "url": "https://cloud.appwrite.io/v1/projects",
+      "method": "GET",
+      "header": "X-Appwrite-Key",
+      "value": "{key}"
+    },
+    "source": "https://appwrite.io/docs/advanced/authentication/api-keys",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs",
+    "note": "To be verified live before the recipe is signed."
+  }
+}
