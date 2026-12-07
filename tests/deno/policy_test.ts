@@ -144,3 +144,190 @@ Deno.test("policy: same answers as kgstores/policy.py", async () => {
   const py = JSON.parse(new TextDecoder().decode((await p.output()).stdout));
   assertEquals(cases.map(([g, pp]) => P.forJob(g, pp)), py);
 });
+
+// ---------- per Chrome profile: config.json "profilePolicy" (global config only) ----------
+const WORK = "work@corp.example", ME = "me@example.com";
+async function pctx(config: unknown = { version: 1 }) {
+  const t = await ctx();
+  await Deno.writeTextFile(
+    `${t.home}/sites.json`,
+    JSON.stringify({
+      schema: "keystand.sites/1",
+      profiles: { [WORK]: { firstSeen: "2026-12-01T00:00:00Z", lastSeen: "2026-12-01T00:00:00Z" } },
+      sites: { example: [{ profile: ME, state: "signed-in", source: "scan" }] },
+    }),
+  );
+  await Deno.writeTextFile(`${t.home}/config.json`, JSON.stringify(config));
+  const conf = async () => JSON.parse(await Deno.readTextFile(`${t.home}/config.json`));
+  return { ...t, conf };
+}
+
+Deno.test("profilePolicy: global < profile (looser or tighter) < project (tightens only)", () => {
+  const g = { sign_up: true, sso_providers: ["google"] };
+  const prof = { sign_up: false, magic_links: true, sso_providers: ["google", "github"] };
+  let [v, src] = P.effective(g, null, prof);
+  assertEquals([v.sign_up, v.magic_links, v.sso_providers], [false, true, ["google", "github"]]);
+  assertEquals([src.sign_up, src.sign_in], ["profile config", "default"]);
+  [v, src] = P.effective(g, { magic_links: false, sign_up: true, sso_providers: ["github", "microsoft"] }, prof);
+  assertEquals([v.magic_links, v.sign_up, v.sso_providers], [false, false, ["github"]]);
+  assertEquals(src.magic_links, "project (.keystand.json)");
+  assert(src.sign_up.includes("ignored"));
+  const cfg = { policy: { sign_up: true }, profilePolicy: { [WORK]: { sign_up: false, sign_in: false } } };
+  assertEquals(P.forConfig(cfg, WORK, null).sign_in, false);
+  assertEquals(P.forConfig(cfg, "WORK@corp.example", null).sign_up, false, "the email's case doesn't matter");
+  assertEquals(P.forConfig(cfg, ME, null).sign_up, true, "another profile gets the global values");
+  assertEquals(P.forConfig(cfg, null, null).sign_up, true, "an unrouted job gets the global values");
+  const bads = [{ profilePolicy: { [WORK]: { sign_in: "on" } } }, { profilePolicy: ["x"] }, {
+    profilePolicy: { "": {} },
+  }];
+  for (const bad of [...bads, []]) assertEquals(P.forConfig(bad, null, null), P.deny());
+});
+
+Deno.test("settings set --profile: loosening refused without a TTY or with --json; tightening anywhere", async () => {
+  const { c, conf, errs, outs } = await pctx();
+  assertEquals(await cmdSettings(c, ["set", "sign_up", "on"], { "--profile": WORK }, term(false, "yes")), 2);
+  assertEquals(
+    await cmdSettings(c, ["set", "sign_up", "on"], { "--profile": WORK, "--json": true }, term(true, "yes")),
+    2,
+  );
+  assert(errs.every((e) => e.includes("needs you at a terminal")));
+  assertEquals((await conf()).profilePolicy, undefined);
+  assertEquals(await cmdSettings(c, ["set", "sign_up", "on"], { "--profile": WORK }, term(true, "yes")), 0);
+  assert(outs.some((o) => o.includes(WORK)), "the prompt names the profile");
+  assertEquals((await conf()).profilePolicy, { [WORK]: { sign_up: true } });
+  assertEquals((await conf()).policy, undefined);
+  assertEquals(await cmdSettings(c, ["set", "sign_in", "off"], { "--profile": ME, "--json": true }, term(false)), 0);
+  assertEquals(
+    await cmdSettings(c, ["set", "sso_providers", "google"], { "--profile": "ME@example.com" }, term(false)),
+    0,
+  );
+  assertEquals((await conf()).profilePolicy[ME], { sign_in: false, sso_providers: ["google"] }, "the known spelling");
+  assertEquals(await cmdSettings(c, ["set", "sign_in", "on"], { "--profile": ME }, term(false)), 2);
+  assertEquals(await cmdSettings(c, ["set", "sign_up", "on"], {}, term(false)), 2, "global: loosens for ME");
+  assertEquals(await cmdSettings(c, ["set", "sign_up", "off"], {}, term(false)), 0);
+});
+
+Deno.test("settings unset: --profile or --all-profiles; removing a tighter override is loosening", async () => {
+  const { c, conf } = await pctx({
+    version: 1,
+    policy: { sign_up: true },
+    profilePolicy: { [WORK]: { sign_up: false, email_codes: false }, [ME]: { sign_up: false } },
+  });
+  const all = { "--all-profiles": true } as const;
+  assertEquals(await cmdSettings(c, ["unset", "sign_up"], {}, term(false)), 2);
+  assertEquals(await cmdSettings(c, ["unset", "sign_up"], { "--profile": WORK, ...all }, term(false)), 2);
+  assertEquals(await cmdSettings(c, ["unset", "sign_up"], { "--profile": WORK }, term(false)), 2);
+  assertEquals(await cmdSettings(c, ["unset", "sign_up"], { ...all, "--json": true }, term(false)), 2);
+  assertEquals(await cmdSettings(c, ["unset", "email_codes"], { "--profile": WORK }, term(false)), 2);
+  assertEquals((await conf()).profilePolicy[WORK], { sign_up: false, email_codes: false });
+  await Deno.writeTextFile(
+    `${c.home}/config.json`,
+    JSON.stringify({
+      version: 1,
+      policy: { sign_up: false },
+      profilePolicy: { [WORK]: { sign_up: false, email_codes: false }, [ME]: { sign_up: true } },
+    }),
+  );
+  assertEquals(await cmdSettings(c, ["unset", "sign_up"], all, term(false)), 0);
+  assertEquals((await conf()).profilePolicy, { [WORK]: { email_codes: false } });
+  assertEquals(await cmdSettings(c, ["unset", "sign_up"], { "--profile": WORK }, term(false)), 0, "nothing to remove");
+  assertEquals(await cmdSettings(c, ["unset", "email_codes"], { "--profile": WORK }, term(true, "yes")), 0);
+  assertEquals((await conf()).profilePolicy, undefined, "an empty profilePolicy is removed");
+});
+
+Deno.test("settings --profile: unknown profiles refused with the list; --force-unknown-profile only at a TTY", async () => {
+  const { c, conf, errs } = await pctx();
+  assertEquals(await cmdSettings(c, ["set", "sign_in", "off"], { "--profile": "who@else.example" }, term(false)), 1);
+  assert(errs.some((e) => e.includes(WORK) && e.includes(ME)), "the known profiles are listed");
+  const forced = { "--profile": "who@else.example", "--force-unknown-profile": true } as const;
+  assertEquals(await cmdSettings(c, ["set", "sign_in", "off"], forced, term(false)), 2);
+  assertEquals((await conf()).profilePolicy, undefined);
+  assertEquals(await cmdSettings(c, ["set", "sign_in", "off"], forced, term(true)), 0);
+  assertEquals((await conf()).profilePolicy, { "who@else.example": { sign_in: false } });
+});
+
+Deno.test("settings --json [--profile]: global with per-profile overrides; one profile's values and sources", async () => {
+  const { c, outs } = await pctx({
+    version: 1,
+    policy: { sign_up: true },
+    profilePolicy: { [WORK]: { sign_up: false } },
+  });
+  assertEquals(await cmdSettings(c, [], { "--json": true }, term(false)), 0);
+  let d = JSON.parse(outs.splice(0).join("\n"));
+  assertEquals([d.profile, d.profiles, d.settings.sign_up.source], [
+    null,
+    { [WORK]: { sign_up: false } },
+    "global config",
+  ]);
+  assertEquals(await cmdSettings(c, [], { "--json": true, "--profile": WORK }, term(false)), 0);
+  d = JSON.parse(outs.splice(0).join("\n"));
+  assertEquals([d.profile, d.settings.sign_up.value, d.settings.sign_up.source, d.settings.sign_in.source], [
+    WORK,
+    false,
+    "profile config",
+    "default",
+  ]);
+  assertEquals(await cmdSettings(c, [], {}, term(false)), 0);
+  assert(outs.some((o) => o.includes("Per Chrome profile")));
+});
+
+Deno.test("jobPolicy: the routed profile's values, then the project tightens", async () => {
+  const { home } = await pctx({
+    version: 1,
+    policy: { email_codes: true },
+    profilePolicy: { [WORK]: { email_codes: false, sign_up: true } },
+  });
+  const proj = await Deno.makeTempDir();
+  await Deno.mkdir(`${proj}/.git`);
+  assertEquals((await jobPolicy(home, proj, WORK)).email_codes, false);
+  assertEquals((await jobPolicy(home, proj, WORK)).sign_up, true);
+  assertEquals((await jobPolicy(home, proj, ME)).email_codes, true);
+  assertEquals((await jobPolicy(home, proj)).email_codes, true);
+  await Deno.writeTextFile(`${proj}/.keystand.json`, JSON.stringify({ policy: { sign_up: false } }));
+  assertEquals((await jobPolicy(home, proj, WORK)).sign_up, false);
+});
+
+Deno.test("profilePolicy: both builds compute the same effective policy and the same loosening", async () => {
+  const pp = { [WORK]: { sign_in: false, magic_links: true, sso_providers: ["github"] }, [ME]: { sign_up: true } };
+  const base = { policy: { sign_up: true }, profilePolicy: pp };
+  const cases: [unknown, string | null, unknown][] = [
+    [base, WORK, null],
+    [base, "Work@Corp.example", { magic_links: false }],
+    [base, ME, { sign_up: false, sso_providers: ["github"] }],
+    [base, null, { sso_providers: ["google", "github"] }],
+    [base, "nobody@example.com", null],
+    [{ profilePolicy: { [WORK]: { sign_in: "x" } } }, ME, null],
+    [{ profilePolicy: { " x": {} } }, null, null],
+    [{ profilePolicy: [] }, null, null],
+    [[], null, null],
+    [{}, WORK, { nope: true }],
+  ];
+  const changes: [unknown, unknown, string][] = [
+    [base, { policy: { sign_up: true } }, "sign_in"],
+    [{ policy: {} }, { policy: {}, profilePolicy: { [ME]: { sso_providers: ["google"] } } }, "sso_providers"],
+    [{ policy: { sso_providers: [] } }, { policy: { sso_providers: [] }, profilePolicy: pp }, "sso_providers"],
+    [{ profilePolicy: pp }, base, "sign_up"],
+  ];
+  const script = "import json,sys\nsys.path.insert(0, sys.argv[1])\nfrom kgstores import policy as P\n" +
+    "c, ch = json.loads(sys.stdin.read())\n" +
+    "print(json.dumps([[P.for_config(a, b, p) for a, b, p in c], [P.loosened_for(a, b, n) for a, b, n in ch],\n" +
+    "                  [P.for_puller(a, b, p) for a, b, p in c]]))";
+  const p = new Deno.Command("python3", { args: ["-c", script, ROOT], stdin: "piped", stdout: "piped" }).spawn();
+  const w = p.stdin.getWriter();
+  await w.write(new TextEncoder().encode(JSON.stringify([cases, changes])));
+  await w.close();
+  const py = JSON.parse(new TextDecoder().decode((await p.output()).stdout));
+  assertEquals(cases.map(([cfg, prof, proj]) => P.forConfig(cfg, prof, proj)), py[0]);
+  // deno-lint-ignore no-explicit-any
+  assertEquals(changes.map(([a, b, n]) => P.loosenedFor(a as any, b as any, n as P.Name)), py[1]);
+  assert(py[1].some((x: unknown[]) => x.length), "the corpus has loosening changes");
+  // computed when a profile pulls the job; an unknown puller (null) gets the strictest across all profiles
+  assertEquals(cases.map(([cfg, prof, proj]) => P.forPuller(cfg, prof, proj)), py[2]);
+  assertEquals(P.forPuller(base, null, null), {
+    ...P.DEFAULTS,
+    sign_in: false,
+    sign_up: true,
+    sso_providers: ["github"],
+  });
+  assertEquals(P.forPuller(base, "unknown", null), P.strictest(base, null));
+});

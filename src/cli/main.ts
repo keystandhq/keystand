@@ -407,7 +407,7 @@ usage:
   keystand facts export <file> | facts import <file> [--json]   key facts + history between machines (no values)
   keystand init [path] [--yes] [--json] | up [--dry-run] [--json] [--new] [--account A]   (a repo's keys)
   keystand doctor [--json]            helper, extension, config, stores, ledger
-  keystand settings [--json] | settings set <name> on|off   sign-in / sign-up settings (only you can turn one on)
+  keystand settings [--json] [--profile EMAIL] | settings set <name> on|off [--profile EMAIL] | settings unset <name> --profile EMAIL|--all-profiles   sign-in / sign-up settings, globally or per Chrome profile (only you can loosen one)
   keystand profiles [--json] | profiles scan [site...] [--json] | profiles set <site> <profile> | profiles unset <site> [profile]
   keystand skill-md                   print the agent skill (skills/keystand/SKILL.md)
   keystand licenses | permissions | --version`;

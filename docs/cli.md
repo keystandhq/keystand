@@ -17,10 +17,14 @@ keystand init [path] [--yes] [--json]  # scan a repo -> keys needed, vault, run 
 keystand up [--dry-run] [--json] [--new]   # get every site in .keystand.json: reuse pass, one readiness gate, then mints
 keystand stores [--json]                # every store: installed / ready / mode, one next action per line
 keystand doctor [--json]               # helper, extension, config, Keychain, stores, pending work
-keystand settings [--json]             # sign-in / sign-up settings: effective value and where each came from
-keystand settings set <name> on|off    # sign_in, sign_up, accept_terms, email_codes, magic_links; sso_providers google,github|none
-                                     # turning one ON: only you at a terminal, typing "yes" (never --json, never an agent);
-                                     # turning one off works anywhere. Global config only; .keystand.json may only tighten
+keystand settings [--json] [--profile EMAIL]   # sign-in / sign-up settings: effective value and where each came from
+                                     # (default / global / profile / project); no --profile: global + each profile's own
+keystand settings set <name> on|off [--profile EMAIL]   # sign_in, sign_up, accept_terms, email_codes, magic_links;
+                                     # sso_providers google,github|none. --profile: that Chrome profile only
+keystand settings unset <name> --profile EMAIL | --all-profiles   # drop a profile's own value (follows global again)
+                                     # loosening any profile's effective value: only you at a terminal, typing "yes"
+                                     # (never --json, never an agent); tightening works anywhere. Global config only;
+                                     # .keystand.json may only tighten
 keystand sync [<id>] [--json]          # retry failed deliveries/deletions (run inside the project for .env)
 keystand where <id|label> [--json] [--no-scan] [--no-git] [--repo [path]] [--in PATH...]
                                      # deliveries checked live + store listings + local scan (path/line/var/id only)
@@ -98,3 +102,22 @@ $ keystand settings set sso_providers google      # narrowing works anywhere, ag
 ```
 
 A project can only tighten: `.keystand.json` `{"policy": {"sign_up": false, "sso_providers": ["google"]}}`.
+
+### Per Chrome profile
+
+A Work profile and a personal one can differ. `config.json` `"profilePolicy": {"<profile email>": {<any subset>}}`
+(global config only) replaces the global values for jobs routed to that profile, looser or tighter; the project file
+still only tightens the result. Profiles must be ones Keystand knows (`keystand profiles`: `sites.json` or
+`profiles.json`); another email is refused with the list, and `--force-unknown-profile` works only at a terminal.
+
+```
+$ keystand settings set sign_up off --profile WORK_EMAIL     # tightening: anywhere
+$ keystand settings set magic_links on --profile PERSONAL_EMAIL     # loosening: you, at a terminal, type yes
+$ keystand settings --profile WORK_EMAIL                     # that profile's values and where each came from
+$ keystand settings unset sign_up --profile WORK_EMAIL       # back to the global value (loosening if global is looser)
+$ keystand settings unset sign_up --all-profiles
+```
+
+Any change that makes the effective value looser for any profile (or for a job routed to no profile) is loosening:
+a global `set` loosens every profile without its own value; removing a profile's own value loosens when the global
+one is looser. Only the `--profile` flag picks the profile here, never `KEYSTAND_PROFILE`.

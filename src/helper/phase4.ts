@@ -215,7 +215,7 @@ export async function getRoute(h: Helper, b: Obj): Promise<Res> {
           recipeMeta: meta,
           label: lbl,
           keyRegex,
-          policy: await jobPolicy(h.o.home, cwd ?? env.slice(0, env.lastIndexOf("/"))), // the extension denies without it
+          policy: await jobPolicy(h.o.home, cwd ?? env.slice(0, env.lastIndexOf("/")), target), // the extension denies without it
           manual: {
             token: manualToken,
             url: recipe.keysPage || recipe.startUrl || null,
@@ -226,6 +226,7 @@ export async function getRoute(h: Helper, b: Obj): Promise<Res> {
           site,
           minEngine: need,
           seconds: 360,
+          policyStart: cwd ?? env.slice(0, env.lastIndexOf("/")),
         });
       } finally {
         h.inflightMint--;

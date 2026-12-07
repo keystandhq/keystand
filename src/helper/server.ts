@@ -22,6 +22,7 @@ import { pyMatch, SITE_RE } from "../core/patterns.ts";
 import { listRecipes, type Places, resolveRecipe } from "../core/resolve.ts";
 import { jobMinEngine } from "./sitekeys.ts";
 import * as sites from "../core/siteprofiles.ts";
+import { jobPolicy } from "./policy.ts";
 import { ledgerFor } from "../core/db.ts";
 import * as labels from "../core/labels.ts";
 import { fillProblem, renderFill } from "../core/fillrules.ts";
@@ -296,9 +297,12 @@ export class Helper {
   async dispatch(
     cmd: string,
     args: Obj,
-    o: { profile?: string | null; site?: string; minEngine?: number; seconds?: number } = {},
+    o: { profile?: string | null; site?: string; minEngine?: number; seconds?: number; policyStart?: string | null } =
+      {},
   ) {
     const id = randomHex(16);
+    // a get job's sign-in policy is recomputed for the profile that pulls it (GET /next)
+    if (o.policyStart !== undefined) this.policyStarts.set(id, o.policyStart);
     const job: Job = {
       id,
       cmd,
@@ -321,6 +325,7 @@ export class Helper {
     clearTimeout(timer);
     this.waiting.delete(id);
     this.unacked.delete(id);
+    this.policyStarts.delete(id);
     const i = this.jobs.items.findIndex((j) => j.id === id);
     if (i >= 0) this.jobs.items.splice(i, 1);
     return r;
@@ -328,6 +333,9 @@ export class Helper {
 
   // ---------- sites.json (learned; profiles.json is never written here) ----------
   private sitesChain: Promise<unknown> = Promise.resolve();
+  /** get job id -> the project dir its policy is computed for: a job never carries a policy looser than the
+   * effective policy of the profile that runs it (an unknown puller gets the strictest). */
+  private policyStarts = new Map<string, string | null>();
   private touched = new Map<string, number>();
 
   /** Read-modify-write sites.json; `fn(doc)` returns true if it changed anything. Never throws: learning must not
@@ -518,8 +526,12 @@ export class Helper {
           this.touched.set(prof, Date.now());
           await this.updateSites((d) => sites.touchProfile(d, prof));
         }
-        const job = await this.jobs.get(prof, eng, this.o.pollSeconds * 1000);
+        let job = await this.jobs.get(prof, eng, this.o.pollSeconds * 1000);
         if (!job) return new Response(null, { status: 204 });
+        if (this.policyStarts.has(job.id) && job.args && "policy" in job.args) {
+          const policy = await jobPolicy(this.o.home, this.policyStarts.get(job.id) ?? null, prof, true);
+          job = { ...job, args: { ...job.args, policy } };
+        }
         this.doing.set(prof, { cmd: job.cmd, site: job.site ?? null, since: Date.now() });
         this.unacked.set(job.id, [job, Date.now()]);
         return json(200, job);
