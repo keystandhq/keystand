@@ -78,6 +78,9 @@ jobs:
       - name: No emails or keys in tracked files
         run: python3 tools/pii_check.py
 
+      - name: Site access classification (sites/access.json)
+        run: python3 tools/access_check.py
+
       - name: npm wrapper (packages/npm/keystand) has no install scripts and packs
         run: |
           for f in packages/npm/keystand/lib/run.js packages/npm/keystand/bin/*.js; do node --check "$f"; done

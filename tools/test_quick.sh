@@ -33,6 +33,7 @@ step node-check node --check extension/*.js
 step recipe-lint ./keystand-py recipe lint
 step schema python3 tools/schema_check.py
 step pii python3 tools/pii_check.py
+step access python3 tools/access_check.py
 for s in node:$node_pid python:$py_pid deno:$deno_pid; do
   name=${s%%:*} pid=${s#*:}
   if wait "$pid"; then
