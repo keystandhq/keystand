@@ -66,6 +66,7 @@ export function emit(c: Ctx, res: Obj, asJson: boolean): number {
     adopted: "adopted existing key",
     revoked: "revoked",
     synced: "synced",
+    added: "added your key",
   };
   const act = acts[res.action] ?? res.action;
   if (res.key_id) c.out(`keystand: ${act} ${res.hint || ""} (id ${res.key_id})` + (res.var ? ` -> ${res.var}` : ""));
@@ -223,25 +224,37 @@ export async function cmdGet(c: Ctx, pos: string[], f: Flags, m: Multi): Promise
     if (!asJson) {
       c.err(`keystand: getting a ${site} key (checks the ledger first, then the browser; log in if Chrome asks)…`);
     }
-    return emit(
-      c,
-      await requestGet(c, fl, site, {
-        env: str(f, "--env") ?? ".env",
-        var: str(f, "--var"),
-        isNew: !!f["--new"],
-        to: str(f, "--to"),
-        perms: P,
-        scope: S,
-        label,
-        keyId: kid,
-        profile: profile(f),
-        account: str(f, "--account"),
-      }, asJson),
-      asJson,
-    );
+    const res = await requestGet(c, fl, site, {
+      env: str(f, "--env") ?? ".env",
+      var: str(f, "--var"),
+      isNew: !!f["--new"],
+      to: str(f, "--to"),
+      perms: P,
+      scope: S,
+      label,
+      keyId: kid,
+      profile: profile(f),
+      account: str(f, "--account"),
+    }, asJson);
+    return emit(c, withByHand(res, site), asJson);
   } finally {
     closeFlow(fl);
   }
+}
+
+/** A get that failed (needs_human or error, not a choice between candidates) names both ways for the human to add the
+ * key themselves: the popup paste box (safest) or `keystand add` in their own terminal. The finish-by-hand result
+ * (action "manual") already says both. */
+export const byHand = (site: string) =>
+  `If Keystand can't get it, the human adds the key themselves: paste it in the Keystand popup (safest; ` +
+  `\`keystand add ${site} --browser\` opens the paste box), or run \`keystand add ${site}\` in their own terminal. ` +
+  "Never paste a key into an AI chat.";
+
+export function withByHand(res: Obj, site: string): Obj {
+  if (!["needs_human", "error"].includes(res.status) || res.candidates?.length || res.action === "manual") return res;
+  res.byHand = { popup: `keystand add ${site} --browser`, terminal: `keystand add ${site}` };
+  res.notes = [...(res.notes ?? []), byHand(site)];
+  return res;
 }
 
 /** detectAccounts for the Cloudflare module: ask the helper to read the account id(s) from dash.cloudflare.com in

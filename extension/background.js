@@ -468,11 +468,12 @@ async function manualItems() {
   if (Object.keys(fresh).length !== Object.keys(items).length) await set("manual", fresh);
   return fresh;
 }
-async function saveManual(site, recipe, token, helper) {
+async function saveManual(site, recipe, token, helper, kind) {
   const items = await manualItems();
-  const read = KR6.isV2Recipe(recipe) ? KR6.readOpV2(recipe) : ((recipe && recipe.steps) || []).find((s) => s.action === "readKey") || {};
+  const read = recipe && KR6.isV2Recipe(recipe) ? KR6.readOpV2(recipe) : ((recipe && recipe.steps) || []).find((s) => s.action === "readKey") || {};
   const url = (recipe && (recipe.keysPage || recipe.startUrl)) || null;
-  items[site] = { site, token: token || null, helper: helper === "next" ? "next" : "python", url: url && onDomain(url, recipeDomains(recipe)) ? url : null, prefix: read.prefix || "", at: Date.now() };
+  // kind "add": `keystand add <site> --browser` asked for this box (no run failed); else a run stopped after the mint
+  items[site] = { site, token: token || null, helper: helper === "next" ? "next" : "python", url: url && onDomain(url, recipeDomains(recipe)) ? url : null, prefix: read.prefix || "", at: Date.now(), ...(kind === "add" ? { kind } : {}) };
   await set("manual", items);
   paint();
 }
@@ -1968,6 +1969,15 @@ async function handleJob(job, opt = {}) {
       const saved = await saveRecipe(recipe);
       await chrome.storage.local.remove(driveKey(ses));
       return { data: { saved: recipe.site, steps: recipe.steps.length, ...(kept.dropped ? { dropped: kept.dropped } : {}), ...(saved.warning ? { warning: saved.warning } : {}) } };
+    }
+    case "manual": { // `keystand add <site> --browser`: a paste box in the popup for this site (8798 only)
+      // The human pastes the key there; it goes popup -> background -> POST /manual with this job's single-use token,
+      // never through the CLI or the agent. Nothing is read from any page.
+      if (!opt.next || !a.manual || typeof a.manual.token !== "string" || !a.manual.token) throw new Error("manual needs a token from keystand");
+      await saveManual(job.site || a.site, a.recipe || null, a.manual.token, "next", "add");
+      let opened = false;
+      try { await chrome.action.openPopup(); opened = true; } catch (_) { /* no focused window: the badge says KEY */ }
+      return { data: { opened } };
     }
     case "probe": // profile scan: signed in to this site? (helper sends the recipe; nothing is created)
       if (!a.recipe) throw new Error("probe needs a recipe");

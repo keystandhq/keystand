@@ -51,10 +51,14 @@ async function renderManual() {
       placeholder: it.prefix ? `paste the key (starts with ${it.prefix})` : "paste the key" });
     const note = h("div", { class: "muted" });
     return h("div", {},
-      h("b", {}, `Finish ${it.site} by hand`),
-      h("div", { class: "muted" }, "Keystand got as far as creating the key but couldn't read it. ",
-        it.url ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); openTab(it.url); } }, "Open the keys page") : "Open the site's keys page",
-        ", copy the new key (or make one), and paste it here." + (it.prefix ? ` It starts with ${it.prefix}.` : "")),
+      h("b", {}, it.kind === "add" ? `Add your ${it.site} key` : `Finish ${it.site} by hand`),
+      it.kind === "add"
+        ? h("div", { class: "muted" }, "Paste the key here. It goes only to Keystand on this computer, never to your AI agent. ",
+          it.url ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); openTab(it.url); } }, "Open the keys page") : "",
+          it.prefix ? ` It starts with ${it.prefix}.` : "")
+        : h("div", { class: "muted" }, "Keystand got as far as creating the key but couldn't read it. ",
+          it.url ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); openTab(it.url); } }, "Open the keys page") : "Open the site's keys page",
+          ", copy the new key (or make one), and paste it here." + (it.prefix ? ` It starts with ${it.prefix}.` : "")),
       input,
       h("div", { class: "row" },
         h("button", { class: "primary", onclick: async () => {
