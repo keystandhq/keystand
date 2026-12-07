@@ -243,19 +243,69 @@ export function pickGmailLink(hrefs: string[], hosts: string[] | null): string |
   return list.find((u) => LINKY.test(u)) || list[0] || null;
 }
 
-/** The verification code in an email text: 4-8 digits (spaces/dashes allowed) near a code-ish word. Pure. */
+/** The verification code in an email text: 4-8 digits (spaces/dashes allowed) near a code-ish word, or a short
+ *  upper-case letters-and-digits code right after the word "code". Several candidates: the one nearest a
+ *  code-ish word wins (ties: the first). Pure. */
 export function extractGmailCode(text: string): string | null {
   const t = String(text ?? "");
-  const re = /(?<![\dA-Za-z])(\d[\d -]{2,10}\d)(?![\dA-Za-z])/g;
-  for (const m of t.matchAll(re)) {
-    const digits = m[1].replace(/[\s-]/g, "");
+  const words = Array.from(t.matchAll(new RegExp(CODEY.source, "gi"))).map((m) => {
+    const s = m.index ?? 0;
+    return [s, s + m[0].length];
+  });
+  if (!words.length) return null;
+  // the gap to the nearest code-ish word: within 60 characters before the candidate or 40 after it
+  const gapOf = (s: number, e: number): number => {
+    let best = Infinity;
+    for (const [ws, we] of words) {
+      if (we <= s && s - we <= 60) best = Math.min(best, s - we);
+      else if (ws >= e && ws - e <= 40) best = Math.min(best, ws - e);
+    }
+    return best;
+  };
+  let pick: string | null = null, pickGap = Infinity;
+  for (const m of t.matchAll(/(?<![\dA-Za-z])(\d[\d -]{2,10}\d)(?![\dA-Za-z])/g)) {
+    // "482 913" and "48-29 13" are one code; "482913 11" (a code, then a time) is the first group alone
+    const groups = m[1].split(/[\s-]+/);
+    const ragged = groups.length > 1 && groups[0].length >= 4 && groups.some((x) => x.length !== groups[0].length);
+    const digits = ragged ? groups[0] : groups.join("");
     if (digits.length < 4 || digits.length > 8) continue;
     const at = m.index ?? 0;
-    const before = t.slice(Math.max(0, at - 60), at);
-    const after = t.slice(at + m[0].length, at + m[0].length + 40);
-    if (CODEY.test(before) || CODEY.test(after)) return digits;
+    const g = gapOf(at, at + (ragged ? groups[0].length : m[1].length));
+    if (g < pickGap) [pick, pickGap] = [digits, g];
   }
-  return null;
+  // "code: AB12CD", "code is X7K9QP": upper-case letters and digits (both), 5-10 characters
+  for (const m of t.matchAll(/\bcode\b(?:\s+is)?\s*[:-]?\s*([A-Za-z0-9]{5,10})(?![A-Za-z0-9])/gi)) {
+    const c = m[1];
+    if (!/\d/.test(c) || !/[A-Z]/.test(c) || /[a-z]/.test(c)) continue;
+    const g = m[0].length - c.length - 4; // the distance from the end of "code"
+    if (g < pickGap) [pick, pickGap] = [c, g];
+  }
+  return pick;
+}
+
+/** The search row to read: the first (newest) row from `from`, if it is within the last `sinceMinutes`
+ *  (a row with no readable date passes: Gmail's after: search already bounded it). -1 when there is none:
+ *  never an older message from the sender, never a message from anyone else. Pure. */
+export function pickGmailRow(
+  rows: { email?: string; text?: string; at?: number | null }[],
+  o: { from?: string; sinceMinutes?: number; now?: number },
+): number {
+  const list = Array.isArray(rows) ? rows : [];
+  const from = String(o.from ?? "").trim().toLowerCase();
+  const i = from
+    ? list.findIndex((r) =>
+      String(r?.email || "").toLowerCase().includes(from) || String(r?.text || "").toLowerCase().includes(from)
+    )
+    : (list.length ? 0 : -1);
+  if (i < 0) return -1;
+  const at = list[i].at;
+  const now = typeof o.now === "number" ? o.now : Date.now();
+  const since = numInRange(o.sinceMinutes, 1, 120, 15);
+  // the list shows minutes only: one minute of slack on the old side
+  if (typeof at === "number" && Number.isFinite(at) && (at < now - (since + 1) * 60000 || at > now + 5 * 60000)) {
+    return -1;
+  }
+  return i;
 }
 
 /** {code} -> the fetched code (the fill value in the recipe). Pure. */
@@ -268,15 +318,39 @@ export function substituteCode(value: string, code: string): string {
  *  Uses textContent, not innerText: a background tab may never be painted, and layout-dependent
  *  innerText comes back empty while the DOM is fully populated. */
 export function gmailSearchRows(_arg: null): {
-  rows: { email: string; text: string }[];
+  rows: { email: string; text: string; at: number | null; thread: string }[];
   signedIn: boolean;
   probe?: string;
 } {
-  const rows: { email: string; text: string }[] = [];
+  const rows: { email: string; text: string; at: number | null; thread: string }[] = [];
   for (const tr of Array.from(document.querySelectorAll("tr.zA")) as HTMLElement[]) {
-    const em = tr.querySelector(".yW span[email]");
-    const text = String(tr.textContent || "").replace(/\s+/g, " ").trim();
-    if (text) rows.push({ email: em && em.getAttribute ? String(em.getAttribute("email") || "") : "", text });
+    const em = tr.querySelector(".yW span[email]") || tr.querySelector("span[email]");
+    // text nodes joined with spaces: the snippet's code isn't glued to the time in the next cell
+    const parts: string[] = [];
+    const walk = (n: Node, depth: number): void => {
+      if (depth > 30 || parts.length > 400) return;
+      if (n.nodeType === 3) parts.push(String(n.textContent || ""));
+      else if (n.nodeType === 1) { for (const c of Array.from(n.childNodes)) walk(c, depth + 1); }
+    };
+    walk(tr, 0);
+    const text = parts.join(" ").replace(/\s+/g, " ").trim();
+    // the row's date from its title ("Mon, Dec 7, 2026, 11:58 AM"); null when it doesn't parse
+    const dt = tr.querySelector("td.xW span[title]") || tr.querySelector(".xW span[title]");
+    let at: number | null = null;
+    if (dt) {
+      const n = Date.parse(String(dt.getAttribute("title") || "").replace(/[  ]/g, " ").replace(/ at /, " "));
+      if (Number.isFinite(n)) at = n;
+    }
+    const th = tr.querySelector("[data-legacy-thread-id]");
+    const tid = th ? String(th.getAttribute("data-legacy-thread-id") || "") : "";
+    if (text) {
+      rows.push({
+        email: em && em.getAttribute ? String(em.getAttribute("email") || "") : "",
+        text,
+        at,
+        thread: /^[0-9a-f]{8,24}$/i.test(tid) ? tid : "",
+      });
+    }
   }
   const body = String((document.body && document.body.textContent) || "");
   const signedIn = body.length > 0 && !/to continue to Gmail|sign in to continue/i.test(body.slice(0, 2000));
@@ -300,11 +374,62 @@ export function gmailOpenRow(n: number | null): boolean {
   return true;
 }
 
-/** IN-PAGE (Gmail tab): text of the open conversation's bodies. textContent for the same
- *  unpainted-background-tab reason as gmailSearchRows. Self-contained. */
+/** IN-PAGE (Gmail tab, the search open): open one conversation by its thread id without a click: the
+ *  search URL plus "/<id>", the way Gmail links a conversation opened from a search. Self-contained. */
+export function gmailOpenThread(id: string | null): boolean {
+  const t = String(id || "");
+  if (!/^[0-9a-f]{8,24}$/i.test(t)) return false;
+  const h = String(location.hash || "");
+  if (!/^#search\/[^/]+$/.test(h)) return false;
+  location.hash = `${h}/${t}`;
+  return true;
+}
+
+/** IN-PAGE (Gmail tab, a conversation open): if the thread's newest message (the last one: Gmail lists
+ *  them oldest first) is collapsed, click its collapsed header once to expand it. Nothing else is clicked:
+ *  no reply, no labels, no other message. Self-contained. */
+export function gmailExpandNewest(_arg: null): boolean {
+  const items = Array.from(document.querySelectorAll("[role=listitem]")).filter((e) =>
+    !!e.querySelector(".a3s, .kv, .kQ, .adn")
+  );
+  const last = items.length ? items[items.length - 1] : null;
+  if (!last || last.querySelector(".a3s")) return false;
+  const head = last.querySelector(".kv, .kQ") as HTMLElement | null;
+  if (!head) return false;
+  head.click();
+  return true;
+}
+
+/** IN-PAGE (Gmail tab, a conversation open): the text of the NEWEST message's body only (the thread's last
+ *  message, never an older one). Text nodes are joined with spaces, so a code in its own table cell isn't
+ *  glued to the words around it; style and script text is skipped. textContent, not innerText, for the
+ *  same unpainted-background-tab reason as gmailSearchRows. Self-contained. */
 export function gmailBodyText(_arg: null): string | null {
-  const els = Array.from(document.querySelectorAll("div.a3s, div.ii.gt")) as HTMLElement[];
-  const t = els.map((e) => String(e.textContent || "")).join("\n").trim();
+  const items = Array.from(document.querySelectorAll("[role=listitem]")).filter((e) =>
+    !!e.querySelector(".a3s, .kv, .kQ, .adn")
+  );
+  const last = items.length ? items[items.length - 1] : null;
+  const scope: Element | Document = last || document;
+  const bodies = Array.from(scope.querySelectorAll("div.a3s")).filter((e) =>
+    !(e.parentElement && e.parentElement.closest("div.a3s"))
+  );
+  const body = bodies[bodies.length - 1];
+  if (!body) return null;
+  const parts: string[] = [];
+  const walk = (n: Node, depth: number): void => {
+    if (depth > 60 || parts.length > 5000) return;
+    if (n.nodeType === 3) {
+      const v = String(n.textContent || "").trim();
+      if (v) parts.push(v);
+      return;
+    }
+    if (n.nodeType !== 1) return;
+    const tag = String((n as Element).tagName || "").toUpperCase();
+    if (tag === "STYLE" || tag === "SCRIPT") return;
+    for (const c of Array.from(n.childNodes)) walk(c, depth + 1);
+  };
+  walk(body, 0);
+  const t = parts.join(" ").replace(/\s+/g, " ").trim();
   return t || null;
 }
 
