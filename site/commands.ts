@@ -84,7 +84,31 @@ export const REF: Record<string, Ref> = {
       ["keystand get cloudflare", "a Wrangler token plus CLOUDFLARE_ACCOUNT_ID, into ./.env"],
     ],
     exit: RESULT_EXIT,
-    related: ["list", "up", "sync", "revoke"],
+    related: ["plan", "list", "up", "sync", "revoke"],
+  },
+  plan: {
+    group: "get",
+    summary:
+      "Before a batch of gets: which sites Keystand can do end to end, and exactly what you must do first for the rest. It reads only what Keystand already knows: it never visits a site, never opens a tab and never makes a key.",
+    about:
+      "Each site lands in one group. **Ready**: a key Keystand already tracks is reused, or it signs in the way your settings allow and makes one. **You first**: steps only you can take, like adding a payment method, signing in yourself, or a setting only you can change. **Can't**: the site needs something Keystand never does (a phone code, a review by hand). **Not learned yet**: an agent has to learn the site first. Then one checklist, with nothing repeated: start the helper, the settings to change, the keys you'll approve.",
+    flags: [
+      ["<site|VAR>…", "Sites (`openai`) or the env var names your app reads (`FAL_KEY`, `OPENAI_API_KEY`)."],
+      ["--file F", "Read the list from a file: one site or variable name per line, `#` comments allowed."],
+      PROFILE,
+      J,
+    ],
+    examples: [
+      ["keystand plan openai groq fal anthropic"],
+      ["keystand plan --file keys.txt", "one name per line"],
+      ["keystand plan OPENAI_API_KEY FAL_KEY --json"],
+    ],
+    exit: [
+      ["0", "Every site is ready end to end and nothing needs you."],
+      ["2", "Some sites need you first, can't be done, or aren't learned yet. The checklist says what."],
+      ["1", "Error (the list file can't be read)."],
+    ],
+    related: ["get", "up", "settings", "learn"],
   },
   import: {
     group: "get",

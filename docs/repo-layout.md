@@ -39,7 +39,7 @@ What each file and folder holds. CLAUDE.md has the short map.
 - `briefs/*.json`: per-site docs facts (key types, perms, expiry, env vars, check, revoke); `schema/brief.v1.schema.json`.
 - `patterns/*.json`: the key pattern catalog (prefixes, lengths, regexes per key type); seed copy in
   `tests/fixtures/masks/patterns.seed.json`.
-- `sites/registry.json`: the domain registry (site -> domains, docs hosts, evidence).
+- `sites/registry.json`: the domain registry (site -> domains, docs hosts, evidence). `sites/access.json`: per site, what a human must do before Keystand can get a key end to end (routes, blockers, humanSteps, who checked); `schema/access.v1.schema.json`. Both are baked into the binary (`src/generated/sites.ts`, by `deno task compile`) for `keystand plan` (`src/cli/plan.ts`, `src/core/access.ts`; output `schema/plan.v1.schema.json`).
 - `recipes/v2/`: generated v2 copies (`recipe convert`); v1 files in `recipes/` are the source of truth.
 - `site/`: the public website generator: `build.ts`, `data/`,
   `drafts/`, `swarm/`, `STYLE.md`.

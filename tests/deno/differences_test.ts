@@ -423,3 +423,10 @@ Deno.test("D31/D32: recipe bundle takes version/commit from flags; drive extras 
   const py = await Deno.readTextFile(PY_SCRIPT);
   assert(py.includes('_git("log", "-1", "--format=%ct")'), "the Python bundler reads git");
 });
+
+Deno.test("D33: plan is TS only (plan_test.ts covers it); the Python build has no plan command", async () => {
+  const py = await Deno.readTextFile(PY_SCRIPT);
+  assert(py.includes('sub.add_parser("get")') && !py.includes('sub.add_parser("plan")'), "keystand-py has no plan");
+  const main = await Deno.readTextFile(`${ROOT}/src/cli/main.ts`);
+  assert(main.includes('case "plan":'), "keystand has plan");
+});

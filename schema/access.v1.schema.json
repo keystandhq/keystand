@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://keystand.dev/schema/access.v1.schema.json",
+  "title": "Keystand site access facts (sites/access.json)",
+  "description": "What a human must do before Keystand can get each site's key end to end. Read by `keystand plan` (src/core/access.ts, which is tolerant: unknown words are ignored, an entry with an unknown endToEnd is dropped).",
+  "type": "object",
+  "required": ["version", "sites"],
+  "properties": {
+    "version": { "const": 1 },
+    "sites": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$" },
+      "additionalProperties": { "$ref": "#/$defs/site" }
+    }
+  },
+  "$defs": {
+    "route": {
+      "enum": ["google", "github", "microsoft", "email-code", "magic-link", "password", "sso-enterprise"]
+    },
+    "site": {
+      "type": "object",
+      "required": ["endToEnd", "signIn", "signUp", "blockers", "humanSteps", "checked"],
+      "additionalProperties": false,
+      "properties": {
+        "endToEnd": { "enum": ["yes", "after-setup", "no"] },
+        "signIn": { "type": "array", "items": { "$ref": "#/$defs/route" }, "uniqueItems": true },
+        "signUp": { "type": "array", "items": { "$ref": "#/$defs/route" }, "uniqueItems": true },
+        "blockers": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "password-only",
+              "captcha",
+              "phone",
+              "payment",
+              "paid-plan",
+              "signups-closed",
+              "account-link-password",
+              "cluster-or-project",
+              "popup",
+              "invite-only",
+              "region",
+              "manual-review"
+            ]
+          }
+        },
+        "humanSteps": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 240 } },
+        "checked": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["by", "date", "result"],
+            "additionalProperties": false,
+            "properties": {
+              "by": { "enum": ["public-page", "docs", "live-run", "second-check"] },
+              "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+              "result": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

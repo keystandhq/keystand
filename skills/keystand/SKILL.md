@@ -29,6 +29,7 @@ keystand get <site> --account LOGIN     # use the Chrome profile signed in to th
 keystand profiles [--json]              # Chrome profiles, and which site each is signed in to (and as whom)
 keystand profiles scan [site...]        # re-check logins in every connected profile (creates nothing)
 keystand get <site> --dry-run           # what would happen (recipe, Chrome profile, stores, reuse); acts on nothing
+keystand plan <site|VAR>... [--json]    # before several gets: which sites work end to end, what the user does first
 keystand init [path] [--yes] [--json]   # scan the repo or app folder: keys, how secrets are stored/read, a store to use
 keystand copy <VAR|--all> --from env --to doppler [--migrate] [--yes] [--json]   # move keys between stores (plan first)
 keystand up [--dry-run] [--json] [--new]  # every key .keystand.json lists: reuse first, mint only what's missing
@@ -155,13 +156,20 @@ Keystand knows which Chrome profile is signed in to which site, and as which sit
   `keystand rotate --finish` revokes it later. Don't pass `--grace` unless the user asked.
   Never rotate `keystand-token-creator`.
 
+## Several keys at once
+Before a batch of gets (a new project, `keystand up`, a list of env vars), run `keystand plan <sites or VARs> --json`
+once. It reads only what Keystand knows (no site, no tab, no key) and sorts the sites into `ready`, `you_first`,
+`cant` and `not_learned`, plus `beforeYouStart` (one checklist, no repeats). Show the user the YOU FIRST steps and the
+checklist **once**, in plain words, then get the ready sites. Don't learn a `not_learned` site or change a setting
+the checklist names unless the user asks; settings are theirs to loosen.
+
 ## Typical flow
 1. `keystand get openrouter --json` in the project folder.
 2. If exit 0: run your code (`python app.py` with `.env` loaded by the app, or `dotenv run -- ...`).
 3. If exit 2: relay `human.action` to the user, wait for them, then re-run the same command.
 
 ## MCP tools (`claude mcp add keystand -- keystand mcp`)
-The same operations as tools, named `keystand_*`: `keystand_get`, `keystand_list`, `keystand_check`, `keystand_where`,
+The same operations as tools, named `keystand_*`: `keystand_plan`, `keystand_get`, `keystand_list`, `keystand_check`, `keystand_where`,
 `keystand_rotate`, `keystand_revoke`, `keystand_info`, and for learning a site `keystand_learn_start`,
 `keystand_snapshot`, `keystand_click`, `keystand_fill`, `keystand_learn_mint`, `keystand_learn_finish`, `keystand_heal`.
 Rules are the same: no key ever comes back, mints and risky revokes need the approval the user's settings ask for

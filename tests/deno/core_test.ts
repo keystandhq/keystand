@@ -167,4 +167,5 @@ Deno.test("generated files are up to date (extension/snapshot.js, src/generated/
   assertEquals(await Deno.readTextFile(`${ROOT}/src/generated/build_info.ts`), g.buildInfo, "run deno task compile");
   assertEquals(await Deno.readTextFile(`${ROOT}/src/generated/notices.ts`), g.notices, "run deno task compile");
   assertEquals(await Deno.readTextFile(`${ROOT}/src/generated/skill.ts`), g.skill, "run deno task compile");
+  assertEquals(await Deno.readTextFile(`${ROOT}/src/generated/sites.ts`), g.sites, "run deno task compile");
 });
