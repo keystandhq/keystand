@@ -566,6 +566,18 @@ export const REF: Record<string, Ref> = {
     examples: [["keystand clear"]],
     related: ["click", "readkey"],
   },
+  signin: {
+    group: "drive",
+    summary:
+      "Sign the session's Chrome profile in to the site, the way automatic runs do: provider sign-in (Google, GitHub, Microsoft) for the profile's own account, an emailed code read from its Gmail, or a password Chrome already filled in. Follows your sign-in settings; stops on CAPTCHAs, phone codes, passkeys and payment. Prints only fixed events, never page text.",
+    flags: [
+      ["--route R", "Only this route: `sso`, `email`, `autofill` or `auto` (the default: try them in order)."],
+      ["--email-from S", "The sender of the site's sign-in email, when the recipe doesn't name it."],
+      J,
+    ],
+    examples: [["keystand signin"], ["keystand signin --route email --email-from example.com"]],
+    related: ["session", "gmail-code", "settings"],
+  },
   "gmail-code": {
     group: "drive",
     summary:

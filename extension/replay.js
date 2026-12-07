@@ -61,7 +61,7 @@ var KR6 = (() => {
     "dbs.com.sg",
     "ocbc.com",
     "uob.com.sg",
-    // identity: only ever a login redirect the human handles, never a place the agent opens
+    // identity: only ever a sign-in redirect (keystand signin or the human acts there), never a place the agent opens
     "accounts.google.com",
     "myaccount.google.com",
     "login.microsoftonline.com",
@@ -757,7 +757,9 @@ var KR6 = (() => {
     }
     if (u.protocol !== "https:") return "https only";
     if (u.username || u.password || u.port) return "no user info or port in the URL";
-    if (loginOnlyHost(u.href)) return `${u.hostname} is a sign-in page: only the human goes there (as a login redirect)`;
+    if (loginOnlyHost(u.href)) {
+      return `${u.hostname} is a provider sign-in page: never an open target (reached as the site's redirect; then keystand signin)`;
+    }
     if (sensitiveHost(u.href)) return `${u.hostname} is a sensitive site (mail, calendar, banking, passwords): refused`;
     if (!onDomains(u.href, s.domains)) return `${u.hostname} is not one of ${s.site}'s domains (${s.domains.join(", ")})`;
     return null;

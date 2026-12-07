@@ -1,0 +1,59 @@
+// Drive on sign-in pages and `keystand signin` (docs/agent-sign-in.md "Driving sign-in pages"). The extension runs
+// the get job's policy-gated sign-in routine (extension/signin.js, background.js trySignIn) on the session's tab with
+// the policy the helper computes for the pulling profile; these helpers shape what goes back to the agent: fixed
+// event lines re-validated here (never page text) and, on a sign-in page, what the policy allows and what to run.
+import type { Obj } from "../core/recipe/lint_v1.ts";
+import { history } from "../core/signin.ts";
+import * as P from "../core/policy.ts";
+
+export const SIGNIN_FILLS = ["{email}", "{code}"];
+export const SIGNIN_DRIVE_ROUTES = ["auto", "sso", "email", "autofill"];
+/** an emailed-code sender: an address or a domain (the recipe's signIn.emailCode.from) */
+export const SENDER_RE = /^(?:[A-Za-z0-9._%+-]{1,64}@)?[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63})+$/;
+
+/** The recipe's signIn, reduced to what the extension reads (sso list, emailCode {from, since}); else null. */
+export function signInOf(x: unknown): Obj | null {
+  if (!x || typeof x !== "object" || Array.isArray(x)) return null;
+  const o = x as Obj, out: Obj = {};
+  if (Array.isArray(o.sso)) {
+    out.sso = o.sso.filter((p: unknown) => typeof p === "string" && (P.PROVIDERS as readonly string[]).includes(p));
+  }
+  const ec = o.emailCode;
+  if (ec && typeof ec === "object" && typeof ec.from === "string" && SENDER_RE.test(ec.from)) {
+    out.emailCode = { from: ec.from.toLowerCase(), ...(Number.isInteger(ec.since) ? { since: ec.since } : {}) };
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/** The extension's `signin` answer -> {status, route, events: ["signin: sso ok", ...]} (fixed kinds only). */
+export function signinResult(d: unknown, s: { site: string; domains: string[] }): Obj {
+  const x = d && typeof d === "object" ? d as Obj : {};
+  const events = history(x.events, s.site, s.domains).map(([k, det]) => `${k}: ${det}`);
+  const status = x.status === "ok" ? "ok" : "stopped";
+  const out: Obj = { status, route: SIGNIN_DRIVE_ROUTES.includes(x.route) ? x.route : "auto", events };
+  if (status === "ok" && !events.length) out.note = "not on a sign-in page: nothing to do";
+  out.next = status === "ok"
+    ? "keystand snapshot (back on the site)"
+    : "the human finishes signing in (or changes a setting at a terminal: keystand settings), then keystand snapshot";
+  return out;
+}
+
+const POLICY_KEYS: string[] = [...P.BOOLS, "sso_providers"];
+
+/** A drive answer on a sign-in page: the extension's fixed message, the policy view, the next command. */
+export function loginAnswer(d: Obj, learning: boolean): Obj {
+  const out: Obj = { status: "login" };
+  for (const k of ["where", "page", "need", "stop", "provider"]) if (typeof d[k] === "string") out[k] = d[k];
+  out.message = typeof d.message === "string" ? d.message.slice(0, 600) : "The tab is on a sign-in page.";
+  if (d.policy && typeof d.policy === "object") {
+    const pol: Obj = {};
+    for (const k of POLICY_KEYS) if (k in d.policy) pol[k] = d.policy[k];
+    out.policy = pol;
+  }
+  out.next = typeof d.next === "string" ? d.next : null;
+  if (learning) {
+    out.learn = "sign-in isn't recorded into the recipe (the engine signs in at run time): run `keystand signin`" +
+      " (or let the human sign in), then snapshot; recording continues on the site's pages";
+  }
+  return out;
+}

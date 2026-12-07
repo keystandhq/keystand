@@ -95,6 +95,9 @@ const VALUED = new Set([
   // init / copy (onboarding)
   "--store",
   "--wiring",
+  // signin (docs/agent-sign-in.md)
+  "--route",
+  "--email-from",
 ]);
 // flags whose value is optional (Python nargs="?"): `--repo` alone means the current repo
 const OPTIONAL = new Set(["--repo"]);
@@ -399,6 +402,7 @@ usage:
   keystand pair <code> | pair list | pair revoke <profile|--all>
   keystand session start <site> [--label L] | session | session end
   keystand open <url> | snapshot | look | click <ref> [--mint] | fill <ref> <value> | rows | info   (in a session)
+  keystand signin [--route sso|email|autofill|auto] [--email-from S]   sign in on the session tab (policy-gated; keystand settings)
   keystand readkey [--prefix P] [--var V] [--env F] [--to T] [--label L]   the key the --mint click made -> stores
   keystand rowclick <site key id> <text> [--confirm T] | openlink <text> | tabs | closetabs [hosts] | tidytabs | clear
   keystand save <site> [--var V]      write the user recipe from the learn session (= learn finish)
@@ -479,6 +483,7 @@ export async function main(argv: string[]): Promise<number> {
       case "click":
       case "fill":
       case "rows":
+      case "signin":
         return await next.cmdDrive(c, cmd, rest1, a.flags);
       case "screenshot":
         err(

@@ -44,6 +44,8 @@ import { manualRoute } from "./manual.ts";
 import * as facts from "../core/facts.ts";
 import * as multi from "./multi.ts";
 import * as drive from "./drive.ts";
+import { loginAnswer, SENDER_RE, SIGNIN_DRIVE_ROUTES, SIGNIN_FILLS, signInOf, signinResult } from "./signindrive.ts";
+import { deny } from "../core/policy.ts";
 
 /** Header names, newest first: X-Keystand<suffix>, else the Keyrack-era X-Keyrack<suffix>, else the KeyGal-era
  * X-KeyGal<suffix> (an extension or CLI from before the rename). The first one present wins. */
@@ -83,6 +85,7 @@ export interface Session {
   site: string;
   domains: string[];
   loginPatterns: string[];
+  signIn?: Obj; // the recipe's signIn ({sso, emailCode}): which SSO counts as sign-in, the emailed-code sender
   label: string;
   typed: string[]; // values Keystand typed from a template in this session (snapshot showValues)
   expires: number;
@@ -413,6 +416,7 @@ export class Helper {
       site,
       domains,
       loginPatterns: Array.isArray(recipe?.loginPatterns) ? recipe!.loginPatterns : [],
+      ...(signInOf(recipe?.signIn) ? { signIn: signInOf(recipe?.signIn)! } : {}),
       label: label ?? `keystand-${site}-${today}`,
       typed: [],
       expires: Date.now() + SESSION_SECONDS * 1000,
@@ -742,7 +746,7 @@ export class Helper {
       }
     }
     const dm = path.match(
-      /^\/drive\/(open|snapshot|look|click|fill|rows|info|clear|rowclick|openlink|readkey|tabs|closetabs|tidytabs)$/,
+      /^\/drive\/(open|snapshot|look|click|fill|rows|info|clear|rowclick|openlink|readkey|tabs|closetabs|tidytabs|signin)$/,
     );
     if (dm) return json(...(await this.driveRoute(dm[1], b)));
     if (path === "/reload") return json(...(await drive.reloadRoute(this, b)));
@@ -760,6 +764,16 @@ export class Helper {
     if (P3[path]) return json(...(await P3[path](this, b)));
     if (p4.P4_ROUTES[path]) return json(...(await p4.P4_ROUTES[path](this, b)));
     return json(404, { error: "not found" });
+  }
+
+  /** What a drive job carries about its session (the extension's tab guard and sign-in rules). */
+  sessionArg(s: Session): Obj {
+    return {
+      site: s.site,
+      domains: s.domains,
+      loginPatterns: s.loginPatterns,
+      ...(s.signIn ? { signIn: s.signIn } : {}),
+    };
   }
 
   private sessionView(s: Session) {
@@ -784,7 +798,7 @@ export class Helper {
     }
     const s = this.session(b.session);
     if (!s) return tup(409, { error: "no drive session: run `keystand session start <site>` first" });
-    const args: Obj = { session: { site: s.site, domains: s.domains, loginPatterns: s.loginPatterns } };
+    const args: Obj = { session: this.sessionArg(s) };
     if (cmd === "open") {
       const u = String(b.url ?? "");
       let why: string | null = null;
@@ -792,8 +806,11 @@ export class Helper {
         const p = new URL(u);
         if (p.protocol !== "https:") why = "https only";
         else if (p.username || p.password || p.port) why = "no user info or port in the URL";
-        else if (loginOnlyHost(u)) why = `${p.hostname} is a sign-in page: only the human goes there`;
-        else if (sensitiveHost(u)) why = `${p.hostname} is a sensitive site (mail, calendar, banking, passwords)`;
+        else if (loginOnlyHost(u)) {
+          why =
+            `${p.hostname} is a provider sign-in page: never an open target (it comes as the site's own redirect; ` +
+            "then `keystand signin` acts there)";
+        } else if (sensitiveHost(u)) why = `${p.hostname} is a sensitive site (mail, calendar, banking, passwords)`;
         else if (!s.domains.some((d) => p.hostname === d || p.hostname.endsWith("." + d))) {
           why = `${p.hostname} is not one of ${s.site}'s domains (${s.domains.join(", ")})`;
         }
@@ -809,11 +826,29 @@ export class Helper {
       args.ref = b.ref;
       if (typeof b.epoch === "string" && /^[a-z0-9]{1,40}$/.test(b.epoch)) args.epoch = b.epoch;
     }
+    // {email} / {code}: only on a sign-in page, only into an email / code field, rendered by the extension
+    // (docs/agent-sign-in.md "Driving sign-in pages"); never recorded into a recipe
+    const signinFill = cmd === "fill" && SIGNIN_FILLS.includes(b.value);
     if (cmd === "fill") {
-      const why = fillProblem(b.value);
+      const why = signinFill ? null : fillProblem(b.value);
       if (why) return tup(403, { error: `fill refused: ${why}` });
       args.raw = b.value;
       args.label = s.label;
+    }
+    if (cmd === "signin") {
+      const route = b.route ?? "auto";
+      if (!SIGNIN_DRIVE_ROUTES.includes(route)) {
+        return tup(400, { error: `route must be one of ${SIGNIN_DRIVE_ROUTES.join(", ")}` });
+      }
+      args.route = route;
+      if (b.emailFrom !== undefined) {
+        if (typeof b.emailFrom !== "string" || !SENDER_RE.test(b.emailFrom)) {
+          return tup(400, { error: "--email-from: a sender address (noreply@example.com) or domain (example.com)" });
+        }
+        const sig = { ...(args.session.signIn ?? {}) };
+        sig.emailCode = { ...(sig.emailCode ?? {}), from: b.emailFrom.toLowerCase() };
+        args.session = { ...args.session, signIn: sig };
+      }
     }
     if (drive.EXTRA_DRIVE.includes(cmd)) {
       const no = await drive.driveExtraPre(this, s, cmd, b, args);
@@ -828,8 +863,11 @@ export class Helper {
       args.showValues = [...s.typed];
       if (p3.WEBMCP()) args.webmcp = true; // report the site's own "create key" tools (KEYSTAND_WEBMCP=1)
     }
-    const pre = p3.learnPrecheck(this, s, cmd, b, args); // prompt-injection §5.4: refused before acting
+    const pre = signinFill ? null : p3.learnPrecheck(this, s, cmd, b, args); // prompt-injection §5.4: refused before acting
     if (pre) return pre;
+    // the sign-in policy for this profile and project, computed when the extension pulls the job (as for a get job);
+    // the placeholder is deny: a job pulled without the recompute gets no sign-in
+    args.policy = deny();
     const rt = await this.route(want, s.site);
     if (rt.error) return tup(409, { error: rt.error, kind: rt.kind, profiles: rt.candidates });
     if (!rt.target) return tup(409, { error: "no paired Keystand extension is connected" });
@@ -839,7 +877,12 @@ export class Helper {
       r = await this.dispatch(cmd, args, {
         profile: rt.target,
         site: s.site,
-        seconds: cmd === "open" || cmd === "openlink" || cmd === "readkey" ? 60 : 30,
+        seconds: cmd === "signin"
+          ? 240
+          : cmd === "open" || cmd === "openlink" || cmd === "readkey" || signinFill
+          ? 60
+          : 30,
+        policyStart: typeof b.cwd === "string" && b.cwd.startsWith("/") ? b.cwd : null,
       });
     } finally {
       if (args.mint) this.inflightMint--;
@@ -854,9 +897,15 @@ export class Helper {
     }
     if (r.error) {
       const kind = r.errorInfo?.kind ?? null;
-      return tup(r.timeout ? 504 : kind === "learn-refused" ? 403 : 502, { error: r.error, kind });
+      return tup(r.timeout ? 504 : kind === "learn-refused" || kind === "signin-refused" ? 403 : 502, {
+        error: r.error,
+        kind,
+      });
     }
-    if (cmd === "fill" && r.data?.status === "ok") {
+    if (cmd === "signin") return tup(200, signinResult(r.data, s));
+    if (r.data?.status === "login") r.data = loginAnswer(r.data, !!s.learn);
+    if (signinFill) delete r.data?.typed;
+    if (cmd === "fill" && r.data?.status === "ok" && !signinFill && !r.data?.signin) {
       const typed = renderFill(String(b.value), s.label);
       if (!s.typed.includes(typed)) s.typed = [...s.typed, typed].slice(-16);
       delete r.data.typed;
@@ -869,7 +918,10 @@ export class Helper {
       s.snap = { epoch: data.epoch ?? null, url: data.url ?? null, refs: data.refs ?? {} };
     }
     if (["open", "click", "fill"].includes(cmd) && data.status === "ok" && s.learn) {
-      const rec = p3.recordAction(s, cmd, b, data);
+      // sign-in isn't part of a recipe: the engine signs in at run time (docs/agent-sign-in.md)
+      const rec = data.signin || signinFill
+        ? { recorded: false, why: "a sign-in step: not recorded (the engine signs in at run time); recording goes on" }
+        : p3.recordAction(s, cmd, b, data);
       if (rec) data.learn = rec;
     }
     if (cmd === "click" || cmd === "fill") s.snap = undefined; // the page may have changed: snapshot again

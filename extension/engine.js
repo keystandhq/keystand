@@ -249,6 +249,11 @@ function doStep(step) {
     try { el = step.selector ? deepQuery(step.selector).find((x) => !inPromo(x)) || null : null; } catch (_) {}
     if (el && step.action === "click" && labelled && !rank(el)) el = null;
   }
+  // step.strictSelector (drive `click --selector`): a selector that matches nothing (or nothing with the text) fails;
+  // it never falls back to matching the text alone (that clicked an unrelated link, GoDaddy 2026-12-07).
+  if (!el && step.strictSelector && step.selector && step.action === "click") {
+    return { ok: false, why: labelled ? "the selector matched nothing with that text" : "the selector matched nothing", selectorMiss: true };
+  }
   if (!el && step.action === "click" && labelled) {
     const sel = "button, a, [role=button], [role=menuitem], [role=tab], [role=option], input[type=submit], label, summary" + (step.attrs ? ", [data-identifier], [data-email], [role=link]" : "");
     const all = deepQuery(sel).filter((c) => visible(c) && !inPromo(c));
