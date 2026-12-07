@@ -5,10 +5,12 @@
     "lib": ["deno.ns", "dom", "esnext"]
   },
   "tasks": {
-    "test": "deno test --no-prompt --allow-read --allow-write --allow-env --allow-run --allow-net=127.0.0.1 --allow-sys=hostname,osRelease tests/deno/",
+    "test": "deno run --no-prompt --allow-read --allow-run tools/test.ts",
+    "test:quick": "deno run --no-prompt --allow-read --allow-run tools/test.ts --quick",
+    "test:serial": "deno test --no-prompt --allow-read --allow-write --allow-env --allow-run --allow-net=127.0.0.1 --allow-sys=hostname,osRelease tests/deno/",
     "build": "deno run --no-prompt --allow-read --allow-write --allow-run --allow-env tools/build_extension.ts",
     "compile": "deno run --no-prompt --allow-read --allow-write --allow-run --allow-env tools/compile.ts",
-    "check": "deno check src/cli/main.ts src/extension/snapshot.ts src/extension/replay.ts tools/build_extension.ts tools/compile.ts",
+    "check": "deno check src/cli/main.ts src/extension/snapshot.ts src/extension/replay.ts tools/build_extension.ts tools/compile.ts tools/test.ts",
     "serve": "deno run --no-prompt --allow-read --allow-write --allow-net=127.0.0.1:8798,indraneelk.github.io,agents.lumalabs.ai,api.anthropic.com,api.cloudflare.com,api.cohere.com,api.deepgram.com,api.deepseek.com,api.elevenlabs.io,api.exa.ai,api.firecrawl.dev,api.fireworks.ai,api.groq.com,api.mistral.ai,api.openai.com,api.replicate.com,api.resend.com,api.supabase.com,api.tavily.com,api.virlo.ai,api.z.ai,huggingface.co,openrouter.ai,api.assemblyai.com,api.cerebras.ai,api.clerk.com,api.pinecone.io,api.together.ai,api.voyageai.com,console.neon.tech,generativelanguage.googleapis.com,proxy.webshare.io,sentry.io,us.posthog.com,app.infisical.com,api.render.com,127.0.0.1:8200 --allow-run=security,secret-tool,op,bw,pass,gh,vercel,fly,flyctl,wrangler,doppler,infisical,vault,bao,aws,gcloud,az,supabase,firebase,railway,netlify,git --allow-env --allow-sys=hostname src/cli/main.ts serve",
     "site": "deno run --no-prompt --allow-read --allow-write --allow-env=SITE_URL site/build.ts",
     "lint": "deno lint",
@@ -16,11 +18,11 @@
   },
   "fmt": {
     "lineWidth": 120,
-    "include": ["src/", "tests/deno/", "tools/build_extension.ts", "tools/compile.ts"],
+    "include": ["src/", "tests/deno/", "tools/build_extension.ts", "tools/compile.ts", "tools/test.ts"],
     "exclude": ["src/generated/", "src/core/stores_table.json"]
   },
   "lint": {
-    "include": ["src/", "tests/deno/", "tools/build_extension.ts", "tools/compile.ts"],
+    "include": ["src/", "tests/deno/", "tools/build_extension.ts", "tools/compile.ts", "tools/test.ts"],
     "exclude": ["src/generated/"],
     "rules": { "exclude": ["no-explicit-any"] }
   },

@@ -257,11 +257,16 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
 **Tests** (never need a browser, never touch the real `~/.keystand`, real keys or real vaults; store CLIs are fakes
 first on PATH)
 
+| Tier | Command |
+|---|---|
+| Quick (dev loop, ~45 s) | `tools/test_quick.sh [touched slow test files]`: fast files of all three suites (the security rules included), node --check, recipe lint, schema, pii |
+| Full (before a push; CI) | `tools/test_full.sh` (about 3 minutes): everything below |
+
 | Suite | Command |
 |---|---|
-| Python | `python3 -m unittest discover tests` |
+| Python | `python3 tools/test_py.py` (a process per file, in parallel; same tests as `python3 -m unittest discover tests`) |
 | Extension | `node --test tests/*.test.js` and `node --check extension/*.js` |
-| Deno | `deno task test`, `deno task check`, `deno lint`, `deno fmt --check`, `deno task build --check` |
+| Deno | `deno task test` (a process per file, in parallel; `test:quick`, `test:serial`), `deno task check`, `deno lint`, `deno fmt --check`, `deno task build --check` |
 | Recipes | `./keystand-py recipe lint`, `python3 tools/schema_check.py`, `python3 tools/pii_check.py` |
 | Website | `deno task site` |
 
