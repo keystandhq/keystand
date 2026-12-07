@@ -666,6 +666,17 @@
         "https://dev.runwayml.com/",
         "https://docs.dev.runwayml.com"
       ]
+    },
+    "spider": {
+      "domains": [
+        "spider.cloud",
+        "api.spider.cloud"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://spider.cloud/api-keys/",
+        "https://spider.cloud/docs/api"
+      ]
     }
   }
 }
