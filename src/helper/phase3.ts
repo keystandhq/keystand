@@ -72,7 +72,15 @@ export function noKeys<T>(x: T): T {
 
 // ---------------------------------------------------------------- approvals
 export interface Approval {
-  kind: "learn-mint" | "revoke" | "webmcp-mint" | "learn-test" | "learn-finish" | "recipe-save";
+  kind:
+    | "learn-mint"
+    | "revoke"
+    | "webmcp-mint"
+    | "learn-test"
+    | "learn-finish"
+    | "recipe-save"
+    | "drive-mint"
+    | "drive-rowclick";
   site: string | null;
   title: string; // what the human approves, in a sentence (helper-written; page text only inside quotes)
   detail?: string;

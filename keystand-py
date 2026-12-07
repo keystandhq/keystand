@@ -4604,6 +4604,8 @@ def main():
                    help="turn the click's popups (SSO: Continue with Google) into a same-tab navigation")
     c.add_argument("--pick", type=int, metavar="N",
                    help="which of several equal matches to click (0-based); overrides the unique-match refusal")
+    c.add_argument("--mint", action="store_true",
+                   help="this is the create-key click: readkey then takes only a key that appeared after it")
     c = sub.add_parser("openlink", help="navigate the work tab to a matching link's own URL (magic-link logins)")
     c.add_argument("text")
     f = sub.add_parser("fill", help="type into an input")
@@ -4753,7 +4755,8 @@ def main():
         elif a.cmd == "open":
             body["args"] = {"url": a.url if "://" in a.url else "https://" + a.url, "fresh": a.fresh, "new": a.new}
         elif a.cmd == "click":
-            body["args"] = {"text": a.text, "selector": a.selector, "sameTab": a.same_tab, "pick": a.pick}
+            body["args"] = {"text": a.text, "selector": a.selector, "sameTab": a.same_tab, "pick": a.pick,
+                            **({"mint": True} if a.mint else {})}
         elif a.cmd == "openlink":
             body["args"] = {"text": a.text}
         elif a.cmd == "fill":

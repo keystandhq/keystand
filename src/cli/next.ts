@@ -238,6 +238,11 @@ export async function cmdDrive(
       throw new UsageError(`${cmd} <ref>${cmd === "fill" ? " <value>" : ""}  (refs come from keystand snapshot)`);
     }
     b.ref = pos[0];
+    if (cmd === "click" && flags["--mint"]) { // the create-key click: the human approves it in the popup
+      b.mint = true;
+      if (typeof flags["--prefix"] === "string") b.prefix = flags["--prefix"];
+      c.err("keystand: waiting for Approve in the Keystand popup…");
+    }
   }
   if (cmd === "fill") {
     if (pos[1] === undefined) {
