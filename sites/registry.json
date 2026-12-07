@@ -599,6 +599,17 @@
       "evidence": [
         "https://logfire.pydantic.dev/"
       ]
+    },
+    "railway": {
+      "domains": [
+        "backboard.railway.app",
+        "railway.app",
+        "railway.com"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://railway.com/account/tokens"
+      ]
     }
   }
 }
