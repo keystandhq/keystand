@@ -18,7 +18,7 @@
     },
     {
       "action": "click",
-      "selector": null,
+      "selector": "main a",
       "text": "D Default",
       "note": "The default project's link (project named Default)"
     },
@@ -65,6 +65,11 @@
     "method": "GET",
     "note": "no key 403, malformed key 422, valid key 200 (live)"
   },
+  "revoke": {
+    "rowButton": "Delete",
+    "confirmButton": "Delete",
+    "note": "Row button is 'Delete <key name>'; the 'Delete API Key' dialog names the key and has Cancel and Delete. Live revoke 2026-12-08: a key made by get was deleted and the row verified gone. The keys list is under /<org>/<project>/api/keys, so a revoke needs the ledger's listUrl (set when the row was seen)."
+  },
   "docs": [
     "https://docs.bfl.ai"
   ],
@@ -80,6 +85,6 @@
   "verified": {
     "level": "minted",
     "at": "2026-12-08",
-    "notes": "Live: Google SSO sign-up, onboarding choice made; learn run minted a key; get --new minted a second, read after the mint, check valid. Revoke not run: the keys list lives under /<org id>/<project id>/api/keys, so a revoke job that starts at keysPage cannot reach it (revoke job: 'Key list didn't load')."
+    "notes": "Live: Google SSO sign-up; get --new minted keys read after the mint; revoke proven 2026-12-08 on a key get made (row pinned by the site key id from the list, listUrl used). The check endpoint answered 'unclear' to a fresh key on 2026-12-08 (earlier runs: valid), so the check is unproven today."
   }
 }
