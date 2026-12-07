@@ -396,7 +396,6 @@ fakeTest(
         assertEquals(Object.keys(a.policy).sort(), [
           "accept_terms",
           "consent",
-          "trusted_clicks",
           "delete_click_approval",
           "email_codes",
           "magic_links",
@@ -406,6 +405,7 @@ fakeTest(
           "sign_in",
           "sign_up",
           "sso_providers",
+          "trusted_clicks",
         ]);
       }
     } finally {
