@@ -381,10 +381,47 @@ const waitForHumanLogin = (tabId, recipe) =>
 
 // ---------- agent sign-in (docs/agent-sign-in.md; extension/signin.js) ----------
 // In the ISOLATED world: the page's own scripts can't patch the DOM methods signInPage calls.
-async function inSignIn(tabId, arg) {
-  const [res] = await chrome.scripting.executeScript({ target: { tabId }, world: "ISOLATED", func: signInPage, args: [arg] });
+async function inSignIn(tabId, arg, func = signInPage) {
+  const [res] = await chrome.scripting.executeScript({ target: { tabId }, world: "ISOLATED", func, args: [arg ?? null] });
   if (res && res.error) throw new Error("page-error");
   return res && res.result;
+}
+
+// Magic links (policy magic_links): the newest message from the recipe's sender in the profile's own Gmail, the
+// gmailCode mechanics (a background search tab, the conversation opened, the tab closed). Nothing in Gmail is
+// clicked but that one row: no mark read/unread, no labels, no other message. Returns {url} for the one link
+// signInMagicPick accepts, else {reason}. The link and the message are never logged, stored or returned further.
+async function signInMagicLinkFetch(emailCode, domains) {
+  const cfg = { from: String(emailCode.from || ""), since: emailCode.since || 10 };
+  const search = KR6.gmailSearchUrl({ from: cfg.from, sinceMinutes: Math.min(60, Math.max(1, Number(cfg.since) || 10)) });
+  const tab = await chrome.tabs.create({ url: search, active: false });
+  try {
+    // Still on Gmail? A tab that hasn't committed its first URL yet (empty, about:blank) counts as yes for now.
+    const onGmail = async () => {
+      const t = await chrome.tabs.get(tab.id).catch(() => null);
+      return !!(t && (!t.url || t.url === "about:blank" || /^https:\/\/mail\.google\.com\//.test(t.url)));
+    };
+    let top = null;
+    for (const deadline = Date.now() + 25000; Date.now() < deadline;) {
+      await sleep(1200);
+      if (!(await onGmail())) return { reason: "gmail-signed-out" };
+      top = await inSignIn(tab.id, null, signInGmailNewest).catch(() => null);
+      if (top && top.rows) break;
+    }
+    if (top && !top.rows && top.signedIn === false) return { reason: "gmail-signed-out" };
+    const why = signInMagicMessage(top, cfg);
+    if (why) return { reason: why };
+    await inPage(tab.id, KR6.gmailOpenRow, 0).catch(() => {});
+    let links = null;
+    for (let i = 0; i < 6 && !links; i++) {
+      await sleep(900);
+      if (!(await onGmail())) return { reason: "gmail-signed-out" };
+      links = await inSignIn(tab.id, null, signInGmailLinks).catch(() => null);
+    }
+    return signInMagicPick(links || [], domains);
+  } finally {
+    chrome.tabs.remove(tab.id).catch(() => {});
+  }
 }
 
 // A run landed on a login page: try the routes the job's policy allows, one page at a time, until the tab is on
@@ -397,7 +434,7 @@ async function trySignIn(tabId, recipe, policy, log) {
   const cfg = (recipe && recipe.signIn) || {};
   const providers = signInProviders(recipe, pol);
   const profile = await profileEmail();
-  const tried = { sso: false, autofill: false, email: false, code: false };
+  const tried = { sso: false, autofill: false, email: false, code: false, link: false };
   let code = null, signup = false, route = null;
   const say = (r, outcome, reason) => log.push(signInEvent("signin", { route: r, outcome, reason }));
   if (!pol.sign_in && !pol.sign_up) { say("none", "stopped", "policy"); return false; }
@@ -407,13 +444,16 @@ async function trySignIn(tabId, recipe, policy, log) {
     const t = await chrome.tabs.get(tabId).catch(() => null);
     if (!t) { say(route || "none", "stopped", "page-error"); return false; }
     const where = signInWhere(t.url, domains);
-    if (where === "site" && route && !(await isLoginPage(tabId, recipe))) { say(route, "ok"); return true; }
+    // After the profile's email went in, the next page asks for a code or says a link was sent, whatever its URL.
+    const awaitingEmail = tried.email && !tried.code && !tried.link;
+    if (where === "site" && route && !awaitingEmail && !(await isLoginPage(tabId, recipe))) { say(route, "ok"); return true; }
     if (!where) { say(route || "none", "stopped", "off-domain"); return false; }
     const provider = where === "provider" ? signInProvider(t.url) : null;
     const listed = Array.isArray(cfg.sso) ? cfg.sso.filter((x) => SIGNIN_PROVIDERS.includes(x)) : [];
     const r = await inSignIn(tabId, { where, provider, profile, providers, listed, domains, signup, code, tried: { ...tried },
       emailCode: !!(cfg.emailCode && cfg.emailCode.from),
-      policy: { sign_in: pol.sign_in, sign_up: pol.sign_up, accept_terms: pol.accept_terms, email_codes: pol.email_codes } }).catch(() => null);
+      policy: { sign_in: pol.sign_in, sign_up: pol.sign_up, accept_terms: pol.accept_terms, email_codes: pol.email_codes,
+        magic_links: pol.magic_links } }).catch(() => null);
     if (!r) { say(route || "none", "stopped", "page-error"); return false; }
     if (r.outcome === "stopped") { say(r.route, "stopped", r.reason); return false; }
     route = route || r.route;
@@ -421,6 +461,25 @@ async function trySignIn(tabId, recipe, policy, log) {
       const out = await gmailFetch({ from: cfg.emailCode.from, since: cfg.emailCode.since || 10, want: "code" }, {}, tabId).catch(() => null);
       if (!out || !out.code) { say("email-code", "stopped", "no-code"); return false; }
       code = out.code;
+      continue;
+    }
+    if (r.outcome === "need-link") { // signInPage checked policy magic_links and the recipe's sender
+      const m = await signInMagicLinkFetch(cfg.emailCode, domains).catch(() => ({ reason: "page-error" }));
+      chrome.tabs.update(tabId, { active: true }).catch(() => {});
+      if (!m || !m.url) { say("magic-link", "stopped", (m && m.reason) || "no-link"); return false; }
+      tried.link = true;
+      route = "magic-link";
+      await chrome.tabs.update(tabId, { url: m.url, active: true }); // the run's own tab, never a new one
+      await sleep(300);
+      await waitLoaded(tabId);
+      // It may redirect within the site; landing anywhere off its domains (other than a provider page) stops.
+      let landed = null;
+      for (const deadline = Date.now() + 10000; Date.now() < deadline && !landed;) {
+        const t = await chrome.tabs.get(tabId).catch(() => null);
+        if (t && t.status === "complete" && signInWhere(t.url, domains)) landed = t;
+        else await sleep(500);
+      }
+      if (!landed) { say("magic-link", "stopped", "off-domain"); return false; }
       continue;
     }
     if (r.route === "sso") { tried.sso = true; signup = true; }

@@ -149,6 +149,7 @@ Deno.test({
         sign_up: false,
         accept_terms: false,
         email_codes: true,
+        magic_links: false,
         sso_providers: ["google", "github", "microsoft"],
       });
       assert(!g.text.includes(jobToken), "the token is not echoed to the CLI");

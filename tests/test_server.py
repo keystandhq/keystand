@@ -242,7 +242,8 @@ class ManualFinishTest(unittest.TestCase):
         with Server() as s:
             _code, _out, job = self.failed_get(s)
             self.assertEqual(job["args"]["policy"], {"sign_in": True, "sign_up": False, "accept_terms": False,
-                                                     "email_codes": True, "sso_providers": ["google", "github", "microsoft"]})
+                                                     "email_codes": True, "magic_links": False,
+                                                     "sso_providers": ["google", "github", "microsoft"]})
 
     def test_finish_by_hand_end_to_end(self):
         with Server() as s:

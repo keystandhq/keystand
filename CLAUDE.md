@@ -195,8 +195,10 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
 - **Ask the human before:** creating a real key (it uses the account's key cap); revoking anything that isn't a
   Keystand-made test key.
 - **Agents may sign in and sign up** (decided 2026-12-06) when it's needed for a key the human asked for: provider
-  SSO, email codes, Chrome-filled passwords, and accepting a site's terms or a basic-identity consent (name, email)
-  during sign-up. Each accepted terms page or consent is recorded in the key's history. Never typed or read: a
+  SSO, email codes, magic links (only with the `magic_links` setting on, default off: exactly one https sign-in link
+  on the recipe's domains, from the recipe's sender, opened in the run's tab), Chrome-filled passwords, and accepting
+  a site's terms or a basic-identity consent (name, email; GitHub App and Microsoft offline-access boilerplate only
+  alongside basic identity) during sign-up. Each accepted terms page or consent is recorded in the key's history. Never typed or read: a
   password. Always the human's: CAPTCHAs (never solved or bypassed), phone/SMS codes, passkeys, authenticator-app
   codes, payment details and paid plans, consent screens asking for more than basic identity, an account chooser
   without exactly one match for this profile. Design: [docs/agent-sign-in.md](docs/agent-sign-in.md) (built in the
@@ -210,8 +212,8 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
   password-type paste box; `POST /manual` (extension origin only) validates prefix, key pattern and `check`, then
   delivers, replacing the pending ledger row. Popup runs without a token store the paste like `import`.
 - Never drive sensitive tabs (mail, banking, brokerage, calendar) beyond what a task needs. The `gmailCode` step
-  only reads the profile's own Gmail search page for a verification code; mail/calendar/banking hosts are refused
-  for drive and probe.
+  only reads the profile's own Gmail search page for a verification code (and the magic-link route only the newest
+  message from the recipe's sender); mail/calendar/banking hosts are refused for drive and probe.
 - The extension lives in the human's main Chrome profile. Claude in Chrome may be connected to a different profile;
   don't assume they're the same browser. Several profiles: the helper routes by profile and never guesses
   ([docs/cli.md](docs/cli.md#several-chrome-profiles)).

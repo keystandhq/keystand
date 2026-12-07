@@ -9,7 +9,7 @@
 // the page's own scripts can't patch what it calls) and must stay self-contained: it is serialised into the page.
 
 const SIGNIN_PROVIDERS = ["google", "github", "microsoft"];
-const SIGNIN_ROUTES = ["sso", "chooser", "consent", "email-code", "autofill", "terms", "none"];
+const SIGNIN_ROUTES = ["sso", "chooser", "consent", "email-code", "magic-link", "autofill", "terms", "none"];
 const SIGNIN_REASONS = [
   "policy", // the job's policy (settings) doesn't allow this route
   "captcha", "phone", "passkey", "authenticator", "payment", // the stop lines
@@ -19,17 +19,20 @@ const SIGNIN_REASONS = [
   "email-code-unconfigured", "no-code", "code-rejected", "code-field-unknown",
   "password-empty", "password-signup", "needs-gesture", "no-submit", "signup-form", "terms-not-signup",
   "no-route", "page-error", "too-many-steps",
+  // magic links (policy magic_links)
+  "gmail-signed-out", "no-email", "wrong-sender", "message-stale", "no-link", "links-several", "link-off-domain",
+  "link-not-https", "link-rejected",
 ];
 
 // The policy a job carries (`keystand settings`; docs/agent-sign-in.md#settings). No policy (an older helper) is
 // a default deny: no sign-in and no sign-up, the human signs in as before.
-const SIGNIN_DENY = Object.freeze({ sign_in: false, sign_up: false, accept_terms: false, email_codes: false, sso_providers: [] });
+const SIGNIN_DENY = Object.freeze({ sign_in: false, sign_up: false, accept_terms: false, email_codes: false, magic_links: false, sso_providers: [] });
 function signInPolicy(p) {
   if (!p || typeof p !== "object" || Array.isArray(p)) return { ...SIGNIN_DENY, sso_providers: [] };
   const on = (k) => p[k] === true;
   const sso = Array.isArray(p.sso_providers) ? p.sso_providers.filter((x) => SIGNIN_PROVIDERS.includes(x)) : [];
   return { sign_in: on("sign_in"), sign_up: on("sign_up"), accept_terms: on("accept_terms"), email_codes: on("email_codes"),
-    sso_providers: [...new Set(sso)] };
+    magic_links: on("magic_links"), sso_providers: [...new Set(sso)] };
 }
 
 // The SSO providers to try, in order: the recipe's signIn.sso (else all known), narrowed by the policy.
@@ -93,12 +96,93 @@ function signInTermsUrl(url, domains) {
   return /^https:\/\/[A-Za-z0-9.-]+(\/[A-Za-z0-9._~\/-]*)?$/.test(out) && out.length <= 140 ? out : null;
 }
 
+// ---------------- magic links (policy magic_links; docs/agent-sign-in.md) ----------------
+// After the site says it emailed a sign-in link, background.js reads the newest message from the recipe's
+// signIn.emailCode.from sender in the profile's own Gmail (the gmailCode mechanics), takes the links from that one
+// message and opens exactly one of them in the run's tab. These pure checks decide; nothing here keeps, logs or
+// returns the link beyond handing it to the navigation, and never any email text.
+
+// Is the message's sender the recipe's? `from` is an address (exact) or a domain (that domain or a subdomain of it).
+function signInSenderMatches(email, from) {
+  const e = String(email || "").trim().toLowerCase(), f = String(from || "").trim().toLowerCase();
+  if (!e || !f || !/^[^@\s]+@[^@\s]+$/.test(e)) return false;
+  if (f.includes("@")) return e === f;
+  const host = e.split("@")[1];
+  return host === f || host.endsWith("." + f);
+}
+
+// The newest message the Gmail search showed ({rows, email, at}) -> null when it may be read, else a reason kind.
+// `at` (ms) is the row's own date when Gmail's markup gave one; the search itself already asks for `after:`.
+function signInMagicMessage(top, cfg = {}) {
+  if (!top || !top.rows) return "no-email";
+  if (!signInSenderMatches(top.email, cfg.from)) return "wrong-sender";
+  const since = Math.min(60, Math.max(1, Math.round(Number(cfg.since) || 10)));
+  const now = typeof cfg.now === "number" ? cfg.now : Date.now();
+  if (typeof top.at === "number" && Number.isFinite(top.at) && (top.at < now - since * 60000 || top.at > now + 5 * 60000)) return "message-stale";
+  return null;
+}
+
+// The links of that one message ([{href, text}]) -> {url} for exactly one https sign-in link on the recipe's
+// domains (or a subdomain of them), else {reason}. The same URL twice (a button and its plain-text copy) is one.
+function signInMagicPick(links, domains) {
+  const LINKY = /(magic|sign[-_ ]?in|log[-_ ]?in|login|verif|confirm|auth|callback|passwordless|one[-_ ]?time|otp|token)/i;
+  const BAD = /(unsub|preferences?|privacy|terms|help|support|reset|\bpassword\b|report|abuse|feedback|survey)/i;
+  const seen = [];
+  for (const l of (Array.isArray(links) ? links : []).slice(0, 200)) {
+    if (!l || typeof l.href !== "string" || l.href.length > 2000) continue;
+    let u;
+    try { u = new URL(l.href); } catch (_) { continue; }
+    const text = String(l.text || "").slice(0, 200);
+    if (!(LINKY.test(u.pathname) || LINKY.test(text)) || BAD.test(u.pathname) || BAD.test(text)) continue;
+    const h = u.hostname.toLowerCase();
+    const onDomain = (domains || []).some((d) => h === d || h.endsWith("." + d));
+    const kind = u.protocol === "http:" ? "link-not-https"
+      : (u.protocol !== "https:" || u.username || u.password || u.port || !onDomain) ? "link-off-domain" : "ok";
+    seen.push({ kind, href: u.href });
+  }
+  const ok = [...new Set(seen.filter((x) => x.kind === "ok").map((x) => x.href))];
+  if (ok.length === 1) return { url: ok[0] };
+  if (ok.length > 1) return { reason: "links-several" };
+  if (seen.some((x) => x.kind === "link-not-https")) return { reason: "link-not-https" };
+  if (seen.some((x) => x.kind === "link-off-domain")) return { reason: "link-off-domain" };
+  return { reason: "no-link" };
+}
+
+// IN-PAGE (the Gmail search tab, ISOLATED world): the newest row's sender address and date, never its text.
+// textContent/attributes only (a background tab may never be painted). Self-contained.
+function signInGmailNewest() {
+  const rows = [...document.querySelectorAll("tr.zA")];
+  const body = String((document.body && document.body.textContent) || "");
+  const signedIn = body.length > 0 && !/to continue to Gmail|sign in to continue/i.test(body.slice(0, 2000));
+  if (!rows.length) return { signedIn, rows: 0 };
+  const tr = rows[0];
+  const em = tr.querySelector(".yW span[email]") || tr.querySelector("span[email]");
+  const dt = tr.querySelector("td.xW span[title]") || tr.querySelector(".xW span[title]");
+  let at = null;
+  if (dt) {
+    const n = Date.parse(String(dt.getAttribute("title") || "").replace(/[  ]/g, " ").replace(/ at /, " "));
+    if (Number.isFinite(n)) at = n;
+  }
+  return { signedIn, rows: rows.length, email: em ? String(em.getAttribute("email") || "") : "", at };
+}
+
+// IN-PAGE (the Gmail tab, the conversation open, ISOLATED world): the links of the newest open message only
+// (the last expanded body), as {href, text}. Never posted or logged: background.js keeps at most the one it opens.
+function signInGmailLinks() {
+  const bodies = [...document.querySelectorAll("div.a3s")];
+  const last = bodies[bodies.length - 1];
+  if (!last) return null;
+  return [...last.querySelectorAll("a[href]")].slice(0, 200)
+    .map((a) => ({ href: String(a.href || a.getAttribute("href") || ""), text: String(a.textContent || "").replace(/\s+/g, " ").trim().slice(0, 200) }));
+}
+
 // ---------------- in-page (self-contained) ----------------
 // arg: {where: "site"|"provider", provider, profile (the Chrome profile's email), providers (SSO to try, in order),
 //       listed (the providers the recipe's signIn.sso names: SSO with any other needs policy sign_up),
-//       domains, policy {sign_in, sign_up, accept_terms, email_codes}, emailCode (the recipe configures a sender),
-//       code (an emailed code to type), signup (a sign-up this run started), tried {sso, autofill, email, code}}.
-// Returns {route, outcome: "clicked"|"filled"|"need-code"|"stopped", reason?, termsUrl?, provider?}.
+//       domains, policy {sign_in, sign_up, accept_terms, email_codes, magic_links}, emailCode (the recipe configures
+//       a sender), code (an emailed code to type), signup (a sign-up this run started),
+//       tried {sso, autofill, email, code, link}}.
+// Returns {route, outcome: "clicked"|"filled"|"need-code"|"need-link"|"stopped", reason?, termsUrl?, provider?}.
 function signInPage(arg) {
   const a = arg || {};
   const pol = a.policy || {};
@@ -168,16 +252,57 @@ function signInPage(arg) {
   // content (not footers or menus) is scanned, emails removed first so an address can't trip the word list: any
   // broad word anywhere -> not basic. Then every listed permission must be a known basic-identity line; none
   // listed, or one we don't know -> unknown, which is never basic.
-  const consentProblem = (withLists) => {
-    const parts = [];
-    const walk = (el) => { for (const c of el.children) { if (chrome_(c) || !visible(c)) continue; if (!c.children.length) parts.push(c.innerText); else walk(c); } };
+  //
+  // Two narrow, provider-specific exceptions (parsed from the page's structure, never by loosening the word list):
+  // - GitHub App authorize pages always show "Verify your GitHub identity (<user>)", "Know which resources you can
+  //   access" and "Act on your behalf". Those three lines are set aside only when every line of the "Resources on
+  //   your account" section (up to the page's buttons) is read-only email/profile, or there is no such section.
+  // - Microsoft's "Maintain access to data you have given it access to" (offline_access) is set aside only when
+  //   every other listed permission is basic identity (sign you in and read your profile, profile, email, openid).
+  // Every other line still goes through the broad-word scan and the known-line check.
+  const consentProblem = (withLists, provider) => {
+    const leaves = []; // {el, t}: visible text in the main content, in document order (mixed-content text too)
+    const push = (el, t) => { const s = lower(t).replace(/[.;:]+$/, ""); if (s) leaves.push({ el, t: s }); };
+    const walk = (el) => {
+      for (const c of el.children) {
+        if (chrome_(c) || !visible(c)) continue;
+        if (!c.children.length) { push(c, c.innerText); continue; }
+        push(c, [...(c.childNodes || [])].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(" "));
+        walk(c);
+      }
+    };
     if (document.body) walk(document.body);
-    const mainText = lower(parts.join("\n")).replace(EMAIL, " ");
+    let items = withLists ? vis("li, [role=listitem]").filter((li) => !chrome_(li)
+      && !(li.querySelector("a") && lower(li.querySelector("a").innerText) === lower(li.innerText)))
+      .map((li) => lower(li.innerText).replace(/[.;:]+$/, ""))
+      .filter(Boolean) : [];
+    let boiler = [];
+    const GH_BOILER = [/^act on your behalf( learn more)?$/, /^verify your github identity \([a-z0-9][a-z0-9-]{0,38}\)$/, /^know which resources you can access$/];
+    const MS_BOILER = [/^maintain access to data you have given it access to$/];
+    if (provider === "github" && items.some((t) => GH_BOILER.some((re) => re.test(t)))) {
+      const at = leaves.findIndex((l) => /^resources on your account$/.test(l.t));
+      if (at >= 0) {
+        const RES_OK = /^(email addresses|email address|profile)( \((read|read-only)\))?$|^(read|read-only|learn more)$/;
+        for (const l of leaves.slice(at + 1)) {
+          if (l.el.closest("button, [role=button], input[type=submit], input[type=button]")) break; // the page's buttons end the section
+          if (!RES_OK.test(l.t)) return "consent-not-basic";
+        }
+      }
+      boiler = GH_BOILER;
+    }
+    if (provider === "microsoft" && items.some((t) => MS_BOILER.some((re) => re.test(t)))) {
+      const MS_ID = [/^sign you in( and read your profile)?$/, /^(view|read) your (basic )?profile$/, /^view your email address$/, /^openid$/, /^profile$/, /^email$/];
+      const rest = items.filter((t) => !MS_BOILER.some((re) => re.test(t)));
+      if (!rest.length || !rest.every((t) => MS_ID.some((re) => re.test(t)))) return "consent-not-basic";
+      boiler = MS_BOILER;
+    }
+    const isBoiler = (t) => boiler.some((re) => re.test(t));
+    const mainText = leaves.filter((l) => !isBoiler(l.t)).map((l) => l.t).join("\n").replace(EMAIL, " ");
     const BROAD = /\b(edit|create|delete|modify|manage|write|send|upload|download|full access|all (of )?your|on (your|their|its) behalf|behalf|act as|offline|maintain access|contacts?|calendars?|drive|gmail|mail|mailbox|photos?|youtube|files?|documents?|repos?|repositor(y|ies)|organi[sz]ations?|orgs?|teams?|workflows?|gists?|admin|billing|payments?|ssh|gpg|keys|tokens?|hooks?|notifications|projects?|packages?|codespaces?|deployments?|actions)\b/;
     if (BROAD.test(mainText)) return "consent-not-basic";
     const BASIC = [
       /^(your )?(full )?name( and profile (picture|photo))?$/,
-      /^(your )?(primary )?(google account )?email address(es)?( \(read-only\))?$/,
+      /^(your )?(primary )?(google account )?email address(es)?( \((read|read-only)\))?$/,
       /^(your )?profile (picture|photo)$/,
       /^(your )?language preference$/,
       /^see your personal info, including any personal info you('|’)ve made publicly available$/,
@@ -191,12 +316,9 @@ function signInPage(arg) {
       /^limited access to your public data$/,
       /^openid$/, /^profile$/, /^email$/,
     ];
-    const items = withLists ? vis("li, [role=listitem]").filter((li) => !chrome_(li)
-      && !(li.querySelector("a") && lower(li.querySelector("a").innerText) === lower(li.innerText)))
-      .map((li) => lower(li.innerText).replace(/[.;:]+$/, ""))
-      .filter(Boolean) : [];
+    items = items.filter((t) => !isBoiler(t));
     items.push(...shareItems);
-    if (!items.length) return "consent-unknown";
+    if (!items.length) return boiler === GH_BOILER ? null : "consent-unknown"; // a GitHub App asking for nothing more
     if (!items.every((t) => t.length <= 120 && BASIC.some((re) => re.test(t)))) return "consent-unknown";
     return null;
   };
@@ -211,7 +333,7 @@ function signInPage(arg) {
     const chooserLike = heads.some((h) => /^(choose|pick|select) an account\b/.test(h));
     if (consentLike && !chooserLike) {
       if (!(pol.sign_up && pol.accept_terms)) return stop("consent", "policy");
-      const why = consentProblem(true);
+      const why = consentProblem(true, a.provider);
       if (why) return stop("consent", why);
       if (accept.length !== 1) return stop("consent", "no-accept-button");
       click(accept[0]);
@@ -240,7 +362,7 @@ function signInPage(arg) {
     // A first sign-up shows Google's share sentence on the chooser itself: picking the account is the consent.
     if (shareItems.length) {
       if (!(pol.sign_up && pol.accept_terms)) return stop("consent", "policy");
-      const why = consentProblem(false);
+      const why = consentProblem(false, a.provider);
       if (why) return stop("consent", why);
     }
     click(target);
@@ -297,16 +419,25 @@ function signInPage(arg) {
     if (sub.length === 1) click(sub[0]);
     return { route: "email-code", outcome: "filled" };
   }
-  // The profile's email, to get a code sent (only when the recipe names the sender, and never with a password field)
+  // (c2) the site says it emailed a sign-in link: only with magic_links and the recipe's sender. Background reads it.
+  const LINK_SENT = /\b(we('ve| have)? (just )?(sent|emailed) (you )?(an? )?(magic |sign[- ]?in |login |log[- ]?in |verification |confirmation |secure )?link|check your (email|inbox)\b[^.]{0,80}\blink|(magic|sign[- ]?in|login|log[- ]?in) link (has been |was )?(sent|emailed))\b/;
+  if (!pw.length && LINK_SENT.test(bodyText)) {
+    if (!pol.magic_links) return stop("magic-link", "policy");
+    if (!a.emailCode) return stop("magic-link", "email-code-unconfigured");
+    if (tried.link) return stop("magic-link", "link-rejected");
+    return { route: "magic-link", outcome: "need-link" };
+  }
+  // The profile's email, to get a code or a sign-in link sent (only when the recipe names the sender, and never
+  // with a password field)
   if (!pw.length && a.emailCode && !tried.email) {
     const em = vis('input[type=email], input[name=email], input[autocomplete~=email], input[autocomplete~=username]').filter((el) => !el.closest("[role=search]"));
     if (em.length === 1) {
-      if (!pol.email_codes) return stop("email-code", "policy");
+      if (!pol.email_codes && !pol.magic_links) return stop("email-code", "policy");
       if (signupPage && !pol.sign_up) return stop("email-code", "policy");
       if (!a.profile) return stop("email-code", "no-profile");
       const form = em[0].closest("form") || document.body;
       const sub = vis("button, input[type=submit], [role=button]", form).filter((b) => !disabled(b)
-        && /^(continue|next|sign ?in|log ?in|sign ?up|send( me)?( a)?( (sign-?in|login|verification))? code|email me a code|continue with email)$/i.test(label(b)));
+        && /^(continue|next|sign ?in|log ?in|sign ?up|send( me)?( a)?( (sign-?in|login|verification))? code|email me a code|continue with email|send( me)?( a)?( (magic|sign-?in|login))? link|email me a( (magic|sign-?in|login))? link)$/i.test(label(b)));
       if (sub.length !== 1) return stop("email-code", "no-submit");
       setValue(em[0], String(a.profile));
       click(sub[0]);
@@ -355,5 +486,6 @@ function signInPage(arg) {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { SIGNIN_PROVIDERS, SIGNIN_ROUTES, SIGNIN_REASONS, SIGNIN_DENY, signInPolicy, signInProviders, signInProvider,
-    signInWhere, signInEvent, signInTermsUrl, signInPage };
+    signInWhere, signInEvent, signInTermsUrl, signInPage, signInSenderMatches, signInMagicMessage, signInMagicPick,
+    signInGmailNewest, signInGmailLinks };
 }

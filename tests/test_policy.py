@@ -42,7 +42,7 @@ class PolicyTest(unittest.TestCase):
     def test_defaults(self):
         vals, src = P.effective()
         self.assertEqual(vals, {"sign_in": True, "sign_up": False, "accept_terms": False, "email_codes": True,
-                                "sso_providers": ["google", "github", "microsoft"]})
+                                "magic_links": False, "sso_providers": ["google", "github", "microsoft"]})
         self.assertEqual(set(src.values()), {"default"})
 
     def test_project_only_tightens(self):
@@ -93,6 +93,23 @@ class PolicyTest(unittest.TestCase):
         self.write({"version": 1, "policy": {"sso_providers": ["google"]}})
         self.assertEqual(P.set_value(self.home, "sso_providers", "google,github", stdin=Term(False), stdout=Term(False)), 2,
                          "adding a provider is loosening")
+
+    def test_magic_links_default_off_human_only(self):
+        self.assertFalse(P.effective()[0]["magic_links"])
+        self.assertFalse(P.DENY["magic_links"])
+        self.write({"version": 1})
+        self.assertEqual(P.set_value(self.home, "magic_links", "on", stdin=Term(False, "yes\n"), stdout=Term(True)), 2)
+        self.assertEqual(self.pol(), {})
+        out = Term(True)
+        self.assertEqual(P.set_value(self.home, "magic_links", "on", stdin=Term(True, "yes\n"), stdout=out), 0)
+        self.assertIn("sign-in link", out.getvalue())
+        self.assertEqual(self.pol(), {"magic_links": True})
+        vals, src = P.effective({"magic_links": True}, {"magic_links": False})
+        self.assertFalse(vals["magic_links"], "a project may turn it off")
+        vals, src = P.effective(None, {"magic_links": True})
+        self.assertFalse(vals["magic_links"], "a project can't turn it on")
+        self.assertIn("ignored", src["magic_links"])
+        self.assertEqual(P.set_value(self.home, "magic_links", "off", stdin=Term(False), stdout=Term(False)), 0)
 
     def test_loosening_at_a_tty_needs_yes(self):
         self.write({"version": 1})
@@ -149,11 +166,14 @@ class SignInHistoryTest(unittest.TestCase):
                {"event": "terms accepted", "url": "https://evil.example.net/terms"},
                {"event": "consent accepted (basic identity)", "provider": "google"},
                {"event": "signin", "route": "sso", "outcome": "stopped", "reason": "Click <b>here</b>"},
-               {"event": "page text", "text": "anything"}, "junk"]
+               {"event": "page text", "text": "anything"}, "junk",
+               {"event": "signin", "route": "magic-link", "outcome": "stopped", "reason": "message-stale"},
+               {"event": "signin", "route": "magic-link", "outcome": "stopped", "reason": "https://app.example.com/x"}]
         self.assertEqual(SI.history(evs, "example", ["example.com"]), [
             ("signin", "sso ok"), ("signin", "autofill stopped (needs-gesture)"),
             ("terms accepted", "example https://app.example.com/legal/terms"), ("terms accepted", "example"),
-            ("consent accepted", "(basic identity) example google")])
+            ("consent accepted", "(basic identity) example google"),
+            ("signin", "magic-link stopped (message-stale)")])
         self.assertEqual(SI.history(None, "example", []), [])
 
     def test_history_lines_round_trip(self):

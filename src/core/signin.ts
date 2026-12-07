@@ -5,7 +5,7 @@
 import { DETAIL_RE } from "./facts.ts";
 
 export const PROVIDERS = ["google", "github", "microsoft"];
-export const ROUTES = ["sso", "chooser", "consent", "email-code", "autofill", "terms", "none"];
+export const ROUTES = ["sso", "chooser", "consent", "email-code", "magic-link", "autofill", "terms", "none"];
 export const REASONS = [
   "policy",
   "captcha",
@@ -37,6 +37,16 @@ export const REASONS = [
   "no-route",
   "page-error",
   "too-many-steps",
+  // magic links (policy magic_links)
+  "gmail-signed-out",
+  "no-email",
+  "wrong-sender",
+  "message-stale",
+  "no-link",
+  "links-several",
+  "link-off-domain",
+  "link-not-https",
+  "link-rejected",
 ];
 const SITE_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const URL_RE = /^https:\/\/[A-Za-z0-9.-]+(\/[A-Za-z0-9._~/-]*)?$/;

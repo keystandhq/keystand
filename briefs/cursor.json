@@ -37,17 +37,17 @@
           "what": "Any member, for themselves; fine-grained. For your own scripts, the legacy Cursor CLI (cursor-agent) and the SDK. Permissions include Run agents (sign in to the Cursor CLI and SDK)."
         },
         {
-          "kind": "team",
+          "kind": "workspace",
           "name": "team key",
           "what": "Created by team admins, optionally with a service account. Permissions include Run Cloud Agents, billed to the team. Supports Rotate key."
         },
         {
-          "kind": "org",
+          "kind": "organization",
           "name": "organization / Admin API key",
           "what": "Enterprise only; scope-based permissions (admin:* style scopes) for the Admin, Analytics and AI Code Tracking APIs."
         },
         {
-          "kind": "legacy",
+          "kind": "other",
           "name": "Cursor (legacy)",
           "what": "Pre-acquisition keys labeled Cursor (legacy); can be revoked but not rotated; format undocumented."
         }
