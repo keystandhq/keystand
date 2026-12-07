@@ -1,12 +1,14 @@
 // The /docs/ section, generated at build time from the source of truth so it can't drift:
 //   src/cli/main.ts      the Deno CLI's usage block (HELP) and its command dispatch
-//   docs/cli.md          the command reference (shared by both builds; `keystand-py` lines are the legacy build)
-//   docs/stores.md, docs/agent-sign-in.md, docs/multi-machine.md, docs/recipes.md   concept pages
-//   skills/keystand/SKILL.md                                                         the agent page
-// What is hand-written here: one-line summaries per command, the grouping into pages and short page intros.
-// tests/deno/site_test.ts fails when a command in the usage block (or the dispatch) has no entry in COMMANDS.
+//   src/cli/*.ts         the usage errors each command throws (usage for commands HELP doesn't list)
+//   site/commands.ts     the hand-written half of the command reference: purpose, flags, examples, related
+//   site/guides/*.md     the task guides (they can pull live sections from docs/*.md with {{include}})
+//   docs/stores.md, docs/agent-sign-in.md, docs/multi-machine.md, docs/recipes.md, docs/cli.md   concept pages
+//   skills/keystand/SKILL.md                                                                     the agent guide
+// tests/deno/site_test.ts fails when a command or flag in the usage text has no entry in site/commands.ts.
 
 import { BRAND, CLI, esc, GITHUB_URL, layout, ROOT, SITE_URL, slug } from "./lib.ts";
+import { GLOBAL_FLAGS, REF, type Ref } from "./commands.ts";
 
 const read = (rel: string) => Deno.readTextFileSync(`${ROOT}${rel}`);
 
@@ -25,6 +27,7 @@ const DOC_LINKS: Record<string, string> = {
 };
 
 function linkTarget(href: string, base: string): string {
+  if (href.startsWith("cmd:")) return cmdUrl(href.slice(4).replace(/_/g, " "));
   if (/^(https?:|mailto:|#|\/)/.test(href)) return href;
   if (DOC_LINKS[href]) return DOC_LINKS[href];
   const [file, hash] = href.split("#");
@@ -71,7 +74,8 @@ export function md(src: string, opts: { base?: string; shift?: number; ids?: Set
   const base = opts.base ?? "docs";
   const ids = opts.ids ?? new Set<string>();
   const headings: Rendered["headings"] = [];
-  const lines = src.replace(/\r/g, "").split("\n");
+  // <!-- comments --> are notes for maintainers (a TODO, say); they never reach the page
+  const lines = src.replace(/\r/g, "").replace(/<!--[\s\S]*?-->\n?/g, "").split("\n");
   const out: string[] = [];
   let i = 0;
   const uniq = (full: string) => {
@@ -83,7 +87,7 @@ export function md(src: string, opts: { base?: string; shift?: number; ids?: Set
     return id;
   };
   const isList = (l: string) => /^\s*(?:[-*]|\d+\.)\s+/.test(l);
-  const isBlockStart = (l: string) => /^(#{1,6}\s|```|\|)/.test(l) || isList(l);
+  const isBlockStart = (l: string) => /^(#{1,6}\s|```|\||>\s?)/.test(l) || isList(l);
 
   function list(start: number, indent: number): [string, number] {
     const ordered = /^\s*\d+\./.test(lines[start]);
@@ -151,6 +155,15 @@ export function md(src: string, opts: { base?: string; shift?: number; ids?: Set
       out.push(`<pre class="code"><code>${esc(code.join("\n"))}</code></pre>`);
       continue;
     }
+    if (/^>\s?/.test(l)) {
+      // "> text" is a callout; "> **Careful:** text" a warning one
+      const q: string[] = [];
+      while (i < lines.length && /^>\s?/.test(lines[i])) q.push(lines[i++].replace(/^>\s?/, "").trim());
+      const text = q.join(" ");
+      const warn = /^\*\*(Careful|Warning|Stop)/.test(text);
+      out.push(`<div class="callout${warn ? " callout-warn" : ""}">${mdInline(text, base)}</div>`);
+      continue;
+    }
     if (/^\|/.test(l) && lines[i + 1] && /^\|[\s:|-]+\|?\s*$/.test(lines[i + 1])) {
       const cells = (r: string) => r.trim().replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map((c) => c.trim());
       const head = cells(l);
@@ -191,10 +204,13 @@ export function section(file: string, heading: string): string {
   let end = at + 1;
   while (end < lines.length && !(lines[end].match(/^(#+)\s/) && lines[end].match(/^#+/)![0].length <= level)) end++;
   // the section's own heading becomes an h2 on the page
-  return ["## " + heading, ...lines.slice(at + 1, end).map((l) => {
-    const m = l.match(/^(#+)(\s.*)$/);
-    return m ? "#".repeat(Math.max(3, m[1].length - level + 2)) + m[2] : l;
-  })].join("\n");
+  return [
+    "## " + heading,
+    ...lines.slice(at + 1, end).map((l) => {
+      const m = l.match(/^(#+)(\s.*)$/);
+      return m ? "#".repeat(Math.max(3, m[1].length - level + 2)) + m[2] : l;
+    }),
+  ].join("\n");
 }
 
 // ---------------------------------------------------------------- the CLI's own usage text
@@ -211,27 +227,26 @@ function usagePart(line: string): string {
   return line.trim().replace(/^keystand\s+/, "").split(/\s{2,}/)[0];
 }
 
-/** Every command name a usage line mentions: the first word of each " | " alternative that isn't a flag. */
-function namesIn(line: string): string[] {
-  const names: string[] = [];
-  let depth = 0, seg = "";
+/** Split a usage string at " | " outside brackets ("on|off" and "--label L|--id ID" stay one argument). */
+function splitSegs(u: string): string[] {
   const segs: string[] = [];
-  const u = usagePart(line);
+  let depth = 0, seg = "";
   for (const [i, ch] of [...u].entries()) {
-    if (ch === "[" || ch === "(") depth++;
-    if (ch === "]" || ch === ")") depth--;
-    // only " | " separates commands; "on|off" and "--label L|--id ID" are one argument
+    if (ch === "[" || ch === "(" || ch === "<") depth++;
+    if (ch === "]" || ch === ")" || ch === ">") depth--;
     if (ch === "|" && depth === 0 && u[i - 1] === " " && u[i + 1] === " ") {
-      segs.push(seg);
+      segs.push(seg.trim());
       seg = "";
     } else seg += ch;
   }
-  segs.push(seg);
-  for (const s of segs) {
-    const w = s.trim().split(/\s+/)[0];
-    if (w && /^[a-z][a-z-]*$/.test(w)) names.push(w);
-  }
-  return names;
+  segs.push(seg.trim());
+  // a trailing note in parentheses ("(human only)") is description, not usage
+  return segs.map((x) => x.replace(/\s+\([^)]*\)$/, "").trim()).filter(Boolean);
+}
+
+/** Every command name a usage line mentions: the first word of each " | " alternative that isn't a flag. */
+function namesIn(line: string): string[] {
+  return splitSegs(usagePart(line)).map((x) => x.split(/\s+/)[0]).filter((w) => /^[a-z][a-z-]*$/.test(w));
 }
 
 export function usageCommands(lines = usageLines()): string[] {
@@ -247,19 +262,58 @@ export function dispatchedCommands(mainSrc = read("src/cli/main.ts")): string[] 
   return [...new Set(names)].filter((n) => !["version", "help"].includes(n));
 }
 
-/** Lines of docs/cli.md's command block for one command (the shared reference), with their comment lines. */
-function cliMdLines(name: string): string[] {
-  const block = read("docs/cli.md").match(/## Commands\s+```\n([\s\S]*?)```/)?.[1] ?? "";
-  const out: string[] = [];
-  let take = false;
-  for (const l of block.split("\n")) {
-    const m = l.match(/^keystand ([a-z|-]+)/);
-    if (m) take = m[1].split("|").includes(name);
-    else if (!/^\s+#/.test(l)) take = false;
-    if (take) out.push(l);
+/** The `recipe` subcommands main() dispatches. */
+export function recipeSubcommands(mainSrc = read("src/cli/main.ts")): string[] {
+  const body = mainSrc.slice(mainSrc.indexOf('if (cmd === "recipe")'));
+  const sw = body.slice(0, body.indexOf("err(`keystand: unknown command"));
+  return [...sw.matchAll(/case "([a-z-]+)":/g)].map((x) => `recipe ${x[1]}`);
+}
+
+/** Which reference entry a usage segment belongs to: "recipe lint …" -> "recipe lint", "get <site> …" -> "get". */
+export function refKeyOf(seg: string): string | null {
+  const [w0, w1] = seg.split(/\s+/);
+  if (!w0 || w0.startsWith("-")) return null;
+  if (w1 && REF[`${w0} ${w1}`]) return `${w0} ${w1}`;
+  return w0;
+}
+
+export interface UsageSeg {
+  key: string | null; // the REF entry, or null for a global flag ("--version")
+  text: string; // "get <site> --dry-run [--var V]" (no "keystand ")
+  source: "help" | "error";
+}
+
+/** Every usage form the CLI states: each alternative of each HELP line, and each usage error the commands throw
+ * (all alternatives of one error belong to its first command). */
+export function usageSegments(): UsageSeg[] {
+  const out: UsageSeg[] = [];
+  for (const line of usageLines()) {
+    for (const text of splitSegs(usagePart(line))) out.push({ key: refKeyOf(text), text, source: "help" });
+  }
+  for (const f of [...Deno.readDirSync(`${ROOT}src/cli`)].map((e) => e.name).filter((n) => n.endsWith(".ts")).sort()) {
+    for (const m of read(`src/cli/${f}`).matchAll(/UsageError\(\s*"([^"]+)"/g)) {
+      const u = m[1].split(/\s{2,}/)[0].trim();
+      if (u.startsWith("-")) continue; // "--wiring runner|env": a message about one flag
+      const segs = splitSegs(u);
+      const key = refKeyOf(segs[0]);
+      if (!key || !REF[key]) continue;
+      // later alternatives may omit the command ("learn start <site> | mint <ref>"): prefix it back
+      const w0 = segs[0].split(/\s+/)[0];
+      for (const sg of segs) {
+        out.push({ key, text: sg.startsWith(w0 + " ") || sg === w0 ? sg : `${w0} ${sg}`, source: "error" });
+      }
+    }
   }
   return out;
 }
+
+/** The flags a usage string names. */
+export const flagsIn = (s: string) => [...new Set(s.match(/--[a-z][a-z0-9-]*/g) ?? [])];
+
+/** The flags an entry documents (from the first column of its flags table). */
+export const documentedFlags = (r: Ref) => new Set((r.flags ?? []).flatMap(([k]) => flagsIn(k)));
+
+export const GLOBAL_FLAG_NAMES = new Set(GLOBAL_FLAGS.map(([k]) => k));
 
 /** Python-only commands, from docs/cli.md (the `keystand-py` lines): the one place legacy is listed. */
 function legacyLines(): string[] {
@@ -267,126 +321,131 @@ function legacyLines(): string[] {
   return block.split("\n").filter((l) => /^keystand-py /.test(l));
 }
 
-/** Usage strings thrown by the command handlers (for commands the HELP block doesn't list). */
-function usageErrors(name: string): string[] {
-  const out: string[] = [];
-  for (const f of ["src/cli/phase4.ts", "src/cli/lifecycle.ts", "src/cli/pick.ts"]) {
-    for (const m of read(f).matchAll(/UsageError\(\s*"([^"]+)"/g)) {
-      if (m[1].split(/\s/)[0] === name) out.push(`keystand ${m[1]}`);
-    }
-  }
-  return [...new Set(out)];
+// ---------------------------------------------------------------- the command pages
+
+/** What each command is for, by name (the shape older code and tests use). */
+export const COMMANDS: Record<string, { group: string; summary: string }> = Object.fromEntries(
+  Object.entries(REF).map(([k, r]) => [k, { group: r.group, summary: r.summary }]),
+);
+
+/** The URL of a command's entry. Throws for an unknown command, so a broken cmd: link fails the build. */
+export function cmdUrl(name: string): string {
+  const r = REF[name];
+  if (!r) throw new Error(`site/docs.ts: link to unknown command "${name}"`);
+  return `/docs/commands/${r.group}/#cmd-${slug(name)}`;
 }
-
-// ---------------------------------------------------------------- what each command is for (hand-written)
-
-type Cmd = { group: string; summary: string };
-
-export const COMMANDS: Record<string, Cmd> = {
-  // get
-  get:
-    { group: "get", summary: "Get a key for a site: reuse a working one, adopt one Keystand already put in a vault, or make a new one in your logged-in browser. The key goes to your stores; the command prints only the env var name, a hint and where it went." },
-  import: { group: "get", summary: "Bring a key you already have under Keystand: stored like a new key and recorded in the ledger." },
-  sync: { group: "get", summary: "Retry deliveries and deletions that failed (the key's pending list). Run it inside the project for .env." },
-  // list / check
-  list: { group: "list", summary: "Every key Keystand knows: id, label, site, account, where it lives, expiry, perms. Keys known only from vault facts are marked. Never the value." },
-  check: { group: "list", summary: "Is each key still valid? Calls the site's free check endpoint. A key is marked invalid only after two unauthorised answers 10+ minutes apart." },
-  where: { group: "list", summary: "Everywhere a key is: store items, deploy secrets, local files (path, line and variable only). With --repo: every key name a repo needs, the store it's in and the ledger key it matches." },
-  label: { group: "list", summary: "Rename a key in the ledger and in its vault facts. The site's own name for the key doesn't change." },
-  perms: { group: "list", summary: "Show or record what a key may do and what it is limited to. Recorded from you, the recipe or an import; never verified with the site." },
-  info: { group: "list", summary: "What a key from a site can do, from the site's brief: kinds of key, permissions, expiry, how it is revoked. Without a site, inside a session: the session's tab." },
-  // rotate / revoke
-  rotate: { group: "rotate", summary: "Make a new key, put it everywhere the old one was, and retire the old one after a grace period. --dry-run shows the plan; --finish revokes retired keys nothing uses any more." },
-  revoke: { group: "rotate", summary: "Revoke a key on the website itself, then delete every stored copy, the recovery store last. Only keys Keystand made, only after it matched the exact row. Never retried." },
-  // init / up
-  init: { group: "init", summary: "Scan a repo or app folder: which keys it needs, how it stores and reads them, and which store to use and why. Writes .keystand.json after you confirm (or --yes); --apply-wiring runs the dev scripts under your vault's runner." },
-  up: { group: "init", summary: "Get every key .keystand.json lists: reuse first, check that every store is ready, then make only what's missing." },
-  copy: { group: "init", summary: "Copy keys from one store to another (a .env to Doppler, Doppler to 1Password) without printing them. Shows the plan first; --migrate removes the old copy only after the new one checks out." },
-  stores: { group: "init", summary: "Every store: installed, ready, mode, and one next step per line." },
-  // settings
-  settings: { group: "settings", summary: "Show the sign-in and sign-up settings and where each value came from. settings set turns one on or off; only you, at a terminal, typing yes, can turn one on." },
-  // profiles
-  profiles: { group: "profiles", summary: "The Chrome profiles Keystand is loaded in and which site each is signed in to, and as whom. scan re-checks logins (creates nothing); set and unset pin a default." },
-  // learn / heal
-  learn: { group: "learn", summary: "Teach Keystand a site by recording: start, mark the create click, finish to build, lint and save the recipe to your own recipes, then test it." },
-  heal: { group: "learn", summary: "Replay a recipe up to the create click and fix a step whose selectors stopped matching. Never goes past a create click." },
-  session: { group: "learn", summary: "Start or end a drive session: a work tab of its own, bound to one site." },
-  open: { group: "learn", summary: "Open a URL in the session's tab (only on the site's own domains; sign-in pages excepted)." },
-  snapshot: { group: "learn", summary: "The page as numbered refs, for click and fill." },
-  look: { group: "learn", summary: "What the page shows, with key-like strings masked." },
-  click: { group: "learn", summary: "Click the element with that ref. A delete- or revoke-like label must match exactly one element." },
-  fill: { group: "learn", summary: "Type a value into the field with that ref." },
-  rows: { group: "learn", summary: "The key rows the engine finds on the page, masked, and the internal IDs it saw." },
-  screenshot: { group: "learn", summary: "Not for agents (use snapshot). A human can run keystand debug screenshot." },
-  debug: { group: "learn", summary: "debug screenshot <file.png>: a screenshot of the session tab, for a human at a terminal only." },
-  readkey: { group: "learn", summary: "After a create click marked with click --mint (you approve it in the popup): the new key goes to your stores. Only a key that appeared after that click counts; the agent never sees it." },
-  rowclick: { group: "learn", summary: "Click a button inside exactly one key row, by the site's own key ID. A delete- or revoke-like label asks you in the popup first." },
-  openlink: { group: "learn", summary: "Open a link's own URL in the session's tab, only when it points to the site's own domains." },
-  tabs: { group: "learn", summary: "The open tabs on the session's site (host, short path, title). Tabs on other sites are never listed." },
-  closetabs: { group: "learn", summary: "Close tabs on the session's site (the work tab stays)." },
-  tidytabs: { group: "learn", summary: "Close duplicate tabs on the session's site, one per host (the work tab stays)." },
-  clear: { group: "learn", summary: "Forget the page's run state (baseline keys, the pre-create snapshot)." },
-  save: { group: "learn", summary: "Write your own recipe from the learn session (the same as learn finish)." },
-  recipes: { group: "learn", summary: "The sites this Keystand has a recipe for, one per line (recipe list shows where each comes from)." },
-  sites: { group: "learn", summary: "sites test <site> or --all: the same canary as recipe test. Alone: the site names, like recipes." },
-  reload: { group: "doctor", summary: "Reload the paired extension after a code change (pages already open keep the old scripts until they navigate)." },
-  cloudflare: { group: "get", summary: "cloudflare setup: give Keystand its Cloudflare token creator, one per Cloudflare login (--account picks it). Made in your browser or pasted at a hidden prompt; kept only in the Keychain." },
-  gmail: { group: "learn", summary: "Not in this build (the Python build's Gmail API commands): use gmail-code." },
-  "gmail-code": { group: "learn", summary: "Read the newest emailed verification code from the profile's own Gmail search page. Read-only; types nothing." },
-  recipe: { group: "learn", summary: "Lint, list, show, test, convert or import recipes. recipe test replays a recipe up to, and never including, the create click." },
-  brief: { group: "learn", summary: "Lint the site briefs (the docs facts per site) or show one." },
-  feed: { group: "learn", summary: "feed pull: fetch and verify the signed recipe feed now (it is also pulled hourly)." },
-  webmcp: { group: "learn", summary: "Use a site's own WebMCP create-key tool when it offers one (behind KEYSTAND_WEBMCP=1, with your approval)." },
-  // facts / adopt
-  adopt: { group: "facts", summary: "Rebuild ledger rows from the key facts a vault holds (a new laptop). They carry no row identity, so the first rotate or revoke of each key asks for one confirmation." },
-  facts: { group: "facts", summary: "Export or import every key's facts and history (no values, hints, hashes or paths), to move between machines without a shared vault." },
-  // match / resolve / forget
-  match: { group: "match", summary: "Find a key's row on the site's keys page (masked display, site key ID or row text). --pick lets a human at a terminal choose the row." },
-  resolve: { group: "match", summary: "A human looks at conflicting evidence about a key's row and picks its owner. Human only." },
-  forget: { group: "match", summary: "Drop a key from the ledger only; the site is untouched. --revoked-by-hand when you revoked it yourself." },
-  discover: { group: "match", summary: "Read a site's keys page: every row becomes a tracked entry without a value, so Keystand knows the keys you made yourself." },
-  identify: { group: "match", summary: "Which site and key type a local value is, and which ledger key or site row it fits. Values are read in memory only." },
-  link: { group: "match", summary: "Link a local copy (an env file line or a store item) to a tracked key when it fits that row exactly." },
-  track: { group: "match", summary: "Findings over tracked keys: expiring, unused, no local copy, stale checks." },
-  replace: { group: "match", summary: "Write a new value you supply to every confirmed place of an old key: rotation without making a key." },
-  ledger: { group: "match", summary: "The ledger's status, and the sync between the SQLite ledger and ledger.json (shared with the Python build)." },
-  // mcp / skill-md
-  mcp: { group: "mcp", summary: "The MCP server on stdio, so agents call Keystand as tools: claude mcp add keystand -- keystand mcp." },
-  "skill-md": { group: "mcp", summary: "Print the agent skill (skills/keystand/SKILL.md) for Claude Code and other agents." },
-  // doctor and setup
-  doctor: { group: "doctor", summary: "Check the helper, the extension, the config, the Keychain, the stores, the ledger and pending work, with one next step for each problem." },
-  serve: { group: "doctor", summary: "Run the helper on 127.0.0.1:8798 and keep it running; the extension polls it for jobs." },
-  pair: { group: "doctor", summary: "Pair the Chrome extension with this helper: the popup shows a code, you confirm it here. list and revoke manage pairings." },
-  licenses: { group: "doctor", summary: "The third-party notices baked into the binary." },
-  permissions: { group: "doctor", summary: "The Deno permissions baked into this binary, and why each one is needed." },
-};
 
 interface Group {
   id: string;
-  title: string;
+  nav: string; // sidebar label
+  title: string; // H1
   intro: string;
 }
 
-const GROUPS: Group[] = [
-  { id: "get", title: "get", intro: "The command your agent runs when a key is missing. It reuses before it makes anything new, and it never prints the key." },
-  { id: "list", title: "list, check, where", intro: "See what Keystand knows about your keys, whether they still work and where every copy lives. None of these ever shows a value." },
-  { id: "rotate", title: "rotate, revoke", intro: "Replace a key everywhere it lives, or kill it on the site and clean up every copy. Ask the human before either." },
-  { id: "init", title: "init, up, copy, stores", intro: "Set up a whole repo at once: find the keys it needs, choose where they go, move the ones you have, then get the rest." },
-  { id: "settings", title: "settings", intro: "What Keystand may do on a sign-in or sign-up page. Loosening a setting is a human's decision at a terminal; tightening works anywhere." },
-  { id: "profiles", title: "profiles", intro: "Which Chrome profile, and which account on the site, a key is made in. Keystand never guesses between two." },
-  { id: "learn", title: "learn, heal, recipes", intro: "Teach Keystand a new site, fix one whose page changed, and the drive commands both use. Everything runs in a session's own tab, and nothing goes past the create click without approval." },
-  { id: "facts", title: "facts, adopt", intro: "Move what Keystand knows about your keys to another machine. Values move through your vault, never through Keystand." },
-  { id: "match", title: "match, resolve, forget", intro: "Tie ledger keys to the rows on a site's keys page, and track keys you made yourself." },
-  { id: "mcp", title: "mcp, skill-md", intro: "Give an agent Keystand as MCP tools or as a skill." },
-  { id: "doctor", title: "doctor, serve, pair", intro: "Run the helper, pair the extension and check that everything is ready." },
+export const GROUPS: Group[] = [
+  {
+    id: "get",
+    nav: "get, import, sync",
+    title: "Get keys: get, import, sync",
+    intro:
+      "The command your agent runs when a key is missing. It reuses before it makes anything new, and it never prints the key.",
+  },
+  {
+    id: "list",
+    nav: "list, check, where",
+    title: "See your keys: list, check, where",
+    intro:
+      "What Keystand knows about your keys, whether they still work and where every copy lives. None of these ever shows a value.",
+  },
+  {
+    id: "rotate",
+    nav: "rotate, revoke",
+    title: "Rotate and revoke",
+    intro:
+      "Replace a key everywhere it lives, or kill it on the site and clean up every copy. Ask the human before either.",
+  },
+  {
+    id: "init",
+    nav: "init, up, copy, stores",
+    title: "Projects and vaults: init, up, copy, stores",
+    intro:
+      "Set up a whole repo at once: find the keys it needs, choose where they go, move the ones you have, then get the rest.",
+  },
+  {
+    id: "settings",
+    nav: "settings",
+    title: "Sign-in settings: settings",
+    intro:
+      "What Keystand may do on a sign-in or sign-up page. Loosening a setting is a human's decision at a terminal; tightening works anywhere.",
+  },
+  {
+    id: "profiles",
+    nav: "profiles",
+    title: "Chrome profiles: profiles",
+    intro: "Which Chrome profile, and which account on the site, a key is made in. Keystand never guesses between two.",
+  },
+  {
+    id: "drive",
+    nav: "session and drive",
+    title: "Drive a site: session, snapshot, click, readkey…",
+    intro:
+      "Step through a site in a tab of its own, by numbered refs, to find its keys page or teach Keystand a new site. Everything stays on the site's own domains, page text is masked, and a create click waits for the human's Approve.",
+  },
+  {
+    id: "learn",
+    nav: "learn, heal",
+    title: "Teach and fix sites: learn, heal",
+    intro:
+      "Record a new site's flow as a recipe, or fix a step that stopped matching. Neither goes past a create click without approval.",
+  },
+  {
+    id: "recipes",
+    nav: "recipe, recipes, feed",
+    title: "Recipes: recipe, recipes, sites, feed, brief",
+    intro:
+      "Look at, test, share and update the recipes Keystand runs. Testing replays up to, never including, the create click.",
+  },
+  {
+    id: "cloudflare",
+    nav: "cloudflare",
+    title: "Cloudflare: cloudflare setup",
+    intro:
+      "Cloudflare tokens are made through Cloudflare's own API, with exactly the permissions asked for. This sets that up.",
+  },
+  {
+    id: "facts",
+    nav: "facts, adopt",
+    title: "Several machines: facts, adopt",
+    intro:
+      "Move what Keystand knows about your keys to another machine. Values move through your vault, never through Keystand.",
+  },
+  {
+    id: "match",
+    nav: "match, discover, forget",
+    title: "Keys on the site: match, discover, forget…",
+    intro: "Tie tracked keys to the rows on a site's keys page, and track keys you made yourself.",
+  },
+  {
+    id: "mcp",
+    nav: "mcp, skill-md",
+    title: "For agents: mcp, skill-md",
+    intro: "Give an agent Keystand as MCP tools or as a skill.",
+  },
+  {
+    id: "doctor",
+    nav: "serve, pair, doctor",
+    title: "Setup and health: serve, pair, doctor",
+    intro: "Run the helper, pair the extension and check that everything is ready.",
+  },
 ];
 
-// ---------------------------------------------------------------- pages
+const SECTIONS = ["Get started", "Guides", "Commands", "Concepts", "Security", "Legacy"] as const;
+type Section = typeof SECTIONS[number];
 
 interface DocPage {
   path: string; // "" for /docs/, "concepts/stores" etc.
   nav: string; // sidebar label
-  section: "Start" | "Concepts" | "Commands" | "More";
+  section: Section;
   title: string; // H1
   desc: string;
   body: () => string; // HTML (h2s get ids for the on-this-page list)
@@ -399,73 +458,244 @@ const from = (...files: string[]) =>
     files.map((f) => `<a href="${GITHUB_URL}/blob/main/${f}">${esc(f)}</a>`).join(", ")
   }, rendered when the site is built.</p>`;
 const mdSections = (file: string, heads: string[], set = ids()) =>
-  heads.map((h) => md(section(file, h), { base: file.replace(/\/[^/]+$/, ""), ids: set }).html).join("\n");
+  heads.map((h) => md(withoutLegacy(section(file, h)), { base: file.replace(/\/[^/]+$/, ""), ids: set }).html).join(
+    "\n",
+  );
 
-function commandEntry(name: string, help: string[]): string {
-  const c = COMMANDS[name];
-  const helpHits = help.filter((l) => namesIn(l).includes(name)).map((l) => l.trim());
-  const ref = cliMdLines(name);
-  const fallback = helpHits.length || ref.length ? [] : usageErrors(name);
-  const fmt = (l: string) => {
-    const [cmd, ...rest] = l.split(/(?=\s{2,}#|\s{2,}[a-z(])/);
-    const tail = rest.join("");
-    return `${esc(cmd)}${tail ? `<span class="t-dim">${esc(tail)}</span>` : ""}`;
-  };
-  const blocks: string[] = [];
-  if (helpHits.length || fallback.length) blocks.push(pre([...helpHits, ...fallback].map(fmt).join("\n")));
-  if (ref.length) {
-    blocks.push(
-      `<p class="label">Reference</p>${pre(ref.map((l) => /^\s+#/.test(l) ? `<span class="t-dim">${esc(l)}</span>` : fmt(l)).join("\n"))}`,
+/** The repo docs serve both builds; on the site the Python build lives only on /docs/legacy/. Drops the
+ * "(and `keystand-py x`)" asides, and any list item or paragraph that is about the Python build. */
+export function withoutLegacy(src: string): string {
+  const t = src.replace(/\s*(?:\/|\(and)\s*`keystand-py [a-z-]+`\)?/g, "");
+  const out: string[] = [];
+  const lines = t.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const item = lines[i].match(/^(\s*)(?:[-*]|\d+\.)\s/);
+    const para = !item && lines[i].trim() && (i === 0 || !lines[i - 1].trim());
+    if (item || para) {
+      // the block: this line plus its continuation lines
+      let j = i + 1;
+      while (
+        j < lines.length && lines[j].trim() &&
+        (item ? lines[j].match(/^\s*/)![0].length > item[1].length : !/^(\s*([-*]|\d+\.)\s|#|```|\|)/.test(lines[j]))
+      ) j++;
+      const block = lines.slice(i, j);
+      if (!/^#|^```|^\|/.test(lines[i]) && block.join(" ").includes("keystand-py")) {
+        i = j - 1;
+        continue;
+      }
+    }
+    out.push(lines[i]);
+  }
+  return out.join("\n");
+}
+/** Inline Markdown in hand-written reference text (site/commands.ts). */
+const t = (s: string) => mdInline(s, "docs");
+const table = (head: [string, string], rows: string[][]) =>
+  `<div class="table-wrap"><table><thead><tr><th>${head[0]}</th><th>${head[1]}</th></tr></thead><tbody>${
+    rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")
+  }</tbody></table></div>`;
+
+/** One command's reference entry: purpose, usage (from the CLI), flags, examples, exit codes, related. */
+function commandEntry(name: string, segs: UsageSeg[]): string {
+  const r = REF[name];
+  const seen = new Set<string>();
+  const usage = segs.filter((s) => s.key === name).map((s) => `${CLI} ${s.text}`).filter((u) => {
+    const k = u.replace(/\s+/g, " ");
+    return seen.has(k) ? false : (seen.add(k), true);
+  });
+  const parts: string[] = [`<p>${t(r.summary)}</p>`];
+  if (r.about) parts.push(`<p>${t(r.about)}</p>`);
+  if (r.humanOnly) parts.push(`<div class="callout"><strong>People only.</strong> ${t(r.humanOnly)}</div>`);
+  if (usage.length) parts.push(`<h3>Usage</h3>${pre(usage.map(esc).join("\n"))}`);
+  if (r.subs?.length) {
+    parts.push(
+      `<h3>Subcommands</h3>${
+        table(
+          ["Subcommand", "What it does"],
+          r.subs.map(([u, d]) => {
+            const k = refKeyOf(u);
+            const code = `<code>${esc(`${CLI} ${u}`)}</code>`;
+            return [k && k !== name && REF[k] ? `<a href="${cmdUrl(k)}">${code}</a>` : code, t(d)];
+          }),
+        )
+      }`,
     );
   }
-  return `<section class="cmd-entry"><h2 id="cmd-${name}"><code>${CLI} ${esc(name)}</code></h2><p>${esc(c.summary)}</p>${
-    blocks.join("")
+  if (r.flags?.length) {
+    parts.push(
+      `<h3>Arguments and flags</h3>${
+        table(["Argument or flag", "What it does"], r.flags.map(([k, d]) => [`<code>${esc(k)}</code>`, t(d)]))
+      }`,
+    );
+  }
+  parts.push(
+    `<h3>Examples</h3>${
+      pre(
+        r.examples.map(([cmd, note]) => (note ? `<span class="t-dim"># ${esc(note)}</span>\n` : "") + esc(cmd)).join(
+          "\n",
+        ),
+      )
+    }`,
+  );
+  if (r.exit?.length) {
+    parts.push(`<h3>Exit codes</h3>${table(["Exit", "Meaning"], r.exit.map(([c, d]) => [`<code>${c}</code>`, t(d)]))}`);
+  }
+  if (r.related.length) {
+    parts.push(
+      `<p class="related"><strong>Related:</strong> ${
+        r.related.map((k) => `<a href="${cmdUrl(k)}"><code>${esc(`${CLI} ${k}`)}</code></a>`).join(", ")
+      }</p>`,
+    );
+  }
+  return `<section class="cmd-entry"><h2 id="cmd-${slug(name)}"><code>${CLI} ${esc(name)}</code></h2>${
+    parts.join("")
   }</section>`;
 }
 
-function pages(sites: number): DocPage[] {
-  const help = usageLines();
-  const all = [...new Set([...usageCommands(help), ...dispatchedCommands()])];
-  const groupPage = (g: Group): DocPage => ({
-    path: `commands/${g.id}`,
-    nav: g.title,
-    section: "Commands",
-    title: g.title.split(", ").map((t) => `${CLI} ${t}`).join(", "),
-    desc: `${g.intro} Usage and flags for ${g.title.split(", ").map((t) => `${CLI} ${t}`).join(", ")}.`,
+// ---------------------------------------------------------------- guides (site/guides/*.md)
+
+export interface Guide {
+  file: string;
+  path: string;
+  nav: string;
+  title: string;
+  desc: string;
+  lede: string;
+  order: number;
+  src: string;
+}
+
+/** The guides, in order. Front matter: title, nav, desc, lede, order, and path (default guides/<file name>). */
+export function guides(): Guide[] {
+  const dir = `${ROOT}site/guides`;
+  const out: Guide[] = [];
+  for (const e of [...Deno.readDirSync(dir)].filter((e) => e.name.endsWith(".md"))) {
+    const text = Deno.readTextFileSync(`${dir}/${e.name}`);
+    const m = text.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/);
+    if (!m) throw new Error(`site/guides/${e.name}: front matter missing`);
+    const fm: Record<string, string> = {};
+    for (const l of m[1].split("\n")) {
+      const kv = l.match(/^\s*([a-z]+):\s*(.*)$/);
+      if (kv) fm[kv[1]] = /^".*"$/.test(kv[2].trim()) ? JSON.parse(kv[2].trim()) : kv[2].trim();
+    }
+    for (const k of ["title", "nav", "desc", "lede", "order"]) {
+      if (!fm[k]) throw new Error(`site/guides/${e.name}: front matter needs ${k}`);
+    }
+    out.push({
+      file: e.name,
+      path: fm.path || `guides/${e.name.replace(/\.md$/, "")}`,
+      nav: fm.nav,
+      title: fm.title,
+      desc: fm.desc,
+      lede: fm.lede,
+      order: Number(fm.order),
+      src: m[2],
+    });
+  }
+  return out.sort((a, b) => a.order - b.order);
+}
+
+/** {{include docs/file.md#Heading}} on a line of its own: that section of a repo doc, rendered live.
+ * `{{include file#Heading | body}}` leaves out its heading; `| table` takes only its first table. */
+function expandIncludes(src: string): string {
+  return src.replace(
+    /^\{\{include ([^#}\s]+)#([^}|]+?)\s*(?:\|\s*(body|table)\s*)?\}\}$/gm,
+    (_, file, heading, mode) => {
+      const s = withoutLegacy(section(file, heading.trim()));
+      if (mode === "body") return s.split("\n").slice(1).join("\n");
+      if (mode === "table") {
+        const t = s.match(/^\|.*\n\|[\s:|-]+\|?\s*\n(?:\|.*(?:\n|$))*/m);
+        if (!t) throw new Error(`site/docs.ts: no table in ${file} "${heading}"`);
+        return t[0];
+      }
+      return s;
+    },
+  );
+}
+
+function guidePage(g: Guide): DocPage {
+  return {
+    path: g.path,
+    nav: g.nav,
+    section: "Guides",
+    title: g.title,
+    desc: g.desc,
     body: () =>
-      Object.entries(COMMANDS).filter(([, c]) => c.group === g.id).map(([n]) => commandEntry(n, help)).join("\n") +
-      from("src/cli/main.ts", "docs/cli.md"),
-  });
+      `<p class="lede">${t(g.lede)}</p>` + md(expandIncludes(g.src), { ids: ids() }).html +
+      from(`site/guides/${g.file}`),
+  };
+}
+
+// ---------------------------------------------------------------- pages
+
+function pages(sites: number): DocPage[] {
+  const segs = usageSegments();
+  const gs = guides();
+  const groupPage = (g: Group): DocPage => {
+    const names = Object.keys(REF).filter((n) => REF[n].group === g.id);
+    return {
+      path: `commands/${g.id}`,
+      nav: g.nav,
+      section: "Commands",
+      title: g.title,
+      desc: `${g.intro} Usage, flags and examples for ${names.slice(0, 6).map((n) => `${CLI} ${n}`).join(", ")}${
+        names.length > 6 ? " and more" : ""
+      }.`,
+      body: () =>
+        `<p class="lede">${esc(g.intro)}</p>` + names.map((n) => commandEntry(n, segs)).join("\n") +
+        from("src/cli/main.ts", "site/commands.ts"),
+    };
+  };
   const commandIndex = (): string => {
     const rows = GROUPS.map((g) => {
-      const names = Object.entries(COMMANDS).filter(([, c]) => c.group === g.id).map(([n]) => n);
-      return `<h2 id="${g.id}"><a href="/docs/commands/${g.id}/">${esc(g.title)}</a></h2><div class="table-wrap"><table><tbody>${
-        names.map((n) =>
-          `<tr><td><a href="/docs/commands/${g.id}/#cmd-${n}"><code>${CLI} ${esc(n)}</code></a></td><td>${
-            esc(COMMANDS[n].summary.split(/(?<=\.)\s/)[0])
-          }</td></tr>`
-        ).join("")
-      }</tbody></table></div>`;
+      const names = Object.keys(REF).filter((n) => REF[n].group === g.id);
+      return `<h2 id="${g.id}"><a href="/docs/commands/${g.id}/">${esc(g.nav)}</a></h2>${
+        table(
+          ["Command", "What it's for"],
+          names.map((n) => [
+            `<a href="${cmdUrl(n)}"><code>${CLI} ${esc(n)}</code></a>`,
+            t(REF[n].summary.split(/(?<=\.)\s/)[0]),
+          ]),
+        )
+      }`;
     });
-    return `<p>Every command of the <code>${CLI}</code> CLI, by task. <code>${CLI} --help</code> prints the same usage. The Python build's own commands are on <a href="/docs/legacy/">Python build (legacy)</a>.</p>${
-      rows.join("\n")
-    }<h2 id="usage">The usage text</h2><p>Exactly what <code>${CLI} --help</code> prints (the version line left out).</p>${
-      pre(esc(help.map((l) => l.trim()).join("\n")))
-    }${from("src/cli/main.ts")}`;
+    return `<p class="lede">Every command of the <code>${CLI}</code> CLI, by task, each with its flags, examples and exit codes. <code>${CLI} --help</code> prints the same usage.</p>` +
+      rows.join("\n") +
+      `<h2 id="exit-codes">Exit codes</h2><p>Commands that get, move or revoke keys print a result (with <code>--json</code>, the schema <code>keystand.result/1</code>) and exit with one of these. A usage mistake also exits 2, with the right usage on stderr.</p>${
+        table(["Exit", "Meaning"], [
+          ["<code>0</code>", "Done."],
+          [
+            "<code>2</code>",
+            "A person has to do something first. The result's <code>human.action</code> says what, and <code>human.then</code> what to run after.",
+          ],
+          [
+            "<code>3</code>",
+            "Partly done: the key works, some stores are pending. <code>keystand sync</code> retries them.",
+          ],
+          ["<code>1</code>", "Error."],
+        ])
+      }<h2 id="global-flags">Flags every command takes</h2>${
+        table(
+          ["Flag", "What it does"],
+          [...GLOBAL_FLAGS, ["--json", "Most commands: machine-readable output instead of text. Never contains a key."]]
+            .map(([k, d]) => [`<code>${esc(k)}</code>`, t(d)]),
+        )
+      }<h2 id="usage">The usage text</h2><p>Exactly what <code>${CLI} --help</code> prints (the version line left out).</p>${
+        pre(esc(usageLines().map((l) => l.trim()).join("\n")))
+      }${from("src/cli/main.ts", "site/commands.ts")}`;
   };
-  void all;
 
   return [
     {
       path: "",
       nav: "Quickstart",
-      section: "Start",
+      section: "Get started",
       title: "Quickstart",
       desc:
         `Install ${BRAND}, pair the Chrome extension and get your first API key into your vault in a few minutes. ${BRAND} fetches keys from your logged-in browser; your agent never sees them.`,
       body: () => `
 <p class="lede">${BRAND} is a small helper on your machine plus a Chrome extension. Your agent asks for a key; ${BRAND} fetches it in the browser where you are already logged in and hands it to your vault or <code>.env</code>. The agent never sees the value.</p>
-<div class="callout callout-warn">Early preview. macOS and Linux, Chrome 137 or newer. The Deno build (<code>${CLI}</code>) is documented here; the older Python build is on <a href="/docs/legacy/">its own page</a>.</div>
+<div class="callout callout-warn">Early preview. macOS and Linux, Chrome 137 or newer. The older Python build is on <a href="/docs/legacy/">its own page</a>.</div>
 <h2 id="install">Install</h2>
 <ol>
 <li>Get the code and build the two binaries (<code>dist/${CLI}</code>, the CLI, and <code>dist/${CLI}-helper</code>, the helper). Needs <a href="https://deno.com">Deno</a>.${
@@ -480,22 +710,44 @@ function pages(sites: number): DocPage[] {
 <h2 id="setup">Choose where keys go</h2>
 <p>By default a key goes to the project's <code>.env</code> (0600, gitignored) plus a recovery copy in the macOS Keychain or the Linux keyring. To use a vault, see which stores are ready, then name one per call or set a default in <code>~/.keystand/config.json</code>.</p>
 ${pre(`${CLI} stores\n${CLI} get groq --to op:vault=Dev`)}
-<p>Every store and its options: <a href="/docs/concepts/stores/">Stores and vaults</a>.</p>
+<p>Every store and its options: <a href="/docs/concepts/stores/">Stores and vaults</a>. Moving to a vault: <a href="/docs/guides/vaults/">Use a vault</a>.</p>
 <h2 id="first-key">Your first key</h2>
 <p>Log in to the site in Chrome (say, <a href="/keys/groq/">Groq</a>). Then, from your project folder:</p>
-${
-        pre(
-          `<span class="t-dim">$</span> ${CLI} get groq --to op:vault=Dev\n<span class="t-dim">  opening console.groq.com in your browser…</span>\n<span class="t-ok">ok</span>  GROQ_API_KEY saved to 1Password (vault Dev)`,
-        )
-      }
+${pre(`<span class="t-dim">$</span> ${CLI} get groq --to op:vault=Dev\n<span class="t-dim">  opening console.groq.com in your browser…</span>\n<span class="t-ok">ok</span>  GROQ_API_KEY saved to 1Password (vault Dev)`)}
 <p>Run it again and ${BRAND} reuses the same key instead of making a new one. Each <a href="/keys/">API key page</a> has the exact command for its site. Comparing sites: <a href="/free-ai-api-keys/">free tiers</a> for all ${sites}.</p>
 <h2 id="next">Next</h2>
 <ul>
-<li>Tell your agent about ${BRAND}: <a href="/docs/agents/">For agents</a> (skill, MCP, exit codes).</li>
+<li>The whole first run, step by step: <a href="/docs/guides/first-key/">Get your first key</a>.</li>
+<li>Tell your agent about ${BRAND}: <a href="/docs/agents/">Use ${BRAND} from an agent</a> (skill, MCP, exit codes).</li>
 <li>A whole repo at once: <a href="/docs/commands/init/"><code>${CLI} init</code> and <code>${CLI} up</code></a>.</li>
-<li>Rotate and revoke: <a href="/docs/commands/rotate/"><code>${CLI} rotate</code>, <code>${CLI} revoke</code></a>.</li>
+<li>Every command: <a href="/docs/commands/">Commands</a>.</li>
 </ul>`,
     },
+    {
+      path: "guides",
+      nav: "All guides",
+      section: "Guides",
+      title: "Guides",
+      desc:
+        `Step-by-step guides for ${BRAND}: your first key, vaults, Chrome profiles, agent sign-in, Cloudflare, teaching a new site, several machines, rotating and revoking, and agents.`,
+      body: () =>
+        `<p class="lede">Each guide walks through one job from start to finish. For every flag of every command, see <a href="/docs/commands/">Commands</a>.</p><div class="table-wrap"><table><tbody>${
+          gs.map((g) =>
+            `<tr><td><a href="/docs/${g.path}/"><strong>${esc(g.title)}</strong></a></td><td>${esc(g.desc)}</td></tr>`
+          ).join("")
+        }</tbody></table></div>`,
+    },
+    ...gs.map(guidePage),
+    {
+      path: "commands",
+      nav: "All commands",
+      section: "Commands",
+      title: "Commands",
+      desc:
+        `Every ${CLI} command by task, with flags, examples and exit codes: get, list and check, rotate and revoke, init and up, settings, profiles, drive, learn, recipes, Cloudflare, facts, match, mcp, doctor.`,
+      body: commandIndex,
+    },
+    ...GROUPS.map(groupPage),
     {
       path: "concepts/recipes",
       nav: "Recipes",
@@ -505,7 +757,12 @@ ${
         `How ${BRAND} knows each site's flow: recipes are declarative data, signed, acting only on their own site's domains. Resolution order, the signed feed, contributions and teaching a new site.`,
       body: () =>
         `<p class="lede">Each site's flow (where the keys page is, which button makes a key, where the key appears) is saved once as a recipe: plain data, no secrets, no code. Official recipes are signed and checked before they run, and a recipe can act only on its own site's domains.</p>` +
-        mdSections("docs/recipes.md", ["Resolution order (helper and extension)", "The feed", "Contributions (no backend)", "Teaching a new site"]) +
+        mdSections("docs/recipes.md", [
+          "Resolution order (helper and extension)",
+          "The feed",
+          "Contributions (no backend)",
+          "Teaching a new site",
+        ]) +
         from("docs/recipes.md"),
     },
     {
@@ -528,7 +785,10 @@ ${
         `What ${BRAND} remembers about every key: site, account, label, where it lives, perms and scope. No values, no file paths. How labels pick between several keys.`,
       body: () =>
         `<p class="lede">The ledger is ${BRAND}'s memory: for every key it made or tracks, the site, the account, a label, the row on the site's keys page and pointers to where copies live. It never holds a key or a file path, so it can't become a map to your secrets.</p>` +
-        mdSections("docs/stores.md", ["Labels and choosing a key (kgstores/labels.py)", "Permissions and scope (kgstores/perms.py)"]) +
+        mdSections("docs/stores.md", [
+          "Labels and choosing a key (kgstores/labels.py)",
+          "Permissions and scope (kgstores/perms.py)",
+        ]) +
         from("docs/stores.md"),
     },
     {
@@ -539,7 +799,7 @@ ${
       desc:
         `${BRAND} in several Chrome profiles: how the helper routes each job to the right profile and site account, and never guesses between two.`,
       body: () =>
-        `<p class="lede">${BRAND} can run in more than one Chrome profile. The helper sends each job to the profile signed in to the site, as the account you want, and asks you when it can't tell.</p>` +
+        `<p class="lede">${BRAND} can run in more than one Chrome profile. The helper sends each job to the profile signed in to the site, as the account you want, and asks you when it can't tell. The task-by-task version: <a href="/docs/guides/chrome-profiles/">Several Chrome profiles</a>.</p>` +
         mdSections("docs/cli.md", ["Several Chrome profiles", "Which account is logged in"]) + from("docs/cli.md"),
     },
     {
@@ -553,7 +813,12 @@ ${
         `<p class="lede">Signing in (and, if you allow it, signing up) can be the agent's job when a key you asked for needs it. ${BRAND} only uses routes that need no password, and CAPTCHAs, payments and phone checks always stay with you.</p>` +
         (() => {
           const set = ids();
-          return mdSections("docs/agent-sign-in.md", ["Decision", "Settings", "Allowed during sign-up", "Stop lines (the human's, always)"], set) +
+          return mdSections("docs/agent-sign-in.md", [
+            "Decision",
+            "Settings",
+            "Allowed during sign-up",
+            "Stop lines (the human's, always)",
+          ], set) +
             mdSections("docs/cli.md", ["Sign-in settings"], set);
         })() + from("docs/agent-sign-in.md", "docs/cli.md"),
     },
@@ -566,22 +831,20 @@ ${
         `Using ${BRAND} on a laptop, a desktop, a VM or a cloud agent: the key travels through your vault with its facts and history, and no machine mints a duplicate.`,
       body: () =>
         `<p class="lede">${BRAND} runs where Chrome is. Other machines get keys through your vault, and the vault item carries the key's facts and history too, so every machine can list, check and reuse it.</p>` +
-        mdSections("docs/multi-machine.md", ["The flow", "Two computers with Chrome", "Machines without a browser", "Store by store", "Behaviour", "Rules"]) +
+        mdSections("docs/multi-machine.md", [
+          "The flow",
+          "Two computers with Chrome",
+          "Machines without a browser",
+          "Store by store",
+          "Behaviour",
+          "Rules",
+        ]) +
         from("docs/multi-machine.md"),
     },
     {
-      path: "commands",
-      nav: "All commands",
-      section: "Commands",
-      title: "Commands",
-      desc: `Every ${CLI} command by task: get, list and check, rotate and revoke, init and up, settings, profiles, learn and heal, facts, match, mcp, doctor.`,
-      body: commandIndex,
-    },
-    ...GROUPS.map(groupPage),
-    {
       path: "security",
       nav: "Security",
-      section: "More",
+      section: "Security",
       title: "Security",
       desc:
         `How ${BRAND} keeps keys away from agents and logs: localhost-only helper, signed declarative recipes, a ledger without secrets, row-checked revokes and a single subprocess path for stores.`,
@@ -592,48 +855,28 @@ ${
 <li>Recipes are signed data, not code, and act only on their own site's domains.</li>
 <li>The ledger holds metadata: site, account, label, a hash, pointers. No keys, no file paths.</li>
 <li>A create click is never clicked twice, and a run that fails at or after it is never retried: you finish by hand in the popup.</li>
-<li>Revoke happens only for keys ${BRAND} made, only after it has matched the exact row on the site, and is never retried.</li>
+<li>Revoke happens only after ${BRAND} has matched the exact row on the site, and is never retried. Keys it didn't make need your click in the popup.</li>
 </ul>` + mdSections("docs/stores.md", ["Security rules (enforced; see tests)"]) + from("docs/stores.md"),
-    },
-    {
-      path: "agents",
-      nav: "For agents",
-      section: "More",
-      title: "For AI agents",
-      desc:
-        `How an AI agent uses ${BRAND}: never ask for a key in chat, run ${CLI} get <site>, read the exit code. The skill, the MCP server, llms.txt and the JSON catalog.`,
-      body: () =>
-        `<p class="lede">Agents should never ask a person to paste an API key into chat. When a key is missing, run <code>${CLI} get &lt;site&gt; --json</code> and follow the exit code.</p>
-${pre(`${CLI} get &lt;site&gt; --json`)}
-<h2 id="install-skill">Skill and MCP</h2>
-<p>The skill ships with the CLI: <code>${CLI} skill-md</code> prints it. For MCP clients: <code>claude mcp add keystand -- ${CLI} mcp</code>. Both are described on <a href="/docs/commands/mcp/">mcp, skill-md</a>.</p>
-<h2 id="machine-readable">Machine-readable</h2>
-<ul>
-<li><a href="/llms.txt">/llms.txt</a>: every API key page as Markdown, the command vocabulary and the exit codes.</li>
-<li><a href="/keys/index.json">/keys/index.json</a>: every site's keys page, env var, key prefixes, free tier and verification date.</li>
-<li>A Markdown twin of every API key page (<a href="/keys/deepseek.md">example</a>), and of the <a href="/free-ai-api-keys.md">free-tier comparison</a>.</li>
-</ul>` +
-        (() => {
-          const set = ids();
-          set.add("install-skill");
-          set.add("machine-readable");
-          return mdSections("skills/keystand/SKILL.md", ["Rules", "Results (`--json`, schema `keystand.result/1`)", "Choosing a key (several keys for one site)"], set);
-        })() + from("skills/keystand/SKILL.md"),
     },
     {
       path: "legacy",
       nav: "Python build (legacy)",
-      section: "More",
+      section: "Legacy",
       title: "Python build (legacy)",
       desc:
         `${BRAND}'s Python build, keystand-py: the fallback until the Deno build is proven live. Its own commands, listed in one place.`,
       body: () =>
-        `<p class="lede"><code>keystand-py</code> is the original Python build (also reachable as <code>keyrack</code>). It shares <code>~/.keystand</code>, the ledger and the recipes with <code>${CLI}</code> and stays the fallback until the Deno build is proven in a real browser. Everything else on these pages works in both; these commands exist only in the Python build.</p>
-${pre(legacyLines().map((l) => {
-          const [c, ...r] = l.split(/(?=\s{2,}#)/);
-          return `${esc(c)}${r.length ? `<span class="t-dim">${esc(r.join(""))}</span>` : ""}`;
-        }).join("\n"))}
-<p>The Python helper listens on 127.0.0.1:8799 (<code>./keystand-py serve</code>); the Deno helper on 8798.</p>` + from("docs/cli.md"),
+        `<p class="lede"><code>keystand-py</code> is the original Python build (also reachable as <code>keyrack</code>). It shares <code>~/.keystand</code>, the ledger and the recipes with <code>${CLI}</code> and stays the fallback until the Deno build is proven in a real browser. Everything else on these pages is the <code>${CLI}</code> command; these exist only in the Python build.</p>
+${
+          pre(
+            legacyLines().map((l) => {
+              const [c, ...r] = l.split(/(?=\s{2,}#)/);
+              return `${esc(c)}${r.length ? `<span class="t-dim">${esc(r.join(""))}</span>` : ""}`;
+            }).join("\n"),
+          )
+        }
+<p>The Python helper listens on 127.0.0.1:8799 (<code>./keystand-py serve</code>); the Deno helper on 8798.</p>` +
+        from("docs/cli.md"),
     },
   ];
 }
@@ -649,7 +892,6 @@ export function buildDocs(sites: number): { files: [string, string][] } {
   const list = pages(sites);
   const files: [string, string][] = [];
   const index: { title: string; page: string; url: string; text: string }[] = [];
-  const sections = ["Start", "Concepts", "Commands", "More"] as const;
 
   for (const [n, p] of list.entries()) {
     const body = p.body();
@@ -658,18 +900,17 @@ export function buildDocs(sites: number): { files: [string, string][] } {
       text: m[2].replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&"),
     }));
     // search: one entry per page, one per h2 (with that section's text)
-    const text = (h: string) =>
-      h.replace(/<[^>]+>/g, " ").replace(/&[a-z#0-9]+;/g, " ").replace(/\s+/g, " ").trim();
+    const text = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/&[a-z#0-9]+;/g, " ").replace(/\s+/g, " ").trim();
     index.push({ title: p.title, page: p.section, url: urlOf(p), text: text(body).slice(0, 400) });
     const chunks = body.split(/(?=<h2 id=")/);
     for (const c of chunks) {
       const m = c.match(/^<h2 id="([^"]+)">([\s\S]*?)<\/h2>/);
-      if (m) index.push({ title: text(m[2]), page: p.title, url: `${urlOf(p)}#${m[1]}`, text: text(c).slice(0, 600) });
+      if (m) index.push({ title: text(m[2]), page: p.title, url: `${urlOf(p)}#${m[1]}`, text: text(c).slice(0, 1200) });
     }
     const side = `<aside class="docs-side" aria-label="Docs"><details open><summary>Docs menu</summary>
 <form class="search docs-search" data-docs-search role="search" hidden onsubmit="return false"><label class="search-row">${SEARCH_ICON}<input type="search" data-search-input placeholder="Search docs" aria-label="Search the docs" autocomplete="off"></label><ul class="docs-results" data-docs-results hidden></ul></form>
 <nav class="docs-nav">${
-      sections.map((s) =>
+      SECTIONS.map((s) =>
         `<p class="label">${s}</p>${
           list.filter((x) => x.section === s).map((x) =>
             `<a href="${urlOf(x)}"${x === p ? ' aria-current="page"' : ""}>${esc(x.nav)}</a>`
@@ -687,7 +928,7 @@ export function buildDocs(sites: number): { files: [string, string][] } {
       prev ? `<a href="${urlOf(prev)}"><span>Previous</span>${esc(prev.nav)}</a>` : ""
     }${next ? `<a class="next" href="${urlOf(next)}"><span>Next</span>${esc(next.nav)}</a>` : ""}</nav>`;
     const html = layout({
-      title: p.path ? `${p.title} · ${BRAND} docs` : `${BRAND} docs: quickstart, concepts and commands`,
+      title: p.path ? `${p.title} · ${BRAND} docs` : `${BRAND} docs: quickstart, guides and commands`,
       desc: p.desc,
       url: `${SITE_URL}${urlOf(p)}`,
       nav: p.path === "agents" ? "agents" : "docs",
@@ -699,9 +940,10 @@ export function buildDocs(sites: number): { files: [string, string][] } {
         publisher: { "@type": "Organization", name: BRAND, url: SITE_URL },
         mainEntityOfPage: `${SITE_URL}${urlOf(p)}`,
       }],
-      body: `<div class="wrap docs">${side}<article class="docs-body"><nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><span>/</span>${
-        esc(p.section)
-      }</nav><h1>${esc(p.title)}</h1>${body}${pager}</article>${toc}</div>`,
+      body:
+        `<div class="wrap docs">${side}<article class="docs-body"><nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><span>/</span>${
+          esc(p.section)
+        }</nav><h1>${esc(p.title)}</h1>${body}${pager}</article>${toc}</div>`,
     });
     files.push([`docs/${p.path ? `${p.path}/` : ""}index.html`, html]);
   }
@@ -711,3 +953,6 @@ export function buildDocs(sites: number): { files: [string, string][] } {
 
 /** Every docs URL, for the sitemap. */
 export const docsUrls = (sites: number) => pages(sites).map(urlOf);
+
+/** The guides as [title, url, description], for llms.txt. */
+export const guideLinks = () => guides().map((g) => [g.title, `/docs/${g.path}/`, g.desc] as const);

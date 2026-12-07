@@ -2,7 +2,20 @@
 // key pages follow the content rules (site/STYLE.md), and the docs cover every command the CLI has.
 import { assert, assertEquals } from "./_assert.ts";
 import { build, MAX_STEPS } from "../../site/build.ts";
-import { COMMANDS, dispatchedCommands, usageCommands, usageLines } from "../../site/docs.ts";
+import {
+  cmdUrl,
+  COMMANDS,
+  dispatchedCommands,
+  documentedFlags,
+  GLOBAL_FLAG_NAMES,
+  GROUPS,
+  guides,
+  recipeSubcommands,
+  usageCommands,
+  usageLines,
+  usageSegments,
+} from "../../site/docs.ts";
+import { REF } from "../../site/commands.ts";
 
 // Same shape as the engine's key pattern: 24+ key characters with a letter and a digit.
 const KEY_RE = /[A-Za-z0-9_-]{24,}/g;
@@ -201,19 +214,83 @@ Deno.test("docs: every command in the CLI usage block and dispatch has a docs en
     for (const c of ["get", "doctor", "settings", "profiles", "mcp", "skill-md", "learn", "heal", "facts", "adopt"]) {
       assert(usage.includes(c), `usage parser finds ${c}`);
     }
-    const all = [...new Set([...usage, ...dispatchedCommands()])];
+    const all = [...new Set([...usage, ...dispatchedCommands(), ...recipeSubcommands()])];
+    assert(all.includes("recipe lint") && all.includes("copy") && all.includes("readkey"), "recipe subcommands parsed");
     const missing = all.filter((c) => !COMMANDS[c]);
-    assertEquals(missing, [], "commands without a docs entry in site/docs.ts COMMANDS");
+    assertEquals(missing, [], "commands without a docs entry in site/commands.ts REF");
     const docs = (await Promise.all(
       files.filter((f) => f.startsWith("docs/") && f.endsWith(".html")).map((f) => read(out, f)),
     ))
       .join("\n");
-    for (const c of all) assert(docs.includes(`id="cmd-${c}"`), `docs anchor for ${c}`);
+    for (const c of Object.keys(REF)) {
+      assert(docs.includes(`id="cmd-${c.replace(/ /g, "-")}"`), `docs anchor for ${c}`);
+    }
     const index = JSON.parse(await read(out, "docs/search.json"));
     assert(index.length > 50 && index.some((e: { url: string }) => e.url.includes("#cmd-get")), "docs search index");
+    for (const c of Object.keys(REF)) {
+      assert(index.some((e: { url: string }) => e.url.endsWith(`#cmd-${c.replace(/ /g, "-")}`)), `search covers ${c}`);
+    }
+    for (const g of guides()) {
+      assert(index.some((e: { url: string }) => e.url === `/docs/${g.path}/`), `search covers guide ${g.path}`);
+    }
     for (
       const p of ["docs/concepts/stores/index.html", "docs/concepts/settings/index.html", "docs/legacy/index.html"]
     ) {
       assert(files.includes(p), `${p} built`);
+    }
+  }));
+
+Deno.test("docs: every flag the CLI's usage text names is in that command's flags table", () => {
+  const segs = usageSegments();
+  assert(segs.some((s) => s.source === "error"), "usage errors read from src/cli");
+  const gaps: string[] = [];
+  for (const s of segs) {
+    const flags = s.text.match(/--[a-z][a-z0-9-]*/g) ?? [];
+    if (s.key === null) {
+      for (const f of flags) if (!GLOBAL_FLAG_NAMES.has(f)) gaps.push(`global ${f}`);
+      continue;
+    }
+    const r = REF[s.key];
+    if (!r) {
+      gaps.push(`no entry for "${s.key}" (${s.text})`);
+      continue;
+    }
+    const have = documentedFlags(r);
+    for (const f of flags) if (!have.has(f)) gaps.push(`${s.key}: ${f} (from "${s.text}")`);
+  }
+  assertEquals(gaps, [], "flags without a row in site/commands.ts");
+});
+
+Deno.test("docs: each command entry has a purpose, an example, a page, and links that resolve", () => {
+  const groups = new Set(GROUPS.map((g) => g.id));
+  for (const [k, r] of Object.entries(REF)) {
+    assert(groups.has(r.group), `${k}: group ${r.group} exists`);
+    assert(r.summary.length > 20, `${k}: a summary`);
+    assert(r.examples.length >= 1 && r.examples.length <= 3, `${k}: 1-3 examples`);
+    for (const [cmd] of r.examples) {
+      assert(!/keystand-py|@/.test(cmd), `${k}: example uses keystand and placeholders (${cmd})`);
+    }
+    for (const rel of r.related) cmdUrl(rel); // throws for an unknown command
+  }
+});
+
+Deno.test("docs: guides, sidebar groups, on-this-page, pager and the legacy build kept to its page", () =>
+  withSite(async (out, files) => {
+    const gs = guides();
+    assert(gs.length >= 9, `${gs.length} guides`);
+    for (const g of gs) assert(files.includes(`docs/${g.path}/index.html`), `guide ${g.path} built`);
+    const page = await read(out, "docs/guides/first-key/index.html");
+    for (const s of ["Get started", "Guides", "Commands", "Concepts", "Security", "Legacy"]) {
+      assert(page.includes(`<p class="label">${s}</p>`), `sidebar group ${s}`);
+    }
+    assert(page.includes('aria-label="On this page"') && page.includes('class="pager"'), "toc and pager");
+    for (const rel of files.filter((f) => f.startsWith("docs/") && f.endsWith(".html"))) {
+      const html = await read(out, rel);
+      assert(!html.includes("{{include"), `unexpanded include in ${rel}`);
+      assert(!html.includes("TODO"), `a TODO reached ${rel}`);
+      if (rel !== "docs/legacy/index.html") {
+        const body = html.replace(/<aside[\s\S]*?<\/aside>/, "").replace(/<footer[\s\S]*$/, "");
+        assert(!/keystand-py/.test(body.replace(/href="[^"]*"/g, "")), `keystand-py outside /docs/legacy/: ${rel}`);
+      }
     }
   }));

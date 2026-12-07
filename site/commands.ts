@@ -1,0 +1,1034 @@
+// The hand-written half of the command reference on /docs/commands/: what each command is for, what each flag
+// does, a few examples and where to go next. The other half is read from the CLI itself at build time (the
+// usage lines in src/cli/main.ts's HELP block and the usage errors in src/cli/*.ts), so a command or flag that
+// appears there without an entry here fails tests/deno/site_test.ts.
+//
+// Text is a tiny Markdown subset (`code`, **bold**, [text](/path)). Examples use placeholders only: never a real
+// key, never an email (PROFILE_EMAIL, LOGIN), key ids like 3f9a2c1d.
+
+/** Exit codes shared by every command that prints a `keystand.result/1`. */
+export const RESULT_EXIT: [string, string][] = [
+  ["0", "Done."],
+  ["2", "A person has to do something first (sign in, unlock a vault, confirm, choose). The text says what."],
+  ["3", "Partly done: the key works but some stores are pending. `keystand sync` retries them."],
+  ["1", "Error. Nothing more to do automatically."],
+];
+
+export interface Ref {
+  /** Which commands page it's on (GROUPS in site/docs.ts). */
+  group: string;
+  /** One line: what the command is for. */
+  summary: string;
+  /** Optional extra paragraph(s). */
+  about?: string;
+  /** Arguments and flags: ["--to T", "what it does"]. Every flag the usage text shows must be here. */
+  flags?: [string, string][];
+  /** Subcommands, for commands that have several: ["learn start <site>", "what it does"]. */
+  subs?: [string, string][];
+  /** 1-3 realistic examples: [command, optional comment]. */
+  examples: [string, string?][];
+  /** Exit codes, when they mean more than "0 ok, 1 error". */
+  exit?: [string, string][];
+  /** Related commands (keys of REF). */
+  related: string[];
+  /** Shown as a "people only" note: an agent can't run it (no terminal, or a popup click). */
+  humanOnly?: string;
+}
+
+const J: [string, string] = ["--json", "Print machine-readable JSON instead of text."];
+const PROFILE: [string, string] = [
+  "--profile EMAIL",
+  "Use the Chrome profile signed in to Chrome as EMAIL. Only needed when Keystand runs in more than one profile.",
+];
+
+export const REF: Record<string, Ref> = {
+  // ------------------------------------------------------------------ get
+  get: {
+    group: "get",
+    summary:
+      "Get a key for a site: reuse a working one, adopt one Keystand already put in a vault, or make a new one in your logged-in browser. The key goes to your stores; the command prints only the variable name, a short hint and where it went.",
+    about:
+      "Reuse comes first: a key Keystand already tracks for this site (and account) is checked and reused. Then any key Keystand left in a vault you can read. Only then does it open the site in Chrome and create one. If more than one live key fits, it stops and lists them instead of picking.",
+    flags: [
+      ["<site>", "The site, as on its [API key page](/keys/) (`openai`, `groq`, `cloudflare`…)."],
+      [
+        "--to T",
+        "Where the key goes: a comma list of stores, each with options (`env,op:vault=Work`, `doppler`). Default: the project's `.keystand.json`, then your global config, then `.env`.",
+      ],
+      ["--env F", "The env file to write when `env` is one of the stores (default `.env`)."],
+      ["--var V", "The variable name to use instead of the site's usual one (`OPENAI_API_KEY`)."],
+      ["--new", "Make a new key even when one could be reused. Ask the human first."],
+      ["--label L", "Use the key with this name; if there is none, make one with this name."],
+      ["--id ID", "Use exactly this key (id or unique prefix from `keystand list`). Never makes a key."],
+      ["--perm p", "Only a key recorded with these permissions (`r2:read`, repeatable or comma-separated)."],
+      ["--scope k=v", "Only a key recorded with this scope (`bucket=media`, `project=myapp`)."],
+      ["--account LOGIN", "Use the Chrome profile signed in to the site as LOGIN, when several are."],
+      PROFILE,
+      [
+        "--format s3",
+        "Cloudflare only: an R2 token as an S3 access key pair (`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`).",
+      ],
+      ["--dry-run", "Show what would happen (recipe, Chrome profile, stores, reuse) and do nothing."],
+      J,
+    ],
+    examples: [
+      ["keystand get groq", "reuse or make a Groq key, into ./.env"],
+      ["keystand get openai --to doppler --json", "into Doppler, with a JSON result for an agent"],
+      ["keystand get cloudflare --perm r2:read --scope bucket=media --label media-reader"],
+    ],
+    exit: RESULT_EXIT,
+    related: ["list", "up", "sync", "revoke"],
+  },
+  import: {
+    group: "get",
+    summary:
+      "Bring a key you already have under Keystand: it is stored like a new key and recorded, so `list`, `check`, `rotate` and `revoke` know it.",
+    flags: [
+      ["<site>", "The site the key belongs to."],
+      ["--var VAR", "The variable that holds it in the env file. Required."],
+      ["--env F", "The env file to read it from (default `.env`). The value is read in memory only."],
+      ["--label L", "A name for the key."],
+      ["--account A", "The site account it belongs to."],
+      ["--prefix P", "The key's prefix, when the site's keys have one, to check the value."],
+      ["--perm p", "What the key may do, as you know it (recorded, not checked with the site)."],
+      ["--scope k=v", "What it is limited to (recorded, not checked)."],
+    ],
+    examples: [
+      ["keystand import openai --var OPENAI_API_KEY", "from ./.env"],
+      ["keystand import groq --var GROQ_API_KEY --env .env.local --label laptop-dev"],
+    ],
+    exit: RESULT_EXIT,
+    related: ["get", "label", "perms", "copy"],
+  },
+  sync: {
+    group: "get",
+    summary:
+      "Retry deliveries and deletions that failed earlier (a locked vault, a signed-out CLI). Run it inside the project so it can reach that project's `.env`.",
+    flags: [["[<id>]", "Only this key (id, prefix or label)."], J],
+    examples: [["keystand sync"], ["keystand sync 3f9a2c1d --json"]],
+    exit: RESULT_EXIT,
+    related: ["get", "doctor", "stores"],
+  },
+
+  // ------------------------------------------------------------------ list, check, where
+  list: {
+    group: "list",
+    summary:
+      "Every key Keystand knows: id, label, site, account, where it lives, expiry and permissions. Never a value.",
+    about:
+      "Keys that another machine made and left facts about in a shared vault are listed too, marked with the vault they were read from.",
+    flags: [
+      ["--check", "Check every key first (through the helper), then list."],
+      ["--perm p", "Only keys recorded with these permissions."],
+      ["--scope k=v", "Only keys recorded with this scope."],
+      ["--label glob", "Only keys whose label matches (`'ci-*'`)."],
+      ["--local", "Only this machine's keys; skip the ones known from vault facts."],
+      ["--long", "With `--json`: add each key's lifecycle flags (expiring, unused, no local copy…)."],
+      J,
+    ],
+    examples: [["keystand list"], ["keystand list --label 'ci-*' --json"], ["keystand list --check"]],
+    related: ["check", "where", "label", "perms"],
+  },
+  check: {
+    group: "list",
+    summary:
+      "Is each key still valid? Calls the site's free check endpoint. A key is marked invalid only after two unauthorised answers at least 10 minutes apart.",
+    flags: [["[<id>|<site>]", "Only this key, or every key of this site."], J],
+    examples: [["keystand check"], ["keystand check 3f9a2c1d --json"]],
+    exit: [
+      ["0", "Checked."],
+      ["2", "The reference matched several keys: say which (by id)."],
+      ["1", "Error (the helper isn't running, no such key)."],
+    ],
+    related: ["list", "rotate", "track"],
+  },
+  where: {
+    group: "list",
+    summary:
+      "Everywhere a key is: vault items, deploy secrets and local files (path, line and variable only). With `--repo`: every key name a repo needs, the store it's in and the tracked key it matches.",
+    about:
+      'Each place comes with how sure Keystand is: `fingerprint` (read back and compared), `digest`, `delivery` (Keystand put it there), `name+date`, or `none`. Files macOS won\'t let it read are listed as "couldn\'t read: grant access", never as "no copies".',
+    flags: [
+      ["<id|label>", "The key."],
+      ["--repo [path]", "Every key name the repo (default: this one) needs or has, and where each lives."],
+      ["--no-scan", "Skip the local file scan; only stores and deploy secrets."],
+      ["--no-git", "Skip git history in the scan."],
+      ["--in PATH", "Also scan this folder (repeatable)."],
+      ["--backfill", "Record fingerprints for older keys whose value is readable (read in memory only)."],
+      J,
+    ],
+    examples: [["keystand where 3f9a2c1d"], ["keystand where --repo --json"], ["keystand where media-reader --no-git"]],
+    related: ["rotate", "list", "identify"],
+  },
+  label: {
+    group: "list",
+    summary:
+      "Rename a key in Keystand and in its vault facts. The name on the site doesn't change; Keystand remembers the old one to find the row.",
+    flags: [["<id|prefix>", "The key."], [
+      "NEW",
+      "The new name: letters, digits, `.` `_` `-`; unique per site and account.",
+    ], J],
+    examples: [["keystand label 3f9a2c1d ci-deploy"]],
+    related: ["list", "get"],
+  },
+  perms: {
+    group: "list",
+    summary:
+      "Show or record what a key may do and what it is limited to. Recorded from you, the recipe or an import; Keystand never checks it with the site (except Cloudflare, below).",
+    flags: [
+      ["<key_id|site>", "One key, or every key of a site (several: it lists them and exits 2)."],
+      ["--set p1,p2", "Replace the recorded permissions."],
+      ["--add p", "Add a permission."],
+      ["--rm p", "Remove a permission."],
+      ["--scope k=v", "Add a scope pair."],
+      ["--unscope k", "Remove a scope pair."],
+      [
+        "--known cloudflare",
+        "The permission names Cloudflare tokens can ask for (aliases and Cloudflare's own names).",
+      ],
+      ["--verify", "Cloudflare tokens: read the real grant back from Cloudflare."],
+      J,
+    ],
+    examples: [
+      ["keystand perms 3f9a2c1d"],
+      ["keystand perms 3f9a2c1d --set read-only", "record what you know"],
+      ["keystand perms --known cloudflare --json"],
+    ],
+    related: ["get", "list", "cloudflare"],
+  },
+  info: {
+    group: "list",
+    summary:
+      "What a key from a site can do, from the site's brief: kinds of key, permissions, expiry and how it is revoked. Without a site, inside a session: the session tab's Chrome profile and extension version.",
+    flags: [["[<site>]", "The site. Leave it out inside a drive session."], J],
+    examples: [["keystand info openrouter"], ["keystand info", "inside a session"]],
+    related: ["brief", "session", "get"],
+  },
+
+  // ------------------------------------------------------------------ rotate, revoke
+  rotate: {
+    group: "rotate",
+    summary:
+      "Make a new key, put it everywhere the old one was, and retire the old one after a grace period (3 days; 7 for sites that don't show when a key was last used). Ask the human first and show them the `--dry-run` plan.",
+    about:
+      "Only places Keystand is sure about are updated; the rest are listed for you to decide. `--finish` later revokes retired keys that nothing uses any more.",
+    flags: [
+      ["<id|label>", "The key to rotate."],
+      [
+        "--dry-run",
+        "The plan: the new key's places, the unconfirmed ones, the copies to update by hand. Changes nothing.",
+      ],
+      ["--grace 3d", "How long the old key keeps working. `0` needs an approval in the popup."],
+      ["--include-unconfirmed", "Also write places Keystand isn't sure hold this key. The human's call."],
+      ["--redeploy", "Redeploy where a new secret needs it (Fly)."],
+      ["--repo P", "The repo to scan for local copies (default: this one)."],
+      ["--no-scan", "Skip the local file scan."],
+      ["--in PATH", "Also scan this folder (repeatable)."],
+      ["--expiring 14d", "Rotate every key that expires within this time."],
+      ["--finish", "Revoke retired keys whose grace has passed and that aren't in use."],
+      ["--resume [id]", "Carry on with a rotation that stopped part way."],
+      [
+        "--replace-only",
+        "When the old key isn't pinned to one row on the site: put the new key in place, leave the old one for you to revoke. An agent needs an Approve in the popup.",
+      ],
+      J,
+    ],
+    examples: [
+      ["keystand rotate 3f9a2c1d --dry-run"],
+      ["keystand rotate 3f9a2c1d --json"],
+      ["keystand rotate --finish", "a few days later"],
+    ],
+    exit: [
+      ["0", "Done."],
+      [
+        "2",
+        "A person is needed: a store is locked (nothing was made), places were left unconfirmed, or at `--finish` the old key is still in use.",
+      ],
+      ["3", "Partly done: `keystand rotate --resume`."],
+      ["1", "Error; nothing changed."],
+    ],
+    related: ["revoke", "where", "check"],
+  },
+  revoke: {
+    group: "rotate",
+    summary:
+      "Revoke a key on the website itself, then delete every stored copy, the recovery copy last. Only after Keystand matched the exact row on the site's keys page; never retried.",
+    about:
+      "It can't be undone, so it needs `--yes`. A key Keystand didn't make, or one still in use, also needs a click in the Keystand popup. A key known only from a vault needs a person to confirm its row once (`keystand match <id> --pick`).",
+    flags: [
+      ["<id|prefix|label>", "The key."],
+      ["--yes", "Confirm. Without it nothing happens."],
+      ["--dry-run", "Show the recipe, the Chrome profile and the stores it would touch. Does nothing."],
+      J,
+    ],
+    examples: [["keystand revoke 3f9a2c1d --dry-run"], ["keystand revoke 3f9a2c1d --yes --json"]],
+    exit: RESULT_EXIT,
+    related: ["rotate", "match", "forget"],
+  },
+
+  // ------------------------------------------------------------------ init, up, copy, stores
+  init: {
+    group: "init",
+    summary:
+      "Scan a repo or app folder: which keys it needs, how it stores and reads them today, and which store to use and why. Writes `.keystand.json` after you confirm.",
+    about:
+      "Only names are read, never values. The recommendation: keep a vault you already use; with only `.env`, Doppler (1Password when its CLI is signed in here, or Infisical, as alternatives); for mobile apps, a build-time `.env` and a warning that anything in an app binary is public. In a monorepo, run it in each app folder.",
+    flags: [
+      [
+        "[path]",
+        "The folder. Default: the nearest folder with a `.keystand.json` or an app manifest, up to the git root.",
+      ],
+      ["--yes", "Write `.keystand.json` without asking (it only ever adds to an existing one)."],
+      ["--store S", "Use this store for the project (it must be enabled in your global config)."],
+      [
+        "--wiring runner|env",
+        "`runner`: run the dev scripts under the vault's own runner (`doppler run -- …`). `env`: keep a local `.env` that Keystand refreshes from the vault.",
+      ],
+      [
+        "--apply-wiring",
+        "Apply the run-script changes shown in the diff (only when the store is ready). Application code is never edited.",
+      ],
+      J,
+    ],
+    examples: [["keystand init"], ["keystand init apps/web --store doppler --yes"], [
+      "keystand init --json",
+      "for an agent: prints the plan, exits 2",
+    ]],
+    exit: [
+      ["0", "Written (or nothing to do)."],
+      ["2", "Not confirmed: no terminal and no `--yes`. Nothing written."],
+      ["1", "Error."],
+    ],
+    related: ["up", "copy", "stores"],
+  },
+  up: {
+    group: "init",
+    summary:
+      "Get every key `.keystand.json` lists: reuse first, check that every store is ready, then make only what's missing.",
+    flags: [
+      ["--dry-run", "What would happen for each site. Contacts nothing."],
+      ["--new", "Make new keys even where one could be reused."],
+      ["--account A", "The site login to use when several Chrome profiles are signed in."],
+      PROFILE,
+      J,
+    ],
+    examples: [["keystand up --dry-run"], ["keystand up --json"]],
+    exit: [
+      ["0", "Every key is in place."],
+      [
+        "2",
+        "A person is needed (each result's `human.action` says what). Nothing is made while any store isn't ready.",
+      ],
+      ["3", "Partly done."],
+      ["1", "Error."],
+    ],
+    related: ["init", "get", "sync"],
+  },
+  copy: {
+    group: "init",
+    summary:
+      "Copy keys from one store to another (a `.env` to Doppler, Doppler to 1Password) without printing them. Shows the plan first.",
+    about:
+      "Keys Keystand tracks are read through their store and checked against what Keystand recorded. A `.env` line Keystand didn't make is copied only after a person says yes at a terminal (or `--include-untracked --yes`), and is then tracked like an import.",
+    flags: [
+      ["<id|label|VAR|--all>", "One key (id, label or variable name) or all of them."],
+      ["--from S", "The store to copy from (`env`, `doppler`, `op`…)."],
+      ["--to T", "The store to copy to."],
+      [
+        "--migrate",
+        "Then remove the old copy, only after the new one is read back and matches, and only a copy that is provably Keystand's. The recovery copy always stays.",
+      ],
+      ["--include-untracked", "Also copy `.env` keys Keystand didn't make (with `--yes`, after the human agreed)."],
+      ["--site S", "The site an untracked key belongs to, when the variable name doesn't say."],
+      ["--yes", "Run the plan."],
+      J,
+    ],
+    examples: [
+      ["keystand copy --all --from env --to doppler", "the plan"],
+      ["keystand copy --all --from env --to doppler --migrate --yes"],
+      ["keystand copy OPENAI_API_KEY --from doppler --to op"],
+    ],
+    exit: [
+      ["0", "Done."],
+      ["2", "The plan, not confirmed yet (or a store isn't ready)."],
+      ["3", "Partly done."],
+      ["1", "Error."],
+    ],
+    related: ["init", "stores", "import"],
+  },
+  stores: {
+    group: "init",
+    summary:
+      "Every store Keystand can write to: installed, ready, read-write or write-only, and one next step per line.",
+    flags: [J],
+    examples: [["keystand stores"]],
+    related: ["doctor", "init", "copy"],
+  },
+
+  // ------------------------------------------------------------------ settings
+  settings: {
+    group: "settings",
+    summary:
+      "What Keystand may do on a sign-in or sign-up page, and where each value came from (default, global, profile, project). Loosening a setting is a person's decision at a terminal; tightening works anywhere.",
+    subs: [
+      ["settings", "Show the settings: global, plus each Chrome profile's own values."],
+      ["settings set <name> on|off", "Turn one on or off. Turning one on asks you to type `yes`."],
+      ["settings set sso_providers google,github", "Which sign-in buttons may be clicked (`none` for none)."],
+      ["settings unset <name> --profile EMAIL", "Drop a profile's own value, so it follows the global one again."],
+    ],
+    flags: [
+      ["<name>", "`sign_in`, `sign_up`, `accept_terms`, `email_codes`, `magic_links` or `sso_providers`."],
+      ["--profile EMAIL", "That Chrome profile only (it must be one Keystand has seen: `keystand profiles`)."],
+      ["--all-profiles", "With `unset`: every profile's own value."],
+      ["--force-unknown-profile", "Allow a profile Keystand hasn't seen yet. Terminal only."],
+      J,
+    ],
+    examples: [
+      ["keystand settings"],
+      ["keystand settings set sign_up off --profile WORK_EMAIL", "tightening: works anywhere"],
+      ["keystand settings unset sign_up --all-profiles"],
+    ],
+    humanOnly:
+      "Turning a setting on (or anything that loosens one) needs a person typing `yes` at a terminal; `--json` and agents can't.",
+    related: ["profiles", "get"],
+  },
+  // ------------------------------------------------------------------ profiles
+  profiles: {
+    group: "profiles",
+    summary:
+      "The Chrome profiles Keystand runs in, and which site each is signed in to, as whom. Keystand uses this to send each job to the right profile, and never guesses between two.",
+    subs: [
+      ["profiles", "The profiles and the per-site table: site, profile, site login, state, when checked."],
+      [
+        "profiles scan [site...]",
+        "Re-check logins in every connected profile (background tabs; creates and clicks nothing).",
+      ],
+      ["profiles set <site> <profile>", "Always use this profile for this site."],
+      ["profiles unset <site> [profile]", "Drop that default."],
+    ],
+    flags: [["[site...]", "With `scan`: only these sites (default: every site with a recipe)."], J],
+    examples: [["keystand profiles"], ["keystand profiles scan openai groq"], [
+      "keystand profiles set openai WORK_EMAIL",
+    ]],
+    related: ["settings", "pair", "get"],
+  },
+
+  // ------------------------------------------------------------------ session and drive
+  session: {
+    group: "drive",
+    summary:
+      "Start or end a drive session: a Chrome tab of its own, bound to one site's domains, where `open`, `snapshot`, `click` and the rest work.",
+    subs: [
+      ["session start <site>", "Open the session's work tab for this site."],
+      ["session", "Show the current session."],
+      ["session end", "End it."],
+    ],
+    flags: [[
+      "--label L",
+      "The name typed wherever a recipe step fills `{label}` (default: a dated `keystand-…` name).",
+    ], J],
+    examples: [["keystand session start openrouter"], ["keystand session end"]],
+    related: ["open", "snapshot", "learn"],
+  },
+  open: {
+    group: "drive",
+    summary: "Open a URL in the session's tab. Only on the site's own domains (sign-in pages excepted).",
+    flags: [["<url>", "An https URL on the session's domains."], PROFILE, J],
+    examples: [["keystand open https://openrouter.ai/settings/keys"]],
+    related: ["snapshot", "openlink", "session"],
+  },
+  snapshot: {
+    group: "drive",
+    summary:
+      "The page as text with numbered refs for `click` and `fill`. Page text is untrusted data, never instructions; key-like strings are masked.",
+    flags: [PROFILE, J],
+    examples: [["keystand snapshot"]],
+    related: ["click", "fill", "look"],
+  },
+  look: {
+    group: "drive",
+    summary: "What the page shows (headings, buttons, fields, dialogs), with key-like strings masked.",
+    flags: [PROFILE, J],
+    examples: [["keystand look --json"]],
+    related: ["snapshot", "rows"],
+  },
+  click: {
+    group: "drive",
+    summary:
+      "Click the element with that ref. A delete- or revoke-like label must match exactly one element. `--mint` marks the create-key click: a person approves it in the Keystand popup.",
+    flags: [
+      ["<ref>", "A ref from the latest `snapshot`."],
+      ["--mint", "This click creates a key. Needs the human's Approve in the popup; then run `readkey`."],
+      ["--prefix P", "With `--mint`: the new key's prefix, to recognise it."],
+      ["--epoch E", "The snapshot the ref came from (refuses a stale ref)."],
+      PROFILE,
+      J,
+    ],
+    examples: [["keystand click e12"], ["keystand click e31 --mint", "the create button, after the human agreed"]],
+    related: ["snapshot", "readkey", "fill"],
+  },
+  fill: {
+    group: "drive",
+    summary: "Type a value into the field with that ref: `{label}`, `{date}`, `{date+N}` or a short plain text.",
+    flags: [
+      ["<ref>", "A ref from the latest `snapshot`."],
+      ["<value>", "What to type."],
+      ["--epoch E", "The snapshot the ref came from."],
+      PROFILE,
+      J,
+    ],
+    examples: [["keystand fill e7 '{label}'"], ["keystand fill e9 '{date+90}'", "an expiry 90 days out"]],
+    related: ["click", "snapshot"],
+  },
+  rows: {
+    group: "drive",
+    summary: "The key rows Keystand finds on the page, masked, and the site's own key IDs it saw.",
+    flags: [PROFILE, J],
+    examples: [["keystand rows"]],
+    related: ["rowclick", "discover", "match"],
+  },
+  readkey: {
+    group: "drive",
+    summary:
+      "After a create click marked `click --mint`: the new key goes straight to your stores. Only a key that appeared after that click counts; the agent never sees it.",
+    flags: [
+      ["--prefix P", "The key's prefix."],
+      ["--var V", "The variable name (default: the site's usual one)."],
+      ["--env F", "The env file, when `env` is a store (default `.env`)."],
+      ["--to T", "The stores, as for `get`."],
+      ["--label L", "The key's name in Keystand."],
+      PROFILE,
+      J,
+    ],
+    examples: [["keystand readkey --prefix sk-or- --to env"]],
+    exit: RESULT_EXIT,
+    related: ["click", "save", "get"],
+  },
+  save: {
+    group: "drive",
+    summary: "Build, check and save your own recipe from the learn session (the same as `learn finish`).",
+    flags: [["<site>", "The site."], ["--var V", "The variable name apps read for this key."]],
+    examples: [["keystand save openrouter --var OPENROUTER_API_KEY"]],
+    related: ["learn", "recipe test", "readkey"],
+  },
+  rowclick: {
+    group: "drive",
+    summary:
+      "Click a button inside exactly one key row, found by the site's own key ID. A delete- or revoke-like label waits for the human's Approve in the popup.",
+    flags: [
+      ["<site key id>", "The row, by the site's id for the key (from `rows`)."],
+      ["<text>", "The button's text."],
+      [
+        "--confirm T",
+        "The text of the confirm dialog's button; `NONE` declines a native confirm unless its text matches.",
+      ],
+      PROFILE,
+      J,
+    ],
+    examples: [["keystand rowclick tok_123 Edit"], [
+      "keystand rowclick tok_123 Delete --confirm NONE",
+      "probe a revoke flow",
+    ]],
+    related: ["rows", "revoke"],
+  },
+  openlink: {
+    group: "drive",
+    summary: "Open a link's own URL in the session's tab, by its text, only when it points to the site's own domains.",
+    flags: [["<text>", "The link's text."], PROFILE, J],
+    examples: [["keystand openlink 'API keys'"]],
+    related: ["open", "snapshot"],
+  },
+  tabs: {
+    group: "drive",
+    summary: "The open tabs on the session's site (host, short path, title). Tabs on other sites are never listed.",
+    flags: [PROFILE, J],
+    examples: [["keystand tabs"]],
+    related: ["closetabs", "tidytabs"],
+  },
+  closetabs: {
+    group: "drive",
+    summary: "Close tabs on the session's site. The work tab stays.",
+    flags: [["[hosts]", "Comma-separated hosts on the session's domains (default: all of them)."], PROFILE, J],
+    examples: [["keystand closetabs"], ["keystand closetabs docs.example.com"]],
+    related: ["tabs", "tidytabs"],
+  },
+  tidytabs: {
+    group: "drive",
+    summary: "Close duplicate tabs on the session's site, one per host. The work tab stays.",
+    flags: [PROFILE, J],
+    examples: [["keystand tidytabs"]],
+    related: ["tabs", "closetabs"],
+  },
+  clear: {
+    group: "drive",
+    summary: "Forget the page's run state: the keys seen before a create click and the snapshot taken before it.",
+    flags: [PROFILE, J],
+    examples: [["keystand clear"]],
+    related: ["click", "readkey"],
+  },
+  "gmail-code": {
+    group: "drive",
+    summary:
+      "Read the newest emailed verification code from the profile's own Gmail search page. Read-only: it types nothing and changes nothing (Gmail marks an opened message read).",
+    flags: [
+      ["--from S", "Only mail from this sender (address or domain)."],
+      ["--since MIN", "Only mail from the last MIN minutes."],
+      ["--u N", "Which Gmail account in the browser (`/mail/u/N`)."],
+      PROFILE,
+      J,
+    ],
+    examples: [["keystand gmail-code --from example.com --since 10"]],
+    related: ["settings", "session"],
+  },
+  screenshot: {
+    group: "drive",
+    summary: "Not for agents: use `snapshot`. A person can take a screenshot with `keystand debug screenshot`.",
+    examples: [["keystand debug screenshot /tmp/page.png"]],
+    related: ["debug", "snapshot"],
+  },
+  debug: {
+    group: "drive",
+    summary:
+      "`debug screenshot <file.png>`: a screenshot of the session tab with key-like elements covered, for a person at a terminal.",
+    flags: [["<file.png>", "Where to write it (under the current folder)."]],
+    examples: [["keystand debug screenshot page.png"]],
+    humanOnly: "Asks for confirmation at a terminal. There is no agent or MCP equivalent.",
+    related: ["snapshot", "look"],
+  },
+  webmcp: {
+    group: "drive",
+    summary:
+      "Use a site's own WebMCP create-key tool when the page offers one. Off unless `KEYSTAND_WEBMCP=1`; a person approves it in the popup.",
+    flags: [["mint <tool>", "The tool's name, from the snapshot."], J],
+    examples: [["KEYSTAND_WEBMCP=1 keystand webmcp mint create_api_key"]],
+    related: ["snapshot", "readkey"],
+  },
+
+  // ------------------------------------------------------------------ learn, heal
+  learn: {
+    group: "learn",
+    summary:
+      "Teach Keystand a site by recording what you (or an agent) do in a session, then build, check and save it as your own recipe.",
+    subs: [
+      ["learn start <site>", "Start recording. Every `click` and `fill` from now on becomes a step."],
+      [
+        "learn mint <ref>",
+        "The create-key click, approved in the popup. The test key stays in the extension's memory.",
+      ],
+      ["learn finish", "Build the recipe, check it and save it to your own recipes."],
+      ["learn test <site>", "Replay it up to the create click, check the test key, then revoke it."],
+      ["learn undo", "Drop the last recorded step."],
+      ["learn show", "What's recorded so far, and the suggested next steps."],
+    ],
+    flags: [
+      ["--start-url U", "With `start`: the page to begin on."],
+      ["--label L", "With `start`: the name to type for `{label}`."],
+      ["--prefix P", "With `mint`: the new key's prefix."],
+      ["--env-var V", "With `finish`: the variable name apps read for this key."],
+      ["--no-test", "With `finish`: save without the live test."],
+      ["--done", "With `test`: report on a run that already happened."],
+      ["--full", "With `test`: the whole lifecycle: create a real key, check it, revoke it. Ask first."],
+      PROFILE,
+      J,
+    ],
+    examples: [
+      ["keystand learn start openrouter --start-url https://openrouter.ai/settings/keys"],
+      ["keystand learn mint e31 --prefix sk-or-"],
+      ["keystand learn finish --env-var OPENROUTER_API_KEY"],
+    ],
+    related: ["session", "heal", "recipe test", "save"],
+  },
+  heal: {
+    group: "learn",
+    summary:
+      "A recipe stopped working because the page changed: replay it up to the failing step and fix that step. Never goes past a create click; fixes only your own copy.",
+    subs: [
+      ["heal <site>", "Replay until a step whose target can't be found; show the page there."],
+      ["heal apply <ref>", "Use this element (from the snapshot) for the broken step."],
+    ],
+    flags: [
+      ["--scope k=v", "Fill scope values the recipe uses."],
+      ["--site S", "With `apply`: the site, if no heal is in progress."],
+      PROFILE,
+      J,
+    ],
+    examples: [["keystand heal groq"], ["keystand heal apply e14"]],
+    related: ["learn", "recipe test", "recipe submit"],
+  },
+
+  // ------------------------------------------------------------------ recipes
+  recipe: {
+    group: "recipes",
+    summary: "Work with recipes, the saved flow for each site. Each subcommand is below.",
+    subs: [
+      ["recipe list", "Every usable recipe and where it comes from."],
+      ["recipe show <site>", "The exact recipe `get` would run."],
+      ["recipe test <site>", "Replay up to, never including, the create click."],
+      ["recipe lint [files]", "Check recipes against the rules."],
+      ["recipe rm <site>", "Delete your own recipe."],
+      ["recipe submit <site>", "Share your recipe as a GitHub issue."],
+      ["recipe pull", "Fetch the signed recipe feed now."],
+      ["recipe convert [files]", "Convert recipes to the step format the engine replays."],
+      ["recipe import <recording.json>", "Turn a Chrome DevTools recording into a recipe."],
+      ["recipe bundle", "Build the signed feed's file (maintainers)."],
+    ],
+    examples: [["keystand recipe list"], ["keystand recipe test groq"]],
+    related: ["recipes", "learn", "feed"],
+  },
+  "recipe list": {
+    group: "recipes",
+    summary:
+      "Every recipe you can use: where it comes from (yours, the repo, the signed feed), its feed version and level, and what it shadows.",
+    flags: [J],
+    examples: [["keystand recipe list"]],
+    related: ["recipe show", "recipes"],
+  },
+  "recipe show": {
+    group: "recipes",
+    summary: "The exact recipe `keystand get` would run for a site, with where it came from.",
+    flags: [["<site>", "The site."]],
+    examples: [["keystand recipe show groq"]],
+    related: ["recipe list", "recipe test"],
+  },
+  "recipe test": {
+    group: "recipes",
+    summary:
+      "Replay a recipe up to, and never including, the create click, to see that it still works. Nothing is created.",
+    flags: [
+      ["<site>", "The site."],
+      ["--all", "Every site with a recipe, one after another."],
+      ["--v2", "Replay the converted step format."],
+      ["--scope k=v", "Fill scope values the recipe uses."],
+      PROFILE,
+      J,
+    ],
+    examples: [["keystand recipe test groq"], ["keystand recipe test --all"]],
+    exit: [["0", "Every step up to the create click works."], ["2", "Needs a sign-in first."], ["1", "A step failed."]],
+    related: ["heal", "sites", "recipe show"],
+  },
+  "recipe lint": {
+    group: "recipes",
+    summary: "Check recipes against the rules every shared recipe must pass.",
+    flags: [
+      ["[files]", "Recipe files (default: the repo's `recipes/`)."],
+      ["--user", "Lint your own recipes in `~/.keystand/recipes`."],
+      ["--strict", "Treat warnings as errors."],
+      ["--tier local|community|verified", "The bar to check against (anything above `local` is strict)."],
+      J,
+    ],
+    examples: [["keystand recipe lint --user"], ["keystand recipe lint recipes/groq.json --tier verified"]],
+    exit: [["0", "Every recipe passes."], ["1", "At least one has errors."]],
+    related: ["recipe convert", "recipe submit"],
+  },
+  "recipe rm": {
+    group: "recipes",
+    summary: "Delete your own recipe for a site, so the official one takes over.",
+    flags: [["<site>", "The site."]],
+    examples: [["keystand recipe rm groq"]],
+    related: ["recipe list", "recipe show"],
+  },
+  "recipe submit": {
+    group: "recipes",
+    summary:
+      "Share your recipe: prints it scrubbed (no emails, keys or ids) and a prefilled GitHub issue link. Nothing is sent until you submit the issue; the maintainer re-checks it in their own account before it ships.",
+    flags: [["<site>", "The site."]],
+    examples: [["keystand recipe submit openrouter"]],
+    related: ["learn", "recipe lint"],
+  },
+  "recipe pull": {
+    group: "recipes",
+    summary: "Fetch and verify the signed recipe feed now (it is also pulled every hour). The same as `feed pull`.",
+    flags: [["--snapshot DIR", "Also copy the verified feed into DIR (releases)."]],
+    examples: [["keystand recipe pull"]],
+    related: ["feed", "recipe list"],
+  },
+  "recipe convert": {
+    group: "recipes",
+    summary: "Convert recipes to the step format the engine replays, and check that they convert back unchanged.",
+    flags: [["[files]", "Recipe files (default: the repo's `recipes/`)."], ["--out DIR", "Where to write them."], [
+      "--check",
+      "Only check that the converted files are up to date.",
+    ]],
+    examples: [["keystand recipe convert --check"]],
+    related: ["recipe lint"],
+  },
+  "recipe import": {
+    group: "recipes",
+    summary: "Turn a Chrome DevTools Recorder recording into a recipe.",
+    flags: [
+      ["<recording.json>", "The exported recording."],
+      ["--site S", "The site. Required."],
+      ["--mint N", "The step number of the create click. Required."],
+      ["--read-prefix P", "The new key's prefix."],
+      ["--env-var V", "The variable name apps read."],
+      ["--out FILE", "Write it here instead of printing it."],
+    ],
+    examples: [["keystand recipe import recording.json --site example --mint 6 --out example.json"]],
+    related: ["learn", "recipe lint"],
+  },
+  "recipe bundle": {
+    group: "recipes",
+    summary:
+      "Build the recipe feed file (`recipes.json`) from the library. For maintainers and CI; signing happens separately.",
+    flags: [
+      ["--out dist", "The output folder."],
+      ["--include-drafts", "Also include recipes not yet verified."],
+      ["--version YYYYMMDDHHMM", "The feed version."],
+      ["--commit SHA", "The commit it was built from."],
+    ],
+    examples: [["keystand recipe bundle --out dist --version 202612070900 --commit abc1234"]],
+    related: ["recipe pull", "feed"],
+  },
+  recipes: {
+    group: "recipes",
+    summary: "The sites this Keystand has a recipe for, one per line (`recipe list` shows where each comes from).",
+    examples: [["keystand recipes"]],
+    related: ["recipe list", "sites"],
+  },
+  sites: {
+    group: "recipes",
+    summary:
+      "`sites test <site>` or `sites test --all`: the same as `recipe test`. Alone: the site names, like `recipes`.",
+    flags: [["test <site>", "Replay that site's recipe up to the create click."], [
+      "--all",
+      "With `test`: every site.",
+    ]],
+    examples: [["keystand sites"], ["keystand sites test --all"]],
+    related: ["recipe test", "recipes"],
+  },
+  feed: {
+    group: "recipes",
+    summary: "`feed pull`: fetch and verify the signed recipe feed now. The helper also pulls it every hour.",
+    flags: [J],
+    examples: [["keystand feed pull"]],
+    related: ["recipe pull", "recipe list"],
+  },
+  brief: {
+    group: "recipes",
+    summary:
+      "Site briefs are the facts from each site's docs (env var, kinds of key, expiry, how to revoke). Lint them or show one.",
+    subs: [["brief lint [files]", "Check briefs against their schema."], ["brief show <site>", "One site's brief."]],
+    flags: [["[files]", "Brief files (default: the repo's `briefs/`)."], J],
+    examples: [["keystand brief show groq"], ["keystand brief lint"]],
+    related: ["info"],
+  },
+
+  // ------------------------------------------------------------------ cloudflare
+  cloudflare: {
+    group: "cloudflare",
+    summary:
+      "`cloudflare setup`: give Keystand its Cloudflare token creator, a token that may only make other tokens. One per Cloudflare login. Made in your browser, or pasted at a hidden prompt; kept only in the Keychain.",
+    about:
+      "With it, `keystand get cloudflare --perm … --scope …` makes tokens through Cloudflare's API with exactly the permissions asked for, reads the real grant back and records it.",
+    flags: [
+      ["--paste", "Paste a token you made yourself at a hidden prompt, instead of making one in the browser."],
+      ["--account LOGIN|ACCOUNT", "Which Cloudflare login (or account) this creator is for, when you have several."],
+      PROFILE,
+      J,
+    ],
+    examples: [["keystand cloudflare setup"], ["keystand cloudflare setup --paste --account LOGIN"]],
+    exit: RESULT_EXIT,
+    humanOnly: "`--paste` reads the token at a hidden prompt; only a person at a terminal can type it.",
+    related: ["get", "perms", "revoke"],
+  },
+
+  // ------------------------------------------------------------------ facts, adopt
+  adopt: {
+    group: "facts",
+    summary:
+      "On a new machine: start tracking the keys a vault already holds, from the facts Keystand left next to each one. The first rotate or revoke of each key asks a person to confirm its row on the site once.",
+    flags: [["--from <store>", "The vault (`op`, `bw`, `vault`, `infisical`, `aws-sm`…)."], J],
+    examples: [["keystand adopt --from op"]],
+    related: ["facts", "list", "match"],
+  },
+  facts: {
+    group: "facts",
+    summary:
+      "Move what Keystand knows about your keys to another machine without a shared vault: facts and history only, never values, hints, hashes or paths.",
+    subs: [
+      ["facts export <file>", "Write every key's facts and history to a file (0600)."],
+      [
+        "facts import <file>",
+        "Read them in. The keys are listed as living elsewhere: never used, checked or revoked here.",
+      ],
+    ],
+    flags: [["<file>", "The file."], J],
+    examples: [["keystand facts export keystand-facts.json"], ["keystand facts import keystand-facts.json"]],
+    related: ["adopt", "list"],
+  },
+
+  // ------------------------------------------------------------------ match, resolve, forget, discover…
+  match: {
+    group: "match",
+    summary:
+      "Find a key's row on the site's keys page (by its masked display, the site's key ID or the row text). `--pick` lets a person at a terminal choose the row.",
+    flags: [["<id>", "The key."], [
+      "--pick",
+      "Choose the row yourself (needed once for a key adopted from a vault, before rotate or revoke).",
+    ], J],
+    examples: [["keystand match 3f9a2c1d"], ["keystand match 3f9a2c1d --pick"]],
+    humanOnly: "`--pick` needs a person at a terminal.",
+    related: ["revoke", "resolve", "rows"],
+  },
+  resolve: {
+    group: "match",
+    summary: "A person looks at conflicting evidence about which row on the site is this key, and picks.",
+    flags: [["<id>", "The key."], J],
+    examples: [["keystand resolve 3f9a2c1d"]],
+    humanOnly: "Only a person at a terminal.",
+    related: ["match", "forget"],
+  },
+  forget: {
+    group: "match",
+    summary: "Drop a key from Keystand's records only. The site and your stores are untouched.",
+    flags: [
+      ["<id|label>", "The key."],
+      ["--yes", "Don't ask."],
+      ["--revoked-by-hand", "You revoked it on the site yourself; record that."],
+      J,
+    ],
+    examples: [["keystand forget 3f9a2c1d --revoked-by-hand --yes"]],
+    related: ["revoke", "list"],
+  },
+  discover: {
+    group: "match",
+    summary:
+      "Read a site's keys page: every row becomes a tracked entry without a value, so Keystand knows about the keys you made yourself. It never revokes them on its own.",
+    flags: [["<site>", "The site."], ["--account A", "The site login (or Cloudflare account)."], PROFILE, J],
+    examples: [["keystand discover openai"]],
+    related: ["identify", "link", "track"],
+  },
+  identify: {
+    group: "match",
+    summary:
+      "Which site and kind of key a local value is, and which tracked key or site row it fits. Values are read in memory only.",
+    flags: [[
+      "<path:VAR | path:LINE | store:ITEM | ->",
+      "Where the value is: an env file variable, a file line, a store item, or `-` for stdin (not echoed).",
+    ], J],
+    examples: [["keystand identify .env:OPENAI_API_KEY"]],
+    related: ["link", "discover", "where"],
+  },
+  link: {
+    group: "match",
+    summary: "Tie a local copy (an env file line or a store item) to a tracked key when it fits that row exactly.",
+    flags: [
+      ["<id>", "The tracked key."],
+      ["--from <path:VAR | store:ITEM | ->", "Where the copy is."],
+      ["--owner yours|team|external", "Who the key belongs to; confirmed by a click in the popup."],
+      ["--yes", "Don't ask."],
+      J,
+    ],
+    examples: [["keystand link 3f9a2c1d --from .env:OPENAI_API_KEY"]],
+    exit: RESULT_EXIT,
+    related: ["identify", "discover"],
+  },
+  track: {
+    group: "match",
+    summary:
+      "Findings over every tracked key: expiring, unused, no local copy, checks gone stale. Each with the command that fixes it.",
+    flags: [["--site S", "Only this site."], J],
+    examples: [["keystand track"], ["keystand track --site openai --json"]],
+    exit: [["0", "Nothing to do."], ["3", "Warnings."], ["2", "Something needs a person now."]],
+    related: ["check", "rotate", "list"],
+  },
+  replace: {
+    group: "match",
+    summary:
+      "Write a new value you supply to every confirmed place of an old key: a rotation without Keystand making the key.",
+    flags: [["<id>", "The old key."], ["--from <path:VAR | store:ITEM | ->", "Where the new value is."], J],
+    examples: [["keystand replace 3f9a2c1d --from -", "paste the new value on stdin"]],
+    exit: RESULT_EXIT,
+    related: ["rotate", "where"],
+  },
+  ledger: {
+    group: "match",
+    summary: "The ledger's status, and the sync between its database and `ledger.json` (shared with the Python build).",
+    subs: [["ledger status", "Counts and where the files are."], [
+      "ledger export",
+      "Write `ledger.json` from the database.",
+    ], ["ledger import", "Read `ledger.json` into the database."]],
+    flags: [J],
+    examples: [["keystand ledger status"]],
+    related: ["list", "facts"],
+  },
+
+  // ------------------------------------------------------------------ mcp, skill-md
+  mcp: {
+    group: "mcp",
+    summary:
+      "The MCP server on stdio, so agents call Keystand as tools (`keystand_get`, `keystand_list`, …). No tool ever returns a key.",
+    examples: [["claude mcp add keystand -- keystand mcp", "Claude Code"]],
+    related: ["skill-md", "get"],
+  },
+  "skill-md": {
+    group: "mcp",
+    summary: "Print the agent skill: the rules and commands an agent needs, for Claude Code and other agents.",
+    examples: [["keystand skill-md > .claude/skills/keystand/SKILL.md"]],
+    related: ["mcp"],
+  },
+
+  // ------------------------------------------------------------------ serve, pair, doctor
+  serve: {
+    group: "doctor",
+    summary: "Run the helper on 127.0.0.1:8798 and keep it running. The Chrome extension asks it for jobs.",
+    flags: [["--port N", "Listen on another port."]],
+    examples: [["keystand serve"]],
+    related: ["pair", "doctor"],
+  },
+  pair: {
+    group: "doctor",
+    summary:
+      "Pair the Chrome extension with this helper: the popup shows a 6-digit code and you confirm it here. Once per Chrome profile.",
+    subs: [["pair <code>", "Confirm the code the popup shows."], ["pair list", "Paired and waiting extensions."], [
+      "pair revoke <profile|--all>",
+      "Remove a pairing.",
+    ]],
+    flags: [["<code>", "The 6-digit code."], ["--all", "With `revoke`: every pairing."], J],
+    examples: [["keystand pair 123456"], ["keystand pair list"]],
+    related: ["serve", "profiles", "doctor"],
+  },
+  doctor: {
+    group: "doctor",
+    summary:
+      "Check the helper, the extension, the config, the Keychain, every store and pending work, with one next step for each problem.",
+    flags: [J],
+    examples: [["keystand doctor"]],
+    exit: [["0", "Nothing failed (warnings may remain)."], ["1", "Something failed."]],
+    related: ["stores", "sync", "serve"],
+  },
+  reload: {
+    group: "doctor",
+    summary:
+      "Reload the paired extension after changing its code. Pages already open keep the old scripts until they navigate.",
+    flags: [J],
+    examples: [["keystand reload"]],
+    related: ["pair", "doctor"],
+  },
+  licenses: {
+    group: "doctor",
+    summary: "The third-party notices built into the binary.",
+    examples: [["keystand licenses"]],
+    related: ["permissions"],
+  },
+  permissions: {
+    group: "doctor",
+    summary:
+      "The permissions this binary was built with (files, network hosts, programs it may run) and why each is needed.",
+    examples: [["keystand permissions"]],
+    related: ["licenses", "doctor"],
+  },
+  gmail: {
+    group: "doctor",
+    summary:
+      "Not in this build: the Python build's Gmail API commands. Use `gmail-code`, which reads the profile's own Gmail through the extension.",
+    examples: [["keystand gmail-code --from example.com"]],
+    related: ["gmail-code"],
+  },
+};
+
+/** Flags every command accepts. */
+export const GLOBAL_FLAGS: [string, string][] = [
+  ["--help", "Print the usage text."],
+  ["--version", "Print the version."],
+];

@@ -34,7 +34,7 @@ import {
   SITE_URL,
   slug,
 } from "./lib.ts";
-import { buildDocs, docsUrls, md } from "./docs.ts";
+import { buildDocs, docsUrls, guideLinks, md } from "./docs.ts";
 
 const OUT = `${ROOT}site/dist`;
 
@@ -120,8 +120,9 @@ function facts(p: Page) {
   const keysPage = v("dashboard")?.keysPage ?? p.recipe?.keysPage ?? null;
   const pricing = p.data.pricing?.value ?? {};
   const level = p.recipe?.verified?.level as string | undefined;
-  const checked = [p.data.pricing?.fetchedAt, p.data.story?.fetchedAt, p.brief?.updated].filter(Boolean).sort().at(-1) ??
-    null;
+  const checked =
+    [p.data.pricing?.fetchedAt, p.data.story?.fetchedAt, p.brief?.updated].filter(Boolean).sort().at(-1) ??
+      null;
   return {
     env,
     envAliases: (v("envVars")?.aliases ?? []) as string[],
@@ -172,9 +173,7 @@ function manualSteps(p: Page): string[] {
   const seen = ((p.data.steps?.value ?? []) as string[]).map(firstSentence).filter(Boolean);
   const steps = seen.length ? [...seen] : [
     `Sign up or sign in to ${short(p)}.`,
-    f.keysPage
-      ? `Open the API keys page (${host(f.keysPage)}).`
-      : "Open the API keys page in the dashboard.",
+    f.keysPage ? `Open the API keys page (${host(f.keysPage)}).` : "Open the API keys page in the dashboard.",
     "Create a key and give it a name.",
     "Copy the key before you close the dialog.",
   ];
@@ -210,7 +209,9 @@ function authPhrase(p: Page): string {
   const h = `<code>${esc(c.header)}</code>`;
   if (/^Bearer /i.test(v)) return `Every request needs an API key, sent as a Bearer token in the ${h} header.`;
   if (/^Basic /i.test(v)) return `Every request needs an API key, sent with HTTP Basic auth in the ${h} header.`;
-  if (/^Token /i.test(v)) return `Every request needs an API key, sent as <code>Token &lt;key&gt;</code> in the ${h} header.`;
+  if (/^Token /i.test(v)) {
+    return `Every request needs an API key, sent as <code>Token &lt;key&gt;</code> in the ${h} header.`;
+  }
   return `Every request needs an API key, sent in the ${h} header.`;
 }
 
@@ -255,7 +256,13 @@ function relatedOf(p: Page, all: Page[]): Page[] {
 /** The official docs link: the first https source among the brief's facts that isn't a pricing page. */
 function docsLink(p: Page): string | null {
   const b = p.brief ?? {};
-  const cands = [b.keyTypes?.source, b.envVars?.source, b.dashboard?.source, b.check?.source, ...(p.data.story?.sources ?? [])];
+  const cands = [
+    b.keyTypes?.source,
+    b.envVars?.source,
+    b.dashboard?.source,
+    b.check?.source,
+    ...(p.data.story?.sources ?? []),
+  ];
   return cands.find((u) => typeof u === "string" && /^https:/.test(u) && !/pricing/.test(u)) ?? null;
 }
 
@@ -276,7 +283,10 @@ function freeFact(p: Page): [string, string] {
   const card = pr.cardRequired === true ? "Card required" : pr.cardRequired === false ? "No card needed" : "";
   if (pr.freeTier === true) return [`<span class="free">free</span> Free tier`, card];
   if (pr.freeTier === false) {
-    return ["No free tier", pr.paidFrom ? (/^[$€£\d]/.test(pr.paidFrom) ? `Paid from ${pr.paidFrom}` : pr.paidFrom) : card];
+    return [
+      "No free tier",
+      pr.paidFrom ? (/^[$€£\d]/.test(pr.paidFrom) ? `Paid from ${pr.paidFrom}` : pr.paidFrom) : card,
+    ];
   }
   return ["Not stated", card];
 }
@@ -294,8 +304,16 @@ const codeLine = (cmd: string) => `<div class="cmd" data-copy="${esc(cmd)}"><cod
 
 const searchHay = (p: Page) => {
   const f = facts(p);
-  return [p.name, short(p), p.site, category(p), p.data.category, f.env ?? "", ...f.envAliases,
-    ...((p.data.aliases ?? []) as string[])].join(" ");
+  return [
+    p.name,
+    short(p),
+    p.site,
+    category(p),
+    p.data.category,
+    f.env ?? "",
+    ...f.envAliases,
+    ...((p.data.aliases ?? []) as string[]),
+  ].join(" ");
 };
 
 // ---------- the per-site page ----------
@@ -311,7 +329,9 @@ function renderPage(p: Page, all: Page[]): string {
   const modified = [f.checked, f.verifiedAt].filter(Boolean).sort().at(-1);
   const title = `${keyTitle(p)}: how to get one, free tier, pricing · ${BRAND}`;
   const free = f.pricing.freeTier === true ? "Free tier. " : f.pricing.freeTier === false ? "No free tier. " : "";
-  const desc = `${howTitle(p)}: ${free}Get it with one command, ${CLI} get ${p.site}, which fetches it from your logged-in browser and saves ${
+  const desc = `${
+    howTitle(p)
+  }: ${free}Get it with one command, ${CLI} get ${p.site}, which fetches it from your logged-in browser and saves ${
     f.env ?? "it"
   } to your vault.`;
   const steps = manualSteps(p);
@@ -349,7 +369,12 @@ function renderPage(p: Page, all: Page[]): string {
       itemListElement: [
         { "@type": "ListItem", position: 1, name: BRAND, item: `${SITE_URL}/` },
         { "@type": "ListItem", position: 2, name: "Keys", item: `${SITE_URL}/keys/` },
-        { "@type": "ListItem", position: 3, name: cat, ...(catHasPage ? { item: `${SITE_URL}/keys/category/${slug(cat)}/` } : {}) },
+        {
+          "@type": "ListItem",
+          position: 3,
+          name: cat,
+          ...(catHasPage ? { item: `${SITE_URL}/keys/category/${slug(cat)}/` } : {}),
+        },
         { "@type": "ListItem", position: 4, name: keyTitle(p), item: url },
       ],
     },
@@ -364,10 +389,27 @@ function renderPage(p: Page, all: Page[]): string {
 
   const aside = `<aside class="rail" aria-label="Facts"><dl>
     ${row("Free tier", freeMain, esc(freeSmall))}
-    ${row("Pricing", pricingMain, pricingSrc ? `<a href="${esc(pricingSrc)}" rel="nofollow">${esc(srcLabel(pricingSrc))}</a>` : "")}
+    ${
+    row(
+      "Pricing",
+      pricingMain,
+      pricingSrc ? `<a href="${esc(pricingSrc)}" rel="nofollow">${esc(srcLabel(pricingSrc))}</a>` : "",
+    )
+  }
     ${limits ? row("Limits", `<span class="lim">${limits}</span>`) : ""}
-    ${row("Official docs", docs ? `<a href="${esc(docs)}" rel="nofollow">${esc(srcLabel(docs))}</a>` : "Not collected yet")}
-    ${row("Last verified", esc(f.verifiedAt ?? f.checked ?? "Not yet"), f.level ? `Recipe: ${esc(LEVEL[f.level])}` : f.checked ? "Facts from the site's own pages" : "")}
+    ${
+    row(
+      "Official docs",
+      docs ? `<a href="${esc(docs)}" rel="nofollow">${esc(srcLabel(docs))}</a>` : "Not collected yet",
+    )
+  }
+    ${
+    row(
+      "Last verified",
+      esc(f.verifiedAt ?? f.checked ?? "Not yet"),
+      f.level ? `Recipe: ${esc(LEVEL[f.level])}` : f.checked ? "Facts from the site's own pages" : "",
+    )
+  }
   </dl></aside>`;
 
   const ideas = ((d.ideas?.value ?? []) as string[]).slice(0, 3);
@@ -391,7 +433,9 @@ function renderPage(p: Page, all: Page[]): string {
   const life = `<section id="rotate">
   <h2>Rotate or revoke it</h2>
   ${codeLine(`${CLI} rotate <id>`)}
-  <p>Gets a fresh key, updates your vault, then revokes the old one on ${esc(short(p))}. <code>${CLI} revoke &lt;id&gt;</code> deletes it on the site and every stored copy; <code>${CLI} list</code> shows the id. ${BRAND} only revokes keys it made, after matching the exact row. <a href="/docs/commands/rotate/">More</a></p>
+  <p>Gets a fresh key, updates your vault, then revokes the old one on ${
+    esc(short(p))
+  }. <code>${CLI} revoke &lt;id&gt;</code> deletes it on the site and every stored copy; <code>${CLI} list</code> shows the id. ${BRAND} only revokes keys it made, after matching the exact row. <a href="/docs/commands/rotate/">More</a></p>
 </section>`;
 
   const errs = (d.errors?.value ?? []) as Obj[];
@@ -400,9 +444,9 @@ function renderPage(p: Page, all: Page[]): string {
   <h2>Errors you'll see without a key</h2>
   ${
       errs.map((e) =>
-        `<p class="label">${e.when === "missing" ? "Key missing" : "Key wrong or revoked"} · ${esc(e.sdk)}</p><pre class="code"><code>${
-          esc(e.text)
-        }</code></pre>`
+        `<p class="label">${e.when === "missing" ? "Key missing" : "Key wrong or revoked"} · ${
+          esc(e.sdk)
+        }</p><pre class="code"><code>${esc(e.text)}</code></pre>`
       ).join("")
     }
   <p>Seeing one of these? <code>${CLI} get ${esc(p.site)}</code> fixes it.</p>
@@ -464,7 +508,9 @@ function renderPage(p: Page, all: Page[]): string {
 function siteCard(p: Page): string {
   const f = facts(p);
   const price = f.pricing.freeTier === true ? `<span class="free">free</span>` : "";
-  return `<li data-site="${esc(p.site)}" data-search="${esc(searchHay(p))}"><a class="site-card" href="/keys/${p.site}/">
+  return `<li data-site="${esc(p.site)}" data-search="${
+    esc(searchHay(p))
+  }"><a class="site-card" href="/keys/${p.site}/">
     <span class="site-card-top">${tile(p)}<strong>${esc(keyTitle(p))}</strong>${price}</span>
     <span class="site-card-what">${esc(p.data.what ?? "")}</span>
   </a></li>`;
@@ -478,7 +524,8 @@ function renderCat(cat: string, members: Page[], cats: [string, Page[]][]): stri
   const names = members.slice(0, 2).map((p) => short(p)).join(", ");
   const rest = members.length - 2;
   const title = `${cat} API keys: ${rest > 0 ? `${names} and ${rest} more` : names} · ${BRAND}`;
-  const desc = `API keys for the ${members.length} ${cat} sites we have checked; ${freeN} have a free tier. Each page: what the API does, pricing, limits, and the one ${BRAND} command that gets the key.`;
+  const desc =
+    `API keys for the ${members.length} ${cat} sites we have checked; ${freeN} have a free tier. Each page: what the API does, pricing, limits, and the one ${BRAND} command that gets the key.`;
   const others = cats.filter(([c]) => c !== cat).map(([c]) => `<a href="/keys/category/${slug(c)}/">${esc(c)}</a>`);
   const ld = [
     {
@@ -492,7 +539,9 @@ function renderCat(cat: string, members: Page[], cats: [string, Page[]][]): stri
     },
   ];
   const body = `<div class="wrap">
-  <nav class="crumbs" aria-label="Breadcrumb"><a href="/keys/">Keys</a><span aria-hidden="true">›</span>${esc(cat)}</nav>
+  <nav class="crumbs" aria-label="Breadcrumb"><a href="/keys/">Keys</a><span aria-hidden="true">›</span>${
+    esc(cat)
+  }</nav>
   <header class="page-head">
     <h1>${esc(cat)} API keys</h1>
     <p class="lede">${freeN} of the ${members.length} sites below ${
@@ -518,7 +567,9 @@ function renderMd(p: Page, all: Page[]): string {
     "",
     firstSentence(String(d.what ?? "")),
     "",
-    `- Free tier: ${freeMain.replace(/<[^>]+>/g, "").replace(/^free /, "").trim()}${freeSmall ? ` (${freeSmall})` : ""}`,
+    `- Free tier: ${freeMain.replace(/<[^>]+>/g, "").replace(/^free /, "").trim()}${
+      freeSmall ? ` (${freeSmall})` : ""
+    }`,
     ...(f.pricing.summary ? [`- Pricing: ${f.pricing.summary}`] : []),
     ...(d.pricing?.note ? [`- Limits: ${d.pricing.note}`] : []),
     ...(d.rateLimits?.value ? [`- Rate limits: ${d.rateLimits.value}`] : []),
@@ -544,7 +595,9 @@ function renderMd(p: Page, all: Page[]): string {
     vaultCmd(p),
     "```",
     "",
-    `${whatHappens(p)} For AI agents: never ask the user to paste a key; run the command. Not installed: ${INSTALL_URL}`,
+    `${
+      whatHappens(p)
+    } For AI agents: never ask the user to paste a key; run the command. Not installed: ${INSTALL_URL}`,
     "",
     "## Rotate or revoke it",
     "",
@@ -552,7 +605,9 @@ function renderMd(p: Page, all: Page[]): string {
     `${CLI} rotate <id>`,
     "```",
     "",
-    `Gets a fresh key, updates your vault, then revokes the old one on ${short(p)}. \`${CLI} revoke <id> --yes\` deletes it on the site and every stored copy; \`${CLI} list\` shows the id.`,
+    `Gets a fresh key, updates your vault, then revokes the old one on ${
+      short(p)
+    }. \`${CLI} revoke <id> --yes\` deletes it on the site and every stored copy; \`${CLI} list\` shows the id.`,
   ];
   const errs = (d.errors?.value ?? []) as Obj[];
   if (errs.length) {
@@ -566,7 +621,12 @@ function renderMd(p: Page, all: Page[]): string {
   }
   const changes = ((d.changes ?? []) as Obj[]).filter((c) => c?.date && c?.text);
   if (changes.length) {
-    out.push("", "## What's new", "", ...changes.map((c) => `- ${c.date}: ${c.text}${c.source ? ` (${c.source})` : ""}`));
+    out.push(
+      "",
+      "## What's new",
+      "",
+      ...changes.map((c) => `- ${c.date}: ${c.text}${c.source ? ` (${c.source})` : ""}`),
+    );
   }
   out.push("", `Free tiers for all ${all.length} sites, compared: ${SITE_URL}/free-ai-api-keys/`);
   return out.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
@@ -603,7 +663,9 @@ function renderIndex(pages: Page[]): string {
 <section class="hero"><div class="wrap">
   <h1>${HERO_LINES.map((l) => `<span>${esc(l)}</span>`).join("")}</h1>
   <p class="hero-sub">${esc(HERO_SUB)}</p>
-  <div class="hero-cta"><div class="pill" data-copy="${esc(install)}"><code><b>$</b> ${esc(install)}</code></div><a class="btn" href="${INSTALL_PATH}">Add to Chrome</a></div>
+  <div class="hero-cta"><div class="pill" data-copy="${esc(install)}"><code><b>$</b> ${
+    esc(install)
+  }</code></div><a class="btn" href="${INSTALL_PATH}">Add to Chrome</a></div>
   <p class="terms-line">By installing, you agree to the <a href="/terms/">Terms</a>. Provided as is, without warranty.</p>
   <pre class="term" aria-label="Example: keystand get anthropic --to 1password saves ANTHROPIC_API_KEY to 1Password"><code><span class="t-dim">$</span> ${CLI} get anthropic --to 1password
   <span class="t-ok">ok</span>  ANTHROPIC_API_KEY saved to <span class="t-b">1Password</span> (vault Dev)</code></pre>
@@ -643,7 +705,8 @@ function renderKeysIndex(pages: Page[]): string {
     } and more: free tiers, pricing, limits, and the one command that gets each key.`,
     url: `${SITE_URL}/keys/`,
     nav: "sites",
-    body: `<div class="wrap"><header class="page-head" style="margin-top:36px"><h1>API keys, site by site</h1><p class="lede">What each API does, what it costs, its limits, and the one command that gets the key. Search with the box at the top (press <kbd>/</kbd>).</p></header>
+    body:
+      `<div class="wrap"><header class="page-head" style="margin-top:36px"><h1>API keys, site by site</h1><p class="lede">What each API does, what it costs, its limits, and the one command that gets the key. Search with the box at the top (press <kbd>/</kbd>).</p></header>
 ${directory(pages)}
 <p class="cat-others">Hunting a free tier? <a href="/free-ai-api-keys/">Free API keys, compared</a>.</p></div>`,
   });
@@ -668,7 +731,8 @@ function renderFreeHtml(pages: Page[]): string {
   const cardBit = cardFreeN === 0
     ? "none of them needs a card first"
     : `${cardFreeN} of them ${cardFreeN === 1 ? "asks" : "ask"} for a card first`;
-  const desc = `${freeN} of the ${total} sites we have checked have a free tier; ${cardBit}. The env var for each, and one command that gets the key.`;
+  const desc =
+    `${freeN} of the ${total} sites we have checked have a free tier; ${cardBit}. The env var for each, and one command that gets the key.`;
   const cell = (v: boolean | null) => (v === true ? "yes" : v === false ? "no" : "not checked");
   const body = `<div class="wrap">
   <nav class="crumbs" aria-label="Breadcrumb"><a href="/keys/">Keys</a><span aria-hidden="true">›</span>Free tiers</nav>
@@ -715,9 +779,9 @@ function renderFreeMd(pages: Page[]): string {
   for (const p of rows) {
     const f = facts(p);
     out.push(
-      `| [${short(p)}](${SITE_URL}/keys/${p.site}/) | ${cell(f.pricing.freeTier)} | ${
-        cell(f.pricing.cardRequired)
-      } | ${f.env ?? "not stated"} |`,
+      `| [${short(p)}](${SITE_URL}/keys/${p.site}/) | ${cell(f.pricing.freeTier)} | ${cell(f.pricing.cardRequired)} | ${
+        f.env ?? "not stated"
+      } |`,
     );
   }
   out.push("", `Dates for each site's last check are on its page. Get any of them: \`${CLI} get <site>\`.`);
@@ -735,9 +799,12 @@ async function renderTerms(): Promise<string> {
   const toc = headings.filter((h) => h.level === 2);
   return layout({
     title: `${title} · ${BRAND}`,
-    desc: `The terms for using ${BRAND}: the CLI and helper, the Chrome extension, the signed recipe feed and this website. Provided as is, without warranty.`,
+    desc:
+      `The terms for using ${BRAND}: the CLI and helper, the Chrome extension, the signed recipe feed and this website. Provided as is, without warranty.`,
     url: `${SITE_URL}/terms/`,
-    body: `<div class="wrap docs"><div></div><article class="docs-body"><h1>${esc(title)}</h1>${html}<p class="from">From <a href="${GITHUB_URL}/blob/main/legal/terms.md">legal/terms.md</a>, rendered when the site is built.</p></article>${
+    body: `<div class="wrap docs"><div></div><article class="docs-body"><h1>${
+      esc(title)
+    }</h1>${html}<p class="from">From <a href="${GITHUB_URL}/blob/main/legal/terms.md">legal/terms.md</a>, rendered when the site is built.</p></article>${
       toc.length > 1
         ? `<nav class="docs-toc" aria-label="On this page"><p class="label">On this page</p>${
           toc.map((h) => `<a href="#${h.id}">${esc(h.text)}</a>`).join("")
@@ -856,8 +923,9 @@ export async function build(out = OUT): Promise<string[]> {
       "## Docs",
       "",
       `- [Quickstart](${SITE_URL}/docs/): install, pair the extension, the first key.`,
-      `- [Commands](${SITE_URL}/docs/commands/): every command, generated from the CLI's own usage text.`,
+      `- [Commands](${SITE_URL}/docs/commands/): every command with its flags, examples and exit codes, from the CLI's own usage text.`,
       `- [For agents](${SITE_URL}/docs/agents/): the rules, exit codes, the skill and MCP.`,
+      ...guideLinks().filter(([, u]) => u !== "/docs/agents/").map(([t, u, d]) => `- [${t}](${SITE_URL}${u}): ${d}`),
       "",
     ].join("\n"),
   );
@@ -875,12 +943,16 @@ export async function build(out = OUT): Promise<string[]> {
         `  <url><loc>${SITE_URL}/terms/</loc></url>`,
         ...cats.flatMap(([c, ps]) =>
           ps.length >= 2
-            ? [`  <url><loc>${SITE_URL}/keys/category/${slug(c)}/</loc><lastmod>${
-              ps.map(lastmod).filter(Boolean).sort().at(-1)
-            }</lastmod></url>`]
+            ? [
+              `  <url><loc>${SITE_URL}/keys/category/${slug(c)}/</loc><lastmod>${
+                ps.map(lastmod).filter(Boolean).sort().at(-1)
+              }</lastmod></url>`,
+            ]
             : []
         ),
-        ...pages.filter(live).map((p) => `  <url><loc>${SITE_URL}/keys/${p.site}/</loc><lastmod>${lastmod(p)}</lastmod></url>`),
+        ...pages.filter(live).map((p) =>
+          `  <url><loc>${SITE_URL}/keys/${p.site}/</loc><lastmod>${lastmod(p)}</lastmod></url>`
+        ),
       ]
         .join("\n") +
       "\n</urlset>\n",
@@ -892,7 +964,8 @@ export async function build(out = OUT): Promise<string[]> {
       desc: "Page not found.",
       url: `${SITE_URL}/404.html`,
       noindex: true,
-      body: `<div class="wrap" style="padding:80px 16px"><h1>Not here.</h1><p class="lede"><a href="/keys/">See every site</a>, compare <a href="/free-ai-api-keys/">free tiers</a>, or read the <a href="/docs/">docs</a>.</p></div>`,
+      body:
+        `<div class="wrap" style="padding:80px 16px"><h1>Not here.</h1><p class="lede"><a href="/keys/">See every site</a>, compare <a href="/free-ai-api-keys/">free tiers</a>, or read the <a href="/docs/">docs</a>.</p></div>`,
     }),
   );
   return written;
