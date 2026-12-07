@@ -466,7 +466,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
   const cfg = (recipe && recipe.signIn) || {};
   const providers = signInProviders(recipe, pol);
   const profile = await profileEmail();
-  const tried = { sso: false, autofill: false, email: false, code: false, link: false };
+  const tried = { sso: false, autofill: false, email: false, code: false, link: false, chooser: 0 };
   let code = null, signup = false, route = null;
   const say = (r, outcome, reason, signal) => log.push(signInEvent("signin", { route: r, outcome, reason, signal }));
   if (!pol.sign_in && !pol.sign_up) { say("none", "stopped", "policy"); return false; }
@@ -482,16 +482,25 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
     if (!where) { say(route || "none", "stopped", "off-domain"); return false; }
     const provider = where === "provider" ? signInProvider(t.url) : null;
     const listed = Array.isArray(cfg.sso) ? cfg.sso.filter((x) => SIGNIN_PROVIDERS.includes(x)) : [];
+    // The account chooser ignored a page press (Google acts only on real input): with trusted_clicks = chooser, one
+    // real click on the same verified row; without it, or if that did nothing either, stop instead of looping.
+    const onChooser = where === "provider" && tried.chooser > 0 && t.url === tried.chooserUrl;
+    if (onChooser && (tried.chooser >= 2 || pol.trusted_clicks !== "chooser")) { say("chooser", "stopped", "chooser-no-effect"); return false; }
     const r = await inSignIn(tabId, { where, provider, profile, providers, listed, domains, signup, code, tried: { ...tried }, only,
-      emailCode: !!(cfg.emailCode && cfg.emailCode.from),
+      emailCode: !!(cfg.emailCode && cfg.emailCode.from), trustedAt: onChooser,
       policy: { sign_in: pol.sign_in, sign_up: pol.sign_up, accept_terms: pol.accept_terms, email_codes: pol.email_codes,
-        magic_links: pol.magic_links } }).catch(() => null);
+        magic_links: pol.magic_links, consent: pol.consent } }).catch(() => null);
     if (!r) { say(route || "none", "stopped", "page-error"); return false; }
     if (r.outcome === "stopped") { say(r.route, "stopped", r.reason, r.signal); return false; }
     // One trace line per step (fixed codes only), so a run that loops shows what it did on each page.
-    { const rt = SIGNIN_ROUTES.includes(r.route) ? r.route : "none", oc = /^(clicked|filled|need-code|need-link)$/.test(r.outcome) ? r.outcome : "other";
+    { const rt = SIGNIN_ROUTES.includes(r.route) ? r.route : "none", oc = /^(clicked|filled|need-code|need-link|trusted)$/.test(r.outcome) ? r.outcome : "other";
       log.push({ event: "signin-step", step: n + 1, where, route: rt, outcome: oc, at: new Date().toISOString() }); }
     route = route || r.route;
+    if (r.route === "chooser") { tried.chooser++; tried.chooserUrl = t.url; }
+    if (r.route === "chooser" && r.outcome === "trusted" && r.needTrusted) {
+      await trustedClick(tabId, r.needTrusted);
+      if (dbgAttached.has(tabId)) { await chrome.debugger.detach({ tabId }).catch(() => {}); dbgAttached.delete(tabId); }
+    }
     if (r.outcome === "need-code") {
       const out = await gmailFetch({ from: cfg.emailCode.from, since: cfg.emailCode.since || 10, want: "code" }, {}, tabId).catch(() => null);
       if (!out || !out.code) { say("email-code", "stopped", "no-code"); return false; }
@@ -1728,7 +1737,7 @@ const LOGIN_WAIT = { status: "login", message: "The tab is on a sign-in page: ru
 const SIGNIN_FILLS = ["{email}", "{code}"];
 const signinView = (gate) => ({ page: gate.ok.page, policy: polView(gate.ok.pol), next: "keystand signin",
   note: "a sign-in page: `keystand signin` runs the policy-gated routine; click/fill here only as the policy allows (never a password); nothing done here is recorded into a recipe" });
-const polView = (p) => ({ sign_in: p.sign_in, sign_up: p.sign_up, accept_terms: p.accept_terms, email_codes: p.email_codes, magic_links: p.magic_links, sso_providers: p.sso_providers, consent: p.consent });
+const polView = (p) => ({ sign_in: p.sign_in, sign_up: p.sign_up, accept_terms: p.accept_terms, email_codes: p.email_codes, magic_links: p.magic_links, sso_providers: p.sso_providers, consent: p.consent, trusted_clicks: p.trusted_clicks });
 function loginRefusal(why, o = {}) {
   const pol = signInPolicy(o.policy);
   const base = { status: "login", where: o.where || "site", policy: polView(pol) };

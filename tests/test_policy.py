@@ -45,7 +45,7 @@ class PolicyTest(unittest.TestCase):
         self.assertEqual(vals, {"sign_in": True, "sign_up": False, "accept_terms": False, "email_codes": True,
                                 "magic_links": False, "sso_providers": ["google", "github", "microsoft"],
                                 "mint_approval": "popup", "revoke_approval": "popup", "delete_click_approval": "popup",
-                                "recipe_review": "popup", "consent": "basic_only"})
+                                "recipe_review": "popup", "consent": "basic_only", "trusted_clicks": "delete_only"})
         self.assertEqual(set(src.values()), {"default"})
 
     def test_project_only_tightens(self):

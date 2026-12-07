@@ -32,6 +32,7 @@ ENUMS = {
     "delete_click_approval": ("popup", "trusted"),
     "recipe_review": ("popup", "trusted"),
     "consent": ("basic_only", "any"),
+    "trusted_clicks": ("delete_only", "chooser"),
 }
 NAMES = BOOLS + ("sso_providers",) + tuple(ENUMS)
 APPROVAL_DEFAULTS = {k: v[0] for k, v in ENUMS.items()}
@@ -43,7 +44,7 @@ DENY = {"sign_in": False, "sign_up": False, "accept_terms": False, "email_codes"
 # `settings set --all trusted-defaults`: one yes at a terminal turns these on (not consent=any, not recipe_review)
 PRESETS = {"trusted-defaults": {"sign_in": True, "sign_up": True, "accept_terms": True, "email_codes": True,
                                 "magic_links": True, "mint_approval": "trusted", "revoke_approval": "trusted_own",
-                                "delete_click_approval": "trusted"}}
+                                "delete_click_approval": "trusted", "trusted_clicks": "chooser"}}
 HELP = {
     "sign_in": "sign in for you on a site's login page (SSO with this Chrome profile's account, a password Chrome filled)",
     "sign_up": "create an account on a site when there isn't one (SSO or this profile's email + an emailed code)",
@@ -64,6 +65,10 @@ HELP = {
                      "session that saw hidden instructions to an AI agent always asks in the popup)",
     "consent": "which OAuth consent screens a sign-up may accept (with sign_up and accept_terms): basic_only = basic "
                "identity (name, email, picture); any = broader access too (recorded in the key's history)",
+    "trusted_clicks": "real (trusted) mouse clicks through Chrome's debugger: delete_only = only a revoke's delete "
+                      "click, after page clicks had no effect; chooser = also this profile's own account row on "
+                      "Google/GitHub/Microsoft's account chooser, after a page click had no effect (nothing else on "
+                      "those pages)",
 }
 VALUE_HELP = {
     ("mint_approval", "terminal"): "a person types yes in the terminal that runs the create command (never over MCP)",
@@ -76,6 +81,9 @@ VALUE_HELP = {
     ("recipe_review", "trusted"): "a recipe the injection check flags is saved without a popup click (not after a "
                                   "page that hid instructions to an AI agent)",
     ("consent", "any"): "a sign-up may accept OAuth consent screens that ask for more than basic identity",
+    ("trusted_clicks", "chooser"): "sign-in may make one real click on this Chrome profile's own account in a "
+                                   "provider's account chooser (exact email match) when the page ignored a scripted "
+                                   "click",
 }
 SCHEMA = "keystand.settings/1"
 PROFILE_MAX = 200

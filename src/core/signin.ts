@@ -37,6 +37,7 @@ export const REASONS = [
   "no-route",
   "page-error",
   "too-many-steps",
+  "chooser-no-effect",
   // magic links (policy magic_links)
   "gmail-signed-out",
   "no-email",
@@ -73,7 +74,7 @@ export function termsUrl(url: unknown, domains: string[]): string | null {
 /** [kind, detail] pairs for the ledger, from the run's sign-in events (invalid ones are skipped). */
 /** Which payment signal stopped a sign-in (fixed codes; extension/signin.js PAY_SIGNALS). */
 export const PAY_SIGNALS = ["card-field", "stripe-frame", "braintree-frame", "paypal-frame", "path", "heading"];
-const STEP_OUTCOMES = ["clicked", "filled", "need-code", "need-link", "other"];
+const STEP_OUTCOMES = ["clicked", "filled", "need-code", "need-link", "trusted", "other"];
 
 /** The drive `signin` trace: one line per page the routine acted on (fixed codes only; not kept in key history). */
 export function signinSteps(events: unknown): string[] {

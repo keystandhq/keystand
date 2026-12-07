@@ -17,6 +17,7 @@ export const ENUMS = {
   delete_click_approval: ["popup", "trusted"],
   recipe_review: ["popup", "trusted"],
   consent: ["basic_only", "any"],
+  trusted_clicks: ["delete_only", "chooser"],
 } as const;
 export type EnumName = keyof typeof ENUMS;
 export const ENUM_NAMES = Object.keys(ENUMS) as EnumName[];
@@ -28,6 +29,7 @@ export const NAMES = [
   "delete_click_approval",
   "recipe_review",
   "consent",
+  "trusted_clicks",
 ] as const;
 export type Name = typeof NAMES[number];
 export interface Policy {
@@ -42,6 +44,7 @@ export interface Policy {
   delete_click_approval: string;
   recipe_review: string;
   consent: string;
+  trusted_clicks: string;
 }
 export type Value = boolean | string | string[];
 export const APPROVAL_DEFAULTS = Object.fromEntries(ENUM_NAMES.map((k) => [k, ENUMS[k][0]])) as Record<
@@ -77,6 +80,7 @@ export const PRESETS: Record<string, Partial<Policy>> = {
     mint_approval: "trusted",
     revoke_approval: "trusted_own",
     delete_click_approval: "trusted",
+    trusted_clicks: "chooser",
   },
 };
 export const isEnum = (k: string): k is EnumName => k in ENUMS;
@@ -102,6 +106,9 @@ export const HELP: Record<Name, string> = {
     "session that saw hidden instructions to an AI agent always asks in the popup)",
   consent: "which OAuth consent screens a sign-up may accept (with sign_up and accept_terms): basic_only = basic " +
     "identity (name, email, picture); any = broader access too (recorded in the key's history)",
+  trusted_clicks: "real (trusted) mouse clicks through Chrome's debugger: delete_only = only a revoke's delete " +
+    "click, after page clicks had no effect; chooser = also this profile's own account row on Google/GitHub/" +
+    "Microsoft's account chooser, after a page click had no effect (nothing else on those pages)",
 };
 export const VALUE_HELP: Record<string, string> = {
   "mint_approval=terminal": "a person types yes in the terminal that runs the create command (never over MCP)",
@@ -114,6 +121,8 @@ export const VALUE_HELP: Record<string, string> = {
   "recipe_review=trusted": "a recipe the injection check flags is saved without a popup click (not after a " +
     "page that hid instructions to an AI agent)",
   "consent=any": "a sign-up may accept OAuth consent screens that ask for more than basic identity",
+  "trusted_clicks=chooser": "sign-in may make one real click on this Chrome profile's own account in a provider's " +
+    "account chooser (exact email match) when the page ignored a scripted click",
 };
 export const SCHEMA = "keystand.settings/1";
 export const PROFILE_MAX = 200;
