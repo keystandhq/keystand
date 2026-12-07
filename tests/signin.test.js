@@ -382,6 +382,10 @@ test("payment: hidden Stripe/PayPal helper frames on a login page are not a stop
   assert.strictEqual(card.res.reason, "payment");
   assert.strictEqual(card.res.signal, "stripe-frame");
   assert.deepStrictEqual(card.clicks, []);
+  // Stripe's one-line Card Element: the frame is one text line tall (19.2px at 16px; click lab 2026-12-07)
+  const line = run(loginPage(["iframe", { src: "https://js.stripe.com/v3/elements-inner-card-placeholder.html", style: "width: 360px; height: 19.2px;" }]), LOGIN);
+  assert.strictEqual(line.res.reason, "payment");
+  assert.deepStrictEqual(line.clicks, []);
   assert.strictEqual(run(["body", ["h1", "Choose a plan"], ["button", "Continue"]], "https://app.example.com/onboarding").res.signal, "heading");
   const ev = S.signInEvent("signin", { route: "none", outcome: "stopped", reason: "payment", signal: "heading" });
   assert.strictEqual(ev.line, "signin: none stopped (payment: heading)");

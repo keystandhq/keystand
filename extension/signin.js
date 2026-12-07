@@ -203,7 +203,10 @@ function signInPage(arg) {
   // Really on screen: not display:none / visibility:hidden / opacity 0 anywhere up the tree, a usable size, and not
   // parked off the page. reCAPTCHA keeps its challenge frame ("recaptcha challenge expires in two minutes") loaded in a
   // hidden container at top:-10000px on every page that uses it; that is not a CAPTCHA shown to anyone.
-  const shown = (el) => {
+  // min: the smallest width/height that counts as shown. 20 for CAPTCHA widgets; payment frames pass 8, because
+  // Stripe's one-line Card Element frame is a single text line tall (19.2px at 16px) while its hidden helper frames are
+  // 1px (click lab, 2026-12-07).
+  const shown = (el, min = 20) => {
     if (!visible(el)) return false;
     try {
       if (typeof getComputedStyle === "function") {
@@ -215,7 +218,7 @@ function signInPage(arg) {
       }
       if (typeof el.getBoundingClientRect === "function") {
         const r = el.getBoundingClientRect();
-        if (r.width < 20 || r.height < 20) return false;
+        if (r.width < min || r.height < min) return false;
         const sx = window.scrollX || 0, sy = window.scrollY || 0;
         if (r.bottom + sy <= 0 || r.right + sx <= 0) return false; // above or left of the page: parked
       }
@@ -285,7 +288,7 @@ function signInPage(arg) {
     if (captcha.length || /\b(i'?m not a robot|verify (that )?you are (a )?human|are you a robot)\b/.test(bodyText)) return "captcha";
     // Payment fields actually on screen: Stripe.js, Braintree and PayPal load hidden helper frames on every page of a
     // site that uses them (login included); only a shown card field or payment frame counts.
-    const payShown = (sel) => all(sel).some(shown);
+    const payShown = (sel) => all(sel).some((el) => shown(el, 8));
     paySignal = payShown("input[autocomplete^=cc-]") ? "card-field"
       : payShown('iframe[src*="js.stripe.com"]') ? "stripe-frame"
       : payShown("iframe[src*=braintree i]") ? "braintree-frame"
