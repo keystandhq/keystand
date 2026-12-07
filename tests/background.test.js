@@ -9,7 +9,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 function load({ tabUrl = "https://platform.example.com/keys", fetchImpl, script } = {}) {
-  const store = { consent: { version: "disclosure-1" }, gmailConsent: { version: "gmail-1", on: true } }; // the person agreed on welcome.html, Gmail reading on
+  const store = { consent: { version: "automation-1" } }; // the person agreed to automation on welcome.html
   const calls = [];
   const tab = { id: 7, windowId: 1, url: tabUrl, title: "Keys", status: "complete" };
   const chrome = {

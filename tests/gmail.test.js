@@ -56,7 +56,7 @@ function fakeGmail({ rows, thread, clickOpens = true }) {
     }
   };
   const chrome = {
-    storage: { local: { get: async (k) => ({ [k]: ({ consent: { version: "disclosure-1" }, gmailConsent: { version: "gmail-1", on: true } })[k] }), set: async () => {}, remove: async () => {} } }, // agreed, Gmail on
+    storage: { local: { get: async (k) => ({ [k]: ({ consent: { version: "automation-1" } })[k] }), set: async () => {}, remove: async () => {} } }, // agreed to automation
     action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
     alarms: { create: () => {}, onAlarm: { addListener: () => {} } },
     runtime: { onStartup: { addListener: () => {} }, onInstalled: { addListener: () => {} }, onMessage: { addListener: () => {} }, getManifest: () => ({ version: "0.2.0" }), id: "fakeid" },

@@ -37,14 +37,15 @@ code or anything else from the internet. Recipes ship inside the extension, and 
 
 ## 2. What the extension reads in your browser
 
-When you first install it, the extension shows exactly what it reads and asks you to agree; until you do, it does
-nothing. To get a key, the extension opens and reads pages in your signed-in browser, but only:
+When you first install it, the extension asks you to agree to automation (signing in, signing up and reading emailed
+codes to sign up); until you do, it does nothing. Once paired, the helper keeps a local note of when you agreed
+(`~/.keystand/consents.json`: the consent version, the time and your Chrome profile's email). To get a key, the extension opens and reads pages in your signed-in browser, but only:
 
 - pages on the domains of the site you asked for a key from, as listed in that site's recipe;
 - that site's sign-in pages, and the sign-in and consent pages of Google, GitHub and Microsoft when you sign in with
   them;
-- your own Gmail, only when you turned on "Gmail sign-in codes" in the extension (off by default, its own consent)
-  **and** your settings allow emailed codes or sign-in links, and only to find the newest code or link from that
+- your own Gmail, only after you agreed to automation **and** while your settings allow emailed codes or sign-in
+  links (`keystand settings set email_codes off` turns it off), and only to find the newest code or link from that
   site's sender.
 
 It also reads your Chrome profile's email address, so the helper can send each job to the right Chrome profile and
@@ -54,6 +55,12 @@ It reads what it needs to finish the task (the buttons, fields and rows on those
 key) and passes it to the helper on your computer. It never reads or types a password. Page text that goes to your agent
 is limited to masked snapshots: key-like strings are hidden. Verification codes and sign-in links are used once and
 not stored.
+
+To revoke a key you asked to revoke, when the site ignores a normal click on its Delete button, the extension sends one
+real click through Chrome's debugger (and, only if you set `trusted_clicks chooser`, one click on your own account or
+Continue in a Google, GitHub or Microsoft sign-in page), so Chrome shows "Keystand started debugging this browser"
+until that job ends.
+It is never used to create keys, type anything or touch passwords.
 
 ## 3. What leaves your computer, and where it goes
 

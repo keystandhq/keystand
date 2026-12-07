@@ -97,85 +97,64 @@ function showShare(site, recipe) {
       h("button", { onclick: () => { box.hidden = true; } }, "Close")));
 }
 
-// Keystand works with a helper on this computer (127.0.0.1). Without it the extension does nothing on its own, and
-// the popup says so plainly, with the install command and the docs.
-const INSTALL_CMD = "curl -fsSL https://keystand.dev/install.sh | sh";
+// The popup is the toolbar state in words: what is going on, the one next action, the autonomy level (read-only;
+// the CLI's `keystand settings` changes it), Stop while a run goes, and the docs. Everything else is under "More".
+const SERVE_CMD = "cd ~ && keystand-helper serve";
 const DOCS_URL = "https://keystand.dev/docs/";
-function renderHelperMissing() {
-  const box = $("helper");
-  box.hidden = false;
-  fill(box,
-    h("b", {}, "Helper not running: install keystand"),
-    h("div", { class: "muted" }, "Keystand's extension works for the keystand command-line helper on this computer. Install it once:"),
-    h("code", {}, INSTALL_CMD),
-    h("div", { class: "muted" }, "then start the helper (it stays running) and pair this browser:"),
-    h("code", {}, "keystand-helper serve"),
-    h("div", { class: "row" },
-      h("a", { href: "#", onclick: (e) => { e.preventDefault(); openTab(DOCS_URL); } }, "Setup guide"),
-      h("button", { onclick: () => navigator.clipboard.writeText(INSTALL_CMD).then(() => say("Install command copied.")).catch(() => {}) }, "Copy command")));
+const setupPage = () => openTab(chrome.runtime.getURL("welcome.html"));
+const CHIP = { consent: "Setup", setup: "Not running", pair: "Pair", ready: "Ready", working: "Working", you: "Needs you", error: "Stopped", rec: "Learning" };
+const AUTONOMY = { full: "Full autonomy", ask: "Asks before new keys", custom: "Custom autonomy" };
+const ERRORS = { "needs-login": "you weren't signed in", "needs-consent": "automation isn't agreed yet", "no-recipe": "no recipe for that site",
+  "off-domain": "the site sent the tab elsewhere", "selector-miss": "a button wasn't found", "no-key": "no key appeared" };
+
+function cmdRow(text) {
+  return h("div", { class: "cmd" }, h("code", {}, text),
+    h("button", { onclick: (e) => navigator.clipboard.writeText(text).then(() => { e.target.textContent = "Copied"; }).catch(() => {}) }, "Copy"));
 }
 
-// The disclosure (welcome.html) must be agreed to before anything else works.
-function renderConsent() {
-  const box = $("consent");
-  box.hidden = false;
-  fill(box,
-    h("b", {}, "Review what Keystand does"),
-    h("div", { class: "muted" }, "Before it gets any key, Keystand shows exactly what it reads in your browser and where keys go. Nothing works until you agree."),
-    h("div", { class: "row" }, h("button", { class: "primary", onclick: () => openTab(chrome.runtime.getURL("welcome.html")) }, "Review and agree")));
-}
-
-// Reading sign-in codes from Gmail: its own consent, off by default, in addition to `keystand settings` email_codes.
-// Turning it on shows exactly what is read and needs a second, explicit click.
-const GMAIL_DISCLOSURE = "Keystand will open your Gmail in a background tab only while a key run you or your agent " +
-  "started is signing in to a site that emailed a code or sign-in link, and only when `keystand settings` allows emailed " +
-  "codes. It reads only the newest message from the sender that site's recipe names, takes the code or link, and closes " +
-  "the tab. It never reads other mail, never stores or sends anything from Gmail anywhere, and never sends it to Keystand's authors.";
-const setGmail = (on) => chrome.storage.local.set({ gmailConsent: { version: "gmail-1", on, at: new Date().toISOString() } });
-function renderGmail(on, asking = false) {
-  const box = $("gmail");
-  box.hidden = false;
-  if (on) {
-    return fill(box, h("b", {}, "Gmail sign-in codes: on"),
-      h("div", { class: "muted" }, "Keystand may read the newest message from a site's own sender during a sign-in it is running."),
-      h("div", { class: "row" }, h("button", { onclick: async () => { await setGmail(false); say("Gmail sign-in codes: off."); renderGmail(false); } }, "Turn off")));
-  }
-  if (asking) {
-    return fill(box, h("b", {}, "Read sign-in codes from Gmail?"),
-      h("div", { class: "muted" }, GMAIL_DISCLOSURE),
-      h("div", { class: "row" },
-        h("button", { class: "primary", onclick: async () => { await setGmail(true); say("Gmail sign-in codes: on."); renderGmail(true); } }, "I agree: read my sign-in codes"),
-        h("button", { onclick: () => renderGmail(false) }, "Cancel")));
-  }
-  fill(box, h("b", {}, "Gmail sign-in codes: off"),
-    h("div", { class: "muted" }, "Keystand never opens Gmail; a site that emails a code waits for you."),
-    h("div", { class: "row" }, h("button", { onclick: () => renderGmail(false, true) }, "Turn on…")));
+function renderNow(s) {
+  const st = s.state || "ready";
+  $("chip").dataset.s = st;
+  $("chip-text").textContent = CHIP[st] || st;
+  const title = (t, pill) => h("div", { class: "title" }, t, pill ? h("span", { class: "pill" }, pill) : null);
+  const line = (...t) => h("div", { class: "muted" }, ...t);
+  const stop = s.runs ? h("div", { class: "row" }, h("button", { class: "stop", onclick: async () => {
+    const r = await send({ type: "stop-runs" });
+    say(r && r.ok ? "Stopping at the next step." : "Nothing to stop.");
+  } }, s.stopping ? "Stopping…" : "Stop")) : null;
+  const views = {
+    consent: () => [title("Finish setup", "Action needed"), line("Agree to automation on the setup page."),
+      h("div", { class: "row" }, h("button", { class: "primary", onclick: setupPage }, "Open setup"))],
+    setup: () => [title("Start Keystand"), line("Run this in a terminal:"), cmdRow(SERVE_CMD),
+      line("Not installed yet? ", h("a", { href: "#", onclick: (e) => { e.preventDefault(); setupPage(); } }, "Open setup"))],
+    pair: () => [title("Pair this browser", "Action needed"), line("Run in a terminal:"),
+      s.nextPairCode ? cmdRow(`keystand pair ${s.nextPairCode}`) : line("Making a code…"),
+      line("Only pair if you just started keystand yourself.")],
+    ready: () => [title("Ready"), line("Your agent can run ", h("code", {}, "keystand get <site>"), ".")],
+    working: () => [title("Getting a key"), line("Keystand is working in a tab of this browser."), stop],
+    you: () => [title("Needs you", "Action needed"),
+      line(s.human === "LOGIN" ? "Sign in on the tab Keystand opened." : s.human ? "Finish the step on the tab Keystand opened."
+        : "See below."), stop],
+    error: () => [title("The last run stopped"),
+      line(`${ERRORS[s.error && s.error.kind] || (s.error && s.error.kind) || "unknown"}${s.error && s.error.site ? ` (${s.error.site})` : ""}`),
+      h("div", { class: "row" }, h("button", { onclick: async () => { await send({ type: "dismiss-error" }); render(); } }, "Dismiss"))],
+    rec: () => [title("Learning this site"), line("Make a key as usual, then save the recipe under More.")],
+  };
+  fill($("now"), (views[st] || views.ready)());
+  const a = AUTONOMY[s.autonomy];
+  $("autonomy").hidden = !a;
+  if (a) fill($("autonomy"), `${a} · change with `, h("code", {}, "keystand settings"));
 }
 
 async function render() {
   const s = await send({ type: "status" });
-
-  // two helpers: keystand (Deno, 8798) and keystand-py (Python, 8799); name the one that answers
-  const up = [s.nextServer && "keystand", s.server && "keystand-py"].filter(Boolean);
-  fill($("server"),
-    h("span", { class: "dot", style: `background:${up.length ? "#2a2" : "#bbb"}` }),
-    up.length ? `Agent helper connected (${up.join(", ")})` : "Agent helper not running");
-  $("helper").hidden = true;
-  if (!up.length) renderHelperMissing();
+  renderNow(s);
   if (!s.consent) {
-    renderConsent();
-    for (const id of ["learn", "learned", "gmail"]) $(id).hidden = true;
+    $("more").hidden = true;
     return;
   }
-  $("consent").hidden = true;
-  renderGmail(s.gmail);
-  // keystand (the Deno helper on 8798) asks to pair once: the human confirms this code in a terminal.
-  if (s.nextPairCode) {
-    $("pair").hidden = false;
-    fill($("pair"), h("b", {}, "Pair keystand"), h("div", {}, "Run in a terminal: "),
-      h("code", {}, `keystand pair ${s.nextPairCode}`),
-      h("div", { class: "muted" }, "Only pair if you just started keystand yourself."));
-  }
+  $("more").hidden = false;
+  if (s.recording) $("more").open = true;
 
   if (s.recording) {
     const steps = (s.rec && s.rec.steps) || [];
@@ -196,7 +175,6 @@ async function render() {
         h("button", { onclick: async () => {
           await chrome.storage.local.set({ recording: false });
           await chrome.storage.local.remove("rec");
-          chrome.action.setBadgeText({ text: "" });
           render();
         } }, "Cancel")));
   } else {
@@ -241,7 +219,13 @@ async function renderApprovals() {
       h("button", { onclick: async () => { await send({ type: "approval-answer", id: it.id, approved: false }); renderApprovals(); } }, "Deny")))));
 }
 
+
 $("request").href = requestUrl();
+$("docs").addEventListener("click", (e) => { e.preventDefault(); openTab(DOCS_URL); });
+$("setup").addEventListener("click", (e) => { e.preventDefault(); setupPage(); });
 render();
 renderManual();
 renderApprovals();
+// The state moves while the popup is open (a run starts, a sign-in waits, pairing completes): only the top card follows
+// it, so the learn form's inputs are never wiped.
+setInterval(async () => { try { renderNow(await send({ type: "status" })); } catch (_) {} }, 2000);
