@@ -23,3 +23,6 @@ tests/e2e/.out/
 # the extension's bundled recipe snapshot: fetched and verified at release time (release.yml), never committed
 extension/recipes.json
 extension/recipes.json.sig
+
+# private maintainer notes (Claude Code loads it)
+CLAUDE.local.md

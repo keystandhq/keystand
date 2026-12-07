@@ -17,7 +17,7 @@ without asking ([docs/settings.md](docs/settings.md)). Each site's flow is learn
 once (an agent explores it or a human demonstrates it) and saved as a **recipe**: declarative data, no secrets.
 
 - **It is** the key getter and lifecycle tracker for dashboard-only sites. Others make agent accounts with scripts
-  (AgentKeys) or only store keys you already have (authsome, 1Password, Doppler, OneCLI/TwoCLI; `research.md`).
+  (AgentKeys) or only store keys you already have (authsome, 1Password, Doppler, OneCLI/TwoCLI).
 - **It isn't** a password manager or gateway: it *delivers into* what the user already uses. OAuth-only sites
   (e.g. Mobbin) aren't the core: track and disconnect them, don't rebuild token refresh.
 - **Breadth moat:** first-party signed recipes only. Users teach sites privately; Share / `recipe submit` opens a
@@ -176,8 +176,7 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
   bare click and a pointer sequence had no effect, and only for: a revoke's delete click (always), and, with the setting
   `trusted_clicks chooser` (off by default; a human loosens it at a TTY), ONE click on a provider's sign-in page
   (Google/GitHub/Microsoft) on the profile's own exact-email account row or that page's single Continue/Accept,
-  verified with `elementFromPoint`. Never for mints, fills, passwords, CAPTCHAs or anything else (decided 2026-12-07;
-  `docs/open-questions.md`).
+  verified with `elementFromPoint`. Never for mints, fills, passwords, CAPTCHAs or anything else (decided 2026-12-07).
 - A link that only *names* an action is not the control (e.g. a "Delete API key" `<a>` that opens the docs).
 
 ### Revoke (row-scoped, every check must pass)
@@ -296,9 +295,8 @@ first on PATH)
 **Teaching a site:** `keystand learn` ([docs/recipes.md](docs/recipes.md#teaching-a-new-site)). **Stop before the final
 create click unless the human approved a key on that account** (or `mint_approval` is `trusted`). Site-specific lessons go in the recipe's `note`.
 
-**Dev machines:** also runs on devbox (Intel, macOS 12; `user@devbox` over Tailscale) via `dev serve` at
-https://devbox.example.ts.net (LaunchAgent `com.example.dev-serve`, runs from `~/dev-serve` because launchd
-can't read `~/Documents`).
+**Maintainer notes:** machine-specific and private notes live in a gitignored `CLAUDE.local.md` beside this file
+(Claude Code loads it too) and in the private `keystand-internal` repo.
 
 ## The website (`site/`)
 
@@ -309,9 +307,8 @@ can't read `~/Documents`).
   the styles from `design/tokens.css`; `/terms/` comes from `legal/terms.md`.
 - Key pages: the how-to question is answered with at most 6 one-line manual steps, then always the Keystand command;
   no HowTo schema; no key formats anywhere on the site (both tested).
-- `review: "pending"` = built but noindex and unlisted until a human approves. `site/swarm/swarm.py` drafts with
-  Gemini into `site/drafts/` (never `site/data`), `validate.py` checks, a human promotes.
-- Voice and hard rules: `site/STYLE.md`. Plan: [docs/distribution-plan.md](docs/distribution-plan.md).
+- `review: "pending"` = built but noindex and unlisted until a human approves.
+- Voice and hard rules: `site/STYLE.md`.
 
 ## Conventions
 
@@ -320,11 +317,7 @@ can't read `~/Documents`).
 - In-page functions (`doStep`, `readKey`, `listKeyRows`, `describePage`, `pageAccount`) must be self-contained;
   they are serialised into the page.
 - Paths are relative to the script, never a hardcoded checkout folder.
-- Commit with descriptive messages; `origin` is private: github.com/indraneelk/keystand. Issues go to
-  `indraneelk/keystand`.
-- Renaming: [docs/naming.md](docs/naming.md) lists every place the name lives (contracts, files, display text,
-  outside the repo) with a runbook; `tools/name_audit.sh [name]` counts what's left. Brand constants per build are
-  planned, not built.
+- Commit with descriptive messages; `origin` is github.com/indraneelk/keystand. Issues go to `indraneelk/keystand`.
 
 ## Renamed (compat)
 

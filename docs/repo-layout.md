@@ -24,9 +24,9 @@ What each file and folder holds. CLAUDE.md has the short map.
 - `tools/`: `sign_bundle.py` (keygen/sign/verify/pubkey), `verify_bundle.js` (WebCrypto verify), `schema_check.py`, `pii_check.py`, `canary.sh` + `com.keystand.canary.plist` (nightly canary, not installed), `compile.ts` (the host binaries) and `release.ts` (cross-compiled release archives, SHA256SUMS, extension zip, Homebrew formula, npm staging; [release.md](release.md)).
 - `tests/`: `python3 -m unittest discover tests` and `node --test tests/` (no browser; stub HTTP clients and threads; ephemeral keys only). `tests/fakes/fakecli.py` fakes every store CLI; `_kg.py` puts the fakes first on PATH for every test. `tests/minidom.js` + `tests/recordings/*.json` replay sanitized pages/responses through the engine (keys are `@@FAKEKEY(prefix,len)@@` placeholders, never key strings).
 - `skills/keystand/SKILL.md`: the agent skill; `keystand skill-md` (and `keystand-py skill-md`) print it.
-- `docs/latchkey-adoption-plan.md`: which Latchkey ideas were adopted (engine 3) and why. `docs/stores-plan.md`: stores, `where`, `rotate` (the plan they were built from, with the capability table).
+- `docs/stores-plan.md`: stores, `where`, `rotate` (the plan they were built from, with the capability table).
 - `.github/`: `ci.yml`, `publish.yml` (recipe feed), `release.yml` (tag -> draft release), `site.yml` (Cloudflare Pages deploy), issue forms (recipe-submission, broken-recipe, request-site), PR template.
-- `research.md`: competitors, threats, demand and naming. `docs/recipe-system-plan.md`: the plan this recipe system was built from.
+- `docs/recipe-system-plan.md`: the plan this recipe system was built from.
 
 - `keyrack`, `keygal`: symlinks to `keystand-py` (old names, same behaviour).
 - `site/install.sh` (served as keystand.dev/install.sh), `packages/npm/keystand/` (the npm launcher; platform packages are staged by `tools/release.ts npm`), `packaging/homebrew/keystand.rb` (formula template), `packaging/macos/entitlements.plist` (hardened-runtime signing). See [release.md](release.md).
@@ -39,6 +39,6 @@ What each file and folder holds. CLAUDE.md has the short map.
   `tests/fixtures/masks/patterns.seed.json`.
 - `sites/registry.json`: the domain registry (site -> domains, docs hosts, evidence).
 - `recipes/v2/`: generated v2 copies (`recipe convert`); v1 files in `recipes/` are the source of truth.
-- `site/`: the public website generator (see [distribution-plan.md](distribution-plan.md)): `build.ts`, `data/`,
+- `site/`: the public website generator: `build.ts`, `data/`,
   `drafts/`, `swarm/`, `STYLE.md`.
 - `kggmail.py`: the Python-only Gmail API connection (`keystand-py gmail`).

@@ -154,7 +154,7 @@ your framework's own `.env` loading (Next, Vite, python-dotenv, …), or GitHub 
 }
 ```
 
-- Clicks match by selector first, then by visible text, so recipes survive small UI changes. Engine 3 (2026-12-04, ideas from Latchkey; `docs/latchkey-adoption-plan.md`) adds:
+- Clicks match by selector first, then by visible text, so recipes survive small UI changes. Engine 3 (2026-12-04, ideas from Latchkey) adds:
   - `text` as a list of alternatives, `textRe` (anchored, case-insensitive, lint-checked), `pick: "first"|"last"|N`, a `select` step for native dropdowns, and `{date+N}` fills;
   - `expect: "<selector>"` on a click: re-click until it appears (a `mints` click only if *nothing* changed, not even a request);
   - `readKey {from: "response", urlPrefix, prefix}`: take the key from the create request's response instead of the page;

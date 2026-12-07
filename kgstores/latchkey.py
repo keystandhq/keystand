@@ -1,6 +1,6 @@
 """Latchkey (github.com/imbue-ai/latchkey) via `latchkey auth set` (write-only, opt-in, experimental).
 
-From Latchkey's README/SKILL.md as read for docs/research/latchkey.md (2026-12-04), not re-checked
+From Latchkey's README/SKILL.md as read on 2026-12-04, not re-checked
 against upstream docs here, hence experimental: `latchkey auth set <service> -H "Authorization: Bearer
 <key>"` stores a header that `latchkey curl ...` later injects. It takes the credential only on the
 command line, where other local users' `ps` and shell audit tools can see it. Keystand therefore refuses

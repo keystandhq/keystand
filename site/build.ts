@@ -11,7 +11,7 @@
 //   legal/terms.md          the /terms/ page (same source as the extension's copy)
 //   legal/privacy.md        the /privacy/ page (same source as the extension's copy)
 //   site/install.sh         served as /install.sh (docs/release.md)
-// A site gets a page only when it has site/data/<site>.json (the human-reviewed gate; see docs/distribution-plan.md).
+// A site gets a page only when it has site/data/<site>.json (the human-reviewed gate).
 //
 // Rules (site/STYLE.md): a key page keeps the question people search for ("How to get an X API key"), answers it
 // with at most MAX_STEPS one-line manual steps, and then always with the Keystand command. No HowTo schema. Key

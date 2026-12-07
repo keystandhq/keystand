@@ -89,7 +89,7 @@ Store, Chrome sync installs it on every computer of that profile.
   from 1Password".
 - `keystand check <site>` tests the key (the value is there) and writes a state change back.
 - `rotate` / `revoke` explain they need a machine with Chrome. A later feature may let the machine ask one (approved
-  in the browser, key delivered to the vault, never to the requester); see `docs/open-questions.md`.
+  in the browser, key delivered to the vault, never to the requester).
 
 ## Store by store
 
