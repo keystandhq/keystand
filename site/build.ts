@@ -9,6 +9,8 @@
 //   recipes/<site>.json     verified level + date (notes are never published: same rule as the feed)
 //   docs/*.md, src/cli/main.ts, skills/keystand/SKILL.md   the /docs/ section (site/docs.ts)
 //   legal/terms.md          the /terms/ page (same source as the extension's copy)
+//   legal/privacy.md        the /privacy/ page (same source as the extension's copy)
+//   site/install.sh         served as /install.sh (docs/release.md)
 // A site gets a page only when it has site/data/<site>.json (the human-reviewed gate; see docs/distribution-plan.md).
 //
 // Rules (site/STYLE.md): a key page keeps the question people search for ("How to get an X API key"), answers it
@@ -790,21 +792,26 @@ function renderFreeMd(pages: Page[]): string {
 
 // ---------- terms ----------
 
-/** /terms/ from legal/terms.md: the same source tools/build_legal.py turns into the extension's copy. */
-async function renderTerms(): Promise<string> {
-  const src = await Deno.readTextFile(`${ROOT}legal/terms.md`);
+/** /terms/ and /privacy/ from legal/*.md: the same sources tools/build_legal.py turns into the extension's copies. */
+const LEGAL: Record<string, string> = {
+  terms:
+    `The terms for using ${BRAND}: the CLI and helper, the Chrome extension, the signed recipe feed and this website. Provided as is, without warranty.`,
+  privacy:
+    `How ${BRAND} handles your data: it runs on your computer, your API keys never reach us, and there is no analytics or telemetry.`,
+};
+async function renderTerms(name = "terms"): Promise<string> {
+  const src = await Deno.readTextFile(`${ROOT}legal/${name}.md`);
   const [first, ...rest] = src.split("\n");
   const title = first.replace(/^#\s+/, "").trim();
   const { html, headings } = md(rest.join("\n"), { base: "legal" });
   const toc = headings.filter((h) => h.level === 2);
   return layout({
     title: `${title} · ${BRAND}`,
-    desc:
-      `The terms for using ${BRAND}: the CLI and helper, the Chrome extension, the signed recipe feed and this website. Provided as is, without warranty.`,
-    url: `${SITE_URL}/terms/`,
+    desc: LEGAL[name],
+    url: `${SITE_URL}/${name}/`,
     body: `<div class="wrap docs"><div></div><article class="docs-body"><h1>${
       esc(title)
-    }</h1>${html}<p class="from">From <a href="${GITHUB_URL}/blob/main/legal/terms.md">legal/terms.md</a>, rendered when the site is built.</p></article>${
+    }</h1>${html}<p class="from">From <a href="${GITHUB_URL}/blob/main/legal/${name}.md">legal/${name}.md</a>, rendered when the site is built.</p></article>${
       toc.length > 1
         ? `<nav class="docs-toc" aria-label="On this page"><p class="label">On this page</p>${
           toc.map((h) => `<a href="#${h.id}">${esc(h.text)}</a>`).join("")
@@ -848,7 +855,8 @@ export async function build(out = OUT): Promise<string[]> {
   await put("index.html", renderIndex(pages));
   await put("keys/index.html", renderKeysIndex(pages));
   for (const [rel, text] of buildDocs(pages.length).files) await put(rel, text);
-  await put("terms/index.html", await renderTerms());
+  await put("terms/index.html", await renderTerms("terms"));
+  await put("privacy/index.html", await renderTerms("privacy"));
   for (const p of pages) {
     await put(`keys/${p.site}/index.html`, renderPage(p, pages));
     await put(`keys/${p.site}.md`, renderMd(p, pages));
@@ -930,6 +938,8 @@ export async function build(out = OUT): Promise<string[]> {
     ].join("\n"),
   );
   await put("robots.txt", `User-agent: *\nAllow: /\n\nSitemap: ${SITE_URL}/sitemap.xml\n`);
+  // curl -fsSL https://keystand.dev/install.sh | sh  (the release installer; tests/deno/install_test.ts)
+  await put("install.sh", await Deno.readTextFile(`${ROOT}site/install.sh`));
   const lastmod = (p: Page) => [facts(p).checked, p.recipe?.verified?.at].filter(Boolean).sort().at(-1);
   const newest = pages.map(lastmod).filter(Boolean).sort().at(-1);
   await put(
@@ -941,6 +951,7 @@ export async function build(out = OUT): Promise<string[]> {
         `  <url><loc>${SITE_URL}/free-ai-api-keys/</loc><lastmod>${newest}</lastmod></url>`,
         ...docsUrls(pages.length).map((u) => `  <url><loc>${SITE_URL}${u}</loc></url>`),
         `  <url><loc>${SITE_URL}/terms/</loc></url>`,
+        `  <url><loc>${SITE_URL}/privacy/</loc></url>`,
         ...cats.flatMap(([c, ps]) =>
           ps.length >= 2
             ? [

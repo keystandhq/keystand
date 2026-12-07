@@ -37,6 +37,11 @@ const keyPages = (files: string[]) => files.filter((f) => /^keys\/[^/]+\/index\.
 Deno.test("site builds, and no page carries an email or a key-shaped string", () =>
   withSite(async (out, files) => {
     assert(files.includes("llms.txt") && files.includes("sitemap.xml") && files.includes("keys/index.json"));
+    // https://keystand.dev/install.sh is site/install.sh byte for byte (tests/deno/install_test.ts tests the script)
+    assertEquals(
+      await read(out, "install.sh"),
+      await Deno.readTextFile(new URL("../../site/install.sh", import.meta.url)),
+    );
     for (const rel of files) {
       const text = await read(out, rel);
       // URLs (sources, docs) may hold long ids; everything else may not.

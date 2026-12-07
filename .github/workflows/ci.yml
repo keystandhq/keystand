@@ -77,3 +77,21 @@ jobs:
 
       - name: No emails or keys in tracked files
         run: python3 tools/pii_check.py
+
+      - name: npm wrapper (packages/npm/keystand) has no install scripts and packs
+        run: |
+          for f in packages/npm/keystand/lib/run.js packages/npm/keystand/bin/*.js; do node --check "$f"; done
+          (cd packages/npm/keystand && npm pack --dry-run)
+
+  workflows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: actionlint (it also shellchecks run blocks) and shellcheck on site/install.sh
+        run: |
+          d="$(mktemp -d)"
+          curl --proto '=https' --tlsv1.2 -fsSL -o "$d/al.tgz" \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.7/actionlint_1.7.7_linux_amd64.tar.gz
+          tar -xzf "$d/al.tgz" -C "$d" actionlint
+          "$d/actionlint" -color
+          shellcheck -s sh site/install.sh
