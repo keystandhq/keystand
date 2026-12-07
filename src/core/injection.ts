@@ -1047,7 +1047,11 @@ export function keyProblem(candidate: unknown, o: KeyOpts = {}): string | null {
   const k = isStr(candidate) ? candidate.trim() : "";
   if (!k) return "empty";
   if (k.length > (o.maxLength ?? 1024) || /\s/.test(k)) return "not a single key";
-  if (!KEY_FULL.test(k)) return "not key-shaped";
+  if (!KEY_FULL.test(k)) {
+    // an `id:secret` key (fal): allowed only when the brief's regex is given and each half is key-shaped
+    const halves = k.split(":");
+    if (!(o.regex && halves.length === 2 && halves.every((h) => KEY_FULL.test(h)))) return "not key-shaped";
+  }
   if (o.prefix && !k.startsWith(o.prefix)) return `does not start with ${o.prefix}`;
   if (o.regex) {
     let re: RegExp | null = null;

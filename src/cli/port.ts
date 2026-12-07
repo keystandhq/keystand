@@ -204,6 +204,7 @@ export async function cmdDriveExtra(c: Ctx, cmd: string, pos: string[], f: Flags
   const asJson = !!f["--json"];
   const b: Record<string, unknown> = {};
   if (str(f, "--profile")) b.profile = str(f, "--profile");
+  if (str(f, "--session")) b.session = str(f, "--session"); // a named session: this agent's own tab
   if (cmd === "rowclick") {
     if (pos.length < 2) throw new UsageError(DRIVE_USAGE.rowclick);
     [b.siteKeyId, b.text] = pos;
