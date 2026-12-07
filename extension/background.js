@@ -488,6 +488,9 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
         magic_links: pol.magic_links } }).catch(() => null);
     if (!r) { say(route || "none", "stopped", "page-error"); return false; }
     if (r.outcome === "stopped") { say(r.route, "stopped", r.reason, r.signal); return false; }
+    // One trace line per step (fixed codes only), so a run that loops shows what it did on each page.
+    { const rt = SIGNIN_ROUTES.includes(r.route) ? r.route : "none", oc = /^(clicked|filled|need-code|need-link)$/.test(r.outcome) ? r.outcome : "other";
+      log.push({ event: "signin-step", step: n + 1, where, route: rt, outcome: oc, at: new Date().toISOString() }); }
     route = route || r.route;
     if (r.outcome === "need-code") {
       const out = await gmailFetch({ from: cfg.emailCode.from, since: cfg.emailCode.since || 10, want: "code" }, {}, tabId).catch(() => null);

@@ -650,7 +650,7 @@ async function magicRun({ links, landing, top, policy = { ...ALL, magic_links: t
 test("background magic link: one valid link -> opened in the run's tab, the Gmail tab closed, nothing of it logged", async () => {
   const r = await magicRun({ links: [{ href: MAGIC, text: "Sign in" }], landing: "https://app.example.com/dashboard" });
   assert.strictEqual(r.ok, true);
-  assert.deepStrictEqual(r.log.map((e) => e.line), ["signin: magic-link ok"]);
+  assert.deepStrictEqual(r.log.filter((e) => e.event !== "signin-step").map((e) => e.line), ["signin: magic-link ok"]);
   assert.deepStrictEqual(r.updates, [[7, MAGIC]], "the run's own tab, nothing else navigated");
   assert.deepStrictEqual(r.removed, [9], "the Gmail tab is closed");
   assert.ok(r.calls.some((c) => c[0] === "create" && c[1] === false), "Gmail opened in a background tab");
@@ -661,14 +661,14 @@ test("background magic link: one valid link -> opened in the run's tab, the Gmai
 
 test("background magic link: two links, wrong sender, stale, off-domain landing -> stopped with a fixed reason", async () => {
   const two = await magicRun({ links: [{ href: MAGIC, text: "Sign in" }, { href: "https://app.example.com/auth/magic?token=other", text: "Sign in" }] });
-  assert.deepStrictEqual([two.ok, two.log.map((e) => e.line), two.updates], [false, ["signin: magic-link stopped (links-several)"], []]);
+  assert.deepStrictEqual([two.ok, two.log.filter((e) => e.event !== "signin-step").map((e) => e.line), two.updates], [false, ["signin: magic-link stopped (links-several)"], []]);
   const wrong = await magicRun({ links: [{ href: MAGIC, text: "Sign in" }], top: { signedIn: true, rows: 1, email: "someone.else@example.net", at: Date.now() } });
-  assert.deepStrictEqual([wrong.log.map((e) => e.line), wrong.updates], [["signin: magic-link stopped (wrong-sender)"], []]);
+  assert.deepStrictEqual([wrong.log.filter((e) => e.event !== "signin-step").map((e) => e.line), wrong.updates], [["signin: magic-link stopped (wrong-sender)"], []]);
   assert.ok(!wrong.calls.some((c) => c[3] === "gmailOpenRow"), "a message from someone else is never opened");
   const stale = await magicRun({ links: [{ href: MAGIC, text: "Sign in" }], top: { signedIn: true, rows: 1, email: SENDER, at: Date.now() - 3600000 } });
-  assert.deepStrictEqual(stale.log.map((e) => e.line), ["signin: magic-link stopped (message-stale)"]);
+  assert.deepStrictEqual(stale.log.filter((e) => e.event !== "signin-step").map((e) => e.line), ["signin: magic-link stopped (message-stale)"]);
   const off = await magicRun({ links: [{ href: MAGIC, text: "Sign in" }], landing: "https://phish.example.net/landing" });
-  assert.deepStrictEqual([off.ok, off.log.map((e) => e.line)], [false, ["signin: magic-link stopped (off-domain)"]]);
+  assert.deepStrictEqual([off.ok, off.log.filter((e) => e.event !== "signin-step").map((e) => e.line)], [false, ["signin: magic-link stopped (off-domain)"]]);
   assert.ok(!JSON.stringify(off.log).includes("phish"), "never the landing URL either");
 });
 
