@@ -628,6 +628,19 @@
         "https://play.cartesia.ai/keys",
         "https://docs.cartesia.ai"
       ]
+    },
+    "speechmatics": {
+      "domains": [
+        "portal.speechmatics.com",
+        "speechmatics.com",
+        "auth.speechmatics.com",
+        "asr.api.speechmatics.com"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://portal.speechmatics.com/manage-access",
+        "https://docs.speechmatics.com"
+      ]
     }
   }
 }
