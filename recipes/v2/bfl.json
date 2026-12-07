@@ -1,0 +1,113 @@
+{
+  "format": "keystand.recipe/2",
+  "envVar": "BFL_API_KEY",
+  "startUrl": "https://dashboard.bfl.ai/",
+  "keysPage": "https://dashboard.bfl.ai/",
+  "loginPatterns": [
+    "auth.bfl.ai",
+    "/login",
+    "/signup",
+    "/onboarding",
+    "accounts.google.com"
+  ],
+  "steps": [
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Dashboard"],
+        ["text/Dashboard"]
+      ],
+      "keystand": {
+        "note": "Sidebar link; the site's pages sit under /<org id>/..."
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/D Default"],
+        ["text/D Default"]
+      ],
+      "keystand": {
+        "note": "The default project's link (project named Default)"
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Manage keys"],
+        ["text/Manage keys"]
+      ],
+      "keystand": {
+        "note": "Opens /<org id>/<project id>/api/keys"
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Add Key"],
+        ["text/Add Key"]
+      ],
+      "keystand": {
+        "note": "Opens the Create New API Key dialog"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.fill",
+      "parameters": {
+        "selectors": [
+          ["#keyName"]
+        ],
+        "value": "{label}",
+        "note": "Name field"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.mint",
+      "parameters": {
+        "selectors": [
+          ["aria/Create Key"],
+          ["text/Create Key"]
+        ],
+        "note": "Mints; dialog shows the key once"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.readKey",
+      "parameters": {
+        "prefix": "bfl_"
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/I've Saved My Key"],
+        ["text/I've Saved My Key"]
+      ]
+    }
+  ],
+  "check": {
+    "url": "https://api.bfl.ai/v1/credits",
+    "header": "x-key",
+    "value": "{key}",
+    "method": "GET",
+    "note": "no key 403, malformed key 422, valid key 200 (live)"
+  },
+  "docs": ["https://docs.bfl.ai"],
+  "site": "bfl",
+  "domains": [
+    "dashboard.bfl.ai",
+    "bfl.ai",
+    "api.bfl.ai",
+    "auth.bfl.ai"
+  ],
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-08T00:00:00Z",
+  "verified": {
+    "level": "minted",
+    "at": "2026-12-08",
+    "notes": "Live: Google SSO sign-up, onboarding choice made; learn run minted a key; get --new minted a second, read after the mint, check valid. Revoke not run: the keys list lives under /<org id>/<project id>/api/keys, so a revoke job that starts at keysPage cannot reach it (revoke job: 'Key list didn't load')."
+  }
+}

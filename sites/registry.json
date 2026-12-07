@@ -641,6 +641,19 @@
         "https://portal.speechmatics.com/manage-access",
         "https://docs.speechmatics.com"
       ]
+    },
+    "bfl": {
+      "domains": [
+        "dashboard.bfl.ai",
+        "bfl.ai",
+        "api.bfl.ai",
+        "auth.bfl.ai"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://dashboard.bfl.ai/",
+        "https://docs.bfl.ai"
+      ]
     }
   }
 }
