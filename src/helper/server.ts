@@ -395,8 +395,11 @@ export class Helper {
   }
 
   // ---------- sessions ----------
-  async startSession(site: string, label?: string): Promise<Session | string> {
+  async startSession(site: string, label?: string, name?: string): Promise<Session | string> {
     if (!pyMatch(SITE_RE, site)) return "bad site name";
+    if (name !== undefined && !/^[a-z0-9][a-z0-9-]{0,31}$/.test(name)) {
+      return "bad session name (a-z, 0-9, -; up to 32)";
+    }
     const [recipe] = await resolveRecipe(site, { ...this.o.places, warn: () => {} });
     const reg = this.o.registry?.sites?.[site]?.domains;
     let domains: string[] = Array.isArray(reg) && reg.length
@@ -415,7 +418,7 @@ export class Helper {
     if (label !== undefined && fillProblem(label)) return `bad label: ${fillProblem(label)}`;
     const today = new Date().toISOString().slice(0, 10).replaceAll("-", "");
     const s: Session = {
-      id: randomHex(12),
+      id: name ?? randomHex(12), // a named session (--session NAME) lets parallel agents keep their own tab
       site,
       domains,
       loginPatterns: Array.isArray(recipe?.loginPatterns) ? recipe!.loginPatterns : [],
@@ -425,7 +428,7 @@ export class Helper {
       expires: Date.now() + SESSION_SECONDS * 1000,
     };
     this.sessions.set(s.id, s);
-    this.current = s.id;
+    if (!name) this.current = s.id; // a named session never becomes the shared default
     return s;
   }
 
@@ -686,7 +689,11 @@ export class Helper {
         return json(200, this.lastFeed);
       }
       case "/session/start": {
-        const s = await this.startSession(String(b.site ?? ""), typeof b.label === "string" ? b.label : undefined);
+        const s = await this.startSession(
+          String(b.site ?? ""),
+          typeof b.label === "string" ? b.label : undefined,
+          typeof b.session === "string" && b.session ? b.session : undefined,
+        );
         return typeof s === "string" ? json(400, { error: s }) : json(200, this.sessionView(s));
       }
       case "/session/end": {

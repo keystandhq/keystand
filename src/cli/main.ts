@@ -49,6 +49,7 @@ interface Args {
   multi: Record<string, string[]>;
 }
 const VALUED = new Set([
+  "--session",
   "--out",
   "--tier",
   "--perm",

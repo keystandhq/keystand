@@ -208,6 +208,7 @@ export async function cmdSession(c: Ctx, pos: string[], flags: Record<string, st
     if (!site) throw new UsageError("session start <site> [--label L]");
     const r = await req(c, "POST", "/session/start", {
       site,
+      ...(typeof flags["--session"] === "string" ? { session: flags["--session"] } : {}),
       ...(typeof flags["--label"] === "string" ? { label: flags["--label"] } : {}),
     });
     if (!r) return 1;
@@ -219,7 +220,12 @@ export async function cmdSession(c: Ctx, pos: string[], flags: Record<string, st
     ]);
   }
   if (sub === "end") {
-    const r = await req(c, "POST", "/session/end", {});
+    const r = await req(
+      c,
+      "POST",
+      "/session/end",
+      typeof flags["--session"] === "string" ? { session: flags["--session"] } : {},
+    );
     if (!r) return 1;
     return report(c, r[0], r[1], asJson, (d) => [d.ended ? `ended ${d.ended}` : "no session"]);
   }
@@ -244,6 +250,7 @@ export async function cmdDrive(
   const b: Obj = { cwd: Deno.cwd() }; // the project's .keystand.json may tighten the sign-in policy
   if (typeof flags["--profile"] === "string") b.profile = flags["--profile"];
   if (typeof flags["--epoch"] === "string") b.epoch = flags["--epoch"];
+  if (typeof flags["--session"] === "string") b.session = flags["--session"]; // a named session: this agent's own tab
   if (cmd === "signin") {
     if (pos.length) throw new UsageError("signin [--route sso|email|autofill|auto] [--email-from SENDER]");
     if (typeof flags["--route"] === "string") b.route = flags["--route"];
