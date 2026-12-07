@@ -1958,6 +1958,33 @@ async function handleNextJob(job) {
       return handleJob(job, { next: true });
     case "revoke":
       return handleJob(job);
+    case "cfaccounts": {
+      // `cloudflare setup` / `get cloudflare` when the token creator can't list accounts: the account id(s) from
+      // dash.cloudflare.com's URL path and account switcher, in this profile's own background tab (closed after).
+      // Public ids only; the answer goes to the helper, never through a snapshot. Clicks and types nothing.
+      const recipe = a.recipe || {};
+      const url = "https://dash.cloudflare.com/";
+      if (!onDomain(url, recipeDomains(recipe))) throw new RunError("off-domain", "dash.cloudflare.com isn't on the recipe's domains");
+      const tab = await chrome.tabs.create({ url, active: false });
+      try {
+        await waitLoaded(tab.id, 15000);
+        const t0 = Date.now();
+        let best = [];
+        while (Date.now() - t0 < Math.min(Number(a.timeout) || 20000, 45000)) {
+          await sleep(1000);
+          const cur = await chrome.tabs.get(tab.id);
+          if (await isLoginPage(tab.id, recipe)) return { data: { status: "needs-login" } };
+          if (!onDomain(cur.url, recipeDomains(recipe))) return { data: { status: "off" } };
+          const raw = await inPage(tab.id, cfAccountLinks).catch(() => null);
+          const accts = cfAccountsFrom(raw);
+          if (accts.length > best.length) best = accts;
+          if (best.length && raw && (raw.current || raw.links.length > 1)) break; // the dashboard has settled
+        }
+        return { data: { status: best.length ? "ok" : "none", accounts: best } };
+      } finally {
+        chrome.tabs.remove(tab.id).catch(() => {});
+      }
+    }
     case "keyrows": {
       // discover: read the keys page's rows (masked displays, ids, text) and the account. Clicks nothing.
       const recipe = a.recipe || {};

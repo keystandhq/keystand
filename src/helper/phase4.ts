@@ -39,7 +39,7 @@ import { manualSlot, mintStepIndex, newToken, saveSlot } from "./manual.ts";
 import type { Helper } from "./server.ts";
 import { jobPolicy } from "./policy.ts";
 import { history as signinHistory } from "../core/signin.ts";
-import { CREATOR_ONLY_NOTE, CREATOR_VAR, isCreatorRequest } from "./apimint/cloudflare.ts";
+import { cleanAccounts, CREATOR_ONLY_NOTE, CREATOR_VAR, isCreatorRequest } from "./apimint/cloudflare.ts";
 
 type Obj = Record<string, any>;
 type Res = [number, Obj];
@@ -658,6 +658,29 @@ export async function matchRoute(h: Helper, b: Obj): Promise<Res> {
   }
 }
 
+// ---------------------------------------------------------------- Cloudflare account ids from the dashboard
+/** The Cloudflare account id(s) the signed-in profile sees, read by the extension from dash.cloudflare.com's URL
+ * path and account switcher (a token creator from the "Create additional tokens" template can't list accounts).
+ * Public identifiers; validated as 32 lowercase hex here and again where they are recorded. Never a snapshot. */
+export async function cloudflareAccountsRoute(h: Helper, b: Obj): Promise<Res> {
+  const site = "cloudflare";
+  const [recipe] = await resolveRecipe(site, { ...h.o.places, warn: () => {} });
+  if (!recipe) return [404, { error: "no recipe for cloudflare" }];
+  const acct = typeof b.account === "string" && b.account.length <= 200 ? b.account : null;
+  const rt = await h.route(typeof b.profile === "string" ? b.profile : null, site, acct);
+  if (rt.error) return [409, { error: rt.error, kind: rt.kind, profiles: rt.candidates }];
+  if (!rt.target && !h.connected().length) return [409, { error: "no paired Keystand extension is connected" }];
+  const r = await h.dispatch("cfaccounts", { recipe }, { profile: rt.target, site, seconds: 60 });
+  if (r.error) return [502, { error: r.error }];
+  const st = r.data?.status;
+  if (st !== "ok") {
+    return [409, {
+      error: st === "needs-login" ? "sign in to Cloudflare in Chrome" : `no account id found (${st ?? "?"})`,
+    }];
+  }
+  return [200, { ok: true, profile: rt.target, accounts: cleanAccounts(r.data.accounts) }];
+}
+
 // ---------------------------------------------------------------- discover (rows only; the CLI upserts)
 /** Read the keys page's rows in the signed-in profile (nothing is clicked). The CLI side turns them into tracked
  * entries (src/cli/lifecycle.ts), so the ledger logic is testable without a browser. */
@@ -827,6 +850,7 @@ export const P4_ROUTES: Record<string, (h: Helper, b: Obj) => Promise<Res>> = {
   "/p4/revoke": revokeRoute,
   "/p4/match": matchRoute,
   "/p4/keyrows": keyRowsRoute,
+  "/p4/cloudflare-accounts": cloudflareAccountsRoute,
   "/p4/checkvalue": checkValueRoute,
   "/p4/approve": approveRoute,
 };

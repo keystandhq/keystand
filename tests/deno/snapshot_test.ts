@@ -2,6 +2,7 @@
 // tests/snapshot.test.js runs the bundled extension/snapshot.js on tests/minidom.js pages too.
 import { assert, assertEquals } from "./_assert.ts";
 import { snapshotPage } from "../../src/extension/snapshot.ts";
+import { noKeys } from "../../src/helper/phase3.ts";
 
 type N = Record<string, any>;
 function h(tag: string, attrs: Record<string, string | boolean> = {}, ...kids: (N | string)[]): N {
@@ -142,5 +143,48 @@ Deno.test("maxNodes truncates; empty root is fine; names are quoted safely", () 
   assertEquals(
     snap(h("body", {}, h("button", {}, 'say "hi" \\ now'))).text,
     '- button "say \\"hi\\" \\\\ now" [ref=e1]',
+  );
+});
+
+Deno.test('a Cloudflare account id labelled "Account ID" on dash.cloudflare.com stays; keys are still masked', () => {
+  const ACCT = "0123456789abcdef".repeat(2); // a public identifier (32 lowercase hex), not a key
+  const OTHER = "fedcba9876543210".repeat(2);
+  const page = () =>
+    h(
+      "body",
+      {},
+      h("div", {}, h("span", {}, "Account ID"), h("span", {}, ACCT)), // same text item: "Account ID <id>"
+      h("h3", {}, "Account ID"), // the label as its own line, the id on the next
+      h("p", {}, ACCT),
+      h("p", {}, "Zone thing " + OTHER), // unlabelled hex: masked
+      h("div", {}, h("span", {}, "Account ID"), h("span", {}, KEY)), // a real key under the label: masked
+      h("p", {}, "Account ID " + ACCT.toUpperCase()), // not lowercase hex: masked
+    );
+  const s = snap(page(), { host: "dash.cloudflare.com" });
+  assertEquals(s.text.split(ACCT).length - 1, 2, s.text);
+  assert(!s.text.includes(OTHER) && !s.text.includes(KEY) && !s.text.includes(ACCT.toUpperCase()), s.text);
+  assert(s.text.includes("[KEY-LIKE sk-… 48 chars]"), s.text);
+  // anywhere else the same page is masked as before
+  const off = snap(page(), { host: "example.com" });
+  assert(!off.text.includes(ACCT) && !off.text.includes(OTHER) && !off.text.includes(KEY), off.text);
+  // a hex right after dash.cloudflare.com/ in text stays; after another host it doesn't
+  const t2 = snap(h("body", {}, h("p", {}, `https://dash.cloudflare.com/${ACCT}/home and https://x.example/${ACCT}`)), {
+    host: "example.com",
+  });
+  assertEquals(t2.text.split(ACCT).length - 1, 1, t2.text);
+  // the helper's last guard (noKeys) agrees: the dashboard's snapshot keeps its labelled ids and the URL's id
+  const url = `https://dash.cloudflare.com/${ACCT}/workers/overview`;
+  const guarded = noKeys({ url, title: "Overview", text: s.text, look: { text: `Account ID\n${ACCT}\n${OTHER}` } });
+  assertEquals(guarded.url, url);
+  assertEquals(guarded.text, s.text);
+  assertEquals(guarded.look.text, `Account ID\n${ACCT}\n[KEY-LIKE … 32 chars]`);
+  // off the dashboard: only the URL form survives
+  const elsewhere = noKeys({ url: "https://example.com/x", text: s.text, also: `see ${url}` });
+  assert(!elsewhere.text.includes(ACCT) && elsewhere.also === `see ${url}`, JSON.stringify(elsewhere));
+  assertEquals(noKeys(`token ${KEY}`), "token [KEY-LIKE sk-… 48 chars]");
+  assertEquals(noKeys({ url, key: KEY }).key, "[KEY-LIKE sk-… 48 chars]");
+  assertEquals(
+    noKeys(`https://dash.cloudflare.com/${ACCT}x/ and https://dash.cloudflare.com/${KEY}`),
+    "https://dash.cloudflare.com/[KEY-LIKE … 33 chars]/ and https://dash.cloudflare.com/[KEY-LIKE sk-… 48 chars]",
   );
 });

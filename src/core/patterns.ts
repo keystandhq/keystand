@@ -13,6 +13,37 @@ export const KEY_SOURCE =
 export const keyRe = (flags = "g") => new RegExp(KEY_SOURCE, flags);
 export const KEY_RE = new RegExp(KEY_SOURCE);
 
+// Cloudflare account ids (32 lowercase hex) are public identifiers, not secrets: every dashboard URL carries one
+// (dash.cloudflare.com/<account id>/...) and the dashboard prints it under "Account ID". The masks below leave
+// exactly those two forms alone; everything else key-like is masked as before. Self-contained copies of this rule
+// live in src/extension/snapshot.ts and extension/engine.js (describePage).
+export const CF_DASH_PREFIX = "dash.cloudflare.com/";
+/** The text right before a hex id that labels it "Account ID": the same text, the next line of page text, or in a
+ * snapshot the next text line (only attributes like [level=3] and unnamed `- role:` lines in between). */
+export const CF_LABEL_BEFORE =
+  /account id[^\w\n]{0,4}(?:[ \t]*\[[\w=]+\])*(?:\n[ \t]*-[ \t]*[a-z]+:?[ \t]*)*\n?[ \t]*["']?$/i;
+const HEX32_RE = /^[0-9a-f]{32}$/;
+
+/** Is the key-like match `k` at `off` in `s` a Cloudflare account id shown as one (right after
+ * dash.cloudflare.com/, or labelled "Account ID" when the text is from dash.cloudflare.com)? */
+export function publicCfAccountId(s: string, off: number, k: string, cfDash: boolean): boolean {
+  if (!HEX32_RE.test(k)) return false;
+  if (s.slice(Math.max(0, off - CF_DASH_PREFIX.length), off) === CF_DASH_PREFIX) return true;
+  return cfDash && CF_LABEL_BEFORE.test(s.slice(Math.max(0, off - 120), off));
+}
+
+/** Mask every key-like string (`[KEY-LIKE prefix… N chars]`) except a Cloudflare account id shown as one. `cfDash`:
+ * the text is from dash.cloudflare.com (default: the string itself names that host). */
+export function maskKeyLike(s: string, cfDash: boolean = s.includes("dash.cloudflare.com")): string {
+  return s.replace(
+    keyRe("g"),
+    (k: string, off: number) =>
+      publicCfAccountId(s, off, k, cfDash)
+        ? k
+        : `[KEY-LIKE ${(k.match(/^[A-Za-z]+[_\-]/) || [""])[0]}… ${k.length} chars]`,
+  );
+}
+
 export const EMAIL_RE = new RegExp(`[\\p{L}\\p{N}_.+-]+@[\\p{L}\\p{N}_-]+(?:\\.[\\p{L}\\p{N}_-]+)+`, "u");
 export const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 export const UUID_RE_G = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;

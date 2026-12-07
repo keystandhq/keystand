@@ -19,6 +19,7 @@ export interface SnapshotOpts {
   maxText?: number; // per text line, default 300
   showValues?: string[]; // input values Keystand typed from a template this session; all others are [hidden]
   storeAs?: string; // global name for the element map (default __keystandSnap; replay's locator uses its own)
+  host?: string; // the page's host (default location.hostname; tests)
 }
 
 export interface SnapshotRef {
@@ -45,8 +46,22 @@ export function snapshotPage(opts?: SnapshotOpts): Snapshot {
   const show = new Set((o.showValues || []).map((v) => String(v).replace(/\s+/g, " ").trim()));
   const KEY_RE =
     /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
-  const mask = (s: string) =>
-    String(s || "").replace(KEY_RE, (k) => `[KEY-LIKE ${(k.match(/^[A-Za-z]+[_\-]/) || [""])[0]}… ${k.length} chars]`);
+  // A Cloudflare account id is public (src/core/patterns.ts publicCfAccountId): kept right after
+  // dash.cloudflare.com/, and on dash.cloudflare.com when labelled "Account ID" (same text or the text just before).
+  const host = o.host !== undefined ? o.host : g.location ? String(g.location.hostname || "") : "";
+  const cfDash = host === "dash.cloudflare.com";
+  const HEX32 = /^[0-9a-f]{32}$/;
+  const LABEL_BEFORE = /account id[^\w\n]{0,4}$/i;
+  let labelled = false; // the text emitted just before was an "Account ID" label
+  const mask = (s: string) => {
+    const t = String(s || "");
+    return t.replace(KEY_RE, (k: string, off: number) => {
+      const keep = HEX32.test(k) &&
+        (t.slice(Math.max(0, off - 20), off) === "dash.cloudflare.com/" ||
+          (cfDash && (LABEL_BEFORE.test(t.slice(Math.max(0, off - 40), off)) || (labelled && off === 0))));
+      return keep ? k : `[KEY-LIKE ${(k.match(/^[A-Za-z]+[_\-]/) || [""])[0]}… ${k.length} chars]`;
+    });
+  };
   const squash = (s: string) => String(s || "").replace(/\s+/g, " ").trim();
   const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
   const isEl = (n: any) => n && n.nodeType === 1;
@@ -379,8 +394,10 @@ export function snapshotPage(opts?: SnapshotOpts): Snapshot {
     const pad = "  ".repeat(depth);
     if ("text" in it) {
       lines.push(`${pad}- text: ${yq(clip(mask(it.text), MAXT))}`);
+      labelled = /^account id:?$/i.test(squash(it.text));
       return;
     }
+    if (it.name || it.ref) labelled = /^account id:?$/i.test(squash(it.name || "")); // unnamed containers keep it
     let line = `${pad}- ${it.role}`;
     if (it.name) line += ` ${yq(it.name)}`;
     for (const a of it.attrs) line += ` [${a}]`;

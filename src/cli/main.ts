@@ -76,6 +76,7 @@ const VALUED = new Set([
   "--known",
   "--in",
   "--format",
+  "--preset",
   "--from",
   "--since",
   "--u",
@@ -413,6 +414,7 @@ usage:
   keystand recipe rm <site> | recipe submit <site> | recipe pull [--snapshot DIR]
   keystand recipe bundle [--out dist] [--include-drafts] [--version YYYYMMDDHHMM] [--commit SHA]
   keystand cloudflare setup [--paste] [--account LOGIN|ACCOUNT] [--json]   the token creator (one per Cloudflare login)
+  keystand get cloudflare [--preset wrangler | --perm p] [--scope k=v]   no --perm: the wrangler preset (+ CLOUDFLARE_ACCOUNT_ID)
   keystand gmail          the Python build's Gmail-API commands are not ported: it points to gmail-code
   keystand learn start <site> [--start-url U] | learn mint <ref> [--prefix P] | learn finish [--env-var V]
   keystand learn test <site> [--done] | learn undo | learn show      (learning by recording; Phase 3)

@@ -69,6 +69,9 @@ class FakeCloudflare {
   drop = new Set<string>();
   failWithTokenInMessage = false;
   throwNetwork = false;
+  groups: any[] = GROUPS;
+  /** the creator's own user id: GET /user/tokens/<creator id> shows its user policy (null: 404) */
+  creatorUser: string | null = null;
 
   constructor(accounts: Array<[string, string]> = [[ACCT, "Main"]]) {
     this.accounts = accounts.map(([id, name]) => ({ id, name }));
@@ -111,7 +114,7 @@ class FakeCloudflare {
     }
     if (tok !== this.creator) return err(403, "Unauthorized to access requested resource");
     if (this.failWithTokenInMessage) return err(400, `bad request for token ${tok}`);
-    if (path === "/user/tokens/permission_groups") return ok(GROUPS);
+    if (path === "/user/tokens/permission_groups") return ok(this.groups);
     if (path === "/accounts") return ok(this.accounts);
     if (path === "/zones") {
       return ok(u.searchParams.get("name") === "example.com" ? [{ id: ZONE, name: "example.com" }] : []);
@@ -144,6 +147,17 @@ class FakeCloudflare {
       return ok(all.slice((page - 1) * per, page * per));
     }
     const m = path.match(/^\/user\/tokens\/([0-9a-f]{32})$/);
+    if (m && m[1] === "c".repeat(32) && this.creatorUser && method === "GET") {
+      return ok({
+        id: m[1],
+        status: "active",
+        policies: [{
+          effect: "allow",
+          resources: { [`${U}.${this.creatorUser}`]: "*" },
+          permission_groups: [{ id: "f".repeat(32), name: "API Tokens Write" }],
+        }],
+      });
+    }
     if (m) {
       const rec = this.created().find((r) => r.id === m[1]);
       if (!rec) return err(404, "not found");
@@ -564,10 +578,10 @@ Deno.test("cloudflare: an ordinary get never hands out the creator", async () =>
   assertEquals(r.action, "minted");
   assert(r.key_id !== cid);
   assert((await t.envvars()).CLOUDFLARE_API_TOKEN !== t.api.creator);
-  for (const ask of [["API Tokens Write"], []]) {
-    r = await t.get(ask, []);
-    assertEquals(r.status, "error", JSON.stringify(ask));
-  }
+  r = await t.get(["API Tokens Write"], []);
+  assertEquals(r.status, "error");
+  r = await t.get([], [], { preset: "wrangler" }); // the preset never includes API Tokens Write
+  assert(!JSON.stringify(t.api.created().map((x) => x.body)).includes("API Tokens Write"));
   r = await t.get(["r2:read"], [], { label: CF.CREATOR_LABEL });
   assertEquals(r.status, "error");
 });
@@ -951,4 +965,157 @@ Deno.test("cloudflare: the creator goes only to the recovery store (isCreatorReq
   assert(!CF.isCreatorRequest("cloudflare", "ci-r2"));
   assert(!CF.isCreatorRequest("other", CF.CREATOR_LABEL));
   assert(!CF.isCreatorRequest("cloudflare", null));
+});
+
+// ---------- the wrangler preset (the default), CLOUDFLARE_ACCOUNT_ID, account ids from the dashboard ----------
+const WRANGLER_GROUPS = [
+  ...GROUPS,
+  await G("Account Settings Read", A),
+  await G("User Details Read", U),
+  await G("Memberships Read", U),
+  await G("Workers Routes Write", Z),
+  await G("Workers KV Storage Write", A),
+  await G("D1 Write", A),
+  await G("Pages Write", A),
+  await G("Queues Write", A),
+  await G("Workers Tail Read", A),
+  await G("Zone Write", Z),
+  await G("Zone Settings Write", Z),
+  await G("SSL and Certificates Write", Z),
+  // no "Email Routing Addresses Write": skipped and named
+];
+const USER_ID = "9".repeat(32);
+
+Deno.test("cloudflare: resolvePreset sorts groups by kind and names what the account lacks", () => {
+  const p = CF.resolvePreset("wrangler", WRANGLER_GROUPS);
+  assertEquals(p.missing, ["Email Routing Addresses Write"]);
+  assertEquals(p.user.map(([q]) => q).sort(), ["cf:memberships-read", "cf:user-details-read"]);
+  assert(p.resolved.some(([q]) => q === "workers:edit") && p.resolved.some(([q]) => q === "dns:edit"));
+  assert(!p.resolved.some(([, gs]) => gs.some((g: any) => g.name === "API Tokens Write")));
+  assertThrows(() => CF.resolvePreset("nope", WRANGLER_GROUPS), "unknown preset");
+});
+
+Deno.test("cloudflare: no --perm mints the wrangler preset and writes CLOUDFLARE_ACCOUNT_ID next to the token", async () => {
+  const t = await Env.make();
+  t.api.groups = WRANGLER_GROUPS;
+  t.api.creatorUser = USER_ID;
+  await t.setupCreator();
+  const r = await t.get([], []);
+  assertEquals(r.status, "ok", JSON.stringify(r));
+  const body = t.api.created()[0].body;
+  assertEquals(body.expires_on, "2027-03-05T00:00:00Z"); // 90 days
+  const names = (p: any) => p.permission_groups.map((g: any) => g.name).sort();
+  const acctPol = body.policies.find((p: any) =>
+    JSON.stringify(p.resources) === JSON.stringify({ [`${A}.${ACCT}`]: "*" })
+  );
+  const zonePol = body.policies.find((p: any) =>
+    JSON.stringify(p.resources) === JSON.stringify({ [`${A}.${ACCT}`]: { [`${Z}.*`]: "*" } })
+  );
+  const userPol = body.policies.find((p: any) => `${U}.${USER_ID}` in p.resources);
+  assert(names(acctPol).includes("Workers Scripts Write") && names(acctPol).includes("Account Settings Read"));
+  assert(names(zonePol).includes("DNS Write") && names(zonePol).includes("Workers Routes Write"));
+  assertEquals(names(userPol), ["Memberships Read", "User Details Read"]);
+  assert(r.notes.some((n: string) => n.includes("Email Routing Addresses Write") && n.includes("skipped")), r.notes);
+  const vars = await t.envvars();
+  assertEquals(vars.CLOUDFLARE_ACCOUNT_ID, ACCT);
+  assertEquals(vars.CLOUDFLARE_API_TOKEN, [...t.api.tokens.keys()][0]);
+  // the same default again reuses (the recorded perms cover the preset)
+  const r2 = await t.get([], []);
+  assertEquals([r2.action, r2.key_id], ["reused", r.key_id]);
+  assertEquals(t.api.created().length, 1);
+  // --perm and --preset together: refused
+  assertEquals((await t.get(["r2:read"], [], { preset: "wrangler" })).status, "error");
+});
+
+Deno.test("cloudflare: preset without the creator's user id skips the user groups and says so", async () => {
+  const t = await Env.make();
+  t.api.groups = WRANGLER_GROUPS;
+  await t.setupCreator();
+  const r = await t.get([], [], { preset: "wrangler" });
+  assertEquals(r.status, "ok", JSON.stringify(r));
+  assert(!JSON.stringify(t.api.created()[0].body).includes(U + "."));
+  assert(r.notes.some((n: string) => n.includes("user id") && n.includes("User Details Read")), r.notes);
+});
+
+Deno.test("cloudflare: cleanAccounts keeps only 32 lowercase hex ids and safe names", () => {
+  assertEquals(
+    CF.cleanAccounts([
+      { id: ACCT, name: "Main" },
+      ACCT2,
+      { id: ACCT.toUpperCase(), name: "x" },
+      { id: ACCT + "0", name: "x" },
+      { id: "not-hex", name: "x" },
+      { id: ACCT, name: "dup" },
+      { id: ZONE, name: "me@example.com's Account" },
+    ]),
+    [{ id: ACCT, name: "Main" }, { id: ACCT2, name: "" }, { id: ZONE, name: "" }],
+  );
+  assertEquals(CF.cleanAccounts(null), []);
+  assertEquals(CF.cleanAccounts("nope"), []);
+});
+
+Deno.test("cloudflare: a creator that can't list accounts gets them from the dashboard (detect, record, reuse)", async () => {
+  const t = await Env.make(new FakeCloudflare([])); // "Create additional tokens": no Account Settings Read
+  await t.setupCreator();
+  let asked = 0;
+  const seen: any[] = [];
+  const detectAccounts = (e: any) => {
+    asked++;
+    seen.push(e.id);
+    return Promise.resolve([{ id: ACCT, name: "Main" }, { id: "Z".repeat(32), name: "bad" }]);
+  };
+  const cf = () => new CF.Cloudflare(t.flow(), { fetchFn: t.api.fetch, clock: CLOCK, detectAccounts });
+  // without detection: the old error
+  let r = await t.get(["r2:read"], []);
+  assertEquals(r.status, "error");
+  assert(r.error.includes("can't list your Cloudflare accounts"), r.error);
+  r = await cf().get(["r2:read"], [], { envFile: t.envPath });
+  assertEquals(r.status, "ok", JSON.stringify(r));
+  assertEquals(r.scope.account, ACCT.slice(0, 8));
+  const creator = (await t.ledger()).find((e) => e.label === CF.CREATOR_LABEL);
+  assertEquals(creator.cloudflare.accounts, [{ id: ACCT, name: "Main" }]);
+  assertEquals(seen, [creator.id]);
+  // recorded: later gets (with or without detection) don't ask again, and --account <id> finds the creator
+  r = await cf().get(["dns:read"], [], { envFile: t.envPath });
+  assertEquals(r.status, "ok", JSON.stringify(r));
+  r = await t.get(["zone:read"], []);
+  assertEquals(r.status, "ok", JSON.stringify(r));
+  assertEquals(asked, 1);
+  const byId = new CF.Cloudflare(t.flow(), { fetchFn: t.api.fetch, clock: CLOCK, account: ACCT });
+  assertEquals((await byId.creatorEntry())?.id, creator.id);
+});
+
+Deno.test("cloudflare: detection that finds nothing (or throws) keeps the old error and records nothing", async () => {
+  for (const d of [() => Promise.resolve([]), () => Promise.reject(new Error("helper down"))]) {
+    const t = await Env.make(new FakeCloudflare([]));
+    await t.setupCreator();
+    const r = await new CF.Cloudflare(t.flow(), { fetchFn: t.api.fetch, clock: CLOCK, detectAccounts: d }).get(
+      ["r2:read"],
+      [],
+      { envFile: t.envPath },
+    );
+    assertEquals(r.status, "error");
+    assert(!Array.isArray((await t.ledger())[0].cloudflare.accounts));
+    assertEquals(t.api.created(), []);
+  }
+});
+
+Deno.test("cloudflare: setup records the account read from the dashboard when the creator can't list them", async () => {
+  const t = await Env.make(new FakeCloudflare([]));
+  const fl = t.flow();
+  const browser = () => fl.importKey("cloudflare", new Secret(t.api.creator), { varName: "CLOUDFLARE_TOKEN_CREATOR" });
+  const detectAccounts = () => Promise.resolve([{ id: ACCT, name: "Main" }]);
+  const cf = new CF.Cloudflare(fl, { fetchFn: t.api.fetch, clock: CLOCK, detectAccounts });
+  const r = await CF.cliSetup(cf, { browser, readToken: () => Promise.resolve(null), say: () => {} });
+  assertEquals(r.status, "ok", JSON.stringify(r));
+  const e = (await t.ledger())[0];
+  assertEquals(e.cloudflare.accounts, [{ id: ACCT, name: "Main" }]);
+  assert(r.notes.some((n: string) => n.includes("read from dash.cloudflare.com") && n.includes(ACCT)), r.notes);
+  // again: ready, nothing more to detect
+  const never = () => Promise.reject(new Error("not asked"));
+  const again = await CF.cliSetup(
+    new CF.Cloudflare(fl, { fetchFn: t.api.fetch, clock: CLOCK, detectAccounts: never }),
+    { readToken: () => Promise.resolve(null), say: () => {} },
+  );
+  assertEquals(again.action, "ready");
 });

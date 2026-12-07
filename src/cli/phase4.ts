@@ -209,6 +209,8 @@ export async function cmdGet(c: Ctx, pos: string[], f: Flags, m: Multi): Promise
             format: str(f, "--format"),
             account: str(f, "--account"), // one token creator per Cloudflare login
             hints: [profile(f)],
+            preset: str(f, "--preset"), // no --perm and no --preset: the wrangler preset
+            detectAccounts: cloudflareDetector(c, profile(f)),
           }),
           asJson,
         );
@@ -236,6 +238,29 @@ export async function cmdGet(c: Ctx, pos: string[], f: Flags, m: Multi): Promise
   } finally {
     closeFlow(fl);
   }
+}
+
+/** detectAccounts for the Cloudflare module: ask the helper to read the account id(s) from dash.cloudflare.com in
+ * the creator's Chrome profile (its recorded profile, else its login). [] when the helper is down or found none. */
+export function cloudflareDetector(c: Ctx, fallbackProfile: string | null = null) {
+  return async (e: Obj): Promise<unknown> => {
+    const login = typeof e.account === "string" && e.account.includes("@") ? e.account : null;
+    const prof = typeof e.profile === "string" && e.profile ? e.profile : fallbackProfile;
+    try {
+      const [st, r] = await call(c.home, "POST", "/p4/cloudflare-accounts", {
+        ...(prof ? { profile: prof } : {}),
+        ...(login ? { account: login } : {}),
+      }, 90_000);
+      if (st !== 200) {
+        if (r?.error) c.err(`keystand: couldn't read the Cloudflare account id from Chrome (${r.error})`);
+        return [];
+      }
+      return Array.isArray(r?.accounts) ? r.accounts : [];
+    } catch (x) {
+      if (x instanceof HelperDown) return [];
+      throw x;
+    }
+  };
 }
 
 /** The Cloudflare API module (src/helper/apimint/cloudflare.ts), when present. */

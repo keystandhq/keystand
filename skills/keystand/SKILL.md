@@ -102,6 +102,8 @@ Keystand knows which Chrome profile is signed in to which site, and as which sit
    `ip=<cidr>`. R2 via S3 SDKs: add `--format s3` (gives `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`).
 3. Cloudflare's own grant is read back and recorded (`permsSource: "cloudflare-api"`), so `perms` in the result
    is what the token really has. If `notes` say it got less than asked, tell the user.
+- For Wrangler (`wrangler deploy`, `dev`, KV/R2/D1/Pages/Queues): `keystand get cloudflare --json` with no `--perm`
+  gives the broad `--preset wrangler` token and writes `CLOUDFLARE_ACCOUNT_ID` next to `CLOUDFLARE_API_TOKEN`.
 - `needs_human` with `then: keystand-py cloudflare setup`: Keystand has no token creator yet; ask the user to run it (that command still lives in the Python build: `keystand-py cloudflare setup`)
   (it uses their logged-in browser or asks them to paste a token into a hidden prompt, never into the chat).
 - Never ask for `--label keystand-token-creator`: that is Keystand's own token for making tokens.

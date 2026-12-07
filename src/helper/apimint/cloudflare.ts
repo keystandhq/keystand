@@ -16,6 +16,15 @@
 //     GET    /user/tokens                     list (discover: rows with no values)
 //     GET    /user/tokens/verify              (with the minted token itself) is it valid?
 //
+// With no --perm, `get` asks for the wrangler preset (PRESETS.wrangler, also `--preset wrangler`): what Wrangler needs
+// for everyday work on the account (Workers, KV, R2, D1, Pages, Queues, tail, zones/DNS/SSL in the account, user
+// details and memberships), resolved against the live permission groups; groups the account doesn't offer are
+// skipped and named in notes. Next to CLOUDFLARE_API_TOKEN in a .env it writes CLOUDFLARE_ACCOUNT_ID (public).
+//
+// Account ids: when the creator can't list accounts (the "Create additional tokens" template has no Account Settings
+// Read), `detectAccounts` (the CLI: a helper job in the creator's Chrome profile that reads dash.cloudflare.com's URL
+// path / account switcher) finds them; they are recorded on the creator (`cloudflare.accounts`).
+//
 // Perms are short aliases (`r2:read`, `dns:edit`, ...; `:write` = `:edit`) or the exact Cloudflare permission group
 // name ("Workers R2 Storage Write"). The ledger records canonical perms: the alias, or `cf:<slugged group name>` for
 // groups without one, with permsSource "cloudflare-api": what Cloudflare *says* the token has, read back after
@@ -43,6 +52,8 @@ import { codePointCompare, dumps } from "../../core/pyjson.ts";
 import { ConfigError } from "../../core/config.ts";
 import { InvalidIdent, now, Secret, StoreError, valid } from "../stores/base.ts";
 import { redact } from "../stores/runner.ts";
+import { checkEnvPath, writeEnv } from "../stores/env_file.ts";
+import { KEY_RE } from "../../core/patterns.ts";
 import { type Entry, type Flow, human, MintFailed, Project, result, setOn, type Target } from "../flow.ts";
 
 export const SITE = "cloudflare";
@@ -107,6 +118,64 @@ export const ALIASES: Record<string, string> = {
 };
 // With bucket=<name>, account-level R2 perms can't be limited to a bucket; these are what can.
 export const BUCKET_SWAP: Record<string, string> = { "r2:read": "r2-objects:read", "r2:edit": "r2-objects:edit" };
+
+// Presets: named sets of permission groups (each item: Cloudflare's names for one group, first listed wins). Account
+// groups cover the account, zone groups every zone in it, user groups the creator's own user. A group the account's
+// list doesn't have is skipped (named in notes).
+export const PRESETS: Record<string, string[][]> = {
+  // what `wrangler` needs for everyday work (deploy, dev, tail, kv/r2/d1/queues/pages, routes, DNS)
+  wrangler: [
+    ["Account Settings Read"],
+    ["User Details Read"],
+    ["Memberships Read"],
+    ["Workers Scripts Write"],
+    ["Workers Routes Write"],
+    ["Workers KV Storage Write"],
+    ["Workers R2 Storage Write"],
+    ["D1 Write"],
+    ["Pages Write", "Cloudflare Pages Write"],
+    ["Queues Write"],
+    ["Workers Tail Read"],
+    ["Zone Write"],
+    ["Zone Settings Write"],
+    ["DNS Write"],
+    ["Email Routing Rules Write"],
+    ["Email Routing Addresses Write"],
+    ["SSL and Certificates Write"],
+  ],
+};
+export const DEFAULT_PRESET = "wrangler";
+export const ACCOUNT_ID_VAR = "CLOUDFLARE_ACCOUNT_ID"; // what wrangler reads next to CLOUDFLARE_API_TOKEN
+
+/** A preset's groups: [resolved (account/zone/bucket groups), user-level groups, names the account doesn't offer]. */
+export function resolvePreset(name: string, groups: any[]): { resolved: Resolved; user: Resolved; missing: string[] } {
+  const items = PRESETS[name.toLowerCase()];
+  if (!items) throw new CFError(`unknown preset ${pyRepr(name)}; presets: ${Object.keys(PRESETS).join(", ")}`);
+  const byName = new Map<string, any[]>();
+  for (const g of groups) {
+    const k = String(g.name).toLowerCase();
+    if (!byName.has(k)) byName.set(k, []);
+    byName.get(k)!.push(g);
+  }
+  const res = new Map<string, any[]>(), user = new Map<string, any[]>(), missing: string[] = [];
+  for (const alts of items) {
+    const hit = alts.map((n) => byName.get(n.toLowerCase())).find((gs) => gs && gs.length);
+    if (!hit) {
+      missing.push(alts[0]);
+      continue;
+    }
+    const kinds = hit.map(groupKind);
+    if (kinds.includes("other")) {
+      missing.push(alts[0]);
+      continue;
+    }
+    const usr = hit.filter((g) => groupKind(g) === USER), rest = hit.filter((g) => groupKind(g) !== USER);
+    if (rest.length) res.set(canonical(rest[0].name), rest);
+    if (usr.length) user.set(canonical(usr[0].name), usr);
+  }
+  const sort = (m: Map<string, any[]>): Resolved => [...m.entries()].sort((a, b) => codePointCompare(a[0], b[0]));
+  return { resolved: sort(res), user: sort(user), missing };
+}
 const REVERSE: Record<string, string> = Object.fromEntries(
   Object.entries(ALIASES).map(([k, v]) => [v.toLowerCase(), k]),
 );
@@ -550,6 +619,20 @@ export async function listAccounts(cf: Client): Promise<Array<{ id: string; name
     .map((a: any) => ({ id: a.id as string, name: cpSlice(pyStr(a.name || ""), 200) }));
 }
 
+/** Cloudflare accounts read from the dashboard (the extension's cfaccounts job): [{id, name}] with ids exactly 32
+ * lowercase hex, names only when short, one line and not key-like or an email (else ""). Deduplicated, at most 50. */
+export function cleanAccounts(raw: unknown): Array<{ id: string; name: string }> {
+  const out = new Map<string, string>();
+  for (const a of Array.isArray(raw) ? raw : []) {
+    const id = typeof a === "string" ? a : isObj(a) ? a.id : null;
+    if (typeof id !== "string" || !HEX32.test(id) || out.size >= 50) continue;
+    const n = isObj(a) && typeof a.name === "string" ? a.name.trim() : "";
+    const name = n.length <= 100 && !/[\n\r@]/.test(n) && !KEY_RE.test(n) ? n : "";
+    if (!out.has(id) || (!out.get(id) && name)) out.set(id, name);
+  }
+  return [...out].map(([id, name]) => ({ id, name }));
+}
+
 /** Is this `get` minting Keystand's Cloudflare token creator? It goes only to the recovery store. */
 export function isCreatorRequest(site: string, label: unknown): boolean {
   return site === SITE && typeof label === "string" && CREATOR_LABELS.includes(label);
@@ -590,6 +673,10 @@ export interface PlannedRequest {
   ttl: number | null;
   ip: string[];
   s3: boolean;
+  /** the preset asked for (none when --perm named the groups) */
+  preset?: string | null;
+  /** what the plan wants said (preset groups skipped) */
+  notes?: string[];
 }
 
 export interface GetOpts {
@@ -602,7 +689,13 @@ export interface GetOpts {
   start?: string | null;
   format?: string | null;
   reuseOnly?: boolean;
+  /** --preset NAME (PRESETS); with no perms and no preset, DEFAULT_PRESET */
+  preset?: string | null;
 }
+
+/** Finds the Cloudflare accounts a creator's Chrome profile sees on dash.cloudflare.com (the CLI: a helper job).
+ * Answers anything; cleanAccounts() keeps only valid ids. */
+export type DetectAccounts = (creator: Entry) => Promise<unknown>;
 
 export class Cloudflare {
   readonly fl: Flow;
@@ -615,14 +708,18 @@ export class Cloudflare {
   hints: Array<string | null>;
   /** the creator entry in use (set by creator() / creatorFor()) */
   current: Entry | null = null;
+  /** reads account ids from the dashboard when the creator can't list them (null: don't) */
+  detectAccounts: DetectAccounts | null;
 
   constructor(fl: Flow, o: {
     fetchFn?: FetchFn | null;
     clock?: (() => Date) | null;
     account?: string | null;
     hints?: Array<string | null>;
+    detectAccounts?: DetectAccounts | null;
   } = {}) {
     this.fl = fl;
+    this.detectAccounts = o.detectAccounts ?? null;
     this.fetchFn = o.fetchFn ?? fl.fetchFn ?? null;
     this.clock = o.clock ?? (() => new Date());
     this.cachePath = join(fl.home, "cloudflare.json");
@@ -684,7 +781,39 @@ export class Cloudflare {
       if (!tok) continue;
       const accts = await listAccounts(this.client(tok));
       if (accts.length) await this.noteAccounts(e.id, accts);
+      // --account <Cloudflare account id> and this creator can't list accounts: ask its Chrome profile's dashboard
+      else if (this.want && HEX32.test(this.want.toLowerCase())) await this.detectFor(e);
     }
+  }
+
+  /** The accounts the creator's Chrome profile sees on dash.cloudflare.com (detectAccounts), recorded on the creator
+   * (merged with what it has) and in the shared cache while there is one creator. [] when none could be read. */
+  async detectFor(e: Entry): Promise<Array<{ id: string; name: string }>> {
+    if (!this.detectAccounts) return [];
+    let found: Array<{ id: string; name: string }>;
+    try {
+      found = cleanAccounts(await this.detectAccounts(e));
+    } catch {
+      return [];
+    }
+    if (!found.length) return [];
+    const cur = await this.fl.ledger.get(e.id);
+    const had: Array<{ id: string; name: string }> = Array.isArray(cur?.cloudflare?.accounts)
+      ? cur!.cloudflare.accounts
+      : [];
+    const merged = [...had];
+    for (const a of found) {
+      const i = merged.findIndex((x: any) => x?.id === a.id);
+      if (i < 0) merged.push(a);
+      else if (!merged[i].name && a.name) merged[i] = a;
+    }
+    await this.noteAccounts(e.id, merged);
+    if ((await this.liveCreators()).length <= 1) {
+      const c = await this.cache();
+      c.accounts = merged;
+      await this.saveCache(c);
+    }
+    return merged;
   }
 
   async noteAccounts(eid: string, accts: Array<{ id: string; name: string }>): Promise<void> {
@@ -801,7 +930,9 @@ export class Cloudflare {
 
   async resolveAccount(cf: Client, want: string | null | undefined): Promise<string> {
     if (want && HEX32.test(want.toLowerCase())) return want.toLowerCase();
-    const accts = await this.accounts(cf);
+    let accts = await this.accounts(cf);
+    // the creator can't list accounts (no Account Settings Read): read them from the dashboard in its Chrome profile
+    if (!accts.length && this.current) accts = await this.detectFor(this.current);
     if (want) {
       const hit = accts.filter((a) => a.name.toLowerCase() === want.toLowerCase());
       if (hit.length === 1) return hit[0].id;
@@ -813,7 +944,8 @@ export class Cloudflare {
     if (accts.length === 1) return accts[0].id;
     if (!accts.length) {
       throw new CFError(
-        "Keystand can't list your Cloudflare accounts with the creator token; pass " +
+        "Keystand can't list your Cloudflare accounts with the creator token and couldn't read one from " +
+          "dash.cloudflare.com in Chrome (is the helper running and the profile signed in?); pass " +
           "--scope account=<account id> (`wrangler whoami` shows it) or re-run " +
           "`keystand cloudflare setup --account <id>`",
       );
@@ -852,10 +984,14 @@ export class Cloudflare {
 
   // -- the request --
   /** Everything a mint needs, plus what reuse matches on. No token is created here. */
-  async planRequest(rawPerms: string[], scopeValues: unknown[], cf: Client | null = null): Promise<PlannedRequest> {
-    if (!rawPerms.length) {
-      throw new CFError("say what the token may do: --perm r2:read (list: keystand perms --known cloudflare)");
-    }
+  async planRequest(
+    rawPerms: string[],
+    scopeValues: unknown[],
+    cf: Client | null = null,
+    preset: string | null = null,
+  ): Promise<PlannedRequest> {
+    if (preset !== null && rawPerms.length) throw new CFError("give --perm or --preset, not both");
+    if (!rawPerms.length) return await this.planPreset(preset ?? DEFAULT_PRESET, scopeValues, cf);
     const sc = parseScope(scopeValues);
     const c = cf ?? await this.creator();
     let groups = await this.groups({ cf: c });
@@ -895,6 +1031,102 @@ export class Cloudflare {
       ip: sc.ip,
       s3,
     };
+  }
+
+  /** A preset's request (PRESETS): its groups that the account offers, over the whole account (zone groups: every
+   * zone in it, or zone=), user groups on the creator's own user. Skipped groups go in notes. */
+  async planPreset(name: string, scopeValues: unknown[], cf: Client | null = null): Promise<PlannedRequest> {
+    const sc = parseScope(scopeValues);
+    if (sc.bucket) throw new CFError("bucket= doesn't go with a preset; ask with --perm r2:edit --scope bucket=...");
+    const c = cf ?? await this.creator();
+    let groups = await this.groups({ cf: c });
+    let p = resolvePreset(name, groups);
+    if (p.missing.length) { // maybe Cloudflare added them since the cache
+      groups = await this.groups({ refresh: true, cf: c });
+      p = resolvePreset(name, groups);
+    }
+    const accountId = await this.resolveAccount(c, sc.account);
+    let zoneId: string | null = null, zoneRec: string | null = null;
+    if (sc.zone) [zoneId, zoneRec] = await this.resolveZone(c, sc.zone, accountId);
+    const ttl = parseTtl(sc.ttl);
+    const notes: string[] = [];
+    if (p.missing.length) {
+      notes.push(`preset ${name}: your account's permission list has no ${p.missing.join(", ")}; skipped`);
+    }
+    let user = p.user;
+    if (user.length) {
+      const uid = await this.creatorUserId(c);
+      if (!uid) {
+        notes.push(
+          `preset ${name}: couldn't read the creator's user id, so ${
+            user.map(([, gs]) => gs[0].name).join(", ")
+          } were skipped`,
+        );
+        user = [];
+      } else {
+        const pols = buildPolicies(p.resolved, accountId, zoneId, null);
+        const gs = user.flatMap(([, x]) => x).map((g: any) => ({ id: g.id, name: g.name }));
+        pols.push({ effect: "allow", resources: { [`com.cloudflare.api.user.${uid}`]: "*" }, permission_groups: gs });
+        return this.planned(p.resolved.concat(user), pols, accountId, zoneId, zoneRec, ttl, sc, name, notes);
+      }
+    }
+    if (!p.resolved.length) throw new CFError(`preset ${name}: none of its permission groups are on your account`);
+    const pols = buildPolicies(p.resolved, accountId, zoneId, null);
+    return this.planned(p.resolved, pols, accountId, zoneId, zoneRec, ttl, sc, name, notes);
+  }
+
+  private planned(
+    resolved: Resolved,
+    policies: any[],
+    accountId: string,
+    zoneId: string | null,
+    zoneRec: string | null,
+    ttl: number | null,
+    sc: ScopeReq,
+    preset: string,
+    notes: string[],
+  ): PlannedRequest {
+    const match: Record<string, string> = { account: accountId.slice(0, 8) };
+    if (zoneRec) match.zone = zoneRec;
+    const perms = [...new Set(resolved.map(([q]) => q))].sort(codePointCompare);
+    return {
+      perms,
+      scope: permsMod.checkScope(match),
+      policies,
+      account_id: accountId,
+      zone_id: zoneId,
+      ttl,
+      ip: sc.ip,
+      s3: ["true", "1", "yes"].includes(String(sc.s3 ?? "").toLowerCase()),
+      preset,
+      notes,
+    };
+  }
+
+  /** The creator's own Cloudflare user id (for user-level groups): from the creator token's own policy, which covers
+   * com.cloudflare.api.user.<id>. null when it can't be read. */
+  async creatorUserId(cf: Client): Promise<string | null> {
+    const ids = new Set<string>();
+    try {
+      let tid = this.current?.cloudflare?.tokenId;
+      if (!(typeof tid === "string" && HEX32.test(tid))) {
+        const v = await cf.call("GET", "/user/tokens/verify");
+        tid = isObj(v) && HEX32.test(pyStr(v.id || "")) ? v.id : null;
+      }
+      if (!tid) return null;
+      const t = await cf.call("GET", `/user/tokens/${tid}`, null, { ok404: true });
+      for (const p of isObj(t) && Array.isArray(t.policies) ? t.policies : []) {
+        if (!isObj(p) || p.effect !== "allow") continue;
+        for (const k of resourceKeys(p.resources)) {
+          const m = k.match(/^com\.cloudflare\.api\.user\.([0-9a-f]{32})$/);
+          if (m) ids.add(m[1]);
+        }
+      }
+    } catch (x) {
+      if (!(x instanceof CFError)) throw x;
+      return null;
+    }
+    return ids.size === 1 ? [...ids][0] : null;
   }
 
   async create(cf: Client, name: string, req: PlannedRequest): Promise<Record<string, any>> {
@@ -967,7 +1199,7 @@ export class Cloudflare {
       })();
       if (sc0.account) this.hints = [sc0.account, ...this.hints];
       cf = await this.creator();
-      req = await this.planRequest(rawPerms, scopeValues, cf);
+      req = await this.planRequest(rawPerms, scopeValues, cf, o.preset ?? null);
     } catch (x) {
       if (x instanceof CFError) return asResult(x);
       throw x;
@@ -1051,11 +1283,36 @@ export class Cloudflare {
       );
     }
     minted.tok = undefined;
-    res.notes = [...(res.notes ?? []), ...notes];
+    if (req.preset && minted.id) notes.unshift(`preset ${req.preset}: ${req.perms.length} permission groups`);
+    res.notes = [...(res.notes ?? []), ...(minted.id ? req.notes ?? [] : []), ...notes];
     if (s3 && ["ok", "partial"].includes(res.status) && res.key_id) {
       return await this.deliverS3(res, vars, o.envFile ?? null, o.to ?? null, o.start ?? null);
     }
+    if (tvar === DEFAULT_VAR && ["ok", "partial"].includes(res.status) && res.key_id) {
+      const got = (await this.fl.ledger.get(res.key_id))?.cloudflare?.accountId; // the key's own account (--id, reuse)
+      await this.deliverAccountId(res, typeof got === "string" ? got : req.account_id, o.envFile ?? null);
+    }
     return res;
+  }
+
+  /** CLOUDFLARE_ACCOUNT_ID next to CLOUDFLARE_API_TOKEN, so `wrangler` works from the .env. The account id is a
+   * public identifier: written as a plain line in the .env the token went to; for other stores a note says it. */
+  private async deliverAccountId(res: Record<string, any>, accountId: string, envFile: string | null): Promise<void> {
+    if (!HEX32.test(accountId)) return;
+    const toEnv = (res.delivered ?? []).some((d: any) => d?.store === "env");
+    if (toEnv && envFile) {
+      try {
+        await writeEnv(await checkEnvPath(envFile), ACCOUNT_ID_VAR, new Secret(accountId));
+        res.notes = [...(res.notes ?? []), `${ACCOUNT_ID_VAR} (the account id, not a secret) is in the .env too`];
+        return;
+      } catch (x) {
+        if (!(x instanceof StoreError) && !(x instanceof InvalidIdent)) throw x;
+      }
+    }
+    res.notes = [
+      ...(res.notes ?? []),
+      `wrangler also reads ${ACCOUNT_ID_VAR}=${accountId} (the account id, not a secret); set it where the token is`,
+    ];
   }
 
   private async deliverS3(
@@ -1443,12 +1700,22 @@ export async function runGet(fl: Flow, o: {
   account?: string | null;
   /** soft choices among several creators: the Chrome profile, the old token's creator */
   hints?: Array<string | null>;
+  /** --preset NAME (default: wrangler when no --perm) */
+  preset?: string | null;
+  /** reads account ids from the dashboard when the creator can't list them */
+  detectAccounts?: DetectAccounts | null;
   fetchFn?: FetchFn | null;
   clock?: (() => Date) | null;
 }): Promise<Record<string, any>> {
   const env = o.env === undefined ? ".env" : o.env;
   try {
-    return await new Cloudflare(fl, { fetchFn: o.fetchFn, clock: o.clock, account: o.account, hints: o.hints }).get(
+    return await new Cloudflare(fl, {
+      fetchFn: o.fetchFn,
+      clock: o.clock,
+      account: o.account,
+      hints: o.hints,
+      detectAccounts: o.detectAccounts,
+    }).get(
       splitPerms(o.perms),
       scopeList(o.scope),
       {
@@ -1461,6 +1728,7 @@ export async function runGet(fl: Flow, o: {
         start: o.cwd ?? resolvePath("."),
         format: o.format ?? o.fmt ?? null,
         reuseOnly: !!o.reuseOnly,
+        preset: o.preset ?? null,
       },
     );
   } catch (x) {
@@ -1510,11 +1778,13 @@ export async function cliSetup(cf: Cloudflare, o: {
         await cf.rememberAccount(want);
         await cf.noteWanted(e.id, want);
       }
+      const notes = ["the Cloudflare token creator is already set up and working"];
+      await ensureAccounts(cf, e.id, notes);
       return result("ok", {
         action: "ready",
         site: SITE,
         entry: (await cf.fl.ledger.get(e.id)) ?? e,
-        notes: ["the Cloudflare token creator is already set up and working"],
+        notes,
       });
     }
     say("the recorded token creator doesn't work any more; making a new one");
@@ -1547,6 +1817,8 @@ export async function cliSetup(cf: Cloudflare, o: {
           await cf.saveCache(cc);
         }
         res.notes = [...(res.notes ?? []), "Cloudflare token creator ready (made in the browser)"];
+        await ensureAccounts(cf, kid, res.notes);
+        res.entry = (await cf.fl.ledger.get(kid)) ?? res.entry;
         return res;
       } catch (x) {
         if (!(x instanceof CFError)) throw x;
@@ -1575,7 +1847,26 @@ export async function cliSetup(cf: Cloudflare, o: {
     ...(res.notes ?? []),
     "Cloudflare token creator ready: keystand perms --known cloudflare lists what you can ask for",
   ];
+  if (res.key_id) {
+    await ensureAccounts(cf, res.key_id, res.notes);
+    res.entry = (await cf.fl.ledger.get(res.key_id)) ?? res.entry;
+  }
   return res;
+}
+
+/** A creator with no Cloudflare account recorded (it can't list them: the "Create additional tokens" template has
+ * no Account Settings Read) gets the ones its Chrome profile sees on dash.cloudflare.com, so later gets just work. */
+export async function ensureAccounts(cf: Cloudflare, eid: string, notes: string[]): Promise<void> {
+  const e = await cf.fl.ledger.get(eid);
+  if (!e || (Array.isArray(e.cloudflare?.accounts) && e.cloudflare.accounts.length)) return;
+  const found = await cf.detectFor(e);
+  notes.push(
+    found.length
+      ? `the token creator can't list accounts; recorded ${found.length === 1 ? "the account" : "the accounts"} ` +
+        `read from dash.cloudflare.com: ${found.map((a) => a.id).join(", ")}`
+      : "the token creator can't list Cloudflare accounts and none could be read from dash.cloudflare.com; " +
+        "re-run with --account <account id> (`wrangler whoami` shows it)",
+  );
 }
 
 export function knownText(k: Record<string, any>): string {
