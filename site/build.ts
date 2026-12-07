@@ -43,7 +43,9 @@ type Fact<T = any> = { value: T; source?: string; fetchedAt?: string; confidence
 /** The homepage headline: two lines, both bold, the second in brand blue. A one-line change. */
 export const HERO_LINES = ["Stop copy-pasting API keys.", "Let your agent fetch them."] as const;
 const HERO = HERO_LINES.join(" ");
-const HERO_SUB =
+const HERO_SUB = "From your browser to your vault. Your agent never sees a key.";
+/** The longer line for search results and link previews (the hero itself stays short). */
+const META_SUB =
   "Keystand gets API keys from the sites you're already signed in to and hands them to your vault. Your agent never sees a key.";
 
 /** The four value props, in order: the homepage's main section. */
@@ -619,7 +621,7 @@ function renderIndex(pages: Page[]): string {
 </div></section>`;
   return layout({
     title: `${BRAND}: ${HERO}`,
-    desc: `${HERO} ${HERO_SUB}`,
+    desc: `${HERO} ${META_SUB}`,
     url: `${SITE_URL}/`,
     body,
     nav: "home",
