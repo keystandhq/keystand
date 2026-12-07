@@ -654,6 +654,18 @@
         "https://dashboard.bfl.ai/",
         "https://docs.bfl.ai"
       ]
+    },
+    "runway": {
+      "domains": [
+        "dev.runwayml.com",
+        "runwayml.com",
+        "api.dev.runwayml.com"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://dev.runwayml.com/",
+        "https://docs.dev.runwayml.com"
+      ]
     }
   }
 }
