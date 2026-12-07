@@ -38,6 +38,8 @@ export const REASONS = [
   "page-error",
   "too-many-steps",
   "chooser-no-effect",
+  "popup-blocked",
+  "popup-closed",
   // magic links (policy magic_links)
   "gmail-signed-out",
   "no-email",

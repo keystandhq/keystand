@@ -117,6 +117,16 @@ Rules (enforced and tested in both builds):
   waits. A login page *mid-flow* still stops the run (`needs-login`), as before. Since 2026-12-07 it also knows an
   email-first sign-in a single-page app renders itself (NVIDIA): no login URL and no password field, one email field
   (not in a footer, search or navigation) with its own Continue / Next / Sign in button, and no app navigation.
+  A sign-in dialog over an app page counts too (Jina): a role=dialog / aria-modal / open `<dialog>`, or (2026-12-08) a
+  plain `position: fixed` overlay at least 200 x 120 that holds a provider or Continue control (never a header, nav or
+  footer bar, never on a page with a visible Sign out), also inside an open shadow root. It must ask to sign in (a
+  heading, its label, a short line of its own text, a sign-in button, or a provider button that itself says "Log in
+  with ...") and offer a provider button ("Continue / Sign in / Log in / Login / Sign up with|using|via Google", ...) or
+  one email field with its own Continue. A provider control may be a div / span / li a script made clickable (an onclick
+  attribute, tabindex >= 0, or where a pointer cursor starts) with a short text; icon-font glyph names inside a control
+  (Material / Quasar icons: "login", "arrow_forward") and `aria-hidden` parts are not part of its label, in the
+  detector and in `signInPage` alike. Of nested matches (a clickable wrapper round a button with the same words) the
+  innermost is pressed, once.
 - Order on the site's own pages: stop lines first (CAPTCHA, payment, passkey, phone, authenticator), then a
   Chrome-filled password (the account uses a password, so it beats SSO), then SSO, then the emailed code (code field;
   or the profile email into a lone email field), then an empty password or password sign-up form stops, then
@@ -173,6 +183,33 @@ Rules (enforced and tested in both builds):
   domains, origin + path]` and `consent accepted (basic identity): <site> <provider>`. The get result carries them
   (`signin`); both helpers re-validate them (`kgstores/signin.py`, `src/core/signin.ts`) and append them to the new
   key's ledger history.
+
+## Popup sign-in (2026-12-08)
+
+Some sites open the provider in a popup window (`window.open`; Jina's login modal): the run's tab stays on the site,
+under its modal, and takes the sign-in when the popup closes. Code: `ssoAfterClick`, `popupSettled` and the popup
+branch of `trySignIn` (`extension/background.js`), `signInPopupWatch` (`extension/signin.js`).
+
+- Only around a provider press on the site's page: a `chrome.tabs.onCreated` listener notes a tab whose `openerTabId`
+  is the run's tab, and `signInPopupWatch` (MAIN world) counts the page's `window.open` calls and how many came back
+  null (Chrome's popup blocker); never the URL or any argument; the page's own `window.open` is put back afterwards.
+- A popup within 5 s (or within 1.5 s of the page pushing a new URL) is adopted: the routine runs there exactly as on
+  a provider page in the run's own tab (the profile's exact-email chooser row, Continue, basic-identity consent, the
+  same policy, `sso_providers` and `trusted_clicks chooser` rules, the same stop lines: password, CAPTCHA, passkey,
+  phone). A popup that lands off the recipe's domains and not on a provider page stops (`off-domain`); its first
+  `about:blank` is waited out. Back on the site (the OAuth callback) the popup is given 10 s to close itself.
+- When it closes, the run's tab gets 10 s to leave the sign-in page (the site reloads or closes its modal): `signin:
+  sso ok`. Still a sign-in page: `signin: sso stopped (popup-closed)` (the site didn't take it, or the person closed
+  the popup). A stop inside the popup leaves it open for the human.
+- `window.open` answered null and no navigation follows within 1.5 s: `signin: sso stopped (popup-blocked)`, nothing
+  else pressed. **In a person's Chrome this is the normal outcome:** Keystand's press is a page-level click without a
+  user gesture, so Chrome's popup blocker stops the window (proved in the click lab's own-switches browser,
+  `scenarios/popupreal.lab.js`). Trusted input stays off-limits for the site's buttons (CLAUDE.md), so the human
+  presses the provider button and picks the account, or allows pop-ups for that site in Chrome (Site settings, Pop-ups
+  and redirects), after which `keystand signin` (or the get job's sign-in) opens and drives the popup itself.
+- The popup is never a drive target: drive commands resolve their tab by session id, and a provider page gets no raw
+  drive action. The run tab's sensors (`tab.events`, docs/tabs.md) record `popup-opened`, `popup-closed`,
+  `popup-blocked`; `keystand signin` answers carry that tab block.
 
 ## Driving sign-in pages
 
@@ -233,7 +270,13 @@ the setting to change; sign_in on -> snapshot, listed SSO click; unlisted SSO ne
 payment, passkey controls refused; fill only `{email}`/`{code}`; CAPTCHA page stops; sign-up page needs sign_up;
 provider pages: no raw action, `signin` runs the routine with the job's policy, no policy denies), the probe and
 `--route` filter in `tests/signin.test.js`, and the helper side (the profile's policy on every drive job, `signin`
-validation and fixed events, `{email}` not recorded while learning) in `tests/deno/helper_test.ts`.
+validation and fixed events, `{email}` not recorded while learning) in `tests/deno/helper_test.ts`. Popup sign-in and
+the login modal: `tests/signin.test.js` (a plain fixed overlay, a shadow-root dialog, div provider buttons with icon
+text, the wrapper/button press, the probe, `signInPopupWatch`), `tests/deno/signin_popup_test.ts` (fixed reasons, the
+tab block's popup events, the popup-blocked next step), and the click lab `scenarios/popup.lab.js` (the popup's chooser
+signs in, the modal in a shadow root, trusted rows with `trusted_clicks chooser`, consent policy stop, blocked, closed
+by the person, policy off, the snapshot behind the modal; all fail on the build before) and `popupreal.lab.js`
+(Chrome's own blocker).
 
 ## Live-test plan (human-approved; not run yet)
 

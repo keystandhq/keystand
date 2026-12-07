@@ -115,16 +115,29 @@ export function snapshotPage(opts?: SnapshotOpts): Snapshot {
   };
 
   const SKIP = new Set(["script", "style", "noscript", "template", "head", "meta", "link", "title"]);
-  // Hidden from everyone: not rendered, or inert. aria-hidden alone is separate (see walk): an aria-hidden left on an
-  // app root by a modal library that never cleaned up hides nothing from a person.
+  // Hidden from everyone, with everything inside it: not rendered, or inert. aria-hidden alone is separate (see walk):
+  // an aria-hidden left on an app root by a modal library that never cleaned up hides nothing from a person.
   const hardHidden = (el: any): boolean => {
     if (SKIP.has(tag(el))) return true;
     if (el.hasAttribute && (el.hasAttribute("hidden") || el.hasAttribute("inert"))) return true;
     if (tag(el) === "input" && String(attr(el, "type") || "").toLowerCase() === "hidden") return true;
     const st = String(attr(el, "style") || "").replace(/\s+/g, "").toLowerCase();
-    if (st.includes("display:none") || st.includes("visibility:hidden")) return true;
+    if (st.includes("display:none")) return true;
     const cs = cssOf(el);
-    if (cs && (cs.display === "none" || cs.visibility === "hidden")) return true;
+    if (cs && cs.display === "none") return true;
+    return false;
+  };
+  // visibility:hidden hides the element's own box and text, but not a descendant that sets visibility:visible again
+  // (CSS lets it): a layout that keeps its shell hidden until the app has drawn and shows the bars inside it (Jina's
+  // /api-dashboard toolbar, 2026-12-08). Such an element is skipped, its element children are still looked at.
+  const ownHidden = (el: any): boolean => {
+    const cs = cssOf(el);
+    if (cs && cs.visibility) return cs.visibility === "hidden" || cs.visibility === "collapse";
+    // no computed style (hand-built trees): the nearest inline visibility up the tree, as CSS inherits it
+    for (let n = el, i = 0; n && isEl(n) && i < 60; n = n.parentElement, i++) {
+      const m = /(?:^|;)visibility:(\w+)/.exec(String(attr(n, "style") || "").replace(/\s+/g, "").toLowerCase());
+      if (m) return m[1] === "hidden" || m[1] === "collapse";
+    }
     return false;
   };
   const ariaHidden = (el: any) => attr(el, "aria-hidden") === "true";
@@ -147,6 +160,7 @@ export function snapshotPage(opts?: SnapshotOpts): Snapshot {
   const visibleText = (n: any): string => {
     if (isText(n)) return textOf(n);
     if (!isEl(n) || hidden(n)) return "";
+    if (ownHidden(n)) return rendered(n).filter(isEl).map(visibleText).join(" ");
     return rendered(n).map(visibleText).join(" ");
   };
 
@@ -354,7 +368,7 @@ export function snapshotPage(opts?: SnapshotOpts): Snapshot {
           modal = typeof n.matches === "function" && n.matches(":modal");
         } catch (_) { /* old engine */ }
       }
-      if (modal && shown(n)) {
+      if (modal && shown(n) && !ownHidden(n)) {
         modalOpen = true;
         return;
       }
@@ -457,6 +471,11 @@ export function snapshotPage(opts?: SnapshotOpts): Snapshot {
     }
     if (!isEl(n) || hardHidden(n)) return [];
     if (ariaHidden(n) && (anyModal() || !hasCtl(n))) return [];
+    if (ownHidden(n)) {
+      const out: Item[] = [];
+      for (const k of rendered(n)) if (isEl(k)) out.push(...walk(k));
+      return out;
+    }
     count++;
     let role = roleOf(n);
     if ((!role || UPGRADABLE.has(role)) && clickish(n)) role = tag(n) === "a" ? "link" : "button";

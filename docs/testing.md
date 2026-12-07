@@ -106,7 +106,10 @@ How it works (`tests/e2e/lib/`):
   click, the "You're signing back in" page, first-time consent basic vs broad, the share sentence, two matching rows;
   GitHub authorize and password login; Microsoft pick-an-account and permissions), `widgets.js` (reCAPTCHA v3 badge
   + parked bframe, v2 checkbox, hCaptcha shown/invisible, Turnstile shown/idle, hidden Stripe controller/m-outer and
-  PayPal frames, Stripe Payment and Card Elements), `keylab.js` (sign-in page, OAuth callback, "Choose a plan", and a
+  PayPal frames, Stripe Payment and Card Elements), `keylab.js` (sign-in page, OAuth callback, "Choose a plan", a
+  Jina-style `/app` page whose login modal is a plain fixed overlay with div provider buttons that open Google in a
+  popup window, `?v=blocked|shadow`, and its popup callback; `scenarios/popup.lab.js`, and `popupreal.lab.js` where
+  Chrome's own blocker stops a scripted press's popup), and a
   React-style keys dashboard on a JSON API: menus opened on pointerdown in portals, a button in a shadow root (beside a looser
   light-DOM match), a copy of the create label in a closed `<details>`,
   late dialogs, a mint button disabled until typing, reveal behind "Show key", a mint that does nothing or fails,

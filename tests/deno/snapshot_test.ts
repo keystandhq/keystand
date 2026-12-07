@@ -262,3 +262,30 @@ Deno.test("clickable things with no control role get a ref: <a> without href and
   ]);
   assertEquals(Object.keys(s.refs).length, 3, s.text);
 });
+
+Deno.test("visibility:hidden hides an element's own text, not a child that sets visibility:visible (Jina's toolbar)", () => {
+  const page = h(
+    "body",
+    {},
+    h(
+      "div",
+      { style: "visibility: hidden" },
+      "hidden shell text",
+      h(
+        "header",
+        { style: "visibility: visible" },
+        h("button", {}, "Log in"),
+        h("a", { href: "/billing" }, "API Key & Billing"),
+      ),
+      h("div", {}, h("button", {}, "Still hidden")),
+    ),
+    h("main", {}, h("h1", {}, "Reader")),
+  );
+  assertEquals(snap(page).text.split("\n"), [
+    "- banner:",
+    '  - button "Log in" [ref=e1]',
+    '  - link "API Key & Billing" [ref=e2]',
+    "- main:",
+    '  - heading "Reader" [level=1]',
+  ]);
+});

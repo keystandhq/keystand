@@ -21,6 +21,8 @@ const SIGNIN_REASONS = [
   "email-code-unconfigured", "no-code", "code-rejected", "code-field-unknown",
   "password-empty", "password-signup", "needs-gesture", "no-submit", "signup-form", "terms-not-signup",
   "no-route", "page-error", "too-many-steps", "chooser-no-effect",
+  // an SSO button that opens the provider in a popup window (Jina): Chrome blocked it, or it closed before sign-in
+  "popup-blocked", "popup-closed",
   // magic links (policy magic_links)
   "gmail-signed-out", "no-email", "wrong-sender", "message-stale", "no-link", "links-several", "link-off-domain",
   "link-not-https", "link-rejected",
@@ -197,8 +199,35 @@ function signInPage(arg) {
   const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
   const norm = (s) => String(s || "").replace(/\s+/g, " ").trim();
   const lower = (s) => norm(s).toLowerCase();
-  const label = (b) => norm(b.getAttribute("aria-label") || b.innerText || b.value || b.getAttribute("title") || "");
+  // A control's own words: icon-font glyph names inside it ("login", "arrow_forward": Material / Quasar icons) left out.
+  const ICON = '[aria-hidden="true"], svg, .material-icons, .material-icons-outlined, .material-icons-round, .material-symbols-outlined, .material-symbols-rounded, .q-icon, i[class*=icon], i[class*="fa-"]';
+  const plain = (el) => {
+    let icon = null;
+    try { icon = el.querySelector ? el.querySelector(ICON) : null; } catch (_) { /* old engine */ }
+    if (!icon) return el.innerText;
+    const parts = [];
+    const walk = (n) => {
+      for (const c of n.childNodes || []) {
+        if (c.nodeType === 3) parts.push(c.textContent);
+        else if (c.nodeType === 1 && !c.matches(ICON) && visible(c)) walk(c);
+      }
+    };
+    walk(el);
+    return parts.join(" ");
+  };
+  const label = (b) => norm(b.getAttribute("aria-label") || plain(b) || b.value || b.getAttribute("title") || "");
   const all = (sel, root) => { try { return [...(root || document).querySelectorAll(sel)]; } catch (_) { return []; } };
+  // the light DOM and every open shadow root under it (a sign-in modal a web component draws: Jina)
+  const deepAll = (sel, root) => {
+    const out = [];
+    const visit = (r, depth) => {
+      try { out.push(...r.querySelectorAll(sel)); } catch (_) { return; }
+      if (depth > 6) return;
+      for (const x of r.querySelectorAll("*")) if (x.shadowRoot) visit(x.shadowRoot, depth + 1);
+    };
+    visit(root || document, 0);
+    return out;
+  };
   const vis = (sel, root) => all(sel, root).filter(visible);
   // Really on screen: not display:none / visibility:hidden / opacity 0 anywhere up the tree, a usable size, and not
   // parked off the page. reCAPTCHA keeps its challenge frame ("recaptcha challenge expires in two minutes") loaded in a
@@ -234,6 +263,27 @@ function signInPage(arg) {
   const SSO_ALL = ["google", "github", "microsoft"];
   // an <a> with no href and a click handler is a button too (Zilliz's "Continue with Google")
   const ctrlSel = "button, a[href], a:not([href]), [role=button], [role=link], input[type=submit], input[type=button]";
+  // A provider button may also be a div / span / li a script made clickable (an onclick attribute, tabindex >= 0, or
+  // where a pointer cursor starts) holding no real control and only a short text: Jina's login modal.
+  const pointerStart = (el) => {
+    if (typeof getComputedStyle !== "function") return false;
+    try {
+      if (getComputedStyle(el).cursor !== "pointer") return false;
+      const p = el.parentElement;
+      return !p || getComputedStyle(p).cursor !== "pointer";
+    } catch (_) { return false; }
+  };
+  let ssoSeen = null;
+  const ssoCandidates = () => {
+    if (ssoSeen) return ssoSeen;
+    const hard = deepAll(ctrlSel);
+    const soft = deepAll("[onclick], [tabindex], div, span, li").filter((el) => {
+      if (el.matches(ctrlSel) || String(el.textContent || "").length > 80 || all(ctrlSel, el).length) return false;
+      const ti = el.getAttribute("tabindex");
+      return el.hasAttribute("onclick") || (ti != null && /^\d+$/.test(ti.trim())) || pointerStart(el);
+    });
+    return (ssoSeen = [...hard, ...soft].filter(visible));
+  };
   const click = (el) => {
     if (el.tagName === "A" && el.hasAttribute("target")) el.removeAttribute("target"); // links open in the same tab
     try { el.scrollIntoView({ block: "center" }); } catch (_) {}
@@ -635,13 +685,16 @@ function signInPage(arg) {
     for (const p of a.providers) {
       const name = p === "microsoft" ? "(microsoft|azure|outlook)" : p;
       const re = new RegExp(`^((continue|sign ?in|log ?in|login|sign ?up|signup|register|connect|authenticate|join) (with|using|via) )?${name}( account)?$`, "i");
-      const named = vis(ctrlSel).filter((b) => !chrome_(b) && re.test(label(b)) && (() => {
+      const named0 = ssoCandidates().filter((b) => !chrome_(b) && re.test(label(b)) && (() => {
         if (b.tagName !== "A" || !b.hasAttribute("href")) return true;
         const href = b.getAttribute("href") || "";
         if (href.startsWith("/") && !href.startsWith("//")) return true;
         if (PROVIDER_HOST.test(href)) return true;
         try { const h = new URL(href, url).hostname.toLowerCase(); return (a.domains || []).some((d) => h === d || h.endsWith("." + d)); } catch (_) { return false; }
       })());
+      // nested matches of one control (a clickable wrapper round a button with the same words): the innermost; a
+      // click on it reaches the wrapper's handler too
+      const named = named0.filter((b) => !named0.some((o) => o !== b && b.contains(o)));
       // On a combined log-in / sign-up page with its terms box still unticked, the button may stay disabled until the
       // box is ticked.
       const unticked = combined ? combinedBoxes.filter((el) => el.checked !== true) : [];
@@ -746,8 +799,41 @@ function signInPage(arg) {
   return stop("none", "no-route");
 }
 
+// An SSO button that opens the provider in a popup window (window.open; Jina, 2026-12-08). Chrome answers a page's
+// window.open with null when its popup blocker stops it, and nothing else tells the extension. In the page's MAIN
+// world, around one sign-in click only: count the page's window.open calls and how many came back null. Never the URL
+// or any argument; the page's own window.open is put back by signInPopupWatch("off"). Self-contained.
+function signInPopupWatch(mode) {
+  const w = window;
+  if (mode === "on") {
+    if (!w.__ksPopupWatch) {
+      const orig = w.open;
+      const st = { calls: 0, blocked: 0, orig };
+      w.open = function () {
+        const r = orig.apply(this, arguments);
+        st.calls++;
+        if (!r) st.blocked++;
+        return r;
+      };
+      w.__ksPopupWatch = st;
+    } else {
+      w.__ksPopupWatch.calls = 0;
+      w.__ksPopupWatch.blocked = 0;
+    }
+    return { calls: 0, blocked: 0 };
+  }
+  const st = w.__ksPopupWatch;
+  if (!st) return null;
+  const out = { calls: st.calls, blocked: st.blocked };
+  if (mode === "off") {
+    try { w.open = st.orig; } catch (_) { /* the page froze it */ }
+    try { delete w.__ksPopupWatch; } catch (_) { w.__ksPopupWatch = undefined; }
+  }
+  return out;
+}
+
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { SIGNIN_PROVIDERS, SIGNIN_ROUTES, SIGNIN_REASONS, SIGNIN_DENY, signInPolicy, signInProviders, signInProvider,
+  module.exports = { signInPopupWatch, SIGNIN_PROVIDERS, SIGNIN_ROUTES, SIGNIN_REASONS, SIGNIN_DENY, signInPolicy, signInProviders, signInProvider,
     signInWhere, signInEvent, signInTermsUrl, signInPage, signInSenderMatches, signInMagicMessage, signInMagicPick,
     signInGmailNewest, signInGmailLinks };
 }

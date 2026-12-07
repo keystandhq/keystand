@@ -74,20 +74,91 @@ function looksLikeLogin() {
   const navLinks = [...document.querySelectorAll("nav a, [role=navigation] a, aside a, nav button, aside button")].filter(visible).length;
   const appPage = !loginUrl && (signedIn || navLinks >= 4);
   // A sign-in dialog over an app page (Jina: "Log in" opens a modal with "Continue with Google" and an email field).
-  // An open, visible, non-cookie dialog that asks to sign in (its heading, label or a sign-in button) and offers a
-  // provider button, or an email field with its own Continue / Sign in button. An "add integration" dialog with a
-  // "Connect GitHub" button doesn't ask to sign in, so it isn't one.
-  const SSO_D = /^(continue|sign in|log in|login|sign up) with (google|github|gitlab|email|sso|microsoft|apple|azure|passkey)$/i;
+  // An open, visible, non-cookie dialog that asks to sign in (its heading, label, a short line of its own text, a
+  // sign-in button, or a provider button that itself says "Log in with ...") and offers a provider button, or an email
+  // field with its own Continue / Sign in button. An "add integration" dialog with a "Connect GitHub" button doesn't ask
+  // to sign in, so it isn't one. Since 2026-12-08 the dialog may also be a plain fixed overlay with no role at all, or
+  // sit in an open shadow root; the provider control may be a div or span with a click handler; icon-font glyph names
+  // inside a control ("login", "arrow_forward") are not part of its label.
+  const SSO_D = /^(continue|sign ?in|log ?in|login|sign ?up) (with|using|via) (google|github|gitlab|email|sso|microsoft|apple|azure|passkey)( account)?$/i;
   const ASK_D = /^(log ?in|sign ?in|login|sign ?up|create (an|your) account|welcome( back)?)\b|\b(log ?in|sign ?in|sign ?up) to\b/i;
   const NEXT_D = /^(continue|next|sign ?in|log ?in|login|continue with email|sign ?in with email|log ?in with email|send (code|link|magic link))$/i;
-  for (const d of document.querySelectorAll('[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]')) {
+  const ICON = '[aria-hidden="true"], svg, .material-icons, .material-icons-outlined, .material-icons-round, .material-symbols-outlined, .material-symbols-rounded, .q-icon, i[class*=icon], i[class*="fa-"]';
+  const plain = (el) => { // the control's own words, icon-font glyph names left out
+    let icon = null;
+    try { icon = el.querySelector(ICON); } catch (_) { /* old engine */ }
+    if (!icon) return el.innerText;
+    const parts = [];
+    const walk = (n) => {
+      for (const c of n.childNodes || []) {
+        if (c.nodeType === 3) parts.push(c.textContent);
+        else if (c.nodeType === 1 && !c.matches(ICON) && visible(c)) walk(c);
+      }
+    };
+    walk(el);
+    return parts.join(" ");
+  };
+  const name = (b) => norm(b.getAttribute("aria-label") || plain(b) || b.value || b.title);
+  // the light DOM and every open shadow root under it
+  const deep = (sel, root) => {
+    const out = [];
+    const visit = (r, depth) => {
+      try { out.push(...r.querySelectorAll(sel)); } catch (_) { return; }
+      if (depth > 6) return;
+      for (const x of r.querySelectorAll("*")) if (x.shadowRoot) visit(x.shadowRoot, depth + 1);
+    };
+    visit(root || document, 0);
+    return out;
+  };
+  const up = (el) => el.parentElement || (el.getRootNode && el.getRootNode() !== el && el.getRootNode().host) || null;
+  const CTL_D = "button, a, [role=button], [role=link], input[type=submit], [onclick], [tabindex]:not([tabindex^='-'])";
+  const DIALOG_SEL = '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]';
+  const cs = (el) => { try { return typeof getComputedStyle === "function" ? getComputedStyle(el) : null; } catch (_) { return null; } };
+  // the controls under root: real ones, and a div / span / li a script made clickable (where a pointer cursor starts)
+  // whose short text names a provider or Continue (Vue/React click handlers leave no attribute behind)
+  const ctls = (root) => {
+    const real = deep(CTL_D, root);
+    const soft = deep("div, span, li", root).filter((el) => {
+      if (real.includes(el) || String(el.textContent || "").length > 80) return false;
+      const t = name(el);
+      if (!SSO_D.test(t) && !NEXT_D.test(t)) return false;
+      const a = cs(el), p = el.parentElement ? cs(el.parentElement) : null;
+      return !!a && a.cursor === "pointer" && !(p && p.cursor === "pointer") && !el.querySelector(CTL_D);
+    });
+    return [...real, ...soft];
+  };
+  // A plain overlay: the nearest position:fixed ancestor of a provider or Continue control, at least 200 x 120 and not
+  // a page bar (header, nav, footer).
+  const overlayOf = (el) => {
+    for (let n = up(el), i = 0; n && n !== document.body && n !== document.documentElement && i < 25; n = up(n), i++) {
+      const st = cs(n);
+      if (!st || st.position !== "fixed") continue;
+      if (n.closest && n.closest("header, nav, footer, [role=banner], [role=navigation], [role=contentinfo]")) return null;
+      let r = null;
+      try { r = n.getBoundingClientRect(); } catch (_) { return null; }
+      return r && r.width >= 200 && r.height >= 120 ? n : null;
+    }
+    return null;
+  };
+  const boxes = new Set(deep(DIALOG_SEL));
+  // (a signed-in page's own overlays, with a visible Sign out, are never taken for one)
+  for (const b of signedIn ? [] : ctls()) {
+    if (!visible(b) || !(SSO_D.test(name(b)) || NEXT_D.test(name(b)))) continue;
+    if (b.closest && b.closest(DIALOG_SEL)) continue;
+    const o = overlayOf(b);
+    if (o) boxes.add(o);
+  }
+  for (const d of boxes) {
     if (!visible(d) || /cookie|consent|tracking technologies/i.test(String(d.innerText || "").slice(0, 3000))) continue;
-    const dc = [...d.querySelectorAll("button, a, [role=button], input[type=submit]")].filter(visible);
-    const heads = [...d.querySelectorAll("h1, h2, h3, h4, [role=heading], legend")].filter(visible).map((h) => norm(h.innerText));
-    const asks = heads.some((t) => ASK_D.test(t)) || ASK_D.test(norm(d.getAttribute("aria-label") || "")) || dc.some((b) => /^(sign ?in|log ?in|login|sign ?up)$/i.test(label(b)));
-    if (!asks || [...d.querySelectorAll('input[type="password"]')].filter(visible).some((el) => /new-password|\bnew\b|old|confirm|change/i.test([el.name, el.id, el.getAttribute("autocomplete")].join(" ")))) continue;
-    const em = [...d.querySelectorAll('input[type=email], input[autocomplete~=email], input[autocomplete~=username], input[name=email]')].filter(visible);
-    if (dc.some((b) => SSO_D.test(label(b))) || (em.length === 1 && dc.some((b) => NEXT_D.test(label(b))))) return true;
+    const dc = ctls(d).filter(visible);
+    const heads = deep("h1, h2, h3, h4, [role=heading], legend", d).filter(visible).map((h) => norm(h.innerText));
+    const lines = deep("p, div, span, label", d).filter((x) => visible(x) && !(x.children || []).length)
+      .map((x) => norm(x.innerText)).filter((t) => t && t.length <= 80);
+    const asks = heads.some((t) => ASK_D.test(t)) || lines.some((t) => ASK_D.test(t)) || ASK_D.test(norm(d.getAttribute("aria-label") || ""))
+      || dc.some((b) => /^(sign ?in|log ?in|login|sign ?up)$/i.test(name(b)) || /^(sign ?in|log ?in|login|sign ?up) (with|using|via) /i.test(name(b)));
+    if (!asks || deep('input[type="password"]', d).filter(visible).some((el) => /new-password|\bnew\b|old|confirm|change/i.test([el.name, el.id, el.getAttribute("autocomplete")].join(" ")))) continue;
+    const em = deep('input[type=email], input[autocomplete~=email], input[autocomplete~=username], input[name=email]', d).filter(visible);
+    if (dc.some((b) => SSO_D.test(name(b))) || (em.length === 1 && dc.some((b) => NEXT_D.test(name(b))))) return true;
   }
   const pw = [...document.querySelectorAll('input[type="password"]')].filter(visible);
   if (pw.length) {
@@ -123,6 +194,30 @@ function looksLikeLogin() {
     if (scope && [...scope.querySelectorAll("button, input[type=submit], [role=button]")].filter(visible).some((b) => NEXT.test(label(b)))) return true;
   }
   return false;
+}
+
+// Until the page stops adding elements (no element added for `quiet` ms) and is at least `minAge` ms old, at most
+// `max` ms; resolves with the ms waited. A single-page app often draws its bars after the main content (a toolbar that waits for the user/auth
+// fetch: Jina's /api-dashboard, 2026-12-08), so a snapshot taken at the first refs missed them. Reads nothing.
+function domSettled(o) {
+  const quiet = (o && o.quiet) || 400, max = (o && o.max) || 1500, minAge = (o && o.minAge) || 0;
+  // a page loaded moments ago may still be fetching what its bars show: not before it is minAge ms old (or max)
+  const age = () => { try { return performance.now(); } catch (_) { return Infinity; } };
+  return new Promise((resolve) => {
+    const t0 = Date.now();
+    let last = t0, mo = null;
+    try {
+      mo = new MutationObserver((recs) => {
+        for (const r of recs) for (const n of r.addedNodes || []) if (n.nodeType === 1) { last = Date.now(); return; }
+      });
+      mo.observe(document.documentElement || document, { childList: true, subtree: true });
+    } catch (_) { resolve(0); return; }
+    const tick = () => {
+      const now = Date.now();
+      if ((now - last >= quiet && age() >= minAge) || now - t0 >= max) { mo.disconnect(); resolve(now - t0); } else setTimeout(tick, 100);
+    };
+    setTimeout(tick, 100);
+  });
 }
 
 // A cheap picture of the page, to tell "the click did nothing" from "something happened".
@@ -1612,7 +1707,7 @@ function cfAccountsFrom(raw) {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { KEY_SOURCE, keyRegExp, validateKey, clickUntil, looksLikeLogin, pageFingerprint, hasSelector, reauthHit,
+  module.exports = { KEY_SOURCE, keyRegExp, validateKey, clickUntil, looksLikeLogin, domSettled, pageFingerprint, hasSelector, reauthHit,
     doStep, checkPerms, readKey, markPreMint, revealKey, describePage, listKeyRows, revokeStep, openDialogs, findLink,
     cfAccountLinks, cfAccountsFrom };
 }

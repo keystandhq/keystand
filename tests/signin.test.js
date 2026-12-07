@@ -25,7 +25,10 @@ mini.Element.prototype.getBoundingClientRect = function () {
 globalThis.getComputedStyle = (el) => {
   let visibility = "visible";
   for (let n = el; n; n = n.parentElement) { const v = n.styleOf && n.styleOf("visibility"); if (v) { visibility = v; break; } }
-  return { display: (el.styleOf && el.styleOf("display")) || "block", visibility, opacity: (el.styleOf && el.styleOf("opacity")) || "1" };
+  let cursor = "auto"; // inherits too
+  for (let n = el; n; n = n.parentElement) { const v = n.styleOf && n.styleOf("cursor"); if (v) { cursor = v; break; } }
+  return { display: (el.styleOf && el.styleOf("display")) || "block", visibility, opacity: (el.styleOf && el.styleOf("opacity")) || "1",
+    position: (el.styleOf && el.styleOf("position")) || "static", cursor };
 };
 
 const ME = "agent.user@example.com";
@@ -830,4 +833,80 @@ test("password page without a code fallback: still stops for the human", () => {
   const { res, clicks } = run(page, LOGIN, { providers: [] });
   assert.deepStrictEqual(res, { route: "autofill", outcome: "stopped", reason: "password-empty" });
   assert.deepStrictEqual(clicks, []);
+});
+
+// ---- Jina (2026-12-08): a login modal over an app page, provider buttons that are clickable divs with icon-font text,
+// and Google in a popup window ----
+const engine = require("../extension/engine.js");
+const APP_NAV = ["nav", ...["Reader", "Embeddings", "Reranker", "Usage", "Docs"].map((t) => ["a", { href: "/" + t.toLowerCase() }, t])];
+const jinaModal = (o = {}) => ["div", { style: "position: fixed; top: 0px; left: 0px; width: 1000px; height: 800px" },
+  ["div", { class: "card" },
+    ["div", o.ask || "Log in to Lab"],
+    ["div", { id: "g", ...(o.attrs || { onclick: "go()" }), ...(o.style ? { style: o.style } : {}) },
+      ["i", { class: "q-icon material-icons", "aria-hidden": "true" }, "login"], ["span", o.label || "Login with Google"]],
+    ["div", { id: "gh", onclick: "go()" }, ["span", "Login with GitHub"]]]];
+const JINA_URL = "https://app.example.com/api-dashboard/reader";
+
+test("Jina: a plain fixed login overlay (no role=dialog) over an app page is a sign-in page; icon glyph names are not label", () => {
+  mini.install(["body", APP_NAV, ["main", ["h1", "Reader"], ["button", "Log in"]], jinaModal()], { url: JINA_URL });
+  assert.strictEqual(engine.looksLikeLogin(), true);
+  // "Continue with Google" under a "Log in to Lab" line, the control a div found by where its pointer cursor starts
+  mini.install(["body", APP_NAV, ["main", ["h1", "Reader"]], jinaModal({ label: "Continue with Google", attrs: {}, style: "cursor: pointer" })], { url: JINA_URL });
+  assert.strictEqual(engine.looksLikeLogin(), true);
+  // not: the same app page with the overlay closed, or an overlay that doesn't ask to sign in ("Connect GitHub")
+  mini.install(["body", APP_NAV, ["main", ["h1", "Reader"], ["button", "Log in"]]], { url: JINA_URL });
+  assert.strictEqual(engine.looksLikeLogin(), false);
+  mini.install(["body", APP_NAV, ["main", ["h1", "Integrations"]], ["div", { style: "position: fixed; width: 600px; height: 400px" },
+    ["div", "Add an integration"], ["div", { onclick: "x()" }, "Connect GitHub"]]], { url: JINA_URL });
+  assert.strictEqual(engine.looksLikeLogin(), false);
+  // not: a signed-in page's overlay (Sign out visible)
+  mini.install(["body", APP_NAV, ["button", "Sign out"], jinaModal()], { url: JINA_URL });
+  assert.strictEqual(engine.looksLikeLogin(), false);
+  // a small fixed strip (a sticky banner with a sign-in button) is no overlay
+  mini.install(["body", APP_NAV, ["div", { style: "position: fixed; width: 1000px; height: 60px" }, ["div", "Log in to save"], ["div", { onclick: "x()" }, "Login with Google"]]], { url: JINA_URL });
+  assert.strictEqual(engine.looksLikeLogin(), false);
+});
+
+test("Jina: a role=dialog login modal inside an open shadow root is a sign-in page", () => {
+  mini.install(["body", APP_NAV, ["lab-app", { shadow: [["div", { role: "dialog" }, ["h2", "Sign in"], ["button", "Continue with Google"]]] }]], { url: JINA_URL });
+  assert.strictEqual(engine.looksLikeLogin(), true);
+});
+
+test("Jina: signInPage presses the clickable-div provider button in the overlay (icon text ignored), once", () => {
+  const { res, clicks } = run(["body", APP_NAV, jinaModal()], JINA_URL, { listed: ["google"] });
+  assert.deepStrictEqual([res.route, res.outcome, res.provider], ["sso", "clicked", "google"]);
+  assert.deepStrictEqual(clicks.filter((c) => c !== "div"), ["g"], "one press, on the Google control (the rest is bubbling)");
+  // a clickable wrapper round the real button with the same words: one press, on the button
+  const wrapped = ["body", APP_NAV, ["div", { style: "position: fixed; width: 900px; height: 600px" }, ["div", "Log in to Lab"],
+    ["div", { id: "wrap", onclick: "x()" }, ["button", { id: "btn" }, "Continue with Google"]]]];
+  const w = run(wrapped, JINA_URL, { listed: ["google"] });
+  assert.deepStrictEqual([w.res.outcome, w.clicks[0]], ["clicked", "btn"]);
+  // sign_in off: nothing pressed
+  const off = run(["body", APP_NAV, jinaModal()], JINA_URL, { listed: ["google"], policy: { ...ALL, sign_in: false } });
+  assert.deepStrictEqual([off.res.outcome, off.res.reason, off.clicks], ["stopped", "policy", []]);
+  // the probe names the div a provider button (so drive click gets the SSO rules, not "any control")
+  const mark = ["body", APP_NAV, jinaModal({ attrs: { onclick: "go()", "data-keystand-t": "m1" } })];
+  const p = run(mark, JINA_URL, { probe: true, mark: "m1" });
+  assert.deepStrictEqual([p.res.el, p.res.provider], ["sso", "google"]);
+});
+
+test("signInPopupWatch: counts the page's window.open calls and the blocked (null) ones; never the URL; restores open", () => {
+  const orig = function (u) { return u.includes("blocked") ? null : { closed: false }; };
+  const ctx = {};
+  ctx.open = orig;
+  const inner = new vm.Script(`(${S.signInPopupWatch.toString()})`).runInNewContext({ window: ctx });
+  const fn = (m) => JSON.parse(JSON.stringify(inner(m)));
+  assert.deepStrictEqual(fn("on"), { calls: 0, blocked: 0 });
+  ctx.open("https://accounts.google.com/o/oauth2/v2/auth?x=1");
+  assert.deepStrictEqual(fn("peek"), { calls: 1, blocked: 0 });
+  ctx.open("https://blocked.example/");
+  const out = fn("off");
+  assert.deepStrictEqual(out, { calls: 2, blocked: 1 });
+  assert.ok(!JSON.stringify(out).includes("google"), "no URL in the answer");
+  assert.strictEqual(ctx.open, orig, "the page's own window.open is back");
+  assert.strictEqual(fn("peek"), null);
+});
+
+test("popup reasons are in the fixed list", () => {
+  for (const r of ["popup-blocked", "popup-closed"]) assert.ok(S.SIGNIN_REASONS.includes(r), r);
 });

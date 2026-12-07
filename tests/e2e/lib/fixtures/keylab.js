@@ -84,6 +84,58 @@ function keylab(cfg = {}, P = new Perturb(null)) {
 </div>`);
   };
 
+  // Jina-style app page (2026-12-08): /app is an app page (a top bar, a sidebar) that a signed-out visitor sees with a
+  // login modal over it: a plain fixed overlay (no role, no aria-modal), provider "buttons" that are divs with a click
+  // listener and a pointer cursor, icon-font glyph text inside them ("login"). A provider press opens the provider in a
+  // popup window (window.open); its callback page tells the opener and closes itself, and the opener reloads signed in.
+  // ?v=blocked: window.open answers null, as Chrome's popup blocker does.  ?v=shadow: the modal lives in an open
+  // shadow root of a web component.  ?v=late: the top bar is drawn 900 ms after the rest (it waits for a user fetch).
+  // ?v=vis: the layout shell is visibility:hidden and its bar and content set visibility:visible again.
+  const appPage = (v, signedIn) => {
+    const bar = `<header class="${P.cls()}" style="display:flex;gap:12px;padding:8px 16px;border-bottom:1px solid #ddd${v === "vis" ? ";visibility:visible" : ""}">
+  <a href="/app">Keylab</a><a href="/app?tab=reader">Reader</a><a href="/app?tab=billing" data-lab="bar-billing">API Key &amp; Billing</a>
+  ${signedIn ? `<button data-lab="sign-out">Sign out</button>` : `<button data-lab="bar-login" onclick="openLogin()">Log in</button>`}</header>`;
+    const side = `<nav class="${P.cls()}"><a href="/app?tab=reader">Reader</a><a href="/app?tab=embed">Embeddings</a><a href="/app?tab=rerank">Reranker</a><a href="/app?tab=usage">Usage</a><a href="/app?tab=docs">Docs</a></nav>`;
+    const auth = (p) => `https://accounts.google.com/o/oauth2/v2/auth?client_id=keylab-lab&redirect_uri=https%3A%2F%2Fapp.keylab.test%2Fauth%2Fpopup-callback&response_type=code&scope=openid%20email%20profile&state=${p}`;
+    const js = `
+${v === "blocked" ? "window.open = function () { return null; }; // Chrome's popup blocker, as the page sees it" : ""}
+function provider(dataLab, text, url) {
+  var el = h("div", { class: "sso", "data-lab": dataLab, style: "cursor:pointer;border:1px solid #888;border-radius:6px;padding:10px;text-align:center" },
+    h("i", { class: "q-icon material-icons", "aria-hidden": "true" }, "login"), h("span", { text: text }));
+  el.addEventListener("click", function () {
+    var w = window.open(url, "keylab-oauth", "popup,width=480,height=640");
+    if (!w) msg.textContent = "Your browser blocked the sign-in window";
+  });
+  return el;
+}
+var msg = h("div", { id: "lab-msg", role: "status" });
+function openLogin() {
+  if (document.getElementById("lab-login")) return;
+  var card = h("div", { style: "background:#fff;width:380px;margin:120px auto;padding:24px;border-radius:12px;display:flex;flex-direction:column;gap:10px" },
+    h("div", { style: "font-size:20px", text: "Log in to Keylab" }),
+    provider("pop-google", "Login with Google", ${JSON.stringify(auth("pop"))}),
+    provider("pop-github", "Login with GitHub", "https://github.com/login/oauth/authorize?client_id=keylab-lab&scope=user%3Aemail&state=pop"),
+    msg);
+  var overlay = h("div", { id: "lab-login", style: "position:fixed;inset:0;background:#0006;z-index:40" }, card);
+  if (${v === "shadow"}) {
+    var host = h("lab-auth", {});
+    host.attachShadow({ mode: "open" }).append(overlay);
+    document.body.append(host);
+  } else document.body.append(overlay);
+}
+window.addEventListener("message", function (e) {
+  if (e.origin === location.origin && e.data === "lab-signed-in") location.reload();
+});
+`
+    const shell = `<div class="shell"${v === "vis" ? ' style="visibility:visible"' : ""}>${side}<main><h1>Reader</h1><p>Read a URL as Markdown.</p></main></div>`;
+    const body = v === "late" ? shell : v === "vis" ? `<div style="visibility:hidden">Loading…${bar}${shell}</div>` : `${bar}${shell}`;
+    const late = v === "late" ? `setTimeout(function () { document.body.insertAdjacentHTML("afterbegin", ${JSON.stringify(bar)}); }, 900);` : "";
+    return layout("Reader · Keylab", P, `${body}
+<script>${js}${signedIn ? "" : "openLogin();"}${late}</script>`);
+  };
+  const popupCallback = () => layout("Signing in · Keylab", P, `<main><p>Signing you in…</p></main>
+<script>setTimeout(function () { if (window.opener) window.opener.postMessage("lab-signed-in", location.origin); window.close(); }, 300);</script>`);
+
   const planPage = () => layout("Choose a plan · Keylab", P, `
 <main><h1 class="${P.cls()}">Choose a plan</h1>
   <div style="display:flex;gap:16px">
@@ -126,6 +178,11 @@ function keylab(cfg = {}, P = new Perturb(null)) {
       return { redirect: c.after, headers: { "set-cookie": "lab_session=lab; Path=/; Secure; SameSite=Lax" } };
     }
     if (p === "/onboarding/plan") return planPage();
+    if (p === "/app") return appPage(url.searchParams.get("v") || "plain", signedIn);
+    if (p === "/auth/popup-callback") {
+      if (url.searchParams.get("error")) return layout("Keylab", P, `<script>window.close();</script>`);
+      return { body: popupCallback(), headers: { "set-cookie": "lab_session=lab; Path=/; Secure; SameSite=Lax" } };
+    }
     if (p === "/" || p === "/keys" || /^\/org\/[a-z0-9]+\/proj\/[a-z0-9]+\/keys$/.test(p)) return signedIn ? dashPage() : { redirect: "/login" };
     if (p === "/api/keys" && method === "GET") return { json: state.keys.map(({ key, ...k }) => k) };
     if (p === "/api/keys" && method === "POST") {

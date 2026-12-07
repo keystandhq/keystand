@@ -32,8 +32,13 @@ export function signinResult(d: unknown, s: { site: string; domains: string[] })
   const status = x.status === "ok" ? "ok" : "stopped";
   const out: Obj = { status, route: SIGNIN_DRIVE_ROUTES.includes(x.route) ? x.route : "auto", events };
   if (status === "ok" && !events.length) out.note = "not on a sign-in page: nothing to do";
+  if (x.tab && typeof x.tab === "object") out.tab = x.tab; // already tabBlock()-validated (fixed fields only)
   out.next = status === "ok"
     ? "keystand snapshot (back on the site)"
+    : events.includes("signin: sso stopped (popup-blocked)")
+    ? "the site opens its sign-in in a popup window, and Chrome blocks a popup that a scripted press opens: the human " +
+      "presses the provider button and picks the account (or allows pop-ups for this site in Chrome, then keystand " +
+      "signin again), then keystand snapshot"
     : "the human finishes signing in (or changes a setting at a terminal: keystand settings), then keystand snapshot";
   return out;
 }

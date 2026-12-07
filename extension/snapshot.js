@@ -93,9 +93,18 @@ function snapshotPage(opts) {
     if (el.hasAttribute && (el.hasAttribute("hidden") || el.hasAttribute("inert"))) return true;
     if (tag(el) === "input" && String(attr(el, "type") || "").toLowerCase() === "hidden") return true;
     const st = String(attr(el, "style") || "").replace(/\s+/g, "").toLowerCase();
-    if (st.includes("display:none") || st.includes("visibility:hidden")) return true;
+    if (st.includes("display:none")) return true;
     const cs = cssOf(el);
-    if (cs && (cs.display === "none" || cs.visibility === "hidden")) return true;
+    if (cs && cs.display === "none") return true;
+    return false;
+  };
+  const ownHidden = (el) => {
+    const cs = cssOf(el);
+    if (cs && cs.visibility) return cs.visibility === "hidden" || cs.visibility === "collapse";
+    for (let n = el, i = 0; n && isEl(n) && i < 60; n = n.parentElement, i++) {
+      const m = /(?:^|;)visibility:(\w+)/.exec(String(attr(n, "style") || "").replace(/\s+/g, "").toLowerCase());
+      if (m) return m[1] === "hidden" || m[1] === "collapse";
+    }
     return false;
   };
   const ariaHidden = (el) => attr(el, "aria-hidden") === "true";
@@ -118,6 +127,7 @@ function snapshotPage(opts) {
   const visibleText = (n) => {
     if (isText(n)) return textOf(n);
     if (!isEl(n) || hidden(n)) return "";
+    if (ownHidden(n)) return rendered(n).filter(isEl).map(visibleText).join(" ");
     return rendered(n).map(visibleText).join(" ");
   };
   const inputType = (el) => String(attr(el, "type") || "text").toLowerCase();
@@ -346,7 +356,7 @@ function snapshotPage(opts) {
         } catch (_) {
         }
       }
-      if (modal && shown(n)) {
+      if (modal && shown(n) && !ownHidden(n)) {
         modalOpen = true;
         return;
       }
@@ -451,6 +461,11 @@ function snapshotPage(opts) {
     }
     if (!isEl(n) || hardHidden(n)) return [];
     if (ariaHidden(n) && (anyModal() || !hasCtl(n))) return [];
+    if (ownHidden(n)) {
+      const out = [];
+      for (const k of rendered(n)) if (isEl(k)) out.push(...walk(k));
+      return out;
+    }
     count++;
     let role = roleOf(n);
     if ((!role || UPGRADABLE.has(role)) && clickish(n)) role = tag(n) === "a" ? "link" : "button";

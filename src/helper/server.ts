@@ -1260,6 +1260,9 @@ const TAB_EVENTS = [
   "closed",
   "shown",
   "restored",
+  "popup-opened",
+  "popup-closed",
+  "popup-blocked",
 ];
 const WINDOW_STATES = ["normal", "minimized", "maximized", "fullscreen", "locked-fullscreen"];
 

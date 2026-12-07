@@ -631,6 +631,52 @@ async function signInMagicLinkFetch(emailCode, domains) {
   }
 }
 
+// ---- SSO in a popup window (Jina, 2026-12-08; docs/agent-sign-in.md "Popup sign-in", docs/tabs.md) ----
+// The site's provider button calls window.open: the provider's chooser comes up in a popup window, the site's tab
+// stays where it is (often a login modal over an app page) and picks up the sign-in when the popup closes. While a
+// sign-in click is watched, a tab the run's tab opens (chrome.tabs.onCreated, openerTabId) is noted here: the run's
+// tab id -> [{id, windowId}]. Only trySignIn acts in such a popup, with the provider routine; drive commands never
+// reach it (they resolve their tab by session id, and a provider page gets no raw drive action anyway).
+const popupWatch = new Map();
+const blankUrl = (u) => !u || u === "about:blank";
+// After a provider press on the site's page: a popup ({popup}), a navigation of the tab itself ({nav}), Chrome's popup
+// blocker answering window.open with null and no fallback navigation ({blocked}), or nothing within 5 s ({none}).
+async function ssoAfterClick(tabId, url) {
+  let blockedAt = 0;
+  for (const deadline = Date.now() + 5000; Date.now() < deadline;) {
+    const list = popupWatch.get(tabId) || [];
+    if (list.length) return { popup: list[0] };
+    const t = await chrome.tabs.get(tabId).catch(() => null);
+    if (!t) return { gone: true };
+    // a single-page app may also push a new URL as it opens the popup: a popup within 1.5 s more still counts
+    if ((t.pendingUrl && t.pendingUrl !== url) || t.url !== url) {
+      for (const until = Date.now() + 1500; Date.now() < until;) {
+        await sleep(250);
+        const l = popupWatch.get(tabId) || [];
+        if (l.length) return { popup: l[0] };
+      }
+      return { nav: true };
+    }
+    if (!blockedAt) {
+      const w = await inPage(tabId, signInPopupWatch, "peek").catch(() => null);
+      if (w && w.blocked > 0) blockedAt = Date.now();
+    } else if (Date.now() - blockedAt > 1500) return { blocked: true };
+    await sleep(250);
+  }
+  return blockedAt ? { blocked: true } : { none: true };
+}
+// The popup's first page may be about:blank (the site sets its location after window.open): wait for a real URL.
+async function popupSettled(id, timeout = 8000) {
+  let t = null;
+  for (const deadline = Date.now() + timeout; Date.now() < deadline;) {
+    t = await chrome.tabs.get(id).catch(() => null);
+    if (!t || !blankUrl(t.url) || (t.pendingUrl && !blankUrl(t.pendingUrl))) break;
+    await sleep(250);
+  }
+  if (t && blankUrl(t.url)) await waitUrlChange(id, t.url, 4000);
+  return chrome.tabs.get(id).catch(() => null);
+}
+
 // A run landed on a login page: try the routes the job's policy allows, one page at a time, until the tab is on
 // the recipe's domains and no longer a login page (true) or something is the human's (false, after logging why).
 // `log` collects run events (fixed kinds only: signInEvent). Never clicks off the recipe's domains except the
@@ -646,15 +692,45 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
   let code = null, signup = false, route = null;
   const say = (r, outcome, reason, signal) => log.push(signInEvent("signin", { route: r, outcome, reason, signal }));
   if (!pol.sign_in && !pol.sign_up) { say("none", "stopped", "policy"); return false; }
-  for (let n = 0; n < 10; n++) {
-    await waitLoaded(tabId);
+  // cur: the tab the routine works in: the run's own tab, or the provider's popup window while one is open
+  let cur = tabId, popup = null;
+  try {
+  for (let n = 0; n < 12; n++) {
+    if (popup) {
+      let pt = await popupSettled(popup.id);
+      // Back on the site in the popup (its OAuth callback): the site closes it once it has the sign-in. Wait for that,
+      // or for a further hop to the provider.
+      if (pt && signInWhere(pt.url, domains) === "site") {
+        for (const deadline = Date.now() + 10000; pt && Date.now() < deadline && signInWhere(pt.url, domains) === "site";) {
+          await sleep(400);
+          pt = await chrome.tabs.get(popup.id).catch(() => null);
+        }
+        if (pt && signInWhere(pt.url, domains) === "site") { cur = tabId; popup = null; continue; } // left open: the run's tab decides
+      }
+      if (!pt) {
+        // Closed: by the site once it had the sign-in, or by the person. The run's tab tells which.
+        noteTab(tabId, "popup-closed");
+        cur = tabId;
+        popup = null;
+        for (const deadline = Date.now() + 10000; Date.now() < deadline;) {
+          await sleep(700);
+          const st = await chrome.tabs.get(tabId).catch(() => null);
+          if (!st) { say(route || "sso", "stopped", "page-error"); return false; }
+          if (st.status === "complete" && signInWhere(st.url, domains) === "site" && !(await isLoginPage(tabId, recipe).catch(() => true))) { say(route || "sso", "ok"); return true; }
+        }
+        say("sso", "stopped", "popup-closed");
+        return false;
+      }
+    }
+    await waitLoaded(cur).catch(() => null);
     await sleep(n ? 1500 : 300);
-    const t = await chrome.tabs.get(tabId).catch(() => null);
+    const t = await chrome.tabs.get(cur).catch(() => null);
+    if (!t && popup) continue; // the popup closed meanwhile: handled at the top
     if (!t) { say(route || "none", "stopped", "page-error"); return false; }
     const where = signInWhere(t.url, domains);
     // After the profile's email went in, the next page asks for a code or says a link was sent, whatever its URL.
     const awaitingEmail = tried.email && !tried.code && !tried.link;
-    if (where === "site" && route && !awaitingEmail && !(await isLoginPage(tabId, recipe))) { say(route, "ok"); return true; }
+    if (!popup && where === "site" && route && !awaitingEmail && !(await isLoginPage(tabId, recipe))) { say(route, "ok"); return true; }
     if (!where) { say(route || "none", "stopped", "off-domain"); return false; }
     const provider = where === "provider" ? signInProvider(t.url) : null;
     const listed = Array.isArray(cfg.sso) ? cfg.sso.filter((x) => SIGNIN_PROVIDERS.includes(x)) : [];
@@ -665,12 +741,35 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
     if (onChooser && (tried.provSame >= 2 || pol.trusted_clicks !== "chooser")) { say("chooser", "stopped", "chooser-no-effect"); return false; }
     // A cookie/consent banner over the site's sign-in or sign-up page (Novita's covered the terms step): declined or
     // closed, never accepted; one that ignores its own buttons is hidden from view.
-    if (where === "site") await declineBanners(tabId);
-    const r = await inSignIn(tabId, { where, provider, profile, providers, listed, domains, signup, code, tried: { ...tried }, only,
+    if (where === "site") await declineBanners(cur);
+    // On the site's page, a provider press may open the provider in a popup: watch for one (and for Chrome blocking it).
+    const watching = !popup && where === "site";
+    if (watching) {
+      popupWatch.set(tabId, []);
+      await inPage(tabId, signInPopupWatch, "on").catch(() => null);
+    }
+    const r = await inSignIn(cur, { where, provider, profile, providers, listed, domains, signup, code, tried: { ...tried }, only,
       emailCode: !!(cfg.emailCode && cfg.emailCode.from), trustedAt: onChooser,
       policy: { sign_in: pol.sign_in, sign_up: pol.sign_up, accept_terms: pol.accept_terms, email_codes: pol.email_codes,
         magic_links: pol.magic_links, consent: pol.consent } }).catch(() => null);
     if (!r) { say(route || "none", "stopped", "page-error"); return false; }
+    if (watching && r.route === "sso" && r.outcome === "clicked") {
+      const after = await ssoAfterClick(tabId, t.url);
+      if (after.popup) {
+        noteTab(tabId, "popup-opened");
+        popup = { id: after.popup.id };
+        cur = popup.id;
+      } else if (after.blocked) {
+        noteTab(tabId, "popup-blocked");
+        log.push({ event: "signin-step", step: n + 1, where, route: "sso", outcome: "clicked", at: new Date().toISOString() });
+        say("sso", "stopped", "popup-blocked");
+        return false;
+      }
+    }
+    if (watching) {
+      popupWatch.delete(tabId);
+      await inPage(tabId, signInPopupWatch, "off").catch(() => null);
+    }
     if (r.outcome === "stopped") { say(r.route, "stopped", r.reason, r.signal); return false; }
     // One trace line per step (fixed codes only), so a run that loops shows what it did on each page.
     { const rt = SIGNIN_ROUTES.includes(r.route) ? r.route : "none", oc = /^(clicked|filled|need-code|need-link|trusted)$/.test(r.outcome) ? r.outcome : "other";
@@ -683,13 +782,13 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
       if (t.url === tried.provUrl) tried.provSame++; else { tried.provUrl = t.url; tried.provSame = 1; }
     }
     if ((r.route === "chooser" || r.route === "consent") && r.outcome === "trusted" && r.needTrusted) {
-      await trustedClick(tabId, r.needTrusted);
-      if (dbgAttached.has(tabId)) { await chrome.debugger.detach({ tabId }).catch(() => {}); dbgAttached.delete(tabId); }
+      await trustedClick(cur, r.needTrusted);
+      if (dbgAttached.has(cur)) { await chrome.debugger.detach({ tabId: cur }).catch(() => {}); dbgAttached.delete(cur); }
     }
     // A press on the provider's chooser or consent navigates, but not always within the loop's 1.5 s (Google's often
     // takes longer): wait for the URL to change before the next look, so a slow navigation isn't judged "no effect".
     if (where === "provider" && (r.route === "chooser" || r.route === "consent") && (r.outcome === "clicked" || r.outcome === "trusted")) {
-      await waitUrlChange(tabId, t.url, 8000);
+      await waitUrlChange(cur, t.url, 8000); // in a popup the press may close the window instead: that ends the wait too
     }
     if (r.outcome === "need-code") {
       const out = await gmailFetch({ from: cfg.emailCode.from, since: cfg.emailCode.since || 10, want: "code" }, {}, tabId).catch(() => null);
@@ -728,6 +827,12 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
   }
   say(route || "none", "stopped", "too-many-steps");
   return false;
+  } finally {
+    if (popupWatch.has(tabId)) {
+      popupWatch.delete(tabId);
+      await inPage(tabId, signInPopupWatch, "off").catch(() => null);
+    }
+  }
 }
 
 // The run's first login page: sign in if the policy allows it, else (or when that stops) wait for the human.
@@ -2034,6 +2139,11 @@ function watchTabs() {
     }
   });
   on(T.onRemoved, async (tabId) => { if ((await workTabIds()).has(tabId)) noteTab(tabId, "closed"); });
+  // a sign-in popup (window.open) from a run tab whose provider press trySignIn is watching
+  on(T.onCreated, (tab) => {
+    const w = tab && tab.openerTabId != null ? popupWatch.get(tab.openerTabId) : null;
+    if (w) w.push({ id: tab.id, windowId: tab.windowId });
+  });
   on(T.onReplaced, async (added, removed) => { // prerender / instant pages: the same page under a new id
     const all = await chrome.storage.local.get(null).catch(() => ({}));
     for (const [k, v] of Object.entries(all || {})) {
@@ -2381,7 +2491,9 @@ async function handleNextJob(job) {
       const show = Array.isArray(a.showValues) ? a.showValues.map(String).filter((v) => !KR6.fillProblem(v)).slice(0, 16) : [];
       // A single-page app may still be drawing its shell (Ideogram after sign-in): an answer with no ref at all is
       // taken again a few times while the page loads or settles, then given as it is.
+      // And one still adding elements (a toolbar drawn after the main content), or loaded under 2 s ago, gets up to 2.5 s.
       let res = null;
+      await chrome.scripting.executeScript({ target: { tabId: t.id }, world: "ISOLATED", func: domSettled, args: [{ quiet: 400, minAge: 2000, max: 2500 }] }).catch(() => null);
       for (let i = 0; i < 6; i++) {
         if (i) { await sleep(700); await waitLoaded(t.id).catch(() => {}); }
         [res] = await chrome.scripting.executeScript({ target: { tabId: t.id }, world: "ISOLATED", func: snapshotPage, args: [{ showValues: show }] });
@@ -2531,7 +2643,8 @@ async function handleNextJob(job) {
         const only = ["sso", "email", "autofill"].includes(a.route) ? a.route : "auto";
         const log = [];
         const ok = await trySignIn(t.id, recipe, a.policy, log, only);
-        return { data: { status: ok ? "ok" : "stopped", route: only, events: log } };
+        // the tab block carries the popup sensors (popup-opened / popup-closed / popup-blocked; docs/tabs.md)
+        return { data: { status: ok ? "ok" : "stopped", route: only, events: log, ...(await tabBlock(t.id, sid)) } };
       } finally {
         await restoreShown(shown);
       }

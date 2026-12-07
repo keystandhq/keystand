@@ -81,8 +81,11 @@ pin the new row (`revokeRow`: the site's key id, a masked key, the id shown as t
 The snapshot shows controls in open shadow roots (refs carry `pierce/` selectors), in same-origin frames (a frame
 chain), `<a>` elements with no `href` and other elements a script made clickable (an `onclick` attribute, `tabindex`
 >= 0, or where a pointer cursor starts), and an app root left `aria-hidden` when no modal is open. A page with no
-ref yet (an SPA still drawing) is looked at again for a few seconds. Closed shadow roots and frames of another
-origin stay out of reach. After an approved `click --mint`, a later click (an eye or "Show" button) notes the
+ref yet (an SPA still drawing) is looked at again for a few seconds. Since 2026-12-08 (Jina's /api-dashboard top bar)
+the snapshot first waits until the page stops adding elements (400 ms quiet, and the page at least 2 s old; at most
+2.5 s), so a bar drawn after the main content is in it, and a `visibility: hidden` element hides only its own box and text: a child that sets
+`visibility: visible` again is shown (CSS allows it; a shell kept hidden until the app has drawn). Closed shadow roots
+and frames of another origin stay out of reach. After an approved `click --mint`, a later click (an eye or "Show" button) notes the
 elements showing a masked value; `readkey` takes the key that replaces the mask there.
 
 Create buttons shown only on hover (opacity 0 until the row or card is hovered, or fading in) are hovered and focused
