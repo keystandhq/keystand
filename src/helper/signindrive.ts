@@ -3,7 +3,7 @@
 // the policy the helper computes for the pulling profile; these helpers shape what goes back to the agent: fixed
 // event lines re-validated here (never page text) and, on a sign-in page, what the policy allows and what to run.
 import type { Obj } from "../core/recipe/lint_v1.ts";
-import { history } from "../core/signin.ts";
+import { history, signinSteps } from "../core/signin.ts";
 import * as P from "../core/policy.ts";
 
 export const SIGNIN_FILLS = ["{email}", "{code}"];
@@ -28,7 +28,7 @@ export function signInOf(x: unknown): Obj | null {
 /** The extension's `signin` answer -> {status, route, events: ["signin: sso ok", ...]} (fixed kinds only). */
 export function signinResult(d: unknown, s: { site: string; domains: string[] }): Obj {
   const x = d && typeof d === "object" ? d as Obj : {};
-  const events = history(x.events, s.site, s.domains).map(([k, det]) => `${k}: ${det}`);
+  const events = [...signinSteps(x.events), ...history(x.events, s.site, s.domains).map(([k, det]) => `${k}: ${det}`)];
   const status = x.status === "ok" ? "ok" : "stopped";
   const out: Obj = { status, route: SIGNIN_DRIVE_ROUTES.includes(x.route) ? x.route : "auto", events };
   if (status === "ok" && !events.length) out.note = "not on a sign-in page: nothing to do";

@@ -71,6 +71,25 @@ export function termsUrl(url: unknown, domains: string[]): string | null {
 }
 
 /** [kind, detail] pairs for the ledger, from the run's sign-in events (invalid ones are skipped). */
+/** Which payment signal stopped a sign-in (fixed codes; extension/signin.js PAY_SIGNALS). */
+export const PAY_SIGNALS = ["card-field", "stripe-frame", "braintree-frame", "paypal-frame", "path", "heading"];
+const STEP_OUTCOMES = ["clicked", "filled", "need-code", "need-link", "other"];
+
+/** The drive `signin` trace: one line per page the routine acted on (fixed codes only; not kept in key history). */
+export function signinSteps(events: unknown): string[] {
+  if (!Array.isArray(events)) return [];
+  const out: string[] = [];
+  for (const ev of events.slice(0, MAX_EVENTS)) {
+    if (typeof ev !== "object" || ev === null || Array.isArray(ev) || ev.event !== "signin-step") continue;
+    const { step, where, route, outcome } = ev as Record<string, unknown>;
+    if (!Number.isInteger(step) || (step as number) < 1 || (step as number) > 20) continue;
+    if (!["site", "provider"].includes(where as string) || !ROUTES.includes(route as string)) continue;
+    if (!STEP_OUTCOMES.includes(outcome as string)) continue;
+    out.push(`step ${step}: ${where} ${route} ${outcome}`);
+  }
+  return out;
+}
+
 export function history(events: unknown, site: unknown, domains: string[]): [string, string][] {
   const out: [string, string][] = [];
   if (!Array.isArray(events)) return out;
@@ -84,7 +103,10 @@ export function history(events: unknown, site: unknown, domains: string[]): [str
         !ROUTES.includes(route) || !["ok", "stopped"].includes(outcome) ||
         (outcome === "stopped" && !REASONS.includes(reason))
       ) continue;
-      out.push(["signin", `${route} ${outcome}` + (outcome === "stopped" ? ` (${reason})` : "")]);
+      const sig = outcome === "stopped" && reason === "payment" && PAY_SIGNALS.includes(ev.signal)
+        ? `: ${ev.signal}`
+        : "";
+      out.push(["signin", `${route} ${outcome}` + (outcome === "stopped" ? ` (${reason}${sig})` : "")]);
     } else if (kind === "terms accepted") {
       const url = termsUrl(ev.url, domains);
       out.push(["terms accepted", url ? `${s} ${url}` : s]);
