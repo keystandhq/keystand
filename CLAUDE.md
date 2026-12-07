@@ -158,8 +158,8 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
 - Consent banners are declined or closed, never accepted. Promo modals are closed with their own close control;
   nothing else inside them is clicked.
 - Trusted input (CDP through `chrome.debugger`, attached per job, detached in `finally`) exists **for revoke clicks
-  only**, as the last escalation after a bare click and a pointer sequence had no effect. Whether to use it more
-  widely is undecided: see `docs/open-questions.md`.
+  only**, as the last escalation after a bare click and a pointer sequence had no effect. Decided 2026-12-07: never for
+  sign-in, sign-up, mints or anything else (`docs/open-questions.md`).
 - A link that only *names* an action is not the control (e.g. a "Delete API key" `<a>` that opens the docs).
 
 ### Revoke (row-scoped, every check must pass)
