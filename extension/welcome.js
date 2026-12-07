@@ -12,7 +12,8 @@ function connected() {
 
 $("connect").addEventListener("click", async () => {
   if (!storage) return;
-  await storage.set({ consentedAt: new Date().toISOString(), textVersion: "welcome-1" });
+  // The consent records which welcome text and which Terms version the person agreed to (legal/terms.md "Version:").
+  await storage.set({ consentedAt: new Date().toISOString(), textVersion: "welcome-2", termsVersion: "2026-12-07" });
   connected();
 });
 
