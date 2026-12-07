@@ -17,3 +17,4 @@ site/dist/
 site/drafts/_raw/
 firebase-debug.log
 .claude/
+.playwright-mcp/
