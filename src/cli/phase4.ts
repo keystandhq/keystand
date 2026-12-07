@@ -207,6 +207,8 @@ export async function cmdGet(c: Ctx, pos: string[], f: Flags, m: Multi): Promise
             label,
             keyId: kid,
             format: str(f, "--format"),
+            account: str(f, "--account"), // one token creator per Cloudflare login
+            hints: [profile(f)],
           }),
           asJson,
         );
@@ -872,6 +874,7 @@ function rotator(c: Ctx, fl: Flow, f: Flags, recipes: Obj): Rotator {
           isNew: true,
           to: fl.cfg.recovery(),
           label: lbl,
+          hints: [cfo.creatorId ?? null], // the creator that made the old token (one per Cloudflare login)
         });
       }
       return await requestGet(c, fl, old.site, {
@@ -927,7 +930,7 @@ function rotator(c: Ctx, fl: Flow, f: Flags, recipes: Obj): Rotator {
         if (!cf) return null;
         try {
           // rotation_last_used: no last_used_on from Cloudflare means "checked: never used" (0)
-          const t = await (await new cf.Cloudflare(fl).creator()).call(
+          const t = await (await new cf.Cloudflare(fl).creatorFor(e)).call(
             "GET",
             `/user/tokens/${e.cloudflare.tokenId}`,
             null,

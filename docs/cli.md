@@ -1,6 +1,6 @@
 # Keystand CLI reference
 
-The command list of the Python build (`keystand-py`, also reachable as `keyrack`). The Deno `keystand` implements the same commands and JSON schemas (differences: `tests/deno/DIFFERENCES.md`), except the Python-only ones, written `keystand-py` below: `gmail` (D27), `cloudflare setup`, `reload`, `recipe rm|submit|pull|bundle`, `recipes`, `sites`, `list --check`, and the drive commands `readkey`, `save`, `rowclick`, `openlink`, `closetabs`, `tabs`, `tidytabs`, `clear` (and `open --fresh`, CSS-selector `fill`, `screenshot`: the Deno drive surface is session-bound and works by snapshot refs). Deno-only commands (`pair`, `session`, `snapshot`, `debug`, `learn`, `heal`, `mcp`, `webmcp`, `brief`, `feed`, `gmail-code`, `discover`, `identify`, `link`, `track`, `replace`, `ledger` (status and the SQLite <-> ledger.json sync), `resolve`, `forget`, `recipe convert|import`, `licenses`, `permissions`) are in [deno-build.md](deno-build.md).
+The command list of Keystand. The Deno `keystand` is the product and has every command below; the Python `keystand-py` (also `keyrack`) is the legacy build with the same commands and JSON schemas (differences: `tests/deno/DIFFERENCES.md`). Lines written `keystand-py` exist only in the legacy build: the Gmail API commands (`gmail`, D27; Keystand reads emailed codes with `gmail-code`), CSS-selector `fill`, `open --fresh` and the agent `screenshot` (the Deno drive surface is session-bound and works by snapshot refs). Deno-only commands (`pair`, `session`, `snapshot`, `debug`, `learn`, `heal`, `mcp`, `webmcp`, `brief`, `feed`, `gmail-code`, `discover`, `identify`, `link`, `track`, `replace`, `ledger` (status and the SQLite <-> ledger.json sync), `resolve`, `forget`, `recipe convert|import`, `licenses`, `permissions`) are in [deno-build.md](deno-build.md). `--to` takes a store's own name or its product name: `--to 1password` is `op`, `--to bitwarden` is `bw`.
 
 ## Commands
 
@@ -34,7 +34,7 @@ keystand rotate <id|label> [--dry-run] [--grace 3d] [--include-unconfirmed] [--r
 keystand rotate --expiring 14d | --finish | --resume [id]   # keystand.rotate/1; exit 0/2/3/1 (id: unique id/prefix/label)
 keystand list [--json] [--perm p] [--scope k=v] [--label glob] | import [--label] [--perm] [--scope]
                                      # ledger (destinations, pending, expiry, last check, perms); import = Keychain + ledger (Keychain off: the chosen stores that can read it back, else exit 2)
-keystand-py list --check               # also check each key via the helper (Deno: keystand check)
+keystand list --check                  # check every key first (through the helper), then list
 keystand list [--local]                # also keys known only from vault facts ("read from 1Password"; --json: fromVaults)
 keystand check [<id>|<site>] [--json]  # validity via the recipe's check endpoint -> ledger validity/checkedAt
                                      # (invalid only after two "unauthorised" answers 10+ min apart: checkFailedAt)
@@ -53,21 +53,32 @@ keystand facts export <file> [--json]         # facts + full history of every ke
 keystand facts import <file> [--json]         # rows with status `elsewhere`: listed, never used, checked or revoked here
                                             # (`facts`, not `ledger`: Deno's `ledger export|import` is its SQLite <-> JSON sync)
 # global config "machine_label": "laptop" names this machine in facts and history (default: the short hostname)
-# recipes (lint/list/show, and keystand-py rm/submit/bundle/pull, don't need the helper):
+# recipes (lint/list/show/rm/submit/bundle don't need the helper; pull asks it):
 keystand recipe lint [files] [--user]  # the rules every shared recipe passes (exit 1 on errors)
 keystand recipe list [--json]          # every usable recipe: source, feed version, level, what it shadows
 keystand recipe show <site>            # the exact recipe `get` would run, with its meta
 keystand recipe test [<site>|--all] [--json [--with-account]] [--dry-run]   # canary (Deno: recipe test <site> [--v2])
-keystand-py sites test …                  # alias of recipe test
-keystand-py recipe rm <site>              # delete your own recipe so the official one takes over
-keystand-py recipe submit <site>          # scrubbed JSON + prefilled issue link (a lead for the maintainer)
-keystand-py recipe pull [--snapshot extension/]   # fetch + verify the feed now (Deno: keystand feed pull)
-keystand-py recipe bundle [--out dist/] [--include-drafts] [--version N]   # build recipes.json (CI)
-keystand-py recipes                       # alias: site names only
-# drive mode (an agent learns a site; the Deno build's session-bound drive is in deno-build.md):
-keystand-py info | open <url> [--fresh] | look | rows [url] | click "<text>" | fill <sel> <val>   [--session ID: own work tab]
-keystand-py readkey --prefix … --site … | save <site> | rowclick <siteKeyId> "<text>" [--confirm text|NONE]
-keystand-py openlink … | tabs | closetabs | tidytabs | clear | screenshot <png> | reload
+keystand sites test …                  # alias of recipe test
+keystand recipe rm <site>              # delete your own recipe so the official one takes over
+keystand recipe submit <site>          # scrubbed JSON + prefilled issue link (a lead for the maintainer)
+keystand recipe pull [--snapshot extension/]   # fetch + verify the feed now (= keystand feed pull)
+keystand recipe bundle [--out dist/] [--include-drafts] [--version N] [--commit SHA]   # build recipes.json (CI;
+                                     # keystand-py takes version and commit from git, keystand from the flags)
+keystand recipes                       # alias: site names only
+keystand cloudflare setup [--paste] [--account LOGIN|ACCOUNT] [--json]
+                                     # the Cloudflare token creator: one per Cloudflare login (--account picks it;
+                                     # get cloudflare --account / --scope account= choose among several); made in the
+                                     # browser or pasted (hidden); always kept only in the recovery store (Keychain)
+keystand reload                        # reload the extension after code changes (the 8798 helper asks it)
+# drive mode (an agent learns a site; keystand: inside `session start <site>`, by snapshot refs):
+keystand info | open <url> | snapshot | look | rows | click <ref> [--mint] | fill <ref> <value>
+keystand readkey [--prefix P] [--var V] [--env F] [--to T] [--label L]   # the key the approved `click <ref> --mint`
+                                     # made, into the stores; only a key that appeared after that click counts
+keystand rowclick <siteKeyId> "<text>" [--confirm text|NONE]   # delete/revoke-like text: approved in the popup
+keystand openlink "<text>" | tabs | closetabs [hosts] | tidytabs | clear   # the session's domains only
+keystand save <site> [--var V]         # write your own recipe from the learn session (= learn finish)
+keystand-py info | open <url> [--fresh] | click "<text>" [--mint] | fill <sel> <val>   [--session ID: own work tab]
+keystand-py readkey --prefix … --site … | save <site> | screenshot <png>   # the legacy drive (any tab, CSS selectors)
 ```
 
 ## Several Chrome profiles

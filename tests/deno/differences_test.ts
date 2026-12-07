@@ -56,7 +56,7 @@ async function assertMissing(p: string) {
   assert(!(await Deno.lstat(p).then(() => true, () => false)), `${p} exists`);
 }
 
-Deno.test("D5/D6: v1 ledgers are read without migration; list --check is refused", async () => {
+Deno.test("D5/D6: v1 ledgers are read without migration; list --check checks through keystand's helper", async () => {
   const h = await tempHome();
   await Deno.mkdir(`${h}/.keyrack`);
   await Deno.writeTextFile(
@@ -66,9 +66,10 @@ Deno.test("D5/D6: v1 ledgers are read without migration; list --check is refused
   const ts = await tsCli(["list", "--json"], h);
   assertEquals(JSON.parse(ts.stdout).keys[0].stores, []);
   await assertMissing(`${h}/.keyrack/ledger.json.v1.bak`);
-  const chk = await tsCli(["list", "--check"], h);
-  assertEquals(chk.code, 1);
-  assert(chk.stderr.includes("keystand check"));
+  const chk = await tsCli(["list", "--check", "--json"], h, ROOT, { env: { KEYSTAND_NEXT_PORT: String(deadPort()) } });
+  assertEquals(chk.code, 0, chk.stderr); // no helper: the list is still shown, with the last check
+  assert(chk.stderr.includes("helper isn't running"), chk.stderr);
+  assertEquals(JSON.parse(chk.stdout).keys[0].stores, []);
 });
 
 Deno.test("D7: a v2 user recipe is used by TS and refused by Python", async () => {
@@ -412,4 +413,13 @@ Deno.test("D30: a discovered row: Python refuses to revoke it, keystand pins it 
   assert(/discovered, not made by Keystand/.test(py[2]!), py[2]!);
   const ts = revokeJobArgs(e, recipe);
   assertEquals(ts[0]!.siteKeyId, "key_fake01xyz");
+});
+
+Deno.test("D31/D32: recipe bundle takes version/commit from flags; drive extras are session-bound (port_test.ts)", async () => {
+  const port = await Deno.readTextFile(`${ROOT}/src/cli/port.ts`);
+  assert(port.includes('"--commit"') && !port.includes('"git"'), "keystand bundles without running git");
+  const drive = await Deno.readTextFile(`${ROOT}/src/helper/drive.ts`);
+  assert(drive.includes("`keystand click <ref> --mint` first"), "readkey needs the mint click");
+  const py = await Deno.readTextFile(PY_SCRIPT);
+  assert(py.includes('_git("log", "-1", "--format=%ct")'), "the Python bundler reads git");
 });

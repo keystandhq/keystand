@@ -2063,6 +2063,16 @@ class Handler(BaseHTTPRequestHandler):
                 eerr = engine_error(target, recipe_min_engine(recipe))
                 if eerr:
                     return self._send(409, {"error": eerr})
+            creator_run = cmd == "get" and kgcf.is_creator_request(site, b.get("label"))
+            if creator_run:   # the Cloudflare token creator goes only to the recovery store (Keychain / secret-tool)
+                try:
+                    rec_store = config().recovery()
+                except storeconfig.ConfigError as x:
+                    return self._send(400, {"error": f"~/.keystand/config.json: {x}"})
+                if not rec_store:
+                    return self._send(400, {"error": "the Cloudflare token creator is kept only in the recovery store "
+                                                     "(Keychain / secret-tool), and this machine has none"})
+                b["to"], b["var"] = rec_store, kgcf.CREATOR_VAR
             rvar = (recipe or {}).get("envVar")
             if not b.get("var") and rvar and not envvar_ok(rvar):
                 return self._send(400, {"error": f"the recipe's envVar {rvar} isn't allowed; pass --var NAME"})
@@ -2275,6 +2285,8 @@ class Handler(BaseHTTPRequestHandler):
                     for kind, det in kgsignin.history(seen.get("signin"), site, (recipe or {}).get("domains") or []):
                         fl.add_event(res["key_id"], kind, det)
                 seen.clear()
+                if creator_run:
+                    res["notes"] = list(res.get("notes") or []) + [kgcf.CREATOR_ONLY_NOTE]
                 return self._send(200, {"ok": res["status"] in ("ok", "partial"), "result": res})
             jid = uuid.uuid4().hex
             events[jid] = threading.Event()
@@ -2300,8 +2312,14 @@ class Handler(BaseHTTPRequestHandler):
                 secret = Secret(str(r["key"]).strip())
                 r.pop("key", None)
                 proj = storeflow.Project.at(fl.cfg, env_file=Path(env))
+                rlabel = args.get("label") or b.get("label")
+                to_ = b.get("to") or None
+                if kgcf.is_creator_request(rsite, rlabel):   # the token creator: recovery store only
+                    if not fl.cfg.recovery():
+                        return self._send(400, {"error": "the Cloudflare token creator needs a recovery store"})
+                    to_ = fl.cfg.recovery()
                 try:
-                    pl = fl.plan(rsite, b.get("to") or None, proj)
+                    pl = fl.plan(rsite, to_, proj)
                     out["result"] = fl.record_new(rsite, secret, pl, proj, var, label=args.get("label") or b.get("label"),
                                                   prefix=args.get("prefix", ""), account=r.get("account"), profile=r.get("profile"))
                 except (storeconfig.ConfigError, InvalidIdent, StoreError) as x:
@@ -2545,7 +2563,7 @@ def request_get(cfg, site, *, env, var=None, new=False, to=None, cwd=None, reuse
     label: the live key with this name (none -> a new key gets it). key_id: exactly that key; never mints."""
     if kgcf.routes_to_api(site, label=label):   # Cloudflare: real perms through Cloudflare's API, in this process
         return kgcf.run_get(flow(forwarded_env(cfg)), perms=perms, scope=scope, env=env, var=var, new=new, to=to,
-                            cwd=cwd, label=label, key_id=key_id, reuse_only=reuse_only)
+                            cwd=cwd, label=label, key_id=key_id, reuse_only=reuse_only, account=ACCOUNT, hints=[PROFILE])
     body = {"site": site, "env": str(Path(env).resolve()), "var": var, "new": new, "to": to,
             "cwd": cwd or os.getcwd(), "fwd_env": forwarded_env(cfg), **({"reuse_only": True} if reuse_only else {}),
             **({"perms": list(perms)} if perms else {}), **({"scope": dict(scope)} if scope else {}),
@@ -2607,7 +2625,8 @@ def cmd_get(a) -> int:
         except (storeconfig.ConfigError, ValueError) as x:
             return emit(storeflow.result("error", site=a.site, error=str(x)), a.json)
         return emit(kgcf.run_get(fl, perms=a.perm, scope=a.scope, env=a.env, var=a.var, new=a.new, to=a.to,
-                                 label=label, key_id=kid, fmt=getattr(a, "format", None)), a.json)
+                                 label=label, key_id=kid, fmt=getattr(a, "format", None),
+                                 account=ACCOUNT, hints=[PROFILE]), a.json)
     try:
         cfg = config()
         perms, scope = perms_args(a)
@@ -4191,7 +4210,12 @@ def cmd_cloudflare(a) -> int:
     except storeconfig.ConfigError as x:
         return emit(storeflow.result("error", site="cloudflare", error=f"~/.keystand/config.json: {x}"), a.json)
 
+    if a.account and "@" in a.account:   # a login routes the Chrome profile signed in as it
+        globals()["ACCOUNT"] = a.account
+
     def browser():
+        if not cfg.recovery():
+            return storeflow.result("error", site=kgcf.SITE, error="no recovery store (Keychain / secret-tool)")
         return request_get(cfg, kgcf.SITE, env=".env", var=kgcf.CREATOR_VAR, to=cfg.recovery(),
                            label=kgcf.CREATOR_LABEL, quiet=True)
     return emit(kgcf.cli_setup(kgcf.Cloudflare(fl), browser=browser, paste=a.paste, account=a.account), a.json)
@@ -4608,6 +4632,8 @@ def main():
                    help="turn the click's popups (SSO: Continue with Google) into a same-tab navigation")
     c.add_argument("--pick", type=int, metavar="N",
                    help="which of several equal matches to click (0-based); overrides the unique-match refusal")
+    c.add_argument("--mint", action="store_true",
+                   help="this is the create-key click: readkey then takes only a key that appeared after it")
     c = sub.add_parser("openlink", help="navigate the work tab to a matching link's own URL (magic-link logins)")
     c.add_argument("text")
     f = sub.add_parser("fill", help="type into an input")
@@ -4757,7 +4783,8 @@ def main():
         elif a.cmd == "open":
             body["args"] = {"url": a.url if "://" in a.url else "https://" + a.url, "fresh": a.fresh, "new": a.new}
         elif a.cmd == "click":
-            body["args"] = {"text": a.text, "selector": a.selector, "sameTab": a.same_tab, "pick": a.pick}
+            body["args"] = {"text": a.text, "selector": a.selector, "sameTab": a.same_tab, "pick": a.pick,
+                            **({"mint": True} if a.mint else {})}
         elif a.cmd == "openlink":
             body["args"] = {"text": a.text}
         elif a.cmd == "fill":

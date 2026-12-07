@@ -534,7 +534,10 @@ function readKey(step) {
     }
     return out;
   };
-  const base = new Set([...(window.__ksBaseline || []), ...(Array.isArray(step.baseline) ? step.baseline : [])]);
+  // step.pageBaseline === false: the drive readkey after `click --mint` compares only with step.baseline (the page
+  // right before the mint click); window.__ksBaseline is re-taken by every drive step and would hide a revealed key
+  const base = new Set([...(step.pageBaseline === false && Array.isArray(step.baseline) ? [] : window.__ksBaseline || []),
+    ...(Array.isArray(step.baseline) ? step.baseline : [])]);
   const AMBIGUOUS = {};
   const pick = (list) => {
     const c = [...new Set(list)].filter((k) => !base.has(k) && fits(k));

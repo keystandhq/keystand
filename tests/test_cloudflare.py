@@ -398,6 +398,99 @@ class LifecycleTest(Base):
         self.assertEqual(self.cf().revoke(c)["status"], "error")
 
 
+class TwoLogins:
+    """Two Cloudflare users (one Cloudflare login each), each with its own creator and accounts: a request goes to
+    the user whose token it carries."""
+
+    def __init__(self):
+        self.main, self.work = FakeCloudflare(), FakeCloudflare(accounts=((ACCT2, "Work"),))
+
+    def __call__(self, method, url, headers, body, timeout):
+        tok = re.fullmatch(r"Bearer (.+)", headers.get("Authorization", ""))
+        tok = tok.group(1) if tok else None
+        api = self.work if tok == self.work.creator or tok in self.work.tokens else self.main
+        return api(method, url, headers, body, timeout)
+
+
+class MultiCreatorTest(Base):
+    """One token creator per Cloudflare login, chosen by --account (or --scope account=, the Chrome profile); never
+    "the newest creator wins"."""
+
+    def setUp(self):
+        super().setUp()
+        self.two = TwoLogins()
+
+    def cf(self, **kw):
+        return CF.Cloudflare(self.flow(), transport=self.two, clock=self.clock, **kw)
+
+    def get(self, perms, scope, **kw):
+        return self.cf(**kw).get(perms, scope, env_file=self.env, start=self.proj)
+
+    def test_two_creators_side_by_side_and_chosen_by_account(self):
+        self.assertEqual(self.cf().import_creator(Secret(self.two.main.creator))["status"], "ok")
+        self.assertEqual(self.cf().import_creator(Secret(self.two.work.creator))["status"], "ok")
+        live = [e for e in self.ledger() if e.get("status") == "active" and e["label"] == CF.CREATOR_LABEL]
+        self.assertEqual(len(live), 2)                       # the second login didn't replace the first
+        self.assertEqual(sorted(e["account"] for e in live), sorted([ACCT, ACCT2]))
+        # nothing chooses: ask, mint nothing
+        r = self.get(["r2:read"], [])
+        self.assertEqual(r["status"], "needs_human", r)
+        self.assertIn("several Cloudflare token creators", r["human"]["action"])
+        self.assertEqual(self.two.main.created() + self.two.work.created(), [])
+        # --account picks the creator by its Cloudflare account (name or id)
+        r = self.get(["r2:read"], [], account="work")
+        self.assertEqual((r["status"], r["action"]), ("ok", "minted"), r)
+        self.assertEqual(len(self.two.work.created()), 1)
+        self.assertEqual(self.two.main.created(), [])
+        work_creator = next(e for e in live if e["account"] == ACCT2)
+        minted = next(e for e in self.ledger() if e["id"] == r["key_id"])
+        self.assertEqual(minted["cloudflare"]["creatorId"], work_creator["id"])
+        # --scope account= names it too (a soft choice)
+        r2 = self.get(["dns:read"], ["account=Main", "zone=example.com"])
+        self.assertEqual(r2["status"], "ok", r2)
+        self.assertEqual(len(self.two.main.created()), 1)
+        # an unknown login: needs setup for it, nothing minted
+        r3 = self.get(["r2:read"], [], account="nobody@example.com")
+        self.assertEqual(r3["status"], "needs_human")
+        self.assertIn("cloudflare setup --account nobody@example.com", r3["human"]["then"])
+        # check and revoke use the creator that made the token, with no --account
+        self.assertEqual(self.cf().check_entry(minted)[0], True)
+        res = self.cf().revoke(minted, self.project())
+        self.assertEqual(res["status"], "ok", res)
+        self.assertEqual(self.two.work.created()[0]["status"], "deleted")
+
+    def test_a_new_creator_replaces_only_its_own_login(self):
+        self.cf().import_creator(Secret(self.two.main.creator))
+        self.cf().import_creator(Secret(self.two.work.creator))
+        old_main = next(e for e in self.ledger() if e.get("account") == ACCT)
+        self.two.main.creator = "cfc_" + uuid.uuid4().hex + "Yy8"   # the Main user makes a new creator
+        self.assertEqual(self.cf().import_creator(Secret(self.two.main.creator))["status"], "ok")
+        by_id = {e["id"]: e for e in self.ledger()}
+        self.assertEqual(by_id[old_main["id"]]["status"], "replaced")
+        live = [e for e in self.ledger() if e.get("status") == "active"]
+        self.assertEqual(sorted(e["account"] for e in live), sorted([ACCT, ACCT2]))
+
+    def test_setup_picks_by_account_and_asks_when_several(self):
+        self.cf().import_creator(Secret(self.two.main.creator))
+        self.cf().import_creator(Secret(self.two.work.creator))
+
+        def no(*_a):
+            self.fail("should not be called")
+        r = CF.cli_setup(self.cf(), browser=no, read_token=no, say=lambda m: None)
+        self.assertEqual(r["status"], "needs_human")
+        r = CF.cli_setup(self.cf(), browser=no, read_token=no, account=ACCT2, say=lambda m: None)
+        work = next(e for e in self.ledger() if e.get("account") == ACCT2)
+        self.assertEqual((r["status"], r["action"], r["key_id"]), ("ok", "ready", work["id"]))
+
+    def test_one_creator_from_before_is_still_used(self):
+        # a creator recorded before accounts were (no cloudflare.accounts, no account): still the only one
+        self.cf().import_creator(Secret(self.two.main.creator))
+        eid = self.ledger()[0]["id"]
+        self.flow().ledger.update(eid, lambda x: (x["cloudflare"].pop("accounts", None), x.pop("account", None)))
+        r = self.get(["r2:read"], [])
+        self.assertEqual(r["status"], "ok", r)
+
+
 class S3Test(Base):
     def test_s3_delivers_two_linked_values(self):
         self.setup_creator()

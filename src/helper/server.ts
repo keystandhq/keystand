@@ -43,6 +43,7 @@ import * as p4 from "./phase4.ts";
 import { manualRoute } from "./manual.ts";
 import * as facts from "../core/facts.ts";
 import * as multi from "./multi.ts";
+import * as drive from "./drive.ts";
 
 /** Header names, newest first: X-Keystand<suffix>, else the Keyrack-era X-Keyrack<suffix>, else the KeyGal-era
  * X-KeyGal<suffix> (an extension or CLI from before the rename). The first one present wins. */
@@ -88,6 +89,7 @@ export interface Session {
   learn?: LearnState; // Phase 3: a learning session records every successful action as a v2 step
   snap?: { epoch: string | null; url: string | null; refs: Record<string, RefInfo> }; // the last snapshot's refs
   hostile?: string | null; // prompt-injection §5.2: hidden text addressed the agent (sticky); mint/finish need the popup
+  mintAt?: number; // when this session's approved `click <ref> --mint` ran (readkey needs it; one key per mint)
 }
 
 interface Job {
@@ -267,7 +269,7 @@ export class Helper {
     const have = this.engines.get(who) ?? 1;
     if (have < need) {
       return `this recipe needs Keystand engine ${need}, but the extension in ${who} has engine ${have}. ` +
-        "Update the Keystand extension (pull the repo, then `keystand-py reload` or reload it in chrome://extensions).";
+        "Update the Keystand extension (pull the repo, then `keystand reload` or reload it in chrome://extensions).";
     }
     return null;
   }
@@ -739,8 +741,11 @@ export class Helper {
         });
       }
     }
-    const dm = path.match(/^\/drive\/(open|snapshot|look|click|fill|rows|info)$/);
+    const dm = path.match(
+      /^\/drive\/(open|snapshot|look|click|fill|rows|info|clear|rowclick|openlink|readkey|tabs|closetabs|tidytabs)$/,
+    );
     if (dm) return json(...(await this.driveRoute(dm[1], b)));
+    if (path === "/reload") return json(...(await drive.reloadRoute(this, b)));
     const P3: Record<string, (h: Helper, b: Obj) => Promise<[number, Obj]>> = {
       "/learn/start": p3.learnStart,
       "/learn/mint": p3.learnMint,
@@ -810,6 +815,15 @@ export class Helper {
       args.raw = b.value;
       args.label = s.label;
     }
+    if (drive.EXTRA_DRIVE.includes(cmd)) {
+      const no = await drive.driveExtraPre(this, s, cmd, b, args);
+      if (no) return no;
+    }
+    if (cmd === "click" && b.mint === true) {
+      if (typeof b.ref !== "string" || !/^e\d{1,5}$/.test(b.ref)) return tup(400, { error: "ref must look like e12" });
+      const no = await drive.mintClickPre(this, s, b, args);
+      if (no) return no;
+    }
     if (cmd === "snapshot") {
       args.showValues = [...s.typed];
       if (p3.WEBMCP()) args.webmcp = true; // report the site's own "create key" tools (KEYSTAND_WEBMCP=1)
@@ -819,7 +833,25 @@ export class Helper {
     const rt = await this.route(want, s.site);
     if (rt.error) return tup(409, { error: rt.error, kind: rt.kind, profiles: rt.candidates });
     if (!rt.target) return tup(409, { error: "no paired Keystand extension is connected" });
-    const r = await this.dispatch(cmd, args, { profile: rt.target, site: s.site, seconds: cmd === "open" ? 60 : 30 });
+    if (args.mint) this.inflightMint++;
+    let r: Obj;
+    try {
+      r = await this.dispatch(cmd, args, {
+        profile: rt.target,
+        site: s.site,
+        seconds: cmd === "open" || cmd === "openlink" || cmd === "readkey" ? 60 : 30,
+      });
+    } finally {
+      if (args.mint) this.inflightMint--;
+    }
+    if (args.mint && (!r.error || r.errorInfo?.kind !== "ref-failed")) s.mintAt = Date.now(); // a key may exist now
+    if (cmd === "readkey") {
+      if (r.error) {
+        delete r.key;
+        return tup(r.timeout ? 504 : 502, { error: r.error, kind: r.errorInfo?.kind ?? null });
+      }
+      return await drive.deliverReadKey(this, s, b, r);
+    }
     if (r.error) {
       const kind = r.errorInfo?.kind ?? null;
       return tup(r.timeout ? 504 : kind === "learn-refused" ? 403 : 502, { error: r.error, kind });
@@ -829,7 +861,7 @@ export class Helper {
       if (!s.typed.includes(typed)) s.typed = [...s.typed, typed].slice(-16);
       delete r.data.typed;
     }
-    const paged = ["snapshot", "look", "open", "click", "fill"].includes(cmd);
+    const paged = ["snapshot", "look", "open", "click", "fill", "openlink", "rowclick"].includes(cmd);
     // §5.2: sanitizeSnapshot / classifyText with the extension's hidden-text probe, BEFORE refs are kept for recording
     const data: Obj = paged ? sanitizePage(r.data ?? {}, cmd) : r.data ?? {};
     if (cmd === "snapshot" || cmd === "look") p3.notePage(s, data);
@@ -843,7 +875,7 @@ export class Helper {
     if (cmd === "click" || cmd === "fill") s.snap = undefined; // the page may have changed: snapshot again
     delete data.field;
     delete data.target; // what the extension saw on the element: for recording only
-    return tup(200, paged ? p3.noKeys(data) : data);
+    return tup(200, paged || drive.EXTRA_DRIVE.includes(cmd) ? p3.noKeys(data) : data);
   }
 
   // ---------- canary / probe ----------
@@ -880,7 +912,7 @@ export class Helper {
       if (have < want) {
         return json(409, {
           error: `this recipe needs Keystand engine ${want}, but the extension in ${rt.target} has engine ${have}. ` +
-            "Update the Keystand extension (pull the repo, then `keystand-py reload` or reload it in chrome://extensions).",
+            "Update the Keystand extension (pull the repo, then `keystand reload` or reload it in chrome://extensions).",
           kind: "engine",
         });
       }

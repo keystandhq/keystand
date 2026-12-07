@@ -333,13 +333,51 @@ def _iso(dt):
     return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def list_accounts(cf) -> list:
+    """GET /accounts with a token: [{id, name}] (ids and names only); [] when it can't list them."""
+    try:
+        res = cf.call("GET", "/accounts?per_page=50") or []
+    except CFError:
+        res = []
+    return [{"id": a["id"], "name": str(a.get("name") or "")[:200]} for a in (res if isinstance(res, list) else [])
+            if isinstance(a, dict) and HEX32.match(str(a.get("id") or ""))]
+
+
+def is_creator_request(site, label) -> bool:
+    """Is this `get` minting Keystand's Cloudflare token creator? It goes only to the recovery store."""
+    return site == SITE and isinstance(label, str) and label in CREATOR_LABELS
+
+
+CREATOR_ONLY_NOTE = ("the Cloudflare token creator is kept only in the recovery store (Keychain / secret-tool), "
+                     "never in .env or another store")
+
+
+def creator_names(e) -> list:
+    """What a token creator answers to (lowercase): its ledger id, Cloudflare login, Chrome profile, and the ids and
+    names of the Cloudflare accounts it can see."""
+    out = []
+    for v in [e.get("id"), e.get("account"), e.get("profile")] + \
+            [x for a in ((e.get("cloudflare") or {}).get("accounts") or []) if isinstance(a, dict)
+             for x in (a.get("id"), a.get("name"))]:
+        if isinstance(v, str) and v.strip() and v.strip().lower() not in out:
+            out.append(v.strip().lower())
+    return out
+
+
+def _newest(xs):
+    return max(xs, key=lambda e: e.get("createdAt") or "") if xs else None
+
+
 # ---------- the module's state: creator token, caches ----------
 class Cloudflare:
-    def __init__(self, fl, transport=None, clock=None):
+    def __init__(self, fl, transport=None, clock=None, account=None, hints=None):
         self.fl = fl
         self.transport = transport
         self.clock = clock or (lambda: datetime.datetime.now(datetime.timezone.utc))
         self.cache_path = Path(fl.home) / "cloudflare.json"
+        self.want = account.strip() if account else None   # --account: the creator's login/profile/account (strict)
+        self.hints = list(hints or [])                       # soft: --scope account=, the Chrome profile
+        self.current = None                                  # the creator entry in use
 
     # -- cache (ids and names only) --
     def _cache(self) -> dict:
@@ -357,17 +395,91 @@ class Cloudflare:
             f.write(json.dumps(d, indent=2) + "\n")
         os.replace(tmp, self.cache_path)
 
-    # -- creator --
-    def creator_entry(self):
-        live = [e for e in self.fl.ledger.load() if e.get("site") == SITE and e.get("label") in CREATOR_LABELS
+    # -- creator: one per Cloudflare login (or Chrome profile); chosen by --account, never "the newest one" --
+    def live_creators(self):
+        return [e for e in self.fl.ledger.load() if e.get("site") == SITE and e.get("label") in CREATOR_LABELS
                 and e.get("status") == "active"]
-        return max(live, key=lambda e: e.get("createdAt") or "") if live else None
+
+    _UNSET = object()
+
+    def creator_entry(self, want=_UNSET, hints=_UNSET):
+        """The creator for `want` (its login, Chrome profile, or one of the Cloudflare accounts it sees; strict).
+        Nothing named: the only one, else the one a hint names; several and nothing chooses -> CFError needs_human."""
+        want = self.want if want is self._UNSET else want
+        hints = self.hints if hints is self._UNSET else hints
+        live = self.live_creators()
+        if want:
+            return _newest([e for e in live if want.strip().lower() in creator_names(e)])
+        if len(live) <= 1:
+            return live[0] if live else None
+        for h in hints:
+            if h:
+                hit = _newest([e for e in live if h.strip().lower() in creator_names(e)])
+                if hit:
+                    return hit
+        raise CFError("several Cloudflare token creators (one per Cloudflare login): "
+                      + "; ".join(f"{e['id']} ({', '.join(creator_names(e)[1:4]) or 'no account recorded'})" for e in live)
+                      + "; say which with --account <login or Cloudflare account>", kind="needs_human",
+                      then="keystand-py get cloudflare --account <login or Cloudflare account> ...")
+
+    def learn_accounts(self):
+        """Record on each creator that has none the Cloudflare accounts it can see (ids and names only)."""
+        for e in self.live_creators():
+            if isinstance((e.get("cloudflare") or {}).get("accounts"), list):
+                continue
+            try:
+                tok = self.fl.read_key(e["id"])
+            except (StoreError, InvalidIdent):
+                tok = None
+            if tok is None:
+                continue
+            accts = list_accounts(self.client(tok))
+            if accts:
+                self.note_accounts(e["id"], accts)
+
+    def note_accounts(self, eid, accts):
+        def f(x):
+            x["cloudflare"] = {**(x.get("cloudflare") or {}), "accounts": accts}
+        self.fl.ledger.update(eid, f)
+        if self.current and self.current.get("id") == eid:
+            self.current = self.fl.ledger.get(eid)
+
+    def note_wanted(self, eid, want):
+        """setup --account <Cloudflare account id>: the creator answers to it even when it can't list accounts."""
+        if not HEX32.match(want or ""):
+            return
+        e = self.fl.ledger.get(eid) or {}
+        accts = list((e.get("cloudflare") or {}).get("accounts") or [])
+        if not any(isinstance(a, dict) and a.get("id") == want for a in accts):
+            self.note_accounts(eid, accts + [{"id": want, "name": ""}])
 
     def creator(self) -> Client:
         e = self.creator_entry()
+        if not e and self.want:
+            self.learn_accounts()
+            e = self.creator_entry()
         if not e:
-            raise CFError("Keystand has no Cloudflare token-creator token yet", kind="needs_human",
-                          then="keystand-py cloudflare setup")
+            raise CFError(f"Keystand has no Cloudflare token-creator token for {self.want} yet" if self.want
+                          else "Keystand has no Cloudflare token-creator token yet", kind="needs_human",
+                          then=f"keystand-py cloudflare setup --account {self.want}" if self.want
+                          else "keystand-py cloudflare setup")
+        return self._client_of(e)
+
+    def creator_for(self, e) -> Client:
+        """The creator that made (or can see) a minted token: the one recorded on it, else the one whose accounts
+        include the token's account, else the only one."""
+        cid = (e.get("cloudflare") or {}).get("creatorId")
+        mine = next((x for x in self.live_creators() if x.get("id") == cid), None) if cid else None
+        if mine:
+            return self._client_of(mine)
+        if self.want:
+            return self.creator()
+        acct = (e.get("cloudflare") or {}).get("accountId")
+        hit = self.creator_entry(None, [acct] if acct else [])
+        return self._client_of(hit) if hit else self.creator()
+
+    def _client_of(self, e) -> Client:
+        self.current = e
         try:
             tok = self.fl.read_key(e["id"])
         except (StoreError, InvalidIdent) as x:
@@ -402,19 +514,23 @@ class Cloudflare:
         return c["groups"]
 
     def accounts(self, cf, refresh=False):
+        """The Cloudflare accounts the creator in use sees: recorded on its ledger entry (one creator per login),
+        else the shared cache (only while there is at most one creator), else live."""
+        mine = ((self.current or {}).get("cloudflare") or {}).get("accounts")
+        mine = mine if isinstance(mine, list) else None
+        if mine and not refresh:
+            return mine
         c = self._cache()
-        if c.get("accounts") and not refresh:
+        shared = len(self.live_creators()) <= 1
+        if shared and c.get("accounts") and not refresh:
             return c["accounts"]
-        try:
-            res = cf.call("GET", "/accounts?per_page=50") or []
-        except CFError:
-            res = []
-        accts = [{"id": a["id"], "name": str(a.get("name") or "")[:200]} for a in res
-                 if isinstance(a, dict) and HEX32.match(str(a.get("id") or ""))]
+        accts = list_accounts(cf)
         if accts:
             c["accounts"] = accts
             self._save_cache(c)
-        return accts or c.get("accounts") or []
+            if self.current:
+                self.note_accounts(self.current["id"], accts)
+        return accts or (mine if mine is not None else (c.get("accounts") or [] if shared else []))
 
     def remember_account(self, account_id, name=""):
         c = self._cache()
@@ -516,7 +632,8 @@ class Cloudflare:
              "scope": _perms.check_scope(req["scope"]),
              "cloudflare": {"tokenId": token_id, "accountId": req["account_id"], "zoneId": req["zone_id"],
                             "policies": summary, "ip": req["ip"], "expiresOn": exp, "status": tok.get("status"),
-                            "readAt": now()},
+                            "readAt": now(),
+                            **({"creatorId": req["creator_id"]} if req.get("creator_id") else {})},
              "siteRecord": {"siteKeyId": token_id, "matchedBy": "api", "confidence": "certain", "rowBy": "api"}}
         if exp:
             f["validUntil"] = str(exp)[:10]
@@ -529,6 +646,12 @@ class Cloudflare:
     def get(self, raw_perms, scope_values, *, var=None, env_file=None, to=None, new=False, label=None,
             pick_id=None, start=None, fmt=None, reuse_only=False):
         try:
+            try:   # several creators (one per Cloudflare login): --scope account= may name the creator's account
+                acct = parse_scope(scope_values).get("account")
+            except CFError:
+                acct = None
+            if acct:
+                self.hints = [acct] + self.hints
             cf = self.creator()
             req = self.plan_request(raw_perms, scope_values, cf)
         except CFError as x:
@@ -583,7 +706,7 @@ class Cloudflare:
                     notes.append("Cloudflare's read-back had no policies; recorded the create reply")
             except CFError as x:
                 notes.append(f"couldn't read the token back ({x}); recorded the create reply")
-            fields = self.record_fields(minted["id"], req, tok)
+            fields = self.record_fields(minted["id"], {**req, "creator_id": (self.current or {}).get("id")}, tok)
             e = self._set(res["key_id"], fields)
             res["perms"], res["scope"] = e.get("perms"), e.get("scope")
             short = _perms.missing(e, req["perms"], req["scope"])
@@ -657,7 +780,7 @@ class Cloudflare:
         if not tid:
             return None, "no readable copy (keystand-py where)"
         try:
-            r = self.creator().call("GET", f"/user/tokens/{tid}", ok404=True)
+            r = self.creator_for(parent).call("GET", f"/user/tokens/{tid}", ok404=True)
         except CFError as x:
             return None, str(x)
         if r is None:
@@ -670,11 +793,12 @@ class Cloudflare:
         if not tid:
             raise CFError("this key wasn't made through the Cloudflare API (no token id); its perms can't be "
                           "checked with Cloudflare")
-        tok = self.creator().call("GET", f"/user/tokens/{tid}", ok404=True)
+        tok = self.creator_for(e).call("GET", f"/user/tokens/{tid}", ok404=True)
         if tok is None:
             raise CFError("Cloudflare has no such token any more (revoked or expired)", kind="not_found")
         req = {"scope": e.get("scope") or {}, "account_id": (e.get("cloudflare") or {}).get("accountId"),
-               "zone_id": (e.get("cloudflare") or {}).get("zoneId"), "ip": (e.get("cloudflare") or {}).get("ip") or []}
+               "zone_id": (e.get("cloudflare") or {}).get("zoneId"), "ip": (e.get("cloudflare") or {}).get("ip") or [],
+               "creator_id": (e.get("cloudflare") or {}).get("creatorId")}
         return self._set(e["id"], self.record_fields(tid, req, tok))
 
     def revoke(self, e, proj=None):
@@ -691,7 +815,7 @@ class Cloudflare:
         if not tid:
             return _flow.result("error", site=SITE, entry=e, error="no Cloudflare token id recorded")
         try:
-            gone = self.creator().call("DELETE", f"/user/tokens/{tid}", ok404=True) is None
+            gone = self.creator_for(e).call("DELETE", f"/user/tokens/{tid}", ok404=True) is None
         except CFError as x:
             return self._as_result(x)
         deleted, pending = self.fl.cleanup(e["id"], proj)
@@ -706,8 +830,9 @@ class Cloudflare:
                             delivered=deleted, pending=pending, human=h, notes=notes)
 
     # -- bootstrap (paste) --
-    def import_creator(self, token: Secret, account=None):
-        """Verify a pasted creator token, store it (recovery store + ledger), cache groups/accounts."""
+    def import_creator(self, token: Secret, account=None, replace=None):
+        """Verify a pasted creator token, store it (recovery store + ledger), record the accounts it sees. It
+        replaces `replace`, else the creator of the same login (or that sees the same accounts)."""
         c = self.client(token)
         try:
             v = c.call("GET", "/user/tokens/verify")
@@ -720,23 +845,57 @@ class Cloudflare:
         except CFError as x:
             raise CFError("that token works but can't list permission groups, so it can't create tokens: use the "
                           f"\"Create additional tokens\" template ({x})")
-        old = self.creator_entry()
-        res = self.fl.import_key(SITE, token, var=CREATOR_VAR, label=None if old else CREATOR_LABEL,
+        listed = list_accounts(c)
+        want = account.strip().lower() if account else None
+        if want and HEX32.match(want) and not any(a["id"] == want for a in listed):
+            listed.append({"id": want, "name": ""})
+        old = replace or self.replaces(want, listed)
+        res = self.fl.import_key(SITE, token, var=CREATOR_VAR,
+                                 label=None if self.live_creators() else CREATOR_LABEL,   # set below
                                  perms=CREATOR_PERMS, scope={}, keychain_only=True)
         if res.get("key_id"):
-            fields = {"label": CREATOR_LABEL, "cloudflare": {"tokenId": v.get("id") if HEX32.match(str(v.get("id") or "")) else None,
-                                                         "expiresOn": v.get("expires_on")}}
+            cfd = {"tokenId": v.get("id") if HEX32.match(str(v.get("id") or "")) else None,
+                   "expiresOn": v.get("expires_on")}
+            if listed:
+                cfd["accounts"] = listed
+            fields = {"label": CREATOR_LABEL, "cloudflare": cfd}
             if v.get("expires_on"):
                 fields["validUntil"] = str(v["expires_on"])[:10]
-            if old and old["id"] != res["key_id"]:   # the new creator replaces the old record
-                self.fl.ledger.update(old["id"], lambda x: x.update({"label": CREATOR_LABEL + "-old",
-                                                                     "status": "replaced"}))
+            # the creator's own name: the login given, else its one Cloudflare account (labels are unique per account)
+            who = want if want and valid("account", want) else listed[0]["id"] if len(listed) == 1 else None
+            if who:
+                fields["account"] = who
+            if old and old["id"] != res["key_id"]:   # the new creator replaces the old one (same login)
+                self.retire(old)
             self.fl.ledger.update(res["key_id"], lambda x: x.update(fields))
-            if account:
-                self.remember_account(account.lower())
-            else:
-                self.accounts(c, refresh=True)
+            if want:
+                self.remember_account(want)
+            elif listed:
+                cc = self._cache()
+                cc["accounts"] = listed
+                self._save_cache(cc)
         return res
+
+    def replaces(self, want, listed, exclude=None):
+        """The live creator a new one for `want` (or for these accounts) replaces: the one with that login or account,
+        else the one that sees any of the same accounts, else (one creator, no accounts recorded) that one."""
+        self.learn_accounts()
+        live = [e for e in self.live_creators() if e.get("id") != exclude]
+        if want:
+            hit = _newest([e for e in live if want in creator_names(e)])
+            if hit:
+                return hit
+        ids = {a["id"] for a in listed}
+        same = _newest([e for e in live if any(isinstance(a, dict) and a.get("id") in ids
+                                               for a in ((e.get("cloudflare") or {}).get("accounts") or []))])
+        if same:
+            return same
+        if len(live) == 1 and not isinstance((live[0].get("cloudflare") or {}).get("accounts"), list):
+            return live[0]   # from before accounts were recorded
+        return None
+
+    def retire(self, old):
+        self.fl.ledger.update(old["id"], lambda x: x.update({"label": CREATOR_LABEL + "-old", "status": "replaced"}))
 
     # -- the vocabulary an agent picks from --
     def known(self):
@@ -786,12 +945,12 @@ def scope_list(scope):
 
 
 def run_get(fl, *, perms, scope, env=".env", var=None, new=False, to=None, cwd=None, label=None, key_id=None,
-            fmt=None, reuse_only=False, transport=None) -> dict:
+            fmt=None, reuse_only=False, transport=None, account=None, hints=None) -> dict:
     """`keystand-py get cloudflare ...` -> keystand.result/1. perms/scope are the raw CLI values (or lists from
     .keystand.json); exact Cloudflare names with spaces are fine here."""
     from . import config as _config
     try:
-        return Cloudflare(fl, transport=transport).get(
+        return Cloudflare(fl, transport=transport, account=account, hints=hints).get(
             split_perms(perms), scope_list(scope), var=var, env_file=Path(env).resolve() if env else None, to=to,
             new=new, label=label, pick_id=key_id, start=cwd or os.getcwd(), fmt=fmt, reuse_only=reuse_only)
     except _flow.MintFailed as x:
@@ -812,41 +971,65 @@ def read_pasted_token(prompt="Cloudflare token-creator token (hidden): "):
 
 def cli_setup(cf: Cloudflare, *, browser=None, paste=False, account=None, read_token=read_pasted_token,
               say=None) -> dict:
-    """`keystand-py cloudflare setup`: reuse a working creator; else the browser recipe (browser() -> result of
-    `keystand-py get cloudflare --label keystand-token-creator`); else (or with --paste) print the steps and read
-    the token from a hidden prompt / stdin. Returns keystand.result/1."""
+    """`keystand-py cloudflare setup`: one token creator per Cloudflare login (--account picks it). Reuse a working
+    one; else the browser recipe (browser() -> result of `get cloudflare --label keystand-token-creator`, delivered
+    only to the recovery store); else (or with --paste) print the steps and read the token from a hidden prompt /
+    stdin. Returns keystand.result/1."""
     import sys
     say = say or (lambda m: print(f"keystand: {m}", file=sys.stderr))
-    e = cf.creator_entry()
+    want = account.strip().lower() if account else None
+    try:
+        e = cf.creator_entry(want, [])
+        if not e and want:
+            cf.learn_accounts()
+            e = cf.creator_entry(want, [])
+    except CFError as x:
+        return cf._as_result(x)
     if e and not paste:
         tok = cf.fl.read_key(e["id"])
         if tok is not None and cf.verify_value(tok):
+            cf.current = e
             try:
-                cf.groups(refresh=True)
-                cf.accounts(cf.creator(), refresh=True)
+                cf.groups(refresh=True, cf=cf.client(tok))
+                cf.accounts(cf.client(tok), refresh=True)
             except CFError:
                 pass
-            if account:
-                cf.remember_account(account.lower())
-            return _flow.result("ok", action="ready", site=SITE, entry=e,
+            if want:
+                cf.remember_account(want)
+                cf.note_wanted(e["id"], want)
+            return _flow.result("ok", action="ready", site=SITE, entry=cf.fl.ledger.get(e["id"]) or e,
                                 notes=["the Cloudflare token creator is already set up and working"])
         say("the recorded token creator doesn't work any more; making a new one")
     if browser and not paste:
         res = browser() or {}
         if res.get("status") in ("ok", "partial") and res.get("key_id"):
             kid = res["key_id"]
-            cf.fl.ledger.update(kid, lambda x: (x.update({"label": CREATOR_LABEL}),
-                                                _perms.set_on(x, CREATOR_PERMS, {}, source="recipe", at=now())))
+
+            def label_it(x, listed=None):
+                x.update({"label": CREATOR_LABEL})
+                _perms.set_on(x, CREATOR_PERMS, {}, source="recipe", at=now())
+                if listed:
+                    x["cloudflare"] = {**(x.get("cloudflare") or {}), "accounts": listed}
             try:
                 tok = cf.fl.read_key(kid)
                 if tok is None or not cf.verify_value(tok):
                     raise CFError("the token the browser made doesn't verify")
+                listed = list_accounts(cf.client(tok))
+                made = cf.fl.ledger.get(kid) or {}
+                old = e or cf.replaces(str(made["account"]).lower() if made.get("account") else want, listed, kid)
+                cf.fl.ledger.update(kid, lambda x: label_it(x, listed))
+                if old and old["id"] != kid:
+                    cf.retire(old)
                 cf.groups(refresh=True, cf=cf.client(tok))
-                if account:
-                    cf.remember_account(account.lower())
-                else:
-                    cf.accounts(cf.client(tok), refresh=True)
+                if want:
+                    cf.remember_account(want)
+                    cf.note_wanted(kid, want)
+                elif listed:
+                    cc = cf._cache()
+                    cc["accounts"] = listed
+                    cf._save_cache(cc)
             except CFError as x:
+                cf.fl.ledger.update(kid, label_it)
                 say(f"browser setup made a token, but: {x}")
             else:
                 res["notes"] = list(res.get("notes") or []) + ["Cloudflare token creator ready (made in the browser)"]
@@ -859,7 +1042,7 @@ def cli_setup(cf: Cloudflare, *, browser=None, paste=False, account=None, read_t
     if not tok:
         return _flow.result("error", site=SITE, error="no token given")
     try:
-        res = cf.import_creator(tok, account=account)
+        res = cf.import_creator(tok, account=account, replace=e)
     except CFError as x:
         return _flow.result("error", site=SITE, error=str(x))
     res["notes"] = list(res.get("notes") or []) + ["Cloudflare token creator ready: keystand-py perms --known cloudflare "

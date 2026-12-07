@@ -181,6 +181,25 @@ class GetThroughHelperTest(unittest.TestCase):
         e = json.loads(kg.LEDGER.read_text())[0]
         self.assertEqual(e["validUntil"], (datetime.date.today() + datetime.timedelta(days=90)).isoformat())
 
+    def test_cloudflare_token_creator_goes_only_to_the_recovery_store(self):
+        # whoever asks (cloudflare setup, get --label keystand-token-creator, up): never .env or another store
+        from kgstores import cloudflare as CF
+        r = install_user_recipe()
+        r["site"] = "cloudflare"
+        (kg.USER_RECIPES / "cloudflare.json").write_text(json.dumps(r))
+        key = "ex_" + "c7" * 20
+        code, out = self.run_get(key, {"site": "cloudflare", "label": CF.CREATOR_LABEL, "to": "env",
+                                       "var": "SOMETHING_ELSE"})
+        self.assertEqual(code, 200, out)
+        res = out["result"]
+        self.assertEqual(res["status"], "ok", res)
+        self.assertEqual([d["store"] for d in res["delivered"]], ["keychain"])
+        self.assertIn(CF.CREATOR_ONLY_NOTE, res["notes"])
+        self.assertFalse((self.home / ".env").exists() and key in (self.home / ".env").read_text())
+        e = next(x for x in json.loads(kg.LEDGER.read_text()) if x.get("id") == res["key_id"])
+        self.assertEqual((e["label"], e["var"]), (CF.CREATOR_LABEL, CF.CREATOR_VAR))
+        self.assertEqual([p_["store"] for p_ in e["pointers"]], ["keychain"])
+
     def test_unknown_store_in_to_is_an_error_not_a_mint(self):
         import time
         kg.workers["a@example.com"], kg.engines["a@example.com"] = time.time(), 2

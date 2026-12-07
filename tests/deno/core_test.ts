@@ -4,7 +4,7 @@ import { assert, assertEquals, assertRejects } from "./_assert.ts";
 import { allowTestRoots, ROOT, tempHome } from "./_helpers.ts";
 import * as fs from "../../src/core/fs.ts";
 import { dataHome, env, projectFile, schemaIs } from "../../src/core/compat.ts";
-import { Config, ConfigError } from "../../src/core/config.ts";
+import { canonicalStore, Config, ConfigError, parseTo, plan } from "../../src/core/config.ts";
 import { dumps } from "../../src/core/pyjson.ts";
 import { build, TARGETS } from "../../tools/build_extension.ts";
 
@@ -71,6 +71,18 @@ Deno.test("config: a missing salt is created and saved 0600 (as Python does); si
   assert(ConfigError.prototype instanceof Error);
   const pid = await new Config(h, { install_salt: "s".repeat(16) }).projectId(ROOT);
   assert(/^p-[0-9a-f]{8}$/.test(pid));
+});
+
+Deno.test("config: --to 1password / Bitwarden are the op / bw stores (both builds), in --to and config lists", () => {
+  assertEquals(parseTo("1password:vault=Work,Bitwarden,1Password"), [["op", { vault: "W" + "ork" }], ["bw", {}], [
+    "op",
+    {},
+  ]]);
+  assertEquals(canonicalStore("onepassword"), "op");
+  assertEquals(canonicalStore("env"), "env");
+  const c = new Config("/nonexistent", { install_salt: "s".repeat(16) });
+  assertEquals(plan(c, "x", { to: "1Password" }).targets.map((t) => t[0]).at(-1), "op");
+  assertEquals(plan(c, "x", { to: "bitwarden" }).targets.map((t) => t[0]).at(-1), "bw");
 });
 
 Deno.test("fs guard: refuses paths outside the allowed roots, including via ..", async () => {

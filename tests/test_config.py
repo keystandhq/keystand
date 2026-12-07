@@ -112,6 +112,16 @@ class PrecedenceTest(unittest.TestCase):
             with self.assertRaises(C.ConfigError):
                 C.parse_to(bad)
 
+    def test_product_name_aliases(self):
+        # the website says `--to 1password`: product names map to the store's own name, in --to and config lists
+        self.assertEqual(C.parse_to("1password:vault=Work,Bitwarden,1Password"),
+                         [("op", {"vault": "Work"}), ("bw", {}), ("op", {})])
+        self.assertEqual(C.parse_to("onepassword"), [("op", {})])
+        self.assertEqual(C.canonical_store("env"), "env")
+        self.assertEqual(C.plan(cfg(self.home), "x", to="1password").names()[-1], "op")
+        with self.assertRaises(C.ConfigError):   # still one store: listed twice under two names
+            C.plan(cfg(self.home), "x", to="op,1password")
+
     def test_global_config_validation(self):
         for bad in ({"stores": {"webhook": {}}}, {"stores": {"op": {"forward_env": ["PATH"]}}},
                     {"stores": {"op": {"bin": "relative/op"}}}, {"stores": {"op": {"nope": 1}}},
