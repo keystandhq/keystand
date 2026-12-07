@@ -221,12 +221,25 @@ export async function storeStatus(name: string, opts: Obj): Promise<StoreStatus>
 /** project_root: the git toplevel above `start` (a folder holding .git), or `start` itself. */
 async function projectRoot(start: string): Promise<string> {
   let p = resolve(start);
+  let top: string | null = null;
   for (;;) {
     fs.allow(p);
-    if (await fs.exists(join(p, ".git"))) return p;
+    if (await fs.exists(join(p, ".git"))) {
+      top = p;
+      break;
+    }
     const up = dirname(p);
     if (up === p) return resolve(start);
     p = up;
+  }
+  // the nearest folder up to the git toplevel holding a project file (monorepos), like kgstores.config.project_root
+  for (let d = resolve(start);;) {
+    for (const n of [".keystand.json", ".keyrack.json", ".keygal.json"]) {
+      if (await fs.exists(join(d, n))) return d;
+    }
+    const up = dirname(d);
+    if (d === top || up === d) return top;
+    d = up;
   }
 }
 

@@ -50,15 +50,30 @@ export function keyHint(key: string, prefix: string | null = ""): string {
 }
 
 /** The git toplevel above `start`, or `start` itself (config.project_root). */
+export const PROJECT_FILES = [".keystand.json", ".keyrack.json", ".keygal.json"];
+
+/** kgstores.config.project_root: the nearest folder up to the git toplevel that holds a project file (monorepos: one
+ * .keystand.json per app folder), else the git toplevel, else `start` itself. */
 export async function projectRoot(start: string): Promise<string> {
-  let p = await fs.realPath(resolvePath(start));
+  const p0 = await fs.realPath(resolvePath(start));
+  let p = p0;
+  let top: string | null = null;
   for (;;) {
-    if (await fs.exists(join(p, ".git")).catch(() => false)) return p;
+    if (await fs.exists(join(p, ".git")).catch(() => false)) {
+      top = p;
+      break;
+    }
     const up = dirname(p);
     if (up === p) break;
     p = up;
   }
-  return await fs.realPath(resolvePath(start));
+  if (top === null) return p0;
+  for (let d = p0;;) {
+    for (const n of PROJECT_FILES) if ((await fs.stat(join(d, n)).catch(() => null))?.isFile) return d;
+    const up = dirname(d);
+    if (d === top || up === d) return top;
+    d = up;
+  }
 }
 
 export class Project {
