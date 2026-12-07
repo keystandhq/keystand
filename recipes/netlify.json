@@ -1,0 +1,62 @@
+{
+  "site": "netlify",
+  "domains": [
+    "netlify.com",
+    "app.netlify.com",
+    "api.netlify.com"
+  ],
+  "envVar": "NETLIFY_AUTH_TOKEN",
+  "startUrl": "https://app.netlify.com/user/applications/personal",
+  "keysPage": "https://app.netlify.com/user/applications/personal",
+  "loginPatterns": [
+    "/login",
+    "accounts.google.com"
+  ],
+  "steps": [
+    {
+      "action": "fill",
+      "selector": "[role=\"dialog\"] input, [role=\"dialog\"] textarea",
+      "value": "{label}",
+      "note": "Description field in the inline 'Generate a personal access token' form (the only input besides the expiry menu). On a brand-new account with no tokens, click 'New access token' first to reveal this form."
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Generate token",
+      "mints": true,
+      "note": "Shows the token once with a Copy Personal token to clipboard button; the panel stays until dismissed or navigated"
+    },
+    {
+      "action": "readKey",
+      "prefix": "nfp_",
+      "selector": null
+    }
+  ],
+  "check": {
+    "url": "https://api.netlify.com/api/v1/user",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "Live: bogus Bearer 401, valid 200"
+  },
+  "revoke": {
+    "rowButton": "Delete token",
+    "menuItem": null,
+    "nativeConfirm": null,
+    "confirmButton": null,
+    "note": "Delete control wording/position not yet observed (netlify shows each token as a panel; the delete control is to pin on the first live revoke). Test tokens default to a 7-day expiration and self-expire."
+  },
+  "learnedBy": "maintainer",
+  "learnedAt": "2026-12-08T00:00:00Z",
+  "verified": {
+    "level": "canary",
+    "at": "2026-12-08",
+    "notes": "Live: signed up via Google SSO, drove the dialog and minted a 40-char token via aria refs (flow proven, shown once). The v1 CSS selectors (dialog input, delete control) are assumed - the canary run pins them before this recipe mints."
+  },
+  "expiry": {
+    "days": 7,
+    "note": "Netlify's token dialog defaults to 7 days; pick longer in the dialog's expiry menu when the key should live longer"
+  },
+  "docs": [
+    "https://docs.netlify.com/api-and-cli/get-started-with-api/"
+  ]
+}
