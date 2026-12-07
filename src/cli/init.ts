@@ -11,7 +11,7 @@ import { checkProject, Config, ConfigError, loadProject, normalize, plan as deli
 import { InvalidIdent } from "../core/idents.ts";
 import { human, result } from "../core/result.ts";
 import { listRecipes, resolveRecipe } from "../core/resolve.ts";
-import { type Flow, Project, projectRoot } from "../helper/flow.ts";
+import { type Flow, Project, projectRoot, storeEnv } from "../helper/flow.ts";
 import { closeFlow, flowFor } from "../helper/phase4.ts";
 import { ensureGitignored } from "../helper/stores/env_file.ts";
 import { StoreError, StoreStatus } from "../helper/stores/base.ts";
@@ -32,7 +32,7 @@ const pyJson = (x: unknown) => dumps(x);
 
 /** Python's _probe: a store's status, never raising (a probe must not take the command down). */
 function probe(home: string): pp.Probe {
-  const env = Deno.env.toObject();
+  const env = storeEnv(STORES); // a compiled binary may only read its allowlisted variables
   return async (name, opts) => {
     try {
       const cls = STORES[name];

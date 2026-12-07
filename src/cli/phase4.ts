@@ -18,7 +18,7 @@ import { human, result } from "../core/result.ts";
 import { exportJson, importJson, ledgerStatus } from "../core/db.ts";
 import { resolveRecipe } from "../core/resolve.ts";
 import { closeFlow, flowFor } from "../helper/phase4.ts";
-import { type Flow, Project, projectRoot, setOn } from "../helper/flow.ts";
+import { type Flow, Project, projectRoot, setOn, storeEnv } from "../helper/flow.ts";
 import { Secret, StoreError, StoreStatus } from "../helper/stores/base.ts";
 import { STORES } from "../helper/stores/registry.ts";
 import { checkKey } from "../helper/check.ts";
@@ -678,7 +678,7 @@ export async function storeStatuses(fl: Flow, names?: string[]): Promise<[any, S
     try {
       const opts = fl.cfg.storeOpts(n);
       if (cls.caps.argv_secret && fl.cfg.allowArgv) opts._allow_argv = true;
-      return [cls, await new cls(opts, { env: Deno.env.toObject(), home: fl.home }).status()];
+      return [cls, await new cls(opts, { env: storeEnv(STORES), home: fl.home }).status()];
     } catch (x) {
       return [cls, new StoreStatus(false, false, `probe failed (${(x as Error)?.constructor?.name ?? "Error"})`)];
     }
