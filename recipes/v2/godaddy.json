@@ -1,0 +1,147 @@
+{
+  "format": "keystand.recipe/2",
+  "site": "godaddy",
+  "domains": [
+    "godaddy.com",
+    "developer.godaddy.com",
+    "sso.godaddy.com"
+  ],
+  "envVar": "GODADDY_API_TOKEN",
+  "startUrl": "https://developer.godaddy.com/en/personal-access-token",
+  "keysPage": "https://developer.godaddy.com/en/personal-access-token",
+  "loginPatterns": ["sso.godaddy.com/login"],
+  "signIn": {
+    "emailCode": {
+      "from": "godaddy",
+      "since": 10
+    }
+  },
+  "perms": [
+    "domains.domain:read",
+    "domains.dns:update"
+  ],
+  "expiry": {
+    "days": 365,
+    "note": "1 Year chosen; the form also offers 7/30/60/90 days or a custom date up to a year"
+  },
+  "steps": [
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Generate Token"],
+        ["text/Generate Token"]
+      ],
+      "keystand": {
+        "note": "opens /en/personal-access-token/generate"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.fill",
+      "parameters": {
+        "selectors": [
+          ["#token-name"]
+        ],
+        "value": "{label}"
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/1 Year"],
+        ["text/1 Year"]
+      ],
+      "keystand": {
+        "note": "expiry radio label"
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Expand Domains & DNS permissions"],
+        ["text/Expand Domains & DNS permissions"]
+      ]
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/domains.domain:read"],
+        ["text/domains.domain:read"]
+      ],
+      "keystand": {
+        "note": "checkbox label; there is no separate DNS read scope (a write scope covers reads)"
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/domains.dns:update"],
+        ["text/domains.dns:update"]
+      ]
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Create Token"],
+        ["text/Create Token"]
+      ],
+      "keystand": {
+        "note": "the page's Create Token only opens the 'Token Permission Summary' dialog"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.mint",
+      "parameters": {
+        "selectors": [
+          ["aria/Create Token"],
+          ["text/Create Token"]
+        ],
+        "note": "the Create Token inside the summary dialog makes the token"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.readKey",
+      "parameters": {
+        "prefix": "gd_pat_",
+        "note": "'Personal Access Token Created' dialog shows the full token as text, once"
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Done"],
+        ["text/Done"]
+      ]
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Leave Anyway"],
+        ["text/Leave Anyway"]
+      ],
+      "keystand": {
+        "note": "Done asks whether you copied the token; leaving is safe once it is stored"
+      }
+    }
+  ],
+  "check": {
+    "url": "https://api.godaddy.com/v3/domains/check-availability?domain=example.com",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "read-only and free, needs domains.domain:read. 200 valid; 401 missing or expired token; 403 the token lacks the scope or the account isn't eligible"
+  },
+  "note": "Personal Access Token (scoped, with an expiry), not the legacy key/secret pair (sso-key; Classic API Key link on the same page). Scopes chosen: domains.domain:read and domains.dns:update; expiry 1 Year. Sign-in is a username/customer number or email plus an emailed 6-digit code ('Use email' on sso.godaddy.com, then Continue); there is no Google option. A feedback survey may pop up on the tokens list; Close it. Revoke not taught: a token row shows only its name, permission count and expiry (no site ID or masked display), with actions behind a row menu.",
+  "learnedBy": "maintainer",
+  "learnedAt": "2026-12-07T10:00:00Z",
+  "verified": {
+    "level": "minted",
+    "at": "2026-12-07",
+    "notes": "PAT made live 2026-12-07 after an emailed-code sign-in read by gmail-code; read into the stores; check run against the API."
+  },
+  "docs": [
+    "https://developer.godaddy.com/en/docs/api-users/auth",
+    "https://developer.godaddy.com/en/docs/api-users/quickstart"
+  ]
+}

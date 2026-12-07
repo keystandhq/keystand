@@ -175,6 +175,16 @@
         "recipes/fireworks.json (maintainer-verified: docs-only)"
       ]
     },
+    "godaddy": {
+      "domains": [
+        "godaddy.com"
+      ],
+      "reviewed": "2026-12-07",
+      "evidence": [
+        "https://developer.godaddy.com/en/docs/api-users/auth",
+        "recipes/godaddy.json (agent-verified: minted)"
+      ]
+    },
     "google-ai-studio": {
       "domains": [
         "aistudio.google.com",

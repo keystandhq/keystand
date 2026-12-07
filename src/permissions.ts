@@ -44,6 +44,7 @@ export const CHECK_HOSTS: readonly string[] = [
   "api.exa.ai",
   "api.firecrawl.dev",
   "api.fireworks.ai",
+  "api.godaddy.com",
   "api.groq.com",
   "api.mistral.ai",
   "api.openai.com",
