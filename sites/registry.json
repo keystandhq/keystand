@@ -642,6 +642,19 @@
       "evidence": [
         "https://airtable.com/create/tokens"
       ]
+    },
+    "composio": {
+      "domains": [
+        "api.composio.dev",
+        "app.composio.dev",
+        "backend.composio.dev",
+        "composio.dev",
+        "dashboard.composio.dev"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://dashboard.composio.dev/"
+      ]
     }
   }
 }
