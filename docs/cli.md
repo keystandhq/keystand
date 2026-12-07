@@ -1,6 +1,6 @@
 # Keystand CLI reference
 
-The command list of Keystand. The Deno `keystand` is the product and has every command below; the Python `keystand-py` (also `keyrack`) is the legacy build with the same commands and JSON schemas (differences: `tests/deno/DIFFERENCES.md`). Lines written `keystand-py` exist only in the legacy build: the Gmail API commands (`gmail`, D27; Keystand reads emailed codes with `gmail-code`), CSS-selector `fill`, `open --fresh` and the agent `screenshot` (the Deno drive surface is session-bound and works by snapshot refs). Deno-only commands (`pair`, `session`, `snapshot`, `debug`, `learn`, `heal`, `mcp`, `webmcp`, `brief`, `feed`, `gmail-code`, `discover`, `identify`, `link`, `track`, `replace`, `ledger` (status and the SQLite <-> ledger.json sync), `resolve`, `forget`, `recipe convert|import`, `licenses`, `permissions`) are in [deno-build.md](deno-build.md). `--to` takes a store's own name or its product name: `--to 1password` is `op`, `--to bitwarden` is `bw`.
+The command list of Keystand. The Deno `keystand` is the product and has every command below; the Python `keystand-py` (also `keyrack`) is the legacy build with the same commands and JSON schemas (differences: `tests/deno/DIFFERENCES.md`). Lines written `keystand-py` exist only in the legacy build: the Gmail API commands (`gmail`, D27; Keystand reads emailed codes with `gmail-code`), CSS-selector `fill`, `open --fresh` and the agent `screenshot` (the Deno drive surface is session-bound and works by snapshot refs). Deno-only commands (`pair`, `session`, `snapshot`, `debug`, `learn`, `heal`, `mcp`, `webmcp`, `brief`, `feed`, `gmail-code`, `discover`, `identify`, `link`, `track`, `replace`, `ledger` (status and the SQLite <-> ledger.json sync), `resolve`, `forget`, `plan`, `recipe convert|import`, `licenses`, `permissions`) are in [deno-build.md](deno-build.md). `--to` takes a store's own name or its product name: `--to 1password` is `op`, `--to bitwarden` is `bw`.
 
 ## Commands
 
@@ -11,6 +11,16 @@ keystand get <site> [--new] [--env .env] [--var NAME] [--to env,op:vault=Work] [
                                      # --perm/--scope: only keys recorded with them (kgstores/perms.py); a recipe
                                      # with permsAllowed (godaddy) ticks exactly those boxes on a new key (engine 8)
 keystand get <site> --label NAME | --id ID   # pick a key by name (none -> mint with that name) / by id (never mints)
+keystand plan <site|VAR>... [--file list.txt] [--profile EMAIL] [--json]
+                                     # (Deno) before a batch of gets: READY (reuse / sign in with ... and make one),
+                                     # YOU FIRST (numbered steps), CAN'T, NOT LEARNED YET, then one deduplicated
+                                     # "Before you start" checklist (helper, pairing, settings, approvals). Combines the
+                                     # recipe and its level, the ledger (one live key -> reuse, like get), sites/access.json
+                                     # (endToEnd, routes, blockers, humanSteps; missing -> recipe/registry facts only),
+                                     # the settings for that profile and sites.json. VAR names map through recipe envVar,
+                                     # envAliases and the pattern catalog. Read-only: no site, no tab, no mint.
+                                     # keystand.plan/1 (schema/plan.v1.schema.json); exit 0 all ready, 2 the human has
+                                     # something to do, 1 error
 keystand label <id|prefix> NEW [--json]  # rename in the ledger (keystand.label/1); unique per site+account among live keys
 keystand perms <key_id|site> [--set p1,p2] [--add p] [--rm p] [--scope k=v] [--unscope k] [--json]
                                      # show/record a key's perms and scope (not checked with the site)

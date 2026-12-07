@@ -39,6 +39,7 @@ import { cmdCopy } from "./copy.ts";
 import * as pf from "./profiles.ts";
 import * as pick from "./pick.ts";
 import { cmdSettings } from "./settings.ts";
+import { cmdPlan } from "./plan.ts";
 import * as port from "./port.ts";
 import * as T from "../core/telemetry.ts";
 import { cmdTelemetry, projectPolicy } from "./telemetry.ts";
@@ -104,6 +105,8 @@ const VALUED = new Set([
   "--email-from",
   // session start / learn start for a site with no registry entry (docs/recipes.md)
   "--domains",
+  // plan: a list of sites or env var names
+  "--file",
 ]);
 // flags whose value is optional (Python nargs="?"): `--repo` alone means the current repo
 const OPTIONAL = new Set(["--repo"]);
@@ -445,6 +448,7 @@ usage:
   keystand info <site> [--json]       what a key from the site can do (its brief)
   keystand brief lint [files] [--json] | brief show <site>
   keystand get <site> --dry-run [--var V] [--env F] [--to T] [--new] [--perm p] [--scope k=v] [--label L|--id ID]
+  keystand plan <site|VAR>... [--file list.txt] [--profile EMAIL] [--json]   before a batch of gets: which sites work end to end, what you do first (read-only)
   keystand check [<id>] [--json]      validity via each recipe's check endpoint
   keystand recipe test <site> [--v2] [--json]   replay up to (not including) the mint click
   keystand match <id> [--pick] | resolve <id> | forget <id|label> [--yes] [--revoked-by-hand] [--json]
@@ -567,6 +571,8 @@ async function dispatch(argv: string[]): Promise<number> {
         return a.flags["--dry-run"]
           ? await next.cmdGetDry(c, rest1, a.flags, a.multi)
           : await p4.cmdGet(c, rest1, a.flags, a.multi);
+      case "plan":
+        return await cmdPlan(c, rest1, a.flags);
       case "revoke":
         return await p4.cmdRevoke(c, rest1, a.flags);
       case "match":

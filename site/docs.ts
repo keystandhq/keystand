@@ -347,8 +347,8 @@ interface Group {
 export const GROUPS: Group[] = [
   {
     id: "get",
-    nav: "get, import, sync",
-    title: "Get keys: get, import, sync",
+    nav: "get, plan, import, sync",
+    title: "Get keys: get, plan, import, sync",
     intro:
       "The command your agent runs when a key is missing. It reuses before it makes anything new, and it never prints the key.",
   },

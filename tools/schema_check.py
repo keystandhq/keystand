@@ -32,4 +32,19 @@ for f in briefs:
     bbad += bool(errs)
 if briefs:
     print(f"schema: {len(briefs) - bbad}/{len(briefs)} briefs valid")
-sys.exit(1 if bad or bbad else 0)
+# sites/access.json (when there is one) and the plan fixtures: schema/access.v1 and schema/plan.v1 (keystand plan)
+obad = 0
+if not sys.argv[1:]:
+    checks = [("access.v1", ROOT / "sites" / "access.json"), ("access.v1", ROOT / "tests" / "fixtures" / "plan" / "access.json"),
+              ("plan.v1", ROOT / "tests" / "fixtures" / "plan" / "expected.json")]
+    for name, f in checks:
+        if not f.exists():
+            continue
+        s = json.loads((ROOT / "schema" / f"{name}.schema.json").read_text())
+        jsonschema.Draft202012Validator.check_schema(s)
+        errs = list(jsonschema.Draft202012Validator(s).iter_errors(json.loads(f.read_text())))
+        for e in errs:
+            print(f"{f.relative_to(ROOT)}: {'/'.join(map(str, e.absolute_path)) or '(top)'}: {e.message[:160]}")
+        obad += bool(errs)
+        print(f"schema: {f.relative_to(ROOT)} {'invalid' if errs else 'valid'} ({name})")
+sys.exit(1 if bad or bbad or obad else 0)

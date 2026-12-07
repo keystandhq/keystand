@@ -114,6 +114,8 @@ Deno.test("mcp: tools/list = the plan's tools, with strict input schemas and ann
   }
   assertEquals(by.keystand_revoke.inputSchema.required, ["key", "confirm"]);
   assertEquals(by.keystand_link.inputSchema.required, ["key", "from"]);
+  assertEquals(by.keystand_plan.inputSchema.required, ["sites"]); // keystand plan: read-only
+  assertEquals(by.keystand_plan.annotations.readOnlyHint, true);
   assertEquals(by.keystand_revoke.annotations.destructiveHint, true);
   assertEquals(by.keystand_snapshot.annotations.readOnlyHint, true);
   assertEquals(by.keystand_rotate.inputSchema.properties.grace.pattern, "^\\d+[dhm]$");

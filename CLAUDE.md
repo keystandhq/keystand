@@ -54,7 +54,7 @@ recipes/ ──CI: lint → bundle → sign (Ed25519)──▶ indraneelk.github
 | Role | the future product | the fallback until Deno is proven live in a real browser |
 | Helper port | 8798 (paired extension) | 8799 |
 | Status | parity with Python incl. engine 8; differential tests | reference implementation; also `keyrack`, `keygal` symlinks |
-| Only here | `pair`, `session`, `snapshot`, `signin`, `debug`, `learn`, `heal`, `mcp`, `webmcp`, `brief`, `feed`, `gmail-code`, `discover`/`identify`/`link`/`track`/`replace`, `ledger`, `match --pick`, `resolve`, `forget` | `gmail` (D27), `cloudflare setup`, `reload`, `recipe rm\|submit\|pull\|bundle`, `recipes`, `sites`, `list --check`, drive `readkey\|save\|rowclick\|openlink\|closetabs\|tabs\|tidytabs\|clear` |
+| Only here | `pair`, `session`, `snapshot`, `signin`, `debug`, `learn`, `heal`, `mcp`, `webmcp`, `brief`, `feed`, `gmail-code`, `discover`/`identify`/`link`/`track`/`replace`, `ledger`, `match --pick`, `resolve`, `forget`, `plan` | `gmail` (D27), `cloudflare setup`, `reload`, `recipe rm\|submit\|pull\|bundle`, `recipes`, `sites`, `list --check`, drive `readkey\|save\|rowclick\|openlink\|closetabs\|tabs\|tidytabs\|clear` |
 
 Both share `~/.keystand`, the ledger, the recipes and the JSON schemas. Never change Python behaviour for the port.
 Details: [docs/deno-build.md](docs/deno-build.md), plan: [docs/keystand-v2-plan.md](docs/keystand-v2-plan.md),

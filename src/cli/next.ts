@@ -910,6 +910,7 @@ export async function cmdMcp(c: Ctx, flags: Record<string, string | true>): Prom
       const lc = await import("./lifecycle.ts");
       const table: Record<string, () => Promise<number>> = {
         get: () => p4.cmdGet(cc, pos, f, multi),
+        plan: async () => (await import("./plan.ts")).cmdPlan(cc, pos, f),
         where: () => p4.cmdWhere(cc, pos, f, multi),
         rotate: () => p4.cmdRotate(cc, pos, f, multi),
         link: () => lc.cmdLink(cc, pos, f),
