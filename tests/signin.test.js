@@ -329,6 +329,25 @@ test("reCAPTCHA's parked challenge frame (hidden container at top:-10000px) is n
   assert.deepStrictEqual(o.clicks, []);
 });
 
+test("Google chooser: the account row gets the full press (down/up events) and exactly one click", () => {
+  const seen = [];
+  const orig = { P: globalThis.PointerEvent, M: globalThis.MouseEvent };
+  class Ev { constructor(type, o) { this.type = type; this.bubbles = !!(o && o.bubbles); } }
+  globalThis.PointerEvent = Ev; globalThis.MouseEvent = Ev;
+  try {
+    const doc = mini.install(["body", ["h1", "Choose an account"],
+      ["ul", ["li", ["div", { role: "link", "data-identifier": ME, id: "mine" }, ME]], ["li", ["div", { role: "link", "data-identifier": OTHER }, OTHER]]]],
+    { url: GOOGLE_CHOOSER });
+    const mine = doc.querySelector("#mine");
+    for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) mine.addEventListener(t, () => seen.push(t));
+    const res = S.signInPage({ where: "provider", provider: "google", profile: ME, providers: ["google"], domains: ["example.com"], policy: ALL, tried: {} });
+    assert.strictEqual(res.outcome, "clicked");
+    assert.deepStrictEqual(seen, ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]);
+  } finally {
+    globalThis.PointerEvent = orig.P; globalThis.MouseEvent = orig.M;
+  }
+});
+
 test("CAPTCHA anywhere on the page: stops before any click", () => {
   for (const cap of [["iframe", { src: "https://www.google.com/recaptcha/api2/anchor?k=placeholder" }], ["div", { class: "h-captcha", "data-sitekey": "placeholder" }],
     ["div", { class: "cf-turnstile" }], ["iframe", { src: "https://client-api.arkoselabs.com/fc/gt2" }]]) {
