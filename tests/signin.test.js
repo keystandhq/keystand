@@ -800,3 +800,20 @@ test("route filter (keystand signin --route): email skips SSO, sso skips the ema
   const prov = run(chooser(ME), GOOGLE_CHOOSER, { only: "email" });
   assert.deepStrictEqual([prov.res.outcome, prov.clicks], ["stopped", []], "a provider page is the sso route's only");
 });
+
+test("password page with a 'Send me a login code' fallback: click it, switch to the email-code route", () => {
+  const page = ["body", ["h1", "Log in"],
+    ["form", ["input", { type: "password", name: "password" }],
+      ["a", { href: "#" }, "Send me a login code"], ["button", "Continue"]]];
+  const { res, clicks } = run(page, LOGIN, { providers: [] });
+  assert.deepStrictEqual(res, { route: "email-code", outcome: "clicked" });
+  assert.deepStrictEqual(clicks, ["Send me a login code"]);
+});
+
+test("password page without a code fallback: still stops for the human", () => {
+  const page = ["body", ["h1", "Log in"],
+    ["form", ["input", { type: "password", name: "password" }], ["button", "Continue"]]];
+  const { res, clicks } = run(page, LOGIN, { providers: [] });
+  assert.deepStrictEqual(res, { route: "autofill", outcome: "stopped", reason: "password-empty" });
+  assert.deepStrictEqual(clicks, []);
+});

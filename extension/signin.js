@@ -641,8 +641,15 @@ function signInPage(arg) {
       return { route: "email-code", outcome: "clicked" };
     }
   }
-  // A password field nobody filled, or a sign-up form asking for a new password: the human's.
-  if (pw.length) return stop("autofill", pwSignup ? "password-signup" : "password-empty");
+  // A password field nobody filled, or a sign-up form asking for a new password: the human's -
+  // unless the page offers the email-code way out (Notion-style "Send me a login code"), which the
+  // email_codes policy explicitly allows: click the fallback and the code flow takes over.
+  if (pw.length) {
+    const fb = vis("a, button, [role=button]").filter((b) => !disabled(b)
+      && /send( me)?( a)?( (sign-?in|login|verification))? code|log ?in with (a )?(code|email|link)|email me a( (sign-?in|login))? code|magic (link|code)/i.test(label(b)));
+    if (fb.length === 1 && pol.email_codes && !pwSignup) { click(fb[0]); return { route: "email-code", outcome: "clicked" }; }
+    return stop("autofill", pwSignup ? "password-signup" : "password-empty");
+  }
   // (e) sign-up: the site's terms checkbox, only in a sign-up this run started (SSO or the emailed code)
   const boxes = vis("input[type=checkbox]").filter((el) => !cookieBanner(el) && !chrome_(el));
   const labelOf = (el) => {
