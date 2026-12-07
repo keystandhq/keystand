@@ -8,6 +8,26 @@ const vm = require("node:vm");
 const mini = require("./minidom.js");
 const S = require("../extension/signin.js");
 
+// Layout from inline style, for this file only (other suites keep minidom's layout-free behaviour, which the engine's
+// click aiming relies on): top/left add up the tree, width/height default to 300x100 when visible; computed style:
+// visibility inherits, display/opacity are the element's own.
+mini.Element.prototype.styleOf = function (prop) {
+  const m = new RegExp("(?:^|;)\\s*" + prop + "\\s*:\\s*([^;]+)", "i").exec(this.getAttribute("style") || "");
+  return m ? m[1].trim() : null;
+};
+mini.Element.prototype.getBoundingClientRect = function () {
+  if (!this.isVisible) return { top: 0, left: 0, width: 0, height: 0, bottom: 0, right: 0 };
+  let top = 0, left = 0;
+  for (let n = this; n; n = n.parentElement) { top += parseFloat(n.styleOf("top")) || 0; left += parseFloat(n.styleOf("left")) || 0; }
+  const width = parseFloat(this.styleOf("width")) || 300, height = parseFloat(this.styleOf("height")) || 100;
+  return { top, left, width, height, bottom: top + height, right: left + width };
+};
+globalThis.getComputedStyle = (el) => {
+  let visibility = "visible";
+  for (let n = el; n; n = n.parentElement) { const v = n.styleOf && n.styleOf("visibility"); if (v) { visibility = v; break; } }
+  return { display: (el.styleOf && el.styleOf("display")) || "block", visibility, opacity: (el.styleOf && el.styleOf("opacity")) || "1" };
+};
+
 const ME = "agent.user@example.com";
 const OTHER = "someone.else@example.com";
 const ALL = { sign_in: true, sign_up: true, accept_terms: true, email_codes: true, sso_providers: ["google", "github", "microsoft"] };
@@ -266,6 +286,29 @@ test("an invisible reCAPTCHA (badge, script, data-size=invisible, hidden iframe)
     assert.notStrictEqual(res.reason, "captcha", JSON.stringify(quiet));
     assert.deepStrictEqual(clicks, ["google"]);
   }
+});
+
+test("reCAPTCHA's parked challenge frame (hidden container at top:-10000px) is not a stop", () => {
+  // The markup reCAPTCHA puts on every page that loads it (e.g. Webshare's login): the challenge iframe sits in a
+  // visibility:hidden, opacity:0 container far above the page until a challenge is actually needed.
+  const parked = ["div", { style: "visibility: hidden; position: absolute; width: 100%; top: -10000px; left: 0px; opacity: 0;" },
+    ["div", { style: "width: 100%; height: 100%; position: fixed; top: 0px; left: 0px; opacity: 0.05;" }],
+    ["div", { style: "position: absolute; top: -10000px;" },
+      ["iframe", { title: "recaptcha challenge expires in two minutes", src: "https://www.google.com/recaptcha/api2/bframe?k=placeholder", style: "width: 400px; height: 580px;" }]]];
+  const { res, clicks } = run(loginPage(parked), LOGIN);
+  assert.notStrictEqual(res.reason, "captcha");
+  assert.deepStrictEqual(clicks, ["google"]);
+  // only opacity 0 (no visibility), or only off-page: still not shown
+  for (const style of ["opacity: 0;", "position: absolute; top: -10000px;"]) {
+    const r = run(loginPage(["div", { style }, ["iframe", { title: "recaptcha challenge expires in two minutes", src: "https://www.google.com/recaptcha/api2/bframe?k=placeholder" }]]), LOGIN);
+    assert.notStrictEqual(r.res.reason, "captcha", style);
+  }
+  // the same frame once the challenge is opened (visible, on the page): stop
+  const opened = ["div", { style: "visibility: visible; position: absolute; top: 40px; left: 10px; opacity: 1;" },
+    ["iframe", { title: "recaptcha challenge expires in two minutes", src: "https://www.google.com/recaptcha/api2/bframe?k=placeholder", style: "width: 400px; height: 580px;" }]];
+  const o = run(loginPage(opened), LOGIN);
+  assert.deepStrictEqual(o.res, { route: "none", outcome: "stopped", reason: "captcha" });
+  assert.deepStrictEqual(o.clicks, []);
 });
 
 test("CAPTCHA anywhere on the page: stops before any click", () => {

@@ -193,6 +193,28 @@ function signInPage(arg) {
   const label = (b) => norm(b.getAttribute("aria-label") || b.innerText || b.value || b.getAttribute("title") || "");
   const all = (sel, root) => { try { return [...(root || document).querySelectorAll(sel)]; } catch (_) { return []; } };
   const vis = (sel, root) => all(sel, root).filter(visible);
+  // Really on screen: not display:none / visibility:hidden / opacity 0 anywhere up the tree, a usable size, and not
+  // parked off the page. reCAPTCHA keeps its challenge frame ("recaptcha challenge expires in two minutes") loaded in a
+  // hidden container at top:-10000px on every page that uses it; that is not a CAPTCHA shown to anyone.
+  const shown = (el) => {
+    if (!visible(el)) return false;
+    try {
+      if (typeof getComputedStyle === "function") {
+        for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
+          const cs = getComputedStyle(n);
+          if (cs.display === "none" || cs.visibility === "hidden" || cs.visibility === "collapse") return false;
+          if (cs.opacity !== "" && cs.opacity != null && parseFloat(cs.opacity) === 0) return false;
+        }
+      }
+      if (typeof el.getBoundingClientRect === "function") {
+        const r = el.getBoundingClientRect();
+        if (r.width < 20 || r.height < 20) return false;
+        const sx = window.scrollX || 0, sy = window.scrollY || 0;
+        if (r.bottom + sy <= 0 || r.right + sx <= 0) return false; // above or left of the page: parked
+      }
+    } catch (_) { return true; } // can't tell: treat it as shown (stop)
+    return true;
+  };
   const stop = (route, reason) => ({ route, outcome: "stopped", reason });
   const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g;
   const PROVIDER_HOST = /^https:\/\/(accounts\.google\.com|login\.microsoftonline\.com|login\.live\.com|github\.com\/login)(\/|\?|$)/i;
@@ -235,7 +257,7 @@ function signInPage(arg) {
   const codeFields = vis(CODE_SEL).filter((el) => !["hidden", "checkbox", "radio", "submit", "button", "password"].includes(el.type));
   const splitBoxes = vis('input[maxlength="1"]').filter((el) => !["checkbox", "radio", "hidden"].includes(el.type));
   const stopLine = (() => {
-    const captcha = vis(CAPTCHA_SEL).filter((el) => !quiet(el));
+    const captcha = all(CAPTCHA_SEL).filter((el) => !quiet(el) && shown(el));
     if (captcha.length || /\b(i'?m not a robot|verify (that )?you are (a )?human|are you a robot)\b/.test(bodyText)) return "captcha";
     const payInputs = all('input[autocomplete^=cc-], iframe[src*="js.stripe.com"], iframe[src*=braintree i], iframe[src*="paypal.com"]');
     if (payInputs.length || /(^|\/)(billing|checkout|payment|payments|upgrade|plans?|pricing|subscribe)(\/|$)/.test(path)
