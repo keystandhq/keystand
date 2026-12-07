@@ -1,0 +1,30 @@
+3 of 8 ready end to end; 3 need you first; 1 can't be done; 1 not learned yet
+
+READY
+  echo                 reuse the key Keystand already has (echo-dev)
+  alpha                sign in with Google if needed, then make the key
+  hotel                sign in with Google if needed, then make the key
+
+YOU FIRST
+  charlie
+    1. Sign in to charlie (charlie.example) in Chrome yourself, or let Keystand do it: keystand settings set magic_links on
+  bravo
+    1. Add a payment method on Bravo's billing page
+  india
+    1. Create a project in the India console
+    then an agent learns it the first time (keystand learn start india)
+
+CAN'T
+  golf                 asks for a phone number or SMS code; reviews new accounts by hand
+
+NOT LEARNED YET
+  zulu (ZULU_API_KEY)  Keystand doesn't know zulu yet: an agent would have to learn it (keystand learn start zulu --domains <its domain>)
+
+Before you start
+  1. Start the helper: keystand serve (leave it running)
+  2. bravo: Add a payment method on Bravo's billing page
+  3. india: Create a project in the India console
+  4. Sign in to charlie (charlie.example) in Chrome yourself, or let Keystand do it: keystand settings set magic_links on
+  5. If you have no account on alpha, hotel, charlie, bravo yet, make one first (Keystand won't create one: sign_up is off; to let it: keystand settings set sign_up on)
+  6. Approve 4 new keys in the Keystand popup when it asks (or let agents make keys without asking: keystand settings set mint_approval trusted)
+  7. Google's account chooser may need your click for alpha, hotel (or let Keystand click your own account there: keystand settings set trusted_clicks chooser)

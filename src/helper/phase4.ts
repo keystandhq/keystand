@@ -41,7 +41,7 @@ import {
   valueKnownOf,
 } from "./sitekeys.ts";
 import { gatedApprove } from "./phase3.ts";
-import { manualSlot, mintStepIndex, newToken, saveSlot } from "./manual.ts";
+import { manualOpenRoute, manualSlot, mintStepIndex, newToken, saveSlot } from "./manual.ts";
 import type { Helper } from "./server.ts";
 import { jobPolicy } from "./policy.ts";
 import { history as signinHistory } from "../core/signin.ts";
@@ -346,7 +346,8 @@ export async function getRoute(h: Helper, b: Obj): Promise<Res> {
             human: human(
               `Finish by hand in the Keystand popup (Chrome toolbar): the run stopped at or after the create click, ` +
                 `so a key may already exist on ${site}. ${url ? `Open ${url}, ` : "Open the site's keys page, "}` +
-                `copy the new key (or make one) and paste it into the popup${pre ? ` (it starts with ${pre})` : ""}. ` +
+                `copy the new key (or make one) and paste it into the popup${pre ? ` (it starts with ${pre})` : ""}` +
+                ` (safest), or run \`keystand add ${site}\` in your own terminal. ` +
                 `Keystand checks it and stores it like any other key.`,
               `keystand get ${site}`,
             ),
@@ -940,5 +941,6 @@ export const P4_ROUTES: Record<string, (h: Helper, b: Obj) => Promise<Res>> = {
   "/p4/cloudflare-accounts": cloudflareAccountsRoute,
   "/p4/checkvalue": checkValueRoute,
   "/p4/approve": approveRoute,
+  "/p4/manual-open": manualOpenRoute,
 };
 export const _forTests = { join };

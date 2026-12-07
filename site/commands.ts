@@ -84,7 +84,31 @@ export const REF: Record<string, Ref> = {
       ["keystand get cloudflare", "a Wrangler token plus CLOUDFLARE_ACCOUNT_ID, into ./.env"],
     ],
     exit: RESULT_EXIT,
-    related: ["list", "up", "sync", "revoke"],
+    related: ["plan", "list", "up", "sync", "revoke"],
+  },
+  plan: {
+    group: "get",
+    summary:
+      "Before a batch of gets: which sites Keystand can do end to end, and exactly what you must do first for the rest. It reads only what Keystand already knows: it never visits a site, never opens a tab and never makes a key.",
+    about:
+      "Each site lands in one group. **Ready**: a key Keystand already tracks is reused, or it signs in the way your settings allow and makes one. **You first**: steps only you can take, like adding a payment method, signing in yourself, or a setting only you can change. **Can't**: the site needs something Keystand never does (a phone code, a review by hand). **Not learned yet**: an agent has to learn the site first. Then one checklist, with nothing repeated: start the helper, the settings to change, the keys you'll approve.",
+    flags: [
+      ["<site|VAR>…", "Sites (`openai`) or the env var names your app reads (`FAL_KEY`, `OPENAI_API_KEY`)."],
+      ["--file F", "Read the list from a file: one site or variable name per line, `#` comments allowed."],
+      PROFILE,
+      J,
+    ],
+    examples: [
+      ["keystand plan openai groq fal anthropic"],
+      ["keystand plan --file keys.txt", "one name per line"],
+      ["keystand plan OPENAI_API_KEY FAL_KEY --json"],
+    ],
+    exit: [
+      ["0", "Every site is ready end to end and nothing needs you."],
+      ["2", "Some sites need you first, can't be done, or aren't learned yet. The checklist says what."],
+      ["1", "Error (the list file can't be read)."],
+    ],
+    related: ["get", "up", "settings", "learn"],
   },
   import: {
     group: "get",
@@ -106,6 +130,36 @@ export const REF: Record<string, Ref> = {
     ],
     exit: RESULT_EXIT,
     related: ["get", "label", "perms", "copy"],
+  },
+  add: {
+    group: "get",
+    summary: "Add a key you already have when Keystand can't get it for you, without your AI agent ever seeing it.",
+    about:
+      "The key is typed or pasted at a prompt that shows nothing (not even dots), read from the clipboard, or pasted in the Keystand popup. It is never taken from the command line or an environment variable. Keystand checks it with the site where it can, then stores it like a key it made and records it, so `list`, `check`, `rotate` and `revoke` know it.",
+    flags: [
+      ["<site>", "The site the key belongs to."],
+      ["--label L", "A name for the key."],
+      ["--account A", "The site account it belongs to."],
+      ["--var V", "The variable name (default: the site's usual one, like `OPENAI_API_KEY`)."],
+      ["--to T", "Where to store it (default: your project's stores)."],
+      ["--env F", "The env file, when `.env` is one of the stores (default `.env`)."],
+      ["--prefix P", "What the key starts with, for a site Keystand has no recipe for."],
+      ["--from-clipboard", "Read the key from the clipboard instead of the prompt."],
+      ["--clear-clipboard", "Clear the clipboard afterwards without asking (`--keep-clipboard`: keep it)."],
+      ["--stdin", "Read the key from a pipe, for example from your password manager's CLI."],
+      ["--browser", "Paste the key in the Keystand popup instead (safest: it never passes through a terminal)."],
+      ["--wait SEC", "With `--browser`: how long to wait for the paste (default 600)."],
+      J,
+    ],
+    examples: [
+      ["keystand add openai", "then paste at the prompt; nothing shows"],
+      ["keystand add openai --browser", "paste it in the Keystand popup"],
+      ["op read op://Dev/openai/credential | keystand add openai --stdin"],
+    ],
+    exit: RESULT_EXIT,
+    related: ["get", "import", "list"],
+    humanOnly:
+      "Run it in your own terminal window, not through an AI agent or Claude Code's `!` (what runs there lands in the conversation). Never paste a key into a chat.",
   },
   sync: {
     group: "get",

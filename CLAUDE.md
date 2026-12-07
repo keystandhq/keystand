@@ -54,7 +54,7 @@ recipes/ ──CI: lint → bundle → sign (Ed25519)──▶ indraneelk.github
 | Role | the future product | the fallback until Deno is proven live in a real browser |
 | Helper port | 8798 (paired extension) | 8799 |
 | Status | parity with Python incl. engine 8; differential tests | reference implementation; also `keyrack`, `keygal` symlinks |
-| Only here | `pair`, `session`, `snapshot`, `signin`, `debug`, `learn`, `heal`, `mcp`, `webmcp`, `brief`, `feed`, `gmail-code`, `discover`/`identify`/`link`/`track`/`replace`, `ledger`, `match --pick`, `resolve`, `forget` | `gmail` (D27), `cloudflare setup`, `reload`, `recipe rm\|submit\|pull\|bundle`, `recipes`, `sites`, `list --check`, drive `readkey\|save\|rowclick\|openlink\|closetabs\|tabs\|tidytabs\|clear` |
+| Only here | `pair`, `session`, `snapshot`, `signin`, `debug`, `learn`, `heal`, `mcp`, `webmcp`, `brief`, `feed`, `gmail-code`, `discover`/`identify`/`link`/`track`/`replace`, `ledger`, `match --pick`, `resolve`, `forget`, `plan` | `gmail` (D27), `cloudflare setup`, `reload`, `recipe rm\|submit\|pull\|bundle`, `recipes`, `sites`, `list --check`, drive `readkey\|save\|rowclick\|openlink\|closetabs\|tabs\|tidytabs\|clear` |
 
 Both share `~/.keystand`, the ledger, the recipes and the JSON schemas. Never change Python behaviour for the port.
 Details: [docs/deno-build.md](docs/deno-build.md), plan: [docs/keystand-v2-plan.md](docs/keystand-v2-plan.md),
@@ -71,7 +71,7 @@ intentional differences: `tests/deno/DIFFERENCES.md`.
 | `briefs/`, `patterns/`, `sites/registry.json` | per-site docs facts, key pattern catalog, domain registry |
 | `site/` | the public website generator |
 | `skills/keystand/SKILL.md` | the agent skill (`keystand skill-md`) |
-| `tools/`, `tests/`, `.github/` | signing, canary, PII check, `release.ts`; test suites; CI, publish, release, site deploy, issue forms |
+| `tools/`, `tests/`, `.github/` | signing, canary, PII check, `release.ts`; test suites; publish, release, site deploy, issue forms |
 | `site/install.sh`, `packages/npm/`, `packaging/` | release channels: curl installer, npm launcher, Homebrew formula, macOS entitlements ([release](docs/release.md)) |
 
 Details: [repo-layout](docs/repo-layout.md) (every file), [cli](docs/cli.md) (every command, profiles),
@@ -111,7 +111,7 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
 - **Never write any part of a real key** into recipes, notes, `regexFrom`, briefs, docs, fixtures or commits: not
   the key, not its first/last characters, not the masked display a dashboard shows. Refer to a key by its ledger id
   or label; the ledger's local `hint` is the only place a masked hint lives. Examples use obvious placeholders
-  (`hf_abcd…wxyz`); recordings use `@@FAKEKEY(prefix,len)@@`. Enforced by `tools/pii_check.py` (CI, and the
+  (`hf_abcd…wxyz`); recordings use `@@FAKEKEY(prefix,len)@@`. Enforced by `tools/pii_check.py` (the
   pre-commit hook, which checks the staged content: `git config core.hooksPath tools/git-hooks` once per clone).
 - Secrets travel as `Secret` (redacted repr; refuses copy/serialisation); `.reveal()` only into stdin, a request body
   or a 0600 temp file (`~/.keystand/run/`, deleted in `finally`).
@@ -281,7 +281,7 @@ first on PATH)
 | Tier | Command |
 |---|---|
 | Quick (dev loop, ~45 s) | `tools/test_quick.sh [touched slow test files]`: fast files of all three suites (the security rules included), node --check, recipe lint, schema, pii |
-| Full (before a push; CI) | `tools/test_full.sh` (about 3 minutes): everything below |
+| Full (before a push) | `tools/test_full.sh` (about 3 minutes): everything below |
 
 | Suite | Command |
 |---|---|

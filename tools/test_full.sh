@@ -21,6 +21,7 @@ step extension-build deno task build --check
 step recipe-lint ./keystand-py recipe lint
 step schema python3 tools/schema_check.py
 step pii python3 tools/pii_check.py
+step access python3 tools/access_check.py
 step site deno task site
 # (a log with FAILED lines and "all passed" is two runs writing one file: give each run its own log)
 echo "full tier: $(( $(date +%s) - start ))s, $( [ $fail = 0 ] && echo 'all passed' || echo "FAILURES above:$failed")"

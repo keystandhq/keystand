@@ -199,6 +199,26 @@ export const TOOLS: Tool[] = [
         : helper(c, "POST", "/heal/run", { site: a.site, scope: a.scope, profile: c.profile ?? undefined }),
   },
   {
+    name: "keystand_plan",
+    title: "Plan a batch of keys",
+    description:
+      "Before getting keys for several sites: which ones Keystand can do end to end (reuse, or sign in and make " +
+      "one) and what the human must do first for the rest (sign in, a payment method, a setting only they can " +
+      "change), plus one deduplicated checklist. Sites or env var names (FAL_KEY). Read-only: contacts no site, " +
+      "makes nothing. Show the user the you_first steps and beforeYouStart once, before the gets.",
+    inputSchema: obj({
+      sites: {
+        type: "array",
+        minItems: 1,
+        maxItems: 100,
+        items: { type: "string", pattern: "^([a-z0-9][a-z0-9_-]{0,63}|[A-Z][A-Z0-9_]{1,99})$" },
+      },
+      profile: { type: "string", maxLength: 200 },
+    }, ["sites"]),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    run: (c, a) => viaCli(c, "plan", a.sites, prof(c, a) ? { "--profile": prof(c, a) } : {}),
+  },
+  {
     name: "keystand_get",
     title: "Get a key",
     description:

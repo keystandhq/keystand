@@ -160,7 +160,7 @@ function errFix(x: unknown): string | null {
 const msg = (x: unknown) => String((x as Error)?.message ?? x).slice(0, 200);
 
 /** The new lifecycle fields for an entry Keystand itself created or imported (key-lifecycle-ux §1). */
-export function lifecycleFields(origin: "created" | "imported"): Entry {
+export function lifecycleFields(origin: "created" | "imported" | "manual"): Entry {
   return origin === "created"
     ? { origin, owner: "yours", ownerEvidence: ["created"], management: "managed", valueKnown: true }
     : { origin, owner: "unknown", ownerEvidence: [], management: "tracked", valueKnown: true };
@@ -1166,7 +1166,7 @@ export class Flow {
       profile?: string | null;
       source?: string;
       perms?: { perms: string[]; scope: Record<string, string>; source: string } | null;
-      origin?: "created" | "imported";
+      origin?: "created" | "imported" | "manual";
     } = {},
   ): Promise<Record<string, any>> {
     const sha = await secret.sha256();
@@ -1242,11 +1242,11 @@ export class Flow {
         delivered,
         pending,
         notes,
-        human: (o.source ?? "extension") === "import"
+        human: (o.source ?? "extension") === "import" || o.origin === "manual"
           ? human(
             `The key couldn't be saved anywhere it can be read back (${why}); it is in: ${where}. ` +
-              "Fix the store and import it again",
-            `keystand import ${site}`,
+              (o.origin === "manual" ? "Fix the store and add it again" : "Fix the store and import it again"),
+            o.origin === "manual" ? `keystand add ${site}` : `keystand import ${site}`,
           )
           : human(
             `The new key couldn't be saved anywhere it can be read back (${why}); it is in: ${where}. ` +

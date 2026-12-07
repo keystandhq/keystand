@@ -18,6 +18,11 @@ Doppler, ...). **You never see a key and must never ask for one.**
   change a setting to loosen it: only the user can, at a terminal.
 - Never solve a CAPTCHA, type a password, or enter payment details: those are always the user's.
 - When Keystand says a human is needed, tell the user that step in plain words and stop. Don't work around it.
+- If Keystand can't get a key, the user adds it themselves, never through you: tell them to paste it in the
+  Keystand popup (safest; `keystand add <site> --browser` opens the paste box) or to run `keystand add <site>` in
+  their own separate terminal window (it asks with nothing shown). Never ask them to paste a key into the chat, put
+  it on a command line, or run `keystand add` through you or Claude Code's `!` (the command and its output land in
+  this conversation; `keystand add` refuses without a terminal anyway).
 
 ## Commands
 ```
@@ -29,6 +34,7 @@ keystand get <site> --account LOGIN     # use the Chrome profile signed in to th
 keystand profiles [--json]              # Chrome profiles, and which site each is signed in to (and as whom)
 keystand profiles scan [site...]        # re-check logins in every connected profile (creates nothing)
 keystand get <site> --dry-run           # what would happen (recipe, Chrome profile, stores, reuse); acts on nothing
+keystand plan <site|VAR>... [--json]    # before several gets: which sites work end to end, what the user does first
 keystand init [path] [--yes] [--json]   # scan the repo or app folder: keys, how secrets are stored/read, a store to use
 keystand copy <VAR|--all> --from env --to doppler [--migrate] [--yes] [--json]   # move keys between stores (plan first)
 keystand up [--dry-run] [--json] [--new]  # every key .keystand.json lists: reuse first, mint only what's missing
@@ -56,7 +62,7 @@ Keystand runs next to the legacy Python build (`keystand-py`, with `keyrack` and
 | exit | status | what to do |
 |---|---|---|
 | 0 | ok | The key is in `var` (e.g. in `.env`). Use it through the environment. |
-| 2 | needs_human | Tell the user `human.action` (log in to the site in Chrome, unlock a password manager, or **finish by hand in the Keystand popup**: they paste the key there, not to you). Then run `human.then`. |
+| 2 | needs_human | Tell the user `human.action` (log in to the site in Chrome, unlock a password manager, or **finish by hand in the Keystand popup**: they paste the key there, not to you; or `keystand add <site>` in their own terminal). Then run `human.then`. |
 | 3 | partial | The key works but some stores are pending; tell the user, `keystand sync` retries. |
 | 1 | error | Report `error`; if a `report` link is present, offer it to the user. |
 
@@ -155,13 +161,20 @@ Keystand knows which Chrome profile is signed in to which site, and as which sit
   `keystand rotate --finish` revokes it later. Don't pass `--grace` unless the user asked.
   Never rotate `keystand-token-creator`.
 
+## Several keys at once
+Before a batch of gets (a new project, `keystand up`, a list of env vars), run `keystand plan <sites or VARs> --json`
+once. It reads only what Keystand knows (no site, no tab, no key) and sorts the sites into `ready`, `you_first`,
+`cant` and `not_learned`, plus `beforeYouStart` (one checklist, no repeats). Show the user the YOU FIRST steps and the
+checklist **once**, in plain words, then get the ready sites. Don't learn a `not_learned` site or change a setting
+the checklist names unless the user asks; settings are theirs to loosen.
+
 ## Typical flow
 1. `keystand get openrouter --json` in the project folder.
 2. If exit 0: run your code (`python app.py` with `.env` loaded by the app, or `dotenv run -- ...`).
 3. If exit 2: relay `human.action` to the user, wait for them, then re-run the same command.
 
 ## MCP tools (`claude mcp add keystand -- keystand mcp`)
-The same operations as tools, named `keystand_*`: `keystand_get`, `keystand_list`, `keystand_check`, `keystand_where`,
+The same operations as tools, named `keystand_*`: `keystand_plan`, `keystand_get`, `keystand_list`, `keystand_check`, `keystand_where`,
 `keystand_rotate`, `keystand_revoke`, `keystand_info`, and for learning a site `keystand_learn_start`,
 `keystand_snapshot`, `keystand_click`, `keystand_fill`, `keystand_learn_mint`, `keystand_learn_finish`, `keystand_heal`.
 Rules are the same: no key ever comes back, mints and risky revokes need the approval the user's settings ask for

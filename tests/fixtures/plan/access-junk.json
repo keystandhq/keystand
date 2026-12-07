@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "sites": {
+    "Bad Name": {
+      "endToEnd": "yes"
+    },
+    "kilo": {
+      "endToEnd": "maybe",
+      "signIn": [
+        "google"
+      ]
+    },
+    "lima": {
+      "endToEnd": "yes",
+      "signIn": [
+        "google",
+        "carrier-pigeon"
+      ],
+      "signUp": "google",
+      "blockers": [
+        "moon-phase"
+      ],
+      "humanSteps": [
+        "  Turn it   off\nand on again  ",
+        7,
+        ""
+      ],
+      "checked": [
+        {
+          "by": "rumour",
+          "date": "yesterday"
+        }
+      ]
+    },
+    "ok": {
+      "endToEnd": "no",
+      "signIn": [],
+      "signUp": [],
+      "blockers": [
+        "region"
+      ],
+      "humanSteps": [],
+      "checked": []
+    }
+  }
+}
