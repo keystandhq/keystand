@@ -621,6 +621,17 @@
       "evidence": [
         "https://console.e2b.dev/"
       ]
+    },
+    "trigger-dev": {
+      "domains": [
+        "api.trigger.dev",
+        "cloud.trigger.dev",
+        "trigger.dev"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://cloud.trigger.dev/"
+      ]
     }
   }
 }
