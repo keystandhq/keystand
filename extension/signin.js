@@ -234,6 +234,22 @@ function signInPage(arg) {
     try { el.scrollIntoView({ block: "center" }); } catch (_) {}
     el.click();
   };
+  // The press a mouse makes (pointer/mouse down and up, then one click): Google's account chooser ignores a bare
+  // click() and acts on the down/up sequence. Page-level events only, never trusted (CDP) input; still one click.
+  const press = (el) => {
+    try { el.scrollIntoView({ block: "center" }); } catch (_) {}
+    try { if (typeof el.focus === "function") el.focus(); } catch (_) {}
+    let at = {};
+    try { const r = el.getBoundingClientRect(); at = { clientX: Math.round(r.left + r.width / 2), clientY: Math.round(r.top + r.height / 2) }; } catch (_) {}
+    const base = { bubbles: true, cancelable: true, composed: true, view: typeof window !== "undefined" ? window : undefined, button: 0, ...at };
+    try {
+      if (typeof PointerEvent === "function") el.dispatchEvent(new PointerEvent("pointerdown", { ...base, pointerId: 1, pointerType: "mouse", isPrimary: true, buttons: 1 }));
+      if (typeof MouseEvent === "function") el.dispatchEvent(new MouseEvent("mousedown", { ...base, buttons: 1 }));
+      if (typeof PointerEvent === "function") el.dispatchEvent(new PointerEvent("pointerup", { ...base, pointerId: 1, pointerType: "mouse", isPrimary: true, buttons: 0 }));
+      if (typeof MouseEvent === "function") el.dispatchEvent(new MouseEvent("mouseup", { ...base, buttons: 0 }));
+    } catch (_) {}
+    el.click();
+  };
   const setValue = (el, v) => {
     const d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value");
     if (d && d.set) d.set.call(el, v); else el.value = v;
@@ -447,7 +463,7 @@ function signInPage(arg) {
       if (why && pol.consent !== "any") return stop("consent", why);
       if (why) broadShare = true;
     }
-    click(target);
+    press(target);
     return { route: "chooser", outcome: "clicked", provider: a.provider, consent: shareItems.length > 0, broad: broadShare };
   }
 
