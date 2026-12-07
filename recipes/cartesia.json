@@ -1,0 +1,65 @@
+{
+  "envVar": "CARTESIA_API_KEY",
+  "startUrl": "https://play.cartesia.ai/keys",
+  "keysPage": "https://play.cartesia.ai/keys",
+  "loginPatterns": [
+    "/login",
+    "/signup",
+    "/onboarding",
+    "accounts.google.com"
+  ],
+  "steps": [
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create API key",
+      "note": "Opens the Create a new API key dialog"
+    },
+    {
+      "action": "fill",
+      "selector": "#description",
+      "value": "{label}",
+      "note": "Description field"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create",
+      "mints": true,
+      "note": "Mints; 'Your new API key' dialog shows it once in a textbox"
+    },
+    {
+      "action": "readKey",
+      "prefix": null,
+      "selector": null
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Done"
+    }
+  ],
+  "check": {
+    "url": "https://api.cartesia.ai/voices",
+    "header": "X-API-Key",
+    "value": "{key}",
+    "method": "GET",
+    "note": "bogus key 401, valid key 200 (live)"
+  },
+  "docs": [
+    "https://docs.cartesia.ai"
+  ],
+  "site": "cartesia",
+  "domains": [
+    "play.cartesia.ai",
+    "cartesia.ai",
+    "api.cartesia.ai"
+  ],
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-08T00:00:00Z",
+  "verified": {
+    "level": "minted",
+    "at": "2026-12-08",
+    "notes": "Live: Google SSO sign-up with a neutral onboarding choice; learn run minted a key; get --new minted a second, read after the mint, check valid. Revoke not pinned: the key rows show only the description and a shortened internal id, so match found no row (mask-fits-none)."
+  }
+}

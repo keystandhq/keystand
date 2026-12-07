@@ -616,6 +616,18 @@
         "https://novita.ai/settings/key-management",
         "https://novita.ai/docs/guides/quickstart"
       ]
+    },
+    "cartesia": {
+      "domains": [
+        "play.cartesia.ai",
+        "cartesia.ai",
+        "api.cartesia.ai"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://play.cartesia.ai/keys",
+        "https://docs.cartesia.ai"
+      ]
     }
   }
 }
