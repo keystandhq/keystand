@@ -561,6 +561,28 @@
       "evidence": [
         "https://platform.stability.ai/account/keys"
       ]
+    },
+    "parallel": {
+      "domains": [
+        "platform.parallel.ai",
+        "parallel.ai",
+        "api.parallel.ai"
+      ],
+      "reviewed": "2026-12-07",
+      "evidence": [
+        "https://platform.parallel.ai/"
+      ]
+    },
+    "braintrust": {
+      "domains": [
+        "braintrust.dev",
+        "www.braintrust.dev",
+        "api.braintrust.dev"
+      ],
+      "reviewed": "2026-12-07",
+      "evidence": [
+        "https://www.braintrust.dev/app/settings?subroute=api-keys"
+      ]
     }
   }
 }

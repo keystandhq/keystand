@@ -1,0 +1,33 @@
+{
+  "site": "braintrust",
+  "domains": ["braintrust.dev", "www.braintrust.dev", "api.braintrust.dev"],
+  "envVar": "BRAINTRUST_API_KEY",
+  "startUrl": "https://www.braintrust.dev/app/settings?subroute=api-keys",
+  "keysPage": "https://www.braintrust.dev/app/settings?subroute=api-keys",
+  "loginPatterns": ["/signin", "/signup", "accounts.google.com"],
+  "steps": [
+    {"action": "click", "selector": null, "text": "API key", "note": "opens the 'Create new API key' dialog (name and an expiration, default 1 year)"},
+    {"action": "fill", "selector": "input[placeholder=\"Enter API key name\"]", "value": "{label}", "note": "key name field in the dialog"},
+    {"action": "click", "selector": null, "text": "Create", "mints": true, "note": "mints; an 'API key created' alert dialog shows the key once with a Copy token button"},
+    {"action": "readKey", "prefix": "sk-", "selector": null}
+  ],
+  "check": {
+    "url": "https://api.braintrust.dev/v1/project?limit=1",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "method": "GET",
+    "note": "lists the org's projects; a bogus key returns 401 (seen via curl)"
+  },
+  "revoke": {
+    "rowButton": "Delete",
+    "rowButtonSelector": "button[aria-label^=\"Delete \"]",
+    "menuItem": null,
+    "confirmButton": "Delete",
+    "note": "Each key row has a trash button 'Delete <name>'; it opens a 'Delete API key' dialog naming the key, with Cancel and Delete."
+  },
+  "note": "Google SSO sign-up lands on a legal-consent checkbox page, then 'Create your organization' (name, region; the Create button needs a second click after the fill) and the org's key page lives under /app/<org>/settings/api-keys, so the generic settings URL may show 'Select an organization'. Keys carry an expiration (1 year default).",
+  "learnedBy": "maintainer",
+  "learnedAt": "2026-12-07T00:00:00Z",
+  "verified": {"level": "minted", "at": "2026-12-07", "notes": "Live: key made through the dialog, read from the created alert, stored; delete dialog observed."},
+  "docs": ["https://www.braintrust.dev/docs/guides/access-control"]
+}
