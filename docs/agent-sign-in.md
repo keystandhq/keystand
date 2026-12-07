@@ -45,8 +45,10 @@ none.
 The global `~/.keystand/config.json` holds them under `"policy"` (the default for every Chrome profile) and, per
 Chrome profile, under `"profilePolicy": {"<profile email>": {<any subset>}}`; `keystand settings` / `keystand-py
 settings` show the effective values and where each came from (default, global config, profile config, project),
-`settings set <name> on|off [--profile EMAIL]` changes one, `settings unset <name> --profile EMAIL|--all-profiles`
-removes a profile's own value ([cli.md](cli.md#per-chrome-profile)).
+`settings set <name> <value> [--profile EMAIL]` changes one, `settings unset <name> --profile EMAIL|--all-profiles`
+removes a profile's own value ([cli.md](cli.md#per-chrome-profile)), `settings set --all trusted-defaults` turns on
+the usual set with one yes. The same block holds every other human-approval gate (creating keys, revoking, delete
+clicks, recipe review, consent breadth) and the hard limits that are never settings: [settings.md](settings.md).
 
 | Setting | Default | Allows |
 |---|---|---|
@@ -56,6 +58,8 @@ removes a profile's own value ([cli.md](cli.md#per-chrome-profile)).
 | `email_codes` | on | typing the profile's email and an emailed code (still only with the recipe's `signIn.emailCode.from`) |
 | `magic_links` | off | typing the profile's email and opening the one sign-in link the site emailed (only from the recipe's `signIn.emailCode.from`, only to the recipe's `domains`, in the run's tab) |
 | `sso_providers` | google, github, microsoft | which providers' buttons and choosers may be clicked |
+| `consent` | basic_only | `any`: a sign-up may also accept a consent screen asking for more than basic identity (still needs `sign_up` and `accept_terms`; recorded as `consent accepted (broad, consent=any)`) |
+| `mint_approval`, `revoke_approval`, `delete_click_approval`, `recipe_review` | popup | who approves creating keys, revoking, delete clicks and flagged recipes: [settings.md](settings.md) |
 
 Rules (enforced and tested in both builds):
 

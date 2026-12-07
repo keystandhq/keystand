@@ -47,6 +47,8 @@ import {
   stepFor,
 } from "../learn/learn.ts";
 import type { Helper, Session } from "./server.ts";
+import { jobPolicy } from "./policy.ts";
+import { deny as denyPolicy, type EnumName, type Policy } from "../core/policy.ts";
 
 type Obj = Record<string, any>;
 type Res = [number, Obj];
@@ -119,6 +121,65 @@ export async function approve(
     why: r.data?.why === "timeout" ? "no answer in the Keystand popup (timed out)" : "denied in the Keystand popup",
   };
 }
+
+// ---------------------------------------------------------------- approvals governed by settings
+/** The settings that govern an approval, for the Chrome profile that would run it (docs/settings.md): computed now,
+ * at hand-out, for the routed profile; an unknown or unroutable one gets the strictest (popup everywhere). */
+export async function approvalPolicy(
+  h: Helper,
+  profile: string | null,
+  site: string | null,
+  cwd: string | null = null,
+): Promise<Policy> {
+  const rt = await h.route(profile, site);
+  if (rt.error) return denyPolicy();
+  return await jobPolicy(h.o.home, cwd, rt.target ?? null, true);
+}
+
+export interface Gated {
+  ok: boolean;
+  why: string;
+  /** the setting's mode when a setting (not a person) approved it: "trusted" | "trusted_own" */
+  by?: string;
+  /** mint_approval terminal, and no one typed yes at a terminal */
+  terminal?: boolean;
+}
+
+/** An approval a setting governs: `setting`'s mode for the profile decides. `trusted(mode)` says whether the mode
+ * approves this one without a person; "terminal" (mint_approval) needs `terminalYes` from the CLI, which asked a
+ * person at a TTY; anything else asks in the popup (approve()). A session that saw hidden instructions to an AI agent
+ * (`hostile`) always asks in the popup, whatever the settings say. */
+export async function gatedApprove(
+  h: Helper,
+  a: Approval,
+  o: {
+    setting: EnumName;
+    trusted: (mode: string) => boolean;
+    profile?: string | null;
+    cwd?: string | null;
+    hostile?: boolean;
+    terminalYes?: boolean;
+  },
+): Promise<Gated> {
+  const pol = await approvalPolicy(h, o.profile ?? null, a.site, o.cwd ?? null);
+  const mode = pol[o.setting];
+  const what = o.setting.replace(/_approval$/, "").replaceAll("_", " ");
+  if (!o.hostile && o.trusted(mode)) {
+    h.log(`${what} approved by setting (${o.setting} ${mode}): ${a.title}`);
+    return { ok: true, why: `${what} approved by setting (${mode})`, by: mode };
+  }
+  if (!o.hostile && mode === "terminal") {
+    if (o.terminalYes === true) return { ok: true, why: `${what} approved at the terminal` };
+    return {
+      ok: false,
+      why: `${o.setting} is terminal: a person types yes where the command runs (run it yourself at a terminal)`,
+      terminal: true,
+    };
+  }
+  return await approve(h, a, o.profile ?? null);
+}
+
+const cwdOf = (b: Obj): string | null => (typeof b.cwd === "string" && b.cwd.startsWith("/") ? b.cwd : null);
 
 // ---------------------------------------------------------------- learn
 async function loadBrief(h: Helper, site: string): Promise<Obj | null> {
@@ -261,12 +322,12 @@ export async function reviewRecipeSave(
   h: Helper,
   site: string,
   recipe: Obj,
-  o: { brief?: Obj | null; hostile?: string | null; profile?: string | null; what?: string } = {},
-): Promise<{ ok: boolean; why: string | null; risk: RiskSummary | null; approved: boolean }> {
+  o: { brief?: Obj | null; hostile?: string | null; profile?: string | null; what?: string; cwd?: string | null } = {},
+): Promise<{ ok: boolean; why: string | null; risk: RiskSummary | null; approved: boolean; approval?: string }> {
   const risk = recipeRisk(recipe, { brief: o.brief ?? null, registry: (h.o.registry as any) ?? null, shared: false });
   if (!o.hostile && !risk?.needsReview) return { ok: true, why: null, risk, approved: false };
   const reasons = (risk?.reasons ?? []).filter((r) => !r.startsWith("low ")).slice(0, 4);
-  const a = await approve(h, {
+  const a = await gatedApprove(h, {
     kind: o.what === "learn" ? "learn-finish" : "recipe-save",
     site,
     title: `Save the ${site} recipe ${o.what === "learn" ? "an agent just learned" : "an agent changed"}? ` +
@@ -276,7 +337,13 @@ export async function reviewRecipeSave(
       risk?.needsReview ? `Risk: ${risk.summary}.` : "",
       ...reasons,
     ].filter(Boolean).join(" ").slice(0, 400),
-  }, o.profile ?? null);
+  }, {
+    setting: "recipe_review",
+    trusted: (m) => m === "trusted",
+    profile: o.profile ?? null,
+    cwd: o.cwd ?? null,
+    hostile: !!o.hostile, // a hostile session always asks in the popup
+  });
   if (!a.ok) {
     return {
       ok: false,
@@ -286,7 +353,7 @@ export async function reviewRecipeSave(
       approved: false,
     };
   }
-  return { ok: true, why: null, risk, approved: true };
+  return { ok: true, why: null, risk, approved: true, ...(a.by ? { approval: a.why } : {}) };
 }
 
 /** Called by the drive surface after a successful action in a learning session: record the step. */
@@ -353,7 +420,7 @@ export async function learnMint(h: Helper, b: Obj): Promise<Res> {
   if (prefix && (prefix.length > 32 || keyRe("").test(prefix) || !/^[A-Za-z0-9_.\-]+$/.test(prefix))) {
     return [400, { error: "prefix: the few fixed characters keys start with (like gsk_)" }];
   }
-  const ok = await approve(h, {
+  const ok = await gatedApprove(h, {
     kind: "learn-mint",
     site: s.site,
     title: (s.hostile ? "WARNING: a page in this session hid instructions to an AI agent. " : "") +
@@ -361,8 +428,21 @@ export async function learnMint(h: Helper, b: Obj): Promise<Res> {
     detail:
       (s.hostile ? `Hostile page: ${s.hostile}. Approve only if this is the site's real create-key button. ` : "") +
       "Keystand is learning this site. The key stays in the extension for the live test; the agent never sees it.",
-  }, typeof b.profile === "string" ? b.profile : null);
-  if (!ok.ok) return [403, { error: `mint not approved: ${ok.why}`, approved: false }];
+  }, {
+    setting: "mint_approval",
+    trusted: (m) => m === "trusted",
+    profile: typeof b.profile === "string" ? b.profile : null,
+    cwd: cwdOf(b),
+    hostile: !!s.hostile,
+    terminalYes: b.terminal_yes === true,
+  });
+  if (!ok.ok) {
+    return [403, {
+      error: `mint not approved: ${ok.why}`,
+      approved: false,
+      ...(ok.terminal ? { kind: "needs-terminal" } : {}),
+    }];
+  }
   const rt = await h.route(typeof b.profile === "string" ? b.profile : null, s.site);
   h.inflightMint++;
   let r: Obj;
@@ -394,6 +474,7 @@ export async function learnMint(h: Helper, b: Obj): Promise<Res> {
     200,
     noKeys({
       status: "ok",
+      ...(ok.by ? { approval: ok.why } : {}),
       keyFound: !!d.keyFound,
       keyLength: d.keyLength ?? null,
       prefixOk: d.prefixOk ?? null,
@@ -716,12 +797,13 @@ export async function revokeRoute(h: Helper, b: Obj): Promise<Res> {
       reason: "needs_confirmation",
     }];
   }
-  const ok = await approve(h, {
+  const { revokeTrusted } = await import("./sitekeys.ts");
+  const ok = await gatedApprove(h, {
     kind: "revoke",
     site: e.site,
     title: `Revoke ${name}${e.hint ? ` (${e.hint})` : ""}`,
     detail: "Anything still using this key will stop working.",
-  });
+  }, { setting: "revoke_approval", trusted: (m) => revokeTrusted(e, m), cwd: cwdOf(b) });
   if (!ok.ok) {
     return [200, {
       ...result("needs_human", {
@@ -733,10 +815,10 @@ export async function revokeRoute(h: Helper, b: Obj): Promise<Res> {
       reason: ok.why.includes("no answer") ? "approval_timeout" : ok.why.includes("denied") ? "denied" : "no_extension",
     }];
   }
-  // Approved in the popup (Phase 4): the real row-scoped revoke behind the lifecycle decision table, as an agent
-  // whose consent is that click.
+  // Approved in the popup, or by revoke_approval (Phase 4): the real row-scoped revoke behind the lifecycle decision
+  // table, as an agent whose consent is that click (or that setting; recorded in the key's history).
   const { revokeWith } = await import("./phase4.ts");
-  return await revokeWith(h, { id: e.id, driver: "agent", approve: false, yes: true }, true);
+  return await revokeWith(h, { id: e.id, driver: "agent", approve: false, yes: true }, true, ok.by ?? null);
 }
 
 // ---------------------------------------------------------------- WebMCP (behind KEYSTAND_WEBMCP=1)
@@ -746,13 +828,19 @@ export async function webmcpMint(h: Helper, b: Obj): Promise<Res> {
   if (!s) return [409, { error: "WebMCP tools run only in a session (keystand learn start / session start)" }];
   const tool = String(b.tool ?? "");
   if (!tool || tool.length > 128) return [400, { error: "tool: the WebMCP tool name from the snapshot" }];
-  const ok = await approve(h, {
+  const ok = await gatedApprove(h, {
     kind: "webmcp-mint",
     site: s.site,
     title: `Create a ${s.site} key with the site's own WebMCP tool "${tool.slice(0, 64)}"`,
     detail: "The key stays in the extension; the agent never sees it.",
+  }, {
+    setting: "mint_approval",
+    trusted: (m) => m === "trusted",
+    cwd: cwdOf(b),
+    hostile: !!s.hostile,
+    terminalYes: b.terminal_yes === true,
   });
-  if (!ok.ok) return [403, { error: `not approved: ${ok.why}` }];
+  if (!ok.ok) return [403, { error: `not approved: ${ok.why}`, ...(ok.terminal ? { kind: "needs-terminal" } : {}) }];
   const rt = await h.route(null, s.site);
   h.inflightMint++;
   try {
@@ -762,7 +850,7 @@ export async function webmcpMint(h: Helper, b: Obj): Promise<Res> {
       label: s.label,
     }, { profile: rt.target, site: s.site, seconds: 60 });
     if (r.error) return [r.timeout ? 504 : 502, { error: r.error }];
-    return [200, noKeys({ ...(r.data ?? {}), via: "webmcp" })];
+    return [200, noKeys({ ...(r.data ?? {}), via: "webmcp", ...(ok.by ? { approval: ok.why } : {}) })];
   } finally {
     h.inflightMint--;
   }

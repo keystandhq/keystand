@@ -12,7 +12,8 @@ command, puts it where your app reads it, and the agent never sees the value.
    reuses working keys, rotates them and revokes them on the site itself. This is the moat.
 3. **The site directory.** A public page per supported site (the website, below). This is distribution.
 
-The human's job: stay logged in to the sites they use, and approve anything sensitive. Each site's flow is learned
+The human's job: stay logged in to the sites they use, and decide in `keystand settings` what agents may do
+without asking ([docs/settings.md](docs/settings.md)). Each site's flow is learned
 once (an agent explores it or a human demonstrates it) and saved as a **recipe**: declarative data, no secrets.
 
 - **It is** the key getter and lifecycle tracker for dashboard-only sites. Others make agent accounts with scripts
@@ -72,6 +73,7 @@ intentional differences: `tests/deno/DIFFERENCES.md`.
 | `tools/`, `tests/`, `.github/` | signing, canary, PII check; test suites; CI, publish, issue forms |
 
 Details: [repo-layout](docs/repo-layout.md) (every file), [cli](docs/cli.md) (every command, profiles),
+[settings](docs/settings.md) (every approval, defaults, hard limits),
 [recipes](docs/recipes.md) (format, engine, feed, teaching a site), [stores](docs/stores.md) (stores, config,
 labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
 
@@ -154,8 +156,8 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
   exception: a human's `match --pick` in a TTY may lift to STRONG, never to certain/EXACT.) A row `discover` wrote
   (`origin: "discovered"`, `valueKnown: false`, `matchedBy: "discover"`) is a key the user made: its `strong` /
   `siteKeyId` only pins the row and is never consent to revoke it. `keystand-py` refuses to revoke such rows
-  outright; `keystand`'s `revokeGate` allows it only behind a human (popup click), pinned by the site's own id and
-  unused 30+ days, checked before any other shortcut (D30).
+  outright; `keystand`'s `revokeGate` allows it only with consent (a popup click, or `revoke_approval trusted`, which
+  the human set), pinned by the site's own id and unused 30+ days, checked before any other shortcut (D30).
 - Clicks prefer elements inside an open dialog. Links with `target` open in the same tab.
 - Login detection: a password field alone isn't a login page; it takes a login-like URL, or a password field with a
   sign-in button, no change-password fields and no app navigation.
@@ -196,16 +198,28 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
   unauthorised. `invalid` needs two unauthorised answers 10+ minutes apart.
 
 ### Human in the loop
-- **Ask the human before:** creating a real key (it uses the account's key cap); revoking anything that isn't a
-  Keystand-made test key.
+- **Approvals are settings** (decided 2026-12-07; [docs/settings.md](docs/settings.md)). `keystand settings` shows them
+  (`--json` for agents); defaults for a new install are the safe ones: `sign_in` on, `sign_up` off, `accept_terms`
+  off, `email_codes` on, `magic_links` off, `sso_providers` all, `mint_approval popup` (popup|terminal|trusted),
+  `revoke_approval popup` (popup|trusted_own|trusted), `delete_click_approval popup`, `recipe_review popup`,
+  `consent basic_only` (basic_only|any). With `mint_approval trusted` (set by the human) agents may create keys
+  without asking; with `popup`/`terminal` they ask the user first. With `revoke_approval trusted_own` agents may
+  revoke keys Keystand made; anything else they ask about unless it is `trusted`. Same rules for every setting:
+  loosening only by a human at a real TTY typing `yes` (never `--json`, no flag); per-profile `profilePolicy`;
+  `.keystand.json` only tightens; no env var loosens; computed at hand-out for the profile that runs the job; no
+  policy or a broken one = the strictest. `settings set --all trusted-defaults` loosens the usual set with one yes.
+  A setting only changes who consents: every row, domain, mint-once and injection check still runs, and a session
+  that saw hidden instructions to an AI agent always asks in the popup.
+- **Hard limits, never settings:** CAPTCHAs are never solved or bypassed; a password is never typed, read or stored;
+  payment details and paid plans are never entered or accepted; the agent never sees a key value. Phone/SMS codes,
+  passkeys and authenticator codes stay with the human too.
 - **Agents may sign in and sign up** (decided 2026-12-06) when it's needed for a key the human asked for: provider
   SSO, email codes, magic links (only with the `magic_links` setting on, default off: exactly one https sign-in link
   on the recipe's domains, from the recipe's sender, opened in the run's tab), Chrome-filled passwords, and accepting
   a site's terms or a basic-identity consent (name, email; GitHub App and Microsoft offline-access boilerplate only
-  alongside basic identity) during sign-up. Each accepted terms page or consent is recorded in the key's history. Never typed or read: a
-  password. Always the human's: CAPTCHAs (never solved or bypassed), phone/SMS codes, passkeys, authenticator-app
-  codes, payment details and paid plans, consent screens asking for more than basic identity, an account chooser
-  without exactly one match for this profile. Design: [docs/agent-sign-in.md](docs/agent-sign-in.md) (built in the
+  alongside basic identity; broader consent only with `consent any`) during sign-up. Each accepted terms page or
+  consent is recorded in the key's history. Always the human's: an account chooser without exactly one match for this
+  profile. Design: [docs/agent-sign-in.md](docs/agent-sign-in.md) (built in the
   extension, `extension/signin.js`, 2026-12-07; live test pending).
 - Sign-in/sign-up are gated by `policy` settings; only a human at a TTY can loosen them; projects and env can only
   tighten. A job without a policy (an older helper) gets none: the extension just waits.
@@ -259,7 +273,7 @@ first on PATH)
   (`security find-generic-password -s keystand`).
 
 **Teaching a site:** `keystand learn` ([docs/recipes.md](docs/recipes.md#teaching-a-new-site)). **Stop before the final
-create click unless the human approved a key on that account.** Site-specific lessons go in the recipe's `note`.
+create click unless the human approved a key on that account** (or `mint_approval` is `trusted`). Site-specific lessons go in the recipe's `note`.
 
 **Dev machines:** also runs on devbox (Intel, macOS 12; `user@devbox` over Tailscale) via `dev serve` at
 https://devbox.example.ts.net (LaunchAgent `com.example.dev-serve`, runs from `~/dev-serve` because launchd

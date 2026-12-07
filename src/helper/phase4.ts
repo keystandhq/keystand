@@ -31,11 +31,12 @@ import {
   recipeValidUntil,
   revokeGate,
   revokeJobArgs,
+  revokeTrusted,
   siteRecord,
   validateKey,
   valueKnownOf,
 } from "./sitekeys.ts";
-import { approve } from "./phase3.ts";
+import { gatedApprove } from "./phase3.ts";
 import { manualSlot, mintStepIndex, newToken, saveSlot } from "./manual.ts";
 import type { Helper } from "./server.ts";
 import { jobPolicy } from "./policy.ts";
@@ -400,8 +401,14 @@ export async function revokeRoute(h: Helper, b: Obj): Promise<Res> {
   return await revokeWith(h, b, false);
 }
 
-/** approvedClick: the caller (phase3's keystand_revoke) already got a click in the popup. Never set from HTTP input. */
-export async function revokeWith(h: Helper, b: Obj, approvedClick: boolean): Promise<Res> {
+/** approvedClick: the caller (phase3's keystand_revoke) already got a click in the popup, or revoke_approval stood in
+ * for one (`bySetting`: its mode, recorded in the key's history). Never set from HTTP input. */
+export async function revokeWith(
+  h: Helper,
+  b: Obj,
+  approvedClick: boolean,
+  bySetting: string | null = null,
+): Promise<Res> {
   // Never trust a client-claimed "human": every caller of this route is treated as an agent (a claim of
   // "unattended" only restricts more). Human-only consent is a click in the Keystand popup (approve(), below).
   const driver: Driver = b.driver === "unattended" ? "unattended" : "agent";
@@ -457,14 +464,21 @@ export async function revokeWith(h: Helper, b: Obj, approvedClick: boolean): Pro
       }];
     }
     if (!gate.allow && gate.need === "approval" && b.approve !== false) {
-      const ok = await approve(h, {
+      // revoke_approval (docs/settings.md) may stand in for the popup click; the row checks below are unchanged
+      const ok = await gatedApprove(h, {
         kind: "revoke",
         site: e.site,
         title: `Revoke ${e.label || e.id} on ${e.site}${e.hint ? ` (${e.hint})` : ""}`,
         detail: gate.message + (breaks.length ? `. Will break: ${breaks.join(", ")}` : ""),
+      }, {
+        setting: "revoke_approval",
+        trusted: (m) => revokeTrusted(e, m),
+        cwd: typeof b.cwd === "string" && b.cwd.startsWith("/") ? b.cwd : null,
       });
-      if (ok.ok) gate = revokeGate(e, { ...ctx, approved: true });
-      else {
+      if (ok.ok) {
+        gate = revokeGate(e, { ...ctx, approved: true });
+        if (ok.by) bySetting = ok.by;
+      } else {
         return [200, {
           ...result("needs_human", {
             entry: e,
@@ -504,7 +518,12 @@ export async function revokeWith(h: Helper, b: Obj, approvedClick: boolean): Pro
         reason: "status",
       }];
     }
-    return await revokeOnSite(h, fl, e, typeof b.cwd === "string" ? b.cwd : null, flags, blast);
+    if (bySetting) { // docs/settings.md: an approval a setting gave goes in the key's history and the output
+      await fl.addEvent(e.id, "revoke approved by setting", `(${bySetting})`).catch(() => {});
+    }
+    const out = await revokeOnSite(h, fl, e, typeof b.cwd === "string" ? b.cwd : null, flags, blast);
+    if (bySetting) out[1].approval = `revoke approved by setting (${bySetting})`;
+    return out;
   } finally {
     closeFlow(fl);
   }
@@ -721,15 +740,19 @@ export async function approveRoute(h: Helper, b: Obj): Promise<Res> {
     const [e] = labels.resolve(await fl.ledger.load(), String(b.id ?? "-"));
     if (!e) return [404, { approved: false, error: "no such key" }];
     const action = ["rotate", "replace", "link", "owner"].includes(b.action) ? b.action : "rotate";
-    const ok = await approve(h, {
+    // revoke_approval trusted (not trusted_own: Keystand didn't make this key) stands in for the popup click
+    const ok = await gatedApprove(h, {
       kind: "revoke",
       site: e.site,
       title: `${action[0].toUpperCase()}${action.slice(1)} ${e.label || e.id} on ${e.site}${
         e.hint ? ` (${e.hint})` : ""
       }`,
       detail: "Keystand didn't make this key.",
-    });
-    return [200, { approved: ok.ok, why: ok.why }];
+    }, { setting: "revoke_approval", trusted: (m) => m === "trusted" });
+    if (ok.ok && ok.by) {
+      await fl.addEvent(e.id, "revoke approved by setting", `(${ok.by}) ${action}`).catch(() => {});
+    }
+    return [200, { approved: ok.ok, why: ok.why, ...(ok.by ? { by: ok.by } : {}) }];
   } finally {
     closeFlow(fl);
   }

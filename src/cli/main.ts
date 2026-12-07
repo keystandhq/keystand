@@ -437,7 +437,7 @@ usage:
   keystand up [--dry-run] [--json] [--new] [--account A]   (get every key .keystand.json lists)
   keystand copy <id|label|VAR|--all> --from S --to T [--migrate] [--include-untracked] [--site S] [--yes] [--json]
   keystand doctor [--json]            helper, extension, config, stores, ledger
-  keystand settings [--json] [--profile EMAIL] | settings set <name> on|off [--profile EMAIL] | settings unset <name> --profile EMAIL|--all-profiles   sign-in / sign-up settings, globally or per Chrome profile (only you can loosen one)
+  keystand settings [--json] [--profile EMAIL] | settings set <name> <value> [--profile EMAIL] | settings set --all trusted-defaults | settings unset <name> --profile EMAIL|--all-profiles   sign-in and approval settings (mint_approval, revoke_approval, ...), globally or per Chrome profile (only you can loosen one)
   keystand profiles [--json] | profiles scan [site...] [--json] | profiles set <site> <profile> | profiles unset <site> [profile]
   keystand skill-md                   print the agent skill (skills/keystand/SKILL.md)
   keystand licenses | permissions | --version`;

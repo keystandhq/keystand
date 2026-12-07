@@ -5,6 +5,7 @@ import unittest
 from unittest import mock
 
 from _kg import FIXTURES, Server, fresh_home, kg
+from kgstores.policy import APPROVAL_DEFAULTS as APPROVALS   # every job also carries the approval settings
 
 
 class PostRecipeTest(unittest.TestCase):
@@ -262,7 +263,8 @@ class ManualFinishTest(unittest.TestCase):
             _code, _out, job = self.failed_get(s)
             self.assertEqual(job["args"]["policy"], {"sign_in": True, "sign_up": False, "accept_terms": False,
                                                      "email_codes": True, "magic_links": False,
-                                                     "sso_providers": ["google", "github", "microsoft"]})
+                                                     "sso_providers": ["google", "github", "microsoft"],
+                                                     **APPROVALS})
 
     def test_get_job_carries_the_routed_profiles_policy(self):
         # config.json profilePolicy: the job routed to a@example.com gets that profile's own values
@@ -275,7 +277,8 @@ class ManualFinishTest(unittest.TestCase):
             self.assertEqual(job["profile"], "a@example.com")
             self.assertEqual(job["args"]["policy"], {"sign_in": False, "sign_up": False, "accept_terms": False,
                                                      "email_codes": True, "magic_links": True,
-                                                     "sso_providers": ["google", "github", "microsoft"]})
+                                                     "sso_providers": ["google", "github", "microsoft"],
+                                                     **APPROVALS})
 
     def pulled_unrouted_get(self, s, profile):
         """Queue a get while no profile is connected (an unrouted job), then pull it as `profile` (None: no header)."""
@@ -311,13 +314,14 @@ class ManualFinishTest(unittest.TestCase):
             job = self.pulled_unrouted_get(s, "work@example.com")
             self.assertEqual(job["args"]["policy"], {"sign_in": False, "sign_up": False, "accept_terms": False,
                                                      "email_codes": True, "magic_links": True,
-                                                     "sso_providers": ["google", "github", "microsoft"]})
+                                                     "sso_providers": ["google", "github", "microsoft"],
+                                                     **APPROVALS})
         reset_state()
         with Server() as s:
             job = self.pulled_unrouted_get(s, None)   # no profile header: the strictest across global and every profile
             self.assertEqual(job["args"]["policy"], {"sign_in": False, "sign_up": False, "accept_terms": False,
                                                      "email_codes": False, "magic_links": True,
-                                                     "sso_providers": ["github"]})
+                                                     "sso_providers": ["github"], **APPROVALS})
 
     def test_finish_by_hand_end_to_end(self):
         with Server() as s:

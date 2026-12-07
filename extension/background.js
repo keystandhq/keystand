@@ -468,7 +468,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
   const profile = await profileEmail();
   const tried = { sso: false, autofill: false, email: false, code: false, link: false };
   let code = null, signup = false, route = null;
-  const say = (r, outcome, reason) => log.push(signInEvent("signin", { route: r, outcome, reason }));
+  const say = (r, outcome, reason, signal) => log.push(signInEvent("signin", { route: r, outcome, reason, signal }));
   if (!pol.sign_in && !pol.sign_up) { say("none", "stopped", "policy"); return false; }
   for (let n = 0; n < 10; n++) {
     await waitLoaded(tabId);
@@ -487,7 +487,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
       policy: { sign_in: pol.sign_in, sign_up: pol.sign_up, accept_terms: pol.accept_terms, email_codes: pol.email_codes,
         magic_links: pol.magic_links } }).catch(() => null);
     if (!r) { say(route || "none", "stopped", "page-error"); return false; }
-    if (r.outcome === "stopped") { say(r.route, "stopped", r.reason); return false; }
+    if (r.outcome === "stopped") { say(r.route, "stopped", r.reason, r.signal); return false; }
     route = route || r.route;
     if (r.outcome === "need-code") {
       const out = await gmailFetch({ from: cfg.emailCode.from, since: cfg.emailCode.since || 10, want: "code" }, {}, tabId).catch(() => null);
@@ -518,8 +518,8 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
     if (r.route === "autofill") tried.autofill = true;
     if (r.route === "email-code" && r.outcome === "clicked") { tried.email = true; signup = true; }
     if (r.route === "email-code" && r.outcome === "filled") { tried.code = true; code = null; }
-    if ((r.route === "consent" || r.consent) && !log.some((e) => e.event === "consent accepted (basic identity)")) {
-      log.push(signInEvent("consent", { site: recipe.site, provider: r.provider }));
+    if ((r.route === "consent" || r.consent) && !log.some((e) => String(e.event).startsWith("consent accepted"))) {
+      log.push(signInEvent("consent", { site: recipe.site, provider: r.provider, broad: r.broad === true }));
     }
     if (r.route === "terms" && !log.some((e) => e.event === "terms accepted")) log.push(signInEvent("terms", { site: recipe.site, url: r.termsUrl, domains }));
   }
@@ -1725,7 +1725,7 @@ const LOGIN_WAIT = { status: "login", message: "The tab is on a sign-in page: ru
 const SIGNIN_FILLS = ["{email}", "{code}"];
 const signinView = (gate) => ({ page: gate.ok.page, policy: polView(gate.ok.pol), next: "keystand signin",
   note: "a sign-in page: `keystand signin` runs the policy-gated routine; click/fill here only as the policy allows (never a password); nothing done here is recorded into a recipe" });
-const polView = (p) => ({ sign_in: p.sign_in, sign_up: p.sign_up, accept_terms: p.accept_terms, email_codes: p.email_codes, magic_links: p.magic_links, sso_providers: p.sso_providers });
+const polView = (p) => ({ sign_in: p.sign_in, sign_up: p.sign_up, accept_terms: p.accept_terms, email_codes: p.email_codes, magic_links: p.magic_links, sso_providers: p.sso_providers, consent: p.consent });
 function loginRefusal(why, o = {}) {
   const pol = signInPolicy(o.policy);
   const base = { status: "login", where: o.where || "site", policy: polView(pol) };

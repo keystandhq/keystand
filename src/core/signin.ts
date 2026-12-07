@@ -91,6 +91,9 @@ export function history(events: unknown, site: unknown, domains: string[]): [str
     } else if (kind === "consent accepted (basic identity)") {
       const prov = PROVIDERS.includes(ev.provider) ? ev.provider : "unknown";
       out.push(["consent accepted", `(basic identity) ${s} ${prov}`]);
+    } else if (kind === "consent accepted (broad, by setting)") { // consent = any (docs/settings.md)
+      const prov = PROVIDERS.includes(ev.provider) ? ev.provider : "unknown";
+      out.push(["consent accepted", `(broad, consent=any) ${s} ${prov}`]);
     }
   }
   return out.filter(([, d]) => DETAIL_RE.test(d));

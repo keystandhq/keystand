@@ -343,6 +343,15 @@ export function revokeGate(e: Obj, c: RevokeCtx): Gate {
   return consent(`typed:${name}`, "needs_approval", `Keystand didn't make ${name}; type its name to revoke it`);
 }
 
+/** revoke_approval (docs/settings.md): may this setting's mode stand in for a popup click on revoking `e`?
+ * trusted_own: only keys Keystand made (managed: created by Keystand, value known, pinned EXACT); trusted: any key
+ * the gate would let a popup click revoke (including a discovered row pinned by its own id and unused 30+ days, D30).
+ * Only the consent changes: every row-identity check runs as before. */
+export function revokeTrusted(e: Obj, mode: string): boolean {
+  if (mode === "trusted") return true;
+  return mode === "trusted_own" && originOf(e) === "created" && managementOf(e) === "managed";
+}
+
 /** Rotate: may it start (§3.1)? null = yes, else the refusal. */
 export function rotateGate(
   e: Obj,

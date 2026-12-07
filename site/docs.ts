@@ -17,7 +17,9 @@ const read = (rel: string) => Deno.readTextFileSync(`${ROOT}${rel}`);
 /** Where a relative link in a repo doc points on the site. Anything else in the repo links to GitHub. */
 const DOC_LINKS: Record<string, string> = {
   "cli.md": "/docs/commands/",
-  "cli.md#sign-in-settings": "/docs/concepts/settings/#sign-in-settings",
+  "cli.md#sign-in-settings": "/docs/concepts/settings/#settings",
+  "cli.md#settings": "/docs/concepts/settings/#settings",
+  "settings.md": "/docs/concepts/settings/",
   "cli.md#several-chrome-profiles": "/docs/concepts/profiles/#several-chrome",
   "stores.md": "/docs/concepts/stores/",
   "agent-sign-in.md": "/docs/concepts/settings/",
@@ -374,9 +376,9 @@ export const GROUPS: Group[] = [
   {
     id: "settings",
     nav: "settings",
-    title: "Sign-in settings: settings",
+    title: "Settings and approvals: settings",
     intro:
-      "What Keystand may do on a sign-in or sign-up page. Loosening a setting is a human's decision at a terminal; tightening works anywhere.",
+      "What Keystand may do without asking: sign in and sign up, create and revoke keys, delete clicks, consent screens. Loosening a setting is a human's decision at a terminal; tightening works anywhere.",
   },
   {
     id: "profiles",
@@ -804,23 +806,28 @@ ${pre(`<span class="t-dim">$</span> ${CLI} get groq --to op:vault=Dev\n<span cla
     },
     {
       path: "concepts/settings",
-      nav: "Sign-in settings",
+      nav: "Settings",
       section: "Concepts",
-      title: "Sign-in settings and policy",
+      title: "Settings: sign-in and approvals",
       desc:
-        `What ${BRAND} may do on a sign-in or sign-up page: SSO, emailed codes, magic links, terms. Defaults, the stop lines that stay with the human, and how settings change.`,
+        `What ${BRAND} may do without asking you: sign in and sign up, create keys, revoke keys, delete clicks, consent screens. Defaults, the hard limits that stay with the human, and how settings change.`,
       body: () =>
-        `<p class="lede">Signing in (and, if you allow it, signing up) can be the agent's job when a key you asked for needs it. ${BRAND} only uses routes that need no password, and CAPTCHAs, payments and phone checks always stay with you.</p>` +
+        `<p class="lede">Every place ${BRAND} would stop and ask you is a setting. The defaults ask; you can let agents create keys, sign in and clean up on their own. CAPTCHAs, passwords, payments and seeing a key are never settings.</p>` +
         (() => {
           const set = ids();
-          return mdSections("docs/agent-sign-in.md", [
+          return mdSections("docs/settings.md", [
+            "The settings",
+            "Rules (both builds, tested)",
+            "Trust agents in one go",
+            "Hard limits (never settings)",
+          ], set) + mdSections("docs/agent-sign-in.md", [
             "Decision",
             "Settings",
             "Allowed during sign-up",
             "Stop lines (the human's, always)",
           ], set) +
-            mdSections("docs/cli.md", ["Sign-in settings"], set);
-        })() + from("docs/agent-sign-in.md", "docs/cli.md"),
+            mdSections("docs/cli.md", ["Settings"], set);
+        })() + from("docs/settings.md", "docs/agent-sign-in.md", "docs/cli.md"),
     },
     {
       path: "concepts/multi-machine",

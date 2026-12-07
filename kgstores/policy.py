@@ -1,10 +1,15 @@
-"""Sign-in / sign-up settings (`keystand-py settings`; docs/agent-sign-in.md#settings).
+"""Keystand's settings (`keystand-py settings`; docs/settings.md): sign-in / sign-up, and every human-approval gate.
 
 The global ~/.keystand/config.json holds them under "policy" (the default for every Chrome profile) and, per Chrome
 profile, under "profilePolicy": {"<profile email>": {<any subset>}}: a profile's values replace the global ones for
 jobs routed to that profile (looser or tighter). Only the global config may hold either. A project's .keystand.json
-may only tighten the result (a false, a narrower provider list), never loosen. No KEYSTAND_* (or old) env var is
-read here.
+may only tighten the result (a false, a narrower provider list, a stricter approval mode), never loosen. No
+KEYSTAND_* (or old) env var is read here.
+
+The approval settings (ENUMS) take one of a few modes, strictest first: mint_approval popup|terminal|trusted,
+revoke_approval popup|trusted_own|trusted, delete_click_approval popup|trusted, recipe_review popup|trusted, consent
+basic_only|any. Moving one later in its list loosens it. The Deno helper enforces them (src/helper/approvals.ts); this
+build validates, shows and changes them, and sends them with every job's policy.
 
 Loosening needs a human at a real terminal who types "yes": refused when stdin or stdout isn't a TTY, or with
 --json, and no flag bypasses it. A change loosens when it makes the effective policy of any profile, or of a job
@@ -20,12 +25,25 @@ import sys
 
 PROVIDERS = ("google", "github", "microsoft")
 BOOLS = ("sign_in", "sign_up", "accept_terms", "email_codes", "magic_links")
-NAMES = BOOLS + ("sso_providers",)
+# approval modes, strictest first (index = how loose); the first one is the default and what a broken file gives
+ENUMS = {
+    "mint_approval": ("popup", "terminal", "trusted"),
+    "revoke_approval": ("popup", "trusted_own", "trusted"),
+    "delete_click_approval": ("popup", "trusted"),
+    "recipe_review": ("popup", "trusted"),
+    "consent": ("basic_only", "any"),
+}
+NAMES = BOOLS + ("sso_providers",) + tuple(ENUMS)
+APPROVAL_DEFAULTS = {k: v[0] for k, v in ENUMS.items()}
 DEFAULTS = {"sign_in": True, "sign_up": False, "accept_terms": False, "email_codes": True, "magic_links": False,
-            "sso_providers": list(PROVIDERS)}
-# Everything off: what a broken policy file gives a job (fail closed).
+            "sso_providers": list(PROVIDERS), **{k: v[0] for k, v in ENUMS.items()}}
+# Everything off / strictest: what a broken policy file gives a job (fail closed).
 DENY = {"sign_in": False, "sign_up": False, "accept_terms": False, "email_codes": False, "magic_links": False,
-        "sso_providers": []}
+        "sso_providers": [], **{k: v[0] for k, v in ENUMS.items()}}
+# `settings set --all trusted-defaults`: one yes at a terminal turns these on (not consent=any, not recipe_review)
+PRESETS = {"trusted-defaults": {"sign_in": True, "sign_up": True, "accept_terms": True, "email_codes": True,
+                                "magic_links": True, "mint_approval": "trusted", "revoke_approval": "trusted_own",
+                                "delete_click_approval": "trusted"}}
 HELP = {
     "sign_in": "sign in for you on a site's login page (SSO with this Chrome profile's account, a password Chrome filled)",
     "sign_up": "create an account on a site when there isn't one (SSO or this profile's email + an emailed code)",
@@ -35,6 +53,29 @@ HELP = {
     "magic_links": "open the one sign-in link a site emailed to this profile's own Gmail (only from the recipe's sender, "
                    "only to the recipe's own domains), in the run's tab",
     "sso_providers": "which 'Sign in with ...' providers Keystand may use",
+    "mint_approval": "create a key (drive click --mint, learn mint, webmcp mint): popup = a click on Approve in the "
+                     "Keystand popup; terminal = you type yes where the command runs; trusted = no question (recorded "
+                     "in the key's history)",
+    "revoke_approval": "revoke or rotate a key on its site: popup = a click in the Keystand popup; trusted_own = "
+                       "keys Keystand made go ahead without one; trusted = also keys Keystand didn't make (and "
+                       "discovered rows pinned by the site's own id, unused 30+ days). Row identity checks always apply",
+    "delete_click_approval": "a drive rowclick on a delete/revoke-like button: popup or trusted",
+    "recipe_review": "save a learned or healed recipe the injection check flags for review: popup or trusted (a "
+                     "session that saw hidden instructions to an AI agent always asks in the popup)",
+    "consent": "which OAuth consent screens a sign-up may accept (with sign_up and accept_terms): basic_only = basic "
+               "identity (name, email, picture); any = broader access too (recorded in the key's history)",
+}
+VALUE_HELP = {
+    ("mint_approval", "terminal"): "a person types yes in the terminal that runs the create command (never over MCP)",
+    ("mint_approval", "trusted"): "an agent may create keys without asking; each one is recorded in the key's history",
+    ("revoke_approval", "trusted_own"): "an agent may revoke or rotate keys Keystand made without a popup click",
+    ("revoke_approval", "trusted"): "an agent may revoke or rotate any key Keystand tracks without a popup click, "
+                                    "including keys Keystand didn't make",
+    ("delete_click_approval", "trusted"): "an agent may click a delete/revoke-like button in a key row without a "
+                                          "popup click",
+    ("recipe_review", "trusted"): "a recipe the injection check flags is saved without a popup click (not after a "
+                                  "page that hid instructions to an AI agent)",
+    ("consent", "any"): "a sign-up may accept OAuth consent screens that ask for more than basic identity",
 }
 SCHEMA = "keystand.settings/1"
 PROFILE_MAX = 200
@@ -66,7 +107,17 @@ def check(d, where="policy") -> dict:
         if not (isinstance(v, list) and all(isinstance(x, str) and x in PROVIDERS for x in v) and len(set(v)) == len(v)):
             raise PolicyError(f"{where}.sso_providers: a list from {', '.join(PROVIDERS)} (no repeats)")
         out["sso_providers"] = list(v)
+    for k, modes in ENUMS.items():
+        if k in d:
+            if d[k] not in modes:
+                raise PolicyError(f"{where}.{k}: one of {', '.join(modes)}")
+            out[k] = d[k]
     return out
+
+
+def rank(name, value) -> int:
+    """How loose an approval mode is (0 = strictest)."""
+    return ENUMS[name].index(value)
 
 
 def check_profiles(d) -> dict:
@@ -111,6 +162,11 @@ def effective(global_policy=None, project_policy=None, profile_policy=None):
                 vals[k], src[k] = narrowed, "project (.keystand.json)"
             elif set(v) - set(vals[k]):
                 src[k] += " (project tried to add providers: ignored)"
+        elif k in ENUMS:
+            if rank(k, v) < rank(k, vals[k]):
+                vals[k], src[k] = v, "project (.keystand.json)"
+            elif rank(k, v) > rank(k, vals[k]):
+                src[k] += " (project tried to loosen it: ignored)"
         elif v is False and vals[k] is True:
             vals[k], src[k] = False, "project (.keystand.json)"
         elif v is True and vals[k] is False:
@@ -154,6 +210,8 @@ def strictest(cfg, project_policy):
         for k in BOOLS:
             out[k] = out[k] and c[k]
         out["sso_providers"] = [p for p in out["sso_providers"] if p in c["sso_providers"]]
+        for k in ENUMS:
+            out[k] = min(out[k], c[k], key=lambda v, k=k: rank(k, v))
     return out
 
 
@@ -175,6 +233,11 @@ def parse_value(name, text):
         if bad or len(set(items)) != len(items):
             raise PolicyError(f"sso_providers: a comma-separated list from {', '.join(PROVIDERS)} (or none)")
         return items
+    if name in ENUMS:
+        t = t.replace("-", "_")
+        if t not in ENUMS[name]:
+            raise PolicyError(f"{name}: one of {', '.join(ENUMS[name])}")
+        return t
     if t in ("on", "true", "yes"):
         return True
     if t in ("off", "false", "no"):
@@ -185,6 +248,8 @@ def parse_value(name, text):
 def loosens(name, old, new) -> bool:
     if name == "sso_providers":
         return bool(set(new) - set(old))
+    if name in ENUMS:
+        return rank(name, new) > rank(name, old)
     return new is True and old is not True
 
 
@@ -220,10 +285,14 @@ def known_profiles(home) -> list:
 
 
 def _shown(name, v):
+    if name in ENUMS:
+        return v
     return (", ".join(v) or "none") if name == "sso_providers" else ("on" if v else "off")
 
 
 def _describe(name, value):
+    if name in ENUMS:
+        return f"{name} = {value}: " + VALUE_HELP.get((name, value), HELP[name]) + "."
     if name == "sso_providers":
         return f"sso_providers = {', '.join(value) or 'none'}: Keystand may click 'Sign in with ...' for these providers " \
                "and pick this Chrome profile's account in their chooser."
@@ -268,18 +337,20 @@ def show(home, project_policy=None, as_json=False, out=None, profile=None) -> in
     if who:
         print(f"Chrome profile {who}" + ("" if key else " (no settings of its own: the global values apply)"), file=out)
     for k in NAMES:
-        print(f"{k:14} {_shown(k, vals[k]):26} {src[k]}", file=out)
+        print(f"{k:22} {_shown(k, vals[k]):26} {src[k]}", file=out)
     if not profile and overrides:
         print("\nPer Chrome profile (these replace the values above for jobs in that profile):", file=out)
         for p, v in overrides.items():
             print(f"  {p}", file=out)
             for k in NAMES:
                 if k in v:
-                    print(f"    {k:14} {_shown(k, v[k])}", file=out)
-    print(f"\nChange one: {CLI} settings set <name> on|off [--profile EMAIL]   (sso_providers: set sso_providers google,github)\n"
+                    print(f"    {k:22} {_shown(k, v[k])}", file=out)
+    print(f"\nChange one: {CLI} settings set <name> <value> [--profile EMAIL]   (on|off; sso_providers google,github; "
+          "mint_approval popup|terminal|trusted; ...)\n"
+          f"Trust agents in one go: {CLI} settings set --all trusted-defaults\n"
           f"Remove a profile's own value: {CLI} settings unset <name> --profile EMAIL (or --all-profiles)\n"
-          "Turning something on needs you at a terminal; turning it off works anywhere. A project's .keystand.json can "
-          "only turn things off.", file=out)
+          "Loosening a setting needs you at a terminal; tightening works anywhere. A project's .keystand.json can "
+          "only tighten. Never settings: CAPTCHAs, passwords, payment, and an agent seeing a key.", file=out)
     return 0
 
 
@@ -301,12 +372,15 @@ def _profile_for_change(home, d, want, force, tty):
 
 
 def _change(home, name, after_fn, *, as_json, stdin, stdout, write, profile, force_unknown, again, done):
+    """`name`: one setting, or a list of them (a preset): any of them loosening needs the one yes."""
     stdin, stdout = stdin or sys.stdin, stdout or sys.stdout
     path = home / "config.json"
     tty = hasattr(stdin, "isatty") and stdin.isatty() and hasattr(stdout, "isatty") and stdout.isatty()
+    names = list(name) if isinstance(name, (list, tuple)) else [name]
     try:
-        if name not in NAMES:
-            raise PolicyError(f"unknown setting {name!r} (known: {', '.join(NAMES)})")
+        for n in names:
+            if n not in NAMES:
+                raise PolicyError(f"unknown setting {n!r} (known: {', '.join(NAMES)})")
         d = _read_config(path)
         check(d.get("policy"), "config.json policy")
         check_profiles(d.get("profilePolicy"))
@@ -319,21 +393,26 @@ def _change(home, name, after_fn, *, as_json, stdin, stdout, write, profile, for
         after = after_fn(json.loads(json.dumps(d)), key)
         if after is None:
             return 0
-        who = loosened_for(d, after, name)
+        loose = [(n, loosened_for(d, after, n)) for n in names]
+        loose = [(n, who) for n, who in loose if who]
     except PolicyError as x:
         print(f"keystand: {x}", file=sys.stderr)
         return 1
-    if who:
-        for_who = "" if who == [None] else " for " + ", ".join(_who(w) for w in who)
+    if loose:
         if as_json or not tty:
-            print(f"keystand: turning on {name}{for_who} needs you at a terminal (an agent can't loosen settings). "
+            n0, who = loose[0]
+            for_who = "" if who == [None] else " for " + ", ".join(_who(w) for w in who)
+            what = n0 if len(loose) == 1 else ", ".join(n for n, _ in loose)
+            print(f"keystand: turning on {what}{for_who} needs you at a terminal (an agent can't loosen settings). "
                   f"Run it yourself: {CLI} {again}", file=sys.stderr)
             return 2
         pa = check_profiles(after.get("profilePolicy"))
-        w = who[0]
-        newv = effective(after.get("policy"), None, pa.get(w) if w else None)[0][name]
-        print(f"For {', '.join(_who(x) for x in who)}: " + _describe(name, newv) + "\nType yes to allow it: ",
-              end="", file=stdout, flush=True)
+        for n, who in loose:
+            w = who[0]
+            newv = effective(after.get("policy"), None, pa.get(w) if w else None)[0][n]
+            print(f"For {', '.join(_who(x) for x in who)}: " + _describe(n, newv), file=stdout)
+        print("Type yes to allow " + ("it" if len(loose) == 1 else "all of these") + ": ", end="", file=stdout,
+              flush=True)
         if stdin.readline().strip() != "yes":
             print("Not changed.", file=stdout)
             return 1
@@ -373,6 +452,37 @@ def set_value(home, name, text, *, as_json=False, stdin=None, stdout=None, write
     again = f"settings set {name} {text}" + (f" --profile {profile}" if profile else "")
     return _change(home, name, after_fn, as_json=as_json, stdin=stdin, stdout=stdout, write=write, profile=profile,
                    force_unknown=force_unknown_profile, again=again, done=done)
+
+
+def set_preset(home, preset, *, as_json=False, stdin=None, stdout=None, write=None, profile=None,
+               force_unknown_profile=False) -> int:
+    """`settings set --all trusted-defaults [--profile EMAIL]`: several settings at once (PRESETS); one yes at a
+    terminal covers every one that loosens."""
+    out = stdout or sys.stdout
+    if preset not in PRESETS:
+        print(f"keystand: unknown preset {preset!r} (known: {', '.join(PRESETS)})", file=sys.stderr)
+        return 1
+    vals = PRESETS[preset]
+
+    def after_fn(d, key):
+        if key:
+            pp = dict(d.get("profilePolicy") or {})
+            pp[key] = dict(pp.get(key) or {}, **vals)
+            d["profilePolicy"] = pp
+        else:
+            d["policy"] = dict(d.get("policy") or {}, **vals)
+        return d
+
+    def done(_after, key):
+        if as_json:
+            print(json.dumps({"schema": SCHEMA, "profile": key, "set": vals}), file=out)
+        else:
+            print(f"{preset}: " + ", ".join(f"{k} = {_shown(k, v)}" for k, v in vals.items())
+                  + (f" for Chrome profile {key}" if key else ""), file=out)
+
+    again = f"settings set --all {preset}" + (f" --profile {profile}" if profile else "")
+    return _change(home, list(vals), after_fn, as_json=as_json, stdin=stdin, stdout=stdout, write=write,
+                   profile=profile, force_unknown=force_unknown_profile, again=again, done=done)
 
 
 def unset_value(home, name, *, profile=None, all_profiles=False, as_json=False, stdin=None, stdout=None, write=None,

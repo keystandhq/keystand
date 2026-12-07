@@ -93,6 +93,7 @@ export interface Session {
   snap?: { epoch: string | null; url: string | null; refs: Record<string, RefInfo> }; // the last snapshot's refs
   hostile?: string | null; // prompt-injection §5.2: hidden text addressed the agent (sticky); mint/finish need the popup
   mintAt?: number; // when this session's approved `click <ref> --mint` ran (readkey needs it; one key per mint)
+  mintApproval?: string | null; // the mint_approval mode that approved that click without a person ("trusted")
 }
 
 interface Job {
@@ -927,6 +928,7 @@ export class Helper {
     if (cmd === "click" || cmd === "fill") s.snap = undefined; // the page may have changed: snapshot again
     delete data.field;
     delete data.target; // what the extension saw on the element: for recording only
+    if (args.mint && s.mintApproval) data.approval = `mint approved by setting (${s.mintApproval})`;
     return tup(200, paged || drive.EXTRA_DRIVE.includes(cmd) ? p3.noKeys(data) : data);
   }
 
