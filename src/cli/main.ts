@@ -119,6 +119,9 @@ export function parseArgs(argv: string[]): Args {
       if (eq > 0) v = x.slice(eq + 1);
       else if (OPTIONAL.has(k)) {
         if (i + 1 < argv.length && !argv[i + 1].startsWith("--")) v = argv[++i];
+      } else if (k === "--mint") {
+        // `recipe import --mint 3` takes a step index; `click <ref> --mint` is a bare switch
+        if (i + 1 < argv.length && /^\d+$/.test(argv[i + 1])) v = argv[++i];
       } else if (VALUED.has(k)) {
         if (i + 1 >= argv.length) throw new UsageError(`${k} needs a value`);
         v = argv[++i];

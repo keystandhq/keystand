@@ -759,6 +759,18 @@
       "evidence": [
         "https://gitlab.com/-/user_settings/personal_access_tokens"
       ]
+    },
+    "fal": {
+      "domains": [
+        "fal.ai",
+        "fal.run",
+        "rest.alpha.fal.ai"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://fal.ai/dashboard/keys",
+        "learning run 2026-12-08"
+      ]
     }
   }
 }

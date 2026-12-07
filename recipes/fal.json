@@ -1,0 +1,68 @@
+{
+  "envVar": "FAL_KEY",
+  "startUrl": "https://fal.ai/dashboard/keys",
+  "keysPage": "https://fal.ai/dashboard/keys",
+  "loginPatterns": [
+    "/login",
+    "/signin",
+    "accounts.google.com",
+    "github.com/login"
+  ],
+  "steps": [
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Add key",
+      "note": "Opens the Create API key dialog"
+    },
+    {
+      "action": "fill",
+      "selector": "#api-key-alias",
+      "value": "{label}",
+      "note": "Name field"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create preset key",
+      "mints": true,
+      "note": "Mints with the default API preset; the dialog shows the key once as an id:secret pair"
+    },
+    {
+      "action": "readKey",
+      "prefix": null,
+      "selector": null
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Done"
+    }
+  ],
+  "check": {
+    "url": "https://rest.alpha.fal.ai/billing/user_balance",
+    "header": "Authorization",
+    "value": "Key {key}",
+    "method": "GET",
+    "note": "made-up key 401, live key valid (both live)"
+  },
+  "revoke": {
+    "rowButton": "Actions",
+    "menuItem": "Revoke key",
+    "confirmButton": "Revoke key",
+    "note": "Unverified live: the row menu shows Edit key and Revoke key; the confirm dialog wording is a guess. Rows show our name, a masked id and an 8-character id; the helper could not pin the row from the id (it is part of the key), so revoke stops with 'none' until a human picks the row."
+  },
+  "site": "fal",
+  "domains": [
+    "fal.ai",
+    "fal.run",
+    "rest.alpha.fal.ai"
+  ],
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-08T00:00:00Z",
+  "verified": {
+    "level": "minted",
+    "at": "2026-12-08",
+    "notes": "Live: already signed in; learn run and two get/readkey runs minted keys (read after the mint as an id:secret pair via the brief regex), check valid. Revoke not pinned: the row's visible id is a piece of the key."
+  }
+}

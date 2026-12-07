@@ -1,0 +1,59 @@
+{
+  "format": "keystand.brief/1",
+  "site": "fal",
+  "name": "fal",
+  "updated": "2026-12-08",
+  "domains": {
+    "value": {
+      "official": [
+        "fal.ai",
+        "fal.run",
+        "rest.alpha.fal.ai"
+      ]
+    },
+    "source": "https://fal.ai/dashboard/keys",
+    "fetchedAt": "2026-12-08",
+    "confidence": "observed",
+    "run": { "date": "2026-12-08" }
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://fal.ai/dashboard/keys"
+    },
+    "source": "https://fal.ai/dashboard/keys",
+    "fetchedAt": "2026-12-08",
+    "confidence": "observed",
+    "run": { "date": "2026-12-08" }
+  },
+  "envVars": {
+    "value": {
+      "primary": "FAL_KEY"
+    },
+    "source": "https://docs.fal.ai/",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "keyFormat": {
+    "value": {
+      "prefix": null,
+      "regex": "[A-Za-z0-9_-]{30,45}:[A-Za-z0-9_-]{24,40}",
+      "length": null
+    },
+    "source": "https://fal.ai/dashboard/keys",
+    "fetchedAt": "2026-12-08",
+    "confidence": "observed",
+    "run": { "date": "2026-12-08" }
+  },
+  "check": {
+    "value": {
+      "url": "https://rest.alpha.fal.ai/billing/user_balance",
+      "method": "GET",
+      "header": "Authorization",
+      "value": "Key {key}"
+    },
+    "source": "https://fal.ai/dashboard/keys",
+    "fetchedAt": "2026-12-08",
+    "confidence": "observed",
+    "run": { "date": "2026-12-08" }
+  }
+}

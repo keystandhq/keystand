@@ -571,6 +571,18 @@ test("email entry for a code: the profile email, only with a configured sender",
   assert.deepStrictEqual(run(page, LOGIN, { emailCode: false, providers: [] }).clicks, []);
 });
 
+test("email and code boxes on one form (Kimi): the code is asked for first, then the run waits for it", () => {
+  const page = ["body", ["h1", "Log in"], ["form", ["input", { type: "email", name: "email", id: "em" }],
+    ["input", { name: "code", id: "code", autocomplete: "one-time-code" }],
+    ["button", { id: "send", type: "button" }, "Send code"], ["button", { id: "login", type: "submit", disabled: "" }, "Log in"]]];
+  const r = run(page, LOGIN, { emailCode: true, providers: [] });
+  assert.deepStrictEqual(r.res, { route: "email-code", outcome: "clicked" });
+  assert.strictEqual(r.doc.querySelector("#em").value, ME);
+  assert.deepStrictEqual(r.clicks, ["send"]);
+  // once the code was asked for (tried.email), it waits for the code instead of asking again
+  assert.deepStrictEqual(run(page, LOGIN, { emailCode: true, providers: [], tried: { email: true } }).res, { route: "email-code", outcome: "need-code" });
+});
+
 test("routes and reasons: the same fixed lists as both helpers' re-validation (kgstores/signin.py, src/core/signin.ts)", () => {
   const strs = (src, name) => {
     const code = src.split("\n").filter((l) => !/^\s*(#|\/\/)/.test(l)).join("\n"); // comment lines out
