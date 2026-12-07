@@ -277,7 +277,24 @@ function signInPage(arg) {
   const CODE_SEL = 'input[autocomplete=one-time-code], input[name*=code i], input[id*=code i], input[placeholder*=code i], input[name*=otp i], input[id*=otp i], input[aria-label*=code i]';
   const PASSKEY = /\b(passkeys?|security key|webauthn|face id|touch id|windows hello|use your (fingerprint|face|screen lock))\b/;
   const quiet = (el) => !!el.closest('.grecaptcha-badge, [data-size="invisible"]') || /[?&]size=invisible\b/i.test(el.getAttribute("src") || "");
-  const codeFields = vis(CODE_SEL).filter((el) => !["hidden", "checkbox", "radio", "submit", "button", "password"].includes(el.type));
+  // A code field: by its attributes, or by the label it is shown with (<label for>, a wrapping label,
+  // aria-labelledby: GoDaddy's "6-digit code" has none of the attributes), or a short numeric one-time box.
+  const labelText = (el) => {
+    const parts = [];
+    try { for (const l of el.labels || []) parts.push(l.innerText || l.textContent || ""); } catch (_) {}
+    if (!parts.length && el.id) {
+      try { for (const l of document.querySelectorAll("label[for]")) if (l.getAttribute("for") === el.id) parts.push(l.innerText || l.textContent || ""); } catch (_) {}
+    }
+    for (const id of String(el.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean)) {
+      const n = document.getElementById(id);
+      if (n) parts.push(n.innerText || n.textContent || "");
+    }
+    return lower(parts.join(" "));
+  };
+  const codeLike = (el) => el.matches(CODE_SEL)
+    || /\b(code|otp|one-time|passcode|verification code|security code)\b/.test(labelText(el))
+    || (el.getAttribute("inputmode") === "numeric" && /^[4-8]$/.test(el.getAttribute("maxlength") || ""));
+  const codeFields = vis("input").filter((el) => codeLike(el) && !["hidden", "checkbox", "radio", "submit", "button", "password", "email", "tel"].includes(el.type));
   const splitBoxes = vis('input[maxlength="1"]').filter((el) => !["checkbox", "radio", "hidden"].includes(el.type));
   let paySignal = null;
   const stopLine = (() => {

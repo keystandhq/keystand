@@ -122,4 +122,10 @@ class Server:
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 return r.status, _json.loads(r.read() or b"null")
         except urllib.error.HTTPError as e:
-            return e.code, _json.loads(e.read() or b"null")
+            try:
+                body = e.read()
+            except ConnectionResetError:
+                # A refusal (e.g. 403) answered before the request body was read: the server closes with our body
+                # unread, and macOS may reset the socket before we read the reply's body. The status is what counts.
+                body = b""
+            return e.code, _json.loads(body or b"null")

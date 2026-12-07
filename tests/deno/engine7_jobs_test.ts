@@ -405,6 +405,7 @@ fakeTest(
           "sign_in",
           "sign_up",
           "sso_providers",
+          "trusted_clicks",
         ]);
       }
     } finally {
