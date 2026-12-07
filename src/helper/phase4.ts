@@ -39,6 +39,7 @@ import { manualSlot, mintStepIndex, newToken, saveSlot } from "./manual.ts";
 import type { Helper } from "./server.ts";
 import { jobPolicy } from "./policy.ts";
 import { history as signinHistory } from "../core/signin.ts";
+import { CREATOR_ONLY_NOTE, CREATOR_VAR, isCreatorRequest } from "./apimint/cloudflare.ts";
 
 type Obj = Record<string, any>;
 type Res = [number, Obj];
@@ -166,6 +167,10 @@ export async function getRoute(h: Helper, b: Obj): Promise<Res> {
   const [rendered, missing] = renderScope(recipe, b.scope && typeof b.scope === "object" ? b.scope : {});
   if (missing.length) return [400, { error: scopeMissingError(site, missing) }];
   recipe = rendered;
+  // The Cloudflare token creator goes only to the recovery store (Keychain / secret-tool), never to .env or another
+  // store, whoever asked for it (cloudflare setup, get --label keystand-token-creator, up, finish by hand).
+  const creatorRun = isCreatorRequest(site, b.label);
+  if (creatorRun) b.var = CREATOR_VAR;
   const rvar = recipe.envVar;
   if (!b.var && rvar && !envvarOk(rvar)) {
     return [400, { error: `the recipe's envVar ${rvar} isn't allowed; pass --var NAME` }];
@@ -181,6 +186,17 @@ export async function getRoute(h: Helper, b: Obj): Promise<Res> {
   } catch (x) {
     if (x instanceof ConfigError) return [400, { error: `~/.keystand/config.json: ${x.message}` }];
     throw x;
+  }
+  if (creatorRun) {
+    const rec = fl.cfg.recovery();
+    if (!rec) {
+      closeFlow(fl);
+      return [400, {
+        error: "the Cloudflare token creator is kept only in the recovery store (Keychain / secret-tool), " +
+          "and this machine has none",
+      }];
+    }
+    b.to = rec;
   }
   try {
     const envDir = env.slice(0, env.lastIndexOf("/"));
@@ -363,6 +379,7 @@ export async function getRoute(h: Helper, b: Obj): Promise<Res> {
       }
     }
     for (const k of Object.keys(seen)) delete seen[k];
+    if (creatorRun) res.notes = [...(res.notes ?? []), CREATOR_ONLY_NOTE];
     return [200, { ok: ["ok", "partial"].includes(res.status), result: res }];
   } finally {
     closeFlow(fl);
