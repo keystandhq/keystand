@@ -1,7 +1,7 @@
 // The public site: builds from repo data, leaks nothing key- or person-shaped, every page has its SEO basics,
 // key pages follow the content rules (site/STYLE.md), and the docs cover every command the CLI has.
 import { assert, assertEquals } from "./_assert.ts";
-import { build, MAX_STEPS } from "../../site/build.ts";
+import { build, MAX_STEPS, PROPS } from "../../site/build.ts";
 import {
   cmdUrl,
   COMMANDS,
@@ -32,6 +32,7 @@ async function withSite(fn: (out: string, files: string[]) => Promise<void>) {
 }
 
 const read = (out: string, rel: string) => Deno.readTextFile(`${out}/${rel}`);
+const exists = (path: string) => Deno.stat(path).then(() => true, () => false);
 const keyPages = (files: string[]) => files.filter((f) => /^keys\/[^/]+\/index\.html$/.test(f));
 
 Deno.test("site builds, and no page carries an email or a key-shaped string", () =>
@@ -162,21 +163,28 @@ Deno.test("recipe notes never reach the site (same rule as the feed)", () =>
     }
   }));
 
-Deno.test("homepage: the HERO_LINES headline, bold not italic, four value props, a vault terminal", () =>
+Deno.test("homepage: the HERO_LINES headline, bold not italic, three value props with video slots, a vault terminal", () =>
   withSite(async (out) => {
     const home = await read(out, "index.html");
-    assert(home.includes("<span>Stop copy-pasting API keys.</span><span>Let your agent fetch them.</span>"));
-    assert(home.includes("<title>Keystand: Stop copy-pasting API keys. Let your agent fetch them.</title>"));
+    assert(home.includes("<span>Stop copy-pasting API keys.</span><span>Let your agents fetch them.</span>"));
+    assert(home.includes("<title>Keystand: Stop copy-pasting API keys. Let your agents fetch them.</title>"));
     for (
       const h of [
-        "Keys are the bottleneck.",
-        "Your keys go straight to your vault.",
-        "Rotation without the horror.",
-        "Try every free tier.",
+        "No more &quot;I need an API key to continue&quot;.",
+        "Every key accounted for.",
+        "Secure by design: your agents never see a key.",
       ]
     ) {
       assert(home.includes(`<h2>${h}</h2>`), `value prop: ${h}`);
     }
+    // every slot has a poster that ships; a <video> only where its mp4 ships too (local files, no embeds)
+    assert(!/<iframe|youtube\.com|youtu\.be/.test(home), "no embedded players");
+    for (const v of PROPS.map((p) => p.video)) {
+      assert(home.includes(`/video/${v}.jpg`), `poster for ${v}`);
+      assert(await exists(`${out}/video/${v}.jpg`), `poster file for ${v}`);
+      if (home.includes(`src="/video/${v}.mp4"`)) assert(await exists(`${out}/video/${v}.mp4`), `video file ${v}`);
+    }
+    assert(home.includes("curl -fsSL https://keystand.dev/install.sh | sh") && home.includes("keystand setup"));
     assert(home.includes("ANTHROPIC_API_KEY saved to"), "terminal ends in a vault");
     assert(home.includes('href="/terms/"') && home.includes("Provided as is, without warranty."), "terms line");
     const css = await read(out, "style.css");

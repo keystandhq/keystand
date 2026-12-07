@@ -43,32 +43,59 @@ const OUT = `${ROOT}site/dist`;
 type Fact<T = any> = { value: T; source?: string; fetchedAt?: string; confidence?: string; note?: string };
 
 /** The homepage headline: two lines, both bold, the second in brand blue. A one-line change. */
-export const HERO_LINES = ["Stop copy-pasting API keys.", "Let your agent fetch them."] as const;
+export const HERO_LINES = ["Stop copy-pasting API keys.", "Let your agents fetch them."] as const;
 const HERO = HERO_LINES.join(" ");
-const HERO_SUB = "From your browser to your vault. Your agent never sees a key.";
+/** The one-liner (messaging, final). */
+const HERO_SUB =
+  "Keystand is an open-source CLI and browser extension that lets your agents securely fetch your API keys, straight into your vault.";
 /** The longer line for search results and link previews (the hero itself stays short). */
 const META_SUB =
   "Keystand gets API keys from the sites you're already signed in to and hands them to your vault. Your agent never sees a key.";
 
-/** The four value props, in order: the homepage's main section. */
-const PROPS: [string, string][] = [
-  [
-    "Keys are the bottleneck.",
-    "Every new API means a sign-up, a dashboard and a copy-paste, and your agent waits for you each time. Keystand lets it fetch the keys it needs and keep working.",
-  ],
-  [
-    "Your keys go straight to your vault.",
-    "Keystand never keeps your API keys. It fetches each one and hands it to the system you already use: 1Password, Doppler, Vault or .env.",
-  ],
-  [
-    "Rotation without the horror.",
-    "Remember the last time a token had to be rotated? Keystand tracks every key it fetched, gets a fresh one when it's time, and updates your vault.",
-  ],
-  [
-    "Try every free tier.",
-    "Plenty of APIs have generous free tiers, but nobody has time to sign up for all of them. Now your agent can, and you keep the ones that work.",
-  ],
+/** The three value props, in order (messaging, final headings and sublines), each with its video slot:
+ * site/static/video/<video>.mp4 with <video>.jpg as its poster. Until the mp4 exists the slot shows the poster. */
+export const PROPS: { h: string; p: string; video: string; label: string }[] = [
+  {
+    h: 'No more "I need an API key to continue".',
+    p: "Keystand signs in, creates the API key and stores it in your vault, so your agents can use hundreds of APIs, even when you're away.",
+    video: "overnight-agent",
+    label: "An agent asked to test 10 APIs overnight: stuck at key 1 without Keystand, 10 keys in the vault with it.",
+  },
+  {
+    h: "Every key accounted for.",
+    p: "One list of every key: where it came from, where it lives, when it expires. Rotate or revoke in one command.",
+    video: "every-key-accounted",
+    label: "A key expires on a Friday afternoon; keystand list shows it and keystand rotate replaces it.",
+  },
+  {
+    h: "Secure by design: your agents never see a key.",
+    p: "No passwords typed, no CAPTCHAs solved, no keys in prompts. Read every line: it's open source.",
+    video: "never-see-a-key",
+    label:
+      "A key pasted into chat and pushed to GitHub, next to the same key going straight from the site to the vault.",
+  },
 ];
+const STATIC = `${ROOT}site/static`;
+const exists = (path: string) => {
+  try {
+    Deno.statSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+};
+/** A value prop's video slot: a <video> once its mp4 is in site/static/video, the poster alone until then. */
+function propVideo(v: { video: string; label: string }): string {
+  const poster = `/video/${v.video}.jpg`;
+  if (exists(`${STATIC}/video/${v.video}.mp4`)) {
+    return `<video controls playsinline preload="none" poster="${poster}" width="720" height="900" aria-label="${
+      esc(v.label)
+    }"><source src="/video/${v.video}.mp4" type="video/mp4"></video>`;
+  }
+  return `<img src="${poster}" width="720" height="900" alt="${
+    esc(v.label)
+  }" loading="lazy"><figcaption>Video soon</figcaption>`;
+}
 
 const CATEGORIES: Record<string, string> = {
   "llm-inference": "LLM inference",
@@ -660,7 +687,7 @@ function renderIndex(pages: Page[]): string {
     `<a data-site="${esc(p.site)}" data-search="${esc(searchHay(p))}" href="/keys/${p.site}/">${esc(short(p))}${
       facts(p).pricing.freeTier === true ? `<i>free</i>` : ""
     }</a>`;
-  const install = `git clone ${GITHUB_URL}`;
+  const install = `curl -fsSL ${SITE_URL}/install.sh | sh`;
   const body = `
 <section class="hero"><div class="wrap">
   <h1>${HERO_LINES.map((l) => `<span>${esc(l)}</span>`).join("")}</h1>
@@ -668,12 +695,18 @@ function renderIndex(pages: Page[]): string {
   <div class="hero-cta"><div class="pill" data-copy="${esc(install)}"><code><b>$</b> ${
     esc(install)
   }</code></div><a class="btn" href="${INSTALL_PATH}">Add to Chrome</a></div>
-  <p class="terms-line">By installing, you agree to the <a href="/terms/">Terms</a>. Provided as is, without warranty.</p>
+  <p class="terms-line">Then run <code>${CLI} setup</code>. By installing, you agree to the <a href="/terms/">Terms</a>. Provided as is, without warranty.</p>
   <pre class="term" aria-label="Example: keystand get anthropic --to 1password saves ANTHROPIC_API_KEY to 1Password"><code><span class="t-dim">$</span> ${CLI} get anthropic --to 1password
   <span class="t-ok">ok</span>  ANTHROPIC_API_KEY saved to <span class="t-b">1Password</span> (vault Dev)</code></pre>
 </div></section>
 <section class="props"><div class="wrap props-grid">
-  ${PROPS.map(([h, t]) => `<div class="prop"><h2>${esc(h)}</h2><p>${esc(t)}</p></div>`).join("")}
+  ${
+    PROPS.map((v) =>
+      `<div class="prop"><figure class="prop-video">${propVideo(v)}</figure><h2>${esc(v.h)}</h2><p>${
+        esc(v.p)
+      }</p></div>`
+    ).join("")
+  }
 </div></section>
 <section class="home-dir" id="sites"><div class="wrap">
   <h2>${pages.length} APIs, one command each</h2>
@@ -849,6 +882,18 @@ export async function build(out = OUT): Promise<string[]> {
     written.push(rel);
   };
 
+  // Static assets (videos and their posters), copied byte for byte. Not listed with the pages: they aren't text.
+  const copyStatic = async (rel: string) => {
+    for await (const e of Deno.readDir(`${STATIC}/${rel}`)) {
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory) await copyStatic(r);
+      else if (e.isFile && !e.name.startsWith(".")) {
+        await Deno.mkdir(`${out}/${rel}`, { recursive: true });
+        await Deno.copyFile(`${STATIC}/${r}`, `${out}/${r}`);
+      }
+    }
+  };
+  if (exists(STATIC)) await copyStatic("");
   await put("style.css", CSS);
   await put("site.js", SCRIPT);
   await put("keystand-mark.svg", (await Deno.readTextFile(FAVICON_SVG)).trim() + "\n");
