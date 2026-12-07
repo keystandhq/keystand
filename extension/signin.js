@@ -20,7 +20,7 @@ const SIGNIN_REASONS = [
   "sso-ambiguous", "sso-no-effect",
   "email-code-unconfigured", "no-code", "code-rejected", "code-field-unknown",
   "password-empty", "password-signup", "needs-gesture", "no-submit", "signup-form", "terms-not-signup",
-  "no-route", "page-error", "too-many-steps",
+  "no-route", "page-error", "too-many-steps", "chooser-no-effect",
   // magic links (policy magic_links)
   "gmail-signed-out", "no-email", "wrong-sender", "message-stale", "no-link", "links-several", "link-off-domain",
   "link-not-https", "link-rejected",
@@ -35,7 +35,8 @@ function signInPolicy(p) {
   const on = (k) => p[k] === true;
   const sso = Array.isArray(p.sso_providers) ? p.sso_providers.filter((x) => SIGNIN_PROVIDERS.includes(x)) : [];
   return { sign_in: on("sign_in"), sign_up: on("sign_up"), accept_terms: on("accept_terms"), email_codes: on("email_codes"),
-    magic_links: on("magic_links"), sso_providers: [...new Set(sso)], consent: p.consent === "any" ? "any" : "basic_only" };
+    magic_links: on("magic_links"), sso_providers: [...new Set(sso)], consent: p.consent === "any" ? "any" : "basic_only",
+    trusted_clicks: p.trusted_clicks === "chooser" ? "chooser" : "delete_only" };
 }
 
 // The SSO providers to try, in order: the recipe's signIn.sso (else all known), narrowed by the policy.
@@ -462,6 +463,16 @@ function signInPage(arg) {
       const why = consentProblem(false, a.provider);
       if (why && pol.consent !== "any") return stop("consent", why);
       if (why) broadShare = true;
+    }
+    // a.trustedAt (trusted_clicks = chooser, after a page press had no effect): don't click here; return the row's
+    // centre for one real click from the background, and only if that point really is this row.
+    if (a.trustedAt) {
+      try { target.scrollIntoView({ block: "center" }); } catch (_) {}
+      const r = target.getBoundingClientRect();
+      const at = { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+      const hit = typeof document.elementFromPoint === "function" ? document.elementFromPoint(at.x, at.y) : null;
+      if (!hit || !roots[0].contains(hit) || r.width < 4 || r.height < 4) return stop("chooser", "chooser-no-effect");
+      return { route: "chooser", outcome: "trusted", provider: a.provider, needTrusted: at, consent: shareItems.length > 0, broad: broadShare };
     }
     press(target);
     return { route: "chooser", outcome: "clicked", provider: a.provider, consent: shareItems.length > 0, broad: broadShare };

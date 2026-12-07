@@ -15,7 +15,7 @@ REASONS = ("policy", "captcha", "phone", "passkey", "authenticator", "payment", 
            "provider-password", "no-profile", "chooser-none", "chooser-several", "consent-not-basic", "consent-unknown",
            "no-accept-button", "sso-ambiguous", "sso-no-effect", "email-code-unconfigured", "no-code", "code-rejected",
            "code-field-unknown", "password-empty", "password-signup", "needs-gesture", "no-submit", "signup-form",
-           "terms-not-signup", "no-route", "page-error", "too-many-steps",
+           "terms-not-signup", "no-route", "page-error", "too-many-steps", "chooser-no-effect",
            # magic links (policy magic_links)
            "gmail-signed-out", "no-email", "wrong-sender", "message-stale", "no-link", "links-several",
            "link-off-domain", "link-not-https", "link-rejected")
