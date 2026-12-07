@@ -632,6 +632,16 @@
       "evidence": [
         "https://cloud.trigger.dev/"
       ]
+    },
+    "airtable": {
+      "domains": [
+        "airtable.com",
+        "api.airtable.com"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://airtable.com/create/tokens"
+      ]
     }
   }
 }
