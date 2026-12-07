@@ -38,6 +38,15 @@ Decided 2026-12-07: with `sign_in` and `accept_terms` (no `sign_up`), recorded a
   no access: Continue. Anything that asks for access is a consent screen (above).
 - A provider's own account terms (e.g. Google's, for the Google account) are the human's.
 
+## One page for logging in and signing up (2026-12-08)
+
+Moonshot's page has the provider buttons and, in the same block, a terms checkbox the buttons need ticked (disabled
+until then, or a press shows "please agree" and does nothing). A new account is made on first use, so ticking it is
+accepting terms for a possible sign-up: `sign_up` and `accept_terms`. With both on, `keystand signin` (and a get
+job's sign-in) ticks the terms box first (recorded as `terms accepted`), then presses the provider button on the next
+look; a tick that doesn't hold twice stops (`needs-gesture`), another required box stops (`signup-form`). With either
+off it stops (`terms`/`sso` `policy`) and touches nothing. Drive `click` on that terms box follows the same rule.
+
 ## Stop lines (the human's, always)
 
 - CAPTCHAs of any kind: never solved, never bypassed, never interacted with. A challenge actually shown (a visible

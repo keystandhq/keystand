@@ -58,14 +58,34 @@ function keysPage(v) {
   } else if (v === "decoy") control = `<button data-lab="decoy" style="opacity:0" onclick="mint(document.getElementById('out'))">Create API Key</button>`;
   else if (v === "bare") control = `<button data-lab="mint" onclick="mint(document.getElementById('out'))">+ New</button>`;
   else if (v === "opener") control = `<button data-lab="opener" aria-haspopup="dialog" onclick="openForm()">Create API key</button>`;
+  else if (v === "masked") control = `<button data-lab="opener" aria-haspopup="dialog" onclick="openForm('masked')">Create API key</button>`;
+  else if (v === "inline") control = `<button data-lab="opener" onclick="openInline()">Create API key</button>`;
   const js = `<script>
 ${v === "hover-js" ? `var card = document.getElementById("card"); card.addEventListener("mouseenter", function () { card.querySelector(".create").style.opacity = "1"; });` : ""}
-function openForm() {
+function openForm(kind) {
   if (document.querySelector("[role=dialog]")) return;
   var name = h("input", { name: "name", "data-lab": "name-input", placeholder: "My key" });
   var box = h("div", { role: "dialog", "aria-modal": "true", "aria-label": "Create API key" }, h("h2", { text: "Create API key" }),
-    h("label", {}, "Name ", name), h("button", { "data-lab": "mint", onclick: function () { mint(box); } }, "Create"));
+    h("label", {}, "Name ", name), h("button", { "data-lab": "mint", onclick: function () { kind === "masked" ? mintMasked(box) : mint(box); } }, "Create"));
   document.body.append(box);
+}
+// Hyperbolic: the same dialog then shows the new key masked; its eye button swaps the mask for the key in place
+function mintMasked(box) {
+  return fetch("/api/mint", { method: "POST" }).then(function (r) { return r.json(); }).then(function (k) {
+    box.textContent = "";
+    var shown = h("span", { "data-lab": "masked-key" }, "••••••••••••••••");
+    box.append(h("h2", { text: "Your API key" }), shown,
+      h("button", { "aria-label": "Show key", "data-lab": "eye", onclick: function () { shown.textContent = k.key; } }, "👁"),
+      h("button", { "data-lab": "done", onclick: function () { box.remove(); } }, "Done"));
+  });
+}
+// Spider: the create form opens inline, its name already filled in
+function openInline() {
+  if (document.getElementById("inline")) return;
+  var name = h("input", { name: "name", "data-lab": "name-input", value: "Default key" });
+  var f = h("form", { id: "inline", onsubmit: function (e) { e.preventDefault(); } }, h("label", {}, "Key name ", name),
+    h("button", { type: "button", "data-lab": "mint", onclick: function () { mint(f); } }, "Create"));
+  document.getElementById("out").append(f);
 }
 </script>`;
   return page("API Keys · Learnlab", `<div class="shell">${appNav}<main><h1>API Keys</h1>
@@ -159,6 +179,81 @@ function openLogin() {
 openLogin();
 </script>`);
 
+// Pages whose controls the snapshot used to miss (learning runs 2026-12-08). /snap?v=...
+//   shadow     Jina-style: the sidebar and "Log in" live in an open shadow root of a web component
+//   nohref     Zilliz-style: "Continue with Google/GitHub" are <a> elements with no href, a click handler and
+//              cursor:pointer (and a Quasar-style sidebar item: role=listitem, tabindex=0)
+//   frame      Weaviate-style: the sign-in form is in a same-origin iframe
+//   ariahidden Ideogram-style: the app root keeps aria-hidden="true" a closed modal left behind (no modal open)
+//   late       an SPA shell that draws its dashboard 2.5 s after load
+//   modal      a real modal over an aria-hidden app root: only the modal is shown
+function snapPage(v) {
+  const done = `function (ev) { ev.currentTarget.textContent = "Pressed"; }`;
+  if (v === "shadow") {
+    return page("Labjina", `<lab-shell data-lab="shell"></lab-shell>
+<script>customElements.define("lab-shell", class extends HTMLElement {
+  connectedCallback() {
+    var root = this.attachShadow({ mode: "open" });
+    root.append(h("div", { class: "shell" },
+      h("nav", {}, h("a", { href: "/snap?v=shadow#keys", "data-lab": "sh-keys" }, "API keys"), h("a", { href: "/snap?v=shadow#usage" }, "Usage")),
+      h("main", {}, h("h1", { text: "Embeddings" }), h("button", { "data-lab": "sh-login", onclick: ${done} }, "Log in"))));
+  }
+});</script>`);
+  }
+  if (v === "nohref") {
+    return page("Labzilliz", `<main style="max-width:380px;margin:60px auto;display:flex;flex-direction:column;gap:10px">
+<h2>Welcome to Labzilliz</h2>
+<a class="sso" data-lab="zl-google" style="cursor:pointer;border:1px solid #999;padding:8px">Continue with Google</a>
+<a class="sso" data-lab="zl-github" style="cursor:pointer;border:1px solid #999;padding:8px">Continue with GitHub</a>
+<div class="q-item" role="listitem" tabindex="0" data-lab="zl-side" style="cursor:pointer"><span>Billing</span></div>
+</main>
+<script>for (const a of document.querySelectorAll("a.sso, .q-item")) a.addEventListener("click", ${done});</script>`);
+  }
+  if (v === "frame") {
+    return page("Labweaviate", `<main><h1>Labweaviate console</h1>
+<iframe id="auth" src="/snap/frame" title="Sign in" style="width:420px;height:260px;border:1px solid #ccc"></iframe></main>`);
+  }
+  if (v === "ariahidden") {
+    return page("Labideogram", `<div id="root" aria-hidden="true"><div class="shell">${appNav}<main><h1>Create</h1>
+<button data-lab="ig-generate" onclick="this.textContent='Pressed'">Generate</button></main></div></div>`);
+  }
+  if (v === "modal") {
+    return page("Labideogram", `<div id="root" aria-hidden="true"><div class="shell">${appNav}<main><h1>Create</h1>
+<button data-lab="ig-behind">Generate</button></main></div></div>
+<div role="dialog" aria-modal="true" aria-label="Welcome"><button data-lab="ig-close" onclick="this.textContent='Pressed'">Got it</button></div>`);
+  }
+  if (v === "late") {
+    return page("Labideogram", `<div id="app"></div>
+<script>setTimeout(function () {
+  document.getElementById("app").append(h("div", { class: "shell" }, h("main", {}, h("h1", { text: "Dashboard" }),
+    h("button", { "data-lab": "late-btn", onclick: function () { this.textContent = "Pressed"; } }, "New project"))));
+}, 2500);</script>`);
+  }
+  return null;
+}
+const snapFrame = () => page("Sign in", `<form onsubmit="return false" style="display:flex;flex-direction:column;gap:8px;padding:12px">
+<label>Email <input type="email" name="email" data-lab="wv-email"></label>
+<button type="button" data-lab="wv-continue" onclick="this.textContent='Pressed'">Continue</button></form>`);
+
+// Moonshot-style: one page for logging in and signing up; the terms box sits under the provider buttons, which act only
+// once it is ticked. /ms/login?v=disabled: the button is disabled until then; v=toast: it is enabled, but a press
+// without the tick only shows a toast (the "sso-no-effect" of the live run). Google "signs in" straight to the console.
+const msPage = (v) => page("Labmoonshot", `<main style="max-width:400px;margin:60px auto">
+<h2>${v === "disabled" ? "Log in or sign up" : "Welcome to Labmoonshot"}</h2>
+<div class="login-box" style="display:flex;flex-direction:column;gap:10px">
+  <button type="button" data-lab="ms-google" id="g" ${v === "disabled" ? "disabled" : ""}>Continue with Google</button>
+  <label><input type="checkbox" id="agree" data-lab="ms-terms"> I have read and agree to the <a href="/ms/terms">Terms of Service</a> and <a href="/ms/privacy">Privacy Policy</a></label>
+  <p id="toast" role="status"></p>
+</div></main>
+<script>
+var agree = document.getElementById("agree"), g = document.getElementById("g");
+agree.addEventListener("change", function () { if (${JSON.stringify(v)} === "disabled") g.disabled = !agree.checked; });
+g.addEventListener("click", function () {
+  if (!agree.checked) { document.getElementById("toast").textContent = "Please agree to the terms first"; return; }
+  location.href = "/ms/console";
+});
+</script>`);
+
 const consolePage = () => page("Console · Novita Lab", `<div class="shell">${appNav}<main><h1>Console</h1><button data-lab="sign-out">Sign out</button></main></div>`);
 
 function learnlab() {
@@ -168,6 +263,8 @@ function learnlab() {
     if (p === "/hb/keys") return keysPage(url.searchParams.get("v") || "plain");
     if (p === "/fade/keys") return fadePage(url.searchParams.get("v") || "raf-dialog");
     if (p === "/jina") return jinaPage();
+    if (p === "/snap") return snapPage(url.searchParams.get("v") || "shadow");
+    if (p === "/snap/frame") return snapFrame();
     if (p === "/blank") return page("Elsewhere · Learnlab", "<main><h1>Another page</h1></main>");
     if (p === "/api/mint" && method === "POST") {
       state.mintRequests++;
@@ -177,7 +274,8 @@ function learnlab() {
     }
     if (p === "/nv") return nvPage();
     if (p === "/nov/user/oauth_signup") return novPage();
-    if (p === "/nov/console") return consolePage();
+    if (p === "/nov/console" || p === "/ms/console") return consolePage();
+    if (p === "/ms/login") return msPage(url.searchParams.get("v") || "toast");
     if (p === "/redir") return { redirect: `https://${OTHER}/landing` };
     return null;
   };

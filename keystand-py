@@ -400,7 +400,41 @@ def regex_problem(src):
     except re.error:
         return "doesn't compile"
     return None
-CHECK_KEYS = {"url", "header", "value", "method", "body", "note"}
+CHECK_KEYS = {"url", "header", "value", "method", "body", "headers", "note"}
+# check.headers: a few extra, fixed, non-secret request headers some APIs require (Runway: X-Runway-Version). Names
+# from a narrow pattern, never one the client or the auth header owns; values literal (no {key}, no $ENV, no
+# template). The key only ever goes in check.header / check.value. (src/core/recipe/lint_v1.ts checkHeadersProblems)
+CHECK_HEADER_NAME_RE = re.compile(r"[A-Za-z][A-Za-z0-9-]{1,40}")
+CHECK_HEADER_VALUE_RE = re.compile(r"[A-Za-z0-9 ._:/=,;+-]{1,100}")
+CHECK_HEADER_RESERVED = re.compile(
+    r"(authorization|proxy-.*|cookie|set-cookie|host|content-length|content-type|transfer-encoding|connection|"
+    r"user-agent|origin|referer|sec-.*|x-forwarded-.*|x-real-ip|forwarded|te|upgrade|keep-alive|expect)", re.I)
+
+
+def check_headers_problems(h, auth_header) -> list:
+    if not isinstance(h, dict):
+        return ["check.headers: an object of header name -> literal value"]
+    E = []
+    if len(h) > 4:
+        E.append("check.headers: at most 4")
+    for n, v in h.items():
+        if not isinstance(n, str) or not CHECK_HEADER_NAME_RE.fullmatch(n):
+            E.append(f"check.headers: bad header name '{str(n)[:50]}'")
+        elif CHECK_HEADER_RESERVED.fullmatch(n) or n.lower() == str(auth_header).lower():
+            E.append(f"check.headers: '{n}' isn't allowed (the client or check.header sets it)")
+        if not isinstance(v, str) or not CHECK_HEADER_VALUE_RE.fullmatch(v):
+            E.append(f"check.headers.{str(n)[:50]}: a literal value (letters, digits, spaces and . _ : / = , ; + -; at most 100)")
+    return E
+
+
+def check_extra_headers(chk) -> dict:
+    """check.headers as sent: only when they pass the lint rule (never anything else)."""
+    h = (chk or {}).get("headers")
+    if not h or check_headers_problems(h, (chk or {}).get("header", "Authorization")):
+        return {}
+    return dict(h)
+
+
 EMAIL_VERIFY_KEYS = {"method", "from", "note"}
 REVOKE_KEYS = {"rowButton", "rowButtonSelector", "rowText", "menuItem", "confirmButton", "confirmType", "nativeConfirm", "note"}
 # revoke.rowText: our label plus the last N characters of the key, as the keys page shows a row
@@ -780,6 +814,9 @@ def lint_recipe(r, site=None):
                 for ph in PLACEHOLDER_RE.findall(str(chk.get(k) or "")):
                     if ph != "{key}":
                         W.append(f"check.{k}: unsupported placeholder {ph}")
+            if "headers" in chk:
+                h = chk.get("header")
+                E.extend(check_headers_problems(chk["headers"], h if isinstance(h, str) else "Authorization"))
     rv = r.get("revoke")
     if rv is not None:
         if not isinstance(rv, dict):
@@ -1569,7 +1606,7 @@ def check_key(recipe, key: str):
     value, _why = expand_check_value(str(chk.get("value", "Bearer {key}")), key, env)
     if value is None:
         return None   # a template needed an env var that isn't set (or is malformed): no request, no verdict
-    headers = {chk.get("header", "Authorization"): value}
+    headers = {**check_extra_headers(chk), chk.get("header", "Authorization"): value}
     data = None
     if method == "POST" and chk.get("body") is not None:
         data = str(chk["body"]).replace("{key}", key).encode()

@@ -126,7 +126,7 @@ function keylab(cfg = {}, P = new Perturb(null)) {
       return { redirect: c.after, headers: { "set-cookie": "lab_session=lab; Path=/; Secure; SameSite=Lax" } };
     }
     if (p === "/onboarding/plan") return planPage();
-    if (p === "/" || p === "/keys") return signedIn ? dashPage() : { redirect: "/login" };
+    if (p === "/" || p === "/keys" || /^\/org\/[a-z0-9]+\/proj\/[a-z0-9]+\/keys$/.test(p)) return signedIn ? dashPage() : { redirect: "/login" };
     if (p === "/api/keys" && method === "GET") return { json: state.keys.map(({ key, ...k }) => k) };
     if (p === "/api/keys" && method === "POST") {
       state.mintRequests++;
@@ -172,7 +172,9 @@ function renderRows() {
       var actions = D.revoke.via === "menu"
         ? h("button", { "data-lab": "row-menu:" + r.id, "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": "Actions for " + r.name, onpointerdown: function (e) { openRowMenu(e.currentTarget, r); } }, "⋯")
         : h("button", { "data-lab": "row-delete:" + r.id, onclick: function () { openConfirm(r); } }, "Delete");
-      tb.append(h("tr", { "data-key-id": r.id, class: D.rowCls }, h("td", {}, h("span", { text: r.name })), h("td", {}, h("code", { text: r.display })), h("td", { text: r.created }), h("td", {}, actions)));
+      // rowStyle "text" (Cartesia): no id attribute and no masked key; the row shows the site's own id as text
+      var textRow = D.rowStyle === "text";
+      tb.append(h("tr", textRow ? { class: D.rowCls } : { "data-key-id": r.id, class: D.rowCls }, h("td", {}, h("span", { text: r.name })), h("td", {}, h("code", { text: textRow ? "sid" + r.id.slice(4, 12) + "42" : r.display })), h("td", { text: r.created }), h("td", {}, actions)));
     });
   });
 }
@@ -286,7 +288,7 @@ function recipe(d, o = {}) {
   steps.push({ action: "click", selector: null, text: "Done" });
   return {
     site: "keylab", domains: DOMAINS, envVar: "KEYLAB_API_KEY",
-    startUrl: `https://${HOST}/keys`, keysPage: `https://${HOST}/keys`,
+    startUrl: o.startUrl || `https://${HOST}/keys`, keysPage: `https://${HOST}/keys`,
     loginPatterns: ["/login", "/signup", "accounts.google.com"],
     signIn: { sso: ["google", "github", "microsoft"] },
     steps,

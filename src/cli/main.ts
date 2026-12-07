@@ -31,7 +31,8 @@ import { SKILL_MD } from "../generated/skill.ts";
 import * as next from "./next.ts";
 import * as p4 from "./phase4.ts";
 import { ledgerFor } from "../core/db.ts";
-import { keyFlags } from "../helper/sitekeys.ts";
+import { keyFlags, recipePrefix } from "../helper/sitekeys.ts";
+import { probeCheck } from "../helper/check.ts";
 import * as lc from "./lifecycle.ts";
 import * as initUp from "./init.ts";
 import { cmdCopy } from "./copy.ts";
@@ -313,6 +314,32 @@ async function cmdShow(a: Args, w: World): Promise<number> {
   return 0;
 }
 
+// `keystand recipe probe-check <site>`: call the recipe's check with a made-up key of its shape. It must answer 401/403
+// (exit 0); a 2xx means the endpoint answers anyone and can't tell a dead key from a live one (exit 1); anything else
+// is unclear (exit 3). No real key is ever sent.
+async function cmdProbeCheck(a: Args, w: World): Promise<number> {
+  const site = a.pos[0];
+  if (!site) throw new UsageError("recipe probe-check <site>");
+  const [r] = await resolveRecipe(site, w.places);
+  if (!r) {
+    err(`keystand: no recipe for ${site}`);
+    return 1;
+  }
+  if (!r.check) {
+    out(`${site}: no check in the recipe`);
+    return 0;
+  }
+  const v = await probeCheck(r, recipePrefix(r));
+  out(
+    v === "rejects"
+      ? `${site}: ok (a made-up key is refused with 401/403)`
+      : v === "public"
+      ? `${site}: PUBLIC (a made-up key gets 2xx: the check can't tell a dead key from a live one)`
+      : `${site}: unclear (no 2xx/401/403 answer, or the host isn't reachable)`,
+  );
+  return v === "rejects" ? 0 : v === "public" ? 1 : 3;
+}
+
 async function cmdRecipeList(a: Args, w: World): Promise<number> {
   const rows = await listRecipes(w.places);
   if (a.flags["--json"]) {
@@ -434,6 +461,7 @@ usage:
   keystand recipe convert [files] [--out DIR] [--check]
   keystand recipe import <recording.json> --site S --mint N [--read-prefix P] [--env-var V] [--out FILE]
   keystand recipe show <site>
+  keystand recipe probe-check <site>   (its check must refuse a made-up key: 401/403)
   keystand recipe list [--json]
   keystand list [--check] [--json] [--perm p] [--scope k=v] [--label glob] [--local]   (+ keys known only from vault facts)
   keystand adopt --from <store> [--json]   track the keys a vault holds, from their key facts (no row identity)
@@ -639,6 +667,8 @@ async function dispatch(argv: string[]): Promise<number> {
           return await cmdImport(rest, w);
         case "show":
           return await cmdShow(rest, w);
+        case "probe-check":
+          return await cmdProbeCheck(rest, w);
         case "list":
           return await cmdRecipeList(rest, w);
         case "test":

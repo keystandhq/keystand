@@ -36,5 +36,7 @@
   "bad-pick": "pick",
   "bad-cookie": "loginCookie",
   "bad-expiry": "expiry",
-  "bad-date-plus": "steps[1].value"
+  "bad-date-plus": "steps[1].value",
+  "check-headers-key": "check.headers.X-Token",
+  "check-headers-reserved": "check.headers: 'Cookie' isn't allowed"
 }

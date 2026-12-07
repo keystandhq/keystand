@@ -232,7 +232,8 @@ function signInPage(arg) {
   const cookieBanner = (el) => !!el.closest('[id*=cookie i], [class*=cookie i], [aria-label*=cookie i], [id*=consent i], [class*=consent i], [id*=gdpr i], [class*=gdpr i]');
   const disabled = (el) => el.hasAttribute("disabled") || el.getAttribute("aria-disabled") === "true";
   const SSO_ALL = ["google", "github", "microsoft"];
-  const ctrlSel = "button, a[href], [role=button], [role=link], input[type=submit], input[type=button]";
+  // an <a> with no href and a click handler is a button too (Zilliz's "Continue with Google")
+  const ctrlSel = "button, a[href], a:not([href]), [role=button], [role=link], input[type=submit], input[type=button]";
   const click = (el) => {
     if (el.tagName === "A" && el.hasAttribute("target")) el.removeAttribute("target"); // links open in the same tab
     try { el.scrollIntoView({ block: "center" }); } catch (_) {}
@@ -341,10 +342,54 @@ function signInPage(arg) {
   const acceptTerms = termsChanged ? vis("button, input[type=submit], [role=button]").filter((b) => !chrome_(b) && !cookieBanner(b)
     && /^(accept|agree|i (agree|accept)|(accept|agree) (and|&) continue|accept (the )?((new|updated) )?terms|continue)$/i.test(label(b))) : [];
   const termsUpdate = acceptTerms.length === 1 && !vis('input[type=password], input[type=email]').length && !vis(ctrlSel).some(ssoOf);
+  // The site's terms checkboxes (never a marketing one, a cookie banner's or one in the page chrome).
+  const boxes = vis("input[type=checkbox]").filter((el) => !cookieBanner(el) && !chrome_(el));
+  const labelOf = (el) => {
+    const id = el.getAttribute("id");
+    const byFor = id ? all(`label[for="${id.replace(/"/g, "")}"]`)[0] : null;
+    const lab = byFor || el.closest("label");
+    return lower((lab && lab.innerText) || el.getAttribute("aria-label") || (el.parentElement && el.parentElement.innerText) || "");
+  };
+  const TERMS = /\b(terms( of (service|use))?|privacy (policy|notice|statement)|user agreement|eula|acceptable use policy)\b/;
+  const MARKETING = /\b(newsletters?|marketing|promotions?|promotional|offers?|news|updates|tips|communications?|partners?|third[- ]part(y|ies)|surveys?|sms|text messages?|subscribe|share|emails? (me|about))\b/;
+  const termsBoxes = boxes.filter((el) => TERMS.test(labelOf(el)) && !MARKETING.test(labelOf(el)));
+  const termsLink = (els) => {
+    for (const el of els) {
+      const lab = (el.getAttribute("id") && all(`label[for="${el.getAttribute("id").replace(/"/g, "")}"]`)[0]) || el.closest("label") || el.parentElement;
+      const link = lab ? all("a[href]", lab).find((x) => /terms/i.test(x.innerText || "")) || all("a[href]", lab)[0] : null;
+      if (link) { try { return new URL(link.getAttribute("href"), url).href; } catch (_) {} }
+    }
+    return null;
+  };
+  // A terms box in the same block as the provider buttons: one page for both logging in and signing up (Moonshot: the
+  // buttons work only once the box is ticked; a new account is made on first use), or a sign-up page laid out the same
+  // way. Ticking it accepts terms for what may be a sign-up: sign_up + accept_terms, as on any sign-up page.
+  const ssoBlock = (el) => {
+    let p = el.parentElement;
+    for (let i = 0; p && p !== document.body && i < 7; p = p.parentElement, i++) {
+      if (vis(ctrlSel, p).some((b) => ssoOf(b) && !chrome_(b))) return p;
+    }
+    return null;
+  };
+  const combinedBoxes = termsBoxes.filter((el) => { const b = ssoBlock(el); return !!b && !b.querySelector("input[type=password]"); });
+  const combined = combinedBoxes.length > 0 && combinedBoxes.length === termsBoxes.length;
   // Drive on a sign-in page (background.js, docs/agent-sign-in.md "Driving sign-in pages"): what the page is and,
   // with a.mark, what the marked element is. Reads attributes and labels only; never a field's value; acts on nothing.
   if (a.probe) {
-    const el = a.mark ? document.querySelector(`[data-keystand-t="${String(a.mark).replace(/["\\]/g, "")}"]`) : null;
+    // the marked element, also inside an open shadow root or a same-origin frame (the snapshot gives those refs)
+    const markSel = `[data-keystand-t="${String(a.mark || "").replace(/["\\]/g, "")}"]`;
+    const deepFind = (r, depth) => {
+      let hit = null;
+      try { hit = r.querySelector(markSel); } catch (_) { return null; }
+      if (hit || depth > 6) return hit;
+      for (const x of r.querySelectorAll("*")) {
+        let sub = x.shadowRoot || null;
+        if (!sub && (x.tagName === "IFRAME" || x.tagName === "FRAME")) { try { sub = x.contentDocument; } catch (_) { sub = null; } }
+        if (sub && (hit = deepFind(sub, depth + 1))) return hit;
+      }
+      return null;
+    };
+    const el = a.mark ? deepFind(document, 0) : null;
     let kind = null;
     if (el) {
       const tag = String(el.tagName || "").toLowerCase(), type = String(el.getAttribute("type") || "").toLowerCase();
@@ -366,7 +411,7 @@ function signInPage(arg) {
       else if (tag === "input" || tag === "textarea" || tag === "select") kind = "field";
       else kind = ssoOf(el) ? "sso" : "control";
     }
-    return { probe: true, stop: stopLine, signup: signupPage, termsGate: termsUpdate && !vis("nav, aside, [role=navigation]").length, el: kind, ...(kind === "sso" ? { provider: ssoOf(el) } : {}) };
+    return { probe: true, stop: stopLine, signup: signupPage, ...(combined ? { combined: true } : {}), termsGate: termsUpdate && !vis("nav, aside, [role=navigation]").length, el: kind, ...(kind === "sso" ? { provider: ssoOf(el) } : {}) };
   }
   if (stopLine) return { ...stop("none", stopLine), ...(paySignal && stopLine === "payment" ? { signal: paySignal } : {}) };
   const pw = vis('input[type="password"]');
@@ -590,19 +635,36 @@ function signInPage(arg) {
     for (const p of a.providers) {
       const name = p === "microsoft" ? "(microsoft|azure|outlook)" : p;
       const re = new RegExp(`^((continue|sign ?in|log ?in|login|sign ?up|signup|register|connect|authenticate|join) (with|using|via) )?${name}( account)?$`, "i");
-      const hits = vis(ctrlSel).filter((b) => !disabled(b) && !chrome_(b) && re.test(label(b)) && (() => {
-        if (b.tagName !== "A") return true;
+      const named = vis(ctrlSel).filter((b) => !chrome_(b) && re.test(label(b)) && (() => {
+        if (b.tagName !== "A" || !b.hasAttribute("href")) return true;
         const href = b.getAttribute("href") || "";
         if (href.startsWith("/") && !href.startsWith("//")) return true;
         if (PROVIDER_HOST.test(href)) return true;
         try { const h = new URL(href, url).hostname.toLowerCase(); return (a.domains || []).some((d) => h === d || h.endsWith("." + d)); } catch (_) { return false; }
       })());
+      // On a combined log-in / sign-up page with its terms box still unticked, the button may stay disabled until the
+      // box is ticked.
+      const unticked = combined ? combinedBoxes.filter((el) => el.checked !== true) : [];
+      const hits = named.filter((b) => !disabled(b) || unticked.length);
       if (!hits.length) continue;
       if (hits.length > 1) return stop("sso", "sso-ambiguous");
       if (!pol.sign_in) return stop("sso", "policy");
       // A provider the recipe doesn't list may belong to an account made with a password: clicking it can create a
       // second account, so generic SSO counts as a sign-up.
       if ((signupPage || !(a.listed || []).includes(p)) && !pol.sign_up) return stop("sso", "policy");
+      if (unticked.length) {
+        // Tick the terms box first: accepting terms for what may be a sign-up, so sign_up + accept_terms (recorded in
+        // the key's history). The provider button is pressed on the next look, once the page has taken the tick. Any
+        // other required box in that block is a sign-up form; a tick that doesn't hold twice is the human's.
+        if (!(pol.sign_up && pol.accept_terms)) return stop("terms", "policy");
+        const block = ssoBlock(combinedBoxes[0]);
+        const others = block ? all("input[type=checkbox]", block).filter((el) => !combinedBoxes.includes(el) && el.hasAttribute("required") && el.checked !== true) : [];
+        if (others.length) return stop("terms", "signup-form");
+        if ((tried.terms || 0) >= 2) return stop("terms", "needs-gesture");
+        for (const el of unticked) click(el);
+        return { route: "terms", outcome: "clicked", termsUrl: termsLink(combinedBoxes), combined: true };
+      }
+      if (disabled(hits[0])) continue;
       click(hits[0]);
       return { route: "sso", outcome: "clicked", provider: p };
     }
@@ -655,16 +717,6 @@ function signInPage(arg) {
     return stop("autofill", pwSignup ? "password-signup" : "password-empty");
   }
   // (e) sign-up: the site's terms checkbox, only in a sign-up this run started (SSO or the emailed code)
-  const boxes = vis("input[type=checkbox]").filter((el) => !cookieBanner(el) && !chrome_(el));
-  const labelOf = (el) => {
-    const id = el.getAttribute("id");
-    const byFor = id ? all(`label[for="${id.replace(/"/g, "")}"]`)[0] : null;
-    const lab = byFor || el.closest("label");
-    return lower((lab && lab.innerText) || el.getAttribute("aria-label") || (el.parentElement && el.parentElement.innerText) || "");
-  };
-  const TERMS = /\b(terms( of (service|use))?|privacy (policy|notice|statement)|user agreement|eula|acceptable use policy)\b/;
-  const MARKETING = /\b(newsletters?|marketing|promotions?|promotional|offers?|news|updates|tips|communications?|partners?|third[- ]part(y|ies)|surveys?|sms|text messages?|subscribe|share|emails? (me|about))\b/;
-  const termsBoxes = boxes.filter((el) => TERMS.test(labelOf(el)) && !MARKETING.test(labelOf(el)));
   if (termsBoxes.length) {
     // a sign-up this run started, or a page whose URL says it is the sign-up step (where a provider's OAuth sends a
     // new account); sign_up + accept_terms still decide below

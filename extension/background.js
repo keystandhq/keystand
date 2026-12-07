@@ -642,7 +642,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
   const cfg = (recipe && recipe.signIn) || {};
   const providers = signInProviders(recipe, pol);
   const profile = await profileEmail();
-  const tried = { sso: false, autofill: false, email: false, code: false, link: false, provUrl: null, provSame: 0 };
+  const tried = { sso: false, autofill: false, email: false, code: false, link: false, terms: 0, provUrl: null, provSame: 0 };
   let code = null, signup = false, route = null;
   const say = (r, outcome, reason, signal) => log.push(signInEvent("signin", { route: r, outcome, reason, signal }));
   if (!pol.sign_in && !pol.sign_up) { say("none", "stopped", "policy"); return false; }
@@ -677,7 +677,8 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
       // On a provider's page, its path too (e.g. /v3/signin/accountchooser): no query, no page text.
       const pg = (() => { try { const u = new URL(t.url); return where === "provider" && /^\/[a-z0-9/_-]{0,80}$/i.test(u.pathname) ? u.pathname : null; } catch (_) { return null; } })();
       log.push({ event: "signin-step", step: n + 1, where, route: rt, outcome: oc, ...(pg ? { page: pg } : {}), at: new Date().toISOString() }); }
-    route = route || r.route;
+    // a terms tick on a combined log-in / sign-up page comes before the provider button: the run's route is the next
+    route = route || (r.route === "terms" && r.combined ? null : r.route);
     if (where === "provider" && (r.route === "chooser" || r.route === "consent")) {
       if (t.url === tried.provUrl) tried.provSame++; else { tried.provUrl = t.url; tried.provSame = 1; }
     }
@@ -716,6 +717,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
       continue;
     }
     if (r.route === "sso") { tried.sso = true; signup = true; }
+    if (r.route === "terms" && r.combined) tried.terms++;
     if (r.route === "autofill") tried.autofill = true;
     if (r.route === "email-code" && r.outcome === "clicked") { tried.email = true; signup = true; }
     if (r.route === "email-code" && r.outcome === "filled") { tried.code = true; code = null; }
@@ -970,6 +972,9 @@ async function runRecipeV1(site, recipe, opts, onMint) {
     return r && r.length > prev.length ? { ok: true, r } : null;
   }, 8000);
   const newRows = after ? newRowsOf(prev, after.r) : [];
+  // The page the new row was seen on (a keys list under per-account ids, /<org>/<project>/api/keys): the helper
+  // keeps it with the row (on the recipe's domains, no query) so a revoke opens the same list.
+  const listUrl = after ? await chrome.tabs.get(tab.id).then((x) => x.url).catch(() => null) : null;
   if (!account) account = await readAccount(tab.id, recipe).catch(() => null);
   // Every masked display on the page afterwards (not secrets: the site shows them), so the helper can
   // tell whether our row's display is unique when the site has no non-key-like row ID.
@@ -978,7 +983,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
   // dismissed the reveal and the key is stored. A failed run keeps the tab: the CLI's "finish by hand"
   // message points the human at it.
   await chrome.tabs.remove(tab.id).catch(() => {});
-  return { key: found, account, newRows, sawBefore: !!before, rowDisplays, signin: opts.signinLog || [] };
+  return { key: found, account, newRows, sawBefore: !!before, rowDisplays, listUrl, signin: opts.signinLog || [] };
 }
 
 // ---------- ENGINE 6: recipe format v2 ----------
@@ -1213,13 +1218,16 @@ async function runRecipeV2(site, recipe, opts, onMint) {
     return r && r.length > prev.length ? { ok: true, r } : null;
   }, 8000);
   const newRows = after ? newRowsOf(prev, after.r) : [];
+  // The page the new row was seen on (a keys list under per-account ids, /<org>/<project>/api/keys): the helper
+  // keeps it with the row (on the recipe's domains, no query) so a revoke opens the same list.
+  const listUrl = after ? await chrome.tabs.get(tab.id).then((x) => x.url).catch(() => null) : null;
   if (!account) account = await readAccount(tab.id, recipe).catch(() => null);
   const rowDisplays = after ? after.r.map((r) => r.display).filter(Boolean) : [];
   // Tab hygiene (native): a successful run closes its own job tab — the recipe's tidy-up step already
   // dismissed the reveal and the key is stored. A failed run keeps the tab: the CLI's "finish by hand"
   // message points the human at it.
   await chrome.tabs.remove(tab.id).catch(() => {});
-  return { key: found, account, newRows, sawBefore: !!before, rowDisplays, signin: opts.signinLog || [] };
+  return { key: found, account, newRows, sawBefore: !!before, rowDisplays, listUrl, signin: opts.signinLog || [] };
 }
 
 // Canary for v2 (keystand recipe test): replay up to, not including, the mint click (located, not clicked).
@@ -1373,6 +1381,28 @@ function newRowsOf(prev, cur) {
   return cur.filter((y) => !prev.some((x) => same(x, y)));
 }
 
+// While learning: how a revoke could find the one new row again (CLAUDE.md "Revoke"), as a fixed word for the helper:
+// "site-key-id" (an id attribute only this row carries, the helper's siteId rule), "display" (a masked key), "text-id"
+// (the site's id shown as text, no 5 characters of the key in it; a revoke also needs our name in the row) or null
+// (only a name or a date: a name alone never pins a revoke). Never a value.
+function rowPinKind(rows, all, key) {
+  if (!Array.isArray(rows) || rows.length !== 1) return null;
+  const r = rows[0];
+  const NOISE = /^(?:data-(?:state|color|variant|size|theme|side|align|orientation|disabled|selected|checked|highlighted|active|open|statsig[\w-]*|testid|test-id|test|cy|qa|e2e[\w-]*|component|source[\w-]*|element|sentry[\w-]*|part|scope|slot|index|[\w-]*tooltip[\w-]*|tracking[\w-]*|analytics[\w-]*|radix[\w-]*)|aria-[\w-]+|class|style|role|type|tabindex)=/i;
+  const attr = (r.ids || []).some((i) => {
+    if (i.includes("[KEY-LIKE") || NOISE.test(i)) return false;
+    const v = i.includes("=") ? i.slice(i.indexOf("=") + 1) : i;
+    return /^[\w:.\-]{6,}$/.test(v) && !/^\d+$/.test(v) && !/^[A-Z][A-Za-z]+$/.test(v) && !/\.(t|j)sx?$/.test(v)
+      && (all || []).filter((o) => (o.ids || []).includes(i)).length === 1;
+  });
+  if (attr) return "site-key-id";
+  if (r.display) return "display";
+  const k = String(key || "");
+  const ofKey = (t) => t.split(/…|\.{2,}/).some((p) => { for (let i = 0; i + 5 <= p.length; i++) if (k.includes(p.slice(i, i + 5))) return true; return false; });
+  if ((r.textIds || []).some((t) => k && !ofKey(t))) return "text-id";
+  return null;
+}
+
 async function retry(fn, timeout) {
   const t0 = Date.now();
   while (Date.now() - t0 < timeout) {
@@ -1430,8 +1460,8 @@ async function handleJob(job, opt = {}) {
       const recipe = a.recipe || await getRecipe(job.site || a.site);
       try {
         // a.policy: the effective sign-in settings the helper sent (`keystand settings`); none -> signInPolicy denies
-        const { key, account, newRows, sawBefore, rowDisplays, signin } = await runRecipe(job.site || a.site, { label: a.label, recipe, keyRegex: typeof a.keyRegex === "string" ? a.keyRegex : null, policy: a.policy || null, perms: Array.isArray(a.perms) ? a.perms : null });
-        return { key, account, profile: await profileEmail(), newRows, sawBefore, rowDisplays, signin, envVar: recipe && recipe.envVar };
+        const { key, account, newRows, sawBefore, rowDisplays, listUrl, signin } = await runRecipe(job.site || a.site, { label: a.label, recipe, keyRegex: typeof a.keyRegex === "string" ? a.keyRegex : null, policy: a.policy || null, perms: Array.isArray(a.perms) ? a.perms : null });
+        return { key, account, profile: await profileEmail(), newRows, sawBefore, rowDisplays, ...(listUrl ? { listUrl } : {}), signin, envVar: recipe && recipe.envVar };
       } catch (e) {
         // At or after the mint click a key may exist: offer "finish by hand" in the popup.
         if (a.manual && a.manual.token && pastMint(recipe, errorInfo(e))) await saveManual(job.site || a.site, recipe, a.manual.token, opt.next ? "next" : "python");
@@ -1585,7 +1615,8 @@ async function handleJob(job, opt = {}) {
       // dialog that names another key is refused. A refusal is final: nothing here retries a revoke.
       const where = { action: "revoke" };
       if (a.domains && !onDomain(a.url, a.domains)) throw new RunError("off-domain", "The keys page isn't on the recipe's domains", where);
-      const ident = a.siteKeyId ? { siteKeyId: a.siteKeyId } : a.display ? { display: a.display } : a.rowText ? { rowText: a.rowText } : null;
+      // textId: the site's key id shown only as text; never alone (listKeyRows also needs our key's name in that one row)
+      const ident = a.siteKeyId ? { siteKeyId: a.siteKeyId } : a.display ? { display: a.display } : a.rowText ? { rowText: a.rowText } : a.textId && a.name ? { textId: a.textId } : null;
       if (!ident) throw new RunError("revoke-refused", "Refused to revoke: no row identity", where);
       if (revokeBusy) throw new RunError("revoke-busy", "Another revoke is running in this browser; this one was not started", where);
       await needConsent();
@@ -2221,7 +2252,7 @@ async function loginGate(t, st, a, force = false) {
   if (!p || !p.probe) return { refuse: { ...loginRefusal("stop", { stop: "page-error", policy: a.policy }) } };
   if (p.stop) return { refuse: loginRefusal("stop", { stop: p.stop, policy: a.policy }) };
   if (!pol[p.signup ? "sign_up" : "sign_in"]) return { refuse: loginRefusal("policy", { signup: p.signup, policy: a.policy }) };
-  return { ok: { page: p.signup ? "sign-up" : "sign-in", signup: !!p.signup, pol } };
+  return { ok: { page: p.signup ? "sign-up" : "sign-in", signup: !!p.signup, combined: !!p.combined, pol } };
 }
 // The element-level check for a click/fill on a sign-in page (the target is marked). null = allowed, else why not.
 async function loginTargetProblem(t, a, gate, mark, cmd) {
@@ -2244,7 +2275,8 @@ async function loginTargetProblem(t, a, gate, mark, cmd) {
     }
     return "on a sign-in page fill types only {email} (this profile's email, into an email field) or {code} (the emailed code, into a code field)";
   }
-  if (el === "terms" && !(pol.sign_up && pol.accept_terms && gate.signup)) return "a terms checkbox needs a sign-up page with sign_up and accept_terms on";
+  // a sign-up page, or one page for both logging in and signing up (its terms box beside the provider buttons)
+  if (el === "terms" && !(pol.sign_up && pol.accept_terms && (gate.signup || p.combined))) return "a terms checkbox needs a sign-up (or combined log-in / sign-up) page with sign_up and accept_terms on";
   if (el === "sso") {
     if (!pol.sso_providers.includes(p.provider)) return `sso_providers doesn't include ${p.provider}`;
     const listed = a.session && a.session.signIn && Array.isArray(a.session.signIn.sso) ? a.session.signIn.sso : [];
@@ -2265,6 +2297,18 @@ async function sessionTab(a, need = "ok") {
   return { t, st, s, sid };
 }
 
+// check.headers (a few literal, non-secret headers an API requires, e.g. X-Runway-Version), only when every one passes
+// the recipe lint's rule (src/core/recipe/lint_v1.ts checkHeadersProblems); otherwise none are sent.
+function checkExtraHeaders(chk) {
+  const h = chk && chk.headers;
+  if (!h || typeof h !== "object" || Array.isArray(h)) return {};
+  const names = Object.keys(h);
+  const auth = String(chk.header || "Authorization").toLowerCase();
+  const RESERVED = /^(authorization|proxy-.*|cookie|set-cookie|host|content-length|content-type|transfer-encoding|connection|user-agent|origin|referer|sec-.*|x-forwarded-.*|x-real-ip|forwarded|te|upgrade|keep-alive|expect)$/i;
+  const ok = names.length <= 4 && names.every((n) => /^[A-Za-z][A-Za-z0-9-]{1,40}$/.test(n) && !RESERVED.test(n) && n.toLowerCase() !== auth
+    && typeof h[n] === "string" && /^[A-Za-z0-9 ._:\/=,;+-]{1,100}$/.test(h[n]));
+  return ok ? Object.fromEntries(names.map((n) => [n, h[n]])) : {};
+}
 async function checkInExtension(recipe, key) {
   // A recipe whose check host isn't baked into the helper: the extension (host access to the recipe's own
   // domains) calls it. The key is never sent back.
@@ -2272,7 +2316,7 @@ async function checkInExtension(recipe, key) {
   if (!chk || !onDomain(chk.url, recipeDomains(recipe))) return { valid: null, why: "no check on the recipe's domains" };
   const method = chk.method || "GET";
   if (!["GET", "POST"].includes(method)) return { valid: null, why: "unsupported method" };
-  const headers = { [chk.header || "Authorization"]: String(chk.value || "Bearer {key}").replace("{key}", key) };
+  const headers = { ...checkExtraHeaders(chk), [chk.header || "Authorization"]: String(chk.value || "Bearer {key}").replace("{key}", key) };
   let body;
   if (method === "POST" && chk.body != null) { body = String(chk.body).replace("{key}", key); headers["Content-Type"] = "application/json"; }
   try {
@@ -2335,8 +2379,15 @@ async function handleNextJob(job) {
       const gate = await loginGate(t, st, a);
       if (gate && gate.refuse) return { data: gate.refuse };
       const show = Array.isArray(a.showValues) ? a.showValues.map(String).filter((v) => !KR6.fillProblem(v)).slice(0, 16) : [];
-      const [res] = await chrome.scripting.executeScript({ target: { tabId: t.id }, world: "ISOLATED", func: snapshotPage, args: [{ showValues: show }] });
-      if (res && res.error) throw new Error(String(res.error.message || res.error));
+      // A single-page app may still be drawing its shell (Ideogram after sign-in): an answer with no ref at all is
+      // taken again a few times while the page loads or settles, then given as it is.
+      let res = null;
+      for (let i = 0; i < 6; i++) {
+        if (i) { await sleep(700); await waitLoaded(t.id).catch(() => {}); }
+        [res] = await chrome.scripting.executeScript({ target: { tabId: t.id }, world: "ISOLATED", func: snapshotPage, args: [{ showValues: show }] });
+        if (res && res.error) throw new Error(String(res.error.message || res.error));
+        if (res && res.result && Object.keys(res.result.refs || {}).length) break;
+      }
       const webmcp = a.webmcp === true ? await inPage(t.id, KR6.webmcpScan).catch(() => null) : null;
       return { data: { status: "ok", ...(res && res.result), ...(webmcp ? { webmcp } : {}), hidden: await hiddenProbe(t.id), ...(gate ? { signin: signinView(gate) } : {}), ...(await tabBlock(t.id, workOwner(a))) } };
     }
@@ -2421,7 +2472,9 @@ async function handleNextJob(job) {
             throw new RunError("learn-refused", `${job.cmd} ${a.ref} refused: ${v.block}`);
           }
         }
-        const step = job.cmd === "click" ? { action: "click", selector: `[data-keystand-t="${mark}"]` }
+        // a --mint click marks the dialog it sits in (mints): a key the same dialog then shows (masked until its eye
+        // button is pressed, Hyperbolic) is read there by readkey
+        const step = job.cmd === "click" ? { action: "click", selector: `[data-keystand-t="${mark}"]`, ...(a.mint ? { mints: true } : {}) }
           : tg.type === "select" ? { action: "select", selector: `[data-keystand-t="${mark}"]`, option: value }
           : { action: "fill", selector: `[data-keystand-t="${mark}"]`, value };
         // click --mint (the human approved it in the popup): the "before" picture is taken right before this click and
@@ -2431,6 +2484,11 @@ async function handleNextJob(job) {
           const baseline = (await inPage(t.id, markPreMint, { prefix: String(mint.prefix || "") }).catch(() => null)) || [];
           nextMints.set(a.session.site, { baseline, at: Date.now(), tabId: t.id });
           runState.pastMint++;
+        } else if (job.cmd === "click") {
+          // a click after this session's approved mint (an eye / "Show" button): note which elements show a masked
+          // value now, so readkey can take the key that replaces the mask there (KR6.markMasked)
+          const pm = nextMints.get(a.session.site);
+          if (pm && pm.tabId === t.id && Date.now() - pm.at < 30 * 60 * 1000) await inPage(t.id, KR6.markMasked).catch(() => 0);
         }
         let r;
         try {
@@ -2622,28 +2680,38 @@ async function handleNextJob(job) {
           inPage(t.id, KR6.clearMark, mark).catch(() => {});
           throw new RunError("learn-refused", `mint ${a.ref} refused: ${v.block}`);
         }
+        // the "before" picture, right before the click (as `click --mint`): every key-like string on the page, the
+        // dialogs already open and every element, so readKey takes only a key that appeared after this click and the
+        // dialog the click opened (or the dialog it sits in: mints) is where it looks
+        const baseline = (await inPage(t.id, markPreMint, { prefix: String(a.prefix || "") }).catch(() => null)) || [];
         runState.pastMint++;
         try {
-          const r = await inPage(t.id, doStep, { action: "click", selector: `[data-keystand-t="${mark}"]` }).catch((e) => ({ ok: false, why: String(e && e.message || e) }));
+          const r = await inPage(t.id, doStep, { action: "click", selector: `[data-keystand-t="${mark}"]`, mints: true }).catch((e) => ({ ok: false, why: String(e && e.message || e) }));
           inPage(t.id, KR6.clearMark, mark).catch(() => {});
           if (!r || !r.ok) throw new RunError("step-failed", `Couldn't click ${a.ref} (${stepWhyKind(r)})`);
           await sleep(800);
           await waitLoaded(t.id);
-          const key = await retry(() => inPage(t.id, readKey, { action: "readKey", prefix: a.prefix || "", selector: null, from: "dom" }), 15000);
+          const key = await retry(() => inPage(t.id, readKey, { action: "readKey", prefix: a.prefix || "", selector: null, from: "dom", baseline, pageBaseline: false }), 15000);
           const after = (await inPage(t.id, listKeyRows).catch(() => null)) || [];
-          const newRows = newRowsOf(before, after).map((x) => x.display).filter(Boolean).slice(0, 5);
+          const fresh = newRowsOf(before, after);
+          const newRows = fresh.map((x) => x.display).filter(Boolean).slice(0, 5);
+          const rowsGrew = after.length > before.length;
           // §5.7: a decoy (wrong shape, prefix or brief format) is not the key
           const bad = key ? KRI.keyProblem(key, { prefix: a.prefix || null, regex: a.keyRegex || null }) : null;
           const good = key && !bad ? key : null;
           if (good) heldKeys.set(a.session.site, { key: good, at: Date.now(), rows: newRows });
-          // no key, no new row, and a create form is open (a dialog with an empty name field): that click only opened
-          // the form; the helper records it as a plain click and the mint is the form's own button
-          const opened = !key && !newRows.length && !!(await inPage(t.id, KR6.createFormOpen).catch(() => false));
+          // What the click did, judged by its result: no key read, no key-like text that wasn't there before, no new
+          // row, and a create form appeared (a new dialog or form with a text field, empty or prefilled, and no "key
+          // created" wording; or the old check: an open dialog with an empty name field). Then it only opened the
+          // form; the helper records a plain click and the mint is the form's own button.
+          const am = (await inPage(t.id, KR6.mintAftermath, { baseline }).catch(() => null)) || { newKeyLike: 1, formOpened: false };
+          const nothingMade = !key && !newRows.length && !rowsGrew && !am.newKeyLike;
+          const opened = nothingMade && (am.formOpened || !!(await inPage(t.id, KR6.createFormOpen).catch(() => false)));
           await restoreShown(shown);
           shown = null;
           const tb = await tabBlock(t.id, sid);
           // the key stays here (memory only, for the live test); the helper gets its shape, never the value
-          return { data: { status: "ok", keyFound: !!good, ...(opened ? { opened: true } : {}), ...(bad ? { keyRejected: bad } : {}), keyLength: good ? good.length : null, prefixOk: good ? (!a.prefix || good.startsWith(a.prefix)) : null, foundIn: good ? "dom" : null, newRows, ...tb } };
+          return { data: { status: "ok", keyFound: !!good, ...(opened ? { opened: true } : {}), ...(nothingMade ? { nothingMade: true } : {}), ...(good ? { rowPin: rowPinKind(fresh, after, good) } : {}), ...(bad ? { keyRejected: bad } : {}), keyLength: good ? good.length : null, prefixOk: good ? (!a.prefix || good.startsWith(a.prefix)) : null, foundIn: good ? "dom" : null, newRows, ...tb } };
         } finally {
           runState.pastMint--;
         }

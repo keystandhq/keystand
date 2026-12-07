@@ -741,8 +741,19 @@ export function refTarget(a: any): any {
   if (a.epoch && a.epoch !== s.epoch) return { ok: false, why: "stale-ref" };
   const el = s.els.get(String(a.ref));
   if (!el) return { ok: false, why: "unknown-ref" };
+  // up through shadow roots (their host) and same-origin frames (the frame element) to this document
+  const up = (x: any): any => {
+    if (x.parentElement) return x.parentElement;
+    const rn = x.getRootNode ? x.getRootNode() : null;
+    if (rn && rn.host) return rn.host;
+    try {
+      const od = x.ownerDocument;
+      if (od && od !== doc && od.defaultView && od.defaultView.frameElement) return od.defaultView.frameElement;
+    } catch (_) { /* another origin */ }
+    return null;
+  };
   let n = el;
-  while (n && n !== doc.documentElement) n = n.parentElement || (n.getRootNode && n.getRootNode().host) || null;
+  while (n && n !== doc.documentElement) n = up(n);
   if (!n) return { ok: false, why: "stale-ref" };
   if (!(el.offsetWidth || el.offsetHeight || (el.getClientRects && el.getClientRects().length))) {
     return { ok: false, why: "not visible" };
@@ -772,15 +783,32 @@ export function refTarget(a: any): any {
     const m = String(v || "").match(/^(-?\d+(?:\.\d+)?)(px)?$/);
     return m ? Number(m[1]) : NaN;
   };
-  for (let p = el, i = 0; p && p !== doc.documentElement && i < 40 && !hiddenReason; p = p.parentElement, i++) {
+  // aria-hidden hides something from a person only while a modal covers it; with no modal open it is a leftover (a
+  // modal library that never cleaned up its app root) and the snapshot shows what it holds
+  let modal = false;
+  try {
+    modal = [...doc.querySelectorAll('[aria-modal="true"], dialog[open]')].some((d: any) => {
+      let m = d.getAttribute("aria-modal") === "true";
+      if (!m) {
+        try {
+          m = d.matches(":modal");
+        } catch (_) { /* old engine */ }
+      }
+      return m && (d.offsetWidth || d.offsetHeight || (d.getClientRects && d.getClientRects().length)) &&
+        !d.contains(el);
+    });
+  } catch (_) { /* ignore */ }
+  for (let p = el, i = 0; p && p !== doc.documentElement && i < 40 && !hiddenReason; p = up(p), i++) {
+    if (p.nodeType !== 1) continue;
     const st: Record<string, string> = {};
     for (const part of String((p.getAttribute && p.getAttribute("style")) || "").split(";")) {
       const k = part.indexOf(":");
       if (k > 0) st[part.slice(0, k).trim().toLowerCase()] = part.slice(k + 1).trim().toLowerCase();
     }
-    if (typeof g.getComputedStyle === "function" && p.ownerDocument === doc) {
+    const view = p.ownerDocument && p.ownerDocument.defaultView;
+    if (view && typeof view.getComputedStyle === "function") {
       try {
-        const cs = g.getComputedStyle(p);
+        const cs = view.getComputedStyle(p);
         for (const k of ["visibility", "opacity", "clip", "clip-path", "position", "left", "top", "transform"]) {
           const v = cs.getPropertyValue ? cs.getPropertyValue(k) : cs[k];
           if (v) st[k] = String(v).toLowerCase();
@@ -789,7 +817,7 @@ export function refTarget(a: any): any {
     }
     if (p.hasAttribute && (p.hasAttribute("hidden") || p.hasAttribute("inert"))) {
       hiddenReason = p.hasAttribute("inert") ? "inert" : "hidden attribute";
-    } else if (p.getAttribute && p.getAttribute("aria-hidden") === "true") hiddenReason = "aria-hidden";
+    } else if (modal && p.getAttribute && p.getAttribute("aria-hidden") === "true") hiddenReason = "aria-hidden";
     else if (st.visibility === "hidden" || st.visibility === "collapse") hiddenReason = "visibility:hidden";
     else if (st.opacity !== undefined && !Number.isNaN(Number(st.opacity)) && Number(st.opacity) <= 0.05) {
       hiddenReason = "opacity:0";
@@ -874,6 +902,111 @@ export function createFormOpen(): boolean {
       return shown(f) && ["text", "search", ""].includes(type) && !f.readOnly && !f.disabled && !String(f.value || "");
     })
   );
+}
+
+/**
+ * MAIN world (reads what markPreMint left: __ksPreEls, __ksPreHidden). After a `learn mint` click: did any key-like
+ * string appear that wasn't on the page before the click (a = {baseline}: markPreMint's list), and did a create form
+ * appear — a new (or newly shown) dialog or form holding an editable text field (empty or prefilled: Spider fills the
+ * name in) and nothing that says a key was made. Counts and booleans only; never a value.
+ */
+export function mintAftermath(a: any): any {
+  const g: any = globalThis as any;
+  const doc: any = g.document;
+  const KEY_RE =
+    /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
+  const base = new Set(Array.isArray(a && a.baseline) ? a.baseline.map(String) : []);
+  const shown = (el: any) =>
+    !!(el && (el.offsetWidth || el.offsetHeight || (el.getClientRects && el.getClientRects().length)));
+  const els: any[] = [];
+  const walk = (r: any) => {
+    let all: any[] = [];
+    try {
+      all = [...r.querySelectorAll("*")];
+    } catch (_) {
+      return;
+    }
+    for (const el of all) {
+      els.push(el);
+      if (el.shadowRoot) walk(el.shadowRoot);
+    }
+  };
+  walk(doc);
+  let newKeyLike = 0;
+  const scan = (s: any) => {
+    for (const m of String(s == null ? "" : s).match(KEY_RE) || []) if (!base.has(m)) newKeyLike++;
+  };
+  scan(doc.body ? doc.body.innerText : "");
+  for (const el of els) {
+    if (/^(INPUT|TEXTAREA)$/.test(el.tagName)) scan(el.value);
+  }
+  const preEls = g.__ksPreEls, preHidden = g.__ksPreHidden;
+  const fresh = (el: any) => !preEls || !preEls.has(el) || !!(preHidden && preHidden.has(el));
+  const CONSENT = /cookie|consent|tracking technologies/i;
+  const KEY_MADE =
+    /\b(created|generated|copy|won'?t be (shown|able)|only (be )?shown once|save (it|this|your)|make sure to copy|keep it (safe|secret))\b/i;
+  const editable = (f: any) => {
+    const tag = String(f.tagName || "");
+    const type = String((f.getAttribute && f.getAttribute("type")) || "text").toLowerCase();
+    if (tag === "TEXTAREA") return shown(f) && !f.readOnly && !f.disabled;
+    return tag === "INPUT" && ["text", "", "email", "url", "number"].includes(type) && shown(f) && !f.readOnly &&
+      !f.disabled && !(f.closest && f.closest("[role=search]"));
+  };
+  const DLG = '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open], form';
+  const boxes = els.filter((d: any) => {
+    try {
+      return d.matches(DLG) && shown(d);
+    } catch (_) {
+      return false;
+    }
+  });
+  const formOpened = boxes.some((d: any) => {
+    const t = String(d.innerText || "").slice(0, 3000);
+    if (CONSENT.test(t) || KEY_MADE.test(t)) return false;
+    const fields = [...d.querySelectorAll("input, textarea")].filter(editable);
+    if (!fields.length) return false;
+    // the box itself appeared (or was shown) after the click, or a field in it did
+    if (!fresh(d) && !fields.some(fresh)) return false;
+    return [...d.querySelectorAll("button, [role=button], input[type=submit]")].some(shown);
+  });
+  return { newKeyLike, formOpened };
+}
+
+/**
+ * MAIN world. Before a drive click that follows an approved mint (an eye / "Show" button): remember the elements that
+ * show a masked value right now (bullets or asterisks in their own text, or a filled password-type field). readKey
+ * then also looks in exactly those elements: a key that appears there replaced the mask after the mint, which is a
+ * key that appeared after the mint (Hyperbolic shows the new key masked in the dialog until its eye is pressed).
+ * Returns how many; never a value.
+ */
+export function markMasked(): number {
+  const g: any = globalThis as any;
+  const doc: any = g.document;
+  const MASK = /[•*·●]{4,}/;
+  const out: any[] = [];
+  const walk = (r: any) => {
+    let all: any[] = [];
+    try {
+      all = [...r.querySelectorAll("*")];
+    } catch (_) {
+      return;
+    }
+    for (const el of all) {
+      if (el.shadowRoot) walk(el.shadowRoot);
+      if (/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(el.tagName)) continue;
+      if (el.tagName === "INPUT" || el.tagName === "TEXTAREA") {
+        const type = String(el.getAttribute("type") || "").toLowerCase();
+        if ((type === "password" && String(el.value || "")) || MASK.test(String(el.value || ""))) out.push(el);
+        continue;
+      }
+      let own = "";
+      for (const n of el.childNodes || []) if (n.nodeType === 3) own += n.textContent;
+      if (MASK.test(own)) out.push(el);
+    }
+  };
+  walk(doc);
+  g.__ksMaskedEls = out.slice(0, 50);
+  return g.__ksMaskedEls.length;
 }
 
 // ---------------------------------------------------------------- in-page: settling fade-ins

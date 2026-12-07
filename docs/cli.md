@@ -83,6 +83,7 @@ keystand facts import <file> [--json]         # rows with status `elsewhere`: li
 keystand recipe lint [files] [--user]  # the rules every shared recipe passes (exit 1 on errors)
 keystand recipe list [--json]          # every usable recipe: source, feed version, level, what it shadows
 keystand recipe show <site>            # the exact recipe `get` would run, with its meta
+keystand recipe probe-check <site>     # (Deno) its check with a made-up key: 401/403 exit 0, 2xx (public) exit 1, else 3
 keystand recipe test [<site>|--all] [--json [--with-account]] [--dry-run]   # canary (Deno: recipe test <site> [--v2])
 keystand sites test …                  # alias of recipe test
 keystand recipe rm <site>              # delete your own recipe so the official one takes over

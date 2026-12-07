@@ -268,6 +268,60 @@ Deno.test({
 });
 
 Deno.test({
+  name: "helper: learn undo drops a recorded mint that made nothing (no key, no row); never one that made a key",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  fn: async () => {
+    const t = await boot();
+    await Deno.writeTextFile(
+      `${t.kr}/config.json`,
+      JSON.stringify({ version: 1, policy: { mint_approval: "trusted" } }),
+    );
+    try {
+      let answer: Obj = { status: "ok", keyFound: false, nothingMade: true, newRows: [] };
+      t.setAnswer((j) => {
+        const s = snapAnswer(j);
+        if (s) return s;
+        if (j.cmd === "open") return { data: { status: "ok", url: j.args.url, title: "Keys" } };
+        if (j.cmd === "learn-mint") return { data: answer };
+        return { data: {} };
+      });
+      let r = await t.asCli("POST", "/learn/start", { site: "mockdash", startUrl: "https://app.mockdash.dev/keys" });
+      assertEquals(r.status, 200, JSON.stringify(r.body));
+      await t.asCli("POST", "/drive/snapshot", {});
+      r = await t.asCli("POST", "/learn/mint", { ref: "e1" });
+      assertEquals([r.status, r.body.keyFound], [200, false], JSON.stringify(r.body));
+      r = await t.asCli("POST", "/learn/undo", {});
+      assertEquals(r.status, 200, JSON.stringify(r.body));
+      assertEquals([r.body.minted, r.body.steps.map((s: Obj) => s.type)], [false, ["navigate"]]);
+      assert(String(r.body.note).includes("made no key"), r.body.note);
+      // a key-like string or a row appeared (nothingMade false), a key was rejected, or a key was read: final
+      for (
+        const a of [
+          { status: "ok", keyFound: false, newRows: [] },
+          { status: "ok", keyFound: false, nothingMade: true, newRows: ["sk-…abcd"] },
+          { status: "ok", keyFound: false, nothingMade: true, keyRejected: "not key-shaped", newRows: [] },
+          { status: "ok", keyFound: true, keyLength: 40, foundIn: "dom", newRows: [] },
+        ]
+      ) {
+        answer = a;
+        await t.asCli("POST", "/drive/snapshot", {});
+        r = await t.asCli("POST", "/learn/mint", { ref: "e1" });
+        assertEquals(r.status, 200, JSON.stringify(r.body));
+        r = await t.asCli("POST", "/learn/undo", {});
+        assertEquals(r.status, 409, JSON.stringify(a));
+        assert(r.body.error.includes("can't be undone"));
+        // start over for the next case
+        r = await t.asCli("POST", "/learn/start", { site: "mockdash", startUrl: "https://app.mockdash.dev/keys" });
+        assertEquals(r.status, 200, JSON.stringify(r.body));
+      }
+    } finally {
+      await t.stop();
+    }
+  },
+});
+
+Deno.test({
   name: "helper: open redirected off the domains names the host; an extension that doesn't know a job says reload",
   sanitizeOps: false,
   sanitizeResources: false,

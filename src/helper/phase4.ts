@@ -27,12 +27,14 @@ import {
   type Driver,
   jobMinEngine,
   keyFlags,
+  listUrlOf,
   recipePrefix,
   recipeValidUntil,
   revokeGate,
   revokeJobArgs,
   revokeTrusted,
   siteRecord,
+  textIdFor,
   validateKey,
   valueKnownOf,
 } from "./sitekeys.ts";
@@ -364,6 +366,13 @@ export async function getRoute(h: Helper, b: Obj): Promise<Res> {
         newRows = news;
         byId = true;
       }
+      // no masked key, row text or attribute id, but the site shows its own key id as text (Cartesia's shortened
+      // internal id) in the one new row, next to our label: that id plus the name pins the row (textIdFor)
+      const textId = !newRows.length && news.length === 1 && lab ? textIdFor(news[0], key, lab) : null;
+      if (textId) {
+        newRows = news;
+        byId = true;
+      }
       const disp = seen.rowDisplays;
       const after = Array.isArray(disp)
         ? disp.filter((x: any) => typeof x === "string").map((x: string) => ({ display: x }))
@@ -378,6 +387,13 @@ export async function getRoute(h: Helper, b: Obj): Promise<Res> {
             rowMatch,
           });
           e.row = { grade: "EXACT", evidence: ["creation-diff"] };
+          if (!e.siteRecord.rowBy && textId) {
+            e.siteRecord.textId = textId;
+            e.siteRecord.rowBy = "textId";
+          }
+          // the list the new row was on (per-account ids in its path): a revoke opens it (listUrlOf validates)
+          const lu = listUrlOf(seen.listUrl, recipe, key);
+          if (lu) e.siteRecord.listUrl = lu;
         }
         if (typeof seen.account === "string" && seen.account) e.ownerAccountId ??= seen.account;
       });
@@ -625,12 +641,13 @@ export async function matchRoute(h: Helper, b: Obj): Promise<Res> {
     const [recipe] = await resolveRecipe(e.site, { ...h.o.places, warn: () => {} });
     const secret = await fl.readKey(e.id);
     const key = secret ? secret.revealStr() : null;
-    if (!key || !recipe?.keysPage) {
+    const listUrl = key ? listUrlOf(e.siteRecord?.listUrl, recipe, key) : null;
+    if (!key || !recipe || !(listUrl || recipe.keysPage)) {
       return [400, { error: "need a readable copy of the key (keystand where) and a keysPage in the recipe" }];
     }
     const rt = await h.route(null, e.site, null);
     if (rt.error) return [409, { error: rt.error, kind: rt.kind, profiles: rt.candidates }];
-    const r = await h.dispatch("keyrows", { url: recipe.keysPage, recipe }, {
+    const r = await h.dispatch("keyrows", { url: listUrl ?? recipe.keysPage, recipe }, {
       profile: rt.target,
       site: e.site,
       seconds: 120,
@@ -657,10 +674,24 @@ export async function matchRoute(h: Helper, b: Obj): Promise<Res> {
       rowMatch = renderRowText(recipe.revoke?.rowText, name, key);
       [row, how] = matchRows(rows as any, key, prefix, name, rowMatch) as any;
     }
+    // a row pinned at creation by the site's id shown as text: the same id and our name in exactly one row; the
+    // confidence stays what it was (never upgraded)
+    const tid = e.siteRecord?.rowBy === "textId" && typeof e.siteRecord.textId === "string"
+      ? e.siteRecord.textId
+      : null;
+    const nm = labels.siteLabel(e);
+    if (!row && tid && nm) {
+      const hit = rows.filter((x) =>
+        Array.isArray(x.textIds) && x.textIds.includes(tid) && String(x.text ?? "").includes(nm)
+      );
+      if (hit.length === 1) [row, how] = [hit[0], ["text-id+name", e.siteRecord.confidence]];
+    }
     let rec: Obj | null = null;
     if (row) {
       rec = siteRecord(row, how[0], how[1], { rows, key, rowMatch: how[0] === "label+key-suffix" ? rowMatch : null });
       if (known) rec.matchedBy = e.siteRecord.matchedBy + " + site-key-id";
+      if (how[0] === "text-id+name" && !rec.rowBy) Object.assign(rec, { textId: tid, rowBy: "textId" });
+      if (listUrl) rec.listUrl = listUrl;
       await fl.ledger.update(e.id, (x) => {
         x.siteRecord = rec;
       });

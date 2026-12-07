@@ -54,6 +54,8 @@ export const TARGETS: [string, string, string[], string | null][] = [
     "settleTarget",
     "declineConsent",
     "createFormOpen",
+    "mintAftermath",
+    "markMasked",
   ], "KR6"],
 ];
 

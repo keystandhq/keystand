@@ -100,7 +100,34 @@ export const STEP_KEYS: Record<string, Set<string>> = {
 export const REVEAL_KEYS = new Set(["text", "selector", "scope"]);
 export const CONFIRM_TYPE_RE = /^(?:\{label\}|\{siteLabel\}|[A-Za-z]{1,20})$/;
 export const EXPIRY_KEYS = new Set(["days", "note"]);
-export const CHECK_KEYS = new Set(["url", "header", "value", "method", "body", "note"]);
+export const CHECK_KEYS = new Set(["url", "header", "value", "method", "body", "headers", "note"]);
+
+// check.headers: a few extra, fixed, non-secret request headers some APIs require (Runway: X-Runway-Version). Names
+// from a narrow pattern, never one the client or the auth header owns; values literal (no {key}, no $ENV, no
+// template), short and plain. The key only ever goes in check.header / check.value.
+export const CHECK_HEADER_NAME_RE = /^[A-Za-z][A-Za-z0-9-]{1,40}$/;
+export const CHECK_HEADER_VALUE_RE = /^[A-Za-z0-9 ._:\/=,;+-]{1,100}$/;
+const CHECK_HEADER_RESERVED =
+  /^(authorization|proxy-.*|cookie|set-cookie|host|content-length|content-type|transfer-encoding|connection|user-agent|origin|referer|sec-.*|x-forwarded-.*|x-real-ip|forwarded|te|upgrade|keep-alive|expect)$/i;
+export function checkHeadersProblems(h: unknown, authHeader: string): string[] {
+  if (!isObj(h)) return ["check.headers: an object of header name -> literal value"];
+  const names = Object.keys(h);
+  const E: string[] = [];
+  if (names.length > 4) E.push("check.headers: at most 4");
+  for (const n of names) {
+    const v = (h as Obj)[n];
+    if (!CHECK_HEADER_NAME_RE.test(n)) E.push(`check.headers: bad header name '${n.slice(0, 50)}'`);
+    else if (CHECK_HEADER_RESERVED.test(n) || n.toLowerCase() === String(authHeader).toLowerCase()) {
+      E.push(`check.headers: '${n}' isn't allowed (the client or check.header sets it)`);
+    }
+    if (!isStr(v) || !CHECK_HEADER_VALUE_RE.test(v)) {
+      E.push(
+        `check.headers.${n.slice(0, 50)}: a literal value (letters, digits, spaces and . _ : / = , ; + -; at most 100)`,
+      );
+    }
+  }
+  return E;
+}
 export const EMAIL_VERIFY_KEYS = new Set(["method", "from", "note"]);
 export const REVOKE_KEYS = new Set([
   "rowButton",
@@ -639,6 +666,9 @@ export function lintTail(c: Ctx): void {
         for (const m of findAll(PLACEHOLDER_RE_G, pyStr(truthy(chk[k]) ? chk[k] : ""))) {
           if (m[0] !== "{key}") W.push(`check.${k}: unsupported placeholder ${m[0]}`);
         }
+      }
+      if ("headers" in chk) {
+        E.push(...checkHeadersProblems(chk.headers, isStr(chk.header) ? chk.header : "Authorization"));
       }
     }
   }

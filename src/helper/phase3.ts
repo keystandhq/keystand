@@ -48,6 +48,7 @@ import {
 } from "../learn/learn.ts";
 import type { Helper, Session } from "./server.ts";
 import { jobPolicy } from "./policy.ts";
+import { probeCheck } from "./check.ts";
 import { deny as denyPolicy, type EnumName, type Policy } from "../core/policy.ts";
 
 type Obj = Record<string, any>;
@@ -491,6 +492,8 @@ export async function learnMint(h: Helper, b: Obj): Promise<Res> {
   }
   L.minted = true;
   L.keySeen = !!d.keyFound;
+  L.mintEmpty = d.nothingMade === true && !d.keyFound && typeof d.keyRejected !== "string" &&
+    !(Array.isArray(d.newRows) && d.newRows.length);
   const guard = hooks.readKeyGuard({ site: s.site, prefix, foundIn: d.foundIn ?? null });
   L.steps.push(withNotes(step.step, verdict.notes));
   if (!guard) L.steps.push(readKeyStep(prefix));
@@ -507,12 +510,28 @@ export async function learnMint(h: Helper, b: Obj): Promise<Res> {
       ...(typeof d.keyRejected === "string" ? { keyRejected: d.keyRejected } : {}),
       recorded: L.steps.length,
       ...(guard ? { readKey: `not recorded: ${guard}` } : {}),
+      // how a revoke can find the new row again (fixed words from the extension; never a value)
+      ...(d.keyFound
+        ? {
+          revokeRow: typeof d.rowPin === "string" && Object.hasOwn(ROW_PIN, d.rowPin)
+            ? ROW_PIN[d.rowPin]
+            : ROW_PIN.none,
+        }
+        : {}),
       note: d.keyFound
         ? "the key is held by the extension for the live test (learn test); it is never shown to the agent"
         : "no key appeared after the click: snapshot to see the page (a dialog may need a 'Show' or 'Copy' click)",
     }),
   ];
 }
+
+const ROW_PIN: Record<string, string> = {
+  "site-key-id": "pinnable: the new row carries the site's own key id",
+  "display": "pinnable if its masked key is unique on the page",
+  "text-id": "pinnable: the row shows the site's key id as text; a revoke also needs the key's name in that row",
+  none: "not pinnable: the new row shows no key id or masked key (a name alone never pins a revoke); " +
+    "a recipe revoke.rowText with {label} and a key suffix may, if the site shows one",
+};
 
 export async function learnFinish(h: Helper, b: Obj): Promise<Res> {
   const s = learning(h, b);
@@ -542,6 +561,19 @@ export async function learnFinish(h: Helper, b: Obj): Promise<Res> {
     const risk = recipeRisk(built, { registry: (h.o.registry as any) ?? null });
     return [422, { error: "the recorded recipe fails lint; nothing saved", lint: { errors, warnings }, risk }];
   }
+  // A check must reject a made-up key of the right shape before it is saved: one that answers 2xx to anyone would call
+  // every dead key valid (Novita's public model list, 2026-12-08). Unclear (offline, 404) is saved with a warning.
+  let checkProbe: string | null = null;
+  if (recipe.check) {
+    checkProbe = await probeCheck(recipe, L.priors.prefix, h.o.fetchFn ?? fetch);
+    if (checkProbe === "public") {
+      return [422, {
+        error: "the recipe's check answers 2xx to a made-up key, so it can't tell a dead key from a live one; " +
+          "nothing saved. Point check.url at an endpoint that needs the key (an account, balance or usage endpoint)",
+        kind: "check-public",
+      }];
+    }
+  }
   // §5.5 / §5.2: a risky recipe, or one learned in a session that saw a hostile page, is saved only after a popup Approve
   const review = await reviewRecipeSave(h, s.site, built, {
     brief: await loadBrief(h, s.site),
@@ -565,6 +597,7 @@ export async function learnFinish(h: Helper, b: Obj): Promise<Res> {
     steps: recipe.steps.length,
     verified: recipe.verified.level,
     lint: { errors, warnings },
+    ...(checkProbe ? { checkProbe } : {}),
     risk,
     ...(review.approved ? { approved: true } : {}),
     next: test
@@ -586,7 +619,23 @@ export async function learnUndo(h: Helper, b: Obj): Promise<Res> {
   const last = L.steps[L.steps.length - 1];
   if (!last) return [409, { error: "nothing recorded" }];
   if (isStep(last, "readKey") || isStep(last, "mint")) {
-    return [409, { error: "the mint is recorded and can't be undone (a key was made); start a new learn session" }];
+    // A mint click that made nothing the extension could see (no key read, no key-like text, no new row) can be
+    // undone: the mint and its readKey go, and the next learn mint asks for approval again like any mint.
+    if (!L.mintEmpty || L.keySeen) {
+      return [409, { error: "the mint is recorded and can't be undone (a key was made); start a new learn session" }];
+    }
+    if (isStep(last, "readKey")) L.steps.pop();
+    const m = L.steps[L.steps.length - 1];
+    if (m && isStep(m, "mint")) L.steps.pop();
+    L.minted = false;
+    L.keySeen = false;
+    L.mintEmpty = false;
+    await saveLearn(h, L);
+    return [200, {
+      ...learnView(s),
+      note: "the mint click made no key (no key read, no new row), so it was dropped; if the site did make one after " +
+        "all, it shows on the keys page: delete it there",
+    }];
   }
   L.steps.pop();
   await saveLearn(h, L);

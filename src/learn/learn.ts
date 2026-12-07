@@ -40,6 +40,9 @@ export interface LearnState {
   steps: Obj[];
   minted: boolean; // the mint click happened
   keySeen: boolean; // readKey found a key after it
+  // the recorded mint made nothing the extension could see: no key read, no key-like text, no new row (learn undo may
+  // then drop it)
+  mintEmpty?: boolean;
   startedAt: string;
 }
 

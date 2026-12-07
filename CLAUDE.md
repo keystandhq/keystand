@@ -184,7 +184,10 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
 - Confidence is certain or strong.
 - The row identity is known (`siteRecord.rowBy`): the site key ID; or, when the page has no non-key-like ID, a
   masked display exactly one row shows (and, with the key, exactly one display fits); or the recipe's `rowText`
-  filled with our label and key suffix, found in exactly one row. Never a row position or a name alone.
+  filled with our label and key suffix, found in exactly one row; or (`textId`, pinned at creation) the site's key ID
+  shown only as text, which no other row shows, with no 5 characters of the key, AND our key's name in that one row
+  and no other. Never a row position or a name alone. The revoke opens `siteRecord.listUrl` (the keys list the row
+  was seen on: https on the recipe's domains, origin + path only, nothing of the key) when kept, else `keysPage`.
 - Exactly one row matches, and the clicked row's display equals the ledger's.
 - Every other identity the ledger has (`expectDisplay`, `expectRowText`, the key's name) is checked in the page
   **before** the row is clicked. Structural attributes (`data-component`, `data-source-file`, test ids, CamelCase

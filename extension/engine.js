@@ -198,9 +198,12 @@ function doStep(step) {
   // look in shadow roots only when the light DOM had no match at all: any other button on the page hid a labelled
   // button in a shadow root; click lab 2026-12-07.) Light-DOM matches come first, so a selector step that matched in
   // the light DOM before still takes the same element.
+  // Same-origin frames too (an auth form in an iframe the snapshot shows with refs), after the page's own matches;
+  // a frame of another origin has no readable document and is never entered.
   const deepQuery = (sel) => {
     const out = [];
     try { out.push(...document.querySelectorAll(sel)); } catch (_) { return []; }
+    const frames = [];
     const walk = (r) => {
       let all = [];
       try { all = r.querySelectorAll("*"); } catch (_) { return; }
@@ -209,9 +212,17 @@ function doStep(step) {
           try { out.push(...el.shadowRoot.querySelectorAll(sel)); } catch (_) {}
           walk(el.shadowRoot);
         }
+        if (el.tagName === "IFRAME" || el.tagName === "FRAME") frames.push(el);
       }
     };
     walk(document);
+    for (let i = 0; i < frames.length && i < 20; i++) {
+      let d = null;
+      try { d = frames[i].contentDocument; } catch (_) {}
+      if (!d || !d.documentElement) continue;
+      try { out.push(...d.querySelectorAll(sel)); } catch (_) { continue; }
+      walk(d);
+    }
     return out;
   };
   // Remember key-like strings already on the page so readKey can spot the new one.
@@ -760,7 +771,13 @@ function readKey(step) {
     const row = window.__ksNewRow;
     return row && row.isConnected ? pick(collect(row)) : null;
   };
-  const order = step.rowScope ? [fromRow, fromDialog] : [fromDialog, fromRow];
+  // The elements that showed a masked value right before a reveal click after the mint (KR6.markMasked): a key now in
+  // one of them replaced the mask, so it appeared after the mint (Hyperbolic's eye button). Only those elements.
+  const fromUnmasked = () => {
+    const mk = Array.isArray(window.__ksMaskedEls) ? window.__ksMaskedEls.filter((el) => el && el.isConnected) : [];
+    return mk.length ? pick(mk.flatMap(collect)) : null;
+  };
+  const order = step.rowScope ? [fromRow, fromDialog, fromUnmasked] : [fromDialog, fromRow, fromUnmasked];
   for (const f of order) {
     const k = f();
     if (k) return done(k);
@@ -803,6 +820,7 @@ function markPreMint(a) {
   window.__ksPreHidden = new WeakSet(els.filter(hiddenNow));
   window.__ksMintBox = null;
   window.__ksNewRow = null;
+  window.__ksMaskedEls = null;
   window.__ksRevealCopy = false;
   window.__ksClipMark = (window.__keystandClip || []).length;
   const all = [];
@@ -991,7 +1009,7 @@ function revealKey(r) {
 // can swallow the new key into "already seen" and readKey then refuses it as not new.
 function clearRunState() {
   const gone = [];
-  for (const k of ["__ksBaseline", "__ksPreMint", "__ksPreEls", "__ksMintBox", "__ksPendingSelect", "__ksRevealCopy"]) {
+  for (const k of ["__ksBaseline", "__ksPreMint", "__ksPreEls", "__ksMintBox", "__ksMaskedEls", "__ksPendingSelect", "__ksRevealCopy"]) {
     if (k in window) { delete window[k]; gone.push(k); }
   }
   return { cleared: gone };
@@ -1178,6 +1196,16 @@ async function listKeyRows(opts) {
           .replace(/\s+/g, " ").trim().slice(0, 60)).filter((s) => s),
     });
   }
+  // The site's own key id shown only as text (Cartesia's shortened internal id): tokens of the row's text that look
+  // like an id (6-40 characters, letters and at least two digits, no mask bullets, not a date or a duration) and
+  // that no other row shows. Kept apart from `ids` (attribute ids): the helper decides whether one may pin the row
+  // (never our own label, never any piece of the key), and a revoke by it also needs our key's name in the row.
+  const TOKEN = /^[A-Za-z0-9][A-Za-z0-9_\-]*(?:…|\.{3})?[A-Za-z0-9_\-]*$/;
+  const tokensOf = (t) => [...new Set(String(t || "").split(/[\s()\[\],;:|"'<>]+/).map((x) => x.replace(/[.]+$/, "")))]
+    .filter((x) => x.length >= 6 && x.length <= 40 && TOKEN.test(x) && /[A-Za-z]/.test(x) && (x.match(/\d/g) || []).length >= 2
+      && !/^\d{4}-\d{2}/.test(x) && !/^\d+(?:[a-z]{1,4})$/i.test(x) && !/\[KEY/.test(x));
+  for (const r of rows) r.textIds = tokensOf(r.text);
+  for (const r of rows) r.textIds = r.textIds.filter((x) => rows.filter((o) => o.text.includes(x)).length === 1).slice(0, 4);
   if (opts && opts.newRow) {
     // After a mint: mark the ONE row that isn't in the pre-mint list (opts.newRow.before, background.js's "before"
     // rows) as window.__ksNewRow, for revealKey {scope: "row"} and
@@ -1213,10 +1241,13 @@ async function listKeyRows(opts) {
       }
       return "";
     };
-    const by = want.siteKeyId ? "siteKeyId" : want.display ? "display" : want.rowText ? "rowText" : null;
+    const by = want.siteKeyId ? "siteKeyId" : want.display ? "display" : want.rowText ? "rowText" : want.textId ? "textId" : null;
     if (!by) return { clicked: false, reason: "no row identity" };
+    // textId (the site's key id shown only as text) never pins a row alone: our key's name must be in that row too
+    if (by === "textId" && !want.name) return { clicked: false, reason: "a text id needs the key's name" };
     const matches = rows.filter((r) => (by === "siteKeyId" ? idOf(r) === want.siteKeyId
-      : by === "display" ? r.display === want.display : squash(r.text).includes(squash(want.rowText))));
+      : by === "display" ? r.display === want.display : by === "textId" ? (r.textIds || []).includes(want.textId)
+      : squash(r.text).includes(squash(want.rowText))));
     if (matches.length !== 1) return { clicked: false, reason: `${matches.length} rows match` };
     const row = matches[0];
     // A "row" that holds or sits inside another row is not one key's row (an over-wide climb).
@@ -1244,6 +1275,9 @@ async function listKeyRows(opts) {
     };
     if (want.name && !has(row.el.innerText || row.text, want.name) && rows.some((r) => r !== row && has(r.el.innerText || r.text, want.name))) {
       return { clicked: false, reason: "another row shows our key's name" };
+    }
+    if (by === "textId" && (!has(row.el.innerText || row.text, want.name) || rows.some((r) => r !== row && has(r.el.innerText || r.text, want.name)))) {
+      return { clicked: false, reason: "the row with that id doesn't show our key's name (alone)" };
     }
     const norm = (x) => (x || "").replace(/\s+/g, " ").trim().toLowerCase();
     const alts = (Array.isArray(want.text) ? want.text : [want.text]).map(norm).filter(Boolean);

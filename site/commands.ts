@@ -753,6 +753,14 @@ export const REF: Record<string, Ref> = {
     examples: [["keystand recipe show groq"]],
     related: ["recipe list", "recipe test"],
   },
+  "recipe probe-check": {
+    group: "recipes",
+    summary:
+      "Calls a recipe's check with a made-up key of its shape: it must be refused (401/403). A check that answers 2xx to anyone can't tell a dead key from a live one.",
+    flags: [["<site>", "The site."]],
+    examples: [["keystand recipe probe-check groq"]],
+    related: ["recipe show", "recipe lint"],
+  },
   "recipe test": {
     group: "recipes",
     summary:

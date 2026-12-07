@@ -188,3 +188,77 @@ Deno.test('a Cloudflare account id labelled "Account ID" on dash.cloudflare.com 
     "https://dash.cloudflare.com/[KEY-LIKE … 33 chars]/ and https://dash.cloudflare.com/[KEY-LIKE sk-… 48 chars]",
   );
 });
+
+// ---- controls the snapshot used to miss (learning runs 2026-12-08: Jina, Zilliz, Weaviate, Ideogram) ----
+
+Deno.test("open shadow roots are walked (slots show what is assigned to them); refs carry a pierce/ selector", () => {
+  const host = h("auth-widget", {}, h("span", { slot: "title" }, "Sign in to Lab"));
+  const slot = h("slot", { name: "title" });
+  slot.assignedNodes = () => host.childNodes;
+  const btn = h("button", { id: "go" }, "Continue with Google");
+  const sr: N = { nodeType: 11, host, childNodes: [h("h2", {}, slot), btn] };
+  btn.getRootNode = () => sr;
+  host.shadowRoot = sr;
+  const s = snap(h("body", {}, host));
+  assertEquals(s.text.split("\n"), [
+    '- heading "Sign in to Lab" [level=2]',
+    '- button "Continue with Google" [ref=e1]',
+  ]);
+  assertEquals(s.refs.e1.selectors[2], ["pierce/#go"]);
+});
+
+Deno.test("a same-origin frame's document is walked; a frame of another origin stays closed", () => {
+  const inner = h("body", {}, h("label", { for: "em" }, "Email"), h("input", { id: "em", type: "email" }));
+  const fr = h("iframe", { id: "auth" });
+  fr.contentDocument = { body: inner, documentElement: h("html", {}, inner) };
+  const other = h("iframe", { title: "elsewhere" });
+  Object.defineProperty(other, "contentDocument", {
+    get() {
+      throw new Error("SecurityError");
+    },
+  });
+  const s = snap(h("body", {}, fr, other));
+  assertEquals(s.text.split("\n"), ['- text: "Email"', '- textbox "Email" [ref=e1]']);
+});
+
+Deno.test("aria-hidden left on an app root (no modal open) is walked when it holds controls; under a modal it isn't", () => {
+  const app = () =>
+    h(
+      "div",
+      { id: "root", "aria-hidden": "true" },
+      h("nav", {}, h("a", { href: "/keys" }, "API keys"), h("span", { "aria-hidden": "true" }, "chevron_right")),
+      h("button", {}, h("span", { "aria-hidden": "true" }, "add"), "New key"),
+    );
+  const s = snap(h("body", {}, app(), h("div", { "aria-hidden": "true" }, "decorative")));
+  assertEquals(s.text.split("\n"), [
+    "- navigation:",
+    '  - link "API keys" [ref=e1]',
+    '- button "New key" [ref=e2]',
+  ]);
+  const modal = snap(
+    h("body", {}, app(), h("div", { role: "dialog", "aria-modal": "true" }, h("button", {}, "Close"))),
+  );
+  assertEquals(modal.text.split("\n"), ["- dialog [ref=e1]:", '  - button "Close" [ref=e2]']);
+});
+
+Deno.test("clickable things with no control role get a ref: <a> without href and a handler, tabindex items", () => {
+  const s = snap(
+    h(
+      "body",
+      {},
+      h("a", { onclick: "go()" }, "Continue with GitHub"),
+      h("div", { role: "listitem", tabindex: "0" }, h("span", {}, "Billing")),
+      h("div", { tabindex: "0" }, h("button", {}, "Inner")), // holds a real control: that one gets the ref
+      h("div", { tabindex: "-1" }, "Not focusable"),
+      h("a", {}, "plain text in an anchor"),
+      h("div", { onclick: "x()" }, "y".repeat(120)), // too long to be a control's name
+    ),
+  );
+  const lines = s.text.split("\n");
+  assertEquals(lines.slice(0, 3), [
+    '- link "Continue with GitHub" [ref=e1]',
+    '- button "Billing" [ref=e2]',
+    '- button "Inner" [ref=e3]',
+  ]);
+  assertEquals(Object.keys(s.refs).length, 3, s.text);
+});
