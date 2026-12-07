@@ -38,6 +38,7 @@ export const CHECK_HOSTS: readonly string[] = [
   "api.cursor.com",
   "api.cohere.com",
   "api.deepgram.com",
+  "api.doppler.com",
   "api.deepseek.com",
   "api.elevenlabs.io",
   "api.exa.ai",
