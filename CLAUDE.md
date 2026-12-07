@@ -66,7 +66,7 @@ intentional differences: `tests/deno/DIFFERENCES.md`.
 |---|---|
 | `keystand-py` + `kgstores/` | Python helper + CLI (stdlib only at runtime; `cryptography` optional) and the stores, ledger, flow, rotate, where |
 | `src/` | Deno build: `core/`, `helper/`, `cli/`, `mcp/`, `learn/`, `extension/` (TS built into `extension/*.js`) |
-| `extension/` | Chrome MV3: `background.js` (jobs, replay, drive, trusted clicks), `engine.js` (in-page functions), `net-hook.js`, `clipboard-hook.js`, `recorder.js`, `popup.*`, `welcome.*` (disclosure + consent), `bundled.js`, `scrub.js`, `probe.js`, generated `replay.js`/`snapshot.js`; store listing and permission justifications: [docs/store-listing.md](docs/store-listing.md) |
+| `extension/` | Chrome MV3: `background.js` (jobs, replay, drive, trusted clicks), `engine.js` (in-page functions), `net-hook.js`, `clipboard-hook.js`, `recorder.js`, `popup.*`, `welcome.*` (setup page: install, the one consent, pair), `bundled.js`, `scrub.js`, `probe.js`, generated `replay.js`/`snapshot.js`; store listing and permission justifications: [docs/store-listing.md](docs/store-listing.md) |
 | `recipes/` (+ `recipes/v2/` generated) | first-party library, CC-BY-4.0 |
 | `briefs/`, `patterns/`, `sites/registry.json` | per-site docs facts, key pattern catalog, domain registry |
 | `site/` | the public website generator |
@@ -152,8 +152,9 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
 - **Chrome Web Store invariants** ([docs/store-listing.md](docs/store-listing.md)): the extension fetches nothing but
   the helper on 127.0.0.1; no always-on content scripts (`net-hook.js`/`clipboard-hook.js` are registered on demand by
   `hookSites` for the domains Keystand ran on, never Gmail/providers; `recorder.js` is injected into the learn tab);
-  nothing happens before the welcome-page consent (`consent.version` = `CONSENT_VERSION`), and Gmail is read only with
-  the extension's own `gmailConsent` on as well. Keep the permission table in store-listing.md matching the manifest.
+  nothing happens before the one consent to automation on the setup page (`consent.version` = `CONSENT_VERSION`; it
+  covers reading emailed codes, the CLI's `email_codes`/`magic_links` are the switches; once paired the helper records
+  it in `~/.keystand/consents.json`). Keep the permission table in store-listing.md matching the manifest.
 - **Recipes are declarative data; no remote code, ever.** The feed only adds data the engine interprets (`textRe`
   is data too: lint-limited, anchored).
 - **A recipe acts only on its own `domains`**: the extension refuses goto/click/fill elsewhere (login/SSO pages

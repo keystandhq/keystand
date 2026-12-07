@@ -136,23 +136,88 @@ function onDomain(url, domains) {
 }
 
 // ---------- consent and on-demand content scripts (docs/store-listing.md) ----------
-// The disclosure the person agreed to on welcome.html ("I agree"). Until they agree to this version the extension
-// takes no helper jobs, doesn't pair, handles no key and drives no page. Reading Gmail has its own consent on top
-// (off by default, welcome page or popup), in addition to the CLI's email_codes / magic_links settings.
-const CONSENT_VERSION = "disclosure-1";
-const GMAIL_CONSENT_VERSION = "gmail-1";
+// The one consent, to automation, on welcome.html step 2 ("I agree"): signing in, signing up and reading emailed
+// codes to sign up. Until the person agrees to this version the extension takes no helper jobs, doesn't pair (or
+// even look for the helper), handles no key, drives no page and never opens Gmail. What automation may do after that
+// is the CLI's `keystand settings` (sign_in, sign_up, email_codes, magic_links...): the real switches. Once paired,
+// the record {version, at, termsVersion} is also sent to the helper (POST /consent), which keeps it in ~/.keystand.
+// "disclosure-1" (+ a separate "gmail-1" switch) was the pre-merge consent: it no longer counts.
+const CONSENT_VERSION = "automation-1";
 async function consented() {
   const c = await get("consent");
   return !!(c && c.version === CONSENT_VERSION);
 }
-async function gmailConsented() {
-  const c = await get("gmailConsent");
-  return !!(c && c.version === GMAIL_CONSENT_VERSION && c.on === true);
-}
 async function needConsent() {
   if (!(await consented())) {
-    throw new RunError("needs-consent", "The Keystand extension is waiting for you to review what it does and agree (click the Keystand icon); nothing was done");
+    throw new RunError("needs-consent", "The Keystand extension is waiting for you to agree to automation (click the Keystand icon); nothing was done");
   }
+}
+
+// ---------- the toolbar: the state at a glance (icon + badge + tooltip) ----------
+// consent: not agreed yet · setup: no helper answers (install or start keystand) · pair: keystand runs but this browser
+// isn't paired · ready · working: a key run is going · you: a human step (sign in, approve, finish by hand) · error: the
+// last run stopped (until the popup dismisses it or another run starts) · rec: learn mode. Icons: tools/make_icons.mjs.
+const TOOLBAR = {
+  consent: { icon: "off", badge: "!", color: "#2f5bea", title: "Keystand: agree to automation to start" },
+  setup: { icon: "off", badge: "SET", color: "#5a6683", title: "Keystand: install or start the keystand helper" },
+  pair: { icon: "", badge: "PAIR", color: "#2f5bea", title: "Keystand: pair this browser (keystand pair <code>)" },
+  ready: { icon: "", badge: "", color: "#2f5bea", title: "Keystand: ready" },
+  working: { icon: "", badge: "RUN", color: "#15803d", title: "Keystand: getting a key" },
+  you: { icon: "attn", badge: "YOU", color: "#b45309", title: "Keystand: needs you" },
+  error: { icon: "error", badge: "ERR", color: "#c2410c", title: "Keystand: the last run stopped" },
+  rec: { icon: "", badge: "REC", color: "#c2410c", title: "Keystand: learning this site" },
+};
+// What the toolbar knows: helper = the Python helper (8799) answered, next = keystand (8798) answered (null: not
+// looked yet); runs = key runs going; human = the badge word of a human wait; error = the last run's {kind, site, at}.
+const look = { helper: null, next: null, runs: 0, human: null, error: null, stop: false };
+// Pure: the one state the toolbar shows. A human step beats a run, a run beats setup/pair, setup beats an old error.
+function toolbarState(f) {
+  if (!f.consent) return { state: "consent" };
+  if (f.recording) return { state: "rec" };
+  if (f.human || f.approvals || f.manual) return { state: "you", badge: f.human || (f.approvals ? "OK?" : "KEY") };
+  if (f.runs) return { state: "working" };
+  if (f.helper === false && f.next === false) return { state: "setup" };
+  if (f.next && !f.paired) return { state: "pair" };
+  if (f.error) return { state: "error" };
+  return { state: "ready" };
+}
+async function toolbarFacts() {
+  const manual = Object.values((await get("manual")) || {}).filter((v) => Date.now() - v.at < 30 * 60 * 1000).length;
+  return { consent: await consented(), recording: !!(await get("recording")), human: look.human, approvals: approvals.size,
+    manual, runs: look.runs, helper: look.helper, next: look.next, paired: !!(await get("nextToken")), error: look.error };
+}
+const iconPaths = (v) => Object.fromEntries([16, 32].map((n) => [n, `icons/icon${v ? "-" + v : ""}-${n}.png`]));
+async function paint() {
+  try {
+    const { state, badge } = toolbarState(await toolbarFacts());
+    const t = TOOLBAR[state];
+    chrome.action.setBadgeText({ text: badge ?? t.badge });
+    chrome.action.setBadgeBackgroundColor({ color: t.color });
+    if (chrome.action.setIcon) Promise.resolve(chrome.action.setIcon({ path: iconPaths(t.icon) })).catch(() => {});
+    if (chrome.action.setTitle) chrome.action.setTitle({ title: badge && state === "you" ? `${t.title} (${badge})` : t.title });
+    return state;
+  } catch (_) { return null; }
+}
+// A key run (popup or helper job) shows "working" while it goes; a failure is the "error" state until dismissed.
+async function asRun(site, fn) {
+  look.runs++;
+  look.error = null;
+  paint();
+  try { return await fn(); }
+  catch (e) {
+    const kind = (e && e.kind) || "unknown";
+    if (kind !== "stopped") look.error = { kind, site: site ? String(site).slice(0, 64) : null, at: Date.now() };
+    throw e;
+  } finally {
+    look.runs--;
+    if (!look.runs) look.stop = false;
+    paint();
+  }
+}
+// The popup's Stop: the next step boundary of every key run throws "stopped" (a run past its create click then
+// becomes "finish by hand", as any failure there does; nothing is retried).
+function checkStop(where = {}) {
+  if (look.stop && look.runs) throw new RunError("stopped", "Stopped from the Keystand popup", where);
 }
 
 // The sites Keystand works on: a recipe's own domains, as match patterns (https only, the domain and its subdomains).
@@ -282,15 +347,14 @@ async function startRecording(tab) {
   await set("rec", { tabId: tab.id, startUrl: tab.url, steps: [], key: null });
   await set("recording", true);
   await injectRecorder(tab.id);
-  chrome.action.setBadgeText({ text: "REC" });
-  chrome.action.setBadgeBackgroundColor({ color: "#d33" });
+  await paint();
   return { ok: true };
 }
 
 async function stopRecording({ site, envVar }) {
   const rec = await get("rec");
   await set("recording", false);
-  chrome.action.setBadgeText({ text: "" });
+  paint();
   if (!rec) return { ok: false, error: "Not recording" };
   if (!rec.key) return { ok: false, error: "No API key was seen while recording. Try again and make sure the key shows on screen or you click Copy." };
   const host = new URL(rec.startUrl).hostname;
@@ -334,10 +398,28 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     if (msg.type === "start-recording") return reply(await startRecording(msg.tab).catch((e) => ({ ok: false, error: String(e.message || e) })));
     if (msg.type === "stop-recording") return reply(await stopRecording(msg));
     if (msg.type === "status") {
+      // Before consent the helper isn't even looked for (welcome.html step 2 comes first).
+      const consent = await consented();
+      if (consent) {
+        [look.helper, look.next] = await Promise.all([serverUp(), nextUp()]);
+        if (look.next && !(await get("nextToken")) && !pollingNext) pollNextLoop(); // make the pair code now
+      }
       const np = await get("nextPair");
-      return reply({ consent: await consented(), gmail: await gmailConsented(),
-        recording: !!(await get("recording")), rec: await get("rec"), recipes: (await get("recipes")) || {}, server: await serverUp(),
-        nextServer: await nextUp(), nextPairCode: np && !(await get("nextToken")) ? np.code : null });
+      const paired = !!(await get("nextToken"));
+      const state = await paint();
+      return reply({ state, consent, recording: !!(await get("recording")), rec: await get("rec"), recipes: (await get("recipes")) || {},
+        server: look.helper === true, nextServer: look.next === true, paired, nextPairCode: np && !paired ? np.code : null,
+        human: look.human, error: look.error, runs: look.runs, stopping: look.stop,
+        autonomy: consent && paired && look.next ? await nextAutonomy() : null });
+    }
+    if (msg.type === "stop-runs") {
+      if (sender.tab) return reply({ ok: false }); // the popup only
+      look.stop = look.runs > 0;
+      return reply({ ok: look.stop });
+    }
+    if (msg.type === "dismiss-error") {
+      look.error = null;
+      return reply({ state: await paint() });
     }
     if (msg.type === "delete-recipe") {
       const all = (await get("recipes")) || {};
@@ -353,7 +435,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     }
     if (msg.type === "run") {
       const res = await resolveRecipe(msg.site);
-      try { return reply({ ok: true, key: (await runRecipe(msg.site, { recipe: res && res.recipe })).key }); }
+      try { return reply({ ok: true, key: (await asRun(msg.site, () => runRecipe(msg.site, { recipe: res && res.recipe }))).key }); }
       catch (e) {
         const info = errorInfo(e);
         if (res && pastMint(res.recipe, info)) {
@@ -384,14 +466,13 @@ async function saveManual(site, recipe, token, helper) {
   const url = (recipe && (recipe.keysPage || recipe.startUrl)) || null;
   items[site] = { site, token: token || null, helper: helper === "next" ? "next" : "python", url: url && onDomain(url, recipeDomains(recipe)) ? url : null, prefix: read.prefix || "", at: Date.now() };
   await set("manual", items);
-  chrome.action.setBadgeText({ text: "KEY" });
-  chrome.action.setBadgeBackgroundColor({ color: "#06c" });
+  paint();
 }
 async function dropManual(site) {
   const items = await manualItems();
   delete items[site];
   await set("manual", items);
-  if (!Object.keys(items).length) chrome.action.setBadgeText({ text: "" });
+  paint();
   return { ok: true };
 }
 async function submitManual(site, key) {
@@ -463,20 +544,22 @@ async function isLoginPage(tabId, recipe) {
 
 // A human is needed (log in, or confirm the password again): show the tab, badge, wait.
 async function waitForHuman(tabId, badge, done, kind, message) {
-  chrome.action.setBadgeText({ text: badge });
-  chrome.action.setBadgeBackgroundColor({ color: "#e80" });
-  const tab = await chrome.tabs.update(tabId, { active: true });
-  if (tab && tab.windowId != null) await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
-  const t0 = Date.now();
+  look.human = String(badge || "YOU");
+  await paint();
   try {
+    const tab = await chrome.tabs.update(tabId, { active: true });
+    if (tab && tab.windowId != null) await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+    const t0 = Date.now();
     while (Date.now() - t0 < 5 * 60 * 1000) {
       await sleep(1500);
+      checkStop();
       const t = await chrome.tabs.get(tabId);
       if (t.status === "complete" && await done()) return;
     }
     throw new RunError(kind, message);
   } finally {
-    chrome.action.setBadgeText({ text: "" });
+    look.human = null;
+    paint();
   }
 }
 const waitForHumanLogin = (tabId, recipe) =>
@@ -495,7 +578,7 @@ async function inSignIn(tabId, arg, func = signInPage) {
 // clicked but that one row: no mark read/unread, no labels, no other message. Returns {url} for the one link
 // signInMagicPick accepts, else {reason}. The link and the message are never logged, stored or returned further.
 async function signInMagicLinkFetch(emailCode, domains) {
-  if (!(await gmailConsented())) return { reason: "policy" }; // the extension's own Gmail consent is off
+  if (!(await consented())) return { reason: "policy" }; // no Gmail before the person agreed to automation
   const cfg = { from: String(emailCode.from || ""), since: emailCode.since || 10 };
   const search = KR6.gmailSearchUrl({ from: cfg.from, sinceMinutes: Math.min(60, Math.max(1, Number(cfg.since) || 10)) });
   const tab = await chrome.tabs.create({ url: search, active: false });
@@ -534,7 +617,7 @@ async function signInMagicLinkFetch(emailCode, domains) {
 // provider's chooser and basic-identity consent (signInPage), never types a password, never retries a stop.
 async function trySignIn(tabId, recipe, policy, log, only = null) {
   const pol = { ...signInPolicy(policy) };
-  if (!(await gmailConsented())) { pol.email_codes = false; pol.magic_links = false; } // the extension's own Gmail consent
+  if (!(await consented())) { pol.email_codes = false; pol.magic_links = false; } // no Gmail before the consent
   const domains = recipeDomains(recipe);
   const cfg = (recipe && recipe.signIn) || {};
   const providers = signInProviders(recipe, pol);
@@ -747,6 +830,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
   for (let i = 0; i < recipe.steps.length; i++) {
     let step = recipe.steps[i];
     const where = { step: i, action: step.action };
+    if (!found) checkStop(where); // the popup's Stop, never once the key is in hand
     if (step.value && opts.label) step = { ...step, value: step.value.replace("{label}", opts.label) };
     if (found && step.action !== "click") continue; // after the key: only tidy-up clicks
     if (step.action === "goto") {
@@ -900,9 +984,6 @@ async function actV2(tabId, op, label, extra = {}) {
 // run's own tab and returns it. Either way it never types anything and never returns a message body.
 async function gmailFetch(op, where = {}, intoTab = null) {
   await needConsent();
-  if (!(await gmailConsented())) {
-    throw new RunError("gmail-off", "Reading Gmail is off in the Keystand extension (click the Keystand icon to turn on \"Read sign-in codes from Gmail\"); nothing was read", where);
-  }
   const url = KR6.gmailSearchUrl({ from: op.from, sinceMinutes: op.since, u: op.u });
   const tab = await chrome.tabs.create({ url, active: false });
   try {
@@ -1000,6 +1081,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
   for (let i = 0; i < recipe.steps.length; i++) {
     let op = KR6.stepOp(recipe.steps[i]);
     const where = { step: i, action: op.type || "?" };
+    if (!found) checkStop(where); // the popup's Stop, never once the key is in hand
     if (op.kind === "refuse") throw new RunError("bad-recipe", `Step ${i} (${op.type}) isn't something Keystand runs`, where);
     if (found && !(op.kind === "act" && op.action === "click")) continue; // after the key: only tidy-up clicks
     if (op.kind === "skip") continue;
@@ -1735,6 +1817,10 @@ async function nextUp() {
   try { await fetch(`${NEXT}/health`, { headers: HDR }); return true; } catch (_) { return false; }
 }
 
+// The jobs that are a key run on a site (toolbar "working", the popup's Stop); drive commands are too quick to show.
+const RUN_CMDS = new Set(["get", "revoke", "canary", "learn-mint", "webmcp-mint"]);
+const asJob = (job, fn) => (RUN_CMDS.has(job.cmd) ? asRun(job.site || (job.args && job.args.site), fn) : fn());
+
 let polling = false;
 const doneJobs = new Set(); // job ids this SW has started (per SW lifetime): the helper's 5s requeue monitor can
 // race an ack that lands just after it fires, delivering the same job twice; the second take must not run again.
@@ -1749,6 +1835,7 @@ async function pollLoop() {
       try {
         const me = await profileEmail(); // tells the helper which Chrome profile this Keystand lives in
         const r = await fetch(`${SERVER}/next`, { headers: { ...HDR, "X-Keystand-Profile": me || "unknown", "X-Keyrack-Profile": me || "unknown", "X-Keystand-Engine": String(ENGINE), "X-Keyrack-Engine": String(ENGINE) } }); // long-poll
+        if (look.helper !== true) { look.helper = true; paint(); }
         if (r.status === 204) continue;
         if (r.status !== 200) { await sleep(5000); continue; }
         job = await r.json();
@@ -1762,11 +1849,12 @@ async function pollLoop() {
         // a one-shot alarm 1.5s out wakes the SW and re-enters pollLoop, and the 30s "poll" alarm is the
         // backstop. Before this, a single connection error left the extension dark for the full 30s and
         // jobs sat unacked (the helper requeues them, the CLI shows a fast empty stop).
+        if (look.helper !== false) { look.helper = false; paint(); }
         try { chrome.alarms.create("poll", { when: Date.now() + 1500 }); } catch (_) {}
         break;
       }
       let body;
-      try { body = { id: job.id, ...(await handleJob(job)) }; }
+      try { body = { id: job.id, ...(await asJob(job, () => handleJob(job))) }; }
       catch (e) { body = { id: job.id, error: String(e.message || e), errorInfo: errorInfo(e) }; }
       await fetch(`${SERVER}/result`, { method: "POST", headers: HDR, body: JSON.stringify(body) }).catch(() => {});
     }
@@ -1792,21 +1880,26 @@ async function pairNext() {
     p = { code, token: hexToken(32), at: Date.now() };
     await set("nextPair", p);
   }
-  const r = await fetch(`${NEXT}/pair/request`, {
-    method: "POST", headers: HDR,
-    body: JSON.stringify({ code: p.code, token: p.token, profile: (await profileEmail()) || "unknown", engine: ENGINE, version: extVersion() }),
-  });
+  let r;
+  try {
+    r = await fetch(`${NEXT}/pair/request`, {
+      method: "POST", headers: HDR,
+      body: JSON.stringify({ code: p.code, token: p.token, profile: (await profileEmail()) || "unknown", engine: ENGINE, version: extVersion() }),
+    });
+  } catch (e) {
+    look.next = false;
+    await paint();
+    throw e;
+  }
+  look.next = true;
   const body = await r.json().catch(() => ({}));
   if (r.ok && body.paired) {
     await set("nextToken", p.token);
     await chrome.storage.local.remove("nextPair");
-    if ((await chrome.action.getBadgeText({})) === "PAIR") chrome.action.setBadgeText({ text: "" });
+    await paint();
     return true;
   }
-  if (!(await chrome.action.getBadgeText({}))) {
-    chrome.action.setBadgeText({ text: "PAIR" });
-    chrome.action.setBadgeBackgroundColor({ color: "#06c" });
-  }
+  await paint(); // "PAIR" until `keystand pair <code>`
   return false;
 }
 
@@ -2354,8 +2447,7 @@ const approvals = new Map();
 async function saveApprovals() {
   const list = [...approvals.values()].map((x) => x.card);
   try { await chrome.storage.session.set({ approvals: list }); } catch (_) { /* older Chrome: memory only */ }
-  chrome.action.setBadgeText({ text: list.length ? "OK?" : "" });
-  if (list.length) chrome.action.setBadgeBackgroundColor({ color: "#c60" });
+  paint(); // "OK?" while an approval waits
 }
 function askApproval(a) {
   const id = String(a.id || crypto.randomUUID());
@@ -2376,6 +2468,33 @@ function askApproval(a) {
   });
 }
 
+// The consent record for the helper (POST /consent, paired): the version, when it was agreed and the Terms version.
+// The helper adds the Chrome profile from the pairing. Sent once per agreement; a failure is retried on the next loop.
+async function recordConsent(auth) {
+  const c = await get("consent");
+  if (!c || c.version !== CONSENT_VERSION) return false;
+  const mark = `${c.version}|${c.at}`;
+  if ((await get("consentSent")) === mark) return true;
+  try {
+    const r = await fetch(`${NEXT}/consent`, { method: "POST", headers: auth,
+      body: JSON.stringify({ version: c.version, at: c.at, termsVersion: c.termsVersion || null }) });
+    if (!r.ok) return false;
+    await set("consentSent", mark);
+    return true;
+  } catch (_) { return false; }
+}
+// The popup's read-only autonomy line: "full" | "ask" | "custom" from the helper (the CLI's settings), or null.
+async function nextAutonomy() {
+  const token = await get("nextToken");
+  if (!token) return null;
+  try {
+    const r = await fetch(`${NEXT}/ext/settings`, { headers: { ...HDR, "X-Keystand-Token": token, "X-Keyrack-Token": token } });
+    if (!r.ok) return null;
+    const a = (await r.json()).autonomy;
+    return ["full", "ask", "custom"].includes(a) ? a : null;
+  } catch (_) { return null; }
+}
+
 let pollingNext = false;
 async function pollNextLoop() {
   if (pollingNext) return;
@@ -2391,12 +2510,14 @@ async function pollNextLoop() {
         continue;
       }
       const auth = { ...HDR, "X-Keystand-Token": token, "X-Keyrack-Token": token };
+      await recordConsent(auth); // once per agreement: the helper keeps a local record (~/.keystand/consents.json)
       let job;
       try {
         const me = await profileEmail();
         const r = await fetch(`${NEXT}/next`, { headers: { ...auth, "X-Keystand-Profile": me || "unknown", "X-Keyrack-Profile": me || "unknown", "X-Keystand-Engine": String(ENGINE), "X-Keyrack-Engine": String(ENGINE), "X-Keystand-Version": extVersion(), "X-Keyrack-Version": extVersion() } });
         if (r.status === 204) continue;
-        if (r.status === 401) { await chrome.storage.local.remove("nextToken"); continue; } // unpaired: pair again
+        if (look.next !== true) { look.next = true; paint(); }
+        if (r.status === 401) { await chrome.storage.local.remove(["nextToken", "consentSent"]); continue; } // unpaired: pair again
         if (r.status !== 200) { await sleep(5000); continue; }
         job = await r.json();
         if (stopping) break;
@@ -2407,11 +2528,12 @@ async function pollNextLoop() {
       } catch (_) {
         // Helper down: stop the loop - never spin - but retry fast via a one-shot alarm (the 30s "poll"
         // alarm stays the backstop). See the same note in pollLoop.
+        if (look.next !== false) { look.next = false; paint(); }
         try { chrome.alarms.create("poll", { when: Date.now() + 1500 }); } catch (_) {}
         break;
       }
       let body;
-      try { body = { id: job.id, ...(await handleNextJob(job)) }; }
+      try { body = { id: job.id, ...(await asJob(job, () => handleNextJob(job))) }; }
       catch (e) { body = { id: job.id, error: String(e.message || e), errorInfo: errorInfo(e) }; }
       await fetch(`${NEXT}/result`, { method: "POST", headers: auth, body: JSON.stringify(body) }).catch(() => {});
     }
@@ -2420,21 +2542,17 @@ async function pollNextLoop() {
   }
 }
 
-// Not agreed yet (a fresh install, or a new disclosure version after an update): badge "!" and the popup links the
-// welcome page. Agreeing there starts the loops at once.
-async function consentBadge() {
-  const b = await chrome.action.getBadgeText({}).catch(() => "");
-  if (!b || b === "!") {
-    chrome.action.setBadgeText({ text: "!" });
-    chrome.action.setBadgeBackgroundColor({ color: "#c33" });
-  }
-}
+// Not agreed yet (a fresh install, or a new consent version after an update): the toolbar shows "!" and the popup
+// links the setup page. Agreeing there starts the loops at once; pairing, recording and the human's steps repaint too.
+const consentBadge = () => paint();
 if (chrome.storage.onChanged) {
   chrome.storage.onChanged.addListener((c, area) => {
-    if (area !== "local" || !c.consent) return;
-    consented().then(async (ok) => {
+    if (area !== "local") return;
+    if (c.recording || c.manual || c.nextToken) paint();
+    if (!c.consent) return;
+    consented().then((ok) => {
+      paint();
       if (!ok) return;
-      if ((await chrome.action.getBadgeText({}).catch(() => "")) === "!") chrome.action.setBadgeText({ text: "" });
       pollLoop();
       pollNextLoop();
     });
@@ -2463,3 +2581,4 @@ chrome.runtime.onStartup.addListener(pollNextLoop);
 chrome.runtime.onInstalled.addListener(pollNextLoop);
 pollLoop();
 pollNextLoop();
+paint();

@@ -41,6 +41,7 @@ import type { LearnState, RefInfo } from "../learn/learn.ts";
 import * as p3 from "./phase3.ts";
 import * as p4 from "./phase4.ts";
 import { manualRoute } from "./manual.ts";
+import { autonomyOf, consentRow, readConsents, recordConsent } from "./consent.ts";
 import * as facts from "../core/facts.ts";
 import * as multi from "./multi.ts";
 import * as drive from "./drive.ts";
@@ -567,6 +568,27 @@ export class Helper {
         return json(403, { error: "the Keystand popup only" });
       }
       return json(...(await manualRoute(this, await body())));
+    }
+    // ---- the paired extension's consent record (extension origin + pairing, like /manual) and the popup's read-only
+    // autonomy line (pairing, like /next; web origins were refused above) ----
+    if ((path === "/consent" && req.method === "POST") || (path === "/ext/settings" && req.method === "GET")) {
+      const who = path === "/ext/settings" || (req.headers.get("Origin") ?? "").startsWith("chrome-extension://")
+        ? await this.isExtension(req)
+        : null;
+      if (!who) {
+        await req.body?.cancel();
+        return json(403, { error: "the paired Keystand extension only" });
+      }
+      if (path === "/ext/settings") {
+        const pol = await jobPolicy(this.o.home, null, who, true);
+        const mine = (await readConsents(this.o.home)).filter((r) => r.profile === who);
+        return json(200, { autonomy: autonomyOf(pol), consent: mine[mine.length - 1] ?? null });
+      }
+      const row = consentRow(who, await body());
+      if (typeof row === "string") return json(400, { error: row });
+      await recordConsent(this.o.home, row);
+      this.log(`consent ${row.version} recorded for ${row.profile} (agreed ${row.agreedAt})`);
+      return json(200, { ok: true, recorded: row });
     }
     // ---- everything else: the CLI (or the paired extension for recipe reads) ----
     const cli = await this.isCli(req);

@@ -399,6 +399,23 @@ Deno.test("doctor: an unpaired helper says so; a broken config and a pending led
     assertEquals(r.code, 0, r.stdout + r.stderr);
     assertEquals(j.checks[1].level, "warn");
     assert(j.checks.some((x: any) => x.text === "no extension is paired with this helper" && x.level === "warn"));
+    assert(!j.checks.some((x: any) => x.text.startsWith("Consent:")), "no record, no line");
+    // the extension's consent, recorded by the helper once paired (src/helper/consent.ts)
+    await Deno.writeTextFile(
+      `${t.kr}/consents.json`,
+      JSON.stringify({
+        schema: "keystand.consents/1",
+        consents: [{
+          profile: "me@example.com",
+          version: "automation-1",
+          termsVersion: "2026-12-07",
+          agreedAt: "2026-12-07T10:00:00.000Z",
+          recordedAt: "2026-12-07T10:01:00.000Z",
+        }],
+      }),
+    );
+    r = await tsCli(["doctor"], t.home, ROOT, { env: t.env });
+    assert(r.stdout.includes("ok    Consent: agreed 2026-12-07 (me@example.com; automation-1)"), r.stdout);
     // a wide-open config file is a warning with the fix
     await Deno.chmod(`${t.kr}/config.json`, 0o644);
     r = await tsCli(["doctor", "--json"], t.home, ROOT, { env: t.env });

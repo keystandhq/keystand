@@ -1,4 +1,4 @@
-/* Keystand welcome (consent) page. Tokens are copied verbatim from design/tokens.css — that file is the
+/* Keystand setup page (welcome.html: install, consent, pair). Tokens are copied verbatim from design/tokens.css — that file is the
    single source; if it changes, update this block to match. No webfont fetch: Hanken Grotesk / IBM Plex
    Mono when installed, system fallbacks otherwise. */
 
@@ -69,95 +69,73 @@ body {
   font: 400 15px/24px var(--ks-font);
   -webkit-font-smoothing: antialiased;
 }
-.wrap { max-width: 1020px; margin: 0 auto; padding: 40px 24px 48px; }
+.wrap { max-width: 680px; margin: 0 auto; padding: 40px 16px 48px; }
 
-.head { display: flex; align-items: center; gap: 10px; margin-bottom: 40px; }
+.head { display: flex; align-items: center; gap: 10px; margin-bottom: 32px; }
 .mark { width: 28px; height: 28px; display: block; border-radius: 7px; }
 .wordmark { font-weight: 800; letter-spacing: -.035em; font-size: 1.15rem; color: var(--ks-ink); }
 
-h1 {
-  margin: 0 0 8px;
-  max-width: 24ch;
-  font: 700 32px/38px var(--ks-font);
-  letter-spacing: -.02em;
-  color: var(--ks-ink);
-}
-.sub { margin: 0 0 32px; color: var(--ks-muted); font-size: 1.05rem; }
+h1 { margin: 0 0 24px; font: 700 30px/36px var(--ks-font); letter-spacing: -.02em; color: var(--ks-ink); }
 
-/* Three boxes in a row; stack on narrow screens (the mockup's "Keystand onboarding") */
-.boxes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-.box {
+/* The three steps: a numbered circle that turns into a check when the step is done */
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.step {
+  display: flex; gap: 14px; align-items: flex-start;
   background: var(--ks-surface-1);
   border: 1px solid var(--ks-line);
   border-radius: var(--ks-radius-lg);
-  padding: 20px;
+  padding: 18px 20px;
 }
-.box h2 { margin: 0 0 14px; font: 600 17px/24px var(--ks-font); color: var(--ks-ink); }
-
-.list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
-.list li { display: flex; gap: 10px; align-items: flex-start; }
-
-/* The mark is what makes the line read as yes or no */
-.m {
-  flex: none;
-  width: 20px; height: 20px;
-  margin-top: 2px;
-  border-radius: 50%;
+.num {
+  flex: none; width: 28px; height: 28px; border-radius: 50%;
   display: inline-grid; place-items: center;
+  font: 700 14px/1 var(--ks-font);
+  background: var(--ks-blue-tint); color: var(--ks-blue-text);
 }
-.m svg { width: 11px; height: 11px; display: block; }
-.m.ok { background: var(--ks-ok-tint); color: var(--ks-ok); }
-.m.no { background: var(--ks-danger-tint); color: var(--ks-danger); }
+.step.done .num { background: var(--ks-ok-tint); color: var(--ks-ok); font-size: 0; }
+.step.done .num::after { content: "✓"; font-size: 15px; line-height: 1; margin-top: -2px; }
+.body { flex: 1; min-width: 0; }
+.step h2 { margin: 2px 0 10px; font: 600 17px/24px var(--ks-font); color: var(--ks-ink); }
 
-.need-line { margin: 0 0 6px; font-weight: 600; color: var(--ks-ink); }
-.need-mut { margin: 0 0 10px; color: var(--ks-muted); }
-.need-link { margin: 0; }
-.need-link a { color: var(--ks-blue-text); }
-
-.reassure { text-align: center; color: var(--ks-muted); margin: 32px auto; }
-
-.foot { border-top: 1px solid var(--ks-line); padding-top: 24px; }
-.pairrow { display: flex; gap: 14px; align-items: center; justify-content: center; flex-wrap: wrap; }
-.code { display: inline-flex; gap: 6px; }
-.code i {
-  font: 600 18px/1 var(--ks-mono);
-  font-style: normal;
-  width: 34px; height: 44px;
-  display: inline-grid; place-items: center;
-  background: var(--ks-surface-1);
+.cmd {
+  display: flex; align-items: center; gap: 8px;
+  background: var(--ks-surface-0);
   border: 1px solid var(--ks-line-strong);
   border-radius: var(--ks-radius-sm);
-  color: var(--ks-muted);
+  padding: 6px 6px 6px 12px;
 }
-.btns { display: inline-flex; gap: 10px; }
+.cmd code, .cmd span { flex: 1; min-width: 0; font: 500 13px/20px var(--ks-mono); color: var(--ks-ink); overflow-wrap: anywhere; }
+.cmd.agent span { font-family: var(--ks-font); font-size: 13px; color: var(--ks-text); }
+.label { margin: 10px 0 6px; color: var(--ks-muted); font-size: 13px; line-height: 20px; }
+.state { margin: 10px 0 0; color: var(--ks-muted); font-size: 14px; }
+.state.ok { color: var(--ks-ok); font-weight: 600; }
+.state code, .fine code { font: 500 13px var(--ks-mono); }
+
 button {
   font: 600 15px/1 var(--ks-font);
-  padding: 12px 24px;
+  padding: 12px 28px;
   border-radius: var(--ks-radius-pill);
   border: 1px solid transparent;
   cursor: pointer;
 }
 button.primary { background: var(--ks-blue); color: var(--ks-on-blue); }
 button.primary:hover { filter: brightness(1.06); }
-button.secondary { background: transparent; color: var(--ks-ink); border-color: var(--ks-line-strong); }
-button.secondary:hover { background: var(--ks-surface-2); }
-.small { text-align: center; color: var(--ks-muted); font: 400 13px/20px var(--ks-font); margin: 14px 0 0; }
+button.copy {
+  flex: none; font-size: 13px; padding: 7px 12px;
+  background: var(--ks-blue-tint); color: var(--ks-blue-text);
+  border-radius: var(--ks-radius-sm);
+}
+button.copy:hover { filter: brightness(.97); }
 
-.connected {
-  display: flex; align-items: center; justify-content: center; gap: 10px;
-  margin: 0; padding: 12px 0 4px;
-  font: 600 17px/24px var(--ks-font);
-  color: var(--ks-ink);
+.fine { margin: 12px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; color: var(--ks-muted); font-size: 13px; line-height: 20px; }
+.links { margin: 8px 0 0; font-size: 13px; color: var(--ks-muted); }
+a { color: var(--ks-blue-text); }
+
+.action { margin: 0 0 8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--ks-ink); font-weight: 600; }
+.pill {
+  font: 700 11px/1 var(--ks-font); letter-spacing: .04em; text-transform: uppercase;
+  padding: 5px 8px; border-radius: var(--ks-radius-pill);
+  background: var(--ks-warn-tint); color: var(--ks-warn);
 }
 
-@media (max-width: 860px) {
-  .boxes { grid-template-columns: 1fr; }
-  h1 { font: 700 26px/32px var(--ks-font); }
-}
-
-/* The disclosure (what the extension reads and does) and the optional Gmail consent */
-.disclosure { margin-top: 16px; }
-.disclosure .list li { display: flex; gap: 10px; align-items: flex-start; }
-.disclosure code, .gmail code, .connected code { font-size: 0.92em; }
-.gmail { margin-top: 16px; }
-.gmail h2 { margin: 0 0 8px; font: 600 15px/22px var(--ks-font); color: var(--ks-ink); }
+.foot { margin: 24px 0 0; text-align: center; font-size: 14px; }

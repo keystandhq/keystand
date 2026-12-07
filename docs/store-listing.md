@@ -17,10 +17,10 @@ running it) through the helper on `127.0.0.1`, or from a click in the extension'
 
 | Permission | Why | Where in the code |
 |---|---|---|
-| `<all_urls>` (host) | Keystand works on whichever API-key dashboard the user asks for (40+ sites today, more as recipes are added) and on that site's sign-in pages. A fixed list would need an extension update, and a re-approval by every user, for each new site. It is also how the extension reaches the local helper on `http://127.0.0.1` (the helper sends no CORS headers). The engine acts only on the running recipe's own `domains`, their sign-in pages and the Google, GitHub and Microsoft sign-in pages, and the user's Gmail only with emailed codes turned on; every other page is refused in code (see "Where the extension acts" below). | `background.js` `onDomain`, `domainState`, `runRecipeV1` / `runRecipeV2`; `signin.js` `signInWhere`; `replay.js` `driveOpenProblem`, `tabState`; `probe.js` `sensitiveHost` |
+| `<all_urls>` (host) | Keystand works on whichever API-key dashboard the user asks for (40+ sites today, more as recipes are added) and on that site's sign-in pages. A fixed list would need an extension update, and a re-approval by every user, for each new site. It is also how the extension reaches the local helper on `http://127.0.0.1` (the helper sends no CORS headers). The engine acts only on the running recipe's own `domains`, their sign-in pages and the Google, GitHub and Microsoft sign-in pages, and the user's Gmail only after the consent and with emailed codes on; every other page is refused in code (see "Where the extension acts" below). | `background.js` `onDomain`, `domainState`, `runRecipeV1` / `runRecipeV2`; `signin.js` `signInWhere`; `replay.js` `driveOpenProblem`, `tabState`; `probe.js` `sensitiveHost` |
 | `tabs` | Open the site's key page in its own tab, read the tab's URL to tell a key page from a sign-in page or an off-domain redirect (the run stops off the recipe's domains), and close the tabs a run opened. | `background.js` `waitLoaded`, `isLoginPage`, `domainState`, `workTab`, `closetabs` |
 | `scripting` | Run the engine's page functions (find a button, read the new key, list key rows) in the key page with `chrome.scripting.executeScript`, injected on demand during a run. Register `net-hook.js` and `clipboard-hook.js` only for the domains Keystand has run on (`registerContentScripts`, never Gmail or the sign-in providers); inject `recorder.js` only into the tab the user is teaching. There are no always-on content scripts. | `background.js` `inPage`, `inSignIn`, `hookSites`, `injectRecorder` |
-| `storage` | The user's consent, the pairing token with the local helper, recipes the user taught in this browser, the Gmail switch, and pending "finish by hand" items (site and token only, never a key). | `background.js` `get`/`set`; `welcome.js`; `popup.js` |
+| `storage` | The user's consent, the pairing token with the local helper, recipes the user taught in this browser, and pending "finish by hand" items (site and token only, never a key). | `background.js` `get`/`set`; `welcome.js`; `popup.js` |
 | `alarms` | Wake the service worker every 30 seconds to reconnect to the local helper. | `background.js` `chrome.alarms.create("poll")` |
 | `identity`, `identity.email` | `chrome.identity.getProfileUserInfo` is the only way to know which Chrome profile this is. The helper routes each job to the right profile when the user runs Keystand in several (it never guesses), and the sign-in routine picks the user's own account, and only an exact match, in a Google or Microsoft account chooser. The email stays on the computer (sent only to the helper on `127.0.0.1`). | `background.js` `profileEmail`, `pollLoop`, `pollNextLoop`, `trySignIn` |
 | `debugger` | Some dashboards (Hugging Face's token page, for one) ignore script clicks on their Delete button. To revoke a key the user asked to revoke, after a plain click and a full pointer sequence had no effect, the extension attaches to that one tab and sends one real mouse click at the Delete control the row and dialog checks already pinned, then detaches in `finally`. With the user's own `trusted_clicks: chooser` setting, it also sends one such click on the user's exact-email account row or the single Continue button of a Google/GitHub/Microsoft sign-in page that ignored a script click (the point is confirmed with `elementFromPoint` first). Never for creating keys, typing, passwords or anything else. Chrome can't make `debugger` optional, so it is required. | `background.js` `trustedClick`, revoke (`revokeStep` escalation), `trySignIn` (`trusted_clicks`) |
@@ -37,8 +37,9 @@ running it) through the helper on `127.0.0.1`, or from a click in the extension'
 - **Sign-in pages:** the site's own (on its domains), plus the sign-in, account-chooser and basic-identity consent pages
   of Google, GitHub and Microsoft (`signInProvider` / `signInWhere` in `signin.js`, exact hostnames). Only what the
   user's `keystand settings` allow. Never a password, CAPTCHA, phone code, passkey or payment.
-- **Gmail:** only with the user's in-extension Gmail consent on **and** the CLI's `email_codes` / `magic_links`
-  setting on, during a run, the newest message from the recipe's sender only (`gmailFetch`, `signInMagicLinkFetch`).
+- **Gmail:** only after the user agreed to automation (which names reading email codes) **and** with the CLI's
+  `email_codes` / `magic_links` setting on, during a run, the newest message from the recipe's sender only
+  (`gmailFetch`, `signInMagicLinkFetch`).
 - **Refused outright:** mail, calendar, banking and brokerage hosts for drive and probe (`sensitiveHost`, `probe.js`).
 
 ## Remote code
@@ -58,7 +59,7 @@ What the extension handles, all of it only to do what the user asked, none of it
 |---|---|---|
 | Authentication information | API keys the extension creates or reads on the user's dashboards | Only to the Keystand helper on `127.0.0.1`, which saves it in the user's chosen store. Never stored by the extension, never shown to the agent, never sent to us. |
 | Personally identifiable information | The Chrome profile's email address; the account email a dashboard shows | Only to the local helper (job routing, the ledger's "which account" note) |
-| Personal communications | With the Gmail switch on: the newest message from one recipe-named sender, to take a sign-in code or link | Used once in the run; never stored, never sent anywhere but the site being signed in to |
+| Personal communications | With emailed codes on (`keystand settings`): the newest message from one recipe-named sender, to take a sign-in code or link | Used once in the run; never stored, never sent anywhere but the site being signed in to |
 | Website content | Buttons, fields and key rows on the recipe's pages | Used in the page; masked snapshots (key-like text hidden) go to the local helper |
 
 Certifications (all true): we do not sell or transfer user data to third parties outside the approved use cases; we do
@@ -70,12 +71,23 @@ user's browser adheres to the Chrome Web Store User Data Policy, including the L
 it only to get, deliver, rotate or revoke the user's API keys and to sign the user in to do so; it does not transfer it
 to us or anyone else, use it for advertising, or sell it, and no human reads it.
 
-**In-extension disclosure and consent:** on install (and whenever the disclosure changes) `welcome.html` lists exactly
-what the extension reads and where keys go, with the Terms and the Privacy Policy, and an **I agree** button. Until it is
-clicked the extension takes no job, doesn't pair with the helper, handles no key and opens no page
-(`consented()` in `background.js`). Reading Gmail is a second, separate consent (off by default; an "I agree: read my
-sign-in codes" button on the welcome page or in the popup, with its own disclosure); without it the extension never
-opens Gmail, whatever the CLI settings say (`gmailConsented()`).
+**In-extension disclosure and consent:** on install (and whenever the consent version changes) `welcome.html` opens: the
+setup page, three steps (install the CLI, allow automation, pair). Step 2 is the one consent: an **I agree** button with
+the disclosure right under it, in full:
+
+> Automation includes signing in, signing up, and reading email codes to sign up.
+> It reads only the pages a key you asked for needs, never a password. Keys go only to Keystand on this computer.
+> Nothing is sent back except the CLI's anonymous usage counts.
+> Everything can be switched off from the CLI.
+> Terms · Privacy (links to the bundled `terms.html` and `privacy.html`)
+
+Until it is clicked the extension takes no job, doesn't pair with (or even look for) the helper, handles no key, opens
+no page and never opens Gmail (`consented()` in `background.js`; `CONSENT_VERSION` `automation-1`). The older split
+consent (`disclosure-1` plus a separate Gmail switch) no longer counts, so an update asks again. What automation may do
+afterwards is the CLI's `keystand settings` (`sign_in`, `sign_up`, `email_codes`, `magic_links`, ...). Once paired,
+the extension sends the record (`{version, at, termsVersion}`) to the helper's `POST /consent` (paired extension only),
+which keeps it in `~/.keystand/consents.json` with the Chrome profile from the pairing; `keystand doctor` shows it. The
+Privacy Policy (bundled) gives the details: what is read, the profile email, the debugger bar.
 
 ## Security notes for the reviewer
 
@@ -91,20 +103,20 @@ opens Gmail, whatever the CLI settings say (`gmailConsented()`).
   where the key went.
 - **The debugger bar.** Chrome shows "Keystand started debugging this browser" only while one of the trusted clicks
   above happens (a revoke's Delete click that failed the normal way, or, with `trusted_clicks: chooser`, one click on a
-  provider sign-in page). The extension detaches when that job ends, and the bar goes away. The welcome page explains
-  this before it ever appears.
+  provider sign-in page). The extension detaches when that job ends, and the bar goes away. The bundled Privacy Policy
+  (linked from the consent) explains it.
 
 ## Test instructions (the "Test instructions" field)
 
 ```
-Keystand's extension works with a command-line helper on the same computer; on its own it only shows the
-"Helper not running: install keystand" card in its popup. To test:
+Keystand's extension works with a command-line helper on the same computer; on its own it only shows its setup
+page and "Start Keystand" in its popup. To test:
 
-1. Install the extension and click "I agree" on the page that opens (it lists what the extension reads).
+1. Install the extension and click "I agree" in step 2 of the setup page that opens.
 2. In a terminal (macOS or Linux):  curl -fsSL https://keystand.dev/install.sh | sh
    (Windows: npm install -g keystand)
 3. Start the helper:  cd ~ && keystand-helper serve      (leave it running)
-4. Click the Keystand icon: it shows a 6-digit code. In a second terminal:  keystand pair <code>
+4. The setup page (step 3) and the Keystand icon show a 6-digit code. In a second terminal:  keystand pair <code>
 5. Sign in to https://huggingface.co in this Chrome profile (a free account works).
 6. In a project folder:  keystand get huggingface
    Keystand opens Hugging Face's Access Tokens page, creates a token, and saves it to .env in that folder.
@@ -112,7 +124,8 @@ Keystand's extension works with a command-line helper on the same computer; on i
 7. Clean up:  keystand list   then   keystand revoke <id>
    The token is deleted on Hugging Face (Chrome may briefly show the debugging bar for the Delete click) and from .env.
 
-Optional: in the popup, "Gmail sign-in codes" shows the separate Gmail consent. Docs: https://keystand.dev/docs/
+The toolbar icon shows the state: grey with ! (agree first), grey SET (helper not running), PAIR, plain (ready), RUN,
+amber (needs you: sign in, approve), ERR. Docs: https://keystand.dev/docs/
 ```
 
 ## Listing text
@@ -140,7 +153,8 @@ only to your own computer.
 >   stay yours.
 > - Keys go only to the helper on 127.0.0.1. The extension sends nothing to Keystand's authors: no account, no
 >   analytics. (The separate `keystand` command-line tool sends anonymous usage events, off with one command.)
-> - Reading sign-in codes from Gmail is off unless you turn it on.
+> - Reading emailed sign-in codes from Gmail is part of the automation you agree to; turn it off any time with
+>   `keystand settings set email_codes off`.
 > - Recipes (how to reach each site's key page) ship inside the extension; updates come only through your helper.
 >
 > Open source: github.com/indraneelk/keystand · Privacy: keystand.dev/privacy/

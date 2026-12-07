@@ -1,6 +1,7 @@
 // Chrome Web Store readiness (docs/store-listing.md): the real extension/background.js under a fake `chrome`.
-// - Nothing happens before the person agreed on welcome.html: no pairing, no jobs, no runs, no Gmail.
-// - Gmail is read only with the extension's own Gmail consent on (on top of the CLI's email_codes setting).
+// - Nothing happens before the person agreed to automation on welcome.html: no pairing, no jobs, no runs, no Gmail.
+// - That one consent covers reading emailed codes (the CLI's email_codes / magic_links settings are the switches).
+// - The toolbar shows one state at a glance (icon variant + badge), and the setup page lists the disclosure.
 // - No always-on content scripts: net-hook/clipboard-hook are registered on demand for the sites Keystand runs on
 //   (never Gmail or the sign-in providers); recorder.js is injected into the recording tab only.
 const test = require("node:test");
@@ -19,7 +20,8 @@ function load(seed = {}) {
   const tab = { id: 3, windowId: 1, url: "https://app.example.com/keys", status: "complete" };
   const chrome = {
     storage: { local: { get: async (k) => ({ [k]: store[k] }), set: async (o) => Object.assign(store, o), remove: async (k) => { for (const x of [].concat(k)) delete store[x]; } } },
-    action: { setBadgeText: (o) => calls.push(["badge", o.text]), setBadgeBackgroundColor: () => {}, getBadgeText: async () => "" },
+    action: { setBadgeText: (o) => calls.push(["badge", o.text]), setBadgeBackgroundColor: () => {}, getBadgeText: async () => "",
+      setIcon: async (o) => { calls.push(["icon", o.path[16]]); }, setTitle: (o) => calls.push(["title", o.title]) },
     alarms: { create: () => {}, onAlarm: { addListener: () => {} } },
     runtime: { onStartup: { addListener: () => {} }, onInstalled: { addListener: () => {} }, onMessage: { addListener: () => {} }, getManifest: () => ({ version: "1.0.0" }), id: "fakeid" },
     identity: { getProfileUserInfo: async () => ({ email: "" }) },
@@ -46,7 +48,7 @@ function load(seed = {}) {
   vm.runInContext(fs.readFileSync(path.join(EXT, "background.js"), "utf8"), ctx, { filename: "background.js" });
   return { ctx, calls, store, registered, fetched: () => fetched };
 }
-const AGREED = { consent: { version: "disclosure-1" } };
+const AGREED = { consent: { version: "automation-1", at: "2026-12-07T10:00:00.000Z", termsVersion: "2026-12-07" } };
 const recipe = { site: "example", domains: ["example.com"], startUrl: "https://app.example.com/keys", steps: [{ action: "readKey" }] };
 
 test("manifest: Keystand 1.0.0, no always-on content scripts, no feed host", () => {
@@ -72,21 +74,96 @@ test("before consent: no pairing or job polling, runs and Gmail refused", async 
   await assert.rejects(vm.runInContext("runRecipe", b.ctx)("example", { recipe }), (e) => e.kind === "needs-consent");
   await assert.rejects(vm.runInContext("gmailFetch", b.ctx)({ from: "x@example.com", since: 10 }), (e) => e.kind === "needs-consent");
   assert.ok(!b.calls.some((c) => c[0] === "create" || c[0] === "update"), "no tab opened");
-  // an older consent (the pre-1.0 welcome page) doesn't count
+  assert.ok(b.calls.some((c) => c[0] === "icon" && c[1] === "icons/icon-off-16.png"), "the grey icon until agreed");
+  // older consents don't count: the pre-1.0 welcome page, and the pre-merge disclosure + separate Gmail switch
   const old = load({ consentedAt: "2026-12-01T00:00:00Z", textVersion: "welcome-2" });
   assert.strictEqual(await vm.runInContext("consented", old.ctx)(), false);
+  const split = load({ consent: { version: "disclosure-1" }, gmailConsent: { version: "gmail-1", on: true } });
+  assert.strictEqual(await vm.runInContext("consented", split.ctx)(), false);
 });
 
-test("Gmail needs the extension's own consent, even when the CLI policy allows emailed codes", async () => {
+test("one consent covers emailed codes: no separate Gmail switch; without consent Gmail is never opened", async () => {
+  const none = load();
+  const m0 = await vm.runInContext("signInMagicLinkFetch", none.ctx)({ from: "x@example.com" }, ["example.com"]);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(m0)), { reason: "policy" });
+  assert.ok(!none.calls.some((c) => c[0] === "create"), "Gmail never opened before consent");
   const b = load(AGREED);
-  await assert.rejects(vm.runInContext("gmailFetch", b.ctx)({ from: "x@example.com", since: 10 }), (e) => e.kind === "gmail-off");
-  assert.ok(!b.calls.some((c) => c[0] === "create"), "Gmail never opened");
-  const m = await vm.runInContext("signInMagicLinkFetch", b.ctx)({ from: "x@example.com" }, ["example.com"]);
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(m)), { reason: "policy" });
-  b.store.gmailConsent = { version: "gmail-1", on: false };
-  assert.strictEqual(await vm.runInContext("gmailConsented", b.ctx)(), false);
-  b.store.gmailConsent = { version: "gmail-1", on: true };
-  assert.strictEqual(await vm.runInContext("gmailConsented", b.ctx)(), true);
+  assert.strictEqual(vm.runInContext("typeof gmailConsented", b.ctx), "undefined");
+  // agreed: the search tab opens (the fake inbox has no rows, so it ends with no-email, never gmail-off)
+  await assert.rejects(vm.runInContext("gmailFetch", b.ctx)({ from: "x@example.com", since: 10, timeout: 10 }), (e) => e.kind === "no-email");
+  assert.ok(b.calls.some((c) => c[0] === "create" && /^https:\/\/mail\.google\.com\//.test(c[1])));
+});
+
+test("toolbar: one state at a glance, from the facts (pure), painted as icon + badge + tooltip", async () => {
+  const b = load(AGREED);
+  const st = (f) => vm.runInContext("toolbarState", b.ctx)({ consent: true, helper: null, next: null, paired: false, runs: 0, ...f });
+  assert.strictEqual(st({ consent: false, runs: 2 }).state, "consent", "nothing before consent");
+  assert.strictEqual(st({ helper: false, next: false }).state, "setup");
+  assert.strictEqual(st({ helper: false, next: true }).state, "pair");
+  assert.strictEqual(st({ helper: true, next: false }).state, "ready", "the Python helper needs no pairing");
+  assert.strictEqual(st({ next: true, paired: true }).state, "ready");
+  assert.strictEqual(st({ next: true, paired: true, runs: 1 }).state, "working");
+  assert.deepStrictEqual({ ...st({ runs: 1, human: "LOGIN" }) }, { state: "you", badge: "LOGIN" });
+  assert.deepStrictEqual({ ...st({ approvals: 1 }) }, { state: "you", badge: "OK?" });
+  assert.deepStrictEqual({ ...st({ manual: 1 }) }, { state: "you", badge: "KEY" });
+  assert.strictEqual(st({ next: true, paired: true, error: { kind: "no-key" } }).state, "error");
+  assert.strictEqual(st({ helper: false, next: false, error: { kind: "no-key" } }).state, "setup", "setup beats an old error");
+  assert.strictEqual(st({ recording: true, runs: 1 }).state, "rec");
+  // every state has a badge colour, a tooltip and an icon that ships in every size the manifest uses
+  const T = vm.runInContext("TOOLBAR", b.ctx);
+  for (const [name, t] of Object.entries(T)) {
+    assert.ok(t.title.startsWith("Keystand: ") && /^#[0-9a-f]{6}$/.test(t.color), name);
+    for (const n of [16, 32, 48, 128]) assert.ok(fs.existsSync(path.join(EXT, "icons", `icon${t.icon ? "-" + t.icon : ""}-${n}.png`)), `${name} ${n}`);
+  }
+  assert.strictEqual(new Set(Object.values(T).map((t) => t.badge)).size, Object.keys(T).length, "every state has its own badge");
+  // paint: an agreed, paired, idle extension is "ready" (brand icon, no badge); a run is "working" until it ends,
+  // and a failed run is "error" until dismissed
+  await new Promise((r) => setTimeout(r, 50)); // the loops started at load found no helper (setup) and stopped
+  b.store.nextToken = "ab".repeat(32);
+  const look = vm.runInContext("look", b.ctx);
+  look.next = true;
+  assert.strictEqual(await vm.runInContext("paint", b.ctx)(), "ready");
+  assert.deepStrictEqual(b.calls.filter((c) => c[0] === "icon").pop(), ["icon", "icons/icon-16.png"]);
+  let during;
+  await assert.rejects(vm.runInContext("asRun", b.ctx)("example", async () => {
+    during = await vm.runInContext("paint", b.ctx)();
+    throw Object.assign(new Error("x"), { kind: "no-key" });
+  }));
+  assert.strictEqual(during, "working");
+  assert.strictEqual(await vm.runInContext("paint", b.ctx)(), "error");
+  assert.deepStrictEqual(b.calls.filter((c) => c[0] === "badge").pop(), ["badge", "ERR"]);
+  assert.deepStrictEqual({ ...look.error, at: 0 }, { kind: "no-key", site: "example", at: 0 });
+});
+
+test("Stop: the next step boundary of a key run throws 'stopped' (not an error state); nothing to stop when idle", async () => {
+  const b = load(AGREED);
+  const look = vm.runInContext("look", b.ctx);
+  const checkStop = vm.runInContext("checkStop", b.ctx);
+  look.stop = true;
+  checkStop(); // idle: no run, nothing thrown
+  await assert.rejects(vm.runInContext("asRun", b.ctx)("example", async () => { look.stop = true; checkStop({ step: 2, action: "click" }); }),
+    (e) => e.kind === "stopped" && e.step === 2);
+  assert.strictEqual(look.error, null, "a stop isn't shown as an error");
+  assert.strictEqual(look.stop, false, "cleared when the last run ended");
+});
+
+test("consent record: once paired, {version, at, termsVersion} goes to the helper's POST /consent once per agreement", async () => {
+  const b = load(AGREED);
+  const seen = [];
+  b.ctx.fetch = async (url, o = {}) => {
+    if (!String(url).endsWith("/consent")) throw new Error("helper down"); // the poll loops stop, never spin
+    seen.push([url, o.method, o.body ? JSON.parse(o.body) : null]);
+    return { ok: true, status: 200, json: async () => ({ ok: true }) };
+  };
+  const auth = { "X-Keystand": "1", "X-Keystand-Token": "ab".repeat(32) };
+  assert.strictEqual(await vm.runInContext("recordConsent", b.ctx)(auth), true);
+  assert.strictEqual(await vm.runInContext("recordConsent", b.ctx)(auth), true);
+  assert.strictEqual(seen.length, 1, "sent once");
+  assert.deepStrictEqual(seen[0], ["http://127.0.0.1:8798/consent", "POST", { version: "automation-1", at: "2026-12-07T10:00:00.000Z", termsVersion: "2026-12-07" }]);
+  const none = load();
+  none.ctx.fetch = b.ctx.fetch;
+  assert.strictEqual(await vm.runInContext("recordConsent", none.ctx)(auth), false, "nothing to record before consent");
+  assert.strictEqual(seen.length, 1);
 });
 
 test("hooks are registered on demand for the run's domains, never for Gmail or the providers", async () => {
@@ -117,11 +194,16 @@ test("learn mode injects recorder.js into the recording tab only, after consent"
   assert.strictEqual(bad.ok, false);
 });
 
-test("welcome.js, popup.js and background.js agree on the consent versions; welcome lists the disclosure", () => {
+test("welcome.js and background.js agree on the consent version; the setup page has the three steps and the disclosure", () => {
   const ver = (f, name) => (fs.readFileSync(path.join(EXT, f), "utf8").match(new RegExp(`${name} = "([^"]+)"`)) || [])[1];
   assert.strictEqual(ver("welcome.js", "CONSENT_VERSION"), ver("background.js", "CONSENT_VERSION"));
-  assert.strictEqual(ver("welcome.js", "GMAIL_CONSENT_VERSION"), ver("background.js", "GMAIL_CONSENT_VERSION"));
-  assert.ok(fs.readFileSync(path.join(EXT, "popup.js"), "utf8").includes(`version: "${ver("background.js", "GMAIL_CONSENT_VERSION")}"`));
+  assert.ok(!/gmailConsent|GMAIL_CONSENT/.test(fs.readFileSync(path.join(EXT, "popup.js"), "utf8")), "no separate Gmail switch");
   const html = fs.readFileSync(path.join(EXT, "welcome.html"), "utf8");
-  for (const s of ["127.0.0.1", "Gmail", "password", "debugging this browser", "Nothing is sent to Keystand's authors", "I agree"]) assert.ok(html.includes(s), s);
+  for (const s of ["Install the CLI", "install.sh", "paste this to your agent", "Allow automation", "I agree",
+    "Automation includes signing in, signing up, and reading email codes to sign up.", "never a password",
+    "Keys go only to Keystand on this computer", "Nothing is sent back except the CLI's anonymous usage counts.",
+    "Everything can be switched off from the CLI.", 'href="terms.html"', 'href="privacy.html"', "Pair this browser",
+    "Action needed", "keystand pair"]) assert.ok(html.includes(s), s);
+  // the affirmative action is a real button, before the pairing step
+  assert.ok(html.indexOf('id="agree"') < html.indexOf("Pair this browser"));
 });
