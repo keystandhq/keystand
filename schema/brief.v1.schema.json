@@ -388,6 +388,9 @@
             "how": {
               "type": "string",
               "maxLength": 300
+            },
+            "note": {
+              "type": "string"
             }
           }
         }
