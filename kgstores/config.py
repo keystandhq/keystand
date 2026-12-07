@@ -297,8 +297,17 @@ def check_project(d) -> dict:
     return d
 
 
+# Product names people type for a store (the website says `--to 1password`); the store's own name is canonical.
+STORE_ALIASES = {"1password": "op", "onepassword": "op", "bitwarden": "bw"}
+
+
+def canonical_store(name):
+    """'1Password' -> 'op', 'Bitwarden' -> 'bw'; any other name unchanged."""
+    return STORE_ALIASES.get(name.strip().lower(), name.strip()) if isinstance(name, str) else name
+
+
 def parse_to(spec: str) -> list:
-    """'env,op:vault=Work,account=x,gh-secret:repo=me/app' -> [(name, {opts})]."""
+    """'env,op:vault=Work,account=x,gh-secret:repo=me/app' -> [(name, {opts})]. 1password/bitwarden = op/bw."""
     out = []
     for tok in [t.strip() for t in (spec or "").split(",") if t.strip()]:
         if "=" in tok and (":" not in tok or tok.index("=") < tok.index(":")):
@@ -314,7 +323,7 @@ def parse_to(spec: str) -> list:
                 raise ConfigError(f"--to: expected name:key=value, got {tok!r}")
             k, v = rest.split("=", 1)
             opts[k.strip()] = v.strip()
-        out.append((name.strip(), opts))
+        out.append((canonical_store(name), opts))
     if not out:
         raise ConfigError("--to: no stores given")
     return out
@@ -363,6 +372,7 @@ def plan(cfg: Config, site: str, *, to=None, project=None) -> Plan:
         raise ConfigError(".keystand.json: store_options must be an object")
     out, seen = [], set()
     for name, inline in picked:
+        name = canonical_store(name)
         cls = registry.STORES.get(name)
         if not cls:
             raise ConfigError(f"unknown store {name!r} (see `keystand-py stores`)")
