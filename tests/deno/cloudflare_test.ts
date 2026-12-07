@@ -857,3 +857,98 @@ Deno.test("cloudflare: scopeFromPolicies keeps only single-valued names", () => 
   assertEquals(CF.scopeFromPolicies([{ effect: "allow", resources: { "com.cloudflare.api.user.abc": "*" } }]), {});
   assertEquals(CF.scopeFromPolicies(null), {});
 });
+
+// ---------- one token creator per Cloudflare login (tests/test_cloudflare.py MultiCreatorTest) ----------
+/** Two Cloudflare users, each with its own creator and accounts: a request goes to the user whose token it carries. */
+function twoLogins() {
+  const main = new FakeCloudflare(), work = new FakeCloudflare([[ACCT2, "Work"]]);
+  const fetchFn: typeof fetch = (input, init = {}) => {
+    const m = ((init.headers as Record<string, string>)?.Authorization ?? "").match(/^Bearer (.+)$/);
+    const tok = m ? m[1] : "";
+    return (tok === work.creator || work.tokens.has(tok) ? work : main).fetch(input, init);
+  };
+  return { main, work, fetchFn };
+}
+
+async function multiEnv() {
+  const t = await Env.make();
+  const two = twoLogins();
+  const cf = (o: { account?: string | null } = {}) =>
+    new CF.Cloudflare(t.flow(), { fetchFn: two.fetchFn, clock: CLOCK, ...o });
+  const get = (perms: string[], scope: string[], o: { account?: string | null } = {}) =>
+    cf(o).get(perms, scope, { envFile: t.envPath, start: t.proj });
+  return { t, two, cf, get };
+}
+
+Deno.test("cloudflare: two creators (one per login) side by side, chosen by --account, used by check/revoke", async () => {
+  const { t, two, cf, get } = await multiEnv();
+  assertEquals((await cf().importCreator(new Secret(two.main.creator))).status, "ok");
+  assertEquals((await cf().importCreator(new Secret(two.work.creator))).status, "ok");
+  const live = (await t.ledger()).filter((e) => e.status === "active" && e.label === CF.CREATOR_LABEL);
+  assertEquals(live.map((e) => e.account).sort(), [ACCT, ACCT2].sort()); // the second login replaced nothing
+  let r = await get(["r2:read"], []);
+  assertEquals(r.status, "needs_human", JSON.stringify(r));
+  assert(r.human.action.includes("several Cloudflare token creators"));
+  assertEquals([...two.main.created(), ...two.work.created()], []);
+  r = await get(["r2:read"], [], { account: "work" });
+  assertEquals([r.status, r.action], ["ok", "minted"], JSON.stringify(r));
+  assertEquals([two.work.created().length, two.main.created().length], [1, 0]);
+  const workCreator = live.find((e) => e.account === ACCT2);
+  const minted = (await t.ledger()).find((e) => e.id === r.key_id);
+  assertEquals(minted.cloudflare.creatorId, workCreator.id);
+  const r2 = await get(["dns:read"], ["account=Main", "zone=example.com"]); // --scope account= names it too
+  assertEquals(r2.status, "ok", JSON.stringify(r2));
+  assertEquals(two.main.created().length, 1);
+  const r3 = await get(["r2:read"], [], { account: "nobody@example.com" });
+  assertEquals(r3.status, "needs_human");
+  assert(r3.human.then.includes("cloudflare setup --account nobody@example.com"), r3.human.then);
+  assertEquals((await cf().checkEntry(minted))[0], true); // no --account: the creator that made it
+  const fl = t.flow();
+  const res = await new CF.Cloudflare(fl, { fetchFn: two.fetchFn, clock: CLOCK }).revoke(
+    minted,
+    await Project.at(fl.cfg, { start: t.proj }),
+  );
+  assertEquals(res.status, "ok", JSON.stringify(res));
+  assertEquals(two.work.created()[0].status, "deleted");
+});
+
+Deno.test("cloudflare: a new creator replaces only its own login; setup picks by --account, asks when several", async () => {
+  const { t, two, cf } = await multiEnv();
+  await cf().importCreator(new Secret(two.main.creator));
+  await cf().importCreator(new Secret(two.work.creator));
+  const no = (() => {
+    throw new Error("should not be called");
+  }) as any;
+  let r = await CF.cliSetup(cf(), { browser: no, readToken: no, say: () => {} });
+  assertEquals(r.status, "needs_human", JSON.stringify(r));
+  r = await CF.cliSetup(cf(), { browser: no, readToken: no, account: ACCT2, say: () => {} });
+  const work = (await t.ledger()).find((e) => e.account === ACCT2);
+  assertEquals([r.status, r.action, r.key_id], ["ok", "ready", work.id]);
+  const oldMain = (await t.ledger()).find((e) => e.account === ACCT);
+  two.main.creator = "cfc_" + uuid() + "Yy8"; // the Main user makes a new creator
+  assertEquals((await cf().importCreator(new Secret(two.main.creator))).status, "ok");
+  const byId = Object.fromEntries((await t.ledger()).map((e) => [e.id, e]));
+  assertEquals(byId[oldMain.id].status, "replaced");
+  const liveNow = (await t.ledger()).filter((e) => e.status === "active");
+  assertEquals(liveNow.map((e) => e.account).sort(), [ACCT, ACCT2].sort());
+});
+
+Deno.test("cloudflare: a creator recorded before accounts were is still the one used", async () => {
+  const { t, two, cf, get } = await multiEnv();
+  await cf().importCreator(new Secret(two.main.creator));
+  const eid = (await t.ledger())[0].id;
+  await t.flow().ledger.update(eid, (x) => {
+    delete x.cloudflare.accounts;
+    delete x.account;
+  });
+  const r = await get(["r2:read"], []);
+  assertEquals(r.status, "ok", JSON.stringify(r));
+});
+
+Deno.test("cloudflare: the creator goes only to the recovery store (isCreatorRequest)", () => {
+  assert(CF.isCreatorRequest("cloudflare", CF.CREATOR_LABEL));
+  assert(CF.isCreatorRequest("cloudflare", "keyrack-token-creator"));
+  assert(!CF.isCreatorRequest("cloudflare", "ci-r2"));
+  assert(!CF.isCreatorRequest("other", CF.CREATOR_LABEL));
+  assert(!CF.isCreatorRequest("cloudflare", null));
+});

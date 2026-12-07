@@ -2,6 +2,7 @@
   "format": "keystand.page/1",
   "site": "huggingface",
   "name": "Hugging Face Hub",
+  "shortName": "Hugging Face",
   "category": "devtools",
   "what": "A platform for hosting and collaborating on AI models, datasets, and Spaces with managed compute and inference.",
   "story": {

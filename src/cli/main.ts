@@ -34,9 +34,11 @@ import { ledgerFor } from "../core/db.ts";
 import { keyFlags } from "../helper/sitekeys.ts";
 import * as lc from "./lifecycle.ts";
 import * as initUp from "./init.ts";
+import { cmdCopy } from "./copy.ts";
 import * as pf from "./profiles.ts";
 import * as pick from "./pick.ts";
 import { cmdSettings } from "./settings.ts";
+import * as port from "./port.ts";
 
 // ---------- tiny argv parser ----------
 interface Args {
@@ -83,6 +85,15 @@ const VALUED = new Set([
   "--note",
   "--site-label",
   "--display",
+  // the last keystand-py commands (src/cli/port.ts)
+  "--snapshot",
+  "--commit",
+  "--feed-version",
+  "--confirm",
+  "--hosts",
+  // init / copy (onboarding)
+  "--store",
+  "--wiring",
 ]);
 // flags whose value is optional (Python nargs="?"): `--repo` alone means the current repo
 const OPTIONAL = new Set(["--repo"]);
@@ -311,12 +322,15 @@ async function cmdRecipeList(a: Args, w: World): Promise<number> {
   return 0;
 }
 
-async function cmdList(a: Args, w: World): Promise<number> {
-  if (a.flags["--check"]) {
-    err(
-      "keystand: list --check isn't ported; run `keystand check` (the Phase 2 helper) or `keystand-py list --check`",
-    );
-    return 1;
+async function cmdList(a: Args, w: World, c: next.Ctx): Promise<number> {
+  if (a.flags["--check"]) { // check every key against its site first (quietly), then list
+    try {
+      const [st, d] = await next.call(w.home, "POST", "/check", { cwd: Deno.cwd() });
+      if (st >= 400) err(`keystand: check: ${d?.error ?? st}`);
+    } catch (x) {
+      if (!(x instanceof next.HelperDown)) throw x;
+      c.err("keystand: the helper isn't running (keystand serve), so the list shows the last check");
+    }
   }
   const lg = ledgerFor(w.home); // SQLite (keystand.db) + the ledger.json export the Python build reads
   let entries: ledger.Entry[];
@@ -378,12 +392,15 @@ function cmdPermissions(): number {
   return 0;
 }
 
-const HELP = `keystand ${VERSION} (the Deno build; keystand-py is the Python build, engine ${ENGINE}; Phase 3)
+const HELP = `keystand ${VERSION} (the Deno build, engine ${ENGINE}; keystand-py is the legacy Python build)
 usage:
   keystand serve                      the helper on 127.0.0.1:8798 (the Python helper keeps 8799)
   keystand pair <code> | pair list | pair revoke <profile|--all>
   keystand session start <site> [--label L] | session | session end
-  keystand open <url> | snapshot | look | click <ref> | fill <ref> <value> | rows | info   (in a session)
+  keystand open <url> | snapshot | look | click <ref> [--mint] | fill <ref> <value> | rows | info   (in a session)
+  keystand readkey [--prefix P] [--var V] [--env F] [--to T] [--label L]   the key the --mint click made -> stores
+  keystand rowclick <site key id> <text> [--confirm T] | openlink <text> | tabs | closetabs [hosts] | tidytabs | clear
+  keystand save <site> [--var V]      write the user recipe from the learn session (= learn finish)
   keystand gmail-code [--from S] [--since MIN] [--u N] [--profile P]   read the newest emailed verification code (read-only; types nothing)
   keystand info <site> [--json]       what a key from the site can do (its brief)
   keystand brief lint [files] [--json] | brief show <site>
@@ -391,7 +408,12 @@ usage:
   keystand check [<id>] [--json]      validity via each recipe's check endpoint
   keystand recipe test <site> [--v2] [--json]   replay up to (not including) the mint click
   keystand match <id> [--pick] | resolve <id> | forget <id|label> [--yes] [--revoked-by-hand] [--json]
-  keystand feed pull | debug screenshot <file.png> (human only)
+  keystand feed pull | debug screenshot <file.png> (human only) | reload (the extension, after code changes)
+  keystand recipes | sites [test <site>|--all] | recipe test --all
+  keystand recipe rm <site> | recipe submit <site> | recipe pull [--snapshot DIR]
+  keystand recipe bundle [--out dist] [--include-drafts] [--version YYYYMMDDHHMM] [--commit SHA]
+  keystand cloudflare setup [--paste] [--account LOGIN|ACCOUNT] [--json]   the token creator (one per Cloudflare login)
+  keystand gmail          the Python build's Gmail-API commands are not ported: it points to gmail-code
   keystand learn start <site> [--start-url U] | learn mint <ref> [--prefix P] | learn finish [--env-var V]
   keystand learn test <site> [--done] | learn undo | learn show      (learning by recording; Phase 3)
   keystand heal <site> [--scope k=v] | heal apply <ref>              (replay up to the mint; fix a broken step)
@@ -402,18 +424,24 @@ usage:
   keystand recipe import <recording.json> --site S --mint N [--read-prefix P] [--env-var V] [--out FILE]
   keystand recipe show <site>
   keystand recipe list [--json]
-  keystand list [--json] [--perm p] [--scope k=v] [--label glob] [--local]   (+ keys known only from vault facts)
+  keystand list [--check] [--json] [--perm p] [--scope k=v] [--label glob] [--local]   (+ keys known only from vault facts)
   keystand adopt --from <store> [--json]   track the keys a vault holds, from their key facts (no row identity)
   keystand facts export <file> | facts import <file> [--json]   key facts + history between machines (no values)
-  keystand init [path] [--yes] [--json] | up [--dry-run] [--json] [--new] [--account A]   (a repo's keys)
+  keystand init [path] [--yes] [--json] [--store S] [--wiring runner|env] [--apply-wiring]   (a repo or app folder)
+  keystand up [--dry-run] [--json] [--new] [--account A]   (get every key .keystand.json lists)
+  keystand copy <id|label|VAR|--all> --from S --to T [--migrate] [--include-untracked] [--site S] [--yes] [--json]
   keystand doctor [--json]            helper, extension, config, stores, ledger
-  keystand settings [--json] | settings set <name> on|off   sign-in / sign-up settings (only you can turn one on)
+  keystand settings [--json] [--profile EMAIL] | settings set <name> on|off [--profile EMAIL] | settings unset <name> --profile EMAIL|--all-profiles   sign-in / sign-up settings, globally or per Chrome profile (only you can loosen one)
   keystand profiles [--json] | profiles scan [site...] [--json] | profiles set <site> <profile> | profiles unset <site> [profile]
   keystand skill-md                   print the agent skill (skills/keystand/SKILL.md)
   keystand licenses | permissions | --version`;
 
 export async function main(argv: string[]): Promise<number> {
   try {
+    // `recipe bundle --version N` is the feed version, not this binary's
+    if (argv[0] === "recipe" && argv[1] === "bundle") {
+      argv = argv.map((x) => x === "--version" ? "--feed-version" : x.replace(/^--version=/, "--feed-version="));
+    }
     const a = parseArgs(argv);
     const [cmd, sub] = a.pos;
     if (a.flags["--version"] || cmd === "version") {
@@ -499,6 +527,8 @@ export async function main(argv: string[]): Promise<number> {
         return await p4.cmdFacts(c, rest1, a.flags);
       case "init":
         return await initUp.cmdInit(c, rest1, a.flags);
+      case "copy":
+        return await cmdCopy(c, rest1, a.flags);
       case "up":
         return await initUp.cmdUp(c, a.flags);
       case "profiles":
@@ -529,12 +559,32 @@ export async function main(argv: string[]): Promise<number> {
         return await next.cmdMcp(c, a.flags);
       case "webmcp":
         return await next.cmdWebmcp(c, rest1, a.flags);
+      case "readkey":
+      case "rowclick":
+      case "openlink":
+      case "tabs":
+      case "closetabs":
+      case "tidytabs":
+      case "clear":
+        return await port.cmdDriveExtra(c, cmd, rest1, a.flags);
+      case "save":
+        return await port.cmdSave(c, rest1, a.flags);
+      case "recipes":
+        return await port.cmdRecipes(c);
+      case "sites":
+        return await port.cmdSites(c, rest1, a.flags, a.multi);
+      case "cloudflare":
+        return await port.cmdCloudflare(c, rest1, a.flags);
+      case "gmail":
+        return port.cmdGmail(c);
+      case "reload":
+        return await port.cmdReload(c, a.flags);
       case "brief":
         if (sub === "lint") return await next.cmdBriefLint(c, a.pos.slice(2), a.flags);
         if (sub === "show") return await next.cmdBriefShow(c, a.pos.slice(2));
         break;
     }
-    if (cmd === "list") return await cmdList({ ...a, pos: a.pos.slice(1) }, w);
+    if (cmd === "list") return await cmdList({ ...a, pos: a.pos.slice(1) }, w, c);
     if (cmd === "recipe") {
       const rest = { ...a, pos: a.pos.slice(2) };
       switch (sub) {
@@ -549,7 +599,15 @@ export async function main(argv: string[]): Promise<number> {
         case "list":
           return await cmdRecipeList(rest, w);
         case "test":
-          return await next.cmdRecipeTest(c, rest.pos, a.flags, a.multi);
+          return await port.cmdRecipeTestAll(c, rest.pos, a.flags, a.multi);
+        case "rm":
+          return await port.cmdRecipeRm(c, rest.pos);
+        case "submit":
+          return await port.cmdRecipeSubmit(c, rest.pos);
+        case "pull":
+          return await port.cmdRecipePull(c, a.flags);
+        case "bundle":
+          return await port.cmdRecipeBundle(c, a.flags);
       }
     }
     err(`keystand: unknown command: ${a.pos.join(" ")}\n${HELP}`);

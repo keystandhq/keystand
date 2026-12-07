@@ -1,6 +1,6 @@
 # Keystand CLI reference
 
-The command list of the Python build (`keystand-py`, also reachable as `keyrack`). The Deno `keystand` implements the same commands and JSON schemas (differences: `tests/deno/DIFFERENCES.md`), except the Python-only ones, written `keystand-py` below: `gmail` (D27), `cloudflare setup`, `reload`, `recipe rm|submit|pull|bundle`, `recipes`, `sites`, `list --check`, and the drive commands `readkey`, `save`, `rowclick`, `openlink`, `closetabs`, `tabs`, `tidytabs`, `clear` (and `open --fresh`, CSS-selector `fill`, `screenshot`: the Deno drive surface is session-bound and works by snapshot refs). Deno-only commands (`pair`, `session`, `snapshot`, `debug`, `learn`, `heal`, `mcp`, `webmcp`, `brief`, `feed`, `gmail-code`, `discover`, `identify`, `link`, `track`, `replace`, `ledger` (status and the SQLite <-> ledger.json sync), `resolve`, `forget`, `recipe convert|import`, `licenses`, `permissions`) are in [deno-build.md](deno-build.md).
+The command list of Keystand. The Deno `keystand` is the product and has every command below; the Python `keystand-py` (also `keyrack`) is the legacy build with the same commands and JSON schemas (differences: `tests/deno/DIFFERENCES.md`). Lines written `keystand-py` exist only in the legacy build: the Gmail API commands (`gmail`, D27; Keystand reads emailed codes with `gmail-code`), CSS-selector `fill`, `open --fresh` and the agent `screenshot` (the Deno drive surface is session-bound and works by snapshot refs). Deno-only commands (`pair`, `session`, `snapshot`, `debug`, `learn`, `heal`, `mcp`, `webmcp`, `brief`, `feed`, `gmail-code`, `discover`, `identify`, `link`, `track`, `replace`, `ledger` (status and the SQLite <-> ledger.json sync), `resolve`, `forget`, `recipe convert|import`, `licenses`, `permissions`) are in [deno-build.md](deno-build.md). `--to` takes a store's own name or its product name: `--to 1password` is `op`, `--to bitwarden` is `bw`.
 
 ## Commands
 
@@ -13,14 +13,29 @@ keystand get <site> --label NAME | --id ID   # pick a key by name (none -> mint 
 keystand label <id|prefix> NEW [--json]  # rename in the ledger (keystand.label/1); unique per site+account among live keys
 keystand perms <key_id|site> [--set p1,p2] [--add p] [--rm p] [--scope k=v] [--unscope k] [--json]
                                      # show/record a key's perms and scope (not checked with the site)
-keystand init [path] [--yes] [--json]  # scan a repo -> keys needed, vault, run command; writes .keystand.json on y/--yes
+keystand init [path] [--yes] [--json]  # scan a repo or app folder -> keys needed, vault, run command; writes .keystand.json on y/--yes
+             [--store S] [--wiring runner|env] [--apply-wiring]
+                                     # also: how secrets are stored/read now, a recommended store with reasons, the
+                                     # run-script diff for the vault's runner (applied only with --apply-wiring or a
+                                     # TTY yes, and only when the store is ready), and whether every name the code
+                                     # reads is provided (docs/onboarding-init.md). No path: the nearest folder with a
+                                     # .keystand.json or app manifest, up to the git root (monorepo apps)
+keystand copy <id|label|VAR|--all> --from S --to T [--migrate] [--include-untracked] [--site S] [--yes] [--json]
+                                     # copy keys between stores through their adapters (keystand.copy/1); a plan
+                                     # (exit 2) unless confirmed; --migrate removes the source only after the target
+                                     # is verified and only a copy provably Keystand's; untracked .env keys need a TTY
+                                     # yes or --include-untracked --yes and are recorded as imported
 keystand up [--dry-run] [--json] [--new]   # get every site in .keystand.json: reuse pass, one readiness gate, then mints
 keystand stores [--json]                # every store: installed / ready / mode, one next action per line
 keystand doctor [--json]               # helper, extension, config, Keychain, stores, pending work
-keystand settings [--json]             # sign-in / sign-up settings: effective value and where each came from
-keystand settings set <name> on|off    # sign_in, sign_up, accept_terms, email_codes, magic_links; sso_providers google,github|none
-                                     # turning one ON: only you at a terminal, typing "yes" (never --json, never an agent);
-                                     # turning one off works anywhere. Global config only; .keystand.json may only tighten
+keystand settings [--json] [--profile EMAIL]   # sign-in / sign-up settings: effective value and where each came from
+                                     # (default / global / profile / project); no --profile: global + each profile's own
+keystand settings set <name> on|off [--profile EMAIL]   # sign_in, sign_up, accept_terms, email_codes, magic_links;
+                                     # sso_providers google,github|none. --profile: that Chrome profile only
+keystand settings unset <name> --profile EMAIL | --all-profiles   # drop a profile's own value (follows global again)
+                                     # loosening any profile's effective value: only you at a terminal, typing "yes"
+                                     # (never --json, never an agent); tightening works anywhere. Global config only;
+                                     # .keystand.json may only tighten
 keystand sync [<id>] [--json]          # retry failed deliveries/deletions (run inside the project for .env)
 keystand where <id|label> [--json] [--no-scan] [--no-git] [--repo [path]] [--in PATH...]
                                      # deliveries checked live + store listings + local scan (path/line/var/id only)
@@ -30,7 +45,7 @@ keystand rotate <id|label> [--dry-run] [--grace 3d] [--include-unconfirmed] [--r
 keystand rotate --expiring 14d | --finish | --resume [id]   # keystand.rotate/1; exit 0/2/3/1 (id: unique id/prefix/label)
 keystand list [--json] [--perm p] [--scope k=v] [--label glob] | import [--label] [--perm] [--scope]
                                      # ledger (destinations, pending, expiry, last check, perms); import = Keychain + ledger (Keychain off: the chosen stores that can read it back, else exit 2)
-keystand-py list --check               # also check each key via the helper (Deno: keystand check)
+keystand list --check                  # check every key first (through the helper), then list
 keystand list [--local]                # also keys known only from vault facts ("read from 1Password"; --json: fromVaults)
 keystand check [<id>|<site>] [--json]  # validity via the recipe's check endpoint -> ledger validity/checkedAt
                                      # (invalid only after two "unauthorised" answers 10+ min apart: checkFailedAt)
@@ -49,21 +64,32 @@ keystand facts export <file> [--json]         # facts + full history of every ke
 keystand facts import <file> [--json]         # rows with status `elsewhere`: listed, never used, checked or revoked here
                                             # (`facts`, not `ledger`: Deno's `ledger export|import` is its SQLite <-> JSON sync)
 # global config "machine_label": "laptop" names this machine in facts and history (default: the short hostname)
-# recipes (lint/list/show, and keystand-py rm/submit/bundle/pull, don't need the helper):
+# recipes (lint/list/show/rm/submit/bundle don't need the helper; pull asks it):
 keystand recipe lint [files] [--user]  # the rules every shared recipe passes (exit 1 on errors)
 keystand recipe list [--json]          # every usable recipe: source, feed version, level, what it shadows
 keystand recipe show <site>            # the exact recipe `get` would run, with its meta
 keystand recipe test [<site>|--all] [--json [--with-account]] [--dry-run]   # canary (Deno: recipe test <site> [--v2])
-keystand-py sites test …                  # alias of recipe test
-keystand-py recipe rm <site>              # delete your own recipe so the official one takes over
-keystand-py recipe submit <site>          # scrubbed JSON + prefilled issue link (a lead for the maintainer)
-keystand-py recipe pull [--snapshot extension/]   # fetch + verify the feed now (Deno: keystand feed pull)
-keystand-py recipe bundle [--out dist/] [--include-drafts] [--version N]   # build recipes.json (CI)
-keystand-py recipes                       # alias: site names only
-# drive mode (an agent learns a site; the Deno build's session-bound drive is in deno-build.md):
-keystand-py info | open <url> [--fresh] | look | rows [url] | click "<text>" | fill <sel> <val>   [--session ID: own work tab]
-keystand-py readkey --prefix … --site … | save <site> | rowclick <siteKeyId> "<text>" [--confirm text|NONE]
-keystand-py openlink … | tabs | closetabs | tidytabs | clear | screenshot <png> | reload
+keystand sites test …                  # alias of recipe test
+keystand recipe rm <site>              # delete your own recipe so the official one takes over
+keystand recipe submit <site>          # scrubbed JSON + prefilled issue link (a lead for the maintainer)
+keystand recipe pull [--snapshot extension/]   # fetch + verify the feed now (= keystand feed pull)
+keystand recipe bundle [--out dist/] [--include-drafts] [--version N] [--commit SHA]   # build recipes.json (CI;
+                                     # keystand-py takes version and commit from git, keystand from the flags)
+keystand recipes                       # alias: site names only
+keystand cloudflare setup [--paste] [--account LOGIN|ACCOUNT] [--json]
+                                     # the Cloudflare token creator: one per Cloudflare login (--account picks it;
+                                     # get cloudflare --account / --scope account= choose among several); made in the
+                                     # browser or pasted (hidden); always kept only in the recovery store (Keychain)
+keystand reload                        # reload the extension after code changes (the 8798 helper asks it)
+# drive mode (an agent learns a site; keystand: inside `session start <site>`, by snapshot refs):
+keystand info | open <url> | snapshot | look | rows | click <ref> [--mint] | fill <ref> <value>
+keystand readkey [--prefix P] [--var V] [--env F] [--to T] [--label L]   # the key the approved `click <ref> --mint`
+                                     # made, into the stores; only a key that appeared after that click counts
+keystand rowclick <siteKeyId> "<text>" [--confirm text|NONE]   # delete/revoke-like text: approved in the popup
+keystand openlink "<text>" | tabs | closetabs [hosts] | tidytabs | clear   # the session's domains only
+keystand save <site> [--var V]         # write your own recipe from the learn session (= learn finish)
+keystand-py info | open <url> [--fresh] | click "<text>" [--mint] | fill <sel> <val>   [--session ID: own work tab]
+keystand-py readkey --prefix … --site … | save <site> | screenshot <png>   # the legacy drive (any tab, CSS selectors)
 ```
 
 ## Several Chrome profiles
@@ -98,3 +124,22 @@ $ keystand settings set sso_providers google      # narrowing works anywhere, ag
 ```
 
 A project can only tighten: `.keystand.json` `{"policy": {"sign_up": false, "sso_providers": ["google"]}}`.
+
+### Per Chrome profile
+
+A Work profile and a personal one can differ. `config.json` `"profilePolicy": {"<profile email>": {<any subset>}}`
+(global config only) replaces the global values for jobs routed to that profile, looser or tighter; the project file
+still only tightens the result. Profiles must be ones Keystand knows (`keystand profiles`: `sites.json` or
+`profiles.json`); another email is refused with the list, and `--force-unknown-profile` works only at a terminal.
+
+```
+$ keystand settings set sign_up off --profile WORK_EMAIL     # tightening: anywhere
+$ keystand settings set magic_links on --profile PERSONAL_EMAIL     # loosening: you, at a terminal, type yes
+$ keystand settings --profile WORK_EMAIL                     # that profile's values and where each came from
+$ keystand settings unset sign_up --profile WORK_EMAIL       # back to the global value (loosening if global is looser)
+$ keystand settings unset sign_up --all-profiles
+```
+
+Any change that makes the effective value looser for any profile (or for a job routed to no profile) is loosening:
+a global `set` loosens every profile without its own value; removing a profile's own value loosens when the global
+one is looser. Only the `--profile` flag picks the profile here, never `KEYSTAND_PROFILE`.

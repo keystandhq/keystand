@@ -771,11 +771,10 @@ async function gmailFetch(op, where = {}, intoTab = null) {
     if (!rows.length) {
       throw new RunError("no-email", `No message in the inbox${op.from ? ` from "${op.from}"` : ""} in the last ${op.since || 15} min (${seen})`, where);
     }
-    const pick = from
-      ? rows.findIndex((r) => (r.email || "").toLowerCase().includes(from) || r.text.toLowerCase().includes(from))
-      : 0;
+    // the newest row from the sender, inside the window (never an older one, never anyone else's)
+    const pick = KR6.pickGmailRow(rows, { from, sinceMinutes: op.since });
     if (pick < 0) {
-      throw new RunError("no-email", `No message from "${op.from}" among ${rows.length} recent row(s)`, where);
+      throw new RunError("no-email", `No message${op.from ? ` from "${op.from}"` : ""} in the last ${op.since || 15} min among ${rows.length} recent row(s)`, where);
     }
     const row = rows[pick];
     if (op.want === "link") { // confirmation link: open the conversation, choose from the real hrefs
@@ -800,12 +799,20 @@ async function gmailFetch(op, where = {}, intoTab = null) {
       return { link, from: row.email || null, text: row.text.slice(0, 160) };
     }
     let code = KR6.extractGmailCode(row.text);
-    if (!code) { // not in the list preview: open the conversation and read the message body (text only)
-      await inPage(tab.id, KR6.gmailOpenRow, pick >= 0 ? pick : 0).catch(() => {});
-      for (let i = 0; i < 6 && !code; i++) {
+    if (!code) { // not in the list preview: open THAT conversation and read its newest message's body
+      // The body text stays in this function: only the extracted code leaves it (never logged, never returned).
+      await inPage(tab.id, KR6.gmailOpenRow, pick).catch(() => {});
+      let expanded = false;
+      for (let i = 0; i < 10 && !code; i++) {
         await sleep(900);
+        const t = await chrome.tabs.get(tab.id).catch(() => null);
+        if (!t || !/^https:\/\/mail\.google\.com\//.test(t.url || "")) break; // left Gmail: read nothing more
         const body = await inPage(tab.id, KR6.gmailBodyText).catch(() => null);
-        if (body) code = KR6.extractGmailCode(body);
+        if (body) { code = KR6.extractGmailCode(body); continue; } // no code yet: it may still be loading
+        // The row click didn't open it: the same conversation by its thread id (no click at all).
+        if (i === 2 && row.thread) await inPage(tab.id, KR6.gmailOpenThread, row.thread).catch(() => {});
+        // Open, but its newest message is collapsed: expand that one message, once.
+        if (i >= 3 && !expanded) expanded = !!(await inPage(tab.id, KR6.gmailExpandNewest).catch(() => false));
       }
     }
     return { code: code || null, from: row.email || null, text: row.text.slice(0, 160) };
@@ -1456,9 +1463,13 @@ async function handleJob(job, opt = {}) {
     case "fill": {
       const t = await workTab(ses);
       const step = job.cmd === "click"
-        ? { action: "click", text: a.text, selector: a.selector || null, attrs: true, unique: DESTRUCTIVE.test(String(a.text || "")), ...(a.sameTab ? { sameTab: true } : {}), ...(a.pick != null ? { pick: a.pick } : {}) }
+        ? { action: "click", text: a.text, selector: a.selector || null, attrs: true, unique: DESTRUCTIVE.test(String(a.text || "")), ...(a.sameTab ? { sameTab: true } : {}), ...(a.pick != null ? { pick: a.pick } : {}), ...(a.mint ? { mints: true } : {}) }
         : { action: "fill", selector: a.selector, value: a.value, label: a.selector };
       retry.lastError = null;
+      if (job.cmd === "click" && a.mint) { // the create click: readkey compares with the page right before it
+        const base = (await inPage(t.id, markPreMint, { prefix: String(a.mintPrefix || "") }).catch(() => null)) || [];
+        driveMints.set(String(ses || ""), base); // memory only: it may hold key-like strings already on the page
+      }
       let amb = null;
       const r = await retry(async () => {
         const x = await inPage(t.id, doStep, step);
@@ -1494,10 +1505,14 @@ async function handleJob(job, opt = {}) {
     case "readkey": {
       const t = await workTab(ses);
       const step = { action: "readKey", prefix: a.prefix || "", selector: a.selector || null };
-      const key = await retry(() => inPage(t.id, readKey, step), 10000);
+      const d = await drive(ses);
+      // after `click --mint`: compare with the page right before that click, not with the latest drive step's baseline
+      const mbase = driveMints.get(String(ses || ""));
+      const mb = Array.isArray(mbase) ? { baseline: mbase, pageBaseline: false } : {};
+      const key = await retry(() => inPage(t.id, readKey, { ...step, ...mb }), 10000);
       if (!key) throw new Error("No new key found on the page");
       const account = await inPage(t.id, pageAccount).catch(() => null);
-      const d = await drive(ses);
+      driveMints.delete(String(ses || ""));
       d.steps.push(step);
       await set(driveKey(ses), d);
       return { key, account, profile: await profileEmail() };
@@ -1569,7 +1584,8 @@ async function pollLoop() {
 // (POST /pair/request; the helper keeps only the token's hash), and shows the code (badge PAIR, popup). The human
 // runs `keystand pair <code>`; from then on every /next, /ack and /result carries the token, and the helper
 // answers 401 to anything without it. Nothing from 8798 can reach the legacy commands (screenshot, open of any
-// URL, tab lists): handleNextJob only knows the commands below.
+// URL, every tab of the profile): handleNextJob only knows the commands below, and its tab commands see only the
+// session's domains.
 const hexToken = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, "0")).join("");
 const extVersion = () => { try { return chrome.runtime.getManifest().version; } catch (_) { return "?"; } };
 
@@ -1727,7 +1743,20 @@ async function handleNextJob(job) {
       const step = job.cmd === "click" ? { action: "click", selector: `[data-keystand-t="${mark}"]` }
         : tg.type === "select" ? { action: "select", selector: `[data-keystand-t="${mark}"]`, option: value }
         : { action: "fill", selector: `[data-keystand-t="${mark}"]`, value };
-      const r = await inPage(t.id, doStep, step).catch((e) => ({ ok: false, why: String(e && e.message || e) }));
+      // click --mint (the human approved it in the popup): the "before" picture is taken right before this click and
+      // kept for readkey, so later drive clicks (a "Show key" button) can't swallow the new key into "already seen"
+      const mint = job.cmd === "click" && a.mint ? a.mint : null;
+      if (mint) {
+        const baseline = (await inPage(t.id, markPreMint, { prefix: String(mint.prefix || "") }).catch(() => null)) || [];
+        nextMints.set(a.session.site, { baseline, at: Date.now(), tabId: t.id });
+        runState.pastMint++;
+      }
+      let r;
+      try {
+        r = await inPage(t.id, doStep, step).catch((e) => ({ ok: false, why: String(e && e.message || e) }));
+      } finally {
+        if (mint) runState.pastMint--;
+      }
       inPage(t.id, KR6.clearMark, mark).catch(() => {});
       if (!r || !r.ok) throw new RunError("step-failed", `Couldn't ${job.cmd} ${a.ref}`);
       await sleep(800);
@@ -1741,6 +1770,88 @@ async function handleNextJob(job) {
       if (st === "login") return { data: LOGIN_WAIT };
       return { data: (await stableRows(t.id, 10000)) || [] };
     }
+    case "readkey": {
+      // the key that appeared AFTER this session's approved mint click: compared with the picture taken right before
+      // that click (not window.__ksBaseline, which every later drive step re-baselines); the key goes to the helper,
+      // which delivers it to the stores and never back to the agent. One mint click, one key.
+      const { t, st } = await sessionTab(a);
+      if (st === "login") return { data: LOGIN_WAIT };
+      const m = nextMints.get(a.session.site);
+      if (!m || Date.now() - m.at > 30 * 60 * 1000) throw new RunError("no-mint", "readkey: no create click to compare with (click <ref> --mint first)");
+      const step = { action: "readKey", prefix: a.prefix || "", selector: null, baseline: m.baseline, pageBaseline: false, ...(a.keyRegex ? { keyRegex: a.keyRegex } : {}) };
+      const key = await retry(() => inPage(t.id, readKey, step), 10000);
+      if (!key) throw new RunError("no-key", "No new key found on the page (only a key that appeared after the create click counts)");
+      const bad = KRI.keyProblem(key, { prefix: a.prefix || null, regex: a.keyRegex || null });
+      if (bad) throw new RunError("key-refused", `That value isn't a key of this site's format (${bad})`);
+      nextMints.delete(a.session.site);
+      const account = await inPage(t.id, pageAccount).catch(() => null);
+      return { key, account, profile: await profileEmail() };
+    }
+    case "rowclick": {
+      // a button inside exactly one key row, by the site's own key id (listKeyRows refuses ambiguity); the helper
+      // asked the human first for delete/revoke-like text
+      const { t, st } = await sessionTab(a);
+      if (st === "login") return { data: LOGIN_WAIT };
+      const r = await inPage(t.id, listKeyRows, { click: { siteKeyId: a.siteKeyId, text: a.text, autoConfirm: a.autoConfirm } });
+      if (!r || !r.clicked) throw new RunError("rowclick-refused", `Row click refused: ${(r && r.reason) || "page error"}`);
+      await sleep(800);
+      const loaded = await waitLoaded(t.id);
+      const st2 = await sessionState(loaded, a.session);
+      return { data: st2 === "ok" ? { status: "ok", url: loaded.url, ...r } : st2 === "login" ? LOGIN_WAIT : { status: "off" } };
+    }
+    case "openlink": {
+      // a link's own URL (magic-link sign-ins): only on the session's domains, never a sensitive or sign-in-only host
+      const { t, st } = await sessionTab(a);
+      if (st === "login") return { data: LOGIN_WAIT };
+      const found = await inPage(t.id, findLink, { text: a.text }).catch(() => null);
+      if (!found || !found.ok) throw new RunError("no-link", `Couldn't open link "${a.text}": ${found ? found.why : "page error"}`);
+      const why = KR6.driveOpenProblem(found.href, a.session);
+      if (why) throw new RunError("open-refused", `openlink refused: ${why}`);
+      await chrome.tabs.update(t.id, { url: found.href, active: true });
+      await sleep(400);
+      const loaded = await waitLoaded(t.id);
+      const st2 = await sessionState(loaded, a.session);
+      return { data: st2 === "ok" ? { status: "ok", url: loaded.url, title: loaded.title } : st2 === "login" ? LOGIN_WAIT : { status: "off" } };
+    }
+    case "tabs":
+    case "closetabs":
+    case "tidytabs": {
+      // only tabs on the session's domains are listed or closed; the work tab always stays
+      const s = a.session;
+      if (!s || !Array.isArray(s.domains) || !s.domains.length) throw new RunError("no-session", "Drive commands need a session (keystand session start <site>)");
+      const keep = await nextTab();
+      const mine = [];
+      for (const tab of await chrome.tabs.query({})) {
+        let u = null;
+        try { u = new URL(tab.url || ""); } catch (_) { continue; }
+        if (u.protocol !== "https:" || !onDomain(tab.url, s.domains)) continue;
+        mine.push({ tab, host: u.hostname.toLowerCase(), path: u.pathname.slice(0, 40) });
+      }
+      if (job.cmd === "tabs") {
+        return { data: { count: mine.length, tabs: mine.map((x) => ({ id: x.tab.id, host: x.host, path: x.path, title: (x.tab.title || "").slice(0, 60), active: !!x.tab.active, work: x.tab.id === keep.id })) } };
+      }
+      const closed = [];
+      if (job.cmd === "closetabs") {
+        const hosts = (Array.isArray(a.hosts) ? a.hosts : []).map((h) => String(h).toLowerCase()).filter((h) => onDomain(`https://${h}/`, s.domains));
+        if (!hosts.length) throw new RunError("closetabs-refused", "closetabs: only hosts on the session's domains");
+        for (const x of mine) {
+          if (x.tab.id === keep.id || !hosts.some((h) => x.host === h || x.host.endsWith("." + h))) continue;
+          await chrome.tabs.remove(x.tab.id).then(() => closed.push(x.host)).catch(() => {});
+        }
+        return { data: { closed, kept: keep.id } };
+      }
+      const seen = new Map(); // tidytabs: one tab per host (the work tab, else the active one)
+      for (const x of [...mine].sort((p, q) => (q.tab.id === keep.id) - (p.tab.id === keep.id) || !!q.tab.active - !!p.tab.active)) {
+        if (!seen.has(x.host)) { seen.set(x.host, x.tab); continue; }
+        if (x.tab.id === keep.id) continue;
+        await chrome.tabs.remove(x.tab.id).then(() => closed.push(x.host)).catch(() => {});
+      }
+      return { data: { closed, remaining: seen.size } };
+    }
+    case "reload": // picks up code changes without a trip to chrome://extensions
+      stopping = true;
+      setTimeout(() => chrome.runtime.reload(), 300);
+      return { data: { reloading: true } };
     case "canary": {
       const recipe = a.recipe;
       const t = await nextTab();
@@ -1867,6 +1978,13 @@ default:
       throw new Error(`Unknown command ${job.cmd}`);
   }
 }
+
+// Legacy drive (8799): the "before" picture of `click --mint`, per drive session, for readkey (memory only).
+const driveMints = new Map();
+
+// The "before" picture of each session's approved drive mint click (`click <ref> --mint`), for readkey: memory only,
+// one per site, dropped after the key is read (or after 30 minutes).
+const nextMints = new Map();
 
 // Keys made while learning (learn-mint / webmcp-mint) are held here, in memory only, for the live test
 // (check, then the human revokes); never written to storage, never sent to a helper; gone after 30 minutes.

@@ -1,0 +1,274 @@
+// The last keystand-py commands on keystand (src/cli/port.ts, src/helper/drive.ts): the helper in process on a random
+// port with a scripted paired fake extension (tests/deno/manual_test.ts pattern), temp HOME, fake store CLIs first on
+// PATH; and the plain CLI commands side by side with the Python build (output equal where comparable).
+//   - the Cloudflare token creator, minted through the browser, goes only to the recovery store (any --to)
+//   - drive: readkey needs an approved `click <ref> --mint`; the key goes to the stores, never back; rowclick with a
+//     delete-like label asks the popup first (denied: nothing clicked); closetabs only on the session's domains;
+//     reload reaches the extension
+//   - recipes, recipe rm, recipe submit = keystand-py; gmail points to gmail-code; recipe bundle = the Python bytes
+import { assert, assertEquals } from "./_assert.ts";
+import { allowTestRoots, fakeTools, pyCli, readJson, ROOT, tempHome, tsCli } from "./_helpers.ts";
+import { startHelper } from "../../src/helper/server.ts";
+import { issueUrl, quotePlus } from "../../src/cli/port.ts";
+
+allowTestRoots();
+type Obj = Record<string, any>;
+const REG = JSON.parse(await Deno.readTextFile(`${ROOT}/sites/registry.json`));
+REG.sites.mockdash = { domains: ["mockdash.dev"], reviewed: "2026-12-05", evidence: ["tests/mockdash.js"] };
+const FAKE_KEY = "mk_" + "fake0".repeat(8) + "9z";
+const CF_KEY = "cfut_" + "fake1".repeat(8);
+const EXT = { Origin: "chrome-extension://fakeextensionid" };
+
+const MOCK = {
+  site: "mockdash",
+  domains: ["mockdash.dev"],
+  envVar: "MOCKDASH_API_KEY",
+  startUrl: "https://app.mockdash.dev/keys",
+  keysPage: "https://app.mockdash.dev/keys",
+  loginPatterns: ["/login"],
+  steps: [
+    { action: "click", text: "Create API key" },
+    { action: "click", text: "Create key", selector: "#mint", mints: true },
+    { action: "readKey", prefix: "mk_" },
+  ],
+  verified: { level: "minted", at: "2026-12-05T00:00:00Z" },
+};
+
+type Reply = (job: Obj) => Obj;
+
+async function setup(reply: Reply) {
+  const home = await Deno.makeTempDir({ prefix: "keystand-deno-port-" });
+  allowTestRoots(home);
+  const kr = `${home}/.keyrack`;
+  await Deno.mkdir(`${kr}/recipes`, { recursive: true });
+  await Deno.writeTextFile(`${kr}/recipes/mockdash.json`, JSON.stringify(MOCK, null, 2));
+  await Deno.writeTextFile(`${kr}/recipes/cloudflare.json`, await Deno.readTextFile(`${ROOT}/recipes/cloudflare.json`));
+  const fake = await fakeTools(home);
+  const oldPath = Deno.env.get("PATH") ?? "", oldHome = Deno.env.get("HOME");
+  Deno.env.set("PATH", fake.path);
+  Deno.env.set("HOME", home);
+  const h = await startHelper({
+    home: kr,
+    places: { userRecipes: `${kr}/recipes`, devRecipes: null, feedDir: `${kr}/feed`, bundled: null },
+    registry: REG,
+    repo: ROOT,
+    port: 0,
+    pollSeconds: 1,
+    ackSeconds: 3,
+    jobSeconds: 20,
+    approvalSeconds: 5,
+    feedEverySeconds: null,
+    log: () => {},
+  });
+  const base = `http://127.0.0.1:${h.port}`;
+  const cliTok = (await Deno.readTextFile(`${kr}/next/cli.token`)).trim();
+  const post = async (path: string, body: unknown, headers: Record<string, string> = { "X-Keyrack-Token": cliTok }) => {
+    const r = await fetch(base + path, {
+      method: "POST",
+      headers: { "X-Keyrack": "1", "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    });
+    const t = await r.text();
+    return { status: r.status, text: t, body: t ? JSON.parse(t) : null };
+  };
+  const token = "cd".repeat(32);
+  const code = String(100000 + Math.floor(Math.random() * 899999));
+  await post("/pair/request", { code, token, profile: "me@example.com", engine: 7, version: "0.2.0" }, EXT);
+  assertEquals((await post("/pair/confirm", { code })).status, 200);
+  const jobs: Obj[] = [];
+  let stop = false;
+  const hdr = { "X-Keyrack": "1", "X-Keyrack-Token": token, "Content-Type": "application/json", ...EXT };
+  const loop = (async () => {
+    while (!stop) {
+      const n = await fetch(`${base}/next`, {
+        headers: { ...hdr, "X-Keyrack-Profile": "me@example.com", "X-Keyrack-Engine": "7" },
+      });
+      if (n.status !== 200) {
+        await n.body?.cancel();
+        continue;
+      }
+      const job = await n.json();
+      jobs.push(job);
+      await (await fetch(`${base}/ack`, { method: "POST", headers: hdr, body: JSON.stringify({ id: job.id }) })).body
+        ?.cancel();
+      const res = reply(job);
+      await (await fetch(`${base}/result`, {
+        method: "POST",
+        headers: hdr,
+        body: JSON.stringify({ id: job.id, ...res }),
+      }))
+        .body?.cancel();
+    }
+  })();
+  for (let i = 0; i < 100 && !h.connected().length; i++) await new Promise((r) => setTimeout(r, 50));
+  assert(h.connected().length === 1, "the fake extension is connected");
+  const proj = `${home}/proj`;
+  await Deno.mkdir(proj);
+  await new Deno.Command("git", { args: ["init", "-q", proj] }).output();
+  const close = async () => {
+    stop = true;
+    await h.stop();
+    await loop.catch(() => {});
+    Deno.env.set("PATH", oldPath);
+    if (oldHome) Deno.env.set("HOME", oldHome);
+  };
+  return { home, kr, proj, jobs, post, close, fake };
+}
+
+const ledgerOf = async (kr: string): Promise<Obj[]> => JSON.parse(await Deno.readTextFile(`${kr}/ledger.json`));
+
+Deno.test({
+  name: "cloudflare: the token creator minted through the browser goes only to the recovery store, whatever --to says",
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const t = await setup((job) =>
+      job.cmd === "get" ? { key: CF_KEY, account: "me@example.com", profile: "me@example.com" } : { data: {} }
+    );
+    try {
+      const g = await t.post("/p4/get", {
+        site: "cloudflare",
+        env: `${t.proj}/.env`,
+        cwd: t.proj,
+        label: "keystand-token-creator",
+        to: "env",
+        var: "SOMETHING_ELSE",
+        new: true,
+      });
+      assertEquals(g.status, 200, g.text);
+      const res = g.body.result;
+      assertEquals(res.status, "ok", g.text);
+      assertEquals(res.delivered.map((d: Obj) => d.store), ["keychain"]);
+      assert(res.notes.some((n: string) => n.includes("only in the recovery store")), g.text);
+      assert(!g.text.includes(CF_KEY));
+      let env = "";
+      try {
+        env = await Deno.readTextFile(`${t.proj}/.env`);
+      } catch { /* no .env at all: right */ }
+      assert(!env.includes(CF_KEY), ".env holds the creator");
+      const e = (await ledgerOf(t.kr)).find((x) => x.label === "keystand-token-creator")!;
+      assertEquals(e.var, "CLOUDFLARE_TOKEN_CREATOR");
+      assertEquals(e.pointers.map((p: Obj) => p.store), ["keychain"]);
+    } finally {
+      await t.close();
+    }
+  },
+});
+
+Deno.test({
+  name: "drive: readkey needs an approved click --mint; the key goes to the stores, never back to the caller",
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    let approve = true;
+    const t = await setup((job) => {
+      if (job.cmd === "approve") return { data: { approved: approve } };
+      if (job.cmd === "click") return { data: { status: "ok", url: "https://app.mockdash.dev/keys", title: "Keys" } };
+      if (job.cmd === "readkey") return { key: FAKE_KEY, account: "me@example.com", profile: "me@example.com" };
+      if (job.cmd === "rowclick") return { data: { status: "ok", clicked: true } };
+      if (job.cmd === "reload") return { data: { reloading: true } };
+      return { data: { status: "ok" } };
+    });
+    try {
+      assertEquals((await t.post("/session/start", { site: "mockdash" })).status, 200);
+      let r = await t.post("/drive/readkey", { env: `${t.proj}/.env` });
+      assertEquals(r.status, 409, r.text);
+      assert(r.body.error.includes("--mint"), r.text);
+      assert(!t.jobs.some((j) => j.cmd === "readkey"), "no readkey job without a mint click");
+      approve = false;
+      r = await t.post("/drive/click", { ref: "e4", mint: true });
+      assertEquals(r.status, 403, r.text);
+      assert(!t.jobs.some((j) => j.cmd === "click"), "a denied mint click clicks nothing");
+      approve = true;
+      r = await t.post("/drive/click", { ref: "e4", mint: true, prefix: "mk_" });
+      assertEquals(r.status, 200, r.text);
+      const click = t.jobs.find((j) => j.cmd === "click")!;
+      assertEquals(click.args.mint, { prefix: "mk_" });
+      r = await t.post("/drive/readkey", { env: `${t.proj}/.env`, prefix: "mk_", label: "drive-made" });
+      assertEquals(r.status, 200, r.text);
+      assert(!r.text.includes(FAKE_KEY), "the key came back");
+      assertEquals(r.body.result.status, "ok", r.text);
+      assertEquals(r.body.result.delivered.map((d: Obj) => d.store).sort(), ["env", "keychain"]);
+      assert((await Deno.readTextFile(`${t.proj}/.env`)).includes(`MOCKDASH_API_KEY=${FAKE_KEY}`));
+      const e = (await ledgerOf(t.kr)).find((x) => x.label === "drive-made")!;
+      assert(e && !JSON.stringify(e).includes(FAKE_KEY));
+      r = await t.post("/drive/readkey", { env: `${t.proj}/.env` }); // one mint click, one key
+      assertEquals(r.status, 409, r.text);
+      // rowclick: a delete-like label asks the popup first; denied -> nothing clicked
+      approve = false;
+      r = await t.post("/drive/rowclick", { siteKeyId: "key_123", text: "Delete" });
+      assertEquals(r.status, 403, r.text);
+      assert(!t.jobs.some((j) => j.cmd === "rowclick"));
+      r = await t.post("/drive/rowclick", { siteKeyId: "key_123", text: "Edit" }); // not delete-like: no popup
+      assertEquals(r.status, 200, r.text);
+      assertEquals(t.jobs.filter((j) => j.cmd === "rowclick").length, 1);
+      r = await t.post("/drive/rowclick", { siteKeyId: FAKE_KEY, text: "Edit" }); // a key is never a row id
+      assertEquals(r.status, 400, r.text);
+      // closetabs: only the session's domains
+      r = await t.post("/drive/closetabs", { hosts: ["mail.google.com"] });
+      assertEquals(r.status, 403, r.text);
+      assert(!t.jobs.some((j) => j.cmd === "closetabs"));
+      r = await t.post("/reload", {});
+      assertEquals([r.status, r.body.reloading], [200, true], r.text);
+    } finally {
+      await t.close();
+    }
+  },
+});
+
+Deno.test("issue links: quote_plus and the prefilled form equal the Python build's", async () => {
+  assertEquals(quotePlus("a b/c?d=é&~_.-!*'()"), "a+b%2Fc%3Fd%3D%C3%A9%26~_.-%21%2A%27%28%29");
+  const py = new TextDecoder().decode(
+    (await new Deno.Command("python3", {
+      args: [
+        "-c",
+        "import urllib.parse,sys;print(urllib.parse.urlencode({'template':'t.yml','title':'[recipe] x'," +
+        "'recipe':'{\\n  \"a\": \"é b\"\\n}'}))",
+      ],
+      stdout: "piped",
+    }).output()).stdout,
+  ).trim();
+  assertEquals(issueUrl("t.yml", "[recipe] x", { recipe: '{\n  "a": "é b"\n}' }).split("?")[1], py);
+});
+
+Deno.test("cli: recipes, recipe rm and recipe submit print what keystand-py prints; gmail points to gmail-code", async () => {
+  const home = await tempHome();
+  const kr = `${home}/.keyrack`;
+  await Deno.mkdir(`${kr}/recipes`, { recursive: true });
+  const groq = await readJson(`${ROOT}/recipes/groq.json`);
+  groq.note = "my own note; user@example.com";
+  await Deno.writeTextFile(`${kr}/recipes/groq.json`, JSON.stringify(groq));
+  for (const args of [["recipe", "submit", "groq"], ["recipe", "submit", "nope"], ["recipe", "rm", "nope"]]) {
+    const py = await pyCli(args, home), ts = await tsCli(args, home);
+    assertEquals([ts.code, ts.stdout, ts.stderr], [py.code, py.stdout, py.stderr], args.join(" "));
+  }
+  const rs = await tsCli(["recipes"], home);
+  assertEquals(rs.code, 0);
+  assert(rs.stdout.split("\n").includes("groq"), rs.stdout);
+  const pyRm = await pyCli(["recipe", "rm", "groq"], home);
+  await Deno.writeTextFile(`${kr}/recipes/groq.json`, JSON.stringify(groq));
+  const tsRm = await tsCli(["recipe", "rm", "groq"], home);
+  assertEquals([tsRm.code, tsRm.stdout], [pyRm.code, pyRm.stdout]);
+  const gm = await tsCli(["gmail", "check", "me@example.com"], home);
+  assertEquals(gm.code, 2);
+  assert(gm.stderr.includes("keystand gmail-code"), gm.stderr);
+});
+
+Deno.test("cli: recipe bundle writes the same feed file as keystand-py (version pinned; commit given)", async () => {
+  const home = await tempHome();
+  const out = await Deno.makeTempDir({ prefix: "keystand-bundle-" });
+  allowTestRoots(out);
+  const py = await pyCli(["recipe", "bundle", "--out", `${out}/py`, "--version", "202612070000"], home);
+  assertEquals(py.code, 0, py.stderr);
+  const pyB = await readJson(`${out}/py/recipes.json`);
+  const ts = await tsCli(
+    ["recipe", "bundle", "--out", `${out}/ts`, "--version", "202612070000", "--commit", pyB.commit],
+    home,
+  );
+  assertEquals(ts.code, 0, ts.stderr);
+  assertEquals(
+    await Deno.readTextFile(`${out}/ts/recipes.json`),
+    await Deno.readTextFile(`${out}/py/recipes.json`),
+  );
+  assertEquals(ts.stdout.replace(`${out}/ts`, "OUT"), py.stdout.replace(`${out}/py`, "OUT"));
+});

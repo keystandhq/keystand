@@ -239,6 +239,33 @@ test("doStep: fill {date+N}, pick by index, dialog first, labels with regex", ()
   assert.strictEqual(engine.doStep({ action: "click", textRe: "(" }).why, "bad textRe");
 });
 
+test("drive readkey after click --mint: compares with the page before the mint, not the latest drive step", () => {
+  // Doppler (legacy drive): the mint click shows the key; the next drive click ("Done") re-baselines the page, so a
+  // plain readKey saw the new key as "already there". The mint baseline fixes it without taking older keys.
+  const OLD = "dpt_" + "old0".repeat(8), NEW = "dpt_" + "new1".repeat(8);
+  mini.install(["body",
+    ["code", { id: "old" }, OLD], // a key-like string already on the page before the mint: never the new key
+    ["button", { id: "mint" }, "Generate"],
+    ["button", { id: "done" }, "Done"],
+    ["div", { id: "out" }],
+  ]);
+  document.querySelector("#mint").addEventListener("click", () => {
+    document.querySelector("#out").append(mini.build(["div", { role: "dialog" }, ["code", NEW]]));
+  });
+  const base = engine.markPreMint({ prefix: "dpt_" }); // background.js: right before the --mint click
+  assert.ok(base.includes(OLD) && !base.includes(NEW));
+  assert.ok(engine.doStep({ action: "click", selector: "#mint" }).ok);
+  assert.ok(engine.doStep({ action: "click", selector: "#done" }).ok); // re-baselines: NEW is now "seen"
+  assert.strictEqual(engine.readKey({ action: "readKey", prefix: "dpt_" }), null, "the bug: plain readKey misses it");
+  const step = { action: "readKey", prefix: "dpt_", baseline: base, pageBaseline: false };
+  assert.strictEqual(engine.readKey(step), NEW);
+  // still only a key that appeared after the mint: with nothing new, the old key is never taken
+  mini.install(["body", ["code", OLD], ["button", { id: "mint" }, "Generate"]]);
+  const base2 = engine.markPreMint({ prefix: "dpt_" });
+  engine.doStep({ action: "click", selector: "#mint" });
+  assert.strictEqual(engine.readKey({ action: "readKey", prefix: "dpt_", baseline: base2, pageBaseline: false }), null);
+});
+
 test("doStep: a not-found refusal masks key-like text in its seen list (no raw keys to the agent)", () => {
   const kid = "p-" + "ab12".repeat(7); // key-shaped: 30 chars, letters and digits
   mini.install(["body", ["button", "project id: " + kid], ["button", "Save"]]);

@@ -181,6 +181,25 @@ class GetThroughHelperTest(unittest.TestCase):
         e = json.loads(kg.LEDGER.read_text())[0]
         self.assertEqual(e["validUntil"], (datetime.date.today() + datetime.timedelta(days=90)).isoformat())
 
+    def test_cloudflare_token_creator_goes_only_to_the_recovery_store(self):
+        # whoever asks (cloudflare setup, get --label keystand-token-creator, up): never .env or another store
+        from kgstores import cloudflare as CF
+        r = install_user_recipe()
+        r["site"] = "cloudflare"
+        (kg.USER_RECIPES / "cloudflare.json").write_text(json.dumps(r))
+        key = "ex_" + "c7" * 20
+        code, out = self.run_get(key, {"site": "cloudflare", "label": CF.CREATOR_LABEL, "to": "env",
+                                       "var": "SOMETHING_ELSE"})
+        self.assertEqual(code, 200, out)
+        res = out["result"]
+        self.assertEqual(res["status"], "ok", res)
+        self.assertEqual([d["store"] for d in res["delivered"]], ["keychain"])
+        self.assertIn(CF.CREATOR_ONLY_NOTE, res["notes"])
+        self.assertFalse((self.home / ".env").exists() and key in (self.home / ".env").read_text())
+        e = next(x for x in json.loads(kg.LEDGER.read_text()) if x.get("id") == res["key_id"])
+        self.assertEqual((e["label"], e["var"]), (CF.CREATOR_LABEL, CF.CREATOR_VAR))
+        self.assertEqual([p_["store"] for p_ in e["pointers"]], ["keychain"])
+
     def test_unknown_store_in_to_is_an_error_not_a_mint(self):
         import time
         kg.workers["a@example.com"], kg.engines["a@example.com"] = time.time(), 2
@@ -244,6 +263,61 @@ class ManualFinishTest(unittest.TestCase):
             self.assertEqual(job["args"]["policy"], {"sign_in": True, "sign_up": False, "accept_terms": False,
                                                      "email_codes": True, "magic_links": False,
                                                      "sso_providers": ["google", "github", "microsoft"]})
+
+    def test_get_job_carries_the_routed_profiles_policy(self):
+        # config.json profilePolicy: the job routed to a@example.com gets that profile's own values
+        (kg.HOME / "config.json").write_text(json.dumps({
+            "version": 1, "policy": {"sign_up": True},
+            "profilePolicy": {"a@example.com": {"sign_in": False, "sign_up": False, "magic_links": True},
+                              "b@example.com": {"email_codes": False}}}))
+        with Server() as s:
+            _code, _out, job = self.failed_get(s)
+            self.assertEqual(job["profile"], "a@example.com")
+            self.assertEqual(job["args"]["policy"], {"sign_in": False, "sign_up": False, "accept_terms": False,
+                                                     "email_codes": True, "magic_links": True,
+                                                     "sso_providers": ["google", "github", "microsoft"]})
+
+    def pulled_unrouted_get(self, s, profile):
+        """Queue a get while no profile is connected (an unrouted job), then pull it as `profile` (None: no header)."""
+        import threading
+        import time
+        out = {}
+
+        def request():
+            out["r"] = s.call("POST", "/request", {"cmd": "get", "site": "example", "env": str(self.home / ".env"),
+                                                   "new": True, "cwd": str(self.home)}, timeout=30)
+        th = threading.Thread(target=request)
+        th.start()
+        for _ in range(500):
+            if kg.jobs.items:
+                break
+            time.sleep(0.02)
+        self.assertIsNone(kg.jobs.items[0].get("profile"), "queued with no profile")
+        h = {"X-Keystand-Engine": "7"} | ({"X-Keystand-Profile": profile} if profile else {})
+        _code, job = s.call("GET", "/next", headers=h, timeout=30)
+        s.call("POST", "/ack", {"id": job["id"]})
+        s.call("POST", "/result", {"id": job["id"], "error": "stopped",
+                                   "errorInfo": {"kind": "no-key", "step": 1, "action": "fill"}})
+        th.join(10)
+        return job
+
+    def test_unrouted_job_gets_the_pulling_profiles_policy(self):
+        # computed at hand-out: never looser than the effective policy of the profile that runs it
+        (kg.HOME / "config.json").write_text(json.dumps({
+            "version": 1, "policy": {"sign_up": True, "magic_links": True},
+            "profilePolicy": {"work@example.com": {"sign_in": False, "sign_up": False},
+                              "b@example.com": {"email_codes": False, "sso_providers": ["github"]}}}))
+        with Server() as s:
+            job = self.pulled_unrouted_get(s, "work@example.com")
+            self.assertEqual(job["args"]["policy"], {"sign_in": False, "sign_up": False, "accept_terms": False,
+                                                     "email_codes": True, "magic_links": True,
+                                                     "sso_providers": ["google", "github", "microsoft"]})
+        reset_state()
+        with Server() as s:
+            job = self.pulled_unrouted_get(s, None)   # no profile header: the strictest across global and every profile
+            self.assertEqual(job["args"]["policy"], {"sign_in": False, "sign_up": False, "accept_terms": False,
+                                                     "email_codes": False, "magic_links": True,
+                                                     "sso_providers": ["github"]})
 
     def test_finish_by_hand_end_to_end(self):
         with Server() as s:

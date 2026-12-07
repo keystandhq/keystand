@@ -2,6 +2,7 @@
   "format": "keystand.page/1",
   "site": "anthropic",
   "name": "Anthropic Claude API",
+  "shortName": "Anthropic",
   "category": "llm-inference",
   "what": "Claude frontier models including Opus, Sonnet, and Haiku with up to a 1M-token context, accessible through the Messages API.",
   "story": {

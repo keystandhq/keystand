@@ -82,8 +82,8 @@ const phase4 = (what: string) =>
   ok({
     status: "needs_human",
     reason: "phase_4",
-    error: `${what} arrives with keystand Phase 4 (stores, discover/link, rotate)`,
-    human: { who: "human", action: `Use the Python build for now (keystand-py ${what.split(" ")[0]} …)` },
+    error: `${what} needs the keystand CLI next to this MCP server`,
+    human: { who: "human", action: `Run it in a terminal: keystand ${what.split(" ")[0]} …` },
   }, true);
 
 const prof = (c: ToolCtx, a: Obj) => (a.profile ?? c.profile ?? undefined);

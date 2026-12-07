@@ -1,17 +1,22 @@
-// `keystand settings [--json]` and `keystand settings set <name> <value> [--json]` (src/core/policy.ts;
-// docs/agent-sign-in.md#settings). Same rules and output as `keystand-py settings` (kgstores/policy.py):
-// turning a setting on needs a human at a real terminal who types "yes" (never with --json, never without a TTY,
-// no flag bypasses it); turning one off works anywhere. Writes only ~/.keystand/config.json (0600).
+// `keystand settings [--json] [--profile EMAIL]`, `keystand settings set <name> <value> [--profile EMAIL] [--json]`
+// and `keystand settings unset <name> --profile EMAIL|--all-profiles [--json]` (src/core/policy.ts;
+// docs/agent-sign-in.md#settings). Same rules and output as `keystand-py settings` (kgstores/policy.py): any change
+// that makes the effective policy of any Chrome profile (or of an unrouted job) looser needs a human at a real
+// terminal who types "yes" (never with --json, never without a TTY, no flag bypasses it); tightening works anywhere.
+// --profile must name a profile Keystand knows (sites.json / profiles.json); --force-unknown-profile only at a TTY.
+// Only the --profile flag picks a profile here (never KEYSTAND_PROFILE). Writes only ~/.keystand/config.json (0600).
 import * as fs from "../core/fs.ts";
 import { join } from "../core/path.ts";
 import { dumps } from "../core/pyjson.ts";
 import { ConfigError, loadProject } from "../core/config.ts";
+import { normalize as normalizeSites } from "../core/siteprofiles.ts";
 import { projectRoot } from "../helper/flow.ts";
 import * as P from "../core/policy.ts";
 import type { Ctx } from "./next.ts";
 
 // deno-lint-ignore no-explicit-any
 type Obj = Record<string, any>;
+const CLI = "keystand";
 
 /** The terminal, injectable for tests. */
 export interface Term {
@@ -38,59 +43,228 @@ async function readConfig(home: string): Promise<Obj> {
   return d as Obj;
 }
 
+async function readJson(path: string): Promise<unknown> {
+  try {
+    return JSON.parse(await fs.readText(path));
+  } catch {
+    return null;
+  }
+}
+
+/** The Chrome profiles Keystand knows: seen by the helper or in a site row (sites.json), or named in profiles.json
+ * (what `keystand profiles` lists). Python kgstores.policy.known_profiles. */
+export async function knownProfiles(home: string): Promise<string[]> {
+  const d = normalizeSites(await readJson(join(home, "sites.json")));
+  const names = [...Object.keys(d.profiles), ...Object.values(d.sites).flatMap((rows) => rows.map((r) => r.profile))];
+  const m = await readJson(join(home, "profiles.json"));
+  if (m && typeof m === "object" && !Array.isArray(m)) {
+    for (const v of Object.values(m)) if (typeof v === "string") names.push(v);
+  }
+  return [...new Set(names.filter((n) => n && n !== "unknown"))].sort();
+}
+
 const shown = (name: string, v: boolean | string[]) =>
   name === "sso_providers" ? (v as string[]).join(", ") || "none" : v ? "on" : "off";
+const whoText = (w: string | null) => w ? `Chrome profile ${w}` : "every Chrome profile without its own value";
+
+async function show(c: Ctx, asJson: boolean, profile: string | null) {
+  const proj = (await loadProject(await projectRoot(Deno.cwd()))).policy;
+  const d = await readConfig(c.home);
+  const pp = P.checkProfiles(d.profilePolicy);
+  const key = profile ? P.profileKey(Object.keys(pp), profile) : null;
+  const [vals, src] = P.effective(d.policy, proj, key ? pp[key] : undefined);
+  const overrides = Object.fromEntries(
+    Object.keys(pp).sort().filter((p) => Object.keys(pp[p]).length).map((p) => [
+      p,
+      pp[p],
+    ]),
+  );
+  const who = profile ? (key ?? profile) : null;
+  if (asJson) {
+    const settings = Object.fromEntries(P.NAMES.map((k) => [k, { value: vals[k], source: src[k] }]));
+    c.out(JSON.stringify({ schema: P.SCHEMA, profile: who, settings, profiles: overrides }, null, 2));
+    return 0;
+  }
+  if (who) c.out(`Chrome profile ${who}` + (key ? "" : " (no settings of its own: the global values apply)"));
+  for (const k of P.NAMES) c.out(`${k.padEnd(14)} ${shown(k, vals[k]).padEnd(26)} ${src[k]}`);
+  if (!profile && Object.keys(overrides).length) {
+    c.out("\nPer Chrome profile (these replace the values above for jobs in that profile):");
+    for (const [p, v] of Object.entries(overrides)) {
+      c.out(`  ${p}`);
+      for (const k of P.NAMES) if (k in v) c.out(`    ${k.padEnd(14)} ${shown(k, (v as Obj)[k])}`);
+    }
+  }
+  c.out(
+    `\nChange one: ${CLI} settings set <name> on|off [--profile EMAIL]   (sso_providers: set sso_providers google,github)\n` +
+      `Remove a profile's own value: ${CLI} settings unset <name> --profile EMAIL (or --all-profiles)\n` +
+      "Turning something on needs you at a terminal; turning it off works anywhere. A project's .keystand.json can " +
+      "only turn things off.",
+  );
+  return 0;
+}
+
+/** --profile EMAIL -> the known spelling, or [exit code, message]. */
+async function profileForChange(
+  home: string,
+  d: Obj,
+  want: string,
+  force: boolean,
+  tty: boolean,
+): Promise<string | [number, string]> {
+  const known = [...new Set([...await knownProfiles(home), ...Object.keys(P.checkProfiles(d.profilePolicy))])].sort();
+  const k = P.profileKey(known, want);
+  if (k) return k;
+  if (!force) {
+    return [
+      1,
+      `unknown Chrome profile '${want}' (known: ${known.join(", ") || "none yet"}; see \`${CLI} profiles\`). ` +
+      "A human at a terminal can add --force-unknown-profile.",
+    ];
+  }
+  if (!tty) return [2, "--force-unknown-profile needs you at a terminal"];
+  if (!P.EMAIL_RE.test(want)) return [1, `'${want}' doesn't look like a Chrome profile email`];
+  return want;
+}
+
+interface Change {
+  name: string;
+  profile: string | null;
+  force: boolean;
+  asJson: boolean;
+  again: string;
+  after: (d: Obj, key: string | null) => Obj | null;
+  done: (key: string | null) => void;
+}
+
+async function change(c: Ctx, term: Term, ch: Change): Promise<number> {
+  if (!(P.NAMES as readonly string[]).includes(ch.name)) {
+    throw new P.PolicyError(`unknown setting '${ch.name}' (known: ${P.NAMES.join(", ")})`);
+  }
+  const n = ch.name as P.Name;
+  const tty = term.stdinTty() && term.stdoutTty();
+  const d = await readConfig(c.home);
+  P.check(d.policy, "config.json policy");
+  P.checkProfiles(d.profilePolicy);
+  let key: string | null = null;
+  if (ch.profile) {
+    const r = await profileForChange(c.home, d, ch.profile, ch.force, tty && !ch.asJson);
+    if (Array.isArray(r)) {
+      c.err(`keystand: ${r[1]}`);
+      return r[0];
+    }
+    key = r;
+  }
+  const after = ch.after(structuredClone(d), key);
+  if (after === null) return 0;
+  const who = P.loosenedFor(d, after, n);
+  if (who.length) {
+    const forWho = who.length === 1 && who[0] === null ? "" : " for " + who.map(whoText).join(", ");
+    if (ch.asJson || !tty) {
+      c.err(
+        `keystand: turning on ${n}${forWho} needs you at a terminal (an agent can't loosen settings). ` +
+          `Run it yourself: ${CLI} ${ch.again}`,
+      );
+      return 2;
+    }
+    const pa = P.checkProfiles(after.profilePolicy);
+    const w = who[0];
+    const nextV = P.effective(after.policy, undefined, w ? pa[w] : undefined)[0][n];
+    c.out(`For ${who.map(whoText).join(", ")}: ` + P.describe(n, nextV));
+    if ((term.ask("Type yes to allow it:") ?? "").trim() !== "yes") {
+      c.out("Not changed.");
+      return 1;
+    }
+  }
+  await fs.writeAtomic0600(join(c.home, "config.json"), dumps(after, { indent: 2 }) + "\n");
+  ch.done(key);
+  return 0;
+}
 
 export async function cmdSettings(c: Ctx, rest: string[], flags: Record<string, string | true>, term: Term = realTerm) {
   const asJson = !!flags["--json"];
+  const profile = typeof flags["--profile"] === "string" ? flags["--profile"] as string : null;
+  const force = !!flags["--force-unknown-profile"];
   try {
     if (rest[0] === "set") {
       const [, name, text] = rest;
       if (!name || text === undefined) {
-        c.err("usage: keystand settings set <name> on|off   (sso_providers: set sso_providers google,github)");
+        c.err(
+          "usage: keystand settings set <name> on|off [--profile EMAIL]   (sso_providers: set sso_providers google,github)",
+        );
         return 2;
       }
       const next = P.parseValue(name, text);
-      const d = await readConfig(c.home);
-      const cur = P.effective(d.policy)[0]; // the global value (projects can't loosen anyway)
-      const n = name as P.Name;
-      if (P.loosens(n, cur[n], next)) {
-        if (asJson || !term.stdinTty() || !term.stdoutTty()) {
-          c.err(
-            `keystand: turning on ${name} needs you at a terminal (an agent can't loosen settings). ` +
-              `Run it yourself: keystand settings set ${name} ${text}`,
-          );
-          return 2;
-        }
-        c.out(P.describe(n, next));
-        if ((term.ask("Type yes to allow it:") ?? "").trim() !== "yes") {
-          c.out("Not changed.");
-          return 1;
-        }
+      return await change(c, term, {
+        name,
+        profile,
+        force,
+        asJson,
+        again: `settings set ${name} ${text}` + (profile ? ` --profile ${profile}` : ""),
+        after: (d, key) => {
+          if (key) {
+            const pp = { ...(d.profilePolicy ?? {}) };
+            pp[key] = { ...(pp[key] ?? {}), [name]: next };
+            d.profilePolicy = pp;
+          } else d.policy = { ...(d.policy ?? {}), [name]: next };
+          return d;
+        },
+        done: (key) =>
+          c.out(
+            asJson
+              ? JSON.stringify({ schema: P.SCHEMA, profile: key, set: { [name]: next } })
+              : `${name} = ${shown(name, next)}` + (key ? ` for Chrome profile ${key}` : ""),
+          ),
+      });
+    }
+    if (rest[0] === "unset") {
+      const name = rest[1];
+      const all = !!flags["--all-profiles"];
+      if (!name || rest.length > 2 || !!profile === all) {
+        c.err("keystand: usage: settings unset <name> --profile EMAIL | --all-profiles");
+        return 2;
       }
-      d.policy = { ...(d.policy ?? {}), [name]: next };
-      await fs.writeAtomic0600(join(c.home, "config.json"), dumps(d, { indent: 2 }) + "\n");
-      c.out(asJson ? JSON.stringify({ schema: P.SCHEMA, set: { [name]: next } }) : `${name} = ${shown(name, next)}`);
-      return 0;
+      const removed: string[] = [];
+      return await change(c, term, {
+        name,
+        profile,
+        force,
+        asJson,
+        again: `settings unset ${name} ` + (profile ? `--profile ${profile}` : "--all-profiles"),
+        after: (d, key) => {
+          const pp: Obj = Object.fromEntries(
+            Object.entries(d.profilePolicy ?? {}).map(([p, v]) => [p, { ...(v as Obj ?? {}) }]),
+          );
+          for (const p of key ? [key] : Object.keys(pp)) {
+            if (pp[p] && name in pp[p]) {
+              delete pp[p][name];
+              removed.push(p);
+              if (!Object.keys(pp[p]).length) delete pp[p];
+            }
+          }
+          if (!removed.length) {
+            const msg = all ? `no profile has its own ${name}` : `Chrome profile ${key} has no ${name} of its own`;
+            c.out(asJson ? JSON.stringify({ schema: P.SCHEMA, unset: name, profiles: [] }) : `Nothing to do: ${msg}.`);
+            return null;
+          }
+          if (Object.keys(pp).length) d.profilePolicy = pp;
+          else delete d.profilePolicy;
+          return d;
+        },
+        done: () =>
+          c.out(
+            asJson
+              ? JSON.stringify({ schema: P.SCHEMA, unset: name, profiles: removed })
+              : `${name}: removed the own value of ${removed.join(", ")} (the global value applies)`,
+          ),
+      });
     }
     if (rest.length) {
-      c.err("usage: keystand settings [--json] | settings set <name> <value>");
+      c.err(
+        "usage: keystand settings [--json] [--profile EMAIL] | settings set <name> <value> | settings unset <name>",
+      );
       return 2;
     }
-    const proj = (await loadProject(await projectRoot(Deno.cwd()))).policy;
-    const [vals, src] = P.effective((await readConfig(c.home)).policy, proj);
-    if (asJson) {
-      const settings = Object.fromEntries(P.NAMES.map((k) => [k, { value: vals[k], source: src[k] }]));
-      c.out(JSON.stringify({ schema: P.SCHEMA, settings }, null, 2));
-      return 0;
-    }
-    for (const k of P.NAMES) c.out(`${k.padEnd(14)} ${shown(k, vals[k]).padEnd(26)} ${src[k]}`);
-    c.out(
-      "\nChange one: keystand settings set <name> on|off   (sso_providers: set sso_providers google,github)\n" +
-        "Turning something on needs you at a terminal; turning it off works anywhere. A project's .keystand.json can " +
-        "only turn things off.",
-    );
-    return 0;
+    return await show(c, asJson, profile);
   } catch (e) {
     if (e instanceof P.PolicyError || e instanceof ConfigError) {
       c.err(`keystand: ${e.message}`);

@@ -389,7 +389,7 @@ export async function cmdDiscover(c: Ctx, pos: string[], f: Flags): Promise<numb
         return 1;
       }
       try {
-        const api = new cf.Cloudflare(fl);
+        const api = new cf.Cloudflare(fl, { account }); // one token creator per Cloudflare login: --account picks it
         rows = await cf.listTokens(await api.creator());
         complete = true;
         via = "api";

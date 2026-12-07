@@ -12,11 +12,18 @@ distribution; §9 has per-phase status). Intentional Python/TS differences: `tes
   (`tests/deno/engine7_jobs_test.ts`).
 - Still needs live browser runs before it replaces Python: mint, reveal, revoke and finish-by-hand through the 8798
   helper on real sites, with the effect checked independently (site API, `rows`, ledger, Keychain).
-- Python-only on purpose: `gmail` (the Gmail API, D27; the `gmailCode` step runs in the extension for both
-  helpers), `cloudflare setup`, `reload`, `recipe rm|submit|pull|bundle` (Deno: `feed pull`), `recipes`, `sites`,
-  `list --check` (Deno: `check`), and the legacy drive commands `readkey|save|rowclick|openlink|closetabs|tabs|
-  tidytabs|clear` (the Deno drive surface is session-bound, by snapshot refs). Hints for these still name the Python
-  command.
+- Every command a user or agent needs is in `keystand` (2026-12-07: `cloudflare setup`, `recipes`, `sites`,
+  `list --check`, `recipe rm|submit|pull|bundle`, `recipe test --all`, `reload`, and the drive commands `readkey`,
+  `save` (= `learn finish`), `rowclick`, `openlink`, `tabs|closetabs|tidytabs`, `clear`; `src/cli/port.ts`,
+  `src/helper/drive.ts`). No hint names `keystand-py` any more except the v1-ledger migration (D5).
+- Legacy only (keystand-py): the Gmail API commands `gmail connect|check|status|disconnect` (D27: `keystand gmail`
+  points to `gmail-code`, which reads the profile's own Gmail through the extension), and the unscoped legacy drive
+  (`open` any URL, CSS-selector `fill`/`click "<text>"`, agent `screenshot`, every tab of the profile).
+- The drive extras keep the session's rules: `click <ref> --mint` is the create click (popup approval; the extension
+  takes the before-picture right before it), `readkey` takes only a key that appeared after that click (compared with
+  that picture, not with the page as the latest drive click left it) and delivers it in the helper, never back;
+  `rowclick` needs exactly one row by the site's key ID and a popup approval for delete/revoke-like text; `openlink`
+  only to the session's domains; tab commands see only the session's domains and never close the work tab.
 - Not built: `health` as its own command (`track` covers the findings); `.env` delivery in the CLI process (decided:
   the helper keeps writing `.env` until the Phase 6 binary split).
 

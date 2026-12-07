@@ -25,7 +25,8 @@ keystand get <site> --account LOGIN     # use the Chrome profile signed in to th
 keystand profiles [--json]              # Chrome profiles, and which site each is signed in to (and as whom)
 keystand profiles scan [site...]        # re-check logins in every connected profile (creates nothing)
 keystand get <site> --dry-run           # what would happen (recipe, Chrome profile, stores, reuse); acts on nothing
-keystand init [path] [--yes] [--json]   # scan the repo: keys it needs, vault, run command; writes .keystand.json
+keystand init [path] [--yes] [--json]   # scan the repo or app folder: keys, how secrets are stored/read, a store to use
+keystand copy <VAR|--all> --from env --to doppler [--migrate] [--yes] [--json]   # move keys between stores (plan first)
 keystand up [--dry-run] [--json] [--new]  # every key .keystand.json lists: reuse first, mint only what's missing
 keystand list [--json] [--perm p] [--scope k=v] [--label 'glob']   # keys: id, label, site, stores, perms
 keystand label <id> NEW                 # rename a key (ledger only; ask the user first)
@@ -112,6 +113,15 @@ Keystand knows which Chrome profile is signed in to which site, and as which sit
   and `${{ secrets.X }}` in workflows; maps names to recipes; picks a vault only if the user's global config
   enables it. Without a terminal it prints the plan and exits 2: show the user the summary and ask before
   re-running with `--yes` (which only adds to an existing `.keystand.json`).
+- The same plan has `onboard`: `detected` (project kinds, how the code reads secrets, where they live now, app
+  folders below), `recommendation` (`store`, `reasons`, `alternatives`, `deploy`, `warnings`), `wiring` (the
+  run-script `diff` for the vault's runner, `ready`, `applied`), `coverage` (`gaps`: names nothing provides;
+  `copy`: names only in `.env`) and `steps` (`do` + `command`). Relay the recommendation and its reasons; the
+  choice is the user's (`keystand init --store S --yes`, then `--apply-wiring` only if they agree to the diff).
+  In a monorepo run `init` inside each app folder. Never edit application code to change how it reads keys.
+- `keystand copy --all --from env --to doppler --json` prints the plan (`keystand.copy/1`, exit 2): show it and ask.
+  `--yes` copies keys Keystand tracks; keys it didn't make need the user's yes (`--include-untracked --yes` only
+  after they agree). `--migrate` removes the old copy only after the new one is verified. No values are ever shown.
 - `keystand up --json` prints a list of `keystand.result/1` (one per site). Exit 0 all ok, 3 partial, 2 needs a
   human (relay each `human.action`), 1 error. Nothing is minted if any store isn't ready.
 - Vaults deliver keys to the app, not Keystand: start the app with the printed run command

@@ -33,6 +33,20 @@
         "recipes/assemblyai.json (agent-verified: partial)"
       ]
     },
+    "atlassian": {
+      "domains": [
+        "atlassian.com",
+        "id.atlassian.com",
+        "api.atlassian.com",
+        "atlassian.net"
+      ],
+      "reviewed": "2026-12-06",
+      "evidence": [
+        "https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/",
+        "https://developer.atlassian.com/cloud/jira/platform/rest/v3/intro/#authentication",
+        "https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-myself/#api-rest-api-3-myself-get"
+      ]
+    },
     "cerebras": {
       "domains": [
         "cerebras.ai"
@@ -77,6 +91,21 @@
         "recipes/cohere.json (maintainer-verified: docs-only)"
       ]
     },
+    "cursor": {
+      "domains": [
+        "grok.com",
+        "cursor.com"
+      ],
+      "reviewed": "2026-12-06",
+      "evidence": [
+        "https://docs.grok.com/build/agents-window/security/api-keys",
+        "https://docs.grok.com/build/agents-window/api",
+        "recipes/cursor.json (agent-verified: lifecycle)"
+      ],
+      "docs": [
+        "docs.grok.com"
+      ]
+    },
     "deepgram": {
       "domains": [
         "deepgram.com"
@@ -94,6 +123,16 @@
       "reviewed": "2026-12-05",
       "evidence": [
         "recipes/deepseek.json (maintainer-verified: canary)"
+      ]
+    },
+    "doppler": {
+      "domains": [
+        "doppler.com"
+      ],
+      "reviewed": "2026-12-07",
+      "evidence": [
+        "https://docs.doppler.com/docs/service-tokens",
+        "recipes/doppler.json (agent-verified: minted)"
       ]
     },
     "elevenlabs": {
@@ -353,16 +392,6 @@
         "recipes/voyage.json (agent-verified: partial)"
       ]
     },
-    "zai": {
-      "domains": [
-        "z.ai"
-      ],
-      "reviewed": "2026-12-05",
-      "evidence": [
-        "https://docs.z.ai/guides/overview/quick-start",
-        "recipes/zai.json (maintainer-verified: lifecycle)"
-      ]
-    },
     "webshare": {
       "domains": [
         "webshare.io"
@@ -373,33 +402,14 @@
         "recipes/webshare.json (agent-verified: lifecycle)"
       ]
     },
-    "atlassian": {
+    "zai": {
       "domains": [
-        "atlassian.com",
-        "id.atlassian.com",
-        "api.atlassian.com",
-        "atlassian.net"
+        "z.ai"
       ],
-      "reviewed": "2026-12-06",
+      "reviewed": "2026-12-05",
       "evidence": [
-        "https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/",
-        "https://developer.atlassian.com/cloud/jira/platform/rest/v3/intro/#authentication",
-        "https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-myself/#api-rest-api-3-myself-get"
-      ]
-    },
-    "cursor": {
-      "domains": [
-        "grok.com",
-        "cursor.com"
-      ],
-      "reviewed": "2026-12-06",
-      "evidence": [
-        "https://docs.grok.com/build/agents-window/security/api-keys",
-        "https://docs.grok.com/build/agents-window/api",
-        "recipes/cursor.json (agent-verified: lifecycle)"
-      ],
-      "docs": [
-        "docs.grok.com"
+        "https://docs.z.ai/guides/overview/quick-start",
+        "recipes/zai.json (maintainer-verified: lifecycle)"
       ]
     },
     "deepl": {

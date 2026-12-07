@@ -21,7 +21,8 @@ from . import perms as _perms
 from .base import InvalidIdent, valid, validate
 
 GLOBAL_KEYS = {"version", "install_salt", "recovery", "default", "sites", "stores", "reuse_from",
-               "allow_argv_secrets", "where", "machine_label", "keychain", "policy"}   # policy: kgstores/policy.py
+               "allow_argv_secrets", "where", "machine_label", "keychain", "policy",
+               "profilePolicy"}   # policy, profilePolicy: kgstores/policy.py (global only)
 GLOBAL_STORE_KEYS = {"bin", "forward_env"}        # plus the store's own options
 PROJECT_KEYS = {"version", "stores", "sites", "store_options", "strict", "env_file", "keychain", "policy"}   # policy: tighten only
 
@@ -226,13 +227,23 @@ def _check_opt(cls, key, value, where):
             raise ConfigError(f"{where}.{key}: {e}")
 
 
+PROJECT_FILES = (".keystand.json", ".keyrack.json", ".keygal.json")
+
+
 def project_root(start) -> Path:
-    """The git toplevel above `start`, or `start` itself."""
+    """The project `start` is in: the nearest folder up to the git toplevel that holds a project file (monorepos:
+    one .keystand.json per app folder), else the git toplevel, else `start` itself."""
     p = Path(start).resolve()
-    for d in (p, *p.parents):
-        if (d / ".git").exists():
+    top = next((d for d in (p, *p.parents) if (d / ".git").exists()), None)
+    if top is None:
+        return p
+    d = p
+    while True:
+        if any((d / n).is_file() for n in PROJECT_FILES):
             return d
-    return p
+        if d == top or d.parent == d:
+            return top
+        d = d.parent
 
 
 def load_project(root) -> dict:
@@ -297,8 +308,17 @@ def check_project(d) -> dict:
     return d
 
 
+# Product names people type for a store (the website says `--to 1password`); the store's own name is canonical.
+STORE_ALIASES = {"1password": "op", "onepassword": "op", "bitwarden": "bw"}
+
+
+def canonical_store(name):
+    """'1Password' -> 'op', 'Bitwarden' -> 'bw'; any other name unchanged."""
+    return STORE_ALIASES.get(name.strip().lower(), name.strip()) if isinstance(name, str) else name
+
+
 def parse_to(spec: str) -> list:
-    """'env,op:vault=Work,account=x,gh-secret:repo=me/app' -> [(name, {opts})]."""
+    """'env,op:vault=Work,account=x,gh-secret:repo=me/app' -> [(name, {opts})]. 1password/bitwarden = op/bw."""
     out = []
     for tok in [t.strip() for t in (spec or "").split(",") if t.strip()]:
         if "=" in tok and (":" not in tok or tok.index("=") < tok.index(":")):
@@ -314,7 +334,7 @@ def parse_to(spec: str) -> list:
                 raise ConfigError(f"--to: expected name:key=value, got {tok!r}")
             k, v = rest.split("=", 1)
             opts[k.strip()] = v.strip()
-        out.append((name.strip(), opts))
+        out.append((canonical_store(name), opts))
     if not out:
         raise ConfigError("--to: no stores given")
     return out
@@ -363,6 +383,7 @@ def plan(cfg: Config, site: str, *, to=None, project=None) -> Plan:
         raise ConfigError(".keystand.json: store_options must be an object")
     out, seen = [], set()
     for name, inline in picked:
+        name = canonical_store(name)
         cls = registry.STORES.get(name)
         if not cls:
             raise ConfigError(f"unknown store {name!r} (see `keystand-py stores`)")

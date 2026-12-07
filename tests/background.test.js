@@ -110,11 +110,59 @@ test("no screenshot command from keystand; the debug screenshot masks keys and i
 
 test("legacy-only commands are not reachable through keystand", async () => {
   const b = load();
-  for (const cmd of ["screenshot", "rowclick", "save", "readkey", "reload"]) {
+  for (const cmd of ["screenshot", "save"]) { // save is `learn finish` on keystand
     await assert.rejects(run(b, { cmd, args: { session } }), /Unknown command/, cmd);
   }
   // Phase 4: get and revoke run the same code as the Python helper's jobs; a revoke still needs a row identity
   await assert.rejects(run(b, { cmd: "revoke", args: { session } }), /no row identity/);
+});
+
+test("keystand drive extras: readkey needs the --mint click; the mint baseline is taken before that click", async () => {
+  const b = load();
+  await assert.rejects(run(b, { cmd: "readkey", args: { session } }), /click <ref> --mint first/);
+  const chrome = vm.runInContext("chrome", b.ctx);
+  const order = [];
+  chrome.scripting.executeScript = async (o) => {
+    const n = o.func && o.func.name;
+    order.push(n);
+    if (n === "refTarget") return [{ result: { ok: true, type: "button", tag: "button" } }];
+    if (n === "markPreMint") return [{ result: ["already-there"] }];
+    if (n === "doStep") return [{ result: { ok: true } }];
+    if (n === "readKey") return [{ result: o.args[0].pageBaseline === false && o.args[0].baseline[0] === "already-there" ? "dpt_" + "new1".repeat(8) : null }];
+    return [{ result: n === "looksLikeLogin" ? false : null }];
+  };
+  await run(b, { cmd: "click", args: { ref: "e3", mint: { prefix: "dpt_" }, session } });
+  assert.ok(order.indexOf("markPreMint") >= 0 && order.indexOf("markPreMint") < order.indexOf("doStep"), order.join());
+  assert.strictEqual(vm.runInContext("runState.pastMint", b.ctx), 0);
+  const r = await run(b, { cmd: "readkey", args: { prefix: "dpt_", session } });
+  assert.strictEqual(r.key, "dpt_" + "new1".repeat(8));
+  await assert.rejects(run(b, { cmd: "readkey", args: { session } }), /--mint first/, "one mint click, one key");
+});
+
+test("keystand drive extras: tabs only on the session's domains; closetabs keeps the work tab; openlink stays on-site", async () => {
+  const b = load();
+  const chrome = vm.runInContext("chrome", b.ctx);
+  const other = [
+    { id: 8, url: "https://platform.example.com/keys", title: "Keys 2" },
+    { id: 9, url: "https://mail.google.com/mail/u/0", title: "Inbox" },
+    { id: 10, url: "https://bank.example.net/", title: "Bank" },
+  ];
+  chrome.tabs.query = async () => [b.tab, ...other];
+  const removed = [];
+  chrome.tabs.remove = async (id) => { removed.push(id); };
+  const t = await run(b, { cmd: "tabs", args: { session } });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(t.data.tabs.map((x) => x.id))), [7, 8]);
+  assert.ok(!JSON.stringify(t).includes("google") && !JSON.stringify(t).includes("bank"));
+  await assert.rejects(run(b, { cmd: "closetabs", args: { hosts: ["mail.google.com"], session } }), /session's domains/);
+  b.store.nextTabId = 7; // the work tab
+  const c = await run(b, { cmd: "closetabs", args: { hosts: ["platform.example.com"], session } });
+  assert.deepStrictEqual(removed, [8]);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(c.data.closed)), ["platform.example.com"]);
+  chrome.scripting.executeScript = async (o) => [{ result: o.func.name === "findLink" ? { ok: true, href: "https://evil.example.net/x" } : false }];
+  await assert.rejects(run(b, { cmd: "openlink", args: { text: "Sign in", session } }), /openlink refused/);
+  assert.ok(!b.calls.some((x) => x[0] === "update" && String(x[1]).includes("evil")), "never navigated");
+  chrome.runtime.reload = () => {};
+  assert.strictEqual((await run(b, { cmd: "reload", args: {} })).data.reloading, true);
 });
 
 test("pairing: a 6-digit code and a random token go to /pair/request; the token is used once paired", async () => {

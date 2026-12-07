@@ -72,7 +72,15 @@ export function noKeys<T>(x: T): T {
 
 // ---------------------------------------------------------------- approvals
 export interface Approval {
-  kind: "learn-mint" | "revoke" | "webmcp-mint" | "learn-test" | "learn-finish" | "recipe-save";
+  kind:
+    | "learn-mint"
+    | "revoke"
+    | "webmcp-mint"
+    | "learn-test"
+    | "learn-finish"
+    | "recipe-save"
+    | "drive-mint"
+    | "drive-rowclick";
   site: string | null;
   title: string; // what the human approves, in a sentence (helper-written; page text only inside quotes)
   detail?: string;
@@ -443,7 +451,7 @@ export async function learnFinish(h: Helper, b: Obj): Promise<Res> {
           "(the human confirms the revoke)",
       }]
       : [],
-    note: "saved to your own recipes only (user tier); `keystand-py recipe submit` shares it later",
+    note: "saved to your own recipes only (user tier); `keystand recipe submit` shares it later",
   }];
 }
 
@@ -642,7 +650,7 @@ export async function healApply(h: Helper, b: Obj): Promise<Res> {
     from: p.source,
     note: p.source === "user"
       ? "your own recipe was updated (new selectors first, the old ones kept after them)"
-      : `the ${p.source} recipe is untouched; your own copy now shadows it (keystand-py recipe rm ${site} goes back)`,
+      : `the ${p.source} recipe is untouched; your own copy now shadows it (keystand recipe rm ${site} goes back)`,
     selectors: selectorsOf(healed.steps[p.step]),
     verified: healed.verified.level,
     risk: review.risk,

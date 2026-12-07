@@ -40,7 +40,7 @@ async function userRecipeOk(f: string, r: unknown, warn: (m: string) => void): P
     warned.set(f, stamp);
     const name = f.slice(f.lastIndexOf("/") + 1);
     for (const m of errs) warn(`keystand: refused your recipe ${name}: ${m}`);
-    warn(`keystand: fix it (keystand recipe lint --user) or remove it (keystand-py recipe rm ${stem(f)})`);
+    warn(`keystand: fix it (keystand recipe lint --user) or remove it (keystand recipe rm ${stem(f)})`);
   }
   return false;
 }

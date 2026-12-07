@@ -53,6 +53,7 @@ export const PROJECT_SITE_KEYS = new Set(["stores", "var", "perms", "scope", "la
 export const LEGACY_KEYS: Record<string, string> = { sinks: "stores", sink_options: "store_options" };
 // Sign-in settings (src/core/policy.ts): set globally; a project file may only tighten them.
 GLOBAL_KEYS.add("policy");
+GLOBAL_KEYS.add("profilePolicy"); // per Chrome profile; global config only
 PROJECT_KEYS.add("policy");
 
 export class ConfigError extends Error {}
@@ -346,7 +347,15 @@ export async function loadProject(root: string): Promise<Obj> {
 
 export type Target = [string, Obj];
 
-/** 'env,op:vault=Work,account=x,gh-secret:repo=me/app' -> [[name, {opts}]] */
+/** Product names people type for a store (the website says `--to 1password`); the store's own name is canonical. */
+export const STORE_ALIASES: Record<string, string> = { "1password": "op", onepassword: "op", bitwarden: "bw" };
+
+/** '1Password' -> 'op', 'Bitwarden' -> 'bw'; any other name unchanged (kgstores.config.canonical_store). */
+export function canonicalStore(name: string): string {
+  return STORE_ALIASES[name.trim().toLowerCase()] ?? name.trim();
+}
+
+/** 'env,op:vault=Work,account=x,gh-secret:repo=me/app' -> [[name, {opts}]]; 1password/bitwarden = op/bw */
 export function parseTo(spec: string): Target[] {
   const out: Target[] = [];
   for (const tok of (spec || "").split(",").map((t) => t.trim()).filter(Boolean)) {
@@ -364,7 +373,7 @@ export function parseTo(spec: string): Target[] {
       const i = rest.indexOf("=");
       opts[rest.slice(0, i).trim()] = rest.slice(i + 1).trim();
     }
-    out.push([name.trim(), opts]);
+    out.push([canonicalStore(name), opts]);
   }
   if (!out.length) throw new ConfigError("--to: no stores given");
   return out;
@@ -421,7 +430,8 @@ export function plan(cfg: Config, site: string, o: { to?: string | Target[] | nu
   if (!isObj(popts)) throw new ConfigError(".keystand.json: store_options must be an object");
   const out: Target[] = [];
   const seen = new Set<string>();
-  for (const [name, inline] of picked) {
+  for (const [name0, inline] of picked) {
+    const name = canonicalStore(name0);
     const cls = STORES[name];
     if (!cls) throw new ConfigError(`unknown store ${pyRepr(name)} (see \`keystand stores\`)`);
     if (cls.caps.detect_only) throw new ConfigError(`${name} can't store keys; ${cls.consumes}`);

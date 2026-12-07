@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 from _kg import ROOT, kg
@@ -156,6 +157,183 @@ class PolicyTest(unittest.TestCase):
         self.assertFalse(pol["email_codes"])
         (d / ".keystand.json").write_text("{bad json")
         self.assertEqual(kg.job_policy(str(d)), P.DENY, "a broken project file fails closed")
+
+
+class ProfilePolicyTest(unittest.TestCase):
+    """Per-Chrome-profile settings: config.json "profilePolicy" (global config only)."""
+    WORK, ME = "work@corp.example", "me@example.com"
+
+    def setUp(self):
+        self.home = Path(tempfile.mkdtemp())
+        self.cfg = self.home / "config.json"
+        (self.home / "sites.json").write_text(json.dumps({"schema": "keystand.sites/1", "profiles": {
+            self.WORK: {"firstSeen": "2026-12-01T00:00:00Z", "lastSeen": "2026-12-01T00:00:00Z"}},
+            "sites": {"example": [{"profile": self.ME, "state": "signed-in", "source": "scan"}]}}))
+
+    def write(self, d):
+        self.cfg.write_text(json.dumps(d))
+
+    def conf(self):
+        return json.loads(self.cfg.read_text())
+
+    def test_precedence_global_then_profile_then_project_tightens(self):
+        g = {"sign_up": True, "sso_providers": ["google"]}
+        prof = {"sign_up": False, "magic_links": True, "sso_providers": ["google", "github"]}
+        vals, src = P.effective(g, None, prof)
+        self.assertEqual((vals["sign_up"], vals["magic_links"], vals["sso_providers"]), (False, True, ["google", "github"]),
+                         "a profile may tighten or loosen relative to global")
+        self.assertEqual((src["sign_up"], src["sign_in"]), ("profile config", "default"))
+        vals, src = P.effective(g, {"magic_links": False, "sign_up": True, "sso_providers": ["github", "microsoft"]}, prof)
+        self.assertEqual((vals["magic_links"], vals["sign_up"], vals["sso_providers"]), (False, False, ["github"]),
+                         "the project still only tightens")
+        self.assertEqual(src["magic_links"], "project (.keystand.json)")
+        self.assertIn("ignored", src["sign_up"])
+
+    def test_for_config_picks_the_routed_profile(self):
+        cfg = {"policy": {"sign_up": True}, "profilePolicy": {self.WORK: {"sign_up": False, "sign_in": False}}}
+        self.assertFalse(P.for_config(cfg, self.WORK, None)["sign_in"])
+        self.assertFalse(P.for_config(cfg, "WORK@corp.example", None)["sign_up"], "the email's case doesn't matter")
+        self.assertTrue(P.for_config(cfg, self.ME, None)["sign_up"], "another profile gets the global values")
+        self.assertTrue(P.for_config(cfg, None, None)["sign_up"], "a job routed to no profile gets the global values")
+        for bad in ({"profilePolicy": {self.WORK: {"sign_in": "on"}}}, {"profilePolicy": ["x"]},
+                    {"profilePolicy": {"": {}}}, {"profilePolicy": {self.ME: {"nope": True}}}, []):
+            self.assertEqual(P.for_config(bad, None, None), P.DENY, f"broken {bad!r} fails closed for every job")
+        self.assertEqual(storeconfig.check_project({"policy": {}})["policy"], {})
+        with self.assertRaises(storeconfig.ConfigError):
+            storeconfig.check_project({"profilePolicy": {self.WORK: {"sign_up": True}}})
+
+    def test_puller_policy_unknown_gets_the_strictest(self):
+        cfg = {"policy": {"sign_up": True, "magic_links": True},
+               "profilePolicy": {self.WORK: {"sign_in": False}, self.ME: {"sso_providers": ["github"], "magic_links": True}}}
+        self.assertEqual(P.for_puller(cfg, self.WORK, None), P.for_config(cfg, self.WORK, None))
+        self.assertEqual(P.for_puller(cfg, "other@example.org", None)["sign_in"], True, "a profile without overrides: global")
+        for unknown in (None, "", "unknown"):
+            self.assertEqual(P.for_puller(cfg, unknown, {"sign_up": False}), {
+                "sign_in": False, "sign_up": False, "accept_terms": False, "email_codes": True, "magic_links": True,
+                "sso_providers": ["github"]})
+        self.assertEqual(P.strictest({"profilePolicy": {self.WORK: {"x": 1}}}, None), P.DENY)
+
+    def test_profile_loosening_refused_without_a_tty(self):
+        self.write({"version": 1})
+        for js, tin, tout in ((False, Term(False, "yes\n"), Term(False)), (True, Term(True, "yes\n"), Term(True))):
+            self.assertEqual(P.set_value(self.home, "sign_up", "on", profile=self.WORK, as_json=js, stdin=tin, stdout=tout), 2)
+        self.assertNotIn("profilePolicy", self.conf())
+        # at a TTY, with yes: written for that profile only
+        out = Term(True)
+        self.assertEqual(P.set_value(self.home, "sign_up", "on", profile=self.WORK, stdin=Term(True, "yes\n"), stdout=out), 0)
+        self.assertIn(self.WORK, out.getvalue())
+        self.assertEqual(self.conf()["profilePolicy"], {self.WORK: {"sign_up": True}})
+        self.assertNotIn("policy", self.conf())
+
+    def test_profile_tightening_works_anywhere(self):
+        self.write({"version": 1})
+        self.assertEqual(P.set_value(self.home, "sign_in", "off", profile=self.ME, as_json=True,
+                                     stdin=Term(False), stdout=Term(False)), 0)
+        self.assertEqual(P.set_value(self.home, "sso_providers", "google", profile="ME@example.com",
+                                     stdin=Term(False), stdout=Term(False)), 0)
+        self.assertEqual(self.conf()["profilePolicy"], {self.ME: {"sign_in": False, "sso_providers": ["google"]}},
+                         "stored under the known spelling")
+        # re-tightening an override that matches global but loosens nothing: fine; loosening the override back: refused
+        self.assertEqual(P.set_value(self.home, "sign_in", "on", profile=self.ME, stdin=Term(False), stdout=Term(False)), 2)
+        # a global loosening refused; a global change no profile's effective value loosens from: allowed
+        self.assertEqual(P.set_value(self.home, "sign_up", "on", stdin=Term(False), stdout=Term(False)), 2)
+        self.assertEqual(P.set_value(self.home, "sign_up", "off", stdin=Term(False), stdout=Term(False)), 0)
+
+    def test_unset_semantics(self):
+        self.write({"version": 1, "policy": {"sign_up": True},
+                    "profilePolicy": {self.WORK: {"sign_up": False, "email_codes": False},
+                                      self.ME: {"sign_up": False}}})
+        no = dict(stdin=Term(False), stdout=Term(False))
+        self.assertEqual(P.unset_value(self.home, "sign_up", **no), 2, "needs --profile or --all-profiles")
+        self.assertEqual(P.unset_value(self.home, "sign_up", profile=self.WORK, all_profiles=True, **no), 2)
+        # removing a tighter override when global is looser: loosening
+        self.assertEqual(P.unset_value(self.home, "sign_up", profile=self.WORK, **no), 2)
+        self.assertEqual(P.unset_value(self.home, "sign_up", all_profiles=True, as_json=True, **no), 2)
+        self.assertEqual(self.conf()["profilePolicy"][self.WORK]["sign_up"], False)
+        # email_codes off -> the global value (default on) is loosening too
+        self.assertEqual(P.unset_value(self.home, "email_codes", profile=self.WORK, **no), 2)
+        self.assertEqual(self.conf()["profilePolicy"][self.WORK].get("email_codes"), False)
+        self.write({"version": 1, "policy": {"sign_up": False},
+                    "profilePolicy": {self.WORK: {"sign_up": False, "email_codes": False}, self.ME: {"sign_up": True}}})
+        self.assertEqual(P.unset_value(self.home, "sign_up", all_profiles=True, **no), 0, "tightening for me, same for work")
+        self.assertEqual(self.conf()["profilePolicy"], {self.WORK: {"email_codes": False}})
+        self.assertEqual(P.unset_value(self.home, "sign_up", profile=self.WORK, **no), 0, "nothing to remove")
+        out = Term(True)
+        self.assertEqual(P.unset_value(self.home, "email_codes", profile=self.WORK, stdin=Term(True, "yes\n"), stdout=out), 0)
+        self.assertNotIn("profilePolicy", self.conf(), "an empty profilePolicy is removed")
+
+    def test_unknown_profile_refused(self):
+        self.write({"version": 1})
+        err = io.StringIO()
+        with unittest.mock.patch("sys.stderr", err):
+            self.assertEqual(P.set_value(self.home, "sign_in", "off", profile="who@else.example",
+                                         stdin=Term(False), stdout=Term(False)), 1)
+            self.assertEqual(P.set_value(self.home, "sign_in", "off", profile="who@else.example", force_unknown_profile=True,
+                                         stdin=Term(False), stdout=Term(False)), 2, "--force-unknown-profile only at a TTY")
+        self.assertIn(self.WORK, err.getvalue())
+        self.assertIn(self.ME, err.getvalue())
+        self.assertNotIn("profilePolicy", self.conf())
+        self.assertEqual(P.set_value(self.home, "sign_in", "off", profile="who@else.example", force_unknown_profile=True,
+                                     stdin=Term(True), stdout=Term(True)), 0)
+        self.assertEqual(self.conf()["profilePolicy"], {"who@else.example": {"sign_in": False}})
+        self.assertEqual(P.known_profiles(self.home), [self.ME, self.WORK])
+
+    def test_show_global_and_per_profile(self):
+        self.write({"version": 1, "policy": {"sign_up": True}, "profilePolicy": {self.WORK: {"sign_up": False}}})
+        out = io.StringIO()
+        self.assertEqual(P.show(self.home, None, out=out), 0)
+        self.assertIn("Per Chrome profile", out.getvalue())
+        self.assertIn(self.WORK, out.getvalue())
+        out = io.StringIO()
+        self.assertEqual(P.show(self.home, {"sign_in": False}, as_json=True, out=out, profile=self.WORK), 0)
+        d = json.loads(out.getvalue())
+        self.assertEqual(d["profile"], self.WORK)
+        self.assertEqual(d["settings"]["sign_up"], {"value": False, "source": "profile config"})
+        self.assertEqual(d["settings"]["sign_in"]["source"], "project (.keystand.json)")
+        self.assertEqual(d["settings"]["email_codes"]["source"], "default")
+        out = io.StringIO()
+        P.show(self.home, None, as_json=True, out=out, profile=self.ME)
+        self.assertEqual(json.loads(out.getvalue())["settings"]["sign_up"]["source"], "global config")
+
+    def test_job_policy_uses_the_routed_profile(self):
+        old = kg.HOME
+        kg.HOME = self.home
+        try:
+            self.write({"version": 1, "policy": {"email_codes": True},
+                        "profilePolicy": {self.WORK: {"email_codes": False, "sign_up": True}}})
+            d = Path(tempfile.mkdtemp())
+            (d / ".git").mkdir()
+            self.assertFalse(kg.job_policy(str(d), self.WORK)["email_codes"])
+            self.assertTrue(kg.job_policy(str(d), self.WORK)["sign_up"])
+            self.assertTrue(kg.job_policy(str(d), self.ME)["email_codes"])
+            self.assertTrue(kg.job_policy(str(d), None)["email_codes"])
+            (d / ".keystand.json").write_text(json.dumps({"policy": {"sign_up": False}}))
+            self.assertFalse(kg.job_policy(str(d), self.WORK)["sign_up"], "the project tightens the profile's value")
+        finally:
+            kg.HOME = old
+
+    def test_cli_profile_flag(self):
+        env = {**os.environ, "HOME": str(self.home.parent / "clihome2"), "KEYSTAND_PROFILE": self.WORK}
+        kh = Path(env["HOME"]) / ".keystand"
+        kh.mkdir(parents=True, exist_ok=True)
+        (kh / "sites.json").write_text((self.home / "sites.json").read_text())
+
+        def run(*args):
+            return subprocess.run([sys.executable, str(ROOT / "keystand-py"), *args], env=env, stdin=subprocess.DEVNULL,
+                                  capture_output=True, text=True, timeout=60)
+        r = run("settings", "set", "sign_up", "on", "--profile", self.WORK)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("needs you at a terminal", r.stderr)
+        r = run("settings", "set", "sign_in", "off", "--profile", self.WORK)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        r = run("settings", "set", "sign_in", "off")   # KEYSTAND_PROFILE never picks the target: this is global
+        self.assertEqual(r.returncode, 0, r.stderr)
+        c = json.loads((kh / "config.json").read_text())
+        self.assertEqual((c["policy"], c["profilePolicy"]), ({"sign_in": False}, {self.WORK: {"sign_in": False}}))
+        r = run("settings", "unset", "sign_in", "--all-profiles", "--json")
+        self.assertEqual(json.loads(r.stdout)["profiles"], [self.WORK], r.stderr)
+        r = run("settings", "--json", "--profile", self.WORK)
+        self.assertEqual(json.loads(r.stdout)["settings"]["sign_in"]["source"], "global config")
 
 
 class SignInHistoryTest(unittest.TestCase):

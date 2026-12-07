@@ -521,16 +521,58 @@ var KR6 = (() => {
   }
   function extractGmailCode(text) {
     const t = String(text ?? "");
-    const re = /(?<![\dA-Za-z])(\d[\d -]{2,10}\d)(?![\dA-Za-z])/g;
-    for (const m of t.matchAll(re)) {
-      const digits = m[1].replace(/[\s-]/g, "");
+    const words = Array.from(t.matchAll(new RegExp(CODEY.source, "gi"))).map((m) => {
+      const s = m.index ?? 0;
+      return [
+        s,
+        s + m[0].length
+      ];
+    });
+    if (!words.length) return null;
+    const gapOf = (s, e) => {
+      let best = Infinity;
+      for (const [ws, we] of words) {
+        if (we <= s && s - we <= 60) best = Math.min(best, s - we);
+        else if (ws >= e && ws - e <= 40) best = Math.min(best, ws - e);
+      }
+      return best;
+    };
+    let pick = null, pickGap = Infinity;
+    for (const m of t.matchAll(/(?<![\dA-Za-z])(\d[\d -]{2,10}\d)(?![\dA-Za-z])/g)) {
+      const groups = m[1].split(/[\s-]+/);
+      const ragged = groups.length > 1 && groups[0].length >= 4 && groups.some((x) => x.length !== groups[0].length);
+      const digits = ragged ? groups[0] : groups.join("");
       if (digits.length < 4 || digits.length > 8) continue;
       const at = m.index ?? 0;
-      const before = t.slice(Math.max(0, at - 60), at);
-      const after = t.slice(at + m[0].length, at + m[0].length + 40);
-      if (CODEY.test(before) || CODEY.test(after)) return digits;
+      const g = gapOf(at, at + (ragged ? groups[0].length : m[1].length));
+      if (g < pickGap) [pick, pickGap] = [
+        digits,
+        g
+      ];
     }
-    return null;
+    for (const m of t.matchAll(/\bcode\b(?:\s+is)?\s*[:-]?\s*([A-Za-z0-9]{5,10})(?![A-Za-z0-9])/gi)) {
+      const c = m[1];
+      if (!/\d/.test(c) || !/[A-Z]/.test(c) || /[a-z]/.test(c)) continue;
+      const g = m[0].length - c.length - 4;
+      if (g < pickGap) [pick, pickGap] = [
+        c,
+        g
+      ];
+    }
+    return pick;
+  }
+  function pickGmailRow(rows, o) {
+    const list = Array.isArray(rows) ? rows : [];
+    const from = String(o.from ?? "").trim().toLowerCase();
+    const i = from ? list.findIndex((r) => String(r?.email || "").toLowerCase().includes(from) || String(r?.text || "").toLowerCase().includes(from)) : list.length ? 0 : -1;
+    if (i < 0) return -1;
+    const at = list[i].at;
+    const now = typeof o.now === "number" ? o.now : Date.now();
+    const since = numInRange(o.sinceMinutes, 1, 120, 15);
+    if (typeof at === "number" && Number.isFinite(at) && (at < now - (since + 1) * 6e4 || at > now + 5 * 6e4)) {
+      return -1;
+    }
+    return i;
   }
   function substituteCode(value, code) {
     return String(value).replace(/\{code\}/g, code);
@@ -538,12 +580,33 @@ var KR6 = (() => {
   function gmailSearchRows(_arg) {
     const rows = [];
     for (const tr of Array.from(document.querySelectorAll("tr.zA"))) {
-      const em = tr.querySelector(".yW span[email]");
-      const text = String(tr.textContent || "").replace(/\s+/g, " ").trim();
-      if (text) rows.push({
-        email: em && em.getAttribute ? String(em.getAttribute("email") || "") : "",
-        text
-      });
+      const em = tr.querySelector(".yW span[email]") || tr.querySelector("span[email]");
+      const parts = [];
+      const walk = (n, depth) => {
+        if (depth > 30 || parts.length > 400) return;
+        if (n.nodeType === 3) parts.push(String(n.textContent || ""));
+        else if (n.nodeType === 1) {
+          for (const c of Array.from(n.childNodes)) walk(c, depth + 1);
+        }
+      };
+      walk(tr, 0);
+      const text = parts.join(" ").replace(/\s+/g, " ").trim();
+      const dt = tr.querySelector("td.xW span[title]") || tr.querySelector(".xW span[title]");
+      let at = null;
+      if (dt) {
+        const n = Date.parse(String(dt.getAttribute("title") || "").replace(/[  ]/g, " ").replace(/ at /, " "));
+        if (Number.isFinite(n)) at = n;
+      }
+      const th = tr.querySelector("[data-legacy-thread-id]");
+      const tid = th ? String(th.getAttribute("data-legacy-thread-id") || "") : "";
+      if (text) {
+        rows.push({
+          email: em && em.getAttribute ? String(em.getAttribute("email") || "") : "",
+          text,
+          at,
+          thread: /^[0-9a-f]{8,24}$/i.test(tid) ? tid : ""
+        });
+      }
     }
     const body = String(document.body && document.body.textContent || "");
     const signedIn = body.length > 0 && !/to continue to Gmail|sign in to continue/i.test(body.slice(0, 2e3));
@@ -571,9 +634,45 @@ var KR6 = (() => {
     t.click();
     return true;
   }
+  function gmailOpenThread(id) {
+    const t = String(id || "");
+    if (!/^[0-9a-f]{8,24}$/i.test(t)) return false;
+    const h = String(location.hash || "");
+    if (!/^#search\/[^/]+$/.test(h)) return false;
+    location.hash = `${h}/${t}`;
+    return true;
+  }
+  function gmailExpandNewest(_arg) {
+    const items = Array.from(document.querySelectorAll("[role=listitem]")).filter((e) => !!e.querySelector(".a3s, .kv, .kQ, .adn"));
+    const last = items.length ? items[items.length - 1] : null;
+    if (!last || last.querySelector(".a3s")) return false;
+    const head = last.querySelector(".kv, .kQ");
+    if (!head) return false;
+    head.click();
+    return true;
+  }
   function gmailBodyText(_arg) {
-    const els = Array.from(document.querySelectorAll("div.a3s, div.ii.gt"));
-    const t = els.map((e) => String(e.textContent || "")).join("\n").trim();
+    const items = Array.from(document.querySelectorAll("[role=listitem]")).filter((e) => !!e.querySelector(".a3s, .kv, .kQ, .adn"));
+    const last = items.length ? items[items.length - 1] : null;
+    const scope = last || document;
+    const bodies = Array.from(scope.querySelectorAll("div.a3s")).filter((e) => !(e.parentElement && e.parentElement.closest("div.a3s")));
+    const body = bodies[bodies.length - 1];
+    if (!body) return null;
+    const parts = [];
+    const walk = (n, depth) => {
+      if (depth > 60 || parts.length > 5e3) return;
+      if (n.nodeType === 3) {
+        const v = String(n.textContent || "").trim();
+        if (v) parts.push(v);
+        return;
+      }
+      if (n.nodeType !== 1) return;
+      const tag = String(n.tagName || "").toUpperCase();
+      if (tag === "STYLE" || tag === "SCRIPT") return;
+      for (const c of Array.from(n.childNodes)) walk(c, depth + 1);
+    };
+    walk(body, 0);
+    const t = parts.join(" ").replace(/\s+/g, " ").trim();
     return t || null;
   }
   function gmailLinks(_arg) {
@@ -1129,7 +1228,7 @@ var KR6 = (() => {
       masked: n
     };
   }
-  return { FORMAT_V2, isV2Recipe, stepOp, mintIndexV2, readOpV2, locateArgs, doStepFor, onDomains, driveOpenProblem, tabState, fillProblem, renderFill, sensitiveHost, loginOnlyHost, hostOf, v2Locate, refTarget, clearMark, pageEvent, keyOverlay, healable, webmcpScan, webmcpCall, webmcpVet, CREATE_KEY_SOURCE, gmailSearchUrl, gmailSearchRows, gmailOpenRow, gmailLinks, gmailBodyText, pickGmailLink, extractGmailCode, substituteCode };
+  return { FORMAT_V2, isV2Recipe, stepOp, mintIndexV2, readOpV2, locateArgs, doStepFor, onDomains, driveOpenProblem, tabState, fillProblem, renderFill, sensitiveHost, loginOnlyHost, hostOf, v2Locate, refTarget, clearMark, pageEvent, keyOverlay, healable, webmcpScan, webmcpCall, webmcpVet, CREATE_KEY_SOURCE, gmailSearchUrl, gmailSearchRows, gmailOpenRow, gmailLinks, gmailBodyText, gmailOpenThread, gmailExpandNewest, pickGmailRow, pickGmailLink, extractGmailCode, substituteCode };
 })();
 
 if (typeof module !== "undefined") {

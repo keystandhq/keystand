@@ -120,7 +120,7 @@ class ScannerTest(unittest.TestCase):
         (self.repo / ".env").write_text(f"OTHER=1\nexport EXAMPLE_API_KEY='{KEY}'\n")
         (self.repo / "config").mkdir()
         (self.repo / "config" / "settings.json").write_text(json.dumps({"api": {"apiKey": KEY}}, indent=1))
-        (self.repo / "decoy.py").write_text(f"X = '{KEY[:-1]}0'\nY = '{KEY[:20]}'\n")   # hint-like, wrong hash
+        (self.repo / "decoy.py").write_text(f"X = '{KEY[:-1]}{'1' if KEY.endswith('0') else '0'}'\nY = '{KEY[:20]}'\n")   # hint-like, wrong hash
         (self.repo / "node_modules").mkdir()
         (self.repo / "node_modules" / "x.js").write_text(f"k='{KEY}'")                 # skipped dir
         (self.fakehome / ".zsh_history").write_text(f": 1700000000:0;export EXAMPLE_API_KEY={KEY}\n: 1:0;ls\n")

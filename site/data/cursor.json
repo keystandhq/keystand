@@ -2,6 +2,7 @@
   "format": "keystand.page/1",
   "site": "cursor",
   "name": "Grok Build (Cursor)",
+  "shortName": "Cursor",
   "category": "llm-inference",
   "what": "The AI coding agent formerly known as Cursor, now part of SpaceX and rebranded Grok Build; its API keys drive the editor's agents, the Cursor CLI and SDK, and the Cloud Agents API.",
   "story": {

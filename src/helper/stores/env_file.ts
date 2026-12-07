@@ -219,7 +219,7 @@ export class EnvStore extends Store {
     );
   }
 
-  private async scope(ctx: KeyCtx, path: string): Promise<Record<string, any>> {
+  async scope(ctx: KeyCtx, path: string): Promise<Record<string, any>> {
     const root = await guarded(() => fs.realPath(ctx.project_root!));
     const rel = relpath(path, root);
     const scope: Record<string, any> = { project: ctx.project_id };

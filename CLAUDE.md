@@ -87,6 +87,10 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
   `version`; only `canary|minted|lifecycle` recipes ship, notes stripped.
 - **get:** reuse (ledger pointers, value re-hashed, recipe `check`) → adopt (Keystand-marked items in readable
   stores) → mint. More than one matching live key → `needs_human` with candidates, never a silent pick.
+- **Onboarding** ([docs/onboarding-init.md](docs/onboarding-init.md)): `init` reports how a folder stores and reads
+  secrets (names only) and *suggests* a store; it edits only run scripts/README/`.env.tpl`, after confirmation, never
+  app code. `copy --migrate` deletes a source only after a verified copy, through its adapter. The project root is the
+  nearest `.keystand.json` up to the git top level (one per monorepo app).
 - **Exit codes / output:** `keystand.result/1` with status `ok|partial|needs_human|error`; exit 0 ok, 2 needs human,
   3 partial delivery, 1 error.
 - **Perms and scope** record what the user, recipe or import said. Keystand never verifies them with the site.
@@ -158,8 +162,8 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
 - Consent banners are declined or closed, never accepted. Promo modals are closed with their own close control;
   nothing else inside them is clicked.
 - Trusted input (CDP through `chrome.debugger`, attached per job, detached in `finally`) exists **for revoke clicks
-  only**, as the last escalation after a bare click and a pointer sequence had no effect. Whether to use it more
-  widely is undecided: see `docs/open-questions.md`.
+  only**, as the last escalation after a bare click and a pointer sequence had no effect. Decided 2026-12-07: never for
+  sign-in, sign-up, mints or anything else (`docs/open-questions.md`).
 - A link that only *names* an action is not the control (e.g. a "Delete API key" `<a>` that opens the docs).
 
 ### Revoke (row-scoped, every check must pass)
@@ -205,6 +209,8 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
   extension, `extension/signin.js`, 2026-12-07; live test pending).
 - Sign-in/sign-up are gated by `policy` settings; only a human at a TTY can loosen them; projects and env can only
   tighten. A job without a policy (an older helper) gets none: the extension just waits.
+- Per Chrome profile: global-config `profilePolicy` overrides `policy` for jobs that profile runs (looser or
+  tighter; computed when the job is pulled, an unknown puller gets the strictest); any change that loosens any profile's effective value needs a human typing "yes" at a TTY.
 - The extension detects login and re-auth pages, tries the sign-in routes the policy allows, and otherwise
   waits (badge, window focused).
 - **Finish by hand:** a run that fails at or after the mint step may have made a key, so it is never retried. The
@@ -257,8 +263,12 @@ can't read `~/Documents`).
 ## The website (`site/`)
 
 - `deno task site` builds `site/dist` with `site/build.ts` (zero deps; target `https://keystand.dev` on GitHub Pages,
-  `SITE_URL` overrides): one page per `site/data/<site>.json`, joined with its brief, recipe level/date (never recipe
-  notes) and pattern, plus `llms.txt`, `keys/index.json` and a `.md` twin of every page.
+  `SITE_URL` overrides): one page per `site/data/<site>.json`, joined with its brief and recipe level/date (never recipe
+  notes), plus `llms.txt`, `keys/index.json` and a `.md` twin of every page. `site/docs.ts` renders `/docs/` from
+  `docs/*.md` and the CLI usage block (a test fails if a command has no entry); `site/lib.ts` holds the layout and
+  the styles from `design/tokens.css`; `/terms/` comes from `legal/terms.md`.
+- Key pages: the how-to question is answered with at most 6 one-line manual steps, then always the Keystand command;
+  no HowTo schema; no key formats anywhere on the site (both tested).
 - `review: "pending"` = built but noindex and unlisted until a human approves. `site/swarm/swarm.py` drafts with
   Gemini into `site/drafts/` (never `site/data`), `validate.py` checks, a human promotes.
 - Voice and hard rules: `site/STYLE.md`. Plan: [docs/distribution-plan.md](docs/distribution-plan.md).
