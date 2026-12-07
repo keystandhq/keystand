@@ -360,6 +360,12 @@ test("Google 'You're signing back in to <app>': presses Continue (not the accoun
   assert.deepStrictEqual([off.res.reason, off.clicks], ["policy", []]);
 });
 
+test("a code field named only by its <label> ('6-digit code', GoDaddy's Verify it's you) is a code field", () => {
+  const { res } = run(["body", ["h1", "Verify it's you"], ["label", { for: "c1" }, "6-digit code"], ["input", { id: "c1", type: "text" }],
+    ["button", { id: "verify", disabled: "" }, "Verify code"]], LOGIN, { code: "123456" });
+  assert.notStrictEqual(res.reason, "no-route", JSON.stringify(res));
+});
+
 test("CAPTCHA anywhere on the page: stops before any click", () => {
   for (const cap of [["iframe", { src: "https://www.google.com/recaptcha/api2/anchor?k=placeholder" }], ["div", { class: "h-captcha", "data-sitekey": "placeholder" }],
     ["div", { class: "cf-turnstile" }], ["iframe", { src: "https://client-api.arkoselabs.com/fc/gt2" }]]) {
