@@ -153,8 +153,39 @@ const errorInfo = (e) => ({ kind: (e && e.kind) || "unknown", step: e && e.step 
 
 // Shape a recipe taught in this browser so it passes the helper's lint: no recorder-only
 // fields, the mint click marked, domains from the start URL, honest metadata.
+// Legacy drive `save` (8799): the recorded steps -> the recipe's. Sign-in is the engine's job at run time, so steps
+// taken on pages off the recipe's domains (sign-in, provider and email pages) and gotos off them are dropped;
+// consecutive gotos keep the last, a goto to where the run already is (the start page, the same URL again) goes;
+// exactly one step may be the mint (the `click --mint`): several -> {error} listing them, nothing saved.
+function driveSaveSteps(steps, domains, startUrl) {
+  const on = (u) => typeof u === "string" && onDomain(u, domains);
+  const out = [];
+  let dropped = 0, here = startUrl, before = startUrl; // where the run is; where it was before a trailing goto
+  for (const s of steps || []) {
+    if (s.action === "goto") {
+      if (!on(s.url)) { dropped++; continue; }
+      if (out.length && out[out.length - 1].action === "goto") { out.pop(); dropped++; here = before; }
+      if (s.url === here) { dropped++; continue; }
+      before = here;
+      out.push(s);
+      here = s.url;
+      continue;
+    }
+    if (s.at !== undefined && !on(s.at)) { dropped++; continue; }
+    out.push(s);
+  }
+  while (out.length && out[out.length - 1].action === "goto") { out.pop(); dropped++; }
+  const mints = out.map((s, i) => [s, i]).filter(([s]) => s.mints);
+  if (mints.length > 1) {
+    const list = mints.map(([s, i]) => `step ${i} (${s.action} ${JSON.stringify(String(s.text || s.selector || "").slice(0, 40))})`).join(", ");
+    return { error: `Not saved: ${mints.length} steps are marked as the mint (${list}); a recipe has exactly one. Start the session again (open --fresh) and use click --mint once` };
+  }
+  return { steps: out, dropped };
+}
+
 function tidyRecipe(recipe, learnedBy) {
-  const steps = recipe.steps.map(({ url, via, dryRun, ...s }) => {
+  const steps = recipe.steps.map(({ at, via, dryRun, ...s }) => { // `at`: where a drive step happened (not a recipe field)
+    if (s.action !== "goto") delete s.url; // a goto keeps its url (it used to be stripped with the rest)
     if (s.action === "fill") {
       delete s.label;
       const v = String(s.value || "");
@@ -428,7 +459,7 @@ async function signInMagicLinkFetch(emailCode, domains) {
 // the recipe's domains and no longer a login page (true) or something is the human's (false, after logging why).
 // `log` collects run events (fixed kinds only: signInEvent). Never clicks off the recipe's domains except the
 // provider's chooser and basic-identity consent (signInPage), never types a password, never retries a stop.
-async function trySignIn(tabId, recipe, policy, log) {
+async function trySignIn(tabId, recipe, policy, log, only = null) {
   const pol = signInPolicy(policy);
   const domains = recipeDomains(recipe);
   const cfg = (recipe && recipe.signIn) || {};
@@ -450,7 +481,7 @@ async function trySignIn(tabId, recipe, policy, log) {
     if (!where) { say(route || "none", "stopped", "off-domain"); return false; }
     const provider = where === "provider" ? signInProvider(t.url) : null;
     const listed = Array.isArray(cfg.sso) ? cfg.sso.filter((x) => SIGNIN_PROVIDERS.includes(x)) : [];
-    const r = await inSignIn(tabId, { where, provider, profile, providers, listed, domains, signup, code, tried: { ...tried },
+    const r = await inSignIn(tabId, { where, provider, profile, providers, listed, domains, signup, code, tried: { ...tried }, only,
       emailCode: !!(cfg.emailCode && cfg.emailCode.from),
       policy: { sign_in: pol.sign_in, sign_up: pol.sign_up, accept_terms: pol.accept_terms, email_codes: pol.email_codes,
         magic_links: pol.magic_links } }).catch(() => null);
@@ -1463,7 +1494,7 @@ async function handleJob(job, opt = {}) {
     case "fill": {
       const t = await workTab(ses);
       const step = job.cmd === "click"
-        ? { action: "click", text: a.text, selector: a.selector || null, attrs: true, unique: DESTRUCTIVE.test(String(a.text || "")), ...(a.sameTab ? { sameTab: true } : {}), ...(a.pick != null ? { pick: a.pick } : {}), ...(a.mint ? { mints: true } : {}) }
+        ? { action: "click", text: a.text, selector: a.selector || null, ...(a.selector ? { strictSelector: true } : {}), attrs: true, unique: DESTRUCTIVE.test(String(a.text || "")), ...(a.sameTab ? { sameTab: true } : {}), ...(a.pick != null ? { pick: a.pick } : {}), ...(a.mint ? { mints: true } : {}) }
         : { action: "fill", selector: a.selector, value: a.value, label: a.selector };
       retry.lastError = null;
       if (job.cmd === "click" && a.mint) { // the create click: readkey compares with the page right before it
@@ -1477,12 +1508,15 @@ async function handleJob(job, opt = {}) {
         return x;
       }, 8000);
       if (amb) throw new RunError("ambiguous", `Refused to click "${a.text}": ${amb.why}`, { action: job.cmd }); // never "the first one"
+      if (!r && step.strictSelector && /"selectorMiss":true/.test(retry.lastError || "")) {
+        throw new RunError("selector-miss", `Couldn't click: --selector ${JSON.stringify(a.selector)} matched nothing${a.text ? ` with the text "${a.text}"` : ""}; refused (a selector miss never falls back to the text: fix the selector or drop it)`, { action: job.cmd });
+      }
       if (!r) throw new Error(`Couldn't ${job.cmd} "${a.text || a.selector}"` + (retry.lastError ? ` (page error: ${retry.lastError})` : ""));
       await sleep(800);
       const loaded = await waitLoaded(t.id);
       const d = await drive(ses);
-      const { attrs: _a, unique: _u, sameTab: _st, pick: _pk, ...saved } = step; // drive-only matching options are not recipe fields
-      d.steps.push(saved);
+      const { attrs: _a, unique: _u, sameTab: _st, pick: _pk, strictSelector: _ss, ...saved } = step; // drive-only matching options are not recipe fields
+      d.steps.push({ ...saved, at: t.url }); // `at`: the page it was taken on (save drops steps off the recipe's domains)
       await set(driveKey(ses), d);
       return { data: { url: loaded.url, title: loaded.title, ...(r && r.ok && r.opened != null ? { opened: r.opened, hit: r.hit } : {}) } };
     }
@@ -1513,20 +1547,23 @@ async function handleJob(job, opt = {}) {
       if (!key) throw new Error("No new key found on the page");
       const account = await inPage(t.id, pageAccount).catch(() => null);
       driveMints.delete(String(ses || ""));
-      d.steps.push(step);
+      d.steps.push({ ...step, at: t.url });
       await set(driveKey(ses), d);
       return { key, account, profile: await profileEmail() };
     }
     case "save": {
       const d = await drive(ses);
       if (!d.startUrl || !d.steps.some((s) => s.action === "readKey")) throw new Error("Nothing to save: open a page, click through, and readkey first");
+      const domains = recipeDomains({ startUrl: d.startUrl });
+      const kept = driveSaveSteps(d.steps, domains, d.startUrl);
+      if (kept.error) throw new RunError("save-refused", kept.error);
       const recipe = tidyRecipe({
-        site: a.site, startUrl: d.startUrl, loginPatterns: DEFAULT_LOGIN, steps: d.steps,
+        site: a.site, startUrl: d.startUrl, loginPatterns: DEFAULT_LOGIN, steps: kept.steps, domains,
         envVar: a.envVar || `${a.site.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_API_KEY`,
       }, "agent");
       const saved = await saveRecipe(recipe);
       await chrome.storage.local.remove(driveKey(ses));
-      return { data: { saved: recipe.site, steps: recipe.steps.length, ...(saved.warning ? { warning: saved.warning } : {}) } };
+      return { data: { saved: recipe.site, steps: recipe.steps.length, ...(kept.dropped ? { dropped: kept.dropped } : {}), ...(saved.warning ? { warning: saved.warning } : {}) } };
     }
     case "probe": // profile scan: signed in to this site? (helper sends the recipe; nothing is created)
       if (!a.recipe) throw new Error("probe needs a recipe");
@@ -1622,7 +1659,7 @@ async function nextTab() {
   return t;
 }
 
-// Is the session's tab on the site? "ok" | "login" (a sign-in redirect: no snapshot, no actions) | "off".
+// Is the session's tab on the site? "ok" | "login" (a sign-in page off the site: loginGate) | "off".
 async function sessionState(tab, session) {
   const st = KR6.tabState(tab.url, session, false);
   if (st !== "off") return st;
@@ -1631,7 +1668,88 @@ async function sessionState(tab, session) {
   const looks = await inPage(tab.id, looksLikeLogin).catch(() => false);
   return KR6.tabState(tab.url, session, !!looks);
 }
-const LOGIN_WAIT = { status: "login", message: "The tab is on a sign-in page: the human signs in; snapshot again when it is back on the site." };
+const LOGIN_WAIT = { status: "login", message: "The tab is on a sign-in page: run `keystand signin` (what the profile's policy allows), or the human signs in; snapshot again when it is back on the site.", next: "keystand signin" };
+
+// ---- drive on sign-in pages (docs/agent-sign-in.md "Driving sign-in pages") ----
+// Login pages are not a categorical block: on the site's own domains, snapshot/look/click/fill work when the job's
+// policy (computed by the helper for this profile, like a get job's; none = deny) allows sign_in, or sign_up on a
+// sign-up page. Never: a page with a stop line (CAPTCHA, phone, passkey, payment, authenticator), a password field
+// (never filled, never read), a CAPTCHA/phone/payment/passkey control, any fill but {email} into an email field or
+// {code} into a code field. Provider pages (Google, GitHub, Microsoft) and sign-in pages off the site's domains get
+// no raw drive action at all: only `keystand signin` acts on a provider page, exactly as a get job's sign-in does.
+const SIGNIN_FILLS = ["{email}", "{code}"];
+const signinView = (gate) => ({ page: gate.ok.page, policy: polView(gate.ok.pol), next: "keystand signin",
+  note: "a sign-in page: `keystand signin` runs the policy-gated routine; click/fill here only as the policy allows (never a password); nothing done here is recorded into a recipe" });
+const polView = (p) => ({ sign_in: p.sign_in, sign_up: p.sign_up, accept_terms: p.accept_terms, email_codes: p.email_codes, magic_links: p.magic_links, sso_providers: p.sso_providers });
+function loginRefusal(why, o = {}) {
+  const pol = signInPolicy(o.policy);
+  const base = { status: "login", where: o.where || "site", policy: polView(pol) };
+  if (why === "provider") {
+    return { ...base, where: "provider", provider: o.provider, next: "keystand signin",
+      message: `The tab is on ${o.provider}'s sign-in page: raw drive actions are off-limits there. Run \`keystand signin\`: it picks this Chrome profile's own account in the chooser and accepts a basic-identity consent, only as the policy allows (sign_in${o.provider !== "unknown" ? `, sso_providers has ${o.provider}: ${pol.sso_providers.includes(o.provider) ? "yes" : "no"}` : ""}).` };
+  }
+  if (why === "off-site") {
+    return { ...base, where: "off-site", next: null,
+      message: "The tab is on a sign-in page off the site's domains (not a known provider): the human signs in there; snapshot again when it is back on the site." };
+  }
+  if (why === "stop") {
+    return { ...base, stop: o.stop, next: null,
+      message: `The sign-in page shows a stop line (${o.stop}): CAPTCHAs, phone/SMS, passkeys, authenticator codes and payment are the human's. Snapshot again when the tab is back on the site.` };
+  }
+  const page = o.signup ? "sign-up" : "sign-in", need = o.signup ? "sign_up" : "sign_in";
+  return { ...base, page, need, next: null,
+    message: `The tab is on a ${page} page and this Chrome profile's policy has ${need} off, so the agent may not act here. The human signs in, or allows it at a terminal: keystand settings set ${need} on [--profile EMAIL].` };
+}
+// Is the on-site tab a sign-in page? The session recipe's loginPatterns, else the login detector (CLAUDE.md).
+async function siteLoginPage(t, s) {
+  const pats = Array.isArray(s.loginPatterns) ? s.loginPatterns : [];
+  if (pats.some((p) => typeof p === "string" && p && String(t.url || "").includes(p))) return true;
+  return !!(await inPage(t.id, looksLikeLogin).catch(() => false));
+}
+// The page-level gate: {refuse: data} or {ok: {page, signup, pol}}. `force`: treat the page as a sign-in page
+// ({email}/{code} fills: a "check your email for a code" page may not look like a login form).
+async function loginGate(t, st, a, force = false) {
+  const pol = signInPolicy(a.policy);
+  const provider = signInProvider(t.url) || (KR6.loginOnlyHost(t.url) ? "unknown" : null);
+  if (provider) return { refuse: loginRefusal("provider", { provider, policy: a.policy }) };
+  if (st === "login") return { refuse: loginRefusal("off-site", { policy: a.policy }) };
+  if (!force && !(await siteLoginPage(t, a.session))) return null;
+  const p = await inSignIn(t.id, { where: "site", probe: true }).catch(() => null);
+  if (!p || !p.probe) return { refuse: { ...loginRefusal("stop", { stop: "page-error", policy: a.policy }) } };
+  if (p.stop) return { refuse: loginRefusal("stop", { stop: p.stop, policy: a.policy }) };
+  if (!pol[p.signup ? "sign_up" : "sign_in"]) return { refuse: loginRefusal("policy", { signup: p.signup, policy: a.policy }) };
+  return { ok: { page: p.signup ? "sign-up" : "sign-in", signup: !!p.signup, pol } };
+}
+// The element-level check for a click/fill on a sign-in page (the target is marked). null = allowed, else why not.
+async function loginTargetProblem(t, a, gate, mark, cmd) {
+  const p = await inSignIn(t.id, { where: "site", probe: true, mark }).catch(() => null);
+  if (!p || !p.probe || !p.el) return "couldn't inspect the element";
+  if (p.stop) return `the page shows a stop line (${p.stop})`;
+  const el = p.el, pol = gate.pol;
+  if (el === "password") return "never a password field (the agent never types, reads or clicks one)";
+  if (["captcha", "phone", "payment", "passkey"].includes(el)) return `${el} controls are the human's`;
+  if (cmd === "fill") {
+    if (a.raw === "{email}") {
+      if (el !== "email") return "{email} goes only into an email field";
+      if (!pol.email_codes && !pol.magic_links) return "the policy has email_codes and magic_links off";
+      return null;
+    }
+    if (a.raw === "{code}") {
+      if (el !== "code") return "{code} goes only into a code field";
+      if (!pol.email_codes) return "the policy has email_codes off";
+      return null;
+    }
+    return "on a sign-in page fill types only {email} (this profile's email, into an email field) or {code} (the emailed code, into a code field)";
+  }
+  if (el === "terms" && !(pol.sign_up && pol.accept_terms && gate.signup)) return "a terms checkbox needs a sign-up page with sign_up and accept_terms on";
+  if (el === "sso") {
+    if (!pol.sso_providers.includes(p.provider)) return `sso_providers doesn't include ${p.provider}`;
+    const listed = a.session && a.session.signIn && Array.isArray(a.session.signIn.sso) ? a.session.signIn.sso : [];
+    // a provider the recipe doesn't list may create a second account: generic SSO counts as a sign-up (as in get jobs)
+    if (!listed.includes(p.provider) && !pol.sign_up) return `the recipe doesn't list ${p.provider} SSO (signIn.sso), so it counts as a sign-up and sign_up is off`;
+  }
+  return null;
+}
 
 async function sessionTab(a, need = "ok") {
   const s = a.session;
@@ -1699,17 +1817,19 @@ async function handleNextJob(job) {
     }
     case "snapshot": {
       const { t, st } = await sessionTab(a);
-      if (st === "login") return { data: LOGIN_WAIT };
+      const gate = await loginGate(t, st, a);
+      if (gate && gate.refuse) return { data: gate.refuse };
       const show = Array.isArray(a.showValues) ? a.showValues.map(String).filter((v) => !KR6.fillProblem(v)).slice(0, 16) : [];
       const [res] = await chrome.scripting.executeScript({ target: { tabId: t.id }, world: "ISOLATED", func: snapshotPage, args: [{ showValues: show }] });
       if (res && res.error) throw new Error(String(res.error.message || res.error));
       const webmcp = a.webmcp === true ? await inPage(t.id, KR6.webmcpScan).catch(() => null) : null;
-      return { data: { status: "ok", ...(res && res.result), ...(webmcp ? { webmcp } : {}), hidden: await hiddenProbe(t.id) } };
+      return { data: { status: "ok", ...(res && res.result), ...(webmcp ? { webmcp } : {}), hidden: await hiddenProbe(t.id), ...(gate ? { signin: signinView(gate) } : {}) } };
     }
     case "look": {
       const { t, st } = await sessionTab(a);
-      if (st === "login") return { data: LOGIN_WAIT };
-      return { data: { status: "ok", ...(await inPage(t.id, describePage)), hidden: await hiddenProbe(t.id) } };
+      const gate = await loginGate(t, st, a);
+      if (gate && gate.refuse) return { data: gate.refuse };
+      return { data: { status: "ok", ...(await inPage(t.id, describePage)), hidden: await hiddenProbe(t.id), ...(gate ? { signin: signinView(gate) } : {}) } };
     }
     case "clear": { // forget in-page run state (baseline keys, pre-mint snapshots): for recovering a
       // hand-driven page where doStep scans after the mint swallowed the new key into "already seen"
@@ -1720,9 +1840,13 @@ async function handleNextJob(job) {
     case "click":
     case "fill": {
       const { t, st } = await sessionTab(a);
-      if (st === "login") return { data: LOGIN_WAIT };
+      const signinFill = job.cmd === "fill" && SIGNIN_FILLS.includes(a.raw);
+      const gate = await loginGate(t, st, a, signinFill);
+      if (gate && gate.refuse) return { data: gate.refuse };
+      if (gate && job.cmd === "click" && a.mint) throw new RunError("signin-refused", `click ${a.ref} --mint refused: the tab is on a ${gate.ok.page} page`);
       let value = null;
-      if (job.cmd === "fill") {
+      if (job.cmd === "fill" && !signinFill) {
+        if (gate) throw new RunError("signin-refused", `fill ${a.ref} refused on a ${gate.ok.page} page: only {email} (into an email field) or {code} (into a code field)`);
         const why = KR6.fillProblem(a.raw);
         if (why) throw new RunError("fill-refused", `fill refused: ${why}`);
         value = KR6.renderFill(a.raw, String(a.label || "keystand"));
@@ -1730,7 +1854,31 @@ async function handleNextJob(job) {
       const mark = newMark();
       const tg = await inIsolated(t.id, KR6.refTarget, { ref: a.ref, epoch: a.epoch || null, mark, fill: job.cmd === "fill" });
       if (!tg || !tg.ok) throw new RunError(tg && tg.why === "stale-ref" ? "stale-ref" : "ref-failed", `${job.cmd} ${a.ref}: ${(tg && tg.why) || "page error"}${tg && tg.why === "stale-ref" ? " (snapshot again)" : ""}`);
-      if (a.learn) {
+      if (gate) {
+        const no = await loginTargetProblem(t, a, gate.ok, mark, job.cmd);
+        if (no) {
+          inPage(t.id, KR6.clearMark, mark).catch(() => {});
+          throw new RunError("signin-refused", `${job.cmd} ${a.ref} refused on a ${gate.ok.page} page: ${no}`);
+        }
+        if (signinFill) { // the value is the profile's email or the emailed code: rendered here, never returned
+          const s = a.session, ec = (s.signIn && s.signIn.emailCode) || {};
+          if (a.raw === "{email}") value = await profileEmail();
+          else if (!ec.from) {
+            inPage(t.id, KR6.clearMark, mark).catch(() => {});
+            throw new RunError("signin-refused", `fill ${a.ref} {code} refused: no sender (the recipe's signIn.emailCode.from); use keystand signin --route email --email-from SENDER`);
+          } else {
+            const out = await gmailFetch({ from: ec.from, since: ec.since || 10, want: "code" }, {}, t.id).catch(() => null);
+            value = out && out.code ? String(out.code) : null;
+          }
+          if (!value) {
+            inPage(t.id, KR6.clearMark, mark).catch(() => {});
+            throw new RunError("signin-refused", `fill ${a.ref} ${a.raw} refused: ${a.raw === "{email}" ? "this Chrome profile has no email" : "no emailed code found"}`);
+          }
+        }
+      } else if (signinFill) {
+        throw new RunError("fill-refused", `fill refused: ${a.raw} is only for a sign-in page`);
+      }
+      if (a.learn && !signinFill) {
         // learning (§5.4): no destructive/risky click, no fill into an email/URL/webhook/member field, nothing a human
         // can't see; refused BEFORE acting
         const purpose = job.cmd === "click" ? "click" : tg.type === "select" ? "select" : "fill";
@@ -1763,7 +1911,20 @@ async function handleNextJob(job) {
       const loaded = await waitLoaded(t.id);
       const st2 = await sessionState(loaded, a.session);
       const target = a.learn ? { target: learnElement(a.learn, tg) } : {};
+      if (gate) return { data: st2 === "ok" ? { status: "ok", url: loaded.url, title: loaded.title, signin: signinView(gate) } : st2 === "login" ? LOGIN_WAIT : { status: "off" } };
       return { data: st2 === "ok" ? { status: "ok", url: loaded.url, title: loaded.title, ...(value != null ? { typed: value, field: tg.type === "select" ? "select" : "text" } : {}), ...target } : st2 === "login" ? LOGIN_WAIT : { status: "off" } };
+    }
+    case "signin": {
+      // `keystand signin [--route sso|email|autofill|auto]`: the get job's policy-gated sign-in routine (trySignIn) on
+      // the session's tab, with the policy the helper computed for this profile (none = deny). Fixed events only.
+      const { t, st } = await sessionTab(a);
+      const s = a.session;
+      const recipe = { site: s.site, domains: s.domains, loginPatterns: Array.isArray(s.loginPatterns) ? s.loginPatterns : [], ...(s.signIn ? { signIn: s.signIn } : {}) };
+      if (st === "ok" && !(await isLoginPage(t.id, recipe))) return { data: { status: "ok", events: [], note: "not on a sign-in page: nothing to do" } };
+      const only = ["sso", "email", "autofill"].includes(a.route) ? a.route : "auto";
+      const log = [];
+      const ok = await trySignIn(t.id, recipe, a.policy, log, only);
+      return { data: { status: ok ? "ok" : "stopped", route: only, events: log } };
     }
     case "rows": {
       const { t, st } = await sessionTab(a);
@@ -1958,6 +2119,33 @@ async function handleNextJob(job) {
       return handleJob(job, { next: true });
     case "revoke":
       return handleJob(job);
+    case "cfaccounts": {
+      // `cloudflare setup` / `get cloudflare` when the token creator can't list accounts: the account id(s) from
+      // dash.cloudflare.com's URL path and account switcher, in this profile's own background tab (closed after).
+      // Public ids only; the answer goes to the helper, never through a snapshot. Clicks and types nothing.
+      const recipe = a.recipe || {};
+      const url = "https://dash.cloudflare.com/";
+      if (!onDomain(url, recipeDomains(recipe))) throw new RunError("off-domain", "dash.cloudflare.com isn't on the recipe's domains");
+      const tab = await chrome.tabs.create({ url, active: false });
+      try {
+        await waitLoaded(tab.id, 15000);
+        const t0 = Date.now();
+        let best = [];
+        while (Date.now() - t0 < Math.min(Number(a.timeout) || 20000, 45000)) {
+          await sleep(1000);
+          const cur = await chrome.tabs.get(tab.id);
+          if (await isLoginPage(tab.id, recipe)) return { data: { status: "needs-login" } };
+          if (!onDomain(cur.url, recipeDomains(recipe))) return { data: { status: "off" } };
+          const raw = await inPage(tab.id, cfAccountLinks).catch(() => null);
+          const accts = cfAccountsFrom(raw);
+          if (accts.length > best.length) best = accts;
+          if (best.length && raw && (raw.current || raw.links.length > 1)) break; // the dashboard has settled
+        }
+        return { data: { status: best.length ? "ok" : "none", accounts: best } };
+      } finally {
+        chrome.tabs.remove(tab.id).catch(() => {});
+      }
+    }
     case "keyrows": {
       // discover: read the keys page's rows (masked displays, ids, text) and the account. Clicks nothing.
       const recipe = a.recipe || {};

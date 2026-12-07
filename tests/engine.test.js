@@ -422,6 +422,37 @@ test("listKeyRows: masked rows still win over the plain-row fallback", async () 
   assert.deepStrictEqual(rows.map((r) => r.display), ["ex-ab...cdef"]);
 });
 
+test("cfAccountLinks/cfAccountsFrom: account ids from dash.cloudflare.com's URL and account switcher, validated", () => {
+  const A1 = "0123456789abcdef".repeat(2), A2 = "fedcba9876543210".repeat(2);
+  mini.install(["body",
+    ["a", { href: `/${A1}/home` }, "Main"],
+    ["a", { href: `https://dash.cloudflare.com/${A2}` }, "me@example.com's Account"],
+    ["a", { href: `/${A1.toUpperCase()}/home` }, "upper"],
+    ["a", { href: `https://evil.example/${A2}/home` }, "other host"],
+    ["a", { href: "/profile/api-tokens" }, "API Tokens"]]);
+  globalThis.location = new URL(`https://dash.cloudflare.com/${A1}/workers/overview`);
+  const raw = engine.cfAccountLinks();
+  assert.strictEqual(raw.current, A1);
+  assert.deepStrictEqual(engine.cfAccountsFrom(raw), [{ id: A1, name: "Main" }, { id: A2, name: "" }]);
+  assert.deepStrictEqual(engine.cfAccountsFrom({ ...raw, host: "example.com" }), []);
+  assert.deepStrictEqual(engine.cfAccountsFrom(null), []);
+  assert.deepStrictEqual(engine.cfAccountsFrom({ host: "dash.cloudflare.com", current: "nothex", links: [{ id: A2 + "0" }] }), []);
+});
+
+test("describePage: a labelled Cloudflare account id on dash.cloudflare.com stays, keys don't", () => {
+  const A1 = "0123456789abcdef".repeat(2), OTHER = "fedcba9876543210".repeat(2);
+  const key = "sk-proj-" + "Ab1c".repeat(10);
+  mini.install(["body", ["div", "Account ID"], ["div", A1], ["div", OTHER], ["div", "Account ID"], ["div", key]]);
+  globalThis.location = new URL(`https://dash.cloudflare.com/${A1}/home`);
+  let d = engine.describePage();
+  assert.strictEqual(d.text.split(A1).length - 1, 1, d.text);
+  assert.ok(!d.text.includes(OTHER) && !d.text.includes(key), d.text);
+  mini.install(["body", ["div", "Account ID"], ["div", A1]]);
+  globalThis.location = new URL("https://example.com/");
+  d = engine.describePage();
+  assert.ok(!d.text.includes(A1), d.text);
+});
+
 test("openDialogs: counts visible modals and popconfirms, not consent banners", () => {
   mini.install(["body",
     ["div", { role: "dialog" }, "Delete this key?", ["button", "OK"]],
@@ -429,4 +460,25 @@ test("openDialogs: counts visible modals and popconfirms, not consent banners", 
     ["div", { role: "dialog", hidden: "" }, "hidden"],
     ["div", { role: "dialog" }, "We use cookies", ["button", "Reject all"]]]);
   assert.strictEqual(engine.openDialogs(), 2);
+});
+
+test("drive click --selector (strictSelector): a selector miss fails, never falls back to the text (GoDaddy)", () => {
+  mini.install(["body",
+    ["a", { href: "/unrelated", id: "other" }, "Create"],
+    ["button", { id: "real", class: "make-key" }, "Create key"],
+  ]);
+  let clicked = null;
+  for (const el of document.querySelectorAll("a, button")) el.addEventListener("click", function () { clicked = this; });
+  const miss = engine.doStep({ action: "click", text: "Create", selector: "#nope", strictSelector: true, attrs: true });
+  assert.deepStrictEqual([miss.ok, miss.selectorMiss], [false, true]);
+  assert.strictEqual(clicked, null, "nothing clicked");
+  const wrongText = engine.doStep({ action: "click", text: "Delete", selector: ".make-key", strictSelector: true });
+  assert.deepStrictEqual([wrongText.ok, wrongText.selectorMiss], [false, true]);
+  assert.strictEqual(clicked, null);
+  assert.ok(engine.doStep({ action: "click", text: "Create key", selector: ".make-key", strictSelector: true }).ok);
+  assert.strictEqual(clicked.id, "real");
+  // a recipe step (no strictSelector) keeps its documented text fallback
+  clicked = null;
+  assert.ok(engine.doStep({ action: "click", text: "Create key", selector: "#nope" }).ok);
+  assert.strictEqual(clicked.id, "real");
 });

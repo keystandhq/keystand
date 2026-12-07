@@ -52,7 +52,7 @@ recipes/ ──CI: lint → bundle → sign (Ed25519)──▶ indraneelk.github
 | Role | the future product | the fallback until Deno is proven live in a real browser |
 | Helper port | 8798 (paired extension) | 8799 |
 | Status | parity with Python incl. engine 7; differential tests | reference implementation; also `keyrack`, `keygal` symlinks |
-| Only here | `pair`, `session`, `snapshot`, `debug`, `learn`, `heal`, `mcp`, `webmcp`, `brief`, `feed`, `gmail-code`, `discover`/`identify`/`link`/`track`/`replace`, `ledger`, `match --pick`, `resolve`, `forget` | `gmail` (D27), `cloudflare setup`, `reload`, `recipe rm\|submit\|pull\|bundle`, `recipes`, `sites`, `list --check`, drive `readkey\|save\|rowclick\|openlink\|closetabs\|tabs\|tidytabs\|clear` |
+| Only here | `pair`, `session`, `snapshot`, `signin`, `debug`, `learn`, `heal`, `mcp`, `webmcp`, `brief`, `feed`, `gmail-code`, `discover`/`identify`/`link`/`track`/`replace`, `ledger`, `match --pick`, `resolve`, `forget` | `gmail` (D27), `cloudflare setup`, `reload`, `recipe rm\|submit\|pull\|bundle`, `recipes`, `sites`, `list --check`, drive `readkey\|save\|rowclick\|openlink\|closetabs\|tabs\|tidytabs\|clear` |
 
 Both share `~/.keystand`, the ledger, the recipes and the JSON schemas. Never change Python behaviour for the port.
 Details: [docs/deno-build.md](docs/deno-build.md), plan: [docs/keystand-v2-plan.md](docs/keystand-v2-plan.md),
@@ -213,6 +213,11 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
   tighter; computed when the job is pulled, an unknown puller gets the strictest); any change that loosens any profile's effective value needs a human typing "yes" at a TTY.
 - The extension detects login and re-auth pages, tries the sign-in routes the policy allows, and otherwise
   waits (badge, window focused).
+- Drive on sign-in pages (`keystand`, 2026-12-07): `keystand signin [--route sso|email|autofill]` runs that same
+  routine on the session tab with the profile's policy (computed at hand-out; none = deny). On the site's own login
+  pages snapshot/look/click/fill work only when the policy allows (sign_in, or sign_up on a sign-up page); never a
+  password field, a stop-line page or control, or any fill but `{email}` / `{code}`. Provider pages (Google, GitHub,
+  Microsoft) get no raw drive action, only `keystand signin`. Sign-in steps are never recorded into a recipe.
 - **Finish by hand:** a run that fails at or after the mint step may have made a key, so it is never retried. The
   job carries a single-use token (helper memory, 30 minutes); `get` returns `needs_human`; the popup shows a
   password-type paste box; `POST /manual` (extension origin only) validates prefix, key pattern and `check`, then

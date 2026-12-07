@@ -570,3 +570,55 @@ test("background magic link: two links, wrong sender, stale, off-domain landing 
   assert.deepStrictEqual([off.ok, off.log.map((e) => e.line)], [false, ["signin: magic-link stopped (off-domain)"]]);
   assert.ok(!JSON.stringify(off.log).includes("phish"), "never the landing URL either");
 });
+
+// ---- drive on sign-in pages (background.js loginGate / loginTargetProblem): signInPage's probe mode ----
+const probe = (tree, url, mark) => {
+  const { res, clicks } = run(tree, url, { probe: true, mark });
+  assert.deepStrictEqual(clicks, [], "a probe clicks nothing");
+  return res;
+};
+const SIGNIN_FORM = (extra = []) => ["body", ["h1", "Sign in to Example"],
+  ["form", ["input", { type: "email", name: "email", "data-keystand-t": "m-email" }],
+    ["input", { type: "password", name: "password", "data-keystand-t": "m-pw" }],
+    ["input", { type: "text", name: "code", autocomplete: "one-time-code", "data-keystand-t": "m-code" }],
+    ["button", { type: "submit", "data-keystand-t": "m-submit" }, "Sign in"],
+    ["button", { "data-keystand-t": "m-google" }, "Continue with Google"],
+    ["button", { "data-keystand-t": "m-passkey" }, "Sign in with a passkey"],
+    ["label", ["input", { type: "checkbox", "data-keystand-t": "m-terms" }], "I agree to the Terms of Service"]], ...extra];
+
+test("probe: classifies the marked element (never reads a password value) and acts on nothing", () => {
+  const url = "https://app.example.com/login";
+  const kind = (m) => probe(SIGNIN_FORM(), url, m);
+  assert.strictEqual(kind("m-pw").el, "password");
+  assert.strictEqual(kind("m-email").el, "email");
+  assert.strictEqual(kind("m-code").el, "code");
+  assert.strictEqual(kind("m-submit").el, "control");
+  assert.deepStrictEqual([kind("m-google").el, kind("m-google").provider], ["sso", "google"]);
+  assert.strictEqual(kind("m-passkey").el, "passkey");
+  assert.strictEqual(kind("m-terms").el, "terms");
+  const r = kind(null);
+  assert.deepStrictEqual([r.probe, r.stop, r.signup, r.el], [true, null, false, null]);
+});
+
+test("probe: stop lines and sign-up pages", () => {
+  const cap = probe(SIGNIN_FORM([["iframe", { src: "https://challenges.cloudflare.com/cdn-cgi/challenge-platform/placeholder" }]]), "https://app.example.com/login");
+  assert.strictEqual(cap.stop, "captcha");
+  const tel = probe(["body", ["h1", "Sign in"], ["input", { type: "tel", name: "phone" }]], "https://app.example.com/login");
+  assert.strictEqual(tel.stop, "phone");
+  const up = probe(["body", ["h1", "Create your account"], ["button", "Continue with Google"]], "https://app.example.com/signup");
+  assert.deepStrictEqual([up.stop, up.signup], [null, true]);
+});
+
+test("route filter (keystand signin --route): email skips SSO, sso skips the email entry", () => {
+  const page = ["body", ["h1", "Sign in"], ["button", { id: "g" }, "Continue with Google"],
+    ["form", ["input", { type: "email", name: "email" }], ["button", { type: "submit", id: "go" }, "Continue"]]];
+  const url = "https://app.example.com/login";
+  const viaEmail = run(page, url, { only: "email", emailCode: true, listed: ["google"] });
+  assert.deepStrictEqual([viaEmail.res.route, viaEmail.res.outcome, viaEmail.clicks], ["email-code", "clicked", ["go"]]);
+  const viaSso = run(page, url, { only: "sso", emailCode: true, listed: ["google"] });
+  assert.deepStrictEqual([viaSso.res.route, viaSso.res.outcome, viaSso.clicks], ["sso", "clicked", ["g"]]);
+  const auto = run(page, url, { emailCode: true, listed: ["google"] });
+  assert.strictEqual(auto.res.route, "sso", "auto keeps the documented order");
+  const prov = run(chooser(ME), GOOGLE_CHOOSER, { only: "email" });
+  assert.deepStrictEqual([prov.res.outcome, prov.clicks], ["stopped", []], "a provider page is the sso route's only");
+});

@@ -21,7 +21,7 @@ function load() {
     identity: { getProfileUserInfo: async () => ({ email: "" }) },
     tabs: { get: async () => tab, create: async () => tab, update: async () => tab, query: async () => [tab] },
     windows: { update: async () => ({}) },
-    scripting: { executeScript: async () => [{ result: { ok: false, why: "fake page" } }] },
+    scripting: { executeScript: async (o) => [{ result: o.func && o.func.name === "looksLikeLogin" ? false : { ok: false, why: "fake page" } }] },
     permissions: { contains: async () => false },
   };
   const ctx = vm.createContext({

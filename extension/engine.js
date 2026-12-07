@@ -249,6 +249,11 @@ function doStep(step) {
     try { el = step.selector ? deepQuery(step.selector).find((x) => !inPromo(x)) || null : null; } catch (_) {}
     if (el && step.action === "click" && labelled && !rank(el)) el = null;
   }
+  // step.strictSelector (drive `click --selector`): a selector that matches nothing (or nothing with the text) fails;
+  // it never falls back to matching the text alone (that clicked an unrelated link, GoDaddy 2026-12-07).
+  if (!el && step.strictSelector && step.selector && step.action === "click") {
+    return { ok: false, why: labelled ? "the selector matched nothing with that text" : "the selector matched nothing", selectorMiss: true };
+  }
   if (!el && step.action === "click" && labelled) {
     const sel = "button, a, [role=button], [role=menuitem], [role=tab], [role=option], input[type=submit], label, summary" + (step.attrs ? ", [data-identifier], [data-email], [role=link]" : "");
     const all = deepQuery(sel).filter((c) => visible(c) && !inPromo(c));
@@ -837,7 +842,17 @@ function clearRunState() {
 // Describes what's on screen, with key-like strings masked so a key never reaches the agent.
 function describePage() {
   const KEY_RE = /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
-  const mask = (s) => String(s || "").replace(KEY_RE, (k) => `[KEY-LIKE ${(k.match(/^[A-Za-z]+[_\-]/) || [""])[0]}… ${k.length} chars]`);
+  // A Cloudflare account id is public (src/core/patterns.ts publicCfAccountId): kept right after
+  // dash.cloudflare.com/, and on dash.cloudflare.com when labelled "Account ID"; every other key-like string is masked.
+  const cfDash = location.hostname === "dash.cloudflare.com";
+  const mask = (s) => {
+    const t = String(s || "");
+    return t.replace(KEY_RE, (k, off) => {
+      const keep = /^[0-9a-f]{32}$/.test(k) && (t.slice(Math.max(0, off - 20), off) === "dash.cloudflare.com/" ||
+        (cfDash && /account id[^\w\n]{0,4}\n?[ \t]*$/i.test(t.slice(Math.max(0, off - 40), off))));
+      return keep ? k : `[KEY-LIKE ${(k.match(/^[A-Za-z]+[_\-]/) || [""])[0]}… ${k.length} chars]`;
+    });
+  };
   const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
   const label = (el) => (el.innerText || el.value || el.getAttribute("aria-label") || el.title || "").replace(/\s+/g, " ").trim().slice(0, 80);
   // Tag + disabled state, so a dead click is diagnosable from look alone (a disabled control still looks clickable).
@@ -1354,7 +1369,43 @@ function openDialogs() {
   return [...document.querySelectorAll(sel)].filter((el) => visible(el) && !CONSENT_TXT.test(el.innerText || "")).length;
 }
 
+// Cloudflare account ids on dash.cloudflare.com (`cloudflare setup` when the token creator can't list accounts):
+// the account in the URL path and the account switcher's links. In-page, self-contained; reads hrefs and short link
+// text only, clicks nothing. cfAccountsFrom (background side) validates.
+function cfAccountLinks() {
+  const ID = /^\/([0-9a-f]{32})(?:\/|$)/;
+  const m = location.pathname.match(ID);
+  const links = [];
+  for (const a of document.querySelectorAll("a[href]")) {
+    let p = "";
+    try { const u = new URL(a.getAttribute("href"), location.href); if (u.hostname === location.hostname) p = u.pathname; } catch (_) { continue; }
+    const hit = p.match(ID);
+    if (hit) links.push({ id: hit[1], text: String(a.innerText || a.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim().slice(0, 120) });
+    if (links.length >= 200) break;
+  }
+  return { host: location.hostname, current: m ? m[1] : null, links };
+}
+
+// [{id, name}] from cfAccountLinks' answer: ids exactly 32 lowercase hex (the current account first), names only when
+// short, one line and not key-like (else ""). At most 50.
+function cfAccountsFrom(raw) {
+  const HEX = /^[0-9a-f]{32}$/;
+  const KEYISH = new RegExp(KEY_SOURCE);
+  if (!raw || raw.host !== "dash.cloudflare.com") return [];
+  const out = new Map();
+  const add = (id, name) => {
+    if (typeof id !== "string" || !HEX.test(id) || out.size >= 50) return;
+    const n = typeof name === "string" && name.length <= 100 && !KEYISH.test(name) && !name.includes("@") ? name : "";
+    if (!out.has(id)) out.set(id, n);
+    else if (!out.get(id) && n) out.set(id, n);
+  };
+  if (raw.current) add(raw.current, "");
+  for (const l of Array.isArray(raw.links) ? raw.links : []) add(l && l.id, l && l.text);
+  return [...out].map(([id, name]) => ({ id, name }));
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { KEY_SOURCE, keyRegExp, validateKey, clickUntil, looksLikeLogin, pageFingerprint, hasSelector, reauthHit,
-    doStep, readKey, markPreMint, revealKey, describePage, listKeyRows, revokeStep, openDialogs, findLink };
+    doStep, readKey, markPreMint, revealKey, describePage, listKeyRows, revokeStep, openDialogs, findLink,
+    cfAccountLinks, cfAccountsFrom };
 }

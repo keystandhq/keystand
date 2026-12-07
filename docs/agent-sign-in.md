@@ -142,6 +142,38 @@ Rules (enforced and tested in both builds):
   (`signin`); both helpers re-validate them (`kgstores/signin.py`, `src/core/signin.ts`) and append them to the new
   key's ledger history.
 
+## Driving sign-in pages
+
+Added 2026-12-07 for recipe collection (`keystand` drive sessions and `keystand learn`; code: `loginGate`,
+`loginTargetProblem` and the `signin` job in `extension/background.js`, the `probe` mode of `signInPage`,
+`src/helper/signindrive.ts`). A login page is no longer a categorical block for drive:
+
+- Every drive job carries the effective policy for the profile that pulls it, computed at hand-out exactly as for a
+  get job (`GET /next`; the CLI sends its folder so the project may tighten). A job without one is denied.
+- `keystand signin [--route sso|email|autofill|auto] [--email-from SENDER]` runs `trySignIn` on the session's tab
+  (the routes above, in the same order; `--route` keeps only that route, terms follow any). It returns fixed events
+  only (`signin: <route> ok|stopped (<reason>)`, `terms accepted: …`, `consent accepted (basic identity): …`), which
+  the helper re-validates. The email route needs a sender: the session recipe's `signIn.emailCode.from` or
+  `--email-from`. Sign-up only with `sign_up`, terms and consent only with `accept_terms` as well.
+- On the site's own sign-in pages (on its domains; the recipe's `loginPatterns` or the login detector),
+  `snapshot`/`look` work when the policy has `sign_in` on (`sign_up` on a sign-up page); password values are never
+  in a snapshot. `click` needs the same, and is refused on a password field, a CAPTCHA/challenge, phone, payment or
+  passkey control, a terms checkbox without `sign_up` + `accept_terms` on a sign-up page, an SSO button for a
+  provider not in `sso_providers`, and an SSO provider the recipe's `signIn.sso` doesn't list unless `sign_up` is on
+  (generic SSO counts as a sign-up, as in get jobs). `fill` takes only `{email}` (this profile's email, into an email
+  field, with `email_codes` or `magic_links`) or `{code}` (the code read from the profile's Gmail from the recipe's
+  sender, into a code field, with `email_codes`); the value is typed by the extension and never returned. A
+  password field is never filled or read. `click --mint` is refused on a sign-in page.
+- A page with a stop line (CAPTCHA, phone, passkey, authenticator, payment) refuses every drive action: the human's.
+- Provider pages (accounts.google.com, github.com/login and /login/oauth/authorize, login.microsoftonline.com,
+  login.live.com) and sign-in pages off the site's domains get no raw drive action (no snapshot, click or fill), and
+  are never an `open` target. On a provider page only `keystand signin` acts: the chooser click for the profile's exact
+  email and a basic-identity consent, as above. Off-site sign-in pages that aren't providers are the human's.
+- A refusal answers `status: "login"` with a fixed message, the effective policy and the next step (`keystand signin`,
+  or the setting the human would change, e.g. `keystand settings set sign_in on --profile EMAIL`).
+- `keystand learn`: nothing done on a sign-in page (or by `signin`) is recorded; on a login page the answer tells the
+  agent to run `keystand signin`, and recording continues on the site's pages.
+
 ## Tests
 
 `tests/signin.test.js` (fixture pages in `tests/minidom.js`): a Google chooser with the profile account (click), the
@@ -164,7 +196,12 @@ Gmail readers (newest row's sender and date only, links of the last open message
 opened), stale message, a landing redirect off-domain (stop). The route/reason lists match both helpers'. Lint: `tests/test_lint.py`
 `SignInLintTest`, `tests/deno/lint_test.ts`, the differential corpus in `tests/deno/diff_test.ts`. Settings:
 `tests/test_policy.py`, `tests/deno/policy_test.ts`, the job's `policy` in `tests/test_server.py` and
-`tests/deno/manual_test.ts`.
+`tests/deno/manual_test.ts`. Driving sign-in pages: `tests/background.test.js` (policy off or missing -> refused with
+the setting to change; sign_in on -> snapshot, listed SSO click; unlisted SSO needs sign_up; password, CAPTCHA, phone,
+payment, passkey controls refused; fill only `{email}`/`{code}`; CAPTCHA page stops; sign-up page needs sign_up;
+provider pages: no raw action, `signin` runs the routine with the job's policy, no policy denies), the probe and
+`--route` filter in `tests/signin.test.js`, and the helper side (the profile's policy on every drive job, `signin`
+validation and fixed events, `{email}` not recorded while learning) in `tests/deno/helper_test.ts`.
 
 ## Live-test plan (human-approved; not run yet)
 

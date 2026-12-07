@@ -14,8 +14,8 @@ import { ConfigError } from "../core/config.ts";
 import { env } from "../core/compat.ts";
 import { closeFlow, flowFor } from "../helper/phase4.ts";
 import { Secret } from "../helper/stores/base.ts";
-import { emit, requestGet } from "./phase4.ts";
-import { call, cmdRecipeTest, type Ctx, HelperDown, UsageError } from "./next.ts";
+import { cloudflareDetector, emit, requestGet } from "./phase4.ts";
+import { call, cmdRecipeTest, type Ctx, HelperDown, loginLines, UsageError } from "./next.ts";
 
 type Flags = Record<string, string | true>;
 const str = (f: Flags, k: string) => (typeof f[k] === "string" ? f[k] as string : null);
@@ -246,7 +246,7 @@ export async function cmdDriveExtra(c: Ctx, cmd: string, pos: string[], f: Flags
     return st === 409 || st === 403 ? 2 : 1;
   }
   if (asJson) c.out(JSON.stringify(d, null, 2));
-  else if (d?.status === "login") c.out(`(sign-in page) ${d.message}`);
+  else if (d?.status === "login") { for (const l of loginLines(d)) c.out(l); }
   else if (cmd === "tabs") {
     for (const t of d.tabs ?? []) {
       c.out(`${t.work ? "*" : " "} ${t.host}${t.path}  ${t.title}${t.active ? " (active)" : ""}`);
@@ -378,7 +378,9 @@ export async function cmdCloudflare(c: Ctx, pos: string[], f: Flags): Promise<nu
         ...(account && account.includes("@") ? { account } : {}), // a login routes the Chrome profile
       }, true);
     };
-    const res = await cf.cliSetup(new cf.Cloudflare(fl), {
+    // a creator that can't list accounts: read the account id from dash.cloudflare.com in its Chrome profile
+    const detectAccounts = cloudflareDetector(c, str(f, "--profile") ?? env("PROFILE") ?? null);
+    const res = await cf.cliSetup(new cf.Cloudflare(fl, { detectAccounts }), {
       browser,
       paste: !!f["--paste"],
       account,

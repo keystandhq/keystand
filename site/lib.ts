@@ -49,8 +49,7 @@ const glyph = (await Deno.readTextFile(`${ROOT}design/logo/keystand-glyph.svg`))
 const glyphRev = (await Deno.readTextFile(`${ROOT}design/logo/keystand-glyph-reversed.svg`))
   .replace(/ width="64" height="32"/, ` class="glyph glyph-r" aria-hidden="true"`);
 export const FAVICON_SVG = `${ROOT}design/logo/keystand-mark.svg`;
-export const BRAND_HTML =
-  `<span class="brand-marks">${glyph}${glyphRev}</span><span class="wordmark">keystand</span>`;
+export const BRAND_HTML = `<span class="brand-marks">${glyph}${glyphRev}</span><span class="wordmark">keystand</span>`;
 
 // ---------- layout ----------
 
@@ -405,6 +404,13 @@ th{font:var(--ks-text-label);text-transform:uppercase;letter-spacing:.08em;color
 .docs-body li{margin:5px 0}
 .docs-body .lede{margin-bottom:24px}
 .cmd-entry h2 code{font-size:.92em;background:none;border:0;padding:0;color:inherit}
+.docs-body td:first-child>a>code{white-space:nowrap}
+.cmd-entry{scroll-margin-top:80px}
+.cmd-entry h3{font-size:16px;margin:22px 0 6px}
+.cmd-entry pre.code code{overflow-wrap:normal;word-break:normal}
+.cmd-entry td:first-child code{white-space:nowrap;overflow-wrap:normal}
+.cmd-entry .related{margin-top:14px;font-size:15px}
+.cmd-entry+.cmd-entry{margin-top:56px;padding-top:8px;border-top:1px solid var(--ks-line)}
 .legacy{margin-left:8px;vertical-align:middle}
 .docs-toc{position:sticky;top:72px;font-size:14px;max-height:calc(100vh - 88px);overflow:auto}
 .docs-toc a{display:block;color:var(--ks-muted);text-decoration:none;padding:4px 0 4px 12px;border-left:2px solid var(--ks-line)}
@@ -455,6 +461,10 @@ th{font:var(--ks-text-label);text-transform:uppercase;letter-spacing:.08em;color
  .term{font-size:12px;padding:14px}
  .pager{flex-direction:column}.pager a{max-width:none}
  .news div{grid-template-columns:1fr;gap:2px}
+ .cmd-entry table,.cmd-entry tbody,.cmd-entry tr,.cmd-entry td{display:block}
+ .cmd-entry thead{display:none}
+ .cmd-entry td:first-child{border-bottom:0;padding-bottom:2px}
+ .cmd-entry td:first-child code{white-space:normal;overflow-wrap:anywhere}
 }
 `;
 

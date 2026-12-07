@@ -10,7 +10,7 @@
 import { env } from "../core/compat.ts";
 import * as fs from "../core/fs.ts";
 import { join } from "../core/path.ts";
-import { keyRe, pyMatch, SITE_RE } from "../core/patterns.ts";
+import { keyRe, maskKeyLike, pyMatch, SITE_RE } from "../core/patterns.ts";
 import { resolveRecipe } from "../core/resolve.ts";
 import { lintBrief } from "../core/brief.ts";
 import { isV2 } from "../core/recipe/types.ts";
@@ -54,17 +54,27 @@ type Res = [number, Obj];
 export const WEBMCP = () => (env("WEBMCP") ?? "") === "1";
 const now = () => Date.now();
 
-/** Mask anything key-like in a string (the last guard before text reaches an agent). */
-export const maskKeys = (s: string) =>
-  s.replace(keyRe("g"), (k) => `[KEY-LIKE ${(k.match(/^[A-Za-z]+[_\-]/) || [""])[0]}… ${k.length} chars]`);
+/** Mask anything key-like in a string (the last guard before text reaches an agent). A Cloudflare account id shown
+ * as one (dash.cloudflare.com/<id>, "Account ID" on that dashboard) is public and stays (core/patterns.ts). */
+export const maskKeys = (s: string, cfDash?: boolean) => maskKeyLike(s, cfDash || s.includes("dash.cloudflare.com"));
 
-/** Deep copy with every string key-masked: no tool output can carry a key value. */
-export function noKeys<T>(x: T): T {
-  if (typeof x === "string") return maskKeys(x) as T;
-  if (Array.isArray(x)) return x.map(noKeys) as T;
+const onCfDash = (u: unknown) => {
+  try {
+    return typeof u === "string" && new URL(u).hostname === "dash.cloudflare.com";
+  } catch {
+    return false;
+  }
+};
+
+/** Deep copy with every string key-masked: no tool output can carry a key value. An object whose `url` is on
+ * dash.cloudflare.com marks its strings as that dashboard's (for the "Account ID" exception). */
+export function noKeys<T>(x: T, cfDash = false): T {
+  if (typeof x === "string") return maskKeys(x, cfDash) as T;
+  if (Array.isArray(x)) return x.map((v) => noKeys(v, cfDash)) as T;
   if (x && typeof x === "object") {
+    const here = cfDash || onCfDash((x as Obj).url);
     const o: Obj = {};
-    for (const [k, v] of Object.entries(x as Obj)) o[k] = noKeys(v);
+    for (const [k, v] of Object.entries(x as Obj)) o[k] = noKeys(v, here);
     return o as T;
   }
   return x;
@@ -358,7 +368,7 @@ export async function learnMint(h: Helper, b: Obj): Promise<Res> {
   let r: Obj;
   try {
     r = await h.dispatch("learn-mint", {
-      session: { site: s.site, domains: s.domains, loginPatterns: s.loginPatterns },
+      session: h.sessionArg(s),
       ref: b.ref,
       ...(s.snap?.epoch ? { epoch: s.snap.epoch } : {}),
       prefix,
@@ -402,6 +412,14 @@ export async function learnFinish(h: Helper, b: Obj): Promise<Res> {
   const s = learning(h, b);
   if (Array.isArray(s)) return s;
   const L = s.learn!;
+  const mints = L.steps.map((x, i) => [x, i] as const).filter(([x]) => isStep(x, "mint"));
+  if (mints.length > 1) { // learn mint refuses a second one; a hand-edited learn file could still hold two
+    return [409, {
+      error: `${mints.length} steps are marked as the mint (steps ${
+        mints.map(([, i]) => i).join(", ")
+      }); a recipe has exactly one: learn undo back to one, then learn finish`,
+    }];
+  }
   if (!L.steps.some((x) => isStep(x, "mint"))) {
     return [409, { error: "no mint step yet: keystand learn mint <ref> records the click that creates the key" }];
   }
@@ -739,7 +757,7 @@ export async function webmcpMint(h: Helper, b: Obj): Promise<Res> {
   h.inflightMint++;
   try {
     const r = await h.dispatch("webmcp-mint", {
-      session: { site: s.site, domains: s.domains, loginPatterns: s.loginPatterns },
+      session: h.sessionArg(s),
       tool,
       label: s.label,
     }, { profile: rt.target, site: s.site, seconds: 60 });

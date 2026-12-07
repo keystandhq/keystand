@@ -252,7 +252,21 @@ keystand-py revoke <id> --yes                           # DELETE /user/tokens/{i
   `api_tokens:edit`. Every other `get cloudflare` goes to the API path, so the creator is only ever handed out
   by `--label keystand-token-creator` or `--id`. Recommended additions to it: Account Settings Read (so
   `account=<name>` works and a single account is found) and Zone Read (so `zone=<domain>` works); without them
-  pass ids (`account=<id>`, `zone=<zone id>`; `wrangler whoami` shows the account id).
+  pass ids (`account=<id>`, `zone=<zone id>`; `wrangler whoami` shows the account id). `keystand` (Deno) needs
+  no ids: when the creator can't list accounts, `cloudflare setup` and `get cloudflare` read the account id(s)
+  from dash.cloudflare.com (URL path and account switcher) in the creator's Chrome profile, through the helper
+  (never a snapshot), and record them on the creator (`cloudflare.accounts`), so later gets just work.
+- **The default token: `--preset wrangler`** (`keystand`). `keystand get cloudflare` with no `--perm` asks for
+  a broad token `wrangler` can fully use on the chosen account: Account Settings Read, User Details Read,
+  Memberships Read, Workers Scripts, Workers Routes (all zones), Workers KV, R2, D1, Pages, Queues (Edit),
+  Workers Tail Read, Zone, Zone Settings, DNS, SSL and Certificates, Email Routing Rules/Addresses (Edit, all
+  zones in the account). Names are resolved against the live permission groups; any the account doesn't offer
+  are skipped and named in `notes`. TTL stays 90 days. Next to `CLOUDFLARE_API_TOKEN` it writes
+  `CLOUDFLARE_ACCOUNT_ID` (the account id: public, not a secret) into the `.env`, so `wrangler` works from it;
+  other stores get a note with the id. Ask for narrow tokens with `--perm` as before.
+- **Account ids aren't masked.** Snapshots and `look` mask key-like strings, but a 32-hex id right after
+  `dash.cloudflare.com/` in a URL, and an id labelled "Account ID" on dash.cloudflare.com, are left as they are
+  (public identifiers). Everything else key-like is masked as before.
 - **Perms.** Aliases `<resource>:read|edit` (`:write` is the same as `:edit`): `account`, `analytics`,
   `cache:purge`, `d1`, `dns`, `kv`, `pages`, `queues`, `r2`, `r2-objects`, `ssl`, `workers`, `workers-routes`,
   `workers-ai`, `zone`, `zone-settings`, ... or the exact Cloudflare name (`"Workers R2 Storage Write"`), or
