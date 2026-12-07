@@ -117,7 +117,7 @@ ${
 <main id="main">${o.body}</main>
 <footer class="foot"><div class="wrap foot-in">
   <span>© ${BRAND} · open source (Apache 2.0)</span>
-  <a href="/terms/">Terms</a><a href="/docs/">Docs</a><a href="/docs/security/">Security</a><a href="/free-ai-api-keys/">Free tiers</a><a href="/llms.txt">llms.txt</a><a href="${GITHUB_URL}">GitHub</a>
+  <a href="/terms/">Terms</a><a href="/privacy/">Privacy</a><a href="/docs/">Docs</a><a href="/docs/security/">Security</a><a href="/free-ai-api-keys/">Free tiers</a><a href="/llms.txt">llms.txt</a><a href="${GITHUB_URL}">GitHub</a>
 </div></footer>
 <script src="/site.js" defer></script>
 </body>
