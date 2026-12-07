@@ -1,0 +1,89 @@
+{
+  "format": "keystand.recipe/2",
+  "site": "doppler",
+  "domains": [
+    "doppler.com",
+    "dashboard.doppler.com"
+  ],
+  "envVar": "DOPPLER_TOKEN",
+  "startUrl": "https://dashboard.doppler.com/",
+  "keysPage": "https://dashboard.doppler.com/",
+  "loginPatterns": [
+    "/login",
+    "/signin",
+    "/sign-in",
+    "/signup",
+    "/sign-up",
+    "/auth",
+    "accounts.google.com"
+  ],
+  "steps": [
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Tokens"],
+        ["text/Tokens"]
+      ],
+      "keystand": {
+        "note": "sidebar link; the tokens pages live under /workplace/<workplace id>/tokens/..., so the recipe starts at the dashboard root and navigates"
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Personal Personal"],
+        ["text/Personal Personal"]
+      ],
+      "keystand": {
+        "note": "the 'Personal' tab (its accessible text repeats the label)"
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Create a personal token"],
+        ["text/Create a personal token"]
+      ]
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.mint",
+      "parameters": {
+        "selectors": [
+          ["aria/Create"],
+          ["text/Create"]
+        ],
+        "note": "the dialog's Create button makes the token at once; personal tokens have no name field"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.readKey",
+      "parameters": {
+        "prefix": "dp.pt.",
+        "reveal": {
+          "selector": "[id^=headlessui-input] ~ button"
+        },
+        "note": "The 'Copy Token' dialog shows the token in a masked input; the value is only reachable through the unlabeled copy icon next to it, read via the clipboard hook."
+      }
+    }
+  ],
+  "check": {
+    "url": "https://api.doppler.com/v3/me",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "returns the token's own metadata; a bogus token returned 401 via curl"
+  },
+  "note": "Doppler allows one personal token per user per workplace: once it exists the page shows only a Roll button on its row (no create, no delete), and Roll replaces the value in place. So a second mint is not possible from this flow, and revoke is not covered (no delete control on the row). A first sign-in creates a workplace (name, free Developer plan, a short survey) before the dashboard opens.",
+  "learnedBy": "maintainer",
+  "learnedAt": "2026-12-07T01:10:00Z",
+  "verified": {
+    "level": "minted",
+    "at": "2026-12-07",
+    "notes": "Personal token made live 2026-12-07 and read through the copy icon into the stores; check valid. Revoke not taught."
+  },
+  "docs": [
+    "https://docs.doppler.com/reference/auth-me",
+    "https://docs.doppler.com/reference/api"
+  ]
+}
