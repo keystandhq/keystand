@@ -372,6 +372,49 @@ test("Google 'You're signing back in to <app>': presses Continue (not the accoun
   assert.deepStrictEqual([off.res.reason, off.clicks], ["policy", []]);
 });
 
+const SIGN_IN_TERMS = { ...ALL, sign_up: false };
+const updated = (extra = [], button = "Accept") => ["body", ["h1", "We've updated our Terms of Service"],
+  ["p", "Please review the ", ["a", { href: "/legal/terms" }, "Terms of Service"]], ...extra, ["button", { id: "go" }, button]];
+const GATE = "https://app.example.com/review";
+
+test("updated terms on an existing account: sign_in + accept_terms, no sign_up", () => {
+  const r = run(updated(), GATE, { policy: SIGN_IN_TERMS });
+  assert.strictEqual(r.res.route, "terms");
+  assert.strictEqual(r.res.termsUrl, "https://app.example.com/legal/terms");
+  assert.deepStrictEqual(r.clicks, ["go"]);
+  for (const policy of [DEFAULTS, { ...ALL, sign_in: false }]) {
+    const no = run(updated(), GATE, { policy });
+    assert.strictEqual(no.res.reason, "policy");
+    assert.deepStrictEqual(no.clicks, []);
+  }
+});
+
+test("updated terms: marketing boxes stay unticked; bundled consent or two buttons are not clicked", () => {
+  const box = (id, text) => ["label", ["input", { type: "checkbox", id }], text];
+  const r = run(updated([box("tos", "I agree to the Terms"), box("news", "Send me the newsletter")]), GATE, { policy: SIGN_IN_TERMS });
+  assert.deepStrictEqual(r.clicks, ["tos", "go"]);
+  assert.deepStrictEqual(run(updated([["p", "You agree to receive offers."]]), GATE).clicks, []);
+  assert.deepStrictEqual(run(updated([["button", { id: "other" }, "Continue"]]), GATE).clicks, []);
+});
+
+test("updated terms: only a page without app navigation is a gate", () => {
+  const gate = (tree) => run(tree, GATE, { probe: true }).res.termsGate;
+  assert.strictEqual(gate(updated()), true);
+  assert.strictEqual(gate(updated([["nav", ["a", { href: "/keys" }, "Keys"]]])), false);
+});
+
+test("Google 'Sign in to <app>' with only terms and privacy links: Continue; with access listed it is a consent", () => {
+  const page = (...extra) => ["body", ["h1", "Sign in to Example"],
+    ["p", "Review Example's ", ["a", { href: "https://example.com/privacy" }, "Privacy Policy"], " and ",
+      ["a", { href: "https://example.com/terms" }, "Terms of Service"]], ...extra, ["button", { id: "go" }, "Continue"]];
+  const r = run(page(), CONSENT_URL, { policy: SIGN_IN_TERMS });
+  assert.strictEqual(r.res.terms, true);
+  assert.deepStrictEqual(r.clicks, ["go"]);
+  assert.deepStrictEqual(run(page(), CONSENT_URL, { policy: DEFAULTS }).clicks, []);
+  assert.deepStrictEqual(run(page(["ul", ["li", "Read your Gmail"]]), CONSENT_URL).clicks, []);
+  assert.deepStrictEqual(run(page(["p", "Example wants access to your account"]), CONSENT_URL, { policy: SIGN_IN_TERMS }).clicks, []);
+});
+
 test("a code field named only by its <label> ('6-digit code', GoDaddy's Verify it's you) is a code field", () => {
   const { res } = run(["body", ["h1", "Verify it's you"], ["label", { for: "c1" }, "6-digit code"], ["input", { id: "c1", type: "text" }],
     ["button", { id: "verify", disabled: "" }, "Verify code"]], LOGIN, { code: "123456" });

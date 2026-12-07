@@ -13,7 +13,7 @@ Code: `kgstores/policy.py`, `src/core/policy.ts` (values and rules), `src/cli/se
 |---|---|---|---|
 | `sign_in` | off, on | on | signing in on a site's login page (SSO with this profile's account, a password Chrome filled) |
 | `sign_up` | off, on | off | creating an account on a site that has none |
-| `accept_terms` | off, on | off | ticking a terms checkbox and accepting a consent screen during a sign-up |
+| `accept_terms` | off, on | off | ticking a terms checkbox and accepting a consent screen during a sign-up (with `sign_up`); accepting updated terms on an existing account (with `sign_in`) |
 | `email_codes` | off, on | on | reading a sign-in code from this profile's own Gmail |
 | `magic_links` | off, on | off | opening the one sign-in link a site emailed to this profile's own Gmail |
 | `sso_providers` | a list of google, github, microsoft | all three | which "Sign in with ..." buttons may be clicked |

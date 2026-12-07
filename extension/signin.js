@@ -327,6 +327,13 @@ function signInPage(arg) {
     }
     return null;
   };
+  // An existing account asked to accept changed terms: a heading says so (never body or footer text alone), there is
+  // exactly one accept button, and the page is not a sign-in form.
+  const TERMS_CHANGED = /\b(updated|new|changes? to|we('ve| have) (updated|changed))\b.{0,40}\b(terms|privacy (policy|notice))\b|\b(terms( of (service|use))?|privacy (policy|notice))\b.{0,30}\b(updated|changed)\b/;
+  const termsChanged = a.where === "site" && heads.some((h) => TERMS_CHANGED.test(h));
+  const acceptTerms = termsChanged ? vis("button, input[type=submit], [role=button]").filter((b) => !chrome_(b) && !cookieBanner(b)
+    && /^(accept|agree|i (agree|accept)|(accept|agree) (and|&) continue|accept (the )?((new|updated) )?terms|continue)$/i.test(label(b))) : [];
+  const termsUpdate = acceptTerms.length === 1 && !vis('input[type=password], input[type=email]').length && !vis(ctrlSel).some(ssoOf);
   // Drive on a sign-in page (background.js, docs/agent-sign-in.md "Driving sign-in pages"): what the page is and,
   // with a.mark, what the marked element is. Reads attributes and labels only; never a field's value; acts on nothing.
   if (a.probe) {
@@ -352,7 +359,7 @@ function signInPage(arg) {
       else if (tag === "input" || tag === "textarea" || tag === "select") kind = "field";
       else kind = ssoOf(el) ? "sso" : "control";
     }
-    return { probe: true, stop: stopLine, signup: signupPage, el: kind, ...(kind === "sso" ? { provider: ssoOf(el) } : {}) };
+    return { probe: true, stop: stopLine, signup: signupPage, termsGate: termsUpdate && !vis("nav, aside, [role=navigation]").length, el: kind, ...(kind === "sso" ? { provider: ssoOf(el) } : {}) };
   }
   if (stopLine) return { ...stop("none", stopLine), ...(paySignal && stopLine === "payment" ? { signal: paySignal } : {}) };
   const pw = vis('input[type="password"]');
@@ -473,6 +480,22 @@ function signInPage(arg) {
       press(cont[0]);
       return { route: "consent", outcome: "clicked", provider: a.provider, returning: true };
     }
+    // "Sign in to <app>. Review <app>'s Privacy Policy and Terms of Service": shown to an existing account, e.g. after
+    // the app changed its terms. No access is listed or shared. Anything that asks for access is a consent (below).
+    const termsOnly = heads.some((h) => /^sign in to\b/.test(h)) && !chooserLike && !shareItems.length
+      && /\breview\b.{0,120}\b(privacy policy|terms of service)\b/.test(bodyText)
+      && !/\b(wants|will allow|would like|is requesting|permissions|will share|will be able|access)\b/.test(bodyText)
+      && !vis("li, [role=listitem], input[type=checkbox]").some((el) => !chrome_(el));
+    if (termsOnly) {
+      if (!(pol.sign_in && pol.accept_terms) || !(a.providers || []).includes(a.provider)) return stop("consent", "policy");
+      const cont = actions.filter((b) => /^continue$/i.test(label(b)));
+      if (cont.length !== 1) return stop("consent", "no-accept-button");
+      const link = all("a[href]").find((x) => /terms of service/i.test(x.innerText || ""));
+      const extra = { returning: true, terms: true, termsUrl: link ? link.getAttribute("href") : null };
+      if (a.trustedAt) return trustedTarget(cont[0], "consent", extra);
+      press(cont[0]);
+      return { route: "consent", outcome: "clicked", provider: a.provider, ...extra };
+    }
     if (consentLike && !chooserLike) {
       if (!(pol.sign_up && pol.accept_terms)) return stop("consent", "policy");
       const why = consentProblem(true, a.provider);
@@ -534,6 +557,26 @@ function signInPage(arg) {
     if (sub.length !== 1) return stop("autofill", "no-submit");
     click(sub[0]);
     return { route: "autofill", outcome: "clicked" };
+  }
+  // Changed terms on an existing account: sign_in + accept_terms. Only terms boxes are ticked, never marketing ones.
+  if (termsUpdate) {
+    if (!(pol.sign_in && pol.accept_terms)) return stop("terms", "policy");
+    if (/\b(agree|consent) to receive\b/.test(bodyText)) return stop("terms", "signup-form");
+    const empty = vis("input, select, textarea").filter((el) => !["hidden", "checkbox", "radio", "submit", "button"].includes(el.type)
+      && (el.hasAttribute("required") || el.getAttribute("aria-required") === "true") && !norm(el.value));
+    if (empty.length) return stop("terms", "signup-form");
+    const textOf = (el) => lower((el.closest("label") || (el.id && all(`label[for="${el.id.replace(/"/g, "")}"]`)[0]) || el.parentElement || el).innerText);
+    const boxes = vis("input[type=checkbox]").filter((el) => !cookieBanner(el) && !chrome_(el));
+    const mine = boxes.filter((el) => /\b(terms|privacy (policy|notice))\b/.test(textOf(el))
+      && !/\b(newsletters?|marketing|promotion\w*|offers?|partners?|third[- ]part\w*|subscribe|emails? (me|about))\b/.test(textOf(el)));
+    if (boxes.some((el) => el.hasAttribute("required") && !mine.includes(el))) return stop("terms", "signup-form");
+    const link = all("a[href]").find((x) => !chrome_(x) && /terms/i.test(x.innerText || ""));
+    let termsUrl = null;
+    if (link) { try { termsUrl = new URL(link.getAttribute("href"), url).href; } catch (_) {} }
+    for (const el of mine) if (el.checked !== true) click(el);
+    if (disabled(acceptTerms[0])) return stop("terms", "no-submit");
+    click(acceptTerms[0]);
+    return { route: "terms", outcome: "clicked", termsUrl };
   }
   // (a) provider SSO
   if (allow("sso") && !tried.sso && (a.providers || []).length) {

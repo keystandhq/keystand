@@ -12,6 +12,9 @@
     "/signup",
     "accounts.google.com"
   ],
+  "signIn": {
+    "sso": ["google"]
+  },
   "steps": [
     {
       "type": "click",

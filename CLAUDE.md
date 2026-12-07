@@ -218,7 +218,8 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
   on the recipe's domains, from the recipe's sender, opened in the run's tab), Chrome-filled passwords, and accepting
   a site's terms or a basic-identity consent (name, email; GitHub App and Microsoft offline-access boilerplate only
   alongside basic identity; broader consent only with `consent any`) during sign-up. Each accepted terms page or
-  consent is recorded in the key's history. Always the human's: an account chooser without exactly one match for this
+  consent is recorded in the key's history. A site's updated terms on an existing account are accepted too, with
+  `sign_in` and `accept_terms` (decided 2026-12-07). Always the human's: an account chooser without exactly one match for this
   profile. Design: [docs/agent-sign-in.md](docs/agent-sign-in.md) (built in the
   extension, `extension/signin.js`, 2026-12-07; live test pending).
 - Sign-in/sign-up are gated by `policy` settings; only a human at a TTY can loosen them; projects and env can only

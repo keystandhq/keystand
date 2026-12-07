@@ -26,6 +26,18 @@ none.
   <date>`, with the terms URL, never page text), so the human can see what was agreed.
 - Creating the account itself with the profile's email and an emailed verification code (`gmailCode`).
 
+## Updated terms on an existing account
+
+Decided 2026-12-07: with `sign_in` and `accept_terms` (no `sign_up`), recorded as `terms accepted` like a sign-up's.
+
+- **The site's page:** a heading says the terms or privacy policy changed, there is exactly one Accept/Agree/Continue
+  button and no sign-in form. Only terms checkboxes are ticked, never marketing ones; "agree to receive …", an empty
+  required field or another required box stops. Without app navigation the page counts as a sign-in page, so a run
+  handles it (or waits); a notice or modal on the dashboard is not handled.
+- **The provider's page:** "Sign in to <app>" with "Review … Privacy Policy and Terms of Service", listing and sharing
+  no access: Continue. Anything that asks for access is a consent screen (above).
+- A provider's own account terms (e.g. Google's, for the Google account) are the human's.
+
 ## Stop lines (the human's, always)
 
 - CAPTCHAs of any kind: never solved, never bypassed, never interacted with. A challenge actually shown (a visible
@@ -54,7 +66,7 @@ clicks, recipe review, consent breadth) and the hard limits that are never setti
 |---|---|---|
 | `sign_in` | on | the SSO click for a provider the recipe's `signIn.sso` lists, the chooser click (provider in `sso_providers`), the Chrome-filled password click |
 | `sign_up` | off | any sign-up step: SSO or the email route on a sign-up page, terms; **generic SSO** (a provider the recipe doesn't list: on an account made with a password it can create a second account); needed (with `accept_terms`) for consent |
-| `accept_terms` | off | ticking a terms/privacy checkbox and accepting a basic-identity consent, only in a sign-up (needs `sign_up`) |
+| `accept_terms` | off | ticking a terms/privacy checkbox and accepting a basic-identity consent in a sign-up (needs `sign_up`); accepting updated terms on an existing account (needs `sign_in`) |
 | `email_codes` | on | typing the profile's email and an emailed code (still only with the recipe's `signIn.emailCode.from`) |
 | `magic_links` | off | typing the profile's email and opening the one sign-in link the site emailed (only from the recipe's `signIn.emailCode.from`, only to the recipe's `domains`, in the run's tab) |
 | `sso_providers` | google, github, microsoft | which providers' buttons and choosers may be clicked |
