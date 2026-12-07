@@ -1,0 +1,47 @@
+{
+  "format": "keystand.brief/1",
+  "site": "apify",
+  "name": "Apify",
+  "updated": "2026-12-08",
+  "domains": {
+    "value": {
+      "official": [
+        "apify.com"
+      ]
+    },
+    "source": "https://console.apify.com/settings/integrations",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://console.apify.com/settings/integrations",
+      "loginUrl": "https://console.apify.com/sign-in"
+    },
+    "source": "https://console.apify.com/settings/integrations",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs",
+    "note": "To be confirmed live in this learning run."
+  },
+  "envVars": {
+    "value": {
+      "primary": "APIFY_API_TOKEN"
+    },
+    "source": "https://docs.apify.com/api/v2",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "check": {
+    "value": {
+      "url": "https://api.apify.com/v2/users/me",
+      "method": "GET",
+      "header": "Authorization",
+      "value": "Bearer {key}"
+    },
+    "source": "https://docs.apify.com/api/v2",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs",
+    "note": "To be verified live before the recipe is signed."
+  },
+  "notes": "The API accepts the personal token as a Bearer credential; GET users/me is the documented whoami."
+}
