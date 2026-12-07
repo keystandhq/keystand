@@ -117,6 +117,18 @@ def missing(e, want_perms=(), want_scope=None) -> list:
     return out
 
 
+def allowed_of(recipe):
+    """The recipe's `permsAllowed` (engine 8: the only checkbox labels its checkPerms step may tick), checked;
+    None when it has none (or an invalid one: then nothing may be chosen)."""
+    pa = (recipe or {}).get("permsAllowed") if isinstance(recipe, dict) else None
+    if not (isinstance(pa, list) and pa and all(isinstance(x, str) and "*" not in x for x in pa)):
+        return None
+    try:
+        return check_perms(pa)
+    except PermsError:
+        return None
+
+
 def matches(e, want_perms=(), want_scope=None) -> bool:
     return not missing(e, want_perms, want_scope)
 

@@ -59,8 +59,22 @@ function openRecording(rec) {
   return { win, doc, counts };
 }
 
+// ---------- engine 8: the checkPerms step (as applyPerms in background.js: repeat the pass until nothing changes) ----------
+async function applyPerms(recipe, scope, requested) {
+  const want = KR6.permsToTick(recipe, requested);
+  if (!want.ok) return { error: "perms-refused", why: want.why };
+  let r = null;
+  for (let n = 0; n < 6; n++) {
+    r = engine.checkPerms({ scope: scope || null, want: want.perms, allowed: recipe.permsAllowed });
+    if (r.ok && r.done) return { ok: true, perms: want.perms };
+    if (!r.ok) break;
+    await tick();
+  }
+  return { error: r && r.missing ? "perms-missing" : "perms-failed", why: r && r.why };
+}
+
 // ---------- the v1 engine (as runRecipe) ----------
-async function replayV1(recipe, page, label = "keyrack-test") {
+async function replayV1(recipe, page, label = "keyrack-test", perms = null) {
   const steps = recipe.steps;
   const mintAt = steps.findIndex((s) => s.mints);
   const read = steps.find((s) => s.action === "readKey") || {};
@@ -73,6 +87,12 @@ async function replayV1(recipe, page, label = "keyrack-test") {
     if (step.value) step = { ...step, value: step.value.replace("{label}", label).replace("{code}", "123456") };
     if (found && step.action !== "click") continue;
     if (step.action === "goto" || step.action === "gmailCode") continue; // gmailCode: the mock has no inbox; {code} is typed as 123456
+    if (step.action === "checkPerms") {
+      const r = await applyPerms(recipe, step.scope, perms);
+      if (r.error) return { ...r, step: i, clicks };
+      await tick();
+      continue;
+    }
     if (step.action === "readKey") {
       for (let t = 0; t < 20 && !found; t++) {
         found = engine.readKey({ ...step, from: fromResponse ? "response" : "dom", nonce });
@@ -106,7 +126,7 @@ async function replayV1(recipe, page, label = "keyrack-test") {
 }
 
 // ---------- the v2 engine (as runRecipeV2: v2Locate in the isolated world, then doStep in the page) ----------
-async function replayV2(recipe, page, label = "keyrack-test") {
+async function replayV2(recipe, page, label = "keyrack-test", perms = null) {
   if (!KR6.isV2Recipe(recipe)) throw new Error("not a v2 recipe");
   const steps = recipe.steps;
   const mintAt = KR6.mintIndexV2(recipe);
@@ -122,6 +142,12 @@ async function replayV2(recipe, page, label = "keyrack-test") {
     if (found && !(op.kind === "act" && op.action === "click")) continue;
     if (op.kind === "goto" || op.kind === "skip" || op.kind === "gmailCode") continue; // gmailCode: no inbox in the mock
     if (op.kind === "act" && typeof op.value === "string" && op.value.includes("{code}")) op = { ...op, value: KR6.substituteCode(op.value, "123456") };
+    if (op.kind === "checkPerms") {
+      const r = await applyPerms(recipe, op.scope, perms);
+      if (r.error) return { ...r, step: i, clicks };
+      await tick();
+      continue;
+    }
     if (op.kind === "readKey") {
       for (let t = 0; t < 20 && !found; t++) {
         found = engine.readKey({ action: "readKey", prefix: op.prefix, selector: op.selector, from: fromResponse ? "response" : "dom", nonce });
@@ -224,6 +250,12 @@ function mockDashboard(v1, key) {
       // the recipe's own option labels (first alternative wins), after a decoy option the recipe must not pick
       const want = Array.isArray(st.option) ? st.option : st.option ? [st.option] : [];
       tree = ["select", elementFor(st.selector)[1], ["option", "Choose one"], ...want.map((o) => ["option", o]), ...(want.length ? [] : [["option", "b"]])];
+    } else if (st.action === "checkPerms") {
+      // one labelled checkbox per allowed perm; the first one that isn't a default starts ticked (it must be unticked)
+      const allowed = v1.permsAllowed || [], dflt = v1.perms || [];
+      const pre = allowed.find((p) => !dflt.includes(p));
+      tree = ["div", { class: "perm-list" }, ...allowed.map((p, k) =>
+        ["label", ["input", { type: "checkbox", id: `perm-${i}-${k}`, ...(p === pre ? { checked: "" } : {}) }], p])];
     }
     if (!tree) { els.push(null); return; }
     tree[1] = { ...tree[1], "data-step": String(i) };
@@ -263,6 +295,12 @@ function mockDashboard(v1, key) {
   steps.forEach((st, i) => {
     const el = els[i];
     if (!el) return;
+    if (st.action === "checkPerms") {
+      for (const box of el.querySelectorAll("input[type=checkbox]")) {
+        box.addEventListener("click", () => { trace.push(`perm:${i}:${box.closest("label").innerText.trim()}=${box.checked ? "on" : "off"}`); next(i); });
+      }
+      return;
+    }
     if (st.action === "click") {
       el.addEventListener("click", () => {
         trace.push(`click:${i}`);
@@ -290,4 +328,4 @@ const fakeKeyFor = (v1) => {
   return prefix + "fake0".repeat(10);
 };
 
-module.exports = { engine, KR6, mini, tick, expand, loadRecording, RECORDINGS, openRecording, replayV1, replayV2, mockDashboard, fakeKeyFor };
+module.exports = { engine, KR6, mini, tick, expand, loadRecording, RECORDINGS, openRecording, replayV1, replayV2, mockDashboard, fakeKeyFor, applyPerms };

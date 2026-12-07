@@ -18,6 +18,7 @@ import {
   needUrl,
   noExpiry,
   type Obj,
+  permsScopeProblem,
   pickRule,
   plen,
   readKeyRules,
@@ -58,6 +59,7 @@ export const CUSTOM_PARAMS: Record<string, Set<string>> = {
   "keystand.fill": new Set(["selectors", "value", "note"]),
   "keystand.select": new Set(["selectors", "option", "pick", "note"]),
   "keystand.gmailCode": new Set(["from", "since", "u", "want", "timeout", "hosts", "note"]),
+  "keystand.checkPerms": new Set(["scope", "note"]),
 };
 const CLICKS = new Set(["click", "doubleClick"]);
 
@@ -329,6 +331,9 @@ function lintStepsV2(c: Ctx): void {
             if (prob) E.push(`${pp}.option: ${prob}`);
             wordRules(c, labelAlts(prm.option).map((o): [string, string] => [`${pp}.option`, o]), () => false);
           } else if (!("pick" in prm)) E.push(`${pp}: keystand.select needs an option or a pick`);
+        } else if (name === "keystand.checkPerms") {
+          const prob = "scope" in prm ? permsScopeProblem(prm.scope) : null;
+          if (prob) E.push(`${pp}.scope: ${prob}`);
         } else if (name === "keystand.gmailCode") {
           if ("from" in prm && prm.from !== null && (!isStr(prm.from) || plen(prm.from) > 120)) {
             E.push(`${pp}.from: a sender fragment (1-120 characters) or null`);

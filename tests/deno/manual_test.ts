@@ -38,13 +38,19 @@ const V1 = {
 
 // late: the fake extension connects only after go() (so a get queued before is routed to no profile) and pulls
 // as late.profile (null: no profile header)
-async function setup(failStep: number, config: unknown = null, late: { profile: string | null } | null = null) {
+async function setup(
+  failStep: number,
+  config: unknown = null,
+  late: { profile: string | null } | null = null,
+  o: { recipe?: Obj; engine?: number } = {},
+) {
+  const engine = String(o.engine ?? 7);
   const home = await Deno.makeTempDir({ prefix: "keyrack-deno-manual-" });
   allowTestRoots(home);
   const kr = `${home}/.keyrack`;
   await Deno.mkdir(`${kr}/recipes`, { recursive: true });
   if (config) await Deno.writeTextFile(`${kr}/config.json`, JSON.stringify(config));
-  await Deno.writeTextFile(`${kr}/recipes/mockdash.json`, JSON.stringify(V1, null, 2));
+  await Deno.writeTextFile(`${kr}/recipes/mockdash.json`, JSON.stringify(o.recipe ?? V1, null, 2));
   const fake = await fakeTools(home);
   const oldPath = Deno.env.get("PATH") ?? "", oldHome = Deno.env.get("HOME");
   Deno.env.set("PATH", fake.path);
@@ -76,7 +82,11 @@ async function setup(failStep: number, config: unknown = null, late: { profile: 
   // pair a fake extension: `get` jobs fail at failStep; `check` jobs say valid unless the key is the dead one
   const token = "cd".repeat(32);
   const code = String(100000 + Math.floor(Math.random() * 899999));
-  await post("/pair/request", { code, token, profile: "me@example.com", engine: 7, version: "0.2.0" }, EXT);
+  await post(
+    "/pair/request",
+    { code, token, profile: "me@example.com", engine: Number(engine), version: "0.2.0" },
+    EXT,
+  );
   assertEquals((await post("/pair/confirm", { code }, { "X-Keyrack-Token": cliTok })).status, 200);
   const jobs: Obj[] = [];
   let stop = false;
@@ -89,7 +99,7 @@ async function setup(failStep: number, config: unknown = null, late: { profile: 
   const loop = (async () => {
     await gate;
     while (!stop) {
-      const n = await fetch(`${base}/next`, { headers: { ...hdr, ...pullAs, "X-Keyrack-Engine": "7" } });
+      const n = await fetch(`${base}/next`, { headers: { ...hdr, ...pullAs, "X-Keyrack-Engine": engine } });
       if (n.status !== 200) {
         await n.body?.cancel();
         continue;
@@ -118,8 +128,8 @@ async function setup(failStep: number, config: unknown = null, late: { profile: 
   const proj = `${home}/proj`;
   await Deno.mkdir(proj);
   await new Deno.Command("git", { args: ["init", "-q", proj] }).output();
-  const get = () =>
-    post("/p4/get", { site: "mockdash", env: `${proj}/.env`, cwd: proj }, { "X-Keyrack-Token": cliTok });
+  const get = (extra: Obj = {}) =>
+    post("/p4/get", { site: "mockdash", env: `${proj}/.env`, cwd: proj, ...extra }, { "X-Keyrack-Token": cliTok });
   const manual = (body: unknown, headers: Record<string, string> = { ...EXT, "X-Keyrack-Token": token }) =>
     post("/manual", body, headers);
   const close = async () => {
@@ -300,3 +310,43 @@ for (
     },
   });
 }
+
+// engine 8: a recipe that ticks permission checkboxes (permsAllowed + checkPerms). The get job carries the requested
+// perms (else the recipe's default); one outside permsAllowed is refused before any job; a key finished by hand is
+// recorded with the perms the job ticked.
+const V1_PERMS = {
+  ...V1,
+  perms: ["keys:read"],
+  permsAllowed: ["keys:read", "keys:write", "billing:read"],
+  steps: [V1.steps[0], V1.steps[1], { action: "checkPerms", scope: "#scopes" }, ...V1.steps.slice(2)],
+};
+
+Deno.test({
+  name: "engine 8: get --perm reaches the job (and the ledger); a perm outside permsAllowed never makes a job",
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const t = await setup(4, null, null, { recipe: V1_PERMS, engine: 8 }); // step 4 = readKey, after the mint (3)
+    try {
+      const out = await t.get({ perms: ["billing:write"] });
+      assertEquals(out.body.result.status, "needs_human", out.text);
+      assert(out.body.result.human.action.includes("can choose only these permissions"), out.text);
+      assertEquals(t.jobs.length, 0, "no job for a perm the recipe can't tick");
+      const g = await t.get({ perms: ["keys:write", "keys:read"] });
+      assertEquals(g.body.result.action, "manual", g.text);
+      assertEquals(t.jobs[0].cmd, "get");
+      assertEquals(t.jobs[0].args.perms, ["keys:read", "keys:write"]);
+      assertEquals(t.jobs[0].args.recipe.permsAllowed, V1_PERMS.permsAllowed);
+      const ok = await t.manual({ site: "mockdash", token: t.jobs[0].args.manual.token, key: FAKE_KEY });
+      assertEquals(ok.status, 200, ok.text);
+      const e = (await ledgerOf(t.kr)).find((x) => x.status === "active")!;
+      assertEquals([e.perms, e.permsSource], [["keys:read", "keys:write"], "recipe"]);
+      // no --perm: the recipe's default perms are ticked
+      await t.get({ new: true });
+      assertEquals(t.jobs[t.jobs.length - 1].args.perms, ["keys:read"]);
+      await noKey(t.kr, g.text, ok.text, ...t.logs);
+    } finally {
+      await t.close();
+    }
+  },
+});

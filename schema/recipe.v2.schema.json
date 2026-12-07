@@ -65,6 +65,17 @@
       },
       "description": "What keys this recipe creates can do, e.g. [\"r2:read\"]; recorded on minted keys (a hint, never verified with the site)"
     },
+    "permsAllowed": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9:._-]{0,63}$"
+      },
+      "description": "Engine 8: the only checkbox labels the checkPerms step may tick (exact names, no *); get --perm must name some of them, and `perms` (the default) must be among them"
+    },
     "startUrl": {
       "$ref": "#/$defs/https"
     },
@@ -1129,6 +1140,50 @@
                 },
                 "pick": {
                   "$ref": "#/$defs/pick"
+                },
+                "note": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "name",
+            "parameters"
+          ],
+          "description": "keystand.checkPerms (engine 8): tick exactly the permission checkboxes labelled with the requested perms",
+          "properties": {
+            "type": {
+              "const": "customStep"
+            },
+            "name": {
+              "enum": [
+                "keystand.checkPerms",
+                "keyrack.checkPerms"
+              ]
+            },
+            "target": {
+              "type": "string"
+            },
+            "timeout": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 120000
+            },
+            "parameters": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "scope": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "description": "CSS selector of the one element holding the permission checkboxes (optional; default the whole page)"
                 },
                 "note": {
                   "type": "string"

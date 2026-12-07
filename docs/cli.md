@@ -8,7 +8,8 @@ The command list of Keystand. The Deno `keystand` is the product and has every c
 keystand serve                         # run the helper (keep running)
 keystand get <site> [--new] [--env .env] [--var NAME] [--to env,op:vault=Work] [--json] [--perm p1,p2] [--scope k=v]
                                      # reuse (ledger pointers) -> adopt (Keystand items in read-capable stores) -> mint
-                                     # --perm/--scope: only keys recorded with them (kgstores/perms.py)
+                                     # --perm/--scope: only keys recorded with them (kgstores/perms.py); a recipe
+                                     # with permsAllowed (godaddy) ticks exactly those boxes on a new key (engine 8)
 keystand get <site> --label NAME | --id ID   # pick a key by name (none -> mint with that name) / by id (never mints)
 keystand label <id|prefix> NEW [--json]  # rename in the ledger (keystand.label/1); unique per site+account among live keys
 keystand perms <key_id|site> [--set p1,p2] [--add p] [--rm p] [--scope k=v] [--unscope k] [--json]
