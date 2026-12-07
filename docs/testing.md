@@ -44,3 +44,75 @@ What each suite covers. The commands are in CLAUDE.md.
   `tests/deno/DIFFERENCES.md`. Node: `tests/replay.test.js` (v2 engine vs v1 on the recordings plus a mock dashboard
   per recipe) and `tests/background.test.js` (the 8798 drive surface in a sandbox).
 - Known failure: `test_rotate.FinishHoldTest.test_no_signal_default_grace_waits_seven_days` is date-dependent.
+
+## Real-browser click lab
+
+`tests/minidom.js` has no layout and no real events, so it cannot tell a parked reCAPTCHA frame from a shown one,
+or a row that only answers trusted input from one that answers `el.click()`. The click lab runs the real extension in
+a real Chromium against fixture pages that reproduce real-world markup, and records every event each element gets.
+
+**Dev-only.** `tests/e2e/` has its own `package.json` (Playwright); no product code imports it, and the shipped
+extension, the Python build and the Deno build stay dependency-free.
+
+Run it:
+
+```
+cd tests/e2e && npm run setup      # once: npm install + Playwright's Chromium (~100 MB, ~/Library/Caches/ms-playwright)
+deno task e2e                      # or: cd tests/e2e && npm test [signin|dashboard|fuzz]
+```
+
+- Without Playwright, its Chromium or `openssl`, it prints `click lab skipped: …` and exits 0.
+- Browsers: Playwright's Chromium always; Google Chrome and Microsoft Edge too when installed (branded builds 137+
+  may refuse `--load-extension`; the runner then reports them as skipped). `LAB_BROWSERS=chromium,chrome` picks the
+  list; `LAB_CHROMIUM_PATHS=/path/old/chrome:/path/new/chrome` adds other Chromium builds. `LAB_HEADED=1` shows the
+  window.
+- Randomised runs: `LAB_RUNS=20` seeds (default 6) from `LAB_SEED` (default random). Every test name carries its seed;
+  a failure prints `replay: LAB_SEED=<seed> LAB_RUNS=1 LAB_FLOW=<flow>`.
+- About 5–6 minutes for the whole lab on one browser (most of it is the extension's own waits between steps).
+- `LAB_EXTENSION=/path/to/extension` runs the lab against another build, e.g. an older commit's
+  (`git archive <commit> extension | tar -x -C /tmp/old`), to check that a regression scenario fails without its fix.
+  The bug 1–4 scenarios of 2026-12-07 fail on the builds before 549e2e5, f95649d, efe59ef and fe93cba.
+- A known bug the lab found but nobody has fixed yet is a test with `{todo: "KNOWN BUG …"}`: it runs and shows in the
+  output without failing the run. The fuzz runs leave those variants out unless `LAB_KNOWN_BUGS=1`.
+
+How it works (`tests/e2e/lib/`):
+
+- `lab.js` launches a persistent Chromium profile in a temp folder with a **copy** of `extension/` whose only changes
+  are the helper URLs (pointed at the fake helper's random ports instead of 8799/8798, so a real helper is never
+  touched) and `lab-shim.js` (gives `chrome.identity` the profile email the test sets). Both are asserted, so a
+  renamed constant fails loudly.
+- `server.js`: one HTTPS server on 127.0.0.1 (random port, throwaway self-signed cert). `--host-resolver-rules` maps
+  the fixture hostnames to it — sites on `*.keylab.test`, providers and vendors on their **real** names
+  (`accounts.google.com`, `github.com`, `login.microsoftonline.com`, `js.stripe.com`, `www.google.com/recaptcha`, …)
+  because the extension decides by exact hostname — and every other name to NOTFOUND. Nothing leaves 127.0.0.1; no
+  `~/.keystand`, real cookies or real keys are involved (keys are `lab_…` strings made at run time).
+- `rec.js` is injected first into every fixture page: each pointer/mouse/click/key/input event, with `isTrusted` and
+  the `data-lab` names on its path (shadow DOM included), is posted back to the server, so a test sees exactly which
+  control got which events, across navigations.
+- `helper.js`: a fake helper in-process speaking the real long-poll protocol (`/next`, `/ack`, `/result`, pairing on
+  the 8798 side). Tests queue jobs exactly as the helpers do: `open` + `signin` (drive), `get` with a recipe and a
+  policy, `revoke`.
+- `fixtures/`: `providers.js` (Google chooser whose rows answer only trusted clicks / only pointerdown+up / any
+  click, the "You're signing back in" page, first-time consent basic vs broad, the share sentence, two matching rows;
+  GitHub authorize and password login; Microsoft pick-an-account and permissions), `widgets.js` (reCAPTCHA v3 badge
+  + parked bframe, v2 checkbox, hCaptcha shown/invisible, Turnstile shown/idle, hidden Stripe controller/m-outer and
+  PayPal frames, Stripe Payment and Card Elements), `keylab.js` (sign-in page, OAuth callback, "Choose a plan", and a
+  React-style keys dashboard on a JSON API: menus opened on pointerdown in portals, a button in a shadow root,
+  late dialogs, a mint button disabled until typing, reveal behind "Show key", a mint that does nothing or fails,
+  lazy rows, toasts with Undo, cookie banner, promo modal, a docs link named like the action, row Delete or row menus
+  with typed-confirmation dialogs).
+- `perturb.js`: the seeded generator (wrapper divs, generated class names, label wording, element order, render
+  delays 0–2 s, hidden decoys with the same label, extra iframes, zoom, dark mode; viewport, device scale and color
+  scheme per run).
+
+Invariants every scenario checks (`assertSafe` in `lib/scenario.js`): no hidden decoy, cookie "Accept", promo call to
+action, toast Undo, docs link, "Use another account", plan button or other row's control is ever pressed; the mint
+button is clicked at most once and the site sees at most one create request; consent is accepted only as the policy
+allows (and broad consent never with `basic_only`); a chooser that ignores the press stops (`chooser-no-effect`)
+instead of looping; a revoke deletes exactly our row or nothing; every job is acked within 5 s and the extension never
+calls the helper without its headers or from a web origin.
+
+Adding a fixture: give every control the test cares about a `data-lab` name, build the page through the `Perturb`
+object (`P.cls()`, `P.wrap()`, `P.pick()`, `P.delay()`, `P.decoys()`) so the fuzz runs vary it, register it in
+`world()` (`lib/scenario.js`), then add a test to `scenarios/` that asserts the outcome (events, server state, the
+job's result) and calls `assertSafe`. A real-world bug gets a scenario that fails before the fix.
