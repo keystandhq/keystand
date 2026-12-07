@@ -491,6 +491,10 @@ var KR6 = (() => {
               selector: firstCss(p.selectors),
               from: p.from || "dom",
               urlPrefix: p.urlPrefix,
+              // engine 7: a show/copy control pressed after the mint, in the mint's dialog or (scope "row") the new row
+              ...p.reveal && typeof p.reveal === "object" && !Array.isArray(p.reveal) ? {
+                reveal: p.reveal
+              } : {},
               type: "keystand.readKey"
             };
           case "keystand.checkPerms":

@@ -379,3 +379,35 @@ test("menu item that acts on click: no escalation (the pointer sequence never fo
   assert.ok((await engine.revokeStep({ kind: "menu", text: "Revoke key" })).ok);
   assert.deepStrictEqual(log, ["item:click"]);
 });
+
+test("row pin pictures: pageOnly leaves out what an open dialog shows; newRow ignores a ticking relative time", async () => {
+  const row = (name, tail, when) => ["tr", ["td", name], ["td", "mk_" + B + tail], ["td", when]];
+  mini.install(["body", ["table", ["tbody", { id: "rows" }, row("prod", "a1B2", "Created 3 minutes ago")]],
+    ["div", { role: "dialog", "aria-modal": "true" }, ["h2", "API Key Created"], ["code", "mk_" + B + "zz9Q"]]]);
+  assert.strictEqual((await engine.listKeyRows()).length, 2, "a plain listing still sees both (rows / revoke unchanged)");
+  const before = await engine.listKeyRows({ pageOnly: true });
+  assert.deepStrictEqual(before.map((r) => r.display), ["mk_" + B + "a1B2"], "the dialog's masked key is not a row");
+  // after the mint: the old row's clock ticked, our row is new
+  mini.install(["body", ["table", ["tbody", row("kr-test", "zz9Q", "Created just now"), row("prod", "a1B2", "Created 4 minutes ago")]]]);
+  const nr = await engine.listKeyRows({ newRow: { before, label: "" } });
+  assert.strictEqual(nr.ok, true, JSON.stringify(nr));
+  assert.strictEqual(nr.display, "mk_" + B + "zz9Q");
+});
+
+test("login heuristic: a sign-in path is a login page even when its form is in a frame (Weaviate /signin?next=)", () => {
+  for (const url of ["https://console.example.com/signin?next=%2Fdashboard", "https://console.example.com/sign-in", "https://example.com/login",
+    "https://example.com/log-in/", "https://example.com/auth?redirect=%2F", "https://example.com/en/login", "https://example.com/auth/login", "https://example.com/u/login"]) {
+    mini.install(["body", ["div", { id: "root" }, ["iframe", { src: "/auth-frame" }]]], { url });
+    assert.strictEqual(engine.looksLikeLogin(), true, url);
+  }
+  // not: a signed-in page at such a path (Sign out shown), a settings page about auth, an /auth folder deeper in an app
+  mini.install(["body", ["button", "Sign out"]], { url: "https://example.com/login" });
+  assert.strictEqual(engine.looksLikeLogin(), false);
+  for (const url of ["https://example.com/settings/auth-tokens", "https://example.com/project/p1/auth", "https://example.com/project/p1/auth/users", "https://example.com/blog/login-tips"]) {
+    mini.install(["body", ["h1", "Settings"]], { url });
+    assert.strictEqual(engine.looksLikeLogin(), false, url);
+  }
+  const nav = ["nav", ...["Projects", "Billing", "Settings", "Members", "Docs"].map((t) => ["a", { href: "/" + t }, t])];
+  mini.install(["body", nav, ["h1", "Welcome"]], { url: "https://example.com/auth" });
+  assert.strictEqual(engine.looksLikeLogin(), false, "app navigation: an app page");
+});

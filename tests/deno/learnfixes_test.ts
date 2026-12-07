@@ -2,7 +2,16 @@
 // tests/e2e/scenarios/learnbugs2.lab.js and dashboard.lab.js): the keys list a row was seen on (listUrl), the site's
 // id shown as text (textId), check.headers, the public-check probe, and readKey's id:secret rule.
 import { assert, assertEquals } from "./_assert.ts";
-import { listUrlOf, revokeIdentity, revokeJobArgs, textIdFor } from "../../src/helper/sitekeys.ts";
+import {
+  keyParts,
+  listUrlOf,
+  pairIdRow,
+  pairSepOf,
+  revokeIdentity,
+  revokeJobArgs,
+  textIdFor,
+} from "../../src/helper/sitekeys.ts";
+import { keyHint } from "../../src/helper/flow.ts";
 import { bogusKey, checkExtraHeaders, checkKey, probeCheck } from "../../src/helper/check.ts";
 import { keyProblem } from "../../src/core/injection.ts";
 import { lintV1 } from "../../src/core/recipe/lint_v1.ts";
@@ -196,4 +205,59 @@ Deno.test("revoke by textId needs the key's name; the job carries both; confiden
   const [id3, why3] = revokeIdentity({ ...e, siteRecord: { ...e.siteRecord, confidence: "weak" } }, rc, KEY);
   assertEquals(id3, null);
   assert(String(why3).includes("keystand match"), String(why3));
+});
+
+// ---- an id:secret key (fal, 2026-12-08): the row's Key ID is a piece of the public id half ----
+Deno.test("pairSepOf / keyParts: only a brief that says so makes a key an id:secret pair", () => {
+  assertEquals(pairSepOf({ keyFormat: { value: { pair: { sep: ":" } } } }), ":");
+  assertEquals(pairSepOf({ keyFormat: { value: { regex: FAL_RE } } }), null, "a colon in the regex alone says nothing");
+  assertEquals(pairSepOf({ keyFormat: { value: { pair: { sep: "-" } } } }), null);
+  assertEquals(pairSepOf({ keyFormat: { value: { pair: ":" } } }), null, "the schema's object form only");
+  assertEquals(pairSepOf(null), null);
+  assertEquals(keyParts(PAIR, ":"), [ID, SECRET]);
+  assertEquals(keyParts(PAIR, null), null);
+  assertEquals(keyParts(`abc:${SECRET}`, ":"), null, "an id under 6 characters is not one");
+  assertEquals(keyParts(`${ID}:short`, ":"), null, "nor a secret under 12");
+});
+
+Deno.test("textIdFor, id:secret key: a piece of the public id half pins the row; the secret half keeps the 5-character rule", () => {
+  const kid = ID.slice(0, 8); // what the keys page shows as the Key ID
+  const row = (text: string, textIds: string[]) => ({ text, textIds });
+  // without the brief's pair: refused (5 characters of the key)
+  assertEquals(textIdFor(row(`lab-agent-1 ${kid} Actions`, [kid]), PAIR, "lab-agent-1"), null);
+  // with it: the id half is the site's key id
+  assertEquals(textIdFor(row(`lab-agent-1 ${kid} Actions`, [kid]), PAIR, "lab-agent-1", ":"), kid);
+  // a piece of the secret half is still never an id
+  const sec = SECRET.slice(4, 12);
+  assertEquals(textIdFor(row(`lab-agent-1 ${sec}`, [sec]), PAIR, "lab-agent-1", ":"), null);
+  // the name is still needed
+  assertEquals(textIdFor(row(`other ${kid}`, [kid]), PAIR, "lab-agent-1", ":"), null);
+  // a key that isn't a pair (no separator): the whole key keeps the rule
+  assertEquals(
+    textIdFor(row(`lab-agent-1 ${SECRET.slice(0, 8)}`, [SECRET.slice(0, 8)]), SECRET + SECRET, "lab-agent-1", ":"),
+    null,
+  );
+});
+
+Deno.test("pairIdRow (match): exactly one row shows a piece of the public id half", () => {
+  const kid = ID.slice(0, 8);
+  const rows = [{ text: `lab-agent-1 ${kid}`, textIds: [kid] }, { text: "other 9e8d7c6b", textIds: ["9e8d7c6b"] }];
+  assertEquals(pairIdRow(rows, PAIR, ":"), [rows[0], kid]);
+  assertEquals(pairIdRow(rows, PAIR, null), null, "no pair in the brief: nothing");
+  assertEquals(pairIdRow([...rows, { text: `copy ${kid}`, textIds: [kid] }], PAIR, ":"), null, "two rows: ambiguous");
+  assertEquals(
+    pairIdRow([{ text: "x 5555aa", textIds: [SECRET.slice(0, 8)] }], PAIR, ":"),
+    null,
+    "never the secret half",
+  );
+});
+
+Deno.test("keyHint: at most 8 leading and 4 trailing characters, whatever the prefix (sk_live_..., bfl_...)", () => {
+  const k = "sk_live_" + "fakeA".repeat(8) + "wxyz"; // @@FAKEKEY(sk_live_,52)@@-style placeholder, built at run time
+  const h = keyHint(k, "sk_live_");
+  assertEquals(h, k.slice(0, 8) + "…" + k.slice(-4));
+  const [head, tail] = h.split("…");
+  assert(head.length <= 8 && tail.length <= 4, h);
+  assertEquals(keyHint("bfl_" + "fakeB".repeat(7), "bfl_").split("…")[0].length, 8);
+  assertEquals(keyHint("short_key_123", "short_"), "(13 chars)");
 });

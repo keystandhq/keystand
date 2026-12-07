@@ -961,7 +961,8 @@ async function runRecipeV1(site, recipe, opts, onMint) {
   const read = recipe.steps.find((s) => s.action === "readKey") || {};
   const fromResponse = read.from === "response" && onDomain(read.urlPrefix, domains);
   const nonce = crypto.randomUUID().replace(/-/g, "");
-  let found = null, account = null, before = null, preMint = null, fp0 = null;
+  let found = null, account = null, preMint = null, fp0 = null, mintPage = null;
+  const befores = new Map(); // page -> the key list seen there before the mint
   for (let i = 0; i < recipe.steps.length; i++) {
     let step = recipe.steps[i];
     const where = { step: i, action: step.action };
@@ -985,14 +986,9 @@ async function runRecipeV1(site, recipe, opts, onMint) {
         if (found) break; // we already have the key; skip the tidy-up rather than click off-site
         throw new RunError("off-domain", `The page left the recipe's domains before step ${i}; stopped`, where);
       }
-      if (!found && (mintAt < 0 || i <= mintAt)) { // the "before" picture: the latest key list seen before the mint (a page earlier in the flow may show none); an empty list counts (first key on the account)
-        let rows = await inPage(tab.id, listKeyRows).catch(() => null);
-        if (i === mintAt && Array.isArray(rows) && !rows.length && (!before || !before.length)) {
-          // a single-page app may not have drawn its list yet: an empty "before" would make every row look new
-          const later = await retry(async () => { const r = await inPage(tab.id, listKeyRows).catch(() => null); return Array.isArray(r) && r.length ? { ok: true, r } : null; }, 2500);
-          if (later) rows = later.r;
-        }
-        if (Array.isArray(rows) && (!before || rows.length)) before = rows;
+      if (!found && (mintAt < 0 || i <= mintAt)) { // the "before" pictures: per page, the latest key list seen up to the mint (noteBefore); an empty list counts (first key on the account)
+        const page = await noteBefore(tab.id, befores, i === mintAt);
+        if (i === mintAt) mintPage = page;
       }
       if (i === mintAt && fromResponse) {
         await inPage(tab.id, armNetHook, { nonce, urlPrefix: read.urlPrefix, prefix: read.prefix || "", ttl: 180000 }).catch(() => false);
@@ -1042,7 +1038,9 @@ async function runRecipeV1(site, recipe, opts, onMint) {
         // No per-key dialog (Webshare): the key is in its own new table row. Mark the one row that wasn't in the
         // "before" list (listKeyRows newRow); revealKey and readKey then look inside that row only.
         const nr = await retry(async () => {
-          const x = await inPage(tab.id, listKeyRows, { newRow: { before: before || [], label: opts.label || "" } }).catch(() => null);
+          const t = await chrome.tabs.get(tab.id).catch(() => null);
+          const prev = beforeFor(befores, listPageOf(t && t.url), mintPage);
+          const x = await inPage(tab.id, listKeyRows, { newRow: { before: prev || [], label: opts.label || "" } }).catch(() => null);
           return x && x.ok ? x : null;
         }, 8000);
         if (!nr) throw new RunError("reveal-failed", "Couldn't find exactly one new key row after the mint", where);
@@ -1075,25 +1073,21 @@ async function runRecipeV1(site, recipe, opts, onMint) {
     }
   }
   if (!found) throw new RunError("bad-recipe", "Recipe has no readKey step");
-  // "After" picture: the row that wasn't there before is the key we just made.
-  const prev = before || [];
-  const after = await retry(async () => {
-    const r = await inPage(tab.id, listKeyRows).catch(() => null);
-    return r && r.length > prev.length ? { ok: true, r } : null;
-  }, 8000);
-  const newRows = after ? newRowsOf(prev, after.r) : [];
+  // "After" picture: the row that wasn't there before (on the same page) is the key we just made.
+  const after = await afterRows(tab.id, befores, mintPage);
+  const newRows = after ? newRowsOf(after.prev, after.rows) : [];
   // The page the new row was seen on (a keys list under per-account ids, /<org>/<project>/api/keys): the helper
   // keeps it with the row (on the recipe's domains, no query) so a revoke opens the same list.
   const listUrl = after ? await chrome.tabs.get(tab.id).then((x) => x.url).catch(() => null) : null;
   if (!account) account = await readAccount(tab.id, recipe).catch(() => null);
   // Every masked display on the page afterwards (not secrets: the site shows them), so the helper can
   // tell whether our row's display is unique when the site has no non-key-like row ID.
-  const rowDisplays = after ? after.r.map((r) => r.display).filter(Boolean) : [];
+  const rowDisplays = after ? after.rows.map((r) => r.display).filter(Boolean) : [];
   // Tab hygiene (native): a successful run closes its own job tab — the recipe's tidy-up step already
   // dismissed the reveal and the key is stored. A failed run keeps the tab: the CLI's "finish by hand"
   // message points the human at it.
   await chrome.tabs.remove(tab.id).catch(() => {});
-  return { key: found, account, newRows, sawBefore: !!before, rowDisplays, listUrl, signin: opts.signinLog || [] };
+  return { key: found, account, newRows, sawBefore: !!after, rowDisplays, listUrl, signin: opts.signinLog || [] };
 }
 
 // ---------- ENGINE 6: recipe format v2 ----------
@@ -1220,7 +1214,8 @@ async function runRecipeV2(site, recipe, opts, onMint) {
   const read = KR6.readOpV2(recipe);
   const fromResponse = read.from === "response" && onDomain(read.urlPrefix, domains);
   const nonce = crypto.randomUUID().replace(/-/g, "");
-  let found = null, account = null, before = null, preMint = null, code = null;
+  let found = null, account = null, preMint = null, code = null, mintPage = null;
+  const befores = new Map(); // page -> the key list seen there before the mint
   for (let i = 0; i < recipe.steps.length; i++) {
     let op = KR6.stepOp(recipe.steps[i]);
     const where = { step: i, action: op.type || "?" };
@@ -1268,14 +1263,9 @@ async function runRecipeV2(site, recipe, opts, onMint) {
         if (found) break;
         throw new RunError("off-domain", `The page left the recipe's domains before step ${i}; stopped`, where);
       }
-      if (!found && (mintAt < 0 || i <= mintAt)) { // the "before" picture: the latest key list seen before the mint (a page earlier in the flow may show none); an empty list counts (first key on the account)
-        let rows = await inPage(tab.id, listKeyRows).catch(() => null);
-        if (i === mintAt && Array.isArray(rows) && !rows.length && (!before || !before.length)) {
-          // a single-page app may not have drawn its list yet: an empty "before" would make every row look new
-          const later = await retry(async () => { const r = await inPage(tab.id, listKeyRows).catch(() => null); return Array.isArray(r) && r.length ? { ok: true, r } : null; }, 2500);
-          if (later) rows = later.r;
-        }
-        if (Array.isArray(rows) && (!before || rows.length)) before = rows;
+      if (!found && (mintAt < 0 || i <= mintAt)) { // the "before" pictures: per page, the latest key list seen up to the mint (noteBefore); an empty list counts (first key on the account)
+        const page = await noteBefore(tab.id, befores, i === mintAt);
+        if (i === mintAt) mintPage = page;
       }
       if (i === mintAt && fromResponse) {
         await inPage(tab.id, armNetHook, { nonce, urlPrefix: read.urlPrefix, prefix: read.prefix || "", ttl: 180000 }).catch(() => false);
@@ -1310,7 +1300,30 @@ async function runRecipeV2(site, recipe, opts, onMint) {
       if (onLoginPage(t.url, recipe)) throw new RunError("needs-login", "Got sent to a login page mid-flow", where);
       if (!found) await waitIfReauth(tab.id, recipe, where);
     } else if (op.kind === "readKey") {
-      const key = await retry(() => inPage(tab.id, readKey, { action: "readKey", prefix: op.prefix, selector: op.selector, from: fromResponse ? "response" : "dom", nonce, baseline: preMint || [], keyRegex: opts.keyRegex || null }), 15000);
+      // readKey.reveal (engine 7), as runRecipeV1: the new row first (scope "row"), then the show/copy control, only
+      // now (after the mint) and only inside the dialog the mint opened or that row
+      const rowScope = !!(op.reveal && op.reveal.scope === "row");
+      if (rowScope) {
+        const nr = await retry(async () => {
+          const t = await chrome.tabs.get(tab.id).catch(() => null);
+          const prev = beforeFor(befores, listPageOf(t && t.url), mintPage);
+          const x = await inPage(tab.id, listKeyRows, { newRow: { before: prev || [], label: opts.label || "" } }).catch(() => null);
+          return x && x.ok ? x : null;
+        }, 8000);
+        if (!nr) throw new RunError("reveal-failed", "Couldn't find exactly one new key row after the mint", where);
+      }
+      if (op.reveal) {
+        let lastRv = null;
+        const rv = await retry(async () => {
+          const x = await inPage(tab.id, revealKey, op.reveal).catch(() => null);
+          if (x && x.ok) return x;
+          lastRv = x;
+          return null;
+        }, 8000);
+        if (!rv) throw new RunError("reveal-failed", `Couldn't click the reveal control in the new key's ${rowScope ? "row" : "dialog"}${lastRv && lastRv.why ? `: ${lastRv.why}` : ""}`, where);
+        await sleep(600);
+      }
+      const key = await retry(() => inPage(tab.id, readKey, { action: "readKey", prefix: op.prefix, selector: op.selector, from: fromResponse ? "response" : "dom", nonce, baseline: preMint || [], keyRegex: opts.keyRegex || null, rowScope }), 15000);
       if (fromResponse) await inPage(tab.id, armNetHook, { nonce, disarm: true }).catch(() => {});
       if (!key) {
         // Diagnose the miss: what does the tab actually show after the mint? (all masked — describePage)
@@ -1327,22 +1340,19 @@ async function runRecipeV2(site, recipe, opts, onMint) {
     }
   }
   if (!found) throw new RunError("bad-recipe", "Recipe has no keystand.readKey step");
-  const prev = before || [];
-  const after = await retry(async () => {
-    const r = await inPage(tab.id, listKeyRows).catch(() => null);
-    return r && r.length > prev.length ? { ok: true, r } : null;
-  }, 8000);
-  const newRows = after ? newRowsOf(prev, after.r) : [];
+  // "After" picture: the row that wasn't there before (on the same page) is the key we just made.
+  const after = await afterRows(tab.id, befores, mintPage);
+  const newRows = after ? newRowsOf(after.prev, after.rows) : [];
   // The page the new row was seen on (a keys list under per-account ids, /<org>/<project>/api/keys): the helper
   // keeps it with the row (on the recipe's domains, no query) so a revoke opens the same list.
   const listUrl = after ? await chrome.tabs.get(tab.id).then((x) => x.url).catch(() => null) : null;
   if (!account) account = await readAccount(tab.id, recipe).catch(() => null);
-  const rowDisplays = after ? after.r.map((r) => r.display).filter(Boolean) : [];
+  const rowDisplays = after ? after.rows.map((r) => r.display).filter(Boolean) : [];
   // Tab hygiene (native): a successful run closes its own job tab — the recipe's tidy-up step already
   // dismissed the reveal and the key is stored. A failed run keeps the tab: the CLI's "finish by hand"
   // message points the human at it.
   await chrome.tabs.remove(tab.id).catch(() => {});
-  return { key: found, account, newRows, sawBefore: !!before, rowDisplays, listUrl, signin: opts.signinLog || [] };
+  return { key: found, account, newRows, sawBefore: !!after, rowDisplays, listUrl, signin: opts.signinLog || [] };
 }
 
 // Canary for v2 (keystand recipe test): replay up to, not including, the mint click (located, not clicked).
@@ -1488,12 +1498,97 @@ async function stableRows(tabId, timeout) {
   return last ? await inPage(tabId, listKeyRows).catch(() => null) : null;
 }
 
+// Drive rowclick: a button in the one row the id names. The id is first an attribute id (the site key ID); when no row
+// carries it that way and the agent gave the key's name, the same id shown as text (a row's textIds, Cartesia/fal)
+// pins the row instead, under listKeyRows' textId rules: exactly one row shows it, and our name is in that row and in
+// no other. Nothing is clicked unless exactly one row matches.
+async function rowClickJob(tabId, w) {
+  const { name, ...rest } = w;
+  const nm = typeof name === "string" && name.trim() ? name : null;
+  const r = await inPage(tabId, listKeyRows, { click: { ...rest, ...(nm ? { name: nm } : {}) } });
+  if (r && r.clicked) return r;
+  if (!(rest.siteKeyId && r && r.reason === "0 rows match")) return r;
+  if (!nm) return { ...r, reason: "0 rows carry that id; if the row shows it as text, give the key's name (--name)" };
+  const { siteKeyId, display, rowText, ...more } = rest;
+  return inPage(tabId, listKeyRows, { click: { ...more, textId: siteKeyId, name: nm } });
+}
+
 // The rows of `cur` (listKeyRows) that aren't in `prev`. Only an id carried by one row of `cur` identifies it: an id
 // on several rows (Webshare: data-testid=paginated-list-table-row on every row) says nothing about which row it is.
+// A row's text with what changes on its own between two looks taken out (relative times: "Created 2 minutes ago",
+// "Last used just now"), so an old row whose clock ticked isn't taken for a new one (2026-12-08: every old row looked
+// new, so no row could be pinned). Same rule as listKeyRows' newRow (engine.js).
+const ROW_VOLATILE = /\b(?:just now|right now|(?:about |almost |over |less than )?(?:a few|an?|one|\d+)\s*(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?|w|wks?|weeks?|mo|mos|months?|y|yrs?|years?)\s+ago)\b/gi;
+const rowStable = (t) => String(t || "").replace(ROW_VOLATILE, "~");
 function newRowsOf(prev, cur) {
-  const own = (y) => y.ids.filter((i) => !i.includes("[KEY-LIKE") && cur.filter((o) => o.ids.includes(i)).length === 1);
-  const same = (x, y) => own(y).some((i) => x.ids.includes(i)) || (x.display === y.display && x.text === y.text);
+  const own = (y) => (y.ids || []).filter((i) => !i.includes("[KEY-LIKE") && cur.filter((o) => (o.ids || []).includes(i)).length === 1);
+  const same = (x, y) => own(y).some((i) => (x.ids || []).includes(i)) || (x.display === y.display && rowStable(x.text) === rowStable(y.text))
+    // the site's own id shown as text (tokens only one row shows: listKeyRows textIds) is the same row's
+    || (y.textIds || []).some((t) => (x.textIds || []).includes(t));
   return cur.filter((y) => !prev.some((x) => same(x, y)));
+}
+
+// The page a key list was seen on: origin and path (and a "#/route" for hash-routed apps), no query, no trailing
+// slash. A "before" list counts only for the same page as the "after" list (a multi-page flow: an overview page's
+// usage table is not the keys list).
+function listPageOf(url) {
+  try {
+    const u = new URL(String(url));
+    const hash = u.hash.startsWith("#/") ? u.hash.split("?")[0] : "";
+    return u.origin + (u.pathname.replace(/\/+$/, "") || "/") + hash;
+  } catch (_) { return String(url || ""); }
+}
+
+// The "before" pictures of a run: for each page, the latest key list seen there up to the mint (never rows inside an
+// open dialog: listKeyRows pageOnly). At the mint step the list gets a moment to finish drawing: an empty one waits
+// up to 2.5 s for a single-page app to draw rows, a non-empty one until its count holds still.
+async function noteBefore(tabId, befores, atMint) {
+  const t = await chrome.tabs.get(tabId).catch(() => null);
+  const page = listPageOf(t && t.url);
+  let rows = await inPage(tabId, listKeyRows, { pageOnly: true }).catch(() => null);
+  if (!Array.isArray(rows)) return page;
+  if (atMint) {
+    const t0 = Date.now();
+    while (Date.now() - t0 < 2500) {
+      await sleep(500);
+      const r = await inPage(tabId, listKeyRows, { pageOnly: true }).catch(() => null);
+      if (!Array.isArray(r)) break;
+      const steady = rows.length > 0 && r.length === rows.length;
+      rows = r;
+      if (steady) break;
+    }
+  }
+  if (rows.length || !befores.has(page)) befores.set(page, rows);
+  return page;
+}
+
+// The "before" list for the page the "after" list is on: the same page, else (the app moved to a sub-path of the
+// page the mint ran on, /keys -> /keys/abc) the mint page's. null when no list was seen there (nothing is pinned).
+function beforeFor(befores, page, mintPage) {
+  if (befores.has(page)) return befores.get(page);
+  if (mintPage && befores.has(mintPage) && (page.startsWith(mintPage + "/") || mintPage.startsWith(page + "/"))) return befores.get(mintPage);
+  return null;
+}
+
+// The "after" picture: the key list once a row that wasn't in the "before" list is on it and the list's size holds
+// still. A list that grew, or one new row in a list of the same size (a capped or paged list that dropped its oldest
+// row). {rows, prev, page} or null.
+async function afterRows(tabId, befores, mintPage, timeout = 8000) {
+  let prev = null, page = null;
+  const got = await retry(async () => {
+    const t = await chrome.tabs.get(tabId).catch(() => null);
+    page = listPageOf(t && t.url);
+    prev = beforeFor(befores, page, mintPage);
+    if (!prev) return null;
+    const r = await inPage(tabId, listKeyRows, { pageOnly: true }).catch(() => null);
+    if (!Array.isArray(r)) return null;
+    const fresh = newRowsOf(prev, r);
+    if (!fresh.length || !(r.length > prev.length || fresh.length === 1)) return null;
+    await sleep(600);
+    const r2 = await inPage(tabId, listKeyRows, { pageOnly: true }).catch(() => null);
+    return Array.isArray(r2) && r2.length === r.length ? { ok: true, r: r2 } : null;
+  }, timeout);
+  return got ? { rows: got.r, prev, page } : null;
 }
 
 // While learning: how a revoke could find the one new row again (CLAUDE.md "Revoke"), as a fixed word for the helper:
@@ -1714,7 +1809,7 @@ async function handleJob(job, opt = {}) {
     }
     case "rowclick": {
       const t = await workTab(ses);
-      const r = await inPage(t.id, listKeyRows, { click: { siteKeyId: a.siteKeyId, display: a.display, rowText: a.rowText, text: a.text, selector: a.selector, autoConfirm: a.autoConfirm } });
+      const r = await rowClickJob(t.id, { siteKeyId: a.siteKeyId, display: a.display, rowText: a.rowText, text: a.text, selector: a.selector, autoConfirm: a.autoConfirm, name: a.name });
       if (!r || !r.clicked) throw new Error(`Row click refused: ${(r && r.reason) || "page error"}`);
       await sleep(800);
       return { data: r };
@@ -2299,6 +2394,7 @@ function stepWhyKind(r) {
   if (/disabled/.test(w)) return "disabled";
   if (/no synthetic gesture|no effect/.test(w)) return "no-effect";
   if (/option not found|select (left|went|shows)/.test(w)) return "option-not-set";
+  if (/^(no-field|group-not-filled|not-a-code-field|code-field-unknown)$/.test(w)) return "code-field";
   if (/^threw|Cannot access|Frame|No tab|tab was closed/i.test(w)) return "page-error";
   return "unknown";
 }
@@ -2614,7 +2710,14 @@ async function handleNextJob(job) {
         }
         let r;
         try {
-          r = await inPage(t.id, doStep, step).catch((e) => ({ ok: false, why: String(e && e.message || e) }));
+          if (signinFill && a.raw === "{code}") {
+            // the emailed code into the code field; one box of a split code (Zilliz) gets the whole group filled, one
+            // character per box (signInPage fillCode), never the whole code in the first box
+            const f = await inSignIn(t.id, { where: "site", fillCode: value, mark }).catch(() => null);
+            r = f && f.filled ? { ok: true } : { ok: false, why: (f && f.why) || "code-field-unknown" };
+          } else {
+            r = await inPage(t.id, doStep, step).catch((e) => ({ ok: false, why: String(e && e.message || e) }));
+          }
         } finally {
           if (mint) runState.pastMint--;
         }
@@ -2692,7 +2795,7 @@ async function handleNextJob(job) {
       // asked the human first for delete/revoke-like text
       const { t, st } = await sessionTab(a);
       if (st === "login") return { data: LOGIN_WAIT };
-      const r = await inPage(t.id, listKeyRows, { click: { siteKeyId: a.siteKeyId, text: a.text, autoConfirm: a.autoConfirm } });
+      const r = await rowClickJob(t.id, { siteKeyId: a.siteKeyId, text: a.text, autoConfirm: a.autoConfirm, name: a.name });
       if (!r || !r.clicked) throw new RunError("rowclick-refused", `Row click refused: ${(r && r.reason) || "page error"}`);
       await sleep(800);
       const loaded = await waitLoaded(t.id);

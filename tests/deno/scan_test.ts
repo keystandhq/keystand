@@ -26,7 +26,10 @@ async function writeTree(repo: string, fakehome: string) {
   await Deno.writeTextFile(`${repo}/.env`, `OTHER=1\nexport EXAMPLE_API_KEY='${KEY}'\n`);
   await Deno.mkdir(`${repo}/config`);
   await Deno.writeTextFile(`${repo}/config/settings.json`, JSON.stringify({ api: { apiKey: KEY } }, null, 1));
-  await Deno.writeTextFile(`${repo}/decoy.py`, `X = '${KEY.slice(0, -1)}0'\nY = '${KEY.slice(0, 20)}'\n`); // wrong hash
+  await Deno.writeTextFile(
+    `${repo}/decoy.py`,
+    `X = '${KEY.slice(0, -1)}${KEY.endsWith("0") ? "1" : "0"}'\nY = '${KEY.slice(0, 20)}'\n`,
+  ); // wrong hash
   await Deno.mkdir(`${repo}/node_modules`);
   await Deno.writeTextFile(`${repo}/node_modules/x.js`, `k='${KEY}'`); // skipped dir
   await Deno.writeTextFile(`${fakehome}/.zsh_history`, `: 1700000000:0;export EXAMPLE_API_KEY=${KEY}\n: 1:0;ls\n`);

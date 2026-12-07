@@ -67,6 +67,7 @@ export interface Op {
   hosts?: string[]; // gmailCode+link: the only hosts an emailed link may be opened on
   scope?: string | null; // checkPerms: CSS of the permission list (null = the whole page)
   urlPrefix?: string;
+  reveal?: Record<string, unknown>; // readKey: {text} | {selector} (+ scope "row"), pressed only after the mint
   key?: string;
   type?: string;
   timeout?: number;
@@ -172,6 +173,8 @@ export function stepOp(step: any): Op {
             selector: firstCss(p.selectors),
             from: p.from || "dom",
             urlPrefix: p.urlPrefix,
+            // engine 7: a show/copy control pressed after the mint, in the mint's dialog or (scope "row") the new row
+            ...(p.reveal && typeof p.reveal === "object" && !Array.isArray(p.reveal) ? { reveal: p.reveal } : {}),
             type: "keystand.readKey",
           };
         case "keystand.checkPerms":

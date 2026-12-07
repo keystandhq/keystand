@@ -233,6 +233,11 @@ Added 2026-12-07 for recipe collection (`keystand` drive sessions and `keystand 
   field, with `email_codes` or `magic_links`) or `{code}` (the code read from the profile's Gmail from the recipe's
   sender, into a code field, with `email_codes`); the value is typed by the extension and never returned. A
   password field is never filled or read. `click --mint` is refused on a sign-in page.
+- A code split over one-character boxes (Zilliz, 2026-12-08: 4 to 8 visible text/tel/number inputs with maxlength 1,
+  next to each other in one form) is one code field, in the sign-in routine and for drive `fill <ref> {code}` on any
+  of its boxes: the code goes in as one paste into the first box (sites that spread it themselves), else one
+  character per box with the key and input events typing makes; never the whole code in box 1. Its tel boxes are not
+  a phone field. Two such groups, stray boxes, or a group beside another code field stay `code-field-unknown`.
 - A page with a stop line (CAPTCHA, phone, passkey, authenticator, payment) refuses every drive action: the human's.
 - Provider pages (accounts.google.com, github.com/login and /login/oauth/authorize, login.microsoftonline.com,
   login.live.com) and sign-in pages off the site's domains get no raw drive action (no snapshot, click or fill), and

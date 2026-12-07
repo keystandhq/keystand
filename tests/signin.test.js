@@ -922,3 +922,78 @@ test("signInPopupWatch: counts the page's window.open calls and the blocked (nul
 test("popup reasons are in the fixed list", () => {
   for (const r of ["popup-blocked", "popup-closed"]) assert.ok(S.SIGNIN_REASONS.includes(r), r);
 });
+
+// ---- a one-time code split over one-digit boxes (Zilliz, 2026-12-08) ----
+// Six boxes that each take one digit are ONE code field: the code goes one digit per box (input events), never the
+// whole code into box 1; boxes typed tel are a code group, not a phone number; two groups or stray boxes stay unknown.
+const box = (i, o = {}) => ["div", { class: "cell" }, ["input", { id: `d${i}`, maxlength: "1", inputmode: "numeric", type: o.type || "text", "aria-label": `Digit ${i + 1}` }]];
+const splitPage = (n = 6, o = {}) => ["body", ["h1", "Check your email"], ["p", "Enter the 6-digit code we emailed you"],
+  ["form", ["div", { class: "otp" }, ...Array.from({ length: n }, (_, i) => box(i, o))], ["button", { id: "verify", type: "submit" }, "Verify"]]];
+const digits = (doc, n = 6) => Array.from({ length: n }, (_, i) => doc.querySelector(`#d${i}`).value).join("");
+
+test("split code boxes: one group is the code field; one digit per box, then Verify once", () => {
+  assert.deepStrictEqual(run(splitPage(), LOGIN, { emailCode: true }).res, { route: "email-code", outcome: "need-code" });
+  const typed = run(splitPage(), LOGIN, { emailCode: true, code: "482913" });
+  assert.deepStrictEqual(typed.res, { route: "email-code", outcome: "filled" });
+  assert.strictEqual(digits(typed.doc), "482913", "each box holds its own digit");
+  assert.strictEqual(typed.doc.querySelector("#d0").value, "4", "never the whole code in the first box");
+  assert.deepStrictEqual(typed.clicks, ["verify"]);
+});
+
+test("split code boxes typed tel are a code group, not a phone stop", () => {
+  const typed = run(splitPage(6, { type: "tel" }), LOGIN, { emailCode: true, code: "482913" });
+  assert.deepStrictEqual(typed.res, { route: "email-code", outcome: "filled" });
+  assert.strictEqual(digits(typed.doc), "482913");
+  // a real phone field next to the boxes still stops
+  const withPhone = ["body", ["h1", "Verify"], ["form", ["input", { type: "tel", name: "phone" }], ["div", ...Array.from({ length: 6 }, (_, i) => box(i))]]];
+  assert.strictEqual(run(withPhone, LOGIN, { emailCode: true, code: "482913" }).res.reason, "phone");
+});
+
+test("split code boxes: a code of the wrong length, two groups, or a group beside another code field stay the human's", () => {
+  assert.strictEqual(run(splitPage(), LOGIN, { emailCode: true, code: "48291" }).res.reason, "code-field-unknown");
+  const two = ["body", ["h1", "Check your email"], ["form", ["div", ...Array.from({ length: 4 }, (_, i) => box(i))], ["input", { type: "text", name: "other" }], ["div", ...Array.from({ length: 4 }, (_, i) => box(i + 4))]]];
+  assert.strictEqual(run(two, LOGIN, { emailCode: true, code: "4829" }).res.reason, "code-field-unknown");
+  const beside = ["body", ["h1", "Check your email"], ["form", ["input", { name: "code", autocomplete: "one-time-code" }], ["div", ...Array.from({ length: 6 }, (_, i) => box(i))]]];
+  assert.strictEqual(run(beside, LOGIN, { emailCode: true, code: "482913" }).res.reason, "code-field-unknown");
+  // an authenticator page with split boxes is still a stop line
+  const totp = ["body", ["h1", "Two-factor authentication"], ["p", "Enter the code from your authenticator app"], ["form", ["div", ...Array.from({ length: 6 }, (_, i) => box(i))]]];
+  assert.strictEqual(run(totp, LOGIN, { emailCode: true, code: "482913" }).res.reason, "authenticator");
+});
+
+test("split code boxes: a site that spreads a pasted code over its boxes gets one paste into the first box", () => {
+  const { doc } = run(splitPage(), LOGIN, { emailCode: true });
+  let pastes = 0;
+  doc.querySelector("#d0").addEventListener("paste", (e) => {
+    pastes++;
+    const t = e.clipboardData && e.clipboardData.getData("text/plain");
+    [...String(t || "")].forEach((ch, i) => { const el = doc.querySelector(`#d${i}`); if (el) el.value = ch; });
+  });
+  const hadDT = typeof globalThis.DataTransfer === "function", hadCE = typeof globalThis.ClipboardEvent === "function";
+  if (!hadDT) globalThis.DataTransfer = class { constructor() { this.d = {}; } setData(k, v) { this.d[k] = v; } getData(k) { return this.d[k]; } };
+  if (!hadCE) globalThis.ClipboardEvent = class { constructor(type, o = {}) { Object.assign(this, o); this.type = type; this.bubbles = !!o.bubbles; } };
+  try {
+    const res = S.signInPage({ where: "site", provider: null, profile: ME, providers: [], domains: ["example.com"], policy: ALL, tried: {}, emailCode: true, code: "482913" });
+    assert.deepStrictEqual(res, { route: "email-code", outcome: "filled" });
+    assert.strictEqual(pastes, 1);
+    assert.strictEqual(digits(doc), "482913");
+  } finally {
+    if (!hadDT) delete globalThis.DataTransfer;
+    if (!hadCE) delete globalThis.ClipboardEvent;
+  }
+});
+
+test("drive fill {code} on one box of a split code fills the whole group, one digit per box", () => {
+  const { doc } = run(splitPage(), LOGIN, { emailCode: true });
+  doc.querySelector("#d2").setAttribute("data-keystand-t", "kfill1");
+  const probe = S.signInPage({ where: "site", probe: true, mark: "kfill1", policy: ALL });
+  assert.strictEqual(probe.el, "code", "one box of the group is a code field");
+  const r = S.signInPage({ where: "site", fillCode: "482913", mark: "kfill1", policy: ALL });
+  assert.deepStrictEqual(r, { filled: true, boxes: 6 });
+  assert.strictEqual(digits(doc), "482913");
+  // a plain (non-code) field is refused
+  const page2 = ["body", ["h1", "Sign in"], ["form", ["input", { id: "n", name: "nickname" }], ["button", "Continue"]]];
+  const d2 = run(page2, LOGIN, {}).doc;
+  d2.querySelector("#n").setAttribute("data-keystand-t", "kfill2");
+  assert.deepStrictEqual(S.signInPage({ where: "site", fillCode: "482913", mark: "kfill2", policy: ALL }), { filled: false, why: "not-a-code-field" });
+  assert.strictEqual(d2.querySelector("#n").value, "");
+});

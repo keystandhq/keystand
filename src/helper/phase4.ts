@@ -28,6 +28,8 @@ import {
   jobMinEngine,
   keyFlags,
   listUrlOf,
+  pairIdRow,
+  pairSepOf,
   recipePrefix,
   recipeValidUntil,
   revokeGate,
@@ -142,14 +144,26 @@ export function recipePrefixRaw(recipe: any): string | null {
 }
 
 async function briefKeyRegex(h: Helper, site: string): Promise<string | null> {
+  return keyRegexOf(await briefOf(h, site));
+}
+
+/** The site's brief (~/.keystand/briefs first, then the checkout's briefs/), or null. */
+async function briefOf(h: Helper, site: string): Promise<Obj | null> {
+  if (!pyMatch(SITE_RE, site)) return null;
   for (const dir of [join(h.o.home, "briefs"), ...(h.o.repo ? [join(h.o.repo, "briefs")] : [])]) {
     try {
       const f = join(dir, `${site}.json`);
       if (!(await fs.exists(f))) continue;
-      return keyRegexOf(JSON.parse(await fs.readText(f)));
-    } catch { /* unreadable brief: no regex */ }
+      const b = JSON.parse(await fs.readText(f));
+      return b && typeof b === "object" ? b : null;
+    } catch { /* unreadable brief */ }
   }
   return null;
+}
+
+/** The id:secret separator of the site's keys, when its brief says they are such a pair (keyFormat.pair). */
+export async function briefPairSep(h: Helper, site: string): Promise<string | null> {
+  return pairSepOf(await briefOf(h, site));
 }
 
 export async function getRoute(h: Helper, b: Obj): Promise<Res> {
@@ -368,7 +382,10 @@ export async function getRoute(h: Helper, b: Obj): Promise<Res> {
       }
       // no masked key, row text or attribute id, but the site shows its own key id as text (Cartesia's shortened
       // internal id) in the one new row, next to our label: that id plus the name pins the row (textIdFor)
-      const textId = !newRows.length && news.length === 1 && lab ? textIdFor(news[0], key, lab) : null;
+      // an id:secret key (fal): the row's id may be a piece of the public id half (the brief's keyFormat.pair)
+      const textId = !newRows.length && news.length === 1 && lab
+        ? textIdFor(news[0], key, lab, await briefPairSep(h, site))
+        : null;
       if (textId) {
         newRows = news;
         byId = true;
@@ -686,11 +703,20 @@ export async function matchRoute(h: Helper, b: Obj): Promise<Res> {
       );
       if (hit.length === 1) [row, how] = [hit[0], ["text-id+name", e.siteRecord.confidence]];
     }
+    // an id:secret key (the brief's keyFormat.pair, fal): exactly one row shows a piece (6+ characters) of our key's
+    // public id half, the site's own key id: strong, as a mask with 6+ visible characters fitting one row
+    let pairTid: string | null = null;
+    if (!row) {
+      const hit = pairIdRow(rows, key, await briefPairSep(h, e.site));
+      if (hit) [row, how, pairTid] = [hit[0], ["pair-id", "strong"], hit[1]];
+    }
     let rec: Obj | null = null;
     if (row) {
       rec = siteRecord(row, how[0], how[1], { rows, key, rowMatch: how[0] === "label+key-suffix" ? rowMatch : null });
       if (known) rec.matchedBy = e.siteRecord.matchedBy + " + site-key-id";
       if (how[0] === "text-id+name" && !rec.rowBy) Object.assign(rec, { textId: tid, rowBy: "textId" });
+      // a revoke by it still needs our key's name in that one row (revokeIdentity: rowBy textId needs a label)
+      if (how[0] === "pair-id" && !rec.rowBy && pairTid) Object.assign(rec, { textId: pairTid, rowBy: "textId" });
       if (listUrl) rec.listUrl = listUrl;
       await fl.ledger.update(e.id, (x) => {
         x.siteRecord = rec;

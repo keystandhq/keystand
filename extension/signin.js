@@ -350,6 +350,63 @@ function signInPage(arg) {
     || (el.getAttribute("inputmode") === "numeric" && /^[4-8]$/.test(el.getAttribute("maxlength") || ""));
   const codeFields = vis("input").filter((el) => codeLike(el) && !["hidden", "checkbox", "radio", "submit", "button", "password", "email", "tel"].includes(el.type));
   const splitBoxes = vis('input[maxlength="1"]').filter((el) => !["checkbox", "radio", "hidden"].includes(el.type));
+  // A one-time code split over one-character boxes (Zilliz: six boxes, one digit each) is ONE code field: 4 to 8
+  // visible text/tel/number inputs that each take one character, next to each other (no other field between them, the
+  // same form, their common parent at most 3 levels up). Never password boxes. Exactly one such group, else
+  // "several" (the human's) or null.
+  const codeGroup = (() => {
+    const one = (el) => el.getAttribute("maxlength") === "1" || el.maxLength === 1;
+    const typeOk = (el) => ["text", "tel", "number", ""].includes(String(el.getAttribute("type") || "").toLowerCase());
+    const fields = vis("input, textarea, select").filter((el) => !["hidden", "checkbox", "radio", "submit", "button", "image", "reset"].includes(String(el.type || "").toLowerCase()));
+    const depth = (anc, el) => { let d = 0; for (let q = el.parentElement; q && q !== anc; q = q.parentElement) d++; return d; };
+    const near = (x, y) => {
+      let p = x.parentElement;
+      for (let i = 0; p && i < 3; p = p.parentElement, i++) if (p.contains(y)) return depth(p, y) < 3;
+      return false;
+    };
+    const groups = [];
+    let run = [];
+    for (const el of fields) {
+      const ok = String(el.tagName).toUpperCase() === "INPUT" && one(el) && typeOk(el);
+      if (!ok) { if (run.length) groups.push(run); run = []; continue; }
+      const prev = run[run.length - 1];
+      if (prev && (prev.form !== el.form || !near(prev, el))) { groups.push(run); run = []; }
+      run.push(el);
+    }
+    if (run.length) groups.push(run);
+    const fit = groups.filter((g) => g.length >= 4 && g.length <= 8);
+    return fit.length === 1 ? fit[0] : fit.length > 1 ? "several" : null;
+  })();
+  const inGroup = (el) => Array.isArray(codeGroup) && codeGroup.includes(el);
+  // Types the code into the group, one character per box: first as one paste into the first box (sites that spread a
+  // pasted code over the boxes themselves), else each box gets its digit with the key and input events typing makes.
+  // true when every box then holds its character (these are code boxes, never a password).
+  const fillGroup = (boxes, code) => {
+    const chars = [...String(code)];
+    if (chars.length !== boxes.length) return false;
+    const holds = () => boxes.every((b, i) => b.value === chars[i]);
+    try { boxes[0].focus(); } catch (_) {}
+    try {
+      const dt = new DataTransfer();
+      dt.setData("text/plain", String(code));
+      boxes[0].dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true, composed: true }));
+    } catch (_) { /* no DataTransfer: type instead */ }
+    if (holds()) return true;
+    boxes.forEach((b, i) => {
+      const ch = chars[i];
+      const o = { key: ch, code: /\d/.test(ch) ? `Digit${ch}` : `Key${ch.toUpperCase()}`, bubbles: true, cancelable: true, composed: true };
+      try { b.focus(); } catch (_) {}
+      const key = (type) => { try { b.dispatchEvent(new KeyboardEvent(type, o)); } catch (_) { /* no KeyboardEvent */ } };
+      key("keydown");
+      try { b.dispatchEvent(new InputEvent("beforeinput", { data: ch, inputType: "insertText", bubbles: true, cancelable: true, composed: true })); } catch (_) {}
+      const d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(b), "value");
+      if (d && d.set) d.set.call(b, ch); else b.value = ch;
+      try { b.dispatchEvent(new InputEvent("input", { data: ch, inputType: "insertText", bubbles: true, composed: true })); } catch (_) { b.dispatchEvent(new Event("input", { bubbles: true })); }
+      key("keyup");
+      b.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    return holds();
+  };
   let paySignal = null;
   const stopLine = (() => {
     const captcha = all(CAPTCHA_SEL).filter((el) => !quiet(el) && shown(el));
@@ -366,9 +423,10 @@ function signInPage(arg) {
       : null;
     if (paySignal) return "payment";
     if (heads.some((h) => PASSKEY.test(h))) return "passkey";
-    const tel = vis('input[type=tel], input[autocomplete^=tel], input[name*=phone i], input[id*=phone i]');
+    // (a split code group's boxes are often type=tel: a code field, not a phone number)
+    const tel = vis('input[type=tel], input[autocomplete^=tel], input[name*=phone i], input[id*=phone i]').filter((el) => !inGroup(el));
     if (tel.length || heads.some((h) => /\b(phone|sms|text message|mobile number)\b/.test(h))) return "phone";
-    if ((codeFields.length || splitBoxes.length >= 4) && /\b(authenticator|two-factor|2fa|2-step|two-step|totp|verification app|recovery code|backup code)\b/.test(bodyText)) {
+    if ((codeFields.length || splitBoxes.length >= 4 || codeGroup) && /\b(authenticator|two-factor|2fa|2-step|two-step|totp|verification app|recovery code|backup code)\b/.test(bodyText)) {
       return "authenticator";
     }
     return null;
@@ -453,6 +511,7 @@ function signInPage(arg) {
       if (tag === "input" && type === "password") kind = "password";
       else if (el.closest(CAPTCHA_SEL) || tag === "iframe") kind = "captcha";
       else if (/^cc-/.test(ac) || el.closest('[data-stripe], [class*=stripe i], [class*=braintree i]')) kind = "payment";
+      else if (tag === "input" && inGroup(el)) kind = "code"; // one box of a split code: the group is the code field
       else if ((tag === "input" && (type === "tel" || /^tel/.test(ac))) || /\b(phone|mobile|sms)\b/.test(attrs)) kind = "phone";
       else if (PASSKEY.test(own) || PASSKEY.test(attrs)) kind = "passkey";
       else if (tag === "input" && type === "checkbox") kind = TERMS_RE.test(own) || TERMS_RE.test(lower(el.parentElement ? el.parentElement.innerText : "")) ? "terms" : "checkbox";
@@ -464,6 +523,18 @@ function signInPage(arg) {
     return { probe: true, stop: stopLine, signup: signupPage, ...(combined ? { combined: true } : {}), termsGate: termsUpdate && !vis("nav, aside, [role=navigation]").length, el: kind, ...(kind === "sso" ? { provider: ssoOf(el) } : {}) };
   }
   if (stopLine) return { ...stop("none", stopLine), ...(paySignal && stopLine === "payment" ? { signal: paySignal } : {}) };
+  // Drive `fill <ref> {code}` (background.js, after loginTargetProblem said the marked element is a code field): the
+  // emailed code into that field, or, when it is one box of a split code, one character per box of its group.
+  if (a.fillCode != null) {
+    const markSel = `[data-keystand-t="${String(a.mark || "").replace(/["\\]/g, "")}"]`;
+    const el = all(markSel)[0] || null;
+    if (!el || String(el.tagName).toUpperCase() !== "INPUT") return { filled: false, why: "no-field" };
+    if (inGroup(el)) return fillGroup(codeGroup, String(a.fillCode)) ? { filled: true, boxes: codeGroup.length } : { filled: false, why: "group-not-filled" };
+    if (!codeFields.includes(el)) return { filled: false, why: "not-a-code-field" };
+    try { el.focus(); } catch (_) {}
+    setValue(el, String(a.fillCode));
+    return { filled: true, boxes: 1 };
+  }
   const pw = vis('input[type="password"]');
   // Google's one-line consent: "To continue, Google will share your name, email address, language preference, and
   // profile picture with X." (on the chooser itself for a first sign-up)
@@ -723,10 +794,13 @@ function signInPage(arg) {
     }
   }
   // (c) an emailed code
-  if (allow("email") && (codeFields.length || splitBoxes.length >= 4)) {
+  if (allow("email") && (codeFields.length || splitBoxes.length >= 4 || codeGroup)) {
     if (!pol.email_codes) return stop("email-code", "policy");
     if (!a.emailCode) return stop("email-code", "email-code-unconfigured");
-    if (codeFields.length !== 1 || splitBoxes.length >= 4) return stop("email-code", "code-field-unknown");
+    // the code field: one split-box group and no other code field, or exactly one code field and no stray boxes
+    const singles = codeFields.filter((el) => !inGroup(el));
+    const group = Array.isArray(codeGroup) && !singles.length ? codeGroup : null;
+    if (!group && (codeGroup || singles.length !== 1 || splitBoxes.length >= 4)) return stop("email-code", "code-field-unknown");
     if (tried.code) return stop("email-code", "code-rejected");
     if (!a.code) {
       // A form that shows its code box next to the email box (Kimi): no code has been asked for yet, so the
@@ -735,8 +809,11 @@ function signInPage(arg) {
       if (!(emailBox.length === 1 && !tried.email && !pw.length && a.profile)) return { route: "email-code", outcome: "need-code" };
     }
     if (a.code) {
-    const form = codeFields[0].closest("form") || document.body;
-    setValue(codeFields[0], String(a.code));
+    const first = group ? group[0] : singles[0];
+    const form = first.closest("form") || document.body;
+    if (group) {
+      if (!fillGroup(group, String(a.code))) return stop("email-code", "code-field-unknown");
+    } else setValue(first, String(a.code));
     const sub = vis("button, input[type=submit], [role=button]", form).filter((b) => !disabled(b) && /^(verify|continue|submit|sign ?in|log ?in|next|confirm|done)\b/i.test(label(b)) && !/\bwith\b/i.test(label(b)));
     if (sub.length === 1) click(sub[0]);
     return { route: "email-code", outcome: "filled" };

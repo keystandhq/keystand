@@ -5017,6 +5017,7 @@ def main():
     rc.add_argument("site_key_id")
     rc.add_argument("text")
     rc.add_argument("--confirm", help="answer a native confirm popup: OK only if its message contains this text (use NONE to always decline)")
+    rc.add_argument("--name", help="the key's name in that row: an id the row shows only as text (keystand rows: textIds) pins the row with it")
     rw = sub.add_parser("rows", help="list key rows on a keys page (masked display, ids)")
     rw.add_argument("url", nargs="?")
     c = sub.add_parser("click", help="click a button or link by its visible text")
@@ -5171,7 +5172,8 @@ def main():
     else:
         body = {"cmd": a.cmd, "args": {}}
         if a.cmd == "rowclick":
-            body["args"] = {"siteKeyId": a.site_key_id, "text": a.text, "autoConfirm": a.confirm}
+            body["args"] = {"siteKeyId": a.site_key_id, "text": a.text, "autoConfirm": a.confirm,
+                            **({"name": a.name} if a.name else {})}
         elif a.cmd == "match":
             body = {"cmd": "match", "id": a.id}
         elif a.cmd == "rows":

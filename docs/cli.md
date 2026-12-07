@@ -115,7 +115,9 @@ keystand session status [--session NAME]   # the session's tab: active, visible,
 # --session NAME (any case; stored lowercase): this agent's own session and tab, for session, drive and learn commands
 keystand readkey [--prefix P] [--var V] [--env F] [--to T] [--label L]   # the key the approved `click <ref> --mint`
                                      # made, into the stores; only a key that appeared after that click counts
-keystand rowclick <siteKeyId> "<text>" [--confirm text|NONE]   # delete/revoke-like text: approved in the popup
+keystand rowclick <siteKeyId> "<text>" [--confirm text|NONE] [--name KEYNAME]   # delete/revoke-like text: approved in
+                                     # the popup; an id the row shows only as text (rows: textIds) needs --name, the
+                                     # key's name, in that one row and no other
 keystand openlink "<text>" | tabs | closetabs [hosts] | tidytabs | clear   # the session's domains only
 keystand save <site> [--var V]         # write your own recipe from the learn session (= learn finish)
 keystand-py info | open <url> [--fresh] | click "<text>" [--mint] | fill <sel> <val>   [--session ID: own work tab]

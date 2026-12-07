@@ -119,6 +119,14 @@ export async function driveExtraPre(h: Helper, s: Session, cmd: string, b: Obj, 
     }
     args.siteKeyId = id;
     args.text = text;
+    // the key's name on the site: lets an id the row shows only as text (listKeyRows textIds) pin it, never alone
+    if (b.name != null) {
+      const nm = b.name;
+      if (typeof nm !== "string" || !nm.trim() || nm.length > 80 || keyRe("").test(nm)) {
+        return [400, { error: "rowclick --name: the key's name as the row shows it (at most 80 characters)" }];
+      }
+      args.name = nm;
+    }
     if (typeof b.confirm === "string" && b.confirm.length <= 80) args.autoConfirm = b.confirm;
     if (DESTRUCTIVE.test(text) || DESTRUCTIVE.test(String(b.confirm ?? ""))) { // a revoke the human didn't make
       // delete_click_approval (docs/settings.md) may stand in for the popup click; the row is still found by its own

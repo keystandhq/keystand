@@ -7,6 +7,10 @@
 // behind "Show key"; a mint that does nothing; lazy rows; a toast with Undo; a cookie banner; a promo modal; a docs
 // link named like the create action; a looser light-DOM match beside a shadow-root button; a copy of the create label
 // in a closed <details>; row Delete buttons or row menus with a typed-confirmation dialog.
+// Row pinning (2026-12-08): rows whose "created" time ticks (relTime), a create button that mints on the first click
+// (firstClickMint, Hyperbolic), rows that show only the last 4 characters (rowDisplay "last4"), an overview page with a
+// usage table before the keys list (/home), rows no attribute identifies (noRowIds), and a split one-digit code page
+// (/verify, Zilliz).
 "use strict";
 const crypto = require("node:crypto");
 const { Perturb } = require("../perturb.js");
@@ -61,10 +65,11 @@ function keylab(cfg = {}, P = new Perturb(null)) {
   const d = { createVia: "button", createLabel: CREATE_LABELS[0], dialogDelay: 0, mintDisabledUntilTyped: true, mintLabel: "Create key",
     mintMode: "ok", reveal: "inline", cookieBanner: false, promo: false, promoDelay: 600, docsLink: false, lazyRows: 0, toast: false,
     revoke: { via: "button", confirmType: "DELETE", dialogNames: "ours" }, ...c.dash };
-  const state = { keys: [], minted: 0, deleted: [], mintRequests: 0 };
+  const state = { keys: [], minted: 0, deleted: [], mintRequests: 0, verified: [] };
   for (const r of c.seedRows || []) {
     const k = fakeKey();
-    state.keys.push({ id: "kid_" + crypto.randomBytes(5).toString("hex"), name: r.name, key: k, display: r.display || display(k), created: "2026-11-30" });
+    state.keys.push({ id: "kid_" + crypto.randomBytes(5).toString("hex"), name: r.name, key: k, display: r.display || display(k), created: "2026-11-30",
+      createdMs: Date.now() - 1000 * (10 + 10 * state.keys.length) });
   }
 
   const loginPage = () => {
@@ -169,6 +174,42 @@ window.addEventListener("message", function (e) {
 <script>${dashJs(d, P)}</script>`);
   };
 
+  // An overview page before the keys list (BFL-style multi-page flow): a usage table of generic rows, and the nav link
+  // to the keys page.
+  const homePage = () => layout("Overview · Keylab", P, `
+<div class="shell"><nav class="${P.cls()}"><a href="/home" aria-current="page">Overview</a><a href="/keys" data-lab="nav-keys">API keys</a><a href="/usage">Usage</a><a href="/billing">Billing</a><button data-lab="sign-out">Sign out</button></nav>
+<main><h1>Overview</h1><table><thead><tr><th>Model</th><th>Requests</th></tr></thead><tbody>
+<tr><td>keylab-small</td><td>1,204</td></tr><tr><td>keylab-large</td><td>88</td></tr><tr><td>keylab-embed</td><td>9,310</td></tr></tbody></table></main></div>`);
+
+  // A one-time code split over six one-digit boxes (Zilliz), React-style: the code is the page's own state, built
+  // from input events (v=typed) or only from a paste into the first box, which spreads it (v=paste: typed digits
+  // are ignored). Verify posts the state's code.
+  const verifyPage = (v) => layout("Verify · Keylab", P, `
+<div class="login"><h1>Check your email</h1><p>Enter the 6-digit code we sent you</p>
+<form id="otp" onsubmit="return false"><div class="otp" style="display:flex;gap:6px"></div><button type="submit" data-lab="otp-verify">Verify</button></form></div>
+<script>
+var V = ${JSON.stringify(v)}, digits = ["", "", "", "", "", ""];
+var row = document.querySelector(".otp");
+var boxes = digits.map(function (_, i) {
+  var el = h("input", { type: "tel", inputmode: "numeric", maxlength: "1", "aria-label": "Digit " + (i + 1), "data-lab": "otp-" + i, style: "width:32px" });
+  el.addEventListener("input", function () {
+    if (V === "paste") { el.value = digits[i]; return; }
+    digits[i] = el.value.slice(-1); el.value = digits[i];
+    if (digits[i] && boxes[i + 1]) boxes[i + 1].focus();
+  });
+  if (i === 0) el.addEventListener("paste", function (e) {
+    e.preventDefault();
+    var t = (e.clipboardData && e.clipboardData.getData("text/plain")) || "";
+    t.replace(/\\D/g, "").slice(0, 6).split("").forEach(function (ch, j) { digits[j] = ch; boxes[j].value = ch; });
+  });
+  row.append(h("div", { class: "cell" }, el));
+  return el;
+});
+document.getElementById("otp").addEventListener("submit", function () {
+  fetch("/api/verify", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: digits.join("") }) });
+});
+</script>`);
+
   const handler = async ({ method, url, body, cookies }) => {
     const p = url.pathname;
     const signedIn = !!cookies.lab_session;
@@ -178,6 +219,13 @@ window.addEventListener("message", function (e) {
       return { redirect: c.after, headers: { "set-cookie": "lab_session=lab; Path=/; Secure; SameSite=Lax" } };
     }
     if (p === "/onboarding/plan") return planPage();
+    if (p === "/home") return signedIn ? homePage() : { redirect: "/login" };
+    if (p === "/verify") return verifyPage(url.searchParams.get("v") || "typed");
+    if (p === "/api/verify" && method === "POST") {
+      const code = (() => { try { return String(JSON.parse(body).code); } catch (_) { return ""; } })();
+      state.verified.push(code);
+      return { json: { ok: true } };
+    }
     if (p === "/app") return appPage(url.searchParams.get("v") || "plain", signedIn);
     if (p === "/auth/popup-callback") {
       if (url.searchParams.get("error")) return layout("Keylab", P, `<script>window.close();</script>`);
@@ -190,7 +238,7 @@ window.addEventListener("message", function (e) {
       if (d.mintMode === "error") return { status: 500, json: { error: "Something went wrong" } };
       const name = (() => { try { return JSON.parse(body).name; } catch (_) { return "?"; } })();
       const k = fakeKey();
-      const row = { id: "kid_" + crypto.randomBytes(5).toString("hex"), name, key: k, display: display(k), created: "2026-12-07" };
+      const row = { id: "kid_" + crypto.randomBytes(5).toString("hex"), name, key: k, display: display(k), created: "2026-12-07", createdMs: Date.now() };
       state.keys.push(row);
       state.minted++;
       return { json: { id: row.id, key: k, display: row.display, name } };
@@ -205,7 +253,7 @@ window.addEventListener("message", function (e) {
     return null;
   };
   const docs = () => layout("Docs · Keylab", P, `<main><h1>Create an API key</h1><p>Open the dashboard and press the button.</p></main>`);
-  return { host: HOST, handler, docs, state, recipe: (o) => recipe(d, o) };
+  return { host: HOST, handler, docs, state, recipe: (o) => recipe(d, o), recipeV2: (o) => recipeV2(d, o) };
 }
 
 // The page's behaviour, as a React-ish app would do it: state in JS, DOM rebuilt on changes, portals for menus and
@@ -228,13 +276,28 @@ function renderRows() {
     rows.forEach(function (r) {
       var actions = D.revoke.via === "menu"
         ? h("button", { "data-lab": "row-menu:" + r.id, "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": "Actions for " + r.name, onpointerdown: function (e) { openRowMenu(e.currentTarget, r); } }, "⋯")
-        : h("button", { "data-lab": "row-delete:" + r.id, onclick: function () { openConfirm(r); } }, "Delete");
+        : h("button", { "data-lab": D.noRowIds ? "row-delete" : "row-delete:" + r.id, onclick: function () { openConfirm(r); } }, "Delete");
       // rowStyle "text" (Cartesia): no id attribute and no masked key; the row shows the site's own id as text
       var textRow = D.rowStyle === "text";
-      tb.append(h("tr", textRow ? { class: D.rowCls } : { "data-key-id": r.id, class: D.rowCls }, h("td", {}, h("span", { text: r.name })), h("td", {}, h("code", { text: textRow ? "sid" + r.id.slice(4, 12) + "42" : r.display })), h("td", { text: r.created }), h("td", {}, actions)));
+      // rowDisplay "last4" (Hyperbolic): the row shows only the key's last 4 characters behind bullets
+      var shown = textRow ? "sid" + r.id.slice(4, 12) + "42" : D.rowDisplay === "last4" ? "••••••••" + r.display.slice(-4) : r.display;
+      // relTime: "Created 12 seconds ago", ticking (an old row's text changes between two looks)
+      // (the timestamp stays in JS, not in an attribute: an attribute would identify the row)
+      var when = D.relTime ? h("td", { text: rel(r.createdMs) }) : h("td", { text: r.created });
+      if (D.relTime) ticking.push([when, r.createdMs]);
+      // noRowIds: no attribute in the row names the key (the same data-lab on every row's button)
+      tb.append(h("tr", textRow || D.noRowIds ? { class: D.rowCls } : { "data-key-id": r.id, class: D.rowCls }, h("td", {}, h("span", { text: r.name })), h("td", {}, h("code", { text: shown })), when, h("td", {}, actions)));
     });
   });
 }
+var ticking = [];
+function rel(ms) {
+  var s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  return s < 3 ? "Created just now" : "Created " + s + " seconds ago";
+}
+if (D.relTime) setInterval(function () {
+  ticking.forEach(function (x) { if (x[0].isConnected) x[0].textContent = rel(x[1]); });
+}, 1000);
 function openRowMenu(btn, r) {
   if (btn.getAttribute("aria-expanded") === "true") return;
   closeAll();
@@ -269,6 +332,12 @@ function openConfirm(r) {
 function openCreate() {
   if (dialogOpen) return;
   dialogOpen = true;
+  if (D.firstClickMint) { // Hyperbolic: no form, the create button itself makes the key
+    var box0 = h("div", { role: "dialog", "aria-modal": "true", "aria-label": "API Key Created" }, h("p", { text: "Creating…" }));
+    portal.append(box0);
+    api("POST", "/api/keys", { name: "Secret key" }).then(function (k) { setTimeout(function () { showKey(box0, k); }, 300); });
+    return;
+  }
   setTimeout(function () {
     var name = h("input", { name: "name", "data-lab": "name-input", placeholder: "My key", autocomplete: "off" });
     var mint = h("button", { "data-lab": "mint", disabled: D.mintDisabledUntilTyped, type: "button" }, D.mintLabel);
@@ -337,20 +406,38 @@ setTimeout(renderRows, D.lazyRows);
 // The v1 recipe for this dashboard, as a learned recipe would read.
 function recipe(d, o = {}) {
   const steps = [];
+  if (o.viaHome) steps.push({ action: "click", selector: null, text: "API keys" });
   if (d.createVia === "menu") steps.push({ action: "click", selector: null, text: "Actions" });
-  steps.push({ action: "click", selector: null, text: o.createText || CREATE_LABELS, ...(o.expect ? { expect: "[role=dialog] input[name=name]" } : {}) });
-  steps.push({ action: "fill", selector: "[role=dialog] input[name=name]", value: "{label}" });
-  steps.push({ action: "click", selector: null, text: d.mintLabel, mints: true });
+  if (d.firstClickMint) steps.push({ action: "click", selector: null, text: o.createText || d.createLabel, mints: true });
+  else {
+    steps.push({ action: "click", selector: null, text: o.createText || CREATE_LABELS, ...(o.expect ? { expect: "[role=dialog] input[name=name]" } : {}) });
+    steps.push({ action: "fill", selector: "[role=dialog] input[name=name]", value: "{label}" });
+    steps.push({ action: "click", selector: null, text: d.mintLabel, mints: true });
+  }
   steps.push({ action: "readKey", prefix: "lab_", selector: null, ...(d.reveal === "show" ? { reveal: { text: "Show key" } } : {}) });
   steps.push({ action: "click", selector: null, text: "Done" });
   return {
     site: "keylab", domains: DOMAINS, envVar: "KEYLAB_API_KEY",
-    startUrl: o.startUrl || `https://${HOST}/keys`, keysPage: `https://${HOST}/keys`,
+    startUrl: o.startUrl || `https://${HOST}${o.viaHome ? "/home" : "/keys"}`, keysPage: `https://${HOST}/keys`,
     loginPatterns: ["/login", "/signup", "accounts.google.com"],
     signIn: { sso: ["google", "github", "microsoft"] },
     steps,
     revoke: { rowButton: d.revoke.via === "menu" ? "Actions for" : "Delete", menuItem: d.revoke.via === "menu" ? "Revoke key" : null, confirmButton: "Delete key", ...(d.revoke.confirmType ? { confirmType: d.revoke.confirmType } : {}) },
   };
+}
+
+// The same recipe in format v2 (keystand.recipe/2), as `recipe convert` writes it: text targets, the mint and readKey
+// (with its reveal) as keystand steps.
+function recipeV2(d, o = {}) {
+  const v1 = recipe(d, o);
+  const sel = (t) => [].concat(t).map((x) => [`text/${x}`]);
+  const steps = v1.steps.map((st) => {
+    if (st.action === "readKey") return { type: "customStep", name: "keystand.readKey", parameters: { prefix: st.prefix, ...(st.reveal ? { reveal: st.reveal } : {}) } };
+    if (st.action === "fill") return { type: "customStep", name: "keystand.fill", parameters: { selectors: [[st.selector]], value: st.value } };
+    if (st.mints) return { type: "customStep", name: "keystand.mint", parameters: { selectors: sel(st.text) } };
+    return { type: "click", selectors: sel(st.text) };
+  });
+  return { ...v1, format: "keystand.recipe/2", steps };
 }
 
 module.exports = { keylab, fakeKey, HOST, DOMAINS, CREATE_LABELS };

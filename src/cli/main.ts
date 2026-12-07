@@ -96,6 +96,7 @@ const VALUED = new Set([
   "--feed-version",
   "--confirm",
   "--hosts",
+  "--name", // rowclick: the key's name on the site (a row pinned by the id it shows as text)
   // init / copy (onboarding)
   "--store",
   "--wiring",
@@ -439,7 +440,7 @@ usage:
   keystand open <url> | snapshot | look | click <ref> [--mint] | fill <ref> <value> | rows | info   (in a session)
   keystand signin [--route sso|email|autofill|auto] [--email-from S]   sign in on the session tab (policy-gated; keystand settings)
   keystand readkey [--prefix P] [--var V] [--env F] [--to T] [--label L]   the key the --mint click made -> stores
-  keystand rowclick <site key id> <text> [--confirm T] | openlink <text> | tabs | closetabs [hosts] | tidytabs | clear
+  keystand rowclick <site key id> <text> [--confirm T] [--name KEYNAME] | openlink <text> | tabs | closetabs [hosts] | tidytabs | clear
   keystand save <site> [--var V]      write the user recipe from the learn session (= learn finish)
   keystand gmail-code [--from S] [--since MIN] [--u N] [--profile P]   read the newest emailed verification code (read-only; types nothing)
   keystand info <site> [--json]       what a key from the site can do (its brief)

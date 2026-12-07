@@ -73,6 +73,15 @@ function looksLikeLogin() {
   const signedIn = ctrls.some((b) => /^(sign ?out|log ?out|logout|signout)\b/i.test(label(b)));
   const navLinks = [...document.querySelectorAll("nav a, [role=navigation] a, aside a, nav button, aside button")].filter(visible).length;
   const appPage = !loginUrl && (signedIn || navLinks >= 4);
+  // A page whose path IS a sign-in path (/signin, /sign-in, /login, /log-in, /auth; after a locale or an auth/account
+  // folder at most; any query: Weaviate's /signin?next=...) is a login page even when its form isn't in the page's own
+  // DOM (drawn in a same-origin frame, or not drawn yet), unless it shows a signed-in app (Sign out, app navigation).
+  let loginPath = false;
+  try {
+    loginPath = /^(?:\/[a-z]{2}(?:-[a-z]{2})?)?(?:\/(?:auth|account|accounts|u|users?|identity|id))?\/(?:log-?in|sign-?in|auth)\/?$/i
+      .test(new URL(String(location.href)).pathname);
+  } catch (_) { /* no URL */ }
+  if (loginPath && !signedIn && navLinks < 4) return true;
   // A sign-in dialog over an app page (Jina: "Log in" opens a modal with "Continue with Google" and an email field).
   // An open, visible, non-cookie dialog that asks to sign in (its heading, label, a short line of its own text, a
   // sign-in button, or a provider button that itself says "Log in with ...") and offers a provider button, or an email
@@ -1221,11 +1230,16 @@ async function listKeyRows(opts) {
       t.dispatchEvent(new MouseEvent("mousemove", o));
     }
   };
+  // opts.pageOnly (a run's "before"/"after" pictures, and newRow): the page's own list only, never what an open
+  // dialog shows (the create dialog's masked key, a presets table inside it): those are not key rows.
+  const pageOnly = !!(opts && (opts.pageOnly || opts.newRow));
+  const DIALOG = '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]';
+  const inDialog = (el) => pageOnly && !!el.closest(DIALOG);
   // Smallest visible elements whose text contains exactly one masked key
   // (the prefix and the dots are often in separate text nodes).
   const hits = [...document.body.querySelectorAll("*")].filter((el) =>
     el.offsetParent !== null && masks(el.innerText).length === 1 &&
-    ![...el.children].some((c) => masks(c.innerText).length));
+    ![...el.children].some((c) => masks(c.innerText).length) && !inDialog(el));
   const reactKey = (el) => {
     const f = Object.keys(el).find((k) => k.startsWith("__reactFiber$"));
     for (let fib = f && el[f], i = 0; fib && i < 12; fib = fib.return, i++) {
@@ -1253,7 +1267,7 @@ async function listKeyRows(opts) {
       return !!span || (EMPTY.test(t) && t.length < 200 && !el.querySelector("button, [role=button], a[href]"));
     };
     const cands = [...document.body.querySelectorAll("tbody > tr, [role=row]")].filter((el) =>
-      visible(el) && !el.querySelector("th, [role=columnheader]") && (el.innerText || "").trim() && !emptyRow(el));
+      visible(el) && !el.querySelector("th, [role=columnheader]") && (el.innerText || "").trim() && !emptyRow(el) && !inDialog(el));
     for (const el of cands) if (!cands.some((o) => o !== el && el.contains(o))) found.push([el, null]);
   }
   const rows = [];
@@ -1308,7 +1322,11 @@ async function listKeyRows(opts) {
     // Only an id carried by this one row identifies it (as background.js newRowsOf).
     const prev = Array.isArray(opts.newRow.before) ? opts.newRow.before : [];
     const own = (r) => r.ids.filter((i) => !i.includes("[KEY-LIKE") && rows.filter((o) => o.ids.includes(i)).length === 1);
-    const same = (p, r) => own(r).some((i) => p.ids.includes(i)) || (p.display === r.display && p.text === r.text);
+    // relative times tick between two looks ("2 minutes ago"): not a new row (background.js rowStable, same rule)
+    const VOL = /\b(?:just now|right now|(?:about |almost |over |less than )?(?:a few|an?|one|\d+)\s*(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?|w|wks?|weeks?|mo|mos|months?|y|yrs?|years?)\s+ago)\b/gi;
+    const stable = (t) => String(t || "").replace(VOL, "~");
+    const same = (p, r) => own(r).some((i) => (p.ids || []).includes(i)) || (p.display === r.display && stable(p.text) === stable(r.text))
+      || (r.textIds || []).some((t) => (p.textIds || []).includes(t));
     let fresh = rows.filter((r) => !prev.some((p) => same(p, r)));
     fresh = fresh.filter((r) => !fresh.some((o) => o !== r && r.el.contains(o.el)));
     const label = String(opts.newRow.label || "").replace(/\s+/g, "");

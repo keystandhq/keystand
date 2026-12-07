@@ -40,13 +40,23 @@ export class MintFailed extends Error {
   }
 }
 
-/** Enough to match the site's masked row; not enough to use. Short keys: length only. */
-/** prefix null (a recipe's readKey.prefix: null, a prefixless site) means the same as "": no prefix. */
-export function keyHint(key: string, prefix: string | null = ""): string {
+export const HINT_HEAD = 8, HINT_TAIL = 4;
+
+/** Enough to tell keys apart; not enough to use: at most the first 8 and the last 4 characters, whatever the prefix
+ * (a long prefix such as sk_live_ leaves no random characters at the front). Short keys: length only. `prefix` is
+ * kept for callers (key_hint in keystand-py); it no longer widens the hint. */
+export function keyHint(key: string, _prefix: string | null = ""): string {
   const cp = [...key];
   if (cp.length < 20) return `(${cp.length} chars)`;
-  const n = prefix ? [...prefix].length : 0;
-  return `${cp.slice(0, n + 8).join("")}…${cp.slice(-4).join("")}`;
+  return `${cp.slice(0, HINT_HEAD).join("")}…${cp.slice(-HINT_TAIL).join("")}`;
+}
+
+/** An old ledger hint cut to the same shape (8 leading + 4 trailing characters); anything else unchanged. */
+export function clampHint<T>(hint: T): T | string {
+  if (typeof hint !== "string" || !hint.includes("…")) return hint;
+  const i = hint.indexOf("…");
+  const head = [...hint.slice(0, i)], tail = [...hint.slice(i + 1)];
+  return `${head.slice(0, HINT_HEAD).join("")}…${tail.slice(-HINT_TAIL).join("")}`;
 }
 
 /** The git toplevel above `start`, or `start` itself (config.project_root). */

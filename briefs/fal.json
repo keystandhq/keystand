@@ -37,8 +37,10 @@
     "value": {
       "prefix": null,
       "regex": "[A-Za-z0-9_-]{30,45}:[A-Za-z0-9_-]{24,40}",
-      "length": null
+      "length": null,
+      "pair": { "sep": ":" }
     },
+    "note": "An id:secret pair: the part before the colon is the key's public id (the keys page shows a short piece of it as the key ID); the part after it is the secret.",
     "source": "https://fal.ai/dashboard/keys",
     "fetchedAt": "2026-12-08",
     "confidence": "observed",

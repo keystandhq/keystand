@@ -179,6 +179,17 @@
                 }
               ]
             },
+            "pair": {
+              "description": "The key is a public id and a secret joined by sep (fal: <key id>:<secret>); the keys page may show a piece of the id half as the key's id",
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["sep"],
+              "properties": {
+                "sep": {
+                  "enum": [":", "|", "."]
+                }
+              }
+            },
             "note": {
               "type": "string"
             }

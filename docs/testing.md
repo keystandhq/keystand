@@ -114,7 +114,10 @@ How it works (`tests/e2e/lib/`):
   light-DOM match), a copy of the create label in a closed `<details>`,
   late dialogs, a mint button disabled until typing, reveal behind "Show key", a mint that does nothing or fails,
   lazy rows, toasts with Undo, cookie banner, promo modal, a docs link named like the action, row Delete or row menus
-  with typed-confirmation dialogs).
+  with typed-confirmation dialogs; for `scenarios/rowpin.lab.js`: a `/home` overview page with a usage table before
+  the keys list, "created N seconds ago" that ticks, rows no attribute identifies, a first-click mint, rows showing
+  only the last 4 characters, a v2 copy of the recipe, and a `/verify` page with six one-digit code boxes that take
+  typed digits or only a paste).
 - `perturb.js`: the seeded generator (wrapper divs, generated class names, label wording, element order, render
   delays 0–2 s, hidden decoys with the same label, extra iframes, zoom, dark mode; viewport, device scale and color
   scheme per run).

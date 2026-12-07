@@ -5,6 +5,10 @@ Where keys go after a mint (stores), what the ledger records, labels, permission
 ## Model
 
 - A **store** stores a key and, if it can, reads it back, finds Keystand items without a pointer, and deletes them. Built-in adapters only: **no webhook/http/exec/script store and no plugin loading, ever.**
+- The ledger's **hint** (the only place a masked hint lives) is at most the key's first 8 and last 4 characters,
+  whatever its prefix (`sk_live_…wxyz`: a long prefix leaves no random characters at the front), or `(N chars)` for a
+  key under 20 characters; every path that writes one (mint, import, the popup's manual paste, adopt, discover) uses
+  `key_hint` / `keyHint`.
 - A **pointer** in the ledger says where a copy lives: `{store, loc, scope, at}` with no secret and no file path. A project `.env` is `env:<project id>:<VAR>`, project id = `p-` + sha256(install_salt + git root or folder)[:8]; the salt is random in the config.
 - The **Keychain** (the recovery store: Keychain on macOS, `secret-tool` on Linux, or `"recovery"` in config) is one of every project's stores by default, first in the delivery order. Turn it off with `"keychain": false` in `~/.keystand/config.json` (every project) or in a project's `.keystand.json` (that project; `true` there turns it back on). Listing it by hand (`--to env,keychain`, `stores`) keeps it either way.
 - **Safety net:** a key the site shows only once must never be lost. If, after a mint, no chosen store that can read the key back got it (every chosen delivery failed, or only write-only stores were chosen and one failed), the key goes to the Keychain **temporarily**: a pointer with `"temp": true`, the failed deliveries stay in `entry.pending` (exit 3), and `keystand sync` delivers them from that copy and then deletes it (only an item with the Keystand marker and the matching id) once nothing is pending and a chosen readable store holds the key. If the safety-net copy becomes a chosen store later (a `get` that lists it), it stops being temporary. No plaintext-file fallback: with no Keychain and no chosen store that can read a key back, Keystand refuses to mint and says what to install, unlock or choose.

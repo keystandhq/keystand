@@ -572,6 +572,10 @@ export const REF: Record<string, Ref> = {
         "--confirm T",
         "The text of the confirm dialog's button; `NONE` declines a native confirm unless its text matches.",
       ],
+      [
+        "--name KEYNAME",
+        "The key's name as the row shows it. Lets an id the row shows only as text (not as an attribute) pick the row; that one row must also show this name.",
+      ],
       PROFILE,
       J,
     ],

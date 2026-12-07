@@ -4,10 +4,11 @@
 cd "$(dirname "$0")/.." || exit 1
 start=$(date +%s)
 fail=0
+failed=""
 step() { # name, command...
   name=$1; shift
   echo "== $name"
-  if ! "$@"; then echo "FAILED $name"; fail=1; fi
+  if ! "$@"; then echo "FAILED $name"; fail=1; failed="$failed $name"; fi
 }
 step deno-tests deno task test
 step python-tests python3 tools/test_py.py
@@ -21,5 +22,6 @@ step recipe-lint ./keystand-py recipe lint
 step schema python3 tools/schema_check.py
 step pii python3 tools/pii_check.py
 step site deno task site
-echo "full tier: $(( $(date +%s) - start ))s, $( [ $fail = 0 ] && echo 'all passed' || echo 'FAILURES above')"
+# (a log with FAILED lines and "all passed" is two runs writing one file: give each run its own log)
+echo "full tier: $(( $(date +%s) - start ))s, $( [ $fail = 0 ] && echo 'all passed' || echo "FAILURES above:$failed")"
 exit $fail
