@@ -1,0 +1,84 @@
+{
+  "site": "airtable",
+  "domains": [
+    "airtable.com",
+    "api.airtable.com"
+  ],
+  "envVar": "AIRTABLE_API_KEY",
+  "startUrl": "https://airtable.com/create/tokens",
+  "keysPage": "https://airtable.com/create/tokens",
+  "loginPatterns": [
+    "/login",
+    "accounts.google.com"
+  ],
+  "steps": [
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create token",
+      "note": "Button on personal access tokens overview opens /create/tokens/new"
+    },
+    {
+      "action": "fill",
+      "selector": "input[name='name'], input",
+      "value": "{label}",
+      "note": "Token Name field"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Add a scope",
+      "note": "Opens scope dropdown dialog"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "user.email:read",
+      "note": "Selects basic email read scope"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Add all resources",
+      "note": "Adds all workspaces and bases"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create token",
+      "mints": true,
+      "note": "Submits form and reveals dialog with once-shown pat token"
+    },
+    {
+      "action": "readKey",
+      "prefix": "pat",
+      "selector": "[role='dialog'] input",
+      "note": "Extracts token from dialog textbox"
+    }
+  ],
+  "check": {
+    "url": "https://api.airtable.com/v0/meta/whoami",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "GET /v0/meta/whoami with Bearer token; 200 on valid, 401 on bogus"
+  },
+  "revoke": {
+    "rowText": "{label} ({last4})",
+    "rowButton": "Delete",
+    "rowButtonSelector": "button[aria-label*='delete']",
+    "menuItem": null,
+    "nativeConfirm": null,
+    "confirmButton": "Delete",
+    "note": "Row delete button opens confirmation dialog."
+  },
+  "learnedBy": "maintainer",
+  "learnedAt": "2026-12-08T00:00:00Z",
+  "verified": {
+    "level": "minted",
+    "at": "2026-12-08",
+    "notes": "Live: signed in with Google SSO, walked token creation with user.email:read scope and resource assignment, minted pat... token, read to Keychain and .env, verified check against api.airtable.com."
+  },
+  "docs": [
+    "https://airtable.com/developers/web/api/introduction"
+  ]
+}

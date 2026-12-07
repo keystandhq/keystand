@@ -693,6 +693,49 @@
       "evidence": [
         "https://logfire.pydantic.dev/"
       ]
+    },
+    "railway": {
+      "domains": [
+        "backboard.railway.app",
+        "railway.app",
+        "railway.com"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://railway.com/account/tokens"
+      ]
+    },
+    "e2b": {
+      "domains": [
+        "api.e2b.dev",
+        "console.e2b.dev",
+        "e2b.dev"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://console.e2b.dev/"
+      ]
+    },
+    "trigger-dev": {
+      "domains": [
+        "api.trigger.dev",
+        "cloud.trigger.dev",
+        "trigger.dev"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://cloud.trigger.dev/"
+      ]
+    },
+    "airtable": {
+      "domains": [
+        "airtable.com",
+        "api.airtable.com"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://airtable.com/create/tokens"
+      ]
     }
   }
 }

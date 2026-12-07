@@ -1,0 +1,66 @@
+{
+  "format": "keystand.brief/1",
+  "site": "e2b",
+  "name": "E2B",
+  "updated": "2026-12-08",
+  "domains": {
+    "value": {
+      "official": [
+        "e2b.dev",
+        "console.e2b.dev",
+        "api.e2b.dev"
+      ]
+    },
+    "source": "https://console.e2b.dev/",
+    "fetchedAt": "2026-12-08",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-08"
+    }
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://console.e2b.dev/project/indraneels-project/keys",
+      "loginUrl": "https://e2b.dev/dashboard?tab=keys"
+    },
+    "source": "https://console.e2b.dev/",
+    "fetchedAt": "2026-12-08",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-08"
+    },
+    "note": "Project Dashboard -> Keys tab. Create key dialog creates an e2b_ prefixed key."
+  },
+  "keyFormat": {
+    "value": {
+      "prefix": "e2b_",
+      "note": "Secret API key prefixed with e2b_"
+    },
+    "source": "https://docs.e2b.dev/api-key",
+    "fetchedAt": "2026-12-08",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-08"
+    }
+  },
+  "envVars": {
+    "value": {
+      "primary": "E2B_API_KEY"
+    },
+    "source": "https://docs.e2b.dev/api-key",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "check": {
+    "value": {
+      "url": "https://api.e2b.dev/sandboxes",
+      "method": "GET",
+      "header": "X-API-KEY",
+      "value": "{key}"
+    },
+    "source": "https://docs.e2b.dev/api-key",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs",
+    "note": "GET /sandboxes with X-API-KEY returns 200 on valid, 401 on malformed/invalid"
+  }
+}
