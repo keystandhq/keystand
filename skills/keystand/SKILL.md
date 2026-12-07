@@ -18,6 +18,11 @@ Doppler, ...). **You never see a key and must never ask for one.**
   change a setting to loosen it: only the user can, at a terminal.
 - Never solve a CAPTCHA, type a password, or enter payment details: those are always the user's.
 - When Keystand says a human is needed, tell the user that step in plain words and stop. Don't work around it.
+- If Keystand can't get a key, the user adds it themselves, never through you: tell them to paste it in the
+  Keystand popup (safest; `keystand add <site> --browser` opens the paste box) or to run `keystand add <site>` in
+  their own separate terminal window (it asks with nothing shown). Never ask them to paste a key into the chat, put
+  it on a command line, or run `keystand add` through you or Claude Code's `!` (the command and its output land in
+  this conversation; `keystand add` refuses without a terminal anyway).
 
 ## Commands
 ```
@@ -57,7 +62,7 @@ Keystand runs next to the legacy Python build (`keystand-py`, with `keyrack` and
 | exit | status | what to do |
 |---|---|---|
 | 0 | ok | The key is in `var` (e.g. in `.env`). Use it through the environment. |
-| 2 | needs_human | Tell the user `human.action` (log in to the site in Chrome, unlock a password manager, or **finish by hand in the Keystand popup**: they paste the key there, not to you). Then run `human.then`. |
+| 2 | needs_human | Tell the user `human.action` (log in to the site in Chrome, unlock a password manager, or **finish by hand in the Keystand popup**: they paste the key there, not to you; or `keystand add <site>` in their own terminal). Then run `human.then`. |
 | 3 | partial | The key works but some stores are pending; tell the user, `keystand sync` retries. |
 | 1 | error | Report `error`; if a `report` link is present, offer it to the user. |
 

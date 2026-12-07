@@ -113,6 +113,7 @@ async function setup(
       if (job.cmd === "get") {
         res = { error: "the page changed", errorInfo: { kind: "step-failed", step: failStep, action: "readKey" } };
       } else if (job.cmd === "check") res = { data: { valid: !String(job.args?.key).includes("dead") } };
+      else if (job.cmd === "manual") res = { data: { opened: true } }; // add --browser: the popup's paste box
       else res = { error: "unexpected " + job.cmd };
       await (await fetch(`${base}/result`, {
         method: "POST",
@@ -162,6 +163,7 @@ Deno.test({
       assertEquals(g.status, 200, g.text);
       assertEquals([g.body.ok, g.body.result.status, g.body.result.action], [false, "needs_human", "manual"], g.text);
       assert(g.body.result.human.action.includes("Finish by hand in the Keystand popup"), g.text);
+      assert(g.body.result.human.action.includes("or run `keystand add mockdash` in your own terminal"), g.text);
       const jobToken = t.jobs[0].args.manual.token as string;
       assert(/^[0-9a-f]{32}$/.test(jobToken), "the job carries a single-use token");
       // docs/agent-sign-in.md#settings: every get job carries the effective sign-in policy (here: the defaults)
@@ -218,6 +220,70 @@ Deno.test({
       // single use
       assertEquals((await t.manual({ site: "mockdash", token: jobToken, key: FAKE_KEY })).status, 410);
       await noKey(t.kr, g.text, ok.text, t.logs.join("\n"));
+    } finally {
+      await t.close();
+    }
+  },
+});
+
+Deno.test({
+  name:
+    "add --browser: /p4/manual-open puts a paste box in the popup and returns the outcome (origin manual), CLI only",
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    const t = await setup(3);
+    try {
+      const cliTok = (await Deno.readTextFile(`${t.kr}/next/cli.token`)).trim();
+      const open = (body: Obj, headers: Record<string, string> = { "X-Keyrack-Token": cliTok }) =>
+        fetch(`http://127.0.0.1:${t.h.port}/p4/manual-open`, {
+          method: "POST",
+          headers: { "X-Keyrack": "1", "Content-Type": "application/json", ...headers },
+          body: JSON.stringify(body),
+        });
+      // the extension (or a web page) can't open one: the CLI token only
+      const ext = await open({ site: "mockdash", env: `${t.proj}/.env` }, { ...EXT, "X-Keyrack-Token": t.token });
+      assertEquals(ext.status, 401);
+      await ext.body?.cancel();
+      const req = open({
+        site: "mockdash",
+        env: `${t.proj}/.env`,
+        cwd: t.proj,
+        label: "by-hand",
+        account: "me@example.com",
+        wait: 20,
+      });
+      // the fake extension gets a `manual` job with a single-use token, the recipe's keys page and prefix
+      for (let i = 0; i < 100 && !t.jobs.some((j) => j.cmd === "manual"); i++) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      const job = t.jobs.find((j) => j.cmd === "manual")!;
+      if (!job) throw new Error("no manual job: " + await (await req).text());
+      const tok = job.args.manual.token as string;
+      assert(/^[0-9a-f]{32}$/.test(tok));
+      assertEquals([job.args.manual.prefix, job.args.manual.url], ["mk_", "https://app.mockdash.dev/keys"]);
+      // a wrong paste is refused and the box stays; then the real one
+      assertEquals((await t.manual({ site: "mockdash", token: tok, key: DEAD_KEY })).status, 400);
+      const ok = await t.manual({ site: "mockdash", token: tok, key: FAKE_KEY });
+      assertEquals(ok.status, 200, ok.text);
+      const r = await req;
+      const text = await r.text();
+      assertEquals(r.status, 200, text);
+      const body = JSON.parse(text);
+      assertEquals([body.ok, body.opened, body.result.status], [true, true, "ok"], text);
+      assert(!text.includes(tok), "the token never reaches the CLI");
+      const e = (await ledgerOf(t.kr)).find((x) => x.id === body.result.key_id)!;
+      assertEquals(
+        [e.source, e.origin, e.owner, e.label, e.account, e.var],
+        ["manual", "manual", "unknown", "by-hand", "me@example.com", "MOCKDASH_API_KEY"],
+      );
+      assertEquals((await t.manual({ site: "mockdash", token: tok, key: FAKE_KEY })).status, 410, "single use");
+      await noKey(t.kr, text, ok.text, t.logs.join("\n"));
+      // nobody pastes: the CLI hears needs_human after --wait, and nothing is saved
+      const idle = await open({ site: "mockdash", env: `${t.proj}/.env`, cwd: t.proj, wait: 1 });
+      const idleBody = await idle.json();
+      assertEquals([idleBody.ok, idleBody.result.status], [false, "needs_human"]);
+      assert(idleBody.result.human.action.includes("Keystand popup"), JSON.stringify(idleBody));
     } finally {
       await t.close();
     }

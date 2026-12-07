@@ -488,6 +488,8 @@ Login or signup, 2FA, CAPTCHAs, paid-plan gates, and email verification. The ext
 
 If a run fails at or after the "create" click, a key may already exist, so Keystand never retries by itself: `keystand-py get` exits 2 with "finish by hand in the Keystand popup", and the popup (badge KEY) shows the keys page link and a paste box. The pasted key is checked and stored exactly like an automated one.
 
+**How do I add a key by hand without my AI agent seeing it?** Paste it in the Keystand popup (safest: `keystand add <site> --browser` opens the paste box; the key never passes through a terminal), or run `keystand add <site>` yourself in a separate terminal window: it asks with echo off and shows nothing. Never paste a key into the chat, and don't run it through Claude Code's `!`: the command and its output land in the conversation (and `keystand add` refuses without a real terminal).
+
 ## Landscape (checked 2026-12-03)
 
 Nothing found that creates keys on arbitrary sites using your session.

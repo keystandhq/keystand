@@ -430,3 +430,12 @@ Deno.test("D33: plan is TS only (plan_test.ts covers it); the Python build has n
   const main = await Deno.readTextFile(`${ROOT}/src/cli/main.ts`);
   assert(main.includes('case "plan":'), "keystand has plan");
 });
+
+Deno.test("D34: add is TS only (add_test.ts, manual_test.ts cover it); a failed get names both by-hand routes", async () => {
+  const py = await Deno.readTextFile(PY_SCRIPT);
+  assert(py.includes('sub.add_parser("import"') && !py.includes('sub.add_parser("add"'), "keystand-py has no add");
+  const main = await Deno.readTextFile(`${ROOT}/src/cli/main.ts`);
+  assert(main.includes('case "add":'), "keystand has add");
+  const p4 = await Deno.readTextFile(`${ROOT}/src/cli/phase4.ts`);
+  assert(p4.includes("withByHand(res, site)"), "get's result carries the by-hand routes");
+});

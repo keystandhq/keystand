@@ -4,6 +4,7 @@
 // ports. Outputs, exit codes and the resulting ledger.json must be equal after the normalisation listed in
 // _diff4kit.ts (NORMALISED); every other difference is an intentional Phase 4 behaviour listed in
 // tests/deno/DIFFERENCES.md and asserted in differences_test.ts.
+import { assert } from "./_assert.ts";
 import { both, compare, ID, type Step } from "./_diff4kit.ts";
 
 // ---------------------------------------------------------------- tests
@@ -102,7 +103,19 @@ Deno.test("diff4: get <site> --json with no helper: needs_human", async () => {
     { args: ["get", "groq", "--json", "--perm", "BAD PERM"] },
     { args: ["get", "groq", "--json", "--label", "a", "--id", "abcd"] },
   ];
-  compare(steps, await both(steps));
+  const r = await both(steps);
+  // D34: keystand's failed get (step 0: no helper) also names the by-hand routes (byHand + one note); everything
+  // else is identical. Bad arguments (steps 1, 2) are not a failure to get the key: no by-hand routes.
+  for (const run of r.ts.runs.slice(1)) assert(!run.stdout.includes("byHand"), run.stdout);
+  for (const run of r.ts.runs.slice(0, 1)) {
+    const j = JSON.parse(run.stdout);
+    assert(/^(keystand|keyrack) add groq$/.test(j.byHand?.terminal), run.stdout);
+    assert(/add groq --browser/.test(j.notes.at(-1)), run.stdout);
+    delete j.byHand;
+    j.notes = j.notes.slice(0, -1);
+    run.stdout = JSON.stringify(j);
+  }
+  compare(steps, r);
 });
 
 Deno.test("diff4: where <id> --json and where --repo --json", async () => {
