@@ -2,140 +2,46 @@
   "format": "keystand.brief/1",
   "site": "resend",
   "name": "Resend",
-  "updated": "2026-12-05",
+  "updated": "2026-12-08",
   "domains": {
     "value": {
       "official": [
-        "resend.com",
-        "api.resend.com"
-      ],
-      "docs": [
         "resend.com"
       ]
     },
-    "source": "https://resend.com/docs/api-reference/api-keys/create-api-key",
-    "fetchedAt": "2026-12-05",
+    "source": "https://dashboard.resend.com/api-keys",
+    "fetchedAt": "2026-12-08",
     "confidence": "docs"
   },
   "dashboard": {
     "value": {
-      "keysPage": "https://resend.com/api-keys"
+      "keysPage": "https://dashboard.resend.com/api-keys",
+      "loginUrl": "https://dashboard.resend.com/"
     },
-    "source": "https://resend.com/docs/dashboard/api-keys/introduction",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs"
-  },
-  "keyTypes": {
-    "value": {
-      "types": [
-        {
-          "kind": "project",
-          "name": "Full access key",
-          "what": "Can create, delete, get and update any resource."
-        },
-        {
-          "kind": "project",
-          "name": "Sending access key",
-          "what": "Can only send emails; optionally restricted to one domain."
-        }
-      ],
-      "preferForAgents": "project"
-    },
-    "source": "https://resend.com/docs/api-reference/api-keys/create-api-key",
-    "fetchedAt": "2026-12-05",
+    "source": "https://dashboard.resend.com/api-keys",
+    "fetchedAt": "2026-12-08",
     "confidence": "docs",
-    "note": "For an agent, sending_access restricted to a domain is least privilege."
-  },
-  "keyFormat": {
-    "value": {
-      "prefix": "re_"
-    },
-    "source": "https://resend.com/docs/api-reference/introduction",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": "Docs examples use Bearer re_xxxxxxxxx; length not documented."
-  },
-  "shownOnce": {
-    "value": true,
-    "source": "https://resend.com/docs/dashboard/api-keys/introduction",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": "Docs say you cannot view or edit a key value after creation (not worded as shown once); the create response returns the token."
-  },
-  "perms": {
-    "value": {
-      "model": "roles",
-      "options": [
-        "full_access",
-        "sending_access"
-      ],
-      "keystand": {
-        "perm read": "not available (no read-only role)",
-        "perm all": "full_access",
-        "scope": "sending_access, optionally one domain"
-      }
-    },
-    "source": "https://resend.com/docs/api-reference/api-keys/create-api-key",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": "Permissions set at creation; editable only in the dashboard (API updates name only). Domain restriction applies only to sending_access."
+    "note": "To be confirmed live in this learning run."
   },
   "envVars": {
     "value": {
       "primary": "RESEND_API_KEY"
     },
-    "source": "https://resend.com/docs/api-reference/introduction",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": "RESEND_API_KEY not found in the pages read; the name is the SDK convention seen in patterns seed, unverified in docs."
+    "source": "https://resend.com/docs/introduction",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
   },
   "check": {
     "value": {
-      "url": "https://api.resend.com/api-keys",
+      "url": "https://api.resend.com/domains",
       "method": "GET",
       "header": "Authorization",
-      "value": "Bearer {key}",
-      "valid": [
-        200
-      ],
-      "invalid": [
-        400
-      ]
+      "value": "Bearer {key}"
     },
-    "source": "https://resend.com/docs/api-reference/api-keys/list-api-keys",
-    "fetchedAt": "2026-12-05",
+    "source": "https://resend.com/docs/introduction",
+    "fetchedAt": "2026-12-08",
     "confidence": "docs",
-    "note": "Docs for the intro page say invalid key is 403 and missing key 401, but a bogus key returned 400 validation_error \"API key is invalid\" on 2026-12-05 (also with User-Agent). Note a sending_access key may be refused here; docs do not say."
+    "note": "To be verified live before the recipe is signed."
   },
-  "checkCost": {
-    "value": {
-      "free": true,
-      "rateLimit": "10 requests per second per team, shared across keys; 429 when exceeded"
-    },
-    "source": "https://resend.com/docs/api-reference/introduction",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": "List call is not documented as billed."
-  },
-  "revoke": {
-    "value": {
-      "where": "https://resend.com/api-keys",
-      "how": "Dashboard: More options, Remove API key. API: DELETE https://api.resend.com/api-keys/{id}."
-    },
-    "source": "https://resend.com/docs/api-reference/api-keys/delete-api-key",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs"
-  },
-  "managementApi": {
-    "value": {
-      "exists": true,
-      "docs": "https://resend.com/docs/api-reference/api-keys/create-api-key",
-      "needs": "An existing API key, presumably full_access (docs do not say). POST /api-keys (name, permission) returns the token; GET lists, DELETE /api-keys/{id} removes."
-    },
-    "source": "https://resend.com/docs/api-reference/api-keys/create-api-key",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": "apiMint candidate: create-api-key endpoint. Initial key must still come from the dashboard."
-  },
-  "notes": "Docs say a 403 can also mean a missing User-Agent header (error 1010). Docs: name max 50 characters. No expiry or spend limit documented for keys."
+  "notes": "API keys are Bearer tokens; GET /domains is a cheap authenticated read."
 }

@@ -1,0 +1,62 @@
+{
+  "format": "keystand.brief/1",
+  "site": "apify",
+  "name": "Apify",
+  "updated": "2026-12-08",
+  "domains": {
+    "value": {
+      "official": [
+        "apify.com"
+      ]
+    },
+    "source": "https://console.apify.com/settings/integrations",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://console.apify.com/settings/integrations",
+      "loginUrl": "https://console.apify.com/sign-in"
+    },
+    "source": "https://console.apify.com/settings/integrations",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs",
+    "note": "Live 2026-12-08: API tokens section near the bottom of Settings > Integrations. A default token is created automatically on sign-up (never touch keys Keystand didn't create). Create a new token opens a dialog: Name, Description (optional), Expiration (defaults 90 days). The value is shown once in the dialog and lands in the tokens list masked (apify_api_ABCD...WXYZ)."
+  },
+  "envVars": {
+    "value": {
+      "primary": "APIFY_API_TOKEN"
+    },
+    "source": "https://docs.apify.com/api/v2",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "check": {
+    "value": {
+      "url": "https://api.apify.com/v2/users/me",
+      "method": "GET",
+      "header": "Authorization",
+      "value": "Bearer {key}"
+    },
+    "source": "https://docs.apify.com/api/v2",
+    "fetchedAt": "2026-12-08",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-08"
+    },
+    "note": "Live: bogus Bearer 401."
+  },
+  "notes": "The API accepts the personal token as a Bearer credential; GET users/me is the documented whoami.",
+  "keyFormat": {
+    "value": {
+      "prefix": "apify_api_",
+      "note": "46 chars, shown once; rows show first4...last4"
+    },
+    "source": "https://docs.apify.com/api/v2",
+    "fetchedAt": "2026-12-08",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-08"
+    }
+  }
+}

@@ -137,12 +137,12 @@
     },
     "elevenlabs": {
       "domains": [
-        "elevenlabs.io"
+        "elevenlabs.io",
+        "api.elevenlabs.io"
       ],
-      "reviewed": "2026-12-05",
+      "reviewed": "2026-12-08",
       "evidence": [
-        "https://elevenlabs.io/docs/api-reference/authentication",
-        "recipes/elevenlabs.json (maintainer-verified: canary)"
+        "https://elevenlabs.io/app/settings/api-keys"
       ]
     },
     "exa": {
@@ -320,12 +320,13 @@
     },
     "resend": {
       "domains": [
-        "resend.com"
+        "resend.com",
+        "dashboard.resend.com",
+        "api.resend.com"
       ],
-      "reviewed": "2026-12-05",
+      "reviewed": "2026-12-08",
       "evidence": [
-        "https://resend.com/docs/api-reference/api-keys/list-api-keys",
-        "recipes/resend.json (maintainer-verified: docs-only)"
+        "https://dashboard.resend.com/api-keys"
       ]
     },
     "sentry": {
@@ -419,6 +420,61 @@
       "evidence": [
         "https://docs.z.ai/guides/overview/quick-start",
         "recipes/zai.json (maintainer-verified: lifecycle)"
+      ]
+    },
+    "deepl": {
+      "domains": [
+        "www.deepl.com",
+        "api-free.deepl.com",
+        "api.deepl.com"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://www.deepl.com/pro-account/api-keys"
+      ]
+    },
+    "render": {
+      "domains": [
+        "render.com",
+        "dashboard.render.com",
+        "api.render.com"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://dashboard.render.com/u/settings#api-keys"
+      ]
+    },
+    "brave-search": {
+      "domains": [
+        "brave.com",
+        "api-dashboard.search.brave.com",
+        "api.search.brave.com"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://api-dashboard.search.brave.com/app/keys"
+      ]
+    },
+    "apify": {
+      "domains": [
+        "apify.com",
+        "console.apify.com",
+        "api.apify.com"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://console.apify.com/settings/integrations"
+      ]
+    },
+    "linear": {
+      "domains": [
+        "linear.app",
+        "api.linear.app"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://linear.app/settings/account/security",
+        "https://docs.linear.app/concepts/personal-api-keys"
       ]
     }
   }

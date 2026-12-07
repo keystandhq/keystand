@@ -1,0 +1,47 @@
+{
+  "format": "keystand.brief/1",
+  "site": "render",
+  "name": "Render",
+  "updated": "2026-12-08",
+  "domains": {
+    "value": {
+      "official": [
+        "render.com"
+      ]
+    },
+    "source": "https://dashboard.render.com/u/settings#api-keys",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://dashboard.render.com/u/settings#api-keys",
+      "loginUrl": "https://dashboard.render.com/"
+    },
+    "source": "https://dashboard.render.com/u/settings#api-keys",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs",
+    "note": "To be confirmed live in this learning run."
+  },
+  "envVars": {
+    "value": {
+      "primary": "RENDER_API_KEY"
+    },
+    "source": "https://api-docs.render.com/reference/get-services",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "check": {
+    "value": {
+      "url": "https://api.render.com/v1/services",
+      "method": "GET",
+      "header": "Authorization",
+      "value": "Bearer {key}"
+    },
+    "source": "https://api-docs.render.com/reference/get-services",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs",
+    "note": "To be verified live before the recipe is signed."
+  },
+  "notes": "The Render API authenticates with Bearer API keys created in Account Settings; /v1/services is a cheap read."
+}

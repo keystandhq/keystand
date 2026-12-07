@@ -5,8 +5,13 @@
   "updated": "2026-12-05",
   "domains": {
     "value": {
-      "official": ["vercel.com", "api.vercel.com"],
-      "docs": ["vercel.com"]
+      "official": [
+        "vercel.com",
+        "api.vercel.com"
+      ],
+      "docs": [
+        "vercel.com"
+      ]
     },
     "source": "https://vercel.com/docs/accounts/access-tokens",
     "fetchedAt": "2026-12-05",
@@ -15,21 +20,33 @@
   },
   "dashboard": {
     "value": {
-      "keysPage": "https://vercel.com/account/tokens",
+      "keysPage": "https://vercel.com/account/settings/tokens",
       "loginUrl": "https://vercel.com/login",
       "signupUrl": "https://vercel.com/signup"
     },
     "source": "https://vercel.com/docs/accounts/access-tokens",
     "fetchedAt": "2026-12-05",
     "confidence": "docs",
-    "note": "Account Tokens page, from your personal account (not a team view). Login and signup URLs are common Vercel paths, not stated on this page. The dashboard needs login. Some teams require 2FA or SAML before you can create tokens scoped to them."
+    "note": "Live 2026-12-08: tokens list at Account Settings > Tokens; Create Token opens a dialog (name, scope combobox with search, expiry select). Vercel emails a security code before creating tokens - Keystand reads it from the account's Gmail. The value is shown once in a 'Copy your token' dialog."
   },
   "keyTypes": {
     "value": {
       "types": [
-        { "kind": "project", "name": "Project-scoped access token", "what": "Reads and writes only one project; requests for other projects, user-level or team-level resources are denied." },
-        { "kind": "organization", "name": "Team-scoped access token", "what": "Reads and writes all resources of one team across its projects." },
-        { "kind": "user", "name": "Full Account access token", "what": "Acts on the personal account and every team the user belongs to." }
+        {
+          "kind": "project",
+          "name": "Project-scoped access token",
+          "what": "Reads and writes only one project; requests for other projects, user-level or team-level resources are denied."
+        },
+        {
+          "kind": "organization",
+          "name": "Team-scoped access token",
+          "what": "Reads and writes all resources of one team across its projects."
+        },
+        {
+          "kind": "user",
+          "name": "Full Account access token",
+          "what": "Acts on the personal account and every team the user belongs to."
+        }
       ],
       "preferForAgents": "project"
     },
@@ -39,11 +56,16 @@
     "note": "Docs say to choose the narrowest scope. Project scoping is also available through the REST API (projectId on token create). Selecting All Projects makes a team token."
   },
   "keyFormat": {
-    "value": { "prefix": "vcp_", "regex": null, "length": null },
-    "source": "https://vercel.com/docs/accounts/access-tokens",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": "Personal access tokens begin with vcp_. Body length and alphabet are not documented."
+    "value": {
+      "prefix": "vcp_",
+      "note": "shown once; rows in the token list do not show key characters"
+    },
+    "source": "https://vercel.com/docs/accounts/create-an-access-token",
+    "fetchedAt": "2026-12-08",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-08"
+    }
   },
   "shownOnce": {
     "value": true,
@@ -55,7 +77,11 @@
   "perms": {
     "value": {
       "model": "resources",
-      "options": ["Full Account", "One team (all projects)", "One project within a team"]
+      "options": [
+        "Full Account",
+        "One team (all projects)",
+        "One project within a team"
+      ]
     },
     "source": "https://vercel.com/docs/accounts/access-tokens",
     "fetchedAt": "2026-12-05",
@@ -63,14 +89,26 @@
     "note": "Scope is by resource reach only; no per-permission read/write levels are documented for tokens."
   },
   "expiry": {
-    "value": { "options": ["Chosen at creation (presets not listed in docs)", "REST API: expiresAt timestamp"], "default": null, "neverExpires": null },
+    "value": {
+      "options": [
+        "Chosen at creation (presets not listed in docs)",
+        "REST API: expiresAt timestamp"
+      ],
+      "default": null,
+      "neverExpires": null
+    },
     "source": "https://vercel.com/docs/accounts/access-tokens",
     "fetchedAt": "2026-12-05",
     "confidence": "docs",
     "note": "An expiration is selected when creating a token; whether a never-expires option exists is not stated."
   },
   "envVars": {
-    "value": { "primary": "VERCEL_TOKEN", "aliases": ["VERCEL_ACCESS_TOKEN"] },
+    "value": {
+      "primary": "VERCEL_TOKEN",
+      "aliases": [
+        "VERCEL_ACCESS_TOKEN"
+      ]
+    },
     "source": "https://vercel.com/docs/cli/global-options",
     "fetchedAt": "2026-12-05",
     "confidence": "docs",
@@ -81,24 +119,26 @@
       "url": "https://api.vercel.com/v2/user",
       "method": "GET",
       "header": "Authorization",
-      "value": "Bearer {key}",
-      "valid": [200],
-      "invalid": [403]
+      "value": "Bearer {key}"
     },
-    "source": "https://vercel.com/docs/rest-api/user/get-the-user",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": "Get the User. Docs list 403 with invalidToken true for a wrong, expired or deleted token. Invalid code seen with a bogus key on 2026-12-05 was 403, not 401. A project- or team-scoped token may be denied on this user-level endpoint; use GET /v9/projects or /v7/deployments (shown in the docs) for those."
+    "source": "https://vercel.com/docs/rest-api/endpoints/user#get-user-information",
+    "fetchedAt": "2026-12-08",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-08"
+    },
+    "note": "Live: bogus Bearer 403, valid 200."
   },
   "revoke": {
     "value": {
-      "where": "https://vercel.com/account/tokens",
-      "how": "Delete the token on the Account Tokens page, or DELETE /v3/user/tokens/{tokenId}, or vercel tokens in the CLI."
+      "note": "Token rows have a Menu > Delete with a confirm; Vercel may email a security code for deletions (human confirms)."
     },
-    "source": "https://vercel.com/docs/rest-api/authentication/delete-an-authentication-token",
-    "fetchedAt": "2026-12-05",
+    "source": "https://vercel.com/account/settings/tokens",
+    "fetchedAt": "2026-12-08",
     "confidence": "docs",
-    "note": "The token stops being valid for future requests."
+    "run": {
+      "date": "2026-12-08"
+    }
   },
   "managementApi": {
     "value": {

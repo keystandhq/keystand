@@ -1,0 +1,47 @@
+{
+  "format": "keystand.brief/1",
+  "site": "deepl",
+  "name": "DeepL API",
+  "updated": "2026-12-08",
+  "domains": {
+    "value": {
+      "official": [
+        "www.deepl.com"
+      ]
+    },
+    "source": "https://www.deepl.com/pro-account/api-keys",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://www.deepl.com/pro-account/api-keys",
+      "loginUrl": "https://www.deepl.com/login"
+    },
+    "source": "https://www.deepl.com/pro-account/api-keys",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs",
+    "note": "2026-12-08 live: https://www.deepl.com/en/pro-account/api-keys returns a 404 page while signed out; the keys page URL must be re-observed after a sign-in. Login at https://www.deepl.com/login."
+  },
+  "envVars": {
+    "value": {
+      "primary": "DEEPL_API_KEY"
+    },
+    "source": "https://www.deepl.com/docs-api",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "check": {
+    "value": {
+      "url": "https://api-free.deepl.com/v2/usage",
+      "method": "GET",
+      "header": "Authorization",
+      "value": "DeepL-Auth-Key {key}"
+    },
+    "source": "https://www.deepl.com/docs-api",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs",
+    "note": "To be verified live before the recipe is signed."
+  },
+  "notes": "Free-tier keys authenticate on api-free.deepl.com with the DeepL-Auth-Key header; pro keys use api.deepl.com. Which host applies is recorded per key when learned."
+}

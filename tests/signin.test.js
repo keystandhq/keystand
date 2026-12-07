@@ -130,6 +130,18 @@ test("broad-scope consent (mail, drive): stops, nothing clicked", () => {
   assert.deepStrictEqual(clicks, []);
 });
 
+test("2026 personalised consent rows (display name / account email as prefix): accepted as basic identity", () => {
+  const { res, clicks } = run(consent("Agent User name and profile picture", `${ME} email address`), CONSENT_URL);
+  assert.deepStrictEqual(clicks, ["allow"]);
+  assert.strictEqual(res.route, "consent");
+});
+
+test("a verb-prefixed name row is not basic: the broad scan stops it before the item check", () => {
+  const { res, clicks } = run(consent("Edit your name and profile picture", `${ME} email address`), CONSENT_URL);
+  assert.deepStrictEqual(res, { route: "consent", outcome: "stopped", reason: "consent-not-basic" });
+  assert.deepStrictEqual(clicks, []);
+});
+
 test("consent = any (a setting only the human turns on): a broad consent is accepted and recorded as broad", () => {
   const broad = consent("See your primary Google Account email address", "Read, compose, and send emails from your Gmail account");
   const off = run(broad, CONSENT_URL, { policy: { ...ALL, consent: "basic_only" } });
