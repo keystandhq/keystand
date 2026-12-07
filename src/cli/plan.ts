@@ -292,10 +292,13 @@ export async function buildPlan(inputs: string[], d: PlanData): Promise<Obj> {
     if (pool.length > 1) {
       row.group = "you_first";
       row.route = "reuse";
-      row.steps.push(
-        `Say which of the ${pool.length} live ${site} keys to use: keystand get ${site} --id <key_id> ` +
+      add(row, {
+        id: `steps:${site}:choose`,
+        text: `Say which of the ${pool.length} live ${site} keys to use: keystand get ${site} --id <key_id> ` +
           "(keystand list shows them)",
-      );
+        blocking: true,
+        order: 2,
+      });
       continue;
     }
 
@@ -310,17 +313,29 @@ export async function buildPlan(inputs: string[], d: PlanData): Promise<Obj> {
       continue;
     }
 
-    // 3. no recipe (or one only written from the docs)
+    // 3. no recipe (or one only written from the docs). access.json still says what the human does first
     if (!r || level === "docs-only") {
+      const learn = `keystand learn start ${site}${!r && !known.has(site) ? " --domains <its domain>" : ""}`;
+      if (acc?.endToEnd === "after-setup") {
+        const steps = acc.humanSteps.length
+          ? acc.humanSteps
+          : acc.blockers.map((b) => `${site} ${BLOCKER_TEXT[b]}: do that part yourself`);
+        if (!steps.length) steps.push(`Set up your ${site} account first`);
+        steps.forEach((s, i) => add(row, { id: `steps:${site}:${i}`, text: s, blocking: true, order: 2 }));
+        row.notes.push(`then an agent learns it the first time (${learn})`);
+        row.group = "you_first";
+        continue;
+      }
       row.group = "not_learned";
       row.reasons.push(
         r
-          ? `only written from ${site}'s docs, never run: an agent tests it first (keystand recipe test ${site}) or learns it (keystand learn start ${site})`
+          ? `only written from ${site}'s docs, never run: an agent tests it first (keystand recipe test ${site}) or learns it (${learn})`
+          : acc
+          ? `an agent learns it the first time (${learn})`
           : known.has(site)
-          ? `not learned yet: an agent would have to learn it (keystand learn start ${site})`
-          : `Keystand doesn't know ${site} yet: an agent would have to learn it (keystand learn start ${site} --domains <its domain>)`,
+          ? `not learned yet: an agent would have to learn it (${learn})`
+          : `Keystand doesn't know ${site} yet: an agent would have to learn it (${learn})`,
       );
-      if (acc?.endToEnd === "after-setup") row.notes.push(...acc.humanSteps.map((s) => `you first: ${s}`));
       continue;
     }
 
@@ -544,6 +559,7 @@ export function renderText(p: Obj): string[] {
       else if (g === "you_first") {
         out.push(`  ${name(r)}`);
         r.steps.forEach((s, i) => out.push(`    ${i + 1}. ${s}`));
+        r.notes.filter((n) => n.startsWith("then ")).forEach((n) => out.push(`    ${n}`));
       } else out.push(`  ${pad(name(r))}${r.reasons.join("; ")}`);
     }
     out.push("");

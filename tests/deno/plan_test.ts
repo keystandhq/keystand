@@ -98,23 +98,22 @@ Deno.test("plan: a recipe -> ready; no recipe -> not learned (known or not); doc
     source: "dev",
     minEngine: row(p, "alpha").recipe.minEngine,
   });
-  assertEquals(row(p, "india").group, "not_learned");
-  assert(
-    row(p, "india").reasons[0].includes(
-      "not learned yet: an agent would have to learn it (keystand learn start india)",
-    ),
-  );
-  assertEquals(row(p, "india").notes, ["you first: Create a project in the India console"]);
+  // india has no recipe but access.json says after-setup: the human's steps come first, then an agent learns it
+  assertEquals(row(p, "india").group, "you_first");
+  assertEquals(row(p, "india").steps, ["Create a project in the India console"]);
+  assertEquals(row(p, "india").notes, [
+    "then an agent learns it the first time (keystand learn start india)",
+  ]);
   assert(row(p, "zulu").reasons[0].startsWith("Keystand doesn't know zulu yet"));
   assert(row(p, "delta").reasons[0].includes("only written from delta's docs, never run"));
   assertEquals(row(p, "india").mints, false);
   assertEquals(p.summary, {
     total: 4,
     ready: 1,
-    youFirst: 0,
+    youFirst: 1,
     cant: 0,
-    notLearned: 3,
-    text: "1 of 4 ready end to end; 3 not learned yet",
+    notLearned: 2,
+    text: "1 of 4 ready end to end; 1 needs you first; 2 not learned yet",
   });
   assertEquals(p.status, "needs_human");
 });
@@ -148,6 +147,8 @@ Deno.test("plan: one live tracked key -> reuse (no mint, no approval); two -> th
   p = await plan(w, ["echo"]);
   assertEquals(row(p, "echo").group, "you_first");
   assert(row(p, "echo").steps[0].startsWith("Say which of the 2 live echo keys to use: keystand get echo --id"));
+  assert(item(p, "steps:echo")?.blocking, "a YOU FIRST step is always in the checklist");
+  assert(item(p, "steps:echo").text.includes("Say which of the 2 live echo keys"));
 });
 
 Deno.test("plan: access yes / after-setup / no", async () => {

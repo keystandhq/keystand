@@ -4,10 +4,10 @@
   "summary": {
     "total": 8,
     "ready": 3,
-    "youFirst": 2,
+    "youFirst": 3,
     "cant": 1,
-    "notLearned": 2,
-    "text": "3 of 8 ready end to end; 2 need you first; 1 can't be done; 2 not learned yet"
+    "notLearned": 1,
+    "text": "3 of 8 ready end to end; 3 need you first; 1 can't be done; 1 not learned yet"
   },
   "profile": null,
   "helper": {
@@ -227,14 +227,14 @@
     {
       "input": "india",
       "site": "india",
-      "group": "not_learned",
+      "group": "you_first",
       "how": null,
-      "steps": [],
-      "reasons": [
-        "not learned yet: an agent would have to learn it (keystand learn start india)"
+      "steps": [
+        "Create a project in the India console"
       ],
+      "reasons": [],
       "notes": [
-        "you first: Create a project in the India console"
+        "then an agent learns it the first time (keystand learn start india)"
       ],
       "mints": false,
       "recipe": {
@@ -303,6 +303,14 @@
       "text": "bravo: Add a payment method on Bravo's billing page",
       "sites": [
         "bravo"
+      ],
+      "blocking": true
+    },
+    {
+      "id": "steps:india:0",
+      "text": "india: Create a project in the India console",
+      "sites": [
+        "india"
       ],
       "blocking": true
     },
