@@ -1,0 +1,88 @@
+{
+  "format": "keystand.recipe/2",
+  "site": "trigger-dev",
+  "domains": [
+    "trigger.dev",
+    "cloud.trigger.dev",
+    "api.trigger.dev"
+  ],
+  "envVar": "TRIGGER_API_KEY",
+  "startUrl": "https://cloud.trigger.dev/",
+  "keysPage": "https://cloud.trigger.dev/orgs/keystand-e0ef/projects/keystand-demo-izZw/env/dev/apikeys",
+  "loginPatterns": [
+    "/login",
+    "accounts.google.com"
+  ],
+  "steps": [
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Generate new key"],
+        ["text/Generate new key"]
+      ],
+      "keystand": {
+        "note": "Opens the New API key modal dialog"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.fill",
+      "parameters": {
+        "selectors": [
+          ["[role='dialog'] input[name='name'], [role='dialog'] input"]
+        ],
+        "value": "{label}",
+        "note": "API key name in modal dialog"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.mint",
+      "parameters": {
+        "selectors": [
+          ["aria/Generate"],
+          ["text/Generate"]
+        ],
+        "note": "Submits modal form; reveals token in dialog textbox with Copy button"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.readKey",
+      "parameters": {
+        "prefix": "tr_dev_",
+        "selectors": [
+          ["[role='dialog'] input"]
+        ],
+        "note": "Extracts token from dialog textbox"
+      }
+    }
+  ],
+  "check": {
+    "url": "https://api.trigger.dev/api/v1/whoami",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "GET /api/v1/whoami returns 200 on valid, 401 on invalid token"
+  },
+  "revoke": {
+    "rowText": "{label} ({last4})",
+    "rowButton": "Open menu",
+    "rowButtonSelector": "button[aria-label*='menu']",
+    "menuItem": "Revoke",
+    "nativeConfirm": null,
+    "confirmButton": "Revoke",
+    "note": "Dropdown menu on key row provides Revoke action."
+  },
+  "learnedBy": "maintainer",
+  "learnedAt": "2026-12-08T00:00:00Z",
+  "verified": {
+    "level": "minted",
+    "at": "2026-12-08",
+    "notes": "Live: signed in with Google SSO, walked onboarding, generated new development API key, confirmed dialog and copy controls."
+  },
+  "expiry": {
+    "days": 90,
+    "note": "Trigger.dev modal defaults to 90 days expiry"
+  },
+  "docs": ["https://trigger.dev/docs/documentation/concepts/api-keys"]
+}

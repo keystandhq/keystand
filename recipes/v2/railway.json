@@ -1,0 +1,73 @@
+{
+  "format": "keystand.recipe/2",
+  "site": "railway",
+  "domains": [
+    "railway.com",
+    "railway.app",
+    "backboard.railway.app"
+  ],
+  "envVar": "RAILWAY_TOKEN",
+  "startUrl": "https://railway.com/account/tokens",
+  "keysPage": "https://railway.com/account/tokens",
+  "loginPatterns": [
+    "/login",
+    "accounts.google.com"
+  ],
+  "steps": [
+    {
+      "type": "customStep",
+      "name": "keystand.fill",
+      "parameters": {
+        "selectors": [
+          ["input[placeholder*='Name'], form input"]
+        ],
+        "value": "{label}",
+        "note": "Name field in New Token section"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.mint",
+      "parameters": {
+        "selectors": [
+          ["aria/Create"],
+          ["text/Create"]
+        ],
+        "note": "Submits form and reveals the new token once with a Copy Code button"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.readKey",
+      "parameters": {
+        "prefix": "rlwy_",
+        "note": "Extracts the token value shown on the page"
+      }
+    }
+  ],
+  "check": {
+    "url": "https://backboard.railway.app/graphql/v2",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "method": "POST",
+    "body": "{\"query\":\"query { me { id } }\"}",
+    "note": "GraphQL viewer check; 200 on valid, 200 with Not Authorized error on bogus"
+  },
+  "revoke": {
+    "rowText": "{label} Account rlwy_acct_****{last4}",
+    "rowButton": "Delete token",
+    "rowButtonSelector": "button[aria-label='Delete token']",
+    "menuItem": null,
+    "nativeConfirm": null,
+    "confirmButton": "Delete",
+    "note": "Each row has a Delete token button; confirmation modal confirms deletion."
+  },
+  "learnedBy": "maintainer",
+  "learnedAt": "2026-12-08T00:00:00Z",
+  "verified": {
+    "level": "minted",
+    "at": "2026-12-08",
+    "notes": "Live: signed in with Google SSO, filled token name, created test token (rlwy_acct_), verified check endpoint and revoke controls."
+  },
+  "docs": ["https://docs.railway.com/reference/public-api"]
+}

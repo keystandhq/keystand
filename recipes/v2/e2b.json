@@ -1,0 +1,81 @@
+{
+  "format": "keystand.recipe/2",
+  "site": "e2b",
+  "domains": [
+    "e2b.dev",
+    "console.e2b.dev",
+    "api.e2b.dev"
+  ],
+  "envVar": "E2B_API_KEY",
+  "startUrl": "https://console.e2b.dev/project/indraneels-project/keys",
+  "keysPage": "https://console.e2b.dev/project/indraneels-project/keys",
+  "loginPatterns": [
+    "/sign-in",
+    "accounts.google.com"
+  ],
+  "steps": [
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Create a key"],
+        ["text/Create a key"]
+      ],
+      "keystand": {
+        "note": "Opens the Create new key dialog"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.fill",
+      "parameters": {
+        "selectors": [
+          ["[role='dialog'] input[placeholder*='name'], [role='dialog'] input"]
+        ],
+        "value": "{label}",
+        "note": "Key name input in the creation dialog"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.mint",
+      "parameters": {
+        "selectors": [
+          ["aria/Create"],
+          ["text/Create"]
+        ],
+        "note": "Submits dialog and reveals the newly created e2b_ key once"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.readKey",
+      "parameters": {
+        "prefix": "e2b_",
+        "note": "Extracts the key from the created modal"
+      }
+    }
+  ],
+  "check": {
+    "url": "https://api.e2b.dev/sandboxes",
+    "header": "X-API-KEY",
+    "value": "{key}",
+    "note": "GET /sandboxes with X-API-KEY returns 200 on valid, 401 on malformed/invalid"
+  },
+  "revoke": {
+    "rowText": "{label} e2b_{last4}",
+    "rowButton": "Actions",
+    "rowButtonSelector": "button[aria-label*='Actions']",
+    "menuItem": "Delete",
+    "nativeConfirm": null,
+    "confirmButton": "Delete",
+    "note": "Row menu button reveals Delete option; modal confirms deletion."
+  },
+  "learnedBy": "maintainer",
+  "learnedAt": "2026-12-08T00:00:00Z",
+  "verified": {
+    "level": "minted",
+    "at": "2026-12-08",
+    "notes": "Live: signed in with Google SSO, created test key (e2b_), read to Keychain and .env, checked against api.e2b.dev/sandboxes (valid)."
+  },
+  "docs": ["https://docs.e2b.dev/api-key"]
+}
