@@ -1,0 +1,80 @@
+{
+  "format": "keystand.recipe/2",
+  "site": "deepinfra",
+  "domains": [
+    "deepinfra.com",
+    "api.deepinfra.com"
+  ],
+  "envVar": "DEEPINFRA_API_KEY",
+  "startUrl": "https://deepinfra.com/dash/keys",
+  "keysPage": "https://deepinfra.com/dash/keys",
+  "loginPatterns": [
+    "/login",
+    "/signup",
+    "accounts.google.com",
+    "github.com/login"
+  ],
+  "steps": [
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/New API key"],
+        ["text/New API key"]
+      ],
+      "keystand": {
+        "note": "Opens the Generate API key dialog (name, Scoped/Unrestricted access)"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.fill",
+      "parameters": {
+        "selectors": [
+          ["input[name=\"name\"]"]
+        ],
+        "value": "{label}",
+        "note": "API key name field"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.mint",
+      "parameters": {
+        "selectors": [
+          ["aria/Generate API key"],
+          ["text/Generate API key"]
+        ],
+        "note": "Mints; dialog says 'Your API key is ready. Copy it now' and shows the key in a password-type textbox"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.readKey",
+      "parameters": {
+        "prefix": "sk-di-"
+      }
+    }
+  ],
+  "check": {
+    "url": "https://api.deepinfra.com/v1/openai/models",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "method": "GET",
+    "note": "bogus key 401; valid key 200 (live)"
+  },
+  "revoke": {
+    "rowButton": "Actions for",
+    "menuItem": "Delete",
+    "nativeConfirm": null,
+    "confirmButton": "Delete",
+    "note": "Row actions button is aria-labelled 'Actions for <key name>'; menu View / Disable / Delete. Revoked live through keystand revoke; the row was gone afterwards."
+  },
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-08T00:00:00Z",
+  "verified": {
+    "level": "lifecycle",
+    "at": "2026-12-08",
+    "notes": "Live: learn run minted a key; get --new minted a second, read after the mint, check valid (200), revoke through the site removed the row."
+  },
+  "docs": ["https://deepinfra.com/docs/api"]
+}

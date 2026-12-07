@@ -594,6 +594,17 @@
       "evidence": [
         "https://www.braintrust.dev/app/settings?subroute=api-keys"
       ]
+    },
+    "deepinfra": {
+      "domains": [
+        "deepinfra.com",
+        "api.deepinfra.com"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://deepinfra.com/dash/keys",
+        "https://deepinfra.com/docs/api"
+      ]
     }
   }
 }
