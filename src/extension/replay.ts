@@ -45,7 +45,7 @@ export const isV2Recipe = (r: any): boolean => !!r && typeof r === "object" && i
 
 // ---------------------------------------------------------------- pure: v2 steps -> engine operations
 export interface Op {
-  kind: "goto" | "act" | "readKey" | "wait" | "key" | "gmailCode" | "skip" | "refuse";
+  kind: "goto" | "act" | "readKey" | "wait" | "key" | "gmailCode" | "checkPerms" | "skip" | "refuse";
   action?: "click" | "fill" | "select" | "hover" | "doubleClick";
   url?: string;
   selectors?: (string | string[])[];
@@ -62,6 +62,7 @@ export interface Op {
   u?: number;
   want?: string; // gmailCode: "code" (default) or "link"
   hosts?: string[]; // gmailCode+link: the only hosts an emailed link may be opened on
+  scope?: string | null; // checkPerms: CSS of the permission list (null = the whole page)
   urlPrefix?: string;
   key?: string;
   type?: string;
@@ -170,6 +171,12 @@ export function stepOp(step: any): Op {
             urlPrefix: p.urlPrefix,
             type: "keystand.readKey",
           };
+        case "keystand.checkPerms":
+          return {
+            kind: "checkPerms",
+            scope: typeof p.scope === "string" && p.scope ? p.scope : null,
+            type: "keystand.checkPerms",
+          };
         case "keystand.gmailCode":
           return {
             kind: "gmailCode",
@@ -188,6 +195,26 @@ export function stepOp(step: any): Op {
     }
   }
   return { kind: "refuse", type: String(step.type) }; // close, unknown types
+}
+
+/** Engine 8: the permission labels a checkPerms step ticks: the job's requested perms, else the recipe's default
+ * `perms`. Every one must be in the recipe's `permsAllowed`, so a job can't make the engine tick arbitrary text.
+ * The reason never echoes a requested string (only counts). Pure. */
+export function permsToTick(
+  recipe: any,
+  requested: unknown,
+): { ok: true; perms: string[] } | { ok: false; why: string } {
+  const pa = recipe && Array.isArray(recipe.permsAllowed) ? recipe.permsAllowed : [];
+  const allowed: string[] = pa.filter((p: unknown) => typeof p === "string" && p && !p.includes("*"));
+  if (!allowed.length || allowed.length !== pa.length) {
+    return { ok: false, why: "the recipe has no valid permsAllowed" };
+  }
+  const req: unknown = Array.isArray(requested) && requested.length ? requested : recipe.perms;
+  if (!Array.isArray(req) || !req.length) return { ok: false, why: "no permissions asked for and no default perms" };
+  if (req.length > 32 || !req.every((p) => typeof p === "string")) return { ok: false, why: "bad permission list" };
+  const out = req.filter((p) => !allowed.includes(p as string)).length;
+  if (out) return { ok: false, why: `${out} requested permission(s) aren't in the recipe's permsAllowed` };
+  return { ok: true, perms: [...new Set(req as string[])] };
 }
 
 /** Index of the step that creates the key (keystand.mint, or the old keyrack.mint), or -1. */

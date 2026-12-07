@@ -89,12 +89,12 @@ function confirmVariants(r: Obj): Obj[] {
   return out;
 }
 
-Deno.test("engine 7: resolve.ts serves engine-7 recipes (ENGINE 7, as in keyrack and extension/background.js)", async () => {
-  assertEquals(ENGINE, 7);
+Deno.test("engine 8: resolve.ts serves engine-8 recipes (ENGINE 8, as in keyrack and extension/background.js)", async () => {
+  assertEquals(ENGINE, 8);
   const py = await Deno.readTextFile(PY_SCRIPT);
   const js = await Deno.readTextFile(`${ROOT}/extension/background.js`);
-  assert(/^ENGINE = 7\b/m.test(py), "keyrack ENGINE");
-  assert(/^const ENGINE = 7\b/m.test(js), "background.js ENGINE");
+  assert(/^ENGINE = 8\b/m.test(py), "keyrack ENGINE");
+  assert(/^const ENGINE = 8\b/m.test(js), "background.js ENGINE");
   assert(ENGINE7.length >= 8, `engine-7 recipes in the repo: ${ENGINE7}`);
 });
 
@@ -274,7 +274,7 @@ async function capturingHelper(home: string, reply: (cmd: string, args: Obj) => 
   const sent: { cmd: string; args: Obj; o: Obj }[] = [];
   const PROFILE = "tester@example.com";
   (h as any).route = () => Promise.resolve({ target: PROFILE, error: null });
-  h.engines.set(PROFILE, 7);
+  h.engines.set(PROFILE, 8);
   h.workers.set(PROFILE, Date.now());
   (h as any).dispatch = (cmd: string, args: Obj, o: Obj = {}) => {
     sent.push({ cmd, args: structuredClone(args), o });
@@ -385,11 +385,14 @@ fakeTest(
         if (py[i].keyRegex !== null) assertEquals(a.keyRegex, py[i].keyRegex, s);
         assertEquals(Math.max(6, gets[0].o.minEngine), Math.max(6, py[i].minEngine), s);
         assertEquals(gets[0].o.minEngine, py[i].minEngine, s);
+        // policy: docs/agent-sign-in.md#settings; perms (engine 8): the checkboxes a permsAllowed recipe ticks
+        const extra = RECIPES[s].permsAllowed ? ["perms"] : [];
         assertEquals(
           Object.keys(a).sort(),
-          ["keyRegex", "label", "manual", "policy", "recipe", "recipeMeta", "site"], // policy: docs/agent-sign-in.md#settings
+          ["keyRegex", "label", "manual", "policy", "recipe", "recipeMeta", "site", ...extra].sort(),
           "nothing else rides along",
         );
+        if (extra.length) assertEquals(a.perms, [...RECIPES[s].perms].sort(), `${s}: the default perms`);
         assertEquals(Object.keys(a.policy).sort(), [
           "accept_terms",
           "email_codes",

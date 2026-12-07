@@ -458,6 +458,12 @@ var KR6 = (() => {
               urlPrefix: p.urlPrefix,
               type: "keystand.readKey"
             };
+          case "keystand.checkPerms":
+            return {
+              kind: "checkPerms",
+              scope: typeof p.scope === "string" && p.scope ? p.scope : null,
+              type: "keystand.checkPerms"
+            };
           case "keystand.gmailCode":
             return {
               kind: "gmailCode",
@@ -479,6 +485,36 @@ var KR6 = (() => {
     return {
       kind: "refuse",
       type: String(step.type)
+    };
+  }
+  function permsToTick(recipe, requested) {
+    const pa = recipe && Array.isArray(recipe.permsAllowed) ? recipe.permsAllowed : [];
+    const allowed = pa.filter((p) => typeof p === "string" && p && !p.includes("*"));
+    if (!allowed.length || allowed.length !== pa.length) {
+      return {
+        ok: false,
+        why: "the recipe has no valid permsAllowed"
+      };
+    }
+    const req = Array.isArray(requested) && requested.length ? requested : recipe.perms;
+    if (!Array.isArray(req) || !req.length) return {
+      ok: false,
+      why: "no permissions asked for and no default perms"
+    };
+    if (req.length > 32 || !req.every((p) => typeof p === "string")) return {
+      ok: false,
+      why: "bad permission list"
+    };
+    const out = req.filter((p) => !allowed.includes(p)).length;
+    if (out) return {
+      ok: false,
+      why: `${out} requested permission(s) aren't in the recipe's permsAllowed`
+    };
+    return {
+      ok: true,
+      perms: [
+        ...new Set(req)
+      ]
     };
   }
   function mintIndexV2(recipe) {
@@ -1230,7 +1266,7 @@ var KR6 = (() => {
       masked: n
     };
   }
-  return { FORMAT_V2, isV2Recipe, stepOp, mintIndexV2, readOpV2, locateArgs, doStepFor, onDomains, driveOpenProblem, tabState, fillProblem, renderFill, sensitiveHost, loginOnlyHost, hostOf, v2Locate, refTarget, clearMark, pageEvent, keyOverlay, healable, webmcpScan, webmcpCall, webmcpVet, CREATE_KEY_SOURCE, gmailSearchUrl, gmailSearchRows, gmailOpenRow, gmailLinks, gmailBodyText, gmailOpenThread, gmailExpandNewest, pickGmailRow, pickGmailLink, extractGmailCode, substituteCode };
+  return { FORMAT_V2, isV2Recipe, stepOp, mintIndexV2, readOpV2, locateArgs, doStepFor, onDomains, driveOpenProblem, tabState, fillProblem, renderFill, sensitiveHost, loginOnlyHost, hostOf, v2Locate, refTarget, clearMark, pageEvent, keyOverlay, healable, webmcpScan, webmcpCall, webmcpVet, CREATE_KEY_SOURCE, gmailSearchUrl, gmailSearchRows, gmailOpenRow, gmailLinks, gmailBodyText, gmailOpenThread, gmailExpandNewest, pickGmailRow, pickGmailLink, extractGmailCode, substituteCode, permsToTick };
 })();
 
 if (typeof module !== "undefined") {

@@ -11,6 +11,7 @@ import { keyRegexOf } from "../learn/hooks.ts";
 import { pyMatch, SITE_RE } from "../core/patterns.ts";
 import { resolveRecipe } from "../core/resolve.ts";
 import { isStep } from "../core/recipe/names.ts";
+import { allowedOf } from "../core/perms.ts";
 import { Config, ConfigError } from "../core/config.ts";
 import { ledgerFor } from "../core/db.ts";
 import * as labels from "../core/labels.ts";
@@ -222,6 +223,11 @@ export async function getRoute(h: Helper, b: Obj): Promise<Res> {
     const manualToken = newToken();
     const mintAt = mintStepIndex(recipe);
     const mint = async (lbl: string | null) => {
+      // engine 8: a recipe with permsAllowed ticks these checkboxes (get --perm, else its default perms); computed
+      // here, after fl.get has checked the requested perms
+      const tick = allowedOf(recipe)
+        ? Flow.newKeyPerms(recipe, Array.isArray(b.perms) ? b.perms : [])?.perms ?? null
+        : null;
       h.inflightMint++;
       let r: Obj;
       try {
@@ -237,6 +243,7 @@ export async function getRoute(h: Helper, b: Obj): Promise<Res> {
             url: recipe.keysPage || recipe.startUrl || null,
             prefix: recipePrefixRaw(recipe),
           },
+          ...(tick && tick.length ? { perms: [...tick] } : {}),
         }, {
           profile: target,
           site,

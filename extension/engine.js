@@ -392,6 +392,83 @@ function doStep(step) {
   return { ok: true };
 }
 
+// Engine 8, the checkPerms step: tick exactly the permission checkboxes whose visible label is one of a.want (the
+// job's perms, already checked against the recipe's permsAllowed by the background: KR6.permsToTick), untick every
+// other ticked box labelled with an allowed perm, and report a wanted label with no checkbox. Only boxes labelled
+// with an allowed perm are ever clicked. a.scope narrows the search to one element (the permission list); there a
+// ticked box with any other label is a refusal (the key wouldn't have exactly the perms asked for). One pass:
+// {ok, done}, done = nothing needed changing; the background calls again until done. Labels match whole, after
+// whitespace folding and lower-casing. Self-contained (serialised into the page); errors carry no page text.
+function checkPerms(a) {
+  a = a || {};
+  const norm = (s) => String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
+  const visible = (el) => !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length));
+  const want = [...new Set((Array.isArray(a.want) ? a.want : []).map(norm).filter(Boolean))];
+  const allowed = new Set((Array.isArray(a.allowed) ? a.allowed : []).map(norm).filter(Boolean));
+  if (!want.length || want.some((w) => !allowed.has(w))) {
+    return { ok: false, refused: true, why: "requested permissions aren't in the recipe's permsAllowed" };
+  }
+  let root = document;
+  if (a.scope) {
+    let hits = [];
+    try { hits = [...document.querySelectorAll(a.scope)].filter(visible); } catch (_) { return { ok: false, why: "bad scope selector" }; }
+    if (hits.length !== 1) return { ok: false, why: hits.length ? `the scope matches ${hits.length} elements` : "the permission list isn't on the page" };
+    root = hits[0];
+  }
+  const safeId = (id) => typeof id === "string" && /^[\w:.-]{1,100}$/.test(id);
+  const textOf = (n) => norm(n && (n.innerText || n.textContent));
+  const labelEl = (box) => {
+    const id = box.getAttribute("id");
+    if (safeId(id)) { const l = document.querySelector(`label[for="${id}"]`); if (l) return l; }
+    return box.closest("label");
+  };
+  const labelOf = (box) => {
+    const by = box.getAttribute("aria-labelledby");
+    if (by) {
+      const t = norm(by.split(/\s+/).filter(safeId).map((id) => textOf(document.querySelector(`[id="${id}"]`))).join(" "));
+      if (t) return t;
+    }
+    const l = labelEl(box);
+    if (l && textOf(l)) return textOf(l);
+    if (box.getAttribute("aria-label")) return norm(box.getAttribute("aria-label"));
+    return box.getAttribute("role") === "checkbox" ? textOf(box) : "";
+  };
+  const native = (b) => b.tagName === "INPUT";
+  const isOn = (b) => (native(b) ? !!b.checked : b.getAttribute("aria-checked") === "true");
+  const isOff = (b) => (native(b) ? b.disabled || b.hasAttribute("disabled") : b.getAttribute("aria-disabled") === "true");
+  // Styled checkboxes often hide the native input and show its label: either being visible counts.
+  const boxes = [...root.querySelectorAll("input[type=checkbox], [role=checkbox]")]
+    .filter((b) => b.getAttribute("aria-hidden") !== "true" && (visible(b) || visible(labelEl(b))));
+  const byLabel = new Map();
+  const others = [];
+  for (const b of boxes) {
+    const t = labelOf(b);
+    if (allowed.has(t)) {
+      if (!byLabel.has(t)) byLabel.set(t, []);
+      byLabel.get(t).push(b);
+    } else others.push(b);
+  }
+  const missing = want.filter((w) => !byLabel.has(w));
+  if (missing.length) return { ok: false, missing, why: `no checkbox labelled ${missing.join(", ")}` };
+  const plan = [];
+  for (const [t, list] of byLabel) {
+    const vis = list.filter(visible);
+    const b = list.length === 1 ? list[0] : vis.length === 1 ? vis[0] : null;
+    if (!b) return { ok: false, why: `${list.length} checkboxes are labelled ${t}` };
+    if (isOn(b) === want.includes(t)) continue;
+    if (isOff(b)) return { ok: false, why: `the ${t} checkbox is disabled` };
+    plan.push(b);
+  }
+  if (!plan.length && a.scope && others.some(isOn)) {
+    return { ok: false, why: "a checkbox not in permsAllowed is ticked in the permission list" };
+  }
+  for (const b of plan) {
+    try { b.scrollIntoView({ block: "center" }); } catch (_) {}
+    b.click(); // native: toggles and fires click/input/change (React listens to click); role=checkbox: its click handler
+  }
+  return { ok: true, done: plan.length === 0, changed: plan.length };
+}
+
 // Magic-link logins (Anthropic's console email, and most "click the link we sent you" flows): the link
 // can't be clicked synthetically — mail apps gate their link handlers on isTrusted and open through a
 // window.open reference captured at page load, so neither a synthetic click nor a click-time sameTab
@@ -1406,6 +1483,6 @@ function cfAccountsFrom(raw) {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { KEY_SOURCE, keyRegExp, validateKey, clickUntil, looksLikeLogin, pageFingerprint, hasSelector, reauthHit,
-    doStep, readKey, markPreMint, revealKey, describePage, listKeyRows, revokeStep, openDialogs, findLink,
+    doStep, checkPerms, readKey, markPreMint, revealKey, describePage, listKeyRows, revokeStep, openDialogs, findLink,
     cfAccountLinks, cfAccountsFrom };
 }

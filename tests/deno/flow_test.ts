@@ -516,6 +516,9 @@ const CASES: Array<[string, Record<string, any>]> = [
   ["example", { pick_id: "aaaa11111111", new: true }],
   ["example", { perms: ["bad perm!"] }],
   ["example", { perms: ["write"], recipe: { perms: ["read"] } }],
+  // engine 8: a recipe that ticks perms itself (permsAllowed + checkPerms) only from its list
+  ["example", { perms: ["admin"], recipe: { perms: ["read"], permsAllowed: ["read", "write"] } }],
+  ["example", { perms: ["write"], recipe: { perms: ["read"], permsAllowed: ["read", "write"] } }],
   ["example", { perms: ["read"], scope: { project: "p1" } }],
   ["fresh", { reuse_only: true }],
   ["fresh", {}],

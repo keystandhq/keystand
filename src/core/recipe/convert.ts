@@ -5,6 +5,7 @@
 //   select                      -> customStep keystand.select
 //   goto                        -> navigate
 //   gmailCode                   -> customStep keystand.gmailCode (emailed verification code or link)
+//   checkPerms                  -> customStep keystand.checkPerms (permission checkboxes from get --perm, engine 8)
 //   readKey                     -> customStep keystand.readKey
 // Written in the keystand spelling; v2 -> v1 also reads the old keyrack.* names and `keyrack` extras.
 // v2ToV1 inverts it whenever a v2 recipe only uses these shapes (null otherwise: it needs the v2 engine).
@@ -73,6 +74,11 @@ export function stepV1ToV2(st: Obj): Obj {
       const p: Obj = {};
       Object.assign(p, extras(st, ["from", "since", "u", "want", "timeout", "hosts", "note"]));
       return { type: "customStep", name: "keystand.gmailCode", parameters: p };
+    }
+    case "checkPerms": {
+      const p: Obj = {};
+      Object.assign(p, extras(st, ["scope", "note"]));
+      return { type: "customStep", name: "keystand.checkPerms", parameters: p };
     }
     case "readKey": {
       const p: Obj = {};
@@ -152,6 +158,8 @@ export function stepV2ToV1(st: Obj): Obj | null {
     }
     case "keystand.gmailCode":
       return { action: "gmailCode", ...p };
+    case "keystand.checkPerms":
+      return { action: "checkPerms", ...p };
     case "keystand.readKey": {
       const { selectors, ...rest } = p;
       const out: Obj = { action: "readKey", ...rest };

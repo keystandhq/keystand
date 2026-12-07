@@ -60,7 +60,10 @@ export const REF: Record<string, Ref> = {
       ["--new", "Make a new key even when one could be reused. Ask the human first."],
       ["--label L", "Use the key with this name; if there is none, make one with this name."],
       ["--id ID", "Use exactly this key (id or unique prefix from `keystand list`). Never makes a key."],
-      ["--perm p", "Only a key recorded with these permissions (`r2:read`, repeatable or comma-separated)."],
+      [
+        "--perm p",
+        "Only a key recorded with these permissions (`r2:read`, repeatable or comma-separated). On a site whose recipe chooses permissions (GoDaddy's `domains.dns:update`), a new key is made with exactly these.",
+      ],
       ["--scope k=v", "Only a key recorded with this scope (`bucket=media`, `project=myapp`)."],
       ["--account LOGIN", "Use the Chrome profile signed in to the site as LOGIN, when several are."],
       PROFILE,

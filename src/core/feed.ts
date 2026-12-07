@@ -128,6 +128,8 @@ export const ENGINE_FEATURES: [number, string, (r: Obj) => boolean][] = [
   // Engine 7: typed confirmations and the reveal click (an older engine would ignore them and fail later).
   [7, "revoke.confirmType", (r) => revoke(r).confirmType !== undefined && revoke(r).confirmType !== null],
   [7, "readKey.reveal", (r) => steps(r).some((s) => "reveal" in s)],
+  // Engine 8: permission checkboxes from `get --perm` (gated on the recipe field too: v2 steps are flattened).
+  [8, "checkPerms", (r) => "permsAllowed" in r || steps(r).some((s) => s.action === "checkPerms")],
 ];
 
 export function recipeMinEngine(r: Obj): number {

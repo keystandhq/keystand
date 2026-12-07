@@ -46,6 +46,7 @@ export const TARGETS: [string, string, string[], string | null][] = [
     "pickGmailLink",
     "extractGmailCode",
     "substituteCode",
+    "permsToTick",
   ], "KR6"],
 ];
 

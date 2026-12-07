@@ -20,6 +20,19 @@
     "domains.domain:read",
     "domains.dns:update"
   ],
+  "permsAllowed": [
+    "domains.domain:read",
+    "domains.domain:create",
+    "domains.domain:update",
+    "domains.domain:delete",
+    "domains.dns:update",
+    "domains.nameserver:update",
+    "domains.host:update",
+    "domains.forward:update",
+    "domains.contact:update",
+    "domains.transfer:execute",
+    "domains.transfer:update"
+  ],
   "expiry": {
     "days": 365,
     "note": "1 Year chosen; the form also offers 7/30/60/90 days or a custom date up to a year"
@@ -63,21 +76,11 @@
       ]
     },
     {
-      "type": "click",
-      "selectors": [
-        ["aria/domains.domain:read"],
-        ["text/domains.domain:read"]
-      ],
-      "keystand": {
-        "note": "checkbox label; there is no separate DNS read scope (a write scope covers reads)"
+      "type": "customStep",
+      "name": "keystand.checkPerms",
+      "parameters": {
+        "note": "the Domains & DNS scope checkboxes; their labels are exactly the scope names. Ticks get --perm (else the default perms), unticks the others. The live run of 2026-12-07 clicked the boxes directly with no Custom radio click. There is no separate DNS read scope (a write scope covers reads)"
       }
-    },
-    {
-      "type": "click",
-      "selectors": [
-        ["aria/domains.dns:update"],
-        ["text/domains.dns:update"]
-      ]
     },
     {
       "type": "click",
@@ -132,7 +135,7 @@
     "value": "Bearer {key}",
     "note": "read-only and free, needs domains.domain:read. 200 valid; 401 missing or expired token; 403 the token lacks the scope or the account isn't eligible"
   },
-  "note": "Personal Access Token (scoped, with an expiry), not the legacy key/secret pair (sso-key; Classic API Key link on the same page). Scopes chosen: domains.domain:read and domains.dns:update; expiry 1 Year. Sign-in is a username/customer number or email plus an emailed 6-digit code ('Use email' on sso.godaddy.com, then Continue); there is no Google option. A feedback survey may pop up on the tokens list; Close it. Revoke not taught: a token row shows only its name, permission count and expiry (no site ID or masked display), with actions behind a row menu.",
+  "note": "Personal Access Token (scoped, with an expiry), not the legacy key/secret pair (sso-key; Classic API Key link on the same page). Scopes: the checkPerms step ticks what get --perm asks for from permsAllowed (default domains.domain:read and domains.dns:update); expiry 1 Year. Sign-in is a username/customer number or email plus an emailed 6-digit code ('Use email' on sso.godaddy.com, then Continue); there is no Google option. A feedback survey may pop up on the tokens list; Close it. Revoke not taught: a token row shows only its name, permission count and expiry (no site ID or masked display), with actions behind a row menu.",
   "learnedBy": "maintainer",
   "learnedAt": "2026-12-07T10:00:00Z",
   "verified": {

@@ -79,6 +79,7 @@ export const TOP_KEYS = new Set([
   "reauthPatterns",
   "expiry",
   "perms",
+  "permsAllowed",
   "apiMint",
   "emailVerify",
   "signIn",
@@ -94,6 +95,7 @@ export const STEP_KEYS: Record<string, Set<string>> = {
   goto: new Set(["action", "url", "note"]),
   readKey: new Set(["action", "prefix", "selector", "from", "urlPrefix", "reveal", "note"]),
   gmailCode: new Set(["action", "from", "since", "u", "want", "timeout", "hosts", "note"]),
+  checkPerms: new Set(["action", "scope", "note"]),
 };
 export const REVEAL_KEYS = new Set(["text", "selector", "scope"]);
 export const CONFIRM_TYPE_RE = /^(?:\{label\}|\{siteLabel\}|[A-Za-z]{1,20})$/;
@@ -207,6 +209,57 @@ export function* strings(x: unknown, path = ""): Generator<[string, string]> {
   if (isStr(x)) yield [path, x];
   else if (isObj(x)) { for (const [k, v] of Object.entries(x)) yield* strings(v, path ? `${path}.${k}` : k); }
   else if (Array.isArray(x)) { for (let i = 0; i < x.length; i++) yield* strings(x[i], `${path}[${i}]`); }
+}
+
+/** null if sel is an acceptable checkPerms.scope: the CSS selector of the permission list (one element). */
+export function permsScopeProblem(sel: unknown): string | null {
+  if (!isStr(sel) || !(plen(sel) > 0 && plen(sel) <= 200)) return "a CSS selector of 1-200 characters";
+  if ([EMAIL_RE, KEY_RE, UUID_RE, DIGITS_RE].some((x) => x.test(sel)) || sel.includes("://")) {
+    return "no emails, keys, ids, long digit runs or URLs (it is shared)";
+  }
+  return null;
+}
+
+/** permsAllowed + the checkPerms step (engine 8): the permission checkboxes the extension ticks from `get --perm`.
+ * permsAllowed lists the only labels it may tick; `perms` is what it ticks when get names none. v1 and v2 steps. */
+export function permsAllowedRules(c: Ctx, steps: unknown[]): void {
+  const { r, E } = c;
+  const cp: number[] = [];
+  let mintAt: number | null = null;
+  steps.forEach((s, i) => {
+    if (!isObj(s)) return;
+    if (s.action === "checkPerms" || isStep(s, "checkPerms")) cp.push(i);
+    if (mintAt === null && (s.mints === true || isStep(s, "mint"))) mintAt = i;
+  });
+  const pa = r.permsAllowed;
+  if (pa !== undefined && pa !== null) {
+    try {
+      if (!(Array.isArray(pa) && pa.length && pa.every(isStr)) || new Set(pa).size !== pa.length) {
+        throw new PermsError("must be a non-empty list without repeats");
+      }
+      checkPerms(pa);
+      if (pa.some((x: string) => x.includes("*"))) throw new PermsError("exact checkbox labels, no *");
+    } catch (x) {
+      if (!(x instanceof PermsError)) throw x;
+      E.push(`permsAllowed: ${x.message}`);
+    }
+    if (!cp.length) E.push("permsAllowed: only with a checkPerms step (the checkbox labels that step may tick)");
+  }
+  if (cp.length > 1) E.push(`steps: at most one checkPerms step (found ${cp.length})`);
+  for (const i of cp) {
+    if (pa === undefined || pa === null) {
+      E.push(`steps[${i}]: checkPerms needs permsAllowed (the checkbox labels it may tick)`);
+    }
+    if (mintAt !== null && i > mintAt) E.push(`steps[${i}]: checkPerms must come before the mints step`);
+  }
+  if (cp.length && Array.isArray(pa)) {
+    const pm = r.perms;
+    if (pm === undefined || pm === null) {
+      E.push("perms: a checkPerms recipe needs default perms (ticked when get names none)");
+    } else if (Array.isArray(pm) && pm.some((x) => !pa.includes(x))) {
+      E.push("perms: every default perm must be in permsAllowed");
+    }
+  }
 }
 
 export function rowSelectorProblem(sel: unknown): string | null {
@@ -478,7 +531,7 @@ function lintStepsV1(c: Ctx): void {
   steps.forEach((st: unknown, i: number) => {
     const p = `steps[${i}]`;
     if (!isObj(st) || !isStr(st.action) || !Object.hasOwn(STEP_KEYS, st.action)) {
-      E.push(`${p}: action must be one of ['click', 'fill', 'gmailCode', 'goto', 'readKey', 'select']`);
+      E.push(`${p}: action must be one of ['checkPerms', 'click', 'fill', 'gmailCode', 'goto', 'readKey', 'select']`);
       return;
     }
     const act: string = st.action;
@@ -519,6 +572,9 @@ function lintStepsV1(c: Ctx): void {
       needUrl(c, `${p}.url`, st.url);
     } else if (act === "gmailCode") {
       gmailCodeRules(c, p, st);
+    } else if (act === "checkPerms") {
+      const prob = "scope" in st ? permsScopeProblem(st.scope) : null;
+      if (prob) E.push(`${p}.scope: ${prob}`);
     } else if (act === "readKey") {
       reads.push(i);
       readKeyRules(c, p, st);
@@ -564,6 +620,7 @@ export function lintTail(c: Ctx): void {
   } else if (stepGmail) {
     W.push('a gmailCode step runs: add an emailVerify block ({method: "code"|"link", from, note})');
   }
+  permsAllowedRules(c, Array.isArray(r.steps) ? r.steps : []);
   const chk = r.check;
   if (chk !== undefined && chk !== null) {
     if (!isObj(chk)) E.push("check: must be an object");
