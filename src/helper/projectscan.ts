@@ -32,7 +32,7 @@ export const SKIP_DIRS = new Set([
 export const MAX_FILES = 5000;
 export const MAX_BYTES = 512 * 1024;
 export const CODE_EXT = new Set(
-  ".js .jsx .ts .tsx .mjs .cjs .vue .svelte .astro .py .rb .rs .go .php .ex .exs".split(" "),
+  ".js .jsx .ts .tsx .mjs .cjs .vue .svelte .astro .py .rb .rs .go .php .ex .exs .dart".split(" "),
 );
 const V = "([A-Za-z_][A-Za-z0-9_]{0,63})";
 export const CODE_RES = [
@@ -46,6 +46,11 @@ export const CODE_RES = [
   new RegExp(String.raw`\bENV\.fetch\(\s*['"]` + V + `['"]`, "g"),
   new RegExp(String.raw`\benv::var\(\s*"` + V + `"`, "g"),
   new RegExp(String.raw`os\.Getenv\(\s*"` + V + `"`, "g"),
+  new RegExp(String.raw`os\.LookupEnv\(\s*"` + V + `"`, "g"),
+  new RegExp(String.raw`\bDeno\.env\.get\(\s*['"\x60]` + V + String.raw`['"\x60]`, "g"),
+  new RegExp(String.raw`\bString\.fromEnvironment\(\s*['"]` + V + `['"]`, "g"),
+  new RegExp(String.raw`\bdotenv\.env\[\s*['"]` + V + String.raw`['"]\s*\]`, "g"),
+  new RegExp(String.raw`\bdotenv\.get\(\s*['"]` + V + `['"]`, "g"),
 ];
 export const WF_RE = /\$\{\{\s*secrets\.([A-Za-z_][A-Za-z0-9_]{0,63})\s*\}\}/g;
 const ENV_LINE = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]{0,63})\s*=\s*(.*)$/;
@@ -103,7 +108,7 @@ export function envFileNames(text: string): [string[], boolean] {
   return [names, op];
 }
 
-async function* walk(root: string): AsyncGenerator<string> {
+export async function* walk(root: string): AsyncGenerator<string> {
   const counter = { n: 0 };
   async function* dir(d: string): AsyncGenerator<string> {
     const r = await fs.readDirChecked(d);

@@ -34,6 +34,7 @@ import { ledgerFor } from "../core/db.ts";
 import { keyFlags } from "../helper/sitekeys.ts";
 import * as lc from "./lifecycle.ts";
 import * as initUp from "./init.ts";
+import { cmdCopy } from "./copy.ts";
 import * as pf from "./profiles.ts";
 import * as pick from "./pick.ts";
 import { cmdSettings } from "./settings.ts";
@@ -83,6 +84,8 @@ const VALUED = new Set([
   "--note",
   "--site-label",
   "--display",
+  "--store",
+  "--wiring",
 ]);
 // flags whose value is optional (Python nargs="?"): `--repo` alone means the current repo
 const OPTIONAL = new Set(["--repo"]);
@@ -405,7 +408,9 @@ usage:
   keystand list [--json] [--perm p] [--scope k=v] [--label glob] [--local]   (+ keys known only from vault facts)
   keystand adopt --from <store> [--json]   track the keys a vault holds, from their key facts (no row identity)
   keystand facts export <file> | facts import <file> [--json]   key facts + history between machines (no values)
-  keystand init [path] [--yes] [--json] | up [--dry-run] [--json] [--new] [--account A]   (a repo's keys)
+  keystand init [path] [--yes] [--json] [--store S] [--wiring runner|env] [--apply-wiring]   (a repo or app folder)
+  keystand up [--dry-run] [--json] [--new] [--account A]   (get every key .keystand.json lists)
+  keystand copy <id|label|VAR|--all> --from S --to T [--migrate] [--include-untracked] [--site S] [--yes] [--json]
   keystand doctor [--json]            helper, extension, config, stores, ledger
   keystand settings [--json] | settings set <name> on|off   sign-in / sign-up settings (only you can turn one on)
   keystand profiles [--json] | profiles scan [site...] [--json] | profiles set <site> <profile> | profiles unset <site> [profile]
@@ -499,6 +504,8 @@ export async function main(argv: string[]): Promise<number> {
         return await p4.cmdFacts(c, rest1, a.flags);
       case "init":
         return await initUp.cmdInit(c, rest1, a.flags);
+      case "copy":
+        return await cmdCopy(c, rest1, a.flags);
       case "up":
         return await initUp.cmdUp(c, a.flags);
       case "profiles":

@@ -16,7 +16,9 @@ import { closeFlow, flowFor } from "../helper/phase4.ts";
 import { ensureGitignored } from "../helper/stores/env_file.ts";
 import { StoreError, StoreStatus } from "../helper/stores/base.ts";
 import { STORES } from "../helper/stores/registry.ts";
-import { envFileNames, isFile, readSmall, scan } from "../helper/projectscan.ts";
+import { envFileNames, isFile, type ProjectScan, readSmall, scan } from "../helper/projectscan.ts";
+import * as ob from "../helper/onboard.ts";
+import { UsageError } from "./next.ts";
 import * as pp from "../helper/projectplan.ts";
 import { dryGetReport } from "./dryrun.ts";
 import { call, type Ctx, HelperDown } from "./next.ts";
@@ -41,7 +43,7 @@ function probe(home: string): pp.Probe {
   };
 }
 
-async function initPlan(c: Ctx, root: string, cfg: Config): Promise<Obj> {
+async function initPlan(c: Ctx, root: string, cfg: Config): Promise<[Obj, ProjectScan]> {
   const recipes: Obj = {};
   for (const x of await listRecipes(c.places)) {
     const [r] = await resolveRecipe(x.site, { ...c.places, warn: () => {} } as any);
@@ -49,7 +51,161 @@ async function initPlan(c: Ctx, root: string, cfg: Config): Promise<Obj> {
   }
   const sc = await scan(root);
   sc.start = await pp.startCommand(root);
-  return await pp.build(root, sc, recipes, cfg, probe(c.home));
+  return [await pp.build(root, sc, recipes, cfg, probe(c.home)), sc];
+}
+
+/** docs/onboarding-init.md (Python init_onboard): how the folder stores and reads secrets, the recommendation, the
+ * run-script wiring for the chosen (or recommended) store, coverage and next steps. Names and files only. */
+async function initOnboard(
+  c: Ctx,
+  root: string,
+  cfg: Config,
+  plan: Obj,
+  sc: ProjectScan,
+  store: string | null,
+  wiringMode: string | null,
+  entries: Obj[],
+): Promise<Obj> {
+  const pr = probe(c.home);
+  const det = await ob.detect(root, sc);
+  const status = (n: string) => {
+    const opts: Obj = { ...cfg.storeOpts(n), ...((sc.markers[n] ?? {}).opts ?? {}) };
+    return pr(n, Object.fromEntries(Object.entries(opts).filter(([k]) => !k.startsWith("_"))));
+  };
+  const tools: Obj = {};
+  for (const n of ["op", "doppler", "infisical"]) {
+    const st = await status(n);
+    tools[n] = { installed: !!st.installed, ready: !!st.ready, fix: st.ready ? null : (st.fix || st.detail || null) };
+  }
+  const rec = ob.recommend(det, tools);
+  const vault = plan.vault.store;
+  const wStore: string = store || (vault !== "env" ? vault : rec.store);
+  let mode: string = wiringMode || (wStore === rec.store ? rec.wiring : ob.defaultWiring(det, wStore));
+  if (wStore === "env") mode = "env";
+  const wire = await ob.wiring(root, det, wStore, mode, sc.start, entries, "keystand");
+  let ready: boolean, fix: string | null, installed: boolean;
+  if (wStore === "env") [ready, fix, installed] = [true, null, true];
+  else if (wStore in tools) [ready, fix, installed] = [tools[wStore].ready, tools[wStore].fix, tools[wStore].installed];
+  else {
+    const st = await status(wStore);
+    [ready, fix, installed] = [!!st.ready, st.ready ? null : (st.fix || st.detail || null), !!st.installed];
+  }
+  let tpl: string | null = wire.files[".env.tpl"] ?? null;
+  if (tpl === null && await isFile(join(root, ".env.tpl"))) tpl = (await readSmall(join(root, ".env.tpl"))) ?? "";
+  const cov = ob.coverage(det, wStore, wire.mode, entries, tpl);
+  const title = ob.TITLES[wStore] ?? wStore;
+  const steps: Obj[] = [];
+  if (wStore !== "env") {
+    const cls: any = STORES[wStore];
+    if (!installed) steps.push({ do: `install ${title}`, command: cls?.installHint ?? null });
+    else if (!ready) steps.push({ do: `set up ${title}: ${fix}`, command: null });
+    if (!cfg.enabled().has(wStore)) {
+      steps.push({
+        do: `enable ${wStore} in ~/.keystand/config.json: add "${wStore}" to "default" ` +
+          "(init never edits the global config)",
+        command: null,
+      });
+    }
+    if ((plan.config.stores ?? [null])[0] !== wStore) {
+      steps.push({ do: `choose ${title} for this project`, command: `keystand init --store ${wStore} --yes` });
+    }
+  }
+  if (cov.copy.length) {
+    steps.push({
+      do: `copy ${cov.copy.length} key(s) from .env to ${title} (shows the plan first)`,
+      command: `keystand copy --all --from env --to ${wStore}`,
+    });
+  }
+  if (wire.changes.length) {
+    steps.push({
+      do: "run the dev scripts under the vault's runner",
+      command: `keystand init --store ${wStore} --wiring ${wire.mode} --apply-wiring --yes`,
+    });
+  }
+  if (plan.needed.length) steps.push({ do: "get the keys the code needs (reuse first)", command: "keystand up" });
+  const { files, ...wireOut } = wire;
+  return {
+    detected: det,
+    recommendation: rec,
+    chosen: store,
+    wiring: { ...wireOut, ready, fix, applied: false },
+    coverage: cov,
+    steps,
+    _files: files,
+  };
+}
+
+function onboardText(o: Obj, p: (s?: string) => void) {
+  const det = o.detected, rec = o.recommendation, wire = o.wiring, cov = o.coverage;
+  p("\nHow this folder handles secrets:");
+  if (det.kinds.length) p(`  project: ${det.kinds.join(", ")}`);
+  p(`  now: ${rec.current}`);
+  if (det.apps.length) {
+    p(`  apps below this folder: ${det.apps.join(", ")} (run \`keystand init <folder>\` in each)`);
+  }
+  for (const x of rec.warnings) p(`  warning: ${x}`);
+  p(`Recommended: ${rec.title}`);
+  for (const x of rec.reasons) p(`  - ${x}`);
+  for (const x of rec.alternatives) p(`  also good: ${x.title}: ${x.why}`);
+  for (const x of rec.deploy) p(`  deploy: ${x.title}: ${x.why}`);
+  const title = ob.TITLES[wire.store] ?? wire.store;
+  p(`Wiring (${wire.mode}) for ${title}: ${wire.run}`);
+  if (wire.changes.length) p("  changes: " + wire.changes.map((ch: Obj) => `${ch.file} ${ch.what}`).join(", "));
+  for (const x of wire.skipped) p(`  skipped: ${x.file} ${x.what} (${x.why})`);
+  for (const x of wire.notes) p(`  ${x}`);
+  if (wire.diff) p(wire.diff.replace(/\n+$/, ""));
+  if (wire.changes.length && !wire.ready) {
+    p(`  ${title} isn't ready here, so the wiring can't be applied yet: ${wire.fix}`);
+  }
+  const n = cov.used.length;
+  const parts = cov.store === "env" ? [`${Object.keys(cov.provided).length} in .env`] : [
+    `${Object.values(cov.provided).filter((v) => v !== "env").length} in ${cov.store}`,
+    `${cov.copy.length} only in .env`,
+  ];
+  p(`Names the code reads: ${n}` + (n ? ` (${[...parts, `${cov.gaps.length} missing`].join(", ")})` : ""));
+  if (cov.copy.length) p(`  only in .env: ${cov.copy.join(", ")}`);
+  if (cov.gaps.length) p(`  missing: ${cov.gaps.join(", ")}`);
+  if (o.steps.length) {
+    p("Next:");
+    for (const s of o.steps) p(`  - ${s.do}` + (s.command ? `: ${s.command}` : ""));
+  }
+}
+
+/** Apply the run-script wiring only on --apply-wiring or a yes at a terminal, and only when its store is ready. */
+async function initWiring(
+  c: Ctx,
+  root: string,
+  o: Obj,
+  files: Record<string, string>,
+  applyW: boolean,
+  asJson: boolean,
+  code: number,
+): Promise<number> {
+  const wire = o.wiring;
+  if (!wire.changes.length) return code;
+  const title = ob.TITLES[wire.store] ?? wire.store;
+  let go = false;
+  if (!wire.ready) {
+    if (applyW) {
+      if (!asJson) c.err(`keystand: wiring not applied: ${title} isn't ready here (${wire.fix})`);
+      return code === 0 ? 2 : code;
+    }
+    return code;
+  }
+  if (applyW) go = true;
+  else if (!asJson && Deno.stdin.isTerminal()) {
+    const a = prompt(`\nApply the wiring changes above (run scripts under ${title})? [y/N]`);
+    go = ["y", "yes"].includes((a ?? "").trim().toLowerCase());
+  }
+  if (go) {
+    wire.written = await ob.applyWiring(root, files);
+    wire.applied = true;
+    o.steps = o.steps.filter((s: Obj) => !(s.command ?? "").includes("--apply-wiring"));
+    if (!asJson) {
+      c.out(`keystand: wiring applied: ${wire.written.join(", ")}; run the app with \`${wire.run}\``);
+    }
+  }
+  return code;
 }
 
 /** The command that starts the app with the keys Keystand placed (same logic as init). */
@@ -100,6 +256,7 @@ function initText(c: Ctx, plan: Obj, w: Obj) {
   p(`\nRun your app: ${plan.run.command}\n  (${plan.run.how})`);
   for (const n of plan.notes) p(`  ${n}`);
   p("Keystand only places the keys; your vault, framework or CI hands them to the app.");
+  if (plan.onboard) onboardText(plan.onboard, p);
   const gi = w.gitignore;
   if (gi === "missing") p(`\n.gitignore: will add ${w.env_file} (the env store writes keys there)`);
   else if (gi === "tracked") {
@@ -127,7 +284,7 @@ export async function cmdInit(c: Ctx, pos: string[], f: Flags): Promise<number> 
     c.err(`keystand: ${path ? startRaw : start} is not a folder`);
     return 1;
   }
-  const root = path ? await fs.realPath(start) : await projectRoot(start);
+  const root = path ? await fs.realPath(start) : await ob.initRoot(start);
   fs.allow(root);
   let cfg: Config;
   try {
@@ -139,7 +296,44 @@ export async function cmdInit(c: Ctx, pos: string[], f: Flags): Promise<number> 
     }
     throw x;
   }
-  const plan = await initPlan(c, root, cfg);
+  const store = str(f, "--store"), wmode = str(f, "--wiring"), applyW = !!f["--apply-wiring"];
+  if (wmode !== null && !["runner", "env"].includes(wmode)) throw new UsageError("--wiring runner|env");
+  if (store && !(store in STORES)) {
+    c.err(`keystand: unknown store ${store} (keystand stores lists them)`);
+    return 1;
+  }
+  if (store && store !== "env" && !cfg.enabled().has(store)) {
+    const msg = `${store} isn't enabled in ~/.keystand/config.json, and a project file can't enable a store: add ` +
+      `"${store}" to "default" (or "stores": {"${store}": {}}) there, then rerun keystand init --store ${store}`;
+    if (asJson) c.out(dumps(result("needs_human", { human: human(msg) }), { indent: 2 }));
+    else c.err(`keystand: ${msg}`);
+    return 2;
+  }
+  const [plan, sc] = await initPlan(c, root, cfg);
+  if (store || wmode === "env") { // the human (or an agent with --store) chose: this replaces the stores list
+    const conf = plan.config;
+    const first: string = store || conf.stores[0];
+    const base = [
+      first,
+      ...(wmode === "env" && first !== "env" ? ["env"] : []),
+      ...plan.deploy.filter((d: string) => d !== first),
+    ];
+    conf.stores = base;
+    for (const e of Object.values(conf.sites) as Obj[]) if ("stores" in e) e.stores = [...base, "gh-secret"];
+  }
+  let entries: Obj[] = [];
+  try {
+    const fl = await flowFor(c.home);
+    try {
+      entries = await fl.ledger.load();
+    } finally {
+      closeFlow(fl);
+    }
+  } catch { /* no ledger yet */ }
+  const onb = await initOnboard(c, root, cfg, plan, sc, store, wmode, entries);
+  const files: Record<string, string> = onb._files;
+  delete onb._files;
+  plan.onboard = onb;
   const file = join(root, ".keystand.json");
   const src = await projectFile(root); // an old .keygal.json is read, and written back as .keystand.json
   const moving = src !== file;
@@ -166,7 +360,11 @@ export async function cmdInit(c: Ctx, pos: string[], f: Flags): Promise<number> 
       throw x;
     }
   }
-  const [neu, kept] = old !== null ? pp.mergeAdditive(old, plan.config) : [plan.config as Obj, []];
+  let [neu, kept] = old !== null ? pp.mergeAdditive(old, plan.config) : [plan.config as Obj, []];
+  if (old !== null && (store || wmode === "env")) { // an explicit choice replaces the stores list (shown as a diff)
+    neu.stores = [...plan.config.stores];
+    kept = kept.filter((k) => k[0] !== "stores");
+  }
   const names = new Set<string>();
   try { // the same rules `get` applies: shape, then every site's delivery plan
     checkProject(neu);
@@ -248,6 +446,7 @@ export async function cmdInit(c: Ctx, pos: string[], f: Flags): Promise<number> 
       }
     } else if (!asJson && code === 1) c.out("keystand: nothing written");
   }
+  code = await initWiring(c, root, onb, files, applyW, asJson, code);
   plan.write = Object.fromEntries(Object.entries(w).filter(([k]) => k !== "config"));
   plan.write.kept = kept.map(([p, o, n]) => ({ path: p, yours: o, init: n }));
   plan.config = neu;

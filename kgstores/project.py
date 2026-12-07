@@ -22,7 +22,7 @@ SKIP_DIRS = {"node_modules", ".git", "vendor", "venv", ".venv", "env", "dist", "
 MAX_FILES = 5000           # files looked at (code + env + workflows)
 MAX_BYTES = 512 * 1024     # bigger files are skipped
 CODE_EXT = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".vue", ".svelte", ".astro", ".py", ".rb", ".rs", ".go",
-            ".php", ".ex", ".exs"}
+            ".php", ".ex", ".exs", ".dart"}
 TEMPLATES = (".env.example", ".env.sample", ".env.template", ".env.tpl")
 _V = r"([A-Za-z_][A-Za-z0-9_]{0,63})"
 CODE_RES = [
@@ -36,6 +36,11 @@ CODE_RES = [
     re.compile(r"\bENV\.fetch\(\s*['\"]" + _V + r"['\"]"),
     re.compile(r"\benv::var\(\s*\"" + _V + r"\""),
     re.compile(r"os\.Getenv\(\s*\"" + _V + r"\""),
+    re.compile(r"os\.LookupEnv\(\s*\"" + _V + r"\""),
+    re.compile(r"\bDeno\.env\.get\(\s*['\"`]" + _V + r"['\"`]"),
+    re.compile(r"\bString\.fromEnvironment\(\s*['\"]" + _V + r"['\"]"),
+    re.compile(r"\bdotenv\.env\[\s*['\"]" + _V + r"['\"]\s*\]"),
+    re.compile(r"\bdotenv\.get\(\s*['\"]" + _V + r"['\"]"),
 ]
 WF_RE = re.compile(r"\$\{\{\s*secrets\.([A-Za-z_][A-Za-z0-9_]{0,63})\s*\}\}")
 ENV_LINE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]{0,63})\s*=\s*(.*)$")
