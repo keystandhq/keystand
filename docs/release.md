@@ -116,7 +116,7 @@ anti-rollback, not from the host, so a second host is transport only.
 
 - **Step 1 (built, off by default):** set the repository variable `KEYSTAND_SERVE_FEED=true`. `site.yml` then
   copies the current feed from GitHub Pages into `site/dist/feed/v1/` after `node tools/verify_bundle.js` accepts it
-  under the keys pinned in `extension/feed.js`, adds a 5-minute `Cache-Control` for `/feed/*`, and deploys it to
+  under the keys pinned in `extension/bundled.js`, adds a 5-minute `Cache-Control` for `/feed/*`, and deploys it to
   `https://keystand.dev/feed/v1/recipes.json`. It runs after every successful "publish recipes" run, so the mirror
   is at most one deploy behind. Nobody reads it yet; `KEYSTAND_FEED_URL=https://keystand.dev/feed/v1/recipes.json`
   tries it on one machine.
@@ -124,7 +124,7 @@ anti-rollback, not from the host, so a second host is transport only.
   `publish.yml` itself from the bundle it just signed, so a broken site build can never hold back recipe fixes.
 - **TODO (the switch, a reviewed change of its own):** it touches what the binaries and the extension are allowed
   to reach, so it ships in a release, never as a config flip:
-  - `src/core/feed.ts` `FEED_URL`, `extension/feed.js` `FEED_URL`, `keystand-py` `FEED_URL`;
+  - `src/core/feed.ts` `FEED_URL`, `keystand-py` `FEED_URL` (the extension has none: it never fetches the feed);
   - `src/permissions.ts` `FEED_HOST` and the helper's baked `--allow-net` (and the `serve` task in `deno.json`),
     then `deno task compile`; `tests/deno/binary_test.ts` asserts the feed host in the helper's permissions;
   - `extension/manifest.json` `host_permissions` (add the new origin; keep `https://indraneelk.github.io/*` for one

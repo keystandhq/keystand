@@ -70,6 +70,18 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: ${{ env.DENO_VERSION }}
+      # The extension never fetches recipes itself (Chrome Web Store remote-code rule): the latest signed bundle ships
+      # inside its zip as recipes.json + .sig, verified here against the pinned keys (extension/bundled.js) before it
+      # goes in. Not published yet: the zip ships without a snapshot (the helper's jobs carry every recipe anyway).
+      - name: Recipe snapshot for the extension zip (verified)
+        run: |
+          url="https://indraneelk.github.io/keystand-recipes/v1/recipes.json"
+          if curl -fsSL "$url" -o extension/recipes.json && curl -fsSL "$url.sig" -o extension/recipes.json.sig; then
+            node tools/verify_bundle.js extension/recipes.json
+          else
+            rm -f extension/recipes.json extension/recipes.json.sig
+            echo "::warning::no published recipe feed: the extension zip ships without a bundled snapshot"
+          fi
       - name: Cross-compile every target, archives, extension zip
         run: deno task release build
       - name: The generated files are unchanged (the build leaves the CLI's build_info.ts)

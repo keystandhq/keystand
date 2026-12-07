@@ -3,14 +3,14 @@
 // filtered to SHIP_LEVELS, stripped of free text and serialized to the exact bytes the Python build
 // writes (json.dumps(sort_keys=True, indent=1, ensure_ascii=False) + "\n"), then signed with Ed25519
 // over those bytes and written to <out>/v1/recipes.json + .sig — the path under FEED_URL. The shipped
-// verifiers (verify_bundle() in keystand-py, verifyBundle() in src/core/feed.ts and extension/feed.js)
+// verifiers (verify_bundle() in keystand-py, verifyBundle() in src/core/feed.ts and extension/bundled.js)
 // accept the result unchanged; publish is a copy into the keystand-recipes Pages repo.
 // Zero third-party dependencies: Ed25519 is Deno WebCrypto, the same API the verifiers use.
 //
 //   deno run -A tools/feed_publish.ts --keygen [--key-id keystand-main-1]
 //       One-time: write the signing key to ~/.keystand/ — feed-signing.private.json (0600; the seed is
 //       never printed or logged) and feed-signing.public.json — and print the public key for
-//       TRUSTED_KEYS (keystand-py, src/core/feed.ts, extension/feed.js). The seed as "keyId:<base64>" is
+//       TRUSTED_KEYS (keystand-py, src/core/feed.ts, extension/bundled.js). The seed as "keyId:<base64>" is
 //       the KEYRACK_FEED_SIGNING_KEY value tools/sign_bundle.py takes, so CI and this tool can share a key.
 //
 //   deno run -A tools/feed_publish.ts [--out dist] [--version 202612051030] [--commit sha]
@@ -303,7 +303,7 @@ if (import.meta.main) {
       console.log(`key id: ${k.keyId}`);
       console.log(`public JWK: {"kty":"OKP","crv":"Ed25519","x":"${x}"}`);
       console.log(`fingerprint: ${k.fingerprint}`);
-      console.log("TRUSTED_KEYS entry (keyrack, src/core/feed.ts, extension/feed.js):");
+      console.log("TRUSTED_KEYS entry (keyrack, src/core/feed.ts, extension/bundled.js):");
       console.log(`  ${JSON.stringify(k.keyId)}: ${JSON.stringify(k.publicB64)}`);
       console.log(`KEYRACK_FEED_SIGNING_KEY value for tools/sign_bundle.py: ${k.keyId}:<the seed in the private file>`);
     } else {

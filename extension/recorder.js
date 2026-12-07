@@ -1,6 +1,9 @@
 // Learn mode. While recording, every click and any key that appears on the
 // page is reported to the background, which turns them into a recipe.
+// Injected on demand into the recording tab only (background.js injectRecorder), never a manifest content script.
 (() => {
+  if (globalThis.__ksRecorder) return; // injected again after a same-document update: once per page
+  globalThis.__ksRecorder = true;
   const KEY_RE = /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
 
   let recording = false;

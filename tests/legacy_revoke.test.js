@@ -9,7 +9,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 const mini = require("./minidom.js");
 
-const store = {};
+const store = { consent: { version: "disclosure-1" }, gmailConsent: { version: "gmail-1", on: true } }; // the person agreed on welcome.html, Gmail reading on
 const tabs = new Map();
 let nextId = 10;
 const created = [];

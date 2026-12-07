@@ -577,7 +577,7 @@ test("background: no policy on the job -> signin: none stopped (policy), then th
   const calls = [];
   const tab = { id: 7, windowId: 1, url: "https://app.example.com/login", status: "complete" };
   const chrome = {
-    storage: { local: { get: async () => ({}), set: async () => {}, remove: async () => {} } },
+    storage: { local: { get: async (k) => ({ [k]: ({ consent: { version: "disclosure-1" }, gmailConsent: { version: "gmail-1", on: true } })[k] }), set: async () => {}, remove: async () => {} } }, // agreed, Gmail on
     action: { setBadgeText: (o) => calls.push(["badge", o.text]), setBadgeBackgroundColor: () => {} },
     alarms: { create: () => {}, onAlarm: { addListener: () => {} } },
     runtime: { onStartup: { addListener: () => {} }, onInstalled: { addListener: () => {} }, onMessage: { addListener: () => {} }, getManifest: () => ({ version: "0.2.0" }), id: "fakeid" },
@@ -676,7 +676,7 @@ async function magicRun({ links, landing, top, policy = { ...ALL, magic_links: t
   const gmailTab = { id: 9, windowId: 1, url: "", status: "complete" };
   const updates = [], removed = [], calls = [];
   const chrome = {
-    storage: { local: { get: async () => ({}), set: async () => {}, remove: async () => {} } },
+    storage: { local: { get: async (k) => ({ [k]: ({ consent: { version: "disclosure-1" }, gmailConsent: { version: "gmail-1", on: true } })[k] }), set: async () => {}, remove: async () => {} } }, // agreed, Gmail on
     action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
     alarms: { create: () => {}, onAlarm: { addListener: () => {} } },
     runtime: { onStartup: { addListener: () => {} }, onInstalled: { addListener: () => {} }, onMessage: { addListener: () => {} }, getManifest: () => ({ version: "0.2.0" }), id: "fakeid" },

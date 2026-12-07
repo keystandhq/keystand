@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Keystand (prototype)",
-  "version": "0.2.0",
-  "description": "Lets your agents get API keys from websites you're logged in to. Learns each site's key flow once, then replays it.",
+  "name": "Keystand",
+  "version": "1.0.0",
+  "description": "Gets API keys from websites you're signed in to, for your local Keystand helper. Keys go only to your own computer.",
   "minimum_chrome_version": "137",
   "permissions": [
     "tabs",
@@ -13,9 +13,11 @@
     "identity.email",
     "debugger"
   ],
+  "optional_permissions": [
+    "cookies"
+  ],
   "host_permissions": [
-    "<all_urls>",
-    "https://indraneelk.github.io/*"
+    "<all_urls>"
   ],
   "background": {
     "service_worker": "background.js"
@@ -28,40 +30,6 @@
       "32": "icons/icon-32.png"
     }
   },
-  "content_scripts": [
-    {
-      "matches": [
-        "<all_urls>"
-      ],
-      "js": [
-        "clipboard-hook.js"
-      ],
-      "run_at": "document_start",
-      "world": "MAIN"
-    },
-    {
-      "matches": [
-        "<all_urls>"
-      ],
-      "js": [
-        "net-hook.js"
-      ],
-      "run_at": "document_start",
-      "world": "MAIN"
-    },
-    {
-      "matches": [
-        "<all_urls>"
-      ],
-      "js": [
-        "recorder.js"
-      ],
-      "run_at": "document_idle"
-    }
-  ],
-  "optional_permissions": [
-    "cookies"
-  ],
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",

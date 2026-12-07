@@ -10,7 +10,7 @@ const KR6 = require("../extension/replay.js");
 const mini = require("./minidom.js");
 
 function load() {
-  const store = {};
+  const store = { consent: { version: "disclosure-1" }, gmailConsent: { version: "gmail-1", on: true } }; // the person agreed on welcome.html, Gmail reading on
   let listener = null;
   const tab = { id: 7, windowId: 1, url: "https://app.mockdash.dev/keys", title: "Keys", status: "complete" };
   const chrome = {

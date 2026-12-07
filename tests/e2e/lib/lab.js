@@ -113,6 +113,12 @@ class Lab {
     if (!this.sw) { await this.stop(); throw new Error(`extension didn't load in ${spec.label}`); }
     this.browserVersion = this.ctx.browser() ? this.ctx.browser().version() : await this.sw.evaluate(() => navigator.userAgent.match(/Chrome\/([\d.]+)/)?.[1] || "?");
     await this.profile(PROFILE);
+    // The person agreed on welcome.html (and turned Gmail codes on): until then the extension takes no job. Setting it
+    // starts the poll loops (storage.onChanged), exactly as clicking "I agree" does.
+    await this.sw.evaluate(() => chrome.storage.local.set({
+      consent: { version: "disclosure-1", at: new Date().toISOString(), termsVersion: "lab" },
+      gmailConsent: { version: "gmail-1", on: true, at: new Date().toISOString() },
+    }));
     // Paired with the fake 8798 helper and polling: the first info job proves the whole wire works.
     const info = await this.job("info", {}, { timeout: 45000 });
     if (!info || !info.data || info.data.profile !== PROFILE) throw new Error(`lab: info job answered ${JSON.stringify(info)}`);

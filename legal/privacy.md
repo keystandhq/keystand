@@ -29,17 +29,23 @@ hold it. The ledger never holds a key or a file path. It exists so Keystand can 
 `~/.keystand/config.json` and in your project's `.keystand.json`.
 
 **The extension.** The Chrome extension stores its pairing with the local helper and its own settings in your browser's
-extension storage. It talks only to the Keystand helper on your own computer (`127.0.0.1`).
+extension storage. It talks only to the Keystand helper on your own computer (`127.0.0.1`): it fetches no recipes, feed,
+code or anything else from the internet. Recipes ship inside the extension, and newer ones come only from your helper.
 
 ## 2. What the extension reads in your browser
 
-To get a key, the extension opens and reads pages in your signed-in browser, but only:
+When you first install it, the extension shows exactly what it reads and asks you to agree; until you do, it does
+nothing. To get a key, the extension opens and reads pages in your signed-in browser, but only:
 
 - pages on the domains of the site you asked for a key from, as listed in that site's recipe;
 - that site's sign-in pages, and the sign-in and consent pages of Google, GitHub and Microsoft when you sign in with
   them;
-- your own Gmail, only when your settings allow emailed codes or sign-in links, and only to find the newest code or
-  link from that site's sender.
+- your own Gmail, only when you turned on "Gmail sign-in codes" in the extension (off by default, its own consent)
+  **and** your settings allow emailed codes or sign-in links, and only to find the newest code or link from that
+  site's sender.
+
+It also reads your Chrome profile's email address, so the helper can send each job to the right Chrome profile and
+the extension can pick your own account in a sign-in chooser. It stays on your computer.
 
 It reads what it needs to finish the task (the buttons, fields and rows on those pages, a verification code, the new
 key) and passes it to the helper on your computer. It never reads or types a password. Page text that goes to your agent
@@ -55,7 +61,7 @@ Keystand makes these network requests, and no others:
 | The sites you ask for keys | That site (for example OpenAI) | The same as when you use the site yourself, in your browser |
 | Checking that a key works | That key's own service, at its own API | The key, sent only to the service that issued it |
 | Your stores | Your vault or secrets provider, through its own tool | The key and its label, as with any write to your vault |
-| The recipe feed (about hourly) | GitHub Pages, where the signed recipes are hosted | Your IP address and a `keystand` user agent, as for any download |
+| The recipe feed (about hourly, by the helper only; the extension never fetches it) | GitHub Pages, where the signed recipes are hosted | Your IP address and a `keystand` user agent, as for any download |
 | The website | Cloudflare, which hosts keystand.dev | Your IP address and browser details, in Cloudflare's own security and delivery logs |
 
 The recipe feed contains only instructions for finding a site's key page. Nothing about you is sent when it is

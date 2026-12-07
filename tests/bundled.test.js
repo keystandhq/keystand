@@ -1,10 +1,11 @@
-// Node tests for extension/feed.js: `node --test tests/`. Ephemeral keys only.
+// Node tests for extension/bundled.js (the verified snapshot shipped in the extension): `node --test tests/`.
+// Ephemeral keys only.
 const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
 const nodeCrypto = require("node:crypto");
-const feed = require("../extension/feed.js");
+const feed = require("../extension/bundled.js");
 
 const VEC = JSON.parse(fs.readFileSync(path.join(__dirname, "vectors", "ed25519.json"), "utf8")).vectors;
 const hex = (s) => Uint8Array.from(Buffer.from(s, "hex"));
@@ -49,28 +50,6 @@ test("verifyBundle: good, flipped byte, wrong keyId, untrusted key, placeholder"
   assert.strictEqual(feed.feedEnabled(), true); // shipped TRUSTED_KEYS pins keystand-main-1
 });
 
-test("refreshFeed: updated, current, rollback refused, bad signature keeps last good", async () => {
-  const kp = keypair();
-  const st = memStorage();
-  const url = feed.FEED_URL;
-  const v1 = bundle(202602010000, "/v1");
-  let r = await feed.refreshFeed({ fetch: served({ [url]: v1, [url + ".sig"]: kp.sign(v1) }), storage: st, keys: kp.keys });
-  assert.deepStrictEqual([r.status, r.version], ["updated", 202602010000]);
-  r = await feed.refreshFeed({ fetch: served({ [url]: v1, [url + ".sig"]: kp.sign(v1) }), storage: st, keys: kp.keys });
-  assert.strictEqual(r.status, "current");
-  const old = bundle(202601010000, "/old");
-  r = await feed.refreshFeed({ fetch: served({ [url]: old, [url + ".sig"]: kp.sign(old) }), storage: st, keys: kp.keys });
-  assert.strictEqual(r.status, "rollback");
-  const evil = bundle(202603010000, "/evil");
-  r = await feed.refreshFeed({ fetch: served({ [url]: evil, [url + ".sig"]: keypair().sign(evil) }), storage: st, keys: kp.keys });
-  assert.strictEqual(r.status, "invalid");
-  assert.strictEqual(st.m.feed.bundle.recipes.example.recipe.startUrl, "https://app.example.com/v1");
-  r = await feed.refreshFeed({ fetch: served({}), storage: st, keys: kp.keys });
-  assert.strictEqual(r.status, "fetch-failed");
-  r = await feed.refreshFeed({ fetch: served({}), storage: st, keys: { UNSET: "" } });
-  assert.strictEqual(r.status, "disabled");
-});
-
 test("loadBundled: missing snapshot is fine; a signed one verifies", async () => {
   const kp = keypair();
   assert.strictEqual(await feed.loadBundled({ fetch: served({}), keys: kp.keys, url: "x/recipes.json" }), null);
@@ -80,14 +59,28 @@ test("loadBundled: missing snapshot is fine; a signed one verifies", async () =>
   assert.strictEqual(await feed.loadBundled({ fetch: served({ "x/recipes.json": data, "x/recipes.json.sig": kp.sign(data) }), url: "x/recipes.json" }), null);
 });
 
-test("officialRecipe: newer wins, too-new engine falls back", () => {
-  const f = JSON.parse(bundle(202602010000, "/feed"));
+test("officialRecipe: the bundled copy only, and only when this engine can run it", () => {
   const b = JSON.parse(bundle(202601010000, "/bundled"));
-  let r = feed.officialRecipe("example", { feed: f, bundled: b, engine: 2 });
-  assert.deepStrictEqual([r.meta.source, r.meta.shadows], ["feed", ["bundled"]]);
-  const tooNew = JSON.parse(bundle(202602010000, "/feed", 3));
-  r = feed.officialRecipe("example", { feed: tooNew, bundled: b, engine: 2 });
-  assert.strictEqual(r.meta.source, "bundled");
-  assert.strictEqual(feed.officialRecipe("nope", { feed: f, bundled: b, engine: 2 }), null);
-  assert.strictEqual(feed.officialRecipe("example", { feed: null, bundled: null, engine: 2 }), null);
+  let r = feed.officialRecipe("example", { bundled: b, engine: 2 });
+  assert.deepStrictEqual([r.meta.source, r.recipe.startUrl], ["bundled", "https://app.example.com/bundled"]);
+  const tooNew = JSON.parse(bundle(202602010000, "/bundled", 3));
+  assert.strictEqual(feed.officialRecipe("example", { bundled: tooNew, engine: 2 }), null);
+  assert.strictEqual(feed.officialRecipe("nope", { bundled: b, engine: 2 }), null);
+  assert.strictEqual(feed.officialRecipe("example", { bundled: null, engine: 2 }), null);
+});
+
+// Chrome Web Store "remote code" rule: the extension never fetches recipes or the feed itself; the helper does and
+// sends the resolved recipe inside a job. Nothing in the package names the feed URL or fetches off 127.0.0.1.
+test("the extension never fetches the feed: no feed URL, no refresh, no github.io host", () => {
+  const dir = path.join(__dirname, "..", "extension");
+  assert.strictEqual(feed.refreshFeed, undefined);
+  assert.strictEqual(feed.FEED_URL, undefined);
+  for (const f of fs.readdirSync(dir).filter((x) => /\.(js|json|html)$/.test(x))) {
+    const src = fs.readFileSync(path.join(dir, f), "utf8");
+    assert.ok(!/github\.io|keystand-recipes/.test(src), `${f} names the feed host`);
+    assert.ok(!/refreshFeed|FEED_URL/.test(src), `${f} refreshes the feed`);
+  }
+  const m = JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8"));
+  assert.ok(!JSON.stringify(m).includes("github.io"), "no feed host in the manifest");
+  assert.strictEqual(m.content_scripts, undefined, "no always-on content scripts");
 });

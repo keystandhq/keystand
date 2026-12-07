@@ -9,7 +9,7 @@ name: site
 #
 # Optional feed mirror (docs/release.md, "Serving the feed from Cloudflare"): with the repository variable
 # KEYSTAND_SERVE_FEED=true, the signed feed published to GitHub Pages is copied to keystand.dev/feed/v1/ after
-# it verifies against the keys pinned in extension/feed.js. Helpers and the extension still read GitHub Pages;
+# it verifies against the keys pinned in extension/bundled.js. The helpers still read GitHub Pages (the extension never fetches the feed);
 # switching them is a separate, reviewed change (it touches the baked network permissions).
 on:
   push:

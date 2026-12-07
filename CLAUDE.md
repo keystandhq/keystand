@@ -43,7 +43,8 @@ agent ──`keystand get <site>`──▶ helper (127.0.0.1:8798 Deno / 8799 Py
    deploy secrets… chosen by config or --to. The key is never printed.
 
 recipes/ ──CI: lint → bundle → sign (Ed25519)──▶ indraneelk.github.io/keystand-recipes/v1/recipes.json(.sig)
-                                                  ▲ pulled hourly and verified by helper and extension
+                                                  ▲ pulled hourly and verified by the helpers only; the extension
+                                                    never fetches it (bundled snapshot + recipes inside helper jobs)
 ```
 
 ## Two builds
@@ -65,7 +66,7 @@ intentional differences: `tests/deno/DIFFERENCES.md`.
 |---|---|
 | `keystand-py` + `kgstores/` | Python helper + CLI (stdlib only at runtime; `cryptography` optional) and the stores, ledger, flow, rotate, where |
 | `src/` | Deno build: `core/`, `helper/`, `cli/`, `mcp/`, `learn/`, `extension/` (TS built into `extension/*.js`) |
-| `extension/` | Chrome MV3: `background.js` (jobs, replay, drive, trusted clicks), `engine.js` (in-page functions), `net-hook.js`, `clipboard-hook.js`, `recorder.js`, `popup.*`, `feed.js`, `scrub.js`, `probe.js`, generated `replay.js`/`snapshot.js` |
+| `extension/` | Chrome MV3: `background.js` (jobs, replay, drive, trusted clicks), `engine.js` (in-page functions), `net-hook.js`, `clipboard-hook.js`, `recorder.js`, `popup.*`, `welcome.*` (disclosure + consent), `bundled.js`, `scrub.js`, `probe.js`, generated `replay.js`/`snapshot.js`; store listing and permission justifications: [docs/store-listing.md](docs/store-listing.md) |
 | `recipes/` (+ `recipes/v2/` generated) | first-party library, CC-BY-4.0 |
 | `briefs/`, `patterns/`, `sites/registry.json` | per-site docs facts, key pattern catalog, domain registry |
 | `site/` | the public website generator |
@@ -87,7 +88,9 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
   engine learns a field an older engine would get wrong, and add a row to `ENGINE_FEATURES` (Python and
   `src/core/feed.ts`). Helpers refuse jobs an extension is too old for.
 - **Feed trust:** pinned `TRUSTED_KEYS` (the `{"UNSET": ""}` placeholder disables the feed); anti-rollback on
-  `version`; only `canary|minted|lifecycle` recipes ship, notes stripped.
+  `version`; only `canary|minted|lifecycle` recipes ship, notes stripped. **The extension never fetches the feed or
+  any recipe** (Chrome Web Store remote-code rule): it has the verified snapshot in its package (`bundled.js`) and the
+  recipe each helper job carries; only the helpers pull the feed.
 - **get:** reuse (ledger pointers, value re-hashed, recipe `check`) → adopt (Keystand-marked items in readable
   stores) → mint. More than one matching live key → `needs_human` with candidates, never a silent pick.
 - **Onboarding** ([docs/onboarding-init.md](docs/onboarding-init.md)): `init` reports how a folder stores and reads
@@ -146,6 +149,11 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
   re-parsed strictly before use.
 
 ### Recipes and the engine
+- **Chrome Web Store invariants** ([docs/store-listing.md](docs/store-listing.md)): the extension fetches nothing but
+  the helper on 127.0.0.1; no always-on content scripts (`net-hook.js`/`clipboard-hook.js` are registered on demand by
+  `hookSites` for the domains Keystand ran on, never Gmail/providers; `recorder.js` is injected into the learn tab);
+  nothing happens before the welcome-page consent (`consent.version` = `CONSENT_VERSION`), and Gmail is read only with
+  the extension's own `gmailConsent` on as well. Keep the permission table in store-listing.md matching the manifest.
 - **Recipes are declarative data; no remote code, ever.** The feed only adds data the engine interprets (`textRe`
   is data too: lint-limited, anchored).
 - **A recipe acts only on its own `domains`**: the extension refuses goto/click/fill elsewhere (login/SSO pages

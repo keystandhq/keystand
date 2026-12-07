@@ -64,7 +64,7 @@ Needs Python 3.9+ (stock macOS `python3` works) and nothing else.
 - `extension/background.js`: replays recipes, waits for a human at login and re-auth pages, and takes jobs from the helper.
 - `extension/engine.js`: the functions that run in the page (click/fill/select, read the key, list key rows); Node-testable.
 - `extension/net-hook.js`: reads a new key from the site's create response (OpenRouter-style sites that never show it whole), only while a run has armed it for that tab.
-- `extension/feed.js`: fetches and verifies the signed recipe feed. `extension/scrub.js`: the share scrubber.
+- `extension/bundled.js`: verifies the recipe snapshot shipped in the extension (it never fetches the feed; the helper does). `extension/scrub.js`: the share scrubber.
 - `keystand`: local helper and CLI (Python standard library only; uses `cryptography` if installed).
 - `recipes/*.json`: the first-party recipe library (CC-BY-4.0), published as a signed feed.
 - `tools/`: signing, verification, schema/PII checks and the nightly canary. `tests/`: unit tests and `tests/recordings/` (sanitized page/response replays).
@@ -167,7 +167,7 @@ your framework's own `.env` loading (Next, Vite, python-dotenv, …), or GitHub 
 
 1. **Your own** (taught in the popup or drive mode; `~/.keystand/recipes/`). Always used first. `keystand-py recipe rm <site>` drops yours.
 2. **The repo's `recipes/`** when `keystand` runs from a git checkout (dev mode; `KEYSTAND_DEV=0/1` to force).
-3. **The signed feed** (`https://indraneelk.github.io/keystand-recipes/v1/recipes.json`): only recipes the maintainer verified in their own account, signed with Ed25519 in CI, checked by both the helper and the extension against pinned keys, refused if older than the last one seen. A verified snapshot can ship inside the extension.
+3. **The signed feed** (`https://indraneelk.github.io/keystand-recipes/v1/recipes.json`): only recipes the maintainer verified in their own account, signed with Ed25519 in CI, checked by the helper against pinned keys, refused if older than the last one seen. The extension never fetches it: a verified snapshot ships inside the extension, and helper jobs carry the recipe they resolved.
 
 `keystand-py recipe list` shows which copy wins for each site; `keystand-py recipe show <site>` prints it.
 
@@ -179,7 +179,7 @@ your framework's own `.env` loading (Next, Vite, python-dotenv, …), or GitHub 
 
 ```
 python3 -m unittest discover tests     # helper, lint, feed, signing, stores (fake CLIs; never real vaults)
-node --test tests/                      # extension feed.js, scrub.js, and the engine against tests/recordings (mini DOM)
+node --test tests/                      # extension bundled.js, scrub.js, and the engine against tests/recordings (mini DOM)
 node --check extension/*.js && ./keystand-py recipe lint
 ```
 
