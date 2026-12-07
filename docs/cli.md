@@ -108,7 +108,10 @@ keystand reload                        # reload the extension after code changes
 keystand info | open <url> | snapshot | look | rows | click <ref> [--mint] | fill <ref> <value>
                                      # a plain click on a create-key control ("Create API Key", "+ New" on a keys
                                      # page) is refused (409 needs-mint): use --mint, which a human approves
-keystand session start <site> --domains a.com,b.com   # a site with no registry entry/recipe yet (this session only)
+keystand session start <site> --domains a.com,b.com   # a new site's hosts, or hosts added to a known site's (a redirect
+                                     # host); this session only, same checks (no mail/bank/provider/platform/IP)
+keystand session status [--session NAME]   # the session's tab: active, visible, window, what happened to it (docs/tabs.md)
+# --session NAME (any case; stored lowercase): this agent's own session and tab, for session, drive and learn commands
 keystand readkey [--prefix P] [--var V] [--env F] [--to T] [--label L]   # the key the approved `click <ref> --mint`
                                      # made, into the stores; only a key that appeared after that click counts
 keystand rowclick <siteKeyId> "<text>" [--confirm text|NONE]   # delete/revoke-like text: approved in the popup

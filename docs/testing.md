@@ -84,6 +84,13 @@ How it works (`tests/e2e/lib/`):
   are the helper URLs (pointed at the fake helper's random ports instead of 8799/8798, so a real helper is never
   touched) and `lab-shim.js` (gives `chrome.identity` the profile email the test sets). Both are asserted, so a
   renamed constant fails loudly.
+- Backgrounding (`labSuite(name, body, { backgrounding: true })`, used by `scenarios/tabs.lab.js`): a browser
+  Playwright launches keeps every tab "visible" (its default switches turn renderer backgrounding off, and the focus
+  emulation it turns on for each page it attaches to keeps the page drawn), so a background tab never stalls a
+  fade-in there. With this option `lab.js` starts the Chromium itself, without those switches, and connects over CDP
+  with `noDefaults` (no focus emulation): a tab behind another one is `hidden` and runs no `requestAnimationFrame`,
+  as in a person's Chrome ([tabs.md](tabs.md)). Run it headless: with `LAB_HEADED=1` the background tabs stayed
+  visible in our runs (macOS, 2026-12-08).
 - `server.js`: one HTTPS server on 127.0.0.1 (random port, throwaway self-signed cert). `--host-resolver-rules` maps
   the fixture hostnames to it — sites on `*.keylab.test`, providers and vendors on their **real** names
   (`accounts.google.com`, `github.com`, `login.microsoftonline.com`, `js.stripe.com`, `www.google.com/recaptcha`, …)

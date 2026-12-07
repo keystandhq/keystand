@@ -876,6 +876,55 @@ export function createFormOpen(): boolean {
   );
 }
 
+// ---------------------------------------------------------------- in-page: settling fade-ins
+/**
+ * ISOLATED world, async. A control judged hidden (opacity 0 / visibility hidden) may only be fading in: wait two
+ * animation frames, then for the running or pending finite animations (CSS transitions, CSS animations, Web
+ * Animations) on the control and its ancestors, at most `max` ms. Changes nothing: no animation is finished early and
+ * no style is touched, so a decoy that is simply invisible stays invisible (docs/tabs.md §4). Returns {ok, animations}.
+ */
+export async function settleTarget(a: any): Promise<any> {
+  const g: any = globalThis as any;
+  const doc: any = g.document;
+  const el = doc.querySelector(`[data-keystand-t="${String(a && a.mark).replace(/["\\]/g, "")}"]`);
+  if (!el) return { ok: false, why: "not found" };
+  const max = Math.min(Number(a && a.max) || 2000, 3000);
+  const frame = () =>
+    new Promise((r) => {
+      const t = setTimeout(r, 250); // a hidden page never runs requestAnimationFrame
+      try {
+        g.requestAnimationFrame(() => {
+          clearTimeout(t);
+          r(null);
+        });
+      } catch (_) { /* no rAF */ }
+    });
+  await frame();
+  await frame();
+  const running: any[] = [];
+  for (let p = el, i = 0; p && p !== doc.documentElement && i < 40; p = p.parentElement, i++) {
+    let list: any[] = [];
+    try {
+      list = typeof p.getAnimations === "function" ? p.getAnimations() : [];
+    } catch (_) { /* ignore */ }
+    for (const an of list) {
+      try {
+        if (an.playState !== "running" && !an.pending) continue;
+        const ct = an.effect && an.effect.getComputedTiming ? an.effect.getComputedTiming() : null;
+        const end = ct ? Number(ct.endTime) : Infinity;
+        if (!Number.isFinite(end)) continue; // an endless animation (a spinner) is never waited for
+        const left = end - Number(an.currentTime || 0);
+        if (left <= max) running.push(an.finished);
+      } catch (_) { /* ignore */ }
+    }
+  }
+  if (running.length) {
+    await Promise.race([Promise.allSettled(running), new Promise((r) => setTimeout(r, max))]);
+    await frame();
+  }
+  return { ok: true, animations: running.length };
+}
+
 // ---------------------------------------------------------------- in-page: hover-revealed controls
 /**
  * ISOLATED world, async. A control a human sees only on hover (opacity 0 until its row or card is hovered, or faded

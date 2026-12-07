@@ -107,6 +107,13 @@ export const KINDS = [
   "selector-miss",
   "signin-refused",
   "step-failed",
+  "tab-closed",
+  "tab-discarded",
+  "tab-hidden",
+  "tab-navigated-away",
+  "wrong-tab",
+  "stale-ref",
+  "ref-failed",
   "unknown",
   // helper job errors
   "revoke-not-acked",

@@ -405,7 +405,7 @@ const HELP = `keystand ${VERSION} (the Deno build, engine ${ENGINE}; keystand-py
 usage:
   keystand serve                      the helper on 127.0.0.1:8798 (the Python helper keeps 8799)
   keystand pair <code> | pair list | pair revoke <profile|--all>
-  keystand session start <site> [--label L] [--domains a.com,b.com] | session | session end
+  keystand session start <site> [--label L] [--domains a.com,b.com] | session [status] | session end   [--session NAME]
   keystand open <url> | snapshot | look | click <ref> [--mint] | fill <ref> <value> | rows | info   (in a session)
   keystand signin [--route sso|email|autofill|auto] [--email-from S]   sign in on the session tab (policy-gated; keystand settings)
   keystand readkey [--prefix P] [--var V] [--env F] [--to T] [--label L]   the key the --mint click made -> stores

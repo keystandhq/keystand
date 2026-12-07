@@ -219,6 +219,17 @@
         "recipes/huggingface.json (maintainer-verified: canary)"
       ]
     },
+    "hyperbolic": {
+      "domains": [
+        "hyperbolic.xyz",
+        "hyperbolic.ai"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://docs.hyperbolic.xyz/",
+        "learning run 2026-12-07: the console's keys page (app.hyperbolic.xyz) redirects to app.hyperbolic.ai"
+      ]
+    },
     "langfuse": {
       "domains": [
         "langfuse.com"

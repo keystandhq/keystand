@@ -51,6 +51,7 @@ export const TARGETS: [string, string, string[], string | null][] = [
     "mintGateMessage",
     "hoverReveal",
     "hoverRuleReveals",
+    "settleTarget",
     "declineConsent",
     "createFormOpen",
   ], "KR6"],

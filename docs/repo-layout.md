@@ -28,6 +28,7 @@ What each file and folder holds. CLAUDE.md has the short map.
 - `docs/stores-plan.md`: stores, `where`, `rotate` (the plan they were built from, with the capability table).
 - `.github/`: `ci.yml`, `publish.yml` (recipe feed), `release.yml` (tag -> draft release), `site.yml` (Cloudflare Pages deploy), issue forms (recipe-submission, broken-recipe, request-site), PR template.
 - `docs/recipe-system-plan.md`: the plan this recipe system was built from.
+- `docs/tabs.md`: tab management for drive and learn: one work tab per session, the tab sensors (the `tab` block, `keystand session status`, the `tab-*` error kinds), the focus policy and the settled visibility check. Click lab: `tests/e2e/scenarios/tabs.lab.js` (a browser that backgrounds hidden tabs).
 
 - `keyrack`, `keygal`: symlinks to `keystand-py` (old names, same behaviour).
 - `site/install.sh` (served as keystand.dev/install.sh), `packages/npm/keystand/` (the npm launcher; platform packages are staged by `tools/release.ts npm`), `packaging/homebrew/keystand.rb` (formula template), `packaging/macos/entitlements.plist` (hardened-runtime signing). See [release.md](release.md).
