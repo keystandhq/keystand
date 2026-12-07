@@ -75,11 +75,15 @@ test("before consent: no pairing or job polling, runs and Gmail refused", async 
   await assert.rejects(vm.runInContext("gmailFetch", b.ctx)({ from: "x@example.com", since: 10 }), (e) => e.kind === "needs-consent");
   assert.ok(!b.calls.some((c) => c[0] === "create" || c[0] === "update"), "no tab opened");
   assert.ok(b.calls.some((c) => c[0] === "icon" && c[1] === "icons/icon-off-16.png"), "the grey icon until agreed");
-  // older consents don't count: the pre-1.0 welcome page, and the pre-merge disclosure + separate Gmail switch
+  // the pre-1.0 welcome page doesn't count
   const old = load({ consentedAt: "2026-12-01T00:00:00Z", textVersion: "welcome-2" });
   assert.strictEqual(await vm.runInContext("consented", old.ctx)(), false);
+  // the pre-merge disclosure + the Gmail switch covered the same as automation-1: an update must not ask again
   const split = load({ consent: { version: "disclosure-1" }, gmailConsent: { version: "gmail-1", on: true } });
-  assert.strictEqual(await vm.runInContext("consented", split.ctx)(), false);
+  assert.strictEqual(await vm.runInContext("consented", split.ctx)(), true);
+  // the disclosure without the Gmail switch did not cover reading email codes: ask once
+  const noGmail = load({ consent: { version: "disclosure-1" } });
+  assert.strictEqual(await vm.runInContext("consented", noGmail.ctx)(), false);
 });
 
 test("one consent covers emailed codes: no separate Gmail switch; without consent Gmail is never opened", async () => {

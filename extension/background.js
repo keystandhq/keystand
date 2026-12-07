@@ -141,11 +141,19 @@ function onDomain(url, domains) {
 // even look for the helper), handles no key, drives no page and never opens Gmail. What automation may do after that
 // is the CLI's `keystand settings` (sign_in, sign_up, email_codes, magic_links...): the real switches. Once paired,
 // the record {version, at, termsVersion} is also sent to the helper (POST /consent), which keeps it in ~/.keystand.
-// "disclosure-1" (+ a separate "gmail-1" switch) was the pre-merge consent: it no longer counts.
+// "disclosure-1" plus the separate Gmail switch ("gmail-1", on) was the pre-merge consent and covered exactly what
+// "automation-1" covers, so it still counts: an update must never make people agree again unless the disclosure
+// materially changed (bump CONSENT_VERSION only then; see CLAUDE.md). "disclosure-1" without the Gmail switch did not
+// cover reading email codes, so that person sees the page once.
 const CONSENT_VERSION = "automation-1";
 async function consented() {
   const c = await get("consent");
-  return !!(c && c.version === CONSENT_VERSION);
+  if (c && c.version === CONSENT_VERSION) return true;
+  if (c && c.version === "disclosure-1") {
+    const g = await get("gmailConsent");
+    return !!(g && g.on === true);
+  }
+  return false;
 }
 async function needConsent() {
   if (!(await consented())) {
@@ -2468,11 +2476,14 @@ function askApproval(a) {
   });
 }
 
+// Consecutive 401s from /next (see pollNextLoop): one stray 401 must not cost the pairing.
+const unpaired = { since: 0, count: 0 };
+
 // The consent record for the helper (POST /consent, paired): the version, when it was agreed and the Terms version.
 // The helper adds the Chrome profile from the pairing. Sent once per agreement; a failure is retried on the next loop.
 async function recordConsent(auth) {
   const c = await get("consent");
-  if (!c || c.version !== CONSENT_VERSION) return false;
+  if (!c || !(await consented())) return false;
   const mark = `${c.version}|${c.at}`;
   if ((await get("consentSent")) === mark) return true;
   try {
@@ -2517,7 +2528,21 @@ async function pollNextLoop() {
         const r = await fetch(`${NEXT}/next`, { headers: { ...auth, "X-Keystand-Profile": me || "unknown", "X-Keyrack-Profile": me || "unknown", "X-Keystand-Engine": String(ENGINE), "X-Keyrack-Engine": String(ENGINE), "X-Keystand-Version": extVersion(), "X-Keyrack-Version": extVersion() } });
         if (r.status === 204) continue;
         if (look.next !== true) { look.next = true; paint(); }
-        if (r.status === 401) { await chrome.storage.local.remove(["nextToken", "consentSent"]); continue; } // unpaired: pair again
+        if (r.status === 401) {
+          // A helper that is restarting, being upgraded or briefly a different build can answer 401. Forgetting the
+          // pairing on one answer made people pair again after restarts. Drop the token only after 4+ 401s over 30+ s.
+          const now = Date.now();
+          if (!unpaired.since) unpaired.since = now;
+          unpaired.count++;
+          if (unpaired.count >= 4 && now - unpaired.since >= 30000) {
+            unpaired.since = 0; unpaired.count = 0;
+            await chrome.storage.local.remove(["nextToken", "consentSent"]); // really unpaired: pair again
+          } else {
+            await sleep(5000);
+          }
+          continue;
+        }
+        unpaired.since = 0; unpaired.count = 0;
         if (r.status !== 200) { await sleep(5000); continue; }
         job = await r.json();
         if (stopping) break;
