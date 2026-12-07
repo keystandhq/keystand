@@ -494,7 +494,9 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
     if (r.outcome === "stopped") { say(r.route, "stopped", r.reason, r.signal); return false; }
     // One trace line per step (fixed codes only), so a run that loops shows what it did on each page.
     { const rt = SIGNIN_ROUTES.includes(r.route) ? r.route : "none", oc = /^(clicked|filled|need-code|need-link|trusted)$/.test(r.outcome) ? r.outcome : "other";
-      log.push({ event: "signin-step", step: n + 1, where, route: rt, outcome: oc, at: new Date().toISOString() }); }
+      // On a provider's page, its path too (e.g. /v3/signin/accountchooser): no query, no page text.
+      const pg = (() => { try { const u = new URL(t.url); return where === "provider" && /^\/[a-z0-9/_-]{0,80}$/i.test(u.pathname) ? u.pathname : null; } catch (_) { return null; } })();
+      log.push({ event: "signin-step", step: n + 1, where, route: rt, outcome: oc, ...(pg ? { page: pg } : {}), at: new Date().toISOString() }); }
     route = route || r.route;
     if (r.route === "chooser") { tried.chooser++; tried.chooserUrl = t.url; }
     if (r.route === "chooser" && r.outcome === "trusted" && r.needTrusted) {
