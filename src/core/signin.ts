@@ -86,7 +86,11 @@ export function signinSteps(events: unknown): string[] {
     if (!Number.isInteger(step) || (step as number) < 1 || (step as number) > 20) continue;
     if (!["site", "provider"].includes(where as string) || !ROUTES.includes(route as string)) continue;
     if (!STEP_OUTCOMES.includes(outcome as string)) continue;
-    out.push(`step ${step}: ${where} ${route} ${outcome}`);
+    const page = where === "provider" && typeof (ev as Record<string, unknown>).page === "string" &&
+        /^\/[a-z0-9/_-]{0,80}$/i.test((ev as Record<string, unknown>).page as string)
+      ? ` ${(ev as Record<string, unknown>).page}`
+      : "";
+    out.push(`step ${step}: ${where} ${route} ${outcome}${page}`);
   }
   return out;
 }
