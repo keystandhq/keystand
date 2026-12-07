@@ -51,6 +51,8 @@ export const CHECK_HOSTS: readonly string[] = [
   "api.linear.app",
   "api.mistral.ai",
   "api.netlify.com",
+  "api.parallel.ai",
+  "logfire-api.pydantic.dev",
   "api.openai.com",
   "api.pinecone.io",
   "api.replicate.com",

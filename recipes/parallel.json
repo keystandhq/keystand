@@ -1,0 +1,67 @@
+{
+  "site": "parallel",
+  "domains": [
+    "platform.parallel.ai",
+    "parallel.ai",
+    "api.parallel.ai"
+  ],
+  "envVar": "PARALLEL_API_KEY",
+  "startUrl": "https://platform.parallel.ai/settings?tab=api-keys",
+  "keysPage": "https://platform.parallel.ai/settings?tab=api-keys",
+  "loginPatterns": [
+    "/login",
+    "accounts.google.com"
+  ],
+  "steps": [
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create new API key",
+      "note": "Opens the Create New API Key modal dialog"
+    },
+    {
+      "action": "fill",
+      "selector": "input[placeholder*='name'], [role='dialog'] input",
+      "value": "{label}",
+      "note": "Key name input"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create API key",
+      "mints": true,
+      "note": "Submits modal form; immediately opens 'API Key Details' dialog with full key"
+    },
+    {
+      "action": "readKey",
+      "prefix": null,
+      "selector": null,
+      "note": "Reads full API key from the API Key Details dialog"
+    }
+  ],
+  "check": {
+    "url": "https://api.parallel.ai/v1/models",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "Standard models endpoint returns 200 on valid key, 401 on bogus"
+  },
+  "revoke": {
+    "rowText": "{label} Bm****{last4}",
+    "rowButton": "Open menu",
+    "rowButtonSelector": "button[aria-label='Open menu']",
+    "menuItem": "Delete Key",
+    "nativeConfirm": null,
+    "confirmButton": "Delete",
+    "note": "Row menu button opens dropdown with 'Delete Key'; confirm dialog confirms deletion."
+  },
+  "learnedBy": "maintainer",
+  "learnedAt": "2026-12-08T00:00:00Z",
+  "verified": {
+    "level": "minted",
+    "at": "2026-12-08",
+    "notes": "Live: signed in with Google SSO, created test key, delivered to Keychain and .env, checked against api.parallel.ai/v1/models (valid)."
+  },
+  "docs": [
+    "https://docs.parallel.ai/"
+  ]
+}

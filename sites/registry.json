@@ -424,9 +424,11 @@
     },
     "deepl": {
       "domains": [
-        "www.deepl.com",
         "api-free.deepl.com",
-        "api.deepl.com"
+        "api.deepl.com",
+        "auth.deepl.com",
+        "deepl.com",
+        "www.deepl.com"
       ],
       "reviewed": "2026-12-08",
       "evidence": [
@@ -553,9 +555,10 @@
     },
     "stability": {
       "domains": [
-        "stability.ai",
+        "api.stability.ai",
+        "auth.stability.ai",
         "platform.stability.ai",
-        "api.stability.ai"
+        "stability.ai"
       ],
       "reviewed": "2026-12-08",
       "evidence": [
@@ -564,13 +567,13 @@
     },
     "parallel": {
       "domains": [
-        "platform.parallel.ai",
+        "api.parallel.ai",
         "parallel.ai",
-        "api.parallel.ai"
+        "platform.parallel.ai"
       ],
-      "reviewed": "2026-12-07",
+      "reviewed": "2026-12-08",
       "evidence": [
-        "https://platform.parallel.ai/"
+        "https://platform.parallel.ai/settings?tab=api-keys"
       ]
     },
     "braintrust": {
@@ -582,6 +585,19 @@
       "reviewed": "2026-12-07",
       "evidence": [
         "https://www.braintrust.dev/app/settings?subroute=api-keys"
+      ]
+    },
+    "logfire": {
+      "domains": [
+        "api.logfire.pydantic.dev",
+        "logfire-api.pydantic.dev",
+        "logfire-us.pydantic.dev",
+        "logfire.pydantic.dev",
+        "pydantic.dev"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://logfire.pydantic.dev/"
       ]
     }
   }
