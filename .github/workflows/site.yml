@@ -1,0 +1,89 @@
+name: site
+
+# Build site/dist (deno task site) and deploy it to the Cloudflare Pages project keystand-site (keystand.dev) on
+# every push to main that touches a site input, after each recipe-feed publish, or by hand.
+#
+# Secrets (repo or the `site` environment; without both the site is built and tested but not deployed):
+#   CLOUDFLARE_API_TOKEN    an API token with only "Account > Cloudflare Pages > Edit"
+#   CLOUDFLARE_ACCOUNT_ID   the account that owns the keystand-site project
+#
+# Optional feed mirror (docs/release.md, "Serving the feed from Cloudflare"): with the repository variable
+# KEYSTAND_SERVE_FEED=true, the signed feed published to GitHub Pages is copied to keystand.dev/feed/v1/ after
+# it verifies against the keys pinned in extension/feed.js. Helpers and the extension still read GitHub Pages;
+# switching them is a separate, reviewed change (it touches the baked network permissions).
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - "docs/**"
+      - "briefs/**"
+      - "recipes/*.json"
+      - "legal/**"
+      - "design/**"
+      - "skills/**"
+      - "src/cli/main.ts"
+      - ".github/workflows/site.yml"
+  workflow_run:
+    workflows: ["publish recipes"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-deploy
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    environment: site
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.8
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build and test the site
+        run: |
+          deno test --no-prompt --allow-read --allow-write --allow-env --allow-run --allow-net=127.0.0.1 --allow-sys=hostname,osRelease \
+            tests/deno/site_test.ts tests/deno/install_test.ts
+          deno task site
+
+      - name: Mirror the signed feed (only when vars.KEYSTAND_SERVE_FEED is true)
+        if: vars.KEYSTAND_SERVE_FEED == 'true'
+        run: |
+          set -eu
+          mkdir -p site/dist/feed/v1
+          for f in recipes.json recipes.json.sig; do
+            curl --proto '=https' --tlsv1.2 -fsSL -o "site/dist/feed/v1/$f" \
+              "https://indraneelk.github.io/keystand-recipes/v1/$f"
+          done
+          # never serve a feed the clients would reject
+          node tools/verify_bundle.js site/dist/feed/v1/recipes.json
+          printf '%s\n' '/feed/*' '  Cache-Control: public, max-age=300' >> site/dist/_headers
+
+      - name: Are the Cloudflare secrets set?
+        id: gate
+        env:
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -n "$TOKEN" ] && [ -n "$ACCOUNT" ]; then echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else echo "::notice::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set; built, not deployed."
+          fi
+
+      - name: Deploy to Cloudflare Pages (keystand-site, production branch main)
+        if: steps.gate.outputs.deploy == 'true'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy site/dist --project-name=keystand-site --branch=main --commit-dirty=true
