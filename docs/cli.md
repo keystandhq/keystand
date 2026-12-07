@@ -79,7 +79,15 @@ keystand recipes                       # alias: site names only
 keystand cloudflare setup [--paste] [--account LOGIN|ACCOUNT] [--json]
                                      # the Cloudflare token creator: one per Cloudflare login (--account picks it;
                                      # get cloudflare --account / --scope account= choose among several); made in the
-                                     # browser or pasted (hidden); always kept only in the recovery store (Keychain)
+                                     # browser or pasted (hidden); always kept only in the recovery store (Keychain).
+                                     # keystand: a creator that can't list accounts gets its account id(s) read
+                                     # from dash.cloudflare.com in its Chrome profile and recorded on it
+keystand get cloudflare [--preset wrangler | --perm p,...] [--scope account=,zone=,ttl=,ip=] [--label L]
+                                     # keystand: no --perm = the wrangler preset (a broad token wrangler can use:
+                                     # Workers, routes, KV, R2, D1, Pages, Queues, tail, Zone/Zone Settings/DNS/SSL,
+                                     # Email Routing, Account Settings/User Details/Memberships Read; groups the
+                                     # account lacks are skipped and named in notes); 90 days; also writes
+                                     # CLOUDFLARE_ACCOUNT_ID (public) next to CLOUDFLARE_API_TOKEN in the .env
 keystand reload                        # reload the extension after code changes (the 8798 helper asks it)
 # drive mode (an agent learns a site; keystand: inside `session start <site>`, by snapshot refs):
 keystand info | open <url> | snapshot | look | rows | click <ref> [--mint] | fill <ref> <value>
