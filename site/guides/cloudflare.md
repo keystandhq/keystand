@@ -2,8 +2,8 @@
 title: "Cloudflare and Wrangler"
 nav: "Cloudflare and Wrangler"
 order: 5
-desc: "Make Cloudflare API tokens with exactly the permissions a job needs, through Cloudflare's own API, and use them with Wrangler and Workers secrets."
-lede: "Cloudflare is different from most sites: Keystand makes its tokens through Cloudflare's API, not by clicking, so each token gets exactly the permissions and scope you ask for, and the real grant is read back and recorded."
+desc: "Set up the token creator once, then one command gives Wrangler a token and the account id in .env. Narrower tokens with exactly the permissions a job needs, and Workers secrets as a store."
+lede: "Cloudflare is different from most sites: Keystand makes its tokens through Cloudflare's API, not by clicking. One command gives Wrangler a token and the account id it needs; narrower tokens get exactly the permissions you ask for, and the real grant is read back and recorded."
 ---
 
 ## 1. Give Keystand its token creator
@@ -29,9 +29,33 @@ never rotated. With several Cloudflare logins, set one up for each and choose wi
 keystand cloudflare setup --account LOGIN
 ```
 
-## 2. Ask for a token by what it may do
+## 2. Get a token for Wrangler
 
-Look up the permission names first rather than guessing:
+From your project folder:
+
+```
+keystand get cloudflare --account LOGIN
+wrangler deploy
+```
+
+With no `--perm`, `get cloudflare` uses `--preset wrangler`: a broad token Wrangler can fully use on that account
+(Workers scripts and routes, KV, R2, D1, Pages, Queues, tail, Zone, DNS, SSL, Email Routing, and read access to account
+settings), valid 90 days. Permission groups the account doesn't offer are skipped and named in the result's notes.
+`--account` picks the Cloudflare login when you have several; with one, leave it out.
+
+Keystand writes `CLOUDFLARE_API_TOKEN` and, next to it, `CLOUDFLARE_ACCOUNT_ID` into the project's `.env`, so `wrangler`
+works straight from it. The account id is a public identifier, not a secret. With another store (`--to
+doppler`), the
+token goes there and the result notes the account id for you to set.
+
+You never look the account id up. If the token creator can't list your accounts itself, Keystand opens the Cloudflare
+dashboard in that Chrome profile in a background tab, reads the account id from the page, closes the tab and remembers
+the id on the creator, so later `get`s just work.
+
+## 3. Narrower tokens, by what they may do
+
+When a job needs less than Wrangler's preset, ask for exactly that. Look up the permission names first rather than
+guessing:
 
 ```
 keystand perms --known cloudflare
@@ -54,25 +78,6 @@ new one and says why. What Cloudflare actually granted is read back, so `keystan
 `keystand perms <id> --verify` re-reads it any time.
 
 For R2 through an S3 SDK, add `--format s3`: you get `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` instead of one token.
-
-## 3. Use it with Wrangler
-
-<!-- TODO(cloudflare): another change adds `keystand get cloudflare --preset wrangler` and automatic account
-detection (CLOUDFLARE_ACCOUNT_ID). Document both here, and in site/commands.ts (get, cloudflare), once they are on
-main. Until then this section shows only what main has. -->
-
-> A one-step Wrangler setup is on its way. Until it ships, these steps do the same by hand.
-
-Wrangler reads its token from `CLOUDFLARE_API_TOKEN`, the variable a Cloudflare `get` writes. Get a token that can
-deploy Workers into your project's `.env` or vault:
-
-```
-keystand get cloudflare --perm workers:edit --scope account=ACCOUNT_NAME --label wrangler-deploy --to doppler
-doppler run -- wrangler deploy
-```
-
-When the token can reach more than one Cloudflare account, Wrangler may also ask for `CLOUDFLARE_ACCOUNT_ID`. The
-account id isn't a secret: set it in your vault or in `wrangler.toml` (`account_id`).
 
 ## 4. Workers secrets as a store
 

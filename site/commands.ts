@@ -65,6 +65,10 @@ export const REF: Record<string, Ref> = {
       ["--account LOGIN", "Use the Chrome profile signed in to the site as LOGIN, when several are."],
       PROFILE,
       [
+        "--preset wrangler",
+        "Cloudflare only, and the default when there's no `--perm`: a broad token Wrangler can fully use on the account (Workers, routes, KV, R2, D1, Pages, Queues, DNS and more), valid 90 days. Also writes `CLOUDFLARE_ACCOUNT_ID` next to `CLOUDFLARE_API_TOKEN` in the `.env`.",
+      ],
+      [
         "--format s3",
         "Cloudflare only: an R2 token as an S3 access key pair (`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`).",
       ],
@@ -74,7 +78,7 @@ export const REF: Record<string, Ref> = {
     examples: [
       ["keystand get groq", "reuse or make a Groq key, into ./.env"],
       ["keystand get openai --to doppler --json", "into Doppler, with a JSON result for an agent"],
-      ["keystand get cloudflare --perm r2:read --scope bucket=media --label media-reader"],
+      ["keystand get cloudflare", "a Wrangler token plus CLOUDFLARE_ACCOUNT_ID, into ./.env"],
     ],
     exit: RESULT_EXIT,
     related: ["list", "up", "sync", "revoke"],
@@ -831,7 +835,7 @@ export const REF: Record<string, Ref> = {
     summary:
       "`cloudflare setup`: give Keystand its Cloudflare token creator, a token that may only make other tokens. One per Cloudflare login. Made in your browser, or pasted at a hidden prompt; kept only in the Keychain.",
     about:
-      "With it, `keystand get cloudflare --perm … --scope …` makes tokens through Cloudflare's API with exactly the permissions asked for, reads the real grant back and records it.",
+      "With it, `keystand get cloudflare` makes tokens through Cloudflare's API: with no `--perm`, a Wrangler-ready token (`--preset wrangler`); with `--perm` and `--scope`, exactly what you ask for. The real grant is read back and recorded. If the creator can't list your accounts, Keystand reads the account id from the Cloudflare dashboard in that Chrome profile (a background tab it closes again) and remembers it, so you never look the id up.",
     flags: [
       ["--paste", "Paste a token you made yourself at a hidden prompt, instead of making one in the browser."],
       ["--account LOGIN|ACCOUNT", "Which Cloudflare login (or account) this creator is for, when you have several."],
