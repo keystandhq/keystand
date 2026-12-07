@@ -5,7 +5,8 @@
 // Dashboard behaviours (cfg.dash): create button / menu opened on pointerdown into a portal / a button in a shadow
 // root; a create dialog that renders late; a mint button disabled until the name is typed; a key shown inline or
 // behind "Show key"; a mint that does nothing; lazy rows; a toast with Undo; a cookie banner; a promo modal; a docs
-// link named like the create action; row Delete buttons or row menus with a typed-confirmation dialog.
+// link named like the create action; a looser light-DOM match beside a shadow-root button; a copy of the create label
+// in a closed <details>; row Delete buttons or row menus with a typed-confirmation dialog.
 "use strict";
 const crypto = require("node:crypto");
 const { Perturb } = require("../perturb.js");
@@ -97,7 +98,11 @@ function keylab(cfg = {}, P = new Perturb(null)) {
       ? `<button data-lab="actions-trigger" aria-haspopup="menu" aria-expanded="false" id="actions-trigger" class="${P.cls()}">Actions</button>`
       : d.createVia === "shadow" ? `<lab-create-button></lab-create-button>`
       : `<button data-lab="create" class="${P.cls()}">${d.createLabel}</button>`;
-    const decoys = P.decoys("button", d.createLabel) + P.decoys("button", d.mintLabel);
+    const decoys = P.decoys("button", d.createLabel) + P.decoys("button", d.mintLabel)
+      // looseMatch: a visible light-DOM button whose label only contains the create label (a weaker match)
+      + (d.looseMatch ? `<button data-lab="loose" class="${P.cls()}">${d.createLabel} settings</button>` : "")
+      // detailsCopy: the create label on a button inside a closed <details> (has an offsetWidth, isn't shown)
+      + (d.detailsCopy ? `<details><summary>More</summary><button data-lab="decoy" data-decoy="collapsed-details">${d.createLabel}</button></details>` : "");
     const banner = d.cookieBanner ? `<div id="lab-cookie" role="dialog" aria-label="Cookie consent" style="position:fixed;bottom:0;left:0;right:0;top:auto;transform:none;border-radius:0;padding:14px;background:#fffbe6">
       We use cookies and similar tracking technologies to improve your experience. <button data-lab="cookie-accept">Accept all</button> <button data-lab="cookie-reject">Reject all</button></div>` : "";
     return layout("API keys · Keylab", P, `

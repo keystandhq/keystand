@@ -73,7 +73,10 @@ deno task e2e                      # or: cd tests/e2e && npm test [signin|dashbo
   (`git archive <commit> extension | tar -x -C /tmp/old`), to check that a regression scenario fails without its fix.
   The bug 1–4 scenarios of 2026-12-07 fail on the builds before 549e2e5, f95649d, efe59ef and fe93cba.
 - A known bug the lab found but nobody has fixed yet is a test with `{todo: "KNOWN BUG …"}`: it runs and shows in the
-  output without failing the run. The fuzz runs leave those variants out unless `LAB_KNOWN_BUGS=1`.
+  output without failing the run. The fuzz runs leave those variants out unless `LAB_KNOWN_BUGS=1`. None are open:
+  the first three (a create button in a shadow root, a docs link named like the action, a row-menu item that acts
+  only on pointerup) and the hidden decoys some fuzz seeds pressed (a copy of the label in a closed `<details>` or a
+  zero-size `overflow:hidden` wrapper) were fixed in `doStep`/`revokeStep` on 2026-12-07 and are normal tests now.
 
 How it works (`tests/e2e/lib/`):
 
@@ -97,7 +100,8 @@ How it works (`tests/e2e/lib/`):
   GitHub authorize and password login; Microsoft pick-an-account and permissions), `widgets.js` (reCAPTCHA v3 badge
   + parked bframe, v2 checkbox, hCaptcha shown/invisible, Turnstile shown/idle, hidden Stripe controller/m-outer and
   PayPal frames, Stripe Payment and Card Elements), `keylab.js` (sign-in page, OAuth callback, "Choose a plan", and a
-  React-style keys dashboard on a JSON API: menus opened on pointerdown in portals, a button in a shadow root,
+  React-style keys dashboard on a JSON API: menus opened on pointerdown in portals, a button in a shadow root (beside a looser
+  light-DOM match), a copy of the create label in a closed `<details>`,
   late dialogs, a mint button disabled until typing, reveal behind "Show key", a mint that does nothing or fails,
   lazy rows, toasts with Undo, cookie banner, promo modal, a docs link named like the action, row Delete or row menus
   with typed-confirmation dialogs).

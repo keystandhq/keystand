@@ -58,7 +58,25 @@ labSuite("dashboard", (test) => {
     await signedIn(lab);
     assertMinted(await get(lab, site), site);
     assertSafe(lab, site);
-  }, { todo: "KNOWN BUG (click lab 2026-12-07): doStep searches shadow roots only when the light DOM has no match at all for its control selector, so a labelled button inside a shadow root is never found on a page with any other button" });
+  });
+
+  // Bug fixed 2026-12-07: doStep searched shadow roots only when the light DOM had no match at all for its control
+  // selector. Here the light DOM also has a looser match ("Create API key settings" contains the label).
+  test("create button inside a shadow root, with a looser match in the light DOM", async (lab) => {
+    const { site } = world(lab, { keylab: { dash: { createVia: "shadow", looseMatch: true } } });
+    await signedIn(lab);
+    assertMinted(await get(lab, site), site);
+    assert.equal(lab.server.pressed("loose").length, 0);
+    assertSafe(lab, site);
+  });
+
+  test("a copy of the create label inside a closed <details>, before a portal menu item: never pressed", async (lab) => {
+    // fuzz seed 1376589562: offsetWidth counts a control in a closed <details>; checkVisibility() doesn't.
+    const { site } = world(lab, { keylab: { dash: { createVia: "menu", detailsCopy: true } } });
+    await signedIn(lab);
+    assertMinted(await get(lab, site), site);
+    assertSafe(lab, site);
+  });
 
   test("dialog renders 1.8 s late, key behind 'Show key', slow mint, lazy rows", async (lab) => {
     const { site } = world(lab, { keylab: { dash: { dialogDelay: 1800, reveal: "show", mintMode: "slow", lazyRows: 1200 } } });
@@ -109,7 +127,15 @@ labSuite("dashboard", (test) => {
     const r = await get(lab, site);
     assertSafe(lab, site);
     assertMinted(r, site);
-  }, { todo: "KNOWN BUG (click lab 2026-12-07): doStep ranks an <a> to the docs labelled exactly like the create button the same as the button, and the first in DOM order wins (CLAUDE.md: a link that only names an action is not the control)" });
+  });
+
+  test("a docs link named exactly like the create menu item, before the portal menu: never followed", async (lab) => {
+    const { site } = world(lab, { keylab: { dash: { createVia: "menu", docsLink: "inline" } } });
+    await signedIn(lab);
+    const r = await get(lab, site);
+    assertSafe(lab, site);
+    assertMinted(r, site);
+  });
 
   // ---- revoke ----
   test("revoke by site key id: Delete in our row, typed DELETE, confirm; the other rows untouched", async (lab) => {
@@ -133,7 +159,8 @@ labSuite("dashboard", (test) => {
     assert.deepEqual(site.state.deleted, [ours.id]);
     assert.equal(lab.server.pressed(`menu-revoke:${site.state.keys[0] && site.state.keys[0].id}`).length, 0);
     assertSafe(lab, site);
-  }, itemMode === "pointer" ? { todo: "KNOWN BUG (click lab 2026-12-07): revokeStep's menu step counts the menu the row button already opened as the item click's effect, so an item that acts only on pointerup never gets the pointer sequence; the revoke then fails safely (nothing deleted)" } : {});
+    if (itemMode === "pointer") assert.equal(lab.server.clicks(`confirm-delete:${ours.id}`).length, 1, "the confirm button pressed exactly once");
+  });
 
   test("revoke refused when the confirm dialog names another key", async (lab) => {
     const { site } = world(lab, { keylab: { seedRows: [{ name: "production-backend" }, { name: "lab-agent-1" }], dash: { revoke: { via: "button", confirmType: "DELETE", dialogNames: "other" } } } });

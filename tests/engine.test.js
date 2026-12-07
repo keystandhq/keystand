@@ -482,3 +482,104 @@ test("drive click --selector (strictSelector): a selector miss fails, never fall
   assert.ok(engine.doStep({ action: "click", text: "Create key", selector: "#nope" }).ok);
   assert.strictEqual(clicked.id, "real");
 });
+
+// Click lab 2026-12-07 (tests/e2e): doStep candidate-search bugs found in a real browser.
+const pressedBy = () => {
+  const hits = [];
+  const on = (root) => root.querySelectorAll("button, a, [role=menuitem]").forEach((b) => {
+    b.addEventListener("click", () => hits.push(b.getAttribute("data-t")));
+  });
+  on(document);
+  for (const h of document.querySelectorAll("*")) if (h.shadowRoot) on(h.shadowRoot);
+  return hits;
+};
+
+test("doStep: a labelled button in a shadow root is ranked with the light DOM's, not only when nothing else matches", () => {
+  mini.install(["body",
+    ["nav", ["a", { href: "/keys", "data-t": "nav" }, "API keys"], ["button", { "data-t": "out" }, "Sign out"]],
+    ["lab-create", { shadow: [["button", { "data-t": "shadow-create" }, "Create API key"]] }],
+    ["button", { "data-t": "loose" }, "Create API key settings"]]); // a looser (substring) match in the light DOM
+  const hits = pressedBy();
+  const r = engine.doStep({ action: "click", text: ["Create API key", "Create key"] });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepStrictEqual(hits, ["shadow-create"], "the exact label in the shadow root beats a looser light-DOM match");
+  // Same rank in both: the light DOM's comes first (what a selector step matched before still matches).
+  mini.install(["body", ["button", { "data-t": "light" }, "Create key"], ["x-b", { shadow: [["button", { "data-t": "shadow" }, "Create key"]] }]]);
+  const hits2 = pressedBy();
+  assert.ok(engine.doStep({ action: "click", text: "Create key" }).ok);
+  assert.deepStrictEqual(hits2, ["light"]);
+  // A selector reaches into shadow roots although the light DOM has other inputs.
+  mini.install(["body", ["input", { name: "q" }], ["x-f", { shadow: [["input", { name: "otp" }]] }]]);
+  assert.ok(engine.doStep({ action: "fill", selector: "input[name=otp]", value: "123456" }).ok);
+  assert.strictEqual(document.querySelector("x-f").shadowRoot.querySelector("input").value, "123456");
+});
+
+test("doStep: a docs link named exactly like the action loses to the real control; alone, it's still chosen", () => {
+  for (const [where, href] of [["nav", "https://docs.example.com/guides/create-api-key"], ["inline", "/docs/api-keys#create"],
+    ["other-site", "https://example.org/create"], ["help", "/help/create-api-key"]]) {
+    mini.install(["body",
+      ["nav", ["a", { href, "data-t": "docs-" + where }, "Create API key"]],
+      ["main", ["button", { "data-t": "create" }, "+ Create API key"]]]); // the button is only a substring match
+    const hits = pressedBy();
+    assert.ok(engine.doStep({ action: "click", text: "Create API key" }).ok);
+    assert.deepStrictEqual(hits, ["create"], where);
+  }
+  // A menu item rendered in a portal after the link: the menu item.
+  mini.install(["body", ["p", ["a", { href: "https://docs.example.com/keys", "data-t": "docs" }, "Create API key"]],
+    ["div", { role: "menu" }, ["div", { role: "menuitem", "data-t": "item" }, "Create API key"]]]);
+  let hits = pressedBy();
+  assert.ok(engine.doStep({ action: "click", text: "Create API key" }).ok);
+  assert.deepStrictEqual(hits, ["item"]);
+  // In-app links stay controls (nav to the keys page): first wins, as before.
+  mini.install(["body", ["a", { href: "/settings/keys", "data-t": "nav" }, "API keys"], ["button", { "data-t": "b" }, "API keys"]]);
+  hits = pressedBy();
+  assert.ok(engine.doStep({ action: "click", text: "API keys" }).ok);
+  assert.deepStrictEqual(hits, ["nav"]);
+  // A link with a control role is a control.
+  mini.install(["body", ["a", { href: "https://docs.example.com/x", role: "button", "data-t": "rb" }, "Create key"], ["button", { "data-t": "b" }, "Create key"]]);
+  hits = pressedBy();
+  assert.ok(engine.doStep({ action: "click", text: "Create key" }).ok);
+  assert.deepStrictEqual(hits, ["rb"]);
+  // The only control with that label (SSO to the provider's sign-in page): chosen.
+  mini.install(["body", ["a", { href: "https://accounts.google.com/o/oauth2/v2/auth", "data-t": "sso" }, "Continue with Google"], ["button", { "data-t": "c" }, "Continue"]]);
+  hits = pressedBy();
+  assert.ok(engine.doStep({ action: "click", text: "Continue with Google" }).ok);
+  assert.deepStrictEqual(hits, ["sso"]);
+});
+
+test("doStep: a copy of the label inside a closed <details> is not visible (click lab fuzz seed 1376589562)", () => {
+  mini.install(["body",
+    ["div", ["details", ["summary", "More"], ["button", { "data-t": "decoy" }, "Create API key"]]],
+    ["div", { role: "menu" }, ["div", { role: "menuitem", "data-t": "item" }, "Create API key"]]]);
+  const hits = pressedBy();
+  assert.ok(engine.doStep({ action: "click", text: ["Create API key"] }).ok);
+  assert.deepStrictEqual(hits, ["item"]);
+  // Opened, it is a control again.
+  mini.install(["body", ["details", { open: "" }, ["summary", "More"], ["button", { "data-t": "inside" }, "Create key"]]]);
+  const hits2 = pressedBy();
+  assert.ok(engine.doStep({ action: "click", text: "Create key" }).ok);
+  assert.deepStrictEqual(hits2, ["inside"]);
+});
+
+test("doStep: a copy of the label in a zero-size overflow:hidden wrapper is not visible (fuzz seeds 956886973, 956934487)", () => {
+  // minidom has no layout: a tiny stand-in for getComputedStyle / getBoundingClientRect from the style attribute.
+  const style = (el) => Object.fromEntries(String(el.getAttribute("style") || "").split(";").filter(Boolean).map((d) => d.split(":").map((x) => x.trim())));
+  const page = (wrapperStyle) => {
+    mini.install(["body",
+      ["div", { style: wrapperStyle }, ["button", { "data-t": "decoy" }, "Create key"]],
+      ["div", { role: "menu" }, ["div", { role: "menuitem", "data-t": "item" }, "Create key"]]]);
+    for (const el of document.querySelectorAll("*")) {
+      el.getBoundingClientRect = () => { const s = style(el); return { width: s.width === "0" ? 0 : 100, height: s.height === "0" ? 0 : 20 }; };
+    }
+    return pressedBy();
+  };
+  globalThis.getComputedStyle = (el) => { const s = style(el); return { overflowX: s.overflow || "visible", overflowY: s.overflow || "visible", position: s.position || "static" }; };
+  try {
+    let hits = page("display:block;width:0;height:0;overflow:hidden");
+    assert.ok(engine.doStep({ action: "click", text: "Create key" }).ok);
+    assert.deepStrictEqual(hits, ["item"], "the clipped copy is skipped");
+    hits = page("display:block;width:0;height:0"); // zero-size but overflow visible: shown
+    assert.ok(engine.doStep({ action: "click", text: "Create key" }).ok);
+    assert.deepStrictEqual(hits, ["decoy"], "an unclipped zero-size wrapper still shows its content (first wins)");
+  } finally { delete globalThis.getComputedStyle; }
+});

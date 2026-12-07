@@ -303,3 +303,60 @@ test("readKey.reveal scope row (Webshare): only the one new row's eye icon, and 
   document.querySelector("#eye-a").click(); // another key now shows on the page too
   assert.strictEqual(engine.readKey({ action: "readKey", prefix: "", rowScope: true, keyRegex: "[a-z0-9]{40}", baseline: [] }), key);
 });
+
+test("menu item that acts only on pointerup: the menu already open is not the item's effect; the confirm is pressed once", async () => {
+  // Click lab 2026-12-07: the row button opens a portal menu; its "Revoke key" item ignores click() and acts on
+  // pointerup (Fireworks-style kits). The menu step used to count that menu (fresh since the row click) as the item
+  // click's effect, so it never escalated to the pointer sequence and nothing was deleted.
+  mini.install(["body",
+    ["table", ["tbody",
+      ["tr", ["td", "keyrack-a"], ["td", B + "aaaa"], ["td", ["button", { id: "trig", "aria-label": "Actions", "aria-haspopup": "menu", "aria-expanded": "false" }, ""]]],
+      ["tr", ["td", "other"], ["td", B + "bbbb"], ["td", ["button", { id: "trig2", "aria-label": "Actions", "aria-haspopup": "menu", "aria-expanded": "false" }, ""]]]]],
+    ["div", { id: "portal" }]]);
+  const log = [];
+  const portal = document.querySelector("#portal");
+  const trig = document.querySelector("#trig");
+  trig.addEventListener("pointerdown", () => {
+    if (trig.getAttribute("aria-expanded") === "true") return;
+    trig.setAttribute("aria-expanded", "true");
+    trig.setAttribute("aria-controls", "menu-a");
+    const menu = mini.build(["div", { role: "menu", id: "menu-a" }, ["div", { role: "menuitem" }, "Rename"], ["div", { role: "menuitem", id: "rv" }, "Revoke key"]]);
+    const item = menu.querySelector("#rv");
+    item.addEventListener("click", () => log.push("item:click"));
+    item.addEventListener("pointerup", () => {
+      log.push("item:pointerup");
+      menu.remove();
+      trig.setAttribute("aria-expanded", "false");
+      const d = mini.build(["div", { role: "dialog" }, ["p", "Delete ", ["strong", "keyrack-a"], "?"], ["button", { id: "cancel" }, "Cancel"], ["button", { id: "go" }, "Delete key"]]);
+      d.querySelector("#go").addEventListener("click", () => log.push("confirm"));
+      portal.append(d);
+    });
+    portal.append(menu);
+  });
+  document.querySelector("#trig2").addEventListener("pointerdown", () => log.push("other-row"));
+  assert.ok((await engine.listKeyRows({ click: { display: B + "aaaa", text: "Actions", name: "keyrack-a" } })).clicked);
+  assert.ok(document.querySelector("#menu-a"), "the row button opened the menu");
+  const m = await engine.revokeStep({ kind: "menu", text: "Revoke key" });
+  assert.ok(m.ok, JSON.stringify(m));
+  assert.deepStrictEqual(log, ["item:click", "item:pointerup"], "bare click had no effect, so the pointer sequence followed, once");
+  const c = await engine.revokeStep({ kind: "confirm", text: "Delete key", name: "keyrack-a" });
+  assert.ok(c.ok, JSON.stringify(c));
+  assert.deepStrictEqual(log, ["item:click", "item:pointerup", "confirm"], "the confirm button pressed exactly once");
+});
+
+test("menu item that acts on click: no escalation (the pointer sequence never follows an item that worked)", async () => {
+  mini.install(["body",
+    ["table", ["tbody", ["tr", ["td", "keyrack-a"], ["td", B + "aaaa"], ["td", ["button", { id: "trig", "aria-label": "Actions", "aria-controls": "menu-a" }, ""]]]]],
+    ["div", { role: "menu", id: "menu-a", hidden: "" }, ["div", { role: "menuitem", id: "rv" }, "Revoke key"]],
+    ["div", { id: "portal" }]]);
+  const log = [];
+  const menu = document.querySelector("#menu-a");
+  document.querySelector("#trig").addEventListener("click", () => menu.removeAttribute("hidden"));
+  const item = document.querySelector("#rv");
+  item.addEventListener("pointerdown", () => log.push("item:pointerdown"));
+  // acts on click, but keeps the menu open while the dialog renders (the new dialog is the effect)
+  item.addEventListener("click", () => { log.push("item:click"); document.querySelector("#portal").append(mini.build(["div", { role: "dialog" }, ["button", "Delete key"]])); });
+  assert.ok((await engine.listKeyRows({ click: { display: B + "aaaa", text: "Actions" } })).clicked);
+  assert.ok((await engine.revokeStep({ kind: "menu", text: "Revoke key" })).ok);
+  assert.deepStrictEqual(log, ["item:click"]);
+});

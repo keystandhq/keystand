@@ -3,6 +3,8 @@
 // visibility (the `hidden` attribute), value setters on the prototype (React-style fills),
 // click handlers, events, and the selector subset: tag, #id, .class, [attr], [attr=v], [attr="v"],
 // [attr^=v], [attr*=v], [attr$=v], [attr=v i], :not(<compound>), :first-child, :last-child, :autofill (attr "is:autofill"), descendant (space) and child (>) combinators, comma lists.
+// Open shadow roots ({"shadow": [children...]} in the attrs, or el.attachShadow()) and checkVisibility() (false inside
+// a closed <details>, like Chromium's content-visibility: hidden).
 //
 // Tree format: ["tag", {attrs..., "on:click": fn}, child, "text", ...]  (attrs object optional).
 
@@ -25,6 +27,7 @@ class Element extends Node_ {
     for (const [k, v] of Object.entries(attrs || {})) {
       if (k.startsWith("on:")) this.addEventListener(k.slice(3), v);
       else if (k === "is:autofill") this._autofilled = !!v; // Chrome's autofill state (matches :autofill)
+      else if (k === "shadow") continue; // built by build()
       else this._attrs.set(k, String(v));
     }
   }
@@ -60,7 +63,17 @@ class Element extends Node_ {
   get textContent() { return this.childNodes.map((n) => n.textContent).join(""); }
   set textContent(t) { this.childNodes = []; this.children = []; this.append(String(t)); }
   get hiddenHere() { return this.hasAttribute("hidden"); }
-  get isVisible() { for (let n = this; n; n = n.parentElement) if (n.hiddenHere) return false; return true; }
+  get isVisible() { for (let n = this; n; n = n.parentElement || n._host) if (n.hiddenHere) return false; return true; }
+  // The browser's checkVisibility(): no box, or skipped content (a closed <details> hides all but its <summary>).
+  checkVisibility() {
+    if (!this.isVisible) return false;
+    for (let n = this; n.parentElement || n._host; n = n.parentElement || n._host) {
+      const p = n.parentElement;
+      if (p && p.tagName === "DETAILS" && !p.hasAttribute("open") && n.tagName !== "SUMMARY") return false;
+    }
+    return true;
+  }
+  attachShadow() { const r = new Element("#shadow-root"); r._host = this; this.shadowRoot = r; return r; }
   get innerText() {
     if (!this.isVisible) return "";
     const block = /^(DIV|P|LI|TR|H\d|DIALOG|SECTION|UL|OL|TABLE|TBODY)$/;
@@ -71,7 +84,7 @@ class Element extends Node_ {
   get offsetParent() { return this.isVisible ? (this.parentElement || null) : null; }
   getClientRects() { return this.isVisible ? [{}] : []; }
   scrollIntoView() {}
-  get isConnected() { let n = this; while (n.parentElement) n = n.parentElement; return n.tagName === "HTML"; }
+  get isConnected() { let n = this; while (n.parentElement || n._host) n = n.parentElement || n._host; return n.tagName === "HTML"; }
   contains(o) { for (let n = o; n; n = n.parentElement) if (n === this) return true; return false; }
   // events
   addEventListener(type, fn) { (this._listeners[type] = this._listeners[type] || []).push(fn); }
@@ -198,6 +211,7 @@ function build(tree) {
   const t = tag.toLowerCase();
   const el = t === "input" || t === "textarea" ? new InputElement(tag, attrs) : t === "select" ? new SelectElement(tag, attrs) : new Element(tag, attrs);
   for (const k of kids) el.append(build(k));
+  if (Array.isArray(attrs.shadow)) { const r = el.attachShadow(); for (const k of attrs.shadow) r.append(build(k)); }
   return el;
 }
 

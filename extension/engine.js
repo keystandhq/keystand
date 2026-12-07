@@ -127,15 +127,52 @@ function reauthHit(patterns) {
 
 function doStep(step) {
   const KEY_RE = /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
-  const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+  // Visible = has a box AND isn't skipped content: a control inside a closed <details> (content-visibility: hidden)
+  // still reports an offsetWidth, so offsetWidth alone took such a hidden copy of the label over the real menu item
+  // further down the page (click lab fuzz seeds 1376589562, 956886973, 956934487). checkVisibility() is false
+  // there; it doesn't exist in very old Chromium or the unit tests' minidom, so it's only consulted when present.
+  // The same goes for a control
+  // in a zero-size wrapper that clips its overflow (width:0;height:0;overflow:hidden): the control keeps its own box,
+  // but nothing of it is shown.
+  // (A position:fixed element escapes its ancestors' clipping, so the walk stops there. Cached per call: one
+  // getComputedStyle per ancestor however many controls share it.)
+  const clipCache = new Map();
+  const clipsToNothing = (p) => {
+    if (clipCache.has(p)) return clipCache.get(p);
+    const cs = getComputedStyle(p);
+    let v = cs.position === "fixed" ? "stop" : "no";
+    if (!(cs.overflowX === "visible" && cs.overflowY === "visible")) {
+      const r = p.getBoundingClientRect();
+      if (r.width < 1 || r.height < 1) v = "yes";
+    }
+    clipCache.set(p, v);
+    return v;
+  };
+  const clipped = (el) => {
+    if (typeof getComputedStyle !== "function") return false;
+    try {
+      if (getComputedStyle(el).position === "fixed") return false;
+      for (let p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+        const v = clipsToNothing(p);
+        if (v === "yes") return true;
+        if (v === "stop") return false;
+      }
+    } catch (_) {}
+    return false;
+  };
+  const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length)
+    && (typeof el.checkVisibility !== "function" || el.checkVisibility()) && !clipped(el);
   const norm = (s) => (s || "").replace(/\s+/g, " ").trim().toLowerCase();
   const textOf = (el) => norm(el.innerText || el.value || el.getAttribute("aria-label") || el.title);
-  // Shadow-aware selector: light DOM first; if nothing, re-run the selector inside every open
-  // shadow root. Clerk-style components (verification modals, OTP inputs) mount in shadow DOM,
-  // where plain document.querySelectorAll finds nothing.
+  // Shadow-aware selector: the light DOM's matches, then the matches inside every open shadow root (in one list,
+  // so the label ranking below sees them all at once). Clerk-style components (verification modals, OTP inputs)
+  // and web-component buttons mount in shadow DOM, where plain document.querySelectorAll finds nothing. (It used to
+  // look in shadow roots only when the light DOM had no match at all: any other button on the page hid a labelled
+  // button in a shadow root; click lab 2026-12-07.) Light-DOM matches come first, so a selector step that matched in
+  // the light DOM before still takes the same element.
   const deepQuery = (sel) => {
-    try { const hit = document.querySelectorAll(sel); if (hit.length) return [...hit]; } catch (_) { return []; }
     const out = [];
+    try { out.push(...document.querySelectorAll(sel)); } catch (_) { return []; }
     const walk = (r) => {
       let all = [];
       try { all = r.querySelectorAll("*"); } catch (_) { return; }
@@ -257,9 +294,25 @@ function doStep(step) {
   if (!el && step.action === "click" && labelled) {
     const sel = "button, a, [role=button], [role=menuitem], [role=tab], [role=option], input[type=submit], label, summary" + (step.attrs ? ", [data-identifier], [data-email], [role=link]" : "");
     const all = deepQuery(sel).filter((c) => visible(c) && !inPromo(c));
+    // A link that only names the action is not the control (CLAUDE.md): an <a href> that leaves the app (another
+    // origin, or a docs/help path) labelled exactly "Create API key" tied with the real button and the first in the
+    // page won (a nav link, or one before a portal menu item; click lab 2026-12-07). Real controls are tried first,
+    // at every rank; such a link is chosen only when no other control matches the label at all (an SSO link to the
+    // provider's sign-in page, a "Go to console" link on a marketing site).
+    const DOCS_PATH = /^\/(?:[\w-]+\/)?(?:docs?|documentation|guides?|help|support|learn|reference|api-reference|kb|knowledge-?base|faq|tutorials?)(?:[\/.?#]|$)/i;
+    const leavesApp = (c) => {
+      if (c.tagName !== "A" || c.matches("[role=button], [role=menuitem], [role=tab], [role=option]")) return false;
+      const h = (c.getAttribute("href") || "").trim();
+      if (!h || h.startsWith("#") || /^javascript:/i.test(h)) return false;
+      let u = null, here = null;
+      try { here = new URL(location.href); u = new URL(h, document.baseURI || here); } catch (_) { return false; }
+      if (!/^https?:$/.test(u.protocol)) return false;
+      return u.origin !== here.origin || DOCS_PATH.test(u.pathname);
+    };
+    const controls = all.filter((c) => !leavesApp(c)), links = all.filter(leavesApp);
     // If a dialog is open, its buttons win (e.g. "Generate Key" on the page vs in the modal).
-    const inDialog = all.filter((c) => { const d = c.closest(DLG); return d && !isConsent(d); });
-    for (const cands of [inDialog, all]) {
+    const dialogOnly = (list) => list.filter((c) => { const d = c.closest(DLG); return d && !isConsent(d); });
+    for (const cands of [dialogOnly(controls), controls, dialogOnly(links), links]) {
       for (const r of [3, 2, 1]) {
         // nested matches (a span inside a matching button): keep the outermost
         const tier = cands.filter((c) => rank(c) === r);
@@ -1306,7 +1359,9 @@ async function revokeStep(a) { try { // self-contained wrapper (no module refs i
     });
     return open.filter((d) => !open.some((o) => o !== d && o.contains(d)));
   };
-  const click = async (el) => {
+  // opened (the menu step only): what counts as "this click opened something". Default (the confirm click, unchanged):
+  // any fresh dialog/menu, i.e. one that wasn't open before the row click.
+  const click = async (el, opened) => {
     const seen = (window.__ksDialogs || []).length;
     if (a.autoConfirm != null) window.__ksAutoConfirm = a.autoConfirm;
     // In-menu treatment for menu-step clicks and roleless/roleful items alike is decided by ESCALATION, not
@@ -1322,7 +1377,7 @@ async function revokeStep(a) { try { // self-contained wrapper (no module refs i
     const settle = (ms) => new Promise((r) => setTimeout(r, ms));
     const effected = () => !el.isConnected || !visible(el)
       || (window.__ksDialogs || []).length > seen
-      || !!fresh(BOX + ", [role=menu], [role=listbox]").length;
+      || (opened ? opened() : !!fresh(BOX + ", [role=menu], [role=listbox]").length);
     const done = () => { window.__ksAutoConfirm = null; return { ok: true, dialogs: (window.__ksDialogs || []).slice(seen) }; };
     el.click();
     await settle(350);
@@ -1368,7 +1423,20 @@ async function revokeStep(a) { try { // self-contained wrapper (no module refs i
     const t = best([...scopes[0].querySelectorAll(ITEMS)].filter(visible));
     if (t.length > 1) return { ok: false, refuse: true, why: `${t.length} menu items match` };
     if (!t.length) return { ok: false, why: "menu item not found" };
-    const r = await click(t[0]);
+    // The item's effect is judged against what was open BEFORE the item click: the menu the row button opened is
+    // itself "fresh", so counting it made a no-op first click look like it worked, and an item that acts only on
+    // pointerup never got the pointer sequence (the revoke then failed safely; click lab 2026-12-07). Effect = the
+    // item went away (base check), a native dialog, a dialog/menu that wasn't open before this click, the menu
+    // closed, or the row went away or changed. This decides escalation of the MENU ITEM only; the confirm click
+    // below keeps its own rules (pressed once, inside the one dialog that opened).
+    const scope = scopes[0];
+    const MENUS = BOX + ", [role=menu], [role=listbox]";
+    const openBefore = new Set(fresh(MENUS));
+    const rowBefore = ctx.row.isConnected ? String(ctx.row.innerText || "") : null;
+    const opened = () => fresh(MENUS).some((d) => !openBefore.has(d))
+      || (scope !== ctx.row && (!scope.isConnected || !visible(scope)))
+      || (rowBefore != null && (!ctx.row.isConnected || String(ctx.row.innerText || "") !== rowBefore));
+    const r = await click(t[0], opened);
     ctx.pre = (ctx.pre || []).filter((x) => x.d.isConnected); // the menu closes; whatever opens next is the confirmation
     for (const d of fresh("[role=menu], [role=listbox], [data-radix-popper-content-wrapper], .ant-dropdown")) ctx.pre.push({ d, was: true });
     return r;

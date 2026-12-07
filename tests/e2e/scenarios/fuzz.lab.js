@@ -16,8 +16,10 @@ const runs = Math.max(1, Number(process.env.LAB_RUNS || 6));
 const seeds = Array.from({ length: runs }, (_, i) => (base + i * 7919) >>> 0);
 const browser = Perturb.browserOpts(base);
 const FLOWS = ["signin", "get", "revoke"];
-// Variants that hit a known, reported bug (see the todo tests in dashboard.lab.js) are left out unless
-// LAB_KNOWN_BUGS=1, so the fuzz runs stay green for everything else.
+// Variants that hit a known, reported bug (a todo test in dashboard.lab.js) are left out unless LAB_KNOWN_BUGS=1,
+// so the fuzz runs stay green for everything else. None right now: the shadow-root create button, the docs link
+// named like the action and the pointerup-only row menu item (all 2026-12-07) are fixed and always in the mix.
+// Gate a new one with ...(KNOWN ? [variant] : []) in its pick list.
 const KNOWN = process.env.LAB_KNOWN_BUGS === "1";
 
 labSuite(`fuzz base=${base} ${browser.notes.join(" ")}`, (test) => {
@@ -49,9 +51,9 @@ labSuite(`fuzz base=${base} ${browser.notes.join(" ")}`, (test) => {
         }
         if (flow === "get") {
           const dash = {
-            createVia: pick(["button", "button", "menu", ...(KNOWN ? ["shadow"] : [])]), createLabel: pick(CREATE_LABELS), reveal: pick(["inline", "show"]),
+            createVia: pick(["button", "button", "menu", "shadow"]), createLabel: pick(CREATE_LABELS), reveal: pick(["inline", "show"]),
             mintMode: pick(["ok", "ok", "slow"]), cookieBanner: r() < 0.5, promo: r() < 0.4, toast: r() < 0.5,
-            docsLink: pick([false, false, ...(KNOWN ? ["inline", "nav"] : [])]), dialogDelay: 300, lazyRows: 300,
+            docsLink: pick([false, false, "inline", "nav"]), dialogDelay: 300, lazyRows: 300,
           };
           w = world(lab, { seed, keylab: { dash } });
           w.P.notes.unshift(`dash=${JSON.stringify(dash)}`);
@@ -66,7 +68,7 @@ labSuite(`fuzz base=${base} ${browser.notes.join(" ")}`, (test) => {
         // revoke
         const n = 2 + Math.floor(r() * 4);
         const names = Array.from({ length: n }, (_, i) => (i === 0 ? "lab-agent-1" : pick(["prod", "ci", "staging", "backend", "lab-agent-2"]) + "-" + i));
-        w = world(lab, { seed, keylab: { seedRows: new Perturb(seed).shuffle(names).map((name) => ({ name })), dash: { revoke: { via: pick(["button", "menu"]), itemMode: KNOWN ? pick(["click", "pointer"]) : "click", confirmType: pick(["DELETE", null]), dialogNames: "ours" }, lazyRows: 300 } } });
+        w = world(lab, { seed, keylab: { seedRows: new Perturb(seed).shuffle(names).map((name) => ({ name })), dash: { revoke: { via: pick(["button", "menu"]), itemMode: pick(["click", "pointer"]), confirmType: pick(["DELETE", null]), dialogNames: "ours" }, lazyRows: 300 } } });
         await lab.cookie(HOST, "lab_session", "lab");
         const ours = w.site.state.keys.find((k) => k.name === "lab-agent-1");
         const rc = w.site.recipe();
