@@ -110,6 +110,24 @@ test("broad-scope consent (mail, drive): stops, nothing clicked", () => {
   assert.deepStrictEqual(clicks, []);
 });
 
+test("consent = any (a setting only the human turns on): a broad consent is accepted and recorded as broad", () => {
+  const broad = consent("See your primary Google Account email address", "Read, compose, and send emails from your Gmail account");
+  const off = run(broad, CONSENT_URL, { policy: { ...ALL, consent: "basic_only" } });
+  assert.deepStrictEqual(off.res, { route: "consent", outcome: "stopped", reason: "consent-not-basic" });
+  assert.deepStrictEqual(off.clicks, []);
+  const on = run(broad, CONSENT_URL, { policy: { ...ALL, consent: "any" } });
+  assert.deepStrictEqual(on.clicks, ["allow"]);
+  assert.deepStrictEqual(on.res, { route: "consent", outcome: "clicked", provider: "google", broad: true });
+  const ev = S.signInEvent("consent", { site: "example", provider: "google", broad: true });
+  assert.strictEqual(ev.line, "consent accepted (broad, by setting): example google");
+  // still needs sign_up and accept_terms
+  const noTerms = run(broad, CONSENT_URL, { policy: { ...ALL, accept_terms: false, consent: "any" } });
+  assert.deepStrictEqual(noTerms.res, { route: "consent", outcome: "stopped", reason: "policy" });
+  // a basic one under consent = any is not marked broad
+  const basic = run(consent("See your primary Google Account email address"), CONSENT_URL, { policy: { ...ALL, consent: "any" } });
+  assert.strictEqual(basic.res.broad, false);
+});
+
 test("consent with an unknown permission line: stops (unknown is never basic)", () => {
   const { res, clicks } = run(consent("See your primary Google Account email address", "Know where you are when you sign in"), CONSENT_URL);
   assert.deepStrictEqual(res, { route: "consent", outcome: "stopped", reason: "consent-unknown" });
@@ -400,7 +418,9 @@ test("events: fixed kinds only, never page text", () => {
 });
 
 test("policy: a job without one is a default deny; unknown providers are dropped", () => {
-  assert.deepStrictEqual(S.signInPolicy(undefined), { sign_in: false, sign_up: false, accept_terms: false, email_codes: false, magic_links: false, sso_providers: [] });
+  assert.deepStrictEqual(S.signInPolicy(undefined), { sign_in: false, sign_up: false, accept_terms: false, email_codes: false, magic_links: false, sso_providers: [], consent: "basic_only" });
+  assert.strictEqual(S.signInPolicy({ consent: "everything" }).consent, "basic_only", "only the exact 'any' loosens consent");
+  assert.strictEqual(S.signInPolicy({ consent: "any" }).consent, "any");
   assert.deepStrictEqual(S.signInPolicy({ sign_in: "yes", sso_providers: ["google", "evil", "google"] }).sso_providers, ["google"]);
   assert.strictEqual(S.signInPolicy({ sign_in: "yes" }).sign_in, false, "only true is on");
   assert.deepStrictEqual(S.signInProviders({ signIn: { sso: ["github", "google"] } }, S.signInPolicy({ sso_providers: ["google"] })), ["google"]);

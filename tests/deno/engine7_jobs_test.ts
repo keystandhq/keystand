@@ -392,8 +392,13 @@ fakeTest(
         );
         assertEquals(Object.keys(a.policy).sort(), [
           "accept_terms",
+          "consent",
+          "delete_click_approval",
           "email_codes",
           "magic_links",
+          "mint_approval",
+          "recipe_review",
+          "revoke_approval",
           "sign_in",
           "sign_up",
           "sso_providers",

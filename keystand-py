@@ -3535,6 +3535,15 @@ def cmd_settings(a) -> int:
     as_json = bool(a.json or "--json" in sys.argv[1:])
     force = "--force-unknown-profile" in sys.argv[1:]
     if a.settings_cmd == "set":
+        if a.all:  # `settings set --all trusted-defaults`: one yes at a terminal for the whole preset
+            if a.name or a.value:
+                print("keystand: usage: settings set --all trusted-defaults [--profile EMAIL]", file=sys.stderr)
+                return 2
+            return kgpolicy.set_preset(HOME, a.all, as_json=as_json, profile=PROFILE_FLAG, force_unknown_profile=force)
+        if not a.name or a.value is None:
+            print("keystand: usage: settings set <name> <value> [--profile EMAIL] | settings set --all trusted-defaults",
+                  file=sys.stderr)
+            return 2
         return kgpolicy.set_value(HOME, a.name, a.value, as_json=as_json, profile=PROFILE_FLAG, force_unknown_profile=force)
     if a.settings_cmd == "unset":
         return kgpolicy.unset_value(HOME, a.name, profile=PROFILE_FLAG, all_profiles=a.all_profiles, as_json=as_json,
@@ -4760,12 +4769,15 @@ def main():
     up.add_argument("--json", action="store_true", help="a list of keystand.result/1 objects; never contains keys")
     up.add_argument("--new", action="store_true", help="mint new keys even where working ones exist")
     up.add_argument("--account", help="the site login to use (applies to every site that has several profiles signed in)")
-    st = sub.add_parser("settings", help="sign-in / sign-up settings (show; set <name> on|off; unset; --profile EMAIL for one Chrome profile). Only you, at a terminal, can turn one on")
+    st = sub.add_parser("settings", help="sign-in / sign-up and approval settings (show; set <name> <value>; set --all trusted-defaults; unset; --profile EMAIL for one Chrome profile). Only you, at a terminal, can loosen one")
     st.add_argument("--json", action="store_true")
     stsub = st.add_subparsers(dest="settings_cmd")
     sts = stsub.add_parser("set", help="change one setting in ~/.keystand/config.json (with --profile: that Chrome profile's own value)")
-    sts.add_argument("name", choices=kgpolicy.NAMES)
-    sts.add_argument("value", help="on|off, or for sso_providers a comma list (google,github,microsoft) or none")
+    sts.add_argument("name", nargs="?", choices=kgpolicy.NAMES)
+    sts.add_argument("value", nargs="?", help="on|off; sso_providers a comma list (google,github,microsoft) or none; "
+                     "mint_approval popup|terminal|trusted; revoke_approval popup|trusted_own|trusted; "
+                     "delete_click_approval / recipe_review popup|trusted; consent basic_only|any")
+    sts.add_argument("--all", choices=tuple(kgpolicy.PRESETS), help="set a preset in one go (trusted-defaults)")
     sts.add_argument("--json", action="store_true")
     sts.add_argument("--force-unknown-profile", action="store_true",
                      help="with --profile: an email Keystand hasn't seen (only at a terminal)")

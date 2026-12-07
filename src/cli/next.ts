@@ -100,6 +100,21 @@ async function req(c: Ctx, method: string, path: string, body?: unknown): Promis
   }
 }
 
+/** A create-key request (click --mint, learn mint, webmcp mint) under mint_approval (docs/settings.md). When the
+ * mode is terminal the helper refuses with kind needs-terminal before anything is clicked; at a real TTY (never with
+ * --json) this asks the person, and on "yes" sends the same request once more with terminal_yes. */
+async function mintRequest(c: Ctx, path: string, body: Obj, asJson: boolean): Promise<[number, any] | null> {
+  let r = await req(c, "POST", path, body);
+  if (
+    r && r[0] === 403 && r[1]?.kind === "needs-terminal" && !asJson && Deno.stdin.isTerminal() &&
+    Deno.stdout.isTerminal()
+  ) {
+    const ans = prompt("mint_approval is terminal: create the key now? Type yes:");
+    if ((ans ?? "").trim() === "yes") r = await req(c, "POST", path, { ...body, terminal_yes: true });
+  }
+  return r;
+}
+
 function report(c: Ctx, st: number, data: any, asJson: boolean, text: (d: any) => string[]): number {
   if (st >= 400) {
     if (asJson) c.out(JSON.stringify({ ok: false, status: st, ...(data ?? {}) }, null, 2));
@@ -243,10 +258,10 @@ export async function cmdDrive(
       throw new UsageError(`${cmd} <ref>${cmd === "fill" ? " <value>" : ""}  (refs come from keystand snapshot)`);
     }
     b.ref = pos[0];
-    if (cmd === "click" && flags["--mint"]) { // the create-key click: the human approves it in the popup
+    if (cmd === "click" && flags["--mint"]) { // the create-key click: mint_approval decides who approves it
       b.mint = true;
       if (typeof flags["--prefix"] === "string") b.prefix = flags["--prefix"];
-      c.err("keystand: waiting for Approve in the Keystand popup…");
+      c.err("keystand: creating a key (mint_approval: the Keystand popup may ask for Approve)…");
     }
   }
   if (cmd === "fill") {
@@ -255,7 +270,7 @@ export async function cmdDrive(
     }
     b.value = pos[1];
   }
-  const r = await req(c, "POST", `/drive/${cmd}`, b);
+  const r = b.mint ? await mintRequest(c, `/drive/${cmd}`, b, asJson) : await req(c, "POST", `/drive/${cmd}`, b);
   if (!r) return 1;
   // prompt-injection §5.3: page text goes out inside the untrusted-data envelope (JSON too)
   const body = (cmd === "snapshot" || cmd === "look") && r[0] < 400 ? forAgent(r[1], cmd) : r[1];
@@ -280,7 +295,10 @@ export async function cmdDrive(
       return [`Chrome profile ${d.profile || "(not signed in to Chrome)"}, extension ${d.version}, engine ${d.engine}`];
     }
     if (cmd === "rows") return [JSON.stringify(d, null, 2)];
-    return [d.status === "ok" ? `ok: ${d.url}` : `tab is ${d.status}`];
+    return [
+      d.status === "ok" ? `ok: ${d.url}` : `tab is ${d.status}`,
+      ...(b.mint && d.approval ? [`  ${d.approval}`] : []),
+    ];
   });
 }
 
@@ -695,10 +713,16 @@ export async function cmdLearn(
       ];
       break;
     case "mint":
-      if (!pos[1]) throw new UsageError("learn mint <ref> [--prefix P]  (a human approves it in the Keystand popup)");
-      c.err("keystand: waiting for Approve in the Keystand popup…");
-      r = await req(c, "POST", "/learn/mint", { ref: pos[1], prefix: s("--prefix"), profile: s("--profile") });
+      if (!pos[1]) throw new UsageError("learn mint <ref> [--prefix P]  (mint_approval decides who approves it)");
+      c.err("keystand: creating a key (mint_approval: the Keystand popup may ask for Approve)…");
+      r = await mintRequest(c, "/learn/mint", {
+        ref: pos[1],
+        prefix: s("--prefix"),
+        profile: s("--profile"),
+        cwd: Deno.cwd(),
+      }, !!flags["--json"]);
       text = (d) => [
+        ...(d.approval ? [d.approval] : []),
         d.keyFound
           ? `mint clicked; a key appeared (${d.keyLength} chars${
             d.prefixOk === false ? ", unexpected prefix" : ""
@@ -880,10 +904,10 @@ export async function cmdMcp(c: Ctx, flags: Record<string, string | true>): Prom
   return 0;
 }
 
-/** keystand webmcp mint <tool> (KEYSTAND_WEBMCP=1 on the helper; in a session; popup approval). */
+/** keystand webmcp mint <tool> (KEYSTAND_WEBMCP=1 on the helper; in a session; mint_approval decides). */
 export async function cmdWebmcp(c: Ctx, pos: string[], flags: Record<string, string | true>): Promise<number> {
   if (pos[0] !== "mint" || !pos[1]) throw new UsageError("webmcp mint <tool name from the snapshot>");
-  const r = await req(c, "POST", "/webmcp/mint", { tool: pos[1] });
+  const r = await mintRequest(c, "/webmcp/mint", { tool: pos[1], cwd: Deno.cwd() }, !!flags["--json"]);
   if (!r) return 1;
   return report(c, r[0], r[1], !!flags["--json"], (d) => [
     d.status === "ok"

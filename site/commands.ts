@@ -373,15 +373,31 @@ export const REF: Record<string, Ref> = {
   settings: {
     group: "settings",
     summary:
-      "What Keystand may do on a sign-in or sign-up page, and where each value came from (default, global, profile, project). Loosening a setting is a person's decision at a terminal; tightening works anywhere.",
+      "What Keystand may do without asking you: sign in and sign up, create keys, revoke keys, delete clicks, recipe reviews and consent screens, and where each value came from (default, global, profile, project). The defaults ask you; loosening a setting is a person's decision at a terminal; tightening works anywhere. CAPTCHAs, passwords, payment and seeing a key are never settings.",
     subs: [
       ["settings", "Show the settings: global, plus each Chrome profile's own values."],
       ["settings set <name> on|off", "Turn one on or off. Turning one on asks you to type `yes`."],
       ["settings set sso_providers google,github", "Which sign-in buttons may be clicked (`none` for none)."],
+      [
+        "settings set mint_approval popup|terminal|trusted",
+        "Who approves creating a key: the Keystand popup (default), you at the terminal, or nobody (recorded in the key's history).",
+      ],
+      [
+        "settings set revoke_approval popup|trusted_own|trusted",
+        "Who approves an agent's revoke: the popup (default), nobody for keys Keystand made, or nobody for any key.",
+      ],
+      [
+        "settings set --all trusted-defaults",
+        "Let agents work without asking: sign-in and sign-up, keys, revokes of Keystand's own keys, delete clicks. One `yes`.",
+      ],
       ["settings unset <name> --profile EMAIL", "Drop a profile's own value, so it follows the global one again."],
     ],
     flags: [
-      ["<name>", "`sign_in`, `sign_up`, `accept_terms`, `email_codes`, `magic_links` or `sso_providers`."],
+      [
+        "<name>",
+        "`sign_in`, `sign_up`, `accept_terms`, `email_codes`, `magic_links`, `sso_providers`, `mint_approval`, `revoke_approval`, `delete_click_approval` (popup|trusted), `recipe_review` (popup|trusted) or `consent` (basic_only|any).",
+      ],
+      ["--all trusted-defaults", "With `set`: several settings in one go, one `yes`."],
       ["--profile EMAIL", "That Chrome profile only (it must be one Keystand has seen: `keystand profiles`)."],
       ["--all-profiles", "With `unset`: every profile's own value."],
       ["--force-unknown-profile", "Allow a profile Keystand hasn't seen yet. Terminal only."],
@@ -390,7 +406,7 @@ export const REF: Record<string, Ref> = {
     examples: [
       ["keystand settings"],
       ["keystand settings set sign_up off --profile WORK_EMAIL", "tightening: works anywhere"],
-      ["keystand settings unset sign_up --all-profiles"],
+      ["keystand settings set mint_approval trusted", "agents create keys without the popup"],
     ],
     humanOnly:
       "Turning a setting on (or anything that loosens one) needs a person typing `yes` at a terminal; `--json` and agents can't.",

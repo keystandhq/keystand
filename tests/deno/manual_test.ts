@@ -6,6 +6,7 @@
 import { assert, assertEquals } from "./_assert.ts";
 import { allowTestRoots, fakeTools, ROOT } from "./_helpers.ts";
 import { startHelper } from "../../src/helper/server.ts";
+import { APPROVAL_DEFAULTS } from "../../src/core/policy.ts"; // every job also carries the approval settings
 
 allowTestRoots();
 type Obj = Record<string, any>;
@@ -161,6 +162,7 @@ Deno.test({
         email_codes: true,
         magic_links: false,
         sso_providers: ["google", "github", "microsoft"],
+        ...APPROVAL_DEFAULTS,
       });
       assert(!g.text.includes(jobToken), "the token is not echoed to the CLI");
       // a key may exist on the site: the ledger holds one pending row, and never a value
@@ -252,6 +254,7 @@ Deno.test({
         email_codes: true,
         magic_links: true,
         sso_providers: ["google", "github", "microsoft"],
+        ...APPROVAL_DEFAULTS,
       });
     } finally {
       await t.close();
@@ -293,6 +296,7 @@ for (
           email_codes: want.email_codes,
           magic_links: true,
           sso_providers: [...want.sso],
+          ...APPROVAL_DEFAULTS,
         });
       } finally {
         await t.close();

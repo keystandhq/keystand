@@ -216,6 +216,97 @@ Deno.test({
   },
 });
 
+// docs/settings.md: mint_approval and delete_click_approval decide who approves, computed for the profile that runs
+// the job; projects only tighten; no setting = the popup, as before.
+Deno.test({
+  name: "settings: mint_approval trusted -> click --mint without a popup, recorded in the key's history; popup, " +
+    "terminal, per-profile and project tightening; delete_click_approval trusted",
+  sanitizeResources: false,
+  sanitizeOps: false,
+  fn: async () => {
+    let approve: boolean | null = false; // the popup's answer: denied unless a test says otherwise
+    const t = await setup((job) => {
+      if (job.cmd === "approve") return { data: { approved: approve } };
+      if (job.cmd === "click") return { data: { status: "ok", url: "https://app.mockdash.dev/keys", title: "Keys" } };
+      if (job.cmd === "readkey") return { key: FAKE_KEY, account: "me@example.com", profile: "me@example.com" };
+      if (job.cmd === "rowclick") return { data: { status: "ok", clicked: true } };
+      return { data: { status: "ok" } };
+    });
+    const cfg = (d: Obj) => Deno.writeTextFile(`${t.kr}/config.json`, JSON.stringify({ version: 1, ...d }));
+    const asked = () => t.jobs.filter((j) => j.cmd === "approve").length;
+    const clicks = () => t.jobs.filter((j) => j.cmd === "click").length;
+    try {
+      assertEquals((await t.post("/session/start", { site: "mockdash" })).status, 200);
+      // trusted (globally): no popup, the click carries the mint, the output says why
+      await cfg({ policy: { mint_approval: "trusted" } });
+      let r = await t.post("/drive/click", { ref: "e4", mint: true, prefix: "mk_", cwd: t.proj });
+      assertEquals(r.status, 200, r.text);
+      assertEquals(asked(), 0, "no popup under mint_approval trusted");
+      assertEquals(t.jobs.find((j) => j.cmd === "click")!.args.mint, { prefix: "mk_" });
+      assertEquals(r.body.approval, "mint approved by setting (trusted)");
+      r = await t.post("/drive/readkey", { env: `${t.proj}/.env`, prefix: "mk_", label: "trusted-made" });
+      assertEquals([r.status, r.body.result.status], [200, "ok"], r.text);
+      assertEquals(r.body.result.approval, "mint approved by setting (trusted)");
+      assert(!r.text.includes(FAKE_KEY));
+      const e = (await ledgerOf(t.kr)).find((x) => x.label === "trusted-made")!;
+      assert(
+        (e.history ?? []).some((h: Obj) => h.event === "mint approved by setting" && h.detail === "(trusted)"),
+        JSON.stringify(e.history),
+      );
+      // a project's .keystand.json can only tighten: popup again (denied here: nothing clicked)
+      await Deno.writeTextFile(`${t.proj}/.keystand.json`, JSON.stringify({ policy: { mint_approval: "popup" } }));
+      r = await t.post("/drive/click", { ref: "e4", mint: true, cwd: t.proj });
+      assertEquals(r.status, 403, r.text);
+      assertEquals([asked(), clicks()], [1, 1], "the popup was asked; nothing clicked");
+      await Deno.remove(`${t.proj}/.keystand.json`);
+      // ...and a project can't loosen: global popup + project trusted = popup
+      await cfg({ policy: { mint_approval: "popup" } });
+      await Deno.writeTextFile(`${t.proj}/.keystand.json`, JSON.stringify({ policy: { mint_approval: "trusted" } }));
+      r = await t.post("/drive/click", { ref: "e4", mint: true, cwd: t.proj });
+      assertEquals([r.status, asked(), clicks()], [403, 2, 1], r.text);
+      await Deno.remove(`${t.proj}/.keystand.json`);
+      // no setting at all = popup, as before (approved -> clicked)
+      await Deno.remove(`${t.kr}/config.json`);
+      approve = true;
+      r = await t.post("/drive/click", { ref: "e4", mint: true });
+      assertEquals([r.status, asked(), clicks()], [200, 3, 2], r.text);
+      assertEquals(r.body.approval, undefined);
+      approve = false;
+      // per Chrome profile: the profile that runs the job (me@example.com) decides
+      await cfg({
+        policy: { mint_approval: "trusted" },
+        profilePolicy: { "me@example.com": { mint_approval: "popup" } },
+      });
+      r = await t.post("/drive/click", { ref: "e4", mint: true });
+      assertEquals([r.status, asked(), clicks()], [403, 4, 2], "this profile's own popup wins over the global trusted");
+      await cfg({ policy: {}, profilePolicy: { "me@example.com": { mint_approval: "trusted" } } });
+      r = await t.post("/drive/click", { ref: "e4", mint: true });
+      assertEquals([r.status, asked(), clicks()], [200, 4, 3], r.text);
+      // terminal: refused before anything is clicked unless the CLI asked a person at its TTY
+      await cfg({ policy: { mint_approval: "terminal" } });
+      r = await t.post("/drive/click", { ref: "e4", mint: true });
+      assertEquals([r.status, r.body.kind, asked(), clicks()], [403, "needs-terminal", 4, 3], r.text);
+      r = await t.post("/drive/click", { ref: "e4", mint: true, terminal_yes: true });
+      assertEquals([r.status, asked(), clicks()], [200, 4, 4], r.text);
+      // a broken config fails closed: the popup
+      await Deno.writeTextFile(`${t.kr}/config.json`, JSON.stringify({ policy: { mint_approval: "yolo" } }));
+      r = await t.post("/drive/click", { ref: "e4", mint: true });
+      assertEquals([r.status, asked(), clicks()], [403, 5, 4], r.text);
+      // delete_click_approval: popup by default (denied: nothing clicked); trusted: no popup
+      await cfg({ policy: {} });
+      r = await t.post("/drive/rowclick", { siteKeyId: "key_123", text: "Delete" });
+      assertEquals([r.status, asked()], [403, 6], r.text);
+      assert(!t.jobs.some((j) => j.cmd === "rowclick"));
+      await cfg({ policy: { delete_click_approval: "trusted" } });
+      r = await t.post("/drive/rowclick", { siteKeyId: "key_123", text: "Delete" });
+      assertEquals([r.status, asked()], [200, 6], r.text);
+      assertEquals(t.jobs.filter((j) => j.cmd === "rowclick").length, 1);
+    } finally {
+      await t.close();
+    }
+  },
+});
+
 Deno.test("issue links: quote_plus and the prefilled form equal the Python build's", async () => {
   assertEquals(quotePlus("a b/c?d=é&~_.-!*'()"), "a+b%2Fc%3Fd%3D%C3%A9%26~_.-%21%2A%27%28%29");
   const py = new TextDecoder().decode(

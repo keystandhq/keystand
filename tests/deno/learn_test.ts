@@ -460,3 +460,82 @@ Deno.test({
     }
   },
 });
+
+Deno.test({
+  name:
+    "revoke_approval (docs/settings.md): trusted_own skips the popup only for keys Keystand made; trusted for any; " +
+    "the row checks still run; the approval goes in the key's history",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  fn: async () => {
+    const t = await boot();
+    try {
+      const base = {
+        v: 2,
+        site: "groq",
+        status: "active",
+        hint: "gsk_…",
+        owner: "yours",
+        pointers: [],
+      };
+      const theirs = { // a key Keystand didn't make, linked to its row
+        ...base,
+        id: "c3d4e5f6a1b2",
+        label: "staging",
+        siteLabel: "staging",
+        sha256: "2".repeat(64),
+        source: "import",
+        origin: "imported",
+        siteRecord: { confidence: "strong", siteKeyId: "key_1", rowBy: "siteKeyId" },
+      };
+      const ours = { // a key Keystand made (managed), whose revoke would break something: needs consent
+        ...base,
+        id: "a1b2c3d4e5f6",
+        label: "made-here",
+        sha256: "3".repeat(64),
+        source: "extension",
+        origin: "created",
+        siteRecord: { confidence: "certain", siteKeyId: "key_2", rowBy: "siteKeyId" },
+      };
+      await Deno.writeTextFile(`${t.kr}/ledger.json`, JSON.stringify([theirs, ours]));
+      const cfg = (d: Obj) => Deno.writeTextFile(`${t.kr}/config.json`, JSON.stringify({ version: 1, policy: d }));
+      const asked = () => t.jobs.filter((j) => j.cmd === "approve").length;
+      t.setAnswer((j) => (j.cmd === "approve" ? { data: { approved: false, why: "denied" } } : { data: {} }));
+      const breaks = ["github-actions:GROQ_API_KEY"];
+      // popup (the default): both ask
+      let r = await t.asCli("POST", "/p4/revoke", { id: ours.id, yes: true, breaks });
+      assertEquals([r.body.status, r.body.reason, asked()], ["needs_human", "denied", 1], JSON.stringify(r.body));
+      // trusted_own: our key goes past consent without a popup (then the row-scoped revoke's own checks apply)
+      await cfg({ revoke_approval: "trusted_own" });
+      r = await t.asCli("POST", "/p4/revoke", { id: ours.id, yes: true, breaks });
+      assertEquals(asked(), 1, "no popup for a key Keystand made");
+      assert(r.body.reason !== "denied" && r.body.need !== "approval", JSON.stringify(r.body));
+      let led = JSON.parse(await Deno.readTextFile(`${t.kr}/ledger.json`));
+      assert(
+        led.find((x: Obj) => x.id === ours.id).history.some((h: Obj) =>
+          h.event === "revoke approved by setting" && h.detail === "(trusted_own)"
+        ),
+      );
+      // ...but a key Keystand didn't make still asks
+      r = await t.asCli("POST", "/p4/revoke", { id: theirs.id, yes: true });
+      assertEquals([r.body.reason, asked()], ["denied", 2], JSON.stringify(r.body));
+      // trusted: that one too; the row identity is still required (no revoke steps here -> no_row_identity)
+      await cfg({ revoke_approval: "trusted" });
+      r = await t.asCli("POST", "/p4/revoke", { id: theirs.id, yes: true });
+      assertEquals([r.body.reason, asked()], ["no_row_identity", 2], JSON.stringify(r.body));
+      assert(!t.jobs.some((j) => j.cmd === "revoke"), "nothing revoked without a row identity");
+      led = JSON.parse(await Deno.readTextFile(`${t.kr}/ledger.json`));
+      assert(
+        led.find((x: Obj) => x.id === theirs.id).history.some((h: Obj) => h.event === "revoke approved by setting"),
+      );
+      // a project can only tighten
+      const proj = await Deno.makeTempDir();
+      allowTestRoots(proj);
+      await Deno.writeTextFile(`${proj}/.keystand.json`, JSON.stringify({ policy: { revoke_approval: "popup" } }));
+      r = await t.asCli("POST", "/p4/revoke", { id: theirs.id, yes: true, cwd: proj });
+      assertEquals([r.body.reason, asked()], ["denied", 3], JSON.stringify(r.body));
+    } finally {
+      await t.stop();
+    }
+  },
+});

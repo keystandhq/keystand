@@ -5,6 +5,8 @@ import { allowTestRoots, ROOT } from "./_helpers.ts";
 import * as P from "../../src/core/policy.ts";
 import { cmdSettings, type Term } from "../../src/cli/settings.ts";
 import { jobPolicy } from "../../src/helper/policy.ts";
+import { gatedApprove } from "../../src/helper/phase3.ts";
+import { revokeTrusted } from "../../src/helper/sitekeys.ts";
 
 allowTestRoots();
 
@@ -330,4 +332,154 @@ Deno.test("profilePolicy: both builds compute the same effective policy and the 
     sso_providers: ["github"],
   });
   assertEquals(P.forPuller(base, "unknown", null), P.strictest(base, null));
+});
+
+// ---------------------------------------------------------------- approval settings (docs/settings.md)
+Deno.test("approval settings: modes, defaults popup, project tightens only, strictest for an unknown puller", () => {
+  for (const k of P.ENUM_NAMES) assertEquals([P.DEFAULTS[k], P.deny()[k]], [P.ENUMS[k][0], P.ENUMS[k][0]]);
+  assertEquals(P.DEFAULTS.consent, "basic_only");
+  assertEquals(P.effective({ mint_approval: "trusted" }, { mint_approval: "popup" })[0].mint_approval, "popup");
+  const [v, src] = P.effective({ mint_approval: "popup" }, { mint_approval: "trusted" });
+  assertEquals(v.mint_approval, "popup");
+  assert(src.mint_approval.includes("ignored"));
+  assertEquals(
+    P.effective({ revoke_approval: "trusted" }, { revoke_approval: "trusted_own" })[0].revoke_approval,
+    "trusted_own",
+  );
+  assertEquals(P.forConfig({ policy: { mint_approval: "nope" } }, null, null), P.deny(), "a bad mode fails closed");
+  const cfg = {
+    policy: { mint_approval: "trusted" },
+    profilePolicy: { "w@example.com": { mint_approval: "terminal" } },
+  };
+  assertEquals(P.forPuller(cfg, "unknown", null).mint_approval, "terminal", "strictest of trusted/terminal");
+  assertEquals(P.forPuller(cfg, "me@example.com", null).mint_approval, "trusted");
+  assertEquals(P.forPuller(cfg, "w@example.com", null).mint_approval, "terminal");
+  assertEquals(P.parseValue("revoke_approval", "trusted-own"), "trusted_own");
+  assert(P.loosens("mint_approval", "popup", "terminal") && P.loosens("mint_approval", "terminal", "trusted"));
+  assert(!P.loosens("mint_approval", "trusted", "popup"));
+  // env vars never loosen
+  Deno.env.set("KEYSTAND_MINT_APPROVAL", "trusted");
+  try {
+    assertEquals(P.effective()[0].mint_approval, "popup");
+  } finally {
+    Deno.env.delete("KEYSTAND_MINT_APPROVAL");
+  }
+});
+
+Deno.test("settings set: approval modes loosen only at a TTY with yes; tightening anywhere; per profile", async () => {
+  const { c, home, outs, errs } = await ctx();
+  assertEquals(await cmdSettings(c, ["set", "mint_approval", "trusted"], {}, term(false, "yes")), 2);
+  assert(errs.at(-1)!.includes("needs you at a terminal"));
+  assertEquals(await cmdSettings(c, ["set", "mint_approval", "trusted"], { "--json": true }, term(true, "yes")), 2);
+  assertEquals(await cmdSettings(c, ["set", "mint_approval", "trusted"], {}, term(true, "no")), 1);
+  assertEquals(await cmdSettings(c, ["set", "mint_approval", "trusted"], {}, term(true, "yes")), 0);
+  assert(outs.some((o) => o.includes("create keys without asking")), "the prompt says what it allows");
+  assertEquals(await pol(home), { mint_approval: "trusted" });
+  assertEquals(await cmdSettings(c, ["set", "mint_approval", "popup"], {}, term(false)), 0, "tightening anywhere");
+  assertEquals(await cmdSettings(c, ["set", "consent", "everything"], {}, term(true, "yes")), 1);
+  // per profile: a known profile's own value, loosening refused without a TTY
+  await Deno.writeTextFile(`${home}/profiles.json`, JSON.stringify({ "1": "w@example.com" }));
+  assertEquals(
+    await cmdSettings(c, ["set", "revoke_approval", "trusted_own"], { "--profile": "w@example.com" }, term(false)),
+    2,
+  );
+  assertEquals(
+    await cmdSettings(
+      c,
+      ["set", "revoke_approval", "trusted_own"],
+      { "--profile": "w@example.com" },
+      term(true, "yes"),
+    ),
+    0,
+  );
+  const d = JSON.parse(await Deno.readTextFile(`${home}/config.json`));
+  assertEquals(d.profilePolicy["w@example.com"], { revoke_approval: "trusted_own" });
+});
+
+Deno.test("settings set --all trusted-defaults: one yes at a TTY; refused without one; same as the Python build", async () => {
+  const { c, home, outs, errs } = await ctx();
+  assertEquals(await cmdSettings(c, ["set", "trusted-defaults"], { "--all": true }, term(false, "yes")), 2);
+  assert(errs.at(-1)!.includes("mint_approval"), errs.at(-1));
+  assert(!(await Deno.stat(`${home}/config.json`).catch(() => null)), "nothing written");
+  let asks = 0;
+  const t: Term = { stdinTty: () => true, stdoutTty: () => true, ask: () => (asks++, "yes") };
+  assertEquals(await cmdSettings(c, ["set", "trusted-defaults"], { "--all": true }, t), 0);
+  assertEquals(asks, 1, "one yes for the whole preset");
+  assertEquals(await pol(home), P.PRESETS["trusted-defaults"]);
+  assertEquals((await pol(home)).consent, undefined, "consent = any is never part of the preset");
+  assert(outs.some((o) => o.startsWith("trusted-defaults: ")));
+  assertEquals(await cmdSettings(c, ["set", "nope"], { "--all": true }, term(true, "yes")), 1);
+  // Python: the same preset
+  const py = new TextDecoder().decode(
+    (await new Deno.Command("python3", {
+      args: [
+        "-c",
+        "import json,sys;sys.path.insert(0,'.');from kgstores import policy as P;" +
+        "print(json.dumps(P.PRESETS['trusted-defaults'], sort_keys=True))",
+      ],
+      cwd: ROOT,
+      stdout: "piped",
+    }).output()).stdout,
+  ).trim();
+  const sorted = Object.fromEntries(Object.entries(P.PRESETS["trusted-defaults"]).sort(([a], [b]) => a < b ? -1 : 1));
+  assertEquals(JSON.parse(py), sorted);
+});
+
+Deno.test("gatedApprove: each approval setting stands in for the popup only in its trusted modes; hostile always asks", async () => {
+  const home = await Deno.makeTempDir();
+  allowTestRoots(home);
+  const popups: string[] = [];
+  // deno-lint-ignore no-explicit-any
+  const h: any = {
+    o: { home, approvalSeconds: 1 },
+    route: () => Promise.resolve({ target: "me@example.com" }),
+    connected: () => ["me@example.com"],
+    log: () => {},
+    dispatch: (_cmd: string, a: { kind: string }) => {
+      popups.push(a.kind);
+      return Promise.resolve({ data: { approved: false, why: "denied" } });
+    },
+  };
+  const set = (policy: unknown) => Deno.writeTextFile(`${home}/config.json`, JSON.stringify({ policy }));
+  const card = (kind: string) => ({ kind, site: "groq", title: "t" }) as never;
+  const own = { origin: "created", sha256: "a".repeat(64), siteRecord: { confidence: "certain" }, owner: "yours" };
+  const theirs = { origin: "imported", sha256: "b".repeat(64), siteRecord: { confidence: "strong" }, owner: "yours" };
+  const cases: [unknown, string, string, (m: string) => boolean, boolean, boolean][] = [
+    // policy, kind, setting, trusted(mode), hostile, expect ok without a popup
+    [{}, "drive-mint", "mint_approval", (m) => m === "trusted", false, false],
+    [{ mint_approval: "trusted" }, "drive-mint", "mint_approval", (m) => m === "trusted", false, true],
+    [{ mint_approval: "trusted" }, "learn-mint", "mint_approval", (m) => m === "trusted", true, false],
+    [
+      { delete_click_approval: "trusted" },
+      "drive-rowclick",
+      "delete_click_approval",
+      (m) => m === "trusted",
+      false,
+      true,
+    ],
+    [{ recipe_review: "trusted" }, "recipe-save", "recipe_review", (m) => m === "trusted", false, true],
+    [{ recipe_review: "trusted" }, "learn-finish", "recipe_review", (m) => m === "trusted", true, false],
+    [{ revoke_approval: "trusted_own" }, "revoke", "revoke_approval", (m) => revokeTrusted(own, m), false, true],
+    [{ revoke_approval: "trusted_own" }, "revoke", "revoke_approval", (m) => revokeTrusted(theirs, m), false, false],
+    [{ revoke_approval: "trusted" }, "revoke", "revoke_approval", (m) => revokeTrusted(theirs, m), false, true],
+  ];
+  for (const [policy, kind, setting, trusted, hostile, expect] of cases) {
+    await set(policy);
+    popups.length = 0;
+    const r = await gatedApprove(h, card(kind), { setting: setting as P.EnumName, trusted, hostile });
+    const label = JSON.stringify([policy, kind, hostile]);
+    assertEquals(r.ok, expect, label);
+    assertEquals(popups.length, expect ? 0 : 1, label);
+    if (expect) assert(r.by && r.why.includes("approved by setting"), label);
+  }
+  // terminal: no popup, refused unless the CLI asked a person (terminal_yes)
+  await set({ mint_approval: "terminal" });
+  popups.length = 0;
+  const tr = (m: string) => m === "trusted";
+  assertEquals((await gatedApprove(h, card("drive-mint"), { setting: "mint_approval", trusted: tr })).terminal, true);
+  assertEquals(
+    (await gatedApprove(h, card("drive-mint"), { setting: "mint_approval", trusted: tr, terminalYes: true })).ok,
+    true,
+  );
+  assertEquals(popups.length, 0);
 });

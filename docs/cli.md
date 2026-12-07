@@ -28,10 +28,14 @@ keystand copy <id|label|VAR|--all> --from S --to T [--migrate] [--include-untrac
 keystand up [--dry-run] [--json] [--new]   # get every site in .keystand.json: reuse pass, one readiness gate, then mints
 keystand stores [--json]                # every store: installed / ready / mode, one next action per line
 keystand doctor [--json]               # helper, extension, config, Keychain, stores, pending work
-keystand settings [--json] [--profile EMAIL]   # sign-in / sign-up settings: effective value and where each came from
-                                     # (default / global / profile / project); no --profile: global + each profile's own
-keystand settings set <name> on|off [--profile EMAIL]   # sign_in, sign_up, accept_terms, email_codes, magic_links;
-                                     # sso_providers google,github|none. --profile: that Chrome profile only
+keystand settings [--json] [--profile EMAIL]   # every setting (sign-in and approvals): effective value and where each
+                                     # came from (default / global / profile / project); no --profile: global + each profile's own
+keystand settings set <name> <value> [--profile EMAIL]   # sign_in, sign_up, accept_terms, email_codes, magic_links on|off;
+                                     # sso_providers google,github|none; mint_approval popup|terminal|trusted;
+                                     # revoke_approval popup|trusted_own|trusted; delete_click_approval, recipe_review
+                                     # popup|trusted; consent basic_only|any. --profile: that Chrome profile only
+keystand settings set --all trusted-defaults [--profile EMAIL]   # sign-in/up, terms, codes, links on; mint trusted,
+                                     # revoke trusted_own, delete clicks trusted: one yes (not consent any)
 keystand settings unset <name> --profile EMAIL | --all-profiles   # drop a profile's own value (follows global again)
                                      # loosening any profile's effective value: only you at a terminal, typing "yes"
                                      # (never --json, never an agent); tightening works anywhere. Global config only;
@@ -124,13 +128,28 @@ keystand-py readkey --prefix … --site … | save <site> | screenshot <png>   #
 - The site account can differ from the Chrome profile (e.g. OpenRouter opened in a work Chrome profile can be signed in with a personal account). The ledger stores the site account.
 
 
-## Sign-in settings
+## Settings
 
 `keystand settings` (and `keystand-py settings`) shows the `policy` block of `~/.keystand/config.json` with each
 value's source (default, global config, or the project's `.keystand.json`). Defaults: `sign_in` on, `sign_up` off,
-`accept_terms` off, `email_codes` on, `magic_links` off, `sso_providers` google, github, microsoft. What each one allows and the
-rules (loosen only at a TTY, projects and env only tighten, jobs without a policy are denied):
+`accept_terms` off, `email_codes` on, `magic_links` off, `sso_providers` google, github, microsoft, `mint_approval`
+popup, `revoke_approval` popup, `delete_click_approval` popup, `recipe_review` popup, `consent` basic_only. Every
+human-approval gate, the hard limits and the rules (loosen only at a TTY, projects and env only tighten, jobs without
+a policy get the strictest): [settings.md](settings.md); the sign-in ones in detail:
 [agent-sign-in.md](agent-sign-in.md#settings).
+
+```
+$ keystand settings set mint_approval trusted
+For every Chrome profile without its own value: mint_approval = trusted: an agent may create keys without asking; each one is recorded in the key's history.
+Type yes to allow it: yes
+mint_approval = trusted
+$ keystand click e4 --mint                       # no popup now; the output says why
+ok: https://app.example.com/keys
+  mint approved by setting (trusted)
+```
+
+With `mint_approval terminal`, `click --mint`, `learn mint` and `webmcp mint` ask the person at the terminal to type
+`yes` (refused without one, and always over MCP).
 
 ```
 $ keystand settings set sign_up on
