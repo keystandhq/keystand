@@ -771,6 +771,20 @@
         "https://fal.ai/dashboard/keys",
         "learning run 2026-12-08"
       ]
+    },
+    "kimi": {
+      "domains": [
+        "platform.kimi.ai",
+        "kimi.ai",
+        "platform.moonshot.ai",
+        "moonshot.ai",
+        "moonshot.cn",
+        "api.moonshot.ai"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://platform.kimi.ai/console/api-keys"
+      ]
     }
   }
 }

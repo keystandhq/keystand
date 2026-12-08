@@ -1,0 +1,82 @@
+{
+  "format": "keystand.recipe/2",
+  "site": "kimi",
+  "domains": [
+    "platform.kimi.ai",
+    "kimi.ai",
+    "platform.moonshot.ai",
+    "moonshot.ai",
+    "moonshot.cn"
+  ],
+  "envVar": "MOONSHOT_API_KEY",
+  "startUrl": "https://platform.kimi.ai/console/api-keys",
+  "keysPage": "https://platform.kimi.ai/console/api-keys",
+  "loginPatterns": [
+    "/login",
+    "/signin",
+    "accounts.google.com"
+  ],
+  "steps": [
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/New API Key"],
+        ["text/New API Key"]
+      ],
+      "keystand": {
+        "note": "opens the 'Create API Key' dialog (name, project, expiration, access policy)"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.fill",
+      "parameters": {
+        "selectors": [
+          ["input[id$=\"-name\"]"]
+        ],
+        "value": "{label}",
+        "note": "the dialog's Name textbox; Create stays disabled until it has text"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.mint",
+      "parameters": {
+        "selectors": [
+          ["aria/Create"],
+          ["text/Create"]
+        ],
+        "note": "mints; a 'Your API Key' dialog shows the key once in a read-only textbox"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.readKey",
+      "parameters": {
+        "prefix": "sk-"
+      }
+    }
+  ],
+  "check": {
+    "url": "https://api.moonshot.ai/v1/models",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "method": "GET",
+    "note": "lists models; a bogus key returns 401"
+  },
+  "revoke": {
+    "rowButton": "Actions",
+    "menuItem": "Revoke",
+    "confirmButton": "Revoke",
+    "note": "Each key row has an Actions menu; the row shows the key id (ak-...) and a masked key."
+  },
+  "note": "Sign-in is by hand the first time (Google may ask for a passkey or Touch ID; the email route puts a CAPTCHA behind Send code). The key list shows the id as text next to the name; keys are v2 with no expiry by default.",
+  "learnedBy": "maintainer",
+  "learnedAt": "2026-12-08T00:00:00Z",
+  "verified": {
+    "level": "minted",
+    "at": "2026-12-08",
+    "notes": "Live: key made through the dialog and read from the 'Your API Key' dialog; revoke menu not yet seen."
+  },
+  "docs": ["https://platform.kimi.ai/docs"]
+}
