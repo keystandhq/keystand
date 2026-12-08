@@ -18,7 +18,7 @@ const NEXT = "http://127.0.0.1:8798"; // the Deno helper (keystand serve): paire
 // is served exactly as before (it never sends v2 recipes). 7: revoke.confirmType (typed confirmations) and
 // readKey.reveal (click "Show" inside the created-key dialog); revokes scoped to the dialog the row button opened.
 // 8: permsAllowed + the checkPerms step (permission checkboxes from the get job's perms; applyPerms).
-const ENGINE = 8;
+const ENGINE = 9;
 // Both header spellings are sent for one release so old helpers (X-Keyrack*) and new ones (X-Keystand*) both accept us.
 const HDR = { "X-Keystand": "1", "X-Keyrack": "1", "Content-Type": "application/json" };
 const DEFAULT_LOGIN = ["/login", "/signin", "/sign-in", "/signup", "/sign-up", "/auth", "accounts.google.com"];

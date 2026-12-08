@@ -72,7 +72,9 @@ Deno.test("engine 8: minEngine 8 in TS and Python (v1, v2 jobs); nothing else in
   assertEquals(jobMinEngine(await readJson(`${ROOT}/recipes/v2/godaddy.json`)), 8);
   for await (const f of Deno.readDir(`${ROOT}/recipes`)) {
     if (!f.name.endsWith(".json") || f.name === "godaddy.json") continue;
-    assert(recipeMinEngine(await readJson(`${ROOT}/recipes/${f.name}`)) < 8, f.name);
+    const rr = await readJson(`${ROOT}/recipes/${f.name}`);
+    // readKey.reveal recipes are engine 9 now; nothing else reaches 8
+    assert(recipeMinEngine(rr) < 8 || (recipeMinEngine(rr) === 9 && JSON.stringify(rr).includes('"reveal"')), f.name);
   }
 });
 
