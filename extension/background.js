@@ -1902,7 +1902,7 @@ async function handleJob(job, opt = {}) {
           const rows = await inPage(t.id, listKeyRows);
           if (!Array.isArray(rows)) return null;
           const still = rows.filter(ours);
-          return !still.length || still.every((x) => /revoked|inactive|disabled/i.test(x.text)) ? { ok: true } : null;
+          return !still.length || still.every((x) => /revoked|inactive|disabled|deleted/i.test(x.text)) ? { ok: true } : null;
         }, 5000);
         let gone = await goneCheck();
         if (!gone) {
