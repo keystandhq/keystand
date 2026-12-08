@@ -479,6 +479,13 @@ Deno.test("gatedApprove: each approval setting stands in for the popup only in i
     siteRecord: { confidence: "strong" },
     owner: "yours",
   };
+  const discoveredStrong = {
+    origin: "discovered",
+    sha256: "e".repeat(64),
+    siteRecord: { confidence: "strong" },
+    owner: "yours",
+  };
+  const createdWeak = { origin: "created", sha256: "f".repeat(64), siteRecord: { confidence: "weak" }, owner: "yours" };
   const cases: [unknown, string, string, (m: string) => boolean, boolean, boolean][] = [
     // policy, kind, setting, trusted(mode), hostile, expect ok without a popup
     [{}, "drive-mint", "mint_approval", (m) => m === "trusted", false, false],
@@ -504,6 +511,22 @@ Deno.test("gatedApprove: each approval setting stands in for the popup only in i
       "revoke",
       "revoke_approval",
       (m) => revokeTrusted(linkedTheirs, m),
+      false,
+      false,
+    ],
+    [
+      { revoke_approval: "trusted_own" },
+      "revoke",
+      "revoke_approval",
+      (m) => revokeTrusted(discoveredStrong, m),
+      false,
+      false,
+    ],
+    [
+      { revoke_approval: "trusted_own" },
+      "revoke",
+      "revoke_approval",
+      (m) => revokeTrusted(createdWeak, m),
       false,
       false,
     ],
