@@ -152,6 +152,8 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
 - **Chrome Web Store invariants** ([docs/store-listing.md](docs/store-listing.md)): the extension fetches nothing but
   the helper on 127.0.0.1; no always-on content scripts (`net-hook.js`/`clipboard-hook.js` are registered on demand by
   `hookSites` for the domains Keystand ran on, never Gmail/providers; `recorder.js` is injected into the learn tab);
+  the only browser setting it changes is `contentSettings.popups`: one rule for the site being signed in to, set
+  only with the human's `sso_popups on` for the one provider press and cleared right after (also on worker start);
   nothing happens before the one consent to automation on the setup page (`consent.version` = `CONSENT_VERSION`; it
   covers reading emailed codes, the CLI's `email_codes`/`magic_links` are the switches; once paired the helper records
   it in `~/.keystand/consents.json`). Keep the permission table in store-listing.md matching the manifest.
@@ -220,7 +222,8 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
   (`--json` for agents); defaults for a new install are the safe ones: `sign_in` on, `sign_up` off, `accept_terms`
   off, `email_codes` on, `magic_links` off, `sso_providers` all, `mint_approval popup` (popup|terminal|trusted),
   `revoke_approval popup` (popup|trusted_own|trusted), `delete_click_approval popup`, `recipe_review popup`,
-  `consent basic_only` (basic_only|any). With `mint_approval trusted` (set by the human) agents may create keys
+  `consent basic_only` (basic_only|any), `sso_popups off` (on: a site's pop-ups allowed for one provider press).
+  With `mint_approval trusted` (set by the human) agents may create keys
   without asking; with `popup`/`terminal` they ask the user first. With `revoke_approval trusted_own` agents may
   revoke keys Keystand made; anything else they ask about unless it is `trusted`. Same rules for every setting:
   loosening only by a human at a real TTY typing `yes` (never `--json`, no flag); per-profile `profilePolicy`;

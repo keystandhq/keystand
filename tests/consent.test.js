@@ -58,7 +58,7 @@ test("manifest: Keystand 1.0.0, no always-on content scripts, no feed host", () 
   assert.strictEqual(m.content_scripts, undefined);
   assert.deepStrictEqual(m.host_permissions, ["<all_urls>"]);
   assert.ok(m.permissions.includes("debugger"), "debugger can't be optional in Chrome");
-  for (const p of m.permissions) assert.ok(["tabs", "scripting", "storage", "alarms", "identity", "identity.email", "debugger"].includes(p), p);
+  for (const p of m.permissions) assert.ok(["tabs", "scripting", "storage", "alarms", "identity", "identity.email", "debugger", "contentSettings"].includes(p), p);
   // every permission is justified in docs/store-listing.md
   const doc = fs.readFileSync(path.join(__dirname, "..", "docs", "store-listing.md"), "utf8");
   for (const p of [...m.permissions, ...(m.optional_permissions || []), ...m.host_permissions]) assert.ok(doc.includes("`" + p + "`"), `store-listing.md justifies ${p}`);

@@ -1265,6 +1265,7 @@ const TAB_EVENTS = [
   "shown",
   "restored",
   "popup-opened",
+  "popup-adopted",
   "popup-closed",
   "popup-blocked",
 ];
