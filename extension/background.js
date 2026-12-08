@@ -1893,7 +1893,9 @@ async function handleJob(job, opt = {}) {
         // Proof: the row with that identity is gone (or no longer active). Empty-state rows are not rows (listKeyRows).
         const squash = (x) => String(x || "").replace(/\s+/g, "");
         const ours = (x) => (ident.siteKeyId ? x.ids.some((i) => i.endsWith("=" + ident.siteKeyId))
-          : ident.display ? x.display === ident.display : squash(x.text).includes(squash(ident.rowText)));
+          : ident.display ? x.display === ident.display
+          : ident.textId ? ((x.textIds || []).includes(ident.textId) || squash(x.text).includes(ident.textId))
+          : squash(x.text).includes(squash(ident.rowText)));
         const gone = await retry(async () => {
           const rows = await inPage(t.id, listKeyRows);
           if (!Array.isArray(rows)) return null;
