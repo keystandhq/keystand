@@ -1,7 +1,7 @@
 // `keystand profiles` (list, scan, set, unset) and `doctor` (src/cli/profiles.ts) and the sites.json learning
 // in keystand's helper (poll, probe, canary). Differential against the Python `keyrack` for everything that
 // needs no live helper (tests/deno/_diff4kit.ts), and against a real keystand helper on a random port with a
-// scripted fake extension for scan/learning. Temp HOME only; fake `security` first on PATH; never 8798/8799.
+// scripted fake extension for scan/learning. Temp HOME only; fake `security` first on PATH; never the live 8798.
 import { assert, assertEquals } from "./_assert.ts";
 import { allowTestRoots, fakeTools, ROOT, tempHome, tsCli } from "./_helpers.ts";
 import { both, compare, type Step } from "./_diff4kit.ts";
@@ -135,7 +135,7 @@ async function boot() {
     return { status: r.status, body: t ? JSON.parse(t) : null };
   };
   const asCli = (m: string, p: string, b?: unknown) => call(m, p, b, { "X-Keyrack-Token": cli });
-  const env = { PATH: tools.path, KEYRACK_NEXT_PORT: String(h.port), KEYRACK_PY_PORT: "1" };
+  const env = { PATH: tools.path, KEYRACK_NEXT_PORT: String(h.port) };
   return {
     h,
     home,
@@ -434,25 +434,6 @@ Deno.test("doctor: an unpaired helper says so; a broken config and a pending led
     assertEquals(r.code, 1);
     assert(r.stdout.includes("fail  config: config.json is not valid JSON  -> fix ~/.keystand/config.json"), r.stdout);
   } finally {
-    await t.stop();
-  }
-});
-
-Deno.test("doctor: the Python helper is mentioned only when it answers", async () => {
-  const t = await boot();
-  const py = Deno.serve(
-    { hostname: "127.0.0.1", port: 0, onListen: () => {} },
-    () => new Response("{}", { status: 200 }),
-  );
-  try {
-    const pyPort = (py.addr as Deno.NetAddr).port;
-    const r = await tsCli(["doctor", "--json"], t.home, ROOT, { env: { ...t.env, KEYRACK_PY_PORT: String(pyPort) } });
-    const j = JSON.parse(r.stdout);
-    assert(j.checks.some((x: any) => x.text.startsWith("the Python helper is also running on 127.0.0.1:" + pyPort)));
-    const r2 = await tsCli(["doctor", "--json"], t.home, ROOT, { env: t.env });
-    assert(!JSON.parse(r2.stdout).checks.some((x: any) => x.text.includes("Python helper")));
-  } finally {
-    await py.shutdown();
     await t.stop();
   }
 });

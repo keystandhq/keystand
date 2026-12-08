@@ -11,7 +11,6 @@ import {
   coversKeystand,
   mergeAllow,
   RULE,
-  RULE_PY,
   SettingsJsonError,
   type SetupIO,
   snippet,
@@ -22,6 +21,8 @@ allowTestRoots();
 type Obj = Record<string, any>;
 
 // ---------------------------------------------------------------- the merge (pure)
+const OTHER = "Bash(git log:*)"; // a rule someone else added
+
 Deno.test("setup merge: a missing file becomes just our rule", () => {
   const r = mergeAllow(null, [RULE]);
   assertEquals(r.added, [RULE]);
@@ -40,10 +41,10 @@ Deno.test("setup merge: an existing allow list keeps its entries, order, other k
     null,
     4,
   ); // no trailing newline, 4-space indent
-  const r = mergeAllow(orig, [RULE, RULE_PY]);
-  assertEquals(r.added, [RULE, RULE_PY]);
+  const r = mergeAllow(orig, [RULE, OTHER]);
+  assertEquals(r.added, [RULE, OTHER]);
   const before = JSON.parse(orig), after = JSON.parse(r.text);
-  assertEquals(after.permissions.allow, ["Bash(git status:*)", "Read(~/notes/**)", RULE, RULE_PY]);
+  assertEquals(after.permissions.allow, ["Bash(git status:*)", "Read(~/notes/**)", RULE, OTHER]);
   after.permissions.allow = before.permissions.allow;
   assertEquals(after, before, "everything else untouched");
   assertEquals(Object.keys(JSON.parse(r.text)), ["model", "permissions", "hooks", "env"], "key order kept");
@@ -58,9 +59,9 @@ Deno.test("setup merge: idempotent, no duplicates; nothing changes when the rule
   const once = mergeAllow('{\n  "permissions": {\n    "allow": ["Bash(keystand:*)"]\n  }\n}\n', [RULE]);
   assertEquals(once.added, []);
   assertEquals(once.text, '{\n  "permissions": {\n    "allow": ["Bash(keystand:*)"]\n  }\n}\n', "byte for byte");
-  const two = mergeAllow(mergeAllow("{}", [RULE]).text, [RULE, RULE_PY]);
-  assertEquals(two.added, [RULE_PY]);
-  assertEquals(JSON.parse(two.text).permissions.allow, [RULE, RULE_PY]);
+  const two = mergeAllow(mergeAllow("{}", [RULE]).text, [RULE, OTHER]);
+  assertEquals(two.added, [OTHER]);
+  assertEquals(JSON.parse(two.text).permissions.allow, [RULE, OTHER]);
 });
 
 Deno.test("setup merge: invalid JSON or a shape we won't touch is refused", () => {
@@ -219,18 +220,18 @@ Deno.test("setup --json: where the machine stands, the snippet, nothing written,
   assert(!(await exists(`${w.kr}/setup.json`)));
 });
 
-Deno.test("setup at a terminal, user scope: yes adds exactly our rule (and keystand-py's when installed)", async () => {
+Deno.test("setup at a terminal, user scope: yes adds exactly our rule (never keystand-py's, even when one is on PATH)", async () => {
   const w = await world();
   await Deno.writeTextFile(`${w.home}/.claude/settings.json`, '{\n  "model": "opus"\n}\n');
   const t = term(true, [["s to skip", "s"], ["u = every project", "u"], ["Type yes to add", "yes"]]);
   const which = (n: string) => Promise.resolve(n === "keystand-py" ? "/usr/local/bin/keystand-py" : null);
   assertEquals(await cmdSetup(w.c, [], {}, io(w, t, { which })), 0);
   const s = JSON.parse(await Deno.readTextFile(`${w.home}/.claude/settings.json`));
-  assertEquals(s, { model: "opus", permissions: { allow: [RULE, RULE_PY] } });
+  assertEquals(s, { model: "opus", permissions: { allow: [RULE] } });
   assertEquals(await Deno.readTextFile(`${w.home}/.claude/settings.json${BACKUP_SUFFIX}`), '{\n  "model": "opus"\n}\n');
   assert(!(await exists(`${w.proj}/.claude`)), "the project is untouched");
   const text = w.outs.join("\n");
-  assert(text.includes("Added Bash(keystand:*), Bash(keystand-py:*) to ~/.claude/settings.json"), text);
+  assert(text.includes("Added Bash(keystand:*) to ~/.claude/settings.json"), text);
   assert(text.includes("Undo: delete"), text);
   assert(text.includes("can't loosen a setting"), "says why it is safe");
   assert(text.includes("chained"), "warns about chained commands");
@@ -346,7 +347,7 @@ Deno.test("setup step 2/3: approvals go through settings' own TTY yes; telemetry
 // ---------------------------------------------------------------- doctor and init (the real CLI, a temp HOME)
 async function cliEnv(home: string) {
   const tools = await fakeTools(home);
-  return { PATH: tools.path, KEYSTAND_NEXT_PORT: String(deadPort()), KEYSTAND_PY_PORT: String(deadPort()) };
+  return { PATH: tools.path, KEYSTAND_NEXT_PORT: String(deadPort()) };
 }
 
 Deno.test("doctor: a Claude Code line only with ~/.claude: warn without our rule, ok with it", async () => {

@@ -66,7 +66,6 @@ test("manifest: Keystand 1.0.0, no always-on content scripts, no feed host", () 
 
 test("before consent: no pairing or job polling, runs and Gmail refused", async () => {
   const b = load();
-  await vm.runInContext("pollLoop", b.ctx)();
   await vm.runInContext("pollNextLoop", b.ctx)();
   await new Promise((r) => setTimeout(r, 50)); // the loops started at load finish too
   assert.strictEqual(b.fetched(), 0, "the helper is never contacted");
@@ -100,18 +99,18 @@ test("one consent covers emailed codes: no separate Gmail switch; without consen
 
 test("toolbar: one state at a glance, from the facts (pure), painted as icon + badge + tooltip", async () => {
   const b = load(AGREED);
-  const st = (f) => vm.runInContext("toolbarState", b.ctx)({ consent: true, helper: null, next: null, paired: false, runs: 0, ...f });
+  const st = (f) => vm.runInContext("toolbarState", b.ctx)({ consent: true, next: null, paired: false, runs: 0, ...f });
   assert.strictEqual(st({ consent: false, runs: 2 }).state, "consent", "nothing before consent");
-  assert.strictEqual(st({ helper: false, next: false }).state, "setup");
-  assert.strictEqual(st({ helper: false, next: true }).state, "pair");
-  assert.strictEqual(st({ helper: true, next: false }).state, "ready", "the Python helper needs no pairing");
+  assert.strictEqual(st({ next: false }).state, "setup");
+  assert.strictEqual(st({ next: true }).state, "pair");
+  assert.strictEqual(st({ next: true, paired: true }).state, "ready");
   assert.strictEqual(st({ next: true, paired: true }).state, "ready");
   assert.strictEqual(st({ next: true, paired: true, runs: 1 }).state, "working");
   assert.deepStrictEqual({ ...st({ runs: 1, human: "LOGIN" }) }, { state: "you", badge: "LOGIN" });
   assert.deepStrictEqual({ ...st({ approvals: 1 }) }, { state: "you", badge: "OK?" });
   assert.deepStrictEqual({ ...st({ manual: 1 }) }, { state: "you", badge: "KEY" });
   assert.strictEqual(st({ next: true, paired: true, error: { kind: "no-key" } }).state, "error");
-  assert.strictEqual(st({ helper: false, next: false, error: { kind: "no-key" } }).state, "setup", "setup beats an old error");
+  assert.strictEqual(st({ next: false, error: { kind: "no-key" } }).state, "setup", "setup beats an old error");
   assert.strictEqual(st({ recording: true, runs: 1 }).state, "rec");
   // every state has a badge colour, a tooltip and an icon that ships in every size the manifest uses
   const T = vm.runInContext("TOOLBAR", b.ctx);

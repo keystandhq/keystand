@@ -1,15 +1,15 @@
-// A fake Keystand helper, in-process: the same long-poll protocol background.js speaks to the real helpers, on two
-// random 127.0.0.1 ports (the lab's copy of the extension is pointed at them instead of 8799 / 8798):
-//   py   (keystand-py, 8799): GET /next (X-Keystand, profile and engine headers), POST /ack, POST /result.
-//   next (keystand,   8798): the same plus pairing: POST /pair/request registers the extension's token (the lab
-//        approves it at once, as `keystand pair <code>` would) and every later call must carry X-Keystand-Token.
+// A fake Keystand helper, in-process: the same long-poll protocol background.js speaks to the real helper, on a
+// random 127.0.0.1 port (the lab's copy of the extension is pointed at it instead of 8798): GET /next (X-Keystand,
+// profile and engine headers), POST /ack, POST /result, and pairing: POST /pair/request registers the extension's
+// token (the lab approves it at once, as `keystand pair <code>` would) and every later call must carry
+// X-Keystand-Token.
 // run(cmd, args) queues a job exactly as the helper does and resolves with the extension's result body.
 "use strict";
 const http = require("node:http");
 
 class FakeHelper {
   constructor(kind) {
-    this.kind = kind; // "py" | "next"
+    this.kind = kind; // "next"
     this.queue = [];
     this.waiting = new Map(); // job id -> {resolve, timer}
     this.acks = new Map(); // job id -> ms from hand-out to ack

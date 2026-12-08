@@ -6,7 +6,7 @@
 //   await lab.stop();
 //
 // The extension under test is a copy of extension/ in a temp folder with exactly two changes, both made here and
-// both asserted: the helper URLs point at the fake helper's random ports (instead of 8799 / 8798, so a real helper
+// both asserted: the helper URL points at the fake helper's random port (instead of 8798, so a real helper
 // on this machine is never touched), and lab-shim.js gives the profile an email (a lab Chromium isn't signed in to
 // Chrome, so chrome.identity has none). Nothing else in the product code changes.
 //
@@ -39,13 +39,12 @@ function loadPlaywright() {
   try { return require("playwright"); } catch (_) { return null; }
 }
 
-function copyExtension(pyPort, nextPort) {
+function copyExtension(nextPort) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "keystand-lab-ext-"));
   fs.cpSync(EXT_SRC, dir, { recursive: true });
   const bgPath = path.join(dir, "background.js");
   let bg = fs.readFileSync(bgPath, "utf8");
   const swaps = [
-    ['const SERVER = "http://127.0.0.1:8799";', `const SERVER = "http://127.0.0.1:${pyPort}";`],
     ['const NEXT = "http://127.0.0.1:8798";', `const NEXT = "http://127.0.0.1:${nextPort}";`],
   ];
   for (const [from, to] of swaps) {
@@ -81,9 +80,8 @@ class Lab {
     const pw = loadPlaywright();
     if (!pw) throw new Error("playwright is not installed (cd tests/e2e && npm run setup)");
     this.server = await new FixtureServer().start();
-    this.py = await new FakeHelper("py").start();
     this.next = await new FakeHelper("next").start();
-    this.extDir = copyExtension(this.py.port, this.next.port);
+    this.extDir = copyExtension(this.next.port);
     this.userDir = fs.mkdtempSync(path.join(os.tmpdir(), "keystand-lab-profile-"));
     const spec = browserSpec(o.browser || process.env.LAB_BROWSER);
     this.browserLabel = spec.label;
@@ -191,7 +189,6 @@ class Lab {
       await new Promise((r) => setTimeout(r, 300));
     }
     await this.server?.stop();
-    await this.py?.stop();
     await this.next?.stop();
     for (const d of [this.extDir, this.userDir, this.server && this.server.dir]) {
       if (d) fs.rmSync(d, { recursive: true, force: true });

@@ -15,7 +15,7 @@ import { ledgerFor } from "../core/db.ts";
 import { ENGINE_NEXT as ENGINE } from "../helper/server.ts";
 import { closeFlow, flowFor } from "../helper/phase4.ts";
 import { readConsents } from "../helper/consent.ts";
-import { call, type Ctx, HelperDown, pythonHelperUp } from "./next.ts";
+import { call, type Ctx, HelperDown } from "./next.ts";
 import { storeStatuses } from "./phase4.ts";
 import { STORES } from "../helper/stores/registry.ts";
 import { userHome } from "../core/compat.ts";
@@ -307,8 +307,6 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
     if (!(e instanceof HelperDown) && (e as Error).name !== "TimeoutError") throw e;
     lines.push(["fail", "helper isn't running", "keystand serve"]);
   }
-  const py = await pythonHelperUp();
-  if (py) lines.push(["ok", `the Python helper is also running on ${HOST}:${py} (a separate ledger writer)`, null]);
   // The extension's consent, recorded here once paired (src/helper/consent.ts); shown only when there is a record.
   for (const r of await readConsents(c.home)) {
     lines.push(["ok", `Consent: agreed ${r.agreedAt.slice(0, 10)} (${r.profile}; ${r.version})`, null]);

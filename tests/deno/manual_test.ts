@@ -191,7 +191,7 @@ Deno.test({
         403,
       );
       assertEquals((await t.manual({ site: "mockdash", token: jobToken, key: FAKE_KEY }, { ...EXT })).status, 403); // unpaired
-      assertEquals((await t.manual({ site: "mockdash", key: FAKE_KEY })).status, 400); // popup runs stay with 8799
+      assertEquals((await t.manual({ site: "mockdash", key: FAKE_KEY })).status, 400); // a popup run has no job token: refused
       assertEquals((await t.manual({ site: "mockdash", token: "00".repeat(16), key: FAKE_KEY })).status, 410);
       assertEquals((await t.manual({ site: "other", token: jobToken, key: FAKE_KEY })).status, 410);
       // validation: prefix, key pattern, the site's own check

@@ -5,7 +5,7 @@
 // pageFingerprint, hasSelector, reauthHit) are serialised into the page with chrome.scripting.executeScript, so each
 // must be self-contained: no references to anything outside its own body.
 //
-// Key pattern (same everywhere: recorder.js, scrub.js, the keystand-py script): 24+ key characters with
+// Key pattern (same everywhere: recorder.js, scrub.js, src/core/scrub.ts): 24+ key characters with
 // at least one letter and one digit. A "." may sit inside a key when 8+ key characters follow it,
 // so z.ai's {32hex}.{secret} reads whole, while "...", sentence dots and "example.com" don't join.
 

@@ -23,8 +23,7 @@ export const PHASE1: Profile = {
 
 /** Hosts a check/api-mint call may reach (Phase 2+; listed here so the plan and the build agree). */
 export const FEED_HOST = "indraneelk.github.io";
-export const HELPER = "127.0.0.1:8799"; // the Python helper
-export const NEXT_PORT = 8798; // keystand's helper (Phase 2-4: runs next to the Python one)
+export const NEXT_PORT = 8798; // keystand's helper
 export const HELPER_NEXT = `127.0.0.1:${NEXT_PORT}`;
 /** The host of every first-party recipe's check.url (tests/deno/helper_test.ts fails when recipes/ drifts). A
  * recipe whose check host isn't here is checked by the extension (a `check` job), never by the helper. */

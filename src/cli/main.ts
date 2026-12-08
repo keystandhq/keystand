@@ -439,9 +439,9 @@ function cmdPermissions(): number {
   return 0;
 }
 
-const HELP = `keystand ${VERSION} (the Deno build, engine ${ENGINE}; keystand-py is the legacy Python build)
+const HELP = `keystand ${VERSION} (engine ${ENGINE})
 usage:
-  keystand serve                      the helper on 127.0.0.1:8798 (the Python helper keeps 8799)
+  keystand serve                      the helper on 127.0.0.1:8798
   keystand pair <code> | pair list | pair revoke <profile|--all>
   keystand session start <site> [--label L] [--domains a.com,b.com] | session [status] | session end   [--session NAME]
   keystand open <url> | snapshot | look | click <ref> [--mint] | fill <ref> <value> | rows | info   (in a session)

@@ -27,9 +27,8 @@ type Flags = Record<string, string | true>;
 
 export const SETUP_FILE = "setup.json";
 export const SETUP_SCHEMA = "keystand.setup/1";
-/** The only Claude Code rules setup ever adds (keystand-py only when it is installed). */
+/** The only Claude Code rule setup ever adds. */
 export const RULE = "Bash(keystand:*)";
-export const RULE_PY = "Bash(keystand-py:*)";
 export const BACKUP_SUFFIX = ".keystand-bak";
 
 export interface SetupIO {
@@ -265,7 +264,7 @@ async function gather(c: Ctx, io: SetupIO): Promise<State> {
   } catch { /* broken config: `keystand settings` says why; shown as unknown here */ }
   const preset = Object.entries(P.PRESETS[PRESET]).every(([k, v]) => settings[k] === v);
   const detected = await claudeDetected(io);
-  const rules = [RULE, ...((await io.which("keystand-py")) ? [RULE_PY] : [])];
+  const rules = [RULE];
   const files = detected ? await claudeFiles(io.home, io.cwd) : [];
   return {
     helper,

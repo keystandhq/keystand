@@ -8,8 +8,7 @@
 // appears (answered like a click in the popup: approve / deny / ignore = let it time out), then "APPROVAL-TITLE
 // <kind> <title>". The variant file holds "v1", "renamed" or "hostile" (tests/mockdash.js) and is re-read on every
 // navigation (the test flips it to make the page "change").
-// Requests to the live helpers (8799, and 8798 itself) never leave this process: 8798 is rewritten to the test
-// port and 8799 is refused.
+// Requests to the live helper (8798) never leave this process: 8798 is rewritten to the test port.
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
@@ -93,7 +92,7 @@ globalThis.fetch = (url, init) => {
     const ok = a === `Bearer ${mock.fakeKey()}` || (a.startsWith("Bearer mk_ab12") && !a.includes("dead"));
     return Promise.resolve(new Response(ok ? "{}" : "{\"error\":\"unauthorized\"}", { status: ok ? 200 : 401 }));
   }
-  return Promise.reject(new Error("blocked in tests: " + u)); // never the live Python helper (8799) or the web
+  return Promise.reject(new Error("blocked in tests: " + u)); // never the web
 };
 globalThis.self = globalThis;
 globalThis.importScripts = (...files) => {

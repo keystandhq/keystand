@@ -10,13 +10,11 @@ importScripts("signin.js"); // agent sign-in and sign-up before waiting for the 
 importScripts("trace.js"); // a run's page kinds and timings for the CLI's anonymous usage event (docs/telemetry.md)
 importScripts("injection.js"); // KRI: prompt-injection checks (built from src/core/injection.ts; docs/research/prompt-injection.md)
 
-const SERVER = "http://127.0.0.1:8799"; // the Python helper (keystand-py serve)
-const NEXT = "http://127.0.0.1:8798"; // the Deno helper (keystand serve): paired, hardened drive surface
-// Recipe engine version. Keep in step with ENGINE in the keystand-py script. Bump when the
+const NEXT = "http://127.0.0.1:8798"; // the helper (keystand serve): paired, hardened drive surface
+// Recipe engine version. Keep in step with ENGINE in src/core/resolve.ts. Bump when the
 // engine learns a new action or field; the helper refuses jobs that need a newer engine.
 // 5: the "probe" job (keystand profiles scan). 6: recipe format v2 replayed natively (selector alternatives,
-// keystand.* custom steps), snapshot refs, and the paired keystand helper on 8798. The Python helper (8799)
-// is served exactly as before (it never sends v2 recipes). 7: revoke.confirmType (typed confirmations) and
+// keystand.* custom steps), snapshot refs, and the paired keystand helper on 8798. 7: revoke.confirmType (typed confirmations) and
 // readKey.reveal (click "Show" inside the created-key dialog); revokes scoped to the dialog the row button opened.
 // 8: permsAllowed + the checkPerms step (permission checkboxes from the get job's perms; applyPerms).
 const ENGINE = 9;
@@ -41,10 +39,13 @@ async function bundledFeed() {
 async function resolveRecipe(site) {
   const local = ((await get("recipes")) || {})[site];
   if (local) return { recipe: local, meta: { source: "user" } };
-  try {
-    const r = await fetch(`${SERVER}/recipes/${encodeURIComponent(site)}`, { headers: HDR });
-    if (r.ok) return { recipe: await r.json(), meta: { source: "helper" } };
-  } catch (_) {}
+  const token = await get("nextToken"); // the paired helper only (an unpaired caller gets 401)
+  if (token) {
+    try {
+      const r = await fetch(`${NEXT}/recipes/${encodeURIComponent(site)}?engine=${ENGINE}`, { headers: { ...HDR, "X-Keystand-Token": token, "X-Keyrack-Token": token } });
+      if (r.ok) return { recipe: await r.json(), meta: { source: "helper" } };
+    } catch (_) {}
+  }
   return officialRecipe(site, { bundled: await bundledFeed(), engine: ENGINE });
 }
 async function getRecipe(site) {
@@ -110,11 +111,7 @@ function pageAccount(spec) {
 async function saveRecipe(recipe) {
   const all = (await get("recipes")) || {};
   all[recipe.site] = recipe;
-  await set("recipes", all);
-  try {
-    const r = await fetch(`${SERVER}/recipes/${encodeURIComponent(recipe.site)}`, { method: "POST", headers: HDR, body: JSON.stringify(recipe) });
-    if (r.status === 400) return { warning: `Saved here, but the helper refused it: ${(await r.json()).error}` };
-  } catch (_) {}
+  await set("recipes", all); // in this browser only: the helper takes recipes from `keystand learn`, not from here
   return {};
 }
 
@@ -176,16 +173,16 @@ const TOOLBAR = {
   error: { icon: "error", badge: "ERR", color: "#c2410c", title: "Keystand: the last run stopped" },
   rec: { icon: "", badge: "REC", color: "#c2410c", title: "Keystand: learning this site" },
 };
-// What the toolbar knows: helper = the Python helper (8799) answered, next = keystand (8798) answered (null: not
+// What the toolbar knows: next = keystand (8798) answered (null: not
 // looked yet); runs = key runs going; human = the badge word of a human wait; error = the last run's {kind, site, at}.
-const look = { helper: null, next: null, runs: 0, human: null, error: null, stop: false };
+const look = { next: null, runs: 0, human: null, error: null, stop: false };
 // Pure: the one state the toolbar shows. A human step beats a run, a run beats setup/pair, setup beats an old error.
 function toolbarState(f) {
   if (!f.consent) return { state: "consent" };
   if (f.recording) return { state: "rec" };
   if (f.human || f.approvals || f.manual) return { state: "you", badge: f.human || (f.approvals ? "OK?" : "KEY") };
   if (f.runs) return { state: "working" };
-  if (f.helper === false && f.next === false) return { state: "setup" };
+  if (f.next === false) return { state: "setup" };
   if (f.next && !f.paired) return { state: "pair" };
   if (f.error) return { state: "error" };
   return { state: "ready" };
@@ -193,7 +190,7 @@ function toolbarState(f) {
 async function toolbarFacts() {
   const manual = Object.values((await get("manual")) || {}).filter((v) => Date.now() - v.at < 30 * 60 * 1000).length;
   return { consent: await consented(), recording: !!(await get("recording")), human: look.human, approvals: approvals.size,
-    manual, runs: look.runs, helper: look.helper, next: look.next, paired: !!(await get("nextToken")), error: look.error };
+    manual, runs: look.runs, next: look.next, paired: !!(await get("nextToken")), error: look.error };
 }
 const iconPaths = (v) => Object.fromEntries([16, 32].map((n) => [n, `icons/icon${v ? "-" + v : ""}-${n}.png`]));
 async function paint() {
@@ -286,36 +283,6 @@ const errorInfo = (e) => ({ kind: (e && e.kind) || "unknown", step: e && e.step 
 
 // Shape a recipe taught in this browser so it passes the helper's lint: no recorder-only
 // fields, the mint click marked, domains from the start URL, honest metadata.
-// Legacy drive `save` (8799): the recorded steps -> the recipe's. Sign-in is the engine's job at run time, so steps
-// taken on pages off the recipe's domains (sign-in, provider and email pages) and gotos off them are dropped;
-// consecutive gotos keep the last, a goto to where the run already is (the start page, the same URL again) goes;
-// exactly one step may be the mint (the `click --mint`): several -> {error} listing them, nothing saved.
-function driveSaveSteps(steps, domains, startUrl) {
-  const on = (u) => typeof u === "string" && onDomain(u, domains);
-  const out = [];
-  let dropped = 0, here = startUrl, before = startUrl; // where the run is; where it was before a trailing goto
-  for (const s of steps || []) {
-    if (s.action === "goto") {
-      if (!on(s.url)) { dropped++; continue; }
-      if (out.length && out[out.length - 1].action === "goto") { out.pop(); dropped++; here = before; }
-      if (s.url === here) { dropped++; continue; }
-      before = here;
-      out.push(s);
-      here = s.url;
-      continue;
-    }
-    if (s.at !== undefined && !on(s.at)) { dropped++; continue; }
-    out.push(s);
-  }
-  while (out.length && out[out.length - 1].action === "goto") { out.pop(); dropped++; }
-  const mints = out.map((s, i) => [s, i]).filter(([s]) => s.mints);
-  if (mints.length > 1) {
-    const list = mints.map(([s, i]) => `step ${i} (${s.action} ${JSON.stringify(String(s.text || s.selector || "").slice(0, 40))})`).join(", ");
-    return { error: `Not saved: ${mints.length} steps are marked as the mint (${list}); a recipe has exactly one. Start the session again (open --fresh) and use click --mint once` };
-  }
-  return { steps: out, dropped };
-}
-
 function tidyRecipe(recipe, learnedBy) {
   const steps = recipe.steps.map(({ at, via, dryRun, ...s }) => { // `at`: where a drive step happened (not a recipe field)
     if (s.action !== "goto") delete s.url; // a goto keeps its url (it used to be stripped with the rest)
@@ -410,14 +377,14 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       // Before consent the helper isn't even looked for (welcome.html step 2 comes first).
       const consent = await consented();
       if (consent) {
-        [look.helper, look.next] = await Promise.all([serverUp(), nextUp()]);
+        look.next = await nextUp();
         if (look.next && !(await get("nextToken")) && !pollingNext) pollNextLoop(); // make the pair code now
       }
       const np = await get("nextPair");
       const paired = !!(await get("nextToken"));
       const state = await paint();
       return reply({ state, consent, recording: !!(await get("recording")), rec: await get("rec"), recipes: (await get("recipes")) || {},
-        server: look.helper === true, nextServer: look.next === true, paired, nextPairCode: np && !paired ? np.code : null,
+        nextServer: look.next === true, paired, nextPairCode: np && !paired ? np.code : null,
         human: look.human, error: look.error, runs: look.runs, stopping: look.stop,
         autonomy: consent && paired && look.next ? await nextAutonomy() : null });
     }
@@ -448,8 +415,10 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       catch (e) {
         const info = errorInfo(e);
         if (res && pastMint(res.recipe, info)) {
-          await saveManual(msg.site, res.recipe, null);
-          return reply({ ok: false, error: String(e.message || e), errorInfo: info, recipeMeta: res.meta, manual: true, engine: ENGINE });
+          // A key may exist on the site. A popup run has no keystand job (no single-use token), so there is no paste box:
+          // the human copies the key and adds it with keystand add (it never goes through the agent).
+          const hint = ` A key may have been made: copy it from the site and run \`keystand add ${msg.site} --browser\`.`;
+          return reply({ ok: false, error: String(e.message || e) + hint, errorInfo: info, recipeMeta: res.meta, engine: ENGINE });
         }
         // No automatic retry: a fixed official recipe arrives with the helper (`keystand feed`), never from here.
         return reply({ ok: false, error: String(e.message || e), errorInfo: info, recipeMeta: res && res.meta, engine: ENGINE });
@@ -469,12 +438,12 @@ async function manualItems() {
   if (Object.keys(fresh).length !== Object.keys(items).length) await set("manual", fresh);
   return fresh;
 }
-async function saveManual(site, recipe, token, helper, kind) {
+async function saveManual(site, recipe, token, kind) {
   const items = await manualItems();
   const read = recipe && KR6.isV2Recipe(recipe) ? KR6.readOpV2(recipe) : ((recipe && recipe.steps) || []).find((s) => s.action === "readKey") || {};
   const url = (recipe && (recipe.keysPage || recipe.startUrl)) || null;
   // kind "add": `keystand add <site> --browser` asked for this box (no run failed); else a run stopped after the mint
-  items[site] = { site, token: token || null, helper: helper === "next" ? "next" : "python", url: url && onDomain(url, recipeDomains(recipe)) ? url : null, prefix: read.prefix || "", at: Date.now(), ...(kind === "add" ? { kind } : {}) };
+  items[site] = { site, token, url: url && onDomain(url, recipeDomains(recipe)) ? url : null, prefix: read.prefix || "", at: Date.now(), ...(kind === "add" ? { kind } : {}) };
   await set("manual", items);
   paint();
 }
@@ -490,16 +459,16 @@ async function submitManual(site, key) {
   if (!item) return { ok: false, error: "Nothing to finish for this site (it may have expired)." };
   const v = validateKey(key, item.prefix);
   if (!v.ok) return { ok: false, error: `That doesn't look right: ${v.why}.` };
-  // The paste goes to the helper that issued the job's token: 8798 (keystand, paired token) or 8799 (Python).
-  const toNext = item.helper === "next";
-  const nextTok = toNext ? await get("nextToken") : null;
-  if (toNext && !nextTok) return { ok: false, error: "The extension isn't paired with keystand any more. Nothing was saved." };
+  // The paste goes to keystand (8798) with the job's single-use token and the pairing token.
+  if (!item.token) return { ok: false, error: `This box has no keystand job behind it: run \`keystand add ${site} --browser\` to put the key in. Nothing was saved.` };
+  const nextTok = await get("nextToken");
+  if (!nextTok) return { ok: false, error: "The extension isn't paired with keystand any more. Nothing was saved." };
   let r, body;
   try {
-    r = await fetch(`${toNext ? NEXT : SERVER}/manual`, { method: "POST", headers: toNext ? { ...HDR, "X-Keystand-Token": nextTok, "X-Keyrack-Token": nextTok } : HDR, body: JSON.stringify({ site, token: item.token, key: v.key }) });
+    r = await fetch(`${NEXT}/manual`, { method: "POST", headers: { ...HDR, "X-Keystand-Token": nextTok, "X-Keyrack-Token": nextTok }, body: JSON.stringify({ site, token: item.token, key: v.key }) });
     body = await r.json().catch(() => ({}));
   } catch (_) {
-    return { ok: false, error: `The helper isn't running (${toNext ? "keystand serve" : "keystand-py serve"}). Nothing was saved.` };
+    return { ok: false, error: "The helper isn't running (keystand serve). Nothing was saved." };
   }
   if (!r.ok) return { ok: false, error: body.error || `helper said ${r.status}` };
   await dropManual(site);
@@ -1915,42 +1884,15 @@ async function retry(fn, timeout) {
 
 
 
-// ---------- drive mode: an agent explores a site step by step ----------
-// The agent is the brain (look → decide → click); the extension is the hands.
-// Every successful action is recorded so it can be saved as a recipe.
-
-// Each drive session (`--session ID` on the CLI; none = the one shared tab, as before) has its own work tab and
-// its own recording, so agents on the same profile don't navigate each other's tab. A tab a get/revoke job is
-// using (jobTabs) is never adopted as a work tab, and jobs never run in a work tab.
+// A tab a get/revoke job is using (jobTabs) is never adopted as a drive session's work tab, and jobs never run in a
+// work tab.
 const jobTabs = new Set();
-const SESSION_RE = /^[A-Za-z0-9_-]{1,40}$/;
-function sessionOf(a) {
-  if (a == null || a.session == null || a.session === "") return null;
-  if (typeof a.session !== "string" || !SESSION_RE.test(a.session)) throw new Error("bad session id (letters, digits, - _; up to 40)");
-  return a.session;
-}
-const tabKey = (session) => (session ? `workTab:${session}` : "workTabId");
-async function workTab(session = null) {
-  const id = await get(tabKey(session));
-  if (id != null && !jobTabs.has(id)) {
-    try { return await chrome.tabs.get(id); } catch (_) {}
-  }
-  const t = await chrome.tabs.create({ url: "about:blank", active: true });
-  await set(tabKey(session), t.id);
-  return t;
-}
-
-const driveKey = (session) => (session ? `drive:${session}` : "drive");
-async function drive(session = null) { return (await get(driveKey(session))) || { startUrl: null, steps: [] }; }
-// Destructive-looking labels: a drive click on one must match exactly one element (use rowclick for a row).
-const DESTRUCTIVE = /\b(delete|revoke|remove|destroy|disable|deactivate|rotate|regenerate|roll)\b|i understand/i;
 let revokeBusy = false;
 
 
 
 async function handleJob(job, opt = {}) {
   const a = job.args || {};
-  const ses = ["get", "revoke", "info", "probe", "reload"].includes(job.cmd || "get") ? null : sessionOf(a); // drive commands only
   switch (job.cmd || "get") {
     case "get": {
       // The helper sends the recipe it resolved, so both sides run the same one.
@@ -1961,145 +1903,9 @@ async function handleJob(job, opt = {}) {
         return { key, account, profile: await profileEmail(), newRows, sawBefore, rowDisplays, ...(listUrl ? { listUrl } : {}), signin, envVar: recipe && recipe.envVar };
       } catch (e) {
         // At or after the mint click a key may exist: offer "finish by hand" in the popup.
-        if (a.manual && a.manual.token && pastMint(recipe, errorInfo(e))) await saveManual(job.site || a.site, recipe, a.manual.token, opt.next ? "next" : "python");
+        if (a.manual && a.manual.token && pastMint(recipe, errorInfo(e))) await saveManual(job.site || a.site, recipe, a.manual.token);
         throw e;
       }
-    }
-    case "info": {
-      const tabs = await chrome.tabs.query({});
-      const hosts = [...new Set(tabs.map((t) => { try { return new URL(t.url).hostname; } catch (_) { return null; } }).filter(Boolean))];
-      return { data: { extensionId: chrome.runtime.id, profile: await profileEmail(), userAgent: navigator.userAgent, tabCount: tabs.length, openSites: hosts } };
-    }
-    case "open": {
-      if (a.new) { // a wedged work tab (SPA that unmounted, crash loops): retire it, start from a fresh one
-        const old = await get(tabKey(ses));
-        if (old != null) await chrome.tabs.remove(old).catch(() => {});
-        await set(tabKey(ses), null);
-      }
-      await needConsent();
-      try { await hookSites(domainOrigins([baseDomain(new URL(a.url).hostname)])); } catch (_) { /* not a URL: the tab update says so */ }
-      const t = await workTab(ses);
-      await chrome.tabs.update(t.id, { url: a.url, active: true });
-      // active:true only activates within its window; a minimized/background window still throttles
-      // the tab (SPA boots stall forever at their loader). Focus the window so the page boots — and
-      // un-minimize first: on macOS focused:true alone does nothing to a minimized window.
-      if (t.windowId != null) {
-        const w = await chrome.windows.get(t.windowId).catch(() => null);
-        await chrome.windows.update(t.windowId, w && w.state === "minimized" ? { state: "normal", focused: true } : { focused: true }).catch(() => {});
-      }
-      await sleep(400);
-      const loaded = await waitLoaded(t.id);
-      const d = await drive(ses);
-      if (a.fresh || !d.startUrl) { d.startUrl = a.url; d.steps = []; }
-      else d.steps.push({ action: "goto", url: a.url });
-      await set(driveKey(ses), d);
-      return { data: { url: loaded.url, title: loaded.title, recordingFrom: d.startUrl } };
-    }
-    case "look": {
-      const t = await workTab(ses);
-      return { data: await inPage(t.id, describePage) };
-    }
-    case "clear": { // forget in-page run state (baseline keys, pre-mint snapshots): for recovering a
-      // hand-driven page where doStep scans after the mint swallowed the new key into "already seen"
-      const t = await workTab(ses);
-      return { data: await inPage(t.id, clearRunState) };
-    }
-    case "closetabs": { // agent hygiene: close this profile's tabs on finished site hosts. Only exact
-      // host matches from the caller's list; this session's work tab is always kept.
-      const keep = await workTab(ses);
-      const hosts = Array.isArray(a.hosts) ? a.hosts.map((h) => String(h).toLowerCase().trim().replace(/^\.+/, ""))
-        .filter((h) => /^[a-z0-9.-]+$/.test(h) && h.includes(".")) : [];
-      if (!hosts.length) throw new Error("closetabs needs hosts (comma-separated site hosts)");
-      const tabs = await chrome.tabs.query({});
-      const closed = [];
-      const failed = [];
-      for (const tab of tabs) {
-        let host = null;
-        try { host = new URL(tab.url || "").hostname.toLowerCase(); } catch (_) { continue; }
-        if (!hosts.some((h) => host === h || host.endsWith("." + h))) continue;
-        if (tab.id === keep.id) continue;
-        try { await chrome.tabs.remove(tab.id); closed.push(host); }
-        catch (e) { failed.push({ host, error: String((e && e.message) || e) }); }
-      }
-      let keptHost = null;
-      try { keptHost = new URL(keep.url || "").hostname; } catch (_) {}
-      return { data: { closed, failed, kept: keptHost } };
-    }
-    case "tabs": { // read-only census of this profile's open tabs (host, short path, title)
-      const tabs = await chrome.tabs.query({});
-      const wins = new Map((await chrome.windows.getAll({ populate: false })).map((w) => [w.id, w]));
-      const out = [];
-      for (const t of tabs) {
-        let host = null, path = null;
-        try { const u = new URL(t.url || ""); host = u.hostname; path = u.pathname.slice(0, 40); } catch (_) {}
-        const w = t.windowId != null ? wins.get(t.windowId) : null;
-        out.push({ id: t.id, host, path, title: (t.title || "").slice(0, 60), active: !!t.active,
-          win: w ? { state: w.state, focused: !!w.focused } : null });
-      }
-      return { data: { count: out.length, tabs: out } };
-    }
-    case "tidytabs": { // close duplicate-host tabs (the active one wins per host) and stray new-tab
-      // or blank pages (inactive only). Gmail, the work tab and whatever the user is looking at stay.
-      // Also closes other sessions' stored work tabs: tab management is keystand's own job, and a dead
-      // agent session's tab (deepgram, resend, ...) is this tool's litter, not the user's.
-      const keep = await workTab(ses);
-      const stored = await chrome.storage.session.get(null);
-      for (const [k, v] of Object.entries(stored || {})) {
-        if (!k.startsWith("workTab:") || typeof v !== "number" || v === keep.id) continue;
-        await chrome.tabs.remove(v).catch(() => {});
-        await chrome.storage.session.remove(k).catch(() => {});
-      }
-      const tabs = await chrome.tabs.query({});
-      const seen = new Map(); // host -> kept tab
-      const closed = [];
-      for (const t of tabs) {
-        let host = "(no-url)";
-        try { host = new URL(t.url || "").hostname.toLowerCase(); } catch (_) {}
-        const junk = host === "(no-url)" || host === "newtab" || host === "new-tab-page";
-        if (t.id === keep.id) { // the work tab always wins its host, even if a duplicate came first
-          const prev = seen.get(host);
-          if (prev) { await chrome.tabs.remove(prev.id).catch(() => {}); closed.push(host); }
-          seen.set(host, t);
-          continue;
-        }
-        const prev = seen.get(host);
-        if (prev) {
-          const loser = t.active && !prev.active ? prev : t;
-          await chrome.tabs.remove(loser.id).catch(() => {});
-          closed.push(host);
-          if (loser !== t) continue;
-          seen.set(host, t);
-          continue;
-        }
-        if (junk && !t.active) { await chrome.tabs.remove(t.id).catch(() => {}); closed.push(host); continue; }
-        seen.set(host, t);
-      }
-      return { data: { closed, remaining: seen.size } };
-    }
-    case "snapshot": {
-      // Playwright-style ref tree, keys masked, input values hidden except args.showValues. Runs in the
-      // extension's isolated world so the element map (refs, per-document epoch) is out of the page's reach.
-      const t = await workTab(ses);
-      const [res] = await chrome.scripting.executeScript({
-        target: { tabId: t.id }, world: "ISOLATED", func: snapshotPage,
-        args: [{ showValues: Array.isArray(a.showValues) ? a.showValues.map(String).slice(0, 8) : [] }],
-      });
-      if (res && res.error) throw new Error(String(res.error.message || res.error));
-      return { data: res && res.result };
-    }
-    case "screenshot": {
-      const t = await workTab(ses);
-      await chrome.tabs.update(t.id, { active: true });
-      await chrome.windows.update(t.windowId, { focused: true });
-      await sleep(300);
-      return { data: { png: await chrome.tabs.captureVisibleTab(t.windowId, { format: "png" }) } };
-    }
-    case "rowclick": {
-      const t = await workTab(ses);
-      const r = await rowClickJob(t.id, { siteKeyId: a.siteKeyId, display: a.display, rowText: a.rowText, text: a.text, selector: a.selector, autoConfirm: a.autoConfirm, name: a.name });
-      if (!r || !r.clicked) throw new Error(`Row click refused: ${(r && r.reason) || "page error"}`);
-      await sleep(800);
-      return { data: r };
     }
     case "revoke": {
       // a = { url, siteKeyId? | display? | rowText?, rowButton?, rowButtonSelector?, menuItem?,
@@ -2221,7 +2027,8 @@ async function handleJob(job, opt = {}) {
       // Replay a recipe up to (not including) the step that creates a key, then back out.
       // Proves every step still works without minting anything.
       const recipe = a.recipe;
-      const t = opt.tab || await workTab(ses);
+      const t = opt.tab;
+      if (!t) throw new Error("canary needs its tab");
       const report = { site: recipe.site, steps: [], status: "ok" };
       if (!onDomain(recipe.startUrl, recipeDomains(recipe))) return { data: { ...report, status: "broken", reason: "off-domain start page" } };
       await hookSites(domainOrigins(recipeDomains(recipe)));
@@ -2281,119 +2088,21 @@ async function handleJob(job, opt = {}) {
       report.account = await readAccount(t.id, recipe).catch(() => null);
       return { data: report };
     }
-    case "rows": {
-      const t = await workTab(ses);
-      if (a.url) {
-        try { await hookSites(domainOrigins([baseDomain(new URL(a.url).hostname)])); } catch (_) { /* not a URL */ }
-        await chrome.tabs.update(t.id, { url: a.url, active: true });
-        await sleep(400);
-        await waitLoaded(t.id);
-      }
-      // lists often render after load; wait for rows to appear
-      const rows = await stableRows(t.id, 10000);
-      return { data: rows || [] };
-    }
-    case "click":
-    case "fill": {
-      const t = await workTab(ses);
-      const step = job.cmd === "click"
-        ? { action: "click", text: a.text, selector: a.selector || null, ...(a.selector ? { strictSelector: true } : {}), attrs: true, unique: DESTRUCTIVE.test(String(a.text || "")), ...(a.sameTab ? { sameTab: true } : {}), ...(a.pick != null ? { pick: a.pick } : {}), ...(a.mint ? { mints: true } : {}) }
-        : { action: "fill", selector: a.selector, value: a.value, label: a.selector };
-      retry.lastError = null;
-      if (job.cmd === "click" && a.mint) { // the create click: readkey compares with the page right before it
-        const base = (await inPage(t.id, markPreMint, { prefix: String(a.mintPrefix || "") }).catch(() => null)) || [];
-        driveMints.set(String(ses || ""), base); // memory only: it may hold key-like strings already on the page
-      }
-      let amb = null;
-      const r = await retry(async () => {
-        const x = await inPage(t.id, doStep, step);
-        if (x && x.ambiguous) { amb = x; return { ok: true }; } // stop retrying: refused, nothing clicked
-        return x;
-      }, 8000);
-      if (amb) throw new RunError("ambiguous", `Refused to click "${a.text}": ${amb.why}`, { action: job.cmd }); // never "the first one"
-      if (!r && step.strictSelector && /"selectorMiss":true/.test(retry.lastError || "")) {
-        throw new RunError("selector-miss", `Couldn't click: --selector ${JSON.stringify(a.selector)} matched nothing${a.text ? ` with the text "${a.text}"` : ""}; refused (a selector miss never falls back to the text: fix the selector or drop it)`, { action: job.cmd });
-      }
-      if (!r) throw new Error(`Couldn't ${job.cmd} "${a.text || a.selector}"` + (retry.lastError ? ` (page error: ${retry.lastError})` : ""));
-      await sleep(800);
-      const loaded = await waitLoaded(t.id);
-      const d = await drive(ses);
-      const { attrs: _a, unique: _u, sameTab: _st, pick: _pk, strictSelector: _ss, ...saved } = step; // drive-only matching options are not recipe fields
-      d.steps.push({ ...saved, at: t.url }); // `at`: the page it was taken on (save drops steps off the recipe's domains)
-      await set(driveKey(ses), d);
-      return { data: { url: loaded.url, title: loaded.title, ...(r && r.ok && r.opened != null ? { opened: r.opened, hit: r.hit } : {}) } };
-    }
-    case "openlink": {
-      // Magic-link logins: the page's own click handler never fires for a synthetic click (see findLink in
-      // engine.js), so the background takes the href and navigates the work tab to it. Tab navigation needs
-      // no user activation; the link's redirect chain signs the profile in like any other page load.
-      const t = await workTab(ses);
-      const found = await inPage(t.id, findLink, { text: a.text }).catch(() => null);
-      if (!found || !found.ok) {
-        const seen = found && Array.isArray(found.seen) ? ` (saw: ${found.seen.join(" | ").slice(0, 300)})` : "";
-        throw new Error(`Couldn't open link "${a.text}": ${found ? found.why : "page error"}${seen}`);
-      }
-      await chrome.tabs.update(t.id, { url: found.href, active: true });
-      await waitLoaded(t.id);
-      await sleep(800);
-      const loaded = await waitLoaded(t.id);
-      return { data: { url: loaded.url, title: loaded.title } };
-    }
-    case "readkey": {
-      const t = await workTab(ses);
-      const step = { action: "readKey", prefix: a.prefix || "", selector: a.selector || null };
-      const d = await drive(ses);
-      // after `click --mint`: compare with the page right before that click, not with the latest drive step's baseline
-      const mbase = driveMints.get(String(ses || ""));
-      const mb = Array.isArray(mbase) ? { baseline: mbase, pageBaseline: false } : {};
-      const key = await retry(() => inPage(t.id, readKey, { ...step, ...mb }), 10000);
-      if (!key) throw new Error("No new key found on the page");
-      const account = await inPage(t.id, pageAccount).catch(() => null);
-      driveMints.delete(String(ses || ""));
-      d.steps.push({ ...step, at: t.url });
-      await set(driveKey(ses), d);
-      return { key, account, profile: await profileEmail() };
-    }
-    case "save": {
-      const d = await drive(ses);
-      if (!d.startUrl || !d.steps.some((s) => s.action === "readKey")) throw new Error("Nothing to save: open a page, click through, and readkey first");
-      const domains = recipeDomains({ startUrl: d.startUrl });
-      const kept = driveSaveSteps(d.steps, domains, d.startUrl);
-      if (kept.error) throw new RunError("save-refused", kept.error);
-      const recipe = tidyRecipe({
-        site: a.site, startUrl: d.startUrl, loginPatterns: DEFAULT_LOGIN, steps: kept.steps, domains,
-        envVar: a.envVar || `${a.site.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_API_KEY`,
-      }, "agent");
-      const saved = await saveRecipe(recipe);
-      await chrome.storage.local.remove(driveKey(ses));
-      return { data: { saved: recipe.site, steps: recipe.steps.length, ...(kept.dropped ? { dropped: kept.dropped } : {}), ...(saved.warning ? { warning: saved.warning } : {}) } };
-    }
     case "manual": { // `keystand add <site> --browser`: a paste box in the popup for this site (8798 only)
       // The human pastes the key there; it goes popup -> background -> POST /manual with this job's single-use token,
       // never through the CLI or the agent. Nothing is read from any page.
       if (!opt.next || !a.manual || typeof a.manual.token !== "string" || !a.manual.token) throw new Error("manual needs a token from keystand");
-      await saveManual(job.site || a.site, a.recipe || null, a.manual.token, "next", "add");
+      await saveManual(job.site || a.site, a.recipe || null, a.manual.token, "add");
       let opened = false;
       try { await chrome.action.openPopup(); opened = true; } catch (_) { /* no focused window: the badge says KEY */ }
       return { data: { opened } };
     }
-    case "probe": // profile scan: signed in to this site? (helper sends the recipe; nothing is created)
-      if (!a.recipe) throw new Error("probe needs a recipe");
-      return { data: await probeSite(a.recipe, Math.min(Number(a.timeout) || 30000, 60000)) };
-    case "reload": // picks up code changes without a trip to chrome://extensions
-      stopping = true;
-      setTimeout(() => chrome.runtime.reload(), 300);
-      return { data: { reloading: true } };
     default:
       throw new Error(`Unknown command ${job.cmd}`);
   }
 }
 
 // ---------- agent jobs from the local helper ----------
-async function serverUp() {
-  try { return (await fetch(`${SERVER}/health`, { headers: HDR })).ok; } catch (_) { return false; }
-}
-
 // Is keystand's helper (8798) running? Any answer counts (it may refuse an unpaired caller); only no answer is "down".
 async function nextUp() {
   try { await fetch(`${NEXT}/health`, { headers: HDR }); return true; } catch (_) { return false; }
@@ -2403,55 +2112,16 @@ async function nextUp() {
 const RUN_CMDS = new Set(["get", "revoke", "canary", "learn-mint", "webmcp-mint"]);
 const asJob = (job, fn) => (RUN_CMDS.has(job.cmd) ? asRun(job.site || (job.args && job.args.site), fn) : fn());
 
-let polling = false;
 const doneJobs = new Set(); // job ids this SW has started (per SW lifetime): the helper's 5s requeue monitor can
 // race an ack that lands just after it fires, delivering the same job twice; the second take must not run again.
 let stopping = false;
-async function pollLoop() {
-  if (polling) return;
-  polling = true;
-  try {
-    for (;;) {
-      if (!(await consented())) { await consentBadge(); break; } // no jobs before the person agreed (welcome.html)
-      let job;
-      try {
-        const me = await profileEmail(); // tells the helper which Chrome profile this Keystand lives in
-        const r = await fetch(`${SERVER}/next`, { headers: { ...HDR, "X-Keystand-Profile": me || "unknown", "X-Keyrack-Profile": me || "unknown", "X-Keystand-Engine": String(ENGINE), "X-Keyrack-Engine": String(ENGINE) } }); // long-poll
-        if (look.helper !== true) { look.helper = true; paint(); }
-        if (r.status === 204) continue;
-        if (r.status !== 200) { await sleep(5000); continue; }
-        job = await r.json();
-        if (stopping) break; // about to reload: don't ack, so the helper requeues it
-        await fetch(`${SERVER}/ack`, { method: "POST", headers: HDR, body: JSON.stringify({ id: job.id }) });
-        if (doneJobs.has(job.id)) continue; // requeue race: a job re-delivered after the 5s monitor raced its ack must not run twice
-        doneJobs.add(job.id);
-        if (doneJobs.size > 200) doneJobs.clear(); // per-SW-lifetime memory; ids are unique per job
-      } catch (_) {
-        // Helper down (restarting, or the network dropped): stop the loop - never spin - but retry fast:
-        // a one-shot alarm 1.5s out wakes the SW and re-enters pollLoop, and the 30s "poll" alarm is the
-        // backstop. Before this, a single connection error left the extension dark for the full 30s and
-        // jobs sat unacked (the helper requeues them, the CLI shows a fast empty stop).
-        if (look.helper !== false) { look.helper = false; paint(); }
-        try { chrome.alarms.create("poll", { when: Date.now() + 1500 }); } catch (_) {}
-        break;
-      }
-      let body;
-      try { body = { id: job.id, ...(await asJob(job, () => handleJob(job))) }; }
-      catch (e) { body = { id: job.id, error: String(e.message || e), errorInfo: errorInfo(e) }; }
-      await fetch(`${SERVER}/result`, { method: "POST", headers: HDR, body: JSON.stringify(body) }).catch(() => {});
-    }
-  } finally {
-    polling = false;
-  }
-}
 
 // ---------- keystand (the Deno helper on 8798): pairing + the hardened, session-bound drive surface ----------
 // Pairing: this extension makes a 6-digit code and a random token, registers both with the helper
 // (POST /pair/request; the helper keeps only the token's hash), and shows the code (badge PAIR, popup). The human
 // runs `keystand pair <code>`; from then on every /next, /ack and /result carries the token, and the helper
-// answers 401 to anything without it. Nothing from 8798 can reach the legacy commands (screenshot, open of any
-// URL, every tab of the profile): handleNextJob only knows the commands below, and its tab commands see only the
-// session's domains.
+// answers 401 to anything without it. handleNextJob only knows the commands below (no screenshot for agents, no open
+// of any URL, never every tab of the profile), and its tab commands see only the session's domains.
 const hexToken = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, "0")).join("");
 const extVersion = () => { try { return chrome.runtime.getManifest().version; } catch (_) { return "?"; } };
 
@@ -3318,10 +2988,12 @@ async function handleNextJob(job, trace = null) {
           timeout: Math.min(Number(a.timeout) || 30000, 60000),
         }, {}),
       };
-    case "get": // a `get` from this helper: finish by hand pastes back to 8798, not 8799
+    case "get": // finish by hand pastes back to 8798 with the job's token
       return handleJob(job, { next: true, trace });
     case "revoke":
       return handleJob(job, { trace });
+    case "manual": // `keystand add <site> --browser`: the popup's paste box for this site (single-use token)
+      return handleJob(job, { next: true });
     case "cfaccounts": {
       // `cloudflare setup` / `get cloudflare` when the token creator can't list accounts: the account id(s) from
       // dash.cloudflare.com's URL path and account switcher, in this profile's own background tab (closed after).
@@ -3369,9 +3041,6 @@ default:
       throw new Error(`Unknown command ${job.cmd}`);
   }
 }
-
-// Legacy drive (8799): the "before" picture of `click --mint`, per drive session, for readkey (memory only).
-const driveMints = new Map();
 
 // The "before" picture of each session's approved drive mint click (`click <ref> --mint`), for readkey: memory only,
 // one per site, dropped after the key is read (or after 30 minutes).
@@ -3491,7 +3160,8 @@ async function pollNextLoop() {
         if (doneJobs.size > 200) doneJobs.clear(); // per-SW-lifetime memory; ids are unique per job
       } catch (_) {
         // Helper down: stop the loop - never spin - but retry fast via a one-shot alarm (the 30s "poll"
-        // alarm stays the backstop). See the same note in pollLoop.
+        // alarm stays the backstop). Before this, a single connection error left the extension dark for the full 30s
+        // and jobs sat unacked (the helper requeues them, the CLI shows a fast empty stop).
         if (look.next !== false) { look.next = false; paint(); }
         try { chrome.alarms.create("poll", { when: Date.now() + 1500 }); } catch (_) {}
         break;
@@ -3521,7 +3191,6 @@ if (chrome.storage.onChanged) {
     consented().then((ok) => {
       paint();
       if (!ok) return;
-      pollLoop();
       pollNextLoop();
     });
   });
@@ -3535,10 +3204,7 @@ if (chrome.tabs.onUpdated) {
 }
 
 chrome.alarms.create("poll", { periodInMinutes: 0.5 });
-chrome.alarms.onAlarm.addListener((a) => a.name === "poll" && pollLoop());
 chrome.alarms.onAlarm.addListener((a) => a.name === "poll" && pollNextLoop());
-chrome.runtime.onStartup.addListener(pollLoop);
-chrome.runtime.onInstalled.addListener(pollLoop);
 chrome.runtime.onInstalled.addListener(async (details) => {
   // Earlier versions kept a copy of the recipe feed they fetched themselves; this one never fetches it.
   await chrome.storage.local.remove(["feed", "feedLastVersion"]).catch(() => {});
@@ -3547,6 +3213,5 @@ chrome.runtime.onInstalled.addListener(async (details) => {
 });
 chrome.runtime.onStartup.addListener(pollNextLoop);
 chrome.runtime.onInstalled.addListener(pollNextLoop);
-pollLoop();
 pollNextLoop();
 paint();

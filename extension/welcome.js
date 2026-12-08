@@ -31,7 +31,7 @@ function show(s) {
   $("ask").hidden = agreed;
   $("agreed").hidden = !agreed;
   done("step-consent", agreed);
-  const up = !!(s && (s.nextServer || s.server));
+  const up = !!(s && s.nextServer);
   $("install-ok").hidden = !up;
   done("step-install", up);
   const paired = !!(s && s.paired);

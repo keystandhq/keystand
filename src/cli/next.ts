@@ -70,24 +70,7 @@ export async function call(home: string, method: string, path: string, body?: un
   return [r.status, data] as [number, any];
 }
 
-/** Is the Python helper (8799) up? Only a positive answer is reported; a binary without that network permission
- * (or nothing listening) just says nothing. */
-export async function pythonHelperUp(): Promise<number | null> {
-  const port = Number(env("PY_PORT") || 8799) || 8799;
-  try {
-    const r = await fetch(`http://127.0.0.1:${port}/health`, {
-      headers: { "X-Keystand": "1", "X-Keyrack": "1" }, // the Python helper: either, by version
-      signal: AbortSignal.timeout(1500),
-    });
-    await r.body?.cancel();
-    return r.status === 200 ? port : null;
-  } catch {
-    return null;
-  }
-}
-
-const DOWN = "keystand: the helper isn't running. Start it: keystand serve (it listens on 127.0.0.1:8798, " +
-  "next to the Python helper on 8799)";
+const DOWN = "keystand: the helper isn't running. Start it: keystand serve (it listens on 127.0.0.1:8798)";
 
 async function req(c: Ctx, method: string, path: string, body?: unknown): Promise<[number, any] | null> {
   try {
@@ -152,7 +135,7 @@ export async function cmdServe(c: Ctx, flags: Record<string, string | true>): Pr
   }
   const p = typeof flags["--port"] === "string" ? Number(flags["--port"]) : port();
   const h = await startHelper({ home: c.home, places: c.places, registry: c.registry, repo: c.repo, port: p });
-  c.out(`keystand: listening on http://127.0.0.1:${h.port} (engine 6; the Python helper keeps 8799)`);
+  c.out(`keystand: listening on http://127.0.0.1:${h.port} `);
   c.out(
     `keystand: ${h.paired.length} paired extension(s). New ones show a 6-digit code in the Keystand popup: ` +
       "keystand pair <code>",

@@ -87,7 +87,7 @@ const where = (res: Obj) => (res.delivered ?? []).map((d: Obj) => d.to || d.stor
 export async function manualRoute(h: Helper, b: Obj): Promise<Res> {
   const site = b.site, token = b.token;
   if (typeof site !== "string" || !pyMatch(SITE_RE, site)) return [400, { error: "bad site name" }];
-  // 8798 has no popup runs: a paste always belongs to a job this helper issued (the Python helper keeps the rest)
+  // a paste always belongs to a job this helper issued (a popup run has no token: the popup points to `keystand add`)
   if (typeof token !== "string" || !token) {
     return [400, { error: "no token: this paste box belongs to the other Keystand helper" }];
   }

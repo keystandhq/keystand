@@ -1,6 +1,6 @@
-// keystand's helper (docs/keystand-v2-plan.md Phase 2): an HTTP server on 127.0.0.1:8798, next to the Python
-// helper on 8799, with the read side of the Python Handler (JobBox, /next /ack /result /health /recipes /profiles,
-// feed pull, recipe resolution, profile routing, check, canary and probe jobs) and the hardened drive surface:
+// keystand's helper: an HTTP server on 127.0.0.1:8798 (JobBox, /next /ack /result /health /recipes /profiles,
+// feed pull, recipe resolution, profile routing, check, canary and probe jobs, gets, revokes) and the hardened drive
+// surface:
 //
 //   - every extension call (/next /ack /result) carries the pairing token (X-Keystand-Token) the human confirmed
 //     with `keystand pair <code>`; every CLI call carries the per-install CLI token (~/.keystand/next/cli.token,
@@ -11,10 +11,9 @@
 //     session; there is no screenshot route (only the human-only /debug/screenshot, refused while a run is past
 //     its mint click). The extension re-checks open, fill and the tab's domain itself.
 //
-// Phase 2 never mints: there is no `get` job here (Phase 4 ports the stores). Nothing here writes profiles.json
-// (manual and authoritative: only `keystand profiles set|unset` does); sites.json (what each Chrome profile is
-// signed in to) is learned here like the Python helper: a poll, a probe, a canary, a mint, a revoke. `check` writes
-// validity to the ledger under the same flock as the Python build.
+// Nothing here writes profiles.json (manual and authoritative: only `keystand profiles set|unset` does); sites.json
+// (what each Chrome profile is signed in to) is learned here: a poll, a probe, a canary, a mint, a revoke. `check`
+// writes validity to the ledger under its flock.
 import * as fs from "../core/fs.ts";
 import { join } from "../core/path.ts";
 import { dumps } from "../core/pyjson.ts";

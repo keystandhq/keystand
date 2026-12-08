@@ -1,7 +1,7 @@
-// The REAL extension/background.js legacy handler (handleJob, the Python helper's 8799 path) under Node with a fake
-// `chrome` whose executeScript runs the in-page functions against a tests/minidom.js page, as fake_extension.js
-// does. Covers the revoke path end to end (the Cohere wrong-row delete, typed confirmations, one revoke at a time,
-// its own tab) and per-session drive tabs. No browser, no network, no keys.
+// The REAL extension/background.js revoke job (handleJob, which keystand's revoke jobs from 8798 run) under Node with
+// a fake `chrome` whose executeScript runs the in-page functions against a tests/minidom.js page, as
+// fake_extension.js does. Covers the revoke path end to end (the Cohere wrong-row delete, typed confirmations, one
+// revoke at a time, its own tab). No browser, no network, no keys.
 const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
@@ -112,22 +112,4 @@ test("one revoke at a time: a second revoke while one runs is refused, not queue
   const second = await kind(handleJob(job({ display: B + "a12B", name: "keyrack-test" })));
   assert.strictEqual(second, "revoke-busy");
   assert.strictEqual(await kind(first), "ok");
-});
-
-test("drive sessions get their own work tabs; no session = the shared tab as before; bad ids refused", async () => {
-  mini.install(["body", ["p", "hello"]], { url: URL_ });
-  const look = async (session) => { await handleJob({ cmd: "look", args: session ? { session } : {} }); };
-  await look(null); await look("agent-a"); await look("agent-b"); await look("agent-a");
-  assert.ok(store.workTabId && store["workTab:agent-a"] && store["workTab:agent-b"]);
-  assert.strictEqual(new Set([store.workTabId, store["workTab:agent-a"], store["workTab:agent-b"]]).size, 3);
-  const a = store["workTab:agent-a"];
-  await look("agent-a");
-  assert.strictEqual(store["workTab:agent-a"], a, "reused");
-  assert.match(await kind(handleJob({ cmd: "look", args: { session: "../x" } })), /bad session id/);
-});
-
-test("drive click on 'Delete' with two matches is refused (use rowclick)", async () => {
-  const hits = page(["div", { role: "dialog" }, ["button", "Delete"]]);
-  assert.strictEqual(await kind(handleJob({ cmd: "click", args: { text: "Delete" } })), "ambiguous");
-  assert.deepStrictEqual(hits, []);
 });

@@ -3,12 +3,12 @@
 // tools/verify_bundle.js load it with require().
 //
 // This extension never fetches recipes, the feed or any other code or data from the network. Newer official recipes
-// reach it only inside a job from the local helper (keystand / keystand-py on 127.0.0.1), which pulls and verifies the
+// reach it only inside a job from the local helper (keystand on 127.0.0.1), which pulls and verifies the
 // signed feed itself and sends the one recipe it resolved (your own > dev > official). Recipes are declarative data
 // that the engine in this package interprets; nothing here runs remote code.
 //
-// The snapshot is checked against the same pinned keys as the helpers' feed (keep TRUSTED_KEYS in step with
-// keystand-py and src/core/feed.ts): the Python helper reads this same file as its bundled fallback, so it ships signed.
+// The snapshot is checked against the same pinned keys as the helper's feed (keep TRUSTED_KEYS in step with
+// src/core/feed.ts).
 // "UNSET" is a placeholder: with no real key listed the snapshot is ignored.
 
 const TRUSTED_KEYS = { UNSET: "", "keystand-main-1": "9C0uEoevqa6dHpbR2VmkhZmt/tQYGWPX73sMlzkJ8zk=" };

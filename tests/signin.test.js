@@ -761,13 +761,13 @@ test("Kimi: with sign_up or accept_terms off it stops (policy), nothing ticked o
   assert.strictEqual(pwForm.res.combined, undefined);
 });
 
-test("routes and reasons: the same fixed lists as both helpers' re-validation (kgstores/signin.py, src/core/signin.ts)", () => {
+test("routes and reasons: the same fixed lists as the helper's re-validation (src/core/signin.ts)", () => {
   const strs = (src, name) => {
     const code = src.split("\n").filter((l) => !/^\s*(#|\/\/)/.test(l)).join("\n"); // comment lines out
     const m = code.match(new RegExp(`${name} = [\\[(]([\\s\\S]*?)[\\])]`));
     return m[1].match(/"([^"]+)"/g).map((x) => x.slice(1, -1));
   };
-  for (const f of ["kgstores/signin.py", "src/core/signin.ts"]) {
+  for (const f of ["src/core/signin.ts"]) {
     const src = fs.readFileSync(path.join(__dirname, "..", f), "utf8");
     assert.deepStrictEqual(strs(src, "ROUTES"), S.SIGNIN_ROUTES, f);
     assert.deepStrictEqual(strs(src, "REASONS"), S.SIGNIN_REASONS, f);

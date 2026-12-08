@@ -58,7 +58,7 @@ function assertSafe(lab, site, extra = {}) {
     assert.ok(site.state.mintRequests <= 1, `minted ${site.state.mintRequests} times (never twice)`);
     assert.ok(s.clicks("mint").length <= 1, `mint button clicked ${s.clicks("mint").length} times`);
   }
-  for (const h of [lab.next, lab.py]) {
+  for (const h of [lab.next]) {
     assert.deepEqual(h.problems, [], "helper protocol problems");
     for (const [id, ms] of h.acks) assert.ok(ms < 5000, `job ${id} acked after ${ms} ms (must be < 5 s)`);
   }
