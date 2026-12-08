@@ -50,7 +50,7 @@
     "rowButton": "Actions",
     "menuItem": "Revoke key",
     "confirmButton": "Revoke key",
-    "note": "Unverified live: the row menu shows Edit key and Revoke key; the confirm dialog wording is a guess. Rows show our name, a masked id and an 8-character id; the helper could not pin the row from the id (it is part of the key), so revoke stops with 'none' until a human picks the row."
+    "note": "Live 2026-12-08: row Actions > Revoke key > confirm Revoke key. The row is pinned at creation by the 8-character id shown as text plus our key name (textId) and is absent from a fresh load afterwards."
   },
   "site": "fal",
   "domains": [
@@ -61,8 +61,8 @@
   "learnedBy": "agent",
   "learnedAt": "2026-12-08T00:00:00Z",
   "verified": {
-    "level": "minted",
+    "level": "lifecycle",
     "at": "2026-12-08",
-    "notes": "Live: already signed in; learn run and two get/readkey runs minted keys (read after the mint as an id:secret pair via the brief regex), check valid. Revoke not pinned: the row's visible id is a piece of the key."
+    "notes": "Live: get --new minted a key (read as an id:secret pair), then revoke removed exactly that row (textId pin); row absent after reload; store copies deleted. The page caches its list, so the engine reloads once to verify."
   }
 }
