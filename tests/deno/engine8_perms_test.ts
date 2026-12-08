@@ -1,10 +1,11 @@
 // Engine 8: permsAllowed + the checkPerms step (permission checkboxes from `get --perm`). TS lint v1/v2, the
 // v1 <-> v2 conversion, minEngine, the shared (scrubbed) copy and what a minted key is recorded with, each checked
-// against the Python build (tests/deno/py_oracle.py) where Python has the rule. Engine behaviour on fixture pages:
+// against the Python build's answers (goldens, or the other tests) where Python had the rule. Engine behaviour on fixture pages:
 // tests/checkperms.test.js.
 import { assert, assertEquals } from "./_assert.ts";
-import { allowTestRoots, FIX, oracle, readJson, ROOT } from "./_helpers.ts";
-import { py } from "./_flowkit.ts";
+import { allowTestRoots, FIX, readJson, ROOT } from "./_helpers.ts";
+import { frozenAll, frozenEach } from "./_frozen.ts";
+import { golden } from "./_golden.ts";
 import { lintV1 } from "../../src/core/recipe/lint_v1.ts";
 import { lintV2, type Registry } from "../../src/core/recipe/lint_v2.ts";
 import { normalizeV1, roundTrips, v1ToV2, v2ToV1 } from "../../src/core/recipe/convert.ts";
@@ -49,9 +50,9 @@ async function variants(): Promise<[string | null, Obj][]> {
   return out.map(([s, r]) => [s, JSON.parse(JSON.stringify(r))]);
 }
 
-Deno.test("engine 8: TS lint_v1 == Python lint_recipe on every checkPerms variant", async () => {
+Deno.test("engine 8: lint_v1 == the Python build's lint_recipe (frozen) on every checkPerms variant", async () => {
   const c = await variants();
-  const py_ = await oracle<[string[], string[]][]>("lintobj", c);
+  const py_ = await frozenAll<[string[], string[]][]>("engine8_perms_test", "lintobj", c);
   c.forEach(([site, r], i) => assertEquals(lintV1(r, site), py_[i], `#${i} ${JSON.stringify(r.steps[1])}`));
   assertEquals(lintV1(c[0][1])[0], []);
   assertEquals(lintV1(c[1][1])[0], []);
@@ -65,8 +66,9 @@ Deno.test("engine 8: minEngine 8 in TS and Python (v1, v2 jobs); nothing else in
   const c = (await variants()).map(([, r]) => r);
   const gd = await readJson(`${ROOT}/recipes/godaddy.json`);
   const all = [...c, gd];
-  const py_ = await oracle<number[]>("minengine", all);
-  all.forEach((r, i) => assertEquals(recipeMinEngine(r), py_[i], `#${i}`));
+  const py_ = await frozenEach<number>("engine8_perms_test", "minengine", all);
+  assert(py_.slice(0, c.length).every((x) => x !== undefined), "every fixed variant has a frozen answer");
+  all.forEach((r, i) => py_[i] !== undefined && assertEquals(recipeMinEngine(r), py_[i], `#${i}`));
   assertEquals(recipeMinEngine(gd), 8);
   assertEquals(jobMinEngine(gd), 8);
   assertEquals(jobMinEngine(await readJson(`${ROOT}/recipes/v2/godaddy.json`)), 8);
@@ -95,14 +97,14 @@ Deno.test("engine 8: godaddy v1 -> v2 -> v1 keeps checkPerms; v2 lint accepts it
 
 Deno.test("engine 8: shared (scrubbed) recipes keep permsAllowed, perms and the step, same as Python", async () => {
   const rs = [await readJson(`${ROOT}/recipes/godaddy.json`)];
-  const py_ = await oracle<Obj[]>("scrub", rs);
-  assertEquals(scrubRecipe(rs[0]), py_[0]);
+  const [py_] = await frozenEach<Obj>("engine8_perms_test", "scrub", rs);
+  if (py_ !== undefined) assertEquals(scrubRecipe(rs[0]), py_); // godaddy.json unchanged since the freeze
   assertEquals(scrubRecipe(rs[0]).permsAllowed.length, 11);
   assert(scrubRecipe(rs[0]).steps.some((s: Obj) => s.action === "checkPerms"));
   assert(scrubRecipe(v1ToV2(rs[0])).steps.some((s: Obj) => s.name === "keystand.checkPerms"));
 });
 
-Deno.test("engine 8: what a new key is recorded with (= the get job's perms) == kgstores/flow.py new_key_perms", async () => {
+Deno.test("engine 8: what a new key is recorded with (= the get job's perms) == the Python build's new_key_perms (golden)", async () => {
   const rec = { perms: ["domains.domain:read", "domains.dns:update"], permsAllowed: ALLOWED };
   const cases: [Obj | null, string[], Obj | null][] = [
     [rec, [], null],
@@ -112,10 +114,7 @@ Deno.test("engine 8: what a new key is recorded with (= the get job's perms) == 
     [{ permsAllowed: ["domains.*"] }, ["domains.dns:update"], null], // invalid list: ignored
     [null, ["r2:read"], null],
   ];
-  const want = await py(
-    `print(json.dumps([F.Flow.new_key_perms(r, p, s) for r, p, s in DATA]))`,
-    cases,
-  );
+  const want = await golden("engine8/new-key-perms");
   assertEquals(cases.map(([r, p, s]) => Flow.newKeyPerms(r, p, s as any)), want);
   assertEquals(want[1], { perms: ["domains.domain:create"], scope: {}, source: "recipe" });
   assertEquals(allowedOf(rec), [...ALLOWED].sort());

@@ -1,0 +1,505 @@
+{
+ "_note": "What the Python build (kgstores/cloudflare.py, last at commit 2ce80ba) answered for the inputs in the test, frozen when it was removed.",
+ "resolve": [
+  [
+   "ok",
+   [
+    [
+     "r2:read",
+     [
+      "d2541608da34e13e53cb1a03404e8e64"
+     ]
+    ]
+   ]
+  ],
+  [
+   "ok",
+   [
+    [
+     "dns:edit",
+     [
+      "6519df0bc5fb791f418bb9affe72c873"
+     ]
+    ],
+    [
+     "r2:edit",
+     [
+      "92228b84342d37cfe87737426f3faf24"
+     ]
+    ],
+    [
+     "zone:read",
+     [
+      "cc9dd4ee2cde9d678e6c226e3eb05df7"
+     ]
+    ]
+   ]
+  ],
+  [
+   "ok",
+   [
+    [
+     "r2-objects:edit",
+     [
+      "ab2ba301faacb41a3759947a850a6aea"
+     ]
+    ]
+   ]
+  ],
+  [
+   "ok",
+   [
+    [
+     "r2-objects:read",
+     [
+      "7b5846a1d5bec29c408586ca6eeb2891"
+     ]
+    ]
+   ]
+  ],
+  [
+   "ok",
+   [
+    [
+     "r2:edit",
+     [
+      "92228b84342d37cfe87737426f3faf24"
+     ]
+    ]
+   ]
+  ],
+  [
+   "ok",
+   [
+    [
+     "cf:email-routing-rules-write",
+     [
+      "c64c2d2669ef46cf6c95ceb1899b53c4"
+     ]
+    ]
+   ]
+  ],
+  [
+   "ok",
+   [
+    [
+     "cf:logs-read",
+     [
+      "b5b76ce0b085672e5ebcb28bc3fd02d5",
+      "b5b76ce0b085672e5ebcb28bc3fd02d5"
+     ]
+    ]
+   ]
+  ],
+  [
+   "err",
+   "unknown Cloudflare permission 'Workers R2 Storage Wrte'; did you mean: Workers R2 Storage Write, Workers R2 Storage Read, Workers R2 Storage Bucket Item Read, Workers R2 Storage Bucket Item Write? (all of them: keystand-py perms --known cloudflare)"
+  ],
+  [
+   "err",
+   "unknown Cloudflare permission 'r2:reed'; did you mean: r2:read, r2:edit, kv:read, d1:read? (all of them: keystand-py perms --known cloudflare)"
+  ],
+  [
+   "err",
+   "unknown Cloudflare permission 'dns:wirte'; did you mean: DNS Write, dns:read, dns:edit, DNS Read? (all of them: keystand-py perms --known cloudflare)"
+  ],
+  [
+   "err",
+   "unknown Cloudflare permission 'zzzz' (all of them: keystand-py perms --known cloudflare)"
+  ],
+  [
+   "err",
+   "API Tokens Write (\"API Tokens Write\") is a user-level permission; Keystand only creates account/zone/bucket tokens"
+  ],
+  [
+   "err",
+   "d1:edit maps to Cloudflare's \"D1 Write\", which your account's permission list doesn't have; pick an exact name from `keystand-py perms --known cloudflare`"
+  ],
+  [
+   "ok",
+   [
+    [
+     "r2-objects:edit",
+     [
+      "ab2ba301faacb41a3759947a850a6aea"
+     ]
+    ],
+    [
+     "workers:edit",
+     [
+      "7e744e7ed99f78c66add427f2d45ed4e"
+     ]
+    ]
+   ]
+  ]
+ ],
+ "policies": [
+  [
+   "ok",
+   [
+    {
+     "effect": "allow",
+     "resources": {
+      "com.cloudflare.api.account.0123456789abcdef0123456789abcdef": "*"
+     },
+     "permission_groups": [
+      {
+       "id": "d2541608da34e13e53cb1a03404e8e64",
+       "name": "Workers R2 Storage Read"
+      }
+     ]
+    },
+    {
+     "effect": "allow",
+     "resources": {
+      "com.cloudflare.api.account.0123456789abcdef0123456789abcdef": {
+       "com.cloudflare.api.account.zone.*": "*"
+      }
+     },
+     "permission_groups": [
+      {
+       "id": "6519df0bc5fb791f418bb9affe72c873",
+       "name": "DNS Write"
+      }
+     ]
+    }
+   ]
+  ],
+  [
+   "ok",
+   [
+    {
+     "effect": "allow",
+     "resources": {
+      "com.cloudflare.api.account.0123456789abcdef0123456789abcdef": "*"
+     },
+     "permission_groups": [
+      {
+       "id": "b5b76ce0b085672e5ebcb28bc3fd02d5",
+       "name": "Logs Read"
+      },
+      {
+       "id": "d2541608da34e13e53cb1a03404e8e64",
+       "name": "Workers R2 Storage Read"
+      }
+     ]
+    },
+    {
+     "effect": "allow",
+     "resources": {
+      "com.cloudflare.api.account.zone.aaaabbbbccccddddeeeeffff00001111": "*"
+     },
+     "permission_groups": [
+      {
+       "id": "6519df0bc5fb791f418bb9affe72c873",
+       "name": "DNS Write"
+      },
+      {
+       "id": "b5b76ce0b085672e5ebcb28bc3fd02d5",
+       "name": "Logs Read"
+      }
+     ]
+    }
+   ]
+  ],
+  [
+   "ok",
+   [
+    {
+     "effect": "allow",
+     "resources": {
+      "com.cloudflare.edge.r2.bucket.0123456789abcdef0123456789abcdef_eu_media": "*"
+     },
+     "permission_groups": [
+      {
+       "id": "ab2ba301faacb41a3759947a850a6aea",
+       "name": "Workers R2 Storage Bucket Item Write"
+      }
+     ]
+    }
+   ]
+  ],
+  [
+   "ok",
+   [
+    {
+     "effect": "allow",
+     "resources": {
+      "com.cloudflare.api.account.0123456789abcdef0123456789abcdef": {
+       "com.cloudflare.edge.r2.bucket.*": "*"
+      }
+     },
+     "permission_groups": [
+      {
+       "id": "7b5846a1d5bec29c408586ca6eeb2891",
+       "name": "Workers R2 Storage Bucket Item Read"
+      },
+      {
+       "id": "ab2ba301faacb41a3759947a850a6aea",
+       "name": "Workers R2 Storage Bucket Item Write"
+      }
+     ]
+    }
+   ]
+  ],
+  [
+   "err",
+   "bucket= only limits R2 object permissions (r2:read, r2:edit, r2-objects:*); none were asked for"
+  ],
+  [
+   "err",
+   "zone= only limits zone permissions (dns:*, zone:*, cache:purge, ...); none were asked for"
+  ]
+ ],
+ "granted": [
+  [
+   [
+    "dns:edit",
+    "zone:read"
+   ],
+   [
+    {
+     "effect": "allow",
+     "groups": [
+      "DNS Write",
+      "Zone Read"
+     ],
+     "resources": [
+      "a"
+     ]
+    }
+   ]
+  ],
+  [
+   [
+    "cf:some-odd-group"
+   ],
+   [
+    {
+     "effect": "deny",
+     "groups": [
+      "Workers Scripts Write"
+     ],
+     "resources": [
+      "a",
+      "b"
+     ]
+    },
+    {
+     "effect": "allow",
+     "groups": [
+      "Some Odd Group"
+     ],
+     "resources": [
+      "x.0123456789abcdef0123456789abcdef",
+      "y"
+     ]
+    }
+   ]
+  ],
+  [
+   [],
+   []
+  ]
+ ],
+ "suggest": [
+  [
+   "r2:read",
+   "r2:edit",
+   "kv:read",
+   "d1:read"
+  ],
+  [
+   "Workers R2 Storage Write",
+   "Workers R2 Storage Read",
+   "Workers R2 Storage Bucket Item Read",
+   "Workers R2 Storage Bucket Item Write"
+  ],
+  [
+   "DNS Write",
+   "dns:read",
+   "dns:edit",
+   "DNS Read"
+  ],
+  [
+   "Logs Read",
+   "DNS Read",
+   "Zone Read",
+   "pages:read"
+  ],
+  [],
+  [
+   "dns:read",
+   "dns:edit",
+   "DNS Read",
+   "DNS Write"
+  ],
+  [
+   "Workers Scripts Write",
+   "workers:edit",
+   "Workers R2 Storage Write",
+   "workers-ai:edit"
+  ]
+ ],
+ "ip": [
+  [
+   "ok",
+   [
+    "192.0.2.1/32"
+   ]
+  ],
+  [
+   "ok",
+   [
+    "198.51.100.0/24"
+   ]
+  ],
+  [
+   "ok",
+   [
+    "10.0.0.0/8"
+   ]
+  ],
+  [
+   "ok",
+   [
+    "10.1.0.0/16"
+   ]
+  ],
+  [
+   "ok",
+   [
+    "2001:db8::/64"
+   ]
+  ],
+  [
+   "ok",
+   [
+    "::1/128"
+   ]
+  ],
+  [
+   "ok",
+   [
+    "::/128"
+   ]
+  ],
+  [
+   "ok",
+   [
+    "::ffff:102:304/128"
+   ]
+  ],
+  [
+   "ok",
+   [
+    "fe80::1%eth0/128"
+   ]
+  ],
+  [
+   "ok",
+   [
+    "1:2:3:4:5:6:7:8/128"
+   ]
+  ],
+  [
+   "ok",
+   [
+    "1::/128"
+   ]
+  ],
+  [
+   "ok",
+   [
+    "1:0:0:2::3/128"
+   ]
+  ],
+  [
+   "err",
+   "ip=01.2.3.4 isn't an IP address or CIDR range"
+  ],
+  [
+   "err",
+   "ip=1.2.3.4/33 isn't an IP address or CIDR range"
+  ],
+  [
+   "err",
+   "ip=1.2.3.4/ isn't an IP address or CIDR range"
+  ],
+  [
+   "err",
+   "ip=1:2:3:4:5:6:7:8:9 isn't an IP address or CIDR range"
+  ],
+  [
+   "err",
+   "ip=1::2::3 isn't an IP address or CIDR range"
+  ],
+  [
+   "err",
+   "ip=nope isn't an IP address or CIDR range"
+  ],
+  [
+   "ok",
+   [
+    "0.0.0.0/0"
+   ]
+  ]
+ ],
+ "ttl": [
+  [
+   "ok",
+   7776000000
+  ],
+  [
+   "ok",
+   7776000000
+  ],
+  [
+   "ok",
+   43200000
+  ],
+  [
+   "ok",
+   3600000
+  ],
+  [
+   "ok",
+   null
+  ],
+  [
+   "ok",
+   null
+  ],
+  [
+   "ok",
+   863913600000
+  ],
+  [
+   "err",
+   "ttl=0d: use e.g. 90d, 12h, or none (a token that never expires)"
+  ],
+  [
+   "err",
+   "ttl=10000d: use e.g. 90d, 12h, or none (a token that never expires)"
+  ],
+  [
+   "err",
+   "ttl=forever: use e.g. 90d, 12h, or none (a token that never expires)"
+  ],
+  [
+   "err",
+   "ttl=90: use e.g. 90d, 12h, or none (a token that never expires)"
+  ],
+  [
+   "err",
+   "ttl=-1d: use e.g. 90d, 12h, or none (a token that never expires)"
+  ]
+ ],
+ "canonical": [
+  "dns:edit",
+  "r2:edit",
+  "cf:email-routing-rules-write",
+  "cf:odd-name",
+  "cf:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+ ]
+}

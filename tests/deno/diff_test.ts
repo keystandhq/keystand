@@ -1,19 +1,11 @@
-// Differential tests: the same inputs through the Python build (tests/deno/py_oracle.py, ./keyrack) and this
-// build; the JSON outputs must be equal. Intentional differences are listed in tests/deno/DIFFERENCES.md and
-// asserted in differences_test.ts, so a new difference fails here.
+// Golden tests: the same inputs the Python build (removed 2026-12-08) answered, through this build; the answers must
+// equal the Python ones, frozen in tests/fixtures/golden/diff/ (a digest per answer for the big corpora). The inputs
+// are fixtures or the recipes frozen with the goldens (_diffcorpus.ts), so they don't drift with recipes/. Intentional
+// differences are listed in tests/deno/DIFFERENCES.md and asserted in differences_test.ts.
 import { assert, assertEquals } from "./_assert.ts";
-import {
-  allowTestRoots,
-  FIX,
-  listJson,
-  oracle,
-  PY_SCRIPT,
-  pyCli,
-  readJson,
-  ROOT,
-  tempHome,
-  tsCli,
-} from "./_helpers.ts";
+import { allowTestRoots, FIX, listJson, readJson, ROOT, type Run, tempHome, tsCli } from "./_helpers.ts";
+import { golden, UPDATE, writeGolden } from "./_golden.ts";
+import { bases, CHUNK, chunked, corpus, type CorpusGolden, digest, hardeningCorpus, KEY } from "./_diffcorpus.ts";
 import { lintV1 } from "../../src/core/recipe/lint_v1.ts";
 import { scrubRecipe } from "../../src/core/scrub.ts";
 import { recipeHash } from "../../src/core/pyjson.ts";
@@ -25,233 +17,82 @@ import { checkProject, Config, ConfigError, plan } from "../../src/core/config.t
 allowTestRoots();
 type Obj = Record<string, any>;
 
-const KEY = "sk_" + "a1b2".repeat(8); // built at runtime: no key-shaped string in the source
-const DOTTED = "0123456789abcdef0123456789abcdef".slice(0, 32) + "." + "Zz9".repeat(4);
-
-async function corpus(): Promise<[string | null, unknown][]> {
-  const bases: Obj[] = [];
-  for (const f of [...await listJson(`${ROOT}/recipes`), ...await listJson(`${FIX}/good`)]) {
-    bases.push(await readJson(f));
+/** lintV1 over a corpus against its golden: the inputs the Python lint crashed on (D1: unhashable values, e.g. a list
+ * as `action`) must get errors; every other answer's digest goes into the chunk digests, which must match.
+ * GOLDEN_UPDATE=1 rewrites the digests from keystand's answers. Returns [answers, crashes, flagged]. */
+async function checkLintCorpus(name: string, c: [string | null, unknown][]): Promise<[number, number, number]> {
+  const g = await golden<CorpusGolden>(name);
+  const crash = new Set(g.crashes);
+  const items: string[] = [];
+  const answers: [string[], string[]][] = [];
+  let flagged = 0;
+  for (const [i, [site, r]] of c.entries()) {
+    const ts = lintV1(r, site);
+    answers.push(ts);
+    if (ts[0].some((e) => /invisible|risky area|destructive/.test(e))) flagged++;
+    if (crash.has(i)) {
+      assert(ts[0].length > 0, `passed an input the Python lint crashed on: ${JSON.stringify(r).slice(0, 200)}`);
+      items.push("crash");
+    } else items.push(await digest(ts));
   }
-  const out: [string | null, unknown][] = [];
-  const add = (r: unknown, site: string | null = null) => out.push([site, r]);
-  const odd: unknown[] = [null, 5, 1.5, true, "x", "", [], {}, ["x"], [1], { a: 1 }];
-  const strs = [
-    "Delete key",
-    "Revoke",
-    "réset",
-    "éditdelete",
-    "Ñdelete",
-    "No expiration",
-    "never expires",
-    "Unlimited",
-    "no limitation",
-    "user@example.com",
-    "ü@exämple.de",
-    "0f8fad5b-d9cb-469f-a165-70867728950e",
-    "12345678",
-    "١٢٣٤٥٦٧٨٩",
-    KEY,
-    DOTTED,
-    "Create\nkey",
-    "{label}",
-    "{date+30}",
-    "{date+0}",
-    "{date+9999}",
-    "{name}",
-    "a".repeat(65),
-    "https://x.example.com",
-  ];
-  const urls = [
-    "http://app.example.com/keys",
-    "https://user@app.example.com/",
-    "https://@app.example.com/",
-    "https://app.example.com:0/",
-    "https://app.example.com:443/",
-    "https://app.example.com:x/",
-    "https://app.example.com:99999/",
-    " https://app.example.com/",
-    "https://app.exa\tmple.com/",
-    "HTTPS://APP.EXAMPLE.COM/",
-    "https://evil.com/",
-    "https://example.com.evil.com/",
-    "https://[::1]/",
-    "https://app.example.com?x#y",
-    "https:app.example.com",
-    "//app.example.com/",
-  ];
-  for (const b of bases) {
-    add(b);
-    add(b, "wrong-name");
-    for (const k of Object.keys(b)) {
-      const { [k]: _, ...rest } = b;
-      add(rest);
-      for (const v of odd) add({ ...b, [k]: v });
-    }
-    add({ ...b, site: b.site + "\n" });
-    add({ ...b, unknownTop: 1 });
-    add({ ...b, domains: ["example.com", "github.io"] }, null);
-    add({ ...b, domains: ["Example.com"] });
-    add({ ...b, envVar: "PATH_KEY" });
-    add({ ...b, envVar: "GITHUB_TOKEN" });
-    add({ ...b, envAliases: [b.envVar] });
-    add({ ...b, envAliases: ["A_KEY", "A_KEY"] });
-    add({ ...b, perms: ["r2:read", "r2:read"] });
-    add({ ...b, perms: ["R2"] });
-    add({ ...b, expiry: { days: 0 } });
-    add({ ...b, expiry: { days: 30, extra: 1 } });
-    add({ ...b, loginCookie: "bad cookie" });
-    add({ ...b, reauthPatterns: Array(11).fill("x") });
-    add({ ...b, apiMint: "aws" });
-    for (const u of urls) {
-      add({ ...b, startUrl: u.replace("app.example.com", b.domains?.[0] ?? "example.com") });
-      add({ ...b, check: { ...(b.check ?? {}), url: u } });
-    }
-    add({ ...b, check: { url: b.startUrl, value: "Token" } });
-    add({ ...b, check: { url: b.startUrl, method: "PUT", body: "x" } });
-    add({ ...b, check: { url: b.startUrl, value: "Bearer {key} {other}", header: "{h}" } });
-    add({ ...b, revoke: { confirm: "Yes" } });
-    add({ ...b, revoke: { rowButtonSelector: "td:last-child button, a" } });
-    add({ ...b, revoke: { rowButtonSelector: 'button[data-id="abcdefghijklmnopqrstuvwxyz"]' } });
-    add({ ...b, revoke: { rowButton: "X", rowText: "{label}-{last2}" } });
-    add({ ...b, revoke: { rowButton: ["{x}"], menuItem: [], confirmButton: 5, nativeConfirm: 1 } });
-    add({ ...b, account: { page: "https://evil.com/" } });
-    add({ ...b, docs: ["http://x"] });
-    add({ ...b, note: "see https://docs.example.com/0f8fad5b-d9cb-469f-a165-70867728950e" });
-    add({ ...b, docs: ["https://docs.example.com/0f8fad5b-d9cb-469f-a165-70867728950e"] });
-    add({ ...b, verified: { level: "docs-only", extra: 1 } });
-    add({ ...b, learnedBy: "robot" });
-    for (
-      const si of [
-        { sso: ["google", "github"] },
-        { emailCode: { from: "example.com", since: 10 } },
-        { sso: ["google"], emailCode: { from: "noreply" }, note: "x" },
-        {},
-        [],
-        "google",
-        { sso: [] },
-        { sso: ["google", "google"] },
-        { sso: ["apple"] },
-        { sso: ["google", "github", "microsoft", "google"] },
-        { sso: "google" },
-        { emailCode: {} },
-        { emailCode: { from: "" } },
-        { emailCode: { from: "x".repeat(121) } },
-        { emailCode: { from: "a", since: 0 } },
-        { emailCode: { from: "a", since: 61 } },
-        { emailCode: { from: "a", since: true } },
-        { emailCode: { from: "a", want: "link" } },
-        { sso: ["google"], password: "x" },
-      ]
-    ) add({ ...b, signIn: si });
-    const steps: Obj[] = Array.isArray(b.steps) ? b.steps : [];
-    steps.forEach((st, i) => {
-      const withStep = (s: unknown) => ({ ...b, steps: steps.map((x, j) => (j === i ? s : x)) });
-      for (const v of odd) add(withStep(v));
-      add(withStep({ ...st, action: "hover" }));
-      add(withStep({ ...st, url: "https://x" }));
-      for (const k of Object.keys(st)) {
-        const { [k]: _, ...rest } = st;
-        add(withStep(rest));
-        for (const v of odd) add(withStep({ ...st, [k]: v }));
-      }
-      for (const s of strs) {
-        add(withStep({ ...st, text: s }));
-        add(withStep({ ...st, text: [s, "ok"] }));
-        add(withStep({ ...st, selector: s }));
-        add(withStep({ ...st, value: s }));
-        add(withStep({ ...st, option: s }));
-        add(withStep({ ...st, note: s }));
-      }
-      for (
-        const re of [
-          "Create.*",
-          "(?=x)",
-          "(a)\\1",
-          "a{2}",
-          "(a+)+",
-          "(?:a|b)*c",
-          "\\pL",
-          "[",
-          "(?<n>x)",
-          "\\d+ keys?",
-          "x".repeat(101),
-        ]
-      ) {
-        add(withStep({ ...st, textRe: re }));
-      }
-      for (const pk of ["first", "last", 0, 50, 51, -1, "2", true]) add(withStep({ ...st, pick: pk }));
-      add(withStep({ ...st, expect: "" }));
-      add(withStep({ ...st, mints: false }));
-      add(withStep({ ...st, from: "response", urlPrefix: "https://evil.com/api" }));
-      add(withStep({ ...st, from: "response", urlPrefix: (b.startUrl ?? "").replace(/\/[^/]*$/, "") }));
-      add(withStep({ ...st, from: null }));
-      add({ ...b, steps: [...steps, { action: "fill", selector: "#x", value: "{label}" }] });
-      add({ ...b, steps: [...steps.slice(0, i), ...steps.slice(i + 1)] });
-    });
-  }
-  return out;
+  const got = await chunked(items);
+  if (UPDATE) await writeGolden(name, { crashes: g.crashes, digests: got });
+  assertEquals(got.length, g.digests.length, `${c.length} answers`);
+  const bad = got.flatMap((d, j) => d === g.digests[j] ? [] : [j]);
+  const show = bad.slice(0, 2).map((j) =>
+    `answers ${j * CHUNK}..${j * CHUNK + CHUNK - 1}, e.g. ${JSON.stringify(c[j * CHUNK][1]).slice(0, 200)}\n  ts: ${
+      JSON.stringify(answers[j * CHUNK])
+    }`
+  );
+  assertEquals(bad, [], `${bad.length} chunks of ${CHUNK} answers differ:\n${show.join("\n")}`);
+  return [c.length, crash.size, flagged];
 }
 
-Deno.test("lint: TS lint_v1 == Python lint_recipe over the fixtures, the repo and a mutation corpus", async () => {
+Deno.test("lint: lint_v1 == the Python lint_recipe over the frozen fixtures, recipes and a mutation corpus", async () => {
   const c = await corpus();
-  const py = await oracle<([string[], string[]] | { crash: string })[]>("lintobj", c);
   assert(c.length > 3000, `corpus too small: ${c.length}`);
-  let diffs = 0, crashes = 0;
-  const first: string[] = [];
-  c.forEach(([site, r], i) => {
-    const ts = lintV1(r, site);
-    const p = py[i];
-    if (!Array.isArray(p)) {
-      // DIFFERENCES.md D1: Python raises on unhashable values (e.g. a list as `action`); TS reports errors instead.
-      crashes++;
-      assert(ts[0].length > 0, `TS passed an input the Python lint crashes on: ${JSON.stringify(r).slice(0, 200)}`);
-      return;
-    }
-    if (JSON.stringify(ts) !== JSON.stringify(p)) {
-      diffs++;
-      if (first.length < 5) {
-        first.push(`${JSON.stringify(r).slice(0, 300)}\n  ts: ${JSON.stringify(ts)}\n  py: ${JSON.stringify(py[i])}`);
-      }
-    }
-  });
-  assertEquals(diffs, 0, `${diffs}/${c.length} differ, e.g.\n${first.join("\n")}`);
+  const [, crashes] = await checkLintCorpus("diff/lint-corpus", c);
   assert(crashes < c.length / 20, `too many Python crashes: ${crashes}`);
 });
 
-Deno.test("lint: `recipe lint` on files (bad fixtures, good fixtures, repo) matches lint_files incl. cross-file envVar", async () => {
-  const files = [
-    ...await listJson(`${FIX}/bad`),
-    ...await listJson(`${FIX}/good`),
-    ...await listJson(`${ROOT}/recipes`),
-  ]
+Deno.test("lint: `recipe lint` on the bad and good fixtures matches lint_files incl. cross-file envVar", async () => {
+  const files = [...await listJson(`${FIX}/bad`), ...await listJson(`${FIX}/good`)]
     .filter((f) => !f.endsWith("expected.json"));
-  const py = await oracle<Record<string, [string[], string[]]>>("lint", undefined, files);
+  const py = await golden<Record<string, [string[], string[]]>>("diff/lint-files");
   const { lintFiles } = await import("../../src/core/recipe/lint_files.ts");
   const ts = await lintFiles(files);
   for (const f of files) assertEquals(ts.get(f), py[f], f);
 });
 
-Deno.test("lint: CLI text output is identical (./keyrack recipe lint vs keystand recipe lint)", async () => {
+Deno.test("lint: CLI text output is the Python CLI's (bad fixtures); the repo's recipes all pass", async () => {
   const home = await tempHome();
   const files = (await listJson(`${FIX}/bad`)).filter((f) => !f.endsWith("expected.json"));
-  for (const args of [["recipe", "lint"], ["recipe", "lint", ...files]]) {
-    const py = await pyCli(args, home), ts = await tsCli(args, home);
-    assertEquals(ts.stdout, py.stdout, args.join(" "));
-    assertEquals(ts.code, py.code);
-  }
+  const args = ["recipe", "lint", ...files];
+  const py = await golden<Run>("diff/lint-cli-bad");
+  const ts = await tsCli(args, home);
+  assertEquals(ts.stdout, py.stdout);
+  assertEquals(ts.code, py.code);
+  const all = await tsCli(["recipe", "lint"], home);
+  assertEquals(all.code, 0, all.stdout);
+  assert(/^(\d+)\/\1 recipes pass$/m.test(all.stdout), all.stdout);
 });
 
-Deno.test("scrub: same output as Python on the fixtures and every repo recipe", async () => {
+Deno.test("scrub: the Python build's output on the fixtures and every frozen recipe", async () => {
   const ins: unknown[] = [];
   for (const f of await listJson(`${FIX}/scrub`)) if (f.endsWith(".in.json")) ins.push(await readJson(f));
-  for (const f of await listJson(`${ROOT}/recipes`)) ins.push(await readJson(f));
+  for (const [, r] of await bases()) ins.push(r);
   ins.push({
     steps: [{ action: "fill", selector: "#e", value: "a@example.com" }, { action: "click", text: KEY, note: "x" }],
     learnedAt: 20261204,
   });
-  const py = await oracle<unknown[]>("scrub", ins);
-  ins.forEach((r, i) => assertEquals(scrubRecipe(r), py[i], `#${i}`));
+  const py = await golden<string[]>("diff/scrub");
+  assertEquals(py.length, ins.length);
+  for (const [i, r] of ins.entries()) {
+    const out = scrubRecipe(r) as Obj;
+    // D37: the Python scrubber kept check.headers; keystand's (and extension/scrub.js) allowlist drops them
+    if ((r as Obj).check?.headers) assertEquals(out.check.headers, undefined, `#${i}`);
+    else assertEquals(await digest(out), py[i], `#${i}`);
+  }
   for (const f of await listJson(`${FIX}/scrub`)) {
     if (f.endsWith(".in.json")) {
       assertEquals(scrubRecipe(await readJson(f)), await readJson(f.replace(".in.", ".out.")));
@@ -259,17 +100,9 @@ Deno.test("scrub: same output as Python on the fixtures and every repo recipe", 
   }
 });
 
-Deno.test("canonical JSON hash and minEngine: same as Python for every recipe and fixture", async () => {
-  const rs: unknown[] = [];
-  for (
-    const f of [
-      ...await listJson(`${ROOT}/recipes`),
-      ...await listJson(`${FIX}/good`),
-      ...await listJson(`${FIX}/scrub`),
-    ]
-  ) {
-    rs.push(await readJson(f));
-  }
+Deno.test("canonical JSON hash and minEngine: the Python build's for every frozen recipe and fixture", async () => {
+  const rs: unknown[] = (await bases()).map(([, r]) => r);
+  for (const f of await listJson(`${FIX}/scrub`)) rs.push(await readJson(f));
   rs.push({
     z: 'é ü 日本   \u0007 " \\ /',
     a: [1, -2, 0, 10000000000],
@@ -278,14 +111,15 @@ Deno.test("canonical JSON hash and minEngine: same as Python for every recipe an
     "Z": 2,
     "😀": 3,
   });
-  const [ph, pm] = await Promise.all([oracle<string[]>("hash", rs), oracle<number[]>("minengine", rs)]);
+  const [ph, pm] = await golden<[string[], number[]]>("diff/hash-minengine");
+  assertEquals(ph.length, rs.length);
   for (let i = 0; i < rs.length; i++) {
     assertEquals(await recipeHash(rs[i]), ph[i], `hash #${i}`);
     assertEquals(recipeMinEngine(rs[i] as Obj), pm[i], `minEngine #${i}`);
   }
 });
 
-Deno.test("profile routing: same decisions and messages as kgstores.siteprofiles.route", async () => {
+Deno.test("profile routing: the Python build's decisions and messages", async () => {
   const A = "a@example.com", B = "b@example.com", C = "c@work.example.com";
   const docs: Obj[] = [
     {},
@@ -315,13 +149,15 @@ Deno.test("profile routing: same decisions and messages as kgstores.siteprofiles
       }
     }
   }
-  const py = await oracle<S.Route[]>("route", cases);
-  cases.forEach((c, i) =>
-    assertEquals(S.route(S.normalize(c.doc), c.manual, c.want, c.site, c.account, c.live), py[i], JSON.stringify(c))
-  );
+  const py = await golden<string[]>("diff/route");
+  assertEquals(py.length, cases.length);
+  for (const [i, c] of cases.entries()) {
+    const got = S.route(S.normalize(c.doc), c.manual, c.want, c.site, c.account, c.live);
+    assertEquals(await digest(got), py[i], `${JSON.stringify(c)} -> ${JSON.stringify(got)}`);
+  }
 });
 
-Deno.test("perms: check/parse/matches/describe/encode/decode agree with kgstores/perms.py", async () => {
+Deno.test("perms: check/parse/matches/describe/encode/decode agree with the Python build", async () => {
   const e1 = { perms: ["r2:*", "zone:dns:edit"], scope: { bucket: "media", account: "*" } };
   const cases: Obj[] = [
     { fn: "check_perms", args: [["r2:read", "r2:read", "a:b"]] },
@@ -347,7 +183,7 @@ Deno.test("perms: check/parse/matches/describe/encode/decode agree with kgstores
     { fn: "decode", args: ["b32-ojshuorzmvqwiozfovrww2luobuxe2lvnu"] },
     { fn: "decode", args: ["nosemicolon"] },
   ];
-  const py = await oracle<Obj[]>("perms", cases);
+  const py = await golden<Obj[]>("diff/perms");
   const fns: Record<string, (...a: any[]) => unknown> = {
     check_perms: P.checkPerms,
     check_scope: P.checkScope,
@@ -371,7 +207,7 @@ Deno.test("perms: check/parse/matches/describe/encode/decode agree with kgstores
   });
 });
 
-Deno.test("config: delivery plans and errors match kgstores/config.py (incl. sinks -> stores)", async () => {
+Deno.test("config: delivery plans and errors match the Python build (incl. sinks -> stores)", async () => {
   const salt = { install_salt: "0123456789abcdef0123" };
   const cases: Obj[] = [
     { config: { ...salt }, site: "groq" },
@@ -412,7 +248,7 @@ Deno.test("config: delivery plans and errors match kgstores/config.py (incl. sin
     { config: { ...salt, keychain: "no" }, site: "groq" },
     { config: { ...salt }, site: "groq", project: { keychain: 0 } },
   ];
-  const py = await oracle<Obj[]>("config", cases);
+  const py = await golden<Obj[]>("diff/config");
   cases.forEach((c, i) => {
     let r: Obj;
     try {
@@ -440,22 +276,23 @@ async function homeWithLedger(): Promise<string> {
   return home;
 }
 
-Deno.test("ledger: `list --json` (and its filters) equal for the Python and TS CLIs on the fixture ledger", async () => {
+Deno.test("ledger: `list --json` (and its filters) equal the Python CLI's on the fixture ledger", async () => {
   const home = await homeWithLedger();
-  for (
-    const extra of [[], ["--perm", "inference:read"], ["--scope", "bucket=media"], ["--label", "*"], [
-      "--label",
-      "c?-*",
-    ], ["--perm", "BAD"]]
-  ) {
-    const py = await pyCli(["list", "--json", ...extra], home), ts = await tsCli(["list", "--json", ...extra], home);
+  const EXTRAS = [[], ["--perm", "inference:read"], ["--scope", "bucket=media"], ["--label", "*"], [
+    "--label",
+    "c?-*",
+  ], ["--perm", "BAD"]];
+  const g = await golden<Run[]>("diff/list-fixture-ledger", { "<<HOME>>": home });
+  for (const [i, extra] of EXTRAS.entries()) {
+    const py = g[i], ts = await tsCli(["list", "--json", ...extra], home);
     assertEquals(ts.code, py.code, extra.join(" "));
     if (py.code === 0) assertEquals(JSON.parse(ts.stdout), JSON.parse(py.stdout), extra.join(" "));
     else assertEquals(ts.stderr.trim(), py.stderr.trim());
   }
-  // and the text form, line for line
-  const py = await pyCli(["list"], home), ts = await tsCli(["list"], home);
-  assertEquals(ts.stdout, py.stdout);
+  // and the text form, line for line (expiry notes count days from today: the golden was made 2026-12-08)
+  const exp = (s: string) => s.replace(/\[(?:expires in \d+d|EXPIRED)\]/g, "[<expiry>]");
+  const ts = await tsCli(["list"], home);
+  assertEquals(exp(ts.stdout), exp(g[EXTRAS.length].stdout));
   // the ledger file is not rewritten by either
   assertEquals(
     await Deno.readTextFile(`${home}/.keyrack/ledger.json`),
@@ -465,45 +302,47 @@ Deno.test("ledger: `list --json` (and its filters) equal for the Python and TS C
 
 Deno.test("ledger: an empty or missing ledger lists the same way", async () => {
   const home = await tempHome();
-  for (const args of [["list"], ["list", "--json"], ["list", "--label", "x"]]) {
-    assertEquals((await tsCli(args, home)).stdout, (await pyCli(args, home)).stdout, args.join(" "));
-  }
+  const CMDS = [["list"], ["list", "--json"], ["list", "--label", "x"]];
+  const g = await golden<string[]>("diff/list-empty");
+  for (const [i, args] of CMDS.entries()) assertEquals((await tsCli(args, home)).stdout, g[i], args.join(" "));
 });
 
 Deno.test("recipes: `recipe list --json`, `recipe list` and `recipe show` match (user recipe shadowing dev)", async () => {
   const home = await homeWithLedger();
-  const groq = await readJson(`${ROOT}/recipes/groq.json`);
+  // the user's groq: the frozen base recipe (the golden's dev recipes are whatever recipes/ held then, so only the
+  // rows for the user's recipes, and the texts about them, are compared)
+  const groq = (await bases()).find(([n]) => n === "recipes/groq.json")![1];
   groq.verified.level = "canary";
   await Deno.writeTextFile(`${home}/.keyrack/recipes/groq.json`, JSON.stringify(groq));
   await Deno.writeTextFile(`${home}/.keyrack/recipes/broken.json`, JSON.stringify({ site: "broken" })); // refused by lint
-  for (
-    const args of [["recipe", "list", "--json"], ["recipe", "list"], ["recipe", "show", "groq"], [
-      "recipe",
-      "show",
-      "openai",
-    ], ["recipe", "show", "nope"]]
-  ) {
-    const py = await pyCli(args, home), ts = await tsCli(args, home);
+  const mine = (r: Run, args: string[]): Run => {
+    if (args[1] !== "list") return r;
+    if (args.includes("--json")) {
+      const rows = JSON.parse(r.stdout).filter((x: Obj) => ["groq", "broken"].includes(x.site));
+      return { ...r, stdout: JSON.stringify(rows) };
+    }
+    return { ...r, stdout: r.stdout.split("\n").filter((l) => /^(groq|broken|\()/.test(l)).join("\n") };
+  };
+  const CMDS = [["recipe", "list", "--json"], ["recipe", "list"], ["recipe", "show", "groq"], [
+    "recipe",
+    "show",
+    "nope",
+  ]];
+  const g = await golden<Run[]>("diff/recipes-user-shadowing", { "<<HOME>>": home });
+  for (const [i, args] of CMDS.entries()) {
+    const ts = mine(await tsCli(args, home), args), py = g[i];
     assertEquals(ts.code, py.code, args.join(" "));
     assertEquals(ts.stdout, py.stdout, args.join(" "));
     assertEquals(ts.stderr, py.stderr, args.join(" "));
   }
+  const openai = JSON.parse((await tsCli(["recipe", "show", "openai"], home)).stdout);
+  assertEquals(openai.meta.source, "dev");
   for (const dev of ["0", "1"]) {
-    const env = ["recipe", "list", "--json"];
-    const py = await pyCliEnv(env, home, dev), ts = await tsCliEnv(env, home, dev);
-    assertEquals(JSON.parse(ts), JSON.parse(py), `KEYRACK_DEV=${dev}`);
+    const rows = JSON.parse(await tsCliEnv(["recipe", "list", "--json"], home, dev));
+    assertEquals(rows.find((x: Obj) => x.site === "groq").source, "user", `KEYRACK_DEV=${dev}`);
+    assertEquals(rows.some((x: Obj) => x.source === "dev"), dev === "1", `KEYRACK_DEV=${dev}`);
   }
 });
-
-async function pyCliEnv(args: string[], home: string, dev: string): Promise<string> {
-  const o = await new Deno.Command("python3", {
-    args: [PY_SCRIPT, ...args],
-    env: { HOME: home, KEYRACK_DEV: dev },
-    stdout: "piped",
-    stderr: "null",
-  }).output();
-  return new TextDecoder().decode(o.stdout);
-}
 async function tsCliEnv(args: string[], home: string, dev: string): Promise<string> {
   const o = await new Deno.Command(Deno.execPath(), {
     args: ["run", "-A", "--quiet", `${ROOT}/src/cli/main.ts`, ...args],
@@ -514,168 +353,10 @@ async function tsCliEnv(args: string[], home: string, dev: string): Promise<stri
   return new TextDecoder().decode(o.stdout); // KEYGAL_DEV: the old env name works too
 }
 
-// ---------- prompt-injection hardening (keyrack b3401de): invisible characters, look-alike letters, risky areas ----------
-const INVISIBLES = [
-  "­",
-  "᠎",
-  "​",
-  "‌",
-  "‍",
-  "‎",
-  "‏",
-  "‪",
-  "‫",
-  "‬",
-  "‭",
-  "‮",
-  "⁠",
-  "⁡",
-  "⁢",
-  "⁣",
-  "⁤",
-  "⁦",
-  "⁧",
-  "⁨",
-  "⁩",
-  "﻿",
-];
-// Near misses Python's INVISIBLE_RE leaves alone (must stay unflagged in both builds).
-const NOT_INVISIBLE = ["⁥", "؜", " ", "͏", " ", "ㅤ"];
-const LOOKALIKE_FROM = "аеорсухіјѕԁԛԝАВЕКМНОРСТХІЈЅαεορτυχνικΑΒΕΗΙΚΜΝΟΡΤΥΧΖ";
-const LOOKALIKE_TO = "aeopcyxijsdqwABEKMHOPCTXIJSaeoptuxvikABEHIKMNOPTYXZ";
-const RISKY_WORDS = [
-  "danger",
-  "Danger zone",
-  ".danger-zone .btn",
-  "owner",
-  "Ownership",
-  "ownerless",
-  "member",
-  "Members",
-  "membership",
-  "members_list",
-  "#invite-member",
-  "Invited",
-  "billing",
-  "a[href*=billing]",
-  "abilling",
-  "_billing",
-  "1billing",
-  "Payment",
-  "[data-webhook]",
-  "Webhooks",
-  "sign out",
-  "Sign-out",
-  "sign_out",
-  "signout",
-  "button.sign-out",
-  "sign  out",
-  "sign out",
-  "sign\x1cout",
-  "sign\x85out",
-  "sign　out",
-  "sign​out",
-  "log out",
-  "LOGOUT",
-  "log-out",
-  "delete account",
-  "Delete_Account",
-  "security settings",
-  "Security-Settings",
-  "securitysettings",
-  "security settings",
-  "INVİTE",
-  "bıllıng",
-  "ſign out",
-  "Bİlling",
-  "unlımıted",
-  "Never",
-  "nо expiry",
-];
-const DESTRUCTIVE_WORDS = ["Delete", "Revoke", "Remove", "Reset", "Rotate", "Disable", "Erase", "Purge", "Transfer"];
-const BENIGN = ["New key", "Create API key", "Generate token", "Continue", "Remember me", "Permissions", "Settings"];
-
-/** Every word with each look-alike letter swapped in, one at a time, and all at once. */
-function lookalikes(words: string[]): string[] {
-  const out: string[] = [];
-  for (const w of words) {
-    let all = "";
-    for (let i = 0; i < w.length; i++) {
-      const subs = [...LOOKALIKE_FROM].filter((_, j) => LOOKALIKE_TO[j] === w[i]);
-      for (const s of subs) out.push(w.slice(0, i) + s + w.slice(i + 1));
-      all += subs[0] ?? w[i];
-    }
-    out.push(all);
-  }
-  return out;
-}
-
-function hardeningStrings(): string[] {
-  const out = [...RISKY_WORDS, ...DESTRUCTIVE_WORDS, ...BENIGN];
-  for (const ch of [...INVISIBLES, ...NOT_INVISIBLE]) {
-    out.push(`De${ch}lete`, `${ch}Create key`, `bill${ch}ing`, `Create${ch}`);
-  }
-  out.push(...lookalikes([...DESTRUCTIVE_WORDS, "Billing", "Members", "Owner", "Webhook", "Invite", "Payment"]));
-  out.push(...lookalikes(["Sign out", "Log out", "Danger", "Security settings", "Delete account"]));
-  return out;
-}
-
-const WORD_FIELDS: Record<string, string[]> = {
-  click: ["text", "selector", "textRe"],
-  fill: ["selector"],
-  select: ["selector", "option"],
-};
-
-/** [site, recipe] pairs: each repo recipe and good fixture with hardening strings injected into step words and revoke. */
-async function hardeningCorpus(): Promise<[string | null, Obj][]> {
-  const strs = hardeningStrings();
-  const out: [string | null, Obj][] = [];
-  const files = [...await listJson(`${ROOT}/recipes`), ...await listJson(`${FIX}/good`)];
-  for (const [n, f] of files.entries()) {
-    const b: Obj = await readJson(f);
-    if (!Array.isArray(b.steps)) continue;
-    // the full set on a few bases, a sample (every 7th string) on the rest
-    const mine = n % 6 === 0 ? strs : strs.filter((_, j) => j % 7 === n % 7);
-    const steps: Obj[] = b.steps;
-    steps.forEach((st, i) => {
-      for (const k of WORD_FIELDS[st.action] ?? []) {
-        for (const s of mine) {
-          out.push([null, { ...b, steps: steps.map((x, j) => (j === i ? { ...st, [k]: s } : x)) }]);
-          if (k === "text" || k === "option") {
-            out.push([null, { ...b, steps: steps.map((x, j) => (j === i ? { ...st, [k]: ["ok", s] } : x)) }]);
-          }
-        }
-      }
-    });
-    // inside revoke these words are allowed
-    for (const s of mine) {
-      for (const k of ["rowButton", "menuItem", "confirmButton", "nativeConfirm"]) {
-        out.push([null, { ...b, revoke: { rowButton: "Delete", ...(b.revoke ?? {}), [k]: s } }]);
-      }
-    }
-  }
-  return out;
-}
-
-Deno.test("lint: invisible/look-alike/risky-area mutations - TS lint_v1 == Python lint_recipe", async () => {
+Deno.test("lint: invisible/look-alike/risky-area mutations - lint_v1 == the Python lint_recipe", async () => {
   const c = await hardeningCorpus();
-  const py = await oracle<([string[], string[]] | { crash: string })[]>("lintobj", c);
-  let diffs = 0, flagged = 0;
-  const first: string[] = [];
-  c.forEach(([site, r], i) => {
-    const ts = lintV1(r, site);
-    if (ts[0].some((e) => /invisible|risky area|destructive/.test(e))) flagged++;
-    if (JSON.stringify(ts) !== JSON.stringify(py[i])) {
-      diffs++;
-      if (first.length < 5) {
-        first.push(
-          `${JSON.stringify(r.steps).slice(0, 300)}\n  ts: ${JSON.stringify(ts)}\n  py: ${JSON.stringify(py[i])}`,
-        );
-      }
-    }
-  });
-  assertEquals(diffs, 0, `${diffs}/${c.length} differ, e.g.\n${first.join("\n")}`);
-  assert(c.length > 5000 && flagged > c.length / 4, `corpus ${c.length}, flagged ${flagged}`);
+  const [n, , flagged] = await checkLintCorpus("diff/lint-hardening", c);
+  assert(n > 5000 && flagged > n / 4, `corpus ${n}, flagged ${flagged}`);
 });
 
 /** step index | message after the path, for the word rules' findings (paths differ between v1 and v2). */

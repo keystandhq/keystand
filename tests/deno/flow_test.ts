@@ -1,12 +1,13 @@
 // get / revoke / sync over the real store adapters and the fake CLIs (tests/test_flow.py), on both ledgers (LedgerDb
 // and the JSON Ledger): mint -> recovery store + .env, reuse, adopt, fan-out with pending + sync, cleanup recovery
-// last, import_key label uniqueness, reuse ambiguity, get --id / --label. kgstores/flow.py is the oracle for the
-// get envelopes that don't depend on a store (ambiguous, label_taken, not_found, errors).
+// last, import_key label uniqueness, reuse ambiguity, get --id / --label. The Python build's answers (a golden) are
+// the get envelopes that don't depend on a store (ambiguous, label_taken, not_found, errors).
 // No browser, no network, no real vaults.
 // deno-lint-ignore-file no-explicit-any
 import { assert, assertEquals } from "./_assert.ts";
 import { caught } from "./_fakes.ts";
-import { both, flowOf, git, py, seed, sha256, type World, writeCfg } from "./_flowkit.ts";
+import { both, flowOf, git, seed, sha256, type World, writeCfg } from "./_flowkit.ts";
+import { golden } from "./_golden.ts";
 import { Config } from "../../src/core/config.ts";
 import { Flow, MintFailed, Project } from "../../src/helper/flow.ts";
 import { KeyCtx, Secret } from "../../src/helper/stores/base.ts";
@@ -534,18 +535,8 @@ const tsKw = (k: Record<string, any>) => ({
   ...(k.recipe !== undefined ? { recipe: k.recipe } : {}),
 });
 
-both("flow: get envelopes match kgstores/flow.py (ambiguous, label_taken, not_found, errors)", async (w) => {
-  const want = await py(
-    `
-out = []
-for site, kw in DATA["cases"]:
-    (HOME / "ledger.json").write_text(json.dumps(DATA["seed"]))
-    fl = F.Flow(HOME, HOME / "ledger.json", env={})
-    out.append(fl.get(site, var="EXAMPLE_API_KEY", to="keychain", **kw))
-print(json.dumps(out))
-`,
-    { seed: SEED, cases: CASES },
-  );
+both("flow: get envelopes match the Python build (goldens) (ambiguous, label_taken, not_found, errors)", async (w) => {
+  const want = await golden("flow/get-envelopes");
   const got = [];
   for (const [site, kw] of CASES) {
     await w.ledger.edit((es) => {

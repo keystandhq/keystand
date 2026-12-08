@@ -7,8 +7,8 @@ export function assert(cond: unknown, msg = "assertion failed"): asserts cond {
   if (!cond) throw new AssertionError(msg);
 }
 
-/** The differential tests compare this build's output with the Python build's (`keystand-py`, `keyrack` before its
- * rename). Both renames to Keystand change only names (messages, schema names like keystand.result/1, the data
+/** The frozen goldens (tests/fixtures/golden/) hold what the removed Python build (`keystand-py`, `keyrack` before
+ * its rename) answered. Both renames to Keystand change only names (messages, schema names like keystand.result/1, the data
  * dir, the project file, recipe v2 step names and extras keys), so strings AND object keys are compared in one
  * spelling, the Keyrack one: this works against a Python build on either side of its rename. The naming itself is
  * asserted in binary_test.ts, mcp_test.ts, core_test.ts and compat_test.ts. */
@@ -16,7 +16,7 @@ export const asPython = (s: string) =>
   s.replaceAll("keystand-py", "keyrack").replaceAll("keystand", "keyrack").replaceAll("Keystand", "Keyrack")
     .replaceAll("KEYSTAND", "KEYRACK");
 
-function norm(x: unknown): unknown {
+export function norm(x: unknown): unknown {
   if (typeof x === "string") return asPython(x);
   if (x instanceof Set) return { __set: [...x].map(norm).sort((a, b) => canonical(a) < canonical(b) ? -1 : 1) };
   if (x instanceof Map) return { __map: [...x].map(([k, v]) => [norm(k), norm(v)]) };

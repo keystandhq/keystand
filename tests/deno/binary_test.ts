@@ -1,7 +1,7 @@
 // The compiled keystand (deno task compile): smoke tests and the baked permissions actually biting.
 // Skipped when dist/keystand hasn't been built.
 import { assert, assertEquals } from "./_assert.ts";
-import { bin, deadPort, FIX, pyCli, ROOT, tempHome } from "./_helpers.ts";
+import { bin, deadPort, FIX, ROOT, tempHome, tsCli } from "./_helpers.ts";
 
 const BIN = `${ROOT}/dist/keystand`;
 const HELPER = `${ROOT}/dist/keystand-helper`;
@@ -50,7 +50,7 @@ Deno.test({
 });
 
 Deno.test(
-  { name: "binary: recipe lint (v1 + v2), recipe list and list --json match the Python CLI", ignore: !built },
+  { name: "binary: recipe lint (v1 + v2), recipe list and list --json match the CLI run from source", ignore: !built },
   async () => {
     const h = await tempHome();
     await Deno.mkdir(`${h}/.keyrack`, { recursive: true });
@@ -62,9 +62,9 @@ Deno.test(
         "zai",
       ]]
     ) {
-      const py = await pyCli(args, h), b = await bin(BIN, args, h);
-      assertEquals(b.stdout, py.stdout, args.join(" "));
-      assertEquals(b.code, py.code);
+      const src = await tsCli(args, h), b = await bin(BIN, args, h);
+      assertEquals(b.stdout, src.stdout, args.join(" "));
+      assertEquals(b.code, src.code);
     }
     const v2 = await bin(BIN, [
       "recipe",
@@ -86,7 +86,7 @@ Deno.test({
 }, async () => {
   const h = await tempHome();
   // Phase 4: write is unscoped (the stores run in the CLI); src/core/fs.ts's folder guard is what keeps it narrow
-  // (tests/deno/core_test.ts). The baked net list still bites: the Python helper's port is not in it.
+  // (tests/deno/core_test.ts). The baked net list still bites: the old 8799 port is not in it.
   const p = await bin(BIN, ["permissions"], h);
   assert(!p.stdout.includes("127.0.0.1:8799"), p.stdout);
   await Deno.writeTextFile(`${h}/elsewhere.json`, "{}");

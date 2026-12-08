@@ -1,0 +1,415 @@
+{
+ "runs": [
+  {
+   "code": 1,
+   "stdout": "{\n  \"schema\": \"keystand.label/1\",\n  \"status\": \"error\",\n  \"message\": \"invalid label 'bad label!': letters, digits, . _ - (max 128 chars), starting with a letter or digit, like prod or ci-runner\"\n}\n",
+   "stderr": ""
+  },
+  {
+   "code": 2,
+   "stdout": "{\n  \"schema\": \"keystand.label/1\",\n  \"status\": \"ambiguous\",\n  \"message\": \"2 keys start with beef; give more of the id\",\n  \"candidates\": [\n    {\n      \"key_id\": \"beef00001111\",\n      \"label\": \"shared\",\n      \"site\": \"anthropic\",\n      \"account\": null,\n      \"status\": \"active\",\n      \"hint\": \"ant1\\u2026<<V_TAIL>>\",\n      \"createdAt\": \"2026-11-01T10:00:00+00:00\",\n      \"perms\": null,\n      \"scope\": null\n    },\n    {\n      \"key_id\": \"beef00002222\",\n      \"label\": \"shared\",\n      \"site\": \"mistral\",\n      \"account\": null,\n      \"status\": \"active\",\n      \"hint\": \"mis2\\u2026<<V_TAIL>>\",\n      \"createdAt\": \"2026-11-01T10:00:00+00:00\",\n      \"perms\": [],\n      \"scope\": {}\n    }\n  ]\n}\n",
+   "stderr": ""
+  },
+  {
+   "code": 1,
+   "stdout": "{\n  \"schema\": \"keystand.label/1\",\n  \"status\": \"error\",\n  \"message\": \"'zzzz' isn't a key id (4-12 hex characters; see `keystand-py list`)\",\n  \"candidates\": []\n}\n",
+   "stderr": ""
+  },
+  {
+   "code": 2,
+   "stdout": "{\n  \"schema\": \"keystand.label/1\",\n  \"status\": \"taken\",\n  \"message\": \"ci is already the name of live groq key a1a1a1a1a1a1; labels are unique per site and account (rename that one first)\",\n  \"candidates\": [\n    {\n      \"key_id\": \"a1a1a1a1a1a1\",\n      \"label\": \"ci\",\n      \"site\": \"groq\",\n      \"account\": \"dev@example.com\",\n      \"status\": \"active\",\n      \"hint\": \"gsk_\\u2026<<V_TAIL>>\",\n      \"createdAt\": \"2026-11-01T10:00:00+00:00\",\n      \"perms\": [\n        \"chat:write\"\n      ],\n      \"scope\": {\n        \"project\": \"golf\"\n      }\n    }\n  ]\n}\n",
+   "stderr": ""
+  },
+  {
+   "code": 0,
+   "stdout": "{\n  \"schema\": \"keystand.label/1\",\n  \"status\": \"ok\",\n  \"message\": \"a1a1a1a1a1a1 is already named ci\",\n  \"key_id\": \"a1a1a1a1a1a1\",\n  \"site\": \"groq\",\n  \"label\": \"ci\",\n  \"previous\": \"ci\",\n  \"siteLabel\": \"ci\"\n}\n",
+   "stderr": ""
+  },
+  {
+   "code": 0,
+   "stdout": "{\n  \"schema\": \"keystand.label/1\",\n  \"status\": \"ok\",\n  \"message\": \"a1a1a1a1a1a1 renamed ci -> ci-new (ledger only; on groq it is still called ci)\",\n  \"key_id\": \"a1a1a1a1a1a1\",\n  \"site\": \"groq\",\n  \"label\": \"ci-new\",\n  \"previous\": \"ci\",\n  \"siteLabel\": \"ci\"\n}\n",
+   "stderr": ""
+  },
+  {
+   "code": 0,
+   "stdout": "{\n  \"schema\": \"keystand.label/1\",\n  \"status\": \"ok\",\n  \"message\": \"c3c3c3c3c3c3 renamed old -> dev (ledger only; on openrouter it is still called keyrack-old-2026-10-01)\",\n  \"key_id\": \"c3c3c3c3c3c3\",\n  \"site\": \"openrouter\",\n  \"label\": \"dev\",\n  \"previous\": \"old\",\n  \"siteLabel\": \"keyrack-old-2026-10-01\"\n}\n",
+   "stderr": ""
+  },
+  {
+   "code": 0,
+   "stdout": "keystand: acacacacacac renamed acme-key -> renamed (ledger only; on acme it is still called acme-key)\n",
+   "stderr": ""
+  },
+  {
+   "code": 2,
+   "stdout": "",
+   "stderr": "keystand: 2 keys start with beef; give more of the id\n  beef00001111  shared                       -                        [perms ?]\n  beef00002222  shared                       -                        [(none)]\n"
+  }
+ ],
+ "ledger": [
+  {
+   "v": 2,
+   "id": "a1a1a1a1a1a1",
+   "status": "active",
+   "label": "ci-new",
+   "account": "dev@example.com",
+   "hint": "gsk_…<<V_TAIL>>",
+   "sha256": "5c0801c6d6a6406ac2900576d534f2168324467035fadb6c693e5b281b0c41e9",
+   "createdAt": "2026-11-01T10:00:00+00:00",
+   "source": "extension",
+   "pointers": [
+    {
+     "store": "keychain",
+     "loc": "groq:a1a1a1a1a1a1",
+     "scope": {},
+     "at": "2026-11-01T10:00:00+00:00"
+    },
+    {
+     "store": "env",
+     "loc": "env:<<PID>>:GROQ_API_KEY",
+     "scope": {
+      "project": "<<PID>>"
+     },
+     "at": "2026-11-01T10:00:00+00:00",
+     "name": "GROQ_API_KEY"
+    }
+   ],
+   "pending": [],
+   "site": "groq",
+   "var": "GROQ_API_KEY",
+   "validUntil": "2099-01-01",
+   "validity": "valid",
+   "checkedAt": "2026-12-01T00:00:00+00:00",
+   "perms": [
+    "chat:write"
+   ],
+   "scope": {
+    "project": "golf"
+   },
+   "permsSource": "recipe",
+   "permsAt": "2026-11-01T10:00:00+00:00",
+   "siteRecord": {
+    "display": null,
+    "rowBy": "rowText",
+    "confidence": "certain"
+   },
+   "siteLabel": "ci",
+   "labelAt": "2026-12-08T14:43:28+00:00",
+   "history": [
+    {
+     "at": "2026-12-08T14:43:28Z",
+     "machine": "Indraneels-MacBook-Pro-2",
+     "event": "label renamed",
+     "detail": "ci -> ci-new"
+    }
+   ]
+  },
+  {
+   "v": 2,
+   "id": "b2b2b2b2b2b2",
+   "status": "active",
+   "label": "dev",
+   "account": null,
+   "hint": "gskb…<<V_TAIL>>",
+   "sha256": "1f57e856cd09e8af705f66a0af896e39fc431023d16ae553db674a3290c31ad3",
+   "createdAt": "2026-11-01T10:00:00+00:00",
+   "source": "extension",
+   "pointers": [
+    {
+     "store": "keychain",
+     "loc": "groq:b2b2b2b2b2b2",
+     "scope": {},
+     "at": "2026-11-01T10:00:00+00:00"
+    }
+   ],
+   "pending": [
+    {
+     "op": "store",
+     "store": "env",
+     "opts": {},
+     "var": "GROQ_DEV_KEY",
+     "project": "<<PID>>",
+     "error": "locked",
+     "file": ".env",
+     "fix": null,
+     "message": "env: locked",
+     "at": "2026-11-01T10:00:00+00:00"
+    }
+   ],
+   "site": "groq",
+   "var": "GROQ_DEV_KEY"
+  },
+  {
+   "v": 2,
+   "id": "c3c3c3c3c3c3",
+   "status": "revoked",
+   "label": "dev",
+   "account": null,
+   "hint": "sk-o…<<V_TAIL>>",
+   "sha256": "1c222f8705515d62498bf7092641defd049cd1ebc170b67c9d0431176b916135",
+   "createdAt": "2026-11-01T10:00:00+00:00",
+   "source": "extension",
+   "pointers": [
+    {
+     "store": "keychain",
+     "loc": "openrouter:c3c3c3c3c3c3",
+     "scope": {},
+     "at": "2026-11-01T10:00:00+00:00"
+    }
+   ],
+   "pending": [
+    {
+     "op": "delete",
+     "store": "keychain",
+     "loc": "openrouter:c3c3c3c3c3c3",
+     "error": "locked",
+     "at": "2026-11-01T10:00:00+00:00"
+    }
+   ],
+   "site": "openrouter",
+   "siteLabel": "keyrack-old-2026-10-01",
+   "labelAt": "2026-12-08T14:43:28+00:00",
+   "history": [
+    {
+     "at": "2026-12-08T14:43:28Z",
+     "machine": "Indraneels-MacBook-Pro-2",
+     "event": "label renamed",
+     "detail": "old -> dev"
+    }
+   ]
+  },
+  {
+   "v": 2,
+   "id": "d4d4d4d4d4d4",
+   "status": "retiring",
+   "label": "main",
+   "account": null,
+   "hint": "sk-o…<<V_TAIL>>",
+   "sha256": "9a9b275807edf58a888cdfd5485a29b62b9c56d3c98a6eecacc2a052c80e8a0a",
+   "createdAt": "2026-11-01T10:00:00+00:00",
+   "source": "extension",
+   "pointers": [
+    {
+     "store": "keychain",
+     "loc": "openrouter:d4d4d4d4d4d4",
+     "scope": {},
+     "at": "2026-11-01T10:00:00+00:00"
+    }
+   ],
+   "pending": [],
+   "site": "openrouter",
+   "rotation": {
+    "id": "rot-d",
+    "state": "retiring",
+    "startedAt": "2026-11-01T10:00:00+00:00",
+    "writtenAt": "2026-11-01T10:00:00+00:00",
+    "newId": "e5e5e5e5e5e5",
+    "graceUntil": "2026-11-04T10:00:00+00:00",
+    "targets": [],
+    "unconfirmed": []
+   }
+  },
+  {
+   "v": 2,
+   "id": "d5d5d5d5d5d5",
+   "status": "retiring",
+   "label": "side",
+   "account": null,
+   "hint": "sk-o…<<V_TAIL>>",
+   "sha256": "2a79a103a08ea8faa1a13d80abd43ca2e6a2ecb4f4075a4f16a9734e06b070bf",
+   "createdAt": "2026-11-01T10:00:00+00:00",
+   "source": "extension",
+   "pointers": [
+    {
+     "store": "keychain",
+     "loc": "openrouter:d5d5d5d5d5d5",
+     "scope": {},
+     "at": "2026-11-01T10:00:00+00:00"
+    }
+   ],
+   "pending": [],
+   "site": "openrouter",
+   "rotation": {
+    "id": "rot-d2",
+    "state": "retiring",
+    "startedAt": "2026-11-01T10:00:00+00:00",
+    "writtenAt": "2026-11-01T10:00:00+00:00",
+    "newId": null,
+    "graceUntil": "2099-01-01T00:00:00+00:00",
+    "graceSet": true,
+    "targets": [],
+    "unconfirmed": []
+   }
+  },
+  {
+   "v": 2,
+   "id": "e5e5e5e5e5e5",
+   "status": "active",
+   "label": "main",
+   "account": null,
+   "hint": "sk-o…<<V_TAIL>>",
+   "sha256": "1489796c806da44237661b3d0f53b6f323bdfe5b6375c764400be997ec5502dd",
+   "createdAt": "2026-11-01T10:00:00+00:00",
+   "source": "extension",
+   "pointers": [
+    {
+     "store": "keychain",
+     "loc": "openrouter:e5e5e5e5e5e5",
+     "scope": {},
+     "at": "2026-11-01T10:00:00+00:00"
+    }
+   ],
+   "pending": [],
+   "site": "openrouter",
+   "rotatedFrom": "d4d4d4d4d4d4"
+  },
+  {
+   "v": 2,
+   "id": "f6f6f6f6f6f6",
+   "status": "retiring",
+   "label": "zz",
+   "account": null,
+   "hint": "zaif…<<V_TAIL>>",
+   "sha256": "92498f94e1029c6e6c52cbff93d1e8307ea6df6bdd4c380b45ae0753647b26be",
+   "createdAt": "2026-11-01T10:00:00+00:00",
+   "source": "extension",
+   "pointers": [
+    {
+     "store": "keychain",
+     "loc": "zai:f6f6f6f6f6f6",
+     "scope": {},
+     "at": "2026-11-01T10:00:00+00:00"
+    }
+   ],
+   "pending": [],
+   "site": "zai",
+   "rotation": {
+    "id": "rot-f",
+    "state": "minting",
+    "startedAt": "2026-11-01T10:00:00+00:00",
+    "targets": [],
+    "unconfirmed": []
+   }
+  },
+  {
+   "v": 2,
+   "id": "acacacacacac",
+   "status": "active",
+   "label": "renamed",
+   "account": null,
+   "hint": "acme…<<V_TAIL>>",
+   "sha256": "3965073a893e2fec4be7c1c73c16c844619429fe5ae42babe6095fe9a0c3e403",
+   "createdAt": "2026-11-01T10:00:00+00:00",
+   "source": "extension",
+   "pointers": [
+    {
+     "store": "keychain",
+     "loc": "acme:acacacacacac",
+     "scope": {},
+     "at": "2026-11-01T10:00:00+00:00"
+    }
+   ],
+   "pending": [],
+   "site": "acme",
+   "var": "ACME_KEY",
+   "validUntil": "2026-12-12",
+   "siteRecord": {
+    "display": null,
+    "rowBy": "rowText",
+    "confidence": "certain"
+   },
+   "siteLabel": "acme-key",
+   "labelAt": "2026-12-08T14:43:28+00:00",
+   "history": [
+    {
+     "at": "2026-12-08T14:43:28Z",
+     "machine": "Indraneels-MacBook-Pro-2",
+     "event": "label renamed",
+     "detail": "acme-key -> renamed"
+    }
+   ]
+  },
+  {
+   "v": 2,
+   "id": "9a9a9a9a9a9a",
+   "status": "pending",
+   "label": null,
+   "account": null,
+   "hint": "(no hint)",
+   "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+   "createdAt": "2026-11-01T10:00:00+00:00",
+   "source": "extension",
+   "pointers": [],
+   "pending": [],
+   "site": "mistral"
+  },
+  {
+   "v": 2,
+   "id": "1b1b1b1b1b1b",
+   "status": "invalid",
+   "label": "bad",
+   "account": null,
+   "hint": "(no hint)",
+   "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+   "createdAt": "2026-11-01T10:00:00+00:00",
+   "source": "extension",
+   "pointers": [],
+   "pending": [],
+   "site": "deepseek",
+   "validity": "invalid"
+  },
+  {
+   "v": 2,
+   "id": "beef00001111",
+   "status": "active",
+   "label": "shared",
+   "account": null,
+   "hint": "ant1…<<V_TAIL>>",
+   "sha256": "180db469a952d80bcc812b1af5ab2b2d0e36cc3031371aa2d271c8c61b81ebb6",
+   "createdAt": "2026-11-01T10:00:00+00:00",
+   "source": "extension",
+   "pointers": [
+    {
+     "store": "keychain",
+     "loc": "anthropic:beef00001111",
+     "scope": {},
+     "at": "2026-11-01T10:00:00+00:00"
+    }
+   ],
+   "pending": [],
+   "site": "anthropic"
+  },
+  {
+   "v": 2,
+   "id": "beef00002222",
+   "status": "active",
+   "label": "shared",
+   "account": null,
+   "hint": "mis2…<<V_TAIL>>",
+   "sha256": "758cb5f0ee2363a1059d9732b26156ea683f794a4be4f0c8133d2cd35e0c27ff",
+   "createdAt": "2026-11-01T10:00:00+00:00",
+   "source": "extension",
+   "pointers": [
+    {
+     "store": "keychain",
+     "loc": "mistral:beef00002222",
+     "scope": {},
+     "at": "2026-11-01T10:00:00+00:00"
+    }
+   ],
+   "pending": [],
+   "site": "mistral",
+   "perms": [],
+   "scope": {},
+   "permsSource": "user",
+   "permsAt": "2026-11-01T10:00:00+00:00"
+  }
+ ],
+ "files": {},
+ "krFiles": [
+  "config.json",
+  "ledger.json",
+  "ledger.json.lock",
+  "recipes"
+ ]
+}

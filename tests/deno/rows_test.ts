@@ -1,7 +1,7 @@
-// src/core/rows.ts vs the Python rules (site_id noise filter, two-proof "gone", mask+label), on the cases from the
-// live OpenAI run and the existing recordings' shapes. Placeholder keys only.
+// src/core/rows.ts vs the Python build's frozen answers (site_id noise filter, two-proof "gone", mask+label), on the
+// cases from the live OpenAI run and the existing recordings' shapes. Placeholder keys only.
 import { assertEquals } from "./_assert.ts";
-import { oracle } from "./_helpers.ts";
+import { frozenAll } from "./_frozen.ts";
 import { maskFits, matchRows, provenGone, type Row, siteId, visibleRandom } from "../../src/core/rows.ts";
 
 const KEY = "sk-proj-" + "fake0".repeat(9) + "WxYz";
@@ -47,8 +47,8 @@ const cases: { fn: string; args: unknown[] }[] = [
   { fn: "gone", args: [[{ ...rowsOpenAI[1], ids: ["data-row-key=rowfake01"] }], "rowfake01", "sk-...WxYz", KEY] },
 ];
 
-Deno.test("rows: mask_fits / visible_random / site_id / match_rows / gone agree with the Python build", async () => {
-  const py = await oracle<unknown[]>("rows", cases);
+Deno.test("rows: mask_fits / visible_random / site_id / match_rows / gone agree with the Python build (frozen)", async () => {
+  const py = await frozenAll<unknown>("rows_test", "rows", cases);
   const ts = cases.map((c) => {
     const a = c.args as any[];
     switch (c.fn) {

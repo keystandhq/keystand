@@ -1,0 +1,303 @@
+[
+ {
+  "targets": [
+   [
+    "keychain",
+    {}
+   ],
+   [
+    "env",
+    {}
+   ]
+  ],
+  "recovery": "keychain",
+  "source": "builtin",
+  "strict": false,
+  "keychain": true
+ },
+ {
+  "targets": [
+   [
+    "keychain",
+    {}
+   ],
+   [
+    "env",
+    {}
+   ],
+   [
+    "op",
+    {
+     "vault": "Keyrack"
+    }
+   ]
+  ],
+  "recovery": "keychain",
+  "source": "global",
+  "strict": false,
+  "keychain": true
+ },
+ {
+  "targets": [
+   [
+    "keychain",
+    {}
+   ],
+   [
+    "op",
+    {
+     "vault": "Work"
+    }
+   ]
+  ],
+  "recovery": "keychain",
+  "source": "global-site",
+  "strict": false,
+  "keychain": true
+ },
+ {
+  "error": "config.json: give 'stores' or the old 'sinks', not both"
+ },
+ {
+  "targets": [
+   [
+    "keychain",
+    {}
+   ],
+   [
+    "env",
+    {}
+   ],
+   [
+    "op",
+    {
+     "vault": "Dev Team"
+    }
+   ],
+   [
+    "gh-secret",
+    {
+     "repo": "me/app"
+    }
+   ]
+  ],
+  "recovery": "keychain",
+  "source": "cli",
+  "strict": false,
+  "keychain": true
+ },
+ {
+  "error": "--to: option 'vault=x' has no store before it"
+ },
+ {
+  "error": "netlify is experimental (flags not verified against its docs); list it in ~/.keystand/config.json to use it"
+ },
+ {
+  "error": "authsome can't store keys; authsome reads keys from .env on `authsome onboard`: deliver with --to env, then run `authsome onboard`"
+ },
+ {
+  "error": "railway is experimental (flags not verified against its docs); list it in ~/.keystand/config.json to use it"
+ },
+ {
+  "targets": [
+   [
+    "secret-tool",
+    {}
+   ],
+   [
+    "env",
+    {}
+   ]
+  ],
+  "recovery": "secret-tool",
+  "source": "cli",
+  "strict": false,
+  "keychain": true
+ },
+ {
+  "error": "recovery must be a store that can read keys back (keychain, secret-tool, ...)"
+ },
+ {
+  "error": "unknown config keys: bogus"
+ },
+ {
+  "error": "endpoint must be https://host[:port] (http only for 127.0.0.1/localhost)"
+ },
+ {
+  "targets": [
+   [
+    "keychain",
+    {}
+   ],
+   [
+    "vault",
+    {
+     "addr": "http://127.0.0.1:8200"
+    }
+   ]
+  ],
+  "recovery": "keychain",
+  "source": "global",
+  "strict": false,
+  "keychain": true
+ },
+ {
+  "error": "stores.op.forward_env: AWS_SECRET_ACCESS_KEY is not an auth variable of op"
+ },
+ {
+  "error": "stores.op.bin must be an absolute path"
+ },
+ {
+  "targets": [
+   [
+    "keychain",
+    {}
+   ],
+   [
+    "op",
+    {
+     "vault": "Dev"
+    }
+   ]
+  ],
+  "recovery": "keychain",
+  "source": "project",
+  "strict": false,
+  "keychain": true
+ },
+ {
+  "error": ".keystand.json selects doppler, which your global config doesn't enable"
+ },
+ {
+  "targets": [
+   [
+    "keychain",
+    {}
+   ],
+   [
+    "env",
+    {}
+   ]
+  ],
+  "recovery": "keychain",
+  "source": "project",
+  "strict": false,
+  "keychain": true
+ },
+ {
+  "error": ".keystand.json: sites.groq: give label or id, not both"
+ },
+ {
+  "error": ".keystand.json: sites.groq: invalid permission 'BAD': lowercase a-z 0-9 : . _ * - (max 64 chars), like r2:read"
+ },
+ {
+  "error": ".keystand.json: env_file must be a .env* file name"
+ },
+ {
+  "error": "invalid site"
+ },
+ {
+  "targets": [
+   [
+    "env",
+    {}
+   ]
+  ],
+  "recovery": "keychain",
+  "source": "builtin",
+  "strict": false,
+  "keychain": false
+ },
+ {
+  "targets": [
+   [
+    "env",
+    {}
+   ],
+   [
+    "op",
+    {}
+   ]
+  ],
+  "recovery": "keychain",
+  "source": "global",
+  "strict": false,
+  "keychain": false
+ },
+ {
+  "targets": [
+   [
+    "keychain",
+    {}
+   ],
+   [
+    "env",
+    {}
+   ]
+  ],
+  "recovery": "keychain",
+  "source": "cli",
+  "strict": false,
+  "keychain": true
+ },
+ {
+  "targets": [
+   [
+    "gh-secret",
+    {
+     "repo": "me/app"
+    }
+   ]
+  ],
+  "recovery": "keychain",
+  "source": "cli",
+  "strict": false,
+  "keychain": false
+ },
+ {
+  "targets": [
+   [
+    "env",
+    {}
+   ]
+  ],
+  "recovery": "keychain",
+  "source": "builtin",
+  "strict": false,
+  "keychain": false
+ },
+ {
+  "targets": [
+   [
+    "keychain",
+    {}
+   ],
+   [
+    "env",
+    {}
+   ]
+  ],
+  "recovery": "keychain",
+  "source": "builtin",
+  "strict": false,
+  "keychain": true
+ },
+ {
+  "targets": [
+   [
+    "op",
+    {}
+   ]
+  ],
+  "recovery": "keychain",
+  "source": "cli",
+  "strict": false,
+  "keychain": false
+ },
+ {
+  "error": "keychain must be true or false (false: no Keychain copy unless a delivery fails)"
+ },
+ {
+  "error": ".keystand.json: keychain must be true or false"
+ }
+]

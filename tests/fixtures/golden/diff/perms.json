@@ -1,0 +1,114 @@
+[
+ {
+  "ok": true,
+  "value": [
+   "a:b",
+   "r2:read"
+  ]
+ },
+ {
+  "ok": false,
+  "error": "invalid permission 'R2': lowercase a-z 0-9 : . _ * - (max 64 chars), like r2:read"
+ },
+ {
+  "ok": false,
+  "error": "invalid permission 'a::b': lowercase a-z 0-9 : . _ * - (max 64 chars), like r2:read"
+ },
+ {
+  "ok": false,
+  "error": "invalid permission 'x@y': lowercase a-z 0-9 : . _ * - (max 64 chars), like r2:read"
+ },
+ {
+  "ok": false,
+  "error": "invalid permission 'sk_a1b2a1b2a1b2a1b2a1b2a1b2a1b2a1b2': lowercase a-z 0-9 : . _ * - (max 64 chars), like r2:read"
+ },
+ {
+  "ok": true,
+  "value": {
+   "a": "2",
+   "z": "1"
+  }
+ },
+ {
+  "ok": false,
+  "error": "invalid scope name 'Bad': lowercase a-z 0-9 _ . - (max 32 chars), like bucket"
+ },
+ {
+  "ok": true,
+  "value": [
+   "admin",
+   "r2:read",
+   "r2:write"
+  ]
+ },
+ {
+  "ok": true,
+  "value": {
+   "account": "x",
+   "bucket": "media",
+   "zone": "example.com"
+  }
+ },
+ {
+  "ok": false,
+  "error": "scope needs name=value, got 'novalue'"
+ },
+ {
+  "ok": true,
+  "value": true
+ },
+ {
+  "ok": true,
+  "value": false
+ },
+ {
+  "ok": true,
+  "value": true
+ },
+ {
+  "ok": true,
+  "value": [
+   "d1:read",
+   "bucket=logs"
+  ]
+ },
+ {
+  "ok": true,
+  "value": "r2:*,zone:dns:edit bucket=media,account=*"
+ },
+ {
+  "ok": true,
+  "value": "perms ?"
+ },
+ {
+  "ok": true,
+  "value": "(none)"
+ },
+ {
+  "ok": true,
+  "value": "a:b,r2:read;a=2,z=1"
+ },
+ {
+  "ok": true,
+  "value": "b32-oizdu4tfmfsdwytvmnvwk5b5nvswi2lb"
+ },
+ {
+  "ok": true,
+  "value": [
+   [
+    "r2:read"
+   ],
+   {
+    "bucket": "media"
+   }
+  ]
+ },
+ {
+  "ok": true,
+  "value": null
+ },
+ {
+  "ok": true,
+  "value": null
+ }
+]

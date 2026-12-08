@@ -1,0 +1,680 @@
+{
+ "_note": "What the Python build (keystand-py at commit 2ce80ba, its last) answered, frozen when it was removed. Keys: <command>:<digest of one input> (tests/deno/_frozen.ts). Edit an answer by hand only for an intended change.",
+ "answers": {
+  "facts:7522bc6fc521774d": {
+   "ok": true,
+   "value": {
+    "keystand_id": "bd3e44f381ec",
+    "keystand_site": "groq",
+    "keystand_account": "me@example.com",
+    "keystand_label": "keystand-recipe-bot",
+    "keystand_site_key_id": "key_01HZX",
+    "keystand_created": "2026-12-06",
+    "keystand_expires": "2027-03-06",
+    "keystand_state": "live",
+    "keystand_perms": "chat:write;",
+    "keystand_source": "site",
+    "keystand_made_on": "laptop",
+    "keystand_delivered": "env:GROQ_API_KEY, op:GROQ_API_KEY, gh-secret:GROQ_API_KEY",
+    "keystand_history": [
+     "2026-12-06  laptop  minted from groq (account me@example.com) -> env, keychain, op",
+     "2026-12-06  laptop  minted",
+     "2026-12-06  laptop  minted"
+    ],
+    "keystand_updated": "2026-12-06T10:02:00Z"
+   }
+  },
+  "facts:3a3bdfb54facb647": {
+   "ok": true,
+   "value": {
+    "keystand_id": "bd3e44f381ec",
+    "keystand_site": "groq",
+    "keystand_account": "me@example.com",
+    "keystand_label": "keystand-recipe-bot",
+    "keystand_site_key_id": "key_01HZX",
+    "keystand_created": "2026-12-06",
+    "keystand_expires": "2027-03-06",
+    "keystand_state": "rotating",
+    "keystand_perms": "chat:write;",
+    "keystand_source": "site",
+    "keystand_made_on": "laptop",
+    "keystand_delivered": "env:GROQ_API_KEY, op:GROQ_API_KEY, gh-secret:GROQ_API_KEY",
+    "keystand_history": [
+     "2026-12-06  laptop  minted from groq (account me@example.com) -> env, keychain, op",
+     "2026-12-06  laptop  minted",
+     "2026-12-06  laptop  minted"
+    ],
+    "keystand_updated": "2026-12-06T10:02:00Z"
+   }
+  },
+  "facts:ded1e447e442c5c5": {
+   "ok": true,
+   "value": {
+    "keystand_id": "bd3e44f381ec",
+    "keystand_site": "groq",
+    "keystand_account": "me@example.com",
+    "keystand_label": "keystand-recipe-bot",
+    "keystand_site_key_id": "key_01HZX",
+    "keystand_created": "2026-12-06",
+    "keystand_expires": "2026-12-10",
+    "keystand_state": "expiring",
+    "keystand_perms": "chat:write;",
+    "keystand_source": "site",
+    "keystand_made_on": "laptop",
+    "keystand_delivered": "env:GROQ_API_KEY, op:GROQ_API_KEY, gh-secret:GROQ_API_KEY",
+    "keystand_history": [
+     "2026-12-06  laptop  minted from groq (account me@example.com) -> env, keychain, op",
+     "2026-12-06  laptop  minted",
+     "2026-12-06  laptop  minted"
+    ],
+    "keystand_updated": "2026-12-06T10:02:00Z"
+   }
+  },
+  "facts:dfbb33b70fcccb47": {
+   "ok": true,
+   "value": {
+    "keystand_id": "bd3e44f381ec",
+    "keystand_site": "groq",
+    "keystand_created": "2026-12-06",
+    "keystand_expires": "2027-03-06",
+    "keystand_state": "live",
+    "keystand_perms": "chat:write;",
+    "keystand_source": "site",
+    "keystand_made_on": "laptop",
+    "keystand_delivered": "env:GROQ_API_KEY, op:GROQ_API_KEY, gh-secret:GROQ_API_KEY",
+    "keystand_history": [
+     "2026-12-06  laptop  minted from groq (account me@example.com) -> env, keychain, op",
+     "2026-12-06  laptop  minted",
+     "2026-12-06  laptop  minted"
+    ],
+    "keystand_updated": "2026-12-06T10:02:00Z"
+   }
+  },
+  "facts:7df6c4ae29ef7793": {
+   "ok": true,
+   "value": {
+    "keystand_id": "bd3e44f381ec",
+    "keystand_site": "groq",
+    "keystand_account": "me@example.com",
+    "keystand_label": "keystand-recipe-bot",
+    "keystand_site_key_id": "key_01HZX",
+    "keystand_created": "2026-12-06",
+    "keystand_expires": "2027-03-06",
+    "keystand_state": "live",
+    "keystand_perms": "chat:write;",
+    "keystand_source": "site",
+    "keystand_made_on": "laptop",
+    "keystand_delivered": "env:GROQ_API_KEY, op:GROQ_API_KEY, gh-secret:GROQ_API_KEY, vault:GROQ_API_KEY",
+    "keystand_minting": "laptop 2026-12-06T10:02:00Z",
+    "keystand_history": [
+     "2026-12-06  laptop  minted from groq (account me@example.com) -> env, keychain, op",
+     "2026-12-06  laptop  minted",
+     "2026-12-06  laptop  minted"
+    ],
+    "keystand_updated": "2026-12-06T10:02:00Z"
+   }
+  },
+  "facts:756e5f4804602070": {
+   "ok": true,
+   "value": {
+    "keystand_id": "bd3e44f381ec",
+    "keystand_site": "groq",
+    "keystand_account": "me@example.com",
+    "keystand_label": "keystand-recipe-bot",
+    "keystand_site_key_id": "abc:def",
+    "keystand_created": "2026-12-06",
+    "keystand_expires": "2027-03-06",
+    "keystand_state": "live",
+    "keystand_perms": "chat:write;",
+    "keystand_source": "discovered",
+    "keystand_made_on": "laptop",
+    "keystand_delivered": "env:GROQ_API_KEY, op:GROQ_API_KEY, gh-secret:GROQ_API_KEY",
+    "keystand_history": [
+     "2026-12-06  laptop  minted from groq (account me@example.com) -> env, keychain, op",
+     "2026-12-06  laptop  minted",
+     "2026-12-06  laptop  minted"
+    ],
+    "keystand_updated": "2026-12-06T10:02:00Z"
+   }
+  },
+  "facts:a03dbea542fbf0ae": {
+   "ok": true,
+   "value": {
+    "keystand_id": "bd3e44f381ec",
+    "keystand_site": "groq",
+    "keystand_state": "rotating",
+    "keystand_source": "pasted",
+    "keystand_updated": "2026-12-06T10:02:00Z"
+   }
+  },
+  "facts:c7bf8e030fbdb314": {
+   "ok": true,
+   "value": {
+    "keystand_id": "bd3e44f381ec",
+    "keystand_site": "groq",
+    "keystand_perms": "*;project=p1",
+    "keystand_updated": "2026-12-06T10:02:00Z"
+   }
+  },
+  "facts:e440af129dd4113b": {
+   "ok": true,
+   "value": {
+    "keystand_id": "bd3e44f381ec",
+    "keystand_site": "groq",
+    "keystand_account": "me@example.com",
+    "keystand_label": "keystand-recipe-bot",
+    "keystand_site_key_id": "key_01HZX",
+    "keystand_created": "2026-12-06",
+    "keystand_expires": "2027-03-06",
+    "keystand_state": "live",
+    "keystand_perms": "chat:write;",
+    "keystand_source": "site",
+    "keystand_made_on": "laptop",
+    "keystand_delivered": "env:GROQ_API_KEY, op:GROQ_API_KEY, gh-secret:GROQ_API_KEY",
+    "keystand_history": [
+     "2026-12-06  laptop  state changed n6",
+     "2026-12-07  laptop  state changed n7",
+     "2026-12-08  laptop  state changed n8",
+     "2026-12-09  laptop  state changed n9",
+     "2026-12-10  laptop  state changed n10",
+     "2026-12-11  laptop  state changed n11",
+     "2026-12-12  laptop  state changed n12",
+     "2026-12-13  laptop  state changed n13",
+     "2026-12-14  laptop  state changed n14",
+     "2026-12-15  laptop  state changed n15"
+    ],
+    "keystand_updated": "2026-12-06T10:02:00Z"
+   }
+  },
+  "facts:1b12553ddfa24e08": {
+   "ok": true,
+   "value": {
+    "keystand_updated": "2026-12-06T10:02:00Z"
+   }
+  },
+  "facts:2f155985450d969b": {
+   "ok": true,
+   "value": {
+    "keystand_id": "bd3e44f381ec",
+    "keystand_site": "groq",
+    "keystand_account": "me@example.com",
+    "keystand_label": "keystand-recipe-bot",
+    "keystand_site_key_id": "key_01HZX",
+    "keystand_created": "2026-12-06",
+    "keystand_expires": "2027-03-06",
+    "keystand_state": "live",
+    "keystand_perms": "chat:write;",
+    "keystand_source": "site",
+    "keystand_made_on": "laptop",
+    "keystand_delivered": "env:GROQ_API_KEY, op:GROQ_API_KEY, gh-secret:GROQ_API_KEY",
+    "keystand_updated": "2026-12-06T10:02:00Z",
+    "keystand_history": [
+     "2026-12-06  laptop  minted from groq (account me@example.com) -> env, keychain, op",
+     "2026-12-06  laptop  minted",
+     "2026-12-06  laptop  minted"
+    ]
+   }
+  },
+  "facts:b2e2766a8a186556": {
+   "ok": true,
+   "value": {
+    "keystand_id": "bd3e44f381ec",
+    "keystand_site": "groq",
+    "keystand_history": [
+     "2026-12-06  laptop  minted"
+    ]
+   }
+  },
+  "facts:8861a8c7c635c3c5": {
+   "ok": true,
+   "value": null
+  },
+  "facts:9a3bf209dd7d5c65": {
+   "ok": true,
+   "value": null
+  },
+  "facts:3321840f0daa148b": {
+   "ok": true,
+   "value": null
+  },
+  "facts:f692090978a216db": {
+   "ok": true,
+   "value": null
+  },
+  "facts:e209c60f09fdff61": {
+   "ok": true,
+   "value": {
+    "keystand_id": "bd3e44f381ec",
+    "keystand_site": "groq",
+    "keystand_expires": "2028-02-29",
+    "keystand_perms": "chat:write;project=p1",
+    "keystand_delivered": "env:GROQ_API_KEY, gh-secret:me/app",
+    "keystand_minting": "desk 2026-12-06T10:00",
+    "keystand_updated": "2026-12-06T10:02+05:30",
+    "keystand_history": [
+     "2026-12-06  desk  rotated -> n4",
+     "2026-12-06  desk  rotated -> n5",
+     "2026-12-06  desk  rotated -> n6",
+     "2026-12-06  desk  rotated -> n7",
+     "2026-12-06  desk  rotated -> n8",
+     "2026-12-06  desk  rotated -> n9",
+     "2026-12-06  desk  rotated -> n10",
+     "2026-12-06  desk  rotated -> n11",
+     "2026-12-06  desk  rotated -> n12",
+     "2026-12-06  desk  rotated -> n13"
+    ]
+   }
+  },
+  "facts:e79f6411572df6d6": {
+   "ok": true,
+   "value": {
+    "keystand_id": "bd3e44f381ec",
+    "keystand_site": "groq",
+    "keystand_account": "me@example.com",
+    "keystand_label": "keystand-recipe-bot",
+    "keystand_site_key_id": "key_01HZX",
+    "keystand_created": "2026-12-06",
+    "keystand_expires": "2027-03-06",
+    "keystand_state": "live",
+    "keystand_perms": "chat:write;",
+    "keystand_source": "site",
+    "keystand_made_on": "laptop",
+    "keystand_delivered": "env:GROQ_API_KEY, op:GROQ_API_KEY, gh-secret:GROQ_API_KEY",
+    "keystand_history": "2026-12-13  laptop  state changed n13\n2026-12-14  laptop  state changed n14\n2026-12-15  laptop  state changed n15",
+    "keystand_updated": "2026-12-06T10:02:00Z"
+   }
+  },
+  "facts:413d08f96654509b": {
+   "ok": true,
+   "value": {
+    "keystand_account": "me@example.com",
+    "keystand_label": "keystand-recipe-bot",
+    "keystand_site_key_id": "key_01HZX",
+    "keystand_created": "2026-12-06",
+    "keystand_expires": "2027-03-06",
+    "keystand_state": "live",
+    "keystand_source": "site",
+    "keystand_made_on": "laptop",
+    "keystand_delivered": "env:GROQ_API_KEY, op:GROQ_API_KEY, gh-secret:GROQ_API_KEY",
+    "keystand_updated": "2026-12-06T10:02:00Z"
+   }
+  },
+  "facts:8d32129595961621": {
+   "ok": true,
+   "value": {
+    "keystand_created": "2026-12-06",
+    "keystand_state": "live"
+   }
+  },
+  "facts:2c2c81c2a50be610": {
+   "ok": true,
+   "value": [
+    "2026-12-06  laptop  state changed n6",
+    "2026-12-07  laptop  state changed n7",
+    "2026-12-08  laptop  state changed n8",
+    "2026-12-09  laptop  state changed n9",
+    "2026-12-10  laptop  state changed n10",
+    "2026-12-11  laptop  state changed n11",
+    "2026-12-12  laptop  state changed n12",
+    "2026-12-13  laptop  state changed n13",
+    "2026-12-14  laptop  state changed n14",
+    "2026-12-15  laptop  state changed n15"
+   ]
+  },
+  "facts:95c9e89da010175f": {
+   "ok": true,
+   "value": [
+    "2026-12-01  laptop  state changed n1",
+    "2026-12-02  laptop  state changed n2",
+    "2026-12-03  laptop  state changed n3",
+    "2026-12-04  laptop  state changed n4",
+    "2026-12-05  laptop  state changed n5",
+    "2026-12-06  laptop  state changed n6",
+    "2026-12-07  laptop  state changed n7",
+    "2026-12-08  laptop  state changed n8",
+    "2026-12-09  laptop  state changed n9",
+    "2026-12-10  laptop  state changed n10",
+    "2026-12-11  laptop  state changed n11",
+    "2026-12-12  laptop  state changed n12",
+    "2026-12-13  laptop  state changed n13",
+    "2026-12-14  laptop  state changed n14",
+    "2026-12-15  laptop  state changed n15"
+   ]
+  },
+  "facts:085216b9c6087786": {
+   "ok": true,
+   "value": [
+    "2026-12-02  laptop  state changed n2",
+    "2026-12-03  laptop  state changed n3"
+   ]
+  },
+  "facts:37331072bd326a08": {
+   "ok": true,
+   "value": false
+  },
+  "facts:29ea6b7c2b95e873": {
+   "ok": true,
+   "value": true
+  },
+  "facts:33cc034f60f42d6b": {
+   "ok": true,
+   "value": true
+  },
+  "facts:f4f697b5dcc8e2ec": {
+   "ok": true,
+   "value": false
+  },
+  "facts:b2b038a73bb461bc": {
+   "ok": true,
+   "value": true
+  },
+  "facts:4f76714e768a5879": {
+   "ok": true,
+   "value": true
+  },
+  "facts:b5db3a7a10b11b5c": {
+   "ok": true,
+   "value": false
+  },
+  "facts:9ca66073305d14ca": {
+   "ok": true,
+   "value": true
+  },
+  "facts:6960fe97610223e1": {
+   "ok": true,
+   "value": false
+  },
+  "facts:fe40f7bdcc9a019b": {
+   "ok": true,
+   "value": "live"
+  },
+  "facts:3c6c546ba7c07d65": {
+   "ok": true,
+   "value": "expiring"
+  },
+  "facts:50c3328489d6e4e3": {
+   "ok": true,
+   "value": "live"
+  },
+  "facts:e3cd81c2ece93934": {
+   "ok": true,
+   "value": "revoked"
+  },
+  "facts:56a124647e901786": {
+   "ok": true,
+   "value": null
+  },
+  "facts:c85d2fd4ecc2a58f": {
+   "ok": true,
+   "value": null
+  },
+  "facts:b90d0f75980e27b3": {
+   "ok": true,
+   "value": "site"
+  },
+  "facts:e29de893d4052b47": {
+   "ok": true,
+   "value": null
+  },
+  "facts:01e21463b13cd4f3": {
+   "ok": true,
+   "value": "discovered"
+  },
+  "facts:d3fc3b36ed960d46": {
+   "ok": true,
+   "value": "keychain"
+  },
+  "facts:ab077ad919b8a937": {
+   "ok": true,
+   "value": null
+  },
+  "facts:84dbe2ed5b4b96d1": {
+   "ok": true,
+   "value": "vault:aws-sm"
+  },
+  "facts:f45125d470c6639a": {
+   "ok": true,
+   "value": "paste"
+  },
+  "facts:9e8b62c411d1cbc9": {
+   "ok": true,
+   "value": [
+    "env:GROQ_API_KEY",
+    "op:GROQ_API_KEY",
+    "gh-secret:GROQ_API_KEY",
+    "vault"
+   ]
+  },
+  "facts:8f9a3e9796dc3a7b": {
+   "ok": true,
+   "value": false
+  },
+  "facts:19445cb07f2833d1": {
+   "ok": true,
+   "value": false
+  },
+  "facts:737d9fc49175b55d": {
+   "ok": true,
+   "value": true
+  },
+  "facts:5cef74a12bd145a2": {
+   "ok": true,
+   "value": true
+  },
+  "facts:2d9d9fa11cfe619b": {
+   "ok": true,
+   "value": true
+  },
+  "facts:c032b0ff4da97eb0": {
+   "ok": true,
+   "value": false
+  },
+  "facts:3bdb4d2d7359c1a9": {
+   "ok": true,
+   "value": true
+  },
+  "facts:163957f6c64a9e52": {
+   "ok": true,
+   "value": true
+  },
+  "facts:562843e56f0deaa5": {
+   "ok": true,
+   "value": true
+  },
+  "facts:d1ad1b5ff63be921": {
+   "ok": true,
+   "value": false
+  },
+  "facts:42910b087090b171": {
+   "ok": true,
+   "value": [
+    "desk",
+    "2026-12-06T09:59:00Z"
+   ]
+  },
+  "facts:5d1beb65266ff3b7": {
+   "ok": true,
+   "value": null
+  },
+  "facts:7681973cfba22e33": {
+   "ok": true,
+   "value": null
+  },
+  "facts:4dbc1ed1d16d18e9": {
+   "ok": true,
+   "value": null
+  },
+  "facts:e4f5737e9c5eed3c": {
+   "ok": true,
+   "value": [
+    "desk",
+    "2026-12-06T10:02:30Z"
+   ]
+  },
+  "facts:0a8d9a834c6ad094": {
+   "ok": true,
+   "value": null
+  },
+  "facts:b1754bc7443860f8": {
+   "ok": true,
+   "value": "Neels-MacBook-Pro"
+  },
+  "facts:cb53809720719fcf": {
+   "ok": true,
+   "value": "my-box"
+  },
+  "facts:034366d8acfc86c0": {
+   "ok": true,
+   "value": null
+  },
+  "facts:8ad9e84b2c277015": {
+   "ok": true,
+   "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  "facts:cbf517a242483481": {
+   "ok": true,
+   "value": "laptop"
+  },
+  "facts:860247268a1d14b0": {
+   "ok": true,
+   "value": "Neels-MacBook-Pro"
+  },
+  "facts:cec6c61d076865b7": {
+   "ok": true,
+   "value": "desk"
+  },
+  "facts:6f24be2d4095b047": {
+   "ok": true,
+   "value": "machine"
+  },
+  "facts:b7a3270b77889e86": {
+   "ok": true,
+   "value": "desk"
+  },
+  "facts:32e346d7ac0ecc8c": {
+   "ok": true,
+   "value": {
+    "id": "bd3e44f381ec",
+    "site": "groq",
+    "status": "active",
+    "label": "keystand-recipe-bot",
+    "account": "me@example.com",
+    "profile": null,
+    "createdAt": "2026-12-06T00:00:00+00:00",
+    "v": 2,
+    "pointers": [],
+    "pending": [],
+    "via": "vault:op",
+    "validUntil": "2027-03-06",
+    "sharedSource": "site",
+    "madeOn": "laptop",
+    "siteKeyIdHint": "key_01HZX",
+    "perms": [
+     "chat:write"
+    ],
+    "scope": {},
+    "permsSource": "import",
+    "permsAt": "2026-12-07T00:00:00+00:00",
+    "history": [
+     {
+      "at": "2026-12-06",
+      "machine": "laptop",
+      "event": "minted",
+      "detail": "from groq (account me@example.com) -> env, keychain, op"
+     },
+     {
+      "at": "2026-12-06",
+      "machine": "laptop",
+      "event": "minted"
+     },
+     {
+      "at": "2026-12-06",
+      "machine": "laptop",
+      "event": "minted"
+     }
+    ]
+   }
+  },
+  "facts:6c68267af23e8598": {
+   "ok": true,
+   "value": {
+    "id": "bd3e44f381ec",
+    "site": "groq",
+    "status": "active",
+    "label": null,
+    "account": null,
+    "profile": null,
+    "createdAt": "2026-12-07T00:00:00+00:00",
+    "v": 2,
+    "pointers": [],
+    "pending": [],
+    "via": "import",
+    "history": []
+   }
+  },
+  "facts:f1b65e8772b7c524": {
+   "ok": true,
+   "value": [
+    {
+     "at": "2026-12-06",
+     "machine": "desk",
+     "event": "row confirmed",
+     "detail": "on groq"
+    }
+   ]
+  },
+  "facts:846ef5f6f9272bd8": {
+   "ok": true,
+   "value": "from groq -> env"
+  },
+  "facts:84dea0c35f4c5a1c": {
+   "ok": true,
+   "value": true
+  },
+  "facts:333b24f73d73be47": {
+   "ok": true,
+   "value": false
+  },
+  "facts:6dcf7ac97736fbf0": {
+   "ok": true,
+   "value": false
+  },
+  "facts:d0beef637b59051f": {
+   "ok": true,
+   "value": true
+  },
+  "facts:d7f1d237f940255b": {
+   "ok": true,
+   "value": false
+  },
+  "facts:49ba2da0f6763347": {
+   "ok": true,
+   "value": {
+    "history": [
+     {
+      "at": "2026-12-06T10:02:00Z",
+      "machine": "desk",
+      "event": "row confirmed",
+      "detail": "on groq by a human pick"
+     }
+    ]
+   }
+  },
+  "facts:7f227fddad541161": {
+   "ok": true,
+   "value": {
+    "history": [
+     {
+      "at": "2026-12-06T10:02:00Z",
+      "machine": "machine",
+      "event": "revoked"
+     }
+    ]
+   }
+  },
+  "facts:afffb989f1643fa5": {
+   "ok": false,
+   "error": "ValueError"
+  }
+ }
+}

@@ -1,14 +1,15 @@
-// The last keystand-py commands on keystand (src/cli/port.ts, src/helper/drive.ts): the helper in process on a random
+// Commands ported from the old Python build (src/cli/port.ts, src/helper/drive.ts): the helper in process on a random
 // port with a scripted paired fake extension (tests/deno/manual_test.ts pattern), temp HOME, fake store CLIs first on
-// PATH; and the plain CLI commands side by side with the Python build (output equal where comparable).
+// PATH; and the plain CLI commands against goldens of the old Python build's output (tests/deno/_golden.ts).
 //   - the Cloudflare token creator, minted through the browser, goes only to the recovery store (any --to)
 //   - drive: readkey needs an approved `click <ref> --mint`; the key goes to the stores, never back; rowclick with a
 //     delete-like label asks the popup first (denied: nothing clicked); closetabs only on the session's domains;
 //     reload reaches the extension
-//   - recipes, recipe rm, recipe submit = keystand-py; gmail points to gmail-code; recipe bundle = the Python bytes
+//   - recipes, recipe rm, recipe submit = the golden; gmail points to gmail-code; recipe bundle is reproducible
 import { assert, assertEquals } from "./_assert.ts";
-import { allowTestRoots, fakeTools, pyCli, readJson, ROOT, tempHome, tsCli } from "./_helpers.ts";
+import { allowTestRoots, fakeTools, ROOT, tempHome, tsCli } from "./_helpers.ts";
 import { startHelper } from "../../src/helper/server.ts";
+import { golden } from "./_golden.ts";
 import { issueUrl, quotePlus } from "../../src/cli/port.ts";
 
 allowTestRoots();
@@ -307,59 +308,66 @@ Deno.test({
   },
 });
 
-Deno.test("issue links: quote_plus and the prefilled form equal the Python build's", async () => {
+Deno.test("issue links: quote_plus and the prefilled form (urlencode's encoding, as the issue forms expect)", () => {
   assertEquals(quotePlus("a b/c?d=é&~_.-!*'()"), "a+b%2Fc%3Fd%3D%C3%A9%26~_.-%21%2A%27%28%29");
-  const py = new TextDecoder().decode(
-    (await new Deno.Command("python3", {
-      args: [
-        "-c",
-        "import urllib.parse,sys;print(urllib.parse.urlencode({'template':'t.yml','title':'[recipe] x'," +
-        "'recipe':'{\\n  \"a\": \"é b\"\\n}'}))",
-      ],
-      stdout: "piped",
-    }).output()).stdout,
-  ).trim();
-  assertEquals(issueUrl("t.yml", "[recipe] x", { recipe: '{\n  "a": "é b"\n}' }).split("?")[1], py);
+  // what Python's urllib.parse.urlencode gave for the same form (frozen when the Python build was removed)
+  assertEquals(
+    issueUrl("t.yml", "[recipe] x", { recipe: '{\n  "a": "é b"\n}' }).split("?")[1],
+    "template=t.yml&title=%5Brecipe%5D+x&recipe=%7B%0A++%22a%22%3A+%22%C3%A9+b%22%0A%7D",
+  );
 });
 
-Deno.test("cli: recipes, recipe rm and recipe submit print what keystand-py prints; gmail points to gmail-code", async () => {
+Deno.test("cli: recipes, recipe rm and recipe submit print what the golden says; gmail points to gmail-code", async () => {
   const home = await tempHome();
   const kr = `${home}/.keyrack`;
   await Deno.mkdir(`${kr}/recipes`, { recursive: true });
-  const groq = await readJson(`${ROOT}/recipes/groq.json`);
-  groq.note = "my own note; user@example.com";
-  await Deno.writeTextFile(`${kr}/recipes/groq.json`, JSON.stringify(groq));
-  for (const args of [["recipe", "submit", "groq"], ["recipe", "submit", "nope"], ["recipe", "rm", "nope"]]) {
-    const py = await pyCli(args, home), ts = await tsCli(args, home);
-    assertEquals([ts.code, ts.stdout, ts.stderr], [py.code, py.stdout, py.stderr], args.join(" "));
+  const CMDS = [["recipe", "submit", "groq"], ["recipe", "submit", "nope"], ["recipe", "rm", "nope"]];
+  // what keystand-py printed for the same user recipe (a frozen copy of groq.json; tests/deno/_golden.ts)
+  const g = await golden<{ groq: any; runs: [number, string, string][]; rm: [number, string] }>(
+    "port/recipe-submit-rm",
+    { "<<HOME>>": home },
+  );
+  await Deno.writeTextFile(`${kr}/recipes/groq.json`, JSON.stringify(g.groq));
+  for (const [i, args] of CMDS.entries()) {
+    const ts = await tsCli(args, home);
+    assertEquals([ts.code, ts.stdout, ts.stderr], g.runs[i], args.join(" "));
   }
   const rs = await tsCli(["recipes"], home);
   assertEquals(rs.code, 0);
   assert(rs.stdout.split("\n").includes("groq"), rs.stdout);
-  const pyRm = await pyCli(["recipe", "rm", "groq"], home);
-  await Deno.writeTextFile(`${kr}/recipes/groq.json`, JSON.stringify(groq));
   const tsRm = await tsCli(["recipe", "rm", "groq"], home);
-  assertEquals([tsRm.code, tsRm.stdout], [pyRm.code, pyRm.stdout]);
+  assertEquals([tsRm.code, tsRm.stdout], g.rm);
   const gm = await tsCli(["gmail", "check", "me@example.com"], home);
   assertEquals(gm.code, 2);
   assert(gm.stderr.includes("keystand gmail-code"), gm.stderr);
 });
 
-Deno.test("cli: recipe bundle writes the same feed file as keystand-py (version pinned; commit given)", async () => {
+Deno.test("cli: recipe bundle writes the feed file tools/feed_publish.ts builds, the same bytes every time", async () => {
+  // (byte-identical to keystand-py's bundler on 2026-12-08, when the Python build was removed)
   const home = await tempHome();
   const out = await Deno.makeTempDir({ prefix: "keystand-bundle-" });
   allowTestRoots(out);
-  const py = await pyCli(["recipe", "bundle", "--out", `${out}/py`, "--version", "202612070000"], home);
-  assertEquals(py.code, 0, py.stderr);
-  const pyB = await readJson(`${out}/py/recipes.json`);
-  const ts = await tsCli(
-    ["recipe", "bundle", "--out", `${out}/ts`, "--version", "202612070000", "--commit", pyB.commit],
-    home,
-  );
-  assertEquals(ts.code, 0, ts.stderr);
+  const commit = "0123456789abcdef0123456789abcdef01234567";
+  const runs = [];
+  for (const d of ["a", "b"]) {
+    const r = await tsCli(
+      ["recipe", "bundle", "--out", `${out}/${d}`, "--version", "202612070000", "--commit", commit],
+      home,
+    );
+    assertEquals(r.code, 0, r.stderr);
+    runs.push(r);
+  }
+  const a = await Deno.readTextFile(`${out}/a/recipes.json`);
+  assertEquals(await Deno.readTextFile(`${out}/b/recipes.json`), a);
+  const pub = await import("../../tools/feed_publish.ts");
+  const built = await pub.buildBundle({ recipesDir: `${ROOT}/recipes`, version: 202612070000, commit });
+  assertEquals(new TextDecoder().decode(built.bytes), a);
+  const b = JSON.parse(a);
+  assertEquals([b.version, b.commit], [202612070000, commit]);
+  const sites = Object.keys(b.recipes).sort();
+  assert(sites.length > 10 && sites.includes("groq"), sites.join(","));
   assertEquals(
-    await Deno.readTextFile(`${out}/ts/recipes.json`),
-    await Deno.readTextFile(`${out}/py/recipes.json`),
+    runs[0].stdout.replace(`${out}/a`, "OUT"),
+    `keystand: wrote OUT/recipes.json: version 202612070000, ${sites.length} recipes (${sites.join(", ")})\n`,
   );
-  assertEquals(ts.stdout.replace(`${out}/ts`, "OUT"), py.stdout.replace(`${out}/py`, "OUT"));
 });

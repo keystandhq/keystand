@@ -1,8 +1,8 @@
-// The SQLite ledger (src/core/db.ts): migration from ledger.json, byte-identical export for the Python build,
-// re-import of Python writes (SQLite-only rows survive), the shared flock, refusals (validation and CHECKs),
+// The SQLite ledger (src/core/db.ts): migration from ledger.json, byte-identical export (the bytes the Python build
+// wrote), re-import of outside writes (SQLite-only rows survive), the shared flock, refusals (validation and CHECKs),
 // 0600 files, and the match / scan / discover tables. All in temp HOMEs.
 import { assert, assertEquals, assertRejects } from "./_assert.ts";
-import { allowTestRoots, FIX, oracle, ROOT, runEnv, tempHome } from "./_helpers.ts";
+import { allowTestRoots, FIX, ROOT, tempHome } from "./_helpers.ts";
 import { Ledger, parse, PATHLIKE, serialize } from "../../src/core/ledger.ts";
 import { dumps } from "../../src/core/pyjson.ts";
 import {
@@ -130,7 +130,7 @@ Deno.test("first use: imports ledger.json, keeps it, writes .v2.bak once (0600);
   }
 });
 
-Deno.test("export is byte-identical to Ledger.save; the Python oracle loads it back", async () => {
+Deno.test("export is byte-identical to Ledger.save and to the frozen Python bytes", async () => {
   const fixture = JSON.parse(await Deno.readTextFile(`${FIX}/deno/ledger.json`));
   const h = await home([...fixture, ...synthetic()]);
   const lg = openLedger(h);
@@ -152,9 +152,10 @@ Deno.test("export is byte-identical to Ledger.save; the Python oracle loads it b
     assert(!exported.includes("d1d1d1d1d1d1"), "SQLite-only row not exported");
     assertEquals(await mode(`${h}/ledger.json`), 0o600);
     assertEquals(await mode(`${h}/keystand.db`), 0o600);
-    const py = await oracle<Obj[]>("ledger", [parse(exported)]);
-    assert(py[0].error === undefined, py[0].error);
-    assertEquals(py[0].text, exported, "Python writes the same bytes for what it loaded");
+    // the bytes the Python build's Ledger.save wrote for this same ledger (frozen at 2ce80ba when it was removed)
+    const golden = await Deno.readTextFile(`${ROOT}/tests/fixtures/golden/db_export_ledger.json`);
+    assertEquals(exported, golden, "the same bytes the Python build wrote");
+    assertEquals(serialize(parse(exported)), exported, "a load and save round trip keeps the bytes");
     // explicit export/import/status
     assertEquals(await exportJson(h), { exported: fixture.length + 2, sqliteOnly: 1 });
     assertEquals(await Deno.readTextFile(`${h}/ledger.json`), exported);
@@ -171,7 +172,7 @@ Deno.test("export is byte-identical to Ledger.save; the Python oracle loads it b
   }
 });
 
-Deno.test("a Python write to ledger.json is picked up on the next load; SQLite-only rows survive", async () => {
+Deno.test("an outside write to ledger.json is picked up on the next load; SQLite-only rows survive", async () => {
   const h = await home(synthetic());
   const lg = openLedger(h);
   try {
@@ -180,7 +181,7 @@ Deno.test("a Python write to ledger.json is picked up on the next load; SQLite-o
       es.push(trackedNoPointers("t1t1t1t1t1t1"));
       es.push({ id: "gone00000000", site: "x", status: "active", v: 2, pointers: [], pending: [] });
     });
-    // simulated Python write: change one entry, delete one, add one (Python json.dumps bytes)
+    // an outside write: change one entry, delete one, add one (json.dumps-style bytes)
     const py = parse(await Deno.readTextFile(`${h}/ledger.json`));
     assertEquals(py.map((e) => e.id), ["s1s1s1s1s1s1", "gone00000000"]);
     py[0].status = "revoked";
@@ -192,30 +193,18 @@ Deno.test("a Python write to ledger.json is picked up on the next load; SQLite-o
     assertEquals(es[0].status, "revoked");
     assertEquals((await lg.status()).inSync, true);
 
-    // the real Python Ledger.edit (same flock), then a TS edit on top
-    const script = [
-      "import sys; sys.path.insert(0, sys.argv[1])",
-      "from kgstores.ledger import Ledger",
-      "with Ledger(sys.argv[2]).edit() as es:",
-      "    es[0]['label'] = 'from-python'",
-    ].join("\n");
-    const r = await runEnv("python3", ["-c", script, ROOT, `${h}/ledger.json`], { PATH: Deno.env.get("PATH")! }, h);
-    assertEquals(r.code, 0, r.stderr);
+    // another writer's JSON-only Ledger (src/core/ledger.ts, same file and flock), then an edit on top
+    await new Ledger(`${h}/ledger.json`).edit((es) => void (es[0].label = "from-json"));
     await lg.edit((es) => void (es[1].label = "from-ts"));
     const after = await lg.load();
     assertEquals(after.map((e) => [e.id, e.label ?? null]), [
-      ["s1s1s1s1s1s1", "from-python"],
+      ["s1s1s1s1s1s1", "from-json"],
       ["p2p2p2p2p2p2", "from-ts"],
       ["d1d1d1d1d1d1", null],
       ["t1t1t1t1t1t1", null],
     ]);
-    const check = [
-      "import sys, json; sys.path.insert(0, sys.argv[1])",
-      "from kgstores.ledger import Ledger",
-      "print(json.dumps([e['id'] for e in Ledger(sys.argv[2]).load()]))",
-    ].join("\n");
-    const r2 = await runEnv("python3", ["-c", check, ROOT, `${h}/ledger.json`], { PATH: Deno.env.get("PATH")! }, h);
-    assertEquals(JSON.parse(r2.stdout), ["s1s1s1s1s1s1", "p2p2p2p2p2p2"]);
+    // the exported ledger.json holds only the JSON-visible rows (SQLite-only rows stay out of it)
+    assertEquals((await new Ledger(`${h}/ledger.json`).load()).map((e) => e.id), ["s1s1s1s1s1s1", "p2p2p2p2p2p2"]);
 
     // a JSON entry with the id of a SQLite-only row wins over it
     const withD = parse(await Deno.readTextFile(`${h}/ledger.json`));
@@ -248,7 +237,7 @@ Deno.test("concurrent edits under the shared lock don't lose updates (one connec
     await Promise.all([bump(a, 1), bump(b, 2), bump(a, 3), bump(b, 4), bump(a, 5)]);
     assertEquals((await a.load())[0].count, 15);
     assertEquals(parse(await Deno.readTextFile(`${h}/ledger.json`))[0].count, 15);
-    // and against a plain JSON Ledger.edit on the same file (the same flock the Python build takes)
+    // and against a plain JSON Ledger.edit on the same file (the same flock)
     const json = new Ledger(`${h}/ledger.json`);
     await Promise.all([
       bump(a, 10),
@@ -314,7 +303,7 @@ Deno.test("refusals: a path anywhere in an entry, invalid perms, v1 writes, dupl
     lg.close();
   }
 
-  // a ledger.json with a path outside pointers (Python allows it) is refused on import, not silently copied
+  // a ledger.json with a path outside pointers (the old Python build allowed it) is refused on import, not silently copied
   const bad = await home([{ id: "b", v: 2, note: "'/Users/x/y'", pointers: [] }]);
   const lgb = openLedger(bad);
   try {
@@ -329,7 +318,7 @@ Deno.test("refusals: a path anywhere in an entry, invalid perms, v1 writes, dupl
   try {
     assertEquals((await lg1.load())[0].id, "old1old1old1");
     assert(await lg1.needsMigration());
-    await assertRejects(() => lg1.edit(() => {}), "old format; run the Python `keystand-py list` once");
+    await assertRejects(() => lg1.edit(() => {}), "old format (v1); run `keystand sync` once");
     await assertRejects(() => exportJson(v1), "old format");
     assertEquals(parse(await Deno.readTextFile(`${v1}/ledger.json`)), [{
       id: "old1old1old1",

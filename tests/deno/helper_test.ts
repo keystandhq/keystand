@@ -1,6 +1,6 @@
 // keystand's helper (src/helper/server.ts) on a random port, with a scripted fake extension: pairing, the
 // 401 wall, the session-bound drive surface (Phase 2 hardening 1-6), jobs and engine gating, check, feed pull.
-// Temp HOME only; nothing here talks to 8798 or 8799; fake `security` (tests/fakes/fakecli.py) on PATH.
+// Temp HOME only; nothing here talks to 8798 or 8799; fake `security` (tests/fakes/) on PATH.
 import { assert, assertEquals } from "./_assert.ts";
 import { allowTestRoots, fakeTools, ROOT } from "./_helpers.ts";
 import { sha256, startHelper } from "../../src/helper/server.ts";

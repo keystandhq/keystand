@@ -1,4 +1,4 @@
-// Port of tests/test_store_contract.py: the contract every store passes, against fake CLIs (tests/fakes/fakecli.py)
+// The contract every store passes, against fake CLIs (tests/fakes/)
 // or in-process fake REST servers. No real vault, no network beyond 127.0.0.1.
 // For each store: status ready / not installed / logged out; store returns a pointer with no secret and no path; the
 // secret is never in argv or env (stdin, a deleted 0600 temp file, or an HTTPS body); store is idempotent; a
@@ -464,7 +464,7 @@ Deno.test("registry: no generic stores", () => {
   for (const bad of ["webhook", "http", "exec", "script", "command", "plugin"]) assert(!(bad in STORES), bad);
 });
 
-Deno.test("registry matches src/core/stores_table.json (the Python export)", async () => {
+Deno.test("registry matches src/core/stores_table.json", async () => {
   const table = JSON.parse(await Deno.readTextFile(`${ROOT}/src/core/stores_table.json`));
   assertEquals(ORDER, table.order);
   for (const name of ORDER) {

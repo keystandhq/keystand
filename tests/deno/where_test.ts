@@ -1,11 +1,12 @@
-// keyrack where (src/helper/where.ts, storeview.ts, projectscan.ts; tests/test_where.py WhereCliTest and the where
-// parts of tests/test_cli_stores.py). Temp HOMEs, temp project folders and the fake CLIs (tests/fakes/fakecli.py)
-// only; Python is the oracle for detection, certainty and the small helpers. The rule checked everywhere: no key value
+// keyrack where (src/helper/where.ts, storeview.ts, projectscan.ts; ported from the Python build's where
+// tests). Temp HOMEs, temp project folders and the fake CLIs (tests/fakes/fakecli.ts) only; the Python build's
+// answers for detection, certainty and the small helpers are goldens (tests/fixtures/golden/where/). The rule checked everywhere: no key value
 // (or a long piece of one) in any output.
 // deno-lint-ignore-file no-explicit-any
 import { assert, assertEquals } from "./_assert.ts";
-import { allowTestRoots, ROOT, runEnv, tempHome } from "./_helpers.ts";
+import { allowTestRoots, tempHome, writeFakeWrappers } from "./_helpers.ts";
 import { assertClean, gitIn, KEY, KEY2 } from "./_wherekit.ts";
+import { golden } from "./_golden.ts";
 import { Config } from "../../src/core/config.ts";
 import { Ledger } from "../../src/core/ledger.ts";
 import * as FP from "../../src/helper/fingerprint.ts";
@@ -48,19 +49,13 @@ function fakePathTest(name: string, fn: () => Promise<void>) {
   });
 }
 
-/** Fake CLI wrappers in <home>/fakebin (as tests/_kg.py), first on PATH for this test, and a runner that only ever
+/** Fake CLI wrappers in <home>/fakebin, first on PATH for this test, and a runner that only ever
  * runs those. */
 async function makeFakes(home: string): Promise<{ run: RunFn; state: string }> {
   const bin = `${home}/fakebin`, state = `${home}/fakestate`;
   await Deno.mkdir(bin, { recursive: true });
   await Deno.mkdir(state, { recursive: true });
-  for (const t of TOOLS) {
-    await Deno.writeTextFile(
-      `${bin}/${t}`,
-      `#!/bin/sh\nexec python3 "${ROOT}/tests/fakes/fakecli.py" "${state}" "${t}" "$@"\n`,
-    );
-    await Deno.chmod(`${bin}/${t}`, 0o755);
-  }
+  await writeFakeWrappers(bin, state, TOOLS);
   Deno.env.set("PATH", `${bin}:${Deno.env.get("PATH") ?? "/usr/bin:/bin"}`); // restored by fakePathTest
   const run: RunFn = (argv, o = {}) => {
     const name = argv[0].slice(argv[0].lastIndexOf("/") + 1);
@@ -70,65 +65,45 @@ async function makeFakes(home: string): Promise<{ run: RunFn; state: string }> {
   return { run, state };
 }
 
-async function py(code: string, input: unknown, home: string): Promise<any> {
-  const r = await runEnv(
-    "python3",
-    ["-c", `import sys, json\nsys.path.insert(0, ${JSON.stringify(ROOT)})\n${code}`],
-    { PATH: Deno.env.get("PATH") ?? "/usr/bin:/bin", HOME: home },
-    home,
-    JSON.stringify(input),
-  );
-  if (r.code !== 0) throw new Error(r.stderr);
-  return JSON.parse(r.stdout);
-}
+// ---------------- pure parts, against the Python build's answers (goldens) ----------------
 
-// ---------------- pure parts, against Python ----------------
-
-fakePathTest("storeview: ts, rank, ptr_name, ptr_matches_target, recipe_names match Python", async () => {
-  const home = await tempHome();
-  const times = [
-    "2026-12-05T10:00:00Z",
-    "2026-12-05T10:00:00+00:00",
-    "2026-12-05T10:00:00",
-    "2026-12-05T10:00:00.123456+05:30",
-    "2026-12-05 10:00",
-    "2026-12-05",
-    "2026-02-30T00:00:00Z",
-    "nope",
-    null,
-    "2026-12-05T10:00:00-08:00",
-  ];
-  const ptrs = [
-    [{ store: "env", loc: "p-12345678:.env:EXAMPLE_API_KEY", scope: { project: "p-12345678" } }, "env", {
-      project: "p-12345678",
-    }],
-    [{ store: "gh-secret", loc: "me/app:X", name: "X", scope: { repo: "me/app" } }, "gh-secret", { repo: "me/app" }],
-    [{ store: "gh-secret", loc: "me/app:X", scope: { repo: "me/app" } }, "gh-secret", { repo: "other/app" }],
-    [{ store: "gh-secret", loc: "me/app:X", scope: {} }, "gh-secret", { repo: "other/app", _root: "/x" }],
-    [{ store: "fly", loc: "Y" }, "fly", { app: "a" }],
-    [{ store: "fly", loc: "Y" }, "vercel", {}],
-  ];
-  const recipes = { a: { envVar: "A_KEY", envAliases: ["A_TOKEN", 3] }, b: {} };
-  const want = await py(
-    `from kgstores import stores as H
-d = json.load(sys.stdin)
-ts = [H.ts(t) for t in d["times"]]
-print(json.dumps({"ts": [t.timestamp() * 1000 if t else None for t in ts],
-  "rank": [H.rank(c) for c in d["certs"]], "confirmed": [H.confirmed(c) for c in d["certs"]],
-  "name": [H.ptr_name(p) for p, _, _ in d["ptrs"]], "match": [H.ptr_matches_target(p, s, o) for p, s, o in d["ptrs"]],
-  "recipes": [sorted(H.recipe_names(d["recipes"], s)) for s in ("a", "b", "c")]}))`,
-    { times, certs: [...SV.CERTAINTY, "mask", null], ptrs, recipes },
-    home,
-  );
-  assertEquals({
-    ts: times.map((t) => SV.ts(t)),
-    rank: [...SV.CERTAINTY, "mask", null].map(SV.rank),
-    confirmed: [...SV.CERTAINTY, "mask", null].map(SV.confirmed),
-    name: ptrs.map(([p]) => SV.ptrName(p as any)),
-    match: ptrs.map(([p, s, o]) => SV.ptrMatchesTarget(p as any, s as string, o as any)),
-    recipes: ["a", "b", "c"].map((s) => [...SV.recipeNames(recipes, s)].sort()),
-  }, want);
-});
+fakePathTest(
+  "storeview: ts, rank, ptr_name, ptr_matches_target, recipe_names match the Python build (goldens)",
+  async () => {
+    const times = [
+      "2026-12-05T10:00:00Z",
+      "2026-12-05T10:00:00+00:00",
+      "2026-12-05T10:00:00",
+      "2026-12-05T10:00:00.123456+05:30",
+      "2026-12-05 10:00",
+      "2026-12-05",
+      "2026-02-30T00:00:00Z",
+      "nope",
+      null,
+      "2026-12-05T10:00:00-08:00",
+    ];
+    const ptrs = [
+      [{ store: "env", loc: "p-12345678:.env:EXAMPLE_API_KEY", scope: { project: "p-12345678" } }, "env", {
+        project: "p-12345678",
+      }],
+      [{ store: "gh-secret", loc: "me/app:X", name: "X", scope: { repo: "me/app" } }, "gh-secret", { repo: "me/app" }],
+      [{ store: "gh-secret", loc: "me/app:X", scope: { repo: "me/app" } }, "gh-secret", { repo: "other/app" }],
+      [{ store: "gh-secret", loc: "me/app:X", scope: {} }, "gh-secret", { repo: "other/app", _root: "/x" }],
+      [{ store: "fly", loc: "Y" }, "fly", { app: "a" }],
+      [{ store: "fly", loc: "Y" }, "vercel", {}],
+    ];
+    const recipes = { a: { envVar: "A_KEY", envAliases: ["A_TOKEN", 3] }, b: {} };
+    const want = await golden("where/storeview-pure");
+    assertEquals({
+      ts: times.map((t) => SV.ts(t)),
+      rank: [...SV.CERTAINTY, "mask", null].map(SV.rank),
+      confirmed: [...SV.CERTAINTY, "mask", null].map(SV.confirmed),
+      name: ptrs.map(([p]) => SV.ptrName(p as any)),
+      match: ptrs.map(([p, s, o]) => SV.ptrMatchesTarget(p as any, s as string, o as any)),
+      recipes: ["a", "b", "c"].map((s) => [...SV.recipeNames(recipes, s)].sort()),
+    }, want);
+  },
+);
 
 /** A store for certainty() tests: lists rows, reads values only when listBy = "value". */
 function fakeStore(listBy: any, o: { values?: Record<string, string>; digestVerified?: boolean } = {}): Store {
@@ -149,7 +124,6 @@ function fakeStore(listBy: any, o: { values?: Record<string, string>; digestVeri
 }
 
 fakePathTest("storeview: certainty matches Python (value, digest, delivery, name+date, none)", async () => {
-  const home = await tempHome();
   const sha = await new Secret(KEY).sha256();
   const sha2 = await new Secret(KEY2).sha256();
   const created = "2026-12-05T10:00:00+00:00";
@@ -173,27 +147,7 @@ fakePathTest("storeview: certainty matches Python (value, digest, delivery, name
     ["name", false, { name: "F", updated: "garbage" }, null, true],
   ];
   const values = { A: KEY, B: KEY2 };
-  const want = await py(
-    `from kgstores import stores as H
-from kgstores.base import Secret, NotSupported
-d = json.load(sys.stdin)
-out = []
-for lb, dv, row, ptr, known in d["cases"]:
-    class F:
-        list_by = lb
-        digest_verified = dv
-        def held_secret(self, row):
-            v = d["values"].get(row["name"])
-            if v is None:
-                raise NotSupported()
-            return Secret(v)
-        def digest(self, s):
-            return s.sha256().upper()
-    out.append(H.certainty(F(), row, d["entry"], ptr, (lambda e: Secret(d["key"])) if known else (lambda e: None)))
-print(json.dumps(out))`,
-    { cases, values, entry, key: KEY },
-    home,
-  );
+  const want = await golden("where/certainty");
   const got = [];
   for (const [lb, dv, row, ptr, known] of cases) {
     got.push(
@@ -256,16 +210,7 @@ fakePathTest("projectscan + detect: same as Python project.scan and stores.detec
   const root = `${home}/repo`;
   await Deno.mkdir(root);
   await markerRepo(root);
-  const want = await py(
-    `from kgstores import project as P, stores as H
-root = json.load(sys.stdin)
-sc = P.scan(root)
-print(json.dumps({"scan": {k: v for k, v in sc.items() if k != "start"}, "detect": H.detect(root, sc),
-  "table": H.detect_table(root), "github": H.detect_github(root, "me/app"), "misc": H.detect_misc(root),
-  "repo": P.github_repo(root)}))`,
-    root,
-    home,
-  );
+  const want = await golden("where/projectscan-detect", { "<root>": root, "<realroot>": Deno.realPathSync(root) });
   const sc = await P.scan(root);
   const got = {
     scan: sc,
@@ -381,17 +326,7 @@ fakePathTest("where: unknown and ambiguous references", async () => {
   assertEquals([e2, hits2.length], [null, 2]);
   assertEquals(prob2, "2 keys are labelled svc-a; give the key id (keyrack list --label svc-a)");
   // the Python resolve on the same entries agrees
-  const want = await py(
-    `from kgstores import where as W
-d = json.load(sys.stdin)
-out = []
-for ref in d["refs"]:
-    e, prob, hits = W.resolve(d["entries"], ref)
-    out.append([e["id"] if e else None, prob, [h["id"] for h in hits]])
-print(json.dumps(out))`,
-    { entries: await w.fl.ledger.load(), refs: ["svc-a", "nope", id2, id2.slice(0, 4), "abcd", w.r.key_id] },
-    w.home,
-  );
+  const want = await golden("where/resolve", { "<<ID1>>": w.r.key_id, "<<ID2>>": id2 }); // the keys are random per run
   const entries = await w.fl.ledger.load();
   assertEquals(
     ["svc-a", "nope", id2, id2.slice(0, 4), "abcd", w.r.key_id].map((ref) => {
@@ -437,46 +372,42 @@ fakePathTest("where: the ledger holds no paths and no value after where", async 
   assert(!text.includes(w.proj) && !text.includes(KEY));
 });
 
-fakePathTest("where: text helpers (summary, text_scan) match Python on the same report", async () => {
-  const home = await tempHome();
-  const r = {
-    key_id: "abcdef012345",
-    label: null,
-    site: "example",
-    status: "active",
-    hint: null,
-    places: [
-      { store: "env", where: ".env (proj)", certainty: "fingerprint", checked: true },
-      { store: "gh-secret", where: null, certainty: "name+date", checked: false, note: "n" },
-      { store: "fly", certainty: "none", error: "boom", source: "listing" },
-    ],
-    pending: [{ op: "store", store: "op", error: null }],
-    scan: {
-      hits: [{ path: "/p/.env", line: 2, var: "A", key_id: "abcdef012345", kind: "repo" }],
-      unreadable: [{ path: "/x", error: S_UNREADABLE, why: "w" }],
-      findings: [{ finding: "key in shell history", path: "/h", line: 1, key_id: "abcdef012345", advice: "a" }],
-      files: 3,
-    },
-  };
-  const repo = {
-    root: "/p",
-    stores: [{ store: "fly", state: "listed", count: 2, why: "fly.toml" }, { store: "x", next: "do", error: "e" }],
-    names: {
-      A: [{ store: "fly", target: "app=a", key_id: "abcdef012345", site: "s", certainty: "delivery" }],
-      B: [],
-      C: [{ store: "file", path: "/p/.env", line: 1, key_id: null, certainty: "none" }],
-    },
-    scan: null,
-  };
-  const want = await py(
-    `from kgstores import where as W
-d = json.load(sys.stdin)
-print(json.dumps([W.text_key(d["r"]), W.text_repo(d["repo"]), W.summary(d["r"]["places"])]))`,
-    { r, repo },
-    home,
-  );
-  assertEquals([W.textKey(r), W.textRepo(repo), W.summary(r.places)], want);
-});
+fakePathTest(
+  "where: text helpers (summary, text_scan) match the Python build (goldens) on the same report",
+  async () => {
+    const r = {
+      key_id: "abcdef012345",
+      label: null,
+      site: "example",
+      status: "active",
+      hint: null,
+      places: [
+        { store: "env", where: ".env (proj)", certainty: "fingerprint", checked: true },
+        { store: "gh-secret", where: null, certainty: "name+date", checked: false, note: "n" },
+        { store: "fly", certainty: "none", error: "boom", source: "listing" },
+      ],
+      pending: [{ op: "store", store: "op", error: null }],
+      scan: {
+        hits: [{ path: "/p/.env", line: 2, var: "A", key_id: "abcdef012345", kind: "repo" }],
+        unreadable: [{ path: "/x", error: S_UNREADABLE, why: "w" }],
+        findings: [{ finding: "key in shell history", path: "/h", line: 1, key_id: "abcdef012345", advice: "a" }],
+        files: 3,
+      },
+    };
+    const repo = {
+      root: "/p",
+      stores: [{ store: "fly", state: "listed", count: 2, why: "fly.toml" }, { store: "x", next: "do", error: "e" }],
+      names: {
+        A: [{ store: "fly", target: "app=a", key_id: "abcdef012345", site: "s", certainty: "delivery" }],
+        B: [],
+        C: [{ store: "file", path: "/p/.env", line: 1, key_id: null, certainty: "none" }],
+      },
+      scan: null,
+    };
+    const want = await golden("where/text-helpers");
+    assertEquals([W.textKey(r), W.textRepo(repo), W.summary(r.places)], want);
+  },
+);
 
 const S_UNREADABLE = "couldn't read: grant access";
 

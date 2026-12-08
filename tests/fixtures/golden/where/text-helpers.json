@@ -1,0 +1,26 @@
+[
+ [
+  "abcdef012345  (no label)  example  active  ",
+  "  ✓ .env (proj)  [fingerprint]",
+  "  ? gh-secret  [name+date, not checked live]  (n)",
+  "  ✗ fly  [none]  (boom)",
+  "  … pending store -> op (None)",
+  "  found  /p/.env:2  A  (abcdef012345)",
+  "  couldn't read: grant access: /x (w)",
+  "  cleanup: key in shell history at /h:1 (abcdef012345): a",
+  "  (scanned 3 files; some places couldn't be read, so this list may be incomplete)"
+ ],
+ [
+  "repo /p",
+  "  store fly: listed 2 name(s) (fly.toml)",
+  "  store x: None -> do  [e]",
+  "  A: fly app=a -> abcdef012345 (s) [delivery]",
+  "  B: needed, not found in any store",
+  "  C: /p/.env:1 -> unknown copy [none]"
+ ],
+ {
+  "fingerprint": 1,
+  "name+date": 1,
+  "none": 1
+ }
+]

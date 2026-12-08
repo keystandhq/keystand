@@ -1,4 +1,4 @@
-// src/core/masks.ts against tests/fixtures/masks/reference.py (run as an oracle through masks_oracle.py): every
+// src/core/masks.ts against tests/fixtures/masks/reference.ts (the research reference, as an oracle): every
 // parse/fit vector and grading case, a cross product of vector displays × every catalog type's fake value,
 // generated displays, random grading matrices, and grade()'s §4.2 match records.
 import { expandFakeSpec, type KeyType } from "../../src/core/catalog.ts";
@@ -14,7 +14,7 @@ import {
   type SiteRow,
 } from "../../src/core/masks.ts";
 import { assert, assertEquals } from "./_assert.ts";
-import { catalog, FIX, pyOracle, rng } from "./_masks_helpers.ts";
+import { catalog, FIX, refOracle, rng } from "./_masks_helpers.ts";
 
 const VEC = JSON.parse(await Deno.readTextFile(`${FIX}/masks/vectors.json`));
 
@@ -22,14 +22,14 @@ function withOverride(kt: KeyType, o?: Record<string, unknown>): MaskKeyType {
   return o ? { ...kt, display: { ...(kt.display ?? {}), ...o } } : kt;
 }
 
-/** Python dicts → JSON: compare as JSON values (41.7 / 0.0 / null), keys and all. */
+/** Reference answers as JSON: compare as JSON values (41.7 / 0.0 / null), keys and all. */
 function same(ts: ParsedMask, py: unknown, msg: string) {
   assertEquals(JSON.parse(JSON.stringify(ts)), py, msg);
 }
 
-Deno.test("masks: every vectors.json parse/fit case gives reference.py's answer (and the vector's expectation)", async () => {
+Deno.test("masks: every vectors.json parse/fit case gives the reference's answer (and the vector's expectation)", async () => {
   const cat = await catalog();
-  const py = (await pyOracle({ vectors: true })).vectors;
+  const py = (await refOracle({ vectors: true })).vectors;
   assertEquals(py.length, VEC.vectors.length);
   assertEquals(VEC.vectors.length, 27);
   for (const [i, t] of VEC.vectors.entries()) {
@@ -53,10 +53,10 @@ Deno.test("masks: every vectors.json parse/fit case gives reference.py's answer 
   }
 });
 
-Deno.test("masks: every grading case gives reference.py's grade and the wanted one", async () => {
+Deno.test("masks: every grading case gives the reference's grade and the wanted one", async () => {
   const cases = VEC.grading;
   assertEquals(cases.length, 12);
-  const py = (await pyOracle({ grades: cases })).grades;
+  const py = (await refOracle({ grades: cases })).grades;
   for (const [i, g] of cases.entries()) {
     const ts = gradeMatrix(g.n, g.m, g.fit, g.bits, g);
     assertEquals(ts, py[i], `${g.id} vs reference`);
@@ -64,9 +64,9 @@ Deno.test("masks: every grading case gives reference.py's grade and the wanted o
   }
 });
 
-Deno.test("masks: vector displays × every key type's fake values: fits() agrees with reference.py", async () => {
+Deno.test("masks: vector displays × every key type's fake values: fits() agrees with the reference", async () => {
   const cat = await catalog();
-  const st: Record<string, string[]> = (await pyOracle({ selfTests: true })).selfTests;
+  const st: Record<string, string[]> = (await refOracle({ selfTests: true })).selfTests;
   for (const kt of cat.types) {
     assertEquals(kt.selfTest!.matches.map((s) => expandFakeSpec(s, kt)), st[kt.id], `${kt.id} expansion`);
   }
@@ -80,7 +80,7 @@ Deno.test("masks: vector displays × every key type's fake values: fits() agrees
     // the same display parsed as every other key type (prefix collisions, alphabet checks)
     for (const o of cat.types) parses.push({ display, keyType: o.id });
   }
-  const py = await pyOracle({ fits: reqs, parses });
+  const py = await refOracle({ fits: reqs, parses });
   let n = 0;
   reqs.forEach((r, i) => {
     const kt = withOverride(cat.get(r.keyType)!, r.override as Record<string, unknown>);
@@ -96,9 +96,9 @@ Deno.test("masks: vector displays × every key type's fake values: fits() agrees
 
 const GLYPHS = ["*", "**********", "•••", "●●", "...", "....", "…", " … ", "…****", "·∙◦⋅", "\u200b**\u200b", "xxxxx"];
 
-Deno.test("masks: generated displays (heads, tails, glyphs, folding, x-runs, zero-width) parse and fit as reference.py", async () => {
+Deno.test("masks: generated displays (heads, tails, glyphs, folding, x-runs, zero-width) parse and fit as the reference", async () => {
   const cat = await catalog();
-  const st: Record<string, string[]> = (await pyOracle({ selfTests: true })).selfTests;
+  const st: Record<string, string[]> = (await refOracle({ selfTests: true })).selfTests;
   const R = rng(20261205);
   const parses: { display: string; keyType: string; override?: Record<string, unknown> }[] = [];
   const fitReqs: { display: string; keyType: string; override?: Record<string, unknown>; value: string }[] = [];
@@ -132,7 +132,7 @@ Deno.test("masks: generated displays (heads, tails, glyphs, folding, x-runs, zer
       }
     }
   }
-  const py = await pyOracle({ parses, fits: fitReqs });
+  const py = await refOracle({ parses, fits: fitReqs });
   parses.forEach((p, i) =>
     same(parseDisplay(p.display, withOverride(cat.get(p.keyType)!, p.override)), py.parses[i], JSON.stringify(p))
   );
@@ -146,7 +146,7 @@ Deno.test("masks: generated displays (heads, tails, glyphs, folding, x-runs, zer
   assertEquals(crashes, 0);
 });
 
-Deno.test("masks: random grading matrices give reference.py's grade", async () => {
+Deno.test("masks: random grading matrices give the reference's grade", async () => {
   const R = rng(7);
   const BITS = [0, 12, 16, 19.9, 20, 23.8, 26.6, 28, 30, 36, 41.7, 64];
   const cases = [];
@@ -166,7 +166,7 @@ Deno.test("masks: random grading matrices give reference.py's grade", async () =
       exact: !R.int(12),
     });
   }
-  const py = (await pyOracle({ grades: cases })).grades;
+  const py = (await refOracle({ grades: cases })).grades;
   cases.forEach((g, i) => assertEquals(gradeMatrix(g.n, g.m, g.fit, g.bits, g), py[i], JSON.stringify(g)));
   assertEquals([0.25, 0.75, 2.25, 41.65, 29.75, 1.45].map(pyRound1), [0.2, 0.8, 2.2, 41.6, 29.8, 1.4]);
 });
@@ -322,7 +322,7 @@ Deno.test("grade: ID_VISIBLE / value-derived ids are EXACT (AWS, z.ai); a differ
   noValues(r, [z]);
 });
 
-Deno.test("grade: grades equal reference.py over random Luma haystacks (fit graph from the reference's fits)", async () => {
+Deno.test("grade: grades equal the reference over random Luma haystacks (fit graph from the reference's fits)", async () => {
   const { cat, kt, v } = await lumaValues();
   const R = rng(42);
   const ALNUM = [..."ABCDEFGHJKabcdefgh0123"];
@@ -338,18 +338,18 @@ Deno.test("grade: grades equal reference.py over random Luma haystacks (fit grap
     scenarios.push({ values, displays });
     for (const value of values) for (const display of displays) fitReqs.push({ display, keyType: "luma.api", value });
   }
-  const pyFits: boolean[] = (await pyOracle({ fits: fitReqs })).fits;
+  const refFits: boolean[] = (await refOracle({ fits: fitReqs })).fits;
   const grades = [];
   let k = 0;
   for (const sc of scenarios) {
-    const F = sc.values.map(() => sc.displays.map(() => (pyFits[k++] ? 1 : 0)));
+    const F = sc.values.map(() => sc.displays.map(() => (refFits[k++] ? 1 : 0)));
     for (let i = 0; i < sc.values.length; i++) {
       const fitRows = F[i].map((x, j) => (x ? j : -1)).filter((j) => j >= 0);
       const bits = fitRows.length === 1 ? parseDisplay(sc.displays[fitRows[0]], kt).bits! : 0;
       grades.push({ n: sc.values.length, m: sc.displays.length, fit: [F[i], ...F.filter((_, x) => x !== i)], bits });
     }
   }
-  const want: string[] = (await pyOracle({ grades })).grades;
+  const want: string[] = (await refOracle({ grades })).grades;
   let w = 0;
   for (const sc of scenarios) {
     const recs = grade(

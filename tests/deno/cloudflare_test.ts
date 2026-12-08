@@ -1,8 +1,8 @@
-// Cloudflare API tokens (src/helper/apimint/cloudflare.ts; tests/test_cloudflare.py) against a fake Cloudflare API
+// Cloudflare API tokens (src/helper/apimint/cloudflare.ts) against a fake Cloudflare API
 // behind an injected fetchFn: alias mapping, unknown perms, policy building, mint -> ledger, read-back, verify/check,
 // revoke, R2 S3 derivation, the creator token, refusing tokens with no expiry unless asked, and the discover helpers
-// (listTokens / verifyToken). No network, no browser, temp HOMEs, an in-memory Keychain. Python (kgstores/cloudflare.py)
-// is the oracle for the pure parts.
+// (listTokens / verifyToken). No network, no browser, temp HOMEs, an in-memory Keychain. The pure parts are
+// checked against the Python build's frozen answers (tests/fixtures/golden/cloudflare_pure.json).
 // deno-lint-ignore-file no-explicit-any
 import { assert, assertEquals, assertRejects, assertThrows } from "./_assert.ts";
 import { allowTestRoots, ROOT, tempHome } from "./_helpers.ts";
@@ -341,63 +341,12 @@ Deno.test("cloudflare: routing", () => {
   assert(CF.routesToApi("cf-alt", { apiMint: "cloudflare" }));
 });
 
-// ---------- Python as the oracle ----------
-const ORACLE = `
-import json, sys
-sys.path.insert(0, sys.argv[1])
-from kgstores import cloudflare as CF
-d = json.load(sys.stdin)
-G = d["groups"]
-out = {"resolve": [], "policies": [], "granted": [], "suggest": [], "ip": [], "ttl": [], "canonical": []}
-for raw, bucket in d["resolve"]:
-    try:
-        out["resolve"].append(["ok", [[p, [g["id"] for g in gs]] for p, gs in CF.resolve_perms(raw, G, bucket=bucket)]])
-    except CF.CFError as x:
-        out["resolve"].append(["err", str(x)])
-for raw, bucket, acct, zone, bk, jur in d["policies"]:
-    try:
-        out["policies"].append(["ok", CF.build_policies(CF.resolve_perms(raw, G, bucket=bucket), acct, zone, bk, jur)])
-    except CF.CFError as x:
-        out["policies"].append(["err", str(x)])
-for pols in d["granted"]:
-    out["granted"].append(list(CF.granted(pols)))
-for w in d["suggest"]:
-    out["suggest"].append(CF.suggest(w, G))
-for v in d["ip"]:
-    try:
-        out["ip"].append(["ok", CF.parse_scope(["ip=" + v])["ip"]])
-    except CF.CFError as x:
-        out["ip"].append(["err", str(x)])
-for v in d["ttl"]:
-    try:
-        t = CF.parse_ttl(v)
-        out["ttl"].append(["ok", None if t is None else int(t.total_seconds() * 1000)])
-    except CF.CFError as x:
-        out["ttl"].append(["err", str(x)])
-for n in d["canonical"]:
-    out["canonical"].append(CF.canonical(n))
-print(json.dumps(out))
-`;
+// ---------- the pure parts against frozen answers ----------
+// tests/fixtures/golden/cloudflare_pure.json: what the Python build (kgstores/cloudflare.py, last at commit 2ce80ba)
+// answered for exactly these inputs, frozen when the Python build was removed.
+const GOLDEN = JSON.parse(await Deno.readTextFile(`${ROOT}/tests/fixtures/golden/cloudflare_pure.json`));
 
-async function pyOracle(input: unknown): Promise<any> {
-  const home = await tempHome();
-  const p = new Deno.Command("python3", {
-    args: ["-I", "-c", ORACLE, ROOT],
-    env: { HOME: home, PATH: Deno.env.get("PATH") ?? "/usr/bin:/bin" },
-    clearEnv: true,
-    stdin: "piped",
-    stdout: "piped",
-    stderr: "piped",
-  }).spawn();
-  const w = p.stdin.getWriter();
-  await w.write(new TextEncoder().encode(JSON.stringify(input)));
-  await w.close();
-  const o = await p.output();
-  if (o.code !== 0) throw new Error(new TextDecoder().decode(o.stderr));
-  return JSON.parse(new TextDecoder().decode(o.stdout));
-}
-
-Deno.test("cloudflare: resolve/policies/granted/suggest/ip/ttl/canonical equal kgstores/cloudflare.py", async () => {
+Deno.test("cloudflare: resolve/policies/granted/suggest/ip/ttl/canonical equal the frozen answers", () => {
   const resolve: Array<[string[], boolean]> = [
     [["r2:read"], false],
     [["r2:write", "dns:edit", "zone:read"], false],
@@ -461,7 +410,6 @@ Deno.test("cloudflare: resolve/policies/granted/suggest/ip/ttl/canonical equal k
     "  Odd -- Name!! ",
     "x".repeat(80),
   ];
-  const py = await pyOracle({ groups: GROUPS, resolve, policies, granted, suggest, ip, ttl, canonical });
   const ts = {
     resolve: resolve.map(([raw, b]) => {
       try {
@@ -495,7 +443,7 @@ Deno.test("cloudflare: resolve/policies/granted/suggest/ip/ttl/canonical equal k
     }),
     canonical: canonical.map(CF.canonical),
   };
-  for (const k of Object.keys(ts) as Array<keyof typeof ts>) assertEquals(ts[k], py[k], k);
+  for (const k of Object.keys(ts) as Array<keyof typeof ts>) assertEquals(ts[k], GOLDEN[k], k);
 });
 
 // ---------- the client ----------
@@ -872,7 +820,7 @@ Deno.test("cloudflare: scopeFromPolicies keeps only single-valued names", () => 
   assertEquals(CF.scopeFromPolicies(null), {});
 });
 
-// ---------- one token creator per Cloudflare login (tests/test_cloudflare.py MultiCreatorTest) ----------
+// ---------- one token creator per Cloudflare login ----------
 /** Two Cloudflare users, each with its own creator and accounts: a request goes to the user whose token it carries. */
 function twoLogins() {
   const main = new FakeCloudflare(), work = new FakeCloudflare([[ACCT2, "Work"]]);

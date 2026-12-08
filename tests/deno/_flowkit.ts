@@ -1,8 +1,7 @@
 // Shared by flow_test.ts and rotate_test.ts: a fresh Keyrack home with the fake CLIs first on PATH, a Flow over
-// either ledger (the SQLite LedgerDb or the JSON Ledger), and the Python kgstores modules as an oracle (same fakes on
-// PATH, HOME a temp folder). Never the real ~/.keyrack or Keychain.
+// either ledger (the SQLite LedgerDb or the JSON Ledger). Never the real ~/.keyrack or Keychain.
 // deno-lint-ignore-file no-explicit-any
-import { allowTestRoots, ROOT, tempHome } from "./_helpers.ts";
+import { allowTestRoots } from "./_helpers.ts";
 import { type Fakes, fakeTest } from "./_fakes.ts";
 import { Config } from "../../src/core/config.ts";
 import { Ledger } from "../../src/core/ledger.ts";
@@ -78,47 +77,4 @@ export async function seed(w: World, rows: any[]) {
   await w.ledger.edit((entries) => {
     entries.push(...structuredClone(rows));
   });
-}
-
-const PRE = `
-import datetime, json, os, sys
-from pathlib import Path
-sys.path.insert(0, ${JSON.stringify(ROOT)})
-from kgstores import config as C
-from kgstores import flow as F
-from kgstores import rotate as R
-from kgstores import fingerprint as _fpmod
-from kgstores.base import Secret
-_fpmod.DEFAULT_BACKEND = "file"
-C.platform_recovery = lambda: "keychain"
-HOME = Path(os.environ["HOME"]) / ".keyrack"
-HOME.mkdir()
-DATA = json.load(sys.stdin)
-`;
-
-/** Run a kgstores snippet with HOME = a fresh temp folder and this process's PATH (the fakes first). It reads DATA
- * (the JSON input) and prints its JSON answer. */
-export async function py(code: string, input: unknown): Promise<any> {
-  const home = await tempHome();
-  const env: Record<string, string> = {};
-  for (const [k, v] of Object.entries(Deno.env.toObject())) {
-    if (!k.startsWith("KEYSTAND_") && !k.startsWith("KEYRACK_") && !k.startsWith("KEYGAL_")) env[k] = v;
-  }
-  env.HOME = home;
-  const p = new Deno.Command("python3", {
-    args: ["-I", "-c", PRE + code],
-    cwd: home,
-    env,
-    clearEnv: true,
-    stdin: "piped",
-    stdout: "piped",
-    stderr: "piped",
-  }).spawn();
-  const wr = p.stdin.getWriter();
-  await wr.write(new TextEncoder().encode(JSON.stringify(input)));
-  await wr.close();
-  const o = await p.output();
-  const d = new TextDecoder();
-  if (!o.success) throw new Error(`python oracle failed:\n${d.decode(o.stderr)}`);
-  return JSON.parse(d.decode(o.stdout));
 }

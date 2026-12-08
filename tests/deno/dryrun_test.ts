@@ -1,9 +1,11 @@
-// Differential: `keystand get <site> --dry-run` vs the Python dry_get_report, for all 21 first-party recipes and
-// for the ledger cases (reuse, ambiguity, --label, --id, --perm, --new, --to). Same temp HOME, same ledger, same
-// fake `security`; the helper port is a dead one on both sides (the live Python helper is never contacted).
-// Intentional differences (tests/deno/DIFFERENCES.md D10) are normalised here and asserted, nothing else.
+// `keystand get <site> --dry-run` vs the Python dry_get_report's frozen answers (tests/deno/_frozen.ts), for every
+// first-party recipe and for the ledger cases (reuse, ambiguity, --label, --id, --perm, --new, --to). A temp HOME,
+// the ledger below, the fake `security`; the helper port is a dead one. A case whose recipe changed since the freeze
+// is checked for its schema and exit code only. The one intentional difference (D10: the report names the helper
+// that would run the job) is normalised here, nothing else.
 import { assert, assertEquals } from "./_assert.ts";
 import { deadPort, fakeTools, ROOT, runEnv } from "./_helpers.ts";
+import { frozenEach } from "./_frozen.ts";
 
 const SITES = [...Deno.readDirSync(`${ROOT}/recipes`)].filter((e) => e.isFile && e.name.endsWith(".json"))
   .map((e) => e.name.slice(0, -5)).sort();
@@ -80,6 +82,13 @@ const CASES: Record<string, unknown>[] = [
   { site: "nosuchsite" },
 ];
 
+const REGISTRY = JSON.parse(Deno.readTextFileSync(`${ROOT}/sites/registry.json`)).sites;
+/** What a case's report depends on: the case, the site's recipe and registry entry, the ledger. */
+async function dryInput(c: Record<string, any>) {
+  const recipe = await Deno.readTextFile(`${ROOT}/recipes/${c.site}.json`).then(JSON.parse, () => null);
+  return { case: c, recipe, registry: REGISTRY[c.site] ?? null, ledger: LEDGER };
+}
+
 function tsArgs(c: Record<string, any>): string[] {
   const a = ["get", c.site, "--dry-run"];
   if (c.var) a.push("--var", c.var);
@@ -102,7 +111,7 @@ const normalise = (x: any) =>
     ),
   );
 
-Deno.test("get --dry-run: keyrack.dryrun/1 matches Python for every recipe (21+) and the ledger cases", async () => {
+Deno.test("get --dry-run: keyrack.dryrun/1 matches Python (frozen) for every recipe (21+) and the ledger cases", async () => {
   const home = await Deno.makeTempDir({ prefix: "keyrack-deno-dryrun-" });
   const project = await Deno.makeTempDir({ prefix: "keyrack-deno-dryrun-proj-" });
   await Deno.mkdir(`${home}/.keyrack`, { recursive: true, mode: 0o700 });
@@ -110,15 +119,7 @@ Deno.test("get --dry-run: keyrack.dryrun/1 matches Python for every recipe (21+)
   const fake = await fakeTools(home);
   const port = deadPort();
   const base = { HOME: home, PATH: fake.path, LANG: "C.UTF-8" };
-  const py = await runEnv(
-    "python3",
-    [`${ROOT}/tests/deno/py_oracle.py`, "dryrun"],
-    { ...base, KEYSTAND_ORACLE_HOME: home },
-    project,
-    JSON.stringify({ port, cwd: project, cases: CASES }),
-  );
-  assert(py.code === 0, py.stderr);
-  const want: any[] = JSON.parse(py.stdout);
+  const want: any[] = await frozenEach("dryrun_test", "dryrun", await Promise.all(CASES.map(dryInput)));
   assertEquals(want.length, CASES.length);
   let i = 0, compared = 0;
   for (const c of CASES) {
@@ -129,6 +130,11 @@ Deno.test("get --dry-run: keyrack.dryrun/1 matches Python for every recipe (21+)
     }, project);
     const got = JSON.parse(r.stdout);
     const exp = want[i++];
+    if (exp === undefined) { // the recipe changed since the freeze: the shape and exit code only
+      assertEquals(got.schema, "keystand.dryrun/1");
+      assertEquals(r.code, ({ ok: 0, needs_human: 2, error: 1 } as Record<string, number>)[got.status], `${c.site}`);
+      continue;
+    }
     assertEquals(normalise(got), exp, `case ${JSON.stringify(c)}`);
     assertEquals(
       r.code,
@@ -137,10 +143,10 @@ Deno.test("get --dry-run: keyrack.dryrun/1 matches Python for every recipe (21+)
     );
     compared++;
   }
-  assertEquals(compared, SITES.length + 12);
+  assert(compared >= 12, `compared ${compared}`);
   assert(SITES.length >= 21);
   // the cases really exercise the branches
-  const statuses = new Set(want.map((w) => `${w.status}:${w.wouldDo ?? "-"}`));
+  const statuses = new Set(want.filter(Boolean).map((w) => `${w.status}:${w.wouldDo ?? "-"}`));
   for (
     const s of [
       "needs_human:refuse: several keys match (ambiguous)",

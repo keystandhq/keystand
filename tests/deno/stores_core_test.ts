@@ -1,4 +1,4 @@
-// Port of tests/test_store_core.py: the Secret wrapper, identifier validation, the CLI runner (argv/env refusal, env
+// The Secret wrapper, identifier validation, the CLI runner (argv/env refusal, env
 // built from scratch, binary resolution, timeouts kill, redaction) and the Keychain `security -i` command builder.
 import { assert, assertEquals, assertRejects } from "./_assert.ts";
 import { caught, fakeTest } from "./_fakes.ts";

@@ -1,14 +1,7 @@
-// Shared test helpers: repo paths, temp HOMEs (never the real ~/.keyrack), the Python oracle, CLI runners.
+// Shared test helpers: repo paths, temp HOMEs (never the real ~/.keyrack), CLI runners, the fake store CLIs.
 import * as fs from "../../src/core/fs.ts";
 
 export const ROOT = new URL("../..", import.meta.url).pathname.replace(/\/$/, "");
-/** The Python build: ./keystand-py after the Keystand rename, else ./keyrack (a checkout from before it). */
-export const PY_SCRIPT = (() => {
-  try {
-    if (Deno.statSync(`${ROOT}/keystand-py`).isFile) return `${ROOT}/keystand-py`;
-  } catch { /* not renamed yet */ }
-  return `${ROOT}/keyrack`;
-})();
 export const FIX = `${ROOT}/tests/fixtures`;
 
 /** Let src/core/fs.ts touch the repo and the temp folder (tests run with broad Deno permissions). */
@@ -48,12 +41,10 @@ export interface Run {
   stderr: string;
 }
 
-/** Extra settings for pyCli/tsCli: env vars set over the clean env (e.g. PATH with the fake CLIs first, a dead
- * KEYRACK_NEXT_PORT), and pyPort: run the Python CLI through tests/deno/py_port.py with its helper port moved there
- * (the script hard-codes 8799, where a live helper may listen). */
+/** Extra settings for tsCli: env vars set over the clean env (e.g. PATH with the fake CLIs first, a dead
+ * KEYRACK_NEXT_PORT). */
 export interface CliOpts {
   env?: Record<string, string>;
-  pyPort?: number;
 }
 
 async function run(
@@ -83,25 +74,6 @@ async function run(
   return { code: o.code, stdout: d.decode(o.stdout), stderr: d.decode(o.stderr) };
 }
 
-/** The Python side (tests/deno/py_oracle.py), with its own temp HOME. */
-export async function oracle<T = unknown>(cmd: string, input?: unknown, args: string[] = []): Promise<T> {
-  const home = await tempHome();
-  const r = await run(
-    "python3",
-    [`${ROOT}/tests/deno/py_oracle.py`, cmd, ...args],
-    home,
-    input === undefined ? undefined : JSON.stringify(input),
-  );
-  if (r.code !== 0) throw new Error(`oracle ${cmd} failed:\n${r.stderr}`);
-  return JSON.parse(r.stdout);
-}
-
-/** The Python CLI (PY_SCRIPT) with HOME set. */
-export async function pyCli(args: string[], home: string, cwd = ROOT, o: CliOpts = {}): Promise<Run> {
-  const head = o.pyPort === undefined ? [PY_SCRIPT] : [`${ROOT}/tests/deno/py_port.py`, String(o.pyPort)];
-  return await run("python3", [...head, ...args], home, undefined, cwd, o.env);
-}
-
 /** The TS CLI from source with HOME set. */
 export async function tsCli(args: string[], home: string, cwd = ROOT, o: CliOpts = {}): Promise<Run> {
   const a = ["run", "-A", "--quiet", `${ROOT}/src/cli/main.ts`, ...args];
@@ -128,19 +100,48 @@ export async function listJson(dir: string): Promise<string[]> {
   return out.sort();
 }
 
-/** Fake store CLIs (tests/fakes/fakecli.py) for `security` and `secret-tool`, first on PATH: never the real
+let denoDir = "";
+/** Deno's cache folder, found once (before any test moves HOME): the fake CLIs run with it under a scratch env. */
+function denoCacheDir(): string {
+  if (denoDir) return denoDir;
+  denoDir = Deno.env.get("DENO_DIR") ?? "";
+  if (!denoDir) {
+    const o = new Deno.Command(Deno.execPath(), { args: ["info", "--json"], stdout: "piped", stderr: "null" })
+      .outputSync();
+    denoDir = JSON.parse(new TextDecoder().decode(o.stdout)).denoDir;
+  }
+  return denoDir;
+}
+
+/** The sh wrapper for one fake tool (tests/fakes/fakecli.ts). Deno is called by absolute path with its own
+ * DENO_DIR, so it works under the stores runner's env-from-scratch, even with PATH set to nothing but a fakes
+ * folder; FAKECLI_PATH carries the PATH the caller really passed (the fake records that, not Deno's). */
+export function fakeWrapperText(state: string, tool: string): string {
+  return [
+    "#!/bin/sh",
+    'if [ "${PATH+x}" = x ]; then FAKECLI_PATH="P$PATH"; else FAKECLI_PATH=U; fi',
+    "export FAKECLI_PATH",
+    `DENO_DIR="${denoCacheDir()}" exec "${Deno.execPath()}" run --quiet --no-config --no-lock --no-prompt -A ` +
+    `"${ROOT}/tests/fakes/fakecli.ts" "${state}" "${tool}" "$@"`,
+    "",
+  ].join("\n");
+}
+
+/** Write fake tool wrappers into dir (mode 0755). */
+export async function writeFakeWrappers(dir: string, state: string, tools: string[]): Promise<void> {
+  for (const t of tools) {
+    await Deno.writeTextFile(`${dir}/${t}`, fakeWrapperText(state, t));
+    await Deno.chmod(`${dir}/${t}`, 0o755);
+  }
+}
+
+/** Fake store CLIs (tests/fakes/fakecli.ts) for `security` and `secret-tool`, first on PATH: never the real
  * Keychain. Returns {path, state}; the state folder holds security.json etc. */
 export async function fakeTools(home: string): Promise<{ path: string; state: string }> {
   const bin = `${home}/fakebin`, state = `${home}/fakestate`;
   await Deno.mkdir(bin, { recursive: true });
   await Deno.mkdir(state, { recursive: true });
-  for (const t of ["security", "secret-tool"]) {
-    await Deno.writeTextFile(
-      `${bin}/${t}`,
-      `#!/bin/sh\nexec python3 "${ROOT}/tests/fakes/fakecli.py" "${state}" "${t}" "$@"\n`,
-    );
-    await Deno.chmod(`${bin}/${t}`, 0o755);
-  }
+  await writeFakeWrappers(bin, state, ["security", "secret-tool"]);
   return { path: `${bin}:${Deno.env.get("PATH") ?? ""}`, state };
 }
 

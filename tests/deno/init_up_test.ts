@@ -1,11 +1,13 @@
-// `keystand init` / `up` against the Python build (tests/test_init_up.py's cases, plus differential runs).
-// Differential: each scenario copies a fixture repo (tests/fixtures/repos/*) to the same temp path, `git init`s it,
-// runs ./keyrack (Python) then keystand (TS) with a fresh temp HOME, the fake store CLIs first on PATH and both
-// helper ports dead, and requires identical stdout, stderr, exit code, .keyrack.json and .gitignore. `up` against a
-// fake helper (Deno.serve on a random port) checks the phases and exit codes on the TS side only (Python's FakeHelper
-// test does the same for Python). Nothing touches the real ~/.keyrack, a real vault or a browser.
+// `keystand init` / `up` / `copy` against the Python build's frozen runs. Each scenario copies a fixture repo
+// (tests/fixtures/repos/*) to a temp path, `git init`s it, runs keystand with a fresh temp HOME, the fake store CLIs
+// first on PATH and the helper port dead, and requires the stdout, stderr, exit code, .keystand.json, .gitignore,
+// wired files and store/ledger state the Python build gave for the same scenario (tests/fixtures/golden/
+// init_up_test.json, recorded at commit 2ce80ba when it was removed; temp paths and times normalised). `up` against a
+// fake helper (Deno.serve on a random port) checks the phases and exit codes. Nothing touches the real ~/.keystand,
+// a real vault or a browser.
 import { assert, assertEquals } from "./_assert.ts";
-import { allowTestRoots, deadPort, PY_SCRIPT, pyCli, ROOT, tempHome, tsCli } from "./_helpers.ts";
+import { allowTestRoots, deadPort, ROOT, tempHome, tsCli } from "./_helpers.ts";
+import { frozenAll } from "./_frozen.ts";
 import { FAKE_TOOLS, writeWrapper } from "./_fakes.ts";
 import { lines, unifiedDiff } from "../../src/core/difflib.ts";
 import { mergeAdditive } from "../../src/helper/projectplan.ts";
@@ -26,7 +28,6 @@ interface Box {
   state: string;
   work: string;
   env: Record<string, string>;
-  pyPort: number;
 }
 
 async function sh(cmd: string, args: string[], cwd?: string) {
@@ -54,7 +55,6 @@ async function box(): Promise<Box> {
     state,
     work: `${base}/work`,
     env: { PATH: `${bin}:${Deno.env.get("PATH") ?? "/usr/bin:/bin"}`, KEYRACK_NEXT_PORT: String(deadPort()) },
-    pyPort: deadPort(),
   };
 }
 
@@ -98,7 +98,7 @@ interface Sc {
   remote?: string;
   gcfg?: Obj;
   scenario?: Obj;
-  pre?: Obj | string; // an existing project file (projName)
+  pre?: Obj | string; // an existing project file (.keystand.json)
   args: string[];
   cwd?: "repo" | "root";
   extra?: (dir: string) => Promise<void>; // more files in the repo
@@ -108,32 +108,25 @@ interface Sc {
   check?: (b: Box, dir: string) => Promise<unknown>; // what to compare besides output (fake stores, the ledger)
 }
 
-// Each side's project file under the name that build reads first and writes (.keystand.json; .keyrack.json for a
-// Python build from before its rename), so neither side moves it; the move itself: "init: an old .keyrack.json ..."
-// below.
-const PY_NAME = PY_SCRIPT.endsWith("/keystand-py") ? ".keystand.json" : ".keyrack.json";
-const projName = (py: boolean) => py ? PY_NAME : ".keystand.json";
-
-async function side(b: Box, sc: Sc, py: boolean) {
+async function side(b: Box, sc: Sc) {
   await reset(b, sc.gcfg, sc.scenario ?? null);
   const dir = sc.repo ? await repo(b, sc.repo, sc.remote) : await emptyGitDir(b);
   if (sc.pre !== undefined) {
-    await Deno.writeTextFile(`${dir}/${projName(py)}`, typeof sc.pre === "string" ? sc.pre : JSON.stringify(sc.pre));
+    await Deno.writeTextFile(`${dir}/.keystand.json`, typeof sc.pre === "string" ? sc.pre : JSON.stringify(sc.pre));
   }
   await sc.extra?.(dir);
   await sc.seed?.(b, dir);
-  const cli = py ? pyCli : tsCli;
-  const r = await cli(
+  const r = await tsCli(
     sc.args.map((a) => a.replace("{dir}", dir)),
     b.home,
     sc.cwd === "root" ? ROOT : sc.sub ? `${dir}/${sc.sub}` : dir,
-    py ? { env: b.env, pyPort: b.pyPort } : { env: { ...b.env, KEYSTAND_LEDGER: "json" } },
+    { env: { ...b.env, KEYSTAND_LEDGER: "json" } },
   );
   const files: Record<string, string> = {};
   for (const f of sc.files ?? []) files[f] = await read(`${dir}/${f}`);
   return {
     r,
-    conf: await read(`${dir}/${sc.sub ? sc.sub + "/" : ""}${projName(py)}`),
+    conf: await read(`${dir}/${sc.sub ? sc.sub + "/" : ""}.keystand.json`),
     ignore: await read(`${dir}/.gitignore`),
     files,
     checked: await sc.check?.(b, dir),
@@ -141,16 +134,31 @@ async function side(b: Box, sc: Sc, py: boolean) {
   };
 }
 
-// the helper's name in the human texts (D10: "keystand serve" vs "keyrack serve", 8798 vs 8799)
+// the helper's name in the human texts (D10: "keystand serve" vs the Python build's "keystand-py serve")
 const norm = (s: string) =>
   s.replace(/^keystand: first time on this machine\?.*\n/m, "") // keystand init's setup hint (D36)
     .replaceAll("Start the keystand helper", "Start the Keyrack helper")
     .replaceAll("open with the extension paired)", "open with the extension)")
     .replaceAll("keystand serve", "keyrack serve");
 
+/** A run with this machine's paths and clock taken out, so it compares with the frozen one. */
+function scrubbed(x: unknown, b: Box): unknown {
+  let s = JSON.stringify(x);
+  for (const p of [b.base, ROOT]) s = s.replaceAll(p, p === ROOT ? "<root>" : "<base>");
+  s = s.replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?/g, "<time>");
+  s = s.replaceAll(new Date().toISOString().slice(0, 10), "<today>");
+  return JSON.parse(s);
+}
+/** What a scenario's result depends on, besides the fixture repos (functions are left out). */
+const scKey = (sc: Sc) => {
+  const { name, repo, remote, gcfg, scenario, pre, args, cwd, sub, files } = sc;
+  return { name, repo, remote, gcfg, scenario, pre, args, cwd, sub, files };
+};
 async function same(sc: Sc, b: Box) {
-  const py = await side(b, sc, true);
-  const ts = await side(b, sc, false);
+  const tsRaw = await side(b, sc);
+  const pick = (x: any) => ({ r: x.r, conf: x.conf, ignore: x.ignore, files: x.files, checked: x.checked ?? null });
+  const ts = { ...tsRaw, ...(scrubbed(pick(tsRaw), b) as any) };
+  const [py] = await frozenAll<any>("init_up_test", "same", [scKey(sc)]);
   const tag = `${sc.name}: ${sc.args.join(" ")}`;
   assertEquals(norm(ts.r.stdout), norm(py.r.stdout), `${tag}: stdout`);
   assertEquals(norm(ts.r.stderr), norm(py.r.stderr), `${tag}: stderr`);
@@ -162,7 +170,7 @@ async function same(sc: Sc, b: Box) {
   return { py, ts };
 }
 
-Deno.test("init vs Python: every fixture repo, JSON and text, with and without --yes", async () => {
+Deno.test("init vs Python (frozen): every fixture repo, JSON and text, with and without --yes", async () => {
   const b = await box();
   const scs: Sc[] = [
     { name: "node", repo: "nodeapp", args: ["init", "--json"] },
@@ -219,7 +227,7 @@ Deno.test("init vs Python: every fixture repo, JSON and text, with and without -
   }
 });
 
-Deno.test("init vs Python: an existing .keyrack.json is only added to (diff, kept, idempotent)", async () => {
+Deno.test("init vs Python (frozen): an existing .keyrack.json is only added to (diff, kept, idempotent)", async () => {
   const b = await box();
   const old = { version: 1, stores: ["env", "op"], sites: { openai: {} }, strict: true };
   const g = { default: ["env", "op"] };
@@ -253,7 +261,7 @@ Deno.test("init vs Python: an existing .keyrack.json is only added to (diff, kep
   for (const sc of scs) await same(sc, b);
 });
 
-Deno.test("init vs Python: a path argument, a bad path, a tracked .env", async () => {
+Deno.test("init vs Python (frozen): a path argument, a bad path, a tracked .env", async () => {
   const b = await box();
   await same({ name: "path", repo: "nodeapp", args: ["init", "{dir}", "--json"], cwd: "root" }, b);
   await same({ name: "not a folder", args: ["init", "/no/such/folder/anywhere"] }, b);
@@ -308,28 +316,24 @@ Deno.test("init: an old .keyrack.json (or .keygal.json) is read, written back as
   }
 });
 
-Deno.test("difflib.unifiedDiff matches Python difflib on small JSON edits", async () => {
-  const cases: [string, string][] = [
-    ['{\n  "a": 1\n}\n', '{\n  "a": 1,\n  "b": 2\n}\n'],
-    ["a\nb\nc\n", "a\nb\nc\n"],
-    ["", "x\ny\n"],
-    ["1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n", "1\n2\n3\nX\n5\n6\n7\n8\n9\n10\n11\nY\n12\n"],
-    ["a\nb\n", "b\na\n"],
+Deno.test("difflib.unifiedDiff matches Python difflib on small JSON edits", () => {
+  // [a, b, what Python's difflib.unified_diff(a, b, "x (now)", "y (after)") gave]
+  const cases: [string, string, string][] = [
+    [
+      '{\n  "a": 1\n}\n',
+      '{\n  "a": 1,\n  "b": 2\n}\n',
+      '--- x (now)\n+++ y (after)\n@@ -1,3 +1,4 @@\n {\n-  "a": 1\n+  "a": 1,\n+  "b": 2\n }\n',
+    ],
+    ["a\nb\nc\n", "a\nb\nc\n", ""],
+    ["", "x\ny\n", "--- x (now)\n+++ y (after)\n@@ -0,0 +1,2 @@\n+x\n+y\n"],
+    [
+      "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n",
+      "1\n2\n3\nX\n5\n6\n7\n8\n9\n10\n11\nY\n12\n",
+      "--- x (now)\n+++ y (after)\n@@ -1,7 +1,7 @@\n 1\n 2\n 3\n-4\n+X\n 5\n 6\n 7\n@@ -9,4 +9,5 @@\n 9\n 10\n 11\n+Y\n 12\n",
+    ],
+    ["a\nb\n", "b\na\n", "--- x (now)\n+++ y (after)\n@@ -1,2 +1,2 @@\n+b\n a\n-b\n"],
   ];
-  for (const [a, b] of cases) {
-    const py = await new Deno.Command("python3", {
-      args: [
-        "-c",
-        "import sys,json,difflib\na,b=json.load(sys.stdin)\n" +
-        "sys.stdout.write(''.join(difflib.unified_diff(a.splitlines(True),b.splitlines(True),'x (now)','y (after)')))",
-      ],
-      stdin: "piped",
-      stdout: "piped",
-    }).spawn();
-    const w = py.stdin.getWriter();
-    await w.write(new TextEncoder().encode(JSON.stringify([a, b])));
-    await w.close();
-    const out = new TextDecoder().decode((await py.output()).stdout);
+  for (const [a, b, out] of cases) {
     assertEquals(unifiedDiff(a, b, "x (now)", "y (after)"), out, JSON.stringify([a, b]));
   }
   assertEquals(lines("a\nb"), ["a\n", "b"]);
@@ -342,7 +346,7 @@ Deno.test("mergeAdditive: old wins, new keys added, Python equality (True == 1)"
 });
 
 // ---------------------------------------------------------------- up: differential (helper down, dry run)
-Deno.test("up vs Python: no project file, helper down, --dry-run, text", async () => {
+Deno.test("up vs Python (frozen): no project file, helper down, --dry-run, text", async () => {
   const b = await box();
   const proj = (conf: Obj) => async (d: string) => {
     await Deno.writeTextFile(`${d}/.keyrack.json`, JSON.stringify(conf));
@@ -558,7 +562,7 @@ const DOPPLER = {
   stores: { doppler: { project: "p", config: "dev" }, op: { vault: "Keystand" } },
 };
 
-Deno.test("init vs Python: onboarding per project type (detection, recommendation, wiring diff, coverage)", async () => {
+Deno.test("init vs Python (frozen): onboarding per project type (detection, recommendation, wiring diff, coverage)", async () => {
   const b = await box();
   const scs: Sc[] = [
     { name: "dotenv text", repo: "dotenvapp", args: ["init"] },
@@ -600,7 +604,7 @@ Deno.test("init vs Python: onboarding per project type (detection, recommendatio
   }
 });
 
-Deno.test("init vs Python: --store, --wiring and --apply-wiring (only when the store is ready)", async () => {
+Deno.test("init vs Python (frozen): --store, --wiring and --apply-wiring (only when the store is ready)", async () => {
   const b = await box();
   const wired = ["package.json", "Makefile", "README.md", ".env.tpl"];
   const scs: Sc[] = [
@@ -651,7 +655,7 @@ Deno.test("init vs Python: --store, --wiring and --apply-wiring (only when the s
     },
   ];
   for (const sc of scs) await same(sc, b);
-  // what the applied wiring looks like (TS side; the Python side matched it above)
+  // what the applied wiring looks like (the Python side's run matched it above)
   await reset(b, DOPPLER);
   const d = await repo(b, "dotenvapp");
   const r = await tsCli(["init", "--store", "doppler", "--apply-wiring", "--yes", "--json"], b.home, d, { env: b.env });
@@ -739,7 +743,7 @@ async function copyState(b: Box, d: string) {
   };
 }
 
-Deno.test("copy vs Python: env -> doppler (plan, copy, untracked confirmation, migrate) and doppler -> op", async () => {
+Deno.test("copy vs Python (frozen): env -> doppler (plan, copy, untracked confirmation, migrate) and doppler -> op", async () => {
   const b = await box();
   const dopPtr = {
     store: "doppler",

@@ -1,7 +1,8 @@
-// The local scanner (src/helper/scan.ts; tests/test_where.py ScannerTest): fixture trees with fake keys in temp
-// folders, a fake home (never the real ~/.zsh_history), and the Python Scanner as the oracle on the same fixture.
+// The local scanner (src/helper/scan.ts): fixture trees with fake keys in temp
+// folders, a fake home (never the real ~/.zsh_history), and the Python Scanner's frozen report for the same fixture
+// (tests/fixtures/golden/scan_report.json, temp paths, key ids and the commit normalised).
 import { assert, assertEquals } from "./_assert.ts";
-import { allowTestRoots, ROOT, runEnv, tempHome } from "./_helpers.ts";
+import { allowTestRoots, FIX, tempHome } from "./_helpers.ts";
 import { assertClean, gitIn, KEY, KEY2, keyHint } from "./_wherekit.ts";
 import * as FP from "../../src/helper/fingerprint.ts";
 import * as S from "../../src/helper/scan.ts";
@@ -153,39 +154,17 @@ Deno.test("scan: helpers match Python (splitlines, var_name, candidates, Target)
   assert(!new S.Target({ id: "a".repeat(12), fingerprint: "h1:x", hint: "sk-abcdef…WXYZ" }, null).usable());
 });
 
-/** The Python Scanner on the same fixture (HOME = the fake home), as JSON. */
-async function pyScan(fakehome: string, repo: string, salt: Uint8Array, entries: unknown[], git: boolean) {
-  const code = `
-import sys, json
-sys.path.insert(0, ${JSON.stringify(ROOT)})
-from kgstores import scan as S
-d = json.load(sys.stdin)
-salt = bytes.fromhex(d["salt"]) if d["salt"] else None
-sc = S.Scanner([S.Target(e, salt) for e in d["entries"]], home=d["home"])
-sc.scan_repo(d["repo"])
-if d["git"]:
-    sc.scan_git_history(d["repo"])
-sc.scan_home()
-print(json.dumps(sc.report()))
-`;
-  const r = await runEnv(
-    "python3",
-    ["-c", code],
-    { PATH: Deno.env.get("PATH") ?? "/usr/bin:/bin", HOME: fakehome },
-    repo,
-    JSON.stringify({
-      salt: FP.toHex(salt),
-      entries,
-      home: fakehome,
-      repo,
-      git,
-    }),
-  );
-  if (r.code !== 0) throw new Error(r.stderr);
-  return JSON.parse(r.stdout);
+/** A report with the run's temp folder, key ids and commit replaced, so it compares with the frozen one. */
+function normalised(rep: unknown, repo: string, ids: string[]): unknown {
+  const home = repo.slice(0, repo.lastIndexOf("/"));
+  let s = JSON.stringify(rep);
+  for (const b of [Deno.realPathSync(home), home]) s = s.replaceAll(b, "<tmp>");
+  ids.forEach((id, i) => s = s.replaceAll(id, `<key${i + 1}>`));
+  s = s.replace(/git:[0-9a-f]{12}:/g, "git:<commit>:").replace(/"commit":"[0-9a-f]{12}"/g, '"commit":"<commit>"');
+  return JSON.parse(s);
 }
 
-Deno.test("scan: differential against the Python Scanner (repo, git history, home places, short keys)", async () => {
+Deno.test("scan: the Python Scanner's report for the same tree (repo, git history, home places, short keys)", async () => {
   const { fakehome, repo, salt, e } = await fixture();
   await writeTree(repo, fakehome);
   await gitIn(repo, "init", "-q");
@@ -217,8 +196,8 @@ Deno.test("scan: differential against the Python Scanner (repo, git history, hom
   await sc.scanGitHistory(repo);
   await sc.scanHome();
   const ts = sc.report();
-  const py = await pyScan(fakehome, repo, salt, entries, true);
-  assertEquals(ts, py);
+  const { _note, ...golden } = JSON.parse(await Deno.readTextFile(`${FIX}/golden/scan_report.json`));
+  assertEquals(normalised(ts, repo, entries.map((x) => x.id)), golden);
   assert(ts.hits.length >= 9, `hits: ${ts.hits.length}`);
   assertClean(JSON.stringify(ts));
 });

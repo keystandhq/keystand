@@ -1,15 +1,17 @@
-// The fingerprint salt and HMAC (src/helper/fingerprint.ts; tests/test_where.py SaltTest). Python is the oracle
-// for the HMAC values and for salts the other build wrote. Temp HOMEs and the fake `security`/`secret-tool` only.
+// The fingerprint salt and HMAC (src/helper/fingerprint.ts). The HMAC values and a salt file the Python build wrote
+// are frozen in tests/fixtures/golden/ (fingerprint.json, fp_salt; made by the Python build at 2ce80ba, when it was
+// removed): fingerprints already in ledgers must keep matching. Temp HOMEs and the fake `security`/`secret-tool` only.
 import { assert, assertEquals, assertRejects } from "./_assert.ts";
-import { allowTestRoots, fakeTools, ROOT, runEnv, tempHome } from "./_helpers.ts";
+import { allowTestRoots, fakeTools, FIX, tempHome } from "./_helpers.ts";
 import * as FP from "../../src/helper/fingerprint.ts";
 import { runCli, type RunFn } from "../../src/helper/stores/runner.ts";
 
 allowTestRoots();
 FP.settings.defaultBackend = "file";
 
-const KEY = "kgw_" + crypto.randomUUID().replaceAll("-", "") + "Q7" +
-  crypto.randomUUID().replaceAll("-", "").slice(0, 10);
+/** Fixed (the frozen fingerprints depend on it) and obviously fake. */
+const KEY = "kgw_" + "0123456789abcdef".repeat(2) + "Q7" + "fedcba9876";
+const GOLDEN = JSON.parse(await Deno.readTextFile(`${FIX}/golden/fingerprint.json`));
 
 /** runCli with argv[0] pinned to the fake in `bin` (never the real Keychain). */
 function fakeRunner(bin: string): RunFn {
@@ -29,35 +31,18 @@ async function calls(state: string): Promise<any[]> {
   }
 }
 
-async function py(code: string, home: string, input: unknown = null): Promise<any> {
-  const env: Record<string, string> = { PATH: Deno.env.get("PATH") ?? "/usr/bin:/bin", HOME: home };
-  const r = await runEnv(
-    "python3",
-    ["-c", `import sys, json; sys.path.insert(0, ${JSON.stringify(ROOT)})\n${code}`],
-    env,
-    home,
-    JSON.stringify(input),
-  );
-  if (r.code !== 0) throw new Error(r.stderr);
-  return JSON.parse(r.stdout);
-}
-
 const hex = (b: Uint8Array) => FP.toHex(b);
 
-Deno.test("fingerprint: compute is byte-identical to Python (normalised values, bytes, unicode)", async () => {
-  const home = await tempHome();
+Deno.test("fingerprint: compute equals the frozen Python values (normalised values, bytes, unicode)", async () => {
   const cases: Array<[string, string]> = [];
   for (let i = 0; i < 6; i++) {
-    const salt = crypto.getRandomValues(new Uint8Array(16 + i * 4));
+    const salt = Uint8Array.from({ length: 16 + i * 4 }, (_, j) => (i * 37 + j * 11 + 5) % 256);
     for (const v of [KEY, `'${KEY}'\n`, `  "${KEY}"  `, "short", "", "ünïcødé-🔑", "\t\x0b\x0cx'\"", "'\"'"]) {
       cases.push([hex(salt), v]);
     }
   }
-  const want = await py(
-    "from kgstores import fingerprint as F\nprint(json.dumps([F.compute(bytes.fromhex(s), v) for s, v in json.load(sys.stdin)]))",
-    home,
-    cases,
-  );
+  const want: string[] = GOLDEN.compute;
+  assertEquals(want.length, cases.length);
   const got = [];
   for (const [s, v] of cases) got.push(await FP.compute(FP.fromHex(s), v));
   assertEquals(got, want);
@@ -136,7 +121,7 @@ Deno.test("fingerprint: locked Keychain throws; tryFingerprint returns null", as
   await assertRejects(() => new FP.SaltStore(`${home}/.keystand`, "file").get(false), "no fingerprint salt yet");
 });
 
-Deno.test("fingerprint: secret-tool and file backends; the file is 0600 and shared with Python", async () => {
+Deno.test("fingerprint: secret-tool and file backends; the file is 0600, in the Python build's format", async () => {
   const home = await tempHome();
   const { run } = await fakes(home);
   const s = await new FP.SaltStore(`${home}/.keystand`, "secret-tool", run).get();
@@ -146,22 +131,19 @@ Deno.test("fingerprint: secret-tool and file backends; the file is 0600 and shar
   const f = new FP.SaltStore(kr, "file");
   const salt = await f.get();
   assertEquals((await Deno.stat(`${kr}/fp_salt`)).mode! & 0o777, 0o600);
-  // Python reads the TS-made salt file and computes the same fingerprint
-  const pyFp = await py(
-    "from kgstores import fingerprint as F\nh, v = json.load(sys.stdin)\nprint(json.dumps(F.SaltStore(h, backend='file').fingerprint(v)))",
-    home,
-    [kr, KEY],
-  );
-  assertEquals(pyFp, await f.fingerprint(KEY));
+  // the file holds the salt as the Python build wrote it (hex + newline), and it is what the HMAC is keyed with
+  const text = await Deno.readTextFile(`${kr}/fp_salt`);
+  assert(/^[0-9a-f]{64}\n$/.test(text), "hex salt + newline");
+  assertEquals(await f.fingerprint(KEY), await FP.compute(FP.fromHex(text.trim()), KEY));
   assertEquals(hex(await new FP.SaltStore(kr, "file").get()), hex(salt));
 
-  // and TS reads a Python-made one
+  // and a salt file the Python build made gives the fingerprint the Python build computed with it
   const kr2 = `${home}/.keystand2`;
-  const pyFp2 = await py(
-    "from kgstores import fingerprint as F\nh, v = json.load(sys.stdin)\nprint(json.dumps(F.SaltStore(h, backend='file').fingerprint(v)))",
-    home,
-    [kr2, KEY],
-  );
+  await Deno.mkdir(kr2, { recursive: true });
+  const frozen = await Deno.readTextFile(`${FIX}/golden/fp_salt`);
+  assert(/^[0-9a-f]{64}\n$/.test(frozen));
+  await Deno.writeTextFile(`${kr2}/fp_salt`, frozen, { mode: 0o600 });
+  const pyFp2: string = GOLDEN.fileFingerprint;
   assertEquals(await new FP.SaltStore(kr2, "file").fingerprint(KEY), pyFp2);
   FP.cache.clear();
   assertEquals(await FP.tryFingerprint(kr2, KEY), pyFp2);

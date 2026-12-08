@@ -1,11 +1,13 @@
-// The Phase 4 differential fixture (diff4_test.ts, differences_test.ts): one temp HOME rebuilt at the same path before
-// each side runs (config.json, ledger.json with a spread of entries, a git project with .env files, fake Keychain
-// state), the fake store CLIs first on PATH for every process, both helpers on dead ports (the Python CLI through
-// tests/deno/py_port.py), and the normalisation allowed for the documented intentional differences.
+// The Phase 4 fixture (diff4_test.ts, profiles_test.ts, differences_test.ts): one temp HOME rebuilt before each run
+// (config.json, ledger.json with a spread of entries, a git project with .env files, fake Keychain state), the fake
+// store CLIs first on PATH for every process, the helper on a dead port, and the normalisation allowed for the
+// documented intentional differences. keystand's answers are compared with what the Python build answered on the
+// same fixture, frozen as goldens (tests/fixtures/golden/diff4/) when it was removed (2026-12-08).
 import { assertEquals } from "./_assert.ts";
-import { allowTestRoots, deadPort, pyCli, ROOT, type Run, tempHome, tsCli } from "./_helpers.ts";
+import { allowTestRoots, deadPort, ROOT, type Run, tempHome, tsCli } from "./_helpers.ts";
 import { FAKE_TOOLS, writeWrapper } from "./_fakes.ts";
 import { startHelper } from "../../src/helper/server.ts";
+import { golden } from "./_golden.ts";
 
 allowTestRoots();
 type Obj = Record<string, any>;
@@ -57,7 +59,6 @@ export interface World {
   state: string;
   pid: string;
   env: Record<string, string>;
-  pyPort: number;
 }
 
 let world: World | null = null;
@@ -83,9 +84,8 @@ export async function makeWorld(): Promise<World> {
     env: {
       PATH: `${bin}:${Deno.env.get("PATH") ?? "/usr/bin:/bin"}`,
       KEYRACK_NEXT_PORT: String(tsPort),
-      KEYRACK_PY_PORT: String(deadPort()), // doctor's look at the Python helper (never the real 8799)
+      KEYRACK_PY_PORT: String(deadPort()), // never a live helper on the old 8799 (a doctor that still looks)
     },
-    pyPort: deadPort(),
   };
   return world;
 }
@@ -291,6 +291,8 @@ export const LIFECYCLE_FIELDS = ["origin", "owner", "ownerEvidence", "management
 export function normText(s: string, w: World): string {
   return s.replace(/^keystand: first time on this machine\?.*\n/m, "") // keystand init's setup hint (D36)
     .replace(ISO, "<time>")
+    // the expiry note counts days from today; the goldens were frozen on 2026-12-08 (expiryNote: ledger_test.ts)
+    .replace(/\[(?:expires in \d+d|EXPIRED)\]/g, "[<expiry>]")
     .replaceAll(w.base, "<base>")
     .replaceAll("Start the keystand helper", "Start the Keyrack helper")
     .replaceAll("open with the extension paired)", "open with the extension)")
@@ -348,8 +350,6 @@ export interface SideOut {
   krFiles: string[];
 }
 
-export type Cli = (args: string[], home: string, cwd: string, o: Obj) => Promise<Run>;
-
 /** keystand's helper in this process on a random port, reading the fake Keychain; any fetch fails (no
  * network). For `check`, which keystand runs in its helper (D6). */
 export async function tsHelper(w: World): Promise<{ port: number; stop: () => Promise<void> }> {
@@ -376,21 +376,19 @@ export async function tsHelper(w: World): Promise<{ port: number; stop: () => Pr
 
 export async function side(
   w: World,
-  cli: Cli,
   steps: Step[],
-  py: boolean,
   files: string[],
   helper = false,
   seed: Record<string, string> = {},
 ): Promise<SideOut> {
   await build(w, seed);
   const runs: Run[] = [];
-  const h = helper && !py ? await tsHelper(w) : null;
+  const h = helper ? await tsHelper(w) : null;
   try {
     for (const s of steps) {
       const cwd = s.cwd === "root" ? ROOT : w.proj;
       const env = h ? { ...w.env, KEYRACK_NEXT_PORT: String(h.port) } : w.env;
-      runs.push(await cli(s.args, w.home, cwd, py ? { env, pyPort: w.pyPort } : { env }));
+      runs.push(await tsCli(s.args, w.home, cwd, { env }));
     }
   } finally {
     await h?.stop();
@@ -403,17 +401,30 @@ export async function side(
   return { runs, ledger, files: out, krFiles: krFiles.sort() };
 }
 
-/** Run the steps through Python, then through TS (each on a freshly built HOME at the same path); return the
- * per-step comparisons that differ (normalised) as readable strings, plus both sides' raw outputs. */
+/** Run the steps through keystand on a freshly built HOME; `py` is what the Python build answered on the same
+ * fixture (a golden in tests/fixtures/golden/diff4/, named by a hash of the steps, files and seed). */
 export async function both(
   steps: Step[],
   files: string[] = [],
   o: { tsHelper?: boolean; seed?: Record<string, string> } = {},
 ) {
   const w = await makeWorld();
-  const py = await side(w, pyCli as Cli, steps, true, files, false, o.seed);
-  const ts = await side(w, tsCli as Cli, steps, false, files, o.tsHelper, o.seed);
+  const key = (await sha256(JSON.stringify({ steps, files, seed: o.seed ?? {} }))).slice(0, 16);
+  // the temp folder and the project id (a hash of the project's path) were other values when the golden was made
+  // (and the masked hints' shared tail is a placeholder: a mixed-case run the PII check would flag)
+  const py: SideOut = await golden(`diff4/${key}`, { "<<BASE>>": w.base, "<<PID>>": w.pid, "<<V_TAIL>>": "Q7w9" });
+  const ts = await side(w, steps, files, o.tsHelper, o.seed);
   return { w, py, ts };
+}
+
+/** keystand alone on the fixture (for behaviours the Python build never had). */
+export async function tsOnly(
+  steps: Step[],
+  files: string[] = [],
+  o: { tsHelper?: boolean; seed?: Record<string, string> } = {},
+) {
+  const w = await makeWorld();
+  return { w, ts: await side(w, steps, files, o.tsHelper, o.seed) };
 }
 
 export function view(r: Run, kind: "json" | "text", w: World, ids: Map<string, string>): Obj {

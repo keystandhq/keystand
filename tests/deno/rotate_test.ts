@@ -2,10 +2,11 @@
 // revoke / lastUsed and the fake CLIs, on both ledgers. Success, failure at each step, resume (after an interrupted
 // mint or write), grace, still-in-use, unconfirmed and by-hand places, dry run, the G9 preflight (a locked store
 // refuses before anything is minted) and the G11 usage-aware finish; no value anywhere in the output or the ledger.
-// kgstores/rotate.py is the oracle for the finish rows over a G11 matrix with a fixed clock.
+// The Python build's answers (goldens) check the finish rows over a G11 matrix with a fixed clock.
 // deno-lint-ignore-file no-explicit-any
 import { assert, assertEquals, assertThrows } from "./_assert.ts";
-import { both, flowOf, git, py, type World } from "./_flowkit.ts";
+import { both, flowOf, git, type World } from "./_flowkit.ts";
+import { golden } from "./_golden.ts";
 import { type Flow, Project, result } from "../../src/helper/flow.ts";
 import { DAY, expiring, parseDuration, Rotator, type RotatorInit } from "../../src/helper/rotate.ts";
 import { Secret } from "../../src/helper/stores/base.ts";
@@ -659,33 +660,12 @@ const MATRIX: Array<[any, string | null, any]> = [
 ];
 for (const m of MATRIX) if (m[0].rotation && m[0].rotation.writtenAt === undefined) delete m[0].rotation.writtenAt;
 
-both("rotate: finish rows match kgstores/rotate.py over the G11 matrix", async (w) => {
+both("rotate: finish rows match the Python build (goldens) over the G11 matrix", async (w) => {
   const entries = MATRIX.map((m) => m[0]);
   const lu: Record<string, string | null> = Object.fromEntries(MATRIX.map((m) => [m[0].id, m[1]]));
   const rev: Record<string, any> = Object.fromEntries(MATRIX.map((m) => [m[0].id, m[2]]));
   const only = entries[14].id;
-  const want = await py(
-    `
-T0 = datetime.datetime(2026, 12, 5, 12, 0, tzinfo=datetime.timezone.utc)
-def last_used(e):
-    v = DATA["lu"][e["id"]]
-    return None if v is None else R.NEVER if v == "never" else datetime.datetime.fromisoformat(v)
-def revoke(e):
-    r = DATA["rev"][e["id"]]
-    if r == "raise":
-        raise RuntimeError("revoke blew up")
-    return r or {"status": "ok"}
-out = []
-for i, only in enumerate((DATA["only"], None, None)):
-    if i < 2:   # the third run is a second finish over the second's result
-        (HOME / "ledger.json").write_text(json.dumps(DATA["entries"]))
-    fl = F.Flow(HOME, HOME / "ledger.json", env={})
-    rt = R.Rotator(fl, mint=None, check=None, revoke=revoke, last_used=last_used, clock=lambda: T0)
-    out.append(rt.finish(only))
-print(json.dumps(out))
-`,
-    { entries, lu, rev, only },
-  );
+  const want = await golden("rotate/finish-matrix");
   const got = [];
   for (const [i, o] of [only, null, null].entries()) {
     if (i < 2) {
@@ -721,38 +701,14 @@ print(json.dumps(out))
   assertEquals(got[2], want[2], "a second finish (rotations now finished)");
 });
 
-both("rotate: dry run, G9 refusal, rotation and finish match kgstores/rotate.py", async (w0) => {
+both("rotate: dry run, G9 refusal, rotation and finish match the Python build (goldens)", async (w0) => {
   const TO = "env,gh-secret:repo=me/app,fly:app=app1";
-  const want = await py(
-    `
-T0 = datetime.datetime(2026, 12, 5, 12, 0, tzinfo=datetime.timezone.utc)
-proj = HOME.parent / "proj"
-proj.mkdir()
-fl = F.Flow(HOME, HOME / "ledger.json", env={})
-r = fl.get("example", var="EXAMPLE_API_KEY", env_file=proj / ".env", to=DATA["to"], mint=lambda l: {"key": DATA["key"]},
-           label="svc")
-assert r["status"] == "ok", r
-def mint(old, label):
-    raise AssertionError("no mint")
-out = []
-for sc, dry in (({}, True), ({"gh": {"mode": "logged_out"}}, False), ({"gh": {"mode": "logged_out"}}, True)):
-    (Path(DATA["state"]) / "scenario.json").write_text(json.dumps(sc))
-    rt = R.Rotator(fl, mint=mint, check=lambda e: True, revoke=lambda e: None,
-                   recipes={"example": {"envVar": "EXAMPLE_API_KEY"}}, clock=lambda: T0)
-    out.append(rt.rotate(fl.ledger.get(r["key_id"]), repo=proj, grace=datetime.timedelta(days=3), dry_run=dry))
-(Path(DATA["state"]) / "scenario.json").write_text("{}")
-def revoke(e):
-    deleted, pending = fl.cleanup(e["id"], F.Project.at(fl.cfg, start=proj))
-    return F.result("partial" if pending else "ok", action="revoked", site=e["site"], entry=e, delivered=deleted,
-                    pending=pending)
-rt = R.Rotator(fl, mint=lambda old, label: fl.import_key(old["site"], Secret(DATA["key2"]), var=old["var"], label=label),
-               check=lambda e: True, revoke=revoke, recipes={"example": {"envVar": "EXAMPLE_API_KEY"}}, clock=lambda: T0)
-out.append(rt.rotate(fl.ledger.get(r["key_id"]), repo=proj, grace=datetime.timedelta(0)))
-out.append(rt.finish())
-print(json.dumps(out))
-`,
-    { to: TO, key: KEY, key2: KEY2, state: w0.f.state },
-  );
+  const id = async (k: string) => (await new Secret(k).sha256()).slice(0, 12);
+  const want = await golden("rotate/rotate-and-finish", { // the keys are random per run
+    "<<OLD_ID>>": await id(KEY),
+    "<<NEW_ID>>": await id(KEY2),
+    "<<NEW_HINT>>": KEY2.slice(0, 8) + "…" + KEY2.slice(-4),
+  });
   await w0.f.reset();
   const w = await setup(w0, TO);
   const got: any[] = [];

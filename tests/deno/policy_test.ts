@@ -1,7 +1,7 @@
 // Sign-in settings (src/core/policy.ts, src/cli/settings.ts, src/helper/policy.ts): the rules of
-// docs/agent-sign-in.md#settings, and parity with kgstores/policy.py.
+// docs/agent-sign-in.md#settings, and the Python build's frozen answers (tests/fixtures/golden/policy_*.json).
 import { assert, assertEquals } from "./_assert.ts";
-import { allowTestRoots, ROOT } from "./_helpers.ts";
+import { allowTestRoots, FIX } from "./_helpers.ts";
 import * as P from "../../src/core/policy.ts";
 import { cmdSettings, type Term } from "../../src/cli/settings.ts";
 import { jobPolicy } from "../../src/helper/policy.ts";
@@ -154,7 +154,20 @@ Deno.test("jobPolicy: global + project; a broken project file fails closed", asy
   assertEquals(await jobPolicy(home, proj), P.deny());
 });
 
-Deno.test("policy: same answers as kgstores/policy.py", async () => {
+/** x cut down to the keys the frozen answer has (settings added after the Python build are not in it); every one of
+ * those keys must be there. */
+// deno-lint-ignore no-explicit-any
+function like(x: any, want: any): any {
+  if (Array.isArray(want) && Array.isArray(x)) return x.map((v, i) => like(v, want[i]));
+  if (want && typeof want === "object" && x && typeof x === "object" && !Array.isArray(want)) {
+    for (const k of Object.keys(want)) assert(k in x, `missing ${k}`);
+    return Object.fromEntries(Object.keys(want).map((k) => [k, like(x[k], want[k])]));
+  }
+  return x;
+}
+const golden = async (f: string) => JSON.parse(await Deno.readTextFile(`${FIX}/golden/${f}`));
+
+Deno.test("policy: the Python build's answers (frozen) for every setting it knew", async () => {
   const cases: [unknown, unknown][] = [
     [null, null],
     [{ sign_up: true, accept_terms: true }, { accept_terms: false }],
@@ -165,14 +178,9 @@ Deno.test("policy: same answers as kgstores/policy.py", async () => {
     [{ sign_in: "x" }, null],
     [null, { nope: 1 }],
   ];
-  const script = "import json,sys\nsys.path.insert(0, sys.argv[1])\nfrom kgstores import policy as P\n" +
-    "print(json.dumps([P.for_job(g, p) for g, p in json.loads(sys.stdin.read())]))";
-  const p = new Deno.Command("python3", { args: ["-c", script, ROOT], stdin: "piped", stdout: "piped" }).spawn();
-  const w = p.stdin.getWriter();
-  await w.write(new TextEncoder().encode(JSON.stringify(cases)));
-  await w.close();
-  const py = JSON.parse(new TextDecoder().decode((await p.output()).stdout));
-  assertEquals(cases.map(([g, pp]) => P.forJob(g, pp)), py);
+  const py = (await golden("policy_for_job.json")).answers;
+  assertEquals(py.length, cases.length);
+  assertEquals(like(cases.map(([g, pp]) => P.forJob(g, pp)), py), py);
 });
 
 // ---------- per Chrome profile: config.json "profilePolicy" (global config only) ----------
@@ -317,7 +325,7 @@ Deno.test("jobPolicy: the routed profile's values, then the project tightens", a
   assertEquals((await jobPolicy(home, proj, WORK)).sign_up, false);
 });
 
-Deno.test("profilePolicy: both builds compute the same effective policy and the same loosening", async () => {
+Deno.test("profilePolicy: the same effective policy and loosening as the Python build (frozen)", async () => {
   const pp = { [WORK]: { sign_in: false, magic_links: true, sso_providers: ["github"] }, [ME]: { sign_up: true } };
   const base = { policy: { sign_up: true }, profilePolicy: pp };
   const cases: [unknown, string | null, unknown][] = [
@@ -338,21 +346,15 @@ Deno.test("profilePolicy: both builds compute the same effective policy and the 
     [{ policy: { sso_providers: [] } }, { policy: { sso_providers: [] }, profilePolicy: pp }, "sso_providers"],
     [{ profilePolicy: pp }, base, "sign_up"],
   ];
-  const script = "import json,sys\nsys.path.insert(0, sys.argv[1])\nfrom kgstores import policy as P\n" +
-    "c, ch = json.loads(sys.stdin.read())\n" +
-    "print(json.dumps([[P.for_config(a, b, p) for a, b, p in c], [P.loosened_for(a, b, n) for a, b, n in ch],\n" +
-    "                  [P.for_puller(a, b, p) for a, b, p in c]]))";
-  const p = new Deno.Command("python3", { args: ["-c", script, ROOT], stdin: "piped", stdout: "piped" }).spawn();
-  const w = p.stdin.getWriter();
-  await w.write(new TextEncoder().encode(JSON.stringify([cases, changes])));
-  await w.close();
-  const py = JSON.parse(new TextDecoder().decode((await p.output()).stdout));
-  assertEquals(cases.map(([cfg, prof, proj]) => P.forConfig(cfg, prof, proj)), py[0]);
+  const g = await golden("policy_profiles.json");
+  const py = [g.forConfig, g.loosenedFor, g.forPuller];
+  assertEquals([py[0].length, py[1].length, py[2].length], [cases.length, changes.length, cases.length]);
+  assertEquals(like(cases.map(([cfg, prof, proj]) => P.forConfig(cfg, prof, proj)), py[0]), py[0]);
   // deno-lint-ignore no-explicit-any
   assertEquals(changes.map(([a, b, n]) => P.loosenedFor(a as any, b as any, n as P.Name)), py[1]);
   assert(py[1].some((x: unknown[]) => x.length), "the corpus has loosening changes");
   // computed when a profile pulls the job; an unknown puller (null) gets the strictest across all profiles
-  assertEquals(cases.map(([cfg, prof, proj]) => P.forPuller(cfg, prof, proj)), py[2]);
+  assertEquals(like(cases.map(([cfg, prof, proj]) => P.forPuller(cfg, prof, proj)), py[2]), py[2]);
   assertEquals(P.forPuller(base, null, null), {
     ...P.DEFAULTS,
     sign_in: false,
@@ -424,7 +426,7 @@ Deno.test("settings set: approval modes loosen only at a TTY with yes; tightenin
   assertEquals(d.profilePolicy["w@example.com"], { revoke_approval: "trusted_own" });
 });
 
-Deno.test("settings set --all trusted-defaults: one yes at a TTY; refused without one; same as the Python build", async () => {
+Deno.test("settings set --all trusted-defaults: one yes at a TTY; refused without one", async () => {
   const { c, home, outs, errs } = await ctx();
   assertEquals(await cmdSettings(c, ["set", "trusted-defaults"], { "--all": true }, term(false, "yes")), 2);
   assert(errs.at(-1)!.includes("mint_approval"), errs.at(-1));
@@ -437,20 +439,6 @@ Deno.test("settings set --all trusted-defaults: one yes at a TTY; refused withou
   assertEquals((await pol(home)).consent, undefined, "consent = any is never part of the preset");
   assert(outs.some((o) => o.startsWith("trusted-defaults: ")));
   assertEquals(await cmdSettings(c, ["set", "nope"], { "--all": true }, term(true, "yes")), 1);
-  // Python: the same preset
-  const py = new TextDecoder().decode(
-    (await new Deno.Command("python3", {
-      args: [
-        "-c",
-        "import json,sys;sys.path.insert(0,'.');from kgstores import policy as P;" +
-        "print(json.dumps(P.PRESETS['trusted-defaults'], sort_keys=True))",
-      ],
-      cwd: ROOT,
-      stdout: "piped",
-    }).output()).stdout,
-  ).trim();
-  const sorted = Object.fromEntries(Object.entries(P.PRESETS["trusted-defaults"]).sort(([a], [b]) => a < b ? -1 : 1));
-  assertEquals(JSON.parse(py), sorted);
 });
 
 Deno.test("gatedApprove: each approval setting stands in for the popup only in its trusted modes; hostile always asks", async () => {
@@ -580,7 +568,7 @@ Deno.test("trusted-defaults covers every BOOLS/ENUMS setting or lists it as excl
     assert(
       name in preset || P.PRESET_EXCLUDED.includes(name),
       `new setting ${name}: add it to PRESETS["trusted-defaults"] (debug stage: the preset collects every new ` +
-        `permission) or, if it is not a permission, to PRESET_EXCLUDED, in src/core/policy.ts and kgstores/policy.py`,
+        `permission) or, if it is not a permission, to PRESET_EXCLUDED, in src/core/policy.ts`,
     );
   }
   for (const name of Object.keys(preset)) assert(!P.PRESET_EXCLUDED.includes(name), `${name} is both`);

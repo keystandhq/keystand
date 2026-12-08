@@ -1,6 +1,6 @@
 // `keystand plan` (src/cli/plan.ts, src/core/access.ts): every combination of recipe / ledger reuse / access.json /
 // settings / helper state, env-name mapping, a missing access file, the text and JSON outputs (golden files in
-// tests/fixtures/plan/, the JSON checked against schema/plan.v1.schema.json by tools/schema_check.py) and the CLI.
+// tests/fixtures/plan/, the JSON checked against schema/plan.v1.schema.json by the schema check in tools/) and the CLI.
 // Read-only: no helper is contacted unless a test fakes its /profiles answer.
 import { assert, assertEquals } from "./_assert.ts";
 import { allowTestRoots, deadPort, FIX, ROOT, tempHome, tsCli } from "./_helpers.ts";
@@ -394,7 +394,7 @@ Deno.test("plan: text and JSON output (golden files; UPDATE_GOLDEN=1 rewrites th
   assertEquals([g.code, g.jcode], [2, 2]);
   const j = JSON.parse(g.json);
   assertEquals(j.schema, "keystand.plan/1");
-  // the keys schema/plan.v1.schema.json requires (tools/schema_check.py validates the whole file)
+  // the keys schema/plan.v1.schema.json requires (the schema check in tools/ validates the whole file)
   const schema = JSON.parse(await Deno.readTextFile(`${ROOT}/schema/plan.v1.schema.json`));
   assertEquals(Object.keys(j).sort(), [...schema.required].sort());
   for (const r of j.sites) assertEquals(Object.keys(r).sort(), [...schema.$defs.site.required].sort());

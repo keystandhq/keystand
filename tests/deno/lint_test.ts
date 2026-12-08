@@ -1,5 +1,4 @@
-// Recipe lint v1 (intent of tests/test_lint.py) and v2 (new rules). Differential checks against the Python
-// lint are in diff_test.ts.
+// Recipe lint v1 and v2.
 import { assert, assertEquals } from "./_assert.ts";
 import { allowTestRoots, FIX, listJson, readJson, ROOT } from "./_helpers.ts";
 import { lintV1 } from "../../src/core/recipe/lint_v1.ts";
@@ -146,7 +145,7 @@ Deno.test("v2: format must be keystand.recipe/2 and mints/readKey order holds", 
   assert(lintV2(swapped)[0].includes("steps: readKey must come after the mints step"));
 });
 
-// Prompt-injection hardening (keyrack b3401de, tests/test_lint.py InjectionHardeningTest); differential cases in diff_test.ts.
+// Prompt-injection hardening (keyrack b3401de).
 const BASE = {
   site: "example",
   domains: ["example.com"],
@@ -246,7 +245,7 @@ Deno.test("signIn: optional and strict, in v1 and v2 (docs/agent-sign-in.md)", a
   }
 });
 
-Deno.test("lint: an api step's url must be on the recipe's domains (same string as the python twin)", async () => {
+Deno.test("lint: an api step's url must be on the recipe's domains (the same message as v1)", async () => {
   const polar = JSON.parse(await Deno.readTextFile(`${ROOT}/recipes/polar.json`));
   const off = structuredClone(polar);
   off.apiSteps[0].url = "https://evil.example.com/v1/agent/identity";

@@ -1,5 +1,5 @@
 // src/core/catalog.ts: patterns/ is the seed split per provider and lints clean; the lint catches planted
-// problems; identify() follows §7.3 (checked against masks_oracle.py's Python transcription of it) and never
+// problems; identify() follows §7.3 (checked against the reference's transcription of it) and never
 // echoes the value; scanText()'s Aho-Corasick prefilter finds exactly what trying every regex everywhere finds.
 // Key-shaped strings planted here are generated at run time (random or fake fills), never written in the file.
 import {
@@ -14,7 +14,7 @@ import {
 } from "../../src/core/catalog.ts";
 import { split } from "../../tools/patterns_split.ts";
 import { assert, assertEquals } from "./_assert.ts";
-import { catalog, pyOracle, rng, ROOT, seedTypes } from "./_masks_helpers.ts";
+import { catalog, refOracle, rng, ROOT, seedTypes } from "./_masks_helpers.ts";
 
 const BASE62 = [..."0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"];
 
@@ -153,12 +153,12 @@ function identifyCases(st: Record<string, string[]>, envs: string[]) {
   return cases;
 }
 
-Deno.test("identify: certainty and candidates match §7.3 (Python transcription) for every fake value and variants", async () => {
+Deno.test("identify: certainty and candidates match §7.3 (reference transcription) for every fake value and variants", async () => {
   const cat = await catalog();
-  const st: Record<string, string[]> = (await pyOracle({ selfTests: true })).selfTests;
+  const st: Record<string, string[]> = (await refOracle({ selfTests: true })).selfTests;
   const envs = [...new Set(cat.types.flatMap((k) => k.envVars))];
   const cases = identifyCases(st, envs);
-  const py = (await pyOracle({ identify: cases })).identify;
+  const py = (await refOracle({ identify: cases })).identify;
   const seen = new Set<string>();
   cases.forEach((c, i) => {
     const r = cat.identify(c.value, { envVar: c.envVar });
@@ -237,7 +237,7 @@ function key(h: ScanHit) {
 
 Deno.test("scanText: the Aho-Corasick prefilter finds exactly what trying every regex everywhere finds", async () => {
   const cat = await catalog();
-  const st: Record<string, string[]> = (await pyOracle({ selfTests: true })).selfTests;
+  const st: Record<string, string[]> = (await refOracle({ selfTests: true })).selfTests;
   let total = 0;
   for (const seed of [1, 2, 3, 4]) {
     const text = corpus(st, seed);
@@ -257,7 +257,7 @@ Deno.test("scanText: the Aho-Corasick prefilter finds exactly what trying every 
 
 Deno.test("scanText: every prefixed type's fake value is found at its exact span, once, with its type", async () => {
   const cat = await catalog();
-  const st: Record<string, string[]> = (await pyOracle({ selfTests: true })).selfTests;
+  const st: Record<string, string[]> = (await refOracle({ selfTests: true })).selfTests;
   for (const kt of cat.types.filter((k) => k.prefixes.length)) {
     for (const v of st[kt.id]) {
       for (const [l, r] of [["KEY=", "\n"], ['"', '"'], ["", ""], ["token: ", ". next"]]) {
@@ -284,7 +284,7 @@ Deno.test("scanText: every prefixed type's fake value is found at its exact span
 
 Deno.test("scanText: random text with prefix fragments and pieces of fake keys: prefilter = brute force", async () => {
   const cat = await catalog();
-  const st: Record<string, string[]> = (await pyOracle({ selfTests: true })).selfTests;
+  const st: Record<string, string[]> = (await refOracle({ selfTests: true })).selfTests;
   const values = Object.values(st).flat();
   const R = rng(11);
   const prefixes = [...new Set(cat.types.flatMap((k) => k.prefixes))];

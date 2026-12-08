@@ -1,0 +1,375 @@
+{
+ "runs": [
+  {
+   "code": 1,
+   "stdout": "{\n  \"schema\": \"keystand.result/1\",\n  \"status\": \"error\",\n  \"action\": \"refused\",\n  \"site\": null,\n  \"key_id\": null,\n  \"label\": null,\n  \"hint\": null,\n  \"var\": null,\n  \"delivered\": [],\n  \"pending\": [],\n  \"human\": null,\n  \"error\": \"no key 'zzzz' in the ledger (an id, a unique id prefix, or a label: keystand-py list)\",\n  \"notes\": [],\n  \"exit\": 1,\n  \"perms\": null,\n  \"scope\": null,\n  \"reason\": \"not_found\"\n}\n",
+   "stderr": ""
+  },
+  {
+   "code": 2,
+   "stdout": "{\n  \"schema\": \"keystand.result/1\",\n  \"status\": \"needs_human\",\n  \"action\": \"refused\",\n  \"site\": null,\n  \"key_id\": null,\n  \"label\": null,\n  \"hint\": null,\n  \"var\": null,\n  \"delivered\": [],\n  \"pending\": [],\n  \"human\": {\n    \"who\": \"human\",\n    \"action\": \"Say which key to revoke (by its full id)\",\n    \"then\": \"keystand-py revoke <key_id> --yes\"\n  },\n  \"error\": \"2 keys start with beef; give more of the id\",\n  \"notes\": [],\n  \"exit\": 2,\n  \"perms\": null,\n  \"scope\": null,\n  \"candidates\": [\n    {\n      \"key_id\": \"beef00001111\",\n      \"label\": \"shared\",\n      \"site\": \"anthropic\",\n      \"account\": null,\n      \"status\": \"active\",\n      \"hint\": \"ant1\\u2026<<V_TAIL>>\",\n      \"createdAt\": \"2026-11-01T10:00:00+00:00\",\n      \"perms\": null,\n      \"scope\": null\n    },\n    {\n      \"key_id\": \"beef00002222\",\n      \"label\": \"shared\",\n      \"site\": \"mistral\",\n      \"account\": null,\n      \"status\": \"active\",\n      \"hint\": \"mis2\\u2026<<V_TAIL>>\",\n      \"createdAt\": \"2026-11-01T10:00:00+00:00\",\n      \"perms\": [],\n      \"scope\": {}\n    }\n  ],\n  \"reason\": \"ambiguous\"\n}\n",
+   "stderr": ""
+  },
+  {
+   "code": 2,
+   "stdout": "{\n  \"schema\": \"keystand.result/1\",\n  \"status\": \"needs_human\",\n  \"action\": \"refused\",\n  \"site\": null,\n  \"key_id\": null,\n  \"label\": null,\n  \"hint\": null,\n  \"var\": null,\n  \"delivered\": [],\n  \"pending\": [],\n  \"human\": {\n    \"who\": \"human\",\n    \"action\": \"Say which key to revoke (by its full id)\",\n    \"then\": \"keystand-py revoke <key_id> --yes\"\n  },\n  \"error\": \"2 keys are labelled shared; give the key id (keystand-py list --label shared)\",\n  \"notes\": [],\n  \"exit\": 2,\n  \"perms\": null,\n  \"scope\": null,\n  \"candidates\": [\n    {\n      \"key_id\": \"beef00001111\",\n      \"label\": \"shared\",\n      \"site\": \"anthropic\",\n      \"account\": null,\n      \"status\": \"active\",\n      \"hint\": \"ant1\\u2026<<V_TAIL>>\",\n      \"createdAt\": \"2026-11-01T10:00:00+00:00\",\n      \"perms\": null,\n      \"scope\": null\n    },\n    {\n      \"key_id\": \"beef00002222\",\n      \"label\": \"shared\",\n      \"site\": \"mistral\",\n      \"account\": null,\n      \"status\": \"active\",\n      \"hint\": \"mis2\\u2026<<V_TAIL>>\",\n      \"createdAt\": \"2026-11-01T10:00:00+00:00\",\n      \"perms\": [],\n      \"scope\": {}\n    }\n  ],\n  \"reason\": \"ambiguous\"\n}\n",
+   "stderr": ""
+  },
+  {
+   "code": 0,
+   "stdout": "{\n  \"schema\": \"keystand.result/1\",\n  \"status\": \"ok\",\n  \"action\": \"revoked\",\n  \"site\": \"openrouter\",\n  \"key_id\": \"c3c3c3c3c3c3\",\n  \"label\": \"old\",\n  \"hint\": \"sk-o\\u2026<<V_TAIL>>\",\n  \"var\": null,\n  \"delivered\": [],\n  \"pending\": [],\n  \"human\": null,\n  \"error\": null,\n  \"notes\": [\n    \"old on openrouter was already revoked\"\n  ],\n  \"exit\": 0,\n  \"perms\": null,\n  \"scope\": null,\n  \"reason\": null,\n  \"already\": true\n}\n",
+   "stderr": ""
+  },
+  {
+   "code": 2,
+   "stdout": "{\n  \"schema\": \"keystand.result/1\",\n  \"status\": \"needs_human\",\n  \"action\": \"refused\",\n  \"site\": \"groq\",\n  \"key_id\": \"a1a1a1a1a1a1\",\n  \"label\": \"ci\",\n  \"hint\": \"gsk_\\u2026<<V_TAIL>>\",\n  \"var\": null,\n  \"delivered\": [],\n  \"pending\": [],\n  \"human\": {\n    \"who\": \"human\",\n    \"action\": \"Ask the user whether to revoke ci on groq (dev@example.com) (gsk_\\u2026<<V_TAIL>>); it can't be undone and anything still using it will break\",\n    \"then\": \"keystand-py revoke a1a1a1a1a1a1 --yes --json\"\n  },\n  \"error\": \"revoking can't be undone; it needs --yes\",\n  \"notes\": [],\n  \"exit\": 2,\n  \"perms\": [\n    \"chat:write\"\n  ],\n  \"scope\": {\n    \"project\": \"golf\"\n  },\n  \"reason\": \"needs_confirmation\"\n}\n",
+   "stderr": ""
+  },
+  {
+   "code": 1,
+   "stdout": "{\n  \"schema\": \"keystand.result/1\",\n  \"status\": \"error\",\n  \"action\": \"refused\",\n  \"site\": \"groq\",\n  \"key_id\": \"a1a1a1a1a1a1\",\n  \"label\": \"ci\",\n  \"hint\": \"gsk_\\u2026<<V_TAIL>>\",\n  \"var\": null,\n  \"delivered\": [],\n  \"pending\": [],\n  \"human\": {\n    \"who\": \"human\",\n    \"action\": \"Start the helper: keystand-py serve\",\n    \"then\": \"keystand-py revoke a1a1a1a1a1a1 --yes\"\n  },\n  \"error\": \"the helper isn't running\",\n  \"notes\": [],\n  \"exit\": 1,\n  \"perms\": [\n    \"chat:write\"\n  ],\n  \"scope\": {\n    \"project\": \"golf\"\n  },\n  \"reason\": \"helper_down\"\n}\n",
+   "stderr": ""
+  },
+  {
+   "code": 1,
+   "stdout": "",
+   "stderr": "keystand: revoking can't be undone; re-run with --yes\n"
+  }
+ ],
+ "ledger": [
+  {
+   "v": 2,
+   "id": "a1a1a1a1a1a1",
+   "status": "active",
+   "label": "ci",
+   "account": "dev@example.com",
+   "hint": "gsk_…<<V_TAIL>>",
+   "sha256": "5c0801c6d6a6406ac2900576d534f2168324467035fadb6c693e5b281b0c41e9",
+   "createdAt": "2026-11-01T10:00:00+00:00",
+   "source": "extension",
+   "pointers": [
+    {
+     "store": "keychain",
+     "loc": "groq:a1a1a1a1a1a1",
+     "scope": {},
+     "at": "2026-11-01T10:00:00+00:00"
+    },
+    {
+     "store": "env",
+     "loc": "env:<<PID>>:GROQ_API_KEY",
+     "scope": {
+      "project": "<<PID>>"
+     },
+     "at": "2026-11-01T10:00:00+00:00",
+     "name": "GROQ_API_KEY"
+    }
+   ],
+   "pending": [],
+   "site": "groq",
+   "var": "GROQ_API_KEY",
+   "validUntil": "2099-01-01",
+   "validity": "valid",
+   "checkedAt": "2026-12-01T00:00:00+00:00",
+   "perms": [
+    "chat:write"
+   ],
+   "scope": {
+    "project": "golf"
+   },
+   "permsSource": "recipe",
+   "permsAt": "2026-11-01T10:00:00+00:00",
+   "siteRecord": {
+    "display": null,
+    "rowBy": "rowText",
+    "confidence": "certain"
+   }
+  },
+  {
+   "v": 2,
+   "id": "b2b2b2b2b2b2",
+   "status": "active",
+   "label": "dev",
+   "account": null,
+   "hint": "gskb…<<V_TAIL>>",
+   "sha256": "1f57e856cd09e8af705f66a0af896e39fc431023d16ae553db674a3290c31ad3",
+   "createdAt": "2026-11-01T10:00:00+00:00",
+   "source": "extension",
+   "pointers": [
+    {
+     "store": "keychain",
+     "loc": "groq:b2b2b2b2b2b2",
+     "scope": {},
+     "at": "2026-11-01T10:00:00+00:00"
+    }
+   ],
+   "pending": [
+    {
+     "op": "store",
+     "store": "env",
+     "opts": {},
+     "var": "GROQ_DEV_KEY",
+     "project": "<<PID>>",
+     "error": "locked",
+     "file": ".env",
+     "fix": null,
+     "message": "env: locked",
+     "at": "2026-11-01T10:00:00+00:00"
+    }
+   ],
+   "site": "groq",
+   "var": "GROQ_DEV_KEY"
+  },
+  {
+   "v": 2,
+   "id": "c3c3c3c3c3c3",
+   "status": "revoked",
+   "label": "old",
+   "account": null,
+   "hint": "sk-o…<<V_TAIL>>",
+   "sha256": "1c222f8705515d62498bf7092641defd049cd1ebc170b67c9d0431176b916135",
+   "createdAt": "2026-11-01T10:00:00+00:00",
+   "source": "extension",
+   "pointers": [
+    {
+     "store": "keychain",
+     "loc": "openrouter:c3c3c3c3c3c3",
+     "scope": {},
+     "at": "2026-11-01T10:00:00+00:00"
+    }
+   ],
+   "pending": [
+    {
+     "op": "delete",
+     "store": "keychain",
+     "loc": "openrouter:c3c3c3c3c3c3",
+     "error": "locked",
+     "at": "2026-11-01T10:00:00+00:00"
+    }
+   ],
+   "site": "openrouter",
+   "siteLabel": "keyrack-old-2026-10-01"
+  },
+  {
+   "v": 2,
+   "id": "d4d4d4d4d4d4",
+   "status": "retiring",
+   "label": "main",
+   "account": null,
+   "hint": "sk-o…<<V_TAIL>>",
+   "sha256": "9a9b275807edf58a888cdfd5485a29b62b9c56d3c98a6eecacc2a052c80e8a0a",
+   "createdAt": "2026-11-01T10:00:00+00:00",
+   "source": "extension",
+   "pointers": [
+    {
+     "store": "keychain",
+     "loc": "openrouter:d4d4d4d4d4d4",
+     "scope": {},
+     "at": "2026-11-01T10:00:00+00:00"
+    }
+   ],
+   "pending": [],
+   "site": "openrouter",
+   "rotation": {
+    "id": "rot-d",
+    "state": "retiring",
+    "startedAt": "2026-11-01T10:00:00+00:00",
+    "writtenAt": "2026-11-01T10:00:00+00:00",
+    "newId": "e5e5e5e5e5e5",
+    "graceUntil": "2026-11-04T10:00:00+00:00",
+    "targets": [],
+    "unconfirmed": []
+   }
+  },
+  {
+   "v": 2,
+   "id": "d5d5d5d5d5d5",
+   "status": "retiring",
+   "label": "side",
+   "account": null,
+   "hint": "sk-o…<<V_TAIL>>",
+   "sha256": "2a79a103a08ea8faa1a13d80abd43ca2e6a2ecb4f4075a4f16a9734e06b070bf",
+   "createdAt": "2026-11-01T10:00:00+00:00",
+   "source": "extension",
+   "pointers": [
+    {
+     "store": "keychain",
+     "loc": "openrouter:d5d5d5d5d5d5",
+     "scope": {},
+     "at": "2026-11-01T10:00:00+00:00"
+    }
+   ],
+   "pending": [],
+   "site": "openrouter",
+   "rotation": {
+    "id": "rot-d2",
+    "state": "retiring",
+    "startedAt": "2026-11-01T10:00:00+00:00",
+    "writtenAt": "2026-11-01T10:00:00+00:00",
+    "newId": null,
+    "graceUntil": "2099-01-01T00:00:00+00:00",
+    "graceSet": true,
+    "targets": [],
+    "unconfirmed": []
+   }
+  },
+  {
+   "v": 2,
+   "id": "e5e5e5e5e5e5",
+   "status": "active",
+   "label": "main",
+   "account": null,
+   "hint": "sk-o…<<V_TAIL>>",
+   "sha256": "1489796c806da44237661b3d0f53b6f323bdfe5b6375c764400be997ec5502dd",
+   "createdAt": "2026-11-01T10:00:00+00:00",
+   "source": "extension",
+   "pointers": [
+    {
+     "store": "keychain",
+     "loc": "openrouter:e5e5e5e5e5e5",
+     "scope": {},
+     "at": "2026-11-01T10:00:00+00:00"
+    }
+   ],
+   "pending": [],
+   "site": "openrouter",
+   "rotatedFrom": "d4d4d4d4d4d4"
+  },
+  {
+   "v": 2,
+   "id": "f6f6f6f6f6f6",
+   "status": "retiring",
+   "label": "zz",
+   "account": null,
+   "hint": "zaif…<<V_TAIL>>",
+   "sha256": "92498f94e1029c6e6c52cbff93d1e8307ea6df6bdd4c380b45ae0753647b26be",
+   "createdAt": "2026-11-01T10:00:00+00:00",
+   "source": "extension",
+   "pointers": [
+    {
+     "store": "keychain",
+     "loc": "zai:f6f6f6f6f6f6",
+     "scope": {},
+     "at": "2026-11-01T10:00:00+00:00"
+    }
+   ],
+   "pending": [],
+   "site": "zai",
+   "rotation": {
+    "id": "rot-f",
+    "state": "minting",
+    "startedAt": "2026-11-01T10:00:00+00:00",
+    "targets": [],
+    "unconfirmed": []
+   }
+  },
+  {
+   "v": 2,
+   "id": "acacacacacac",
+   "status": "active",
+   "label": "acme-key",
+   "account": null,
+   "hint": "acme…<<V_TAIL>>",
+   "sha256": "3965073a893e2fec4be7c1c73c16c844619429fe5ae42babe6095fe9a0c3e403",
+   "createdAt": "2026-11-01T10:00:00+00:00",
+   "source": "extension",
+   "pointers": [
+    {
+     "store": "keychain",
+     "loc": "acme:acacacacacac",
+     "scope": {},
+     "at": "2026-11-01T10:00:00+00:00"
+    }
+   ],
+   "pending": [],
+   "site": "acme",
+   "var": "ACME_KEY",
+   "validUntil": "2026-12-12",
+   "siteRecord": {
+    "display": null,
+    "rowBy": "rowText",
+    "confidence": "certain"
+   }
+  },
+  {
+   "v": 2,
+   "id": "9a9a9a9a9a9a",
+   "status": "pending",
+   "label": null,
+   "account": null,
+   "hint": "(no hint)",
+   "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+   "createdAt": "2026-11-01T10:00:00+00:00",
+   "source": "extension",
+   "pointers": [],
+   "pending": [],
+   "site": "mistral"
+  },
+  {
+   "v": 2,
+   "id": "1b1b1b1b1b1b",
+   "status": "invalid",
+   "label": "bad",
+   "account": null,
+   "hint": "(no hint)",
+   "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+   "createdAt": "2026-11-01T10:00:00+00:00",
+   "source": "extension",
+   "pointers": [],
+   "pending": [],
+   "site": "deepseek",
+   "validity": "invalid"
+  },
+  {
+   "v": 2,
+   "id": "beef00001111",
+   "status": "active",
+   "label": "shared",
+   "account": null,
+   "hint": "ant1…<<V_TAIL>>",
+   "sha256": "180db469a952d80bcc812b1af5ab2b2d0e36cc3031371aa2d271c8c61b81ebb6",
+   "createdAt": "2026-11-01T10:00:00+00:00",
+   "source": "extension",
+   "pointers": [
+    {
+     "store": "keychain",
+     "loc": "anthropic:beef00001111",
+     "scope": {},
+     "at": "2026-11-01T10:00:00+00:00"
+    }
+   ],
+   "pending": [],
+   "site": "anthropic"
+  },
+  {
+   "v": 2,
+   "id": "beef00002222",
+   "status": "active",
+   "label": "shared",
+   "account": null,
+   "hint": "mis2…<<V_TAIL>>",
+   "sha256": "758cb5f0ee2363a1059d9732b26156ea683f794a4be4f0c8133d2cd35e0c27ff",
+   "createdAt": "2026-11-01T10:00:00+00:00",
+   "source": "extension",
+   "pointers": [
+    {
+     "store": "keychain",
+     "loc": "mistral:beef00002222",
+     "scope": {},
+     "at": "2026-11-01T10:00:00+00:00"
+    }
+   ],
+   "pending": [],
+   "site": "mistral",
+   "perms": [],
+   "scope": {},
+   "permsSource": "user",
+   "permsAt": "2026-11-01T10:00:00+00:00"
+  }
+ ],
+ "files": {},
+ "krFiles": [
+  "config.json",
+  "ledger.json",
+  "recipes"
+ ]
+}

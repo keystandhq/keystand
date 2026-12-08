@@ -1,6 +1,5 @@
-// Port of the store-level half of tests/test_stores.py (listing against the fake CLIs / fake REST, digests,
-// after-update actions, the argv opt-in for netlify) and tests/test_latchkey_store.py (the opt-in argv store).
-// The matching (certainty) and detection parts belong to stores.py's port; here each listing row is checked against
+// The stores' listing against the fake CLIs / fake REST (digests, after-update actions, the argv opt-in for
+// netlify, and latchkey, the opt-in argv store). The matching (certainty) and detection are tested elsewhere; here each listing row is checked against
 // the stored value directly (heldSecret / digest), which is what certainty() builds on.
 import { assert, assertEquals } from "./_assert.ts";
 import { caught, FAKE_TOOLS, FakeRest, type Fakes, fakeTest, renderHandler, writeWrapper } from "./_fakes.ts";
@@ -92,7 +91,7 @@ fakeTest("list: supabase uses an env file (not argv or stdin) and a sha256 diges
   assertEquals(await s.digest(new Secret(KEY)), want);
   assertEquals(rows[0].digest, want); // what stores.certainty compares ("digest")
   assert(rows[0].digest !== (await s.digest(new Secret(KEY + "x"))));
-  assert(s.cls.digestVerified); // verified live with a known value (kgstores/supabase.py)
+  assert(s.cls.digestVerified); // verified live with a known value
   assertEquals(s.afterUpdate().kind, "none");
 });
 
@@ -179,7 +178,7 @@ Deno.test("list: every holder declares after and listBy", () => {
   }
 });
 
-// ---------------- latchkey (tests/test_latchkey_store.py, store level) ----------------
+// ---------------- latchkey (store level) ----------------
 const LKEY = "sk-or-v1-" + "fake0".repeat(10);
 async function lctx(site = "openrouter", variable = "OPENROUTER_API_KEY") {
   const sha = await new Secret(LKEY).sha256();

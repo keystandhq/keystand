@@ -14,23 +14,25 @@
 
 export const DIR = "tests/deno";
 
-/** Files left out of the quick tier: differential runs against the Python build, end-to-end runs through the real
- * extension under Node, and suites that spawn hundreds of fake-CLI processes. Each rule they guard also has a fast
- * test in the quick tier (named after the colon), or is a Python/TS parity check. */
+/** Files left out of the quick tier: the frozen-golden suites (what the removed Python build answered), end-to-end
+ * runs through the real extension under Node, and suites that spawn hundreds of fake-CLI processes. Each rule they
+ * guard has a fast test in the quick tier where one is named after the colon; the full tier runs them all. */
 export const SLOW: Record<string, string> = {
-  "diff_test.ts": "TS vs Python lint/ledger/CLI parity (75 s; lint mutation corpus)",
-  "diff4_test.ts": "TS vs Python on every JSON command (16 s)",
-  "differences_test.ts": "the intentional TS/Python differences (6 s)",
-  "dryrun_test.ts": "get --dry-run parity for every recipe (6 s)",
-  "init_up_test.ts": "init/up/copy parity on fixture repos (44 s)",
-  "phase3_e2e_test.ts": "MCP -> helper -> real background.js e2e (45 s; approval timeouts)",
-  "phase4_e2e_test.ts": "get -> check -> revoke e2e through the real background.js (50 s)",
-  "rotate_test.ts": "the rotate state machine on both ledgers (39 s)",
-  "multi_machine_test.ts": "vault facts across machines (24 s): the row gate is in facts_test",
+  "diff_test.ts": "lint/ledger/CLI goldens (60 s; lint mutation corpus): lint rules are in lint_test",
+  "diff4_test.ts": "every JSON command against the frozen Python run (16 s)",
+  "differences_test.ts": "the recorded TS/Python differences (9 s)",
+  "dryrun_test.ts": "get --dry-run goldens for every recipe (15 s)",
+  "init_up_test.ts": "init/up/copy goldens on fixture repos (45 s): onboarding rules are in onboard_test",
+  "phase3_e2e_test.ts": "MCP -> helper -> real background.js e2e (50 s; approval timeouts)",
+  "phase4_e2e_test.ts": "get -> check -> revoke e2e through the real background.js (60 s)",
+  "rotate_test.ts": "the rotate state machine on both ledgers (45 s)",
+  "multi_machine_test.ts": "vault facts across machines (30 s): the row gate is in facts_test",
   "stores_contract_test.ts":
-    "every store's contract via fake CLIs (48 s): Secret/runner/redaction are in stores_core_test",
-  "facts_stores_test.ts": "facts in every store (7 s)",
-  "profiles_test.ts": "profiles/doctor parity (10 s): profilePolicy loosening is in policy_test",
+    "every store's contract via fake CLIs (50 s): Secret/runner/redaction are in stores_core_test",
+  "facts_stores_test.ts": "facts in every store (12 s)",
+  "profiles_test.ts": "profiles/doctor goldens (13 s): profilePolicy loosening is in policy_test",
+  "carry_perms_test.ts": "perms through adoption on 4 stores x 2 ledgers (36 s; the perms rules are in it too)",
+  "carry_labels_test.ts": "label picks through the CLI (13 s): label globs are in ledger_test",
 };
 
 /** In the quick tier only, these files run just the tests matching the filter. flow_test runs every case on both
@@ -41,15 +43,16 @@ export const QUICK_FILTER: Record<string, string> = {
 
 /** Slowest first, so the long files don't start last (rough seconds from a serial run). */
 const WEIGHT: Record<string, number> = {
-  "diff_test.ts": 76,
-  "phase4_e2e_test.ts": 50,
-  "stores_contract_test.ts": 48,
-  "phase3_e2e_test.ts": 45,
-  "init_up_test.ts": 44,
-  "flow_test.ts": 39,
-  "rotate_test.ts": 39,
-  "multi_machine_test.ts": 24,
-  "helper_test.ts": 18,
+  "phase4_e2e_test.ts": 62,
+  "diff_test.ts": 60,
+  "flow_test.ts": 55,
+  "stores_contract_test.ts": 50,
+  "phase3_e2e_test.ts": 50,
+  "init_up_test.ts": 45,
+  "rotate_test.ts": 45,
+  "carry_perms_test.ts": 36,
+  "multi_machine_test.ts": 30,
+  "helper_test.ts": 26,
   "diff4_test.ts": 17,
   "learn_test.ts": 16,
   "profiles_test.ts": 10,

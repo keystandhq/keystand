@@ -1,6 +1,7 @@
-// A run's sign-in events -> the key's history (src/core/signin.ts), the same as kgstores/signin.py.
+// A run's sign-in events -> the key's history (src/core/signin.ts), the same as the Python build wrote (frozen in
+// tests/fixtures/golden/signin_history.json).
 import { assertEquals } from "./_assert.ts";
-import { ROOT } from "./_helpers.ts";
+import { FIX } from "./_helpers.ts";
 import { history } from "../../src/core/signin.ts";
 import * as facts from "../../src/core/facts.ts";
 
@@ -53,13 +54,7 @@ Deno.test("sign-in history: events are valid ledger history (round trip through 
   ]);
 });
 
-Deno.test("sign-in history: same as kgstores/signin.py", async () => {
-  const script = "import json,sys\nsys.path.insert(0, sys.argv[1])\nfrom kgstores import signin as S\n" +
-    "print(json.dumps(S.history(json.loads(sys.stdin.read()), 'example', ['example.com'])))";
-  const p = new Deno.Command("python3", { args: ["-c", script, ROOT], stdin: "piped", stdout: "piped" }).spawn();
-  const w = p.stdin.getWriter();
-  await w.write(new TextEncoder().encode(JSON.stringify(EVS)));
-  await w.close();
-  const py = JSON.parse(new TextDecoder().decode((await p.output()).stdout));
+Deno.test("sign-in history: the Python build's history lines (frozen)", async () => {
+  const py = JSON.parse(await Deno.readTextFile(`${FIX}/golden/signin_history.json`)).answers;
   assertEquals(history(EVS, "example", ["example.com"]), py);
 });

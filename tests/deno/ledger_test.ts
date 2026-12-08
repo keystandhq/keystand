@@ -1,7 +1,8 @@
-// The ledger: same bytes on save as kgstores/ledger.py, old field names upgraded on load, paths and bad perms
-// refused, 0600 + atomic + flock, and `list` helpers. (CLI parity with ./keyrack list is in diff_test.ts.)
+// The ledger: the same bytes on save as the Python build's Ledger.save (its frozen answers, tests/deno/_frozen.ts), old
+// field names upgraded on load, paths and bad perms refused, 0600 + atomic + flock, and `list` helpers.
 import { assert, assertEquals, assertRejects, assertThrows } from "./_assert.ts";
-import { allowTestRoots, FIX, oracle, readJson } from "./_helpers.ts";
+import { allowTestRoots, FIX, readJson } from "./_helpers.ts";
+import { frozenAll } from "./_frozen.ts";
 import { expiryNote, Ledger, listJson, listText, parse, serialize } from "../../src/core/ledger.ts";
 import { fnmatchRe } from "../../src/core/labels.ts";
 
@@ -27,7 +28,7 @@ Deno.test("serialize == Python Ledger.save byte for byte (non-ASCII, escapes, ne
     [{ id: "z", v: 2, perms: ["BAD"] }],
     [{ id: "w", v: 2, scope: { bucket: "a@b" } }],
   ];
-  const py = await oracle<Obj[]>("ledger", cases);
+  const py = await frozenAll<Obj>("ledger_test", "ledger", cases);
   cases.forEach((c, i) => {
     if (py[i].error !== undefined) {
       assertThrows(() => serialize(c));
@@ -54,7 +55,7 @@ Deno.test("load upgrades sink -> store in pointers and pending; v1 rows are read
   assertEquals(await new Ledger(`${d}/missing.json`).load(), []);
 });
 
-Deno.test("edit: locked, atomic, 0600 file in a 0700 folder; the Python build can read it back", async () => {
+Deno.test("edit: locked, atomic, 0600 file in a 0700 folder; the bytes the Python build wrote back (frozen)", async () => {
   const d = await Deno.makeTempDir();
   const path = `${d}/.keyrack/ledger.json`;
   const lg = new Ledger(path);
@@ -66,7 +67,7 @@ Deno.test("edit: locked, atomic, 0600 file in a 0700 folder; the Python build ca
   assertEquals(es[0].count, 6);
   assertEquals((await Deno.stat(path)).mode! & 0o777, 0o600);
   assertEquals((await Deno.stat(`${d}/.keyrack`)).mode! & 0o777, 0o700);
-  const back = await oracle<Obj[]>("ledger", [es]);
+  const back = await frozenAll<Obj>("ledger_test", "ledger", [es]);
   assertEquals(back[0].text, await Deno.readTextFile(path));
 });
 

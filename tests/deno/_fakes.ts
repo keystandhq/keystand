@@ -1,9 +1,9 @@
-// Fake store CLIs and REST servers for the store tests (tests/_kg.py Fakes + tests/test_store_contract.py FakeRest).
-// Every CLI a store can call is a sh wrapper around tests/fakes/fakecli.py, first on PATH, for every test: nothing
+// Fake store CLIs and REST servers for the store tests.
+// Every CLI a store can call is a sh wrapper around tests/fakes/fakecli.ts, first on PATH, for every test: nothing
 // here can reach the real Keychain, 1Password, gh, ... even if they're installed. HOME is a temp folder, so nothing
 // touches the real ~/.keyrack. `fakeTest` sets PATH/HOME (and clears the stores' auth variables) only while a test
 // runs and restores them after, so other test modules in the same process see the normal environment.
-import { allowTestRoots, ROOT, tempHome } from "./_helpers.ts";
+import { allowTestRoots, tempHome, writeFakeWrappers } from "./_helpers.ts";
 
 export const FAKE_TOOLS = [
   "security",
@@ -62,7 +62,7 @@ export interface Call {
 export interface Fakes {
   bin: string;
   state: string;
-  /** this test's fresh Keyrack home (Python fresh_home()) */
+  /** this test's fresh Keyrack home */
   home: string;
   reset(): Promise<void>;
   scenario(d: unknown): Promise<void>;
@@ -71,23 +71,11 @@ export interface Fakes {
 }
 
 let base: { root: string; bin: string; state: string } | null = null;
-let python = "";
-
-/** A sh wrapper named after the real tool that runs the fake. python is called by absolute path, so a test may set
+/** A sh wrapper named after the real tool that runs the fake. Deno is called by absolute path, so a test may set
  * PATH to nothing but a fakes folder (then no real tool can be found at all). */
 export async function writeWrapper(dir: string, state: string, tool: string): Promise<string> {
-  if (!python) {
-    const o = await new Deno.Command("python3", { args: ["-c", "import sys; print(sys.executable)"], stdout: "piped" })
-      .output();
-    python = new TextDecoder().decode(o.stdout).trim();
-  }
-  const p = `${dir}/${tool}`;
-  await Deno.writeTextFile(
-    p,
-    `#!/bin/sh\nexec "${python}" "${ROOT}/tests/fakes/fakecli.py" "${state}" "${tool}" "$@"\n`,
-  );
-  await Deno.chmod(p, 0o755);
-  return p;
+  await writeFakeWrappers(dir, state, [tool]);
+  return `${dir}/${tool}`;
 }
 
 async function setup() {

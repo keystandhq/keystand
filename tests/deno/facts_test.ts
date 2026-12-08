@@ -1,15 +1,14 @@
-// Key facts (src/core/facts.ts, a port of kgstores/facts.py; docs/multi-machine.md): the allowlist serialiser, the
-// parser, the row gate and history trimming, differential against the Python build (tests/deno/py_oracle.py facts)
-// plus unit tests mirroring tests/test_facts.py. Fake keys only.
+// Key facts (src/core/facts.ts; docs/multi-machine.md): the allowlist serialiser, the
+// parser, the row gate and history trimming, against the Python build's frozen answers (tests/deno/_frozen.ts) plus
+// unit tests. Fake keys only.
 // deno-lint-ignore-file no-explicit-any
 import { assert, assertEquals, assertExact } from "./_assert.ts";
-import { oracle } from "./_helpers.ts";
+import { frozenAll } from "./_frozen.ts";
 import * as F from "../../src/core/facts.ts";
 import { Secret } from "../../src/helper/stores/base.ts";
 
-const hex = () => crypto.randomUUID().replaceAll("-", "");
-// fake keys only (placeholder shapes), never a real one
-const KEY = "kgf_" + hex() + hex().slice(0, 12) + "Zq9";
+// fixed (the frozen Python answers are keyed by their inputs) and obviously fake
+const KEY = "kgf_" + "0123456789abcdef".repeat(2) + "fedcba987654" + "Zq9";
 const SHA = await new Secret(KEY).sha256();
 const KID = SHA.slice(0, 12);
 const HINT = KEY.slice(0, 12) + "…" + KEY.slice(-4);
@@ -102,7 +101,7 @@ function assertClean(obj: unknown) {
   }
 }
 
-// ---------------------------------------------------------------- differential (Python is the reference)
+// ---------------------------------------------------------------- the Python build's answers (frozen)
 type Case = { fn: string; args?: unknown[]; kw?: Record<string, unknown> };
 
 /** The TS side of one oracle case: same function, same argument conventions (datetimes as ISO text). */
@@ -331,7 +330,7 @@ const CASES: Case[] = [
   { fn: "via_of", args: [{ via: "vault:/Users/x", source: "manual" }] },
   { fn: "delivered_of", args: [fullEntry().pointers, [["vault", null], ["x", "/Users/me/.env"]]] },
   { fn: "keylike", args: ["keystand-proj-2026-12-06"] },
-  { fn: "keylike", args: [crypto.randomUUID()] },
+  { fn: "keylike", args: ["5f0c6a1e-2b3d-4c8e-9a7f-1d2e3f4a5b6c"] },
   { fn: "keylike", args: [KEY] },
   { fn: "keylike", args: [KEY.slice(4, 26)] },
   { fn: "keylike", args: ["abcdefghij0123456789"] },
@@ -354,8 +353,6 @@ const CASES: Case[] = [
   { fn: "machine_label", args: [{}], kw: { hostname: "Neels-MacBook-Pro.local" } },
   { fn: "machine_label", args: [{ machine_label: "bad label!" }], kw: { hostname: "desk" } },
   { fn: "machine_label", args: [{}], kw: { hostname: "$$$" } },
-  // this machine's real hostname, read by each build itself (Python socket.gethostname, Deno.hostname): same label
-  { fn: "machine_label", args: [{}] },
   { fn: "machine_label", args: [{ machine_label: "desk" }] },
   {
     fn: "row_from_facts",
@@ -379,8 +376,8 @@ const CASES: Case[] = [
   { fn: "event", args: [{}, "desk", "exploded", null, "2026-12-06T10:02:00Z"] },
 ];
 
-Deno.test("facts: build/parse/flat/row gate/history trimming match the Python build", async () => {
-  const py = await oracle<Array<{ ok: boolean; value?: unknown; error?: string }>>("facts", CASES);
+Deno.test("facts: build/parse/flat/row gate/history trimming match the Python build (frozen)", async () => {
+  const py = await frozenAll<{ ok: boolean; value?: unknown; error?: string }>("facts_test", "facts", CASES);
   assertEquals(py.length, CASES.length);
   CASES.forEach((c, i) => {
     const mine = ts(c);
@@ -393,7 +390,15 @@ Deno.test("facts: build/parse/flat/row gate/history trimming match the Python bu
   });
 });
 
-// ---------------------------------------------------------------- unit tests (tests/test_facts.py)
+Deno.test("facts: with no label set, the machine label is this machine's hostname, cleaned", () => {
+  assertExact(ts({ fn: "machine_label", args: [{}] }), {
+    ok: true,
+    value: F.machineLabel({}, Deno.hostname()),
+  });
+  assertExact(F.machineLabel({}, "Neels-MacBook-Pro.local"), F.cleanMachine("Neels-MacBook-Pro.local"));
+});
+
+// ---------------------------------------------------------------- unit tests
 Deno.test("facts: the allowlist only, field by field", () => {
   const f = F.build(fullEntry(), { now: NOW, today: "2026-12-06" });
   assertClean(f);

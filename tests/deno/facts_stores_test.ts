@@ -1,5 +1,5 @@
-// Key facts in every store that carries them (port of tests/test_facts.py StoreFactsBase / NoFactsStoresTest):
-// op, bw, pass, vault, infisical, aws-sm, gcp-sm, doppler, against the fake CLIs (tests/fakes/fakecli.py) and the
+// Key facts in every store that carries them:
+// op, bw, pass, vault, infisical, aws-sm, gcp-sm, doppler, against the fake CLIs (tests/fakes/) and the
 // in-process fake REST servers. Fake keys only; no real vault, no real HOME.
 // deno-lint-ignore-file no-explicit-any
 import { assert, assertEquals } from "./_assert.ts";
@@ -85,7 +85,7 @@ function assertClean(obj: unknown) {
 }
 
 const FACT_STORES = ["op", "bw", "pass", "vault", "infisical", "aws-sm", "gcp-sm", "doppler"];
-// name: [opts, env]  (as tests/test_store_contract.py SPECS)
+// name: [opts, env]
 const SPECS: Record<string, [Record<string, any>, Record<string, string>]> = {
   "op": [{ vault: "Keyrack" }, { OP_SERVICE_ACCOUNT_TOKEN: "ops_fake" }],
   "bw": [{}, { BW_SESSION: "sess" }],

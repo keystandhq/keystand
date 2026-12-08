@@ -7,7 +7,7 @@
 //   every copy deleted) ; then `learn test mockdash --full` (create -> check -> revoke, nothing stored).
 // No output and no ledger byte ever holds the key. Nothing here talks to 8798/8799, ~/.keyrack or the Keychain.
 import { assert, assertEquals } from "./_assert.ts";
-import { allowTestRoots, ROOT } from "./_helpers.ts";
+import { allowTestRoots, ROOT, writeFakeWrappers } from "./_helpers.ts";
 import { startHelper } from "../../src/helper/server.ts";
 import { v1ToV2 } from "../../src/core/recipe/convert.ts";
 import { lintV2 } from "../../src/core/recipe/lint_v2.ts";
@@ -91,17 +91,11 @@ async function setup() {
       }],
     }),
   );
-  // fake store CLIs (tests/fakes/fakecli.py) first on PATH, for the helper (this process) and the CLI child
+  // fake store CLIs (tests/fakes/fakecli.ts) first on PATH, for the helper (this process) and the CLI child
   const fakebin = `${home}/fakebin`, state = `${home}/fakestate`;
   await Deno.mkdir(fakebin);
   await Deno.mkdir(state);
-  for (const t of FAKE_TOOLS) {
-    await Deno.writeTextFile(
-      `${fakebin}/${t}`,
-      `#!/bin/sh\nexec python3 "${ROOT}/tests/fakes/fakecli.py" "${state}" "${t}" "$@"\n`,
-      { mode: 0o755 },
-    );
-  }
+  await writeFakeWrappers(fakebin, state, FAKE_TOOLS);
   const oldPath = Deno.env.get("PATH") ?? "", oldHome = Deno.env.get("HOME");
   Deno.env.set("PATH", `${fakebin}:${oldPath}`);
   Deno.env.set("HOME", home);

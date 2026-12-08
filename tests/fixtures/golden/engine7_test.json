@@ -1,0 +1,293 @@
+{
+ "_note": "What the Python build (keystand-py at commit 2ce80ba, its last) answered, frozen when it was removed. Keys: <command>:<digest of one input> (tests/deno/_frozen.ts). Edit an answer by hand only for an intended change.",
+ "answers": {
+  "lintobj:956eda60a6243afe": [
+   [],
+   []
+  ],
+  "lintobj:dac2ca6422515a44": [
+   [],
+   []
+  ],
+  "lintobj:4177ded6f1363bf7": [
+   [],
+   []
+  ],
+  "lintobj:1aa69e56a1c41a40": [
+   [],
+   []
+  ],
+  "lintobj:e1f3353225dc2009": [
+   [
+    "revoke.confirmType: \"{label}\", \"{siteLabel}\" or one word of letters (max 20)"
+   ],
+   []
+  ],
+  "lintobj:702fab8ed5b2db74": [
+   [
+    "revoke.confirmType: \"{label}\", \"{siteLabel}\" or one word of letters (max 20)"
+   ],
+   []
+  ],
+  "lintobj:1b09f319f18ca811": [
+   [
+    "revoke.confirmType: \"{label}\", \"{siteLabel}\" or one word of letters (max 20)"
+   ],
+   []
+  ],
+  "lintobj:93c6b81fc110b176": [
+   [
+    "revoke.confirmType: \"{label}\", \"{siteLabel}\" or one word of letters (max 20)"
+   ],
+   []
+  ],
+  "lintobj:d7001c9f4b414be6": [
+   [
+    "revoke.confirmType: \"{label}\", \"{siteLabel}\" or one word of letters (max 20)"
+   ],
+   []
+  ],
+  "lintobj:07bc44db1ed4fa86": [
+   [
+    "revoke.confirmType: \"{label}\", \"{siteLabel}\" or one word of letters (max 20)"
+   ],
+   []
+  ],
+  "lintobj:ad52ce8402e2ec45": [
+   [],
+   []
+  ],
+  "lintobj:60cb3959abc4d0ae": [
+   [
+    "revoke.confirmType: \"{label}\", \"{siteLabel}\" or one word of letters (max 20)",
+    "revoke.confirmType: contains an email address"
+   ],
+   []
+  ],
+  "lintobj:3981b0c15194ba9c": [
+   [
+    "revoke.confirmType: needs a confirmButton (typed, then that button is clicked)"
+   ],
+   []
+  ],
+  "lintobj:19e529ac40c04f60": [
+   [],
+   []
+  ],
+  "lintobj:a6886fc10017218e": [
+   [],
+   []
+  ],
+  "lintobj:cc8b6ec4a3255d58": [
+   [],
+   []
+  ],
+  "lintobj:1aad484ea7628170": [
+   [
+    "steps[3].reveal: {\"text\": label} or {\"selector\": css} (one of them)"
+   ],
+   []
+  ],
+  "lintobj:dab98f7b1ca22f33": [
+   [
+    "steps[3].reveal: {\"text\": label} or {\"selector\": css} (one of them)"
+   ],
+   []
+  ],
+  "lintobj:9502d69eb2b8983f": [
+   [
+    "steps[3].reveal: {\"text\": label} or {\"selector\": css} (one of them)"
+   ],
+   []
+  ],
+  "lintobj:bb62b9a232d06b52": [
+   [
+    "steps[3].reveal: {\"text\": label} or {\"selector\": css} (one of them)"
+   ],
+   []
+  ],
+  "lintobj:60e5b95953c7ec1f": [
+   [
+    "steps[3].reveal.text: only a show/reveal/copy control"
+   ],
+   []
+  ],
+  "lintobj:95bacbdad22dffef": [
+   [
+    "steps[3].reveal.text: only a show/reveal/copy control"
+   ],
+   []
+  ],
+  "lintobj:141995dd11b84b4d": [
+   [
+    "steps[3].reveal.text: only a show/reveal/copy control"
+   ],
+   []
+  ],
+  "lintobj:0d91c753606a5ec2": [
+   [
+    "steps[3].reveal.selector: one selector, not a list (it must match exactly one element in the row)"
+   ],
+   []
+  ],
+  "lintobj:442fd5a6c5c01426": [
+   [
+    "steps[3].reveal.text: must be a string or a list of 1-8 short strings"
+   ],
+   []
+  ],
+  "lintobj:27fe2c546f961473": [
+   [
+    "steps[0]: unknown field 'reveal' for click"
+   ],
+   []
+  ],
+  "minengine:28303ad7eaf83bf3": 7,
+  "minengine:cad2bd4f475c6051": 7,
+  "minengine:af1d4170ee62ee22": 7,
+  "minengine:d6d20076979f74f2": 7,
+  "minengine:917cfb25be7e7f01": 7,
+  "minengine:308f1f191f63c828": 7,
+  "minengine:c27ca2b37a94841e": 7,
+  "minengine:4f36815e4eac065c": 7,
+  "minengine:8474c1398e8b0c8b": 7,
+  "minengine:fb830f0f8b377190": 7,
+  "minengine:756c6af4dfa82171": 2,
+  "minengine:fa92e14e5dda64f4": 7,
+  "minengine:07eda8f07ecc1aa1": 7,
+  "minengine:153b67fbf9b2ae06": 9,
+  "minengine:6026ef3bd784e9e2": 9,
+  "minengine:71009cd9cc9f077d": 9,
+  "minengine:8f738a15955cd799": 9,
+  "minengine:697b38da492d1807": 9,
+  "minengine:6bff21661fc40537": 9,
+  "minengine:c9e9fd962b4f678e": 9,
+  "minengine:7cbf19eeb749ada5": 9,
+  "minengine:dd3315790aa2493a": 9,
+  "minengine:33176c7332d38154": 9,
+  "minengine:bb2b9a8260d0dc23": 9,
+  "minengine:b794f5462d7a9d7e": 9,
+  "minengine:9766ab5fdb77ccb7": 9,
+  "minengine:0634b3a98cf54754": 2,
+  "scrub:68b551d2b33c3893": {
+   "site": "pinecone",
+   "domains": [
+    "pinecone.io"
+   ],
+   "envVar": "PINECONE_API_KEY",
+   "startUrl": "https://app.pinecone.io/organizations/-/projects/-/keys",
+   "keysPage": "https://app.pinecone.io/organizations/-/projects/-/keys",
+   "loginPatterns": [
+    "/login",
+    "/signin",
+    "/sign-in",
+    "/signup",
+    "/sign-up",
+    "/auth",
+    "accounts.google.com"
+   ],
+   "steps": [
+    {
+     "action": "click",
+     "selector": null,
+     "text": "API key"
+    },
+    {
+     "action": "fill",
+     "selector": "input[name=\"apiKeyName\"]",
+     "value": "{label}"
+    },
+    {
+     "action": "click",
+     "selector": null,
+     "text": "Create key",
+     "mints": true
+    },
+    {
+     "action": "readKey",
+     "prefix": "pcsk_",
+     "selector": null,
+     "reveal": {
+      "text": [
+       "Copy",
+       "Copy API key",
+       "Copy key"
+      ]
+     }
+    }
+   ],
+   "check": {
+    "url": "https://api.pinecone.io/indexes",
+    "header": "Api-Key",
+    "value": "{key}"
+   },
+   "revoke": {
+    "rowButton": null,
+    "rowButtonSelector": "button[id^=\"api-key-actions\"]",
+    "menuItem": "Delete",
+    "nativeConfirm": null,
+    "confirmButton": "Delete API key",
+    "confirmType": "{siteLabel}"
+   },
+   "learnedBy": "agent",
+   "learnedAt": "2026-12-05",
+   "verified": {
+    "level": "lifecycle",
+    "at": "2026-12-05"
+   }
+  },
+  "scrub:76741f60d9818116": {
+   "site": "algolia",
+   "domains": [
+    "algolia.com"
+   ],
+   "envVar": "ALGOLIA_API_KEY",
+   "startUrl": "https://dashboard.algolia.com/account/api-keys/restricted",
+   "keysPage": "https://dashboard.algolia.com/account/api-keys/restricted",
+   "loginPatterns": [
+    "/users/sign_in",
+    "/signup",
+    "accounts.google.com"
+   ],
+   "steps": [
+    {
+     "action": "click",
+     "selector": null,
+     "text": "New API Key"
+    },
+    {
+     "action": "fill",
+     "selector": "[role=dialog] textarea",
+     "value": "{label}"
+    },
+    {
+     "action": "click",
+     "selector": null,
+     "text": "Create",
+     "mints": true
+    },
+    {
+     "action": "readKey",
+     "prefix": "",
+     "selector": null
+    }
+   ],
+   "revoke": {
+    "rowButton": "Delete",
+    "menuItem": null,
+    "nativeConfirm": null,
+    "confirmButton": "Confirm",
+    "confirmType": "DELETE"
+   },
+   "learnedBy": "agent",
+   "learnedAt": "2026-12-05",
+   "verified": {
+    "level": "docs-only",
+    "at": "2026-12-05"
+   },
+   "perms": [
+    "search"
+   ]
+  }
+ }
+}

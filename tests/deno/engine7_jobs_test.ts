@@ -1,12 +1,17 @@
-// Engine 7 on the keystand helper (8798): the jobs it queues for the shared extension carry exactly what the
-// Python helper's do. Differential against tests/deno/py_oracle.py: revoke_job_args (row identity, the engine's
-// pre-click checks name/expectDisplay/expectRowText, the typed confirmValue), site_record and site_id (structural and
-// shared ids are never a site key ID), key_regex_for + the finish-by-hand context of the get job, recipe_min_engine,
-// key_hint with a prefixless recipe. Then the real routes (revokeOnSite, getRoute) with the dispatch captured: the
-// queued args equal the Python ones. Placeholder keys only; nothing talks to a browser, 8798/8799 or ~/.keyrack.
+// Engine 7 on the keystand helper (8798): the jobs it queues for the extension carry exactly what the Python helper's
+// did. Against the Python build's answers, frozen when it was removed (tests/fixtures/golden/engine7_jobs.json):
+// revoke_job_args (row identity, the engine's pre-click checks name/expectDisplay/expectRowText, the typed
+// confirmValue), site_record and site_id (structural and shared ids are never a site key ID), key_regex_for + the
+// finish-by-hand context of the get job, recipe_min_engine, key_hint with a prefixless recipe. The answers for repo
+// recipes are kept as hashes keyed by a hash of their inputs: a recipe (or catalog entry) edited since the freeze is
+// not compared (its shape is still covered by the spelled-out cases). Then the real routes (revokeOnSite, getRoute)
+// with the dispatch captured: the queued args equal revokeJobArgs / the get-job context. Placeholder keys only;
+// nothing talks to a browser, 8798 or ~/.keyrack.
 // deno-lint-ignore-file no-explicit-any
 import { assert, assertEquals } from "./_assert.ts";
-import { allowTestRoots, oracle, PY_SCRIPT, ROOT } from "./_helpers.ts";
+import { asPython } from "./_assert.ts";
+import { allowTestRoots, ROOT } from "./_helpers.ts";
+import { canonical, sha256Hex } from "../../src/core/pyjson.ts";
 import { fakeTest } from "./_fakes.ts";
 import { jobMinEngine, revokeJobArgs, siteRecord } from "../../src/helper/sitekeys.ts";
 import { keyHint } from "../../src/helper/flow.ts";
@@ -28,6 +33,28 @@ const RECIPES: Record<string, Obj> = {};
 for (const s of SITES) RECIPES[s] = JSON.parse(await Deno.readTextFile(`${ROOT}/recipes/${s}.json`));
 const ENGINE7 = SITES.filter((s) => jobMinEngine(RECIPES[s]) >= 7);
 const WITH_REVOKE = SITES.filter((s) => RECIPES[s].revoke && RECIPES[s].keysPage);
+
+const FROZEN = JSON.parse(await Deno.readTextFile(`${ROOT}/tests/fixtures/golden/engine7_jobs.json`));
+/** One spelling (as assertEquals compares), then canonical JSON. */
+function fold(x: unknown): unknown {
+  if (typeof x === "string") return asPython(x);
+  if (Array.isArray(x)) return x.map(fold);
+  if (x && typeof x === "object") return Object.fromEntries(Object.entries(x).map(([k, v]) => [asPython(k), fold(v)]));
+  return x === undefined ? null : x;
+}
+const digest = async (x: unknown) => (await sha256Hex(canonical(fold(x)))).slice(0, 16);
+
+/** Each group's answer against the frozen Python answer for the same input; the number of groups compared. */
+async function frozenGroups(table: string, groups: { what: string; input: unknown; ts: unknown }[]): Promise<number> {
+  let n = 0;
+  for (const g of groups) {
+    const want = FROZEN[table][await digest(g.input)];
+    if (want === undefined) continue; // an input edited since the freeze
+    assertEquals(await digest(g.ts), want, `${table}: ${g.what} differs from the Python build's answer`);
+    n++;
+  }
+  return n;
+}
 
 /** Ledger entries that exercise every branch of revoke_identity / revoke_job_args. */
 function entries(site: string): Obj[] {
@@ -89,48 +116,49 @@ function confirmVariants(r: Obj): Obj[] {
   return out;
 }
 
-Deno.test("engine 8: resolve.ts serves engine-9 recipes (ENGINE 9, as in keyrack and extension/background.js)", async () => {
+Deno.test("engine 8: resolve.ts serves engine-9 recipes (ENGINE 9, as in extension/background.js)", async () => {
   assertEquals(ENGINE, 9);
-  const py = await Deno.readTextFile(PY_SCRIPT);
   const js = await Deno.readTextFile(`${ROOT}/extension/background.js`);
-  assert(/^ENGINE = 9\b/m.test(py), "keyrack ENGINE");
   assert(/^const ENGINE = 9\b/m.test(js), "background.js ENGINE");
   assert(ENGINE7.length >= 8, `engine-7 recipes in the repo: ${ENGINE7}`);
 });
 
-Deno.test("engine 7: minEngine of every repo recipe == Python recipe_min_engine; v2 copies need max(6, that)", async () => {
-  const py = await oracle<number[]>("minengine", SITES.map((s) => RECIPES[s]));
-  assertEquals(SITES.map((s) => jobMinEngine(RECIPES[s])), py);
-  assertEquals(SITES.map((s) => jobMinEngine(v1ToV2(structuredClone(RECIPES[s])))), py.map((n) => Math.max(6, n)));
-  // the generated recipes/v2 copies agree with their v1 source
+Deno.test("engine 7: minEngine of every repo recipe == Python recipe_min_engine (frozen); v2 copies need max(6, that)", async () => {
+  const n = await frozenGroups(
+    "minEngine",
+    SITES.map((s) => ({ what: s, input: RECIPES[s], ts: jobMinEngine(RECIPES[s]) })),
+  );
+  assert(n > 0, "no repo recipe left unchanged since the freeze");
   for (const s of SITES) {
+    const want = Math.max(6, jobMinEngine(RECIPES[s]));
+    assertEquals(jobMinEngine(v1ToV2(structuredClone(RECIPES[s]))), want, s);
+    // the generated recipes/v2 copies agree with their v1 source
     const v2 = JSON.parse(await Deno.readTextFile(`${ROOT}/recipes/v2/${s}.json`));
-    assertEquals(jobMinEngine(v2), Math.max(6, py[SITES.indexOf(s)]), `recipes/v2/${s}.json`);
+    assertEquals(jobMinEngine(v2), want, `recipes/v2/${s}.json`);
   }
 });
 
-Deno.test("engine 7: revoke job args == Python revoke_job_args for every repo recipe x every row identity", async () => {
-  const cases: Obj[] = [];
+Deno.test("engine 7: revoke job args == Python revoke_job_args (frozen) for every repo recipe x every row identity", async () => {
+  const groups: { what: string; input: unknown; ts: unknown }[] = [];
+  const group = (what: string, cases: Obj[]) =>
+    groups.push({ what, input: cases, ts: cases.map((c) => revokeJobArgs(c.entry, c.recipe, c.key)) });
   for (const s of WITH_REVOKE) {
-    for (const r of [RECIPES[s], ...confirmVariants(RECIPES[s])]) {
-      for (const e of entries(s)) cases.push({ entry: e, recipe: r, key: null });
-    }
+    [RECIPES[s], ...confirmVariants(RECIPES[s])].forEach((r, v) =>
+      group(`${s} variant ${v}`, entries(s).map((e) => ({ entry: e, recipe: r, key: null })))
+    );
   }
   // with a key: the recorded display / row text must still fit it
   const KEY = "re_" + "fake0".repeat(6) + "wxyz";
   const rs = structuredClone(RECIPES.resend);
   rs.revoke.rowText = "{label}({last3})";
-  for (const e of entries("resend")) cases.push({ entry: e, recipe: rs, key: KEY });
-  cases.push({
+  group("resend rowText with a key", entries("resend").map((e) => ({ entry: e, recipe: rs, key: KEY })));
+  group("resend display with a key", [{
     entry: { ...entries("resend")[3], siteRecord: { display: "re_f...wxyz", confidence: "strong", rowBy: "display" } },
     recipe: RECIPES.resend,
     key: KEY,
-  });
-  const py = await oracle<[Obj | null, number | null, string | null][]>("revokeargs", cases);
-  const ts = cases.map((c) => revokeJobArgs(c.entry, c.recipe, c.key));
-  for (let i = 0; i < cases.length; i++) {
-    assertEquals(ts[i], py[i], `case ${i}: ${cases[i].recipe.site} ${JSON.stringify(cases[i].entry.siteRecord)}`);
-  }
+  }]);
+  const n = await frozenGroups("revokeArgs", groups);
+  assert(n > 0, "no repo recipe left unchanged since the freeze");
   // the safety-relevant shapes, spelled out
   const asm = revokeJobArgs(entries("assemblyai")[3], RECIPES.assemblyai);
   assertEquals(asm[0]!.confirmValue, "keyrack-t-4", "assemblyai types the key's name ({siteLabel})");
@@ -165,7 +193,7 @@ Deno.test("engine 7: v2 recipes give the same revoke job (engine >= 6)", async (
   }
 });
 
-Deno.test("engine 7: site_record / site_id agree with Python (structural and shared ids are never a key's id)", async () => {
+Deno.test("engine 7: site_record / site_id agree with Python, frozen (structural and shared ids are never a key's id)", () => {
   const KEY = "sk-" + "fake0".repeat(8) + "wxyz";
   const rowsShared = [
     { display: "sk-...wxyz", text: "ours", ids: ["data-component=ApiKeyName", "data-row=keyfake01"] },
@@ -196,7 +224,7 @@ Deno.test("engine 7: site_record / site_id agree with Python (structural and sha
       key: KEY,
     },
   ];
-  const py = await oracle<Obj[]>("siterecord", cases);
+  const py: Obj[] = FROZEN.siteRecord;
   const ts = cases.map((c) => {
     const r = siteRecord(c.row, c.by, c.conf, { rows: c.rows, key: c.key ?? null, rowMatch: c.rowMatch ?? null });
     delete r.checkedAt;
@@ -225,11 +253,23 @@ Deno.test("engine 7: site_record / site_id agree with Python (structural and sha
     ["reactKey=[x]:9876543"],
     ["data-row=123456"],
   ].map((ids) => ({ fn: "site_id", args: [{ ids }] }));
-  const pyIds = await oracle<unknown[]>("rows", idCases);
+  const pyIds: unknown[] = FROZEN.siteId;
   assertEquals(idCases.map((c) => siteId(c.args[0] as any)), pyIds);
 });
 
-Deno.test("engine 7: the get job's key regex and finish-by-hand context == Python (key_regex_for, recipe_prefix)", async () => {
+/** What the get job carries for a recipe: key regex (from the catalog only), finish-by-hand url/prefix, minEngine. */
+async function getJobContext(h: any, site: string, recipe: Obj): Promise<Obj> {
+  const hasCatalog = await Deno.stat(`${ROOT}/patterns/${site}.json`).then(() => true, () => false);
+  return {
+    keyRegex: hasCatalog ? await keyRegexFor(h, site, recipe) : null, // no catalog: TS may use the brief
+    prefix: recipePrefixRaw(recipe),
+    url: recipe.keysPage || recipe.startUrl || null,
+    minEngine: jobMinEngine(recipe),
+  };
+}
+const catalogOf = (site: string) => Deno.readTextFile(`${ROOT}/patterns/${site}.json`).catch(() => null);
+
+Deno.test("engine 7: the get job's key regex and finish-by-hand context == Python, frozen (key_regex_for, recipe_prefix)", async () => {
   const fakeH: any = { o: { repo: ROOT, home: "/nonexistent-keyrack-home" } };
   const cases = SITES.map((s) => ({ site: s, recipe: RECIPES[s] }));
   // a recipe whose prefix disagrees with the catalog: no regex (the readKey prefix wins)
@@ -237,21 +277,20 @@ Deno.test("engine 7: the get job's key regex and finish-by-hand context == Pytho
     site: "openai",
     recipe: { ...structuredClone(RECIPES.openai), steps: [{ action: "readKey", prefix: "zz-" }] },
   });
-  const py = await oracle<Obj[]>("getjob", cases);
-  for (let i = 0; i < cases.length; i++) {
-    const { site, recipe } = cases[i];
-    const hasCatalog = await Deno.stat(`${ROOT}/patterns/${site}.json`).then(() => true, () => false);
-    const ts = {
-      keyRegex: hasCatalog ? await keyRegexFor(fakeH, site, recipe) : null, // no catalog: TS may use the brief
-      prefix: recipePrefixRaw(recipe),
-      url: recipe.keysPage || recipe.startUrl || null,
-      minEngine: jobMinEngine(recipe),
-    };
-    assertEquals(ts, py[i], site);
+  const groups = [];
+  for (const { site, recipe } of cases) {
+    groups.push({
+      what: site,
+      input: { site, recipe, catalog: await catalogOf(site) },
+      ts: await getJobContext(fakeH, site, recipe),
+    });
   }
+  assert((await frozenGroups("getJob", groups)) > 0, "no repo recipe left unchanged since the freeze");
   assertEquals(recipePrefixRaw(RECIPES.deepgram), null, "deepgram is prefixless (readKey.prefix: null)");
-  const pyHints = await oracle<string[]>("keyhint", [["a".repeat(30) + "wxyz", null], ["re_" + "b".repeat(30), "re_"]]);
-  assertEquals([keyHint("a".repeat(30) + "wxyz", null), keyHint("re_" + "b".repeat(30), "re_")], pyHints);
+  assertEquals(
+    [keyHint("a".repeat(30) + "wxyz", null), keyHint("re_" + "b".repeat(30), "re_")],
+    FROZEN.keyHint,
+  );
 });
 
 // ---------------------------------------------------------------- the real routes, dispatch captured
@@ -283,7 +322,7 @@ async function capturingHelper(home: string, reply: (cmd: string, args: Obj) => 
   return { h, kr, sent, PROFILE };
 }
 
-fakeTest("engine 7: revokeOnSite queues Python's revoke job (+ recipeMeta) for every engine-7 recipe", async (f) => {
+fakeTest("engine 7: revokeOnSite queues revokeJobArgs' job (+ recipeMeta) for every engine-7 recipe", async (f) => {
   const { h, kr, sent } = await capturingHelper(
     f.home,
     (_c, a) => ({ data: { revoked: false, display: a.display ?? a.expectDisplay ?? null, rowText: a.rowText } }),
@@ -295,13 +334,14 @@ fakeTest("engine 7: revokeOnSite queues Python's revoke job (+ recipeMeta) for e
       for (const s of ENGINE7.filter((x) => WITH_REVOKE.includes(x))) {
         for (const e of entries(s)) cases.push({ entry: e, recipe: RECIPES[s], key: null });
       }
-      const py = await oracle<[Obj | null, number | null, string | null][]>("revokeargs", cases);
+      // revokeJobArgs is checked against the Python build's answers above
+      const want = cases.map((c) => revokeJobArgs(c.entry, c.recipe, c.key));
       for (let i = 0; i < cases.length; i++) {
         sent.length = 0;
         const [, body] = await revokeOnSite(h, fl, cases[i].entry, null);
-        const [args, need, prob] = py[i];
+        const [args, need, prob] = want[i];
         if (prob) {
-          assertEquals(sent.length, 0, `nothing queued when Python refuses: ${prob}`);
+          assertEquals(sent.length, 0, `nothing queued when revokeJobArgs refuses: ${prob}`);
           assertEquals(body.error, prob);
           continue;
         }
@@ -311,13 +351,13 @@ fakeTest("engine 7: revokeOnSite queues Python's revoke job (+ recipeMeta) for e
         assertEquals(rest, args, `${cases[i].recipe.site} #${i}`);
         assertEquals(recipeMeta?.source, "dev");
         assertEquals(sent[0].o.minEngine, need);
-        // Python's after-click check: the clicked row must show the recorded display
+        // the after-click check: the clicked row must show the recorded display
         assertEquals(body.reason ?? null, "not_confirmed");
       }
     } finally {
       (fl.ledger.inner as any).close?.();
     }
-    // an extension too old for the recipe: refused before anything is queued (Python engine_error)
+    // an extension too old for the recipe: refused before anything is queued (engine_error)
     h.engines.set("tester@example.com", 8); // engine 8 silently drops readKey.reveal: refused
     sent.length = 0;
     const fl2 = await flowFor(kr);
@@ -354,7 +394,7 @@ fakeTest(
 );
 
 fakeTest(
-  "engine 7: getRoute queues Python's get job (key regex, manual url/prefix, minEngine) for engine-7 recipes",
+  "engine 7: getRoute queues the get job (key regex, manual url/prefix, minEngine) for engine-7 recipes",
   async (f) => {
     const { h, sent } = await capturingHelper(
       f.home,
@@ -369,7 +409,9 @@ fakeTest(
       const sites = [...new Set([...ENGINE7, "deepgram"])].filter((s) =>
         !RECIPES[s].apiMint && !RECIPES[s].steps?.[0]?.mints
       );
-      const py = await oracle<Obj[]>("getjob", sites.map((s) => ({ site: s, recipe: RECIPES[s] })));
+      // the get-job context is checked against the Python build's answers above
+      const want: Obj[] = [];
+      for (const s of sites) want.push(await getJobContext(h, s, RECIPES[s]));
       for (let i = 0; i < sites.length; i++) {
         const s = sites[i];
         sent.length = 0;
@@ -384,10 +426,10 @@ fakeTest(
         assertEquals(a.recipeMeta.source, "dev");
         const { token, ...man } = a.manual;
         assert(/^[0-9a-f]{16,}$/.test(token), "a finish-by-hand token");
-        assertEquals(man, { url: py[i].url, prefix: py[i].prefix }, s);
-        if (py[i].keyRegex !== null) assertEquals(a.keyRegex, py[i].keyRegex, s);
-        assertEquals(Math.max(6, gets[0].o.minEngine), Math.max(6, py[i].minEngine), s);
-        assertEquals(gets[0].o.minEngine, py[i].minEngine, s);
+        assertEquals(man, { url: want[i].url, prefix: want[i].prefix }, s);
+        if (want[i].keyRegex !== null) assertEquals(a.keyRegex, want[i].keyRegex, s);
+        assertEquals(Math.max(6, gets[0].o.minEngine), Math.max(6, want[i].minEngine), s);
+        assertEquals(gets[0].o.minEngine, want[i].minEngine, s);
         // policy: docs/agent-sign-in.md#settings; perms (engine 8): the checkboxes a permsAllowed recipe ticks
         const extra = RECIPES[s].permsAllowed ? ["perms"] : [];
         assertEquals(
