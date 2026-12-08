@@ -481,6 +481,7 @@ fakeTest(
   async (f) => {
     const JWT = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N5pRsJ";
     const fetches: unknown[][] = [];
+    // deno-lint-ignore require-await
     const fetchFn = (async (url: RequestInfo | URL, init?: RequestInit) => {
       fetches.push([String(url), init?.method]);
       const u = String(url);

@@ -79,6 +79,7 @@ Deno.test("apiMint: an on-domain but non-baked host is refused before any fetch"
 });
 
 Deno.test("apiMint: a thrown fetch (redirect/timeout/network) on a POST is maybeMinted, even step 0", async () => {
+  // deno-lint-ignore require-await
   const throwing = (async () => {
     throw new TypeError("redirect followed");
   }) as unknown as typeof fetch;
@@ -88,6 +89,7 @@ Deno.test("apiMint: a thrown fetch (redirect/timeout/network) on a POST is maybe
 });
 
 Deno.test("apiMint: a failing GET before any POST is not maybeMinted; after a POST it is", async () => {
+  // deno-lint-ignore require-await
   const failing = (async () => {
     throw new TypeError("network down");
   }) as unknown as typeof fetch;
@@ -103,6 +105,7 @@ Deno.test("apiMint: a failing GET before any POST is not maybeMinted; after a PO
 
   // a GET that fails AFTER a successful POST: the key may exist, so maybeMinted stays true
   let calls = 0;
+  // deno-lint-ignore require-await
   const postOkThenFail = (async () => {
     calls++;
     if (calls === 1) {
@@ -131,6 +134,7 @@ Deno.test("apiMint: a failing GET before any POST is not maybeMinted; after a PO
 });
 
 Deno.test("apiMint: a non-2xx POST is maybeMinted and never echoes the body or the key", async () => {
+  // deno-lint-ignore require-await
   const bad = (async () => new Response("the secret is eyJleaked", { status: 400 })) as unknown as typeof fetch;
   const err = await mustFail(() => apiMint(POLAR as unknown as Record<string, never>, null, bad));
   assertEquals(err.maybeMinted, true);
@@ -139,6 +143,7 @@ Deno.test("apiMint: a non-2xx POST is maybeMinted and never echoes the body or t
 });
 
 Deno.test("apiMint: a captured value that does not match the prefix fails, maybeMinted", async () => {
+  // deno-lint-ignore require-await
   const wrongShape = (async () =>
     new Response(JSON.stringify({ identity_assertion: "not-a-jwt-at-all" }), {
       status: 200,
@@ -151,6 +156,7 @@ Deno.test("apiMint: a captured value that does not match the prefix fails, maybe
 });
 
 Deno.test("apiMint: non-JSON answers are maybeMinted failures", async () => {
+  // deno-lint-ignore require-await
   const html = (async () =>
     new Response("<html>bad gateway</html>", {
       status: 200,
