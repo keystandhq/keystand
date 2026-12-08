@@ -53,7 +53,7 @@ HOME = kgcompat.migrate_home()
 HOST, PORT = "127.0.0.1", 8799
 # Recipe engine version. Bump when the extension learns a new action or field; the bundler
 # stamps each recipe with the engine it needs (ENGINE_FEATURES) and old extensions are refused.
-ENGINE = 8  # keep in step with ENGINE in extension/background.js
+ENGINE = 9  # keep in step with ENGINE in extension/background.js
 RECIPES = Path(__file__).resolve().parent / "recipes"
 SITE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 
@@ -1085,10 +1085,12 @@ ENGINE_FEATURES = [
     (4, "revoke.rowText", lambda r: (r.get("revoke") or {}).get("rowText") is not None),
     # Engine 7: an older engine would ignore both and fail later (a disabled confirm button, a masked key): gate.
     (7, "revoke.confirmType", lambda r: (r.get("revoke") or {}).get("confirmType") is not None),
-    (7, "readKey.reveal", lambda r: any("reveal" in s for s in _steps(r))),
     # Engine 8: permission checkboxes from `get --perm`. An older engine would refuse the unknown step only when it
     # reached it, mid-form; gate on the recipe field too (v2 steps are flattened to their parameters).
     (8, "checkPerms", lambda r: "permsAllowed" in r or any(s.get("action") == "checkPerms" for s in _steps(r))),
+    # Engine 9: the engine handles readKey.reveal (dialog and row-scoped); an engine 8 extension silently drops it and
+    # reads a masked key. v1 step field or v2 customStep parameter.
+    (9, "readKey.reveal", lambda r: any("reveal" in s or "reveal" in (s.get("parameters") or {}) for s in _steps(r))),
 ]
 # Revoke jobs that pick the row by masked display or rowText (no site key ID) need this engine.
 ROW_IDENTITY_ENGINE = 4
