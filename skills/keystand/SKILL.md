@@ -49,8 +49,11 @@ keystand rotate <id|label> [--json]     # new key everywhere the old one was; ol
 keystand rotate --finish [--json]       # revoke retired keys whose grace passed and that aren't used any more
 keystand revoke <id> --yes [--dry-run] [--json]  # revoke on the website, then delete every stored copy (ask first)
 keystand recipe list                    # sites Keystand knows
-keystand doctor                         # helper, extension, stores
+keystand doctor                         # helper, extension, stores, Claude Code permissions
+keystand setup --json                   # where this machine stands (the user runs `keystand setup` themselves)
 ```
+Call `keystand` on its own, not chained (`&&`, `;`), piped or inside `$(...)`: Claude Code lets an allowed `keystand` run without a prompt only then. If the user is asked before every keystand command, suggest they run `keystand setup` once in their own terminal (it can't be run for them).
+
 Run `keystand serve` once in a terminal if the helper isn't running (`keystand doctor` says). The Chrome extension must be paired once (`keystand pair <code from the popup>`).
 
 Keystand runs next to the legacy Python build (`keystand-py`, with `keyrack` and `keygal` symlinks to it) for now and shares its data (`~/.keystand`, `.keystand.json`, the `keystand.*` JSON schemas below). Use one command name per task; both see the same keys. Older names are still read: `~/.keyrack`, `.keyrack.json`, `KEYRACK_*`, `keyrack.*` schema names.

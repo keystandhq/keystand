@@ -705,7 +705,7 @@ function pages(sites: number): DocPage[] {
       }Put <code>dist/</code> on your <code>PATH</code>.</li>
 <li>Start the helper and leave it running. It listens on 127.0.0.1 only.${pre(`${CLI} serve`)}</li>
 <li>Load the extension in your main Chrome profile, the one where you're logged in to things: open <code>chrome://extensions</code>, turn on Developer mode, click <strong>Load unpacked</strong> and pick the <code>extension/</code> folder.</li>
-<li>Pair them. The extension's popup shows a code; confirm it here.${pre(`${CLI} pair 123456`)}</li>
+<li>Run setup once. It pairs the extension (type the code its popup shows), lets you keep the safe approvals or trust agents more, and offers to let Claude Code run <code>${CLI}</code> without asking each time.${pre(`${CLI} setup`)}</li>
 <li>Check everything.${pre(`${CLI} doctor`)}</li>
 </ol>
 <p class="note">By installing, you agree to the <a href="/terms/">Terms</a>. Provided as is, without warranty.</p>

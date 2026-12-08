@@ -104,7 +104,8 @@ main() {
   esac
   say ""
   say "Next:"
-  say "  1. $cmd doctor"
+  say "  1. $cmd setup   (once: pair the extension, approvals, your coding agent)"
+  say "     $cmd doctor"
   say "  2. Install the Keystand Chrome extension: https://keystand.dev/docs/#install"
   say "  3. Start the helper from your home folder: cd ~ && $helper serve"
   say "  4. Pair it with the code the extension shows: $cmd pair <code>"

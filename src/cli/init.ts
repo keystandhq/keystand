@@ -3,6 +3,7 @@
 // live in src/helper/projectscan.ts + projectplan.ts. Output shapes (keystand.init/1, a list of keystand.result/1, the
 // keystand.dryrun/1 `up` report) and exit codes (0 ok, 2 needs a human, 3 partial, 1 error) match Python.
 // deno-lint-ignore-file no-explicit-any
+import { setupRecord } from "./setup.ts";
 import * as fs from "../core/fs.ts";
 import { join, resolve } from "../core/path.ts";
 import { env, projectFile, userHome } from "../core/compat.ts";
@@ -390,6 +391,9 @@ export async function cmdInit(c: Ctx, pos: string[], f: Flags): Promise<number> 
     gitignore: names.has("env") ? await pp.gitignoreState(root, envFile) : "n/a",
     written: false,
   };
+  if (!asJson && !(await setupRecord(c.home))) {
+    c.err("keystand: first time on this machine? Run keystand setup once (Chrome, approvals, your coding agent).");
+  }
   if (!asJson) initText(c, plan, w);
   const todo = w.changes || w.gitignore === "missing";
   let code = 0;

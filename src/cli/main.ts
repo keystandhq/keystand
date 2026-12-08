@@ -41,6 +41,7 @@ import * as pick from "./pick.ts";
 import { cmdSettings } from "./settings.ts";
 import { cmdPlan } from "./plan.ts";
 import { cmdAdd } from "./add.ts";
+import { cmdSetup } from "./setup.ts";
 import * as port from "./port.ts";
 import * as T from "../core/telemetry.ts";
 import { cmdTelemetry, projectPolicy } from "./telemetry.ts";
@@ -478,6 +479,7 @@ usage:
   keystand list [--check] [--json] [--perm p] [--scope k=v] [--label glob] [--local]   (+ keys known only from vault facts)
   keystand adopt --from <store> [--json]   track the keys a vault holds, from their key facts (no row identity)
   keystand facts export <file> | facts import <file> [--json]   key facts + history between machines (no values)
+  keystand setup [--json]             once per machine: helper + extension, approvals, telemetry, let your coding agent run keystand (a human at a terminal)
   keystand init [path] [--yes] [--json] [--store S] [--wiring runner|env] [--apply-wiring]   (a repo or app folder)
   keystand up [--dry-run] [--json] [--new] [--account A]   (get every key .keystand.json lists)
   keystand copy <id|label|VAR|--all> --from S --to T [--migrate] [--include-untracked] [--site S] [--yes] [--json]
@@ -612,6 +614,8 @@ async function dispatch(argv: string[]): Promise<number> {
         return await p4.cmdAdopt(c, rest1, a.flags);
       case "facts":
         return await p4.cmdFacts(c, rest1, a.flags);
+      case "setup":
+        return await cmdSetup(c, rest1, a.flags);
       case "init":
         return await initUp.cmdInit(c, rest1, a.flags);
       case "copy":

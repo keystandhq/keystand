@@ -143,7 +143,8 @@ async function side(b: Box, sc: Sc, py: boolean) {
 
 // the helper's name in the human texts (D10: "keystand serve" vs "keyrack serve", 8798 vs 8799)
 const norm = (s: string) =>
-  s.replaceAll("Start the keystand helper", "Start the Keyrack helper")
+  s.replace(/^keystand: first time on this machine\?.*\n/m, "") // keystand init's setup hint (D35)
+    .replaceAll("Start the keystand helper", "Start the Keyrack helper")
     .replaceAll("open with the extension paired)", "open with the extension)")
     .replaceAll("keystand serve", "keyrack serve");
 
