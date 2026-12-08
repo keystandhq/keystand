@@ -3,6 +3,7 @@
 // rules: the domain registry, risky pages and key-risk warnings. The new rules also run on v1 recipes with `strict`.
 // Pure: bundled into the extension too.
 import {
+  apiStepsRules,
   type Ctx,
   fillValueRules,
   isInt,
@@ -237,7 +238,9 @@ function extrasRules(c: Ctx, p: string, x: Obj, allowed: Set<string>): void {
 function lintStepsV2(c: Ctx): void {
   const { r, E } = c;
   let steps = r.steps;
-  if (!Array.isArray(steps) || !steps.length) {
+  const isApi = r.kind === "api";
+  if (!Array.isArray(steps) || (!steps.length && !isApi)) {
+    // a kind: "api" recipe has no browser steps: its mint is the apiSteps POST the helper runs
     E.push("steps: must be a non-empty list");
     steps = [];
   }
@@ -368,7 +371,7 @@ function lintStepsV2(c: Ctx): void {
     const s = steps[i];
     if (!isObj(s)) return null;
     return CLICKS.has(s.type) || isStep(s, "mint");
-  });
+  }, isApi);
 }
 
 /** (errors, warnings) for one v2 recipe. */
@@ -378,6 +381,7 @@ export function lintV2(r: unknown, site: string | null = null, opts: V2Opts = {}
   if (!isFormatV2(r.format)) c.E.push(`format: must be "${FORMAT_V2}"`);
   if ("title" in r && !(isStr(r.title) && plen(r.title) <= 200)) c.E.push("title: a string of up to 200 characters");
   lintStepsV2(c);
+  apiStepsRules(c);
   lintTail(c);
   if (opts.registry !== undefined) registryRules(c, opts.registry, opts.tier ?? "local");
   riskRules(c);

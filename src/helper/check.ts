@@ -122,7 +122,9 @@ export async function checkKey(recipe: Obj | null, key: string, fetchFn: typeof 
   let body: string | undefined;
   if (method === "POST" && chk.body !== undefined && chk.body !== null) {
     body = String(chk.body).replace("{key}", key);
-    headers["Content-Type"] = "application/json";
+    // bodyType "form" is for token-exchange endpoints that require application/x-www-form-urlencoded
+    // (Polar's agent-auth jwt-bearer grant); the default stays JSON.
+    headers["Content-Type"] = chk.bodyType === "form" ? "application/x-www-form-urlencoded" : "application/json";
   }
   // A plain client User-Agent: Cloudflare-fronted APIs (Groq, Clerk) refuse unknown clients. Nothing identifying.
   setDefault(headers, "User-Agent", CHECK_UA);

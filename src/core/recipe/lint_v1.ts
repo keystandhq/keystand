@@ -83,6 +83,8 @@ export const TOP_KEYS = new Set([
   "apiMint",
   "emailVerify",
   "signIn",
+  "kind",
+  "apiSteps",
 ]);
 // docs/agent-sign-in.md: how an agent may sign in (no password routes)
 export const SIGNIN_KEYS = new Set(["sso", "emailCode", "note"]);
@@ -100,7 +102,7 @@ export const STEP_KEYS: Record<string, Set<string>> = {
 export const REVEAL_KEYS = new Set(["text", "selector", "scope"]);
 export const CONFIRM_TYPE_RE = /^(?:\{label\}|\{siteLabel\}|[A-Za-z]{1,20})$/;
 export const EXPIRY_KEYS = new Set(["days", "note"]);
-export const CHECK_KEYS = new Set(["url", "header", "value", "method", "body", "note"]);
+export const CHECK_KEYS = new Set(["url", "header", "value", "method", "body", "bodyType", "note"]);
 export const EMAIL_VERIFY_KEYS = new Set(["method", "from", "note"]);
 export const REVOKE_KEYS = new Set([
   "rowButton",
@@ -509,7 +511,9 @@ export function mintOrderRules(
   reads: number[],
   nSteps: number,
   isClick: (i: number) => boolean | null,
+  isApi = false,
 ): void {
+  if (isApi && !mints.length && !reads.length) return; // the mint is the apiSteps POST, not a browser click
   if (mints.length !== 1) c.E.push(`steps: exactly one click must be marked mints:true (found ${mints.length})`);
   if (reads.length !== 1) c.E.push(`steps: exactly one readKey step (found ${reads.length})`);
   else if (mints.length && reads[0] < mints[0]) c.E.push("steps: readKey must come after the mints step");
@@ -523,7 +527,9 @@ export function mintOrderRules(
 function lintStepsV1(c: Ctx): void {
   const { r, E } = c;
   let steps = r.steps;
-  if (!Array.isArray(steps) || !steps.length) {
+  const isApi = r.kind === "api";
+  if (!Array.isArray(steps) || (!steps.length && !isApi)) {
+    // a kind: "api" recipe has no browser steps: its mint is the apiSteps POST the helper runs
     E.push("steps: must be a non-empty list");
     steps = [];
   }
@@ -591,7 +597,57 @@ function lintStepsV1(c: Ctx): void {
       }
     }
   });
-  mintOrderRules(c, mints, reads, steps.length, (i) => isObj(steps[i]) ? steps[i].action === "click" : null);
+  mintOrderRules(c, mints, reads, steps.length, (i) => isObj(steps[i]) ? steps[i].action === "click" : null, isApi);
+}
+
+const API_STEP_KEYS = new Set(["action", "url", "body", "capture", "prefix", "note"]);
+
+/** kind: "api" recipes: no browser, no extension job - the helper itself runs the declarative http steps
+ *  (agent-auth signups like polar.sh). The steps stay data: urls on the recipe's own domains, {label} the
+ *  only placeholder, and the last step's captured field is the key. */
+export function apiStepsRules(c: Ctx): void {
+  const { r, E } = c;
+  if ("kind" in r && r.kind !== "api" && r.kind !== "browser") E.push("kind: must be 'api' or 'browser'");
+  const isApi = r.kind === "api";
+  const has = "apiSteps" in r;
+  if (has && !isApi) {
+    E.push("apiSteps: only a kind: 'api' recipe has apiSteps");
+    return;
+  }
+  if (!isApi) return;
+  const steps = r.apiSteps;
+  if (!Array.isArray(steps) || !steps.length) {
+    E.push("apiSteps: must be a non-empty list");
+    return;
+  }
+  steps.forEach((st: unknown, i: number) => {
+    const p = `apiSteps[${i}]`;
+    if (!isObj(st)) {
+      E.push(`${p}: must be an object`);
+      return;
+    }
+    for (const k of sortedDiff(st, API_STEP_KEYS)) E.push(`${p}: unknown field '${k}'`);
+    if (st.action !== undefined && st.action !== "post" && st.action !== "get") {
+      E.push(`${p}.action: must be 'post' or 'get'`);
+    }
+    if ("prefix" in st && (!isStr(st.prefix) || !/^[A-Za-z0-9_]{1,12}$/.test(st.prefix))) {
+      E.push(`${p}.prefix: 1-12 word characters, like a readKey prefix`);
+    }
+    const isPost = (st.action ?? "post") === "post";
+    if (isPost && !("body" in st)) E.push(`${p}: post needs a body`);
+    if ("body" in st) {
+      if (!isPost) E.push(`${p}.body: only a post step has a body`);
+      const b = st.body;
+      if (typeof b === "string" && b.includes("{key}")) E.push(`${p}.body: {key} in a mint body would send the key`);
+      if (b === null || (typeof b !== "string" && !isObj(b))) E.push(`${p}.body: must be a string or an object`);
+    }
+    needUrl(c, `${p}.url`, st.url);
+    const last = i === steps.length - 1;
+    if ("capture" in st) {
+      if (!isStr(st.capture) || !st.capture) E.push(`${p}.capture: must be a field name`);
+      if (!last) E.push(`${p}.capture: only the last step captures the key`);
+    } else if (last) E.push(`${p}: the last step needs capture (the field that holds the key)`);
+  });
 }
 
 /** Everything lint_recipe checks after `steps`, then the PII walk over every string. */
@@ -627,7 +683,11 @@ export function lintTail(c: Ctx): void {
     else {
       for (const k of sortedDiff(chk, CHECK_KEYS)) E.push(`check: unknown field '${k}'`);
       needUrl(c, "check.url", chk.url);
-      if (!pyStr("value" in chk ? chk.value : "Bearer {key}").includes("{key}")) {
+      if (
+        !pyStr("value" in chk ? chk.value : "Bearer {key}").includes("{key}") &&
+        !pyStr(chk.body ?? "").includes("{key}")
+      ) {
+        // {key} may sit in the body instead of the header value: a token-exchange check posts the key
         E.push("check.value: must contain {key}");
       }
       const method = "method" in chk ? chk.method : "GET";
@@ -655,7 +715,10 @@ export function lintTail(c: Ctx): void {
         if (prob) E.push(`revoke.rowButtonSelector: ${prob}`);
       }
       if ((sel === undefined || sel === null) && (!truthy(rv.rowButton) || labelProblem(rv.rowButton))) {
-        E.push("revoke.rowButton: required (a string or a list of strings) unless rowButtonSelector is given");
+        if (c.r.kind !== "api") {
+          E.push("revoke.rowButton: required (a string or a list of strings) unless rowButtonSelector is given");
+        }
+        // a kind: "api" recipe has no dashboard row: its note explains how the credential dies
       } else if (rv.rowButton !== undefined && rv.rowButton !== null && labelProblem(rv.rowButton)) {
         E.push("revoke.rowButton: must be a string, a list of strings, or null");
       }
@@ -766,6 +829,7 @@ export function lintV1(r: unknown, site: string | null = null): LintResult {
   if (!isObj(r)) return [["recipe is not a JSON object"], []];
   const c = lintHead(r, site, TOP_KEYS, REQUIRED_V1);
   lintStepsV1(c);
+  apiStepsRules(c);
   lintTail(c);
   return [c.E, c.W];
 }

@@ -471,3 +471,70 @@ Deno.test("engine 7: a discovered row pinned by a structural 'id' gets no revoke
   const ok = revokeJobArgs({ ...e, siteRecord: { ...e.siteRecord, siteKeyId: "key_fake01xyz" } }, RECIPES.resend);
   assertEquals(ok[0]!.siteKeyId, "key_fake01xyz");
 });
+
+fakeTest(
+  "getRoute: a kind: api recipe asks for mint approval (an approve job, never a get job), then mints helper-side",
+  async (f) => {
+    const JWT = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N5pRsJ";
+    const fetches: unknown[][] = [];
+    const fetchFn = (async (url: RequestInfo | URL, init?: RequestInit) => {
+      fetches.push([String(url), init?.method]);
+      const u = String(url);
+      if (u.endsWith("/v1/agent/identity")) {
+        return new Response(JSON.stringify({ identity_assertion: JWT }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      // the recipe's check: the token exchange - answer like the live endpoint (never echo the assertion)
+      return new Response(JSON.stringify({ access_token: "pol_live", token_type: "Bearer", expires_in: 3600 }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }) as unknown as typeof fetch;
+    const kr = `${f.home}/.keyrack`;
+    await Deno.mkdir(`${kr}/recipes`, { recursive: true });
+    // popup mode: the helper must ask (through an approve job) instead of minting silently
+    await Deno.writeTextFile(`${kr}/config.json`, JSON.stringify({ stores: {}, policy: { mint_approval: "popup" } }));
+    const h = await startHelper({
+      home: kr,
+      places: { userRecipes: `${kr}/recipes`, devRecipes: `${ROOT}/recipes`, feedDir: `${kr}/feed`, bundled: null },
+      registry: JSON.parse(await Deno.readTextFile(`${ROOT}/sites/registry.json`)),
+      repo: ROOT,
+      port: 0,
+      pollSeconds: 1,
+      ackSeconds: 3,
+      jobSeconds: 5,
+      approvalSeconds: 1,
+      feedEverySeconds: null,
+      log: () => {},
+      fetchFn,
+    });
+    const sent: { cmd: string; args: Obj }[] = [];
+    const PROFILE = "tester@example.com";
+    (h as unknown as { route: unknown }).route = () => Promise.resolve({ target: PROFILE, error: null });
+    h.engines.set(PROFILE, 8);
+    h.workers.set(PROFILE, Date.now());
+    (h as unknown as { dispatch: unknown }).dispatch = (cmd: string, args: Obj, _o: Obj = {}) => {
+      sent.push({ cmd, args: structuredClone(args) });
+      if (cmd === "approve") return Promise.resolve({ data: { approved: true, why: "approved in a test popup" } });
+      return Promise.resolve({ data: { ok: true }, error: null });
+    };
+    try {
+      const proj = `${f.home}/polar-proj`;
+      await Deno.mkdir(proj);
+      await new Deno.Command("git", { args: ["init", "-q", proj] }).output();
+      await Deno.writeTextFile(`${proj}/.gitignore`, ".env\n");
+      const [code, body] = await getRoute(h, { site: "polar", env: `${proj}/.env`, cwd: proj, label: "keystand-test" });
+      assertEquals(code, 200, JSON.stringify(body));
+      assertEquals(sent.some((x) => x.cmd === "approve"), true); // it asked, like a browser mint
+      assertEquals(sent.some((x) => x.cmd === "get"), false); // never a browser get job
+      assertEquals(fetches[0], ["https://api.polar.sh/v1/agent/identity", "POST"]);
+      const envFile = await Deno.readTextFile(`${proj}/.env`);
+      assert(envFile.includes("POLAR_TOKEN="), "the key reached the project .env");
+      assertEquals(JSON.stringify(sent).includes(JWT), false); // the key never rides in a job
+    } finally {
+      await h.stop();
+    }
+  },
+);
