@@ -447,3 +447,12 @@ class SignInLintTest(unittest.TestCase):
                          ({"emailCode": {"from": "someone@example.com"}}, "contains an email address")):
             errs, _ = self.lint(si)
             self.assertTrue(any(want in e for e in errs), (si, errs))
+
+    def test_api_step_url_off_domain(self):
+        r = json.loads((FIXTURES / "good" / "full.json").read_text())
+        r["kind"] = "api"
+        r["apiSteps"] = [{"action": "post", "url": "https://evil.example.com/v1/agent/identity",
+                          "body": {"type": "anonymous"}, "capture": "identity_assertion"}]
+        r["steps"] = []
+        r["domains"] = {"value": {"official": ["polar.sh", "api.polar.sh"]}}
+        self.assertIn("apiSteps[0].url: must be an https URL on the recipe domains", kg.lint_recipe(r)[0])
