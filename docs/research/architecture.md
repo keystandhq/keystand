@@ -1,5 +1,9 @@
 # Keystand stores: pluggable storage architecture (design only)
 
+> Historical record. Written while Keystand also had a Python build (`keystand-py`, `kgstores/`, helper on
+> 8799), which was removed on 2026-12-08. Python file and command names below refer to that build; the Deno
+> build in `src/` is the only one now.
+
 Written 2026-12-04. Nothing here is implemented. Line references are to `keystand` at the time of writing.
 
 ## 0. What the code does today (the facts the design must respect)

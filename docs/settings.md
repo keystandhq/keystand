@@ -1,10 +1,10 @@
 # Settings: what Keystand may do without asking
 
 Every place Keystand used to stop and ask a human is a setting in `~/.keystand/config.json`, shown and changed with
-`keystand settings` (and `keystand-py settings`). The defaults for a new install are the safe ones: they behave as
+`keystand settings`. The defaults for a new install are the safe ones: they behave as
 Keystand always did. A human who wants agents to work without interruptions turns things on, once, at a terminal.
 
-Code: `kgstores/policy.py`, `src/core/policy.ts` (values and rules), `src/cli/settings.ts` (the command),
+Code: `src/core/policy.ts` (values and rules), `src/cli/settings.ts` (the command),
 `src/helper/phase3.ts` `gatedApprove` (the approval gates), `extension/signin.js` (sign-in and consent).
 
 ## The settings
@@ -56,7 +56,7 @@ the settings say.
   `DO_NOT_TRACK=1` turn `anonymous_telemetry` off (they can't turn it on).
 - **`anonymous_telemetry` is per machine**: global config and a project's `.keystand.json` (off only); `--profile`
   and `profilePolicy` refuse it. On by default, so turning it off is tightening (anyone may) and turning it on is
-  loosening (a human at a terminal). `keystand-py` accepts and shows it but sends nothing.
+  loosening (a human at a terminal).
 - **Computed at hand-out**: the helper computes the effective value when the approval is needed, for the Chrome profile
   the job is routed to and the project it was made for; a job pulled by an unknown profile gets the strictest value
   across all profiles. A broken config, or a job without a policy, gets the strictest: `popup` everywhere, sign-in off.

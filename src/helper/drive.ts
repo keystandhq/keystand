@@ -1,5 +1,5 @@
 // The rest of the drive surface on keystand's helper (8798), session-bound like open/snapshot/click/fill: what the
-// Python build's legacy drive commands did, with the hardened shape (docs/deno-build.md):
+// Python build's legacy drive commands did, with the hardened shape (docs/cli.md):
 //
 //   click <ref> --mint   the create-key click: asks the human in the Keystand popup first, and the extension takes
 //                        the "before" picture (every key-like string on the page) right before it clicks

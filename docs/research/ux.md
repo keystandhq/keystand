@@ -1,5 +1,9 @@
 # Keystand: use cases and UX design (stores edition)
 
+> Historical record. Written while Keystand also had a Python build (`keystand-py`, `kgstores/`, helper on
+> 8799), which was removed on 2026-12-08. Python file and command names below refer to that build; the Deno
+> build in `src/` is the only one now.
+
 Status: design proposal, 2026-12-04. Pitch: **"Get your keys in one tap."**
 Basis: README.md, CLAUDE.md, `extension/popup.*`, and the argparse section of `keystand` (current commands: `serve get list revoke match import where profiles info reload open look click fill readkey save rowclick rows recipe …`). Web research is cited in section 7. Where a source was only seen as a search snippet I say so.
 

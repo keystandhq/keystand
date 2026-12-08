@@ -247,7 +247,7 @@ Deno.test("docs: every command in the CLI usage block and dispatch has a docs en
       assert(index.some((e: { url: string }) => e.url === `/docs/${g.path}/`), `search covers guide ${g.path}`);
     }
     for (
-      const p of ["docs/concepts/stores/index.html", "docs/concepts/settings/index.html", "docs/legacy/index.html"]
+      const p of ["docs/concepts/stores/index.html", "docs/concepts/settings/index.html"]
     ) {
       assert(files.includes(p), `${p} built`);
     }
@@ -287,13 +287,13 @@ Deno.test("docs: each command entry has a purpose, an example, a page, and links
   }
 });
 
-Deno.test("docs: guides, sidebar groups, on-this-page, pager and the legacy build kept to its page", () =>
+Deno.test("docs: guides, sidebar groups, on-this-page, pager, and no Python build anywhere", () =>
   withSite(async (out, files) => {
     const gs = guides();
     assert(gs.length >= 9, `${gs.length} guides`);
     for (const g of gs) assert(files.includes(`docs/${g.path}/index.html`), `guide ${g.path} built`);
     const page = await read(out, "docs/guides/first-key/index.html");
-    for (const s of ["Get started", "Guides", "Commands", "Concepts", "Security", "Legacy"]) {
+    for (const s of ["Get started", "Guides", "Commands", "Concepts", "Security"]) {
       assert(page.includes(`<p class="label">${s}</p>`), `sidebar group ${s}`);
     }
     assert(page.includes('aria-label="On this page"') && page.includes('class="pager"'), "toc and pager");
@@ -301,9 +301,6 @@ Deno.test("docs: guides, sidebar groups, on-this-page, pager and the legacy buil
       const html = await read(out, rel);
       assert(!html.includes("{{include"), `unexpanded include in ${rel}`);
       assert(!html.includes("TODO"), `a TODO reached ${rel}`);
-      if (rel !== "docs/legacy/index.html") {
-        const body = html.replace(/<aside[\s\S]*?<\/aside>/, "").replace(/<footer[\s\S]*$/, "");
-        assert(!/keystand-py/.test(body.replace(/href="[^"]*"/g, "")), `keystand-py outside /docs/legacy/: ${rel}`);
-      }
+      assert(!/keystand-py|docs\/legacy/.test(html.replace(/href="[^"]*"/g, "")), `the removed Python build in ${rel}`);
     }
   }));

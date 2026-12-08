@@ -72,9 +72,9 @@ Experimental stores only work when listed in the global config. Write-only store
 
 Per-project `.keystand.json` (safe to commit): `{"stores": [...], "sites": {"<site>": {"stores": [...]}}, "store_options": {"op": {"vault": "Dev"}}, "strict": true, "env_file": ".env.local"}`. It may only choose stores the global config enables (listed anywhere in it, or the built-in default) and set options marked project-safe; it can never define stores, endpoints, binaries, env forwarding or argv secrets. `strict` makes not-ready stores fatal even on reuse. **No `KEYSTAND_*` env var selects or redirects a store.**
 
-Project `sites.<site>` entries may hold only `stores`, `var` (the name the app reads, when it isn't the recipe's `envVar`), `perms`/`scope` (what `keystand up` asks for; same allowlist as the ledger) and `label` or `id` (which key; see "Labels and choosing a key"); `kgstores.config.check_project` enforces the shape.
+Project `sites.<site>` entries may hold only `stores`, `var` (the name the app reads, when it isn't the recipe's `envVar`), `perms`/`scope` (what `keystand up` asks for; same allowlist as the ledger) and `label` or `id` (which key; see "Labels and choosing a key"); `checkProject` in `src/core/config.ts` enforces the shape.
 
-## Permissions and scope (kgstores/perms.py)
+## Permissions and scope (src/core/perms.ts)
 
 - Ledger entries may carry `perms` (sorted list), `scope` (dict), `permsSource` (`recipe|user|import|site`) and `permsAt`. Missing = unknown (old ledgers need no migration). `Ledger.save` refuses invalid values: perms/scope values are `[a-z0-9:._*-]` ≤ 64 chars (scope names `[a-z][a-z0-9_.-]` ≤ 32), ≤ 32 perms / ≤ 12 scope pairs, and nothing that looks like a key (KEY_RE shape) or contains `@`.
 - **They record what the user/recipe/import said. Keystand never verifies them with the site.** Docs and output say so.
@@ -83,14 +83,14 @@ Project `sites.<site>` entries may hold only `stores`, `var` (the name the app r
 - `keystand.result/1` gained `perms`/`scope` (null = unknown); `list --json`, `where --json`, `perms --json` (`keystand.perms/1`) carry them plus `permsSource`/`permsAt`. `keystand perms <site>` with several keys → exit 2 and a list (ask for the key id).
 - Portability: `KeyCtx.meta` = `perms.encode()` text (`"p1,p2;k=v"`); `op` (field), `bw` (custom field), `vault` (`custom_metadata`, ≤ 512 bytes), `infisical` (`secretMetadata`), `aws-sm` (tag, `b32-` base32, ≤ 256) and `gcp-sm` (labels `keystand_perms_0..7`, base32 split into 63-char pieces) write it on create; `Store.meta(ptr)` reads it back and `_adopt` records it (`permsSource: "import"`). Keychain/secret-tool are local-only (no portability to gain), others can't: adoption leaves perms unknown. `keystand perms` edits only the ledger, not stored metadata.
 
-## Labels and choosing a key (kgstores/labels.py)
+## Labels and choosing a key (src/core/labels.ts)
 
 - Reuse never picks silently: `Flow._reuse` with more than one live (status `active`) matching key returns `needs_human` (exit 2), `action: "ambiguous"`, `candidates` (`labels.candidate`: key_id, label, site, account, status, hint, createdAt, perms, scope; never values). Exactly one → reused as before. `reuse_only` (`up` phase 1) refuses the same way, so `up` mints nothing for that site. Adoption is unchanged (it only runs when no ledger key matches).
 - `Flow.get(pick_label=)`: reuse only live keys of that site with that label (perms/scope still filter); none → skip adoption and mint with that label (the site gets it too, via the recipe's `{label}`). A label held only by revoked/other-site keys doesn't block. A live same-site key with it that doesn't match (or `--new`) → `label_taken`, exit 2, no mint. `pick_id=`: exact id or unique prefix; missing/ambiguous prefix/other site/not active/lacking perms/failing check → `not_found`, exit 2; never mints or adopts. The helper takes `label`/`key_id` in the `/request` body (400 on bad shape).
 - Text rules: lookups need the `label` identifier allowlist; a *new* label (mint, rename, `import --label`) must also pass the perms secret check (no KEY_RE shape, no `@`). The helper's automatic `keystand-<project>-<date>` labels (older keys: `keyrack-…`, `keygal-…`) can look key-shaped, so they can be picked but not given. Unique per site + account among live keys (unknown account = same as any).
 - `keystand label` edits the ledger (and rewrites `keystand_label` in the key facts of vault items, below; the site's name for the key doesn't change). The first rename keeps the old name as `siteLabel`; `revoke_identity`/`match` use `labels.site_label(e)` so row-text matching (`{label}({last3})`) still finds the row. `list` shows the label right after the id (and "on site: …" when it differs); `list --label` is an `fnmatchcase` glob.
 
-## Key facts: several machines (kgstores/facts.py, kgstores/multi.py)
+## Key facts: several machines (src/core/facts.ts, src/helper/multi.ts)
 
 Both builds (Deno: `src/core/facts.ts`, `src/helper/multi.ts`, each adapter in `src/helper/stores/`); the design is [multi-machine.md](multi-machine.md). Facts are the `keystand_*`
 fields built from an allowlist (`facts.build`) and validated on the way back (`facts.parse`); never a value, hint,
@@ -114,31 +114,31 @@ Facts go only to the stores the user chose for that key (its pointers). The mint
 `keystand/<site>/000000000000` (op, bw, pass, vault, aws-sm, gcp-sm), invisible to `find`/adopt (its value doesn't
 hash to its id). A failed facts write -> `pending` `{"op": "facts", "store", "loc"}`; `sync` retries it.
 
-## Cloudflare API tokens (kgstores/cloudflare.py)
+## Cloudflare API tokens (src/helper/apimint/cloudflare.ts)
 
-- `get cloudflare` (except `--label keystand-token-creator`, which runs the browser recipe) is routed in the CLI process (`cmd_get`, and `request_get` for `up`) to `kgcf.run_get`: perms/scope → permission groups (live list via the creator, cached in `~/.keystand/cloudflare.json`) → policies → `POST /user/tokens` as the `mint` callable of `Flow.get` → read back `GET /user/tokens/{id}` → ledger `perms` (canonical aliases or `cf:<slug>`), `scope` (`account=<id[:8]>`, `zone`, `bucket`), `permsSource: "cloudflare-api"`, `apiMinted: "cloudflare"`, `cloudflare: {tokenId, accountId, zoneId, policies, ip, expiresOn}`, `validUntil`. Recipe field `apiMint: "cloudflare"` (lint: only that value) routes another site here.
+- `get cloudflare` (except `--label keystand-token-creator`, which runs the browser recipe) is routed to `runGet` in `src/helper/apimint/cloudflare.ts`: perms/scope → permission groups (live list via the creator, cached in `~/.keystand/cloudflare.json`) → policies → `POST /user/tokens` as the `mint` callable of `Flow.get` → read back `GET /user/tokens/{id}` → ledger `perms` (canonical aliases or `cf:<slug>`), `scope` (`account=<id[:8]>`, `zone`, `bucket`), `permsSource: "cloudflare-api"`, `apiMinted: "cloudflare"`, `cloudflare: {tokenId, accountId, zoneId, policies, ip, expiresOn}`, `validUntil`. Recipe field `apiMint: "cloudflare"` (lint: only that value) routes another site here.
 - The token creator: ledger label `keystand-token-creator` (creators set up before the renames keep `keyrack-token-creator` / `keygal-token-creator`, still recognised), perms `api_tokens:edit`, value in the recovery store; `keystand cloudflare setup [--paste] [--account]`. Never minted or handed out by an ordinary request (user-level groups are refused, `--perm` is required).
 - `check` uses `/user/tokens/verify`; `perms <id> --verify` re-reads; `revoke` uses `DELETE /user/tokens/{id}` then `Flow.cleanup` (also the `derivedFrom` S3 entries). `--format s3`: token to the recovery store only, `R2_ACCESS_KEY_ID` (token id) + `R2_SECRET_ACCESS_KEY` (sha256 hex) as two linked entries without perms.
-- HTTPS to api.cloudflare.com/client/v4 only, no redirects or env proxies, timeouts, redacted errors. Tests: `tests/test_cloudflare.py` (fake API transport). No expiry only with `--scope ttl=none`.
+- HTTPS to api.cloudflare.com/client/v4 only, no redirects or env proxies, timeouts, redacted errors. Tests: `tests/deno/cloudflare_test.ts` (fake API transport). No expiry only with `--scope ttl=none`.
 
-## `keystand init` / `keystand up` (kgstores/project.py + `cmd_init`/`cmd_up` in `keystand-py`)
+## `keystand init` / `keystand up` (src/helper/projectplan.ts, src/helper/projectscan.ts, src/cli/init.ts)
 
 - `init` scans (skips node_modules/.git/vendor/venv/dist/build; ≤ 5000 files, ≤ 512 KB each), maps names to recipes, and builds `.keystand.json`. Vault/deploy detection is a **hint**: a store is written only if the global config enables it (project files can't enable stores; init never edits the global config). Detected + ready but not enabled → "suggested" with the global change; otherwise "detected but not set up: <next step>". `.env` values are never kept: only names and whether a value is an `op://` reference.
 - An existing `.keystand.json` is only ever **added to** (`merge_additive`; your values win and are reported as kept), shown as a diff, and confirmed (y/N on a TTY; `--yes`; no TTY → exit 2, nothing written). The result is validated with `check_project` + `plan()` before writing and loaded back after.
 - `up`: helper `/health` → reuse-only `get` per site (`reuse_only` → `Flow.get` returns `needs_human`/`mint_needed` instead of minting) → `Flow.not_ready()` over the union of every site's targets (any → exit 2, no mint) → normal `get` per remaining site. `--dry-run` = `dry_get_report(contact=False)` per site + the readiness list; it contacts nothing.
-- Keystand only places keys; vaults deliver them (`doppler run`, `op run --env-file`, framework `.env` loading, GitHub secrets). Both commands print the run command (`kgstores.project.run_command`).
-- **Onboarding** ([onboarding-init.md](onboarding-init.md); `kgstores/onboard.py`, `src/helper/onboard.ts`): `init` also reports how the folder stores and reads secrets (names and files only), recommends a store with reasons (only `.env` -> Doppler, with 1Password when `op` is signed in and Infisical as alternatives; Flutter / React Native -> keep a build-time `.env` and a warning that anything in an app binary is public; a vault in use -> keep it; hosting -> deploy stores plus a vault), shows the run-script diff for the vault's own runner (`package.json` dev scripts, never `start`; `Makefile` dev/run/serve/start; `Procfile.dev`; a README section; an op `.env.tpl` with references only) and checks that every name the code reads is provided. `--store S` replaces the project's stores list (S must be enabled globally); `--wiring env` keeps a synced `.env` beside the vault; `--apply-wiring` writes the diff only when S is ready. Application code is never edited.
+- Keystand only places keys; vaults deliver them (`doppler run`, `op run --env-file`, framework `.env` loading, GitHub secrets). Both commands print the run command (`runCommand` in `src/helper/projectplan.ts`).
+- **Onboarding** ([onboarding-init.md](onboarding-init.md); `src/helper/onboard.ts`, `src/helper/onboard.ts`): `init` also reports how the folder stores and reads secrets (names and files only), recommends a store with reasons (only `.env` -> Doppler, with 1Password when `op` is signed in and Infisical as alternatives; Flutter / React Native -> keep a build-time `.env` and a warning that anything in an app binary is public; a vault in use -> keep it; hosting -> deploy stores plus a vault), shows the run-script diff for the vault's own runner (`package.json` dev scripts, never `start`; `Makefile` dev/run/serve/start; `Procfile.dev`; a README section; an op `.env.tpl` with references only) and checks that every name the code reads is provided. `--store S` replaces the project's stores list (S must be enabled globally); `--wiring env` keeps a synced `.env` beside the vault; `--apply-wiring` writes the diff only when S is ready. Application code is never edited.
 - **Project root**: the nearest folder up to the git top level holding a `.keystand.json` (monorepos: one per app folder), else the git top level. `init` without a path also stops at the nearest app manifest.
-- **`copy`** (`kgstores/transfer.py`, `src/helper/transfer.ts`): values move adapter to adapter as `Secret`s (env source: `held_secret`; vault source: its pointer, re-hashed against the ledger); target delivery through `Flow` (pointer, history `delivered`, facts). `--migrate` verifies the target (read back, or a verified digest) before deleting the source through its adapter (marker + id; `.env` line by sha256; Doppler by value); the recovery store is never a migrate source. Untracked `.env` keys need a TTY yes or `--include-untracked --yes`, get a site from a recipe or `--site`, and are recorded `imported` with an env pointer.
+- **`copy`** (`src/helper/transfer.ts`, `src/helper/transfer.ts`): values move adapter to adapter as `Secret`s (env source: `held_secret`; vault source: its pointer, re-hashed against the ledger); target delivery through `Flow` (pointer, history `delivered`, facts). `--migrate` verifies the target (read back, or a verified digest) before deleting the source through its adapter (marker + id; `.env` line by sha256; Doppler by value); the recovery store is never a migrate source. Untracked `.env` keys need a TTY yes or `--include-untracked --yes`, get a site from a recipe or `--site`, and are recorded `imported` with an env pointer.
 
 Precedence for the delivery set: `--to` > project (site, then default) > global `sites.<site>.stores` > global `default` > built-in `["env"]`. The Keychain is added to every set unless `"keychain": false` (project file first, then the global config). `--to a,b:k=v,k2=v2` may name any non-experimental built-in store; inline options are limited to each store's `inline` list (vault/folder/project/repo/app names; never endpoints).
 
 ## Security rules (enforced; see tests)
 
 - Secrets travel as `Secret` (redacted repr/str/format; refuses copy/serialisation). `.reveal()` only where the value goes to stdin, a request body or a 0600 temp file.
-- `kgstores/runner.py` is the only subprocess path for stores (env_file uses plain `git` for ignore checks): `shell=False`, binary resolved to an absolute path at call time (or pinned with global `stores.<name>.bin`), env built from scratch (`PATH HOME USER LOGNAME LANG LC_ALL TMPDIR` + that store's allowlisted auth vars), stdin supplied or `/dev/null`, own session (no TTY), timeout kills the process group, output captured and redacted (raw/base64/hex/urlencoded/JSON forms). It refuses a secret in argv or env. Temp files: `~/.keystand/run/` (0700), 0600, deleted in `finally`.
+- `src/helper/stores/runner.ts` is the only subprocess path for stores (env_file uses plain `git` for ignore checks): `shell=False`, binary resolved to an absolute path at call time (or pinned with global `stores.<name>.bin`), env built from scratch (`PATH HOME USER LOGNAME LANG LC_ALL TMPDIR` + that store's allowlisted auth vars), stdin supplied or `/dev/null`, own session (no TTY), timeout kills the process group, output captured and redacted (raw/base64/hex/urlencoded/JSON forms). It refuses a secret in argv or env. Temp files: `~/.keystand/run/` (0700), 0600, deleted in `finally`.
 - Stores that can only take a value in argv are refused unless global `allow_argv_secrets: true`. Only `latchkey` and `netlify` do (the registry test's opt-in list). The runner's argv check is lifted per call only via `Store.cli(argv_secret_ok=True)`, which requires `caps.argv_secret` and the `_allow_argv` flag that `Flow.store` sets solely from the global config.
-- Every identifier is allowlist-validated at the helper/CLI boundary and again in the adapter (`kgstores.base.validate`). Pointers from the ledger are re-parsed strictly before use.
+- Every identifier is allowlist-validated at the helper/CLI boundary and again in the adapter (`validate` in `src/core/idents.ts`). Pointers from the ledger are re-parsed strictly before use.
 - The ledger holds metadata and pointers only; `Ledger.save` refuses a pointer that looks like a path.
 - Never print a key anywhere; there is no agent-facing reveal/read command. Tool output reaches the user only as a redacted one-line reason.
 - `get --json` / agent output: `keystand.result/1` = `{schema, status: ok|partial|needs_human|error, action, site, key_id, hint, var, delivered[], pending[], human: {who, action, then?}, error, notes, exit}`; exit 0 ok, 2 needs human, 3 partial delivery, 1 error.
@@ -146,14 +146,14 @@ Precedence for the delivery set: `--to` > project (site, then default) > global 
 ## Adding a store
 
 1. Check the tool's real flags in its official docs; set `verified_docs` (False ⇒ `experimental = True`).
-2. Subclass `Store` in `kgstores/<name>.py`: `caps`, `binary`, `auth_env`, `options` (with where each may be set), `status/store/read/find/delete/describe`. Secret only via stdin/body/`secret_file`. Mark items (tag/field/metadata `managed_by=keystand`, `keyrack_id`) and check the marker + id before deleting.
-3. Add it to `registry.py`, an emulator to `tests/fakes/fakecli.py` (or a fake REST handler) and a `SPECS` row in `tests/test_store_contract.py`. The registry test fails until you do.
-4. Make it a full store (below): `detect_rules`, `list_by` + `list_held` (+ `held_secret` / `digest`), `after` + `after_command`, and tests in `tests/test_stores.py`.
+2. Subclass `Store` in `src/helper/stores/<name>.ts` (`base.ts`): `caps`, `binary`, `authEnv`, `options` (with where each may be set), `status/store/read/find/delete/describe`. Secret only via stdin/body/`secret_file`. Mark items (tag/field/metadata `managed_by=keystand`, `keyrack_id`) and check the marker + id before deleting.
+3. Add it to `src/helper/stores/registry.ts` and `src/core/stores_table.json`, an emulator to `tests/fakes/fakecli.ts` (or a fake REST handler) and a `SPECS` row in `tests/deno/stores_contract_test.ts`. The registry test fails until you do.
+4. Make it a full store (below): `detectRules`, `listBy` + `listHeld` (+ `heldSecret` / `digest`), `after` + `afterCommand`, and tests in `tests/deno/stores_core_test.ts` / `stores_list_test.ts`.
 
-## Stores, where, rotate (kgstores/stores.py, where.py, scan.py, fingerprint.py, rotate.py)
+## Stores, where, rotate (src/helper/storeview.ts, where.ts, scan.ts, fingerprint.ts, rotate.ts)
 
 Recipes say where a key comes **from**; stores say where it
-**lives**. Every `Store` class in `kgstores/` is one store. Stores stay reviewed Python here, never downloadable JSON.
+**lives**. Every `Store` class in `src/helper/stores/` is one store. Stores stay reviewed code here, never downloadable JSON.
 
 - **Store interface** (class attributes on `Store`): `detect_rules` (a table: `{file|dir, why, opts: {opt: (file,
   "re"|"json"|"text", pattern)}}`, read by `stores.detect_table`, which `project.markers` also uses), `list_by`
@@ -169,12 +169,12 @@ Recipes say where a key comes **from**; stores say where it
 - **Fingerprints:** `fingerprint` = `h1:` + HMAC-SHA256(salt, value)[:32 hex]; 32-byte salt in the Keychain
   (service `keystand-fingerprint`, account `salt:install`, via `security -i` stdin), secret-tool on Linux, else
   `~/.keystand/fp_salt` (0600). `record_new` writes it; `where --backfill` / `where` / `rotate` backfill rows whose
-  value is readable. Tests use the file backend (`fingerprint.DEFAULT_BACKEND = "file"` in `_kg.py`) so the fake
+  value is readable. Tests use the file backend (the `"file"` backend in `src/helper/fingerprint.ts`) so the fake
   Keychain holds only store items. Pointers now carry `name` (the key's name in that store).
 - **`where`** (`keystand.where/2`): `where <id|label>` = pointers checked live (`verify_pointer`; `.env` pointers only
   inside their project) + the local scan; `--repo` adds store listings. `where --repo` = `stores.where_repo`
   (key-like names the code needs + names each detected store has → ledger key + certainty, or `key_id: null`
-  "unknown copy"). The scanner (`scan.py`) reads a fixed list of places (repo files, git history via `git log -S<hint
+  "unknown copy"). The scanner (`src/helper/scan.ts`) reads a fixed list of places (repo files, git history via `git log -S<hint
   head>` capped at 200 commits/64 MB/60 s, shell history, rc/dotfiles, `~/.config` depth 3, global
   `"where": {"paths", "exclude"}`), never `scan.DENY` (browser, mail, messages, photos, key stores), narrows by hint
   and confirms by fingerprint (or sha256). It outputs path, line, var, key id; `couldn't read: grant access` for

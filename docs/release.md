@@ -4,7 +4,7 @@ Written 2026-12-07. The goal: launch is "push a tag". Everything below is built 
 been published** (no tag, no GitHub release, no npm package, no tap, no store listing).
 
 What ships is the Deno build: `keystand` (the CLI) and `keystand-helper` (the helper, `serve` on 127.0.0.1:8798),
-plus the Chrome extension. The Python `keystand-py` is legacy and is not distributed.
+plus the Chrome extension.
 
 ## What a release contains
 
@@ -124,7 +124,7 @@ anti-rollback, not from the host, so a second host is transport only.
   `publish.yml` itself from the bundle it just signed, so a broken site build can never hold back recipe fixes.
 - **TODO (the switch, a reviewed change of its own):** it touches what the binaries and the extension are allowed
   to reach, so it ships in a release, never as a config flip:
-  - `src/core/feed.ts` `FEED_URL`, `keystand-py` `FEED_URL` (the extension has none: it never fetches the feed);
+  - `src/core/feed.ts` `FEED_URL` (the extension has none: it never fetches the feed);
   - `src/permissions.ts` `FEED_HOST` and the helper's baked `--allow-net` (and the `serve` task in `deno.json`),
     then `deno task compile`; `tests/deno/binary_test.ts` asserts the feed host in the helper's permissions;
   - `extension/manifest.json` `host_permissions` (add the new origin; keep `https://indraneelk.github.io/*` for one

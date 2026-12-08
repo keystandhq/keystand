@@ -825,7 +825,7 @@ function renderFreeMd(pages: Page[]): string {
 
 // ---------- terms ----------
 
-/** /terms/ and /privacy/ from legal/*.md: the same sources tools/build_legal.py turns into the extension's copies. */
+/** /terms/ and /privacy/ from legal/*.md: the same sources tools/build_legal.ts turns into the extension's copies. */
 const LEGAL: Record<string, string> = {
   terms:
     `The terms for using ${BRAND}: the CLI and helper, the Chrome extension, the signed recipe feed and this website. Provided as is, without warranty.`,

@@ -1,7 +1,11 @@
 # Key lifecycle UX: states, flows and decision branches
 
+> Historical record. Written while Keystand also had a Python build (`keystand-py`, `kgstores/`, helper on
+> 8799), which was removed on 2026-12-08. Python file and command names below refer to that build; the Deno
+> build in `src/` is the only one now.
+
 > Written when the product was named Keyrack (renamed Keystand 2026-12-06). The dated decisions below keep the
-> names of the time: `keyrack` is today's `keystand-py` (Python), `keyrack-next` today's `keystand` (Deno),
+> names of the time: `keyrack` was the Python build (removed 2026-12-08), `keyrack-next` is today's `keystand`,
 > `~/.keyrack` today's `~/.keystand`, `keyrack-<project>-<date>` labels today's `keystand-<project>-<date>`.
 
 Written 2026-12-05. Scope: what Keyrack does, asks or refuses at every step of a key's life (new, discover,

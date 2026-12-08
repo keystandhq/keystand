@@ -62,7 +62,7 @@ function mdInline(s: string, base: string): string {
 const plain = (s: string) =>
   s.replace(/`([^`]+)`/g, "$1").replace(/\*\*([^*]+)\*\*/g, "$1").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
 
-/** File references in headings ("Labels (kgstores/labels.py)") are for maintainers; the site drops them. */
+/** File references in headings ("Labels (src/core/labels.ts)") are for maintainers; the site drops them. */
 const cleanHeading = (h: string) =>
   h.replace(/\s*\((?:kgstores|src|extension|tools)\/[^)]*\)/g, "").replace(/\s*\(`?kgstores[^)]*\)/g, "").trim();
 
@@ -317,12 +317,6 @@ export const documentedFlags = (r: Ref) => new Set((r.flags ?? []).flatMap(([k])
 
 export const GLOBAL_FLAG_NAMES = new Set(GLOBAL_FLAGS.map(([k]) => k));
 
-/** Python-only commands, from docs/cli.md (the `keystand-py` lines): the one place legacy is listed. */
-function legacyLines(): string[] {
-  const block = read("docs/cli.md").match(/## Commands\s+```\n([\s\S]*?)```/)?.[1] ?? "";
-  return block.split("\n").filter((l) => /^keystand-py /.test(l));
-}
-
 // ---------------------------------------------------------------- the command pages
 
 /** What each command is for, by name (the shape older code and tests use). */
@@ -441,7 +435,7 @@ export const GROUPS: Group[] = [
   },
 ];
 
-const SECTIONS = ["Get started", "Guides", "Commands", "Concepts", "Security", "Legacy"] as const;
+const SECTIONS = ["Get started", "Guides", "Commands", "Concepts", "Security"] as const;
 type Section = typeof SECTIONS[number];
 
 interface DocPage {
@@ -460,36 +454,10 @@ const from = (...files: string[]) =>
     files.map((f) => `<a href="${GITHUB_URL}/blob/main/${f}">${esc(f)}</a>`).join(", ")
   }, rendered when the site is built.</p>`;
 const mdSections = (file: string, heads: string[], set = ids()) =>
-  heads.map((h) => md(withoutLegacy(section(file, h)), { base: file.replace(/\/[^/]+$/, ""), ids: set }).html).join(
+  heads.map((h) => md(section(file, h), { base: file.replace(/\/[^/]+$/, ""), ids: set }).html).join(
     "\n",
   );
 
-/** The repo docs serve both builds; on the site the Python build lives only on /docs/legacy/. Drops the
- * "(and `keystand-py x`)" asides, and any list item or paragraph that is about the Python build. */
-export function withoutLegacy(src: string): string {
-  const t = src.replace(/\s*(?:\/|\(and)\s*`keystand-py [a-z-]+`\)?/g, "");
-  const out: string[] = [];
-  const lines = t.split("\n");
-  for (let i = 0; i < lines.length; i++) {
-    const item = lines[i].match(/^(\s*)(?:[-*]|\d+\.)\s/);
-    const para = !item && lines[i].trim() && (i === 0 || !lines[i - 1].trim());
-    if (item || para) {
-      // the block: this line plus its continuation lines
-      let j = i + 1;
-      while (
-        j < lines.length && lines[j].trim() &&
-        (item ? lines[j].match(/^\s*/)![0].length > item[1].length : !/^(\s*([-*]|\d+\.)\s|#|```|\|)/.test(lines[j]))
-      ) j++;
-      const block = lines.slice(i, j);
-      if (!/^#|^```|^\|/.test(lines[i]) && block.join(" ").includes("keystand-py")) {
-        i = j - 1;
-        continue;
-      }
-    }
-    out.push(lines[i]);
-  }
-  return out.join("\n");
-}
 /** Inline Markdown in hand-written reference text (site/commands.ts). */
 const t = (s: string) => mdInline(s, "docs");
 const table = (head: [string, string], rows: string[][]) =>
@@ -603,7 +571,7 @@ function expandIncludes(src: string): string {
   return src.replace(
     /^\{\{include ([^#}\s]+)#([^}|]+?)\s*(?:\|\s*(body|table)\s*)?\}\}$/gm,
     (_, file, heading, mode) => {
-      const s = withoutLegacy(section(file, heading.trim()));
+      const s = section(file, heading.trim());
       if (mode === "body") return s.split("\n").slice(1).join("\n");
       if (mode === "table") {
         const t = s.match(/^\|.*\n\|[\s:|-]+\|?\s*\n(?:\|.*(?:\n|$))*/m);
@@ -697,7 +665,7 @@ function pages(sites: number): DocPage[] {
         `Install ${BRAND}, pair the Chrome extension and get your first API key into your vault in a few minutes. ${BRAND} fetches keys from your logged-in browser; your agent never sees them.`,
       body: () => `
 <p class="lede">${BRAND} is a small helper on your machine plus a Chrome extension. Your agent asks for a key; ${BRAND} fetches it in the browser where you are already logged in and hands it to your vault or <code>.env</code>. The agent never sees the value.</p>
-<div class="callout callout-warn">Early preview. macOS and Linux, Chrome 137 or newer. The older Python build is on <a href="/docs/legacy/">its own page</a>.</div>
+<div class="callout callout-warn">Early preview. macOS and Linux, Chrome 137 or newer.</div>
 <h2 id="install">Install</h2>
 <ol>
 <li>Get the code and build the two binaries (<code>dist/${CLI}</code>, the CLI, and <code>dist/${CLI}-helper</code>, the helper). Needs <a href="https://deno.com">Deno</a>.${
@@ -788,8 +756,8 @@ ${pre(`<span class="t-dim">$</span> ${CLI} get groq --to op:vault=Dev\n<span cla
       body: () =>
         `<p class="lede">The ledger is ${BRAND}'s memory: for every key it made or tracks, the site, the account, a label, the row on the site's keys page and pointers to where copies live. It never holds a key or a file path, so it can't become a map to your secrets.</p>` +
         mdSections("docs/stores.md", [
-          "Labels and choosing a key (kgstores/labels.py)",
-          "Permissions and scope (kgstores/perms.py)",
+          "Labels and choosing a key (src/core/labels.ts)",
+          "Permissions and scope (src/core/perms.ts)",
         ]) +
         from("docs/stores.md"),
     },
@@ -880,26 +848,6 @@ ${pre(`<span class="t-dim">$</span> ${CLI} get groq --to op:vault=Dev\n<span cla
 <li>A create click is never clicked twice, and a run that fails at or after it is never retried: you finish by hand in the popup.</li>
 <li>Revoke happens only after ${BRAND} has matched the exact row on the site, and is never retried. Keys it didn't make need your click in the popup.</li>
 </ul>` + mdSections("docs/stores.md", ["Security rules (enforced; see tests)"]) + from("docs/stores.md"),
-    },
-    {
-      path: "legacy",
-      nav: "Python build (legacy)",
-      section: "Legacy",
-      title: "Python build (legacy)",
-      desc:
-        `${BRAND}'s Python build, keystand-py: the fallback until the Deno build is proven live. Its own commands, listed in one place.`,
-      body: () =>
-        `<p class="lede"><code>keystand-py</code> is the original Python build (also reachable as <code>keyrack</code>). It shares <code>~/.keystand</code>, the ledger and the recipes with <code>${CLI}</code> and stays the fallback until the Deno build is proven in a real browser. Everything else on these pages is the <code>${CLI}</code> command; these exist only in the Python build.</p>
-${
-          pre(
-            legacyLines().map((l) => {
-              const [c, ...r] = l.split(/(?=\s{2,}#)/);
-              return `${esc(c)}${r.length ? `<span class="t-dim">${esc(r.join(""))}</span>` : ""}`;
-            }).join("\n"),
-          )
-        }
-<p>The Python helper listens on 127.0.0.1:8799 (<code>./keystand-py serve</code>); the Deno helper on 8798.</p>` +
-        from("docs/cli.md"),
     },
   ];
 }

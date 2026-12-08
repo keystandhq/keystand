@@ -1,8 +1,8 @@
 # Agent sign-in
 
 Status: built in the extension (2026-12-07); live test pending. Code: `extension/signin.js` (`signInPage`, run in the
-page's ISOLATED world) and `trySignIn` in `extension/background.js`; settings in `kgstores/policy.py` /
-`src/core/policy.ts`. Unit tests (`tests/signin.test.js`, `tests/test_policy.py`, `tests/deno/policy_test.ts`) don't
+page's ISOLATED world) and `trySignIn` in `extension/background.js`; settings in `src/core/policy.ts` /
+`src/core/policy.ts`. Unit tests (`tests/signin.test.js`, `tests/deno/policy_test.ts`) don't
 prove browser behaviour: see the live-test plan at the end.
 
 ## Decision
@@ -81,8 +81,8 @@ already enabled) doesn't count, and neither does a marketing box.
 ## Settings
 
 The global `~/.keystand/config.json` holds them under `"policy"` (the default for every Chrome profile) and, per
-Chrome profile, under `"profilePolicy": {"<profile email>": {<any subset>}}`; `keystand settings` / `keystand-py
-settings` show the effective values and where each came from (default, global config, profile config, project),
+Chrome profile, under `"profilePolicy": {"<profile email>": {<any subset>}}`; `keystand
+settings` shows the effective values and where each came from (default, global config, profile config, project),
 `settings set <name> <value> [--profile EMAIL]` changes one, `settings unset <name> --profile EMAIL|--all-profiles`
 removes a profile's own value ([cli.md](cli.md#per-chrome-profile)), `settings set --all trusted-defaults` turns on
 the usual set with one yes. The same block holds every other human-approval gate (creating keys, revoking, delete
@@ -216,7 +216,7 @@ Rules (enforced and tested in both builds):
 - Every attempt is logged in the run as `signin: <route> ok|stopped (<reason>)` with fixed route and reason kinds
   (`SIGNIN_ROUTES`, `SIGNIN_REASONS`), never page text, plus `terms accepted: <site> [terms URL on the recipe's
   domains, origin + path]` and `consent accepted (basic identity): <site> <provider>`. The get result carries them
-  (`signin`); both helpers re-validate them (`kgstores/signin.py`, `src/core/signin.ts`) and append them to the new
+  (`signin`); both helpers re-validate them (`src/core/signin.ts`, `src/core/signin.ts`) and append them to the new
   key's ledger history.
 
 ## A CAPTCHA after a press (2026-12-08)
@@ -343,10 +343,9 @@ policy), on (need-link), no sender (stop), after a link (link-rejected); the ema
 sender and staleness checks; one valid link (navigate, in the run's tab, Gmail tab closed, nothing of the link in the
 events), the same link twice (one), two valid links, off-domain, http, a port, reset/unsubscribe links (stop); the
 Gmail readers (newest row's sender and date only, links of the last open message only); wrong sender (message never
-opened), stale message, a landing redirect off-domain (stop). The route/reason lists match both helpers'. Lint: `tests/test_lint.py`
-`SignInLintTest`, `tests/deno/lint_test.ts`, the differential corpus in `tests/deno/diff_test.ts`. Settings:
-`tests/test_policy.py`, `tests/deno/policy_test.ts`, the job's `policy` in `tests/test_server.py` and
-`tests/deno/manual_test.ts`. Driving sign-in pages: `tests/background.test.js` (policy off or missing -> refused with
+opened), stale message, a landing redirect off-domain (stop). Lint:
+`tests/deno/lint_test.ts`, the frozen corpus in `tests/deno/diff_test.ts`. Settings:
+`tests/deno/policy_test.ts`, the job's `policy` in `tests/deno/manual_test.ts`. Driving sign-in pages: `tests/background.test.js` (policy off or missing -> refused with
 the setting to change; sign_in on -> snapshot, listed SSO click; unlisted SSO needs sign_up; password, CAPTCHA, phone,
 payment, passkey controls refused; fill only `{email}`/`{code}`; CAPTCHA page stops; sign-up page needs sign_up;
 provider pages: no raw action, `signin` runs the routine with the job's policy, no policy denies), the probe and
@@ -365,22 +364,22 @@ left alone, setting off / no policy = no call, blocked anyway, no press, a page 
 failing, one rule at a time, the restore record cleared on a worker start, never a provider/mail/bank/http/port/
 off-domain host; an open provider popup adopted (nothing pressed on the site), the same policy in it, never one
 another tab opened or a non-provider host or with `--route email`, adopted while a get job waits, not without a
-policy. Settings: `sso_popups` in `tests/test_policy.py` and `tests/deno/policy_test.ts`.
+policy. Settings: `sso_popups` in `tests/deno/policy_test.ts`.
 
 ## Live-test plan (human-approved; not run yet)
 
-Run with `./keystand-py serve` (or `deno task serve`) and the extension reloaded, in the human's main Chrome
+Run with `keystand serve` (or `deno task serve`) and the extension reloaded, in the human's main Chrome
 profile, one site at a time, signed out of the site first. Watch the tab, then check the result independently.
 
 1. **SSO sign-in, existing account** (default settings): a site with "Continue with Google" where the human already
-   has an account (e.g. OpenRouter or Groq), signed out. `keystand-py get <site> --new` (a real key: ask first; or
+   has an account (e.g. OpenRouter or Groq), signed out. `keystand get <site> --new` (a real key: ask first; or
    `recipe test <site>` to stop before the mint). Observe: the Google button is clicked, the chooser picks exactly
    the profile's account, the site lands signed in, the run continues. Check the ledger row's history has
    `signin sso ok`, and nothing else was clicked on accounts.google.com.
 2. **Two Google accounts in the chooser** (add a second account to Chrome): the profile's account is picked, never
    the other; with the profile's account signed out of Google, the run stops at the password page and waits.
-3. **Policy**: `keystand-py settings set sign_in off` (works without a TTY), repeat 1: the run waits at once
-   (`signin: none stopped (policy)`). Try `keystand-py settings set sign_in on` from an agent (no TTY): refused.
+3. **Policy**: `keystand settings set sign_in off` (works without a TTY), repeat 1: the run waits at once
+   (`signin: none stopped (policy)`). Try `keystand settings set sign_in on` from an agent (no TTY): refused.
 4. **Consent**: a site never used with this Google account, `sign_up` and `accept_terms` turned on by the human at a
    terminal. Observe Google's consent text; it is accepted only if it lists name/email/profile picture/language. Note
    any boilerplate line or word that made it stop (`consent-unknown` / `consent-not-basic`) and widen the lists only

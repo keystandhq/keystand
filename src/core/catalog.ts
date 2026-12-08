@@ -46,7 +46,7 @@ export interface PatternFile {
   keyTypes: KeyType[];
 }
 
-// ---- fake values (selfTest specs; same expansion as tests/fixtures/masks/reference.py) ----
+// ---- fake values (selfTest specs; same expansion as tests/fixtures/masks/reference.ts) ----
 
 export const FAKE_FILL: Record<string, string> = {
   hex: "feedface0",

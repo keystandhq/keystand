@@ -1,7 +1,6 @@
 # Several machines: the key and its facts travel together in the vault
 
-Status: built in both builds (keystand-py and the Deno `keystand`, 2026-12-06), all seven build steps, with
-differential tests. Agreed 2026-12-06 after a two-sided review (vault-as-record vs ledger-as-authority); this is the
+Status: built (2026-12-06), all seven build steps, with tests. Agreed 2026-12-06 after a two-sided review (vault-as-record vs ledger-as-authority); this is the
 hybrid both sides converged on. How it is built: "As built" below.
 
 ## The problem
@@ -137,21 +136,19 @@ Store, Chrome sync installs it on every computer of that profile.
 6. One-tap `match` from the vault hint, then rotate/revoke from any Chrome machine.
 7. `facts export` / `import`; `aws-sm`, `gcp-sm` and Doppler companion writers.
 
-Each step: built in both builds (2026-12-06).
+Each step: built (2026-12-06).
 
 ## As built
 
-Python: `kgstores/facts.py`, `kgstores/multi.py`, the adapters in `kgstores/`. Deno: straight translations in
-`src/core/facts.ts` (pure, differential-tested against the Python module: `tests/deno/facts_test.ts`),
+`src/core/facts.ts` (pure: `tests/deno/facts_test.ts`),
 `src/helper/multi.ts`, `src/helper/flow.ts` and the adapters in `src/helper/stores/` (`tests/deno/facts_stores_test.ts`,
-`tests/deno/multi_machine_test.ts`). The file commands are `facts export|import <file>` in both builds (Deno already
-used `ledger export|import` for its SQLite <-> ledger.json sync); the file's schema is `keystand.facts-export/1`, and
-files written as `keystand.ledger-export/1` before the rename are still read. The default machine label is the short hostname in
-both builds (the Deno helper and CLI profiles allow `--allow-sys=hostname` for this); `machine_label` overrides it.
+`tests/deno/multi_machine_test.ts`). The file commands are `facts export|import <file>` (`ledger export|import` is the SQLite <-> ledger.json
+sync); the file's schema is `keystand.facts-export/1`, and
+files written as `keystand.ledger-export/1` before the rename are still read. The default machine label is the short hostname (the helper and CLI profiles allow `--allow-sys=hostname` for this); `machine_label` overrides it.
 
-- **Facts** (`kgstores/facts.py`): `build(entry)` computes each `keystand_*` field from one named ledger field and
+- **Facts** (`src/core/facts.ts`): `build(entry)` computes each `keystand_*` field from one named ledger field and
   validates it (allowlist; key-like or path-like values are dropped); `parse(raw)` validates what a store gives back
-  and drops the rest. `keystand_label` is the ledger label (a rename updates it). Tests: `tests/test_facts.py`
+  and drops the rest. `keystand_label` is the ledger label (a rename updates it). Tests: `tests/deno/facts_test.ts`
   (the allowlist test runs a row carrying a fake key in every field it could leak through).
 - **Writers**: each adapter's `write_facts` rewrites only an item with the Keystand marker, the ledger id and the
   value hash (`refused` otherwise, never retried). op/bw/pass/vault/infisical write facts in the same create as the

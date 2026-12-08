@@ -1,7 +1,7 @@
 # Site access (`sites/access.json`)
 
 For each site, one row: can Keystand do the whole job (sign in or sign up, create the key, check it, revoke it)
-with no human, and if not, what the human has to do first. `keystand plan` reads it. `tools/access_check.py`
+with no human, and if not, what the human has to do first. `keystand plan` reads it. `tools/access_check.ts` (`deno task access`)
 validates it (quick tier, full tier, CI).
 
 ```json

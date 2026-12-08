@@ -1,6 +1,6 @@
 # Onboarding a repo or folder: `init`, `copy`, code wiring
 
-Status: built in both builds (`kgstores/onboard.py` + `kgstores/transfer.py`; `src/helper/onboard.ts` +
+Status: built in both builds (`src/helper/onboard.ts` + `src/helper/transfer.ts`; `src/helper/onboard.ts` +
 `src/cli/copy.ts`). `init` and `copy` keep parity; the differential tests in `tests/deno/init_up_test.ts` and
 `tests/deno/copy_test.ts` compare the two.
 

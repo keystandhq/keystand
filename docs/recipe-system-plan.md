@@ -1,5 +1,9 @@
 # Keystand recipe system: implementation plan
 
+> Historical record. Written while Keystand also had a Python build (`keystand-py`, `kgstores/`, helper on
+> 8799), which was removed on 2026-12-08. Python file and command names below refer to that build; the Deno
+> build in `src/` is the only one now.
+
 Written 2026-12-04 by a planning agent after reading the repo. Paths are relative to the repo root.
 
 ## A. Current state

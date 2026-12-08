@@ -1,5 +1,9 @@
 # Stores, `keyrack where` and `keyrack rotate`: plan
 
+> Historical record. Written while Keystand also had a Python build (`keystand-py`, `kgstores/`, helper on
+> 8799), which was removed on 2026-12-08. Python file and command names below refer to that build; the Deno
+> build in `src/` is the only one now.
+
 > Written when the product was named Keyrack (renamed Keystand 2026-12-06): `keyrack` below (and its line
 > references) is the Python script now called `keystand-py`; `~/.keyrack` is today's `~/.keystand`.
 
@@ -8,7 +12,7 @@ store could write/delete (and some read). Rotation needs the rest: detect, list,
 stay reviewed Python in this repo (they run commands with secrets), never downloadable JSON. (The code
 followed: package `kgstores/`, classes `Store`, command `stores`; older "sink" names are still read.)
 
-## 1. Interface (kgstores/base.py `Store` + kgstores/stores.py)
+## 1. Interface (src/helper/stores/base.ts `Store` + src/helper/storeview.ts)
 
 Every store is one class in `kgstores/` (the built-in registry; netlify needs the argv opt-in). Class
 attributes, so a new store is a table row plus a few methods:
@@ -57,7 +61,7 @@ enabled only after a live check with a throwaway secret set and unset in the sam
 
 ## 2. Fingerprints
 
-`kgstores/fingerprint.py`: `h1:` + HMAC-SHA256(salt, key)[:32 hex]; the 32-byte salt is random per install,
+`src/helper/fingerprint.ts`: `h1:` + HMAC-SHA256(salt, key)[:32 hex]; the 32-byte salt is random per install,
 in the Keychain (service `keyrack-fingerprint`), secret-tool on Linux, else a 0600 file. Stored at mint and
 import (`record_new`); `keyrack where --backfill` (and `rotate`) backfill rows whose value is recoverable
 from the recovery store, in memory only. The `hint` stays. Pointers gain `name` (the name in the store).
@@ -69,7 +73,7 @@ The old `sha256`/id remain (separate migration).
   those pointers name + the local scan.
 - `where --repo [path]`: names the repo needs (`project.scan`) and detected stores → per name, per store:
   ledger key + certainty, or `unknown copy`.
-- Local scan (`kgstores/scan.py`): fixed places (repo files, git history by pickaxe on the hint head, shell
+- Local scan (`src/helper/scan.ts`): fixed places (repo files, git history by pickaxe on the hint head, shell
   history, rc/dotfiles, `~/.config` depth 3, config `where.paths`); never browser/mail/photos/keystores.
   Narrow by hint, confirm by hash. Output path, line, var, key id only. Unreadable → `couldn't read: grant
   access`. Shell/git history hits are cleanup findings with advice.
@@ -82,7 +86,7 @@ State lives on the old ledger row (`rotation`), no paths:
 1. plan = `where` (confirmed targets, unconfirmed list, manual places); `--dry-run` prints it and stops.
 2. old row → `status: retiring`, `rotation.state: minting` (frees the label for the new key).
 3. mint: same site, label, perms, scope, profile (`get --new --to <recovery>` via the helper; Cloudflare
-   API tokens through `kgstores/cloudflare.py`). Failure → old row back to `active`, nothing else changed.
+   API tokens through `src/helper/apimint/cloudflare.ts`). Failure → old row back to `active`, nothing else changed.
 4. check the new key (recipe `check`). Fails → revoke it (or mark it `orphan`), old back to `active`.
 5. `rotation.state: writing`; write each confirmed target (unconfirmed only with `--include-unconfirmed`),
    recording each as done; failures land in the new row's `pending` (so `keyrack sync` retries) and
@@ -125,7 +129,7 @@ tokens 404 at Cloudflare, creator untouched). Everything else in rotate is mocke
 
 ## 6. Tests and verification
 
-Mocked (fake CLIs in `tests/fakes/fakecli.py`, fake REST for render): every store's detect/list/match/
+Mocked (fake CLIs in `tests/fakes/fakecli.ts`, fake REST for render): every store's detect/list/match/
 write/delete/after_update; scanner fixture trees with fake keys (assert no value in stdout/stderr/JSON,
 unreadable reporting, shell/git findings); salt create/reuse; rotate state machine (success, failure at
 each step, resume, grace, still in use); digest functions. Live (safe only): `where --repo` on this repo

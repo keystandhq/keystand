@@ -1,5 +1,9 @@
 # Data model review: one source of truth for per-site facts
 
+> Historical record. Written while Keystand also had a Python build (`keystand-py`, `kgstores/`, helper on
+> 8799), which was removed on 2026-12-08. Python file and command names below refer to that build; the Deno
+> build in `src/` is the only one now.
+
 Date: 2026-12-06. Method: full inventory of all catalogs (not a sample) — 35 recipes in `recipes/`, 40 patterns, 40 briefs, 40 `site/data` pages, plus `recipes/v2/` (35, generated). Runtime consumers (`extension/engine.js`, `extension/background.js`, `src/core/catalog.ts`, `src/core/perms.ts`, `src/core/recipe/convert.ts`, `tools/patterns_split.ts`) read to confirm what is load-bearing. Nothing here is implemented; this is analysis plus a proposal.
 
 ## 1. Catalog census

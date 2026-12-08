@@ -2,7 +2,7 @@
 
 The `keystand` command-line tool sends a few anonymous usage events, so we can see which sites and steps break and
 fix them first. It is on by default and off with one command. The Chrome extension sends nothing anywhere but the
-helper on your computer. The helper (`keystand serve`) sends nothing. The legacy `keystand-py` sends nothing.
+helper on your computer. The helper (`keystand serve`) sends nothing.
 
 ## Turn it off
 

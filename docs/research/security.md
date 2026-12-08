@@ -1,5 +1,9 @@
 # Keyrack security design and threat model (with pluggable stores)
 
+> Historical record. Written while Keystand also had a Python build (`keystand-py`, `kgstores/`, helper on
+> 8799), which was removed on 2026-12-08. Python file and command names below refer to that build; the Deno
+> build in `src/` is the only one now.
+
 > Written when the product was named Keyrack (renamed Keystand 2026-12-06): `keyrack` below is the Python helper/CLI
 > now called `keystand-py`; `~/.keyrack` is today's `~/.keystand`, `KEYRACK_*` today's `KEYSTAND_*`.
 

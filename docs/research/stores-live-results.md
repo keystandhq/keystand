@@ -1,5 +1,9 @@
 # Stores: live results (2026-12-04)
 
+> Historical record. Written while Keystand also had a Python build (`keystand-py`, `kgstores/`, helper on
+> 8799), which was removed on 2026-12-08. Python file and command names below refer to that build; the Deno
+> build in `src/` is the only one now.
+
 Until now only `keychain` and `gh-secret` had run against real tools; every other store was tested
 against fake CLIs written from the docs. This round ran each store's real lifecycle against the real
 tool, with a fake key (`kgtest_FAKE_` + random hex), through Keystand's own code paths (`Flow`, the

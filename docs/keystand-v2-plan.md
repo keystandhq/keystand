@@ -1,5 +1,9 @@
 # Keystand v2: the Deno/TypeScript port, recipe format v2, learning by recording, MCP, trust pipeline, distribution
 
+> Historical record. Written while Keystand also had a Python build (`keystand-py`, `kgstores/`, helper on
+> 8799), which was removed on 2026-12-08. Python file and command names below refer to that build; the Deno
+> build in `src/` is the only one now.
+
 Written 2026-12-05. The decisions (A–J) were made by the user; this file turns them into phases with exit
 criteria. Paths are relative to the repo root. Where this plan and the code disagree after a phase lands,
 the code and CLAUDE.md win and this file gets a dated note.
@@ -99,13 +103,13 @@ src/
     canonical.ts             canonical JSON (= json.dumps sort_keys, (",",":"), ensure_ascii=False), sha256, recipe_hash
     fs.ts                    the only file I/O; root allowlist; atomic 0600 writes; file lock
     compat.ts                env() KEYSTAND_ then KEYRACK_ then KEYGAL_, home resolution (~/.keystand, else the old ~/.keyrack / ~/.keygal; since 2026-12-06 it renames the old dir once), schema_is
-    perms.ts                 ← kgstores/perms.py (check/parse/matches/describe/encode/decode)
-    labels.ts                ← kgstores/labels.py (check, glob (fnmatchcase), site_label, candidates)
-    idents.ts                ← kgstores/base.py _RULES/validate
-    ledger.ts                ← kgstores/ledger.py + keystand-py list/expiry_note/perms_fields
-    config.ts                ← kgstores/config.py (normalize sinks→stores, check, plan, parse_to, project)
-    stores_table.json        exported from kgstores/registry.py (caps, options, auth_env); drift test
-    siteprofiles.ts          ← kgstores/siteprofiles.py (normalize, record, route)
+    perms.ts                 ← src/core/perms.ts (check/parse/matches/describe/encode/decode)
+    labels.ts                ← src/core/labels.ts (check, glob (fnmatchcase), site_label, candidates)
+    idents.ts                ← src/helper/stores/base.ts _RULES/validate
+    ledger.ts                ← src/core/ledger.ts + keystand-py list/expiry_note/perms_fields
+    config.ts                ← src/core/config.ts (normalize sinks→stores, check, plan, parse_to, project)
+    stores_table.json        exported from src/helper/stores/registry.ts (caps, options, auth_env); drift test
+    siteprofiles.ts          ← src/core/siteprofiles.ts (normalize, record, route)
     scrub.ts                 ← keystand scrub_recipe + extension/scrub.js                                           [ext]
     feed.ts                  ← verify_bundle/version_ok/recipe_min_engine (WebCrypto Ed25519)                        [ext]
     resolve.ts               ← recipe_candidates/resolve_recipe/list_recipes
@@ -135,7 +139,7 @@ tools/compile.ts             deno compile with flags from src/permissions.ts
 tests/deno/                  deno tests; tests/fixtures/deno/ fixtures; py_oracle.py (differential harness)
 ```
 
-Python → TS map for everything else (Phase 2–4): `keystand` Handler → `helper/server.ts`; `kgstores/flow.py` →
+Python → TS map for everything else (Phase 2–4): `keystand` Handler → `helper/server.ts`; `src/helper/flow.ts` →
 `helper/flow.ts`; `runner.py` → `helper/stores/runner.ts` (`Deno.Command`, `clearEnv: true`, env built from
 the allowlist, stdin piped, process group kill on timeout, output redaction); each store module → one TS
 file with the same `caps/options/detect_rules/list_by`; `project.py` → `cli/init.ts`; `where.py`, `scan.py`,
@@ -639,7 +643,7 @@ a selector change; MCP conformance tests (initialize, list, call, errors) pass.
 ### Phase 4: stores, ledger writes, rotate, where: parity and switch
 Port `kgstores/` (runner, every store, flow, sync, where, scan, fingerprint, rotate, cloudflare), `init/up`,
 `doctor`, `profiles`, `perms`, `label`, `import`. Port the Python tests' intent to `deno test` (one TS test
-file per Python test module, same fake CLIs: `tests/fakes/fakecli.py` stays and is put first on PATH).
+file per Python test module, same fake CLIs: `tests/fakes/fakecli.ts` stays and is put first on PATH).
 Differential: every command with `--json` run by both against the same temp HOME + fakes, outputs compared.
 
 **Existing keys: discover, link, track** (new in Phase 4, built next to `where`/`rotate`). Keys the user made by
@@ -746,7 +750,7 @@ ambiguous and zero matches, no value appears in any output or in the ledger; the
   answer naming another account.
 - Pattern catalog: `patterns/<provider>.json` (from `tests/fixtures/masks/patterns.seed.json`, `tools/patterns_split.ts`),
   `src/core/catalog.ts` (Aho-Corasick prefilter + regex confirm, `lintCatalog`), `src/core/masks.ts` (display
-  parsing, fits, bits, the §3.4 grades; same answers as `tests/fixtures/masks/reference.py`).
+  parsing, fits, bits, the §3.4 grades; same answers as `tests/fixtures/masks/reference.ts`).
 - Storage: SQLite (`src/core/db.ts`) with the JSON mirror above.
 - MCP: `keystand_get` mints (dryRun keeps the report), `keystand_where` scans, `keystand_revoke` revokes after the popup,
   `keystand_link`/`_rotate`/`_replace`/`_discover`/`_identify`/`_track` run the CLI in-process as an agent.

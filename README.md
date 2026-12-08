@@ -6,29 +6,32 @@
 > Formerly "Keysmith" (renamed 2026-12-03: name taken on npm/PyPI), then "KeyGal" (renamed 2026-12-05), then "Keyrack" (renamed to Keystand 2026-12-06, see below). Moved out of `personal/solo-ideas/five-k/agent-keychain`.
 Started 2026-12-03.
 
-> **Two builds, one name.** **Keystand** is the Deno/TypeScript build (command `keystand`, formerly `keyrack-next`). `keystand-py` is the original Python build (formerly `keyrack`; symlinks `keyrack` and `keygal` still point at it). They share data (`~/.keystand`, `.keystand.json`, the ledger, the `keystand.*` JSON schemas), so you can use either for a week. Agent skill: `skills/keystand/SKILL.md` (`keystand skill-md`); MCP: `claude mcp add keystand -- keystand mcp`. Commands below are written for the Python build as `keystand-py ...`; the Deno build takes the same ones as `keystand ...` where it has them.
+> **One build.** Keystand is a Deno/TypeScript CLI and helper (`keystand`, `src/`) plus a Chrome extension. The
+> original Python build (`keystand-py`, with `keyrack`/`keygal` symlinks) was removed on 2026-12-08; it lives only in
+> the repository history. Everything it wrote (`~/.keystand`, `.keystand.json`, the ledger, the `keystand.*` JSON
+> schemas) still reads. Agent skill: `skills/keystand/SKILL.md` (`keystand skill-md`); MCP:
+> `claude mcp add keystand -- keystand mcp`.
 
 ### Renamed from Keyrack (2026-12-06)
 
 Keyrack is now Keystand. An existing install keeps working, and every old name is still read:
 
-- **Command:** the Python CLI is `keystand-py`; `keyrack` and `keygal` are symlinks to it and behave identically. The Deno binary owns `keystand`.
-- **Data:** the first run of either build moves `~/.keyrack` to `~/.keystand` (one rename, nothing copied) and leaves a symlink `~/.keyrack -> .keystand` (the `~/.keygal` chain keeps resolving). If both exist as real directories, `~/.keystand` is used and a warning is printed once. The SQLite ledger `keyrack.db` is renamed to `keystand.db` (with `-wal`/`-shm`) on open.
+- **Command:** `keystand`. The old `keystand-py`, `keyrack` and `keygal` commands went with the Python build (2026-12-08).
+- **Data:** the first run moves `~/.keyrack` to `~/.keystand` (one rename, nothing copied) and leaves a symlink `~/.keyrack -> .keystand` (the `~/.keygal` chain keeps resolving). If both exist as real directories, `~/.keystand` is used and a warning is printed once. The SQLite ledger `keyrack.db` is renamed to `keystand.db` (with `-wal`/`-shm`) on open.
 - **Project file:** `.keystand.json` is read first, then `.keyrack.json`, then `.keygal.json`; `init` writes `.keystand.json`.
 - **Env vars:** `KEYSTAND_*` first, then `KEYRACK_*`, then `KEYGAL_*`.
-- **Extension and helpers:** headers `X-Keystand*`, `X-Keyrack*` and `X-KeyGal*` are all accepted by the helpers; the CLIs and the extension send both new and old for one release, so the order you update in doesn't matter. Same ports (8799 Python, 8798 Deno).
+- **Extension and helpers:** headers `X-Keystand*`, `X-Keyrack*` and `X-KeyGal*` are all accepted by the helpers; the CLIs and the extension send both new and old for one release, so the order you update in doesn't matter. The helper listens on 127.0.0.1:8798.
 - **JSON:** schema names are `keystand.*` (e.g. `keystand.result/1`); `keyrack.*` and `keygal.*` names are still accepted wherever one is read. Recipe v2 step names and extras (`keystand.mint|fill|select|readKey|gmailCode`, field `keystand`) are accepted in both spellings; `recipe convert` writes the new ones.
 - **Keychain / secret-tool:** new keys go under service `keystand`; reads, existence checks and deletes fall back to `keyrack`, then `keygal` (old items are never moved or written). The fingerprint salt item `keyrack-fingerprint` is read and copied to `keystand-fingerprint`.
 - **Other stores** (1Password, Bitwarden, AWS, GCP, Azure, Vault, pass, Infisical): new items carry Keystand markers, tags and names; older items with `keyrack` or `keygal` markers are still found, adopted and deleted (an item is ours if it carries any of them plus the matching id).
 - **1Password vault:** with no `stores.op.vault` set, new items go to a vault named `Keystand` if it exists, else to an existing `Keyrack` or `KeyGal` vault. `op` can't create vaults: with none of them, 1Password shows as not ready ("create a vault named Keystand, or set stores.op.vault"). Bitwarden creates its `Keystand` folder itself.
-- **Restart running helpers after upgrading** (`keystand serve`, `keystand-py serve`): a helper started before the upgrade keeps its open SQLite handle on the old `keyrack.db` after the rename, and its old code writes the old names.
+- **Restart running helpers after upgrading** (`keystand serve`): a helper started before the upgrade keeps its open SQLite handle on the old `keyrack.db` after the rename, and its old code writes the old names.
 - **Feed:** `https://indraneelk.github.io/keystand-recipes/v1/recipes.json` (override `KEYSTAND_FEED_URL`; the maintainer has to create or rename the Pages repo; signing keys are unchanged). Issues go to `indraneelk/keystand`. Nightly canary: `com.keystand.canary`. Check requests send `User-Agent: keystand/0.2`.
 
 ### Renamed from KeyGal (2026-12-05)
 
 Keyrack was called KeyGal, and "stores" were called "sinks". Those compatibility readers stay too:
 
-- **Command:** `keygal` is a symlink and behaves identically; `keystand-py sinks` still runs `keystand-py stores`.
 - **Data:** `~/.keygal` -> `~/.keyrack` -> `~/.keystand` chain of symlinks resolves.
 - **Env vars:** the old `KEYGAL_*` (`KEYGAL_PROFILE`, `KEYGAL_DEV`, `KEYGAL_FEED_URL`, `KEYGAL_LIVE`, ...) still work.
 - **Keychain:** keys made under service `keygal` are still read and deleted there.
@@ -41,7 +44,7 @@ Keyrack was called KeyGal, and "stores" were called "sinks". Those compatibility
 **Idea:** a browser extension that uses your already-logged-in browser to create the key, then a local helper puts it where the agent needs it. Each site's flow is **learned once** (you demonstrate it), saved as a recipe, and can then be replayed by any agent and **shared** with other people.
 
 ```
-agent ──`keystand-py get virlo`──▶ helper (127.0.0.1:8799) ◀──long-poll── Chrome extension
+agent ──`keystand get virlo`──▶ helper (127.0.0.1:8798) ◀──long-poll── Chrome extension
                                    │                                   replays recipe in your session
                                    ▼                                   (pauses for you if it hits a login page)
                          writes VIRLO_API_KEY to .env (chmod 600, key never printed)
@@ -49,18 +52,18 @@ agent ──`keystand-py get virlo`──▶ helper (127.0.0.1:8799) ◀──lo
 
 ## Set up (5 min)
 
-Deno `keystand`: `keystand setup` once per machine (pairs the extension, approvals, telemetry, lets Claude Code run
-`keystand` without asking; [docs/setup.md](docs/setup.md)), then `keystand init` in each project and `keystand plan <sites>`.
-The Python build:
+1. Install `keystand` ([docs/release.md](docs/release.md): the curl installer, npm or Homebrew), or from a checkout
+   `deno task compile` (binaries in `dist/`) or `deno run -A src/cli/main.ts <command>`.
+2. Chrome 137 or newer → `chrome://extensions` → Developer mode → **Load unpacked** → pick `extension/`. (After
+   pulling changes, `keystand reload`; an older loaded copy is refused with "update the Keystand extension".)
+3. `keystand setup` once per machine: starts the helper (`keystand serve`, 127.0.0.1:8798), pairs the extension,
+   asks for your approval settings and lets Claude Code run `keystand` without asking ([docs/setup.md](docs/setup.md)).
+4. In each project: `keystand init`, then `keystand plan <sites>` and `keystand get <site>` (or `keystand up`).
+5. Teach a new site: `keystand learn start <site>` ([docs/recipes.md](docs/recipes.md#teaching-a-new-site)).
+6. Optional: `keystand stores` shows which secret stores (1Password, Bitwarden, Doppler, Vault, …) are ready;
+   `keystand get virlo --to env,op` also files the key in 1Password. `keystand doctor` checks the whole setup.
 
-
-1. `./keystand-py serve` in a terminal and leave it running.
-2. Chrome 137 or newer → `chrome://extensions` → Developer mode → **Load unpacked** → pick `extension/`. (After pulling changes, `./keystand-py reload`; an older loaded copy is refused with "update the Keystand extension".)
-3. Teach a site: log in to it, open its dashboard, click the Keystand icon → **Learn on this tab**, make an API key the normal way (click Copy if there is one), then **Save recipe**.
-4. From any project: `/path/to/keystand-py get virlo --env .env`.
-5. Optional: `keystand-py stores` shows which secret stores (1Password, Bitwarden, Doppler, Vault, …) are ready; `keystand-py get virlo --to env,op` also files the key in 1Password. `keystand-py doctor` checks the whole setup.
-
-Needs Python 3.9+ (stock macOS `python3` works) and nothing else.
+Needs nothing else: the binaries carry Deno; from a checkout you need Deno 2.
 
 ## Files
 
@@ -70,31 +73,31 @@ Needs Python 3.9+ (stock macOS `python3` works) and nothing else.
 - `extension/engine.js`: the functions that run in the page (click/fill/select, read the key, list key rows); Node-testable.
 - `extension/net-hook.js`: reads a new key from the site's create response (OpenRouter-style sites that never show it whole), only while a run has armed it for that tab.
 - `extension/bundled.js`: verifies the recipe snapshot shipped in the extension (it never fetches the feed; the helper does). `extension/scrub.js`: the share scrubber.
-- `keystand`: local helper and CLI (Python standard library only; uses `cryptography` if installed).
+- `src/`: the `keystand` CLI and its 127.0.0.1:8798 helper (Deno/TypeScript, zero dependencies; compiled into `keystand` and `keystand-helper`).
 - `recipes/*.json`: the first-party recipe library (CC-BY-4.0), published as a signed feed.
 - `tools/`: signing, verification, schema/PII checks and the nightly canary. `tests/`: unit tests and `tests/recordings/` (sanitized page/response replays).
 - `telemetry/worker/`: the receiver for the `keystand` CLI's anonymous usage events (command, site, outcome, kinds of page seen, timings; no keys, accounts, URLs, IP or ID; on by default, off with `keystand settings set anonymous_telemetry off` or `DO_NOT_TRACK=1`; the extension sends nothing): [docs/telemetry.md](docs/telemetry.md).
-- `skills/keystand/SKILL.md`: the agent skill (`keystand-py skill-md` prints it; `npx skills add indraneelk/keystand` will find it).
+- `skills/keystand/SKILL.md`: the agent skill (`keystand skill-md` prints it; `npx skills add indraneelk/keystand` will find it).
 
 ## Where keys go (stores)
 
 By default a key goes to the project's `.env` (0600, gitignored) and the **Keychain** (macOS; `secret-tool` on Linux). `"keychain": false` in `~/.keystand/config.json` (or in one project's `.keystand.json`) turns the Keychain copy off; it then only holds a new key temporarily if every chosen delivery fails, until `sync` delivers it. You can add or swap destinations:
 
 ```
-keystand-py stores                          # installed / ready / next step, per store
-keystand-py get tavily --to env,op         # .env + 1Password (vault "Keystand"; op:vault=Work to pick another)
-keystand-py get openai --to gh-secret:repo=me/app --json   # also a GitHub Actions secret; JSON result for agents
-keystand-py sync                           # retry anything that failed (e.g. 1Password was locked)
-keystand-py where <id>                     # where copies live (no values)
-keystand-py doctor
+keystand stores                          # installed / ready / next step, per store
+keystand get tavily --to env,op         # .env + 1Password (vault "Keystand"; op:vault=Work to pick another)
+keystand get openai --to gh-secret:repo=me/app --json   # also a GitHub Actions secret; JSON result for agents
+keystand sync                           # retry anything that failed (e.g. 1Password was locked)
+keystand where <id>                     # where copies live (no values)
+keystand doctor
 ```
 
 | Read-write (can also be a reuse source) | Write-only (push targets) | Detect only |
 |---|---|---|
-| `env`, `keychain`, `secret-tool`, `op` (1Password), `bw` (Bitwarden), `pass`, `doppler`, `vault` (HashiCorp/OpenBao KV v2), `infisical`, `aws-sm`, `gcp-sm`, `azure-kv` (experimental), `firebase` (Functions secrets), `railway` and `render` (experimental) | `gh-secret` (repo, environment or Dependabot secrets), `vercel`, `wrangler` (Cloudflare Workers), `fly`, `supabase` (Edge Function secrets), `netlify` and `latchkey` (experimental, opt-in: they take the key on their command line, so only with `"allow_argv_secrets": true`) | `authsome`, `onecli` (`keystand-py stores` says how they pick keys up) |
+| `env`, `keychain`, `secret-tool`, `op` (1Password), `bw` (Bitwarden), `pass`, `doppler`, `vault` (HashiCorp/OpenBao KV v2), `infisical`, `aws-sm`, `gcp-sm`, `azure-kv` (experimental), `firebase` (Functions secrets), `railway` and `render` (experimental) | `gh-secret` (repo, environment or Dependabot secrets), `vercel`, `wrangler` (Cloudflare Workers), `fly`, `supabase` (Edge Function secrets), `netlify` and `latchkey` (experimental, opt-in: they take the key on their command line, so only with `"allow_argv_secrets": true`) | `authsome`, `onecli` (`keystand stores` says how they pick keys up) |
 
 - **Reuse first:** `get` reuses a working key from the ledger, or finds a Keystand-tagged one in a configured vault (`reuse_from`) and adopts it, before minting.
-- **Before minting** it checks every destination is unlocked and that the key can land somewhere it can be read back (a chosen store, or the Keychain as the safety net); otherwise it stops and says what to do (exit 2). A failed destination is retried by `keystand-py sync` (exit 3). A mint is never retried by itself.
+- **Before minting** it checks every destination is unlocked and that the key can land somewhere it can be read back (a chosen store, or the Keychain as the safety net); otherwise it stops and says what to do (exit 2). A failed destination is retried by `keystand sync` (exit 3). A mint is never retried by itself.
 - **Revoke** deletes the key on the site first, then every copy Keystand made (only items it tagged, a `.env` line only if it still holds that key).
 - **Config:** `~/.keystand/config.json` decides which stores exist and their settings (vaults, endpoints, which auth variables to forward). A project's `.keystand.json` can only pick among those and make things stricter, so a cloned repo can't redirect your keys. Format and rules: CLAUDE.md "Stores".
 
@@ -104,15 +107,15 @@ keystand-py doctor
   "sites": { "openai": { "stores": ["env", "op", "gh-secret"] } } }
 ```
 
-Agents: `keystand-py get <site> --json` returns `{status, key_id, delivered, pending, human: {who, action}}` and never the key. Exit codes: 0 ok, 2 a human must act, 3 delivered partly (`keystand-py sync`), 1 error.
+Agents: `keystand get <site> --json` returns `{status, key_id, delivered, pending, human: {who, action}}` and never the key. Exit codes: 0 ok, 2 a human must act, 3 delivered partly (`keystand sync`), 1 error.
 
-## A whole repo: `keystand-py init` and `keystand-py up`
+## A whole repo: `keystand init` and `keystand up`
 
 ```
-keystand-py init            # scan this repo (git root): keys it needs, where they'd go, how the app gets them
-keystand-py init --yes      # write .keystand.json without asking (only adds to an existing file)
-keystand-py up              # get every key .keystand.json lists: reuse first, mint only what's missing
-keystand-py up --dry-run    # what each get would do; contacts nothing
+keystand init            # scan this repo (git root): keys it needs, where they'd go, how the app gets them
+keystand init --yes      # write .keystand.json without asking (only adds to an existing file)
+keystand up              # get every key .keystand.json lists: reuse first, mint only what's missing
+keystand up --dry-run    # what each get would do; contacts nothing
 ```
 
 `init` reads env templates (`.env.example`, `.env.sample`, `.env.template`, `.env.tpl`), the *names* in any
@@ -167,27 +170,28 @@ your framework's own `.env` loading (Next, Vite, python-dotenv, …), or GitHub 
   - `loginCookie` (login = the session cookie exists; presence only, optional `cookies` permission), `reauthPatterns` ("confirm your password" screens wait for you like logins), `expiry {days}` (the ledger's `validUntil`).
   - Lint warns when a recipe picks "no expiration" or "no limit".
 - A recipe only ever acts on its own `domains`, and the key check only goes to them.
-- `./keystand-py recipe lint` checks the rules (see CONTRIBUTING.md); `schema/recipe.schema.json` is a reference.
+- `keystand recipe lint` checks the rules (see CONTRIBUTING.md); `schema/recipe.schema.json` is a reference.
 
 ## Recipes: where they come from
 
-1. **Your own** (taught in the popup or drive mode; `~/.keystand/recipes/`). Always used first. `keystand-py recipe rm <site>` drops yours.
+1. **Your own** (taught in the popup or drive mode; `~/.keystand/recipes/`). Always used first. `keystand recipe rm <site>` drops yours.
 2. **The repo's `recipes/`** when `keystand` runs from a git checkout (dev mode; `KEYSTAND_DEV=0/1` to force).
 3. **The signed feed** (`https://indraneelk.github.io/keystand-recipes/v1/recipes.json`): only recipes the maintainer verified in their own account, signed with Ed25519 in CI, checked by the helper against pinned keys, refused if older than the last one seen. The extension never fetches it: a verified snapshot ships inside the extension, and helper jobs carry the recipe they resolved.
 
-`keystand-py recipe list` shows which copy wins for each site; `keystand-py recipe show <site>` prints it.
+`keystand recipe list` shows which copy wins for each site; `keystand recipe show <site>` prints it.
 
 **Status:** the feed code is built but switched off until the maintainer creates the signing key, the `keystand-recipes` Pages repo and the CI secrets. Until then Keystand uses your own and (in a checkout) the repo's recipes, exactly as before.
 
-**Contributing:** share a recipe you taught (popup **Share** / `keystand-py recipe submit`), report a broken one (popup **Report broken** / the link a failed `get` prints) or request a site. All three are prefilled GitHub issues; shares are leads that the maintainer re-verifies, and nothing submitted is signed as-is. See CONTRIBUTING.md.
+**Contributing:** share a recipe you taught (popup **Share** / `keystand recipe submit`), report a broken one (popup **Report broken** / the link a failed `get` prints) or request a site. All three are prefilled GitHub issues; shares are leads that the maintainer re-verifies, and nothing submitted is signed as-is. See CONTRIBUTING.md.
 
 ## Tests
 
 ```
-python3 -m unittest discover tests     # helper, lint, feed, signing, stores (fake CLIs; never real vaults)
-node --test tests/                      # extension bundled.js, scrub.js, and the engine against tests/recordings (mini DOM)
-node --check extension/*.js && ./keystand-py recipe lint
+tools/test_quick.sh                     # the dev loop: fast Deno + Node files, recipe lint, schema, PII, access
+tools/test_full.sh                      # before a push: everything (deno task test, node --test, lint, fmt, site)
 ```
+
+Details: [docs/testing.md](docs/testing.md).
 
 ## Permissions and scope (many keys per site)
 
@@ -196,23 +200,23 @@ admin token, a key for project A and another for project B. Keystand records **w
 (`perms`) and **what it is limited to** (`scope`) in the ledger, and `get` can ask for exactly that:
 
 ```
-keystand-py import cloudflare --var CLOUDFLARE_API_TOKEN --perm r2:read --scope bucket=media   # a key you made yourself
-keystand-py perms 3f9c2a1b7d40                       # show what's recorded
-keystand-py perms 3f9c --add r2:write --scope account=main     # edit (also --set p1,p2, --rm p, --unscope k)
-keystand-py perms cloudflare                         # several keys? it lists them and asks for the key id
-keystand-py get cloudflare --perm r2:read --scope bucket=media # reuse only a key recorded with that, else mint one
-keystand-py list --perm r2:read                      # filter; `keystand-py list` shows perms on every row
+keystand import cloudflare --var CLOUDFLARE_API_TOKEN --perm r2:read --scope bucket=media   # a key you made yourself
+keystand perms 3f9c2a1b7d40                       # show what's recorded
+keystand perms 3f9c --add r2:write --scope account=main     # edit (also --set p1,p2, --rm p, --unscope k)
+keystand perms cloudflare                         # several keys? it lists them and asks for the key id
+keystand get cloudflare --perm r2:read --scope bucket=media # reuse only a key recorded with that, else mint one
+keystand list --perm r2:read                      # filter; `keystand list` shows perms on every row
 ```
 
 ```
-$ keystand-py list
+$ keystand list
 3f9c2a1b7d40  cloudflare active   cfut_abcd…0001  …  -> keychain,env  [r2:read,r2:write account=main,bucket=media]
 8e01d4c2aa17  cloudflare active   cfut_abcd…0002  …  -> keychain,op   [admin]
 c55b0e9f1234  openai     active   sk-proj-abcd…0003 …  -> keychain,env  [perms ?]
 ```
 
 - **These are what you (or the recipe, or an import) recorded. Keystand does not check them with the site.**
-  If you change a token's permissions on the site, change them here with `keystand-py perms`.
+  If you change a token's permissions on the site, change them here with `keystand perms`.
 - Perms are short lowercase strings (`a-z 0-9 : . _ * -`, ≤ 64 chars, ≤ 32 per key), e.g. `r2:read`,
   `zone:dns:edit`, `workers:deploy`, `admin`. Scope is `name=value` pairs (≤ 12), e.g. `bucket=media`,
   `project=myapp`, `zone=example.com`, `account=main`. Values must be names or short ids: anything that looks
@@ -224,34 +228,34 @@ c55b0e9f1234  openai     active   sk-proj-abcd…0003 …  -> keychain,env  [per
 - No matching key → `get` mints a new one (recorded with what you asked for) and says why, e.g.
   `2 cloudflare keys exist but none has r2:write on bucket=media`; with no browser it's exit 2 with that reason.
   If the recipe declares the `perms` its keys get and they don't cover the request, Keystand won't mint: it tells
-  you to create the key on the site and `keystand-py import` it. Without `--perm`/`--scope`, `get` works as before.
-- `.keystand.json` sites may carry them for `keystand-py up`: `"sites": {"cloudflare": {"perms": ["r2:read"], "scope": {"bucket": "media"}}}`.
+  you to create the key on the site and `keystand import` it. Without `--perm`/`--scope`, `get` works as before.
+- `.keystand.json` sites may carry them for `keystand up`: `"sites": {"cloudflare": {"perms": ["r2:read"], "scope": {"bucket": "media"}}}`.
 - **Another machine:** 1Password, Bitwarden (custom field), Vault (`custom_metadata`), Infisical (`secretMetadata`),
   AWS Secrets Manager (tag) and Google Secret Manager (labels, base32-encoded) also store `keystand_perms`, so a key
   adopted from them (`reuse_from`) keeps its perms. Other stores (Keychain, secret-tool, pass, Doppler, Azure)
   don't, and an adopted key's perms are unknown until you set them. Stores keep what was recorded when the key
-  was stored; `keystand-py perms` edits only the ledger.
+  was stored; `keystand perms` edits only the ledger.
 - `--json` outputs (`get`: `keystand.result/1`, `list`, `where`, `perms`) carry `perms` and `scope` (`null` = never recorded).
 
 ## Cloudflare tokens with permissions
 
 Cloudflare tokens are made through Cloudflare's own API, not the dashboard form, so they really have the
-permissions you ask for (`kgstores/cloudflare.py`).
+permissions you ask for (`src/helper/apimint/cloudflare.ts`).
 
 ```
-keystand-py cloudflare setup [--paste] [--account <id>]   # once: Keystand's token creator (see below)
-keystand-py perms --known cloudflare [--json]           # what you can ask for: aliases + every live permission group
-keystand-py get cloudflare --perm r2:edit --scope bucket=media --label media-uploader [--json]
-keystand-py get cloudflare --perm dns:edit --scope zone=example.com,ttl=30d,ip=203.0.113.7
-keystand-py get cloudflare --perm "Workers R2 Storage Read" --format s3   # R2_ACCESS_KEY_ID + R2_SECRET_ACCESS_KEY
-keystand-py perms <id> --verify                         # re-read what Cloudflare grants the token now
-keystand-py check [<id>]                                # GET /user/tokens/verify with the token itself
-keystand-py revoke <id> --yes                           # DELETE /user/tokens/{id}, then every stored copy
+keystand cloudflare setup [--paste] [--account <id>]   # once: Keystand's token creator (see below)
+keystand perms --known cloudflare [--json]           # what you can ask for: aliases + every live permission group
+keystand get cloudflare --perm r2:edit --scope bucket=media --label media-uploader [--json]
+keystand get cloudflare --perm dns:edit --scope zone=example.com,ttl=30d,ip=203.0.113.7
+keystand get cloudflare --perm "Workers R2 Storage Read" --format s3   # R2_ACCESS_KEY_ID + R2_SECRET_ACCESS_KEY
+keystand perms <id> --verify                         # re-read what Cloudflare grants the token now
+keystand check [<id>]                                # GET /user/tokens/verify with the token itself
+keystand revoke <id> --yes                           # DELETE /user/tokens/{id}, then every stored copy
 ```
 
-- **The token creator.** Creating tokens needs a token with User > API Tokens > Edit. `keystand-py cloudflare
+- **The token creator.** Creating tokens needs a token with User > API Tokens > Edit. `keystand cloudflare
   setup` first makes one in the browser (`recipes/cloudflare.json`: the dashboard's "Create additional
-  tokens" template, i.e. `keystand-py get cloudflare --label keystand-token-creator`); if that fails, or with
+  tokens" template, i.e. `keystand get cloudflare --label keystand-token-creator`); if that fails, or with
   `--paste`, it prints the steps and reads the token from a hidden prompt (or stdin), verifies it with
   `/user/tokens/verify` and checks it can list permission groups. It is stored in the recovery store
   (Keychain) and tracked in the ledger as site `cloudflare`, label `keystand-token-creator`, perms
@@ -305,12 +309,12 @@ it is signed in to), and Keystand tracks which profile is signed in to which **s
 account** (the login on the site, which can differ from the Chrome profile).
 
 ```
-keystand-py profiles                      # profiles, and a table: site, profile, site account, state, checked, source
-keystand-py profiles --json               # the same for agents (keystand.profiles/1; no keys, no cookies)
-keystand-py profiles scan [site...]       # ask each connected profile which sites it is signed in to
-keystand-py profiles set openai me@work.example.com   # always use this profile for a site (manual)
-keystand-py profiles unset openai
-keystand-py get openai --account me@home.example.com  # the profile signed in to openai as that login
+keystand profiles                      # profiles, and a table: site, profile, site account, state, checked, source
+keystand profiles --json               # the same for agents (keystand.profiles/1; no keys, no cookies)
+keystand profiles scan [site...]       # ask each connected profile which sites it is signed in to
+keystand profiles set openai me@work.example.com   # always use this profile for a site (manual)
+keystand profiles unset openai
+keystand get openai --account me@home.example.com  # the profile signed in to openai as that login
 ```
 
 - **Scan** is read-only: for each profile and site, one at a time, the extension checks the recipe's `loginCookie`
@@ -333,12 +337,12 @@ Every key has an `id` (12 hex characters) and may have a `label` (its name). Whe
 request, Keystand never picks one silently.
 
 ```
-keystand-py list                                  # id, then label, then site, status, hint, account, stores, perms
-keystand-py list --label 'ci-*' --json            # glob on labels
-keystand-py get openrouter --label ci-runner      # the live key named ci-runner; none -> make one with that name
-keystand-py get openrouter --id 3f9c              # exactly that key (id or unique prefix); never makes a new one
-keystand-py get cloudflare --perm r2:read --scope bucket=media   # or describe it; reused only if exactly one matches
-keystand-py label 3f9c prod                       # rename a key (ledger only)
+keystand list                                  # id, then label, then site, status, hint, account, stores, perms
+keystand list --label 'ci-*' --json            # glob on labels
+keystand get openrouter --label ci-runner      # the live key named ci-runner; none -> make one with that name
+keystand get openrouter --id 3f9c              # exactly that key (id or unique prefix); never makes a new one
+keystand get cloudflare --perm r2:read --scope bucket=media   # or describe it; reused only if exactly one matches
+keystand label 3f9c prod                       # rename a key (ledger only)
 ```
 
 - **Ambiguity:** if `get` (or `up`) would reuse a key and more than one live key matches the filters, it exits 2,
@@ -356,15 +360,15 @@ keystand-py label 3f9c prod                       # rename a key (ledger only)
 - **Renaming is ledger only.** No store keeps the label (stores carry id, site and perms only), so nothing else
   changes. The key keeps its old name on the website; the ledger remembers it as `siteLabel` (`list` shows
   "on site: …") and `match`/`revoke` still find the row by that name.
-- `.keystand.json` sites may carry `"label"` or `"id"` (not both) for `keystand-py up`:
+- `.keystand.json` sites may carry `"label"` or `"id"` (not both) for `keystand up`:
   `"sites": {"openrouter": {"label": "ci-runner"}}`.
 
 ## Where are my keys?
 
 ```
-keystand-py where <id|label> [--json]          # everywhere this key is
-keystand-py where --repo [path] [--json]       # every key name this repo needs or has, per store
-keystand-py where --backfill                   # add fingerprints to older ledger keys (values read in memory)
+keystand where <id|label> [--json]          # everywhere this key is
+keystand where --repo [path] [--json]       # every key name this repo needs or has, per store
+keystand where --backfill                   # add fingerprints to older ledger keys (values read in memory)
 ```
 
 - **Deliveries, checked live.** Every place Keystand delivered the key (the ledger's pointers) is checked now:
@@ -392,10 +396,10 @@ keystand-py where --backfill                   # add fingerprints to older ledge
 ## Rotating keys
 
 ```
-keystand-py rotate <id|label> [--dry-run] [--grace 3d] [--include-unconfirmed] [--redeploy] [--json]
-keystand-py rotate --expiring 14d [--dry-run]  # every active key that expires within 14 days
-keystand-py rotate --finish                    # revoke old keys whose grace passed (safe to run nightly)
-keystand-py rotate --resume [id]               # continue an interrupted rotation
+keystand rotate <id|label> [--dry-run] [--grace 3d] [--include-unconfirmed] [--redeploy] [--json]
+keystand rotate --expiring 14d [--dry-run]  # every active key that expires within 14 days
+keystand rotate --finish                    # revoke old keys whose grace passed (safe to run nightly)
+keystand rotate --resume [id]               # continue an interrupted rotation
 ```
 
 1. **Plan** with `where`: every place the key is, with its certainty. `--dry-run` prints it and stops.
@@ -410,7 +414,7 @@ keystand-py rotate --resume [id]               # continue an interrupted rotatio
    functions`, `railway redeploy`, Netlify, Render). Only `--redeploy` runs it, and only for Fly.
 6. **Retire, don't revoke.** The old key is marked `retiring` for `--grace` (default 3 days). `rotate --finish`
    revokes it only after the grace period, and, where the site reports last use (Cloudflare `last_used_on`), only
-   if it hasn't been used since the rotation. If it has, it stays and you're told to look with `keystand-py where`.
+   if it hasn't been used since the rotation. If it has, it stays and you're told to look with `keystand where`.
    Where the site doesn't report use, it waits 7 days after the rotation (unless you set `--grace`), and it never
    revokes while places were left unconfirmed or for you to update by hand: it holds and tells you which.
 
@@ -419,24 +423,24 @@ otherwise it stops with exit 2 and changes nothing.
 
 If anything fails before the writes, nothing changes (the old key stays active; a new key that failed its check is
 revoked, or kept as `orphan` and never reused). If a write fails, the result is `partial` (exit 3), the ledger
-records which places have the new value, and `keystand-py rotate --resume` (or `keystand-py sync`) finishes. Exit codes: 0 ok,
+records which places have the new value, and `keystand rotate --resume` (or `keystand sync`) finishes. Exit codes: 0 ok,
 2 needs a human (unconfirmed places or local copies left, or the old key is still in use), 3 partial, 1 error.
 
 Verified end to end on 2026-12-05 with throwaway Cloudflare tokens: mint, rotate (`--grace 0`), `--finish`; both
 tokens gone at Cloudflare (404), the token creator untouched.
 
-Stores are reviewed Python in `kgstores/` (one class each: detect table, list, match, write, delete, what to do
+Stores are reviewed TypeScript in `src/helper/stores/` (one adapter each: detect table, list, match, write, delete, what to do
 after an update), never downloadable data, because they run commands with secrets. See `docs/stores-plan.md`.
 
 ## Ledger (memory)
 
-- `~/.keystand/ledger.json` (folder `700`, file `600`) has one entry per key: `id`, `site`, `status`, `label`, `account`, `hint`, `sha256`, `createdAt`, `source`, plus `pointers` (which stores hold a copy) and `pending` (work `keystand-py sync` owes).
-- **No file paths and no secrets.** The ledger must not be a map to keys. A project `.env` is recorded as a salted project id + variable name. `keystand-py where <id>` lists the copies (see "Where are my keys?").
+- `~/.keystand/ledger.json` (folder `700`, file `600`) has one entry per key: `id`, `site`, `status`, `label`, `account`, `hint`, `sha256`, `createdAt`, `source`, plus `pointers` (which stores hold a copy) and `pending` (work `keystand sync` owes).
+- **No file paths and no secrets.** The ledger must not be a map to keys. A project `.env` is recorded as a salted project id + variable name. `keystand where <id>` lists the copies (see "Where are my keys?").
 - Existing ledgers are migrated once (backup `ledger.json.v1.bak`); each key's Keychain item is adopted as a pointer.
 - The recovery copy lives in the macOS Keychain (service `keystand`, account `<site>:<id>`), written via `security -i` on stdin with the value hex-encoded, so it never appears in `ps` and any key format works.
-- `keystand-py get <site>` reuses the active key if exactly one matches and the recipe's free `check` endpoint accepts it (several: exit 2 with the candidates; see "Choosing a key"). Otherwise it runs the recipe, which creates a key labelled `keystand-<project>-<date>`. A rejected key is marked `invalid`. `--new` forces a new key.
+- `keystand get <site>` reuses the active key if exactly one matches and the recipe's free `check` endpoint accepts it (several: exit 2 with the candidates; see "Choosing a key"). Otherwise it runs the recipe, which creates a key labelled `keystand-<project>-<date>`. A rejected key is marked `invalid`. `--new` forces a new key.
 - It writes the `.env` (atomically, 0600) after making sure git ignores it; a `.env` tracked by git is refused.
-- Each entry may carry `validUntil` (from the recipe's `expiry` or `{date+N}`) and `validity` (`valid|invalid|unknown`) + `checkedAt` from `keystand-py check` / `keystand-py list --check`. `keystand-py list` flags keys expiring within 14 days.
+- Each entry may carry `validUntil` (from the recipe's `expiry` or `{date+N}`) and `validity` (`valid|invalid|unknown`) + `checkedAt` from `keystand check` / `keystand list --check`. `keystand list` flags keys expiring within 14 days.
 - Optional `perms`, `scope`, `permsSource` (`recipe|user|import|site`) and `permsAt`: see "Permissions and scope" above. Older ledgers have none, which reads as unknown; nothing is migrated.
 - Other commands: `list [--check] [--json] [--perm p] [--scope k=v] [--label glob]`, `label <id> NEW`, `check [<id>]`, `import [--label] [--perm] [--scope]`, `where`, `perms`. `get`, `revoke` and `recipe test` take `--dry-run` (diagnostic JSON, nothing done).
 
@@ -451,7 +455,7 @@ after an update), never downloadable data, because they run commands with secret
 
 ## Revoke
 
-`keystand-py revoke <id> --yes` only proceeds if confidence is certain or strong and the row's identity is known: the site's internal ID, or (when that ID is itself key-like, as on z.ai) a masked display only one row shows, or the recipe's `rowText` (our label plus the key's last few characters, as on OpenRouter). It clicks the button **inside the one row with that identity** (by label, or by `rowButtonSelector` for icon-only buttons), and checks the clicked row's masked text equals the ledger's. A dialog the recipe has no `confirmButton` for stops the run (`confirm-unhandled`). A native `confirm()` popup is answered OK only if its message contains the recipe's expected text. It then confirms the row is gone, marks the ledger `revoked` and deletes the Keychain item.
+`keystand revoke <id> --yes` only proceeds if confidence is certain or strong and the row's identity is known: the site's internal ID, or (when that ID is itself key-like, as on z.ai) a masked display only one row shows, or the recipe's `rowText` (our label plus the key's last few characters, as on OpenRouter). It clicks the button **inside the one row with that identity** (by label, or by `rowButtonSelector` for icon-only buttons), and checks the clicked row's masked text equals the ledger's. A dialog the recipe has no `confirmButton` for stops the run (`confirm-unhandled`). A native `confirm()` popup is answered OK only if its message contains the recipe's expected text. It then confirms the row is gone, marks the ledger `revoked` and deletes the Keychain item.
 
 Tested 2026-12-03: both test keys were revoked, and Virlo's API returns 401 for each. The other three team keys were untouched.
 
@@ -491,7 +495,7 @@ Learnings to fix:
 
 Login or signup, 2FA, CAPTCHAs, paid-plan gates, and email verification. The extension pauses (badge shows LOGIN, or AUTH on a "confirm your password" screen) and continues once you're through.
 
-If a run fails at or after the "create" click, a key may already exist, so Keystand never retries by itself: `keystand-py get` exits 2 with "finish by hand in the Keystand popup", and the popup (badge KEY) shows the keys page link and a paste box. The pasted key is checked and stored exactly like an automated one.
+If a run fails at or after the "create" click, a key may already exist, so Keystand never retries by itself: `keystand get` exits 2 with "finish by hand in the Keystand popup", and the popup (badge KEY) shows the keys page link and a paste box. The pasted key is checked and stored exactly like an automated one.
 
 **How do I add a key by hand without my AI agent seeing it?** Paste it in the Keystand popup (safest: `keystand add <site> --browser` opens the paste box; the key never passes through a terminal), or run `keystand add <site>` yourself in a separate terminal window: it asks with echo off and shows nothing. Never paste a key into the chat, and don't run it through Claude Code's `!`: the command and its output land in the conversation (and `keystand add` refuses without a real terminal).
 

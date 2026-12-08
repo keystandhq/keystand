@@ -1,6 +1,6 @@
 # Keystand CLI reference
 
-The command list of Keystand. The Deno `keystand` is the product and has every command below; the Python `keystand-py` (also `keyrack`) is the legacy build with the same commands and JSON schemas (differences: `tests/deno/DIFFERENCES.md`). Lines written `keystand-py` exist only in the legacy build: the Gmail API commands (`gmail`, D27; Keystand reads emailed codes with `gmail-code`), CSS-selector `fill`, `open --fresh` and the agent `screenshot` (the Deno drive surface is session-bound and works by snapshot refs). Deno-only commands (`pair`, `session`, `snapshot`, `debug`, `learn`, `heal`, `mcp`, `webmcp`, `brief`, `feed`, `gmail-code`, `discover`, `identify`, `link`, `track`, `replace`, `ledger` (status and the SQLite <-> ledger.json sync), `resolve`, `forget`, `plan`, `add`, `setup` ([setup.md](setup.md)), `recipe convert|import`, `licenses`, `permissions`) are in [deno-build.md](deno-build.md). `--to` takes a store's own name or its product name: `--to 1password` is `op`, `--to bitwarden` is `bw`.
+The command list of Keystand (`keystand`; `keystand --help` prints the usage). `--to` takes a store's own name or its product name: `--to 1password` is `op`, `--to bitwarden` is `bw`. The Python build (`keystand-py`) was removed on 2026-12-08; its Gmail API commands (`gmail`, D27) were not carried over (`gmail-code` reads emailed codes through the extension), nor its unscoped legacy drive (any tab, CSS selectors, agent `screenshot`): the drive surface is session-bound and works by snapshot refs.
 
 ## Commands
 
@@ -8,11 +8,11 @@ The command list of Keystand. The Deno `keystand` is the product and has every c
 keystand serve                         # run the helper (keep running)
 keystand get <site> [--new] [--env .env] [--var NAME] [--to env,op:vault=Work] [--json] [--perm p1,p2] [--scope k=v]
                                      # reuse (ledger pointers) -> adopt (Keystand items in read-capable stores) -> mint
-                                     # --perm/--scope: only keys recorded with them (kgstores/perms.py); a recipe
+                                     # --perm/--scope: only keys recorded with them (src/core/perms.ts); a recipe
                                      # with permsAllowed (godaddy) ticks exactly those boxes on a new key (engine 8)
 keystand get <site> --label NAME | --id ID   # pick a key by name (none -> mint with that name) / by id (never mints)
 keystand plan <site|VAR>... [--file list.txt] [--profile EMAIL] [--json]
-                                     # (Deno) before a batch of gets: READY (reuse / sign in with ... and make one),
+                                     # before a batch of gets: READY (reuse / sign in with ... and make one),
                                      # YOU FIRST (numbered steps), CAN'T, NOT LEARNED YET, then one deduplicated
                                      # "Before you start" checklist (helper, pairing, settings, approvals). Combines the
                                      # recipe and its level, the ledger (one live key -> reuse, like get), sites/access.json
@@ -22,7 +22,7 @@ keystand plan <site|VAR>... [--file list.txt] [--profile EMAIL] [--json]
                                      # keystand.plan/1 (schema/plan.v1.schema.json); exit 0 all ready, 2 the human has
                                      # something to do, 1 error
 keystand add <site> [--label L] [--account A] [--var V] [--to T] [--env F] [--prefix P] [--json]
-                                     # (Deno) a key you already have (everything else failed, or you made it by hand),
+                                     # a key you already have (everything else failed, or you made it by hand),
                                      # typed or pasted at a prompt with echo off: nothing shows, not even dots or a
                                      # length. Never from argv or an env var: a key on the command line is refused (and
                                      # treated as exposed). No terminal on stdin (an agent's shell, Claude Code's `!`)
@@ -40,7 +40,7 @@ keystand add <site> --browser [--profile EMAIL] [--wait SEC]
 keystand label <id|prefix> NEW [--json]  # rename in the ledger (keystand.label/1); unique per site+account among live keys
 keystand perms <key_id|site> [--set p1,p2] [--add p] [--rm p] [--scope k=v] [--unscope k] [--json]
                                      # show/record a key's perms and scope (not checked with the site)
-keystand setup [--json]               # (Deno) once per machine: helper + pairing, approvals, telemetry, and
+keystand setup [--json]               # once per machine: helper + pairing, approvals, telemetry, and
                                      # Bash(keystand:*) in Claude Code's permissions.allow after a TTY yes
                                      # (--json / no terminal: report + snippet, writes nothing; docs/setup.md)
 keystand init [path] [--yes] [--json]  # scan a repo or app folder -> keys needed, vault, run command; writes .keystand.json on y/--yes
@@ -108,35 +108,35 @@ keystand adopt --from <store> [--json]        # ledger rows from a vault's key f
                                             # via vault:<store>, history + an adopted event; each item's id checked against its value
 keystand facts export <file> [--json]         # facts + full history of every key, 0600; no values, hints, hashes, paths, siteRecord
 keystand facts import <file> [--json]         # rows with status `elsewhere`: listed, never used, checked or revoked here
-                                            # (`facts`, not `ledger`: Deno's `ledger export|import` is its SQLite <-> JSON sync)
+                                            # (`facts`, not `ledger`: `ledger export|import` is the SQLite <-> JSON sync)
 # global config "machine_label": "laptop" names this machine in facts and history (default: the short hostname)
 # recipes (lint/list/show/rm/submit/bundle don't need the helper; pull asks it):
 keystand recipe lint [files] [--user]  # the rules every shared recipe passes (exit 1 on errors)
 keystand recipe list [--json]          # every usable recipe: source, feed version, level, what it shadows
 keystand recipe show <site>            # the exact recipe `get` would run, with its meta
-keystand recipe probe-check <site>     # (Deno) its check with a made-up key: 401/403 exit 0, 2xx (public) exit 1, else 3
-keystand recipe test [<site>|--all] [--json [--with-account]] [--dry-run]   # canary (Deno: recipe test <site> [--v2])
+keystand recipe probe-check <site>     # its check with a made-up key: 401/403 exit 0, 2xx (public) exit 1, else 3
+keystand recipe test [<site>|--all] [--json [--with-account]] [--dry-run]   # canary (recipe test <site> [--v2]: the v2 engine)
 keystand sites test …                  # alias of recipe test
 keystand recipe rm <site>              # delete your own recipe so the official one takes over
 keystand recipe submit <site>          # scrubbed JSON + prefilled issue link (a lead for the maintainer)
 keystand recipe pull [--snapshot extension/]   # fetch + verify the feed now (= keystand feed pull)
 keystand recipe bundle [--out dist/] [--include-drafts] [--version N] [--commit SHA]   # build recipes.json (CI;
-                                     # keystand-py takes version and commit from git, keystand from the flags)
+                                     # version and commit from the flags; tools/feed_publish.ts also signs)
 keystand recipes                       # alias: site names only
 keystand cloudflare setup [--paste] [--account LOGIN|ACCOUNT] [--json]
                                      # the Cloudflare token creator: one per Cloudflare login (--account picks it;
                                      # get cloudflare --account / --scope account= choose among several); made in the
                                      # browser or pasted (hidden); always kept only in the recovery store (Keychain).
-                                     # keystand: a creator that can't list accounts gets its account id(s) read
+                                     # a creator that can't list accounts gets its account id(s) read
                                      # from dash.cloudflare.com in its Chrome profile and recorded on it
 keystand get cloudflare [--preset wrangler | --perm p,...] [--scope account=,zone=,ttl=,ip=] [--label L]
-                                     # keystand: no --perm = the wrangler preset (a broad token wrangler can use:
+                                     # no --perm = the wrangler preset (a broad token wrangler can use:
                                      # Workers, routes, KV, R2, D1, Pages, Queues, tail, Zone/Zone Settings/DNS/SSL,
                                      # Email Routing, Account Settings/User Details/Memberships Read; groups the
                                      # account lacks are skipped and named in notes); 90 days; also writes
                                      # CLOUDFLARE_ACCOUNT_ID (public) next to CLOUDFLARE_API_TOKEN in the .env
-keystand reload                        # reload the extension after code changes (the 8798 helper asks it)
-# drive mode (an agent learns a site; keystand: inside `session start <site>`, by snapshot refs):
+keystand reload                        # reload the extension after code changes (the helper asks it)
+# drive mode (an agent learns a site; inside `session start <site>`, by snapshot refs):
 keystand info | open <url> | snapshot | look | rows | click <ref> [--mint] | fill <ref> <value>
                                      # a plain click on a create-key control ("Create API Key", "+ New" on a keys
                                      # page) is refused (409 needs-mint): use --mint, which a human approves
@@ -151,18 +151,36 @@ keystand rowclick <siteKeyId> "<text>" [--confirm text|NONE] [--name KEYNAME]   
                                      # key's name, in that one row and no other
 keystand openlink "<text>" | tabs | closetabs [hosts] | tidytabs | clear   # the session's domains only
 keystand save <site> [--var V]         # write your own recipe from the learn session (= learn finish)
-keystand-py info | open <url> [--fresh] | click "<text>" [--mint] | fill <sel> <val>   [--session ID: own work tab]
-keystand-py readkey --prefix … --site … | save <site> | screenshot <png>   # the legacy drive (any tab, CSS selectors)
-                                     # legacy: `click TEXT --selector CSS` fails when the selector misses (no text
-                                     # fallback); `save` drops steps taken off the site's domains (sign-in, email
-                                     # pages), dedupes gotos, and refuses more than one mint step (it lists them)
+keystand pair <code> | pair list | pair revoke <profile|--all>   # pair the extension with this helper
+keystand signin [--route sso|email|autofill|auto] [--email-from S]   # sign in on the session tab (policy-gated)
+keystand gmail-code [--from S] [--since MIN] [--u N] [--profile P]   # the newest emailed verification code (read-only)
+keystand debug screenshot <file.png>   # human only: a PNG of the session tab, keys covered
+# learning and healing (docs/recipes.md#teaching-a-new-site)
+keystand learn start <site> [--start-url U] [--domains D] | learn mint <ref> [--prefix P] | learn finish [--env-var V]
+keystand learn test <site> [--done] | learn undo | learn show
+keystand heal <site> [--scope k=v] | heal apply <ref>   # replay up to the mint; fix a broken step (your copy only)
+keystand recipe lint [files] [--user] [--strict] [--tier local|community|verified] [--json]
+keystand recipe convert [files] [--out DIR] [--check] | recipe import <recording.json> --site S --mint N
+keystand recipe show <site> | recipe list [--json]
+keystand brief lint [files] [--json] | brief show <site> | info <site> [--json]   # per-site docs facts
+keystand feed pull                     # fetch + verify the signed feed now
+# agents and integrations
+keystand mcp                           # the MCP server on stdio (claude mcp add keystand -- keystand mcp)
+keystand webmcp mint <tool>            # a site's own WebMCP create-key tool (KEYSTAND_WEBMCP=1; approval)
+keystand skill-md                      # print the agent skill
+# key lifecycle (docs/key-lifecycle-ux.md)
+keystand discover | identify | link | track | replace   # keys you made yourself: find, pin, track, replace
+keystand match <id> [--pick] | resolve <id> | forget <id|label> [--yes] [--revoked-by-hand] [--json]
+keystand ledger …                      # the SQLite ledger: status and its sync with ledger.json
+keystand telemetry show [--json] | telemetry status [--json]   # the anonymous usage events queued here
+keystand licenses | permissions | --version
 ```
 
 ## Several Chrome profiles
 
 - Keystand can be loaded in more than one Chrome profile. Each copy sends its profile email (`X-Keystand-Profile`) when it polls, and the helper only hands it jobs for that profile.
 - `keystand profiles [--json]` (`keystand.profiles/1`) lists the profiles (connected or just seen before, with firstSeen/lastSeen) and the per-site table: site, profile, site account, state (signed-in / signed-out / unknown), when it was checked, source (scan / mint / manual). A first `/next` poll from an unknown profile records it in `sites.json`.
-- Two files in `~/.keystand/`. `profiles.json` (`{site: profile}`) is hand-written or set with `keystand profiles set|unset <site> [profile]`: **manual, authoritative, never written by a scan or a run**. `sites.json` (`keystand.sites/1`, `kgstores/siteprofiles.py`) is learned: `{profiles: {email: {firstSeen, lastSeen}}, sites: {site: [{profile, account, state, checkedAt, source}]}}`, one row per (site, profile); a bare `{site: [rows]}` or `{site: "profile"}` file is migrated on load. No cookie values, keys or page URLs.
+- Two files in `~/.keystand/`. `profiles.json` (`{site: profile}`) is hand-written or set with `keystand profiles set|unset <site> [profile]`: **manual, authoritative, never written by a scan or a run**. `sites.json` (`keystand.sites/1`, `src/core/siteprofiles.ts`) is learned: `{profiles: {email: {firstSeen, lastSeen}}, sites: {site: [{profile, account, state, checkedAt, source}]}}`, one row per (site, profile); a bare `{site: [rows]}` or `{site: "profile"}` file is migrated on load. No cookie values, keys or page URLs.
 - Routing (`kgsites.route`, via `pick_profile`; never guesses): `--profile` (or `KEYSTAND_PROFILE`); with `--account <site login>` (on `get`/`up`/`rotate`) the one connected profile recorded signed-in as that login; else the manual `profiles.json` entry if that profile is connected; else the one connected profile recorded signed-in; several signed in -> 409 `kind: ambiguous` listing profile + site account and how to choose (`get` exits 2 `needs_human`; `res.profiles` has the candidates); none signed in with several connected -> 409 telling the human to sign in, then `profiles scan`; a single connected profile is used as before. Drive commands (`open`, `click`, `look`…) have no site, so pass `--profile` when more than one copy is connected. `revoke` prefers the profile the ledger says made the key.
 - `keystand profiles scan [site...]` (default: every recipe) sends a **`probe` job** (engine 5) to each connected profile, one profile and one site at a time. `probeSite` in `background.js` never creates or clicks anything: recipe `loginCookie` presence first (no tab); else one background tab on `keysPage` (or `startUrl`), closed afterwards, checked against `loginPatterns` and `looksLikeLogin`; the site account is read when the recipe has `account` info. 30 s per site. A start page that is not the keys page can only prove signed-out (else `unknown`). The pure decision is `classifyProbe` in `extension/probe.js` (tests: `tests/probe.test.js`); mail/calendar/banking hosts are refused (`sensitiveHost`). An extension older than engine 5 is skipped with a message.
 - Learning: every successful mint and revoke records `{site, profile, account, source: mint}`; a canary (`sites test`) records scan results; a run that ends at a login page (`needs-login`) records signed-out for that profile, so the next routing sees it. `sites test` no longer writes `profiles.json`.
@@ -175,7 +193,7 @@ keystand-py readkey --prefix … --site … | save <site> | screenshot <png>   #
 
 ## Settings
 
-`keystand settings` (and `keystand-py settings`) shows the `policy` block of `~/.keystand/config.json` with each
+`keystand settings` shows the `policy` block of `~/.keystand/config.json` with each
 value's source (default, global config, or the project's `.keystand.json`). Defaults: `sign_in` on, `sign_up` off,
 `accept_terms` off, `email_codes` on, `magic_links` off, `sso_providers` google, github, microsoft, `mint_approval`
 popup, `revoke_approval` popup, `delete_click_approval` popup, `recipe_review` popup, `consent` basic_only. Every

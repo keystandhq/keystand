@@ -1,5 +1,9 @@
 # Prompt injection on the recipe-creation path: threat model, defences, measurements
 
+> Historical record. Written while Keystand also had a Python build (`keystand-py`, `kgstores/`, helper on
+> 8799), which was removed on 2026-12-08. Python file and command names below refer to that build; the Deno
+> build in `src/` is the only one now.
+
 Written 2026-12-05 against the Phase 2 tree (TS helper on 8798, ENGINE 6, snapshot refs) while Phase 3
 (learn / heal / MCP / WebMCP) was being built next to it. Code: `src/core/injection.ts` (pure, zero deps), bundled
 to `extension/injection.js` (global `KRI`) by `tools/build_injection.ts`. Measurement: `tools/injection_eval.ts`

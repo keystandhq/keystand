@@ -118,7 +118,7 @@ agent beyond `keystand/<version>`.
 1. CI: emit per-site signed files next to the bundle (`v1/sites/<site>.json`, `.sig`). The signature covers site,
    version and recipe, so files can't be swapped between sites.
 2. Worker + D1 on `keystand.dev/v1/`; logging as above; retention job.
-3. Clients (`keystand-py`, `src/`; the extension only for popup runs): miss lookup in resolution, the failure
+3. Clients (`src/`; the extension only for popup runs): miss lookup in resolution, the failure
    re-check replacing the post-failure feed pull, the `phase=pre` auto-retry, `lookup on|off|show`, the env
    switches.
 4. Tests: payload allowlist (a test fails if any field outside the "Sent" column appears); name validation; a fix is

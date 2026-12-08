@@ -56,7 +56,7 @@ Call `keystand` on its own, not chained (`&&`, `;`), piped or inside `$(...)`: C
 
 Run `keystand serve` once in a terminal if the helper isn't running (`keystand doctor` says). The Chrome extension must be paired once (`keystand pair <code from the popup>`).
 
-Keystand runs next to the legacy Python build (`keystand-py`, with `keyrack` and `keygal` symlinks to it) for now and shares its data (`~/.keystand`, `.keystand.json`, the `keystand.*` JSON schemas below). Use one command name per task; both see the same keys. Older names are still read: `~/.keyrack`, `.keyrack.json`, `KEYRACK_*`, `keyrack.*` schema names.
+Older names are still read: `~/.keyrack`, `.keyrack.json`, `KEYRACK_*`, `keyrack.*` schema names (Keystand was called Keyrack, and before that KeyGal).
 
 ## Results (`--json`, schema `keystand.result/1`)
 `{status, action, site, key_id, label, hint, var, delivered[], pending[], human, error, exit, perms, scope}`, plus
@@ -117,7 +117,7 @@ Keystand knows which Chrome profile is signed in to which site, and as which sit
    is what the token really has. If `notes` say it got less than asked, tell the user.
 - For Wrangler (`wrangler deploy`, `dev`, KV/R2/D1/Pages/Queues): `keystand get cloudflare --json` with no `--perm`
   gives the broad `--preset wrangler` token and writes `CLOUDFLARE_ACCOUNT_ID` next to `CLOUDFLARE_API_TOKEN`.
-- `needs_human` with `then: keystand-py cloudflare setup`: Keystand has no token creator yet; ask the user to run it (that command still lives in the Python build: `keystand-py cloudflare setup`)
+- `needs_human` with `then: keystand cloudflare setup`: Keystand has no token creator yet; ask the user to run `keystand cloudflare setup`
   (it uses their logged-in browser or asks them to paste a token into a hidden prompt, never into the chat).
 - Never ask for `--label keystand-token-creator`: that is Keystand's own token for making tokens.
 - `keystand revoke <id> --yes` deletes the token at Cloudflare (ask first); `keystand perms <id> --verify` re-reads it.

@@ -14,7 +14,7 @@ You can expect an acknowledgement within 7 days and a status update within 30 da
 
 ## What is in scope
 
-- The helper (`keystand-py` or `keystand serve`, loopback server on 127.0.0.1:8799), the Chrome extension, and the key stores (`kgstores/`).
+- The helper (`keystand serve`, loopback server on 127.0.0.1:8798), the CLI, the Chrome extension, and the key stores (`src/helper/stores/`).
 - The signed recipe feed: signature verification, anti-rollback, the domain guard, and recipe lint. A recipe that could run outside its declared domains, leak a key, or clobber an environment variable is a vulnerability.
 - Anything that lets a web page, another local user, or a malicious recipe read a key, or make Keystand mint or revoke keys without the user's approval.
 

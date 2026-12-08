@@ -2,9 +2,6 @@
 .env
 .env.*
 *.env
-# python
-__pycache__/
-*.pyc
 .DS_Store
 # build output and signing seeds (never commit a seed)
 dist/

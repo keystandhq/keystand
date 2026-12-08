@@ -1094,7 +1094,7 @@ export const REF: Record<string, Ref> = {
   },
   ledger: {
     group: "match",
-    summary: "The ledger's status, and the sync between its database and `ledger.json` (shared with the Python build).",
+    summary: "The ledger's status, and the sync between its database and `ledger.json`.",
     subs: [["ledger status", "Counts and where the files are."], [
       "ledger export",
       "Write `ledger.json` from the database.",
@@ -1172,7 +1172,7 @@ export const REF: Record<string, Ref> = {
   gmail: {
     group: "doctor",
     summary:
-      "Not in this build: the Python build's Gmail API commands. Use `gmail-code`, which reads the profile's own Gmail through the extension.",
+      "Not a command any more: the Gmail API commands were removed with the Python build. Use `gmail-code`, which reads the profile's own Gmail through the extension.",
     examples: [["keystand gmail-code --from example.com"]],
     related: ["gmail-code"],
   },

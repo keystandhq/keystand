@@ -1,5 +1,5 @@
 // Masked key displays and matching local values to site rows (docs/research/key-masks.md §2, §3, §4.2, §5).
-// A port of tests/fixtures/masks/reference.py: parseDisplay = parse, fits = fits, gradeMatrix = grade; the
+// A port of tests/fixtures/masks/reference.ts: parseDisplay = parse, fits = fits, gradeMatrix = grade; the
 // verdicts must stay identical (tests/deno/masks_test.ts runs the Python as an oracle). `grade` builds the §3.3
 // bipartite fit graph from candidates and rows and emits §4.2 match records.
 //
@@ -44,7 +44,7 @@ export type Shape =
   | "NONE"
   | "FULL_VALUE";
 
-/** A parsed display. Keys present exactly as reference.py's dicts (absent there = absent here). */
+/** A parsed display. Keys present exactly as reference.ts's dicts (absent there = absent here). */
 export interface ParsedMask {
   kind: "mask" | "full-value" | "not-a-mask";
   shape: Shape | null;
@@ -285,7 +285,7 @@ export type Grade = "EXACT" | "STRONG" | "PROBABLE" | "AMBIGUOUS" | "NONE" | "CO
 
 /**
  * §3.4 for candidate 0 against its row, over fit matrix fit[i][j] (candidate i fits row j; absent = no fit).
- * Exactly reference.py's grade(): first rule that applies wins.
+ * Exactly reference.ts's grade(): first rule that applies wins.
  */
 export function gradeMatrix(
   n: number,

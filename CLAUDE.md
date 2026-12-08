@@ -33,7 +33,7 @@ Roadmap: [docs/roadmap.md](docs/roadmap.md).
 ## How it works
 
 ```
-agent ──`keystand get <site>`──▶ helper (127.0.0.1:8798 Deno / 8799 Python) ◀──long-poll── Chrome extension
+agent ──`keystand get <site>`──▶ helper (127.0.0.1:8798, paired) ◀──long-poll── Chrome extension
             │                     │  job carries the resolved recipe              (user's logged-in browser)
             │                     ├─ ~/.keystand/  ledger (metadata only), recipes/ (user's own, always win),
             │                     │                feed/ (verified signed feed), config.json (stores)
@@ -43,29 +43,24 @@ agent ──`keystand get <site>`──▶ helper (127.0.0.1:8798 Deno / 8799 Py
    deploy secrets… chosen by config or --to. The key is never printed.
 
 recipes/ ──CI: lint → bundle → sign (Ed25519)──▶ indraneelk.github.io/keystand-recipes/v1/recipes.json(.sig)
-                                                  ▲ pulled hourly and verified by the helpers only; the extension
+                                                  ▲ pulled hourly and verified by the helper only; the extension
                                                     never fetches it (bundled snapshot + recipes inside helper jobs)
 ```
 
-## Two builds
+## The build
 
-| | `keystand` (Deno, `src/`) | `keystand-py` (Python, legacy) |
-|---|---|---|
-| Role | the future product | the fallback until Deno is proven live in a real browser |
-| Helper port | 8798 (paired extension) | 8799 |
-| Status | parity with Python incl. engine 9; differential tests | reference implementation; also `keyrack`, `keygal` symlinks |
-| Only here | `pair`, `session`, `snapshot`, `signin`, `debug`, `learn`, `heal`, `mcp`, `webmcp`, `brief`, `feed`, `gmail-code`, `discover`/`identify`/`link`/`track`/`replace`, `ledger`, `match --pick`, `resolve`, `forget`, `plan`, `setup` | `gmail` (D27), `cloudflare setup`, `reload`, `recipe rm\|submit\|pull\|bundle`, `recipes`, `sites`, `list --check`, drive `readkey\|save\|rowclick\|openlink\|closetabs\|tabs\|tidytabs\|clear` |
-
-Both share `~/.keystand`, the ledger, the recipes and the JSON schemas. Never change Python behaviour for the port.
-Details: [docs/deno-build.md](docs/deno-build.md), plan: [docs/keystand-v2-plan.md](docs/keystand-v2-plan.md),
-intentional differences: `tests/deno/DIFFERENCES.md`.
+One build: `keystand`, Deno/TypeScript in `src/` with zero dependencies, compiled into two binaries (`keystand`, the
+CLI, and `keystand-helper`, the 8798 helper). The extension is plain JS (TS sources in `src/extension/` are built
+into it). The Python build (`keystand-py`, `kgstores/`) was removed on 2026-12-08; it lives only in git history
+before that date. Its on-disk formats (`ledger.json`, `config.json`, `.keystand.json`, the JSON schemas) are kept, so
+data it wrote still reads. Details: [docs/repo-layout.md](docs/repo-layout.md), plan and phase history:
+[docs/keystand-v2-plan.md](docs/keystand-v2-plan.md).
 
 ## Repo map
 
 | Path | What |
 |---|---|
-| `keystand-py` + `kgstores/` | Python helper + CLI (stdlib only at runtime; `cryptography` optional) and the stores, ledger, flow, rotate, where |
-| `src/` | Deno build: `core/`, `helper/`, `cli/`, `mcp/`, `learn/`, `extension/` (TS built into `extension/*.js`) |
+| `src/` | `core/` (shared logic), `helper/` (the 8798 helper, stores, flow, rotate, where), `cli/`, `mcp/`, `learn/`, `extension/` (TS built into `extension/*.js`) |
 | `extension/` | Chrome MV3: `background.js` (jobs, replay, drive, trusted clicks), `engine.js` (in-page functions), `net-hook.js`, `clipboard-hook.js`, `recorder.js`, `popup.*`, `welcome.*` (setup page: install, the one consent, pair), `bundled.js`, `scrub.js`, `probe.js`, generated `replay.js`/`snapshot.js`; store listing and permission justifications: [docs/store-listing.md](docs/store-listing.md) |
 | `recipes/` (+ `recipes/v2/` generated) | first-party library, CC-BY-4.0 |
 | `briefs/`, `patterns/`, `sites/registry.json` | per-site docs facts, key pattern catalog, domain registry |
@@ -84,13 +79,13 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
 - **Recipe resolution:** user (`~/.keystand/recipes`, always wins) → dev (repo `recipes/`, on when run from a git
   checkout; `KEYSTAND_DEV`) → official (newer of the verified feed cache and the bundled snapshot). Helper jobs carry
   the resolved recipe; **never fall back to another recipe mid-run** (it could mint twice).
-- **ENGINE** is 9 in `keystand-py`, `extension/background.js` and `src/core/resolve.ts`. Bump all three when the
-  engine learns a field an older engine would get wrong, and add a row to `ENGINE_FEATURES` (Python and
-  `src/core/feed.ts`). Helpers refuse jobs an extension is too old for.
+- **ENGINE** is 9 in `extension/background.js` and `src/core/resolve.ts`. Bump both when the engine learns a field
+  an older engine would get wrong, and add a row to `ENGINE_FEATURES` (`src/core/feed.ts`). The helper refuses jobs
+  an extension is too old for.
 - **Feed trust:** pinned `TRUSTED_KEYS` (the `{"UNSET": ""}` placeholder disables the feed); anti-rollback on
   `version`; only `canary|minted|lifecycle` recipes ship, notes stripped. **The extension never fetches the feed or
   any recipe** (Chrome Web Store remote-code rule): it has the verified snapshot in its package (`bundled.js`) and the
-  recipe each helper job carries; only the helpers pull the feed.
+  recipe each helper job carries; only the helper pulls the feed.
 - **get:** reuse (ledger pointers, value re-hashed, recipe `check`) → adopt (Keystand-marked items in readable
   stores) → mint. More than one matching live key → `needs_human` with candidates, never a silent pick.
 - **Onboarding** ([docs/onboarding-init.md](docs/onboarding-init.md)): `init` reports how a folder stores and reads
@@ -111,11 +106,11 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
 - **Never write any part of a real key** into recipes, notes, `regexFrom`, briefs, docs, fixtures or commits: not
   the key, not its first/last characters, not the masked display a dashboard shows. Refer to a key by its ledger id
   or label; the ledger's local `hint` is the only place a masked hint lives. Examples use obvious placeholders
-  (`hf_abcd…wxyz`); recordings use `@@FAKEKEY(prefix,len)@@`. Enforced by `tools/pii_check.py` (the
+  (`hf_abcd…wxyz`); recordings use `@@FAKEKEY(prefix,len)@@`. Enforced by `tools/pii_check.ts` (`deno task pii`; the
   pre-commit hook, which checks the staged content: `git config core.hooksPath tools/git-hooks` once per clone).
 - Secrets travel as `Secret` (redacted repr; refuses copy/serialisation); `.reveal()` only into stdin, a request body
   or a 0600 temp file (`~/.keystand/run/`, deleted in `finally`).
-- `kgstores/runner.py` (and its Deno port) is the only subprocess path for stores: `shell=False`, absolute binary,
+- `src/helper/stores/runner.ts` is the only subprocess path for stores: `shell=False`, absolute binary,
   env built from scratch plus that store's allowlisted auth vars, stdin or `/dev/null`, own session, timeout kills
   the group, output redacted in raw/base64/hex/urlencoded/JSON forms. It refuses a secret in argv or env.
 - A pasted key (finish by hand) goes popup → background → localhost HTTP body only.
@@ -167,8 +162,7 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
   fits exactly one row with at least 6 random characters visible. An internal-ID match only pins the row. (The one
   exception: a human's `match --pick` in a TTY may lift to STRONG, never to certain/EXACT.) A row `discover` wrote
   (`origin: "discovered"`, `valueKnown: false`, `matchedBy: "discover"`) is a key the user made: its `strong` /
-  `siteKeyId` only pins the row and is never consent to revoke it. `keystand-py` refuses to revoke such rows
-  outright; `keystand`'s `revokeGate` allows it only with consent (a popup click, or `revoke_approval trusted`, which
+  `siteKeyId` only pins the row and is never consent to revoke it. `revokeGate` allows revoking one only with consent (a popup click, or `revoke_approval trusted`, which
   the human set), pinned by the site's own id and unused 30+ days, checked before any other shortcut (D30).
 - Clicks prefer elements inside an open dialog. Links with `target` open in the same tab.
 - Login detection: a password field alone isn't a login page; it takes a login-like URL, or a password field with a
@@ -206,7 +200,7 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
 
 ### Helper and jobs
 - Bind to localhost only and require the `X-Keystand` header (old `X-Keyrack`/`X-KeyGal` accepted). Reject web
-  origins (only `chrome-extension://` or no Origin). `/request` is CLI-only. The 8798 helper also needs pairing.
+  origins (only `chrome-extension://` or no Origin). `/request` is CLI-only. The helper also needs pairing.
 - Jobs must be acked within 5 seconds or the helper requeues them (revoke excepted, above).
 - Drive tabs: `--session ID` gives each agent its own work tab; get/revoke jobs run in their own tabs, which a drive
   session never adopts; a command resolves its tab by session id, never "the active tab", and only `open` makes one.
@@ -258,7 +252,8 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
 - **Finish by hand:** a run that fails at or after the mint step may have made a key, so it is never retried. The
   job carries a single-use token (helper memory, 30 minutes); `get` returns `needs_human`; the popup shows a
   password-type paste box; `POST /manual` (extension origin only) validates prefix, key pattern and `check`, then
-  delivers, replacing the pending ledger row. Popup runs without a token store the paste like `import`.
+  delivers, replacing the pending ledger row. A popup run (no job token) that fails at or past the mint
+  gets no paste box: it points to `keystand add <site> --browser`. Recipes taught in the popup stay in that browser.
 - Never drive sensitive tabs (mail, banking, brokerage, calendar) beyond what a task needs. The `gmailCode` step
   only reads the profile's own Gmail search page for a verification code (and the magic-link route only the newest
   message from the recipe's sender; with no sender named, the email-code route reads only the search result rows
@@ -271,14 +266,16 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
 ## Build, run, test
 
 **Dev loop**
-1. `./keystand-py serve` in the background. After editing it: `pkill -f "keystand-py serve"` and serve again.
-2. After editing `extension/*`: `./keystand-py reload` (pages already open keep old content scripts until they
+1. `deno task serve` (the helper on 8798) in the background; restart it after editing `src/`. The CLI from a
+   checkout: `deno run -A src/cli/main.ts <command>` (or the compiled `dist/keystand`).
+2. After editing `extension/*`: `keystand reload` (pages already open keep old content scripts until they
    navigate; a first load or a moved folder needs "Load unpacked" by the human).
-3. Deno: `deno task serve` (8798). After `src/extension/*.ts`: `deno task build`; after `src/permissions.ts` or
+3. After `src/extension/*.ts`: `deno task build`; after `src/permissions.ts` or
    `THIRD_PARTY_NOTICES`: `deno task compile`; after a v1 recipe: `deno run -A src/cli/main.ts recipe convert`.
    Release archives (every target, publishes nothing): `deno task release build`; the version is deno.json
    `version`, a tag `v<version>` makes a draft release ([docs/release.md](docs/release.md)).
-4. See what the extension sees with `look` (keys masked) or `screenshot /tmp/x.png`. Don't guess at UI behaviour.
+4. See what the extension sees with `snapshot` / `look` (keys masked); a human can run `keystand debug screenshot
+   /tmp/x.png`. Don't guess at UI behaviour.
 5. Use `bash -c` for shell loops over word lists (zsh doesn't word-split `$VAR`).
 
 **Tests** (never need a browser, never touch the real `~/.keystand`, real keys or real vaults; store CLIs are fakes
@@ -286,15 +283,14 @@ first on PATH)
 
 | Tier | Command |
 |---|---|
-| Quick (dev loop, ~45 s) | `tools/test_quick.sh [touched slow test files]`: fast files of all three suites (the security rules included), node --check, recipe lint, schema, pii |
+| Quick (dev loop, ~45 s) | `tools/test_quick.sh [touched slow test files]`: fast files of the Deno and Node suites (the security rules included), node --check, recipe lint, schema, pii, access |
 | Full (before a push) | `tools/test_full.sh` (about 3 minutes): everything below |
 
 | Suite | Command |
 |---|---|
-| Python | `python3 tools/test_py.py` (a process per file, in parallel; same tests as `python3 -m unittest discover tests`) |
 | Extension | `node --test tests/*.test.js` and `node --check extension/*.js` |
 | Deno | `deno task test` (a process per file, in parallel; `test:quick`, `test:serial`), `deno task check`, `deno lint`, `deno fmt --check`, `deno task build --check` |
-| Recipes | `./keystand-py recipe lint`, `python3 tools/schema_check.py`, `python3 tools/pii_check.py` |
+| Recipes and data | `deno task recipe-lint`, `deno task schema`, `deno task pii`, `deno task access`, `deno task legal --check` |
 | Website | `deno task site` |
 | Click lab (real Chromium, dev-only Playwright; skips without a browser) | `deno task e2e` ([docs/testing.md](docs/testing.md#real-browser-click-lab)) |
 
@@ -325,8 +321,9 @@ create click unless the human approved a key on that account** (or `mint_approva
 
 ## Conventions
 
-- Python is stdlib only at runtime; the Deno build has zero dependencies; the extension is plain JS (TS sources in
-  `src/extension/` are built, the rest has no build step). Keep all sides small and readable.
+- The Deno build has zero dependencies (not even `@std`); the extension is plain JS (TS sources in
+  `src/extension/` are built, the rest has no build step); tools are Deno scripts (`tools/*.ts`). No Python. Keep
+  both sides small and readable.
 - In-page functions (`doStep`, `readKey`, `listKeyRows`, `describePage`, `pageAccount`) must be self-contained;
   they are serialised into the page.
 - Paths are relative to the script, never a hardcoded checkout folder.
@@ -335,11 +332,10 @@ create click unless the human approved a key on that account** (or `mint_approva
 ## Renamed (compat)
 
 Keystand ← Keyrack (2026-12-06) ← KeyGal (2026-12-05; stores were "sinks"). Every reader still accepts the old
-names. Code: `kgstores/compat.py`, `src/core/compat.ts`; tests: `tests/test_rename_compat.py`.
+names. Code: `src/core/compat.ts`; tests: `tests/deno/compat_test.ts`.
 
 | Thing | Written now | Still read |
 |---|---|---|
-| CLI | `keystand` (Deno), `keystand-py` (Python) | `keyrack`, `keygal` symlinks; hidden `sinks` command |
 | Data dir | `~/.keystand` | `~/.keyrack` and `~/.keygal` (moved once, left as symlinks) |
 | SQLite ledger | `keystand.db` | `keyrack.db` (renamed on open) |
 | Project file | `.keystand.json` | `.keyrack.json`, `.keygal.json` |
@@ -351,11 +347,10 @@ names. Code: `kgstores/compat.py`, `src/core/compat.ts`; tests: `tests/test_rena
 | Config / ledger fields | `stores`, `store_options`, pointer `store` | `sinks`, `sink_options`, `sink` (forever) |
 | Recipe v2 step names | `keystand.*`, extras `keystand` | `keyrack.*` |
 | Feed | `indraneelk.github.io/keystand-recipes` | `KEYSTAND_FEED_URL` > `KEYRACK_` > `KEYGAL_` override |
-| Python package | `kgstores` | `kgsinks/` shim (old class names) |
 
-**Restart running helpers after upgrading** (`keystand serve`, `keystand-py serve`): a helper started before the
+**Restart a running helper after upgrading** (`keystand serve`): a helper started before the
 rename keeps its SQLite handle on the old `keyrack.db` (it survives the rename to `keystand.db`) and its old code
 writes old names. The README's upgrade note says the same.
 
-Drop the one-release shims (symlinks, `sinks`, `kgsinks/`, env/header fallbacks) in a later release; keep the data
-readers forever.
+The old CLI names (`keyrack`, `keygal`, `keystand-py`, the hidden `sinks` command) went with the Python build. Drop
+the one-release shims (env/header fallbacks) in a later release; keep the data readers forever.

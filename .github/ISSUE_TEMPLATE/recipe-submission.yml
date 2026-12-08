@@ -20,7 +20,7 @@ body:
     id: recipe
     attributes:
       label: Recipe (scrubbed JSON)
-      description: From the Keystand popup's Share button or `keystand-py recipe submit <site>`.
+      description: From the Keystand popup's Share button or `keystand recipe submit <site>`.
       render: json
     validations:
       required: true

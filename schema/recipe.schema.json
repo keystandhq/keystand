@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://indraneelk.github.io/keystand-recipes/schema/recipe.schema.json",
   "title": "Keystand recipe",
-  "description": "Reference schema. The authoritative rules are lint_recipe() in the keystand-py script (domains, PII, destructive wording, mints/readKey order, envVar denylist, uniqueness).",
+  "description": "Reference schema. The authoritative rules are lintV1() in src/core/recipe/lint_v1.ts (keystand recipe lint) (domains, PII, destructive wording, mints/readKey order, envVar denylist, uniqueness).",
   "type": "object",
   "additionalProperties": false,
   "required": [

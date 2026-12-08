@@ -1,5 +1,9 @@
 # Key masks: how sites show existing keys, and matching them to local copies
 
+> Historical record. Written while Keystand also had a Python build (`keystand-py`, `kgstores/`, helper on
+> 8799), which was removed on 2026-12-08. Python file and command names below refer to that build; the Deno
+> build in `src/` is the only one now.
+
 Research for **discover and link** (v2 plan, Phase 4): `discover` records keys that already exist on a
 site (no value, only what the keys page or list API shows), and the `where` scanner's local copies are
 matched to those rows so they can be tracked, linked and rotated. This doc owns the **data and matching**
@@ -13,7 +17,7 @@ Fixtures, checked by a reference implementation (research code, not shipped):
 ```
 tests/fixtures/masks/patterns.seed.json   62 key types, 39 sites (the §7 seed catalog)
 tests/fixtures/masks/vectors.json         27 parse/fit vectors + 12 grading cases
-tests/fixtures/masks/reference.py         python3 -I tests/fixtures/masks/reference.py tests/fixtures/masks
+tests/fixtures/masks/reference.ts         (the TS copy of the Python reference; used as the masks tests' oracle)
 ```
 
 No key values appear anywhere: vectors describe values as `{prefix, head, tail, len, fill}` specs that the

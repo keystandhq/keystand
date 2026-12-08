@@ -1,7 +1,6 @@
 # `keystand setup`: the first run on a machine
 
-Status: built in the Deno `keystand` (`src/cli/setup.ts`, tests `tests/deno/setup_test.ts`). The Python build has no
-`setup` (D35).
+Status: built (`src/cli/setup.ts`, tests `tests/deno/setup_test.ts`).
 
 Once per machine: `keystand setup`. Then, per project: `keystand init` ([onboarding-init.md](onboarding-init.md)), and
 `keystand plan <sites>` before a batch of keys. Five short steps; Enter skips any of them.
@@ -19,8 +18,7 @@ Once per machine: `keystand setup`. Then, per project: `keystand init` ([onboard
    every shell command, so setup offers to allow Keystand's commands, and only those:
    - `u`: `~/.claude/settings.json` (every project), `p`: `<git top>/.claude/settings.json` (this repo only), Enter:
      skip. Then "Type yes to add ..." at a real terminal.
-   - Added to `permissions.allow`: exactly `Bash(keystand:*)`, plus `Bash(keystand-py:*)` only when `keystand-py` is on
-     `PATH`. Never anything broader. Already there (or `Bash(keystand *)`, or all of `Bash`): nothing is written.
+   - Added to `permissions.allow`: exactly `Bash(keystand:*)`. Never anything broader. Already there (or `Bash(keystand *)`, or all of `Bash`): nothing is written.
    - The file is parsed and written back with its own indent, key order and trailing newline; the old file is copied
      to `settings.json.keystand-bak` first. A symlinked settings file is written through the link. Invalid JSON (or a
      `permissions`/`allow` that isn't an object/list of strings) is refused: nothing written, the snippet printed.
