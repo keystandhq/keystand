@@ -22,6 +22,7 @@ import threading
 import urllib.error
 import urllib.request
 import uuid
+from urllib.parse import urlparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -268,7 +269,7 @@ LEVELS = ("docs-only", "canary", "minted", "lifecycle")
 LEARNED_BY = ("agent", "human", "maintainer")
 TOP_KEYS = {"site", "envVar", "envAliases", "startUrl", "keysPage", "loginPatterns", "steps", "check", "revoke", "account",
             "domains", "learnedBy", "learnedAt", "verified", "docs", "note",
-            "loginCookie", "reauthPatterns", "expiry", "perms", "permsAllowed", "apiMint", "emailVerify", "signIn"}
+            "loginCookie", "reauthPatterns", "expiry", "perms", "permsAllowed", "apiMint", "emailVerify", "signIn", "kind", "apiSteps"}
 SIGNIN_KEYS = {"sso", "emailCode", "note"}   # docs/agent-sign-in.md: how an agent may sign in (no password routes)
 SIGNIN_SSO = ("github", "google", "microsoft")
 SIGNIN_EMAIL_KEYS = {"from", "since"}
@@ -400,7 +401,7 @@ def regex_problem(src):
     except re.error:
         return "doesn't compile"
     return None
-CHECK_KEYS = {"url", "header", "value", "method", "body", "headers", "note"}
+CHECK_KEYS = {"url", "header", "value", "method", "body", "bodyType", "headers", "note"}
 # check.headers: a few extra, fixed, non-secret request headers some APIs require (Runway: X-Runway-Version). Names
 # from a narrow pattern, never one the client or the auth header owns; values literal (no {key}, no $ENV, no
 # template). The key only ever goes in check.header / check.value. (src/core/recipe/lint_v1.ts checkHeadersProblems)
@@ -642,8 +643,9 @@ def lint_recipe(r, site=None):
     if lp is not None and not (isinstance(lp, list) and all(isinstance(p, str) and 0 < len(p) <= 100 for p in lp)):
         E.append("loginPatterns: must be a list of short strings")
 
+    is_api = r.get("kind") == "api"  # an api recipe has no browser steps: its mint is the apiSteps POST
     steps = r.get("steps")
-    if not isinstance(steps, list) or not steps:
+    if not isinstance(steps, list) or (not steps and not is_api):
         E.append("steps: must be a non-empty list")
         steps = []
     mints, reads = [], []
@@ -762,9 +764,11 @@ def lint_recipe(r, site=None):
                     W.append(f"{where}: chooses '{t}'; prefer an expiry and a spend limit (a leaked agent key does less harm)")
             if act == "fill" and isinstance(st.get("value"), str) and NO_EXPIRY_RE.search(st["value"]):
                 W.append(f"{p}.value: '{st['value']}' looks like no expiry / no limit")
-    if len(mints) != 1:
+    if is_api and not mints and not reads:
+        pass  # the mint is the apiSteps POST the helper runs, not a browser click; the capture is the readKey
+    elif len(mints) != 1:
         E.append(f"steps: exactly one click must be marked mints:true (found {len(mints)})")
-    if len(reads) != 1:
+    if not is_api and len(reads) != 1:
         E.append(f"steps: exactly one readKey step (found {len(reads)})")
     elif mints and reads[0] < mints[0]:
         E.append("steps: readKey must come after the mints step")
@@ -772,6 +776,57 @@ def lint_recipe(r, site=None):
         for i in range(reads[0] + 1, len(steps)):
             if isinstance(steps[i], dict) and steps[i].get("action") != "click":
                 W.append(f"steps[{i}]: only clicks run after readKey; this step is ignored")
+
+    # kind: "api" recipes: no browser - the helper runs the declarative http steps (agent-auth signups
+    # like polar.sh). Mirrors apiStepsRules in src/core/recipe/lint_v1.ts; error strings are identical.
+    if "kind" in r and r["kind"] not in ("api", "browser"):
+        E.append("kind: must be 'api' or 'browser'")
+    has_api = "apiSteps" in r
+    if has_api and not is_api:
+        E.append("apiSteps: only a kind: 'api' recipe has apiSteps")
+    if is_api:
+        api_steps = r.get("apiSteps")
+        if not isinstance(api_steps, list) or not api_steps:
+            E.append("apiSteps: must be a non-empty list")
+            api_steps = []
+        allowed = {"action", "url", "body", "capture", "prefix", "note"}
+        for i, st in enumerate(api_steps):
+            p = f"apiSteps[{i}]"
+            if not isinstance(st, dict):
+                E.append(f"{p}: must be an object")
+                continue
+            for k in sorted(set(st) - allowed):
+                E.append(f"{p}: unknown field '{k}'")
+            act = st.get("action", "post")
+            if act not in ("post", "get"):
+                E.append(f"{p}.action: must be 'post' or 'get'")
+            if "prefix" in st and (not isinstance(st["prefix"], str) or not re.match(r"^[A-Za-z0-9_]{1,12}$", st["prefix"])):
+                E.append(f"{p}.prefix: 1-12 word characters, like a readKey prefix")
+            if act == "post" and "body" not in st:
+                E.append(f"{p}: post needs a body")
+            if "body" in st:
+                if act != "post":
+                    E.append(f"{p}.body: only a post step has a body")
+                b = st["body"]
+                if isinstance(b, str) and "{key}" in b:
+                    E.append(f"{p}.body: {{key}} in a mint body would send the key")
+                if b is None or not isinstance(b, (str, dict)):
+                    E.append(f"{p}.body: must be a string or an object")
+            url_ok = isinstance(st.get("url"), str) and st["url"].startswith("https://") and len(st["url"]) <= 500
+            if not url_ok:
+                E.append(f"{p}.url: must be an https URL on the recipe domains")
+            else:
+                host = urlparse(st["url"]).hostname or ""
+                if not any(host == d or host.endswith("." + d) for d in r.get("domains", []) if isinstance(d, str)):
+                    E.append(f"{p}.url: must be an https URL on the recipe domains")
+            last = i == len(api_steps) - 1
+            if "capture" in st:
+                if not isinstance(st["capture"], str) or not st["capture"]:
+                    E.append(f"{p}.capture: must be a field name")
+                if not last:
+                    E.append(f"{p}.capture: only the last step captures the key")
+            elif last:
+                E.append(f"{p}: the last step needs capture (the field that holds the key)")
 
     # Per-site record of what the site emails when a key is made: what Keystand has to fetch, and from whom.
     step_gmail = any(isinstance(s, dict) and (s.get("action") == "gmailCode"
@@ -804,7 +859,8 @@ def lint_recipe(r, site=None):
             for k in sorted(set(chk) - CHECK_KEYS):
                 E.append(f"check: unknown field '{k}'")
             need_url("check.url", chk.get("url"))
-            if "{key}" not in str(chk.get("value", "Bearer {key}")):
+            # {key} may sit in the body instead of the header value: a token-exchange check posts the key
+            if "{key}" not in str(chk.get("value", "Bearer {key}")) and "{key}" not in str(chk.get("body", "")):
                 E.append("check.value: must contain {key}")
             if chk.get("method", "GET") not in ("GET", "POST"):
                 E.append("check.method: GET or POST")
@@ -830,7 +886,8 @@ def lint_recipe(r, site=None):
                 if prob:
                     E.append(f"revoke.rowButtonSelector: {prob}")
             if sel is None and (not rv.get("rowButton") or label_problem(rv["rowButton"])):
-                E.append("revoke.rowButton: required (a string or a list of strings) unless rowButtonSelector is given")
+                if r.get("kind") != "api":  # an api recipe has no dashboard row: its note explains the expiry
+                    E.append("revoke.rowButton: required (a string or a list of strings) unless rowButtonSelector is given")
             elif rv.get("rowButton") is not None and label_problem(rv["rowButton"]):
                 E.append("revoke.rowButton: must be a string, a list of strings, or null")
             if rv.get("rowText") is not None:
@@ -1612,7 +1669,9 @@ def check_key(recipe, key: str):
     data = None
     if method == "POST" and chk.get("body") is not None:
         data = str(chk["body"]).replace("{key}", key).encode()
-        headers["Content-Type"] = "application/json"
+        # bodyType "form" is for token-exchange endpoints that require form encoding (Polar's agent-auth
+        # jwt-bearer grant); the default stays JSON. Mirrors src/helper/check.ts.
+        headers["Content-Type"] = "application/x-www-form-urlencoded" if chk.get("bodyType") == "form" else "application/json"
     # A plain client User-Agent: Cloudflare-fronted APIs (Groq, Clerk) answer 403 to "Python-urllib/3.x". Nothing
     # identifying (no email, no profile) goes in it.
     headers.setdefault("User-Agent", CHECK_UA)
@@ -2148,6 +2207,10 @@ class Handler(BaseHTTPRequestHandler):
             if cmd in ("get", "canary"):
                 if not recipe:
                     return self._send(404, {"error": f"no recipe for {site}"})
+                if isinstance(recipe, dict) and recipe.get("kind") == "api":
+                    # the Python helper never runs api-only recipes: keystand (Deno) runs them in-helper
+                    return self._send(409, {"error": f"{site} is a kind: api recipe; this recipe needs keystand (Deno), "
+                                                       "which runs its http steps itself (keystand-py only drives the browser)"})
                 # {scope:NAME} in click text (an org or project the user picks) comes from --scope NAME=value.
                 if cmd == "get":
                     recipe, missing = render_scope(recipe, b.get("scope") if isinstance(b.get("scope"), dict) else {})

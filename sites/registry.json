@@ -760,6 +760,17 @@
         "https://gitlab.com/-/user_settings/personal_access_tokens"
       ]
     },
+    "polar": {
+      "domains": [
+        "api.polar.sh",
+        "polar.sh"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://polar.sh/auth.md",
+        "https://api.polar.sh/.well-known/oauth-authorization-server"
+      ]
+    },
     "fal": {
       "domains": [
         "fal.ai",

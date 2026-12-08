@@ -6,6 +6,7 @@
 // [HTTP status, body]. No body ever carries a key value.
 // deno-lint-ignore-file no-explicit-any
 import * as fs from "../core/fs.ts";
+import { apiMint } from "./apimint.ts";
 import { join } from "../core/path.ts";
 import { keyRegexOf } from "../learn/hooks.ts";
 import { pyMatch, SITE_RE } from "../core/patterns.ts";
@@ -263,26 +264,55 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
       h.inflightMint++;
       let r: Obj;
       try {
-        r = await h.dispatch("get", {
-          site,
-          recipe,
-          recipeMeta: meta,
-          label: lbl,
-          keyRegex,
-          policy: await jobPolicy(h.o.home, cwd ?? env.slice(0, env.lastIndexOf("/")), target), // the extension denies without it
-          manual: {
-            token: manualToken,
-            url: recipe.keysPage || recipe.startUrl || null,
-            prefix: recipePrefixRaw(recipe),
-          },
-          ...(tick && tick.length ? { perms: [...tick] } : {}),
-        }, {
-          profile: target,
-          site,
-          minEngine: need,
-          seconds: 360,
-          policyStart: cwd ?? env.slice(0, env.lastIndexOf("/")),
-        });
+        if (recipe.kind === "api" && Array.isArray(recipe.apiSteps)) {
+          // kind: "api" - no browser: the helper itself runs the recipe's declarative http steps (agent-auth
+          // signups like polar.sh). The same mint approval as a browser mint gates this (popup/terminal/trusted),
+          // and the pending row is already written; failures after a POST keep it for keystand sync.
+          const ok = await gatedApprove(h, {
+            kind: "api-mint",
+            site,
+            title: `Create a ${site} key through the site's API (recipe kind: api)`,
+            detail: `The helper signs up / creates a key at ${
+              String((recipe.apiSteps as Obj[])[0]?.url ?? "").slice(0, 80)
+            } and delivers it to your stores; the agent never sees it.`,
+          }, {
+            setting: "mint_approval",
+            trusted: (m) => m === "trusted",
+            profile: target,
+            cwd,
+            hostile: false,
+            terminalYes: b.terminal_yes === true,
+          });
+          if (!ok.ok) {
+            throw new MintFailed(403, {
+              error: `mint not approved: ${ok.why}`,
+              approved: false,
+              ...(ok.terminal ? { kind: "needs-terminal" } : {}),
+            }, false);
+          }
+          r = await apiMint(recipe, lbl, h.o.fetchFn ?? fetch);
+        } else {
+          r = await h.dispatch("get", {
+            site,
+            recipe,
+            recipeMeta: meta,
+            label: lbl,
+            keyRegex,
+            policy: await jobPolicy(h.o.home, cwd ?? env.slice(0, env.lastIndexOf("/")), target), // the extension denies without it
+            manual: {
+              token: manualToken,
+              url: recipe.keysPage || recipe.startUrl || null,
+              prefix: recipePrefixRaw(recipe),
+            },
+            ...(tick && tick.length ? { perms: [...tick] } : {}),
+          }, {
+            profile: target,
+            site,
+            minEngine: need,
+            seconds: 360,
+            policyStart: cwd ?? env.slice(0, env.lastIndexOf("/")),
+          });
+        }
       } finally {
         h.inflightMint--;
       }

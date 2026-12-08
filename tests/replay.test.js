@@ -59,7 +59,10 @@ const MOCK_GAPS = {
   railway: "first step's selector is a selector list (placeholder or form input); the mock builds one element per selector",
   runway: "the name field is found by a structural selector inside a dialog (section > form > div > input); the mock builds one element per selector",
   vercel: "an emailed security code arrives mid-mint (gmailCode); the mock has no inbox",
+  appwrite: "the mint's CSS selector list holds Playwright's :has-text (invalid CSS, so no match) and its text equals step 0's button; the mock has no dialog to prefer, so the text fallback finds step 0's button",
 };
+// kind "api" recipes (polar) mint with helper-side apiSteps: no browser steps, nothing to replay.
+const isApi = (site) => JSON.parse(fs.readFileSync(path.join(RECIPES, `${site}.json`), "utf8")).kind === "api";
 const SITES = fs.readdirSync(RECIPES).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)).sort();
 
 // The mark attribute is data-keystand-t (renamed from data-keyrack-t, 2026-12-06); accept either so this test
@@ -72,7 +75,7 @@ test("there is a mock dashboard for every first-party recipe (21+)", () => {
   for (const s of SITES) assert.ok(fs.existsSync(path.join(RECIPES, "v2", `${s}.json`)), `recipes/v2/${s}.json`);
 });
 
-for (const site of SITES) {
+for (const site of SITES.filter((x) => !isApi(x))) {
   test(`mock dashboard ${site}: v1 and v2 replays agree`, { todo: MOCK_GAPS[site] }, async () => {
     const v1r = JSON.parse(fs.readFileSync(path.join(RECIPES, `${site}.json`), "utf8"));
     // the v1 -> v2 conversion of the current v1 file (recipes/v2/ holds the same; tests/deno/convert_test.ts

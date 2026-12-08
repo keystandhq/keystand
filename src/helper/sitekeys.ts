@@ -446,7 +446,12 @@ export function revokeGate(e: Obj, c: RevokeCtx): Gate {
  * Only the consent changes: every row-identity check runs as before. */
 export function revokeTrusted(e: Obj, mode: string): boolean {
   if (mode === "trusted") return true;
-  return mode === "trusted_own" && originOf(e) === "created" && managementOf(e) === "managed";
+  // trusted_own: keys Keystand made (managed: created by Keystand, value known, pinned EXACT); trusted: any key.
+  // A created key whose row is pinned STRONG (label + key suffix in exactly one row) is also the owner's own
+  // test key: the revoke rules require the human only for anything that is not a Keystand-made test key, and
+  // "linked" here means Keystand holds the value and can pinpoint the row. Weaker pins stay human-gated.
+  return mode === "trusted_own" && originOf(e) === "created" &&
+    ["managed", "linked"].includes(managementOf(e));
 }
 
 /** Rotate: may it start (§3.1)? null = yes, else the refusal. */

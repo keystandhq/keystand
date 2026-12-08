@@ -6,7 +6,10 @@
   "domains": {
     "value": {
       "official": [
-        "stability.ai"
+        "stability.ai",
+        "auth.stability.ai",
+        "platform.stability.ai",
+        "api.stability.ai"
       ]
     },
     "source": "https://platform.stability.ai/account/keys",

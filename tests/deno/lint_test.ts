@@ -245,3 +245,14 @@ Deno.test("signIn: optional and strict, in v1 and v2 (docs/agent-sign-in.md)", a
     assert(lintV2(v1ToV2(await withSi(si)))[0].some((e) => e.startsWith(want)), `v2 ${want}`);
   }
 });
+
+Deno.test("lint: an api step's url must be on the recipe's domains (same string as the python twin)", async () => {
+  const polar = JSON.parse(await Deno.readTextFile(`${ROOT}/recipes/polar.json`));
+  const off = structuredClone(polar);
+  off.apiSteps[0].url = "https://evil.example.com/v1/agent/identity";
+  assertEquals(lintV1(off, "polar")[0], ["apiSteps[0].url: must be an https URL on the recipe domains"]);
+  const v2off = v1ToV2(off);
+  assertEquals(lintV2(v2off, "polar")[0], ["apiSteps[0].url: must be an https URL on the recipe domains"]);
+  // the repo's own polar recipe stays clean
+  assertEquals(lintV1(polar, "polar")[0], []);
+});

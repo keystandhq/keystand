@@ -32,7 +32,7 @@ export const SHARE_KEYS = [
   "permsAllowed", // engine 8: a shared checkPerms step needs its label list
 ];
 const SUB_KEYS: Record<string, string[]> = {
-  check: ["url", "header", "value", "method", "body"],
+  check: ["url", "header", "value", "method", "body", "bodyType"], // bodyType: form vs json - data, no secret
   revoke: ["rowButton", "rowButtonSelector", "rowText", "menuItem", "confirmButton", "confirmType", "nativeConfirm"],
   account: ["page", "url", "field"],
   expiry: ["days"],

@@ -93,7 +93,8 @@ export interface Approval {
     | "learn-finish"
     | "recipe-save"
     | "drive-mint"
-    | "drive-rowclick";
+    | "drive-rowclick"
+    | "api-mint";
   site: string | null;
   title: string; // what the human approves, in a sentence (helper-written; page text only inside quotes)
   detail?: string;

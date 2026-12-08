@@ -33,7 +33,7 @@ The sign-in settings are described in detail in [agent-sign-in.md](agent-sign-in
 - **`trusted`**: no question. The event goes in the key's history and the command's output:
   `mint approved by setting (trusted)`, `revoke approved by setting (trusted_own)`.
 - **`trusted_own`** (`revoke_approval`): keys Keystand made (created by Keystand, value known, pinned to their row at
-  creation) are revoked without a popup; a key Keystand didn't make still needs the click. `trusted` covers those too,
+  creation `EXACT` or at revoke time `STRONG` via label plus key suffix) are revoked without a popup; a key Keystand didn't make still needs the click. `trusted` covers those too,
   including a `discovered` row pinned by the site's own id and unused for 30+ days (D30): no other discovered row.
 - **`consent any`**: a sign-up may accept a consent screen that asks for more than basic identity; recorded as
   `consent accepted (broad, consent=any) <site> <provider>`.

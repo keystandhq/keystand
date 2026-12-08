@@ -87,6 +87,11 @@ Deno.test("old spelling: every repo v2 recipe in the keyrack spelling lints, con
     assertEquals(lintAny(was, site, { strict: true }), lintAny(now, site, { strict: true }), `${site}: lintAny`);
     assertEquals(v2ToV1(was), v2ToV1(now), `${site}: v2 -> v1`);
     assert(isV2Recipe(was), site);
+    if (now.kind === "api") {
+      // a kind: api recipe has no browser steps: its mint is the apiSteps POST the helper runs
+      assert((now.apiSteps ?? []).length > 0, `${site}: apiSteps`);
+      continue;
+    }
     assert(mintIndexV2(was) === mintIndexV2(now) && mintIndexV2(now) >= 0, `${site}: mint index`);
     assert(mintStepIndex(was) === mintStepIndex(now), `${site}: manual mint index`);
     assert(JSON.stringify(readOpV2(was)) === JSON.stringify(readOpV2(now)), `${site}: readKey op`);

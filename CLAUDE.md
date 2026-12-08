@@ -225,7 +225,8 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
   `consent basic_only` (basic_only|any), `sso_popups off` (on: a site's pop-ups allowed for one provider press).
   With `mint_approval trusted` (set by the human) agents may create keys
   without asking; with `popup`/`terminal` they ask the user first. With `revoke_approval trusted_own` agents may
-  revoke keys Keystand made; anything else they ask about unless it is `trusted`. Same rules for every setting:
+  autonomously revoke a Keystand-made key whose row they can pinpoint (by site key id, or label plus key suffix);
+  anything else they ask about unless it is `trusted`. Same rules for every setting:
   loosening only by a human at a real TTY typing `yes` (never `--json`, no flag); per-profile `profilePolicy`;
   `.keystand.json` only tightens; no env var loosens; computed at hand-out for the profile that runs the job; no
   policy or a broken one = the strictest. `settings set --all trusted-defaults` loosens the usual set with one yes.

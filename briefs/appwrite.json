@@ -6,12 +6,16 @@
   "domains": {
     "value": {
       "official": [
-        "appwrite.io"
+        "appwrite.io",
+        "cloud.appwrite.io"
       ]
     },
     "source": "https://cloud.appwrite.io/console/keys",
     "fetchedAt": "2026-12-08",
-    "confidence": "docs"
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-08"
+    }
   },
   "dashboard": {
     "value": {
@@ -20,8 +24,23 @@
     },
     "source": "https://cloud.appwrite.io/console/keys",
     "fetchedAt": "2026-12-08",
-    "confidence": "docs",
-    "note": "To be confirmed live in a learning run."
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-08"
+    },
+    "note": "Project Dashboard -> Overview -> View API Keys -> Create API Key -> reveals standard... token."
+  },
+  "keyFormat": {
+    "value": {
+      "prefix": null,
+      "note": "Secret API key"
+    },
+    "source": "https://appwrite.io/docs/advanced/authentication/api-keys",
+    "fetchedAt": "2026-12-08",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-08"
+    }
   },
   "envVars": {
     "value": {
@@ -41,6 +60,6 @@
     "source": "https://appwrite.io/docs/advanced/authentication/api-keys",
     "fetchedAt": "2026-12-08",
     "confidence": "docs",
-    "note": "To be verified live before the recipe is signed."
+    "note": "GET /v1/projects with X-Appwrite-Key header; returns 401 on invalid"
   }
 }
