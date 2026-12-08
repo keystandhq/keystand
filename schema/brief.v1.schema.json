@@ -505,6 +505,67 @@
     "notes": {
       "type": "string",
       "maxLength": 1000
+    },
+    "terms": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "url",
+        "checked",
+        "sha256",
+        "automation",
+        "botSignup",
+        "multipleAccounts",
+        "keyResale",
+        "quote"
+      ],
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "Terms of Service URL (official); API terms/AUP URLs live in the private snapshot"
+        },
+        "checked": {
+          "type": "string",
+          "description": "YYYY-MM-DD fetch date"
+        },
+        "sha256": {
+          "type": "string",
+          "description": "sha256 of the private snapshot file bytes"
+        },
+        "automation": {
+          "enum": [
+            "allowed",
+            "forbidden",
+            "silent"
+          ]
+        },
+        "botSignup": {
+          "enum": [
+            "allowed",
+            "forbidden",
+            "silent"
+          ]
+        },
+        "multipleAccounts": {
+          "enum": [
+            "allowed",
+            "forbidden",
+            "silent"
+          ]
+        },
+        "keyResale": {
+          "enum": [
+            "forbidden",
+            "silent"
+          ]
+        },
+        "quote": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "one short clause quote, most relevant"
+        }
+      },
+      "note": "Public facts only; the full snapshot lives in keystand-internal/terms/<site>/ (copyrighted text, never public)."
     }
   },
   "$defs": {
