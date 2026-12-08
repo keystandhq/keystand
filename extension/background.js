@@ -1896,12 +1896,22 @@ async function handleJob(job, opt = {}) {
           : ident.display ? x.display === ident.display
           : ident.textId ? ((x.textIds || []).includes(ident.textId) || squash(x.text).includes(ident.textId))
           : squash(x.text).includes(squash(ident.rowText)));
-        const gone = await retry(async () => {
+        // A list that is cached client-side (fal) keeps showing a deleted row: after a few seconds reload the page
+        // once (read-only) and look again. The row must be absent from a fresh load.
+        const goneCheck = () => retry(async () => {
           const rows = await inPage(t.id, listKeyRows);
           if (!Array.isArray(rows)) return null;
           const still = rows.filter(ours);
           return !still.length || still.every((x) => /revoked|inactive|disabled/i.test(x.text)) ? { ok: true } : null;
-        }, 10000);
+        }, 5000);
+        let gone = await goneCheck();
+        if (!gone) {
+          await chrome.tabs.reload(t.id).catch(() => {});
+          await sleep(500);
+          await waitLoaded(t.id).catch(() => {});
+          await stableRows(t.id, 10000).catch(() => {});
+          gone = await goneCheck();
+        }
         if (!gone && confirmUncertain) throw new RunError("step-failed", confirmUncertain + " — and the row is still on the page", where);
         if (!gone && await unhandled()) throw new RunError("confirm-unhandled", UNHANDLED, where);
         // Tab hygiene: a successful revoke closes its own tab (the row is gone, copies are cleaned);
