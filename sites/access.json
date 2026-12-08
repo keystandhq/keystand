@@ -1344,6 +1344,30 @@
     }
    ]
   },
+  "kimi": {
+   "endToEnd": "after-setup",
+   "signIn": [
+    "google",
+    "email-code"
+   ],
+   "signUp": [
+    "google",
+    "email-code"
+   ],
+   "blockers": [
+    "captcha"
+   ],
+   "humanSteps": [
+    "Sign in to Kimi once yourself (Google may ask for a passkey or Touch ID; the email route shows a CAPTCHA)"
+   ],
+   "checked": [
+    {
+     "by": "live-run",
+     "date": "2026-12-08",
+     "result": "signed in by hand; key made and read through the New API Key dialog; check valid; revoke not recorded (Actions menu items not visible to Keystand)"
+    }
+   ]
+  },
   "koyeb": {
    "endToEnd": "yes",
    "signIn": [

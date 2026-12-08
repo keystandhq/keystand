@@ -39,6 +39,7 @@ export const CHECK_HOSTS: readonly string[] = [
   "api.apify.com",
   "api.assemblyai.com",
   "api.braintrust.dev",
+  "api.moonshot.ai",
   "rest.alpha.fal.ai",
   "api.cerebras.ai",
   "api.clerk.com",
