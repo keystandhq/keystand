@@ -21,6 +21,7 @@ Code: `kgstores/policy.py`, `src/core/policy.ts` (values and rules), `src/cli/se
 | `revoke_approval` | `popup`, `trusted_own`, `trusted` | `popup` | an agent revoking a key, and rotating / replacing / linking / owning a key Keystand didn't make |
 | `delete_click_approval` | `popup`, `trusted` | `popup` | a drive `rowclick` on a delete/revoke-like button |
 | `recipe_review` | `popup`, `trusted` | `popup` | saving a learned or healed recipe the injection check flags for review |
+| `sso_popups` | off, on | off | a site whose "Sign in with ..." opens a pop-up window: on = Chrome allows pop-ups from that site's own address for the one provider press, then your own pop-up setting comes back ([agent-sign-in.md](agent-sign-in.md), "Popup sign-in") |
 | `consent` | `basic_only`, `any` | `basic_only` | which OAuth consent screens a sign-up may accept (still needs `sign_up` and `accept_terms`) |
 | `anonymous_telemetry` | off, on | on | the `keystand` CLI's anonymous usage events ([telemetry.md](telemetry.md)); per machine: never per Chrome profile, never part of a job's policy |
 
@@ -71,7 +72,8 @@ Type yes to allow all of these: yes
 ```
 
 `trusted-defaults` turns on `sign_in`, `sign_up`, `accept_terms`, `email_codes`, `magic_links`, and sets
-`mint_approval trusted`, `revoke_approval trusted_own`, `delete_click_approval trusted`. It does not set
+`mint_approval trusted`, `revoke_approval trusted_own`, `delete_click_approval trusted`, `trusted_clicks chooser`,
+`sso_popups on`. It does not set
 `consent any` or `recipe_review trusted`; set those one by one if you want them. Add `--profile EMAIL` for one profile.
 
 ## Hard limits (never settings)

@@ -407,6 +407,7 @@ fakeTest(
           "revoke_approval",
           "sign_in",
           "sign_up",
+          "sso_popups",
           "sso_providers",
           "trusted_clicks",
         ]);

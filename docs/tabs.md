@@ -34,12 +34,13 @@ Per work tab the extension keeps an event log from `chrome.tabs.onActivated`, `o
 ```
 tab: { session, active, window: {focused, state}, visibility, focused, discarded, frozen, loading, host,
        events: ["switched-away", "other-session", "moved-window", "replaced", "discarded", "shown", "restored",
-                "popup-opened", "popup-closed", "popup-blocked"] }
+                "popup-opened", "popup-adopted", "popup-closed", "popup-blocked"] }
 ```
 
 Sign-in popups (2026-12-08, [agent-sign-in.md](agent-sign-in.md#popup-sign-in-2026-12-08)): while `keystand signin`
 (or a get job's sign-in) watches a provider press, `chrome.tabs.onCreated` notes a tab whose `openerTabId` is the work
-tab; the work tab's log gets `popup-opened` when the routine adopts it, `popup-closed` when it is gone, and
+tab; the work tab's log gets `popup-opened` when the routine adopts it, `popup-adopted` when it takes over a provider
+popup that was already open from the work tab (the human's own press), `popup-closed` when it is gone, and
 `popup-blocked` when the page's `window.open` came back null. `keystand signin` answers carry the tab block. The popup
 itself is never a work tab: no drive command reaches it, only the provider routine. A blocked popup stops the sign-in
 with `signin: sso stopped (popup-blocked)`, a popup closed while the work tab is still a sign-in page with

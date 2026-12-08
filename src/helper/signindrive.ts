@@ -42,8 +42,9 @@ export function signinResult(d: unknown, s: { site: string; domains: string[] })
     ? "keystand snapshot (back on the site)"
     : events.includes("signin: sso stopped (popup-blocked)")
     ? "the site opens its sign-in in a popup window, and Chrome blocks a popup that a scripted press opens: the human " +
-      "presses the provider button and picks the account (or allows pop-ups for this site in Chrome, then keystand " +
-      "signin again), then keystand snapshot"
+      "presses the provider button (keystand signin then takes over the open popup and picks the account), or turns " +
+      "on keystand settings set sso_popups on at a terminal (pop-ups allowed for the site for that one press), then " +
+      "keystand signin again, then keystand snapshot"
     : "the human finishes signing in (or changes a setting at a terminal: keystand settings), then keystand snapshot";
   return out;
 }
