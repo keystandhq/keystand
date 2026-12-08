@@ -114,7 +114,10 @@ How it works (`tests/e2e/lib/`):
   light-DOM match), a copy of the create label in a closed `<details>`,
   late dialogs, a mint button disabled until typing, reveal behind "Show key", a mint that does nothing or fails,
   lazy rows, toasts with Undo, cookie banner, promo modal, a docs link named like the action, row Delete or row menus
-  with typed-confirmation dialogs; for `scenarios/rowpin.lab.js`: a `/home` overview page with a usage table before
+  with typed-confirmation dialogs; row "Actions" menus as UI kits draw them, appended to `<body>` and closed when the
+  window or the trigger loses focus (`dash.revoke.menuKit`: `antd` hover trigger and `li.ant-dropdown-menu-item`,
+  `radix` pointerdown trigger and `[data-radix-collection-item]`, `roleless` divs with no roles at all; Kimi,
+  2026-12-08; `scenarios/menus.lab.js`); for `scenarios/rowpin.lab.js`: a `/home` overview page with a usage table before
   the keys list, "created N seconds ago" that ticks, rows no attribute identifies, a first-click mint, rows showing
   only the last 4 characters, a v2 copy of the recipe, and a `/verify` page with six one-digit code boxes that take
   typed digits or only a paste).

@@ -353,6 +353,18 @@ export function snapshotPage(opts?: SnapshotOpts): Snapshot {
     const nm = squash(attr(el, "aria-label") || "") || squash(visibleText(el)) || squash(attr(el, "title") || "");
     return nm.length > 0 && nm.length <= 80;
   };
+  // A menu item a UI kit draws without a role (Kimi console's row "Actions" menu, 2026-12-08: the items never showed in
+  // snapshots): a Radix collection item, or an element whose own class names a menu/dropdown item or option
+  // (ant-dropdown-menu-item, x-dropdown-menu-item, arco-dropdown-option), holding no real control and a short name.
+  const MENU_ITEM_CLS = /(^|\s)[\w-]*(menu|dropdown)[-_]*(menu[-_]*)?(item|option)(?![\w-])/i;
+  const menuItemish = (el: any): boolean => {
+    if (NOT_CLICKISH.has(tag(el)) || el.shadowRoot) return false;
+    const cls = typeof el.className === "string" ? el.className : attr(el, "class") || "";
+    if (attr(el, "data-radix-collection-item") == null && !MENU_ITEM_CLS.test(cls)) return false;
+    if (hasCtl(el)) return false;
+    const nm = squash(attr(el, "aria-label") || "") || squash(visibleText(el)) || squash(attr(el, "title") || "");
+    return nm.length > 0 && nm.length <= 80;
+  };
   // An open modal (aria-modal, or a <dialog> shown with showModal): then aria-hidden on the rest of the page is real
   // (the modal covers it) and is kept. With no modal open, an aria-hidden container that holds controls is walked.
   let modalOpen: boolean | null = null;
@@ -478,7 +490,8 @@ export function snapshotPage(opts?: SnapshotOpts): Snapshot {
     }
     count++;
     let role = roleOf(n);
-    if ((!role || UPGRADABLE.has(role)) && clickish(n)) role = tag(n) === "a" ? "link" : "button";
+    if ((!role || UPGRADABLE.has(role)) && menuItemish(n)) role = "menuitem";
+    else if ((!role || UPGRADABLE.has(role)) && clickish(n)) role = tag(n) === "a" ? "link" : "button";
     const childItems = (): Item[] => {
       const out: Item[] = [];
       for (const k of rendered(n)) {

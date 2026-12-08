@@ -118,7 +118,14 @@ reveals counts as visible, while a decoy hidden with no such rule is still refus
 5. **Finish.** `keystand learn finish [--env-var V]` builds the recipe, lints it and saves it to
    `~/.keystand/recipes/<site>.json`. Add `keysPage`, `check` and `revoke` by hand where the recording can't infer
    them.
-6. **Verify.** `keystand learn test <site>` replays it up to the mint (`--done` after a real run). Then
+6. **Verify.** `keystand learn test <site>` replays it up to the mint, checks the test key and revokes its row when the
+   recipe can. A test key it can't revoke (no revoke steps, the row can't be pinned, the revoke failed) is never just
+   dropped: `readkey` is refused while learning, so `learn test` takes it from the extension and delivers it like any
+   key, to the recovery store (Keychain / secret-tool) with a ledger row, so it is tracked and revocable later; the
+   human deletes the row and runs `keystand forget <id> --revoked-by-hand` (which wants a proof), or `keystand revoke
+   <id>` once the recipe has a working revoke. `learn finish --no-test` does the same at once. With the Keychain off
+   there is nowhere to track it: the answer says so and the key stays in the extension for 30 minutes. Run `learn
+   test` within those 30 minutes. Then
    `keystand get <site> --new` and `keystand revoke <id> --yes`, and hit the site's API with the dead key: expect
    a 401/403.
 7. **Publish.** Copy `~/.keystand/recipes/<site>.json` into `recipes/`, add `domains`, set `learnedBy: "maintainer"`

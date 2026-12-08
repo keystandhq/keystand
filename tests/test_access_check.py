@@ -36,6 +36,15 @@ class AccessCheck(unittest.TestCase):
         self.assertTrue(bad(lambda d: d["sites"]["groq"].update(endToEnd="maybe")))
         self.assertTrue(bad(lambda d: d["sites"]["groq"]["signIn"].append("facebook")))
         self.assertTrue(bad(lambda d: d["sites"]["groq"]["blockers"].append("slow")))
+        # passkey (a provider's Touch ID / passkey page: the human finishes) is a known blocker
+        self.assertFalse(bad(lambda d: d["sites"]["serper"]["blockers"].append("passkey")))
+        self.assertIn("passkey", ac.BLOCKERS)
+
+    def test_kimi_is_one_site(self):
+        import json
+        doc = json.loads((ROOT / "sites" / "access.json").read_text())
+        self.assertNotIn("moonshot", doc["sites"], "moonshot is kimi (recipes/kimi.json, the registry)")
+        self.assertEqual(sorted(doc["sites"]["kimi"]["blockers"]), ["captcha", "passkey"])
         self.assertTrue(bad(lambda d: d["sites"]["groq"]["checked"][0].update(by="hunch")))
         self.assertTrue(bad(lambda d: d["sites"]["groq"]["checked"][0].update(date="Dec 5")))
 

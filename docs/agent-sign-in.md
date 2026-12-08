@@ -63,7 +63,13 @@ already enabled) doesn't count, and neither does a marketing box.
   拖动滑块, ...; in open shadow roots too) stops the run; an invisible reCAPTCHA alone (the corner badge, its script, a
   `data-size="invisible"` widget), a vendor's script, a hidden, parked or zero-size modal, an empty placeholder and a
   "protected by reCAPTCHA" notice are not a challenge and don't. See "A CAPTCHA after a press" below.
-- Phone or SMS verification, passkeys, authenticator-app codes.
+- Phone or SMS verification, passkeys, authenticator-app codes. A provider's passkey / WebAuthn / Touch ID page stops
+  the run at once with the fixed reason `passkey` ("the human finishes with Touch ID / a passkey"): by its URL (Google
+  `/v3/signin/challenge/pk` and `/sk`, GitHub `/sessions/two-factor/webauthn`, Microsoft `.../fido/...`), by a
+  passkey heading, or, on a provider page with no password field and no account list, by its words ("use your
+  fingerprint, face or screen lock", "security key", Touch ID, Windows Hello). Once a run has stopped for a passkey it
+  never presses the chooser (or anything else) again in that run, also not in a popup adopted while the human signs in
+  (Kimi, 2026-12-08: the run went chooser -> challenge/pk five times and ended `too-many-steps`).
 - Payment details, plan upgrades, billing pages.
 - A consent screen asking for more than basic identity (mail, drive, calendar, repository or org access, "act on your
   behalf" beyond the GitHub App header, offline access beyond Microsoft's basic sign-in; see the consent rules).

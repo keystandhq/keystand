@@ -19,9 +19,37 @@ import { runCli, type RunFn } from "../../src/helper/stores/runner.ts";
 allowTestRoots();
 FP.settings.defaultBackend = "file";
 
-const TOOLS = ["security", "secret-tool", "gh", "op", "vercel", "fly", "wrangler", "doppler", "supabase", "firebase"];
+const TOOLS = [
+  "security",
+  "secret-tool",
+  "gh",
+  "op",
+  "vercel",
+  "fly",
+  "flyctl",
+  "wrangler",
+  "doppler",
+  "supabase",
+  "firebase",
+];
 
-/** Fake CLI wrappers in <home>/fakebin (as tests/_kg.py) and a runner that only ever runs those. */
+/** Deno.test that restores PATH afterwards: makeFakes puts the test's fake CLIs first on PATH, because a store's
+ * readiness check looks its binary up on PATH (gh, fly, ...) before any call. With the fakes there, the test passes on
+ * a machine without the real tools and never finds them when they are installed. */
+function fakePathTest(name: string, fn: () => Promise<void>) {
+  Deno.test(name, async () => {
+    const saved = Deno.env.get("PATH");
+    try {
+      await fn();
+    } finally {
+      if (saved === undefined) Deno.env.delete("PATH");
+      else Deno.env.set("PATH", saved);
+    }
+  });
+}
+
+/** Fake CLI wrappers in <home>/fakebin (as tests/_kg.py), first on PATH for this test, and a runner that only ever
+ * runs those. */
 async function makeFakes(home: string): Promise<{ run: RunFn; state: string }> {
   const bin = `${home}/fakebin`, state = `${home}/fakestate`;
   await Deno.mkdir(bin, { recursive: true });
@@ -33,6 +61,7 @@ async function makeFakes(home: string): Promise<{ run: RunFn; state: string }> {
     );
     await Deno.chmod(`${bin}/${t}`, 0o755);
   }
+  Deno.env.set("PATH", `${bin}:${Deno.env.get("PATH") ?? "/usr/bin:/bin"}`); // restored by fakePathTest
   const run: RunFn = (argv, o = {}) => {
     const name = argv[0].slice(argv[0].lastIndexOf("/") + 1);
     if (!TOOLS.includes(name)) return Promise.reject(new Error(`test runner: ${name} isn't faked`));
@@ -55,7 +84,7 @@ async function py(code: string, input: unknown, home: string): Promise<any> {
 
 // ---------------- pure parts, against Python ----------------
 
-Deno.test("storeview: ts, rank, ptr_name, ptr_matches_target, recipe_names match Python", async () => {
+fakePathTest("storeview: ts, rank, ptr_name, ptr_matches_target, recipe_names match Python", async () => {
   const home = await tempHome();
   const times = [
     "2026-12-05T10:00:00Z",
@@ -119,7 +148,7 @@ function fakeStore(listBy: any, o: { values?: Record<string, string>; digestVeri
   return new F({});
 }
 
-Deno.test("storeview: certainty matches Python (value, digest, delivery, name+date, none)", async () => {
+fakePathTest("storeview: certainty matches Python (value, digest, delivery, name+date, none)", async () => {
   const home = await tempHome();
   const sha = await new Secret(KEY).sha256();
   const sha2 = await new Secret(KEY2).sha256();
@@ -222,7 +251,7 @@ async function markerRepo(root: string) {
   await gitIn(root, "remote", "add", "origin", "git@github.com:me/app.git");
 }
 
-Deno.test("projectscan + detect: same as Python project.scan and stores.detect on a fixture repo", async () => {
+fakePathTest("projectscan + detect: same as Python project.scan and stores.detect on a fixture repo", async () => {
   const home = await tempHome();
   const root = `${home}/repo`;
   await Deno.mkdir(root);
@@ -306,7 +335,7 @@ async function entry(w: World, ref: string) {
   return e!;
 }
 
-Deno.test("where: one key, JSON and text (live checks, scan, fingerprint)", async () => {
+fakePathTest("where: one key, JSON and text (live checks, scan, fingerprint)", async () => {
   const w = await world();
   const e = await entry(w, "svc-a");
   const d = await W.whereKey(w.fl, e, opts(w));
@@ -328,7 +357,7 @@ Deno.test("where: one key, JSON and text (live checks, scan, fingerprint)", asyn
   assertEquals((await entry(w, w.r.key_id.slice(0, 6))).id, e.id);
 });
 
-Deno.test("where: a changed copy is 'holds a different value now'", async () => {
+fakePathTest("where: a changed copy is 'holds a different value now'", async () => {
   const w = await world();
   await Deno.writeTextFile(`${w.proj}/.env`, `EXAMPLE_API_KEY=${KEY2}\n`);
   const d = await W.whereKey(w.fl, await entry(w, "svc-a"), opts(w, { scan: false }));
@@ -338,7 +367,7 @@ Deno.test("where: a changed copy is 'holds a different value now'", async () => 
   assertClean(JSON.stringify(d));
 });
 
-Deno.test("where: unknown and ambiguous references", async () => {
+fakePathTest("where: unknown and ambiguous references", async () => {
   const w = await world();
   const [e, prob, hits] = W.resolve(await w.fl.ledger.load(), "nope-label");
   assertEquals([e, hits.length], [null, 0]);
@@ -373,7 +402,7 @@ print(json.dumps(out))`,
   );
 });
 
-Deno.test("where --repo: names -> stores -> ledger keys, plus scan hits; text", async () => {
+fakePathTest("where --repo: names -> stores -> ledger keys, plus scan hits; text", async () => {
   const w = await world();
   await Deno.writeTextFile(`${w.proj}/main.py`, "import os\nos.environ['EXAMPLE_API_KEY']\n");
   const d = await W.whereRepo(w.fl, w.proj, opts(w));
@@ -389,7 +418,7 @@ Deno.test("where --repo: names -> stores -> ledger keys, plus scan hits; text", 
   assertClean(text);
 });
 
-Deno.test("where: backfill adds missing fingerprints (counts only)", async () => {
+fakePathTest("where: backfill adds missing fingerprints (counts only)", async () => {
   const w = await world();
   await w.fl.ledger.update(w.r.key_id, (x) => {
     delete x.fingerprint;
@@ -400,7 +429,7 @@ Deno.test("where: backfill adds missing fingerprints (counts only)", async () =>
   assert(!(await Deno.readTextFile(w.ledgerPath)).includes(KEY));
 });
 
-Deno.test("where: the ledger holds no paths and no value after where", async () => {
+fakePathTest("where: the ledger holds no paths and no value after where", async () => {
   const w = await world();
   await W.whereKey(w.fl, await entry(w, "svc-a"), opts(w));
   await W.whereRepo(w.fl, w.proj, opts(w));
@@ -408,7 +437,7 @@ Deno.test("where: the ledger holds no paths and no value after where", async () 
   assert(!text.includes(w.proj) && !text.includes(KEY));
 });
 
-Deno.test("where: text helpers (summary, text_scan) match Python on the same report", async () => {
+fakePathTest("where: text helpers (summary, text_scan) match Python on the same report", async () => {
   const home = await tempHome();
   const r = {
     key_id: "abcdef012345",
@@ -453,7 +482,7 @@ const S_UNREADABLE = "couldn't read: grant access";
 
 // tests/test_stores.py WhereRepoTest: storeview.whereRepo straight (no scan): env by fingerprint, fly by delivery,
 // a key the ledger doesn't know is an unknown copy.
-Deno.test("storeview.whereRepo: env fingerprint, fly delivery, unknown copy", async () => {
+fakePathTest("storeview.whereRepo: env fingerprint, fly delivery, unknown copy", async () => {
   const home = await tempHome();
   const kr = `${home}/.keyrack`, root = `${home}/repo`;
   await Deno.mkdir(kr);
@@ -490,7 +519,7 @@ Deno.test("storeview.whereRepo: env fingerprint, fly delivery, unknown copy", as
 });
 
 // tests/test_cli_stores.py test_where_shows_pointers_not_values: a failed delivery shows as pending, values never.
-Deno.test("where: pending deliveries and store descriptions in the text, no values", async () => {
+fakePathTest("where: pending deliveries and store descriptions in the text, no values", async () => {
   const home = await tempHome();
   const kr = `${home}/.keyrack`, proj = `${home}/proj`;
   await Deno.mkdir(kr);

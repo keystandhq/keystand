@@ -41,7 +41,8 @@
               "popup",
               "invite-only",
               "region",
-              "manual-review"
+              "manual-review",
+              "passkey"
             ]
           }
         },

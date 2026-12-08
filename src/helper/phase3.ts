@@ -600,6 +600,14 @@ export async function learnFinish(h: Helper, b: Obj): Promise<Res> {
   await fs.writeAtomic0600(path, prettyRecipe(recipe));
   const test = b.test !== false;
   const site = s.site;
+  // No live test to follow (--no-test) but the learn run made a key: track it now (ledger + recovery store), never
+  // leave it only in the extension's memory, where it would be gone in 30 minutes and nothing would know it exists.
+  let tracked: Obj | null = null;
+  if (!test && L.keySeen) {
+    const rt = await h.route(typeof b.profile === "string" ? b.profile : null, site);
+    const { trackLearnKey } = await import("./phase4.ts");
+    tracked = rt.error ? { status: "error", error: rt.error } : noKeys(await trackLearnKey(h, site, recipe, rt.target));
+  }
   return [200, {
     saved: shown(h, site),
     tier: "local",
@@ -611,12 +619,21 @@ export async function learnFinish(h: Helper, b: Obj): Promise<Res> {
     ...(checkProbe ? { checkProbe } : {}),
     risk,
     ...(review.approved ? { approved: true } : {}),
+    ...(tracked ? { testKey: tracked } : {}),
     next: test
       ? [{
         who: "agent",
         do: `keystand learn test ${s.site}`,
         why: "live test: replay to the mint (not clicked), check the key the learn run made, then revoke it " +
-          "(the human confirms the revoke)",
+          "(the human confirms the revoke); a test key it can't revoke goes to the ledger and the recovery store " +
+          "(tracked, revocable later). Run it within 30 minutes: the extension holds the key that long",
+      }]
+      : tracked?.status === "tracked"
+      ? [{
+        who: "human",
+        do:
+          `delete the test key's row on ${site}'s keys page, then keystand forget ${tracked.key_id} --revoked-by-hand`,
+        why: "the learn run's test key is tracked in the ledger; nothing revoked it on the site",
       }]
       : [],
     note: "saved to your own recipes only (user tier); `keystand recipe submit` shares it later",
@@ -685,32 +702,44 @@ export async function learnTest(h: Helper, b: Obj): Promise<Res> {
   const heldRows: string[] = Array.isArray(chk.data?.rows)
     ? chk.data.rows.filter((x: any) => typeof x === "string")
     : [];
-  if (chk.data?.held && heldRows.length === 1 && recipe.revoke && recipe.keysPage && b.done !== true) {
+  let failedRevoke: Obj | null = null;
+  if (chk.data?.held && heldRows.length === 1 && recipe.revoke && recipe.keysPage) {
     // Phase 4: the test key's row is pinned by the one new row learn mint saw: revoke it on the site
     const { revokeTestRow } = await import("./phase4.ts");
     out.revoke = await revokeTestRow(h, site, recipe, meta, rt.target, { display: heldRows[0] });
     if (out.revoke.status === "ok") await h.dispatch("learn-drop", { site }, { profile: rt.target, site, seconds: 20 });
-  } else if (chk.data?.held) {
+    else failedRevoke = out.revoke;
+  }
+  if (chk.data?.held && (failedRevoke || !out.revoke)) {
+    // The revoke isn't proven, so the key still exists on the site. It is never just dropped (that would leave a key
+    // Keystand made that nothing tracks): it goes through the normal delivery into the recovery store and the ledger,
+    // and the human deletes the row (or a later recipe revoke does). `--done` no longer drops it either: a human's
+    // word is not proof the row is gone; `keystand forget <id> --revoked-by-hand` checks for one.
+    const { trackLearnKey } = await import("./phase4.ts");
+    const tracked = await trackLearnKey(h, site, recipe, rt.target);
     const keysPage = recipe.keysPage ?? recipe.startUrl;
+    const row = `${(chk.data.rows ?? []).join(" / ") || "made just now (newest)"}`;
+    const id = tracked.status === "tracked" ? tracked.key_id : null;
     out.revoke = {
       status: "needs_human",
       human: human(
-        `Revoke the test key Keystand made while learning ${site}: open ${keysPage} and delete the row ` +
-          `${(chk.data.rows ?? []).join(" / ") || "made just now (newest)"}`,
-        `keystand learn test ${site} --done`,
+        `Revoke the test key Keystand made while learning ${site}: open ${keysPage} and delete the row ${row}`,
+        id ? `keystand forget ${id} --revoked-by-hand` : `keystand learn test ${site}`,
       ),
-      why: heldRows.length === 1
+      why: failedRevoke
+        ? `the recipe's revoke didn't finish (${String(failedRevoke.error ?? "error").slice(0, 160)})`
+        : heldRows.length === 1
         ? "the recipe has no revoke steps"
         : "the test key's row can't be pinned (learn mint saw " + heldRows.length + " new rows)",
+      tracked,
+      ...(failedRevoke ? { revokeError: failedRevoke } : {}),
     };
-    if (b.done === true) {
-      await h.dispatch("learn-drop", { site }, { profile: rt.target, site, seconds: 20 });
-      out.revoke = { status: "done-by-human", note: "the held test key was dropped from the extension" };
-    }
-  } else {out.revoke = {
+  } else if (!out.revoke) {
+    out.revoke = {
       status: "nothing-held",
       note: "no test key is held (the extension restarted, or it was dropped)",
-    };}
+    };
+  }
   const ok = out.replay.status === "ok" && out.check.valid !== false && out.revoke.status !== "error";
   out.status = ok ? (out.revoke.status === "needs_human" ? "needs_human" : "ok") : "error";
   return [200, noKeys(out)];

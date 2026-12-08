@@ -1355,16 +1355,28 @@
     "email-code"
    ],
    "blockers": [
-    "captcha"
+    "captcha",
+    "passkey"
    ],
    "humanSteps": [
-    "Sign in to Kimi once yourself (Google may ask for a passkey or Touch ID; the email route shows a CAPTCHA)"
+    "Create/sign in to your Kimi account once yourself (Google asks for Touch ID or a passkey; the email route shows a CAPTCHA)",
+    "After that Keystand reuses your session"
    ],
    "checked": [
     {
      "by": "live-run",
      "date": "2026-12-08",
      "result": "signed in by hand; key made and read through the New API Key dialog; check valid; revoke not recorded (Actions menu items not visible to Keystand)"
+    },
+    {
+     "by": "live-run",
+     "date": "2026-12-08",
+     "result": "Google sign-in reached the passkey challenge (Touch ID); the run looped between chooser and passkey page and ended too-many-steps"
+    },
+    {
+     "by": "public-page",
+     "date": "2026-12-08",
+     "result": "platform login: Continue with Google, email with Send code"
     }
    ]
   },
@@ -1702,31 +1714,6 @@
      "by": "public-page",
      "date": "2026-12-08",
      "result": "login: Google, GitHub, SSO, email; signup: Google, GitHub, SSO"
-    }
-   ]
-  },
-  "moonshot": {
-   "endToEnd": "yes",
-   "signIn": [
-    "google",
-    "email-code"
-   ],
-   "signUp": [
-    "google",
-    "email-code"
-   ],
-   "blockers": [],
-   "humanSteps": [],
-   "checked": [
-    {
-     "by": "live-run",
-     "date": "2026-12-08",
-     "result": "combined login/sign-up page with a terms checkbox (fixed since); retry in progress"
-    },
-    {
-     "by": "public-page",
-     "date": "2026-12-08",
-     "result": "platform login: Continue with Google, email with Send code"
     }
    ]
   },

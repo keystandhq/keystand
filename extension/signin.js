@@ -73,6 +73,18 @@ function signInWhere(url, domains) {
   return signInProvider(url) ? "provider" : null;
 }
 
+// A provider's passkey / WebAuthn / Touch ID page, by its URL: always the human's (CLAUDE.md hard limits). Google's
+// /v3/signin/challenge/pk (passkey) and .../challenge/sk (security key), GitHub's /sessions/two-factor/webauthn,
+// Microsoft's FIDO pages. Kimi, 2026-12-08: Google sent the run to challenge/pk after the chooser click; the routine
+// went back and clicked the chooser again five times and ended too-many-steps. Now the run stops at once with
+// "passkey" and never presses the chooser again (trySignIn). signInPage inlines the same pattern (it is serialised).
+const SIGNIN_PASSKEY_URL = /^https:\/\/(accounts\.google\.com\/(v\d\/)?signin\/(v\d\/)?challenge\/(pk|sk|webauthn|passkey)(\/|\?|#|$)|github\.com\/sessions\/two-factor\/(webauthn|passkeys?)(\/|\?|#|$)|(login\.microsoftonline\.com|login\.live\.com|login\.microsoft\.com)\/([^?#]*\/)?fido(\/|\?|#|$))/i;
+function signInPasskeyPage(url) {
+  return typeof url === "string" && SIGNIN_PASSKEY_URL.test(url);
+}
+// Plain words for a stop reason, appended to its event line (fixed text, never page text).
+const SIGNIN_HINTS = { passkey: "the human finishes with Touch ID / a passkey" };
+
 // One run event, fixed kinds only. kind "signin": {route, outcome: ok|stopped, reason}; "terms": {site, url};
 // "consent": {site, provider}. Anything not in the lists is dropped (never page text).
 function signInEvent(kind, o = {}) {
@@ -84,7 +96,7 @@ function signInEvent(kind, o = {}) {
     const signal = reason === "payment" && PAY_SIGNALS.includes(o.signal) ? o.signal : null;
     const wait = reason === "no-code" ? signInWaitFacts(o.wait) : null;
     return { event: "signin", route, outcome, ...(reason ? { reason } : {}), ...(signal ? { signal } : {}), ...(wait ? { wait } : {}), at,
-      line: `signin: ${route} ${outcome}${reason ? ` (${reason}${signal ? `: ${signal}` : ""})` : ""}` };
+      line: `signin: ${route} ${outcome}${reason ? ` (${reason}${signal ? `: ${signal}` : ""}${SIGNIN_HINTS[reason] ? `: ${SIGNIN_HINTS[reason]}` : ""})` : ""}` };
   }
   const site = typeof o.site === "string" && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(o.site) ? o.site : "unknown";
   if (kind === "terms") {
@@ -573,6 +585,12 @@ function signInPage(arg) {
       : null;
     if (paySignal) return "payment";
     if (heads.some((h) => PASSKEY.test(h))) return "passkey";
+    // A provider's passkey / WebAuthn / Touch ID page: by its URL (the same pattern as SIGNIN_PASSKEY_URL), or, on a
+    // provider page with no password field and no account list, by its words ("use your fingerprint, face or screen
+    // lock"); a GitHub login page's "Sign in with a passkey" button sits beside a password field and is not this.
+    if (/^https:\/\/(accounts\.google\.com\/(v\d\/)?signin\/(v\d\/)?challenge\/(pk|sk|webauthn|passkey)(\/|\?|#|$)|github\.com\/sessions\/two-factor\/(webauthn|passkeys?)(\/|\?|#|$)|(login\.microsoftonline\.com|login\.live\.com|login\.microsoft\.com)\/([^?#]*\/)?fido(\/|\?|#|$))/i.test(url)) return "passkey";
+    if (a.where === "provider" && !vis('input[type="password"]').length && !heads.some((h) => /^(choose|pick|select) an account\b/.test(h))
+      && /\b(use your passkey|use a passkey|sign in with (a |your )?passkey|use your (fingerprint|face|screen lock)|touch id|face id|windows hello|security key)\b/.test(bodyText)) return "passkey";
     // (a split code group's boxes are often type=tel: a code field, not a phone number)
     const tel = vis('input[type=tel], input[autocomplete^=tel], input[name*=phone i], input[id*=phone i]').filter((el) => !inGroup(el));
     if (tel.length || heads.some((h) => /\b(phone|sms|text message|mobile number)\b/.test(h))) return "phone";
@@ -1122,6 +1140,7 @@ function signInPopupWatch(mode) {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { signInPopupWatch, SIGNIN_PROVIDERS, SIGNIN_ROUTES, SIGNIN_REASONS, SIGNIN_DENY, signInPolicy, signInProviders, signInProvider,
+    signInPasskeyPage, SIGNIN_PASSKEY_URL, SIGNIN_HINTS,
     signInWhere, signInEvent, signInWaitFacts, signInTermsUrl, signInPage, signInSenderMatches, signInMagicMessage, signInMagicPick,
     signInGmailNewest, signInGmailLinks, signInSenderDomain, signInSiteLabels, signInNamesSite, signInCodeSender,
     signInGmailRows, SIGNIN_FREEMAIL };

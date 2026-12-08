@@ -63,6 +63,18 @@ test("learning jobs: mint needs a session and an on-site tab; no held key means 
   const c = await b.run({ cmd: "learn-check", args: { site: "mockdash", recipe: {} } });
   assert.deepStrictEqual(c.data, { held: false, valid: null, why: "no test key held" });
   assert.deepStrictEqual((await b.run({ cmd: "learn-drop", args: { site: "mockdash" } })).data, { dropped: false });
+  assert.deepStrictEqual((await b.run({ cmd: "learn-take", args: { site: "mockdash" } })).data, { held: false });
+});
+
+test("learn-take: the held test key goes to the helper once (for the ledger and the recovery store), then it's gone here", async () => {
+  const b = load();
+  const key = "mk_" + "fake1".repeat(8);
+  vm.runInContext("heldKeys", b.ctx).set("mockdash", { key, at: Date.now(), rows: ["row-new"] });
+  const r = await b.run({ cmd: "learn-take", args: { site: "mockdash" } });
+  assert.strictEqual(r.key, key);
+  assert.deepStrictEqual(r.data, { held: true, rows: ["row-new"] });
+  assert.deepStrictEqual((await b.run({ cmd: "learn-take", args: { site: "mockdash" } })).data, { held: false }, "one take only");
+  assert.strictEqual((await b.run({ cmd: "learn-take", args: { site: "other" } })).key, undefined);
 });
 
 test("heal: only steps up to and including the mint can become heal requests", () => {

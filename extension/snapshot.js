@@ -342,6 +342,15 @@ function snapshotPage(opts) {
     const nm = squash(attr(el, "aria-label") || "") || squash(visibleText(el)) || squash(attr(el, "title") || "");
     return nm.length > 0 && nm.length <= 80;
   };
+  const MENU_ITEM_CLS = /(^|\s)[\w-]*(menu|dropdown)[-_]*(menu[-_]*)?(item|option)(?![\w-])/i;
+  const menuItemish = (el) => {
+    if (NOT_CLICKISH.has(tag(el)) || el.shadowRoot) return false;
+    const cls = typeof el.className === "string" ? el.className : attr(el, "class") || "";
+    if (attr(el, "data-radix-collection-item") == null && !MENU_ITEM_CLS.test(cls)) return false;
+    if (hasCtl(el)) return false;
+    const nm = squash(attr(el, "aria-label") || "") || squash(visibleText(el)) || squash(attr(el, "title") || "");
+    return nm.length > 0 && nm.length <= 80;
+  };
   let modalOpen = null;
   const anyModal = () => {
     if (modalOpen !== null) return modalOpen;
@@ -468,7 +477,8 @@ function snapshotPage(opts) {
     }
     count++;
     let role = roleOf(n);
-    if ((!role || UPGRADABLE.has(role)) && clickish(n)) role = tag(n) === "a" ? "link" : "button";
+    if ((!role || UPGRADABLE.has(role)) && menuItemish(n)) role = "menuitem";
+    else if ((!role || UPGRADABLE.has(role)) && clickish(n)) role = tag(n) === "a" ? "link" : "button";
     const childItems = () => {
       const out = [];
       for (const k of rendered(n)) {

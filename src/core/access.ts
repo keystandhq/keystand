@@ -33,6 +33,7 @@ export const BLOCKERS = [
   "invite-only",
   "region",
   "manual-review",
+  "passkey",
 ] as const;
 export const END_TO_END = ["yes", "after-setup", "no"] as const;
 export const CHECKED_BY = ["public-page", "docs", "live-run", "second-check"] as const;
