@@ -6,7 +6,11 @@
   "domains": {
     "value": {
       "official": [
-        "www.deepl.com"
+        "deepl.com",
+        "auth.deepl.com",
+        "www.deepl.com",
+        "api-free.deepl.com",
+        "api.deepl.com"
       ]
     },
     "source": "https://www.deepl.com/pro-account/api-keys",
