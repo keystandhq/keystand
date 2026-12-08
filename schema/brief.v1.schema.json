@@ -565,7 +565,7 @@
           "description": "one short clause quote, most relevant"
         }
       },
-      "note": "Public facts only; the full snapshot lives in keystand-internal/terms/<site>/ (copyrighted text, never public)."
+      "description": "Public facts only; the full snapshot lives in keystand-internal/terms/<site>/ (copyrighted text, never public)."
     }
   },
   "$defs": {
