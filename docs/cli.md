@@ -79,7 +79,9 @@ keystand signin [--route sso|email|autofill|auto] [--email-from SENDER] [--json]
                                      # (SSO + this profile's account in the chooser, emailed code or link, a
                                      # Chrome-filled password; sign-up only with sign_up). Prints fixed events
                                      # (`signin: <route> ok|stopped (<reason>)`), never page text. --email-from: the
-                                     # code's sender when the recipe has no signIn.emailCode.from
+                                     # code's sender when the recipe has no signIn.emailCode.from; without it the
+                                     # email route finds the sender after its own send-code press and prints
+                                     # `sender: <domain>` (learn finish writes it into the recipe)
 keystand sync [<id>] [--json]          # retry failed deliveries/deletions (run inside the project for .env)
 keystand where <id|label> [--json] [--no-scan] [--no-git] [--repo [path]] [--in PATH...]
                                      # deliveries checked live + store listings + local scan (path/line/var/id only)

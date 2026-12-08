@@ -1003,7 +1003,11 @@ export class Helper {
     if (r.data && typeof r.data === "object" && "tab" in r.data) r.data.tab = tabBlock(r.data.tab);
     const stale = rt.target ? this.staleNote(rt.target) : null;
     if (stale && r.data && typeof r.data === "object") r.data.warning = stale;
-    if (cmd === "signin") return tup(200, signinResult(r.data, s));
+    if (cmd === "signin") {
+      const res = signinResult(r.data, s);
+      if (typeof res.sender === "string") await p3.noteCodeSender(this, s, res.sender);
+      return tup(200, res);
+    }
     if (r.data?.status === "login") r.data = loginAnswer(r.data, !!s.learn);
     if (signinFill) delete r.data?.typed;
     if (cmd === "fill" && r.data?.status === "ok" && !signinFill && !r.data?.signin) {

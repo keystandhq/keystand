@@ -26,6 +26,8 @@ const SIGNIN_REASONS = [
   // magic links (policy magic_links)
   "gmail-signed-out", "no-email", "wrong-sender", "message-stale", "no-link", "links-several", "link-off-domain",
   "link-not-https", "link-rejected",
+  // emailed-code sender discovery (no sender named): two candidate messages or two codes in one
+  "code-sender-ambiguous",
 ];
 
 // The policy a job carries (`keystand settings`; docs/agent-sign-in.md#settings). No policy (an older helper) is
@@ -93,6 +95,10 @@ function signInEvent(kind, o = {}) {
     // o.broad: more than basic identity, accepted only because the policy has consent = any
     const what = o.broad === true ? "broad, by setting" : "basic identity";
     return { event: `consent accepted (${what})`, site, provider, at, line: `consent accepted (${what}): ${site} ${provider}` };
+  }
+  if (kind === "sender") { // the emailed-code sender discovery found: its domain only, never the address
+    const domain = signInSenderDomain(o.domain);
+    return domain ? { event: "code sender", domain, at, line: `sender: ${domain}` } : null;
   }
   return null;
 }
@@ -185,11 +191,116 @@ function signInGmailLinks() {
     .map((a) => ({ href: String(a.href || a.getAttribute("href") || ""), text: String(a.textContent || "").replace(/\s+/g, " ").trim().slice(0, 200) }));
 }
 
+// ---------------- emailed-code sender discovery (docs/agent-sign-in.md "Finding the code's sender") ----------------
+// No sender named (the recipe's signIn.emailCode.from, --email-from), or the named one showed no code: after this run
+// pressed the site's send-code button, the profile's own Gmail search page (in:anywhere, so Spam too; `after:` the
+// press) is read once more, rows only. Exactly one message received after the press, whose sender name/address or
+// subject names the site, with exactly one code-shaped token in its subject or list snippet, gives the code and its
+// sender's domain; anything else stops with a fixed reason. No message is opened, nothing is clicked in Gmail, and
+// the rows never leave background.js: only the code (typed into the site) and the sender's domain (an event).
+
+// Free-mail and mail-service hosts: a sender there is a person (or anyone), never the site's own sender domain.
+const SIGNIN_FREEMAIL = ["gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "yahoo.com", "icloud.com",
+  "me.com", "aol.com", "proton.me", "protonmail.com", "qq.com", "163.com", "126.com", "gmx.com", "mail.com", "yandex.ru"];
+// Labels too generic to say which site a message is from.
+const SIGNIN_GENERIC_LABELS = ["www", "app", "api", "apps", "platform", "console", "dashboard", "portal", "cloud", "mail",
+  "email", "gmail", "google", "github", "microsoft", "login", "auth", "account", "accounts", "noreply", "support", "the",
+  "dev", "developer", "developers", "com", "net", "org", "inc", "team", "service", "services", "info", "news"];
+
+// A sender address or domain -> its domain (lower-case), or null. Never the part before the @.
+function signInSenderDomain(x) {
+  const s = String(x || "").trim().toLowerCase();
+  const d = s.includes("@") ? s.slice(s.lastIndexOf("@") + 1) : s;
+  if (d.length > 253 || !/^[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63})+$/.test(d) || /(^|\.)-|-(\.|$)/.test(d)) return null;
+  return d;
+}
+
+// The words a message from this site would carry: the site's name and each domain's registrable label
+// (platform.kimi.ai -> kimi, moonshot.cn -> moonshot, example.co.uk -> example), 3+ characters, not generic.
+function signInSiteLabels(site, domains) {
+  const out = new Set();
+  for (const w of String(site || "").toLowerCase().split(/[^a-z0-9]+/)) if (w.length >= 3) out.add(w);
+  for (const d of Array.isArray(domains) ? domains : []) {
+    const parts = String(d || "").toLowerCase().split(".").filter(Boolean);
+    if (parts.length < 2) continue;
+    const sld = parts.length >= 3 && /^(co|com|net|org|ac|gov|edu)$/.test(parts[parts.length - 2]) ? parts[parts.length - 3] : parts[parts.length - 2];
+    if (sld && sld.length >= 3) out.add(sld);
+  }
+  return [...out].filter((w) => !SIGNIN_GENERIC_LABELS.includes(w) && /^[a-z0-9-]+$/.test(w));
+}
+
+// Does the text name the site? A label of 4+ characters anywhere; a 3-character one as a whole word.
+function signInNamesSite(text, labels) {
+  const t = String(text || "").toLowerCase();
+  return labels.some((w) => w.length >= 4 ? t.includes(w) : new RegExp(`(^|[^a-z0-9])${w}([^a-z0-9]|$)`).test(t));
+}
+
+// rows: [{emails: [addresses], name, subject, snippet, at (ms, the row's own date)}] from signInGmailRows.
+// o: {site, domains, sentAt (ms: the send-code press), now, windowMin (default 5)}.
+// -> {code, sender (a domain)} or {reason: "no-code" | "code-sender-ambiguous"}. Pure.
+function signInCodeSender(rows, o = {}) {
+  const labels = signInSiteLabels(o.site, o.domains);
+  const sentAt = Number(o.sentAt), now = typeof o.now === "number" ? o.now : Date.now();
+  if (!labels.length || !Number.isFinite(sentAt)) return { reason: "no-code" };
+  const win = Math.min(15, Math.max(1, Number(o.windowMin) || 5)) * 60000;
+  // Gmail's row date has minutes only: a message in the press's own minute shows that minute (`after:` the press, in
+  // the search itself, keeps out one from earlier in that minute). A row with no readable date is never taken.
+  const floor = sentAt - (sentAt % 60000);
+  const fresh = (Array.isArray(rows) ? rows : []).filter((r) => r && typeof r.at === "number" && Number.isFinite(r.at) &&
+    r.at >= floor && r.at <= Math.min(now + 60000, sentAt + win));
+  const hits = fresh.filter((r) => {
+    const emails = Array.isArray(r.emails) ? r.emails.map((e) => String(e || "").toLowerCase()).filter(Boolean) : [];
+    return signInNamesSite(r.name, labels) || signInNamesSite(r.subject, labels) || emails.some((e) => signInNamesSite(e, labels));
+  });
+  if (!hits.length) return { reason: "no-code" };
+  if (hits.length > 1) return { reason: "code-sender-ambiguous" };
+  // From here on the one message is there: `final` says more waiting won't change the answer.
+  const r = hits[0];
+  const emails = [...new Set((r.emails || []).map((e) => String(e || "").toLowerCase()).filter(Boolean))];
+  if (emails.length !== 1) return { reason: "code-sender-ambiguous" }; // a conversation with several senders
+  const sender = signInSenderDomain(emails[0]);
+  if (!sender || !/^[^@\s]+@[^@\s]+$/.test(emails[0])) return { reason: "no-code", final: true };
+  if (SIGNIN_FREEMAIL.some((f) => sender === f || sender.endsWith("." + f))) return { reason: "no-code", final: true };
+  const codes = new Set();
+  for (const m of `${String(r.subject || "")} \n ${String(r.snippet || "")}`.matchAll(/(?<![0-9A-Za-z])\d{4,8}(?![0-9A-Za-z])/g)) codes.add(m[0]);
+  if (!codes.size) return { reason: "no-code", final: true };
+  if (codes.size > 1) return { reason: "code-sender-ambiguous" };
+  return { code: [...codes][0], sender };
+}
+
+// IN-PAGE (the Gmail search tab, ISOLATED world): each result row's sender(s), sender name, subject, list snippet and
+// date, for signInCodeSender only (it stays in background.js; nothing of it is logged, posted or kept). Reads the
+// search results page only: no row is opened, nothing is clicked. textContent (a background tab may never be painted).
+function signInGmailRows() {
+  const body = String((document.body && document.body.textContent) || "");
+  const signedIn = body.length > 0 && !/to continue to Gmail|sign in to continue/i.test(body.slice(0, 2000));
+  const txt = (el) => (el ? String(el.textContent || "").replace(/\s+/g, " ").trim() : "");
+  const rows = [];
+  for (const tr of [...document.querySelectorAll("tr.zA")].slice(0, 50)) {
+    const ems = [...tr.querySelectorAll("span[email]")];
+    const name = ems.map((e) => String(e.getAttribute("name") || e.textContent || "").trim()).join(", ").slice(0, 200);
+    const dt = tr.querySelector("td.xW span[title]") || tr.querySelector(".xW span[title]");
+    let at = null;
+    if (dt) {
+      const n = Date.parse(String(dt.getAttribute("title") || "").replace(/[  ]/g, " ").replace(/ at /, " "));
+      if (Number.isFinite(n)) at = n;
+    }
+    rows.push({
+      emails: ems.map((e) => String(e.getAttribute("email") || "")).filter(Boolean).slice(0, 5),
+      name,
+      subject: txt(tr.querySelector(".bog")).slice(0, 300),
+      snippet: txt(tr.querySelector(".y2")).replace(/^[-–—\s]+/, "").slice(0, 300),
+      at,
+    });
+  }
+  return { signedIn, rows };
+}
+
 // ---------------- in-page (self-contained) ----------------
 // arg: {where: "site"|"provider", provider, profile (the Chrome profile's email), providers (SSO to try, in order),
 //       listed (the providers the recipe's signIn.sso names: SSO with any other needs policy sign_up),
 //       domains, policy {sign_in, sign_up, accept_terms, email_codes, magic_links}, emailCode (the recipe configures
-//       a sender), code (an emailed code to type), signup (a sign-up this run started),
+//       a sender), discover (no sender needed for an emailed code: background.js finds it), code (an emailed code to type), signup (a sign-up this run started),
 //       tried {sso, autofill, email, code, link}}.
 // Returns {route, outcome: "clicked"|"filled"|"need-code"|"need-link"|"stopped", reason?, termsUrl?, provider?}.
 function signInPage(arg) {
@@ -829,7 +940,8 @@ function signInPage(arg) {
   // (c) an emailed code
   if (allow("email") && (codeFields.length || splitBoxes.length >= 4 || codeGroup)) {
     if (!pol.email_codes) return stop("email-code", "policy");
-    if (!a.emailCode) return stop("email-code", "email-code-unconfigured");
+    // no sender named: background.js finds it after the send-code press (signInCodeSender), or stops
+    if (!a.emailCode && !a.discover) return stop("email-code", "email-code-unconfigured");
     // the code field: one split-box group and no other code field, or exactly one code field and no stray boxes
     const singles = codeFields.filter((el) => !inGroup(el));
     const group = Array.isArray(codeGroup) && !singles.length ? codeGroup : null;
@@ -860,9 +972,9 @@ function signInPage(arg) {
     if (tried.link) return stop("magic-link", "link-rejected");
     return { route: "magic-link", outcome: "need-link" };
   }
-  // The profile's email, to get a code or a sign-in link sent (only when the recipe names the sender, and never
-  // with a password field)
-  if (allow("email") && !pw.length && a.emailCode && !tried.email) {
+  // The profile's email, to get a code or a sign-in link sent (when the recipe names the sender, or for a code with
+  // email_codes on: background.js then finds the sender itself; never with a password field)
+  if (allow("email") && !pw.length && (a.emailCode || (a.discover && pol.email_codes)) && !tried.email) {
     const em = vis('input[type=email], input[name=email], input[autocomplete~=email], input[autocomplete~=username]').filter((el) => !el.closest("[role=search]"));
     if (em.length === 1) {
       if (!pol.email_codes && !pol.magic_links) return stop("email-code", "policy");
@@ -972,5 +1084,6 @@ function signInPopupWatch(mode) {
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { signInPopupWatch, SIGNIN_PROVIDERS, SIGNIN_ROUTES, SIGNIN_REASONS, SIGNIN_DENY, signInPolicy, signInProviders, signInProvider,
     signInWhere, signInEvent, signInTermsUrl, signInPage, signInSenderMatches, signInMagicMessage, signInMagicPick,
-    signInGmailNewest, signInGmailLinks };
+    signInGmailNewest, signInGmailLinks, signInSenderDomain, signInSiteLabels, signInNamesSite, signInCodeSender,
+    signInGmailRows, SIGNIN_FREEMAIL };
 }

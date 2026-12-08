@@ -14,7 +14,7 @@ none.
 | Route | What Keystand does |
 |---|---|
 | "Sign in with Google / GitHub / Microsoft" | Clicks the provider button; in the provider's account chooser, picks the account this Chrome profile is signed in to (the profile email Keystand already reads). A consent screen is accepted only for basic identity (see below). |
-| Email code | The `gmailCode` mechanics read the newest code from the profile's own Gmail search page, from the recipe's `signIn.emailCode.from` sender only; the profile's email is typed into the site's email field to get it sent. |
+| Email code | The `gmailCode` mechanics read the newest code from the profile's own Gmail search page, from the recipe's `signIn.emailCode.from` sender; the profile's email is typed into the site's email field to get it sent. With no sender named (or none found from the named one), the run finds the sender itself among messages that arrived after its own send-code press ([below](#finding-the-codes-sender)). |
 | Magic link (setting `magic_links`, default off) | After the site says it emailed a sign-in link (or after the profile's email went into a lone email field), the `gmailCode` mechanics read the newest message from `signIn.emailCode.from`, received within `since` minutes (default 10). Exactly one https sign-in link on the recipe's `domains` (or a subdomain) in that one message is opened in the run's own tab; anything else stops (below). |
 | Password already filled by Chrome | If Chrome's password manager has filled the form on its own, click the sign-in button. Keystand never types, reads or stores a password (extensions can't read saved passwords, by design). |
 | Anything else | Wait for the human, as today: passkeys, authenticator-app 2FA codes, CAPTCHAs, SMS codes, unknown forms. |
@@ -83,7 +83,7 @@ clicks, recipe review, consent breadth) and the hard limits that are never setti
 | `sign_in` | on | the SSO click for a provider the recipe's `signIn.sso` lists, the chooser click (provider in `sso_providers`), the Chrome-filled password click |
 | `sign_up` | off | any sign-up step: SSO or the email route on a sign-up page, terms; **generic SSO** (a provider the recipe doesn't list: on an account made with a password it can create a second account); needed (with `accept_terms`) for consent |
 | `accept_terms` | off | ticking a terms/privacy checkbox and accepting a basic-identity consent in a sign-up (needs `sign_up`); accepting updated terms on an existing account (needs `sign_in`) |
-| `email_codes` | on | typing the profile's email and an emailed code (still only with the recipe's `signIn.emailCode.from`) |
+| `email_codes` | on | typing the profile's email and an emailed code (from the recipe's `signIn.emailCode.from`, or the one message from the site that arrived after the run's own send-code press: [Finding the code's sender](#finding-the-codes-sender)) |
 | `magic_links` | off | typing the profile's email and opening the one sign-in link the site emailed (only from the recipe's `signIn.emailCode.from`, only to the recipe's `domains`, in the run's tab) |
 | `sso_providers` | google, github, microsoft | which providers' buttons and choosers may be clicked |
 | `consent` | basic_only | `any`: a sign-up may also accept a consent screen asking for more than basic identity (still needs `sign_up` and `accept_terms`; recorded as `consent accepted (broad, consent=any)`) |
@@ -116,8 +116,8 @@ Rules (enforced and tested in both builds):
 
 - Recipe field `signIn` (optional, strict lint in both builds): `{ "sso": ["google", "github"], "emailCode": {
   "from": "…", "since": 10 } }`. `sso` lists providers to try in order (default all three, narrowed by the policy);
-  the email route runs only when `emailCode.from` names the sender (a code from an unknown sender could be another
-  service's code). No ENGINE bump: an older extension ignores the field and waits, as before. Magic links (added
+  `emailCode.from` names the code's sender; without it the email route still runs, with `email_codes` on, and takes a
+  code only under the discovery rules below (a code from an unknown sender could be another service's code). No ENGINE bump: an older extension ignores the field and waits, as before. Magic links (added
   2026-12-07) reuse `emailCode.from`/`since` and add no recipe field; the job's policy gains `magic_links`, which an
   older extension ignores (no magic links) and a job from an older helper lacks (off), so no ENGINE bump either.
 - The login detector follows CLAUDE.md "Login detection"; the run's first detected login page tries sign-in, then
@@ -160,6 +160,23 @@ Rules (enforced and tested in both builds):
     "Sign you in", "View/Read your (basic) profile", "View your email address", openid, profile or email. Mail, files,
     calendars, contacts, Teams, "read and write", directory, or offline access alone stops. An admin "consent on
     behalf of your organization" checkbox trips the word scan and stops.
+- <a id="finding-the-codes-sender"></a>**Finding the code's sender** (2026-12-08, Kimi: the real sender was neither
+  of the obvious domains). When the recipe/`--email-from` names no sender, or the named sender's search shows no code,
+  and this run itself pressed the site's send-code button (no press, no search: `no-code`), the profile's own Gmail
+  search page opens in a background tab: `in:anywhere -in:trash after:<the press, epoch seconds, minus 5>` (Spam
+  included, no `from:`), reloaded now and then for about a minute. Only the result rows are read (`signInGmailRows`:
+  sender address and name, subject, list snippet, date); no message is opened and nothing in Gmail is clicked. A row
+  counts when its date (Gmail's title, minutes only) is in the press's minute or later, at most 5 minutes after the
+  press (an undated row never counts), and its sender name, sender address or subject names the site: the site's name
+  or a domain's registrable label (`platform.kimi.ai` and `moonshot.cn` give `kimi` and `moonshot`; 3+ letters, not a
+  generic word like `app`, `mail`, `google`). Exactly one such row, from one sender address on a non-free-mail domain,
+  with exactly one 4-8 digit token in its subject and snippet, gives the code (typed into the site, as always) and the
+  sender's **domain** (never the address). Two such rows, several senders in one row, or two codes stop with
+  `code-sender-ambiguous`; none (or no code in the one row) with `no-code`. Never a guess. The rows stay inside
+  `signInCodeDiscover` (`extension/background.js`): not logged, posted or returned. The run records the domain as a
+  `code sender` event; `keystand signin` prints it as `sender: <domain>` (and `sender` in `--json`), keeps it for the
+  session's later `{code}` fills, and in a learning session `learn finish` writes it into the recipe as
+  `signIn.emailCode.from`. `email_codes` gates all of it; magic links still need a named sender.
 - Magic links (`magic_links` on, recipe `signIn.emailCode.from` set): the site's page must say a link was sent
   ("we sent you a sign-in link", "check your email for a link"). The Gmail search (the `gmailCode` URL: `from:` the
   sender, `after:` now minus `since`) opens in a background tab; only the newest row is looked at: its sender address
@@ -229,8 +246,9 @@ Added 2026-12-07 for recipe collection (`keystand` drive sessions and `keystand 
 - `keystand signin [--route sso|email|autofill|auto] [--email-from SENDER]` runs `trySignIn` on the session's tab
   (the routes above, in the same order; `--route` keeps only that route, terms follow any). It returns fixed events
   only (`signin: <route> ok|stopped (<reason>)`, `terms accepted: …`, `consent accepted (basic identity): …`), which
-  the helper re-validates. The email route needs a sender: the session recipe's `signIn.emailCode.from` or
-  `--email-from`. Sign-up only with `sign_up`, terms and consent only with `accept_terms` as well.
+  the helper re-validates. The email route takes its sender from the session recipe's `signIn.emailCode.from` or
+  `--email-from`; with neither (or nothing found from it) it finds the sender itself after its own send-code press
+  ([Finding the code's sender](#finding-the-codes-sender)) and prints `sender: <domain>`. Sign-up only with `sign_up`, terms and consent only with `accept_terms` as well.
 - On the site's own sign-in pages (on its domains; the recipe's `loginPatterns` or the login detector),
   `snapshot`/`look` work when the policy has `sign_in` on (`sign_up` on a sign-up page); password values are never
   in a snapshot. `click` needs the same, and is refused on a password field, a CAPTCHA/challenge, phone, payment or

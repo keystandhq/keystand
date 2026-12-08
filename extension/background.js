@@ -632,6 +632,36 @@ async function signInMagicLinkFetch(emailCode, domains) {
   }
 }
 
+// The emailed code when no sender is named (docs/agent-sign-in.md "Finding the code's sender"): the profile's own
+// Gmail search page in a background tab (in:anywhere, Spam included; after: the send-code press), its result rows
+// read again until a message that names the site arrives (about a minute, the search reloaded now and then), then
+// signInCodeSender decides: {code, sender (a domain)} or {reason}. No message is opened and nothing in Gmail is
+// clicked; the rows never leave this function (never logged, posted or returned), only the code and the domain.
+async function signInCodeDiscover(site, domains, sentAt, runTab) {
+  if (!(await consented())) return { reason: "policy" }; // no Gmail before the person agreed to automation
+  const after = Math.floor(sentAt / 1000) - 5; // a few seconds of clock skew; the row dates are checked again
+  const q = encodeURIComponent(`in:anywhere -in:trash after:${after}`).replace(/%20/g, "+").replace(/%3A/gi, ":");
+  const tab = await chrome.tabs.create({ url: `https://mail.google.com/mail/u/0/#search/${q}`, active: false });
+  try {
+    let last = { reason: "no-code" };
+    for (let i = 0; i < 40; i++) {
+      await sleep(1500);
+      const t = await chrome.tabs.get(tab.id).catch(() => null);
+      if (!t) return { reason: "no-code" };
+      if (t.url && t.url !== "about:blank" && !/^https:\/\/mail\.google\.com\//.test(t.url)) return { reason: "gmail-signed-out" };
+      const res = await inSignIn(tab.id, null, signInGmailRows).catch(() => null);
+      if (res && res.signedIn === false && !(res.rows || []).length) return { reason: "gmail-signed-out" };
+      last = signInCodeSender((res && res.rows) || [], { site, domains, sentAt, now: Date.now() });
+      if (last.code || last.reason !== "no-code" || last.final) return last;
+      if (i % 8 === 7) await chrome.tabs.reload(tab.id).catch(() => {}); // Gmail's search list doesn't always refresh itself
+    }
+    return last;
+  } finally {
+    chrome.tabs.remove(tab.id).catch(() => {});
+    if (runTab != null) chrome.tabs.update(runTab, { active: true }).catch(() => {});
+  }
+}
+
 // ---- SSO in a popup window (Jina, 2026-12-08; docs/agent-sign-in.md "Popup sign-in", docs/tabs.md) ----
 // The site's provider button calls window.open: the provider's chooser comes up in a popup window, the site's tab
 // stays where it is (often a login modal over an app page) and picks up the sign-in when the popup closes. While a
@@ -690,8 +720,8 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
   const providers = signInProviders(recipe, pol);
   const profile = await profileEmail();
   const tried = { sso: false, autofill: false, email: false, code: false, link: false, terms: 0, provUrl: null, provSame: 0 };
-  let code = null, signup = false, route = null;
-  const say = (r, outcome, reason, signal) => log.push(signInEvent("signin", { route: r, outcome, reason, signal }));
+  let code = null, signup = false, route = null, sentAt = 0; // sentAt: when this run pressed the site's send-code button
+  const say =(r, outcome, reason, signal) => log.push(signInEvent("signin", { route: r, outcome, reason, signal }));
   if (!pol.sign_in && !pol.sign_up) { say("none", "stopped", "policy"); return false; }
   // cur: the tab the routine works in: the run's own tab, or the provider's popup window while one is open
   let cur = tabId, popup = null;
@@ -750,7 +780,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
       await inPage(tabId, signInPopupWatch, "on").catch(() => null);
     }
     const r = await inSignIn(cur, { where, provider, profile, providers, listed, domains, signup, code, tried: { ...tried }, only,
-      emailCode: !!(cfg.emailCode && cfg.emailCode.from), trustedAt: onChooser,
+      emailCode: !!(cfg.emailCode && cfg.emailCode.from), discover: pol.email_codes === true, trustedAt: onChooser,
       policy: { sign_in: pol.sign_in, sign_up: pol.sign_up, accept_terms: pol.accept_terms, email_codes: pol.email_codes,
         magic_links: pol.magic_links, consent: pol.consent } }).catch(() => null);
     if (!r) { say(route || "none", "stopped", "page-error"); return false; }
@@ -792,9 +822,17 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
       await waitUrlChange(cur, t.url, 8000); // in a popup the press may close the window instead: that ends the wait too
     }
     if (r.outcome === "need-code") {
-      const out = await gmailFetch({ from: cfg.emailCode.from, since: cfg.emailCode.since || 10, want: "code" }, {}, tabId).catch(() => null);
-      if (!out || !out.code) { say("email-code", "stopped", "no-code"); return false; }
-      code = out.code;
+      const from = cfg.emailCode && cfg.emailCode.from;
+      const out = from ? await gmailFetch({ from, since: cfg.emailCode.since || 10, want: "code" }, {}, tabId).catch(() => null) : null;
+      if (out && out.code) { code = out.code; continue; }
+      // No sender named, or the named one showed no code: find it, only among messages after this run's own
+      // send-code press (none pressed: nothing to bound the search by, so stop).
+      if (!sentAt || !pol.email_codes) { say("email-code", "stopped", "no-code"); return false; }
+      const d = await signInCodeDiscover(recipe.site, domains, sentAt, tabId).catch(() => ({ reason: "no-code" }));
+      if (!d || !d.code) { say("email-code", "stopped", (d && d.reason) || "no-code"); return false; }
+      const ev = signInEvent("sender", { domain: d.sender });
+      if (ev && !log.some((e) => e.event === "code sender")) log.push(ev);
+      code = d.code;
       continue;
     }
     if (r.outcome === "need-link") { // signInPage checked policy magic_links and the recipe's sender
@@ -819,7 +857,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
     if (r.route === "sso") { tried.sso = true; signup = true; }
     if (r.route === "terms" && r.combined) tried.terms++;
     if (r.route === "autofill") tried.autofill = true;
-    if (r.route === "email-code" && r.outcome === "clicked") { tried.email = true; signup = true; }
+    if (r.route === "email-code" && r.outcome === "clicked") { tried.email = true; signup = true; sentAt = Date.now(); }
     if (r.route === "email-code" && r.outcome === "filled") { tried.code = true; code = null; }
     if ((r.route === "consent" || r.consent) && !r.returning && !log.some((e) => String(e.event).startsWith("consent accepted"))) {
       log.push(signInEvent("consent", { site: recipe.site, provider: r.provider, broad: r.broad === true }));
@@ -2689,7 +2727,7 @@ async function handleNextJob(job) {
             if (a.raw === "{email}") value = await profileEmail();
             else if (!ec.from) {
               inPage(t.id, KR6.clearMark, mark).catch(() => {});
-              throw new RunError("signin-refused", `fill ${a.ref} {code} refused: no sender (the recipe's signIn.emailCode.from); use keystand signin --route email --email-from SENDER`);
+              throw new RunError("signin-refused", `fill ${a.ref} {code} refused: no sender (the recipe's signIn.emailCode.from); use keystand signin --route email (it presses send-code itself and finds the sender), or --email-from SENDER`);
             } else {
               const out = await gmailFetch({ from: ec.from, since: ec.since || 10, want: "code" }, {}, t.id).catch(() => null);
               value = out && out.code ? String(out.code) : null;

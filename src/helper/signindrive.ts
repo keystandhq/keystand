@@ -3,7 +3,7 @@
 // the policy the helper computes for the pulling profile; these helpers shape what goes back to the agent: fixed
 // event lines re-validated here (never page text) and, on a sign-in page, what the policy allows and what to run.
 import type { Obj } from "../core/recipe/lint_v1.ts";
-import { history, signinSteps } from "../core/signin.ts";
+import { codeSender, history, signinSteps } from "../core/signin.ts";
 import * as P from "../core/policy.ts";
 
 export const SIGNIN_FILLS = ["{email}", "{code}"];
@@ -30,7 +30,12 @@ export function signinResult(d: unknown, s: { site: string; domains: string[] })
   const x = d && typeof d === "object" ? d as Obj : {};
   const events = [...signinSteps(x.events), ...history(x.events, s.site, s.domains).map(([k, det]) => `${k}: ${det}`)];
   const status = x.status === "ok" ? "ok" : "stopped";
+  // the emailed code's sender, found by the run itself (no sender named): a domain, for the recipe's
+  // signIn.emailCode.from (learn writes it)
+  const sender = codeSender(x.events);
+  if (sender) events.push(`sender: ${sender}`);
   const out: Obj = { status, route: SIGNIN_DRIVE_ROUTES.includes(x.route) ? x.route : "auto", events };
+  if (sender) out.sender = sender;
   if (status === "ok" && !events.length) out.note = "not on a sign-in page: nothing to do";
   if (x.tab && typeof x.tab === "object") out.tab = x.tab; // already tabBlock()-validated (fixed fields only)
   out.next = status === "ok"

@@ -50,7 +50,23 @@ export const REASONS = [
   "link-off-domain",
   "link-not-https",
   "link-rejected",
+  // emailed-code sender discovery (no sender named)
+  "code-sender-ambiguous",
 ];
+/** a sender domain (never an address): what `signIn.emailCode.from` takes */
+export const SENDER_DOMAIN_RE =
+  /^(?=.{4,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+
+/** The emailed-code sender the run found by itself (extension/signin.js signInEvent "sender"): its domain, else null. */
+export function codeSender(events: unknown): string | null {
+  if (!Array.isArray(events)) return null;
+  for (const ev of events.slice(0, MAX_EVENTS)) {
+    if (typeof ev !== "object" || ev === null || Array.isArray(ev) || ev.event !== "code sender") continue;
+    const d = typeof ev.domain === "string" ? ev.domain.toLowerCase() : "";
+    return SENDER_DOMAIN_RE.test(d) ? d : null;
+  }
+  return null;
+}
 const SITE_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const URL_RE = /^https:\/\/[A-Za-z0-9.-]+(\/[A-Za-z0-9._~/-]*)?$/;
 const MAX_EVENTS = 20;

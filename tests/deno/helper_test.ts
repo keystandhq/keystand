@@ -807,3 +807,54 @@ Deno.test("helper: drive on sign-in pages - every drive job carries the profile'
     await t.h.stop();
   }
 });
+
+// ---- emailed-code sender discovery (docs/agent-sign-in.md "Finding the code's sender") ----
+Deno.test("helper: signin found the code's sender -> `sender: <domain>`, kept for the session's {code} fills and the learned recipe", async () => {
+  const t = await boot();
+  let answer: any = null;
+  const fake = await pairFake(t, (job) => {
+    if (job.cmd === "signin") return answer;
+    return { data: { status: "ok", url: "https://platform.openai.com/x" } };
+  });
+  try {
+    await t.asCli("POST", "/learn/start", { site: "openai" });
+    // an address (a personal part) is never taken as the sender, only a domain
+    answer = {
+      data: {
+        status: "stopped",
+        route: "email",
+        events: [{ event: "code sender", domain: "person@mail.example.com", line: "sender: person@mail.example.com" }, {
+          event: "signin",
+          route: "email-code",
+          outcome: "stopped",
+          reason: "code-sender-ambiguous",
+        }],
+      },
+    };
+    const bad = await t.asCli("POST", "/drive/signin", { route: "email" });
+    assertEquals(bad.status, 200);
+    assertEquals(bad.body.events, ["signin: email-code stopped (code-sender-ambiguous)"]);
+    assert(!("sender" in bad.body) && !JSON.stringify(bad.body).includes("person@"));
+    assertEquals((await t.asCli("GET", "/learn")).body.emailFrom, undefined);
+    answer = {
+      data: {
+        status: "ok",
+        route: "email",
+        events: [
+          { event: "code sender", domain: "Mail.Moonshot.CN", line: "x" },
+          { event: "signin", route: "email-code", outcome: "ok", line: "x" },
+        ],
+      },
+    };
+    const ok = await t.asCli("POST", "/drive/signin", { route: "email" });
+    assertEquals(ok.status, 200);
+    assertEquals(ok.body.sender, "mail.moonshot.cn");
+    assertEquals(ok.body.events, ["signin: email-code ok", "sender: mail.moonshot.cn"]);
+    assertEquals((await t.asCli("GET", "/learn")).body.emailFrom, "mail.moonshot.cn", "learn finish writes it");
+    await t.asCli("POST", "/drive/snapshot", {});
+    assertEquals(fake.jobs.at(-1).args.session.signIn.emailCode.from, "mail.moonshot.cn", "later {code} fills use it");
+  } finally {
+    await fake.stop();
+    await t.h.stop();
+  }
+});

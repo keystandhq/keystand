@@ -257,7 +257,9 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
   delivers, replacing the pending ledger row. Popup runs without a token store the paste like `import`.
 - Never drive sensitive tabs (mail, banking, brokerage, calendar) beyond what a task needs. The `gmailCode` step
   only reads the profile's own Gmail search page for a verification code (and the magic-link route only the newest
-  message from the recipe's sender); mail/calendar/banking hosts are refused for drive and probe.
+  message from the recipe's sender; with no sender named, the email-code route reads only the search result rows
+  after its own send-code press and takes a code only from exactly one message naming the site, else stops:
+  docs/agent-sign-in.md "Finding the code's sender"); mail/calendar/banking hosts are refused for drive and probe.
 - The extension lives in the human's main Chrome profile. Claude in Chrome may be connected to a different profile;
   don't assume they're the same browser. Several profiles: the helper routes by profile and never guesses
   ([docs/cli.md](docs/cli.md#several-chrome-profiles)).

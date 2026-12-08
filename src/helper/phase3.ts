@@ -206,6 +206,16 @@ async function saveLearn(h: Helper, st: LearnState) {
   await fs.writeAtomic0600(learnFile(h, st.site), JSON.stringify(st, null, 2) + "\n");
 }
 
+/** `keystand signin` found the emailed code's sender (a domain): the session's later {code} fills use it, and a
+ *  learning session writes it into the recipe (signIn.emailCode.from) on learn finish. */
+export async function noteCodeSender(h: Helper, s: Session, domain: string) {
+  s.signIn = { ...(s.signIn ?? {}), emailCode: { ...(s.signIn?.emailCode ?? {}), from: domain } };
+  if (s.learn) {
+    s.learn.emailFrom = domain;
+    await saveLearn(h, s.learn);
+  }
+}
+
 export function learnView(s: Session) {
   const L = s.learn!;
   return {
@@ -217,6 +227,7 @@ export function learnView(s: Session) {
     steps: L.steps.map((x, i) => ({ i, ...describeStep(x) })),
     minted: L.minted,
     keySeen: L.keySeen,
+    ...(L.emailFrom ? { emailFrom: L.emailFrom } : {}),
     ...(s.hostile ? { hostile: s.hostile } : {}),
   };
 }
