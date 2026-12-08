@@ -21,7 +21,7 @@ import { maskFits, matchRows, siteId, squash } from "../core/rows.ts";
 import { CONFIRM_TYPE_RE, renderRowText } from "../core/recipe/lint_v1.ts";
 import { human, result } from "../core/result.ts";
 import { Flow, MintFailed, Project } from "./flow.ts";
-import { StoreError } from "./stores/base.ts";
+import { Secret, StoreError } from "./stores/base.ts";
 import { checkHostBaked, checkKey, preExpandForExtension } from "./check.ts";
 import {
   type Driver,
@@ -888,6 +888,63 @@ export async function revokeTestRow(
   return d.revoked
     ? { status: "ok", display: d.display ?? null }
     : { status: "error", error: "the row didn't go away" };
+}
+
+/** The test key a learn run made, when `learn test` couldn't revoke it on the site (no revoke steps, the row can't be
+ * pinned, or the revoke failed): taken out of the extension's memory (job `learn-take`; the key travels only to this
+ * helper on 127.0.0.1, as readkey's does) and delivered through the normal path, fl.recordNew to the recovery store
+ * (Keychain / secret-tool): a ledger row, so it is tracked like every key Keystand made, listed, and revocable later
+ * (`keystand revoke <id>` once the recipe can, or `keystand forget <id> --revoked-by-hand` with a proof after the human
+ * deletes the row). Without a recovery store it is left in the extension (30 minutes) and the human is told. The
+ * agent never sees the key; the answer carries the ledger id only. */
+export async function trackLearnKey(
+  h: Helper,
+  site: string,
+  recipe: Obj,
+  profile: string | null,
+): Promise<Obj> {
+  let fl: Flow;
+  try {
+    fl = await flowFor(h.o.home, { fetchFn: h.o.fetchFn });
+  } catch (x) {
+    if (x instanceof ConfigError) return { status: "error", error: `~/.keystand/config.json: ${x.message}` };
+    throw x;
+  }
+  try {
+    const to = fl.cfg.recovery();
+    if (!to) {
+      return {
+        status: "untracked",
+        why: "no recovery store (the Keychain is off), so the test key can't be tracked; it stays in the extension " +
+          "for 30 minutes and then is gone",
+      };
+    }
+    const r = await h.dispatch("learn-take", { site }, { profile, site, seconds: 20 });
+    const key = typeof r.key === "string" ? r.key.trim() : "";
+    delete r.key;
+    if (r.error || !key) return { status: "error", error: r.error ? String(r.error) : "no test key held" };
+    const proj = await Project.at(fl.cfg, { envFile: null });
+    const pl = await fl.plan(site, to, proj);
+    const varName = envvarOk(recipe?.envVar) ? recipe.envVar : `${site.toUpperCase().replaceAll("-", "_")}_API_KEY`;
+    const rk = (Array.isArray(recipe?.steps) ? recipe.steps : []).find((x: Obj) => isStep(x, "readKey"));
+    const prefix = typeof rk?.parameters?.prefix === "string" ? rk.parameters.prefix : "";
+    const res = await fl.recordNew(site, new Secret(key), pl, proj, varName, { profile, prefix, source: "learn" });
+    return {
+      status: ["ok", "partial"].includes(res.status) ? "tracked" : "error",
+      key_id: res.key_id ?? null,
+      store: to,
+      ...(res.status === "needs_human" || res.status === "error"
+        ? { error: res.human?.action ?? res.error ?? null }
+        : {}),
+    };
+  } catch (x) {
+    if (x instanceof ConfigError || x instanceof InvalidIdent || x instanceof StoreError) {
+      return { status: "error", error: (x as Error).message };
+    }
+    throw x;
+  } finally {
+    closeFlow(fl);
+  }
 }
 
 /** `learn test <site> --full`: mint with the learned recipe (the key stays in this process only, never stored),

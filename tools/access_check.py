@@ -15,7 +15,7 @@ END_TO_END = {"yes", "after-setup", "no"}
 METHODS = {"google", "github", "microsoft", "email-code", "magic-link", "password", "sso-enterprise"}
 BLOCKERS = {
     "password-only", "captcha", "phone", "payment", "paid-plan", "signups-closed", "account-link-password",
-    "cluster-or-project", "popup", "invite-only", "region", "manual-review",
+    "cluster-or-project", "popup", "invite-only", "region", "manual-review", "passkey",
 }
 CHECK_BY = {"public-page", "docs", "live-run", "second-check"}
 SITE_KEYS = {"endToEnd", "signIn", "signUp", "blockers", "humanSteps", "checked"}

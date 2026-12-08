@@ -156,6 +156,7 @@ const BLOCKER_TEXT: Record<string, string> = {
   "invite-only": "is invite-only",
   region: "isn't available in every region",
   "manual-review": "reviews new accounts by hand",
+  passkey: "asks for a passkey or Touch ID at sign-in (only you finish those)",
 };
 const SSO = ["google", "github", "microsoft"];
 

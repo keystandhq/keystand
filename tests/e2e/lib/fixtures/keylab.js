@@ -300,7 +300,9 @@ function renderRows() {
     while (tb.firstChild) tb.firstChild.remove();
     if (!rows.length) tb.append(h("tr", {}, h("td", { colspan: "4", text: "No API keys yet" })));
     rows.forEach(function (r) {
-      var actions = D.revoke.via === "menu"
+      var actions = D.revoke.via === "menu" && D.revoke.menuKit
+        ? kitTrigger(r)
+        : D.revoke.via === "menu"
         ? h("button", { "data-lab": "row-menu:" + r.id, "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": "Actions for " + r.name, onpointerdown: function (e) { openRowMenu(e.currentTarget, r); } }, "⋯")
         : h("button", { "data-lab": D.noRowIds ? "row-delete" : "row-delete:" + r.id, onclick: function () { openConfirm(r); } }, "Delete");
       // rowStyle "text" (Cartesia): no id attribute and no masked key; the row shows the site's own id as text
@@ -336,6 +338,72 @@ function openRowMenu(btn, r) {
   function pick() { closeAll(); btn.setAttribute("aria-expanded", "false"); openConfirm(r); }
   btn.setAttribute("aria-controls", menu.id);
   portal.append(menu);
+}
+// Row action menus as UI kits render them (Kimi console, 2026-12-08: "Actions" opened a menu whose items Keystand never
+// saw). Every kit appends its menu to <body> (not #portal), and the menu closes when the window or the trigger loses
+// focus (a tab switch, a focus move), as many kits do:
+//   antd     <button class="ant-btn">Actions</button>, no aria; a hover trigger (opens on mouseenter, 150 ms delay);
+//            body > div > div.ant-dropdown > ul.ant-dropdown-menu[role=menu] > li.ant-dropdown-menu-item[role=menuitem]
+//   radix    button[aria-haspopup=menu][data-state] opens on pointerdown; body > div[data-radix-popper-content-wrapper]
+//            > div[role=menu] > div[role=menuitem][data-radix-collection-item]; aria-controls only while open
+//   roleless a plain <button>Actions</button> that opens on mouseenter or mousedown; body > div.kx-dropdown >
+//            div.kx-dropdown-menu-item (no roles at all, cursor:pointer from the class)
+var kitOpen = null;
+function kitClose() { if (kitOpen) { kitOpen.menu.remove(); if (kitOpen.btn && D.revoke.menuKit === "radix") { kitOpen.btn.setAttribute("aria-expanded", "false"); kitOpen.btn.removeAttribute("aria-controls"); kitOpen.btn.setAttribute("data-state", "closed"); } kitOpen = null; } }
+window.addEventListener("blur", kitClose);
+function kitTrigger(r) {
+  var kit = D.revoke.menuKit;
+  if (kit === "radix") {
+    var b = h("button", { type: "button", "data-lab": "row-menu:" + r.id, "aria-haspopup": "menu", "aria-expanded": "false", "data-state": "closed", "aria-label": "Actions" }, "⋯");
+    b.addEventListener("pointerdown", function (e) { if (e.button === 0) kitOpenMenu(b, r); });
+    return b;
+  }
+  var t = h("button", { type: "button", class: kit === "antd" ? "ant-btn ant-dropdown-trigger" : "kx-btn", "data-lab": "row-menu:" + r.id }, "Actions");
+  var timer = null;
+  t.addEventListener("mouseenter", function () { clearTimeout(timer); timer = setTimeout(function () { kitOpenMenu(t, r); }, 150); });
+  if (kit === "roleless") t.addEventListener("mousedown", function () { kitOpenMenu(t, r); });
+  t.addEventListener("blur", function () { setTimeout(kitClose, 50); });
+  return t;
+}
+function kitOpenMenu(btn, r) {
+  if (kitOpen && kitOpen.btn === btn) return;
+  kitClose();
+  var kit = D.revoke.menuKit, rect = btn.getBoundingClientRect();
+  var pos = "position:absolute;left:" + Math.max(0, rect.left - 80) + "px;top:" + (rect.bottom + window.scrollY) + "px;z-index:70;background:#fff;border:1px solid #bbb;border-radius:6px;padding:4px";
+  function pick() { kitClose(); openConfirm(r); }
+  var labels = [["Edit", "menu-rename:" + r.id], [D.revoke.itemLabel || "Delete", "menu-revoke:" + r.id]];
+  var menu;
+  if (kit === "antd") {
+    var ul = h("ul", { class: "ant-dropdown-menu ant-dropdown-menu-root ant-dropdown-menu-vertical", role: "menu", tabindex: "0" });
+    labels.forEach(function (x) {
+      var li = h("li", { class: "ant-dropdown-menu-item", role: "menuitem", tabindex: "-1", "data-lab": x[1], style: "padding:6px 10px;cursor:pointer;list-style:none" }, h("span", { class: "ant-dropdown-menu-title-content", text: x[0] }));
+      if (x[1].indexOf("menu-revoke") === 0) li.addEventListener("click", pick);
+      ul.append(li);
+    });
+    menu = h("div", {}, h("div", { class: "ant-dropdown ant-dropdown-placement-bottomRight", style: pos }, ul));
+  } else if (kit === "radix") {
+    var id = "radix-:r" + r.id.slice(-4) + ":";
+    var content = h("div", { role: "menu", id: id, "data-state": "open", tabindex: "-1", "aria-orientation": "vertical" });
+    labels.forEach(function (x) {
+      var it = h("div", { role: "menuitem", tabindex: "-1", "data-radix-collection-item": "", "data-lab": x[1], style: "padding:6px 10px;cursor:pointer" }, x[0]);
+      if (x[1].indexOf("menu-revoke") === 0) it.addEventListener("click", pick);
+      content.append(it);
+    });
+    menu = h("div", { "data-radix-popper-content-wrapper": "", style: pos }, content);
+    btn.setAttribute("aria-controls", id);
+    btn.setAttribute("data-state", "open");
+  } else {
+    var box = h("div", { class: "kx-dropdown", style: pos });
+    labels.forEach(function (x) {
+      var it = h("div", { class: "kx-dropdown-menu-item", "data-lab": x[1], style: "padding:6px 10px;cursor:pointer" }, x[0]);
+      if (x[1].indexOf("menu-revoke") === 0) it.addEventListener("click", pick);
+      box.append(it);
+    });
+    menu = h("div", {}, box);
+  }
+  if (kit === "radix") btn.setAttribute("aria-expanded", "true");
+  document.body.append(menu);
+  kitOpen = { btn: btn, menu: menu };
 }
 function openConfirm(r) {
   if (dialogOpen) return; // state, not a second dialog (as React would render it)
@@ -448,7 +516,7 @@ function recipe(d, o = {}) {
     loginPatterns: ["/login", "/signup", "accounts.google.com"],
     signIn: { sso: ["google", "github", "microsoft"] },
     steps,
-    revoke: { rowButton: d.revoke.via === "menu" ? "Actions for" : "Delete", menuItem: d.revoke.via === "menu" ? "Revoke key" : null, confirmButton: "Delete key", ...(d.revoke.confirmType ? { confirmType: d.revoke.confirmType } : {}) },
+    revoke: { rowButton: d.revoke.via === "menu" ? (d.revoke.menuKit ? "Actions" : "Actions for") : "Delete", menuItem: d.revoke.via === "menu" ? (d.revoke.menuKit ? (d.revoke.itemLabel || "Delete") : "Revoke key") : null, confirmButton: "Delete key", ...(d.revoke.confirmType ? { confirmType: d.revoke.confirmType } : {}) },
   };
 }
 

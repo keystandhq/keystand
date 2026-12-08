@@ -489,7 +489,7 @@ function doStep(step) {
     if (step.autoConfirm != null) window.__ksAutoConfirm = step.autoConfirm;
     // What this click visibly opens (menus/popovers/dialogs): diagnostics for a press that opens and
     // instantly closes again (Base UI row menus toggle on click), and the guard for the plain branch below.
-    const OPENABLE = '[role=menu], [role=listbox], [role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]';
+    const OPENABLE = '[role=menu], [role=listbox], [role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open], .ant-dropdown, [data-radix-popper-content-wrapper]';
     const openNow = () => [...document.querySelectorAll(OPENABLE)].filter(visible).length;
     const openBefore = openNow();
     // The dialog the create click sits in: readKey/revealKey look there when the dialog shows the new key in place
@@ -547,6 +547,12 @@ function doStep(step) {
       // listbox, or dialog, the trailing click() would close it again. The arming click in listKeyRows
       // avoids this via the trigger's aria-expanded; controls without that attribute get the same guard
       // by counting what opened.
+      // The pointer arrives first, as a real one does (over/enter, then move): a hover-trigger dropdown (Ant Design's
+      // default, Kimi console's row "Actions", 2026-12-08) opens on mouseenter and ignores the press.
+      el.dispatchEvent(new P("pointerover", { ...o, ...p, buttons: 0 }));
+      el.dispatchEvent(new P("pointerenter", { ...o, ...p, buttons: 0, bubbles: false }));
+      el.dispatchEvent(new MouseEvent("mouseover", { ...o, buttons: 0 }));
+      el.dispatchEvent(new MouseEvent("mouseenter", { ...o, buttons: 0, bubbles: false }));
       el.dispatchEvent(new P("pointermove", { ...o, ...p, buttons: 0 }));
       el.dispatchEvent(new P("pointerdown", { ...o, ...p }));
       el.dispatchEvent(new MouseEvent("mousedown", o));
@@ -1138,7 +1144,7 @@ function describePage() {
   // Tag + disabled state, so a dead click is diagnosable from look alone (a disabled control still looks clickable).
   const tag = (el) => el.tagName.toLowerCase().replace(/^(\w*)$/, "<$1>") + (el.getAttribute("role") ? `[${el.getAttribute("role")}]` : "");
   const dead = (el) => { try { return el.disabled || el.getAttribute("aria-disabled") === "true" || el.closest("[aria-disabled=true], [data-disabled=true]") != null; } catch (_) { return false; } };
-  const clickables = [...new Set([...document.querySelectorAll("button, a, [role=button], [role=menuitem], [role=tab], input[type=submit], summary")]
+  const clickables = [...new Set([...document.querySelectorAll("button, a, [role=button], [role=menuitem], [role=menuitemradio], [role=menuitemcheckbox], [role=tab], input[type=submit], summary, .ant-dropdown-menu-item, [data-radix-collection-item], [class*=dropdown-menu-item], [class*=dropdown-item], [class*=dropdown-option]")]
     .filter(visible).map((el) => (dead(el) ? `${label(el)} ${tag(el)} DISABLED` : `${label(el)} ${tag(el)}`)).filter((l) => l.replace(/<\w+>(\[\w+\])?/, "").trim())
   )].slice(0, 120).map(mask);
   const inputs = [...document.querySelectorAll("input:not([type=hidden]), textarea, select")].filter(visible).map((el) => ({
@@ -1454,7 +1460,9 @@ async function listKeyRows(opts) {
     if (!btn) return { clicked: false, reason: "no matching button in that row" };
     // Context for revokeStep: our row, its name and display, every other row's name/display, the dialogs and
     // menus already open (so the confirmation this click opens is told apart from anything stale).
-    const DSEL = '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open], .ant-popconfirm, .ant-popover, .ant-modal-confirm, [role=menu], [role=listbox], .r8-dialog';
+    // (the menu containers UI kits draw: kept the same as revokeStep's MENU_SEL)
+    const DSEL = '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open], .ant-popconfirm, .ant-popover, .ant-modal-confirm, [role=menu], [role=listbox], .r8-dialog, '
+      + '[data-radix-popper-content-wrapper], .ant-dropdown, [class*=dropdown-menu], [class*=DropdownMenu], [class*=dropdown__menu], [class*=dropdown-content]';
     window.__ksRevoke = {
       row: row.el, trigger: btn, display: row.display, name: want.name || leafName(row.el), rowName: leafName(row.el),
       others: rows.filter((r) => r !== row).map((r) => ({ display: r.display, name: leafName(r.el) })),
@@ -1462,6 +1470,9 @@ async function listKeyRows(opts) {
       // hidden and UNHIDES the same node on click — a pre-existing node isn't stale if it was hidden
       // before our click (that's the one that opened).
       pre: [...document.querySelectorAll(DSEL)].map((d) => ({ d, was: !!visible(d) })),
+      // <body>'s own children before the click: a kit that renders its menu into a portal it appends to <body> (Ant
+      // Design, Arco, Kimi's console) opens a NEW one, or shows one it had hidden (revokeStep's portal scope)
+      preBody: document.body ? [...document.body.children].map((d) => ({ d, was: !!visible(d) })) : [],
     };
     if (want.autoConfirm != null) window.__ksAutoConfirm = want.autoConfirm;
     const seen = (window.__ksDialogs || []).length;
@@ -1477,7 +1488,30 @@ async function listKeyRows(opts) {
       trig.dispatchEvent(new MouseEvent("mouseup", { ...o, buttons: 0 }));
       if (trig.getAttribute("aria-expanded") !== "true") btn.click();
     } else {
+      // The pointer arrives first (over/enter), as a real one does: a hover-trigger row menu (Ant Design's default;
+      // Kimi's "Actions", 2026-12-08) opens on mouseenter and ignores the click.
+      const o = { bubbles: true, cancelable: true, composed: true, view: window, button: 0, buttons: 0 };
+      const P = typeof PointerEvent === "function" ? PointerEvent : MouseEvent;
+      const p = { pointerId: 1, pointerType: "mouse", isPrimary: true };
+      btn.dispatchEvent(new P("pointerover", { ...o, ...p }));
+      btn.dispatchEvent(new P("pointerenter", { ...o, ...p, bubbles: false }));
+      btn.dispatchEvent(new MouseEvent("mouseover", o));
+      btn.dispatchEvent(new MouseEvent("mouseenter", { ...o, bubbles: false }));
       btn.click();
+      // A row MENU (the recipe has a menuItem) that neither the hover nor the click opened: the press a mouse makes,
+      // once (kits that open on pointerdown/mousedown and have no aria-haspopup). Never for a plain row button: that
+      // one acts on its click, and a second gesture could act twice.
+      if (want.menu) {
+        const menuOpen = () => [...document.querySelectorAll(DSEL)].some((d) => visible(d) && !window.__ksRevoke.pre.some((x) => x.d === d && x.was))
+          || (document.body ? [...document.body.children] : []).some((d) => visible(d) && !window.__ksRevoke.preBody.some((x) => x.d === d && x.was));
+        await new Promise((r) => setTimeout(r, 400));
+        if (!menuOpen() && btn.isConnected) {
+          btn.dispatchEvent(new P("pointerdown", { ...o, ...p, buttons: 1 }));
+          btn.dispatchEvent(new MouseEvent("mousedown", { ...o, buttons: 1 }));
+          btn.dispatchEvent(new P("pointerup", { ...o, ...p }));
+          btn.dispatchEvent(new MouseEvent("mouseup", o));
+        }
+      }
     }
     // Did the trigger's dialog actually open? Diagnoses a confirm step that finds nothing: expanded=false
     // means the synthetic click never opened it (trust-gated library); expanded=true means it opened but
@@ -1587,15 +1621,34 @@ async function revokeStep(a) { try { // self-contained wrapper (no module refs i
               : { ok: true, dialogs: (window.__ksDialogs || []).slice(seen) };
   };
   const ITEMS = "[role=menuitem], [role=option], [role=menuitemradio], button, a, [role=button], li";
+  // Inside a menu the row button opened (never in the row itself): the items UI kits draw without a control role too
+  // (Ant Design li.ant-dropdown-menu-item, Radix [data-radix-collection-item], a roleless div.x-dropdown-menu-item).
+  const MENU_ITEMS = ITEMS + ", .ant-dropdown-menu-item, [data-radix-collection-item], [class*=menu-item], [class*=menuitem], [class*=MenuItem], "
+    + "[class*=dropdown-item], [class*=dropdown-option], [class*=menu-option], [tabindex], div, span";
+  // The menu containers UI kits draw (kept the same as listKeyRows' DSEL)
+  const MENU_SEL = "[role=menu], [role=listbox], [data-radix-popper-content-wrapper], .ant-dropdown, [class*=dropdown-menu], [class*=DropdownMenu], "
+    + "[class*=dropdown__menu], [class*=dropdown-content]";
   if (a.kind === "menu") {
     let scopes = [];
     const id = ctx.trigger && ctx.trigger.getAttribute && ctx.trigger.getAttribute("aria-controls");
     if (id) { const m = document.querySelector(`[id="${id.replace(/"/g, "")}"]`); if (m && visible(m)) scopes = [m]; }
-    if (!scopes.length) scopes = fresh("[role=menu], [role=listbox], [data-radix-popper-content-wrapper], .ant-dropdown, " + BOX);
-    if (!scopes.length && ctx.row.isConnected) scopes = [ctx.row];
+    // (an item whose class merely contains "dropdown-menu", e.g. x-dropdown-menu-item, is not a menu of its own)
+    if (!scopes.length) scopes = fresh(MENU_SEL + ", " + BOX).filter((d) => !/(menu|dropdown)[-_]*(item|option)/i.test(String(d.className || "")));
+    // A portal the click appended to <body> (or showed again): the newest open menu, when it has no role or kit class
+    // we know (Kimi's console, 2026-12-08). Only one that holds the item's label counts; two of them is a refusal.
+    if (!scopes.length && Array.isArray(ctx.preBody) && document.body) {
+      const was = new Map(ctx.preBody.filter((x) => x.d && x.d.isConnected).map((x) => [x.d, x.was]));
+      scopes = [...document.body.children].filter((d) => {
+        if (!visible(d) || was.get(d) === true || CONSENT_TXT.test(d.innerText || "")) return false;
+        if (/^(SCRIPT|STYLE|LINK|META|NOSCRIPT|TEMPLATE)$/i.test(d.tagName)) return false;
+        return best([...d.querySelectorAll(MENU_ITEMS)].filter(visible)).length > 0;
+      });
+    }
+    const inRow = !scopes.length && ctx.row.isConnected;
+    if (inRow) scopes = [ctx.row];
     if (scopes.length > 1) return { ok: false, refuse: true, why: `${scopes.length} menus opened` };
     if (!scopes.length) return { ok: false, why: "no menu opened" };
-    const t = best([...scopes[0].querySelectorAll(ITEMS)].filter(visible));
+    const t = best([...scopes[0].querySelectorAll(inRow ? ITEMS : MENU_ITEMS)].filter(visible));
     if (t.length > 1) return { ok: false, refuse: true, why: `${t.length} menu items match` };
     if (!t.length) return { ok: false, why: "menu item not found" };
     // The item's effect is judged against what was open BEFORE the item click: the menu the row button opened is
@@ -1689,6 +1742,16 @@ function openDialogs() {
   return [...document.querySelectorAll(sel)].filter((el) => visible(el) && !CONSENT_TXT.test(el.innerText || "")).length;
 }
 
+// What is open right now that a click could have opened (menus, popovers, dialogs, and <body>'s own visible children,
+// where UI kits put their portals): the drive click keeps the work tab shown when this grew, because many menus close
+// as soon as the window loses focus (the human's tab coming back would close the menu the agent just opened). Counts
+// only; self-contained (serialised into the page).
+function openPopups() {
+  const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+  const sel = '[role=menu], [role=listbox], [role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open], .ant-dropdown, [data-radix-popper-content-wrapper]';
+  return { open: [...document.querySelectorAll(sel)].filter(visible).length, kids: document.body ? [...document.body.children].filter(visible).length : 0 };
+}
+
 // Cloudflare account ids on dash.cloudflare.com (`cloudflare setup` when the token creator can't list accounts):
 // the account in the URL path and the account switcher's links. In-page, self-contained; reads hrefs and short link
 // text only, clicks nothing. cfAccountsFrom (background side) validates.
@@ -1726,6 +1789,6 @@ function cfAccountsFrom(raw) {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { KEY_SOURCE, keyRegExp, validateKey, clickUntil, looksLikeLogin, domSettled, pageFingerprint, hasSelector, reauthHit,
-    doStep, checkPerms, readKey, markPreMint, revealKey, describePage, listKeyRows, revokeStep, openDialogs, findLink,
+    doStep, checkPerms, readKey, markPreMint, revealKey, describePage, listKeyRows, revokeStep, openDialogs, openPopups, findLink,
     cfAccountLinks, cfAccountsFrom };
 }

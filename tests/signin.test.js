@@ -464,6 +464,121 @@ test("phone, passkey, authenticator and payment pages: stop", () => {
   assert.strictEqual(run(["body", ["h1", "Welcome"], ["input", { autocomplete: "cc-number" }]], LOGIN).res.reason, "payment");
 });
 
+// ---- passkey / WebAuthn / Touch ID pages on the providers (Kimi, 2026-12-08: Google's /v3/signin/challenge/pk) ----
+const PASSKEY_URLS = [
+  "https://accounts.google.com/v3/signin/challenge/pk?TL=placeholder&checkConnection=youtube&flowName=GlifWebSignIn",
+  "https://accounts.google.com/signin/v2/challenge/pk?flowName=GlifWebSignIn",
+  "https://accounts.google.com/v3/signin/challenge/sk?TL=placeholder",
+  "https://github.com/sessions/two-factor/webauthn",
+  "https://login.microsoftonline.com/common/fido/get?uiflavor=Web",
+  "https://login.live.com/fido/get",
+];
+const NOT_PASSKEY_URLS = [
+  GOOGLE_CHOOSER,
+  "https://accounts.google.com/v3/signin/accountchooser?continue=placeholder",
+  "https://accounts.google.com/v3/signin/challenge/pwd?TL=placeholder",
+  "https://accounts.google.com/v3/signin/challenge/pkx",
+  "https://github.com/login",
+  "https://github.com/sessions/two-factor/app",
+  "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=x",
+  "https://accounts.google.com.evil.example/v3/signin/challenge/pk",
+  "http://accounts.google.com/v3/signin/challenge/pk",
+  "https://app.example.com/challenge/pk",
+];
+
+test("passkey pages by URL: Google challenge/pk and /sk, GitHub webauthn, Microsoft FIDO; nothing else", () => {
+  for (const u of PASSKEY_URLS) assert.strictEqual(S.signInPasskeyPage(u), true, u);
+  for (const u of NOT_PASSKEY_URLS) assert.strictEqual(S.signInPasskeyPage(u), false, u);
+  assert.strictEqual(S.signInPasskeyPage(null), false);
+});
+
+test("Google's passkey challenge (account chip shown, no passkey heading): stops with passkey, the chip is never pressed", () => {
+  // what the run saw: the account's email in a chip (data-email), a vague heading, a Try another way link
+  const pk = ["body", ["h1", "Verify it's you"],
+    ["div", { "data-email": ME, role: "link", tabindex: "0", id: "chip" }, ["div", ME]],
+    ["p", "Use your fingerprint, face or screen lock to verify it's you"],
+    ["button", { id: "cont" }, "Continue"], ["button", { id: "other" }, "Try another way"]];
+  for (const url of PASSKEY_URLS.slice(0, 3)) {
+    const r = run(pk, url, { where: "provider", provider: "google" });
+    assert.deepStrictEqual([r.res.outcome, r.res.reason, r.clicks], ["stopped", "passkey", []], url);
+  }
+  // the same words on a provider page with an unrecognised URL: still a passkey stop (no password field, no account list)
+  const r2 = run(pk, "https://accounts.google.com/v3/signin/challenge/unknown", { where: "provider", provider: "google" });
+  assert.deepStrictEqual([r2.res.reason, r2.clicks], ["passkey", []]);
+  // GitHub's webauthn page isn't a provider sign-in page, but the stop line runs first there too
+  const gh = run(["body", ["h1", "Two-factor authentication"], ["button", "Use security key"]], "https://github.com/sessions/two-factor/webauthn", { where: "provider", provider: "github" });
+  assert.deepStrictEqual([gh.res.reason, gh.clicks], ["passkey", []]);
+  // Microsoft's "Face, fingerprint, PIN or security key"
+  const ms = run(["body", ["div", { role: "heading" }, "Sign in with a passkey"], ["p", "Face, fingerprint, PIN or security key"], ["button", "Next"]],
+    "https://login.microsoftonline.com/common/fido/get", { where: "provider", provider: "microsoft" });
+  assert.deepStrictEqual([ms.res.reason, ms.clicks], ["passkey", []]);
+  // the chooser itself is still a chooser, and a GitHub login page's "Sign in with a passkey" button beside a password
+  // field is the password stop, not a passkey one
+  assert.deepStrictEqual(run(chooser(ME), GOOGLE_CHOOSER).clicks, ["acct0"]);
+  const ghLogin = run(["body", ["h1", "Sign in to GitHub"], ["form", ["input", { type: "text", name: "login" }], ["input", { type: "password", name: "password" }],
+    ["button", { type: "submit" }, "Sign in"]], ["button", { id: "pk" }, "Sign in with a passkey"]], "https://github.com/login");
+  assert.deepStrictEqual([ghLogin.res.reason, ghLogin.clicks], ["provider-password", []]);
+});
+
+test("a passkey stop's event line says the human finishes it", () => {
+  const ev = S.signInEvent("signin", { route: "none", outcome: "stopped", reason: "passkey" });
+  assert.strictEqual(ev.reason, "passkey");
+  assert.strictEqual(ev.line, "signin: none stopped (passkey: the human finishes with Touch ID / a passkey)");
+});
+
+// background.js trySignIn: chooser -> challenge/pk once, then stop; a later try in the same run presses nothing.
+async function passkeyRun(pkUrl) {
+  const CHOOSE = "https://accounts.google.com/v3/signin/accountchooser?continue=placeholder";
+  const tab = { id: 7, windowId: 1, url: CHOOSE, status: "complete" };
+  const pages = [];
+  const chrome = {
+    storage: { local: { get: async (k) => ({ [k]: ({ consent: { version: "automation-1" } })[k] }), set: async () => {}, remove: async () => {} } },
+    action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
+    alarms: { create: () => {}, onAlarm: { addListener: () => {} } },
+    runtime: { onStartup: { addListener: () => {} }, onInstalled: { addListener: () => {} }, onMessage: { addListener: () => {} }, getManifest: () => ({ version: "0.2.0" }), id: "fakeid" },
+    identity: { getProfileUserInfo: async () => ({ email: ME }) },
+    cookies: { getAll: async () => [] },
+    tabs: { get: async () => tab, update: async () => tab, create: async () => tab, query: async () => [tab] },
+    windows: { update: async () => ({}) },
+    scripting: { executeScript: async (o) => {
+      const name = o.func && o.func.name;
+      if (name !== "signInPage") return [{ result: null }];
+      pages.push(tab.url);
+      // the chooser press sends the tab to the passkey page (and, before the fix, the page there was pressed again)
+      if (tab.url === CHOOSE) { tab.url = pkUrl; return [{ result: { route: "chooser", outcome: "clicked", provider: "google" } }]; }
+      tab.url = CHOOSE;
+      return [{ result: { route: "chooser", outcome: "clicked", provider: "google" } }];
+    } },
+    permissions: { contains: async () => false },
+  };
+  const ctx = vm.createContext({ chrome, console, URL, TextEncoder, TextDecoder, setTimeout: (f) => setImmediate(f), clearTimeout, Uint8Array, Uint32Array, atob, btoa,
+    crypto: globalThis.crypto, navigator: { userAgent: "test" }, fetch: async () => { throw new Error("down"); } });
+  ctx.self = ctx;
+  ctx.importScripts = (...files) => { for (const f of files) vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "extension", f), "utf8"), ctx, { filename: f }); };
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "extension", "background.js"), "utf8"), ctx, { filename: "background.js" });
+  const log = [];
+  const recipe = { site: "example", domains: ["example.com"], startUrl: "https://app.example.com/keys", signIn: { sso: ["google"] } };
+  const trySignIn = vm.runInContext("trySignIn", ctx);
+  const ok = await trySignIn(7, recipe, ALL, log);
+  const pagesFirst = pages.length;
+  tab.url = CHOOSE; // the human (or Google) shows the chooser again later in the same run
+  const again = await trySignIn(7, recipe, ALL, log);
+  return { ok, again, log, pagesFirst, pagesAfter: pages.length };
+}
+
+test("background: Google sends the run to challenge/pk -> passkey stop after one chooser press; never pressed again in the run", async () => {
+  const r = await passkeyRun("https://accounts.google.com/v3/signin/challenge/pk?TL=placeholder");
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(r.pagesFirst, 1, "one chooser press, the passkey page itself is never handed to signInPage");
+  const lines = r.log.filter((e) => e.event === "signin").map((e) => e.line);
+  assert.deepStrictEqual(lines, ["signin: none stopped (passkey: the human finishes with Touch ID / a passkey)"]);
+  assert.ok(!lines.some((l) => l.includes("too-many-steps")));
+  assert.strictEqual(r.again, false);
+  assert.strictEqual(r.pagesAfter, 1, "a later sign-in try in the same run presses nothing (not the chooser either)");
+  const gh = await passkeyRun("https://github.com/sessions/two-factor/webauthn");
+  assert.deepStrictEqual(gh.log.filter((e) => e.event === "signin").map((e) => e.reason), ["passkey"], "not off-domain");
+});
+
 const pwPage = (autofill, extra = []) => ["body", ["h1", "Log in"],
   ["form", ["input", { type: "email", name: "email" }], ["input", { type: "password", name: "password", ...(autofill ? { "is:autofill": true } : {}) }],
     ["button", { id: "signin", type: "submit" }, "Sign in"], ...extra]];

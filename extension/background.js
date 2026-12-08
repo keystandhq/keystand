@@ -872,6 +872,9 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
     log.push(signInEvent("signin", { route: r, outcome, reason, signal, wait }));
   };
   if (!pol.sign_in && !pol.sign_up) { say("none", "stopped", "policy"); return false; }
+  // This run already reached a passkey / Touch ID page: the human finishes it. Never press the chooser (or anything
+  // else) again in this run, also not in a provider popup adopted while the human signs in.
+  if (log.some((e) => e && e.event === "signin" && e.reason === "passkey")) return false;
   const site = recipe && recipe.site;
   // A CAPTCHA came up after this site's last send press: never press send again (see captchaAfterPress).
   const hold = await captchaHoldGet(site);
@@ -942,6 +945,9 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
     const t = await chrome.tabs.get(cur).catch(() => null);
     if (!t && popup) continue; // the popup closed meanwhile: handled at the top
     if (!t) { say(route || "none", "stopped", "page-error"); return false; }
+    // A provider's passkey / WebAuthn / Touch ID page (Google's /v3/signin/challenge/pk, GitHub's
+    // /sessions/two-factor/webauthn, Microsoft FIDO): stop now, before anything is looked at or pressed.
+    if (signInPasskeyPage(t.url)) { say("none", "stopped", "passkey"); return false; }
     const where = signInWhere(t.url, domains);
     // After the profile's email went in, the next page asks for a code or says a link was sent, whatever its URL.
     const awaitingEmail = tried.email && !tried.code && !tried.link;
@@ -2129,7 +2135,7 @@ async function handleJob(job, opt = {}) {
         tracePage(tr, "keys-page");
         if (tr) tr.steps++;
         const dialogsBefore = await inPage(t.id, openDialogs).catch(() => 0);
-        const r = await inPage(t.id, listKeyRows, { click: { ...ident, text: a.rowButton, selector: a.rowButtonSelector, autoConfirm: a.nativeConfirm,
+        const r = await inPage(t.id, listKeyRows, { click: { ...ident, text: a.rowButton, selector: a.rowButtonSelector, autoConfirm: a.nativeConfirm, menu: !!a.menuItem,
           expectDisplay: a.expectDisplay || null, expectRowText: a.expectRowText || null, name: a.name || null } });
         if (!r || !r.clicked) throw new RunError("revoke-refused", `Refused to revoke: ${(r && r.reason) || "page error"}`, where);
         const dialogs = [...(r.dialogs || [])];
@@ -3016,6 +3022,9 @@ async function handleNextJob(job, trace = null) {
           const pm = nextMints.get(a.session.site);
           if (pm && pm.tabId === t.id && Date.now() - pm.at < 30 * 60 * 1000) await inPage(t.id, KR6.markMasked).catch(() => 0);
         }
+        // what is open before a plain click (menus, popovers, <body>'s portals): if the click opened one, the tab stays
+        // shown afterwards (below)
+        const popsBefore = job.cmd === "click" && shown ? await inPage(t.id, openPopups).catch(() => null) : null;
         let r;
         try {
           if (signinFill && a.raw === "{code}") {
@@ -3035,6 +3044,13 @@ async function handleNextJob(job, trace = null) {
         const loaded = await waitLoaded(t.id);
         const st2 = await sessionState(loaded, a.session);
         const target = a.learn ? { target: learnElement(a.learn, tg) } : {};
+        // A click that opened a menu or popover (a row's "Actions"): the work tab stays shown. Many menus close when the
+        // window loses focus, so bringing the human's tab back would close it before the agent's next snapshot or click
+        // (Kimi console, 2026-12-08: the row menu's items never showed).
+        if (popsBefore) {
+          const popsAfter = await inPage(t.id, openPopups).catch(() => null);
+          if (popsAfter && (popsAfter.open > popsBefore.open || popsAfter.kids > popsBefore.kids)) { noteTab(t.id, "shown"); shown = null; }
+        }
         await restoreShown(shown);
         shown = null;
         const tb = await tabBlock(t.id, sid);
@@ -3263,6 +3279,15 @@ async function handleNextJob(job, trace = null) {
     }
     case "learn-drop":
       return { data: { dropped: heldKeys.delete(String(a.site)) } };
+    case "learn-take": {
+      // `learn test` couldn't revoke the test key on the site: the helper that asked (127.0.0.1, paired) tracks it in
+      // the ledger and the recovery store, as readkey's key goes to the stores. The key leaves memory here; it is never
+      // shown to the agent.
+      const held = heldKey(a.site);
+      if (!held) return { data: { held: false } };
+      heldKeys.delete(String(a.site));
+      return { key: held.key, data: { held: true, rows: held.rows } };
+    }
     case "webmcp-mint": {
       const { t, st } = await sessionTab(a);
       if (st === "login") return { data: LOGIN_WAIT };
@@ -3352,8 +3377,9 @@ const driveMints = new Map();
 // one per site, dropped after the key is read (or after 30 minutes).
 const nextMints = new Map();
 
-// Keys made while learning (learn-mint / webmcp-mint) are held here, in memory only, for the live test
-// (check, then the human revokes); never written to storage, never sent to a helper; gone after 30 minutes.
+// Keys made while learning (learn-mint / webmcp-mint) are held here, in memory only, for the live test (check, then
+// revoke); never written to storage. Sent to the helper only by learn-take, when learn test could not revoke the key
+// (the helper then tracks it in the ledger and the recovery store). Gone after 30 minutes.
 const heldKeys = new Map();
 function heldKey(site) {
   const h = heldKeys.get(String(site));
