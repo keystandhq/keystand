@@ -49,6 +49,11 @@ agent ──`keystand-py get virlo`──▶ helper (127.0.0.1:8799) ◀──lo
 
 ## Set up (5 min)
 
+Deno `keystand`: `keystand setup` once per machine (pairs the extension, approvals, telemetry, lets Claude Code run
+`keystand` without asking; [docs/setup.md](docs/setup.md)), then `keystand init` in each project and `keystand plan <sites>`.
+The Python build:
+
+
 1. `./keystand-py serve` in a terminal and leave it running.
 2. Chrome 137 or newer → `chrome://extensions` → Developer mode → **Load unpacked** → pick `extension/`. (After pulling changes, `./keystand-py reload`; an older loaded copy is refused with "update the Keystand extension".)
 3. Teach a site: log in to it, open its dashboard, click the Keystand icon → **Learn on this tab**, make an API key the normal way (click Copy if there is one), then **Save recipe**.

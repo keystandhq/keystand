@@ -1,6 +1,6 @@
 # Keystand CLI reference
 
-The command list of Keystand. The Deno `keystand` is the product and has every command below; the Python `keystand-py` (also `keyrack`) is the legacy build with the same commands and JSON schemas (differences: `tests/deno/DIFFERENCES.md`). Lines written `keystand-py` exist only in the legacy build: the Gmail API commands (`gmail`, D27; Keystand reads emailed codes with `gmail-code`), CSS-selector `fill`, `open --fresh` and the agent `screenshot` (the Deno drive surface is session-bound and works by snapshot refs). Deno-only commands (`pair`, `session`, `snapshot`, `debug`, `learn`, `heal`, `mcp`, `webmcp`, `brief`, `feed`, `gmail-code`, `discover`, `identify`, `link`, `track`, `replace`, `ledger` (status and the SQLite <-> ledger.json sync), `resolve`, `forget`, `plan`, `add`, `recipe convert|import`, `licenses`, `permissions`) are in [deno-build.md](deno-build.md). `--to` takes a store's own name or its product name: `--to 1password` is `op`, `--to bitwarden` is `bw`.
+The command list of Keystand. The Deno `keystand` is the product and has every command below; the Python `keystand-py` (also `keyrack`) is the legacy build with the same commands and JSON schemas (differences: `tests/deno/DIFFERENCES.md`). Lines written `keystand-py` exist only in the legacy build: the Gmail API commands (`gmail`, D27; Keystand reads emailed codes with `gmail-code`), CSS-selector `fill`, `open --fresh` and the agent `screenshot` (the Deno drive surface is session-bound and works by snapshot refs). Deno-only commands (`pair`, `session`, `snapshot`, `debug`, `learn`, `heal`, `mcp`, `webmcp`, `brief`, `feed`, `gmail-code`, `discover`, `identify`, `link`, `track`, `replace`, `ledger` (status and the SQLite <-> ledger.json sync), `resolve`, `forget`, `plan`, `add`, `setup` ([setup.md](setup.md)), `recipe convert|import`, `licenses`, `permissions`) are in [deno-build.md](deno-build.md). `--to` takes a store's own name or its product name: `--to 1password` is `op`, `--to bitwarden` is `bw`.
 
 ## Commands
 
@@ -40,6 +40,9 @@ keystand add <site> --browser [--profile EMAIL] [--wait SEC]
 keystand label <id|prefix> NEW [--json]  # rename in the ledger (keystand.label/1); unique per site+account among live keys
 keystand perms <key_id|site> [--set p1,p2] [--add p] [--rm p] [--scope k=v] [--unscope k] [--json]
                                      # show/record a key's perms and scope (not checked with the site)
+keystand setup [--json]               # (Deno) once per machine: helper + pairing, approvals, telemetry, and
+                                     # Bash(keystand:*) in Claude Code's permissions.allow after a TTY yes
+                                     # (--json / no terminal: report + snippet, writes nothing; docs/setup.md)
 keystand init [path] [--yes] [--json]  # scan a repo or app folder -> keys needed, vault, run command; writes .keystand.json on y/--yes
              [--store S] [--wiring runner|env] [--apply-wiring]
                                      # also: how secrets are stored/read now, a recommended store with reasons, the

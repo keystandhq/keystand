@@ -439,3 +439,12 @@ Deno.test("D34: add is TS only (add_test.ts, manual_test.ts cover it); a failed 
   const p4 = await Deno.readTextFile(`${ROOT}/src/cli/phase4.ts`);
   assert(p4.includes("withByHand(res, site)"), "get's result carries the by-hand routes");
 });
+
+Deno.test("D36: setup is TS only (setup_test.ts covers it); init's hint is dropped by the diff kit", async () => {
+  const py = await Deno.readTextFile(PY_SCRIPT);
+  assert(!/\bsub\.add_parser\("setup"/.test(py), "keystand-py has no setup (only `cloudflare setup`)");
+  const main = await Deno.readTextFile(`${ROOT}/src/cli/main.ts`);
+  assert(main.includes('case "setup":'), "keystand has setup");
+  const kit = await Deno.readTextFile(`${ROOT}/tests/deno/_diff4kit.ts`);
+  assert(kit.includes("first time on this machine"), "the diff kit normalises the init hint");
+});

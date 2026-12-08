@@ -4,6 +4,8 @@ Status: built in both builds (`kgstores/onboard.py` + `kgstores/transfer.py`; `s
 `src/cli/copy.ts`). `init` and `copy` keep parity; the differential tests in `tests/deno/init_up_test.ts` and
 `tests/deno/copy_test.ts` compare the two.
 
+First time on a machine: `keystand setup` ([setup.md](setup.md)); `init` (text) reminds you until it has run.
+
 The human's goal: `init` works on a repo or any folder, looks at **how** secrets are stored and read (never at a value),
 suggests something better with reasons, moves keys between systems without exposing them, and changes how the code gets
 its keys without breaking it.
