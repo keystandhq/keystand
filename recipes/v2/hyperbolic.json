@@ -40,10 +40,9 @@
     }
   ],
   "revoke": {
-    "rowButton": "Delete",
     "rowButtonSelector": "button",
     "confirmButton": "Revoke API Key",
-    "note": "Unverified live by recipe. Seen by hand: the row's only button (icon, no name) opens an 'Are you sure?' dialog naming the masked key (sk_live_ plus the last 4 characters), with Cancel and 'Revoke API Key'. Rows show only the last 4 characters of the key and the created date, so a row is pinned only by the creation diff (weak by mask alone: fewer than 6 characters visible)."
+    "note": "The row's only button (icon, no name) opens an Are you sure dialog naming the masked key, with Cancel and Revoke API Key."
   },
   "site": "hyperbolic",
   "domains": [
@@ -53,8 +52,8 @@
   "learnedBy": "agent",
   "learnedAt": "2026-12-08T00:00:00Z",
   "verified": {
-    "level": "minted",
+    "level": "lifecycle",
     "at": "2026-12-08",
-    "notes": "Live: already signed in; created with the first-click mint, read with the reveal (eye / copy) after the mint, stored. No check endpoint: the documented GET https://api.hyperbolic.ai/inference/v1/models answered unauthorised to keys this recipe made (account has no balance; cause unconfirmed), so no check is shipped. Revoke not proven: the row shows only 4 key characters, the creation diff did not pin it."
+    "notes": "Live: get --new minted a key (read with the reveal after the mint, stored), the creation diff pinned its row by the masked display (the row index React keys are ignored), then revoke clicked the row's icon button and Revoke API Key; the row was gone and store copies were deleted. No check endpoint (see earlier note)."
   }
 }
