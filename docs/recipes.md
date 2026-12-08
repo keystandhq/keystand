@@ -105,6 +105,11 @@ reveals counts as visible, while a decoy hidden with no such rule is still refus
 1. **Find the keys page.** `keystand open <url>`, then `snapshot` (or `look`) to see the page with numbered refs;
    `click <ref>` / `fill <ref> <value>` to move through Settings → API keys. `rows` checks that masked key rows are
    detected and shows which internal IDs exist. `keystand info <site>` shows what the site's brief already knows.
+   **Signing in:** when the login page offers provider SSO (Google, GitHub, Microsoft), prefer it over the
+   emailed-code route: `keystand signin --route sso`, and the recipe gets `signIn.sso`. Use `--route email` only when
+   no provider is offered: codes are slower, may land in Spam, and a site may put a CAPTCHA behind its Send code
+   button (Kimi), which stops the run for the human (`captcha`; Keystand won't press send again for that site for 15
+   minutes).
 2. **Start recording.** `keystand learn start <site> [--start-url U]`. Every `click`/`fill` from here is recorded as a
    v2 step from snapshot refs; `learn show` prints what's recorded, `learn undo` drops the last step.
 3. **Stop before the final "create" click unless the human has approved creating a key on that account.**

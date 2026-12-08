@@ -57,8 +57,12 @@ already enabled) doesn't count, and neither does a marketing box.
 ## Stop lines (the human's, always)
 
 - CAPTCHAs of any kind: never solved, never bypassed, never interacted with. A challenge actually shown (a visible
-  challenge iframe, the reCAPTCHA checkbox, an hCaptcha, Turnstile or Arkose widget) stops the run; an invisible
-  reCAPTCHA alone (the corner badge, its script, a `data-size="invisible"` widget) is not a challenge and doesn't.
+  challenge iframe, the reCAPTCHA checkbox, an hCaptcha, Turnstile or Arkose widget, a GeeTest, Aliyun, Tencent
+  TCaptcha or NetEase Yidun slider/puzzle, any shown element whose id or class names a captcha and holds a frame,
+  canvas, image, slider or puzzle, or a challenge's words: "drag the slider", "verify you are human", 安全验证,
+  拖动滑块, ...; in open shadow roots too) stops the run; an invisible reCAPTCHA alone (the corner badge, its script, a
+  `data-size="invisible"` widget), a vendor's script, a hidden, parked or zero-size modal, an empty placeholder and a
+  "protected by reCAPTCHA" notice are not a challenge and don't. See "A CAPTCHA after a press" below.
 - Phone or SMS verification, passkeys, authenticator-app codes.
 - Payment details, plan upgrades, billing pages.
 - A consent screen asking for more than basic identity (mail, drive, calendar, repository or org access, "act on your
@@ -207,6 +211,26 @@ Rules (enforced and tested in both builds):
   domains, origin + path]` and `consent accepted (basic identity): <site> <provider>`. The get result carries them
   (`signin`); both helpers re-validate them (`kgstores/signin.py`, `src/core/signin.ts`) and append them to the new
   key's ledger history.
+
+## A CAPTCHA after a press (2026-12-08)
+
+Kimi draws its slider CAPTCHA in a modal appended to the page only after "Send code" is pressed; the run didn't see it,
+waited for mail that was never sent and reported `no-code` twice, pressing Send code again on the second run. Now:
+
+- After every send press of the email route (an emailed code or a magic link) the run's tab is scanned for a shown
+  CAPTCHA for about 3 s (every 500 ms, the same stop-line check as above); after a provider press that neither
+  navigated nor opened a popup, briefly too; and once more right before any wait for mail (`need-code`,
+  `need-link`). A CAPTCHA shown stops the run at once: `signin: <route> stopped (captcha)`, no Gmail tab, no second
+  press. `keystand signin` tells the agent the human solves it and runs `keystand signin` again.
+- The site is then **held** for 15 minutes (`extension/background.js` `captchaHolds`, mirrored to
+  `chrome.storage.session`, never local storage): the next sign-in on that site never presses send again
+  (`signin: send not pressed again (...)`, `held` in the drive answer). If the CAPTCHA is still shown it stops with
+  `captcha` again, nothing pressed. If it is gone (the human solved it) the routine goes on from that press: it looks
+  for the code the press asked for (mail after that press only). A successful sign-in or the 15 minutes end the hold;
+  a human who wants a fresh code presses the site's own Send code.
+- A `no-code` stop carries only facts (`wait`: whether this run pressed send, that no CAPTCHA was seen after the
+  press, how many seconds the mail was watched, and whether no message naming the site arrived or one arrived
+  without a usable code), and `keystand signin` prints them as `why`. Never a guessed reason.
 
 ## Popup sign-in (2026-12-08)
 

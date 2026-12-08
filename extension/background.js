@@ -708,6 +708,44 @@ async function popupSettled(id, timeout = 8000) {
   return chrome.tabs.get(id).catch(() => null);
 }
 
+// ---- A CAPTCHA after a send / submit press (Kimi, 2026-12-08; docs/agent-sign-in.md "A CAPTCHA after a press") ----
+// A site may draw its CAPTCHA (often a slider in a modal appended to the page) only once the send-code button is
+// pressed. The page is scanned again for a few seconds after every such press and once more before any wait for
+// mail; a CAPTCHA shown stops the run (captcha, the human's). The site is then held for CAPTCHA_HOLD_MS: the next
+// sign-in on it never presses send again. Still shown: captcha again. Gone (the human solved it): the routine goes on
+// from that press (its code is the one to wait for). A successful sign-in or the hold's expiry ends it.
+const CAPTCHA_HOLD_MS = 15 * 60 * 1000;
+const captchaHolds = new Map(); // site -> {sentAt, at}: memory, mirrored to chrome.storage.session (a worker restart)
+async function captchaHoldGet(site) {
+  if (!site) return null;
+  let h = captchaHolds.get(site) || null;
+  if (!h) {
+    try { const st = await chrome.storage.session.get("signinCaptchaHold"); h = (st && st.signinCaptchaHold && st.signinCaptchaHold[site]) || null; } catch (_) { h = null; }
+  }
+  if (!h || !Number.isFinite(h.at) || !(Date.now() - h.at < CAPTCHA_HOLD_MS)) return null;
+  return h;
+}
+async function captchaHoldPut(site, h) {
+  if (!site) return;
+  if (h) captchaHolds.set(site, h); else captchaHolds.delete(site);
+  try {
+    const st = await chrome.storage.session.get("signinCaptchaHold");
+    const all = { ...((st && st.signinCaptchaHold) || {}) };
+    if (h) all[site] = h; else delete all[site];
+    await chrome.storage.session.set({ signinCaptchaHold: all });
+  } catch (_) { /* older Chrome: memory only */ }
+}
+// Is a CAPTCHA shown in the tab? Looks `polls` more times, 500 ms apart, for one that is still being drawn. Fixed answer
+// only (signInPage's probe: its stop line); a page that can't be read (mid-navigation) is looked at again.
+async function captchaAfterPress(tabId, where, polls) {
+  for (let i = 0; ; i++) {
+    const p = await inSignIn(tabId, { probe: true, where }).catch(() => null);
+    if (p && p.stop === "captcha") return true;
+    if (i >= polls) return false;
+    await sleep(500);
+  }
+}
+
 // A run landed on a login page: try the routes the job's policy allows, one page at a time, until the tab is on
 // the recipe's domains and no longer a login page (true) or something is the human's (false, after logging why).
 // `log` collects run events (fixed kinds only: signInEvent). Never clicks off the recipe's domains except the
@@ -721,8 +759,26 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
   const profile = await profileEmail();
   const tried = { sso: false, autofill: false, email: false, code: false, link: false, terms: 0, provUrl: null, provSame: 0 };
   let code = null, signup = false, route = null, sentAt = 0; // sentAt: when this run pressed the site's send-code button
-  const say =(r, outcome, reason, signal) => log.push(signInEvent("signin", { route: r, outcome, reason, signal }));
+  const say = (r, outcome, reason, signal, wait) => log.push(signInEvent("signin", { route: r, outcome, reason, signal, wait }));
   if (!pol.sign_in && !pol.sign_up) { say("none", "stopped", "policy"); return false; }
+  const site = recipe && recipe.site;
+  // A CAPTCHA came up after this site's last send press: never press send again (see captchaAfterPress).
+  const hold = await captchaHoldGet(site);
+  if (hold) {
+    await waitLoaded(tabId).catch(() => null);
+    const t0 = await chrome.tabs.get(tabId).catch(() => null);
+    const w0 = t0 ? signInWhere(t0.url, domains) : null;
+    log.push({ event: "send-held", at: new Date().toISOString(), line: "signin: send not pressed again (a CAPTCHA followed the last press)" });
+    if (w0 && await captchaAfterPress(tabId, w0, 0)) { say("email-code", "stopped", "captcha"); return false; }
+    tried.email = true; signup = true; sentAt = hold.sentAt;
+  }
+  const signedIn = () => { if (hold) captchaHoldPut(site, null); };
+  // a CAPTCHA after a press: stop; after a send press (an emailed code or link) the site is held too
+  const captchaStop = async (r) => {
+    if (r !== "sso" && sentAt) await captchaHoldPut(site, { sentAt, at: Date.now() });
+    say(r, "stopped", "captcha");
+    return false;
+  };
   // cur: the tab the routine works in: the run's own tab, or the provider's popup window while one is open
   let cur = tabId, popup = null;
   try {
@@ -747,7 +803,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
           await sleep(700);
           const st = await chrome.tabs.get(tabId).catch(() => null);
           if (!st) { say(route || "sso", "stopped", "page-error"); return false; }
-          if (st.status === "complete" && signInWhere(st.url, domains) === "site" && !(await isLoginPage(tabId, recipe).catch(() => true))) { say(route || "sso", "ok"); return true; }
+          if (st.status === "complete" && signInWhere(st.url, domains) === "site" && !(await isLoginPage(tabId, recipe).catch(() => true))) { signedIn(); say(route || "sso", "ok"); return true; }
         }
         say("sso", "stopped", "popup-closed");
         return false;
@@ -761,7 +817,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
     const where = signInWhere(t.url, domains);
     // After the profile's email went in, the next page asks for a code or says a link was sent, whatever its URL.
     const awaitingEmail = tried.email && !tried.code && !tried.link;
-    if (!popup && where === "site" && route && !awaitingEmail && !(await isLoginPage(tabId, recipe))) { say(route, "ok"); return true; }
+    if (!popup && where === "site" && route && !awaitingEmail && !(await isLoginPage(tabId, recipe))) { signedIn(); say(route, "ok"); return true; }
     if (!where) { say(route || "none", "stopped", "off-domain"); return false; }
     const provider = where === "provider" ? signInProvider(t.url) : null;
     const listed = Array.isArray(cfg.sso) ? cfg.sso.filter((x) => SIGNIN_PROVIDERS.includes(x)) : [];
@@ -795,6 +851,8 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
         log.push({ event: "signin-step", step: n + 1, where, route: "sso", outcome: "clicked", at: new Date().toISOString() });
         say("sso", "stopped", "popup-blocked");
         return false;
+      } else if (!after.nav && !after.gone && await captchaAfterPress(tabId, where, 2)) {
+        return captchaStop("sso"); // the provider press brought up a CAPTCHA on the site's page instead
       }
     }
     if (watching) {
@@ -822,20 +880,29 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
       await waitUrlChange(cur, t.url, 8000); // in a popup the press may close the window instead: that ends the wait too
     }
     if (r.outcome === "need-code") {
+      // never wait for mail behind a CAPTCHA: the code isn't sent until the human solves it
+      if (await captchaAfterPress(cur, where, 2)) return captchaStop("email-code");
+      const waitFrom = Date.now();
+      const facts = (mail) => ({ pressed: !!sentAt, captcha: "not-seen", seconds: Math.round((Date.now() - waitFrom) / 1000), mail });
       const from = cfg.emailCode && cfg.emailCode.from;
       const out = from ? await gmailFetch({ from, since: cfg.emailCode.since || 10, want: "code" }, {}, tabId).catch(() => null) : null;
       if (out && out.code) { code = out.code; continue; }
       // No sender named, or the named one showed no code: find it, only among messages after this run's own
       // send-code press (none pressed: nothing to bound the search by, so stop).
-      if (!sentAt || !pol.email_codes) { say("email-code", "stopped", "no-code"); return false; }
+      if (!sentAt || !pol.email_codes) { say("email-code", "stopped", "no-code", null, facts(from ? "none" : "not-searched")); return false; }
       const d = await signInCodeDiscover(recipe.site, domains, sentAt, tabId).catch(() => ({ reason: "no-code" }));
-      if (!d || !d.code) { say("email-code", "stopped", (d && d.reason) || "no-code"); return false; }
+      if (!d || !d.code) {
+        const why = (d && d.reason) || "no-code";
+        say("email-code", "stopped", why, null, why === "no-code" ? facts(d && d.final ? "no-code-in-message" : "none") : null);
+        return false;
+      }
       const ev = signInEvent("sender", { domain: d.sender });
       if (ev && !log.some((e) => e.event === "code sender")) log.push(ev);
       code = d.code;
       continue;
     }
     if (r.outcome === "need-link") { // signInPage checked policy magic_links and the recipe's sender
+      if (await captchaAfterPress(cur, where, 2)) return captchaStop("magic-link");
       const m = await signInMagicLinkFetch(cfg.emailCode, domains).catch(() => ({ reason: "page-error" }));
       chrome.tabs.update(tabId, { active: true }).catch(() => {});
       if (!m || !m.url) { say("magic-link", "stopped", (m && m.reason) || "no-link"); return false; }
@@ -857,7 +924,11 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
     if (r.route === "sso") { tried.sso = true; signup = true; }
     if (r.route === "terms" && r.combined) tried.terms++;
     if (r.route === "autofill") tried.autofill = true;
-    if (r.route === "email-code" && r.outcome === "clicked") { tried.email = true; signup = true; sentAt = Date.now(); }
+    if (r.route === "email-code" && r.outcome === "clicked") {
+      tried.email = true; signup = true; sentAt = Date.now();
+      // The send press may bring up a CAPTCHA (drawn a moment later): look for ~3 s before anything else happens.
+      if (await captchaAfterPress(cur, where, 6)) return captchaStop("email-code");
+    }
     if (r.route === "email-code" && r.outcome === "filled") { tried.code = true; code = null; }
     if ((r.route === "consent" || r.consent) && !r.returning && !log.some((e) => String(e.event).startsWith("consent accepted"))) {
       log.push(signInEvent("consent", { site: recipe.site, provider: r.provider, broad: r.broad === true }));

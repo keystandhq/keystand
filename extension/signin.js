@@ -82,7 +82,8 @@ function signInEvent(kind, o = {}) {
     const outcome = o.outcome === "ok" ? "ok" : "stopped";
     const reason = outcome === "stopped" ? (SIGNIN_REASONS.includes(o.reason) ? o.reason : "no-route") : null;
     const signal = reason === "payment" && PAY_SIGNALS.includes(o.signal) ? o.signal : null;
-    return { event: "signin", route, outcome, ...(reason ? { reason } : {}), ...(signal ? { signal } : {}), at,
+    const wait = reason === "no-code" ? signInWaitFacts(o.wait) : null;
+    return { event: "signin", route, outcome, ...(reason ? { reason } : {}), ...(signal ? { signal } : {}), ...(wait ? { wait } : {}), at,
       line: `signin: ${route} ${outcome}${reason ? ` (${reason}${signal ? `: ${signal}` : ""})` : ""}` };
   }
   const site = typeof o.site === "string" && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(o.site) ? o.site : "unknown";
@@ -101,6 +102,18 @@ function signInEvent(kind, o = {}) {
     return domain ? { event: "code sender", domain, at, line: `sender: ${domain}` } : null;
   }
   return null;
+}
+
+// What a `no-code` stop knows for a fact, so the agent and the human are told why only from those (fixed values):
+// pressed (this run pressed the site's send-code button), captcha "not-seen" (the page was scanned for one after the
+// press and before the wait), seconds (how long the mail was watched), mail: "none" (no message naming the site
+// after the press), "no-code-in-message" (one arrived without a usable code), "not-searched" (nothing to search by).
+const WAIT_MAIL = ["none", "no-code-in-message", "not-searched"];
+function signInWaitFacts(w) {
+  if (!w || typeof w !== "object" || Array.isArray(w)) return null;
+  const seconds = Number.isInteger(w.seconds) && w.seconds >= 0 && w.seconds <= 3600 ? w.seconds : null;
+  return { pressed: w.pressed === true, captcha: w.captcha === "not-seen" ? "not-seen" : "unknown",
+    ...(seconds != null ? { seconds } : {}), mail: WAIT_MAIL.includes(w.mail) ? w.mail : "none" };
 }
 
 // A terms URL is kept only when it is on the recipe's domains, as origin + path (no query, no fragment).
@@ -438,7 +451,20 @@ function signInPage(arg) {
   // ---- stop lines (both kinds of page) ----
   // A challenge actually shown: a visible challenge iframe or interactive widget. reCAPTCHA v3 / invisible reCAPTCHA
   // (the corner badge, its script, a data-size="invisible" widget) alone is not a stop. Never interacted with.
-  const CAPTCHA_SEL = 'iframe[src*=recaptcha i], iframe[src*=hcaptcha i], iframe[src*="challenges.cloudflare.com"], iframe[src*=arkoselabs i], iframe[src*=funcaptcha i], iframe[title*=captcha i], iframe[title*=challenge i], .g-recaptcha, .h-captcha, .cf-turnstile, [id*=arkose i], [id*=funcaptcha i]';
+  // Also the slider / puzzle CAPTCHAs many sites use, often drawn in a modal appended to the body only after a
+  // send-code press (Kimi, 2026-12-08): GeeTest (v3 geetest_panel / v4 geetest_box), Aliyun (aliyunCaptcha-*, the
+  // older nc_ slider), Tencent (tcaptcha), NetEase Yidun, Arkose/FunCaptcha, and their frames by host.
+  const CAPTCHA_SEL = 'iframe[src*=recaptcha i], iframe[src*=hcaptcha i], iframe[src*="challenges.cloudflare.com"], iframe[src*=arkoselabs i], iframe[src*=funcaptcha i], '
+    + 'iframe[src*=geetest i], iframe[src*="captcha.qq.com"], iframe[src*="captcha.qcloud.com"], iframe[src*=tcaptcha i], iframe[src*="dun.163"], iframe[src*="captcha.aliyuncs.com"], iframe[src*=aliyuncaptcha i], '
+    + 'iframe[title*=captcha i], iframe[title*=challenge i], .g-recaptcha, .h-captcha, .cf-turnstile, [id*=arkose i], [id*=funcaptcha i], '
+    + '[class*=geetest_], [id*=geetest i], [id*=aliyunCaptcha i], [class*=aliyunCaptcha i], [id^=nc_][id*=wrapper], .nc-container, .nc_wrapper, '
+    + '[id*=tcaptcha i], [class*=tcaptcha i], [class*=yidun_], .yidun';
+  // Any other element whose id or class names a captcha counts when it is shown and holds a challenge's parts (a
+  // frame, canvas, image, slider or puzzle) or a challenge's words; never a "protected by reCAPTCHA" notice or an
+  // empty placeholder. The words: visible page text only (innerText), never a script.
+  const CAPTCHA_ANY = '[id*=captcha i], [class*=captcha i]';
+  const CAPTCHA_PARTS = 'iframe, canvas, img, [role=slider], [class*=slider i], [class*=puzzle i]';
+  const CAPTCHA_TEXT = /\b(i'?m not a robot|verify (that )?you are (a )?human|are you a robot|drag the (slider|puzzle|piece)|slide (the slider )?to (verify|complete|unlock)|complete the (security|human) (check|verification|challenge)|please complete the captcha)\b|安全验证|拖动滑块|向右滑动|请完成验证|请按住滑块|滑动验证|人机验证/;
   const CODE_SEL = 'input[autocomplete=one-time-code], input[name*=code i], input[id*=code i], input[placeholder*=code i], input[name*=otp i], input[id*=otp i], input[aria-label*=code i]';
   const PASSKEY = /\b(passkeys?|security key|webauthn|face id|touch id|windows hello|use your (fingerprint|face|screen lock))\b/;
   const quiet = (el) => !!el.closest('.grecaptcha-badge, [data-size="invisible"]') || /[?&]size=invisible\b/i.test(el.getAttribute("src") || "");
@@ -518,10 +544,23 @@ function signInPage(arg) {
     });
     return holds();
   };
+  // A CAPTCHA actually shown (also inside an open shadow root). The field a widget posts its token in, or its script,
+  // is not the challenge.
+  const captchaShown = (() => {
+    const field = (el) => /^(INPUT|TEXTAREA|SCRIPT|STYLE|LINK|META|NOSCRIPT)$/i.test(String(el.tagName || ""));
+    if (deepAll(CAPTCHA_SEL).some((el) => !field(el) && !quiet(el) && shown(el))) return true;
+    const generic = (el) => {
+      if (field(el) || quiet(el)) return false;
+      const t = lower(el.innerText);
+      if (/protected by (re|h)?captcha/.test(t)) return false;
+      return (all(CAPTCHA_PARTS, el).length > 0 || CAPTCHA_TEXT.test(t)) && shown(el);
+    };
+    if (deepAll(CAPTCHA_ANY).some(generic)) return true;
+    return CAPTCHA_TEXT.test(bodyText);
+  })();
   let paySignal = null;
   const stopLine = (() => {
-    const captcha = all(CAPTCHA_SEL).filter((el) => !quiet(el) && shown(el));
-    if (captcha.length || /\b(i'?m not a robot|verify (that )?you are (a )?human|are you a robot)\b/.test(bodyText)) return "captcha";
+    if (captchaShown) return "captcha";
     // Payment fields actually on screen: Stripe.js, Braintree and PayPal load hidden helper frames on every page of a
     // site that uses them (login included); only a shown card field or payment frame counts.
     const payShown = (sel) => all(sel).some((el) => shown(el, 8));
@@ -1083,7 +1122,7 @@ function signInPopupWatch(mode) {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { signInPopupWatch, SIGNIN_PROVIDERS, SIGNIN_ROUTES, SIGNIN_REASONS, SIGNIN_DENY, signInPolicy, signInProviders, signInProvider,
-    signInWhere, signInEvent, signInTermsUrl, signInPage, signInSenderMatches, signInMagicMessage, signInMagicPick,
+    signInWhere, signInEvent, signInWaitFacts, signInTermsUrl, signInPage, signInSenderMatches, signInMagicMessage, signInMagicPick,
     signInGmailNewest, signInGmailLinks, signInSenderDomain, signInSiteLabels, signInNamesSite, signInCodeSender,
     signInGmailRows, SIGNIN_FREEMAIL };
 }

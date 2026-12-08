@@ -61,3 +61,37 @@ Deno.test("learn: a found sender becomes the recipe's signIn.emailCode.from, lin
   st.emailFrom = "someone@example.com"; // never an address
   assertEquals("signIn" in buildRecipe(st), false);
 });
+
+Deno.test("signin result: a CAPTCHA stop says the human solves it and no press follows; no-code gives only its facts", () => {
+  const cap = signinResult({
+    status: "stopped",
+    events: [
+      { event: "send-held", line: "x" },
+      { event: "signin", route: "email-code", outcome: "stopped", reason: "captcha" },
+    ],
+  }, S);
+  assertEquals(cap.events, ["signin: email-code stopped (captcha)"]);
+  assert(/CAPTCHA/.test(String(cap.next)) && /won't press send again/.test(String(cap.next)), String(cap.next));
+  assert(/send not pressed again/.test(String(cap.held)));
+  const nc = signinResult({
+    status: "stopped",
+    events: [{
+      event: "signin",
+      route: "email-code",
+      outcome: "stopped",
+      reason: "no-code",
+      wait: { pressed: true, captcha: "not-seen", seconds: 61, mail: "none", text: "<b>page</b>" },
+    }],
+  }, S);
+  assertEquals(
+    nc.why,
+    "this run pressed the site's send-code button; no CAPTCHA was seen on the page after the press; " +
+      "no message naming the site arrived in the 61 s the mailbox was watched",
+  );
+  assert(!JSON.stringify(nc).includes("<b>"));
+  const bare = signinResult({
+    status: "stopped",
+    events: [{ event: "signin", route: "email-code", outcome: "stopped", reason: "no-code" }],
+  }, S);
+  assertEquals("why" in bare, false, "no facts, no reasons");
+});

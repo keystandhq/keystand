@@ -59,7 +59,33 @@ button{padding:6px 14px;border-radius:6px;border:1px solid #888;background:#fff;
 ${P.pageStyle()}${LAB_JS}${H_JS}${head}</head><body>${body}${P.iframes()}</body></html>`;
 }
 
-// cfg: {login: {widgets, sso: [...], email}, after: path after sign-in, dash: {...}, seedRows: [{name}]}
+// Kimi's emailed-code form (2026-12-08): the email box, a code box beside it, "Send code". o.captcha: what the press
+// brings up a moment later (o.delay ms, default 700), appended to <body> as the vendors' scripts do: "aliyun" (Aliyun
+// CAPTCHA 2.0 slider popup), "geetest" (a GeeTest v4 box), "words" (a site's own modal: only the words say it), or
+// none. o.quietVendor: the page also loads a CAPTCHA vendor's script and keeps its modal hidden (must not stop).
+// Every send press is counted by the server (data-lab send-code). The modal waits in a <template> (never rendered).
+function sendCodeForm(o, P) {
+  const modal = {
+    aliyun: `<div id="aliyunCaptcha-mask" style="position:fixed;inset:0;background:#0006;z-index:90"></div><div id="aliyunCaptcha-window-popup" style="position:fixed;top:20%;left:50%;transform:translateX(-50%);width:360px;background:#fff;padding:16px;z-index:91"><div id="aliyunCaptcha-title">请完成安全验证</div><div id="aliyunCaptcha-img-box" style="height:160px;background:#ddd"><canvas width="320" height="160"></canvas></div><div id="aliyunCaptcha-sliding-body" style="height:40px;background:#eee"><div id="aliyunCaptcha-sliding-slider" data-lab="captcha-slider" style="width:40px;height:40px;background:#888"></div></div></div>`,
+    geetest: `<div class="geetest_box_wrap" style="position:fixed;inset:0;background:#0006;z-index:90"><div class="geetest_box" style="margin:15% auto;width:340px;height:300px;background:#fff"><div class="geetest_slider" style="height:44px"><div class="geetest_btn" data-lab="captcha-slider" style="width:44px;height:44px;background:#888"></div></div></div></div>`,
+    words: `<div class="${P.cls()}" role="dialog" style="position:fixed;top:20%;left:50%;transform:translateX(-50%);width:360px;background:#fff;padding:16px;z-index:91"><p>Please drag the slider to complete the puzzle</p><div data-lab="captcha-slider" style="width:40px;height:40px;background:#888"></div></div>`,
+  }[o.captcha] || "";
+  const quiet = o.quietVendor
+    ? `<script src="https://static.geetest.com/v4/gt4.js"></script><div class="geetest_box_wrap" style="display:none"><div class="geetest_box"><canvas></canvas></div></div>`
+    : "";
+  return `<form class="${P.cls()}" onsubmit="return false"><label>Email <input type="email" name="email" autocomplete="email"></label>
+<input name="code" placeholder="Verification code" autocomplete="one-time-code">
+<button type="submit" id="send-code" data-lab="send-code">Send code</button></form>${quiet}<template id="captcha-tpl">${modal}</template>
+<script>
+document.getElementById("send-code").addEventListener("click", function () {
+  var tpl = document.getElementById("captcha-tpl");
+  if (!tpl.content.childNodes.length) return;
+  setTimeout(function () { var d = document.createElement("div"); d.setAttribute("data-captcha", "1"); d.append(tpl.content.cloneNode(true)); document.body.append(d); }, ${Number(o.delay) || 700});
+});
+</script>`;
+}
+
+// cfg: {login: {widgets, sso: [...], email, sendCode}, after: path after sign-in, dash: {...}, seedRows: [{name}]}
 function keylab(cfg = {}, P = new Perturb(null)) {
   const c = { login: {}, after: "/keys", dash: {}, ...cfg };
   const d = { createVia: "button", createLabel: CREATE_LABELS[0], dialogDelay: 0, mintDisabledUntilTyped: true, mintLabel: "Create key",
@@ -83,7 +109,7 @@ function keylab(cfg = {}, P = new Perturb(null)) {
 <div class="login">
   <h1 class="${P.cls()}">Sign in to Keylab</h1>
   ${P.shuffle(sso.map((s) => P.wrap(links[s]))).join("\n")}
-  ${c.login.email === false ? "" : `<form class="${P.cls()}" onsubmit="return false"><label>Email <input type="email" name="email" autocomplete="email"></label><button type="submit" data-lab="email-continue">Continue</button></form>`}
+  ${c.login.sendCode ? sendCodeForm(c.login.sendCode, P) : c.login.email === false ? "" : `<form class="${P.cls()}" onsubmit="return false"><label>Email <input type="email" name="email" autocomplete="email"></label><button type="submit" data-lab="email-continue">Continue</button></form>`}
   <p><a href="/signup" data-lab="signup-link">Create an account</a></p>
   ${widgets(c.login.widgets)}
 </div>`);
