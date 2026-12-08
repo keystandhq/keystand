@@ -12,4 +12,16 @@ for who in AUTHOR COMMITTER; do
       exit 1 ;;
   esac
 done
-exec python3 "$(git rev-parse --show-toplevel)/tools/pii_check.py" --staged
+# The PII check is Deno (tools/pii_check.ts). Git GUIs and hooks often run without your shell's PATH: look in the
+# usual install places too, and refuse (never skip the check) when there is no deno at all.
+DENO=$(command -v deno 2>/dev/null)
+for d in "$HOME/.deno/bin/deno" /opt/homebrew/bin/deno /usr/local/bin/deno; do
+  [ -n "$DENO" ] && break
+  [ -x "$d" ] && DENO=$d
+done
+if [ -z "$DENO" ]; then
+  echo "pre-commit: refusing: deno is not on PATH, so the PII check (tools/pii_check.ts) can't run." >&2
+  echo "  Fix: install deno (https://deno.com) or add ~/.deno/bin to PATH, then commit again." >&2
+  exit 1
+fi
+exec "$DENO" run --no-prompt --allow-read --allow-run "$(git rev-parse --show-toplevel)/tools/pii_check.ts" --staged

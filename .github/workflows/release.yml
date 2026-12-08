@@ -35,9 +35,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -58,7 +55,6 @@ jobs:
 
       - name: Full test tier (tools/test_full.sh, plus the compiled-binary tests)
         run: |
-          python3 -m pip install cryptography jsonschema
           deno task compile
           sh tools/test_full.sh
 

@@ -1,10 +1,10 @@
 name: publish recipes
 
 # Bundles recipes/, signs the bundle, checks it verifies under the keys pinned in the code
-# (Python, pure Python and WebCrypto), and pushes it to the public keystand-recipes repo
+# (src/core/feed.ts and extension/bundled.js, both WebCrypto), and pushes it to the public keystand-recipes repo
 # (GitHub Pages: https://indraneelk.github.io/keystand-recipes/v1/recipes.json).
 # Secrets live in the `publish` environment (protect it with a required reviewer):
-#   KEYSTAND_FEED_SIGNING_KEY    keyId:<base64 seed>[,keyId:<seed>]  (tools/sign_bundle.py keygen)
+#   KEYSTAND_FEED_SIGNING_KEY    keyId:<base64 seed>[,keyId:<seed>]  (deno task sign-bundle keygen)
 #   KEYSTAND_RECIPES_DEPLOY_KEY  private SSH deploy key with write access to keystand-recipes
 #   (the pre-rename secret names KEYRACK_* and then KEYGAL_* still work, in that order)
 on:
@@ -38,10 +38,10 @@ jobs:
 
       - uses: actions/checkout@v4
         if: steps.gate.outputs.skip != 'true'
-      - uses: actions/setup-python@v5
+      - uses: denoland/setup-deno@v2
         if: steps.gate.outputs.skip != 'true'
         with:
-          python-version: "3.11"
+          deno-version: v2.9.8
       - uses: actions/setup-node@v4
         if: steps.gate.outputs.skip != 'true'
         with:
@@ -52,16 +52,17 @@ jobs:
         env:
           KEYSTAND_FEED_SIGNING_KEY: ${{ secrets.KEYSTAND_FEED_SIGNING_KEY || secrets.KEYRACK_FEED_SIGNING_KEY || secrets.KEYGAL_FEED_SIGNING_KEY }}
         run: |
-          python3 -m pip install cryptography
-          ./keystand-py recipe lint
-          ./keystand-py recipe bundle --out dist
-          python3 tools/sign_bundle.py sign dist/recipes.json
+          deno task -q recipe-lint
+          # the feed version is the HEAD commit's time (UTC) and the commit its sha: a reproducible bundle
+          version="$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y%m%d%H%M)"
+          deno run --no-prompt --allow-read --allow-write --allow-env src/cli/main.ts recipe bundle --out dist \
+            --version "$version" --commit "$GITHUB_SHA"
+          deno task -q sign-bundle sign dist/recipes.json
 
       - name: Verify both ways against the pinned TRUSTED_KEYS
         if: steps.gate.outputs.skip != 'true'
         run: |
-          python3 tools/sign_bundle.py verify dist/recipes.json
-          python3 tools/sign_bundle.py verify dist/recipes.json --pure
+          deno task -q sign-bundle verify dist/recipes.json
           node tools/verify_bundle.js dist/recipes.json
 
       - name: Push to keystand-recipes
@@ -74,9 +75,9 @@ jobs:
           ssh-keyscan github.com >> ~/.ssh/known_hosts 2>/dev/null
           export GIT_SSH_COMMAND="ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes"
           git clone --depth 1 git@github.com:indraneelk/keystand-recipes.git site
-          new="$(python3 -c 'import json; print(json.load(open("dist/recipes.json"))["version"])')"
+          new="$(node -p 'require("./dist/recipes.json").version')"
           if [ -f site/v1/recipes.json ]; then
-            old="$(python3 -c 'import json; print(json.load(open("site/v1/recipes.json"))["version"])')"
+            old="$(node -p 'require("./site/v1/recipes.json").version')"
             if [ "$new" -lt "$old" ]; then echo "::error::new version $new is older than published $old"; exit 1; fi
           fi
           mkdir -p site/v1
