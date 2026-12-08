@@ -903,7 +903,9 @@ export async function revokeRoute(h: Helper, b: Obj): Promise<Res> {
   // Approved in the popup, or by revoke_approval (Phase 4): the real row-scoped revoke behind the lifecycle decision
   // table, as an agent whose consent is that click (or that setting; recorded in the key's history).
   const { revokeWith } = await import("./phase4.ts");
-  return await revokeWith(h, { id: e.id, driver: "agent", approve: false, yes: true }, true, ok.by ?? null);
+  const out = await revokeWith(h, { id: e.id, driver: "agent", approve: false, yes: true }, true, ok.by ?? null);
+  if (out[1] && typeof out[1] === "object") delete (out[1] as Obj).trace; // the CLI's telemetry only; not for MCP
+  return out;
 }
 
 // ---------------------------------------------------------------- WebMCP (behind KEYSTAND_WEBMCP=1)

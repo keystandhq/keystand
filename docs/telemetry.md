@@ -1,8 +1,8 @@
 # Anonymous telemetry
 
 The `keystand` command-line tool sends a few anonymous usage events, so we can see which sites and steps break and
-fix them first. It is on by default and off with one command. The Chrome extension sends nothing. The helper
-(`keystand serve`) sends nothing. The legacy `keystand-py` sends nothing.
+fix them first. It is on by default and off with one command. The Chrome extension sends nothing anywhere but the
+helper on your computer. The helper (`keystand serve`) sends nothing. The legacy `keystand-py` sends nothing.
 
 ## Turn it off
 
@@ -22,8 +22,8 @@ the exact JSON the next batch would send.
 
 The first command that records anything prints this once, to stderr (never into `--json` output):
 
-> Keystand sends anonymous usage events (command, site, outcome; no keys, accounts, IP or ID). See exactly what:
-> keystand telemetry show. Turn off: keystand settings set anonymous_telemetry off
+> Keystand sends anonymous usage events (command, site, outcome, kinds of page seen, timings; no keys, accounts, URLs,
+> IP or ID). See exactly what: keystand telemetry show. Turn off: keystand settings set anonymous_telemetry off
 
 ## What is sent
 
@@ -48,16 +48,35 @@ perms, where, stores, profiles, info, pair, session, readkey, save, feed, recipe
 | `run` | a random id made for this one command, never stored or reused | 16 hex characters |
 | `install_age` | days since Keystand first recorded an event on this machine, as a bucket | `0`, `1-7`, `8-30`, `30+` |
 | `first_key` | true only on the event where the first key ever is created and delivered on this machine | `true`, `false` |
+| `pages` | the kinds of page a browser run passed through, in order (at most 20; a repeat of the previous kind isn't added again); empty for commands with no browser run | a list of: `login`, `signup`, `password-form`, `email-code-form`, `code-boxes`, `magic-link-sent`, `provider-chooser`, `provider-consent`, `provider-login`, `provider-passkey`, `provider-2fa`, `passkey`, `2fa`, `captcha`, `terms`, `cookie-banner`, `paywall`, `reauth`, `keys-page`, `create-dialog`, `key-revealed`, `revoke-dialog`, `popup-opened`, `popup-blocked`, `popup-adopted`, `popup-closed`, `signed-in`, `off-domain`, `page-error`, `unknown` |
+| `route` | how the run signed in, if it had to | `sso-google`, `sso-github`, `sso-microsoft`, `sso-other`, `email-code`, `magic-link`, `autofill`, `none`, or null |
+| `stop` | why the sign-in routine stopped (its fixed reason, as in the key's history) | e.g. `captcha`, `passkey`, `phone`, `chooser-several`, `no-code`, `popup-blocked`, `policy` (the full list is `STOPS` in the schema); or null |
+| `t_run` | how long the command took, finer | `<1s`, `1-3s`, `3-10s`, `10-30s`, `30-120s`, `>120s` |
+| `t_signin` | from the first sign-in page to signed in | the same buckets, or null |
+| `t_mail` | waiting for an emailed code or sign-in link | the same buckets, or null |
+| `t_human` | waiting for you (to sign in, or to confirm your password) | the same buckets, or null |
+| `steps` | steps the browser run took (recipe steps and sign-in pages acted on) | a whole number 0 to 40 (more is recorded as 40), or null |
+| `retries` | repeats in that run (a click tried again, a provider page pressed again) | a whole number 0 to 10 (more is recorded as 10), or null |
+
+The run details (`pages` to `retries`) come from browser runs: `get` (when it creates a key), `revoke` (on the site)
+and `signin`. The extension picks each page's kind from a fixed list while it works (what the sign-in routine found
+on the page, plus two yes/no checks: is it a sign-up page, is the code split over one box per digit), and hands the
+words, milliseconds and counts to the helper on `127.0.0.1` with the job's answer; the helper turns the times into
+buckets and checks every value against the lists above; the CLI checks them again before it queues the event, and
+takes them off the helper's answer before printing anything. No URL, title, page text, label, account or key is
+ever part of them.
 
 Never sent: your IP address (the server doesn't read or store it), any install, user or machine id, keys or any part
-of one, accounts, emails, URLs, file paths, page text, command arguments, environment variable names, vault or item
-names, error messages. Every field is checked against these lists before an event is queued, again before a batch is
-sent, and again by the server, which rejects the whole batch if any field doesn't fit.
+of one, accounts, emails, URLs, hostnames (other than the recipe's site name), file paths, page text or titles,
+labels, Chrome profiles, command arguments, environment variable names, vault or item names, error messages, any
+time finer than the hour. Every field is checked against these lists before an event is queued, again before a batch
+is sent, and again by the server, which drops any field it doesn't know and any run detail outside its list, and
+rejects the whole batch if any other field doesn't fit.
 
 An example batch, exactly as sent:
 
 ```json
-{"schema":"keystand.telemetry/1","events":[{"ts":"2026-12-07T13:00:00Z","action":"get","step":"mint","outcome":"ok","kind":null,"site":"openai","store":"keychain","duration":"10-60s","version":"2.0.0","os":"macos","browser":"chrome","run":"9f2c4e1a7b3d5c60","install_age":"0","first_key":true},{"ts":"2026-12-07T14:00:00Z","action":"get","step":null,"outcome":"needs_human","kind":"needs-login","site":"anthropic","store":null,"duration":"<10s","version":"2.0.0","os":"macos","browser":"chrome","run":"04ab9e77c1d2f3e8","install_age":"0","first_key":false}]}
+{"schema":"keystand.telemetry/1","events":[{"ts":"2026-12-07T13:00:00Z","action":"get","step":"mint","outcome":"ok","kind":null,"site":"openai","store":"keychain","duration":"10-60s","version":"2.0.0","os":"macos","browser":"chrome","run":"9f2c4e1a7b3d5c60","install_age":"0","first_key":true,"pages":["login","provider-chooser","signed-in","keys-page","create-dialog","key-revealed"],"route":"sso-google","stop":null,"t_run":"30-120s","t_signin":"3-10s","t_mail":null,"t_human":null,"steps":9,"retries":0},{"ts":"2026-12-07T14:00:00Z","action":"get","step":null,"outcome":"needs_human","kind":"needs-login","site":"anthropic","store":null,"duration":">60s","version":"2.0.0","os":"macos","browser":"chrome","run":"04ab9e77c1d2f3e8","install_age":"0","first_key":false,"pages":["login","email-code-form","captcha"],"route":"email-code","stop":"captcha","t_run":">120s","t_signin":null,"t_mail":"10-30s","t_human":">120s","steps":3,"retries":0},{"ts":"2026-12-07T14:00:00Z","action":"list","step":null,"outcome":"ok","kind":null,"site":null,"store":null,"duration":"<10s","version":"2.0.0","os":"macos","browser":"chrome","run":"5d0e2a91c4b7f318","install_age":"0","first_key":false,"pages":[],"route":null,"stop":null,"t_run":"<1s","t_signin":null,"t_mail":null,"t_human":null,"steps":null,"retries":null}]}
 ```
 
 ## How it is sent
@@ -77,9 +96,12 @@ An example batch, exactly as sent:
 The receiver is a small Cloudflare Worker, and its source is in this repository:
 [telemetry/worker/src/index.ts](../telemetry/worker/src/index.ts), with the shared field rules in
 [src/core/telemetry_schema.ts](../src/core/telemetry_schema.ts) and the table in
-[telemetry/worker/migrations/0001_init.sql](../telemetry/worker/migrations/0001_init.sql).
+[telemetry/worker/migrations/](../telemetry/worker/migrations/) (`0001_init.sql`, then `0002_run_details.sql` for the
+run details).
 
 - It accepts only `POST /v1/events`, at most 256 KB and 500 events per batch. Everything else gets 404.
+- It drops every field it doesn't know (in the batch or an event) without storing it, and sets a run detail that is
+  missing (an older client) or outside its list to empty; any other field that doesn't fit rejects the whole batch.
 - It reads no header except `Content-Type` and `Content-Length`. It never reads or stores the IP address. Cloudflare,
   which runs it, sees the IP to deliver the request and to apply a per-IP rate limit at its edge, as for any website
   it hosts; the Worker's request logs are off.

@@ -49,6 +49,7 @@ import * as drive from "./drive.ts";
 import { loginAnswer, SENDER_RE, SIGNIN_DRIVE_ROUTES, SIGNIN_FILLS, signInOf, signinResult } from "./signindrive.ts";
 import { deny } from "../core/policy.ts";
 import { saveBrowser } from "../core/telemetry.ts";
+import { cleanTrace } from "../core/telemetry_schema.ts";
 
 /** Header names, newest first: X-Keystand<suffix>, else the Keyrack-era X-Keyrack<suffix>, else the KeyGal-era
  * X-KeyGal<suffix> (an extension or CLI from before the rename). The first one present wins. */
@@ -1006,6 +1007,8 @@ export class Helper {
     if (cmd === "signin") {
       const res = signinResult(r.data, s);
       if (typeof res.sender === "string") await p3.noteCodeSender(this, s, res.sender);
+      const t = cleanTrace(r.trace); // for the CLI's anonymous usage event; the CLI takes it off before printing
+      if (t) res.trace = t;
       return tup(200, res);
     }
     if (r.data?.status === "login") r.data = loginAnswer(r.data, !!s.learn);

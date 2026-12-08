@@ -11,6 +11,7 @@ import type { Registry } from "../core/recipe/lint_v2.ts";
 import type { Obj } from "../core/recipe/lint_v1.ts";
 import type { Places } from "../core/resolve.ts";
 import { NEXT_PORT } from "../permissions.ts";
+import * as T from "../core/telemetry.ts";
 import { PROFILE } from "../generated/build_info.ts";
 import { dryGetReport } from "./dryrun.ts";
 import { forAgent, untrusted, UNTRUSTED_NOTICE } from "../learn/hooks.ts";
@@ -311,6 +312,10 @@ export async function cmdDrive(
   }
   const r = b.mint ? await mintRequest(c, `/drive/${cmd}`, b, asJson) : await req(c, "POST", `/drive/${cmd}`, b);
   if (!r) return 1;
+  if (cmd === "signin" && r[1] && typeof r[1] === "object" && "trace" in r[1]) { // telemetry only; never printed
+    T.note({ trace: r[1].trace });
+    delete r[1].trace;
+  }
   // prompt-injection §5.3: page text goes out inside the untrusted-data envelope (JSON too)
   const body = (cmd === "snapshot" || cmd === "look") && r[0] < 400 ? forAgent(r[1], cmd) : r[1];
   return report(c, r[0], body, asJson, (d) => {

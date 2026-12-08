@@ -491,7 +491,7 @@ export const REF: Record<string, Ref> = {
   telemetry: {
     group: "settings",
     summary:
-      "The anonymous usage events this machine's `keystand` sends (command, site, outcome; no keys, accounts, IP or ID), at most once a day. On by default; off with `keystand settings set anonymous_telemetry off`, `KEYSTAND_TELEMETRY=0` or `DO_NOT_TRACK=1`.",
+      "The anonymous usage events this machine's `keystand` sends (command, site, outcome, kinds of page seen, timings; no keys, accounts, URLs, IP or ID), at most once a day. On by default; off with `keystand settings set anonymous_telemetry off`, `KEYSTAND_TELEMETRY=0` or `DO_NOT_TRACK=1`.",
     about:
       "Every field and the server's source: [telemetry](/docs/telemetry/). The Chrome extension and the helper send nothing.",
     subs: [

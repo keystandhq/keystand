@@ -1,8 +1,9 @@
 // The anonymous usage event (docs/telemetry.md): the one definition both sides use. The CLI (src/core/telemetry.ts)
 // validates every event against it before queueing it and every batch before sending; the Worker
-// (telemetry/worker/src/index.ts) validates every batch again and rejects the whole batch on any bad field. Every
-// field is an allowlisted word, a fixed bucket or a strict grammar: nothing free-form can pass (no key, account,
-// email, URL, path, page text, argument or env var name). There is no install, user or machine id. Pure, zero deps.
+// (telemetry/worker/src/index.ts) drops unknown fields and out-of-list run details (cleanBatch), then validates every
+// batch again and rejects the whole batch on any other bad field. Every field is an allowlisted word, a fixed bucket,
+// a small capped count or a strict grammar: nothing free-form can pass (no key, account, email, URL, path, page text,
+// label, argument or env var name). There is no install, user or machine id. Pure, zero deps.
 
 export const SCHEMA = "keystand.telemetry/1";
 /** The only endpoint. Baked in: no env var or config redirects it (tests inject a transport instead). */
@@ -171,6 +172,108 @@ export const OSES = ["macos", "linux", "windows"] as const;
 export const BROWSERS = ["chrome", "edge", "brave", "arc", "other", "none"] as const;
 export const INSTALL_AGES = ["0", "1-7", "8-30", "30+"] as const;
 
+// ---------------------------------------------------------------- what kind of pages a run saw (never the page)
+/** The kinds of page a browser run (get, revoke, signin) passed through, in order: fixed words the extension picks
+ * (extension/trace.js TRACE_PAGES is the same list; tests/deno/telemetry_test.ts keeps them in step). Never a URL,
+ * a title or any page text. */
+export const PAGE_KINDS = [
+  "login", // the site's sign-in page
+  "signup", // the site's sign-up page
+  "password-form", // a password field nobody filled (the human's)
+  "email-code-form", // one field for an emailed code
+  "code-boxes", // an emailed code split over one box per digit
+  "magic-link-sent", // "we emailed you a sign-in link"
+  "provider-chooser", // the Google/GitHub/Microsoft account chooser
+  "provider-consent", // the provider's consent or authorize page
+  "provider-login", // the provider asking for its own password
+  "provider-passkey",
+  "provider-2fa", // the provider's phone or authenticator step
+  "passkey", // the site's own passkey prompt
+  "2fa", // the site's own phone or authenticator step
+  "captcha",
+  "terms", // a terms checkbox or an updated-terms gate
+  "cookie-banner", // declined or closed, never accepted
+  "paywall", // payment fields or a plan picker
+  "reauth", // "confirm your password" before a key action
+  "keys-page", // the site's API keys list
+  "create-dialog", // what the create click opened
+  "key-revealed", // the new key was read
+  "revoke-dialog", // the revoke confirmation
+  "popup-opened", // a provider sign-in popup opened
+  "popup-blocked", // Chrome blocked that popup
+  "popup-adopted", // a popup the person's own click opened, driven by the routine
+  "popup-closed",
+  "signed-in", // back on the site, signed in
+  "off-domain", // the page left the recipe's domains
+  "page-error", // the page didn't answer
+  "unknown",
+] as const;
+/** At most this many page kinds per event (the first ones; a repeat of the previous kind isn't added again). */
+export const MAX_PAGES = 20;
+/** How the run signed in, if it had to. */
+export const ROUTES = [
+  "sso-google",
+  "sso-github",
+  "sso-microsoft",
+  "sso-other",
+  "email-code",
+  "magic-link",
+  "autofill",
+  "none",
+] as const;
+/** Why the sign-in routine stopped: its fixed reasons (src/core/signin.ts REASONS; a test keeps them in step). */
+export const STOPS = [
+  "policy",
+  "captcha",
+  "phone",
+  "passkey",
+  "authenticator",
+  "payment",
+  "off-domain",
+  "provider-unknown",
+  "provider-password",
+  "no-profile",
+  "chooser-none",
+  "chooser-several",
+  "consent-not-basic",
+  "consent-unknown",
+  "no-accept-button",
+  "sso-ambiguous",
+  "sso-no-effect",
+  "email-code-unconfigured",
+  "no-code",
+  "code-rejected",
+  "code-field-unknown",
+  "password-empty",
+  "password-signup",
+  "needs-gesture",
+  "no-submit",
+  "signup-form",
+  "terms-not-signup",
+  "no-route",
+  "page-error",
+  "too-many-steps",
+  "chooser-no-effect",
+  "popup-blocked",
+  "popup-closed",
+  "gmail-signed-out",
+  "no-email",
+  "wrong-sender",
+  "message-stale",
+  "no-link",
+  "links-several",
+  "link-off-domain",
+  "link-not-https",
+  "link-rejected",
+  "code-sender-ambiguous",
+] as const;
+/** Finer time buckets: the whole command, time to signed in, waiting for mail, waiting for the human. */
+export const TIMES = ["<1s", "1-3s", "3-10s", "10-30s", "30-120s", ">120s"] as const;
+/** Small counts, capped (a bigger number is recorded as the cap): steps a browser run took (recipe steps and
+ * sign-in pages acted on) and repeats (a click tried again, a chooser pressed again). */
+export const MAX_STEPS = 40;
+export const MAX_RETRIES = 10;
+
 /** A recipe/registry site slug (src/core/patterns.ts SITE_RE), or "other"; siteOk narrows it further. */
 export const SITE_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 /** An event's site: the slug grammar, and short and plain enough that it can't be a key someone typed as a site
@@ -203,6 +306,15 @@ export interface Event {
   run: string;
   install_age: string;
   first_key: boolean;
+  pages: string[];
+  route: string | null;
+  stop: string | null;
+  t_run: string | null;
+  t_signin: string | null;
+  t_mail: string | null;
+  t_human: string | null;
+  steps: number | null;
+  retries: number | null;
 }
 export interface Batch {
   schema: string;
@@ -224,11 +336,35 @@ export const FIELDS = [
   "run",
   "install_age",
   "first_key",
+  "pages",
+  "route",
+  "stop",
+  "t_run",
+  "t_signin",
+  "t_mail",
+  "t_human",
+  "steps",
+  "retries",
+] as const;
+/** The run-detail fields (added 2026-12-08). An older client's event has none of them: the Worker reads a missing
+ * one as empty, and drops (sets empty) a value outside its list, never storing it. */
+export const RUN_FIELDS = [
+  "pages",
+  "route",
+  "stop",
+  "t_run",
+  "t_signin",
+  "t_mail",
+  "t_human",
+  "steps",
+  "retries",
 ] as const;
 
 const inList = (list: readonly string[], v: unknown) => typeof v === "string" && list.includes(v);
 const nullOr = (ok: (v: unknown) => boolean) => (v: unknown) => v === null || ok(v);
 const grammar = (re: RegExp, max: number) => (v: unknown) => typeof v === "string" && v.length <= max && re.test(v);
+const count = (max: number) => (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= max;
+const pagesOk = (v: unknown) => Array.isArray(v) && v.length <= MAX_PAGES && v.every((x) => inList(PAGE_KINDS, x));
 
 const CHECKS: Record<typeof FIELDS[number], (v: unknown) => boolean> = {
   ts: grammar(HOUR_RE, 20),
@@ -245,6 +381,15 @@ const CHECKS: Record<typeof FIELDS[number], (v: unknown) => boolean> = {
   run: grammar(RUN_RE, 16),
   install_age: (v) => inList(INSTALL_AGES, v),
   first_key: (v) => typeof v === "boolean",
+  pages: pagesOk,
+  route: nullOr((v) => inList(ROUTES, v)),
+  stop: nullOr((v) => inList(STOPS, v)),
+  t_run: nullOr((v) => inList(TIMES, v)),
+  t_signin: nullOr((v) => inList(TIMES, v)),
+  t_mail: nullOr((v) => inList(TIMES, v)),
+  t_human: nullOr((v) => inList(TIMES, v)),
+  steps: nullOr(count(MAX_STEPS)),
+  retries: nullOr(count(MAX_RETRIES)),
 };
 
 /** Why `e` isn't a valid event (the field name only, never its value), or null when it is. */
@@ -258,6 +403,30 @@ export function eventProblem(e: unknown): string | null {
     if (!CHECKS[f]((e as Record<string, unknown>)[f])) return `bad ${f}`;
   }
   return null;
+}
+
+/** The Worker's first pass over one received event (docs/telemetry.md "The server"): only the known fields are kept
+ * (any other is dropped, never stored); a run-detail field that is missing (an older client) or outside its list is
+ * set empty, and a page kind outside the list is dropped from `pages`. The core fields are left as they came:
+ * eventProblem still refuses the whole batch on a bad one. */
+export function cleanEvent(e: unknown): unknown {
+  if (typeof e !== "object" || e === null || Array.isArray(e)) return e;
+  const d = e as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const f of FIELDS) if (f in d) out[f] = d[f];
+  for (const f of RUN_FIELDS) {
+    if (f === "pages") {
+      out.pages = Array.isArray(d.pages) ? d.pages.filter((x) => inList(PAGE_KINDS, x)).slice(0, MAX_PAGES) : [];
+    } else if (!(f in d) || !CHECKS[f](d[f])) out[f] = null;
+  }
+  return out;
+}
+
+/** The Worker's first pass over a batch: unknown top-level fields dropped, every event cleaned (cleanEvent). */
+export function cleanBatch(b: unknown): unknown {
+  if (typeof b !== "object" || b === null || Array.isArray(b)) return b;
+  const d = b as Record<string, unknown>;
+  return { schema: d.schema, events: Array.isArray(d.events) ? d.events.map(cleanEvent) : d.events };
 }
 
 /** Why `b` isn't a valid batch, or null. Any bad event rejects the whole batch. */
@@ -274,6 +443,53 @@ export function batchProblem(b: unknown): string | null {
     if (p) return `event ${i}: ${p}`;
   }
   return null;
+}
+
+/** A time in ms as a TIMES bucket (null for none or a nonsense value). */
+export function timeBucket(ms: unknown): string | null {
+  if (typeof ms !== "number" || !Number.isFinite(ms) || ms < 0) return null;
+  if (ms < 1_000) return "<1s";
+  if (ms < 3_000) return "1-3s";
+  if (ms < 10_000) return "3-10s";
+  if (ms < 30_000) return "10-30s";
+  return ms <= 120_000 ? "30-120s" : ">120s";
+}
+const capped = (v: unknown, max: number): number | null =>
+  typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.min(Math.floor(v), max) : null;
+
+/** A browser run's details as the run-detail fields (all but t_run, which is the command's own time). */
+export interface Trace {
+  pages: string[];
+  route: string | null;
+  stop: string | null;
+  t_signin: string | null;
+  t_mail: string | null;
+  t_human: string | null;
+  steps: number | null;
+  retries: number | null;
+}
+/** What the extension sent (extension/trace.js traceOut: page kinds, route, stop reason, milliseconds, counts), or
+ * what the helper already cleaned (the same fields as an event), as a Trace. Every value is checked against its list
+ * here; anything else is dropped. Null when it isn't an object at all. */
+export function cleanTrace(raw: unknown): Trace | null {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+  const d = raw as Record<string, unknown>;
+  const pages: string[] = [];
+  for (const x of Array.isArray(d.pages) ? d.pages.slice(0, 200) : []) {
+    if (pages.length >= MAX_PAGES) break;
+    if (inList(PAGE_KINDS, x) && pages[pages.length - 1] !== x) pages.push(x as string);
+  }
+  const time = (ms: unknown, bucket: unknown) => inList(TIMES, bucket) ? bucket as string : timeBucket(ms);
+  return {
+    pages,
+    route: inList(ROUTES, d.route) ? d.route as string : null,
+    stop: inList(STOPS, d.stop) ? d.stop as string : null,
+    t_signin: time(d.signin_ms, d.t_signin),
+    t_mail: time(d.mail_ms, d.t_mail),
+    t_human: time(d.human_ms, d.t_human),
+    steps: capped(d.steps, MAX_STEPS),
+    retries: capped(d.retries, MAX_RETRIES),
+  };
 }
 
 export const durationBucket = (ms: number): string => ms < 10_000 ? "<10s" : ms <= 60_000 ? "10-60s" : ">60s";

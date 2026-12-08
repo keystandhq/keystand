@@ -45,6 +45,7 @@ import { manualOpenRoute, manualSlot, mintStepIndex, newToken, saveSlot } from "
 import type { Helper } from "./server.ts";
 import { jobPolicy } from "./policy.ts";
 import { history as signinHistory } from "../core/signin.ts";
+import { cleanTrace } from "../core/telemetry_schema.ts";
 import { cleanAccounts, CREATOR_ONLY_NOTE, CREATOR_VAR, isCreatorRequest } from "./apimint/cloudflare.ts";
 
 type Obj = Record<string, any>;
@@ -166,7 +167,21 @@ export async function briefPairSep(h: Helper, site: string): Promise<string | nu
   return pairSepOf(await briefOf(h, site));
 }
 
+/** A browser job's trace (page kinds, route, stop reason, timings, counts: fixed words and buckets only, re-checked
+ * here) on the answer's top level, for the CLI's anonymous usage event (docs/telemetry.md). The CLI takes it off
+ * before printing anything. */
+export function withTrace(out: Res, raw: unknown): Res {
+  const t = cleanTrace(raw);
+  if (t && out[1] && typeof out[1] === "object" && !Array.isArray(out[1])) (out[1] as Obj).trace = t;
+  return out;
+}
+
 export async function getRoute(h: Helper, b: Obj): Promise<Res> {
+  const tr: { v: unknown } = { v: null };
+  return withTrace(await getRun(h, b, tr), tr.v);
+}
+
+async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
   const site = String(b.site ?? "");
   const env = typeof b.env === "string" ? b.env : "";
   if (!pyMatch(SITE_RE, site)) return [400, { error: "bad site name" }];
@@ -271,6 +286,7 @@ export async function getRoute(h: Helper, b: Obj): Promise<Res> {
       } finally {
         h.inflightMint--;
       }
+      tr.v = r.trace ?? tr.v;
       if (r.timeout) {
         throw new MintFailed(504, { error: "The extension didn't answer. Is Chrome open with Keystand paired?" }, true);
       }
@@ -572,6 +588,19 @@ export async function revokeOnSite(
   flags: Obj = keyFlags(e),
   blast: Obj = {},
 ): Promise<Res> {
+  const tr: { v: unknown } = { v: null };
+  return withTrace(await revokeOnSiteRun(h, fl, e, cwd, flags, blast, tr), tr.v);
+}
+
+async function revokeOnSiteRun(
+  h: Helper,
+  fl: Flow,
+  e: Obj,
+  cwd: string | null,
+  flags: Obj,
+  blast: Obj,
+  tr: { v: unknown },
+): Promise<Res> {
   const [recipe, meta] = await resolveRecipe(e.site, { ...h.o.places, warn: () => {} });
   const sr = e.siteRecord ?? {};
   const secret = !sr.siteKeyId && e.sha256 ? await fl.readKey(e.id) : null;
@@ -595,6 +624,7 @@ export async function revokeOnSite(
     minEngine: need!,
     seconds: 120,
   });
+  tr.v = r.trace ?? null;
   if (r.error) {
     return [200, {
       ...result(r.errorInfo?.kind === "needs-login" ? "needs_human" : "error", {

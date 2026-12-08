@@ -1,11 +1,12 @@
 // keystand-telemetry: the Cloudflare Worker behind https://telemetry.keystand.dev (docs/telemetry.md). Zero deps.
 //
-// POST /v1/events takes one batch of anonymous usage events from the keystand CLI, validates every field against the
-// same allowlists the CLI uses (src/core/telemetry_schema.ts; any bad field rejects the whole batch), inserts the
+// POST /v1/events takes one batch of anonymous usage events from the keystand CLI, drops every field it doesn't know
+// (never stored) and run-detail values outside their lists (cleanBatch), validates every field against the same
+// allowlists the CLI uses (src/core/telemetry_schema.ts; any bad core field rejects the whole batch), inserts the
 // rows into D1 and answers 204. Anything else is 404. It never reads or stores the IP or any header except
 // Content-Length / Content-Type (the per-IP rate limit is a Cloudflare rule at the edge; nothing here sees it).
 // A daily cron deletes rows older than RETENTION_DAYS.
-import { batchProblem, type Event, MAX_BODY, MAX_EVENTS } from "../../../src/core/telemetry_schema.ts";
+import { batchProblem, cleanBatch, type Event, MAX_BODY, MAX_EVENTS } from "../../../src/core/telemetry_schema.ts";
 
 export const RETENTION_DAYS = 180;
 
@@ -37,11 +38,22 @@ const EVENT_COLS = [
   "run",
   "install_age",
   "first_key",
+  // run details (migrations/0002_run_details.sql); pages is stored comma-joined (no page kind has a comma)
+  "pages",
+  "route",
+  "stop",
+  "t_run",
+  "t_signin",
+  "t_mail",
+  "t_human",
+  "steps",
+  "retries",
 ] as const;
 export const INSERT_EVENT = `INSERT INTO events (${EVENT_COLS.join(", ")}) VALUES (${
   EVENT_COLS.map(() => "?").join(", ")
 })`;
-export const INSERT_BATCH = "INSERT INTO batches (received_day, version, os, install_age, events) VALUES (?, ?, ?, ?, ?)";
+export const INSERT_BATCH =
+  "INSERT INTO batches (received_day, version, os, install_age, events) VALUES (?, ?, ?, ?, ?)";
 
 const empty = (status: number) => new Response(null, { status });
 
@@ -54,9 +66,10 @@ export function parseBatch(text: string): { events: Event[] } | { status: number
   } catch {
     return { status: 400, why: "not JSON" };
   }
-  const p = batchProblem(d);
+  const c = cleanBatch(d); // unknown fields and out-of-list run details dropped first
+  const p = batchProblem(c);
   if (p) return { status: 400, why: p };
-  return { events: (d as { events: Event[] }).events };
+  return { events: (c as { events: Event[] }).events };
 }
 
 /** The statements for one valid batch: one row per event, and one batches row (the day's active-install count by
@@ -80,6 +93,15 @@ export function statements(db: D1, events: Event[], day: string): D1Stmt[] {
       e.run,
       e.install_age,
       e.first_key ? 1 : 0,
+      e.pages.length ? e.pages.join(",") : null,
+      e.route,
+      e.stop,
+      e.t_run,
+      e.t_signin,
+      e.t_mail,
+      e.t_human,
+      e.steps,
+      e.retries,
     )
   );
   const last = events[events.length - 1];

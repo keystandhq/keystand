@@ -53,6 +53,14 @@ export function describeCandidate(c: Obj): string {
   return `${c.key_id}  ${String(c.label || "(no label)").padEnd(28)} ${String(c.account || "-").padEnd(24)} [${p}]`;
 }
 
+/** A browser job's trace (fixed page kinds, route, stop reason, time buckets, counts; the helper put it on the answer's
+ * top level) goes to this command's anonymous usage event only, and is taken off the answer before anything prints. */
+export function noteTrace(r: unknown): void {
+  if (!r || typeof r !== "object" || !("trace" in r)) return;
+  T.note({ trace: (r as Obj).trace });
+  delete (r as Obj).trace;
+}
+
 /** Print a keystand.result/1 (the Python `emit`). */
 export function emit(c: Ctx, res: Obj, asJson: boolean): number {
   T.noteResult(res);
@@ -147,6 +155,7 @@ export async function requestGet(c: Ctx, fl: Flow, site: string, o: Obj, quiet: 
     });
   }
   r = r ?? {};
+  noteTrace(r);
   if (st === 200 && r.result) return r.result;
   T.note({ kind: r.errorInfo?.kind ?? r.kind ?? (st === 504 ? "timeout" : null) });
   let res: Obj = result("error", { site, error: String(r.error ?? st) });
@@ -377,6 +386,7 @@ export async function cmdRevoke(c: Ctx, pos: string[], f: Flags): Promise<number
     });
   }
   r = r && typeof r === "object" ? r : {};
+  noteTrace(r);
   if (st !== 200) {
     return out("error", {
       entry: e,
@@ -954,6 +964,7 @@ function rotator(c: Ctx, fl: Flow, f: Flags, recipes: Obj): Rotator {
           finish: true,
           approve: false,
         }, 300_000);
+        noteTrace(r);
         if (st === 200 && r && ["ok", "partial"].includes(r.status)) return r;
         return result(r?.status === "needs_human" ? "needs_human" : "error", {
           site: e.site,

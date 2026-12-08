@@ -7,6 +7,7 @@ importScripts("probe.js"); // sensitiveHost, matchesLogin, classifyProbe (the pr
 importScripts("snapshot.js"); // snapshotPage: the agent's ref tree, keys masked (built from src/extension/snapshot.ts)
 importScripts("replay.js"); // KR6: recipe v2 replay + the hardened drive surface (built from src/extension/replay.ts)
 importScripts("signin.js"); // agent sign-in and sign-up before waiting for the human (docs/agent-sign-in.md)
+importScripts("trace.js"); // a run's page kinds and timings for the CLI's anonymous usage event (docs/telemetry.md)
 importScripts("injection.js"); // KRI: prompt-injection checks (built from src/core/injection.ts; docs/research/prompt-injection.md)
 
 const SERVER = "http://127.0.0.1:8799"; // the Python helper (keystand-py serve)
@@ -571,13 +572,17 @@ async function waitForHuman(tabId, badge, done, kind, message) {
     const tab = await chrome.tabs.update(tabId, { active: true });
     if (tab && tab.windowId != null) await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
     const t0 = Date.now();
-    while (Date.now() - t0 < 5 * 60 * 1000) {
-      await sleep(1500);
-      checkStop();
-      const t = await chrome.tabs.get(tabId);
-      if (t.status === "complete" && await done()) return;
+    try {
+      while (Date.now() - t0 < 5 * 60 * 1000) {
+        await sleep(1500);
+        checkStop();
+        const t = await chrome.tabs.get(tabId);
+        if (t.status === "complete" && await done()) return;
+      }
+      throw new RunError(kind, message);
+    } finally {
+      traceAdd(traceAt(tabId), "humanMs", Date.now() - t0);
     }
-    throw new RunError(kind, message);
   } finally {
     look.human = null;
     paint();
@@ -854,7 +859,18 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
   const profile = await profileEmail();
   const tried = { sso: false, autofill: false, email: false, code: false, link: false, terms: 0, provUrl: null, provSame: 0 };
   let code = null, signup = false, route = null, sentAt = 0; // sentAt: when this run pressed the site's send-code button
-  const say = (r, outcome, reason, signal, wait) => log.push(signInEvent("signin", { route: r, outcome, reason, signal, wait }));
+  // the run's trace (traced jobs only: extension/trace.js): route, stop reason, page kinds, mail time
+  const tr = traceAt(tabId);
+  traceLogin(tr);
+  let prov = null; // the provider this run signed in with, for the trace's route word
+  const say = (r, outcome, reason, signal, wait) => {
+    if (tr) {
+      const rt = traceRouteOf(r, prov);
+      if (rt && (outcome === "ok" || !tr.route || tr.route === "none")) tr.route = rt;
+      if (outcome === "stopped" && reason) tr.stop = reason;
+    }
+    log.push(signInEvent("signin", { route: r, outcome, reason, signal, wait }));
+  };
   if (!pol.sign_in && !pol.sign_up) { say("none", "stopped", "policy"); return false; }
   const site = recipe && recipe.site;
   // A CAPTCHA came up after this site's last send press: never press send again (see captchaAfterPress).
@@ -868,9 +884,10 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
     if (w0 && await captchaAfterPress(tabId, w0, 0)) { say("email-code", "stopped", "captcha"); return false; }
     tried.email = true; signup = true; sentAt = hold.sentAt;
   }
-  const signedIn = () => { if (hold) captchaHoldPut(site, null); };
+  const signedIn = () => { traceSignedIn(tr); if (hold) captchaHoldPut(site, null); };
   // a CAPTCHA after a press: stop; after a send press (an emailed code or link) the site is held too
   const captchaStop = async (r) => {
+    tracePage(tr, "captcha");
     if (r !== "sso" && sentAt) await captchaHoldPut(site, { sentAt, at: Date.now() });
     say(r, "stopped", "captcha");
     return false;
@@ -931,8 +948,9 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
     if (!popup && where === "site" && route && !awaitingEmail && !(await isLoginPage(tabId, recipe))) { signedIn(); say(route, "ok"); return true; }
     // only = "popup" (an open popup adopted while the person signs in): nothing is pressed on the site's own page
     if (only === "popup" && !popup) { if (route) say("sso", "stopped", "popup-closed"); return false; }
-    if (!where) { say(route || "none", "stopped", "off-domain"); return false; }
+    if (!where) { tracePage(tr, "off-domain"); say(route || "none", "stopped", "off-domain"); return false; }
     const provider = where === "provider" ? signInProvider(t.url) : null;
+    if (provider) prov = provider;
     const listed = Array.isArray(cfg.sso) ? cfg.sso.filter((x) => SIGNIN_PROVIDERS.includes(x)) : [];
     // The account chooser ignored a page press (Google acts only on real input): with trusted_clicks = chooser, one
     // real click on the same verified row; without it, or if that did nothing either, stop instead of looping.
@@ -941,7 +959,12 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
     if (onChooser && (tried.provSame >= 2 || pol.trusted_clicks !== "chooser")) { say("chooser", "stopped", "chooser-no-effect"); return false; }
     // A cookie/consent banner over the site's sign-in or sign-up page (Novita's covered the terms step): declined or
     // closed, never accepted; one that ignores its own buttons is hidden from view.
-    if (where === "site") await declineBanners(cur);
+    if (where === "site") {
+      const ban = await declineBanners(cur);
+      if (ban && ban.found) tracePage(tr, "cookie-banner");
+    }
+    // two booleans about the page (sign-up? code boxes?) for the trace's page kind; traced runs only
+    const hint = tr && where === "site" ? await inSignIn(cur, null, signInPageHints).catch(() => null) : null;
     // On the site's page, a provider press may open the provider in a popup: watch for one (and for Chrome blocking it).
     const watching = !popup && where === "site";
     if (watching) {
@@ -955,7 +978,9 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
       emailCode: !!(cfg.emailCode && cfg.emailCode.from), discover: pol.email_codes === true, trustedAt: onChooser,
       policy: { sign_in: pol.sign_in, sign_up: pol.sign_up, accept_terms: pol.accept_terms, email_codes: pol.email_codes,
         magic_links: pol.magic_links, consent: pol.consent } }).catch(() => null);
+    if (tr) { tr.steps++; tracePage(tr, tracePageOf(where, r, hint || {})); }
     if (!r) { say(route || "none", "stopped", "page-error"); return false; }
+    if (r.provider) prov = r.provider;
     if (watching && r.route === "sso" && r.outcome === "clicked") {
       const after = await ssoAfterClick(tabId, t.url);
       if (ownRule) await restoreSitePopups(ownRule); // the popup is open (or blocked, or never came): rule gone
@@ -986,7 +1011,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
     // a terms tick on a combined log-in / sign-up page comes before the provider button: the run's route is the next
     route = route || (r.route === "terms" && r.combined ? null : r.route);
     if (where === "provider" && (r.route === "chooser" || r.route === "consent")) {
-      if (t.url === tried.provUrl) tried.provSame++; else { tried.provUrl = t.url; tried.provSame = 1; }
+      if (t.url === tried.provUrl) { tried.provSame++; if (tr) tr.retries++; } else { tried.provUrl = t.url; tried.provSame = 1; }
     }
     if ((r.route === "chooser" || r.route === "consent") && r.outcome === "trusted" && r.needTrusted) {
       await trustedClick(cur, r.needTrusted);
@@ -1004,11 +1029,14 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
       const facts = (mail) => ({ pressed: !!sentAt, captcha: "not-seen", seconds: Math.round((Date.now() - waitFrom) / 1000), mail });
       const from = cfg.emailCode && cfg.emailCode.from;
       const out = from ? await gmailFetch({ from, since: cfg.emailCode.since || 10, want: "code" }, {}, tabId).catch(() => null) : null;
+      traceAdd(tr, "mailMs", Date.now() - waitFrom);
       if (out && out.code) { code = out.code; continue; }
       // No sender named, or the named one showed no code: find it, only among messages after this run's own
       // send-code press (none pressed: nothing to bound the search by, so stop).
       if (!sentAt || !pol.email_codes) { say("email-code", "stopped", "no-code", null, facts(from ? "none" : "not-searched")); return false; }
+      const d0 = Date.now();
       const d = await signInCodeDiscover(recipe.site, domains, sentAt, tabId).catch(() => ({ reason: "no-code" }));
+      traceAdd(tr, "mailMs", Date.now() - d0);
       if (!d || !d.code) {
         const why = (d && d.reason) || "no-code";
         say("email-code", "stopped", why, null, why === "no-code" ? facts(d && d.final ? "no-code-in-message" : "none") : null);
@@ -1021,7 +1049,9 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
     }
     if (r.outcome === "need-link") { // signInPage checked policy magic_links and the recipe's sender
       if (await captchaAfterPress(cur, where, 2)) return captchaStop("magic-link");
+      const m0 = Date.now();
       const m = await signInMagicLinkFetch(cfg.emailCode, domains).catch(() => ({ reason: "page-error" }));
+      traceAdd(tr, "mailMs", Date.now() - m0);
       chrome.tabs.update(tabId, { active: true }).catch(() => {});
       if (!m || !m.url) { say("magic-link", "stopped", (m && m.reason) || "no-link"); return false; }
       tried.link = true;
@@ -1067,7 +1097,10 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
 // The run's first login page: sign in if the policy allows it, else (or when that stops) wait for the human.
 async function signInOrWait(tabId, recipe, opts) {
   const log = opts.signinLog || (opts.signinLog = []);
-  if (!(await trySignIn(tabId, recipe, opts.policy, log))) await waitForHumanLogin(tabId, recipe, opts.policy, log);
+  if (!(await trySignIn(tabId, recipe, opts.policy, log))) {
+    await waitForHumanLogin(tabId, recipe, opts.policy, log);
+    traceSignedIn(traceAt(tabId)); // the person (or the adopted popup) finished it
+  }
 }
 
 // recipe.reauthPatterns: a "confirm your password" (sudo mode) screen is a human step too.
@@ -1075,6 +1108,7 @@ async function waitIfReauth(tabId, recipe, where) {
   if (!(recipe.reauthPatterns || []).length) return;
   const hit = await inPage(tabId, reauthHit, recipe.reauthPatterns).catch(() => null);
   if (!hit) return;
+  tracePage(traceAt(tabId), "reauth");
   await waitForHuman(tabId, "AUTH", async () => !(await inPage(tabId, reauthHit, recipe.reauthPatterns).catch(() => null)),
     "needs-reauth", "Timed out waiting for you to confirm your password");
   await waitLoaded(tabId);
@@ -1178,9 +1212,12 @@ async function runRecipeV1(site, recipe, opts, onMint) {
   // never renders reads as "no key appeared" even though the key was minted (Anthropic, Deepgram).
   await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
   jobTabs.add(tab.id); // a drive session never adopts this tab (workTab)
+  const tr = opts.trace || null;
+  traceBind(tr, tab.id);
   let t = await waitLoaded(tab.id);
   await sleep(1200); // SPA login walls render after load
   if (await isLoginPage(tab.id, recipe)) {
+    tracePage(tr, "login");
     await signInOrWait(tab.id, recipe, opts);
     await chrome.tabs.update(tab.id, { url: recipe.startUrl });
     await sleep(300);
@@ -1196,6 +1233,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
     let step = recipe.steps[i];
     const where = { step: i, action: step.action };
     if (!found) checkStop(where); // the popup's Stop, never once the key is in hand
+    if (tr) tr.steps++;
     if (step.value && opts.label) step = { ...step, value: step.value.replace("{label}", opts.label) };
     if (found && step.action !== "click") continue; // after the key: only tidy-up clicks
     if (step.action === "goto") {
@@ -1223,6 +1261,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
         await inPage(tab.id, armNetHook, { nonce, urlPrefix: read.urlPrefix, prefix: read.prefix || "", ttl: 180000 }).catch(() => false);
       }
       if (i === mintAt) {
+        tracePage(tr, "keys-page");
         // The "before" picture for readKey (every key-like string now on the page; kept here so a reload can't
         // lose it) and for the no-effect check.
         preMint = await inPage(tab.id, markPreMint, { prefix: read.prefix || "" }).catch(() => null);
@@ -1238,8 +1277,10 @@ async function runRecipeV1(site, recipe, opts, onMint) {
           fingerprint: () => inPage(tab.id, pageFingerprint).catch(() => null),
           sleep, mints: i === mintAt,
         });
+        if (tr && out.clicks > 1) tr.retries += out.clicks - 1;
         if (!out.ok && out.clicks) throw new RunError("expect-missing", `Clicked "${[].concat(step.text || step.selector)[0]}" (step ${i}) but what it should open never appeared`, where);
         r = out.ok ? out.result : null;
+        if (r && i === mintAt) tracePage(tr, "create-dialog");
       } else {
         r = await retry(() => inPage(tab.id, doStep, step), 10000);
       }
@@ -1298,6 +1339,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
         throw new RunError("no-key", `Flow ran but no key appeared. Tab was on ${now ? now.url : "?"} — page showed: ${JSON.stringify(page).slice(0, 700)} | last readKey attempt saw: ${JSON.stringify(dbg)}`, where);
       }
       found = key;
+      tracePage(tr, "key-revealed");
       if (!(recipe.account && recipe.account.page)) account = await inPage(tab.id, pageAccount, recipe.account || null).catch(() => null);
     }
   }
@@ -1431,9 +1473,12 @@ async function runRecipeV2(site, recipe, opts, onMint) {
   const tab = await chrome.tabs.create({ url: recipe.startUrl, active: true });
   // See runRecipeV1: a throttled (unfocused) window stalls the mint reveal's SPA timers.
   await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+  const tr = opts.trace || null;
+  traceBind(tr, tab.id);
   await waitLoaded(tab.id);
   await sleep(1200);
   if (await isLoginPage(tab.id, recipe)) {
+    tracePage(tr, "login");
     await signInOrWait(tab.id, recipe, opts);
     await chrome.tabs.update(tab.id, { url: recipe.startUrl });
     await sleep(300);
@@ -1449,12 +1494,15 @@ async function runRecipeV2(site, recipe, opts, onMint) {
     let op = KR6.stepOp(recipe.steps[i]);
     const where = { step: i, action: op.type || "?" };
     if (!found) checkStop(where); // the popup's Stop, never once the key is in hand
+    if (tr) tr.steps++;
     if (op.kind === "refuse") throw new RunError("bad-recipe", `Step ${i} (${op.type}) isn't something Keystand runs`, where);
     if (found && !(op.kind === "act" && op.action === "click")) continue; // after the key: only tidy-up clicks
     if (op.kind === "skip") continue;
     if (op.kind === "gmailCode") { // fetch the emailed code (typed later via {code}) or open the emailed link
       const gop = op.want === "link" && !(op.hosts && op.hosts.length) ? { ...op, hosts: domains } : op;
+      const g0 = Date.now();
       const out = await gmailFetch(gop, where, tab.id);
+      traceAdd(tr, "mailMs", Date.now() - g0);
       if (op.want === "link") { // the link may bounce through a mailer before it lands on the site
         const ok = await retry(async () => {
           const t = await chrome.tabs.get(tab.id).catch(() => null);
@@ -1500,6 +1548,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
         await inPage(tab.id, armNetHook, { nonce, urlPrefix: read.urlPrefix, prefix: read.prefix || "", ttl: 180000 }).catch(() => false);
       }
       if (i === mintAt) {
+        tracePage(tr, "keys-page");
         preMint = await inPage(tab.id, markPreMint, { prefix: read.prefix || "" }).catch(() => null); // as runRecipe
         onMint();
       }
@@ -1516,8 +1565,10 @@ async function runRecipeV2(site, recipe, opts, onMint) {
           fingerprint: () => inPage(tab.id, pageFingerprint).catch(() => null),
           sleep, mints: i === mintAt,
         });
+        if (tr && out.clicks > 1) tr.retries += out.clicks - 1;
         if (!out.ok && out.clicks) throw new RunError("expect-missing", `Clicked "${op.label}" (step ${i}) but what it should open never appeared`, where);
         r = out.ok ? out.result : null;
+        if (r && i === mintAt) tracePage(tr, "create-dialog");
       } else {
         r = await retry(act, 10000);
       }
@@ -1565,6 +1616,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
       const bad = KRI.keyProblem(key, { prefix: op.prefix || null, regex: opts.keyRegex || null });
       if (bad) throw new RunError("key-rejected", `The key read after the mint was refused (${bad}); nothing was stored`, where);
       found = key;
+      tracePage(tr, "key-revealed");
       if (!(recipe.account && recipe.account.page)) account = await inPage(tab.id, pageAccount, recipe.account || null).catch(() => null);
     }
   }
@@ -1899,7 +1951,7 @@ async function handleJob(job, opt = {}) {
       const recipe = a.recipe || await getRecipe(job.site || a.site);
       try {
         // a.policy: the effective sign-in settings the helper sent (`keystand settings`); none -> signInPolicy denies
-        const { key, account, newRows, sawBefore, rowDisplays, listUrl, signin } = await runRecipe(job.site || a.site, { label: a.label, recipe, keyRegex: typeof a.keyRegex === "string" ? a.keyRegex : null, policy: a.policy || null, perms: Array.isArray(a.perms) ? a.perms : null });
+        const { key, account, newRows, sawBefore, rowDisplays, listUrl, signin } = await runRecipe(job.site || a.site, { label: a.label, recipe, keyRegex: typeof a.keyRegex === "string" ? a.keyRegex : null, policy: a.policy || null, perms: Array.isArray(a.perms) ? a.perms : null, trace: opt.trace || null });
         return { key, account, profile: await profileEmail(), newRows, sawBefore, rowDisplays, ...(listUrl ? { listUrl } : {}), signin, envVar: recipe && recipe.envVar };
       } catch (e) {
         // At or after the mint click a key may exist: offer "finish by hand" in the popup.
@@ -2068,10 +2120,14 @@ async function handleJob(job, opt = {}) {
         // Its own tab: never a drive session's work tab (another agent could navigate it mid-revoke).
         t = await chrome.tabs.create({ url: a.url, active: true });
         jobTabs.add(t.id);
+        const tr = opt.trace || null;
+        traceBind(tr, t.id);
         await sleep(400);
         await waitLoaded(t.id);
         const ready = await stableRows(t.id, 10000);
         if (!ready) throw new RunError("step-failed", "Key list didn't load", where);
+        tracePage(tr, "keys-page");
+        if (tr) tr.steps++;
         const dialogsBefore = await inPage(t.id, openDialogs).catch(() => 0);
         const r = await inPage(t.id, listKeyRows, { click: { ...ident, text: a.rowButton, selector: a.rowButtonSelector, autoConfirm: a.nativeConfirm,
           expectDisplay: a.expectDisplay || null, expectRowText: a.expectRowText || null, name: a.name || null } });
@@ -2109,6 +2165,7 @@ async function handleJob(job, opt = {}) {
             confirmUncertain = msg;
           }
           if (c) dialogs.push(...(c.dialogs || []));
+          if (c && opt.trace) { opt.trace.steps++; if (kind === "confirm") tracePage(opt.trace, "revoke-dialog"); }
           await sleep(800);
         }
         if (a.nativeConfirm && !dialogs.some((d) => d.type === "confirm" && d.msg.toLowerCase().includes(a.nativeConfirm.toLowerCase()))) {
@@ -2473,6 +2530,7 @@ async function nextTab(sid = null, create = true) {
 const tabEvents = new Map();
 const selfSwitch = new Map(); // tabId we just made active again for the human (restoreShown) -> until when
 function noteTab(tabId, ev) {
+  tracePage(traceAt(tabId), ev); // popup-opened / -blocked / -adopted / -closed are page kinds too (others are ignored)
   const l = tabEvents.get(tabId) || [];
   if (l[l.length - 1] !== ev) l.push(ev);
   tabEvents.delete(tabId);
@@ -2815,7 +2873,7 @@ function learnElement(ref, tg) {
   };
 }
 
-async function handleNextJob(job) {
+async function handleNextJob(job, trace = null) {
   const a = job.args || {};
   switch (job.cmd) {
     case "info": // only what the agent needs: no tabs, no hosts, no user agent
@@ -3005,6 +3063,8 @@ async function handleNextJob(job) {
         }
         const only = ["sso", "email", "autofill"].includes(a.route) ? a.route : "auto";
         const log = [];
+        traceBind(trace, t.id);
+        tracePage(trace, "login");
         const ok = await trySignIn(t.id, recipe, a.policy, log, only);
         // the tab block carries the popup sensors (popup-opened / popup-closed / popup-blocked; docs/tabs.md)
         return { data: { status: ok ? "ok" : "stopped", route: only, events: log, ...(await tabBlock(t.id, sid)) } };
@@ -3234,9 +3294,9 @@ async function handleNextJob(job) {
         }, {}),
       };
     case "get": // a `get` from this helper: finish by hand pastes back to 8798, not 8799
-      return handleJob(job, { next: true });
+      return handleJob(job, { next: true, trace });
     case "revoke":
-      return handleJob(job);
+      return handleJob(job, { trace });
     case "cfaccounts": {
       // `cloudflare setup` / `get cloudflare` when the token creator can't list accounts: the account id(s) from
       // dash.cloudflare.com's URL path and account switcher, in this profile's own background tab (closed after).
@@ -3411,8 +3471,12 @@ async function pollNextLoop() {
         break;
       }
       let body;
-      try { body = { id: job.id, ...(await asJob(job, () => handleNextJob(job))) }; }
+      // get, revoke and signin carry a trace (extension/trace.js) for the CLI's anonymous usage event: fixed words,
+      // milliseconds and counts only; the helper and the CLI check every value again
+      const trace = ["get", "revoke", "signin"].includes(job.cmd) ? traceNew() : null;
+      try { body = { id: job.id, ...(await asJob(job, () => handleNextJob(job, trace))) }; }
       catch (e) { body = { id: job.id, error: String(e.message || e), errorInfo: errorInfo(e) }; }
+      if (trace) body.trace = traceOut(trace);
       await fetch(`${NEXT}/result`, { method: "POST", headers: auth, body: JSON.stringify(body) }).catch(() => {});
     }
   } finally {

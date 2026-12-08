@@ -54,14 +54,14 @@ patterns are lint-limited, anchored data.
 
 ## Data use (the Privacy practices tab)
 
-What the extension handles, all of it only to do what the user asked, none of it sent to us:
+What the extension handles, all of it only to do what the user asked, none of it sent to us by the extension (the CLI's anonymous usage events carry the page-kind words and time buckets below, docs/telemetry.md):
 
 | Category | What | Where it goes |
 |---|---|---|
 | Authentication information | API keys the extension creates or reads on the user's dashboards | Only to the Keystand helper on `127.0.0.1`, which saves it in the user's chosen store. Never stored by the extension, never shown to the agent, never sent to us. |
 | Personally identifiable information | The Chrome profile's email address; the account email a dashboard shows | Only to the local helper (job routing, the ledger's "which account" note) |
 | Personal communications | With emailed codes on (`keystand settings`): the newest message from one recipe-named sender, to take a sign-in code or link | Used once in the run; never stored, never sent anywhere but the site being signed in to |
-| Website content | Buttons, fields and key rows on the recipe's pages | Used in the page; masked snapshots (key-like text hidden) go to the local helper |
+| Website content | Buttons, fields and key rows on the recipe's pages | Used in the page; masked snapshots (key-like text hidden) go to the local helper. For a get, revoke or sign-in job, the kind of each page as a fixed word (`login`, `captcha`, `keys-page`...) and time buckets also go to the local helper; the CLI includes them in its anonymous usage events unless they are off (docs/telemetry.md). No URL, text or title. |
 
 Certifications (all true): we do not sell or transfer user data to third parties outside the approved use cases; we do
 not use or transfer user data for purposes unrelated to the single purpose; we do not use or transfer user data to
@@ -153,7 +153,8 @@ only to your own computer.
 >   Microsoft sign-in if you allow it. It never types or reads a password. CAPTCHAs, phone codes, passkeys and payments
 >   stay yours.
 > - Keys go only to the helper on 127.0.0.1. The extension sends nothing to Keystand's authors: no account, no
->   analytics. (The separate `keystand` command-line tool sends anonymous usage events, off with one command.)
+>   analytics. (The separate `keystand` command-line tool sends anonymous usage events, including fixed words for the
+>   kinds of page a job went through and how long it took; off with one command.)
 > - Reading emailed sign-in codes from Gmail is part of the automation you agree to; turn it off any time with
 >   `keystand settings set email_codes off`.
 > - Recipes (how to reach each site's key page) ship inside the extension; updates come only through your helper.
