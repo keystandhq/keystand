@@ -104,13 +104,17 @@ class Ledger:
 
     def needs_migration(self) -> bool:
         try:
-            return any(isinstance(e, dict) and e.get("v") != 2 for e in self.load())
+            # The ledger floor (docs/multipart-credentials.md §3): only v1 rows
+            # (v < 2) migrate. v3 rows (multi-part) are read as-is and never
+            # rewritten by this build; anything newer is refused elsewhere.
+            return any(isinstance(e, dict) and e.get("v", 1) < 2 for e in self.load())
         except ValueError:
             return False
 
     def migrate(self, keychain_has=None) -> int:
         """v1 -> v2. Backs the file up first (ledger.json.v1.bak, 0600), adopts the existing
-        Keychain item (service keygal: v1 predates the rename, account <site>:<id>) as a pointer. Idempotent."""
+        Keychain item (service keygal: v1 predates the rename, account <site>:<id>) as a pointer. Idempotent.
+        Never touches v > 2 rows (multi-part rows from a newer keystand; leave them verbatim)."""
         if not self.needs_migration():
             return 0
         bak = self.path.with_name(self.path.name + ".v1.bak")
@@ -120,7 +124,7 @@ class Ledger:
         n = 0
         with self.edit() as entries:
             for e in entries:
-                if not isinstance(e, dict) or e.get("v") == 2:
+                if not isinstance(e, dict) or e.get("v", 1) >= 2:
                     continue
                 e["v"] = 2
                 e.setdefault("pointers", [])

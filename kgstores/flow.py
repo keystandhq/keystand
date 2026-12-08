@@ -42,7 +42,7 @@ class MintFailed(Exception):
         self.code, self.body, self.maybe_minted = code, body, maybe_minted
 
 
-def result(status, *, action="none", site=None, entry=None, var=None, delivered=(), pending=(), human=None,
+def result(status, *, action="none", site=None, entry=None, var=None, vars=None, delivered=(), pending=(), human=None,
            error=None, notes=(), candidates=None):
     """candidates: the live keys an ambiguous request matched (action "ambiguous"); listed so an agent
     can choose one with --id/--label. Never values."""
@@ -52,6 +52,8 @@ def result(status, *, action="none", site=None, entry=None, var=None, delivered=
          "notes": list(notes), "exit": EXIT[status],
          "perms": (entry or {}).get("perms") if _perms.known(entry) else None,
          "scope": (entry or {}).get("scope") if _perms.known(entry) else None}
+    if vars is not None:
+        r["vars"] = list(vars)
     if candidates is not None:
         r["candidates"] = list(candidates)
     return r

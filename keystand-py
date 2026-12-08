@@ -31,6 +31,7 @@ import kgstores  # noqa: E402
 import kggmail  # noqa: E402
 from kgstores import compat as kgcompat  # noqa: E402
 from kgstores import cloudflare as kgcf  # noqa: E402
+from kgstores import parts as kgparts  # noqa: E402
 from kgstores import config as storeconfig  # noqa: E402
 from kgstores import facts as kgfacts  # noqa: E402
 from kgstores import multi as kgmulti  # noqa: E402
@@ -267,7 +268,7 @@ SHARED_HOSTS = {"github.io", "vercel.app", "netlify.app", "pages.dev", "web.app"
                 "herokuapp.com", "appspot.com", "azurewebsites.net", "cloudfront.net", "amazonaws.com"}
 LEVELS = ("docs-only", "canary", "minted", "lifecycle")
 LEARNED_BY = ("agent", "human", "maintainer")
-TOP_KEYS = {"site", "envVar", "envAliases", "startUrl", "keysPage", "loginPatterns", "steps", "check", "revoke", "account",
+TOP_KEYS = {"site", "envVar", "envAliases", "parts", "siteKey", "startUrl", "keysPage", "loginPatterns", "steps", "check", "revoke", "account",
             "domains", "learnedBy", "learnedAt", "verified", "docs", "note",
             "loginCookie", "reauthPatterns", "expiry", "perms", "permsAllowed", "apiMint", "emailVerify", "signIn", "kind", "apiSteps"}
 SIGNIN_KEYS = {"sso", "emailCode", "note"}   # docs/agent-sign-in.md: how an agent may sign in (no password routes)
@@ -595,7 +596,10 @@ def lint_recipe(r, site=None):
         return ["recipe is not a JSON object"], []
     for k in sorted(set(r) - TOP_KEYS):
         E.append(f"unknown field '{k}'")
-    for k in ("site", "envVar", "startUrl", "steps", "domains", "learnedBy", "verified"):
+    # a parts recipe has no envVar: the required rule is envVar XOR parts
+    required = [k for k in ("site", "envVar", "startUrl", "steps", "domains", "learnedBy", "verified")
+                if k != "envVar" or not kgparts.mentions_parts(r)]
+    for k in required:
         if k not in r:
             E.append(f"missing '{k}'")
     s = r.get("site")
@@ -642,6 +646,19 @@ def lint_recipe(r, site=None):
     lp = r.get("loginPatterns")
     if lp is not None and not (isinstance(lp, list) and all(isinstance(p, str) and 0 < len(p) <= 100 for p in lp)):
         E.append("loginPatterns: must be a list of short strings")
+
+    # multi-part credentials (kgstores/parts.py; the twin of src/core/parts.ts)
+    E.extend(kgparts.parts_spec_errors(r, envvar_ok))
+    if kgparts.mentions_parts(r):
+        _steps = r.get("steps")
+        for i, st in enumerate(_steps if isinstance(_steps, list) else []):
+            if not isinstance(st, dict) or st.get("action") != "readKey":
+                continue
+            # one source of truth: capture specs live on the parts, not the step
+            if st.get("prefix") not in (None, ""):
+                E.append(f"steps[{i}]: a parts recipe keeps prefix on parts, not the readKey step")
+            if st.get("regex") is not None:
+                E.append(f"steps[{i}]: a parts recipe keeps regex on parts, not the readKey step")
 
     is_api = r.get("kind") == "api"  # an api recipe has no browser steps: its mint is the apiSteps POST
     steps = r.get("steps")
@@ -988,6 +1005,8 @@ def lint_files(paths):
         out[f] = lint_recipe(r, f.stem)
         names = [r.get("envVar")] + (r.get("envAliases") if isinstance(r.get("envAliases"), list) else []) \
             if isinstance(r, dict) else []
+        if isinstance(r, dict):
+            names = names + kgparts.part_var_names(r)  # part env vars join the library-wide uniqueness check
         for var in [v for v in names if isinstance(v, str)]:
             if var in seen:
                 out[f][0].append(f"envVar: {var} is also used by {seen[var].name}")
@@ -1148,6 +1167,12 @@ ENGINE_FEATURES = [
     # Engine 9: the engine handles readKey.reveal (dialog and row-scoped); an engine 8 extension silently drops it and
     # reads a masked key. v1 step field or v2 customStep parameter.
     (9, "readKey.reveal", lambda r: any("reveal" in s or "reveal" in (s.get("parameters") or {}) for s in _steps(r))),
+    # Engine 10: multi-part credentials (docs/multipart-credentials.md). Parts live top-level on both recipe formats,
+    # never step-level, so the predicate tests exactly r.parts and {part: references in check templates — nothing else.
+    # With ENGINE still at 9 this row is the gate: feed recipes stamped min-engine 10 are not served, connected engine-9
+    # extensions are refused, and a local parts recipe hits the Phase 0 run-gate.
+    (10, "parts", lambda r: (isinstance(r.get("parts"), list) and len(r["parts"]) > 1) or
+     any("{part:" in str((r.get("check") or {}).get(k) or "") for k in ("value", "body"))),
 ]
 # Revoke jobs that pick the row by masked display or rowText (no site key ID) need this engine.
 ROW_IDENTITY_ENGINE = 4
@@ -2032,6 +2057,9 @@ class Handler(BaseHTTPRequestHandler):
         recipe, meta = resolve_recipe(site)
         if not recipe:
             return self._send(404, {"error": f"no recipe for {site}"})
+        if kgparts.mentions_parts(recipe):
+            # Phase 0 run-gate: no probe on a parts recipe until engine capture ships
+            return self._send(409, {"error": kgparts.PARTS_NOT_ENABLED, "kind": "parts-not-enabled"})
         need = max(PROBE_ENGINE, recipe_min_engine(recipe))
         eerr = engine_error(target, need)
         if eerr:
@@ -2072,6 +2100,9 @@ class Handler(BaseHTTPRequestHandler):
         if token and (not slot or slot["site"] != site):
             return self._send(410, {"error": "This paste box has expired. Run `keystand-py get` again."})
         recipe = slot["recipe"] if slot else resolve_recipe(site)[0]
+        if recipe and kgparts.mentions_parts(recipe):
+            # Phase 0 run-gate: a single pasted value on a parts site would be a half credential
+            return self._send(409, {"error": kgparts.PARTS_NOT_ENABLED, "kind": "parts-not-enabled"})
         key, why = validate_key(b.get("key"), recipe_prefix(recipe))
         if not key:
             return self._send(400, {"error": f"That doesn't look right: {why}."})
@@ -2204,6 +2235,9 @@ class Handler(BaseHTTPRequestHandler):
             if cmd in ("get", "readkey") and not env:
                 return self._send(400, {"error": "--env is required"})
             recipe, meta = resolve_recipe(site) if site and cmd in ("get", "canary", "readkey") else (None, None)
+            if recipe and kgparts.mentions_parts(recipe):
+                # Phase 0 run-gate (docs/multipart-credentials.md): the parts data model ships dark
+                return self._send(409, {"error": kgparts.PARTS_NOT_ENABLED, "kind": "parts-not-enabled"})
             if cmd in ("get", "canary"):
                 if not recipe:
                     return self._send(404, {"error": f"no recipe for {site}"})
@@ -2252,6 +2286,9 @@ class Handler(BaseHTTPRequestHandler):
                 sr = e.get("siteRecord") or {}
                 recipe, meta = resolve_recipe(e["site"])
                 recipe = recipe or {}
+                if kgparts.mentions_parts(recipe):
+                    # Phase 0 run-gate: no revoke on a parts recipe until engine capture ships
+                    return self._send(409, {"error": kgparts.PARTS_NOT_ENABLED, "kind": "parts-not-enabled"})
                 if e["status"] not in ("active", "retiring", "orphan"):   # retiring/orphan: keystand-py rotate
                     return self._send(400, {"error": f"key is {e['status']}, not active"})
                 secret = fl.read_key(e["id"]) if not sr.get("siteKeyId") else None   # re-check display/rowText

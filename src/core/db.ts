@@ -28,6 +28,14 @@ import { dumps } from "./pyjson.ts";
 import * as perms from "./perms.ts";
 import { type Entry, Ledger, LedgerError, parse, PATHLIKE, serialize } from "./ledger.ts";
 import { env } from "./compat.ts";
+import {
+  LEDGER_VERSION_PARTS,
+  ledgerEntryVersion,
+  NEWER_LEDGER_MESSAGE,
+  partsRowErrors,
+  type Obj,
+  V1_LEDGER_MESSAGE,
+} from "./parts.ts";
 
 export const SCHEMA_VERSION = 1;
 export const DB_FILE = "keystand.db";
@@ -35,7 +43,6 @@ export const DB_FILE = "keystand.db";
 export const OLD_DB_FILE = "keyrack.db";
 export const JSON_FILE = "ledger.json";
 export const BAK_FILE = "ledger.json.v2.bak";
-const V1_MESSAGE = "this ledger is in the old format; run the Python `keystand-py list` once to migrate it";
 
 /** True when the entry goes to ledger.json (the Python build understands it). False only for rows that exist for
  * discover/where: origin "discovered"/"found" with valueKnown false (a site row or a sighting, no value), or
@@ -77,6 +84,9 @@ export function validateEntry(e: Entry): void {
   if (typeof e.id !== "string" || !e.id) throw new LedgerError("a ledger entry needs an id");
   refusePath("ledger", e);
   perms.validateEntry(e);
+  if (ledgerEntryVersion(e) > LEDGER_VERSION_PARTS) throw new LedgerError(NEWER_LEDGER_MESSAGE);
+  const partsErrs = partsRowErrors(e);
+  if (partsErrs.length) throw new LedgerError(partsErrs[0]);
 }
 
 /** Run SQL statements that return nothing (DatabaseSync's batch runner). */
@@ -399,7 +409,11 @@ export class LedgerDb {
    * lock. Nothing is awaited inside a SQLite transaction. If the transaction fails after the export (it shouldn't:
    * the same checks ran first), meta.json_hash is stale, so the next call re-imports the exported JSON. */
   private async writeAll(db: DatabaseSync, entries: Entry[]): Promise<void> {
-    if (entries.some((e) => e && typeof e === "object" && e.v !== 2)) throw new LedgerError(V1_MESSAGE);
+    // The ledger floor: v1 migrates, v3 (multi-part) is ours, newer is refused — never rewritten.
+    if (entries.some((e) => e && typeof e === "object" && ledgerEntryVersion(e) > LEDGER_VERSION_PARTS)) {
+      throw new LedgerError(NEWER_LEDGER_MESSAGE);
+    }
+    if (entries.some((e) => e && typeof e === "object" && ledgerEntryVersion(e) < 2)) throw new LedgerError(V1_LEDGER_MESSAGE);
     this.checkAll(entries);
     const text = serialize(entries.filter(exportable));
     const hash = await sha256(new TextEncoder().encode(text));
@@ -424,7 +438,7 @@ export class LedgerDb {
 
   async needsMigration(): Promise<boolean> {
     try {
-      return (await this.load()).some((e) => e && typeof e === "object" && e.v !== 2);
+      return (await this.load()).some((e) => e && typeof e === "object" && ledgerEntryVersion(e) < 2);
     } catch {
       return false;
     }
@@ -482,7 +496,7 @@ export class LedgerDb {
         entries: entries.length,
         exported,
         sqliteOnly: entries.length - exported,
-        needsMigration: entries.some((e) => e && typeof e === "object" && e.v !== 2),
+        needsMigration: entries.some((e) => e && typeof e === "object" && ledgerEntryVersion(e) < 2),
         meta,
       };
     });
