@@ -532,3 +532,15 @@ Deno.test("jobPolicy: a project outside the guard's roots is still read (no sile
     allowTestRoots();
   }
 });
+
+Deno.test("trusted-defaults covers every BOOLS/ENUMS setting or lists it as excluded", () => {
+  const preset = P.PRESETS["trusted-defaults"] as Record<string, unknown>;
+  for (const name of [...P.BOOLS, ...P.ENUM_NAMES]) {
+    assert(
+      name in preset || P.PRESET_EXCLUDED.includes(name),
+      `new setting ${name}: add it to PRESETS["trusted-defaults"] (debug stage: the preset collects every new ` +
+        `permission) or, if it is not a permission, to PRESET_EXCLUDED, in src/core/policy.ts and kgstores/policy.py`,
+    );
+  }
+  for (const name of Object.keys(preset)) assert(!P.PRESET_EXCLUDED.includes(name), `${name} is both`);
+});

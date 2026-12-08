@@ -86,7 +86,11 @@ export const deny = (): Policy => ({
   sso_providers: [],
   ...APPROVAL_DEFAULTS,
 });
-/** `settings set --all trusted-defaults`: one yes at a terminal turns these on (not consent=any, not recipe_review). */
+/**
+ * `settings set --all trusted-defaults`: one yes at a terminal turns these on. Debug stage (founder rule): it collects
+ * EVERY loosenable setting in BOOLS and ENUMS at its loosest useful value, so a new permission goes in here too; the
+ * tests fail until it is in the preset or in PRESET_EXCLUDED. Not consent=any, not recipe_review.
+ */
 export const PRESETS: Record<string, Partial<Policy>> = {
   "trusted-defaults": {
     sign_in: true,
@@ -101,6 +105,13 @@ export const PRESETS: Record<string, Partial<Policy>> = {
     sso_popups: "on",
   },
 };
+/** Settings the preset leaves out on purpose (a test checks every setting is in one or the other). */
+export const PRESET_EXCLUDED: readonly string[] = [
+  "consent", // broader consent than basic identity stays a deliberate, separate choice
+  "recipe_review", // trusting recipes is not something one yes should bundle
+  "sso_providers", // a list, not a loosenable flag: the default is already every provider
+  "anonymous_telemetry", // not a permission (a per-machine privacy setting), so it never rides along
+];
 export const isEnum = (k: string): k is EnumName => k in ENUMS;
 /** How loose an approval mode is (0 = strictest). */
 export const rank = (name: EnumName, v: string): number => (ENUMS[name] as readonly string[]).indexOf(v);

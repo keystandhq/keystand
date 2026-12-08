@@ -49,11 +49,20 @@ SETTINGS_DEFAULTS = {**DEFAULTS, **MACHINE_DEFAULTS}
 # Everything off / strictest: what a broken policy file gives a job (fail closed).
 DENY = {"sign_in": False, "sign_up": False, "accept_terms": False, "email_codes": False, "magic_links": False,
         "sso_providers": [], **{k: v[0] for k, v in ENUMS.items()}}
-# `settings set --all trusted-defaults`: one yes at a terminal turns these on (not consent=any, not recipe_review)
+# `settings set --all trusted-defaults`: one yes at a terminal turns these on. Debug stage (founder rule): it collects
+# EVERY loosenable setting in BOOLS and ENUMS at its loosest useful value, so a new permission goes in here too; the
+# tests fail until it is in the preset or in PRESET_EXCLUDED. Not consent=any, not recipe_review.
 PRESETS = {"trusted-defaults": {"sign_in": True, "sign_up": True, "accept_terms": True, "email_codes": True,
                                 "magic_links": True, "mint_approval": "trusted", "revoke_approval": "trusted_own",
                                 "delete_click_approval": "trusted", "trusted_clicks": "chooser",
                                 "sso_popups": "on"}}
+# Settings the preset leaves out on purpose (a test checks every setting is in one or the other).
+PRESET_EXCLUDED = (
+    "consent",  # broader consent than basic identity stays a deliberate, separate choice
+    "recipe_review",  # trusting recipes is not something one yes should bundle
+    "sso_providers",  # a list, not a loosenable flag: the default is already every provider
+    "anonymous_telemetry",  # not a permission (a per-machine privacy setting), so it never rides along
+)
 HELP = {
     "sign_in": "sign in for you on a site's login page (SSO with this Chrome profile's account, a password Chrome filled)",
     "sign_up": "create an account on a site when there isn't one (SSO or this profile's email + an emailed code)",

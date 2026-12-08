@@ -504,5 +504,37 @@ class MachineSettingsTest(unittest.TestCase):
             self.assertFalse(writes[-1]["policy"]["anonymous_telemetry"])
 
 
+class PresetCoverageTest(unittest.TestCase):
+    def test_every_setting_is_in_the_preset_or_excluded(self):
+        preset = P.PRESETS["trusted-defaults"]
+        for name in list(P.BOOLS) + list(P.ENUMS):
+            self.assertTrue(
+                name in preset or name in P.PRESET_EXCLUDED,
+                f"new setting {name!r}: add it to PRESETS['trusted-defaults'] (debug stage: the preset collects "
+                "every new permission) or, if it is not a permission, to PRESET_EXCLUDED, in kgstores/policy.py "
+                "and src/core/policy.ts")
+        for name in preset:
+            self.assertNotIn(name, P.PRESET_EXCLUDED, name)
+
+    def test_preset_values_are_loosening(self):
+        for name, v in P.PRESETS["trusted-defaults"].items():
+            if name in P.ENUMS:
+                self.assertIn(v, P.ENUMS[name])
+                self.assertGreater(P.ENUMS[name].index(v), 0, name)
+            else:
+                self.assertIs(v, True, name)
+
+    def test_ts_and_python_presets_match(self):
+        import re
+        ts = (ROOT / "src" / "core" / "policy.ts").read_text()
+        body = re.search(r'"trusted-defaults": \{(.*?)\n  \},', ts, re.S).group(1)
+        got = {}
+        for k, v in re.findall(r'(\w+): ("[^"]*"|true|false),', body):
+            got[k] = True if v == "true" else False if v == "false" else v.strip('"')
+        self.assertEqual(got, P.PRESETS["trusted-defaults"])
+        excl = re.search(r"PRESET_EXCLUDED: readonly string\[\] = \[(.*?)\];", ts, re.S).group(1)
+        self.assertEqual(sorted(re.findall(r'"(\w+)",', excl)), sorted(P.PRESET_EXCLUDED))
+
+
 if __name__ == "__main__":
     unittest.main()
