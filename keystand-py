@@ -402,7 +402,6 @@ def regex_problem(src):
         return "doesn't compile"
     return None
 CHECK_KEYS = {"url", "header", "value", "method", "body", "bodyType", "headers", "note"}
-CHECK_KEYS = {"url", "header", "value", "method", "body", "headers", "note"}
 # check.headers: a few extra, fixed, non-secret request headers some APIs require (Runway: X-Runway-Version). Names
 # from a narrow pattern, never one the client or the auth header owns; values literal (no {key}, no $ENV, no
 # template). The key only ever goes in check.header / check.value. (src/core/recipe/lint_v1.ts checkHeadersProblems)
