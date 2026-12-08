@@ -480,7 +480,34 @@ function signInPage(arg) {
     return null;
   };
   const combinedBoxes = termsBoxes.filter((el) => { const b = ssoBlock(el); return !!b && !b.querySelector("input[type=password]"); });
-  const combined = combinedBoxes.length > 0 && combinedBoxes.length === termsBoxes.length;
+  const ssoCombined = combinedBoxes.length > 0 && combinedBoxes.length === termsBoxes.length;
+  // A terms box that gates the emailed-code submit (Kimi, 2026-12-08: one email box, "Send code" disabled until "Agree
+  // to Platform Terms" is ticked, same form; a new account is made on first use): one page for both logging in and
+  // signing up too. Every terms box sits in the email box's form (or the nearest block, up to 7 levels, holding it and
+  // them), no password field there, exactly one send/continue control, and that control is disabled while a box is
+  // unticked. Ticking it accepts terms for what may be a sign-up: sign_up + accept_terms, as on any sign-up page.
+  const EMAIL_SEL = 'input[type=email], input[name=email], input[autocomplete~=email], input[autocomplete~=username]';
+  const EMAIL_SUBMIT = /^(continue|next|sign ?in|log ?in|sign ?up|send( me)?( a)?( (sign-?in|login|verification))? code|email me a code|continue with email|send( me)?( a)?( (magic|sign-?in|login))? link|email me a( (magic|sign-?in|login))? link)$/i;
+  const emailGate = (() => {
+    const unticked = termsBoxes.filter((el) => el.checked !== true);
+    if (!unticked.length) return null;
+    const em = vis(EMAIL_SEL).filter((el) => !el.closest("[role=search]"));
+    if (em.length !== 1) return null;
+    const holds = (p) => termsBoxes.every((b) => p.contains(b));
+    let block = em[0].closest("form");
+    if (!block || !holds(block)) {
+      block = null;
+      for (let p = em[0].parentElement, i = 0; p && p !== document.body && i < 7; p = p.parentElement, i++) if (holds(p)) { block = p; break; }
+    }
+    if (!block || block.querySelector("input[type=password]")) return null;
+    const sub = vis("button, input[type=submit], [role=button]", block).filter((b) => !chrome_(b) && EMAIL_SUBMIT.test(label(b)));
+    // the control that sends the code or link when there is one (Kimi also has a disabled "Log in" for the code)
+    const sends = sub.filter((b) => /\b(code|link)\b/i.test(label(b)));
+    const pick = sends.length ? sends : sub;
+    if (pick.length !== 1 || !disabled(pick[0])) return null;
+    return { block, email: em[0], unticked };
+  })();
+  const combined = ssoCombined || !!emailGate;
   // Drive on a sign-in page (background.js, docs/agent-sign-in.md "Driving sign-in pages"): what the page is and,
   // with a.mark, what the marked element is. Reads attributes and labels only; never a field's value; acts on nothing.
   if (a.probe) {
@@ -768,7 +795,7 @@ function signInPage(arg) {
       const named = named0.filter((b) => !named0.some((o) => o !== b && b.contains(o)));
       // On a combined log-in / sign-up page with its terms box still unticked, the button may stay disabled until the
       // box is ticked.
-      const unticked = combined ? combinedBoxes.filter((el) => el.checked !== true) : [];
+      const unticked = ssoCombined ? combinedBoxes.filter((el) => el.checked !== true) : [];
       const hits = named.filter((b) => !disabled(b) || unticked.length);
       if (!hits.length) continue;
       if (hits.length > 1) return stop("sso", "sso-ambiguous");
@@ -836,8 +863,18 @@ function signInPage(arg) {
       if (signupPage && !pol.sign_up) return stop("email-code", "policy");
       if (!a.profile) return stop("email-code", "no-profile");
       const form = em[0].closest("form") || document.body;
-      const sub = vis("button, input[type=submit], [role=button]", form).filter((b) => !disabled(b)
-        && /^(continue|next|sign ?in|log ?in|sign ?up|send( me)?( a)?( (sign-?in|login|verification))? code|email me a code|continue with email|send( me)?( a)?( (magic|sign-?in|login))? link|email me a( (magic|sign-?in|login))? link)$/i.test(label(b)));
+      const sub = vis("button, input[type=submit], [role=button]", form).filter((b) => !disabled(b) && EMAIL_SUBMIT.test(label(b)));
+      if (sub.length !== 1 && emailGate && emailGate.email === em[0]) {
+        // Its send button waits for the terms box (Kimi): tick it first (sign_up + accept_terms, recorded in the key's
+        // history); the email goes in and the button is pressed on the next look. Any other required box in that
+        // block is a sign-up form; a tick that doesn't hold twice is the human's.
+        if (!(pol.sign_up && pol.accept_terms)) return stop("terms", "policy");
+        const others = all("input[type=checkbox]", emailGate.block).filter((el) => !termsBoxes.includes(el) && el.hasAttribute("required") && el.checked !== true);
+        if (others.length) return stop("terms", "signup-form");
+        if ((tried.terms || 0) >= 2) return stop("terms", "needs-gesture");
+        for (const el of emailGate.unticked) click(el);
+        return { route: "terms", outcome: "clicked", termsUrl: termsLink(termsBoxes), combined: true };
+      }
       if (sub.length !== 1) return stop("email-code", "no-submit");
       setValue(em[0], String(a.profile));
       click(sub[0]);

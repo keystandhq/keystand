@@ -583,6 +583,52 @@ test("email and code boxes on one form (Kimi): the code is asked for first, then
   assert.deepStrictEqual(run(page, LOGIN, { emailCode: true, providers: [], tried: { email: true } }).res, { route: "email-code", outcome: "need-code" });
 });
 
+// Kimi (2026-12-08): one page for logging in and signing up; "Send code" stays disabled until the terms box is ticked
+const kimi = (o = {}) => ["body", ["h1", "Log in"], ["main", ["form",
+  ["input", { type: "email", name: "email", id: "em" }], ["input", { name: "code", id: "code", autocomplete: "one-time-code" }],
+  ["button", { id: "send", type: "button", ...(o.enabled ? {} : { disabled: "" }) }, "Send code"],
+  ["label", ["input", { type: "checkbox", id: "agree", ...(o.ticked ? { checked: "" } : {}) }], o.box || "Agree to ", ["a", { href: "/legal/terms" }, "Platform Terms"]],
+  ...(o.extra || []),
+  ["button", { id: "login", type: "submit", disabled: "" }, "Log in"]]],
+  ["section", ["button", { id: "google", type: "button" }, "Continue with Google"]]];
+
+test("Kimi: a terms box gating the emailed-code submit makes a combined page; ticked first with sign_up + accept_terms", () => {
+  const r = run(kimi(), LOGIN, { emailCode: true, providers: [] });
+  assert.deepStrictEqual(r.res, { route: "terms", outcome: "clicked", termsUrl: "https://app.example.com/legal/terms", combined: true });
+  assert.deepStrictEqual(r.clicks, ["agree"]);
+  assert.strictEqual(r.doc.querySelector("#agree").checked, true);
+  assert.ok(!r.doc.querySelector("#em").value, "the email waits for the next look");
+  // the next look: the box held and the button woke up, so the email goes in and Send code is pressed
+  const next = run(kimi({ ticked: true, enabled: true }), LOGIN, { emailCode: true, providers: [], tried: { terms: 1 } });
+  assert.deepStrictEqual(next.res, { route: "email-code", outcome: "clicked" });
+  assert.deepStrictEqual(next.clicks, ["send"]);
+  assert.strictEqual(next.doc.querySelector("#em").value, ME);
+  // the drive probe calls it combined (so `click` on the box is allowed with sign_up + accept_terms)
+  assert.strictEqual(run(kimi(), LOGIN, { probe: true }).res.combined, true);
+  assert.strictEqual(run(kimi({ enabled: true }), LOGIN, { probe: true }).res.combined, undefined, "a box that gates nothing: not combined");
+});
+
+test("Kimi: with sign_up or accept_terms off it stops (policy), nothing ticked or typed; other limits", () => {
+  for (const policy of [DEFAULTS, { ...ALL, sign_up: false }, { ...ALL, accept_terms: false }]) {
+    const r = run(kimi(), LOGIN, { emailCode: true, providers: [], policy });
+    assert.deepStrictEqual(r.res, { route: "terms", outcome: "stopped", reason: "policy" }, JSON.stringify(policy));
+    assert.deepStrictEqual(r.clicks, []);
+    assert.strictEqual(r.doc.querySelector("#agree").checked, false);
+  }
+  // a tick that didn't hold twice is the human's
+  assert.strictEqual(run(kimi(), LOGIN, { emailCode: true, providers: [], tried: { terms: 2 } }).res.reason, "needs-gesture");
+  // another required box beside it: a sign-up form
+  const extra = [["label", ["input", { type: "checkbox", id: "age", required: "" }], "I am over 18"]];
+  assert.strictEqual(run(kimi({ extra }), LOGIN, { emailCode: true, providers: [] }).res.reason, "signup-form");
+  // a marketing box is never a terms box: nothing gates, so no route (the human's)
+  const mk = run(kimi({ box: "Send me marketing emails and the " }), LOGIN, { emailCode: true, providers: [] });
+  assert.deepStrictEqual(mk.res, { route: "email-code", outcome: "stopped", reason: "no-submit" });
+  assert.deepStrictEqual(mk.clicks, []);
+  // a password field in the form: not ours
+  const pwForm = run(kimi({ extra: [["input", { type: "password", id: "pw" }]] }), LOGIN, { probe: true });
+  assert.strictEqual(pwForm.res.combined, undefined);
+});
+
 test("routes and reasons: the same fixed lists as both helpers' re-validation (kgstores/signin.py, src/core/signin.ts)", () => {
   const strs = (src, name) => {
     const code = src.split("\n").filter((l) => !/^\s*(#|\/\/)/.test(l)).join("\n"); // comment lines out

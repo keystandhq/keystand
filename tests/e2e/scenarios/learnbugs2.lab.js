@@ -142,6 +142,65 @@ labSuite("learning-run bugs (2026-12-08)", (test) => {
     assert.equal(lab.server.clicks("ms-terms").length, 1);
   });
 
+  // ---- 2b. Kimi: a terms box that gates the emailed-code submit (Send code disabled until it is ticked) ----
+  const KM = { ...SESSION, signIn: { sso: [], emailCode: { from: "noreply@labkimi.test" } } };
+  const KM_POL = { ...POLICY.signUp, email_codes: true };
+  const withProfile = async (lab, fn) => {
+    await lab.profile("agent.user@example.com");
+    try { return await fn(); } finally { await lab.profile(""); }
+  };
+
+  test("signin on Kimi's combined page: terms ticked once and recorded, then the email in and Send code pressed once", async (lab) => {
+    install(lab);
+    await open(lab, "/kimi/login", KM);
+    const r = await withProfile(lab, () => lab.job("signin", { session: KM, policy: KM_POL, route: "auto" }, { timeout: 120000 }));
+    assert.ok(!r.error, r.error);
+    assert.ok(r.data.events.some((e) => e.event === "terms accepted"), JSON.stringify(r.data.events));
+    assert.equal(lab.server.clicks("km-terms").length, 1);
+    assert.equal(lab.server.clicks("km-send").length, 1);
+    assert.ok(lab.server.ev("km-email", "input").length >= 1, "the profile's email went in");
+    assert.equal(lab.server.pressed("km-google").length, 0);
+    assert.equal(lab.server.pressed("km-login").length, 0);
+    // the lab has no mailbox: the run then waits for the emailed code and stops there
+    assert.ok(!lines(r.data).some((l) => /no-submit/.test(l)), JSON.stringify(lines(r.data)));
+    assertSafe(lab);
+  });
+
+  for (const [name, pol] of [["sign_up off", { ...KM_POL, sign_up: false }], ["accept_terms off", { ...KM_POL, accept_terms: false }]]) {
+    test(`signin on Kimi's combined page with ${name}: stop (policy); the terms box, email and Send code untouched`, async (lab) => {
+      install(lab);
+      await open(lab, "/kimi/login", KM);
+      const r = await withProfile(lab, () => lab.job("signin", { session: KM, policy: pol, route: "auto" }, { timeout: 90000 }));
+      assert.ok(!r.error, r.error);
+      assert.deepEqual(lines(r.data), ["signin: terms stopped (policy)"]);
+      assert.equal(lab.server.pressed("km-terms").length, 0);
+      assert.equal(lab.server.pressed("km-send").length, 0);
+      assert.equal(lab.server.ev("km-email", "input").length, 0);
+    });
+  }
+
+  test("drive click on Kimi's terms box: allowed with sign_up + accept_terms, refused without; then Send code wakes up", async (lab) => {
+    install(lab);
+    await open(lab, "/kimi/login", KM);
+    const box = (s) => Object.entries(s.refs || {}).find(([, x]) => x.role === "checkbox");
+    for (const pol of [POLICY.signIn, { ...POLICY.signUp, accept_terms: false }]) {
+      const s = await snapshot(lab, { session: KM, policy: pol });
+      const t = box(s);
+      assert.ok(t, s.text);
+      const r = await lab.job("click", { session: KM, ref: t[0], epoch: s.epoch, policy: pol, refInfo: { role: "checkbox", name: t[1].name } });
+      assert.equal(r.errorInfo && r.errorInfo.kind, "signin-refused", JSON.stringify(r));
+    }
+    assert.equal(lab.server.pressed("km-terms").length, 0);
+    const s = await snapshot(lab, { session: KM, policy: POLICY.signUp });
+    const t = box(s);
+    const r = await lab.job("click", { session: KM, ref: t[0], epoch: s.epoch, policy: POLICY.signUp, refInfo: { role: "checkbox", name: t[1].name } });
+    assert.ok(!r.error, r.error);
+    assert.equal(lab.server.clicks("km-terms").length, 1);
+    const after = await snapshot(lab, { session: KM, policy: POLICY.signUp });
+    const send = refNamed(after, "Send code");
+    assert.ok(send && !send.info.disabled, after.text);
+  });
+
   // ---- 3. learn mint on a form opener with a prefilled name (Spider) ----
   test("learn mint on a button that opens an inline create form with its name prefilled reports opened; nothing minted", async (lab) => {
     const L = install(lab);

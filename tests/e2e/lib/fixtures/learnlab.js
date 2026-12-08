@@ -9,6 +9,7 @@
 //   /nv                    NVIDIA: an email-first sign-in rendered by the app (no login URL, no password field)
 //   /nov/user/oauth_signup Novita: the OAuth sign-up step with a terms checkbox, under a cookie banner (in a shadow
 //                          root) whose "Reject optional" does nothing; its × closes it
+//   /kimi/login            Kimi: email + "Send code" that stays disabled until the terms box in the same form is ticked
 //   /redir                 a redirect to app.otherlab.test (a host outside the session's domains)
 // Every control carries data-lab; the server counts mint requests.
 "use strict";
@@ -254,6 +255,26 @@ g.addEventListener("click", function () {
 });
 </script>`);
 
+// Kimi-style (platform.kimi.ai, 2026-12-08): one page for logging in and signing up. An email box and a code box,
+// "Send code" disabled until the "Agree to Platform Terms" box in the same form is ticked, a "Log in" that waits for
+// the code, and a Google button in its own block (not beside the terms box).
+const kimiPage = () => page("Labkimi", `<main style="max-width:400px;margin:60px auto">
+<h2>Log in to Labkimi Platform</h2>
+<div class="card"><form onsubmit="return false" style="display:flex;flex-direction:column;gap:10px">
+  <label>Email <input type="email" name="email" data-lab="km-email"></label>
+  <div><input name="code" autocomplete="one-time-code" placeholder="Verification code" data-lab="km-code">
+    <button type="button" id="send" data-lab="km-send" disabled>Send code</button></div>
+  <label><input type="checkbox" id="agree" data-lab="km-terms"> Agree to <a href="/kimi/terms">Platform Terms</a></label>
+  <button type="submit" data-lab="km-login" disabled>Log in</button>
+  <p id="sent" role="status"></p>
+</form></div></main>
+<aside style="max-width:400px;margin:20px auto"><p>Or</p><button type="button" data-lab="km-google">Continue with Google</button></aside>
+<script>
+var agree = document.getElementById("agree"), send = document.getElementById("send");
+agree.addEventListener("change", function () { send.disabled = !agree.checked; });
+send.addEventListener("click", function () { if (agree.checked) document.getElementById("sent").textContent = "Code sent"; });
+</script>`);
+
 const consolePage = () => page("Console · Novita Lab", `<div class="shell">${appNav}<main><h1>Console</h1><button data-lab="sign-out">Sign out</button></main></div>`);
 
 function learnlab() {
@@ -276,6 +297,7 @@ function learnlab() {
     if (p === "/nov/user/oauth_signup") return novPage();
     if (p === "/nov/console" || p === "/ms/console") return consolePage();
     if (p === "/ms/login") return msPage(url.searchParams.get("v") || "toast");
+    if (p === "/kimi/login") return kimiPage();
     if (p === "/redir") return { redirect: `https://${OTHER}/landing` };
     return null;
   };

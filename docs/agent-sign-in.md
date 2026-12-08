@@ -47,6 +47,13 @@ job's sign-in) ticks the terms box first (recorded as `terms accepted`), then pr
 look; a tick that doesn't hold twice stops (`needs-gesture`), another required box stops (`signup-form`). With either
 off it stops (`terms`/`sso` `policy`) and touches nothing. Drive `click` on that terms box follows the same rule.
 
+Kimi's page does the same for the emailed code: one email box, a "Send code" button that stays disabled until the
+"Agree to Platform Terms" box in the same form is ticked, and no password field. A terms box that gates the
+email-code submit that way makes it a combined page too: with `sign_up` and `accept_terms` on, the email route ticks
+the box first (recorded as `terms accepted`), then types the profile's email and presses Send code on the next look;
+with either off it stops (`terms` `policy`) with nothing ticked or typed. A box that gates nothing (the button is
+already enabled) doesn't count, and neither does a marketing box.
+
 ## Stop lines (the human's, always)
 
 - CAPTCHAs of any kind: never solved, never bypassed, never interacted with. A challenge actually shown (a visible

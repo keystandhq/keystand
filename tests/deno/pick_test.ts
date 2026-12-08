@@ -14,6 +14,7 @@ import {
   otherClaimants,
   pickCandidates,
   releaseRow,
+  revokedOnSite,
   rowIdentity,
   ui,
 } from "../../src/cli/pick.ts";
@@ -327,10 +328,122 @@ fakeTest(
     assertEquals([rb.code, rb.json?.action], [0, "revoked-by-hand"], rb.text);
     const kept = (await t2.load()).find((x) => x.id === inv.id)!;
     assertEquals([kept.status, kept.revokedBy], ["revoked", "hand"]);
+    assertEquals(rb.json?.proof, "check");
+    assert(
+      (kept.history ?? []).some((h: Obj) => h.event === "revoked" && h.detail === "by hand on mockdash (proof: check)"),
+      JSON.stringify(kept.history),
+    );
     // by label; unknown id; ambiguous prefix
     assertEquals(
       (await t2.run(cmdForget, ["nope-label"], { "--json": true, "--yes": true })).json?.reason,
       "not_found",
     );
+  },
+);
+
+// ---------------------------------------------------------------- forget --revoked-by-hand without a check
+const PINNED = (id: string, o: Obj = {}) =>
+  E(id, {
+    label: "runway-laptop",
+    siteRecord: { siteKeyId: "key_ddd444", display: "mk_dd44••••44dd", confidence: "strong", rowBy: "siteKeyId" },
+    ...o,
+  });
+const OTHERS: Obj[] = [
+  { display: "mk_ab12••••88rr", siteKeyId: "key_bbb222", siteLabel: "ci", text: "ci mk_ab12••••88rr Active" },
+];
+const OURS = (text: string): Obj => ({
+  display: "mk_dd44••••44dd",
+  siteKeyId: "key_ddd444",
+  siteLabel: "runway-laptop",
+  text,
+});
+
+Deno.test("revokedOnSite: absent or marked revoked, by the revoke's row identity; anything else proves nothing", () => {
+  const e = PINNED("a00000000051");
+  assertEquals(revokedOnSite(e, OTHERS as any), { proof: "site-absent" });
+  assertEquals(revokedOnSite(e, [...OTHERS, OURS("runway-laptop mk_dd44••••44dd Deleted")] as any), {
+    proof: "site-status",
+    word: "deleted",
+  });
+  for (const w of ["Revoked", "disabled"]) {
+    assert("proof" in revokedOnSite(e, [OURS(`runway-laptop mk_dd44••••44dd ${w}`)] as any), w);
+  }
+  const no = (rows: Obj[], x: Obj = e, complete = true) => "problem" in revokedOnSite(x, rows as any, complete);
+  assert(no([OURS("runway-laptop mk_dd44••••44dd Active Delete")]), "still listed, not marked");
+  assert(no([]), "an empty list proves nothing");
+  assert(no(OTHERS, e, false), "a page that didn't settle");
+  assert(no(OTHERS, E("a00000000052")), "not pinned (weak): match first");
+  assert(
+    no([...OTHERS, { display: null, siteKeyId: "key_eee555", siteLabel: "runway-laptop", text: "runway-laptop" }]),
+    "our name still listed",
+  );
+  assert(
+    no([...OTHERS, { display: "mk_dd44••••44dd", siteKeyId: "key_zzz999", siteLabel: "x", text: "x" }]),
+    "our display still listed",
+  );
+  assert(no([OURS("Deleted"), OURS("Deleted")]), "two rows with our id");
+  assert(no([{ ...OURS("Deleted"), display: "mk_ff00••••00ff" }]), "the row's display isn't ours");
+  // a label that says "deleted" is not the row's state
+  assert(no([OURS("old-deleted-key mk_dd44••••44dd Active")], PINNED("a00000000053", { label: "old-deleted-key" })));
+  // pinned by its unique display (no site id)
+  const d = PINNED("a00000000054", {
+    siteRecord: { display: "mk_dd44••••44dd", confidence: "certain", rowBy: "display" },
+  });
+  const dRow = { display: "mk_dd44••••44dd", siteKeyId: null, siteLabel: null, text: "mk_dd44••••44dd revoked" };
+  assertEquals(revokedOnSite(d, [dRow] as any), { proof: "site-status", word: "revoked" });
+});
+
+fakeTest(
+  "forget --revoked-by-hand: a human's typed yes, or the keys page itself; never an agent's word alone",
+  async (f) => {
+    const a = PINNED("a00000000061"), b = PINNED("a00000000062"), u = E("a00000000063"), h = PINNED("a00000000064");
+    const t = await rig(f, [a, b, u, h]);
+    const flags = { "--json": true, "--yes": true, "--revoked-by-hand": true };
+    // agent without --yes: asked for it first
+    const r0 = await t.run(cmdForget, [a.id], { "--json": true, "--revoked-by-hand": true }, {
+      rows: { rows: OTHERS },
+    });
+    assertEquals([r0.code, r0.json?.reason], [2, "needs_yes"], r0.text);
+    // the row is still listed and active: refused, nothing changed
+    const r1 = await t.run(cmdForget, [b.id], flags, { rows: { rows: [...OTHERS, OURS("runway-laptop Active")] } });
+    assertEquals([r1.code, r1.json?.reason], [2, "still_valid"], r1.text);
+    assert(r1.text.includes("doesn't say it is revoked"), r1.text);
+    assertEquals((await t.load()).find((x) => x.id === b.id)!.status, "active");
+    // not pinned: refused even with the row gone (match first)
+    const r2 = await t.run(cmdForget, [u.id], flags, { rows: { rows: OTHERS } });
+    assertEquals([r2.code, r2.json?.reason], [2, "still_valid"], r2.text);
+    // the keys page can't be read: refused
+    const r3 = await t.run(cmdForget, [a.id], flags, { rows: { error: "the helper isn't running (keystand serve)" } });
+    assertEquals([r3.code, r3.json?.reason], [2, "still_valid"], r3.text);
+    // gone from a fresh load of the keys page: recorded, with the proof in the history
+    const r4 = await t.run(cmdForget, [a.id], flags, { rows: { rows: OTHERS } });
+    assertEquals([r4.code, r4.json?.action, r4.json?.proof], [0, "revoked-by-hand", "site-absent"], r4.text);
+    let x = (await t.load()).find((y) => y.id === a.id)!;
+    assertEquals([x.status, x.revokedBy], ["revoked", "hand"]);
+    assert(
+      x.history.some((ev: Obj) => ev.detail === "by hand on mockdash (proof: site-absent)"),
+      JSON.stringify(x.history),
+    );
+    // still listed but marked Deleted (Runway keeps the row)
+    const r5 = await t.run(cmdForget, [b.id], flags, { rows: { rows: [...OTHERS, OURS("runway-laptop Deleted")] } });
+    assertEquals([r5.code, r5.json?.proof], [0, "site-status deleted"], r5.text);
+    // a human at a terminal: "y" is not enough, "yes" is; the page is not needed
+    const n = await t.run(cmdForget, [h.id], { "--revoked-by-hand": true }, {
+      human: true,
+      answers: ["y"],
+      rows: { error: "unused" },
+    });
+    assertEquals(n.code, 2);
+    assertEquals((await t.load()).find((y) => y.id === h.id)!.status, "active");
+    const ok = await t.run(cmdForget, [h.id], { "--revoked-by-hand": true }, {
+      human: true,
+      answers: ["yes"],
+      rows: { error: "unused" },
+    });
+    assertEquals(ok.code, 0, ok.text + ok.err);
+    assertEquals(ok.asked.length, 1, "one question: the typed yes");
+    x = (await t.load()).find((y) => y.id === h.id)!;
+    assertEquals(x.status, "revoked");
+    assert(x.history.some((ev: Obj) => ev.detail === "by hand on mockdash (proof: human)"), JSON.stringify(x.history));
   },
 );

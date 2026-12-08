@@ -335,7 +335,10 @@ export const REF: Record<string, Ref> = {
     about:
       "Five short steps; Enter skips any of them. For Claude Code, after you type `yes`, it adds exactly `Bash(keystand:*)` to `permissions.allow` in `~/.claude/settings.json` (or `.claude/settings.json` in this repo), keeps everything else in the file and saves a copy as `settings.json.keystand-bak` first. That is safe because loosening a setting still needs you at a terminal, mint and revoke approvals still apply, and no command shows an agent a key. Claude Code still asks when `keystand` is chained, piped or inside `$(...)`. Other agents (Cursor, Codex CLI, Gemini CLI) get a pointer to their own allowlist docs; Keystand doesn't edit them.",
     flags: [["--json", "Report where this machine stands (and the snippet to add by hand). Changes nothing."]],
-    examples: [["keystand setup"], ["keystand setup --json", "for an agent: changes nothing, exits 2 while something is left"]],
+    examples: [["keystand setup"], [
+      "keystand setup --json",
+      "for an agent: changes nothing, exits 2 while something is left",
+    ]],
     exit: [
       ["0", "Done (or nothing left to do)."],
       ["2", "Run without a terminal and something is left for you: nothing changed."],
@@ -1029,7 +1032,10 @@ export const REF: Record<string, Ref> = {
     flags: [
       ["<id|label>", "The key."],
       ["--yes", "Don't ask."],
-      ["--revoked-by-hand", "You revoked it on the site yourself; record that."],
+      [
+        "--revoked-by-hand",
+        "You revoked it on the site yourself; record that. Needs a proof: check says it no longer works, you type yes in a terminal, or Keystand sees its row gone (or marked revoked) on the keys page.",
+      ],
       J,
     ],
     examples: [["keystand forget 3f9a2c1d --revoked-by-hand --yes"]],

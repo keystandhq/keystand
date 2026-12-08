@@ -6,7 +6,8 @@
 //                       holding another key, or forgets the entry. An agent/no TTY: exit 2 with the evidence, nothing done.
 //   forget <id>         drops the ledger row; the site is never touched, nothing is deleted from any store.
 //                       A human at a TTY confirms (y/N); an agent needs --yes. `--revoked-by-hand` keeps the row as
-//                       `revoked` instead, only when `check` already says the key no longer works.
+//                       `revoked` instead, only with a proof: `check` says the key no longer works, a human at a TTY
+//                       types "yes", or a fresh load of the keys page shows its pinned row gone or marked revoked.
 // No command here reads a key value. Rows come from the `keyrows` job (the same read-only job as `discover`).
 // deno-lint-ignore-file no-explicit-any
 import { dumps } from "../core/pyjson.ts";
@@ -16,7 +17,8 @@ import { maskFits, siteId } from "../core/rows.ts";
 import * as facts from "../core/facts.ts";
 import { InvalidIdent, StoreError } from "../helper/stores/base.ts";
 import { closeFlow, flowFor } from "../helper/phase4.ts";
-import { gradeOf, keyFlags, managementOf } from "../helper/sitekeys.ts";
+import { gradeOf, keyFlags, managementOf, revokeIdentity } from "../helper/sitekeys.ts";
+import { siteLabel } from "../core/labels.ts";
 import { now } from "../helper/stores/base.ts";
 import { call, type Ctx, HelperDown, UsageError } from "./next.ts";
 import { driverOf } from "./phase4.ts";
@@ -165,6 +167,56 @@ export function releaseRow(x: Obj, at: string): void {
   x.management = managementOf(x);
 }
 
+/** A revoked row some sites keep on the list with its state shown ("Deleted": Runway). */
+const REVOKED_WORD = /\b(revoked|deleted|disabled)\b/i;
+
+/** Did the human revoke `e` on the site? Judged from a fresh load of the keys page by the same row identity a revoke
+ * uses (revokeIdentity: certain/strong, the site key id, a unique display, the row text or a text id with our name).
+ * `absent`: the page listed rows and none of them shows anything of ours (its id, its display, its row text or text
+ * id, its name); `status`: exactly that one row is still listed, everything else the ledger knows agrees with it,
+ * and it says revoked/deleted/disabled. Anything else proves nothing. */
+export function revokedOnSite(
+  e: Obj,
+  rows: Row[],
+  complete = true,
+): { proof: "site-absent" | "site-status"; word?: string } | { problem: string } {
+  const [ident, prob] = revokeIdentity(e, null);
+  if (!ident) return { problem: prob ?? "the row isn't pinned" };
+  if (!complete) return { problem: "the keys page didn't settle (its rows kept changing)" };
+  const sr = e.siteRecord ?? {};
+  const name: string | null = siteLabel(e) || null;
+  const txt = (r: Row) => String(r.text ?? "");
+  const primary = (r: Row): boolean =>
+    "siteKeyId" in ident
+      ? r.siteKeyId === ident.siteKeyId
+      : "display" in ident
+      ? r.display === ident.display
+      : "rowText" in ident
+      ? txt(r).includes(ident.rowText)
+      : txt(r).includes(ident.textId) && !!name && txt(r).includes(name);
+  const ours = (r: Row): boolean =>
+    primary(r) || (!!sr.siteKeyId && r.siteKeyId === sr.siteKeyId) || (!!sr.display && r.display === sr.display) ||
+    (!!sr.rowMatch && txt(r).includes(sr.rowMatch)) || (!!sr.textId && txt(r).includes(sr.textId)) ||
+    (!!name && (r.siteLabel === name || txt(r).includes(name)));
+  const hits = rows.filter(primary);
+  if (!hits.length) {
+    // an empty list proves nothing (a page that didn't draw, a signed-out view): other rows must be there
+    if (!rows.length) return { problem: "the keys page listed no rows at all, so their absence proves nothing" };
+    if (rows.some(ours)) return { problem: "a row on the keys page still shows something of this key" };
+    return { proof: "site-absent" };
+  }
+  if (hits.length > 1) return { problem: "more than one row on the keys page matches this key" };
+  const r = hits[0];
+  if (sr.display && r.display && r.display !== sr.display) return { problem: "the row's masked key isn't this key's" };
+  if (sr.siteKeyId && r.siteKeyId && r.siteKeyId !== sr.siteKeyId) {
+    return { problem: "the row's site id isn't this key's" };
+  }
+  if (rows.filter(ours).length > 1) return { problem: "another row on the keys page shows something of this key" };
+  const m = (name ? txt(r).split(name).join(" ") : txt(r)).match(REVOKED_WORD);
+  if (!m) return { problem: "the key's row is still on the keys page and doesn't say it is revoked" };
+  return { proof: "site-status", word: m[1].toLowerCase() };
+}
+
 // ---------------------------------------------------------------- output
 function emitter(c: Ctx, schema: string, asJson: boolean) {
   return (status: any, o: Obj) => {
@@ -227,7 +279,7 @@ async function fetchRows(c: Ctx, e: Obj, f: Flags): Promise<Obj> {
     siteLabel: siteLabelOf(x),
     text: typeof x.text === "string" ? x.text : null,
   }));
-  return { rows };
+  return { rows, complete: d.complete !== false };
 }
 
 // ---------------------------------------------------------------- match --pick
@@ -536,15 +588,52 @@ async function doForget(
       human: human(`keystand rotate --resume ${e.id}`),
     });
   }
-  if (byHand && e.validity !== "invalid") {
-    return out("needs_human", {
-      ...base,
-      reason: "still_valid",
-      error: "--revoked-by-hand needs `check` to say the key no longer works first (keystand check " + e.id + ")",
-      human: human(`keystand check ${e.id}`),
-    });
-  }
   const human_ = ui.isHuman(f);
+  // --revoked-by-hand needs a proof that the key is dead: `check` said it no longer works; or a human at a real
+  // terminal types "yes"; or a fresh load of the keys page shows its pinned row gone (or marked revoked/deleted/
+  // disabled), by the same row identity a revoke uses. An agent's --yes (or --json) is never a proof by itself.
+  let proof: string | null = null;
+  if (byHand) {
+    if (e.validity === "invalid") proof = "check";
+    else if (human_ && !asked) {
+      c.out(
+        `keystand: ${e.label || e.id} (${e.hint ?? ""}) on ${e.site}: \`check\` hasn't said it no longer works ` +
+          "(the site has no check, or it answers unknown). Keystand will record it as revoked on your word; the " +
+          "site is not touched and no copy is deleted" + (where.length ? `; copies stay in: ${where.join(", ")}` : "") +
+          ".",
+      );
+      const a = (ui.ask(`Did you revoke it on ${e.site} yourself? Type "yes" to confirm: `) ?? "").trim();
+      if (a.toLowerCase() !== "yes") {
+        return out("needs_human", { ...base, reason: "declined", error: "nothing was changed (type yes to confirm)" });
+      }
+      proof = "human";
+      asked = true;
+    } else if (!f["--yes"] && !asked) {
+      return out("needs_human", {
+        ...base,
+        reason: "needs_yes",
+        error: `marking ${e.label || e.id} as revoked by hand changes the ledger; re-run with --yes (Keystand then ` +
+          "checks the keys page itself)",
+        human: human(`keystand forget ${e.id} --revoked-by-hand --yes`),
+      });
+    } else {
+      const got = await fetchRows(c, e, f);
+      const v = got.error ? { problem: String(got.error) } : revokedOnSite(e, got.rows, got.complete !== false);
+      if ("problem" in v) {
+        return out("needs_human", {
+          ...base,
+          reason: "still_valid",
+          error: `--revoked-by-hand needs a proof the key no longer works: \`check\` hasn't said so and the keys ` +
+            `page didn't show it revoked (${v.problem})`,
+          human: human(
+            `keystand check ${e.id}; or keystand match ${e.id} (pin its row) and try again; or run ` +
+              `keystand forget ${e.id} --revoked-by-hand yourself in a terminal`,
+          ),
+        });
+      }
+      proof = v.proof === "site-status" ? `site-status ${v.word}` : v.proof;
+    }
+  }
   if (!f["--yes"] && !asked) {
     if (!human_) {
       return out("needs_human", {
@@ -570,11 +659,13 @@ async function doForget(
       x.revokedAt = at;
       x.revokedBy = "hand";
     });
+    // the key's history says which proof it was (check, human, site-absent, site-status <word>)
+    await fl.refreshFacts(e.id, { event: "revoked", detail: facts.detail("by hand on", e.site, `(proof: ${proof})`) });
     return out("ok", {
-      entry: updated,
+      entry: (await fl.ledger.get(e.id)) ?? updated,
       action: "revoked-by-hand",
-      notes: [`${updated.label || updated.id} is recorded as revoked; the site was not touched`],
-      extra: { ...base.extra, key: keyFlags(updated) },
+      notes: [`${updated.label || updated.id} is recorded as revoked (proof: ${proof}); the site was not touched`],
+      extra: { ...base.extra, key: keyFlags(updated), proof },
     });
   }
   await fl.ledger.edit((all: Obj[]) => {
