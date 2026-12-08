@@ -160,7 +160,7 @@ export async function checkKey(recipe: Obj | null, key: string, fetchFn: typeof 
   setDefault(headers, "User-Agent", CHECK_UA);
   setDefault(headers, "Accept", "application/json");
   try {
-    const r = await fetchFn(chk.url, { method, headers, body, redirect: "manual", signal: AbortSignal.timeout(15000) });
+    const r = await fetchFn(url, { method, headers, body, redirect: "manual", signal: AbortSignal.timeout(15000) });
     if (r.status >= 200 && r.status < 300) {
       await r.body?.cancel();
       return true;

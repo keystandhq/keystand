@@ -26,7 +26,7 @@ import * as fs from "./fs.ts";
 import { join } from "./path.ts";
 import { dumps } from "./pyjson.ts";
 import * as perms from "./perms.ts";
-import { type Entry, Ledger, LedgerError, parse, PATHLIKE, serialize } from "./ledger.ts";
+import { type Entry, Ledger, LedgerError, parse, PATHLIKE, serialize, V1_MESSAGE } from "./ledger.ts";
 import { env } from "./compat.ts";
 
 export const SCHEMA_VERSION = 1;
@@ -35,7 +35,6 @@ export const DB_FILE = "keystand.db";
 export const OLD_DB_FILE = "keyrack.db";
 export const JSON_FILE = "ledger.json";
 export const BAK_FILE = "ledger.json.v2.bak";
-const V1_MESSAGE = "this ledger is in the old format; run the Python `keystand-py list` once to migrate it";
 
 /** True when the entry goes to ledger.json (the Python build understands it). False only for rows that exist for
  * discover/where: origin "discovered"/"found" with valueKnown false (a site row or a sighting, no value), or

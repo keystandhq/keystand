@@ -1,8 +1,8 @@
 // ~/.keystand/ledger.json (kgstores/ledger.py): metadata and pointers only, no secrets, no file paths.
 // Same file, same fields, same bytes on save (Python json.dumps(indent=2) + "\n", 0600, atomic, flock on
 // ledger.json.lock), so the Python helper and this build can share it. Old ledgers are read forever
-// (pointer/pending "sink" -> "store"); a v1 ledger is read as it is but not written (the Python build
-// migrates it once, with the Keychain).
+// (pointer/pending "sink" -> "store"); a v1 ledger is read as it is but not written until migrateV1() (run
+// once by the helper's flows: src/helper/phase4.ts flowFor) upgrades it, adopting each key's Keychain item.
 import * as fs from "./fs.ts";
 import { dumps } from "./pyjson.ts";
 import * as perms from "./perms.ts";
@@ -14,6 +14,63 @@ export type Entry = Record<string, any>;
 export const PATHLIKE = /(^|[\s"'=])(\/Users\/|\/home\/|\/private\/|\/tmp\/|\/var\/|[A-Za-z]:\\\\|~\/)/;
 
 export class LedgerError extends Error {}
+
+/** What a write of a v1 (pre-pointer) ledger says: any flow (sync, get, import...) migrates it first. */
+export const V1_MESSAGE = "this ledger is in the old format (v1); run `keystand sync` once to migrate it";
+export const V1_BAK = ".v1.bak";
+
+const isV1 = (e: unknown) => !!e && typeof e === "object" && !Array.isArray(e) && (e as Entry).v !== 2;
+
+/** v1 -> v2 (pointers), once: back the file up first (<ledger>.v1.bak, 0600, never overwritten), then give every v1
+ * row v2, empty pointers/pending, and, for an active or invalid key whose Keychain item exists (keychainHas: v1
+ * predates the rename, so the item is under service keygal), that item as an adopted keychain pointer. Idempotent;
+ * returns how many rows it upgraded. A ledger that can't be parsed is left alone (0). */
+export async function migrateV1(
+  path: string,
+  keychainHas: ((site: string, id: string) => Promise<boolean>) | null = null,
+): Promise<number> {
+  if (!(await fs.exists(path))) return 0;
+  let entries: Entry[];
+  try {
+    entries = parse(await fs.readText(path));
+  } catch {
+    return 0;
+  }
+  if (!entries.some(isV1)) return 0;
+  const bak = path + V1_BAK;
+  if (!(await fs.exists(bak))) await fs.writeAtomic0600Bytes(bak, await fs.readBytes(path));
+  return await fs.withLock(path + ".lock", async () => {
+    const all = parse(await fs.readText(path));
+    let n = 0;
+    for (const e of all) {
+      if (!isV1(e)) continue;
+      e.v = 2;
+      if (!Array.isArray(e.pointers)) e.pointers = [];
+      if (!Array.isArray(e.pending)) e.pending = [];
+      if (
+        ["active", "invalid"].includes(e.status) && keychainHas && typeof e.site === "string" &&
+        typeof e.id === "string" && !e.pointers.some((p: Entry) => p?.store === "keychain")
+      ) {
+        let has = false;
+        try {
+          has = await keychainHas(e.site, e.id);
+        } catch { /* a locked or missing Keychain: no pointer */ }
+        if (has) {
+          e.pointers.push({
+            store: "keychain",
+            loc: `${e.site}:${e.id}`,
+            scope: { service: "keygal" },
+            at: e.createdAt || "",
+            adopted: true,
+          });
+        }
+      }
+      n++;
+    }
+    await fs.writeAtomic0600(path, serialize(all));
+    return n;
+  });
+}
 
 function storeField(item: unknown): unknown {
   if (item && typeof item === "object" && "sink" in item) {
@@ -68,7 +125,7 @@ export class Ledger {
 
   async save(entries: Entry[]): Promise<void> {
     if (entries.some((e) => e && typeof e === "object" && e.v !== 2)) {
-      throw new LedgerError("this ledger is in the old format; run the Python `keystand-py list` once to migrate it");
+      throw new LedgerError(V1_MESSAGE);
     }
     const text = serialize(entries);
     const dir = this.path.slice(0, this.path.lastIndexOf("/"));

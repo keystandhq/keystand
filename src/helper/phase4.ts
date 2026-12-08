@@ -14,7 +14,10 @@ import { resolveRecipe } from "../core/resolve.ts";
 import { isStep } from "../core/recipe/names.ts";
 import { allowedOf } from "../core/perms.ts";
 import { Config, ConfigError } from "../core/config.ts";
-import { ledgerFor } from "../core/db.ts";
+import { JSON_FILE, ledgerFor } from "../core/db.ts";
+import { migrateV1 } from "../core/ledger.ts";
+import { make as makeStore } from "./stores/registry.ts";
+import type { KeychainStore } from "./stores/keychain.ts";
 import * as labels from "../core/labels.ts";
 import { InvalidIdent, valid } from "../core/idents.ts";
 import { renderScope, scopeMissingError } from "../core/scope.ts";
@@ -57,6 +60,7 @@ export async function flowFor(
   o: { forwarded?: Obj; fetchFn?: typeof fetch; cwd?: string | null } = {},
 ): Promise<Flow> {
   const cfg = await Config.load(home);
+  await migrateLedger(home);
   const fl = new Flow(home, { cfg, ledger: ledgerFor(home), forwarded: o.forwarded ?? {}, fetchFn: o.fetchFn });
   if (o.cwd) {
     try {
@@ -64,6 +68,23 @@ export async function flowFor(
     } catch { /* not a folder we can use: no project */ }
   }
   return fl;
+}
+
+const migrated = new Set<string>();
+
+/** A v1 ledger (before pointers) is upgraded once per process, adopting each key's existing Keychain item
+ * (keystand-py migrate_ledger). Never throws: a ledger that can't be migrated is reported by the write that needs it. */
+export async function migrateLedger(home: string, keychainHas?: (site: string, id: string) => Promise<boolean>) {
+  const path = join(home, JSON_FILE);
+  if (migrated.has(path)) return;
+  migrated.add(path);
+  try {
+    const has = keychainHas ?? (async (site: string, id: string) => {
+      const kc = makeStore("keychain", null, { home }) as KeychainStore;
+      return !!(await kc.which()) && await kc.exists(site, id);
+    });
+    await migrateV1(path, has);
+  } catch { /* leave it; V1_MESSAGE names the fix */ }
 }
 
 export function closeFlow(fl: Flow) {

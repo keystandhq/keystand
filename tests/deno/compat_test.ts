@@ -1,7 +1,7 @@
 // The Keyrack -> Keystand rename (2026-12-06): every old name this build still reads. Temp HOMEs only; never the
 // real ~/.keystand or ~/.keyrack.
 import { assert, assertExact as assertEquals } from "./_assert.ts";
-import { allowTestRoots, ROOT, tempHome } from "./_helpers.ts";
+import { allowTestRoots, fakeTools, ROOT, tempHome, tsCli } from "./_helpers.ts";
 import {
   dataHome,
   DIRS,
@@ -13,7 +13,16 @@ import {
 } from "../../src/core/compat.ts";
 import { DB_FILE, LedgerDb, OLD_DB_FILE, renameOldDb } from "../../src/core/db.ts";
 import { CREATOR_LABEL, CREATOR_LABELS } from "../../src/helper/apimint/cloudflare.ts";
-import { HEADER_PREFIXES } from "../../src/helper/server.ts";
+import { hdr, HEADER_PREFIXES } from "../../src/helper/server.ts";
+import { call } from "../../src/cli/next.ts";
+import { ISSUES_REPO } from "../../src/cli/port.ts";
+import { loadProject } from "../../src/core/config.ts";
+import { normalize as normalizeSites, SCHEMA as SITES_SCHEMA } from "../../src/core/siteprofiles.ts";
+import { RESULT_SCHEMA } from "../../src/core/result.ts";
+import { SCHEMA as ROTATE_SCHEMA } from "../../src/helper/rotate.ts";
+import { SCHEMA as WHERE_SCHEMA } from "../../src/helper/where.ts";
+import * as FP from "../../src/helper/fingerprint.ts";
+import { runCli } from "../../src/helper/stores/runner.ts";
 import { FEED_URL } from "../../src/core/feed.ts";
 import { CHECK_UA } from "../../src/helper/check.ts";
 import { PHASE2_HELPER } from "../../src/permissions.ts";
@@ -186,3 +195,116 @@ Deno.test("compat: losing the move race to another process uses ~/.keystand, nev
     setRenameForTests(null);
   }
 });
+
+// ---- carried over from tests/test_rename_compat.py before the Python build was removed ----
+
+Deno.test("compat: no old folder -> ~/.keystand is the answer and nothing is created", async () => {
+  const h = await tempHome();
+  assertEquals(await dataHome(h), `${h}/.keystand`);
+  assertEquals([...Deno.readDirSync(h)].length, 0);
+});
+
+Deno.test("compat: a CLI's first run moves ~/.keyrack, leaves a symlink, and reads (never rewrites) old fields", async () => {
+  const h = await tempHome();
+  await Deno.mkdir(`${h}/.keyrack`);
+  const cfg = JSON.stringify({ version: 1, install_salt: "ab".repeat(16), sinks: { op: { vault: "Work" } } });
+  await Deno.writeTextFile(`${h}/.keyrack/config.json`, cfg);
+  await fakeTools(h); // fake security / secret-tool first on PATH; no other store tool is reachable
+  const r = await tsCli(["stores", "--json"], h, ROOT, { env: { PATH: `${h}/fakebin:/usr/bin:/bin` } });
+  assertEquals(r.code, 0, r.stderr);
+  assertEquals(JSON.parse(r.stdout).schema, "keystand.stores/1");
+  assert(await isLink(`${h}/.keyrack`));
+  assertEquals(await Deno.readTextFile(`${h}/.keystand/config.json`), cfg);
+});
+
+Deno.test("compat: up reads an old .keyrack.json (no 'no .keystand.json')", async () => {
+  const h = await tempHome();
+  await Deno.mkdir(`${h}/p`);
+  await Deno.writeTextFile(`${h}/p/.keyrack.json`, JSON.stringify({ stores: ["env"], sites: {} }));
+  const r = await tsCli(["up", "--dry-run"], h, `${h}/p`, { env: { KEYSTAND_NEXT_PORT: "1" } });
+  assert(!(r.stdout + r.stderr).includes("no .keystand.json"), r.stdout + r.stderr);
+  assert((r.stdout + r.stderr).includes("lists no sites"), r.stdout + r.stderr);
+});
+
+Deno.test("compat: project files - .keygal.json sinks read as stores (site level too); the newest file wins", async () => {
+  const r = await tempHome();
+  await Deno.writeTextFile(
+    `${r}/.keygal.json`,
+    JSON.stringify({ sinks: ["env"], sink_options: {}, sites: { example: { sinks: ["env"] } } }),
+  );
+  const d = await loadProject(r);
+  assertEquals([d.stores, d.sites.example.stores], [["env"], ["env"]]);
+  assert(!("sinks" in d) && !("sinks" in d.sites.example));
+  await Deno.writeTextFile(`${r}/.keyrack.json`, JSON.stringify({ stores: ["keychain"] }));
+  assertEquals((await loadProject(r)).stores, ["keychain"]);
+  await Deno.writeTextFile(`${r}/.keystand.json`, JSON.stringify({ stores: ["env", "keychain"] }));
+  assertEquals((await loadProject(r)).stores, ["env", "keychain"]);
+});
+
+Deno.test("compat: sites.json in the keyrack.sites/1 or keygal.sites/1 schema is read; written schemas are keystand", () => {
+  for (const old of ["keygal", "keyrack"]) {
+    const d = normalizeSites({
+      schema: `${old}.sites/1`,
+      profiles: { "a@example.com": {} },
+      sites: { example: [{ profile: "a@example.com", state: "signed-in" }] },
+    });
+    assertEquals(d.schema, "keystand.sites/1");
+    assert("example" in d.sites);
+  }
+  assertEquals(
+    [RESULT_SCHEMA, ROTATE_SCHEMA, WHERE_SCHEMA, SITES_SCHEMA],
+    ["keystand.result/1", "keystand.rotate/1", "keystand.where/2", "keystand.sites/1"],
+  );
+  assertEquals(ISSUES_REPO, "indraneelk/keystand");
+});
+
+Deno.test("compat: the helper reads X-Keystand*, then X-Keyrack*, then X-KeyGal* (profile and engine too)", () => {
+  const req = (h: Record<string, string>) => new Request("http://127.0.0.1/next", { headers: h });
+  for (const p of HEADER_PREFIXES) assertEquals(hdr(req({ [p]: "1" }), ""), "1");
+  assertEquals(hdr(req({ "X-KeyGal-Profile": "c@example.com" }), "-Profile"), "c@example.com");
+  assertEquals(
+    hdr(req({ "X-Keyrack-Profile": "b@example.com", "X-KeyGal-Profile": "c@example.com" }), "-Profile"),
+    "b@example.com",
+  );
+  assertEquals(
+    hdr(req({ "X-Keystand-Engine": "9", "X-Keyrack-Engine": "8", "X-KeyGal-Engine": "7" }), "-Engine"),
+    "9",
+  );
+  assertEquals(hdr(req({ "X-Other": "1" }), ""), null);
+});
+
+Deno.test("compat: the CLI sends both X-Keystand and X-Keyrack (a helper from before the rename still answers)", async () => {
+  const seen: Record<string, string> = {};
+  const ac = new AbortController();
+  const srv = Deno.serve({ hostname: "127.0.0.1", port: 0, signal: ac.signal, onListen: () => {} }, (r) => {
+    for (const [k, v] of r.headers) if (k.startsWith("x-key")) seen[k] = v;
+    return new Response("{}");
+  });
+  const saved = Deno.env.get("KEYSTAND_NEXT_PORT");
+  Deno.env.set("KEYSTAND_NEXT_PORT", String(srv.addr.port));
+  try {
+    const [st] = await call(await tempHome(), "GET", "/health");
+    assertEquals(st, 200);
+  } finally {
+    if (saved === undefined) Deno.env.delete("KEYSTAND_NEXT_PORT");
+    else Deno.env.set("KEYSTAND_NEXT_PORT", saved);
+    ac.abort();
+    await srv.finished;
+  }
+  assertEquals(seen, { "x-keystand": "1", "x-keyrack": "1" });
+});
+
+for (const svc of ["keyrack-fingerprint", "keygal-fingerprint"]) {
+  Deno.test(`compat: a secret-tool salt under the old service ${svc} is used`, async () => {
+    const home = await tempHome();
+    const t = await fakeTools(home);
+    const salt = "9f".repeat(32);
+    await Deno.writeTextFile(
+      `${t.state}/secret-tool.json`,
+      JSON.stringify({ items: [{ label: "x", attrs: { service: svc, account: "salt:install" }, secret: salt }] }),
+    );
+    const run = (argv: string[], o: any = {}) => runCli(argv, { ...o, binary: `${home}/fakebin/${argv[0]}` });
+    const got = await new FP.SaltStore(`${home}/.keystand`, "secret-tool", run).get();
+    assertEquals([...got].map((b) => b.toString(16).padStart(2, "0")).join(""), salt);
+  });
+}
