@@ -1,0 +1,82 @@
+{
+  "site": "appwrite",
+  "domains": [
+    "appwrite.io",
+    "cloud.appwrite.io"
+  ],
+  "envVar": "APPWRITE_API_KEY",
+  "startUrl": "https://cloud.appwrite.io/console/keys",
+  "keysPage": "https://cloud.appwrite.io/console/keys",
+  "loginPatterns": [
+    "/login",
+    "accounts.google.com"
+  ],
+  "steps": [
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create API key",
+      "note": "Opens the Create API key modal dialog"
+    },
+    {
+      "action": "fill",
+      "selector": "[role='dialog'] input[type='text'], [role='dialog'] input[name='name']",
+      "value": "{label}",
+      "note": "API key name in modal dialog"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "documents.read",
+      "note": "Selects documents.read scope"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "collections.read",
+      "note": "Selects collections.read scope"
+    },
+    {
+      "action": "click",
+      "selector": "button[type='submit'], [role='dialog'] button:has-text('Create API key')",
+      "text": "Create API key",
+      "mints": true,
+      "note": "Submits modal form; reveals 'API key created' dialog"
+    },
+    {
+      "action": "readKey",
+      "prefix": null,
+      "selector": "[role='dialog'] input",
+      "note": "Extracts token from dialog textbox"
+    }
+  ],
+  "check": {
+    "url": "https://cloud.appwrite.io/v1/projects",
+    "header": "X-Appwrite-Key",
+    "value": "{key}",
+    "note": "GET /v1/projects returns 200 on valid, 401 on invalid token (though usually requires project ID context)"
+  },
+  "revoke": {
+    "rowText": "{label} ({last4})",
+    "rowButton": "Actions",
+    "rowButtonSelector": "button[aria-label*='Actions']",
+    "menuItem": "Delete",
+    "nativeConfirm": null,
+    "confirmButton": "Delete",
+    "note": "Dropdown menu on key row provides Delete action."
+  },
+  "learnedBy": "maintainer",
+  "learnedAt": "2026-12-08T00:00:00Z",
+  "verified": {
+    "level": "minted",
+    "at": "2026-12-08",
+    "notes": "Live: signed in with Google SSO, walked onboarding, generated new API key with basic scopes, confirmed dialog and copy controls."
+  },
+  "expiry": {
+    "days": 365,
+    "note": "Appwrite modal defaults to Never expire"
+  },
+  "docs": [
+    "https://appwrite.io/docs/advanced/authentication/api-keys"
+  ]
+}
