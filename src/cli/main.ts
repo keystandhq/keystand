@@ -505,7 +505,7 @@ export async function main(argv: string[]): Promise<number> {
     if (telemetryHome && T.active()) {
       try {
         await T.finish(
-          { home: telemetryHome, version: VERSION, projectPolicy: await projectPolicy() },
+          { home: telemetryHome, version: VERSION, projectPolicy: await projectPolicy(), places: telemetryPlaces },
           code,
           Date.now() - started,
         );
@@ -515,6 +515,7 @@ export async function main(argv: string[]): Promise<number> {
 }
 
 let telemetryHome: string | null = null;
+let telemetryPlaces: Places | null = null; // the verified official recipe set: which site names an event may carry
 
 async function dispatch(argv: string[]): Promise<number> {
   try {
@@ -544,6 +545,7 @@ async function dispatch(argv: string[]): Promise<number> {
     T.begin(cmd);
     const w = await world();
     telemetryHome = w.home;
+    telemetryPlaces = w.places;
     const c: next.Ctx = { home: w.home, places: w.places, repo: w.repo, registry: await registry(w), out, err };
     const rest1 = a.pos.slice(1);
     if (["get", "info", "heal"].includes(cmd) && rest1[0] && rest1[0] !== "apply") T.note({ site: rest1[0] });

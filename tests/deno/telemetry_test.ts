@@ -9,7 +9,7 @@ import * as S from "../../src/core/telemetry_schema.ts";
 import * as T from "../../src/core/telemetry.ts";
 import { cmdSettings, type Term } from "../../src/cli/settings.ts";
 import { PHASE4_CLI, PHASE4_HELPER, TELEMETRY_HOST } from "../../src/permissions.ts";
-import * as W from "../../telemetry/worker/src/index.ts";
+import * as W from "../../telemetry/worker/src/receiver.ts";
 
 allowTestRoots();
 
@@ -18,7 +18,7 @@ const T0 = Date.UTC(2026, 11, 7, 12, 34, 56);
 const noEnv = () => undefined;
 
 const good = (o: Partial<S.Event> = {}): S.Event => ({
-  ts: "2026-12-07T12:00:00Z",
+  ts: "2026-12-07",
   action: "get",
   step: "mint",
   outcome: "ok",
@@ -26,10 +26,9 @@ const good = (o: Partial<S.Event> = {}): S.Event => ({
   site: "openai",
   store: "env",
   duration: "<10s",
-  version: "2.0.0-phase4",
+  version: "2.0.0",
   os: "macos",
   browser: "chrome",
-  run: "0123456789abcdef",
   install_age: "1-7",
   first_key: false,
   pages: ["login", "provider-chooser", "signed-in", "keys-page", "create-dialog", "key-revealed"],
@@ -47,7 +46,25 @@ const good = (o: Partial<S.Event> = {}): S.Event => ({
 // ---------------------------------------------------------------- schema (CLI and Worker)
 Deno.test("schema: a good event passes; every forbidden or extra field rejects it", () => {
   assertEquals(S.eventProblem(good()), null);
-  for (const extra of ["ip", "install_id", "user_id", "machine_id", "key", "account", "email", "url", "path", "args"]) {
+  for (
+    const extra of [
+      "ip",
+      "install_id",
+      "user_id",
+      "machine_id",
+      "batch",
+      "run",
+      "key",
+      "account",
+      "email",
+      "url",
+      "path",
+      "args",
+      "profile",
+      "country",
+      "user_agent",
+    ]
+  ) {
     assert(S.eventProblem({ ...good(), [extra]: "x" }) !== null, `extra field ${extra} refused`);
   }
   for (const f of S.FIELDS) {
@@ -60,7 +77,8 @@ Deno.test("schema: a good event passes; every forbidden or extra field rejects i
 Deno.test("schema: every field takes only its allowlist or grammar", () => {
   const bad: [keyof S.Event, unknown][] = [
     ["ts", "2026-12-07T12:34:00Z"],
-    ["ts", "2026-12-07"],
+    ["ts", "2026-12-07T12:00:00Z"],
+    ["ts", "2026-12-7"],
     ["ts", 1765110896000],
     ["action", "serve"],
     ["action", "get --to op"],
@@ -76,10 +94,11 @@ Deno.test("schema: every field takes only its allowlist or grammar", () => {
     ["duration", "12s"],
     ["version", "2.0.0 (deno)"],
     ["version", "v2"],
+    ["version", "2.0.0-phase4"],
+    ["version", "2.0.0-acme"],
     ["os", "darwin"],
     ["browser", "firefox"],
-    ["run", "not-hex"],
-    ["run", "0123456789abcdef0"],
+    ["browser", "brave"],
     ["install_age", "5"],
     ["first_key", "true"],
     ["pages", "login"],
@@ -139,12 +158,22 @@ Deno.test("schema: the store list is the store table's; the host is the baked on
   assertEquals(S.ENDPOINT, "https://telemetry.keystand.dev/v1/events");
 });
 
-Deno.test("schema: every real site slug fits; key-like strings don't", async () => {
+Deno.test("schema: every real site slug fits and is official; key-like and private names are other", async () => {
   for (const f of Deno.readDirSync(`${ROOT}/recipes`)) {
     if (f.name.endsWith(".json")) assert(S.siteOk(f.name.slice(0, -5)), f.name);
   }
   const reg = JSON.parse(await Deno.readTextFile(`${ROOT}/sites/registry.json`));
-  for (const s of Object.keys(reg.sites ?? reg).filter((x) => S.SITE_RE.test(x))) assert(S.siteOk(s), s);
+  for (const s of Object.keys(reg.sites ?? reg).filter((x) => S.SITE_RE.test(x))) {
+    assert(S.siteOk(s), s);
+    assertEquals(S.siteName(s), s, `${s} is in the binary's official list (src/generated/sites.ts)`);
+  }
+  for (const f of Deno.readDirSync(`${ROOT}/recipes`)) {
+    if (f.name.endsWith(".json")) assert(S.OFFICIAL_SITES.has(f.name.slice(0, -5)), `${f.name} is official`);
+  }
+  // a recipe someone taught privately (an internal tool) never goes out under its name
+  for (const k of ["acme-admin", "internal-billing", "mycorp", "jane-smith"]) assertEquals(S.siteName(k), "other", k);
+  assertEquals(S.siteName("acme-admin", new Set(["acme-admin"])), "acme-admin", "unless the official set has it");
+  for (const x of [null, undefined, ""]) assertEquals(S.siteName(x), null);
   for (
     const k of [
       "sk-proj-" + "a".repeat(21),
@@ -153,7 +182,7 @@ Deno.test("schema: every real site slug fits; key-like strings don't", async () 
       "a1b2c3d4",
     ]
   ) {
-    assertEquals(S.siteSlug(k), "other", k);
+    assertEquals(S.siteName(k), "other", k);
   }
 });
 
@@ -242,12 +271,11 @@ Deno.test("setting: env and projects only turn it off; a job's policy never carr
 // ---------------------------------------------------------------- queue and batch
 interface Sent {
   body: string;
-  version: string;
 }
 function capture(): { sent: Sent[]; restore: () => void } {
   const sent: Sent[] = [];
-  T.setTransportForTests((body, version) => {
-    sent.push({ body, version });
+  T.setTransportForTests((body) => {
+    sent.push({ body });
     return Promise.resolve();
   });
   return { sent, restore: () => T.setTransportForTests(null) };
@@ -280,8 +308,9 @@ Deno.test("queue: recorded locally (0600), the first batch a day after install, 
     assertEquals(b.events[1].outcome, "error");
     assertEquals(b.events[2].site, "openai");
     assertEquals(b.events[2].install_age, "1-7");
-    assertEquals(sent[0].version, "2.0.0-phase4");
-    assertEquals(new Set(b.events.map((e: S.Event) => e.run)).size, 3, "a new run id every command");
+    assertEquals(b.events.map((e: S.Event) => e.version), ["2.0.0", "2.0.0", "2.0.0"], "the release, never a tag");
+    assertEquals(b.events.map((e: S.Event) => e.ts), ["2026-12-07", "2026-12-07", "2026-12-08"], "the day only");
+    for (const e of b.events) assertEquals(Object.keys(e), [...S.FIELDS], "no id of any kind");
     await runCmd(home, "list", T0 + DAY + 3_600_000);
     assertEquals(sent.length, 1, "once a day at most");
     assertEquals((await T.preview(home, T0)).queued.length, 1);
@@ -701,8 +730,10 @@ Deno.test("worker: valid batch -> 204 and rows; anything bad -> refused whole; o
   const r = await W.handle(post(JSON.stringify(batch)), env, T0);
   assertEquals(r.status, 204);
   assertEquals(db.rows.length, 3);
-  assertEquals(db.rows[0].args[0], "2026-12-07");
+  assertEquals(db.rows[0].args[1], "2026-12-07");
   assertEquals(db.rows[0].args.length, 24);
+  assert(db.rows[0].sql.startsWith("INSERT INTO events (id, received_day, ts,"));
+  assert(!/\brun\b/.test(db.rows[0].sql), "no run column");
   assertEquals(db.rows[0].args.slice(15), [
     "login,provider-chooser,signed-in,keys-page,create-dialog,key-revealed",
     "sso-google",
@@ -715,7 +746,10 @@ Deno.test("worker: valid batch -> 204 and rows; anything bad -> refused whole; o
     0,
   ]);
   assert(db.rows[2].sql.startsWith("INSERT INTO batches"));
-  assertEquals(db.rows[2].args, ["2026-12-07", "2.0.0-phase4", "macos", "1-7", 2]);
+  assertEquals(db.rows[2].args.slice(1), ["2026-12-07", "2.0.0", "macos", "1-7", 2]);
+  const ids = db.rows.map((x) => x.args[0] as number);
+  assert(ids.every((i) => Number.isSafeInteger(i) && i > 0), "random positive row ids");
+  assertEquals(new Set(ids).size, ids.length);
   // unknown fields (in an event or the batch) and run details outside their lists are dropped, never stored
   const extra = await W.handle(
     post(JSON.stringify({
@@ -753,8 +787,26 @@ Deno.test("worker: valid batch -> 204 and rows; anything bad -> refused whole; o
   assert(cl.every((s) => s.sql.startsWith("DELETE FROM")));
 });
 
-Deno.test("worker: never reads the IP or other headers", async () => {
+/** Every source file of the Worker, joined. */
+async function workerSource(): Promise<string> {
+  const dir = `${ROOT}/telemetry/worker/src`;
+  const out: string[] = [];
+  for (const f of Deno.readDirSync(dir)) if (f.isFile) out.push(await Deno.readTextFile(`${dir}/${f.name}`));
+  return out.join("\n");
+}
+
+Deno.test("worker: the entry point exports the handlers only (the Workers runtime refuses any other export)", async () => {
   const src = await Deno.readTextFile(`${ROOT}/telemetry/worker/src/index.ts`);
+  const exports = src.split("\n").filter((l) => /^export\b/.test(l));
+  assertEquals(exports, ["export default worker;"]);
+  const toml = await Deno.readTextFile(`${ROOT}/telemetry/worker/wrangler.toml`);
+  assert(toml.includes('main = "src/index.ts"'));
+  assertEquals(typeof W.worker.fetch, "function");
+  assertEquals(typeof W.worker.scheduled, "function");
+});
+
+Deno.test("worker: never reads the IP or other headers", async () => {
+  const src = await workerSource();
   const headers = [...src.matchAll(/headers\.get\("([^"]+)"\)/g)].map((m) => m[1].toLowerCase()).sort();
   assertEquals(headers, ["content-length", "content-type"]);
   assert(!/cf-connecting-ip|x-forwarded-for|request\.cf|req\.cf/i.test(src));
@@ -764,4 +816,138 @@ Deno.test("worker: never reads the IP or other headers", async () => {
     "the committed config holds no real id",
   );
   assert(!/account_id/.test(toml.replace(/^#.*$/gm, "")), "no account id committed");
+});
+
+// ---------------------------------------------------------------- anonymous in fact (2026-12-08)
+Deno.test("anonymity: a private recipe's site goes out as other; official and verified-feed sites by name", async () => {
+  const home = await tempHome();
+  for (const site of ["acme-admin", "openai", "newsite"]) {
+    T.begin("get");
+    T.note({ site });
+    await T.finish({ home, version: "2.0.0-phase4", now: T0, env: noEnv, os: "darwin", warn: () => {} }, 0, 10);
+  }
+  assertEquals((await T.preview(home, T0)).queued.map((e) => e.site), ["other", "openai", "other"]);
+  // a site the verified feed added (not yet in this binary's registry) is official too
+  const h2 = await tempHome();
+  T.begin("get");
+  T.note({ site: "newsite" });
+  const official = new Set([...S.OFFICIAL_SITES, "newsite"]);
+  await T.finish({ home: h2, version: "2.0.0", now: T0, env: noEnv, os: "darwin", official, warn: () => {} }, 0, 10);
+  assertEquals((await T.preview(h2, T0, official)).queued.map((e) => e.site), ["newsite"]);
+  // no places: the registry alone (the user's own recipes never count)
+  assertEquals(await T.officialSites(null), S.OFFICIAL_SITES);
+  // an event an older version queued with a private site, an hour, a tagged version and a run id is cleaned on load
+  const f = `${home}/${T.FILE}`;
+  const st = JSON.parse(await Deno.readTextFile(f));
+  st.queue = [{
+    ...good({ site: "acme-admin" }),
+    ts: "2026-12-07T13:00:00Z",
+    version: "2.0.0-phase4",
+    run: "ab".repeat(8),
+  }];
+  await Deno.writeTextFile(f, JSON.stringify(st));
+  const [e] = (await T.preview(home, T0)).queued;
+  assertEquals([e.site, e.ts, e.version, "run" in e], ["other", "2026-12-07", "2.0.0", false]);
+});
+
+Deno.test("anonymity: two installs' events for the same thing are byte-identical (no id, no finer time)", async () => {
+  const one = async () => {
+    const home = await tempHome();
+    T.begin("get");
+    T.noteResult({ status: "ok", action: "minted", site: "openai", delivered: [{ store: "op" }] });
+    await T.finish(
+      { home, version: "2.0.0-rc.1", now: T0 + Math.floor(Math.random() * 3_600_000), env: noEnv, os: "darwin" },
+      0,
+      4000,
+    );
+    return (await T.preview(home, T0)).next;
+  };
+  const a = await one(), b = await one();
+  assertEquals(a, b);
+  assert(!/"(run|id|install|user|machine|batch)"/.test(a!), a!);
+});
+
+Deno.test("anonymity: the Worker stores an older client's batch with only today's fields", async () => {
+  const db = new FakeDb();
+  const old = {
+    ...good({ site: "acme-admin" }),
+    ts: "2026-12-07T13:00:00Z",
+    version: "2.0.0-phase4",
+    run: "0123456789abcdef",
+  };
+  const r = await W.handle(post(JSON.stringify({ schema: S.SCHEMA, batch: "x", events: [old] })), { DB: db }, T0);
+  assertEquals(r.status, 204);
+  const row = db.rows[0].args;
+  assertEquals(row.slice(1, 11), [
+    "2026-12-07",
+    "2026-12-07",
+    "get",
+    "mint",
+    "ok",
+    null,
+    "other",
+    "env",
+    "<10s",
+    "2.0.0",
+  ]);
+  assert(!JSON.stringify(db.rows).includes("0123456789abcdef"), "the run id is never stored");
+  assert(!JSON.stringify(db.rows).includes("acme"), "a private site name is never stored");
+  // row ids: random, not in arrival order
+  const ids = Array.from({ length: 200 }, () => W.randomId());
+  assert(ids.every((i) => Number.isSafeInteger(i) && i > 0));
+  assertEquals(new Set(ids).size, ids.length);
+  assert(ids.some((x, i) => i > 0 && x < ids[i - 1]), "not increasing");
+});
+
+Deno.test("anonymity: the Worker never logs; the CLI's request carries no version; migration 0003 is right", async () => {
+  const src = await workerSource();
+  const code = src.replace(/^\s*\/\/.*$/gm, "");
+  assert(!/console\.|analytics_engine|writeDataPoint|\.cf\b|user-agent/i.test(code));
+  const toml = await Deno.readTextFile(`${ROOT}/telemetry/worker/wrangler.toml`);
+  const top = toml.slice(0, toml.indexOf("\n["));
+  assert(/^logpush = false$/m.test(top), "logpush off, at the top level");
+  assert(/\[observability\]\nenabled = false/.test(toml));
+  assert(!/analytics_engine|tail_consumers/.test(toml.replace(/^#.*$/gm, "")));
+  const cli = await Deno.readTextFile(`${ROOT}/src/core/telemetry.ts`);
+  assert(cli.includes(`"user-agent": "keystand" }`), "the user agent names no version");
+  const m = await Deno.readTextFile(`${ROOT}/telemetry/worker/migrations/0003_anonymous.sql`);
+  assert(m.includes("ALTER TABLE events DROP COLUMN run;"));
+  const listed = [...m.slice(m.indexOf("NOT IN (")).matchAll(/'([a-z0-9-]+)'/g)].map((x) => x[1]);
+  assert(listed.length > 50 && listed.every((x) => S.OFFICIAL_SITES.has(x)), "0003's site list is the registry's");
+});
+
+Deno.test("anonymity: nothing goes out until a full day after the first-run notice", async () => {
+  const home = await tempHome();
+  // a state file without the notice yet (hand-made, or from an interrupted run) and an old lastSent
+  await Deno.writeTextFile(
+    `${home}/${T.FILE}`,
+    JSON.stringify({ format: 1, installed: T0 - 9 * DAY, lastSent: T0 - 9 * DAY, notified: false, queue: [good()] }),
+  );
+  const { sent, restore } = capture();
+  try {
+    assertEquals(await runCmd(home, "list", T0), [T.NOTICE]);
+    assertEquals(sent.length, 0, "not on the notice's day");
+    await runCmd(home, "list", T0 + DAY);
+    assertEquals(sent.length, 1);
+  } finally {
+    restore();
+  }
+});
+
+Deno.test("anonymity: the docs and the privacy policy list exactly the fields sent", async () => {
+  const doc = await Deno.readTextFile(`${ROOT}/docs/telemetry.md`);
+  const table = doc.slice(doc.indexOf("## What is sent"), doc.indexOf("The run details ("));
+  const rows = [...table.matchAll(/^\| `([a-z_]+)` \|/gm)].map((m) => m[1]);
+  assertEquals(rows, [...S.FIELDS]);
+  const ex = doc.slice(doc.indexOf("```json\n") + 8);
+  const b = JSON.parse(ex.slice(0, ex.indexOf("\n```")));
+  assertEquals(S.batchProblem(b), null, "the documented example is a valid batch");
+  for (const e of b.events) assertEquals(Object.keys(e), [...S.FIELDS]);
+  for (const f of ["legal/privacy.md", "extension/privacy.html"]) {
+    const t = await Deno.readTextFile(`${ROOT}/${f}`);
+    const s4 = t.slice(t.indexOf("4. Anonymous usage events"), t.indexOf("5. When you choose"));
+    assert(s4.includes("the day it ran (UTC)") && s4.includes("finer than the day"), f);
+    assert(!/random id|the hour it ran|finer than the hour/.test(s4), `${f} no longer mentions a run id or the hour`);
+    assert(s4.includes("`other`") || s4.includes("<code>other</code>"), `${f}: a private site is other`);
+  }
 });

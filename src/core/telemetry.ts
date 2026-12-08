@@ -12,6 +12,7 @@ import { join } from "./path.ts";
 import { denoEnv, env, type EnvGet } from "./compat.ts";
 import * as P from "./policy.ts";
 import * as S from "./telemetry_schema.ts";
+import { officialBundles, type Places } from "./resolve.ts";
 
 export const FILE = "telemetry.json";
 export const BROWSER_FILE = join("next", "browser.json");
@@ -20,8 +21,8 @@ export const QUEUE_MAX = 200;
 export const DAY_MS = 86_400_000;
 export const SEND_TIMEOUT_MS = 2_000;
 export const NOTICE =
-  "Keystand sends anonymous usage events (command, site, outcome, kinds of page seen, timings; no keys, " +
-  "accounts, URLs, IP or ID). " +
+  "Keystand sends anonymous usage events once a day (command, official site name, outcome, kinds of page seen, " +
+  "timings; no keys, accounts, URLs, IP or any ID). " +
   "See exactly what: keystand telemetry show. Turn off: keystand settings set anonymous_telemetry off";
 
 // deno-lint-ignore no-explicit-any
@@ -83,8 +84,14 @@ function fresh(now: number): State {
   return { format: 1, installed: now, lastSent: now, notified: false, firstKey: false, queue: [] };
 }
 
-/** The state, repaired: anything malformed is replaced (a bad event is dropped, a bad date is reset). */
-export async function loadState(home: string, now: number): Promise<State> {
+/** The state, repaired: anything malformed is replaced (a bad event is dropped, a bad date is reset). An event an
+ * older version queued is brought up to date the way the Worker would (S.cleanEvent: no run id, the day only, the
+ * release version, a site outside `official` as "other"). */
+export async function loadState(
+  home: string,
+  now: number,
+  official: ReadonlySet<string> = S.OFFICIAL_SITES,
+): Promise<State> {
   let d: Obj;
   try {
     d = JSON.parse(await fs.readText(join(home, FILE)));
@@ -102,7 +109,7 @@ export async function loadState(home: string, now: number): Promise<State> {
     firstKey: d.firstKey === true,
     // an event queued by an older version has no run-detail fields: they are read as empty (S.cleanEvent)
     queue: Array.isArray(d.queue)
-      ? d.queue.map((e: unknown) => S.cleanEvent(e) as S.Event).filter((e: unknown) => S.eventProblem(e) === null)
+      ? d.queue.map((e: unknown) => S.cleanEvent(e, official) as S.Event).filter((e) => S.eventProblem(e) === null)
       : [],
   };
 }
@@ -143,7 +150,10 @@ export function note(
 ) {
   if (!cur) return;
   const n = cur.notes;
-  if (o.site !== undefined && n.site === null) n.site = S.siteSlug(o.site);
+  // the slug for now; finish() keeps it only when it names an official site (else "other")
+  if (o.site !== undefined && o.site !== null && o.site !== "" && n.site === null) {
+    n.site = S.siteOk(o.site) ? o.site as string : "other";
+  }
   if (typeof o.step === "string" && (S.STEPS as readonly string[]).includes(o.step)) n.step = o.step;
   if (typeof o.store === "string" && n.store === null) n.store = storeType(o.store);
   if (o.kind !== undefined && o.kind !== null) {
@@ -151,6 +161,20 @@ export function note(
   }
   if (o.delivered) n.delivered = true;
   if (o.trace !== undefined) n.trace = S.cleanTrace(o.trace) ?? n.trace;
+}
+
+/** The sites an event may name: the binary's copy of sites/registry.json plus the names in the verified official
+ * recipe set (feed cache or bundled snapshot). Never the user's own recipes: a private site is "other". */
+export async function officialSites(places?: Places | null): Promise<ReadonlySet<string>> {
+  const out = new Set(S.OFFICIAL_SITES);
+  try {
+    if (places) {
+      for (const [, b] of await officialBundles({ ...places, warn: () => {} })) {
+        for (const k of Object.keys(b?.recipes ?? {})) if (S.siteOk(k)) out.add(k);
+      }
+    }
+  } catch { /* the registry alone */ }
+  return out;
 }
 
 /** A store name -> its type (stores are built-in adapters named by type), or null. */
@@ -216,15 +240,12 @@ export async function saveBrowser(home: string, userAgent: string | null): Promi
   } catch { /* best effort */ }
 }
 
-export function runId(): string {
-  const b = crypto.getRandomValues(new Uint8Array(8));
-  return [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
-}
-
 export interface Ctx {
   home: string;
   version: string;
   projectPolicy?: unknown;
+  places?: Places | null; // where the verified official recipe set is (officialSites); none: the registry alone
+  official?: ReadonlySet<string>; // tests: the official site names, instead of officialSites(places)
   now?: number;
   env?: EnvGet;
   os?: string;
@@ -237,21 +258,22 @@ export function buildEvent(
   notes: Notes,
   o: { code: number; ms: number; now: number; version: string; os: string | null; browser: string; installed: number },
   firstKey: boolean,
+  official: ReadonlySet<string> = S.OFFICIAL_SITES,
 ): S.Event | null {
-  if (!o.os) return null;
+  const version = S.releaseVersion(o.version);
+  if (!o.os || !version) return null;
   const e: S.Event = {
-    ts: S.hourOf(o.now),
+    ts: S.dayOf(o.now),
     action,
     step: notes.step,
     outcome: outcomeOf(o.code),
     kind: notes.kind,
-    site: notes.site,
+    site: S.siteName(notes.site, official),
     store: notes.store,
     duration: S.durationBucket(o.ms),
-    version: o.version,
+    version,
     os: o.os,
     browser: o.browser,
-    run: runId(),
     install_age: S.ageBucket(Math.floor((o.now - o.installed) / DAY_MS)),
     first_key: firstKey,
     pages: notes.trace?.pages ?? [],
@@ -277,25 +299,33 @@ export async function finish(c: Ctx, code: number, ms: number): Promise<void> {
     const st = await status(c.home, c.projectPolicy, c.env);
     if (!st.on) return;
     const br = await browser(c.home);
+    const official = c.official ?? await officialSites(c.places);
     let due: S.Batch | null = null;
     await locked(c.home, async () => {
-      const s = await loadState(c.home, now);
+      const s = await loadState(c.home, now, official);
       const first = it.notes.delivered && !s.firstKey;
-      const ev = buildEvent(it.action, it.notes, {
-        code,
-        ms,
-        now,
-        version: c.version,
-        os: osName(c.os),
-        browser: br,
-        installed: s.installed,
-      }, first);
+      const ev = buildEvent(
+        it.action,
+        it.notes,
+        {
+          code,
+          ms,
+          now,
+          version: c.version,
+          os: osName(c.os),
+          browser: br,
+          installed: s.installed,
+        },
+        first,
+        official,
+      );
       if (ev) {
         if (s.queue.length >= QUEUE_MAX) s.queue = [];
         s.queue.push(ev);
         if (first) s.firstKey = true;
         if (!s.notified) {
           s.notified = true;
+          s.lastSent = now; // nothing goes out until a full day after the notice: time to turn it off first
           (c.warn ?? console.error)(NOTICE);
         }
       }
@@ -307,36 +337,37 @@ export async function finish(c: Ctx, code: number, ms: number): Promise<void> {
       }
       await saveState(c.home, s);
     });
-    if (due) await send(due, c.version);
+    if (due) await send(due);
   } catch { /* telemetry never breaks a command */ }
 }
 
 export const batchOf = (events: S.Event[]): S.Batch => ({ schema: S.SCHEMA, events: events.slice(0, S.MAX_EVENTS) });
 
-export type Transport = (body: string, version: string) => Promise<void>;
+export type Transport = (body: string) => Promise<void>;
 let testTransport: Transport | null = null;
 /** Tests only: where batches go instead of the network (null restores the real one). */
 export function setTransportForTests(t: Transport | null): void {
   testTransport = t;
 }
 
-const realTransport: Transport = async (body, version) => {
+const realTransport: Transport = async (body) => {
   // only when this process may reach the host (never prompts; a test runner without it sends nothing)
   if (Deno.permissions.querySync({ name: "net", host: S.HOST }).state !== "granted") return;
   const r = await fetch(S.ENDPOINT, {
     method: "POST",
-    headers: { "content-type": "application/json", "user-agent": `keystand/${version}` },
+    // no version or anything else in the user agent: the Worker reads no header but the content type and length
+    headers: { "content-type": "application/json", "user-agent": "keystand" },
     body,
     signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
   });
   await r.body?.cancel();
 };
 
-async function send(b: S.Batch, version: string): Promise<void> {
+async function send(b: S.Batch): Promise<void> {
   try {
     const body = JSON.stringify(b);
     if (body.length > S.MAX_BODY) return;
-    await (testTransport ?? realTransport)(body, version);
+    await (testTransport ?? realTransport)(body);
   } catch { /* fire and forget */ }
 }
 
@@ -356,8 +387,9 @@ export async function dropQueue(home: string): Promise<void> {
 export async function preview(
   home: string,
   now = Date.now(),
+  official: ReadonlySet<string> = S.OFFICIAL_SITES,
 ): Promise<{ queued: S.Event[]; next: string | null; due: number }> {
-  const s = await loadState(home, now);
+  const s = await loadState(home, now, official);
   return {
     queued: s.queue,
     next: s.queue.length ? JSON.stringify(batchOf(s.queue)) : null,

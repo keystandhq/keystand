@@ -1,9 +1,11 @@
 // The anonymous usage event (docs/telemetry.md): the one definition both sides use. The CLI (src/core/telemetry.ts)
 // validates every event against it before queueing it and every batch before sending; the Worker
-// (telemetry/worker/src/index.ts) drops unknown fields and out-of-list run details (cleanBatch), then validates every
+// (telemetry/worker/src/receiver.ts) drops unknown fields and out-of-list run details (cleanBatch), then validates every
 // batch again and rejects the whole batch on any other bad field. Every field is an allowlisted word, a fixed bucket,
 // a small capped count or a strict grammar: nothing free-form can pass (no key, account, email, URL, path, page text,
-// label, argument or env var name). There is no install, user or machine id. Pure, zero deps.
+// label, argument or env var name). There is no install, user, machine, batch or run id. Pure, zero deps (the
+// official site list is the binary's own copy of sites/registry.json).
+import { REGISTRY_DOMAINS } from "../generated/sites.ts";
 
 export const SCHEMA = "keystand.telemetry/1";
 /** The only endpoint. Baked in: no env var or config redirects it (tests inject a transport instead). */
@@ -169,7 +171,8 @@ export const STORES = [
 ] as const;
 export const DURATIONS = ["<10s", "10-60s", ">60s"] as const;
 export const OSES = ["macos", "linux", "windows"] as const;
-export const BROWSERS = ["chrome", "edge", "brave", "arc", "other", "none"] as const;
+/** Brave and Arc send Chrome's User-Agent, so they are "chrome"; nothing finer is ever told apart. */
+export const BROWSERS = ["chrome", "edge", "other", "none"] as const;
 export const INSTALL_AGES = ["0", "1-7", "8-30", "30+"] as const;
 
 // ---------------------------------------------------------------- what kind of pages a run saw (never the page)
@@ -278,18 +281,34 @@ export const MAX_RETRIES = 10;
 export const SITE_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 /** An event's site: the slug grammar, and short and plain enough that it can't be a key someone typed as a site
  * (at most 32 characters, 4 parts of at most 16, 2 digits). Every real site fits (the longest today is 16, its
- * longest part 11, none has a digit); a string that doesn't is recorded as "other". */
+ * longest part 11, none has a digit); a string that doesn't is refused. */
 export function siteOk(v: unknown): boolean {
   if (typeof v !== "string" || v.length > 32 || !SITE_RE.test(v)) return false;
   const parts = v.split(/[-_]/);
   return parts.length <= 4 && parts.every((x) => x.length <= 16) && (v.match(/[0-9]/g) ?? []).length <= 2;
 }
-/** A release version: 1.2.3 with an optional short lowercase tag (2.0.0-phase4, 0.0.0-test). */
-export const VERSION_RE = /^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}(-[a-z0-9][a-z0-9.]{0,23})?$/;
-/** The per-invocation random id: 16 hex characters, new every command (never stored or reused). */
-export const RUN_RE = /^[0-9a-f]{16}$/;
-/** An hour in UTC: 2026-12-07T13:00:00Z. */
-export const HOUR_RE = /^20[2-9][0-9]-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):00:00Z$/;
+/** The sites an event may name: the official library (the binary's copy of sites/registry.json, which lists every
+ * first-party recipe; the CLI adds the names in the verified feed). Any other site, such as a recipe someone taught
+ * Keystand privately for an internal tool, is sent and stored as "other": its name could identify a company. */
+export const OFFICIAL_SITES: ReadonlySet<string> = new Set(Object.keys(REGISTRY_DOMAINS).filter((s) => siteOk(s)));
+/** A site as an event carries it: an official site's name, else "other"; none -> null. */
+export function siteName(s: unknown, official: ReadonlySet<string> = OFFICIAL_SITES): string | null {
+  if (s === null || s === undefined || s === "") return null;
+  return typeof s === "string" && siteOk(s) && official.has(s) ? s : "other";
+}
+/** A release version, 1.2.3. A pre-release or build tag (2.0.0-phase4, 2.0.0-acme) is never sent: a custom tag
+ * could name a company or a person's own build. */
+export const VERSION_RE = /^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$/;
+/** The release part of a version (2.0.0-phase4 -> 2.0.0), or null when it has none. */
+export function releaseVersion(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const m = v.match(/^([0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3})(?:[-+][A-Za-z0-9.+-]{0,40})?$/);
+  return m ? m[1] : null;
+}
+/** A day in UTC: 2026-12-07. Nothing finer: an hour would show which hours one install works (its time zone). */
+export const DAY_RE = /^20[2-9][0-9]-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;
+/** What an older client sent: an hour in UTC (2026-12-07T13:00:00Z). The Worker cuts it to the day. */
+const HOUR_RE = /^20[2-9][0-9]-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):00:00Z$/;
 
 export interface Event {
   ts: string;
@@ -303,7 +322,6 @@ export interface Event {
   version: string;
   os: string;
   browser: string;
-  run: string;
   install_age: string;
   first_key: boolean;
   pages: string[];
@@ -333,7 +351,6 @@ export const FIELDS = [
   "version",
   "os",
   "browser",
-  "run",
   "install_age",
   "first_key",
   "pages",
@@ -346,6 +363,8 @@ export const FIELDS = [
   "steps",
   "retries",
 ] as const;
+/** Fields older clients sent that are no longer kept: the Worker drops them (cleanEvent), never stores them. */
+export const RETIRED_FIELDS = ["run"] as const;
 /** The run-detail fields (added 2026-12-08). An older client's event has none of them: the Worker reads a missing
  * one as empty, and drops (sets empty) a value outside its list, never storing it. */
 export const RUN_FIELDS = [
@@ -367,7 +386,7 @@ const count = (max: number) => (v: unknown) => Number.isInteger(v) && (v as numb
 const pagesOk = (v: unknown) => Array.isArray(v) && v.length <= MAX_PAGES && v.every((x) => inList(PAGE_KINDS, x));
 
 const CHECKS: Record<typeof FIELDS[number], (v: unknown) => boolean> = {
-  ts: grammar(HOUR_RE, 20),
+  ts: grammar(DAY_RE, 10),
   action: (v) => inList(ACTIONS, v),
   step: nullOr((v) => inList(STEPS, v)),
   outcome: (v) => inList(OUTCOMES, v),
@@ -378,7 +397,6 @@ const CHECKS: Record<typeof FIELDS[number], (v: unknown) => boolean> = {
   version: grammar(VERSION_RE, 40),
   os: (v) => inList(OSES, v),
   browser: (v) => inList(BROWSERS, v),
-  run: grammar(RUN_RE, 16),
   install_age: (v) => inList(INSTALL_AGES, v),
   first_key: (v) => typeof v === "boolean",
   pages: pagesOk,
@@ -406,14 +424,21 @@ export function eventProblem(e: unknown): string | null {
 }
 
 /** The Worker's first pass over one received event (docs/telemetry.md "The server"): only the known fields are kept
- * (any other is dropped, never stored); a run-detail field that is missing (an older client) or outside its list is
- * set empty, and a page kind outside the list is dropped from `pages`. The core fields are left as they came:
- * eventProblem still refuses the whole batch on a bad one. */
-export function cleanEvent(e: unknown): unknown {
+ * (any other, such as an older client's `run`, is dropped, never stored); an older client's hour is cut to its day
+ * and its version to the release (2.0.0-phase4 -> 2.0.0); a site that fits the grammar but isn't in `official` is
+ * "other"; a run-detail field that is missing (an older client) or outside its list is set empty, and a page kind
+ * outside the list is dropped from `pages`. Any other bad core field is left as it came: eventProblem still refuses
+ * the whole batch on it. */
+export function cleanEvent(e: unknown, official: ReadonlySet<string> = OFFICIAL_SITES): unknown {
   if (typeof e !== "object" || e === null || Array.isArray(e)) return e;
   const d = e as Record<string, unknown>;
   const out: Record<string, unknown> = {};
   for (const f of FIELDS) if (f in d) out[f] = d[f];
+  if (typeof out.ts === "string" && HOUR_RE.test(out.ts)) out.ts = out.ts.slice(0, 10);
+  if (typeof out.version === "string" && !VERSION_RE.test(out.version)) {
+    out.version = releaseVersion(out.version) ?? out.version;
+  }
+  if (typeof out.site === "string" && siteOk(out.site)) out.site = siteName(out.site, official);
   for (const f of RUN_FIELDS) {
     if (f === "pages") {
       out.pages = Array.isArray(d.pages) ? d.pages.filter((x) => inList(PAGE_KINDS, x)).slice(0, MAX_PAGES) : [];
@@ -423,10 +448,13 @@ export function cleanEvent(e: unknown): unknown {
 }
 
 /** The Worker's first pass over a batch: unknown top-level fields dropped, every event cleaned (cleanEvent). */
-export function cleanBatch(b: unknown): unknown {
+export function cleanBatch(b: unknown, official: ReadonlySet<string> = OFFICIAL_SITES): unknown {
   if (typeof b !== "object" || b === null || Array.isArray(b)) return b;
   const d = b as Record<string, unknown>;
-  return { schema: d.schema, events: Array.isArray(d.events) ? d.events.map(cleanEvent) : d.events };
+  return {
+    schema: d.schema,
+    events: Array.isArray(d.events) ? d.events.map((e) => cleanEvent(e, official)) : d.events,
+  };
 }
 
 /** Why `b` isn't a valid batch, or null. Any bad event rejects the whole batch. */
@@ -494,13 +522,8 @@ export function cleanTrace(raw: unknown): Trace | null {
 
 export const durationBucket = (ms: number): string => ms < 10_000 ? "<10s" : ms <= 60_000 ? "10-60s" : ">60s";
 export const ageBucket = (days: number): string => days < 1 ? "0" : days <= 7 ? "1-7" : days <= 30 ? "8-30" : "30+";
-/** The hour `ms` falls in, UTC, as HOUR_RE. */
-export const hourOf = (ms: number): string =>
-  new Date(Math.floor(ms / 3_600_000) * 3_600_000).toISOString()
-    .replace(/\.000Z$/, "Z");
-/** A site as an event may carry it: the slug when it fits the grammar, else "other"; none -> null. */
-export const siteSlug = (s: unknown): string | null =>
-  s === null || s === undefined || s === "" ? null : siteOk(s) ? s as string : "other";
+/** The day `ms` falls in, UTC, as DAY_RE. */
+export const dayOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 /** The browser family from a User-Agent (Brave and Arc send Chrome's, so they show as chrome). */
 export function browserFamily(ua: string | null | undefined): string {
   if (!ua) return "other";

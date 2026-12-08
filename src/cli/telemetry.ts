@@ -36,7 +36,7 @@ export async function cmdTelemetry(c: Ctx, rest: string[], flags: Record<string,
     }
     return 0;
   }
-  const p = await T.preview(c.home);
+  const p = await T.preview(c.home, Date.now(), await T.officialSites(c.places));
   if (asJson) {
     c.out(JSON.stringify(
       { schema: "keystand.telemetry-show/1", on: st.on, endpoint: ENDPOINT, queued: p.queued, next: p.next },

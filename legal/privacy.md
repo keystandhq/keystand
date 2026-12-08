@@ -11,9 +11,9 @@ using Keystand, and anything you let act for you, including AI agents.
 - Keystand runs on your own computer. There is no Keystand account.
 - **Your API keys never reach us.** Keystand puts them only where you tell it to (your vault, your Keychain, a `.env`
   file) and never shows them to your AI agent.
-- The `keystand` command-line tool sends anonymous usage events (which command ran, for which site, how it ended,
-  what kinds of page it went through and roughly how long it took; no keys, accounts, URLs, page text, IP address or
-  any id), at most once a day. It is on by default; turn it off with
+- The `keystand` command-line tool sends anonymous usage events (which command ran, for which site in Keystand's
+  public library, how it ended, what kinds of page it went through and roughly how long it took; no keys, accounts,
+  URLs, page text, IP address or any id), at most once a day. It is on by default; turn it off with
   `keystand settings set anonymous_telemetry off`, `KEYSTAND_TELEMETRY=0` or `DO_NOT_TRACK=1`. See section 4.
 - The Chrome extension, the helper and the website send us no analytics or telemetry, and we don't use cookies.
 - We don't sell, share or rent any data.
@@ -86,11 +86,12 @@ fetched.
 ## 4. Anonymous usage events (CLI only)
 
 The `keystand` command-line tool records one event per command (for example `get`, `revoke`, `sync`) with only these
-fields: the hour it ran (UTC), the command name, how it ended (ok, needs a human, partial, error), Keystand's fixed
-error code, the site's name from its recipe, the type of store a key went to (for example `keychain` or `op`), a
-duration bucket, the Keystand version, the operating system, the browser family, a random id made for that one
-command, how long ago Keystand was first used on the computer (as a bucket), and whether this was the first key ever
-delivered on it.
+fields: the day it ran (UTC), the command name, how it ended (ok, needs a human, partial, error), Keystand's fixed
+error code, the site's name when it is one of the sites in Keystand's public library (any other site, such as one you
+taught Keystand yourself for an internal tool, is sent as `other`), the type of store a key went to (for example
+`keychain` or `op`), a duration bucket, the Keystand release number (without any pre-release or build tag), the
+operating system, the browser family, how long ago Keystand was first used on the computer (as a bucket: the first
+day, up to a week, up to a month, longer), and whether this was the first key ever delivered on it.
 
 When the command ran a job in your browser (getting, revoking or signing in), the event also has these run details,
 each taken only from a fixed list:
@@ -108,8 +109,8 @@ each taken only from a fixed list:
 The extension works out these words and numbers while it does the job and gives them only to the helper on your
 computer; the `keystand` command-line tool sends them with the event. The events never include keys or any part of
 one, accounts, email addresses, URLs or web addresses other than the site's name, file paths, page text or titles, key
-labels, Chrome profiles, command arguments, environment variable names, times finer than the hour, your IP address,
-or any install, user or machine identifier.
+labels, Chrome profiles, command arguments, environment variable names, times finer than the day, your IP address, or
+any install, user, machine or per-command identifier.
 
 Events wait in `~/.keystand/telemetry.json` on your computer, and go out at most once a day in one request to
 telemetry.keystand.dev. `keystand telemetry show` prints exactly what would be sent. It is on by default (opt-out):
@@ -117,9 +118,10 @@ turn it off with `keystand settings set anonymous_telemetry off`, or set `KEYSTA
 turning it off deletes anything still queued. Only you, at a terminal, can turn it back on.
 
 The receiver runs on Cloudflare, which processes the request (including your IP address) to deliver it and to limit
-abuse, as it does for any site it hosts. Our receiver doesn't read or store your IP address, keeps no request logs,
-and deletes the events after **180 days**. We use them only to see which sites and steps fail and to improve
-Keystand. Its source code is public: see docs/telemetry.md.
+abuse, as it does for any site it hosts. Our receiver doesn't read or store your IP address, your country or network,
+or your user agent, writes no logs, keeps only the day each event arrived (no time of day, no id that links one day's
+events to another's), and deletes the events after **180 days**. We use them only to see which sites and steps fail
+and to improve Keystand. Its source code is public: see docs/telemetry.md.
 
 ## 5. When you choose to send us something
 
