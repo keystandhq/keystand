@@ -95,8 +95,16 @@ async function main(argv: string[]): Promise<number> {
   }
   const deno = Deno.execPath();
   if (serial) {
-    const p = new Deno.Command(deno, { args: ["test", ...PERMS, ...(extra.length ? extra : [`${DIR}/`])] }).spawn();
-    return (await p.status).code;
+    const sandbox = await Deno.makeTempDir({ prefix: "keystand-testrun-" });
+    try {
+      const p = new Deno.Command(deno, {
+        args: ["test", ...PERMS, ...(extra.length ? extra : [`${DIR}/`])],
+        env: { TMPDIR: sandbox },
+      }).spawn();
+      return (await p.status).code;
+    } finally {
+      await Deno.remove(sandbox, { recursive: true }).catch(() => {});
+    }
   }
   let files = await allFiles();
   if (quick) files = files.filter((f) => !(base(f) in SLOW));
@@ -114,8 +122,16 @@ async function main(argv: string[]): Promise<number> {
       const t = performance.now();
       const filter = quick && !extra.includes(f) && QUICK_FILTER[base(f)];
       const args = ["test", ...PERMS, ...(filter ? ["--filter", filter] : []), f];
-      const o = await new Deno.Command(deno, { args, stdout: "piped", stderr: "piped" })
-        .output();
+      // Each file gets its own TMPDIR, deleted afterwards, so whatever a test (or a CLI it spawned) leaves behind
+      // is removed even when the test fails; nothing piles up in the user temp dir.
+      const sandbox = await Deno.makeTempDir({ prefix: "keystand-testrun-" });
+      let o: Deno.CommandOutput;
+      try {
+        o = await new Deno.Command(deno, { args, stdout: "piped", stderr: "piped", env: { TMPDIR: sandbox } })
+          .output();
+      } finally {
+        await Deno.remove(sandbox, { recursive: true }).catch(() => {});
+      }
       const out = dec.decode(o.stdout) + dec.decode(o.stderr);
       // deno-lint-ignore no-control-regex
       const plain = out.replace(/\x1b\[[0-9;]*m/g, "");

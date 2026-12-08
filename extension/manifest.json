@@ -11,7 +11,8 @@
     "alarms",
     "identity",
     "identity.email",
-    "debugger"
+    "debugger",
+    "contentSettings"
   ],
   "optional_permissions": [
     "cookies"

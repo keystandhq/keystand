@@ -583,8 +583,22 @@ async function waitForHuman(tabId, badge, done, kind, message) {
     paint();
   }
 }
-const waitForHumanLogin = (tabId, recipe) =>
-  waitForHuman(tabId, "LOGIN", async () => !(await isLoginPage(tabId, recipe)), "needs-login", "Timed out waiting for you to log in");
+// While it waits, a provider popup the person's own press opens from the run's tab (Chrome lets a real press open
+// it) is adopted, once per popup, and the sign-in routine runs in it under the job's policy (docs/agent-sign-in.md
+// "Popup sign-in"). No policy, or sign_in and sign_up both off: nothing is adopted, the person finishes.
+const waitForHumanLogin = (tabId, recipe, policy = null, log = null) => {
+  const tried = new Set();
+  const pol = signInPolicy(policy);
+  return waitForHuman(tabId, "LOGIN", async () => {
+    if (!(await isLoginPage(tabId, recipe))) return true;
+    if (!log || !(pol.sign_in || pol.sign_up) || !pol.sso_providers.length) return false;
+    const open = await providerPopupOf(tabId, recipeDomains(recipe), tried);
+    if (!open) return false;
+    tried.add(open.id);
+    if (await trySignIn(tabId, recipe, policy, log, "popup")) return true;
+    return !(await isLoginPage(tabId, recipe).catch(() => true));
+  }, "needs-login", "Timed out waiting for you to log in");
+};
 
 // ---------- agent sign-in (docs/agent-sign-in.md; extension/signin.js) ----------
 // In the ISOLATED world: the page's own scripts can't patch the DOM methods signInPage calls.
@@ -746,6 +760,87 @@ async function captchaAfterPress(tabId, where, polls) {
   }
 }
 
+// A provider popup that is already open from the run's tab: the person pressed the site's provider button themselves
+// (Chrome lets their press open it), or it came up before the routine looked. Only a tab whose openerTabId is the
+// run's tab and whose URL is a provider's own sign-in page (signInProvider); never a tab another tab opened, never a
+// non-provider host. `skip`: popups already tried (a stop inside one leaves it to the person).
+async function providerPopupOf(tabId, domains, skip = null) {
+  const all = await chrome.tabs.query({}).catch(() => []);
+  for (const t of all || []) {
+    if (!t || t.id === tabId || t.openerTabId !== tabId || (skip && skip.has(t.id))) continue;
+    const u = !blankUrl(t.url) ? t.url : t.pendingUrl;
+    if (u && signInWhere(u, domains) === "provider" && signInProvider(u)) return t;
+  }
+  return null;
+}
+
+// ---- the site's pop-ups, allowed for one provider press (policy sso_popups; docs/agent-sign-in.md) ----
+// Keystand's press is a scripted click without a user gesture, so Chrome's popup blocker stops the provider window a
+// site opens with window.open. With sso_popups = on (a human at a terminal), the routine allows pop-ups for the
+// site's exact https origin (chrome.contentSettings.popups, regular profile) only for the step in which it may press
+// a provider button, and takes the rule away again as soon as that press has opened its popup, been blocked or done
+// nothing (and in trySignIn's finally). Only ever one rule at a time: restoring is chrome.contentSettings.popups.clear,
+// which removes every pop-up rule this extension set (exactly that one), so the person's own setting and Chrome's
+// default come back unchanged. When the origin already allowed pop-ups nothing is set or cleared. A rule left by a
+// worker that stopped mid-press (crash, update, browser closed) is recorded first in storage and cleared when the
+// worker starts again. Never a provider's host (Google, GitHub, Microsoft), a mail/calendar/bank host, a host off the
+// recipe's domains, http, a port or credentials in the URL.
+const POPUP_RULE_KEY = "popupRule";
+const POPUP_RULE_MAX_MS = 20000; // a rule never outlives this, whatever the routine is doing
+const PROVIDER_HOST = /(^|\.)(google\.com|github\.com|microsoftonline\.com|live\.com|microsoft\.com)$/i;
+let popupRule = null; // {pattern, host, at} while our rule is set
+let popupRuleTimer = null;
+function popupHost(url, domains) {
+  let u;
+  try { u = new URL(url); } catch (_) { return null; }
+  const h = u.hostname.toLowerCase();
+  if (u.protocol !== "https:" || u.port || u.username || u.password || !/^[a-z0-9.-]{1,253}$/.test(h)) return null;
+  if (signInWhere(url, domains) !== "site" || signInProvider(url) || PROVIDER_HOST.test(h) || sensitiveHost(url)) return null;
+  return h;
+}
+const popupRulesApi = () => (chrome.contentSettings && chrome.contentSettings.popups) || null;
+// Set our rule for this page's origin, if the policy and the URL allow it. Returns {host, rule} when a rule was
+// set (restoreSitePopups(rule) takes it away), {host, rule: null} when the origin already allowed pop-ups, else null.
+async function allowSitePopups(url, domains, pol) {
+  if (!pol || pol.sso_popups !== "on") return null;
+  const cs = popupRulesApi();
+  if (!cs) return null;
+  await popupRuleBoot;
+  if (popupRule) return null; // another run's press holds the one rule: this press goes without
+  const host = popupHost(url, domains);
+  if (!host) return null;
+  const prev = await cs.get({ primaryUrl: `https://${host}/`, incognito: false }).catch(() => null);
+  if (!prev) return null;
+  if (prev.setting === "allow") return { host, rule: null };
+  const rule = { pattern: `https://${host}/*`, host, at: Date.now() };
+  popupRule = rule;
+  try {
+    await chrome.storage.local.set({ [POPUP_RULE_KEY]: rule }); // recorded before it exists: a crash after set() is undone
+    await cs.set({ primaryPattern: rule.pattern, setting: "allow", scope: "regular" });
+  } catch (_) {
+    await restoreSitePopups(rule);
+    return null;
+  }
+  popupRuleTimer = setTimeout(() => { restoreSitePopups(rule).catch(() => {}); }, POPUP_RULE_MAX_MS);
+  return { host, rule };
+}
+// rule: the one this caller set (nothing to do once it is gone); none: whatever is recorded (the worker's start).
+async function restoreSitePopups(rule = null) {
+  if (rule && popupRule !== rule) return;
+  if (popupRuleTimer) { clearTimeout(popupRuleTimer); popupRuleTimer = null; }
+  popupRule = null;
+  const cs = popupRulesApi();
+  if (cs) await cs.clear({ scope: "regular" }).catch(() => {});
+  await chrome.storage.local.remove(POPUP_RULE_KEY).catch(() => {});
+}
+// A worker (re)start: a rule a stopped worker left behind is taken away before any new press may set one.
+const popupRuleBoot = (async () => {
+  try {
+    const got = await chrome.storage.local.get(POPUP_RULE_KEY);
+    if (got && got[POPUP_RULE_KEY]) await restoreSitePopups();
+  } catch (_) { /* no storage here */ }
+})();
+
 // A run landed on a login page: try the routes the job's policy allows, one page at a time, until the tab is on
 // the recipe's domains and no longer a login page (true) or something is the human's (false, after logging why).
 // `log` collects run events (fixed kinds only: signInEvent). Never clicks off the recipe's domains except the
@@ -764,7 +859,8 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
   const site = recipe && recipe.site;
   // A CAPTCHA came up after this site's last send press: never press send again (see captchaAfterPress).
   const hold = await captchaHoldGet(site);
-  if (hold) {
+  // only = "popup": nothing is pressed on the site's page, so the hold has nothing to stop (it still ends on success)
+  if (hold && only !== "popup") {
     await waitLoaded(tabId).catch(() => null);
     const t0 = await chrome.tabs.get(tabId).catch(() => null);
     const w0 = t0 ? signInWhere(t0.url, domains) : null;
@@ -781,8 +877,23 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
   };
   // cur: the tab the routine works in: the run's own tab, or the provider's popup window while one is open
   let cur = tabId, popup = null;
+  const ssoOk = only !== "email" && only !== "autofill";
+  let ownRule = null; // the pop-up rule this run set (sso_popups), taken away at the latest in the finally
   try {
   for (let n = 0; n < 12; n++) {
+    // A provider popup the run's tab already has open (the person's own press on the provider button): adopted and
+    // driven like one our press opened (same provider routine, same policy and stop lines).
+    if (!popup && ssoOk) {
+      const open = await providerPopupOf(tabId, domains);
+      if (open) {
+        noteTab(tabId, "popup-adopted");
+        popup = { id: open.id };
+        cur = open.id;
+        tried.sso = true;
+        signup = true;
+        route = route || "sso";
+      }
+    }
     if (popup) {
       let pt = await popupSettled(popup.id);
       // Back on the site in the popup (its OAuth callback): the site closes it once it has the sign-in. Wait for that,
@@ -818,6 +929,8 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
     // After the profile's email went in, the next page asks for a code or says a link was sent, whatever its URL.
     const awaitingEmail = tried.email && !tried.code && !tried.link;
     if (!popup && where === "site" && route && !awaitingEmail && !(await isLoginPage(tabId, recipe))) { signedIn(); say(route, "ok"); return true; }
+    // only = "popup" (an open popup adopted while the person signs in): nothing is pressed on the site's own page
+    if (only === "popup" && !popup) { if (route) say("sso", "stopped", "popup-closed"); return false; }
     if (!where) { say(route || "none", "stopped", "off-domain"); return false; }
     const provider = where === "provider" ? signInProvider(t.url) : null;
     const listed = Array.isArray(cfg.sso) ? cfg.sso.filter((x) => SIGNIN_PROVIDERS.includes(x)) : [];
@@ -835,13 +948,17 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
       popupWatch.set(tabId, []);
       await inPage(tabId, signInPopupWatch, "on").catch(() => null);
     }
-    const r = await inSignIn(cur, { where, provider, profile, providers, listed, domains, signup, code, tried: { ...tried }, only,
+    // The site's pop-ups, for this one step (policy sso_popups): a provider press may open its window.
+    const allowed = watching && ssoOk && !tried.sso && providers.length ? await allowSitePopups(t.url, domains, pol).catch(() => null) : null;
+    if (allowed && allowed.rule) ownRule = allowed.rule;
+    const r = await inSignIn(cur, { where, provider, profile, providers, listed, domains, signup, code, tried: { ...tried }, only: only === "popup" ? "sso" : only,
       emailCode: !!(cfg.emailCode && cfg.emailCode.from), discover: pol.email_codes === true, trustedAt: onChooser,
       policy: { sign_in: pol.sign_in, sign_up: pol.sign_up, accept_terms: pol.accept_terms, email_codes: pol.email_codes,
         magic_links: pol.magic_links, consent: pol.consent } }).catch(() => null);
     if (!r) { say(route || "none", "stopped", "page-error"); return false; }
     if (watching && r.route === "sso" && r.outcome === "clicked") {
       const after = await ssoAfterClick(tabId, t.url);
+      if (ownRule) await restoreSitePopups(ownRule); // the popup is open (or blocked, or never came): rule gone
       if (after.popup) {
         noteTab(tabId, "popup-opened");
         popup = { id: after.popup.id };
@@ -855,6 +972,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
         return captchaStop("sso"); // the provider press brought up a CAPTCHA on the site's page instead
       }
     }
+    if (ownRule) await restoreSitePopups(ownRule); // no provider press this step
     if (watching) {
       popupWatch.delete(tabId);
       await inPage(tabId, signInPopupWatch, "off").catch(() => null);
@@ -938,6 +1056,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
   say(route || "none", "stopped", "too-many-steps");
   return false;
   } finally {
+    if (ownRule) await restoreSitePopups(ownRule).catch(() => {});
     if (popupWatch.has(tabId)) {
       popupWatch.delete(tabId);
       await inPage(tabId, signInPopupWatch, "off").catch(() => null);
@@ -948,7 +1067,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
 // The run's first login page: sign in if the policy allows it, else (or when that stops) wait for the human.
 async function signInOrWait(tabId, recipe, opts) {
   const log = opts.signinLog || (opts.signinLog = []);
-  if (!(await trySignIn(tabId, recipe, opts.policy, log))) await waitForHumanLogin(tabId, recipe);
+  if (!(await trySignIn(tabId, recipe, opts.policy, log))) await waitForHumanLogin(tabId, recipe, opts.policy, log);
 }
 
 // recipe.reauthPatterns: a "confirm your password" (sudo mode) screen is a human step too.

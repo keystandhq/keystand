@@ -34,3 +34,14 @@ Deno.test("signin: popup-closed and the opened/closed sensors", () => {
   assertEquals(out.events, ["signin: sso stopped (popup-closed)"]);
   assert(!String(out.next).includes("pop-ups"), "the generic next step");
 });
+
+Deno.test("signin: an adopted popup (the person's own press) is a fixed sensor; popup-blocked's next step names sso_popups", () => {
+  const tab = tabBlock({ session: "default", events: ["popup-adopted", "popup-closed"] });
+  assertEquals(tab?.events, ["popup-adopted", "popup-closed"]);
+  const out = signinResult({
+    status: "stopped",
+    events: [{ event: "signin", route: "sso", outcome: "stopped", reason: "popup-blocked" }],
+  }, S);
+  assert(String(out.next).includes("keystand settings set sso_popups on"), String(out.next));
+  assert(String(out.next).includes("takes over the open popup"), String(out.next));
+});

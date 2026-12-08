@@ -6,8 +6,8 @@
     "lib": ["deno.ns", "dom", "esnext"]
   },
   "tasks": {
-    "test": "deno run --no-prompt --allow-read --allow-run tools/test.ts",
-    "test:quick": "deno run --no-prompt --allow-read --allow-run tools/test.ts --quick",
+    "test": "deno run --no-prompt --allow-read --allow-write --allow-run tools/test.ts",
+    "test:quick": "deno run --no-prompt --allow-read --allow-write --allow-run tools/test.ts --quick",
     "test:serial": "deno test --no-prompt --allow-read --allow-write --allow-env --allow-run --allow-net=127.0.0.1 --allow-sys=hostname,osRelease tests/deno/",
     "build": "deno run --no-prompt --allow-read --allow-write --allow-run --allow-env tools/build_extension.ts",
     "compile": "deno run --no-prompt --allow-read --allow-write --allow-run --allow-env tools/compile.ts",

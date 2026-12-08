@@ -40,7 +40,7 @@ function signInPolicy(p) {
   const sso = Array.isArray(p.sso_providers) ? p.sso_providers.filter((x) => SIGNIN_PROVIDERS.includes(x)) : [];
   return { sign_in: on("sign_in"), sign_up: on("sign_up"), accept_terms: on("accept_terms"), email_codes: on("email_codes"),
     magic_links: on("magic_links"), sso_providers: [...new Set(sso)], consent: p.consent === "any" ? "any" : "basic_only",
-    trusted_clicks: p.trusted_clicks === "chooser" ? "chooser" : "delete_only" };
+    trusted_clicks: p.trusted_clicks === "chooser" ? "chooser" : "delete_only", sso_popups: p.sso_popups === "on" ? "on" : "off" };
 }
 
 // The SSO providers to try, in order: the recipe's signIn.sso (else all known), narrowed by the policy.

@@ -62,6 +62,10 @@ Continue in a Google, GitHub or Microsoft sign-in page), so Chrome shows "Keysta
 until that job ends.
 It is never used to create keys, type anything or touch passwords.
 
+Some sites open "Continue with Google" (or GitHub, Microsoft) in a pop-up window, which Chrome blocks when a script
+clicks the button. Only if you set `sso_popups on`, the extension allows pop-ups for that one site's own address for
+the one sign-in click, then puts your own pop-up setting back. It never changes any other browser setting.
+
 ## 3. What leaves your computer, and where it goes
 
 Keystand makes these network requests, and no others:

@@ -2,6 +2,7 @@
 # The full tier (before a push; CI runs the same checks): every test file of the three suites, lint/check/fmt,
 # the extension build check, recipe lint, the brief schema, the PII check and the site build.
 cd "$(dirname "$0")/.." || exit 1
+. tools/_tmpguard.sh
 start=$(date +%s)
 fail=0
 failed=""

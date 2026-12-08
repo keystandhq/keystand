@@ -90,6 +90,7 @@ clicks, recipe review, consent breadth) and the hard limits that are never setti
 | `email_codes` | on | typing the profile's email and an emailed code (from the recipe's `signIn.emailCode.from`, or the one message from the site that arrived after the run's own send-code press: [Finding the code's sender](#finding-the-codes-sender)) |
 | `magic_links` | off | typing the profile's email and opening the one sign-in link the site emailed (only from the recipe's `signIn.emailCode.from`, only to the recipe's `domains`, in the run's tab) |
 | `sso_providers` | google, github, microsoft | which providers' buttons and choosers may be clicked |
+| `sso_popups` | off | `on`: for the one provider press on a site that opens its sign-in in a pop-up window, Chrome allows pop-ups from that site's exact address, then the person's own setting comes back ("Popup sign-in" below) |
 | `consent` | basic_only | `any`: a sign-up may also accept a consent screen asking for more than basic identity (still needs `sign_up` and `accept_terms`; recorded as `consent accepted (broad, consent=any)`) |
 | `mint_approval`, `revoke_approval`, `delete_click_approval`, `recipe_review` | popup | who approves creating keys, revoking, delete clicks and flagged recipes: [settings.md](settings.md) |
 
@@ -250,14 +251,34 @@ branch of `trySignIn` (`extension/background.js`), `signInPopupWatch` (`extensio
   sso ok`. Still a sign-in page: `signin: sso stopped (popup-closed)` (the site didn't take it, or the person closed
   the popup). A stop inside the popup leaves it open for the human.
 - `window.open` answered null and no navigation follows within 1.5 s: `signin: sso stopped (popup-blocked)`, nothing
-  else pressed. **In a person's Chrome this is the normal outcome:** Keystand's press is a page-level click without a
-  user gesture, so Chrome's popup blocker stops the window (proved in the click lab's own-switches browser,
-  `scenarios/popupreal.lab.js`). Trusted input stays off-limits for the site's buttons (CLAUDE.md), so the human
-  presses the provider button and picks the account, or allows pop-ups for that site in Chrome (Site settings, Pop-ups
-  and redirects), after which `keystand signin` (or the get job's sign-in) opens and drives the popup itself.
+  else pressed. **In a person's Chrome this is the normal outcome with `sso_popups` off (the default):** Keystand's
+  press is a page-level click without a user gesture, so Chrome's popup blocker stops the window (proved in the click
+  lab's own-switches browser, `scenarios/popupreal.lab.js`). Trusted input stays off-limits for the site's buttons
+  (CLAUDE.md). Two ways past it, both the human's choice:
+  - **`sso_popups on`** (a human at a terminal: `keystand settings set sso_popups on [--profile EMAIL]`; in
+    `trusted-defaults`). For the one step in which the routine may press a provider button on the site's page, the
+    extension allows pop-ups for that page's exact origin (`chrome.contentSettings.popups`, pattern
+    `https://<host>/*`, regular profile), and takes the rule away as soon as the press opened its popup, was blocked
+    or did nothing, and at the latest in `trySignIn`'s `finally`. It reads Chrome's value first: an origin that already
+    allows pop-ups is left alone (nothing set, nothing cleared). Only one rule exists at a time (a second run's press
+    goes without), so restoring is `contentSettings.popups.clear()`, which removes exactly that rule and brings back
+    the person's own setting or Chrome's default. The rule is recorded in `chrome.storage.local` (`popupRule`) before
+    it is set and cleared when the worker starts again (`popupRuleBoot`), and a 20 s cap clears it if the routine
+    hangs. Never for a provider host (Google, GitHub, Microsoft), a mail/calendar/bank host (`sensitiveHost`), a host
+    off the recipe's domains, http, a port or credentials in the URL (`popupHost`). If Chrome still blocks the
+    window, the run stops `popup-blocked` as before. Code: `allowSitePopups`, `restoreSitePopups`, `popupRuleBoot`.
+  - **The human presses the provider button** (a real press, so Chrome opens the popup). A provider popup that is
+    already open from the run's tab is adopted (`providerPopupOf`): `keystand signin` (or a get job's sign-in) takes it
+    at the top of each step, and a get job waiting at a sign-in page for the human adopts the one their press opens
+    (once per popup; only with a policy that has `sign_in` or `sign_up` and a provider in `sso_providers`; nothing on
+    the site's own page is pressed in that mode). Adopted means only: a tab whose `openerTabId` is the run's tab and
+    whose URL is a provider's own sign-in page (`signInProvider`); never a popup another tab opened, never another
+    host. The routine then runs in it exactly as in a popup its own press opened (exact-email chooser row, Continue,
+    basic-identity consent, the same policy, `trusted_clicks` and stop-line rules) and returns to the run's tab. The
+    run tab's sensors record `popup-adopted`.
 - The popup is never a drive target: drive commands resolve their tab by session id, and a provider page gets no raw
-  drive action. The run tab's sensors (`tab.events`, docs/tabs.md) record `popup-opened`, `popup-closed`,
-  `popup-blocked`; `keystand signin` answers carry that tab block.
+  drive action. The run tab's sensors (`tab.events`, docs/tabs.md) record `popup-opened`, `popup-adopted`,
+  `popup-closed`, `popup-blocked`; `keystand signin` answers carry that tab block.
 
 ## Driving sign-in pages
 
@@ -330,7 +351,15 @@ text, the wrapper/button press, the probe, `signInPopupWatch`), `tests/deno/sign
 tab block's popup events, the popup-blocked next step), and the click lab `scenarios/popup.lab.js` (the popup's chooser
 signs in, the modal in a shadow root, trusted rows with `trusted_clicks chooser`, consent policy stop, blocked, closed
 by the person, policy off, the snapshot behind the modal; all fail on the build before) and `popupreal.lab.js`
-(Chrome's own blocker).
+(Chrome's own blocker: a scripted press blocked with `sso_popups` off and Chrome's setting untouched; with
+`sso_popups on` the same press opens the popup, signs in and Chrome's setting is `block` again; a human's real press
+opens it and `keystand signin` adopts it). `tests/ssopopup.test.js` (fake `chrome.contentSettings`): the rule set
+only during the press and cleared before anything in the popup is pressed, an origin that already allowed pop-ups
+left alone, setting off / no policy = no call, blocked anyway, no press, a page error, the 20 s cap, `set()`
+failing, one rule at a time, the restore record cleared on a worker start, never a provider/mail/bank/http/port/
+off-domain host; an open provider popup adopted (nothing pressed on the site), the same policy in it, never one
+another tab opened or a non-provider host or with `--route email`, adopted while a get job waits, not without a
+policy. Settings: `sso_popups` in `tests/test_policy.py` and `tests/deno/policy_test.ts`.
 
 ## Live-test plan (human-approved; not run yet)
 

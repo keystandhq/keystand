@@ -46,7 +46,7 @@ class PolicyTest(unittest.TestCase):
                                 "magic_links": False, "sso_providers": ["google", "github", "microsoft"],
                                 "mint_approval": "popup", "revoke_approval": "popup", "delete_click_approval": "popup",
                                 "recipe_review": "popup", "consent": "basic_only", "trusted_clicks": "delete_only",
-                                "anonymous_telemetry": True})
+                                "sso_popups": "off", "anonymous_telemetry": True})
         self.assertNotIn("anonymous_telemetry", P.for_job(None, None), "a job never carries per-machine settings")
         self.assertEqual(set(src.values()), {"default"})
 
@@ -115,6 +115,30 @@ class PolicyTest(unittest.TestCase):
         self.assertFalse(vals["magic_links"], "a project can't turn it on")
         self.assertIn("ignored", src["magic_links"])
         self.assertEqual(P.set_value(self.home, "magic_links", "off", stdin=Term(False), stdout=Term(False)), 0)
+
+    def test_sso_popups_default_off_human_only_per_profile(self):
+        # docs/settings.md: Chrome may allow the site's pop-ups for one provider press only when a human turned it on
+        self.assertEqual((P.DEFAULTS["sso_popups"], P.DENY["sso_popups"]), ("off", "off"))
+        self.assertEqual(P.PRESETS["trusted-defaults"]["sso_popups"], "on")
+        self.write({"version": 1})
+        self.assertEqual(P.set_value(self.home, "sso_popups", "on", stdin=Term(False, "yes\n"), stdout=Term(True)), 2)
+        self.assertEqual(P.set_value(self.home, "sso_popups", "on", as_json=True, stdin=Term(True, "yes\n"),
+                                     stdout=Term(True)), 2)
+        self.assertEqual(self.pol(), {})
+        out = Term(True)
+        self.assertEqual(P.set_value(self.home, "sso_popups", "on", stdin=Term(True, "yes\n"), stdout=out), 0)
+        self.assertIn("pop-ups", out.getvalue())
+        self.assertEqual(self.pol(), {"sso_popups": "on"})
+        self.assertEqual(P.effective({"sso_popups": "on"}, {"sso_popups": "off"})[0]["sso_popups"], "off")
+        vals, src = P.effective(None, {"sso_popups": "on"})
+        self.assertEqual(vals["sso_popups"], "off", "a project can't turn it on")
+        cfg = {"policy": {"sso_popups": "on"}, "profilePolicy": {"w@example.com": {"sso_popups": "off"}}}
+        self.assertEqual(P.for_config(cfg, "w@example.com", None)["sso_popups"], "off")
+        self.assertEqual(P.for_config(cfg, "me@example.com", None)["sso_popups"], "on")
+        self.assertEqual(P.for_puller(cfg, "unknown", None)["sso_popups"], "off", "an unknown puller: the strictest")
+        with unittest.mock.patch.dict(os.environ, {"KEYSTAND_SSO_POPUPS": "on"}):
+            self.assertEqual(P.effective()[0]["sso_popups"], "off", "no env var loosens")
+        self.assertEqual(P.set_value(self.home, "sso_popups", "off", stdin=Term(False), stdout=Term(False)), 0)
 
     def test_loosening_at_a_tty_needs_yes(self):
         self.write({"version": 1})
