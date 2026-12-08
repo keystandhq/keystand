@@ -533,8 +533,26 @@ Deno.test("run details (fuzzed): a value outside a list is dropped; no string fi
   const alpha = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-./@:<> ";
   const rnd = (n: number) => Array.from({ length: n }, () => alpha[Math.floor(Math.random() * alpha.length)]).join("");
   const free = ["https://evil.example/login?x=1", "me@example.com", "sk-proj-" + "a".repeat(24), "/Users/me/.env"];
-  const known: string[] = [...S.PAGE_KINDS, ...S.ROUTES, ...S.STOPS, ...S.TIMES, ...S.ACTIONS, ...S.KINDS, ...S.STORES];
-  const strs = [...free, ...Array.from({ length: 300 }, (_, i) => rnd(1 + (i % 30)))].filter((x) => !known.includes(x));
+  // Every allowlisted value any field takes: a random string that happens to be one (e.g. "0", an install_age
+  // bucket) is a valid value, not free text, so it is left out of the fuzz. Same for the version/day grammars.
+  const known: string[] = [
+    ...S.PAGE_KINDS,
+    ...S.ROUTES,
+    ...S.STOPS,
+    ...S.TIMES,
+    ...S.ACTIONS,
+    ...S.STEPS,
+    ...S.OUTCOMES,
+    ...S.KINDS,
+    ...S.STORES,
+    ...S.DURATIONS,
+    ...S.OSES,
+    ...S.BROWSERS,
+    ...S.INSTALL_AGES,
+  ];
+  // every single character too, so a one-character list value missing from `known` fails every run, not 1 in 8
+  const strs = [...free, ...alpha, ...Array.from({ length: 300 }, (_, i) => rnd(1 + (i % 30)))]
+    .filter((x) => !known.includes(x) && !S.VERSION_RE.test(x) && !S.DAY_RE.test(x));
   // every string field of an event refuses free text (site takes the slug grammar, so only non-slugs there)
   const g = good() as unknown as Record<string, unknown>;
   const stringFields = S.FIELDS.filter((f) => typeof g[f] === "string" || f === "pages" || g[f] === null);
