@@ -24,6 +24,7 @@ running it) through the helper on `127.0.0.1`, or from a click in the extension'
 | `alarms` | Wake the service worker every 30 seconds to reconnect to the local helper. | `background.js` `chrome.alarms.create("poll")` |
 | `identity`, `identity.email` | `chrome.identity.getProfileUserInfo` is the only way to know which Chrome profile this is. The helper routes each job to the right profile when the user runs Keystand in several (it never guesses), and the sign-in routine picks the user's own account, and only an exact match, in a Google or Microsoft account chooser. The email stays on the computer (sent only to the helper on `127.0.0.1`). | `background.js` `profileEmail`, `pollLoop`, `pollNextLoop`, `trySignIn` |
 | `debugger` | Some dashboards (Hugging Face's token page, for one) ignore script clicks on their Delete button. To revoke a key the user asked to revoke, after a plain click and a full pointer sequence had no effect, the extension attaches to that one tab and sends one real mouse click at the Delete control the row and dialog checks already pinned, then detaches in `finally`. With the user's own `trusted_clicks: chooser` setting, it also sends one such click on the user's exact-email account row or the single Continue button of a Google/GitHub/Microsoft sign-in page that ignored a script click (the point is confirmed with `elementFromPoint` first). Never for creating keys, typing, passwords or anything else. Chrome can't make `debugger` optional, so it is required. | `background.js` `trustedClick`, revoke (`revokeStep` escalation), `trySignIn` (`trusted_clicks`) |
+| `contentSettings` | Some sites (Kimi, Jina, Moonshot) open "Continue with Google/GitHub/Microsoft" in a pop-up window, and Chrome's pop-up blocker stops a window that a script's click opens. Only when the user has turned on the `sso_popups` setting themselves (in a terminal; off by default), the sign-in routine allows pop-ups for the one site it is signing in to (its exact `https://` address, never Google, GitHub, Microsoft, mail or bank sites) just for the one click on that site's sign-in button, then puts the user's own pop-up setting back right away (and on the next start if the browser closed in between). It reads the pop-up setting for that one address first and changes no other content setting. | `background.js` `allowSitePopups`, `restoreSitePopups`, `popupRuleBoot`, `trySignIn` (`sso_popups`) |
 | `cookies` (optional, off until the user clicks "Use session cookies for login checks" in the popup) | Check whether a recipe's named session cookie is present, to tell "signed in" from "signed out" without opening a tab. Presence only: the cookie's value is never read, stored or sent. | `background.js` `sessionCookiePresent` |
 
 ### Where the extension acts
@@ -53,14 +54,14 @@ patterns are lint-limited, anchored data.
 
 ## Data use (the Privacy practices tab)
 
-What the extension handles, all of it only to do what the user asked, none of it sent to us:
+What the extension handles, all of it only to do what the user asked, none of it sent to us by the extension (the CLI's anonymous usage events carry the page-kind words and time buckets below, docs/telemetry.md):
 
 | Category | What | Where it goes |
 |---|---|---|
 | Authentication information | API keys the extension creates or reads on the user's dashboards | Only to the Keystand helper on `127.0.0.1`, which saves it in the user's chosen store. Never stored by the extension, never shown to the agent, never sent to us. |
 | Personally identifiable information | The Chrome profile's email address; the account email a dashboard shows | Only to the local helper (job routing, the ledger's "which account" note) |
 | Personal communications | With emailed codes on (`keystand settings`): the newest message from one recipe-named sender, to take a sign-in code or link | Used once in the run; never stored, never sent anywhere but the site being signed in to |
-| Website content | Buttons, fields and key rows on the recipe's pages | Used in the page; masked snapshots (key-like text hidden) go to the local helper |
+| Website content | Buttons, fields and key rows on the recipe's pages | Used in the page; masked snapshots (key-like text hidden) go to the local helper. For a get, revoke or sign-in job, the kind of each page as a fixed word (`login`, `captcha`, `keys-page`...) and time buckets also go to the local helper; the CLI includes them in its anonymous usage events unless they are off (docs/telemetry.md). No URL, text or title. |
 
 Certifications (all true): we do not sell or transfer user data to third parties outside the approved use cases; we do
 not use or transfer user data for purposes unrelated to the single purpose; we do not use or transfer user data to
@@ -152,7 +153,8 @@ only to your own computer.
 >   Microsoft sign-in if you allow it. It never types or reads a password. CAPTCHAs, phone codes, passkeys and payments
 >   stay yours.
 > - Keys go only to the helper on 127.0.0.1. The extension sends nothing to Keystand's authors: no account, no
->   analytics. (The separate `keystand` command-line tool sends anonymous usage events, off with one command.)
+>   analytics. (The separate `keystand` command-line tool sends anonymous usage events, including fixed words for the
+>   kinds of page a job went through and how long it took; off with one command.)
 > - Reading emailed sign-in codes from Gmail is part of the automation you agree to; turn it off any time with
 >   `keystand settings set email_codes off`.
 > - Recipes (how to reach each site's key page) ship inside the extension; updates come only through your helper.

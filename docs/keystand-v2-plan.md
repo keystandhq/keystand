@@ -601,7 +601,9 @@ a selector change; MCP conformance tests (initialize, list, call, errors) pass.
   first) keeps the new key **in the extension's memory only** (30 minutes, never stored, never sent to a helper; the
   agent gets `keyFound`, length, masked new rows). `learn test <site>` = replay to the mint (located, not clicked) +
   check the held key against the recipe's check endpoint (in the extension) + revoke: the human deletes the row
-  (`--done` drops the held key); keystand can't revoke on a site until Phase 4.
+  (`--done` drops the held key); keystand can't revoke on a site until Phase 4. Superseded 2026-12-08: a test key
+  `learn test` can't revoke is taken from the extension (`learn-take`) into the recovery store and the ledger (tracked,
+  revocable later); `--done` no longer drops it ([recipes](recipes.md#teaching-a-new-site), step 6).
 - Heal: `keystand heal <site> [--scope k=v]` (MCP `keystand_heal {site}`) replays up to the mint with `heal: true`;
   the extension's `canaryV2` stops BEFORE a step whose alternatives all fail (only steps up to and including the mint:
   `KR6.healable`; nothing after a mint ever heals, so nothing is clicked twice) and returns `{status: "heal", step,

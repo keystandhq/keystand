@@ -1,0 +1,90 @@
+{
+  "envVar": "BFL_API_KEY",
+  "startUrl": "https://dashboard.bfl.ai/",
+  "keysPage": "https://dashboard.bfl.ai/",
+  "loginPatterns": [
+    "auth.bfl.ai",
+    "/login",
+    "/signup",
+    "/onboarding",
+    "accounts.google.com"
+  ],
+  "steps": [
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Dashboard",
+      "note": "Sidebar link; the site's pages sit under /<org id>/..."
+    },
+    {
+      "action": "click",
+      "selector": "main a",
+      "text": "D Default",
+      "note": "The default project's link (project named Default)"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Manage keys",
+      "note": "Opens /<org id>/<project id>/api/keys"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Add Key",
+      "note": "Opens the Create New API Key dialog"
+    },
+    {
+      "action": "fill",
+      "selector": "#keyName",
+      "value": "{label}",
+      "note": "Name field"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create Key",
+      "mints": true,
+      "note": "Mints; dialog shows the key once"
+    },
+    {
+      "action": "readKey",
+      "prefix": "bfl_",
+      "selector": null
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "I've Saved My Key"
+    }
+  ],
+  "check": {
+    "url": "https://api.bfl.ai/v1/credits",
+    "header": "x-key",
+    "value": "{key}",
+    "method": "GET",
+    "note": "no key 403, malformed key 422, valid key 200 (live)"
+  },
+  "revoke": {
+    "rowButton": "Delete",
+    "confirmButton": "Delete",
+    "note": "Row button is 'Delete <key name>'; the 'Delete API Key' dialog names the key and has Cancel and Delete. Live revoke 2026-12-08: a key made by get was deleted and the row verified gone. The keys list is under /<org>/<project>/api/keys, so a revoke needs the ledger's listUrl (set when the row was seen)."
+  },
+  "docs": [
+    "https://docs.bfl.ai"
+  ],
+  "site": "bfl",
+  "domains": [
+    "dashboard.bfl.ai",
+    "bfl.ai",
+    "api.bfl.ai",
+    "auth.bfl.ai"
+  ],
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-08T00:00:00Z",
+  "verified": {
+    "level": "minted",
+    "at": "2026-12-08",
+    "notes": "Live: Google SSO sign-up; get --new minted keys read after the mint; revoke proven 2026-12-08 on a key get made (row pinned by the site key id from the list, listUrl used). The check endpoint answered 'unclear' to a fresh key on 2026-12-08 (earlier runs: valid), so the check is unproven today."
+  }
+}

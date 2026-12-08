@@ -1,6 +1,6 @@
 # Keystand Privacy Policy
 
-Version: 2026-12-07 (draft: to be reviewed by a lawyer before public launch)
+Version: 2026-12-08 (draft: to be reviewed by a lawyer before public launch)
 
 This policy covers Keystand: the command-line tool and helper, the Chrome extension, the signed recipe feed and the
 website at keystand.dev (together, "Keystand"). "We" means Keystand's authors and contributors. "You" means the person
@@ -11,10 +11,11 @@ using Keystand, and anything you let act for you, including AI agents.
 - Keystand runs on your own computer. There is no Keystand account.
 - **Your API keys never reach us.** Keystand puts them only where you tell it to (your vault, your Keychain, a `.env`
   file) and never shows them to your AI agent.
-- The `keystand` command-line tool sends anonymous usage events (which command ran, for which site, and how it ended;
-  no keys, accounts, IP address or any id), at most once a day. It is on by default; turn it off with
+- The `keystand` command-line tool sends anonymous usage events (which command ran, for which site, how it ended,
+  what kinds of page it went through and roughly how long it took; no keys, accounts, URLs, page text, IP address or
+  any id), at most once a day. It is on by default; turn it off with
   `keystand settings set anonymous_telemetry off`, `KEYSTAND_TELEMETRY=0` or `DO_NOT_TRACK=1`. See section 4.
-- The Chrome extension, the helper and the website send no analytics or telemetry, and we don't use cookies.
+- The Chrome extension, the helper and the website send us no analytics or telemetry, and we don't use cookies.
 - We don't sell, share or rent any data.
 
 ## 1. What stays on your computer
@@ -62,6 +63,10 @@ Continue in a Google, GitHub or Microsoft sign-in page), so Chrome shows "Keysta
 until that job ends.
 It is never used to create keys, type anything or touch passwords.
 
+Some sites open "Continue with Google" (or GitHub, Microsoft) in a pop-up window, which Chrome blocks when a script
+clicks the button. Only if you set `sso_popups on`, the extension allows pop-ups for that one site's own address for
+the one sign-in click, then puts your own pop-up setting back. It never changes any other browser setting.
+
 ## 3. What leaves your computer, and where it goes
 
 Keystand makes these network requests, and no others:
@@ -85,8 +90,26 @@ fields: the hour it ran (UTC), the command name, how it ended (ok, needs a human
 error code, the site's name from its recipe, the type of store a key went to (for example `keychain` or `op`), a
 duration bucket, the Keystand version, the operating system, the browser family, a random id made for that one
 command, how long ago Keystand was first used on the computer (as a bucket), and whether this was the first key ever
-delivered on it. It never includes keys or any part of one, accounts, email addresses, URLs, file paths, page text,
-command arguments, environment variable names, your IP address, or any install, user or machine identifier.
+delivered on it.
+
+When the command ran a job in your browser (getting, revoking or signing in), the event also has these run details,
+each taken only from a fixed list:
+
+- the kinds of page the job went through, in order, at most 20 (words such as `login`, `signup`, `provider-chooser`,
+  `email-code-form`, `captcha`, `terms`, `cookie-banner`, `keys-page`, `create-dialog`, `key-revealed`,
+  `revoke-dialog`, `popup-blocked`, `signed-in`; the full list is in docs/telemetry.md);
+- how it signed in (`sso-google`, `sso-github`, `sso-microsoft`, `sso-other`, `email-code`, `magic-link`, `autofill`
+  or `none`);
+- why the sign-in stopped, if it did, as Keystand's fixed reason (for example `captcha`, `passkey` or `no-code`);
+- time buckets (under 1 second, 1-3 s, 3-10 s, 10-30 s, 30-120 s, over 120 s) for the whole command, the time until
+  you were signed in, the time spent waiting for an email, and the time spent waiting for you;
+- the number of steps the job took (0 to 40) and of repeated clicks (0 to 10).
+
+The extension works out these words and numbers while it does the job and gives them only to the helper on your
+computer; the `keystand` command-line tool sends them with the event. The events never include keys or any part of
+one, accounts, email addresses, URLs or web addresses other than the site's name, file paths, page text or titles, key
+labels, Chrome profiles, command arguments, environment variable names, times finer than the hour, your IP address,
+or any install, user or machine identifier.
 
 Events wait in `~/.keystand/telemetry.json` on your computer, and go out at most once a day in one request to
 telemetry.keystand.dev. `keystand telemetry show` prints exactly what would be sent. It is on by default (opt-out):
@@ -115,7 +138,9 @@ Keystand's use of information received from Google APIs and from your browser fo
 [Chrome Web Store User Data Policy](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq),
 including its Limited Use requirements. The extension uses the data it reads only to do what you asked (get, deliver,
 rotate or revoke an API key, and sign you in to do so). It does not transfer that data to us or anyone else, does not
-use it for advertising, and does not sell it. No human reads it.
+use it for advertising, and does not sell it. No human reads it. The only thing derived from it that reaches us is the
+run details in section 4 (fixed words for the kinds of page a job went through, and time buckets), through the
+command-line tool's anonymous usage events, used only to make Keystand work better, and off with one command.
 
 ## 7. Your choices
 

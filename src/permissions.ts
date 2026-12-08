@@ -29,17 +29,25 @@ export const HELPER_NEXT = `127.0.0.1:${NEXT_PORT}`;
 /** The host of every first-party recipe's check.url (tests/deno/helper_test.ts fails when recipes/ drifts). A
  * recipe whose check host isn't here is checked by the extension (a `check` job), never by the helper. */
 export const CHECK_HOSTS: readonly string[] = [
+  "api.spider.cloud",
+  "api.bfl.ai",
+  "asr.api.speechmatics.com",
+  "api.cartesia.ai",
+  "api.novita.ai",
   "agents.lumalabs.ai",
   "api.anthropic.com",
   "api.apify.com",
   "api.assemblyai.com",
   "api.braintrust.dev",
+  "api.moonshot.ai",
+  "rest.alpha.fal.ai",
   "api.cerebras.ai",
   "api.clerk.com",
   "api.cloudflare.com",
   "api.cohere.com",
   "api.cursor.com",
   "api.deepgram.com",
+  "api.deepinfra.com",
   "api.deepseek.com",
   "api.doppler.com",
   "api.elevenlabs.io",
@@ -106,6 +114,10 @@ export const STORE_CLIS = [
   "netlify",
   "git",
 ];
+/** `keystand add --from-clipboard` (the CLI only, never the helper): read the clipboard once, then offer to clear it.
+ * DISPLAY / WAYLAND_DISPLAY let the Linux tools find the session's clipboard. */
+export const CLIPBOARD_CLIS = ["pbpaste", "pbcopy", "wl-paste", "wl-copy", "xclip", "xsel"];
+const CLIPBOARD_ENV = ["WAYLAND_DISPLAY"]; // DISPLAY and XDG_RUNTIME_DIR are already in STORE_AUTH_ENV
 
 /** Phase 2 CLI (`keystand`, run in a project): talks to its helper on 127.0.0.1:8798; runs `security` /
  * `secret-tool` only for the dry-run's recovery-store readiness and `git` for the project root. */
@@ -214,14 +226,14 @@ export const PHASE4_CLI: Profile = {
   name: "phase4-cli",
   why: "read and write ~/.keystand (ledger, keystand.db) and your project's .env files, only through Keystand's " +
     "folder guard; network: the keystand helper, the recipes' check endpoints, Cloudflare's API, the REST " +
-    "stores and the anonymous telemetry endpoint (once a day at most; keystand telemetry status); run only the store CLIs and git; system info: the hostname only (the default machine label in key facts)",
+    "stores and the anonymous telemetry endpoint (once a day at most; keystand telemetry status); run only the store CLIs, git and the clipboard tools (keystand add --from-clipboard); system info: the hostname only (the default machine label in key facts)",
   flags: [
     "--no-prompt",
     "--allow-read",
     "--allow-write",
     `--allow-net=${[...NET4, TELEMETRY_HOST].join(",")}`,
-    `--allow-run=${STORE_CLIS.join(",")}`,
-    ENV4,
+    `--allow-run=${[...STORE_CLIS, ...CLIPBOARD_CLIS].join(",")}`,
+    `${ENV4},${CLIPBOARD_ENV.join(",")}`,
     "--allow-sys=hostname",
   ],
 };

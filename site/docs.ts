@@ -347,8 +347,8 @@ interface Group {
 export const GROUPS: Group[] = [
   {
     id: "get",
-    nav: "get, import, sync",
-    title: "Get keys: get, import, sync",
+    nav: "get, plan, import, sync",
+    title: "Get keys: get, plan, import, sync",
     intro:
       "The command your agent runs when a key is missing. It reuses before it makes anything new, and it never prints the key.",
   },
@@ -705,7 +705,7 @@ function pages(sites: number): DocPage[] {
       }Put <code>dist/</code> on your <code>PATH</code>.</li>
 <li>Start the helper and leave it running. It listens on 127.0.0.1 only.${pre(`${CLI} serve`)}</li>
 <li>Load the extension in your main Chrome profile, the one where you're logged in to things: open <code>chrome://extensions</code>, turn on Developer mode, click <strong>Load unpacked</strong> and pick the <code>extension/</code> folder.</li>
-<li>Pair them. The extension's popup shows a code; confirm it here.${pre(`${CLI} pair 123456`)}</li>
+<li>Run setup once. It pairs the extension (type the code its popup shows), lets you keep the safe approvals or trust agents more, and offers to let Claude Code run <code>${CLI}</code> without asking each time.${pre(`${CLI} setup`)}</li>
 <li>Check everything.${pre(`${CLI} doctor`)}</li>
 </ol>
 <p class="note">By installing, you agree to the <a href="/terms/">Terms</a>. Provided as is, without warranty.</p>
@@ -835,7 +835,7 @@ ${pre(`<span class="t-dim">$</span> ${CLI} get groq --to op:vault=Dev\n<span cla
       section: "Concepts",
       title: "Anonymous telemetry",
       desc:
-        `Exactly what ${CLI} sends: one anonymous event per command (command, site, outcome; no keys, accounts, IP or ID), at most once a day, and how to turn it off.`,
+        `Exactly what ${CLI} sends: one anonymous event per command (command, site, outcome, kinds of page seen, timings; no keys, accounts, URLs, IP or ID), at most once a day, and how to turn it off.`,
       body: () =>
         `<p class="lede">The ${CLI} command-line tool sends a few anonymous usage events so we can see which sites and steps break. The Chrome extension sends nothing. Turn it off with <code>${CLI} settings set anonymous_telemetry off</code>.</p>` +
         mdSections("docs/telemetry.md", [

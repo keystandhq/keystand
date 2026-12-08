@@ -91,7 +91,7 @@ Deno.test("engine 7 fields: v1 -> v2 -> v1 keeps reveal and confirmType; v2 lint
     const v2 = v1ToV2(r);
     assertEquals(v2ToV1(v2), normalizeV1(r), site);
     assertEquals(lintV2(v2, site, { registry: REG, tier: "verified" })[0], [], site);
-    assertEquals(recipeMinEngine(r), 7, site);
+    assertEquals(recipeMinEngine(r), JSON.stringify(r).includes('"reveal"') ? 9 : 7, site);
   }
   const fc = v1ToV2(await readJson(`${ROOT}/recipes/firecrawl.json`));
   const rk = fc.steps.find((s: Obj) => s.name === "keystand.readKey");
@@ -106,4 +106,16 @@ Deno.test("engine 7 fields: shared (scrubbed) recipes keep them, same as Python"
   const py = await oracle<Obj[]>("scrub", rs);
   rs.forEach((r, i) => assertEquals(scrubRecipe(r), py[i]));
   assertEquals(scrubRecipe(rs[1]).revoke.confirmType, "DELETE");
+});
+
+Deno.test("engine 9: readKey.reveal needs 9 in v1 and v2 form (v2 customStep parameters), same as Python", async () => {
+  const r = await readJson(`${ROOT}/recipes/firecrawl.json`);
+  const v2 = v1ToV2(r);
+  assertEquals(recipeMinEngine(r), 9);
+  assertEquals(recipeMinEngine(v2), 9);
+  const py = await oracle<number[]>("minengine", [r, v2]);
+  assertEquals(py, [9, 9]);
+  const rk = (v2.steps as Obj[]).find((s) => s.name === "keystand.readKey")!;
+  delete (rk.parameters as Obj).reveal;
+  assert(recipeMinEngine(v2) < 9);
 });

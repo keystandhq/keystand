@@ -281,6 +281,7 @@ export async function build(w: World, seed: Record<string, string> = {}) {
 //    a new rotation's 8-hex id, new key ids (fixture ids are kept)
 //  - the helper's name / port / command in human texts: "keystand serve" vs "keyrack serve", the
 //    "keystand helper" vs "Keyrack helper", 8798 vs 8799, "the extension paired" vs "the extension" (D10, D12)
+//  - keystand init's one-line "Run keystand setup once" hint on stderr before setup ever ran (D36)
 //  - ledger entries TS creates: its extra lifecycle fields origin, owner, ownerEvidence, management, valueKnown (D19)
 //  - the default 1Password vault / Bitwarden folder: "KeyGal" in a Python build from before the 2026-12-06 rename,
 //    "Keystand" after it (store names are folded to the Python spelling by _assert.ts)
@@ -288,7 +289,8 @@ export const ISO = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2
 export const LIFECYCLE_FIELDS = ["origin", "owner", "ownerEvidence", "management", "valueKnown"];
 
 export function normText(s: string, w: World): string {
-  return s.replace(ISO, "<time>")
+  return s.replace(/^keystand: first time on this machine\?.*\n/m, "") // keystand init's setup hint (D36)
+    .replace(ISO, "<time>")
     .replaceAll(w.base, "<base>")
     .replaceAll("Start the keystand helper", "Start the Keyrack helper")
     .replaceAll("open with the extension paired)", "open with the extension)")

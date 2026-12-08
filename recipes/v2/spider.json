@@ -1,0 +1,79 @@
+{
+  "format": "keystand.recipe/2",
+  "envVar": "SPIDER_API_KEY",
+  "startUrl": "https://spider.cloud/api-keys/",
+  "keysPage": "https://spider.cloud/api-keys/",
+  "loginPatterns": [
+    "/login",
+    "/signup",
+    "accounts.google.com",
+    "github.com/login"
+  ],
+  "steps": [
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Create API key"],
+        ["text/Create API key"]
+      ],
+      "keystand": {
+        "note": "Opens the Create API key dialog"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.fill",
+      "parameters": {
+        "selectors": [
+          ["[role=\"dialog\"] input"]
+        ],
+        "value": "{label}",
+        "note": "Key name textbox in the dialog"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.mint",
+      "parameters": {
+        "selectors": [
+          ["aria/Create API key"],
+          ["text/Create API key"]
+        ],
+        "note": "The dialog's own button (same label as the opener; doStep prefers the open dialog)"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.readKey",
+      "parameters": {
+        "prefix": "sk-"
+      }
+    }
+  ],
+  "check": {
+    "url": "https://api.spider.cloud/data/credits",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "method": "GET",
+    "note": "bogus key 401, valid key 200 (live)"
+  },
+  "revoke": {
+    "rowButton": "Revoke Key",
+    "nativeConfirm": null,
+    "confirmButton": "Revoke",
+    "note": "Row button is aria-labelled 'Revoke Key <name>'; rows show a masked key (sk-, last 5). Revoked live; the row was gone afterwards."
+  },
+  "docs": ["https://spider.cloud/docs/api"],
+  "site": "spider",
+  "domains": [
+    "spider.cloud",
+    "api.spider.cloud"
+  ],
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-08T00:00:00Z",
+  "verified": {
+    "level": "lifecycle",
+    "at": "2026-12-08",
+    "notes": "Live: Google SSO sign-up; get --new made a key through the create dialog and read it right after the mint, check valid, revoke through the site removed the row (0 keys afterwards). The learn run's mint step recorded the opener as the mint, so the recipe was written by hand."
+  }
+}

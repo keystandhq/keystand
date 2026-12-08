@@ -127,9 +127,14 @@ export const ENGINE_FEATURES: [number, string, (r: Obj) => boolean][] = [
   [4, "revoke.rowText", (r) => revoke(r).rowText !== undefined && revoke(r).rowText !== null],
   // Engine 7: typed confirmations and the reveal click (an older engine would ignore them and fail later).
   [7, "revoke.confirmType", (r) => revoke(r).confirmType !== undefined && revoke(r).confirmType !== null],
-  [7, "readKey.reveal", (r) => steps(r).some((s) => "reveal" in s)],
   // Engine 8: permission checkboxes from `get --perm` (gated on the recipe field too: v2 steps are flattened).
   [8, "checkPerms", (r) => "permsAllowed" in r || steps(r).some((s) => s.action === "checkPerms")],
+  // Engine 9: readKey.reveal (dialog or row-scoped) is handled; engine 8 silently drops it. v1 field or v2 parameter.
+  [
+    9,
+    "readKey.reveal",
+    (r) => steps(r).some((s) => "reveal" in s || (isObj(s.parameters) && "reveal" in s.parameters)),
+  ],
 ];
 
 export function recipeMinEngine(r: Obj): number {

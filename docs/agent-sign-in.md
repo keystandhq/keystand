@@ -14,7 +14,7 @@ none.
 | Route | What Keystand does |
 |---|---|
 | "Sign in with Google / GitHub / Microsoft" | Clicks the provider button; in the provider's account chooser, picks the account this Chrome profile is signed in to (the profile email Keystand already reads). A consent screen is accepted only for basic identity (see below). |
-| Email code | The `gmailCode` mechanics read the newest code from the profile's own Gmail search page, from the recipe's `signIn.emailCode.from` sender only; the profile's email is typed into the site's email field to get it sent. |
+| Email code | The `gmailCode` mechanics read the newest code from the profile's own Gmail search page, from the recipe's `signIn.emailCode.from` sender; the profile's email is typed into the site's email field to get it sent. With no sender named (or none found from the named one), the run finds the sender itself among messages that arrived after its own send-code press ([below](#finding-the-codes-sender)). |
 | Magic link (setting `magic_links`, default off) | After the site says it emailed a sign-in link (or after the profile's email went into a lone email field), the `gmailCode` mechanics read the newest message from `signIn.emailCode.from`, received within `since` minutes (default 10). Exactly one https sign-in link on the recipe's `domains` (or a subdomain) in that one message is opened in the run's own tab; anything else stops (below). |
 | Password already filled by Chrome | If Chrome's password manager has filled the form on its own, click the sign-in button. Keystand never types, reads or stores a password (extensions can't read saved passwords, by design). |
 | Anything else | Wait for the human, as today: passkeys, authenticator-app 2FA codes, CAPTCHAs, SMS codes, unknown forms. |
@@ -38,12 +38,38 @@ Decided 2026-12-07: with `sign_in` and `accept_terms` (no `sign_up`), recorded a
   no access: Continue. Anything that asks for access is a consent screen (above).
 - A provider's own account terms (e.g. Google's, for the Google account) are the human's.
 
+## One page for logging in and signing up (2026-12-08)
+
+Moonshot's page has the provider buttons and, in the same block, a terms checkbox the buttons need ticked (disabled
+until then, or a press shows "please agree" and does nothing). A new account is made on first use, so ticking it is
+accepting terms for a possible sign-up: `sign_up` and `accept_terms`. With both on, `keystand signin` (and a get
+job's sign-in) ticks the terms box first (recorded as `terms accepted`), then presses the provider button on the next
+look; a tick that doesn't hold twice stops (`needs-gesture`), another required box stops (`signup-form`). With either
+off it stops (`terms`/`sso` `policy`) and touches nothing. Drive `click` on that terms box follows the same rule.
+
+Kimi's page does the same for the emailed code: one email box, a "Send code" button that stays disabled until the
+"Agree to Platform Terms" box in the same form is ticked, and no password field. A terms box that gates the
+email-code submit that way makes it a combined page too: with `sign_up` and `accept_terms` on, the email route ticks
+the box first (recorded as `terms accepted`), then types the profile's email and presses Send code on the next look;
+with either off it stops (`terms` `policy`) with nothing ticked or typed. A box that gates nothing (the button is
+already enabled) doesn't count, and neither does a marketing box.
+
 ## Stop lines (the human's, always)
 
 - CAPTCHAs of any kind: never solved, never bypassed, never interacted with. A challenge actually shown (a visible
-  challenge iframe, the reCAPTCHA checkbox, an hCaptcha, Turnstile or Arkose widget) stops the run; an invisible
-  reCAPTCHA alone (the corner badge, its script, a `data-size="invisible"` widget) is not a challenge and doesn't.
-- Phone or SMS verification, passkeys, authenticator-app codes.
+  challenge iframe, the reCAPTCHA checkbox, an hCaptcha, Turnstile or Arkose widget, a GeeTest, Aliyun, Tencent
+  TCaptcha or NetEase Yidun slider/puzzle, any shown element whose id or class names a captcha and holds a frame,
+  canvas, image, slider or puzzle, or a challenge's words: "drag the slider", "verify you are human", 安全验证,
+  拖动滑块, ...; in open shadow roots too) stops the run; an invisible reCAPTCHA alone (the corner badge, its script, a
+  `data-size="invisible"` widget), a vendor's script, a hidden, parked or zero-size modal, an empty placeholder and a
+  "protected by reCAPTCHA" notice are not a challenge and don't. See "A CAPTCHA after a press" below.
+- Phone or SMS verification, passkeys, authenticator-app codes. A provider's passkey / WebAuthn / Touch ID page stops
+  the run at once with the fixed reason `passkey` ("the human finishes with Touch ID / a passkey"): by its URL (Google
+  `/v3/signin/challenge/pk` and `/sk`, GitHub `/sessions/two-factor/webauthn`, Microsoft `.../fido/...`), by a
+  passkey heading, or, on a provider page with no password field and no account list, by its words ("use your
+  fingerprint, face or screen lock", "security key", Touch ID, Windows Hello). Once a run has stopped for a passkey it
+  never presses the chooser (or anything else) again in that run, also not in a popup adopted while the human signs in
+  (Kimi, 2026-12-08: the run went chooser -> challenge/pk five times and ended `too-many-steps`).
 - Payment details, plan upgrades, billing pages.
 - A consent screen asking for more than basic identity (mail, drive, calendar, repository or org access, "act on your
   behalf" beyond the GitHub App header, offline access beyond Microsoft's basic sign-in; see the consent rules).
@@ -67,9 +93,10 @@ clicks, recipe review, consent breadth) and the hard limits that are never setti
 | `sign_in` | on | the SSO click for a provider the recipe's `signIn.sso` lists, the chooser click (provider in `sso_providers`), the Chrome-filled password click |
 | `sign_up` | off | any sign-up step: SSO or the email route on a sign-up page, terms; **generic SSO** (a provider the recipe doesn't list: on an account made with a password it can create a second account); needed (with `accept_terms`) for consent |
 | `accept_terms` | off | ticking a terms/privacy checkbox and accepting a basic-identity consent in a sign-up (needs `sign_up`); accepting updated terms on an existing account (needs `sign_in`) |
-| `email_codes` | on | typing the profile's email and an emailed code (still only with the recipe's `signIn.emailCode.from`) |
+| `email_codes` | on | typing the profile's email and an emailed code (from the recipe's `signIn.emailCode.from`, or the one message from the site that arrived after the run's own send-code press: [Finding the code's sender](#finding-the-codes-sender)) |
 | `magic_links` | off | typing the profile's email and opening the one sign-in link the site emailed (only from the recipe's `signIn.emailCode.from`, only to the recipe's `domains`, in the run's tab) |
 | `sso_providers` | google, github, microsoft | which providers' buttons and choosers may be clicked |
+| `sso_popups` | off | `on`: for the one provider press on a site that opens its sign-in in a pop-up window, Chrome allows pop-ups from that site's exact address, then the person's own setting comes back ("Popup sign-in" below) |
 | `consent` | basic_only | `any`: a sign-up may also accept a consent screen asking for more than basic identity (still needs `sign_up` and `accept_terms`; recorded as `consent accepted (broad, consent=any)`) |
 | `mint_approval`, `revoke_approval`, `delete_click_approval`, `recipe_review` | popup | who approves creating keys, revoking, delete clicks and flagged recipes: [settings.md](settings.md) |
 
@@ -100,14 +127,24 @@ Rules (enforced and tested in both builds):
 
 - Recipe field `signIn` (optional, strict lint in both builds): `{ "sso": ["google", "github"], "emailCode": {
   "from": "…", "since": 10 } }`. `sso` lists providers to try in order (default all three, narrowed by the policy);
-  the email route runs only when `emailCode.from` names the sender (a code from an unknown sender could be another
-  service's code). No ENGINE bump: an older extension ignores the field and waits, as before. Magic links (added
+  `emailCode.from` names the code's sender; without it the email route still runs, with `email_codes` on, and takes a
+  code only under the discovery rules below (a code from an unknown sender could be another service's code). No ENGINE bump: an older extension ignores the field and waits, as before. Magic links (added
   2026-12-07) reuse `emailCode.from`/`since` and add no recipe field; the job's policy gains `magic_links`, which an
   older extension ignores (no magic links) and a job from an older helper lacks (off), so no ENGINE bump either.
 - The login detector follows CLAUDE.md "Login detection"; the run's first detected login page tries sign-in, then
   waits. A login page *mid-flow* still stops the run (`needs-login`), as before. Since 2026-12-07 it also knows an
   email-first sign-in a single-page app renders itself (NVIDIA): no login URL and no password field, one email field
   (not in a footer, search or navigation) with its own Continue / Next / Sign in button, and no app navigation.
+  A sign-in dialog over an app page counts too (Jina): a role=dialog / aria-modal / open `<dialog>`, or (2026-12-08) a
+  plain `position: fixed` overlay at least 200 x 120 that holds a provider or Continue control (never a header, nav or
+  footer bar, never on a page with a visible Sign out), also inside an open shadow root. It must ask to sign in (a
+  heading, its label, a short line of its own text, a sign-in button, or a provider button that itself says "Log in
+  with ...") and offer a provider button ("Continue / Sign in / Log in / Login / Sign up with|using|via Google", ...) or
+  one email field with its own Continue. A provider control may be a div / span / li a script made clickable (an onclick
+  attribute, tabindex >= 0, or where a pointer cursor starts) with a short text; icon-font glyph names inside a control
+  (Material / Quasar icons: "login", "arrow_forward") and `aria-hidden` parts are not part of its label, in the
+  detector and in `signInPage` alike. Of nested matches (a clickable wrapper round a button with the same words) the
+  innermost is pressed, once.
 - Order on the site's own pages: stop lines first (CAPTCHA, payment, passkey, phone, authenticator), then a
   Chrome-filled password (the account uses a password, so it beats SSO), then SSO, then the emailed code (code field;
   or the profile email into a lone email field), then an empty password or password sign-up form stops, then
@@ -134,6 +171,23 @@ Rules (enforced and tested in both builds):
     "Sign you in", "View/Read your (basic) profile", "View your email address", openid, profile or email. Mail, files,
     calendars, contacts, Teams, "read and write", directory, or offline access alone stops. An admin "consent on
     behalf of your organization" checkbox trips the word scan and stops.
+- <a id="finding-the-codes-sender"></a>**Finding the code's sender** (2026-12-08, Kimi: the real sender was neither
+  of the obvious domains). When the recipe/`--email-from` names no sender, or the named sender's search shows no code,
+  and this run itself pressed the site's send-code button (no press, no search: `no-code`), the profile's own Gmail
+  search page opens in a background tab: `in:anywhere -in:trash after:<the press, epoch seconds, minus 5>` (Spam
+  included, no `from:`), reloaded now and then for about a minute. Only the result rows are read (`signInGmailRows`:
+  sender address and name, subject, list snippet, date); no message is opened and nothing in Gmail is clicked. A row
+  counts when its date (Gmail's title, minutes only) is in the press's minute or later, at most 5 minutes after the
+  press (an undated row never counts), and its sender name, sender address or subject names the site: the site's name
+  or a domain's registrable label (`platform.kimi.ai` and `moonshot.cn` give `kimi` and `moonshot`; 3+ letters, not a
+  generic word like `app`, `mail`, `google`). Exactly one such row, from one sender address on a non-free-mail domain,
+  with exactly one 4-8 digit token in its subject and snippet, gives the code (typed into the site, as always) and the
+  sender's **domain** (never the address). Two such rows, several senders in one row, or two codes stop with
+  `code-sender-ambiguous`; none (or no code in the one row) with `no-code`. Never a guess. The rows stay inside
+  `signInCodeDiscover` (`extension/background.js`): not logged, posted or returned. The run records the domain as a
+  `code sender` event; `keystand signin` prints it as `sender: <domain>` (and `sender` in `--json`), keeps it for the
+  session's later `{code}` fills, and in a learning session `learn finish` writes it into the recipe as
+  `signIn.emailCode.from`. `email_codes` gates all of it; magic links still need a named sender.
 - Magic links (`magic_links` on, recipe `signIn.emailCode.from` set): the site's page must say a link was sent
   ("we sent you a sign-in link", "check your email for a link"). The Gmail search (the `gmailCode` URL: `from:` the
   sender, `after:` now minus `since`) opens in a background tab; only the newest row is looked at: its sender address
@@ -165,6 +219,73 @@ Rules (enforced and tested in both builds):
   (`signin`); both helpers re-validate them (`kgstores/signin.py`, `src/core/signin.ts`) and append them to the new
   key's ledger history.
 
+## A CAPTCHA after a press (2026-12-08)
+
+Kimi draws its slider CAPTCHA in a modal appended to the page only after "Send code" is pressed; the run didn't see it,
+waited for mail that was never sent and reported `no-code` twice, pressing Send code again on the second run. Now:
+
+- After every send press of the email route (an emailed code or a magic link) the run's tab is scanned for a shown
+  CAPTCHA for about 3 s (every 500 ms, the same stop-line check as above); after a provider press that neither
+  navigated nor opened a popup, briefly too; and once more right before any wait for mail (`need-code`,
+  `need-link`). A CAPTCHA shown stops the run at once: `signin: <route> stopped (captcha)`, no Gmail tab, no second
+  press. `keystand signin` tells the agent the human solves it and runs `keystand signin` again.
+- The site is then **held** for 15 minutes (`extension/background.js` `captchaHolds`, mirrored to
+  `chrome.storage.session`, never local storage): the next sign-in on that site never presses send again
+  (`signin: send not pressed again (...)`, `held` in the drive answer). If the CAPTCHA is still shown it stops with
+  `captcha` again, nothing pressed. If it is gone (the human solved it) the routine goes on from that press: it looks
+  for the code the press asked for (mail after that press only). A successful sign-in or the 15 minutes end the hold;
+  a human who wants a fresh code presses the site's own Send code.
+- A `no-code` stop carries only facts (`wait`: whether this run pressed send, that no CAPTCHA was seen after the
+  press, how many seconds the mail was watched, and whether no message naming the site arrived or one arrived
+  without a usable code), and `keystand signin` prints them as `why`. Never a guessed reason.
+
+## Popup sign-in (2026-12-08)
+
+Some sites open the provider in a popup window (`window.open`; Jina's login modal): the run's tab stays on the site,
+under its modal, and takes the sign-in when the popup closes. Code: `ssoAfterClick`, `popupSettled` and the popup
+branch of `trySignIn` (`extension/background.js`), `signInPopupWatch` (`extension/signin.js`).
+
+- Only around a provider press on the site's page: a `chrome.tabs.onCreated` listener notes a tab whose `openerTabId`
+  is the run's tab, and `signInPopupWatch` (MAIN world) counts the page's `window.open` calls and how many came back
+  null (Chrome's popup blocker); never the URL or any argument; the page's own `window.open` is put back afterwards.
+- A popup within 5 s (or within 1.5 s of the page pushing a new URL) is adopted: the routine runs there exactly as on
+  a provider page in the run's own tab (the profile's exact-email chooser row, Continue, basic-identity consent, the
+  same policy, `sso_providers` and `trusted_clicks chooser` rules, the same stop lines: password, CAPTCHA, passkey,
+  phone). A popup that lands off the recipe's domains and not on a provider page stops (`off-domain`); its first
+  `about:blank` is waited out. Back on the site (the OAuth callback) the popup is given 10 s to close itself.
+- When it closes, the run's tab gets 10 s to leave the sign-in page (the site reloads or closes its modal): `signin:
+  sso ok`. Still a sign-in page: `signin: sso stopped (popup-closed)` (the site didn't take it, or the person closed
+  the popup). A stop inside the popup leaves it open for the human.
+- `window.open` answered null and no navigation follows within 1.5 s: `signin: sso stopped (popup-blocked)`, nothing
+  else pressed. **In a person's Chrome this is the normal outcome with `sso_popups` off (the default):** Keystand's
+  press is a page-level click without a user gesture, so Chrome's popup blocker stops the window (proved in the click
+  lab's own-switches browser, `scenarios/popupreal.lab.js`). Trusted input stays off-limits for the site's buttons
+  (CLAUDE.md). Two ways past it, both the human's choice:
+  - **`sso_popups on`** (a human at a terminal: `keystand settings set sso_popups on [--profile EMAIL]`; in
+    `trusted-defaults`). For the one step in which the routine may press a provider button on the site's page, the
+    extension allows pop-ups for that page's exact origin (`chrome.contentSettings.popups`, pattern
+    `https://<host>/*`, regular profile), and takes the rule away as soon as the press opened its popup, was blocked
+    or did nothing, and at the latest in `trySignIn`'s `finally`. It reads Chrome's value first: an origin that already
+    allows pop-ups is left alone (nothing set, nothing cleared). Only one rule exists at a time (a second run's press
+    goes without), so restoring is `contentSettings.popups.clear()`, which removes exactly that rule and brings back
+    the person's own setting or Chrome's default. The rule is recorded in `chrome.storage.local` (`popupRule`) before
+    it is set and cleared when the worker starts again (`popupRuleBoot`), and a 20 s cap clears it if the routine
+    hangs. Never for a provider host (Google, GitHub, Microsoft), a mail/calendar/bank host (`sensitiveHost`), a host
+    off the recipe's domains, http, a port or credentials in the URL (`popupHost`). If Chrome still blocks the
+    window, the run stops `popup-blocked` as before. Code: `allowSitePopups`, `restoreSitePopups`, `popupRuleBoot`.
+  - **The human presses the provider button** (a real press, so Chrome opens the popup). A provider popup that is
+    already open from the run's tab is adopted (`providerPopupOf`): `keystand signin` (or a get job's sign-in) takes it
+    at the top of each step, and a get job waiting at a sign-in page for the human adopts the one their press opens
+    (once per popup; only with a policy that has `sign_in` or `sign_up` and a provider in `sso_providers`; nothing on
+    the site's own page is pressed in that mode). Adopted means only: a tab whose `openerTabId` is the run's tab and
+    whose URL is a provider's own sign-in page (`signInProvider`); never a popup another tab opened, never another
+    host. The routine then runs in it exactly as in a popup its own press opened (exact-email chooser row, Continue,
+    basic-identity consent, the same policy, `trusted_clicks` and stop-line rules) and returns to the run's tab. The
+    run tab's sensors record `popup-adopted`.
+- The popup is never a drive target: drive commands resolve their tab by session id, and a provider page gets no raw
+  drive action. The run tab's sensors (`tab.events`, docs/tabs.md) record `popup-opened`, `popup-adopted`,
+  `popup-closed`, `popup-blocked`; `keystand signin` answers carry that tab block.
+
 ## Driving sign-in pages
 
 Added 2026-12-07 for recipe collection (`keystand` drive sessions and `keystand learn`; code: `loginGate`,
@@ -176,8 +297,9 @@ Added 2026-12-07 for recipe collection (`keystand` drive sessions and `keystand 
 - `keystand signin [--route sso|email|autofill|auto] [--email-from SENDER]` runs `trySignIn` on the session's tab
   (the routes above, in the same order; `--route` keeps only that route, terms follow any). It returns fixed events
   only (`signin: <route> ok|stopped (<reason>)`, `terms accepted: …`, `consent accepted (basic identity): …`), which
-  the helper re-validates. The email route needs a sender: the session recipe's `signIn.emailCode.from` or
-  `--email-from`. Sign-up only with `sign_up`, terms and consent only with `accept_terms` as well.
+  the helper re-validates. The email route takes its sender from the session recipe's `signIn.emailCode.from` or
+  `--email-from`; with neither (or nothing found from it) it finds the sender itself after its own send-code press
+  ([Finding the code's sender](#finding-the-codes-sender)) and prints `sender: <domain>`. Sign-up only with `sign_up`, terms and consent only with `accept_terms` as well.
 - On the site's own sign-in pages (on its domains; the recipe's `loginPatterns` or the login detector),
   `snapshot`/`look` work when the policy has `sign_in` on (`sign_up` on a sign-up page); password values are never
   in a snapshot. `click` needs the same, and is refused on a password field, a CAPTCHA/challenge, phone, payment or
@@ -187,6 +309,11 @@ Added 2026-12-07 for recipe collection (`keystand` drive sessions and `keystand 
   field, with `email_codes` or `magic_links`) or `{code}` (the code read from the profile's Gmail from the recipe's
   sender, into a code field, with `email_codes`); the value is typed by the extension and never returned. A
   password field is never filled or read. `click --mint` is refused on a sign-in page.
+- A code split over one-character boxes (Zilliz, 2026-12-08: 4 to 8 visible text/tel/number inputs with maxlength 1,
+  next to each other in one form) is one code field, in the sign-in routine and for drive `fill <ref> {code}` on any
+  of its boxes: the code goes in as one paste into the first box (sites that spread it themselves), else one
+  character per box with the key and input events typing makes; never the whole code in box 1. Its tel boxes are not
+  a phone field. Two such groups, stray boxes, or a group beside another code field stay `code-field-unknown`.
 - A page with a stop line (CAPTCHA, phone, passkey, authenticator, payment) refuses every drive action: the human's.
 - Provider pages (accounts.google.com, github.com/login and /login/oauth/authorize, login.microsoftonline.com,
   login.live.com) and sign-in pages off the site's domains get no raw drive action (no snapshot, click or fill), and
@@ -224,7 +351,21 @@ the setting to change; sign_in on -> snapshot, listed SSO click; unlisted SSO ne
 payment, passkey controls refused; fill only `{email}`/`{code}`; CAPTCHA page stops; sign-up page needs sign_up;
 provider pages: no raw action, `signin` runs the routine with the job's policy, no policy denies), the probe and
 `--route` filter in `tests/signin.test.js`, and the helper side (the profile's policy on every drive job, `signin`
-validation and fixed events, `{email}` not recorded while learning) in `tests/deno/helper_test.ts`.
+validation and fixed events, `{email}` not recorded while learning) in `tests/deno/helper_test.ts`. Popup sign-in and
+the login modal: `tests/signin.test.js` (a plain fixed overlay, a shadow-root dialog, div provider buttons with icon
+text, the wrapper/button press, the probe, `signInPopupWatch`), `tests/deno/signin_popup_test.ts` (fixed reasons, the
+tab block's popup events, the popup-blocked next step), and the click lab `scenarios/popup.lab.js` (the popup's chooser
+signs in, the modal in a shadow root, trusted rows with `trusted_clicks chooser`, consent policy stop, blocked, closed
+by the person, policy off, the snapshot behind the modal; all fail on the build before) and `popupreal.lab.js`
+(Chrome's own blocker: a scripted press blocked with `sso_popups` off and Chrome's setting untouched; with
+`sso_popups on` the same press opens the popup, signs in and Chrome's setting is `block` again; a human's real press
+opens it and `keystand signin` adopts it). `tests/ssopopup.test.js` (fake `chrome.contentSettings`): the rule set
+only during the press and cleared before anything in the popup is pressed, an origin that already allowed pop-ups
+left alone, setting off / no policy = no call, blocked anyway, no press, a page error, the 20 s cap, `set()`
+failing, one rule at a time, the restore record cleared on a worker start, never a provider/mail/bank/http/port/
+off-domain host; an open provider popup adopted (nothing pressed on the site), the same policy in it, never one
+another tab opened or a non-provider host or with `--route email`, adopted while a get job waits, not without a
+policy. Settings: `sso_popups` in `tests/test_policy.py` and `tests/deno/policy_test.ts`.
 
 ## Live-test plan (human-approved; not run yet)
 

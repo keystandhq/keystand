@@ -6,11 +6,11 @@ const hexu = () => crypto.randomUUID().replaceAll("-", "");
 export const KEY = "kgw_" + hexu() + "Q7" + hexu().slice(0, 10);
 export const KEY2 = "kgw_" + hexu() + "R8" + hexu().slice(0, 10);
 
-/** flow.key_hint */
-export function keyHint(key: string, prefix = ""): string {
+/** flow.key_hint: at most 8 leading + 4 trailing characters, whatever the prefix */
+export function keyHint(key: string, _prefix = ""): string {
   const cp = [...key];
   if (cp.length < 20) return `(${cp.length} chars)`;
-  return `${cp.slice(0, [...prefix].length + 8).join("")}…${cp.slice(-4).join("")}`;
+  return `${cp.slice(0, 8).join("")}…${cp.slice(-4).join("")}`;
 }
 
 /** The value and long chunks of it: none may appear in output. */

@@ -104,7 +104,7 @@ var KRI = (() => {
     "dbs.com.sg",
     "ocbc.com",
     "uob.com.sg",
-    // identity: only ever a login redirect the human handles, never a place the agent opens
+    // identity: only ever a sign-in redirect (keystand signin or the human acts there), never a place the agent opens
     "accounts.google.com",
     "myaccount.google.com",
     "login.microsoftonline.com",
@@ -1116,7 +1116,17 @@ var KRI = (() => {
     const k = isStr(candidate) ? candidate.trim() : "";
     if (!k) return "empty";
     if (k.length > (o.maxLength ?? 1024) || /\s/.test(k)) return "not a single key";
-    if (!KEY_FULL.test(k)) return "not key-shaped";
+    if (!KEY_FULL.test(k)) {
+      const halves = k.split(":");
+      if (!(halves.length === 2 && halves.every((h) => KEY_FULL.test(h)))) return "not key-shaped";
+      let pair = null;
+      try {
+        pair = o.regex && o.regex.includes(":") ? new RegExp(`^(?:${o.regex})$`) : null;
+      } catch {
+        pair = null;
+      }
+      if (!pair || !pair.test(k)) return "not key-shaped";
+    }
     if (o.prefix && !k.startsWith(o.prefix)) return `does not start with ${o.prefix}`;
     if (o.regex) {
       let re = null;

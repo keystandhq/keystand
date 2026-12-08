@@ -1,0 +1,70 @@
+{
+  "envVar": "RUNWAYML_API_SECRET",
+  "startUrl": "https://dev.runwayml.com/",
+  "keysPage": "https://dev.runwayml.com/",
+  "loginPatterns": [
+    "/login",
+    "/signup",
+    "/onboarding",
+    "accounts.google.com"
+  ],
+  "steps": [
+    {
+      "action": "click",
+      "selector": null,
+      "text": "API keys",
+      "note": "Sidebar link; opens /organization/<id>/api-keys"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "New API key",
+      "note": "Opens the Create a new API key dialog"
+    },
+    {
+      "action": "fill",
+      "selector": "section > form > div:nth-of-type(1) > input",
+      "value": "{label}",
+      "note": "Name field"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create",
+      "mints": true,
+      "note": "Mints; 'API key created' dialog shows the key once"
+    },
+    {
+      "action": "readKey",
+      "prefix": "key_",
+      "selector": null
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Close"
+    }
+  ],
+  "docs": [
+    "https://docs.dev.runwayml.com"
+  ],
+  "site": "runway",
+  "domains": [
+    "dev.runwayml.com",
+    "runwayml.com",
+    "api.dev.runwayml.com"
+  ],
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-08T00:00:00Z",
+  "verified": {
+    "level": "lifecycle",
+    "at": "2026-12-08",
+    "notes": "Live: get --new minted a key (read after the mint), then revoke deleted exactly that row, pinned by the site key id (the row's UUID data-key) via Options > Delete key > Delete; the site keeps the row with status Deleted, which counts as gone; store copies deleted."
+  },
+  "revoke": {
+    "rowButton": "Options for",
+    "menuItem": "Delete key",
+    "confirmButton": "Delete",
+    "note": "Row button Options for <name> opens a menu with Delete key; rows carry the site key id (UUID, data-key)."
+  }
+}

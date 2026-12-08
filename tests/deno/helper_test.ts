@@ -434,6 +434,48 @@ Deno.test("helper: an unacked revoke is never requeued (it fails as revoke-not-a
   }
 });
 
+// readkey is refused while learning, so the learn run's test key used to stay only in the extension when learn test
+// couldn't revoke it. Now it goes through the normal delivery (recovery store + ledger): tracked, revocable later.
+Deno.test("helper: learn test that can't revoke the test key tracks it (recovery store + ledger), never just drops it", async () => {
+  const home = await Deno.makeTempDir({ prefix: "keyrack-deno-learntrack-" });
+  const fake = await fakeTools(home);
+  const oldPath = Deno.env.get("PATH")!;
+  Deno.env.set("PATH", fake.path);
+  const key = "sk-" + "fakeLEARN0".repeat(5);
+  const t = await boot();
+  const ext = await pairFake(t, (job) => {
+    if (job.cmd === "canary") return { data: { status: "ok", stoppedAt: 2 } };
+    if (job.cmd === "learn-check") return { data: { held: true, valid: true, why: null, rows: ["row-new"] } };
+    if (job.cmd === "learn-take") return { key, data: { held: true, rows: ["row-new"] } };
+    return { data: {} };
+  });
+  try {
+    // kimi's recipe has no revoke steps (its Actions menu wasn't seen): the revoke isn't proven
+    const r = await t.asCli("POST", "/learn/test", { site: "kimi", done: true });
+    assertEquals(r.status, 200);
+    assertEquals(r.body.revoke.status, "needs_human");
+    assertEquals(r.body.revoke.tracked.status, "tracked", JSON.stringify(r.body));
+    const id = r.body.revoke.tracked.key_id;
+    assert(/^[0-9a-f]{12}$/.test(id));
+    assert(r.body.revoke.human.then.includes(`keystand forget ${id} --revoked-by-hand`));
+    assert(!JSON.stringify(r.body).includes(key), "the key never comes back to the caller");
+    assert(ext.jobs.some((j) => j.cmd === "learn-take"), "taken from the extension");
+    assert(!ext.jobs.some((j) => j.cmd === "learn-drop"), "never just dropped (even with --done)");
+    const led = JSON.parse(await Deno.readTextFile(`${t.kr}/ledger.json`));
+    const e = led.find((x: any) => x.id === id);
+    assertEquals([e.site, e.status, e.source], ["kimi", "active", "learn"]);
+    assert(e.pointers.some((p: any) => p.store === "keychain"), "in the recovery store");
+    assert(!JSON.stringify(led).includes(key), "the ledger holds no value");
+    assert((e.history ?? []).some((h: any) => h.event === "minted"), "its history starts like any key Keystand made");
+    const kc = JSON.parse(await Deno.readTextFile(`${fake.state}/security.json`));
+    assert(Object.values(kc.items ?? {}).some((v: any) => v.value === key), "the Keychain copy holds the key");
+  } finally {
+    await ext.stop();
+    await t.h.stop();
+    Deno.env.set("PATH", oldPath);
+  }
+});
+
 Deno.test("helper: check - recovery store read in memory, baked hosts called by the helper, others by the extension", async () => {
   const home = await Deno.makeTempDir({ prefix: "keyrack-deno-check-" });
   const fake = await fakeTools(home);
@@ -802,6 +844,57 @@ Deno.test("helper: drive on sign-in pages - every drive job carries the profile'
     assertEquals((await t.asCli("POST", "/drive/fill", { ref: "e2", value: "me@example.com" })).status, 403);
     const c = await t.asCli("POST", "/drive/click", { ref: "e9" });
     assertEquals([c.status, c.body.kind], [403, "signin-refused"]);
+  } finally {
+    await fake.stop();
+    await t.h.stop();
+  }
+});
+
+// ---- emailed-code sender discovery (docs/agent-sign-in.md "Finding the code's sender") ----
+Deno.test("helper: signin found the code's sender -> `sender: <domain>`, kept for the session's {code} fills and the learned recipe", async () => {
+  const t = await boot();
+  let answer: any = null;
+  const fake = await pairFake(t, (job) => {
+    if (job.cmd === "signin") return answer;
+    return { data: { status: "ok", url: "https://platform.openai.com/x" } };
+  });
+  try {
+    await t.asCli("POST", "/learn/start", { site: "openai" });
+    // an address (a personal part) is never taken as the sender, only a domain
+    answer = {
+      data: {
+        status: "stopped",
+        route: "email",
+        events: [{ event: "code sender", domain: "person@mail.example.com", line: "sender: person@mail.example.com" }, {
+          event: "signin",
+          route: "email-code",
+          outcome: "stopped",
+          reason: "code-sender-ambiguous",
+        }],
+      },
+    };
+    const bad = await t.asCli("POST", "/drive/signin", { route: "email" });
+    assertEquals(bad.status, 200);
+    assertEquals(bad.body.events, ["signin: email-code stopped (code-sender-ambiguous)"]);
+    assert(!("sender" in bad.body) && !JSON.stringify(bad.body).includes("person@"));
+    assertEquals((await t.asCli("GET", "/learn")).body.emailFrom, undefined);
+    answer = {
+      data: {
+        status: "ok",
+        route: "email",
+        events: [
+          { event: "code sender", domain: "Mail.Moonshot.CN", line: "x" },
+          { event: "signin", route: "email-code", outcome: "ok", line: "x" },
+        ],
+      },
+    };
+    const ok = await t.asCli("POST", "/drive/signin", { route: "email" });
+    assertEquals(ok.status, 200);
+    assertEquals(ok.body.sender, "mail.moonshot.cn");
+    assertEquals(ok.body.events, ["signin: email-code ok", "sender: mail.moonshot.cn"]);
+    assertEquals((await t.asCli("GET", "/learn")).body.emailFrom, "mail.moonshot.cn", "learn finish writes it");
+    await t.asCli("POST", "/drive/snapshot", {});
+    assertEquals(fake.jobs.at(-1).args.session.signIn.emailCode.from, "mail.moonshot.cn", "later {code} fills use it");
   } finally {
     await fake.stop();
     await t.h.stop();

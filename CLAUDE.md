@@ -53,8 +53,8 @@ recipes/ ──CI: lint → bundle → sign (Ed25519)──▶ indraneelk.github
 |---|---|---|
 | Role | the future product | the fallback until Deno is proven live in a real browser |
 | Helper port | 8798 (paired extension) | 8799 |
-| Status | parity with Python incl. engine 8; differential tests | reference implementation; also `keyrack`, `keygal` symlinks |
-| Only here | `pair`, `session`, `snapshot`, `signin`, `debug`, `learn`, `heal`, `mcp`, `webmcp`, `brief`, `feed`, `gmail-code`, `discover`/`identify`/`link`/`track`/`replace`, `ledger`, `match --pick`, `resolve`, `forget` | `gmail` (D27), `cloudflare setup`, `reload`, `recipe rm\|submit\|pull\|bundle`, `recipes`, `sites`, `list --check`, drive `readkey\|save\|rowclick\|openlink\|closetabs\|tabs\|tidytabs\|clear` |
+| Status | parity with Python incl. engine 9; differential tests | reference implementation; also `keyrack`, `keygal` symlinks |
+| Only here | `pair`, `session`, `snapshot`, `signin`, `debug`, `learn`, `heal`, `mcp`, `webmcp`, `brief`, `feed`, `gmail-code`, `discover`/`identify`/`link`/`track`/`replace`, `ledger`, `match --pick`, `resolve`, `forget`, `plan`, `setup` | `gmail` (D27), `cloudflare setup`, `reload`, `recipe rm\|submit\|pull\|bundle`, `recipes`, `sites`, `list --check`, drive `readkey\|save\|rowclick\|openlink\|closetabs\|tabs\|tidytabs\|clear` |
 
 Both share `~/.keystand`, the ledger, the recipes and the JSON schemas. Never change Python behaviour for the port.
 Details: [docs/deno-build.md](docs/deno-build.md), plan: [docs/keystand-v2-plan.md](docs/keystand-v2-plan.md),
@@ -71,7 +71,7 @@ intentional differences: `tests/deno/DIFFERENCES.md`.
 | `briefs/`, `patterns/`, `sites/registry.json` | per-site docs facts, key pattern catalog, domain registry |
 | `site/` | the public website generator |
 | `skills/keystand/SKILL.md` | the agent skill (`keystand skill-md`) |
-| `tools/`, `tests/`, `.github/` | signing, canary, PII check, `release.ts`; test suites; CI, publish, release, site deploy, issue forms |
+| `tools/`, `tests/`, `.github/` | signing, canary, PII check, `release.ts`; test suites; publish, release, site deploy, issue forms |
 | `site/install.sh`, `packages/npm/`, `packaging/` | release channels: curl installer, npm launcher, Homebrew formula, macOS entitlements ([release](docs/release.md)) |
 
 Details: [repo-layout](docs/repo-layout.md) (every file), [cli](docs/cli.md) (every command, profiles),
@@ -84,7 +84,7 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
 - **Recipe resolution:** user (`~/.keystand/recipes`, always wins) → dev (repo `recipes/`, on when run from a git
   checkout; `KEYSTAND_DEV`) → official (newer of the verified feed cache and the bundled snapshot). Helper jobs carry
   the resolved recipe; **never fall back to another recipe mid-run** (it could mint twice).
-- **ENGINE** is 8 in `keystand-py`, `extension/background.js` and `src/core/resolve.ts`. Bump all three when the
+- **ENGINE** is 9 in `keystand-py`, `extension/background.js` and `src/core/resolve.ts`. Bump all three when the
   engine learns a field an older engine would get wrong, and add a row to `ENGINE_FEATURES` (Python and
   `src/core/feed.ts`). Helpers refuse jobs an extension is too old for.
 - **Feed trust:** pinned `TRUSTED_KEYS` (the `{"UNSET": ""}` placeholder disables the feed); anti-rollback on
@@ -111,7 +111,7 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
 - **Never write any part of a real key** into recipes, notes, `regexFrom`, briefs, docs, fixtures or commits: not
   the key, not its first/last characters, not the masked display a dashboard shows. Refer to a key by its ledger id
   or label; the ledger's local `hint` is the only place a masked hint lives. Examples use obvious placeholders
-  (`hf_abcd…wxyz`); recordings use `@@FAKEKEY(prefix,len)@@`. Enforced by `tools/pii_check.py` (CI, and the
+  (`hf_abcd…wxyz`); recordings use `@@FAKEKEY(prefix,len)@@`. Enforced by `tools/pii_check.py` (the
   pre-commit hook, which checks the staged content: `git config core.hooksPath tools/git-hooks` once per clone).
 - Secrets travel as `Secret` (redacted repr; refuses copy/serialisation); `.reveal()` only into stdin, a request body
   or a 0600 temp file (`~/.keystand/run/`, deleted in `finally`).
@@ -152,6 +152,8 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
 - **Chrome Web Store invariants** ([docs/store-listing.md](docs/store-listing.md)): the extension fetches nothing but
   the helper on 127.0.0.1; no always-on content scripts (`net-hook.js`/`clipboard-hook.js` are registered on demand by
   `hookSites` for the domains Keystand ran on, never Gmail/providers; `recorder.js` is injected into the learn tab);
+  the only browser setting it changes is `contentSettings.popups`: one rule for the site being signed in to, set
+  only with the human's `sso_popups on` for the one provider press and cleared right after (also on worker start);
   nothing happens before the one consent to automation on the setup page (`consent.version` = `CONSENT_VERSION`; it
   covers reading emailed codes, the CLI's `email_codes`/`magic_links` are the switches; once paired the helper records
   it in `~/.keystand/consents.json`). Keep the permission table in store-listing.md matching the manifest.
@@ -184,7 +186,10 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
 - Confidence is certain or strong.
 - The row identity is known (`siteRecord.rowBy`): the site key ID; or, when the page has no non-key-like ID, a
   masked display exactly one row shows (and, with the key, exactly one display fits); or the recipe's `rowText`
-  filled with our label and key suffix, found in exactly one row. Never a row position or a name alone.
+  filled with our label and key suffix, found in exactly one row; or (`textId`, pinned at creation) the site's key ID
+  shown only as text, which no other row shows, with no 5 characters of the key, AND our key's name in that one row
+  and no other. Never a row position or a name alone. The revoke opens `siteRecord.listUrl` (the keys list the row
+  was seen on: https on the recipe's domains, origin + path only, nothing of the key) when kept, else `keysPage`.
 - Exactly one row matches, and the clicked row's display equals the ledger's.
 - Every other identity the ledger has (`expectDisplay`, `expectRowText`, the key's name) is checked in the page
   **before** the row is clicked. Structural attributes (`data-component`, `data-source-file`, test ids, CamelCase
@@ -204,8 +209,11 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
   origins (only `chrome-extension://` or no Origin). `/request` is CLI-only. The 8798 helper also needs pairing.
 - Jobs must be acked within 5 seconds or the helper requeues them (revoke excepted, above).
 - Drive tabs: `--session ID` gives each agent its own work tab; get/revoke jobs run in their own tabs, which a drive
-  session never adopts. A drive `click` on a delete/revoke-like label must match exactly one element (use
-  `rowclick`). Drive clicks also match `data-identifier`/`data-email`/aria-labels (account choosers).
+  session never adopts; a command resolves its tab by session id, never "the active tab", and only `open` makes one.
+  Nothing is clicked, typed or read while the page is hidden: the tab is made active in its window first (the window
+  focused only if still hidden) and the human's tab given back after ([docs/tabs.md](docs/tabs.md)); a visibility
+  refusal comes only after animations settled. A drive `click` on a delete/revoke-like label must match exactly one
+  element (use `rowclick`). Drive clicks also match `data-identifier`/`data-email`/aria-labels (account choosers).
 - Check requests send `User-Agent: keystand/0.2`; a 403 with an HTML/CDN challenge body is `unknown`, not
   unauthorised. `invalid` needs two unauthorised answers 10+ minutes apart.
 
@@ -214,7 +222,8 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
   (`--json` for agents); defaults for a new install are the safe ones: `sign_in` on, `sign_up` off, `accept_terms`
   off, `email_codes` on, `magic_links` off, `sso_providers` all, `mint_approval popup` (popup|terminal|trusted),
   `revoke_approval popup` (popup|trusted_own|trusted), `delete_click_approval popup`, `recipe_review popup`,
-  `consent basic_only` (basic_only|any). With `mint_approval trusted` (set by the human) agents may create keys
+  `consent basic_only` (basic_only|any), `sso_popups off` (on: a site's pop-ups allowed for one provider press).
+  With `mint_approval trusted` (set by the human) agents may create keys
   without asking; with `popup`/`terminal` they ask the user first. With `revoke_approval trusted_own` agents may
   revoke keys Keystand made; anything else they ask about unless it is `trusted`. Same rules for every setting:
   loosening only by a human at a real TTY typing `yes` (never `--json`, no flag); per-profile `profilePolicy`;
@@ -251,7 +260,9 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
   delivers, replacing the pending ledger row. Popup runs without a token store the paste like `import`.
 - Never drive sensitive tabs (mail, banking, brokerage, calendar) beyond what a task needs. The `gmailCode` step
   only reads the profile's own Gmail search page for a verification code (and the magic-link route only the newest
-  message from the recipe's sender); mail/calendar/banking hosts are refused for drive and probe.
+  message from the recipe's sender; with no sender named, the email-code route reads only the search result rows
+  after its own send-code press and takes a code only from exactly one message naming the site, else stops:
+  docs/agent-sign-in.md "Finding the code's sender"); mail/calendar/banking hosts are refused for drive and probe.
 - The extension lives in the human's main Chrome profile. Claude in Chrome may be connected to a different profile;
   don't assume they're the same browser. Several profiles: the helper routes by profile and never guesses
   ([docs/cli.md](docs/cli.md#several-chrome-profiles)).
@@ -275,7 +286,7 @@ first on PATH)
 | Tier | Command |
 |---|---|
 | Quick (dev loop, ~45 s) | `tools/test_quick.sh [touched slow test files]`: fast files of all three suites (the security rules included), node --check, recipe lint, schema, pii |
-| Full (before a push; CI) | `tools/test_full.sh` (about 3 minutes): everything below |
+| Full (before a push) | `tools/test_full.sh` (about 3 minutes): everything below |
 
 | Suite | Command |
 |---|---|

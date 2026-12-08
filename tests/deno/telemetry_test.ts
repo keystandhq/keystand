@@ -32,6 +32,15 @@ const good = (o: Partial<S.Event> = {}): S.Event => ({
   run: "0123456789abcdef",
   install_age: "1-7",
   first_key: false,
+  pages: ["login", "provider-chooser", "signed-in", "keys-page", "create-dialog", "key-revealed"],
+  route: "sso-google",
+  stop: null,
+  t_run: "10-30s",
+  t_signin: "3-10s",
+  t_mail: null,
+  t_human: null,
+  steps: 9,
+  retries: 0,
   ...o,
 });
 
@@ -73,12 +82,37 @@ Deno.test("schema: every field takes only its allowlist or grammar", () => {
     ["run", "0123456789abcdef0"],
     ["install_age", "5"],
     ["first_key", "true"],
+    ["pages", "login"],
+    ["pages", ["login", "https://evil.example/login"]],
+    ["pages", ["Login"]],
+    ["pages", Array(S.MAX_PAGES + 1).fill("login")],
+    ["route", "sso"],
+    ["route", "sso-google "],
+    ["stop", "stopped at https://x"],
+    ["stop", "Captcha"],
+    ["t_run", "12s"],
+    ["t_signin", "<10s"],
+    ["t_mail", 4000],
+    ["t_human", "2 minutes"],
+    ["steps", S.MAX_STEPS + 1],
+    ["steps", 1.5],
+    ["steps", "3"],
+    ["retries", -1],
+    ["retries", S.MAX_RETRIES + 1],
   ];
   for (const [f, v] of bad) assert(S.eventProblem(good({ [f]: v } as Partial<S.Event>)) !== null, `${f}=${v}`);
   for (const a of S.ACTIONS) assertEquals(S.eventProblem(good({ action: a })), null);
   for (const k of S.KINDS) assertEquals(S.eventProblem(good({ kind: k })), null);
   for (const s of S.STORES) assertEquals(S.eventProblem(good({ store: s })), null);
   for (const n of ["step", "kind", "site", "store"] as const) assertEquals(S.eventProblem(good({ [n]: null })), null);
+  for (const n of ["route", "stop", "t_run", "t_signin", "t_mail", "t_human", "steps", "retries"] as const) {
+    assertEquals(S.eventProblem(good({ [n]: null })), null, n);
+  }
+  for (const k of S.PAGE_KINDS) assertEquals(S.eventProblem(good({ pages: [k] })), null);
+  for (const r of S.ROUTES) assertEquals(S.eventProblem(good({ route: r })), null);
+  for (const r of S.STOPS) assertEquals(S.eventProblem(good({ stop: r })), null);
+  for (const t of S.TIMES) assertEquals(S.eventProblem(good({ t_run: t, t_signin: t, t_mail: t, t_human: t })), null);
+  assertEquals(S.eventProblem(good({ pages: [] })), null);
   assertEquals(S.eventProblem(good({ site: "other" })), null);
 });
 
@@ -90,6 +124,8 @@ Deno.test("schema: batches are exact, non-empty and capped; one bad event reject
   assertEquals(S.batchProblem(b(Array(S.MAX_EVENTS).fill(good()))), null);
   assert(S.batchProblem(b([good(), { ...good(), ip: "1.2.3.4" }])) !== null);
   assert(S.batchProblem(b([good()], { install_id: "x" })) !== null);
+  // the Worker's first pass drops what it doesn't know (cleanBatch); the CLI never sends it
+  assertEquals(S.batchProblem(S.cleanBatch(b([good(), { ...good(), ip: "1.2.3.4" }], { install_id: "x" }))), null);
   assert(S.batchProblem({ schema: "keystand.telemetry/2", events: [good()] }) !== null);
 });
 
@@ -400,6 +436,211 @@ Deno.test("redaction: no secret, path, email or URL can enter an event (fuzzed)"
   }
 });
 
+// ---------------------------------------------------------------- run details (page kinds, route, stop, times, counts)
+Deno.test("run details: the lists match the extension's and the sign-in routine's; times bucket as documented", async () => {
+  const src = await Deno.readTextFile(`${ROOT}/extension/trace.js`);
+  const m = src.match(/const TRACE_PAGES = \[([^\]]*)\]/);
+  assert(m, "TRACE_PAGES in extension/trace.js");
+  assertEquals(JSON.parse(`[${m![1].trim().replace(/,$/, "")}]`), [...S.PAGE_KINDS]);
+  const { REASONS } = await import("../../src/core/signin.ts");
+  assertEquals([...S.STOPS], REASONS);
+  const b = (ms: number) => S.timeBucket(ms);
+  assertEquals([b(0), b(999), b(1000), b(2999), b(3000), b(9999), b(10_000), b(29_999), b(30_000), b(120_000)], [
+    "<1s",
+    "<1s",
+    "1-3s",
+    "1-3s",
+    "3-10s",
+    "3-10s",
+    "10-30s",
+    "10-30s",
+    "30-120s",
+    "30-120s",
+  ]);
+  assertEquals(b(120_001), ">120s");
+  for (const x of [-1, NaN, Infinity, "5", null, undefined]) assertEquals(S.timeBucket(x), null);
+});
+
+Deno.test("run details: cleanTrace keeps only listed words, buckets the times, caps the counts", () => {
+  const t = S.cleanTrace({
+    pages: ["login", "login", "https://evil.example/", "provider-chooser", "me@example.com", "signed-in", 7, null],
+    route: "sso-google",
+    stop: "captcha",
+    signin_ms: 4200,
+    mail_ms: 61_000,
+    human_ms: 500_000,
+    steps: 99,
+    retries: 3.7,
+    url: "https://evil.example/",
+    title: "Sign in",
+  })!;
+  assertEquals(t, {
+    pages: ["login", "provider-chooser", "signed-in"],
+    route: "sso-google",
+    stop: "captcha",
+    t_signin: "3-10s",
+    t_mail: "30-120s",
+    t_human: ">120s",
+    steps: S.MAX_STEPS,
+    retries: 3,
+  });
+  assertEquals(S.cleanTrace({ pages: Array(50).fill(["login", "keys-page"]).flat() })!.pages.length, S.MAX_PAGES);
+  assertEquals(S.cleanTrace({ route: "sso", stop: "Captcha", steps: -2, retries: "4", signin_ms: "4200" }), {
+    pages: [],
+    route: null,
+    stop: null,
+    t_signin: null,
+    t_mail: null,
+    t_human: null,
+    steps: null,
+    retries: null,
+  });
+  for (const x of [null, "login", ["login"], 4]) assertEquals(S.cleanTrace(x), null);
+  // what the helper already cleaned passes through unchanged (the CLI checks it again)
+  assertEquals(S.cleanTrace(t), t);
+});
+
+Deno.test("run details (fuzzed): a value outside a list is dropped; no string field accepts free text", async () => {
+  const alpha = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-./@:<> ";
+  const rnd = (n: number) => Array.from({ length: n }, () => alpha[Math.floor(Math.random() * alpha.length)]).join("");
+  const free = ["https://evil.example/login?x=1", "me@example.com", "sk-proj-" + "a".repeat(24), "/Users/me/.env"];
+  const known: string[] = [...S.PAGE_KINDS, ...S.ROUTES, ...S.STOPS, ...S.TIMES, ...S.ACTIONS, ...S.KINDS, ...S.STORES];
+  const strs = [...free, ...Array.from({ length: 300 }, (_, i) => rnd(1 + (i % 30)))].filter((x) => !known.includes(x));
+  // every string field of an event refuses free text (site takes the slug grammar, so only non-slugs there)
+  const g = good() as unknown as Record<string, unknown>;
+  const stringFields = S.FIELDS.filter((f) => typeof g[f] === "string" || f === "pages" || g[f] === null);
+  for (const v of strs) {
+    for (const f of stringFields) {
+      if (f === "site" && S.siteOk(v)) continue;
+      const val = f === "pages" ? [v] : v;
+      assert(S.eventProblem({ ...g, [f]: val }) !== null, `${f} took ${JSON.stringify(v)}`);
+    }
+    // the extension's trace: dropped, never passed on
+    const t = S.cleanTrace({ pages: [v, "login"], route: v, stop: v, t_signin: v, t_mail: v, t_human: v });
+    assertEquals(t!.pages, ["login"]);
+    assertEquals([t!.route, t!.stop, t!.t_signin, t!.t_mail, t!.t_human], [null, null, null, null, null]);
+    // the Worker: a run detail outside its list is dropped (set empty), an unknown field is dropped
+    const w = S.cleanEvent({
+      ...good(),
+      pages: ["login", v],
+      route: v,
+      stop: v,
+      t_run: v,
+      t_signin: v,
+      t_mail: v,
+      t_human: v,
+      steps: v,
+      retries: v,
+      [`x_${v}`]: v,
+    }) as Record<string, unknown>;
+    assertEquals(S.eventProblem(w), null);
+    assertEquals(Object.keys(w).sort(), [...S.FIELDS].sort());
+    const vals = Object.values(w).flatMap((x) => Array.isArray(x) ? x : [x]);
+    assert(!vals.includes(v), `${JSON.stringify(v)} survived the Worker's first pass`);
+  }
+  // and through the CLI: note() -> the queued event
+  const home = await tempHome();
+  for (let i = 0; i < 40; i++) {
+    T.begin("get");
+    T.note({
+      trace: { pages: [strs[i], "captcha"], route: strs[i], stop: strs[i], signin_ms: strs[i], steps: strs[i] },
+    });
+    await T.finish({ home, version: "2.0.0-phase4", now: T0 + i, env: noEnv, os: "darwin", warn: () => {} }, 2, 10);
+  }
+  const p = await T.preview(home, T0);
+  const sent = JSON.parse(p.next!).events.flatMap((e: Record<string, unknown>) =>
+    Object.values(e).flatMap((x) => Array.isArray(x) ? x : [x])
+  );
+  for (let i = 0; i < 40; i++) assert(!sent.includes(strs[i]), strs[i]);
+  for (const e of p.queued) {
+    assertEquals([e.pages, e.route, e.stop, e.t_signin, e.steps], [["captcha"], null, null, null, null]);
+  }
+});
+
+Deno.test("run details: a get's trace goes into its event; old queued events and old clients read as empty", async () => {
+  const home = await tempHome();
+  T.begin("get");
+  T.note({ site: "openai" });
+  T.note({
+    trace: {
+      pages: ["login", "provider-chooser", "popup-opened", "signed-in", "keys-page", "key-revealed"],
+      route: "sso-github",
+      stop: null,
+      signin_ms: 12_000,
+      mail_ms: null,
+      human_ms: 0,
+      steps: 11,
+      retries: 1,
+    },
+  });
+  T.noteResult({ status: "ok", action: "minted", site: "openai", delivered: [{ store: "env" }] });
+  await T.finish({ home, version: "2.0.0-phase4", now: T0, env: noEnv, os: "darwin", warn: () => {} }, 0, 45_000);
+  const [e] = (await T.preview(home, T0)).queued;
+  assertEquals(
+    [e.pages, e.route, e.stop, e.t_run, e.t_signin, e.t_mail, e.t_human, e.steps, e.retries, e.duration],
+    [
+      ["login", "provider-chooser", "popup-opened", "signed-in", "keys-page", "key-revealed"],
+      "sso-github",
+      null,
+      "30-120s",
+      "10-30s",
+      null,
+      "<1s",
+      11,
+      1,
+      "10-60s",
+    ],
+  );
+  // a command with no browser job: empty run details, its own time only
+  T.begin("list");
+  await T.finish({ home, version: "2.0.0-phase4", now: T0, env: noEnv, os: "darwin", warn: () => {} }, 0, 200);
+  const l = (await T.preview(home, T0)).queued[1];
+  assertEquals([l.pages, l.route, l.stop, l.t_run, l.t_signin, l.steps], [[], null, null, "<1s", null, null]);
+  // an event an older version queued (no run details) is kept, read as empty
+  const f = `${home}/${T.FILE}`;
+  const st = JSON.parse(await Deno.readTextFile(f));
+  const old: Record<string, unknown> = { ...st.queue[0] };
+  for (const k of S.RUN_FIELDS) delete old[k];
+  st.queue = [old];
+  await Deno.writeTextFile(f, JSON.stringify(st));
+  const q = (await T.preview(home, T0)).queued;
+  assertEquals(q.length, 1);
+  assertEquals([q[0].pages, q[0].route, q[0].t_run], [[], null, null]);
+  // the Worker takes an older client's event the same way
+  const db = new FakeDb();
+  const r = await W.handle(post(JSON.stringify({ schema: S.SCHEMA, events: [old] })), { DB: db }, T0);
+  assertEquals(r.status, 204);
+  assertEquals(db.rows[0].args.slice(15), [null, null, null, null, null, null, null, null, null]);
+});
+
+Deno.test("run details: the CLI takes the trace off the helper's answer before printing", async () => {
+  const { noteTrace } = await import("../../src/cli/phase4.ts");
+  T.begin("revoke");
+  const body: Record<string, unknown> = {
+    status: "ok",
+    trace: { pages: ["keys-page", "revoke-dialog"], route: null, stop: null, steps: 3, retries: 0 },
+  };
+  noteTrace(body);
+  assert(!("trace" in body), "never printed");
+  const home = await tempHome();
+  await T.finish({ home, version: "2.0.0-phase4", now: T0, env: noEnv, os: "darwin", warn: () => {} }, 0, 5000);
+  const [e] = (await T.preview(home, T0)).queued;
+  assertEquals([e.pages, e.steps, e.t_run], [["keys-page", "revoke-dialog"], 3, "3-10s"]);
+  // the helper puts it on the answer's top level only after checking it
+  const { withTrace } = await import("../../src/helper/phase4.ts");
+  const [, out] = withTrace([200, { ok: true }], { pages: ["login", "https://x.example/"], route: "sso", steps: 2 });
+  assertEquals((out as Record<string, unknown>).trace, {
+    pages: ["login"],
+    route: null,
+    stop: null,
+    t_signin: null,
+    t_mail: null,
+    t_human: null,
+    steps: 2,
+    retries: null,
+  });
+});
+
 // ---------------------------------------------------------------- the CLI: notice on stderr, --json stdout clean
 Deno.test("cli: the notice goes to stderr once; --json stdout stays JSON; telemetry show prints the exact batch", async () => {
   const home = await tempHome();
@@ -416,6 +657,9 @@ Deno.test("cli: the notice goes to stderr once; --json stdout stays JSON; teleme
   const d = JSON.parse(show.stdout);
   assertEquals(d.queued.length, 2);
   assertEquals(S.batchProblem(JSON.parse(d.next)), null);
+  assertEquals(Object.keys(d.queued[0]), [...S.FIELDS], "telemetry show prints every field that is sent, in order");
+  const plain = await tsCli(["telemetry", "show"], home, ROOT, { env });
+  assert(plain.stdout.includes(d.next), "the exact batch JSON");
   const st = await tsCli(["telemetry", "status"], home, ROOT, { env: { DO_NOT_TRACK: "1" } });
   assert(st.stdout.includes("off: DO_NOT_TRACK=1 is set"), st.stdout);
   const quiet = await tempHome();
@@ -458,16 +702,40 @@ Deno.test("worker: valid batch -> 204 and rows; anything bad -> refused whole; o
   assertEquals(r.status, 204);
   assertEquals(db.rows.length, 3);
   assertEquals(db.rows[0].args[0], "2026-12-07");
-  assertEquals(db.rows[0].args.length, 15);
+  assertEquals(db.rows[0].args.length, 24);
+  assertEquals(db.rows[0].args.slice(15), [
+    "login,provider-chooser,signed-in,keys-page,create-dialog,key-revealed",
+    "sso-google",
+    null,
+    "10-30s",
+    "3-10s",
+    null,
+    null,
+    9,
+    0,
+  ]);
   assert(db.rows[2].sql.startsWith("INSERT INTO batches"));
   assertEquals(db.rows[2].args, ["2026-12-07", "2.0.0-phase4", "macos", "1-7", 2]);
+  // unknown fields (in an event or the batch) and run details outside their lists are dropped, never stored
+  const extra = await W.handle(
+    post(JSON.stringify({
+      ...batch,
+      extra: 1,
+      events: [{ ...good(), ip: "1.2.3.4", pages: ["login", "https://evil.example/"], stop: "free text" }],
+    })),
+    env,
+    T0,
+  );
+  assertEquals(extra.status, 204);
+  const row = db.rows[db.rows.length - 2].args;
+  assert(!JSON.stringify(row).includes("1.2.3.4") && !JSON.stringify(row).includes("evil"));
+  assertEquals([row[15], row[17]], ["login", null]);
   const n = db.rows.length;
   for (
     const bad of [
-      { ...batch, events: [good(), { ...good(), ip: "1.2.3.4" }] },
       { ...batch, events: [good({ site: "me@example.com" })] },
+      { ...batch, events: [good({ action: "get --to op" })] },
       { ...batch, events: Array(S.MAX_EVENTS + 1).fill(good()) },
-      { ...batch, extra: 1 },
       { schema: S.SCHEMA, events: [] },
     ]
   ) {

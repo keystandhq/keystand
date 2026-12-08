@@ -73,13 +73,14 @@ class LintTest(unittest.TestCase):
                 self.assertTrue(any(want in x for x in e), e)
 
     def test_engine_gate(self):
-        self.assertEqual(kg.ENGINE, 8)
+        self.assertEqual(kg.ENGINE, 9)
         self.assertEqual(kg.recipe_min_engine(godaddy()), 8)
         self.assertEqual(kg.recipe_min_engine(with_perms()), 8)
         for f in sorted((ROOT / "recipes").glob("*.json")):
             r = json.loads(f.read_text())
             if "permsAllowed" not in r:
-                self.assertLess(kg.recipe_min_engine(r), 8, f.name)
+                # readKey.reveal recipes are engine 9 now; nothing else reaches 8
+                self.assertTrue(kg.recipe_min_engine(r) < 8 or '"reveal"' in json.dumps(r), f.name)
 
 
 class FlowTest(FlowBase):

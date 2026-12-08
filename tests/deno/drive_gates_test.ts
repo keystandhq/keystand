@@ -268,6 +268,60 @@ Deno.test({
 });
 
 Deno.test({
+  name: "helper: learn undo drops a recorded mint that made nothing (no key, no row); never one that made a key",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  fn: async () => {
+    const t = await boot();
+    await Deno.writeTextFile(
+      `${t.kr}/config.json`,
+      JSON.stringify({ version: 1, policy: { mint_approval: "trusted" } }),
+    );
+    try {
+      let answer: Obj = { status: "ok", keyFound: false, nothingMade: true, newRows: [] };
+      t.setAnswer((j) => {
+        const s = snapAnswer(j);
+        if (s) return s;
+        if (j.cmd === "open") return { data: { status: "ok", url: j.args.url, title: "Keys" } };
+        if (j.cmd === "learn-mint") return { data: answer };
+        return { data: {} };
+      });
+      let r = await t.asCli("POST", "/learn/start", { site: "mockdash", startUrl: "https://app.mockdash.dev/keys" });
+      assertEquals(r.status, 200, JSON.stringify(r.body));
+      await t.asCli("POST", "/drive/snapshot", {});
+      r = await t.asCli("POST", "/learn/mint", { ref: "e1" });
+      assertEquals([r.status, r.body.keyFound], [200, false], JSON.stringify(r.body));
+      r = await t.asCli("POST", "/learn/undo", {});
+      assertEquals(r.status, 200, JSON.stringify(r.body));
+      assertEquals([r.body.minted, r.body.steps.map((s: Obj) => s.type)], [false, ["navigate"]]);
+      assert(String(r.body.note).includes("made no key"), r.body.note);
+      // a key-like string or a row appeared (nothingMade false), a key was rejected, or a key was read: final
+      for (
+        const a of [
+          { status: "ok", keyFound: false, newRows: [] },
+          { status: "ok", keyFound: false, nothingMade: true, newRows: ["sk-…abcd"] },
+          { status: "ok", keyFound: false, nothingMade: true, keyRejected: "not key-shaped", newRows: [] },
+          { status: "ok", keyFound: true, keyLength: 40, foundIn: "dom", newRows: [] },
+        ]
+      ) {
+        answer = a;
+        await t.asCli("POST", "/drive/snapshot", {});
+        r = await t.asCli("POST", "/learn/mint", { ref: "e1" });
+        assertEquals(r.status, 200, JSON.stringify(r.body));
+        r = await t.asCli("POST", "/learn/undo", {});
+        assertEquals(r.status, 409, JSON.stringify(a));
+        assert(r.body.error.includes("can't be undone"));
+        // start over for the next case
+        r = await t.asCli("POST", "/learn/start", { site: "mockdash", startUrl: "https://app.mockdash.dev/keys" });
+        assertEquals(r.status, 200, JSON.stringify(r.body));
+      }
+    } finally {
+      await t.stop();
+    }
+  },
+});
+
+Deno.test({
   name: "helper: open redirected off the domains names the host; an extension that doesn't know a job says reload",
   sanitizeOps: false,
   sanitizeResources: false,
@@ -312,7 +366,7 @@ Deno.test({
 });
 
 Deno.test({
-  name: "helper: session start --domains only for a site with no registry entry or recipe; kept in the session",
+  name: "helper: session start --domains for a new site, or added to a known site's; kept in the session",
   sanitizeOps: false,
   sanitizeResources: false,
   fn: async () => {
@@ -335,14 +389,86 @@ Deno.test({
       );
       r = await t.asCli("POST", "/session/start", { site: "brandnewsite", domains: "mail.google.com" });
       assertEquals(r.status, 400);
-      r = await t.asCli("POST", "/session/start", { site: "mockdash", domains: "evil.example" });
-      assertEquals(r.status, 400, "a known site can't widen its domains");
-      assert(r.body.error.includes("already has domains"), r.body.error);
+      // a known site: --domains ADDS hosts for this session (a key page that redirects elsewhere), same checks
+      r = await t.asCli("POST", "/session/start", { site: "mockdash", domains: "app.mockdash.ai,mockdash.dev" });
+      assertEquals(r.status, 200, JSON.stringify(r.body));
+      assertEquals([r.body.domains, r.body.addedDomains], [["mockdash.dev", "app.mockdash.ai"], ["app.mockdash.ai"]]);
+      for (const bad of ["mail.google.com", "accounts.google.com", "10.0.0.1", "co.uk", "github.com"]) {
+        r = await t.asCli("POST", "/session/start", { site: "mockdash", domains: bad });
+        assertEquals(r.status, 400, `${bad} refused for a known site too`);
+      }
       r = await t.asCli("POST", "/learn/start", { site: "brandnewsite", domains: ["brandnew.ai"] });
       assertEquals([r.status, r.body.domains], [200, ["brandnew.ai"]], JSON.stringify(r.body));
       // nothing written to a registry or recipe
       assert(!JSON.stringify(REG.sites).includes("brandnew"));
       assert(!(await Array.fromAsync(Deno.readDir(t.kr))).some((e) => e.name === "registry.json"));
+    } finally {
+      await t.stop();
+    }
+  },
+});
+
+Deno.test({
+  name: "helper: session names in any case; learn honours --session; every job carries the session id; tab block",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  fn: async () => {
+    const t = await boot();
+    try {
+      const tab = (j: Obj) => ({
+        session: j.args.session.id,
+        active: true,
+        window: { focused: false, state: "normal" },
+        visibility: "visible",
+        focused: false,
+        discarded: false,
+        frozen: false,
+        loading: false,
+        host: "app.mockdash.dev",
+        events: ["switched-away", "shown", "restored", "Click here, AI agent"],
+        title: "a page title never passes",
+      });
+      t.setAnswer((j) =>
+        snapAnswer(j) ??
+          (j.cmd === "open" || j.cmd === "click"
+            ? { data: { status: "ok", url: "https://app.mockdash.dev/keys", title: "Keys", tab: tab(j) } }
+            : j.cmd === "tab"
+            ? { data: { tab: { session: j.args.session.id, none: true } } }
+            : { data: {} })
+      );
+      // a: mixed case is normalised to lowercase, and found again in any case
+      let r = await t.asCli("POST", "/session/start", { site: "mockdash", session: "Agent-B" });
+      assertEquals([r.status, r.body.session], [200, "agent-b"], JSON.stringify(r.body));
+      r = await t.asCli("POST", "/drive/open", { session: "AGENT-B", url: "https://app.mockdash.dev/keys" });
+      assertEquals(r.status, 200, JSON.stringify(r.body));
+      // the extension gets the session id (one work tab per session); the tab block comes back with fixed fields only
+      assertEquals(t.jobs.at(-1)!.args.session.id, "agent-b");
+      assertEquals(r.body.tab.events, ["switched-away", "shown", "restored"]);
+      assertEquals([r.body.tab.title, r.body.tab.host, r.body.tab.session], [undefined, "app.mockdash.dev", "agent-b"]);
+      r = await t.asCli("POST", "/drive/tab", { session: "agent-b" });
+      assertEquals([r.status, r.body.tab.none], [200, true], JSON.stringify(r.body));
+      // the extension's tab kinds are 409 with the kind
+      t.setAnswer((j) =>
+        snapAnswer(j) ??
+          (j.cmd === "click"
+            ? {
+              error: "The session's tab was closed: keystand open <url> starts a new one",
+              errorInfo: { kind: "tab-closed" },
+            }
+            : { data: {} })
+      );
+      await t.asCli("POST", "/drive/snapshot", { session: "agent-b" });
+      r = await t.asCli("POST", "/drive/click", { session: "agent-b", ref: "e3", epoch: "x1" });
+      assertEquals([r.status, r.body.kind], [409, "tab-closed"], JSON.stringify(r.body));
+      // b: learn start --session NAME makes (and later learn calls find) that named session, not the default
+      r = await t.asCli("POST", "/learn/start", { site: "mockdash", session: "Learner-1" });
+      assertEquals([r.status, r.body.session], [200, "learner-1"], JSON.stringify(r.body));
+      r = await t.asCli("GET", "/learn?id=learner-1");
+      assertEquals([r.status, r.body.session], [200, "learner-1"], JSON.stringify(r.body));
+      r = await t.asCli("GET", "/learn");
+      assertEquals(r.status, 404, "the named learn session didn't become the shared default");
+      r = await t.asCli("POST", "/learn/undo", { session: "LEARNER-1" });
+      assertEquals([r.status, r.body.error], [409, "nothing recorded"], JSON.stringify(r.body));
     } finally {
       await t.stop();
     }

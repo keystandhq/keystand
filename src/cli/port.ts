@@ -194,7 +194,8 @@ export async function cmdRecipeBundle(c: Ctx, f: Flags): Promise<number> {
 // ---------- the rest of the drive surface (session-bound; src/helper/drive.ts) ----------
 const DRIVE_USAGE: Record<string, string> = {
   readkey: "readkey [--prefix P] [--var V] [--env F] [--to T] [--label L]  (after `click <ref> --mint`)",
-  rowclick: "rowclick <site key id> <button text> [--confirm TEXT|NONE]  (ids from keystand rows)",
+  rowclick:
+    "rowclick <site key id> <button text> [--confirm TEXT|NONE] [--name KEYNAME]  (ids from keystand rows; an id the row shows only as text needs --name, the key's name in that row)",
   openlink: "openlink <link text>  (only to a URL on the session's domains)",
   closetabs: "closetabs [host,host...]  (hosts on the session's domains; default: all of them)",
 };
@@ -204,10 +205,12 @@ export async function cmdDriveExtra(c: Ctx, cmd: string, pos: string[], f: Flags
   const asJson = !!f["--json"];
   const b: Record<string, unknown> = {};
   if (str(f, "--profile")) b.profile = str(f, "--profile");
+  if (str(f, "--session")) b.session = str(f, "--session"); // a named session: this agent's own tab
   if (cmd === "rowclick") {
     if (pos.length < 2) throw new UsageError(DRIVE_USAGE.rowclick);
     [b.siteKeyId, b.text] = pos;
     if (str(f, "--confirm")) b.confirm = str(f, "--confirm");
+    if (str(f, "--name")) b.name = str(f, "--name");
     if (/\b(delete|revoke|remove|destroy|disable|deactivate|rotate|regenerate|roll)\b/i.test(pos[1])) {
       c.err("keystand: waiting for Approve in the Keystand popup…");
     }

@@ -219,6 +219,17 @@
         "recipes/huggingface.json (maintainer-verified: canary)"
       ]
     },
+    "hyperbolic": {
+      "domains": [
+        "hyperbolic.xyz",
+        "hyperbolic.ai"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://docs.hyperbolic.xyz/",
+        "learning run 2026-12-07: the console's keys page (app.hyperbolic.xyz) redirects to app.hyperbolic.ai"
+      ]
+    },
     "langfuse": {
       "domains": [
         "langfuse.com"
@@ -424,11 +435,11 @@
     },
     "deepl": {
       "domains": [
+        "www.deepl.com",
         "api-free.deepl.com",
         "api.deepl.com",
         "auth.deepl.com",
-        "deepl.com",
-        "www.deepl.com"
+        "deepl.com"
       ],
       "reviewed": "2026-12-08",
       "evidence": [
@@ -555,10 +566,10 @@
     },
     "stability": {
       "domains": [
-        "api.stability.ai",
-        "auth.stability.ai",
+        "stability.ai",
         "platform.stability.ai",
-        "stability.ai"
+        "api.stability.ai",
+        "auth.stability.ai"
       ],
       "reviewed": "2026-12-08",
       "evidence": [
@@ -567,13 +578,13 @@
     },
     "parallel": {
       "domains": [
-        "api.parallel.ai",
+        "platform.parallel.ai",
         "parallel.ai",
-        "platform.parallel.ai"
+        "api.parallel.ai"
       ],
-      "reviewed": "2026-12-08",
+      "reviewed": "2026-12-07",
       "evidence": [
-        "https://platform.parallel.ai/settings?tab=api-keys"
+        "https://platform.parallel.ai/"
       ]
     },
     "braintrust": {
@@ -585,6 +596,89 @@
       "reviewed": "2026-12-07",
       "evidence": [
         "https://www.braintrust.dev/app/settings?subroute=api-keys"
+      ]
+    },
+    "deepinfra": {
+      "domains": [
+        "deepinfra.com",
+        "api.deepinfra.com"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://deepinfra.com/dash/keys",
+        "https://deepinfra.com/docs/api"
+      ]
+    },
+    "novita": {
+      "domains": [
+        "novita.ai",
+        "api.novita.ai"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://novita.ai/settings/key-management",
+        "https://novita.ai/docs/guides/quickstart"
+      ]
+    },
+    "cartesia": {
+      "domains": [
+        "play.cartesia.ai",
+        "cartesia.ai",
+        "api.cartesia.ai"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://play.cartesia.ai/keys",
+        "https://docs.cartesia.ai"
+      ]
+    },
+    "speechmatics": {
+      "domains": [
+        "portal.speechmatics.com",
+        "speechmatics.com",
+        "auth.speechmatics.com",
+        "asr.api.speechmatics.com"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://portal.speechmatics.com/manage-access",
+        "https://docs.speechmatics.com"
+      ]
+    },
+    "bfl": {
+      "domains": [
+        "dashboard.bfl.ai",
+        "bfl.ai",
+        "api.bfl.ai",
+        "auth.bfl.ai"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://dashboard.bfl.ai/",
+        "https://docs.bfl.ai"
+      ]
+    },
+    "runway": {
+      "domains": [
+        "dev.runwayml.com",
+        "runwayml.com",
+        "api.dev.runwayml.com"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://dev.runwayml.com/",
+        "https://docs.dev.runwayml.com"
+      ]
+    },
+    "spider": {
+      "domains": [
+        "spider.cloud",
+        "api.spider.cloud"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://spider.cloud/api-keys/",
+        "https://spider.cloud/docs/api"
       ]
     },
     "logfire": {
@@ -675,6 +769,32 @@
       "evidence": [
         "https://polar.sh/auth.md",
         "https://api.polar.sh/.well-known/oauth-authorization-server"
+      ]
+    },
+    "fal": {
+      "domains": [
+        "fal.ai",
+        "fal.run",
+        "rest.alpha.fal.ai"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://fal.ai/dashboard/keys",
+        "learning run 2026-12-08"
+      ]
+    },
+    "kimi": {
+      "domains": [
+        "platform.kimi.ai",
+        "kimi.ai",
+        "platform.moonshot.ai",
+        "moonshot.ai",
+        "moonshot.cn",
+        "api.moonshot.ai"
+      ],
+      "reviewed": "2026-12-08",
+      "evidence": [
+        "https://platform.kimi.ai/console/api-keys"
       ]
     }
   }

@@ -88,6 +88,95 @@ export function siteRecord(
   return rec;
 }
 
+/** The keys-list page a row was seen on (siteRecord.listUrl), fit to keep and to open: https on the recipe's own
+ * domains, no credentials, query or fragment (origin + path only), no email in it, and no 8 characters of the key.
+ * Dashboards that put org/project ids in the path (BFL /<org>/<project>/api/keys, Runway /organization/<id>/...)
+ * have no single keysPage a recipe can name; a revoke opens this instead. null when it doesn't qualify. */
+export function listUrlOf(raw: unknown, recipe: any, key: string | null = null): string | null {
+  if (typeof raw !== "string" || !raw || raw.length > 500) return null;
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "https:" || u.username || u.password) return null;
+  const out = u.origin + u.pathname;
+  if (out.length > 300 || /@|%40/i.test(u.pathname) || /\s/.test(out)) return null;
+  if (!urlOn(out, recipeDomains(recipe))) return null;
+  if (key) {
+    for (let i = 0; i + 8 <= key.length; i++) if (out.includes(key.slice(i, i + 8))) return null;
+  }
+  return out;
+}
+
+/** The separator of a key made of a public id and a secret (fal's "<key id>:<secret>"), from the site brief's
+ * keyFormat.value.pair ({"sep": ":"}); null when the brief doesn't say the key is such a pair. */
+export function pairSepOf(brief: Obj | null | undefined): string | null {
+  const p = brief?.keyFormat?.value?.pair;
+  const sep = isObj(p) && typeof p.sep === "string" ? p.sep : null;
+  return sep && /^[:|.]$/.test(sep) ? sep : null;
+}
+
+/** [public id, secret] of an id:secret key (the first `sep` splits them), or null: not a pair, or a part too short to
+ * be one (an id under 6 characters, a secret under 12). The id half is what the site shows as the key's id. */
+export function keyParts(key: string, sep: string | null | undefined): [string, string] | null {
+  if (!sep || typeof key !== "string") return null;
+  const i = key.indexOf(sep);
+  if (i < 6 || key.length - i - sep.length < 12) return null;
+  return [key.slice(0, i), key.slice(i + sep.length)];
+}
+
+/** The site's own key id shown only as text in our row (row.textIds from listKeyRows: tokens no other row shows),
+ * fit to pin the row together with our key's name: never our name itself, a component name, the key's masked
+ * display, or anything holding 5 characters of the key. Needs the name in that row. null when none qualifies
+ * (a row that shows only our name stays unpinnable: a name alone never pins a revoke).
+ * An id:secret key (the brief's keyFormat.pair, `pairSep`): the public id half is the site's key id, so a token
+ * from it may pin the row; the 5-character rule then applies to the secret half only. */
+export function textIdFor(
+  row: Obj | null | undefined,
+  key: string,
+  label: string | null,
+  pairSep: string | null = null,
+): string | null {
+  if (!row || !label || !String(row.text ?? "").includes(label)) return null;
+  const lab = label.toLowerCase();
+  const parts = keyParts(key, pairSep);
+  const secret = parts ? parts[1] : key;
+  for (const t of Array.isArray(row.textIds) ? row.textIds : []) {
+    if (typeof t !== "string" || t.length < 6 || t.length > 40 || !/^[A-Za-z0-9_\-.…]+$/.test(t)) continue;
+    const lt = t.toLowerCase();
+    if (lab.includes(lt) || lt.includes(lab) || structuralId(t) || maskFits(t, key)) continue;
+    const runs = t.split(/…|\.{2,}/).filter(Boolean);
+    let ofKey = false;
+    for (const r of runs) for (let i = 0; i + 5 <= r.length && !ofKey; i++) ofKey = secret.includes(r.slice(i, i + 5));
+    if (!ofKey) return t;
+  }
+  return null;
+}
+
+/** For a key we didn't watch being made (match): the one row whose text shows a piece of our id:secret key's public
+ * id half (a token of 6+ characters, every run of it inside the id half, none of it in the secret half), when exactly
+ * one row does. [row, token] or null. */
+export function pairIdRow(rows: Obj[], key: string, pairSep: string | null): [Obj, string] | null {
+  const parts = keyParts(key, pairSep);
+  if (!parts) return null;
+  const [id, secret] = parts;
+  const fits = (t: unknown) => {
+    if (typeof t !== "string" || t.length < 6 || t.length > 40) return false;
+    const runs = t.split(/…|\.{2,}/).filter(Boolean);
+    if (!runs.length || runs.join("").length < 6 || !runs.every((r) => id.includes(r))) return false;
+    for (const r of runs) for (let i = 0; i + 5 <= r.length; i++) if (secret.includes(r.slice(i, i + 5))) return false;
+    return true;
+  };
+  const hits: [Obj, string][] = [];
+  for (const r of rows) {
+    const t = (Array.isArray(r.textIds) ? r.textIds : []).find(fits);
+    if (t) hits.push([r, t]);
+  }
+  return hits.length === 1 ? hits[0] : null;
+}
+
 /** [identity for the revoke job, problem]. Never a row position or a name alone. */
 export function revokeIdentity(e: Obj, recipe: any, key: string | null = null): [Obj | null, string | null] {
   if (needsRowConfirm(e)) { // a vault's facts (even its site key id) are never a row identity
@@ -113,6 +202,10 @@ export function revokeIdentity(e: Obj, recipe: any, key: string | null = null): 
     }
     return [{ rowText: sr.rowMatch }, null];
   }
+  // the site's id shown as text: the engine also needs our key's name in that one row (revokeJobArgs sends it)
+  if (sr.rowBy === "textId" && typeof sr.textId === "string" && sr.textId && siteLabel(e)) {
+    return [{ textId: sr.textId }, null];
+  }
   return [
     null,
     "no way to find this key's row on the site (no site key ID, unique display or row text); run `keystand match` first",
@@ -125,7 +218,11 @@ export function revokeJobArgs(
   recipe: any,
   key: string | null = null,
 ): [Obj | null, number | null, string | null] {
-  if (!recipe?.revoke || !recipe.keysPage) return [null, null, "recipe doesn't know how to revoke on this site yet"];
+  // the list the row was seen on, when the ledger kept one (per-account ids in the path), else the recipe's keysPage
+  const listUrl = listUrlOf(e.siteRecord?.listUrl, recipe, key);
+  if (!recipe?.revoke || !(listUrl || recipe.keysPage)) {
+    return [null, null, "recipe doesn't know how to revoke on this site yet"];
+  }
   const [ident, prob] = revokeIdentity(e, recipe, key);
   if (prob) return [null, null, prob];
   let need = jobMinEngine(recipe);
@@ -151,7 +248,7 @@ export function revokeJobArgs(
     if (!val) return [null, null, `revoke needs the key's name typed (${ct}) and the ledger doesn't have it`];
     extra.confirmValue = val;
   }
-  return [{ url: recipe.keysPage, ...how, ...ident, ...extra, domains: recipeDomains(recipe) }, need, null];
+  return [{ url: listUrl ?? recipe.keysPage, ...how, ...ident, ...extra, domains: recipeDomains(recipe) }, need, null];
 }
 
 /** The engine a job running this recipe needs (Python recipe_min_engine; v2 recipes need the v2 engine, 6, and the

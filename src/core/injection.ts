@@ -1047,7 +1047,20 @@ export function keyProblem(candidate: unknown, o: KeyOpts = {}): string | null {
   const k = isStr(candidate) ? candidate.trim() : "";
   if (!k) return "empty";
   if (k.length > (o.maxLength ?? 1024) || /\s/.test(k)) return "not a single key";
-  if (!KEY_FULL.test(k)) return "not key-shaped";
+  if (!KEY_FULL.test(k)) {
+    // An `id:secret` key (fal): exactly two key-shaped halves joined by one colon, and only when the brief's key format
+    // describes such a pair (its regex has a colon, compiles, and matches the WHOLE candidate). Page text in general
+    // ("note: something", a URL, "a:b:c") never passes: each half alone must already look like a key.
+    const halves = k.split(":");
+    if (!(halves.length === 2 && halves.every((h) => KEY_FULL.test(h)))) return "not key-shaped";
+    let pair: RegExp | null = null;
+    try {
+      pair = o.regex && o.regex.includes(":") ? new RegExp(`^(?:${o.regex})$`) : null;
+    } catch {
+      pair = null;
+    }
+    if (!pair || !pair.test(k)) return "not key-shaped";
+  }
   if (o.prefix && !k.startsWith(o.prefix)) return `does not start with ${o.prefix}`;
   if (o.regex) {
     let re: RegExp | null = null;

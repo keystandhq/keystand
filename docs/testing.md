@@ -84,6 +84,13 @@ How it works (`tests/e2e/lib/`):
   are the helper URLs (pointed at the fake helper's random ports instead of 8799/8798, so a real helper is never
   touched) and `lab-shim.js` (gives `chrome.identity` the profile email the test sets). Both are asserted, so a
   renamed constant fails loudly.
+- Backgrounding (`labSuite(name, body, { backgrounding: true })`, used by `scenarios/tabs.lab.js`): a browser
+  Playwright launches keeps every tab "visible" (its default switches turn renderer backgrounding off, and the focus
+  emulation it turns on for each page it attaches to keeps the page drawn), so a background tab never stalls a
+  fade-in there. With this option `lab.js` starts the Chromium itself, without those switches, and connects over CDP
+  with `noDefaults` (no focus emulation): a tab behind another one is `hidden` and runs no `requestAnimationFrame`,
+  as in a person's Chrome ([tabs.md](tabs.md)). Run it headless: with `LAB_HEADED=1` the background tabs stayed
+  visible in our runs (macOS, 2026-12-08).
 - `server.js`: one HTTPS server on 127.0.0.1 (random port, throwaway self-signed cert). `--host-resolver-rules` maps
   the fixture hostnames to it — sites on `*.keylab.test`, providers and vendors on their **real** names
   (`accounts.google.com`, `github.com`, `login.microsoftonline.com`, `js.stripe.com`, `www.google.com/recaptcha`, …)
@@ -99,12 +106,21 @@ How it works (`tests/e2e/lib/`):
   click, the "You're signing back in" page, first-time consent basic vs broad, the share sentence, two matching rows;
   GitHub authorize and password login; Microsoft pick-an-account and permissions), `widgets.js` (reCAPTCHA v3 badge
   + parked bframe, v2 checkbox, hCaptcha shown/invisible, Turnstile shown/idle, hidden Stripe controller/m-outer and
-  PayPal frames, Stripe Payment and Card Elements), `keylab.js` (sign-in page, OAuth callback, "Choose a plan", and a
+  PayPal frames, Stripe Payment and Card Elements), `keylab.js` (sign-in page, OAuth callback, "Choose a plan", a
+  Jina-style `/app` page whose login modal is a plain fixed overlay with div provider buttons that open Google in a
+  popup window, `?v=blocked|shadow`, and its popup callback; `scenarios/popup.lab.js`, and `popupreal.lab.js` where
+  Chrome's own blocker stops a scripted press's popup), and a
   React-style keys dashboard on a JSON API: menus opened on pointerdown in portals, a button in a shadow root (beside a looser
   light-DOM match), a copy of the create label in a closed `<details>`,
   late dialogs, a mint button disabled until typing, reveal behind "Show key", a mint that does nothing or fails,
   lazy rows, toasts with Undo, cookie banner, promo modal, a docs link named like the action, row Delete or row menus
-  with typed-confirmation dialogs).
+  with typed-confirmation dialogs; row "Actions" menus as UI kits draw them, appended to `<body>` and closed when the
+  window or the trigger loses focus (`dash.revoke.menuKit`: `antd` hover trigger and `li.ant-dropdown-menu-item`,
+  `radix` pointerdown trigger and `[data-radix-collection-item]`, `roleless` divs with no roles at all; Kimi,
+  2026-12-08; `scenarios/menus.lab.js`); for `scenarios/rowpin.lab.js`: a `/home` overview page with a usage table before
+  the keys list, "created N seconds ago" that ticks, rows no attribute identifies, a first-click mint, rows showing
+  only the last 4 characters, a v2 copy of the recipe, and a `/verify` page with six one-digit code boxes that take
+  typed digits or only a paste).
 - `perturb.js`: the seeded generator (wrapper divs, generated class names, label wording, element order, render
   delays 0–2 s, hidden decoys with the same label, extra iframes, zoom, dark mode; viewport, device scale and color
   scheme per run).

@@ -22,26 +22,31 @@ import { maskFits, matchRows, siteId, squash } from "../core/rows.ts";
 import { CONFIRM_TYPE_RE, renderRowText } from "../core/recipe/lint_v1.ts";
 import { human, result } from "../core/result.ts";
 import { Flow, MintFailed, Project } from "./flow.ts";
-import { StoreError } from "./stores/base.ts";
+import { Secret, StoreError } from "./stores/base.ts";
 import { checkHostBaked, checkKey, preExpandForExtension } from "./check.ts";
 import {
   type Driver,
   jobMinEngine,
   keyFlags,
+  listUrlOf,
+  pairIdRow,
+  pairSepOf,
   recipePrefix,
   recipeValidUntil,
   revokeGate,
   revokeJobArgs,
   revokeTrusted,
   siteRecord,
+  textIdFor,
   validateKey,
   valueKnownOf,
 } from "./sitekeys.ts";
 import { gatedApprove } from "./phase3.ts";
-import { manualSlot, mintStepIndex, newToken, saveSlot } from "./manual.ts";
+import { manualOpenRoute, manualSlot, mintStepIndex, newToken, saveSlot } from "./manual.ts";
 import type { Helper } from "./server.ts";
 import { jobPolicy } from "./policy.ts";
 import { history as signinHistory } from "../core/signin.ts";
+import { cleanTrace } from "../core/telemetry_schema.ts";
 import { cleanAccounts, CREATOR_ONLY_NOTE, CREATOR_VAR, isCreatorRequest } from "./apimint/cloudflare.ts";
 
 type Obj = Record<string, any>;
@@ -141,17 +146,43 @@ export function recipePrefixRaw(recipe: any): string | null {
 }
 
 async function briefKeyRegex(h: Helper, site: string): Promise<string | null> {
+  return keyRegexOf(await briefOf(h, site));
+}
+
+/** The site's brief (~/.keystand/briefs first, then the checkout's briefs/), or null. */
+async function briefOf(h: Helper, site: string): Promise<Obj | null> {
+  if (!pyMatch(SITE_RE, site)) return null;
   for (const dir of [join(h.o.home, "briefs"), ...(h.o.repo ? [join(h.o.repo, "briefs")] : [])]) {
     try {
       const f = join(dir, `${site}.json`);
       if (!(await fs.exists(f))) continue;
-      return keyRegexOf(JSON.parse(await fs.readText(f)));
-    } catch { /* unreadable brief: no regex */ }
+      const b = JSON.parse(await fs.readText(f));
+      return b && typeof b === "object" ? b : null;
+    } catch { /* unreadable brief */ }
   }
   return null;
 }
 
+/** The id:secret separator of the site's keys, when its brief says they are such a pair (keyFormat.pair). */
+export async function briefPairSep(h: Helper, site: string): Promise<string | null> {
+  return pairSepOf(await briefOf(h, site));
+}
+
+/** A browser job's trace (page kinds, route, stop reason, timings, counts: fixed words and buckets only, re-checked
+ * here) on the answer's top level, for the CLI's anonymous usage event (docs/telemetry.md). The CLI takes it off
+ * before printing anything. */
+export function withTrace(out: Res, raw: unknown): Res {
+  const t = cleanTrace(raw);
+  if (t && out[1] && typeof out[1] === "object" && !Array.isArray(out[1])) (out[1] as Obj).trace = t;
+  return out;
+}
+
 export async function getRoute(h: Helper, b: Obj): Promise<Res> {
+  const tr: { v: unknown } = { v: null };
+  return withTrace(await getRun(h, b, tr), tr.v);
+}
+
+async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
   const site = String(b.site ?? "");
   const env = typeof b.env === "string" ? b.env : "";
   if (!pyMatch(SITE_RE, site)) return [400, { error: "bad site name" }];
@@ -285,6 +316,7 @@ export async function getRoute(h: Helper, b: Obj): Promise<Res> {
       } finally {
         h.inflightMint--;
       }
+      tr.v = r.trace ?? tr.v;
       if (r.timeout) {
         throw new MintFailed(504, { error: "The extension didn't answer. Is Chrome open with Keystand paired?" }, true);
       }
@@ -360,7 +392,8 @@ export async function getRoute(h: Helper, b: Obj): Promise<Res> {
             human: human(
               `Finish by hand in the Keystand popup (Chrome toolbar): the run stopped at or after the create click, ` +
                 `so a key may already exist on ${site}. ${url ? `Open ${url}, ` : "Open the site's keys page, "}` +
-                `copy the new key (or make one) and paste it into the popup${pre ? ` (it starts with ${pre})` : ""}. ` +
+                `copy the new key (or make one) and paste it into the popup${pre ? ` (it starts with ${pre})` : ""}` +
+                ` (safest), or run \`keystand add ${site}\` in your own terminal. ` +
                 `Keystand checks it and stores it like any other key.`,
               `keystand get ${site}`,
             ),
@@ -394,6 +427,16 @@ export async function getRoute(h: Helper, b: Obj): Promise<Res> {
         newRows = news;
         byId = true;
       }
+      // no masked key, row text or attribute id, but the site shows its own key id as text (Cartesia's shortened
+      // internal id) in the one new row, next to our label: that id plus the name pins the row (textIdFor)
+      // an id:secret key (fal): the row's id may be a piece of the public id half (the brief's keyFormat.pair)
+      const textId = !newRows.length && news.length === 1 && lab
+        ? textIdFor(news[0], key, lab, await briefPairSep(h, site))
+        : null;
+      if (textId) {
+        newRows = news;
+        byId = true;
+      }
       const disp = seen.rowDisplays;
       const after = Array.isArray(disp)
         ? disp.filter((x: any) => typeof x === "string").map((x: string) => ({ display: x }))
@@ -408,6 +451,13 @@ export async function getRoute(h: Helper, b: Obj): Promise<Res> {
             rowMatch,
           });
           e.row = { grade: "EXACT", evidence: ["creation-diff"] };
+          if (!e.siteRecord.rowBy && textId) {
+            e.siteRecord.textId = textId;
+            e.siteRecord.rowBy = "textId";
+          }
+          // the list the new row was on (per-account ids in its path): a revoke opens it (listUrlOf validates)
+          const lu = listUrlOf(seen.listUrl, recipe, key);
+          if (lu) e.siteRecord.listUrl = lu;
         }
         if (typeof seen.account === "string" && seen.account) e.ownerAccountId ??= seen.account;
       });
@@ -568,6 +618,19 @@ export async function revokeOnSite(
   flags: Obj = keyFlags(e),
   blast: Obj = {},
 ): Promise<Res> {
+  const tr: { v: unknown } = { v: null };
+  return withTrace(await revokeOnSiteRun(h, fl, e, cwd, flags, blast, tr), tr.v);
+}
+
+async function revokeOnSiteRun(
+  h: Helper,
+  fl: Flow,
+  e: Obj,
+  cwd: string | null,
+  flags: Obj,
+  blast: Obj,
+  tr: { v: unknown },
+): Promise<Res> {
   const [recipe, meta] = await resolveRecipe(e.site, { ...h.o.places, warn: () => {} });
   const sr = e.siteRecord ?? {};
   const secret = !sr.siteKeyId && e.sha256 ? await fl.readKey(e.id) : null;
@@ -591,6 +654,7 @@ export async function revokeOnSite(
     minEngine: need!,
     seconds: 120,
   });
+  tr.v = r.trace ?? null;
   if (r.error) {
     return [200, {
       ...result(r.errorInfo?.kind === "needs-login" ? "needs_human" : "error", {
@@ -655,12 +719,13 @@ export async function matchRoute(h: Helper, b: Obj): Promise<Res> {
     const [recipe] = await resolveRecipe(e.site, { ...h.o.places, warn: () => {} });
     const secret = await fl.readKey(e.id);
     const key = secret ? secret.revealStr() : null;
-    if (!key || !recipe?.keysPage) {
+    const listUrl = key ? listUrlOf(e.siteRecord?.listUrl, recipe, key) : null;
+    if (!key || !recipe || !(listUrl || recipe.keysPage)) {
       return [400, { error: "need a readable copy of the key (keystand where) and a keysPage in the recipe" }];
     }
     const rt = await h.route(null, e.site, null);
     if (rt.error) return [409, { error: rt.error, kind: rt.kind, profiles: rt.candidates }];
-    const r = await h.dispatch("keyrows", { url: recipe.keysPage, recipe }, {
+    const r = await h.dispatch("keyrows", { url: listUrl ?? recipe.keysPage, recipe }, {
       profile: rt.target,
       site: e.site,
       seconds: 120,
@@ -687,10 +752,33 @@ export async function matchRoute(h: Helper, b: Obj): Promise<Res> {
       rowMatch = renderRowText(recipe.revoke?.rowText, name, key);
       [row, how] = matchRows(rows as any, key, prefix, name, rowMatch) as any;
     }
+    // a row pinned at creation by the site's id shown as text: the same id and our name in exactly one row; the
+    // confidence stays what it was (never upgraded)
+    const tid = e.siteRecord?.rowBy === "textId" && typeof e.siteRecord.textId === "string"
+      ? e.siteRecord.textId
+      : null;
+    const nm = labels.siteLabel(e);
+    if (!row && tid && nm) {
+      const hit = rows.filter((x) =>
+        Array.isArray(x.textIds) && x.textIds.includes(tid) && String(x.text ?? "").includes(nm)
+      );
+      if (hit.length === 1) [row, how] = [hit[0], ["text-id+name", e.siteRecord.confidence]];
+    }
+    // an id:secret key (the brief's keyFormat.pair, fal): exactly one row shows a piece (6+ characters) of our key's
+    // public id half, the site's own key id: strong, as a mask with 6+ visible characters fitting one row
+    let pairTid: string | null = null;
+    if (!row) {
+      const hit = pairIdRow(rows, key, await briefPairSep(h, e.site));
+      if (hit) [row, how, pairTid] = [hit[0], ["pair-id", "strong"], hit[1]];
+    }
     let rec: Obj | null = null;
     if (row) {
       rec = siteRecord(row, how[0], how[1], { rows, key, rowMatch: how[0] === "label+key-suffix" ? rowMatch : null });
       if (known) rec.matchedBy = e.siteRecord.matchedBy + " + site-key-id";
+      if (how[0] === "text-id+name" && !rec.rowBy) Object.assign(rec, { textId: tid, rowBy: "textId" });
+      // a revoke by it still needs our key's name in that one row (revokeIdentity: rowBy textId needs a label)
+      if (how[0] === "pair-id" && !rec.rowBy && pairTid) Object.assign(rec, { textId: pairTid, rowBy: "textId" });
+      if (listUrl) rec.listUrl = listUrl;
       await fl.ledger.update(e.id, (x) => {
         x.siteRecord = rec;
       });
@@ -832,6 +920,63 @@ export async function revokeTestRow(
     : { status: "error", error: "the row didn't go away" };
 }
 
+/** The test key a learn run made, when `learn test` couldn't revoke it on the site (no revoke steps, the row can't be
+ * pinned, or the revoke failed): taken out of the extension's memory (job `learn-take`; the key travels only to this
+ * helper on 127.0.0.1, as readkey's does) and delivered through the normal path, fl.recordNew to the recovery store
+ * (Keychain / secret-tool): a ledger row, so it is tracked like every key Keystand made, listed, and revocable later
+ * (`keystand revoke <id>` once the recipe can, or `keystand forget <id> --revoked-by-hand` with a proof after the human
+ * deletes the row). Without a recovery store it is left in the extension (30 minutes) and the human is told. The
+ * agent never sees the key; the answer carries the ledger id only. */
+export async function trackLearnKey(
+  h: Helper,
+  site: string,
+  recipe: Obj,
+  profile: string | null,
+): Promise<Obj> {
+  let fl: Flow;
+  try {
+    fl = await flowFor(h.o.home, { fetchFn: h.o.fetchFn });
+  } catch (x) {
+    if (x instanceof ConfigError) return { status: "error", error: `~/.keystand/config.json: ${x.message}` };
+    throw x;
+  }
+  try {
+    const to = fl.cfg.recovery();
+    if (!to) {
+      return {
+        status: "untracked",
+        why: "no recovery store (the Keychain is off), so the test key can't be tracked; it stays in the extension " +
+          "for 30 minutes and then is gone",
+      };
+    }
+    const r = await h.dispatch("learn-take", { site }, { profile, site, seconds: 20 });
+    const key = typeof r.key === "string" ? r.key.trim() : "";
+    delete r.key;
+    if (r.error || !key) return { status: "error", error: r.error ? String(r.error) : "no test key held" };
+    const proj = await Project.at(fl.cfg, { envFile: null });
+    const pl = await fl.plan(site, to, proj);
+    const varName = envvarOk(recipe?.envVar) ? recipe.envVar : `${site.toUpperCase().replaceAll("-", "_")}_API_KEY`;
+    const rk = (Array.isArray(recipe?.steps) ? recipe.steps : []).find((x: Obj) => isStep(x, "readKey"));
+    const prefix = typeof rk?.parameters?.prefix === "string" ? rk.parameters.prefix : "";
+    const res = await fl.recordNew(site, new Secret(key), pl, proj, varName, { profile, prefix, source: "learn" });
+    return {
+      status: ["ok", "partial"].includes(res.status) ? "tracked" : "error",
+      key_id: res.key_id ?? null,
+      store: to,
+      ...(res.status === "needs_human" || res.status === "error"
+        ? { error: res.human?.action ?? res.error ?? null }
+        : {}),
+    };
+  } catch (x) {
+    if (x instanceof ConfigError || x instanceof InvalidIdent || x instanceof StoreError) {
+      return { status: "error", error: (x as Error).message };
+    }
+    throw x;
+  } finally {
+    closeFlow(fl);
+  }
+}
+
 /** `learn test <site> --full`: mint with the learned recipe (the key stays in this process only, never stored),
  * check it, revoke it on the site by its row. Nothing is written to the ledger or any store. */
 export async function learnTestFull(
@@ -913,5 +1058,6 @@ export const P4_ROUTES: Record<string, (h: Helper, b: Obj) => Promise<Res>> = {
   "/p4/cloudflare-accounts": cloudflareAccountsRoute,
   "/p4/checkvalue": checkValueRoute,
   "/p4/approve": approveRoute,
+  "/p4/manual-open": manualOpenRoute,
 };
 export const _forTests = { join };

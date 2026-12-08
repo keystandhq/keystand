@@ -31,13 +31,17 @@ import { SKILL_MD } from "../generated/skill.ts";
 import * as next from "./next.ts";
 import * as p4 from "./phase4.ts";
 import { ledgerFor } from "../core/db.ts";
-import { keyFlags } from "../helper/sitekeys.ts";
+import { keyFlags, recipePrefix } from "../helper/sitekeys.ts";
+import { probeCheck } from "../helper/check.ts";
 import * as lc from "./lifecycle.ts";
 import * as initUp from "./init.ts";
 import { cmdCopy } from "./copy.ts";
 import * as pf from "./profiles.ts";
 import * as pick from "./pick.ts";
 import { cmdSettings } from "./settings.ts";
+import { cmdPlan } from "./plan.ts";
+import { cmdAdd } from "./add.ts";
+import { cmdSetup } from "./setup.ts";
 import * as port from "./port.ts";
 import * as T from "../core/telemetry.ts";
 import { cmdTelemetry, projectPolicy } from "./telemetry.ts";
@@ -95,6 +99,7 @@ const VALUED = new Set([
   "--feed-version",
   "--confirm",
   "--hosts",
+  "--name", // rowclick: the key's name on the site (a row pinned by the id it shows as text)
   // init / copy (onboarding)
   "--store",
   "--wiring",
@@ -103,6 +108,10 @@ const VALUED = new Set([
   "--email-from",
   // session start / learn start for a site with no registry entry (docs/recipes.md)
   "--domains",
+  // add --browser: how long to wait for the paste
+  "--wait",
+  // plan: a list of sites or env var names
+  "--file",
 ]);
 // flags whose value is optional (Python nargs="?"): `--repo` alone means the current repo
 const OPTIONAL = new Set(["--repo"]);
@@ -118,6 +127,9 @@ export function parseArgs(argv: string[]): Args {
       if (eq > 0) v = x.slice(eq + 1);
       else if (OPTIONAL.has(k)) {
         if (i + 1 < argv.length && !argv[i + 1].startsWith("--")) v = argv[++i];
+      } else if (k === "--mint") {
+        // `recipe import --mint 3` takes a step index; `click <ref> --mint` is a bare switch
+        if (i + 1 < argv.length && /^\d+$/.test(argv[i + 1])) v = argv[++i];
       } else if (VALUED.has(k)) {
         if (i + 1 >= argv.length) throw new UsageError(`${k} needs a value`);
         v = argv[++i];
@@ -313,6 +325,32 @@ async function cmdShow(a: Args, w: World): Promise<number> {
   return 0;
 }
 
+// `keystand recipe probe-check <site>`: call the recipe's check with a made-up key of its shape. It must answer 401/403
+// (exit 0); a 2xx means the endpoint answers anyone and can't tell a dead key from a live one (exit 1); anything else
+// is unclear (exit 3). No real key is ever sent.
+async function cmdProbeCheck(a: Args, w: World): Promise<number> {
+  const site = a.pos[0];
+  if (!site) throw new UsageError("recipe probe-check <site>");
+  const [r] = await resolveRecipe(site, w.places);
+  if (!r) {
+    err(`keystand: no recipe for ${site}`);
+    return 1;
+  }
+  if (!r.check) {
+    out(`${site}: no check in the recipe`);
+    return 0;
+  }
+  const v = await probeCheck(r, recipePrefix(r));
+  out(
+    v === "rejects"
+      ? `${site}: ok (a made-up key is refused with 401/403)`
+      : v === "public"
+      ? `${site}: PUBLIC (a made-up key gets 2xx: the check can't tell a dead key from a live one)`
+      : `${site}: unclear (no 2xx/401/403 answer, or the host isn't reachable)`,
+  );
+  return v === "rejects" ? 0 : v === "public" ? 1 : 3;
+}
+
 async function cmdRecipeList(a: Args, w: World): Promise<number> {
   const rows = await listRecipes(w.places);
   if (a.flags["--json"]) {
@@ -405,16 +443,19 @@ const HELP = `keystand ${VERSION} (the Deno build, engine ${ENGINE}; keystand-py
 usage:
   keystand serve                      the helper on 127.0.0.1:8798 (the Python helper keeps 8799)
   keystand pair <code> | pair list | pair revoke <profile|--all>
-  keystand session start <site> [--label L] [--domains a.com,b.com] | session | session end
+  keystand session start <site> [--label L] [--domains a.com,b.com] | session [status] | session end   [--session NAME]
   keystand open <url> | snapshot | look | click <ref> [--mint] | fill <ref> <value> | rows | info   (in a session)
   keystand signin [--route sso|email|autofill|auto] [--email-from S]   sign in on the session tab (policy-gated; keystand settings)
   keystand readkey [--prefix P] [--var V] [--env F] [--to T] [--label L]   the key the --mint click made -> stores
-  keystand rowclick <site key id> <text> [--confirm T] | openlink <text> | tabs | closetabs [hosts] | tidytabs | clear
+  keystand rowclick <site key id> <text> [--confirm T] [--name KEYNAME] | openlink <text> | tabs | closetabs [hosts] | tidytabs | clear
   keystand save <site> [--var V]      write the user recipe from the learn session (= learn finish)
   keystand gmail-code [--from S] [--since MIN] [--u N] [--profile P]   read the newest emailed verification code (read-only; types nothing)
   keystand info <site> [--json]       what a key from the site can do (its brief)
   keystand brief lint [files] [--json] | brief show <site>
   keystand get <site> --dry-run [--var V] [--env F] [--to T] [--new] [--perm p] [--scope k=v] [--label L|--id ID]
+  keystand plan <site|VAR>... [--file list.txt] [--profile EMAIL] [--json]   before a batch of gets: which sites work end to end, what you do first (read-only)
+  keystand add <site> [--label L] [--account A] [--var V] [--to T] [--from-clipboard [--clear-clipboard] | --stdin | --browser [--wait SEC]] [--json]
+                                      a key you have, typed at a prompt that shows nothing (never on the command line); --browser: the popup's paste box (safest)
   keystand check [<id>] [--json]      validity via each recipe's check endpoint
   keystand recipe test <site> [--v2] [--json]   replay up to (not including) the mint click
   keystand match <id> [--pick] | resolve <id> | forget <id|label> [--yes] [--revoked-by-hand] [--json]
@@ -434,10 +475,12 @@ usage:
   keystand recipe convert [files] [--out DIR] [--check]
   keystand recipe import <recording.json> --site S --mint N [--read-prefix P] [--env-var V] [--out FILE]
   keystand recipe show <site>
+  keystand recipe probe-check <site>   (its check must refuse a made-up key: 401/403)
   keystand recipe list [--json]
   keystand list [--check] [--json] [--perm p] [--scope k=v] [--label glob] [--local]   (+ keys known only from vault facts)
   keystand adopt --from <store> [--json]   track the keys a vault holds, from their key facts (no row identity)
   keystand facts export <file> | facts import <file> [--json]   key facts + history between machines (no values)
+  keystand setup [--json]             once per machine: helper + extension, approvals, telemetry, let your coding agent run keystand (a human at a terminal)
   keystand init [path] [--yes] [--json] [--store S] [--wiring runner|env] [--apply-wiring]   (a repo or app folder)
   keystand up [--dry-run] [--json] [--new] [--account A]   (get every key .keystand.json lists)
   keystand copy <id|label|VAR|--all> --from S --to T [--migrate] [--include-untracked] [--site S] [--yes] [--json]
@@ -536,6 +579,8 @@ async function dispatch(argv: string[]): Promise<number> {
         return a.flags["--dry-run"]
           ? await next.cmdGetDry(c, rest1, a.flags, a.multi)
           : await p4.cmdGet(c, rest1, a.flags, a.multi);
+      case "plan":
+        return await cmdPlan(c, rest1, a.flags);
       case "revoke":
         return await p4.cmdRevoke(c, rest1, a.flags);
       case "match":
@@ -548,6 +593,8 @@ async function dispatch(argv: string[]): Promise<number> {
         return await p4.cmdSync(c, rest1, a.flags);
       case "import":
         return await p4.cmdImport(c, rest1, a.flags, a.multi);
+      case "add":
+        return await cmdAdd(c, rest1, a.flags);
       case "label":
         return await p4.cmdLabel(c, rest1, a.flags);
       case "perms":
@@ -568,6 +615,8 @@ async function dispatch(argv: string[]): Promise<number> {
         return await p4.cmdAdopt(c, rest1, a.flags);
       case "facts":
         return await p4.cmdFacts(c, rest1, a.flags);
+      case "setup":
+        return await cmdSetup(c, rest1, a.flags);
       case "init":
         return await initUp.cmdInit(c, rest1, a.flags);
       case "copy":
@@ -639,6 +688,8 @@ async function dispatch(argv: string[]): Promise<number> {
           return await cmdImport(rest, w);
         case "show":
           return await cmdShow(rest, w);
+        case "probe-check":
+          return await cmdProbeCheck(rest, w);
         case "list":
           return await cmdRecipeList(rest, w);
         case "test":

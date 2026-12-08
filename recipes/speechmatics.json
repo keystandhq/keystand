@@ -1,0 +1,67 @@
+{
+  "envVar": "SPEECHMATICS_API_KEY",
+  "startUrl": "https://portal.speechmatics.com/manage-access",
+  "keysPage": "https://portal.speechmatics.com/manage-access",
+  "loginPatterns": [
+    "/login",
+    "/signup",
+    "/onboarding",
+    "auth.speechmatics.com",
+    "accounts.google.com"
+  ],
+  "steps": [
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create new key",
+      "note": "Opens the Create API Key dialog; the keys page is /settings/project/<id>/api-keys, reached by the manage-access redirect"
+    },
+    {
+      "action": "fill",
+      "selector": "input[name=\"name\"]",
+      "value": "{label}",
+      "note": "Name field"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Generate new key",
+      "mints": true,
+      "note": "Mints; 'Save your key' dialog shows it once in a textbox"
+    },
+    {
+      "action": "readKey",
+      "prefix": null,
+      "selector": null
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Done"
+    }
+  ],
+  "check": {
+    "url": "https://asr.api.speechmatics.com/v2/jobs",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "method": "GET",
+    "note": "bogus key 401, valid key 200 (live)"
+  },
+  "docs": [
+    "https://docs.speechmatics.com"
+  ],
+  "site": "speechmatics",
+  "domains": [
+    "portal.speechmatics.com",
+    "speechmatics.com",
+    "auth.speechmatics.com",
+    "asr.api.speechmatics.com"
+  ],
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-08T00:00:00Z",
+  "verified": {
+    "level": "minted",
+    "at": "2026-12-08",
+    "notes": "Live: Google SSO sign-up, onboarding questions answered neutrally (marketing consent left off); learn run minted a key; get --new minted a second, read after the mint, check valid. Revoke not pinned: key rows show only the name and the created date, so no row identity beyond the name."
+  }
+}

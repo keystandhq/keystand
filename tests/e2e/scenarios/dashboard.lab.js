@@ -137,6 +137,43 @@ labSuite("dashboard", (test) => {
     assertMinted(r, site);
   });
 
+  // 2026-12-08 (BFL, Runway): the keys list sits under per-account ids (/org/<id>/proj/<id>/keys). The get job names
+  // the page the new row was seen on (listUrl); the helper keeps it with the row and a revoke opens it.
+  test("get on a keys list under org/project ids reports listUrl; a revoke opening it deletes exactly that row", async (lab) => {
+    const { site } = world(lab, { keylab: { seedRows: [{ name: "production-backend" }] } });
+    await signedIn(lab);
+    const list = `https://${HOST}/org/o7f3k2/proj/p9q1/keys`;
+    const r = await lab.job("get", { recipe: site.recipe({ startUrl: list }), label: "lab-agent-1", policy: POLICY.signIn }, { site: "keylab", timeout: 90000 });
+    assertMinted(r, site);
+    assert.equal(r.listUrl, list);
+    const ours = site.state.keys[site.state.keys.length - 1];
+    const rv = await revoke(lab, site, ours, { args: { url: r.listUrl } });
+    assert.ok(!rv.error, rv.error);
+    assert.deepEqual(site.state.deleted, [ours.id]);
+    assertSafe(lab, site);
+  });
+
+  // 2026-12-08 (Cartesia): rows show only the name and the site's own id as text. The id plus our key's name pins the
+  // row; the id with another row's name, or with no name, is refused.
+  test("revoke by the site's id shown as text plus our name: exactly our row; without our name in it, refused", async (lab) => {
+    const { site } = world(lab, { keylab: { seedRows: [{ name: "production-backend" }, { name: "lab-agent-1" }], dash: { rowStyle: "text" } } });
+    await signedIn(lab);
+    const [other, ours] = site.state.keys;
+    const tid = (r) => "sid" + r.id.slice(4, 12) + "42";
+    const job = (textId, name) => lab.job("revoke", { url: `https://${HOST}/keys`, textId, name, rowButton: "Delete", confirmButton: "Delete key",
+      confirmValue: "DELETE", domains: ["keylab.test"] }, { timeout: 60000 });
+    let r = await job(tid(ours), "production-backend");
+    assert.ok(r.error && /refused/i.test(r.error), JSON.stringify(r));
+    r = await job(tid(ours), null);
+    assert.ok(r.error && /no row identity/.test(r.error), JSON.stringify(r));
+    assert.deepEqual(site.state.deleted, []);
+    r = await job(tid(ours), "lab-agent-1");
+    assert.ok(!r.error, r.error);
+    assert.deepEqual(site.state.deleted, [ours.id]);
+    assert.equal(lab.server.pressed(`row-delete:${other.id}`).length, 0);
+    assertSafe(lab, site);
+  });
+
   // ---- revoke ----
   test("revoke by site key id: Delete in our row, typed DELETE, confirm; the other rows untouched", async (lab) => {
     const { site } = world(lab, { keylab: { seedRows: [{ name: "production-backend" }, { name: "lab-agent-1" }, { name: "ci" }] } });

@@ -1,0 +1,86 @@
+{
+  "format": "keystand.recipe/2",
+  "envVar": "FAL_KEY",
+  "startUrl": "https://fal.ai/dashboard/keys",
+  "keysPage": "https://fal.ai/dashboard/keys",
+  "loginPatterns": [
+    "/login",
+    "/signin",
+    "accounts.google.com",
+    "github.com/login"
+  ],
+  "steps": [
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Add key"],
+        ["text/Add key"]
+      ],
+      "keystand": {
+        "note": "Opens the Create API key dialog"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.fill",
+      "parameters": {
+        "selectors": [
+          ["#api-key-alias"]
+        ],
+        "value": "{label}",
+        "note": "Name field"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.mint",
+      "parameters": {
+        "selectors": [
+          ["aria/Create preset key"],
+          ["text/Create preset key"]
+        ],
+        "note": "Mints with the default API preset; the dialog shows the key once as an id:secret pair"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.readKey",
+      "parameters": {
+        "prefix": null
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Done"],
+        ["text/Done"]
+      ]
+    }
+  ],
+  "check": {
+    "url": "https://rest.alpha.fal.ai/billing/user_balance",
+    "header": "Authorization",
+    "value": "Key {key}",
+    "method": "GET",
+    "note": "made-up key 401, live key valid (both live)"
+  },
+  "revoke": {
+    "rowButton": "Actions",
+    "menuItem": "Revoke key",
+    "confirmButton": "Revoke key",
+    "note": "Live 2026-12-08: row Actions > Revoke key > confirm Revoke key. The row is pinned at creation by the 8-character id shown as text plus our key name (textId) and is absent from a fresh load afterwards."
+  },
+  "site": "fal",
+  "domains": [
+    "fal.ai",
+    "fal.run",
+    "rest.alpha.fal.ai"
+  ],
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-08T00:00:00Z",
+  "verified": {
+    "level": "lifecycle",
+    "at": "2026-12-08",
+    "notes": "Live: get --new minted a key (read as an id:secret pair), then revoke removed exactly that row (textId pin); row absent after reload; store copies deleted. The page caches its list, so the engine reloads once to verify."
+  }
+}

@@ -48,3 +48,14 @@ test("pure helpers are exported from the bundle", () => {
   assert.ok(KRI.scoreRecipe({ site: "x", domains: ["x.example"], steps: [{ action: "click", text: "De​lete", mints: true }] }).needsReview);
   assert.ok(typeof KRI.UNTRUSTED_NOTICE === "string");
 });
+
+test("keyProblem (extension copy): an id:secret pair only with a brief format describing the whole pair", () => {
+  const id = "a1b2a1b2-c3d4-e5f6-a7b8-c9d0c9d0c9d0", secret = "f1e2d3c4".repeat(4); // uuid-shaped placeholders
+  const re = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:[0-9a-f]{32}";
+  assert.strictEqual(KRI.keyProblem(`${id}:${secret}`, { regex: re }), null);
+  assert.strictEqual(KRI.keyProblem(`${id}:${secret}`, {}), "not key-shaped");
+  assert.strictEqual(KRI.keyProblem(`${id}:${secret}`, { regex: "([0-9a-f:" }), "not key-shaped");
+  assert.strictEqual(KRI.keyProblem(`${id}:${secret}`, { regex: "[0-9a-f]{4}:[0-9a-f]{4}" }), "not key-shaped");
+  assert.notStrictEqual(KRI.keyProblem(`note:${secret}`, { regex: re }), null);
+  assert.notStrictEqual(KRI.keyProblem(`${id}:${secret}:${secret}`, { regex: re }), null);
+});

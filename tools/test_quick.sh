@@ -5,6 +5,7 @@
 #   tools/test_quick.sh                                   everything quick
 #   tools/test_quick.sh tests/deno/rotate_test.ts tests/test_rotate.py   ... plus the slow files you touched
 cd "$(dirname "$0")/.." || exit 1
+. tools/_tmpguard.sh
 deno_extra="" py_extra=""
 for f in "$@"; do
   case "$f" in
@@ -17,7 +18,7 @@ log=$(mktemp -d "${TMPDIR:-/tmp}/keystand-quick-XXXXXX")
 start=$(date +%s)
 # The three suites share the CPUs: 6 Deno files, 4 Python files and node's own pool at a time.
 # shellcheck disable=SC2086
-deno run --no-prompt --allow-read --allow-run tools/test.ts --quick --jobs 6 $deno_extra > "$log/deno.txt" 2>&1 &
+deno run --no-prompt --allow-read --allow-write --allow-run tools/test.ts --quick --jobs 6 $deno_extra > "$log/deno.txt" 2>&1 &
 deno_pid=$!
 # shellcheck disable=SC2086
 python3 tools/test_py.py --quick --jobs 4 $py_extra > "$log/python.txt" 2>&1 &
@@ -33,6 +34,7 @@ step node-check node --check extension/*.js
 step recipe-lint ./keystand-py recipe lint
 step schema python3 tools/schema_check.py
 step pii python3 tools/pii_check.py
+step access python3 tools/access_check.py
 for s in node:$node_pid python:$py_pid deno:$deno_pid; do
   name=${s%%:*} pid=${s#*:}
   if wait "$pid"; then

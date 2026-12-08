@@ -70,23 +70,78 @@ export function snapshotPage(opts?: SnapshotOpts): Snapshot {
   const attr = (el: any, a: string) => (el.getAttribute ? el.getAttribute(a) : null);
   const kids = (n: any): any[] => [...(n.childNodes || n.children || [])];
   const textOf = (n: any): string => (isText(n) ? String(n.data != null ? n.data : n.textContent || "") : "");
+  // A same-origin frame's document (an auth form in an iframe); null for another origin (not readable, not ours).
+  const frameDoc = (el: any): any => {
+    try {
+      const d = el.contentDocument;
+      return d && d.body ? d : null;
+    } catch (_) {
+      return null;
+    }
+  };
+  // What is drawn under n: an open shadow root's children (a slot shows what is assigned to it) instead of the light
+  // children, a same-origin frame's body, else the children. A closed shadow root is out of reach here and for the
+  // page-side click alike, so it stays unseen.
+  const rendered = (n: any): any[] => {
+    if (!isEl(n)) return kids(n);
+    const t = tag(n);
+    if (t === "iframe" || t === "frame") {
+      const d = frameDoc(n);
+      return d ? [d.body] : [];
+    }
+    if (t === "slot" && typeof n.assignedNodes === "function") {
+      try {
+        const a = n.assignedNodes({ flatten: true });
+        if (a && a.length) return [...a];
+      } catch (_) { /* its fallback content */ }
+    }
+    if (n.shadowRoot) return kids(n.shadowRoot);
+    return kids(n);
+  };
+  // Computed style through the element's own window (a frame has its own), cached per element.
+  const csCache = new Map<any, any>();
+  const cssOf = (el: any): any => {
+    if (csCache.has(el)) return csCache.get(el);
+    let cs: any = null;
+    try {
+      const view = el.ownerDocument && el.ownerDocument.defaultView;
+      if (view && typeof view.getComputedStyle === "function") cs = view.getComputedStyle(el);
+      else if (typeof g.getComputedStyle === "function" && g.document && el.ownerDocument === g.document) {
+        cs = g.getComputedStyle(el);
+      }
+    } catch (_) { /* not a real element */ }
+    csCache.set(el, cs);
+    return cs;
+  };
 
   const SKIP = new Set(["script", "style", "noscript", "template", "head", "meta", "link", "title"]);
-  const hidden = (el: any): boolean => {
+  // Hidden from everyone, with everything inside it: not rendered, or inert. aria-hidden alone is separate (see walk):
+  // an aria-hidden left on an app root by a modal library that never cleaned up hides nothing from a person.
+  const hardHidden = (el: any): boolean => {
     if (SKIP.has(tag(el))) return true;
     if (el.hasAttribute && (el.hasAttribute("hidden") || el.hasAttribute("inert"))) return true;
-    if (attr(el, "aria-hidden") === "true") return true;
     if (tag(el) === "input" && String(attr(el, "type") || "").toLowerCase() === "hidden") return true;
     const st = String(attr(el, "style") || "").replace(/\s+/g, "").toLowerCase();
-    if (st.includes("display:none") || st.includes("visibility:hidden")) return true;
-    if (typeof g.getComputedStyle === "function" && g.document && el.ownerDocument === g.document) {
-      try {
-        const cs = g.getComputedStyle(el);
-        if (cs.display === "none" || cs.visibility === "hidden") return true;
-      } catch (_) { /* not a real element */ }
+    if (st.includes("display:none")) return true;
+    const cs = cssOf(el);
+    if (cs && cs.display === "none") return true;
+    return false;
+  };
+  // visibility:hidden hides the element's own box and text, but not a descendant that sets visibility:visible again
+  // (CSS lets it): a layout that keeps its shell hidden until the app has drawn and shows the bars inside it (Jina's
+  // /api-dashboard toolbar, 2026-12-08). Such an element is skipped, its element children are still looked at.
+  const ownHidden = (el: any): boolean => {
+    const cs = cssOf(el);
+    if (cs && cs.visibility) return cs.visibility === "hidden" || cs.visibility === "collapse";
+    // no computed style (hand-built trees): the nearest inline visibility up the tree, as CSS inherits it
+    for (let n = el, i = 0; n && isEl(n) && i < 60; n = n.parentElement, i++) {
+      const m = /(?:^|;)visibility:(\w+)/.exec(String(attr(n, "style") || "").replace(/\s+/g, "").toLowerCase());
+      if (m) return m[1] === "hidden" || m[1] === "collapse";
     }
     return false;
   };
+  const ariaHidden = (el: any) => attr(el, "aria-hidden") === "true";
+  const hidden = (el: any): boolean => hardHidden(el) || ariaHidden(el);
 
   // id -> element, for aria-labelledby and <label for>
   const byId = new Map<string, any>();
@@ -99,13 +154,14 @@ export function snapshotPage(opts?: SnapshotOpts): Snapshot {
       const f = attr(n, "for");
       labelsFor.set(f, [...(labelsFor.get(f) || []), n]);
     }
-    for (const k of kids(n)) index(k);
+    for (const k of rendered(n)) index(k);
   })(root);
 
   const visibleText = (n: any): string => {
     if (isText(n)) return textOf(n);
     if (!isEl(n) || hidden(n)) return "";
-    return kids(n).map(visibleText).join(" ");
+    if (ownHidden(n)) return rendered(n).filter(isEl).map(visibleText).join(" ");
+    return rendered(n).map(visibleText).join(" ");
   };
 
   const inputType = (el: any) => String(attr(el, "type") || "text").toLowerCase();
@@ -243,6 +299,97 @@ export function snapshotPage(opts?: SnapshotOpts): Snapshot {
     "switch",
   ]);
 
+  // Controls with no control role: an <a> with no href and a click handler (Zilliz's "Continue with Google"), a
+  // div/span/li a script made clickable (Quasar's q-item: role=listitem, tabindex=0, cursor:pointer). Taken as a
+  // button (a link for <a>) when it says it is clickable — an onclick attribute, tabindex >= 0, or where a pointer
+  // cursor starts — holds no real control itself (that one gets the ref) and has a short name.
+  const CTL_SEL = new Set(["a", "button", "input", "select", "textarea", "summary"]);
+  const CTL_ROLES = new Set(["button", "link", "menuitem", "tab", "checkbox", "switch", "option", "radio", "textbox"]);
+  const UPGRADABLE = new Set(["listitem", "img", "paragraph", "group", "generic"]);
+  const NOT_CLICKISH = new Set([
+    "html",
+    "body",
+    "main",
+    "nav",
+    "section",
+    "header",
+    "footer",
+    "form",
+    "table",
+    "ul",
+    "ol",
+    "label",
+    "slot",
+    "iframe",
+    "frame",
+  ]);
+  const isCtl = (el: any): boolean => {
+    const t = tag(el);
+    if (t === "a") return attr(el, "href") != null;
+    if (t === "input") return String(attr(el, "type") || "").toLowerCase() !== "hidden";
+    if (CTL_SEL.has(t)) return true;
+    const r = squash(attr(el, "role") || "").split(" ")[0];
+    return CTL_ROLES.has(r);
+  };
+  const hasCtl = (n: any, budget = { left: 400 }): boolean => {
+    for (const k of rendered(n)) {
+      if (!isEl(k) || budget.left-- <= 0) continue;
+      if (isCtl(k) || hasCtl(k, budget)) return true;
+    }
+    return false;
+  };
+  const pointerStart = (el: any): boolean => {
+    const cs = cssOf(el);
+    if (!cs || cs.cursor !== "pointer") return false;
+    const p = el.parentElement;
+    const pcs = p ? cssOf(p) : null;
+    return !pcs || pcs.cursor !== "pointer";
+  };
+  const clickish = (el: any): boolean => {
+    if (NOT_CLICKISH.has(tag(el)) || el.shadowRoot) return false;
+    const ti = attr(el, "tabindex");
+    const says = attr(el, "onclick") != null || (ti != null && /^\d+$/.test(String(ti).trim())) || pointerStart(el);
+    if (!says || hasCtl(el)) return false;
+    const nm = squash(attr(el, "aria-label") || "") || squash(visibleText(el)) || squash(attr(el, "title") || "");
+    return nm.length > 0 && nm.length <= 80;
+  };
+  // A menu item a UI kit draws without a role (Kimi console's row "Actions" menu, 2026-12-08: the items never showed in
+  // snapshots): a Radix collection item, or an element whose own class names a menu/dropdown item or option
+  // (ant-dropdown-menu-item, x-dropdown-menu-item, arco-dropdown-option), holding no real control and a short name.
+  const MENU_ITEM_CLS = /(^|\s)[\w-]*(menu|dropdown)[-_]*(menu[-_]*)?(item|option)(?![\w-])/i;
+  const menuItemish = (el: any): boolean => {
+    if (NOT_CLICKISH.has(tag(el)) || el.shadowRoot) return false;
+    const cls = typeof el.className === "string" ? el.className : attr(el, "class") || "";
+    if (attr(el, "data-radix-collection-item") == null && !MENU_ITEM_CLS.test(cls)) return false;
+    if (hasCtl(el)) return false;
+    const nm = squash(attr(el, "aria-label") || "") || squash(visibleText(el)) || squash(attr(el, "title") || "");
+    return nm.length > 0 && nm.length <= 80;
+  };
+  // An open modal (aria-modal, or a <dialog> shown with showModal): then aria-hidden on the rest of the page is real
+  // (the modal covers it) and is kept. With no modal open, an aria-hidden container that holds controls is walked.
+  let modalOpen: boolean | null = null;
+  const anyModal = (): boolean => {
+    if (modalOpen !== null) return modalOpen;
+    modalOpen = false;
+    const shown = (el: any) => !el.getClientRects || el.getClientRects().length > 0;
+    const look = (n: any, depth: number) => {
+      if (modalOpen || depth > 60 || !isEl(n) || hardHidden(n)) return;
+      let modal = attr(n, "aria-modal") === "true";
+      if (!modal && tag(n) === "dialog" && n.hasAttribute && n.hasAttribute("open")) {
+        try {
+          modal = typeof n.matches === "function" && n.matches(":modal");
+        } catch (_) { /* old engine */ }
+      }
+      if (modal && shown(n) && !ownHidden(n)) {
+        modalOpen = true;
+        return;
+      }
+      for (const k of rendered(n)) look(k, depth + 1);
+    };
+    look(root, 0);
+    return modalOpen;
+  };
+
   const nameOf = (el: any, role: string): string => {
     const al = squash(attr(el, "aria-label") || "");
     if (al) return al;
@@ -334,12 +481,20 @@ export function snapshotPage(opts?: SnapshotOpts): Snapshot {
       const t = squash(textOf(n));
       return t ? [{ text: t }] : [];
     }
-    if (!isEl(n) || hidden(n)) return [];
+    if (!isEl(n) || hardHidden(n)) return [];
+    if (ariaHidden(n) && (anyModal() || !hasCtl(n))) return [];
+    if (ownHidden(n)) {
+      const out: Item[] = [];
+      for (const k of rendered(n)) if (isEl(k)) out.push(...walk(k));
+      return out;
+    }
     count++;
-    const role = roleOf(n);
+    let role = roleOf(n);
+    if ((!role || UPGRADABLE.has(role)) && menuItemish(n)) role = "menuitem";
+    else if ((!role || UPGRADABLE.has(role)) && clickish(n)) role = tag(n) === "a" ? "link" : "button";
     const childItems = (): Item[] => {
       const out: Item[] = [];
-      for (const k of kids(n)) {
+      for (const k of rendered(n)) {
         for (const it of walk(k)) {
           const last = out[out.length - 1];
           if ("text" in it && last && "text" in last) last.text = squash(last.text + " " + it.text);
@@ -376,7 +531,20 @@ export function snapshotPage(opts?: SnapshotOpts): Snapshot {
       const txt = FROM_CONTENT.has(role) ? clip(mask(squash(visibleText(n))), 100) : "";
       if (txt) sels.push([`text/${txt}`]);
       const css = cssFor(n);
-      if (css) sels.push([css]);
+      // inside an open shadow root: a pierce/ selector; inside a same-origin frame: a chain (the frame, then the
+      // element in its document), the v2 recipe selector forms replay already reads
+      let shadow = false, frame: any = null;
+      try {
+        const rn = n.getRootNode ? n.getRootNode() : null;
+        shadow = !!(rn && rn.host);
+        const od = n.ownerDocument;
+        frame = doc && od && od !== doc && od.defaultView ? od.defaultView.frameElement : null;
+      } catch (_) { /* hand-built trees */ }
+      const fcss = frame ? cssFor(frame) : null;
+      if (css && !(frame && !fcss)) {
+        const last = shadow ? `pierce/${css}` : css;
+        sels.push(frame ? [fcss!, last] : [last]);
+      }
       // opener: it says it opens a menu or dialog (the helper's mint gate lets a plain click through)
       const pop = attr(n, "aria-haspopup");
       const opener = (pop != null && pop !== "false") || attr(n, "aria-expanded") != null;
@@ -391,6 +559,12 @@ export function snapshotPage(opts?: SnapshotOpts): Snapshot {
   };
 
   const items = root ? walk(root) : [];
+  // Portals some libraries append to <html> itself, after <body>: shown like any other part of the page.
+  if (!o.root && doc && doc.documentElement && root === doc.body) {
+    for (const k of kids(doc.documentElement)) {
+      if (isEl(k) && k !== doc.body && tag(k) !== "head") items.push(...walk(k));
+    }
+  }
   const yq = (s: string) => '"' + s.replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
   const lines: string[] = [];
   const emit = (it: Item, depth: number) => {

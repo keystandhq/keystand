@@ -15,6 +15,7 @@ import { EMAIL_RE, ENVVAR_RE, KEY_RE, UUID_RE } from "../core/patterns.ts";
 import { fillProblem } from "../core/fillrules.ts";
 import { inPreferredOrder, parseAlt } from "../core/recipe/selectors.ts";
 import { FORMAT_V2 } from "../core/recipe/types.ts";
+import { SENDER_DOMAIN_RE } from "../core/signin.ts";
 import { type Obj } from "./hooks.ts";
 
 export interface RefInfo {
@@ -40,6 +41,11 @@ export interface LearnState {
   steps: Obj[];
   minted: boolean; // the mint click happened
   keySeen: boolean; // readKey found a key after it
+  // the recorded mint made nothing the extension could see: no key read, no key-like text, no new row (learn undo may
+  // then drop it)
+  mintEmpty?: boolean;
+  // the emailed sign-in code's sender domain `keystand signin` found by itself: the recipe's signIn.emailCode.from
+  emailFrom?: string;
   startedAt: string;
 }
 
@@ -200,6 +206,7 @@ export function buildRecipe(st: LearnState, o: { envVar?: string | null; now?: n
     ...(st.priors.keysPage ? { keysPage: st.priors.keysPage } : {}),
     steps,
     ...(st.priors.check ? { check: st.priors.check } : {}),
+    ...(st.emailFrom && SENDER_DOMAIN_RE.test(st.emailFrom) ? { signIn: { emailCode: { from: st.emailFrom } } } : {}),
     learnedBy: "agent",
     learnedAt: at,
     verified: {

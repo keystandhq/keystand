@@ -73,6 +73,102 @@ function looksLikeLogin() {
   const signedIn = ctrls.some((b) => /^(sign ?out|log ?out|logout|signout)\b/i.test(label(b)));
   const navLinks = [...document.querySelectorAll("nav a, [role=navigation] a, aside a, nav button, aside button")].filter(visible).length;
   const appPage = !loginUrl && (signedIn || navLinks >= 4);
+  // A page whose path IS a sign-in path (/signin, /sign-in, /login, /log-in, /auth; after a locale or an auth/account
+  // folder at most; any query: Weaviate's /signin?next=...) is a login page even when its form isn't in the page's own
+  // DOM (drawn in a same-origin frame, or not drawn yet), unless it shows a signed-in app (Sign out, app navigation).
+  let loginPath = false;
+  try {
+    loginPath = /^(?:\/[a-z]{2}(?:-[a-z]{2})?)?(?:\/(?:auth|account|accounts|u|users?|identity|id))?\/(?:log-?in|sign-?in|auth)\/?$/i
+      .test(new URL(String(location.href)).pathname);
+  } catch (_) { /* no URL */ }
+  if (loginPath && !signedIn && navLinks < 4) return true;
+  // A sign-in dialog over an app page (Jina: "Log in" opens a modal with "Continue with Google" and an email field).
+  // An open, visible, non-cookie dialog that asks to sign in (its heading, label, a short line of its own text, a
+  // sign-in button, or a provider button that itself says "Log in with ...") and offers a provider button, or an email
+  // field with its own Continue / Sign in button. An "add integration" dialog with a "Connect GitHub" button doesn't ask
+  // to sign in, so it isn't one. Since 2026-12-08 the dialog may also be a plain fixed overlay with no role at all, or
+  // sit in an open shadow root; the provider control may be a div or span with a click handler; icon-font glyph names
+  // inside a control ("login", "arrow_forward") are not part of its label.
+  const SSO_D = /^(continue|sign ?in|log ?in|login|sign ?up) (with|using|via) (google|github|gitlab|email|sso|microsoft|apple|azure|passkey)( account)?$/i;
+  const ASK_D = /^(log ?in|sign ?in|login|sign ?up|create (an|your) account|welcome( back)?)\b|\b(log ?in|sign ?in|sign ?up) to\b/i;
+  const NEXT_D = /^(continue|next|sign ?in|log ?in|login|continue with email|sign ?in with email|log ?in with email|send (code|link|magic link))$/i;
+  const ICON = '[aria-hidden="true"], svg, .material-icons, .material-icons-outlined, .material-icons-round, .material-symbols-outlined, .material-symbols-rounded, .q-icon, i[class*=icon], i[class*="fa-"]';
+  const plain = (el) => { // the control's own words, icon-font glyph names left out
+    let icon = null;
+    try { icon = el.querySelector(ICON); } catch (_) { /* old engine */ }
+    if (!icon) return el.innerText;
+    const parts = [];
+    const walk = (n) => {
+      for (const c of n.childNodes || []) {
+        if (c.nodeType === 3) parts.push(c.textContent);
+        else if (c.nodeType === 1 && !c.matches(ICON) && visible(c)) walk(c);
+      }
+    };
+    walk(el);
+    return parts.join(" ");
+  };
+  const name = (b) => norm(b.getAttribute("aria-label") || plain(b) || b.value || b.title);
+  // the light DOM and every open shadow root under it
+  const deep = (sel, root) => {
+    const out = [];
+    const visit = (r, depth) => {
+      try { out.push(...r.querySelectorAll(sel)); } catch (_) { return; }
+      if (depth > 6) return;
+      for (const x of r.querySelectorAll("*")) if (x.shadowRoot) visit(x.shadowRoot, depth + 1);
+    };
+    visit(root || document, 0);
+    return out;
+  };
+  const up = (el) => el.parentElement || (el.getRootNode && el.getRootNode() !== el && el.getRootNode().host) || null;
+  const CTL_D = "button, a, [role=button], [role=link], input[type=submit], [onclick], [tabindex]:not([tabindex^='-'])";
+  const DIALOG_SEL = '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]';
+  const cs = (el) => { try { return typeof getComputedStyle === "function" ? getComputedStyle(el) : null; } catch (_) { return null; } };
+  // the controls under root: real ones, and a div / span / li a script made clickable (where a pointer cursor starts)
+  // whose short text names a provider or Continue (Vue/React click handlers leave no attribute behind)
+  const ctls = (root) => {
+    const real = deep(CTL_D, root);
+    const soft = deep("div, span, li", root).filter((el) => {
+      if (real.includes(el) || String(el.textContent || "").length > 80) return false;
+      const t = name(el);
+      if (!SSO_D.test(t) && !NEXT_D.test(t)) return false;
+      const a = cs(el), p = el.parentElement ? cs(el.parentElement) : null;
+      return !!a && a.cursor === "pointer" && !(p && p.cursor === "pointer") && !el.querySelector(CTL_D);
+    });
+    return [...real, ...soft];
+  };
+  // A plain overlay: the nearest position:fixed ancestor of a provider or Continue control, at least 200 x 120 and not
+  // a page bar (header, nav, footer).
+  const overlayOf = (el) => {
+    for (let n = up(el), i = 0; n && n !== document.body && n !== document.documentElement && i < 25; n = up(n), i++) {
+      const st = cs(n);
+      if (!st || st.position !== "fixed") continue;
+      if (n.closest && n.closest("header, nav, footer, [role=banner], [role=navigation], [role=contentinfo]")) return null;
+      let r = null;
+      try { r = n.getBoundingClientRect(); } catch (_) { return null; }
+      return r && r.width >= 200 && r.height >= 120 ? n : null;
+    }
+    return null;
+  };
+  const boxes = new Set(deep(DIALOG_SEL));
+  // (a signed-in page's own overlays, with a visible Sign out, are never taken for one)
+  for (const b of signedIn ? [] : ctls()) {
+    if (!visible(b) || !(SSO_D.test(name(b)) || NEXT_D.test(name(b)))) continue;
+    if (b.closest && b.closest(DIALOG_SEL)) continue;
+    const o = overlayOf(b);
+    if (o) boxes.add(o);
+  }
+  for (const d of boxes) {
+    if (!visible(d) || /cookie|consent|tracking technologies/i.test(String(d.innerText || "").slice(0, 3000))) continue;
+    const dc = ctls(d).filter(visible);
+    const heads = deep("h1, h2, h3, h4, [role=heading], legend", d).filter(visible).map((h) => norm(h.innerText));
+    const lines = deep("p, div, span, label", d).filter((x) => visible(x) && !(x.children || []).length)
+      .map((x) => norm(x.innerText)).filter((t) => t && t.length <= 80);
+    const asks = heads.some((t) => ASK_D.test(t)) || lines.some((t) => ASK_D.test(t)) || ASK_D.test(norm(d.getAttribute("aria-label") || ""))
+      || dc.some((b) => /^(sign ?in|log ?in|login|sign ?up)$/i.test(name(b)) || /^(sign ?in|log ?in|login|sign ?up) (with|using|via) /i.test(name(b)));
+    if (!asks || deep('input[type="password"]', d).filter(visible).some((el) => /new-password|\bnew\b|old|confirm|change/i.test([el.name, el.id, el.getAttribute("autocomplete")].join(" ")))) continue;
+    const em = deep('input[type=email], input[autocomplete~=email], input[autocomplete~=username], input[name=email]', d).filter(visible);
+    if (dc.some((b) => SSO_D.test(name(b))) || (em.length === 1 && dc.some((b) => NEXT_D.test(name(b))))) return true;
+  }
   const pw = [...document.querySelectorAll('input[type="password"]')].filter(visible);
   if (pw.length) {
     if (loginUrl) return true;
@@ -107,6 +203,30 @@ function looksLikeLogin() {
     if (scope && [...scope.querySelectorAll("button, input[type=submit], [role=button]")].filter(visible).some((b) => NEXT.test(label(b)))) return true;
   }
   return false;
+}
+
+// Until the page stops adding elements (no element added for `quiet` ms) and is at least `minAge` ms old, at most
+// `max` ms; resolves with the ms waited. A single-page app often draws its bars after the main content (a toolbar that waits for the user/auth
+// fetch: Jina's /api-dashboard, 2026-12-08), so a snapshot taken at the first refs missed them. Reads nothing.
+function domSettled(o) {
+  const quiet = (o && o.quiet) || 400, max = (o && o.max) || 1500, minAge = (o && o.minAge) || 0;
+  // a page loaded moments ago may still be fetching what its bars show: not before it is minAge ms old (or max)
+  const age = () => { try { return performance.now(); } catch (_) { return Infinity; } };
+  return new Promise((resolve) => {
+    const t0 = Date.now();
+    let last = t0, mo = null;
+    try {
+      mo = new MutationObserver((recs) => {
+        for (const r of recs) for (const n of r.addedNodes || []) if (n.nodeType === 1) { last = Date.now(); return; }
+      });
+      mo.observe(document.documentElement || document, { childList: true, subtree: true });
+    } catch (_) { resolve(0); return; }
+    const tick = () => {
+      const now = Date.now();
+      if ((now - last >= quiet && age() >= minAge) || now - t0 >= max) { mo.disconnect(); resolve(now - t0); } else setTimeout(tick, 100);
+    };
+    setTimeout(tick, 100);
+  });
 }
 
 // A cheap picture of the page, to tell "the click did nothing" from "something happened".
@@ -182,9 +302,12 @@ function doStep(step) {
   // look in shadow roots only when the light DOM had no match at all: any other button on the page hid a labelled
   // button in a shadow root; click lab 2026-12-07.) Light-DOM matches come first, so a selector step that matched in
   // the light DOM before still takes the same element.
+  // Same-origin frames too (an auth form in an iframe the snapshot shows with refs), after the page's own matches;
+  // a frame of another origin has no readable document and is never entered.
   const deepQuery = (sel) => {
     const out = [];
     try { out.push(...document.querySelectorAll(sel)); } catch (_) { return []; }
+    const frames = [];
     const walk = (r) => {
       let all = [];
       try { all = r.querySelectorAll("*"); } catch (_) { return; }
@@ -193,9 +316,17 @@ function doStep(step) {
           try { out.push(...el.shadowRoot.querySelectorAll(sel)); } catch (_) {}
           walk(el.shadowRoot);
         }
+        if (el.tagName === "IFRAME" || el.tagName === "FRAME") frames.push(el);
       }
     };
     walk(document);
+    for (let i = 0; i < frames.length && i < 20; i++) {
+      let d = null;
+      try { d = frames[i].contentDocument; } catch (_) {}
+      if (!d || !d.documentElement) continue;
+      try { out.push(...d.querySelectorAll(sel)); } catch (_) { continue; }
+      walk(d);
+    }
     return out;
   };
   // Remember key-like strings already on the page so readKey can spot the new one.
@@ -358,7 +489,7 @@ function doStep(step) {
     if (step.autoConfirm != null) window.__ksAutoConfirm = step.autoConfirm;
     // What this click visibly opens (menus/popovers/dialogs): diagnostics for a press that opens and
     // instantly closes again (Base UI row menus toggle on click), and the guard for the plain branch below.
-    const OPENABLE = '[role=menu], [role=listbox], [role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]';
+    const OPENABLE = '[role=menu], [role=listbox], [role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open], .ant-dropdown, [data-radix-popper-content-wrapper]';
     const openNow = () => [...document.querySelectorAll(OPENABLE)].filter(visible).length;
     const openBefore = openNow();
     // The dialog the create click sits in: readKey/revealKey look there when the dialog shows the new key in place
@@ -416,6 +547,12 @@ function doStep(step) {
       // listbox, or dialog, the trailing click() would close it again. The arming click in listKeyRows
       // avoids this via the trigger's aria-expanded; controls without that attribute get the same guard
       // by counting what opened.
+      // The pointer arrives first, as a real one does (over/enter, then move): a hover-trigger dropdown (Ant Design's
+      // default, Kimi console's row "Actions", 2026-12-08) opens on mouseenter and ignores the press.
+      el.dispatchEvent(new P("pointerover", { ...o, ...p, buttons: 0 }));
+      el.dispatchEvent(new P("pointerenter", { ...o, ...p, buttons: 0, bubbles: false }));
+      el.dispatchEvent(new MouseEvent("mouseover", { ...o, buttons: 0 }));
+      el.dispatchEvent(new MouseEvent("mouseenter", { ...o, buttons: 0, bubbles: false }));
       el.dispatchEvent(new P("pointermove", { ...o, ...p, buttons: 0 }));
       el.dispatchEvent(new P("pointerdown", { ...o, ...p }));
       el.dispatchEvent(new MouseEvent("mousedown", o));
@@ -744,7 +881,13 @@ function readKey(step) {
     const row = window.__ksNewRow;
     return row && row.isConnected ? pick(collect(row)) : null;
   };
-  const order = step.rowScope ? [fromRow, fromDialog] : [fromDialog, fromRow];
+  // The elements that showed a masked value right before a reveal click after the mint (KR6.markMasked): a key now in
+  // one of them replaced the mask, so it appeared after the mint (Hyperbolic's eye button). Only those elements.
+  const fromUnmasked = () => {
+    const mk = Array.isArray(window.__ksMaskedEls) ? window.__ksMaskedEls.filter((el) => el && el.isConnected) : [];
+    return mk.length ? pick(mk.flatMap(collect)) : null;
+  };
+  const order = step.rowScope ? [fromRow, fromDialog, fromUnmasked] : [fromDialog, fromRow, fromUnmasked];
   for (const f of order) {
     const k = f();
     if (k) return done(k);
@@ -787,6 +930,7 @@ function markPreMint(a) {
   window.__ksPreHidden = new WeakSet(els.filter(hiddenNow));
   window.__ksMintBox = null;
   window.__ksNewRow = null;
+  window.__ksMaskedEls = null;
   window.__ksRevealCopy = false;
   window.__ksClipMark = (window.__keystandClip || []).length;
   const all = [];
@@ -975,7 +1119,7 @@ function revealKey(r) {
 // can swallow the new key into "already seen" and readKey then refuses it as not new.
 function clearRunState() {
   const gone = [];
-  for (const k of ["__ksBaseline", "__ksPreMint", "__ksPreEls", "__ksMintBox", "__ksPendingSelect", "__ksRevealCopy"]) {
+  for (const k of ["__ksBaseline", "__ksPreMint", "__ksPreEls", "__ksMintBox", "__ksMaskedEls", "__ksPendingSelect", "__ksRevealCopy"]) {
     if (k in window) { delete window[k]; gone.push(k); }
   }
   return { cleared: gone };
@@ -1000,7 +1144,7 @@ function describePage() {
   // Tag + disabled state, so a dead click is diagnosable from look alone (a disabled control still looks clickable).
   const tag = (el) => el.tagName.toLowerCase().replace(/^(\w*)$/, "<$1>") + (el.getAttribute("role") ? `[${el.getAttribute("role")}]` : "");
   const dead = (el) => { try { return el.disabled || el.getAttribute("aria-disabled") === "true" || el.closest("[aria-disabled=true], [data-disabled=true]") != null; } catch (_) { return false; } };
-  const clickables = [...new Set([...document.querySelectorAll("button, a, [role=button], [role=menuitem], [role=tab], input[type=submit], summary")]
+  const clickables = [...new Set([...document.querySelectorAll("button, a, [role=button], [role=menuitem], [role=menuitemradio], [role=menuitemcheckbox], [role=tab], input[type=submit], summary, .ant-dropdown-menu-item, [data-radix-collection-item], [class*=dropdown-menu-item], [class*=dropdown-item], [class*=dropdown-option]")]
     .filter(visible).map((el) => (dead(el) ? `${label(el)} ${tag(el)} DISABLED` : `${label(el)} ${tag(el)}`)).filter((l) => l.replace(/<\w+>(\[\w+\])?/, "").trim())
   )].slice(0, 120).map(mask);
   const inputs = [...document.querySelectorAll("input:not([type=hidden]), textarea, select")].filter(visible).map((el) => ({
@@ -1092,11 +1236,16 @@ async function listKeyRows(opts) {
       t.dispatchEvent(new MouseEvent("mousemove", o));
     }
   };
+  // opts.pageOnly (a run's "before"/"after" pictures, and newRow): the page's own list only, never what an open
+  // dialog shows (the create dialog's masked key, a presets table inside it): those are not key rows.
+  const pageOnly = !!(opts && (opts.pageOnly || opts.newRow));
+  const DIALOG = '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]';
+  const inDialog = (el) => pageOnly && !!el.closest(DIALOG);
   // Smallest visible elements whose text contains exactly one masked key
   // (the prefix and the dots are often in separate text nodes).
   const hits = [...document.body.querySelectorAll("*")].filter((el) =>
     el.offsetParent !== null && masks(el.innerText).length === 1 &&
-    ![...el.children].some((c) => masks(c.innerText).length));
+    ![...el.children].some((c) => masks(c.innerText).length) && !inDialog(el));
   const reactKey = (el) => {
     const f = Object.keys(el).find((k) => k.startsWith("__reactFiber$"));
     for (let fib = f && el[f], i = 0; fib && i < 12; fib = fib.return, i++) {
@@ -1124,7 +1273,7 @@ async function listKeyRows(opts) {
       return !!span || (EMPTY.test(t) && t.length < 200 && !el.querySelector("button, [role=button], a[href]"));
     };
     const cands = [...document.body.querySelectorAll("tbody > tr, [role=row]")].filter((el) =>
-      visible(el) && !el.querySelector("th, [role=columnheader]") && (el.innerText || "").trim() && !emptyRow(el));
+      visible(el) && !el.querySelector("th, [role=columnheader]") && (el.innerText || "").trim() && !emptyRow(el) && !inDialog(el));
     for (const el of cands) if (!cands.some((o) => o !== el && el.contains(o))) found.push([el, null]);
   }
   const rows = [];
@@ -1162,6 +1311,16 @@ async function listKeyRows(opts) {
           .replace(/\s+/g, " ").trim().slice(0, 60)).filter((s) => s),
     });
   }
+  // The site's own key id shown only as text (Cartesia's shortened internal id): tokens of the row's text that look
+  // like an id (6-40 characters, letters and at least two digits, no mask bullets, not a date or a duration) and
+  // that no other row shows. Kept apart from `ids` (attribute ids): the helper decides whether one may pin the row
+  // (never our own label, never any piece of the key), and a revoke by it also needs our key's name in the row.
+  const TOKEN = /^[A-Za-z0-9][A-Za-z0-9_\-]*(?:…|\.{3})?[A-Za-z0-9_\-]*$/;
+  const tokensOf = (t) => [...new Set(String(t || "").split(/[\s()\[\],;:|"'<>]+/).map((x) => x.replace(/[.]+$/, "")))]
+    .filter((x) => x.length >= 6 && x.length <= 40 && TOKEN.test(x) && /[A-Za-z]/.test(x) && (x.match(/\d/g) || []).length >= 2
+      && !/^\d{4}-\d{2}/.test(x) && !/^\d+(?:[a-z]{1,4})$/i.test(x) && !/\[KEY/.test(x));
+  for (const r of rows) r.textIds = tokensOf(r.text);
+  for (const r of rows) r.textIds = r.textIds.filter((x) => rows.filter((o) => o.text.includes(x)).length === 1).slice(0, 4);
   if (opts && opts.newRow) {
     // After a mint: mark the ONE row that isn't in the pre-mint list (opts.newRow.before, background.js's "before"
     // rows) as window.__ksNewRow, for revealKey {scope: "row"} and
@@ -1169,7 +1328,11 @@ async function listKeyRows(opts) {
     // Only an id carried by this one row identifies it (as background.js newRowsOf).
     const prev = Array.isArray(opts.newRow.before) ? opts.newRow.before : [];
     const own = (r) => r.ids.filter((i) => !i.includes("[KEY-LIKE") && rows.filter((o) => o.ids.includes(i)).length === 1);
-    const same = (p, r) => own(r).some((i) => p.ids.includes(i)) || (p.display === r.display && p.text === r.text);
+    // relative times tick between two looks ("2 minutes ago"): not a new row (background.js rowStable, same rule)
+    const VOL = /\b(?:just now|right now|(?:about |almost |over |less than )?(?:a few|an?|one|\d+)\s*(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?|w|wks?|weeks?|mo|mos|months?|y|yrs?|years?)\s+ago)\b/gi;
+    const stable = (t) => String(t || "").replace(VOL, "~");
+    const same = (p, r) => own(r).some((i) => (p.ids || []).includes(i)) || (p.display === r.display && stable(p.text) === stable(r.text))
+      || (r.textIds || []).some((t) => (p.textIds || []).includes(t));
     let fresh = rows.filter((r) => !prev.some((p) => same(p, r)));
     fresh = fresh.filter((r) => !fresh.some((o) => o !== r && r.el.contains(o.el)));
     const label = String(opts.newRow.label || "").replace(/\s+/g, "");
@@ -1197,10 +1360,13 @@ async function listKeyRows(opts) {
       }
       return "";
     };
-    const by = want.siteKeyId ? "siteKeyId" : want.display ? "display" : want.rowText ? "rowText" : null;
+    const by = want.siteKeyId ? "siteKeyId" : want.display ? "display" : want.rowText ? "rowText" : want.textId ? "textId" : null;
     if (!by) return { clicked: false, reason: "no row identity" };
+    // textId (the site's key id shown only as text) never pins a row alone: our key's name must be in that row too
+    if (by === "textId" && !want.name) return { clicked: false, reason: "a text id needs the key's name" };
     const matches = rows.filter((r) => (by === "siteKeyId" ? idOf(r) === want.siteKeyId
-      : by === "display" ? r.display === want.display : squash(r.text).includes(squash(want.rowText))));
+      : by === "display" ? r.display === want.display : by === "textId" ? (r.textIds || []).includes(want.textId)
+      : squash(r.text).includes(squash(want.rowText))));
     if (matches.length !== 1) return { clicked: false, reason: `${matches.length} rows match` };
     const row = matches[0];
     // A "row" that holds or sits inside another row is not one key's row (an over-wide climb).
@@ -1228,6 +1394,9 @@ async function listKeyRows(opts) {
     };
     if (want.name && !has(row.el.innerText || row.text, want.name) && rows.some((r) => r !== row && has(r.el.innerText || r.text, want.name))) {
       return { clicked: false, reason: "another row shows our key's name" };
+    }
+    if (by === "textId" && (!has(row.el.innerText || row.text, want.name) || rows.some((r) => r !== row && has(r.el.innerText || r.text, want.name)))) {
+      return { clicked: false, reason: "the row with that id doesn't show our key's name (alone)" };
     }
     const norm = (x) => (x || "").replace(/\s+/g, " ").trim().toLowerCase();
     const alts = (Array.isArray(want.text) ? want.text : [want.text]).map(norm).filter(Boolean);
@@ -1291,7 +1460,9 @@ async function listKeyRows(opts) {
     if (!btn) return { clicked: false, reason: "no matching button in that row" };
     // Context for revokeStep: our row, its name and display, every other row's name/display, the dialogs and
     // menus already open (so the confirmation this click opens is told apart from anything stale).
-    const DSEL = '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open], .ant-popconfirm, .ant-popover, .ant-modal-confirm, [role=menu], [role=listbox], .r8-dialog';
+    // (the menu containers UI kits draw: kept the same as revokeStep's MENU_SEL)
+    const DSEL = '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open], .ant-popconfirm, .ant-popover, .ant-modal-confirm, [role=menu], [role=listbox], .r8-dialog, '
+      + '[data-radix-popper-content-wrapper], .ant-dropdown, [class*=dropdown-menu], [class*=DropdownMenu], [class*=dropdown__menu], [class*=dropdown-content]';
     window.__ksRevoke = {
       row: row.el, trigger: btn, display: row.display, name: want.name || leafName(row.el), rowName: leafName(row.el),
       others: rows.filter((r) => r !== row).map((r) => ({ display: r.display, name: leafName(r.el) })),
@@ -1299,6 +1470,9 @@ async function listKeyRows(opts) {
       // hidden and UNHIDES the same node on click — a pre-existing node isn't stale if it was hidden
       // before our click (that's the one that opened).
       pre: [...document.querySelectorAll(DSEL)].map((d) => ({ d, was: !!visible(d) })),
+      // <body>'s own children before the click: a kit that renders its menu into a portal it appends to <body> (Ant
+      // Design, Arco, Kimi's console) opens a NEW one, or shows one it had hidden (revokeStep's portal scope)
+      preBody: document.body ? [...document.body.children].map((d) => ({ d, was: !!visible(d) })) : [],
     };
     if (want.autoConfirm != null) window.__ksAutoConfirm = want.autoConfirm;
     const seen = (window.__ksDialogs || []).length;
@@ -1314,7 +1488,30 @@ async function listKeyRows(opts) {
       trig.dispatchEvent(new MouseEvent("mouseup", { ...o, buttons: 0 }));
       if (trig.getAttribute("aria-expanded") !== "true") btn.click();
     } else {
+      // The pointer arrives first (over/enter), as a real one does: a hover-trigger row menu (Ant Design's default;
+      // Kimi's "Actions", 2026-12-08) opens on mouseenter and ignores the click.
+      const o = { bubbles: true, cancelable: true, composed: true, view: window, button: 0, buttons: 0 };
+      const P = typeof PointerEvent === "function" ? PointerEvent : MouseEvent;
+      const p = { pointerId: 1, pointerType: "mouse", isPrimary: true };
+      btn.dispatchEvent(new P("pointerover", { ...o, ...p }));
+      btn.dispatchEvent(new P("pointerenter", { ...o, ...p, bubbles: false }));
+      btn.dispatchEvent(new MouseEvent("mouseover", o));
+      btn.dispatchEvent(new MouseEvent("mouseenter", { ...o, bubbles: false }));
       btn.click();
+      // A row MENU (the recipe has a menuItem) that neither the hover nor the click opened: the press a mouse makes,
+      // once (kits that open on pointerdown/mousedown and have no aria-haspopup). Never for a plain row button: that
+      // one acts on its click, and a second gesture could act twice.
+      if (want.menu) {
+        const menuOpen = () => [...document.querySelectorAll(DSEL)].some((d) => visible(d) && !window.__ksRevoke.pre.some((x) => x.d === d && x.was))
+          || (document.body ? [...document.body.children] : []).some((d) => visible(d) && !window.__ksRevoke.preBody.some((x) => x.d === d && x.was));
+        await new Promise((r) => setTimeout(r, 400));
+        if (!menuOpen() && btn.isConnected) {
+          btn.dispatchEvent(new P("pointerdown", { ...o, ...p, buttons: 1 }));
+          btn.dispatchEvent(new MouseEvent("mousedown", { ...o, buttons: 1 }));
+          btn.dispatchEvent(new P("pointerup", { ...o, ...p }));
+          btn.dispatchEvent(new MouseEvent("mouseup", o));
+        }
+      }
     }
     // Did the trigger's dialog actually open? Diagnoses a confirm step that finds nothing: expanded=false
     // means the synthetic click never opened it (trust-gated library); expanded=true means it opened but
@@ -1424,15 +1621,34 @@ async function revokeStep(a) { try { // self-contained wrapper (no module refs i
               : { ok: true, dialogs: (window.__ksDialogs || []).slice(seen) };
   };
   const ITEMS = "[role=menuitem], [role=option], [role=menuitemradio], button, a, [role=button], li";
+  // Inside a menu the row button opened (never in the row itself): the items UI kits draw without a control role too
+  // (Ant Design li.ant-dropdown-menu-item, Radix [data-radix-collection-item], a roleless div.x-dropdown-menu-item).
+  const MENU_ITEMS = ITEMS + ", .ant-dropdown-menu-item, [data-radix-collection-item], [class*=menu-item], [class*=menuitem], [class*=MenuItem], "
+    + "[class*=dropdown-item], [class*=dropdown-option], [class*=menu-option], [tabindex], div, span";
+  // The menu containers UI kits draw (kept the same as listKeyRows' DSEL)
+  const MENU_SEL = "[role=menu], [role=listbox], [data-radix-popper-content-wrapper], .ant-dropdown, [class*=dropdown-menu], [class*=DropdownMenu], "
+    + "[class*=dropdown__menu], [class*=dropdown-content]";
   if (a.kind === "menu") {
     let scopes = [];
     const id = ctx.trigger && ctx.trigger.getAttribute && ctx.trigger.getAttribute("aria-controls");
     if (id) { const m = document.querySelector(`[id="${id.replace(/"/g, "")}"]`); if (m && visible(m)) scopes = [m]; }
-    if (!scopes.length) scopes = fresh("[role=menu], [role=listbox], [data-radix-popper-content-wrapper], .ant-dropdown, " + BOX);
-    if (!scopes.length && ctx.row.isConnected) scopes = [ctx.row];
+    // (an item whose class merely contains "dropdown-menu", e.g. x-dropdown-menu-item, is not a menu of its own)
+    if (!scopes.length) scopes = fresh(MENU_SEL + ", " + BOX).filter((d) => !/(menu|dropdown)[-_]*(item|option)/i.test(String(d.className || "")));
+    // A portal the click appended to <body> (or showed again): the newest open menu, when it has no role or kit class
+    // we know (Kimi's console, 2026-12-08). Only one that holds the item's label counts; two of them is a refusal.
+    if (!scopes.length && Array.isArray(ctx.preBody) && document.body) {
+      const was = new Map(ctx.preBody.filter((x) => x.d && x.d.isConnected).map((x) => [x.d, x.was]));
+      scopes = [...document.body.children].filter((d) => {
+        if (!visible(d) || was.get(d) === true || CONSENT_TXT.test(d.innerText || "")) return false;
+        if (/^(SCRIPT|STYLE|LINK|META|NOSCRIPT|TEMPLATE)$/i.test(d.tagName)) return false;
+        return best([...d.querySelectorAll(MENU_ITEMS)].filter(visible)).length > 0;
+      });
+    }
+    const inRow = !scopes.length && ctx.row.isConnected;
+    if (inRow) scopes = [ctx.row];
     if (scopes.length > 1) return { ok: false, refuse: true, why: `${scopes.length} menus opened` };
     if (!scopes.length) return { ok: false, why: "no menu opened" };
-    const t = best([...scopes[0].querySelectorAll(ITEMS)].filter(visible));
+    const t = best([...scopes[0].querySelectorAll(inRow ? ITEMS : MENU_ITEMS)].filter(visible));
     if (t.length > 1) return { ok: false, refuse: true, why: `${t.length} menu items match` };
     if (!t.length) return { ok: false, why: "menu item not found" };
     // The item's effect is judged against what was open BEFORE the item click: the menu the row button opened is
@@ -1526,6 +1742,16 @@ function openDialogs() {
   return [...document.querySelectorAll(sel)].filter((el) => visible(el) && !CONSENT_TXT.test(el.innerText || "")).length;
 }
 
+// What is open right now that a click could have opened (menus, popovers, dialogs, and <body>'s own visible children,
+// where UI kits put their portals): the drive click keeps the work tab shown when this grew, because many menus close
+// as soon as the window loses focus (the human's tab coming back would close the menu the agent just opened). Counts
+// only; self-contained (serialised into the page).
+function openPopups() {
+  const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
+  const sel = '[role=menu], [role=listbox], [role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open], .ant-dropdown, [data-radix-popper-content-wrapper]';
+  return { open: [...document.querySelectorAll(sel)].filter(visible).length, kids: document.body ? [...document.body.children].filter(visible).length : 0 };
+}
+
 // Cloudflare account ids on dash.cloudflare.com (`cloudflare setup` when the token creator can't list accounts):
 // the account in the URL path and the account switcher's links. In-page, self-contained; reads hrefs and short link
 // text only, clicks nothing. cfAccountsFrom (background side) validates.
@@ -1562,7 +1788,7 @@ function cfAccountsFrom(raw) {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { KEY_SOURCE, keyRegExp, validateKey, clickUntil, looksLikeLogin, pageFingerprint, hasSelector, reauthHit,
-    doStep, checkPerms, readKey, markPreMint, revealKey, describePage, listKeyRows, revokeStep, openDialogs, findLink,
+  module.exports = { KEY_SOURCE, keyRegExp, validateKey, clickUntil, looksLikeLogin, domSettled, pageFingerprint, hasSelector, reauthHit,
+    doStep, checkPerms, readKey, markPreMint, revealKey, describePage, listKeyRows, revokeStep, openDialogs, openPopups, findLink,
     cfAccountLinks, cfAccountsFrom };
 }

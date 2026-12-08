@@ -84,7 +84,31 @@ export const REF: Record<string, Ref> = {
       ["keystand get cloudflare", "a Wrangler token plus CLOUDFLARE_ACCOUNT_ID, into ./.env"],
     ],
     exit: RESULT_EXIT,
-    related: ["list", "up", "sync", "revoke"],
+    related: ["plan", "list", "up", "sync", "revoke"],
+  },
+  plan: {
+    group: "get",
+    summary:
+      "Before a batch of gets: which sites Keystand can do end to end, and exactly what you must do first for the rest. It reads only what Keystand already knows: it never visits a site, never opens a tab and never makes a key.",
+    about:
+      "Each site lands in one group. **Ready**: a key Keystand already tracks is reused, or it signs in the way your settings allow and makes one. **You first**: steps only you can take, like adding a payment method, signing in yourself, or a setting only you can change. **Can't**: the site needs something Keystand never does (a phone code, a review by hand). **Not learned yet**: an agent has to learn the site first. Then one checklist, with nothing repeated: start the helper, the settings to change, the keys you'll approve.",
+    flags: [
+      ["<site|VAR>…", "Sites (`openai`) or the env var names your app reads (`FAL_KEY`, `OPENAI_API_KEY`)."],
+      ["--file F", "Read the list from a file: one site or variable name per line, `#` comments allowed."],
+      PROFILE,
+      J,
+    ],
+    examples: [
+      ["keystand plan openai groq fal anthropic"],
+      ["keystand plan --file keys.txt", "one name per line"],
+      ["keystand plan OPENAI_API_KEY FAL_KEY --json"],
+    ],
+    exit: [
+      ["0", "Every site is ready end to end and nothing needs you."],
+      ["2", "Some sites need you first, can't be done, or aren't learned yet. The checklist says what."],
+      ["1", "Error (the list file can't be read)."],
+    ],
+    related: ["get", "up", "settings", "learn"],
   },
   import: {
     group: "get",
@@ -106,6 +130,36 @@ export const REF: Record<string, Ref> = {
     ],
     exit: RESULT_EXIT,
     related: ["get", "label", "perms", "copy"],
+  },
+  add: {
+    group: "get",
+    summary: "Add a key you already have when Keystand can't get it for you, without your AI agent ever seeing it.",
+    about:
+      "The key is typed or pasted at a prompt that shows nothing (not even dots), read from the clipboard, or pasted in the Keystand popup. It is never taken from the command line or an environment variable. Keystand checks it with the site where it can, then stores it like a key it made and records it, so `list`, `check`, `rotate` and `revoke` know it.",
+    flags: [
+      ["<site>", "The site the key belongs to."],
+      ["--label L", "A name for the key."],
+      ["--account A", "The site account it belongs to."],
+      ["--var V", "The variable name (default: the site's usual one, like `OPENAI_API_KEY`)."],
+      ["--to T", "Where to store it (default: your project's stores)."],
+      ["--env F", "The env file, when `.env` is one of the stores (default `.env`)."],
+      ["--prefix P", "What the key starts with, for a site Keystand has no recipe for."],
+      ["--from-clipboard", "Read the key from the clipboard instead of the prompt."],
+      ["--clear-clipboard", "Clear the clipboard afterwards without asking (`--keep-clipboard`: keep it)."],
+      ["--stdin", "Read the key from a pipe, for example from your password manager's CLI."],
+      ["--browser", "Paste the key in the Keystand popup instead (safest: it never passes through a terminal)."],
+      ["--wait SEC", "With `--browser`: how long to wait for the paste (default 600)."],
+      J,
+    ],
+    examples: [
+      ["keystand add openai", "then paste at the prompt; nothing shows"],
+      ["keystand add openai --browser", "paste it in the Keystand popup"],
+      ["op read op://Dev/openai/credential | keystand add openai --stdin"],
+    ],
+    exit: RESULT_EXIT,
+    related: ["get", "import", "list"],
+    humanOnly:
+      "Run it in your own terminal window, not through an AI agent or Claude Code's `!` (what runs there lands in the conversation). Never paste a key into a chat.",
   },
   sync: {
     group: "get",
@@ -274,6 +328,25 @@ export const REF: Record<string, Ref> = {
   },
 
   // ------------------------------------------------------------------ init, up, copy, stores
+  setup: {
+    group: "init",
+    summary:
+      "Once per machine: check the helper and pair the extension, choose what agents may do without asking, see the anonymous telemetry, and let your coding agent run `keystand` without a prompt each time.",
+    about:
+      "Five short steps; Enter skips any of them. For Claude Code, after you type `yes`, it adds exactly `Bash(keystand:*)` to `permissions.allow` in `~/.claude/settings.json` (or `.claude/settings.json` in this repo), keeps everything else in the file and saves a copy as `settings.json.keystand-bak` first. That is safe because loosening a setting still needs you at a terminal, mint and revoke approvals still apply, and no command shows an agent a key. Claude Code still asks when `keystand` is chained, piped or inside `$(...)`. Other agents (Cursor, Codex CLI, Gemini CLI) get a pointer to their own allowlist docs; Keystand doesn't edit them.",
+    flags: [["--json", "Report where this machine stands (and the snippet to add by hand). Changes nothing."]],
+    examples: [["keystand setup"], [
+      "keystand setup --json",
+      "for an agent: changes nothing, exits 2 while something is left",
+    ]],
+    exit: [
+      ["0", "Done (or nothing left to do)."],
+      ["2", "Run without a terminal and something is left for you: nothing changed."],
+      ["1", "Error."],
+    ],
+    related: ["init", "settings", "doctor"],
+    humanOnly: "An agent's run only reports; the changes need you at a terminal.",
+  },
   init: {
     group: "init",
     summary:
@@ -418,7 +491,7 @@ export const REF: Record<string, Ref> = {
   telemetry: {
     group: "settings",
     summary:
-      "The anonymous usage events this machine's `keystand` sends (command, site, outcome; no keys, accounts, IP or ID), at most once a day. On by default; off with `keystand settings set anonymous_telemetry off`, `KEYSTAND_TELEMETRY=0` or `DO_NOT_TRACK=1`.",
+      "The anonymous usage events this machine's `keystand` sends (command, site, outcome, kinds of page seen, timings; no keys, accounts, URLs, IP or ID), at most once a day. On by default; off with `keystand settings set anonymous_telemetry off`, `KEYSTAND_TELEMETRY=0` or `DO_NOT_TRACK=1`.",
     about:
       "Every field and the server's source: [telemetry](/docs/telemetry/). The Chrome extension and the helper send nothing.",
     subs: [
@@ -571,6 +644,10 @@ export const REF: Record<string, Ref> = {
       [
         "--confirm T",
         "The text of the confirm dialog's button; `NONE` declines a native confirm unless its text matches.",
+      ],
+      [
+        "--name KEYNAME",
+        "The key's name as the row shows it. Lets an id the row shows only as text (not as an attribute) pick the row; that one row must also show this name.",
       ],
       PROFILE,
       J,
@@ -752,6 +829,14 @@ export const REF: Record<string, Ref> = {
     flags: [["<site>", "The site."]],
     examples: [["keystand recipe show groq"]],
     related: ["recipe list", "recipe test"],
+  },
+  "recipe probe-check": {
+    group: "recipes",
+    summary:
+      "Calls a recipe's check with a made-up key of its shape: it must be refused (401/403). A check that answers 2xx to anyone can't tell a dead key from a live one.",
+    flags: [["<site>", "The site."]],
+    examples: [["keystand recipe probe-check groq"]],
+    related: ["recipe show", "recipe lint"],
   },
   "recipe test": {
     group: "recipes",
@@ -947,7 +1032,10 @@ export const REF: Record<string, Ref> = {
     flags: [
       ["<id|label>", "The key."],
       ["--yes", "Don't ask."],
-      ["--revoked-by-hand", "You revoked it on the site yourself; record that."],
+      [
+        "--revoked-by-hand",
+        "You revoked it on the site yourself; record that. Needs a proof: check says it no longer works, you type yes in a terminal, or Keystand sees its row gone (or marked revoked) on the keys page.",
+      ],
       J,
     ],
     examples: [["keystand forget 3f9a2c1d --revoked-by-hand --yes"]],

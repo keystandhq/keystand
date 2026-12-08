@@ -33,12 +33,21 @@ case "$q" in
     sql="SELECT received_day, COUNT(*) AS first_keys FROM events WHERE $since AND first_key = 1 GROUP BY 1 ORDER BY 1" ;;
   durations)
     sql="SELECT action, duration, COUNT(*) AS n FROM events WHERE $since GROUP BY 1,2 ORDER BY 1, n DESC" ;;
+  pages)
+    # the page sequences browser runs went through (run details, docs/telemetry.md), by site and outcome
+    sql="SELECT site, outcome, pages, COUNT(*) AS n FROM events WHERE $since AND pages IS NOT NULL GROUP BY 1,2,3 ORDER BY n DESC LIMIT 50" ;;
+  stops)
+    sql="SELECT site, route, stop, COUNT(*) AS n FROM events WHERE $since AND stop IS NOT NULL GROUP BY 1,2,3 ORDER BY n DESC LIMIT 50" ;;
+  routes)
+    sql="SELECT route, outcome, COUNT(*) AS n FROM events WHERE $since AND route IS NOT NULL GROUP BY 1,2 ORDER BY n DESC" ;;
+  waits)
+    sql="SELECT action, t_run, t_signin, t_mail, t_human, COUNT(*) AS n FROM events WHERE $since AND t_run IS NOT NULL GROUP BY 1,2,3,4,5 ORDER BY n DESC LIMIT 50" ;;
   anomalies)
     # a version/os whose batches on one day are 3x+ its daily average over the window (and at least 20): bursts
     # that don't look like real installs (the numbers are anonymous and can't be authenticated)
     sql="WITH d AS (SELECT received_day, version, os, COUNT(*) AS n, SUM(events) AS ev FROM batches WHERE $since GROUP BY 1,2,3), a AS (SELECT version, os, AVG(n) AS avg_n FROM d GROUP BY 1,2) SELECT d.received_day, d.version, d.os, d.n AS batches, d.ev AS events, ROUND(a.avg_n, 1) AS avg_batches FROM d JOIN a USING (version, os) WHERE d.n >= 20 AND d.n >= 3 * a.avg_n ORDER BY d.received_day DESC, d.n DESC" ;;
   list|*)
-    echo "queries: events-per-day failures top-actions top-sites steps stores versions platforms daily-installs first-keys durations anomalies"
+    echo "queries: events-per-day failures top-actions top-sites steps stores versions platforms daily-installs first-keys durations pages stops routes waits anomalies"
     [ "$q" = list ] && exit 0
     exit 2 ;;
 esac

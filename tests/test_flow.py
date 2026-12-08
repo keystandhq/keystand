@@ -422,3 +422,31 @@ class MigrationTest(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HintTest(unittest.TestCase):
+    """The ledger hint is at most 8 leading + 4 trailing characters, whatever the prefix (Hyperbolic sk_live_, bfl_)."""
+
+    def test_eight_plus_four(self):
+        k = "sk_live_" + "fakeA" * 8 + "wxyz"   # a placeholder built at run time, never a real key
+        h = F.key_hint(k, "sk_live_")
+        self.assertEqual(h, k[:8] + "…" + k[-4:])
+        head, tail = h.split("…")
+        self.assertLessEqual(len(head), 8)
+        self.assertLessEqual(len(tail), 4)
+        self.assertEqual(len(F.key_hint("bfl_" + "fakeB" * 7, "bfl_").split("…")[0]), 8)
+        self.assertEqual(F.key_hint("short_key_123", "short_"), "(13 chars)")
+
+
+
+class HintPathsTest(Base):
+    """Every path that writes a hint (mint, import / the manual paste) keeps it to 8 + 4 with a long prefix."""
+
+    def test_mint_and_import(self):
+        k = "sk_live_" + "fakeC" * 8 + "wxyz"
+        r = self.get(mint=self.mint(key=k), prefix="sk_live_")
+        self.assertEqual(r["status"], "ok")
+        k2 = "sk_live_" + "fakeD" * 8 + "abcd"
+        self.flow().import_key("example", Secret(k2), var="OTHER_API_KEY", start=self.proj, prefix="sk_live_")
+        hints = [e.get("hint") for e in self.ledger() if e.get("status") == "active"]
+        self.assertEqual(sorted(hints), sorted([k[:8] + "…" + k[-4:], k2[:8] + "…" + k2[-4:]]))

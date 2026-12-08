@@ -96,5 +96,7 @@ distribution; §9 has per-phase status). Intentional Python/TS differences: `tes
   findings that don't exist yet (`track` covers the tracking ones).
 - Phase 4 lifecycle decisions (`src/cli/pick.ts`, `src/helper/manual.ts`): `match <id> --pick` (human TTY only; the one
   upgrade to STRONG, evidence `human-pick`, never EXACT), `resolve <id>` (human only), `forget <id>` (ledger row only,
-  site untouched; human y/N or agent `--yes`). Finish by hand works on 8798: `get` jobs carry `args.manual.token`, the
+  site untouched; human y/N or agent `--yes`; `--revoked-by-hand` keeps it as revoked only with a proof, recorded in
+  the key's history: `check` said invalid, a human at a TTY typed `yes`, or a fresh load of the keys page shows the
+  row, pinned by the revoke's row identity, gone or marked revoked/deleted/disabled). Finish by hand works on 8798: `get` jobs carry `args.manual.token`, the
   extension pastes to `POST /manual` on the helper that issued it. `.env` stays written by the helper (plan §9 Phase 4).

@@ -110,7 +110,7 @@ class RevealTest(unittest.TestCase):
         for ok in ({"text": "Show API key"}, {"text": ["Show", "Reveal"]}, {"selector": "button[aria-label=Reveal]"}):
             with self.subTest(ok=ok):
                 self.assertEqual(errs(self.with_reveal(ok)), [])
-                self.assertEqual(kg.recipe_min_engine(self.with_reveal(ok)), 7)
+                self.assertEqual(kg.recipe_min_engine(self.with_reveal(ok)), 9)
         for bad in ({}, {"text": "Show", "selector": "b"}, {"href": "x"}, "Show", {"text": "Delete key"},
                     {"text": "Billing"}, {"selector": "a, b"}):
             with self.subTest(bad=bad):
@@ -119,6 +119,24 @@ class RevealTest(unittest.TestCase):
         r = recipe()
         r["steps"][0]["reveal"] = {"text": "Show"}
         self.assertTrue(any("unknown field 'reveal'" in x for x in errs(r)))
+
+    def test_engine9_gate(self):
+        """An engine-8 extension silently drops readKey.reveal: the job is refused (v1 step field or v2 parameter)."""
+        r = self.with_reveal({"text": "Show API key"})
+        self.assertEqual(kg.recipe_min_engine(r), 9)
+        v2 = {"steps": [{"type": "customStep", "name": "keystand.readKey", "parameters": {"reveal": {"text": "Show"}}}]}
+        self.assertEqual(kg.recipe_min_engine(v2), 9)
+        v2["steps"][0]["parameters"] = {}
+        self.assertLess(kg.recipe_min_engine(v2), 9)
+        old = dict(kg.engines)
+        try:
+            kg.engines["me@example.com"] = 8
+            err = kg.engine_error("me@example.com", kg.recipe_min_engine(r))
+            self.assertIn("needs Keystand engine 9", err)
+            kg.engines["me@example.com"] = 9
+            self.assertIsNone(kg.engine_error("me@example.com", kg.recipe_min_engine(r)))
+        finally:
+            kg.engines.clear(); kg.engines.update(old)
 
     def test_schema_mirrors_lint(self):
         sch = json.loads((ROOT / "schema" / "recipe.schema.json").read_text())

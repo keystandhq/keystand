@@ -24,6 +24,7 @@ export const ENUMS = {
   recipe_review: ["popup", "trusted"],
   consent: ["basic_only", "any"],
   trusted_clicks: ["delete_only", "chooser"],
+  sso_popups: ["off", "on"],
 } as const;
 export type EnumName = keyof typeof ENUMS;
 export const ENUM_NAMES = Object.keys(ENUMS) as EnumName[];
@@ -36,6 +37,7 @@ export const NAMES = [
   "recipe_review",
   "consent",
   "trusted_clicks",
+  "sso_popups",
   ...MACHINE_BOOLS,
 ] as const;
 export type Name = typeof NAMES[number];
@@ -52,6 +54,7 @@ export interface Policy {
   recipe_review: string;
   consent: string;
   trusted_clicks: string;
+  sso_popups: string;
 }
 /** What `keystand settings` shows and changes: the job policy plus the machine settings. */
 export interface Settings extends Policy {
@@ -83,7 +86,11 @@ export const deny = (): Policy => ({
   sso_providers: [],
   ...APPROVAL_DEFAULTS,
 });
-/** `settings set --all trusted-defaults`: one yes at a terminal turns these on (not consent=any, not recipe_review). */
+/**
+ * `settings set --all trusted-defaults`: one yes at a terminal turns these on. Debug stage (founder rule): it collects
+ * EVERY loosenable setting in BOOLS and ENUMS at its loosest useful value, so a new permission goes in here too; the
+ * tests fail until it is in the preset or in PRESET_EXCLUDED. Not consent=any, not recipe_review.
+ */
 export const PRESETS: Record<string, Partial<Policy>> = {
   "trusted-defaults": {
     sign_in: true,
@@ -95,8 +102,16 @@ export const PRESETS: Record<string, Partial<Policy>> = {
     revoke_approval: "trusted_own",
     delete_click_approval: "trusted",
     trusted_clicks: "chooser",
+    sso_popups: "on",
   },
 };
+/** Settings the preset leaves out on purpose (a test checks every setting is in one or the other). */
+export const PRESET_EXCLUDED: readonly string[] = [
+  "consent", // broader consent than basic identity stays a deliberate, separate choice
+  "recipe_review", // trusting recipes is not something one yes should bundle
+  "sso_providers", // a list, not a loosenable flag: the default is already every provider
+  "anonymous_telemetry", // not a permission (a per-machine privacy setting), so it never rides along
+];
 export const isEnum = (k: string): k is EnumName => k in ENUMS;
 /** How loose an approval mode is (0 = strictest). */
 export const rank = (name: EnumName, v: string): number => (ENUMS[name] as readonly string[]).indexOf(v);
@@ -126,6 +141,10 @@ export const HELP: Record<Name, string> = {
   trusted_clicks: "real (trusted) mouse clicks through Chrome's debugger: delete_only = only a revoke's delete " +
     "click, after page clicks had no effect; chooser = also this profile's own account row on Google/GitHub/" +
     "Microsoft's account chooser, after a page click had no effect (nothing else on those pages)",
+  sso_popups:
+    "a site that opens its 'Sign in with ...' in a pop-up window: off = Chrome blocks the window Keystand's " +
+    "press opens (you press the button); on = Keystand allows pop-ups for that site's own address only for the one " +
+    "press, then puts your Chrome setting back",
 };
 export const VALUE_HELP: Record<string, string> = {
   "mint_approval=terminal": "a person types yes in the terminal that runs the create command (never over MCP)",
@@ -140,6 +159,8 @@ export const VALUE_HELP: Record<string, string> = {
   "consent=any": "a sign-up may accept OAuth consent screens that ask for more than basic identity",
   "trusted_clicks=chooser": "sign-in may make one real click on this Chrome profile's own account in a provider's " +
     "account chooser (exact email match) when the page ignored a scripted click",
+  "sso_popups=on": "for one sign-in press, Chrome allows pop-ups from the site's own address (never a provider, mail " +
+    "or bank site); your own pop-up setting comes back right after",
 };
 export const SCHEMA = "keystand.settings/1";
 export const PROFILE_MAX = 200;

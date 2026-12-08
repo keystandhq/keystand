@@ -21,7 +21,7 @@ import * as masks from "../core/masks.ts";
 import { normalize as normalizeSites } from "../core/siteprofiles.ts";
 import { LedgerDb } from "../core/db.ts";
 import { closeFlow, flowFor } from "../helper/phase4.ts";
-import { type Flow, keyHint, Project, projectRoot } from "../helper/flow.ts";
+import { clampHint, type Flow, keyHint, Project, projectRoot } from "../helper/flow.ts";
 import { now, Secret, StoreError } from "../helper/stores/base.ts";
 import { tryFingerprint } from "../helper/fingerprint.ts";
 import { checkKey } from "../helper/check.ts";
@@ -290,7 +290,7 @@ export async function upsertDiscovered(
         status: "active",
         label: null,
         account,
-        hint: disp,
+        hint: clampHint(disp), // the site's display stays verbatim in siteRecord; the hint is at most 8 + 4
         createdAt: o.at,
         source: "discover",
         v: 2,

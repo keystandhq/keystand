@@ -40,13 +40,23 @@ export class MintFailed extends Error {
   }
 }
 
-/** Enough to match the site's masked row; not enough to use. Short keys: length only. */
-/** prefix null (a recipe's readKey.prefix: null, a prefixless site) means the same as "": no prefix. */
-export function keyHint(key: string, prefix: string | null = ""): string {
+export const HINT_HEAD = 8, HINT_TAIL = 4;
+
+/** Enough to tell keys apart; not enough to use: at most the first 8 and the last 4 characters, whatever the prefix
+ * (a long prefix such as sk_live_ leaves no random characters at the front). Short keys: length only. `prefix` is
+ * kept for callers (key_hint in keystand-py); it no longer widens the hint. */
+export function keyHint(key: string, _prefix: string | null = ""): string {
   const cp = [...key];
   if (cp.length < 20) return `(${cp.length} chars)`;
-  const n = prefix ? [...prefix].length : 0;
-  return `${cp.slice(0, n + 8).join("")}…${cp.slice(-4).join("")}`;
+  return `${cp.slice(0, HINT_HEAD).join("")}…${cp.slice(-HINT_TAIL).join("")}`;
+}
+
+/** An old ledger hint cut to the same shape (8 leading + 4 trailing characters); anything else unchanged. */
+export function clampHint<T>(hint: T): T | string {
+  if (typeof hint !== "string" || !hint.includes("…")) return hint;
+  const i = hint.indexOf("…");
+  const head = [...hint.slice(0, i)], tail = [...hint.slice(i + 1)];
+  return `${head.slice(0, HINT_HEAD).join("")}…${tail.slice(-HINT_TAIL).join("")}`;
 }
 
 /** The git toplevel above `start`, or `start` itself (config.project_root). */
@@ -150,7 +160,7 @@ function errFix(x: unknown): string | null {
 const msg = (x: unknown) => String((x as Error)?.message ?? x).slice(0, 200);
 
 /** The new lifecycle fields for an entry Keystand itself created or imported (key-lifecycle-ux §1). */
-export function lifecycleFields(origin: "created" | "imported"): Entry {
+export function lifecycleFields(origin: "created" | "imported" | "manual"): Entry {
   return origin === "created"
     ? { origin, owner: "yours", ownerEvidence: ["created"], management: "managed", valueKnown: true }
     : { origin, owner: "unknown", ownerEvidence: [], management: "tracked", valueKnown: true };
@@ -1156,7 +1166,7 @@ export class Flow {
       profile?: string | null;
       source?: string;
       perms?: { perms: string[]; scope: Record<string, string>; source: string } | null;
-      origin?: "created" | "imported";
+      origin?: "created" | "imported" | "manual";
     } = {},
   ): Promise<Record<string, any>> {
     const sha = await secret.sha256();
@@ -1232,11 +1242,11 @@ export class Flow {
         delivered,
         pending,
         notes,
-        human: (o.source ?? "extension") === "import"
+        human: (o.source ?? "extension") === "import" || o.origin === "manual"
           ? human(
             `The key couldn't be saved anywhere it can be read back (${why}); it is in: ${where}. ` +
-              "Fix the store and import it again",
-            `keystand import ${site}`,
+              (o.origin === "manual" ? "Fix the store and add it again" : "Fix the store and import it again"),
+            o.origin === "manual" ? `keystand add ${site}` : `keystand import ${site}`,
           )
           : human(
             `The new key couldn't be saved anywhere it can be read back (${why}); it is in: ${where}. ` +

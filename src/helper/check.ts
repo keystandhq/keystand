@@ -4,7 +4,7 @@
 // no redirects; the key goes only into the request.
 import { urlOn } from "../core/pyurl.ts";
 import { CHECK_HOSTS } from "../permissions.ts";
-import type { Obj } from "../core/recipe/lint_v1.ts";
+import { checkHeadersProblems, type Obj } from "../core/recipe/lint_v1.ts";
 
 export function recipeDomains(r: Obj): string[] {
   if (Array.isArray(r?.domains) && r.domains.length) return r.domains;
@@ -105,6 +105,36 @@ export function preExpandForExtension(
   return [{ ...recipe, check: { ...chk, url, value } }, null];
 }
 
+/** check.headers as sent: only when they pass the lint rule (literal, allowlisted names); else none at all. */
+export function checkExtraHeaders(chk: Obj | null | undefined): Record<string, string> {
+  const h = chk?.headers;
+  if (!h || checkHeadersProblems(h, typeof chk?.header === "string" ? chk.header : "Authorization").length) return {};
+  return { ...(h as Record<string, string>) };
+}
+
+/** A made-up key of the recipe's shape (its prefix, then random letters and digits): never a real key. */
+export function bogusKey(prefix: string | null | undefined, length = 40): string {
+  const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  const b = crypto.getRandomValues(new Uint8Array(Math.max(24, length)));
+  let s = [...b].map((x) => A[x % 62]).join("");
+  s = s.slice(0, -2) + "x7"; // a letter and a digit, as every key pattern wants
+  return String(prefix ?? "") + s;
+}
+
+/**
+ * Is the recipe's check a real check? Before a recipe with a `check` is saved, the endpoint is called with a made-up
+ * key of the right shape: it must answer 401/403 ("rejects"). A 2xx means it answers anyone (Novita's model list),
+ * so it would call every dead key valid ("public": refused). Anything else is "unclear" (network, 404, 5xx).
+ */
+export async function probeCheck(
+  recipe: Obj,
+  prefix: string | null,
+  fetchFn: typeof fetch = fetch,
+): Promise<"rejects" | "public" | "unclear"> {
+  const v = await checkKey(recipe, bogusKey(prefix), fetchFn).catch(() => null);
+  return v === true ? "public" : v === false ? "rejects" : "unclear";
+}
+
 /** true / false (401/403) / null (no check, unsafe, or no clear answer). */
 export async function checkKey(recipe: Obj | null, key: string, fetchFn: typeof fetch = fetch): Promise<Verdict> {
   const chk = recipe?.check;
@@ -118,7 +148,7 @@ export async function checkKey(recipe: Obj | null, key: string, fetchFn: typeof 
   const raw = String(chk.value ?? "Bearer {key}");
   const [value] = raw.includes("{b64(") ? expandCheckValue(raw, key) : [raw.replace("{key}", key)];
   if (value === null) return null; // a template needed an env var that isn't set (or is malformed): no request, no verdict
-  const headers: Record<string, string> = { [chk.header ?? "Authorization"]: value };
+  const headers: Record<string, string> = { ...checkExtraHeaders(chk), [chk.header ?? "Authorization"]: value };
   let body: string | undefined;
   if (method === "POST" && chk.body !== undefined && chk.body !== null) {
     body = String(chk.body).replace("{key}", key);

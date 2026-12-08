@@ -61,13 +61,16 @@ def human(action, then=None):
     return {"who": "human", "action": action, **({"then": then} if then else {})}
 
 
+HINT_HEAD, HINT_TAIL = 8, 4
+
+
 def key_hint(key: str, prefix: str = "") -> str:
-    """Enough to match the site's masked row; not enough to use. Short keys: length only.
-    prefix=None (a recipe's readKey.prefix: null, a prefixless site) means the same as "": no prefix."""
-    n = len(prefix) if prefix else 0
+    """Enough to tell keys apart; not enough to use: at most the first 8 and the last 4 characters, whatever the
+    prefix (a long prefix such as sk_live_ leaves no random characters at the front). Short keys: length only.
+    `prefix` is kept for callers; it no longer widens the hint."""
     if len(key) < 20:
         return f"({len(key)} chars)"
-    return f"{key[:n + 8]}…{key[-4:]}"
+    return f"{key[:HINT_HEAD]}…{key[-HINT_TAIL:]}"
 
 
 class Project:

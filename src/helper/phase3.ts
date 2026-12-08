@@ -48,6 +48,7 @@ import {
 } from "../learn/learn.ts";
 import type { Helper, Session } from "./server.ts";
 import { jobPolicy } from "./policy.ts";
+import { probeCheck } from "./check.ts";
 import { deny as denyPolicy, type EnumName, type Policy } from "../core/policy.ts";
 
 type Obj = Record<string, any>;
@@ -206,6 +207,16 @@ async function saveLearn(h: Helper, st: LearnState) {
   await fs.writeAtomic0600(learnFile(h, st.site), JSON.stringify(st, null, 2) + "\n");
 }
 
+/** `keystand signin` found the emailed code's sender (a domain): the session's later {code} fills use it, and a
+ *  learning session writes it into the recipe (signIn.emailCode.from) on learn finish. */
+export async function noteCodeSender(h: Helper, s: Session, domain: string) {
+  s.signIn = { ...(s.signIn ?? {}), emailCode: { ...(s.signIn?.emailCode ?? {}), from: domain } };
+  if (s.learn) {
+    s.learn.emailFrom = domain;
+    await saveLearn(h, s.learn);
+  }
+}
+
 export function learnView(s: Session) {
   const L = s.learn!;
   return {
@@ -217,6 +228,7 @@ export function learnView(s: Session) {
     steps: L.steps.map((x, i) => ({ i, ...describeStep(x) })),
     minted: L.minted,
     keySeen: L.keySeen,
+    ...(L.emailFrom ? { emailFrom: L.emailFrom } : {}),
     ...(s.hostile ? { hostile: s.hostile } : {}),
   };
 }
@@ -235,7 +247,9 @@ export async function learnStart(h: Helper, b: Obj): Promise<Res> {
   const s = await h.startSession(
     site,
     typeof b.label === "string" ? b.label : undefined,
-    undefined, // no name: a learn session is the shared default
+    // --session NAME: this agent's own named session (and tab), so later `--session NAME` drive commands, learn mint
+    // and learn finish find it; without one, the learn session is the shared default
+    typeof b.session === "string" && b.session ? b.session : undefined,
     b.domains === undefined ? undefined : b.domains,
   );
   if (typeof s === "string") return [400, { error: s }];
@@ -490,6 +504,8 @@ export async function learnMint(h: Helper, b: Obj): Promise<Res> {
   }
   L.minted = true;
   L.keySeen = !!d.keyFound;
+  L.mintEmpty = d.nothingMade === true && !d.keyFound && typeof d.keyRejected !== "string" &&
+    !(Array.isArray(d.newRows) && d.newRows.length);
   const guard = hooks.readKeyGuard({ site: s.site, prefix, foundIn: d.foundIn ?? null });
   L.steps.push(withNotes(step.step, verdict.notes));
   if (!guard) L.steps.push(readKeyStep(prefix));
@@ -506,12 +522,28 @@ export async function learnMint(h: Helper, b: Obj): Promise<Res> {
       ...(typeof d.keyRejected === "string" ? { keyRejected: d.keyRejected } : {}),
       recorded: L.steps.length,
       ...(guard ? { readKey: `not recorded: ${guard}` } : {}),
+      // how a revoke can find the new row again (fixed words from the extension; never a value)
+      ...(d.keyFound
+        ? {
+          revokeRow: typeof d.rowPin === "string" && Object.hasOwn(ROW_PIN, d.rowPin)
+            ? ROW_PIN[d.rowPin]
+            : ROW_PIN.none,
+        }
+        : {}),
       note: d.keyFound
         ? "the key is held by the extension for the live test (learn test); it is never shown to the agent"
         : "no key appeared after the click: snapshot to see the page (a dialog may need a 'Show' or 'Copy' click)",
     }),
   ];
 }
+
+const ROW_PIN: Record<string, string> = {
+  "site-key-id": "pinnable: the new row carries the site's own key id",
+  "display": "pinnable if its masked key is unique on the page",
+  "text-id": "pinnable: the row shows the site's key id as text; a revoke also needs the key's name in that row",
+  none: "not pinnable: the new row shows no key id or masked key (a name alone never pins a revoke); " +
+    "a recipe revoke.rowText with {label} and a key suffix may, if the site shows one",
+};
 
 export async function learnFinish(h: Helper, b: Obj): Promise<Res> {
   const s = learning(h, b);
@@ -541,6 +573,19 @@ export async function learnFinish(h: Helper, b: Obj): Promise<Res> {
     const risk = recipeRisk(built, { registry: (h.o.registry as any) ?? null });
     return [422, { error: "the recorded recipe fails lint; nothing saved", lint: { errors, warnings }, risk }];
   }
+  // A check must reject a made-up key of the right shape before it is saved: one that answers 2xx to anyone would call
+  // every dead key valid (Novita's public model list, 2026-12-08). Unclear (offline, 404) is saved with a warning.
+  let checkProbe: string | null = null;
+  if (recipe.check) {
+    checkProbe = await probeCheck(recipe, L.priors.prefix, h.o.fetchFn ?? fetch);
+    if (checkProbe === "public") {
+      return [422, {
+        error: "the recipe's check answers 2xx to a made-up key, so it can't tell a dead key from a live one; " +
+          "nothing saved. Point check.url at an endpoint that needs the key (an account, balance or usage endpoint)",
+        kind: "check-public",
+      }];
+    }
+  }
   // §5.5 / §5.2: a risky recipe, or one learned in a session that saw a hostile page, is saved only after a popup Approve
   const review = await reviewRecipeSave(h, s.site, built, {
     brief: await loadBrief(h, s.site),
@@ -556,6 +601,14 @@ export async function learnFinish(h: Helper, b: Obj): Promise<Res> {
   await fs.writeAtomic0600(path, prettyRecipe(recipe));
   const test = b.test !== false;
   const site = s.site;
+  // No live test to follow (--no-test) but the learn run made a key: track it now (ledger + recovery store), never
+  // leave it only in the extension's memory, where it would be gone in 30 minutes and nothing would know it exists.
+  let tracked: Obj | null = null;
+  if (!test && L.keySeen) {
+    const rt = await h.route(typeof b.profile === "string" ? b.profile : null, site);
+    const { trackLearnKey } = await import("./phase4.ts");
+    tracked = rt.error ? { status: "error", error: rt.error } : noKeys(await trackLearnKey(h, site, recipe, rt.target));
+  }
   return [200, {
     saved: shown(h, site),
     tier: "local",
@@ -564,14 +617,24 @@ export async function learnFinish(h: Helper, b: Obj): Promise<Res> {
     steps: recipe.steps.length,
     verified: recipe.verified.level,
     lint: { errors, warnings },
+    ...(checkProbe ? { checkProbe } : {}),
     risk,
     ...(review.approved ? { approved: true } : {}),
+    ...(tracked ? { testKey: tracked } : {}),
     next: test
       ? [{
         who: "agent",
         do: `keystand learn test ${s.site}`,
         why: "live test: replay to the mint (not clicked), check the key the learn run made, then revoke it " +
-          "(the human confirms the revoke)",
+          "(the human confirms the revoke); a test key it can't revoke goes to the ledger and the recovery store " +
+          "(tracked, revocable later). Run it within 30 minutes: the extension holds the key that long",
+      }]
+      : tracked?.status === "tracked"
+      ? [{
+        who: "human",
+        do:
+          `delete the test key's row on ${site}'s keys page, then keystand forget ${tracked.key_id} --revoked-by-hand`,
+        why: "the learn run's test key is tracked in the ledger; nothing revoked it on the site",
       }]
       : [],
     note: "saved to your own recipes only (user tier); `keystand recipe submit` shares it later",
@@ -585,7 +648,23 @@ export async function learnUndo(h: Helper, b: Obj): Promise<Res> {
   const last = L.steps[L.steps.length - 1];
   if (!last) return [409, { error: "nothing recorded" }];
   if (isStep(last, "readKey") || isStep(last, "mint")) {
-    return [409, { error: "the mint is recorded and can't be undone (a key was made); start a new learn session" }];
+    // A mint click that made nothing the extension could see (no key read, no key-like text, no new row) can be
+    // undone: the mint and its readKey go, and the next learn mint asks for approval again like any mint.
+    if (!L.mintEmpty || L.keySeen) {
+      return [409, { error: "the mint is recorded and can't be undone (a key was made); start a new learn session" }];
+    }
+    if (isStep(last, "readKey")) L.steps.pop();
+    const m = L.steps[L.steps.length - 1];
+    if (m && isStep(m, "mint")) L.steps.pop();
+    L.minted = false;
+    L.keySeen = false;
+    L.mintEmpty = false;
+    await saveLearn(h, L);
+    return [200, {
+      ...learnView(s),
+      note: "the mint click made no key (no key read, no new row), so it was dropped; if the site did make one after " +
+        "all, it shows on the keys page: delete it there",
+    }];
   }
   L.steps.pop();
   await saveLearn(h, L);
@@ -624,32 +703,44 @@ export async function learnTest(h: Helper, b: Obj): Promise<Res> {
   const heldRows: string[] = Array.isArray(chk.data?.rows)
     ? chk.data.rows.filter((x: any) => typeof x === "string")
     : [];
-  if (chk.data?.held && heldRows.length === 1 && recipe.revoke && recipe.keysPage && b.done !== true) {
+  let failedRevoke: Obj | null = null;
+  if (chk.data?.held && heldRows.length === 1 && recipe.revoke && recipe.keysPage) {
     // Phase 4: the test key's row is pinned by the one new row learn mint saw: revoke it on the site
     const { revokeTestRow } = await import("./phase4.ts");
     out.revoke = await revokeTestRow(h, site, recipe, meta, rt.target, { display: heldRows[0] });
     if (out.revoke.status === "ok") await h.dispatch("learn-drop", { site }, { profile: rt.target, site, seconds: 20 });
-  } else if (chk.data?.held) {
+    else failedRevoke = out.revoke;
+  }
+  if (chk.data?.held && (failedRevoke || !out.revoke)) {
+    // The revoke isn't proven, so the key still exists on the site. It is never just dropped (that would leave a key
+    // Keystand made that nothing tracks): it goes through the normal delivery into the recovery store and the ledger,
+    // and the human deletes the row (or a later recipe revoke does). `--done` no longer drops it either: a human's
+    // word is not proof the row is gone; `keystand forget <id> --revoked-by-hand` checks for one.
+    const { trackLearnKey } = await import("./phase4.ts");
+    const tracked = await trackLearnKey(h, site, recipe, rt.target);
     const keysPage = recipe.keysPage ?? recipe.startUrl;
+    const row = `${(chk.data.rows ?? []).join(" / ") || "made just now (newest)"}`;
+    const id = tracked.status === "tracked" ? tracked.key_id : null;
     out.revoke = {
       status: "needs_human",
       human: human(
-        `Revoke the test key Keystand made while learning ${site}: open ${keysPage} and delete the row ` +
-          `${(chk.data.rows ?? []).join(" / ") || "made just now (newest)"}`,
-        `keystand learn test ${site} --done`,
+        `Revoke the test key Keystand made while learning ${site}: open ${keysPage} and delete the row ${row}`,
+        id ? `keystand forget ${id} --revoked-by-hand` : `keystand learn test ${site}`,
       ),
-      why: heldRows.length === 1
+      why: failedRevoke
+        ? `the recipe's revoke didn't finish (${String(failedRevoke.error ?? "error").slice(0, 160)})`
+        : heldRows.length === 1
         ? "the recipe has no revoke steps"
         : "the test key's row can't be pinned (learn mint saw " + heldRows.length + " new rows)",
+      tracked,
+      ...(failedRevoke ? { revokeError: failedRevoke } : {}),
     };
-    if (b.done === true) {
-      await h.dispatch("learn-drop", { site }, { profile: rt.target, site, seconds: 20 });
-      out.revoke = { status: "done-by-human", note: "the held test key was dropped from the extension" };
-    }
-  } else {out.revoke = {
+  } else if (!out.revoke) {
+    out.revoke = {
       status: "nothing-held",
       note: "no test key is held (the extension restarted, or it was dropped)",
-    };}
+    };
+  }
   const ok = out.replay.status === "ok" && out.check.valid !== false && out.revoke.status !== "error";
   out.status = ok ? (out.revoke.status === "needs_human" ? "needs_human" : "ok") : "error";
   return [200, noKeys(out)];
@@ -842,7 +933,9 @@ export async function revokeRoute(h: Helper, b: Obj): Promise<Res> {
   // Approved in the popup, or by revoke_approval (Phase 4): the real row-scoped revoke behind the lifecycle decision
   // table, as an agent whose consent is that click (or that setting; recorded in the key's history).
   const { revokeWith } = await import("./phase4.ts");
-  return await revokeWith(h, { id: e.id, driver: "agent", approve: false, yes: true }, true, ok.by ?? null);
+  const out = await revokeWith(h, { id: e.id, driver: "agent", approve: false, yes: true }, true, ok.by ?? null);
+  if (out[1] && typeof out[1] === "object") delete (out[1] as Obj).trace; // the CLI's telemetry only; not for MCP
+  return out;
 }
 
 // ---------------------------------------------------------------- WebMCP (behind KEYSTAND_WEBMCP=1)

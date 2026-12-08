@@ -89,12 +89,12 @@ function confirmVariants(r: Obj): Obj[] {
   return out;
 }
 
-Deno.test("engine 8: resolve.ts serves engine-8 recipes (ENGINE 8, as in keyrack and extension/background.js)", async () => {
-  assertEquals(ENGINE, 8);
+Deno.test("engine 8: resolve.ts serves engine-9 recipes (ENGINE 9, as in keyrack and extension/background.js)", async () => {
+  assertEquals(ENGINE, 9);
   const py = await Deno.readTextFile(PY_SCRIPT);
   const js = await Deno.readTextFile(`${ROOT}/extension/background.js`);
-  assert(/^ENGINE = 8\b/m.test(py), "keyrack ENGINE");
-  assert(/^const ENGINE = 8\b/m.test(js), "background.js ENGINE");
+  assert(/^ENGINE = 9\b/m.test(py), "keyrack ENGINE");
+  assert(/^const ENGINE = 9\b/m.test(js), "background.js ENGINE");
   assert(ENGINE7.length >= 8, `engine-7 recipes in the repo: ${ENGINE7}`);
 });
 
@@ -136,7 +136,7 @@ Deno.test("engine 7: revoke job args == Python revoke_job_args for every repo re
   assertEquals(asm[0]!.confirmValue, "keyrack-t-4", "assemblyai types the key's name ({siteLabel})");
   assert(!("confirmType" in asm[0]!) && !("rowText" in asm[0]!), "templates stay in the helper");
   assertEquals(asm[0]!.display, "abcd...wxyz");
-  assertEquals(asm[1], 7);
+  assertEquals(asm[1], 9);
   const renamed = revokeJobArgs(entries("resend")[5], RECIPES.resend);
   assertEquals(renamed[0]!.confirmValue, "keyrack-t-6", "{siteLabel}: the name the site shows, not the local rename");
   assertEquals(renamed[0]!.name, "keyrack-t-6");
@@ -274,7 +274,7 @@ async function capturingHelper(home: string, reply: (cmd: string, args: Obj) => 
   const sent: { cmd: string; args: Obj; o: Obj }[] = [];
   const PROFILE = "tester@example.com";
   (h as any).route = () => Promise.resolve({ target: PROFILE, error: null });
-  h.engines.set(PROFILE, 8);
+  h.engines.set(PROFILE, 9);
   h.workers.set(PROFILE, Date.now());
   (h as any).dispatch = (cmd: string, args: Obj, o: Obj = {}) => {
     sent.push({ cmd, args: structuredClone(args), o });
@@ -318,13 +318,13 @@ fakeTest("engine 7: revokeOnSite queues Python's revoke job (+ recipeMeta) for e
       (fl.ledger.inner as any).close?.();
     }
     // an extension too old for the recipe: refused before anything is queued (Python engine_error)
-    h.engines.set("tester@example.com", 6);
+    h.engines.set("tester@example.com", 8); // engine 8 silently drops readKey.reveal: refused
     sent.length = 0;
     const fl2 = await flowFor(kr);
     try {
       const [code, body] = await revokeOnSite(h, fl2, entries("assemblyai")[0], null);
       assertEquals(code, 409);
-      assert(/needs Keystand engine 7/.test(body.error), body.error);
+      assert(/needs Keystand engine 9/.test(body.error), body.error);
       assertEquals(sent.length, 0);
     } finally {
       (fl2.ledger.inner as any).close?.();
@@ -365,7 +365,10 @@ fakeTest(
       await Deno.mkdir(proj);
       await new Deno.Command("git", { args: ["init", "-q", proj] }).output();
       await Deno.writeTextFile(`${proj}/.gitignore`, ".env\n");
-      const sites = [...new Set([...ENGINE7, "deepgram"])].filter((s) => !RECIPES[s].apiMint);
+      // (a recipe whose first step is the mint, Hyperbolic, can't fail "before the mint" at step 0: skipped here)
+      const sites = [...new Set([...ENGINE7, "deepgram"])].filter((s) =>
+        !RECIPES[s].apiMint && !RECIPES[s].steps?.[0]?.mints
+      );
       const py = await oracle<Obj[]>("getjob", sites.map((s) => ({ site: s, recipe: RECIPES[s] })));
       for (let i = 0; i < sites.length; i++) {
         const s = sites[i];
@@ -404,6 +407,7 @@ fakeTest(
           "revoke_approval",
           "sign_in",
           "sign_up",
+          "sso_popups",
           "sso_providers",
           "trusted_clicks",
         ]);

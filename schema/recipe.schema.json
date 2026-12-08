@@ -196,6 +196,17 @@
         "body": {
           "type": "string"
         },
+        "headers": {
+          "type": "object",
+          "maxProperties": 4,
+          "propertyNames": {
+            "pattern": "^[A-Za-z][A-Za-z0-9-]{1,40}$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9 ._:/=,;+-]{1,100}$"
+          }
+        },
         "note": {
           "type": "string"
         },

@@ -19,7 +19,9 @@ export const BROWSER_FILE = join("next", "browser.json");
 export const QUEUE_MAX = 200;
 export const DAY_MS = 86_400_000;
 export const SEND_TIMEOUT_MS = 2_000;
-export const NOTICE = "Keystand sends anonymous usage events (command, site, outcome; no keys, accounts, IP or ID). " +
+export const NOTICE =
+  "Keystand sends anonymous usage events (command, site, outcome, kinds of page seen, timings; no keys, " +
+  "accounts, URLs, IP or ID). " +
   "See exactly what: keystand telemetry show. Turn off: keystand settings set anonymous_telemetry off";
 
 // deno-lint-ignore no-explicit-any
@@ -98,7 +100,10 @@ export async function loadState(home: string, now: number): Promise<State> {
     lastSent: num(d.lastSent) ? d.lastSent : installed,
     notified: d.notified === true,
     firstKey: d.firstKey === true,
-    queue: Array.isArray(d.queue) ? d.queue.filter((e: unknown) => S.eventProblem(e) === null) : [],
+    // an event queued by an older version has no run-detail fields: they are read as empty (S.cleanEvent)
+    queue: Array.isArray(d.queue)
+      ? d.queue.map((e: unknown) => S.cleanEvent(e) as S.Event).filter((e: unknown) => S.eventProblem(e) === null)
+      : [],
   };
 }
 
@@ -118,13 +123,14 @@ export interface Notes {
   store: string | null;
   kind: string | null;
   delivered: boolean; // a key minted and delivered (first_key)
+  trace: S.Trace | null; // a browser run's page kinds, route, stop reason, timings and counts (S.cleanTrace)
 }
 let cur: { action: string; notes: Notes } | null = null;
 
 /** Start a command's event (an action outside the allowlist records nothing). */
 export function begin(command: string): void {
   cur = (S.ACTIONS as readonly string[]).includes(command)
-    ? { action: command, notes: { site: null, step: null, store: null, kind: null, delivered: false } }
+    ? { action: command, notes: { site: null, step: null, store: null, kind: null, delivered: false, trace: null } }
     : null;
 }
 
@@ -132,7 +138,9 @@ export function begin(command: string): void {
 export const active = (): boolean => cur !== null;
 
 /** What the command learned. Every value is coerced to the allowlists here; anything else is dropped. */
-export function note(o: Partial<{ site: unknown; step: unknown; store: unknown; kind: unknown; delivered: boolean }>) {
+export function note(
+  o: Partial<{ site: unknown; step: unknown; store: unknown; kind: unknown; delivered: boolean; trace: unknown }>,
+) {
   if (!cur) return;
   const n = cur.notes;
   if (o.site !== undefined && n.site === null) n.site = S.siteSlug(o.site);
@@ -142,6 +150,7 @@ export function note(o: Partial<{ site: unknown; step: unknown; store: unknown; 
     n.kind = typeof o.kind === "string" && (S.KINDS as readonly string[]).includes(o.kind) ? o.kind : "other";
   }
   if (o.delivered) n.delivered = true;
+  if (o.trace !== undefined) n.trace = S.cleanTrace(o.trace) ?? n.trace;
 }
 
 /** A store name -> its type (stores are built-in adapters named by type), or null. */
@@ -245,6 +254,15 @@ export function buildEvent(
     run: runId(),
     install_age: S.ageBucket(Math.floor((o.now - o.installed) / DAY_MS)),
     first_key: firstKey,
+    pages: notes.trace?.pages ?? [],
+    route: notes.trace?.route ?? null,
+    stop: notes.trace?.stop ?? null,
+    t_run: S.timeBucket(o.ms),
+    t_signin: notes.trace?.t_signin ?? null,
+    t_mail: notes.trace?.t_mail ?? null,
+    t_human: notes.trace?.t_human ?? null,
+    steps: notes.trace?.steps ?? null,
+    retries: notes.trace?.retries ?? null,
   };
   return S.eventProblem(e) === null ? e : null;
 }

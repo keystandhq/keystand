@@ -32,6 +32,52 @@ function snapshotPage(opts) {
     ...n.childNodes || n.children || []
   ];
   const textOf = (n) => isText(n) ? String(n.data != null ? n.data : n.textContent || "") : "";
+  const frameDoc = (el) => {
+    try {
+      const d = el.contentDocument;
+      return d && d.body ? d : null;
+    } catch (_) {
+      return null;
+    }
+  };
+  const rendered = (n) => {
+    if (!isEl(n)) return kids(n);
+    const t = tag(n);
+    if (t === "iframe" || t === "frame") {
+      const d = frameDoc(n);
+      return d ? [
+        d.body
+      ] : [];
+    }
+    if (t === "slot" && typeof n.assignedNodes === "function") {
+      try {
+        const a = n.assignedNodes({
+          flatten: true
+        });
+        if (a && a.length) return [
+          ...a
+        ];
+      } catch (_) {
+      }
+    }
+    if (n.shadowRoot) return kids(n.shadowRoot);
+    return kids(n);
+  };
+  const csCache = /* @__PURE__ */ new Map();
+  const cssOf = (el) => {
+    if (csCache.has(el)) return csCache.get(el);
+    let cs = null;
+    try {
+      const view = el.ownerDocument && el.ownerDocument.defaultView;
+      if (view && typeof view.getComputedStyle === "function") cs = view.getComputedStyle(el);
+      else if (typeof g.getComputedStyle === "function" && g.document && el.ownerDocument === g.document) {
+        cs = g.getComputedStyle(el);
+      }
+    } catch (_) {
+    }
+    csCache.set(el, cs);
+    return cs;
+  };
   const SKIP = /* @__PURE__ */ new Set([
     "script",
     "style",
@@ -42,22 +88,27 @@ function snapshotPage(opts) {
     "link",
     "title"
   ]);
-  const hidden = (el) => {
+  const hardHidden = (el) => {
     if (SKIP.has(tag(el))) return true;
     if (el.hasAttribute && (el.hasAttribute("hidden") || el.hasAttribute("inert"))) return true;
-    if (attr(el, "aria-hidden") === "true") return true;
     if (tag(el) === "input" && String(attr(el, "type") || "").toLowerCase() === "hidden") return true;
     const st = String(attr(el, "style") || "").replace(/\s+/g, "").toLowerCase();
-    if (st.includes("display:none") || st.includes("visibility:hidden")) return true;
-    if (typeof g.getComputedStyle === "function" && g.document && el.ownerDocument === g.document) {
-      try {
-        const cs = g.getComputedStyle(el);
-        if (cs.display === "none" || cs.visibility === "hidden") return true;
-      } catch (_) {
-      }
+    if (st.includes("display:none")) return true;
+    const cs = cssOf(el);
+    if (cs && cs.display === "none") return true;
+    return false;
+  };
+  const ownHidden = (el) => {
+    const cs = cssOf(el);
+    if (cs && cs.visibility) return cs.visibility === "hidden" || cs.visibility === "collapse";
+    for (let n = el, i = 0; n && isEl(n) && i < 60; n = n.parentElement, i++) {
+      const m = /(?:^|;)visibility:(\w+)/.exec(String(attr(n, "style") || "").replace(/\s+/g, "").toLowerCase());
+      if (m) return m[1] === "hidden" || m[1] === "collapse";
     }
     return false;
   };
+  const ariaHidden = (el) => attr(el, "aria-hidden") === "true";
+  const hidden = (el) => hardHidden(el) || ariaHidden(el);
   const byId = /* @__PURE__ */ new Map();
   const labelsFor = /* @__PURE__ */ new Map();
   (function index(n) {
@@ -71,12 +122,13 @@ function snapshotPage(opts) {
         n
       ]);
     }
-    for (const k of kids(n)) index(k);
+    for (const k of rendered(n)) index(k);
   })(root);
   const visibleText = (n) => {
     if (isText(n)) return textOf(n);
     if (!isEl(n) || hidden(n)) return "";
-    return kids(n).map(visibleText).join(" ");
+    if (ownHidden(n)) return rendered(n).filter(isEl).map(visibleText).join(" ");
+    return rendered(n).map(visibleText).join(" ");
   };
   const inputType = (el) => String(attr(el, "type") || "text").toLowerCase();
   const implicitRole = (el) => {
@@ -215,6 +267,113 @@ function snapshotPage(opts) {
     "radio",
     "switch"
   ]);
+  const CTL_SEL = /* @__PURE__ */ new Set([
+    "a",
+    "button",
+    "input",
+    "select",
+    "textarea",
+    "summary"
+  ]);
+  const CTL_ROLES = /* @__PURE__ */ new Set([
+    "button",
+    "link",
+    "menuitem",
+    "tab",
+    "checkbox",
+    "switch",
+    "option",
+    "radio",
+    "textbox"
+  ]);
+  const UPGRADABLE = /* @__PURE__ */ new Set([
+    "listitem",
+    "img",
+    "paragraph",
+    "group",
+    "generic"
+  ]);
+  const NOT_CLICKISH = /* @__PURE__ */ new Set([
+    "html",
+    "body",
+    "main",
+    "nav",
+    "section",
+    "header",
+    "footer",
+    "form",
+    "table",
+    "ul",
+    "ol",
+    "label",
+    "slot",
+    "iframe",
+    "frame"
+  ]);
+  const isCtl = (el) => {
+    const t = tag(el);
+    if (t === "a") return attr(el, "href") != null;
+    if (t === "input") return String(attr(el, "type") || "").toLowerCase() !== "hidden";
+    if (CTL_SEL.has(t)) return true;
+    const r = squash(attr(el, "role") || "").split(" ")[0];
+    return CTL_ROLES.has(r);
+  };
+  const hasCtl = (n, budget = {
+    left: 400
+  }) => {
+    for (const k of rendered(n)) {
+      if (!isEl(k) || budget.left-- <= 0) continue;
+      if (isCtl(k) || hasCtl(k, budget)) return true;
+    }
+    return false;
+  };
+  const pointerStart = (el) => {
+    const cs = cssOf(el);
+    if (!cs || cs.cursor !== "pointer") return false;
+    const p = el.parentElement;
+    const pcs = p ? cssOf(p) : null;
+    return !pcs || pcs.cursor !== "pointer";
+  };
+  const clickish = (el) => {
+    if (NOT_CLICKISH.has(tag(el)) || el.shadowRoot) return false;
+    const ti = attr(el, "tabindex");
+    const says = attr(el, "onclick") != null || ti != null && /^\d+$/.test(String(ti).trim()) || pointerStart(el);
+    if (!says || hasCtl(el)) return false;
+    const nm = squash(attr(el, "aria-label") || "") || squash(visibleText(el)) || squash(attr(el, "title") || "");
+    return nm.length > 0 && nm.length <= 80;
+  };
+  const MENU_ITEM_CLS = /(^|\s)[\w-]*(menu|dropdown)[-_]*(menu[-_]*)?(item|option)(?![\w-])/i;
+  const menuItemish = (el) => {
+    if (NOT_CLICKISH.has(tag(el)) || el.shadowRoot) return false;
+    const cls = typeof el.className === "string" ? el.className : attr(el, "class") || "";
+    if (attr(el, "data-radix-collection-item") == null && !MENU_ITEM_CLS.test(cls)) return false;
+    if (hasCtl(el)) return false;
+    const nm = squash(attr(el, "aria-label") || "") || squash(visibleText(el)) || squash(attr(el, "title") || "");
+    return nm.length > 0 && nm.length <= 80;
+  };
+  let modalOpen = null;
+  const anyModal = () => {
+    if (modalOpen !== null) return modalOpen;
+    modalOpen = false;
+    const shown = (el) => !el.getClientRects || el.getClientRects().length > 0;
+    const look = (n, depth) => {
+      if (modalOpen || depth > 60 || !isEl(n) || hardHidden(n)) return;
+      let modal = attr(n, "aria-modal") === "true";
+      if (!modal && tag(n) === "dialog" && n.hasAttribute && n.hasAttribute("open")) {
+        try {
+          modal = typeof n.matches === "function" && n.matches(":modal");
+        } catch (_) {
+        }
+      }
+      if (modal && shown(n) && !ownHidden(n)) {
+        modalOpen = true;
+        return;
+      }
+      for (const k of rendered(n)) look(k, depth + 1);
+    };
+    look(root, 0);
+    return modalOpen;
+  };
   const nameOf = (el, role) => {
     const al = squash(attr(el, "aria-label") || "");
     if (al) return al;
@@ -309,12 +468,20 @@ function snapshotPage(opts) {
         }
       ] : [];
     }
-    if (!isEl(n) || hidden(n)) return [];
+    if (!isEl(n) || hardHidden(n)) return [];
+    if (ariaHidden(n) && (anyModal() || !hasCtl(n))) return [];
+    if (ownHidden(n)) {
+      const out = [];
+      for (const k of rendered(n)) if (isEl(k)) out.push(...walk(k));
+      return out;
+    }
     count++;
-    const role = roleOf(n);
+    let role = roleOf(n);
+    if ((!role || UPGRADABLE.has(role)) && menuItemish(n)) role = "menuitem";
+    else if ((!role || UPGRADABLE.has(role)) && clickish(n)) role = tag(n) === "a" ? "link" : "button";
     const childItems = () => {
       const out = [];
-      for (const k of kids(n)) {
+      for (const k of rendered(n)) {
         for (const it of walk(k)) {
           const last = out[out.length - 1];
           if ("text" in it && last && "text" in last) last.text = squash(last.text + " " + it.text);
@@ -358,9 +525,24 @@ function snapshotPage(opts) {
         `text/${txt}`
       ]);
       const css = cssFor(n);
-      if (css) sels.push([
-        css
-      ]);
+      let shadow = false, frame = null;
+      try {
+        const rn = n.getRootNode ? n.getRootNode() : null;
+        shadow = !!(rn && rn.host);
+        const od = n.ownerDocument;
+        frame = doc && od && od !== doc && od.defaultView ? od.defaultView.frameElement : null;
+      } catch (_) {
+      }
+      const fcss = frame ? cssFor(frame) : null;
+      if (css && !(frame && !fcss)) {
+        const last = shadow ? `pierce/${css}` : css;
+        sels.push(frame ? [
+          fcss,
+          last
+        ] : [
+          last
+        ]);
+      }
       const pop = attr(n, "aria-haspopup");
       const opener = pop != null && pop !== "false" || attr(n, "aria-expanded") != null;
       refs[node.ref] = {
@@ -381,6 +563,11 @@ function snapshotPage(opts) {
     ];
   };
   const items = root ? walk(root) : [];
+  if (!o.root && doc && doc.documentElement && root === doc.body) {
+    for (const k of kids(doc.documentElement)) {
+      if (isEl(k) && k !== doc.body && tag(k) !== "head") items.push(...walk(k));
+    }
+  }
   const yq = (s) => '"' + s.replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
   const lines = [];
   const emit = (it, depth) => {

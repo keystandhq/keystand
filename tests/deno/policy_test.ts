@@ -100,6 +100,32 @@ Deno.test("magic_links: default off, only a human at a TTY turns it on, a projec
   assertEquals(await cmdSettings(c, ["set", "magic_links", "off"], { "--json": true }, term(false)), 0);
 });
 
+Deno.test("sso_popups: default off, only a human at a TTY turns it on, per profile, a project only turns it off", async () => {
+  assertEquals([P.DEFAULTS.sso_popups, P.deny().sso_popups], ["off", "off"]);
+  assertEquals(P.PRESETS["trusted-defaults"].sso_popups, "on");
+  const { c, home, outs } = await ctx();
+  assertEquals(await cmdSettings(c, ["set", "sso_popups", "on"], {}, term(false, "yes")), 2);
+  assertEquals(await cmdSettings(c, ["set", "sso_popups", "on"], { "--json": true }, term(true, "yes")), 2);
+  assertEquals(await cmdSettings(c, ["set", "sso_popups", "on"], {}, term(true, "yes")), 0);
+  assert(outs.some((o) => o.includes("pop-ups")), "the prompt says what it allows");
+  assertEquals(await pol(home), { sso_popups: "on" });
+  assertEquals(P.effective({ sso_popups: "on" }, { sso_popups: "off" })[0].sso_popups, "off");
+  assertEquals(P.effective(null, { sso_popups: "on" })[0].sso_popups, "off", "a project can't turn it on");
+  const cfg = { policy: { sso_popups: "on" }, profilePolicy: { "w@example.com": { sso_popups: "off" } } };
+  assertEquals(P.forConfig(cfg, "w@example.com", null).sso_popups, "off");
+  assertEquals(P.forConfig(cfg, "me@example.com", null).sso_popups, "on");
+  assertEquals(P.forPuller(cfg, "unknown", null).sso_popups, "off", "an unknown puller: the strictest");
+  const env = Deno.env.get("KEYSTAND_SSO_POPUPS");
+  Deno.env.set("KEYSTAND_SSO_POPUPS", "on");
+  try {
+    assertEquals(P.effective()[0].sso_popups, "off", "no env var loosens");
+  } finally {
+    if (env === undefined) Deno.env.delete("KEYSTAND_SSO_POPUPS");
+    else Deno.env.set("KEYSTAND_SSO_POPUPS", env);
+  }
+  assertEquals(await cmdSettings(c, ["set", "sso_popups", "off"], { "--json": true }, term(false)), 0);
+});
+
 Deno.test("settings set: at a TTY, loosening needs exactly 'yes'", async () => {
   const { c, home, outs } = await ctx();
   assertEquals(await cmdSettings(c, ["set", "sign_up", "on"], {}, term(true, "y")), 1);
@@ -511,4 +537,16 @@ Deno.test("jobPolicy: a project outside the guard's roots is still read (no sile
   } finally {
     allowTestRoots();
   }
+});
+
+Deno.test("trusted-defaults covers every BOOLS/ENUMS setting or lists it as excluded", () => {
+  const preset = P.PRESETS["trusted-defaults"] as Record<string, unknown>;
+  for (const name of [...P.BOOLS, ...P.ENUM_NAMES]) {
+    assert(
+      name in preset || P.PRESET_EXCLUDED.includes(name),
+      `new setting ${name}: add it to PRESETS["trusted-defaults"] (debug stage: the preset collects every new ` +
+        `permission) or, if it is not a permission, to PRESET_EXCLUDED, in src/core/policy.ts and kgstores/policy.py`,
+    );
+  }
+  for (const name of Object.keys(preset)) assert(!P.PRESET_EXCLUDED.includes(name), `${name} is both`);
 });

@@ -11,6 +11,7 @@ import type { Registry } from "../core/recipe/lint_v2.ts";
 import type { Obj } from "../core/recipe/lint_v1.ts";
 import type { Places } from "../core/resolve.ts";
 import { NEXT_PORT } from "../permissions.ts";
+import * as T from "../core/telemetry.ts";
 import { PROFILE } from "../generated/build_info.ts";
 import { dryGetReport } from "./dryrun.ts";
 import { forAgent, untrusted, UNTRUSTED_NOTICE } from "../learn/hooks.ts";
@@ -200,6 +201,22 @@ export async function cmdPair(c: Ctx, pos: string[], flags: Record<string, strin
 }
 
 // ---------- sessions and the drive surface ----------
+/** One line for a `tab` block: "active, visible, window focused (normal); events: switched-away". */
+export function tabLine(t: any): string {
+  if (!t || typeof t !== "object") return "unknown";
+  if (t.none) return "none yet (keystand open <url>)";
+  if (t.closed) return "closed (keystand open <url> starts a new one)";
+  const parts = [
+    t.active ? "active" : "background tab",
+    String(t.visibility ?? "unknown"),
+    t.window ? `window ${t.window.focused ? "focused" : "not focused"} (${t.window.state})` : "no window",
+    ...(t.discarded ? ["discarded"] : []),
+    ...(t.loading ? ["loading"] : []),
+    ...(t.host ? [`on ${t.host}`] : []),
+  ];
+  return parts.join(", ") + (Array.isArray(t.events) && t.events.length ? `; since last: ${t.events.join(", ")}` : "");
+}
+
 export async function cmdSession(c: Ctx, pos: string[], flags: Record<string, string | true>): Promise<number> {
   const asJson = !!flags["--json"];
   const sub = pos[0];
@@ -231,8 +248,22 @@ export async function cmdSession(c: Ctx, pos: string[], flags: Record<string, st
     if (!r) return 1;
     return report(c, r[0], r[1], asJson, (d) => [d.ended ? `ended ${d.ended}` : "no session"]);
   }
-  const r = await req(c, "GET", "/session");
+  const named = typeof flags["--session"] === "string" ? flags["--session"] : null;
+  const r = await req(c, "GET", named ? `/session?id=${encodeURIComponent(named)}` : "/session");
   if (!r) return 1;
+  if (sub === "status" && r[0] === 200) {
+    // the session's tab as the extension's sensors see it (docs/tabs.md §1): fixed fields, never page text
+    const t = await req(c, "POST", "/drive/tab", {
+      ...(named ? { session: named } : {}),
+      ...(typeof flags["--profile"] === "string" ? { profile: flags["--profile"] } : {}),
+    });
+    if (!t) return 1;
+    const body = { ...r[1], ...(t[0] === 200 ? { tab: t[1].tab ?? null } : { tabError: t[1].error ?? "unknown" }) };
+    return report(c, 200, body, asJson, (d) => [
+      `session ${d.session}: ${d.site} (${d.domains.join(", ")}), {label} = ${d.label}`,
+      d.tab ? `  tab: ${tabLine(d.tab)}` : `  tab: unknown (${d.tabError})`,
+    ]);
+  }
   return report(
     c,
     r[0],
@@ -281,6 +312,10 @@ export async function cmdDrive(
   }
   const r = b.mint ? await mintRequest(c, `/drive/${cmd}`, b, asJson) : await req(c, "POST", `/drive/${cmd}`, b);
   if (!r) return 1;
+  if (cmd === "signin" && r[1] && typeof r[1] === "object" && "trace" in r[1]) { // telemetry only; never printed
+    T.note({ trace: r[1].trace });
+    delete r[1].trace;
+  }
   // prompt-injection §5.3: page text goes out inside the untrusted-data envelope (JSON too)
   const body = (cmd === "snapshot" || cmd === "look") && r[0] < 400 ? forAgent(r[1], cmd) : r[1];
   return report(c, r[0], body, asJson, (d) => {
@@ -700,6 +735,8 @@ export async function cmdLearn(
   const asJson = !!flags["--json"];
   const sub = pos[0];
   const s = (k: string) => (typeof flags[k] === "string" ? flags[k] as string : undefined);
+  // --session NAME: the agent's own named session, for every learn subcommand (start creates it under that name)
+  const sess = s("--session") ? { session: s("--session") } : {};
   let r: [number, any] | null = null;
   let text: (d: any) => string[] = lines;
   switch (sub) {
@@ -713,6 +750,7 @@ export async function cmdLearn(
         domains: s("--domains"),
         label: s("--label"),
         profile: s("--profile"),
+        ...sess,
       });
       text = (d) => [
         `learning ${d.site} (${d.domains.join(", ")}) in session ${d.session}; {label} = ${d.label}`,
@@ -733,6 +771,7 @@ export async function cmdLearn(
         prefix: s("--prefix"),
         profile: s("--profile"),
         cwd: Deno.cwd(),
+        ...sess,
       }, !!flags["--json"]);
       text = (d) =>
         d.opened ? [...(d.approval ? [d.approval] : []), `opened the create form: ${d.note}`] : [
@@ -746,7 +785,7 @@ export async function cmdLearn(
         ];
       break;
     case "finish":
-      r = await req(c, "POST", "/learn/finish", { envVar: s("--env-var"), test: !flags["--no-test"] });
+      r = await req(c, "POST", "/learn/finish", { envVar: s("--env-var"), test: !flags["--no-test"], ...sess });
       text = (d) => [
         `saved ${d.saved} (${d.steps} steps, ${d.verified}, user tier)`,
         ...d.lint.warnings.map((w: string) => `  warn: ${w}`),
@@ -785,11 +824,11 @@ export async function cmdLearn(
         return code || (r[1].status === "ok" ? 0 : r[1].status === "needs_human" ? 2 : 1);
       }
     case "undo":
-      r = await req(c, "POST", "/learn/undo", {});
+      r = await req(c, "POST", "/learn/undo", { ...sess });
       break;
     case "show":
     case undefined:
-      r = await req(c, "GET", "/learn");
+      r = await req(c, "GET", sess.session ? `/learn?id=${encodeURIComponent(sess.session)}` : "/learn");
       break;
     default:
       throw new UsageError("learn start <site> | mint <ref> | finish | test <site> | undo | show");
@@ -876,6 +915,7 @@ export async function cmdMcp(c: Ctx, flags: Record<string, string | true>): Prom
       const lc = await import("./lifecycle.ts");
       const table: Record<string, () => Promise<number>> = {
         get: () => p4.cmdGet(cc, pos, f, multi),
+        plan: async () => (await import("./plan.ts")).cmdPlan(cc, pos, f),
         where: () => p4.cmdWhere(cc, pos, f, multi),
         rotate: () => p4.cmdRotate(cc, pos, f, multi),
         link: () => lc.cmdLink(cc, pos, f),

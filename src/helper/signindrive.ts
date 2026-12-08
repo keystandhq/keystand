@@ -3,7 +3,7 @@
 // the policy the helper computes for the pulling profile; these helpers shape what goes back to the agent: fixed
 // event lines re-validated here (never page text) and, on a sign-in page, what the policy allows and what to run.
 import type { Obj } from "../core/recipe/lint_v1.ts";
-import { history, signinSteps } from "../core/signin.ts";
+import { codeSender, history, signinSteps } from "../core/signin.ts";
 import * as P from "../core/policy.ts";
 
 export const SIGNIN_FILLS = ["{email}", "{code}"];
@@ -30,12 +30,53 @@ export function signinResult(d: unknown, s: { site: string; domains: string[] })
   const x = d && typeof d === "object" ? d as Obj : {};
   const events = [...signinSteps(x.events), ...history(x.events, s.site, s.domains).map(([k, det]) => `${k}: ${det}`)];
   const status = x.status === "ok" ? "ok" : "stopped";
+  // the emailed code's sender, found by the run itself (no sender named): a domain, for the recipe's
+  // signIn.emailCode.from (learn writes it)
+  const sender = codeSender(x.events);
+  if (sender) events.push(`sender: ${sender}`);
   const out: Obj = { status, route: SIGNIN_DRIVE_ROUTES.includes(x.route) ? x.route : "auto", events };
+  if (sender) out.sender = sender;
   if (status === "ok" && !events.length) out.note = "not on a sign-in page: nothing to do";
+  if (x.tab && typeof x.tab === "object") out.tab = x.tab; // already tabBlock()-validated (fixed fields only)
+  const held = Array.isArray(x.events) && x.events.some((e: unknown) => (e as Obj)?.event === "send-held");
+  if (held) out.held = "send not pressed again: a CAPTCHA came up after this site's last send-code press";
+  const captcha = events.some((e) => /^signin: [a-z-]+ stopped \(captcha\)$/.test(e));
+  const why = noCodeWhy(x.events);
+  if (why) out.why = why;
   out.next = status === "ok"
     ? "keystand snapshot (back on the site)"
+    : captcha
+    ? "the page shows a CAPTCHA (only the human solves those, and nothing was pressed after it appeared): the human " +
+      "solves it in the tab, then keystand signin again (it won't press send again; it waits for the code that press " +
+      "asked for), then keystand snapshot"
+    : events.includes("signin: sso stopped (popup-blocked)")
+    ? "the site opens its sign-in in a popup window, and Chrome blocks a popup that a scripted press opens: the human " +
+      "presses the provider button (keystand signin then takes over the open popup and picks the account), or turns " +
+      "on keystand settings set sso_popups on at a terminal (pop-ups allowed for the site for that one press), then " +
+      "keystand signin again, then keystand snapshot"
     : "the human finishes signing in (or changes a setting at a terminal: keystand settings), then keystand snapshot";
   return out;
+}
+
+/** A `no-code` stop's facts (extension/signin.js signInWaitFacts) as one sentence; reasons only from those facts. */
+export function noCodeWhy(evs: unknown): string | null {
+  if (!Array.isArray(evs)) return null;
+  const ev = evs.slice(0, 20).find((e) =>
+    e && typeof e === "object" && (e as Obj).event === "signin" && (e as Obj).reason === "no-code"
+  ) as Obj | undefined;
+  const w = ev && ev.wait && typeof ev.wait === "object" ? ev.wait as Obj : null;
+  if (!w) return null;
+  const parts: string[] = [];
+  parts.push(
+    w.pressed === true ? "this run pressed the site's send-code button" : "this run didn't press a send-code button",
+  );
+  if (w.captcha === "not-seen") parts.push("no CAPTCHA was seen on the page after the press");
+  const secs = Number.isInteger(w.seconds) && w.seconds >= 0 && w.seconds <= 3600 ? w.seconds : null;
+  if (w.mail === "none") {
+    parts.push(`no message naming the site arrived${secs != null ? ` in the ${secs} s the mailbox was watched` : ""}`);
+  } else if (w.mail === "no-code-in-message") parts.push("a message naming the site arrived but showed no usable code");
+  else if (w.mail === "not-searched") parts.push("the mailbox wasn't searched (nothing to search by)");
+  return parts.join("; ");
 }
 
 const POLICY_KEYS: string[] = [...P.BOOLS, "sso_providers"];

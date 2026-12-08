@@ -46,7 +46,7 @@ class PolicyTest(unittest.TestCase):
                                 "magic_links": False, "sso_providers": ["google", "github", "microsoft"],
                                 "mint_approval": "popup", "revoke_approval": "popup", "delete_click_approval": "popup",
                                 "recipe_review": "popup", "consent": "basic_only", "trusted_clicks": "delete_only",
-                                "anonymous_telemetry": True})
+                                "sso_popups": "off", "anonymous_telemetry": True})
         self.assertNotIn("anonymous_telemetry", P.for_job(None, None), "a job never carries per-machine settings")
         self.assertEqual(set(src.values()), {"default"})
 
@@ -115,6 +115,30 @@ class PolicyTest(unittest.TestCase):
         self.assertFalse(vals["magic_links"], "a project can't turn it on")
         self.assertIn("ignored", src["magic_links"])
         self.assertEqual(P.set_value(self.home, "magic_links", "off", stdin=Term(False), stdout=Term(False)), 0)
+
+    def test_sso_popups_default_off_human_only_per_profile(self):
+        # docs/settings.md: Chrome may allow the site's pop-ups for one provider press only when a human turned it on
+        self.assertEqual((P.DEFAULTS["sso_popups"], P.DENY["sso_popups"]), ("off", "off"))
+        self.assertEqual(P.PRESETS["trusted-defaults"]["sso_popups"], "on")
+        self.write({"version": 1})
+        self.assertEqual(P.set_value(self.home, "sso_popups", "on", stdin=Term(False, "yes\n"), stdout=Term(True)), 2)
+        self.assertEqual(P.set_value(self.home, "sso_popups", "on", as_json=True, stdin=Term(True, "yes\n"),
+                                     stdout=Term(True)), 2)
+        self.assertEqual(self.pol(), {})
+        out = Term(True)
+        self.assertEqual(P.set_value(self.home, "sso_popups", "on", stdin=Term(True, "yes\n"), stdout=out), 0)
+        self.assertIn("pop-ups", out.getvalue())
+        self.assertEqual(self.pol(), {"sso_popups": "on"})
+        self.assertEqual(P.effective({"sso_popups": "on"}, {"sso_popups": "off"})[0]["sso_popups"], "off")
+        vals, src = P.effective(None, {"sso_popups": "on"})
+        self.assertEqual(vals["sso_popups"], "off", "a project can't turn it on")
+        cfg = {"policy": {"sso_popups": "on"}, "profilePolicy": {"w@example.com": {"sso_popups": "off"}}}
+        self.assertEqual(P.for_config(cfg, "w@example.com", None)["sso_popups"], "off")
+        self.assertEqual(P.for_config(cfg, "me@example.com", None)["sso_popups"], "on")
+        self.assertEqual(P.for_puller(cfg, "unknown", None)["sso_popups"], "off", "an unknown puller: the strictest")
+        with unittest.mock.patch.dict(os.environ, {"KEYSTAND_SSO_POPUPS": "on"}):
+            self.assertEqual(P.effective()[0]["sso_popups"], "off", "no env var loosens")
+        self.assertEqual(P.set_value(self.home, "sso_popups", "off", stdin=Term(False), stdout=Term(False)), 0)
 
     def test_loosening_at_a_tty_needs_yes(self):
         self.write({"version": 1})
@@ -478,6 +502,38 @@ class MachineSettingsTest(unittest.TestCase):
                              write=lambda p, d: writes.append(d))
             self.assertEqual(rc, 0)
             self.assertFalse(writes[-1]["policy"]["anonymous_telemetry"])
+
+
+class PresetCoverageTest(unittest.TestCase):
+    def test_every_setting_is_in_the_preset_or_excluded(self):
+        preset = P.PRESETS["trusted-defaults"]
+        for name in list(P.BOOLS) + list(P.ENUMS):
+            self.assertTrue(
+                name in preset or name in P.PRESET_EXCLUDED,
+                f"new setting {name!r}: add it to PRESETS['trusted-defaults'] (debug stage: the preset collects "
+                "every new permission) or, if it is not a permission, to PRESET_EXCLUDED, in kgstores/policy.py "
+                "and src/core/policy.ts")
+        for name in preset:
+            self.assertNotIn(name, P.PRESET_EXCLUDED, name)
+
+    def test_preset_values_are_loosening(self):
+        for name, v in P.PRESETS["trusted-defaults"].items():
+            if name in P.ENUMS:
+                self.assertIn(v, P.ENUMS[name])
+                self.assertGreater(P.ENUMS[name].index(v), 0, name)
+            else:
+                self.assertIs(v, True, name)
+
+    def test_ts_and_python_presets_match(self):
+        import re
+        ts = (ROOT / "src" / "core" / "policy.ts").read_text()
+        body = re.search(r'"trusted-defaults": \{(.*?)\n  \},', ts, re.S).group(1)
+        got = {}
+        for k, v in re.findall(r'(\w+): ("[^"]*"|true|false),', body):
+            got[k] = True if v == "true" else False if v == "false" else v.strip('"')
+        self.assertEqual(got, P.PRESETS["trusted-defaults"])
+        excl = re.search(r"PRESET_EXCLUDED: readonly string\[\] = \[(.*?)\];", ts, re.S).group(1)
+        self.assertEqual(sorted(re.findall(r'"(\w+)",', excl)), sorted(P.PRESET_EXCLUDED))
 
 
 if __name__ == "__main__":

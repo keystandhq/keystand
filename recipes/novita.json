@@ -1,0 +1,70 @@
+{
+  "envVar": "NOVITA_API_KEY",
+  "startUrl": "https://novita.ai/settings/key-management",
+  "keysPage": "https://novita.ai/settings/key-management",
+  "loginPatterns": [
+    "/user/login",
+    "/signup",
+    "accounts.google.com"
+  ],
+  "steps": [
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Add New Key",
+      "note": "Opens the API Key Details dialog"
+    },
+    {
+      "action": "fill",
+      "selector": "input[placeholder=\"Input your key name\"]",
+      "value": "{label}",
+      "note": "Key Name textbox (placeholder 'Input your key name')"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Confirm",
+      "mints": true,
+      "note": "Mints; dialog 'API Key Created' shows the key once"
+    },
+    {
+      "action": "readKey",
+      "prefix": "sk_",
+      "selector": null
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "I Have Saved It"
+    }
+  ],
+  "check": {
+    "url": "https://api.novita.ai/v3/user",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "method": "GET",
+    "note": "bogus key 403, valid key 200 (live)"
+  },
+  "revoke": {
+    "rowButtonSelector": "td:last-child button",
+    "confirmType": "{label}",
+    "nativeConfirm": null,
+    "confirmButton": "Confirm",
+    "note": "The Operation cell's only icon button opens a Delete API Key dialog asking for the key name typed in; Confirm is disabled until it matches. Revoked live; row gone afterwards. The models endpoint answers 200 to any key, so it is no check."
+  },
+  "docs": [
+    "https://novita.ai/docs/guides/quickstart"
+  ],
+  "site": "novita",
+  "domains": [
+    "novita.ai",
+    "api.novita.ai"
+  ],
+  "learnedBy": "agent",
+  "learnedAt": "2026-12-08T00:00:00Z",
+  "verified": {
+    "level": "lifecycle",
+    "at": "2026-12-08",
+    "notes": "Live: Google SSO sign-up with terms accepted; learn run minted a key; get --new minted a second, read after the mint, check valid, revoke through the site removed the row."
+  }
+}

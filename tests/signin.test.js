@@ -25,7 +25,10 @@ mini.Element.prototype.getBoundingClientRect = function () {
 globalThis.getComputedStyle = (el) => {
   let visibility = "visible";
   for (let n = el; n; n = n.parentElement) { const v = n.styleOf && n.styleOf("visibility"); if (v) { visibility = v; break; } }
-  return { display: (el.styleOf && el.styleOf("display")) || "block", visibility, opacity: (el.styleOf && el.styleOf("opacity")) || "1" };
+  let cursor = "auto"; // inherits too
+  for (let n = el; n; n = n.parentElement) { const v = n.styleOf && n.styleOf("cursor"); if (v) { cursor = v; break; } }
+  return { display: (el.styleOf && el.styleOf("display")) || "block", visibility, opacity: (el.styleOf && el.styleOf("opacity")) || "1",
+    position: (el.styleOf && el.styleOf("position")) || "static", cursor };
 };
 
 const ME = "agent.user@example.com";
@@ -461,6 +464,121 @@ test("phone, passkey, authenticator and payment pages: stop", () => {
   assert.strictEqual(run(["body", ["h1", "Welcome"], ["input", { autocomplete: "cc-number" }]], LOGIN).res.reason, "payment");
 });
 
+// ---- passkey / WebAuthn / Touch ID pages on the providers (Kimi, 2026-12-08: Google's /v3/signin/challenge/pk) ----
+const PASSKEY_URLS = [
+  "https://accounts.google.com/v3/signin/challenge/pk?TL=placeholder&checkConnection=youtube&flowName=GlifWebSignIn",
+  "https://accounts.google.com/signin/v2/challenge/pk?flowName=GlifWebSignIn",
+  "https://accounts.google.com/v3/signin/challenge/sk?TL=placeholder",
+  "https://github.com/sessions/two-factor/webauthn",
+  "https://login.microsoftonline.com/common/fido/get?uiflavor=Web",
+  "https://login.live.com/fido/get",
+];
+const NOT_PASSKEY_URLS = [
+  GOOGLE_CHOOSER,
+  "https://accounts.google.com/v3/signin/accountchooser?continue=placeholder",
+  "https://accounts.google.com/v3/signin/challenge/pwd?TL=placeholder",
+  "https://accounts.google.com/v3/signin/challenge/pkx",
+  "https://github.com/login",
+  "https://github.com/sessions/two-factor/app",
+  "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=x",
+  "https://accounts.google.com.evil.example/v3/signin/challenge/pk",
+  "http://accounts.google.com/v3/signin/challenge/pk",
+  "https://app.example.com/challenge/pk",
+];
+
+test("passkey pages by URL: Google challenge/pk and /sk, GitHub webauthn, Microsoft FIDO; nothing else", () => {
+  for (const u of PASSKEY_URLS) assert.strictEqual(S.signInPasskeyPage(u), true, u);
+  for (const u of NOT_PASSKEY_URLS) assert.strictEqual(S.signInPasskeyPage(u), false, u);
+  assert.strictEqual(S.signInPasskeyPage(null), false);
+});
+
+test("Google's passkey challenge (account chip shown, no passkey heading): stops with passkey, the chip is never pressed", () => {
+  // what the run saw: the account's email in a chip (data-email), a vague heading, a Try another way link
+  const pk = ["body", ["h1", "Verify it's you"],
+    ["div", { "data-email": ME, role: "link", tabindex: "0", id: "chip" }, ["div", ME]],
+    ["p", "Use your fingerprint, face or screen lock to verify it's you"],
+    ["button", { id: "cont" }, "Continue"], ["button", { id: "other" }, "Try another way"]];
+  for (const url of PASSKEY_URLS.slice(0, 3)) {
+    const r = run(pk, url, { where: "provider", provider: "google" });
+    assert.deepStrictEqual([r.res.outcome, r.res.reason, r.clicks], ["stopped", "passkey", []], url);
+  }
+  // the same words on a provider page with an unrecognised URL: still a passkey stop (no password field, no account list)
+  const r2 = run(pk, "https://accounts.google.com/v3/signin/challenge/unknown", { where: "provider", provider: "google" });
+  assert.deepStrictEqual([r2.res.reason, r2.clicks], ["passkey", []]);
+  // GitHub's webauthn page isn't a provider sign-in page, but the stop line runs first there too
+  const gh = run(["body", ["h1", "Two-factor authentication"], ["button", "Use security key"]], "https://github.com/sessions/two-factor/webauthn", { where: "provider", provider: "github" });
+  assert.deepStrictEqual([gh.res.reason, gh.clicks], ["passkey", []]);
+  // Microsoft's "Face, fingerprint, PIN or security key"
+  const ms = run(["body", ["div", { role: "heading" }, "Sign in with a passkey"], ["p", "Face, fingerprint, PIN or security key"], ["button", "Next"]],
+    "https://login.microsoftonline.com/common/fido/get", { where: "provider", provider: "microsoft" });
+  assert.deepStrictEqual([ms.res.reason, ms.clicks], ["passkey", []]);
+  // the chooser itself is still a chooser, and a GitHub login page's "Sign in with a passkey" button beside a password
+  // field is the password stop, not a passkey one
+  assert.deepStrictEqual(run(chooser(ME), GOOGLE_CHOOSER).clicks, ["acct0"]);
+  const ghLogin = run(["body", ["h1", "Sign in to GitHub"], ["form", ["input", { type: "text", name: "login" }], ["input", { type: "password", name: "password" }],
+    ["button", { type: "submit" }, "Sign in"]], ["button", { id: "pk" }, "Sign in with a passkey"]], "https://github.com/login");
+  assert.deepStrictEqual([ghLogin.res.reason, ghLogin.clicks], ["provider-password", []]);
+});
+
+test("a passkey stop's event line says the human finishes it", () => {
+  const ev = S.signInEvent("signin", { route: "none", outcome: "stopped", reason: "passkey" });
+  assert.strictEqual(ev.reason, "passkey");
+  assert.strictEqual(ev.line, "signin: none stopped (passkey: the human finishes with Touch ID / a passkey)");
+});
+
+// background.js trySignIn: chooser -> challenge/pk once, then stop; a later try in the same run presses nothing.
+async function passkeyRun(pkUrl) {
+  const CHOOSE = "https://accounts.google.com/v3/signin/accountchooser?continue=placeholder";
+  const tab = { id: 7, windowId: 1, url: CHOOSE, status: "complete" };
+  const pages = [];
+  const chrome = {
+    storage: { local: { get: async (k) => ({ [k]: ({ consent: { version: "automation-1" } })[k] }), set: async () => {}, remove: async () => {} } },
+    action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
+    alarms: { create: () => {}, onAlarm: { addListener: () => {} } },
+    runtime: { onStartup: { addListener: () => {} }, onInstalled: { addListener: () => {} }, onMessage: { addListener: () => {} }, getManifest: () => ({ version: "0.2.0" }), id: "fakeid" },
+    identity: { getProfileUserInfo: async () => ({ email: ME }) },
+    cookies: { getAll: async () => [] },
+    tabs: { get: async () => tab, update: async () => tab, create: async () => tab, query: async () => [tab] },
+    windows: { update: async () => ({}) },
+    scripting: { executeScript: async (o) => {
+      const name = o.func && o.func.name;
+      if (name !== "signInPage") return [{ result: null }];
+      pages.push(tab.url);
+      // the chooser press sends the tab to the passkey page (and, before the fix, the page there was pressed again)
+      if (tab.url === CHOOSE) { tab.url = pkUrl; return [{ result: { route: "chooser", outcome: "clicked", provider: "google" } }]; }
+      tab.url = CHOOSE;
+      return [{ result: { route: "chooser", outcome: "clicked", provider: "google" } }];
+    } },
+    permissions: { contains: async () => false },
+  };
+  const ctx = vm.createContext({ chrome, console, URL, TextEncoder, TextDecoder, setTimeout: (f) => setImmediate(f), clearTimeout, Uint8Array, Uint32Array, atob, btoa,
+    crypto: globalThis.crypto, navigator: { userAgent: "test" }, fetch: async () => { throw new Error("down"); } });
+  ctx.self = ctx;
+  ctx.importScripts = (...files) => { for (const f of files) vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "extension", f), "utf8"), ctx, { filename: f }); };
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "extension", "background.js"), "utf8"), ctx, { filename: "background.js" });
+  const log = [];
+  const recipe = { site: "example", domains: ["example.com"], startUrl: "https://app.example.com/keys", signIn: { sso: ["google"] } };
+  const trySignIn = vm.runInContext("trySignIn", ctx);
+  const ok = await trySignIn(7, recipe, ALL, log);
+  const pagesFirst = pages.length;
+  tab.url = CHOOSE; // the human (or Google) shows the chooser again later in the same run
+  const again = await trySignIn(7, recipe, ALL, log);
+  return { ok, again, log, pagesFirst, pagesAfter: pages.length };
+}
+
+test("background: Google sends the run to challenge/pk -> passkey stop after one chooser press; never pressed again in the run", async () => {
+  const r = await passkeyRun("https://accounts.google.com/v3/signin/challenge/pk?TL=placeholder");
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(r.pagesFirst, 1, "one chooser press, the passkey page itself is never handed to signInPage");
+  const lines = r.log.filter((e) => e.event === "signin").map((e) => e.line);
+  assert.deepStrictEqual(lines, ["signin: none stopped (passkey: the human finishes with Touch ID / a passkey)"]);
+  assert.ok(!lines.some((l) => l.includes("too-many-steps")));
+  assert.strictEqual(r.again, false);
+  assert.strictEqual(r.pagesAfter, 1, "a later sign-in try in the same run presses nothing (not the chooser either)");
+  const gh = await passkeyRun("https://github.com/sessions/two-factor/webauthn");
+  assert.deepStrictEqual(gh.log.filter((e) => e.event === "signin").map((e) => e.reason), ["passkey"], "not off-domain");
+});
+
 const pwPage = (autofill, extra = []) => ["body", ["h1", "Log in"],
   ["form", ["input", { type: "email", name: "email" }], ["input", { type: "password", name: "password", ...(autofill ? { "is:autofill": true } : {}) }],
     ["button", { id: "signin", type: "submit" }, "Sign in"], ...extra]];
@@ -566,6 +684,81 @@ test("email entry for a code: the profile email, only with a configured sender",
   assert.deepStrictEqual(r.res, { route: "email-code", outcome: "clicked" });
   assert.strictEqual(r.doc.querySelector("#em").value, ME);
   assert.deepStrictEqual(run(page, LOGIN, { emailCode: false, providers: [] }).clicks, []);
+});
+
+test("email and code boxes on one form (Kimi): the code is asked for first, then the run waits for it", () => {
+  const page = ["body", ["h1", "Log in"], ["form", ["input", { type: "email", name: "email", id: "em" }],
+    ["input", { name: "code", id: "code", autocomplete: "one-time-code" }],
+    ["button", { id: "send", type: "button" }, "Send code"], ["button", { id: "login", type: "submit", disabled: "" }, "Log in"]]];
+  const r = run(page, LOGIN, { emailCode: true, providers: [] });
+  assert.deepStrictEqual(r.res, { route: "email-code", outcome: "clicked" });
+  assert.strictEqual(r.doc.querySelector("#em").value, ME);
+  assert.deepStrictEqual(r.clicks, ["send"]);
+  // once the code was asked for (tried.email), it waits for the code instead of asking again
+  assert.deepStrictEqual(run(page, LOGIN, { emailCode: true, providers: [], tried: { email: true } }).res, { route: "email-code", outcome: "need-code" });
+});
+
+// Kimi (2026-12-08): one page for logging in and signing up; "Send code" stays disabled until the terms box is ticked
+const kimi = (o = {}) => ["body", ["h1", "Log in"], ["main", ["form",
+  ["input", { type: "email", name: "email", id: "em" }], ["input", { name: "code", id: "code", autocomplete: "one-time-code" }],
+  ["button", { id: "send", type: "button", ...(o.enabled ? {} : { disabled: "" }) }, "Send code"],
+  ["label", ["input", { type: "checkbox", id: "agree", ...(o.ticked ? { checked: "" } : {}) }], o.box || "Agree to ", ["a", { href: "/legal/terms" }, "Platform Terms"]],
+  ...(o.extra || []),
+  ["button", { id: "login", type: "submit", disabled: "" }, "Log in"]]],
+  ["section", ["button", { id: "google", type: "button" }, "Continue with Google"]]];
+
+test("Kimi: a terms box gating the emailed-code submit makes a combined page; ticked first with sign_up + accept_terms", () => {
+  const r = run(kimi(), LOGIN, { emailCode: true, providers: [] });
+  assert.deepStrictEqual(r.res, { route: "terms", outcome: "clicked", termsUrl: "https://app.example.com/legal/terms", combined: true });
+  assert.deepStrictEqual(r.clicks, ["agree"]);
+  assert.strictEqual(r.doc.querySelector("#agree").checked, true);
+  assert.ok(!r.doc.querySelector("#em").value, "the email waits for the next look");
+  // the next look: the box held and the button woke up, so the email goes in and Send code is pressed
+  const next = run(kimi({ ticked: true, enabled: true }), LOGIN, { emailCode: true, providers: [], tried: { terms: 1 } });
+  assert.deepStrictEqual(next.res, { route: "email-code", outcome: "clicked" });
+  assert.deepStrictEqual(next.clicks, ["send"]);
+  assert.strictEqual(next.doc.querySelector("#em").value, ME);
+  // the drive probe calls it combined (so `click` on the box is allowed with sign_up + accept_terms)
+  assert.strictEqual(run(kimi(), LOGIN, { probe: true }).res.combined, true);
+  assert.strictEqual(run(kimi({ enabled: true }), LOGIN, { probe: true }).res.combined, undefined, "a box that gates nothing: not combined");
+});
+
+test("Kimi: the terms box in a role=contentinfo block inside main still counts (not the page footer)", () => {
+  const page = (inMain) => ["body", ["h1", "Log in"], ["main", ["form",
+    ["input", { type: "email", name: "email", id: "em" }], ["input", { name: "code", id: "code", autocomplete: "one-time-code" }],
+    ["button", { id: "send", type: "button", disabled: "" }, "Send code"], ["button", { id: "login", type: "submit", disabled: "" }, "Log in"]],
+    ["div", { role: "contentinfo" }, ["label", ["input", { type: "checkbox", id: "agree" }], "Agree to ", ["a", { href: "/legal/terms" }, "Platform Terms"]]]]];
+  const r = run(page(), LOGIN, { emailCode: true, providers: [] });
+  assert.strictEqual(r.clicks[0], "agree");
+  assert.strictEqual(r.res.combined, true);
+});
+
+test("Kimi: terms ticked but Send code still disabled until the email is typed: the email goes in first, no click", () => {
+  const r = run(kimi({ ticked: true }), LOGIN, { emailCode: true, providers: [], tried: { terms: 1 } });
+  assert.deepStrictEqual(r.res, { route: "email-code", outcome: "typed" });
+  assert.strictEqual(r.doc.querySelector("#em").value, ME);
+  assert.ok(!r.clicks.includes("send"));
+});
+
+test("Kimi: with sign_up or accept_terms off it stops (policy), nothing ticked or typed; other limits", () => {
+  for (const policy of [DEFAULTS, { ...ALL, sign_up: false }, { ...ALL, accept_terms: false }]) {
+    const r = run(kimi(), LOGIN, { emailCode: true, providers: [], policy });
+    assert.deepStrictEqual(r.res, { route: "terms", outcome: "stopped", reason: "policy" }, JSON.stringify(policy));
+    assert.deepStrictEqual(r.clicks, []);
+    assert.strictEqual(r.doc.querySelector("#agree").checked, false);
+  }
+  // a tick that didn't hold twice is the human's
+  assert.strictEqual(run(kimi(), LOGIN, { emailCode: true, providers: [], tried: { terms: 2 } }).res.reason, "needs-gesture");
+  // another required box beside it: a sign-up form
+  const extra = [["label", ["input", { type: "checkbox", id: "age", required: "" }], "I am over 18"]];
+  assert.strictEqual(run(kimi({ extra }), LOGIN, { emailCode: true, providers: [] }).res.reason, "signup-form");
+  // a marketing box is never a terms box: nothing gates, so no route (the human's)
+  const mk = run(kimi({ box: "Send me marketing emails and the " }), LOGIN, { emailCode: true, providers: [] });
+  assert.deepStrictEqual(mk.res, { route: "email-code", outcome: "stopped", reason: "no-submit" });
+  assert.deepStrictEqual(mk.clicks, []);
+  // a password field in the form: not ours
+  const pwForm = run(kimi({ extra: [["input", { type: "password", id: "pw" }]] }), LOGIN, { probe: true });
+  assert.strictEqual(pwForm.res.combined, undefined);
 });
 
 test("routes and reasons: the same fixed lists as both helpers' re-validation (kgstores/signin.py, src/core/signin.ts)", () => {
@@ -830,4 +1023,155 @@ test("password page without a code fallback: still stops for the human", () => {
   const { res, clicks } = run(page, LOGIN, { providers: [] });
   assert.deepStrictEqual(res, { route: "autofill", outcome: "stopped", reason: "password-empty" });
   assert.deepStrictEqual(clicks, []);
+});
+
+// ---- Jina (2026-12-08): a login modal over an app page, provider buttons that are clickable divs with icon-font text,
+// and Google in a popup window ----
+const engine = require("../extension/engine.js");
+const APP_NAV = ["nav", ...["Reader", "Embeddings", "Reranker", "Usage", "Docs"].map((t) => ["a", { href: "/" + t.toLowerCase() }, t])];
+const jinaModal = (o = {}) => ["div", { style: "position: fixed; top: 0px; left: 0px; width: 1000px; height: 800px" },
+  ["div", { class: "card" },
+    ["div", o.ask || "Log in to Lab"],
+    ["div", { id: "g", ...(o.attrs || { onclick: "go()" }), ...(o.style ? { style: o.style } : {}) },
+      ["i", { class: "q-icon material-icons", "aria-hidden": "true" }, "login"], ["span", o.label || "Login with Google"]],
+    ["div", { id: "gh", onclick: "go()" }, ["span", "Login with GitHub"]]]];
+const JINA_URL = "https://app.example.com/api-dashboard/reader";
+
+test("Jina: a plain fixed login overlay (no role=dialog) over an app page is a sign-in page; icon glyph names are not label", () => {
+  mini.install(["body", APP_NAV, ["main", ["h1", "Reader"], ["button", "Log in"]], jinaModal()], { url: JINA_URL });
+  assert.strictEqual(engine.looksLikeLogin(), true);
+  // "Continue with Google" under a "Log in to Lab" line, the control a div found by where its pointer cursor starts
+  mini.install(["body", APP_NAV, ["main", ["h1", "Reader"]], jinaModal({ label: "Continue with Google", attrs: {}, style: "cursor: pointer" })], { url: JINA_URL });
+  assert.strictEqual(engine.looksLikeLogin(), true);
+  // not: the same app page with the overlay closed, or an overlay that doesn't ask to sign in ("Connect GitHub")
+  mini.install(["body", APP_NAV, ["main", ["h1", "Reader"], ["button", "Log in"]]], { url: JINA_URL });
+  assert.strictEqual(engine.looksLikeLogin(), false);
+  mini.install(["body", APP_NAV, ["main", ["h1", "Integrations"]], ["div", { style: "position: fixed; width: 600px; height: 400px" },
+    ["div", "Add an integration"], ["div", { onclick: "x()" }, "Connect GitHub"]]], { url: JINA_URL });
+  assert.strictEqual(engine.looksLikeLogin(), false);
+  // not: a signed-in page's overlay (Sign out visible)
+  mini.install(["body", APP_NAV, ["button", "Sign out"], jinaModal()], { url: JINA_URL });
+  assert.strictEqual(engine.looksLikeLogin(), false);
+  // a small fixed strip (a sticky banner with a sign-in button) is no overlay
+  mini.install(["body", APP_NAV, ["div", { style: "position: fixed; width: 1000px; height: 60px" }, ["div", "Log in to save"], ["div", { onclick: "x()" }, "Login with Google"]]], { url: JINA_URL });
+  assert.strictEqual(engine.looksLikeLogin(), false);
+});
+
+test("Jina: a role=dialog login modal inside an open shadow root is a sign-in page", () => {
+  mini.install(["body", APP_NAV, ["lab-app", { shadow: [["div", { role: "dialog" }, ["h2", "Sign in"], ["button", "Continue with Google"]]] }]], { url: JINA_URL });
+  assert.strictEqual(engine.looksLikeLogin(), true);
+});
+
+test("Jina: signInPage presses the clickable-div provider button in the overlay (icon text ignored), once", () => {
+  const { res, clicks } = run(["body", APP_NAV, jinaModal()], JINA_URL, { listed: ["google"] });
+  assert.deepStrictEqual([res.route, res.outcome, res.provider], ["sso", "clicked", "google"]);
+  assert.deepStrictEqual(clicks.filter((c) => c !== "div"), ["g"], "one press, on the Google control (the rest is bubbling)");
+  // a clickable wrapper round the real button with the same words: one press, on the button
+  const wrapped = ["body", APP_NAV, ["div", { style: "position: fixed; width: 900px; height: 600px" }, ["div", "Log in to Lab"],
+    ["div", { id: "wrap", onclick: "x()" }, ["button", { id: "btn" }, "Continue with Google"]]]];
+  const w = run(wrapped, JINA_URL, { listed: ["google"] });
+  assert.deepStrictEqual([w.res.outcome, w.clicks[0]], ["clicked", "btn"]);
+  // sign_in off: nothing pressed
+  const off = run(["body", APP_NAV, jinaModal()], JINA_URL, { listed: ["google"], policy: { ...ALL, sign_in: false } });
+  assert.deepStrictEqual([off.res.outcome, off.res.reason, off.clicks], ["stopped", "policy", []]);
+  // the probe names the div a provider button (so drive click gets the SSO rules, not "any control")
+  const mark = ["body", APP_NAV, jinaModal({ attrs: { onclick: "go()", "data-keystand-t": "m1" } })];
+  const p = run(mark, JINA_URL, { probe: true, mark: "m1" });
+  assert.deepStrictEqual([p.res.el, p.res.provider], ["sso", "google"]);
+});
+
+test("signInPopupWatch: counts the page's window.open calls and the blocked (null) ones; never the URL; restores open", () => {
+  const orig = function (u) { return u.includes("blocked") ? null : { closed: false }; };
+  const ctx = {};
+  ctx.open = orig;
+  const inner = new vm.Script(`(${S.signInPopupWatch.toString()})`).runInNewContext({ window: ctx });
+  const fn = (m) => JSON.parse(JSON.stringify(inner(m)));
+  assert.deepStrictEqual(fn("on"), { calls: 0, blocked: 0 });
+  ctx.open("https://accounts.google.com/o/oauth2/v2/auth?x=1");
+  assert.deepStrictEqual(fn("peek"), { calls: 1, blocked: 0 });
+  ctx.open("https://blocked.example/");
+  const out = fn("off");
+  assert.deepStrictEqual(out, { calls: 2, blocked: 1 });
+  assert.ok(!JSON.stringify(out).includes("google"), "no URL in the answer");
+  assert.strictEqual(ctx.open, orig, "the page's own window.open is back");
+  assert.strictEqual(fn("peek"), null);
+});
+
+test("popup reasons are in the fixed list", () => {
+  for (const r of ["popup-blocked", "popup-closed"]) assert.ok(S.SIGNIN_REASONS.includes(r), r);
+});
+
+// ---- a one-time code split over one-digit boxes (Zilliz, 2026-12-08) ----
+// Six boxes that each take one digit are ONE code field: the code goes one digit per box (input events), never the
+// whole code into box 1; boxes typed tel are a code group, not a phone number; two groups or stray boxes stay unknown.
+const box = (i, o = {}) => ["div", { class: "cell" }, ["input", { id: `d${i}`, maxlength: "1", inputmode: "numeric", type: o.type || "text", "aria-label": `Digit ${i + 1}` }]];
+const splitPage = (n = 6, o = {}) => ["body", ["h1", "Check your email"], ["p", "Enter the 6-digit code we emailed you"],
+  ["form", ["div", { class: "otp" }, ...Array.from({ length: n }, (_, i) => box(i, o))], ["button", { id: "verify", type: "submit" }, "Verify"]]];
+const digits = (doc, n = 6) => Array.from({ length: n }, (_, i) => doc.querySelector(`#d${i}`).value).join("");
+
+test("split code boxes: one group is the code field; one digit per box, then Verify once", () => {
+  assert.deepStrictEqual(run(splitPage(), LOGIN, { emailCode: true }).res, { route: "email-code", outcome: "need-code" });
+  const typed = run(splitPage(), LOGIN, { emailCode: true, code: "482913" });
+  assert.deepStrictEqual(typed.res, { route: "email-code", outcome: "filled" });
+  assert.strictEqual(digits(typed.doc), "482913", "each box holds its own digit");
+  assert.strictEqual(typed.doc.querySelector("#d0").value, "4", "never the whole code in the first box");
+  assert.deepStrictEqual(typed.clicks, ["verify"]);
+});
+
+test("split code boxes typed tel are a code group, not a phone stop", () => {
+  const typed = run(splitPage(6, { type: "tel" }), LOGIN, { emailCode: true, code: "482913" });
+  assert.deepStrictEqual(typed.res, { route: "email-code", outcome: "filled" });
+  assert.strictEqual(digits(typed.doc), "482913");
+  // a real phone field next to the boxes still stops
+  const withPhone = ["body", ["h1", "Verify"], ["form", ["input", { type: "tel", name: "phone" }], ["div", ...Array.from({ length: 6 }, (_, i) => box(i))]]];
+  assert.strictEqual(run(withPhone, LOGIN, { emailCode: true, code: "482913" }).res.reason, "phone");
+});
+
+test("split code boxes: a code of the wrong length, two groups, or a group beside another code field stay the human's", () => {
+  assert.strictEqual(run(splitPage(), LOGIN, { emailCode: true, code: "48291" }).res.reason, "code-field-unknown");
+  const two = ["body", ["h1", "Check your email"], ["form", ["div", ...Array.from({ length: 4 }, (_, i) => box(i))], ["input", { type: "text", name: "other" }], ["div", ...Array.from({ length: 4 }, (_, i) => box(i + 4))]]];
+  assert.strictEqual(run(two, LOGIN, { emailCode: true, code: "4829" }).res.reason, "code-field-unknown");
+  const beside = ["body", ["h1", "Check your email"], ["form", ["input", { name: "code", autocomplete: "one-time-code" }], ["div", ...Array.from({ length: 6 }, (_, i) => box(i))]]];
+  assert.strictEqual(run(beside, LOGIN, { emailCode: true, code: "482913" }).res.reason, "code-field-unknown");
+  // an authenticator page with split boxes is still a stop line
+  const totp = ["body", ["h1", "Two-factor authentication"], ["p", "Enter the code from your authenticator app"], ["form", ["div", ...Array.from({ length: 6 }, (_, i) => box(i))]]];
+  assert.strictEqual(run(totp, LOGIN, { emailCode: true, code: "482913" }).res.reason, "authenticator");
+});
+
+test("split code boxes: a site that spreads a pasted code over its boxes gets one paste into the first box", () => {
+  const { doc } = run(splitPage(), LOGIN, { emailCode: true });
+  let pastes = 0;
+  doc.querySelector("#d0").addEventListener("paste", (e) => {
+    pastes++;
+    const t = e.clipboardData && e.clipboardData.getData("text/plain");
+    [...String(t || "")].forEach((ch, i) => { const el = doc.querySelector(`#d${i}`); if (el) el.value = ch; });
+  });
+  const hadDT = typeof globalThis.DataTransfer === "function", hadCE = typeof globalThis.ClipboardEvent === "function";
+  if (!hadDT) globalThis.DataTransfer = class { constructor() { this.d = {}; } setData(k, v) { this.d[k] = v; } getData(k) { return this.d[k]; } };
+  if (!hadCE) globalThis.ClipboardEvent = class { constructor(type, o = {}) { Object.assign(this, o); this.type = type; this.bubbles = !!o.bubbles; } };
+  try {
+    const res = S.signInPage({ where: "site", provider: null, profile: ME, providers: [], domains: ["example.com"], policy: ALL, tried: {}, emailCode: true, code: "482913" });
+    assert.deepStrictEqual(res, { route: "email-code", outcome: "filled" });
+    assert.strictEqual(pastes, 1);
+    assert.strictEqual(digits(doc), "482913");
+  } finally {
+    if (!hadDT) delete globalThis.DataTransfer;
+    if (!hadCE) delete globalThis.ClipboardEvent;
+  }
+});
+
+test("drive fill {code} on one box of a split code fills the whole group, one digit per box", () => {
+  const { doc } = run(splitPage(), LOGIN, { emailCode: true });
+  doc.querySelector("#d2").setAttribute("data-keystand-t", "kfill1");
+  const probe = S.signInPage({ where: "site", probe: true, mark: "kfill1", policy: ALL });
+  assert.strictEqual(probe.el, "code", "one box of the group is a code field");
+  const r = S.signInPage({ where: "site", fillCode: "482913", mark: "kfill1", policy: ALL });
+  assert.deepStrictEqual(r, { filled: true, boxes: 6 });
+  assert.strictEqual(digits(doc), "482913");
+  // a plain (non-code) field is refused
+  const page2 = ["body", ["h1", "Sign in"], ["form", ["input", { id: "n", name: "nickname" }], ["button", "Continue"]]];
+  const d2 = run(page2, LOGIN, {}).doc;
+  d2.querySelector("#n").setAttribute("data-keystand-t", "kfill2");
+  assert.deepStrictEqual(S.signInPage({ where: "site", fillCode: "482913", mark: "kfill2", policy: ALL }), { filled: false, why: "not-a-code-field" });
+  assert.strictEqual(d2.querySelector("#n").value, "");
 });

@@ -54,7 +54,7 @@ HOME = kgcompat.migrate_home()
 HOST, PORT = "127.0.0.1", 8799
 # Recipe engine version. Bump when the extension learns a new action or field; the bundler
 # stamps each recipe with the engine it needs (ENGINE_FEATURES) and old extensions are refused.
-ENGINE = 8  # keep in step with ENGINE in extension/background.js
+ENGINE = 9  # keep in step with ENGINE in extension/background.js
 RECIPES = Path(__file__).resolve().parent / "recipes"
 SITE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 
@@ -401,7 +401,42 @@ def regex_problem(src):
     except re.error:
         return "doesn't compile"
     return None
-CHECK_KEYS = {"url", "header", "value", "method", "body", "bodyType", "note"}
+CHECK_KEYS = {"url", "header", "value", "method", "body", "bodyType", "headers", "note"}
+CHECK_KEYS = {"url", "header", "value", "method", "body", "headers", "note"}
+# check.headers: a few extra, fixed, non-secret request headers some APIs require (Runway: X-Runway-Version). Names
+# from a narrow pattern, never one the client or the auth header owns; values literal (no {key}, no $ENV, no
+# template). The key only ever goes in check.header / check.value. (src/core/recipe/lint_v1.ts checkHeadersProblems)
+CHECK_HEADER_NAME_RE = re.compile(r"[A-Za-z][A-Za-z0-9-]{1,40}")
+CHECK_HEADER_VALUE_RE = re.compile(r"[A-Za-z0-9 ._:/=,;+-]{1,100}")
+CHECK_HEADER_RESERVED = re.compile(
+    r"(authorization|proxy-.*|cookie|set-cookie|host|content-length|content-type|transfer-encoding|connection|"
+    r"user-agent|origin|referer|sec-.*|x-forwarded-.*|x-real-ip|forwarded|te|upgrade|keep-alive|expect)", re.I)
+
+
+def check_headers_problems(h, auth_header) -> list:
+    if not isinstance(h, dict):
+        return ["check.headers: an object of header name -> literal value"]
+    E = []
+    if len(h) > 4:
+        E.append("check.headers: at most 4")
+    for n, v in h.items():
+        if not isinstance(n, str) or not CHECK_HEADER_NAME_RE.fullmatch(n):
+            E.append(f"check.headers: bad header name '{str(n)[:50]}'")
+        elif CHECK_HEADER_RESERVED.fullmatch(n) or n.lower() == str(auth_header).lower():
+            E.append(f"check.headers: '{n}' isn't allowed (the client or check.header sets it)")
+        if not isinstance(v, str) or not CHECK_HEADER_VALUE_RE.fullmatch(v):
+            E.append(f"check.headers.{str(n)[:50]}: a literal value (letters, digits, spaces and . _ : / = , ; + -; at most 100)")
+    return E
+
+
+def check_extra_headers(chk) -> dict:
+    """check.headers as sent: only when they pass the lint rule (never anything else)."""
+    h = (chk or {}).get("headers")
+    if not h or check_headers_problems(h, (chk or {}).get("header", "Authorization")):
+        return {}
+    return dict(h)
+
+
 EMAIL_VERIFY_KEYS = {"method", "from", "note"}
 REVOKE_KEYS = {"rowButton", "rowButtonSelector", "rowText", "menuItem", "confirmButton", "confirmType", "nativeConfirm", "note"}
 # revoke.rowText: our label plus the last N characters of the key, as the keys page shows a row
@@ -836,6 +871,9 @@ def lint_recipe(r, site=None):
                 for ph in PLACEHOLDER_RE.findall(str(chk.get(k) or "")):
                     if ph != "{key}":
                         W.append(f"check.{k}: unsupported placeholder {ph}")
+            if "headers" in chk:
+                h = chk.get("header")
+                E.extend(check_headers_problems(chk["headers"], h if isinstance(h, str) else "Authorization"))
     rv = r.get("revoke")
     if rv is not None:
         if not isinstance(rv, dict):
@@ -1105,10 +1143,12 @@ ENGINE_FEATURES = [
     (4, "revoke.rowText", lambda r: (r.get("revoke") or {}).get("rowText") is not None),
     # Engine 7: an older engine would ignore both and fail later (a disabled confirm button, a masked key): gate.
     (7, "revoke.confirmType", lambda r: (r.get("revoke") or {}).get("confirmType") is not None),
-    (7, "readKey.reveal", lambda r: any("reveal" in s for s in _steps(r))),
     # Engine 8: permission checkboxes from `get --perm`. An older engine would refuse the unknown step only when it
     # reached it, mid-form; gate on the recipe field too (v2 steps are flattened to their parameters).
     (8, "checkPerms", lambda r: "permsAllowed" in r or any(s.get("action") == "checkPerms" for s in _steps(r))),
+    # Engine 9: the engine handles readKey.reveal (dialog and row-scoped); an engine 8 extension silently drops it and
+    # reads a masked key. v1 step field or v2 customStep parameter.
+    (9, "readKey.reveal", lambda r: any("reveal" in s or "reveal" in (s.get("parameters") or {}) for s in _steps(r))),
 ]
 # Revoke jobs that pick the row by masked display or rowText (no site key ID) need this engine.
 ROW_IDENTITY_ENGINE = 4
@@ -1626,7 +1666,7 @@ def check_key(recipe, key: str):
     value, _why = expand_check_value(str(chk.get("value", "Bearer {key}")), key, env)
     if value is None:
         return None   # a template needed an env var that isn't set (or is malformed): no request, no verdict
-    headers = {chk.get("header", "Authorization"): value}
+    headers = {**check_extra_headers(chk), chk.get("header", "Authorization"): value}
     data = None
     if method == "POST" and chk.get("body") is not None:
         data = str(chk["body"]).replace("{key}", key).encode()
@@ -5043,6 +5083,7 @@ def main():
     rc.add_argument("site_key_id")
     rc.add_argument("text")
     rc.add_argument("--confirm", help="answer a native confirm popup: OK only if its message contains this text (use NONE to always decline)")
+    rc.add_argument("--name", help="the key's name in that row: an id the row shows only as text (keystand rows: textIds) pins the row with it")
     rw = sub.add_parser("rows", help="list key rows on a keys page (masked display, ids)")
     rw.add_argument("url", nargs="?")
     c = sub.add_parser("click", help="click a button or link by its visible text")
@@ -5197,7 +5238,8 @@ def main():
     else:
         body = {"cmd": a.cmd, "args": {}}
         if a.cmd == "rowclick":
-            body["args"] = {"siteKeyId": a.site_key_id, "text": a.text, "autoConfirm": a.confirm}
+            body["args"] = {"siteKeyId": a.site_key_id, "text": a.text, "autoConfirm": a.confirm,
+                            **({"name": a.name} if a.name else {})}
         elif a.cmd == "match":
             body = {"cmd": "match", "id": a.id}
         elif a.cmd == "rows":

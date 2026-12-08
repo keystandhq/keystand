@@ -49,6 +49,11 @@ agent ──`keystand-py get virlo`──▶ helper (127.0.0.1:8799) ◀──lo
 
 ## Set up (5 min)
 
+Deno `keystand`: `keystand setup` once per machine (pairs the extension, approvals, telemetry, lets Claude Code run
+`keystand` without asking; [docs/setup.md](docs/setup.md)), then `keystand init` in each project and `keystand plan <sites>`.
+The Python build:
+
+
 1. `./keystand-py serve` in a terminal and leave it running.
 2. Chrome 137 or newer → `chrome://extensions` → Developer mode → **Load unpacked** → pick `extension/`. (After pulling changes, `./keystand-py reload`; an older loaded copy is refused with "update the Keystand extension".)
 3. Teach a site: log in to it, open its dashboard, click the Keystand icon → **Learn on this tab**, make an API key the normal way (click Copy if there is one), then **Save recipe**.
@@ -68,7 +73,7 @@ Needs Python 3.9+ (stock macOS `python3` works) and nothing else.
 - `keystand`: local helper and CLI (Python standard library only; uses `cryptography` if installed).
 - `recipes/*.json`: the first-party recipe library (CC-BY-4.0), published as a signed feed.
 - `tools/`: signing, verification, schema/PII checks and the nightly canary. `tests/`: unit tests and `tests/recordings/` (sanitized page/response replays).
-- `telemetry/worker/`: the receiver for the `keystand` CLI's anonymous usage events (command, site, outcome; no keys, accounts, IP or ID; on by default, off with `keystand settings set anonymous_telemetry off` or `DO_NOT_TRACK=1`; the extension sends nothing): [docs/telemetry.md](docs/telemetry.md).
+- `telemetry/worker/`: the receiver for the `keystand` CLI's anonymous usage events (command, site, outcome, kinds of page seen, timings; no keys, accounts, URLs, IP or ID; on by default, off with `keystand settings set anonymous_telemetry off` or `DO_NOT_TRACK=1`; the extension sends nothing): [docs/telemetry.md](docs/telemetry.md).
 - `skills/keystand/SKILL.md`: the agent skill (`keystand-py skill-md` prints it; `npx skills add indraneelk/keystand` will find it).
 
 ## Where keys go (stores)
@@ -487,6 +492,8 @@ Learnings to fix:
 Login or signup, 2FA, CAPTCHAs, paid-plan gates, and email verification. The extension pauses (badge shows LOGIN, or AUTH on a "confirm your password" screen) and continues once you're through.
 
 If a run fails at or after the "create" click, a key may already exist, so Keystand never retries by itself: `keystand-py get` exits 2 with "finish by hand in the Keystand popup", and the popup (badge KEY) shows the keys page link and a paste box. The pasted key is checked and stored exactly like an automated one.
+
+**How do I add a key by hand without my AI agent seeing it?** Paste it in the Keystand popup (safest: `keystand add <site> --browser` opens the paste box; the key never passes through a terminal), or run `keystand add <site>` yourself in a separate terminal window: it asks with echo off and shows nothing. Never paste a key into the chat, and don't run it through Claude Code's `!`: the command and its output land in the conversation (and `keystand add` refuses without a real terminal).
 
 ## Landscape (checked 2026-12-03)
 

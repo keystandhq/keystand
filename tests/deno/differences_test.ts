@@ -423,3 +423,28 @@ Deno.test("D31/D32: recipe bundle takes version/commit from flags; drive extras 
   const py = await Deno.readTextFile(PY_SCRIPT);
   assert(py.includes('_git("log", "-1", "--format=%ct")'), "the Python bundler reads git");
 });
+
+Deno.test("D33: plan is TS only (plan_test.ts covers it); the Python build has no plan command", async () => {
+  const py = await Deno.readTextFile(PY_SCRIPT);
+  assert(py.includes('sub.add_parser("get")') && !py.includes('sub.add_parser("plan")'), "keystand-py has no plan");
+  const main = await Deno.readTextFile(`${ROOT}/src/cli/main.ts`);
+  assert(main.includes('case "plan":'), "keystand has plan");
+});
+
+Deno.test("D34: add is TS only (add_test.ts, manual_test.ts cover it); a failed get names both by-hand routes", async () => {
+  const py = await Deno.readTextFile(PY_SCRIPT);
+  assert(py.includes('sub.add_parser("import"') && !py.includes('sub.add_parser("add"'), "keystand-py has no add");
+  const main = await Deno.readTextFile(`${ROOT}/src/cli/main.ts`);
+  assert(main.includes('case "add":'), "keystand has add");
+  const p4 = await Deno.readTextFile(`${ROOT}/src/cli/phase4.ts`);
+  assert(p4.includes("withByHand(res, site)"), "get's result carries the by-hand routes");
+});
+
+Deno.test("D36: setup is TS only (setup_test.ts covers it); init's hint is dropped by the diff kit", async () => {
+  const py = await Deno.readTextFile(PY_SCRIPT);
+  assert(!/\bsub\.add_parser\("setup"/.test(py), "keystand-py has no setup (only `cloudflare setup`)");
+  const main = await Deno.readTextFile(`${ROOT}/src/cli/main.ts`);
+  assert(main.includes('case "setup":'), "keystand has setup");
+  const kit = await Deno.readTextFile(`${ROOT}/tests/deno/_diff4kit.ts`);
+  assert(kit.includes("first time on this machine"), "the diff kit normalises the init hint");
+});

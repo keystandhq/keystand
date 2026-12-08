@@ -18,6 +18,8 @@ import { readConsents } from "../helper/consent.ts";
 import { call, type Ctx, HelperDown, pythonHelperUp } from "./next.ts";
 import { storeStatuses } from "./phase4.ts";
 import { STORES } from "../helper/stores/registry.ts";
+import { userHome } from "../core/compat.ts";
+import { claudeFiles } from "./setup.ts";
 
 type Obj = Record<string, any>;
 type Flags = Record<string, string | true>;
@@ -310,6 +312,19 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
   // The extension's consent, recorded here once paired (src/helper/consent.ts); shown only when there is a record.
   for (const r of await readConsents(c.home)) {
     lines.push(["ok", `Consent: agreed ${r.agreedAt.slice(0, 10)} (${r.profile}; ${r.version})`, null]);
+  }
+
+  // Claude Code (only when ~/.claude exists): may it run keystand without asking? (keystand setup adds the rule)
+  const home = userHome();
+  const ccDir = join(home, ".claude");
+  fs.allow(ccDir);
+  if (await fs.isDir(ccDir)) {
+    const hit = (await claudeFiles(home, Deno.cwd())).find((x) => x.covers);
+    lines.push(
+      hit
+        ? ["ok", `Claude Code may run keystand commands (${hit.path.replace(home + "/", "~/")})`, null]
+        : ["warn", "Claude Code asks before every keystand command", "keystand setup (step 4)"],
+    );
   }
 
   let fl: Awaited<ReturnType<typeof flowFor>> | null = null;

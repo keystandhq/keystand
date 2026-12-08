@@ -21,9 +21,13 @@ const SIGNIN_REASONS = [
   "email-code-unconfigured", "no-code", "code-rejected", "code-field-unknown",
   "password-empty", "password-signup", "needs-gesture", "no-submit", "signup-form", "terms-not-signup",
   "no-route", "page-error", "too-many-steps", "chooser-no-effect",
+  // an SSO button that opens the provider in a popup window (Jina): Chrome blocked it, or it closed before sign-in
+  "popup-blocked", "popup-closed",
   // magic links (policy magic_links)
   "gmail-signed-out", "no-email", "wrong-sender", "message-stale", "no-link", "links-several", "link-off-domain",
   "link-not-https", "link-rejected",
+  // emailed-code sender discovery (no sender named): two candidate messages or two codes in one
+  "code-sender-ambiguous",
 ];
 
 // The policy a job carries (`keystand settings`; docs/agent-sign-in.md#settings). No policy (an older helper) is
@@ -36,7 +40,7 @@ function signInPolicy(p) {
   const sso = Array.isArray(p.sso_providers) ? p.sso_providers.filter((x) => SIGNIN_PROVIDERS.includes(x)) : [];
   return { sign_in: on("sign_in"), sign_up: on("sign_up"), accept_terms: on("accept_terms"), email_codes: on("email_codes"),
     magic_links: on("magic_links"), sso_providers: [...new Set(sso)], consent: p.consent === "any" ? "any" : "basic_only",
-    trusted_clicks: p.trusted_clicks === "chooser" ? "chooser" : "delete_only" };
+    trusted_clicks: p.trusted_clicks === "chooser" ? "chooser" : "delete_only", sso_popups: p.sso_popups === "on" ? "on" : "off" };
 }
 
 // The SSO providers to try, in order: the recipe's signIn.sso (else all known), narrowed by the policy.
@@ -69,6 +73,18 @@ function signInWhere(url, domains) {
   return signInProvider(url) ? "provider" : null;
 }
 
+// A provider's passkey / WebAuthn / Touch ID page, by its URL: always the human's (CLAUDE.md hard limits). Google's
+// /v3/signin/challenge/pk (passkey) and .../challenge/sk (security key), GitHub's /sessions/two-factor/webauthn,
+// Microsoft's FIDO pages. Kimi, 2026-12-08: Google sent the run to challenge/pk after the chooser click; the routine
+// went back and clicked the chooser again five times and ended too-many-steps. Now the run stops at once with
+// "passkey" and never presses the chooser again (trySignIn). signInPage inlines the same pattern (it is serialised).
+const SIGNIN_PASSKEY_URL = /^https:\/\/(accounts\.google\.com\/(v\d\/)?signin\/(v\d\/)?challenge\/(pk|sk|webauthn|passkey)(\/|\?|#|$)|github\.com\/sessions\/two-factor\/(webauthn|passkeys?)(\/|\?|#|$)|(login\.microsoftonline\.com|login\.live\.com|login\.microsoft\.com)\/([^?#]*\/)?fido(\/|\?|#|$))/i;
+function signInPasskeyPage(url) {
+  return typeof url === "string" && SIGNIN_PASSKEY_URL.test(url);
+}
+// Plain words for a stop reason, appended to its event line (fixed text, never page text).
+const SIGNIN_HINTS = { passkey: "the human finishes with Touch ID / a passkey" };
+
 // One run event, fixed kinds only. kind "signin": {route, outcome: ok|stopped, reason}; "terms": {site, url};
 // "consent": {site, provider}. Anything not in the lists is dropped (never page text).
 function signInEvent(kind, o = {}) {
@@ -78,8 +94,9 @@ function signInEvent(kind, o = {}) {
     const outcome = o.outcome === "ok" ? "ok" : "stopped";
     const reason = outcome === "stopped" ? (SIGNIN_REASONS.includes(o.reason) ? o.reason : "no-route") : null;
     const signal = reason === "payment" && PAY_SIGNALS.includes(o.signal) ? o.signal : null;
-    return { event: "signin", route, outcome, ...(reason ? { reason } : {}), ...(signal ? { signal } : {}), at,
-      line: `signin: ${route} ${outcome}${reason ? ` (${reason}${signal ? `: ${signal}` : ""})` : ""}` };
+    const wait = reason === "no-code" ? signInWaitFacts(o.wait) : null;
+    return { event: "signin", route, outcome, ...(reason ? { reason } : {}), ...(signal ? { signal } : {}), ...(wait ? { wait } : {}), at,
+      line: `signin: ${route} ${outcome}${reason ? ` (${reason}${signal ? `: ${signal}` : ""}${SIGNIN_HINTS[reason] ? `: ${SIGNIN_HINTS[reason]}` : ""})` : ""}` };
   }
   const site = typeof o.site === "string" && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(o.site) ? o.site : "unknown";
   if (kind === "terms") {
@@ -92,7 +109,23 @@ function signInEvent(kind, o = {}) {
     const what = o.broad === true ? "broad, by setting" : "basic identity";
     return { event: `consent accepted (${what})`, site, provider, at, line: `consent accepted (${what}): ${site} ${provider}` };
   }
+  if (kind === "sender") { // the emailed-code sender discovery found: its domain only, never the address
+    const domain = signInSenderDomain(o.domain);
+    return domain ? { event: "code sender", domain, at, line: `sender: ${domain}` } : null;
+  }
   return null;
+}
+
+// What a `no-code` stop knows for a fact, so the agent and the human are told why only from those (fixed values):
+// pressed (this run pressed the site's send-code button), captcha "not-seen" (the page was scanned for one after the
+// press and before the wait), seconds (how long the mail was watched), mail: "none" (no message naming the site
+// after the press), "no-code-in-message" (one arrived without a usable code), "not-searched" (nothing to search by).
+const WAIT_MAIL = ["none", "no-code-in-message", "not-searched"];
+function signInWaitFacts(w) {
+  if (!w || typeof w !== "object" || Array.isArray(w)) return null;
+  const seconds = Number.isInteger(w.seconds) && w.seconds >= 0 && w.seconds <= 3600 ? w.seconds : null;
+  return { pressed: w.pressed === true, captcha: w.captcha === "not-seen" ? "not-seen" : "unknown",
+    ...(seconds != null ? { seconds } : {}), mail: WAIT_MAIL.includes(w.mail) ? w.mail : "none" };
 }
 
 // A terms URL is kept only when it is on the recipe's domains, as origin + path (no query, no fragment).
@@ -183,11 +216,116 @@ function signInGmailLinks() {
     .map((a) => ({ href: String(a.href || a.getAttribute("href") || ""), text: String(a.textContent || "").replace(/\s+/g, " ").trim().slice(0, 200) }));
 }
 
+// ---------------- emailed-code sender discovery (docs/agent-sign-in.md "Finding the code's sender") ----------------
+// No sender named (the recipe's signIn.emailCode.from, --email-from), or the named one showed no code: after this run
+// pressed the site's send-code button, the profile's own Gmail search page (in:anywhere, so Spam too; `after:` the
+// press) is read once more, rows only. Exactly one message received after the press, whose sender name/address or
+// subject names the site, with exactly one code-shaped token in its subject or list snippet, gives the code and its
+// sender's domain; anything else stops with a fixed reason. No message is opened, nothing is clicked in Gmail, and
+// the rows never leave background.js: only the code (typed into the site) and the sender's domain (an event).
+
+// Free-mail and mail-service hosts: a sender there is a person (or anyone), never the site's own sender domain.
+const SIGNIN_FREEMAIL = ["gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "yahoo.com", "icloud.com",
+  "me.com", "aol.com", "proton.me", "protonmail.com", "qq.com", "163.com", "126.com", "gmx.com", "mail.com", "yandex.ru"];
+// Labels too generic to say which site a message is from.
+const SIGNIN_GENERIC_LABELS = ["www", "app", "api", "apps", "platform", "console", "dashboard", "portal", "cloud", "mail",
+  "email", "gmail", "google", "github", "microsoft", "login", "auth", "account", "accounts", "noreply", "support", "the",
+  "dev", "developer", "developers", "com", "net", "org", "inc", "team", "service", "services", "info", "news"];
+
+// A sender address or domain -> its domain (lower-case), or null. Never the part before the @.
+function signInSenderDomain(x) {
+  const s = String(x || "").trim().toLowerCase();
+  const d = s.includes("@") ? s.slice(s.lastIndexOf("@") + 1) : s;
+  if (d.length > 253 || !/^[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63})+$/.test(d) || /(^|\.)-|-(\.|$)/.test(d)) return null;
+  return d;
+}
+
+// The words a message from this site would carry: the site's name and each domain's registrable label
+// (platform.kimi.ai -> kimi, moonshot.cn -> moonshot, example.co.uk -> example), 3+ characters, not generic.
+function signInSiteLabels(site, domains) {
+  const out = new Set();
+  for (const w of String(site || "").toLowerCase().split(/[^a-z0-9]+/)) if (w.length >= 3) out.add(w);
+  for (const d of Array.isArray(domains) ? domains : []) {
+    const parts = String(d || "").toLowerCase().split(".").filter(Boolean);
+    if (parts.length < 2) continue;
+    const sld = parts.length >= 3 && /^(co|com|net|org|ac|gov|edu)$/.test(parts[parts.length - 2]) ? parts[parts.length - 3] : parts[parts.length - 2];
+    if (sld && sld.length >= 3) out.add(sld);
+  }
+  return [...out].filter((w) => !SIGNIN_GENERIC_LABELS.includes(w) && /^[a-z0-9-]+$/.test(w));
+}
+
+// Does the text name the site? A label of 4+ characters anywhere; a 3-character one as a whole word.
+function signInNamesSite(text, labels) {
+  const t = String(text || "").toLowerCase();
+  return labels.some((w) => w.length >= 4 ? t.includes(w) : new RegExp(`(^|[^a-z0-9])${w}([^a-z0-9]|$)`).test(t));
+}
+
+// rows: [{emails: [addresses], name, subject, snippet, at (ms, the row's own date)}] from signInGmailRows.
+// o: {site, domains, sentAt (ms: the send-code press), now, windowMin (default 5)}.
+// -> {code, sender (a domain)} or {reason: "no-code" | "code-sender-ambiguous"}. Pure.
+function signInCodeSender(rows, o = {}) {
+  const labels = signInSiteLabels(o.site, o.domains);
+  const sentAt = Number(o.sentAt), now = typeof o.now === "number" ? o.now : Date.now();
+  if (!labels.length || !Number.isFinite(sentAt)) return { reason: "no-code" };
+  const win = Math.min(15, Math.max(1, Number(o.windowMin) || 5)) * 60000;
+  // Gmail's row date has minutes only: a message in the press's own minute shows that minute (`after:` the press, in
+  // the search itself, keeps out one from earlier in that minute). A row with no readable date is never taken.
+  const floor = sentAt - (sentAt % 60000);
+  const fresh = (Array.isArray(rows) ? rows : []).filter((r) => r && typeof r.at === "number" && Number.isFinite(r.at) &&
+    r.at >= floor && r.at <= Math.min(now + 60000, sentAt + win));
+  const hits = fresh.filter((r) => {
+    const emails = Array.isArray(r.emails) ? r.emails.map((e) => String(e || "").toLowerCase()).filter(Boolean) : [];
+    return signInNamesSite(r.name, labels) || signInNamesSite(r.subject, labels) || emails.some((e) => signInNamesSite(e, labels));
+  });
+  if (!hits.length) return { reason: "no-code" };
+  if (hits.length > 1) return { reason: "code-sender-ambiguous" };
+  // From here on the one message is there: `final` says more waiting won't change the answer.
+  const r = hits[0];
+  const emails = [...new Set((r.emails || []).map((e) => String(e || "").toLowerCase()).filter(Boolean))];
+  if (emails.length !== 1) return { reason: "code-sender-ambiguous" }; // a conversation with several senders
+  const sender = signInSenderDomain(emails[0]);
+  if (!sender || !/^[^@\s]+@[^@\s]+$/.test(emails[0])) return { reason: "no-code", final: true };
+  if (SIGNIN_FREEMAIL.some((f) => sender === f || sender.endsWith("." + f))) return { reason: "no-code", final: true };
+  const codes = new Set();
+  for (const m of `${String(r.subject || "")} \n ${String(r.snippet || "")}`.matchAll(/(?<![0-9A-Za-z])\d{4,8}(?![0-9A-Za-z])/g)) codes.add(m[0]);
+  if (!codes.size) return { reason: "no-code", final: true };
+  if (codes.size > 1) return { reason: "code-sender-ambiguous" };
+  return { code: [...codes][0], sender };
+}
+
+// IN-PAGE (the Gmail search tab, ISOLATED world): each result row's sender(s), sender name, subject, list snippet and
+// date, for signInCodeSender only (it stays in background.js; nothing of it is logged, posted or kept). Reads the
+// search results page only: no row is opened, nothing is clicked. textContent (a background tab may never be painted).
+function signInGmailRows() {
+  const body = String((document.body && document.body.textContent) || "");
+  const signedIn = body.length > 0 && !/to continue to Gmail|sign in to continue/i.test(body.slice(0, 2000));
+  const txt = (el) => (el ? String(el.textContent || "").replace(/\s+/g, " ").trim() : "");
+  const rows = [];
+  for (const tr of [...document.querySelectorAll("tr.zA")].slice(0, 50)) {
+    const ems = [...tr.querySelectorAll("span[email]")];
+    const name = ems.map((e) => String(e.getAttribute("name") || e.textContent || "").trim()).join(", ").slice(0, 200);
+    const dt = tr.querySelector("td.xW span[title]") || tr.querySelector(".xW span[title]");
+    let at = null;
+    if (dt) {
+      const n = Date.parse(String(dt.getAttribute("title") || "").replace(/[  ]/g, " ").replace(/ at /, " "));
+      if (Number.isFinite(n)) at = n;
+    }
+    rows.push({
+      emails: ems.map((e) => String(e.getAttribute("email") || "")).filter(Boolean).slice(0, 5),
+      name,
+      subject: txt(tr.querySelector(".bog")).slice(0, 300),
+      snippet: txt(tr.querySelector(".y2")).replace(/^[-–—\s]+/, "").slice(0, 300),
+      at,
+    });
+  }
+  return { signedIn, rows };
+}
+
 // ---------------- in-page (self-contained) ----------------
 // arg: {where: "site"|"provider", provider, profile (the Chrome profile's email), providers (SSO to try, in order),
 //       listed (the providers the recipe's signIn.sso names: SSO with any other needs policy sign_up),
 //       domains, policy {sign_in, sign_up, accept_terms, email_codes, magic_links}, emailCode (the recipe configures
-//       a sender), code (an emailed code to type), signup (a sign-up this run started),
+//       a sender), discover (no sender needed for an emailed code: background.js finds it), code (an emailed code to type), signup (a sign-up this run started),
 //       tried {sso, autofill, email, code, link}}.
 // Returns {route, outcome: "clicked"|"filled"|"need-code"|"need-link"|"stopped", reason?, termsUrl?, provider?}.
 function signInPage(arg) {
@@ -197,8 +335,35 @@ function signInPage(arg) {
   const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
   const norm = (s) => String(s || "").replace(/\s+/g, " ").trim();
   const lower = (s) => norm(s).toLowerCase();
-  const label = (b) => norm(b.getAttribute("aria-label") || b.innerText || b.value || b.getAttribute("title") || "");
+  // A control's own words: icon-font glyph names inside it ("login", "arrow_forward": Material / Quasar icons) left out.
+  const ICON = '[aria-hidden="true"], svg, .material-icons, .material-icons-outlined, .material-icons-round, .material-symbols-outlined, .material-symbols-rounded, .q-icon, i[class*=icon], i[class*="fa-"]';
+  const plain = (el) => {
+    let icon = null;
+    try { icon = el.querySelector ? el.querySelector(ICON) : null; } catch (_) { /* old engine */ }
+    if (!icon) return el.innerText;
+    const parts = [];
+    const walk = (n) => {
+      for (const c of n.childNodes || []) {
+        if (c.nodeType === 3) parts.push(c.textContent);
+        else if (c.nodeType === 1 && !c.matches(ICON) && visible(c)) walk(c);
+      }
+    };
+    walk(el);
+    return parts.join(" ");
+  };
+  const label = (b) => norm(b.getAttribute("aria-label") || plain(b) || b.value || b.getAttribute("title") || "");
   const all = (sel, root) => { try { return [...(root || document).querySelectorAll(sel)]; } catch (_) { return []; } };
+  // the light DOM and every open shadow root under it (a sign-in modal a web component draws: Jina)
+  const deepAll = (sel, root) => {
+    const out = [];
+    const visit = (r, depth) => {
+      try { out.push(...r.querySelectorAll(sel)); } catch (_) { return; }
+      if (depth > 6) return;
+      for (const x of r.querySelectorAll("*")) if (x.shadowRoot) visit(x.shadowRoot, depth + 1);
+    };
+    visit(root || document, 0);
+    return out;
+  };
   const vis = (sel, root) => all(sel, root).filter(visible);
   // Really on screen: not display:none / visibility:hidden / opacity 0 anywhere up the tree, a usable size, and not
   // parked off the page. reCAPTCHA keeps its challenge frame ("recaptcha challenge expires in two minutes") loaded in a
@@ -232,7 +397,29 @@ function signInPage(arg) {
   const cookieBanner = (el) => !!el.closest('[id*=cookie i], [class*=cookie i], [aria-label*=cookie i], [id*=consent i], [class*=consent i], [id*=gdpr i], [class*=gdpr i]');
   const disabled = (el) => el.hasAttribute("disabled") || el.getAttribute("aria-disabled") === "true";
   const SSO_ALL = ["google", "github", "microsoft"];
-  const ctrlSel = "button, a[href], [role=button], [role=link], input[type=submit], input[type=button]";
+  // an <a> with no href and a click handler is a button too (Zilliz's "Continue with Google")
+  const ctrlSel = "button, a[href], a:not([href]), [role=button], [role=link], input[type=submit], input[type=button]";
+  // A provider button may also be a div / span / li a script made clickable (an onclick attribute, tabindex >= 0, or
+  // where a pointer cursor starts) holding no real control and only a short text: Jina's login modal.
+  const pointerStart = (el) => {
+    if (typeof getComputedStyle !== "function") return false;
+    try {
+      if (getComputedStyle(el).cursor !== "pointer") return false;
+      const p = el.parentElement;
+      return !p || getComputedStyle(p).cursor !== "pointer";
+    } catch (_) { return false; }
+  };
+  let ssoSeen = null;
+  const ssoCandidates = () => {
+    if (ssoSeen) return ssoSeen;
+    const hard = deepAll(ctrlSel);
+    const soft = deepAll("[onclick], [tabindex], div, span, li").filter((el) => {
+      if (el.matches(ctrlSel) || String(el.textContent || "").length > 80 || all(ctrlSel, el).length) return false;
+      const ti = el.getAttribute("tabindex");
+      return el.hasAttribute("onclick") || (ti != null && /^\d+$/.test(ti.trim())) || pointerStart(el);
+    });
+    return (ssoSeen = [...hard, ...soft].filter(visible));
+  };
   const click = (el) => {
     if (el.tagName === "A" && el.hasAttribute("target")) el.removeAttribute("target"); // links open in the same tab
     try { el.scrollIntoView({ block: "center" }); } catch (_) {}
@@ -276,7 +463,20 @@ function signInPage(arg) {
   // ---- stop lines (both kinds of page) ----
   // A challenge actually shown: a visible challenge iframe or interactive widget. reCAPTCHA v3 / invisible reCAPTCHA
   // (the corner badge, its script, a data-size="invisible" widget) alone is not a stop. Never interacted with.
-  const CAPTCHA_SEL = 'iframe[src*=recaptcha i], iframe[src*=hcaptcha i], iframe[src*="challenges.cloudflare.com"], iframe[src*=arkoselabs i], iframe[src*=funcaptcha i], iframe[title*=captcha i], iframe[title*=challenge i], .g-recaptcha, .h-captcha, .cf-turnstile, [id*=arkose i], [id*=funcaptcha i]';
+  // Also the slider / puzzle CAPTCHAs many sites use, often drawn in a modal appended to the body only after a
+  // send-code press (Kimi, 2026-12-08): GeeTest (v3 geetest_panel / v4 geetest_box), Aliyun (aliyunCaptcha-*, the
+  // older nc_ slider), Tencent (tcaptcha), NetEase Yidun, Arkose/FunCaptcha, and their frames by host.
+  const CAPTCHA_SEL = 'iframe[src*=recaptcha i], iframe[src*=hcaptcha i], iframe[src*="challenges.cloudflare.com"], iframe[src*=arkoselabs i], iframe[src*=funcaptcha i], '
+    + 'iframe[src*=geetest i], iframe[src*="captcha.qq.com"], iframe[src*="captcha.qcloud.com"], iframe[src*=tcaptcha i], iframe[src*="dun.163"], iframe[src*="captcha.aliyuncs.com"], iframe[src*=aliyuncaptcha i], '
+    + 'iframe[title*=captcha i], iframe[title*=challenge i], .g-recaptcha, .h-captcha, .cf-turnstile, [id*=arkose i], [id*=funcaptcha i], '
+    + '[class*=geetest_], [id*=geetest i], [id*=aliyunCaptcha i], [class*=aliyunCaptcha i], [id^=nc_][id*=wrapper], .nc-container, .nc_wrapper, '
+    + '[id*=tcaptcha i], [class*=tcaptcha i], [class*=yidun_], .yidun';
+  // Any other element whose id or class names a captcha counts when it is shown and holds a challenge's parts (a
+  // frame, canvas, image, slider or puzzle) or a challenge's words; never a "protected by reCAPTCHA" notice or an
+  // empty placeholder. The words: visible page text only (innerText), never a script.
+  const CAPTCHA_ANY = '[id*=captcha i], [class*=captcha i]';
+  const CAPTCHA_PARTS = 'iframe, canvas, img, [role=slider], [class*=slider i], [class*=puzzle i]';
+  const CAPTCHA_TEXT = /\b(i'?m not a robot|verify (that )?you are (a )?human|are you a robot|drag the (slider|puzzle|piece)|slide (the slider )?to (verify|complete|unlock)|complete the (security|human) (check|verification|challenge)|please complete the captcha)\b|安全验证|拖动滑块|向右滑动|请完成验证|请按住滑块|滑动验证|人机验证/;
   const CODE_SEL = 'input[autocomplete=one-time-code], input[name*=code i], input[id*=code i], input[placeholder*=code i], input[name*=otp i], input[id*=otp i], input[aria-label*=code i]';
   const PASSKEY = /\b(passkeys?|security key|webauthn|face id|touch id|windows hello|use your (fingerprint|face|screen lock))\b/;
   const quiet = (el) => !!el.closest('.grecaptcha-badge, [data-size="invisible"]') || /[?&]size=invisible\b/i.test(el.getAttribute("src") || "");
@@ -299,10 +499,80 @@ function signInPage(arg) {
     || (el.getAttribute("inputmode") === "numeric" && /^[4-8]$/.test(el.getAttribute("maxlength") || ""));
   const codeFields = vis("input").filter((el) => codeLike(el) && !["hidden", "checkbox", "radio", "submit", "button", "password", "email", "tel"].includes(el.type));
   const splitBoxes = vis('input[maxlength="1"]').filter((el) => !["checkbox", "radio", "hidden"].includes(el.type));
+  // A one-time code split over one-character boxes (Zilliz: six boxes, one digit each) is ONE code field: 4 to 8
+  // visible text/tel/number inputs that each take one character, next to each other (no other field between them, the
+  // same form, their common parent at most 3 levels up). Never password boxes. Exactly one such group, else
+  // "several" (the human's) or null.
+  const codeGroup = (() => {
+    const one = (el) => el.getAttribute("maxlength") === "1" || el.maxLength === 1;
+    const typeOk = (el) => ["text", "tel", "number", ""].includes(String(el.getAttribute("type") || "").toLowerCase());
+    const fields = vis("input, textarea, select").filter((el) => !["hidden", "checkbox", "radio", "submit", "button", "image", "reset"].includes(String(el.type || "").toLowerCase()));
+    const depth = (anc, el) => { let d = 0; for (let q = el.parentElement; q && q !== anc; q = q.parentElement) d++; return d; };
+    const near = (x, y) => {
+      let p = x.parentElement;
+      for (let i = 0; p && i < 3; p = p.parentElement, i++) if (p.contains(y)) return depth(p, y) < 3;
+      return false;
+    };
+    const groups = [];
+    let run = [];
+    for (const el of fields) {
+      const ok = String(el.tagName).toUpperCase() === "INPUT" && one(el) && typeOk(el);
+      if (!ok) { if (run.length) groups.push(run); run = []; continue; }
+      const prev = run[run.length - 1];
+      if (prev && (prev.form !== el.form || !near(prev, el))) { groups.push(run); run = []; }
+      run.push(el);
+    }
+    if (run.length) groups.push(run);
+    const fit = groups.filter((g) => g.length >= 4 && g.length <= 8);
+    return fit.length === 1 ? fit[0] : fit.length > 1 ? "several" : null;
+  })();
+  const inGroup = (el) => Array.isArray(codeGroup) && codeGroup.includes(el);
+  // Types the code into the group, one character per box: first as one paste into the first box (sites that spread a
+  // pasted code over the boxes themselves), else each box gets its digit with the key and input events typing makes.
+  // true when every box then holds its character (these are code boxes, never a password).
+  const fillGroup = (boxes, code) => {
+    const chars = [...String(code)];
+    if (chars.length !== boxes.length) return false;
+    const holds = () => boxes.every((b, i) => b.value === chars[i]);
+    try { boxes[0].focus(); } catch (_) {}
+    try {
+      const dt = new DataTransfer();
+      dt.setData("text/plain", String(code));
+      boxes[0].dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true, composed: true }));
+    } catch (_) { /* no DataTransfer: type instead */ }
+    if (holds()) return true;
+    boxes.forEach((b, i) => {
+      const ch = chars[i];
+      const o = { key: ch, code: /\d/.test(ch) ? `Digit${ch}` : `Key${ch.toUpperCase()}`, bubbles: true, cancelable: true, composed: true };
+      try { b.focus(); } catch (_) {}
+      const key = (type) => { try { b.dispatchEvent(new KeyboardEvent(type, o)); } catch (_) { /* no KeyboardEvent */ } };
+      key("keydown");
+      try { b.dispatchEvent(new InputEvent("beforeinput", { data: ch, inputType: "insertText", bubbles: true, cancelable: true, composed: true })); } catch (_) {}
+      const d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(b), "value");
+      if (d && d.set) d.set.call(b, ch); else b.value = ch;
+      try { b.dispatchEvent(new InputEvent("input", { data: ch, inputType: "insertText", bubbles: true, composed: true })); } catch (_) { b.dispatchEvent(new Event("input", { bubbles: true })); }
+      key("keyup");
+      b.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    return holds();
+  };
+  // A CAPTCHA actually shown (also inside an open shadow root). The field a widget posts its token in, or its script,
+  // is not the challenge.
+  const captchaShown = (() => {
+    const field = (el) => /^(INPUT|TEXTAREA|SCRIPT|STYLE|LINK|META|NOSCRIPT)$/i.test(String(el.tagName || ""));
+    if (deepAll(CAPTCHA_SEL).some((el) => !field(el) && !quiet(el) && shown(el))) return true;
+    const generic = (el) => {
+      if (field(el) || quiet(el)) return false;
+      const t = lower(el.innerText);
+      if (/protected by (re|h)?captcha/.test(t)) return false;
+      return (all(CAPTCHA_PARTS, el).length > 0 || CAPTCHA_TEXT.test(t)) && shown(el);
+    };
+    if (deepAll(CAPTCHA_ANY).some(generic)) return true;
+    return CAPTCHA_TEXT.test(bodyText);
+  })();
   let paySignal = null;
   const stopLine = (() => {
-    const captcha = all(CAPTCHA_SEL).filter((el) => !quiet(el) && shown(el));
-    if (captcha.length || /\b(i'?m not a robot|verify (that )?you are (a )?human|are you a robot)\b/.test(bodyText)) return "captcha";
+    if (captchaShown) return "captcha";
     // Payment fields actually on screen: Stripe.js, Braintree and PayPal load hidden helper frames on every page of a
     // site that uses them (login included); only a shown card field or payment frame counts.
     const payShown = (sel) => all(sel).some((el) => shown(el, 8));
@@ -315,9 +585,16 @@ function signInPage(arg) {
       : null;
     if (paySignal) return "payment";
     if (heads.some((h) => PASSKEY.test(h))) return "passkey";
-    const tel = vis('input[type=tel], input[autocomplete^=tel], input[name*=phone i], input[id*=phone i]');
+    // A provider's passkey / WebAuthn / Touch ID page: by its URL (the same pattern as SIGNIN_PASSKEY_URL), or, on a
+    // provider page with no password field and no account list, by its words ("use your fingerprint, face or screen
+    // lock"); a GitHub login page's "Sign in with a passkey" button sits beside a password field and is not this.
+    if (/^https:\/\/(accounts\.google\.com\/(v\d\/)?signin\/(v\d\/)?challenge\/(pk|sk|webauthn|passkey)(\/|\?|#|$)|github\.com\/sessions\/two-factor\/(webauthn|passkeys?)(\/|\?|#|$)|(login\.microsoftonline\.com|login\.live\.com|login\.microsoft\.com)\/([^?#]*\/)?fido(\/|\?|#|$))/i.test(url)) return "passkey";
+    if (a.where === "provider" && !vis('input[type="password"]').length && !heads.some((h) => /^(choose|pick|select) an account\b/.test(h))
+      && /\b(use your passkey|use a passkey|sign in with (a |your )?passkey|use your (fingerprint|face|screen lock)|touch id|face id|windows hello|security key)\b/.test(bodyText)) return "passkey";
+    // (a split code group's boxes are often type=tel: a code field, not a phone number)
+    const tel = vis('input[type=tel], input[autocomplete^=tel], input[name*=phone i], input[id*=phone i]').filter((el) => !inGroup(el));
     if (tel.length || heads.some((h) => /\b(phone|sms|text message|mobile number)\b/.test(h))) return "phone";
-    if ((codeFields.length || splitBoxes.length >= 4) && /\b(authenticator|two-factor|2fa|2-step|two-step|totp|verification app|recovery code|backup code)\b/.test(bodyText)) {
+    if ((codeFields.length || splitBoxes.length >= 4 || codeGroup) && /\b(authenticator|two-factor|2fa|2-step|two-step|totp|verification app|recovery code|backup code)\b/.test(bodyText)) {
       return "authenticator";
     }
     return null;
@@ -341,10 +618,84 @@ function signInPage(arg) {
   const acceptTerms = termsChanged ? vis("button, input[type=submit], [role=button]").filter((b) => !chrome_(b) && !cookieBanner(b)
     && /^(accept|agree|i (agree|accept)|(accept|agree) (and|&) continue|accept (the )?((new|updated) )?terms|continue)$/i.test(label(b))) : [];
   const termsUpdate = acceptTerms.length === 1 && !vis('input[type=password], input[type=email]').length && !vis(ctrlSel).some(ssoOf);
+  // The site's terms checkboxes (never a marketing one, a cookie banner's or one in the page chrome).
+  // A "footer"/contentinfo block that sits inside the page's main area, a form or a dialog is part of that form (Kimi puts
+  // its terms box in a role=contentinfo block under the email form), not the page's footer.
+  const formChrome = (el) => { const c = el.closest("footer, nav, header, [role=contentinfo], [role=navigation], [role=banner]"); return !!c && !c.parentElement?.closest("main, [role=main], form, dialog, [role=dialog]"); };
+  const boxes = vis("input[type=checkbox]").filter((el) => !cookieBanner(el) && !formChrome(el));
+  const labelOf = (el) => {
+    const id = el.getAttribute("id");
+    const byFor = id ? all(`label[for="${id.replace(/"/g, "")}"]`)[0] : null;
+    const lab = byFor || el.closest("label");
+    return lower((lab && lab.innerText) || el.getAttribute("aria-label") || (el.parentElement && el.parentElement.innerText) || "");
+  };
+  const TERMS = /\b(terms( of (service|use))?|privacy (policy|notice|statement)|user agreement|eula|acceptable use policy)\b/;
+  const MARKETING = /\b(newsletters?|marketing|promotions?|promotional|offers?|news|updates|tips|communications?|partners?|third[- ]part(y|ies)|surveys?|sms|text messages?|subscribe|share|emails? (me|about))\b/;
+  const termsBoxes = boxes.filter((el) => TERMS.test(labelOf(el)) && !MARKETING.test(labelOf(el)));
+  const termsLink = (els) => {
+    for (const el of els) {
+      const lab = (el.getAttribute("id") && all(`label[for="${el.getAttribute("id").replace(/"/g, "")}"]`)[0]) || el.closest("label") || el.parentElement;
+      const link = lab ? all("a[href]", lab).find((x) => /terms/i.test(x.innerText || "")) || all("a[href]", lab)[0] : null;
+      if (link) { try { return new URL(link.getAttribute("href"), url).href; } catch (_) {} }
+    }
+    return null;
+  };
+  // A terms box in the same block as the provider buttons: one page for both logging in and signing up (Moonshot: the
+  // buttons work only once the box is ticked; a new account is made on first use), or a sign-up page laid out the same
+  // way. Ticking it accepts terms for what may be a sign-up: sign_up + accept_terms, as on any sign-up page.
+  const ssoBlock = (el) => {
+    let p = el.parentElement;
+    for (let i = 0; p && p !== document.body && i < 7; p = p.parentElement, i++) {
+      if (vis(ctrlSel, p).some((b) => ssoOf(b) && !chrome_(b))) return p;
+    }
+    return null;
+  };
+  const combinedBoxes = termsBoxes.filter((el) => { const b = ssoBlock(el); return !!b && !b.querySelector("input[type=password]"); });
+  const ssoCombined = combinedBoxes.length > 0 && combinedBoxes.length === termsBoxes.length;
+  // A terms box that gates the emailed-code submit (Kimi, 2026-12-08: one email box, "Send code" disabled until "Agree
+  // to Platform Terms" is ticked, same form; a new account is made on first use): one page for both logging in and
+  // signing up too. Every terms box sits in the email box's form (or the nearest block, up to 7 levels, holding it and
+  // them), no password field there, exactly one send/continue control, and that control is disabled while a box is
+  // unticked. Ticking it accepts terms for what may be a sign-up: sign_up + accept_terms, as on any sign-up page.
+  const EMAIL_SEL = 'input[type=email], input[name=email], input[autocomplete~=email], input[autocomplete~=username]';
+  const EMAIL_SUBMIT = /^(continue|next|sign ?in|log ?in|sign ?up|send( me)?( a)?( (sign-?in|login|verification))? code|email me a code|continue with email|send( me)?( a)?( (magic|sign-?in|login))? link|email me a( (magic|sign-?in|login))? link)$/i;
+  const emailGate = (() => {
+    const unticked = termsBoxes.filter((el) => el.checked !== true);
+    if (!unticked.length) return null;
+    const em = vis(EMAIL_SEL).filter((el) => !el.closest("[role=search]"));
+    if (em.length !== 1) return null;
+    const holds = (p) => termsBoxes.every((b) => p.contains(b));
+    let block = em[0].closest("form");
+    if (!block || !holds(block)) {
+      block = null;
+      for (let p = em[0].parentElement, i = 0; p && p !== document.body && i < 7; p = p.parentElement, i++) if (holds(p)) { block = p; break; }
+    }
+    if (!block || block.querySelector("input[type=password]")) return null;
+    const sub = vis("button, input[type=submit], [role=button]", block).filter((b) => !chrome_(b) && EMAIL_SUBMIT.test(label(b)));
+    // the control that sends the code or link when there is one (Kimi also has a disabled "Log in" for the code)
+    const sends = sub.filter((b) => /\b(code|link)\b/i.test(label(b)));
+    const pick = sends.length ? sends : sub;
+    if (pick.length !== 1 || !disabled(pick[0])) return null;
+    return { block, email: em[0], unticked };
+  })();
+  const combined = ssoCombined || !!emailGate;
   // Drive on a sign-in page (background.js, docs/agent-sign-in.md "Driving sign-in pages"): what the page is and,
   // with a.mark, what the marked element is. Reads attributes and labels only; never a field's value; acts on nothing.
   if (a.probe) {
-    const el = a.mark ? document.querySelector(`[data-keystand-t="${String(a.mark).replace(/["\\]/g, "")}"]`) : null;
+    // the marked element, also inside an open shadow root or a same-origin frame (the snapshot gives those refs)
+    const markSel = `[data-keystand-t="${String(a.mark || "").replace(/["\\]/g, "")}"]`;
+    const deepFind = (r, depth) => {
+      let hit = null;
+      try { hit = r.querySelector(markSel); } catch (_) { return null; }
+      if (hit || depth > 6) return hit;
+      for (const x of r.querySelectorAll("*")) {
+        let sub = x.shadowRoot || null;
+        if (!sub && (x.tagName === "IFRAME" || x.tagName === "FRAME")) { try { sub = x.contentDocument; } catch (_) { sub = null; } }
+        if (sub && (hit = deepFind(sub, depth + 1))) return hit;
+      }
+      return null;
+    };
+    const el = a.mark ? deepFind(document, 0) : null;
     let kind = null;
     if (el) {
       const tag = String(el.tagName || "").toLowerCase(), type = String(el.getAttribute("type") || "").toLowerCase();
@@ -358,6 +709,7 @@ function signInPage(arg) {
       if (tag === "input" && type === "password") kind = "password";
       else if (el.closest(CAPTCHA_SEL) || tag === "iframe") kind = "captcha";
       else if (/^cc-/.test(ac) || el.closest('[data-stripe], [class*=stripe i], [class*=braintree i]')) kind = "payment";
+      else if (tag === "input" && inGroup(el)) kind = "code"; // one box of a split code: the group is the code field
       else if ((tag === "input" && (type === "tel" || /^tel/.test(ac))) || /\b(phone|mobile|sms)\b/.test(attrs)) kind = "phone";
       else if (PASSKEY.test(own) || PASSKEY.test(attrs)) kind = "passkey";
       else if (tag === "input" && type === "checkbox") kind = TERMS_RE.test(own) || TERMS_RE.test(lower(el.parentElement ? el.parentElement.innerText : "")) ? "terms" : "checkbox";
@@ -366,9 +718,21 @@ function signInPage(arg) {
       else if (tag === "input" || tag === "textarea" || tag === "select") kind = "field";
       else kind = ssoOf(el) ? "sso" : "control";
     }
-    return { probe: true, stop: stopLine, signup: signupPage, termsGate: termsUpdate && !vis("nav, aside, [role=navigation]").length, el: kind, ...(kind === "sso" ? { provider: ssoOf(el) } : {}) };
+    return { probe: true, stop: stopLine, signup: signupPage, ...(combined ? { combined: true } : {}), termsGate: termsUpdate && !vis("nav, aside, [role=navigation]").length, el: kind, ...(kind === "sso" ? { provider: ssoOf(el) } : {}) };
   }
   if (stopLine) return { ...stop("none", stopLine), ...(paySignal && stopLine === "payment" ? { signal: paySignal } : {}) };
+  // Drive `fill <ref> {code}` (background.js, after loginTargetProblem said the marked element is a code field): the
+  // emailed code into that field, or, when it is one box of a split code, one character per box of its group.
+  if (a.fillCode != null) {
+    const markSel = `[data-keystand-t="${String(a.mark || "").replace(/["\\]/g, "")}"]`;
+    const el = all(markSel)[0] || null;
+    if (!el || String(el.tagName).toUpperCase() !== "INPUT") return { filled: false, why: "no-field" };
+    if (inGroup(el)) return fillGroup(codeGroup, String(a.fillCode)) ? { filled: true, boxes: codeGroup.length } : { filled: false, why: "group-not-filled" };
+    if (!codeFields.includes(el)) return { filled: false, why: "not-a-code-field" };
+    try { el.focus(); } catch (_) {}
+    setValue(el, String(a.fillCode));
+    return { filled: true, boxes: 1 };
+  }
   const pw = vis('input[type="password"]');
   // Google's one-line consent: "To continue, Google will share your name, email address, language preference, and
   // profile picture with X." (on the chooser itself for a first sign-up)
@@ -573,7 +937,10 @@ function signInPage(arg) {
       && (el.hasAttribute("required") || el.getAttribute("aria-required") === "true") && !norm(el.value));
     if (empty.length) return stop("terms", "signup-form");
     const textOf = (el) => lower((el.closest("label") || (el.id && all(`label[for="${el.id.replace(/"/g, "")}"]`)[0]) || el.parentElement || el).innerText);
-    const boxes = vis("input[type=checkbox]").filter((el) => !cookieBanner(el) && !chrome_(el));
+    // A "footer"/contentinfo block that sits inside the page's main area, a form or a dialog is part of that form (Kimi puts
+  // its terms box in a role=contentinfo block under the email form), not the page's footer.
+  const formChrome = (el) => { const c = el.closest("footer, nav, header, [role=contentinfo], [role=navigation], [role=banner]"); return !!c && !c.parentElement?.closest("main, [role=main], form, dialog, [role=dialog]"); };
+  const boxes = vis("input[type=checkbox]").filter((el) => !cookieBanner(el) && !formChrome(el));
     const mine = boxes.filter((el) => /\b(terms|privacy (policy|notice))\b/.test(textOf(el))
       && !/\b(newsletters?|marketing|promotion\w*|offers?|partners?|third[- ]part\w*|subscribe|emails? (me|about))\b/.test(textOf(el)));
     if (boxes.some((el) => el.hasAttribute("required") && !mine.includes(el))) return stop("terms", "signup-form");
@@ -590,35 +957,69 @@ function signInPage(arg) {
     for (const p of a.providers) {
       const name = p === "microsoft" ? "(microsoft|azure|outlook)" : p;
       const re = new RegExp(`^((continue|sign ?in|log ?in|login|sign ?up|signup|register|connect|authenticate|join) (with|using|via) )?${name}( account)?$`, "i");
-      const hits = vis(ctrlSel).filter((b) => !disabled(b) && !chrome_(b) && re.test(label(b)) && (() => {
-        if (b.tagName !== "A") return true;
+      const named0 = ssoCandidates().filter((b) => !chrome_(b) && re.test(label(b)) && (() => {
+        if (b.tagName !== "A" || !b.hasAttribute("href")) return true;
         const href = b.getAttribute("href") || "";
         if (href.startsWith("/") && !href.startsWith("//")) return true;
         if (PROVIDER_HOST.test(href)) return true;
         try { const h = new URL(href, url).hostname.toLowerCase(); return (a.domains || []).some((d) => h === d || h.endsWith("." + d)); } catch (_) { return false; }
       })());
+      // nested matches of one control (a clickable wrapper round a button with the same words): the innermost; a
+      // click on it reaches the wrapper's handler too
+      const named = named0.filter((b) => !named0.some((o) => o !== b && b.contains(o)));
+      // On a combined log-in / sign-up page with its terms box still unticked, the button may stay disabled until the
+      // box is ticked.
+      const unticked = ssoCombined ? combinedBoxes.filter((el) => el.checked !== true) : [];
+      const hits = named.filter((b) => !disabled(b) || unticked.length);
       if (!hits.length) continue;
       if (hits.length > 1) return stop("sso", "sso-ambiguous");
       if (!pol.sign_in) return stop("sso", "policy");
       // A provider the recipe doesn't list may belong to an account made with a password: clicking it can create a
       // second account, so generic SSO counts as a sign-up.
       if ((signupPage || !(a.listed || []).includes(p)) && !pol.sign_up) return stop("sso", "policy");
+      if (unticked.length) {
+        // Tick the terms box first: accepting terms for what may be a sign-up, so sign_up + accept_terms (recorded in
+        // the key's history). The provider button is pressed on the next look, once the page has taken the tick. Any
+        // other required box in that block is a sign-up form; a tick that doesn't hold twice is the human's.
+        if (!(pol.sign_up && pol.accept_terms)) return stop("terms", "policy");
+        const block = ssoBlock(combinedBoxes[0]);
+        const others = block ? all("input[type=checkbox]", block).filter((el) => !combinedBoxes.includes(el) && el.hasAttribute("required") && el.checked !== true) : [];
+        if (others.length) return stop("terms", "signup-form");
+        if ((tried.terms || 0) >= 2) return stop("terms", "needs-gesture");
+        for (const el of unticked) click(el);
+        return { route: "terms", outcome: "clicked", termsUrl: termsLink(combinedBoxes), combined: true };
+      }
+      if (disabled(hits[0])) continue;
       click(hits[0]);
       return { route: "sso", outcome: "clicked", provider: p };
     }
   }
   // (c) an emailed code
-  if (allow("email") && (codeFields.length || splitBoxes.length >= 4)) {
+  if (allow("email") && (codeFields.length || splitBoxes.length >= 4 || codeGroup)) {
     if (!pol.email_codes) return stop("email-code", "policy");
-    if (!a.emailCode) return stop("email-code", "email-code-unconfigured");
-    if (codeFields.length !== 1 || splitBoxes.length >= 4) return stop("email-code", "code-field-unknown");
+    // no sender named: background.js finds it after the send-code press (signInCodeSender), or stops
+    if (!a.emailCode && !a.discover) return stop("email-code", "email-code-unconfigured");
+    // the code field: one split-box group and no other code field, or exactly one code field and no stray boxes
+    const singles = codeFields.filter((el) => !inGroup(el));
+    const group = Array.isArray(codeGroup) && !singles.length ? codeGroup : null;
+    if (!group && (codeGroup || singles.length !== 1 || splitBoxes.length >= 4)) return stop("email-code", "code-field-unknown");
     if (tried.code) return stop("email-code", "code-rejected");
-    if (!a.code) return { route: "email-code", outcome: "need-code" };
-    const form = codeFields[0].closest("form") || document.body;
-    setValue(codeFields[0], String(a.code));
+    if (!a.code) {
+      // A form that shows its code box next to the email box (Kimi): no code has been asked for yet, so the
+      // email step below sends one first; only after that does the run wait for the emailed code.
+      const emailBox = vis('input[type=email], input[name=email], input[autocomplete~=email], input[autocomplete~=username]').filter((el) => !el.closest("[role=search]"));
+      if (!(emailBox.length === 1 && !tried.email && !pw.length && a.profile)) return { route: "email-code", outcome: "need-code" };
+    }
+    if (a.code) {
+    const first = group ? group[0] : singles[0];
+    const form = first.closest("form") || document.body;
+    if (group) {
+      if (!fillGroup(group, String(a.code))) return stop("email-code", "code-field-unknown");
+    } else setValue(first, String(a.code));
     const sub = vis("button, input[type=submit], [role=button]", form).filter((b) => !disabled(b) && /^(verify|continue|submit|sign ?in|log ?in|next|confirm|done)\b/i.test(label(b)) && !/\bwith\b/i.test(label(b)));
     if (sub.length === 1) click(sub[0]);
     return { route: "email-code", outcome: "filled" };
+    }
   }
   // (c2) the site says it emailed a sign-in link: only with magic_links and the recipe's sender. Background reads it.
   const LINK_SENT = /\b(we('ve| have)? (just )?(sent|emailed) (you )?(an? )?(magic |sign[- ]?in |login |log[- ]?in |verification |confirmation |secure )?link|check your (email|inbox)\b[^.]{0,80}\blink|(magic|sign[- ]?in|login|log[- ]?in) link (has been |was )?(sent|emailed))\b/;
@@ -628,18 +1029,38 @@ function signInPage(arg) {
     if (tried.link) return stop("magic-link", "link-rejected");
     return { route: "magic-link", outcome: "need-link" };
   }
-  // The profile's email, to get a code or a sign-in link sent (only when the recipe names the sender, and never
-  // with a password field)
-  if (allow("email") && !pw.length && a.emailCode && !tried.email) {
+  // The profile's email, to get a code or a sign-in link sent (when the recipe names the sender, or for a code with
+  // email_codes on: background.js then finds the sender itself; never with a password field)
+  if (allow("email") && !pw.length && (a.emailCode || (a.discover && pol.email_codes)) && !tried.email) {
     const em = vis('input[type=email], input[name=email], input[autocomplete~=email], input[autocomplete~=username]').filter((el) => !el.closest("[role=search]"));
     if (em.length === 1) {
       if (!pol.email_codes && !pol.magic_links) return stop("email-code", "policy");
       if (signupPage && !pol.sign_up) return stop("email-code", "policy");
       if (!a.profile) return stop("email-code", "no-profile");
       const form = em[0].closest("form") || document.body;
-      const sub = vis("button, input[type=submit], [role=button]", form).filter((b) => !disabled(b)
-        && /^(continue|next|sign ?in|log ?in|sign ?up|send( me)?( a)?( (sign-?in|login|verification))? code|email me a code|continue with email|send( me)?( a)?( (magic|sign-?in|login))? link|email me a( (magic|sign-?in|login))? link)$/i.test(label(b)));
-      if (sub.length !== 1) return stop("email-code", "no-submit");
+      const sub = vis("button, input[type=submit], [role=button]", form).filter((b) => !disabled(b) && EMAIL_SUBMIT.test(label(b)));
+      if (sub.length !== 1 && emailGate && emailGate.email === em[0]) {
+        // Its send button waits for the terms box (Kimi): tick it first (sign_up + accept_terms, recorded in the key's
+        // history); the email goes in and the button is pressed on the next look. Any other required box in that
+        // block is a sign-up form; a tick that doesn't hold twice is the human's.
+        if (!(pol.sign_up && pol.accept_terms)) return stop("terms", "policy");
+        const others = all("input[type=checkbox]", emailGate.block).filter((el) => !termsBoxes.includes(el) && el.hasAttribute("required") && el.checked !== true);
+        if (others.length) return stop("terms", "signup-form");
+        if ((tried.terms || 0) >= 2) return stop("terms", "needs-gesture");
+        for (const el of emailGate.unticked) click(el);
+        return { route: "terms", outcome: "clicked", termsUrl: termsLink(termsBoxes), combined: true };
+      }
+      if (sub.length !== 1) {
+        // The send button wakes up only once the email is typed (Kimi, after its terms box is ticked): put the profile's
+        // email in and press it on the next look. Only when exactly one send control is waiting and the box is still empty.
+        const waiting = vis("button, input[type=submit], [role=button]", form).filter((b) => disabled(b) && EMAIL_SUBMIT.test(label(b)) && /\b(code|link)\b/i.test(label(b)));
+        const unticked = vis("input[type=checkbox]").filter((el) => el.checked !== true && !cookieBanner(el) && !formChrome(el));
+        if (sub.length === 0 && waiting.length === 1 && !unticked.length && !norm(em[0].value)) {
+          setValue(em[0], String(a.profile));
+          return { route: "email-code", outcome: "typed" };
+        }
+        return stop("email-code", "no-submit");
+      }
       setValue(em[0], String(a.profile));
       click(sub[0]);
       return { route: "email-code", outcome: "clicked" };
@@ -655,16 +1076,6 @@ function signInPage(arg) {
     return stop("autofill", pwSignup ? "password-signup" : "password-empty");
   }
   // (e) sign-up: the site's terms checkbox, only in a sign-up this run started (SSO or the emailed code)
-  const boxes = vis("input[type=checkbox]").filter((el) => !cookieBanner(el) && !chrome_(el));
-  const labelOf = (el) => {
-    const id = el.getAttribute("id");
-    const byFor = id ? all(`label[for="${id.replace(/"/g, "")}"]`)[0] : null;
-    const lab = byFor || el.closest("label");
-    return lower((lab && lab.innerText) || el.getAttribute("aria-label") || (el.parentElement && el.parentElement.innerText) || "");
-  };
-  const TERMS = /\b(terms( of (service|use))?|privacy (policy|notice|statement)|user agreement|eula|acceptable use policy)\b/;
-  const MARKETING = /\b(newsletters?|marketing|promotions?|promotional|offers?|news|updates|tips|communications?|partners?|third[- ]part(y|ies)|surveys?|sms|text messages?|subscribe|share|emails? (me|about))\b/;
-  const termsBoxes = boxes.filter((el) => TERMS.test(labelOf(el)) && !MARKETING.test(labelOf(el)));
   if (termsBoxes.length) {
     // a sign-up this run started, or a page whose URL says it is the sign-up step (where a provider's OAuth sends a
     // new account); sign_up + accept_terms still decide below
@@ -694,8 +1105,43 @@ function signInPage(arg) {
   return stop("none", "no-route");
 }
 
+// An SSO button that opens the provider in a popup window (window.open; Jina, 2026-12-08). Chrome answers a page's
+// window.open with null when its popup blocker stops it, and nothing else tells the extension. In the page's MAIN
+// world, around one sign-in click only: count the page's window.open calls and how many came back null. Never the URL
+// or any argument; the page's own window.open is put back by signInPopupWatch("off"). Self-contained.
+function signInPopupWatch(mode) {
+  const w = window;
+  if (mode === "on") {
+    if (!w.__ksPopupWatch) {
+      const orig = w.open;
+      const st = { calls: 0, blocked: 0, orig };
+      w.open = function () {
+        const r = orig.apply(this, arguments);
+        st.calls++;
+        if (!r) st.blocked++;
+        return r;
+      };
+      w.__ksPopupWatch = st;
+    } else {
+      w.__ksPopupWatch.calls = 0;
+      w.__ksPopupWatch.blocked = 0;
+    }
+    return { calls: 0, blocked: 0 };
+  }
+  const st = w.__ksPopupWatch;
+  if (!st) return null;
+  const out = { calls: st.calls, blocked: st.blocked };
+  if (mode === "off") {
+    try { w.open = st.orig; } catch (_) { /* the page froze it */ }
+    try { delete w.__ksPopupWatch; } catch (_) { w.__ksPopupWatch = undefined; }
+  }
+  return out;
+}
+
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { SIGNIN_PROVIDERS, SIGNIN_ROUTES, SIGNIN_REASONS, SIGNIN_DENY, signInPolicy, signInProviders, signInProvider,
-    signInWhere, signInEvent, signInTermsUrl, signInPage, signInSenderMatches, signInMagicMessage, signInMagicPick,
-    signInGmailNewest, signInGmailLinks };
+  module.exports = { signInPopupWatch, SIGNIN_PROVIDERS, SIGNIN_ROUTES, SIGNIN_REASONS, SIGNIN_DENY, signInPolicy, signInProviders, signInProvider,
+    signInPasskeyPage, SIGNIN_PASSKEY_URL, SIGNIN_HINTS,
+    signInWhere, signInEvent, signInWaitFacts, signInTermsUrl, signInPage, signInSenderMatches, signInMagicMessage, signInMagicPick,
+    signInGmailNewest, signInGmailLinks, signInSenderDomain, signInSiteLabels, signInNamesSite, signInCodeSender,
+    signInGmailRows, SIGNIN_FREEMAIL };
 }

@@ -16,9 +16,12 @@ REASONS = ("policy", "captcha", "phone", "passkey", "authenticator", "payment", 
            "no-accept-button", "sso-ambiguous", "sso-no-effect", "email-code-unconfigured", "no-code", "code-rejected",
            "code-field-unknown", "password-empty", "password-signup", "needs-gesture", "no-submit", "signup-form",
            "terms-not-signup", "no-route", "page-error", "too-many-steps", "chooser-no-effect",
+           "popup-blocked", "popup-closed",
            # magic links (policy magic_links)
            "gmail-signed-out", "no-email", "wrong-sender", "message-stale", "no-link", "links-several",
-           "link-off-domain", "link-not-https", "link-rejected")
+           "link-off-domain", "link-not-https", "link-rejected",
+           # emailed-code sender discovery (no sender named)
+           "code-sender-ambiguous")
 SITE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 URL_RE = re.compile(r"^https://[A-Za-z0-9.-]+(/[A-Za-z0-9._~/-]*)?$")
 MAX_EVENTS = 20
