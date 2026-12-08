@@ -881,7 +881,17 @@ function signInPage(arg) {
         for (const el of emailGate.unticked) click(el);
         return { route: "terms", outcome: "clicked", termsUrl: termsLink(termsBoxes), combined: true };
       }
-      if (sub.length !== 1) return stop("email-code", "no-submit");
+      if (sub.length !== 1) {
+        // The send button wakes up only once the email is typed (Kimi, after its terms box is ticked): put the profile's
+        // email in and press it on the next look. Only when exactly one send control is waiting and the box is still empty.
+        const waiting = vis("button, input[type=submit], [role=button]", form).filter((b) => disabled(b) && EMAIL_SUBMIT.test(label(b)) && /\b(code|link)\b/i.test(label(b)));
+        const unticked = vis("input[type=checkbox]").filter((el) => el.checked !== true && !cookieBanner(el) && !formChrome(el));
+        if (sub.length === 0 && waiting.length === 1 && !unticked.length && !norm(em[0].value)) {
+          setValue(em[0], String(a.profile));
+          return { route: "email-code", outcome: "typed" };
+        }
+        return stop("email-code", "no-submit");
+      }
       setValue(em[0], String(a.profile));
       click(sub[0]);
       return { route: "email-code", outcome: "clicked" };

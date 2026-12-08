@@ -618,6 +618,13 @@ test("Kimi: the terms box in a role=contentinfo block inside main still counts (
   assert.strictEqual(r.res.combined, true);
 });
 
+test("Kimi: terms ticked but Send code still disabled until the email is typed: the email goes in first, no click", () => {
+  const r = run(kimi({ ticked: true }), LOGIN, { emailCode: true, providers: [], tried: { terms: 1 } });
+  assert.deepStrictEqual(r.res, { route: "email-code", outcome: "typed" });
+  assert.strictEqual(r.doc.querySelector("#em").value, ME);
+  assert.ok(!r.clicks.includes("send"));
+});
+
 test("Kimi: with sign_up or accept_terms off it stops (policy), nothing ticked or typed; other limits", () => {
   for (const policy of [DEFAULTS, { ...ALL, sign_up: false }, { ...ALL, accept_terms: false }]) {
     const r = run(kimi(), LOGIN, { emailCode: true, providers: [], policy });
