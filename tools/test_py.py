@@ -11,6 +11,7 @@ don't share state. Output goes to temp files, not pipes: a test's grandchild tha
 """
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -73,14 +74,18 @@ def main(argv):
         while pending and len(running) < jobs:
             f = pending.pop(0)
             out = open(tmp / (f + ".txt"), "w+")
+            # a TMPDIR per file, deleted when it ends: whatever a test leaves behind goes with it
+            sandbox = tempfile.mkdtemp(prefix="keystand-testrun-")
             p = subprocess.Popen([sys.executable, "-m", "unittest", "discover", "tests", "-p", f], cwd=ROOT,
-                                 stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
-            running.append((f, p, out, time.time()))
+                                 stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+                                 env={**os.environ, "TMPDIR": sandbox})
+            running.append((f, p, out, time.time(), sandbox))
         for item in list(running):
-            f, p, out, t = item
+            f, p, out, t, sandbox = item
             if p.poll() is None:
                 continue
             running.remove(item)
+            shutil.rmtree(sandbox, ignore_errors=True)
             out.seek(0)
             text = out.read()
             out.close()
@@ -90,6 +95,7 @@ def main(argv):
             if p.returncode != 0:
                 failed.append((f, text))
         time.sleep(0.05)
+    shutil.rmtree(tmp, ignore_errors=True)
     for f, text in failed:
         print(f"\n========== tests/{f} ==========\n{text}")
     tier = "quick tier" if quick else "selected files" if extra else "full suite"
