@@ -304,3 +304,33 @@ Deno.test("docs: guides, sidebar groups, on-this-page, pager, and no Python buil
       assert(!/keystand-py|docs\/legacy/.test(html.replace(/href="[^"]*"/g, "")), `the removed Python build in ${rel}`);
     }
   }));
+
+// The "no key formats" test above looks for wording ("Key format", "starts with"), so it can't see a prefix written
+// any other way: "prefixed with xoxb-", "(`sk_`)", "the `ntn_` key", "`grok_` + 97 characters". This one checks every
+// key page against that site's own prefixes in patterns/, and for a key length.
+Deno.test("no key prefix from patterns/ and no key length on any key page or .md twin (SDK errors aside)", () =>
+  withSite(async (out, files) => {
+    const lengthOrPrefix =
+      /[`'"]\s*\+\s*\d{2,3} characters|\b\d{2,3}-character key|(?:prefixed|begins?) with [`'"]?[a-z]{2,8}[_-]/i;
+    for (const rel of keyPages(files)) {
+      const site = rel.split("/")[1];
+      const pat = JSON.parse(
+        await Deno.readTextFile(new URL(`../../patterns/${site}.json`, import.meta.url)).catch(() => "{}"),
+      );
+      const prefixes = ((pat.keyTypes ?? []) as { prefixes?: string[] }[]).flatMap((t) => t.prefixes ?? [])
+        .filter((x) => x.length >= 3);
+      // the site's own SDK error messages are quoted verbatim; URLs may hold anything
+      const strip = (t: string) =>
+        t.replace(/<section id="errors">[\s\S]*?<\/section>/, "")
+          .replace(/## Errors without a key[\s\S]*?(?=\n## |$)/, "")
+          .replace(/https?:\/\/[^\s"'<>)\]]+/g, "URL");
+      for (const name of [rel, `keys/${site}.md`]) {
+        const t = strip(await read(out, name));
+        for (const pre of prefixes) {
+          const re = new RegExp(`(?<![\\w-])${pre.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`);
+          assert(!re.test(t), `key prefix ${pre} in ${name}`);
+        }
+        assert(!lengthOrPrefix.test(t), `key length or prefix in ${name}`);
+      }
+    }
+  }));

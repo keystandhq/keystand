@@ -9,7 +9,7 @@
     "paragraphs": [
       "Notion treats work as flexible blocks: documents, project wikis, and structured databases that a team can reshape on the fly. Its REST API exposes that entire canvas, making it possible for scripts and tools to read database rows, add pages, and update content. The Free plan even supports file uploads up to 5 MB each, so small personal projects cost nothing to run.",
       "Connecting an automation comes with an important boundary: permissions never leak across the workspace. An internal connection token acts as a bot user and cannot touch any page until someone manually adds the connection to that specific page. Personal access tokens borrow a user's full permissions instead, but they expire after 1 year at most and are revealed only once upon creation.",
-      "Creating your Notion workspace remains strictly your responsibility; Keystand never registers accounts or tops up balances. Instead, running `keystand get notion` opens the site in your browser, creates the `ntn_` key, and writes `NOTION_API_KEY` straight into your .env file or vault. Your software receives the token it needs, and the agent never sees the secret."
+      "Creating your Notion workspace remains strictly your responsibility; Keystand never registers accounts or tops up balances. Instead, running `keystand get notion` opens the site in your browser, creates the key, and writes `NOTION_API_KEY` straight into your .env file or vault. Your software receives the token it needs, and the agent never sees the secret."
     ],
     "sources": [
       "https://notion.com/pricing",

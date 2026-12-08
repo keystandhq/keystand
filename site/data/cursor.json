@@ -45,7 +45,7 @@
       "Sign in at [grok.com/dashboard](https://grok.com/dashboard) and open **API Keys**.",
       "On the **User** tab, click **New API Key** (a personal key).",
       "Give the key a name, and pick an expiry if the dialog offers one (30 days, 90 days, 180 days, 1 year, or never).",
-      "Create the key and copy the secret from the dialog; it is shown only once (live-observed format: `grok_` + 97 characters).",
+      "Create the key and copy the secret from the dialog; it is shown only once.",
       "Export it as `CURSOR_API_KEY`, or run `keystand get cursor` to have Keystand make and place the key."
     ],
     "source": "https://docs.grok.com/build/agents-window/security/api-keys",

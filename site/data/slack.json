@@ -8,7 +8,7 @@
     "by": null,
     "paragraphs": [
       "Slack is where team communication actually happens, organized into channels, direct messages, and automated workflows. Over 2,600 apps connect into its directory, making it the central hub for team chatter, alerts, and project updates.",
-      "For automated tools, Slack uses bot tokens with granular scopes, prefixed with xoxb-. A bot has its own identity in the workspace: it stays active even when an installing member leaves. The free tier costs $US0 and saves 90 days of message history with up to ten apps, which gives developers plenty of room to build.",
+      "For automated tools, Slack uses bot tokens with granular scopes. A bot has its own identity in the workspace: it stays active even when an installing member leaves. The free tier costs $US0 and saves 90 days of message history with up to ten apps, which gives developers plenty of room to build.",
       "Configuring apps by hand means navigating api.slack.com/apps and hunting down tokens. You create the Slack workspace and own the account: Keystand never pays for anyone. When you run `keystand get slack`, Keystand opens your browser, creates the key, and writes `SLACK_BOT_TOKEN` directly into your environment file so your agent can use it."
     ],
     "sources": [

@@ -193,7 +193,7 @@ export const MAX_STEPS = 6;
 
 /** The first sentence of a step, so each step stays one line. */
 const firstSentence = (t: string) =>
-  t.replace(/\s*\([^)]*starts with[^)]*\)/gi, "").split(/(?<=[.!?])\s+(?=[A-Z])/)[0].trim();
+  t.replace(/\s*\([^)]*(?:starts with|prefix|format|\d+ char)[^)]*\)/gi, "").split(/(?<=[.!?])\s+(?=[A-Z])/)[0].trim();
 
 /** The short manual process (Markdown, one line per step): the site's observed steps when we have them, else an
  * outline from verified facts (the keys page, the env var). Never more than MAX_STEPS. */

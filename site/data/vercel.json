@@ -8,7 +8,7 @@
     "by": null,
     "paragraphs": [
       "Vercel turns git repositories into live web deployments in seconds. The starting setup is generous: Hobby costs $0 /mo. and includes 100 GB of fast data transfer and 1M CDN requests each month. You get automatic CI/CD builds and global edge delivery without paying upfront.",
-      "Managing access requires care. Personal access tokens start with the prefix `vcp_` and only show their value once at creation. A full-account token can touch every project across your teams, but project-scoped tokens lock an automated caller down to a single project and deny access to everything else.",
+      "Managing access requires care. Personal access tokens only show their value once at creation. A full-account token can touch every project across your teams, but project-scoped tokens lock an automated caller down to a single project and deny access to everything else.",
       "Keystand handles the credential handover. You create your account and manage your billing. When you run `keystand get vercel`, Keystand opens the dashboard in your browser, creates the token, and writes `VERCEL_TOKEN` straight to your local environment file so your coding agent can build without ever handling your secret."
     ],
     "sources": [
