@@ -3,7 +3,7 @@
 // re-runnable: key types keep their seed order and fields, files are 2-space JSON with a trailing newline.
 //   deno run -A tools/patterns_split.ts            write patterns/*.json
 //   deno run -A tools/patterns_split.ts --check    exit 1 if patterns/ differs from what the seed produces
-// The seed stays where it is (reference.py and the mask vectors read it).
+// The seed stays where it is (the mask vectors read it).
 import * as fs from "../src/core/fs.ts";
 import type { KeyType, PatternFile } from "../src/core/catalog.ts";
 

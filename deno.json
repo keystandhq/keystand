@@ -16,12 +16,21 @@
     "build": "deno run --no-prompt --allow-read --allow-write --allow-run --allow-env tools/build_extension.ts",
     "compile": "deno run --no-prompt --allow-read --allow-write --allow-run --allow-env tools/compile.ts",
     "release": "deno run --no-prompt --allow-read --allow-write --allow-run --allow-env tools/release.ts",
-    "check": "deno check src/cli/main.ts src/extension/snapshot.ts src/extension/replay.ts tools/build_extension.ts tools/compile.ts tools/release.ts tools/test.ts",
+    "check": "deno check src/cli/main.ts src/extension/snapshot.ts src/extension/replay.ts tools/build_extension.ts tools/compile.ts tools/release.ts tools/test.ts tools/pii_check.ts tools/schema_check.ts tools/jsonschema.ts tools/access_check.ts tools/build_legal.ts tools/prepublic_check.ts tools/sign_bundle.ts tools/feed_publish.ts tools/canary.ts tests/live/lifecycle.ts tests/live/live_stores_test.ts tests/live/vw_register.ts tests/live/infisical_bootstrap.ts",
     "serve": "deno run --no-prompt --allow-read --allow-write --allow-net=127.0.0.1:8798,indraneelk.github.io,api.spider.cloud,api.bfl.ai,asr.api.speechmatics.com,api.cartesia.ai,api.novita.ai,agents.lumalabs.ai,api.anthropic.com,api.apify.com,api.assemblyai.com,api.braintrust.dev,api.moonshot.ai,rest.alpha.fal.ai,api.cerebras.ai,api.clerk.com,api.cloudflare.com,api.cohere.com,api.cursor.com,api.deepgram.com,api.deepinfra.com,api.deepseek.com,api.doppler.com,api.elevenlabs.io,api.exa.ai,api.firecrawl.dev,api.fireworks.ai,api.godaddy.com,api.groq.com,api.linear.app,api.mistral.ai,api.netlify.com,api.parallel.ai,api.polar.sh,gitlab.com,backend.composio.dev,api.airtable.com,api.trigger.dev,api.e2b.dev,backboard.railway.app,logfire-api.pydantic.dev,api.openai.com,api.pinecone.io,api.replicate.com,api.resend.com,api.supabase.com,api.tavily.com,api.together.ai,api.vercel.com,api.virlo.ai,api.voyageai.com,api.z.ai,console.neon.tech,generativelanguage.googleapis.com,huggingface.co,openrouter.ai,proxy.webshare.io,sentry.io,us.posthog.com,127.0.0.1:8200 --allow-run=security,secret-tool,op,bw,pass,gh,vercel,fly,flyctl,wrangler,doppler,infisical,vault,bao,aws,gcloud,az,supabase,firebase,railway,netlify,git --allow-env --allow-sys=hostname src/cli/main.ts serve",
     "site": "deno run --no-prompt --allow-read --allow-write --allow-env=SITE_URL site/build.ts",
     "e2e": "cd tests/e2e && node run.js",
     "lint": "deno lint",
-    "fmt": "deno fmt"
+    "fmt": "deno fmt",
+    "recipe-lint": "deno run --no-prompt --allow-read --allow-env src/cli/main.ts recipe lint",
+    "schema": "deno run --no-prompt --allow-read tools/schema_check.ts",
+    "pii": "deno run --no-prompt --allow-read --allow-run tools/pii_check.ts",
+    "access": "deno run --no-prompt --allow-read tools/access_check.ts",
+    "legal": "deno run --no-prompt --allow-read --allow-write=extension tools/build_legal.ts",
+    "feed": "deno run --no-prompt --allow-read --allow-write --allow-env tools/feed_publish.ts",
+    "sign-bundle": "deno run --no-prompt --allow-read --allow-write --allow-env tools/sign_bundle.ts",
+    "prepublic": "deno run --no-prompt --allow-read --allow-run --allow-env tools/prepublic_check.ts",
+    "canary": "deno run --no-prompt --allow-read --allow-run --allow-env tools/canary.ts"
   },
   "fmt": {
     "lineWidth": 120,
@@ -31,7 +40,17 @@
       "tools/build_extension.ts",
       "tools/compile.ts",
       "tools/release.ts",
-      "tools/test.ts"
+      "tools/test.ts",
+      "tools/pii_check.ts",
+      "tools/schema_check.ts",
+      "tools/jsonschema.ts",
+      "tools/access_check.ts",
+      "tools/build_legal.ts",
+      "tools/prepublic_check.ts",
+      "tools/sign_bundle.ts",
+      "tools/feed_publish.ts",
+      "tools/canary.ts",
+      "tests/live/"
     ],
     "exclude": [
       "src/generated/",
@@ -45,7 +64,17 @@
       "tools/build_extension.ts",
       "tools/compile.ts",
       "tools/release.ts",
-      "tools/test.ts"
+      "tools/test.ts",
+      "tools/pii_check.ts",
+      "tools/schema_check.ts",
+      "tools/jsonschema.ts",
+      "tools/access_check.ts",
+      "tools/build_legal.ts",
+      "tools/prepublic_check.ts",
+      "tools/sign_bundle.ts",
+      "tools/feed_publish.ts",
+      "tools/canary.ts",
+      "tests/live/"
     ],
     "exclude": [
       "src/generated/"

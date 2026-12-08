@@ -1,26 +1,25 @@
-// Build and sign the recipe feed in one dependency-free step: what bundle_recipes() in the keystand-py
-// script and tools/sign_bundle.py do, without leaving the repo's stack. recipes/*.json are linted,
-// filtered to SHIP_LEVELS, stripped of free text and serialized to the exact bytes the Python build
-// writes (json.dumps(sort_keys=True, indent=1, ensure_ascii=False) + "\n"), then signed with Ed25519
-// over those bytes and written to <out>/v1/recipes.json + .sig — the path under FEED_URL. The shipped
-// verifiers (verify_bundle() in keystand-py, verifyBundle() in src/core/feed.ts and extension/bundled.js)
-// accept the result unchanged; publish is a copy into the keystand-recipes Pages repo.
+// Build and sign the recipe feed in one dependency-free step: lint recipes/*.json, keep SHIP_LEVELS, strip free
+// text, serialize to the exact feed bytes (json.dumps(sort_keys=True, indent=1, ensure_ascii=False) + "\n", the
+// format the Python bundler wrote; proven byte-identical before it was removed), sign with Ed25519 over those bytes and
+// write <out>/v1/recipes.json + .sig: the path under FEED_URL. The shipped verifiers (verifyBundle() in
+// src/core/feed.ts and extension/bundled.js) accept the result unchanged; publish is a copy into the keystand-recipes
+// Pages repo. `keystand recipe bundle` writes the same bytes unsigned; tools/sign_bundle.ts signs and verifies them.
 // Zero third-party dependencies: Ed25519 is Deno WebCrypto, the same API the verifiers use.
 //
-//   deno run -A tools/feed_publish.ts --keygen [--key-id keystand-main-1]
-//       One-time: write the signing key to ~/.keystand/ — feed-signing.private.json (0600; the seed is
-//       never printed or logged) and feed-signing.public.json — and print the public key for
-//       TRUSTED_KEYS (keystand-py, src/core/feed.ts, extension/bundled.js). The seed as "keyId:<base64>" is
-//       the KEYRACK_FEED_SIGNING_KEY value tools/sign_bundle.py takes, so CI and this tool can share a key.
+//   deno task feed --keygen [--key-id keystand-main-1]
+//       One-time: write the signing key to ~/.keystand/ (an unmoved ~/.keyrack is used instead):
+//       feed-signing.private.json (0600; the seed is never printed or logged) and feed-signing.public.json, and print
+//       the public key for TRUSTED_KEYS (src/core/feed.ts, extension/bundled.js). The seed as "keyId:<base64>" is the
+//       KEYSTAND_FEED_SIGNING_KEY value tools/sign_bundle.ts takes, so CI and this tool can share a key.
 //
-//   deno run -A tools/feed_publish.ts [--out dist] [--version 202612051030] [--commit sha]
-//       [--include-drafts] [--key-file ~/.keystand/feed-signing.private.json]
+//   deno task feed [--out dist] [--version 202612051030] [--commit sha] [--include-drafts]
+//       [--key-file ~/.keystand/feed-signing.private.json]
 //       Build, sign, self-verify (src/core/feed.ts verifyBundle: signature + every recipe hash) and
-//       write <out>/v1/recipes.json(.sig). The signing key is --key-file, else KEYSTAND_FEED_SIGNING_KEY (then KEYRACK_/KEYGAL_)
-//       ("keyId:<seed>[,...]", one signature each: rotation signs with old and new), else
-//       ~/.keystand/feed-signing.private.json. --version pins the feed version (default: now, UTC);
-//       Python's bundler defaults both to the HEAD commit — pass --commit (and --version) for a
-//       reproducible release build.
+//       write <out>/v1/recipes.json(.sig). The signing key is --key-file, else KEYSTAND_FEED_SIGNING_KEY (then
+//       KEYRACK_/KEYGAL_) ("keyId:<seed>[,...]", one signature each: rotation signs with old and new), else
+//       ~/.keystand/feed-signing.private.json. --version pins the feed version (default: now, UTC) and --commit the
+//       commit recorded in it (default "unknown"); CI passes both (the HEAD commit and its time) for a reproducible
+//       build.
 import * as fs from "../src/core/fs.ts";
 import { basename, dirname, join, resolve } from "../src/core/path.ts";
 import {
@@ -74,7 +73,7 @@ async function importPriv(seed: Uint8Array, extractable: boolean): Promise<Crypt
 }
 
 /** The raw public key for a seed (WebCrypto only hands it out through the JWK export). */
-async function publicB64FromSeed(seed: Uint8Array): Promise<string> {
+export async function publicB64FromSeed(seed: Uint8Array): Promise<string> {
   const j = await crypto.subtle.exportKey("jwk", await importPriv(seed, true)) as JsonWebKey;
   return b64encode(b64urlDecode(j.x ?? ""));
 }
@@ -82,7 +81,7 @@ async function publicB64FromSeed(seed: Uint8Array): Promise<string> {
 function defaultKeyFile(): string {
   const home = Deno.env.get("HOME");
   if (!home) throw new FeedError("no HOME in the environment; pass --key-file");
-  // ~/.keystand (after the rename); a not-yet-moved ~/.keystand still works.
+  // ~/.keystand (after the rename); a not-yet-moved ~/.keyrack still works.
   for (const d of [".keystand", ".keyrack"]) {
     try {
       Deno.statSync(`${home}/${d}`);
@@ -137,36 +136,40 @@ export async function loadKeyFile(path: string): Promise<FeedKey> {
   return { keyId: j.keyId, seed, publicB64: b64encode(pub) };
 }
 
-/** --key-file, else KEYSTAND_FEED_SIGNING_KEY (then KEYRACK_/KEYGAL_) (one FeedKey per "keyId:<seed>", rotation order kept), else ~/.keystand. */
-export async function signingKeys(keyFile?: string): Promise<FeedKey[]> {
-  if (keyFile) return [await loadKeyFile(keyFile)];
+/** KEYSTAND_FEED_SIGNING_KEY (then KEYRACK_/KEYGAL_): one FeedKey per "keyId:<seed>", rotation order kept; [] if unset. */
+export async function signingKeysFromEnv(): Promise<FeedKey[]> {
   const env = (Deno.env.get("KEYSTAND_FEED_SIGNING_KEY") || Deno.env.get("KEYRACK_FEED_SIGNING_KEY") ||
     Deno.env.get("KEYGAL_FEED_SIGNING_KEY") || "").trim();
-  if (env) {
-    const out: FeedKey[] = [];
-    for (const part of env.replace("\n", ",").split(",").map((p) => p.trim()).filter(Boolean)) {
-      const i = part.indexOf(":");
-      const keyId = i < 0 ? "" : part.slice(0, i);
-      let seed: Uint8Array;
-      try {
-        seed = b64decodeStrict(part.slice(i + 1));
-      } catch {
-        throw new FeedError("KEYRACK_FEED_SIGNING_KEY must be keyId:<base64 32-byte seed>[,…]");
-      }
-      if (!keyId || seed.length !== 32) {
-        throw new FeedError("KEYRACK_FEED_SIGNING_KEY must be keyId:<base64 32-byte seed>[,…]");
-      }
-      out.push({ keyId, seed, publicB64: await publicB64FromSeed(seed) });
+  const out: FeedKey[] = [];
+  for (const part of env.replaceAll("\n", ",").split(",").map((p) => p.trim()).filter(Boolean)) {
+    const i = part.indexOf(":");
+    const keyId = i < 0 ? "" : part.slice(0, i);
+    let seed: Uint8Array;
+    try {
+      seed = b64decodeStrict(part.slice(i + 1));
+    } catch {
+      throw new FeedError("KEYSTAND_FEED_SIGNING_KEY must be keyId:<base64 32-byte seed>[,…]");
     }
-    if (out.length) return out;
+    if (!keyId || seed.length !== 32) {
+      throw new FeedError("KEYSTAND_FEED_SIGNING_KEY must be keyId:<base64 32-byte seed>[,…]");
+    }
+    out.push({ keyId, seed, publicB64: await publicB64FromSeed(seed) });
   }
+  return out;
+}
+
+/** --key-file, else KEYSTAND_FEED_SIGNING_KEY (then KEYRACK_/KEYGAL_), else ~/.keystand/feed-signing.private.json. */
+export async function signingKeys(keyFile?: string): Promise<FeedKey[]> {
+  if (keyFile) return [await loadKeyFile(keyFile)];
+  const env = await signingKeysFromEnv();
+  if (env.length) return env;
   return [await loadKeyFile(defaultKeyFile())];
 }
 
 export interface BuildOpts {
   recipesDir?: string;
-  version?: number; // YYYYMMDDHHMM; default: now (UTC). Python: the HEAD commit time.
-  commit?: string; // Python: the HEAD sha; we never run git, so pass it for a reproducible build.
+  version?: number; // YYYYMMDDHHMM; default: now (UTC). CI passes the HEAD commit time.
+  commit?: string; // never read from the checkout here: CI passes the HEAD sha for a reproducible build.
   includeDrafts?: boolean;
 }
 
@@ -177,7 +180,7 @@ export interface Built {
   skipped: string[];
 }
 
-/** bundle_recipes() in the keystand-py script: lint, SHIP_LEVELS, stripFreeText, {hash, minEngine, verified, recipe}. */
+/** The feed bundle: lint, SHIP_LEVELS, stripFreeText, {hash, minEngine, verified, recipe}. */
 export async function buildBundle(o: BuildOpts = {}): Promise<Built> {
   const dir = o.recipesDir ?? `${ROOT}/recipes`;
   const files = (await fs.list(dir, ".json")).sort().map((n) => join(dir, n));
@@ -218,7 +221,7 @@ export async function buildBundle(o: BuildOpts = {}): Promise<Built> {
     minEngine: FEED_MIN_ENGINE,
     recipes,
   };
-  // the exact bytes the Python build writes: json.dumps(bundle, sort_keys=True, indent=1, ensure_ascii=False)+"\n"
+  // the feed bytes: json.dumps(bundle, sort_keys=True, indent=1, ensure_ascii=False)+"\n"
   const bytes = enc.encode(dumps(bundle, { sortKeys: true, indent: 1, ensureAscii: false }) + "\n");
   return { bytes, bundle, shipped, skipped };
 }
@@ -230,7 +233,7 @@ function nowVersion(): number {
   );
 }
 
-/** One signature per key over the exact bundle bytes, rotation order kept: {"format":1,"sigs":[…]} as sign_bundle.py writes it. */
+/** One signature per key over the exact bundle bytes, rotation order kept: {"format":1,"sigs":[…]}. */
 export async function signBundle(
   data: Uint8Array,
   keys: FeedKey[],
@@ -283,7 +286,7 @@ if (import.meta.main) {
   fs.allow(ROOT);
   fs.allow(resolve(outDir));
   const home = Deno.env.get("HOME");
-  const kg = home ? `${home}/.keyrack` : "";
+  const kg = home ? dirname(defaultKeyFile()) : "";
   if (kg) fs.allow(kg);
   const keyFile = flag("key-file");
   if (keyFile) fs.allow(dirname(resolve(keyFile)));
@@ -303,9 +306,11 @@ if (import.meta.main) {
       console.log(`key id: ${k.keyId}`);
       console.log(`public JWK: {"kty":"OKP","crv":"Ed25519","x":"${x}"}`);
       console.log(`fingerprint: ${k.fingerprint}`);
-      console.log("TRUSTED_KEYS entry (keyrack, src/core/feed.ts, extension/bundled.js):");
+      console.log("TRUSTED_KEYS entry (src/core/feed.ts, extension/bundled.js):");
       console.log(`  ${JSON.stringify(k.keyId)}: ${JSON.stringify(k.publicB64)}`);
-      console.log(`KEYRACK_FEED_SIGNING_KEY value for tools/sign_bundle.py: ${k.keyId}:<the seed in the private file>`);
+      console.log(
+        `KEYSTAND_FEED_SIGNING_KEY value for tools/sign_bundle.ts: ${k.keyId}:<the seed in the private file>`,
+      );
     } else {
       const v = flag("version");
       const r = await publish({

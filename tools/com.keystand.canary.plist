@@ -6,7 +6,7 @@
     launchctl load ~/Library/LaunchAgents/com.keystand.canary.plist
   Uninstall: launchctl unload ~/Library/LaunchAgents/com.keystand.canary.plist (then delete it).
   An old com.keyrack.canary agent (before the 2026-12-06 rename): unload and delete it the same way.
-  Log: ~/.keystand/canary.log (an unmoved ~/.keyrack is used instead, so the data dir move still happens). A login shell (bash -l) gives it your PATH (gh, python3).
+  Log: ~/.keystand/canary.log (an unmoved ~/.keyrack is used instead, so the data dir move still happens). A login shell (bash -l) gives it your PATH (gh, deno).
   If the Mac is asleep at 03:00, launchd runs it at the next wake.
 -->
 <plist version="1.0">

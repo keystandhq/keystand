@@ -8,7 +8,7 @@
 # Stores: pass secret-tool (Linux container: pass, gnupg, gnome-keyring, libsecret-tools), vault (vault
 # server -dev), openbao (bao server -dev), aws (LocalStack 4.14 + aws CLI v2), bw (Vaultwarden over TLS
 # with a throwaway CA + bw CLI), infisical (self-hosted: postgres + redis + infisical), latchkey.
-# Needs Docker for pass/secret-tool/aws/bw/infisical; `cryptography` for the Vaultwarden signup.
+# Needs Docker for pass/secret-tool/aws/bw/infisical, and deno (the tests and the Vaultwarden signup are Deno).
 #
 # Safety: everything lives in a 0700 scratch dir; HOME points there (vault token, aws/bw/latchkey
 # config), so the real ~/.keystand (and ~/.keyrack), ~/.aws, Bitwarden config, Keychain and GnuPG are never touched.
@@ -27,7 +27,7 @@ mkdir -p "$S/home"; export HOME="$S/home"
 for v in $(env | grep -oE '^(AWS_|VAULT_|BAO_|BW_|BITWARDENCLI_|INFISICAL_|LATCHKEY_|PASSWORD_STORE_|GNUPGHOME|OP_)[A-Z_]*' ); do unset "$v"; done
 export KEYSTAND_LIVE=1
 PIDS=(); CTRS=(); NET=""
-LINUX_IMAGE="keystand-live-linux"
+LINUX_IMAGE="keystand-live-linux-deno"
 
 cleanup() {
   for p in "${PIDS[@]:-}"; do [ -n "$p" ] && kill "$p" 2>/dev/null; done
@@ -38,7 +38,7 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-port() { python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])'; }
+port() { deno eval 'const l = Deno.listen({ hostname: "127.0.0.1", port: 0 }); console.log(l.addr.port); l.close();'; }
 wait_for() { for _ in $(seq 1 "${2:-60}"); do eval "$1" >/dev/null 2>&1 && return 0; sleep 2; done; return 1; }
 skip() { echo "live: skip $1 ($2)"; }
 have_docker() { command -v docker >/dev/null && docker info >/dev/null 2>&1; }
@@ -48,8 +48,8 @@ SFX="$$"
 if want pass || want secret-tool; then
   if have_docker; then
     docker image inspect "$LINUX_IMAGE" >/dev/null 2>&1 || printf '%s\n' \
-      'FROM debian:bookworm-slim' \
-      'RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 libsecret-tools dbus gnome-keyring pass gnupg procps ca-certificates && rm -rf /var/lib/apt/lists/*' \
+      'FROM denoland/deno:debian' \
+      'RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libsecret-tools dbus gnome-keyring pass gnupg procps ca-certificates && rm -rf /var/lib/apt/lists/*' \
       'RUN useradd -m kg' 'USER kg' 'WORKDIR /home/kg' | docker build -q -t "$LINUX_IMAGE" - >/dev/null
     c="kg-live-linux-$SFX"; docker run -d --name "$c" -v "$ROOT":/src:ro "$LINUX_IMAGE" sleep 3600 >/dev/null && CTRS+=("$c")
     export KEYSTAND_LIVE_LINUX_CONTAINER="$c"
@@ -82,7 +82,7 @@ fi
 
 # ---- Bitwarden: Vaultwarden over TLS (bw refuses http) with a throwaway CA ----
 if want bw; then
-  if have_docker && command -v bw >/dev/null && python3 -c 'import cryptography' 2>/dev/null; then
+  if have_docker && command -v bw >/dev/null; then
     t="$S/tls"; mkdir -p "$t"
     openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=Keystand live test CA" -keyout "$t/ca.key" -out "$t/ca.pem" \
       -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign" 2>/dev/null
@@ -97,14 +97,14 @@ if want bw; then
       export NODE_EXTRA_CA_CERTS="$t/ca.pem" BITWARDENCLI_APPDATA_DIR="$S/bw"
       mkdir -p -m 700 "$S/bw"
       export KG_BW_EMAIL="keystand-test-$(openssl rand -hex 4)@example.com" KG_BW_PW="$(openssl rand -hex 20)"
-      if python3 "$ROOT/tests/live/vw_register.py" "https://127.0.0.1:$p" >/dev/null \
+      if DENO_CERT="$t/ca.pem" deno run --no-prompt --allow-net=127.0.0.1,localhost --allow-env --allow-read="$t" "$ROOT/tests/live/vw_register.ts" "https://127.0.0.1:$p" >/dev/null \
          && bw config server "https://127.0.0.1:$p" >/dev/null 2>&1 \
          && BW_SESSION="$(bw login "$KG_BW_EMAIL" --passwordenv KG_BW_PW --raw --nointeraction 2>/dev/null)" && [ -n "$BW_SESSION" ]; then
         export BW_SESSION
       else skip bw "Vaultwarden signup/login failed"; unset BITWARDENCLI_APPDATA_DIR; fi
       unset KG_BW_EMAIL KG_BW_PW
     else skip bw "Vaultwarden didn't start"; fi
-  else skip bw "needs Docker, bw and python cryptography"; fi
+  else skip bw "needs Docker and bw"; fi
 fi
 
 # ---- Infisical self-hosted (postgres + redis + infisical) ----
@@ -119,7 +119,7 @@ if want infisical; then
       -e AUTH_SECRET="$(openssl rand -base64 32)" -e DB_CONNECTION_URI="postgresql://infisical:$dbpw@$db:5432/infisical" \
       -e REDIS_URL="redis://$rd:6379" -e SITE_URL="http://127.0.0.1:$p" -e TELEMETRY_ENABLED=false infisical/infisical:latest >/dev/null && CTRS+=("$c")
     if wait_for "curl -sf http://127.0.0.1:$p/api/status" 90 && mkdir -p -m 700 "$S/inf" \
-       && python3 "$ROOT/tests/live/infisical_bootstrap.py" "http://127.0.0.1:$p" "$S/inf" >/dev/null; then
+       && deno run --no-prompt --allow-net=127.0.0.1,localhost --allow-write="$S/inf" "$ROOT/tests/live/infisical_bootstrap.ts" "http://127.0.0.1:$p" "$S/inf" >/dev/null; then
       export INFISICAL_TOKEN="$(cat "$S/inf/token")" KEYSTAND_LIVE_INFISICAL_DOMAIN="http://127.0.0.1:$p" KEYSTAND_LIVE_INFISICAL_PROJECT="$(cat "$S/inf/project")"
     else skip infisical "server didn't come up or bootstrap failed"; fi
   else skip infisical "no Docker"; fi
@@ -132,8 +132,8 @@ if want latchkey; then
   else skip latchkey "no latchkey (npm install -g latchkey)"; fi
 fi
 
-tname() { case "$1" in pass) echo test_pass;; secret-tool) echo test_secret_tool_linux;; vault) echo test_vault;;
-  openbao) echo test_openbao;; aws) echo test_aws_sm;; bw) echo test_bw;; infisical) echo test_infisical;;
-  latchkey) echo test_latchkey;; esac; }   # bash 3.2 (macOS): no associative arrays
-K=(); for n in $WANT; do t="$(tname "$n")"; [ -n "$t" ] && K+=(-k "$t"); done
-python3 "$ROOT/tests/live/test_live_stores.py" -v "${K[@]}"
+tname() { case "$1" in pass) echo pass;; secret-tool) echo secret_tool_linux;; vault) echo vault;;
+  openbao) echo openbao;; aws) echo aws_sm;; bw) echo bw;; infisical) echo infisical;;
+  latchkey) echo latchkey;; esac; }   # bash 3.2 (macOS): no associative arrays
+F=""; for n in $WANT; do t="$(tname "$n")"; [ -n "$t" ] && F="$F|$t"; done
+deno test --no-prompt -A --filter "/^(${F#|})$/" "$ROOT/tests/live/live_stores_test.ts"

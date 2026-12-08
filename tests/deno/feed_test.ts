@@ -1,7 +1,7 @@
 // The signed feed: Ed25519 (WebCrypto) against the RFC 8032 vectors, bundle verify (signature + hashes),
-// anti-rollback, and a cross-check with the Python build (Python bundles and signs, TS verifies; and back).
+// anti-rollback, and the feed's bytes and signatures against frozen fixtures (tests/fixtures/feed).
 import { assert, assertEquals, assertRejects } from "./_assert.ts";
-import { allowTestRoots, PY_SCRIPT, readJson, ROOT, tempHome } from "./_helpers.ts";
+import { allowTestRoots, readJson, ROOT } from "./_helpers.ts";
 import {
   ed25519Verify,
   FeedError,
@@ -106,55 +106,79 @@ Deno.test("anti-rollback", () => {
   assert(!versionOk(202612040000, 202612050000));
 });
 
-async function sh(cmd: string[], env: Record<string, string>, cwd = ROOT) {
-  const o = await new Deno.Command(cmd[0], { args: cmd.slice(1), env, cwd, stdout: "piped", stderr: "piped" }).output();
-  return { code: o.code, out: new TextDecoder().decode(o.stdout), err: new TextDecoder().decode(o.stderr) };
-}
+// tests/fixtures/feed: recipes.json, recipes.drafts.json and recipes.json.sig were written by the Python bundler and
+// tools/sign_bundle.py (the test seed below, not a secret) over the four recipes beside them, before the Python build
+// was removed. The Deno bundler and signer must keep producing those exact bytes: the feed format never drifts.
+const FEED = `${ROOT}/tests/fixtures/feed`;
+const TEST_SEED = "test-k1:" + btoa("keystand-test-seed-not-a-secret!");
+const TEST_PUB = { "test-k1": "ak2WEJlf6CEKEzP6Sw9ya+dgdQX0KwV2I8+DU2i1NfA=" };
+const COMMIT = "0123456789abcdef0123456789abcdef01234567";
+const dec = new TextDecoder();
 
-Deno.test("cross-check: Python bundles + signs, TS verifies; TS signs, Python verifies (pure and cryptography)", async () => {
-  const home = await tempHome(), d = await Deno.makeTempDir();
-  const env = { HOME: home, PATH: Deno.env.get("PATH") ?? "" };
-  let r = await sh(["python3", PY_SCRIPT, "recipe", "bundle", "--out", d, "--version", "202612050000"], env);
-  assertEquals(r.code, 0, r.err);
-  const seed = crypto.getRandomValues(new Uint8Array(32));
-  r = await sh(["python3", `${ROOT}/tools/sign_bundle.py`, "sign", `${d}/recipes.json`], {
-    ...env,
-    KEYRACK_FEED_SIGNING_KEY: `ci:${b64(seed)}`,
-  });
-  if (r.code !== 0 && r.err.includes("cryptography")) return; // the cross-check needs pyca/cryptography
-  assertEquals(r.code, 0, r.err);
-  const pub = JSON.parse(
-    (await sh(["python3", `${ROOT}/tools/sign_bundle.py`, "pubkey"], {
-      ...env,
-      KEYRACK_FEED_SIGNING_KEY: `ci:${b64(seed)}`,
-    })).out,
-  ).ci;
-  const data = await Deno.readFile(`${d}/recipes.json`);
-  const b = await verifyBundle(data, await Deno.readTextFile(`${d}/recipes.json.sig`), { ci: pub });
-  assertEquals(b.version, 202612050000);
+function run(cmd: string, args: string[], home: string) {
+  return new Deno.Command(cmd, {
+    args,
+    env: { PATH: Deno.env.get("PATH") ?? "", HOME: home, KEYSTAND_FEED_SIGNING_KEY: TEST_SEED },
+    clearEnv: true,
+    stdout: "piped",
+    stderr: "piped",
+  }).output();
+}
+const signTool = (...a: string[]) => [Deno.execPath(), "run", "-A", "--quiet", `${ROOT}/tools/sign_bundle.ts`, ...a];
+
+Deno.test("feed bytes: the Deno bundler writes the frozen Python-era bundle byte for byte (with and without drafts)", async () => {
+  const { buildBundle } = await import("../../tools/feed_publish.ts");
+  for (const [includeDrafts, file] of [[false, "recipes.json"], [true, "recipes.drafts.json"]] as const) {
+    const b = await buildBundle({
+      recipesDir: `${FEED}/recipes`,
+      version: 202612080000,
+      commit: COMMIT,
+      includeDrafts,
+    });
+    assertEquals(dec.decode(b.bytes), await Deno.readTextFile(`${FEED}/${file}`), file);
+  }
+});
+
+Deno.test("feed signature: tools/sign_bundle.ts signs to the frozen .sig; both verifiers accept it", async () => {
+  const d = await Deno.makeTempDir();
+  try {
+    await Deno.copyFile(`${FEED}/recipes.json`, `${d}/recipes.json`);
+    let [cmd, ...args] = signTool("sign", `${d}/recipes.json`);
+    let o = await run(cmd, args, d);
+    assertEquals(o.code, 0, dec.decode(o.stderr));
+    assertEquals(await Deno.readTextFile(`${d}/recipes.json.sig`), await Deno.readTextFile(`${FEED}/recipes.json.sig`));
+    [cmd, ...args] = signTool("pubkey");
+    assertEquals(JSON.parse(dec.decode((await run(cmd, args, d)).stdout)), TEST_PUB);
+    const b = await verifyBundle(
+      await Deno.readFile(`${FEED}/recipes.json`),
+      await Deno.readTextFile(`${FEED}/recipes.json.sig`),
+      TEST_PUB,
+    );
+    assertEquals(Object.keys(b.recipes).sort(), ["anthropic", "cloudflare", "groq"]); // cerebras is docs-only
+    const pub = `test-k1:${TEST_PUB["test-k1"]}`;
+    for (const v of [signTool("verify"), ["node", `${ROOT}/tools/verify_bundle.js`]]) {
+      o = await run(v[0], [...v.slice(1), `${FEED}/recipes.json`, "--pub", pub], d);
+      assertEquals(o.code, 0, dec.decode(o.stderr));
+    }
+    [cmd, ...args] = signTool("verify", `${FEED}/recipes.json`); // not under the pinned TRUSTED_KEYS
+    assertEquals((await run(cmd, args, d)).code, 1);
+  } finally {
+    await Deno.remove(d, { recursive: true });
+  }
+});
+
+Deno.test("feed: the bundle of the real recipes/ ships every non-docs-only recipe; signature and hashes verify", async () => {
+  const { buildBundle } = await import("../../tools/feed_publish.ts");
+  const b = await buildBundle({ version: 202612050000, commit: COMMIT });
   let shipped = 0;
   for await (const e of Deno.readDir(`${ROOT}/recipes`)) {
     if (e.name.endsWith(".json") && (await readJson(`${ROOT}/recipes/${e.name}`)).verified.level !== "docs-only") {
       shipped++;
     }
   }
-  assertEquals(Object.keys(b.recipes).length, shipped); // every recipe hash recomputed in TS matched Python's
-  // and back: TS signs, both Python verifiers accept
+  assertEquals(b.shipped.length, shipped);
   const k = await keypair();
-  await Deno.writeTextFile(
-    `${d}/recipes.json.sig`,
-    JSON.stringify({ format: 1, sigs: [{ keyId: "ts", alg: "Ed25519", sig: b64(await k.sign(data)) }] }),
-  );
-  for (const extra of [[], ["--pure"]]) {
-    r = await sh([
-      "python3",
-      `${ROOT}/tools/sign_bundle.py`,
-      "verify",
-      `${d}/recipes.json`,
-      "--pub",
-      `ts:${b64(k.pub)}`,
-      ...extra,
-    ], env);
-    assertEquals(r.code, 0, r.err + r.out);
-  }
+  const sig = JSON.stringify({ format: 1, sigs: [{ keyId: "ts", alg: "Ed25519", sig: b64(await k.sign(b.bytes)) }] });
+  const v = await verifyBundle(b.bytes, sig, { ts: b64(k.pub) }); // every recipe hash recomputed and matched
+  assertEquals(Object.keys(v.recipes).length, shipped);
 });
