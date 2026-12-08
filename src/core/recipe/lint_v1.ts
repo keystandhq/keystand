@@ -641,7 +641,8 @@ export function apiStepsRules(c: Ctx): void {
       if (typeof b === "string" && b.includes("{key}")) E.push(`${p}.body: {key} in a mint body would send the key`);
       if (b === null || (typeof b !== "string" && !isObj(b))) E.push(`${p}.body: must be a string or an object`);
     }
-    needUrl(c, `${p}.url`, st.url);
+    // the same rule as a python twin, string for string: an api step may only ever talk to the recipe's own host
+    if (!isStr(st.url) || !urlOn(st.url, c.doms)) E.push(`${p}.url: must be an https URL on the recipe domains`);
     const last = i === steps.length - 1;
     if ("capture" in st) {
       if (!isStr(st.capture) || !st.capture) E.push(`${p}.capture: must be a field name`);
