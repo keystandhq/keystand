@@ -473,7 +473,12 @@ Deno.test("gatedApprove: each approval setting stands in for the popup only in i
   const own = { origin: "created", sha256: "a".repeat(64), siteRecord: { confidence: "certain" }, owner: "yours" };
   const theirs = { origin: "imported", sha256: "b".repeat(64), siteRecord: { confidence: "strong" }, owner: "yours" };
   const linkedOwn = { origin: "created", sha256: "c".repeat(64), siteRecord: { confidence: "strong" }, owner: "yours" };
-  const linkedTheirs = { origin: "imported", sha256: "d".repeat(64), siteRecord: { confidence: "strong" }, owner: "yours" };
+  const linkedTheirs = {
+    origin: "imported",
+    sha256: "d".repeat(64),
+    siteRecord: { confidence: "strong" },
+    owner: "yours",
+  };
   const cases: [unknown, string, string, (m: string) => boolean, boolean, boolean][] = [
     // policy, kind, setting, trusted(mode), hostile, expect ok without a popup
     [{}, "drive-mint", "mint_approval", (m) => m === "trusted", false, false],
@@ -494,7 +499,14 @@ Deno.test("gatedApprove: each approval setting stands in for the popup only in i
     // a Keystand-made key whose row is pinned STRONG (label + key suffix, one row) is still the owner's own
     // test key: the revoke rules only require the human for anything that is not Keystand-made.
     [{ revoke_approval: "trusted_own" }, "revoke", "revoke_approval", (m) => revokeTrusted(linkedOwn, m), false, true],
-    [{ revoke_approval: "trusted_own" }, "revoke", "revoke_approval", (m) => revokeTrusted(linkedTheirs, m), false, false],
+    [
+      { revoke_approval: "trusted_own" },
+      "revoke",
+      "revoke_approval",
+      (m) => revokeTrusted(linkedTheirs, m),
+      false,
+      false,
+    ],
     [{ revoke_approval: "trusted" }, "revoke", "revoke_approval", (m) => revokeTrusted(theirs, m), false, true],
   ];
   for (const [policy, kind, setting, trusted, hostile, expect] of cases) {
