@@ -1522,7 +1522,7 @@ async function rowClickJob(tabId, w) {
 const ROW_VOLATILE = /\b(?:just now|right now|(?:about |almost |over |less than )?(?:a few|an?|one|\d+)\s*(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?|w|wks?|weeks?|mo|mos|months?|y|yrs?|years?)\s+ago)\b/gi;
 const rowStable = (t) => String(t || "").replace(ROW_VOLATILE, "~");
 function newRowsOf(prev, cur) {
-  const own = (y) => (y.ids || []).filter((i) => !i.includes("[KEY-LIKE") && cur.filter((o) => (o.ids || []).includes(i)).length === 1);
+  const own = (y) => (y.ids || []).filter((i) => !i.includes("[KEY-LIKE") && !/^reactKey=\d+(?:_|$)/.test(i) && cur.filter((o) => (o.ids || []).includes(i)).length === 1);
   const same = (x, y) => own(y).some((i) => (x.ids || []).includes(i)) || (x.display === y.display && rowStable(x.text) === rowStable(y.text))
     // the site's own id shown as text (tokens only one row shows: listKeyRows textIds) is the same row's
     || (y.textIds || []).some((t) => (x.textIds || []).includes(t));
