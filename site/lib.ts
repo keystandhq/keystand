@@ -339,6 +339,10 @@ pre.code code{white-space:pre}
 .kp h1{margin:0 0 8px;font:800 clamp(30px,4.4vw,44px)/1.08 var(--ks-font);letter-spacing:-.03em}
 .kp .sub{font-size:17px;color:var(--ks-muted);margin:0 0 28px;max-width:62ch}
 .cols{display:grid;grid-template-columns:260px minmax(0,1fr);gap:36px;align-items:start}
+.cols>.main{grid-column:2;grid-row:1}.cols>.rail{grid-column:1;grid-row:1}
+.price{margin:0 0 12px;display:grid;gap:10px}.price>div{display:grid;grid-template-columns:140px minmax(0,1fr);gap:12px}
+.price dt{font-weight:600;color:var(--ks-ink)}.price dd{margin:0}
+.asof{font-size:13.5px;color:var(--ks-muted)}#faq h3{font-size:17px;margin:18px 0 4px}
 .rail{border:1px solid var(--ks-line);border-radius:var(--ks-radius-lg);padding:18px;background:var(--ks-surface-1);position:sticky;top:84px}
 .rail dl{margin:0;display:grid;gap:14px}
 .rail dt{font:var(--ks-text-label);letter-spacing:.08em;text-transform:uppercase;color:var(--ks-muted)}
@@ -447,6 +451,8 @@ th{font:var(--ks-text-label);text-transform:uppercase;letter-spacing:.08em;color
 .docs-side summary{cursor:pointer;font-weight:700;color:var(--ks-ink);padding:6px 8px}
 @media (max-width:900px){
  .cols{grid-template-columns:minmax(0,1fr);gap:24px}
+ .cols>.main,.cols>.rail{grid-column:1;grid-row:auto}
+ .price>div{grid-template-columns:minmax(0,1fr);gap:2px}
  .key-head,.kp .sub{max-width:100%}
  .rail{position:static}
  .dir-layout{grid-template-columns:1fr;gap:16px}

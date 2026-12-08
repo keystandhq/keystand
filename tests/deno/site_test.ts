@@ -314,6 +314,148 @@ Deno.test("docs: guides, sidebar groups, on-this-page, pager, and no Python buil
     }
   }));
 
+// ---------- answer first, free vs paid with a date, questions, SEO limits (site/STYLE.md "Key pages") ----------
+
+const visible = (html: string) =>
+  html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/g, " ").replace(/<[^>]+>/g, " ")
+    .replace(/&[a-z#0-9]+;/g, " ").split(/\s+/).filter(Boolean);
+
+Deno.test("key pages answer first: at most 150 words from the H1 to the keystand command, the facts rail after", () =>
+  withSite(async (out, files) => {
+    for (const rel of keyPages(files)) {
+      const site = rel.split("/")[1];
+      const html = await read(out, rel);
+      const body = html.slice(html.indexOf("<h1"));
+      const before = body.slice(0, body.indexOf('<div class="cmd"'));
+      const n = visible(before).length;
+      assert(n <= 150, `${site}: ${n} words before the keystand command`);
+      assert(body.indexOf('id="how"') < body.indexOf('id="pricing"'), `${site}: the how-to before the pricing`);
+      assert(body.indexOf('id="pricing"') < body.indexOf('id="use"'), `${site}: pricing before the background`);
+      assert(body.indexOf('class="main"') < body.indexOf('class="rail"'), `${site}: the rail follows the answer`);
+      assert(!/Bearer token|in the <code>[A-Za-z-]+<\/code> header/.test(html), `${site}: no auth-header jargon`);
+    }
+  }));
+
+Deno.test("SEO: titles fit 60 characters before the brand, descriptions 155, H1 ends in 'API key'", () =>
+  withSite(async (out, files) => {
+    for (const rel of keyPages(files)) {
+      const html = await read(out, rel);
+      const title = html.match(/<title>([^<]*)<\/title>/)![1].replace(/&amp;/g, "&").replace(/&#39;/g, "'");
+      const desc = html.match(/<meta name="description" content="([^"]*)">/)![1].replace(/&amp;/g, "&")
+        .replace(/&#39;/g, "'");
+      assert(title.endsWith(" · Keystand") && title.length - " · Keystand".length <= 60, `title length: ${title}`);
+      assert(/ API key/.test(title), `title says "API key": ${title}`);
+      assert(desc.length <= 155 && desc.length >= 50, `description length ${desc.length}: ${desc}`);
+      assert(/<h1>[^<]+ API key<\/h1>/.test(html), `H1 in ${rel}`);
+    }
+  }));
+
+Deno.test("pricing: a free-vs-paid block on every key page, dated when sourced; no price without a date", () =>
+  withSite(async (out, files) => {
+    for (const rel of keyPages(files)) {
+      const site = rel.split("/")[1];
+      const html = await read(out, rel);
+      const sec = html.match(/<section id="pricing">([\s\S]*?)<\/section>/)?.[1];
+      assert(sec && /<h2>[^<]+ API pricing: free vs paid<\/h2>/.test(sec), `pricing block in ${site}`);
+      assert(sec.includes("<dt>Free tier</dt>") && sec.includes("<dt>Paid from</dt>"), `free and paid rows: ${site}`);
+      const data = JSON.parse(await Deno.readTextFile(new URL(`../../site/data/${site}.json`, import.meta.url)));
+      if (data?.pricing?.fetchedAt && data?.pricing?.source) {
+        assert(sec.includes(`Prices as of ${data.pricing.fetchedAt}`), `as-of date in ${site}`);
+      }
+      const md = await read(out, `keys/${site}.md`);
+      assert(/^## .+ API pricing: free vs paid$/m.test(md), `pricing block in ${site}.md`);
+      assert(md.indexOf("## How to get") < md.indexOf("API pricing: free vs paid"), `${site}.md answers first`);
+    }
+  }));
+
+/** Build with a draft folder laid over site/data (the swarm preview): `SITE_DATA_OVERLAY`. */
+async function withDraft(draft: Record<string, unknown>, fn: (out: string, files: string[]) => Promise<void>) {
+  const dir = await Deno.makeTempDir();
+  const out = await Deno.makeTempDir();
+  const prev = Deno.env.get("SITE_DATA_OVERLAY");
+  try {
+    await Deno.writeTextFile(`${dir}/${draft.site}.json`, JSON.stringify(draft));
+    await Deno.writeTextFile(`${dir}/_report.json`, "{}"); // the validator's report sits beside drafts: skipped
+    Deno.env.set("SITE_DATA_OVERLAY", dir);
+    await fn(out, await build(out));
+  } finally {
+    prev === undefined ? Deno.env.delete("SITE_DATA_OVERLAY") : Deno.env.set("SITE_DATA_OVERLAY", prev);
+    await Deno.remove(dir, { recursive: true });
+    await Deno.remove(out, { recursive: true });
+  }
+}
+
+const DRAFT = {
+  format: "keystand.page/1",
+  site: "testsite",
+  name: "Testsite",
+  category: "search",
+  review: "pending",
+  what: "Search the web from code.",
+  seo: {
+    title: "Testsite API key: free tier, pricing and how to get one",
+    description: "How to get a Testsite API key: 1,000 free searches a month, no card. Then from $5. Or one command.",
+    h1: "Testsite API key",
+  },
+  pricing: {
+    value: {
+      freeTier: true,
+      free: "1,000 free searches a month, no card needed.",
+      cardRequired: false,
+      paidWhen: "Once you go past 1,000 searches in a month.",
+      paidFrom: "$5 per 1,000 searches",
+      summary: "Free to start, then pay per search.",
+    },
+    source: "https://testsite.example/pricing",
+    fetchedAt: "2026-12-08",
+  },
+  faq: [
+    { q: "Is the Testsite API free?", a: "Yes: 1,000 free searches a month, no card needed." },
+    { q: "How much does the Testsite API cost?", a: "From $5 per 1,000 searches after the free ones." },
+    { q: "How long does it take to get a Testsite API key?", a: "Four short steps, or `keystand get testsite`." },
+    { q: "A fourth question is dropped?", a: "At most three are shown." },
+  ],
+  steps: { value: ["Sign in.", "Open **API keys**.", "Click **Create key**.", "Copy the key."] },
+};
+
+Deno.test("drafts preview over site/data: noindex, unlisted, with the free/paid rows, the date and the FAQ", () =>
+  withDraft(DRAFT, async (out, files) => {
+    assert(files.includes("keys/testsite/index.html"), "the draft is built");
+    const html = await read(out, "keys/testsite/index.html");
+    assert(html.includes('content="noindex"'), "pending drafts are noindex");
+    assert(!(await read(out, "llms.txt")).includes("/keys/testsite"), "pending drafts are not in llms.txt");
+    assert(!(await read(out, "sitemap.xml")).includes("/keys/testsite/"), "or the sitemap");
+    assert(html.includes("<title>Testsite API key: free tier, pricing and how to get one · Keystand</title>"));
+    assert(html.includes(`content="${DRAFT.seo.description}"`), "the draft's description");
+    for (const row of ["Free tier", "When you&#39;d pay", "Paid from"]) assert(html.includes(`<dt>${row}</dt>`), row);
+    assert(html.includes("$5 per 1,000 searches") && html.includes("Prices as of 2026-12-08"), "price with its date");
+    const faq = html.match(/<section id="faq">([\s\S]*?)<\/section>/)?.[1] ?? "";
+    assertEquals((faq.match(/<h3>/g) ?? []).length, 3, "at most three questions");
+    assert(faq.includes("<code>keystand get testsite</code>"), "inline code in answers");
+    // FAQPage JSON-LD keeps its two generated questions; page questions are not added (a decision for Neel)
+    const ld = [...html.matchAll(/<script type="application\/ld\+json">([^<]+)<\/script>/g)]
+      .map((m) => JSON.parse(m[1])).find((x) => x["@type"] === "FAQPage");
+    assertEquals(ld.mainEntity.length, 2);
+    const md = await read(out, "keys/testsite.md");
+    assert(md.includes("### Is the Testsite API free?") && md.includes("- When you'd pay: Once you go past"));
+  }));
+
+Deno.test("a price without a fetch date, or without a number, shows 'See pricing', never a bare claim", () =>
+  withDraft({
+    ...DRAFT,
+    seo: { title: "x".repeat(70), description: "too short", h1: "Something else" },
+    pricing: { value: { freeTier: false, paidFrom: "$20/month" }, source: "https://testsite.example/pricing" },
+  }, async (out) => {
+    const html = await read(out, "keys/testsite/index.html");
+    const rail = html.match(/<aside class="rail"[\s\S]*?<\/aside>/)![0];
+    assert(rail.includes('href="#pricing">See pricing</a>'), "undated price is not shown in the rail");
+    assert(!html.includes("Prices as of"), "no as-of line without a date");
+    assert(html.includes("<h1>Testsite API key</h1>"), "an off-pattern H1 falls back");
+    assert(/<title>Testsite API key: pricing and how to get one · Keystand<\/title>/.test(html), "title falls back");
+    const desc = html.match(/<meta name="description" content="([^"]*)">/)![1];
+    assert(desc.startsWith("How to get a Testsite API key: No free tier."), `description falls back: ${desc}`);
+  }));
+
 // The "no key formats" test above looks for wording ("Key format", "starts with"), so it can't see a prefix written
 // any other way: "prefixed with xoxb-", "(`sk_`)", "the `ntn_` key", "`grok_` + 97 characters". This one checks every
 // key page against that site's own prefixes in patterns/, and for a key length.
