@@ -451,7 +451,10 @@ function signInPage(arg) {
     && /^(accept|agree|i (agree|accept)|(accept|agree) (and|&) continue|accept (the )?((new|updated) )?terms|continue)$/i.test(label(b))) : [];
   const termsUpdate = acceptTerms.length === 1 && !vis('input[type=password], input[type=email]').length && !vis(ctrlSel).some(ssoOf);
   // The site's terms checkboxes (never a marketing one, a cookie banner's or one in the page chrome).
-  const boxes = vis("input[type=checkbox]").filter((el) => !cookieBanner(el) && !chrome_(el));
+  // A "footer"/contentinfo block that sits inside the page's main area, a form or a dialog is part of that form (Kimi puts
+  // its terms box in a role=contentinfo block under the email form), not the page's footer.
+  const formChrome = (el) => { const c = el.closest("footer, nav, header, [role=contentinfo], [role=navigation], [role=banner]"); return !!c && !c.parentElement?.closest("main, [role=main], form, dialog, [role=dialog]"); };
+  const boxes = vis("input[type=checkbox]").filter((el) => !cookieBanner(el) && !formChrome(el));
   const labelOf = (el) => {
     const id = el.getAttribute("id");
     const byFor = id ? all(`label[for="${id.replace(/"/g, "")}"]`)[0] : null;
@@ -766,7 +769,10 @@ function signInPage(arg) {
       && (el.hasAttribute("required") || el.getAttribute("aria-required") === "true") && !norm(el.value));
     if (empty.length) return stop("terms", "signup-form");
     const textOf = (el) => lower((el.closest("label") || (el.id && all(`label[for="${el.id.replace(/"/g, "")}"]`)[0]) || el.parentElement || el).innerText);
-    const boxes = vis("input[type=checkbox]").filter((el) => !cookieBanner(el) && !chrome_(el));
+    // A "footer"/contentinfo block that sits inside the page's main area, a form or a dialog is part of that form (Kimi puts
+  // its terms box in a role=contentinfo block under the email form), not the page's footer.
+  const formChrome = (el) => { const c = el.closest("footer, nav, header, [role=contentinfo], [role=navigation], [role=banner]"); return !!c && !c.parentElement?.closest("main, [role=main], form, dialog, [role=dialog]"); };
+  const boxes = vis("input[type=checkbox]").filter((el) => !cookieBanner(el) && !formChrome(el));
     const mine = boxes.filter((el) => /\b(terms|privacy (policy|notice))\b/.test(textOf(el))
       && !/\b(newsletters?|marketing|promotion\w*|offers?|partners?|third[- ]part\w*|subscribe|emails? (me|about))\b/.test(textOf(el)));
     if (boxes.some((el) => el.hasAttribute("required") && !mine.includes(el))) return stop("terms", "signup-form");

@@ -608,6 +608,16 @@ test("Kimi: a terms box gating the emailed-code submit makes a combined page; ti
   assert.strictEqual(run(kimi({ enabled: true }), LOGIN, { probe: true }).res.combined, undefined, "a box that gates nothing: not combined");
 });
 
+test("Kimi: the terms box in a role=contentinfo block inside main still counts (not the page footer)", () => {
+  const page = (inMain) => ["body", ["h1", "Log in"], ["main", ["form",
+    ["input", { type: "email", name: "email", id: "em" }], ["input", { name: "code", id: "code", autocomplete: "one-time-code" }],
+    ["button", { id: "send", type: "button", disabled: "" }, "Send code"], ["button", { id: "login", type: "submit", disabled: "" }, "Log in"]],
+    ["div", { role: "contentinfo" }, ["label", ["input", { type: "checkbox", id: "agree" }], "Agree to ", ["a", { href: "/legal/terms" }, "Platform Terms"]]]]];
+  const r = run(page(), LOGIN, { emailCode: true, providers: [] });
+  assert.strictEqual(r.clicks[0], "agree");
+  assert.strictEqual(r.res.combined, true);
+});
+
 test("Kimi: with sign_up or accept_terms off it stops (policy), nothing ticked or typed; other limits", () => {
   for (const policy of [DEFAULTS, { ...ALL, sign_up: false }, { ...ALL, accept_terms: false }]) {
     const r = run(kimi(), LOGIN, { emailCode: true, providers: [], policy });
