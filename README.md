@@ -50,6 +50,35 @@ agent ──`keystand get virlo`──▶ helper (127.0.0.1:8798) ◀──long-
                          writes VIRLO_API_KEY to .env (chmod 600, key never printed)
 ```
 
+## Privacy and safety
+
+- **Keys go safely into your chosen vault**, through the helper on your computer. Your agent gets the variable name,
+  never the value. `.env`: supported, but any agent that can read files can read it. Prefer a vault.
+- **Telemetry is anonymous and never touches a key.** It reports what broke and where it failed, so it can be fixed
+  quickly: the command, an official site's name, how it ended, Keystand's fixed error code, the kinds of page a run
+  went through, rough timings, plus the Keystand version, OS, browser kind and store type. No keys, accounts, URLs,
+  page text, IP address or any id. Only the `keystand` CLI sends it, at most once a day; the extension and the helper
+  send nothing. See it: `keystand telemetry show`. Off: `keystand settings set anonymous_telemetry off`,
+  `KEYSTAND_TELEMETRY=0` or `DO_NOT_TRACK=1`. Details: [docs/telemetry.md](docs/telemetry.md).
+- **You gate the browser.** The extension does nothing until you click **I agree** on its setup page, and then only
+  what the `keystand` CLI's settings allow ([docs/settings.md](docs/settings.md)). Defaults for a new install:
+
+  | The extension may... | Setting | Default |
+  |---|---|---|
+  | sign in on a site's login page | `sign_in` | on |
+  | use these "Sign in with ..." buttons | `sso_providers` | Google, GitHub, Microsoft |
+  | create an account on a site | `sign_up` | off |
+  | accept a site's terms or a consent screen | `accept_terms`, `consent` | off; basic identity only |
+  | read a sign-in code from your own Gmail | `email_codes` | on |
+  | open an emailed sign-in link | `magic_links` | off |
+  | let a site open its sign-in pop-up, for one press | `sso_popups` | off |
+  | use real (trusted) mouse clicks | `trusted_clicks` | only a revoke's delete click |
+  | create a key / revoke a key | `mint_approval` / `revoke_approval` | asks you in the popup |
+  | click a delete button in drive mode / save a flagged recipe | `delete_click_approval` / `recipe_review` | asks you in the popup |
+
+  Loosening any of these needs you at a real terminal typing `yes`; agents, flags, env vars and project files can only
+  tighten. Never settings: CAPTCHAs, passwords, payments, phone or passkey codes, and showing a key to the agent.
+
 ## Set up (5 min)
 
 1. Install `keystand` ([docs/release.md](docs/release.md): the curl installer, npm or Homebrew), or from a checkout
