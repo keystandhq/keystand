@@ -256,6 +256,12 @@ export async function deliverReadKey(h: Helper, s: Session, b: Obj, r: Obj): Pro
       await fl.addEvent(res.key_id, "mint approved by setting", `(${s.mintApproval})`).catch(() => {});
       res.approval = `mint approved by setting (${s.mintApproval})`;
     }
+    if (res.key_id && Array.isArray(s.signinEvents) && s.signinEvents.length) {
+      const { history: signinHistory } = await import("../core/signin.ts");
+      for (const [kind, det] of signinHistory(s.signinEvents, site, s.domains ?? [])) {
+        await fl.addEvent(res.key_id, kind, det).catch(() => {});
+      }
+    }
     s.mintAt = undefined; // one mint click, one key
     s.mintApproval = null;
     return [200, { ok: ["ok", "partial"].includes(res.status), result: res }];

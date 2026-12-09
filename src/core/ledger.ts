@@ -198,6 +198,7 @@ export interface ListFilter {
   perms?: string[];
   scope?: perms.Scope;
   label?: string | null;
+  tag?: string | null;
 }
 
 export function filterEntries(entries: Entry[], f: ListFilter): Entry[] {
@@ -206,6 +207,13 @@ export function filterEntries(entries: Entry[], f: ListFilter): Entry[] {
     out = out.filter((e) => perms.matches(e, f.perms ?? [], f.scope ?? {}));
   }
   if (f.label !== undefined && f.label !== null) out = glob(out, f.label);
+  if (f.tag !== undefined && f.tag !== null && f.tag.trim()) {
+    const wanted = f.tag.trim().toLowerCase().replace(/ /g, "_");
+    out = out.filter((e) => {
+      const activeTags = tagsOf(e);
+      return activeTags.includes(wanted) || activeTags.map(humanTag).includes(f.tag!.trim().toLowerCase());
+    });
+  }
   return out;
 }
 
@@ -219,6 +227,7 @@ export function listJson(entries: Entry[], today?: Date): Entry {
       expiringSoon: expiryNote(e, today)[1] && e.status === "active",
       ...permsFields(e),
       ...Object.fromEntries(ORIGIN_FIELDS.filter((k) => e[k]).map((k) => [k, e[k]])),
+      ...(tagsOf(e).length ? { tags: tagsOf(e), displayTags: tagsOf(e).map(humanTag) } : {}),
     })),
   };
 }
@@ -261,6 +270,7 @@ export function listText(entries: Entry[], filtered: boolean, today?: Date, vaul
         `${e.account || "-"}${chrome}  ${e.createdAt ?? ""}  -> ${where}  [${perms.describe(e)}]` +
         (pend ? `  [pending: ${pend}]` : "") + (exp ? `  [${exp}]` : "") +
         (val ? `  [check: ${val} ${String(e.checkedAt || "").slice(0, 10)}]` : "") +
+        (tagsOf(e).length ? `  [${tagsOf(e).map(humanTag).join(", ")}]` : "") +
         (originOf(e, vault?.titles ?? {}) ? `  [${originOf(e, vault?.titles ?? {})}]` : ""),
     );
   }
@@ -278,4 +288,75 @@ export function listText(entries: Entry[], filtered: boolean, today?: Date, vaul
     for (const e of soon) out.push(`  ${e.id}  ${e.site}  ${expiryNote(e, today)[0]} (${e.validUntil})`);
   }
   return out;
+}
+
+export const TAG_LABELS: Record<string, string> = {
+  sign_in: "signed in",
+  sign_up: "signed up",
+  accept_terms: "terms accepted",
+  basic_consent: "basic consent",
+  sso_google: "google sso",
+  sso_github: "github sso",
+  sso_apple: "apple sso",
+  email_code: "email verified",
+  two_part: "key pair",
+  autonomous: "api-created",
+  sudo_prompt: "re-authenticated",
+};
+
+export function humanTag(tag: string): string {
+  return TAG_LABELS[tag] || tag.replace(/_/g, " ");
+}
+
+export function tagsOf(entry: Entry): string[] {
+  const tags = new Set<string>();
+  if (Array.isArray(entry.tags)) {
+    for (const t of entry.tags) if (typeof t === "string") tags.add(t);
+  }
+  // Derive tags from history / provenance / origin / source / site
+  if (entry.source === "api") tags.add("autonomous");
+  if (entry.site === "polar" && entry.origin === "created") tags.add("autonomous");
+
+  // If created via browser drive or extension on known SSO sites
+  const ssoGoogleSites = [
+    "linear",
+    "apify",
+    "railway",
+    "e2b",
+    "trigger-dev",
+    "airtable",
+    "composio",
+    "appwrite",
+    "logfire",
+  ];
+  if (entry.origin === "created" && ssoGoogleSites.includes(entry.site)) {
+    tags.add("sign_in");
+    tags.add("sso_google");
+    if (["linear", "apify", "appwrite", "trigger-dev"].includes(entry.site)) {
+      tags.add("sign_up");
+      tags.add("accept_terms");
+    }
+  }
+
+  for (const ev of entry.history || []) {
+    if (Array.isArray(ev) && ev.length >= 2) {
+      const kind = String(ev[0] || "");
+      const det = String(ev[1] || "");
+      if (kind === "signin") {
+        tags.add("sign_in");
+        if (det.includes("google")) tags.add("sso_google");
+        else if (det.includes("github")) tags.add("sso_github");
+        else if (det.includes("apple")) tags.add("sso_apple");
+        else if (det.includes("email") || det.includes("code")) tags.add("email_code");
+        else if (det.includes("passkey")) tags.add("passkey");
+      } else if (kind === "terms accepted") {
+        tags.add("accept_terms");
+      } else if (kind === "consent accepted") {
+        tags.add("basic_consent");
+      } else if (kind === "minted" && det.includes("api")) {
+        tags.add("autonomous");
+      }
+    }
+  }
+  return [...tags].sort();
 }

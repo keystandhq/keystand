@@ -46,8 +46,13 @@
     "note": "GET /sandboxes with X-API-KEY returns 200 on valid, 401 on malformed/invalid"
   },
   "revoke": {
-    "rowButton": "Delete",
-    "note": "The live keys page shows token rows WITHOUT per-row controls in the accessibility tree (deletion sits behind a hover/overflow UI the engine cannot see) - wording to pin by hand once. Until then e2b revokes need the human; mint + check stay verified."
+    "rowText": "{label} e2b_****{last4}",
+    "rowButton": "Delete {label}",
+    "rowButtonSelector": "button[aria-label*='Delete']",
+    "menuItem": null,
+    "nativeConfirm": null,
+    "confirmButton": "Delete",
+    "note": "Row delete button opens confirmation modal."
   },
   "learnedBy": "maintainer",
   "learnedAt": "2026-12-08T00:00:00Z",

@@ -63,6 +63,7 @@ const VALUED = new Set([
   "--mint",
   "--read-prefix",
   "--env-var",
+  "--tag",
   "--port",
   "--profile",
   "--epoch",
@@ -398,8 +399,9 @@ async function cmdList(a: Args, w: World, c: next.Ctx): Promise<number> {
     throw x;
   }
   const label = typeof a.flags["--label"] === "string" ? a.flags["--label"] : null;
-  entries = ledger.filterEntries(entries, { perms: p, scope: s, label });
-  const filtered = p.length > 0 || Object.keys(s).length > 0 || label !== null;
+  const tag = typeof a.flags["--tag"] === "string" ? a.flags["--tag"] : null;
+  entries = ledger.filterEntries(entries, { perms: p, scope: s, label, tag });
+  const filtered = p.length > 0 || Object.keys(s).length > 0 || label !== null || tag !== null;
   // docs/multi-machine.md: keys this machine knows only from vault facts (--local: this ledger only)
   const vault = a.flags["--local"] || filtered ? null : await p4.vaultListRows(w.home);
   if (a.flags["--json"]) {

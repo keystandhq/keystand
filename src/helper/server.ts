@@ -98,6 +98,7 @@ export interface Session {
   hostile?: string | null; // prompt-injection §5.2: hidden text addressed the agent (sticky); mint/finish need the popup
   mintAt?: number; // when this session's approved `click <ref> --mint` ran (readkey needs it; one key per mint)
   mintApproval?: string | null; // the mint_approval mode that approved that click without a person ("trusted")
+  signinEvents?: Obj[];
 }
 
 interface Job {
@@ -1004,6 +1005,9 @@ export class Helper {
     const stale = rt.target ? this.staleNote(rt.target) : null;
     if (stale && r.data && typeof r.data === "object") r.data.warning = stale;
     if (cmd === "signin") {
+      if (Array.isArray(r.data?.events)) {
+        s.signinEvents = [...(s.signinEvents ?? []), ...r.data.events];
+      }
       const res = signinResult(r.data, s);
       if (typeof res.sender === "string") await p3.noteCodeSender(this, s, res.sender);
       const t = cleanTrace(r.trace); // for the CLI's anonymous usage event; the CLI takes it off before printing

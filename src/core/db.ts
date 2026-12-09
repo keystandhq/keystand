@@ -1,3 +1,4 @@
+import { tagsOf } from "./ledger.ts";
 // The ledger in local SQLite (<home>/keystand.db, 0600) through Deno's built-in node:sqlite (plan §8.2, Phase 4),
 // next to the JSON ledger the Python `keystand-py` keeps reading and writing. Same API as Ledger (src/core/ledger.ts)
 // so call sites can swap it in, plus match records, scan history and discover runs.
@@ -337,7 +338,10 @@ export class LedgerDb {
       col(e.origin),
       col(e.management),
       exportable(e) ? 1 : 0,
-      dumps(e),
+      dumps({
+        ...e,
+        tags: Array.isArray(e.tags) ? e.tags : tagsOf(e),
+      }),
     );
   }
 

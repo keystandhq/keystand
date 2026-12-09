@@ -10,6 +10,7 @@ import { build, TARGETS } from "../../tools/build_extension.ts";
 
 const REPLAY_NAMES = TARGETS.find(([src]) => src === "src/extension/replay.ts")![2];
 import { generated } from "../../tools/compile.ts";
+import * as ledger from "../../src/core/ledger.ts";
 
 allowTestRoots();
 
@@ -168,4 +169,46 @@ Deno.test("generated files are up to date (extension/snapshot.js, src/generated/
   assertEquals(await Deno.readTextFile(`${ROOT}/src/generated/notices.ts`), g.notices, "run deno task compile");
   assertEquals(await Deno.readTextFile(`${ROOT}/src/generated/skill.ts`), g.skill, "run deno task compile");
   assertEquals(await Deno.readTextFile(`${ROOT}/src/generated/sites.ts`), g.sites, "run deno task compile");
+});
+
+Deno.test("ledger: tags derivation, human formatting, and tag filtering", () => {
+  const e1 = {
+    id: "test1",
+    site: "polar",
+    origin: "created",
+    source: "api",
+  };
+  const e2 = {
+    id: "test2",
+    site: "linear",
+    origin: "created",
+    history: [
+      ["signin", "sso ok google"],
+      ["terms accepted", "terms ok"],
+    ],
+  };
+  const e3 = {
+    id: "test3",
+    site: "somewhere",
+    origin: "imported",
+  };
+
+  const tags1 = ledger.tagsOf(e1);
+  assertEquals(tags1.includes("autonomous"), true);
+  assertEquals(ledger.humanTag("autonomous"), "api-created");
+
+  const tags2 = ledger.tagsOf(e2);
+  assertEquals(tags2.includes("sign_in"), true);
+  assertEquals(tags2.includes("sso_google"), true);
+  assertEquals(tags2.includes("accept_terms"), true);
+  assertEquals(ledger.humanTag("accept_terms"), "terms accepted");
+  assertEquals(ledger.humanTag("sso_google"), "google sso");
+
+  // Filter testing
+  const all = [e1, e2, e3];
+  assertEquals(ledger.filterEntries(all, { tag: "autonomous" }).length, 1);
+  assertEquals(ledger.filterEntries(all, { tag: "api-created" }).length, 1);
+  assertEquals(ledger.filterEntries(all, { tag: "accept_terms" }).length, 1);
+  assertEquals(ledger.filterEntries(all, { tag: "terms accepted" }).length, 1);
+  assertEquals(ledger.filterEntries(all, { tag: "nonexistent" }).length, 0);
 });
