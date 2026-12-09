@@ -796,6 +796,17 @@
       "evidence": [
         "https://platform.kimi.ai/console/api-keys"
       ]
+    },
+    "qdrant": {
+      "domains": [
+        "api.qdrant.io",
+        "cloud.qdrant.io",
+        "qdrant.io"
+      ],
+      "reviewed": "2026-12-09",
+      "evidence": [
+        "https://cloud.qdrant.io/"
+      ]
     }
   }
 }
