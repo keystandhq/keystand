@@ -1,0 +1,98 @@
+{
+  "format": "keystand.recipe/2",
+  "site": "weaviate",
+  "domains": [
+    "weaviate.io",
+    "weaviate.cloud",
+    "console.weaviate.cloud"
+  ],
+  "envVar": "WEAVIATE_API_KEY",
+  "startUrl": "https://console.weaviate.cloud/",
+  "keysPage": "https://console.weaviate.cloud/",
+  "loginPatterns": [
+    "/signin",
+    "accounts.google.com"
+  ],
+  "steps": [
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Open"],
+        ["text/Open"]
+      ],
+      "keystand": {
+        "note": "Opens database details from overview page"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.mint",
+      "parameters": {
+        "selectors": [
+          ["aria/+ New key"],
+          ["text/+ New key"]
+        ],
+        "note": "Opens Create API Key dialog"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.fill",
+      "parameters": {
+        "selectors": [
+          ["[role='dialog'] input"]
+        ],
+        "value": "{label}",
+        "note": "API key label input"
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/admin"],
+        ["text/admin"]
+      ],
+      "keystand": {
+        "note": "Selects admin role for full access"
+      }
+    },
+    {
+      "type": "click",
+      "selectors": [
+        ["aria/Create key"],
+        ["text/Create key"]
+      ],
+      "keystand": {
+        "note": "Submits dialog; key is shown once"
+      }
+    },
+    {
+      "type": "customStep",
+      "name": "keystand.readKey",
+      "parameters": {
+        "prefix": null
+      }
+    }
+  ],
+  "check": {
+    "url": "https://console.weaviate.cloud/v1/.well-known/openid-configuration",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "Weaviate Cloud REST endpoint; 200 on valid, 401 on invalid"
+  },
+  "revoke": {
+    "rowText": "{label} ({last4})",
+    "rowButton": "Delete",
+    "rowButtonSelector": "button[aria-label*='delete']",
+    "confirmButton": "Delete",
+    "note": "API key rows have Delete buttons with confirm dialog."
+  },
+  "learnedBy": "maintainer",
+  "learnedAt": "2026-12-09T00:00:00Z",
+  "verified": {
+    "level": "minted",
+    "at": "2026-12-09",
+    "notes": "Live: Google SSO sign-in, free tier database created (keystand-demo), API key creation flow walked; custom dialog components (Radix) cause intermittent dialog re-rendering during automated selection. Key not captured in this run."
+  },
+  "docs": ["https://weaviate.io/developers/weaviate/authentication"]
+}

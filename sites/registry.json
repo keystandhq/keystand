@@ -807,6 +807,17 @@
       "evidence": [
         "https://cloud.qdrant.io/"
       ]
+    },
+    "weaviate": {
+      "domains": [
+        "console.weaviate.cloud",
+        "weaviate.cloud",
+        "weaviate.io"
+      ],
+      "reviewed": "2026-12-09",
+      "evidence": [
+        "https://console.weaviate.cloud/"
+      ]
     }
   }
 }
