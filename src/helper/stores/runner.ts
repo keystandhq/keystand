@@ -129,7 +129,6 @@ export interface RunOpts {
   secrets?: SecretLike[];
   cwd?: string | null;
   binary?: string | null;
-  argvSecretOk?: boolean;
 }
 export type RunFn = (argv: string[], o?: RunOpts) => Promise<Result>;
 
@@ -143,7 +142,7 @@ export const runCli: RunFn = async (argv, o = {}) => {
   const raws = secrets.filter((s) => s instanceof Secret && s.length >= 4).map((s) => (s as Secret).revealStr());
   for (const a of argv) {
     if (typeof a !== "string") throw new StoreError("argv must be strings", { kind: "error" });
-    if (!o.argvSecretOk && raws.some((r) => a.includes(r))) {
+    if (raws.some((r) => a.includes(r))) {
       throw new StoreError("refusing to put a secret on a command line", { kind: "refused" });
     }
   }

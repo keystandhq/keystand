@@ -109,10 +109,13 @@ Deno.test("config: an experimental store needs a global listing", () => {
   ]);
 });
 
-Deno.test("config: stores that take the key on argv need the global allow_argv_secrets", () => {
-  refuses(() => plan(cfg({ stores: { netlify: {} } }), "x", { to: "netlify" }), "allow_argv_secrets");
-  const c = cfg({ allow_argv_secrets: true, stores: { netlify: {} } });
-  assert(names(plan(c, "x", { to: "netlify" })).includes("netlify"));
+Deno.test("config: netlify and latchkey need no argv opt-in; the retired allow_argv_secrets is read and ignored", () => {
+  for (const s of ["netlify", "latchkey"]) {
+    assert(names(plan(cfg({ stores: { [s]: {} } }), "x", { to: s })).includes(s), s);
+    for (const v of [true, false]) {
+      assert(names(plan(cfg({ allow_argv_secrets: v, stores: { [s]: {} } }), "x", { to: s })).includes(s), s);
+    }
+  }
 });
 
 Deno.test("config: parseTo, and product names (1password, Bitwarden) map to the store", () => {

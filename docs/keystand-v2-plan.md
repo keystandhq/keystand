@@ -63,7 +63,7 @@ Generated from one source, `src/permissions.ts`, by `deno task compile`; `keysta
 --allow-read=.keystand,.keyrack,.keygal,.zsh_history,.bash_history,.history,.config,.zshrc,.bashrc,.bash_profile,.profile,.zprofile
 --allow-write=.keystand,.keyrack,.keygal
 --allow-net=127.0.0.1:8799,indraneelk.github.io,<check hosts>,<api-mint hosts>,<store REST hosts>
---allow-run=security,secret-tool,op,bw,pass,gh,vercel,fly,flyctl,wrangler,doppler,infisical,vault,bao,aws,gcloud,az,supabase,firebase,railway,netlify,git
+--allow-run=security,secret-tool,op,bw,pass,gh,vercel,fly,flyctl,wrangler,doppler,infisical,vault,bao,aws,gcloud,az,supabase,firebase,railway,netlify,node,git
 --allow-env=HOME,USER,LOGNAME,LANG,LC_ALL,TMPDIR,PATH,KEYSTAND_*,KEYGAL_*,<every store's auth_env>
 --allow-sys=hostname,osRelease
 --no-prompt
@@ -85,7 +85,7 @@ Generated from one source, `src/permissions.ts`, by `deno task compile`; `keysta
   sends a `check` job. No key leaves for a host outside `domains` either way.
 - **api-mint hosts** = `api.cloudflare.com` today; Phase 5 adds `api.openai.com`, `api.anthropic.com`,
   `api.supabase.com`, `api.vercel.com`, `api.github.com`.
-- **store REST hosts** = `app.infisical.com`, `api.render.com`, `127.0.0.1:8200` (dev Vault). Self-hosted
+- **store REST hosts** = `app.infisical.com`, `api.render.com`, `api.netlify.com`, `127.0.0.1:8200` (dev Vault). Self-hosted
   Vault/Infisical addresses from the config can't be baked: `keystand setup` detects them and prints the
   one-line build command for a local binary with that host added (`deno task compile --extra-net host`), or
   the user keeps the Python helper for that store. Listed as a risk.

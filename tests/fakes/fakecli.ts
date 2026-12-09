@@ -756,18 +756,37 @@ function fly() {
   out(1, "", "fake fly: unsupported\n");
 }
 
+const LATCHKEY_SERVICES = ["openrouter", "github", "slack", "stripe", "linear", "notion", "huggingface"];
+
 function latchkey() {
-  const d = load("latchkey");
   if (is("--version")) out(0, "latchkey 0.0.0-fake\n");
-  if (is("auth", "set") && ARGS.length === 5 && ARGS[3] === "-H") {
-    if (!["openrouter", "github", "slack", "stripe", "linear", "notion", "huggingface"].includes(ARGS[2])) {
-      out(1, "", `Error: Unknown service: ${ARGS[2]}\nUse 'latchkey services list' to see available services.\n`);
-    }
-    d[ARGS[2]] = ARGS[4];
-    save("latchkey", d);
-    out(0);
-  }
+  if (is("auth", "set")) fail("fake latchkey: a credential on the command line"); // Keystand embeds it via node
   out(1, "", "fake latchkey: unsupported\n");
+}
+
+/** `node --input-type=commonjs -e <EMBED> -- <latchkey bin> probe|set [service]` (src/helper/stores/latchkey.ts):
+ * the script is ignored; the fake does what latchkey's runCli(["auth", "set", service, "-H", <stdin>]) would.
+ * Scenario {"node": {"mode": "old"}}: a latchkey without runCli (exit 4). */
+function node() {
+  if (!(ARGS[0] === "--input-type=commonjs" && ARGS[1] === "-e" && ARGS[3] === "--")) {
+    fail("fake node: unexpected argv");
+  }
+  if (!ARGS[4]?.startsWith("/") || !ARGS[4].endsWith("/latchkey")) out(3, "", "latchkey package not found\n");
+  const sc = exists(`${STATE}/scenario.json`) ? JSON.parse(Deno.readTextFileSync(`${STATE}/scenario.json`)).node : null;
+  if (sc?.mode === "old") out(4, "", "this latchkey is too old to embed (no runCli)\n");
+  const [mode, svc] = ARGS.slice(5);
+  if (mode === "probe" && ARGS.length === 6) out(0, "0.0.0-fake\n");
+  if (mode === "set" && ARGS.length === 7) {
+    if (!STDIN_TEXT.startsWith("Authorization: Bearer ")) fail("fake node: no header on stdin");
+    if (!LATCHKEY_SERVICES.includes(svc)) {
+      out(1, "", `Error: Unknown service: ${svc}\nUse 'latchkey services list' to see available services.\n`);
+    }
+    const d = load("latchkey");
+    d[svc] = STDIN_TEXT;
+    save("latchkey", d);
+    out(0, "Credentials stored.\n");
+  }
+  fail("fake node: unsupported");
 }
 
 async function sha256hex(s: string): Promise<string> {
@@ -855,11 +874,18 @@ function railway() {
 
 function netlify() {
   const d = load("netlify");
+  if (is("status", "--json")) out(0, { account: { Email: "user@example.com" }, siteData: { "site-id": "site-1" } });
   if (is("status")) out(0, "Current Netlify User\nEmail: user@example.com\n");
-  if (is("env:set")) {
-    d[ARGS[1]] = ARGS[2];
+  if (is("env:set")) fail("fake netlify: a value on the command line"); // env:set takes the value only as an argument
+  if (is("env:import") && ARGS.length === 2) { // dotenv.parse of the file; every context and scope
+    for (const line of Deno.readTextFileSync(ARGS[1]).split(/\r\n|\r|\n/)) {
+      if (line === "") continue;
+      const m = line.match(ENV_LINE);
+      if (!m) fail("fake netlify: unexpected env-file line");
+      d[m[1]] = m[2];
+    }
     save("netlify", d);
-    out(0);
+    out(0, d);
   }
   if (is("env:list")) out(0, d);
   if (is("env:unset")) {
@@ -896,6 +922,7 @@ const EMU: Record<string, () => unknown> = {
   authsome: simple,
   onecli: simple,
   latchkey,
+  node,
 };
 
 record();

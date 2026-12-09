@@ -2,7 +2,7 @@
 //
 // Run by tests/live/live_stores_test.ts (never by default CI). Usage:
 //
-//     deno run -A tests/live/lifecycle.ts <store> '<global store options JSON>' [--allow-argv] < value
+//     deno run -A tests/live/lifecycle.ts <store> '<global store options JSON>' < value
 //
 // The fake key value arrives on stdin (the parent generated it, so it can grep our output and the process table for
 // it). Everything happens in a throwaway Keystand home: config, ledger and the `run/` temp dir; the real ~/.keystand is
@@ -16,7 +16,7 @@
 // Write-only stores: status -> deliver (the same call `get` makes) -> cleanup.
 //
 // A sampler polls `ps` the whole time and fails the run if the value (or its hex/base64 forms) shows up in any
-// process's argv, unless the store is an opt-in argv store. Prints one JSON line per step; never prints the value.
+// process's argv (no store is exempt). Prints one JSON line per step; never prints the value.
 // Exit 0 only if every step passed.
 import * as fs from "../../src/core/fs.ts";
 import { Config } from "../../src/core/config.ts";
@@ -81,7 +81,7 @@ class Run {
 
 const pick = (o: Record<string, any>, ks: string[]) => Object.fromEntries(ks.map((k) => [k, o[k] ?? null]));
 
-async function lifecycle(store: string, opts: Record<string, any>, value: Uint8Array, allowArgv: boolean) {
+async function lifecycle(store: string, opts: Record<string, any>, value: Uint8Array) {
   const run = new Run();
   const home = await Deno.makeTempDir({ prefix: "kg-live-home-" });
   fs.allow(home);
@@ -93,7 +93,6 @@ async function lifecycle(store: string, opts: Record<string, any>, value: Uint8A
     // never the user's Keychain: the store under test is the recovery store (write-only runs bypass plan())
     recovery: cls.caps.read ? store : "secret-tool",
   };
-  if (allowArgv) data.allow_argv_secrets = true;
   await Deno.writeTextFile(`${home}/config.json`, JSON.stringify(data));
   const cfg = await Config.load(home);
   const f = forms(value);
@@ -114,12 +113,11 @@ async function lifecycle(store: string, opts: Record<string, any>, value: Uint8A
     }
   } finally {
     await sampler.stop();
-    const argvOk = cls.caps.argv_secret;
     run.step(
       "argv_clean",
-      (sampler.hits === 0 && audit.argvHits === 0) || argvOk,
+      sampler.hits === 0 && audit.argvHits === 0,
       `${audit.calls} CLI calls, ${audit.argvHits} with the value in argv; ${sampler.samples} ps samples, ` +
-        `${sampler.hits} with the value` + (argvOk ? " (opt-in argv store)" : ""),
+        `${sampler.hits} with the value`,
     );
     run.step("env_clean", audit.envHits === 0, `${audit.envHits} CLI calls with the value in the child env`);
     const leaked: string[] = [];
@@ -266,6 +264,6 @@ if (import.meta.main) {
     console.log(JSON.stringify({ step: "input", ok: false, detail: "refusing: value must be a kgtest_FAKE_ key" }));
     Deno.exit(2);
   }
-  const run = await lifecycle(store, opts, value, Deno.args.includes("--allow-argv"));
+  const run = await lifecycle(store, opts, value);
   Deno.exit(run.failed ? 1 : 0);
 }

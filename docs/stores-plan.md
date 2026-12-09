@@ -14,7 +14,7 @@ followed: package `kgstores/`, classes `Store`, command `stores`; older "sink" n
 
 ## 1. Interface (src/helper/stores/base.ts `Store` + src/helper/storeview.ts)
 
-Every store is one class in `kgstores/` (the built-in registry; netlify needs the argv opt-in). Class
+Every store is one class in `src/helper/stores/` (the built-in registry; none takes a key on argv). Class
 attributes, so a new store is a table row plus a few methods:
 
 | attribute / method | meaning |
@@ -24,7 +24,7 @@ attributes, so a new store is a table row plus a few methods:
 | `list_held()` | `[{name, updated?, digest?}]` for the store's target (app/project/repo). Never values in the rows; `held_secret(row)` returns a `Secret` for `"value"` stores, used in memory only |
 | `digest(secret)` | the store's own digest of a value, only where verified (`digest_verified = True`) |
 | `after` / `after_update(ptr)` | `none` / `restart` / `redeploy` / `reload` plus the exact command; `redeploy(ptr)` only where implemented and only with `--redeploy` |
-| `store` / `delete` | the existing write code (stdin or a 0600 temp file; argv only with global `allow_argv_secrets`) |
+| `store` / `delete` | the existing write code (stdin, a 0600 temp file or an HTTPS body; never argv) |
 
 `stores.match(store, row, entry, secret, pointer)` returns the certainty, best first:
 
@@ -50,7 +50,7 @@ Rotation writes only `fingerprint`, `digest`, `delivery`; the rest need `--inclu
 | supabase | `supabase/config.toml`, `supabase/functions/`, ref from `supabase/.temp/project-ref` | `secrets list -o json` (name, value=digest, updated_at) | digest only if verified live, else delivery / name+date | yes (`--env-file` 0600 temp file, `--yes`) | none |
 | firebase | firebase.json `functions`, `.firebaserc`, `defineSecret("X")` | `functions:secrets:get` per candidate name | name+date / delivery | yes (`--data-file -` stdin) | redeploy: `firebase deploy --only functions` |
 | railway | railway.json/.toml | `variable list --json` (values) | fingerprint | yes (`--stdin --skip-deploys`) | redeploy: `railway redeploy` |
-| netlify | netlify.toml, `.netlify/state.json` siteId | `env:list --json` (values unless secret) | fingerprint | argv only → unsupported unless `allow_argv_secrets` | redeploy: `netlify deploy --prod --build` |
+| netlify | netlify.toml, `.netlify/state.json` siteId | `env:list --json` (values unless secret) | fingerprint | `env:import` of a 0600 temp file (or the API with `context`) | redeploy: `netlify deploy --prod --build` |
 | render | render.yaml | REST `GET /v1/services/{id}/env-vars` with `RENDER_API_KEY` | fingerprint | REST per-key PUT (body) | redeploy: `POST /v1/services/{id}/deploys` (printed) |
 | aws-ssm / secrets refs | serverless.yml `${ssm:...}`, SAM `{{resolve:...}}` | detect only (shown as hints) | - | via aws-sm | redeploy (printed) |
 
@@ -121,7 +121,7 @@ and text output are tested for the absence of values.
 | firebase | yes | per name | fingerprint | yes (stdin) | redeploy (printed) | mocked |
 | railway | yes | yes | fingerprint | yes (stdin), experimental | redeploy (printed) | mocked (CLI not installed) |
 | render | yes | REST | fingerprint | yes (body), experimental | redeploy (printed) | mocked (fake REST) |
-| netlify | yes | yes | fingerprint | argv only: refused unless `allow_argv_secrets` | redeploy (printed) | mocked (CLI not installed) |
+| netlify | yes | yes | fingerprint | `env:import` file / API body | redeploy (printed) | mocked (CLI not installed) |
 | aws ssm/secretsmanager refs | hint | - | - | via aws-sm | - | mocked |
 
 Rotate: verified end to end live with throwaway Cloudflare tokens (mint, rotate `--grace 0`, `--finish`, both

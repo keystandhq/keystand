@@ -165,9 +165,6 @@ export class Rotator {
   private writable(store: string): [boolean, string | null] {
     const cls = STORES[store];
     if (!cls || cls.caps.detect_only) return [false, "this store can't be written"];
-    if (cls.caps.argv_secret && !this.fl.cfg.allowArgv) {
-      return [false, "it only takes keys on the command line (allow_argv_secrets)"];
-    }
     return [true, null];
   }
 

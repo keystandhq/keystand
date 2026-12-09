@@ -23,6 +23,7 @@ export const FAKE_TOOLS = [
   "authsome",
   "onecli",
   "latchkey",
+  "node",
   "supabase",
   "firebase",
   "railway",
@@ -290,6 +291,32 @@ export const renderHandler: RestHandler = (srv, method, raw, body, headers) => {
     return [204, null];
   }
   return [404, null];
+};
+
+/** Netlify's API as the netlify store uses it for a context-specific value (open-api.netlify.com): site "site-1" in
+ * account "acct"; srv.store maps KEY -> {scopes, values: [{context, context_parameter?, value}]}. */
+export const netlifyHandler: RestHandler = (srv, method, raw, body, headers) => {
+  if (headers.get("Authorization") !== "Bearer tok") return [401, { message: "unauthorized" }];
+  const { path, query } = split(raw);
+  if (path === "/api/v1/sites/site-1" && method === "GET") return [200, { id: "site-1", account_slug: "acct" }];
+  if (!path.startsWith("/api/v1/accounts/acct/env") || new URLSearchParams(query).get("site_id") !== "site-1") {
+    return [404, { message: "not found" }];
+  }
+  const key = decodeURIComponent(path.slice("/api/v1/accounts/acct/env".length).replace(/^\//, ""));
+  if (!key && method === "POST") {
+    for (const v of JSON.parse(body)) srv.store.set(v.key, { scopes: v.scopes, values: v.values });
+    return [201, JSON.parse(body)];
+  }
+  if (!srv.store.has(key)) return [404, { message: "not found" }];
+  const cur = srv.store.get(key);
+  if (method === "GET") return [200, { key, ...cur }];
+  if (method === "PATCH") {
+    const v = JSON.parse(body);
+    const same = (x: any) => x.context === v.context && (x.context_parameter ?? "") === (v.context_parameter ?? "");
+    cur.values = [...cur.values.filter((x: any) => !same(x)), v];
+    return [200, v];
+  }
+  return [405, null];
 };
 
 /** The error fn throws or rejects with (fails if it doesn't). */

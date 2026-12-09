@@ -433,11 +433,22 @@ for (const name of Object.keys(SPECS)) {
 }
 
 // ---------------- registry ----------------
-const ARGV_OPT_IN = new Set(["latchkey", "netlify"]);
+/** Tested store by store in stores_list_test.ts instead (env:import / Netlify's API; latchkey through node + runCli),
+ * with the same never-in-argv-or-env checks. */
+const LIST_TESTED = new Set(["latchkey", "netlify"]);
 
 Deno.test("registry: every storing store has a contract spec", () => {
-  const storing = Object.entries(STORES).filter(([, c]) => !c.caps.detect_only && !c.caps.argv_secret).map(([n]) => n);
-  assertEquals(new Set(storing), new Set(Object.keys(SPECS))); // argv-secret stores: stores_list_test.ts
+  const storing = Object.entries(STORES).filter(([n, c]) => !c.caps.detect_only && !LIST_TESTED.has(n)).map(([n]) => n);
+  assertEquals(new Set(storing), new Set(Object.keys(SPECS)));
+});
+
+Deno.test("registry: no store has a way to put a key on a command line", async () => {
+  const caps = JSON.parse(await Deno.readTextFile(`${ROOT}/src/core/stores_table.json`)).stores;
+  for (const [n, c] of Object.entries<any>(caps)) assert(!("argv_secret" in c.caps), n);
+  for (const [n, c] of Object.entries(STORES)) assert(!("argv_secret" in c.caps), n);
+  const runner = await Deno.readTextFile(`${ROOT}/src/helper/stores/runner.ts`);
+  const base = await Deno.readTextFile(`${ROOT}/src/helper/stores/base.ts`);
+  for (const t of [runner, base]) assert(!/argvSecretOk|_allow_argv/.test(t));
 });
 
 Deno.test("registry: caps consistent and flags declared", () => {
@@ -446,10 +457,6 @@ Deno.test("registry: caps consistent and flags declared", () => {
     if (!c.verifiedDocs) assert(c.experimental, `${n}: unverified flags must be experimental`);
     if (c.caps.write_only) assert(!(c.caps.read || c.caps.find), n);
     if (c.caps.detect_only) assert(c.consumes, n);
-    if (c.caps.argv_secret) {
-      assert(ARGV_OPT_IN.has(n), `${n}: no other built-in store puts a secret in argv`);
-      assert(c.experimental && c.caps.write_only, n);
-    }
     assert(c.docs, n);
     for (const [k, [kind, where]] of Object.entries(c.options)) {
       assert(where.every((w) => ["global", "project", "inline"].includes(w)), n);

@@ -34,7 +34,6 @@ function fakeValue(): string {
 interface How {
   opts?: Record<string, unknown>;
   env?: Record<string, string>;
-  allowArgv?: boolean;
   container?: string; // run inside the Linux container (repo mounted read-only at /src)
 }
 
@@ -44,7 +43,7 @@ function fail(msg: string): never {
 
 async function runLifecycle(store: string, h: How = {}) {
   const value = fakeValue();
-  const args = [store, JSON.stringify(h.opts ?? {}), ...(h.allowArgv ? ["--allow-argv"] : [])];
+  const args = [store, JSON.stringify(h.opts ?? {})];
   const [cmd, argv] = h.container
     ? ["docker", ["exec", "-i", h.container, "/src/tests/live/in_linux.sh", "/src/tests/live/lifecycle.ts", ...args]]
     : [Deno.execPath(), ["run", "-A", "--quiet", `${HERE}/lifecycle.ts`, ...args]];
@@ -128,5 +127,5 @@ live("latchkey", async () => {
   if (!((await which("latchkey")) && has("LATCHKEY_DIRECTORY") && has("LATCHKEY_ENCRYPTION_KEY"))) {
     return skip("latchkey + a throwaway LATCHKEY_DIRECTORY/LATCHKEY_ENCRYPTION_KEY not set up");
   }
-  await runLifecycle("latchkey", { opts: { service: "openrouter" }, allowArgv: true }); // must be a built-in service
+  await runLifecycle("latchkey", { opts: { service: "openrouter" } }); // must be a built-in service
 });

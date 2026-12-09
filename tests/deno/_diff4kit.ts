@@ -293,6 +293,7 @@ export function normText(s: string, w: World): string {
     .replace(ISO, "<time>")
     // the expiry note counts days from today; the goldens were frozen on 2026-12-08 (expiryNote: ledger_test.ts)
     .replace(/\[(?:expires in \d+d|EXPIRED)\]/g, "[<expiry>]")
+    .replace(/expires in \d+d \((\d{4}-\d\d-\d\d)\)/g, "<expiry> ($1)") // the "expiring soon" list's day count
     .replaceAll(w.base, "<base>")
     .replaceAll("Start the keystand helper", "Start the Keyrack helper")
     .replaceAll("open with the extension paired)", "open with the extension)")
