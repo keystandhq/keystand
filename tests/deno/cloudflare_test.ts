@@ -1067,3 +1067,29 @@ Deno.test("cloudflare: setup records the account read from the dashboard when th
   );
   assertEquals(again.action, "ready");
 });
+
+Deno.test("cloudflare: the user decides how powerful their token is: a user-level --perm and --preset master are minted", async () => {
+  const t = await Env.make();
+  t.api.groups = GROUPS;
+  t.api.creatorUser = USER_ID;
+  await t.setupCreator();
+  // a user-level group asked for by name goes on the creator's own user, with the account groups beside it
+  let r = await t.get(["API Tokens Write", "dns:edit"], []);
+  assertEquals(r.status, "ok", JSON.stringify(r));
+  let body = t.api.created()[0].body;
+  const userPol = body.policies.find((p: any) => `${U}.${USER_ID}` in p.resources);
+  assertEquals(userPol.permission_groups.map((g: any) => g.name), ["API Tokens Write"]);
+  // master: every group the account offers, user-level included
+  r = await t.get([], [], { preset: "master" });
+  assertEquals(r.status, "ok", JSON.stringify(r));
+  body = t.api.created()[1].body;
+  const all = body.policies.flatMap((p: any) => p.permission_groups.map((g: any) => g.name));
+  for (const n of ["API Tokens Write", "DNS Write", "Workers Scripts Write", "Logs Read"]) assert(all.includes(n), n);
+  // without the creator's user id a user-level request stops, naming why (never silently dropped)
+  const t2 = await Env.make();
+  t2.api.groups = GROUPS;
+  await t2.setupCreator();
+  const r2 = await t2.get(["API Tokens Write"], []);
+  assertEquals(r2.status, "error");
+  assert(JSON.stringify(r2).includes("user id"), JSON.stringify(r2));
+});

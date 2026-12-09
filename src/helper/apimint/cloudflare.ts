@@ -145,12 +145,30 @@ export const PRESETS: Record<string, string[][]> = {
   ],
 };
 export const DEFAULT_PRESET = "wrangler";
+/** `--preset master`: every permission group, over the whole account and the creator's user. Only on request. */
+export const MASTER_PRESET = "master";
 export const ACCOUNT_ID_VAR = "CLOUDFLARE_ACCOUNT_ID"; // what wrangler reads next to CLOUDFLARE_API_TOKEN
 
 /** A preset's groups: [resolved (account/zone/bucket groups), user-level groups, names the account doesn't offer]. */
 export function resolvePreset(name: string, groups: any[]): { resolved: Resolved; user: Resolved; missing: string[] } {
+  if (name.toLowerCase() === MASTER_PRESET) { // every permission group the account offers (the user asked for it)
+    const res = new Map<string, any[]>(), user = new Map<string, any[]>();
+    for (const g of groups) {
+      const k = groupKind(g);
+      if (k === "other") continue;
+      const m = k === USER ? user : res;
+      const c = canonical(g.name);
+      m.set(c, [...(m.get(c) ?? []), g]);
+    }
+    const sort = (m: Map<string, any[]>): Resolved => [...m.entries()].sort((a, b) => codePointCompare(a[0], b[0]));
+    return { resolved: sort(res), user: sort(user), missing: [] };
+  }
   const items = PRESETS[name.toLowerCase()];
-  if (!items) throw new CFError(`unknown preset ${pyRepr(name)}; presets: ${Object.keys(PRESETS).join(", ")}`);
+  if (!items) {
+    throw new CFError(
+      `unknown preset ${pyRepr(name)}; presets: ${[...Object.keys(PRESETS), MASTER_PRESET].join(", ")}`,
+    );
+  }
   const byName = new Map<string, any[]>();
   for (const g of groups) {
     const k = String(g.name).toLowerCase();
@@ -371,8 +389,9 @@ export function suggest(word: string, groups: any[], n = 4): string[] {
 export type Resolved = Array<[string, any[]]>;
 
 /** [[canonical perm, [group, ...]]] for the requested aliases / exact names, sorted by perm. Throws CFError for
- * unknown names (with suggestions) and for user-level groups (Keystand never mints user-level tokens). */
-export function resolvePerms(raw: string[], groups: any[], bucket = false): Resolved {
+ * unknown names (with suggestions). User-level groups (API Tokens, memberships, user details) are refused unless
+ * allowUser: a real request asks for them (the user decides how powerful their own token is). */
+export function resolvePerms(raw: string[], groups: any[], bucket = false, allowUser = false): Resolved {
   const byName = new Map<string, any[]>();
   for (const g of groups) {
     const k = g.name.toLowerCase();
@@ -405,7 +424,7 @@ export function resolvePerms(raw: string[], groups: any[], bucket = false): Reso
           " (all of them: keystand perms --known cloudflare)",
       );
     }
-    if (gs.some((g) => [USER, "other"].includes(groupKind(g)))) {
+    if (gs.some((g) => (allowUser ? ["other"] : [USER, "other"]).includes(groupKind(g)))) {
       throw new CFError(
         `${item} ("${gs[0].name}") is a user-level permission; Keystand only creates account/zone/bucket tokens`,
       );
@@ -423,6 +442,7 @@ export function buildPolicies(
   zoneId: string | null = null,
   bucket: string | null = null,
   jurisdiction = "default",
+  userId: string | null = null,
 ): any[] {
   const acct = `com.cloudflare.api.account.${accountId}`;
   const byKind = new Map<string, Map<string, { id: string; name: string }>>();
@@ -459,6 +479,15 @@ export function buildPolicies(
       codePointCompare(a[0].name, b[0].name) || a[1] - b[1]
     ).map(([g]) => g);
     pols.push({ effect: "allow", resources: res, permission_groups: groups });
+  }
+  if (byKind.has(USER)) { // user-level groups sit on the creator's own user, never on an account
+    if (!userId) throw new CFError("couldn't read the token creator's user id, which user-level permissions need");
+    const groups = [...byKind.get(USER)!.values()].sort((a, b) => codePointCompare(a.name, b.name));
+    pols.push({
+      effect: "allow",
+      resources: { [`com.cloudflare.api.user.${userId}`]: "*" },
+      permission_groups: groups,
+    });
   }
   return pols;
 }
@@ -1001,17 +1030,25 @@ export class Cloudflare {
     if (!["default", "eu", "fedramp"].includes(jur)) throw new CFError("jurisdiction must be default, eu or fedramp");
     let resolved: Resolved;
     try {
-      resolved = resolvePerms(rawPerms, groups, !!bucket);
+      resolved = resolvePerms(rawPerms, groups, !!bucket, true);
     } catch (x) {
       if (!(x instanceof CFError)) throw x;
       groups = await this.groups({ refresh: true, cf: c }); // maybe Cloudflare added it since the cache
-      resolved = resolvePerms(rawPerms, groups, !!bucket);
+      resolved = resolvePerms(rawPerms, groups, !!bucket, true);
     }
     const accountId = await this.resolveAccount(c, sc.account);
     let zoneId: string | null = null, zoneRec: string | null = null;
     if (sc.zone) [zoneId, zoneRec] = await this.resolveZone(c, sc.zone, accountId);
     const ttl = parseTtl(sc.ttl);
-    const policies = buildPolicies(resolved, accountId, zoneId, bucket, jur);
+    const wantsUser = resolved.some(([, gs]) => gs.some((g: any) => groupKind(g) === USER));
+    const policies = buildPolicies(
+      resolved,
+      accountId,
+      zoneId,
+      bucket,
+      jur,
+      wantsUser ? await this.creatorUserId(c) : null,
+    );
     const match: Record<string, string> = { account: accountId.slice(0, 8) };
     if (zoneRec) match.zone = zoneRec;
     if (bucket) {
