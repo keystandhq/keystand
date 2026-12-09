@@ -2,11 +2,13 @@ name: release
 
 # Push a tag v<version> (deno.json "version") to make a DRAFT GitHub release:
 #   test (full tier) -> build (every target, tools/release.ts) -> macos (sign + notarize when the APPLE_* secrets
-#   exist, else pass through) -> package (SHA256SUMS, Homebrew formula, npm staging + pack --dry-run, install.sh
-#   against the real archive) -> smoke (each native binary runs) -> release (draft, tag pushes only).
-# Run it by hand (workflow_dispatch) for a dry run: everything but the release; the files are the run's artifacts.
-# It never publishes to npm, Homebrew or the Chrome Web Store, and the draft stays a draft until a human
-# publishes it. Checklist: docs/release.md.
+#   exist, else pass through) -> package (SHA256SUMS, build provenance attestations on tag pushes, Homebrew
+#   formula, npm staging + pack --dry-run, install.sh against the real archive) -> smoke (each native binary runs)
+#   -> release (draft, tag pushes only).
+# Run it by hand (workflow_dispatch) for a dry run: everything but the attestations and the release; the files are
+# the run's artifacts. It never publishes to npm, Homebrew or the Chrome Web Store, and the draft stays a draft
+# until a human publishes it. The draft has no SHA256SUMS.sig: the release key is never on GitHub; the maintainer
+# signs the draft offline before publishing (install.sh refuses an unsigned release). Checklist: docs/release.md.
 #
 # Optional secrets (all six, or macOS signing is skipped and the binaries keep Deno's ad-hoc signature):
 #   APPLE_CERTIFICATE_P12        base64 of the "Developer ID Application" certificate and key (.p12)
@@ -178,6 +180,10 @@ jobs:
   package:
     needs: macos
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # the Sigstore certificate for the build provenance attestation
+      attestations: write
     steps:
       - uses: actions/checkout@v4
       - uses: denoland/setup-deno@v2
@@ -196,11 +202,23 @@ jobs:
           name: macos
           path: dist/release
 
-      - name: SHA256SUMS, Homebrew formula, npm packages
+      # SHA256SUMS is NOT signed here: the release key never lives on GitHub, so a compromised GitHub account or
+      # workflow can't make a release install.sh accepts. The maintainer signs the draft offline (docs/release.md
+      # "Sign the draft"), after checking these attestations. formula/npm here are dry-run staging (--unsigned).
+      - name: SHA256SUMS, Homebrew formula, npm packages (staging; signature checked when published by hand)
         run: |
           deno task release sums
-          deno task release formula
-          deno task release npm
+          deno task release formula --unsigned
+          deno task release npm --unsigned
+
+      - name: Build provenance attestation (gh attestation verify <file> --repo indraneelk/keystand)
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/release/*.tar.gz
+            dist/release/*.zip
+            dist/release/SHA256SUMS
 
       - name: npm pack --dry-run (every package; nothing is published)
         run: |
@@ -208,16 +226,41 @@ jobs:
             (cd "$d" && npm pack --dry-run)
           done
 
-      - name: install.sh installs the real linux-x64 archive (test-only file:// release)
+      - name: install.sh installs the real linux-x64 archive (test-only file:// release, signed by a throwaway key)
         run: |
           version="$(deno task -q release version)"
           rel="$(mktemp -d)"
           mkdir -p "$rel/download/v$version"
           cp dist/release/SHA256SUMS dist/release/keystand-"$version"-linux-x64.tar.gz "$rel/download/v$version/"
           echo "v$version" > "$rel/latest"
+          # a throwaway key, made and dropped in this step (never the release key), and its pins for install.sh
+          key="$RUNNER_TEMP/throwaway-release.private.json"
+          deno task -q release keygen --key-file "$key" --key-id throwaway > "$RUNNER_TEMP/pins.txt"
+          ssh_key="$(sed -n 's/^install.sh *RELEASE_SSH_KEY="\(.*\)"$/\1/p' "$RUNNER_TEMP/pins.txt")"
+          spki="$(sed -n 's/^install.sh *RELEASE_SPKI="\(.*\)"$/\1/p' "$RUNNER_TEMP/pins.txt")"
+          # (release.ts sign refuses an unpinned key, so sign the throwaway way directly)
+          # shellcheck disable=SC2016
+          KEY="$key" DIR="$rel/download/v$version" deno eval '
+            import { loadKeyFile } from "./tools/feed_publish.ts";
+            import { allow } from "./src/core/fs.ts";
+            import { signSums } from "./tools/release_sign.ts";
+            const dir = Deno.env.get("DIR"), file = Deno.env.get("KEY");
+            allow(file);
+            const s = await signSums(await loadKeyFile(file), await Deno.readFile(`${dir}/SHA256SUMS`));
+            await Deno.writeTextFile(`${dir}/SHA256SUMS.sig`, s.sshsig);
+            await Deno.writeFile(`${dir}/SHA256SUMS.ed25519`, s.raw);'
+          rm -f "$key"
           home="$(mktemp -d)"
-          HOME="$home" KEYSTAND_INSTALL_TEST=1 KEYSTAND_INSTALL_TEST_BASE="file://$rel" sh site/install.sh
+          HOME="$home" KEYSTAND_INSTALL_TEST=1 KEYSTAND_INSTALL_TEST_BASE="file://$rel" \
+            KEYSTAND_INSTALL_TEST_SSH_KEY="$ssh_key" KEYSTAND_INSTALL_TEST_SPKI="$spki" sh site/install.sh
           "$home/.local/bin/keystand" --version
+          # and the same release unsigned installs nothing
+          rm -f "$rel/download/v$version"/SHA256SUMS.sig "$rel/download/v$version"/SHA256SUMS.ed25519
+          home2="$(mktemp -d)"
+          if HOME="$home2" KEYSTAND_INSTALL_TEST=1 KEYSTAND_INSTALL_TEST_BASE="file://$rel" sh site/install.sh; then
+            echo "::error::install.sh installed an unsigned release"
+            exit 1
+          fi
 
       - uses: actions/upload-artifact@v4
         with:

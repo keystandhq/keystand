@@ -16,6 +16,7 @@ import {
   usageSegments,
 } from "../../site/docs.ts";
 import { REF } from "../../site/commands.ts";
+import { keyForms, RELEASE_KEYS } from "../../tools/release_sign.ts";
 
 // Same shape as the engine's key pattern: 24+ key characters with a letter and a digit.
 const KEY_RE = /[A-Za-z0-9_-]{24,}/g;
@@ -43,8 +44,16 @@ Deno.test("site builds, and no page carries an email or a key-shaped string", ()
       await read(out, "install.sh"),
       await Deno.readTextFile(new URL("../../site/install.sh", import.meta.url)),
     );
+    // The release signing key's PUBLIC half is pinned in install.sh on purpose (tools/release_sign.ts); only its exact
+    // pinned forms are allowed, nothing else key-shaped.
+    const pins = await Promise.all(Object.entries(RELEASE_KEYS).map(([id, pub]) => keyForms(id, pub)));
     for (const rel of files) {
-      const text = await read(out, rel);
+      let text = await read(out, rel);
+      if (rel === "install.sh") {
+        for (const p of pins) {
+          for (const f of [p.sshPublicKey, p.spkiB64, p.sshFingerprint]) text = text.replaceAll(f, "PIN");
+        }
+      }
       // URLs (sources, docs) may hold long ids; everything else may not.
       const stripped = text.replace(/https?:\/\/[^\s"'<>)\]]+/g, "URL").replace(/fonts\.googleapis\.com[^"]*/g, "");
       assert(!/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(stripped), `email-like text in ${rel}`);

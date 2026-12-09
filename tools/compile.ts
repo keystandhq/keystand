@@ -7,6 +7,7 @@
 // CLI's (built last). Cross-compiled release archives: tools/release.ts (deno task release), which calls compileOne
 // with a --target. The version's one source of truth is deno.json "version".
 import { PROFILES } from "../src/permissions.ts";
+import { setMtimes } from "./archive.ts";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 export const VERSION: string = JSON.parse(Deno.readTextFileSync(`${ROOT}deno.json`)).version;
@@ -60,7 +61,11 @@ export const OUT: Record<string, string> = {
 };
 
 /** Regenerate src/generated/ for the profile, then compile it (host target, dist/<name>, unless `opts` says). */
-export async function compileOne(profile: string, genOnly: boolean, opts: { target?: string; out?: string } = {}) {
+export async function compileOne(
+  profile: string,
+  genOnly: boolean,
+  opts: { target?: string; out?: string; mtime?: number } = {},
+) {
   const g = generated(profile);
   await Deno.mkdir(`${ROOT}src/generated`, { recursive: true });
   await writeIfChanged(`${ROOT}src/generated/build_info.ts`, g.buildInfo);
@@ -68,6 +73,8 @@ export async function compileOne(profile: string, genOnly: boolean, opts: { targ
   await writeIfChanged(`${ROOT}src/generated/skill.ts`, g.skill);
   await writeIfChanged(`${ROOT}src/generated/sites.ts`, g.sites);
   if (genOnly) return;
+  // deno compile records each embedded file's mtime: one fixed time makes release binaries reproducible
+  if (opts.mtime !== undefined) await setMtimes([`${ROOT}src`, `${ROOT}tools`], opts.mtime);
   await Deno.mkdir(`${ROOT}dist`, { recursive: true });
   const out = opts.out ?? `${ROOT}dist/${OUT[profile]}`;
   const target = opts.target ? ["--target", opts.target] : [];
