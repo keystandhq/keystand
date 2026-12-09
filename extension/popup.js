@@ -53,7 +53,7 @@ async function renderManual() {
     return h("div", {},
       h("b", {}, it.kind === "add" ? `Add your ${it.site} key` : `Finish ${it.site} by hand`),
       it.kind === "add"
-        ? h("div", { class: "muted" }, "Paste the key here. It goes only to Keystand on this computer, never to your AI agent. ",
+        ? h("div", { class: "muted" }, "Paste the key here. It goes safely into your chosen vault, never to your AI agent. ",
           it.url ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); openTab(it.url); } }, "Open the keys page") : "",
           it.prefix ? ` It starts with ${it.prefix}.` : "")
         : h("div", { class: "muted" }, "Keystand got as far as creating the key but couldn't read it. ",

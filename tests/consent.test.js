@@ -204,7 +204,7 @@ test("welcome.js and background.js agree on the consent version; the setup page 
   const html = fs.readFileSync(path.join(EXT, "welcome.html"), "utf8");
   for (const s of ["Install the CLI", "install.sh", "paste this to your agent", "Allow automation", "I agree",
     "Automation includes signing in, signing up, and reading email codes to sign up.", "never a password",
-    "Keys go only to Keystand on this computer", "Nothing is sent back except the CLI's anonymous usage counts.",
+    "Keys go safely into your chosen vault.", "Nothing is sent back except the CLI's anonymous usage counts.",
     "Everything can be switched off from the CLI.", 'href="terms.html"', 'href="privacy.html"', "Pair this browser",
     "Action needed", "keystand pair"]) assert.ok(html.includes(s), s);
   // the affirmative action is a real button, before the pairing step

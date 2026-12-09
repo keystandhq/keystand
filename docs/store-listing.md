@@ -77,7 +77,7 @@ setup page, three steps (install the CLI, allow automation, pair). Step 2 is the
 the disclosure right under it, in full:
 
 > Automation includes signing in, signing up, and reading email codes to sign up.
-> It reads only the pages a key you asked for needs, never a password. Keys go only to Keystand on this computer.
+> It reads only the pages a key you asked for needs, never a password. Keys go safely into your chosen vault.
 > Nothing is sent back except the CLI's anonymous usage counts.
 > Everything can be switched off from the CLI.
 > Terms · Privacy (links to the bundled `terms.html` and `privacy.html`)
@@ -134,7 +134,7 @@ amber (needs you: sign in, approve), ERR. Docs: https://keystand.dev/docs/
 **Name:** Keystand
 
 **Summary (132 characters max):** Gets API keys from websites you're signed in to, for your local Keystand helper. Keys go
-only to your own computer.
+safely into your chosen vault.
 
 **Description:**
 
@@ -152,9 +152,9 @@ only to your own computer.
 > - It acts only on the site you asked for (the domains in that site's recipe), its sign-in pages, and Google, GitHub or
 >   Microsoft sign-in if you allow it. It never types or reads a password. CAPTCHAs, phone codes, passkeys and payments
 >   stay yours.
-> - Keys go only to the helper on 127.0.0.1. The extension sends nothing to Keystand's authors: no account, no
->   analytics. (The separate `keystand` command-line tool sends anonymous usage events, including fixed words for the
->   kinds of page a job went through and how long it took; off with one command.)
+> - Keys go safely into your chosen vault, through the helper on 127.0.0.1. The extension sends nothing to
+>   Keystand's authors: no account, no analytics. (The separate `keystand` command-line tool sends anonymous usage
+>   events, including fixed words for the kinds of page a job went through and how long it took; off with one command.)
 > - Reading emailed sign-in codes from Gmail is part of the automation you agree to; turn it off any time with
 >   `keystand settings set email_codes off`.
 > - Recipes (how to reach each site's key page) ship inside the extension; updates come only through your helper.
