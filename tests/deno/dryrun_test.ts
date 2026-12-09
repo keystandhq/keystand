@@ -102,14 +102,17 @@ function tsArgs(c: Record<string, any>): string[] {
   return a;
 }
 
-// D10: the helper the report tells you to start is the one that would run the job.
+// D10: the helper the report tells you to start is the one that would run the job. A new key's lifetime is counted
+// from today, and the goldens were frozen on another day: validUntilIfMintedToday compares as "<date>" on both sides.
+const DATE_FIELD = /"validUntilIfMintedToday":"\d{4}-\d{2}-\d{2}"/g;
+const undated = (x: any) => JSON.parse(JSON.stringify(x).replace(DATE_FIELD, '"validUntilIfMintedToday":"<date>"'));
 const normalise = (x: any) =>
-  JSON.parse(
+  undated(JSON.parse(
     JSON.stringify(x).replaceAll(
       "Start the keystand helper: keystand serve",
       "Start the Keyrack helper: keyrack serve",
     ),
-  );
+  ));
 
 Deno.test("get --dry-run: keyrack.dryrun/1 matches Python (frozen) for every recipe (21+) and the ledger cases", async () => {
   const home = await Deno.makeTempDir({ prefix: "keyrack-deno-dryrun-" });
@@ -135,7 +138,7 @@ Deno.test("get --dry-run: keyrack.dryrun/1 matches Python (frozen) for every rec
       assertEquals(r.code, ({ ok: 0, needs_human: 2, error: 1 } as Record<string, number>)[got.status], `${c.site}`);
       continue;
     }
-    assertEquals(normalise(got), exp, `case ${JSON.stringify(c)}`);
+    assertEquals(normalise(got), undated(exp), `case ${JSON.stringify(c)}`);
     assertEquals(
       r.code,
       ({ ok: 0, needs_human: 2, error: 1 } as Record<string, number>)[exp.status],
