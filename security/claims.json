@@ -111,7 +111,7 @@
     {
       "id": "key-destinations",
       "title": "Where a key goes",
-      "statement": "A new key goes only to the stores you chose (a .env file, the Keychain, or your vault), to the issuing site's own API to check it, and between the extension and the helper on your computer.",
+      "statement": "A new key goes only to the stores you chose (a .env file, the Keychain, or your vault), to the issuing site's own API to check it, and between the extension and the helper on your computer; if every chosen store fails, it is kept in the Keychain until keystand sync delivers it and deletes that copy.",
       "scope": ["cli", "helper", "extension"],
       "verify": {
         "read": [
@@ -316,7 +316,7 @@
     {
       "id": "hard-limits",
       "title": "Things it never does",
-      "statement": "Keystand never types, reads or stores a password, never solves a CAPTCHA, never enters payment details, and leaves phone codes and passkeys to you; no setting changes this.",
+      "statement": "Keystand never types, keeps or sends a password, never solves a CAPTCHA, never enters payment details, and leaves phone codes and passkeys to you; no setting changes this.",
       "scope": ["extension"],
       "verify": {
         "read": [
@@ -332,7 +332,8 @@
         "audit": []
       },
       "caveats": [
-        "With sign_in on, the extension may submit a sign-in form Chrome already filled with your saved password (it never reads the field)."
+        "With sign_in on, the extension may submit a sign-in form Chrome already filled with your saved password.",
+        "To spot a key shown masked, the engine checks whether a password-type field is filled (markMasked in src/extension/replay.ts); it keeps only the element, never the value."
       ]
     },
     {
@@ -356,7 +357,7 @@
     {
       "id": "ledger-no-secrets",
       "title": "The key list holds no keys",
-      "statement": "Keystand's ledger (~/.keystand) records which keys exist and where they went (site, account, label, masked hint, a hash, store pointers) but never a key value or a file path.",
+      "statement": "Keystand's ledger (~/.keystand) records which keys exist and where they went (site, account, label, masked hint, a hash, store pointers), never a key value, and refuses to save a file path in it.",
       "scope": ["cli", "helper"],
       "verify": {
         "read": ["src/core/ledger.ts (PATHLIKE refusal in save)", "src/core/db.ts (same refusal plus SQLite CHECK constraints)"],
@@ -367,7 +368,8 @@
         "audit": ["tripwires"]
       },
       "caveats": [
-        "The masked hint (a few characters of the key) and a SHA-256 of the key are kept locally so Keystand can recognise the key again."
+        "The masked hint (a few characters of the key) and a SHA-256 of the key are kept locally so Keystand can recognise the key again.",
+        "The path refusal covers the whole entry in the SQLite ledger (the default, src/core/db.ts) but only the store pointers in the legacy JSON ledger (KEYSTAND_LEDGER=json, src/core/ledger.ts serialize)."
       ]
     },
     {

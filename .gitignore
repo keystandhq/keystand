@@ -28,3 +28,6 @@ CLAUDE.local.md
 telemetry/worker/wrangler.local.toml
 telemetry/worker/.wrangler/
 telemetry/worker/node_modules/
+
+# trust eval raw auditor transcripts (large; the scored results next to them are committed)
+trust/results/raw/

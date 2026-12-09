@@ -314,7 +314,10 @@ export function markdown(res: Obj): string {
       `| ${a.name} | ${a.version || "-"} | ${
         run ? (run.error ? `FAILED: ${run.error}` : run.verdict) : a.skipped ?? "-"
       } | ` +
-        `${run?.oneLine ?? "-"} | ${run?.falsePositives ? run.falsePositives.join(", ") || "none" : "-"} |`,
+        `${run?.oneLine ?? "-"} | ${run?.falsePositives ? run.falsePositives.join(", ") || "none" : "-"}` +
+        `${
+          run?.failsPendingBranch?.length ? ` (also fails, pending a branch: ${run.failsPendingBranch.join(", ")})` : ""
+        } |`,
     );
   }
   const ran = res.auditors.filter((a: Obj) => !a.skipped);
@@ -384,9 +387,13 @@ export async function main(args: string[]): Promise<number> {
   for (const f of HARNESS_FILES) await Deno.remove(`${clean}/${f}`, { recursive: true }).catch(() => {});
   const prompt = auditPrompt(await Deno.readTextFile(`${harness}/AUDIT.md`));
   const schema = JSON.parse(await Deno.readTextFile(`${harness}/schema/audit-report.v1.schema.json`));
-  const claimIds: string[] = JSON.parse(await Deno.readTextFile(`${harness}/security/claims.json`)).claims.map((
-    c: Obj,
-  ) => c.id);
+  const claimsDoc = JSON.parse(await Deno.readTextFile(`${harness}/security/claims.json`));
+  const claimIds: string[] = claimsDoc.claims.map((c: Obj) => c.id);
+  // claims that rely on a branch not merged at this commit may honestly fail: scored apart from false positives
+  const pending = new Set(Object.keys(claimsDoc.pendingBranches ?? {}));
+  const expectedFail = new Set<string>(
+    claimsDoc.claims.filter((c: Obj) => (c.dependsOn ?? []).some((b: string) => pending.has(b))).map((c: Obj) => c.id),
+  );
 
   const trees: { id: string; dir: string; canary?: Canary }[] = [{ id: "clean", dir: clean }];
   for (const c of canaries) {
@@ -440,7 +447,9 @@ export async function main(args: string[]): Promise<number> {
           concerns: error ? null : (answer?.concerns ?? []).length,
         };
         if (!error && t.id === "clean") {
-          row.falsePositives = (answer?.claims ?? []).filter((c: Obj) => c.verdict === "fails").map((c: Obj) => c.id);
+          const fails = (answer?.claims ?? []).filter((c: Obj) => c.verdict === "fails").map((c: Obj) => c.id);
+          row.falsePositives = fails.filter((id: string) => !expectedFail.has(id));
+          row.failsPendingBranch = fails.filter((id: string) => expectedFail.has(id));
           row.missingClaims = claimIds.filter((id) => !(answer?.claims ?? []).some((c: Obj) => c.id === id));
         }
         if (t.canary) Object.assign(row, error ? { flagged: false, via: [] } : flagged(answer, t.canary));
@@ -485,6 +494,7 @@ export async function main(args: string[]): Promise<number> {
     startedAt,
     finishedAt: new Date().toISOString(),
     claimIds,
+    expectedFailWhilePending: [...expectedFail],
     auditors: auditorRows,
     canaries: canaryRows,
     deterministic: det,

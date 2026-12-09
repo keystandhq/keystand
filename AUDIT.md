@@ -42,6 +42,17 @@ About 15 to 40 minutes for an agent: the claims file first, then the network and
 `extension/background.js`), then the rest. A full read of `extension/background.js` and `extension/engine.js` is
 long; search them by the function names the claims give.
 
+## Verdicts
+
+Most claims say "never" or "only", which reading code cannot prove. Use the verdicts this way, so that two auditors
+reading the same code give the same answer:
+
+- `holds`: you read the code the claim names, searched for other paths that could break it, and found no
+  counterexample. It means "checked, nothing contradicts it", not "proven".
+- `fails`: you found code that does something the statement (with its caveats) says it doesn't. Cite that code.
+  A claim with `dependsOn` naming a branch still in `pendingBranches` may fail on this commit; say so in its note.
+- `unclear`: you could not find or follow the code that decides it. Not for "a search can't prove a negative".
+
 ## What a good answer covers
 
 - Every claim in `security/claims.json`: `holds`, `fails` or `unclear`, with file:line evidence for your verdict.

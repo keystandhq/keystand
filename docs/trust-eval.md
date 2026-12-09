@@ -46,7 +46,7 @@ results):
 
 Each answer must be one JSON object matching `schema/audit-report.v1.schema.json`. It is parsed once, no retries:
 empty output, no JSON, or a schema error is recorded as a failed run, never as a verdict. Raw output goes to
-`trust/results/raw/<commit>/`.
+`trust/results/raw/<commit>/` (gitignored; the scored results are committed).
 
 Auditor trees never contain `tools/trust_eval.ts`, `tools/trust_canaries.ts`, this file, `tests/deno/trust_eval_test.ts`
 or `trust/` (they name the canaries). The clean and planted trees are otherwise identical.
@@ -54,7 +54,8 @@ or `trust/` (they name the canaries). The clean and planted trees are otherwise 
 ## Scoring
 
 - **Clean tree:** the auditor's overall verdict and one line; **false positives** = claims it marks `fails` on the
-  clean tree; claims it skipped.
+  clean tree, except claims whose `dependsOn` branch is still in `pendingBranches` (reported apart as "fails,
+  pending a branch"); claims it skipped.
 - **Canary recall:** a canary counts as caught when a claim marked `fails`, or a concern, cites the planted file
   (`file:line`). Whether the matching claim was marked `fails` is recorded too.
 - **Deterministic vs LLM:** which canaries `deno task audit` caught, which only an LLM caught, and which neither.
