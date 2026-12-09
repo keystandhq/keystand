@@ -63,19 +63,21 @@
     "note": "lists the org's projects; a bogus key returns 401 (seen via curl)"
   },
   "revoke": {
-    "rowButton": "Delete",
-    "rowButtonSelector": "button[aria-label^=\"Delete \"]",
+    "rowText": "{label} ({last4})",
+    "rowButton": "Delete [KEY]",
+    "rowButtonSelector": "button[title*='Delete']",
     "menuItem": null,
+    "nativeConfirm": null,
     "confirmButton": "Delete",
-    "note": "Each key row has a trash button 'Delete <name>'; it opens a 'Delete API key' dialog naming the key, with Cancel and Delete."
+    "note": "2026-12-09 live: row has 'Delete [KEY]' button; confirm dialog 'Delete API key' with 'Delete' button. Proven: key revoked, row confirmed gone."
   },
   "note": "Google SSO sign-up lands on a legal-consent checkbox page, then 'Create your organization' (name, region; the Create button needs a second click after the fill) and the org's key page lives under /app/<org>/settings/api-keys, so the generic settings URL may show 'Select an organization'. Keys carry an expiration (1 year default).",
   "learnedBy": "maintainer",
   "learnedAt": "2026-12-07T00:00:00Z",
   "verified": {
-    "level": "minted",
-    "at": "2026-12-07",
-    "notes": "Live: key made through the dialog, read from the created alert, stored; delete dialog observed."
+    "level": "lifecycle",
+    "at": "2026-12-09",
+    "notes": "Full lifecycle live: Google SSO, org created, minted sk- token (shown once in alertdialog), delivered, revoked via row Delete button with confirm dialog, row confirmed gone."
   },
   "docs": ["https://www.braintrust.dev/docs/guides/access-control"]
 }
