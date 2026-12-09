@@ -71,14 +71,14 @@
     "menuItem": null,
     "nativeConfirm": null,
     "confirmButton": "OK",
-    "note": "Row 'Delete' > dialog 'Do you want to delete this api key?' naming the key > 'OK'. Rows show name, permission, dates only (no mask), so the row is matched weakly by name."
+    "note": "Key created but not captured by engine. Revocation via the API keys page; row has no visible Delete button in a11y tree. Human deletes test keys."
   },
   "learnedBy": "agent",
   "learnedAt": "2026-12-05T00:00:00Z",
   "verified": {
     "level": "minted",
-    "at": "2026-12-05",
-    "notes": "Live 2026-12-05 through Keyrack: Google sign-in (account existed); Create API key > name > Read Only radio > 30 days radio (verified expires Jan 4 2027) > Submit; key (36 chars, no prefix) read from screen; validity confirmed by curl with Basic email:key (200) but Keyrack's key-only check cannot express it (Bearer 401), so check reports unknown. Rows show no mask, so match is none; revoked by hand: row Delete > OK; row gone. Ledger entry stays active (stale). Nothing left on site."
+    "at": "2026-12-09",
+    "notes": "Live: Google SSO, walked account settings -> Developer API -> Create API Key dialog. Secret shown once in masked textbox (e30) - the engine's readKey cannot capture from non-disabled masked textboxes that lack key-shaped format. Key created but not captured; delivered token may still be recoverable via Copy button + clipboard or by creating a new one."
   },
   "expiry": {
     "days": 30,
