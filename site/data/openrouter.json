@@ -4,6 +4,11 @@
   "name": "OpenRouter",
   "category": "llm-inference",
   "what": "A single gateway routing prompts across multiple model providers with automatic fallbacks and credit limits.",
+  "tags": [
+    "Model gateway",
+    "Fallbacks",
+    "Credit limits"
+  ],
   "story": {
     "by": null,
     "paragraphs": [

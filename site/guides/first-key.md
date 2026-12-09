@@ -18,7 +18,7 @@ Every line should say `ok`. Anything else comes with the one thing to do next.
 
 ## 1. Sign in to the site in Chrome
 
-Keystand works in your real browser, where you are already signed in. Open the site (say [Groq](/keys/groq/)) in the
+Keystand works in your real browser, where you are already signed in. Open the site (say [Groq](/get/groq/)) in the
 Chrome profile where the extension lives and make sure you're signed in. Keystand never types a password.
 
 ## 2. See what will happen

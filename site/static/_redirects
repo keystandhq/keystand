@@ -1,0 +1,4 @@
+# keystand.dev/keys/<site> became keystand.dev/get/<site> (it mirrors `keystand get <site>`, 2026-12-10)
+/keys /get 301
+/keys/ /get/ 301
+/keys/* /get/:splat 301

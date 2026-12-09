@@ -50,7 +50,7 @@ export const REF: Record<string, Ref> = {
     about:
       "Reuse comes first: a key Keystand already tracks for this site (and account) is checked and reused. Then any key Keystand left in a vault you can read. Only then does it open the site in Chrome and create one. If more than one live key fits, it stops and lists them instead of picking.",
     flags: [
-      ["<site>", "The site, as on its [API key page](/keys/) (`openai`, `groq`, `cloudflare`…)."],
+      ["<site>", "The site, as on its [API key page](/get/) (`openai`, `groq`, `cloudflare`…)."],
       [
         "--to T",
         "Where the key goes: a comma list of stores, each with options (`env,op:vault=Work`, `doppler`). Default: the project's `.keystand.json`, then your global config, then `.env`.",

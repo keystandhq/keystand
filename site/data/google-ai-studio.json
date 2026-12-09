@@ -4,6 +4,10 @@
   "name": "Google AI Studio",
   "category": "llm-inference",
   "what": "Developer platform for building with Gemini models through API keys tied to Google Cloud projects.",
+  "tags": [
+    "Gemini models",
+    "Google Cloud"
+  ],
   "story": {
     "by": null,
     "paragraphs": [

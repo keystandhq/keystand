@@ -4,6 +4,11 @@
   "name": "Slack",
   "category": "messaging",
   "what": "Team communication platform organized into channels and direct messages, with bots and app integrations.",
+  "tags": [
+    "Team communication",
+    "Bots",
+    "Integrations"
+  ],
   "story": {
     "by": null,
     "paragraphs": [

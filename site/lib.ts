@@ -16,7 +16,7 @@ export const SITE_COUNT = { n: 0 };
 // deno-lint-ignore no-explicit-any
 export type Obj = Record<string, any>;
 
-/** The visible name of the /keys/ section (nav, crumbs, BreadcrumbList, index heading). The URL stays /keys/. */
+/** The visible name of the /get/ section (nav, crumbs, BreadcrumbList, index heading). The URL is /get/ (the section mirrors `keystand get <site>`). */
 export const SECTION = "API Services";
 
 export const esc = (s: unknown) =>
@@ -110,12 +110,12 @@ ${
 <a class="skip" href="#main">Skip to content</a>
 <header class="nav"><div class="nav-in">
   <a class="brand" href="/" aria-label="${BRAND} home">${BRAND_HTML}</a>
-  <form class="hsearch" action="/keys/" method="get" role="search" data-site-search>
+  <form class="hsearch" action="/get/" method="get" role="search" data-site-search>
     <label class="search-row">${SEARCH_ICON}<input type="search" name="q" data-search-input placeholder="Search ${
     o.sites ?? SITE_COUNT.n
   } API keys…" aria-label="Search API key pages by name, category or alias" autocomplete="off"><kbd aria-hidden="true">/</kbd></label>
   </form>
-  <nav class="nav-links" aria-label="Main"><a href="/keys/"${cur("sites")}>${SECTION}</a><a href="/docs/"${
+  <nav class="nav-links" aria-label="Main"><a href="/get/"${cur("sites")}>${SECTION}</a><a href="/docs/"${
     cur("docs")
   }>Docs</a><a href="/docs/agents/"${cur("agents")}>For agents</a><a href="${GITHUB_URL}">GitHub</a></nav>
   <a class="btn btn-sm" href="${INSTALL_PATH}">Add to Chrome</a>
@@ -157,8 +157,8 @@ document.addEventListener("keydown",e=>{
   const s=$("[data-search-input]");if(s){e.preventDefault();s.focus()}
 });
 // site search (the header box): on a page with a directory it filters the cards in place by name, category
-// and aliases (from keys/index.json); Enter opens the first match. Elsewhere, and with JS off, it's a GET
-// form to /keys/?q=, which shows the full directory.
+// and aliases (from get/index.json); Enter opens the first match. Elsewhere, and with JS off, it's a GET
+// form to /get/?q=, which shows the full directory.
 const box=$("[data-site-search]"),cards=$$("[data-site]");
 if(box&&cards.length){
   const input=$("input",box),status=$("[data-search-status]"),groups=$$("[data-cat-group]"),more=$("[data-search-more]");
@@ -168,9 +168,9 @@ if(box&&cards.length){
     for(const c of cards){const ok=words.every(w=>hay.get(c).includes(w));c.hidden=!ok;if(ok)n++}
     for(const g of groups)g.hidden=!$$("[data-site]",g).some(c=>!c.hidden);
     if(status)status.textContent=raw?(n?n+(n===1?" site matches ":" sites match ")+"\\u201c"+raw+"\\u201d.":"No site here matches \\u201c"+raw+"\\u201d."):"";
-    if(more)more.href="/keys/"+(raw?"?q="+encodeURIComponent(raw):"");
+    if(more)more.href="/get/"+(raw?"?q="+encodeURIComponent(raw):"");
   };
-  fetch("/keys/index.json").then(r=>r.ok?r.json():null).then(j=>{
+  fetch("/get/index.json").then(r=>r.ok?r.json():null).then(j=>{
     if(!j)return;
     for(const c of cards){const s=j.sites[c.dataset.site];
       if(s)hay.set(c,hay.get(c)+" "+[s.name,s.category,s.envVar,...(s.aliases||[])].join(" ").toLowerCase())}
@@ -442,23 +442,43 @@ pre.code code{white-space:pre}
 /* key page */
 .kp{padding-bottom:56px}
 .kp h1{margin:0 0 8px;font:800 clamp(30px,4.4vw,44px)/1.08 var(--ks-font);letter-spacing:-.03em}
-.kp .sub{font-size:17px;color:var(--ks-muted);margin:0 0 28px;max-width:62ch}
-.cols{display:grid;grid-template-columns:260px minmax(0,1fr);gap:36px;align-items:start}
-.cols>.main{grid-column:2;grid-row:1}.cols>.rail{grid-column:1;grid-row:1}
+.kp-top{display:grid;grid-template-columns:minmax(0,1fr);gap:24px;margin:14px 0 24px}
+.kp-what h2{font:800 22px/1.25 var(--ks-font);margin:0 0 8px;letter-spacing:-.015em;color:var(--ks-ink)}
+.kp-what .lead{font-size:19px;line-height:1.5;color:var(--ks-ink);margin:0;max-width:46ch}
+.kp-what p{margin:10px 0 0;max-width:62ch}
+.tags{list-style:none;display:flex;flex-wrap:wrap;gap:8px;padding:0;margin:16px 0 20px}
+.tags li{border:1px solid var(--ks-line);border-radius:var(--ks-radius-pill);padding:3px 12px;font:600 13px var(--ks-font);color:var(--ks-ink);background:var(--ks-surface-1)}
+.kp-what .cmd{border-radius:14px;max-width:480px;min-height:52px;padding:8px 8px 8px 18px}
+.kp-what .cmd code::before{content:""}
+.kp-what .cmd-note{font-size:14px;line-height:1.5;color:var(--ks-muted);margin:10px 0 0;max-width:480px}
+.does{border:1px solid var(--ks-line);border-radius:var(--ks-radius-lg);background:var(--ks-surface-1);padding:20px 22px}
+.does h2{font:800 17px/1.3 var(--ks-font);margin:0 0 14px;color:var(--ks-ink)}
+.ticks{list-style:none;margin:0;padding:0;display:grid;gap:9px}
+.ticks li{display:flex;align-items:center;gap:10px;font:600 15px var(--ks-font);color:var(--ks-ink)}
+.ticks .mk{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;font-size:12px;line-height:1;background:var(--ks-ok-tint);color:var(--ks-ok);flex:none}
+.ticks li.off{color:var(--ks-muted);font-weight:500}
+.ticks li.off .mk{background:var(--ks-surface-0);color:var(--ks-muted);border:1px solid var(--ks-line)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.does-note{font-size:13.5px;line-height:1.5;color:var(--ks-muted);margin:14px 0 0}
+.does-note+.does-note{margin-top:8px}
+@media(min-width:900px){.kp-top{grid-template-columns:minmax(0,1.5fr) minmax(280px,1fr);gap:56px;align-items:start}}
+.rail{border:1px solid var(--ks-line);border-radius:var(--ks-radius-lg);background:var(--ks-surface-1);margin:0 0 44px}
+.rail dl{margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.rail dl>div{padding:14px 18px}
+@media(min-width:900px){.rail dl{grid-template-columns:repeat(4,minmax(0,1fr))}.rail dl>div+div{border-left:1px solid var(--ks-line)}}
 .price{margin:0 0 12px;display:grid;gap:10px}.price>div{display:grid;grid-template-columns:140px minmax(0,1fr);gap:12px}
 .price dt{font-weight:600;color:var(--ks-ink)}.price dd{margin:0}
-.asof{font-size:13.5px;color:var(--ks-muted)}#faq h3{font-size:17px;margin:18px 0 4px}
-.rail{border:1px solid var(--ks-line);border-radius:var(--ks-radius-lg);padding:18px;background:var(--ks-surface-1);position:sticky;top:84px}
-.rail dl{margin:0;display:grid;gap:14px}
+.asof{font-size:13.5px;color:var(--ks-muted)}#faq h3{font-size:16px;margin:0 0 4px}
+.qa{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:20px 32px}.qa p{margin:0;font-size:15px}
 .rail dt{font:var(--ks-text-label);letter-spacing:.08em;text-transform:uppercase;color:var(--ks-muted)}
 .rail dd{margin:3px 0 0;font:600 14.5px/1.45 var(--ks-font);color:var(--ks-ink)}
 .rail dd small{display:block;font-weight:400;color:var(--ks-muted);font-size:13px;margin-top:2px}
 .rail dd a{overflow-wrap:anywhere}
 .rail .lim{display:block;font-weight:400;font-size:13.5px;color:var(--ks-text);overflow-wrap:anywhere}
 .free{display:inline-block;background:var(--ks-ok-tint);color:var(--ks-ok);border-radius:var(--ks-radius-pill);padding:1px 9px;font:700 12px/1.6 var(--ks-font);margin-right:4px;vertical-align:1px}
-.main{min-width:0}
-.main>section{scroll-margin-top:84px}
-.main>section+section{margin-top:44px}
+.main{min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:40px 56px}
+.main>section{scroll-margin-top:84px;min-width:0}
+@media(min-width:900px){.main{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}.main>section:nth-child(n+3){grid-column:1/-1}}
 .main h2{font:800 24px/1.25 var(--ks-font);color:var(--ks-ink);margin:0 0 12px;letter-spacing:-.015em}
 .main p{margin:10px 0 0;max-width:68ch}
 .main ol.steps{margin:8px 0 0;padding-left:22px;font-size:15.5px}
@@ -555,11 +575,8 @@ th{font:var(--ks-text-label);text-transform:uppercase;letter-spacing:.08em;color
 @media (min-width:901px){.docs-side summary{display:none}}
 .docs-side summary{cursor:pointer;font-weight:700;color:var(--ks-ink);padding:6px 8px}
 @media (max-width:900px){
- .cols{grid-template-columns:minmax(0,1fr);gap:24px}
- .cols>.main,.cols>.rail{grid-column:1;grid-row:auto}
  .price>div{grid-template-columns:minmax(0,1fr);gap:2px}
  .key-head,.kp .sub{max-width:100%}
- .rail{position:static}
  .dir-layout{grid-template-columns:1fr;gap:16px}
  .dir-cats{position:static;flex-direction:row;flex-wrap:wrap;gap:6px}
  .dir-cats a{border:1px solid var(--ks-line);border-radius:var(--ks-radius-pill);gap:8px;padding:5px 12px;font-size:14px}

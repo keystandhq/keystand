@@ -316,7 +316,7 @@ create click unless the human approved a key on that account** (or `mint_approva
 
 - `deno task site` builds `site/dist` with `site/build.ts` (zero deps; target `https://keystand.dev` on GitHub Pages,
   `SITE_URL` overrides): one page per `site/data/<site>.json`, joined with its brief and recipe level/date (never recipe
-  notes), plus `llms.txt`, `keys/index.json` and a `.md` twin of every page. `site/docs.ts` renders `/docs/` from
+  notes), plus `llms.txt`, `get/index.json` and a `.md` twin of every page (a key page lives at `/get/<site>/`, mirroring `keystand get <site>`; `_redirects` sends the old `/keys/` URLs there). `site/docs.ts` renders `/docs/` from
   `docs/*.md` and the CLI usage block (a test fails if a command has no entry); `site/lib.ts` holds the layout and
   the styles from `design/tokens.css`; `/terms/` comes from `legal/terms.md`.
 - Key pages: the how-to question is answered with at most 6 one-line manual steps, then always the Keystand command;

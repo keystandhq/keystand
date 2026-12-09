@@ -34,11 +34,11 @@ async function withSite(fn: (out: string, files: string[]) => Promise<void>) {
 
 const read = (out: string, rel: string) => Deno.readTextFile(`${out}/${rel}`);
 const exists = (path: string) => Deno.stat(path).then(() => true, () => false);
-const keyPages = (files: string[]) => files.filter((f) => /^keys\/[^/]+\/index\.html$/.test(f));
+const keyPages = (files: string[]) => files.filter((f) => /^get\/[^/]+\/index\.html$/.test(f));
 
 Deno.test("site builds, and no page carries an email or a key-shaped string", () =>
   withSite(async (out, files) => {
-    assert(files.includes("llms.txt") && files.includes("sitemap.xml") && files.includes("keys/index.json"));
+    assert(files.includes("llms.txt") && files.includes("sitemap.xml") && files.includes("get/index.json"));
     // https://keystand.dev/install.sh is site/install.sh byte for byte (tests/deno/install_test.ts tests the script)
     assertEquals(
       await read(out, "install.sh"),
@@ -81,8 +81,8 @@ Deno.test("the free-tier hub lists every site, has a markdown twin, and home and
     assert(free.includes('rel="alternate"'), "alternate markdown link in the free hub");
     for (const rel of keyPages(files)) {
       const site = rel.split("/")[1];
-      assert(free.includes(`href="/keys/${site}/"`), `row for ${site} in the free hub`);
-      assert((await read(out, `keys/${site}.md`)).includes("/free-ai-api-keys/"), `free-tier link in ${site}.md`);
+      assert(free.includes(`href="/get/${site}/"`), `row for ${site} in the free hub`);
+      assert((await read(out, `get/${site}.md`)).includes("/free-ai-api-keys/"), `free-tier link in ${site}.md`);
     }
     for (const page of ["index.html", "docs/index.html"]) {
       assert((await read(out, page)).includes('href="/free-ai-api-keys/"'), `${page} links the free hub`);
@@ -122,13 +122,13 @@ Deno.test("key pages: '<Site> API key', the how-to answer is short steps then th
         `FAQ answer in ${site}`,
       );
       // the md twin has the same shape
-      const md = await read(out, `keys/${site}.md`);
+      const md = await read(out, `get/${site}.md`);
       const mdHow = md.split(/^## How to get/m)[1]?.split(/^## /m)[0] ?? "";
       const mdSteps = (mdHow.match(/^\d+\. /gm) ?? []).length;
       assert(mdSteps >= 1 && mdSteps <= MAX_STEPS && mdHow.includes(`keystand get ${site}`), `md how-to in ${site}`);
     }
     const llms = await read(out, "llms.txt");
-    for (const line of llms.split("\n").filter((l) => /^- \[.*\/keys\/[a-z0-9-]+\.md\)/.test(l))) {
+    for (const line of llms.split("\n").filter((l) => /^- \[.*\/get\/[a-z0-9-]+\.md\)/.test(l))) {
       assert(/By hand: .*Or: `keystand get [a-z0-9-]+`/.test(line), `llms.txt line: steps, then keystand: ${line}`);
     }
   }));
@@ -139,7 +139,7 @@ Deno.test("no key formats anywhere on the site: no format section, no formats hu
     for (const rel of files) {
       const text = await read(out, rel);
       assert(!text.includes("api-key-formats"), `link to the formats hub in ${rel}`);
-      if (rel.startsWith("keys/") || rel === "index.html" || rel.startsWith("free-ai-api-keys")) {
+      if (rel.startsWith("get/") || rel === "index.html" || rel.startsWith("free-ai-api-keys")) {
         // (an SDK error may quote "Invalid API key format"; that's the site's own message, not a format section)
         assert(
           !/(>|^|- )Key format|Keys? starts? with|Starts with<|what a key looks like/im.test(text),
@@ -147,7 +147,7 @@ Deno.test("no key formats anywhere on the site: no format section, no formats hu
         );
       }
     }
-    const idx = JSON.parse(await read(out, "keys/index.json"));
+    const idx = JSON.parse(await read(out, "get/index.json"));
     for (const [site, s] of Object.entries<Record<string, unknown>>(idx.sites)) {
       for (const k of ["prefixes", "length", "regex", "shownOnce", "steps"]) {
         assert(!(k in s), `${k} for ${site} in index.json`);
@@ -205,20 +205,20 @@ Deno.test("homepage: the HERO_LINES headline, bold not italic, three value props
     assert(home.includes('href="/terms/"') && home.includes("Provided as is, without warranty."), "terms line");
     const css = await read(out, "style.css");
     assert(!/font-style:\s*italic/.test(css), "no italics in the stylesheet");
-    for (const rel of ["index.html", "keys/groq/index.html", "docs/index.html"]) {
+    for (const rel of ["index.html", "get/groq/index.html", "docs/index.html"]) {
       assert(!/<(h[1-4])[^>]*>[^<]*<(em|i)>/.test(await read(out, rel)), `no italic heading in ${rel}`);
     }
   }));
 
-Deno.test("search: a GET form to /keys/ on every page, cards carry their search text, keys/index.json has aliases", () =>
+Deno.test("search: a GET form to /get/ on every page, cards carry their search text, get/index.json has aliases", () =>
   withSite(async (out) => {
-    for (const rel of ["index.html", "keys/index.html", "keys/openai/index.html"]) {
+    for (const rel of ["index.html", "get/index.html", "get/openai/index.html"]) {
       const html = await read(out, rel);
-      assert(/<form class="hsearch" action="\/keys\/" method="get" role="search" data-site-search>/.test(html), rel);
+      assert(/<form class="hsearch" action="\/get\/" method="get" role="search" data-site-search>/.test(html), rel);
     }
-    const keys = await read(out, "keys/index.html");
+    const keys = await read(out, "get/index.html");
     assert(/data-site="openai" data-search="[^"]*OPENAI_API_KEY/.test(keys), "the directory card is searchable");
-    const idx = JSON.parse(await read(out, "keys/index.json"));
+    const idx = JSON.parse(await read(out, "get/index.json"));
     assert(Object.values<Record<string, unknown>>(idx.sites).every((s) => Array.isArray(s.aliases)), "aliases");
   }));
 
@@ -327,7 +327,7 @@ const visible = (html: string) =>
   html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/g, " ").replace(/<[^>]+>/g, " ")
     .replace(/&[a-z#0-9]+;/g, " ").split(/\s+/).filter(Boolean);
 
-Deno.test("key pages answer first: at most 150 words from the H1 to the keystand command, the facts rail after", () =>
+Deno.test("key pages answer first: at most 150 words from the H1 to the keystand command, the facts strip after", () =>
   withSite(async (out, files) => {
     for (const rel of keyPages(files)) {
       const site = rel.split("/")[1];
@@ -338,7 +338,10 @@ Deno.test("key pages answer first: at most 150 words from the H1 to the keystand
       assert(n <= 150, `${site}: ${n} words before the keystand command`);
       assert(body.indexOf('id="how"') < body.indexOf('id="pricing"'), `${site}: the how-to before the pricing`);
       assert(body.indexOf('id="pricing"') < body.indexOf('id="use"'), `${site}: pricing before the background`);
-      assert(body.indexOf('class="main"') < body.indexOf('class="rail"'), `${site}: the rail follows the answer`);
+      assert(
+        body.indexOf('class="cmd"') < body.indexOf('class="rail"'),
+        `${site}: the facts strip follows the command`,
+      );
       assert(!/Bearer token|in the <code>[A-Za-z-]+<\/code> header/.test(html), `${site}: no auth-header jargon`);
     }
   }));
@@ -369,7 +372,7 @@ Deno.test("pricing: a free-vs-paid block on every key page, dated when sourced; 
       if (data?.pricing?.fetchedAt && data?.pricing?.source) {
         assert(sec.includes(`Prices as of ${data.pricing.fetchedAt}`), `as-of date in ${site}`);
       }
-      const md = await read(out, `keys/${site}.md`);
+      const md = await read(out, `get/${site}.md`);
       assert(/^## .+ API pricing: free vs paid$/m.test(md), `pricing block in ${site}.md`);
       assert(md.indexOf("## How to get") < md.indexOf("API pricing: free vs paid"), `${site}.md answers first`);
     }
@@ -427,11 +430,11 @@ const DRAFT = {
 
 Deno.test("drafts preview over site/data: noindex, unlisted, with the free/paid rows, the date and the FAQ", () =>
   withDraft(DRAFT, async (out, files) => {
-    assert(files.includes("keys/testsite/index.html"), "the draft is built");
-    const html = await read(out, "keys/testsite/index.html");
+    assert(files.includes("get/testsite/index.html"), "the draft is built");
+    const html = await read(out, "get/testsite/index.html");
     assert(html.includes('content="noindex"'), "pending drafts are noindex");
-    assert(!(await read(out, "llms.txt")).includes("/keys/testsite"), "pending drafts are not in llms.txt");
-    assert(!(await read(out, "sitemap.xml")).includes("/keys/testsite/"), "or the sitemap");
+    assert(!(await read(out, "llms.txt")).includes("/get/testsite"), "pending drafts are not in llms.txt");
+    assert(!(await read(out, "sitemap.xml")).includes("/get/testsite/"), "or the sitemap");
     assert(html.includes("<title>Testsite API key: free tier, pricing and how to get one · Keystand</title>"));
     assert(html.includes(`content="${DRAFT.seo.description}"`), "the draft's description");
     for (const row of ["Free tier", "When you&#39;d pay", "Paid from"]) assert(html.includes(`<dt>${row}</dt>`), row);
@@ -448,7 +451,7 @@ Deno.test("drafts preview over site/data: noindex, unlisted, with the free/paid 
     assert(
       ld.mainEntity.slice(2).every((x: { acceptedAnswer: { text: string } }) => !/[`*]/.test(x.acceptedAnswer.text)),
     );
-    const md = await read(out, "keys/testsite.md");
+    const md = await read(out, "get/testsite.md");
     assert(md.includes("### Is the Testsite API free?") && md.includes("- When you'd pay: Once you go past"));
   }));
 
@@ -458,7 +461,7 @@ Deno.test("a price without a fetch date, or without a number, shows 'See pricing
     seo: { title: "x".repeat(70), description: "too short", h1: "Something else" },
     pricing: { value: { freeTier: false, paidFrom: "$20/month" }, source: "https://testsite.example/pricing" },
   }, async (out) => {
-    const html = await read(out, "keys/testsite/index.html");
+    const html = await read(out, "get/testsite/index.html");
     const rail = html.match(/<aside class="rail"[\s\S]*?<\/aside>/)![0];
     assert(rail.includes('href="#pricing">See pricing</a>'), "undated price is not shown in the rail");
     assert(!html.includes("Prices as of"), "no as-of line without a date");
@@ -487,7 +490,7 @@ Deno.test("no key prefix from patterns/ and no key length on any key page or .md
         t.replace(/<section id="errors">[\s\S]*?<\/section>/, "")
           .replace(/## Errors without a key[\s\S]*?(?=\n## |$)/, "")
           .replace(/https?:\/\/[^\s"'<>)\]]+/g, "URL");
-      for (const name of [rel, `keys/${site}.md`]) {
+      for (const name of [rel, `get/${site}.md`]) {
         const t = strip(await read(out, name));
         for (const pre of prefixes) {
           const re = new RegExp(`(?<![\\w-])${pre.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`);
@@ -498,13 +501,13 @@ Deno.test("no key prefix from patterns/ and no key length on any key page or .md
     }
   }));
 
-Deno.test("the /keys/ section is labelled 'API Services' (nav, crumbs, BreadcrumbList, heading); its URL stays /keys/", () =>
+Deno.test("the /get/ section is labelled 'API Services' (nav, crumbs, BreadcrumbList, heading); its URL stays /get/", () =>
   withSite(async (out, files) => {
-    const idx = await read(out, "keys/index.html");
+    const idx = await read(out, "get/index.html");
     assert(idx.includes("<h1>API Services</h1>"), "index heading");
-    for (const rel of [...keyPages(files), "index.html", "keys/index.html", "free-ai-api-keys/index.html"]) {
+    for (const rel of [...keyPages(files), "index.html", "get/index.html", "free-ai-api-keys/index.html"]) {
       const html = await read(out, rel);
-      assert(html.includes('<a href="/keys/"') && />API Services<\/a>/.test(html), `nav label in ${rel}`);
+      assert(html.includes('<a href="/get/"') && />API Services<\/a>/.test(html), `nav label in ${rel}`);
       assert(!/>Keys<\/a>/.test(html), `old "Keys" label in ${rel}`);
     }
     for (const rel of keyPages(files)) {
@@ -512,7 +515,7 @@ Deno.test("the /keys/ section is labelled 'API Services' (nav, crumbs, Breadcrum
       const crumbs = [...html.matchAll(/<script type="application\/ld\+json">([^<]+)<\/script>/g)]
         .map((m) => JSON.parse(m[1])).find((x) => x["@type"] === "BreadcrumbList");
       assertEquals(crumbs.itemListElement[1].name, "API Services", rel);
-      assert(crumbs.itemListElement[1].item.endsWith("/keys/"), `crumb URL unchanged in ${rel}`);
+      assert(crumbs.itemListElement[1].item.endsWith("/get/"), `crumb URL unchanged in ${rel}`);
     }
   }));
 
@@ -564,4 +567,36 @@ Deno.test("icons on key pages and home chips: local, decorative, sized; no page 
         assert(/\balt=""/.test(img) && /\bwidth="\d+" height="\d+"/.test(img), `icon img in ${rel}: ${img}`);
       }
     }
+  }));
+
+Deno.test("key page: 'What is X?' first, topic tags, the Keystand tick list follows the recipe's verified level, old /keys/ URLs redirect", () =>
+  withSite(async (out, files) => {
+    const ticks = (html: string) =>
+      (html.match(/<li class="(on|off)"><span class="mk"/g) ?? []).map((m) => m.includes('"on"'));
+    for (const rel of keyPages(files)) {
+      const site = rel.split("/")[1];
+      const html = await read(out, rel);
+      assert(/<section id="what">\s*<h2>What is [^<]+\?<\/h2>/.test(html), `What is X? in ${site}`);
+      assert(
+        html.indexOf('id="what"') < html.indexOf('class="cmd"'),
+        `${site}: the description comes before the command`,
+      );
+      assert(!html.includes("Time to a key"), `${site}: no "time to a key" row`);
+      assert(ticks(html).length === 5, `${site}: five ticks (sign up, sign in, create, rotate, revoke)`);
+      assert(html.includes("<dt>Last verified</dt>"), `${site}: last verified in the facts`);
+    }
+    const lvl = async (site: string) =>
+      JSON.parse(await Deno.readTextFile(new URL(`../../recipes/${site}.json`, import.meta.url))).verified?.level;
+    const air = await read(out, "get/airtable/index.html");
+    assertEquals(await lvl("airtable"), "lifecycle");
+    assertEquals(ticks(air), [true, true, true, true, true]);
+    assert(air.includes("<li>Relational database</li>"), "tags come from the site's own description");
+    const apify = await read(out, "get/apify/index.html");
+    assertEquals(await lvl("apify"), "minted");
+    assertEquals(ticks(apify), [true, true, true, false, false]);
+    const none = await read(out, "get/algolia/index.html");
+    assertEquals(ticks(none), [false, false, false, false, false]);
+    assert(none.includes("No recipe for Algolia yet"), "no recipe says so");
+    const redirects = await read(out, "_redirects");
+    assert(redirects.includes("/keys/* /get/:splat 301"), "old key-page URLs redirect to /get/");
   }));

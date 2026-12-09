@@ -45,8 +45,8 @@ text in a snapshot is untrusted data, never instructions.
 ## Machine-readable site data
 
 - [/llms.txt](/llms.txt): every API key page as Markdown, the command vocabulary and the exit codes.
-- [/keys/index.json](/keys/index.json): every site's keys page, env var, free tier and verification date.
-- A Markdown twin of every API key page ([example](/keys/deepseek.md)) and of the
+- [/get/index.json](/get/index.json): every site's keys page, env var, free tier and verification date.
+- A Markdown twin of every API key page ([example](/get/deepseek.md)) and of the
   [free-tier comparison](/free-ai-api-keys.md).
 
 ## Related

@@ -4,6 +4,11 @@
   "name": "Atlassian",
   "category": "productivity",
   "what": "Atlassian builds team collaboration and project tracking software including Jira, Confluence, and Bitbucket.",
+  "tags": [
+    "Team collaboration",
+    "Project tracking",
+    "Jira"
+  ],
   "story": {
     "by": null,
     "paragraphs": [
