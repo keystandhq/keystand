@@ -30,6 +30,8 @@ export interface DryOpts {
   isNew?: boolean;
   perms?: string[];
   scope?: perms.Scope;
+  /** Cloudflare: the raw --perm/--scope/--preset words (its own code plans them when it mints) */
+  cfAsk?: string[];
   label?: string | null;
   id?: string | null;
   profile?: string | null;
@@ -299,6 +301,11 @@ export async function dryGetReport(o: DryOpts): Promise<Obj> {
   const ents = await new Ledger(join(o.home, "ledger.json")).load();
   const every = ents.filter((e) => e.site === site && e.status === "active");
   let active = every.filter((e) => perms.matches(e, P, S));
+  const cfAsked = (o.cfAsk ?? []).length > 0;
+  if (cfAsked) { // the permission list is planned at mint time; a key is reused only if its recorded permissions cover it
+    rep.want = { ...(rep.want ?? {}), asked: o.cfAsk };
+    active = [];
+  }
   if (label !== null) active = active.filter((e) => e.label === label);
   if (kid !== null) {
     const hits = ents.filter((x) => isObj(x) && String(x.id ?? "").startsWith(kid));
@@ -323,6 +330,10 @@ export async function dryGetReport(o: DryOpts): Promise<Obj> {
   }
   const reuse = active.length > 0 && !o.isNew;
   rep.wouldDo = reuse ? "reuse (checks the stored key first; mints only if it doesn't work)" : "mint a new key";
+  if (cfAsked && !reuse) {
+    rep.wouldDo +=
+      " (Cloudflare plans the exact permissions at mint time; an existing key is reused only if its recorded permissions cover them)";
+  }
   if (reuse && active.length > 1) {
     rep.wouldDo = "refuse: several keys match (ambiguous)";
     rep.candidates = active.map(candidate);

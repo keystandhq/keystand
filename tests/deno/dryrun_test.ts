@@ -160,3 +160,53 @@ Deno.test("get --dry-run: keyrack.dryrun/1 matches Python (frozen) for every rec
   await Deno.remove(home, { recursive: true });
   await Deno.remove(project, { recursive: true });
 });
+
+Deno.test("get cloudflare --dry-run: --preset, 32-hex ids and Cloudflare permission names are not rejected or mis-matched", async () => {
+  const home = await Deno.makeTempDir({ prefix: "keystand-deno-dryrun-cf-" });
+  await Deno.mkdir(`${home}/.keystand`, { recursive: true, mode: 0o700 });
+  const mk = (id: string, label: string) => ({
+    v: 2,
+    id,
+    site: "cloudflare",
+    status: "active",
+    label,
+    hint: "cfut_abc…wxyz",
+    sha256: id[0].repeat(64),
+    createdAt: "2026-12-01T00:00:00+00:00",
+    account: "someone@example.com",
+    perms: ["dns:edit"],
+    scope: { account: "e850db89" },
+    permsSource: "cloudflare-api",
+    pointers: [{ store: "keychain", loc: `cloudflare:${id}`, scope: {}, at: "2026-12-01T00:00:00+00:00" }],
+  });
+  await Deno.writeTextFile(
+    `${home}/.keystand/ledger.json`,
+    JSON.stringify([mk("a1a1a1a1a1a1", "one"), mk("b2b2b2b2b2b2", "two")]) + "\n",
+  );
+  const fake = await fakeTools(home);
+  const env = {
+    HOME: home,
+    PATH: fake.path,
+    LANG: "C.UTF-8",
+    KEYSTAND_NEXT_PORT: String(deadPort()),
+    KEYSTAND_DEV: "1",
+  };
+  const run = async (...a: string[]) => {
+    const r = await runEnv(
+      Deno.execPath(),
+      ["run", "-A", "--quiet", `${ROOT}/src/cli/main.ts`, "get", "cloudflare", "--dry-run", ...a],
+      env,
+      home,
+    );
+    return JSON.parse(r.stdout);
+  };
+  const id32 = "e850db897305224a050187c5bce43dce";
+  const a = await run("--preset", "master", "--scope", `account=${id32}`);
+  assert(!a.problems.some((p: string) => p.includes("scope") || p.includes("invalid")), JSON.stringify(a)); // (the dead port only says: start the helper)
+  assert(String(a.wouldDo).startsWith("mint a new key"), a.wouldDo);
+  assertEquals(a.want.asked, [`account=${id32}`, "preset=master"]);
+  const b = await run("--perm", "Workers R2 Storage Read", "--scope", "ttl=1d");
+  assert(!b.problems.some((p: string) => p.includes("scope") || p.includes("invalid")), JSON.stringify(b));
+  assert(String(b.wouldDo).startsWith("mint a new key"), b.wouldDo);
+  await Deno.remove(home, { recursive: true });
+});

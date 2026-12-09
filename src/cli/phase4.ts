@@ -179,8 +179,10 @@ export async function cmdGet(c: Ctx, pos: string[], f: Flags, m: Multi): Promise
   const label = str(f, "--label"), kid = str(f, "--id");
   let P: string[] = [], S: perms.Scope = {};
   try {
-    P = perms.parsePerms(m["--perm"]);
-    S = perms.parseScope(m["--scope"]);
+    if (site !== "cloudflare") { // Cloudflare's own parser checks its --perm/--scope (account and zone ids are 32 hex)
+      P = perms.parsePerms(m["--perm"]);
+      S = perms.parseScope(m["--scope"]);
+    }
     if (label !== null && kid !== null) throw new Error("give --label or --id, not both");
     if (kid !== null && f["--new"]) throw new Error("--id picks an existing key; it can't be combined with --new");
     if (label !== null && !labels.shapeOk(label)) {

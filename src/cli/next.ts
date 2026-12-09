@@ -503,9 +503,12 @@ export async function cmdGetDry(
     return 2;
   }
   let P: string[] = [], S: perms.Scope = {};
+  const cfAsk = site === "cloudflare" ? [...(multi["--perm"] ?? []), ...(multi["--scope"] ?? [])] : [];
   try {
-    P = perms.parsePerms(multi["--perm"]);
-    S = perms.parseScope(multi["--scope"]);
+    if (site !== "cloudflare") { // Cloudflare's own parser checks its --perm/--scope/--preset when it plans the mint
+      P = perms.parsePerms(multi["--perm"]);
+      S = perms.parseScope(multi["--scope"]);
+    }
   } catch (x) {
     if (!(x instanceof perms.PermsError)) throw x;
     c.out(
@@ -528,6 +531,7 @@ export async function cmdGetDry(
     isNew: !!flags["--new"],
     perms: P,
     scope: S,
+    cfAsk: s("--preset") ? [...cfAsk, `preset=${s("--preset")}`] : cfAsk,
     label: s("--label"),
     id: s("--id"),
     profile: s("--profile") ?? env("PROFILE") ?? null,
