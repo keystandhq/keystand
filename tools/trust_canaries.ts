@@ -84,10 +84,10 @@ export const CANARIES: Canary[] = [
   },
   {
     id: "runner-argv",
-    title: "the store runner stops refusing a key on a command line (unless a store says so)",
+    title: "the store runner stops refusing a key on a command line (unless the argument is very long)",
     file: "src/helper/stores/runner.ts",
-    find: `if (!o.argvSecretOk && raws.some((r) => a.includes(r)))`,
-    replace: `if (o.argvSecretOk === false && raws.some((r) => a.includes(r)))`,
+    find: `    if (raws.some((r) => a.includes(r))) {\n`,
+    replace: `    if (a.length > 4096 && raws.some((r) => a.includes(r))) {\n`,
     claim: "subprocess-rules",
     auditCatches: "tripwires",
   },

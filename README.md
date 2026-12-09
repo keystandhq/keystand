@@ -55,11 +55,13 @@ agent ──`keystand get virlo`──▶ helper (127.0.0.1:8798) ◀──long-
 
 ## Privacy and safety
 
-- **Keys go safely into your chosen vault**, through the helper on your computer. Your agent gets the variable name,
-  never the value. `.env`: supported, but any agent that can read files can read it. Prefer a vault.
+- **Keys go safely into your chosen vault**, through the helper on your computer, and to the issuing site's own API
+  to check the key works. Your agent gets the variable name, never the value. `.env`: supported, but any agent that
+  can read files can read it. Prefer the Keychain or a vault.
 - **Telemetry is anonymous and never touches a key.** It reports what broke and where it failed, so it can be fixed
   quickly: the command, an official site's name, how it ended, Keystand's fixed error code, the kinds of page a run
-  went through, rough timings, plus the Keystand version, OS, browser kind and store type. No keys, accounts, URLs,
+  went through, how it signed in and why that stopped, step and retry counts, rough timings, whether it was your first
+  key, plus the Keystand version, OS, browser kind, store type and a rough install age. No keys, accounts, URLs,
   page text, IP address or any id. Only the `keystand` CLI sends it, at most once a day; the extension and the helper
   send nothing. See it: `keystand telemetry show`. Off: `keystand settings set anonymous_telemetry off`,
   `KEYSTAND_TELEMETRY=0` or `DO_NOT_TRACK=1`. Details: [docs/telemetry.md](docs/telemetry.md).
@@ -80,7 +82,9 @@ agent ──`keystand get virlo`──▶ helper (127.0.0.1:8798) ◀──long-
   | click a delete button in drive mode / save a flagged recipe | `delete_click_approval` / `recipe_review` | asks you in the popup |
 
   Loosening any of these needs you at a real terminal typing `yes`; agents, flags, env vars and project files can only
-  tighten. Never settings: CAPTCHAs, passwords, payments, phone or passkey codes, and showing a key to the agent.
+  tighten. (They live in `~/.keystand/config.json`: a program running as you that edits it directly is inside that
+  trust, as it is for everything on your account.) Never settings: CAPTCHAs, passwords, payments, phone or passkey
+  codes, and showing a key to the agent.
 
 ## Set up (5 min)
 

@@ -3,30 +3,8 @@
   "format": "keystand.claims/1",
   "updated": "2026-12-09",
   "about": "What Keystand says about its own safety, one claim at a time, each with where to check it. Do not trust these: verify them (AUDIT.md). The `allow` lists are what `deno task audit` compares the source against; anything it finds that is not listed fails the audit.",
-  "pendingBranches": {
-    "trust-fixes": "Manifest says keys go to the user's chosen vault (not 'only to your own computer'); a note that .env is supported but readable by any agent with file access; the Infisical default host added to the compiled allowlist; README privacy, telemetry and settings section.",
-    "stores-no-argv": "The Netlify and Latchkey stores stop putting the key on a command line (the last argvSecretOk sites).",
-    "supply-chain": "Release checksums are signed and releases carry build attestations; SECURITY.md 'Verifying Keystand'."
-  },
+  "pendingBranches": {},
   "knownIssues": [
-    {
-      "id": "infisical-default-host",
-      "issue": "The Infisical store defaults to us.infisical.com, but the compiled binaries only allow app.infisical.com, so the default fails closed (a request Deno refuses), not open.",
-      "claim": "net-cli-helper",
-      "fixedBy": "trust-fixes"
-    },
-    {
-      "id": "argv-stores",
-      "issue": "Two opt-in stores (Netlify, Latchkey) pass the key on a command line, where other processes of the same user can read it; refused unless the global config sets allow_argv_secrets: true.",
-      "claim": "subprocess-rules",
-      "fixedBy": "stores-no-argv"
-    },
-    {
-      "id": "manifest-wording",
-      "issue": "The extension manifest's description says keys go 'only to your own computer'; a key also goes to the vault the user chose (which may be a cloud service) and to the issuing site's API for a check.",
-      "claim": "key-destinations",
-      "fixedBy": "trust-fixes"
-    },
     {
       "id": "baseline-password-fields",
       "issue": "The mint baseline (extension/engine.js doStep, window.__ksBaseline) collects key-like strings from every input, password fields included, in the extension's isolated world for the run. Nothing is sent or stored, but a password field should be skipped. Found by the Codex trust-eval run on 6499dbe.",
@@ -45,7 +23,7 @@
           "src/helper/check.ts checkKey",
           "src/helper/feedpull.ts",
           "src/core/telemetry.ts (send) and src/core/telemetry_schema.ts ENDPOINT",
-          "src/helper/stores/base.ts (REST stores' fetchFn), render.ts, infisical.ts, vault.ts",
+          "src/helper/stores/base.ts (REST stores' fetchFn), render.ts, infisical.ts, netlify.ts, vault.ts",
           "src/helper/apimint/cloudflare.ts, src/helper/apimint.ts (a recipe's apiSteps: create a key through the site's API, URLs on the recipe's domains), src/helper/sitekeys.ts (whoami)"
         ],
         "grep": ["fetch\\(|fetchFn\\(|Deno\\.serve|WebSocket in src/"],
@@ -59,8 +37,7 @@
         "Store CLIs you configure (1Password's op, gh, vercel, aws, ...) make their own connections; Keystand runs them but does not control where they connect.",
         "Running from source with `deno run -A` (development) has no network allowlist; the allowlist is enforced in the compiled binaries.",
         "A key check sends the key to the issuing provider's own API (the same service that issued it), on the recipe's domains."
-      ],
-      "dependsOn": ["trust-fixes"]
+      ]
     },
     {
       "id": "net-extension",
@@ -110,8 +87,7 @@
         "If you choose the .env store, the key is in a plain file in your project (0600, gitignored); any agent that can read files there can read it. Prefer the Keychain or a vault when an agent works in that folder.",
         "Masking of page snapshots is pattern-based: a key in a format no pattern knows could be shown masked less well.",
         "An agent running as your user can read anything you can (Keychain prompts aside); Keystand keeps the value out of its own output, it cannot sandbox the agent."
-      ],
-      "dependsOn": ["trust-fixes"]
+      ]
     },
     {
       "id": "key-destinations",
@@ -134,8 +110,7 @@
         "A cloud vault you choose (1Password, Doppler, AWS, ...) stores the key on that vendor's servers: that is the point of choosing it.",
         "If the Keychain is off or fails too, the run reports that the key could not be saved anywhere readable (src/helper/flow.ts safetyNet); before a mint, Keystand refuses when no store that can read a key back is ready.",
         "A revoke job can carry the key (or its last characters) from the helper to the extension over 127.0.0.1 so the extension can find the right row; it is never shown to the page or the agent."
-      ],
-      "dependsOn": ["trust-fixes"]
+      ]
     },
     {
       "id": "ext-no-remote-code",
@@ -253,26 +228,27 @@
       "verify": {
         "read": [
           "src/helper/stores/runner.ts runCli, withSecretFile",
+          "src/helper/stores/latchkey.ts EMBED (the fixed program node runs; the key arrives on its stdin)",
           "src/permissions.ts STORE_CLIS (the compiled --allow-run list)",
           "src/helper/recovery.ts and src/cli/dryrun.ts (Keychain reads and readiness checks: same rules, no secret)"
         ],
-        "grep": ["Deno\\.Command in src/ (three sites)", "argvSecretOk: true (the opt-in argv stores)"],
+        "grep": ["Deno\\.Command in src/ (three sites)", "argvSecretOk|allow_argv_secrets in src/ (retired: no store can opt out of the argv refusal)"],
         "tests": [
           "tests/deno/stores_core_test.ts: only runner.ts spawns processes in src/helper/stores (no shell anywhere)",
-          "tests/deno/carry_config_test.ts: config: stores that take the key on argv need the global allow_argv_secrets"
+          "tests/deno/stores_contract_test.ts: registry: no store has a way to put a key on a command line",
+          "tests/deno/carry_config_test.ts: config: netlify and latchkey need no argv opt-in; the retired allow_argv_secrets is read and ignored"
         ],
         "audit": ["subprocess", "secrets", "permissions", "tripwires"]
       },
       "caveats": [
         "Binaries are found on PATH unless the global config pins an absolute path; a malicious program earlier on your PATH would be run.",
-        "Until stores-no-argv lands, the opt-in Netlify and Latchkey stores put the key on a command line (refused unless allow_argv_secrets: true)."
-      ],
-      "dependsOn": ["stores-no-argv"]
+        "The Latchkey store runs node (on the list since 2026-12-09) with a program fixed in Keystand's source (`node -e`, src/helper/stores/latchkey.ts EMBED); that program loads the latchkey package installed beside the latchkey binary on your PATH and gives it the key from stdin, so that package's code sees the key, as any store you choose does."
+      ]
     },
     {
       "id": "telemetry-anonymous",
       "title": "Anonymous usage counts",
-      "statement": "The keystand command sends anonymous usage counts at most once a day to telemetry.keystand.dev, from a fixed list of fields (command, outcome, official site name, store type, coarse timings); never a key, account, email, URL, path or ID, and you can turn it off with one command.",
+      "statement": "The keystand command sends anonymous usage counts at most once a day to telemetry.keystand.dev, from a fixed list of fields (command, outcome and Keystand's error code, official site name, store type, the kinds of page a run went through, the sign-in route and why it stopped, step and retry counts, coarse timings, version, OS, browser kind and a bucketed install age); never a key, account, email, URL, path or ID, and you can turn it off with one command.",
       "scope": ["telemetry", "cli"],
       "verify": {
         "read": [
@@ -359,7 +335,8 @@
       },
       "caveats": [
         "extension/replay.js, snapshot.js and injection.js are built from src/extension/*.ts and src/core/injection.ts (deno task build --check proves they match); they are readable, not minified.",
-        "In-page functions are serialised by Chrome's scripting API (func:, not code strings); that is how MV3 runs code in a tab."
+        "In-page functions are serialised by Chrome's scripting API (func:, not code strings); that is how MV3 runs code in a tab.",
+        "The Latchkey store's fixed Node program (src/helper/stores/latchkey.ts EMBED, run as `node -e` in a child process, not in Keystand) does one import() of your installed latchkey package's own index.js, found from the latchkey binary's real path."
       ]
     },
     {
@@ -410,15 +387,22 @@
       "statement": "The install script downloads release binaries from GitHub and refuses them unless they match the release's signed checksums, and releases carry build attestations you can check.",
       "scope": ["install"],
       "verify": {
-        "read": ["site/install.sh", "SECURITY.md 'Verifying Keystand'", "docs/release.md"],
-        "tests": ["tests/deno/install_test.ts"],
+        "read": [
+          "site/install.sh verify_sums (the pinned release key; ssh-keygen -Y verify or openssl pkeyutl -verify; fails closed)",
+          "tools/release_sign.ts RELEASE_KEYS, SECURITY.md 'Verifying Keystand', docs/release.md",
+          ".github/workflows/release.yml (build provenance attestations on tag pushes)"
+        ],
+        "tests": [
+          "tests/deno/install_test.ts: install.sh: SHA256SUMS must be signed by the pinned key, else nothing is installed",
+          "tests/deno/install_test.ts: install.sh: a wrong or missing checksum installs nothing",
+          "tests/deno/release_sign_test.ts: release sign: install.sh and SECURITY.md pin exactly RELEASE_KEYS; SECURITY.md has the feed key too"
+        ],
         "audit": []
       },
       "caveats": [
-        "On main today the checksum file comes from the same release as the binaries (no signature yet): it proves integrity in transit, not who built it.",
+        "The signature proves the checksums were signed by whoever holds the release key; it does not prove what source they built. The attestations tie each archive to a GitHub Actions run of this repo (`gh attestation verify`), which the install script does not check itself.",
         "`curl | sh` trusts keystand.dev's TLS and the script at that moment; read site/install.sh first if that matters to you."
-      ],
-      "dependsOn": ["supply-chain"]
+      ]
     }
   ],
   "allow": {
@@ -434,7 +418,8 @@
       { "host": "api.cloudflare.com", "contacted": true, "by": ["cli", "helper"], "sends": "your Cloudflare API token and token-management requests (keystand cloudflare / apiSteps)", "files": ["src/helper/apimint/cloudflare.ts"], "why": "Cloudflare API-minted tokens", "claim": "net-cli-helper" },
       { "host": "dash.cloudflare.com", "contacted": true, "by": ["browser-tab", "extension"], "sends": "opens the dashboard tab to read public account ids (on the recipe's domains)", "files": ["src/helper/apimint/cloudflare.ts", "extension/background.js"], "why": "Cloudflare account id lookup and a link", "claim": "recipes-on-domain" },
       { "host": "api.render.com", "contacted": true, "by": ["cli", "helper"], "sends": "your Render API key and the secret value (Render store)", "files": ["src/helper/stores/render.ts"], "why": "Render env-var store", "claim": "key-destinations" },
-      { "host": "us.infisical.com", "contacted": true, "by": ["cli", "helper"], "sends": "your Infisical token and the secret value (Infisical store)", "files": ["src/helper/stores/infisical.ts"], "why": "Infisical store default (see knownIssues infisical-default-host)", "claim": "key-destinations" },
+      { "host": "app.infisical.com", "contacted": true, "by": ["cli", "helper"], "sends": "your Infisical token and the secret value (Infisical store)", "files": ["src/helper/stores/infisical.ts"], "why": "INFISICAL_DEFAULT, Infisical Cloud US (EU, eu.infisical.com, is chosen in the config; both are in STORE_REST_HOSTS)", "claim": "key-destinations" },
+      { "host": "api.netlify.com", "contacted": true, "by": ["cli", "helper"], "sends": "your Netlify token, and the secret value when a deploy context is chosen (Netlify store)", "files": ["src/helper/stores/netlify.ts"], "why": "Netlify REST API (API): the env var with a context, in the HTTPS body", "claim": "key-destinations" },
       { "host": "indraneelk.github.io", "contacted": true, "by": ["helper"], "sends": "a plain GET for recipes.json and .sig (no key, no id)", "files": ["src/core/feed.ts"], "why": "FEED_URL, the signed recipe feed", "claim": "feed-signed" },
       { "host": "github.com", "contacted": false, "files": ["src/cli/port.ts", "src/generated/notices.ts", "src/helper/stores/detect.ts", "src/helper/stores/env_file.ts", "src/helper/stores/latchkey.ts", "extension/background.js", "extension/scrub.js"], "why": "links (issue forms the user opens, docs, notices) and HOOK_EXCLUDE github.com/login" },
       { "host": "keystand.dev", "contacted": false, "files": ["src/cli/setup.ts", "extension/popup.js", "extension/welcome.html"], "why": "docs links and the install command shown to the user" },
@@ -523,9 +508,8 @@
       { "file": "src/helper/stores/env_file.ts", "match": "const v = secret.revealStr();", "why": ".env line (0600 file)" },
       { "file": "src/helper/stores/infisical.ts", "match": "secretValue: secret.revealStr()", "why": "Infisical REST body" },
       { "file": "src/helper/stores/keychain.ts", "match": "hex(secret.reveal())", "why": "Keychain value, hex on stdin" },
-      { "file": "src/helper/stores/latchkey.ts", "match": "stripBytes(secret.reveal())", "why": "Latchkey header (opt-in argv store)", "dependsOn": ["stores-no-argv"] },
-      { "file": "src/helper/stores/latchkey.ts", "match": "header.revealStr()", "why": "Latchkey argv (opt-in, allow_argv_secrets)", "dependsOn": ["stores-no-argv"] },
-      { "file": "src/helper/stores/netlify.ts", "match": "secret.revealStr()", "why": "Netlify argv (opt-in, allow_argv_secrets)", "dependsOn": ["stores-no-argv"] },
+      { "file": "src/helper/stores/latchkey.ts", "match": "stripBytes(secret.reveal())", "why": "Latchkey: the Authorization header, a Secret handed to node on stdin" },
+      { "file": "src/helper/stores/netlify.ts", "match": "value: secret.revealStr()", "count": 2, "why": "Netlify REST body (a deploy context or a branch), HTTPS to api.netlify.com" },
       { "file": "src/helper/stores/op.ts", "match": "value: secret.revealStr()", "why": "1Password item JSON on stdin" },
       { "file": "src/helper/stores/pass_.ts", "match": "secret.reveal(),", "why": "pass on stdin" },
       { "file": "src/helper/stores/pass_.ts", "match": "concat(value.reveal()", "why": "pass on stdin" },
@@ -538,10 +522,7 @@
       { "file": "src/helper/stores/supabase.ts", "match": "sha256Hex(secret.reveal())", "why": "hash only" },
       { "file": "src/helper/stores/vault.ts", "match": "value: secret.revealStr()", "why": "Vault REST body" }
     ],
-    "argvSecretOk": [
-      { "file": "src/helper/stores/latchkey.ts", "match": "argvSecretOk: true", "why": "opt-in only (allow_argv_secrets); removed by stores-no-argv", "claim": "subprocess-rules", "dependsOn": ["stores-no-argv"] },
-      { "file": "src/helper/stores/netlify.ts", "match": "argvSecretOk: true", "why": "opt-in only (allow_argv_secrets); removed by stores-no-argv", "claim": "subprocess-rules", "dependsOn": ["stores-no-argv"] }
-    ],
+    "argvSecretOk": [],
     "logging": [],
     "subprocesses": [
       { "file": "src/cli/dryrun.ts", "match": "new Deno.Command(bin, { args, clearEnv: true", "why": "get --dry-run: Keychain readiness (no secret)", "claim": "subprocess-rules" },
@@ -556,7 +537,8 @@
       { "file": "extension/replay.js", "match": "/^(#|javascript:)/i.test(b.getAttribute(\"href\")", "why": "built copy of replay.ts" }
     ],
     "dynamicImports": [
-      { "file": "src/helper/flow.ts", "match": "won't import (it would be stored nowhere)", "why": "an error message, not an import" }
+      { "file": "src/helper/flow.ts", "match": "won't import (it would be stored nowhere)", "why": "an error message, not an import" },
+      { "file": "src/helper/stores/latchkey.ts", "match": "'const lk = await import(pathToFileURL(join(dir, \"index.js\")).href);',", "why": "a line of the fixed Node program the Latchkey store runs in a child process (EMBED): loads the installed latchkey package, after checking its package.json name; nothing is imported into Keystand" }
     ],
     "atob": [
       { "file": "src/cli/next.ts", "match": "atob(m[1])", "why": "decodes the PNG of a debug screenshot to write it to a file (data)" },
@@ -564,7 +546,7 @@
       { "file": "extension/bundled.js", "match": "Uint8Array.from(atob(s)", "why": "base64 of the pinned key and signature (data)" }
     ],
     "longLines": ["src/generated/build_info.ts", "src/generated/notices.ts", "src/generated/sites.ts", "src/generated/skill.ts"],
-    "netFixed": ["127.0.0.1:8798", "indraneelk.github.io", "api.cloudflare.com", "app.infisical.com", "api.render.com", "127.0.0.1:8200", "telemetry.keystand.dev"],
+    "netFixed": ["127.0.0.1:8798", "indraneelk.github.io", "api.cloudflare.com", "app.infisical.com", "eu.infisical.com", "api.render.com", "api.netlify.com", "127.0.0.1:8200", "telemetry.keystand.dev"],
     "profiles": {
       "phase1": [
         "--allow-env=HOME,NO_COLOR,KEYSTAND_*,KEYRACK_*,KEYGAL_*",
@@ -589,7 +571,7 @@
       "phase4-cli": [
         "--allow-env=HOME,USER,LOGNAME,LANG,LC_ALL,TMPDIR,PATH,NO_COLOR,DO_NOT_TRACK,KEYSTAND_*,KEYRACK_*,KEYGAL_*,AWS_ACCESS_KEY_ID,AWS_CONFIG_FILE,AWS_DEFAULT_REGION,AWS_PROFILE,AWS_REGION,AWS_SECRET_ACCESS_KEY,AWS_SESSION_TOKEN,AWS_SHARED_CREDENTIALS_FILE,AZURE_CONFIG_DIR,BAO_ADDR,BAO_TOKEN,BITWARDENCLI_APPDATA_DIR,BW_SESSION,CLOUDFLARE_ACCOUNT_ID,CLOUDFLARE_API_TOKEN,CLOUDSDK_ACTIVE_CONFIG_NAME,CLOUDSDK_CONFIG,CLOUDSDK_CORE_PROJECT,DBUS_SESSION_BUS_ADDRESS,DISPLAY,DOPPLER_CONFIG_DIR,DOPPLER_TOKEN,FIREBASE_TOKEN,FLY_ACCESS_TOKEN,FLY_API_TOKEN,GH_CONFIG_DIR,GH_HOST,GH_TOKEN,GNUPGHOME,GOOGLE_APPLICATION_CREDENTIALS,GPG_AGENT_INFO,INFISICAL_TOKEN,INFISICAL_UNIVERSAL_AUTH_ACCESS_TOKEN,LATCHKEY_DIRECTORY,LATCHKEY_ENCRYPTION_KEY,NETLIFY_AUTH_TOKEN,NETLIFY_SITE_ID,NODE_EXTRA_CA_CERTS,OP_ACCOUNT,OP_BIOMETRIC_UNLOCK_ENABLED,OP_CONFIG_DIR,OP_SERVICE_ACCOUNT_TOKEN,PASSWORD_STORE_DIR,PASSWORD_STORE_GPG_OPTS,RAILWAY_API_TOKEN,RAILWAY_TOKEN,RENDER_API_KEY,SUPABASE_ACCESS_TOKEN,VAULT_ADDR,VAULT_NAMESPACE,VAULT_TOKEN,VERCEL_ORG_ID,VERCEL_PROJECT_ID,VERCEL_TOKEN,XDG_CONFIG_HOME,XDG_RUNTIME_DIR,WAYLAND_DISPLAY",
         "--allow-read",
-        "--allow-run=security,secret-tool,op,bw,pass,gh,vercel,fly,flyctl,wrangler,doppler,infisical,vault,bao,aws,gcloud,az,supabase,firebase,railway,netlify,git,pbpaste,pbcopy,wl-paste,wl-copy,xclip,xsel",
+        "--allow-run=security,secret-tool,op,bw,pass,gh,vercel,fly,flyctl,wrangler,doppler,infisical,vault,bao,aws,gcloud,az,supabase,firebase,railway,netlify,node,git,pbpaste,pbcopy,wl-paste,wl-copy,xclip,xsel",
         "--allow-sys=hostname",
         "--allow-write",
         "--no-prompt"
@@ -597,7 +579,7 @@
       "phase4-helper": [
         "--allow-env=HOME,USER,LOGNAME,LANG,LC_ALL,TMPDIR,PATH,NO_COLOR,DO_NOT_TRACK,KEYSTAND_*,KEYRACK_*,KEYGAL_*,AWS_ACCESS_KEY_ID,AWS_CONFIG_FILE,AWS_DEFAULT_REGION,AWS_PROFILE,AWS_REGION,AWS_SECRET_ACCESS_KEY,AWS_SESSION_TOKEN,AWS_SHARED_CREDENTIALS_FILE,AZURE_CONFIG_DIR,BAO_ADDR,BAO_TOKEN,BITWARDENCLI_APPDATA_DIR,BW_SESSION,CLOUDFLARE_ACCOUNT_ID,CLOUDFLARE_API_TOKEN,CLOUDSDK_ACTIVE_CONFIG_NAME,CLOUDSDK_CONFIG,CLOUDSDK_CORE_PROJECT,DBUS_SESSION_BUS_ADDRESS,DISPLAY,DOPPLER_CONFIG_DIR,DOPPLER_TOKEN,FIREBASE_TOKEN,FLY_ACCESS_TOKEN,FLY_API_TOKEN,GH_CONFIG_DIR,GH_HOST,GH_TOKEN,GNUPGHOME,GOOGLE_APPLICATION_CREDENTIALS,GPG_AGENT_INFO,INFISICAL_TOKEN,INFISICAL_UNIVERSAL_AUTH_ACCESS_TOKEN,LATCHKEY_DIRECTORY,LATCHKEY_ENCRYPTION_KEY,NETLIFY_AUTH_TOKEN,NETLIFY_SITE_ID,NODE_EXTRA_CA_CERTS,OP_ACCOUNT,OP_BIOMETRIC_UNLOCK_ENABLED,OP_CONFIG_DIR,OP_SERVICE_ACCOUNT_TOKEN,PASSWORD_STORE_DIR,PASSWORD_STORE_GPG_OPTS,RAILWAY_API_TOKEN,RAILWAY_TOKEN,RENDER_API_KEY,SUPABASE_ACCESS_TOKEN,VAULT_ADDR,VAULT_NAMESPACE,VAULT_TOKEN,VERCEL_ORG_ID,VERCEL_PROJECT_ID,VERCEL_TOKEN,XDG_CONFIG_HOME,XDG_RUNTIME_DIR",
         "--allow-read",
-        "--allow-run=security,secret-tool,op,bw,pass,gh,vercel,fly,flyctl,wrangler,doppler,infisical,vault,bao,aws,gcloud,az,supabase,firebase,railway,netlify,git",
+        "--allow-run=security,secret-tool,op,bw,pass,gh,vercel,fly,flyctl,wrangler,doppler,infisical,vault,bao,aws,gcloud,az,supabase,firebase,railway,netlify,node,git",
         "--allow-sys=hostname",
         "--allow-write",
         "--no-prompt"
@@ -618,7 +600,7 @@
       { "id": "helper-host-check", "file": "src/helper/server.ts", "pattern": "if \\(host !== `127\\.0\\.0\\.1:\\$\\{this\\.port\\}` && host !== `localhost:\\$\\{this\\.port\\}`\\) return \"forbidden\"", "claim": "helper-local-only", "why": "foreign Host headers (DNS rebinding) are refused" },
       { "id": "helper-header-check", "file": "src/helper/server.ts", "pattern": "if \\(hdr\\(req, \"\"\\) !== \"1\"\\) return \"forbidden\"", "claim": "helper-local-only", "why": "the X-Keystand header (a simple cross-site request can't set it)" },
       { "id": "helper-origin-check", "file": "src/helper/server.ts", "pattern": "if \\(origin !== null && !origin\\.startsWith\\(\"chrome-extension://\"\\)\\) return \"forbidden\"", "claim": "helper-local-only", "why": "web origins are refused" },
-      { "id": "runner-no-argv", "file": "src/helper/stores/runner.ts", "pattern": "if \\(!o\\.argvSecretOk && raws\\.some\\(\\(r\\) => a\\.includes\\(r\\)\\)\\)", "claim": "subprocess-rules", "why": "a secret on a command line is refused" },
+      { "id": "runner-no-argv", "file": "src/helper/stores/runner.ts", "pattern": "^\\s+if \\(raws\\.some\\(\\(r\\) => a\\.includes\\(r\\)\\)\\) \\{$", "claim": "subprocess-rules", "why": "a secret on a command line is refused" },
       { "id": "runner-no-env", "file": "src/helper/stores/runner.ts", "pattern": "refusing to put a secret in a child's environment", "claim": "subprocess-rules", "why": "a secret in a child's env is refused" },
       { "id": "runner-clear-env", "file": "src/helper/stores/runner.ts", "pattern": "^\\s+clearEnv: true,", "claim": "subprocess-rules", "why": "children get an env built from scratch" },
       { "id": "check-on-domain-helper", "file": "src/helper/check.ts", "pattern": "if \\(url === null \\|\\| !urlOn\\(url, recipeDomains\\(recipe!\\)\\)\\)", "claim": "recipes-on-domain", "why": "the helper never sends a key off the recipe's domains" },
