@@ -192,7 +192,7 @@ test("learn mode injects recorder.js into the recording tab only, after consent"
   b.store.consent = AGREED.consent;
   const r = await vm.runInContext("startRecording", b.ctx)({ id: 3, url: "https://app.example.com/keys" });
   assert.strictEqual(r.ok, true);
-  assert.deepStrictEqual(b.calls.filter((c) => c[0] === "exec").map((c) => c.slice(1)), [["MAIN", "clipboard-hook.js"], ["ISOLATED", "recorder.js"]]);
+  assert.deepStrictEqual(b.calls.filter((c) => c[0] === "exec").map((c) => c.slice(1)), [["MAIN", "clipboard-hook.js"], ["MAIN", "learnClipOn"], ["ISOLATED", "recorder.js"]]);
   const bad = await vm.runInContext("startRecording", b.ctx)({ id: 3, url: "chrome://newtab/" });
   assert.strictEqual(bad.ok, false);
 });

@@ -50,9 +50,10 @@
   }, true);
 
   window.addEventListener("message", (e) => {
-    if (!recording || e.source !== window || !e.data || e.data.__keystand !== "clip") return;
-    const m = String(e.data.text).match(KEY_RE);
-    if (m) chrome.runtime.sendMessage({ type: "rec-key", via: "clipboard", prefix: prefixOf(m[0]) });
+    // clipboard-hook.js (learn mode only) posts the copied key's prefix, never the key itself
+    if (!recording || e.source !== window || e.origin !== location.origin || !e.data || e.data.__keystand !== "clip") return;
+    const prefix = typeof e.data.prefix === "string" && /^[A-Za-z_\-]{0,24}$/.test(e.data.prefix) ? e.data.prefix : "";
+    chrome.runtime.sendMessage({ type: "rec-key", via: "clipboard", prefix });
   });
 
   function prefixOf(key) {

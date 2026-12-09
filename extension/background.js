@@ -310,8 +310,11 @@ function tidyRecipe(recipe, learnedBy) {
 // ---------- learn mode ----------
 // Learn mode needs recorder.js (and clipboard-hook.js, to see a Copy button's key) in the recording tab only: injected
 // now, and again after each navigation of that tab while recording (tabs.onUpdated below).
+// learnClipOn tells clipboard-hook.js (MAIN world) to post a copied key's prefix (never the key) for recorder.js.
+function learnClipOn() { window.__ksLearnClip = true; }
 async function injectRecorder(tabId) {
   await chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", files: ["clipboard-hook.js"] }).catch(() => {});
+  await chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", func: learnClipOn }).catch(() => {});
   await chrome.scripting.executeScript({ target: { tabId }, files: ["recorder.js"] }).catch(() => {});
 }
 async function startRecording(tab) {

@@ -4,10 +4,24 @@
   if (window.__keystandHooked) return;
   window.__keystandHooked = true;
   window.__keystandClip = [];
+  // Learn mode only (background.js injectRecorder sets window.__ksLearnClip in the recording tab): tell recorder.js
+  // (ISOLATED world, which can't read this world's globals) that a key-like string was copied, with its PREFIX only
+  // (e.g. "hf_"), never the copied text, posted to this page's own origin, never "*". Outside learn mode nothing is
+  // posted: the engine reads window.__keystandClip directly.
+  const KEY_RE = /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/;
+  const prefixOf = (key) => {
+    const m = key.match(/^([A-Za-z]+[_\-](?:[A-Za-z]+[_\-])?)/);
+    return m ? m[1] : "";
+  };
   const remember = (text) => {
     if (typeof text !== "string" || !text) return;
     window.__keystandClip.push(text);
-    window.postMessage({ __keystand: "clip", text }, "*");
+    if (window.__ksLearnClip !== true) return;
+    const m = text.match(KEY_RE);
+    const origin = location.origin;
+    if (m && origin && origin !== "null") {
+      try { window.postMessage({ __keystand: "clip", prefix: prefixOf(m[0]) }, origin); } catch (_) {}
+    }
   };
   try {
     const orig = navigator.clipboard && navigator.clipboard.writeText;
