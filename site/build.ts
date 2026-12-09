@@ -900,17 +900,17 @@ function renderIndex(pages: Page[]): string {
   <pre class="term" aria-label="Example: keystand get anthropic --to 1password saves ANTHROPIC_API_KEY to 1Password"><code><span class="t-dim">$</span> ${CLI} get anthropic --to 1password
   <span class="t-ok">ok</span>  ANTHROPIC_API_KEY saved to <span class="t-b">1Password</span> (vault Dev)</code></pre>
 </div>${HERO_ART}</div></section>
-<section class="props"><div class="wrap props-grid">
-  ${
-    PROPS.map((v) =>
-      `<div class="prop"><span class="prop-tag">${esc(v.tag)}</span><h2>${esc(v.h)}</h2><p>${
-        esc(v.p)
-      }</p><figure class="prop-video">${propVideo(v)}</figure><p class="prop-cap"><span class="prop-len">${
-        esc(v.len)
-      }</span>${esc(v.what)}</p></div>`
-    ).join("")
+${
+    PROPS.map((v, i) =>
+      `<section class="prop prop-${i % 2 ? "b" : "a"}" id="${
+        esc(v.tag.toLowerCase())
+      }"><div class="wrap prop-grid"><span class="prop-tag">${esc(v.tag)}</span><h2>${
+        esc(v.h)
+      }</h2><p class="prop-copy">${esc(v.p)}</p><figure class="prop-video">${
+        propVideo(v)
+      }</figure><p class="prop-cap"><span class="prop-len">${esc(v.len)}</span>${esc(v.what)}</p></div></section>`
+    ).join("\n")
   }
-</div></section>
 <section class="home-dir" id="sites"><div class="wrap">
   <h2>${pages.length} APIs, one command each</h2>
   <p class="search-status" data-search-status role="status" aria-live="polite"></p>

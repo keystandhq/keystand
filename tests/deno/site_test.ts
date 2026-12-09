@@ -193,6 +193,13 @@ Deno.test("homepage: the HERO_LINES headline, bold not italic, three value props
       assert(await exists(`${out}/video/${v}.jpg`), `poster file for ${v}`);
       if (home.includes(`src="/video/${v}.mp4"`)) assert(await exists(`${out}/video/${v}.mp4`), `video file ${v}`);
     }
+    // icons: the .ico (old browsers, crawlers), the SVG, a 192 PNG and the iOS home-screen icon all ship and are linked
+    for (const f of ["favicon.ico", "keystand-mark.svg", "icon-192.png", "apple-touch-icon.png"]) {
+      assert(home.includes(`href="/${f}"`), `head links ${f}`);
+      assert(await exists(`${out}/${f}`), `${f} ships`);
+    }
+    // the value props are vertical sections (one per prop, alternating sides), not a row of three cards
+    assert((home.match(/<section class="prop prop-[ab]"/g) ?? []).length === 3, "three stacked value-prop sections");
     assert(home.includes("curl -fsSL https://keystand.dev/install.sh | sh") && home.includes("keystand setup"));
     assert(home.includes("ANTHROPIC_API_KEY saved to"), "terminal ends in a vault");
     assert(home.includes('href="/terms/"') && home.includes("Provided as is, without warranty."), "terms line");

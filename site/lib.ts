@@ -91,7 +91,10 @@ ${o.alternate ? `<link rel="alternate" type="text/markdown" href="${esc(o.altern
 <meta property="og:url" content="${esc(o.url)}">
 <meta property="og:site_name" content="${BRAND}">
 <meta name="twitter:card" content="summary">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" type="image/svg+xml" href="/keystand-mark.svg">
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b1020">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -404,20 +407,24 @@ pre.code code{white-space:pre}
 .terms-line{font-size:13.5px;color:var(--ks-muted);margin:12px 0 0}
 .term{background:var(--ks-code-bg);color:var(--ks-code-text);border-radius:14px;padding:16px 18px;font:400 13.5px/1.75 var(--ks-mono);white-space:pre;overflow-x:auto;margin:28px 0 0;max-width:640px}
 .t-b{color:#8ea7ff}
-.props{padding:44px 0 8px}
-.props-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:18px}
-.prop{display:flex;flex-direction:column;background:var(--ks-surface-1);border:1px solid var(--ks-line);border-radius:var(--ks-radius-lg);padding:20px 14px 20px}
-.prop-tag{align-self:flex-start;margin:0 6px 10px;font:var(--ks-text-label);text-transform:uppercase;letter-spacing:.08em;color:var(--ks-blue);background:var(--ks-surface-0);border:1px solid var(--ks-line);border-radius:var(--ks-radius-pill);padding:3px 10px}
-.prop-video{position:relative;margin:auto 0 12px;border-radius:var(--ks-radius-md);overflow:hidden;background:var(--ks-code-bg);aspect-ratio:4/5}
+.prop{padding:64px 0}
+.prop-b{background:var(--ks-surface-1);border-top:1px solid var(--ks-line);border-bottom:1px solid var(--ks-line)}
+.prop-grid{display:grid;grid-template-columns:minmax(0,1fr);grid-template-areas:"tag" "h" "copy" "video" "cap";row-gap:0}
+.prop-tag{grid-area:tag;justify-self:start;margin:0 0 14px;font:var(--ks-text-label);text-transform:uppercase;letter-spacing:.08em;color:var(--ks-blue);background:var(--ks-surface-0);border:1px solid var(--ks-line);border-radius:var(--ks-radius-pill);padding:3px 10px}
+.prop h2{grid-area:h;font:800 clamp(28px,4.4vw,42px)/1.1 var(--ks-font);letter-spacing:-.02em;margin:0 0 16px;color:var(--ks-ink);max-width:16em}
+.prop .prop-copy{grid-area:copy;margin:0 0 24px;font-size:clamp(17px,2vw,19px);line-height:1.55;color:var(--ks-text);max-width:30em}
+.prop-video{grid-area:video;position:relative;margin:0 0 16px;border-radius:var(--ks-radius-lg);overflow:hidden;background:var(--ks-code-bg);aspect-ratio:4/5;width:100%;max-width:440px;justify-self:center;border:1px solid var(--ks-line)}
 .prop-video video,.prop-video img{display:block;width:100%;height:100%;object-fit:cover}
 .prop-video figcaption{position:absolute;left:10px;bottom:10px;font:var(--ks-text-label);text-transform:uppercase;letter-spacing:.08em;color:var(--ks-code-text);background:rgba(15,27,61,.75);border-radius:var(--ks-radius-pill);padding:4px 10px}
-.prop h2,.prop p{padding:0 6px}
-.prop h2{font:800 18px/1.25 var(--ks-font);letter-spacing:-.01em;margin:0 0 8px;color:var(--ks-ink)}
-.prop p{margin:0 0 18px;font-size:15px;color:var(--ks-text)}
-.prop .prop-cap{margin:0;font-size:13.5px;line-height:1.5;color:var(--ks-muted)}
-@media(min-width:900px){.prop .prop-cap{min-height:calc(4 * 1.5em)}}
+.prop .prop-cap{grid-area:cap;margin:0;max-width:30em;font-size:15px;line-height:1.55;color:var(--ks-muted)}
 .prop-len{display:inline-block;margin:0 8px 0 0;font:600 12px var(--ks-mono);color:var(--ks-ink);background:var(--ks-surface-0);border:1px solid var(--ks-line);border-radius:var(--ks-radius-pill);padding:1px 8px;vertical-align:1px}
 .prop-len::before{content:"\\25B6\\FE0E ";font-size:9px}
+@media(min-width:860px){
+  .prop{padding:96px 0}
+  .prop-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:64px;grid-template-rows:1fr auto auto auto auto 1fr;grid-template-areas:". video" "tag video" "h video" "copy video" "cap video" ". video"}
+  .prop-b .prop-grid{grid-template-areas:"video ." "video tag" "video h" "video copy" "video cap" "video ."}
+  .prop-video{margin:0}
+}
 .home-dir{padding:44px 0 72px}
 .home-dir h2{font:800 24px/1.2 var(--ks-font);letter-spacing:-.02em;margin:0 0 14px}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
