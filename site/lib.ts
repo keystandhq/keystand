@@ -406,13 +406,18 @@ pre.code code{white-space:pre}
 .t-b{color:#8ea7ff}
 .props{padding:44px 0 8px}
 .props-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:18px}
-.prop{background:var(--ks-surface-1);border:1px solid var(--ks-line);border-radius:var(--ks-radius-lg);padding:14px 14px 20px}
-.prop-video{position:relative;margin:0 0 16px;border-radius:var(--ks-radius-md);overflow:hidden;background:var(--ks-code-bg);aspect-ratio:4/5}
+.prop{display:flex;flex-direction:column;background:var(--ks-surface-1);border:1px solid var(--ks-line);border-radius:var(--ks-radius-lg);padding:20px 14px 20px}
+.prop-tag{align-self:flex-start;margin:0 6px 10px;font:var(--ks-text-label);text-transform:uppercase;letter-spacing:.08em;color:var(--ks-blue);background:var(--ks-surface-0);border:1px solid var(--ks-line);border-radius:var(--ks-radius-pill);padding:3px 10px}
+.prop-video{position:relative;margin:auto 0 12px;border-radius:var(--ks-radius-md);overflow:hidden;background:var(--ks-code-bg);aspect-ratio:4/5}
 .prop-video video,.prop-video img{display:block;width:100%;height:100%;object-fit:cover}
 .prop-video figcaption{position:absolute;left:10px;bottom:10px;font:var(--ks-text-label);text-transform:uppercase;letter-spacing:.08em;color:var(--ks-code-text);background:rgba(15,27,61,.75);border-radius:var(--ks-radius-pill);padding:4px 10px}
 .prop h2,.prop p{padding:0 6px}
 .prop h2{font:800 18px/1.25 var(--ks-font);letter-spacing:-.01em;margin:0 0 8px;color:var(--ks-ink)}
-.prop p{margin:0;font-size:15px;color:var(--ks-text)}
+.prop p{margin:0 0 18px;font-size:15px;color:var(--ks-text)}
+.prop .prop-cap{margin:0;font-size:13.5px;line-height:1.5;color:var(--ks-muted)}
+@media(min-width:900px){.prop .prop-cap{min-height:calc(4 * 1.5em)}}
+.prop-len{display:inline-block;margin:0 8px 0 0;font:600 12px var(--ks-mono);color:var(--ks-ink);background:var(--ks-surface-0);border:1px solid var(--ks-line);border-radius:var(--ks-radius-pill);padding:1px 8px;vertical-align:1px}
+.prop-len::before{content:"\\25B6\\FE0E ";font-size:9px}
 .home-dir{padding:44px 0 72px}
 .home-dir h2{font:800 24px/1.2 var(--ks-font);letter-spacing:-.02em;margin:0 0 14px}
 .chips{display:flex;flex-wrap:wrap;gap:8px}

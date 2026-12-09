@@ -60,24 +60,38 @@ const META_SUB =
 
 /** The three value props, in order (messaging, final headings and sublines), each with its video slot:
  * site/static/video/<video>.mp4 with <video>.jpg as its poster. Until the mp4 exists the slot shows the poster. */
-export const PROPS: { h: string; p: string; video: string; label: string }[] = [
+export const PROPS: { tag: string; h: string; p: string; video: string; label: string; what: string; len: string }[] = [
   {
-    h: 'No more "I need an API key to continue".',
+    tag: "Fetch",
+    h: "Don't let API keys be your bottleneck.",
     p: "Keystand signs in, creates the API key and stores it in your vault, so your agents can use hundreds of APIs, even when you're away.",
     video: "overnight-agent",
-    label: "An agent asked to test 10 APIs overnight: stuck without the keys, then all 10 keys in the vault with Keystand.",
+    label:
+      "An agent asked to test 10 APIs overnight: stuck without the keys, then all 10 keys in the vault with Keystand.",
+    what:
+      "An agent is asked to test 10 music APIs overnight. Without Keystand it is stuck at 6 AM with no keys. With Keystand it fetches all 10 into the vault and finishes the test.",
+    len: "0:32",
   },
   {
-    h: "Every key accounted for.",
+    tag: "Manage",
+    h: "Manage your keys securely, from fetching to rotation to revoking.",
     p: "One list of every key: where it came from, where it lives, when it expires. Rotate or revoke in one command.",
     video: "every-key-accounted",
-    label: "63 keys expired: rotating by hand deletes the wrong key and takes the app down; with Keystand all 63 rotate, the right key each time.",
+    label:
+      "63 keys expired: rotating by hand deletes the wrong key and takes the app down; with Keystand all 63 rotate, the right key each time.",
+    what:
+      "63 keys expire. Rotating by hand deletes the wrong key and takes the app down. With Keystand all 63 rotate, the right key every time.",
+    len: "0:45",
   },
   {
-    h: "Secure by design: your agents never see a key.",
-    p: "No passwords typed, no CAPTCHAs solved, no keys in prompts. Read every line: it's open source.",
+    tag: "Trust",
+    h: "A trusted, transparent tool for fetching your API keys.",
+    p: "Raw browser navigation and black box tools put your API keys at risk. Keystand is a trusted, open-source, programmatic tool to fetch and manage your keys.",
     video: "never-see-a-key",
     label: "A developer asks if Keystand is malware; the agent runs the Keystand security check and 32 checks pass.",
+    what:
+      "A developer asks if Keystand is malware. The agent runs the Keystand security check: keys go only to your vault, none is shown, no hidden network calls or code, every recipe signed.",
+    len: "0:24",
   },
 ];
 const STATIC = `${ROOT}site/static`;
@@ -832,7 +846,9 @@ const HERO_ART = (() => {
   const chip = (name: string, path: string, delay: string, icon?: string) =>
     `<g class="in ${path}" style="animation-delay:${delay}"><rect class="chip-bg" width="124" height="34" rx="17"/>${
       icon
-        ? `<image class="chip-i${icon === "resend" ? " chip-i-dark" : ""}" href="/icons/${icon}.svg" x="12" y="9" width="16" height="16"/>`
+        ? `<image class="chip-i${
+          icon === "resend" ? " chip-i-dark" : ""
+        }" href="/icons/${icon}.svg" x="12" y="9" width="16" height="16"/>`
         : ""
     }<text class="chip-t" x="${icon ? 34 : 16}" y="22">${name}</text><text class="chip-d" x="${
       icon ? 86 : 76
@@ -887,9 +903,11 @@ function renderIndex(pages: Page[]): string {
 <section class="props"><div class="wrap props-grid">
   ${
     PROPS.map((v) =>
-      `<div class="prop"><figure class="prop-video">${propVideo(v)}</figure><h2>${esc(v.h)}</h2><p>${
+      `<div class="prop"><span class="prop-tag">${esc(v.tag)}</span><h2>${esc(v.h)}</h2><p>${
         esc(v.p)
-      }</p></div>`
+      }</p><figure class="prop-video">${propVideo(v)}</figure><p class="prop-cap"><span class="prop-len">${
+        esc(v.len)
+      }</span>${esc(v.what)}</p></div>`
     ).join("")
   }
 </div></section>
