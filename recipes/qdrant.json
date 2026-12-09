@@ -65,7 +65,7 @@
   "verified": {
     "level": "minted",
     "at": "2026-12-09",
-    "notes": "Live: signed in with Google SSO, created starter cluster, generated custom API key, verified dialog and copy controls."
+    "notes": "Live: Google SSO sign-in, cluster created, API key creation flow walked. Key displayed in disabled input which engine.readKey couldn't capture (fixed: engine now reads disabled inputs). Auth0 session expired during re-verification; check/revoke pending."
   },
   "docs": [
     "https://qdrant.tech/documentation/cloud/authentication/"
