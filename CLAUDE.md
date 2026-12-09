@@ -290,7 +290,7 @@ first on PATH)
 |---|---|
 | Extension | `node --test tests/*.test.js` and `node --check extension/*.js` |
 | Deno | `deno task test` (a process per file, in parallel; `test:quick`, `test:serial`), `deno task check`, `deno lint`, `deno fmt --check`, `deno task build --check` |
-| Recipes and data | `deno task recipe-lint`, `deno task schema`, `deno task pii`, `deno task access`, `deno task legal --check` |
+| Recipes and data | `deno task recipe-lint`, `deno task schema`, `deno task pii`, `deno task access`, `deno task legal --check`, `deno task audit` (security/claims.json drift; [AUDIT.md](AUDIT.md), [trust eval](docs/trust-eval.md)) |
 | Website | `deno task site` |
 | Click lab (real Chromium, dev-only Playwright; skips without a browser) | `deno task e2e` ([docs/testing.md](docs/testing.md#real-browser-click-lab)) |
 

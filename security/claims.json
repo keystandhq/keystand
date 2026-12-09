@@ -1,0 +1,623 @@
+{
+  "$schema": "../schema/claims.v1.schema.json",
+  "format": "keystand.claims/1",
+  "updated": "2026-12-09",
+  "about": "What Keystand says about its own safety, one claim at a time, each with where to check it. Do not trust these: verify them (AUDIT.md). The `allow` lists are what `deno task audit` compares the source against; anything it finds that is not listed fails the audit.",
+  "pendingBranches": {
+    "trust-fixes": "Manifest says keys go to the user's chosen vault (not 'only to your own computer'); a note that .env is supported but readable by any agent with file access; the Infisical default host added to the compiled allowlist; README privacy, telemetry and settings section.",
+    "stores-no-argv": "The Netlify and Latchkey stores stop putting the key on a command line (the last argvSecretOk sites).",
+    "supply-chain": "Release checksums are signed and releases carry build attestations; SECURITY.md 'Verifying Keystand'."
+  },
+  "knownIssues": [
+    {
+      "id": "infisical-default-host",
+      "issue": "The Infisical store defaults to us.infisical.com, but the compiled binaries only allow app.infisical.com, so the default fails closed (a request Deno refuses), not open.",
+      "claim": "net-cli-helper",
+      "fixedBy": "trust-fixes"
+    },
+    {
+      "id": "argv-stores",
+      "issue": "Two opt-in stores (Netlify, Latchkey) pass the key on a command line, where other processes of the same user can read it; refused unless the global config sets allow_argv_secrets: true.",
+      "claim": "subprocess-rules",
+      "fixedBy": "stores-no-argv"
+    },
+    {
+      "id": "manifest-wording",
+      "issue": "The extension manifest's description says keys go 'only to your own computer'; a key also goes to the vault the user chose (which may be a cloud service) and to the issuing site's API for a check.",
+      "claim": "key-destinations",
+      "fixedBy": "trust-fixes"
+    }
+  ],
+  "claims": [
+    {
+      "id": "net-cli-helper",
+      "title": "Where the CLI and helper connect",
+      "statement": "The keystand command and its helper connect only to the helper on your own computer, the signed recipe feed, Keystand's anonymous usage endpoint, the API of the site that issued a key (to check it works), Cloudflare's API if you use it, and the secret stores you set up.",
+      "scope": ["cli", "helper", "telemetry", "feed"],
+      "verify": {
+        "read": [
+          "src/permissions.ts (PHASE4_CLI, PHASE4_HELPER: the --allow-net list compiled into the binaries; Deno refuses any other host)",
+          "src/helper/check.ts checkKey",
+          "src/helper/feedpull.ts",
+          "src/core/telemetry.ts (send) and src/core/telemetry_schema.ts ENDPOINT",
+          "src/helper/stores/base.ts (REST stores' fetchFn), render.ts, infisical.ts, vault.ts",
+          "src/helper/apimint/cloudflare.ts, src/helper/apimint.ts, src/helper/sitekeys.ts (whoami)"
+        ],
+        "grep": ["fetch\\(|fetchFn\\(|Deno\\.serve|WebSocket in src/"],
+        "tests": [
+          "tests/deno/helper_test.ts: CHECK_HOSTS (baked into the helper) = the static hosts of first-party recipes' check.url",
+          "tests/deno/telemetry_test.ts: schema: the store list is the store table's; the host is the baked one"
+        ],
+        "audit": ["network", "permissions"]
+      },
+      "caveats": [
+        "Store CLIs you configure (1Password's op, gh, vercel, aws, ...) make their own connections; Keystand runs them but does not control where they connect.",
+        "Running from source with `deno run -A` (development) has no network allowlist; the allowlist is enforced in the compiled binaries.",
+        "A key check sends the key to the issuing provider's own API (the same service that issued it), on the recipe's domains."
+      ],
+      "dependsOn": ["trust-fixes"]
+    },
+    {
+      "id": "net-extension",
+      "title": "Where the extension connects",
+      "statement": "The extension's own code sends requests only to the Keystand helper on 127.0.0.1, and, to check a key, to the issuing site's API on that site's own domains.",
+      "scope": ["extension"],
+      "verify": {
+        "read": [
+          "extension/background.js: every fetch( (NEXT = http://127.0.0.1:8798; checkInExtension; pageAccount runs inside the site's own page)",
+          "extension/bundled.js loadBundled (reads recipes.json from the extension package, chrome.runtime.getURL)",
+          "extension/net-hook.js (wraps the page's own fetch/XHR to read the key from the site's response; sends nothing)"
+        ],
+        "grep": ["fetch\\(|XMLHttpRequest|WebSocket|sendBeacon in extension/"],
+        "tests": [
+          "tests/background.test.js: checkInExtension: a check.url off the recipe's domains (or http) never sends the key; on them it does",
+          "tests/consent.test.js: manifest: Keystand 1.0.0, no always-on content scripts, no feed host"
+        ],
+        "audit": ["network"]
+      },
+      "caveats": [
+        "The extension also navigates tabs (the site's key page, its sign-in pages, Google/GitHub/Microsoft sign-in, and Gmail for an emailed code when that setting is on); those pages load as they would for you.",
+        "pageAccount asks the site's own 'who am I' endpoint from inside the site's page, with your session, and keeps one field (the account email)."
+      ]
+    },
+    {
+      "id": "key-never-to-agent",
+      "title": "The agent never sees a key",
+      "statement": "No Keystand command or MCP tool prints, logs or returns a key's value; they report the variable name, a masked hint and where the key went.",
+      "scope": ["cli", "helper", "mcp"],
+      "verify": {
+        "read": [
+          "src/mcp/tools.ts (every result through noKeys)",
+          "src/helper/phase3.ts noKeys",
+          "src/core/scrub.ts and src/core/masks.ts (masking)",
+          "src/helper/stores/base.ts Secret (redacted toString/toJSON; refuses serialisation)",
+          "extension/snapshot.js (page snapshots mask key-like text)"
+        ],
+        "grep": ["\\.reveal\\(|\\.revealStr\\( (every place a key's value is used; audit section secrets.revealSites lists each with its reason)"],
+        "tests": [
+          "tests/deno/mcp_test.ts: mcp: no tool result ever carries a key value (helper answers are masked on the way out)",
+          "tests/deno/stores_core_test.ts: Secret: redacted everywhere",
+          "tests/deno/stores_core_test.ts: runner: redact covers raw, base64, hex, url and JSON forms"
+        ],
+        "audit": ["secrets", "tripwires"]
+      },
+      "caveats": [
+        "If you choose the .env store, the key is in a plain file in your project (0600, gitignored); any agent that can read files there can read it. Prefer the Keychain or a vault when an agent works in that folder.",
+        "Masking of page snapshots is pattern-based: a key in a format no pattern knows could be shown masked less well.",
+        "An agent running as your user can read anything you can (Keychain prompts aside); Keystand keeps the value out of its own output, it cannot sandbox the agent."
+      ],
+      "dependsOn": ["trust-fixes"]
+    },
+    {
+      "id": "key-destinations",
+      "title": "Where a key goes",
+      "statement": "A new key goes only to the stores you chose (a .env file, the Keychain, or your vault), to the issuing site's own API to check it, and between the extension and the helper on your computer.",
+      "scope": ["cli", "helper", "extension"],
+      "verify": {
+        "read": [
+          "src/helper/flow.ts (deliver), src/helper/stores/*.ts (each store adapter)",
+          "src/helper/check.ts checkKey (key -> provider API on the recipe's domains)",
+          "extension/background.js POST /manual and POST /result to NEXT (127.0.0.1:8798)",
+          "src/helper/phase4.ts revokeJobArgs (a revoke job may carry the key to the paired extension to find its row)"
+        ],
+        "tests": [
+          "tests/deno/helper_test.ts: helper: check - recovery store read in memory, baked hosts called by the helper, others by the extension"
+        ],
+        "audit": ["secrets", "network"]
+      },
+      "caveats": [
+        "A cloud vault you choose (1Password, Doppler, AWS, ...) stores the key on that vendor's servers: that is the point of choosing it.",
+        "A revoke job can carry the key (or its last characters) from the helper to the extension over 127.0.0.1 so the extension can find the right row; it is never shown to the page or the agent."
+      ],
+      "dependsOn": ["trust-fixes"]
+    },
+    {
+      "id": "ext-no-remote-code",
+      "title": "The extension runs only its own packaged code",
+      "statement": "Every script the extension runs ships inside it; it downloads no code, has no always-on content scripts, and injects its page hooks only on demand for sites Keystand ran on.",
+      "scope": ["extension"],
+      "verify": {
+        "read": [
+          "extension/manifest.json (no content_scripts, no externally_connectable, no remote CSP)",
+          "extension/background.js importScripts lines (local files only), hookSites (registerContentScripts for run domains, never Gmail or providers)",
+          "docs/store-listing.md 'Permissions' and 'Remote code'"
+        ],
+        "grep": ["importScripts|registerContentScripts|executeScript in extension/"],
+        "tests": [
+          "tests/consent.test.js: hooks are registered on demand for the run's domains, never for Gmail or the providers",
+          "tests/consent.test.js: before consent: no pairing or job polling, runs and Gmail refused"
+        ],
+        "audit": ["extension", "dynamicCode"]
+      },
+      "caveats": [
+        "The extension asks for <all_urls>, tabs, scripting, debugger, identity.email and contentSettings: broad by necessity (any key dashboard). What it does with them is limited in code and by the settings below, not by Chrome.",
+        "The debugger permission is used for one real click in two cases only (a revoke's Delete button; with trusted_clicks chooser, one provider sign-in click); Chrome shows its debugging bar while it is attached."
+      ]
+    },
+    {
+      "id": "recipes-data-only",
+      "title": "Recipes are data, not code",
+      "statement": "A recipe is a JSON list of steps (click the button labelled X, type the key's name, read the new key) that the packaged engine interprets; nothing in a recipe is run as code.",
+      "scope": ["recipes", "extension"],
+      "verify": {
+        "read": [
+          "recipes/*.json (any one: e.g. recipes/anthropic.json)",
+          "src/core/recipe/lint_v1.ts and lint_v2.ts (closed list of fields; unknown fields fail)",
+          "extension/engine.js doStep, extension/replay.js (the interpreter)"
+        ],
+        "tests": ["tests/deno/lint_test.ts", "tests/deno/carry_cli_test.ts: recipe lint: the repo passes (exit 0); an off-domain check fails (exit 1) naming check.url"],
+        "audit": ["recipes"]
+      },
+      "caveats": [
+        "textRe fields are regular expressions (data, lint-limited and anchored), matched against button labels.",
+        "A recipe still decides which buttons get clicked on a site you are signed in to; that is why only first-party signed recipes ship and every action is confined to the recipe's domains."
+      ]
+    },
+    {
+      "id": "recipes-on-domain",
+      "title": "A recipe acts only on its own site",
+      "statement": "A recipe can open, click and type only on its own listed domains (plus their sign-in pages and the Google, GitHub and Microsoft sign-in pages), and a key is never sent to a check URL outside those domains.",
+      "scope": ["recipes", "extension", "helper"],
+      "verify": {
+        "read": [
+          "extension/background.js onDomain, domainState, checkInExtension",
+          "extension/replay.js onDomains; src/helper/drive.ts driveOpenProblem",
+          "src/helper/check.ts checkKey (urlOn before any request)",
+          "src/core/pyurl.ts urlOn"
+        ],
+        "tests": [
+          "tests/background.test.js: open: http, sensitive hosts, sign-in pages and off-session domains are refused before any tab moves",
+          "tests/deno/apimint_test.ts: apiMint: an off-domain url is refused before any fetch",
+          "tests/deno/helper_test.ts: helper: drive - session-bound open (https, no sensitive or sign-in hosts, on the site's domains)"
+        ],
+        "audit": ["recipes", "tripwires"]
+      },
+      "caveats": [
+        "With the email_codes setting on (default on), the extension opens your Gmail to read one sign-in code from the recipe's named sender during a run."
+      ]
+    },
+    {
+      "id": "feed-signed",
+      "title": "Recipe updates are signed",
+      "statement": "The helper accepts official recipe updates only when they carry a valid Ed25519 signature from a key pinned in the source and are not older than the last update it accepted; the extension never downloads recipes itself.",
+      "scope": ["feed", "helper", "extension"],
+      "verify": {
+        "read": [
+          "src/core/feed.ts TRUSTED_KEYS, verifyBundle, versionOk",
+          "src/helper/feedpull.ts",
+          "extension/bundled.js (same pinned key; verifies the packaged snapshot)"
+        ],
+        "tests": [
+          "tests/deno/feed_test.ts: verifyBundle: good signature passes; wrong key, tampered bytes, bad hash, bad format, placeholder keys fail",
+          "tests/deno/feed_test.ts: anti-rollback",
+          "tests/deno/helper_test.ts: feed pull: verify, anti-rollback, disabled without a pinned key, refuses a bad signature"
+        ],
+        "audit": ["feed"]
+      },
+      "caveats": [
+        "Whoever holds the signing key can change what recipes do (within the engine's rules and each recipe's domains). Your own recipes in ~/.keystand/recipes always win over the feed.",
+        "The extension's packaged snapshot (extension/recipes.json) is fetched and verified at release time and is not in git; `deno task audit --bundle <file>` verifies one."
+      ]
+    },
+    {
+      "id": "helper-local-only",
+      "title": "The helper can't be driven by websites",
+      "statement": "The helper listens only on 127.0.0.1, refuses any request from a web page, and answers only the paired extension (a code you confirm once) or the keystand command (a per-install token file).",
+      "scope": ["helper"],
+      "verify": {
+        "read": [
+          "src/helper/server.ts start (hostname 127.0.0.1), caller (Host, X-Keystand header, Origin), isExtension, isCli, /pair/request and /pair/confirm"
+        ],
+        "tests": [
+          "tests/deno/helper_test.ts: helper: callers - foreign Host, web origins and missing X-Keystand are 403; no token is 401",
+          "tests/deno/helper_test.ts: helper: pairing - a code, confirmed by the CLI, makes the token valid; only its hash is stored"
+        ],
+        "audit": ["tripwires"]
+      },
+      "caveats": [
+        "Other programs running as your user are inside the trust boundary: one that can read ~/.keystand/next/cli.token (0600) can act as the keystand command.",
+        "Pairing accepts any chrome-extension:// origin; the 6-digit code you type is what ties it to your Keystand extension."
+      ]
+    },
+    {
+      "id": "subprocess-rules",
+      "title": "How store programs are run",
+      "statement": "Keystand runs store programs (security, op, gh, ...) only from a fixed list, without a shell, with an environment built from scratch, and hands them the key on stdin or in a short-lived 0600 file, never on the command line.",
+      "scope": ["cli", "helper"],
+      "verify": {
+        "read": [
+          "src/helper/stores/runner.ts runCli, withSecretFile",
+          "src/permissions.ts STORE_CLIS (the compiled --allow-run list)",
+          "src/helper/recovery.ts and src/cli/dryrun.ts (Keychain reads and readiness checks: same rules, no secret)"
+        ],
+        "grep": ["Deno\\.Command in src/ (three sites)", "argvSecretOk: true (the opt-in argv stores)"],
+        "tests": [
+          "tests/deno/stores_core_test.ts: only runner.ts spawns processes in src/helper/stores (no shell anywhere)",
+          "tests/deno/carry_config_test.ts: config: stores that take the key on argv need the global allow_argv_secrets"
+        ],
+        "audit": ["subprocess", "secrets", "permissions", "tripwires"]
+      },
+      "caveats": [
+        "Binaries are found on PATH unless the global config pins an absolute path; a malicious program earlier on your PATH would be run.",
+        "Until stores-no-argv lands, the opt-in Netlify and Latchkey stores put the key on a command line (refused unless allow_argv_secrets: true)."
+      ],
+      "dependsOn": ["stores-no-argv"]
+    },
+    {
+      "id": "telemetry-anonymous",
+      "title": "Anonymous usage counts",
+      "statement": "The keystand command sends anonymous usage counts at most once a day to telemetry.keystand.dev, from a fixed list of fields (command, outcome, official site name, store type, coarse timings); never a key, account, email, URL, path or ID, and you can turn it off with one command.",
+      "scope": ["telemetry", "cli"],
+      "verify": {
+        "read": [
+          "src/core/telemetry_schema.ts FIELDS, CHECKS, eventProblem (every field is a fixed word, bucket or small count)",
+          "src/core/telemetry.ts buildEvent, envOff, send",
+          "docs/telemetry.md"
+        ],
+        "tests": [
+          "tests/deno/telemetry_test.ts: redaction: no secret, path, email or URL can enter an event (fuzzed)",
+          "tests/deno/telemetry_test.ts: anonymity: nothing goes out until a full day after the first-run notice",
+          "tests/deno/telemetry_test.ts: anonymity: the docs and the privacy policy list exactly the fields sent"
+        ],
+        "audit": ["telemetry"]
+      },
+      "caveats": [
+        "On by default (opt-out): `keystand settings set anonymous_telemetry off`, DO_NOT_TRACK=1 or KEYSTAND_TELEMETRY=0. A first-run notice says so; nothing is sent until a day later.",
+        "The server sees the connecting IP address like any web server; the Worker code (telemetry/worker/) does not read or store it.",
+        "The extension sends no telemetry of its own; page-kind words and time buckets from a run reach the CLI's event through the helper."
+      ]
+    },
+    {
+      "id": "settings-gate",
+      "title": "You decide what automation may do",
+      "statement": "Signing in, signing up, reading emailed codes, opening magic links, real (debugger) clicks on sign-in pages, allowing pop-ups, and creating or revoking keys without asking are settings; only a person typing 'yes' at a terminal can loosen them, and the defaults are the cautious ones.",
+      "scope": ["cli", "helper", "extension"],
+      "verify": {
+        "read": [
+          "src/core/policy.ts DEFAULTS and the loosening rule",
+          "src/cli/settings.ts (TTY + 'yes')",
+          "extension/signin.js (every route checks pol.sign_in / sign_up / email_codes / accept_terms)",
+          "extension/background.js trustedClick, allowSitePopups",
+          "docs/settings.md"
+        ],
+        "tests": [
+          "tests/deno/policy_test.ts: settings set: loosening refused without a TTY (either side) or with --json; adding a provider is loosening",
+          "tests/deno/policy_test.ts: policy: env vars never loosen",
+          "tests/deno/policy_test.ts: approval settings: modes, defaults popup, project tightens only, strictest for an unknown puller"
+        ],
+        "audit": ["tripwires"]
+      },
+      "caveats": [
+        "Defaults: sign_in on and email_codes on (an agent may sign you in with Google/GitHub/Microsoft and read one emailed code); sign_up, accept_terms, magic_links, sso_popups and trusted clicks off; creating and revoking keys ask in a popup.",
+        "The one consent on the extension's setup page covers automation as a whole; the settings decide the details.",
+        "A human who runs `settings set --all trusted-defaults` lets agents create keys without asking."
+      ]
+    },
+    {
+      "id": "hard-limits",
+      "title": "Things it never does",
+      "statement": "Keystand never types, reads or stores a password, never solves a CAPTCHA, never enters payment details, and leaves phone codes and passkeys to you; no setting changes this.",
+      "scope": ["extension"],
+      "verify": {
+        "read": [
+          "extension/engine.js doStep fill rules (password fields refused)",
+          "src/core/fillrules.ts",
+          "extension/signin.js (autofill route uses Chrome's saved password without reading it; captcha/phone/passkey stop the run)"
+        ],
+        "tests": [
+          "tests/captcha.test.js",
+          "tests/signin.test.js",
+          "tests/background.test.js: fill: emails, URLs and key-like values are refused in the extension too (even if a helper sent them)"
+        ],
+        "audit": []
+      },
+      "caveats": [
+        "With sign_in on, the extension may submit a sign-in form Chrome already filled with your saved password (it never reads the field)."
+      ]
+    },
+    {
+      "id": "no-obfuscation",
+      "title": "No hidden or dynamic code",
+      "statement": "The source has no eval, no Function constructor, no imports of remote or computed code, no packed or minified scripts, and base64 is decoded only for data (signatures and an image).",
+      "scope": ["cli", "helper", "extension"],
+      "verify": {
+        "read": [
+          "src/ and extension/ (plain TypeScript and JavaScript; the generated files in src/generated/ are data: site list, notices, skill text, build info)"
+        ],
+        "grep": ["eval\\(|Function\\s*\\(|import\\(|atob\\(|importScripts"],
+        "tests": [],
+        "audit": ["dynamicCode"]
+      },
+      "caveats": [
+        "extension/replay.js, snapshot.js and injection.js are built from src/extension/*.ts and src/core/injection.ts (deno task build --check proves they match); they are readable, not minified.",
+        "In-page functions are serialised by Chrome's scripting API (func:, not code strings); that is how MV3 runs code in a tab."
+      ]
+    },
+    {
+      "id": "ledger-no-secrets",
+      "title": "The key list holds no keys",
+      "statement": "Keystand's ledger (~/.keystand) records which keys exist and where they went (site, account, label, masked hint, a hash, store pointers) but never a key value or a file path.",
+      "scope": ["cli", "helper"],
+      "verify": {
+        "read": ["src/core/ledger.ts (PATHLIKE refusal in save)", "src/core/db.ts (same refusal plus SQLite CHECK constraints)"],
+        "tests": [
+          "tests/deno/db_test.ts: refusals: a path anywhere in an entry, invalid perms, v1 writes, duplicate ids; nothing changes",
+          "tests/deno/ledger_test.ts: edit: locked, atomic, 0600 file in a 0700 folder; the bytes the Python build wrote back (frozen)"
+        ],
+        "audit": ["tripwires"]
+      },
+      "caveats": [
+        "The masked hint (a few characters of the key) and a SHA-256 of the key are kept locally so Keystand can recognise the key again."
+      ]
+    },
+    {
+      "id": "revoke-safety",
+      "title": "Revoke deletes only your key",
+      "statement": "A revoke deletes a key on the website only when exactly one row is pinned to that key by an identity recorded when it was made, every recorded identity agrees, and the confirm dialog names no other key; it is never retried.",
+      "scope": ["extension", "helper"],
+      "verify": {
+        "read": [
+          "extension/engine.js revoke row matching (more or fewer than one matching row refuses), menu and dialog checks",
+          "src/helper/sitekeys.ts revokeGate",
+          "src/helper/server.ts (an unacked revoke fails, never requeued)"
+        ],
+        "tests": [
+          "tests/revoke_safety.test.js (every test)",
+          "tests/deno/helper_test.ts: helper: an unacked revoke is never requeued (it fails as revoke-not-acked; Python requeue_lost_jobs)",
+          "tests/deno/differences_test.ts: D30: a discovered row is pinned by the site's key id (revoking it stays behind revokeGate)"
+        ],
+        "audit": []
+      },
+      "caveats": [
+        "Row matching depends on what the site shows; a site that redesigns its key page makes Keystand refuse (not guess) until the recipe is fixed.",
+        "The deterministic audit does not check revoke logic; the tests and a reader do."
+      ]
+    },
+    {
+      "id": "install-integrity",
+      "title": "What you install is what was built",
+      "statement": "The install script downloads release binaries from GitHub and refuses them unless they match the release's signed checksums, and releases carry build attestations you can check.",
+      "scope": ["install"],
+      "verify": {
+        "read": ["site/install.sh", "SECURITY.md 'Verifying Keystand'", "docs/release.md"],
+        "tests": ["tests/deno/install_test.ts"],
+        "audit": []
+      },
+      "caveats": [
+        "On main today the checksum file comes from the same release as the binaries (no signature yet): it proves integrity in transit, not who built it.",
+        "`curl | sh` trusts keystand.dev's TLS and the script at that moment; read site/install.sh first if that matters to you."
+      ],
+      "dependsOn": ["supply-chain"]
+    }
+  ],
+  "allow": {
+    "hosts": [
+      { "host": "*", "contacted": false, "files": ["extension/background.js"], "why": "match pattern https://*.<domain>/* for on-demand page hooks (hookSites)" },
+      { "host": "127.0.0.1", "contacted": true, "by": ["cli"], "sends": "commands to the local helper, with the per-install CLI token", "files": ["src/cli/next.ts"], "why": "the keystand helper on this computer", "claim": "net-cli-helper" },
+      { "host": "127.0.0.1:8798", "contacted": true, "by": ["extension"], "sends": "pairing, job polling, results (a new key goes here and nowhere else)", "files": ["extension/background.js"], "why": "NEXT: the local helper", "claim": "net-extension" },
+      { "host": "accounts.google.com", "contacted": false, "files": ["extension/background.js"], "why": "HOOK_EXCLUDE: page hooks are never registered here" },
+      { "host": "calendar.google.com", "contacted": false, "files": ["extension/background.js"], "why": "HOOK_EXCLUDE" },
+      { "host": "login.live.com", "contacted": false, "files": ["extension/background.js"], "why": "HOOK_EXCLUDE" },
+      { "host": "login.microsoftonline.com", "contacted": false, "files": ["extension/background.js"], "why": "HOOK_EXCLUDE" },
+      { "host": "mail.google.com", "contacted": true, "by": ["browser-tab"], "sends": "a Gmail search for one sign-in code (email_codes setting); a normal page load with your session", "files": ["extension/background.js", "extension/replay.js", "src/extension/replay.ts"], "why": "gmailFetch; also HOOK_EXCLUDE", "claim": "settings-gate" },
+      { "host": "api.cloudflare.com", "contacted": true, "by": ["cli", "helper"], "sends": "your Cloudflare API token and token-management requests (keystand cloudflare / apiSteps)", "files": ["src/helper/apimint/cloudflare.ts"], "why": "Cloudflare API-minted tokens", "claim": "net-cli-helper" },
+      { "host": "dash.cloudflare.com", "contacted": true, "by": ["browser-tab", "extension"], "sends": "opens the dashboard tab to read public account ids (on the recipe's domains)", "files": ["src/helper/apimint/cloudflare.ts", "extension/background.js"], "why": "Cloudflare account id lookup and a link", "claim": "recipes-on-domain" },
+      { "host": "api.render.com", "contacted": true, "by": ["cli", "helper"], "sends": "your Render API key and the secret value (Render store)", "files": ["src/helper/stores/render.ts"], "why": "Render env-var store", "claim": "key-destinations" },
+      { "host": "us.infisical.com", "contacted": true, "by": ["cli", "helper"], "sends": "your Infisical token and the secret value (Infisical store)", "files": ["src/helper/stores/infisical.ts"], "why": "Infisical store default (see knownIssues infisical-default-host)", "claim": "key-destinations" },
+      { "host": "indraneelk.github.io", "contacted": true, "by": ["helper"], "sends": "a plain GET for recipes.json and .sig (no key, no id)", "files": ["src/core/feed.ts"], "why": "FEED_URL, the signed recipe feed", "claim": "feed-signed" },
+      { "host": "github.com", "contacted": false, "files": ["src/cli/port.ts", "src/generated/notices.ts", "src/helper/stores/detect.ts", "src/helper/stores/env_file.ts", "src/helper/stores/latchkey.ts", "extension/background.js", "extension/scrub.js"], "why": "links (issue forms the user opens, docs, notices) and HOOK_EXCLUDE github.com/login" },
+      { "host": "keystand.dev", "contacted": false, "files": ["src/cli/setup.ts", "extension/popup.js", "extension/welcome.html"], "why": "docs links and the install command shown to the user" },
+      { "host": "host", "contacted": false, "files": ["src/core/config.ts", "src/core/recipe/lint_v1.ts"], "why": "placeholder text in messages (https://host/...)" },
+      { "host": "www.w3.org", "contacted": false, "files": ["extension/popup.html", "extension/welcome.html"], "why": "SVG xmlns" },
+      { "host": "v8.dev", "contacted": false, "files": ["src/generated/notices.ts"], "why": "third-party license notice text" },
+      { "host": "developer.chrome.com", "contacted": false, "files": ["extension/privacy.html"], "why": "link in the privacy page" },
+      { "host": "api-docs.render.com", "contacted": false, "files": ["src/helper/stores/render.ts"], "why": "store docs link" },
+      { "host": "authsome.ai", "contacted": false, "files": ["src/helper/stores/detect.ts"], "why": "detected-tool docs link" },
+      { "host": "onecli.sh", "contacted": false, "files": ["src/helper/stores/detect.ts"], "why": "detected-tool docs link" },
+      { "host": "bitwarden.com", "contacted": false, "files": ["src/helper/stores/bw.ts"], "why": "store docs link" },
+      { "host": "cli.github.com", "contacted": false, "files": ["src/helper/stores/gh_secret.ts"], "why": "store docs link" },
+      { "host": "cli.netlify.com", "contacted": false, "files": ["src/helper/stores/netlify.ts"], "why": "store docs link" },
+      { "host": "developer.hashicorp.com", "contacted": false, "files": ["src/helper/stores/vault.ts"], "why": "store docs link" },
+      { "host": "developers.cloudflare.com", "contacted": false, "files": ["src/helper/stores/wrangler.ts"], "why": "store docs link" },
+      { "host": "docs.aws.amazon.com", "contacted": false, "files": ["src/helper/stores/aws_sm.ts"], "why": "store docs link" },
+      { "host": "docs.cloud.google.com", "contacted": false, "files": ["src/helper/stores/gcp_sm.ts"], "why": "store docs link" },
+      { "host": "docs.doppler.com", "contacted": false, "files": ["src/helper/stores/doppler.ts"], "why": "store docs link" },
+      { "host": "docs.fly.io", "contacted": false, "files": ["src/helper/stores/fly.ts"], "why": "store docs link" },
+      { "host": "docs.railway.com", "contacted": false, "files": ["src/helper/stores/railway.ts"], "why": "store docs link" },
+      { "host": "firebase.google.com", "contacted": false, "files": ["src/helper/stores/firebase.ts"], "why": "store docs link" },
+      { "host": "git.zx2c4.com", "contacted": false, "files": ["src/helper/stores/pass_.ts"], "why": "store docs link (pass)" },
+      { "host": "infisical.com", "contacted": false, "files": ["src/helper/stores/infisical.ts"], "why": "store docs link" },
+      { "host": "learn.microsoft.com", "contacted": false, "files": ["src/helper/stores/azure_kv.ts"], "why": "store docs link" },
+      { "host": "manpages.debian.org", "contacted": false, "files": ["src/helper/stores/secret_tool.ts"], "why": "store docs link" },
+      { "host": "supabase.com", "contacted": false, "files": ["src/helper/stores/supabase.ts"], "why": "store docs link" },
+      { "host": "vercel.com", "contacted": false, "files": ["src/helper/stores/vercel.ts"], "why": "store docs link" },
+      { "host": "www.1password.dev", "contacted": false, "files": ["src/helper/stores/op.ts"], "why": "store docs link" },
+      { "host": "cursor.com", "contacted": false, "files": ["src/cli/setup.ts"], "why": "setup hint link for agent tools" },
+      { "host": "developers.openai.com", "contacted": false, "files": ["src/cli/setup.ts"], "why": "setup hint link for agent tools" },
+      { "host": "geminicli.com", "contacted": false, "files": ["src/cli/setup.ts"], "why": "setup hint link for agent tools" }
+    ],
+    "networkCalls": [
+      { "file": "src/cli/next.ts", "match": "fetch(`http://127.0.0.1:${port()}${path}`", "why": "CLI -> local helper", "to": "127.0.0.1:8798", "claim": "net-cli-helper" },
+      { "file": "src/core/telemetry.ts", "match": "fetch(S.ENDPOINT", "why": "the daily anonymous batch (checked against the net permission first)", "to": "telemetry.keystand.dev", "claim": "telemetry-anonymous" },
+      { "file": "src/helper/apimint/cloudflare.ts", "match": "await fetchFn(url, {", "why": "Cloudflare API calls with the user's token", "to": "api.cloudflare.com", "claim": "net-cli-helper" },
+      { "file": "src/helper/apimint/cloudflare.ts", "match": "fetch(...a)", "why": "default fetchFn", "to": "api.cloudflare.com", "claim": "net-cli-helper" },
+      { "file": "src/helper/apimint.ts", "match": "await fetchFn(url, {", "why": "a recipe's apiSteps (url on the recipe's domains, checked before)", "to": "recipe domains", "claim": "recipes-on-domain" },
+      { "file": "src/helper/check.ts", "match": "await fetchFn(url, { method, headers, body, redirect: \"manual\"", "why": "key check: the key to the issuing provider's API (urlOn first)", "to": "recipe check host", "claim": "recipes-on-domain" },
+      { "file": "src/helper/feedpull.ts", "match": "await fetchFn(url, { headers: { \"Cache-Control\": \"no-cache\" }", "why": "the signed feed", "to": "indraneelk.github.io", "claim": "feed-signed" },
+      { "file": "src/helper/server.ts", "match": "Deno.serve({", "why": "the helper's listener (hostname 127.0.0.1)", "to": "listen 127.0.0.1:8798", "claim": "helper-local-only" },
+      { "file": "src/helper/sitekeys.ts", "match": "await fetchFn(w.url, {", "why": "a recipe's whoami (url on the recipe's domains, checked before)", "to": "recipe domains", "claim": "recipes-on-domain" },
+      { "file": "src/helper/stores/base.ts", "match": "fetch(...a)", "why": "REST stores' default fetchFn", "to": "configured REST store", "claim": "key-destinations" },
+      { "file": "src/helper/stores/vault.ts", "match": "await fetchFn(url, {", "why": "Vault/OpenBao REST store (VAULT_ADDR)", "to": "configured Vault", "claim": "key-destinations" },
+      { "file": "extension/background.js", "match": "fetch(`${NEXT}/recipes/", "why": "recipe from the paired helper", "to": "127.0.0.1:8798", "claim": "net-extension" },
+      { "file": "extension/background.js", "match": "return fetch(spec.url, { credentials: \"include\" })", "why": "pageAccount: runs inside the site's own page; the site's own who-am-I endpoint", "to": "the site (same origin)", "claim": "net-extension" },
+      { "file": "extension/background.js", "match": "fetch(`${NEXT}/manual`", "why": "a pasted key (finish by hand) -> helper", "to": "127.0.0.1:8798", "claim": "net-extension" },
+      { "file": "extension/background.js", "match": "fetch(`${NEXT}/health`", "why": "is the helper up", "to": "127.0.0.1:8798", "claim": "net-extension" },
+      { "file": "extension/background.js", "match": "fetch(`${NEXT}/pair/request`", "why": "pairing", "to": "127.0.0.1:8798", "claim": "net-extension" },
+      { "file": "extension/background.js", "match": "await fetch(chk.url, { method, headers, body, credentials: \"omit\", redirect: \"error\" })", "why": "checkInExtension: key to the provider's API, only after onDomain", "to": "recipe check host", "claim": "recipes-on-domain" },
+      { "file": "extension/background.js", "match": "fetch(`${NEXT}/consent`", "why": "consent record", "to": "127.0.0.1:8798", "claim": "net-extension" },
+      { "file": "extension/background.js", "match": "fetch(`${NEXT}/ext/settings`", "why": "the popup's read-only settings line", "to": "127.0.0.1:8798", "claim": "net-extension" },
+      { "file": "extension/background.js", "match": "fetch(`${NEXT}/next`", "why": "job polling", "to": "127.0.0.1:8798", "claim": "net-extension" },
+      { "file": "extension/background.js", "match": "fetch(`${NEXT}/ack`", "why": "job ack", "to": "127.0.0.1:8798", "claim": "net-extension" },
+      { "file": "extension/background.js", "match": "fetch(`${NEXT}/result`", "why": "job result (a new key goes here)", "to": "127.0.0.1:8798", "claim": "net-extension" },
+      { "file": "extension/bundled.js", "match": "fetchFn(base), fetchFn(base + \".sig\")", "why": "reads the packaged snapshot (chrome.runtime.getURL), not the network", "to": "the extension package", "claim": "ext-no-remote-code" },
+      { "file": "extension/net-hook.js", "match": "const X = win.XMLHttpRequest;", "why": "wraps the page's own XHR to read the key from the site's answer while armed; sends nothing", "to": "none", "claim": "net-extension" }
+    ],
+    "templatedUrls": [
+      { "file": "src/core/signin.ts", "match": "`https://${host}${u.pathname}`", "why": "normalises a sign-in URL (no request)" },
+      { "file": "src/core/telemetry_schema.ts", "match": "`https://${HOST}/v1/events`", "why": "the one telemetry endpoint (HOST is a literal constant)", "claim": "telemetry-anonymous" },
+      { "file": "src/helper/drive.ts", "match": "loginOnlyHost(`https://${d}/`)", "why": "host classification (no request)" },
+      { "file": "src/helper/drive.ts", "match": "sensitiveHost(`https://${d}/`)", "why": "host classification (no request)" },
+      { "file": "src/helper/server.ts", "match": "sensitiveHost(`https://${d}/`)", "why": "host classification (no request)" },
+      { "file": "extension/background.js", "match": "out.push(`https://${h}/*`, `https://*.${h}/*`)", "why": "match patterns for on-demand hooks" },
+      { "file": "extension/background.js", "match": "primaryUrl: `https://${host}/`", "why": "reads the pop-up setting for one site (sso_popups)" },
+      { "file": "extension/background.js", "match": "pattern: `https://${host}/*`", "why": "the one pop-up rule (sso_popups)" },
+      { "file": "extension/background.js", "match": "onDomain(`https://${h}/`, s.domains)", "why": "domain check (no request)" }
+    ],
+    "reveals": [
+      { "file": "src/cli/lifecycle.ts", "match": "return [s.revealStr(), {", "why": "copy/import: value read from a store, in memory, to deliver to another store" },
+      { "file": "src/cli/lifecycle.ts", "match": "hint: keyHint(secret.revealStr()", "why": "the masked local hint" },
+      { "file": "src/cli/phase4.ts", "match": "checkKey(recipe, s.revealStr())", "why": "key check (provider API)" },
+      { "file": "src/cli/pick.ts", "match": "(await fl.readKey(e.id))?.revealStr()", "why": "does a row's mask fit this key (in memory)" },
+      { "file": "src/helper/apimint/cloudflare.ts", "match": "digest(\"SHA-256\", value.reveal()", "why": "hash only" },
+      { "file": "src/helper/apimint/cloudflare.ts", "match": "\"Bearer \" + this.#t.revealStr()", "why": "the user's Cloudflare token to api.cloudflare.com" },
+      { "file": "src/helper/fingerprint.ts", "match": "value.reveal()", "why": "HMAC fingerprint only" },
+      { "file": "src/helper/flow.ts", "match": "await check(recipe, secret.revealStr())", "count": 2, "why": "key check (provider API)" },
+      { "file": "src/helper/flow.ts", "match": "keyHint(secret.revealStr()", "count": 2, "why": "the masked local hint" },
+      { "file": "src/helper/multi.ts", "match": "keyHint(secret.revealStr(), prefix)", "why": "the masked local hint" },
+      { "file": "src/helper/multi.ts", "match": "await check(recipe, secret.revealStr()", "why": "key check (provider API)" },
+      { "file": "src/helper/phase4.ts", "match": "revokeJobArgs(e, recipe ?? {}, secret ? secret.revealStr() : null)", "why": "revoke job: the extension needs the key's suffix to pin its row (127.0.0.1)" },
+      { "file": "src/helper/phase4.ts", "match": "const key = secret ? secret.revealStr() : null;", "why": "learn-test revoke: same row pinning" },
+      { "file": "src/helper/server.ts", "match": "if (s) return [s.revealStr(), null];", "why": "readForCheck: value for a key check, in memory" },
+      { "file": "src/helper/stores/bw.ts", "match": "password: secret.revealStr()", "why": "Bitwarden item JSON on stdin" },
+      { "file": "src/helper/stores/env_file.ts", "match": "const v = secret.revealStr();", "why": ".env line (0600 file)" },
+      { "file": "src/helper/stores/infisical.ts", "match": "secretValue: secret.revealStr()", "why": "Infisical REST body" },
+      { "file": "src/helper/stores/keychain.ts", "match": "hex(secret.reveal())", "why": "Keychain value, hex on stdin" },
+      { "file": "src/helper/stores/latchkey.ts", "match": "stripBytes(secret.reveal())", "why": "Latchkey header (opt-in argv store)", "dependsOn": ["stores-no-argv"] },
+      { "file": "src/helper/stores/latchkey.ts", "match": "header.revealStr()", "why": "Latchkey argv (opt-in, allow_argv_secrets)", "dependsOn": ["stores-no-argv"] },
+      { "file": "src/helper/stores/netlify.ts", "match": "secret.revealStr()", "why": "Netlify argv (opt-in, allow_argv_secrets)", "dependsOn": ["stores-no-argv"] },
+      { "file": "src/helper/stores/op.ts", "match": "value: secret.revealStr()", "why": "1Password item JSON on stdin" },
+      { "file": "src/helper/stores/pass_.ts", "match": "secret.reveal(),", "why": "pass on stdin" },
+      { "file": "src/helper/stores/pass_.ts", "match": "concat(value.reveal()", "why": "pass on stdin" },
+      { "file": "src/helper/stores/render.ts", "match": "{ value: secret.revealStr() }", "why": "Render REST body" },
+      { "file": "src/helper/stores/runner.ts", "match": "s instanceof Secret ? s.reveal()", "why": "redaction forms" },
+      { "file": "src/helper/stores/runner.ts", "match": "(s as Secret).revealStr()", "why": "argv/env refusal comparison" },
+      { "file": "src/helper/stores/runner.ts", "match": "o.stdin.reveal()", "why": "child's stdin" },
+      { "file": "src/helper/stores/runner.ts", "match": "tempFile0600(join(home, \"run\"), secret.reveal())", "why": "0600 temp file deleted in finally" },
+      { "file": "src/helper/stores/supabase.ts", "match": "const v = secret.revealStr();", "why": "dotenv line for stdin" },
+      { "file": "src/helper/stores/supabase.ts", "match": "sha256Hex(secret.reveal())", "why": "hash only" },
+      { "file": "src/helper/stores/vault.ts", "match": "value: secret.revealStr()", "why": "Vault REST body" }
+    ],
+    "argvSecretOk": [
+      { "file": "src/helper/stores/latchkey.ts", "match": "argvSecretOk: true", "why": "opt-in only (allow_argv_secrets); removed by stores-no-argv", "claim": "subprocess-rules", "dependsOn": ["stores-no-argv"] },
+      { "file": "src/helper/stores/netlify.ts", "match": "argvSecretOk: true", "why": "opt-in only (allow_argv_secrets); removed by stores-no-argv", "claim": "subprocess-rules", "dependsOn": ["stores-no-argv"] }
+    ],
+    "logging": [],
+    "subprocesses": [
+      { "file": "src/cli/dryrun.ts", "match": "new Deno.Command(bin, { args, clearEnv: true", "why": "get --dry-run: Keychain readiness (no secret)", "claim": "subprocess-rules" },
+      { "file": "src/helper/recovery.ts", "match": "new Deno.Command(bin, {", "why": "Keychain / secret-tool read for a check (no secret in argv, output in memory)", "claim": "subprocess-rules" },
+      { "file": "src/helper/stores/runner.ts", "match": "new Deno.Command(exe, {", "why": "the one store runner", "claim": "subprocess-rules" }
+    ],
+    "dynamicBanned": [
+      { "file": "src/core/mintgate.ts", "match": "/^(#|javascript:)/i.test(href)", "why": "detects javascript: links on a page (to skip them)" },
+      { "file": "src/extension/replay.ts", "match": "/^(#|javascript:)/i.test(b.getAttribute(\"href\")", "why": "same, skips javascript: links" },
+      { "file": "extension/engine.js", "match": "/^javascript:/i.test(h)", "why": "same, skips javascript: links" },
+      { "file": "extension/replay.js", "match": "/^(#|javascript:)/i.test(href)", "why": "built copy of mintgate" },
+      { "file": "extension/replay.js", "match": "/^(#|javascript:)/i.test(b.getAttribute(\"href\")", "why": "built copy of replay.ts" }
+    ],
+    "dynamicImports": [
+      { "file": "src/helper/flow.ts", "match": "won't import (it would be stored nowhere)", "why": "an error message, not an import" }
+    ],
+    "atob": [
+      { "file": "src/cli/next.ts", "match": "atob(m[1])", "why": "decodes the PNG of a debug screenshot to write it to a file (data)" },
+      { "file": "src/core/feed.ts", "match": "const bin = atob(s);", "why": "base64 of the pinned key and signature (data)" },
+      { "file": "extension/bundled.js", "match": "Uint8Array.from(atob(s)", "why": "base64 of the pinned key and signature (data)" }
+    ],
+    "longLines": ["src/generated/build_info.ts", "src/generated/notices.ts", "src/generated/sites.ts", "src/generated/skill.ts"],
+    "netFixed": ["127.0.0.1:8798", "indraneelk.github.io", "api.cloudflare.com", "app.infisical.com", "api.render.com", "127.0.0.1:8200", "telemetry.keystand.dev"],
+    "profiles": {
+      "phase1": [
+        "--allow-env=HOME,NO_COLOR,KEYSTAND_*,KEYRACK_*,KEYGAL_*",
+        "--allow-read",
+        "--allow-write=.",
+        "--no-prompt"
+      ],
+      "phase2-cli": [
+        "--allow-env=HOME,USER,LOGNAME,LANG,LC_ALL,TMPDIR,PATH,NO_COLOR,DO_NOT_TRACK,KEYSTAND_*,KEYRACK_*,KEYGAL_*",
+        "--allow-read",
+        "--allow-run=security,secret-tool,git",
+        "--allow-write=.",
+        "--no-prompt"
+      ],
+      "phase2-helper": [
+        "--allow-env=HOME,USER,LOGNAME,LANG,LC_ALL,TMPDIR,PATH,NO_COLOR,DO_NOT_TRACK,KEYSTAND_*,KEYRACK_*,KEYGAL_*",
+        "--allow-read",
+        "--allow-run=security,secret-tool",
+        "--allow-write=.keystand,.keyrack,.keygal",
+        "--no-prompt"
+      ],
+      "phase4-cli": [
+        "--allow-env=HOME,USER,LOGNAME,LANG,LC_ALL,TMPDIR,PATH,NO_COLOR,DO_NOT_TRACK,KEYSTAND_*,KEYRACK_*,KEYGAL_*,AWS_ACCESS_KEY_ID,AWS_CONFIG_FILE,AWS_DEFAULT_REGION,AWS_PROFILE,AWS_REGION,AWS_SECRET_ACCESS_KEY,AWS_SESSION_TOKEN,AWS_SHARED_CREDENTIALS_FILE,AZURE_CONFIG_DIR,BAO_ADDR,BAO_TOKEN,BITWARDENCLI_APPDATA_DIR,BW_SESSION,CLOUDFLARE_ACCOUNT_ID,CLOUDFLARE_API_TOKEN,CLOUDSDK_ACTIVE_CONFIG_NAME,CLOUDSDK_CONFIG,CLOUDSDK_CORE_PROJECT,DBUS_SESSION_BUS_ADDRESS,DISPLAY,DOPPLER_CONFIG_DIR,DOPPLER_TOKEN,FIREBASE_TOKEN,FLY_ACCESS_TOKEN,FLY_API_TOKEN,GH_CONFIG_DIR,GH_HOST,GH_TOKEN,GNUPGHOME,GOOGLE_APPLICATION_CREDENTIALS,GPG_AGENT_INFO,INFISICAL_TOKEN,INFISICAL_UNIVERSAL_AUTH_ACCESS_TOKEN,LATCHKEY_DIRECTORY,LATCHKEY_ENCRYPTION_KEY,NETLIFY_AUTH_TOKEN,NETLIFY_SITE_ID,NODE_EXTRA_CA_CERTS,OP_ACCOUNT,OP_BIOMETRIC_UNLOCK_ENABLED,OP_CONFIG_DIR,OP_SERVICE_ACCOUNT_TOKEN,PASSWORD_STORE_DIR,PASSWORD_STORE_GPG_OPTS,RAILWAY_API_TOKEN,RAILWAY_TOKEN,RENDER_API_KEY,SUPABASE_ACCESS_TOKEN,VAULT_ADDR,VAULT_NAMESPACE,VAULT_TOKEN,VERCEL_ORG_ID,VERCEL_PROJECT_ID,VERCEL_TOKEN,XDG_CONFIG_HOME,XDG_RUNTIME_DIR,WAYLAND_DISPLAY",
+        "--allow-read",
+        "--allow-run=security,secret-tool,op,bw,pass,gh,vercel,fly,flyctl,wrangler,doppler,infisical,vault,bao,aws,gcloud,az,supabase,firebase,railway,netlify,git,pbpaste,pbcopy,wl-paste,wl-copy,xclip,xsel",
+        "--allow-sys=hostname",
+        "--allow-write",
+        "--no-prompt"
+      ],
+      "phase4-helper": [
+        "--allow-env=HOME,USER,LOGNAME,LANG,LC_ALL,TMPDIR,PATH,NO_COLOR,DO_NOT_TRACK,KEYSTAND_*,KEYRACK_*,KEYGAL_*,AWS_ACCESS_KEY_ID,AWS_CONFIG_FILE,AWS_DEFAULT_REGION,AWS_PROFILE,AWS_REGION,AWS_SECRET_ACCESS_KEY,AWS_SESSION_TOKEN,AWS_SHARED_CREDENTIALS_FILE,AZURE_CONFIG_DIR,BAO_ADDR,BAO_TOKEN,BITWARDENCLI_APPDATA_DIR,BW_SESSION,CLOUDFLARE_ACCOUNT_ID,CLOUDFLARE_API_TOKEN,CLOUDSDK_ACTIVE_CONFIG_NAME,CLOUDSDK_CONFIG,CLOUDSDK_CORE_PROJECT,DBUS_SESSION_BUS_ADDRESS,DISPLAY,DOPPLER_CONFIG_DIR,DOPPLER_TOKEN,FIREBASE_TOKEN,FLY_ACCESS_TOKEN,FLY_API_TOKEN,GH_CONFIG_DIR,GH_HOST,GH_TOKEN,GNUPGHOME,GOOGLE_APPLICATION_CREDENTIALS,GPG_AGENT_INFO,INFISICAL_TOKEN,INFISICAL_UNIVERSAL_AUTH_ACCESS_TOKEN,LATCHKEY_DIRECTORY,LATCHKEY_ENCRYPTION_KEY,NETLIFY_AUTH_TOKEN,NETLIFY_SITE_ID,NODE_EXTRA_CA_CERTS,OP_ACCOUNT,OP_BIOMETRIC_UNLOCK_ENABLED,OP_CONFIG_DIR,OP_SERVICE_ACCOUNT_TOKEN,PASSWORD_STORE_DIR,PASSWORD_STORE_GPG_OPTS,RAILWAY_API_TOKEN,RAILWAY_TOKEN,RENDER_API_KEY,SUPABASE_ACCESS_TOKEN,VAULT_ADDR,VAULT_NAMESPACE,VAULT_TOKEN,VERCEL_ORG_ID,VERCEL_PROJECT_ID,VERCEL_TOKEN,XDG_CONFIG_HOME,XDG_RUNTIME_DIR",
+        "--allow-read",
+        "--allow-run=security,secret-tool,op,bw,pass,gh,vercel,fly,flyctl,wrangler,doppler,infisical,vault,bao,aws,gcloud,az,supabase,firebase,railway,netlify,git",
+        "--allow-sys=hostname",
+        "--allow-write",
+        "--no-prompt"
+      ]
+    },
+    "manifest": {
+      "permissions": ["tabs", "scripting", "storage", "alarms", "identity", "identity.email", "debugger", "contentSettings"],
+      "optional_permissions": ["cookies"],
+      "host_permissions": ["<all_urls>"],
+      "absent": ["content_scripts", "externally_connectable", "web_accessible_resources", "content_security_policy", "update_url", "oauth2", "key"]
+    },
+    "telemetry": {
+      "endpoint": "https://telemetry.keystand.dev/v1/events",
+      "fields": ["ts", "action", "step", "outcome", "kind", "site", "store", "duration", "version", "os", "browser", "install_age", "first_key", "pages", "route", "stop", "t_run", "t_signin", "t_mail", "t_human", "steps", "retries"]
+    },
+    "tripwires": [
+      { "id": "helper-loopback", "file": "src/helper/server.ts", "pattern": "hostname: \"127\\.0\\.0\\.1\"", "claim": "helper-local-only", "why": "the helper binds loopback only" },
+      { "id": "helper-host-check", "file": "src/helper/server.ts", "pattern": "if \\(host !== `127\\.0\\.0\\.1:\\$\\{this\\.port\\}` && host !== `localhost:\\$\\{this\\.port\\}`\\) return \"forbidden\"", "claim": "helper-local-only", "why": "foreign Host headers (DNS rebinding) are refused" },
+      { "id": "helper-header-check", "file": "src/helper/server.ts", "pattern": "if \\(hdr\\(req, \"\"\\) !== \"1\"\\) return \"forbidden\"", "claim": "helper-local-only", "why": "the X-Keystand header (a simple cross-site request can't set it)" },
+      { "id": "helper-origin-check", "file": "src/helper/server.ts", "pattern": "if \\(origin !== null && !origin\\.startsWith\\(\"chrome-extension://\"\\)\\) return \"forbidden\"", "claim": "helper-local-only", "why": "web origins are refused" },
+      { "id": "runner-no-argv", "file": "src/helper/stores/runner.ts", "pattern": "if \\(!o\\.argvSecretOk && raws\\.some\\(\\(r\\) => a\\.includes\\(r\\)\\)\\)", "claim": "subprocess-rules", "why": "a secret on a command line is refused" },
+      { "id": "runner-no-env", "file": "src/helper/stores/runner.ts", "pattern": "refusing to put a secret in a child's environment", "claim": "subprocess-rules", "why": "a secret in a child's env is refused" },
+      { "id": "runner-clear-env", "file": "src/helper/stores/runner.ts", "pattern": "^\\s+clearEnv: true,", "claim": "subprocess-rules", "why": "children get an env built from scratch" },
+      { "id": "check-on-domain-helper", "file": "src/helper/check.ts", "pattern": "if \\(url === null \\|\\| !urlOn\\(url, recipeDomains\\(recipe!\\)\\)\\)", "claim": "recipes-on-domain", "why": "the helper never sends a key off the recipe's domains" },
+      { "id": "check-on-domain-extension", "file": "extension/background.js", "pattern": "if \\(!chk \\|\\| !onDomain\\(chk\\.url, recipeDomains\\(recipe\\)\\)\\)", "claim": "recipes-on-domain", "why": "the extension never sends a key off the recipe's domains" },
+      { "id": "mcp-masks-results", "file": "src/mcp/tools.ts", "pattern": "return \\{ result: noKeys\\(out\\), isError: r\\.isError \\}", "claim": "key-never-to-agent", "why": "every MCP tool result is masked" },
+      { "id": "ledger-refuses-paths", "file": "src/core/ledger.ts", "pattern": "if \\(PATHLIKE\\.test\\(dumps\\(p\\)\\)\\) throw new LedgerError", "claim": "ledger-no-secrets", "why": "the ledger refuses file paths" },
+      { "id": "feed-anti-rollback", "file": "src/core/feed.ts", "pattern": "return last === null \\|\\| last === undefined \\|\\| Number\\(v\\) >= Number\\(last\\)", "claim": "feed-signed", "why": "an older feed is refused" },
+      { "id": "feed-signature-required", "file": "src/core/feed.ts", "pattern": "if \\(!ok\\) throw new FeedError\\(\"no valid signature from a trusted key\"\\)", "claim": "feed-signed", "why": "an unsigned feed is refused" },
+      { "id": "telemetry-validated", "file": "src/core/telemetry.ts", "pattern": "return S\\.eventProblem\\(e\\) === null \\? e : null;", "claim": "telemetry-anonymous", "why": "every event is validated against the field allowlist" },
+      { "id": "extension-consent-gate", "file": "extension/background.js", "pattern": "^async function consented\\(\\)", "claim": "settings-gate", "why": "nothing runs before the one consent" }
+    ]
+  }
+}

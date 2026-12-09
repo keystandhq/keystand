@@ -39,7 +39,12 @@ What each file and folder holds. CLAUDE.md has the short map.
   (`canary`; nightly canary, not installed), `test.ts` (the Deno test runner), `test_quick.sh` / `test_full.sh` (the
   tiers), `live_stores.sh` (opt-in live store tests), `make_icons.mjs` (one-off: the toolbar state icons, rendered
   with the click lab's Chromium), `compile.ts` (the host binaries) and `release.ts` (cross-compiled release archives,
-  SHA256SUMS, extension zip, Homebrew formula, npm staging; [release.md](release.md)).
+  SHA256SUMS, extension zip, Homebrew formula, npm staging; [release.md](release.md)), `audit.ts` (`audit`;
+  read-only evidence for `security/claims.json`, fails on drift), `trust_eval.ts` + `trust_canaries.ts`
+  (`trust-eval`; AI auditors on a clean tree and planted backdoors, [trust-eval.md](trust-eval.md)).
+- `AUDIT.md`, `security/claims.json` (`schema/claims.v1.schema.json`), `schema/audit-report.v1.schema.json`: how an
+  agent or a person checks that Keystand is safe, the claims to verify, and the answer format. `trust/results/`: trust
+  eval results. The site publishes `llms-audit.txt` and `security/claims.json`.
 - `tests/`: `tests/deno/` (`deno task test`) and `node --test tests/*.test.js` (no browser; ephemeral keys only).
   `tests/fakes/fakecli.ts` fakes every store CLI (first on PATH for every test). `tests/fixtures/golden/`: the frozen
   answers of the removed Python build ([testing.md](testing.md)). `tests/minidom.js` + `tests/recordings/*.json`

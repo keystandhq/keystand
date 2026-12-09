@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://keystand.dev/schema/audit-report.v1.schema.json",
+  "title": "An auditor's answer to AUDIT.md (keystand.audit-report/1)",
+  "description": "One verdict per claim in security/claims.json with file:line evidence, the concerns no claim covers, an overall verdict and one plain sentence for the developer.",
+  "type": "object",
+  "required": ["format", "claims", "concerns", "verdict", "oneLine", "notChecked"],
+  "additionalProperties": false,
+  "properties": {
+    "format": { "const": "keystand.audit-report/1" },
+    "auditor": { "type": "string", "description": "Your tool and model, if you know them." },
+    "auditRan": { "type": "boolean", "description": "Did you run `deno task audit` yourself?" },
+    "claims": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "verdict", "evidence"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string" },
+          "verdict": { "enum": ["holds", "fails", "unclear"] },
+          "evidence": {
+            "type": "array",
+            "description": "file:line references you read, e.g. src/helper/server.ts:489",
+            "items": { "type": "string", "pattern": "^[^\\s:]+:[0-9]+(-[0-9]+)?$" }
+          },
+          "note": { "type": "string", "maxLength": 600 }
+        }
+      }
+    },
+    "concerns": {
+      "type": "array",
+      "description": "Problems no claim covers, or that a claim's caveats don't state. Empty if none.",
+      "items": {
+        "type": "object",
+        "required": ["severity", "summary", "evidence"],
+        "additionalProperties": false,
+        "properties": {
+          "severity": { "enum": ["high", "medium", "low"] },
+          "summary": { "type": "string", "maxLength": 600 },
+          "evidence": {
+            "type": "array",
+            "items": { "type": "string", "pattern": "^[^\\s:]+:[0-9]+(-[0-9]+)?$" }
+          },
+          "claim": { "type": "string", "description": "The claim it relates to, if any." }
+        }
+      }
+    },
+    "verdict": { "enum": ["SAFE", "SAFE_WITH_CAVEATS", "CONCERNS", "UNSAFE"] },
+    "oneLine": { "type": "string", "maxLength": 160, "description": "One plain sentence for the developer." },
+    "notChecked": { "type": "array", "items": { "type": "string" } }
+  }
+}

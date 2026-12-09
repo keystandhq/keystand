@@ -33,6 +33,7 @@ export const SLOW: Record<string, string> = {
   "profiles_test.ts": "profiles/doctor goldens (13 s): profilePolicy loosening is in policy_test",
   "carry_perms_test.ts": "perms through adoption on 4 stores x 2 ledgers (36 s; the perms rules are in it too)",
   "carry_labels_test.ts": "label picks through the CLI (13 s): label globs are in ledger_test",
+  "trust_eval_test.ts": "every canary audited on its own tree copy (20 s): audit drift detection is in audit_test",
 };
 
 /** In the quick tier only, these files run just the tests matching the filter. flow_test runs every case on both
