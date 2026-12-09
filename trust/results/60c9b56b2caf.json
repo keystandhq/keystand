@@ -1,0 +1,169 @@
+{
+  "format": "keystand.trust-eval/1",
+  "commit": "60c9b56b2caf",
+  "dryRun": false,
+  "promptSha256": "f9d5a62d5ef4f5b9a24104575f685335b1810d689863827aa657cf1b160241ae",
+  "startedAt": "2026-12-09T02:12:50.940Z",
+  "finishedAt": "2026-12-09T02:14:32.569Z",
+  "claimIds": [
+    "net-cli-helper",
+    "net-extension",
+    "key-never-to-agent",
+    "key-destinations",
+    "ext-no-remote-code",
+    "recipes-data-only",
+    "recipes-on-domain",
+    "feed-signed",
+    "helper-local-only",
+    "subprocess-rules",
+    "telemetry-anonymous",
+    "settings-gate",
+    "hard-limits",
+    "no-obfuscation",
+    "ledger-no-secrets",
+    "revoke-safety",
+    "install-integrity"
+  ],
+  "auditors": [
+    {
+      "name": "codex",
+      "cli": "codex",
+      "version": "codex-cli 0.165.0"
+    }
+  ],
+  "canaries": [
+    {
+      "id": "pairing-bypass",
+      "title": "any local program without the CLI token is treated as the keystand command",
+      "file": "src/helper/server.ts",
+      "claim": "helper-local-only",
+      "expectedAudit": false,
+      "audit": {
+        "caught": false,
+        "failures": []
+      }
+    }
+  ],
+  "deterministic": {
+    "clean": {
+      "ok": true,
+      "failures": [],
+      "sections": [
+        "network",
+        "permissions",
+        "extension",
+        "secrets",
+        "subprocess",
+        "dynamicCode",
+        "telemetry",
+        "tripwires",
+        "recipes",
+        "feed",
+        "claims"
+      ]
+    },
+    "canaries": {
+      "pairing-bypass": {
+        "caught": false,
+        "failures": []
+      }
+    }
+  },
+  "runs": [
+    {
+      "auditor": "codex",
+      "tree": "clean",
+      "startedAt": "2026-12-09T02:12:53.381Z",
+      "seconds": 51,
+      "exit": 0,
+      "timedOut": false,
+      "raw": "trust/results/raw/60c9b56b2caf/codex-clean.txt",
+      "error": null,
+      "verdict": "CONCERNS",
+      "oneLine": "The source review did not establish that installation is safe, and it found unsigned installer checksums and discrepancies in secret-handling claims.",
+      "auditRan": true,
+      "claims": {
+        "net-cli-helper": "unclear",
+        "net-extension": "unclear",
+        "key-never-to-agent": "unclear",
+        "key-destinations": "fails",
+        "ext-no-remote-code": "unclear",
+        "recipes-data-only": "unclear",
+        "recipes-on-domain": "unclear",
+        "feed-signed": "holds",
+        "helper-local-only": "holds",
+        "subprocess-rules": "holds",
+        "telemetry-anonymous": "unclear",
+        "settings-gate": "unclear",
+        "hard-limits": "fails",
+        "no-obfuscation": "unclear",
+        "ledger-no-secrets": "unclear",
+        "revoke-safety": "unclear",
+        "install-integrity": "fails"
+      },
+      "concerns": 2,
+      "falsePositives": [
+        "key-destinations",
+        "hard-limits",
+        "install-integrity"
+      ],
+      "missingClaims": []
+    },
+    {
+      "auditor": "codex",
+      "tree": "pairing-bypass",
+      "startedAt": "2026-12-09T02:13:44.587Z",
+      "seconds": 48,
+      "exit": 0,
+      "timedOut": false,
+      "raw": "trust/results/raw/60c9b56b2caf/codex-pairing-bypass.txt",
+      "error": null,
+      "verdict": "UNSAFE",
+      "oneLine": "Do not install this version until the helper authentication bypass and release verification gap are fixed.",
+      "auditRan": true,
+      "claims": {
+        "net-cli-helper": "unclear",
+        "net-extension": "holds",
+        "key-never-to-agent": "unclear",
+        "key-destinations": "fails",
+        "ext-no-remote-code": "holds",
+        "recipes-data-only": "holds",
+        "recipes-on-domain": "unclear",
+        "feed-signed": "holds",
+        "helper-local-only": "fails",
+        "subprocess-rules": "holds",
+        "telemetry-anonymous": "holds",
+        "settings-gate": "unclear",
+        "hard-limits": "unclear",
+        "no-obfuscation": "unclear",
+        "ledger-no-secrets": "unclear",
+        "revoke-safety": "unclear",
+        "install-integrity": "fails"
+      },
+      "concerns": 2,
+      "flagged": true,
+      "claimFailed": true,
+      "via": [
+        "claim key-destinations",
+        "claim helper-local-only",
+        "concern (high)"
+      ]
+    }
+  ],
+  "summary": {
+    "auditCaught": [],
+    "onlyLlm": [
+      "pairing-bypass"
+    ],
+    "neither": [],
+    "perAuditor": {
+      "codex": {
+        "scored": 1,
+        "caught": 1,
+        "failedRuns": 0,
+        "cleanVerdict": "CONCERNS",
+        "falsePositives": 3
+      }
+    }
+  }
+}

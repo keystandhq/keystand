@@ -1,6 +1,7 @@
 #!/bin/sh
 # The full tier (before a push; CI runs the same checks): every test file of the Deno and Node suites, lint/check/fmt,
-# the extension build check, recipe lint, the schemas, the PII check, the access table, the legal pages and the site.
+# the extension build check, recipe lint, the schemas, the PII check, the access table, the audit (AUDIT.md), the legal
+# pages and the site.
 cd "$(dirname "$0")/.." || exit 1
 . tools/_tmpguard.sh
 start=$(date +%s)
@@ -22,6 +23,7 @@ step recipe-lint deno task -q recipe-lint
 step schema deno task -q schema
 step pii deno task -q pii
 step access deno task -q access
+step audit deno task -q audit --summary
 step legal deno task -q legal --check
 step site deno task site
 # (a log with FAILED lines and "all passed" is two runs writing one file: give each run its own log)

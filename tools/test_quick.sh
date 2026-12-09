@@ -1,7 +1,7 @@
 #!/bin/sh
 # The dev loop's quick tier: every fast test file of the Deno and Node suites (security rules included; see
 # docs/testing.md), the extension syntax check, recipe lint, the schemas, the PII check and the access table.
-# Run the full tier (tools/test_full.sh, or CLAUDE.md's table) before a push.
+# Also `deno task audit` (security/claims.json drift; AUDIT.md). Run the full tier (tools/test_full.sh) before a push.
 #   tools/test_quick.sh                                   everything quick
 #   tools/test_quick.sh tests/deno/rotate_test.ts         ... plus the slow files you touched
 cd "$(dirname "$0")/.." || exit 1
@@ -31,6 +31,7 @@ step recipe-lint deno task -q recipe-lint
 step schema deno task -q schema
 step pii deno task -q pii
 step access deno task -q access
+step audit deno task -q audit --summary
 step legal deno task -q legal --check
 for s in node:$node_pid deno:$deno_pid; do
   name=${s%%:*} pid=${s#*:}

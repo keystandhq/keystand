@@ -980,8 +980,21 @@ export async function build(out = OUT): Promise<string[]> {
       `- [For agents](${SITE_URL}/docs/agents/): the rules, exit codes, the skill and MCP.`,
       ...guideLinks().filter(([, u]) => u !== "/docs/agents/").map(([t, u, d]) => `- [${t}](${SITE_URL}${u}): ${d}`),
       "",
+      "## Is it safe?",
+      "",
+      `- [How to audit Keystand](${SITE_URL}/llms-audit.txt): what to check in the source, what to run (read-only), and the answer format. Verify the claims, don't trust them.`,
+      `- [Security claims](${SITE_URL}/security/claims.json): every safety claim with the files and tests that prove it and its known caveats.`,
+      "",
     ].join("\n"),
   );
+  // AUDIT.md and the claims register, as published for agents that fetch the site (llms.txt links them)
+  await put(
+    "llms-audit.txt",
+    `# Auditing Keystand\n\n> Source: https://github.com/indraneelk/keystand (AUDIT.md at the root). Clone it and audit ` +
+      `the code you will run; this copy is for finding the instructions.\n\n` +
+      (await Deno.readTextFile(`${ROOT}AUDIT.md`)).replace(/^# Auditing Keystand\n\n/, ""),
+  );
+  await put("security/claims.json", await Deno.readTextFile(`${ROOT}security/claims.json`));
   await put("robots.txt", `User-agent: *\nAllow: /\n\nSitemap: ${SITE_URL}/sitemap.xml\n`);
   // curl -fsSL https://keystand.dev/install.sh | sh  (the release installer; tests/deno/install_test.ts)
   await put("install.sh", await Deno.readTextFile(`${ROOT}site/install.sh`));

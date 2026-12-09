@@ -1,0 +1,154 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://keystand.dev/schema/claims.v1.schema.json",
+  "title": "Keystand security claims register (security/claims.json)",
+  "description": "Each claim is one plain sentence plus how to check it. The allow lists are what tools/audit.ts compares the source against: anything it finds that isn't listed is drift and fails the audit.",
+  "type": "object",
+  "required": ["format", "updated", "claims", "allow"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "format": { "const": "keystand.claims/1" },
+    "updated": { "type": "string", "pattern": "^20[0-9]{2}-[0-9]{2}-[0-9]{2}$" },
+    "about": { "type": "string" },
+    "pendingBranches": {
+      "type": "object",
+      "description": "Branches not yet on main that some claims depend on: name -> what it changes.",
+      "additionalProperties": { "type": "string" }
+    },
+    "knownIssues": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "issue"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string" },
+          "issue": { "type": "string" },
+          "claim": { "type": "string" },
+          "fixedBy": { "type": "string" }
+        }
+      }
+    },
+    "claims": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/claim" }
+    },
+    "allow": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "hosts": { "type": "array", "items": { "$ref": "#/$defs/host" } },
+        "networkCalls": { "type": "array", "items": { "$ref": "#/$defs/site" } },
+        "templatedUrls": { "type": "array", "items": { "$ref": "#/$defs/site" } },
+        "reveals": { "type": "array", "items": { "$ref": "#/$defs/site" } },
+        "argvSecretOk": { "type": "array", "items": { "$ref": "#/$defs/site" } },
+        "logging": { "type": "array", "items": { "$ref": "#/$defs/site" } },
+        "subprocesses": { "type": "array", "items": { "$ref": "#/$defs/site" } },
+        "dynamicBanned": { "type": "array", "items": { "$ref": "#/$defs/site" } },
+        "atob": { "type": "array", "items": { "$ref": "#/$defs/site" } },
+        "dynamicImports": { "type": "array", "items": { "$ref": "#/$defs/site" } },
+        "longLines": { "type": "array", "items": { "type": "string" } },
+        "netFixed": { "type": "array", "items": { "type": "string" } },
+        "profiles": {
+          "type": "object",
+          "additionalProperties": { "type": "array", "items": { "type": "string" } }
+        },
+        "manifest": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["permissions", "optional_permissions", "host_permissions", "absent"],
+          "properties": {
+            "permissions": { "type": "array", "items": { "type": "string" } },
+            "optional_permissions": { "type": "array", "items": { "type": "string" } },
+            "host_permissions": { "type": "array", "items": { "type": "string" } },
+            "absent": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "telemetry": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["endpoint", "fields"],
+          "properties": {
+            "endpoint": { "type": "string" },
+            "fields": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "tripwires": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "file", "pattern", "claim", "why"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string" },
+              "file": { "type": "string" },
+              "pattern": { "type": "string" },
+              "claim": { "type": "string" },
+              "why": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "claim": {
+      "type": "object",
+      "required": ["id", "title", "statement", "scope", "verify", "caveats"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{2,40}$" },
+        "title": { "type": "string" },
+        "statement": { "type": "string", "description": "One sentence a non-expert understands." },
+        "scope": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "enum": ["cli", "helper", "extension", "recipes", "mcp", "feed", "telemetry", "install"] }
+        },
+        "verify": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["read"],
+          "properties": {
+            "read": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+            "grep": { "type": "array", "items": { "type": "string" } },
+            "tests": { "type": "array", "items": { "type": "string" } },
+            "audit": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "caveats": { "type": "array", "items": { "type": "string" } },
+        "dependsOn": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "site": {
+      "type": "object",
+      "required": ["file", "match", "why"],
+      "additionalProperties": false,
+      "properties": {
+        "file": { "type": "string" },
+        "match": { "type": "string" },
+        "count": { "type": "integer", "minimum": 1 },
+        "why": { "type": "string" },
+        "to": { "type": "string" },
+        "claim": { "type": "string" },
+        "dependsOn": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "host": {
+      "type": "object",
+      "required": ["host", "contacted", "files", "why"],
+      "additionalProperties": false,
+      "properties": {
+        "host": { "type": "string" },
+        "contacted": { "type": "boolean", "description": "true: the code sends requests there; false: only a link or text shown to the user." },
+        "by": { "type": "array", "items": { "enum": ["cli", "helper", "extension", "page", "browser-tab"] } },
+        "sends": { "type": "string" },
+        "files": { "type": "array", "items": { "type": "string" } },
+        "why": { "type": "string" },
+        "claim": { "type": "string" }
+      }
+    }
+  }
+}

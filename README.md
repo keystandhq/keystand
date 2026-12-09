@@ -3,6 +3,9 @@
 
 **Get your keys in one tap.**
 
+**Is it safe?** Don't take our word for it: [AUDIT.md](AUDIT.md) tells you (or your AI agent) what to check, and
+`deno task audit` prints the evidence.
+
 > Formerly "Keysmith" (renamed 2026-12-03: name taken on npm/PyPI), then "KeyGal" (renamed 2026-12-05), then "Keyrack" (renamed to Keystand 2026-12-06, see below). Moved out of `personal/solo-ideas/five-k/agent-keychain`.
 Started 2026-12-03.
 
