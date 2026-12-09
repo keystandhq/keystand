@@ -16,6 +16,9 @@ export const SITE_COUNT = { n: 0 };
 // deno-lint-ignore no-explicit-any
 export type Obj = Record<string, any>;
 
+/** The visible name of the /keys/ section (nav, crumbs, BreadcrumbList, index heading). The URL stays /keys/. */
+export const SECTION = "API Services";
+
 export const esc = (s: unknown) =>
   String(s ?? "").replace(
     /[&<>"']/g,
@@ -109,7 +112,7 @@ ${
     o.sites ?? SITE_COUNT.n
   } API keys…" aria-label="Search API key pages by name, category or alias" autocomplete="off"><kbd aria-hidden="true">/</kbd></label>
   </form>
-  <nav class="nav-links" aria-label="Main"><a href="/keys/"${cur("sites")}>Keys</a><a href="/docs/"${
+  <nav class="nav-links" aria-label="Main"><a href="/keys/"${cur("sites")}>${SECTION}</a><a href="/docs/"${
     cur("docs")
   }>Docs</a><a href="/docs/agents/"${cur("agents")}>For agents</a><a href="${GITHUB_URL}">GitHub</a></nav>
   <a class="btn btn-sm" href="${INSTALL_PATH}">Add to Chrome</a>
@@ -278,8 +281,14 @@ pre.code code{white-space:pre}
 .chip-blue{background:var(--ks-blue-tint);color:var(--ks-blue-text)}
 .dot{width:7px;height:7px;border-radius:50%;background:currentColor}
 /* site tiles and cards */
-.tile{display:inline-grid;place-items:center;flex:none;width:36px;height:36px;border-radius:10px;background:var(--ks-blue-tint);color:var(--ks-blue-text);font:800 16px/1 var(--ks-font)}
-.tile-lg{width:52px;height:52px;border-radius:14px;font-size:22px}
+.tile{display:inline-grid;place-items:center;flex:none;width:28px;height:28px;border-radius:8px;background:var(--ks-blue-tint);color:var(--ks-blue-text);font:800 14px/1 var(--ks-font);overflow:hidden}
+.tile img{display:block}
+.tile-icon{background:#fff;box-shadow:inset 0 0 0 1px var(--ks-line)}
+.tile-mono{background:none}
+.tile-mono img{width:100%;height:100%}
+.tile-sm{width:20px;height:20px;border-radius:6px;font-size:11px}
+.tile-lg{width:40px;height:40px;border-radius:11px;font-size:20px}
+.kp-head{display:flex;align-items:center;gap:14px;margin:0 0 8px}.kp-head h1{margin:0}
 .grid{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
 .site-card{display:flex;flex-direction:column;gap:10px;height:100%;padding:16px 18px;border:1px solid var(--ks-line);border-radius:var(--ks-radius-lg);text-decoration:none;color:var(--ks-text);background:var(--ks-surface-0)}
 .site-card:hover{border-color:var(--ks-blue);background:var(--ks-surface-1)}
@@ -323,7 +332,7 @@ pre.code code{white-space:pre}
 .home-dir{padding:44px 0 72px}
 .home-dir h2{font:800 24px/1.2 var(--ks-font);letter-spacing:-.02em;margin:0 0 14px}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
-.chips a{border:1px solid var(--ks-line);border-radius:var(--ks-radius-pill);padding:7px 14px;font:600 14px var(--ks-font);color:var(--ks-ink);background:var(--ks-surface-0);text-decoration:none}
+.chips a{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--ks-line);border-radius:var(--ks-radius-pill);padding:7px 14px;font:600 14px var(--ks-font);color:var(--ks-ink);background:var(--ks-surface-0);text-decoration:none}
 .chips a:hover{border-color:var(--ks-blue)}
 .chips a i{font-style:normal;color:var(--ks-ok);font-weight:700;margin-left:6px;font-size:12px}
 .chips a.more{color:var(--ks-blue-text);border-style:dashed}
@@ -339,6 +348,10 @@ pre.code code{white-space:pre}
 .kp h1{margin:0 0 8px;font:800 clamp(30px,4.4vw,44px)/1.08 var(--ks-font);letter-spacing:-.03em}
 .kp .sub{font-size:17px;color:var(--ks-muted);margin:0 0 28px;max-width:62ch}
 .cols{display:grid;grid-template-columns:260px minmax(0,1fr);gap:36px;align-items:start}
+.cols>.main{grid-column:2;grid-row:1}.cols>.rail{grid-column:1;grid-row:1}
+.price{margin:0 0 12px;display:grid;gap:10px}.price>div{display:grid;grid-template-columns:140px minmax(0,1fr);gap:12px}
+.price dt{font-weight:600;color:var(--ks-ink)}.price dd{margin:0}
+.asof{font-size:13.5px;color:var(--ks-muted)}#faq h3{font-size:17px;margin:18px 0 4px}
 .rail{border:1px solid var(--ks-line);border-radius:var(--ks-radius-lg);padding:18px;background:var(--ks-surface-1);position:sticky;top:84px}
 .rail dl{margin:0;display:grid;gap:14px}
 .rail dt{font:var(--ks-text-label);letter-spacing:.08em;text-transform:uppercase;color:var(--ks-muted)}
@@ -447,6 +460,8 @@ th{font:var(--ks-text-label);text-transform:uppercase;letter-spacing:.08em;color
 .docs-side summary{cursor:pointer;font-weight:700;color:var(--ks-ink);padding:6px 8px}
 @media (max-width:900px){
  .cols{grid-template-columns:minmax(0,1fr);gap:24px}
+ .cols>.main,.cols>.rail{grid-column:1;grid-row:auto}
+ .price>div{grid-template-columns:minmax(0,1fr);gap:2px}
  .key-head,.kp .sub{max-width:100%}
  .rail{position:static}
  .dir-layout{grid-template-columns:1fr;gap:16px}
