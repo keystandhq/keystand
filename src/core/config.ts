@@ -20,7 +20,6 @@ export interface StoreInfo {
     find: boolean;
     delete: boolean;
     write_only: boolean;
-    argv_secret: boolean;
     scoped_to_project: boolean;
     recovery: boolean;
     detect_only: boolean;
@@ -42,7 +41,7 @@ export const GLOBAL_KEYS = new Set([
   "sites",
   "stores",
   "reuse_from",
-  "allow_argv_secrets",
+  "allow_argv_secrets", // retired 2026-12-09 (no store takes a key on its command line); still accepted, ignored
   "where",
   "machine_label",
   "keychain",
@@ -235,10 +234,6 @@ export class Config {
 
   get salt(): string {
     return this.data.install_salt;
-  }
-
-  get allowArgv(): boolean {
-    return this.data.allow_argv_secrets === true;
   }
 
   recovery(): string | null {
@@ -442,11 +437,6 @@ export function plan(cfg: Config, site: string, o: { to?: string | Target[] | nu
     }
     if (source === "project" && !enabled.has(name)) {
       throw new ConfigError(`.keystand.json selects ${name}, which your global config doesn't enable`);
-    }
-    if (cls.caps.argv_secret && !cfg.allowArgv) {
-      throw new ConfigError(
-        `${name} can only take the key on a command line; set allow_argv_secrets in ~/.keystand/config.json to allow it`,
-      );
     }
     const opts = cfg.storeOpts(name);
     const po = popts[name] ?? {};

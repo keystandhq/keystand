@@ -45,8 +45,8 @@ for the other stores. `keystand stores` and `keystand init` print this line (`EN
 | `firebase` | firebase-tools | read-write | yes | Functions secrets: `functions:secrets:set NAME --data-file -` (stdin); `access` reads back; `destroy --force` |
 | `railway` | railway | read-write | no → **experimental** | `variable set NAME --stdin --skip-deploys`; `variable list --json` has values |
 | `render` | REST | read-write | no → **experimental** | `PUT /v1/services/{id}/env-vars/{key}` (body); token `RENDER_API_KEY` |
-| `netlify` | netlify-cli | write-only, **argv**, opt-in | no → **experimental** | `env:set KEY VALUE` takes argv only; refused unless `allow_argv_secrets`; `env:list --json` for matching |
-| `latchkey` | latchkey | write-only, **argv**, opt-in | no → **experimental** | `auth set <service> -H "Authorization: Bearer <key>"`; refused unless global `allow_argv_secrets: true` and listed; otherwise shown as detect-only. Service must be built in or `latchkey services register`ed. Revoke leaves the dead key (no marker to check) and names `latchkey auth clear <service>` |
+| `netlify` | netlify-cli (+ REST with `context`) | write-only | no → **experimental** | `env:set` takes the value only as an argument, so it isn't used: `env:import <file>` reads one `NAME='value'` line from a 0600 temp file under `~/.keystand/run` (every context and scope, as `env:set` without `--context`). With a `context` option the value goes in the HTTPS body of Netlify's API (`PATCH`/`POST /api/v1/accounts/{account}/env?site_id=`, token `NETLIFY_AUTH_TOKEN` in `forward_env`, site `NETLIFY_SITE_ID` or `netlify status --json`). `env:list --json` for matching; `env:unset` only when the value still hashes to the ledger's |
+| `latchkey` | latchkey (npm) + node | write-only | no → **experimental** | Its CLI's `auth set <service> -H ...` takes the key only as an argument, so it isn't used: Keystand runs `node` with a fixed script that finds the latchkey package beside its binary and calls its exported `runCli(["auth", "set", service, "-H", header])` with the header read from stdin (needs a Latchkey that exports `runCli`; 3.30 does). Service must be built in or `latchkey services register`ed. Revoke leaves the dead key (no marker to check) and names `latchkey auth clear <service>` |
 | `authsome`, `onecli` | none | detect only | yes | `keystand stores` explains how they get keys (authsome: `.env` + `authsome onboard`; OneCLI: its dashboard or `onecli vaults items add`) |
 
 Experimental stores only work when listed in the global config. Write-only stores can't be reuse sources.
@@ -69,8 +69,7 @@ Experimental stores only work when listed in the global config. Write-only store
     "aws-sm": {"region": "us-east-1", "endpoint": "https://secretsmanager.us-east-1.amazonaws.com"},
     "gh-secret": {"repo": "me/app"},
     "azure-kv": {"vault": "my-kv"}
-  },
-  "allow_argv_secrets": false
+  }
 }
 ```
 
@@ -141,7 +140,7 @@ Precedence for the delivery set: `--to` > project (site, then default) > global 
 
 - Secrets travel as `Secret` (redacted repr/str/format; refuses copy/serialisation). `.reveal()` only where the value goes to stdin, a request body or a 0600 temp file.
 - `src/helper/stores/runner.ts` is the only subprocess path for stores (env_file uses plain `git` for ignore checks): `shell=False`, binary resolved to an absolute path at call time (or pinned with global `stores.<name>.bin`), env built from scratch (`PATH HOME USER LOGNAME LANG LC_ALL TMPDIR` + that store's allowlisted auth vars), stdin supplied or `/dev/null`, own session (no TTY), timeout kills the process group, output captured and redacted (raw/base64/hex/urlencoded/JSON forms). It refuses a secret in argv or env. Temp files: `~/.keystand/run/` (0700), 0600, deleted in `finally`.
-- Stores that can only take a value in argv are refused unless global `allow_argv_secrets: true`. Only `latchkey` and `netlify` do (the registry test's opt-in list). The runner's argv check is lifted per call only via `Store.cli(argv_secret_ok=True)`, which requires `caps.argv_secret` and the `_allow_argv` flag that `Flow.store` sets solely from the global config.
+- No store puts a value in argv, with no opt-in: the runner's check has no override (`tests/deno/stores_contract_test.ts` "no store has a way to put a key on a command line"). The old global `allow_argv_secrets` (retired 2026-12-09, when netlify and latchkey stopped needing it) is still accepted in `config.json` and ignored.
 - Every identifier is allowlist-validated at the helper/CLI boundary and again in the adapter (`validate` in `src/core/idents.ts`). Pointers from the ledger are re-parsed strictly before use.
 - The ledger holds metadata and pointers only; `Ledger.save` refuses a pointer that looks like a path.
 - Never print a key anywhere; there is no agent-facing reveal/read command. Tool output reaches the user only as a redacted one-line reason.

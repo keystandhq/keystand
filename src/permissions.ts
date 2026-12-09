@@ -112,6 +112,7 @@ export const STORE_CLIS = [
   "firebase",
   "railway",
   "netlify",
+  "node", // latchkey: runs latchkey's exported runCli with the key on stdin (src/helper/stores/latchkey.ts)
   "git",
 ];
 /** `keystand add --from-clipboard` (the CLI only, never the helper): read the clipboard once, then offer to clear it.
@@ -215,8 +216,8 @@ export const STORE_AUTH_ENV: readonly string[] = [
 export const TELEMETRY_HOST = "telemetry.keystand.dev";
 /** Infisical Cloud, US (the default) and EU (`stores.infisical.domain`), from Infisical's docs. */
 export const INFISICAL_CLOUD_HOSTS = ["app.infisical.com", "eu.infisical.com"];
-/** REST stores (Infisical Cloud, Render, a local dev Vault/OpenBao); self-hosted addresses need a local build. */
-export const STORE_REST_HOSTS = [...INFISICAL_CLOUD_HOSTS, "api.render.com", "127.0.0.1:8200"];
+/** REST stores (Infisical Cloud, Render, Netlify, a local dev Vault/OpenBao); self-hosted addresses need a local build. */
+export const STORE_REST_HOSTS = [...INFISICAL_CLOUD_HOSTS, "api.render.com", "api.netlify.com", "127.0.0.1:8200"];
 const ENV4 = `${ENV},${STORE_AUTH_ENV.join(",")}`;
 const NET4 = [HELPER_NEXT, FEED_HOST, ...CHECK_HOSTS, ...API_MINT_HOSTS, ...STORE_REST_HOSTS]
   .filter((h, i, a) => a.indexOf(h) === i);

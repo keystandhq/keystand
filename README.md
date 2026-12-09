@@ -124,7 +124,7 @@ keystand doctor
 
 | Read-write (can also be a reuse source) | Write-only (push targets) | Detect only |
 |---|---|---|
-| `env`, `keychain`, `secret-tool`, `op` (1Password), `bw` (Bitwarden), `pass`, `doppler`, `vault` (HashiCorp/OpenBao KV v2), `infisical`, `aws-sm`, `gcp-sm`, `azure-kv` (experimental), `firebase` (Functions secrets), `railway` and `render` (experimental) | `gh-secret` (repo, environment or Dependabot secrets), `vercel`, `wrangler` (Cloudflare Workers), `fly`, `supabase` (Edge Function secrets), `netlify` and `latchkey` (experimental, opt-in: they take the key on their command line, so only with `"allow_argv_secrets": true`) | `authsome`, `onecli` (`keystand stores` says how they pick keys up) |
+| `env`, `keychain`, `secret-tool`, `op` (1Password), `bw` (Bitwarden), `pass`, `doppler`, `vault` (HashiCorp/OpenBao KV v2), `infisical`, `aws-sm`, `gcp-sm`, `azure-kv` (experimental), `firebase` (Functions secrets), `railway` and `render` (experimental) | `gh-secret` (repo, environment or Dependabot secrets), `vercel`, `wrangler` (Cloudflare Workers), `fly`, `supabase` (Edge Function secrets), `netlify` and `latchkey` (experimental) | `authsome`, `onecli` (`keystand stores` says how they pick keys up) |
 
 - **Reuse first:** `get` reuses a working key from the ledger, or finds a Keystand-tagged one in a configured vault (`reuse_from`) and adopts it, before minting.
 - **Before minting** it checks every destination is unlocked and that the key can land somewhere it can be read back (a chosen store, or the Keychain as the safety net); otherwise it stops and says what to do (exit 2). A failed destination is retried by `keystand sync` (exit 3). A mint is never retried by itself.

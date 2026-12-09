@@ -1,8 +1,18 @@
-// The stores' listing against the fake CLIs / fake REST (digests, after-update actions, the argv opt-in for
-// netlify, and latchkey, the opt-in argv store). The matching (certainty) and detection are tested elsewhere; here each listing row is checked against
+// The stores' listing against the fake CLIs / fake REST (digests, after-update actions, how netlify and latchkey
+// get a key without a command line). The matching (certainty) and detection are tested elsewhere; here each listing row is checked against
 // the stored value directly (heldSecret / digest), which is what certainty() builds on.
 import { assert, assertEquals } from "./_assert.ts";
-import { caught, FAKE_TOOLS, FakeRest, type Fakes, fakeTest, renderHandler, writeWrapper } from "./_fakes.ts";
+import {
+  caught,
+  FAKE_TOOLS,
+  FakeRest,
+  type Fakes,
+  fakeTest,
+  netlifyHandler,
+  renderHandler,
+  writeWrapper,
+} from "./_fakes.ts";
+import { resolveBin, runCli } from "../../src/helper/stores/runner.ts";
 import { KeyCtx, Secret, type Store, StoreError } from "../../src/helper/stores/base.ts";
 import { make, STORES } from "../../src/helper/stores/registry.ts";
 import type { GhSecretStore } from "../../src/helper/stores/gh_secret.ts";
@@ -128,14 +138,73 @@ fakeTest("list: railway and render listing by value", async (f) => {
   }
 });
 
-fakeTest("list: netlify needs the argv opt-in", async (f) => {
-  const e = await caught(async () => mk(f, "netlify", {}).store(await ctx(), new Secret(KEY)));
-  assert(e instanceof StoreError && e.kind === "refused", String(e));
+/** No call put the key (or a form of it) on a command line or in a child's env. */
+async function noArgvNoEnv(f: Fakes, value: string) {
+  const calls = await f.calls();
+  assert(calls.length > 0);
+  for (const c of calls) {
+    assert(!c.argv.join(" ").includes(value), `${c.tool}: key on argv`);
+    assert(!JSON.stringify(c.env).includes(value), `${c.tool}: key in env`);
+  }
+}
+
+fakeTest("list: netlify delivers through env:import of a deleted 0600 file, never argv", async (f) => {
+  const s = mk(f, "netlify", {});
+  assert((await s.status()).ready);
+  const p = await s.store(await ctx(), new Secret(KEY));
+  assertEquals([p.store, p.loc], ["netlify", "netlify:EXAMPLE_API_KEY"]);
+  assert(!JSON.stringify(p).includes(KEY));
+  const imp = (await f.calls("netlify")).filter((c) => c.argv[0] === "env:import");
+  assertEquals(imp.length, 1);
+  assert(imp[0].argv[1].startsWith(`${f.home}/run/`), imp[0].argv[1]);
+  assertEquals([...Deno.readDirSync(`${f.home}/run`)], []); // the temp file is gone
+  assert(await fingerprint(s, (await s.listHeld())[0]));
+  await noArgvNoEnv(f, KEY);
+  assertEquals(await s.delete(p, await ctx()), "deleted");
+  assertEquals(await f.store("netlify"), {});
+});
+
+fakeTest("list: netlify refuses a value a dotenv file can't hold, before running anything", async (f) => {
+  for (const v of ["it's", "a\nB=1"]) {
+    const e = await caught(async () => mk(f, "netlify", {}).store(await ctx(v), new Secret(v)));
+    assert(e instanceof StoreError && e.kind === "refused", String(e));
+  }
   assertEquals(await f.calls("netlify"), []);
-  const ok = mk(f, "netlify", { _allow_argv: true });
-  await ok.store(await ctx(), new Secret(KEY));
-  assert(await fingerprint(ok, (await ok.listHeld())[0]));
-  for (const c of await f.calls()) assert(c.tool === "netlify" || !c.argv.join(" ").includes(KEY));
+});
+
+fakeTest("list: netlify with a context puts the value only in the API's HTTPS body", async (f) => {
+  const rest = new FakeRest(netlifyHandler);
+  try {
+    const env = { NETLIFY_AUTH_TOKEN: "tok" };
+    const prod = mk(f, "netlify", { context: "production", api: rest.url }, env);
+    assert((await prod.status()).ready);
+    await prod.store(await ctx(), new Secret(KEY)); // new: POST with the one context
+    assertEquals(rest.store.get("EXAMPLE_API_KEY").values, [{ context: "production", value: KEY }]);
+    const br = mk(f, "netlify", { context: "staging", api: rest.url }, env);
+    await br.store(await ctx(), new Secret(KEY)); // existing: PATCH a branch value
+    assertEquals(rest.store.get("EXAMPLE_API_KEY").values.at(-1), {
+      context: "branch",
+      context_parameter: "staging",
+      value: KEY,
+    });
+    assertEquals(rest.requests.map((q) => q.method), ["GET", "GET", "POST", "GET", "GET", "PATCH"]);
+    for (const q of rest.requests) assert(!q.path.includes(KEY) && !JSON.stringify(q.headers).includes(KEY));
+    assert(rest.requests.filter((q) => q.body.includes(KEY)).length === 2);
+    assertEquals((await f.calls("netlify")).map((c) => c.argv), [["status"], ["status", "--json"], [
+      "status",
+      "--json",
+    ]]);
+    await noArgvNoEnv(f, KEY);
+    // without a token: not ready, and store refuses before any request
+    const no = mk(f, "netlify", { context: "production", api: rest.url });
+    assert(!(await no.status()).ready);
+    const n = rest.requests.length;
+    const e = await caught(async () => no.store(await ctx(), new Secret(KEY)));
+    assert(e instanceof StoreError && e.kind === "not_ready" && e.fix?.includes("NETLIFY_AUTH_TOKEN"), String(e));
+    assertEquals(rest.requests.length, n);
+  } finally {
+    await rest.close();
+  }
 });
 
 fakeTest("list: wrangler lists names only", async (f) => {
@@ -185,57 +254,122 @@ async function lctx(site = "openrouter", variable = "OPENROUTER_API_KEY") {
   return new KeyCtx({ key_id: sha.slice(0, 12), site, var: variable, sha256: sha });
 }
 
-fakeTest("latchkey: detect only until allowed", async (f) => {
-  const st = await mk(f, "latchkey", {}).status();
-  assert(st.installed && !st.ready);
-  assert(st.fix?.includes("allow_argv_secrets"));
-  const e = await caught(async () => mk(f, "latchkey", {}).store(await lctx(), new Secret(LKEY)));
-  assert(e instanceof StoreError && e.kind === "refused", String(e));
-  assertEquals((await f.calls("latchkey")).filter((c) => c.argv.includes("auth")), []);
-});
-
-fakeTest("latchkey: delivers when allowed; only latchkey sees the key on argv", async (f) => {
-  const s = mk(f, "latchkey", { _allow_argv: true, service: "openrouter" });
+fakeTest("latchkey: delivers through node + runCli with the key on stdin only", async (f) => {
+  const s = mk(f, "latchkey", { service: "openrouter" });
   assert((await s.status()).ready);
   const p = await s.store(await lctx(), new Secret(LKEY));
   assertEquals([p.store, p.loc, p.scope], ["latchkey", "latchkey:openrouter", { service: "openrouter" }]);
   assertEquals(await f.store("latchkey"), { openrouter: `Authorization: Bearer ${LKEY}` });
-  for (const c of await f.calls()) {
-    if (c.tool !== "latchkey") assert(!c.argv.join(" ").includes(LKEY));
-    assert(!JSON.stringify(c.env).includes(LKEY));
-  }
+  const set = (await f.calls("node")).filter((c) => c.argv[5] === "set");
+  assertEquals(set.length, 1);
+  assertEquals(set[0].argv.slice(4), [`${f.bin}/latchkey`, "set", "openrouter"]);
+  assertEquals(set[0].stdin, `Authorization: Bearer ${LKEY}`);
+  await noArgvNoEnv(f, LKEY);
+  assertEquals((await f.calls("latchkey")).length, 0); // latchkey's own CLI never runs
   assert(!JSON.stringify(p).includes(LKEY));
   const how = await s.delete(p, await lctx());
   assert(how.includes("left in Latchkey") && how.includes("latchkey auth clear openrouter"), how);
 });
 
 fakeTest("latchkey: an unknown service says how to fix it", async (f) => {
-  const s = mk(f, "latchkey", { _allow_argv: true });
+  const s = mk(f, "latchkey", {});
   const e = await caught(async () => s.store(await lctx("openai", "OPENAI_API_KEY"), new Secret(LKEY)));
   assert(e instanceof StoreError && e.kind === "unsupported", String(e));
   assert(e.fix?.includes("services register"), String(e.fix));
   assert(!e.message.includes(LKEY));
 });
 
+fakeTest("latchkey: a latchkey too old to embed is not ready and never gets the key", async (f) => {
+  await f.scenario({ node: { mode: "old" } });
+  const st = await mk(f, "latchkey", {}).status();
+  assert(st.installed && !st.ready && st.fix?.includes("runCli"), JSON.stringify(st));
+  const e = await caught(async () => mk(f, "latchkey", {}).store(await lctx(), new Secret(LKEY)));
+  assert(e instanceof StoreError && e.kind === "unavailable", String(e));
+  assertEquals(await f.store("latchkey"), {});
+});
+
+fakeTest("latchkey: no node, not ready", async (f) => {
+  Deno.env.set("PATH", "/nonexistent");
+  const st = await make("latchkey", { _bin: `${f.bin}/latchkey` }, { home: f.home }).status();
+  assert(st.installed && !st.ready && st.detail.includes("node not found"), JSON.stringify(st));
+});
+
 Deno.test("latchkey: forwards only its own store env", () => {
-  const s = make("latchkey", { _allow_argv: true }, {
+  const s = make("latchkey", {}, {
     env: { LATCHKEY_DIRECTORY: "/tmp/x", LATCHKEY_ENCRYPTION_KEY: "k", LATCHKEY_GATEWAY: "y" },
   });
   assertEquals(Object.keys(s.childEnv()).sort(), ["LATCHKEY_DIRECTORY", "LATCHKEY_ENCRYPTION_KEY"]);
 });
 
 fakeTest("latchkey: tool output is redacted", async (f) => {
-  await f.scenario({ latchkey: { mode: "leak" } });
-  const e = await caught(async () => mk(f, "latchkey", { _allow_argv: true }).store(await lctx(), new Secret(LKEY)));
+  await f.scenario({ node: { mode: "leak", match: " set " } });
+  const e = await caught(async () => mk(f, "latchkey", {}).store(await lctx(), new Secret(LKEY)));
   assert(e instanceof StoreError, String(e));
   assert(!e.message.includes(LKEY) && !e.message.includes(LKEY.slice(-12)), e.message);
 });
 
-fakeTest("latchkey: other stores still can't put a key on argv", async (f) => {
-  const s = mk(f, "fly", { app: "app", _allow_argv: true });
-  const e = await caught(() => s.cli(["secrets", "set", LKEY], { secrets: [new Secret(LKEY)], argvSecretOk: true }));
+fakeTest("no store can put a key on argv or in a child's env (no opt-in left)", async (f) => {
+  for (const name of ["fly", "netlify", "latchkey"]) {
+    const s = mk(f, name, { app: "app", _allow_argv: true });
+    const e = await caught(() => s.cli(["secrets", "set", LKEY], { secrets: [new Secret(LKEY)] }));
+    assert(e instanceof StoreError && e.kind === "refused", `${name}: ${e}`);
+  }
+  const e = await caught(() => runCli(["fly", "x"], { env: { FLY_API_TOKEN: LKEY }, secrets: [new Secret(LKEY)] }));
   assert(e instanceof StoreError && e.kind === "refused", String(e));
   assertEquals(await f.calls(), []);
+});
+
+/** The real EMBED script under the real node, against a stand-in latchkey package (no real latchkey, no vault). */
+Deno.test("latchkey: EMBED finds the package beside the binary and passes the header from stdin", async () => {
+  const node = await resolveBin("node");
+  if (!node) return console.log("  (skipped: no node on PATH)");
+  const dir = await Deno.makeTempDir({ prefix: "keystand-lk-" });
+  try {
+    await Deno.mkdir(`${dir}/pkg/dist/src`, { recursive: true });
+    await Deno.mkdir(`${dir}/bin`);
+    await Deno.mkdir(`${dir}/data`);
+    await Deno.writeTextFile(
+      `${dir}/pkg/package.json`,
+      JSON.stringify({ name: "latchkey", version: "9.9.9", type: "module" }),
+    );
+    await Deno.writeTextFile(`${dir}/pkg/dist/src/cli.js`, "#!/usr/bin/env node\n");
+    await Deno.chmod(`${dir}/pkg/dist/src/cli.js`, 0o755);
+    await Deno.writeTextFile(
+      `${dir}/pkg/dist/src/index.js`,
+      'import { writeFileSync } from "node:fs";\n' +
+        "export async function runCli(args) {\n" +
+        '  writeFileSync(process.env.LATCHKEY_DIRECTORY + "/got.json", JSON.stringify({ args, argv: process.argv }));\n' +
+        '  return { exitCode: 0, stdout: "Credentials stored.\\n", stderr: "" };\n' +
+        "}\n",
+    );
+    await Deno.symlink(`${dir}/pkg/dist/src/cli.js`, `${dir}/bin/latchkey`);
+    const seen: { argv: string[]; env: Record<string, string> }[] = [];
+    const runner = (argv: string[], o: any = {}) => {
+      seen.push({ argv, env: o.env ?? {} });
+      return runCli(argv, o);
+    };
+    const s = make("latchkey", { _bin: `${dir}/bin/latchkey`, service: "openrouter" }, {
+      env: { LATCHKEY_DIRECTORY: `${dir}/data` },
+      runner,
+    });
+    const st = await s.status();
+    assert(st.ready, JSON.stringify(st));
+    await s.store(await lctx(), new Secret(LKEY));
+    const got = JSON.parse(await Deno.readTextFile(`${dir}/data/got.json`));
+    assertEquals(got.args, ["auth", "set", "openrouter", "-H", `Authorization: Bearer ${LKEY}`]);
+    assertEquals(got.argv.slice(1), [`${dir}/bin/latchkey`, "set", "openrouter"]);
+    assertEquals(seen.length, 2);
+    for (const c of seen) {
+      assertEquals(c.argv[0], node);
+      assert(!c.argv.join(" ").includes(LKEY) && !JSON.stringify(c.env).includes(LKEY));
+    }
+    // a binary that isn't the latchkey package is refused before the key is read
+    await Deno.writeTextFile(`${dir}/pkg/package.json`, JSON.stringify({ name: "not-latchkey" }));
+    const e = await caught(async () => s.store(await lctx(), new Secret(LKEY)));
+    assert(e instanceof StoreError && e.kind === "unavailable", String(e));
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
 });
 
 fakeTest("detect-only stores: status probes, store refuses with how they get keys", async (f) => {

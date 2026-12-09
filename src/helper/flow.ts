@@ -222,7 +222,6 @@ export class Flow {
       if (k in cls.options && !["url", "bool", "int"].includes(cls.options[k][0])) o[k] = v;
     }
     for (const [k, v] of Object.entries(opts ?? {})) if (!k.startsWith("_allow")) o[k] = v;
-    if (cls.caps.argv_secret && this.cfg.allowArgv) o._allow_argv = true;
     return new cls(o, { env, runner: this.runner, home: this.home, fetchFn: this.fetchFn });
   }
 

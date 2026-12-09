@@ -496,8 +496,8 @@ Axes used in the tables:
   for a discovered entry with no value.
 - **place certainty**: fingerprint / digest / delivery / name+date / mask / none.
 - **usage signal**: the site shows last used (`minute`, `day`) or doesn't (`n/a`).
-- **writability**: `rw` (write and read back), `wo` (write only: gh-secret, vercel, wrangler, fly), `argv`
-  (netlify without `allow_argv_secrets`: refused), `locked` (1Password locked, CLI signed out, offline).
+- **writability**: `rw` (write and read back), `wo` (write only: gh-secret, vercel, wrangler, fly, netlify,
+  latchkey), `locked` (1Password locked, CLI signed out, offline).
 - **driver**: H (TTY), A (`--json`, no TTY), N (`--unattended`).
 
 ### 3.1 Rotate: may it start?

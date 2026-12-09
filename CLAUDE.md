@@ -105,8 +105,9 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
 ### Secrets
 - **The agent never sees a key.** `look` and `rows` mask key-like strings; `get`/`readkey` write only to the
   configured stores and print the env var name, a hint and where it went. There is no agent-facing reveal command.
-- Never echo, log or commit a key; never put one on a command line or in a child's env. The one exception is the
-  opt-in argv stores (`latchkey`, `netlify`), refused unless global `allow_argv_secrets: true`.
+- Never echo, log or commit a key; never put one on a command line or in a child's env. No exceptions: `netlify`
+  goes through `env:import` of a 0600 temp file (or Netlify's API with a `context`) and `latchkey` through Node +
+  latchkey's exported `runCli` with the key on stdin. `allow_argv_secrets` is retired (read, ignored).
 - **Never write any part of a real key** into recipes, notes, `regexFrom`, briefs, docs, fixtures or commits: not
   the key, not its first/last characters, not the masked display a dashboard shows. Refer to a key by its ledger id
   or label; the ledger's local `hint` is the only place a masked hint lives. Examples use obvious placeholders

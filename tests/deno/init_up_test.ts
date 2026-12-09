@@ -143,7 +143,9 @@ const norm = (s: string) =>
     .replace(/^keystand: first time on this machine\?.*\n/m, "") // keystand init's setup hint (D36)
     .replaceAll("Start the keystand helper", "Start the Keyrack helper")
     .replaceAll("open with the extension paired)", "open with the extension)")
-    .replaceAll("keystand serve", "keyrack serve");
+    .replaceAll("keystand serve", "keyrack serve")
+    // counts from today; the goldens were frozen on 2026-12-08
+    .replace(/"validUntilIfMintedToday": "\d{4}-\d\d-\d\d"/g, '"validUntilIfMintedToday": "<date>"');
 
 /** A run with this machine's paths and clock taken out, so it compares with the frozen one. */
 function scrubbed(x: unknown, b: Box): unknown {

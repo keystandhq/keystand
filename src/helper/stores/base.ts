@@ -11,7 +11,7 @@
 // The one difference from Python: every method that may run a CLI or call a REST API is async.
 import { InvalidIdent, valid, validate } from "../../core/idents.ts";
 import * as permsMod from "../../core/perms.ts";
-import type { Result, RunFn, RunOpts } from "./runner.ts";
+import type { Result, RunFn } from "./runner.ts";
 
 export { InvalidIdent, valid, validate };
 
@@ -170,7 +170,6 @@ export interface CapsInit {
   find?: boolean;
   delete?: boolean;
   write_only?: boolean;
-  argv_secret?: boolean;
   scoped_to_project?: boolean;
   recovery?: boolean;
   detect_only?: boolean;
@@ -181,7 +180,6 @@ export class Caps {
   find: boolean;
   delete: boolean;
   write_only: boolean;
-  argv_secret: boolean;
   scoped_to_project: boolean;
   recovery: boolean;
   detect_only: boolean;
@@ -194,7 +192,6 @@ export class Caps {
     this.find = find;
     this.delete = del;
     this.write_only = write_only;
-    this.argv_secret = c.argv_secret ?? false;
     this.scoped_to_project = c.scoped_to_project ?? false;
     this.recovery = c.recovery ?? false;
     this.detect_only = detect_only;
@@ -377,7 +374,8 @@ export class Store {
     return out;
   }
 
-  /** Run this store's binary; throws StoreError(kind) on failure. */
+  /** Run this store's binary (or `exe`, an absolute path the adapter resolved itself, e.g. latchkey's node);
+   * throws StoreError(kind) on failure. A secret is never allowed on the command line or in the env. */
   async cli(
     args: string[],
     o: {
@@ -386,25 +384,20 @@ export class Store {
       timeout?: number;
       cwd?: string | null;
       ok?: number[];
-      argvSecretOk?: boolean;
+      exe?: string;
     } = {},
   ): Promise<Result> {
-    const extra: Partial<RunOpts> = {};
-    if (o.argvSecretOk) {
-      if (!(this.caps.argv_secret && this.opts._allow_argv === true)) {
-        throw new StoreError(`${this.name}: refusing to put a secret on a command line`, { kind: "refused" });
-      }
-      extra.argvSecretOk = true;
+    if (o.exe !== undefined && !o.exe.startsWith("/")) {
+      throw new StoreError(`${this.name}: the program must be an absolute path`, { kind: "error" });
     }
     const timeout = o.timeout || this.timeout; // Python: `timeout or self.timeout`
-    const r = await this.run([this.binary!, ...args], {
+    const r = await this.run([o.exe ?? this.binary!, ...args], {
       stdin: o.stdin ?? null,
       env: this.childEnv(),
       secrets: o.secrets ?? [],
       timeout,
       cwd: o.cwd ?? null,
-      binary: this.opts._bin ?? null,
-      ...extra,
+      binary: o.exe ? null : this.opts._bin ?? null,
     });
     if (r.timedOut) throw new StoreError(`${this.name}: timed out after ${fmtG(timeout)}s`, { kind: "timeout" });
     if (!(o.ok ?? [0]).includes(r.rc)) {

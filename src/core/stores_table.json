@@ -34,7 +34,6 @@
     "find": false,
     "delete": true,
     "write_only": false,
-    "argv_secret": false,
     "scoped_to_project": true,
     "recovery": false,
     "detect_only": false
@@ -61,7 +60,6 @@
     "find": false,
     "delete": true,
     "write_only": false,
-    "argv_secret": false,
     "scoped_to_project": false,
     "recovery": true,
     "detect_only": false
@@ -86,7 +84,6 @@
     "find": true,
     "delete": true,
     "write_only": false,
-    "argv_secret": false,
     "scoped_to_project": false,
     "recovery": true,
     "detect_only": false
@@ -108,7 +105,6 @@
     "find": true,
     "delete": true,
     "write_only": false,
-    "argv_secret": false,
     "scoped_to_project": false,
     "recovery": false,
     "detect_only": false
@@ -153,7 +149,6 @@
     "find": true,
     "delete": true,
     "write_only": false,
-    "argv_secret": false,
     "scoped_to_project": false,
     "recovery": false,
     "detect_only": false
@@ -190,7 +185,6 @@
     "find": false,
     "delete": true,
     "write_only": false,
-    "argv_secret": false,
     "scoped_to_project": false,
     "recovery": false,
     "detect_only": false
@@ -228,7 +222,6 @@
     "find": true,
     "delete": true,
     "write_only": false,
-    "argv_secret": false,
     "scoped_to_project": false,
     "recovery": false,
     "detect_only": false
@@ -279,7 +272,6 @@
     "find": true,
     "delete": true,
     "write_only": false,
-    "argv_secret": false,
     "scoped_to_project": false,
     "recovery": false,
     "detect_only": false
@@ -330,7 +322,6 @@
     "find": true,
     "delete": true,
     "write_only": false,
-    "argv_secret": false,
     "scoped_to_project": false,
     "recovery": false,
     "detect_only": false
@@ -384,7 +375,6 @@
     "find": true,
     "delete": true,
     "write_only": false,
-    "argv_secret": false,
     "scoped_to_project": false,
     "recovery": false,
     "detect_only": false
@@ -416,7 +406,6 @@
     "find": true,
     "delete": true,
     "write_only": false,
-    "argv_secret": false,
     "scoped_to_project": false,
     "recovery": false,
     "detect_only": false
@@ -451,7 +440,6 @@
     "find": true,
     "delete": true,
     "write_only": false,
-    "argv_secret": false,
     "scoped_to_project": false,
     "recovery": false,
     "detect_only": false
@@ -474,7 +462,6 @@
     "find": false,
     "delete": true,
     "write_only": true,
-    "argv_secret": false,
     "scoped_to_project": true,
     "recovery": false,
     "detect_only": false
@@ -521,7 +508,6 @@
     "find": false,
     "delete": true,
     "write_only": true,
-    "argv_secret": false,
     "scoped_to_project": true,
     "recovery": false,
     "detect_only": false
@@ -566,7 +552,6 @@
     "find": false,
     "delete": true,
     "write_only": true,
-    "argv_secret": false,
     "scoped_to_project": true,
     "recovery": false,
     "detect_only": false
@@ -604,7 +589,6 @@
     "find": false,
     "delete": true,
     "write_only": true,
-    "argv_secret": false,
     "scoped_to_project": true,
     "recovery": false,
     "detect_only": false
@@ -640,7 +624,6 @@
     "find": false,
     "delete": true,
     "write_only": true,
-    "argv_secret": false,
     "scoped_to_project": true,
     "recovery": false,
     "detect_only": false
@@ -669,7 +652,6 @@
     "find": false,
     "delete": true,
     "write_only": false,
-    "argv_secret": false,
     "scoped_to_project": true,
     "recovery": false,
     "detect_only": false
@@ -699,7 +681,6 @@
     "find": false,
     "delete": true,
     "write_only": false,
-    "argv_secret": false,
     "scoped_to_project": true,
     "recovery": false,
     "detect_only": false
@@ -737,7 +718,6 @@
     "find": false,
     "delete": true,
     "write_only": false,
-    "argv_secret": false,
     "scoped_to_project": true,
     "recovery": false,
     "detect_only": false
@@ -772,7 +752,6 @@
     "find": false,
     "delete": true,
     "write_only": true,
-    "argv_secret": true,
     "scoped_to_project": true,
     "recovery": false,
     "detect_only": false
@@ -785,6 +764,12 @@
       "global",
       "inline",
       "project"
+     ]
+    ],
+    "api": [
+     "url",
+     [
+      "global"
      ]
     ]
    },
@@ -802,7 +787,6 @@
     "find": false,
     "delete": true,
     "write_only": true,
-    "argv_secret": true,
     "scoped_to_project": false,
     "recovery": false,
     "detect_only": false
@@ -832,7 +816,6 @@
     "find": false,
     "delete": false,
     "write_only": false,
-    "argv_secret": false,
     "scoped_to_project": false,
     "recovery": false,
     "detect_only": true
@@ -850,7 +833,6 @@
     "find": false,
     "delete": false,
     "write_only": false,
-    "argv_secret": false,
     "scoped_to_project": false,
     "recovery": false,
     "detect_only": true

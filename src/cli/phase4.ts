@@ -729,7 +729,6 @@ export async function storeStatuses(fl: Flow, names?: string[]): Promise<[any, S
     const cls = STORES[n];
     try {
       const opts = fl.cfg.storeOpts(n);
-      if (cls.caps.argv_secret && fl.cfg.allowArgv) opts._allow_argv = true;
       return [cls, await new cls(opts, { env: storeEnv(STORES), home: fl.home }).status()];
     } catch (x) {
       return [cls, new StoreStatus(false, false, `probe failed (${(x as Error)?.constructor?.name ?? "Error"})`)];
