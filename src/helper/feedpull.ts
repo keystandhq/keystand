@@ -25,12 +25,29 @@ export async function feedState(feedDir: string): Promise<Record<string, unknown
   }
 }
 
-async function fetchBytes(fetchFn: typeof fetch, url: string): Promise<Uint8Array> {
-  const r = await fetchFn(url, { headers: { "Cache-Control": "no-cache" }, signal: AbortSignal.timeout(20000) });
+const sha256 = async (b: Uint8Array) =>
+  [...new Uint8Array(await crypto.subtle.digest("SHA-256", b as BufferSource))].map((x) =>
+    x.toString(16).padStart(2, "0")
+  )
+    .join("");
+
+/** 304 (the server says our cached copy is still the one) comes back as null, never as bytes. */
+async function fetchBytes(
+  fetchFn: typeof fetch,
+  url: string,
+  etag?: string,
+): Promise<{ bytes: Uint8Array | null; etag: string | null }> {
+  const headers: Record<string, string> = { "Cache-Control": "no-cache" };
+  if (etag) headers["If-None-Match"] = etag;
+  const r = await fetchFn(url, { headers, signal: AbortSignal.timeout(20000) });
+  if (r.status === 304 && etag) {
+    await r.body?.cancel();
+    return { bytes: null, etag };
+  }
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   const b = new Uint8Array(await r.arrayBuffer());
   if (b.length > 8 << 20) throw new Error("too large");
-  return b;
+  return { bytes: b, etag: r.headers.get("etag") };
 }
 
 export async function pullFeed(
@@ -42,10 +59,23 @@ export async function pullFeed(
   }
   const fetchFn = o.fetchFn ?? fetch;
   const url = o.url ?? feedUrl();
-  let data: Uint8Array, sig: Uint8Array;
+  // Cache first: the verified copy in feedDir is what every lookup uses. A pull only asks the server whether it
+  // changed (ETag), then compares hashes, and downloads, verifies and replaces the cache only when it did.
+  const state = await feedState(feedDir);
+  const cached = await fs.exists(join(feedDir, "recipes.json")) && await fs.exists(join(feedDir, "recipes.json.sig"));
+  let data: Uint8Array, sig: Uint8Array, etag: string | null;
   try {
-    data = await fetchBytes(fetchFn, url);
-    sig = await fetchBytes(fetchFn, url + ".sig");
+    const got = await fetchBytes(fetchFn, url, cached && typeof state.etag === "string" ? state.etag : undefined);
+    if (got.bytes === null) return { ok: true, status: "current", version: state.lastVersion as number };
+    data = got.bytes;
+    etag = got.etag;
+    if (cached && typeof state.sha256 === "string" && state.sha256 === await sha256(data)) {
+      if (etag && etag !== state.etag) { // same bytes under a new tag: remember the tag, keep the cache
+        await fs.writeAtomic0600(join(feedDir, "state.json"), JSON.stringify({ ...state, etag }) + "\n");
+      }
+      return { ok: true, status: "current", version: state.lastVersion as number };
+    }
+    sig = (await fetchBytes(fetchFn, url + ".sig")).bytes!;
   } catch (e) {
     return { ok: false, status: "fetch-failed", error: (e as Error).name };
   }
@@ -55,7 +85,7 @@ export async function pullFeed(
   } catch (e) {
     return { ok: false, status: "invalid", error: e instanceof FeedError ? e.message : String(e) };
   }
-  const last = (await feedState(feedDir)).lastVersion as number | undefined;
+  const last = state.lastVersion as number | undefined;
   if (!versionOk(b.version, last)) {
     return { ok: false, status: "rollback", error: `feed version ${b.version} is older than ${last}` };
   }
@@ -65,7 +95,12 @@ export async function pullFeed(
   await fs.writeAtomic0600(join(feedDir, "recipes.json.sig"), dec.decode(sig));
   await fs.writeAtomic0600(
     join(feedDir, "state.json"),
-    JSON.stringify({ lastVersion: b.version, fetchedAt: new Date().toISOString().replace(/\.\d{3}Z$/, "+00:00") }) +
+    JSON.stringify({
+      lastVersion: b.version,
+      sha256: await sha256(data),
+      ...(etag ? { etag } : {}),
+      fetchedAt: new Date().toISOString().replace(/\.\d{3}Z$/, "+00:00"),
+    }) +
       "\n",
   );
   return { ok: true, status: last === b.version ? "current" : "updated", version: b.version, previous: last ?? null };

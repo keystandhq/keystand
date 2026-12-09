@@ -606,6 +606,39 @@ Deno.test("feed pull: verify, anti-rollback, disabled without a pinned key, refu
   const st = JSON.parse(await Deno.readTextFile(`${dir}/state.json`));
   assertEquals(st.lastVersion, 202612050000);
   assertEquals((await Deno.stat(`${dir}/recipes.json`)).mode! & 0o777, 0o600);
+
+  // cache first: with an ETag the server answers 304 and nothing is downloaded or rewritten; the same bytes under a
+  // new tag, or no tag at all, are "current" without fetching the signature; a missing cache file downloads again
+  cur = await bundle(202612060000);
+  const seen: string[] = [];
+  let tag = '"a"';
+  const tagged = ((url: string | URL | Request, init?: RequestInit) => {
+    const u = String(url);
+    seen.push(u.endsWith(".sig") ? "sig" : (init?.headers as any)?.["If-None-Match"] ? "cond" : "data");
+    if (!u.endsWith(".sig") && (init?.headers as any)?.["If-None-Match"] === tag) {
+      return Promise.resolve(new Response(null, { status: 304 }));
+    }
+    return Promise.resolve(
+      new Response(u.endsWith(".sig") ? cur[1] : cur[0], {
+        status: 200,
+        headers: u.endsWith(".sig") ? {} : { etag: tag },
+      }),
+    );
+  }) as typeof fetch;
+  assertEquals((await pullFeed(dir, { fetchFn: tagged, trusted })).status, "updated");
+  seen.length = 0;
+  assertEquals((await pullFeed(dir, { fetchFn: tagged, trusted })).status, "current");
+  assertEquals(seen, ["cond"], "one conditional request, answered 304");
+  tag = '"b"'; // the server's tag changed but the bytes are the same: no signature fetch, tag remembered
+  seen.length = 0;
+  assertEquals((await pullFeed(dir, { fetchFn: tagged, trusted })).status, "current");
+  assertEquals(seen, ["cond"]);
+  assertEquals(JSON.parse(await Deno.readTextFile(`${dir}/state.json`)).etag, '"b"');
+  await Deno.remove(`${dir}/recipes.json`); // cache damaged: full download again
+  seen.length = 0;
+  assertEquals((await pullFeed(dir, { fetchFn: tagged, trusted })).status, "current");
+  assert(seen.includes("sig"), "re-downloaded and verified");
+  assert(await Deno.stat(`${dir}/recipes.json`).then(() => true, () => false));
 });
 
 Deno.test("CHECK_HOSTS (baked into the helper) = the static hosts of first-party recipes' check.url; templated (per-user) urls are always extension-side", async () => {
