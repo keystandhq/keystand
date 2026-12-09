@@ -320,6 +320,8 @@ export class Store {
   static digestVerified = false;
   static after: "none" | "restart" | "redeploy" | "reload" = "none";
   static afterNote = "";
+  /** A plain-language caution shown wherever stores are listed (`keystand stores`, `init`); "" for none. */
+  static warning = "";
 
   opts: Record<string, any>;
   env: Record<string, string>;

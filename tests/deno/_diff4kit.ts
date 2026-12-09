@@ -8,6 +8,7 @@ import { allowTestRoots, deadPort, ROOT, type Run, tempHome, tsCli } from "./_he
 import { FAKE_TOOLS, writeWrapper } from "./_fakes.ts";
 import { startHelper } from "../../src/helper/server.ts";
 import { golden } from "./_golden.ts";
+import { ENV_WARNING } from "../../src/helper/stores/env_file.ts";
 
 allowTestRoots();
 type Obj = Record<string, any>;
@@ -282,17 +283,22 @@ export async function build(w: World, seed: Record<string, string> = {}) {
 //  - the helper's name / port / command in human texts: "keystand serve" vs "keyrack serve", the
 //    "keystand helper" vs "Keyrack helper", 8798 vs 8799, "the extension paired" vs "the extension" (D10, D12)
 //  - keystand init's one-line "Run keystand setup once" hint on stderr before setup ever ran (D36)
+//  - the .env caution line (ENV_WARNING) in `stores` and `init`, text and JSON (D38)
 //  - ledger entries TS creates: its extra lifecycle fields origin, owner, ownerEvidence, management, valueKnown (D19)
 //  - the default 1Password vault / Bitwarden folder: "KeyGal" in a Python build from before the 2026-12-06 rename,
 //    "Keystand" after it (store names are folded to the Python spelling by _assert.ts)
 export const ISO = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})?/g;
 export const LIFECYCLE_FIELDS = ["origin", "owner", "ownerEvidence", "management", "valueKnown"];
 
+/** Drop every line carrying the .env caution (D38): the Python build never printed it. */
+export const dropEnvWarning = (s: string) => s.split("\n").filter((l) => !l.includes(ENV_WARNING)).join("\n");
+
 export function normText(s: string, w: World): string {
-  return s.replace(/^keystand: first time on this machine\?.*\n/m, "") // keystand init's setup hint (D36)
+  return dropEnvWarning(s).replace(/^keystand: first time on this machine\?.*\n/m, "") // keystand init's setup hint (D36)
     .replace(ISO, "<time>")
     // the expiry note counts days from today; the goldens were frozen on 2026-12-08 (expiryNote: ledger_test.ts)
     .replace(/\[(?:expires in \d+d|EXPIRED)\]/g, "[<expiry>]")
+    .replace(/\bexpires in \d+d \(/g, "expires in <n>d (") // the expiring list's countdown (the date stays)
     .replaceAll(w.base, "<base>")
     .replaceAll("Start the keystand helper", "Start the Keyrack helper")
     .replaceAll("open with the extension paired)", "open with the extension)")
@@ -317,7 +323,7 @@ export function norm(x: any, w: World, newIds: Map<string, string>): any {
   if (Array.isArray(x)) return x.map((v) => norm(v, w, newIds));
   if (x && typeof x === "object") {
     return Object.fromEntries(
-      Object.entries(x).map(([k, v]) => {
+      Object.entries(x).filter(([k, v]) => !(k === "warning" && v === ENV_WARNING)).map(([k, v]) => { // D38
         // a new rotation's id is random on each side (8 hex), like a timestamp
         if (k === "rotation" && v && typeof v === "object" && /^[0-9a-f]{8}$/.test((v as Obj).id ?? "")) {
           return [k, norm({ ...(v as Obj), id: "<rotation-id>" }, w, newIds)];

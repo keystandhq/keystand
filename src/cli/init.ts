@@ -247,6 +247,7 @@ function initText(c: Ctx, plan: Obj, w: Obj) {
     for (const u of plan.unknown) p(`  ${u.var.padEnd(28)}    from ${u.sources.slice(0, 3).join(", ")}`);
   }
   p(`\nVault: ${plan.vault.store} (${plan.vault.why})`);
+  if (plan.vault.warning) p(`  ${plan.vault.warning}`);
   if (plan.deploy.length) p(`Deploy targets: ${plan.deploy.join(", ")}`);
   for (const d of plan.detected) {
     if (d.state === "use") {

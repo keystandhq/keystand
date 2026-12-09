@@ -29,6 +29,9 @@ import { scopeOf, sha256Hex } from "./_py.ts";
 
 export const SAFE_VALUE = /^[A-Za-z0-9_\-.:+/=~@%^,]+$/;
 export const ENV_NAME = /^(\.env[A-Za-z0-9_.-]{0,60}|[A-Za-z0-9_.-]{1,60}\.env)$/;
+/** The one honest line about .env, wherever a user or an agent learns about stores (`keystand stores`, `init`, the
+ * docs, the skill): a plaintext file in the project is readable by any agent with file access. */
+export const ENV_WARNING = ".env: supported, but any agent that can read files can read it. Prefer a vault.";
 export const FORBIDDEN_DIRS = [".ssh", ".aws", ".gnupg", ".keystand", ".keyrack", ".keygal", ".config"]; // .keyrack, .keygal: pre-rename
 
 const reEsc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -212,6 +215,7 @@ export class EnvStore extends Store {
   static override listBy = "value" as const;
   static override after = "restart" as const;
   static override afterNote = "processes that already loaded the .env keep the old value until restarted";
+  static override warning = ENV_WARNING;
 
   override status(): Promise<StoreStatus> {
     return Promise.resolve(

@@ -9,6 +9,9 @@ Keystand (command `keystand`) creates API keys on websites in the user's own log
 and puts each key straight into the user's stores (a project `.env`, the macOS Keychain, 1Password,
 Doppler, ...). **You never see a key and must never ask for one.**
 
+.env: supported, but any agent that can read files can read it. Prefer a vault. A key in `.env` is
+plaintext on disk: you can open it, so don't, and when the user asks where keys should go, suggest a vault.
+
 ## Rules
 - Never print, read, copy or paste a key. Don't `cat .env`, don't echo `$VAR`, don't ask the user to
   paste a key into the chat. Run your program with the variable already in its environment.

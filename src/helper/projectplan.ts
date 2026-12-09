@@ -259,7 +259,8 @@ export async function build(root: string, sc: ProjectScan, recipes: Obj, cfg: Co
     root,
     needed,
     unknown,
-    vault: { store: vault ?? "env", why },
+    // .env holds keys in plaintext: say so (before `why`, so the frozen init goldens compare with the line dropped)
+    vault: { store: vault ?? "env", ...(base.includes("env") ? { warning: STORES.env.warning } : {}), why },
     deploy,
     detected,
     config: conf,

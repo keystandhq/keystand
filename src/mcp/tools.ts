@@ -222,7 +222,8 @@ export const TOOLS: Tool[] = [
     name: "keystand_get",
     title: "Get a key",
     description:
-      "Get a key for a site into the project's stores (.env + the recovery store by default): reuse a live key, " +
+      "Get a key for a site into the project's stores (.env + the recovery store by default; .env is plaintext any " +
+      "agent with file access can read, so prefer a vault): reuse a live key, " +
       "else find one in a read store, else mint one in the user's signed-in browser (ask the user before a first " +
       "mint: pass new: true only when they said yes). dryRun: only say what would happen. Never returns a key.",
     inputSchema: obj({

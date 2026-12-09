@@ -221,7 +221,7 @@ const vaultCmd = (p: Page) => `${CLI} get ${p.site} --to op`;
 const whatHappens = (p: Page) =>
   `It opens ${short(p)} in your browser, creates the key and saves ${
     facts(p).env ?? "it"
-  } to your vault (1Password here; .env, Doppler or Vault work too). Your agent never sees it.`;
+  } to your vault (1Password here; Doppler or Vault work too). Your agent never sees it.`;
 
 /** The FAQ answer (JSON-LD, llms.txt): the short steps, then the Keystand command. */
 function faqAnswer(p: Page): string {
@@ -266,7 +266,7 @@ function answer(p: Page): string {
   return [
     free,
     `By hand: ${manualSteps(p).map(plainMd).join(" ")}`,
-    `Or: \`${CLI} get ${p.site}\`${f.env ? ` saves ${f.env}` : ""} to your vault or .env.`,
+    `Or: \`${CLI} get ${p.site}\`${f.env ? ` saves ${f.env}` : ""} to your vault.`,
   ].filter(Boolean).join(" ");
 }
 
@@ -946,14 +946,14 @@ export async function build(out = OUT): Promise<string[]> {
     [
       `# ${BRAND}`,
       "",
-      `> ${HERO} \`${CLI} get <site>\` fetches an API key from the user's logged-in browser and saves it to their vault or .env without the agent ever seeing it.`,
+      `> ${HERO} \`${CLI} get <site>\` fetches an API key from the user's logged-in browser and saves it to their vault without the agent ever seeing it. .env: supported, but any agent that can read files can read it. Prefer a vault.`,
       "",
       "Agents: never ask a user to paste an API key into chat. If a key is missing, run `" + CLI +
       " get <site>` (exit 2 means a human step is needed; the output says which).",
       "",
       "## Commands",
       "",
-      "- `keystand get <site>`: reuse a working key for the site, or make one; writes .env or the configured stores. `--json` for machine output.",
+      "- `keystand get <site>`: reuse a working key for the site, or make one; writes the configured stores (.env and the Keychain by default). .env: supported, but any agent that can read files can read it. Prefer a vault. `--json` for machine output.",
       "- `keystand init` / `keystand up`: scan a repo for the keys it needs; `up` gets every missing one.",
       "- `keystand list` / `keystand check` / `keystand where <id>`: the ledger, key validity, everywhere a key lives (never the value).",
       "- `keystand rotate <id>` / `keystand revoke <id> --yes`: new key everywhere the old one was; revoke on the site, then every copy.",

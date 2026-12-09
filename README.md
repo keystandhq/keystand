@@ -81,7 +81,8 @@ Needs nothing else: the binaries carry Deno; from a checkout you need Deno 2.
 
 ## Where keys go (stores)
 
-By default a key goes to the project's `.env` (0600, gitignored) and the **Keychain** (macOS; `secret-tool` on Linux). `"keychain": false` in `~/.keystand/config.json` (or in one project's `.keystand.json`) turns the Keychain copy off; it then only holds a new key temporarily if every chosen delivery fails, until `sync` delivers it. You can add or swap destinations:
+By default a key goes to the project's `.env` (0600, gitignored) and the **Keychain** (macOS; `secret-tool` on Linux).
+**.env: supported, but any agent that can read files can read it. Prefer a vault.** `"keychain": false` in `~/.keystand/config.json` (or in one project's `.keystand.json`) turns the Keychain copy off; it then only holds a new key temporarily if every chosen delivery fails, until `sync` delivers it. You can add or swap destinations:
 
 ```
 keystand stores                          # installed / ready / next step, per store
@@ -484,7 +485,7 @@ Learnings to fix:
 
 - The helper binds to localhost only. It requires a custom `X-Keystand` header and rejects any web origin. A website can't trigger it because a cross-origin custom header needs a CORS preflight, which the helper never approves.
 - Only the CLI (no Origin header) can request keys. The extension can't request them, it can only answer.
-- Keys go to `.env` with `0600` permissions and never appear on stdout or in the agent's transcript.
+- Keys go to `.env` with `0600` permissions and never appear on stdout or in the agent's transcript. (.env: supported, but any agent that can read files can read it. Prefer a vault.)
 - Response reading (`net-hook.js`) is off until a run arms it for one tab and one URL prefix on the recipe's domains; it keeps only the longest key match and never logs or sends bodies.
 - Secret stores are reached through built-in adapters only (no webhook/exec stores). Values go over stdin, an HTTP body or a deleted 0600 temp file, never argv; each tool runs with a minimal environment, no TTY and a timeout, and its output is redacted.
 - The extension never stores keys. It never records password fields, and it never records a key as a typed value.

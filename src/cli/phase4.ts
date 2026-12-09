@@ -759,6 +759,7 @@ export async function cmdStores(c: Ctx, f: Flags): Promise<number> {
         installed: st.installed,
         ready: st.ready,
         detail: st.detail,
+        ...(cls.warning ? { warning: cls.warning } : {}),
         next: st.fix,
         mode: k.detect_only ? "detect-only" : k.write_only ? "write-only" : "read-write",
         verified_docs: cls.verifiedDocs,
@@ -785,6 +786,7 @@ export async function cmdStores(c: Ctx, f: Flags): Promise<number> {
           r.mode.padEnd(11)
         } ${nxt}${tags}`,
       );
+      if ((r as Obj).warning) c.out(`${"".padEnd(12)} ${(r as Obj).warning}`);
     }
     return 0;
   } finally {

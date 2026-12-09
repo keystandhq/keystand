@@ -380,3 +380,14 @@ Deno.test("D33/D34/D36: plan, add and setup are commands; a failed get names bot
   const kit = await Deno.readTextFile(`${ROOT}/tests/deno/_diff4kit.ts`);
   assert(kit.includes("first time on this machine"), "the fixture kit normalises init's setup hint");
 });
+
+Deno.test("D38: `stores` (text and --json) carries the .env caution on the env store only", async () => {
+  const { ENV_WARNING } = await import("../../src/helper/stores/env_file.ts");
+  assertEquals(ENV_WARNING, ".env: supported, but any agent that can read files can read it. Prefer a vault.");
+  const h = await tempHome();
+  const j = JSON.parse((await tsCli(["stores", "--json"], h)).stdout);
+  const env = j.stores.find((r: Obj) => r.store === "env");
+  assertEquals(env.warning, ENV_WARNING);
+  assert(j.stores.every((r: Obj) => r.store === "env" || !("warning" in r)), "only the env store has one");
+  assert((await tsCli(["stores"], h)).stdout.includes(ENV_WARNING), "the text table prints it");
+});

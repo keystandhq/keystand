@@ -664,7 +664,7 @@ function pages(sites: number): DocPage[] {
       desc:
         `Install ${BRAND}, pair the Chrome extension and get your first API key into your vault in a few minutes. ${BRAND} fetches keys from your logged-in browser; your agent never sees them.`,
       body: () => `
-<p class="lede">${BRAND} is a small helper on your machine plus a Chrome extension. Your agent asks for a key; ${BRAND} fetches it in the browser where you are already logged in and hands it to your vault or <code>.env</code>. The agent never sees the value.</p>
+<p class="lede">${BRAND} is a small helper on your machine plus a Chrome extension. Your agent asks for a key; ${BRAND} fetches it in the browser where you are already logged in and hands it to your vault. The agent never sees the value.</p>
 <div class="callout callout-warn">Early preview. macOS and Linux, Chrome 137 or newer.</div>
 <h2 id="install">Install</h2>
 <ol>
@@ -678,7 +678,7 @@ function pages(sites: number): DocPage[] {
 </ol>
 <p class="note">By installing, you agree to the <a href="/terms/">Terms</a>. Provided as is, without warranty.</p>
 <h2 id="setup">Choose where keys go</h2>
-<p>By default a key goes to the project's <code>.env</code> (0600, gitignored) plus a recovery copy in the macOS Keychain or the Linux keyring. To use a vault, see which stores are ready, then name one per call or set a default in <code>~/.keystand/config.json</code>.</p>
+<p>By default a key goes to the project's <code>.env</code> (0600, gitignored) plus a recovery copy in the macOS Keychain or the Linux keyring. <strong><code>.env</code>: supported, but any agent that can read files can read it. Prefer a vault.</strong> To use a vault, see which stores are ready, then name one per call or set a default in <code>~/.keystand/config.json</code>.</p>
 ${pre(`${CLI} stores\n${CLI} get groq --to op:vault=Dev`)}
 <p>Every store and its options: <a href="/docs/concepts/stores/">Stores and vaults</a>. Moving to a vault: <a href="/docs/guides/vaults/">Use a vault</a>.</p>
 <h2 id="first-key">Your first key</h2>

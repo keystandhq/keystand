@@ -19,9 +19,13 @@ Where keys go after a mint (stores), what the ledger records, labels, permission
 
 ## The stores
 
+**.env: supported, but any agent that can read files can read it. Prefer a vault.** A `.env` is a plaintext file in the project, so "the agent never sees a key" holds only
+for the other stores. `keystand stores` and `keystand init` print this line (`ENV_WARNING` in
+`src/helper/stores/env_file.ts`; JSON `warning`).
+
 | store | tool | mode | verified docs | notes |
 |---|---|---|---|---|
-| `env` | file | read-write | yes | atomic, 0600 at creation, other lines kept, no symlinks, gitignored (verified) before writing; tracked `.env` refused |
+| `env` | file | read-write | yes | atomic, 0600 at creation, other lines kept, no symlinks, gitignored (verified) before writing; tracked `.env` refused. **.env: supported, but any agent that can read files can read it. Prefer a vault.** |
 | `keychain` | `security -i` | read-write, recovery | yes | value passed as hex (`-X`) on stdin; any key works now |
 | `secret-tool` | libsecret | read-write, recovery | yes | attributes carry marker + id |
 | `op` | 1Password CLI | read-write | yes | JSON template on stdin; tag `keystand`; service accounts via `OP_SERVICE_ACCOUNT_TOKEN` (set `vault`) |
