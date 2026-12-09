@@ -211,10 +211,12 @@ export const STORE_AUTH_ENV: readonly string[] = [
   "XDG_CONFIG_HOME",
   "XDG_RUNTIME_DIR",
 ];
-/** REST stores (Infisical cloud, Render, a local dev Vault/OpenBao); self-hosted addresses need a local build. */
 /** Anonymous usage events (src/core/telemetry_schema.ts HOST; docs/telemetry.md): the CLI only, never the helper. */
 export const TELEMETRY_HOST = "telemetry.keystand.dev";
-export const STORE_REST_HOSTS = ["app.infisical.com", "api.render.com", "127.0.0.1:8200"];
+/** Infisical Cloud, US (the default) and EU (`stores.infisical.domain`), from Infisical's docs. */
+export const INFISICAL_CLOUD_HOSTS = ["app.infisical.com", "eu.infisical.com"];
+/** REST stores (Infisical Cloud, Render, a local dev Vault/OpenBao); self-hosted addresses need a local build. */
+export const STORE_REST_HOSTS = [...INFISICAL_CLOUD_HOSTS, "api.render.com", "127.0.0.1:8200"];
 const ENV4 = `${ENV},${STORE_AUTH_ENV.join(",")}`;
 const NET4 = [HELPER_NEXT, FEED_HOST, ...CHECK_HOSTS, ...API_MINT_HOSTS, ...STORE_REST_HOSTS]
   .filter((h, i, a) => a.indexOf(h) === i);

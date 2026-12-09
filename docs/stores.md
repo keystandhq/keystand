@@ -33,7 +33,7 @@ for the other stores. `keystand stores` and `keystand init` print this line (`EN
 | `pass` | pass | read-write | yes | `insert -m -f --` on stdin; metadata lines 2+ |
 | `doppler` | Doppler CLI | read-write | yes | `secrets set --silent --no-interactive` on stdin; named after the env var; delete only if the value hash matches |
 | `vault` | REST (KV v2) | read-write | yes | token `VAULT_TOKEN`; address from global `addr` or `VAULT_ADDR`, recorded in the pointer; no redirects |
-| `infisical` | REST v4 | read-write | yes | `secretMetadata` marker; token `INFISICAL_TOKEN` |
+| `infisical` | REST v4 | read-write | yes | `secretMetadata` marker; token `INFISICAL_TOKEN`; Infisical Cloud US (`https://app.infisical.com`) by default, `stores.infisical.domain` for EU (`https://eu.infisical.com`) or self-hosted (self-hosted needs a local build: the compiled network allowlist has the two cloud hosts) |
 | `aws-sm` | aws CLI | read-write | yes | value via 0600 temp file (`file://`); tags; scheduled deletion (7 days default); global-only `endpoint` → `--endpoint-url` |
 | `gcp-sm` | gcloud | read-write | yes | `--data-file=-` on stdin; labels |
 | `azure-kv` | az | read-write | no → **experimental** | 0600 temp file; JSON shapes not in the docs |

@@ -85,7 +85,7 @@ Generated from one source, `src/permissions.ts`, by `deno task compile`; `keysta
   sends a `check` job. No key leaves for a host outside `domains` either way.
 - **api-mint hosts** = `api.cloudflare.com` today; Phase 5 adds `api.openai.com`, `api.anthropic.com`,
   `api.supabase.com`, `api.vercel.com`, `api.github.com`.
-- **store REST hosts** = `app.infisical.com`, `api.render.com`, `127.0.0.1:8200` (dev Vault). Self-hosted
+- **store REST hosts** = `app.infisical.com`, `eu.infisical.com`, `api.render.com`, `127.0.0.1:8200` (dev Vault). Self-hosted
   Vault/Infisical addresses from the config can't be baked: `keystand setup` detects them and prints the
   one-line build command for a local binary with that host added (`deno task compile --extra-net host`), or
   the user keeps the Python helper for that store. Listed as a risk.

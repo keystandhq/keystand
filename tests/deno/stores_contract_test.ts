@@ -464,6 +464,22 @@ Deno.test("registry: no generic stores", () => {
   for (const bad of ["webhook", "http", "exec", "script", "command", "plugin"]) assert(!(bad in STORES), bad);
 });
 
+Deno.test("infisical: the default (US cloud) and the EU cloud are in the compiled network allowlist", async () => {
+  const { INFISICAL_DEFAULT } = await import("../../src/helper/stores/infisical.ts");
+  const { INFISICAL_CLOUD_HOSTS, PHASE4_CLI, STORE_REST_HOSTS } = await import("../../src/permissions.ts");
+  assertEquals(INFISICAL_DEFAULT, "https://app.infisical.com");
+  assertEquals(INFISICAL_CLOUD_HOSTS, ["app.infisical.com", "eu.infisical.com"]);
+  const net = PHASE4_CLI.flags.find((f) => f.startsWith("--allow-net="))!.slice("--allow-net=".length).split(",");
+  for (const h of INFISICAL_CLOUD_HOSTS) {
+    assert(STORE_REST_HOSTS.includes(h), h);
+    assert(net.includes(h), `${h} in the CLI's --allow-net`);
+  }
+  for (const domain of [undefined, "https://eu.infisical.com"]) { // the default, then the EU cloud
+    const s = make("infisical", { project_id: "proj-1", environment: "dev", ...(domain ? { domain } : {}) });
+    assert(net.includes(new URL((s as InfisicalStore).base()).host), `${domain ?? "default"} is reachable`);
+  }
+});
+
 Deno.test("registry matches src/core/stores_table.json", async () => {
   const table = JSON.parse(await Deno.readTextFile(`${ROOT}/src/core/stores_table.json`));
   assertEquals(ORDER, table.order);

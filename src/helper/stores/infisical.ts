@@ -34,6 +34,11 @@ import { checkAddr, type HttpFn, httpJson } from "./vault.ts";
 import { get, isObj, lastPart, or, pyDumps, scopeOf, urlencode } from "./_py.ts";
 import * as facts from "../../core/facts.ts";
 
+/** Infisical Cloud US, the default; EU (https://eu.infisical.com) or a self-hosted instance is the global
+ * `stores.infisical.domain`. Both cloud hosts are in the compiled network allowlist (src/permissions.ts
+ * INFISICAL_CLOUD_HOSTS); a self-hosted one needs a local build. */
+export const INFISICAL_DEFAULT = "https://app.infisical.com";
+
 const stripSlashes = (s: string) => s.replace(/^\/+/, "").replace(/\/+$/, "");
 
 export class InfisicalStore extends Store {
@@ -65,7 +70,7 @@ export class InfisicalStore extends Store {
 
   base(): string {
     try {
-      return checkAddr(this.opts.domain || "https://us.infisical.com");
+      return checkAddr(this.opts.domain || INFISICAL_DEFAULT);
     } catch (e) {
       if (e instanceof ConfigError) throw new StoreError(`infisical: ${e.message}`, { kind: "invalid" });
       throw e;
