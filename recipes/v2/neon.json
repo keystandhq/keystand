@@ -58,17 +58,19 @@
     "note": "free; bogus 401"
   },
   "revoke": {
-    "rowButton": "Actions for api key",
+    "rowText": "{label} ({last4})",
+    "rowButton": "Actions",
+    "rowButtonSelector": "button[aria-label*='Actions']",
     "menuItem": "Revoke key",
     "nativeConfirm": null,
     "confirmButton": "Revoke",
-    "note": "Row icon button 'Actions for api key <name>' > menu 'Revoke key' > dialog 'Revoke API key?' (does not name the key) > 'Revoke'. Rows show only name/created/last used (no mask), so match is weak."
+    "note": "2026-12-09 live: row Actions button has 'Revoke key'; confirm dialog 'Revoke API key' with Revoke button. Proven: key revoked, row confirmed gone."
   },
   "learnedBy": "agent",
   "learnedAt": "2026-12-05T00:00:00Z",
   "verified": {
-    "level": "minted",
-    "at": "2026-12-05",
-    "notes": "needs human / partial 2026-12-05: Google sign-in (account existed). Settings#api-keys > Create new API key > input[name=name] > Create works by hand and the success dialog shows the napi_ token in the page, but a Keyrack run stops with 'Timed out waiting for you to log in': the account settings page itself has password fields, which the login heuristic mistakes for a login screen. The key made by hand while mapping was revoked by hand (row actions > Revoke key > Revoke): nothing left on site. | Engine 7 live run 2026-12-05 FAILED at readKey (kind no-key): login heuristic no longer blocks, key created, but not captured; rows list empty (no mask or ids); removed via drive clicks on the one row (Actions > Revoke key > Revoke). Level unchanged. | Engine 7 round 2 (2026-12-05): mint + readKey (napi_) + check valid all work through Keyrack. Revoke can't: the keys list is a div grid with no table/ARIA rows and no masked key, so listKeyRows sees 0 rows (match none). The test key was revoked by hand ('Actions for api key <name>' > Revoke key > Revoke): nothing left on site."
+    "level": "lifecycle",
+    "at": "2026-12-09",
+    "notes": "Full lifecycle live: Google SSO, created API key (napi_ prefix, shown once), check valid (api endpoint), revoked via row Actions > Revoke key > confirm Revoke, row confirmed gone."
   }
 }

@@ -44,7 +44,7 @@
     "note": "free; bogus 401"
   },
   "revoke": {
-    "rowText": "{label}",
+    "rowText": "{label} ({last4})",
     "rowButton": "Actions",
     "rowButtonSelector": "button[aria-label*='Actions']",
     "menuItem": "Revoke key",
