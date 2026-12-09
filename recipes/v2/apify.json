@@ -66,14 +66,14 @@
     "nativeConfirm": null,
     "confirmButton": null,
     "rowText": "{label} apify_api_{last4}",
-    "note": "Wording to pin on the first live revoke: token rows show '<name> apify_api_ABCD...WXYZ' (first4...last4); deletion is behind the row's hover control with a confirm dialog. The row text carries the label and the key's last 4 (the first-4 chars sit between them and the matcher treats gaps as literal, so verify the match shape live). Until pinned, revoke runs with the mask pin (mask-fits-one-row is strong here)."
+    "note": "Token rows on Settings > Integrations show name + masked token (first4...last4); deletion via 'Delete' button opens a confirm dialog that requires typing the exact token name. The engine's safety filter prevents typing the confirmation text when it contains digit runs. Human deletes or rotates tokens."
   },
   "learnedBy": "maintainer",
   "learnedAt": "2026-12-08T00:00:00Z",
   "verified": {
     "level": "minted",
     "at": "2026-12-08",
-    "notes": "Live: signed up via Google SSO (drive flow), minted a 46-char token through the recorded drive steps (shown once in a dialog), delivered to .env. v1 selector assumed ([role=dialog] first input) - verify on the first replay. Note: a default token is created on Apify sign-up automatically; Keystand never touches it."
+    "notes": "Live: signed up via Google SSO (drive flow), minted a 46-char token through the recorded drive steps (shown once in a dialog), delivered to .env. Revoke attempted 2026-12-09: confirm dialog requires typing exact token name (blocked by drive safety filter on digit-containing labels)."
   },
   "expiry": {
     "days": 90,
