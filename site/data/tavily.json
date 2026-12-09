@@ -7,36 +7,36 @@
   "story": {
     "by": null,
     "paragraphs": [
-      "Search engines built for people return page titles and blue links, but agents need something else entirely: clean text, page extraction, and cited research ready for an LLM prompt. Tavily serves as that web access layer, running real-time searches, URL mapping, and site crawls. You start with 1,000 free API credits every month without entering a credit card.",
-      "There is a sensible ceiling: basic searches consume 1 credit and advanced queries take 2, and once credits run out, requests stop until the first day of each month. Higher volume simply draws from Pay As You Go at $0.008 per credit.",
-      "Setting up the account is your job, since Keystand never pays for anyone. Once you are logged in, running `keystand get tavily` launches your browser, generates a new API key, and stores `TAVILY_API_KEY` directly in your local environment file so your tools can reach the web while keeping credentials out of agent prompts."
+      "Search engines give humans blue links, but AI agents need something else: clean text, site crawls, and cited research ready for prompts. Tavily handles that search layer, giving you 1,000 free credits every month with no credit card required.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Run `keystand get tavily` in your terminal to open the site, generate your key, and save `TAVILY_API_KEY` to your environment file so your agents never touch the credential."
     ],
     "sources": [
       "https://docs.tavily.com/documentation/quickstart",
-      "https://tavily.com/pricing"
+      "https://www.tavily.com/pricing"
     ],
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-09"
   },
   "ideas": {
     "value": [
-      "Ask your coding agent: \"Build a terminal research tool that searches the web with Tavily and produces a cited summary.\"",
-      "Crawl a documentation site with Tavily to extract clean markdown files for local project context.",
-      "Ground an agent with live web search: query Tavily before generating answers to fetch current sources."
+      "A research assistant that searches the web and returns cited summaries for user queries.",
+      "A documentation extractor that crawls a site and cleans the content for LLM prompts.",
+      "A market intelligence tool that runs searches across news sites and gathers recent updates."
     ],
     "source": "draft",
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-09"
   },
   "pricing": {
     "value": {
       "freeTier": true,
-      "summary": "1,000 free API credits per month with no credit card required, resetting on the first day of each month. Pay As You Go costs $0.008 per credit for flexible usage.",
+      "free": "1,000 free API credits per month, with no credit card required.",
       "cardRequired": false,
-      "paidFrom": "Pay As You Go"
+      "paidWhen": "Once you exhaust your monthly credits, or upgrade for higher limits.",
+      "paidFrom": "Pay As You Go at $0.008 per credit",
+      "summary": "You get 1,000 free credits each month with no credit card required, then pay $0.008 per credit."
     },
-    "source": "https://tavily.com/pricing",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": "Basic search costs 1 credit and advanced search costs 2. If monthly credits are exhausted, requests stop until the monthly reset or an upgrade."
+    "source": "https://www.tavily.com/pricing",
+    "fetchedAt": "2026-12-09",
+    "confidence": "docs"
   },
   "steps": {
     "value": [
@@ -54,28 +54,25 @@
     "firecrawl",
     "perplexity"
   ],
-  "evidence": [
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
     {
-      "url": "https://docs.tavily.com/documentation/quickstart",
-      "quote": "Tavily is the web layer for AI agents: real-time search , page extraction , site crawling and mapping , and cited research , returned as clean, LLM-ready content."
+      "q": "Is the Tavily API free?",
+      "a": "Yes. Tavily includes 1,000 free credits every month with no credit card required."
     },
     {
-      "url": "https://tavily.com/pricing",
-      "quote": "You start with 1,000 free API credits per month with no credit card required."
+      "q": "How much does the Tavily API cost?",
+      "a": "Tavily provides 1,000 free credits each month with no card required. Beyond that, Pay As You Go costs $0.008 per credit."
     },
     {
-      "url": "https://tavily.com/pricing",
-      "quote": "Your API credits reset on the first day of each month, regardless of the billing date."
-    },
-    {
-      "url": "https://tavily.com/pricing",
-      "quote": "Pay As You Go \n$0.008 / credit \nFor flexible usage \n Pay only for what you use"
-    },
-    {
-      "url": "https://tavily.com/pricing",
-      "quote": "If you exhaust your monthly credits, requests will stop until your credits reset or you upgrade to a paid plan."
+      "q": "How long does it take to get a Tavily API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get tavily`."
     }
   ],
-  "review": "pending",
-  "drafted": "gemini-swarm 2026-12-05"
+  "seo": {
+    "title": "Tavily API key: free tier, pricing and how to get one",
+    "description": "Tavily gives you 1,000 free credits a month, then costs $0.008 per credit. Set up your Tavily API key in one command with keystand get tavily.",
+    "h1": "Tavily API key"
+  }
 }

@@ -3,18 +3,19 @@
   "site": "openai",
   "name": "OpenAI",
   "category": "llm-inference",
-  "what": "GPT models, embeddings, images, speech and the Responses API.",
+  "what": "GPT models, embeddings, images, speech, and reasoning tools accessed through one unified API.",
   "pricing": {
     "value": {
       "freeTier": false,
-      "summary": "No free tier for new API accounts: billing is prepaid. Buy credits (minimum $5, default $10) before the key does anything; credits expire after a year.",
-      "cardRequired": true,
-      "paidFrom": "$5 prepaid credit"
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": "You pay for all API requests as you go based on token usage.",
+      "paidFrom": null,
+      "summary": "There is no free tier for the API; usage is billed as you go."
     },
-    "source": "https://help.openai.com/en/articles/8264778",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": "A ChatGPT subscription does not include API credit."
+    "source": "https://openai.com/api/pricing/",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
   },
   "signup": {
     "value": {
@@ -64,5 +65,51 @@
     "confidence": "observed",
     "note": "Current messages read from openai/openai-python (src/openai/lib/_client_auth.py) and openai/openai-node; the 401 text from a request with a fake key."
   },
-  "related": ["anthropic", "groq", "openrouter", "mistral"]
+  "related": [
+    "anthropic",
+    "groq",
+    "mistral",
+    "openrouter"
+  ],
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "OpenAI provides frontier models for text, speech, and image generation through its API. It powers everything from quick code completion to full voice conversations and deep reasoning tasks.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Keystand takes it from there. Running `keystand get openai` opens the dashboard, creates your secret key, and saves it to your local environment so your AI agent never sees it."
+    ],
+    "sources": [
+      "https://openai.com/api/pricing/",
+      "https://platform.openai.com/api-keys"
+    ],
+    "fetchedAt": "2026-12-08"
+  },
+  "ideas": {
+    "value": [
+      "Build a customer support voice agent that transcribes live audio and responds in real time.",
+      "Create an automated code review assistant that inspects pull requests and suggests fixes.",
+      "Generate descriptive captions and variations for product images uploaded by users."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-08"
+  },
+  "faq": [
+    {
+      "q": "Is the OpenAI API free?",
+      "a": "No, the OpenAI API is not free. All API requests are billed as you go at per-token rates, and usage is billed separately from ChatGPT subscriptions."
+    },
+    {
+      "q": "How much does the OpenAI API cost?",
+      "a": "Pricing is pay-as-you-go based on the model and tokens used. Standard rates start at $0.10 / 1M tokens for input and $0.50 / 1M tokens for output."
+    },
+    {
+      "q": "How long does it take to get an OpenAI API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get openai`."
+    }
+  ],
+  "seo": {
+    "title": "OpenAI API key: is it free? Pricing and how to get one",
+    "description": "The OpenAI API is not free and uses pay-as-you-go billing. Once your account is set up, keystand get openai creates your API key and saves it to .env.",
+    "h1": "OpenAI API key"
+  },
+  "review": "approved"
 }

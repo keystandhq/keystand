@@ -1,0 +1,76 @@
+{
+  "format": "keystand.page/1",
+  "site": "hyperbolic",
+  "name": "Hyperbolic",
+  "category": "llm-inference",
+  "what": "Hyperbolic gives you API access to open-source language models without renting or managing GPUs.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Hyperbolic gives you access to open-source language models without renting or managing GPUs. You pick a model and pay per token from your balance, with no servers to maintain. There is one requirement: personal accounts on the Free Tier cannot use inference until you make a one-time deposit of $5 or more.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Running keystand get hyperbolic opens your browser, creates the key, and saves it to your environment file so your AI agent never sees it."
+    ],
+    "sources": [
+      "https://www.hyperbolic.ai/docs/inference/overview"
+    ],
+    "fetchedAt": "2026-12-08"
+  },
+  "ideas": {
+    "value": [
+      "A customer support bot that streams responses from open-source language models.",
+      "An image analysis tool that passes screenshots to vision language models.",
+      "An evaluation pipeline that benchmarks open-source model prompts."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-08"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": false,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": "To use inference, personal accounts must make a one-time deposit of $5 or more.",
+      "paidFrom": "Pay as you go from $5",
+      "summary": "Inference is not available on the Free Tier; you start with a one-time deposit of $5 or more."
+    },
+    "source": "https://www.hyperbolic.ai/docs/inference/overview",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Hyperbolic API free?",
+      "a": "No. Personal accounts on the Free Tier cannot use inference; you must make a one-time deposit of $5 or more to access the API."
+    },
+    {
+      "q": "How much does the Hyperbolic API cost?",
+      "a": "You pay per token deducted from your balance, starting with a one-time deposit of $5 or more. There is no subscription fee."
+    },
+    {
+      "q": "How long does it take to get a Hyperbolic API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get hyperbolic`."
+    }
+  ],
+  "seo": {
+    "title": "Hyperbolic API key: is it free? Pricing and how to get one",
+    "description": "Hyperbolic has no free tier for inference. Pay as you go from a $5 deposit. Get your API key with Keystand in one command.",
+    "h1": "Hyperbolic API key"
+  },
+  "steps": {
+    "value": [
+      "Go to [API Keys](https://app.hyperbolic.ai/settings/api-keys) in your settings.",
+      "Click **Create API Key**.",
+      "Copy your key.",
+      "Click **Key Saved**."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-08",
+    "confidence": "recipe"
+  },
+  "related": [
+    "together",
+    "deepinfra",
+    "fireworks"
+  ],
+  "review": "approved"
+}

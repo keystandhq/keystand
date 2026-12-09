@@ -3,41 +3,39 @@
   "site": "postmark",
   "name": "Postmark",
   "category": "email",
-  "what": "Transactional email and SMTP delivery with dedicated message streams and inbound webhook processing.",
+  "what": "Transactional email delivery for web applications, separating critical messages from bulk broadcasts.",
   "story": {
     "by": null,
     "paragraphs": [
-      "Postmark focuses on getting transactional email delivered quickly: password resets, welcome notes, and receipts. The platform isolates transactional traffic from bulk marketing broadcasts with separate message streams, keeping delivery reputations clean.",
-      "The free Developer plan grants 100 emails every month with no credit card required, and it never expires. Paid usage starts at $15.00 /mo for 10,000 emails/month, with extra sends at $ 1.80 / 1,000. Each server supports up to 3 API Tokens, so staging and production stay cleanly separated.",
-      "Keystand steps in once the account is ready. Setting up the account and verifying your sender domain remain your responsibility. Running `keystand get postmark` opens the dashboard in your browser, creates the Server API token, and writes `POSTMARK_SERVER_TOKEN` directly into your environment file without letting an agent see your credentials."
+      "Postmark focuses on fast transactional delivery: password resets, welcome notes, and receipts. The platform routes transactional traffic away from bulk marketing broadcasts with separate message streams, protecting delivery reputations.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Once you log in, `keystand get postmark` opens the site in your browser, creates the Server token, and saves it to your environment file so your AI agent never sees it."
     ],
     "sources": [
-      "https://postmarkapp.com/pricing",
-      "https://postmarkapp.com/support/article/1008-what-are-the-account-and-server-api-tokens",
-      "https://postmarkapp.com/developer/get-started"
+      "https://postmarkapp.com/support/article/1008-what-are-the-account-and-server-api-tokens"
     ],
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-08"
   },
   "ideas": {
     "value": [
-      "Ask your coding agent: \"Wire up password reset and welcome emails using the official postmark library and POSTMARK_SERVER_TOKEN.\"",
-      "Add an inbound webhook route to parse incoming support emails into JSON payloads.",
-      "Configure transactional notifications for user signups on the outbound message stream."
+      "Send password reset emails and order confirmations from a web app.",
+      "Parse incoming support emails with webhooks and save them to a database.",
+      "Separate transactional notifications from weekly product newsletters using message streams."
     ],
     "source": "draft",
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-08"
   },
   "pricing": {
     "value": {
       "freeTier": true,
-      "summary": "The free Developer plan includes 100 emails every month with no credit card required, and never expires. Basic starts at $15.00 /mo for 10,000 emails/month, with extra emails at $ 1.80 / 1,000.",
+      "free": "100 emails every month with no credit card required.",
       "cardRequired": false,
-      "paidFrom": "$15.00 /mo"
+      "paidWhen": "When you need more than 100 emails a month.",
+      "paidFrom": "$15.00 /mo",
+      "summary": "Postmark offers 100 free emails each month with no card required, and paid plans start at $15.00 /mo."
     },
     "source": "https://postmarkapp.com/pricing",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": null
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
   },
   "steps": null,
   "related": [
@@ -45,32 +43,25 @@
     "sendgrid",
     "mailgun"
   ],
-  "evidence": [
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
     {
-      "url": "https://postmarkapp.com/pricing",
-      "quote": "Everyone starts on our free Developer plan, which includes 100 emails every month. And it never expires or runs out."
+      "q": "Is the Postmark API free?",
+      "a": "Yes. The free Developer plan includes 100 emails every month with no credit card required, and it never expires."
     },
     {
-      "url": "https://postmarkapp.com/pricing",
-      "quote": "No hidden fees, no guesswork. Just the features you need, at a price that makes sense. \n Start Free Trial \n No Credit Card Required"
+      "q": "How much does the Postmark API cost?",
+      "a": "Paid plans start at $15.00 /mo for 10,000 emails every month."
     },
     {
-      "url": "https://postmarkapp.com/pricing",
-      "quote": "Basic \n $15.00 /mo \nFor solo developers and smaller teams \n Starting at \n 10,000 emails/month.\n Extra emails @ $ 1.80 / 1,000"
-    },
-    {
-      "url": "https://postmarkapp.com/pricing",
-      "quote": "To comply with industry best practices and to maintain our high deliverability, it's important though that transactional and marketing emails never mix."
-    },
-    {
-      "url": "https://postmarkapp.com/support/article/1008-what-are-the-account-and-server-api-tokens",
-      "quote": "A server can have up to 3 API Tokens associated with it."
-    },
-    {
-      "url": "https://postmarkapp.com/developer/get-started",
-      "quote": "The server API token MUST be read from the POSTMARK_SERVER_TOKEN environment variable. Never hardcode it."
+      "q": "How long does it take to get a Postmark API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get postmark`."
     }
   ],
-  "review": "pending",
-  "drafted": "gemini-swarm 2026-12-05"
+  "seo": {
+    "title": "Postmark API key: free tier, pricing and how to get one",
+    "description": "Get 100 free emails a month with Postmark, with paid plans from $15.00 /mo. Create your account and get your API key with keystand get postmark.",
+    "h1": "Postmark API key"
+  }
 }

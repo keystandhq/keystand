@@ -3,41 +3,39 @@
   "site": "elevenlabs",
   "name": "ElevenLabs",
   "category": "speech",
-  "what": "Voice synthesis, text-to-speech, and audio generation models accessible through an API.",
+  "what": "Text-to-speech, lifelike voice synthesis, and audio generation through an API.",
   "story": {
     "by": null,
     "paragraphs": [
-      "ElevenLabs is known for lifelike synthetic voices, and its speech API runs on a straightforward credit system: one character of text-to-speech costs one credit on flagship models like Eleven v4. The free plan gives 10,000 credits each month at no cost. If you outgrow that, the Starter plan begins at $1 for the first month and $6 per month after, giving you 30,000 credits.",
-      "Keeping voice usage under control takes a little discipline. ElevenLabs lets you guard against surprise bills by setting a monthly character limit, scoped permissions, or an IP allowlist with up to 100 public addresses per key. Paid subscriptions roll unused credits over for up to two months, capped at twice your monthly quota, though entry tiers cap simultaneous traffic at 2 concurrent requests on Free and 3 on Starter.",
-      "When you wire ElevenLabs into an application, you handle the human steps: you create the account and choose your plan. Once you are logged in, running `keystand get elevenlabs` opens your dashboard, creates the key, and writes `ELEVENLABS_API_KEY` to your `.env` or vault. Your agent never sees the raw credential."
+      "ElevenLabs generates realistic speech, voices, and sound effects from text prompts. You get 10,000 free characters every month to test voices, and paid plans start at $6 per month.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Once you are logged in, running `keystand get elevenlabs` opens your browser, creates the key, and saves it to your .env or vault, so your AI agent never sees it."
     ],
     "sources": [
-      "https://elevenlabs.io/pricing",
-      "https://elevenlabs.io/docs/overview/administration/workspaces/api-keys",
-      "https://elevenlabs.io/docs/api-reference/service-accounts/api-keys/create"
+      "https://elevenlabs.io/pricing/api"
     ],
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-08"
   },
   "ideas": {
     "value": [
-      "Ask your coding agent: \"Write a Python script using the elevenlabs SDK to convert an article into spoken audio with Eleven v4.\"",
-      "Build a voice notification worker that calls the Text to Speech API and plays audio alerts for incoming webhook events.",
-      "Create a podcast generator that passes dialogue scripts to the Text to Speech API and streams the output."
+      "Add lifelike narration to a video generator or podcast pipeline.",
+      "Build a real-time voice assistant that speaks replies out loud.",
+      "Transcribe user audio uploads and generate custom sound effects for prompts."
     ],
     "source": "draft",
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-08"
   },
   "pricing": {
     "value": {
       "freeTier": true,
-      "summary": "Free plan includes 10,000 credits per month at $0. Starter costs $6 per month ($1 for the first month) with 30,000 credits, and Creator costs $22 per month with 121,000 credits. Text-to-speech on Eleven v4 costs 1 credit per character, while Speech to Text costs 330 credits per minute.",
+      "free": "10,000 characters on Eleven v4, v3 and Multilingual v2, or 20,000 on Turbo-class models.",
       "cardRequired": null,
-      "paidFrom": "$6/month"
+      "paidWhen": "When you need more than 10,000 characters a month, or want to use Voice Library voices through the API.",
+      "paidFrom": "$6 per month ($1 for the first month)",
+      "summary": "You get 10,000 free characters every month, and paid plans start at $6 per month with the first month for $1."
     },
-    "source": "https://elevenlabs.io/pricing",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": "Paid plans roll unused credits over for up to two months (up to 2x monthly quota). Concurrency limits start at 2 simultaneous requests on Free and 3 on Starter."
+    "source": "https://elevenlabs.io/pricing/api",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
   },
   "steps": {
     "value": [
@@ -52,36 +50,29 @@
     "confidence": "observed"
   },
   "related": [
+    "cartesia",
     "deepgram",
-    "assemblyai",
-    "openai"
+    "assemblyai"
   ],
-  "evidence": [
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
     {
-      "url": "https://elevenlabs.io/pricing",
-      "quote": "On ElevenCreative , Free is $0 with 10,000 credits. Starter is $6 per month with 30,000 credits, Creator $22 with 121,000"
+      "q": "Is the ElevenLabs API free?",
+      "a": "Yes. The free tier includes 10,000 characters each month across models like Eleven v4, v3, and Multilingual v2."
     },
     {
-      "url": "https://elevenlabs.io/pricing",
-      "quote": "First-month offers (Starter $1, Creator $11) can be used once."
+      "q": "How much does the ElevenLabs API cost?",
+      "a": "Paid plans start at $6 per month on Starter, with the first month for $1. Additional text-to-speech costs $0.08 per 1,000 characters on Eleven v4 and $0.04 on Eleven v4 Turbo."
     },
     {
-      "url": "https://elevenlabs.io/pricing",
-      "quote": "Text to Speech uses 1 credit per character. Speech to Text uses 330 per minute."
-    },
-    {
-      "url": "https://elevenlabs.io/pricing",
-      "quote": "On paid plans, unused credits roll over for up to two months, up to 2x your quota (balance capped at 3x)."
-    },
-    {
-      "url": "https://elevenlabs.io/docs/overview/administration/workspaces/api-keys",
-      "quote": "You can add between 1 and 100 entries per API key. Bare IP addresses are automatically normalized to /32 (IPv4) or /128 (IPv6)."
-    },
-    {
-      "url": "https://elevenlabs.io/docs/api-reference/service-accounts/api-keys/create",
-      "quote": "If provided this will limit the usage of this api key to n characters per month where n is the chosen value."
+      "q": "How long does it take to get an ElevenLabs API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get elevenlabs`."
     }
   ],
-  "review": "pending",
-  "drafted": "gemini-swarm 2026-12-05"
+  "seo": {
+    "title": "ElevenLabs API key: free tier, pricing and how to get one",
+    "description": "Get an ElevenLabs API key. The free tier includes 10,000 characters a month, paid plans start at $6 per month, and keystand get elevenlabs gets the key.",
+    "h1": "ElevenLabs API key"
+  }
 }

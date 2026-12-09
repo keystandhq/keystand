@@ -1,43 +1,42 @@
 {
   "format": "keystand.page/1",
   "site": "zai",
-  "name": "Z.ai (GLM)",
+  "name": "Z.ai",
   "category": "llm-inference",
-  "what": "GLM models such as GLM-5.4 and GLM-5.3-Flash for coding and chat completions, accessible via standard REST and OpenAI-compatible endpoints.",
+  "what": "GLM models for coding tasks and general reasoning.",
   "story": {
     "by": null,
     "paragraphs": [
-      "Z.ai powers the GLM model family, built for programming tasks and general reasoning. Its flagship model is GLM-5.4, built on the Loop Transformer architecture, alongside multimodal options like GLM-5.3-Flash. For sustained coding work, the platform offers a GLM Coding Plan from $18/month compatible with 20+ agent tools, alongside usage bundles and pay-as-you-go billing.",
-      "There is an important billing detail to watch: key types are split. Since October 16, 2026, Z.ai manages Standard API keys and Coding Plan keys separately, and the key type determines how calls are billed. Using a Standard key in a coding tool deducts from your cash balance instead of your plan quota. Once configured, standard REST endpoints and OpenAI-compatible libraries work out of the box with the base URL `https://api.z.ai/api/paas/v4`.",
-      "Keystand manages the credential handover without touching your account. You sign up and top up your balance yourself. When you run `keystand get zai`, Keystand opens your browser, creates the key on the dashboard, and saves `ZAI_API_KEY` directly to your environment file or vault. Your agent gets working access immediately, without ever seeing the secret in its prompt."
+      "Z.ai powers the GLM family of models, designed for coding tasks and reasoning. Coding plans start from $18/month for access across developer tools, alongside pay-as-you-go rates.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Running `keystand get zai` opens the site in your browser, creates the key, and saves it to your environment file, so your agent never sees the secret."
     ],
     "sources": [
-      "https://docs.z.ai/guides/overview/quick-start",
-      "https://docs.z.ai/devpack/notice/api-key-management",
-      "https://docs.z.ai/api-reference/introduction"
+      "https://docs.z.ai/guides/overview/pricing",
+      "https://docs.z.ai/guides/overview/quick-start"
     ],
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-09"
   },
   "ideas": {
     "value": [
-      "Ask your coding agent to build a Python script using `zai-sdk` that streams chat completions from `glm-5.4`.",
-      "Point an existing OpenAI client at Z.ai by setting the base URL to `https://api.z.ai/api/paas/v4/` and passing your `ZAI_API_KEY`.",
-      "Have your agent wire up function calling with `glm-5.4` to query custom local tools."
+      "Add automated code review to pull requests using GLM models.",
+      "Build an assistant that analyzes screenshots and writes frontend code.",
+      "Create a terminal coding helper that generates shell scripts from plain English."
     ],
     "source": "draft",
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-09"
   },
   "pricing": {
     "value": {
       "freeTier": null,
-      "summary": "GLM Coding Plan subscriptions start from $18/month for access across 20+ agent tools. Standard API calls are billed through usage bundles or standard pay-as-you-go rates deducted from your account balance.",
+      "free": null,
       "cardRequired": null,
-      "paidFrom": "$18/month"
+      "paidWhen": null,
+      "paidFrom": "$18/month",
+      "summary": "Plans start from $18/month, alongside pay-as-you-go rates for individual models."
     },
-    "source": "https://docs.z.ai/guides/overview/quick-start",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": "API keys created from October 16, 2026 separately track Standard API usage from Coding Plan quotas; key type determines billing."
+    "source": "https://docs.z.ai/guides/overview/pricing",
+    "fetchedAt": "2026-12-09",
+    "confidence": "docs"
   },
   "steps": {
     "value": [
@@ -52,32 +51,28 @@
   },
   "related": [
     "deepseek",
-    "openai",
-    "groq",
-    "openrouter"
+    "kimi",
+    "openai"
   ],
-  "evidence": [
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
     {
-      "url": "https://docs.z.ai/guides/overview/quick-start",
-      "quote": "monthly access to world-class models for coding and office tasks, compatible with 20+ top agent tools. All from just $18/month."
+      "q": "Is the Z.ai API free?",
+      "a": "Z.ai does not list a standard free tier on its pricing page; check their pricing page for the latest details."
     },
     {
-      "url": "https://docs.z.ai/devpack/notice/api-key-management",
-      "quote": "Starting October 16, 2026, API keys for the standard model API (pay-as-you-go or usage bundles) and GLM Coding Plan are managed separately."
+      "q": "How much does the Z.ai API cost?",
+      "a": "Plans start from $18/month, alongside pay-as-you-go rates depending on the model."
     },
     {
-      "url": "https://docs.z.ai/guides/overview/quick-start",
-      "quote": "Z.ai’s latest flagship model, delivering advanced generalized coding with the Loop Transformer architecture."
-    },
-    {
-      "url": "https://docs.z.ai/api-reference/introduction",
-      "quote": "If you purchase an API usage bundle for a model, we will prioritize consuming the included usage quota from that bundle."
-    },
-    {
-      "url": "https://docs.z.ai/api-reference/introduction",
-      "quote": "The API reference describes the RESTful APIs you can use to interact with the Z.AI platform."
+      "q": "How long does it take to get a Z.ai API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get zai`."
     }
   ],
-  "review": "pending",
-  "drafted": "gemini-swarm 2026-12-05"
+  "seo": {
+    "title": "Z.ai API key: is it free? Pricing and how to get one",
+    "description": "Z.ai API key pricing starts from $18/month with no documented free tier. Get your key with one command: keystand get zai.",
+    "h1": "Z.ai API key"
+  }
 }

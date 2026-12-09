@@ -7,37 +7,36 @@
   "story": {
     "by": null,
     "paragraphs": [
-      "PostHog bundles product analytics, session replay, feature flags, and error tracking in its developer platform. The commercial stance is unusual: 97% of companies use PostHog for free, and getting started requires no credit card. Every month the free allowance resets completely, giving teams 1M analytics events, 5K session replays, and 1M feature flag requests.",
-      "There is a trade-off to keep in mind. On the free plan, usage stops hard once you cross the limits: extra events drop, and data retention caps at 1 year. Account access uses personal API keys, capped at 10 per user, and PostHog never shows the secret again after you leave the page.",
-      "Keystand never creates your account or pays; that remains your responsibility. You sign up through your browser and run `keystand get posthog`. The tool opens your settings, creates a personal API key with only the scopes your script needs, and writes it directly to your environment file, so your AI agent never sees the secret."
+      "PostHog combines product analytics, session replay, and feature flags in one developer platform. Most teams use it without paying, supported by a free monthly allowance that requires no credit card. Once you cross the limits, usage stops until the next reset, and PostHog never shows your key again after creation.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Running `keystand get posthog` opens the site, creates your personal API key, and saves it to your environment file so your AI agent never sees the secret."
     ],
     "sources": [
       "https://posthog.com/pricing",
-      "https://posthog.com/docs/api",
       "https://posthog.com/docs/api/personal-api-keys"
     ],
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-09"
   },
   "ideas": {
     "value": [
-      "Ask your coding agent: \"Query our PostHog insights API to calculate daily active users and generate a summary report.\"",
-      "Have your agent inspect recent error tracking exceptions and draft GitHub issues for recurring bugs.",
-      "Let your script check feature flag evaluations and verify rollout status before deploying a release."
+      "Track custom user events and checkout funnels from your backend service.",
+      "Evaluate feature flags to roll out new features to specific user groups.",
+      "Capture application errors and link them to user sessions for debugging."
     ],
     "source": "draft",
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-09"
   },
   "pricing": {
     "value": {
       "freeTier": true,
-      "summary": "PostHog provides a monthly free allowance without requiring a credit card: 1M events for analytics, 5K session replays, and 1M feature flag requests across 1 project with 1-year event retention. Paid usage switches to pay-as-you-go, and billing limits can be set on most products to avoid unexpected charges.",
+      "free": "1M events for analytics, 5K session replays, and 1M feature flag requests every month, with no credit card needed.",
       "cardRequired": false,
-      "paidFrom": "Pay-as-you-go"
+      "paidWhen": "When you need more than the free tier limits, advanced features, or more projects.",
+      "paidFrom": "Pay-as-you-go",
+      "summary": "PostHog has a generous monthly free tier with no credit card required, then switches to pay-as-you-go."
     },
     "source": "https://posthog.com/pricing",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": "Rate limits per personal API key: 480 requests/minute and 4,800/hour for general endpoints, 240/minute and 1,200/hour for analytics endpoints (https://posthog.com/docs/api)."
+    "fetchedAt": "2026-12-09",
+    "confidence": "docs"
   },
   "steps": {
     "value": [
@@ -53,48 +52,28 @@
   },
   "related": [
     "sentry",
-    "linear",
-    "github",
-    "supabase"
+    "logfire",
+    "langfuse"
   ],
-  "evidence": [
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
     {
-      "url": "https://posthog.com/pricing",
-      "quote": "No credit card, not a trial. This is 97% of companies ."
+      "q": "Is the PostHog API free?",
+      "a": "Yes. PostHog includes a generous free monthly allowance of 1M analytics events, 5K session replays, and 1M feature flag requests with no credit card required."
     },
     {
-      "url": "https://posthog.com/pricing",
-      "quote": "PostHog is free to use and each product has a generous free monthly allowance (1M events for analytics, 5K session replays, 1M feature flag requests, and more)."
+      "q": "How much does the PostHog API cost?",
+      "a": "PostHog is free within the monthly allowances. Beyond those limits, usage switches to pay-as-you-go based on what you use."
     },
     {
-      "url": "https://posthog.com/pricing",
-      "quote": "Events are retained for 1 year on free plans and 2 years on pay-as-you-go plans."
-    },
-    {
-      "url": "https://posthog.com/pricing",
-      "quote": "On the free plan, any additional events are permanently dropped and feature flags will return a default quota limited response."
-    },
-    {
-      "url": "https://posthog.com/pricing",
-      "quote": "The free plan includes one project, and paid plans include more."
-    },
-    {
-      "url": "https://posthog.com/docs/api/personal-api-keys",
-      "quote": "You can create up to 10 personal API keys. Personal API keys are deleted when a user is deleted."
-    },
-    {
-      "url": "https://posthog.com/docs/api/personal-api-keys",
-      "quote": "Immediately copy its value, as you'll never see it again after refreshing the page."
-    },
-    {
-      "url": "https://posthog.com/docs/api",
-      "quote": "For all analytics endpoints (such as calculating insights, retrieving persons, or retrieving session recordings), the rate limits are 240/minute and 1200/hour ."
-    },
-    {
-      "url": "https://posthog.com/docs/api",
-      "quote": "For the rest of the create, read, update, and delete endpoints, the rate limits are 480/minute and 4800/hour ."
+      "q": "How long does it take to get a PostHog API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get posthog`."
     }
   ],
-  "review": "pending",
-  "drafted": "gemini-swarm 2026-12-05"
+  "seo": {
+    "title": "PostHog API key: free tier, pricing and how to get one",
+    "description": "PostHog has a free tier with no credit card required, then pay-as-you-go. Get your PostHog API key in one command: run keystand get posthog.",
+    "h1": "PostHog API key"
+  }
 }

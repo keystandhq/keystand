@@ -3,41 +3,40 @@
   "site": "mistral",
   "name": "Mistral AI",
   "category": "llm-inference",
-  "what": "General-purpose, coding, and multimodal models including Mistral Large 4 and Mistral Small, served through Mistral Studio APIs.",
+  "what": "General-purpose, coding, and multimodal AI models served through Mistral Studio.",
   "story": {
     "by": null,
     "paragraphs": [
-      "Mistral pairs open-weight releases with hosted Studio APIs. Builders get flexible choices for different workloads: Mistral Large 4 handles heavy coding and reasoning, Mistral Small keeps everyday jobs lightweight, and open weights like Mistral 7B remain available under Apache 2.0.",
-      "Token billing is straightforward: Mistral Large costs $0.5 /M tokens in and $1.5 /M tokens out. Running high-volume work through batch processing knocks 50% off the bill, while prompt caching cuts input costs by up to 90%. Every key belongs to a specific workspace and shows its full secret only once at creation.",
-      "API access requires an account with billing enabled, and you take care of the account creation and payments yourself. When you need credentials in place, `keystand get mistral` opens the keys page in your browser, creates the workspace key, and writes `MISTRAL_API_KEY` straight to your environment or vault so your agent never handles the plaintext."
+      "Mistral builds fast, capable language models for reasoning and coding. Developers use Studio to run models like Mistral Large and Mistral Small without managing their own hardware.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Once you are logged in, `keystand get mistral` opens your dashboard, creates the key, and saves it straight to your environment or vault so your agent never sees it."
     ],
     "sources": [
       "https://mistral.ai/pricing",
-      "https://docs.mistral.ai/getting-started/quickstarts/studio/activate-and-generate-api-key",
-      "https://docs.mistral.ai/admin/identity-access/api-keys"
+      "https://docs.mistral.ai/getting-started/quickstarts/studio/activate-and-generate-api-key"
     ],
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-09"
   },
   "ideas": {
     "value": [
-      "Ask your coding agent: \"Build a document analysis pipeline that extracts text from PDFs using OCR 4.1 and drafts summaries with Mistral Small.\"",
-      "Send high-volume classification jobs through the batch API to cut token costs by 50%.",
-      "Point your agent at `https://api.mistral.ai/v1/chat/completions` using Mistral Large 4 for code generation tasks."
+      "Build a code review tool that analyzes pull requests using Mistral Large.",
+      "Create a document summarizer that extracts key takeaways from text files.",
+      "Add an automated terminal assistant that translates natural language into shell commands."
     ],
     "source": "draft",
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-09"
   },
   "pricing": {
     "value": {
       "freeTier": false,
-      "summary": "API access requires setting up billing with a payment method. Models are priced per million tokens: Mistral Large costs $0.5 /M input tokens and $1.5 /M output tokens. Batch processing reduces token costs by 50%, and cached prompts reduce input costs by up to 90%.",
-      "cardRequired": true,
-      "paidFrom": "Pay as you go"
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": "Mistral API models are billed per million tokens, including Mistral Large at $0.5 /M input and $1.5 /M output tokens."
     },
     "source": "https://mistral.ai/pricing",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": "Generating an API key requires an account on a plan with API access and a payment method added."
+    "fetchedAt": "2026-12-09",
+    "confidence": "docs"
   },
   "steps": {
     "value": [
@@ -51,45 +50,30 @@
     "confidence": "observed"
   },
   "related": [
-    "openai",
     "anthropic",
-    "deepseek",
-    "groq"
+    "cohere",
+    "groq",
+    "openai"
   ],
-  "evidence": [
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
     {
-      "url": "https://mistral.ai/pricing",
-      "quote": "For most tasks and coding: Mistral Large 4 . For document AI: OCR 4.1 ."
+      "q": "Is the Mistral AI API free?",
+      "a": "No, the Mistral AI API does not have a free tier. Usage is billed based on token consumption, so you need an account with active billing to use it."
     },
     {
-      "url": "https://mistral.ai/pricing",
-      "quote": "For cost-sensitive projects: Mistral Small . See the Models overview for more information."
+      "q": "How much does the Mistral AI API cost?",
+      "a": "Pricing is calculated per million tokens for inputs and outputs. For example, Mistral Large costs $0.5 /M tokens in and $1.5 /M tokens out."
     },
     {
-      "url": "https://mistral.ai/pricing",
-      "quote": "For example, Mistral Large costs $0.5 /M tokens in and $1.5 /M tokens out."
-    },
-    {
-      "url": "https://mistral.ai/pricing",
-      "quote": "Batch processing, for high-volume work, reduces the price by 50%, and cached input tokens reduce input cost by up to 90% for repeated prompts."
-    },
-    {
-      "url": "https://mistral.ai/pricing",
-      "quote": "Open-weight models (e.g., Mistral 7B) are Apache 2.0 licensed for research/individual use; while commercial deployments require a Mistral license with separate terms for derivatives and production use."
-    },
-    {
-      "url": "https://docs.mistral.ai/getting-started/quickstarts/studio/activate-and-generate-api-key",
-      "quote": "The full key appears only once. You can't retrieve it after you close the confirmation dialog."
-    },
-    {
-      "url": "https://docs.mistral.ai/getting-started/quickstarts/studio/activate-and-generate-api-key",
-      "quote": "The Mistral SDKs and the examples in these docs read the key from the MISTRAL_API_KEY environment variable."
-    },
-    {
-      "url": "https://docs.mistral.ai/admin/identity-access/api-keys",
-      "quote": "API keys are not scoped to plans. You cannot create a Free mode API key or a pay-as-you-go API key."
+      "q": "How long does it take to get a Mistral AI API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get mistral`."
     }
   ],
-  "review": "pending",
-  "drafted": "gemini-swarm 2026-12-05"
+  "seo": {
+    "title": "Mistral AI API key: is it free? Pricing and how to get one",
+    "description": "The Mistral AI API key has no free tier and is billed per token. Set up your account, then save your key with one command: keystand get mistral.",
+    "h1": "Mistral AI API key"
+  }
 }

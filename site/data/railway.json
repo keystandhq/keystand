@@ -1,0 +1,77 @@
+{
+  "format": "keystand.page/1",
+  "site": "railway",
+  "name": "Railway",
+  "category": "hosting",
+  "what": "Railway is a cloud platform for deploying and managing applications and databases without configuring servers.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Railway takes the friction out of shipping code: you connect a repository, pick a database, and your application is live. It charges by actual resource use instead of fixed server sizes, so small projects stay cheap and scale when traffic arrives.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. When you need an API token for your automation, run `keystand get railway`. Keystand opens Railway in your browser, creates the token, and writes RAILWAY_TOKEN straight to your environment file without letting your AI agent see it."
+    ],
+    "sources": [
+      "https://railway.com/pricing",
+      "https://docs.railway.com/reference/public-api"
+    ],
+    "fetchedAt": "2026-12-08"
+  },
+  "ideas": {
+    "value": [
+      "Deploy preview environments automatically for every pull request.",
+      "Spin up isolated sandbox virtual machines to run untrusted code safely.",
+      "Provision managed Postgres and Redis databases for new microservices."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-08"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "free": "$5 of monthly usage credits, with no credit card required.",
+      "cardRequired": false,
+      "paidWhen": "Once you go past the free monthly credits, or upgrade to Hobby for extra resources.",
+      "paidFrom": "$5 minimum usage",
+      "summary": "Railway provides a free plan with $5 in monthly usage credits and no credit card required, with paid plans from $5 minimum usage."
+    },
+    "source": "https://railway.com/pricing",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Railway API free?",
+      "a": "Yes. Railway includes a Free plan with $5 of monthly usage credits and no credit card required."
+    },
+    {
+      "q": "How much does the Railway API cost?",
+      "a": "Railway starts with a Free plan including $5 of monthly usage credits. Paid plans begin at $5 minimum usage for Hobby, after which you only pay for extra resource usage."
+    },
+    {
+      "q": "How long does it take to get a Railway API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get railway`."
+    }
+  ],
+  "seo": {
+    "title": "Railway API key: free tier, pricing and how to get one",
+    "description": "Railway has a free tier with $5 monthly credits, with paid plans from $5 minimum usage. Get your Railway API key with one command using Keystand.",
+    "h1": "Railway API key"
+  },
+  "steps": {
+    "value": [
+      "Go to the [Tokens](https://railway.com/account/tokens) page in your account settings.",
+      "Enter a name for your token.",
+      "Click **Create**.",
+      "Copy your key."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-08",
+    "confidence": "recipe"
+  },
+  "related": [
+    "vercel",
+    "netlify",
+    "supabase"
+  ],
+  "review": "approved"
+}

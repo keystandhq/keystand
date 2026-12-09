@@ -1,42 +1,42 @@
 {
   "format": "keystand.page/1",
   "site": "lumalabs",
-  "name": "Luma AI (Luma Agents API)",
+  "name": "Luma AI",
   "category": "image-video",
-  "what": "Image and video generation and editing with Luma's uni-1, uni-1-max, and Ray 3.2 models through the Luma Agents API.",
+  "what": "Generate and edit images and videos through Luma AI.",
   "story": {
     "by": null,
     "paragraphs": [
-      "Luma AI runs generative media through a focused developer API: one endpoint handles image and video generation alongside editing. The uni-1 model tackles image creation and editing with built-in text rendering, while Ray 3.2 handles text-to-video, image-to-video, and aspect-ratio reframing. Instead of juggling fragmented endpoints for camera movement, reframing, and asset tweaks, one interface covers the whole production loop.",
-      "There is no free sandbox to run test jobs: experimenting draws directly from your credit pool. Still, getting started is straightforward. Individual plans begin at $30 a month for Plus with 10,000 credits, and paying yearly cuts the bill by 20%.",
-      "Creating the account and picking a plan stay in your hands. Once you are logged in, running `keystand get lumalabs` opens the keys page, creates the key, and writes it straight to your .env or vault. The dashboard shows each `luma-api-` key only once, so Keystand tucks it safely into your environment before an agent can expose it."
+      "Luma AI generates and edits images and videos through a single system, handling camera movement, video reframing, and text rendering. There is no free tier or test sandbox: you pay per generation with no minimum commitment.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Once you are logged in, `keystand get lumalabs` opens the dashboard, creates your key, and saves it to your environment. The dashboard shows the secret only once, so Keystand secures it before your coding agent ever sees it."
     ],
     "sources": [
-      "https://lumalabs.ai/pricing",
-      "https://docs.agents.lumalabs.ai/guides/faq"
+      "https://docs.agents.lumalabs.ai/guides/faq",
+      "https://lumalabs.ai/api/pricing"
     ],
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-09"
   },
   "ideas": {
     "value": [
-      "Ask your coding agent: \"Build a script with luma-agents that generates marketing images from product prompts using uni-1.\"",
-      "Ask your coding agent: \"Create a video pipeline that animates storyboard stills into clips with Ray 3.2.\"",
-      "Ask your coding agent: \"Build an automated tool that reframes widescreen videos for social feeds using the Luma Agents API.\""
+      "Generate social video variations from a product photo and reframe them for vertical feeds.",
+      "Build an image generator that renders storefront signage and marketing banners with readable text.",
+      "Create a video editing pipeline that transforms existing clips into cinematic sequences."
     ],
     "source": "draft",
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-09"
   },
   "pricing": {
     "value": {
       "freeTier": false,
-      "summary": "Individual plans start at $30 /month (or $300 billed yearly) for Plus with 10,000 credits, saving up to 20% with yearly billing.",
+      "free": null,
       "cardRequired": null,
-      "paidFrom": "$30 /month"
+      "paidWhen": "You pay per generation, with no minimum commitment.",
+      "paidFrom": null,
+      "summary": "There is no free tier; you pay per image or video generation with no minimum commitment."
     },
-    "source": "https://lumalabs.ai/pricing",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": "Generations, rate limits, and concurrent-job slots are scoped to the client rather than the individual key."
+    "source": "https://lumalabs.ai/api/pricing",
+    "fetchedAt": "2026-12-09",
+    "confidence": "docs"
   },
   "steps": {
     "value": [
@@ -50,33 +50,30 @@
     "confidence": "observed"
   },
   "related": [
+    "bfl",
+    "fal",
     "replicate",
-    "openai",
-    "elevenlabs",
-    "together"
+    "runway"
   ],
-  "evidence": [
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
     {
-      "url": "https://lumalabs.ai/pricing",
-      "quote": "Save up to 20% with yearly \n Monthly Yearly \nIndividual plans \nPlus \n $30 /month \n$300 billed yearly Start Now \n 10,000 credits"
+      "q": "Is the Luma AI API free?",
+      "a": "No, the Luma AI API does not have a free tier. You pay per image or video generation with no minimum commitment."
     },
     {
-      "url": "https://docs.agents.lumalabs.ai/guides/faq",
-      "quote": "Ray 3.2 is Luma’s video model on the Agents API. It handles text-to-video and image-to-video"
+      "q": "How much does the Luma AI API cost?",
+      "a": "Luma AI charges per image and video generation with no minimum commitment. See their pricing page for current rates."
     },
     {
-      "url": "https://docs.agents.lumalabs.ai/guides/faq",
-      "quote": "uni-1 is Luma’s unified image generation and editing model. It handles text-to-image and image-to-image through the same endpoint, with support for text rendering"
-    },
-    {
-      "url": "https://docs.agents.lumalabs.ai/guides/faq",
-      "quote": "What is uni-1-max? \n uni-1-max produces higher-quality output than uni-1 . Same wire format and parameter set"
-    },
-    {
-      "url": "https://docs.agents.lumalabs.ai/guides/faq",
-      "quote": "The raw key is shown exactly once, at creation. The server stores only a hash. Revoke the lost key from the dashboard and create a new one."
+      "q": "How long does it take to get a Luma AI API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get lumalabs`."
     }
   ],
-  "review": "pending",
-  "drafted": "gemini-swarm 2026-12-05"
+  "seo": {
+    "title": "Luma AI API key: is it free? Pricing and how to get one",
+    "description": "The Luma AI API key has no free tier. Pay per generation with no minimum commitment. Get your key in one command using keystand get lumalabs.",
+    "h1": "Luma AI API key"
+  }
 }

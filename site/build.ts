@@ -222,12 +222,12 @@ function manualSteps(p: Page): string[] {
 const plainMd = (s: string) =>
   s.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/\*\*([^*]+)\*\*/g, "$1").replace(/`([^`]+)`/g, "$1");
 
-/** The Keystand answer: one command, straight into 1Password (the `op` store). */
-const vaultCmd = (p: Page) => `${CLI} get ${p.site} --to op`;
+/** The Keystand answer: one command. Which vault it goes to is the user's setting (config), not a flag. */
+const vaultCmd = (p: Page) => `${CLI} get ${p.site}`;
 const whatHappens = (p: Page) =>
   `It opens ${short(p)} in your browser, creates the key and saves ${
     facts(p).env ?? "it"
-  } to your vault (1Password here; Doppler or Vault work too). Your agent never sees it.`;
+  } into your vault (1Password, Doppler, Vault, the Keychain…). Your agent never sees it.`;
 
 /** The FAQ answer (JSON-LD, llms.txt): the short steps, then the Keystand command. */
 function faqAnswer(p: Page): string {
@@ -503,6 +503,12 @@ function renderPage(p: Page, all: Page[]): string {
           name: `What can I do with the ${short(p)} API?`,
           acceptedAnswer: { "@type": "Answer", text: useTextPlain(p) },
         },
+        // the page's visible questions (the "Questions" section), with the answers as shown
+        ...faqOf(p).map((x) => ({
+          "@type": "Question",
+          name: x.q,
+          acceptedAnswer: { "@type": "Answer", text: plainMd(x.a) },
+        })),
       ],
     },
     {
@@ -820,6 +826,46 @@ function directory(pages: Page[]): string {
   </div>`;
 }
 
+/** The homepage hero's animation: the o>> mark floating, services drifting into the ring and the env vars it makes
+ * drifting into the vault. Inline SVG with CSS motion only (site/lib.ts .hero-art): no script, no request but the two
+ * vendored icons. Decorative (aria-hidden); still for visitors who turn motion off. */
+const HERO_ART = (() => {
+  const chip = (name: string, path: string, delay: string, icon?: string) =>
+    `<g class="in ${path}" style="animation-delay:${delay}"><rect class="chip-bg" width="124" height="34" rx="17"/>${
+      icon
+        ? `<image class="chip-i${icon === "resend" ? " chip-i-dark" : ""}" href="/icons/${icon}.svg" x="12" y="9" width="16" height="16"/>`
+        : ""
+    }<text class="chip-t" x="${icon ? 34 : 16}" y="22">${name}</text><text class="chip-d" x="${
+      icon ? 86 : 76
+    }" y="22">••••</text></g>`;
+  const env = (v: string, delay: string) =>
+    `<g class="out" style="animation-delay:${delay}"><rect class="env-bg" width="156" height="30" rx="15"/><text class="env-t" x="14" y="20">${v} ✓</text></g>`;
+  return `<div class="hero-art" aria-hidden="true"><svg viewBox="0 0 560 440" focusable="false">
+  <defs>
+    <radialGradient id="ha-glow" cx="50%" cy="50%" r="50%"><stop offset="0" class="ha-s" stop-opacity=".28"/><stop offset=".55" class="ha-s" stop-opacity=".08"/><stop offset="1" class="ha-s" stop-opacity="0"/></radialGradient>
+    <linearGradient id="ha-metal" x1="0" y1="0" x2="1" y2="1"><stop offset="0" class="ha-s2"/><stop offset=".5" class="ha-s"/><stop offset="1" class="ha-s3"/></linearGradient>
+    <linearGradient id="ha-sheen" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <filter id="ha-soft" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="14" stdDeviation="14" flood-color="#1c3fb8" flood-opacity=".30"/></filter>
+    <mask id="ha-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="560" height="440"><g fill="none" stroke="#fff" stroke-width="31" stroke-linecap="round" stroke-linejoin="round"><circle cx="214" cy="215" r="50"/><path d="M295 165.5 344.5 215 295 264.5M358 165.5 407.5 215 358 264.5"/></g></mask>
+  </defs>
+  <ellipse class="glow" cx="280" cy="210" rx="250" ry="190" fill="url(#ha-glow)"/>
+  ${chip("OpenAI", "p1", "0s")}
+  ${chip("Stripe", "p2", "1.8s", "stripe")}
+  ${chip("Resend", "p3", "3.6s", "resend")}
+  ${chip("Groq", "p4", "5.4s")}
+  <g class="mark" filter="url(#ha-soft)">
+    <g fill="none" stroke-width="31" stroke-linecap="round" stroke-linejoin="round"><circle cx="214" cy="215" r="50" stroke="url(#ha-metal)"/><path class="chev" d="M295 165.5 344.5 215 295 264.5M358 165.5 407.5 215 358 264.5"/></g>
+    <g mask="url(#ha-mask)"><rect class="shine" x="140" y="120" width="70" height="200" fill="url(#ha-sheen)" transform="skewX(-18)"/></g>
+  </g>
+  <circle class="ripple" cx="214" cy="215" r="50"/><circle class="ripple r2" cx="214" cy="215" r="50"/>
+  ${env("OPENAI_API_KEY", "0s")}
+  ${env("STRIPE_API_KEY", "1.8s")}
+  ${env("RESEND_API_KEY", "3.6s")}
+  ${env("GROQ_API_KEY", "5.4s")}
+  <g class="vault"><rect class="vault-bg" x="430" y="300" width="96" height="78" rx="18"/><rect class="vault-l" x="463" y="322" width="30" height="24" rx="5"/><path class="vault-l" d="M469 322 v-7 a9 9 0 0 1 18 0 v7"/><text class="vault-t" x="478" y="368" text-anchor="middle">VAULT</text></g>
+</svg></div>`;
+})();
+
 function renderIndex(pages: Page[]): string {
   const listed = pages.filter(live);
   const more = pages.length - listed.length;
@@ -829,7 +875,7 @@ function renderIndex(pages: Page[]): string {
     }${facts(p).pricing.freeTier === true ? `<i>free</i>` : ""}</a>`;
   const install = `curl -fsSL ${SITE_URL}/install.sh | sh`;
   const body = `
-<section class="hero"><div class="wrap">
+<section class="hero"><div class="wrap hero-grid"><div class="hero-copy">
   <h1>${HERO_LINES.map((l) => `<span>${esc(l)}</span>`).join("")}</h1>
   <p class="hero-sub">${esc(HERO_SUB)}</p>
   <div class="hero-cta"><div class="pill" data-copy="${esc(install)}"><code><b>$</b> ${
@@ -838,7 +884,7 @@ function renderIndex(pages: Page[]): string {
   <p class="terms-line">Then run <code>${CLI} setup</code>. By installing, you agree to the <a href="/terms/">Terms</a>. Provided as is, without warranty.</p>
   <pre class="term" aria-label="Example: keystand get anthropic --to 1password saves ANTHROPIC_API_KEY to 1Password"><code><span class="t-dim">$</span> ${CLI} get anthropic --to 1password
   <span class="t-ok">ok</span>  ANTHROPIC_API_KEY saved to <span class="t-b">1Password</span> (vault Dev)</code></pre>
-</div></section>
+</div>${HERO_ART}</div></section>
 <section class="props"><div class="wrap props-grid">
   ${
     PROPS.map((v) =>

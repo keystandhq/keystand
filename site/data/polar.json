@@ -1,0 +1,62 @@
+{
+  "format": "keystand.page/1",
+  "site": "polar",
+  "name": "Polar",
+  "category": "payments",
+  "what": "Polar is a merchant of record handling digital sales, subscriptions, and international tax compliance for developers.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Polar acts as a merchant of record for software businesses, taking care of checkouts, subscriptions, and international tax compliance. It publishes every fee openly so you can pick a plan without sitting through sales calls or volume negotiations.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Keystand creates your token and saves it directly to your environment, keeping the secret out of your agent's view."
+    ],
+    "sources": [
+      "https://polar.sh/resources/pricing",
+      "https://polar.sh/auth.md"
+    ],
+    "fetchedAt": "2026-12-08"
+  },
+  "ideas": {
+    "value": [
+      "Set up a checkout link for a digital product with custom benefits",
+      "Track customer usage events to trigger metered billing",
+      "Create a subscription plan with discount codes and checkout links"
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-08"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "free": "The Starter plan has no monthly fee, charging 5% + 50¢ per transaction with standard support.",
+      "cardRequired": null,
+      "paidWhen": "When you want lower transaction rates or prioritized support by upgrading to a paid monthly plan.",
+      "paidFrom": "$20 /mo",
+      "summary": "Polar has a free Starter plan charging 5% + 50¢ per transaction, with paid plans from $20 /mo that lower your rates."
+    },
+    "source": "https://polar.sh/resources/pricing",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Polar API free?",
+      "a": "Yes. Polar offers a free Starter plan with no monthly fee, charging 5% + 50¢ per transaction."
+    },
+    {
+      "q": "How much does the Polar API cost?",
+      "a": "The Starter plan has no monthly fee and charges 5% + 50¢ per transaction. Paid plans start at $20 /mo for lower variable rates and prioritized support."
+    }
+  ],
+  "seo": {
+    "title": "Polar API key: free tier, pricing and how to get one",
+    "description": "Polar has a free Starter plan with fees from 5% + 50¢ per sale, with paid plans from $20 /mo. Get your API key with keystand get polar.",
+    "h1": "Polar API key"
+  },
+  "related": [
+    "stripe",
+    "clerk",
+    "resend"
+  ],
+  "review": "approved"
+}

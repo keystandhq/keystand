@@ -1,42 +1,43 @@
 {
   "format": "keystand.page/1",
   "site": "xai",
-  "name": "xAI API (Grok)",
+  "name": "xAI",
   "category": "llm-inference",
-  "what": "Unified API access to Grok models for coding, reasoning, and image generation.",
+  "what": "API access to Grok models for coding, reasoning, and image generation.",
   "story": {
     "by": null,
     "paragraphs": [
-      "Grok models run on xAI's unified API, handling coding prompts with grok-4.7 alongside chat, reasoning, and image generation. The service provides an OpenAI-compatible endpoint at `https://api.x.ai/v1`, so existing applications connect simply by updating the base address. Permissions are unusually strict: keys rely on explicit access control lists for models and endpoints, and an empty list rejects every request.",
-      "Managing credentials comes with friction, though. The console separates administrative management keys from inference keys, and it displays an API key secret only once when you create it. You still have to do the human parts yourself: register at console.x.ai, complete authentication, and load credits to fund your team balance. Keystand never creates accounts, handles billing, or deals with login checks.",
-      "Once you are logged in, `keystand get xai` takes care of the key setup. It opens the console in your browser, creates an API key with the necessary permissions, and writes `XAI_API_KEY` straight into your local environment file or vault. Your agent gets the credential it needs without ever handling raw secrets, and nobody has to copy tokens by hand."
+      "xAI gives developers access to Grok models for coding, reasoning, and image generation, led by Grok 4.7. The setup has a hurdle: you must add credits before making requests, and the console displays each key secret only once.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Once you are signed in, `keystand get xai` opens the console in your browser, creates the key, and saves `XAI_API_KEY` straight to your environment file. Your AI agent never sees the secret."
     ],
     "sources": [
+      "https://docs.x.ai/docs/models",
       "https://docs.grok.com/docs/quickstart",
-      "https://docs.grok.com/developers/management-api-guide.md",
       "https://docs.grok.com/developers/rest-api-reference/management/auth.md"
     ],
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-08"
   },
   "ideas": {
     "value": [
-      "Ask your coding agent: \"Use grok-4.7 to inspect git diffs and suggest fixes for syntax and logic errors.\"",
-      "Connect an existing OpenAI client to Grok by setting the base URL to `https://api.x.ai/v1` and passing your `XAI_API_KEY`.",
-      "Ask your agent to build an image generation workflow that sends text prompts to the Grok image endpoint."
+      "A coding agent that investigates bugs and drafts pull request patches using Grok 4.7.",
+      "A reasoning assistant that analyzes complex system logs to pinpoint root causes.",
+      "An image generation pipeline that turns design briefs into marketing graphics."
     ],
     "source": "draft",
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-08"
   },
   "pricing": {
     "value": {
       "freeTier": null,
-      "summary": "Public pricing details require signing in to console.x.ai. API access requires funding the account with credits, and the models reference returns token pricing in USD cents per 100 million tokens.",
+      "free": null,
       "cardRequired": null,
-      "paidFrom": null
+      "paidWhen": null,
+      "paidFrom": "$2.00 / 1M tokens",
+      "summary": "Grok 4.7 costs $2.00 / 1M input tokens and $6.00 / 1M output tokens."
     },
-    "source": "https://console.x.ai/pricing",
-    "confidence": "docs",
-    "note": "Individual keys can enforce custom rate limits; official documentation examples show limits of 5 queries per second and 100 queries per minute."
+    "source": "https://docs.x.ai/docs/models",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
   },
   "steps": null,
   "related": [
@@ -45,28 +46,25 @@
     "groq",
     "deepseek"
   ],
-  "evidence": [
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
     {
-      "url": "https://docs.grok.com/docs/quickstart",
-      "quote": "Sign up for an account at console.x.ai , then load it with credits to start using the API."
+      "q": "Is the xAI API free?",
+      "a": "The pricing page does not list a free tier. Check the xAI pricing page for the latest details."
     },
     {
-      "url": "https://docs.grok.com/docs/quickstart",
-      "quote": "Send a coding prompt to Grok Build ( grok-4.7 ) and get a response."
+      "q": "How much does the xAI API cost?",
+      "a": "Grok 4.7 costs $2.00 / 1M input tokens and $6.00 / 1M output tokens."
     },
     {
-      "url": "https://docs.grok.com/developers/management-api-guide.md",
-      "quote": "An example to create an API key with all models and endpoints enabled, limiting requests to 5 queries per second and 100 queries per minute, without token number restrictions."
-    },
-    {
-      "url": "https://docs.grok.com/developers/rest-api-reference/inference/models.md",
-      "quote": "Price of a prompt text token (in USD cents per 100 million tokens) that was cached previously."
-    },
-    {
-      "url": "https://console.x.ai/pricing",
-      "quote": "Create an API key and start building today. \n Continue with Google \n Continue with X \n Continue with Apple \n Continue with GitHub \n Continue with email"
+      "q": "How long does it take to get a xAI API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get xai`."
     }
   ],
-  "review": "pending",
-  "drafted": "gemini-swarm 2026-12-05"
+  "seo": {
+    "title": "xAI API key: is it free? Pricing and how to get one",
+    "description": "Find out if the xAI API is free, check Grok 4.7 pricing from $2.00 / 1M tokens, and get your API key with one command: keystand get xai.",
+    "h1": "xAI API key"
+  }
 }

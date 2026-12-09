@@ -1,0 +1,77 @@
+{
+  "format": "keystand.page/1",
+  "site": "logfire",
+  "name": "Logfire",
+  "category": "observability",
+  "what": "Pydantic Logfire is an observability platform for tracing agents, services, and infrastructure.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Pydantic built Logfire to trace AI agents, web services, and background jobs on one timeline. It shows what your code did, from the user prompt through tool calls, without messy dashboard setup. The trade-off is clear: ingestion pauses once you reach the free monthly limit, but you never face surprise charges.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Running `keystand get logfire` opens the site in your browser, creates the key, and saves it to your .env file so your AI agent never sees it."
+    ],
+    "sources": [
+      "https://pydantic.dev/pricing",
+      "https://logfire.pydantic.dev/"
+    ],
+    "fetchedAt": "2026-12-09"
+  },
+  "ideas": {
+    "value": [
+      "Trace every tool call and prompt from your AI agent and send the timeline to Logfire.",
+      "Monitor database queries and background tasks across your services on a single dashboard.",
+      "Track latency and error rates for your web application with correlated spans."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-09"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "free": "10M telemetry records a month, with no credit card needed.",
+      "cardRequired": false,
+      "paidWhen": "Once you exceed 10M records a month or need team features.",
+      "paidFrom": "$49/mo",
+      "summary": "Logfire is free for up to 10M records a month with no credit card, and paid plans start at $49/mo."
+    },
+    "source": "https://pydantic.dev/pricing",
+    "fetchedAt": "2026-12-09",
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Logfire API free?",
+      "a": "Yes. Logfire offers a free Personal plan with 10M records a month and no credit card required."
+    },
+    {
+      "q": "How much does the Logfire API cost?",
+      "a": "Logfire is free for up to 10M records a month. Paid plans start at $49/mo on the Team plan."
+    },
+    {
+      "q": "How long does it take to get a Logfire API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get logfire`."
+    }
+  ],
+  "seo": {
+    "title": "Logfire API key: free tier, pricing and how to get one",
+    "description": "Get your Logfire API key. Free for up to 10M records a month, paid plans start at $49/mo, and keystand get logfire saves your key in one command.",
+    "h1": "Logfire API key"
+  },
+  "steps": {
+    "value": [
+      "Open your [API keys](https://logfire-us.pydantic.dev/example/-/settings/api-keys) page and click **New API key**.",
+      "Enter a name for the key.",
+      "Click **Create API key**.",
+      "Copy the key."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-09",
+    "confidence": "recipe"
+  },
+  "related": [
+    "langfuse",
+    "braintrust",
+    "sentry"
+  ],
+  "review": "approved"
+}

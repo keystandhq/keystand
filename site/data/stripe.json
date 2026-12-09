@@ -3,71 +3,69 @@
   "site": "stripe",
   "name": "Stripe",
   "category": "payments",
-  "what": "Online and in-person payments, subscription billing, and financial infrastructure accessible through developer APIs across 195+ countries.",
+  "what": "Online payments, subscription billing, and financial infrastructure built for developers.",
   "story": {
     "by": null,
     "paragraphs": [
-      "Stripe turned internet commerce into clean developer primitives: card, wallet, and bank payments across 195+ countries, backed by pay-as-you-go pricing with no setup or monthly fees. The per-charge rate depends on your country, and live API requests sustain 100 requests per second. It is the foundation for online commerce for good reason.",
-      "Giving an autonomous agent free rein with money is risky. Unrestricted secret keys grant full access to every API resource, but Stripe offers restricted keys scoped to specific resources with Read or Write permissions. Better yet: restricted keys tagged for AI agents trigger approval rules on sensitive actions like payouts and refunds before any money moves.",
-      "Creating the account and topping up remain your responsibility. Once you are signed in, running `keystand get stripe` opens your dashboard, creates the restricted key, and writes `STRIPE_API_KEY` directly to your .env or vault. Your software gets the credentials it needs, while the agent itself never touches the key."
+      "Stripe turned payments into clean developer building blocks, with pay-as-you-go pricing and no monthly fees. But handing an AI agent unrestricted access to your money is risky: a mistake can trigger payouts or refunds before you notice.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Once you are logged in, running `keystand get stripe` opens your dashboard, creates a restricted key with safe permissions, and saves it to your .env or vault so your agent never sees it."
     ],
     "sources": [
       "https://stripe.com/pricing",
       "https://docs.stripe.com/keys",
-      "https://docs.stripe.com/rate-limits"
+      "https://docs.stripe.com/keys/restricted-api-keys"
     ],
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-08"
   },
   "ideas": {
     "value": [
-      "Ask your coding agent: \"Create a checkout session using Stripe Checkout for a monthly SaaS subscription.\"",
-      "Build a command-line customer portal that lists recent charges and checks current account balance via `/v1/balance`.",
-      "Generate no-code payment links for digital product sales and listen for completed checkout webhook events."
+      "Charge a customer card through checkout and email the receipt.",
+      "Set up recurring subscription billing with usage tiers.",
+      "Check your account balance and review recent dispute data."
     ],
     "source": "draft",
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-08"
   },
   "pricing": {
     "value": {
       "freeTier": null,
-      "summary": "Pay as you go with no setup or monthly fees. The rate per successful card charge depends on the country your account is in; Stripe's pricing page shows yours.",
+      "free": "No setup, monthly or hidden fees: using the API costs nothing until you take payments.",
       "cardRequired": null,
-      "paidFrom": "Pay as you go"
+      "paidWhen": "You pay for each successful transaction, with no setup or monthly fees.",
+      "paidFrom": "Pay as you go",
+      "summary": "No setup or monthly fees; Stripe charges a fee on each transaction, depending on the payment method."
     },
     "source": "https://stripe.com/pricing",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": "Live mode has a global limit of 100 requests per second and a default concurrency limit of 50 in-progress requests (https://docs.stripe.com/rate-limits). Pricing pages are localised; we don't quote one country's rate."
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
   },
   "steps": null,
   "related": [
+    "polar",
+    "clerk",
     "supabase",
-    "twilio",
-    "resend",
-    "postmark"
+    "resend"
   ],
-  "evidence": [
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
     {
-      "url": "https://stripe.com/pricing",
-      "quote": "Accept payments around the world with cardholder support in 195+ countries."
+      "q": "Is the Stripe API free?",
+      "a": "There are no setup, monthly or hidden fees to use it. Stripe charges a per-transaction fee, which depends on the payment method your customer uses."
     },
     {
-      "url": "https://stripe.com/pricing",
-      "quote": "Access a complete payments platform with simple, pay-as-you-go pricing. No setup fees, monthly fees, or hidden fees."
+      "q": "How much does the Stripe API cost?",
+      "a": "Stripe charges pay-as-you-go fees on each successful transaction, with no monthly or setup fees. Rates vary by payment method and country."
     },
     {
-      "url": "https://docs.stripe.com/rate-limits",
-      "quote": "Live mode : 100 requests per second \n Sandbox : 25 requests per second \n Individual API endpoints (unless otherwise noted) 25 requests per second"
-    },
-    {
-      "url": "https://docs.stripe.com/rate-limits",
-      "quote": "The default global concurrency limit for standard API traffic in live mode is 50 in-progress requests."
-    },
-    {
-      "url": "https://docs.stripe.com/keys",
-      "quote": "The difference is in governance: agent-tagged keys are automatically subject to approval rules , which require a designated reviewer to approve sensitive actions before they take effect."
+      "q": "How long does it take to get a Stripe API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get stripe`."
     }
   ],
-  "review": "pending",
-  "drafted": "gemini-swarm 2026-12-05"
+  "seo": {
+    "title": "Stripe API key: is it free? Pricing and how to get one",
+    "description": "The Stripe API has no setup or monthly fees; you pay a fee per transaction. Get your Stripe API key with one command: keystand get stripe.",
+    "h1": "Stripe API key"
+  },
+  "handEdited": "2026-12-09: freeTier was false ('No free tier'), misleading for Stripe, which has no fee until you take payments; rewritten from the pricing page's own quotes."
 }

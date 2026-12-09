@@ -1,0 +1,77 @@
+{
+  "format": "keystand.page/1",
+  "site": "algolia",
+  "name": "Algolia",
+  "category": "search",
+  "what": "Algolia provides search and recommendations to show users what they are looking for.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Algolia powers search and discovery for websites and apps: type a query, and relevant results show up immediately.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you.",
+      "Once you are logged in, run `keystand get algolia` in your terminal. Keystand opens the dashboard in your browser, creates the key, and saves it to your .env or vault so your AI agent never sees it."
+    ],
+    "sources": [
+      "https://www.algolia.com/pricing"
+    ],
+    "fetchedAt": "2026-12-09"
+  },
+  "ideas": {
+    "value": [
+      "Build an instant documentation search bar with query suggestions.",
+      "Add an e-commerce product catalog with faceted search and category browsing.",
+      "Integrate real-time product recommendations on checkout pages."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-09"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "free": "10K search requests/month, 50K records, 5K recommendation requests/month, and 5K crawls/month with no credit card required.",
+      "cardRequired": false,
+      "paidWhen": "You pay once your usage exceeds the monthly free tier limits of 10K search requests or 50K records.",
+      "paidFrom": "$0.50 per additional 1K search requests",
+      "summary": "Algolia offers a free plan with 10K search requests and 50K records a month, after which you pay as you go from $0.50 per additional 1K search requests."
+    },
+    "source": "https://www.algolia.com/pricing",
+    "fetchedAt": "2026-12-09",
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Algolia API free?",
+      "a": "Yes. Algolia has a free plan that includes 10K search requests, 50K records, 5K recommendation requests, and 5K crawls a month with no credit card required."
+    },
+    {
+      "q": "How much does the Algolia API cost?",
+      "a": "Algolia is free to start with 10K search requests a month. Paid usage on the Grow plan starts at $0.50 per additional 1K search requests."
+    },
+    {
+      "q": "How long does it take to get an Algolia API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get algolia`."
+    }
+  ],
+  "seo": {
+    "title": "Algolia API key: free tier, pricing and how to get one",
+    "description": "Get an Algolia API key. Algolia offers a free tier with 10K search requests, paid usage from $0.50, and keystand get algolia creates your key.",
+    "h1": "Algolia API key"
+  },
+  "steps": {
+    "value": [
+      "Open the [API keys page](https://dashboard.algolia.com/account/api-keys/restricted) and click **New API Key**.",
+      "Enter a name for the key.",
+      "Click **Create** to make the key.",
+      "Copy the key."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-09",
+    "confidence": "recipe"
+  },
+  "related": [
+    "pinecone",
+    "tavily",
+    "supabase"
+  ],
+  "review": "approved"
+}

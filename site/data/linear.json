@@ -7,91 +7,74 @@
   "story": {
     "by": null,
     "paragraphs": [
-      "Linear approaches issue tracking with an uncommon focus on clean architecture: every feature in the interface runs on the exact same public GraphQL API used by their own team. There are no secondary endpoints or missing fields. The free plan is genuinely usable, giving unlimited members access to 2 teams and 250 issues with full API and webhook support.",
-      "The boundaries are sensible and strictly enforced: an API key allows 2,500 requests and 3,000,000 complexity points per hour, shared across all keys belonging to that user. Individual queries are capped at 10,000 complexity points. Exceeding those thresholds returns HTTP status code 429 with a RATELIMITED error code, while Business and Enterprise tiers bump limits to 2x and 5x standard.",
-      "Human setup stays human: you sign up, create your teams, and handle security settings yourself. When your tools need access, running `keystand get linear` opens your security page, creates a personal API key, and places it directly into your configuration as `LINEAR_API_KEY`. Your agent can query issues and post updates without ever seeing the secret."
+      "Linear is an issue tracker and project tool for software teams, built entirely on its public GraphQL API. The free plan includes API access for unlimited members, with 2 teams and up to 250 issues.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. When your tools need access, running `keystand get linear` opens your security page in your browser, creates the key, and saves it to your environment as `LINEAR_API_KEY` without your agent ever seeing it."
     ],
     "sources": [
       "https://linear.app/pricing",
-      "https://linear.app/developers/graphql",
-      "https://linear.app/developers/rate-limiting"
+      "https://linear.app/developers/graphql"
     ],
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-08"
   },
   "ideas": {
     "value": [
-      "Ask your coding agent: \"Fetch open issues for our team and summarize what changed in the latest cycle.\"",
-      "Have an agent file a Linear issue with title, Markdown description, and team ID whenever an integration test fails.",
-      "Automate issue triage: inspect incoming customer bug reports and create linked issues using the GraphQL API."
+      "Create an issue in Linear whenever an exception occurs in production.",
+      "Sync customer feedback tickets into a triage workflow for the engineering team.",
+      "Generate progress summaries by querying completed issues across active cycles."
     ],
     "source": "draft",
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-08"
   },
   "pricing": {
     "value": {
       "freeTier": true,
-      "summary": "The Free tier costs $0 for unlimited members, 2 teams, and 250 issues with API and webhook access included. Paid plans start at $10 per user/month billed yearly for Basic (5 teams and unlimited issues), and $16 per user/month billed yearly for Business with 2× standard API rate limits.",
+      "free": "Free for unlimited members, with 2 teams, 250 issues, and API access included.",
       "cardRequired": null,
-      "paidFrom": "$10 per user/month (billed yearly)"
+      "paidWhen": "When you need more than 250 issues, more than 2 teams, or unlimited file uploads.",
+      "paidFrom": "$10 per user/month billed yearly",
+      "summary": "Linear offers a free plan with 250 issues and full API access, with paid plans starting at $10 per user/month billed yearly."
     },
     "source": "https://linear.app/pricing",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": "Standard API rate limits are 2,500 requests and 3,000,000 complexity points per hour per user. Business tier includes 2× standard limits, and Enterprise provides 5×."
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
   },
-  "steps": null,
+  "steps": {
+    "value": [
+      "Go to [Security settings](https://linear.app/settings/account/security).",
+      "Click **New API key**.",
+      "Enter a name for the key.",
+      "Click **Create**.",
+      "Copy the key."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-08",
+    "confidence": "recipe"
+  },
   "related": [
     "github",
-    "notion",
+    "atlassian",
     "sentry",
     "slack"
   ],
-  "evidence": [
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
     {
-      "url": "https://linear.app/pricing",
-      "quote": "Free \n $0 \n Free for everyone \n Unlimited members \n 2 teams \n 250 issues"
+      "q": "Is the Linear API free?",
+      "a": "Yes. Linear includes full API access on its free plan, which supports unlimited members, 2 teams, and up to 250 issues."
     },
     {
-      "url": "https://linear.app/pricing",
-      "quote": "$ 1 0 per user/month $10 per user/month \n Billed yearly \n All Free features + \n 5 teams"
+      "q": "How much does the Linear API cost?",
+      "a": "API access is included at no extra charge on all plans. Paid plans start at $10 per user/month billed yearly for Basic when you need more than 250 issues or 2 teams."
     },
     {
-      "url": "https://linear.app/pricing",
-      "quote": "$ 1 6 per user/month $16 per user/month \n Billed yearly \n All Basic features + \n Unlimited teams"
-    },
-    {
-      "url": "https://linear.app/pricing",
-      "quote": "API rate limits \n Standard limits \n Standard limits \n 2× standard \n 5× standard"
-    },
-    {
-      "url": "https://linear.app/developers/graphql",
-      "quote": "Linear’s public API is built using GraphQL. It’s the same API we use internally for developing our applications."
-    },
-    {
-      "url": "https://linear.app/developers/graphql",
-      "quote": "For personal scripts API keys are the easiest way to access the API. Visit Security & access settings to create and manage them."
-    },
-    {
-      "url": "https://linear.app/developers/rate-limiting",
-      "quote": "When authenticated using an API key you can make up to 2,500 requests per hour . Requests are associated with the authenticated user"
-    },
-    {
-      "url": "https://linear.app/developers/rate-limiting",
-      "quote": "Requests authenticated using an API key can request up to 3,000,000 points per hour . Requests are associated with the authenticated user"
-    },
-    {
-      "url": "https://linear.app/developers/rate-limiting",
-      "quote": "We also enforce a maximum complexity of a single query at any time to 10,000 points . Your query will always get rejected if it exceeds that."
-    },
-    {
-      "url": "https://linear.app/developers/rate-limiting",
-      "quote": "GraphQL requests that exceed a rate limit return HTTP status code 429 . You can catch these by inspecting the errors field in the response body"
-    },
-    {
-      "url": "https://linear.app/developers/rate-limiting",
-      "quote": "Plan \nAPI rate limits \nFree, Basic \nStandard limits \nBusiness \n2x standard limits \nEnterprise \n5x standard limits"
+      "q": "How long does it take to get a Linear API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get linear`."
     }
   ],
-  "review": "pending",
-  "drafted": "gemini-swarm 2026-12-05"
+  "seo": {
+    "title": "Linear API key: free tier, pricing and how to get one",
+    "description": "Linear has a free tier with 250 issues. Paid plans start at $10 per user/month. Get your Linear API key in one command with keystand get linear.",
+    "h1": "Linear API key"
+  }
 }

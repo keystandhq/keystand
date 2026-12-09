@@ -1,81 +1,68 @@
 {
   "format": "keystand.page/1",
   "site": "perplexity",
-  "name": "Perplexity API",
+  "name": "Perplexity",
   "category": "search",
   "what": "Search and web-grounded answer APIs with built-in citations, alongside unified routing for frontier models.",
   "story": {
     "by": null,
     "paragraphs": [
-      "Perplexity built its reputation on search-augmented answers: instead of a raw language model guessing facts, the Agent API returns web-grounded answers with built-in citations in one call. Under the hood, its catalog also routes requests across frontier models like `perplexity/glm-5.3` and models from Anthropic and OpenAI using familiar SDK formats.",
-      "The billing setup has a firm boundary: the APIs run on pay-as-you-go pricing with no monthly subscription, but sign-up credit alone will not run calls. Every project requires buying API credits in Billing before calling the Agent API or Orchestrator API. Once funded, you get clean web snippets, page scoring, and multi-model access through a single key.",
-      "Keystand never tops up balances for anyone. You register the account, create the project in the web console, and add credits yourself. When you run `keystand get perplexity`, it opens your browser to create the key and writes it directly to `PERPLEXITY_API_KEY` so your tools can run without the agent ever reading the token."
+      "Perplexity anchors model answers in live web search: instead of guessing facts, it returns researched answers with citations in a single call. You get ranked web search results and model access through one key, but every call is pay-as-you-go and needs prepaid API credits.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Once funded, `keystand get perplexity` opens your browser, creates the key, and writes it directly to `PERPLEXITY_API_KEY` so your AI agent never handles the raw secret."
     ],
     "sources": [
       "https://docs.perplexity.ai/docs/getting-started/quickstart",
-      "https://docs.perplexity.ai/docs/admin/api-key-management",
-      "https://docs.perplexity.ai/api-reference/models-get"
+      "https://docs.perplexity.ai/docs/admin/api-key-management"
     ],
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-08"
   },
   "ideas": {
     "value": [
-      "Ask your coding agent: \"Build a CLI research assistant that queries the Agent API and displays web citations alongside each answer.\"",
-      "Point an existing OpenAI SDK script to `https://api.perplexity.ai/orchestrator/v1` and test chat completions using model `perplexity/glm-5.3`.",
-      "Build a daily monitoring script using the Search API to fetch ranked web snippets for target search queries."
+      "A research assistant that answers questions with live web search and source citations.",
+      "A documentation search tool that extracts clean page snippets filtered by domain.",
+      "A monitor script that checks news or competitor web pages on a schedule and alerts you."
     ],
     "source": "draft",
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-08"
   },
   "pricing": {
     "value": {
       "freeTier": false,
-      "summary": "Pay-as-you-go pricing with no subscription required. Projects must purchase API credits in Billing before calling the Agent API or Orchestrator API; sign-up credit alone is not sufficient.",
+      "free": null,
       "cardRequired": null,
-      "paidFrom": "Pay as you go"
+      "paidWhen": "You pay from your first request, as usage is billed per token or per request.",
+      "paidFrom": "$5 per 1,000 requests",
+      "summary": "Every request is billed with no free tier, starting at $5 per 1,000 standard search requests."
     },
-    "source": "https://docs.perplexity.ai/docs/getting-started/quickstart",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": "API credits must be purchased on the Billing page; accounts with only sign-up credit cannot make calls to the Agent or Orchestrator APIs."
+    "source": "https://docs.perplexity.ai/getting-started/pricing",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
   },
   "steps": null,
   "related": [
     "tavily",
     "exa",
-    "openrouter",
     "openai"
   ],
-  "evidence": [
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
     {
-      "url": "https://docs.perplexity.ai/docs/getting-started/quickstart",
-      "quote": "The APIs use pay-as-you-go pricing. You do not need a subscription."
+      "q": "Is the Perplexity API free?",
+      "a": "No. The Perplexity API has no free tier or free credits. You must add billing credits to your project before you can make API calls."
     },
     {
-      "url": "https://docs.perplexity.ai/docs/getting-started/quickstart",
-      "quote": "Your project needs API credits. If you only have sign-up credit, open Billing . Buy API credits before you call the Agent API or Orchestrator API."
+      "q": "How much does the Perplexity API cost?",
+      "a": "Pricing is pay-as-you-go based on usage, such as $5 per 1,000 standard search requests. Model tokens and search tools are billed separately without a monthly subscription."
     },
     {
-      "url": "https://docs.perplexity.ai/docs/getting-started/quickstart",
-      "quote": "Get web-grounded answers with built-in citations in one call, or access third-party models from OpenAI, Anthropic, Google, and xAI with web search tools and effort levels."
-    },
-    {
-      "url": "https://docs.perplexity.ai/docs/getting-started/quickstart",
-      "quote": "Frontier and open-weight models through one API key, in the OpenAI or Anthropic request format."
-    },
-    {
-      "url": "https://docs.perplexity.ai/docs/getting-started/quickstart",
-      "quote": "Copy the key before you leave the page. The console shows the full key only once."
-    },
-    {
-      "url": "https://docs.perplexity.ai/docs/admin/api-key-management",
-      "quote": "Important Prerequisites : Before you can generate any API keys, you must first create a project through the Perplexity web interface."
-    },
-    {
-      "url": "https://docs.perplexity.ai/api-reference/models-get",
-      "quote": "List the models available for the Agent API. Returns model identifiers that can be used with the POST /v1/agent endpoint."
+      "q": "How long does it take to get a Perplexity API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get perplexity`."
     }
   ],
-  "review": "pending",
-  "drafted": "gemini-swarm 2026-12-05"
+  "seo": {
+    "title": "Perplexity API key: is it free? Pricing and how to get one",
+    "description": "Perplexity has no free tier, with search starting at $5 per 1,000 requests. Get your API key in one command with keystand get perplexity.",
+    "h1": "Perplexity API key"
+  }
 }

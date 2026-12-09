@@ -3,78 +3,66 @@
   "site": "notion",
   "name": "Notion",
   "category": "productivity",
-  "what": "Connected workspace for notes, docs, and databases, with a REST API for reading, creating, and updating content.",
+  "what": "A connected workspace for notes, docs, and databases with an API to read and update content.",
   "story": {
     "by": null,
     "paragraphs": [
-      "Notion treats work as flexible blocks: documents, project wikis, and structured databases that a team can reshape on the fly. Its REST API exposes that entire canvas, making it possible for scripts and tools to read database rows, add pages, and update content. The Free plan even supports file uploads up to 5 MB each, so small personal projects cost nothing to run.",
-      "Connecting an automation comes with an important boundary: permissions never leak across the workspace. An internal connection token acts as a bot user and cannot touch any page until someone manually adds the connection to that specific page. Personal access tokens borrow a user's full permissions instead, but they expire after 1 year at most and are revealed only once upon creation.",
-      "Creating your Notion workspace remains strictly your responsibility; Keystand never registers accounts or tops up balances. Instead, running `keystand get notion` opens the site in your browser, creates the key, and writes `NOTION_API_KEY` straight into your .env file or vault. Your software receives the token it needs, and the agent never sees the secret."
+      "Notion brings notes, documents, and databases into a single workspace. Its API lets scripts and automations read database rows, add pages, and update content.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Running `keystand get notion` opens Notion in your browser, creates the key, and saves NOTION_API_KEY to your .env or vault so your agent never sees it."
     ],
     "sources": [
-      "https://notion.com/pricing",
       "https://developers.notion.com/guides/get-started/authorization",
-      "https://developers.notion.com/guides/get-started/personal-access-tokens"
+      "https://developers.notion.com/guides/authorization/credential-security"
     ],
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-09"
   },
   "ideas": {
     "value": [
-      "Ask your coding agent: \"Build a script that appends daily meeting notes and action items to a Notion page.\"",
-      "Ask your coding agent: \"Query our Notion project database and send a summary of open tasks to Slack.\"",
-      "Ask your coding agent: \"Sync form responses directly into a Notion database table using NOTION_API_KEY.\""
+      "Sync GitHub issues or customer feedback directly into a Notion task database.",
+      "Generate weekly project summaries and publish them as new Notion pages.",
+      "Append daily meeting notes and action items to a team wiki page."
     ],
     "source": "draft",
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-09"
   },
   "pricing": {
     "value": {
       "freeTier": true,
-      "summary": "Free plan at $0 per seat / month includes 512 MB file storage and file uploads up to 5 MB each. The Plus plan is $10 per seat / month, with 256 GB file storage and file uploads up to 5 GB each.",
+      "free": "Free at $0 per seat / month with 512 MB of file storage and file uploads up to 5 MB each.",
       "cardRequired": null,
-      "paidFrom": "$10 per seat / month"
+      "paidWhen": "When you need to upload files up to 5 GB each or need more storage.",
+      "paidFrom": "$10 per seat / month",
+      "summary": "Notion includes API access on its free $0 plan, with paid plans starting at $10 per seat / month for larger uploads and more storage."
     },
-    "source": "https://notion.com/pricing",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": "Internal connection tokens have no stated expiration. Personal access tokens expire after 1 year by default, with choices for 7 days, 30 days, 90 days, 180 days, or 1 year."
+    "source": "https://www.notion.com/pricing",
+    "fetchedAt": "2026-12-09",
+    "confidence": "docs"
   },
   "steps": null,
   "related": [
+    "airtable",
     "linear",
-    "slack",
-    "github"
+    "slack"
   ],
-  "evidence": [
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
     {
-      "url": "https://notion.com/pricing",
-      "quote": "Free \n $0 per seat / month \nFor individuals to organize personal projects and life. \n Sign up \nPlus* \n $10 per seat / month"
+      "q": "Is the Notion API free?",
+      "a": "Yes. Notion includes API access on its Free plan at $0 per seat / month, with 512 MB of file storage and file uploads up to 5 MB each."
     },
     {
-      "url": "https://notion.com/pricing",
-      "quote": "On the Free plan, you can upload images, videos and file attachments up to 5 MB each. Upgrade to a paid plan to upload files up to 5 GB each."
+      "q": "How much does the Notion API cost?",
+      "a": "The API is included at no extra charge. If you need larger file uploads or more storage, paid plans start at $10 per seat / month on the Plus plan."
     },
     {
-      "url": "https://notion.com/pricing",
-      "quote": "Total file storage space used by your workspace including blocks, files, images and videos. File storage \n 512 MB \n 256 GB"
-    },
-    {
-      "url": "https://developers.notion.com/guides/get-started/authorization",
-      "quote": "Before a connection can interact with your Notion workspace page(s), the page must be manually shared with the connection."
-    },
-    {
-      "url": "https://developers.notion.com/guides/get-started/personal-access-tokens",
-      "quote": "Personal access tokens (PATs) let one Notion user call the Notion API or work with Notion Workers."
-    },
-    {
-      "url": "https://developers.notion.com/guides/get-started/personal-access-tokens",
-      "quote": "Choose an Expiration of 7 days , 30 days , 90 days , 180 days , or 1 year ."
-    },
-    {
-      "url": "https://developers.notion.com/guides/get-started/personal-access-tokens",
-      "quote": "The token creator can copy it only when they create the PAT; Notion does not show it again."
+      "q": "How long does it take to get a Notion API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get notion`."
     }
   ],
-  "review": "pending",
-  "drafted": "gemini-swarm 2026-12-05"
+  "seo": {
+    "title": "Notion API key: free tier, pricing and how to get one",
+    "description": "The Notion API key is free on the $0 plan. Paid plans start at $10 per seat / month, and keystand get notion saves your key in one command.",
+    "h1": "Notion API key"
+  }
 }

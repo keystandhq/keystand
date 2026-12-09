@@ -26,8 +26,12 @@ Sell Pi posts (e.g. "Encore no more: ace company to be acquired") and The Civil 
 2. **Every fact comes from the inputs.** Every number, price, limit, date and model name in the text must appear in the
    facts given. No facts from memory. If a fact isn't given, leave it out.
 3. **The site is the hero; Keystand is the helper.** Order: what the site is, the value it offers, then how Keystand
-   helps (you make the account, Keystand makes the key and puts it where your app reads it).
-4. **Keystand never signs up for you.** Creating the account, topping up and 2FA are the human's part. Say so.
+   helps (Keystand makes the key and puts it where your app reads it).
+4. **Sign-up is a setting, payment is yours.** Agents may sign in and sign up when it's needed for a key the human
+   asked for, gated by the human's settings (`sign_in` on, `sign_up` off by default; docs/settings.md). Say it plainly
+   and correctly: "Keystand can sign up for you if you allow it in settings; otherwise you make the account." Payment,
+   paid plans, CAPTCHAs, passwords and phone or authenticator codes always stay with the human. Never write that
+   Keystand never signs up.
 5. **No hype words:** revolutionary, game-changer, seamless, unlock, supercharge, leverage, cutting-edge, in today's
    fast-paced world, delve. No em dashes.
 6. **Length:** the story is 1-2 short paragraphs (about 40-110 words). Each idea is one line. A key page answers first:

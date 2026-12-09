@@ -1,0 +1,77 @@
+{
+  "format": "keystand.page/1",
+  "site": "spider",
+  "name": "Spider",
+  "category": "search",
+  "what": "Spider is a fast web crawler and scraper that turns websites into markdown and structured data.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Spider crawls websites and extracts clean markdown, text, or structured data for AI agents and search pipelines. It handles browser rendering and proxy rotation automatically, so you can focus on building rather than unblocking scrapers.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Keystand handles the key: run `keystand get spider` to open the site, generate the credential, and write it straight to your environment."
+    ],
+    "sources": [
+      "https://spider.cloud/credits/new"
+    ],
+    "fetchedAt": "2026-12-09"
+  },
+  "ideas": {
+    "value": [
+      "A research agent that crawls documentation sites and indexes every page as markdown.",
+      "A tool that searches the web and extracts structured product details from e-commerce pages.",
+      "A monitor that collects page links across a site to detect newly published articles."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-09"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": false,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": "When you top up your balance to use the API, starting from $5.",
+      "paidFrom": "Pay as you go from $5",
+      "summary": "Pay as you go starts from $5 to top up, with unlimited plans starting at $40 a month."
+    },
+    "source": "https://spider.cloud/credits/new",
+    "fetchedAt": "2026-12-09",
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Spider API free?",
+      "a": "No. Spider does not offer a free tier for API keys. Usage is pay as you go starting from $5 to top up."
+    },
+    {
+      "q": "How much does the Spider API cost?",
+      "a": "Pay as you go starts at $1 per GB with a $5 minimum top up. Unlimited request plans start at $40 a month."
+    },
+    {
+      "q": "How long does it take to get a Spider API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get spider`."
+    }
+  ],
+  "seo": {
+    "title": "Spider API key: is it free? Pricing and how to get one",
+    "description": "Spider API key is not free. Pay as you go starts at $5 to top up. Get your key and save it to your environment with one Keystand command.",
+    "h1": "Spider API key"
+  },
+  "steps": {
+    "value": [
+      "Go to the [API keys page](https://spider.cloud/api-keys/) and click **Create API key**.",
+      "Enter a name for the key.",
+      "Click **Create API key** to generate it.",
+      "Copy the key."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-09",
+    "confidence": "recipe"
+  },
+  "related": [
+    "firecrawl",
+    "apify",
+    "tavily",
+    "exa"
+  ],
+  "review": "approved"
+}

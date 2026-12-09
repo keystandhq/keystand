@@ -3,22 +3,25 @@
   "site": "virlo",
   "name": "Virlo",
   "category": "social-data",
-  "what": "Short-form video trend data: trending hooks, content formats and creator tracking, with an MCP server.",
+  "what": "Short-form video intelligence and trend data across TikTok, YouTube Shorts, and Instagram Reels.",
   "pricing": {
     "value": {
       "freeTier": false,
-      "summary": "Prepaid, usage-based: calls draw on a dollar balance the team shares (100 credits = $1, the balance never expires). Example calls cost $0.25. Generating a key needs credits.",
+      "free": null,
       "cardRequired": true,
-      "paidFrom": "Prepaid credit"
+      "paidWhen": "After the 7-day free trial ends, or when you subscribe to a paid plan.",
+      "paidFrom": "$49/month",
+      "summary": "Plans start at $49 a month after a 7-day free trial with 300 credits."
     },
-    "source": "https://dev.virlo.ai/docs/credits",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": "The virlo.ai plans page suggests API and MCP access is not part of the Starter plan; check it before buying."
+    "source": "https://virlo.ai/pricing",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
   },
   "signup": {
     "value": {
-      "methods": ["Email"],
+      "methods": [
+        "Email"
+      ],
       "card": true,
       "phone": null,
       "approval": false,
@@ -52,5 +55,51 @@
     "confidence": "observed",
     "note": "From a request with a fake key. Virlo has no official SDK."
   },
-  "related": ["firecrawl", "exa", "tavily"]
+  "related": [
+    "apify",
+    "firecrawl",
+    "spider",
+    "tavily"
+  ],
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Virlo tracks short-form video trends across TikTok, YouTube Shorts, and Instagram Reels. Its research agents surface breakout hooks, audio, and creator formats so you can see what content actually performs.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. From there, run `keystand get virlo` in your terminal. Keystand opens the dashboard in your browser, generates the key, and saves it to your environment file so your AI agent never handles the secret."
+    ],
+    "sources": [
+      "https://virlo.ai/pricing",
+      "https://dev.virlo.ai/llms.txt"
+    ],
+    "fetchedAt": "2026-12-08"
+  },
+  "ideas": {
+    "value": [
+      "Build an agent that tracks top-performing hooks across short-form videos in your niche.",
+      "Create a daily digest of breakout sounds and topics on TikTok and Instagram Reels.",
+      "Monitor competitor accounts and get alerts when an outlier video takes off."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-08"
+  },
+  "faq": [
+    {
+      "q": "Is the Virlo API free?",
+      "a": "No. Virlo has no free tier, but the Starter plan offers a 7-day free trial with 300 credits."
+    },
+    {
+      "q": "How much does the Virlo API cost?",
+      "a": "Plans start at $49 a month for the Starter plan after a 7-day free trial. Credits draw from one shared balance where 1 credit equals $0.01."
+    },
+    {
+      "q": "How long does it take to get a Virlo API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get virlo`."
+    }
+  ],
+  "seo": {
+    "title": "Virlo API key: is it free? Pricing and how to get one",
+    "description": "Virlo has no free tier; plans start at $49 a month after a 7-day trial. Get your API key in one command with keystand get virlo.",
+    "h1": "Virlo API key"
+  },
+  "review": "approved"
 }

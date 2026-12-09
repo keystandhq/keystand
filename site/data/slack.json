@@ -7,74 +7,59 @@
   "story": {
     "by": null,
     "paragraphs": [
-      "Slack is where team communication actually happens, organized into channels, direct messages, and automated workflows. Over 2,600 apps connect into its directory, making it the central hub for team chatter, alerts, and project updates.",
-      "For automated tools, Slack uses bot tokens with granular scopes. A bot has its own identity in the workspace: it stays active even when an installing member leaves. The free tier costs $US0 and saves 90 days of message history with up to ten apps, which gives developers plenty of room to build.",
-      "Configuring apps by hand means navigating api.slack.com/apps and hunting down tokens. You create the Slack workspace and own the account: Keystand never pays for anyone. When you run `keystand get slack`, Keystand opens your browser, creates the key, and writes `SLACK_BOT_TOKEN` directly into your environment file so your agent can use it."
+      "Slack is where team communication happens, organized into channels and direct messages with over 2,600 apps. The free plan costs $US0 and saves 90 days of message history: plenty of room to build bots and alerts.",
+      "Setting up apps by hand means clicking through dashboard menus. Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Run `keystand get slack` while logged in, and Keystand opens your browser, creates the key, and saves it to your .env or vault without your agent seeing it."
     ],
     "sources": [
       "https://slack.com/pricing",
       "https://docs.slack.dev/authentication/tokens"
     ],
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-09"
   },
   "ideas": {
     "value": [
-      "Ask your coding agent: \"Build a bot that posts a daily GitHub pull request summary to our team channel.\"",
-      "Connect an alert watcher to post deployment failures and error logs directly into an incident channel.",
-      "Have an agent monitor customer feedback and forward high-priority issues into a triage channel."
+      "A bot that posts deployment notifications to a release channel.",
+      "A daily standup summary that collects updates from team members.",
+      "An alert bot that forwards urgent error logs into a triage channel."
     ],
     "source": "draft",
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-09"
   },
   "pricing": {
     "value": {
       "freeTier": true,
-      "summary": "Slack offers a free plan with 90 days of message history and up to ten apps. Paid subscriptions begin with Pro at $US7.25 per user/month when paying annually or $US8.75 paying monthly, which adds unlimited message history.",
+      "free": "90 days of message history and up to ten apps.",
       "cardRequired": null,
-      "paidFrom": "$US7.25 per user/month, when paying annually"
+      "paidWhen": "When you need unlimited message history or unlimited app integrations.",
+      "paidFrom": "$US7.25 per user/month, when paying annually",
+      "summary": "Slack offers a free plan with 90 days of message history and up to ten apps, with paid plans starting at $US7.25 per user/month, when paying annually."
     },
     "source": "https://slack.com/pricing",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": "Pro includes 50% off for three months for eligible new teams; API test methods allow hundreds of requests per minute."
+    "fetchedAt": "2026-12-09",
+    "confidence": "docs"
   },
   "steps": null,
   "related": [
-    "linear",
     "github",
-    "notion",
+    "linear",
+    "sentry",
     "twilio"
   ],
-  "evidence": [
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
     {
-      "url": "https://slack.com/pricing",
-      "quote": "Free \nA simpler way to chat and collaborate \n $US0 \n Free forever"
+      "q": "Is the Slack API free?",
+      "a": "Yes. Slack offers a free tier with 90 days of message history and up to ten apps."
     },
     {
-      "url": "https://slack.com/pricing",
-      "quote": "Messages are saved and searchable for 90 days. Upgrade to access the previous 12 months messages."
-    },
-    {
-      "url": "https://slack.com/pricing",
-      "quote": "Up to ten apps \n Choose from over 2,600 apps in the Slack App Directory – from Salesforce, Jira, Google Drive, ChatGPT and more."
-    },
-    {
-      "url": "https://slack.com/pricing",
-      "quote": "Pro \nDrive productivity in one place \n 50% off for three months* \n $US8.75 $US4.38 \n per user/month, when paying monthly \n $US7.25 per user/month, when paying annually"
-    },
-    {
-      "url": "https://docs.slack.dev/authentication/tokens",
-      "quote": "Bot tokens represent a bot associated with an app installed in a workspace. Unlike user tokens, they're not tied to a user's identity; they're only tied to your app."
-    },
-    {
-      "url": "https://docs.slack.dev/authentication/tokens",
-      "quote": "New bot users can request individual scopes, similar to user tokens. \nBot token strings begin with xoxb- ."
-    },
-    {
-      "url": "https://docs.slack.dev/reference/methods/auth.test",
-      "quote": "This method allows hundreds of requests per minute. Use it as often as is reasonably required. Please consult rate limits for more information."
+      "q": "How much does the Slack API cost?",
+      "a": "The Slack API is free to start. Paid subscriptions begin at $US7.25 per user/month, when paying annually."
     }
   ],
-  "review": "pending",
-  "drafted": "gemini-swarm 2026-12-05"
+  "seo": {
+    "title": "Slack API key: free tier, pricing and how to get one",
+    "description": "Slack API key is free for up to ten apps. Paid plans start at $US7.25 per user/month. Run one command to get your key: keystand get slack.",
+    "h1": "Slack API key"
+  }
 }

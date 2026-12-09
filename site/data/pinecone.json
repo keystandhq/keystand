@@ -7,38 +7,36 @@
   "story": {
     "by": null,
     "paragraphs": [
-      "Pinecone solves a messy piece of search: you do not need to generate vectors before you index documents. You pass plain text into a document index, and Pinecone handles both exact keyword terms and semantic search with integrated embedding, defaulting to `llama-text-embed-v2` at 1,024 dimensions. Managed infrastructure takes care of the storage and indexing, so you avoid running separate search clusters.",
-      "The boundaries are concrete: the free Starter plan gives you up to 5 indexes and up to 2 GB of storage, but keeps you on AWS in us-east-1. Starter and Builder also cannot customize key permissions; every key receives All permissions. Scoped roles like DataPlaneViewer require upgrading to Standard, which has a $50 monthly minimum after a 3 week trial with $300 in credits.",
-      "Account creation and payment details remain your responsibility; Keystand never pays for you. When you run `keystand get pinecone`, it opens your project console in the browser, creates the project key, and writes `PINECONE_API_KEY` to your environment file or vault. Your AI agent gets its credential securely without ever seeing your dashboard."
+      "Pinecone indexes text for both keyword and semantic search without requiring you to run a vector pipeline first: you send plain text, and integrated embedding handles the rest. Managed storage and retrieval run behind the scenes so your search workload scales without dedicated cluster maintenance.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Running `keystand get pinecone` opens your project in the browser, creates your API key, and saves it to your environment file or vault so your AI agent never sees it."
     ],
     "sources": [
-      "https://pinecone.io/pricing",
-      "https://docs.pinecone.io/guides/projects/manage-api-keys",
-      "https://docs.pinecone.io/guides/projects/understanding-projects",
-      "https://docs.pinecone.io/guides/get-started/quickstart"
+      "https://docs.pinecone.io/guides/get-started/quickstart",
+      "https://docs.pinecone.io/guides/projects/manage-api-keys"
     ],
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-08"
   },
   "ideas": {
     "value": [
-      "Ask your coding agent: \"Build a documentation search bot that ingests Markdown files into a Pinecone document index and answers queries with integrated embedding.\"",
-      "Set up semantic deduplication: upsert incoming support tickets to Pinecone and flag records that match existing unresolved issues.",
-      "Add hybrid search to an internal tool: query a Pinecone index for exact error codes while finding conceptually similar incidents."
+      "A semantic search engine for a product catalog or documentation knowledge base.",
+      "A retrieval augmented generation bot that answers questions from customer forum posts.",
+      "A recommendation engine that matches related items using document text."
     ],
     "source": "draft",
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-08"
   },
   "pricing": {
     "value": {
       "freeTier": true,
-      "summary": "Free Starter plan includes up to 5 indexes and up to 2 GB storage on AWS in us-east-1. Builder is $20/month flat with up to 10 indexes and up to 10 GB storage. Standard has a $50 monthly minimum after a 3 week trial with $300 in credits.",
+      "free": "Free Starter plan with up to 5 indexes and up to 2 GB of storage on AWS in us-east-1.",
       "cardRequired": null,
-      "paidFrom": "$20/month flat"
+      "paidWhen": "When you need more than 5 indexes, more than 2 GB of storage, or choose to upgrade to a paid plan.",
+      "paidFrom": "$20/month flat",
+      "summary": "Pinecone offers a free Starter plan with up to 5 indexes and up to 2 GB of storage, with paid plans starting at $20/month flat."
     },
-    "source": "https://pinecone.io/pricing",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": null
+    "source": "https://www.pinecone.io/pricing/",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
   },
   "steps": {
     "value": [
@@ -52,60 +50,29 @@
     "confidence": "observed"
   },
   "related": [
-    "openai",
     "cohere",
-    "supabase"
+    "openai",
+    "upstash"
   ],
-  "evidence": [
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
     {
-      "url": "https://pinecone.io/pricing",
-      "quote": "Starter \nFor trying out and for small applications. \n Start for free \n Free \n View included usage"
+      "q": "Is the Pinecone API free?",
+      "a": "Yes. Pinecone has a free Starter plan with up to 5 indexes and up to 2 GB of storage on AWS in us-east-1."
     },
     {
-      "url": "https://pinecone.io/pricing",
-      "quote": "Builder NEW \nFor solo developers and small teams. \n Get started \n $ 20 /month flat"
+      "q": "How much does the Pinecone API cost?",
+      "a": "The Starter plan is free. The Builder plan starts at $20/month flat, and the Standard plan has a $50/month minimum."
     },
     {
-      "url": "https://pinecone.io/pricing",
-      "quote": "Standard has a $50 monthly minimum. Enterprise has $500. Your usage counts toward the minimum. Anything over it is billed pay-as-you-go."
-    },
-    {
-      "url": "https://pinecone.io/pricing",
-      "quote": "3 week trial includes $300 credits \nEverything in Builder \nPay-as-you-go for Database On-Demand"
-    },
-    {
-      "url": "https://pinecone.io/pricing",
-      "quote": "Indexes \nUp to 5 \n10 per project \n20 per project \n200 per project"
-    },
-    {
-      "url": "https://pinecone.io/pricing",
-      "quote": "Storage \nUp to 2 GB \nUp to 10 GB \nUnlimited \n$0.33/GB/mo \nUnlimited \n$0.33/GB/mo"
-    },
-    {
-      "url": "https://pinecone.io/pricing",
-      "quote": "Cloud Availability \nAWS \nAWS, Azure, GCP \nAWS, Azure, GCP \nAWS, Azure, GCP \n Region Availability \nus-east-1"
-    },
-    {
-      "url": "https://docs.pinecone.io/guides/get-started/quickstart",
-      "quote": "One document index handles both kinds of search: by meaning, and by exact terms like IDs, error codes, and phrases."
-    },
-    {
-      "url": "https://docs.pinecone.io/guides/get-started/quickstart",
-      "quote": "An empty embed config uses the default model, llama-text-embed-v2 , at 1,024 dimensions."
-    },
-    {
-      "url": "https://docs.pinecone.io/guides/projects/manage-api-keys",
-      "quote": "Users on the Starter and Builder plans can set the permissions to All only. To customize the permissions further, upgrade to the Standard or Enterprise plan ."
-    },
-    {
-      "url": "https://docs.pinecone.io/guides/projects/manage-api-keys",
-      "quote": "You cannot view the API key again after you close the dialog."
-    },
-    {
-      "url": "https://docs.pinecone.io/guides/projects/understanding-projects",
-      "quote": "DataPlaneViewer \nIndexes: Permissions to query, fetch, list ID, and view stats."
+      "q": "How long does it take to get a Pinecone API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get pinecone`."
     }
   ],
-  "review": "pending",
-  "drafted": "gemini-swarm 2026-12-05"
+  "seo": {
+    "title": "Pinecone API key: free tier, pricing and how to get one",
+    "description": "Pinecone has a free Starter plan, with paid plans from $20/month flat. Get your API key in one command: keystand get pinecone.",
+    "h1": "Pinecone API key"
+  }
 }

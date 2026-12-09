@@ -3,41 +3,40 @@
   "site": "cloudflare",
   "name": "Cloudflare",
   "category": "hosting",
-  "what": "Global edge network providing DNS, DDoS protection, CDN caching, and serverless compute with Workers.",
+  "what": "Global edge network for DNS, DDoS protection, content delivery, and serverless compute.",
   "story": {
     "by": null,
     "paragraphs": [
-      "Cloudflare runs an enormous global edge network where compute sits right next to the user. Workers spin up instantly, and the free allowance is generous: 100k requests every day at zero cost. Fast DNS, unmetered DDoS protection, and universal SSL come standard without paying a cent.",
-      "Managing permissions requires careful attention, though. You navigate policies across accounts and zones, choose between Edit or Read access, configure client IP filters or TTL expirations, and face one strict rule: the token secret is only shown once. Miss copying it from the confirmation screen, and you have to roll a new token.",
-      "You handle account registration and billing yourself; Keystand never touches your login credentials. When you run `keystand get cloudflare`, it opens your dashboard, mints a scoped user token, and deposits `CLOUDFLARE_API_TOKEN` directly into your local environment file so your AI agent never sees the secret."
+      "Cloudflare runs a global network that speeds up websites, defends against attacks, and runs code on the edge. The free tier gives you 100,000 requests every day across your scripts without paying a cent. Creating a token in the dashboard takes several clicks, and the secret is only shown once.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Run `keystand get cloudflare`: it opens your dashboard, creates the token, and writes it to your local environment file so your AI agent never sees it."
     ],
     "sources": [
-      "https://cloudflare.com/pricing",
-      "https://developers.cloudflare.com/fundamentals/api/get-started/create-token/",
-      "https://developers.cloudflare.com/fundamentals/api/get-started/token-formats/"
+      "https://www.cloudflare.com/plans/developer-platform/",
+      "https://developers.cloudflare.com/fundamentals/api/get-started/create-token/"
     ],
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-08"
   },
   "ideas": {
     "value": [
-      "Ask your coding agent: \"Deploy a serverless Cloudflare Worker that returns custom JSON responses from the edge.\"",
-      "Ask your coding agent: \"Create and manage DNS records for a domain using the Cloudflare API.\"",
-      "Have your agent write and read key-value pairs using Workers KV storage."
+      "Deploy a serverless function that handles webhook events on the edge.",
+      "Cache API responses across global data centers to reduce origin load.",
+      "Update DNS records automatically during staging deployments."
     ],
     "source": "draft",
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-08"
   },
   "pricing": {
     "value": {
       "freeTier": true,
-      "summary": "Cloudflare offers a Free plan at $0/month for personal projects, including unmetered DDoS protection, CDN, and fast DNS. Paid plans start at $20/mo billed annually, or $25/mo billed monthly for the Pro plan. Serverless Workers include 100k requests per day and 10 ms CPU time per request for free, then cost $0.30 per million requests and $0.02 per million CPU ms.",
+      "free": "100,000 requests per day across all of your Worker scripts at $0/mo.",
       "cardRequired": null,
-      "paidFrom": "$20/mo billed annually, or $25/mo billed monthly"
+      "paidWhen": "When you need more than 100,000 requests per day across your scripts.",
+      "paidFrom": "Starting at $5/mo",
+      "summary": "Cloudflare includes 100,000 requests per day for free, and paid plans start at $5/mo."
     },
-    "source": "https://cloudflare.com/pricing",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": "Rate limits: 1,200 requests per five minutes per user, across dashboard, API keys and tokens; exceeding the limit returns HTTP 429 for five minutes (https://developers.cloudflare.com/fundamentals/api/reference/limits/)."
+    "source": "https://www.cloudflare.com/plans/developer-platform/",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
   },
   "steps": {
     "value": [
@@ -54,26 +53,27 @@
   "related": [
     "vercel",
     "netlify",
-    "supabase"
+    "railway"
   ],
-  "evidence": [
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
     {
-      "url": "https://cloudflare.com/pricing",
-      "quote": "Free \nFor personal or hobby projects that aren't business-critical. \n$0 \n/month Get started \nPro \nFor professional websites that aren't business-critical. \n$20 \n/mo billed annually, or $25/mo billed monthly"
+      "q": "Is the Cloudflare API free?",
+      "a": "Yes. Cloudflare includes a free plan with 100,000 requests per day across all of your Worker scripts at $0/mo."
     },
     {
-      "url": "https://cloudflare.com/pricing",
-      "quote": "Requests \n100k / day \n$0.30 / million requests \nCPU Time \n10 ms / request \n$0.02 / million CPU ms"
+      "q": "How much does the Cloudflare API cost?",
+      "a": "The free plan costs $0/mo for 100,000 requests per day. Paid plans start at $5/mo."
     },
     {
-      "url": "https://developers.cloudflare.com/fundamentals/api/get-started/create-token/",
-      "quote": "Warning \nThe token secret is only shown once . Do not store the secret in plaintext where others can access it."
-    },
-    {
-      "url": "https://developers.cloudflare.com/fundamentals/api/get-started/create-token/",
-      "quote": "New API tokens use the cfut_ prefixed scannable format , which allows credential scanning tools to detect leaked tokens."
+      "q": "How long does it take to get a Cloudflare API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get cloudflare`."
     }
   ],
-  "review": "pending",
-  "drafted": "gemini-swarm 2026-12-05"
+  "seo": {
+    "title": "Cloudflare API key: free tier, pricing, and how to get one",
+    "description": "Cloudflare has a free plan with 100,000 requests per day. Paid plans start at $5/mo. Get your API key with keystand get cloudflare.",
+    "h1": "Cloudflare API key"
+  }
 }

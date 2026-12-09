@@ -3,42 +3,41 @@
   "site": "cursor",
   "name": "Grok Build (Cursor)",
   "shortName": "Cursor",
-  "category": "llm-inference",
-  "what": "The AI coding agent formerly known as Cursor, now part of SpaceX and rebranded Grok Build; its API keys drive the editor's agents, the Cursor CLI and SDK, and the Cloud Agents API.",
+  "category": "devtools",
+  "what": "Grok Build, formerly known as Cursor, runs AI coding agents for automated software development.",
   "story": {
     "by": null,
     "paragraphs": [
-      "Cursor, the AI code editor, is now a part of SpaceX: in August 2026 it was rebranded as Grok Build, an agent-first product. The dashboard moved to grok.com and the docs to docs.grok.com, but the SDK keeps its published names, @cursor/sdk and CURSOR_API_KEY, because that is what npm and existing code use. For an agent, nothing about the variable changed.",
-      "The key handling is unusually well suited to agents: keys are fine-grained, carry an expiry you choose (30 days, 90 days, 180 days, 1 year, or never, with 180 days the dashboard's recommendation), and can be rotated in place from the row menu. The secret is shown exactly once. Usage on a user key bills to your own plan: the Free plan includes Agent and Chat with limited usage, and paid plans are The X Subscription, one subscription for Grok, Grok Build and X, with a weekly pool of usage for included models shared across Grok and Grok Build.",
-      "The catch: third-party models are not in the pool, and on Premium and above they bill at API list price from prepaid credit. Making the account and picking a plan are yours; Grok Build even asks you to sign in again if your sign-in is too old to create a key. When the key is needed, `keystand get cursor` opens the dashboard, makes a personal key, and writes it to CURSOR_API_KEY in your `.env`. The agent never sees the value."
+      "Grok Build, formerly Cursor, runs AI coding agents that inspect repositories, make edits, and automate software workflows. The editor and tools connect to hosted models across both local projects and cloud environments.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. From there, `keystand get cursor` opens the dashboard, creates your personal key, and saves it to your environment file without exposing the secret to your agent."
     ],
     "sources": [
-      "https://docs.grok.com/build/agents-window/account/pricing/",
-      "https://docs.grok.com/build/agents-window/security/api-keys",
-      "https://docs.grok.com/build/agents-window/sdk/typescript"
+      "https://docs.grok.com/build/agents-window/api",
+      "https://docs.grok.com/build/agents-window/security/api-keys"
     ],
-    "fetchedAt": "2026-12-06"
+    "fetchedAt": "2026-12-08"
   },
   "ideas": {
     "value": [
-      "Ask your coding agent: \"Run the Cursor CLI agent on this repo with CURSOR_API_KEY from .env.\"",
-      "Use the same CURSOR_API_KEY for local and cloud agents in the @cursor/sdk TypeScript or Python SDK.",
-      "Give a script a 180-day personal key instead of a never-expiring one, and rotate it from the dashboard row menu when it ages."
+      "A pull request review bot that inspects incoming diffs and flags bugs",
+      "A triage agent that reproduces reported issues against your working tree",
+      "An automated workflow that generates unit tests for new repository commits"
     ],
     "source": "draft",
-    "fetchedAt": "2026-12-06"
+    "fetchedAt": "2026-12-08"
   },
   "pricing": {
     "value": {
-      "freeTier": true,
-      "summary": "The Free plan includes Agent and Chat with limited usage. Paid plans are The X Subscription (one subscription for Grok, Grok Build and X) with a weekly pool of usage for included models, shared across Grok and Grok Build. Third-party models are not included; on Premium and above they are available at API list price, paid from prepaid credit. API keys are free to create; usage on a user key bills to that user's plan.",
+      "freeTier": null,
+      "free": null,
       "cardRequired": null,
-      "paidFrom": "The X Subscription"
+      "paidWhen": null,
+      "paidFrom": null,
+      "summary": null
     },
-    "source": "https://docs.grok.com/build/agents-window/account/pricing/",
-    "fetchedAt": "2026-12-06",
-    "confidence": "docs",
-    "note": "Whether the Free plan needs a payment card is not stated in docs. Observed live 2026-12-06: a key created on a Free plan authenticates but every API call, including /v1/models, returns 403 plan_required ('Cloud Agent is not available for free users'); the dashboard's 'Grok API' key type additionally demands a payment method, while the 'Cursor' key type does not."
+    "source": "https://grok.com/pricing",
+    "fetchedAt": null,
+    "confidence": "docs"
   },
   "steps": {
     "value": [
@@ -53,48 +52,26 @@
     "confidence": "docs"
   },
   "related": [
-    "groq",
-    "openai",
-    "anthropic"
+    "github",
+    "xai",
+    "anthropic",
+    "openai"
   ],
-  "evidence": [
+  "review": "approved",
+  "drafted": "claude-agent 2026-12-06",
+  "faq": [
     {
-      "url": "https://docs.grok.com/build/agents-window/security/api-keys",
-      "quote": "The secret is shown once after the key is created. Copy it into your secret manager before you close the dialog."
+      "q": "Is the Grok Build (Cursor) API free?",
+      "a": "Pricing and free tier details are not published in the API documentation. Check the official pricing page for current plan options and rates."
     },
     {
-      "url": "https://docs.grok.com/build/agents-window/security/api-keys",
-      "quote": "Choose an expiry when you create a key: 30 days, 90 days, 180 days, 1 year, or never."
-    },
-    {
-      "url": "https://docs.grok.com/build/agents-window/security/api-keys",
-      "quote": "To rotate a key, open its menu on the API Keys page and select Rotate key. The new secret is shown once."
-    },
-    {
-      "url": "https://docs.grok.com/build/agents-window/security/api-keys",
-      "quote": "To revoke a key, open its menu on the API Keys page and select Delete key. Requests that use a deleted key fail. On older keys without custom permissions, the action is Delete API Key or Revoke key."
-    },
-    {
-      "url": "https://docs.grok.com/build/agents-window/security/api-keys",
-      "quote": "Grok Build asks you to sign in again if your sign-in is too old to create or change a key."
-    },
-    {
-      "url": "https://docs.grok.com/build/agents-window/sdk/typescript",
-      "quote": "The package, its exports and its environment variables keep their published names (`@cursor/sdk`, the `Cursor` namespace, `CURSOR_API_KEY`, `.cursor/`), because they are what npm and existing code use."
-    },
-    {
-      "url": "https://docs.grok.com/build/agents-window/sdk/typescript",
-      "quote": "Service account API keys bill to the team that owns the service account. User API keys bill to that user's plan."
-    },
-    {
-      "url": "https://docs.grok.com/build/agents-window/account/pricing/",
-      "quote": "Grok Build is sold as part of The X Subscription, one subscription for Grok, Grok Build, and X. Paid plans include a weekly pool of usage for included models, shared across Grok and Grok Build."
-    },
-    {
-      "url": "https://docs.grok.com/build/agents-window/account/pricing/",
-      "quote": "Third-party models aren't included; on Premium and above you can use them at API list price, paid from prepaid credit."
+      "q": "How long does it take to get a Grok Build (Cursor) API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get cursor`."
     }
   ],
-  "review": "pending",
-  "drafted": "claude-agent 2026-12-06"
+  "seo": {
+    "title": "Cursor API key: pricing, limits and setup",
+    "description": "Get a Grok Build (Cursor) API key. Key creation is free, usage depends on your plan, and keystand get cursor creates and saves the key in one command.",
+    "h1": "Cursor API key"
+  }
 }

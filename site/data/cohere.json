@@ -3,41 +3,40 @@
   "site": "cohere",
   "name": "Cohere",
   "category": "llm-inference",
-  "what": "Language, embedding, and reranking models accessible via API for enterprise chat, search, and retrieval.",
+  "what": "Language, embedding, and reranking models accessible by API for enterprise chat, search, and retrieval.",
   "story": {
     "by": null,
     "paragraphs": [
-      "Cohere built its reputation around search and retrieval rather than just raw chat: alongside the Command language models, its Embed and Rerank endpoints are standard building blocks for retrieval pipelines. When you create an account, Cohere automatically generates a free Trial key on your dashboard so you can test endpoints immediately.",
-      "The downside is strictly drawn: Trial keys are capped at 1,000 API calls a month and 20 requests per minute on Command R. That is enough to prototype, but commercial use requires switching to a pay-as-you-go Production key, where Command R moves to 500 requests per minute and Rerank jumps from 10 to 1,000 requests per minute. Billing for production kicks in at the end of each calendar month or whenever your balance reaches $250.",
-      "Keystand never adds payment methods for anyone: creating the account and choosing your tier is your job. Once you are logged in, running `keystand get cohere` opens your browser, generates the key, and writes `COHERE_API_KEY` straight to your environment or vault so your agent can build without ever handling raw secrets."
+      "Cohere specializes in language, search, and retrieval models for enterprise applications. Every new account receives a free Trial key on the dashboard to test chat and search without paying. Moving to commercial use requires a pay-as-you-go Production key.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Once logged in, running `keystand get cohere` opens the site in your browser, creates the key, and saves it to your .env or vault so your AI agent never sees it."
     ],
     "sources": [
       "https://cohere.com/pricing",
-      "https://docs.cohere.com/docs/rate-limits",
-      "https://docs.cohere.com/docs/haystack-and-cohere"
+      "https://dashboard.cohere.com/api-keys"
     ],
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-09"
   },
   "ideas": {
     "value": [
-      "Ask your coding agent: \"Wire up a Haystack retrieval pipeline that indexes documents with Cohere embeddings and answers questions with Command R.\"",
-      "Ask your coding agent: \"Add a reranking step using the Cohere Rerank API to sort search results before passing them to the model.\"",
-      "Ask your coding agent: \"Build a semantic search script using Cohere Embed and configure it to read COHERE_API_KEY from the environment.\""
+      "Build a search tool that reranks query results across your company documents.",
+      "Set up an agent that queries a document store and drafts answers with citations.",
+      "Add semantic search to an internal knowledge base using embedding models."
     ],
     "source": "draft",
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-09"
   },
   "pricing": {
     "value": {
       "freeTier": true,
-      "summary": "Trial keys are free and limited to 1,000 API calls per month, with rate limits such as 20 requests per minute on Command R. Production keys are billed pay-as-you-go, with bills issued at the end of each calendar month or upon reaching $250 in outstanding balances; Command R costs $0.50 per million input tokens and $1.50 per million output tokens.",
+      "free": "Trial API keys are free for testing, but they are rate limited and not permitted for commercial use.",
       "cardRequired": null,
-      "paidFrom": "Pay as you go"
+      "paidWhen": "When you move to a Production API key for commercial use at scale.",
+      "paidFrom": "Pay as you go",
+      "summary": "Trial keys are free for testing, and production keys are billed pay-as-you-go at the end of each month or at $250."
     },
     "source": "https://cohere.com/pricing",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": "Rate limits on production keys include 500 requests per minute for Command R and 1,000 requests per minute for Rerank (https://docs.cohere.com/docs/rate-limits)."
+    "fetchedAt": "2026-12-09",
+    "confidence": "docs"
   },
   "steps": {
     "value": [
@@ -52,44 +51,29 @@
   },
   "related": [
     "openai",
-    "mistral",
     "anthropic",
-    "together"
+    "voyage",
+    "pinecone"
   ],
-  "evidence": [
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
     {
-      "url": "https://cohere.com/pricing",
-      "quote": "When an account is created, we automatically create an Trial API key for you. This API key will be available on the dashboard for you to copy"
+      "q": "Is the Cohere API free?",
+      "a": "Yes, Cohere gives every new account a free Trial API key to test its models. Trial keys are rate limited and cannot be used for commercial purposes."
     },
     {
-      "url": "https://cohere.com/pricing",
-      "quote": "API calls made from a Trial API key are free. However, trial keys are rate limited and are not permitted to be used for production or commercial purposes."
+      "q": "How much does the Cohere API cost?",
+      "a": "Trial keys are free. When you upgrade to a Production key for commercial use, usage is billed pay-as-you-go at the end of each month or when your balance reaches $250."
     },
     {
-      "url": "https://cohere.com/pricing",
-      "quote": "Your bill will be issued at the end of every calendar month or when you reach $250 in outstanding balances."
-    },
-    {
-      "url": "https://cohere.com/pricing",
-      "quote": "Command R 03-2024 pricing is $0.50/1M tokens for input and $1.50/1M tokens for output"
-    },
-    {
-      "url": "https://docs.cohere.com/docs/rate-limits",
-      "quote": "Trial keys (and prod keys on newer Chat model variants) are limited to 1,000 API calls a month."
-    },
-    {
-      "url": "https://docs.cohere.com/docs/rate-limits",
-      "quote": "Command R 20 req / min 500 req / min"
-    },
-    {
-      "url": "https://docs.cohere.com/docs/rate-limits",
-      "quote": "Rerank 10 req / min 1,000 req / min"
-    },
-    {
-      "url": "https://docs.cohere.com/docs/haystack-and-cohere",
-      "quote": "We suggest using an environment variable, COHERE_API_KEY . Don’t commit API keys to source control!"
+      "q": "How long does it take to get a Cohere API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get cohere`."
     }
   ],
-  "review": "pending",
-  "drafted": "gemini-swarm 2026-12-05"
+  "seo": {
+    "title": "Cohere API key: free tier, pricing and how to get one",
+    "description": "Trial keys are free for testing. Production is pay-as-you-go. Create and save your Cohere API key in one command: keystand get cohere.",
+    "h1": "Cohere API key"
+  }
 }

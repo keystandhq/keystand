@@ -3,13 +3,12 @@
   "site": "fireworks",
   "name": "Fireworks AI",
   "category": "llm-inference",
-  "what": "Fast serverless inference and fine-tuning for open models like GLM 5.3 Flash, with OpenAI- and Anthropic-compatible endpoints.",
+  "what": "Serverless inference and training for open AI models like GLM 5.3 Flash.",
   "story": {
     "by": null,
     "paragraphs": [
-      "Fireworks runs open models without ceremony: you pick a model, call an endpoint, and pay per token drawn from prepaid credits. Serverless rates start from $0.05 per 1M input tokens, with popular models like GLM 5.3 Flash and DeepSeek V4.1 Flash ready to call. Because the API speaks both the OpenAI and Anthropic formats, moving existing tooling over takes little more than changing a base URL.",
-      "The clever twist is how modes work on the exact same endpoint: you can switch between Standard, Spot, and Flex on a per-request basis. Spot cuts Standard rates by 50% for tasks that can handle a 429 retry, while Flex also knocks 50% off for unhurried background runs that cannot be preempted. Prompt caching kicks in automatically with no write fee, billing cached input at half price or less.",
-      "There is an operational trade-off to keep in mind: keys expire after at most 365 days, and Fireworks reveals each secret value only once. You handle the signup and credit top-ups directly. When you run `keystand get fireworks`, Keystand steps in to generate the key in your browser and save `FIREWORKS_API_KEY` where your code expects it, so your agents build without ever touching your credentials."
+      "Fireworks serves open models with clear pricing: you pay per token drawn from prepaid credits, starting from $0.05 per 1M input tokens. Running models like GLM 5.3 Flash is fast, and Spot mode cuts rates by 50% when work can retry.",
+      "One operational detail to watch: keys expire after 1 year and appear only once. Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Running `keystand get fireworks` opens your browser, creates the key, and saves FIREWORKS_API_KEY so your agent never touches it."
     ],
     "sources": [
       "https://fireworks.ai/pricing",
@@ -17,28 +16,29 @@
       "https://docs.fireworks.ai/tools-sdks/firectl/commands/api-key-create",
       "https://docs.fireworks.ai/api-reference/create-api-key"
     ],
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-09"
   },
   "ideas": {
     "value": [
-      "Ask your coding agent: \"Build a command-line tool that streams responses from GLM 5.3 Flash using the Fireworks Python SDK.\"",
-      "Point an existing OpenAI-compatible application to Fireworks by setting the base URL to `https://api.fireworks.ai/inference/v1`.",
-      "Route offline evaluation scripts through Spot mode to run at 50% off Standard token rates."
+      "Route background coding tasks to GLM 5.3 Flash to keep inference costs low.",
+      "Run batch evals across open models using prepaid serverless credits.",
+      "Generate synthetic training data using serverless open models."
     ],
     "source": "draft",
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-09"
   },
   "pricing": {
     "value": {
       "freeTier": null,
-      "summary": "Pay per token from prepaid credits, starting from $0.05 per 1M input tokens. Cached input is billed at half price or less with no write fee. Spot and Flex modes provide 50% off Standard rates for retry-tolerant and background traffic.",
+      "free": null,
       "cardRequired": null,
-      "paidFrom": "Pay per token"
+      "paidWhen": null,
+      "paidFrom": "From $0.05 / 1M input tokens",
+      "summary": "Pay per token from prepaid credits, starting from $0.05 per 1M input tokens."
     },
     "source": "https://fireworks.ai/pricing",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": "API keys expire within a maximum of 1 year (365 days). Account spend limits can be set in the account settings."
+    "fetchedAt": "2026-12-09",
+    "confidence": "docs"
   },
   "steps": {
     "value": [
@@ -55,59 +55,28 @@
   "related": [
     "together",
     "groq",
-    "openrouter",
-    "deepseek"
+    "deepinfra",
+    "openrouter"
   ],
-  "evidence": [
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
     {
-      "url": "https://fireworks.ai/pricing",
-      "quote": "Pay per token · From $0.05 / 1M input tokens \nCall any serverless model in seconds. No commitment. Usage draws down prepaid credits."
+      "q": "Is the Fireworks AI API free?",
+      "a": "Fireworks AI does not list a free tier on its pricing page. Check their pricing page for current terms."
     },
     {
-      "url": "https://fireworks.ai/pricing",
-      "quote": "Every serverless request bills on input, cached input and output tokens. Switch modes per request, on the same endpoint."
+      "q": "How much does the Fireworks AI API cost?",
+      "a": "Serverless rates start from $0.05 per 1M input tokens, drawing down from prepaid credits."
     },
     {
-      "url": "https://fireworks.ai/pricing",
-      "quote": "Cached input billed at half price or less, with no write fee"
-    },
-    {
-      "url": "https://fireworks.ai/pricing",
-      "quote": "Spare capacity at 50% off Standard. Under heavy load your requests can return 429s, so use it for evals and data generation that can retry."
-    },
-    {
-      "url": "https://fireworks.ai/pricing",
-      "quote": "You give up speed, not reliability. 50% off Standard at slower speeds, and your requests aren’t preempted."
-    },
-    {
-      "url": "https://fireworks.ai/pricing",
-      "quote": "Available on GLM 5.3, Kimi K3, DeepSeek V4.1 Flash and DeepSeek V4.1 Flash 1017."
-    },
-    {
-      "url": "https://fireworks.ai/pricing",
-      "quote": "Set a monthly spend limit on your account. Auto Reload is separate: it buys more credits when your balance runs low"
-    },
-    {
-      "url": "https://docs.fireworks.ai/getting-started/quickstart",
-      "quote": "Make your first serverless API call with GLM 5.3 Flash: create an API key and send a chat completion with curl or the Python SDK."
-    },
-    {
-      "url": "https://docs.fireworks.ai/getting-started/quickstart",
-      "quote": "Fireworks provides an OpenAI compatible endpoint. Install the OpenAI Python SDK"
-    },
-    {
-      "url": "https://docs.fireworks.ai/getting-started/quickstart",
-      "quote": "Fireworks provides an Anthropic compatible endpoint. Install the Anthropic Python SDK"
-    },
-    {
-      "url": "https://docs.fireworks.ai/tools-sdks/firectl/commands/api-key-create",
-      "quote": "API keys have a maximum expiration of 1 year (365 days). If you omit --expire-time , the key expires 1 year after creation."
-    },
-    {
-      "url": "https://docs.fireworks.ai/api-reference/create-api-key",
-      "quote": "The actual API key value, only available upon creation and not stored thereafter."
+      "q": "How long does it take to get a Fireworks AI API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get fireworks`."
     }
   ],
-  "review": "pending",
-  "drafted": "gemini-swarm 2026-12-05"
+  "seo": {
+    "title": "Fireworks AI API key: is it free? Pricing and how to get one",
+    "description": "The Fireworks AI API key has no free tier listed. Serverless rates start from $0.05 per 1M input tokens. Run keystand get fireworks to create your key.",
+    "h1": "Fireworks AI API key"
+  }
 }

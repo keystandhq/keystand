@@ -3,68 +3,67 @@
   "site": "twilio",
   "name": "Twilio",
   "category": "messaging",
-  "what": "Twilio provides APIs for SMS, WhatsApp, voice calls, and authentication across global communication channels.",
+  "what": "Twilio provides APIs for SMS, WhatsApp, voice calls, and verification across global communication channels.",
   "story": {
     "by": null,
     "paragraphs": [
-      "Twilio is the standard utility for software that needs to speak to the physical world. If an application sends an SMS alert, routes a voice call, or verifies a user over WhatsApp, it almost certainly runs through Twilio's REST APIs. It turns messy telecom plumbing across hundreds of carriers into predictable HTTP requests.",
-      "The credential setup reflects that responsibility. An account has a root Account SID and Auth Token, but handing those to an automated script is dangerous. Twilio lets you mint standalone API keys instead: 34-character SIDs starting with SK, paired with a secret shown only once at creation time. You can pick between Standard keys or fine-grained Restricted keys, keeping day-to-day operations separate from account administration.",
-      "That structure works best when keys are created cleanly and never exposed. Keystand never creates your Twilio account or manages billing: you set up your project. When you run `keystand get twilio`, Keystand opens the console in your browser, creates the key, and writes the key SID and secret directly into your environment file. Your AI agent gets straight to building without ever seeing the secret."
+      "Twilio connects software to communication networks across the globe. When an application sends a text message, connects a phone call, or verifies a user, it routes through Twilio.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Run `keystand get twilio` in your terminal. It opens the console in your browser, generates the key, and saves it to your environment so your AI agent never sees it."
     ],
     "sources": [
       "https://www.twilio.com/docs/iam/api-keys",
-      "https://www.twilio.com/docs/iam/api-keys/keys-in-console",
-      "https://www.twilio.com/docs/iam/api-keys/key-resource-v2010",
-      "https://www.twilio.com/docs/usage/requests-to-twilio"
+      "https://www.twilio.com/docs/iam/api-keys/keys-in-console"
     ],
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-08"
   },
   "ideas": {
     "value": [
-      "Ask your coding agent: \"Write a script that sends an SMS reminder using the Twilio Node.js helper library.\"",
-      "Connect incoming WhatsApp messages to an AI customer support bot using Twilio Conversations.",
-      "Set up phone number verification for new user signups with Twilio Verify."
+      "Send SMS alerts when a background job completes or fails.",
+      "Verify customer phone numbers during account registration.",
+      "Route incoming voice calls to support agents using automated flows."
     ],
     "source": "draft",
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-08"
   },
   "pricing": {
     "value": {
       "freeTier": true,
-      "summary": "Twilio offers a free trial with no credit card required to start, and transparent pricing with volume discounts as you scale.",
+      "free": "A free trial with no credit card required.",
       "cardRequired": false,
-      "paidFrom": null
+      "paidWhen": "When you finish your free trial and pay as you go for what you use.",
+      "paidFrom": null,
+      "summary": "Twilio offers a free trial with no credit card required, followed by pay-as-you-go pricing as you scale."
     },
-    "source": "https://www.twilio.com/pricing",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": null
+    "source": "https://www.twilio.com/en-us/pricing",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
   },
   "steps": null,
   "related": [
     "sendgrid",
     "resend",
     "postmark",
-    "slack"
+    "clerk"
   ],
-  "evidence": [
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
     {
-      "url": "https://www.twilio.com/pricing",
-      "quote": "Transparent pricing with discounts as you scale. Sign up for a free trial—no credit card required."
+      "q": "Is the Twilio API free?",
+      "a": "Twilio is not completely free, but it offers a free trial with no credit card required to get started. After the trial, you pay as you go for what you use."
     },
     {
-      "url": "https://www.twilio.com/docs/iam/api-keys",
-      "quote": "You can further reduce security risks by using Restricted API keys to provide minimum and specific levels of access."
+      "q": "How much does the Twilio API cost?",
+      "a": "Twilio uses pay-as-you-go pricing based on usage. For example, sending or receiving an SMS starts at $0.0083, and you only pay for what you use."
     },
     {
-      "url": "https://www.twilio.com/docs/iam/api-keys/key-resource-v2010",
-      "quote": "The response contains a sid property and a secret property. Store the secret in a secure location, because you won't be able to retrieve it again."
-    },
-    {
-      "url": "https://www.twilio.com/docs/iam/api-keys/keys-in-console",
-      "quote": "The API key types are Main , Standard , and Restricted (Key resource v1 only)."
+      "q": "How long does it take to get a Twilio API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get twilio`."
     }
   ],
-  "review": "pending",
-  "drafted": "gemini-swarm 2026-12-05"
+  "seo": {
+    "title": "Twilio API key: free tier, pricing and how to get one",
+    "description": "Twilio offers a free trial with no credit card required, then pay-as-you-go pricing. Run keystand get twilio to create your API key and save it directly.",
+    "h1": "Twilio API key"
+  }
 }

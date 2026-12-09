@@ -1,0 +1,78 @@
+{
+  "format": "keystand.page/1",
+  "site": "doppler",
+  "name": "Doppler",
+  "category": "devtools",
+  "what": "Doppler is a secrets manager that centralizes and syncs secrets across your projects, environments, and teams.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Doppler centralizes secrets across projects, environments, and teams. Instead of scattering API keys and database URLs across local files and servers, you manage them in a central dashboard and sync them wherever your code runs.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Running `keystand get doppler` opens Doppler in your browser, creates the key, and saves it to your .env or vault so your AI agent never sees it."
+    ],
+    "sources": [
+      "https://www.doppler.com/pricing"
+    ],
+    "fetchedAt": "2026-12-08"
+  },
+  "ideas": {
+    "value": [
+      "Sync secrets into local development environments using the Doppler CLI",
+      "Fetch database credentials securely during continuous integration builds",
+      "Rotate API keys automatically across staging and production configs"
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-08"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "free": "Free for 3 users with API and webhooks access.",
+      "cardRequired": null,
+      "paidWhen": "When you add more than 3 users or upgrade to the Team plan.",
+      "paidFrom": "$8/mo per additional user",
+      "summary": "Doppler is free for up to 3 users, and paid plans start at $8/mo per additional user."
+    },
+    "source": "https://www.doppler.com/pricing",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Doppler API free?",
+      "a": "Yes. Doppler is free for up to 3 users on the Developer plan, which includes API and webhooks access."
+    },
+    {
+      "q": "How much does the Doppler API cost?",
+      "a": "Doppler is free for up to 3 users. Paid plans start at $8/mo per additional user, while the Team plan is $21/mo per user."
+    },
+    {
+      "q": "How long does it take to get a Doppler API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get doppler`."
+    }
+  ],
+  "seo": {
+    "title": "Doppler API key: free tier, pricing and how to get one",
+    "description": "Doppler is free for up to 3 users, with paid plans from $8/mo per additional user. Get your Doppler API key in one command with keystand get doppler.",
+    "h1": "Doppler API key"
+  },
+  "steps": {
+    "value": [
+      "Open the [Doppler dashboard](https://dashboard.doppler.com/) and click **Tokens**.",
+      "Click **Personal**.",
+      "Click **Create a personal token**.",
+      "Click **Create** to generate your token.",
+      "Copy your key."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-08",
+    "confidence": "recipe"
+  },
+  "related": [
+    "vercel",
+    "github",
+    "railway",
+    "netlify"
+  ],
+  "review": "approved"
+}

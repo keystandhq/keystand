@@ -1,0 +1,77 @@
+{
+  "format": "keystand.page/1",
+  "site": "voyage",
+  "name": "Voyage AI",
+  "category": "embeddings",
+  "what": "Voyage AI provides text embeddings, multimodal embeddings, and rerankers.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Voyage AI builds text embeddings, multimodal embeddings, and rerankers designed for high-quality retrieval. Every account starts with 200 million free tokens, giving you plenty of room to test and build search systems without paying upfront.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Run `keystand get voyage` in your terminal to open the dashboard, generate your secret key, and save it straight to your environment file so your AI agent never sees it."
+    ],
+    "sources": [
+      "https://docs.voyageai.com/docs/pricing"
+    ],
+    "fetchedAt": "2026-12-09"
+  },
+  "ideas": {
+    "value": [
+      "Build a semantic search engine for documentation using text embeddings and rerankers.",
+      "Index an image catalog with multimodal embeddings to search images and text together.",
+      "Add a reranking step to a retrieval-augmented generation pipeline to improve accuracy."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-09"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": true,
+      "free": "The first 200 million tokens are free for each account.",
+      "cardRequired": null,
+      "paidWhen": "Once you exceed the 200 million free tokens, subsequent usage is priced per token.",
+      "paidFrom": "$0.02 per million tokens",
+      "summary": "The first 200 million tokens are free, and subsequent usage starts at $0.02 per million tokens."
+    },
+    "source": "https://docs.voyageai.com/docs/pricing",
+    "fetchedAt": "2026-12-09",
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Voyage AI API free?",
+      "a": "Yes. Every account gets 200 million free tokens across text embedding and reranker models, with subsequent usage billed per token."
+    },
+    {
+      "q": "How much does the Voyage AI API cost?",
+      "a": "Usage starts at $0.02 per million tokens for voyage-4-lite once you use your free tokens. Pricing is usage-based and billed per token."
+    },
+    {
+      "q": "How long does it take to get a Voyage AI API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get voyage`."
+    }
+  ],
+  "seo": {
+    "title": "Voyage AI API key: free tier, pricing and how to get one",
+    "description": "Get a Voyage AI API key with 200 million free tokens. Paid usage starts at $0.02 per million tokens. Run keystand get voyage to save it to your env.",
+    "h1": "Voyage AI API key"
+  },
+  "steps": {
+    "value": [
+      "Go to the [API Keys page](https://dashboard.voyageai.com/organization/api-keys) and click **Create new secret key**.",
+      "Enter a name for the key.",
+      "Click **Select project** and choose **default project**.",
+      "Click **Create secret key**.",
+      "Copy the key."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-09",
+    "confidence": "recipe"
+  },
+  "related": [
+    "cohere",
+    "pinecone",
+    "qdrant"
+  ],
+  "review": "approved"
+}

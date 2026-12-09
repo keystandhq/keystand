@@ -3,41 +3,40 @@
   "site": "sentry",
   "name": "Sentry",
   "category": "observability",
-  "what": "Application monitoring platform for tracking errors, viewing logs, and tracing performance across applications.",
+  "what": "Sentry is an error and performance monitoring platform that tracks application crashes, logs, and tracing.",
   "story": {
     "by": null,
     "paragraphs": [
-      "Sentry tracks crashes and traces spans across your stack so bugs get caught before users report them. When an unhandled exception fires, it captures the stack trace, request headers, and release version. For solo developers, the free Developer plan costs $0 and covers 1 user with 5k errors, 5GB of logs, and 5M spans each month.",
-      "Managing credentials comes with strict trade-offs: personal tokens cannot change their scopes after creation, while organization tokens are shown only once in the dashboard. Lose an organization token, and it is gone for good.",
-      "Keystand keeps your agent from handling raw secrets. You set up the account and handle billing in the browser: Keystand never pays for you. Running `keystand get sentry` opens the token settings, creates the credential, and writes `SENTRY_AUTH_TOKEN` to your environment file so your app can ship telemetry safely."
+      "Sentry watches your application for crashes and performance traces: when code breaks, you get the exact error details to fix it. Token management has a sharp edge: organization tokens are shown only once, while personal tokens cannot change permissions after creation.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. From your terminal, `keystand get sentry` opens the dashboard, creates the token, and saves SENTRY_AUTH_TOKEN to your environment file so your AI agent never touches the raw secret."
     ],
     "sources": [
-      "https://sentry.io/pricing",
-      "https://docs.sentry.io/account/auth-tokens/",
-      "https://docs.sentry.io/security-legal-pii/security/token-formats/"
+      "https://sentry.io/pricing/",
+      "https://docs.sentry.io/account/auth-tokens/"
     ],
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-08"
   },
   "ideas": {
     "value": [
-      "Ask your coding agent: \"Configure Sentry error tracking and tracing middleware in our FastAPI backend using SENTRY_AUTH_TOKEN.\"",
-      "Set up release tracking in CI so new deployments automatically associate commits and source maps with Sentry issues.",
-      "Build an automated alerting script that queries the Sentry API to list recent unresolved exceptions across projects."
+      "Alert our team when crash rates spike after a new production deploy.",
+      "Trace slow database queries and API calls across microservices.",
+      "Log unhandled exceptions in background workers with stack traces."
     ],
     "source": "draft",
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-08"
   },
   "pricing": {
     "value": {
       "freeTier": true,
-      "summary": "The Developer plan is free ($0) for 1 user, including 5k errors, 5GB of logs, and 5M spans per month with a 30-day lookback. Paid plans start at $26/mo for the Team tier when billed annually with default pre-paid data, increasing error volume to 50k and data retention up to 90 days.",
+      "free": "One user gets 5,000 errors and 5M spans each month.",
       "cardRequired": null,
-      "paidFrom": "$26/mo"
+      "paidWhen": "When you need more volume than the free Developer plan includes, or need more than one user.",
+      "paidFrom": "$29/mo",
+      "summary": "Sentry has a free Developer plan for one user, and paid plans start at $29/mo for teams."
     },
-    "source": "https://sentry.io/pricing",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": "New users only get 5,000 free replays per month for their first 3 months. Any usage above base quota is billed at pay-as-you-go rates."
+    "source": "https://sentry.io/pricing/",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
   },
   "steps": {
     "value": [
@@ -51,53 +50,30 @@
     "confidence": "observed"
   },
   "related": [
+    "logfire",
     "posthog",
-    "github",
-    "vercel",
-    "slack"
+    "langfuse",
+    "linear"
   ],
-  "evidence": [
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
     {
-      "url": "https://sentry.io/pricing",
-      "quote": "developer \nFor solo devs working on small projects \nFree \n$0 \nLimited to one user"
+      "q": "Is the Sentry API free?",
+      "a": "Yes. Sentry has a free Developer plan for one user that includes 5,000 errors and 5M spans each month."
     },
     {
-      "url": "https://sentry.io/pricing",
-      "quote": "team \nEverything to monitor your application as it scales \n$26/mo \n$26/mo \nWhen billed annually with default pre-paid data"
+      "q": "How much does the Sentry API cost?",
+      "a": "The Developer plan is free for one user. Paid plans start at $29/mo for the Team tier with unlimited users."
     },
     {
-      "url": "https://sentry.io/pricing",
-      "quote": "Error Monitoring \n5k errors \n50k errors \n50k errors \nCustom"
-    },
-    {
-      "url": "https://sentry.io/pricing",
-      "quote": "Logs \n5GB \n5GB\n+$0.50/GB additional \n5GB\n+$0.50/GB additional \nCustom"
-    },
-    {
-      "url": "https://sentry.io/pricing",
-      "quote": "Tracing \n5M spans \n5M spans \n5M spans \nCustom \n Session Replay"
-    },
-    {
-      "url": "https://sentry.io/pricing",
-      "quote": "Data retention \n30-day lookback \nUp to 90-day lookback \nUp to 90-day lookback & additional sampled retention \nCustom"
-    },
-    {
-      "url": "https://sentry.io/pricing",
-      "quote": "5,000 Session Replays on us \nNew users only: Get 5,000 free replays per month for your first 3 months."
-    },
-    {
-      "url": "https://sentry.io/pricing",
-      "quote": "Each plan includes a base quota. Any usage above your quota is billed at pay-as-you-go rates. You only pay for what you use."
-    },
-    {
-      "url": "https://docs.sentry.io/account/auth-tokens/",
-      "quote": "For security reasons, organization tokens are only visible once , right after you create them. If you lose the auth token, you will have to create a new one."
-    },
-    {
-      "url": "https://docs.sentry.io/account/auth-tokens/",
-      "quote": "Personal token permissions are customizable but cannot be edited later."
+      "q": "How long does it take to get a Sentry API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get sentry`."
     }
   ],
-  "review": "pending",
-  "drafted": "gemini-swarm 2026-12-05"
+  "seo": {
+    "title": "Sentry API key: free tier, pricing and how to get one",
+    "description": "Sentry has a free Developer plan, and paid plans start at $29/mo. Create your account and let Keystand create and save your API key in one command.",
+    "h1": "Sentry API key"
+  }
 }

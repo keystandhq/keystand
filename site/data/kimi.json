@@ -1,0 +1,78 @@
+{
+  "format": "keystand.page/1",
+  "site": "kimi",
+  "name": "Kimi",
+  "category": "llm-inference",
+  "what": "Large language models with a 1,048,576-token context window for coding and complex knowledge work.",
+  "story": {
+    "by": null,
+    "paragraphs": [
+      "Kimi builds large language models designed for long-horizon coding and complex knowledge work, featuring a 1,048,576-token context window. Model inference is pay-as-you-go, so you only pay for the tokens you process.",
+      "Setting up access still takes manual dashboard clicks. Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you."
+    ],
+    "sources": [
+      "https://platform.moonshot.ai/docs/pricing/chat"
+    ],
+    "fetchedAt": "2026-12-08"
+  },
+  "ideas": {
+    "value": [
+      "Review an entire code repository and refactor legacy functions using the long context window.",
+      "Build an automated research agent that extracts insights across uploaded project documents.",
+      "Run batch inference jobs to audit large codebases and generate test suites."
+    ],
+    "source": "draft",
+    "fetchedAt": "2026-12-08"
+  },
+  "pricing": {
+    "value": {
+      "freeTier": false,
+      "free": null,
+      "cardRequired": null,
+      "paidWhen": "You pay as you go for input and output tokens on each request.",
+      "paidFrom": "$2.00 / MTok",
+      "summary": "There is no free tier: model inference is billed pay-as-you-go, starting at $2.00 / MTok for kimi-k3.1-pro."
+    },
+    "source": "https://platform.moonshot.ai/docs/pricing/chat",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
+  },
+  "faq": [
+    {
+      "q": "Is the Kimi API free?",
+      "a": "No, there is no free tier. Model inference is billed on a pay-as-you-go basis by token usage."
+    },
+    {
+      "q": "How much does the Kimi API cost?",
+      "a": "Pricing is pay-as-you-go with no subscription plan. Model inference starts at $2.00 / MTok for kimi-k3.1-pro."
+    },
+    {
+      "q": "How long does it take to get a Kimi API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get kimi`."
+    }
+  ],
+  "seo": {
+    "title": "Kimi API key: is it free? Pricing and how to get one",
+    "description": "Kimi has no free tier, with pay-as-you-go pricing from $2.00 / MTok. Log in, then run keystand get kimi to create and save your API key.",
+    "h1": "Kimi API key"
+  },
+  "steps": {
+    "value": [
+      "Go to the [API keys page](https://platform.kimi.ai/console/api-keys).",
+      "Click **New API Key**.",
+      "Enter a name for the key.",
+      "Click **Create** to generate the key.",
+      "Copy the key and save it securely."
+    ],
+    "source": "keystand-recipe",
+    "fetchedAt": "2026-12-08",
+    "confidence": "recipe"
+  },
+  "related": [
+    "deepseek",
+    "openai",
+    "anthropic",
+    "groq"
+  ],
+  "review": "approved"
+}

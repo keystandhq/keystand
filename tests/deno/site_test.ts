@@ -432,10 +432,15 @@ Deno.test("drafts preview over site/data: noindex, unlisted, with the free/paid 
     const faq = html.match(/<section id="faq">([\s\S]*?)<\/section>/)?.[1] ?? "";
     assertEquals((faq.match(/<h3>/g) ?? []).length, 3, "at most three questions");
     assert(faq.includes("<code>keystand get testsite</code>"), "inline code in answers");
-    // FAQPage JSON-LD keeps its two generated questions; page questions are not added (a decision for Neel)
+    // FAQPage JSON-LD: its two generated questions, then the page's visible questions (Neel, 2026-12-09)
     const ld = [...html.matchAll(/<script type="application\/ld\+json">([^<]+)<\/script>/g)]
       .map((m) => JSON.parse(m[1])).find((x) => x["@type"] === "FAQPage");
-    assertEquals(ld.mainEntity.length, 2);
+    assertEquals(ld.mainEntity.length, 5);
+    const shown = [...faq.matchAll(/<h3>([^<]+)<\/h3>/g)].map((m) => m[1].replace(/&#39;/g, "'"));
+    assertEquals(ld.mainEntity.slice(2).map((x: { name: string }) => x.name), shown, "the visible questions, in order");
+    assert(
+      ld.mainEntity.slice(2).every((x: { acceptedAnswer: { text: string } }) => !/[`*]/.test(x.acceptedAnswer.text)),
+    );
     const md = await read(out, "keys/testsite.md");
     assert(md.includes("### Is the Testsite API free?") && md.includes("- When you'd pay: Once you go past"));
   }));

@@ -313,6 +313,55 @@ pre.code code{white-space:pre}
 .hero h1 span+span{color:var(--ks-blue-text);font-weight:800}
 .hero-sub{font-size:18px;line-height:1.55;color:var(--ks-muted);max-width:56ch;margin:18px 0 24px}
 .hero-cta{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+/* the hero animation (build.ts HERO_ART): copy left, the o>> mark right; stacked on narrow screens. The box keeps
+   its aspect ratio, so nothing shifts while it loads. Colours are the design tokens, so light and dark both work. */
+.hero-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:32px;align-items:center}
+.hero-copy{min-width:0}
+.hero-grid h1{font-size:clamp(30px,4.2vw,50px)}
+.hero-grid h1 span{white-space:normal}
+.hero-art{position:relative;width:100%;max-width:560px;justify-self:center;aspect-ratio:560/440;
+  --ha-blue:var(--ks-blue);--ha-light:color-mix(in srgb,var(--ks-blue) 72%,#fff);--ha-deep:color-mix(in srgb,var(--ks-blue) 70%,#000)}
+.hero-art svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.hero-art .ha-s{stop-color:var(--ha-blue)}.hero-art .ha-s2{stop-color:var(--ha-light)}.hero-art .ha-s3{stop-color:var(--ha-deep)}
+.hero-art .chev{stroke:var(--ha-light)}
+.hero-art .glow{transform-origin:280px 210px;animation:ha-breathe 6s ease-in-out infinite}
+@keyframes ha-breathe{50%{opacity:.75;transform:scale(1.06)}}
+.hero-art .mark{transform-origin:280px 215px;animation:ha-float 6s ease-in-out infinite}
+@keyframes ha-float{0%,100%{transform:translateY(0) rotate(-2deg) scale(1.05)}50%{transform:translateY(-12px) rotate(1deg) scale(1.05)}}
+.hero-art .shine{animation:ha-shine 4.8s cubic-bezier(.4,0,.2,1) infinite}
+@keyframes ha-shine{0%,55%{transform:translateX(-220px)}85%,100%{transform:translateX(260px)}}
+.hero-art .ripple{fill:none;stroke:var(--ha-blue);stroke-width:2.5;transform-origin:214px 215px;transform-box:view-box;opacity:0;animation:ha-ripple 2.4s ease-out infinite}
+.hero-art .ripple.r2{animation-delay:1.2s}
+@keyframes ha-ripple{0%{opacity:.55;transform:scale(.9)}100%{opacity:0;transform:scale(1.9)}}
+.hero-art .in{offset-rotate:0deg;opacity:0;animation:ha-intake 7.2s cubic-bezier(.45,.05,.3,1) infinite}
+.hero-art .in>*{transform:translate(-62px,-17px)}
+.hero-art .p1{offset-path:path('M -20 70 C 80 40, 150 120, 214 215')}
+.hero-art .p2{offset-path:path('M -30 215 C 60 190, 140 230, 214 215')}
+.hero-art .p3{offset-path:path('M -10 360 C 70 390, 160 300, 214 215')}
+.hero-art .p4{offset-path:path('M 60 -10 C 120 60, 160 140, 214 215')}
+@keyframes ha-intake{0%{offset-distance:0%;opacity:0;transform:scale(1)}10%{opacity:1}70%{opacity:1;transform:scale(1)}92%{offset-distance:100%;opacity:0;transform:scale(.35)}100%{offset-distance:100%;opacity:0}}
+.hero-art .out{offset-path:path('M 410 230 C 440 260, 450 290, 478 330');offset-rotate:0deg;opacity:0;animation:ha-outflow 7.2s cubic-bezier(.45,.05,.3,1) infinite}
+.hero-art .out>*{transform:translate(-78px,-15px)}
+@keyframes ha-outflow{0%,40%{offset-distance:0%;opacity:0;transform:scale(.5)}52%{opacity:1;transform:scale(1)}88%{opacity:1}100%{offset-distance:100%;opacity:0;transform:scale(.7)}}
+.hero-art .vault{transform-origin:478px 330px;transform-box:view-box;animation:ha-thunk 2.4s ease-in-out infinite}
+@keyframes ha-thunk{0%,70%,100%{transform:scale(1)}80%{transform:scale(1.06)}}
+.hero-art .chip-bg{fill:var(--ks-surface-0);stroke:var(--ks-line-strong);stroke-width:1.5}
+.hero-art .chip-t{font:600 14px var(--ks-font);fill:var(--ks-ink)}
+.hero-art .chip-d{font:600 13px var(--ks-mono);fill:var(--ks-muted);letter-spacing:.06em}
+.hero-art .env-bg{fill:var(--ks-ok-tint);stroke:var(--ks-ok);stroke-width:1.2}
+.hero-art .env-t{font:600 12.5px var(--ks-mono);fill:var(--ks-ok)}
+.hero-art .vault-bg{fill:var(--ks-ink)}
+.hero-art .vault-l{fill:none;stroke:var(--ks-surface-0);stroke-width:3}
+.hero-art .vault-t{font:600 11px var(--ks-mono);letter-spacing:.12em;fill:var(--ks-surface-0)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .hero-art .chip-i-dark{filter:invert(1)}}
+:root[data-theme="dark"] .hero-art .chip-i-dark{filter:invert(1)}
+@media (max-width:860px){.hero-grid{grid-template-columns:1fr;gap:8px}.hero-art{max-width:440px}}
+@media (prefers-reduced-motion:reduce){
+ .hero-art .glow,.hero-art .shine,.hero-art .vault{animation:none}
+ .hero-art .mark{animation:none;transform:scale(1.05)}
+ .hero-art .in,.hero-art .out{animation:none;opacity:1;offset-distance:40%}
+ .hero-art .ripple{animation:none;opacity:0}
+}
 .pill{position:relative;display:flex;align-items:center;gap:10px;font:500 13.5px var(--ks-mono);background:var(--ks-surface-1);border:1px solid var(--ks-line);color:var(--ks-ink);border-radius:var(--ks-radius-pill);padding:6px 6px 6px 16px;max-width:100%;min-height:44px}
 .pill code{white-space:nowrap;overflow-x:auto;scrollbar-width:none}
 .pill b{color:var(--ks-code-dim);font-weight:500}

@@ -3,40 +3,39 @@
   "site": "openrouter",
   "name": "OpenRouter",
   "category": "llm-inference",
-  "what": "Unified API gateway routing completions across multiple model providers with automatic fallbacks and per-key spend limits.",
+  "what": "A single gateway routing prompts across multiple model providers with automatic fallbacks and credit limits.",
   "story": {
     "by": null,
     "paragraphs": [
-      "Most model aggregators tack a markup onto every token, turning routing into an expensive tax. OpenRouter takes a different path: models sell at the provider's list price. Instead of charging per token, OpenRouter takes a flat fee when you buy credits, 5.5% on the Standard plan. That keeps costs predictable when experimenting across different labs.",
-      "The real strength is reliability when providers stumble. If an endpoint errors, fallback routing automatically shifts traffic to an alternative provider, and Zero Completion Insurance ensures you never pay for a failed attempt. Better yet, individual API keys can carry strict credit limits like $50 and an expiry like 90 days. A rogue prompt loop cannot drain your entire account balance.",
-      "Setting up an account and funding credits remains your job. When it is time to wire up an agent, run `keystand get openrouter`. We open your dashboard in the browser, generate a scoped key, and save it straight to your `.env` file so the agent never handles raw secrets."
+      "OpenRouter routes prompts across multiple providers at list price with no token markup: you pay only a 5.5% fee when buying credits. If a provider goes down, automatic fallback shifts traffic to an alternative provider so your app keeps running.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. When you need a key, run `keystand get openrouter`. We open your dashboard in your browser, create the key, and save it to your .env file so your coding agent never sees it."
     ],
     "sources": [
-      "https://openrouter.ai/pricing",
-      "https://openrouter.ai/docs/api-reference/authentication"
+      "https://openrouter.ai/pricing"
     ],
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-09"
   },
   "ideas": {
     "value": [
-      "Ask your coding agent: \"Build a command-line question answering tool using OpenRouter with automatic provider fallbacks.\"",
-      "Point an existing OpenAI SDK project to OpenRouter by setting the base URL to `https://openrouter.ai/api/v1` and configuring `OPENROUTER_API_KEY`.",
-      "Prototype an application using free models on OpenRouter before committing credits to paid upstream providers."
+      "A multi-model chat interface that falls back to a backup provider if the primary model fails.",
+      "A code review tool that benchmarks prompts across different provider models to find the best output.",
+      "A customer support bot with a strict monthly credit limit to prevent accidental overspending."
     ],
     "source": "draft",
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-09"
   },
   "pricing": {
     "value": {
       "freeTier": true,
-      "summary": "Free models allow 50 requests per day at no cost without a payment card. Paid models draw from prepaid credits at provider list price plus a 5.5% purchase fee on Standard (8% on Business), with no minimum spend.",
+      "free": "Free models allow 50 requests a day with no card required.",
       "cardRequired": false,
-      "paidFrom": "Pay as you go"
+      "paidWhen": "When you use paid models or need more than 50 requests a day.",
+      "paidFrom": "Pay as you go",
+      "summary": "Free models include 50 requests a day, while paid models run pay as you go at provider list price plus a 5.5% purchase fee."
     },
     "source": "https://openrouter.ai/pricing",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": "Free model limits rise to 1,000 requests per day after purchasing $10 of credits. Paid models use provider limits."
+    "fetchedAt": "2026-12-09",
+    "confidence": "docs"
   },
   "steps": {
     "value": [
@@ -51,37 +50,30 @@
     "confidence": "observed"
   },
   "related": [
-    "openai",
-    "deepseek",
     "groq",
-    "together"
+    "together",
+    "fireworks",
+    "deepinfra"
   ],
-  "evidence": [
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
     {
-      "url": "https://openrouter.ai/pricing",
-      "quote": "Free models are capped at 20 requests per minute and 50 per day, rising to 1,000 per day once your account has bought at least $10 of credits."
+      "q": "Is the OpenRouter API free?",
+      "a": "Yes. OpenRouter offers a free tier with 50 requests a day on free models, with no payment card required."
     },
     {
-      "url": "https://openrouter.ai/pricing",
-      "quote": "OpenRouter's fee is charged when you buy credits, 5.5% on Standard and 8% on Business, never on individual requests."
+      "q": "How much does the OpenRouter API cost?",
+      "a": "Free models cost nothing for up to 50 requests a day. Paid models run at provider list price plus a 5.5% purchase fee when you buy credits."
     },
     {
-      "url": "https://openrouter.ai/pricing",
-      "quote": "Routing/fallback can automatically try alternative models, and an attempt that errors is not charged for its model tokens under Zero Completion Insurance ."
-    },
-    {
-      "url": "https://openrouter.ai/pricing",
-      "quote": "Standard and Business have no minimums and no lock-in. You pay only for what you use."
-    },
-    {
-      "url": "https://openrouter.ai/pricing",
-      "quote": "Standard and Business: credit and debit cards, AliPay, and crypto (USDC). Enterprise: invoicing and purchase orders through sales."
-    },
-    {
-      "url": "https://openrouter.ai/docs/api-reference/authentication",
-      "quote": "We recommend setting a credit limit on every key. A key with no limit lets a leaked key or a runaway agent spend your entire balance, including any auto top-ups."
+      "q": "How long does it take to get an OpenRouter API key?",
+      "a": "Once you have an account, it is 6 short steps in the dashboard, or one command: `keystand get openrouter`."
     }
   ],
-  "review": "pending",
-  "drafted": "gemini-swarm 2026-12-05"
+  "seo": {
+    "title": "OpenRouter API key: free tier, pricing and how to get one",
+    "description": "Get an OpenRouter API key with a free tier on select models, or pay as you go. Keystand runs one command to create your key and save it to your app.",
+    "h1": "OpenRouter API key"
+  }
 }

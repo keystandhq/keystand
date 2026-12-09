@@ -3,41 +3,40 @@
   "site": "firecrawl",
   "name": "Firecrawl",
   "category": "search",
-  "what": "Web crawling, scraping, and search API that converts websites into clean markdown or structured data.",
+  "what": "Firecrawl turns any website into clean markdown or structured data for AI agents.",
   "story": {
     "by": null,
     "paragraphs": [
-      "Most web scrapers return messy HTML that fills context windows with noise. Firecrawl takes a URL, renders dynamic JavaScript, and returns clean markdown or structured JSON. It combines web search, full crawls, and browser actions under one roof, letting agents read any page directly.",
-      "Starting out costs nothing: the free plan gives you 1,000 credits every month with no credit card required. Each basic scrape or crawl uses 1 credit, while search costs 2 credits per 10 results. The ceiling on the free tier is tight at 2 concurrent requests and 10 requests a minute on scrape. If you need more room, the Hobby plan starts at $16 a month billed annually, or $19 billed monthly, with 5,000 credits and 5 concurrent requests.",
-      "You handle the account setup yourself: Keystand never pays on your behalf. Once you are logged in, running `keystand get firecrawl` opens your dashboard, creates a new team API key, and places `FIRECRAWL_API_KEY` directly into your .env file or vault. Your tools get access without your agent ever handling the raw credentials."
+      "Web scrapers often return cluttered HTML that fills context with noise. Firecrawl renders dynamic JavaScript and turns any page into clean markdown or structured data, combining web search and crawling under one roof.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Once signed in, running `keystand get firecrawl` opens your dashboard, creates the key, and saves it to your .env or vault so your agent never sees it."
     ],
     "sources": [
-      "https://firecrawl.dev/pricing",
-      "https://docs.firecrawl.dev/introduction",
-      "https://docs.firecrawl.dev/dashboard"
+      "https://www.firecrawl.dev/pricing",
+      "https://docs.firecrawl.dev/introduction"
     ],
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-08"
   },
   "ideas": {
     "value": [
-      "Crawl developer documentation and extract it into clean markdown files for agent context.",
-      "Search the web for recent product updates and extract structured JSON records from the top results.",
-      "Automate a multi-step research workflow that searches a topic, scrapes matching pages, and feeds clean text into an LLM."
+      "Crawl a documentation site and convert every page into clean markdown.",
+      "Search the web and extract structured data from the top results.",
+      "Scrape dynamic web pages and feed the clean text into an AI research assistant."
     ],
     "source": "draft",
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-08"
   },
   "pricing": {
     "value": {
       "freeTier": true,
-      "summary": "Free tier offers 1,000 credits every month with no credit card required. Paid plans start with Hobby at $16 per month billed annually (or $19 billed monthly) for 5,000 credits. Basic scrape and crawl cost 1 credit per page, while search costs 2 credits per 10 results.",
+      "free": "1,000 credits every month with no credit card required.",
       "cardRequired": false,
-      "paidFrom": "$16/month"
+      "paidWhen": "When you need more than 1,000 credits a month, or want to upgrade beyond the free plan.",
+      "paidFrom": "$16/month",
+      "summary": "You get 1,000 free credits every month with no card required, and paid plans start at $16 a month."
     },
-    "source": "https://firecrawl.dev/pricing",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": "Limits on the Free tier include 2 concurrent requests, with rate limits of 10 requests per minute on scrape, map, and search."
+    "source": "https://www.firecrawl.dev/pricing",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
   },
   "steps": {
     "value": [
@@ -51,48 +50,30 @@
     "confidence": "observed"
   },
   "related": [
+    "apify",
     "tavily",
     "exa",
-    "perplexity"
+    "spider"
   ],
-  "evidence": [
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
     {
-      "url": "https://firecrawl.dev/pricing",
-      "quote": "Free tier 1,000 credits every month, refreshed monthly, no credit card required."
+      "q": "Is the Firecrawl API free?",
+      "a": "Yes. Firecrawl offers a free plan with 1,000 credits every month and no credit card required."
     },
     {
-      "url": "https://firecrawl.dev/pricing",
-      "quote": "Entry plan Hobby: $19/month billed monthly, or $16/month billed annually, for 5,000 credits per month (2,500 searches or 5,000 pages scraped)."
+      "q": "How much does the Firecrawl API cost?",
+      "a": "The free tier includes 1,000 credits every month. Paid plans start at $16 a month billed annually (or $19 billed monthly) for 5,000 credits."
     },
     {
-      "url": "https://firecrawl.dev/pricing",
-      "quote": "Credit unit 1 credit = 1 page on a basic scrape or crawl, and 1 credit per Map call. Search costs 2 credits per 10 results;"
-    },
-    {
-      "url": "https://firecrawl.dev/pricing",
-      "quote": "Concurrent browsers Concurrent browsers set how many pages render at the same time. 2 5 25 50 100 Custom"
-    },
-    {
-      "url": "https://firecrawl.dev/pricing",
-      "quote": "Rate limit, /scrape, /map and /search Your team gets this many requests a minute for each endpoint. 10 / min 100 / min"
-    },
-    {
-      "url": "https://docs.firecrawl.dev/introduction",
-      "quote": "Firecrawl is an API service that takes a URL, crawls it, and converts it into clean markdown or structured data."
-    },
-    {
-      "url": "https://docs.firecrawl.dev/introduction",
-      "quote": "Handles the hard parts : JavaScript rendering, retries and dynamic content, and it respects robots.txt."
-    },
-    {
-      "url": "https://docs.firecrawl.dev/dashboard",
-      "quote": "From the API Keys page you can create, view, and revoke API keys for your team."
-    },
-    {
-      "url": "https://docs.firecrawl.dev/dashboard",
-      "quote": "Your account must always have at least one active API key, so to revoke a key you will need to create a new one first."
+      "q": "How long does it take to get a Firecrawl API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get firecrawl`."
     }
   ],
-  "review": "pending",
-  "drafted": "gemini-swarm 2026-12-05"
+  "seo": {
+    "title": "Firecrawl API key: free tier, pricing and how to get one",
+    "description": "Firecrawl has a free tier with 1,000 credits every month. Paid plans start at $16/month. Get your API key in one command with keystand get firecrawl.",
+    "h1": "Firecrawl API key"
+  }
 }

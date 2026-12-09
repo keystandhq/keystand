@@ -7,62 +7,62 @@
   "story": {
     "by": null,
     "paragraphs": [
-      "Mailgun focuses squarely on developer email delivery through REST APIs and SMTP relay. What sets it apart is domain-level isolation: rather than handing an application full control over the account, sending can be restricted to a domain sending key that only posts messages for one domain. That boundary keeps a project confined to its own sending address.",
-      "Testing is inexpensive, but tight: the free plan provides 100 emails per day and keeps logs for 1 day. Stepping up to real production traffic starts on the Basic plan at $15/mo for 10,000 emails per month. The trade-off is well worth it, since incoming routes and webhook tracking work right away without running an email server.",
-      "Keystand makes handing credentials to local tools safe and quick. You create the Mailgun account and verify your domain. When your coding agent needs credentials, running `keystand get mailgun` opens the dashboard in your browser, creates the key, and writes `MAILGUN_API_KEY` straight to your environment file while keeping the secret away from the agent's prompt."
+      "Mailgun handles application email delivery and incoming message routing without managing your own mail servers. The trade-off is clear: the free plan caps sending at 100 emails per day, but you get webhooks and delivery tracking right away.",
+      "Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. When your tools need access, `keystand get mailgun` opens the site in your browser, creates the key, and saves it to your .env or vault so your AI agent never sees it."
     ],
     "sources": [
-      "https://mailgun.com/pricing",
+      "https://www.mailgun.com/pricing/",
       "https://documentation.mailgun.com/docs/mailgun/api-reference/mg-auth"
     ],
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-08"
   },
   "ideas": {
     "value": [
-      "Ask your coding agent: \"Wire up transactional welcome emails using the Mailgun Node SDK and `MAILGUN_API_KEY`.\"",
-      "Build an inbound email webhook handler that receives incoming messages and forwards them to a Slack channel.",
-      "Set up automated password reset notifications using domain sending keys restricted to your verified domain."
+      "Send transactional welcome emails and password reset links from your application.",
+      "Receive and parse inbound support emails using routes and webhooks.",
+      "Track email deliveries, bounces, and click events in real time."
     ],
     "source": "draft",
-    "fetchedAt": "2026-12-05"
+    "fetchedAt": "2026-12-08"
   },
   "pricing": {
     "value": {
       "freeTier": true,
-      "summary": "Free plan includes 100 emails per day, 1 custom sending domain, and 1 day log retention. Basic plan starts at $15/mo for 10,000 emails per month with 5 inbound routes.",
+      "free": "100 emails per day and 1 custom sending domain.",
       "cardRequired": null,
-      "paidFrom": "$15/mo"
+      "paidWhen": "When you need more than 100 emails per day or need 10,000 emails per month.",
+      "paidFrom": "$15/mo",
+      "summary": "Free for 100 emails per day, then paid plans start at $15/mo for 10,000 emails per month."
     },
-    "source": "https://mailgun.com/pricing",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": null
+    "source": "https://www.mailgun.com/pricing/",
+    "fetchedAt": "2026-12-08",
+    "confidence": "docs"
   },
   "steps": null,
   "related": [
-    "resend",
-    "sendgrid",
     "postmark",
-    "twilio"
+    "resend",
+    "sendgrid"
   ],
-  "evidence": [
+  "review": "approved",
+  "drafted": "gemini-swarm 2026-12-05",
+  "faq": [
     {
-      "url": "https://mailgun.com/pricing",
-      "quote": "100 \r\n emails/day included \r\n Try for free \r\nFeatures include: \r\n 100 emails per day \r\n Ticket support \r\n RESTful email APIs and SMTP relay \r\n 1 custom sending domain"
+      "q": "Is the Mailgun API free?",
+      "a": "Yes. Mailgun offers a free plan that includes 100 emails per day and 1 custom sending domain."
     },
     {
-      "url": "https://mailgun.com/pricing",
-      "quote": "Basic \r\n Starting at \r\n $ 15 /mo \r\n 10,000 \r\n emails/mo included \r\n Get started \r\nFeatures include: \r\n No daily email limit"
+      "q": "How much does the Mailgun API cost?",
+      "a": "Paid plans start at $15/mo for 10,000 emails per month on the Basic plan."
     },
     {
-      "url": "https://mailgun.com/pricing",
-      "quote": "Customizable dashboard New \r\n 1 day log retention \r\n 5 inbound routes \r\n Extra emails & validations"
-    },
-    {
-      "url": "https://documentation.mailgun.com/docs/mailgun/api-reference/mg-auth",
-      "quote": "Domain Sending Keys are API keys that only allow sending messages via a POST call on /messages and /messages.mime endpoints for the domain in which they are created for."
+      "q": "How long does it take to get a Mailgun API key?",
+      "a": "Once you have an account, it is 5 short steps in the dashboard, or one command: `keystand get mailgun`."
     }
   ],
-  "review": "pending",
-  "drafted": "gemini-swarm 2026-12-05"
+  "seo": {
+    "title": "Mailgun API key: free tier, pricing and how to get one",
+    "description": "Mailgun offers a free plan with 100 emails per day, with paid plans starting at $15/mo. Run keystand get mailgun to create your API key in one command.",
+    "h1": "Mailgun API key"
+  }
 }
