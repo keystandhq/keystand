@@ -223,6 +223,41 @@ Deno.test("v2: the same rules on aria/text/CSS alternatives, keystand textRe, op
   assertEquals(hardened(v2With({ type: "click", selectors: [["aria/Create API key"], ["#new-key"]] })), []);
 });
 
+Deno.test("lint: a CSS state test ([disabled], :disabled) is not destructive wording; real destructive words still are", () => {
+  // a created key shown in a disabled input (qdrant) reads fine, in v1 selectors and v2 CSS alternatives
+  for (
+    const sel of [
+      "[role='dialog'] input[disabled]",
+      "input[ disabled ]",
+      "input[aria-disabled='true']",
+      'input[disabled="disabled"]',
+      "input:disabled",
+      "button:not(:disabled)",
+    ]
+  ) {
+    assertEquals(hardened(v1With({ action: "fill", selector: sel, value: "{label}" })), [], `v1 ${sel}`);
+    assertEquals(hardened(v2With({ type: "click", selectors: [[sel]] })), [], `v2 ${sel}`);
+  }
+  // destructive words in values, classes, ids, other attributes or visible names are still refused
+  for (
+    const sel of [
+      "button[aria-label*='Delete']",
+      "button[data-action=disable]",
+      "[data-action='disabled']",
+      ".disable-key",
+      "#revoke",
+      "[disabled-by] .delete",
+      "input:disabled + button.remove",
+    ]
+  ) {
+    assert(v1With({ action: "click", selector: sel }).some((e) => e.includes("destructive wording")), `v1 ${sel}`);
+    assert(v2With({ type: "click", selectors: [[sel]] }).some((e) => e.includes("destructive wording")), `v2 ${sel}`);
+  }
+  // aria/ and text/ names are labels, not selectors: "Disabled" there is still destructive wording
+  assert(v2With({ type: "click", selectors: [["aria/Disabled"]] }).some((e) => e.includes("destructive wording")));
+  assert(v1With({ action: "click", text: "[disabled]" }).some((e) => e.includes("destructive wording")));
+});
+
 Deno.test("signIn: optional and strict, in v1 and v2 (docs/agent-sign-in.md)", async () => {
   const withSi = async (si: unknown) => ({ ...(await full()), signIn: si });
   for (const si of [{ sso: ["google", "github"] }, { emailCode: { from: "example.com", since: 10 } }]) {

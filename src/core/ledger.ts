@@ -290,19 +290,33 @@ export function listText(entries: Entry[], filtered: boolean, today?: Date, vaul
   return out;
 }
 
+// Tags: a display and filter view over what the ledger already records (the key's history events and its
+// `source`), computed when a list is shown and never written to the ledger. A row may also carry explicit `tags`
+// (short lowercase words). Nothing is guessed from the site's name.
 export const TAG_LABELS: Record<string, string> = {
   sign_in: "signed in",
-  sign_up: "signed up",
-  accept_terms: "terms accepted",
-  basic_consent: "basic consent",
+  sso: "provider sign-in",
   sso_google: "google sso",
   sso_github: "github sso",
-  sso_apple: "apple sso",
-  email_code: "email verified",
-  two_part: "key pair",
+  sso_microsoft: "microsoft sso",
+  email_code: "email code",
+  magic_link: "magic link",
+  autofill: "browser-filled password",
+  accept_terms: "terms accepted",
+  basic_consent: "basic consent",
+  broad_consent: "broad consent",
+  auto_approved: "approved by setting",
   autonomous: "api-created",
-  sudo_prompt: "re-authenticated",
 };
+const TAG_RE = /^[a-z][a-z0-9_]{0,31}$/;
+const SIGNIN_ROUTE_TAGS: Record<string, string> = {
+  sso: "sso",
+  chooser: "sso",
+  "email-code": "email_code",
+  "magic-link": "magic_link",
+  autofill: "autofill",
+};
+const CONSENT_PROVIDER_RE = /\s(google|github|microsoft)$/;
 
 export function humanTag(tag: string): string {
   return TAG_LABELS[tag] || tag.replace(/_/g, " ");
@@ -311,51 +325,27 @@ export function humanTag(tag: string): string {
 export function tagsOf(entry: Entry): string[] {
   const tags = new Set<string>();
   if (Array.isArray(entry.tags)) {
-    for (const t of entry.tags) if (typeof t === "string") tags.add(t);
+    for (const t of entry.tags) if (typeof t === "string" && TAG_RE.test(t)) tags.add(t);
   }
-  // Derive tags from history / provenance / origin / source / site
-  if (entry.source === "api") tags.add("autonomous");
-  if (entry.site === "polar" && entry.origin === "created") tags.add("autonomous");
-
-  // If created via browser drive or extension on known SSO sites
-  const ssoGoogleSites = [
-    "linear",
-    "apify",
-    "railway",
-    "e2b",
-    "trigger-dev",
-    "airtable",
-    "composio",
-    "appwrite",
-    "logfire",
-  ];
-  if (entry.origin === "created" && ssoGoogleSites.includes(entry.site)) {
-    tags.add("sign_in");
-    tags.add("sso_google");
-    if (["linear", "apify", "appwrite", "trigger-dev"].includes(entry.site)) {
-      tags.add("sign_up");
+  if (entry.source === "api") tags.add("autonomous"); // made through the site's API (src/helper/apimint.ts)
+  // history events are {at, machine, event, detail} (facts.event(); sign-in details from signin.history())
+  for (const ev of Array.isArray(entry.history) ? entry.history : []) {
+    if (!ev || typeof ev !== "object" || Array.isArray(ev)) continue;
+    const kind = typeof ev.event === "string" ? ev.event : "";
+    const det = typeof ev.detail === "string" ? ev.detail : "";
+    if (kind === "signin") {
+      const [route, outcome] = det.split(" ");
+      if (outcome !== "ok") continue; // a stopped sign-in signed nobody in
+      tags.add("sign_in");
+      if (SIGNIN_ROUTE_TAGS[route]) tags.add(SIGNIN_ROUTE_TAGS[route]);
+    } else if (kind === "terms accepted") {
       tags.add("accept_terms");
-    }
-  }
-
-  for (const ev of entry.history || []) {
-    if (Array.isArray(ev) && ev.length >= 2) {
-      const kind = String(ev[0] || "");
-      const det = String(ev[1] || "");
-      if (kind === "signin") {
-        tags.add("sign_in");
-        if (det.includes("google")) tags.add("sso_google");
-        else if (det.includes("github")) tags.add("sso_github");
-        else if (det.includes("apple")) tags.add("sso_apple");
-        else if (det.includes("email") || det.includes("code")) tags.add("email_code");
-        else if (det.includes("passkey")) tags.add("passkey");
-      } else if (kind === "terms accepted") {
-        tags.add("accept_terms");
-      } else if (kind === "consent accepted") {
-        tags.add("basic_consent");
-      } else if (kind === "minted" && det.includes("api")) {
-        tags.add("autonomous");
-      }
+    } else if (kind === "consent accepted") {
+      tags.add(det.startsWith("(basic identity)") ? "basic_consent" : "broad_consent");
+      const p = det.match(CONSENT_PROVIDER_RE);
+      if (p) tags.add(`sso_${p[1]}`);
+    } else if (kind === "mint approved by setting") {
+      tags.add("auto_approved");
     }
   }
   return [...tags].sort();

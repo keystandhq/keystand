@@ -183,6 +183,10 @@ export const REF: Record<string, Ref> = {
       ["--perm p", "Only keys recorded with these permissions."],
       ["--scope k=v", "Only keys recorded with this scope."],
       ["--label glob", "Only keys whose label matches (`'ci-*'`)."],
+      [
+        "--tag t",
+        "Only keys with this tag, read from the key's history: `sign_in`, `accept_terms`, `email_code`, `autonomous`… (or the shown form, `'terms accepted'`).",
+      ],
       ["--local", "Only this machine's keys; skip the ones known from vault facts."],
       ["--long", "With `--json`: add each key's lifecycle flags (expiring, unused, no local copy…)."],
       J,

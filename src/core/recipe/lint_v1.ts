@@ -423,13 +423,20 @@ export const RISKY_UI_RE = new RegExp(
 /** NO_EXPIRY_RE with Python's case folding (see pyI). */
 export const noExpiry = (s: string) => NO_EXPIRY_RE.test(pyI(s));
 
+// A CSS selector's element-state tests ([disabled], [aria-disabled], :disabled) read a control's state, they don't
+// name an action: a created key is often shown in a disabled input. Only these exact forms are dropped before the
+// destructive-word test; attribute values, classes and ids ([aria-label*=Delete], .disable-btn) are still checked.
+const CSS_STATE_RE_G =
+  /\[\s*(?:aria-)?disabled\s*(?:=\s*(?:"(?:true|false|disabled)?"|'(?:true|false|disabled)?'|true|false|disabled)\s*)?\]|:disabled(?![\w-])/giu;
+
 /** The checks on the words a step clicks/types (shared by v1 and v2 steps). */
 export function wordRules(c: Ctx, words: [string, string][], isSelector: (where: string) => boolean): void {
   for (const [where, t] of words) {
     if (INVISIBLE_RE.test(t)) c.E.push(`${where}: contains invisible or direction-changing characters`);
     const folded = pyI(foldConfusables(t));
-    if (DESTRUCTIVE_RE.test(folded)) c.E.push(`${where}: destructive wording ('${t}') outside revoke`);
-    else if (RISKY_UI_RE.test(folded)) {
+    if (DESTRUCTIVE_RE.test(isSelector(where) ? folded.replace(CSS_STATE_RE_G, " ") : folded)) {
+      c.E.push(`${where}: destructive wording ('${t}') outside revoke`);
+    } else if (RISKY_UI_RE.test(folded)) {
       c.E.push(
         `${where}: targets a risky area ('${t}': members, billing, webhooks, ownership, security, sign-out) outside revoke`,
       );

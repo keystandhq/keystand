@@ -805,7 +805,11 @@
       ],
       "reviewed": "2026-12-09",
       "evidence": [
-        "https://cloud.qdrant.io/"
+        "https://cloud.qdrant.io/",
+        "https://qdrant.tech/documentation/cloud/authentication/"
+      ],
+      "docs": [
+        "qdrant.tech"
       ]
     },
     "weaviate": {

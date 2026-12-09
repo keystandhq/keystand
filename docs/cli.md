@@ -93,6 +93,9 @@ keystand list [--json] [--perm p] [--scope k=v] [--label glob] | import [--label
                                      # ledger (destinations, pending, expiry, last check, perms); import = Keychain + ledger (Keychain off: the chosen stores that can read it back, else exit 2)
 keystand list --check                  # check every key first (through the helper), then list
 keystand list [--local]                # also keys known only from vault facts ("read from 1Password"; --json: fromVaults)
+keystand list --tag sign_in            # tags are read from the key's history and source, never stored: sign_in, sso,
+                                     # sso_google, email_code, magic_link, accept_terms, basic_consent, auto_approved,
+                                     # autonomous (api-created); the human form works too ("terms accepted")
 keystand check [<id>|<site>] [--json]  # validity via the recipe's check endpoint -> ledger validity/checkedAt
                                      # (invalid only after two "unauthorised" answers 10+ min apart: checkFailedAt)
                                      # also keys known only from vault facts (readFrom); writes back only invalid -> live

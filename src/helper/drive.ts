@@ -264,6 +264,7 @@ export async function deliverReadKey(h: Helper, s: Session, b: Obj, r: Obj): Pro
     }
     s.mintAt = undefined; // one mint click, one key
     s.mintApproval = null;
+    s.signinEvents = undefined; // they belong to this key's history, not the next one's
     return [200, { ok: ["ok", "partial"].includes(res.status), result: res }];
   } catch (x) {
     if (x instanceof ConfigError || x instanceof InvalidIdent || x instanceof StoreError) {

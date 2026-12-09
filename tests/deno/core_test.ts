@@ -171,44 +171,52 @@ Deno.test("generated files are up to date (extension/snapshot.js, src/generated/
   assertEquals(await Deno.readTextFile(`${ROOT}/src/generated/sites.ts`), g.sites, "run deno task compile");
 });
 
-Deno.test("ledger: tags derivation, human formatting, and tag filtering", () => {
-  const e1 = {
-    id: "test1",
-    site: "polar",
-    origin: "created",
-    source: "api",
-  };
+Deno.test("ledger: tags come from the key's own history and source, never the site's name; display and filter", () => {
+  const ev = (event: string, detail?: string) => ({ at: "2026-12-09T00:00:00+00:00", machine: "m", event, detail });
+  const e1 = { id: "test1", site: "polar", origin: "created", source: "api" };
   const e2 = {
     id: "test2",
     site: "linear",
     origin: "created",
     history: [
-      ["signin", "sso ok google"],
-      ["terms accepted", "terms ok"],
+      ev("minted"),
+      ev("signin", "sso ok"),
+      ev("consent accepted", "(basic identity) linear google"),
+      ev("terms accepted", "linear https://linear.app/terms"),
+      ev("mint approved by setting", "(trusted)"),
     ],
   };
-  const e3 = {
-    id: "test3",
-    site: "somewhere",
-    origin: "imported",
+  // a created key on a site that often uses SSO, with no sign-in in its history: no sign-in tags
+  const e3 = { id: "test3", site: "linear", origin: "created" };
+  // a stopped sign-in signed nobody in; malformed events and explicit junk tags are ignored
+  const e4 = {
+    id: "test4",
+    site: "x",
+    tags: ["pinned", "Bad Tag", 7, "x".repeat(40)],
+    history: [ev("signin", "email-code stopped (captcha)"), ["signin", "sso ok"], null],
   };
 
-  const tags1 = ledger.tagsOf(e1);
-  assertEquals(tags1.includes("autonomous"), true);
+  assertEquals(ledger.tagsOf(e1), ["autonomous"]);
   assertEquals(ledger.humanTag("autonomous"), "api-created");
-
-  const tags2 = ledger.tagsOf(e2);
-  assertEquals(tags2.includes("sign_in"), true);
-  assertEquals(tags2.includes("sso_google"), true);
-  assertEquals(tags2.includes("accept_terms"), true);
+  assertEquals(ledger.tagsOf(e2), ["accept_terms", "auto_approved", "basic_consent", "sign_in", "sso", "sso_google"]);
+  assertEquals(ledger.tagsOf(e3), []);
+  assertEquals(ledger.tagsOf(e4), ["pinned"]);
+  assertEquals(ledger.tagsOf({ history: [ev("signin", "email-code ok")] }), ["email_code", "sign_in"]);
   assertEquals(ledger.humanTag("accept_terms"), "terms accepted");
   assertEquals(ledger.humanTag("sso_google"), "google sso");
+  assertEquals(ledger.humanTag("some_tag"), "some tag");
 
-  // Filter testing
-  const all = [e1, e2, e3];
-  assertEquals(ledger.filterEntries(all, { tag: "autonomous" }).length, 1);
-  assertEquals(ledger.filterEntries(all, { tag: "api-created" }).length, 1);
-  assertEquals(ledger.filterEntries(all, { tag: "accept_terms" }).length, 1);
-  assertEquals(ledger.filterEntries(all, { tag: "terms accepted" }).length, 1);
-  assertEquals(ledger.filterEntries(all, { tag: "nonexistent" }).length, 0);
+  const all = [e1, e2, e3, e4];
+  const ids = (tag: string) => ledger.filterEntries(all, { tag }).map((e) => e.id);
+  assertEquals(ids("autonomous"), ["test1"]);
+  assertEquals(ids("api-created"), ["test1"]);
+  assertEquals(ids("accept_terms"), ["test2"]);
+  assertEquals(ids("terms accepted"), ["test2"]);
+  assertEquals(ids("sign_in"), ["test2"]);
+  assertEquals(ids("nonexistent"), []);
+  // a view only: the rows are not changed (the ledger stores no derived tags)
+  assertEquals("tags" in e2, false);
+  const listed = ledger.listJson(all).keys as Record<string, unknown>[];
+  assertEquals(listed.find((k) => k.id === "test3")!.tags, undefined);
+  assertEquals(listed.find((k) => k.id === "test1")!.displayTags, ["api-created"]);
 });

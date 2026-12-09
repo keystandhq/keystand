@@ -4,7 +4,7 @@
 //   keystand recipe convert [files] [--out DIR] [--check]       v1 -> v2 (default: recipes/*.json -> recipes/v2/)
 //   keystand recipe import <recording.json> --site S --mint N [--read-prefix P] [--env-var V] [--out FILE]
 //   keystand recipe show <site> | recipe list [--json]
-//   keystand list [--json] [--perm p] [--scope k=v] [--label glob]
+//   keystand list [--json] [--perm p] [--scope k=v] [--label glob] [--tag t]
 // Phase 2 (src/cli/next.ts): serve | pair <code>|list|revoke | session start <site>|end | open <url> | snapshot |
 //   look | click <ref> | fill <ref> <value> | rows | info [site] | check [id] | recipe test <site> [--v2] |
 //   get <site> --dry-run | brief lint [files] | brief show <site> | feed pull | debug screenshot <file.png>
@@ -479,7 +479,7 @@ usage:
   keystand recipe show <site>
   keystand recipe probe-check <site>   (its check must refuse a made-up key: 401/403)
   keystand recipe list [--json]
-  keystand list [--check] [--json] [--perm p] [--scope k=v] [--label glob] [--local]   (+ keys known only from vault facts)
+  keystand list [--check] [--json] [--perm p] [--scope k=v] [--label glob] [--tag t] [--local]   (+ keys known only from vault facts)
   keystand adopt --from <store> [--json]   track the keys a vault holds, from their key facts (no row identity)
   keystand facts export <file> | facts import <file> [--json]   key facts + history between machines (no values)
   keystand setup [--json]             once per machine: helper + extension, approvals, telemetry, let your coding agent run keystand (a human at a terminal)

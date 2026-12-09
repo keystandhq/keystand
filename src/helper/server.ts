@@ -1006,7 +1006,8 @@ export class Helper {
     if (stale && r.data && typeof r.data === "object") r.data.warning = stale;
     if (cmd === "signin") {
       if (Array.isArray(r.data?.events)) {
-        s.signinEvents = [...(s.signinEvents ?? []), ...r.data.events];
+        // the extension's raw events (signin.history() validates them at readkey); bounded like history()'s cap
+        s.signinEvents = [...(s.signinEvents ?? []), ...r.data.events].slice(-20);
       }
       const res = signinResult(r.data, s);
       if (typeof res.sender === "string") await p3.noteCodeSender(this, s, res.sender);

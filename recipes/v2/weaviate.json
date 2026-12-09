@@ -25,13 +25,12 @@
       }
     },
     {
-      "type": "customStep",
-      "name": "keystand.mint",
-      "parameters": {
-        "selectors": [
-          ["aria/+ New key"],
-          ["text/+ New key"]
-        ],
+      "type": "click",
+      "selectors": [
+        ["aria/+ New key"],
+        ["text/+ New key"]
+      ],
+      "keystand": {
         "note": "Opens Create API Key dialog"
       }
     },
@@ -57,13 +56,14 @@
       }
     },
     {
-      "type": "click",
-      "selectors": [
-        ["aria/Create key"],
-        ["text/Create key"]
-      ],
-      "keystand": {
-        "note": "Submits dialog; key is shown once"
+      "type": "customStep",
+      "name": "keystand.mint",
+      "parameters": {
+        "selectors": [
+          ["aria/Create key"],
+          ["text/Create key"]
+        ],
+        "note": "Submits dialog; key is shown once (the mint: '+ New key' only opens the dialog)"
       }
     },
     {
@@ -74,12 +74,6 @@
       }
     }
   ],
-  "check": {
-    "url": "https://console.weaviate.cloud/v1/.well-known/openid-configuration",
-    "header": "Authorization",
-    "value": "Bearer {key}",
-    "note": "Weaviate Cloud REST endpoint; 200 on valid, 401 on invalid"
-  },
   "revoke": {
     "rowText": "{label} ({last4})",
     "rowButton": "Delete",
@@ -90,9 +84,9 @@
   "learnedBy": "maintainer",
   "learnedAt": "2026-12-09T00:00:00Z",
   "verified": {
-    "level": "minted",
+    "level": "canary",
     "at": "2026-12-09",
-    "notes": "Live: Google SSO sign-in, free tier database created (keystand-demo), API key creation flow walked; custom dialog components (Radix) cause intermittent dialog re-rendering during automated selection. Key not captured in this run."
+    "notes": "Live: Google SSO sign-in, free tier database created (keystand-demo), API key creation flow walked; custom dialog components (Radix) cause intermittent dialog re-rendering during automated selection. Key not captured in this run, so the level stays canary until a key is read. No check endpoint: the old one (console .well-known/openid-configuration) is public metadata that answers 200 to any key, and database keys are checked against the per-cluster host, which a recipe can't name."
   },
   "docs": ["https://weaviate.io/developers/weaviate/authentication"]
 }
