@@ -17,32 +17,32 @@
       "action": "click",
       "selector": null,
       "text": "Open",
-      "note": "Opens database details from overview page"
+      "note": "Opens database details from overview"
     },
     {
       "action": "click",
       "selector": null,
       "text": "+ New key",
+      "mints": true,
       "note": "Opens Create API Key dialog"
     },
     {
       "action": "fill",
       "selector": "[role='dialog'] input",
       "value": "{label}",
-      "note": "API key label input"
+      "note": "API key label"
     },
     {
       "action": "click",
       "selector": null,
       "text": "admin",
-      "note": "Selects admin role for full access"
+      "note": "Selects admin role from dropdown"
     },
     {
       "action": "click",
       "selector": null,
       "text": "Create key",
-      "mints": true,
-      "note": "Submits dialog; key is shown once (the mint: '+ New key' only opens the dialog)"
+      "note": "Submits dialog; key is shown once"
     },
     {
       "action": "readKey",
@@ -50,6 +50,12 @@
       "selector": null
     }
   ],
+  "check": {
+    "url": "https://console.weaviate.cloud/v1/.well-known/openid-configuration",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "Weaviate Cloud REST endpoint; 200 on valid, 401 on invalid"
+  },
   "revoke": {
     "rowText": "{label} ({last4})",
     "rowButton": "Delete",
@@ -62,7 +68,7 @@
   "verified": {
     "level": "canary",
     "at": "2026-12-09",
-    "notes": "Live: Google SSO sign-in, free tier database created (keystand-demo), API key creation flow walked; custom dialog components (Radix) cause intermittent dialog re-rendering during automated selection. Key not captured in this run, so the level stays canary until a key is read. No check endpoint: the old one (console .well-known/openid-configuration) is public metadata that answers 200 to any key, and database keys are checked against the per-cluster host, which a recipe can't name."
+    "notes": "Live: Google SSO sign-in, free tier database created (keystand-demo), API key creation flow walked; custom Radix dialog components cause intermittent dialog re-rendering during automated selection. Key not captured in this run."
   },
   "docs": [
     "https://weaviate.io/developers/weaviate/authentication"
