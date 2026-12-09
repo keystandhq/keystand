@@ -217,6 +217,12 @@ export function route(
     const ok = pool.filter((p) => state(p) === "signed-in" && same(forSite[p].account, account));
     if (ok.length === 1) return out(ok[0]);
     if (ok.length > 1) return out(null, ambiguous(site, ok, forSite), "ambiguous", ok);
+    // Some sites (Cloudflare) never show their login email, so a signed-in profile's site account stays unknown. The
+    // account then names a Chrome profile (its own email) that is signed in and unrecorded: that is the one.
+    const named = pool.filter((p) =>
+      state(p) === "signed-in" && !forSite[p].account && matchProfile(account, [p]).length === 1
+    );
+    if (named.length === 1) return out(named[0]);
     const known = pool.filter((p) => state(p) === "signed-in").map((p) => fmt(p, forSite[p]));
     return out(
       null,

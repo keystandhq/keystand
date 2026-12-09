@@ -159,6 +159,17 @@ const SRC_ROOT = (() => {
   }
 })();
 
+/** The checkout a compiled binary was built in (<checkout>/dist/keystand): without it a helper started from ~ finds no
+ * dev recipes and every site says "no recipe". null for an installed binary (not next to a checkout). */
+const EXEC_ROOT = (() => {
+  try {
+    const p = Deno.execPath();
+    return /(^|\/)keystand(-helper)?$/.test(p) ? join(p, "..", "..") : null;
+  } catch {
+    return null;
+  }
+})();
+
 interface World {
   home: string; // ~/.keystand (or an old ~/.keyrack / ~/.keygal this binary may not move)
   places: Places;
@@ -180,6 +191,7 @@ async function world(): Promise<World> {
   let repo: string | null = null;
   if (await isCheckout(SRC_ROOT)) repo = SRC_ROOT;
   else if (await isCheckout(Deno.cwd())) repo = Deno.cwd();
+  else if (await isCheckout(EXEC_ROOT)) repo = EXEC_ROOT;
   const dv = env("DEV");
   const dev = dv !== undefined
     ? !["", "0", "false", "no", "off"].includes(dv.trim().toLowerCase())
@@ -469,6 +481,7 @@ usage:
   keystand recipe rm <site> | recipe submit <site> | recipe pull [--snapshot DIR]
   keystand recipe bundle [--out dist] [--include-drafts] [--version YYYYMMDDHHMM] [--commit SHA]
   keystand cloudflare setup [--paste] [--account LOGIN|ACCOUNT] [--json]   the token creator (one per Cloudflare login)
+  keystand cloudflare ids [--account LOGIN] [--json]   the account ids Keystand can find; what the creator can read; pass ids with --scope account=ID zone=ID
   keystand get cloudflare [--preset wrangler | --perm p] [--scope k=v]   no --perm: the wrangler preset (+ CLOUDFLARE_ACCOUNT_ID)
   keystand gmail          the Python build's Gmail-API commands are not ported: it points to gmail-code
   keystand learn start <site> [--start-url U] [--domains D] | learn mint <ref> [--prefix P] | learn finish [--env-var V]

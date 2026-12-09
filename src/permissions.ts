@@ -81,6 +81,7 @@ export const CHECK_HOSTS: readonly string[] = [
   "api.voyageai.com",
   "api.z.ai",
   "console.neon.tech",
+  "console.weaviate.cloud",
   "generativelanguage.googleapis.com",
   "huggingface.co",
   "openrouter.ai",

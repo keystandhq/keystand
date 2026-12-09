@@ -145,3 +145,14 @@ Deno.test("settings: every trusted-defaults value loosens its setting (never the
     else if (name !== "sso_providers") assertEquals(v, name === "sso_popups" ? "on" : true, name);
   }
 });
+
+Deno.test("route: --account naming a profile whose site login the site never shows (Cloudflare) picks that signed-in profile", () => {
+  const d = doc(["cloudflare", A, null, "signed-in", "scan"], ["cloudflare", B, null, "signed-out", "scan"]);
+  assertEquals(go(d, { site: "cloudflare", account: A }).target, A);
+  // never a guess: the other profile is signed out; a name that matches nobody is still refused
+  assertEquals(go(d, { site: "cloudflare", account: B }).target, null);
+  assertEquals(go(d, { site: "cloudflare", account: C }).target, null);
+  // two signed-in profiles with unknown accounts: only the one the name matches
+  const d2 = doc(["cloudflare", A, null, "signed-in", "scan"], ["cloudflare", B, null, "signed-in", "scan"]);
+  assertEquals(go(d2, { site: "cloudflare", account: B }).target, B);
+});

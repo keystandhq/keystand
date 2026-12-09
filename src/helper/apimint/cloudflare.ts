@@ -937,17 +937,15 @@ export class Cloudflare {
       const hit = accts.filter((a) => a.name.toLowerCase() === want.toLowerCase());
       if (hit.length === 1) return hit[0].id;
       throw new CFError(
-        `no Cloudflare account named ${pyRepr(want)} visible to the token creator; pass ` +
-          "account=<account id> (`wrangler whoami` shows it)",
+        `no Cloudflare account named ${pyRepr(want)} visible to the token creator. ${ID_HELP}`,
       );
     }
     if (accts.length === 1) return accts[0].id;
     if (!accts.length) {
       throw new CFError(
         "Keystand can't list your Cloudflare accounts with the creator token and couldn't read one from " +
-          "dash.cloudflare.com in Chrome (is the helper running and the profile signed in?); pass " +
-          "--scope account=<account id> (`wrangler whoami` shows it) or re-run " +
-          "`keystand cloudflare setup --account <id>`",
+          "dash.cloudflare.com in Chrome (is the helper running and the profile signed in? see `keystand profiles`). " +
+          ID_HELP,
       );
     }
     throw new CFError(
@@ -968,7 +966,7 @@ export class Cloudflare {
     } catch (x) {
       if (!(x instanceof CFError)) throw x;
       throw new CFError(
-        `couldn't look up zone ${dom} (${x.message}); give the token creator Zone:Read, or pass zone=<zone id>`,
+        `couldn't look up zone ${dom} (${x.message}); this creator has no Zone Read. ${ID_HELP}`,
       );
     }
     const hit = (Array.isArray(res) ? res : []).filter((z: any) =>
@@ -976,7 +974,7 @@ export class Cloudflare {
     );
     if (!hit.length) {
       throw new CFError(
-        `zone ${dom} not found in that account (or the creator token can't read zones; pass zone=<zone id>)`,
+        `zone ${dom} not found in that account (or the creator token can't read zones). ${ID_HELP}`,
       );
     }
     return [hit[0].id, dom];
@@ -1654,6 +1652,13 @@ export function asResult(x: CFError): Record<string, any> {
   return result("error", { site: SITE, error: x.message });
 }
 
+/** Said by every error that stops on a missing Cloudflare id: the ids are public and any agent can pass them. */
+export const ID_HELP =
+  "Both ids are public. Pass them yourself: --scope account=<32-hex account id> --scope zone=<32-hex " +
+  "zone id> (or --scope zone=<domain> once the creator has Zone Read). `keystand cloudflare ids` prints the account " +
+  "ids it can find and how to read the zone id; the account id is also the first part of every " +
+  "dash.cloudflare.com/<id>/... address, and a zone's id is on its Overview page under API.";
+
 export const SETUP_STEPS =
   `Cloudflare: give Keystand a "token creator" token (once). Keystand uses it only to create, read back and
 delete the tokens you ask for; it stays in your recovery store and is never printed.
@@ -1852,6 +1857,59 @@ export async function cliSetup(cf: Cloudflare, o: {
     res.entry = (await cf.fl.ledger.get(res.key_id)) ?? res.entry;
   }
   return res;
+}
+
+/** `keystand cloudflare ids`: the Cloudflare ids Keystand can find without asking the human (account ids from the token
+ * creator or the dashboard) and what the creator can read, so an agent knows what to pass. Public ids only. */
+export async function cliIds(cf: Cloudflare): Promise<Record<string, any>> {
+  let e: Entry | null;
+  try {
+    e = await cf.creatorEntry(cf.want, []);
+  } catch (x) {
+    if (x instanceof CFError) return asResult(x);
+    throw x;
+  }
+  if (!e) {
+    return result("needs_human", {
+      site: SITE,
+      human: { who: "human", action: "keystand cloudflare setup (no Cloudflare token creator yet)" },
+      notes: [ID_HELP],
+    });
+  }
+  const tok = await cf.fl.readKey(e.id);
+  const c = tok ? cf.client(tok) : null;
+  let accounts = c ? await listAccounts(c) : [];
+  const listsAccounts = accounts.length > 0;
+  if (!accounts.length) accounts = await cf.detectFor(e);
+  let listsZones = false;
+  if (c) {
+    try {
+      await c.call("GET", "/zones?per_page=1");
+      listsZones = true;
+    } catch (x) {
+      if (!(x instanceof CFError)) throw x;
+    }
+  }
+  const notes: string[] = [];
+  if (!accounts.length) notes.push("no account id found. " + ID_HELP);
+  if (!listsZones) {
+    notes.push(
+      "this creator can't read zones, so pass --scope zone=<32-hex zone id> (zone=<domain> won't resolve). " +
+        "One-time fix by a person: `keystand cloudflare setup --paste` and add Zone > Zone > Read and " +
+        "Account > Account Settings > Read.",
+    );
+  }
+  return {
+    schema: "keystand.cloudflare-ids/1",
+    status: "ok",
+    site: SITE,
+    creator: e.id,
+    accounts,
+    creatorCanListAccounts: listsAccounts,
+    creatorCanReadZones: listsZones,
+    zoneIdHelp: "a zone's id is on its Overview page in the dashboard (right column, API); it is a public id",
+    notes,
+  };
 }
 
 /** A creator with no Cloudflare account recorded (it can't list them: the "Create additional tokens" template has

@@ -982,14 +982,22 @@ export const REF: Record<string, Ref> = {
     summary:
       "`cloudflare setup`: give Keystand its Cloudflare token creator, a token that may only make other tokens. One per Cloudflare login. Made in your browser, or pasted at a hidden prompt; kept only in the Keychain.",
     about:
-      "With it, `keystand get cloudflare` makes tokens through Cloudflare's API: with no `--perm`, a Wrangler-ready token (`--preset wrangler`); with `--perm` and `--scope`, exactly what you ask for. The real grant is read back and recorded. If the creator can't list your accounts, Keystand reads the account id from the Cloudflare dashboard in that Chrome profile (a background tab it closes again) and remembers it, so you never look the id up.",
+      "With it, `keystand get cloudflare` makes tokens through Cloudflare's API: with no `--perm`, a Wrangler-ready token (`--preset wrangler`); with `--perm` and `--scope`, exactly what you ask for. The real grant is read back and recorded. If the creator can't list your accounts, Keystand reads the account id from the Cloudflare dashboard in that Chrome profile (a background tab it closes again) and remembers it, so you never look the id up.\n\nWhen an id can't be found, you never have to stop: pass it. `--scope account=<32-hex account id> --scope zone=<32-hex zone id>` is always accepted (both are public ids; the account id is the first part of every dash.cloudflare.com address, a zone's id is on its Overview page under API). A zone given as a domain (`zone=example.com`) needs a creator with Zone Read. `keystand cloudflare ids` prints the account ids Keystand can find and says what this creator can and can't read.",
+    subs: [
+      ["cloudflare setup", "Make or paste the token creator."],
+      ["cloudflare ids", "The account ids Keystand can find, and whether the creator can read accounts and zones."],
+    ],
     flags: [
       ["--paste", "Paste a token you made yourself at a hidden prompt, instead of making one in the browser."],
       ["--account LOGIN|ACCOUNT", "Which Cloudflare login (or account) this creator is for, when you have several."],
       PROFILE,
       J,
     ],
-    examples: [["keystand cloudflare setup"], ["keystand cloudflare setup --paste --account LOGIN"]],
+    examples: [
+      ["keystand cloudflare setup --paste --account LOGIN"],
+      ["keystand cloudflare ids --json", "what to pass as --scope"],
+      ["keystand get cloudflare --perm dns:edit --scope account=ACCOUNT_ID --scope zone=ZONE_ID"],
+    ],
     exit: RESULT_EXIT,
     humanOnly: "`--paste` reads the token at a hidden prompt; only a person at a terminal can type it.",
     related: ["get", "perms", "revoke"],

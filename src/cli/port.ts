@@ -355,7 +355,11 @@ async function readHidden(promptText: string): Promise<Secret | null> {
  * creator, one per Cloudflare login. Made in the browser (the recipe; delivered only to the recovery store) or
  * pasted at a hidden prompt; verified, stored, its accounts recorded. */
 export async function cmdCloudflare(c: Ctx, pos: string[], f: Flags): Promise<number> {
-  if (pos[0] !== "setup") throw new UsageError("cloudflare setup [--paste] [--account LOGIN|ACCOUNT] [--json]");
+  if (pos[0] !== "setup" && pos[0] !== "ids") {
+    throw new UsageError(
+      "cloudflare setup [--paste] [--account LOGIN|ACCOUNT] [--json] | cloudflare ids [--account LOGIN] [--json]",
+    );
+  }
   const asJson = !!f["--json"];
   let fl;
   try {
@@ -383,6 +387,10 @@ export async function cmdCloudflare(c: Ctx, pos: string[], f: Flags): Promise<nu
     };
     // a creator that can't list accounts: read the account id from dash.cloudflare.com in its Chrome profile
     const detectAccounts = cloudflareDetector(c, str(f, "--profile") ?? env("PROFILE") ?? null);
+    if (pos[0] === "ids") {
+      const acct = account && account.includes("@") ? account : undefined;
+      return emit(c, await cf.cliIds(new cf.Cloudflare(fl, { detectAccounts, account: acct })), asJson);
+    }
     const res = await cf.cliSetup(new cf.Cloudflare(fl, { detectAccounts }), {
       browser,
       paste: !!f["--paste"],
