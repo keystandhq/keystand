@@ -538,11 +538,18 @@ export const REF: Record<string, Ref> = {
     summary:
       "Start or end a drive session: a Chrome tab of its own, bound to one site's domains, where `open`, `snapshot`, `click` and the rest work.",
     subs: [
-      ["session start <site>", "Open the session's work tab for this site."],
+      [
+        "session start <site> [--profile EMAIL]",
+        "Open the session's work tab for this site, in one Chrome profile chosen now (the one signed in to the site, or --profile). Every command in the session runs there.",
+      ],
       ["session", "Show the current session."],
       ["session end", "End it."],
     ],
     flags: [
+      [
+        "--profile EMAIL",
+        "At `session start`: the Chrome profile to run in (default: the one profile signed in to the site; if there are several, Keystand stops and asks). Also `KEYSTAND_PROFILE`. The session keeps it: later commands never pick another.",
+      ],
       ["--label L", "The name typed wherever a recipe step fills `{label}` (default: a dated `keystand-…` name)."],
       [
         "--domains a.com,b.com",

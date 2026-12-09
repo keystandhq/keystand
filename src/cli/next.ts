@@ -205,9 +205,11 @@ export async function cmdSession(c: Ctx, pos: string[], flags: Record<string, st
   const sub = pos[0];
   if (sub === "start") {
     const site = pos[1];
-    if (!site) throw new UsageError("session start <site> [--label L] [--domains a.com,b.com]");
+    if (!site) throw new UsageError("session start <site> [--label L] [--domains a.com,b.com] [--profile EMAIL]");
+    const profile = typeof flags["--profile"] === "string" ? flags["--profile"] : env("PROFILE");
     const r = await req(c, "POST", "/session/start", {
       site,
+      ...(profile ? { profile } : {}),
       ...(typeof flags["--session"] === "string" ? { session: flags["--session"] } : {}),
       ...(typeof flags["--label"] === "string" ? { label: flags["--label"] } : {}),
       // a site with no registry entry or recipe yet (learning it): the domains it may act on, this session only
@@ -218,6 +220,8 @@ export async function cmdSession(c: Ctx, pos: string[], flags: Record<string, st
       `session ${d.session}: ${d.site} (${d.domains.join(", ")}), {label} = ${d.label}, ${
         Math.round(d.expiresIn / 60)
       } min idle limit`,
+      ...(d.profile ? [`profile: ${d.profile} (every command in this session runs there)`] : []),
+      ...(d.warning ? [`  warning: ${d.warning}`] : []),
       "drive: keystand open <url on those domains> | snapshot | click <ref> | fill <ref> <value> | session end",
     ]);
   }
@@ -264,7 +268,10 @@ export async function cmdDrive(
 ): Promise<number> {
   const asJson = !!flags["--json"];
   const b: Obj = { cwd: Deno.cwd() }; // the project's .keystand.json may tighten the sign-in policy
+  // a session runs in the profile it started in, so a drive command needs no profile (a --profile naming another
+  // one is refused by the helper); only `info`, which has no session, takes KEYSTAND_PROFILE
   if (typeof flags["--profile"] === "string") b.profile = flags["--profile"];
+  else if (cmd === "info" && env("PROFILE")) b.profile = env("PROFILE");
   if (typeof flags["--epoch"] === "string") b.epoch = flags["--epoch"];
   if (typeof flags["--session"] === "string") b.session = flags["--session"]; // a named session: this agent's own tab
   if (cmd === "signin") {
@@ -301,6 +308,8 @@ export async function cmdDrive(
   }
   // prompt-injection §5.3: page text goes out inside the untrusted-data envelope (JSON too)
   const body = (cmd === "snapshot" || cmd === "look") && r[0] < 400 ? forAgent(r[1], cmd) : r[1];
+  // which Chrome profile ran it, on every browser command (stderr, so a snapshot or look on stdout stays clean)
+  if (!asJson && cmd !== "info" && typeof r[1]?.profile === "string") c.err(`profile: ${r[1].profile}`);
   return report(c, r[0], body, asJson, (d) => {
     if (d.status === "login") return loginLines(d);
     if (cmd === "signin") {
@@ -732,7 +741,7 @@ export async function cmdLearn(
         startUrl: s("--start-url"),
         domains: s("--domains"),
         label: s("--label"),
-        profile: s("--profile"),
+        profile: s("--profile") ?? env("PROFILE"),
         ...sess,
       });
       text = (d) => [

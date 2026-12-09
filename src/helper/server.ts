@@ -91,6 +91,9 @@ export interface Session {
   loginPatterns: string[];
   signIn?: Obj; // the recipe's signIn ({sso, emailCode}): which SSO counts as sign-in, the emailed-code sender
   label: string;
+  /** The Chrome profile this session runs in, chosen once at `session start` and never re-routed: every drive command
+   * in the session goes to it (null only when no extension was connected at start). */
+  profile?: string | null;
   typed: string[]; // values Keystand typed from a template in this session (snapshot showValues)
   expires: number;
   learn?: LearnState; // Phase 3: a learning session records every successful action as a v2 step
@@ -417,7 +420,13 @@ export class Helper {
   }
 
   // ---------- sessions ----------
-  async startSession(site: string, label?: string, name?: string, given?: unknown): Promise<Session | string> {
+  async startSession(
+    site: string,
+    label?: string,
+    name?: string,
+    given?: unknown,
+    want?: string | null,
+  ): Promise<Session | string> {
     if (!pyMatch(SITE_RE, site)) return "bad site name";
     if (name !== undefined) name = name.toLowerCase(); // --session Taylor-1 is taylor-1
     if (name !== undefined && !/^[a-z0-9][a-z0-9-]{0,31}$/.test(name)) {
@@ -451,10 +460,15 @@ export class Helper {
         `keystand session start ${site} --domains example.com[,other.com]`;
     }
     if (label !== undefined && fillProblem(label)) return `bad label: ${fillProblem(label)}`;
+    // the Chrome profile is chosen here, once (--profile, else the routing that never guesses); an ambiguous or
+    // unmatched choice stops the start with how to choose, instead of surfacing at some later command
+    const rt = await this.route(want ?? null, site);
+    if (rt.error) return rt.error;
     const today = new Date().toISOString().slice(0, 10).replaceAll("-", "");
     const s: Session = {
       id: name ?? randomHex(12), // a named session (--session NAME) lets parallel agents keep their own tab
       site,
+      profile: rt.target ?? null,
       domains,
       loginPatterns: Array.isArray(recipe?.loginPatterns) ? recipe!.loginPatterns : [],
       ...(signInOf(recipe?.signIn) ? { signIn: signInOf(recipe?.signIn)! } : {}),
@@ -730,6 +744,7 @@ export class Helper {
           typeof b.label === "string" ? b.label : undefined,
           typeof b.session === "string" && b.session ? b.session : undefined,
           b.domains === undefined ? undefined : b.domains,
+          typeof b.profile === "string" ? b.profile : null,
         );
         return typeof s === "string" ? json(400, { error: s }) : json(200, this.sessionView(s));
       }
@@ -853,6 +868,8 @@ export class Helper {
       domains: s.domains,
       ...(s.addedDomains ? { addedDomains: s.addedDomains } : {}),
       label: s.label,
+      profile: s.profile ?? null,
+      ...(s.profile && this.staleNote(s.profile) ? { warning: this.staleNote(s.profile) } : {}),
       expiresIn: Math.round((s.expires - Date.now()) / 1000),
     };
   }
@@ -949,7 +966,16 @@ export class Helper {
     // the sign-in policy for this profile and project, computed when the extension pulls the job (as for a get job);
     // the placeholder is deny: a job pulled without the recompute gets no sign-in
     args.policy = deny();
-    const rt = await this.route(want, s.site);
+    // a session never re-routes: it runs in the profile it started in (a --profile naming another one is refused,
+    // never followed; a pinned profile that is no longer connected is an error, never replaced by another)
+    if (s.profile && want && sites.matchProfile(want, [s.profile]).length !== 1) {
+      return tup(409, {
+        error: `this session runs in ${s.profile}, not '${want}'; end it (keystand session end) and start one ` +
+          `with --profile ${want}`,
+        kind: "session-profile",
+      });
+    }
+    const rt = await this.route(s.profile ?? want, s.site);
     if (rt.error) return tup(409, { error: rt.error, kind: rt.kind, profiles: rt.candidates });
     if (!rt.target) return tup(409, { error: "no paired Keystand extension is connected" });
     if (args.mint) this.inflightMint++;
@@ -1004,6 +1030,8 @@ export class Helper {
     if (r.data && typeof r.data === "object" && "tab" in r.data) r.data.tab = tabBlock(r.data.tab);
     const stale = rt.target ? this.staleNote(rt.target) : null;
     if (stale && r.data && typeof r.data === "object") r.data.warning = stale;
+    // which Chrome profile ran this command, on every answer (the CLI prints it as one line)
+    if (rt.target && r.data && typeof r.data === "object") r.data.profile = rt.target;
     if (cmd === "signin") {
       if (Array.isArray(r.data?.events)) {
         // the extension's raw events (signin.history() validates them at readkey); bounded like history()'s cap

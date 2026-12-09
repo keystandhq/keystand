@@ -445,7 +445,7 @@ const HELP = `keystand ${VERSION} (engine ${ENGINE})
 usage:
   keystand serve                      the helper on 127.0.0.1:8798
   keystand pair <code> | pair list | pair revoke <profile|--all>
-  keystand session start <site> [--label L] [--domains a.com,b.com] | session [status] | session end   [--session NAME]
+  keystand session start <site> [--label L] [--domains a.com,b.com] [--profile EMAIL] | session [status] | session end   [--session NAME]
   keystand open <url> | snapshot | look | click <ref> [--mint] | fill <ref> <value> | rows | info   (in a session)
   keystand signin [--route sso|email|autofill|auto] [--email-from S]   sign in on the session tab (policy-gated; keystand settings)
   keystand readkey [--prefix P] [--var V] [--env F] [--to T] [--label L]   the key the --mint click made -> stores
