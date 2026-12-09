@@ -641,11 +641,17 @@ export async function cmdPlan(
     }
     inputs.push(...parseList(text));
   }
-  if (!inputs.length) {
-    throw new UsageError("plan <site|VAR> [<site|VAR>...] [--file list.txt] [--profile EMAIL] [--json]");
-  }
   const profile = typeof flags["--profile"] === "string" ? flags["--profile"] : env("PROFILE") ?? null;
-  const p = await buildPlan(inputs, await gather(c, profile, deps));
+  const data = await gather(c, profile, deps);
+  if (flags["--all"]) { // every site Keystand knows: recipes and the access directory
+    const names = new Set<string>(Object.keys(data.access.access?.sites ?? {}));
+    for (const x of await listRecipes({ ...c.places, warn: () => {} })) names.add(x.site);
+    inputs.push(...[...names].sort());
+  }
+  if (!inputs.length) {
+    throw new UsageError("plan <site|VAR> [<site|VAR>...] | --all [--file list.txt] [--profile EMAIL] [--json]");
+  }
+  const p = await buildPlan(inputs, data);
   if (flags["--json"]) c.out(dumps(p, { indent: 2, ensureAscii: false }));
   else for (const l of renderText(p)) c.out(l);
   return p.status === "ok" ? 0 : 2;

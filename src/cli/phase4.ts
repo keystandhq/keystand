@@ -262,7 +262,11 @@ export const byHand = (site: string) =>
 export function withByHand(res: Obj, site: string): Obj {
   if (!["needs_human", "error"].includes(res.status) || res.candidates?.length || res.action === "manual") return res;
   res.byHand = { popup: `keystand add ${site} --browser`, terminal: `keystand add ${site}` };
-  res.notes = [...(res.notes ?? []), byHand(site)];
+  res.notes = [
+    ...(res.notes ?? []),
+    byHand(site),
+    `Next time, \`keystand plan ${site}\` (read-only) says what needs the human before a get starts.`,
+  ];
   return res;
 }
 

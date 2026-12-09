@@ -40,6 +40,8 @@ import * as pf from "./profiles.ts";
 import * as pick from "./pick.ts";
 import { cmdSettings } from "./settings.ts";
 import { cmdPlan } from "./plan.ts";
+import { renderAbout, START_HERE } from "./about.ts";
+import { helpJson, index, lookup, renderHelp } from "./help.ts";
 import { cmdAdd } from "./add.ts";
 import { cmdSetup } from "./setup.ts";
 import * as port from "./port.ts";
@@ -442,6 +444,7 @@ function cmdPermissions(): number {
 }
 
 const HELP = `keystand ${VERSION} (engine ${ENGINE})
+${START_HERE.join("\n")}
 usage:
   keystand serve                      the helper on 127.0.0.1:8798
   keystand pair <code> | pair list | pair revoke <profile|--all>
@@ -455,7 +458,7 @@ usage:
   keystand info <site> [--json]       what a key from the site can do (its brief)
   keystand brief lint [files] [--json] | brief show <site>
   keystand get <site> --dry-run [--var V] [--env F] [--to T] [--new] [--perm p] [--scope k=v] [--label L|--id ID]
-  keystand plan <site|VAR>... [--file list.txt] [--profile EMAIL] [--json]   before a batch of gets: which sites work end to end, what you do first (read-only)
+  keystand plan <site|VAR>...|--all [--file list.txt] [--profile EMAIL] [--json]   before a batch of gets: which sites work end to end, what you do first (read-only)
   keystand add <site> [--label L] [--account A] [--var V] [--to T] [--from-clipboard [--clear-clipboard] | --stdin | --browser [--wait SEC]] [--json]
                                       a key you have, typed at a prompt that shows nothing (never on the command line); --browser: the popup's paste box (safest)
   keystand check [<id>] [--json]      validity via each recipe's check endpoint
@@ -490,6 +493,8 @@ usage:
   keystand settings [--json] [--profile EMAIL] | settings set <name> <value> [--profile EMAIL] | settings set --all trusted-defaults | settings unset <name> --profile EMAIL|--all-profiles   sign-in and approval settings (mint_approval, revoke_approval, ...), globally or per Chrome profile (only you can loosen one)
   keystand profiles [--json] | profiles scan [site...] [--json] | profiles set <site> <profile> | profiles unset <site> [profile]
   keystand telemetry show [--json] | telemetry status [--json]   the anonymous usage events queued here and the exact JSON sent next; on/off and why (off: keystand settings set anonymous_telemetry off)
+  keystand help [<command>|--all] [--json]   the reference for a command (flags, examples, exit codes); <command> --help is the same
+  keystand about [--json]             what an agent needs first: where to start, exit codes, commands by purpose
   keystand skill-md                   print the agent skill (skills/keystand/SKILL.md)
   keystand licenses | permissions | --version`;
 
@@ -532,6 +537,20 @@ async function dispatch(argv: string[]): Promise<number> {
       return 0;
     }
     if (!cmd || a.flags["--help"] || cmd === "help") {
+      const word = cmd === "help" ? sub : cmd; // `help get`, `get --help`
+      if (cmd === "help" && a.flags["--all"]) {
+        out(index());
+        return 0;
+      }
+      const r = word ? lookup(word) : null;
+      if (r) {
+        out(a.flags["--json"] ? helpJson(word!, r) : renderHelp(word!, r));
+        return 0;
+      }
+      if (cmd === "help" && word) {
+        err(`keystand: no help for '${word}'. All commands: keystand help --all`);
+        return 1;
+      }
       out(HELP);
       return cmd ? 0 : 2;
     }
@@ -540,6 +559,10 @@ async function dispatch(argv: string[]): Promise<number> {
       return 0;
     }
     if (cmd === "permissions") return cmdPermissions();
+    if (cmd === "about") {
+      out(renderAbout(VERSION, ENGINE, !!a.flags["--json"]));
+      return 0;
+    }
     if (cmd === "skill-md") {
       out(SKILL_MD.trimEnd());
       return 0;

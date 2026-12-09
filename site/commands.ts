@@ -95,6 +95,10 @@ export const REF: Record<string, Ref> = {
     flags: [
       ["<site|VAR>…", "Sites (`openai`) or the env var names your app reads (`FAL_KEY`, `OPENAI_API_KEY`)."],
       ["--file F", "Read the list from a file: one site or variable name per line, `#` comments allowed."],
+      [
+        "--all",
+        "Every site Keystand knows (its recipes and the site directory): who needs you first, before you pick.",
+      ],
       PROFILE,
       J,
     ],
@@ -1122,6 +1126,28 @@ export const REF: Record<string, Ref> = {
       "The MCP server on stdio, so agents call Keystand as tools (`keystand_get`, `keystand_list`, …). No tool ever returns a key.",
     examples: [["claude mcp add keystand -- keystand mcp", "Claude Code"]],
     related: ["skill-md", "get"],
+  },
+  help: {
+    group: "mcp",
+    summary:
+      "The command reference in your terminal: what a command is for, its arguments and flags, examples, exit codes and related commands. It is read from the same source as these web pages, so the two always match.",
+    flags: [
+      ["<command>", "The command to explain (`keystand help get`). `keystand get --help` shows the same."],
+      ["--all", "One line for every command."],
+      J,
+    ],
+    examples: [["keystand help plan"], ["keystand help --all"]],
+    exit: [["0", "Shown."], ["1", "No such command."]],
+    related: ["about", "skill-md"],
+  },
+  about: {
+    group: "mcp",
+    summary:
+      "What an agent needs first, in one answer: where to start, what only a human does, what each exit code means and the commands by purpose. It reads nothing and needs no helper.",
+    flags: [J],
+    examples: [["keystand about --json", "keystand.about/1"]],
+    exit: [["0", "Always."]],
+    related: ["skill-md", "plan"],
   },
   "skill-md": {
     group: "mcp",
