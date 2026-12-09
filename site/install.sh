@@ -4,8 +4,10 @@
 #   curl -fsSL https://keystand.dev/install.sh | sh
 #
 # Downloads the archive for this OS and CPU from the latest GitHub release of indraneelk/keystand (or the one
-# KEYSTAND_VERSION names), checks its SHA-256 against the release's SHA256SUMS (no match, no install), and puts
-# keystand and keystand-helper into ~/.local/bin. It never uses sudo and never writes outside that folder.
+# KEYSTAND_VERSION names), checks the release's SHA256SUMS against the Keystand release key pinned below (an Ed25519
+# signature: `ssh-keygen -Y verify`, else `openssl pkeyutl -verify`; neither works, no install), checks the archive's
+# SHA-256 against SHA256SUMS (no match, no install), and puts keystand and keystand-helper into ~/.local/bin. It
+# never uses sudo and never writes outside that folder. Verifying by hand: SECURITY.md "Verifying Keystand".
 #
 #   KEYSTAND_VERSION=2.0.0      install that release instead of the latest (the only setting that changes what
 #                               is downloaded; the host is always https://github.com)
@@ -15,6 +17,12 @@
 set -eu
 
 REPO="indraneelk/keystand"
+# The release signing key keystand-release-1 (tools/release_sign.ts RELEASE_KEYS; `deno task release pins` prints
+# these two forms; tests/deno/release_sign_test.ts keeps them equal). Fingerprint
+# sha256:651b:34ee:eabf:d6d6:3583:423b:c700:70e7, OpenSSH SHA256:DNPc+b9nSfBCeIa7uZ7KmQD3l4PQzfLK942FaAraLw0.
+RELEASE_SSH_KEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIN9031sJ4Uh/YFAnk6u4xsjV8Cs6RdpXoOHfuwUb+V0Y"
+RELEASE_SPKI="MCowBQYDK2VwAyEA33TfWwnhSH9gUCeTq7jGyNXwKzpF2leg4d+7BRv5XRg="
+HELP_VERIFY="https://github.com/$REPO/blob/main/SECURITY.md#verifying-keystand"
 
 say() { printf '%s\n' "$*"; }
 die() {
@@ -27,11 +35,15 @@ main() {
   proto="=https"
   # Test only (tests/deno/install_test.ts): a fake release in a local folder. Honoured only with
   # KEYSTAND_INSTALL_TEST=1 and a file:// URL, never an http(s) host.
+  ssh_key=$RELEASE_SSH_KEY spki=$RELEASE_SPKI
   if [ "${KEYSTAND_INSTALL_TEST:-}" = 1 ] && [ -n "${KEYSTAND_INSTALL_TEST_BASE:-}" ]; then
     case "$KEYSTAND_INSTALL_TEST_BASE" in
       file:///*) base=$KEYSTAND_INSTALL_TEST_BASE proto="=file" ;;
       *) die "KEYSTAND_INSTALL_TEST_BASE must be a file:// URL" ;;
     esac
+    # ... signed by a throwaway test key (only together with the file:// release above)
+    ssh_key=${KEYSTAND_INSTALL_TEST_SSH_KEY:-$ssh_key}
+    spki=${KEYSTAND_INSTALL_TEST_SPKI:-$spki}
   fi
 
   [ -n "${HOME:-}" ] || die "HOME is not set"
@@ -67,6 +79,10 @@ main() {
 
   say "Installing Keystand $version ($target) into $dir"
   fetch "$url/SHA256SUMS" "$tmp/SHA256SUMS" || die "could not download SHA256SUMS for $version"
+  # Two signatures over SHA256SUMS by the same key; a missing one just leaves that verifier nothing to accept.
+  fetch "$url/SHA256SUMS.sig" "$tmp/SHA256SUMS.sig" 2> /dev/null || rm -f "$tmp/SHA256SUMS.sig"
+  fetch "$url/SHA256SUMS.ed25519" "$tmp/SHA256SUMS.ed25519" 2> /dev/null || rm -f "$tmp/SHA256SUMS.ed25519"
+  verify_sums "$tmp"
   fetch "$url/$archive" "$tmp/$archive" || die "could not download $archive"
 
   want=$(awk -v f="$archive" '{ n = $2; sub(/^\*/, "", n); if (n == f) print $1 }' "$tmp/SHA256SUMS")
@@ -165,6 +181,41 @@ latest_version() {
   fi
   [ -n "$v" ] || die "could not find the latest release (set KEYSTAND_VERSION)"
   printf '%s\n' "${v#v}"
+}
+
+# SHA256SUMS must carry a valid signature by the pinned release key, else nothing is installed (fail closed).
+# Either verifier accepting is enough: both check the same key. ssh-keygen -Y verify (OpenSSH >= 8.1) is on every
+# macOS since 10.15 and most Linux; openssl pkeyutl -rawin covers OpenSSL >= 1.1.1 (macOS's LibreSSL has no Ed25519).
+verify_sums() { # dir holding SHA256SUMS(.sig, .ed25519)
+  d=$1
+  tried=""
+  if [ -s "$d/SHA256SUMS.sig" ] && command -v ssh-keygen > /dev/null 2>&1; then
+    tried="ssh-keygen"
+    printf '%s namespaces="%s" %s\n' keystand-release keystand-release "$ssh_key" > "$d/allowed_signers"
+    if ssh-keygen -Y verify -f "$d/allowed_signers" -I keystand-release -n keystand-release \
+      -s "$d/SHA256SUMS.sig" < "$d/SHA256SUMS" > "$d/verify.log" 2>&1; then
+      say "Signature OK (SHA256SUMS, Keystand release key, checked with ssh-keygen)"
+      return 0
+    fi
+  fi
+  if [ -s "$d/SHA256SUMS.ed25519" ] && command -v openssl > /dev/null 2>&1; then
+    tried="${tried:+$tried and }openssl"
+    printf '%s\n' "-----BEGIN PUBLIC KEY-----" "$spki" "-----END PUBLIC KEY-----" > "$d/release.pem"
+    if openssl pkeyutl -verify -pubin -inkey "$d/release.pem" -rawin -in "$d/SHA256SUMS" \
+      -sigfile "$d/SHA256SUMS.ed25519" > "$d/verify.log" 2>&1; then
+      say "Signature OK (SHA256SUMS, Keystand release key, checked with openssl)"
+      return 0
+    fi
+  fi
+  if [ ! -s "$d/SHA256SUMS.sig" ] && [ ! -s "$d/SHA256SUMS.ed25519" ]; then
+    die "release $version has no signature (SHA256SUMS.sig); not installing. See $HELP_VERIFY"
+  fi
+  if [ -z "$tried" ]; then
+    die "needs ssh-keygen (OpenSSH 8.1 or later) or openssl (1.1.1 or later) to check the release signature; not installing. See $HELP_VERIFY"
+  fi
+  die "the signature on SHA256SUMS did not verify with the pinned Keystand release key (tried $tried); not installing.
+  Either the download was changed, or this machine's ssh-keygen is older than OpenSSH 8.1 and its openssl has no
+  Ed25519 (LibreSSL). Verify by hand: $HELP_VERIFY"
 }
 
 sha256_of() {

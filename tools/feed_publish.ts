@@ -136,10 +136,13 @@ export async function loadKeyFile(path: string): Promise<FeedKey> {
   return { keyId: j.keyId, seed, publicB64: b64encode(pub) };
 }
 
-/** KEYSTAND_FEED_SIGNING_KEY (then KEYRACK_/KEYGAL_): one FeedKey per "keyId:<seed>", rotation order kept; [] if unset. */
-export async function signingKeysFromEnv(): Promise<FeedKey[]> {
-  const env = (Deno.env.get("KEYSTAND_FEED_SIGNING_KEY") || Deno.env.get("KEYRACK_FEED_SIGNING_KEY") ||
-    Deno.env.get("KEYGAL_FEED_SIGNING_KEY") || "").trim();
+/** KEYSTAND_FEED_SIGNING_KEY (then KEYRACK_/KEYGAL_), or the first set of `names`: one FeedKey per "keyId:<seed>",
+ * rotation order kept; [] if unset. tools/release_sign.ts reads KEYSTAND_RELEASE_SIGNING_KEY through it. */
+export async function signingKeysFromEnv(
+  names = ["KEYSTAND_FEED_SIGNING_KEY", "KEYRACK_FEED_SIGNING_KEY", "KEYGAL_FEED_SIGNING_KEY"],
+): Promise<FeedKey[]> {
+  const name = names[0];
+  const env = (names.map((n) => Deno.env.get(n)).find((v) => v) || "").trim();
   const out: FeedKey[] = [];
   for (const part of env.replaceAll("\n", ",").split(",").map((p) => p.trim()).filter(Boolean)) {
     const i = part.indexOf(":");
@@ -148,10 +151,10 @@ export async function signingKeysFromEnv(): Promise<FeedKey[]> {
     try {
       seed = b64decodeStrict(part.slice(i + 1));
     } catch {
-      throw new FeedError("KEYSTAND_FEED_SIGNING_KEY must be keyId:<base64 32-byte seed>[,…]");
+      throw new FeedError(`${name} must be keyId:<base64 32-byte seed>[,…]`);
     }
     if (!keyId || seed.length !== 32) {
-      throw new FeedError("KEYSTAND_FEED_SIGNING_KEY must be keyId:<base64 32-byte seed>[,…]");
+      throw new FeedError(`${name} must be keyId:<base64 32-byte seed>[,…]`);
     }
     out.push({ keyId, seed, publicB64: await publicB64FromSeed(seed) });
   }

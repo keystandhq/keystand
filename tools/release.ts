@@ -5,14 +5,29 @@
 //       permissions from src/permissions.ts, exactly as tools/compile.ts), pack each target as
 //       keystand-<version>-<target>.tar.gz (.zip for Windows), the extension as keystand-extension-<version>.zip
 //       (the Chrome Web Store upload), and write SHA256SUMS.
-//   deno task release sums [--out dist/release]      rewrite SHA256SUMS (after macOS signing re-packs archives)
-//   deno task release formula [--out dist/release]   Homebrew formula from packaging/homebrew/keystand.rb + SHA256SUMS
-//   deno task release npm [--out dist/release]       stage npm packages into <out>/npm/ (checksums verified first)
+//   deno task release sums [--out dist/release]      rewrite SHA256SUMS (after macOS signing re-packs archives);
+//                                                    drops a stale SHA256SUMS.sig/.ed25519
+//   deno task release sign [--out dist/release] [--key-file F]
+//       Sign SHA256SUMS with the release key: SHA256SUMS.sig (OpenSSH SSHSIG) + SHA256SUMS.ed25519 (raw Ed25519),
+//       then verify both against the pinned RELEASE_KEYS. The key: --key-file, else KEYSTAND_RELEASE_SIGNING_KEY
+//       ("keyId:<base64 seed>"), else ~/.keystand/release-signing.private.json. tools/release_sign.ts has the format.
+//   deno task release verify [--out dist/release]    check both signatures and every listed file's checksum
+//   deno task release formula [--out dist/release] [--unsigned]   Homebrew formula from packaging/homebrew/keystand.rb
+//   deno task release npm [--out dist/release] [--unsigned]       stage npm packages into <out>/npm/
+//       Both verify the release signature first (and npm every checksum); --unsigned skips the signature (dry
+//       runs without the release key only: never for what gets published).
+//   deno task release keygen [--key-file F] [--key-id keystand-release-2]   a new release key (seed never printed)
+//   deno task release pins [--key-file F]            every derived form of the pinned key(s) (install.sh, SECURITY.md)
 //   deno task release version                        print the version
 //
 // The version's one source of truth is deno.json "version" (tools/compile.ts VERSION); a release tag is v<version>.
-// docs/release.md is the launch checklist.
+// docs/release.md is the launch checklist; SECURITY.md "Verifying Keystand" is the user's side.
 import { compileOne, OUT, VERSION } from "./compile.ts";
+import { sourceDateEpoch, tarGz, walk, zipSorted } from "./archive.ts";
+import * as fs from "../src/core/fs.ts";
+import { FeedError } from "../src/core/feed.ts";
+import { keygen, loadKeyFile } from "./feed_publish.ts";
+import { keyForms, RELEASE_KEYS, releaseKeyFromEnv, signSums, verifySums } from "./release_sign.ts";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 
@@ -42,8 +57,9 @@ export const archiveName = (version: string, target: string) =>
   `${archiveBase(version, target)}.${TARGETS[target].ext}`;
 export const extensionZip = (version: string) => `keystand-extension-${version}.zip`;
 
-/** Files in extension/ that never go into the store upload. */
-const EXTENSION_EXCLUDE = [".*", "*/.*", "*.ts", "*.map", "*.md", "*.test.js"];
+/** Files in extension/ that never go into the store upload: dotfiles and dot folders, .ts, .map, .md, tests. */
+export const extensionKeep = (rel: string) =>
+  !rel.split("/").some((s) => s.startsWith(".")) && !/\.(ts|map|md|test\.js)$/.test(rel);
 
 async function run(cmd: string, args: string[], cwd?: string) {
   const r = await new Deno.Command(cmd, { args, cwd, stdout: "inherit", stderr: "inherit" }).output();
@@ -66,8 +82,42 @@ export async function writeSums(out: string): Promise<string> {
   const lines = [];
   for (const n of names) lines.push(`${await sha256(`${out}/${n}`)}  ${n}`);
   const text = lines.join("\n") + "\n";
+  // signatures over an older SHA256SUMS would only fail later, confusingly: drop them now
+  for (const f of SIG_FILES) await Deno.remove(`${out}/${f}`).catch(() => {});
   await Deno.writeTextFile(`${out}/SHA256SUMS`, text);
   return text;
+}
+
+export const SIG_FILES = ["SHA256SUMS.sig", "SHA256SUMS.ed25519"];
+
+/** Sign <out>/SHA256SUMS (both forms) and self-verify against `pinned` (default RELEASE_KEYS). */
+export async function signRelease(
+  out: string,
+  key: { keyId: string; seed: Uint8Array; publicB64: string },
+  pinned: Record<string, string> = RELEASE_KEYS,
+): Promise<string> {
+  if (!Object.values(pinned).includes(key.publicB64)) {
+    throw new FeedError(`the key ${key.keyId} is not one of the pinned release keys (tools/release_sign.ts)`);
+  }
+  const sums = await Deno.readFile(`${out}/SHA256SUMS`);
+  const { sshsig, raw } = await signSums(key, sums);
+  await verifySums(sums, sshsig, raw, pinned); // never write a signature the installers would refuse
+  await Deno.writeTextFile(`${out}/SHA256SUMS.sig`, sshsig);
+  await Deno.writeFile(`${out}/SHA256SUMS.ed25519`, raw);
+  return key.keyId;
+}
+
+/** Both signatures over <out>/SHA256SUMS verify under `pinned`; throws (fail closed) otherwise. */
+export async function verifyRelease(out: string, pinned: Record<string, string> = RELEASE_KEYS): Promise<string> {
+  const sums = await Deno.readFile(`${out}/SHA256SUMS`);
+  let sshsig: string, raw: Uint8Array;
+  try {
+    sshsig = await Deno.readTextFile(`${out}/SHA256SUMS.sig`);
+    raw = await Deno.readFile(`${out}/SHA256SUMS.ed25519`);
+  } catch {
+    throw new FeedError(`${out} has no SHA256SUMS.sig / SHA256SUMS.ed25519 (sign it: deno task release sign)`);
+  }
+  return await verifySums(sums, sshsig, raw, pinned);
 }
 
 const SUM_LINE = /^([0-9a-f]{64}) [ *]?(\S+)$/;
@@ -85,11 +135,13 @@ async function build(out: string, targets: string[]) {
   await Deno.remove(out, { recursive: true }).catch(() => {});
   const stage = `${out}/stage`;
   await Deno.mkdir(stage, { recursive: true });
+  // one fixed time for every embedded source file and archived file: reproducible bytes (tools/archive.ts)
+  const mtime = await sourceDateEpoch(ROOT);
   for (const profile of PROFILES) {
     for (const t of targets) {
       const dir = `${stage}/${archiveBase(VERSION, t)}`;
       await Deno.mkdir(dir, { recursive: true });
-      await compileOne(profile, false, { target: TARGETS[t].deno, out: `${dir}/${OUT[profile]}` });
+      await compileOne(profile, false, { target: TARGETS[t].deno, out: `${dir}/${OUT[profile]}`, mtime });
     }
   }
   for (const t of targets) {
@@ -102,15 +154,17 @@ async function build(out: string, targets: string[]) {
         "Install the Chrome extension, start the helper from your home folder (cd ~ && keystand-helper serve)\n" +
         "and pair it: keystand pair <code>. Docs: https://keystand.dev/docs/\n",
     );
-    if (TARGETS[t].ext === "zip") await run("zip", ["-q", "-r", "-X", `../${base}.zip`, base], stage);
-    else await run("tar", ["-czf", `../${base}.tar.gz`, base], stage);
+    for (const e of await walk(`${stage}/${base}`)) {
+      if (!e.isDir) await Deno.chmod(`${stage}/${base}/${e.rel}`, /^keystand/.test(e.rel) ? 0o755 : 0o644);
+    }
+    if (TARGETS[t].ext === "zip") {
+      await zipSorted(stage, `${out}/${base}.zip`, mtime, (rel) => rel.startsWith(`${base}/`));
+    } else await tarGz(stage, base, `${out}/${base}.tar.gz`, mtime);
   }
-  // The Chrome Web Store upload: the extension folder's contents at the zip root.
-  await run(
-    "zip",
-    ["-q", "-r", "-X", `${out}/${extensionZip(VERSION)}`, ".", "-x", ...EXTENSION_EXCLUDE],
-    `${ROOT}extension`,
-  );
+  // The Chrome Web Store upload: the extension folder's contents at the zip root (a copy, so the checkout's
+  // mtimes stay as they are).
+  await run("cp", ["-R", `${ROOT}extension`, `${stage}/extension`]);
+  await zipSorted(`${stage}/extension`, `${out}/${extensionZip(VERSION)}`, mtime, extensionKeep);
   await Deno.remove(stage, { recursive: true });
   console.log(await writeSums(out));
 }
@@ -131,7 +185,56 @@ async function readSums(out: string) {
   return parseSums(await Deno.readTextFile(`${out}/SHA256SUMS`));
 }
 
-async function formula(out: string) {
+/** The release signature gate for formula/npm: verified, or skipped only when the caller said --unsigned. */
+async function signatureGate(out: string, unsigned: boolean) {
+  if (unsigned) {
+    console.log("WARNING: --unsigned: the release signature was NOT checked (dry run only; never publish this)");
+    return;
+  }
+  console.log(`SHA256SUMS signature OK (${await verifyRelease(out)})`);
+}
+
+async function verifyAll(out: string) {
+  console.log(`SHA256SUMS signature OK (${await verifyRelease(out)})`);
+  for (const [name, sum] of await readSums(out)) {
+    const file = `${out}/${name}`;
+    if (!(await Deno.stat(file).then(() => true, () => false))) {
+      console.log(`absent  ${name}`);
+      continue;
+    }
+    if (await sha256(file) !== sum) throw new FeedError(`checksum mismatch: ${name}`);
+    console.log(`ok      ${name}`);
+  }
+}
+
+/** A key file (the guarded fs reads only folders it was told about). */
+async function readKeyFile(path: string) {
+  fs.allow(path);
+  return await loadKeyFile(path);
+}
+
+async function sign(out: string, keyFile?: string) {
+  const key = keyFile
+    ? await readKeyFile(keyFile)
+    : await releaseKeyFromEnv() ?? await readKeyFile(`${Deno.env.get("HOME")}/.keystand/release-signing.private.json`);
+  console.log(`signed ${out}/SHA256SUMS with ${await signRelease(out, key)}: SHA256SUMS.sig, SHA256SUMS.ed25519`);
+}
+
+async function printPins(keys: Record<string, string>) {
+  for (const [keyId, pub] of Object.entries(keys)) {
+    const f = await keyForms(keyId, pub);
+    console.log(`key id           ${f.keyId}`);
+    console.log(`public (base64)  ${f.publicB64}`);
+    console.log(`fingerprint      ${f.fingerprint}`);
+    console.log(`ssh fingerprint  ${f.sshFingerprint}   (what ssh-keygen -Y verify prints)`);
+    console.log(`install.sh       RELEASE_SSH_KEY="${f.sshPublicKey}"`);
+    console.log(`install.sh       RELEASE_SPKI="${f.spkiB64}"`);
+    console.log(`allowed_signers  ${f.allowedSigners}`);
+  }
+}
+
+async function formula(out: string, unsigned: boolean) {
+  await signatureGate(out, unsigned);
   const text = renderFormula(
     await Deno.readTextFile(`${ROOT}packaging/homebrew/keystand.rb`),
     VERSION,
@@ -159,7 +262,8 @@ export function platformPackage(target: string, version: string) {
 }
 
 /** Stage <out>/npm/keystand (the wrapper) and <out>/npm/<os>-<cpu> (one per archive), checksums verified first. */
-async function npm(out: string) {
+async function npm(out: string, unsigned: boolean) {
+  await signatureGate(out, unsigned);
   const sums = await readSums(out);
   const dest = `${out}/npm`;
   await Deno.remove(dest, { recursive: true }).catch(() => {});
@@ -225,10 +329,39 @@ if (import.meta.main) {
     for (const t of targets) if (!TARGETS[t]) throw new Error(`unknown target ${t} (${Object.keys(TARGETS)})`);
     await build(out, targets);
   } else if (cmd === "sums") console.log(await writeSums(out));
-  else if (cmd === "formula") await formula(out);
-  else if (cmd === "npm") await npm(out);
-  else {
-    console.error("usage: deno task release [build|sums|formula|npm|version] [--targets a,b] [--out DIR]");
+  else if (["sign", "verify", "keygen", "pins", "formula", "npm"].includes(cmd)) {
+    const keyFile = flag("--key-file");
+    const unsigned = Deno.args.includes("--unsigned");
+    try {
+      if (cmd === "sign") await sign(out, keyFile);
+      else if (cmd === "verify") await verifyAll(out);
+      else if (cmd === "formula") await formula(out, unsigned);
+      else if (cmd === "npm") await npm(out, unsigned);
+      else if (cmd === "pins") {
+        const k = keyFile ? await readKeyFile(keyFile) : undefined;
+        await printPins(k ? { [k.keyId]: k.publicB64 } : RELEASE_KEYS);
+      } else {
+        // keygen: the seed goes to a 0600 file and is never printed (tools/feed_publish.ts keygen, another file)
+        const privatePath = keyFile ?? `${Deno.env.get("HOME")}/.keystand/release-signing.private.json`;
+        fs.allow(privatePath.slice(0, privatePath.lastIndexOf("/")));
+        const k = await keygen({
+          keyId: flag("--key-id") ?? "keystand-release-1",
+          privatePath,
+          publicPath: privatePath.replace(/\.private\.json$/, "") + ".public.json",
+        });
+        console.log(`release signing key written to ${privatePath} (0600; the seed is never printed).`);
+        console.log("Pin it: RELEASE_KEYS in tools/release_sign.ts, then `deno task release pins` for install.sh.");
+        await printPins({ [k.keyId]: k.publicB64 });
+      }
+    } catch (e) {
+      if (!(e instanceof FeedError)) throw e;
+      console.error(`release: ${e.message}`);
+      Deno.exit(1);
+    }
+  } else {
+    console.error(
+      "usage: deno task release [build|sums|sign|verify|formula|npm|keygen|pins|version] [--targets a,b] [--out DIR]",
+    );
     Deno.exit(2);
   }
 }

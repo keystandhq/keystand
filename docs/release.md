@@ -14,6 +14,8 @@ plus the Chrome extension.
 | `keystand-<v>-windows-x64.zip` | same | npm (`@keystand/win32-x64`), manual download. **Untested at run time** (see Risks) |
 | `keystand-extension-<v>.zip` | same (extension/ minus dotfiles, `.ts`, `.md`, maps) | the Chrome Web Store upload |
 | `SHA256SUMS` (`sha256sum` format, every archive and the extension zip) | `tools/release.ts sums` | install.sh (fail closed), Homebrew formula, npm staging |
+| `SHA256SUMS.sig` (OpenSSH SSHSIG, namespace `keystand-release`) and `SHA256SUMS.ed25519` (raw Ed25519) | `tools/release.ts sign`, **by the maintainer, offline** (below) | install.sh (fail closed: no valid signature by the pinned key, no install), `release formula`/`npm`, people verifying by hand (SECURITY.md) |
+| Build provenance attestations (every archive, the extension zip, `SHA256SUMS`) | `actions/attest-build-provenance` in `release.yml` `package`, tag pushes only | `gh attestation verify <file> --repo indraneelk/keystand` |
 | `keystand.rb` | `tools/release.ts formula` from `packaging/homebrew/keystand.rb` | copy into the tap |
 | npm packages (staged in `dist/release/npm/`, not attached) | `tools/release.ts npm` | `npm publish` by a human |
 
@@ -45,8 +47,13 @@ Cross-compiling needs network once per target (Deno downloads its `denort` runti
   `APPLE_*` secrets exist, otherwise pass the archives through) → `package` (SHA256SUMS after signing, formula, npm
   staging, `npm pack --dry-run` of every package, install.sh installing the real linux-x64 archive) → `smoke` (the
   native binaries run on Linux x64/arm64, macOS arm64 and Windows) → `release` (a **draft** GitHub release with
-  `--generate-notes`; a version with `-` is marked prerelease). **Run workflow** (workflow_dispatch) is the dry run:
-  everything except `release`; download the `release` artifact from the run.
+  `--generate-notes`; a version with `-` is marked prerelease). On a tag push `package` also makes a **build
+  provenance attestation** (`actions/attest-build-provenance`, pinned by commit) for every archive, the extension
+  zip and `SHA256SUMS`: a Sigstore-signed statement that the file was built by `release.yml` at that tag and
+  commit. The install.sh check in `package` signs the real SHA256SUMS with a throwaway key made in that step and
+  checks that the unsigned release is refused. **Run workflow** (workflow_dispatch) is the dry run: everything
+  except the attestations and `release`; download the `release` artifact from the run. Attestations need a public
+  repo (or GitHub Enterprise Cloud for a private one).
 - **`.github/workflows/site.yml`**: builds `site/dist` (site and install tests first) and deploys it with
   `wrangler pages deploy` to the Cloudflare Pages project `keystand-site`, branch `main`, on pushes to main that touch
   site inputs, after every successful "publish recipes" run, or by hand. Without the two secrets it builds but
@@ -89,24 +96,63 @@ Cross-compiling needs network once per target (Deno downloads its `denort` runti
 5. (Optional) **Apple signing:** add the six `APPLE_*` secrets, dry-run again, check the `macos` job notarized
    both darwin archives (`spctl -a -vv -t install` on the binary prints `Notarized Developer ID`).
 6. **Tag:** `git tag v<version> && git push origin v<version>`. Wait for the draft release.
-7. **Review the draft** (assets: 5 archives, extension zip, `SHA256SUMS`, `keystand.rb`; notes), then **Publish
-   release**. From now `curl -fsSL https://keystand.dev/install.sh | sh` works.
-8. **Homebrew:** create `indraneelk/homebrew-tap`, copy the release's `keystand.rb` to `Formula/keystand.rb`, push,
-   then `brew install indraneelk/tap/keystand && brew test keystand`.
-9. **npm** (by hand, 2FA): download the release archives into `dist/release/` (or rebuild from the tag), then
-   `deno task release npm`, and publish the **platform packages first**, the wrapper last:
-   `for p in darwin-arm64 darwin-x64 linux-x64 linux-arm64 win32-x64; do (cd dist/release/npm/$p && npm publish --access public); done`
-   then `(cd dist/release/npm/keystand && npm publish)`. Check `npx keystand --version` on a clean machine.
-10. **Chrome Web Store:** upload `keystand-extension-<v>.zip`. Before: rename "Keystand (prototype)" in
+7. **Sign the draft, offline** (the release key never goes to GitHub):
+   ```sh
+   rm -rf dist/release && gh release download v<version> --dir dist/release
+   for f in dist/release/*.tar.gz dist/release/*.zip dist/release/SHA256SUMS; do
+     gh attestation verify "$f" --repo indraneelk/keystand --source-ref refs/tags/v<version> \
+       --signer-workflow indraneelk/keystand/.github/workflows/release.yml || break
+   done
+   deno task release sign      # ~/.keystand/release-signing.private.json -> SHA256SUMS.sig + SHA256SUMS.ed25519
+   deno task release verify    # both signatures under the pinned key, every checksum
+   gh release upload v<version> dist/release/SHA256SUMS.sig dist/release/SHA256SUMS.ed25519
+   ```
+   You sign what you checked: the attestations show the files came from `release.yml` at this tag, `sign` signs
+   that SHA256SUMS. Never sign a SHA256SUMS you rebuilt or edited by hand.
+8. **Review the draft** (assets: 5 archives, extension zip, `SHA256SUMS`, `SHA256SUMS.sig`, `SHA256SUMS.ed25519`,
+   `keystand.rb`; notes), then **Publish release**. From now `curl -fsSL https://keystand.dev/install.sh | sh`
+   works (without the two signature files it refuses to install).
+9. **Homebrew:** create `indraneelk/homebrew-tap`; in the signed `dist/release/` of step 7 run
+   `deno task release formula` (it checks the signature first; the draft's `keystand.rb` was staged unchecked), copy
+   `dist/release/keystand.rb` to `Formula/keystand.rb`, push, then
+   `brew install indraneelk/tap/keystand && brew test keystand`.
+10. **npm** (by hand, 2FA): in the signed `dist/release/` of step 7 run `deno task release npm` (signature, then
+    every checksum), and publish the **platform packages first**, the wrapper last:
+    `for p in darwin-arm64 darwin-x64 linux-x64 linux-arm64 win32-x64; do (cd dist/release/npm/$p && npm publish --access public); done`
+    then `(cd dist/release/npm/keystand && npm publish)`. Check `npx keystand --version` on a clean machine.
+11. **Chrome Web Store:** upload `keystand-extension-<v>.zip`. Before: rename "Keystand (prototype)" in
     `extension/manifest.json`, set its `version` (CWS needs 1-4 dot-separated integers; it is 0.2.0 today and is not
     tied to the binary version), fill the listing and permission justifications. Review can take days; ship the CLI
     first with "Load unpacked" instructions if needed.
-11. **Point people at it:** the docs quickstart install step and the homepage hero (`site/docs.ts`, `site/build.ts`)
+12. **Point people at it:** the docs quickstart install step and the homepage hero (`site/docs.ts`, `site/build.ts`)
     still say `git clone` + `deno task compile`; switch them to `curl -fsSL https://keystand.dev/install.sh | sh`
-    (and brew/npm) once step 7 is done, and the "Add to Chrome" button to the store link once step 10 is done.
+    (and brew/npm) once step 8 is done, and the "Add to Chrome" button to the store link once step 11 is done.
 
-**Later releases:** bump `deno.json`, `deno task compile`, commit, tag, review the draft, publish; update the tap
-formula from the new `keystand.rb`; `npm publish` the staged packages.
+**Later releases:** bump `deno.json`, `deno task compile`, commit, tag, sign the draft (step 7), review, publish;
+regenerate the tap formula and stage npm from the signed folder (steps 9 and 10).
+
+## The release key
+
+One Ed25519 key, `keystand-release-1`, separate from the feed key, signs every release's `SHA256SUMS`. Its public
+half is pinned in `tools/release_sign.ts` (`RELEASE_KEYS`) and, in the two forms the stock tools read, in
+`site/install.sh` (`RELEASE_SSH_KEY`, `RELEASE_SPKI`); `deno task release pins` prints every form and
+`tests/deno/release_sign_test.ts` fails if the three places or SECURITY.md disagree.
+
+- **Where the private half lives:** `~/.keystand/release-signing.private.json` (0600) on the maintainer's machine,
+  made 2026-12-09 by `deno task release keygen` (the seed is never printed). Copy that file into the password
+  manager, keep it out of every repo, and **do not** make it a GitHub secret: a key GitHub can use is a key a
+  compromised GitHub account can use, which is exactly the attack the signature is for. `release sign` also takes
+  `--key-file F` or `KEYSTAND_RELEASE_SIGNING_KEY="keyId:<base64 seed>"`.
+- **Why two signature files:** `SHA256SUMS.sig` is an OpenSSH signature (`ssh-keygen -Y verify`, OpenSSH 8.1+: every
+  macOS since 10.15, Ubuntu 20.04+, Debian 11+, RHEL 9+). macOS's `openssl` is LibreSSL 3.3, which has no Ed25519
+  (checked: "unsupported algorithm"), so `openssl` alone can't be the answer on a Mac. `SHA256SUMS.ed25519` is the
+  plain signature for `openssl pkeyutl -verify -rawin` (OpenSSL 1.1.1+), for Linux machines without OpenSSH.
+  install.sh tries ssh-keygen, then openssl, and refuses to install unless one of them accepts. Running the
+  downloaded binary to verify itself would prove nothing, so it never does.
+- **Rotation:** `deno task release keygen --key-id keystand-release-2`, add it to `RELEASE_KEYS`, put its pins in
+  install.sh (`deno task release pins`), update SECURITY.md, ship install.sh, sign the next release with the new key;
+  drop the old id once no release needs it. A lost or leaked key: rotate the same way and say so in an advisory;
+  copies of the old install.sh saved by users then refuse new releases, which is the safe failure.
 
 ## Serving the feed from Cloudflare (plan; not switched)
 
@@ -135,9 +181,15 @@ anti-rollback, not from the host, so a second host is transport only.
 ## Risks and open points
 
 - **Private repo** (step 1): until releases are public, install.sh, the formula and manual downloads 404.
-- **Checksums, not signatures.** `SHA256SUMS` comes from the same release as the archives: it catches corrupt or
-  truncated downloads, not a compromised GitHub account. The v2 plan (§8) wanted `SHA256SUMS.sig` (Ed25519, key
-  pinned in install.sh); not built. Homebrew pins the sha256 in the tap and npm has its own integrity, which helps.
+- **Signatures (built 2026-12-09).** `SHA256SUMS` alone came from the same release as the archives, so it caught
+  corrupt downloads but not a compromised GitHub account. Now install.sh also needs a valid Ed25519 signature over
+  it by the release key pinned in the script, and that key never touches GitHub (see "The release key" above).
+  Homebrew pins the sha256 in the tap (the formula is generated only from a signed SHA256SUMS) and npm has its own
+  integrity; neither re-checks the release signature on the user's machine. A later step: `npm publish
+  --provenance` from CI once npm publishing moves there.
+- **The key is on one laptop.** Whoever holds `release-signing.private.json` can sign a release that install.sh
+  accepts, and losing it means re-pinning (a new install.sh; old saved copies of the script then refuse new
+  releases). Keep a copy offline (password manager), never in a repo or a GitHub secret.
 - **Windows** is cross-compiled and smoke-tested only for `--version`/`permissions` in CI. The fs guard, stores and
   helper have never run there; consider leaving `@keystand/win32-x64` and the zip out of the launch.
 - **macOS signing** needs the JIT entitlements in `packaging/macos/entitlements.plist`: a hardened-runtime signature

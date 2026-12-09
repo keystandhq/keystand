@@ -86,6 +86,10 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
   `version`; only `canary|minted|lifecycle` recipes ship, notes stripped. **The extension never fetches the feed or
   any recipe** (Chrome Web Store remote-code rule): it has the verified snapshot in its package (`bundled.js`) and the
   recipe each helper job carries; only the helper pulls the feed.
+- **Release trust:** `SHA256SUMS` is signed (SSHSIG + raw Ed25519) by a release key separate from the feed key,
+  pinned in `tools/release_sign.ts` and `site/install.sh`, which refuses an unsigned release. The release key is
+  used offline by the maintainer only, never a GitHub secret; CI attests build provenance. Users' side: SECURITY.md
+  "Verifying Keystand"; maintainer's: [docs/release.md](docs/release.md#the-release-key).
 - **get:** reuse (ledger pointers, value re-hashed, recipe `check`) → adopt (Keystand-marked items in readable
   stores) → mint. More than one matching live key → `needs_human` with candidates, never a silent pick.
 - **Onboarding** ([docs/onboarding-init.md](docs/onboarding-init.md)): `init` reports how a folder stores and reads

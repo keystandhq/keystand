@@ -4,6 +4,8 @@
 import { assert, assertEquals } from "./_assert.ts";
 import { ROOT, tempHome } from "./_helpers.ts";
 import { archiveName, parseSums, platformPackage, renderFormula, TARGETS } from "../../tools/release.ts";
+import { signSums, spkiB64, sshPublicKey } from "../../tools/release_sign.ts";
+import { publicB64FromSeed } from "../../tools/feed_publish.ts";
 
 const SCRIPT = `${ROOT}/site/install.sh`;
 const VERSION = "9.9.9-test.1";
@@ -28,8 +30,60 @@ async function sh(cmd: string, args: string[], env: Record<string, string>, cwd?
   return { code: r.code, stdout: dec.decode(r.stdout), stderr: dec.decode(r.stderr) };
 }
 
-/** A fake GitHub release folder: <root>/download/v<ver>/{archive,SHA256SUMS} and <root>/latest. */
-async function fakeRelease(opts: { badSum?: boolean; noLine?: boolean } = {}) {
+// A throwaway release key for the fake releases (never a real one): install.sh takes its two pinned forms from
+// KEYSTAND_INSTALL_TEST_SSH_KEY / _SPKI, honoured only with the file:// test base.
+const TEST_SEED = crypto.getRandomValues(new Uint8Array(32));
+const TEST_KEY = { keyId: "test-release", seed: TEST_SEED, publicB64: await publicB64FromSeed(TEST_SEED) };
+const OTHER_SEED = crypto.getRandomValues(new Uint8Array(32));
+const OTHER_KEY = { keyId: "test-release", seed: OTHER_SEED, publicB64: await publicB64FromSeed(OTHER_SEED) };
+const TEST_PINS = {
+  KEYSTAND_INSTALL_TEST_SSH_KEY: sshPublicKey(TEST_KEY.publicB64),
+  KEYSTAND_INSTALL_TEST_SPKI: spkiB64(TEST_KEY.publicB64),
+};
+
+/** An openssl that can verify Ed25519 (OpenSSL >= 1.1.1; not macOS's LibreSSL), or "". */
+async function ed25519Openssl(): Promise<string> {
+  for (const c of ["openssl", "/opt/homebrew/bin/openssl", "/usr/local/bin/openssl", "/usr/bin/openssl"]) {
+    try {
+      const r = await new Deno.Command(c, {
+        args: ["genpkey", "-algorithm", "ed25519"],
+        stdout: "null",
+        stderr: "null",
+      })
+        .output();
+      if (r.success) return c;
+    } catch { /* not there */ }
+  }
+  return "";
+}
+const OPENSSL = await ed25519Openssl();
+/** ssh-keygen with -Y verify (OpenSSH >= 8.1): it accepts a signature made by the test key. */
+async function sshKeygenVerifies(): Promise<boolean> {
+  const d = await Deno.makeTempDir({ prefix: "keystand-sshsig-probe-" });
+  try {
+    const msg = new TextEncoder().encode("probe\n");
+    await Deno.writeFile(`${d}/m`, msg);
+    await Deno.writeTextFile(`${d}/m.sig`, (await signSums(TEST_KEY, msg)).sshsig);
+    await Deno.writeTextFile(`${d}/a`, `keystand-release ${sshPublicKey(TEST_KEY.publicB64)}\n`);
+    const r = await new Deno.Command("sh", {
+      args: ["-c", `ssh-keygen -Y verify -f a -I keystand-release -n keystand-release -s m.sig < m`],
+      cwd: d,
+      stdout: "null",
+      stderr: "null",
+    }).output();
+    return r.success;
+  } catch {
+    return false;
+  } finally {
+    await Deno.remove(d, { recursive: true });
+  }
+}
+const SSH_KEYGEN = await sshKeygenVerifies();
+
+type Sig = "both" | "none" | "other-key" | "ssh-only" | "raw-only";
+
+/** A fake GitHub release folder: <root>/download/v<ver>/{archive,SHA256SUMS(.sig,.ed25519)} and <root>/latest. */
+async function fakeRelease(opts: { badSum?: boolean; noLine?: boolean; sig?: Sig; tamperSums?: boolean } = {}) {
   const root = await Deno.makeTempDir({ prefix: "keystand-fake-release-" });
   const name = `keystand-${VERSION}-${target}`;
   const stage = `${root}/stage/${name}`;
@@ -46,13 +100,36 @@ async function fakeRelease(opts: { badSum?: boolean; noLine?: boolean } = {}) {
   if (opts.badSum) sum = sum.replace(/^./, (c) => c === "0" ? "1" : "0");
   const lines = [`${"ab".repeat(32)}  keystand-${VERSION}-other-target.tar.gz`];
   if (!opts.noLine) lines.push(`${sum}  ${name}.tar.gz`);
-  await Deno.writeTextFile(`${rel}/SHA256SUMS`, lines.join("\n") + "\n");
+  const sums = new TextEncoder().encode(lines.join("\n") + "\n");
+  await Deno.writeFile(`${rel}/SHA256SUMS`, sums);
+  const sig = opts.sig ?? "both";
+  if (sig !== "none") {
+    const s = await signSums(sig === "other-key" ? OTHER_KEY : TEST_KEY, sums);
+    if (sig !== "raw-only") await Deno.writeTextFile(`${rel}/SHA256SUMS.sig`, s.sshsig);
+    if (sig !== "ssh-only") await Deno.writeFile(`${rel}/SHA256SUMS.ed25519`, s.raw);
+  }
+  // a changed line after signing: the signature no longer covers what is served
+  if (opts.tamperSums) {
+    await Deno.writeTextFile(`${rel}/SHA256SUMS`, `${"cd".repeat(32)}  evil.tar.gz\n`, { append: true });
+  }
   await Deno.writeTextFile(`${root}/latest`, `v${VERSION}\n`);
   return root;
 }
 
 function env(home: string, extra: Record<string, string> = {}) {
-  return { HOME: home, PATH: Deno.env.get("PATH")!, ...extra };
+  return { HOME: home, PATH: Deno.env.get("PATH")!, ...TEST_PINS, ...extra };
+}
+
+/** A PATH with fake failing tools first ("ssh-keygen" an old OpenSSH, "openssl" a LibreSSL), and maybe a good openssl. */
+async function pathWith(home: string, o: { failing: string[]; openssl?: string }): Promise<string> {
+  const d = `${home}/verifybin`;
+  await Deno.mkdir(d, { recursive: true });
+  for (const t of o.failing) {
+    await Deno.writeTextFile(`${d}/${t}`, "#!/bin/sh\necho 'unsupported' >&2\nexit 1\n");
+    await Deno.chmod(`${d}/${t}`, 0o755);
+  }
+  if (o.openssl) await Deno.symlink(o.openssl, `${d}/openssl`);
+  return `${d}:${Deno.env.get("PATH")}`;
 }
 
 Deno.test({ name: "install.sh: parses as POSIX sh (and shellcheck, when installed)" }, async () => {
@@ -65,7 +142,10 @@ Deno.test({ name: "install.sh: parses as POSIX sh (and shellcheck, when installe
   }
 });
 
-Deno.test({ name: "install.sh: installs a verified release into the install dir", ignore: !supported }, async () => {
+Deno.test({
+  name: "install.sh: installs a verified release into the install dir",
+  ignore: !supported || !(SSH_KEYGEN || OPENSSL),
+}, async () => {
   const rel = await fakeRelease();
   const home = await tempHome();
   try {
@@ -82,7 +162,7 @@ Deno.test({ name: "install.sh: installs a verified release into the install dir"
         }),
       );
       assertEquals(r.code, 0, r.stdout + r.stderr);
-      assert(r.stdout.includes("Checksum OK"), r.stdout);
+      assert(r.stdout.includes("Signature OK") && r.stdout.includes("Checksum OK"), r.stdout);
       for (const b of ["keystand", "keystand-helper"]) {
         const st = await Deno.stat(`${dir}/${b}`);
         assert(st.isFile && (st.mode! & 0o111) !== 0, `${b} is executable`);
@@ -110,7 +190,10 @@ Deno.test({ name: "install.sh: installs a verified release into the install dir"
   }
 });
 
-Deno.test({ name: "install.sh: a wrong or missing checksum installs nothing", ignore: !supported }, async () => {
+Deno.test({
+  name: "install.sh: a wrong or missing checksum installs nothing",
+  ignore: !supported || !(SSH_KEYGEN || OPENSSL),
+}, async () => {
   for (const opts of [{ badSum: true }, { noLine: true }]) {
     const rel = await fakeRelease(opts);
     const home = await tempHome();
@@ -132,6 +215,117 @@ Deno.test({ name: "install.sh: a wrong or missing checksum installs nothing", ig
       await Deno.remove(rel, { recursive: true });
       await Deno.remove(home, { recursive: true });
     }
+  }
+});
+
+/** Run install.sh against a fake release; returns the run and whether keystand was installed. */
+async function installFrom(rel: string, home: string, extra: Record<string, string> = {}) {
+  const r = await sh(
+    SH,
+    [SCRIPT],
+    env(home, {
+      KEYSTAND_INSTALL_TEST: "1",
+      KEYSTAND_INSTALL_TEST_BASE: `file://${rel}`,
+      KEYSTAND_VERSION: VERSION,
+      ...extra,
+    }),
+  );
+  const installed = await Deno.stat(`${home}/.local/bin/keystand`).then(() => true, () => false);
+  return { ...r, installed };
+}
+
+Deno.test(
+  { name: "install.sh: SHA256SUMS must be signed by the pinned key, else nothing is installed", ignore: !supported },
+  async () => {
+    const cases: [string, Parameters<typeof fakeRelease>[0], RegExp][] = [
+      ["unsigned", { sig: "none" }, /has no signature/],
+      ["signed by another key", { sig: "other-key" }, /did not verify with the pinned Keystand release key/],
+      ["SHA256SUMS changed after signing", { tamperSums: true }, /did not verify with the pinned Keystand release key/],
+    ];
+    for (const [what, opts, re] of cases) {
+      const rel = await fakeRelease(opts);
+      const home = await tempHome();
+      try {
+        const r = await installFrom(rel, home);
+        assertEquals(r.code, 1, `${what}: ${r.stdout}`);
+        assert(re.test(r.stderr), `${what}: ${r.stderr}`);
+        assert(r.stderr.includes("not installing") && r.stderr.includes("SECURITY.md#verifying-keystand"), r.stderr);
+        assert(!r.stdout.includes("Checksum OK"), `${what}: the archive is not even looked at`);
+        assert(!r.installed, `${what}: nothing installed`);
+      } finally {
+        await Deno.remove(rel, { recursive: true });
+        await Deno.remove(home, { recursive: true });
+      }
+    }
+    // the test pins are honoured only in the file:// test mode; the real pins are the ones in the script
+    const text = await Deno.readTextFile(SCRIPT);
+    const uses = text.split("\n").filter((l) => /KEYSTAND_INSTALL_TEST_(SSH_KEY|SPKI)/.test(l));
+    assertEquals(uses.length, 2);
+    const start = text.indexOf('if [ "${KEYSTAND_INSTALL_TEST:-}" = 1 ]');
+    const block = text.slice(start, text.indexOf("\n  fi\n", start));
+    for (const u of uses) assert(block.includes(u), `${u} is inside the test-mode block`);
+  },
+);
+
+Deno.test(
+  {
+    name: "install.sh: ssh-keygen alone verifies (openssl a LibreSSL without Ed25519)",
+    ignore: !supported || !SSH_KEYGEN,
+  },
+  async () => {
+    for (const sig of ["both", "ssh-only"] as Sig[]) {
+      const rel = await fakeRelease({ sig });
+      const home = await tempHome();
+      try {
+        const r = await installFrom(rel, home, { PATH: await pathWith(home, { failing: ["openssl"] }) });
+        assertEquals(r.code, 0, r.stdout + r.stderr);
+        assert(r.stdout.includes("checked with ssh-keygen"), r.stdout);
+        assert(r.installed);
+      } finally {
+        await Deno.remove(rel, { recursive: true });
+        await Deno.remove(home, { recursive: true });
+      }
+    }
+  },
+);
+
+Deno.test(
+  { name: "install.sh: openssl verifies when ssh-keygen can't (OpenSSH < 8.1)", ignore: !supported || !OPENSSL },
+  async () => {
+    for (const sig of ["both", "raw-only", "other-key"] as Sig[]) {
+      const rel = await fakeRelease({ sig });
+      const home = await tempHome();
+      try {
+        const path = await pathWith(home, { failing: ["ssh-keygen"], openssl: OPENSSL });
+        const r = await installFrom(rel, home, { PATH: path });
+        if (sig === "other-key") {
+          assertEquals(r.code, 1, r.stdout);
+          assert(r.stderr.includes("tried ssh-keygen and openssl"), r.stderr);
+          assert(!r.installed);
+        } else {
+          assertEquals(r.code, 0, r.stdout + r.stderr);
+          assert(r.stdout.includes("checked with openssl"), r.stdout);
+          assert(r.installed);
+        }
+      } finally {
+        await Deno.remove(rel, { recursive: true });
+        await Deno.remove(home, { recursive: true });
+      }
+    }
+  },
+);
+
+Deno.test({ name: "install.sh: neither verifier works: a clear refusal", ignore: !supported }, async () => {
+  const rel = await fakeRelease();
+  const home = await tempHome();
+  try {
+    const r = await installFrom(rel, home, { PATH: await pathWith(home, { failing: ["ssh-keygen", "openssl"] }) });
+    assertEquals(r.code, 1, r.stdout);
+    assert(r.stderr.includes("older than OpenSSH 8.1") && r.stderr.includes("not installing"), r.stderr);
+    assert(!r.installed);
+  } finally {
+    await Deno.remove(rel, { recursive: true });
+    await Deno.remove(home, { recursive: true });
   }
 });
 
@@ -221,6 +415,8 @@ Deno.test("install.sh: no sudo, and the only download host is github.com over HT
     "KEYSTAND_INSTALL_DIR",
     "KEYSTAND_INSTALL_TEST",
     "KEYSTAND_INSTALL_TEST_BASE",
+    "KEYSTAND_INSTALL_TEST_SPKI",
+    "KEYSTAND_INSTALL_TEST_SSH_KEY",
     "KEYSTAND_VERSION",
   ]);
 });
