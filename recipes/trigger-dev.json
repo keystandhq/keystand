@@ -47,19 +47,19 @@
   },
   "revoke": {
     "rowText": "{label} ({last4})",
-    "rowButton": "Open menu",
-    "rowButtonSelector": "button[aria-label*='menu']",
-    "menuItem": "Revoke",
+    "rowButton": "Revoke API key\u2026",
+    "rowButtonSelector": "button[title*='Revoke'], [data-state] button",
+    "menuItem": null,
     "nativeConfirm": null,
-    "confirmButton": "Revoke",
-    "note": "Dropdown menu on key row provides Revoke action."
+    "confirmButton": "Revoke API key",
+    "note": "2026-12-09 live: each key row has a 'Revoke API key\u2026' button in the Actions column; confirm dialog with Cancel/Revoke API key. Proven: key revoked, row removed from active list."
   },
   "learnedBy": "maintainer",
   "learnedAt": "2026-12-08T00:00:00Z",
   "verified": {
-    "level": "minted",
-    "at": "2026-12-08",
-    "notes": "Live: signed in with Google SSO, walked onboarding, generated new development API key, confirmed dialog and copy controls."
+    "level": "lifecycle",
+    "at": "2026-12-09",
+    "notes": "Full lifecycle live: Google SSO, walked onboarding, created dev key (tr_dev_), key revoked via Actions column Revoke button with confirm dialog, row confirmed gone."
   },
   "expiry": {
     "days": 90,
