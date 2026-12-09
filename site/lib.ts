@@ -212,6 +212,41 @@ if(ds){
     else if(e.key==="Escape"){input.value="";run()}
   });
 }
+// value-prop videos: play (with sound, if the browser allows) while in view, pause when out of view.
+// A blocked autoplay is never worked around by muting: the native play button stays, and a tap plays with sound.
+(()=>{
+  const vids=$$(".prop-video video");
+  if(!vids.length)return;
+  const calm=matchMedia("(prefers-reduced-motion:reduce)").matches;
+  const state=new WeakMap();
+  const visible=new Set();
+  const stop=(v,why)=>{state.set(v,why);v.pause()};
+  const tryPlay=v=>{
+    if(calm||state.get(v)==="user"||document.hidden)return;
+    if(v.ended)v.currentTime=0;
+    const p=v.play();
+    if(p&&p.catch)p.catch(()=>{});
+  };
+  vids.forEach(v=>{
+    v.addEventListener("play",()=>{state.set(v,"");vids.forEach(o=>{if(o!==v&&!o.paused)stop(o,"other")})});
+    // a pause nobody here caused is the visitor's own: leave it paused until the video leaves and re-enters view
+    v.addEventListener("pause",()=>{if(!state.get(v)&&!v.ended&&visible.has(v))state.set(v,"user")});
+  });
+  if(!("IntersectionObserver" in window))return;
+  // play at 60% in view, pause once it drops under 20%
+  const io=new IntersectionObserver(es=>{
+    for(const e of es){
+      const v=e.target;
+      if(e.intersectionRatio>=0.6){visible.add(v);tryPlay(v)}
+      else if(e.intersectionRatio<0.2){visible.delete(v);if(state.get(v)==="user")state.set(v,"");if(!v.paused)stop(v,"away")}
+    }
+  },{threshold:[0,0.2,0.6]});
+  vids.forEach(v=>io.observe(v));
+  document.addEventListener("visibilitychange",()=>{
+    if(document.hidden)vids.forEach(v=>{if(!v.paused)stop(v,"away")});
+    else vids.forEach(v=>{if(visible.has(v))tryPlay(v)});
+  });
+})();
 })();
 `;
 

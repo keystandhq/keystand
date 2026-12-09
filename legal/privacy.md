@@ -15,7 +15,8 @@ using Keystand, and anything you let act for you, including AI agents.
   public library, how it ended, what kinds of page it went through and roughly how long it took; no keys, accounts,
   URLs, page text, IP address or any id), at most once a day. It is on by default; turn it off with
   `keystand settings set anonymous_telemetry off`, `KEYSTAND_TELEMETRY=0` or `DO_NOT_TRACK=1`. See section 4.
-- The Chrome extension, the helper and the website send us no analytics or telemetry, and we don't use cookies.
+- The Chrome extension and the helper send us no analytics or telemetry. The website (keystand.dev) uses Cloudflare
+  Web Analytics, which counts page views without cookies or any id stored in your browser. Keystand sets no cookies.
 - We don't sell, share or rent any data.
 
 ## 1. What stays on your computer
@@ -77,7 +78,7 @@ Keystand makes these network requests, and no others:
 | Checking that a key works | That key's own service, at its own API | The key, sent only to the service that issued it |
 | Your stores | Your vault or secrets provider, through its own tool | The key and its label, as with any write to your vault |
 | The recipe feed (about hourly, by the helper only; the extension never fetches it) | GitHub Pages, where the signed recipes are hosted | Your IP address and a `keystand` user agent, as for any download |
-| The website | Cloudflare, which hosts keystand.dev | Your IP address and browser details, in Cloudflare's own security and delivery logs |
+| The website | Cloudflare, which hosts keystand.dev | Your IP address and browser details, in Cloudflare's own security and delivery logs, and page-view counts in Cloudflare Web Analytics (no cookies, no cross-site tracking, no individual profiles) |
 | Anonymous usage events (the `keystand` CLI only, at most once a day, unless you turned them off) | Our telemetry receiver at telemetry.keystand.dev, run on Cloudflare | The events in section 4, your IP address (used by Cloudflare to deliver the request and rate-limit it, never read or stored by us) and a `keystand` user agent |
 
 The recipe feed contains only instructions for finding a site's key page. Nothing about you is sent when it is

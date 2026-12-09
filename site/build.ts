@@ -65,20 +65,19 @@ export const PROPS: { h: string; p: string; video: string; label: string }[] = [
     h: 'No more "I need an API key to continue".',
     p: "Keystand signs in, creates the API key and stores it in your vault, so your agents can use hundreds of APIs, even when you're away.",
     video: "overnight-agent",
-    label: "An agent asked to test 10 APIs overnight: stuck at key 1 without Keystand, 10 keys in the vault with it.",
+    label: "An agent asked to test 10 APIs overnight: stuck without the keys, then all 10 keys in the vault with Keystand.",
   },
   {
     h: "Every key accounted for.",
     p: "One list of every key: where it came from, where it lives, when it expires. Rotate or revoke in one command.",
     video: "every-key-accounted",
-    label: "A key expires on a Friday afternoon; keystand list shows it and keystand rotate replaces it.",
+    label: "63 keys expired: rotating by hand deletes the wrong key and takes the app down; with Keystand all 63 rotate, the right key each time.",
   },
   {
     h: "Secure by design: your agents never see a key.",
     p: "No passwords typed, no CAPTCHAs solved, no keys in prompts. Read every line: it's open source.",
     video: "never-see-a-key",
-    label:
-      "A key pasted into chat and pushed to GitHub, next to the same key going straight from the site to the vault.",
+    label: "A developer asks if Keystand is malware; the agent runs the Keystand security check and 32 checks pass.",
   },
 ];
 const STATIC = `${ROOT}site/static`;
