@@ -26,13 +26,18 @@
       "issue": "The extension manifest's description says keys go 'only to your own computer'; a key also goes to the vault the user chose (which may be a cloud service) and to the issuing site's API for a check.",
       "claim": "key-destinations",
       "fixedBy": "trust-fixes"
+    },
+    {
+      "id": "baseline-password-fields",
+      "issue": "The mint baseline (extension/engine.js doStep, window.__ksBaseline) collects key-like strings from every input, password fields included, in the extension's isolated world for the run. Nothing is sent or stored, but a password field should be skipped. Found by the Codex trust-eval run on 6499dbe.",
+      "claim": "hard-limits"
     }
   ],
   "claims": [
     {
       "id": "net-cli-helper",
       "title": "Where the CLI and helper connect",
-      "statement": "The keystand command and its helper connect only to the helper on your own computer, the signed recipe feed, Keystand's anonymous usage endpoint, the API of the site that issued a key (to check it works), Cloudflare's API if you use it, and the secret stores you set up.",
+      "statement": "The keystand command and its helper connect only to the helper on your own computer, the signed recipe feed, Keystand's anonymous usage endpoint, the API of the site a key belongs to (to check it works, or, for a few sites whose recipe says so, to create it), Cloudflare's API if you use it, and the secret stores you set up.",
       "scope": ["cli", "helper", "telemetry", "feed"],
       "verify": {
         "read": [
@@ -41,7 +46,7 @@
           "src/helper/feedpull.ts",
           "src/core/telemetry.ts (send) and src/core/telemetry_schema.ts ENDPOINT",
           "src/helper/stores/base.ts (REST stores' fetchFn), render.ts, infisical.ts, vault.ts",
-          "src/helper/apimint/cloudflare.ts, src/helper/apimint.ts, src/helper/sitekeys.ts (whoami)"
+          "src/helper/apimint/cloudflare.ts, src/helper/apimint.ts (a recipe's apiSteps: create a key through the site's API, URLs on the recipe's domains), src/helper/sitekeys.ts (whoami)"
         ],
         "grep": ["fetch\\(|fetchFn\\(|Deno\\.serve|WebSocket in src/"],
         "tests": [
@@ -111,7 +116,7 @@
     {
       "id": "key-destinations",
       "title": "Where a key goes",
-      "statement": "A new key goes only to the stores you chose (a .env file, the Keychain, or your vault), to the issuing site's own API to check it, and between the extension and the helper on your computer; if every chosen store fails, it is kept in the Keychain until keystand sync delivers it and deletes that copy.",
+      "statement": "A new key goes only to the stores you chose (a .env file, the Keychain, or your vault), to the issuing site's own API to check it, and between the extension and the helper on your computer; if every chosen store fails, Keystand tries to keep it in the Keychain until keystand sync delivers it and deletes that copy.",
       "scope": ["cli", "helper", "extension"],
       "verify": {
         "read": [
@@ -127,6 +132,7 @@
       },
       "caveats": [
         "A cloud vault you choose (1Password, Doppler, AWS, ...) stores the key on that vendor's servers: that is the point of choosing it.",
+        "If the Keychain is off or fails too, the run reports that the key could not be saved anywhere readable (src/helper/flow.ts safetyNet); before a mint, Keystand refuses when no store that can read a key back is ready.",
         "A revoke job can carry the key (or its last characters) from the helper to the extension over 127.0.0.1 so the extension can find the right row; it is never shown to the page or the agent."
       ],
       "dependsOn": ["trust-fixes"]
@@ -290,7 +296,7 @@
     {
       "id": "settings-gate",
       "title": "You decide what automation may do",
-      "statement": "Signing in, signing up, reading emailed codes, opening magic links, real (debugger) clicks on sign-in pages, allowing pop-ups, and creating or revoking keys without asking are settings; only a person typing 'yes' at a terminal can loosen them, and the defaults are the cautious ones.",
+      "statement": "Signing in, signing up, reading emailed codes, opening magic links, real (debugger) clicks on sign-in pages, allowing pop-ups, and creating or revoking keys without asking are settings; keystand settings loosens them only for a person typing 'yes' at a terminal, projects and environment variables can only tighten them, and the defaults are the cautious ones.",
       "scope": ["cli", "helper", "extension"],
       "verify": {
         "read": [
@@ -310,13 +316,14 @@
       "caveats": [
         "Defaults: sign_in on and email_codes on (an agent may sign you in with Google/GitHub/Microsoft and read one emailed code); sign_up, accept_terms, magic_links, sso_popups and trusted clicks off; creating and revoking keys ask in a popup.",
         "The one consent on the extension's setup page covers automation as a whole; the settings decide the details.",
-        "A human who runs `settings set --all trusted-defaults` lets agents create keys without asking."
+        "A human who runs `settings set --all trusted-defaults` lets agents create keys without asking.",
+        "The settings live in ~/.keystand/config.json. A program running as you that edits that file directly bypasses the terminal check: the same-user trust boundary (see helper-local-only)."
       ]
     },
     {
       "id": "hard-limits",
       "title": "Things it never does",
-      "statement": "Keystand never types, keeps or sends a password, never solves a CAPTCHA, never enters payment details, and leaves phone codes and passkeys to you; no setting changes this.",
+      "statement": "Keystand never types or sends a password, never solves a CAPTCHA, never enters payment details, and leaves phone codes and passkeys to you; no setting changes this.",
       "scope": ["extension"],
       "verify": {
         "read": [
@@ -333,7 +340,8 @@
       },
       "caveats": [
         "With sign_in on, the extension may submit a sign-in form Chrome already filled with your saved password.",
-        "To spot a key shown masked, the engine checks whether a password-type field is filled (markMasked in src/extension/replay.ts); it keeps only the element, never the value."
+        "To spot a key shown masked, the engine checks whether a password-type field is filled (markMasked in src/extension/replay.ts); it keeps only the element, never the value.",
+        "Before a mint, the engine remembers key-like strings already in the page's inputs (window.__ksBaseline in extension/engine.js, the extension's isolated world, for that run) so it can tell the new key apart; that scan does not skip password fields (knownIssues baseline-password-fields)."
       ]
     },
     {
@@ -357,7 +365,7 @@
     {
       "id": "ledger-no-secrets",
       "title": "The key list holds no keys",
-      "statement": "Keystand's ledger (~/.keystand) records which keys exist and where they went (site, account, label, masked hint, a hash, store pointers), never a key value, and refuses to save a file path in it.",
+      "statement": "Keystand's ledger (~/.keystand) records which keys exist and where they went (site, account, label, masked hint, a hash, store pointers), never a key value, and refuses to save text that looks like a local file path (home, temp and drive-letter paths).",
       "scope": ["cli", "helper"],
       "verify": {
         "read": ["src/core/ledger.ts (PATHLIKE refusal in save)", "src/core/db.ts (same refusal plus SQLite CHECK constraints)"],
@@ -369,6 +377,7 @@
       },
       "caveats": [
         "The masked hint (a few characters of the key) and a SHA-256 of the key are kept locally so Keystand can recognise the key again.",
+        "The path check is a prefix list (PATHLIKE in src/core/ledger.ts: /Users/, /home/, /private/, /tmp/, /var/, C:\\, ~/); a path elsewhere (/etc/..., a relative path) would not be refused. Keystand itself never puts a path there (pointers for .env name the project by a salted id).",
         "The path refusal covers the whole entry in the SQLite ledger (the default, src/core/db.ts) but only the store pointers in the legacy JSON ledger (KEYSTAND_LEDGER=json, src/core/ledger.ts serialize)."
       ]
     },
