@@ -426,6 +426,8 @@
       { "host": "host", "contacted": false, "files": ["src/core/config.ts", "src/core/recipe/lint_v1.ts"], "why": "placeholder text in messages (https://host/...)" },
       { "host": "www.w3.org", "contacted": false, "files": ["extension/popup.html", "extension/welcome.html"], "why": "SVG xmlns" },
       { "host": "v8.dev", "contacted": false, "files": ["src/generated/notices.ts"], "why": "third-party license notice text" },
+      { "host": "simpleicons.org", "contacted": false, "files": ["src/generated/notices.ts"], "why": "third-party license notice text (Simple Icons, the website's vendored company icons)" },
+      { "host": "creativecommons.org", "contacted": false, "files": ["src/generated/notices.ts"], "why": "third-party license notice text (the CC0 licence link for Simple Icons)" },
       { "host": "developer.chrome.com", "contacted": false, "files": ["extension/privacy.html"], "why": "link in the privacy page" },
       { "host": "api-docs.render.com", "contacted": false, "files": ["src/helper/stores/render.ts"], "why": "store docs link" },
       { "host": "authsome.ai", "contacted": false, "files": ["src/helper/stores/detect.ts"], "why": "detected-tool docs link" },
