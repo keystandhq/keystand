@@ -243,12 +243,38 @@
    ]
   ],
   [
-   "err",
-   "bucket= only limits R2 object permissions (r2:read, r2:edit, r2-objects:*); none were asked for"
+   "ok",
+   [
+    {
+     "effect": "allow",
+     "permission_groups": [
+      {
+       "id": "d2541608da34e13e53cb1a03404e8e64",
+       "name": "Workers R2 Storage Read"
+      }
+     ],
+     "resources": {
+      "com.cloudflare.api.account.0123456789abcdef0123456789abcdef": "*"
+     }
+    }
+   ]
   ],
   [
-   "err",
-   "zone= only limits zone permissions (dns:*, zone:*, cache:purge, ...); none were asked for"
+   "ok",
+   [
+    {
+     "effect": "allow",
+     "permission_groups": [
+      {
+       "id": "d2541608da34e13e53cb1a03404e8e64",
+       "name": "Workers R2 Storage Read"
+      }
+     ],
+     "resources": {
+      "com.cloudflare.api.account.0123456789abcdef0123456789abcdef": "*"
+     }
+    }
+   ]
   ]
  ],
  "granted": [

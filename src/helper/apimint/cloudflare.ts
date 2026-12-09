@@ -453,14 +453,7 @@ export function buildPolicies(
       byKind.get(k)!.set(g.id, { id: g.id, name: g.name });
     }
   }
-  if (zoneId && !byKind.has(ZONE)) {
-    throw new CFError("zone= only limits zone permissions (dns:*, zone:*, cache:purge, ...); none were asked for");
-  }
-  if (bucket && !byKind.has(BUCKET)) {
-    throw new CFError(
-      "bucket= only limits R2 object permissions (r2:read, r2:edit, r2-objects:*); none were asked for",
-    );
-  }
+  // zone= / bucket= with no permission of that kind: nothing to limit, so they are ignored (planRequest says so)
   const pols: any[] = [];
   for (const kind of [ACCOUNT, ZONE, BUCKET]) {
     if (!byKind.has(kind)) continue;
@@ -1017,7 +1010,16 @@ export class Cloudflare {
     cf: Client | null = null,
     preset: string | null = null,
   ): Promise<PlannedRequest> {
-    if (preset !== null && rawPerms.length) throw new CFError("give --perm or --preset, not both");
+    if (preset !== null && rawPerms.length) { // both: the preset's groups plus the named ones, one token
+      const a = await this.planPreset(preset, scopeValues, cf);
+      const b = await this.planRequest(rawPerms, scopeValues, cf, null);
+      return {
+        ...a,
+        perms: [...new Set([...a.perms, ...b.perms])].sort(codePointCompare),
+        policies: [...a.policies, ...b.policies],
+        notes: [...(a.notes ?? []), ...(b.notes ?? [])],
+      };
+    }
     if (!rawPerms.length) return await this.planPreset(preset ?? DEFAULT_PRESET, scopeValues, cf);
     const sc = parseScope(scopeValues);
     const c = cf ?? await this.creator();
@@ -1041,6 +1043,14 @@ export class Cloudflare {
     if (sc.zone) [zoneId, zoneRec] = await this.resolveZone(c, sc.zone, accountId);
     const ttl = parseTtl(sc.ttl);
     const wantsUser = resolved.some(([, gs]) => gs.some((g: any) => groupKind(g) === USER));
+    const kinds = new Set(resolved.flatMap(([, gs]) => gs.map((g: any) => groupKind(g))));
+    const notes: string[] = [];
+    if (zoneId && !kinds.has(ZONE)) {
+      notes.push("zone= limits only zone permissions (dns:*, zone:*, ...); none asked, ignored");
+    }
+    if (bucket && !kinds.has(BUCKET)) {
+      notes.push("bucket= limits only R2 object permissions (r2:read, r2:edit, ...); none asked, ignored");
+    }
     const policies = buildPolicies(
       resolved,
       accountId,
@@ -1065,6 +1075,7 @@ export class Cloudflare {
       ttl,
       ip: sc.ip,
       s3,
+      notes,
     };
   }
 

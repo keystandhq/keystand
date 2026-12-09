@@ -312,8 +312,9 @@ Deno.test("cloudflare: policies per resource kind", async () => {
   assertEquals(CF.buildPolicies(b, ACCT)[0].resources, {
     [`com.cloudflare.api.account.${ACCT}`]: { "com.cloudflare.edge.r2.bucket.*": "*" },
   });
-  assertThrows(() => CF.buildPolicies(CF.resolvePerms(["r2:read"], GROUPS), ACCT, null, "media"));
-  assertThrows(() => CF.buildPolicies(CF.resolvePerms(["r2:read"], GROUPS), ACCT, ZONE));
+  // zone= / bucket= with no permission of that kind limits nothing; it no longer stops the request
+  assertEquals(CF.buildPolicies(CF.resolvePerms(["r2:read"], GROUPS), ACCT, null, "media").length, 1);
+  assertEquals(CF.buildPolicies(CF.resolvePerms(["r2:read"], GROUPS), ACCT, ZONE).length, 1);
 });
 
 Deno.test("cloudflare: scope and ttl parsing", () => {
@@ -971,8 +972,11 @@ Deno.test("cloudflare: no --perm mints the wrangler preset and writes CLOUDFLARE
   const r2 = await t.get([], []);
   assertEquals([r2.action, r2.key_id], ["reused", r.key_id]);
   assertEquals(t.api.created().length, 1);
-  // --perm and --preset together: refused
-  assertEquals((await t.get(["r2:read"], [], { preset: "wrangler" })).status, "error");
+  // --perm and --preset together: one token with both (the user asked for both)
+  const both = await t.get(["r2:read"], [], { preset: "wrangler" });
+  assertEquals(both.status, "ok", JSON.stringify(both));
+  assert(both.perms.includes("r2:read"), both.perms);
+  assert(both.perms.length > 1, both.perms);
 });
 
 Deno.test("cloudflare: preset without the creator's user id skips the user groups and says so", async () => {
