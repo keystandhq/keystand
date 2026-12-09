@@ -63,19 +63,20 @@
     "note": "GraphQL viewer{id}; bogus key 401 AUTHENTICATION_ERROR, valid key 200 (both live)"
   },
   "revoke": {
+    "rowText": "{label} ({last4})",
     "rowButton": "Open menu",
-    "rowButtonSelector": "button[aria-label=\"Open menu\"]",
+    "rowButtonSelector": "button[aria-label='Open menu']",
     "menuItem": "Revoke API key",
     "nativeConfirm": null,
-    "confirmButton": "Revoke API key",
-    "note": "Rows show the key's name (our label), created date and last-used; rowText {label} pins the row. Row menu button is hover-only (opacity 0 until the row is hovered); the engine's press handles it. Menu item 'Revoke API key' opens a confirm dialog; the confirm button repeats the action (unverified wording - complete the first live revoke to pin it). The row also has an 'Edit settings' link to the key's own page with the same Open menu > Revoke API key flow. rowText removed 2026-12-07: a name alone may not pick the row to revoke (CLAUDE.md revoke rules); revoke needs a site key id or the masked display before it can run."
+    "confirmButton": null,
+    "note": "2026-12-09 live: the row menu's 'Revoke API key' option now navigates to the key's edit page (Cancel/Save only, no revoke control on it). The revoke flow appears to have been removed or moved by Linear. Keys still delete from the edit page's Delete button if it exists on other account tiers."
   },
   "learnedBy": "maintainer",
   "learnedAt": "2026-12-08T00:00:00Z",
   "verified": {
     "level": "minted",
     "at": "2026-12-08",
-    "notes": "Live: signed in (Google SSO), walked the full flow, minted the learn run's test key (48 chars with the expected prefix, shown once), check valid (GraphQL viewer{id} 200). Revoke flow observed up to the menu item; confirm dialog wording to pin on the first revoke."
+    "notes": "Live: signed in (Google SSO), walked the full flow, minted the learn run's test key (48 chars, expected prefix, shown once), check valid (GraphQL viewer{id} 200). Revoke attempted 2026-12-09: menu option navigates to edit page with no revoke control — Linear appears to have changed the UI."
   },
   "docs": ["https://docs.linear.app/concepts/personal-api-keys"]
 }
