@@ -48,7 +48,7 @@
   "revoke": {
     "rowText": "{label} ({last4})",
     "rowButton": "Revoke API key\u2026",
-    "rowButtonSelector": "button[title*='Revoke'], [data-state] button",
+    "rowButtonSelector": "button[title*='Revoke']",
     "menuItem": null,
     "nativeConfirm": null,
     "confirmButton": "Revoke API key",
