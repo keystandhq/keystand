@@ -461,7 +461,7 @@
       { "file": "src/helper/apimint/cloudflare.ts", "match": "fetch(...a)", "why": "default fetchFn", "to": "api.cloudflare.com", "claim": "net-cli-helper" },
       { "file": "src/helper/apimint.ts", "match": "await fetchFn(url, {", "why": "a recipe's apiSteps (url on the recipe's domains, checked before)", "to": "recipe domains", "claim": "recipes-on-domain" },
       { "file": "src/helper/check.ts", "match": "await fetchFn(url, { method, headers, body, redirect: \"manual\"", "why": "key check: the key to the issuing provider's API (urlOn first)", "to": "recipe check host", "claim": "recipes-on-domain" },
-      { "file": "src/helper/feedpull.ts", "match": "await fetchFn(url, { headers: { \"Cache-Control\": \"no-cache\" }", "why": "the signed feed", "to": "indraneelk.github.io", "claim": "feed-signed" },
+      { "file": "src/helper/feedpull.ts", "match": "await fetchFn(url, { headers, signal: AbortSignal.timeout(20000) })", "why": "the signed feed", "to": "indraneelk.github.io", "claim": "feed-signed" },
       { "file": "src/helper/server.ts", "match": "Deno.serve({", "why": "the helper's listener (hostname 127.0.0.1)", "to": "listen 127.0.0.1:8798", "claim": "helper-local-only" },
       { "file": "src/helper/sitekeys.ts", "match": "await fetchFn(w.url, {", "why": "a recipe's whoami (url on the recipe's domains, checked before)", "to": "recipe domains", "claim": "recipes-on-domain" },
       { "file": "src/helper/stores/base.ts", "match": "fetch(...a)", "why": "REST stores' default fetchFn", "to": "configured REST store", "claim": "key-destinations" },
