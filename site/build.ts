@@ -37,6 +37,7 @@ import {
   type Obj,
   ROOT,
   SCRIPT,
+  SECTION,
   SITE_COUNT,
   SITE_URL,
   slug,
@@ -419,10 +420,31 @@ function faqOf(p: Page): { q: string; a: string }[] {
 
 // ---------- shared pieces ----------
 
-/** Site monogram tile (no third-party logos are fetched). */
-function tile(p: Page, size = ""): string {
+/** Company icons: site/static/icons/<site>.svg, vendored once from Simple Icons (CC0) by tools/vendor_icons.ts, with a
+ * monogram where Simple Icons has none (site/icons.json says which and why). Never fetched from anywhere at build or
+ * view time. Decorative: alt="" and aria-hidden, a fixed size so nothing shifts. */
+const ICONS: Record<string, { kind: string }> = (() => {
+  try {
+    return JSON.parse(Deno.readTextFileSync(`${ROOT}site/icons.json`)).icons ?? {};
+  } catch {
+    return {};
+  }
+})();
+const TILE_PX = { sm: 20, md: 28, lg: 40 } as const;
+
+/** The site's icon on a rounded square (sm: chips, md: cards, lg: the key page header); a letter tile if none. */
+function tile(p: Page, size: keyof typeof TILE_PX = "md"): string {
+  const px = TILE_PX[size];
+  const ic = ICONS[p.site];
+  if (ic && exists(`${STATIC}/icons/${p.site}.svg`)) {
+    const mono = ic.kind === "monogram";
+    const inner = mono ? px : Math.round(px * 0.64);
+    return `<span class="tile tile-${size} ${mono ? "tile-mono" : "tile-icon"}" aria-hidden="true"><img src="/icons/${
+      esc(p.site)
+    }.svg" width="${inner}" height="${inner}" alt=""${size === "lg" ? "" : ' loading="lazy"'} decoding="async"></span>`;
+  }
   const letter = short(p).replace(/^[^A-Za-z0-9]+/, "").slice(0, 1).toUpperCase();
-  return `<span class="tile${size ? ` tile-${size}` : ""}" aria-hidden="true">${esc(letter)}</span>`;
+  return `<span class="tile tile-${size}" aria-hidden="true">${esc(letter)}</span>`;
 }
 
 /** A dark command block with a copy button (the button is added by site.js). */
@@ -488,7 +510,7 @@ function renderPage(p: Page, all: Page[]): string {
       "@type": "BreadcrumbList",
       itemListElement: [
         { "@type": "ListItem", position: 1, name: BRAND, item: `${SITE_URL}/` },
-        { "@type": "ListItem", position: 2, name: "Keys", item: `${SITE_URL}/keys/` },
+        { "@type": "ListItem", position: 2, name: SECTION, item: `${SITE_URL}/keys/` },
         {
           "@type": "ListItem",
           position: 3,
@@ -612,10 +634,10 @@ function renderPage(p: Page, all: Page[]): string {
 
   const body = `
 <div class="wrap kp">
-  <nav class="crumbs" aria-label="Breadcrumb"><a href="/keys/">Keys</a><span aria-hidden="true">›</span>${
+  <nav class="crumbs" aria-label="Breadcrumb"><a href="/keys/">${SECTION}</a><span aria-hidden="true">›</span>${
     catHasPage ? `<a href="/keys/category/${slug(cat)}/">${esc(cat)}</a>` : esc(cat)
   }<span aria-hidden="true">›</span>${esc(short(p))}</nav>
-  <h1>${esc(h1)}</h1>
+  <div class="kp-head">${tile(p, "lg")}<h1>${esc(h1)}</h1></div>
   <p class="sub">${inline(firstSentence(String(d.what ?? "")))}</p>
   <div class="cols">
     <div class="main">
@@ -672,13 +694,13 @@ function renderCat(cat: string, members: Page[], cats: [string, Page[]][]): stri
       "@type": "BreadcrumbList",
       itemListElement: [
         { "@type": "ListItem", position: 1, name: BRAND, item: `${SITE_URL}/` },
-        { "@type": "ListItem", position: 2, name: "Keys", item: `${SITE_URL}/keys/` },
+        { "@type": "ListItem", position: 2, name: SECTION, item: `${SITE_URL}/keys/` },
         { "@type": "ListItem", position: 3, name: cat, item: url },
       ],
     },
   ];
   const body = `<div class="wrap">
-  <nav class="crumbs" aria-label="Breadcrumb"><a href="/keys/">Keys</a><span aria-hidden="true">›</span>${
+  <nav class="crumbs" aria-label="Breadcrumb"><a href="/keys/">${SECTION}</a><span aria-hidden="true">›</span>${
     esc(cat)
   }</nav>
   <header class="page-head">
@@ -802,9 +824,9 @@ function renderIndex(pages: Page[]): string {
   const listed = pages.filter(live);
   const more = pages.length - listed.length;
   const chip = (p: Page) =>
-    `<a data-site="${esc(p.site)}" data-search="${esc(searchHay(p))}" href="/keys/${p.site}/">${esc(short(p))}${
-      facts(p).pricing.freeTier === true ? `<i>free</i>` : ""
-    }</a>`;
+    `<a data-site="${esc(p.site)}" data-search="${esc(searchHay(p))}" href="/keys/${p.site}/">${tile(p, "sm")}${
+      esc(short(p))
+    }${facts(p).pricing.freeTier === true ? `<i>free</i>` : ""}</a>`;
   const install = `curl -fsSL ${SITE_URL}/install.sh | sh`;
   const body = `
 <section class="hero"><div class="wrap">
@@ -859,7 +881,7 @@ function renderKeysIndex(pages: Page[]): string {
     url: `${SITE_URL}/keys/`,
     nav: "sites",
     body:
-      `<div class="wrap"><header class="page-head" style="margin-top:36px"><h1>API keys, site by site</h1><p class="lede">What each API does, what it costs, its limits, and the one command that gets the key. Search with the box at the top (press <kbd>/</kbd>).</p></header>
+      `<div class="wrap"><header class="page-head" style="margin-top:36px"><h1>${SECTION}</h1><p class="lede">What each API does, what it costs, its limits, and the one command that gets the key. Search with the box at the top (press <kbd>/</kbd>).</p></header>
 ${directory(pages)}
 <p class="cat-others">Hunting a free tier? <a href="/free-ai-api-keys/">Free API keys, compared</a>.</p></div>`,
   });
@@ -888,7 +910,7 @@ function renderFreeHtml(pages: Page[]): string {
     `${freeN} of the ${total} sites we have checked have a free tier; ${cardBit}. The env var for each, and one command that gets the key.`;
   const cell = (v: boolean | null) => (v === true ? "yes" : v === false ? "no" : "not checked");
   const body = `<div class="wrap">
-  <nav class="crumbs" aria-label="Breadcrumb"><a href="/keys/">Keys</a><span aria-hidden="true">›</span>Free tiers</nav>
+  <nav class="crumbs" aria-label="Breadcrumb"><a href="/keys/">${SECTION}</a><span aria-hidden="true">›</span>Free tiers</nav>
   <header class="page-head">
     <h1>Free API keys, compared</h1>
     <p class="lede">${freeN} of the ${total} sites below have a free tier; ${cardBit}. Each row links to that site's page: what the API does, pricing, limits and the one command that gets the key.</p>
@@ -911,7 +933,7 @@ function renderFreeHtml(pages: Page[]): string {
       "@type": "BreadcrumbList",
       itemListElement: [
         { "@type": "ListItem", position: 1, name: BRAND, item: `${SITE_URL}/` },
-        { "@type": "ListItem", position: 2, name: "Keys", item: `${SITE_URL}/keys/` },
+        { "@type": "ListItem", position: 2, name: SECTION, item: `${SITE_URL}/keys/` },
         { "@type": "ListItem", position: 3, name: "Free API keys", item: url },
       ],
     },

@@ -75,3 +75,17 @@ Apache-2.0-style), serde (MIT OR Apache-2.0), swc (Apache-2.0), deno_core (MIT).
 The exact list for a release is produced from Deno's Cargo.lock at that
 release's tag (github.com/denoland/deno); the release workflow
 (docs/keystand-v2-plan.md §8) attaches it to each Keystand release.
+
+
+4. Simple Icons (https://simpleicons.org), CC0 1.0 Universal (website only)
+---------------------------------------------------------------------------
+
+The company icons on keystand.dev (site/static/icons/) come from the simple-icons package, version 16.38.1,
+vendored into the repository by tools/vendor_icons.ts (site/icons.json lists each icon's
+source). They are not part of the keystand binary.
+
+Simple Icons is dedicated to the public domain under CC0 1.0 Universal
+(https://creativecommons.org/publicdomain/zero/1.0/). The brand icons are trademarks of
+their respective owners; their use does not indicate endorsement. Simple Icons' own
+disclaimer applies: https://github.com/simple-icons/simple-icons/blob/develop/DISCLAIMER.md
+

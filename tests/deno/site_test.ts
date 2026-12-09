@@ -485,3 +485,71 @@ Deno.test("no key prefix from patterns/ and no key length on any key page or .md
       }
     }
   }));
+
+Deno.test("the /keys/ section is labelled 'API Services' (nav, crumbs, BreadcrumbList, heading); its URL stays /keys/", () =>
+  withSite(async (out, files) => {
+    const idx = await read(out, "keys/index.html");
+    assert(idx.includes("<h1>API Services</h1>"), "index heading");
+    for (const rel of [...keyPages(files), "index.html", "keys/index.html", "free-ai-api-keys/index.html"]) {
+      const html = await read(out, rel);
+      assert(html.includes('<a href="/keys/"') && />API Services<\/a>/.test(html), `nav label in ${rel}`);
+      assert(!/>Keys<\/a>/.test(html), `old "Keys" label in ${rel}`);
+    }
+    for (const rel of keyPages(files)) {
+      const html = await read(out, rel);
+      const crumbs = [...html.matchAll(/<script type="application\/ld\+json">([^<]+)<\/script>/g)]
+        .map((m) => JSON.parse(m[1])).find((x) => x["@type"] === "BreadcrumbList");
+      assertEquals(crumbs.itemListElement[1].name, "API Services", rel);
+      assert(crumbs.itemListElement[1].item.endsWith("/keys/"), `crumb URL unchanged in ${rel}`);
+    }
+  }));
+
+Deno.test("company icons: every site in site/data has a vendored icon or a monogram, recorded with its source", async () => {
+  const root = new URL("../../", import.meta.url);
+  const manifest = JSON.parse(await Deno.readTextFile(new URL("site/icons.json", root)));
+  assertEquals(manifest.source.license, "CC0-1.0");
+  assert((await Deno.readTextFile(new URL("THIRD_PARTY_NOTICES", root))).includes("Simple Icons"), "notice");
+  for await (const e of Deno.readDir(new URL("site/data/", root))) {
+    if (!e.name.endsWith(".json")) continue;
+    const site = e.name.slice(0, -5);
+    const icon = manifest.icons[site];
+    assert(icon, `${site}: no icon entry in site/icons.json`);
+    assert(
+      (icon.kind === "simple-icons" && icon.slug && icon.fill) ||
+        (icon.kind === "monogram" && icon.letter && icon.reason),
+      `${site}: icon entry ${JSON.stringify(icon)}`,
+    );
+    const svg = await Deno.readTextFile(new URL(`site/static/icons/${site}.svg`, root));
+    assert(/^<svg[\s>]/.test(svg.trim()), `${site}.svg is an SVG`);
+    assert(!/<(script|image|use|foreignObject)\b|href=|url\(/i.test(svg), `${site}.svg loads nothing and runs nothing`);
+  }
+});
+
+Deno.test("icons on key pages and home chips: local, decorative, sized; no page loads an external image", () =>
+  withSite(async (out, files) => {
+    for (const rel of keyPages(files)) {
+      const site = rel.split("/")[1];
+      const html = await read(out, rel);
+      const head = html.match(/<div class="kp-head">([\s\S]*?)<\/div>/)?.[1] ?? "";
+      assert(
+        new RegExp(
+          `<span class="tile tile-lg[^"]*" aria-hidden="true"><img src="/icons/${site}\\.svg" width="\\d+" height="\\d+" alt=""`,
+        )
+          .test(head),
+        `header icon in ${site}`,
+      );
+      assert(await exists(`${out}/icons/${site}.svg`), `icons/${site}.svg is published`);
+    }
+    assert(/class="tile tile-sm[^"]*"[^>]*><img src="\/icons\//.test(await read(out, "index.html")), "home chips");
+    for (const rel of files.filter((f) => /\.(html|css|js|md)$/.test(f))) {
+      const text = await read(out, rel);
+      assert(!/<img\b[^>]*\bsrcset?="(?:https?:)?\/\//i.test(text), `external image in ${rel}`);
+      assert(
+        !/url\(\s*["']?(?:https?:)?\/\//i.test(text.replace(/fonts\.googleapis\.com[^"')]*/g, "")),
+        `external CSS url() in ${rel}`,
+      );
+      for (const img of text.match(/<img\b[^>]*src="\/icons\/[^>]*>/g) ?? []) {
+        assert(/\balt=""/.test(img) && /\bwidth="\d+" height="\d+"/.test(img), `icon img in ${rel}: ${img}`);
+      }
+    }
+  }));
