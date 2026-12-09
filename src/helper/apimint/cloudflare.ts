@@ -150,18 +150,29 @@ export const MASTER_PRESET = "master";
 export const ACCOUNT_ID_VAR = "CLOUDFLARE_ACCOUNT_ID"; // what wrangler reads next to CLOUDFLARE_API_TOKEN
 
 /** A preset's groups: [resolved (account/zone/bucket groups), user-level groups, names the account doesn't offer]. */
-export function resolvePreset(name: string, groups: any[]): { resolved: Resolved; user: Resolved; missing: string[] } {
+/** Cloudflare refuses a token (made through the API) that can manage tokens: "sub-token is not allowed to have
+ * permissions to manage other tokens". Master leaves those groups out. */
+const MANAGES_TOKENS = /api tokens|account api tokens/i;
+
+export function resolvePreset(
+  name: string,
+  groups: any[],
+): { resolved: Resolved; user: Resolved; missing: string[]; skipped?: string[] } {
   if (name.toLowerCase() === MASTER_PRESET) { // every permission group the account offers (the user asked for it)
-    const res = new Map<string, any[]>(), user = new Map<string, any[]>();
+    const res = new Map<string, any[]>(), user = new Map<string, any[]>(), skipped = new Set<string>();
     for (const g of groups) {
       const k = groupKind(g);
       if (k === "other") continue;
+      if (MANAGES_TOKENS.test(String(g.name))) {
+        skipped.add(String(g.name));
+        continue;
+      }
       const m = k === USER ? user : res;
       const c = canonical(g.name);
       m.set(c, [...(m.get(c) ?? []), g]);
     }
     const sort = (m: Map<string, any[]>): Resolved => [...m.entries()].sort((a, b) => codePointCompare(a[0], b[0]));
-    return { resolved: sort(res), user: sort(user), missing: [] };
+    return { resolved: sort(res), user: sort(user), missing: [], skipped: [...skipped].sort(codePointCompare) };
   }
   const items = PRESETS[name.toLowerCase()];
   if (!items) {
@@ -1100,6 +1111,13 @@ export class Cloudflare {
       notes.push(`preset ${name}: your account's permission list has no ${p.missing.join(", ")}; skipped`);
     }
     let user = p.user;
+    if (p.skipped?.length) {
+      notes.push(
+        `preset ${name}: left out ${
+          p.skipped.join(", ")
+        }; Cloudflare doesn't let a token made through the API manage tokens`,
+      );
+    }
     if (user.length) {
       const uid = await this.creatorUserId(c);
       if (!uid) {

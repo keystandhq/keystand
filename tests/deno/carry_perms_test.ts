@@ -28,6 +28,12 @@ function throwsPerms(fn: () => unknown, what: unknown) {
   throw new Error(`accepted ${JSON.stringify(what)}`);
 }
 
+Deno.test("perms: a Cloudflare group name with a digit (cf:l4-ddos-...) is not mistaken for a key; a long list is fine", () => {
+  assertEquals(P.checkPerm("cf:l4-ddos-managed-ruleset-read"), "cf:l4-ddos-managed-ruleset-read");
+  throwsPerms(() => P.checkPerm(["sk-proj-", "abc123", "def456", "ghi789", "jkl012"].join("")), "invalid permission");
+  assertEquals(P.checkPerms(Array.from({ length: 300 }, (_, i) => `p${i}`)).length, 300);
+});
+
 Deno.test("perms: the permission allowlist (lowercase segments, no key, no email, at most 32, sorted unique)", () => {
   for (const good of ["r2:read", "zone:dns:edit", "workers:deploy", "admin", "*", "r2:*", "storage.objects_get-1"]) {
     assertEquals(P.checkPerm(good), good);

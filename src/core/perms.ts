@@ -6,7 +6,7 @@ import { KEY_RE } from "./patterns.ts";
 export const PERM_RE = /^[a-z0-9*][a-z0-9:._*-]{0,63}$/;
 export const SCOPE_KEY_RE = /^[a-z][a-z0-9_.-]{0,31}$/;
 export const SCOPE_VAL_RE = /^[a-z0-9*][a-z0-9:._*-]{0,63}$/;
-export const MAX_PERMS = 32;
+export const MAX_PERMS = 1024; // a master token names every Cloudflare permission group (well over 32)
 export const MAX_SCOPE = 12;
 export const SOURCES = ["recipe", "user", "import", "site", "cloudflare-api"];
 
@@ -17,8 +17,15 @@ export type Scope = Record<string, string>;
 
 export const looksSecret = (v: string) => KEY_RE.test(v) || v.includes("@");
 
+/** `cf:` names come from Cloudflare's public permission-group list: short lowercase words joined by hyphens
+ * (cf:l4-ddos-managed-ruleset-read). The key-shape test would flag the digit in "l4", so these skip it. */
+const CF_NAME_RE = /^cf:[a-z0-9]{1,12}(?:-[a-z0-9]{1,12}){0,11}$/;
+
 export function checkPerm(p: unknown): string {
-  if (typeof p !== "string" || !PERM_RE.test(p) || p.includes("::") || p.endsWith(":") || looksSecret(p)) {
+  if (
+    typeof p !== "string" || !PERM_RE.test(p) || p.includes("::") || p.endsWith(":") ||
+    (looksSecret(p) && !(CF_NAME_RE.test(p) && !p.includes("@")))
+  ) {
     throw new PermsError(`invalid permission ${pyRepr(p)}: lowercase a-z 0-9 : . _ * - (max 64 chars), like r2:read`);
   }
   return p;

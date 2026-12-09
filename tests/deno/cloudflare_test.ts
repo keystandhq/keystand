@@ -1083,12 +1083,15 @@ Deno.test("cloudflare: the user decides how powerful their token is: a user-leve
   let body = t.api.created()[0].body;
   const userPol = body.policies.find((p: any) => `${U}.${USER_ID}` in p.resources);
   assertEquals(userPol.permission_groups.map((g: any) => g.name), ["API Tokens Write"]);
-  // master: every group the account offers, user-level included
+  // master: every group the account offers, user-level included, except the ones that manage tokens
+  // (live 2026-12-09: Cloudflare answered "sub-token is not allowed to have permissions to manage other tokens")
   r = await t.get([], [], { preset: "master" });
   assertEquals(r.status, "ok", JSON.stringify(r));
   body = t.api.created()[1].body;
   const all = body.policies.flatMap((p: any) => p.permission_groups.map((g: any) => g.name));
-  for (const n of ["API Tokens Write", "DNS Write", "Workers Scripts Write", "Logs Read"]) assert(all.includes(n), n);
+  for (const n of ["DNS Write", "Workers Scripts Write", "Logs Read"]) assert(all.includes(n), n);
+  assert(!all.includes("API Tokens Write"), "master leaves out token management");
+  assert(r.notes.some((n: string) => n.includes("API Tokens Write") && n.includes("left out")), r.notes);
   // without the creator's user id a user-level request stops, naming why (never silently dropped)
   const t2 = await Env.make();
   t2.api.groups = GROUPS;
