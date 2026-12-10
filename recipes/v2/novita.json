@@ -1,11 +1,15 @@
 {
   "format": "keystand.recipe/2",
+  "site": "novita",
+  "domains": [
+    "novita.ai",
+    "api.novita.ai"
+  ],
   "envVar": "NOVITA_API_KEY",
   "startUrl": "https://novita.ai/settings/key-management",
   "keysPage": "https://novita.ai/settings/key-management",
   "loginPatterns": [
-    "/user/login",
-    "/signup",
+    "/login",
     "accounts.google.com"
   ],
   "steps": [
@@ -16,7 +20,7 @@
         ["text/Add New Key"]
       ],
       "keystand": {
-        "note": "Opens the API Key Details dialog"
+        "note": "Opens the key creation form"
       }
     },
     {
@@ -24,10 +28,10 @@
       "name": "keystand.fill",
       "parameters": {
         "selectors": [
-          ["input[placeholder=\"Input your key name\"]"]
+          ["input[name*='name'], input[placeholder*='name']"]
         ],
         "value": "{label}",
-        "note": "Key Name textbox (placeholder 'Input your key name')"
+        "note": "Key name input"
       }
     },
     {
@@ -38,49 +42,39 @@
           ["aria/Confirm"],
           ["text/Confirm"]
         ],
-        "note": "Mints; dialog 'API Key Created' shows the key once"
+        "note": "Submits form; shows API Key Created dialog with Copy button"
       }
     },
     {
       "type": "customStep",
       "name": "keystand.readKey",
       "parameters": {
-        "prefix": "sk_"
+        "prefix": "sk_",
+        "note": "Reads the sk_ prefixed key from the dialog"
       }
-    },
-    {
-      "type": "click",
-      "selectors": [
-        ["aria/I Have Saved It"],
-        ["text/I Have Saved It"]
-      ]
     }
   ],
   "check": {
-    "url": "https://api.novita.ai/v3/user",
+    "url": "https://api.novita.ai/v3/user/balance",
     "header": "Authorization",
     "value": "Bearer {key}",
-    "method": "GET",
-    "note": "bogus key 403, valid key 200 (live)"
+    "note": "GET /v3/user/balance with Bearer token; 403 INVALID_API_KEY on bogus, 200 on valid"
   },
   "revoke": {
-    "rowButtonSelector": "td:last-child button",
-    "confirmType": "{label}",
+    "rowText": "{label} sk_{last4}",
+    "rowButton": "Delete",
+    "rowButtonSelector": "button[aria-label*='Delete']",
+    "menuItem": null,
     "nativeConfirm": null,
     "confirmButton": "Confirm",
-    "note": "The Operation cell's only icon button opens a Delete API Key dialog asking for the key name typed in; Confirm is disabled until it matches. Revoked live; row gone afterwards. The models endpoint answers 200 to any key, so it is no check."
+    "note": "Delete button per key row; confirm dialog with Confirm button."
   },
-  "docs": ["https://novita.ai/docs/guides/quickstart"],
-  "site": "novita",
-  "domains": [
-    "novita.ai",
-    "api.novita.ai"
-  ],
-  "learnedBy": "agent",
-  "learnedAt": "2026-12-08T00:00:00Z",
+  "learnedBy": "maintainer",
+  "learnedAt": "2026-12-10T00:00:00Z",
   "verified": {
-    "level": "lifecycle",
-    "at": "2026-12-08",
-    "notes": "Live: Google SSO sign-up with terms accepted; learn run minted a key; get --new minted a second, read after the mint, check valid, revoke through the site removed the row."
-  }
+    "level": "minted",
+    "at": "2026-12-10",
+    "notes": "Live: Google SSO sign-in, Add New Key dialog with name, sk_ token created, delivered to Keychain and .env, check endpoint verified (403 INVALID_API_KEY on bogus)."
+  },
+  "docs": ["https://novita.ai/docs/api-reference/"]
 }

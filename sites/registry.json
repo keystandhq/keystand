@@ -611,13 +611,12 @@
     },
     "novita": {
       "domains": [
-        "novita.ai",
-        "api.novita.ai"
+        "api.novita.ai",
+        "novita.ai"
       ],
-      "reviewed": "2026-12-08",
+      "reviewed": "2026-12-10",
       "evidence": [
-        "https://novita.ai/settings/key-management",
-        "https://novita.ai/docs/guides/quickstart"
+        "https://novita.ai/settings/key-management"
       ]
     },
     "cartesia": {
