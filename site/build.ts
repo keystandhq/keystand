@@ -644,9 +644,9 @@ function renderPage(p: Page, all: Page[]): string {
   </dl></aside>`;
 
   const dz = does(p);
-  const doesBox = `<aside class="does" aria-label="What ${BRAND} does on ${esc(short(p))}">
+  const doesBox = `<aside class="does" data-reveal-does aria-label="What ${BRAND} does on ${esc(short(p))}">
   <h2>${BRAND} capabilities on ${esc(short(p))}</h2>
-  <ul class="ticks">${
+  <ul class="ticks track">${
     dz.rows.map(([t, ok]) =>
       `<li class="${ok ? "on" : "off"}"><span class="mk" aria-hidden="true">${ok ? "✓" : "–"}</span>${
         esc(t)
@@ -662,7 +662,7 @@ function renderPage(p: Page, all: Page[]): string {
   <p class="lead">${inline(String(d.what ?? "").trim())}</p>
 </section>
   ${tags.length ? `<ul class="tags" aria-label="Topics">${tags.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}
-  ${codeLine(vaultCmd(p))}
+  ${codeLine(vaultCmd(p)).replace('<div class="cmd"', `<div class="cmd"${f.level && f.env ? ` data-env="${esc(f.env)}"` : ""}`)}
   <p class="cmd-note">${
     f.level
       ? `Uses secure, programmatic browser navigation to get your ${esc(short(p))} API key.`
@@ -1366,7 +1366,7 @@ export async function build(out = OUT): Promise<string[]> {
       url: `${SITE_URL}/404.html`,
       noindex: true,
       body:
-        `<div class="wrap" style="padding:80px 16px"><h1>Not here.</h1><p class="lede"><a href="/get/">See every site</a>, compare <a href="/free-ai-api-keys/">free tiers</a>, or read the <a href="/docs/">docs</a>.</p></div>`,
+        `<div class="wrap nf"><svg class="nf-art" viewBox="0 0 220 120" aria-hidden="true"><rect class="nf-lock" x="130" y="40" width="64" height="56" rx="12"/><path class="nf-shackle" d="M144 40v-12a18 18 0 0 1 36 0v12"/><circle class="nf-hole" cx="162" cy="64" r="6"/><g class="nf-key"><circle cx="40" cy="60" r="20"/><circle class="nf-kh" cx="40" cy="60" r="8"/><path d="M60 60h58m-14 0v14m-16-14v10"/></g></svg><p class="nf-code">404</p><h1>This key doesn't fit this lock.</h1><p class="lede">That page isn't here. <a href="/get/">See every site</a>, compare <a href="/free-ai-api-keys/">free tiers</a>, or read the <a href="/docs/">docs</a>.</p></div>`,
     }),
   );
   return written;

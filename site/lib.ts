@@ -147,7 +147,10 @@ $$("pre.code,.cmd,.pill").forEach(box=>{
   b.addEventListener("click",()=>{
     const src=box.dataset.copy||(box.querySelector("code")||box).textContent;
     const t=src.split("\\n").map(l=>l.replace(/^\\$ /,"")).join("\\n").trim();
-    if(navigator.clipboard)navigator.clipboard.writeText(t).then(()=>{b.textContent="Copied";setTimeout(()=>b.textContent="Copy",1400)});
+    if(navigator.clipboard)navigator.clipboard.writeText(t).then(()=>{
+      b.textContent="\u2713 Copied";b.classList.add("done");
+      if(!matchMedia("(prefers-reduced-motion:reduce)").matches)for(let i=0;i<6;i++){const s=el("span",{className:"spark"});s.style.setProperty("--a",(i*60+20)+"deg");b.append(s);setTimeout(()=>s.remove(),700)}
+      setTimeout(()=>{b.textContent="Copy";b.classList.remove("done")},1400)});
   });
   box.append(b);
 });
@@ -215,6 +218,42 @@ if(ds){
     else if(e.key==="Escape"){input.value="";run()}
   });
 }
+// ---- delight (all enhancement: the content is already in the page) ----
+(()=>{
+  const calm=matchMedia("(prefers-reduced-motion:reduce)").matches,io="IntersectionObserver" in window;
+  const saved=(env)=>{const o=el("p",{className:"cmd-out"});o.append(el("span",{className:"ok",textContent:"\\u2713"})," Key saved. Your code reads ",el("code",{textContent:env}),".");return o};
+  // 1) key page: the command types itself once, then a green "saved" line appears under it
+  const cmd=$(".kp-what .cmd[data-env]");
+  if(cmd){
+    const out=saved(cmd.dataset.env);cmd.after(out);
+    if(io&&!calm){
+      const code=$("code",cmd),full=code.textContent;
+      const seen=new IntersectionObserver(es=>{if(!es[0].isIntersecting)return;seen.disconnect();
+        code.style.minWidth=code.offsetWidth+"px";let i=0;code.textContent="";cmd.classList.add("typing");
+        const tick=()=>{code.textContent=full.slice(0,++i);
+          if(i<full.length)setTimeout(tick,34+Math.random()*40);
+          else{cmd.classList.remove("typing");setTimeout(()=>out.classList.add("in"),380)}};
+        setTimeout(tick,250)},{threshold:.9});
+      seen.observe(cmd);
+    }else out.classList.add("in");
+  }
+  // 2) capability track: the line fills as it scrolls into view
+  const does=$("[data-reveal-does]");
+  if(does&&io&&!calm){does.classList.add("armed");
+    const o=new IntersectionObserver(es=>{if(es[0].isIntersecting){does.classList.add("run");o.disconnect()}},{threshold:.6});o.observe(does);
+    setTimeout(()=>does.classList.add("run"),6000)}
+  // 3) sections ease in; anything not revealed after 3 s is shown anyway
+  if(io&&!calm){
+    const items=$$(".kp-col>section,.vs-t,.uses>div,.dir-cat").filter(e=>e.getBoundingClientRect().top>innerHeight);
+    items.forEach(e=>e.classList.add("rv"));
+    const o=new IntersectionObserver(es=>{for(const e of es)if(e.isIntersecting){e.target.classList.add("rv-in");o.unobserve(e.target)}},{rootMargin:"0px 0px -8% 0px"});
+    items.forEach(e=>o.observe(e));
+    setTimeout(()=>items.forEach(e=>e.classList.add("rv-in")),3500);
+  }
+})();
+// no-match state in the directory: a friendlier box
+(()=>{const s=$("[data-search-status]");if(!s)return;
+  new MutationObserver(()=>s.classList.toggle("none",/^No site/.test(s.textContent))).observe(s,{childList:true,characterData:true,subtree:true})})();
 // the sticky header's real height (the scroll offset for anchors)
 (()=>{
   const nav=$(".nav");
@@ -703,6 +742,56 @@ th{font:var(--ks-text-label);text-transform:uppercase;letter-spacing:.08em;color
  .cmd-entry td:first-child{border-bottom:0;padding-bottom:2px}
  .cmd-entry td:first-child code{white-space:normal;overflow-wrap:anywhere}
 }
+
+/* delight */
+.kp h1{background:linear-gradient(100deg,var(--ks-ink) 55%,var(--ks-blue));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:.08em}
+.copy{position:relative;transition:background .2s,color .2s,transform .15s}
+.copy:active{transform:scale(.94)}
+.copy.done{background:var(--ks-ok-tint);color:var(--ks-ok);border-color:var(--ks-ok)}
+.spark{position:absolute;left:50%;top:50%;width:5px;height:5px;margin:-2.5px;border-radius:50%;background:var(--ks-code-ok);pointer-events:none;animation:spark .6s ease-out forwards}
+@keyframes spark{from{transform:rotate(var(--a)) translateX(8px);opacity:1}to{transform:rotate(var(--a)) translateX(30px) scale(.3);opacity:0}}
+.cmd.typing code{border-right:2px solid var(--ks-code-ok);animation:caret .7s steps(1) infinite}
+@keyframes caret{50%{border-color:transparent}}
+.cmd-out{display:flex;align-items:center;gap:0;flex-wrap:wrap;margin:10px 0 0;font:500 13.5px var(--ks-mono);color:var(--ks-ok);opacity:0;transform:translateY(-4px)}
+.cmd-out.in{opacity:1;transform:none;transition:opacity .4s,transform .4s}
+.cmd-out .ok{margin-right:4px;display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--ks-ok);color:#fff;font-size:11px}
+.cmd-out.in .ok{animation:pop .45s cubic-bezier(.2,1.6,.4,1) both}
+.cmd-out code{color:var(--ks-ink)}
+/* lifecycle track */
+.ticks.track{position:relative;grid-template-columns:repeat(5,1fr);gap:0}
+.ticks.track li{flex-direction:column;gap:8px;text-align:center;font-size:14px;position:relative}
+.ticks.track li::before{content:"";position:absolute;top:10px;left:-50%;width:100%;height:3px;border-radius:2px;background:var(--ks-line-strong)}
+.ticks.track li:first-child::before{display:none}
+.ticks.track li.on::before{background:var(--ks-ok);transform-origin:left;transition:transform .45s ease}
+.ticks.track .mk{width:22px;height:22px;position:relative;z-index:1;box-shadow:0 0 0 4px var(--ks-surface-1)}
+.ticks.track li.off .mk{background:var(--ks-surface-1)}
+.does.armed .track li.on::before{transform:scaleX(0)}
+.does.armed .track li.on .mk{animation:none;transform:scale(0)}
+.does.run .track li.on::before{transform:none;transition-delay:calc(var(--i,0)*.22s)}
+.does.run .track li.on .mk{animation:pop .45s cubic-bezier(.2,1.6,.4,1) both;animation-delay:calc(var(--i,0)*.22s + .2s)}
+.track li:nth-child(1){--i:0}.track li:nth-child(2){--i:1}.track li:nth-child(3){--i:2}.track li:nth-child(4){--i:3}.track li:nth-child(5){--i:4}
+.does.run .track li:nth-child(3).on .mk{animation:pop .45s cubic-bezier(.2,1.6,.4,1) .64s both,mint 1s ease-out 1.1s 1}
+@keyframes mint{0%{box-shadow:0 0 0 4px var(--ks-surface-1),0 0 0 4px rgba(21,128,61,.5)}100%{box-shadow:0 0 0 4px var(--ks-surface-1),0 0 0 16px rgba(21,128,61,0)}}
+@media(max-width:560px){.ticks.track{grid-template-columns:1fr;gap:12px}.ticks.track li{flex-direction:row;text-align:left}.ticks.track li::before{display:none}}
+/* reveals */
+.rv{opacity:0;transform:translateY(14px)}
+.rv-in{opacity:1;transform:none;transition:opacity .55s ease,transform .55s cubic-bezier(.2,.7,.2,1)}
+/* directory cards */
+.site-card{transition:transform .2s cubic-bezier(.2,.8,.2,1),box-shadow .2s,border-color .2s}
+.site-card:hover,.site-card:focus-visible{transform:translateY(-4px) rotate(-.4deg);box-shadow:0 14px 28px rgba(15,27,61,.12)}
+.site-card .tile{transition:transform .25s cubic-bezier(.2,1.6,.4,1)}
+.site-card:hover .tile{transform:scale(1.18) rotate(-8deg)}
+.search-status.none{font-size:16px;color:var(--ks-ink);padding:22px;border:1px dashed var(--ks-line-strong);border-radius:var(--ks-radius-lg);text-align:center;background:var(--ks-surface-1)}
+.search-status.none::before{content:"\\1F511\\FE0E";display:block;font-size:30px;animation:wob 1.6s ease-in-out infinite}
+@keyframes wob{25%{transform:rotate(-14deg)}75%{transform:rotate(14deg)}}
+/* 404 */
+.nf{padding:56px 20px 80px}
+.nf-art{width:240px;height:auto;display:block;margin-bottom:8px;fill:none;stroke:var(--ks-ink);stroke-width:4;stroke-linecap:round;stroke-linejoin:round}
+.nf-lock{fill:var(--ks-blue-tint);stroke:var(--ks-blue)}.nf-shackle{stroke:var(--ks-blue)}.nf-hole{fill:var(--ks-blue);stroke:none}
+.nf-key{animation:nfk 3s ease-in-out infinite}.nf-key circle:first-child{fill:#fff}
+@keyframes nfk{0%,15%{transform:translateX(0)}45%,55%{transform:translateX(5px)}60%{transform:translateX(0)}70%,75%{transform:translateX(5px) rotate(-8deg)}100%{transform:none}}
+.nf-code{font:800 15px var(--ks-mono);letter-spacing:.1em;color:var(--ks-blue-text);margin:0 0 6px}
+@media(prefers-reduced-motion:reduce){.nf-key,.search-status.none::before,.spark,.cmd.typing code{animation:none}.site-card,.site-card .tile{transition:none}.site-card:hover,.site-card:hover .tile{transform:none}.cmd-out.in .ok{animation:none}.rv{opacity:1;transform:none}.cmd-out{transition:none}}
 `;
 
 export const CSS = `${TOKENS.trim()}\n${RULES.trim()}\n`;
