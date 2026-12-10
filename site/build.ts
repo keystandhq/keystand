@@ -546,7 +546,7 @@ function does(p: Page): { rows: [string, boolean][]; note: string } {
     ? `A real key was created${when}. Rotating and revoking aren't checked on ${short(p)} yet.`
     : lvl === "canary"
     ? `Replayed up to the create button${when}, not yet created end to end.`
-    : `No recipe for ${short(p)} yet, so ${BRAND} can't fetch this one. The steps below work by hand.`;
+    : "";
   return { rows, note };
 }
 
@@ -645,7 +645,7 @@ function renderPage(p: Page, all: Page[]): string {
 
   const dz = does(p);
   const doesBox = `<aside class="does" aria-label="What ${BRAND} does on ${esc(short(p))}">
-  <h2>${BRAND} on ${esc(short(p))}</h2>
+  <h2>${BRAND} capabilities on ${esc(short(p))}</h2>
   <ul class="ticks">${
     dz.rows.map(([t, ok]) =>
       `<li class="${ok ? "on" : "off"}"><span class="mk" aria-hidden="true">${ok ? "✓" : "–"}</span>${
@@ -653,8 +653,7 @@ function renderPage(p: Page, all: Page[]): string {
       }<span class="sr"> (${ok ? "supported" : "not checked yet"})</span></li>`
     ).join("")
   }</ul>
-  <p class="does-note">${esc(dz.note)}</p>
-  <p class="does-note">Sign up is off by default; you turn it on in settings. Payment, CAPTCHAs and phone codes stay with you.</p>
+  ${dz.note ? `<p class="does-note">${esc(dz.note)}</p>` : ""}
 </aside>`;
 
   const tags = tagsOf(p);
@@ -664,7 +663,11 @@ function renderPage(p: Page, all: Page[]): string {
 </section>
   ${tags.length ? `<ul class="tags" aria-label="Topics">${tags.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}
   ${codeLine(vaultCmd(p))}
-  <p class="cmd-note">${esc(whatHappens(p))} Not installed yet? <a href="${INSTALL_PATH}">Install ${BRAND}</a>.</p>
+  <p class="cmd-note">${
+    f.level
+      ? `Uses secure, programmatic browser navigation to get your ${esc(short(p))} API key.`
+      : `No recipe for ${esc(short(p))} yet. The manual steps are below.`
+  }</p>
 </div>`;
 
   const ideas = ((d.ideas?.value ?? []) as string[]).slice(0, 3);
@@ -677,8 +680,21 @@ function renderPage(p: Page, all: Page[]): string {
 
   const pRows = pricingRows(p);
   const asOf = pricingAsOf(p);
+  const prf = facts(p).pricing;
+  const money = (String(prf.paidFrom ?? "").match(/[$€£]\s?\d[\d,.]*/) ?? [])[0] ?? null;
+  const freeBig = prf.freeTier === true ? "Free" : prf.freeTier === false ? "No free tier" : "Not stated";
+  const freeCls = prf.freeTier === true ? "yes" : prf.freeTier === false ? "no" : "unk";
+  const freeSub = prf.freeTier === true
+    ? (prf.cardRequired === false ? "No card needed" : prf.cardRequired === true ? "Card required" : "A free tier exists")
+    : prf.freeTier === false ? "You pay from the start" : "Check the pricing page";
+  const vs = `<div class="vs">
+    <div class="vs-t ${freeCls}"><span class="vs-k">Free</span><strong>${esc(freeBig)}</strong><small>${esc(freeSub)}</small></div>
+    <span class="vs-v" aria-hidden="true">vs</span>
+    <div class="vs-t paid"><span class="vs-k">Paid</span><strong>${money ? `<em>from</em> ${esc(money)}` : "See pricing"}</strong><small>${esc(paid ?? "Prices change; check the provider")}</small></div>
+  </div>`;
   const pricing = `<section id="pricing">
   <h2>${esc(short(p))} API pricing: free vs paid</h2>
+  ${vs}
   <dl class="price">${pRows.map((r) => `<div><dt>${esc(r.label)}</dt><dd>${inline(r.md)}</dd></div>`).join("")}</dl>
   ${limits && !d.pricing?.value?.free ? `<p class="lim">${limits}</p>` : ""}
   ${asOf ? `<p class="asof">${inline(asOf)}</p>` : ""}
@@ -688,7 +704,7 @@ function renderPage(p: Page, all: Page[]): string {
   const faq = qs.length
     ? `<section id="faq">
   <h2>Questions</h2>
-  <div class="qa">${qs.map((x) => `<div><h3>${esc(x.q)}</h3><p>${inline(x.a)}</p></div>`).join("")}</div>
+  <div class="qa">${qs.map((x) => `<details><summary><h3>${esc(x.q)}</h3></summary><p>${inline(x.a)}</p></details>`).join("")}</div>
 </section>`
     : "";
 
