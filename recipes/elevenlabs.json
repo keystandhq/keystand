@@ -78,9 +78,9 @@
     "note": "Bogus key curl returned 401. Header is xi-api-key, not Bearer. Restricted keys may lack user_read and give 401/403 here."
   },
   "revoke": {
-    "rowText": "{label}",
+    "rowText": "{label} ({last4})",
     "rowButton": "Delete",
-    "rowButtonSelector": "button[aria-label*='delete'], button[title*='delete']",
+    "rowButtonSelector": "button[aria-label*='delete']",
     "menuItem": null,
     "nativeConfirm": null,
     "confirmButton": "Delete",
