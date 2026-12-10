@@ -843,6 +843,17 @@
       "evidence": [
         "https://www.weatherapi.com/my/"
       ]
+    },
+    "figma": {
+      "domains": [
+        "api.figma.com",
+        "figma.com",
+        "www.figma.com"
+      ],
+      "reviewed": "2026-12-10",
+      "evidence": [
+        "https://www.figma.com/settings"
+      ]
     }
   }
 }

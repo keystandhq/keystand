@@ -42,7 +42,6 @@
   ],
   "check": {
     "url": "https://api.weatherapi.com/v1/current.json?q=London&key={key}",
-    "header": null,
     "value": "{key}",
     "method": "GET",
     "note": "GET current.json with key as query param; 200 on valid, 2006 error on invalid"
