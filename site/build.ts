@@ -68,8 +68,7 @@ export const PROPS: { tag: string; h: string; p: string; video: string; label: s
     video: "overnight-agent",
     label:
       "An agent asked to test 10 APIs overnight: stuck without the keys, then all 10 keys in the vault with Keystand.",
-    what:
-      "An agent is asked to test 10 music APIs overnight. Without Keystand it is stuck at 6 AM with no keys. With Keystand it fetches all 10 into the vault and finishes the test.",
+    what: "Watch the video to see how Keystand can help you fetch hundreds of API keys with no sweat.",
     len: "0:32",
   },
   {
@@ -79,8 +78,7 @@ export const PROPS: { tag: string; h: string; p: string; video: string; label: s
     video: "every-key-accounted",
     label:
       "63 keys expired: rotating by hand deletes the wrong key and takes the app down; with Keystand all 63 rotate, the right key each time.",
-    what:
-      "63 keys expire. Rotating by hand deletes the wrong key and takes the app down. With Keystand all 63 rotate, the right key every time.",
+    what: "Watch the video to see how to manage your keys securely.",
     len: "0:45",
   },
   {
@@ -89,8 +87,7 @@ export const PROPS: { tag: string; h: string; p: string; video: string; label: s
     p: "Raw browser navigation and black box tools put your API keys at risk. Keystand is a trusted, open-source, programmatic tool to fetch and manage your keys.",
     video: "never-see-a-key",
     label: "A developer asks if Keystand is malware; the agent runs the Keystand security check and 32 checks pass.",
-    what:
-      "A developer asks if Keystand is malware. The agent runs the Keystand security check: keys go only to your vault, none is shown, no hidden network calls or code, every recipe signed.",
+    what: "Watch the video to learn more about Keystand and its principles of transparency and open source.",
     len: "0:24",
   },
 ];
