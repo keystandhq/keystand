@@ -46,7 +46,7 @@
     "note": "Live: bogus Bearer 401, valid 200"
   },
   "revoke": {
-    "rowText": "{label}",
+    "rowText": "{label} ({last4})",
     "rowButton": "Open menu",
     "rowButtonSelector": "button[aria-label*='Open menu']",
     "menuItem": "Delete personal token",
