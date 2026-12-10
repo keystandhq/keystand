@@ -2,46 +2,65 @@
   "format": "keystand.brief/1",
   "site": "render",
   "name": "Render",
-  "updated": "2026-12-08",
+  "updated": "2026-12-10",
   "domains": {
     "value": {
       "official": [
-        "render.com"
+        "render.com",
+        "dashboard.render.com",
+        "api.render.com"
       ]
     },
     "source": "https://dashboard.render.com/u/settings#api-keys",
-    "fetchedAt": "2026-12-08",
-    "confidence": "docs"
+    "fetchedAt": "2026-12-10",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-10"
+    }
   },
   "dashboard": {
     "value": {
       "keysPage": "https://dashboard.render.com/u/settings#api-keys",
-      "loginUrl": "https://dashboard.render.com/"
+      "loginUrl": "https://dashboard.render.com/login"
     },
     "source": "https://dashboard.render.com/u/settings#api-keys",
-    "fetchedAt": "2026-12-08",
-    "confidence": "docs",
-    "note": "To be confirmed live in this learning run."
+    "fetchedAt": "2026-12-10",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-10"
+    },
+    "note": "Account settings -> API Keys -> Create API key dialog -> rnd_ secret shown once."
+  },
+  "keyFormat": {
+    "value": {
+      "prefix": "rnd_",
+      "note": "API secret key prefixed with rnd_"
+    },
+    "source": "https://render.com/docs/api",
+    "fetchedAt": "2026-12-10",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-10"
+    }
   },
   "envVars": {
     "value": {
       "primary": "RENDER_API_KEY"
     },
-    "source": "https://api-docs.render.com/reference/get-services",
-    "fetchedAt": "2026-12-08",
+    "source": "https://render.com/docs/api",
+    "fetchedAt": "2026-12-10",
     "confidence": "docs"
   },
   "check": {
     "value": {
-      "url": "https://api.render.com/v1/services",
+      "url": "https://api.render.com/v1/owners",
       "method": "GET",
       "header": "Authorization",
       "value": "Bearer {key}"
     },
-    "source": "https://api-docs.render.com/reference/get-services",
-    "fetchedAt": "2026-12-08",
+    "source": "https://render.com/docs/api",
+    "fetchedAt": "2026-12-10",
     "confidence": "docs",
-    "note": "To be verified live before the recipe is signed."
-  },
-  "notes": "The Render API authenticates with Bearer API keys created in Account Settings; /v1/services is a cheap read."
+    "note": "GET /v1/owners with Bearer token; 200 on valid, 401 on invalid"
+  }
 }

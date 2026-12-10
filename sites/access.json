@@ -44,30 +44,27 @@
       ]
     },
     "algolia": {
-      "endToEnd": "yes",
+      "endToEnd": "no",
       "signIn": [
-        "google",
-        "github",
-        "password",
-        "sso-enterprise"
-      ],
-      "signUp": [
         "google",
         "github",
         "password"
       ],
-      "blockers": [],
-      "humanSteps": [],
+      "signUp": [
+        "google",
+        "github"
+      ],
+      "blockers": [
+        "cluster-or-project"
+      ],
+      "humanSteps": [
+        "Algolia requires separate Application ID (ALGOLIA_APPLICATION_ID) and API Key (ALGOLIA_API_KEY). Separate multi-env credentials are unsupported."
+      ],
       "checked": [
         {
           "by": "live-run",
-          "date": "2026-12-05",
-          "result": "Google sign-in created the account; key capture failed (engine gap), nothing left on site"
-        },
-        {
-          "by": "public-page",
-          "date": "2026-12-08",
-          "result": "login: Google, GitHub, SSO, email + password; signup: Google, GitHub, work email"
+          "date": "2026-12-10",
+          "result": "Signed in with Google SSO. Algolia requires separate Application ID (ALGOLIA_APPLICATION_ID) and API Key (ALGOLIA_API_KEY). Skipped per two-part multi-env credential constraint."
         }
       ]
     },
@@ -361,10 +358,11 @@
       ]
     },
     "cerebras": {
-      "endToEnd": "after-setup",
+      "endToEnd": "no",
       "signIn": [
         "google",
-        "github"
+        "github",
+        "password"
       ],
       "signUp": [
         "google",
@@ -374,18 +372,13 @@
         "payment"
       ],
       "humanSteps": [
-        "Add a payment method in the Cerebras console to activate API access (Keystand never enters payment details)"
+        "Add payment method required to activate API access ('Add a payment method to start running requests and claim $5 in free credits.')"
       ],
       "checked": [
         {
           "by": "live-run",
-          "date": "2026-12-05",
-          "result": "Google sign-in created the account; keys page says API access needs a payment method"
-        },
-        {
-          "by": "public-page",
-          "date": "2026-12-08",
-          "result": "cloud.cerebras.ai: Google, GitHub, Continue with email"
+          "date": "2026-12-10",
+          "result": "Signed in with Google SSO. Cloud console -> API keys shows: 'API access isn\u2019t active yet. Add a payment method to start running requests and claim $5 in free credits.' Skipped per payment rule."
         }
       ]
     },
@@ -1913,7 +1906,7 @@
       ]
     },
     "perplexity": {
-      "endToEnd": "after-setup",
+      "endToEnd": "no",
       "signIn": [
         "google"
       ],
@@ -1924,23 +1917,13 @@
         "payment"
       ],
       "humanSteps": [
-        "Add a card and buy API credits in Perplexity's API settings before the first key"
+        "Purchased credits required to generate API key ('Cannot create API key with no credit. Please buy more credits.')"
       ],
       "checked": [
         {
           "by": "live-run",
-          "date": "2026-12-08",
-          "result": "other machine: sign-in drive worked partway (Google consent page)"
-        },
-        {
-          "by": "public-page",
-          "date": "2026-12-08",
-          "result": "perplexity.ai settings: Google sign-in (GIS)"
-        },
-        {
-          "by": "docs",
-          "date": "2026-12-08",
-          "result": "Perplexity getting-started: add a payment method and buy credits, then generate the key"
+          "date": "2026-12-10",
+          "result": "Signed in with Google SSO. Console API keys -> 'Generate API key' menu: 'Cannot create API key with no credit. Please buy more credits.' Skipped per payment rule."
         }
       ]
     },
@@ -2616,11 +2599,10 @@
       ]
     },
     "together": {
-      "endToEnd": "after-setup",
+      "endToEnd": "no",
       "signIn": [
         "google",
-        "github",
-        "sso-enterprise"
+        "github"
       ],
       "signUp": [
         "google",
@@ -2630,18 +2612,13 @@
         "payment"
       ],
       "humanSteps": [
-        "Add a credit card in Together AI; its Create key dialog asks for one first"
+        "Add credit card required to create API keys ('Add a credit card to create API keys.')"
       ],
       "checked": [
         {
           "by": "live-run",
-          "date": "2026-12-05",
-          "result": "Google sign-in worked; 'Create key' opened 'Add a credit card to create API keys'"
-        },
-        {
-          "by": "public-page",
-          "date": "2026-12-08",
-          "result": "signin: Google, GitHub, SSO"
+          "date": "2026-12-10",
+          "result": "Signed in with Google SSO. Settings -> API keys -> 'Create key' opens modal: 'Add a credit card to create API keys. Add a credit card to start using the Together API.' Skipped per payment rule."
         }
       ]
     },

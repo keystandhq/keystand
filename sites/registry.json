@@ -378,13 +378,13 @@
     },
     "together": {
       "domains": [
-        "together.ai",
-        "together.xyz"
+        "api.together.ai",
+        "api.together.xyz",
+        "together.ai"
       ],
-      "reviewed": "2026-12-05",
+      "reviewed": "2026-12-10",
       "evidence": [
-        "https://docs.together.ai/docs/quickstart",
-        "recipes/together.json (maintainer-verified: docs-only)"
+        "https://api.together.ai/settings/api-keys"
       ]
     },
     "upstash": {
@@ -451,11 +451,11 @@
     },
     "render": {
       "domains": [
-        "render.com",
+        "api.render.com",
         "dashboard.render.com",
-        "api.render.com"
+        "render.com"
       ],
-      "reviewed": "2026-12-08",
+      "reviewed": "2026-12-10",
       "evidence": [
         "https://dashboard.render.com/u/settings#api-keys"
       ]
@@ -901,6 +901,17 @@
       "reviewed": "2026-12-10",
       "evidence": [
         "https://us.helicone.ai/signin"
+      ]
+    },
+    "perplexity": {
+      "domains": [
+        "api.perplexity.ai",
+        "console.perplexity.ai",
+        "perplexity.ai"
+      ],
+      "reviewed": "2026-12-10",
+      "evidence": [
+        "https://console.perplexity.ai/"
       ]
     }
   }

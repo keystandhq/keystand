@@ -1,0 +1,87 @@
+{
+  "site": "render",
+  "domains": [
+    "render.com",
+    "dashboard.render.com",
+    "api.render.com"
+  ],
+  "envVar": "RENDER_API_KEY",
+  "startUrl": "https://dashboard.render.com/u/settings#api-keys",
+  "keysPage": "https://dashboard.render.com/u/settings#api-keys",
+  "loginPatterns": [
+    "/login",
+    "/register",
+    "accounts.google.com",
+    "github.com/login"
+  ],
+  "steps": [
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create API key",
+      "note": "Opens the Create an API key modal on dashboard.render.com"
+    },
+    {
+      "action": "fill",
+      "selector": "input[name='name'], [role='dialog'] input[type='text']",
+      "value": "{label}",
+      "note": "API key name in modal dialog"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Continue",
+      "note": "Proceeds to workspace selection"
+    },
+    {
+      "action": "click",
+      "selector": "[role='dialog'] button:has-text('workspace')",
+      "text": null,
+      "note": "Selects the default / current workspace"
+    },
+    {
+      "action": "click",
+      "selector": "[role='dialog'] button[role='switch']",
+      "text": null,
+      "note": "Toggles at least one permission switch (Services Read-Only)"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Generate API key",
+      "mints": true,
+      "note": "Mints key and reveals the rnd_ secret in modal dialog"
+    },
+    {
+      "action": "readKey",
+      "prefix": "rnd_",
+      "selector": null,
+      "note": "Extracts rnd_ secret from dialog"
+    }
+  ],
+  "check": {
+    "url": "https://api.render.com/v1/owners",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "GET /v1/owners with Bearer token; 200 on valid, 401 on invalid"
+  },
+  "revoke": {
+    "rowText": "{label} ({last4})",
+    "rowButton": "Revoke",
+    "rowButtonSelector": "button",
+    "menuItem": null,
+    "nativeConfirm": null,
+    "confirmButton": "Revoke API Key",
+    "note": "Row button 'Revoke <name>' opens confirm modal -> button 'Revoke API Key' confirms deletion."
+  },
+  "learnedBy": "maintainer",
+  "learnedAt": "2026-12-10T00:00:00Z",
+  "verified": {
+    "level": "lifecycle",
+    "at": "2026-12-10",
+    "notes": "Full lifecycle live: Google SSO on dashboard.render.com, navigated to Account settings > API Keys, generated scoped key with rnd_ prefix, delivered to Keychain and .env, verified check against api.render.com/v1/owners, revoked via modal and confirmed row gone."
+  },
+  "docs": [
+    "https://render.com/docs/api"
+  ]
+}
