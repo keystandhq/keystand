@@ -100,7 +100,7 @@ ${o.alternate ? `<link rel="alternate" type="text/markdown" href="${esc(o.altern
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;600&display=swap">
-<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/style.css?v=${ASSET_V.css}">
 ${
     (o.ld ?? []).map((x) => `<script type="application/ld+json">${JSON.stringify(x).replace(/</g, "\\u003c")}</script>`)
       .join("\n")
@@ -125,7 +125,7 @@ ${
   <span>© ${BRAND} · open source (Apache 2.0)</span>
   <a href="/terms/">Terms</a><a href="/privacy/">Privacy</a><a href="/docs/">Docs</a><a href="/docs/security/">Security</a><a href="/free-ai-api-keys/">Free tiers</a><a href="/llms.txt">llms.txt</a><a href="${GITHUB_URL}">GitHub</a>
 </div></footer>
-<script src="/site.js" defer></script>
+<script src="/site.js?v=${ASSET_V.js}" defer></script>
 </body>
 </html>
 `;
@@ -223,7 +223,8 @@ if(ds){
   set();addEventListener("resize",set);
 })();
 // phones, home page: the header slides away while reading down, so a value prop gets the whole screen for its video.
-// It comes back on a scroll up (or near the top) and goes again after a moment; never while the search box has focus.
+// A scroll up brings it back for about 2 seconds, then it goes again (it would sit on the value prop's first line).
+// The countdown is only ever restarted by scrolling, never cancelled; never hidden while the search box has focus.
 (()=>{
   const nav=$(".nav");
   if(!nav||!$(".prop"))return;
@@ -231,14 +232,15 @@ if(ds){
   let last=scrollY,timer=0;
   const hide=()=>{if(phone.matches&&scrollY>nav.offsetHeight&&!nav.contains(document.activeElement))nav.classList.add("nav-hide")};
   const show=()=>nav.classList.remove("nav-hide");
+  const arm=()=>{clearTimeout(timer);timer=setTimeout(hide,2000)};
   addEventListener("scroll",()=>{
     const y=scrollY,dy=y-last;
     last=y;
     if(!phone.matches){show();return}
-    clearTimeout(timer);
-    if(y<=nav.offsetHeight){show();return}
-    if(dy>6)hide();
-    else if(dy<-6){show();timer=setTimeout(hide,1400)}
+    if(y<=nav.offsetHeight){show();clearTimeout(timer);return}
+    if(dy>6){clearTimeout(timer);hide()}
+    else if(dy<-6){show();arm()}
+    else if(!nav.classList.contains("nav-hide"))arm();
   },{passive:true});
 })();
 // value-prop videos: play (with sound, if the browser allows) while in view, pause when out of view.
@@ -663,3 +665,10 @@ th{font:var(--ks-text-label);text-transform:uppercase;letter-spacing:.08em;color
 `;
 
 export const CSS = `${TOKENS.trim()}\n${RULES.trim()}\n`;
+
+/** Content hashes for the asset URLs (`/style.css?v=...`). The assets are cached for 4 hours by URL, so without a new
+ * URL on every change a visitor gets the new HTML with the old CSS and JS (a phone kept the old header for hours). */
+const shortHash = async (t: string) =>
+  [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))].slice(0, 5)
+    .map((b) => b.toString(16).padStart(2, "0")).join("");
+export const ASSET_V = { css: await shortHash(CSS), js: await shortHash(SCRIPT) };

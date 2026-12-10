@@ -638,3 +638,17 @@ Deno.test("homepage headline: on phones the font scales so each sentence stays o
     );
     assert(/\.hero h1 span\{display:block;white-space:nowrap\}/.test(css), "a sentence is one line on phones");
   }));
+
+Deno.test("assets are versioned: /style.css?v=<hash> and /site.js?v=<hash> change with their content (they are cached for 4 hours)", () =>
+  withSite(async (out, files) => {
+    const css = await read(out, "style.css"), js = await read(out, "site.js");
+    const h = async (x: string) =>
+      [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(x)))].slice(0, 5)
+        .map((b) => b.toString(16).padStart(2, "0")).join("");
+    for (const rel of ["index.html", ...keyPages(files).slice(0, 3), "docs/index.html"]) {
+      const html = await read(out, rel);
+      assert(html.includes(`href="/style.css?v=${await h(css)}"`), `${rel}: versioned stylesheet`);
+      assert(html.includes(`src="/site.js?v=${await h(js)}"`), `${rel}: versioned script`);
+    }
+    assert(js.includes("setTimeout(hide,2000)"), "the header comes back for 2 seconds, then goes");
+  }));
