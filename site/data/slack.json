@@ -12,7 +12,7 @@
   "story": {
     "by": null,
     "paragraphs": [
-      "Slack is where team communication happens, organized into channels and direct messages with over 2,600 apps. The free plan costs $US0 and saves 90 days of message history: plenty of room to build bots and alerts.",
+      "Slack is where team communication happens, organized into channels and direct messages with over 2,600 apps. The free plan costs $0 and saves 90 days of message history: plenty of room to build bots and alerts.",
       "Setting up apps by hand means clicking through dashboard menus. Keystand can sign up for you if you allow it in settings; otherwise you make the account. Payment stays with you. Run `keystand get slack` while logged in, and Keystand opens your browser, creates the key, and saves it to your .env or vault without your agent seeing it."
     ],
     "sources": [
@@ -36,8 +36,8 @@
       "free": "90 days of message history and up to ten apps.",
       "cardRequired": null,
       "paidWhen": "When you need unlimited message history or unlimited app integrations.",
-      "paidFrom": "$US7.25 per user/month, when paying annually",
-      "summary": "Slack offers a free plan with 90 days of message history and up to ten apps, with paid plans starting at $US7.25 per user/month, when paying annually."
+      "paidFrom": "$7.25 per user/month, when paying annually",
+      "summary": "Slack offers a free plan with 90 days of message history and up to ten apps, with paid plans starting at $7.25 per user/month, when paying annually."
     },
     "source": "https://slack.com/pricing",
     "fetchedAt": "2026-12-09",
@@ -59,12 +59,12 @@
     },
     {
       "q": "How much does the Slack API cost?",
-      "a": "The Slack API is free to start. Paid subscriptions begin at $US7.25 per user/month, when paying annually."
+      "a": "The Slack API is free to start. Paid subscriptions begin at $7.25 per user/month, when paying annually."
     }
   ],
   "seo": {
     "title": "Slack API key: free tier, pricing and how to get one",
-    "description": "Slack API key is free for up to ten apps. Paid plans start at $US7.25 per user/month. Run one command to get your key: keystand get slack.",
+    "description": "Slack API key is free for up to ten apps. Paid plans start at $7.25 per user/month. Run one command to get your key: keystand get slack.",
     "h1": "Slack API key"
   }
 }

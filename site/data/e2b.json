@@ -59,7 +59,7 @@
   },
   "steps": {
     "value": [
-      "Go to your project [Keys page](https://console.e2b.dev/project/indraneels-project/keys) and click **Create a key**.",
+      "Go to your project [Keys page](https://console.e2b.dev/) and click **Create a key**.",
       "Enter a name for your key.",
       "Click **Create**.",
       "Copy your key."

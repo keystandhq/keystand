@@ -59,7 +59,7 @@
   },
   "steps": {
     "value": [
-      "Open [Workspace Settings](https://dashboard.composio.dev/example_workspace/~/settings) in your Composio dashboard.",
+      "Open [Workspace Settings](https://dashboard.composio.dev/) in your Composio dashboard.",
       "Click **Generate API Key** to create your key.",
       "Copy your key."
     ],

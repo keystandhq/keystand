@@ -625,7 +625,13 @@ function renderPage(p: Page, all: Page[]): string {
     ).join("")
   }</ul>
   ${dz.note ? `<p class="does-note">${esc(dz.note)}</p>` : ""}
-  ${f.verifiedAt ?? f.checked ? `<p class="does-meta">Last verified <time datetime="${esc(f.verifiedAt ?? f.checked)}">${esc(f.verifiedAt ?? f.checked)}</time></p>` : ""}
+  ${
+    f.verifiedAt ?? f.checked
+      ? `<p class="does-meta">Last verified <time datetime="${esc(f.verifiedAt ?? f.checked)}">${
+        esc(f.verifiedAt ?? f.checked)
+      }</time></p>`
+      : ""
+  }
 </aside>`;
 
   const tags = tagsOf(p);
@@ -634,7 +640,12 @@ function renderPage(p: Page, all: Page[]): string {
   <p class="lead">${inline(String(d.what ?? "").trim())}</p>
 </section>
   ${tags.length ? `<ul class="tags" aria-label="Topics">${tags.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}
-  ${codeLine(vaultCmd(p)).replace('<div class="cmd"', `<div class="cmd"${f.level && f.env ? ` data-env="${esc(f.env)}"` : ""}`)}
+  ${
+    codeLine(vaultCmd(p)).replace(
+      '<div class="cmd"',
+      `<div class="cmd"${f.level && f.env ? ` data-env="${esc(f.env)}"` : ""}`,
+    )
+  }
   <p class="cmd-note">${
     f.level
       ? `Uses secure, programmatic browser navigation to get your ${esc(short(p))} API key.`
@@ -656,12 +667,22 @@ function renderPage(p: Page, all: Page[]): string {
   const freeBig = prf.freeTier === true ? "Free" : prf.freeTier === false ? "No free tier" : "Not stated";
   const freeCls = prf.freeTier === true ? "yes" : prf.freeTier === false ? "no" : "unk";
   const freeSub = prf.freeTier === true
-    ? (prf.cardRequired === false ? "No card needed" : prf.cardRequired === true ? "Card required" : "A free tier exists")
-    : prf.freeTier === false ? "You pay from the start" : "Check the pricing page";
+    ? (prf.cardRequired === false
+      ? "No card needed"
+      : prf.cardRequired === true
+      ? "Card required"
+      : "A free tier exists")
+    : prf.freeTier === false
+    ? "You pay from the start"
+    : "Check the pricing page";
   const vs = `<div class="vs">
-    <div class="vs-t ${freeCls}"><span class="vs-k">Free</span><strong>${esc(freeBig)}</strong><small>${esc(freeSub)}</small></div>
+    <div class="vs-t ${freeCls}"><span class="vs-k">Free</span><strong>${esc(freeBig)}</strong><small>${
+    esc(freeSub)
+  }</small></div>
     <span class="vs-v" aria-hidden="true">vs</span>
-    <div class="vs-t paid"><span class="vs-k">Paid</span><strong>${money ? `<em>from</em> ${esc(money)}` : "See pricing"}</strong><small>${esc(paid ?? "Prices change; check the provider")}</small></div>
+    <div class="vs-t paid"><span class="vs-k">Paid</span><strong>${
+    money ? `<em>from</em> ${esc(money)}` : "See pricing"
+  }</strong><small>${esc(paid ?? "Prices change; check the provider")}</small></div>
   </div>`;
   const pricing = `<section id="pricing">
   <h2>${esc(short(p))} API pricing: free vs paid</h2>
@@ -674,7 +695,9 @@ function renderPage(p: Page, all: Page[]): string {
   const faq = qs.length
     ? `<section id="faq">
   <h2>Questions</h2>
-  <div class="qa">${qs.map((x) => `<details><summary><h3>${esc(x.q)}</h3></summary><p>${inline(x.a)}</p></details>`).join("")}</div>
+  <div class="qa">${
+      qs.map((x) => `<details><summary><h3>${esc(x.q)}</h3></summary><p>${inline(x.a)}</p></details>`).join("")
+    }</div>
 </section>`
     : "";
 
@@ -682,7 +705,11 @@ function renderPage(p: Page, all: Page[]): string {
   <h2>${esc(howTitle(p))}</h2>
   <p>Getting it by hand is a multi-step process:</p>
   <ol class="steps" data-manual-steps>${steps.map((s) => `<li>${inline(s)}</li>`).join("")}</ol>
-  <p class="or">Or skip all of that: <code>${esc(vaultCmd(p))}</code> does it from your terminal.</p>
+  ${
+    f.level
+      ? `<p class="or">Or skip all of that: <code>${esc(vaultCmd(p))}</code> does it from your terminal.</p>`
+      : `<p class="or"><code>${esc(vaultCmd(p))}</code> will do these steps once a recipe exists.</p>`
+  }
 </section>`;
 
   const errs = (d.errors?.value ?? []) as Obj[];

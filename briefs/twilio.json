@@ -9,7 +9,7 @@
         "twilio.com",
         "www.twilio.com",
         "console.twilio.com",
-        "1console.twilio.com",
+        "console.twilio.com",
         "api.twilio.com"
       ],
       "docs": []
@@ -21,7 +21,7 @@
   },
   "dashboard": {
     "value": {
-      "keysPage": "https://1console.twilio.com/",
+      "keysPage": "https://console.twilio.com/",
       "loginUrl": "https://www.twilio.com/login"
     },
     "source": "https://www.twilio.com/docs/iam/api-keys/keys-in-console",
@@ -141,7 +141,7 @@
   },
   "revoke": {
     "value": {
-      "where": "https://1console.twilio.com/",
+      "where": "https://console.twilio.com/",
       "how": "Open the key in the Console and choose Delete this key. By API: DELETE /2010-04-01/Accounts/{AccountSid}/Keys/{Sid}.json (204), only with Account SID + Auth Token or a Main key."
     },
     "source": "https://www.twilio.com/docs/iam/api-keys/key-resource-v2010",
@@ -167,5 +167,5 @@
     "fetchedAt": "2026-12-05",
     "confidence": "docs"
   },
-  "notes": "Console URL 1console.twilio.com is the new console per the docs. Docs do not state a cost or rate limit for the account fetch."
+  "notes": "Console URL console.twilio.com is the new console per the docs. Docs do not state a cost or rate limit for the account fetch."
 }

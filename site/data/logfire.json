@@ -59,7 +59,7 @@
   },
   "steps": {
     "value": [
-      "Open your [API keys](https://logfire-us.pydantic.dev/example/-/settings/api-keys) page and click **New API key**.",
+      "Open your [API keys](https://logfire.pydantic.dev/) page and click **New API key**.",
       "Enter a name for the key.",
       "Click **Create API key**.",
       "Copy the key."

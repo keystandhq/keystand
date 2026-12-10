@@ -59,7 +59,7 @@
   },
   "steps": {
     "value": [
-      "Go to the [API keys page](https://cloud.trigger.dev/orgs/keystand-e0ef/projects/keystand-demo-izZw/env/dev/apikeys).",
+      "Go to the [API keys page](https://cloud.trigger.dev/).",
       "Click **Generate new key**.",
       "Enter a name for the key.",
       "Click **Generate** to create the key.",
