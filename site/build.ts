@@ -658,11 +658,9 @@ function renderPage(p: Page, all: Page[]): string {
 </aside>`;
 
   const tags = tagsOf(p);
-  const bg0 = background(p)[0];
   const what = `<div class="kp-what"><section id="what">
   <h2>What is ${esc(short(p))}?</h2>
   <p class="lead">${inline(String(d.what ?? "").trim())}</p>
-  ${bg0 ? `<p>${inline(bg0)}</p>` : ""}
 </section>
   ${tags.length ? `<ul class="tags" aria-label="Topics">${tags.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}
   ${codeLine(vaultCmd(p))}
