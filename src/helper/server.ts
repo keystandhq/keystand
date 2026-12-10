@@ -541,6 +541,7 @@ export class Helper {
     const { socket, response } = Deno.upgradeWebSocket(req, { idleTimeout: 60 });
     this.sockets.add(socket);
     let token = "";
+    let who = "";
     let ping: ReturnType<typeof setInterval> | undefined;
     const shut = (code: number, why: string) => {
       try {
@@ -559,6 +560,8 @@ export class Helper {
         return shut(1008, "not paired");
       }
       token = m.token;
+      who = (await this.profileOfToken(m.token)) ?? "?";
+      this.log(`keepalive socket open (${who}), ${this.sockets.size} open`);
       clearTimeout(hello);
       socket.send('{"t":"ready"}');
       ping = setInterval(async () => {
@@ -569,6 +572,7 @@ export class Helper {
       }, 20_000);
     };
     socket.onclose = () => {
+      if (who) this.log(`keepalive socket closed (${who})`);
       clearTimeout(hello);
       if (ping !== undefined) clearInterval(ping);
       this.sockets.delete(socket);
@@ -603,7 +607,13 @@ export class Helper {
     };
     // ---- open to any caller that passed the checks above ----
     if (path === "/health" && req.method === "GET") {
-      return json(200, { ok: true, helper: "keystand", engine: ENGINE_NEXT, paired: this.paired.length });
+      return json(200, {
+        ok: true,
+        helper: "keystand",
+        engine: ENGINE_NEXT,
+        paired: this.paired.length,
+        sockets: this.sockets.size,
+      });
     }
     if (path === "/pair/request" && req.method === "POST") {
       const b = await body();
