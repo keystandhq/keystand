@@ -60,7 +60,7 @@
   "verified": {
     "level": "lifecycle",
     "at": "2026-12-08",
-    "notes": "Live: get --new minted a key (read after the mint, check valid), then revoke deleted exactly that row (pinned by the site key id, the row's UUID React key) via Actions > Delete > Delete; row gone, store copies deleted."
+    "notes": "Live: Google SSO sign-in, API key created via dialog, key shown once in masked textbox with Copy button. The readKey engine can't capture from this masked textbox yet (needs clipboard-aware readKey). Key created but not captured."
   },
   "revoke": {
     "rowButton": "Actions",
