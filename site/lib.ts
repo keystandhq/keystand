@@ -215,12 +215,31 @@ if(ds){
     else if(e.key==="Escape"){input.value="";run()}
   });
 }
-// the sticky header's real height, for the phone sections (one screen below it) and the scroll offset
+// the sticky header's real height (the scroll offset for anchors)
 (()=>{
   const nav=$(".nav");
   if(!nav)return;
   const set=()=>document.documentElement.style.setProperty("--hdr",nav.offsetHeight+"px");
   set();addEventListener("resize",set);
+})();
+// phones, home page: the header slides away while reading down, so a value prop gets the whole screen for its video.
+// It comes back on a scroll up (or near the top) and goes again after a moment; never while the search box has focus.
+(()=>{
+  const nav=$(".nav");
+  if(!nav||!$(".prop"))return;
+  const phone=matchMedia("(max-width:859px)");
+  let last=scrollY,timer=0;
+  const hide=()=>{if(phone.matches&&scrollY>nav.offsetHeight&&!nav.contains(document.activeElement))nav.classList.add("nav-hide")};
+  const show=()=>nav.classList.remove("nav-hide");
+  addEventListener("scroll",()=>{
+    const y=scrollY,dy=y-last;
+    last=y;
+    if(!phone.matches){show();return}
+    clearTimeout(timer);
+    if(y<=nav.offsetHeight){show();return}
+    if(dy>6)hide();
+    else if(dy<-6){show();timer=setTimeout(hide,1400)}
+  },{passive:true});
 })();
 // value-prop videos: play (with sound, if the browser allows) while in view, pause when out of view.
 // A blocked autoplay is never worked around by muting: the native play button stays, and a tap plays with sound.
@@ -353,7 +372,9 @@ pre.code code{white-space:pre}
 .hero{padding:64px 0 8px}
 .hero h1{font:var(--ks-text-display);font-weight:800;letter-spacing:-.035em;font-size:clamp(30px,5.2vw,58px);line-height:1.06;margin:0;max-width:none;text-wrap:balance}
 .hero h1 span{display:block;white-space:nowrap}
-@media (max-width:560px){.hero h1 span{white-space:normal}}
+/* phones: the font scales with the screen so each sentence stays on one line (two lines, not four). 12.2 is the
+   sentence width in em (measured: 346px at 30px) with room for a fallback font. */
+@media (max-width:560px){.hero .hero-grid h1{font-size:clamp(20px,calc((100vw - 32px) / 12.2),30px)}}
 .hero h1 span:first-child{font-weight:500;color:var(--ks-ink)}
 .hero h1 span+span{color:var(--ks-blue-text);font-weight:800}
 .hero-sub{font-size:18px;line-height:1.55;color:var(--ks-muted);max-width:56ch;margin:18px 0 24px}
@@ -429,12 +450,12 @@ pre.code code{white-space:pre}
 .prop-len::before{content:"\\25B6\\FE0E ";font-size:9px}
 :root{--hdr:84px}
 html{scroll-padding-top:var(--hdr)}
-/* Phones (the golf site's paging): each value prop is exactly one screen below the header (svh, not dvh: dvh moves with
-   the address bar), the video takes what the text leaves, and on touch the browser snaps to a whole section, never
+/* Phones (the golf site's paging): each value prop is exactly one screen (svh, not dvh: dvh moves with
+   the address bar; the header slides away so the video gets all of it), the video takes what the text leaves, and on touch the browser snaps to a whole section, never
    skipping one (scroll-snap-stop). A mouse wheel gets no snapping (it fought mandatory snapping), and a section that
    can't fit a very small screen is taller than it and scrolls freely, as the spec allows. */
 @media(max-width:859px){
-  .prop{height:calc(100svh - var(--hdr));min-height:520px;box-sizing:border-box;padding:12px 0 10px;overflow:hidden}
+  .prop{height:100svh;min-height:520px;box-sizing:border-box;padding:12px 0 10px;overflow:hidden}
   .prop>.wrap{height:100%}
   .prop-grid{height:100%;grid-template-rows:auto auto auto minmax(120px,1fr) auto}
   .prop-tag{margin-bottom:8px}
@@ -444,10 +465,16 @@ html{scroll-padding-top:var(--hdr)}
   .prop-video{width:min(100cqw,calc(100cqh * .8));flex:none}
   .prop .prop-cap{font-size:13px;line-height:1.4}
 }
+@media(max-width:859px){
+  html:has(.prop){scroll-padding-top:0}
+  .nav{transition:transform .25s ease}
+  .nav.nav-hide{transform:translateY(-110%)}
+}
 @media(max-width:859px) and (pointer:coarse){
   html:has(.prop){scroll-snap-type:y mandatory}
   html:has(.prop) :is(.hero,.prop,.home-dir){scroll-snap-align:start}
   html:has(.prop) .prop{scroll-snap-stop:always}
+  html:has(.prop) .hero{scroll-margin-top:var(--hdr)}
   html:has(.prop) .foot{scroll-snap-align:end}
 }
 @media(min-width:860px){

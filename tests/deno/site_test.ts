@@ -605,8 +605,8 @@ Deno.test("homepage value props: phone sections are one screen (svh) with touch-
   withSite(async (out) => {
     const css = await read(out, "style.css");
     assert(
-      /\.prop\{height:calc\(100svh - var\(--hdr\)\)/.test(css),
-      "a phone section is one screen below the header (svh)",
+      /\.prop\{height:100svh/.test(css),
+      "a phone section is one full screen (svh); the header slides away",
     );
     assert(!/\.prop\{[^}]*100dvh/.test(css), "no dvh (it moves with the address bar)");
     assert(
@@ -620,5 +620,21 @@ Deno.test("homepage value props: phone sections are one screen (svh) with touch-
       "the desktop video is capped by width and screen height",
     );
     const js = await read(out, "site.js");
-    assert(js.includes('"--hdr"'), "the header's real height is measured for the sections");
+    assert(
+      js.includes('"--hdr"') && js.includes("nav-hide"),
+      "the header measures itself and slides away while reading down",
+    );
+    assert(/\.nav\.nav-hide\{transform:translateY/.test(css), "the hidden header slides up out of view");
+  }));
+
+Deno.test("homepage headline: on phones the font scales so each sentence stays on one line (two lines, not four)", () =>
+  withSite(async (out) => {
+    const css = await read(out, "style.css");
+    // it must out-rank `.hero-grid h1` (which comes later in the sheet): lost to it once, 30px at every width
+    assert(
+      /@media \(max-width:560px\)\{\.hero \.hero-grid h1\{font-size:clamp\(20px,calc\(\(100vw - 32px\) \/ 12\.2\),30px\)\}\}/
+        .test(css),
+      "phone headline font scales with the screen width",
+    );
+    assert(/\.hero h1 span\{display:block;white-space:nowrap\}/.test(css), "a sentence is one line on phones");
   }));
