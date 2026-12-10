@@ -650,7 +650,6 @@ function renderPage(p: Page, all: Page[]): string {
   ${ideas.length ? `<div class="uses">${ideas.map((s) => `<div>${inline(s)}</div>`).join("")}</div>` : ""}
 </section>`;
 
-  const pRows = pricingRows(p);
   const asOf = pricingAsOf(p);
   const prf = facts(p).pricing;
   const money = (String(paid ?? "").match(/[$€£]\s?\d[\d,.]*/) ?? [])[0] ?? null;
@@ -667,7 +666,6 @@ function renderPage(p: Page, all: Page[]): string {
   const pricing = `<section id="pricing">
   <h2>${esc(short(p))} API pricing: free vs paid</h2>
   ${vs}
-  <dl class="price">${pRows.map((r) => `<div><dt>${esc(r.label)}</dt><dd>${inline(r.md)}</dd></div>`).join("")}</dl>
   ${limits && !d.pricing?.value?.free ? `<p class="lim">${limits}</p>` : ""}
   ${asOf ? `<p class="asof">${inline(asOf)}</p>` : ""}
 </section>`;
