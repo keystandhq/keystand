@@ -57,18 +57,20 @@
     "note": "Weaviate Cloud REST endpoint; 200 on valid, 401 on invalid"
   },
   "revoke": {
-    "rowText": "{label} ({last4})",
-    "rowButton": "Delete",
-    "rowButtonSelector": "button[aria-label*='delete']",
-    "confirmButton": "Delete",
-    "note": "API key rows have Delete buttons with confirm dialog."
+    "rowText": "{label}",
+    "rowButton": "more actions",
+    "rowButtonSelector": "button[aria-label*='more']",
+    "menuItem": "Delete",
+    "nativeConfirm": null,
+    "confirmButton": "Delete key",
+    "note": "2026-12-10 live: row has three icon buttons; the third (more actions) opens Delete dialog. Confirm requires typing the exact key name in a textbox, then clicking 'Delete key'. Proven: key revoked, row confirmed gone."
   },
   "learnedBy": "maintainer",
   "learnedAt": "2026-12-09T00:00:00Z",
   "verified": {
-    "level": "canary",
-    "at": "2026-12-09",
-    "notes": "Live: Google SSO sign-in, free tier database created (keystand-demo), API key creation flow walked; custom Radix dialog components cause intermittent dialog re-rendering during automated selection. Key not captured in this run."
+    "level": "lifecycle",
+    "at": "2026-12-10",
+    "notes": "Full lifecycle live: Google SSO, database created, API key created via dialog (admin role selected from Radix dropdown, name filled, Create key clicked), key shown once in disabled textbox (engine fix for disabled inputs working), delivered to Keychain + .env, revoked via more actions > Delete > type key name > Delete key, row confirmed gone."
   },
   "docs": [
     "https://weaviate.io/developers/weaviate/authentication"
