@@ -822,6 +822,17 @@
       "evidence": [
         "https://console.weaviate.cloud/"
       ]
+    },
+    "baseten": {
+      "domains": [
+        "api.baseten.co",
+        "app.baseten.co",
+        "baseten.co"
+      ],
+      "reviewed": "2026-12-10",
+      "evidence": [
+        "https://app.baseten.co/settings/api_keys"
+      ]
     }
   }
 }
