@@ -20,7 +20,7 @@
   },
   "dashboard": {
     "value": {
-      "keysPage": "https://console.e2b.dev/project/indraneels-project/keys",
+      "keysPage": "https://console.e2b.dev/",
       "loginUrl": "https://e2b.dev/dashboard?tab=keys"
     },
     "source": "https://console.e2b.dev/",

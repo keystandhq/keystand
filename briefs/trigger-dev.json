@@ -20,7 +20,7 @@
   },
   "dashboard": {
     "value": {
-      "keysPage": "https://cloud.trigger.dev/orgs/keystand-e0ef/projects/keystand-demo-izZw/env/dev/apikeys",
+      "keysPage": "https://cloud.trigger.dev/",
       "loginUrl": "https://cloud.trigger.dev/login"
     },
     "source": "https://cloud.trigger.dev/",

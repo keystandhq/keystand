@@ -21,7 +21,7 @@
   },
   "dashboard": {
     "value": {
-      "keysPage": "https://dashboard.composio.dev/example_workspace/~/settings",
+      "keysPage": "https://dashboard.composio.dev/",
       "loginUrl": "https://dashboard.composio.dev/login"
     },
     "source": "https://dashboard.composio.dev/",

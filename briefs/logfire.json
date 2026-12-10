@@ -21,7 +21,7 @@
   },
   "dashboard": {
     "value": {
-      "keysPage": "https://logfire-us.pydantic.dev/example/-/settings/api-keys",
+      "keysPage": "https://logfire.pydantic.dev/",
       "loginUrl": "https://logfire.pydantic.dev/"
     },
     "source": "https://logfire.pydantic.dev/",
