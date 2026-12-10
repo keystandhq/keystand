@@ -659,14 +659,15 @@
     },
     "runway": {
       "domains": [
+        "api.dev.runwayml.com",
+        "dev.runway.com",
         "dev.runwayml.com",
-        "runwayml.com",
-        "api.dev.runwayml.com"
+        "runway.com",
+        "runwayml.com"
       ],
-      "reviewed": "2026-12-08",
+      "reviewed": "2026-12-10",
       "evidence": [
-        "https://dev.runwayml.com/",
-        "https://docs.dev.runwayml.com"
+        "https://dev.runway.com/"
       ]
     },
     "spider": {
@@ -853,6 +854,16 @@
       "reviewed": "2026-12-10",
       "evidence": [
         "https://www.figma.com/settings"
+      ]
+    },
+    "ideogram": {
+      "domains": [
+        "api.ideogram.ai",
+        "ideogram.ai"
+      ],
+      "reviewed": "2026-12-10",
+      "evidence": [
+        "https://ideogram.ai/settings/api-keys"
       ]
     }
   }
