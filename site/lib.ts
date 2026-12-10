@@ -215,6 +215,13 @@ if(ds){
     else if(e.key==="Escape"){input.value="";run()}
   });
 }
+// the sticky header's real height, for the phone sections (one screen below it) and the scroll offset
+(()=>{
+  const nav=$(".nav");
+  if(!nav)return;
+  const set=()=>document.documentElement.style.setProperty("--hdr",nav.offsetHeight+"px");
+  set();addEventListener("resize",set);
+})();
 // value-prop videos: play (with sound, if the browser allows) while in view, pause when out of view.
 // A blocked autoplay is never worked around by muting: the native play button stays, and a tap plays with sound.
 (()=>{
@@ -407,23 +414,39 @@ pre.code code{white-space:pre}
 .terms-line{font-size:13.5px;color:var(--ks-muted);margin:12px 0 0}
 .term{background:var(--ks-code-bg);color:var(--ks-code-text);border-radius:14px;padding:16px 18px;font:400 13.5px/1.75 var(--ks-mono);white-space:pre;overflow-x:auto;margin:28px 0 0;max-width:640px}
 .t-b{color:#8ea7ff}
-.prop{padding:64px 0}
+.prop{padding:20px 0}
 .prop-b{background:var(--ks-surface-1);border-top:1px solid var(--ks-line);border-bottom:1px solid var(--ks-line)}
 .prop-grid{display:grid;grid-template-columns:minmax(0,1fr);grid-template-areas:"tag" "h" "copy" "video" "cap";row-gap:0}
-.prop-tag{grid-area:tag;justify-self:start;margin:0 0 14px;font:var(--ks-text-label);text-transform:uppercase;letter-spacing:.08em;color:var(--ks-blue);background:var(--ks-surface-0);border:1px solid var(--ks-line);border-radius:var(--ks-radius-pill);padding:3px 10px}
-.prop h2{grid-area:h;font:800 clamp(28px,4.4vw,42px)/1.1 var(--ks-font);letter-spacing:-.02em;margin:0 0 16px;color:var(--ks-ink);max-width:16em}
-.prop .prop-copy{grid-area:copy;margin:0 0 24px;font-size:clamp(17px,2vw,19px);line-height:1.55;color:var(--ks-text);max-width:30em}
-.prop-video{grid-area:video;position:relative;margin:0 0 16px;border-radius:var(--ks-radius-lg);overflow:hidden;background:var(--ks-code-bg);aspect-ratio:4/5;width:100%;max-width:440px;justify-self:center;border:1px solid var(--ks-line)}
+.prop-tag{grid-area:tag;justify-self:start;margin:0 0 10px;font:var(--ks-text-label);text-transform:uppercase;letter-spacing:.08em;color:var(--ks-blue);background:var(--ks-surface-0);border:1px solid var(--ks-line);border-radius:var(--ks-radius-pill);padding:3px 10px}
+.prop h2{grid-area:h;font:800 clamp(24px,7vw,30px)/1.12 var(--ks-font);letter-spacing:-.02em;margin:0 0 10px;color:var(--ks-ink);max-width:16em}
+.prop .prop-copy{grid-area:copy;margin:0 0 14px;font-size:15.5px;line-height:1.5;color:var(--ks-text);max-width:30em}
+.prop-video{--vh:clamp(230px,44svh,420px);grid-area:video;position:relative;margin:0 0 12px;border-radius:var(--ks-radius-lg);overflow:hidden;background:var(--ks-code-bg);aspect-ratio:4/5;width:min(100%,calc(var(--vh) * .8));justify-self:center;border:1px solid var(--ks-line);box-shadow:0 18px 40px -22px rgba(15,27,61,.45)}
 .prop-video video,.prop-video img{display:block;width:100%;height:100%;object-fit:cover}
 .prop-video figcaption{position:absolute;left:10px;bottom:10px;font:var(--ks-text-label);text-transform:uppercase;letter-spacing:.08em;color:var(--ks-code-text);background:rgba(15,27,61,.75);border-radius:var(--ks-radius-pill);padding:4px 10px}
-.prop .prop-cap{grid-area:cap;margin:0;max-width:30em;font-size:15px;line-height:1.55;color:var(--ks-muted)}
+.prop .prop-cap{grid-area:cap;margin:0;max-width:30em;font-size:13.5px;line-height:1.5;color:var(--ks-muted)}
 .prop-len{display:inline-block;margin:0 8px 0 0;font:600 12px var(--ks-mono);color:var(--ks-ink);background:var(--ks-surface-0);border:1px solid var(--ks-line);border-radius:var(--ks-radius-pill);padding:1px 8px;vertical-align:1px}
 .prop-len::before{content:"\\25B6\\FE0E ";font-size:9px}
+:root{--hdr:84px}
+html{scroll-padding-top:var(--hdr)}
+/* Phones: each value prop is one screen below the header (svh, not dvh: dvh moves with the address bar), so a swipe
+   lands on a whole section and the video is never left half in view. Touch only, and proximity not mandatory: a mouse
+   wheel fought mandatory snapping, and a section taller than the screen (a small phone) must still scroll freely. */
+@media(max-width:859px){
+  .prop{min-height:calc(100svh - var(--hdr));box-sizing:border-box;display:flex;align-items:center;padding:16px 0}
+  .prop>.wrap{width:100%}
+}
+@media(max-width:859px) and (pointer:coarse){
+  html:has(.prop){scroll-snap-type:y proximity}
+  html:has(.prop) :is(.hero,.prop,.home-dir){scroll-snap-align:start}
+}
 @media(min-width:860px){
-  .prop{padding:96px 0}
-  .prop-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:64px;grid-template-rows:1fr auto auto auto auto 1fr;grid-template-areas:". video" "tag video" "h video" "copy video" "cap video" ". video"}
-  .prop-b .prop-grid{grid-template-areas:"video ." "video tag" "video h" "video copy" "video cap" "video ."}
-  .prop-video{margin:0}
+  .prop{padding:72px 0;--vw:clamp(260px,calc(60vh * .8),340px)}
+  .prop h2{font-size:clamp(30px,3.4vw,40px);margin-bottom:14px}
+  .prop .prop-copy{font-size:clamp(17px,1.6vw,19px);margin-bottom:20px}
+  .prop .prop-cap{font-size:15px}
+  .prop-grid{grid-template-columns:minmax(0,520px) var(--vw);justify-content:center;column-gap:96px;grid-template-rows:1fr auto auto auto auto 1fr;grid-template-areas:". video" "tag video" "h video" "copy video" "cap video" ". video"}
+  .prop-b .prop-grid{grid-template-columns:var(--vw) minmax(0,520px);grid-template-areas:"video ." "video tag" "video h" "video copy" "video cap" "video ."}
+  .prop-video{width:100%;margin:0}
 }
 .home-dir{padding:44px 0 72px}
 .home-dir h2{font:800 24px/1.2 var(--ks-font);letter-spacing:-.02em;margin:0 0 14px}

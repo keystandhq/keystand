@@ -600,3 +600,24 @@ Deno.test("key page: 'What is X?' first, topic tags, the Keystand tick list foll
     const redirects = await read(out, "_redirects");
     assert(redirects.includes("/keys/* /get/:splat 301"), "old key-page URLs redirect to /get/");
   }));
+
+Deno.test("homepage value props: phone sections are one screen (svh) with touch-only proximity snapping; desktop video is capped", () =>
+  withSite(async (out) => {
+    const css = await read(out, "style.css");
+    assert(
+      /\.prop\{min-height:calc\(100svh - var\(--hdr\)\)/.test(css),
+      "a phone section is one screen below the header (svh)",
+    );
+    assert(!/\.prop\{[^}]*100dvh/.test(css), "no dvh (it moves with the address bar)");
+    assert(
+      /\(pointer:coarse\)\{\s*html:has\(\.prop\)\{scroll-snap-type:y proximity\}/.test(css),
+      "snapping: touch only, proximity",
+    );
+    assert(!/scroll-snap-type:y mandatory/.test(css), "never mandatory (a taller-than-screen section must scroll)");
+    assert(
+      /--vw:clamp\(260px,calc\(60vh \* \.8\),340px\)/.test(css),
+      "the desktop video is capped by width and screen height",
+    );
+    const js = await read(out, "site.js");
+    assert(js.includes('"--hdr"'), "the header's real height is measured for the sections");
+  }));
