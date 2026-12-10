@@ -734,12 +734,31 @@ function renderPage(p: Page, all: Page[]): string {
     }</div></section>`
     : "";
 
+  const tocItems: [string, string, string][] = [
+    ["what", `What is ${short(p)}?`, what],
+    ["how", "How to get a key", how],
+    ["pricing", "Pricing", pricing],
+    ["use", "Use it", use],
+    ["faq", "Questions", faq],
+    ["errors", "Errors", errors],
+    ["related", "Related", rel],
+    ["changes", "What's new", news],
+  ];
+  const toc = `<nav class="toc" aria-label="On this page"><p class="toc-h">On this page</p><ul>${
+    tocItems.filter(([id, , html]) => html.includes(`id="${id}"`)).map(([id, label]) =>
+      `<li><a href="#${id}">${esc(label)}</a></li>`
+    ).join("")
+  }</ul></nav>`;
+
   const body = `
 <div class="wrap kp">
   <nav class="crumbs" aria-label="Breadcrumb"><a href="/get/">${SECTION}</a><span aria-hidden="true">›</span>${
     catHasPage ? `<a href="/get/category/${slug(cat)}/">${esc(cat)}</a>` : esc(cat)
   }<span aria-hidden="true">›</span>${esc(short(p))}</nav>
   <div class="kp-head">${tile(p, "lg")}<h1>${esc(h1)}</h1></div>
+  <div class="kp-layout">
+  ${toc}
+  <div class="kp-col">
   <div class="kp-top">${what}${doesBox}</div>
   ${aside}
   <div class="main">
@@ -750,6 +769,8 @@ function renderPage(p: Page, all: Page[]): string {
     ${errors}
     ${rel}
     ${news}
+  </div>
+  </div>
   </div>
 </div>`;
 
