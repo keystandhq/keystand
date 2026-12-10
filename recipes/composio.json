@@ -36,20 +36,20 @@
     "note": "GET /api/v3/tools with x-api-key header; returns 200 on valid, 401 on invalid"
   },
   "revoke": {
-    "rowText": "{label} ({last4})",
+    "rowText": "{label} oak_****{last4}",
     "rowButton": "Regenerate",
-    "rowButtonSelector": "button",
+    "rowButtonSelector": "button[aria-label*='Regenerate']",
     "menuItem": null,
     "nativeConfirm": null,
     "confirmButton": "Regenerate",
-    "note": "Regenerating replaces and invalidates the previous API key."
+    "note": "2026-12-10 live: Settings > Regenerate opens 'Regenerate access token' confirm with Regenerate button. Proven: old key invalidated, new key generated (revoke = regenerate)."
   },
   "learnedBy": "maintainer",
   "learnedAt": "2026-12-08T00:00:00Z",
   "verified": {
-    "level": "minted",
-    "at": "2026-12-08",
-    "notes": "Live: signed in with Google SSO, generated oak_ API key, saved to Keychain and .env, verified check against backend.composio.dev."
+    "level": "lifecycle",
+    "at": "2026-12-10",
+    "notes": "Full lifecycle live: Google SSO, oak_ key generated, delivered to Keychain + .env, check (backend.composio.dev/api/v3/tools), revoked via Settings > Regenerate (old key invalidated, new key generated), confirmed on page."
   },
   "docs": [
     "https://docs.composio.dev/"
