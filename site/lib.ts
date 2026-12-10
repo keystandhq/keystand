@@ -554,8 +554,8 @@ html{scroll-padding-top:var(--hdr)}
 .uses{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:10px;margin-top:16px}
 .uses div{border:1px solid var(--ks-line);border-radius:14px;padding:14px 16px;font-size:14.5px;line-height:1.5}
 .byline{font-size:14px;color:var(--ks-muted)}
-.rel{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,170px),1fr));gap:10px;margin-top:8px}
-.rel a{display:block;border:1px solid var(--ks-line);border-radius:14px;padding:13px 15px;color:var(--ks-ink);font-weight:700;text-decoration:none}
+.rel{display:flex;gap:10px;margin-top:8px;overflow-x:auto;scroll-snap-type:x proximity;scrollbar-width:thin;padding-bottom:10px;-webkit-overflow-scrolling:touch}
+.rel a{flex:0 0 clamp(150px,22vw,190px);scroll-snap-align:start;display:block;border:1px solid var(--ks-line);border-radius:14px;padding:13px 15px;color:var(--ks-ink);font-weight:700;text-decoration:none}
 .rel a:hover{border-color:var(--ks-blue)}
 .rel a small{display:block;font-weight:400;color:var(--ks-muted);font-size:13px;margin-top:2px}
 .news{display:grid;gap:8px;margin-top:8px}
