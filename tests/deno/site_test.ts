@@ -501,20 +501,20 @@ Deno.test("no key prefix from patterns/ and no key length on any key page or .md
     }
   }));
 
-Deno.test("the /get/ section is labelled 'API Services' (nav, crumbs, BreadcrumbList, heading); its URL stays /get/", () =>
+Deno.test("the /get/ section is labelled 'APIs' (nav, crumbs, BreadcrumbList, heading); its URL stays /get/", () =>
   withSite(async (out, files) => {
     const idx = await read(out, "get/index.html");
-    assert(idx.includes("<h1>API Services</h1>"), "index heading");
+    assert(idx.includes("<h1>APIs</h1>"), "index heading");
     for (const rel of [...keyPages(files), "index.html", "get/index.html", "free-ai-api-keys/index.html"]) {
       const html = await read(out, rel);
-      assert(html.includes('<a href="/get/"') && />API Services<\/a>/.test(html), `nav label in ${rel}`);
+      assert(html.includes('<a href="/get/"') && />APIs<\/a>/.test(html), `nav label in ${rel}`);
       assert(!/>Keys<\/a>/.test(html), `old "Keys" label in ${rel}`);
     }
     for (const rel of keyPages(files)) {
       const html = await read(out, rel);
       const crumbs = [...html.matchAll(/<script type="application\/ld\+json">([^<]+)<\/script>/g)]
         .map((m) => JSON.parse(m[1])).find((x) => x["@type"] === "BreadcrumbList");
-      assertEquals(crumbs.itemListElement[1].name, "API Services", rel);
+      assertEquals(crumbs.itemListElement[1].name, "APIs", rel);
       assert(crumbs.itemListElement[1].item.endsWith("/get/"), `crumb URL unchanged in ${rel}`);
     }
   }));

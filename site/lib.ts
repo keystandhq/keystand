@@ -17,7 +17,7 @@ export const SITE_COUNT = { n: 0 };
 export type Obj = Record<string, any>;
 
 /** The visible name of the /get/ section (nav, crumbs, BreadcrumbList, index heading). The URL is /get/ (the section mirrors `keystand get <site>`). */
-export const SECTION = "API Services";
+export const SECTION = "APIs";
 
 export const esc = (s: unknown) =>
   String(s ?? "").replace(
