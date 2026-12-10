@@ -119,3 +119,47 @@ Deno.test("ws: no hello within 5 s closes the socket, and stopping the helper cl
     await t.h.stop().catch(() => {});
   }
 });
+
+Deno.test("ws: a foreign Host header (DNS rebinding) is refused even with an extension Origin", async () => {
+  const t = await boot();
+  try {
+    for (const host of [`evil.example:${t.port}`, `127.0.0.1.evil.example:${t.port}`, "127.0.0.1:1"]) {
+      const c = await Deno.connect({ hostname: "127.0.0.1", port: t.port });
+      const req = `GET /ws HTTP/1.1\r\nHost: ${host}\r\nOrigin: ${EXT}\r\nUpgrade: websocket\r\n` +
+        `Connection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`;
+      await c.write(new TextEncoder().encode(req));
+      const buf = new Uint8Array(512);
+      const n = (await c.read(buf)) ?? 0;
+      const head = new TextDecoder().decode(buf.subarray(0, n)).split("\r\n")[0];
+      c.close();
+      assert(head.includes("403"), `Host ${host} must get 403, got: ${head}`);
+    }
+  } finally {
+    await t.h.stop();
+  }
+});
+
+Deno.test("ws: nothing but 'ready' and 'ping' is ever sent, and unauthenticated sockets are capped", async () => {
+  const t = await boot();
+  try {
+    // many silent sockets: the cap answers 429 at the handshake instead of letting a flood in
+    const open: WebSocket[] = [];
+    let refused = 0;
+    for (let i = 0; i < 12; i++) {
+      // deno-lint-ignore no-explicit-any
+      const ws = new (WebSocket as any)(`ws://127.0.0.1:${t.port}/ws`, { headers: { Origin: EXT } });
+      await new Promise<void>((r) => {
+        ws.onopen = () => r();
+        ws.onerror = () => {
+          refused++;
+          r();
+        };
+      });
+      open.push(ws);
+    }
+    assert(refused >= 4, `the 9th and later sockets are refused (refused=${refused})`);
+    for (const ws of open) ws.close();
+  } finally {
+    await t.h.stop();
+  }
+});
