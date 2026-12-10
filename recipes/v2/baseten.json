@@ -67,14 +67,14 @@
     "menuItem": null,
     "nativeConfirm": null,
     "confirmButton": "Revoke",
-    "note": "2026-12-10: to pin on first live revoke"
+    "note": "2026-12-10 live: row 'API key actions' button > menuitem 'Revoke' > confirm dialog 'Revoke API key' with 'Revoke key' button. Proven: key revoked, row confirmed gone."
   },
   "learnedBy": "maintainer",
   "learnedAt": "2026-12-10T00:00:00Z",
   "verified": {
-    "level": "minted",
+    "level": "lifecycle",
     "at": "2026-12-10",
-    "notes": "Live: Google SSO auto-sign-in, Create API key dialog with Full access, b10_ key shown once (click Show to unmask), delivered to Keychain + .env. Revoke to pin on first run."
+    "notes": "Full lifecycle live: Google SSO auto-sign-in, Create API key dialog (Full access, Show to reveal b10_ key), delivered to Keychain + .env, check (api.baseten.co/v1/models), revoked via API key actions > Revoke > confirm, row confirmed gone."
   },
   "docs": ["https://docs.baseten.co/reference/api-keys"]
 }
