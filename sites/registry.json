@@ -311,12 +311,15 @@
     },
     "posthog": {
       "domains": [
-        "posthog.com"
+        "app.posthog.com",
+        "eu.posthog.com",
+        "posthog.com",
+        "us.i.posthog.com",
+        "us.posthog.com"
       ],
-      "reviewed": "2026-12-05",
+      "reviewed": "2026-12-10",
       "evidence": [
-        "https://posthog.com/docs/api#private-endpoint-authentication",
-        "recipes/posthog.json (agent-verified: partial)"
+        "https://us.posthog.com/settings/user-api-keys"
       ]
     },
     "replicate": {
@@ -864,6 +867,40 @@
       "reviewed": "2026-12-10",
       "evidence": [
         "https://ideogram.ai/settings/api-keys"
+      ]
+    },
+    "hume": {
+      "domains": [
+        "api.hume.ai",
+        "app.hume.ai",
+        "beta.hume.ai",
+        "hume.ai"
+      ],
+      "reviewed": "2026-12-10",
+      "evidence": [
+        "https://app.hume.ai/log-in"
+      ]
+    },
+    "lmnt": {
+      "domains": [
+        "api.lmnt.com",
+        "app.lmnt.com",
+        "lmnt.com"
+      ],
+      "reviewed": "2026-12-10",
+      "evidence": [
+        "https://app.lmnt.com/"
+      ]
+    },
+    "helicone": {
+      "domains": [
+        "api.helicone.ai",
+        "helicone.ai",
+        "us.helicone.ai"
+      ],
+      "reviewed": "2026-12-10",
+      "evidence": [
+        "https://us.helicone.ai/signin"
       ]
     }
   }

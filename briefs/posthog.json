@@ -2,137 +2,67 @@
   "format": "keystand.brief/1",
   "site": "posthog",
   "name": "PostHog",
-  "updated": "2026-12-05",
+  "updated": "2026-12-10",
   "domains": {
     "value": {
       "official": [
         "posthog.com",
         "us.posthog.com",
         "eu.posthog.com",
-        "app.posthog.com"
-      ],
-      "docs": []
+        "app.posthog.com",
+        "us.i.posthog.com"
+      ]
     },
-    "source": "https://posthog.com/docs/api",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": "Cloud hosts us/eu/app.posthog.com are the app and API hosts (the docs page names only posthog.com); self-hosted instances use their own domain."
+    "source": "https://us.posthog.com/settings/user-api-keys",
+    "fetchedAt": "2026-12-10",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-10"
+    }
   },
   "dashboard": {
     "value": {
-      "keysPage": "https://app.posthog.com/settings/user-api-keys",
-      "signupUrl": "https://posthog.com/signup"
+      "keysPage": "https://us.posthog.com/settings/user-api-keys",
+      "loginUrl": "https://us.posthog.com/login"
     },
-    "source": "https://posthog.com/docs/api/personal-api-keys",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": "Docs say the keys live in account settings under Personal API keys; the exact path is not stated on the page. Needs login."
-  },
-  "keyTypes": {
-    "value": {
-      "types": [
-        {
-          "kind": "user",
-          "name": "Personal API key",
-          "what": "Tied to your own account; for scripts and automations against private endpoints. Up to 10 per user."
-        }
-      ],
-      "preferForAgents": "user"
+    "source": "https://us.posthog.com/settings/user-api-keys",
+    "fetchedAt": "2026-12-10",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-10"
     },
-    "source": "https://posthog.com/docs/api/personal-api-keys",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": "Project API keys (phc_) are public ingestion keys and are not covered on these pages. For an agent: a personal key with only the scopes it needs."
+    "note": "Settings -> Personal API keys -> Create personal API key dialog -> phx_ token shown once."
   },
   "keyFormat": {
     "value": {
       "prefix": "phx_",
-      "prefixes": [
-        "phx_"
-      ],
-      "regex": null,
-      "length": null
+      "note": "Personal API key prefixed with phx_"
     },
     "source": "https://posthog.com/docs/api",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": "Prefix phx_ from the API overview (GitHub secret scanning rolls leaked keys). Length is not documented."
-  },
-  "shownOnce": {
-    "value": true,
-    "source": "https://posthog.com/docs/api/personal-api-keys",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": "Docs: copy the value right away; you never see it again after refreshing. Org admins see only a masked value like phx_***1234."
-  },
-  "perms": {
-    "value": {
-      "model": "scopes",
-      "options": [
-        "Per-scope, e.g. insight:read",
-        "* (full access)"
-      ]
-    },
-    "source": "https://posthog.com/docs/api/personal-api-keys",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": "Scopes can be changed after creation. Full scope list is on a separate scopes page not read here."
+    "fetchedAt": "2026-12-10",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-10"
+    }
   },
   "envVars": {
     "value": {
       "primary": "POSTHOG_PERSONAL_API_KEY"
     },
-    "source": "https://posthog.com/docs/api/personal-api-keys",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": "Not a required name: the docs only use it as a placeholder in examples. No official SDK env var for personal keys was found."
+    "source": "https://posthog.com/docs/api",
+    "fetchedAt": "2026-12-10",
+    "confidence": "docs"
   },
   "check": {
     "value": {
-      "url": "https://us.posthog.com/api/users/@me/",
+      "url": "https://us.i.posthog.com/api/users/@me/",
       "method": "GET",
       "header": "Authorization",
-      "value": "Bearer {key}",
-      "valid": [
-        200
-      ],
-      "invalid": [
-        401
-      ]
+      "value": "Bearer {key}"
     },
     "source": "https://posthog.com/docs/api",
-    "fetchedAt": "2026-12-05",
+    "fetchedAt": "2026-12-10",
     "confidence": "docs",
-    "note": "The API page mentions /users/@me/ returns the current user but does not say it validates keys; required scope not stated. Invalid code seen with a bogus key on 2026-12-05. Docs: bad key gives 401 invalid_personal_api_key. EU projects use eu.posthog.com."
-  },
-  "revoke": {
-    "value": {
-      "where": "https://app.posthog.com/settings/user-api-keys",
-      "how": "Keys can be invalidated individually from account settings; rolling a key makes a new value and invalidates the old one."
-    },
-    "source": "https://posthog.com/docs/api/personal-api-keys",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": "Docs do not describe the exact action. Deleting the user deletes the key."
-  },
-  "managementApi": {
-    "value": {
-      "exists": false,
-      "needs": "No documented API to create, list or revoke personal API keys; keys are made in the account settings UI."
-    },
-    "source": "https://posthog.com/docs/api/personal-api-keys",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs"
-  },
-  "checkCost": {
-    "value": {
-      "free": null,
-      "rateLimit": "Per personal key: 480/minute and 4800/hour for general endpoints; analytics endpoints 240/minute, 1200/hour"
-    },
-    "source": "https://posthog.com/docs/api",
-    "fetchedAt": "2026-12-05",
-    "confidence": "docs",
-    "note": "Limits are per personal API key. Cost of /users/@me/ not stated."
-  },
-  "notes": "Not found in docs: expiry, spend limit, ToS automation clause."
+    "note": "GET /api/users/@me/ returns 200 on valid, 401 authentication_error on invalid"
+  }
 }

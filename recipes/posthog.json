@@ -1,7 +1,11 @@
 {
   "site": "posthog",
   "domains": [
-    "posthog.com"
+    "posthog.com",
+    "us.posthog.com",
+    "eu.posthog.com",
+    "app.posthog.com",
+    "us.i.posthog.com"
   ],
   "envVar": "POSTHOG_PERSONAL_API_KEY",
   "startUrl": "https://us.posthog.com/settings/user-api-keys",
@@ -59,24 +63,26 @@
     }
   ],
   "check": {
-    "url": "https://us.posthog.com/api/users/@me/",
+    "url": "https://us.i.posthog.com/api/users/@me/",
     "header": "Authorization",
     "value": "Bearer {key}",
-    "note": "needs user:read scope; bogus 401"
+    "note": "GET /api/users/@me/ returns 200 on valid, 401 authentication_error on invalid"
   },
   "revoke": {
-    "rowButton": "Delete",
-    "menuItem": null,
+    "rowText": "{label} ({last4})",
+    "rowButton": "Delete key",
+    "rowButtonSelector": "button[aria-label*='more']",
+    "menuItem": "Delete key",
     "nativeConfirm": null,
-    "confirmButton": "Delete",
-    "note": "UNVERIFIED"
+    "confirmButton": "Permanently delete",
+    "note": "Row action menu reveals 'Delete key' -> confirm dialog 'Permanently delete key' -> button 'Permanently delete'. Row verified gone."
   },
   "learnedBy": "agent",
   "learnedAt": "2026-12-05T00:00:00Z",
   "verified": {
-    "level": "docs-only",
-    "at": "2026-12-05",
-    "notes": "needs human / partial 2026-12-05: Google sign-in created the account (a new test org, role Other). Keys page /settings/user-api-keys > 'Create personal API key' > label, expiration select (needs click with selector 'button'; options 1 day, 7, 30, 90 days, 1 year) and scope preset select map fine, but 'Create key' did nothing (no error text, no key) with a preset chosen and the label filled; scopes default to none and per-group Read/Write buttons are not distinguishable by text. No key created; nothing left on site."
+    "level": "lifecycle",
+    "at": "2026-12-10",
+    "notes": "Full lifecycle live: Google SSO, created personal API key with Read-only access, phx_ token delivered to Keychain and .env, verified check against us.i.posthog.com, revoked via menu > Delete key > Permanently delete, row confirmed gone."
   },
   "expiry": {
     "days": 30,
