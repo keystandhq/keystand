@@ -96,7 +96,11 @@ Privacy Policy (bundled) gives the details: what is read, the profile email, the
   any request whose `Origin` is a web origin (only `chrome-extension://` or none), checks the `Host` header, and requires
   the `X-Keystand` header. The `keystand` helper (port 8798) additionally requires a pairing token that the human
   confirms once by typing the 6-digit code the extension shows (`keystand pair <code>`); without it every call gets
-  401. The attacks reported on other agent tools (Browser MCP, Claude Code IDE CVE-2025-52882, "ClawJacked") were
+  401. The extension also keeps one WebSocket open to the helper (`ws://127.0.0.1:8798/ws`) so Chrome 116+ does not stop its
+  service worker after 30 seconds idle. It carries no jobs, results or keys: the helper accepts it only from a
+  `chrome-extension://` origin on its own `Host`, the first message (within 5 s, at most 512 bytes) must be the pairing
+  token, and the socket is closed if the pairing is removed. Jobs still travel over `/next`, `/ack` and `/result`.
+  The attacks reported on other agent tools (Browser MCP, Claude Code IDE CVE-2025-52882, "ClawJacked") were
   unauthenticated localhost listeners; this design rules that class out. `/request` (start a job) is CLI-only.
 - **Prompt injection:** recipes are signed, declarative data from the maintainer, never page content. Page text is never
   turned into engine instructions: the engine looks for the labels the recipe names, and text a human can't see

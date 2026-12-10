@@ -3117,6 +3117,29 @@ async function nextAutonomy() {
   } catch (_) { return null; }
 }
 
+// Keepalive socket to the helper (GET /ws, 127.0.0.1 only). Chrome 116+ does not stop a service worker that has sent
+// or received a WebSocket message in the last 30 s; without it the worker is stopped after 30 s idle and the helper
+// sees no extension until the next alarm. The socket carries NO jobs, results or keys: its first message is our
+// pairing token, after that only the helper's pings and our "ka" replies. Jobs stay on /next, /ack and /result.
+let kaSocket = null, kaTimer = null;
+function ensureKeepalive(token) {
+  if (kaSocket && kaSocket.readyState <= 1) return; // connecting or open
+  try {
+    const ws = new WebSocket(`${NEXT.replace(/^http/, "ws")}/ws`);
+    kaSocket = ws;
+    const ping = () => { try { if (ws.readyState === 1) ws.send('{"t":"ka"}'); } catch (_) {} };
+    ws.onopen = () => {
+      try { ws.send(JSON.stringify({ t: "hello", token })); } catch (_) {}
+      clearInterval(kaTimer);
+      kaTimer = setInterval(ping, 20000);
+    };
+    ws.onmessage = ping; // the helper's ping (or "ready"): receiving also resets Chrome's idle timer
+    const gone = () => { if (kaSocket === ws) { kaSocket = null; clearInterval(kaTimer); } };
+    ws.onclose = gone;
+    ws.onerror = gone;
+  } catch (_) { kaSocket = null; }
+}
+
 let pollingNext = false;
 async function pollNextLoop() {
   if (pollingNext) return;
@@ -3132,6 +3155,7 @@ async function pollNextLoop() {
         continue;
       }
       const auth = { ...HDR, "X-Keystand-Token": token, "X-Keyrack-Token": token };
+      ensureKeepalive(token); // idempotent: reopens the keepalive socket after a helper restart
       await recordConsent(auth); // once per agreement: the helper keeps a local record (~/.keystand/consents.json)
       let job;
       try {

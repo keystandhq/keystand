@@ -61,6 +61,9 @@ export function hdr(req: Request, suffix: string): string | null {
   return null;
 }
 
+/** Most keepalive sockets open at once (one per Chrome profile is normal). */
+const MAX_SOCKETS = 8;
+
 export const ENGINE_NEXT = 6; // the extension engine keystand needs (native v2 replay, refs, pairing)
 export const SESSION_SECONDS = 30 * 60;
 export const PAIR_SECONDS = 10 * 60;
@@ -190,6 +193,7 @@ export class Helper {
   readonly heals = new Map<string, p3.PendingHeal>(); // site -> the heal request waiting for the agent's ref
   current: string | null = null; // the session drive commands use when none is named
   pending = new Map<string, Pending>(); // pairing code -> request
+  private sockets = new Set<WebSocket>(); // open keepalive sockets (GET /ws)
   paired: { hash: string; profile: string; at: string; engine: number; version: string }[] = [];
   cliToken = "";
   inflightMint = 0; // jobs at or past a mint click (none in Phase 2; the debug screenshot checks it)
@@ -243,6 +247,11 @@ export class Helper {
   async stop() {
     for (const t of this.timers) clearInterval(t);
     for (const [, w] of this.waiting) w({ error: "helper stopped" });
+    for (const ws of this.sockets) {
+      try {
+        ws.close(1001, "helper stopped");
+      } catch { /* closed */ }
+    }
     await this.server?.shutdown();
   }
 
@@ -504,12 +513,68 @@ export class Helper {
     if (origin !== null && !origin.startsWith("chrome-extension://")) return "forbidden";
     return "ok";
   }
-  private async isExtension(req: Request): Promise<string | null> {
-    const t = hdr(req, "-Token") ?? "";
+  private async profileOfToken(t: string): Promise<string | null> {
     if (!/^[0-9a-f]{64}$/.test(t)) return null;
     const h = await sha256(t);
     const p = this.paired.find((x) => x.hash === h);
     return p ? p.profile : null;
+  }
+  private isExtension(req: Request): Promise<string | null> {
+    return this.profileOfToken(hdr(req, "-Token") ?? "");
+  }
+
+  /** The keepalive socket (GET /ws, upgrade). It carries NO jobs, results or secrets: only a hello with the pairing
+   * token and then pings, so Chrome (116+) sees traffic and does not stop the extension's service worker after 30 s
+   * idle. Jobs still travel over /next, /ack and /result. A browser WebSocket cannot send the X-Keystand header, so the
+   * checks are: Host is ours, Origin is a chrome-extension:// page (a web page, or no Origin, is refused), the first
+   * message (within 5 s, at most 512 bytes) proves the pairing token, and a socket whose pairing disappears is closed. */
+  private wsKeepalive(req: Request): Response {
+    const host = req.headers.get("Host");
+    if (host !== `127.0.0.1:${this.port}` && host !== `localhost:${this.port}`) {
+      return json(403, { error: "forbidden" });
+    }
+    if (!(req.headers.get("Origin") ?? "").startsWith("chrome-extension://")) {
+      return json(403, { error: "the Keystand extension only" });
+    }
+    if ((req.headers.get("Upgrade") ?? "").toLowerCase() !== "websocket") return json(426, { error: "websocket only" });
+    if (this.sockets.size >= MAX_SOCKETS) return json(429, { error: "too many connections" });
+    const { socket, response } = Deno.upgradeWebSocket(req, { idleTimeout: 60 });
+    this.sockets.add(socket);
+    let token = "";
+    let ping: ReturnType<typeof setInterval> | undefined;
+    const shut = (code: number, why: string) => {
+      try {
+        socket.close(code, why);
+      } catch { /* already closed */ }
+    };
+    const hello = setTimeout(() => shut(1008, "no hello"), 5000);
+    socket.onmessage = async (ev) => {
+      if (typeof ev.data !== "string" || ev.data.length > 512) return shut(1009, "bad message");
+      if (ping !== undefined) return; // authenticated: pongs and keepalives need no answer
+      let m: Obj = {};
+      try {
+        m = JSON.parse(ev.data);
+      } catch { /* not json */ }
+      if (m?.t !== "hello" || typeof m.token !== "string" || !(await this.profileOfToken(m.token))) {
+        return shut(1008, "not paired");
+      }
+      token = m.token;
+      clearTimeout(hello);
+      socket.send('{"t":"ready"}');
+      ping = setInterval(async () => {
+        if (!(await this.profileOfToken(token))) return shut(1008, "unpaired"); // the pairing was removed
+        try {
+          socket.send('{"t":"ping"}');
+        } catch { /* closing */ }
+      }, 20_000);
+    };
+    socket.onclose = () => {
+      clearTimeout(hello);
+      if (ping !== undefined) clearInterval(ping);
+      this.sockets.delete(socket);
+    };
+    socket.onerror = () => shut(1011, "error");
+    return response;
   }
   private async isCli(req: Request): Promise<boolean> {
     if (req.headers.get("Origin")) return false;
@@ -520,6 +585,7 @@ export class Helper {
   async handle(req: Request): Promise<Response> {
     const url = new URL(req.url);
     const path = url.pathname;
+    if (path === "/ws" && req.method === "GET") return this.wsKeepalive(req);
     if (this.caller(req) === "forbidden") {
       await req.body?.cancel();
       return json(403, { error: "forbidden" });

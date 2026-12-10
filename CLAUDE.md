@@ -150,7 +150,8 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
 
 ### Recipes and the engine
 - **Chrome Web Store invariants** ([docs/store-listing.md](docs/store-listing.md)): the extension fetches nothing but
-  the helper on 127.0.0.1; no always-on content scripts (`net-hook.js`/`clipboard-hook.js` are registered on demand by
+  the helper on 127.0.0.1 (plus one keepalive WebSocket to its `/ws`, which carries no jobs: Origin, Host and a pairing-token
+  hello are checked); no always-on content scripts (`net-hook.js`/`clipboard-hook.js` are registered on demand by
   `hookSites` for the domains Keystand ran on, never Gmail/providers; `recorder.js` is injected into the learn tab);
   the only browser setting it changes is `contentSettings.popups`: one rule for the site being signed in to, set
   only with the human's `sso_popups on` for the one provider press and cleared right after (also on worker start);
