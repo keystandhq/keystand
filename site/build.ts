@@ -986,9 +986,9 @@ ${
         esc(v.tag.toLowerCase())
       }"><div class="wrap prop-grid"><span class="prop-tag">${esc(v.tag)}</span><h2>${
         esc(v.h)
-      }</h2><p class="prop-copy">${esc(v.p)}</p><figure class="prop-video">${
+      }</h2><p class="prop-copy">${esc(v.p)}</p><div class="prop-stage"><figure class="prop-video">${
         propVideo(v)
-      }</figure><p class="prop-cap"><span class="prop-len">${esc(v.len)}</span>${esc(v.what)}</p></div></section>`
+      }</figure></div><p class="prop-cap"><span class="prop-len">${esc(v.len)}</span>${esc(v.what)}</p></div></section>`
     ).join("\n")
   }
 <section class="home-dir" id="sites"><div class="wrap">

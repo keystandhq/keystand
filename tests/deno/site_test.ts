@@ -601,19 +601,20 @@ Deno.test("key page: 'What is X?' first, topic tags, the Keystand tick list foll
     assert(redirects.includes("/keys/* /get/:splat 301"), "old key-page URLs redirect to /get/");
   }));
 
-Deno.test("homepage value props: phone sections are one screen (svh) with touch-only proximity snapping; desktop video is capped", () =>
+Deno.test("homepage value props: phone sections are one screen (svh) with touch-only mandatory snapping that can't skip; desktop video is capped", () =>
   withSite(async (out) => {
     const css = await read(out, "style.css");
     assert(
-      /\.prop\{min-height:calc\(100svh - var\(--hdr\)\)/.test(css),
+      /\.prop\{height:calc\(100svh - var\(--hdr\)\)/.test(css),
       "a phone section is one screen below the header (svh)",
     );
     assert(!/\.prop\{[^}]*100dvh/.test(css), "no dvh (it moves with the address bar)");
     assert(
-      /\(pointer:coarse\)\{\s*html:has\(\.prop\)\{scroll-snap-type:y proximity\}/.test(css),
-      "snapping: touch only, proximity",
+      /\(pointer:coarse\)\{\s*html:has\(\.prop\)\{scroll-snap-type:y mandatory\}/.test(css),
+      "snapping is touch only (a mouse wheel fights mandatory snapping)",
     );
-    assert(!/scroll-snap-type:y mandatory/.test(css), "never mandatory (a taller-than-screen section must scroll)");
+    assert(/\.prop\{scroll-snap-stop:always\}/.test(css), "a swipe can't skip a section");
+    assert(/\.prop-stage\{container-type:size/.test(css), "the video is sized to fit its cell at 4:5, never cropped");
     assert(
       /--vw:clamp\(260px,calc\(60vh \* \.8\),340px\)/.test(css),
       "the desktop video is capped by width and screen height",

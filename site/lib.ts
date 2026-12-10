@@ -420,7 +420,8 @@ pre.code code{white-space:pre}
 .prop-tag{grid-area:tag;justify-self:start;margin:0 0 10px;font:var(--ks-text-label);text-transform:uppercase;letter-spacing:.08em;color:var(--ks-blue);background:var(--ks-surface-0);border:1px solid var(--ks-line);border-radius:var(--ks-radius-pill);padding:3px 10px}
 .prop h2{grid-area:h;font:800 clamp(24px,7vw,30px)/1.12 var(--ks-font);letter-spacing:-.02em;margin:0 0 10px;color:var(--ks-ink);max-width:16em}
 .prop .prop-copy{grid-area:copy;margin:0 0 14px;font-size:15.5px;line-height:1.5;color:var(--ks-text);max-width:30em}
-.prop-video{--vh:clamp(230px,44svh,420px);grid-area:video;position:relative;margin:0 0 12px;border-radius:var(--ks-radius-lg);overflow:hidden;background:var(--ks-code-bg);aspect-ratio:4/5;width:min(100%,calc(var(--vh) * .8));justify-self:center;border:1px solid var(--ks-line);box-shadow:0 18px 40px -22px rgba(15,27,61,.45)}
+.prop-stage{grid-area:video;min-width:0}
+.prop-video{position:relative;margin:0;border-radius:var(--ks-radius-lg);overflow:hidden;background:var(--ks-code-bg);aspect-ratio:4/5;width:100%;border:1px solid var(--ks-line);box-shadow:0 18px 40px -22px rgba(15,27,61,.45)}
 .prop-video video,.prop-video img{display:block;width:100%;height:100%;object-fit:cover}
 .prop-video figcaption{position:absolute;left:10px;bottom:10px;font:var(--ks-text-label);text-transform:uppercase;letter-spacing:.08em;color:var(--ks-code-text);background:rgba(15,27,61,.75);border-radius:var(--ks-radius-pill);padding:4px 10px}
 .prop .prop-cap{grid-area:cap;margin:0;max-width:30em;font-size:13.5px;line-height:1.5;color:var(--ks-muted)}
@@ -428,16 +429,26 @@ pre.code code{white-space:pre}
 .prop-len::before{content:"\\25B6\\FE0E ";font-size:9px}
 :root{--hdr:84px}
 html{scroll-padding-top:var(--hdr)}
-/* Phones: each value prop is one screen below the header (svh, not dvh: dvh moves with the address bar), so a swipe
-   lands on a whole section and the video is never left half in view. Touch only, and proximity not mandatory: a mouse
-   wheel fought mandatory snapping, and a section taller than the screen (a small phone) must still scroll freely. */
+/* Phones (the golf site's paging): each value prop is exactly one screen below the header (svh, not dvh: dvh moves with
+   the address bar), the video takes what the text leaves, and on touch the browser snaps to a whole section, never
+   skipping one (scroll-snap-stop). A mouse wheel gets no snapping (it fought mandatory snapping), and a section that
+   can't fit a very small screen is taller than it and scrolls freely, as the spec allows. */
 @media(max-width:859px){
-  .prop{min-height:calc(100svh - var(--hdr));box-sizing:border-box;display:flex;align-items:center;padding:16px 0}
-  .prop>.wrap{width:100%}
+  .prop{height:calc(100svh - var(--hdr));min-height:520px;box-sizing:border-box;padding:12px 0 10px;overflow:hidden}
+  .prop>.wrap{height:100%}
+  .prop-grid{height:100%;grid-template-rows:auto auto auto minmax(120px,1fr) auto}
+  .prop-tag{margin-bottom:8px}
+  .prop h2{font-size:clamp(22px,6.4vw,28px);margin-bottom:8px}
+  .prop .prop-copy{font-size:clamp(14px,3.9vw,15.5px);line-height:1.45;margin-bottom:8px}
+  .prop-stage{container-type:size;min-height:0;display:flex;justify-content:center;align-items:center;margin:2px 0 8px}
+  .prop-video{width:min(100cqw,calc(100cqh * .8));flex:none}
+  .prop .prop-cap{font-size:13px;line-height:1.4}
 }
 @media(max-width:859px) and (pointer:coarse){
-  html:has(.prop){scroll-snap-type:y proximity}
+  html:has(.prop){scroll-snap-type:y mandatory}
   html:has(.prop) :is(.hero,.prop,.home-dir){scroll-snap-align:start}
+  html:has(.prop) .prop{scroll-snap-stop:always}
+  html:has(.prop) .foot{scroll-snap-align:end}
 }
 @media(min-width:860px){
   .prop{padding:72px 0;--vw:clamp(260px,calc(60vh * .8),340px)}
@@ -446,7 +457,8 @@ html{scroll-padding-top:var(--hdr)}
   .prop .prop-cap{font-size:15px}
   .prop-grid{grid-template-columns:minmax(0,520px) var(--vw);justify-content:center;column-gap:96px;grid-template-rows:1fr auto auto auto auto 1fr;grid-template-areas:". video" "tag video" "h video" "copy video" "cap video" ". video"}
   .prop-b .prop-grid{grid-template-columns:var(--vw) minmax(0,520px);grid-template-areas:"video ." "video tag" "video h" "video copy" "video cap" "video ."}
-  .prop-video{width:100%;margin:0}
+  .prop-stage{align-self:center}
+  .prop-video{width:100%}
 }
 .home-dir{padding:44px 0 72px}
 .home-dir h2{font:800 24px/1.2 var(--ks-font);letter-spacing:-.02em;margin:0 0 14px}
