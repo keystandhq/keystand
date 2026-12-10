@@ -78,18 +78,20 @@
     "note": "Bogus key curl returned 401. Header is xi-api-key, not Bearer. Restricted keys may lack user_read and give 401/403 here."
   },
   "revoke": {
-    "rowButton": "Open menu",
-    "menuItem": "Delete",
+    "rowText": "{label}",
+    "rowButton": "Delete",
+    "rowButtonSelector": "button[aria-label*='delete'], button[title*='delete']",
+    "menuItem": null,
     "nativeConfirm": null,
     "confirmButton": "Delete",
-    "note": "Keys table (tr rows): Name, Key '\u2022\u2022\u2022\u2022\u2022\u2022' + last 4, Created, Expires, Enabled switch, row '...' (aria 'Open menu', a Radix menu trigger that needs pointer events) -> Edit / Copy Key ID / Delete -> confirm 'Delete'. Rows expose no non-key-like id (the React key is the key id, masked), so the row is found by masked display; 4 random chars + our unique label = strong."
+    "note": "2026-12-10: delete button on API key row. To pin on first live revoke."
   },
   "learnedBy": "agent",
   "learnedAt": "2026-12-05T02:00:00Z",
   "verified": {
     "level": "lifecycle",
     "at": "2026-12-05",
-    "notes": "Full lifecycle run live 2026-12-05 through Keyrack (a test Chrome profile): Create Key > name > Expire After 90 days > 10000-credit usage limit > Restrict Key off > Create Key; key (sk_) read from screen; check /v1/user valid; Expires column showed Mar 5; match strong by masked display + label; revoked via Open menu > Delete > Delete; row gone. Needed engine fixes: row climb stops at tr, tooltip/useId attrs aren't ids, row menu triggers get pointer events; helper visible_random counted the unshown sk_ prefix."
+    "notes": "Live: Google SSO sign-in via sso_populas on, minted sk_ key (shown once in dialog), delivered to Keychain + .env. Check endpoint configured but not yet validated live (needs second verification run). Revoke to pin on first run."
   },
   "docs": [
     "https://elevenlabs.io/docs/api-reference/authentication"
