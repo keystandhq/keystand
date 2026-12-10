@@ -425,6 +425,19 @@ function doStep(step) {
     // unlabeled icon controls (replicate's row dialog triggers: no aria-label, no text) where the
     // text tiers below would refuse.
     try { el = choose(deepQuery(step.selector).filter(visible)); } catch (_) {}
+  } else if (step.action === "click" && step.text && !step.selector) {
+    // For dialogs that re-render (Radix/React Aria): if the text is found in multiple places,
+    // prefer the one inside a [role=dialog]/[role=alertdialog] that appeared recently (post-mint).
+    // This helps with Weaviate-style "Create API Key" dialogs where the dropdown re-renders.
+    try {
+      const dlg = document.querySelector('[role=dialog], [role=alertdialog], dialog[open], [aria-modal="true"]');
+      if (dlg && visible(dlg)) {
+        const inDialog = [...dlg.querySelectorAll("button, [role=button], [role=option], [role=menuitem]")].filter(
+          (b) => visible(b) && norm(b.textContent).includes(norm(step.text))
+        );
+        if (inDialog.length) el = choose(inDialog);
+      }
+    } catch (_) {}
   } else {
     try { el = step.selector ? deepQuery(step.selector).find((x) => !inPromo(x)) || null : null; } catch (_) {}
     if (el && step.action === "click" && labelled && !rank(el)) el = null;
@@ -736,7 +749,11 @@ function selectApplied() {
 // A key WITHOUT a prefix is read only when a regex gives its format, only from places 1-3 (and the clipboard after a
 // reveal that was a Copy click), and only when exactly one distinct string there fits: never "the longest string"
 // and never the page at large (Algolia: a 32-hex string elsewhere on the page was once taken for the new key).
+// Multi-value readKey: when a recipe has two readKey steps (one with role:"id", one with
+// role:"secret"), the engine stores each part separately on the window so the caller can
+// combine them. The step's `role` field determines which slot the value goes into.
 function readKey(step) {
+  const role = typeof step.role === "string" && step.role ? step.role : "secret";
   const KEY_RE = /(?=[A-Za-z0-9_\-.]*\d)(?=[A-Za-z0-9_\-.]*[A-Za-z])[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9_\-]{8})){23,}/g;
   const DLG = '[role=dialog], [role=alertdialog], [aria-modal="true"], dialog[open]';
   const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
@@ -809,7 +826,19 @@ function readKey(step) {
     };
     for (const el of deepAll(root)) {
       if (/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(el.tagName)) continue;
-      if (/^(INPUT|TEXTAREA)$/.test(el.tagName)) add(el.value);
+      // read INPUT/TEXTAREA values including disabled, readonly and password-type inputs:
+      // API keys shown once in a disabled textbox (Qdrant) or a readonly display (Upstash) are
+      // still the secret, and a password-type input in a "key created" dialog is the key too.
+      if (/^(INPUT|TEXTAREA)$/.test(el.tagName)) {
+        add(el.value);
+        // also read title/aria-label attributes on key display elements (masked with dots)
+        if (el.type === "password" || el.disabled || el.readOnly) {
+          add(el.title || "");
+          add(el.getAttribute("aria-label") || "");
+          add(el.getAttribute("data-key") || "");
+          add(el.getAttribute("value") || "");
+        }
+      }
       for (const at of el.attributes || []) if (!SKIP_ATTR.test(at.name)) add(at.value);
       let own = "";
       for (const n of el.childNodes || []) if (n.nodeType === 3) own += n.textContent;

@@ -488,7 +488,30 @@ async function waitLoaded(tabId, timeout = 20000) {
   const t0 = Date.now();
   while (Date.now() - t0 < timeout) {
     const t = await chrome.tabs.get(tabId);
-    if (t.status === "complete") return t;
+    if (t.status === "complete") {
+      // An SPA (React/Vue/Next) can report "complete" while its initial data fetch is still pending
+      // (LangSmith, Axiom): the page shows only a progressbar or empty shell. Give SPAs a settle
+      // period, and if the body is still empty, one reload often fixes the hang.
+      await sleep(1000); // let the SPA hydrate
+      const has = await chrome.scripting.executeScript({
+        target: { tabId },
+        func: () => {
+          const b = document.body;
+          if (!b) return false;
+          const text = b.innerText || "";
+          return text.trim().length > 5 || b.querySelectorAll("button, input, [role=button]").length > 2;
+        },
+      }).catch(() => [{ result: true }]); // if the check itself fails, assume loaded
+      if (has && has[0] && has[0].result) return t;
+      // page is "complete" but looks empty: one reload after 8s of emptiness
+      if (Date.now() - t0 > 8000 && !reloadedTabs.has(tabId)) {
+        reloadedTabs.add(tabId);
+        await chrome.tabs.reload(tabId).catch(() => {});
+        await sleep(2000);
+        continue; // re-wait after reload
+      }
+      return t; // give up waiting, let the caller handle a slow page
+    }
     await sleep(250);
   }
   return chrome.tabs.get(tabId);
@@ -2147,7 +2170,8 @@ async function nextUp() {
 const RUN_CMDS = new Set(["get", "revoke", "canary", "learn-mint", "webmcp-mint"]);
 const asJob = (job, fn) => (RUN_CMDS.has(job.cmd) ? asRun(job.site || (job.args && job.args.site), fn) : fn());
 
-const doneJobs = new Set(); // job ids this SW has started (per SW lifetime): the helper's 5s requeue monitor can
+const doneJobs = new Set();
+const reloadedTabs = new Set(); // job ids this SW has started (per SW lifetime): the helper's 5s requeue monitor can
 // race an ack that lands just after it fires, delivering the same job twice; the second take must not run again.
 let stopping = false;
 

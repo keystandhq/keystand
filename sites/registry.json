@@ -833,6 +833,17 @@
       "evidence": [
         "https://app.baseten.co/settings/api_keys"
       ]
+    },
+    "weatherapi": {
+      "domains": [
+        "www.weatherapi.com",
+        "weatherapi.com",
+        "api.weatherapi.com"
+      ],
+      "reviewed": "2026-12-10",
+      "evidence": [
+        "https://www.weatherapi.com/my/"
+      ]
     }
   }
 }
