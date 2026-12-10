@@ -76,8 +76,17 @@
   "learnedBy": "agent",
   "learnedAt": "2026-12-08T00:00:00Z",
   "verified": {
-    "level": "minted",
-    "at": "2026-12-08",
-    "notes": "Live: Google SSO sign-up, onboarding questions answered neutrally (marketing consent left off); learn run minted a key; get --new minted a second, read after the mint, check valid. Revoke not pinned: key rows show only the name and the created date, so no row identity beyond the name."
+    "level": "lifecycle",
+    "at": "2026-12-10",
+    "notes": "Full lifecycle live: Google SSO on portal.speechmatics.com -> auth.speechmatics.com, navigated to project API keys, created key with Name, secret shown once in dialog, read to Keychain and .env, check verified, row button -> Delete alertdialog -> confirm Delete, row verified removed."
+  },
+  "revoke": {
+    "rowText": "{label} ({last4})",
+    "rowButton": "Delete",
+    "rowButtonSelector": "table tr button",
+    "menuItem": null,
+    "nativeConfirm": null,
+    "confirmButton": "Delete",
+    "note": "Row button opens alertdialog 'Delete API key?'; button 'Delete' confirms deletion."
   }
 }
