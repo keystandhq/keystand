@@ -1111,6 +1111,8 @@ async function trustedClick(tabId, at) {
       await chrome.debugger.attach({ tabId }, "1.3");
       dbgAttached.add(tabId);
     }
+    // Enable Page domain so javascriptDialogOpening events are delivered to our onEvent listener
+    await chrome.debugger.sendCommand({ tabId }, "Page.enable", {}).catch(() => {});
     await chrome.debugger.sendCommand({ tabId }, "Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y, buttons: 0, pointerType: "mouse" });
     await sleep(60);
     await chrome.debugger.sendCommand({ tabId }, "Input.dispatchMouseEvent", { type: "mousePressed", x: at.x, y: at.y, button: "left", buttons: 1, clickCount: 1, pointerType: "mouse" });
@@ -1119,6 +1121,36 @@ async function trustedClick(tabId, at) {
   } catch (e) {
     dbgAttached.delete(tabId);
   }
+}
+
+// Native JavaScript dialogs (confirm/alert/prompt) freeze the page: the engine can't see or dismiss them
+// from within the page. This listener watches for Page.javascriptDialogOpening through the debugger (CDP)
+// and auto-answers based on the recipe's nativeConfirm field: "OK" accepts the dialog, anything else
+// dismisses it. When a dialog is open the tab is frozen, which also kills the extension's in-page calls -
+// answering the dialog from here (the service worker) un-freezes it.
+const nativeDialogTabs = new Map(); // tabId -> {accept: boolean, expectText: string | null}
+chrome.debugger.onEvent.addListener(async (source, method, params) => {
+  if (method !== "Page.javascriptDialogOpening") return;
+  const tabId = source.tabId;
+  if (tabId === undefined) return;
+  const pref = nativeDialogTabs.get(tabId);
+  const accept = pref ? pref.accept : false; // default: dismiss (safe)
+  const msg = params && params.message ? String(params.message).slice(0, 200) : "";
+  // if the recipe expects specific text and the dialog's message doesn't match, dismiss (never accept blind)
+  const safeAccept = pref && pref.expectText && !pref.expectText.test(msg) ? false : accept;
+  try {
+    await chrome.debugger.sendCommand({ tabId }, "Page.handleJavaScriptDialog", { accept: safeAccept });
+    console.log(`keystand: native dialog answered ${safeAccept ? "OK" : "Cancel"} on tab ${tabId}: ${msg.slice(0, 80)}`);
+  } catch (e) {
+    console.log(`keystand: native dialog answer failed: ${e}`);
+  }
+  nativeDialogTabs.delete(tabId);
+});
+
+// Remember what to do with the next native dialog on this tab (the recipe's nativeConfirm, or the
+// default: dismiss). The engine calls this before clicking a control that may open a confirm() dialog.
+function expectNativeDialog(tabId, accept, expectText) {
+  nativeDialogTabs.set(tabId, { accept, expectText: expectText || null });
 }
 
 // Where is the tab, relative to the recipe's domains? "ok", "login" (a login/SSO page: exempt) or "off".
@@ -2643,6 +2675,32 @@ async function handleNextJob(job, trace = null) {
         // a target at opacity 0 / visibility hidden: let the page settle (fade-ins), hover it, read its :hover rules; a
         // decoy stays hidden (docs/tabs.md §4). For every click and fill, learning or not.
         if (tg.visible === false) tg = await revealIfHidden(t.id, a, mark, tg);
+        // Before clicking, if this click may open a native JS dialog (confirm/alert), prepare the
+        // dialog handler. The recipe's revoke.nativeConfirm tells the engine what to expect: "OK"
+        // (accept the dialog) or any other text (match against the dialog message, accept on match).
+        // The recipe.nativeConfirm on the drive command overrides (a.click?nativeConfirm).
+        if (job.cmd === "click") {
+          const nc = a.nativeConfirm || (a.recipe && a.recipe.revoke && a.recipe.revoke.nativeConfirm);
+          const destructive = /^(delete|revoke|remove|confirm|ok|yes)/i.test(
+            String((tg && (tg.text || tg.ariaLabel || tg.title)) || "")
+          );
+          // Always prepare for a native dialog when clicking destructive controls (delete/revoke/remove)
+          // or when the recipe explicitly declares nativeConfirm. If no dialog opens, the expectation
+          // just expires harmlessly. This prevents the page freeze that kills the SW.
+          if (nc || destructive) {
+            const isOk = destructive || (String(nc).toLowerCase() === "ok" || String(nc).toLowerCase() === "true");
+            const expect = nc && typeof nc === "string" && !isOk ? new RegExp(String(nc).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") : null;
+            // Ensure the debugger is attached so the dialog handler can see and answer the dialog
+            try {
+              if (!dbgAttached.has(t.id)) {
+                await chrome.debugger.attach({ tabId: t.id }, "1.3");
+                dbgAttached.add(t.id);
+              }
+              await chrome.debugger.sendCommand({ tabId: t.id }, "Page.enable", {}).catch(() => {});
+            } catch (_) { /* may already be attached */ }
+            expectNativeDialog(t.id, isOk, expect);
+          }
+        }
         if (gate) {
           const no = await loginTargetProblem(t, a, gate.ok, mark, job.cmd);
           if (no) {

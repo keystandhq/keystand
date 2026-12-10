@@ -71,16 +71,16 @@
     "rowButton": "Delete",
     "rowButtonSelector": "button:has-text('Delete')",
     "menuItem": null,
-    "nativeConfirm": null,
+    "nativeConfirm": "OK",
     "confirmButton": "Delete",
-    "note": "2026-12-10: to pin on first live revoke"
+    "note": "2026-12-10 live: Delete button triggers a native JS confirm() dialog. Engine auto-answers OK via CDP Page.handleJavaScriptDialog (debugger attach + Page.enable before click). Proven: key deleted, row confirmed gone."
   },
   "learnedBy": "maintainer",
   "learnedAt": "2026-12-10T00:00:00Z",
   "verified": {
-    "level": "minted",
+    "level": "lifecycle",
     "at": "2026-12-10",
-    "notes": "Live: Google SSO sign-up, API key created via Add API key form (key appears in table, 30 chars, no prefix), check via query param. Revoke to pin on first run."
+    "notes": "Full lifecycle live: Google SSO, API key created via Add API key form (key in table, 30 chars), delivered to Keychain + .env, check via query param, native JS confirm() dialog auto-answered OK on Delete, row confirmed gone."
   },
   "expiry": {
     "days": 3650,
