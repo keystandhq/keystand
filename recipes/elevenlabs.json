@@ -79,19 +79,19 @@
   },
   "revoke": {
     "rowText": "{label} ({last4})",
-    "rowButton": "Delete",
-    "rowButtonSelector": "button[aria-label*='delete']",
-    "menuItem": null,
+    "rowButton": "Open menu",
+    "rowButtonSelector": "button[aria-label*='Open menu']",
+    "menuItem": "Delete",
     "nativeConfirm": null,
     "confirmButton": "Delete",
-    "note": "2026-12-10: delete button on API key row. To pin on first live revoke."
+    "note": "2026-12-10 live: row Open menu has Delete; confirm dialog 'Delete API Key' with Delete button. Proven: both keystand test keys revoked, rows confirmed gone."
   },
   "learnedBy": "agent",
   "learnedAt": "2026-12-05T02:00:00Z",
   "verified": {
     "level": "lifecycle",
-    "at": "2026-12-05",
-    "notes": "Live: Google SSO sign-in via sso_populas on, minted sk_ key (shown once in dialog), delivered to Keychain + .env. Check endpoint configured but not yet validated live (needs second verification run). Revoke to pin on first run."
+    "at": "2026-12-10",
+    "notes": "Full lifecycle live: Google SSO (sso_populas on for popup handling), Create Key dialog with Name and Expire, key shown once in dialog, delivered to Keychain + .env, check endpoint (xi-api-key header), revoked via Open menu > Delete > confirm, both test keys confirmed gone."
   },
   "docs": [
     "https://elevenlabs.io/docs/api-reference/authentication"
