@@ -539,7 +539,7 @@ function does(p: Page): { rows: [string, boolean][]; note: string } {
     ["Rotate key", full],
     ["Revoke key", full],
   ];
-  const when = f.verifiedAt ? ` on ${f.verifiedAt}` : "";
+  const when = "";
   const note = full
     ? `Checked end to end on a real ${short(p)} account${when}: a key created, reused and revoked.`
     : lvl === "minted"
@@ -557,7 +557,6 @@ function renderPage(p: Page, all: Page[]): string {
   const cat = category(p);
   const catHasPage = all.filter((x) => category(x) === cat).length >= 2;
   const related = relatedOf(p, all);
-  const docs = docsLink(p);
   const modified = [f.checked, f.verifiedAt].filter(Boolean).sort().at(-1);
   const { title, desc, h1 } = seoOf(p);
   const steps = manualSteps(p);
@@ -612,36 +611,8 @@ function renderPage(p: Page, all: Page[]): string {
     },
   ];
 
-  const row = (label: string, main: string, small = "") =>
-    `<div><dt>${esc(label)}</dt><dd>${main}${small ? `<small>${small}</small>` : ""}</dd></div>`;
-  const [freeMain, freeSmall] = freeFact(p);
-  const pricingSrc = d.pricing?.source && /^https:/.test(d.pricing.source) ? d.pricing.source : null;
   const paid = pricedFrom(p);
   const limits = [d.pricing?.note, d.rateLimits?.value].filter(Boolean).map((x) => inline(String(x))).join(" ");
-
-  const aside = `<aside class="rail" aria-label="Facts"><dl>
-    ${row("Free tier", freeMain, esc(freeSmall))}
-    ${
-    row(
-      "Paid from",
-      paid ? esc(paid) : pricingSrc ? `<a href="#pricing">See pricing</a>` : "Not checked yet",
-      d.pricing?.fetchedAt && pricingSrc ? `As of ${esc(d.pricing.fetchedAt)}` : "",
-    )
-  }
-    ${
-    row(
-      "Official docs",
-      docs ? `<a href="${esc(docs)}" rel="nofollow">${esc(srcLabel(docs))}</a>` : "Not collected yet",
-    )
-  }
-    ${
-    row(
-      "Last verified",
-      esc(f.verifiedAt ?? f.checked ?? "Not yet"),
-      f.level ? `Recipe: ${esc(LEVEL[f.level])}` : f.checked ? "Facts from the site's own pages" : "",
-    )
-  }
-  </dl></aside>`;
 
   const dz = does(p);
   const doesBox = `<aside class="does" data-reveal-does aria-label="What ${BRAND} does on ${esc(short(p))}">
@@ -654,6 +625,7 @@ function renderPage(p: Page, all: Page[]): string {
     ).join("")
   }</ul>
   ${dz.note ? `<p class="does-note">${esc(dz.note)}</p>` : ""}
+  ${f.verifiedAt ?? f.checked ? `<p class="does-meta">Last verified <time datetime="${esc(f.verifiedAt ?? f.checked)}">${esc(f.verifiedAt ?? f.checked)}</time></p>` : ""}
 </aside>`;
 
   const tags = tagsOf(p);
@@ -681,7 +653,7 @@ function renderPage(p: Page, all: Page[]): string {
   const pRows = pricingRows(p);
   const asOf = pricingAsOf(p);
   const prf = facts(p).pricing;
-  const money = (String(prf.paidFrom ?? "").match(/[$€£]\s?\d[\d,.]*/) ?? [])[0] ?? null;
+  const money = (String(paid ?? "").match(/[$€£]\s?\d[\d,.]*/) ?? [])[0] ?? null;
   const freeBig = prf.freeTier === true ? "Free" : prf.freeTier === false ? "No free tier" : "Not stated";
   const freeCls = prf.freeTier === true ? "yes" : prf.freeTier === false ? "no" : "unk";
   const freeSub = prf.freeTier === true
@@ -776,7 +748,6 @@ function renderPage(p: Page, all: Page[]): string {
   ${toc}
   <div class="kp-col">
   <div class="kp-top">${what}${doesBox}</div>
-  ${aside}
   <div class="main">
     ${how}
     ${pricing}

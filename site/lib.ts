@@ -567,6 +567,8 @@ html{scroll-padding-top:var(--hdr)}
 .ticks li.off .mk{background:var(--ks-surface-0);color:var(--ks-muted);border:1px solid var(--ks-line)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .does-note{font-size:13.5px;line-height:1.5;color:var(--ks-muted);margin:14px 0 0}
+.does-meta{font:600 12.5px var(--ks-font);letter-spacing:.02em;color:var(--ks-muted);margin:12px 0 0;padding-top:10px;border-top:1px dashed var(--ks-line)}
+.does-meta time{color:var(--ks-ink)}
 .does-note+.does-note{margin-top:8px}
 .does .ticks{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
 .kp-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:18px}

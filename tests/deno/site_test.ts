@@ -338,10 +338,7 @@ Deno.test("key pages answer first: at most 150 words from the H1 to the keystand
       assert(n <= 150, `${site}: ${n} words before the keystand command`);
       assert(body.indexOf('id="how"') < body.indexOf('id="pricing"'), `${site}: the how-to before the pricing`);
       assert(body.indexOf('id="pricing"') < body.indexOf('id="use"'), `${site}: pricing before the background`);
-      assert(
-        body.indexOf('class="cmd"') < body.indexOf('class="rail"'),
-        `${site}: the facts strip follows the command`,
-      );
+      assert(!body.includes('class="rail"'), `${site}: no separate facts strip (it repeated the pricing)`);
       assert(!/Bearer token|in the <code>[A-Za-z-]+<\/code> header/.test(html), `${site}: no auth-header jargon`);
     }
   }));
@@ -462,8 +459,8 @@ Deno.test("a price without a fetch date, or without a number, shows 'See pricing
     pricing: { value: { freeTier: false, paidFrom: "$20/month" }, source: "https://testsite.example/pricing" },
   }, async (out) => {
     const html = await read(out, "get/testsite/index.html");
-    const rail = html.match(/<aside class="rail"[\s\S]*?<\/aside>/)![0];
-    assert(rail.includes('href="#pricing">See pricing</a>'), "undated price is not shown in the rail");
+    const tile = html.match(/<div class="vs-t paid">[\s\S]*?<\/div>/)![0];
+    assert(tile.includes("See pricing") && !tile.includes("$20"), "undated price is not shown in the paid tile");
     assert(!html.includes("Prices as of"), "no as-of line without a date");
     assert(html.includes("<h1>Testsite API key</h1>"), "an off-pattern H1 falls back");
     assert(/<title>Testsite API key: pricing and how to get one · Keystand<\/title>/.test(html), "title falls back");
@@ -583,7 +580,7 @@ Deno.test("key page: 'What is X?' first, topic tags, the Keystand tick list foll
       );
       assert(!html.includes("Time to a key"), `${site}: no "time to a key" row`);
       assert(ticks(html).length === 5, `${site}: five ticks (sign up, sign in, create, rotate, revoke)`);
-      assert(html.includes("<dt>Last verified</dt>"), `${site}: last verified in the facts`);
+      assert(/<p class="does-meta">Last verified <time/.test(html), `${site}: last verified in the capability card`);
     }
     const lvl = async (site: string) =>
       JSON.parse(await Deno.readTextFile(new URL(`../../recipes/${site}.json`, import.meta.url))).verified?.level;
