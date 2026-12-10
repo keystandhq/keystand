@@ -148,7 +148,7 @@ $$("pre.code,.cmd,.pill").forEach(box=>{
     const src=box.dataset.copy||(box.querySelector("code")||box).textContent;
     const t=src.split("\\n").map(l=>l.replace(/^\\$ /,"")).join("\\n").trim();
     if(navigator.clipboard)navigator.clipboard.writeText(t).then(()=>{
-      b.textContent="\u2713 Copied";b.classList.add("done");
+      b.textContent="\u2713 Copied";b.classList.add("done");if(navigator.vibrate)navigator.vibrate(12);
       if(!matchMedia("(prefers-reduced-motion:reduce)").matches)for(let i=0;i<6;i++){const s=el("span",{className:"spark"});s.style.setProperty("--a",(i*60+20)+"deg");b.append(s);setTimeout(()=>s.remove(),700)}
       setTimeout(()=>{b.textContent="Copy";b.classList.remove("done")},1400)});
   });
@@ -239,18 +239,23 @@ if(ds){
   }
   // 2) capability track: the line fills as it scrolls into view
   const does=$("[data-reveal-does]");
+  if(does){const on=$$(".track li.on",does);if(on.length)on[on.length-1].classList.add("now")}
   if(does&&io&&!calm){does.classList.add("armed");
     const o=new IntersectionObserver(es=>{if(es[0].isIntersecting){does.classList.add("run");o.disconnect()}},{threshold:.6});o.observe(does);
     setTimeout(()=>does.classList.add("run"),6000)}
   // 3) sections ease in; anything not revealed after 3 s is shown anyway
   if(io&&!calm){
-    const items=$$(".kp-col>section,.vs-t,.uses>div,.dir-cat").filter(e=>e.getBoundingClientRect().top>innerHeight);
+    const items=$$(".kp-col>section,.vs-t,.vs-v,.uses>div,.dir-cat,.grid>li").filter(e=>e.getBoundingClientRect().top>innerHeight);
     items.forEach(e=>e.classList.add("rv"));
     const o=new IntersectionObserver(es=>{for(const e of es)if(e.isIntersecting){e.target.classList.add("rv-in");o.unobserve(e.target)}},{rootMargin:"0px 0px -8% 0px"});
     items.forEach(e=>o.observe(e));
     setTimeout(()=>items.forEach(e=>e.classList.add("rv-in")),3500);
   }
 })();
+// phones: the Related row slides a little once, to show it scrolls
+(()=>{const r=$(".rel");if(!r||!("IntersectionObserver" in window)||matchMedia("(prefers-reduced-motion:reduce)").matches||r.scrollWidth<=r.clientWidth+8)return;
+  const o=new IntersectionObserver(es=>{if(!es[0].isIntersecting)return;o.disconnect();
+    r.style.scrollSnapType="none";r.scrollTo({left:56,behavior:"smooth"});setTimeout(()=>{r.scrollTo({left:0,behavior:"smooth"});setTimeout(()=>r.style.scrollSnapType="",500)},650)},{threshold:1});o.observe(r)})();
 // no-match state in the directory: a friendlier box
 (()=>{const s=$("[data-search-status]");if(!s)return;
   new MutationObserver(()=>s.classList.toggle("none",/^No site/.test(s.textContent))).observe(s,{childList:true,characterData:true,subtree:true})})();
@@ -600,6 +605,7 @@ html{scroll-padding-top:var(--hdr)}
 .vs-t.yes{background:var(--ks-ok-tint);border-color:var(--ks-ok)}.vs-t.yes strong{color:var(--ks-ok)}
 .vs-t.paid{background:linear-gradient(135deg,var(--ks-surface-1),var(--ks-blue-tint,var(--ks-surface-1)));border-color:var(--ks-blue)}
 .vs-t.no strong,.vs-t.unk strong{color:var(--ks-muted)}
+.vs{overflow-x:clip}
 .vs-v{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--ks-ink);color:#fff;font:800 12px var(--ks-font);text-transform:uppercase}
 @media(max-width:560px){.vs{grid-template-columns:minmax(0,1fr)}.vs-v{justify-self:center}}
 .price{margin:0 0 12px;display:grid;gap:10px}.price>div{display:grid;grid-template-columns:140px minmax(0,1fr);gap:12px}
@@ -774,7 +780,37 @@ th{font:var(--ks-text-label);text-transform:uppercase;letter-spacing:.08em;color
 .track li:nth-child(1){--i:0}.track li:nth-child(2){--i:1}.track li:nth-child(3){--i:2}.track li:nth-child(4){--i:3}.track li:nth-child(5){--i:4}
 .does.run .track li:nth-child(3).on .mk{animation:pop .45s cubic-bezier(.2,1.6,.4,1) .64s both,mint 1s ease-out 1.1s 1}
 @keyframes mint{0%{box-shadow:0 0 0 4px var(--ks-surface-1),0 0 0 4px rgba(21,128,61,.5)}100%{box-shadow:0 0 0 4px var(--ks-surface-1),0 0 0 16px rgba(21,128,61,0)}}
-@media(max-width:560px){.ticks.track{grid-template-columns:1fr;gap:12px}.ticks.track li{flex-direction:row;text-align:left}.ticks.track li::before{display:none}}
+@media(max-width:560px){
+.ticks.track{grid-template-columns:1fr;gap:0;padding-left:2px}
+.ticks.track li{flex-direction:row;text-align:left;gap:14px;padding:9px 12px 9px 6px;font-size:16px;border-radius:12px}
+.ticks.track li::before{display:block;left:17.5px;top:-50%;width:3px;height:100%;transform-origin:top}
+.ticks.track li:first-child::before{display:none}
+.ticks.track li.off::before{background:repeating-linear-gradient(var(--ks-line-strong) 0 4px,transparent 4px 8px)}
+.ticks.track .mk{width:26px;height:26px;font-size:14px}
+.does.armed .track li.on::before{transform:scaleY(0)}
+.does.run .track li.on::before{transform:none;transition-delay:calc(var(--i,0)*.28s)}
+.does.run .track li.on .mk{animation-delay:calc(var(--i,0)*.28s + .25s)}
+.does.run .track li.now{background:var(--ks-ok-tint);animation:nowin .5s ease both;animation-delay:calc(var(--i,0)*.28s + .3s)}
+.does.run .track li.now .mk{background:var(--ks-ok);color:#fff;animation:pop .45s cubic-bezier(.2,1.6,.4,1) calc(var(--i,0)*.28s + .25s) both,mint 1.6s ease-out calc(var(--i,0)*.28s + .8s) infinite}
+.does.armed:not(.run) .track li.now{background:none}
+@keyframes nowin{from{background:transparent}}
+.ticks.track li.on:active .mk{transform:scale(1.25)}
+.vs-t{transition:transform .15s}.vs-t:active{transform:scale(.97)}
+.vs-t.rv:not(.rv-in):first-child{transform:translateX(-26px) rotate(-1deg)}.vs-t.paid.rv:not(.rv-in){transform:translateX(26px) rotate(1deg)}
+.vs-v.rv{transform:scale(0)}
+.vs-v.rv-in{transform:none;transition:transform .5s cubic-bezier(.2,1.6,.4,1) .25s,opacity .3s .25s}
+.qa details[open]>*:not(summary){animation:faq .35s ease both}
+.qa summary{-webkit-tap-highlight-color:transparent}.qa summary:active{background:var(--ks-blue-tint);border-radius:14px}
+.qa details[open] summary::after{background:var(--ks-blue);color:#fff}
+.rel a{flex-basis:44%}.rel a:active{transform:scale(.96);border-color:var(--ks-blue)}
+.grid>li.rv:not(.rv-in){transform:translateY(18px) scale(.97)}
+.grid>li.rv-in .tile{animation:pop .5s cubic-bezier(.2,1.6,.4,1) .15s both}
+.site-card:hover{transform:none;box-shadow:none}
+.site-card:active{transform:scale(.97);background:var(--ks-blue-tint);border-color:var(--ks-blue)}
+.site-card:active .tile{transform:scale(1.2) rotate(-8deg)}
+.nf{text-align:center}.nf-art{margin:0 auto 8px;width:200px}
+}
+@keyframes faq{from{opacity:0;transform:translateY(-6px)}}
 /* reveals */
 .rv{opacity:0;transform:translateY(14px)}
 .rv-in{opacity:1;transform:none;transition:opacity .55s ease,transform .55s cubic-bezier(.2,.7,.2,1)}
@@ -793,7 +829,7 @@ th{font:var(--ks-text-label);text-transform:uppercase;letter-spacing:.08em;color
 .nf-key{animation:nfk 3s ease-in-out infinite}.nf-key circle:first-child{fill:#fff}
 @keyframes nfk{0%,15%{transform:translateX(0)}45%,55%{transform:translateX(5px)}60%{transform:translateX(0)}70%,75%{transform:translateX(5px) rotate(-8deg)}100%{transform:none}}
 .nf-code{font:800 15px var(--ks-mono);letter-spacing:.1em;color:var(--ks-blue-text);margin:0 0 6px}
-@media(prefers-reduced-motion:reduce){.nf-key,.search-status.none::before,.spark,.cmd.typing code{animation:none}.site-card,.site-card .tile{transition:none}.site-card:hover,.site-card:hover .tile{transform:none}.cmd-out.in .ok{animation:none}.rv{opacity:1;transform:none}.cmd-out{transition:none}}
+@media(prefers-reduced-motion:reduce){.nf-key,.search-status.none::before,.spark,.cmd.typing code{animation:none}.site-card,.site-card .tile{transition:none}.site-card:hover,.site-card:hover .tile{transform:none}.cmd-out.in .ok{animation:none}.rv,.vs-v.rv,.vs-t.rv{opacity:1;transform:none}.cmd-out{transition:none}.does.run .track li.now .mk,.qa details[open]>*:not(summary){animation:none}.does.run .track li.now{animation:none}.rel{scroll-behavior:auto}}
 `;
 
 export const CSS = `${TOKENS.trim()}\n${RULES.trim()}\n`;
