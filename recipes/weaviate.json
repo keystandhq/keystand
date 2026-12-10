@@ -57,7 +57,7 @@
     "note": "Weaviate Cloud REST endpoint; 200 on valid, 401 on invalid"
   },
   "revoke": {
-    "rowText": "{label}",
+    "rowText": "{label} ({last4})",
     "rowButton": "more actions",
     "rowButtonSelector": "button[aria-label*='more']",
     "menuItem": "Delete",
