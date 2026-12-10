@@ -1152,6 +1152,8 @@
     "helicone": {
       "endToEnd": "no",
       "signIn": [
+        "google",
+        "github",
         "password"
       ],
       "signUp": [],
@@ -1159,23 +1161,13 @@
         "signups-closed"
       ],
       "humanSteps": [
-        "Nothing to do: Helicone has closed new sign-ups (existing accounts can still sign in)"
+        "Helicone signups disabled: 'New signups are disabled. Details to come soon.' (error_code=signup_disabled)"
       ],
       "checked": [
         {
-          "by": "public-page",
-          "date": "2026-12-08",
-          "result": "signin: 'Helicone is no longer part of Mintlify. New signups are disabled'; signup: 'Sign ups are disabled'"
-        },
-        {
-          "by": "docs",
-          "date": "2026-12-08",
-          "result": "Helicone's blog announced joining Mintlify and maintenance mode; no sign-up page remains"
-        },
-        {
-          "by": "second-check",
-          "date": "2026-12-08",
-          "result": "closed: both pages say sign-ups are disabled"
+          "by": "live-run",
+          "date": "2026-12-10",
+          "result": "Google OAuth redirects to signin with error_code=signup_disabled ('Signups not allowed for this instance')."
         }
       ]
     },
@@ -1223,36 +1215,23 @@
       ]
     },
     "hume": {
-      "endToEnd": "after-setup",
+      "endToEnd": "no",
       "signIn": [
         "google",
         "password"
       ],
       "signUp": [],
-      "blockers": [],
+      "blockers": [
+        "signups-closed"
+      ],
       "humanSteps": [
-        "Get a Hume account yourself if Hume still offers one (its sign-up URLs redirect to log-in); an existing account signs in with Google"
+        "New accounts can no longer be created on Hume AI"
       ],
       "checked": [
         {
           "by": "live-run",
-          "date": "2026-12-08",
-          "result": "skipped: 'new accounts can no longer be created'"
-        },
-        {
-          "by": "public-page",
-          "date": "2026-12-08",
-          "result": "sign-up URLs redirect to log-in (Google, Apple, email + password) with no sign-up link"
-        },
-        {
-          "by": "docs",
-          "date": "2026-12-08",
-          "result": "Hume docs still say 'Sign in to the Hume Platform, or create an account'; no closure notice found (disagrees)"
-        },
-        {
-          "by": "second-check",
-          "date": "2026-12-08",
-          "result": "can't tell: no public sign-up route, but docs still offer account creation"
+          "date": "2026-12-10",
+          "result": "OAuth via Google returns notice: 'No Hume account exists for this login, and new accounts can no longer be created.' Platform is closed to new signups."
         }
       ]
     },
@@ -1485,25 +1464,17 @@
       "endToEnd": "no",
       "signIn": [],
       "signUp": [],
-      "blockers": [],
+      "blockers": [
+        "signups-closed"
+      ],
       "humanSteps": [
-        "Nothing to do: LMNT has shut down its speech service"
+        "LMNT service shut down ('Our speech generation journey has come to an end.')"
       ],
       "checked": [
         {
           "by": "live-run",
-          "date": "2026-12-08",
-          "result": "skipped: the site says the service has ended"
-        },
-        {
-          "by": "public-page",
-          "date": "2026-12-08",
-          "result": "app.lmnt.com shows only 'Our speech generation journey has come to an end'"
-        },
-        {
-          "by": "docs",
-          "date": "2026-12-08",
-          "result": "third-party trackers report LMNT closed in 2026; no vendor notice beyond the app page"
+          "date": "2026-12-10",
+          "result": "Service shut down: 'Our speech generation journey has come to an end. Thank you for being part of it.'"
         }
       ]
     },
