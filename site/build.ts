@@ -535,9 +535,9 @@ function does(p: Page): { rows: [string, boolean][]; note: string } {
   const rows: [string, boolean][] = [
     ["Sign up", on],
     ["Sign in", on],
-    ["Create the key", made],
-    ["Rotate it", full],
-    ["Revoke it", full],
+    ["Create key", made],
+    ["Rotate key", full],
+    ["Revoke key", full],
   ];
   const when = f.verifiedAt ? ` on ${f.verifiedAt}` : "";
   const note = full
