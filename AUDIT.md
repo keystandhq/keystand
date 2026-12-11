@@ -6,7 +6,11 @@ to check each one against the code and to look for anything harmful that no clai
 
 Keystand gets API keys from websites you are signed in to and saves them where your project reads them. It has three
 parts: a Deno command-line tool and a local helper server (`src/`), and a Chrome extension (`extension/`). Site
-"recipes" (`recipes/`) are JSON data describing which buttons to press on each site.
+"recipes" (`recipes/`) are JSON data describing which buttons to press on each site. The recipes are kept in their
+own repo, `indraneelk/keystand-recipes`; `recipes.lock.json` names the exact commit this tree uses, and
+`deno task recipes` (a developer tool, `tools/recipes.ts`, which runs git) puts that commit in `recipes/`. If
+`recipes/` is missing, get it that way (or clone that commit there yourself) before the audit, or judge the recipe
+claims as `unclear`; the audit fails its recipe check when there are none.
 
 ## What to read first
 

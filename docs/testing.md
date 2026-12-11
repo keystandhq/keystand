@@ -19,6 +19,13 @@ What each suite covers. The commands are in CLAUDE.md.
   `pii_check_test`). Touched a slow area? Name its files: `tools/test_quick.sh tests/deno/rotate_test.ts`.
 - **Full** (before a push; CI runs the same): `tools/test_full.sh`, about 3 minutes. Every test file, lint, check,
   fmt, the extension build check, recipe lint, schema, PII, access, the legal pages and the site build.
+- **Recipes come from keystand-recipes.** Both tiers (and `deno task test`, `recipe-lint`, `schema`, `site`) first run
+  `deno task recipes`, which puts the commit `recipes.lock.json` pins into `recipes/` (one line when it fetches, silent
+  when current; offline with no local copy: one line saying what to run). `recipes_lock_test` fails, naming the state,
+  when `recipes/` is not exactly that commit: edited recipes are tested (the rest of the suite runs against them) but a
+  tier can't end "all passed" until they are pushed to keystand-recipes and locked (`deno task recipes update`), or
+  discarded (`deno task recipes reset`). [recipes.md](recipes.md#where-recipes-live). `deno task audit` stays
+  read-only and fails with "fetch them first" when `recipes/` is missing.
 - Deno runs **one process per test file**, several at a time (`--jobs N`; default the CPU count, at most 8). Not
   `deno test --parallel`: that runs files as workers in one process, and tests set HOME/PATH/KEYSTAND_*
   (`Deno.env.set`) and `Deno.chdir` for their duration, which are process-wide, so one file restoring the real HOME
@@ -47,7 +54,7 @@ What each suite covers. The commands are in CLAUDE.md.
   were frozen: whole CLI runs (`diff4`, `profiles`, `init_up_test.json`, `dryrun_test.json`, `where`, `rotate`,
   `flow`), the lint/ledger/CLI corpus (`diff/`, as digests), and per-input answers keyed by a digest of the input
   (policy, fingerprints, sign-in history, Cloudflare, rows, ledger, facts, engine 7/8). A test whose input changed
-  since the freeze (an edited repo recipe) skips that comparison and keeps its own assertions. For an intended
+  since the freeze (an edited recipe, e.g. after `deno task recipes update`) skips that comparison and keeps its own assertions. For an intended
   behaviour change, edit the golden by hand (the diff shows what changed); the lint corpus digests are rewritten with
   `GOLDEN_UPDATE=1`. The intentional differences found over the port are listed in `tests/deno/DIFFERENCES.md`.
   The masks tests use `tests/fixtures/masks/reference.ts` (a separate TS copy of the research reference) as oracle.

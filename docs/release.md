@@ -42,8 +42,9 @@ Cross-compiling needs network once per target (Deno downloads its `denort` runti
 
 ## The workflows
 
-- **`.github/workflows/release.yml`**: on a pushed tag `v*`: `test` (the full tier, `tools/test_full.sh`, plus
-  `deno task compile` for the binary tests) → `build` (every target on Linux) → `macos` (sign and notarize when the
+- **`.github/workflows/release.yml`**: on a pushed tag `v*`: `test` (checks out the keystand-recipes commit
+  `recipes.lock.json` pins into `recipes/` with `KEYSTAND_RECIPES_TOKEN`, then the full tier, `tools/test_full.sh`,
+  plus `deno task compile` for the binary tests) → `build` (every target on Linux) → `macos` (sign and notarize when the
   `APPLE_*` secrets exist, otherwise pass the archives through) → `package` (SHA256SUMS after signing, formula, npm
   staging, `npm pack --dry-run` of every package, install.sh installing the real linux-x64 archive) → `smoke` (the
   native binaries run on Linux x64/arm64, macOS arm64 and Windows) → `release` (a **draft** GitHub release with
@@ -60,7 +61,13 @@ Cross-compiling needs network once per target (Deno downloads its `denort` runti
   doesn't deploy. `/install.sh` is part of every deploy (`site/build.ts` copies `site/install.sh`).
 - **`.github/workflows/ci.yml`** (added): `npm pack --dry-run` of the wrapper, and a `workflows` job running
   actionlint and shellcheck on `site/install.sh`. `tests/deno/install_test.ts` runs in every Deno test run.
-- **`.github/workflows/publish.yml`** (unchanged): signs and pushes the recipe feed to GitHub Pages.
+- **Recipes** are not in this repo: they live in `indraneelk/keystand-recipes` and `recipes.lock.json` pins the commit
+  ([recipes.md](recipes.md#where-recipes-live)). Only the `test` job and `site.yml` need them; `build` and the
+  binaries don't read `recipes/` (the binaries get official recipes from the signed feed and the extension zip's
+  verified snapshot), so a release build never depends on a developer's sibling clone, and GitHub's source tarball
+  (which has no `recipes/`) builds the same binaries; running its tests needs `deno task recipes` (network, or a local
+  keystand-recipes clone; a tarball has no `.git`, so the cache is `~/.cache/keystand-dev/`). The old `publish.yml`
+  (sign and push the feed) was removed; where feed publishing lives now is open (recipes.md, "The feed").
 
 ## Secrets, accounts and money (the human's part)
 
@@ -76,7 +83,9 @@ Cross-compiling needs network once per target (Deno downloads its `denort` runti
 | `indraneelk/homebrew-tap` (public repo) | GitHub | `brew install indraneelk/tap/keystand` | free |
 | `CLOUDFLARE_API_TOKEN` (only "Account > Cloudflare Pages > Edit"), `CLOUDFLARE_ACCOUNT_ID` | repo secrets (or the `site` environment) | `site.yml` | free |
 | Repository variable `KEYSTAND_SERVE_FEED=true` (optional) | repo variables | the feed mirror below | |
-| Existing: `KEYSTAND_FEED_SIGNING_KEY`, `KEYSTAND_RECIPES_DEPLOY_KEY` (`publish` environment) | | recipe feed | |
+| `KEYSTAND_RECIPES_TOKEN` (fine-grained, read-only Contents on `indraneelk/keystand-recipes`) | repo secrets (and the `site` environment's, or repo-level) | `release.yml` `test`, `site.yml`: fetching the locked recipes while keystand-recipes is private | free |
+| `KEYSTAND_REPO_TOKEN` (fine-grained, read-only Contents on `indraneelk/keystand`) | keystand-recipes repo secrets | its `check.yml` (this repo's linter) while this repo is private; skipped without it | free |
+| Later: `KEYSTAND_FEED_SIGNING_KEY` and a push credential for the feed | wherever feed publishing ends up | recipe feed | |
 
 ## First release, in order
 
