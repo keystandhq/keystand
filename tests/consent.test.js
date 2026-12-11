@@ -23,6 +23,7 @@ function load(seed = {}) {
     action: { setBadgeText: (o) => calls.push(["badge", o.text]), setBadgeBackgroundColor: () => {}, getBadgeText: async () => "",
       setIcon: async (o) => { calls.push(["icon", o.path[16]]); }, setTitle: (o) => calls.push(["title", o.title]) },
     alarms: { create: () => {}, onAlarm: { addListener: () => {} } },
+    debugger: { calls: [], onEvent: { addListener: () => {} }, onDetach: { addListener: () => {} }, attach(...a) { this.calls.push(["attach", ...a]); return Promise.resolve(); }, detach(...a) { this.calls.push(["detach", ...a]); return Promise.resolve(); }, sendCommand(...a) { this.calls.push(["sendCommand", ...a]); return Promise.resolve({}); } }, // background.js registers CDP listeners at load
     runtime: { onStartup: { addListener: () => {} }, onInstalled: { addListener: () => {} }, onMessage: { addListener: () => {} }, getManifest: () => ({ version: "1.0.0" }), id: "fakeid" },
     identity: { getProfileUserInfo: async () => ({ email: "" }) },
     tabs: {

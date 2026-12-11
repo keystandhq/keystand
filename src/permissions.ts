@@ -70,6 +70,9 @@ export const CHECK_HOSTS: readonly string[] = [
   "us.i.posthog.com",
   "api.dev.runwayml.com",
   "api.figma.com",
+  "api.render.com",
+  "api.weatherapi.com",
+  "api.workos.com",
   "api.axiom.co",
   "api.baseten.co",
   "api.qdrant.io",
@@ -100,7 +103,6 @@ export const CHECK_HOSTS: readonly string[] = [
   "openrouter.ai",
   "proxy.webshare.io",
   "sentry.io",
-  "us.posthog.com",
 ];
 // DO_NOT_TRACK: read only to turn anonymous telemetry off (docs/telemetry.md)
 const ENV = "--allow-env=HOME,USER,LOGNAME,LANG,LC_ALL,TMPDIR,PATH,NO_COLOR,DO_NOT_TRACK,KEYSTAND_*,KEYRACK_*,KEYGAL_*";

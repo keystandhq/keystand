@@ -535,6 +535,7 @@ async function passkeyRun(pkUrl) {
     storage: { local: { get: async (k) => ({ [k]: ({ consent: { version: "automation-1" } })[k] }), set: async () => {}, remove: async () => {} } },
     action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
     alarms: { create: () => {}, onAlarm: { addListener: () => {} } },
+    debugger: { calls: [], onEvent: { addListener: () => {} }, onDetach: { addListener: () => {} }, attach(...a) { this.calls.push(["attach", ...a]); return Promise.resolve(); }, detach(...a) { this.calls.push(["detach", ...a]); return Promise.resolve(); }, sendCommand(...a) { this.calls.push(["sendCommand", ...a]); return Promise.resolve({}); } }, // background.js registers CDP listeners at load
     runtime: { onStartup: { addListener: () => {} }, onInstalled: { addListener: () => {} }, onMessage: { addListener: () => {} }, getManifest: () => ({ version: "0.2.0" }), id: "fakeid" },
     identity: { getProfileUserInfo: async () => ({ email: ME }) },
     cookies: { getAll: async () => [] },
@@ -799,6 +800,7 @@ test("background: no policy on the job -> signin: none stopped (policy), then th
     storage: { local: { get: async (k) => ({ [k]: ({ consent: { version: "automation-1" } })[k] }), set: async () => {}, remove: async () => {} } }, // agreed to automation
     action: { setBadgeText: (o) => calls.push(["badge", o.text]), setBadgeBackgroundColor: () => {} },
     alarms: { create: () => {}, onAlarm: { addListener: () => {} } },
+    debugger: { calls: [], onEvent: { addListener: () => {} }, onDetach: { addListener: () => {} }, attach(...a) { this.calls.push(["attach", ...a]); return Promise.resolve(); }, detach(...a) { this.calls.push(["detach", ...a]); return Promise.resolve(); }, sendCommand(...a) { this.calls.push(["sendCommand", ...a]); return Promise.resolve({}); } }, // background.js registers CDP listeners at load
     runtime: { onStartup: { addListener: () => {} }, onInstalled: { addListener: () => {} }, onMessage: { addListener: () => {} }, getManifest: () => ({ version: "0.2.0" }), id: "fakeid" },
     identity: { getProfileUserInfo: async () => ({ email: ME }) },
     tabs: { get: async () => tab, update: async () => tab, create: async () => tab, query: async () => [tab] },
@@ -898,6 +900,7 @@ async function magicRun({ links, landing, top, policy = { ...ALL, magic_links: t
     storage: { local: { get: async (k) => ({ [k]: ({ consent: { version: "automation-1" } })[k] }), set: async () => {}, remove: async () => {} } }, // agreed to automation
     action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
     alarms: { create: () => {}, onAlarm: { addListener: () => {} } },
+    debugger: { calls: [], onEvent: { addListener: () => {} }, onDetach: { addListener: () => {} }, attach(...a) { this.calls.push(["attach", ...a]); return Promise.resolve(); }, detach(...a) { this.calls.push(["detach", ...a]); return Promise.resolve(); }, sendCommand(...a) { this.calls.push(["sendCommand", ...a]); return Promise.resolve({}); } }, // background.js registers CDP listeners at load
     runtime: { onStartup: { addListener: () => {} }, onInstalled: { addListener: () => {} }, onMessage: { addListener: () => {} }, getManifest: () => ({ version: "0.2.0" }), id: "fakeid" },
     identity: { getProfileUserInfo: async () => ({ email: ME }) },
     cookies: { getAll: async () => [] },
