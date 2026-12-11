@@ -1278,31 +1278,26 @@
       ]
     },
     "jina": {
-      "endToEnd": "after-setup",
+      "endToEnd": "no",
       "signIn": [
         "google",
-        "github"
+        "email-code"
       ],
       "signUp": [
         "google",
-        "github"
+        "email-code"
       ],
       "blockers": [
-        "popup"
+        "manual-review"
       ],
       "humanSteps": [
-        "Sign in to Jina once in Chrome (its Google sign-in opens a popup); Keystand then reuses the session"
+        "The dashboard SPA redirects /api-dashboard/key-manager to /reader even when signed in; the key list cannot be reached"
       ],
       "checked": [
         {
           "by": "live-run",
-          "date": "2026-12-08",
-          "result": "login is a modal; Google opens a popup Chrome blocked for scripted clicks; the email option asks for a password"
-        },
-        {
-          "by": "public-page",
-          "date": "2026-12-08",
-          "result": "api-dashboard opens without sign-in; the login modal didn't open from a headless click, so providers weren't seen there"
+          "date": "2026-12-11",
+          "result": "Google SSO works (auto-generates a key at signup), but the key-manager route never renders in the driven tab (client-side bounce to /reader). Retry when their SPA changes; check endpoint POST api.jina.ai/v1/embeddings is 401 on bogus."
         }
       ]
     },
@@ -3139,6 +3134,24 @@
           "by": "live-run",
           "date": "2026-12-11",
           "result": "OAuth authorize endpoint returns 'no available server'; auth backend down. Retry later."
+        }
+      ]
+    },
+    "typhoon": {
+      "endToEnd": "no",
+      "signIn": [],
+      "signUp": [],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "open.typhoon.sc does not resolve (DNS NXDOMAIN)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "DNS dead; skipped."
         }
       ]
     }

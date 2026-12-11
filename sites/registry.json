@@ -1037,6 +1037,38 @@
       "evidence": [
         "https://enter.pollinations.ai/keys"
       ]
+    },
+    "jina": {
+      "domains": [
+        "api.jina.ai",
+        "jina.ai"
+      ],
+      "reviewed": "2026-12-11",
+      "evidence": [
+        "https://jina.ai/api-dashboard/key-manager/"
+      ]
+    },
+    "typhoon": {
+      "domains": [
+        "api.typhoon.sc",
+        "open.typhoon.sc",
+        "typhoon.sc"
+      ],
+      "reviewed": "2026-12-11",
+      "evidence": [
+        "https://open.typhoon.sc/"
+      ]
+    },
+    "mixedbread": {
+      "domains": [
+        "api.mixedbread.com",
+        "mixedbread.com",
+        "platform.mixedbread.com"
+      ],
+      "reviewed": "2026-12-11",
+      "evidence": [
+        "https://www.platform.mixedbread.com/platform/keystand-org/api-keys"
+      ]
     }
   }
 }
