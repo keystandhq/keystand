@@ -2001,6 +2001,8 @@ async function handleJob(job, opt = {}) {
       // textId: the site's key id shown only as text; never alone (listKeyRows also needs our key's name in that one row)
       const ident = a.siteKeyId ? { siteKeyId: a.siteKeyId } : a.display ? { display: a.display } : a.rowText ? { rowText: a.rowText } : a.textId && a.name ? { textId: a.textId } : null;
       if (!ident) throw new RunError("revoke-refused", "Refused to revoke: no row identity", where);
+      // fail closed: a revoke acts only on the recipe's own domains, so a job that names none acts nowhere
+      if (!Array.isArray(a.domains) || !a.domains.length || !onDomain(a.url, a.domains)) throw new RunError("off-domain", "The keys page isn't on the recipe's domains", where);
       if (revokeBusy) throw new RunError("revoke-busy", "Another revoke is running in this browser; this one was not started", where);
       await needConsent();
       await hookSites(domainOrigins(recipeDomains({ domains: a.domains, startUrl: a.url })));
@@ -2016,8 +2018,16 @@ async function handleJob(job, opt = {}) {
         traceBind(tr, t.id);
         await sleep(400);
         await waitLoaded(t.id);
+        // Before every click (the row button, the menu item, the confirm, a trusted click) the tab must still be on
+        // the recipe's domains: a redirect elsewhere (a hostile page, a sign-in page) gets nothing clicked.
+        const tabUrl = async () => { const x = await chrome.tabs.get(t.id).catch(() => null); return x ? String(x.url || "") : ""; };
+        const onSite = async () => {
+          if (!onDomain(await tabUrl(), a.domains)) throw new RunError("off-domain", "The revoke's tab left the recipe's domains; nothing more was clicked", where);
+        };
+        await onSite();
         const ready = await stableRows(t.id, 10000);
         if (!ready) throw new RunError("step-failed", "Key list didn't load", where);
+        await onSite();
         tracePage(tr, "keys-page");
         if (tr) tr.steps++;
         const dialogsBefore = await inPage(t.id, openDialogs).catch(() => 0);
@@ -2031,6 +2041,7 @@ async function handleJob(job, opt = {}) {
           if (!text) continue;
           let c = null, last = null;
           for (const t0 = Date.now(); Date.now() - t0 < 8000;) {
+            await onSite();
             last = await inPage(t.id, revokeStep, { kind, text, name: a.name || null, autoConfirm: a.nativeConfirm || null,
               typeValue: kind === "confirm" && a.confirmValue != null ? String(a.confirmValue) : null })
               .then(async (v) => {
@@ -2039,7 +2050,7 @@ async function handleJob(job, opt = {}) {
                 return { ok: false, why: "the page returned nothing for this step [probe: " + JSON.stringify(probe) + "]" };
               })
               .catch((e) => ({ ok: false, why: "threw: " + (e && e.message ? e.message : String(e)) }));
-            if (last && last.needTrusted) await trustedClick(t.id, last.needTrusted);
+            if (last && last.needTrusted) { await onSite(); await trustedClick(t.id, last.needTrusted); }
             if (last && last.ok) { c = last; break; }
             if (last && last.refuse) throw new RunError("revoke-refused", `Refused to revoke: ${last.why}`, where);
             await sleep(500);
@@ -2075,7 +2086,10 @@ async function handleJob(job, opt = {}) {
           : squash(x.text).includes(squash(ident.rowText)));
         // A list that is cached client-side (fal) keeps showing a deleted row: after a few seconds reload the page
         // once (read-only) and look again. The row must be absent from a fresh load.
+        // Only a keys list on the recipe's domains proves anything: an empty page elsewhere, or a sign-in page the
+        // site sent us to, has no rows either and must never read as "revoked" (the stores would be cleaned next).
         const goneCheck = () => retry(async () => {
+          if (!onDomain(await tabUrl(), a.domains) || await inPage(t.id, looksLikeLogin).catch(() => true)) return null;
           const rows = await inPage(t.id, listKeyRows);
           if (!Array.isArray(rows)) return null;
           const still = rows.filter(ours);
@@ -3086,15 +3100,20 @@ async function handleNextJob(job, trace = null) {
       }
     }
     // ---- Phase 4: keystand mints, revokes and discovers (same code paths as the Python helper's jobs) ----
-    case "gmailcode": // read-only: the newest verification code in this profile's inbox; types nothing anywhere
-      return {
-        data: await gmailFetch({
-          from: typeof a.from === "string" ? a.from : "",
-          since: Number(a.since) || 15,
-          u: Number.isInteger(Number(a.u)) ? Number(a.u) : 0,
-          timeout: Math.min(Number(a.timeout) || 30000, 60000),
-        }, {}),
-      };
+    case "gmailcode": { // read-only: the newest verification code in this profile's inbox; types nothing anywhere
+      // The sender is required and is one search word (an address, a domain or a name: no spaces, colons, quotes or
+      // brackets), so a caller can't widen the Gmail search with operators ("x OR subject:...") or read the newest
+      // message of anyone. Only the code and the sender's address go back: never the message's text.
+      const from = typeof a.from === "string" ? a.from.trim() : "";
+      if (!/^[A-Za-z0-9._%+@-]{3,120}$/.test(from) || /^(or|and|around)$/i.test(from)) throw new RunError("refused", "gmailcode needs one sender (an address, a domain or a name; no search operators)");
+      const out = await gmailFetch({
+        from,
+        since: Number(a.since) || 15,
+        u: Number.isInteger(Number(a.u)) ? Number(a.u) : 0,
+        timeout: Math.min(Number(a.timeout) || 30000, 60000),
+      }, {});
+      return { data: { code: out.code || null, from: out.from || null } };
+    }
     case "get": // finish by hand pastes back to 8798 with the job's token
       return handleJob(job, { next: true, trace });
     case "revoke":
