@@ -2966,6 +2966,55 @@
           "result": "login and signup: Google, GitHub, email + password; reCAPTCHA notice"
         }
       ]
+    },
+    "requesty": {
+      "endToEnd": "no",
+      "signIn": [
+        "google",
+        "github"
+      ],
+      "signUp": [
+        "google",
+        "github"
+      ],
+      "blockers": [
+        "captcha"
+      ],
+      "humanSteps": [
+        "Sign-in CAPTCHA must be solved by the human"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "app.requesty.ai/sign-in shows a CAPTCHA stop line; skipped per human-in-the-loop rule."
+        }
+      ]
+    },
+    "scaleway": {
+      "endToEnd": "no",
+      "signIn": [
+        "google",
+        "microsoft",
+        "github",
+        "email-code"
+      ],
+      "signUp": [
+        "email-code"
+      ],
+      "blockers": [
+        "password-only"
+      ],
+      "humanSteps": [
+        "Sign-up is via email authentication code; the human must type their email (drive refuses typing emails) and read the code"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Google SSO rejected: 'Invalid code or no valid email associated with Google, Microsoft or GitHub'. Email-code flow requires typing the email address, which drive refuses; skipped."
+        }
+      ]
     }
   }
 }

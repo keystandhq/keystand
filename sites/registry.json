@@ -912,6 +912,40 @@
       "evidence": [
         "https://console.perplexity.ai/"
       ]
+    },
+    "requesty": {
+      "domains": [
+        "api.requesty.ai",
+        "app.requesty.ai",
+        "requesty.ai"
+      ],
+      "reviewed": "2026-12-11",
+      "evidence": [
+        "https://app.requesty.ai/sign-in"
+      ]
+    },
+    "scaleway": {
+      "domains": [
+        "api.scaleway.com",
+        "account.scaleway.com",
+        "console.scaleway.com",
+        "scaleway.com"
+      ],
+      "reviewed": "2026-12-11",
+      "evidence": [
+        "https://console.scaleway.com/generative-api/models"
+      ]
+    },
+    "friendli": {
+      "domains": [
+        "api.friendli.ai",
+        "friendli.ai",
+        "suite.friendli.ai"
+      ],
+      "reviewed": "2026-12-11",
+      "evidence": [
+        "https://friendli.ai/suite/setting/keys"
+      ]
     }
   }
 }

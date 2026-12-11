@@ -59,6 +59,7 @@ export const CHECK_HOSTS: readonly string[] = [
   "api.mistral.ai",
   "api.netlify.com",
   "api.parallel.ai",
+  "api.friendli.ai",
   "us.i.posthog.com",
   "api.dev.runwayml.com",
   "api.figma.com",
