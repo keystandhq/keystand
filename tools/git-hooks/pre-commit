@@ -24,4 +24,7 @@ if [ -z "$DENO" ]; then
   echo "  Fix: install deno (https://deno.com) or add ~/.deno/bin to PATH, then commit again." >&2
   exit 1
 fi
-exec "$DENO" run --no-prompt --allow-read --allow-run "$(git rev-parse --show-toplevel)/tools/pii_check.ts" --staged
+# The script beside this hook: the recipes/ clone of keystand-recipes uses this hook too (tools/recipes.ts sets its
+# core.hooksPath here), so the checkout to check is the one committing, not always this one.
+exec "$DENO" run --no-prompt --allow-read --allow-run "$(cd "$(dirname "$0")/.." && pwd)/pii_check.ts" --staged \
+  --root "$(git rev-parse --show-toplevel)"
