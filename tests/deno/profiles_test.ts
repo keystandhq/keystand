@@ -50,7 +50,8 @@ Deno.test("diff: profiles (json and text) with sites.json + profiles.json, helpe
   const r = await both(steps, [], { seed: SEED });
   // ageSeconds depends on the clock of each run: the rest must be equal
   const strip = (s: string) => s.replace(/"ageSeconds": \d+/g, '"ageSeconds": 0');
-  const stripText = (s: string) => s.replace(/\b\d+[dhm] ago\b/g, "T ago");
+  // the age's width (3d ago, 12d ago) moves the later columns, so runs of spaces are folded as well
+  const stripText = (s: string) => s.replace(/\b\d+[dhm] ago\b/g, "T ago").replace(/ {2,}/g, " ");
   for (const x of [r.py, r.ts]) {
     x.runs[0].stdout = strip(x.runs[0].stdout);
     x.runs[1].stdout = stripText(x.runs[1].stdout);

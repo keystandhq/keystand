@@ -110,9 +110,11 @@ Deno.test("diff4: get <site> --json with no helper: needs_human", async () => {
   for (const run of r.ts.runs.slice(0, 1)) {
     const j = JSON.parse(run.stdout);
     assert(/^(keystand|keyrack) add groq$/.test(j.byHand?.terminal), run.stdout);
-    assert(/add groq --browser/.test(j.notes.at(-1)), run.stdout);
+    // the by-hand note, then the hint to `keystand plan <site>` (a later addition, in no frozen golden)
+    assert(/add groq --browser/.test(j.notes.at(-2)), run.stdout);
+    assert(/^Next time, `keystand plan groq`/.test(j.notes.at(-1)), run.stdout);
     delete j.byHand;
-    j.notes = j.notes.slice(0, -1);
+    j.notes = j.notes.slice(0, -2);
     run.stdout = JSON.stringify(j);
   }
   compare(steps, r);

@@ -160,13 +160,15 @@ const scKey = (sc: Sc) => {
   const { name, repo, remote, gcfg, scenario, pre, args, cwd, sub, files } = sc;
   return { name, repo, remote, gcfg, scenario, pre, args, cwd, sub, files };
 };
+/** A repo recipe's hash changes whenever the recipe is re-learned; the dry run's other fields are what is frozen. */
+const noRecipeHash = (s: string) => s.replace(/sha256:[0-9a-f]{64}/g, "sha256:<recipe>");
 async function same(sc: Sc, b: Box) {
   const tsRaw = await side(b, sc);
   const pick = (x: any) => ({ r: x.r, conf: x.conf, ignore: x.ignore, files: x.files, checked: x.checked ?? null });
   const ts = { ...tsRaw, ...(scrubbed(pick(tsRaw), b) as any) };
   const [py] = await frozenAll<any>("init_up_test", "same", [scKey(sc)]);
   const tag = `${sc.name}: ${sc.args.join(" ")}`;
-  assertEquals(norm(ts.r.stdout), norm(py.r.stdout), `${tag}: stdout`);
+  assertEquals(norm(noRecipeHash(ts.r.stdout)), norm(noRecipeHash(py.r.stdout)), `${tag}: stdout`);
   assertEquals(norm(ts.r.stderr), norm(py.r.stderr), `${tag}: stderr`);
   assertEquals(ts.r.code, py.r.code, `${tag}: exit code`);
   assertEquals(ts.conf, py.conf, `${tag}: .keyrack.json`);
