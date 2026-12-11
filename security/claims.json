@@ -491,7 +491,8 @@
       { "file": "extension/background.js", "match": "out.push(`https://${h}/*`, `https://*.${h}/*`)", "why": "match patterns for on-demand hooks" },
       { "file": "extension/background.js", "match": "primaryUrl: `https://${host}/`", "why": "reads the pop-up setting for one site (sso_popups)" },
       { "file": "extension/background.js", "match": "pattern: `https://${host}/*`", "why": "the one pop-up rule (sso_popups)" },
-      { "file": "extension/background.js", "match": "onDomain(`https://${h}/`, s.domains)", "why": "domain check (no request)" }
+      { "file": "extension/background.js", "match": "onDomain(`https://${h}/`, s.domains)", "why": "domain check (no request)" },
+      { "file": "src/learn/learn.ts", "match": "`https://${host}${path}${search}${hash}`", "why": "keysPageFrom: rebuilds a recipe's keys-page URL from an https page URL on the recipe's own domains (no port or credentials; only a short ?a=b and #id kept); a URL with a key-like string, email, UUID or long number is dropped (no request here)" }
     ],
     "reveals": [
       { "file": "src/cli/lifecycle.ts", "match": "return [s.revealStr(), {", "why": "copy/import: value read from a store, in memory, to deliver to another store" },
@@ -516,6 +517,9 @@
       { "file": "src/helper/stores/netlify.ts", "match": "value: secret.revealStr()", "count": 2, "why": "Netlify REST body (a deploy context or a branch), HTTPS to api.netlify.com" },
       { "file": "src/helper/stores/op.ts", "match": "value: secret.revealStr()", "why": "1Password item JSON on stdin" },
       { "file": "src/helper/stores/pass_.ts", "match": "secret.reveal(),", "why": "pass on stdin" },
+      { "file": "src/helper/stores/pass_.ts", "match": "/[\\r\\n]/.test(secret.revealStr())", "why": "refuses a key with a line break; the error text is fixed and carries no value" },
+      { "file": "src/helper/stores/keychain.ts", "match": "secret.reveal().some((b) => b < 0x20 || b > 0x7e)", "why": "refuses a key with non-printable or non-ASCII bytes; the error text is fixed and carries no value" },
+      { "file": "src/helper/stores/secret_tool.ts", "match": "secret.revealStr().endsWith(\"\\n\")", "why": "refuses a key ending in a line break; the error text is fixed and carries no value" },
       { "file": "src/helper/stores/pass_.ts", "match": "concat(value.reveal()", "why": "pass on stdin" },
       { "file": "src/helper/stores/render.ts", "match": "{ value: secret.revealStr() }", "why": "Render REST body" },
       { "file": "src/helper/stores/runner.ts", "match": "s instanceof Secret ? s.reveal()", "why": "redaction forms" },
@@ -524,7 +528,7 @@
       { "file": "src/helper/stores/runner.ts", "match": "tempFile0600(join(home, \"run\"), secret.reveal())", "why": "0600 temp file deleted in finally" },
       { "file": "src/helper/stores/supabase.ts", "match": "const v = secret.revealStr();", "why": "dotenv line for stdin" },
       { "file": "src/helper/stores/supabase.ts", "match": "sha256Hex(secret.reveal())", "why": "hash only" },
-      { "file": "src/helper/stores/vault.ts", "match": "value: secret.revealStr()", "why": "Vault REST body" }
+      { "file": "src/helper/stores/vault.ts", "match": "value: secret.revealStr()", "count": 2, "why": "Vault REST body (the second is the check-and-set retry; both go only into the HTTPS request body to the configured Vault, with the secret passed for redaction)" }
     ],
     "argvSecretOk": [],
     "logging": [],
