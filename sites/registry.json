@@ -1165,6 +1165,17 @@
       "evidence": [
         "https://tokenharbor.ai/dashboard/api-keys"
       ]
+    },
+    "orcarouter": {
+      "domains": [
+        "api.orcarouter.ai",
+        "orcarouter.ai",
+        "orcarouter.com"
+      ],
+      "reviewed": "2026-12-11",
+      "evidence": [
+        "https://www.orcarouter.ai/console/token"
+      ]
     }
   }
 }

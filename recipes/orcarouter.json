@@ -1,0 +1,79 @@
+{
+  "site": "orcarouter",
+  "domains": [
+    "orcarouter.ai",
+    "orcarouter.com",
+    "api.orcarouter.ai"
+  ],
+  "envVar": "ORCAROUTER_API_KEY",
+  "startUrl": "https://www.orcarouter.ai/console/token",
+  "keysPage": "https://www.orcarouter.ai/console/token",
+  "loginPatterns": [
+    "/login",
+    "accounts.google.com",
+    "github.com/login"
+  ],
+  "steps": [
+    {
+      "action": "goto",
+      "url": "https://www.orcarouter.ai/console/token",
+      "note": "API Keys console page"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "+ Create key",
+      "note": "Opens the Create API key dialog with presets (Production app / Short-lived agent / CI & tests / Blank)"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Blank",
+      "note": "Pick the Blank preset (no limit, no expiry)"
+    },
+    {
+      "action": "fill",
+      "selector": "input[type='text'], input[name='name'], [role='dialog'] input",
+      "value": "{label}",
+      "note": "Name field"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create key",
+      "mints": true,
+      "note": "Creates sk-orca-...; the full value renders in the table row (Copy key button) and an 'API key created' dialog shows it once"
+    },
+    {
+      "action": "readKey",
+      "prefix": "sk-orca-",
+      "selector": null,
+      "note": "The raw DOM contains the full key in the row cell even though the visible text is masked with asterisks"
+    }
+  ],
+  "check": {
+    "url": "https://api.orcarouter.ai/v1/models",
+    "header": "Authorization",
+    "value": "Bearer {key}",
+    "note": "GET /v1/models; 200 on valid, 401 orcarouter_api_error 'Invalid API key' on bogus"
+  },
+  "revoke": {
+    "rowText": "{label} ({last4})",
+    "rowButton": "Key actions",
+    "rowButtonSelector": "button",
+    "menuItem": "Delete",
+    "nativeConfirm": null,
+    "confirmButton": "Delete",
+    "note": "Row Key actions menu (Copy key / Usage / Edit / Disable / Connect this key / Try in playground / Delete) > Delete opens 'Delete API key' dialog naming the key; Delete confirms. Confirmed row removed."
+  },
+  "learnedBy": "maintainer",
+  "learnedAt": "2026-12-11T00:00:00Z",
+  "verified": {
+    "level": "minted",
+    "at": "2026-12-11",
+    "notes": "Mint verified by manual drive: Google SSO, + Create key > Blank preset > name > Create key, sk-orca- captured from row DOM (raw text holds the key despite visual masking), delivered to Keychain and .env, revoked via Key actions > Delete > dialog, row confirmed removed (only the site's initial token left) and the API flipped to 401 for the deleted key. Check endpoint classification curl-verified (401 on bogus). NOT proven automated: `get` runs fail silently at the create dialog (no key created, no stranded rows) - needs a human re-teach of the dialog steps; heal did not fix it."
+  },
+  "docs": [
+    "https://www.orcarouter.ai/docs"
+  ]
+}
