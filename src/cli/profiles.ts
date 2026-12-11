@@ -20,6 +20,8 @@ import { storeStatuses } from "./phase4.ts";
 import { STORES } from "../helper/stores/registry.ts";
 import { userHome } from "../core/compat.ts";
 import { claudeFiles } from "./setup.ts";
+import { doctorUpdateLine } from "./update.ts";
+import { localVersionReport } from "../helper/versions.ts";
 
 type Obj = Record<string, any>;
 type Flags = Record<string, string | true>;
@@ -307,6 +309,9 @@ export async function cmdDoctor(c: Ctx, f: Flags): Promise<number> {
     if (!(e instanceof HelperDown) && (e as Error).name !== "TimeoutError") throw e;
     lines.push(["fail", "helper isn't running", "keystand serve"]);
   }
+  // A newer CLI released (the signed feed's release block; shown only then): the one command, `keystand update` for more.
+  const upd = doctorUpdateLine(await localVersionReport(c.places));
+  if (upd) lines.push(["warn", upd[0], upd[1]]);
   // The extension's consent, recorded here once paired (src/helper/consent.ts); shown only when there is a record.
   for (const r of await readConsents(c.home)) {
     lines.push(["ok", `Consent: agreed ${r.agreedAt.slice(0, 10)} (${r.profile}; ${r.version})`, null]);

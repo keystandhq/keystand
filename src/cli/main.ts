@@ -47,6 +47,7 @@ import { cmdSetup } from "./setup.ts";
 import * as port from "./port.ts";
 import * as T from "../core/telemetry.ts";
 import { cmdTelemetry, projectPolicy } from "./telemetry.ts";
+import { cmdUpdate } from "./update.ts";
 
 // ---------- tiny argv parser ----------
 interface Args {
@@ -503,6 +504,7 @@ usage:
   keystand up [--dry-run] [--json] [--new] [--account A]   (get every key .keystand.json lists)
   keystand copy <id|label|VAR|--all> --from S --to T [--migrate] [--include-untracked] [--site S] [--yes] [--json]
   keystand doctor [--json]            helper, extension, config, stores, ledger
+  keystand update [--json]            newer CLI or extension released? the update command for this install (runs nothing)
   keystand settings [--json] [--profile EMAIL] | settings set <name> <value> [--profile EMAIL] | settings set --all trusted-defaults | settings unset <name> --profile EMAIL|--all-profiles   sign-in and approval settings (mint_approval, revoke_approval, ...), globally or per Chrome profile (only you can loosen one)
   keystand profiles [--json] | profiles scan [site...] [--json] | profiles set <site> <profile> | profiles unset <site> [profile]
   keystand telemetry show [--json] | telemetry status [--json]   the anonymous usage events queued here and the exact JSON sent next; on/off and why (off: keystand settings set anonymous_telemetry off)
@@ -667,6 +669,8 @@ async function dispatch(argv: string[]): Promise<number> {
         return await pf.cmdProfiles(c, rest1, a.flags);
       case "doctor":
         return await pf.cmdDoctor(c, a.flags);
+      case "update":
+        return await cmdUpdate(c, a.flags);
       case "discover":
         return await lc.cmdDiscover(c, rest1, a.flags);
       case "link":

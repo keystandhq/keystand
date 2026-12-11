@@ -34,6 +34,7 @@ import {
 import { isObj, type Obj } from "../src/core/recipe/lint_v1.ts";
 import { lintFiles } from "../src/core/recipe/lint_files.ts";
 import { dumps, recipeHash, sha256Hex } from "../src/core/pyjson.ts";
+import { parseRelease, type Release } from "../src/core/update.ts";
 
 export const ROOT = new URL("..", import.meta.url).pathname.replace(/\/$/, "");
 export const DEFAULT_KEY_ID = "keystand-main-1";
@@ -174,6 +175,8 @@ export interface BuildOpts {
   version?: number; // YYYYMMDDHHMM; default: now (UTC). CI passes the HEAD commit time.
   commit?: string; // never read from the checkout here: CI passes the HEAD sha for a reproducible build.
   includeDrafts?: boolean;
+  /** release/latest.json (the released versions, docs/release.md); default: beside recipesDir. Absent: no block. */
+  releaseFile?: string;
 }
 
 export interface Built {
@@ -216,6 +219,9 @@ export async function buildBundle(o: BuildOpts = {}): Promise<Built> {
     };
     shipped.push(clean.site);
   }
+  const release = o.releaseFile
+    ? await readRelease(o.releaseFile)
+    : await readRelease(join(dirname(resolve(dir)), "release", "latest.json"), true);
   const bundle: Obj = {
     format: 1,
     version,
@@ -223,10 +229,39 @@ export async function buildBundle(o: BuildOpts = {}): Promise<Built> {
     commit: o.commit ?? "unknown",
     minEngine: FEED_MIN_ENGINE,
     recipes,
+    ...(release ? { release } : {}),
   };
   // the feed bytes: json.dumps(bundle, sort_keys=True, indent=1, ensure_ascii=False)+"\n"
   const bytes = enc.encode(dumps(bundle, { sortKeys: true, indent: 1, ensureAscii: false }) + "\n");
   return { bytes, bundle, shipped, skipped };
+}
+
+/** release/latest.json -> the feed's optional `release` block (src/core/update.ts parseRelease: digits-and-dots
+ * versions only). Absent: null (no block). Present but invalid: a loud error, never a silently missing block. Older
+ * helpers ignore the field, and it is not an engine feature (the extension never reads the feed). */
+export async function readRelease(path: string, outsideOk = false): Promise<Release | null> {
+  try {
+    if (!(await fs.exists(path))) return null;
+  } catch (e) {
+    // the default place beside a recipes folder outside Keystand's allowed folders (a test's temp dir): no block
+    if (outsideOk && e instanceof fs.FsDenied) return null;
+    throw e;
+  }
+  let j: unknown;
+  try {
+    j = JSON.parse(await fs.readText(path));
+  } catch {
+    throw new FeedError(`${basename(path)} is not JSON`);
+  }
+  const r = parseRelease(j);
+  if (!r) {
+    throw new FeedError(
+      `${
+        basename(path)
+      } is not a valid release block ({"cli": "X.Y.Z", "extension": "X.Y.Z", "minCli"?, "minExtension"?})`,
+    );
+  }
+  return r;
 }
 
 function nowVersion(): number {

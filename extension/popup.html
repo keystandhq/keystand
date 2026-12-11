@@ -31,7 +31,10 @@
   .chip i { width: 8px; height: 8px; border-radius: 50%; background: var(--off); }
   .chip[data-s="ready"] i, .chip[data-s="pair"] i { background: var(--blue); }
   .chip[data-s="working"] i { background: var(--ok); }
-  .chip[data-s="you"] i { background: #f5a524; }
+  .chip[data-s="you"] i, .chip[data-s="incompatible"] i { background: #f5a524; }
+  .chip[data-s="update"] i { background: var(--blue); }
+  #update .title { font-weight: 700; color: var(--ink); margin: 0 0 4px; display: flex; align-items: center; gap: 8px; }
+  #update > div + div.title { margin-top: 10px; }
   .chip[data-s="error"] i, .chip[data-s="rec"] i { background: var(--danger); }
   .muted { color: var(--muted); font-size: 12px; }
   button { font: inherit; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--text); cursor: pointer; }
@@ -66,6 +69,7 @@
     <span class="chip" id="chip"><i></i><span id="chip-text"></span></span>
   </header>
   <div class="card" id="now"></div>
+  <div class="card" id="update" hidden></div>
   <div class="card" id="approvals" hidden></div>
   <div class="card" id="manual" hidden></div>
   <div class="muted" id="autonomy" hidden></div>
@@ -84,6 +88,7 @@
 
   <footer class="muted"><a id="docs" href="#">Docs</a><a id="setup" href="#">Setup page</a></footer>
   <script src="scrub.js"></script>
+  <script src="update.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

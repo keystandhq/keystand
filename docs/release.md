@@ -128,8 +128,33 @@ Cross-compiling needs network once per target (Deno downloads its `denort` runti
     still say `git clone` + `deno task compile`; switch them to `curl -fsSL https://keystand.dev/install.sh | sh`
     (and brew/npm) once step 8 is done, and the "Add to Chrome" button to the store link once step 11 is done.
 
+13. **Announce it to installed copies** (only after step 8, and after step 11 for a new extension version):
+    `deno task release latest` writes `release/latest.json` (`{"cli": "<deno.json version>", "extension": "<manifest
+    version>"}`; `--cli`, `--extension`, `--min-cli`, `--min-extension` override; a `-suffix` version is refused).
+    Commit it, then build, sign and publish the recipe feed as usual (`deno task feed`, copy into `keystand-recipes`).
+    The feed carries it as its signed `release` block; within an hour every helper has it, `keystand update` and
+    `keystand doctor` show the new CLI, and the extension's popup shows the update card (toolbar badge `UPD`). Raise
+    `minCli` / `minExtension` only when older copies really stop working with the current recipes: below them the
+    popup says "Update needed" (badge `OLD`). Never write a version that isn't downloadable yet: people would be told
+    to run a command that installs nothing new.
+
 **Later releases:** bump `deno.json`, `deno task compile`, commit, tag, sign the draft (step 7), review, publish;
-regenerate the tap formula and stage npm from the signed folder (steps 9 and 10).
+regenerate the tap formula and stage npm from the signed folder (steps 9 and 10); then step 13.
+
+## How installed copies learn about an update
+
+- **CLI:** `keystand update` (and one `keystand doctor` warning) compares this binary's version with the signed feed's
+  `release.cli` and prints one fixed command for how it was installed, picked from the executable's path: Homebrew
+  (`/Cellar/`, `/homebrew/`, linuxbrew) `brew upgrade keystand`; npm (`/node_modules/`) `npm install -g keystand`;
+  `<checkout>/dist/keystand` `git pull && deno task compile`; `deno run` from a checkout `git pull`; anything else
+  the curl installer line above. Then: restart the running helper (it keeps the old code until restarted).
+- **Extension:** the helper answers the paired extension's `GET /ext/version` (its own version and engine, the feed's
+  latest versions, the CLI command); Chrome's `runtime.onUpdateAvailable` reports a store copy it already
+  downloaded. The popup's "Update now" calls `runtime.requestUpdateCheck()` and restarts the extension
+  (`runtime.reload()`) only when no run, helper job, approval or learn session is going. A developer copy (no
+  `update_url` in the manifest) is told `git pull`, then `keystand reload`. No new permission and no new host:
+  these are `chrome.runtime` calls, and the extension still fetches nothing but the helper.
+- Nothing ever downloads or runs an update by itself; the human runs the shown command.
 
 ## The release key
 

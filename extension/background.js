@@ -9,6 +9,7 @@ importScripts("replay.js"); // KR6: recipe v2 replay + the hardened drive surfac
 importScripts("signin.js"); // agent sign-in and sign-up before waiting for the human (docs/agent-sign-in.md)
 importScripts("trace.js"); // a run's page kinds and timings for the CLI's anonymous usage event (docs/telemetry.md)
 importScripts("injection.js"); // KRI: prompt-injection checks (built from src/core/injection.ts; docs/research/prompt-injection.md)
+importScripts("update.js"); // the update card and the toolbar's update fact (pure; versions come from the helper and Chrome)
 
 const NEXT = "http://127.0.0.1:8798"; // the helper (keystand serve): paired, hardened drive surface
 // Recipe engine version. Keep in step with ENGINE in src/core/resolve.ts. Bump when the
@@ -162,7 +163,9 @@ async function needConsent() {
 // ---------- the toolbar: the state at a glance (icon + badge + tooltip) ----------
 // consent: not agreed yet · setup: no helper answers (install or start keystand) · pair: keystand runs but this browser
 // isn't paired · ready · working: a key run is going · you: a human step (sign in, approve, finish by hand) · error: the
-// last run stopped (until the popup dismisses it or another run starts) · rec: learn mode. Icons: tools/make_icons.mjs.
+// last run stopped (until the popup dismisses it or another run starts) · rec: learn mode · incompatible: this extension
+// and the CLI don't match (one must be updated) · update: a newer CLI or extension is released (or Chrome downloaded
+// one). Icons: tools/make_icons.mjs.
 const TOOLBAR = {
   consent: { icon: "off", badge: "!", color: "#2f5bea", title: "Keystand: agree to automation to start" },
   setup: { icon: "off", badge: "SET", color: "#5a6683", title: "Keystand: install or start the keystand helper" },
@@ -172,11 +175,15 @@ const TOOLBAR = {
   you: { icon: "attn", badge: "YOU", color: "#b45309", title: "Keystand: needs you" },
   error: { icon: "error", badge: "ERR", color: "#c2410c", title: "Keystand: the last run stopped" },
   rec: { icon: "", badge: "REC", color: "#c2410c", title: "Keystand: learning this site" },
+  incompatible: { icon: "attn", badge: "OLD", color: "#b45309", title: "Keystand: update needed (open Keystand to see which)" },
+  update: { icon: "", badge: "UPD", color: "#2f5bea", title: "Keystand: an update is available" },
 };
 // What the toolbar knows: next = keystand (8798) answered (null: not
-// looked yet); runs = key runs going; human = the badge word of a human wait; error = the last run's {kind, site, at}.
-const look = { next: null, runs: 0, human: null, error: null, stop: false };
-// Pure: the one state the toolbar shows. A human step beats a run, a run beats setup/pair, setup beats an old error.
+// looked yet); runs = key runs going; human = the badge word of a human wait; error = the last run's {kind, site, at};
+// jobs = helper jobs being handled (any command); versions = the helper's last /ext/version answer (null: unknown).
+const look = { next: null, runs: 0, human: null, error: null, stop: false, jobs: 0, versions: null, versionsAt: 0, wantReload: false };
+// Pure: the one state the toolbar shows. A human step beats a run, a run beats setup/pair, setup beats an old error,
+// an error beats "update needed", and that beats "update available", which only ever replaces "ready".
 function toolbarState(f) {
   if (!f.consent) return { state: "consent" };
   if (f.recording) return { state: "rec" };
@@ -185,12 +192,15 @@ function toolbarState(f) {
   if (f.next === false) return { state: "setup" };
   if (f.next && !f.paired) return { state: "pair" };
   if (f.error) return { state: "error" };
+  if (f.update === "incompatible") return { state: "incompatible" };
+  if (f.update === "update") return { state: "update" };
   return { state: "ready" };
 }
 async function toolbarFacts() {
   const manual = Object.values((await get("manual")) || {}).filter((v) => Date.now() - v.at < 30 * 60 * 1000).length;
   return { consent: await consented(), recording: !!(await get("recording")), human: look.human, approvals: approvals.size,
-    manual, runs: look.runs, next: look.next, paired: !!(await get("nextToken")), error: look.error };
+    manual, runs: look.runs, next: look.next, paired: !!(await get("nextToken")), error: look.error,
+    update: updateFact(look.versions, await get("extUpdate"), extVersion()) };
 }
 const iconPaths = (v) => Object.fromEntries([16, 32].map((n) => [n, `icons/icon${v ? "-" + v : ""}-${n}.png`]));
 async function paint() {
@@ -218,6 +228,7 @@ async function asRun(site, fn) {
     look.runs--;
     if (!look.runs) look.stop = false;
     paint();
+    if (!look.runs && look.wantReload) setTimeout(maybeReload, 1000); // after a popup run's answer reached the popup
   }
 }
 // The popup's Stop: the next step boundary of every key run throws "stopped" (a run past its create click then
@@ -353,7 +364,7 @@ async function stopRecording({ site, envVar }) {
 // What only the popup (an extension page with no tab) may ask: start a run, paste a key, change recipes or learn
 // mode. A content script in a page (recorder.js; or a compromised renderer speaking for it) has sender.tab set by
 // Chrome and gets {ok: false}; it may only report learn steps for its own recording tab (rec-step / rec-key).
-const POPUP_ONLY = new Set(["run", "manual-submit", "manual-dismiss", "delete-recipe", "start-recording", "stop-recording", "dismiss-error", "approval-answer", "stop-runs"]);
+const POPUP_ONLY = new Set(["run", "manual-submit", "manual-dismiss", "delete-recipe", "start-recording", "stop-recording", "dismiss-error", "approval-answer", "stop-runs", "ext-update"]);
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg || typeof msg !== "object" || (POPUP_ONLY.has(msg.type) && (!sender || sender.tab || (sender.id && sender.id !== chrome.runtime.id)))) {
     reply({ ok: false });
@@ -397,7 +408,12 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       return reply({ state, consent, recording: !!(await get("recording")), rec: await get("rec"), recipes: (await get("recipes")) || {},
         nextServer: look.next === true, paired, nextPairCode: np && !paired ? np.code : null,
         human: look.human, error: look.error, runs: look.runs, stopping: look.stop,
-        autonomy: consent && paired && look.next ? await nextAutonomy() : null });
+        autonomy: consent && paired && look.next ? await nextAutonomy() : null,
+        update: await updateStatus(consent && paired && look.next) });
+    }
+    if (msg.type === "ext-update") {
+      if (sender.tab || (sender.id && sender.id !== chrome.runtime.id)) return reply({ ok: false }); // the popup only
+      return reply(await extUpdateNow());
     }
     if (msg.type === "stop-runs") {
       if (sender.tab) return reply({ ok: false }); // the popup only
@@ -3356,6 +3372,73 @@ async function nextAutonomy() {
   } catch (_) { return null; }
 }
 
+// ---------- updates (extension/update.js has the card and the fact) ----------
+// What is released comes from the paired helper (GET /ext/version: its own version, the signed feed's latest
+// versions, the CLI's update command for how it was installed; our manifest version and engine go in the headers) and
+// from Chrome (onUpdateAvailable: the store copy downloaded a newer version). Nothing is fetched from anywhere else.
+// The extension never asks the helper to download or run anything; the CLI is updated by the person running the
+// command the card shows. The extension reloads itself only when the person pressed "Update now", and never while a
+// run, a helper job, an approval or learn mode is going (a run past its create click must not be cut off).
+async function nextVersions(maxAgeMs = 30 * 60 * 1000) {
+  const token = await get("nextToken");
+  if (!token) return look.versions;
+  if (Date.now() - look.versionsAt < maxAgeMs) return look.versions;
+  look.versionsAt = Date.now();
+  try {
+    const r = await fetch(`${NEXT}/ext/version`, { headers: { ...HDR, "X-Keystand-Token": token, "X-Keyrack-Token": token,
+      "X-Keystand-Engine": String(ENGINE), "X-Keystand-Version": extVersion() } });
+    const before = JSON.stringify(look.versions);
+    look.versions = r.ok ? await r.json().catch(() => null) : null; // an older helper has no such route: unknown
+    if (JSON.stringify(look.versions) !== before) paint();
+  } catch (_) {}
+  return look.versions;
+}
+// Why the extension can't restart right now (null: it can).
+async function reloadBlocked() {
+  if (look.runs > 0 || look.jobs > 0) return "busy";
+  if (approvals.size > 0 || (await get("recording"))) return "busy";
+  return null;
+}
+async function updateStatus(helperUp) {
+  const manifest = chrome.runtime.getManifest();
+  return { versions: helperUp ? await nextVersions(60 * 1000) : look.versions, storeUpdate: (await get("extUpdate")) || null,
+    current: manifest.version, packed: !!manifest.update_url, busy: !!(await reloadBlocked()) };
+}
+// Restart into the downloaded version, only when the person asked for it and nothing is going.
+async function maybeReload() {
+  if (!look.wantReload || (await reloadBlocked())) return false;
+  look.wantReload = false;
+  chrome.runtime.reload();
+  return true;
+}
+// The popup's "Update now". A developer copy (no update_url: loaded unpacked) can't be updated by Chrome: the card shows
+// git pull + keystand reload instead. A store copy: restart if Chrome already downloaded the update, else ask Chrome to
+// check now (it downloads, then onUpdateAvailable restarts us once idle).
+async function extUpdateNow() {
+  if (!chrome.runtime.getManifest().update_url) return { ok: false, reason: "unpacked" };
+  if (await reloadBlocked()) return { ok: false, reason: "busy" };
+  look.wantReload = true;
+  const pending = await get("extUpdate");
+  if (pending && updNewer(pending.version, extVersion())) {
+    setTimeout(maybeReload, 300); // let the popup get this answer first
+    return { ok: true, status: "restarting" };
+  }
+  let res;
+  try { res = await chrome.runtime.requestUpdateCheck(); } catch (_) { look.wantReload = false; return { ok: false, reason: "check-failed" }; }
+  const status = res && typeof res === "object" ? res.status : res;
+  if (status === "update_available") return { ok: true, status: "downloading" };
+  look.wantReload = false;
+  return { ok: true, status: status === "throttled" ? "throttled" : "no_update" };
+}
+if (chrome.runtime.onUpdateAvailable) {
+  chrome.runtime.onUpdateAvailable.addListener(async (d) => {
+    const version = String((d && d.version) || "").slice(0, 48);
+    await set("extUpdate", { version, at: Date.now() });
+    paint();
+    maybeReload();
+  });
+}
+
 // Keepalive socket to the helper (GET /ws, 127.0.0.1 only). Chrome 116+ does not stop a service worker that has sent
 // or received a WebSocket message in the last 30 s; without it the worker is stopped after 30 s idle and the helper
 // sees no extension until the next alarm. The socket carries NO jobs, results or keys: its first message is our
@@ -3396,6 +3479,7 @@ async function pollNextLoop() {
       const auth = { ...HDR, "X-Keystand-Token": token, "X-Keyrack-Token": token };
       ensureKeepalive(token); // idempotent: reopens the keepalive socket after a helper restart
       await recordConsent(auth); // once per agreement: the helper keeps a local record (~/.keystand/consents.json)
+      await nextVersions(); // the update facts, at most every 30 minutes (the toolbar's "update" states)
       let job;
       try {
         const me = await profileEmail();
@@ -3436,10 +3520,13 @@ async function pollNextLoop() {
       // get, revoke and signin carry a trace (extension/trace.js) for the CLI's anonymous usage event: fixed words,
       // milliseconds and counts only; the helper and the CLI check every value again
       const trace = ["get", "revoke", "signin"].includes(job.cmd) ? traceNew() : null;
+      look.jobs++; // no self-restart (Update now) while any helper job is being handled
       try { body = { id: job.id, ...(await asJob(job, () => handleNextJob(job, trace))) }; }
       catch (e) { body = { id: job.id, error: String(e.message || e), errorInfo: errorInfo(e) }; }
+      finally { look.jobs--; }
       if (trace) body.trace = traceOut(trace);
       await fetch(`${NEXT}/result`, { method: "POST", headers: auth, body: JSON.stringify(body) }).catch(() => {});
+      if (look.wantReload) await maybeReload(); // "Update now" waited for this job (its result is sent first)
     }
   } finally {
     pollingNext = false;
@@ -3474,6 +3561,7 @@ chrome.alarms.onAlarm.addListener((a) => { if (a.name === "poll") { pollNextLoop
 chrome.runtime.onInstalled.addListener(async (details) => {
   // Earlier versions kept a copy of the recipe feed they fetched themselves; this one never fetches it.
   await chrome.storage.local.remove(["feed", "feedLastVersion"]).catch(() => {});
+  if (details.reason === "update") await chrome.storage.local.remove("extUpdate").catch(() => {}); // it is installed now
   await hookSites([]); // restore the on-demand content scripts for the sites already used
   if (details.reason === "install" || !(await consented())) chrome.tabs.create({ url: "welcome.html" });
 });

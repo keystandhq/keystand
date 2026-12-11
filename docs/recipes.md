@@ -46,6 +46,14 @@ Helper-started jobs (`get`, `canary`, `revoke`) carry the resolved recipe and `r
 ## The feed
 
 - `https://indraneelk.github.io/keystand-recipes/v1/recipes.json` + `.sig` (override `KEYSTAND_FEED_URL`). Format: `{format: 1, version: YYYYMMDDHHMM, generatedAt, commit, minEngine, recipes: {site: {hash, minEngine, verified, recipe}}}`; the hash is sha256 of canonical JSON (sorted keys, Python-compatible separators and escaping: `src/core/pyjson.ts`). The signature file lists `{keyId, alg: "Ed25519", sig}`; any one verifying under a pinned key passes.
+- Optional `release: {cli, extension, minCli?, minExtension?}`: the latest released versions, copied from the tracked
+  `release/latest.json` (written by `deno task release latest` after a release is published, [release.md](release.md))
+  when present; an invalid file fails the bundle. It shares the bundle's signature and anti-rollback. The helper
+  reads it from the newest verified bundle (`src/core/update.ts parseRelease`: X.Y.Z digits only for the CLI, 1-4
+  numbers for the extension; anything else drops the whole block) for `keystand update`, `GET /version` (CLI) and
+  `GET /ext/version` (the paired extension's update card). Older helpers and the extension's `bundled.js` ignore the
+  field; it is data, not an engine feature, so ENGINE didn't change. Nothing in it becomes a command: the update
+  command is a fixed string chosen by how the binary was installed.
 - Only `canary|minted|lifecycle` recipes ship, with `note`, `docs`, `verified.notes` stripped. `keystand recipe bundle` is deterministic per commit (version = HEAD commit time).
 - **Pinned keys:** `TRUSTED_KEYS` in `src/core/feed.ts` and `extension/bundled.js`. They hold the placeholder `{"UNSET": ""}` until the maintainer generates the real key; with the placeholder the feed (and any snapshot) is **disabled** and only user/dev recipes run. Rotation: add the new key, release, CI signs with both, later drop the old. Compromise: release without that key.
 - Anti-rollback: the last good `version` is stored (`~/.keystand/feed/state.json`) and lower versions are refused. No expiry yet (known freeze-attack gap).

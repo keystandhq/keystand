@@ -49,6 +49,9 @@ import { loginAnswer, SENDER_RE, SIGNIN_DRIVE_ROUTES, SIGNIN_FILLS, signInOf, si
 import { deny } from "../core/policy.ts";
 import { saveBrowser } from "../core/telemetry.ts";
 import { cleanTrace } from "../core/telemetry_schema.ts";
+import { VERSION } from "../generated/build_info.ts";
+import { cleanEngine, cleanExtVersion } from "../core/update.ts";
+import { localVersionReport } from "./versions.ts";
 
 /** Header names, newest first: X-Keystand<suffix>, else the Keyrack-era X-Keyrack<suffix>, else the KeyGal-era
  * X-KeyGal<suffix> (an extension or CLI from before the rename). The first one present wins. */
@@ -628,6 +631,7 @@ export class Helper {
       return json(200, {
         ok: true,
         helper: "keystand",
+        version: VERSION, // this helper's own version only (as `keystand --version` prints); latest: /version
         engine: ENGINE_NEXT,
         paired: this.paired.length,
         sockets: this.sockets.size,
@@ -744,6 +748,15 @@ export class Helper {
       this.log(`consent ${row.version} recorded for ${row.profile} (agreed ${row.agreedAt})`);
       return json(200, { ok: true, recorded: row });
     }
+    // ---- the paired extension's update card (pairing, like /ext/settings): this helper's version and engine, the
+    // verified feed's latest released versions, and the fixed update command for how this binary was installed.
+    // The extension's own manifest version and engine come from its headers (validated; anything else is unknown).
+    if (path === "/ext/version" && req.method === "GET") {
+      const who = await this.isExtension(req);
+      if (!who) return json(403, { error: "the paired Keystand extension only" });
+      const ext = { version: cleanExtVersion(hdr(req, "-Version")), engine: cleanEngine(hdr(req, "-Engine")) };
+      return json(200, await localVersionReport(this.o.places, ext, { trusted: this.o.trusted }));
+    }
     // ---- everything else: the CLI (or the paired extension for recipe reads) ----
     const cli = await this.isCli(req);
     if (!cli) {
@@ -800,6 +813,26 @@ export class Helper {
         return s ? json(200, this.sessionView(s)) : json(404, { error: "no session (keystand session start <site>)" });
       }
       if (path === "/feed") return json(200, this.lastFeed ?? { status: "not pulled yet" });
+      if (path === "/version") { // `keystand update`: the same report, plus every connected extension
+        const live = this.connected().map((p) => ({
+          profile: p,
+          version: cleanExtVersion(this.versions.get(p)),
+          engine: cleanEngine(this.engines.get(p)),
+        }));
+        const first = live[0] ?? null, o = { trusted: this.o.trusted };
+        const rep = await localVersionReport(
+          this.o.places,
+          first && { version: first.version, engine: first.engine },
+          o,
+        );
+        return json(200, {
+          ...rep,
+          extensions: await Promise.all(live.map(async (x) => {
+            const r = await localVersionReport(this.o.places, { version: x.version, engine: x.engine }, o);
+            return { profile: x.profile, ...r.extension, engine: x.engine, incompatible: r.incompatible };
+          })),
+        });
+      }
       if (path === "/learn") {
         const s = this.session(url.searchParams.get("id"));
         return s?.learn

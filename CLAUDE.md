@@ -61,7 +61,7 @@ data it wrote still reads. Details: [docs/repo-layout.md](docs/repo-layout.md), 
 | Path | What |
 |---|---|
 | `src/` | `core/` (shared logic), `helper/` (the 8798 helper, stores, flow, rotate, where), `cli/`, `mcp/`, `learn/`, `extension/` (TS built into `extension/*.js`) |
-| `extension/` | Chrome MV3: `background.js` (jobs, replay, drive, trusted clicks), `engine.js` (in-page functions), `net-hook.js`, `clipboard-hook.js`, `recorder.js`, `popup.*`, `welcome.*` (setup page: install, the one consent, pair), `bundled.js`, `scrub.js`, `probe.js`, generated `replay.js`/`snapshot.js`; store listing and permission justifications: [docs/store-listing.md](docs/store-listing.md) |
+| `extension/` | Chrome MV3: `background.js` (jobs, replay, drive, trusted clicks), `engine.js` (in-page functions), `net-hook.js`, `clipboard-hook.js`, `recorder.js`, `popup.*`, `welcome.*` (setup page: install, the one consent, pair), `bundled.js`, `scrub.js`, `probe.js`, `update.js` (update card), generated `replay.js`/`snapshot.js`; store listing and permission justifications: [docs/store-listing.md](docs/store-listing.md) |
 | `recipes/` (+ `recipes/v2/` generated) | first-party library, CC-BY-4.0 |
 | `briefs/`, `patterns/`, `sites/registry.json` | per-site docs facts, key pattern catalog, domain registry |
 | `site/` | the public website generator |

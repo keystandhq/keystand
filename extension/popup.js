@@ -106,7 +106,29 @@ function showShare(site, recipe) {
 const SERVE_CMD = "cd ~ && keystand-helper serve";
 const DOCS_URL = "https://keystand.dev/docs/";
 const setupPage = () => openTab(chrome.runtime.getURL("welcome.html"));
-const CHIP = { consent: "Setup", setup: "Not running", pair: "Pair", ready: "Ready", working: "Working", you: "Needs you", error: "Stopped", rec: "Learning" };
+const CHIP = { consent: "Setup", setup: "Not running", pair: "Pair", ready: "Ready", working: "Working", you: "Needs you", error: "Stopped", rec: "Learning",
+  incompatible: "Update needed", update: "Update" };
+const UPDATE_SAID = { restarting: "Restarting Keystand with the new version…", downloading: "Chrome is downloading the update; Keystand restarts when it's ready.",
+  throttled: "Chrome checked for updates a moment ago. Try again in a few minutes.", no_update: "Chrome has no newer version yet. Store updates can take a day to arrive.",
+  busy: "A key run is going. Update after it ends.", unpacked: "This is a developer copy: run git pull, then keystand reload.", "check-failed": "Chrome couldn't check for updates." };
+
+// The update card (extension/update.js updateCards: data only): a newer extension or CLI, or a pair that doesn't match.
+function renderUpdate(u, state) {
+  const cards = updateCards(u).filter((c) => !(c.id === "incompatible" && state === "incompatible"));
+  const box = $("update");
+  box.hidden = !cards.length;
+  fill(box, cards.map((c) => [
+    h("div", { class: "title" }, c.title, c.pill ? h("span", { class: "pill" }, c.pill) : null),
+    c.lines.map((t) => h("div", { class: "muted" }, t)),
+    c.cmds.map(cmdRow),
+    c.button ? h("div", { class: "row" }, h("button", Object.assign({ class: "primary", onclick: async (e) => {
+      e.target.disabled = true;
+      const r = await send({ type: c.button.msg }).catch(() => null);
+      say(UPDATE_SAID[(r && (r.status || r.reason)) || "check-failed"] || "");
+      e.target.disabled = false;
+    } }, c.button.disabled ? { disabled: "" } : {}), c.button.label)) : null,
+  ]));
+}
 const AUTONOMY = { full: "Full autonomy", ask: "Asks before new keys", custom: "Custom autonomy" };
 const ERRORS = { "needs-login": "you weren't signed in", "needs-consent": "automation isn't agreed yet", "no-recipe": "no recipe for that site",
   "off-domain": "the site sent the tab elsewhere", "selector-miss": "a button wasn't found", "no-key": "no key appeared" };
@@ -143,8 +165,14 @@ function renderNow(s) {
       line(`${ERRORS[s.error && s.error.kind] || (s.error && s.error.kind) || "unknown"}${s.error && s.error.site ? ` (${s.error.site})` : ""}`),
       h("div", { class: "row" }, h("button", { onclick: async () => { await send({ type: "dismiss-error" }); render(); } }, "Dismiss"))],
     rec: () => [title("Learning this site"), line("Make a key as usual, then save the recipe under More.")],
+    incompatible: () => {
+      const c = updateCards(s.update).find((x) => x.id === "incompatible");
+      return [title("Update needed", "Action needed"), line(c ? c.lines[0] : "Run keystand update in a terminal.")];
+    },
   };
+  views.update = views.ready; // ready, and the update card below says what is new
   fill($("now"), (views[st] || views.ready)());
+  renderUpdate(s.update, st);
   const a = AUTONOMY[s.autonomy];
   $("autonomy").hidden = !a;
   if (a) fill($("autonomy"), `${a} · change with `, h("code", {}, "keystand settings"));
