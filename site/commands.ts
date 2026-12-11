@@ -1200,7 +1200,7 @@ export const REF: Record<string, Ref> = {
     about:
       "The latest versions come from the signed recipe feed the helper already checks; the running helper adds the extensions connected to it. The extension's popup shows the same as a card.",
     flags: [J],
-    examples: [["keystand update"], ["keystand update --json", "keystand.result/1 with a `versions` object"]],
+    examples: [["keystand update"], ["keystand update --json", "keystand.result/1 with a versions object"]],
     exit: [["0", "Always (it only reports)."]],
     related: ["doctor", "serve", "reload"],
   },
