@@ -3340,6 +3340,86 @@
           "result": "Domain parked; dead."
         }
       ]
+    },
+    "aihubmix": {
+      "endToEnd": "no",
+      "signIn": [
+        "google",
+        "github",
+        "password"
+      ],
+      "signUp": [
+        "google",
+        "github",
+        "password"
+      ],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "Google OAuth completes at Google but the site rejects the callback ('The External Account was not found'); needs a human retry"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Two consented OAuth round-trips both landed on sso-callback with 'The External Account was not found'."
+        }
+      ]
+    },
+    "cheapllm": {
+      "endToEnd": "no",
+      "signIn": [],
+      "signUp": [],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "cheapllm.com serves an empty JS shell with no sign-in entry"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "No usable sign-in surface; site appears abandoned."
+        }
+      ]
+    },
+    "synap": {
+      "endToEnd": "no",
+      "signIn": [],
+      "signUp": [],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "synap.xyz serves an empty JS shell with no sign-in entry"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "No usable sign-in surface; site appears abandoned."
+        }
+      ]
+    },
+    "simplellm": {
+      "endToEnd": "no",
+      "signIn": [],
+      "signUp": [],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "simplellm.xyz is parked for sale (GoDaddy lander)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Domain parked for sale; dead."
+        }
+      ]
     }
   }
 }

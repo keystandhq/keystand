@@ -1176,6 +1176,44 @@
       "evidence": [
         "https://www.orcarouter.ai/console/token"
       ]
+    },
+    "aihubmix": {
+      "domains": [
+        "api.aihubmix.com",
+        "console.aihubmix.com",
+        "aihubmix.com"
+      ],
+      "reviewed": "2026-12-11",
+      "evidence": [
+        "https://console.aihubmix.com/sign-up"
+      ]
+    },
+    "cheapllm": {
+      "domains": [
+        "cheapllm.com"
+      ],
+      "reviewed": "2026-12-11",
+      "evidence": [
+        "https://cheapllm.com/"
+      ]
+    },
+    "synap": {
+      "domains": [
+        "synap.xyz"
+      ],
+      "reviewed": "2026-12-11",
+      "evidence": [
+        "https://synap.xyz/"
+      ]
+    },
+    "simplellm": {
+      "domains": [
+        "simplellm.xyz"
+      ],
+      "reviewed": "2026-12-11",
+      "evidence": [
+        "https://simplellm.xyz/"
+      ]
     }
   }
 }
