@@ -180,7 +180,9 @@ interface World {
 async function isCheckout(dir: string | null): Promise<boolean> {
   if (!dir) return false;
   fs.allow(dir);
-  return await fs.exists(join(dir, "recipes")) && await fs.exists(join(dir, "sites", "registry.json"));
+  // recipes/ is fetched from keystand-recipes (deno task recipes); a checkout that hasn't fetched it has the lock file
+  return (await fs.exists(join(dir, "recipes")) || await fs.exists(join(dir, "recipes.lock.json"))) &&
+    await fs.exists(join(dir, "sites", "registry.json"));
 }
 
 /** KEYSTAND_DEV=1/0 forces dev mode; unset, it is on when running from a git checkout (like the Python build). */
@@ -202,7 +204,8 @@ async function world(): Promise<World> {
     repo,
     places: {
       userRecipes: join(home, "recipes"),
-      devRecipes: dev && repo ? join(repo, "recipes") : null,
+      // not fetched yet (deno task recipes): no dev recipes, so the official ones (feed, bundled snapshot) are used
+      devRecipes: dev && repo && await fs.exists(join(repo, "recipes")) ? join(repo, "recipes") : null,
       feedDir: join(home, "feed"),
       bundled: repo ? join(repo, "extension", "recipes.json") : null,
       warn: err,
@@ -226,6 +229,10 @@ async function cmdLint(a: Args, w: World): Promise<number> {
   if (!paths.length) {
     const dir = a.flags["--user"] ? w.places.userRecipes : (w.repo ? join(w.repo, "recipes") : null);
     if (dir) paths = (await fs.list(dir, ".json")).map((f) => join(dir, f));
+    if (dir && !a.flags["--user"] && !(await fs.exists(dir))) {
+      err("keystand: recipes/ has not been fetched from keystand-recipes; run: deno task recipes");
+      return 1;
+    }
   }
   if (!paths.length) {
     out("keystand: no recipes to lint");
