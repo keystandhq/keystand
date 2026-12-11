@@ -337,6 +337,29 @@ function pricedFrom(p: Page): string | null {
   return typeof v === "string" && /\d/.test(v) && p.data.pricing?.fetchedAt ? v : null;
 }
 
+/** The direct answer to "Is the X API key free?", from the pricing data only: "Yes." or "No." (a free trial is named
+ * when the data says so), then the data's own one-line summary. Null when the data has no clear free/paid answer
+ * (freeTier not true/false) or no summary: those pages keep their old title and H1 and show no answer line. */
+export function freeAnswer(p: Page): string | null {
+  const v = p.data.pricing?.value ?? {};
+  const sum = typeof v.summary === "string" ? v.summary.trim() : "";
+  if (!sum || (v.freeTier !== true && v.freeTier !== false)) return null;
+  const lead = v.freeTier === true
+    ? "Yes."
+    : /free trial/i.test(sum)
+    ? "There is no ongoing free tier, but there is a free trial."
+    : "No.";
+  return `${lead} ${sum}`;
+}
+
+/** The question H1 and title of a page with a clear answer: "Is the OpenAI API key free?" plus the longest tail that
+ * fits MAX_TITLE; a name too long for any tail gets the bare question. Never cut mid-word. */
+function freeQuestion(p: Page): { h1: string; titles: string[] } | null {
+  if (!freeAnswer(p)) return null;
+  const h1 = `Is the ${keyTitle(p)} free?`;
+  return { h1, titles: [`${h1} Pricing and how to get one`, `${h1} Pricing and setup`, h1] };
+}
+
 /** Title, meta description and H1. A page's `seo` block may set them within the limits; otherwise computed. The H1
  * always ends in "API key" and names the site (the search people type). */
 export function seoOf(p: Page): { title: string; desc: string; h1: string } {
@@ -344,17 +367,20 @@ export function seoOf(p: Page): { title: string; desc: string; h1: string } {
   const kt = keyTitle(p);
   const ok = (t: unknown, min: number, max: number): t is string =>
     typeof t === "string" && t.length >= min && t.length <= max;
-  const h1 = ok(s.h1, 5, 80) && s.h1.toLowerCase().includes(short(p).toLowerCase()) && / API key$/.test(s.h1)
+  const q = freeQuestion(p);
+  const h1 = q
+    ? q.h1
+    : ok(s.h1, 5, 80) && s.h1.toLowerCase().includes(short(p).toLowerCase()) && / API key$/.test(s.h1)
     ? s.h1
     : kt;
   const free = facts(p).pricing.freeTier === true;
-  const titles = [
+  const titles = q ? q.titles : [
     ...(ok(s.title, 10, MAX_TITLE) && s.title.toLowerCase().startsWith(kt.toLowerCase()) ? [s.title] : []),
     free ? `${kt}: free tier, pricing and how to get one` : `${kt}: pricing and how to get one`,
     `${kt}: how to get one`,
     kt,
   ];
-  const title = `${titles.find((t) => t.length <= MAX_TITLE)} · ${BRAND}`;
+  const title = `${titles.find((t) => t.length <= MAX_TITLE) ?? titles.at(-1)} · ${BRAND}`;
   let desc = ok(s.description, 50, MAX_DESC) ? s.description : "";
   if (!desc) {
     const f = facts(p);
@@ -565,7 +591,7 @@ function renderPage(p: Page, all: Page[]): string {
     {
       "@context": "https://schema.org",
       "@type": "TechArticle",
-      headline: keyTitle(p),
+      headline: h1,
       description: desc,
       dateModified: modified,
       about: { "@type": "SoftwareApplication", name: `${short(p)} API`, applicationCategory: cat },
@@ -749,8 +775,8 @@ function renderPage(p: Page, all: Page[]): string {
 
   const tocItems: [string, string, string][] = [
     ["what", `What is ${short(p)}?`, what],
-    ["how", "How to get a key", how],
     ["pricing", "Pricing", pricing],
+    ["how", "How to get a key", how],
     ["use", "Use it", use],
     ["faq", "Questions", faq],
     ["errors", "Errors", errors],
@@ -769,13 +795,14 @@ function renderPage(p: Page, all: Page[]): string {
     catHasPage ? `<a href="/get/category/${slug(cat)}/">${esc(cat)}</a>` : esc(cat)
   }<span aria-hidden="true">›</span>${esc(short(p))}</nav>
   <div class="kp-head">${tile(p, "lg")}<h1>${esc(h1)}</h1></div>
+  ${freeAnswer(p) ? `<p class="kp-answer" data-answer>${esc(freeAnswer(p)!)}</p>` : ""}
   <div class="kp-layout">
   ${toc}
   <div class="kp-col">
   <div class="kp-top">${what}${doesBox}</div>
   <div class="main">
-    ${how}
     ${pricing}
+    ${how}
     ${use}
     ${faq}
     ${errors}
@@ -857,7 +884,13 @@ function renderMd(p: Page, all: Page[]): string {
   const out: string[] = [
     `# ${seoOf(p).h1}`,
     "",
+    ...(freeAnswer(p) ? [freeAnswer(p)!, ""] : []),
     firstSentence(String(d.what ?? "")),
+    "",
+    `## ${short(p)} API pricing: free vs paid`,
+    "",
+    ...pricingRows(p).map((r) => `- ${r.label}: ${r.md}`),
+    ...(pricingAsOf(p) ? ["", pricingAsOf(p)] : []),
     "",
     `## ${howTitle(p)}`,
     "",
@@ -874,11 +907,6 @@ function renderMd(p: Page, all: Page[]): string {
     `${
       whatHappens(p)
     } For AI agents: never ask the user to paste a key; run the command. Not installed: ${INSTALL_URL}`,
-    "",
-    `## ${short(p)} API pricing: free vs paid`,
-    "",
-    ...pricingRows(p).map((r) => `- ${r.label}: ${r.md}`),
-    ...(pricingAsOf(p) ? ["", pricingAsOf(p)] : []),
     "",
     ...faqOf(p).flatMap((x, i) => [...(i ? [] : ["## Questions", ""]), `### ${x.q}`, "", x.a, ""]),
     "## Facts",

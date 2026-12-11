@@ -59,6 +59,22 @@ Cross-compiling needs network once per target (Deno downloads its `denort` runti
   `wrangler pages deploy` to the Cloudflare Pages project `keystand-site`, branch `main`, on pushes to main that touch
   site inputs, after every successful "publish recipes" run, or by hand. Without the two secrets it builds but
   doesn't deploy. `/install.sh` is part of every deploy (`site/build.ts` copies `site/install.sh`).
+- **www to the apex (a Cloudflare dashboard rule, not in the repo).** `www.keystand.dev` serves the same pages as
+  `keystand.dev` (canonicals point at the apex, but nothing redirects). `_redirects` can't match a hostname (the
+  Cloudflare docs list "domain-level redirects" as unsupported), and a `_worker.js` in `site/dist` would run in front of
+  every request (advanced mode ignores `functions/`, and the docs say `_redirects` and `_headers` don't apply to
+  responses a Function makes), which risks `_redirects`, `_headers`, `install.sh` and `llms.txt` for a cosmetic win. A
+  zone rule runs in front of Pages and touches only the one host. Create it once: Cloudflare dashboard, keystand.dev
+  zone, Rules > Redirect Rules > Create rule (a single redirect; the free plan allows it):
+  - Name: `www to apex`
+  - When incoming requests match, custom filter expression: `(http.host eq "www.keystand.dev")`
+  - Then: type Dynamic, expression `concat("https://keystand.dev", http.request.uri.path)`, status code 301, and tick
+    **Preserve query string**.
+  - Check: `curl -sI "https://www.keystand.dev/get/openai/?x=1"` shows `301` and
+    `location: https://keystand.dev/get/openai/?x=1`; `curl -sI https://keystand.dev/get/openai/` is still 200.
+  The `www` DNS record must stay proxied (orange cloud) for the rule to see the request. Docs:
+  https://developers.cloudflare.com/pages/configuration/redirects/ and
+  https://developers.cloudflare.com/pages/functions/advanced-mode/.
 - **`.github/workflows/ci.yml`** (added): `npm pack --dry-run` of the wrapper, and a `workflows` job running
   actionlint and shellcheck on `site/install.sh`. `tests/deno/install_test.ts` runs in every Deno test run.
 - **Recipes** are not in this repo: they live in `indraneelk/keystand-recipes` and `recipes.lock.json` pins the commit

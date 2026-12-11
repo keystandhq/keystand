@@ -100,7 +100,7 @@ Deno.test("key pages: '<Site> API key', the how-to answer is short steps then th
     for (const rel of pages) {
       const site = rel.split("/")[1];
       const html = await read(out, rel);
-      assert(/<h1>[^<]+ API key<\/h1>/.test(html), `H1 is "<Site> API key" in ${site}`);
+      assert(/<h1>(Is the [^<]+ API key free\?|[^<]+ API key)<\/h1>/.test(html), `H1 is the free question in ${site}`);
       assert(/<h2>Use the [^<]+ API<\/h2>/.test(html), `"Use the <Site> API" in ${site}`);
       const how = html.match(/<section id="how" data-how>([\s\S]*?)<\/section>/)?.[1];
       assert(how, `"How to get" section in ${site}`);
@@ -336,24 +336,42 @@ Deno.test("key pages answer first: at most 150 words from the H1 to the keystand
       const before = body.slice(0, body.indexOf('<div class="cmd"'));
       const n = visible(before).length;
       assert(n <= 150, `${site}: ${n} words before the keystand command`);
-      assert(body.indexOf('id="how"') < body.indexOf('id="pricing"'), `${site}: the how-to before the pricing`);
-      assert(body.indexOf('id="pricing"') < body.indexOf('id="use"'), `${site}: pricing before the background`);
+      assert(body.indexOf('id="pricing"') < body.indexOf('id="how"'), `${site}: the pricing before the how-to`);
+      assert(body.indexOf('id="how"') < body.indexOf('id="use"'), `${site}: the how-to before the background`);
       assert(!body.includes('class="rail"'), `${site}: no separate facts strip (it repeated the pricing)`);
       assert(!/Bearer token|in the <code>[A-Za-z-]+<\/code> header/.test(html), `${site}: no auth-header jargon`);
     }
   }));
 
-Deno.test("SEO: titles fit 60 characters before the brand, descriptions 155, H1 ends in 'API key'", () =>
+Deno.test("SEO: titles fit 60 characters before the brand, descriptions 155; a clear free/paid answer makes the title and H1 the question", () =>
   withSite(async (out, files) => {
     for (const rel of keyPages(files)) {
       const html = await read(out, rel);
+      const site = rel.split("/")[1];
+      const data = JSON.parse(await Deno.readTextFile(new URL(`../../site/data/${site}.json`, import.meta.url)));
+      const clear = typeof data.pricing?.value?.freeTier === "boolean" && !!data.pricing.value.summary;
+      const h1 = html.match(/<h1>([^<]+)<\/h1>/)![1].replace(/&#39;/g, "'");
+      const rawTitle = html.match(/<title>([^<]*)<\/title>/)![1];
+      if (clear) {
+        assert(/^Is the .+ API key free\?$/.test(h1), `question H1 in ${site}: ${h1}`);
+        assert(rawTitle.replace(/&#39;/g, "'").startsWith(`${h1} `), `title leads with the H1 in ${site}`);
+        assert(html.includes(`<meta property="og:title" content="${rawTitle}">`), `og:title in ${site}`);
+        // the answer is the first thing after the H1, in the page and in the .md twin
+        const after = html.slice(html.indexOf("</h1>"));
+        assert(/^<\/h1><\/div>\s*<p class="kp-answer" data-answer>(Yes\.|No\.|There is no ongoing)/.test(after), site);
+        assert(/^(Yes\.|No\.|There is no ongoing)/.test((await read(out, `get/${site}.md`)).split("\n")[2]), site);
+        const ld = [...html.matchAll(/<script type="application\/ld\+json">([^<]+)<\/script>/g)]
+          .map((m) => JSON.parse(m[1])).find((x) => x["@type"] === "TechArticle");
+        assertEquals(ld.headline, h1, `TechArticle headline matches the H1 in ${site}`);
+      } else {
+        assert(/ API key/.test(h1) && !h1.startsWith("Is the"), `unchanged H1 in ${site}: ${h1}`);
+      }
       const title = html.match(/<title>([^<]*)<\/title>/)![1].replace(/&amp;/g, "&").replace(/&#39;/g, "'");
       const desc = html.match(/<meta name="description" content="([^"]*)">/)![1].replace(/&amp;/g, "&")
         .replace(/&#39;/g, "'");
       assert(title.endsWith(" · Keystand") && title.length - " · Keystand".length <= 60, `title length: ${title}`);
       assert(/ API key/.test(title), `title says "API key": ${title}`);
       assert(desc.length <= 155 && desc.length >= 50, `description length ${desc.length}: ${desc}`);
-      assert(/<h1>[^<]+ API key<\/h1>/.test(html), `H1 in ${rel}`);
     }
   }));
 
@@ -371,7 +389,7 @@ Deno.test("pricing: a free-vs-paid block on every key page, dated when sourced; 
       }
       const md = await read(out, `get/${site}.md`);
       assert(/^## .+ API pricing: free vs paid$/m.test(md), `pricing block in ${site}.md`);
-      assert(md.indexOf("## How to get") < md.indexOf("API pricing: free vs paid"), `${site}.md answers first`);
+      assert(md.indexOf("API pricing: free vs paid") < md.indexOf("## How to get"), `${site}.md: pricing, then how-to`);
     }
   }));
 
@@ -432,7 +450,9 @@ Deno.test("drafts preview over site/data: noindex, unlisted, with the free/paid 
     assert(html.includes('content="noindex"'), "pending drafts are noindex");
     assert(!(await read(out, "llms.txt")).includes("/get/testsite"), "pending drafts are not in llms.txt");
     assert(!(await read(out, "sitemap.xml")).includes("/get/testsite/"), "or the sitemap");
-    assert(html.includes("<title>Testsite API key: free tier, pricing and how to get one · Keystand</title>"));
+    assert(html.includes("<title>Is the Testsite API key free? Pricing and how to get one · Keystand</title>"));
+    assert(html.includes("<h1>Is the Testsite API key free?</h1>"));
+    assert(html.includes("data-answer>Yes. Free to start, then pay per search.</p>"), "the answer after the H1");
     assert(html.includes(`content="${DRAFT.seo.description}"`), "the draft's description");
     assert(
       html.includes('<span class="vs-k">Free</span>') && html.includes('<span class="vs-k">Paid</span>'),
@@ -651,4 +671,27 @@ Deno.test("assets are versioned: /style.css?v=<hash> and /site.js?v=<hash> chang
       assert(html.includes(`src="/site.js?v=${await h(js)}"`), `${rel}: versioned script`);
     }
     assert(js.includes("setTimeout(hide,2000)"), "the header comes back for 2 seconds, then goes");
+  }));
+
+Deno.test("social preview: every page carries og:image and a large twitter card; the 1200x630 PNG is built", () =>
+  withSite(async (out, files) => {
+    const pages = files.filter((f) => f.endsWith(".html"));
+    assert(pages.length > 50);
+    const need = [
+      '<meta property="og:image" content="https://keystand.dev/og-image.png">',
+      '<meta property="og:image:width" content="1200">',
+      '<meta property="og:image:height" content="630">',
+      '<meta name="twitter:card" content="summary_large_image">',
+      '<meta name="twitter:image" content="https://keystand.dev/og-image.png">',
+    ];
+    for (const rel of pages) {
+      const html = await read(out, rel);
+      for (const t of need) assert(html.includes(t), `${rel} lacks ${t}`);
+      assert(/<meta property="og:image:alt" content="[^"]{10,}">/.test(html), `og:image:alt in ${rel}`);
+    }
+    const png = await Deno.readFile(`${out}/og-image.png`);
+    assertEquals([...png.slice(1, 4)], [80, 78, 71], "a PNG");
+    const v = new DataView(png.buffer, png.byteOffset);
+    assertEquals([v.getUint32(16), v.getUint32(20)], [1200, 630]);
+    assert(png.length < 300_000, `og-image.png is ${png.length} bytes`);
   }));
