@@ -463,6 +463,12 @@ export class Flow {
       })
       : null;
     const fresh = new Set<string>();
+    // What the vaults carry now: every earlier change wrote the facts or left a pending "facts" item. A get that only
+    // rewrites the same project .env line changes nothing in them, so the vault read + edit per store is skipped.
+    const before = planned !== null && factsMode === "auto" && !(e.pending ?? []).some((q: any) => q?.op === "facts")
+      ? facts.build(e)
+      : null;
+    let added = false;
     for (const [name, opts] of targets) {
       if (skip.includes(name)) continue;
       const cls = this.registry[name];
@@ -512,6 +518,7 @@ export class Flow {
       if (p._note) notes.push(p._note);
       p = Flow.clean(p);
       if (!("name" in p)) p.name = varName;
+      if (!(e.pointers ?? []).some((q: Pointer) => q.store === p.store && q.loc === p.loc)) added = true;
       e = await this.ledger.update(e.id, (x_) => {
         x_.pointers = [...(x_.pointers ?? []).filter((q: Pointer) => !(q.store === p.store && q.loc === p.loc)), p];
         x_.pending = (x_.pending ?? []).filter((q: any) => !(q?.op === "store" && q?.store === name));
@@ -521,6 +528,9 @@ export class Flow {
     const isNew = delivered.some((d) => !d.already);
     if (planned !== null && (factsMode === "always" || isNew)) {
       const final = facts.build(e);
+      if (before !== null && !added && !pending.length && facts.same(before, final)) {
+        return [e, delivered, pending, notes];
+      }
       const [, fp] = await this.refreshFacts(e.id, { skip: facts.same(planned, final) ? fresh : [], proj });
       pending.push(...fp.filter((x) => x.error !== "refused"));
       e = (await this.ledger.get(e.id)) ?? e;
@@ -888,20 +898,20 @@ export class Flow {
 
   /** [[name, detail, fix]] for every target store whose status isn't ready. */
   async notReady(targets: Target[]): Promise<Array<[string, string, string | null]>> {
-    const bad: Array<[string, string, string | null]> = [];
-    for (const [name, opts] of targets) {
-      let st;
-      try {
-        st = await this.openStore(name, opts).status();
-      } catch (x) {
-        if (x instanceof StoreError || x instanceof InvalidIdent) {
-          bad.push([name, msg(x), errFix(x)]);
-          continue;
+    // every store's status probe is its own subprocess or request: ask them all at once, report in target order
+    const rows = await Promise.all(
+      targets.map(async ([name, opts]): Promise<[string, string, string | null] | null> => {
+        let st;
+        try {
+          st = await this.openStore(name, opts).status();
+        } catch (x) {
+          if (x instanceof StoreError || x instanceof InvalidIdent) return [name, msg(x), errFix(x)];
+          throw x;
         }
-        throw x;
-      }
-      if (!st.ready) bad.push([name, st.detail, st.fix]);
-    }
+        return st.ready ? null : [name, st.detail, st.fix];
+      }),
+    );
+    const bad = rows.filter((r): r is [string, string, string | null] => r !== null);
     return bad;
   }
 
@@ -954,9 +964,11 @@ export class Flow {
       }
       e = (await this.ledger.get(e.id))!;
       const [e2, delivered, pending, notes] = await this.deliver(e, secret, pl.targets, proj, varName);
-      await this.ledger.update(e2.id, (x) => {
-        x.var = varName;
-      });
+      if (e2.var !== varName) { // a whole-ledger rewrite: only when the variable name actually changes
+        await this.ledger.update(e2.id, (x) => {
+          x.var = varName;
+        });
+      }
       return this.outcome("reused", site, e2, varName, delivered, pending, notes);
     }
     if (blocked.length) {

@@ -672,3 +672,18 @@ both("flow: Keychain off, write-only stores that succeed leave no Keychain copy"
   assertEquals([r.status, (await rows(w))[0].pointers.map((p: any) => p.store)], ["ok", ["gh-secret"]]);
   assertEquals(await keychainItems(w), {});
 }, { git: true });
+
+both("flow: a plain reuse does not rewrite the vault's facts, a new store does", async (w0) => {
+  const w = fw(w0);
+  const to = "env,op:vault=Work";
+  await get(w, { to });
+  const writes = async () => (await w.f.calls("op")).length;
+  assert((await writes()) > 0, "the mint writes the facts");
+  await get(w, { to }); // the first reuse may settle the facts once
+  const n0 = await writes();
+  await get(w, { to });
+  await get(w, { to });
+  assertEquals(await writes(), n0, "same key, same places: no vault write");
+  await get(w, { to: "env,op:vault=Home" });
+  assert((await writes()) > n0, "a new vault gets its facts");
+}, { git: true });
