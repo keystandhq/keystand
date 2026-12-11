@@ -12,12 +12,13 @@ function load({ tabUrl = "https://platform.example.com/keys", fetchImpl, script 
   // the person agreed to automation on welcome.html; the session already has its work tab (only open makes one)
   const store = { consent: { version: "automation-1" }, nextTabId: 7 };
   const calls = [];
+  const msg = { listener: null };
   const tab = { id: 7, windowId: 1, url: tabUrl, title: "Keys", status: "complete" };
   const chrome = {
     storage: { local: { get: async (k) => ({ [k]: store[k] }), set: async (o) => Object.assign(store, o), remove: async (k) => { delete store[k]; } } },
     action: { setBadgeText: (o) => calls.push(["badge", o.text]), setBadgeBackgroundColor: () => {}, getBadgeText: async () => "" },
     alarms: { create: () => {}, onAlarm: { addListener: () => {} } },
-    runtime: { onStartup: { addListener: () => {} }, onInstalled: { addListener: () => {} }, onMessage: { addListener: () => {} }, getManifest: () => ({ version: "0.2.0" }), id: "fakeid" },
+    runtime: { onStartup: { addListener: () => {} }, onInstalled: { addListener: () => {} }, onMessage: { addListener: (f) => { msg.listener = f; } }, getManifest: () => ({ version: "0.2.0" }), id: "fakeid" },
     identity: { getProfileUserInfo: async () => ({ email: "" }) },
     tabs: {
       get: async () => tab, create: async (o) => { calls.push(["create", o.url]); return tab; },
@@ -47,7 +48,7 @@ function load({ tabUrl = "https://platform.example.com/keys", fetchImpl, script 
   ctx.self = ctx;
   ctx.importScripts = (...files) => { for (const f of files) vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "extension", f), "utf8"), ctx, { filename: f }); };
   vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "extension", "background.js"), "utf8"), ctx, { filename: "background.js" });
-  return { ctx, calls, store, tab };
+  return { ctx, calls, store, tab, msg };
 }
 const session = { site: "example", domains: ["example.com"], loginPatterns: ["/login"] };
 const run = (b, job) => vm.runInContext("handleNextJob", b.ctx)(job);
@@ -461,4 +462,68 @@ test("mint once: a create click whose answer is lost (the page threw or navigate
     assert.strictEqual(mints, 1, `${v2 ? "v2" : "v1"}: the create button was pressed exactly once`);
     assert.ok(Date.now() - t0 < 8000, "stopped at once, not after a retry loop");
   }
+});
+
+test("messages: a content script (sender.tab set) can't start a run, paste a key, approve or change recipes; the popup can", async () => {
+  const b = load();
+  const ask = (m, sender) => new Promise((res) => { const sync = b.msg.listener(m, sender, res); if (sync === false) return; });
+  const fromPage = { id: "fakeid", tab: { id: 7 }, url: "https://evil.example.net/" };
+  for (const type of ["run", "manual-submit", "delete-recipe", "start-recording", "stop-recording", "approval-answer", "dismiss-error"]) {
+    const r = await ask({ type, site: "x", key: "k", tab: { id: 7, url: "https://x.example.com/" } }, fromPage);
+    assert.strictEqual(JSON.stringify(r), '{"ok":false}', type);
+  }
+  assert.ok(!b.calls.some((c) => c[0] === "create" || (c[0] === "exec" && c[2] === "doStep")), "nothing opened or clicked");
+  b.store.recipes = { x: { site: "x" } };
+  await ask({ type: "delete-recipe", site: "x" }, fromPage);
+  assert.ok(b.store.recipes.x, "a page can't delete a recipe");
+  const r = await ask({ type: "delete-recipe", site: "x" }, { id: "fakeid" }); // the popup: no tab
+  assert.strictEqual(r.ok, true);
+  assert.ok(!b.store.recipes.x);
+});
+
+// ---- the trusted path (settings trusted-defaults): sign in, then the steps, with no human step ----
+const TRUSTED = { sign_in: true, sign_up: true, accept_terms: true, email_codes: true, magic_links: true, sso_providers: ["google"], consent: "basic_only", trusted_clicks: "chooser", sso_popups: "on" };
+function signInSite(wall, press) {
+  let minted = false, b = null;
+  b = load({
+    script: {
+      looksLikeLogin: () => wall(b.tab.url),
+      signInPage: (arg) => (arg && arg.probe ? {} : press(b)),
+      listKeyRows: () => (minted ? [{ ids: ["data-key-id=k8f3a91"], display: "mk_ab...9z", text: "t" }] : []),
+      doStep: (step) => { if (wall(b.tab.url)) return { ok: false, why: "not found" }; if (step && step.mints) minted = true; return { ok: true }; },
+      readKey: () => (minted ? FAKE : null),
+      markPreMint: () => [],
+      pageAccount: () => null,
+      pageFingerprint: () => ({ n: minted ? 2 : 1 }),
+    },
+  });
+  return b;
+}
+const trustedGet = (b) => run(b, { cmd: "get", site: "example", args: { site: "example", label: "t", policy: TRUSTED,
+  recipe: { ...pinRecipe([{ action: "click", text: "Create", mints: true }, { action: "readKey", prefix: "mk_" }]), signIn: { sso: ["google"] } } } });
+
+test("trusted path: a sign-in that lands on an onboarding page is done; the start page decides, and the key is made", async () => {
+  let signedIn = false, presses = 0;
+  const b = signInSite(() => !signedIn, (b) => {
+    if (presses++) return { route: "none", outcome: "stopped", reason: "no-route" };
+    signedIn = true;
+    b.tab.url = "https://platform.example.com/onboarding"; // the site's welcome questionnaire after the sign-in
+    return { route: "sso", outcome: "clicked", provider: "google" };
+  });
+  const r = await trustedGet(b);
+  assert.ok(r.key, JSON.stringify(r));
+  assert.strictEqual(presses, 1, "one provider press");
+  assert.ok(r.signin.some((e) => e.line === "signin: sso ok"), JSON.stringify(r.signin.map((e) => e.line)));
+});
+
+test("trusted path: the start page asks to sign in again after the first sign-in (a console subdomain): signed in once more, then the key", async () => {
+  let presses = 0;
+  const b = signInSite((url) => url.endsWith("/keys") && presses < 2, (b) => {
+    presses++;
+    b.tab.url = "https://platform.example.com/dashboard";
+    return { route: "sso", outcome: "clicked", provider: "google" };
+  });
+  const r = await trustedGet(b);
+  assert.ok(r.key, JSON.stringify(r));
+  assert.strictEqual(presses, 2);
 });

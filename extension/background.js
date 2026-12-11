@@ -350,7 +350,15 @@ async function stopRecording({ site, envVar }) {
   return { ok: true, recipe, warning: saved.warning };
 }
 
+// What only the popup (an extension page with no tab) may ask: start a run, paste a key, change recipes or learn
+// mode. A content script in a page (recorder.js; or a compromised renderer speaking for it) has sender.tab set by
+// Chrome and gets {ok: false}; it may only report learn steps for its own recording tab (rec-step / rec-key).
+const POPUP_ONLY = new Set(["run", "manual-submit", "manual-dismiss", "delete-recipe", "start-recording", "stop-recording", "dismiss-error", "approval-answer", "stop-runs"]);
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (!msg || typeof msg !== "object" || (POPUP_ONLY.has(msg.type) && (!sender || sender.tab || (sender.id && sender.id !== chrome.runtime.id)))) {
+    reply({ ok: false });
+    return false;
+  }
   (async () => {
     if (msg.type === "rec-step" || msg.type === "rec-key") {
       const rec = await get("rec");
@@ -530,8 +538,12 @@ async function waitUrlChange(tabId, url, timeout = 8000) {
 }
 
 // Pages only the human should get past: sign-up questionnaires, age/terms confirmation.
-const HUMAN_ONLY = ["/onboarding", "/welcome", "/getting-started", "/verify-email", "/accept-terms"];
-const onLoginPage = (url, recipe) => [...(recipe.loginPatterns || DEFAULT_LOGIN), ...HUMAN_ONLY].some((p) => url.includes(p));
+// ONBOARDING: where a site lands a fresh sign-in; the sign-in itself is done there (trySignIn), and the run's next
+// navigation to its start page decides whether the site really insists on it (then it is the human's).
+const ONBOARDING = ["/onboarding", "/welcome", "/getting-started"];
+const HUMAN_ONLY = [...ONBOARDING, "/verify-email", "/accept-terms"];
+const onLoginPage = (url, recipe, onboarding = true) => [...(recipe.loginPatterns || DEFAULT_LOGIN), ...HUMAN_ONLY]
+  .some((p) => (onboarding || !ONBOARDING.includes(p)) && url.includes(p));
 
 // recipe.loginCookie: is the site's session cookie there? Presence only: the cookie objects never
 // leave this function and the value is never read, logged or sent. Needs the optional "cookies"
@@ -548,9 +560,9 @@ async function sessionCookiePresent(recipe) {
   } catch (_) { return null; }
 }
 
-async function isLoginPage(tabId, recipe) {
+async function isLoginPage(tabId, recipe, onboarding = true) {
   const t = await chrome.tabs.get(tabId);
-  if (onLoginPage(t.url, recipe)) return true;
+  if (onLoginPage(t.url, recipe, onboarding)) return true;
   if ((await sessionCookiePresent(recipe)) === false) return true;
   if (await inPage(tabId, looksLikeLogin).catch(() => false)) return true;
   // A full-page "we updated our terms, accept to continue" gate counts too (signin.js handles it, else the human).
@@ -929,7 +941,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
           await sleep(700);
           const st = await chrome.tabs.get(tabId).catch(() => null);
           if (!st) { say(route || "sso", "stopped", "page-error"); return false; }
-          if (st.status === "complete" && signInWhere(st.url, domains) === "site" && !(await isLoginPage(tabId, recipe).catch(() => true))) { signedIn(); say(route || "sso", "ok"); return true; }
+          if (st.status === "complete" && signInWhere(st.url, domains) === "site" && !(await isLoginPage(tabId, recipe, false).catch(() => true))) { signedIn(); say(route || "sso", "ok"); return true; }
         }
         say("sso", "stopped", "popup-closed");
         return false;
@@ -946,7 +958,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
     const where = signInWhere(t.url, domains);
     // After the profile's email went in, the next page asks for a code or says a link was sent, whatever its URL.
     const awaitingEmail = tried.email && !tried.code && !tried.link;
-    if (!popup && where === "site" && route && !awaitingEmail && !(await isLoginPage(tabId, recipe))) { signedIn(); say(route, "ok"); return true; }
+    if (!popup && where === "site" && route && !awaitingEmail && !(await isLoginPage(tabId, recipe, false))) { signedIn(); say(route, "ok"); return true; }
     // only = "popup" (an open popup adopted while the person signs in): nothing is pressed on the site's own page
     if (only === "popup" && !popup) { if (route) say("sso", "stopped", "popup-closed"); return false; }
     if (!where) { tracePage(tr, "off-domain"); say(route || "none", "stopped", "off-domain"); return false; }
@@ -1015,6 +1027,10 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
       if (t.url === tried.provUrl) { tried.provSame++; if (tr) tr.retries++; } else { tried.provUrl = t.url; tried.provSame = 1; }
     }
     if ((r.route === "chooser" || r.route === "consent") && r.outcome === "trusted" && r.needTrusted) {
+      // the one real click lands only on the provider page that was just checked (same tab, same URL): never on a
+      // page the tab moved to in between, and never on the site's own pages (CLAUDE.md: trusted input)
+      const now = await chrome.tabs.get(cur).catch(() => null);
+      if (!now || now.url !== t.url || where !== "provider" || !signInProvider(now.url)) { say(r.route, "stopped", "chooser-no-effect"); return false; }
       await trustedClick(cur, r.needTrusted);
       if (dbgAttached.has(cur)) { await chrome.debugger.detach({ tabId: cur }).catch(() => {}); dbgAttached.delete(cur); }
     }
@@ -1092,6 +1108,21 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
       popupWatch.delete(tabId);
       await inPage(tabId, signInPopupWatch, "off").catch(() => null);
     }
+  }
+}
+
+// Before the run's first step (nothing made yet): while the start page is a sign-in page, sign in (or wait for the
+// human) and open the start page again. A second pass covers a site whose sign-in lands on another sign-in (a console
+// subdomain asking again) or on an onboarding page the start page still redirects to; before, the steps then ran on
+// that page and failed. At most two passes; after that the steps run (and stop) as before.
+async function signInBeforeSteps(tabId, recipe, opts, tr) {
+  for (let pass = 0; pass < 2 && await isLoginPage(tabId, recipe); pass++) {
+    tracePage(tr, "login");
+    await signInOrWait(tabId, recipe, opts);
+    await chrome.tabs.update(tabId, { url: recipe.startUrl });
+    await sleep(300);
+    await waitLoaded(tabId);
+    await sleep(1200); // SPA login walls render after load
   }
 }
 
@@ -1249,13 +1280,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
   traceBind(tr, tab.id);
   let t = await waitLoaded(tab.id);
   await sleep(1200); // SPA login walls render after load
-  if (await isLoginPage(tab.id, recipe)) {
-    tracePage(tr, "login");
-    await signInOrWait(tab.id, recipe, opts);
-    await chrome.tabs.update(tab.id, { url: recipe.startUrl });
-    await sleep(300);
-    await waitLoaded(tab.id);
-  }
+  await signInBeforeSteps(tab.id, recipe, opts, tr);
   const mintAt = mintIndex(recipe);
   const read = recipe.steps.find((s) => s.action === "readKey") || {};
   const fromResponse = read.from === "response" && onDomain(read.urlPrefix, domains);
@@ -1515,13 +1540,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
   traceBind(tr, tab.id);
   await waitLoaded(tab.id);
   await sleep(1200);
-  if (await isLoginPage(tab.id, recipe)) {
-    tracePage(tr, "login");
-    await signInOrWait(tab.id, recipe, opts);
-    await chrome.tabs.update(tab.id, { url: recipe.startUrl });
-    await sleep(300);
-    await waitLoaded(tab.id);
-  }
+  await signInBeforeSteps(tab.id, recipe, opts, tr);
   const mintAt = KR6.mintIndexV2(recipe);
   const read = KR6.readOpV2(recipe);
   const fromResponse = read.from === "response" && onDomain(read.urlPrefix, domains);
