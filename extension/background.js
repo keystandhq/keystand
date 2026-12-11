@@ -1272,6 +1272,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
   const domains = recipeDomains(recipe);
   if (!onDomain(recipe.startUrl, domains)) throw new RunError("off-domain", "The recipe's start page isn't on its own domains", { step: -1, action: "start" });
   const tab = await chrome.tabs.create({ url: recipe.startUrl, active: true });
+  await trackJobTab(tab.id);
   // Mint reveals render on SPA timers, and Chrome throttles timers in unfocused windows: a reveal that
   // never renders reads as "no key appeared" even though the key was minted (Anthropic, Deepgram).
   await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
@@ -1419,6 +1420,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
   // Tab hygiene (native): a successful run closes its own job tab — the recipe's tidy-up step already
   // dismissed the reveal and the key is stored. A failed run keeps the tab: the CLI's "finish by hand"
   // message points the human at it.
+  jobTabs.delete(tab.id);
   await chrome.tabs.remove(tab.id).catch(() => {});
   return { key: found, account, newRows, sawBefore: !!after, rowDisplays, listUrl, signin: opts.signinLog || [] };
 }
@@ -1534,6 +1536,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
   const domains = recipeDomains(recipe);
   if (!onDomain(recipe.startUrl, domains)) throw new RunError("off-domain", "The recipe's start page isn't on its own domains", { step: -1, action: "start" });
   const tab = await chrome.tabs.create({ url: recipe.startUrl, active: true });
+  await trackJobTab(tab.id);
   // See runRecipeV1: a throttled (unfocused) window stalls the mint reveal's SPA timers.
   await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
   const tr = opts.trace || null;
@@ -1690,6 +1693,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
   // Tab hygiene (native): a successful run closes its own job tab — the recipe's tidy-up step already
   // dismissed the reveal and the key is stored. A failed run keeps the tab: the CLI's "finish by hand"
   // message points the human at it.
+  jobTabs.delete(tab.id);
   await chrome.tabs.remove(tab.id).catch(() => {});
   return { key: found, account, newRows, sawBefore: !!after, rowDisplays, listUrl, signin: opts.signinLog || [] };
 }
@@ -1986,6 +1990,93 @@ async function retry(fn, timeout) {
 // A tab a get/revoke job is using (jobTabs) is never adopted as a drive session's work tab, and jobs never run in a
 // work tab.
 const jobTabs = new Set();
+
+// ---- Tab hygiene (docs/tabs.md §6) --------------------------------------------------------------------------
+// Tabs Keystand opens must not pile up in the human's browser (2026-12-11: a recipe-collection run left dozens of
+// work tabs and failed-run tabs open; Chrome grew to 11 GB and the Mac swapped). Three rules:
+//   1. `session end` (or the session expiring) closes the session's work tab and the sign-in popups it opened.
+//   2. A failed get/mint run keeps its tab so the human can finish by hand, but only for JOB_KEEP_MS, and at most
+//      MAX_KEPT_JOBS of them at once (oldest go first).
+//   3. A work tab nobody has used for WORK_IDLE_MS goes (the helper's sessions idle out at 30 min), so even a
+//      crashed agent or a dead helper can't strand one.
+// A tab the human is looking at (active in the focused window) is spared for up to an hour. Never pinned tabs.
+// Tab ids restart with the browser, so the bookkeeping is wiped at browser start (otherwise a stored id could name
+// an unrelated tab of the human's).
+const JOB_KEEP_MS = 20 * 60e3;
+const WORK_IDLE_MS = 40 * 60e3;
+const MAX_KEPT_JOBS = 3;
+const WATCHED_GRACE_MS = 60 * 60e3;
+const workAtKey = (sid) => `workAt:${sid || ""}`;
+const touchWork = (sid) => chrome.storage.local.set({ [workAtKey(sid)]: Date.now() }).catch(() => {});
+async function trackJobTab(tabId) { // a get/mint run's tab: if the run fails the tab stays, until the reaper takes it
+  try {
+    const l = (await get("tabLedger")) || {};
+    l[String(tabId)] = { at: Date.now() };
+    await set("tabLedger", l);
+  } catch (_) { /* bookkeeping only */ }
+}
+async function closeWorkTab(sid) { // the session's work tab and the popups it opened; returns how many tabs closed
+  const id = await get(workKey(sid));
+  let n = 0;
+  if (id != null) {
+    for (const t of await chrome.tabs.query({}).catch(() => [])) {
+      if (t.openerTabId === id && t.id !== id && !t.pinned) { await chrome.tabs.remove(t.id).then(() => n++).catch(() => {}); }
+    }
+    await chrome.tabs.remove(id).then(() => n++).catch(() => {});
+  }
+  await chrome.storage.local.remove([workKey(sid), workAtKey(sid)]).catch(() => {});
+  return n;
+}
+let reaping = false;
+async function reapTabs() {
+  if (reaping) return { closed: 0 };
+  reaping = true;
+  let closed = 0;
+  try {
+    const now = Date.now();
+    const live = new Map();
+    for (const t of await chrome.tabs.query({}).catch(() => [])) live.set(t.id, t);
+    const win = await chrome.windows.getLastFocused().catch(() => null);
+    const watched = (t) => !!(t && t.active && win && win.focused && t.windowId === win.id);
+    // 2. failed-run tabs
+    const ledger = (await get("tabLedger")) || {};
+    let dirty = false;
+    const kept = [];
+    for (const [k, v] of Object.entries(ledger)) {
+      const t = live.get(Number(k));
+      if (!t) { delete ledger[k]; dirty = true; continue; } // the run closed it (success) or the human did
+      kept.push({ id: Number(k), t, age: now - (Number(v && v.at) || 0) });
+    }
+    kept.sort((x, y) => y.age - x.age); // oldest first
+    let n = kept.length;
+    for (const x of kept) {
+      const over = n > MAX_KEPT_JOBS && x.age > 2 * 60e3;
+      if (x.t.pinned || !(x.age > JOB_KEEP_MS || over)) continue;
+      if (watched(x.t) && x.age < WATCHED_GRACE_MS) continue;
+      await chrome.tabs.remove(x.id).then(() => { closed++; n--; delete ledger[String(x.id)]; dirty = true; }).catch(() => {});
+    }
+    if (dirty) await set("tabLedger", ledger);
+    // 3. idle work tabs
+    const all = await chrome.storage.local.get(null).catch(() => ({}));
+    for (const [k, v] of Object.entries(all || {})) {
+      if (typeof v !== "number" || !(k === "nextTabId" || k.startsWith("nextTab:"))) continue;
+      const sid = k === "nextTabId" ? null : k.slice(8);
+      const at = all[workAtKey(sid)];
+      if (typeof at !== "number") { await touchWork(sid); continue; } // age unknown: the clock starts now
+      const t = live.get(v);
+      if (!t) { await chrome.storage.local.remove([k, workAtKey(sid)]).catch(() => {}); continue; }
+      if (now - at <= WORK_IDLE_MS || t.pinned) continue;
+      if (watched(t) && now - at < WATCHED_GRACE_MS) continue;
+      closed += await closeWorkTab(sid);
+    }
+  } catch (_) { /* never let hygiene break the poll loop */ } finally { reaping = false; }
+  return { closed };
+}
+async function forgetTabState() { // browser start: tab ids are new, so every stored one is stale
+  const all = await chrome.storage.local.get(null).catch(() => ({}));
+  const dead = Object.keys(all || {}).filter((k) => k === "nextTabId" || k.startsWith("nextTab:") || k.startsWith("workAt:") || k === "tabLedger");
+  if (dead.length) await chrome.storage.local.remove(dead).catch(() => {});
+}
 let revokeBusy = false;
 
 
@@ -2297,9 +2388,10 @@ async function nextTab(sid = null, create = true) {
       if (jobTabs.has(t.id)) throw new RunError("wrong-tab", "The session's tab is being used by a get/revoke job; nothing was done");
       const owner = (await workTabIds()).get(t.id);
       if (owner != null && owner !== (sid || "")) throw new RunError("wrong-tab", "The session's tab belongs to another session; nothing was done");
+      await touchWork(sid);
       return t;
     }
-    if (t) return t; // a test double that answers any id
+    if (t) { await touchWork(sid); return t; } // a test double that answers any id
     await chrome.storage.local.remove(workKey(sid)).catch(() => {});
     if (!create) throw new RunError("tab-closed", "The session's tab was closed: keystand open <url> starts a new one");
   } else if (!create) {
@@ -2313,6 +2405,7 @@ async function nextTab(sid = null, create = true) {
     t = w.tabs[0];
   }
   await set(workKey(sid), t.id);
+  await touchWork(sid);
   return t;
 }
 
@@ -2952,6 +3045,10 @@ async function handleNextJob(job, trace = null) {
       const st2 = await sessionState(loaded, a.session);
       return { data: st2 === "ok" ? { status: "ok", url: loaded.url, title: loaded.title } : st2 === "login" ? LOGIN_WAIT : offTab(loaded) };
     }
+    case "endsession": { // `keystand session end`: the session's work tab goes with it (docs/tabs.md §6)
+      const sid = workOwner(a);
+      return { data: { closed: await closeWorkTab(sid) } };
+    }
     case "tabs":
     case "closetabs":
     case "tidytabs": {
@@ -3373,14 +3470,14 @@ if (chrome.tabs.onUpdated) {
 }
 
 chrome.alarms.create("poll", { periodInMinutes: 0.5 });
-chrome.alarms.onAlarm.addListener((a) => a.name === "poll" && pollNextLoop());
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === "poll") { pollNextLoop(); reapTabs(); } });
 chrome.runtime.onInstalled.addListener(async (details) => {
   // Earlier versions kept a copy of the recipe feed they fetched themselves; this one never fetches it.
   await chrome.storage.local.remove(["feed", "feedLastVersion"]).catch(() => {});
   await hookSites([]); // restore the on-demand content scripts for the sites already used
   if (details.reason === "install" || !(await consented())) chrome.tabs.create({ url: "welcome.html" });
 });
-chrome.runtime.onStartup.addListener(pollNextLoop);
+chrome.runtime.onStartup.addListener(() => { forgetTabState().finally(pollNextLoop); });
 chrome.runtime.onInstalled.addListener(pollNextLoop);
 pollNextLoop();
 paint();

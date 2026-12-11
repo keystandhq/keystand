@@ -493,11 +493,27 @@ export class Helper {
     return s;
   }
 
+  /** Tab hygiene (docs/tabs.md §6): ask the extension to close the session's work tab and the sign-in popups it
+   * opened. Best effort and short: with no extension connected it returns at once, and the extension's own idle
+   * reaper is the backstop. */
+  async closeSessionTab(s: Session): Promise<void> {
+    try {
+      const rt = await this.route(s.profile ?? null, s.site);
+      if (rt.error || !rt.target) return;
+      await this.dispatch("endsession", { session: this.sessionArg(s) }, {
+        profile: rt.target,
+        site: s.site,
+        seconds: 10,
+      });
+    } catch { /* best effort */ }
+  }
+
   session(id: unknown): Session | null {
     const sid = typeof id === "string" && id ? id.toLowerCase() : this.current; // names are stored lowercase
     const s = sid ? this.sessions.get(sid) : undefined;
     if (!s) return null;
     if (Date.now() > s.expires) {
+      void this.closeSessionTab(s); // an idle-expired session must not strand its tab (the extension also reaps idle ones)
       this.sessions.delete(s.id);
       if (this.current === s.id) this.current = null;
       return null;
@@ -835,6 +851,7 @@ export class Helper {
       }
       case "/session/end": {
         const s = this.session(b.session);
+        if (s) await this.closeSessionTab(s); // tab hygiene: the work tab goes with the session (docs/tabs.md §6)
         if (s) this.sessions.delete(s.id);
         if (s && this.current === s.id) this.current = null;
         return json(200, { ok: true, ended: s ? s.id : null });
