@@ -946,6 +946,50 @@
       "evidence": [
         "https://friendli.ai/suite/setting/keys"
       ]
+    },
+    "bytez": {
+      "domains": [
+        "api.bytez.com",
+        "bytez.com",
+        "docs.bytez.com"
+      ],
+      "reviewed": "2026-12-11",
+      "evidence": [
+        "https://bytez.com/auth"
+      ]
+    },
+    "nlpcloud": {
+      "domains": [
+        "api.nlpcloud.io",
+        "nlpcloud.com"
+      ],
+      "reviewed": "2026-12-11",
+      "evidence": [
+        "https://nlpcloud.com/home/register"
+      ]
+    },
+    "kilo": {
+      "domains": [
+        "api.kilo.ai",
+        "app.kilo.ai",
+        "kilo.ai"
+      ],
+      "reviewed": "2026-12-11",
+      "evidence": [
+        "https://kilo.ai/"
+      ]
+    },
+    "upstage": {
+      "domains": [
+        "accounts.upstage.ai",
+        "api.upstage.ai",
+        "console.upstage.ai",
+        "upstage.ai"
+      ],
+      "reviewed": "2026-12-11",
+      "evidence": [
+        "https://console.upstage.ai/api-keys"
+      ]
     }
   }
 }

@@ -3015,6 +3015,72 @@
           "result": "Google SSO rejected: 'Invalid code or no valid email associated with Google, Microsoft or GitHub'. Email-code flow requires typing the email address, which drive refuses; skipped."
         }
       ]
+    },
+    "bytez": {
+      "endToEnd": "no",
+      "signIn": [
+        "google",
+        "github"
+      ],
+      "signUp": [
+        "google",
+        "github"
+      ],
+      "blockers": [
+        "popup"
+      ],
+      "humanSteps": [
+        "Sign-in uses a popup-based Google/Discord/GitHub OAuth (Firebase auth); the extension cannot drive the popup, so the human signs in"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Clicking 'Sign in with Google' twice had no effect in the tab (popup OAuth, sso-no-effect); skipped."
+        }
+      ]
+    },
+    "nlpcloud": {
+      "endToEnd": "no",
+      "signIn": [
+        "password"
+      ],
+      "signUp": [],
+      "blockers": [
+        "signups-closed"
+      ],
+      "humanSteps": [
+        "At capacity; join the waiting list by emailing support"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Register page: 'NLP Cloud is at maximum capacity and cannot accept new users for the moment' (waiting list by email)."
+        }
+      ]
+    },
+    "kilo": {
+      "endToEnd": "no",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [
+        "popup"
+      ],
+      "humanSteps": [
+        "Sign-in redirects to an authentication domain that is not in the site's registry (add it once identified)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Sign-in flow: kilo.ai -> app.kilo.ai/api/auth/uts/start ('Continue to Kilo') -> opens auth on an unidentified host (popup/redirect outside known subdomains); extension refuses to drive unknown auth hosts. Human needed to identify the auth domain."
+        }
+      ]
     }
   }
 }
