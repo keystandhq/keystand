@@ -1080,6 +1080,59 @@
       "evidence": [
         "https://app.vlm.run/dashboard/settings/api-keys"
       ]
+    },
+    "inception": {
+      "domains": [
+        "api.inceptionlabs.ai",
+        "platform.inceptionlabs.ai",
+        "inceptionlabs.ai"
+      ],
+      "reviewed": "2026-12-11",
+      "evidence": [
+        "https://platform.inceptionlabs.ai/auth/login"
+      ]
+    },
+    "routeway": {
+      "domains": [
+        "api.routeway.ai",
+        "routeway.ai"
+      ],
+      "reviewed": "2026-12-11",
+      "evidence": [
+        "https://routeway.ai/"
+      ]
+    },
+    "mixlayer": {
+      "domains": [
+        "api.mixlayer.ai",
+        "console.mixlayer.com",
+        "mixlayer.ai",
+        "mixlayer.com"
+      ],
+      "reviewed": "2026-12-11",
+      "evidence": [
+        "https://console.mixlayer.com/sign-up"
+      ]
+    },
+    "llmtr": {
+      "domains": [
+        "api.llmtr.com",
+        "llmtr.com"
+      ],
+      "reviewed": "2026-12-11",
+      "evidence": [
+        "https://llmtr.com/"
+      ]
+    },
+    "llmkiwi": {
+      "domains": [
+        "api.llm.kiwi",
+        "llm.kiwi"
+      ],
+      "reviewed": "2026-12-11",
+      "evidence": [
+        "https://llm.kiwi/api-keys"
+      ]
     }
   }
 }

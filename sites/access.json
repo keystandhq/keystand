@@ -3154,6 +3154,140 @@
           "result": "DNS dead; skipped."
         }
       ]
+    },
+    "inception": {
+      "endToEnd": "no",
+      "signIn": [
+        "google",
+        "github",
+        "password"
+      ],
+      "signUp": [],
+      "blockers": [
+        "signups-closed"
+      ],
+      "humanSteps": [
+        "Only existing accounts can sign in; new API sign-ups are closed"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Login page: 'New sign-ups for the Inception API are closed. Existing accounts can still sign in.' Google login refused for a fresh account."
+        }
+      ]
+    },
+    "uncensoredlabs": {
+      "endToEnd": "no",
+      "signIn": [],
+      "signUp": [],
+      "blockers": [
+        "site-down"
+      ],
+      "humanSteps": [
+        "uncensoredlabs.com and api.uncensoredlabs.com do not resolve; www is an unrelated auctions site"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "DNS dead / wrong site; skipped."
+        }
+      ]
+    },
+    "ovh": {
+      "endToEnd": "no",
+      "signIn": [],
+      "signUp": [],
+      "blockers": [
+        "password-only"
+      ],
+      "humanSteps": [
+        "OVHcloud account is email+password (no SSO) and account creation requires a postal address"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "auth.ca.ovhcloud.com shows Account ID/email + Password only; account creation requires address. Skipped."
+        }
+      ]
+    },
+    "routeway": {
+      "endToEnd": "no",
+      "signIn": [
+        "google",
+        "discord",
+        "github",
+        "email"
+      ],
+      "signUp": [
+        "google",
+        "discord",
+        "github",
+        "email"
+      ],
+      "blockers": [
+        "popup"
+      ],
+      "humanSteps": [
+        "Sign-in buttons open an OAuth popup the extension cannot drive"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Continue with Google disables the dialog and waits on a popup; sso-no-effect in the tab."
+        }
+      ]
+    },
+    "mixlayer": {
+      "endToEnd": "no",
+      "signIn": [
+        "google",
+        "github",
+        "email"
+      ],
+      "signUp": [
+        "google",
+        "github",
+        "email"
+      ],
+      "blockers": [
+        "popup"
+      ],
+      "humanSteps": [
+        "Sign-up OAuth opens a popup the extension cannot drive"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Google button disables the dialog waiting on a popup; no navigation in the tab."
+        }
+      ]
+    },
+    "llmtr": {
+      "endToEnd": "no",
+      "signIn": [
+        "email-code"
+      ],
+      "signUp": [
+        "email-code"
+      ],
+      "blockers": [
+        "password-only"
+      ],
+      "humanSteps": [
+        "Sign-up is email + one-time code; the human must type their email (drive refuses typing emails) and read the code"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Site states: 'Email ve tek kullan\u0131ml\u0131k do\u011frulama koduyla kay\u0131t olun' (register with email + one-time code)."
+        }
+      ]
     }
   }
 }
