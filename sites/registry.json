@@ -380,7 +380,6 @@
         "together.ai",
         "together.xyz"
       ],
-      "reviewed": "2026-12-10",
       "evidence": [
         "https://docs.together.ai/docs/quickstart",
         "https://api.together.ai/settings/api-keys",
@@ -1222,7 +1221,6 @@
         "app.axiom.co",
         "axiom.co"
       ],
-      "reviewed": "2026-12-10",
       "evidence": [
         "https://app.axiom.co/",
         "recipes/axiom.json (lifecycle, live 2026-12-10)"
@@ -1234,7 +1232,6 @@
         "dashboard.workos.com",
         "workos.com"
       ],
-      "reviewed": "2026-12-10",
       "evidence": [
         "https://dashboard.workos.com/api-keys",
         "recipes/workos.json (minted, live 2026-12-10)"
