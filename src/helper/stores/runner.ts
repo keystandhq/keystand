@@ -22,7 +22,7 @@ export class Result {
     public out: Uint8Array,
     public err: Uint8Array,
     public timedOut: boolean,
-    private secrets: SecretLike[] = [],
+    readonly secrets: SecretLike[] = [],
   ) {}
   text(): string {
     return dec.decode(this.out);
