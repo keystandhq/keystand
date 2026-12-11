@@ -33,6 +33,8 @@ What each file and folder holds. CLAUDE.md has the short map.
   [indraneelk/keystand-recipes](https://github.com/indraneelk/keystand-recipes) at the commit `recipes.lock.json` pins,
   made by `deno task recipes` (`tools/recipes.ts`; [recipes.md](recipes.md#where-recipes-live)). `recipes/*.json`
   (CC-BY-4.0, `recipes/LICENSE`). Format in [recipes.md](recipes.md); `schema/recipe.schema.json` is a reference, `keystand recipe lint` is authoritative.
+- `README.md`: the short front page for people. `docs/guide.md` (using Keystand day to day), `docs/upgrading.md` (the
+  Keyrack/KeyGal renames) and `docs/history.md` (the 2026-12-03 notes) hold what the README used to.
 - `docs/store-listing.md`: the Chrome Web Store listing: single purpose, a justification per manifest permission (tested against the manifest), data-use answers, reviewer test instructions.
 - `tools/` (Deno scripts unless noted; each has a `deno task`): `recipes.ts` (`recipes`; puts the locked keystand-recipes commit in `recipes/`, `update` moves the lock),
   `pii_check.ts` (`pii`; the pre-commit hook; also checks the `recipes/` clone),
