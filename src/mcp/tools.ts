@@ -27,6 +27,8 @@ export interface ToolCtx {
   /** loads a brief for keystand_info */
   brief: (site: string) => Promise<Obj | null>;
   profile?: string | null;
+  /** the project folder the agent works in (default: this process's cwd): its .keystand.json may tighten a setting */
+  cwd?: string | null;
   /** Phase 4: run a keystand command in-process with --json and capture its JSON (src/cli/phase4.ts,
    * src/cli/lifecycle.ts). Absent in tests that only exercise the helper tools. */
   cli?: (
@@ -65,6 +67,13 @@ const ok = (result: Obj, isError = false) => ({ result, isError });
 
 /** HTTP answer from the helper -> tool result (4xx/5xx and status "error" are tool errors, not protocol errors). */
 async function helper(c: ToolCtx, method: string, path: string, body?: unknown) {
+  // every POST carries the project folder, as the CLI's do: the helper computes a setting (mint/revoke/delete-click
+  // approval, recipe review, sign-in) with the project's .keystand.json, which may only tighten it. Without it a tool
+  // call got the global value where the same CLI command got the project's stricter one.
+  if (method === "POST" && body && typeof body === "object" && !Array.isArray(body) && !("cwd" in body)) {
+    const cwd = c.cwd ?? Deno.cwd();
+    if (cwd.startsWith("/")) body = { ...body, cwd };
+  }
   const [st, data] = await c.call(method, path, body);
   if (st === 0) {
     return ok({
