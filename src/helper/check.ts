@@ -105,6 +105,13 @@ export function preExpandForExtension(
   return [{ ...recipe, check: { ...chk, url, value } }, null];
 }
 
+/** Is the (already expanded) check.url on the recipe's own domains? The helper asks this before a key goes into a
+ * `check` job for the extension, as checkKey does before its own request: an env ref in the URL may have moved the
+ * host, and a dev-tier recipe isn't linted. */
+export function checkUrlOnDomains(recipe: Obj | null | undefined): boolean {
+  return !!recipe?.check && urlOn(String(recipe.check.url ?? ""), recipeDomains(recipe));
+}
+
 /** check.headers as sent: only when they pass the lint rule (literal, allowlisted names); else none at all. */
 export function checkExtraHeaders(chk: Obj | null | undefined): Record<string, string> {
   const h = chk?.headers;

@@ -26,7 +26,7 @@ import { CONFIRM_TYPE_RE, renderRowText } from "../core/recipe/lint_v1.ts";
 import { human, result } from "../core/result.ts";
 import { Flow, MintFailed, Project } from "./flow.ts";
 import { Secret, StoreError } from "./stores/base.ts";
-import { checkHostBaked, checkKey, preExpandForExtension } from "./check.ts";
+import { checkHostBaked, checkKey, checkUrlOnDomains, preExpandForExtension } from "./check.ts";
 import {
   type Driver,
   jobMinEngine,
@@ -104,6 +104,7 @@ export async function checkWith(h: Helper, recipe: any, key: string, site: strin
     h.log(preWhy!);
     return null;
   }
+  if (!checkUrlOnDomains(pre)) return null; // never hand a key to a check off the recipe's own domains
   const r = await h.dispatch("check", { recipe: pre, key }, { profile: rt.target, site, seconds: 30 });
   return r.error ? null : r.data?.valid ?? null;
 }
@@ -574,6 +575,7 @@ export async function revokeWith(
       }, {
         setting: "revoke_approval",
         trusted: (m) => revokeTrusted(e, m),
+        profile: revokeProfile(h, e),
         cwd: typeof b.cwd === "string" && b.cwd.startsWith("/") ? b.cwd : null,
       });
       if (ok.ok) {
@@ -630,6 +632,13 @@ export async function revokeWith(
   }
 }
 
+/** The Chrome profile a key's revoke job is sent to: the one that made the key, while it is connected (else the
+ * routing decides). The revoke_approval that governs the revoke is this profile's (docs/settings.md: computed for the
+ * profile that runs the job), and its popup is where the Approve card shows. */
+export function revokeProfile(h: Helper, e: Obj): string | null {
+  return typeof e?.profile === "string" && h.connected().includes(e.profile) ? e.profile : null;
+}
+
 /** The row-scoped revoke job and the cleanup (the gate has already passed). */
 export async function revokeOnSite(
   h: Helper,
@@ -663,7 +672,7 @@ async function revokeOnSiteRun(
       key: flags,
     }];
   }
-  let want = typeof e.profile === "string" && h.connected().includes(e.profile) ? e.profile : null;
+  let want = revokeProfile(h, e);
   const rt = await h.route(want, e.site, null);
   if (rt.error) return [409, { error: rt.error, kind: rt.kind, profiles: rt.candidates }];
   want = rt.target;
@@ -887,7 +896,12 @@ export async function approveRoute(h: Helper, b: Obj): Promise<Res> {
         e.hint ? ` (${e.hint})` : ""
       }`,
       detail: "Keystand didn't make this key.",
-    }, { setting: "revoke_approval", trusted: (m) => m === "trusted" });
+    }, {
+      setting: "revoke_approval",
+      trusted: (m) => m === "trusted",
+      profile: revokeProfile(h, e),
+      cwd: typeof b.cwd === "string" && b.cwd.startsWith("/") ? b.cwd : null, // a project may tighten it
+    });
     if (ok.ok && ok.by) {
       await fl.addEvent(e.id, "revoke approved by setting", `(${ok.by}) ${action}`).catch(() => {});
     }
