@@ -47,8 +47,12 @@ async function userRecipeOk(f: string, r: unknown, warn: (m: string) => void): P
 
 const verifiedCache = new Map<string, Obj | null>();
 
-async function loadVerified(path: string, warn: (m: string) => void): Promise<Obj | null> {
-  if (!feedEnabled()) return null;
+async function loadVerified(
+  path: string,
+  warn: (m: string) => void,
+  trusted?: Record<string, string>,
+): Promise<Obj | null> {
+  if (!feedEnabled(trusted)) return null;
   let data: Uint8Array, sig: Uint8Array;
   try {
     data = await fs.readBytes(path);
@@ -56,10 +60,10 @@ async function loadVerified(path: string, warn: (m: string) => void): Promise<Ob
   } catch {
     return null;
   }
-  const k = path + ":" + data.length + ":" + sig.length;
+  const k = path + ":" + data.length + ":" + sig.length + (trusted ? ":" + JSON.stringify(trusted) : "");
   if (!verifiedCache.has(k)) {
     try {
-      verifiedCache.set(k, await verifyBundle(data, sig));
+      verifiedCache.set(k, await verifyBundle(data, sig, trusted));
     } catch (e) {
       warn(`keystand: ignoring ${path}: ${(e as FeedError).message}`);
       verifiedCache.set(k, null);
@@ -68,12 +72,13 @@ async function loadVerified(path: string, warn: (m: string) => void): Promise<Ob
   return verifiedCache.get(k)!;
 }
 
-export async function officialBundles(p: Places): Promise<[string, Obj][]> {
+/** `trusted`: other pinned feed keys (tests only; default TRUSTED_KEYS). */
+export async function officialBundles(p: Places, trusted?: Record<string, string>): Promise<[string, Obj][]> {
   const warn = p.warn ?? (() => {});
   const out: [string, Obj][] = [];
-  const feed = await loadVerified(join(p.feedDir, "recipes.json"), warn);
+  const feed = await loadVerified(join(p.feedDir, "recipes.json"), warn, trusted);
   if (feed) out.push(["feed", feed]);
-  const bundled = p.bundled ? await loadVerified(p.bundled, warn) : null;
+  const bundled = p.bundled ? await loadVerified(p.bundled, warn, trusted) : null;
   if (bundled) out.push(["bundled", bundled]);
   return out.sort((a, b) => b[1].version - a[1].version);
 }

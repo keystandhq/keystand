@@ -58,6 +58,13 @@ keystand copy <id|label|VAR|--all> --from S --to T [--migrate] [--include-untrac
 keystand up [--dry-run] [--json] [--new]   # get every site in .keystand.json: reuse pass, one readiness gate, then mints
 keystand stores [--json]                # every store: installed / ready / mode, one next action per line
 keystand doctor [--json]               # helper, extension, config, Keychain, stores, pending work
+                                     # (+ one warning when a newer CLI is released, with the update command)
+keystand update [--json]               # this CLI and each connected extension against the latest released versions
+                                     # (the signed feed's `release` block; the helper's GET /version), the one
+                                     # command that updates this install (brew upgrade keystand | npm install -g
+                                     # keystand | the curl installer | git pull [&& deno task compile]) and the
+                                     # restart-the-helper reminder. Downloads and runs nothing; exit 0.
+                                     # --json: keystand.result/1 + `versions` (keystand.versions/1)
 keystand settings [--json] [--profile EMAIL]   # every setting (sign-in and approvals): effective value and where each
                                      # came from (default / global / profile / project); no --profile: global + each profile's own
 keystand settings set <name> <value> [--profile EMAIL]   # sign_in, sign_up, accept_terms, email_codes, magic_links on|off;

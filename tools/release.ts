@@ -19,6 +19,9 @@
 //   deno task release keygen [--key-file F] [--key-id keystand-release-2]   a new release key (seed never printed)
 //   deno task release pins [--key-file F]            every derived form of the pinned key(s) (install.sh, SECURITY.md)
 //   deno task release version                        print the version
+//   deno task release latest [--cli X.Y.Z] [--extension X.Y.Z] [--min-cli X.Y.Z] [--min-extension X.Y.Z]
+//       write release/latest.json (default: deno.json and manifest versions) AFTER the release is published; the
+//       next signed feed carries it as `release`, which the update card and `keystand update` compare against
 //
 // The version's one source of truth is deno.json "version" (tools/compile.ts VERSION); a release tag is v<version>.
 // docs/release.md is the launch checklist; SECURITY.md "Verifying Keystand" is the user's side.
@@ -26,6 +29,7 @@ import { compileOne, OUT, VERSION } from "./compile.ts";
 import { sourceDateEpoch, tarGz, walk, zipSorted } from "./archive.ts";
 import * as fs from "../src/core/fs.ts";
 import { FeedError } from "../src/core/feed.ts";
+import { parseRelease } from "../src/core/update.ts";
 import { keygen, loadKeyFile } from "./feed_publish.ts";
 import { keyForms, RELEASE_KEYS, releaseKeyFromEnv, signSums, verifySums } from "./release_sign.ts";
 
@@ -314,6 +318,30 @@ async function npm(out: string, unsigned: boolean) {
   console.log(`staged ${Object.keys(optional).length + 1} npm packages in ${dest}`);
 }
 
+/** release/latest.json: the versions the signed feed announces as released (src/core/update.ts parseRelease), for the
+ * update card and `keystand update`. Run only after the release is published (docs/release.md). Defaults: deno.json's
+ * version and extension/manifest.json's; a prerelease is refused (GitHub's "latest" skips them). Returns the text. */
+export async function writeLatest(
+  root: string,
+  o: { cli?: string; extension?: string; minCli?: string; minExtension?: string } = {},
+): Promise<string> {
+  const manifest = JSON.parse(await Deno.readTextFile(`${root}extension/manifest.json`));
+  const block: Record<string, string> = { cli: o.cli ?? VERSION, extension: o.extension ?? String(manifest.version) };
+  if (o.minCli) block.minCli = o.minCli;
+  if (o.minExtension) block.minExtension = o.minExtension;
+  const r = parseRelease(block);
+  if (!r) {
+    throw new FeedError(
+      `not a valid release block: ${JSON.stringify(block)} (cli X.Y.Z without a -suffix, extension 1-4 numbers, ` +
+        "each minimum at most its latest)",
+    );
+  }
+  const text = JSON.stringify(r, null, 2) + "\n";
+  await Deno.mkdir(`${root}release`, { recursive: true });
+  await Deno.writeTextFile(`${root}release/latest.json`, text);
+  return text;
+}
+
 function flag(name: string): string | undefined {
   const i = Deno.args.indexOf(name);
   return i >= 0 ? Deno.args[i + 1] : undefined;
@@ -329,7 +357,23 @@ if (import.meta.main) {
     for (const t of targets) if (!TARGETS[t]) throw new Error(`unknown target ${t} (${Object.keys(TARGETS)})`);
     await build(out, targets);
   } else if (cmd === "sums") console.log(await writeSums(out));
-  else if (["sign", "verify", "keygen", "pins", "formula", "npm"].includes(cmd)) {
+  else if (cmd === "latest") {
+    try {
+      const text = await writeLatest(ROOT, {
+        cli: flag("--cli"),
+        extension: flag("--extension"),
+        minCli: flag("--min-cli"),
+        minExtension: flag("--min-extension"),
+      });
+      console.log(
+        `wrote release/latest.json:\n${text}Commit it, then build, sign and publish the feed (deno task feed).`,
+      );
+    } catch (e) {
+      if (!(e instanceof FeedError)) throw e;
+      console.error(`release: ${e.message}`);
+      Deno.exit(1);
+    }
+  } else if (["sign", "verify", "keygen", "pins", "formula", "npm"].includes(cmd)) {
     const keyFile = flag("--key-file");
     const unsigned = Deno.args.includes("--unsigned");
     try {
@@ -360,7 +404,7 @@ if (import.meta.main) {
     }
   } else {
     console.error(
-      "usage: deno task release [build|sums|sign|verify|formula|npm|keygen|pins|version] [--targets a,b] [--out DIR]",
+      "usage: deno task release [build|sums|sign|verify|formula|npm|keygen|pins|latest|version] [--targets a,b] [--out DIR]",
     );
     Deno.exit(2);
   }

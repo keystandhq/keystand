@@ -1193,6 +1193,17 @@ export const REF: Record<string, Ref> = {
     exit: [["0", "Nothing failed (warnings may remain)."], ["1", "Something failed."]],
     related: ["stores", "sync", "serve"],
   },
+  update: {
+    group: "doctor",
+    summary:
+      "Is a newer Keystand CLI or extension released? Prints this version, the latest, the one command that updates this install (Homebrew, npm, the install script or a git checkout) and the reminder to restart the helper. It downloads and runs nothing.",
+    about:
+      "The latest versions come from the signed recipe feed the helper already checks; the running helper adds the extensions connected to it. The extension's popup shows the same as a card.",
+    flags: [J],
+    examples: [["keystand update"], ["keystand update --json", "keystand.result/1 with a `versions` object"]],
+    exit: [["0", "Always (it only reports)."]],
+    related: ["doctor", "serve", "reload"],
+  },
   reload: {
     group: "doctor",
     summary:
