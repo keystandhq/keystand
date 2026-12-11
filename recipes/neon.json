@@ -2,61 +2,68 @@
   "site": "neon",
   "domains": [
     "neon.tech",
+    "console.neon.tech",
     "neon.com"
   ],
   "envVar": "NEON_API_KEY",
   "startUrl": "https://console.neon.tech/app/settings#api-keys",
   "keysPage": "https://console.neon.tech/app/settings#api-keys",
   "loginPatterns": [
-    "/realms/",
     "/login",
     "/signup",
-    "accounts.google.com"
+    "accounts.google.com",
+    "github.com/login"
   ],
   "steps": [
     {
       "action": "click",
       "selector": null,
-      "text": "Create new API key"
+      "text": "Create new API key",
+      "note": "Opens Create new API key modal on console.neon.tech"
     },
     {
       "action": "fill",
-      "selector": "input[name=\"name\"]",
-      "value": "{label}"
+      "selector": "[role='dialog'] input[name='name'], [role='dialog'] input[type='text'], input[placeholder*='name']",
+      "value": "{label}",
+      "note": "Key name input"
     },
     {
       "action": "click",
       "selector": null,
       "text": "Create",
       "mints": true,
-      "note": "Dialog button (dialog buttons are preferred)."
+      "note": "Mints API key and displays napi_ token in modal dialog"
     },
     {
       "action": "readKey",
       "prefix": "napi_",
-      "selector": null
+      "selector": null,
+      "note": "Extracts napi_ token from dialog"
     }
   ],
   "check": {
-    "url": "https://console.neon.tech/api/v2/users/me",
+    "url": "https://console.neon.tech/api/v2/projects",
     "header": "Authorization",
     "value": "Bearer {key}",
-    "note": "free; bogus 401"
+    "note": "GET /api/v2/projects with Bearer token; 200 on valid, 401 on invalid"
   },
   "revoke": {
     "rowText": "{label} ({last4})",
-    "rowButton": "Actions",
-    "rowButtonSelector": "button[aria-label*='Actions']",
+    "rowButton": "Actions for api key",
+    "rowButtonSelector": "button",
     "menuItem": "Revoke key",
     "nativeConfirm": null,
     "confirmButton": "Revoke",
-    "note": "2026-12-09 live: row Actions button has 'Revoke key'; confirm dialog 'Revoke API key' with Revoke button. Proven: key revoked, row confirmed gone."
+    "note": "Row button 'Actions for api key <label>' opens menu -> 'Revoke key' -> confirm modal -> button 'Revoke'. Row confirmed removed."
   },
-  "learnedBy": "agent",
-  "learnedAt": "2026-12-05T00:00:00Z",
+  "learnedBy": "maintainer",
+  "learnedAt": "2026-12-11T00:00:00Z",
   "verified": {
     "level": "lifecycle",
-    "at": "2026-12-09",
-    "notes": "Full lifecycle live: Google SSO, created API key (napi_ prefix, shown once), check valid (api endpoint), revoked via row Actions > Revoke key > confirm Revoke, row confirmed gone."
-  }
+    "at": "2026-12-11",
+    "notes": "Full lifecycle live: Google SSO on console.neon.tech, navigated to Account settings > Personal API keys, created key with napi_ prefix, delivered to Keychain and .env, verified check against console.neon.tech/api/v2/projects, revoked via menu > Revoke key > confirm Revoke, row confirmed removed."
+  },
+  "docs": [
+    "https://neon.tech/docs/reference/api-reference"
+  ]
 }

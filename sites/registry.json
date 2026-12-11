@@ -267,13 +267,13 @@
     },
     "neon": {
       "domains": [
-        "neon.tech",
-        "neon.com"
+        "console.neon.tech",
+        "neon.com",
+        "neon.tech"
       ],
-      "reviewed": "2026-12-05",
+      "reviewed": "2026-12-11",
       "evidence": [
-        "https://neon.com/docs/manage/api-keys",
-        "recipes/neon.json (agent-verified: minted)"
+        "https://console.neon.tech/app/settings#api-keys"
       ]
     },
     "openai": {
