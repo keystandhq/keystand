@@ -29,9 +29,15 @@ What each file and folder holds. CLAUDE.md has the short map.
   - `trace.js`: a run's trace for the CLI's anonymous usage event (docs/telemetry.md): page kinds from a fixed list (`TRACE_PAGES` = `PAGE_KINDS` in `src/core/telemetry_schema.ts`), the sign-in route, the stop reason, milliseconds waiting for mail and for the person, step and repeat counts; `signInPageHints` (in-page: sign-up page? code boxes? two booleans). Only for jobs from the paired 8798 helper (get, revoke, signin), sent to it with the job's answer. Node-testable (`tests/trace.test.js`).
   - `probe.js`: pure decisions for the profile scan (`classifyProbe`, `matchesLogin`, `sensitiveHost`); `background.js` does the tab/cookie work in `probeSite`. Engine 5.
   - `recipes.json(.sig)` (optional, not committed yet): a verified feed snapshot for releases (`keystand recipe pull --snapshot extension/`). Missing is fine.
-- `recipes/*.json`: the first-party library (CC-BY-4.0, `recipes/LICENSE`). Format in [recipes.md](recipes.md); `schema/recipe.schema.json` is a reference, `keystand recipe lint` is authoritative.
+- `recipes/` (not tracked, gitignored): the first-party library, a clone of
+  [indraneelk/keystand-recipes](https://github.com/indraneelk/keystand-recipes) at the commit `recipes.lock.json` pins,
+  made by `deno task recipes` (`tools/recipes.ts`; [recipes.md](recipes.md#where-recipes-live)). `recipes/*.json`
+  (CC-BY-4.0, `recipes/LICENSE`). Format in [recipes.md](recipes.md); `schema/recipe.schema.json` is a reference, `keystand recipe lint` is authoritative.
+- `README.md`: the short front page for people. `docs/guide.md` (using Keystand day to day), `docs/upgrading.md` (the
+  Keyrack/KeyGal renames) and `docs/history.md` (the 2026-12-03 notes) hold what the README used to.
 - `docs/store-listing.md`: the Chrome Web Store listing: single purpose, a justification per manifest permission (tested against the manifest), data-use answers, reviewer test instructions.
-- `tools/` (Deno scripts unless noted; each has a `deno task`): `pii_check.ts` (`pii`; the pre-commit hook),
+- `tools/` (Deno scripts unless noted; each has a `deno task`): `recipes.ts` (`recipes`; puts the locked keystand-recipes commit in `recipes/`, `update` moves the lock),
+  `pii_check.ts` (`pii`; the pre-commit hook; also checks the `recipes/` clone),
   `schema_check.ts` + `jsonschema.ts` (`schema`; a zero-dependency JSON Schema validator), `access_check.ts`
   (`access`; validates `sites/access.json`, [access.md](access.md)), `build_legal.ts` (`legal`; `legal/*.md` ->
   `extension/privacy.html`, `terms.html`), `feed_publish.ts` (`feed`; bundle + sign in one step) and
@@ -53,7 +59,8 @@ What each file and folder holds. CLAUDE.md has the short map.
   strings). `tests/live/`: opt-in live store tests. `tests/e2e/`: the click lab (dev-only Playwright).
 - `skills/keystand/SKILL.md`: the agent skill; `keystand skill-md` prints it (embedded as `src/generated/skill.ts` by `deno task compile`).
 - `docs/stores-plan.md`: stores, `where`, `rotate` (the plan they were built from, with the capability table).
-- `.github/`: `publish.yml` (recipe feed), `release.yml` (tag -> draft release), `site.yml` (Cloudflare Pages deploy), issue forms (recipe-submission, broken-recipe, request-site), PR template.
+- `.github/`: `release.yml` (tag -> draft release), `site.yml` (Cloudflare Pages deploy; both check out the locked
+  keystand-recipes commit into `recipes/`), issue forms (recipe-submission, broken-recipe, request-site), PR template.
 - `docs/recipe-system-plan.md`: the plan this recipe system was built from.
 - `docs/tabs.md`: tab management for drive and learn: one work tab per session, the tab sensors (the `tab` block, `keystand session status`, the `tab-*` error kinds), the focus policy and the settled visibility check. Click lab: `tests/e2e/scenarios/tabs.lab.js` (a browser that backgrounds hidden tabs).
 
@@ -64,7 +71,7 @@ What each file and folder holds. CLAUDE.md has the short map.
 - `sites/registry.json`: the domain registry (site -> domains, docs hosts, evidence). `sites/access.json`: per site, what a human must do before Keystand can get a key end to end (routes, blockers, humanSteps, who checked); `schema/access.v1.schema.json`. Both are baked into the binary (`src/generated/sites.ts`, by `deno task compile`) for `keystand plan` (`src/cli/plan.ts`, `src/core/access.ts`; output `schema/plan.v1.schema.json`).
 - `sites/registry.json`: the domain registry (site -> domains, docs hosts, evidence).
 - `sites/access.json`: per site, whether Keystand can sign in, mint, check and revoke with no human, and what the human must do first ([access.md](access.md)).
-- `recipes/v2/`: generated v2 copies (`recipe convert`); v1 files in `recipes/` are the source of truth.
+- `recipes/v2/` (in the same clone): generated v2 copies (`recipe convert`); v1 files in `recipes/` are the source of truth.
 - `site/`: the public website generator: `build.ts`, `data/`,
   `drafts/`, `swarm/`, `STYLE.md`.
 

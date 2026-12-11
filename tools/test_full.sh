@@ -4,6 +4,8 @@
 # pages and the site.
 cd "$(dirname "$0")/.." || exit 1
 . tools/_tmpguard.sh
+# the recipe library comes from keystand-recipes at the locked commit (tools/recipes.ts): fetch it if missing
+deno task -q recipes || exit 1
 start=$(date +%s)
 fail=0
 failed=""

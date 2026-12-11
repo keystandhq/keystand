@@ -2,6 +2,57 @@
 
 The rules every recipe follows, how the helper and the extension pick one, the ENGINE number, the signed feed and how contributions arrive. `keystand recipe lint` is authoritative; `schema/recipe.schema.json` is a reference.
 
+## Where recipes live
+
+The first-party library is its own git repo, [indraneelk/keystand-recipes](https://github.com/indraneelk/keystand-recipes)
+(`<site>.json`, generated `v2/<site>.json`, `LICENSE` CC-BY-4.0, at the repo root). This repo does not track it:
+`recipes.lock.json` pins the keystand-recipes commit (and its git tree) the code here is built and tested against, and
+`deno task recipes` (`tools/recipes.ts`) makes `recipes/` a git clone of keystand-recipes checked out at exactly that
+commit. Everything that reads `recipes/` (tests, lint, schema, the site, the feed bundle, canary) finds it where it
+always was; the test tiers and those `deno task`s run the fetch first, silently when `recipes/` is already the locked
+commit. Nothing floats to "latest": only `deno task recipes update` moves the lock.
+
+| Command | What it does |
+|---|---|
+| `deno task recipes` | Make `recipes/` the locked commit: fetched if missing (one line), silent when current, moved when it is a clean clone on another detached commit. Edits are never touched. |
+| `deno task recipes status` | One line naming the state; exit 0 only when `recipes/` is exactly the locked commit. |
+| `deno task recipes update` | Fetch keystand-recipes `main`, move the lock to its newest commit, list the sites added, removed and changed. Refuses with uncommitted edits or unpushed commits in `recipes/`. Commit `recipes.lock.json` after the full tier passes (frozen goldens and hashes may need updating). |
+| `deno task recipes reset` | Put a clean `recipes/` back on the locked commit (a branch you were on is kept). |
+
+Where the commit comes from, first that has it: `recipes/` itself, a sibling clone (`../keystand-recipes`, beside this
+checkout or beside the main checkout of a worktree), the main checkout's `recipes/` (worktrees), then a bare cache in
+the git dir (`.git/keystand-recipes.git`), fetched from GitHub over your usual git credentials only when no local copy
+has it. Offline with none of those: one line saying what to run. CI checks out the locked commit with
+`actions/checkout` (secret `KEYSTAND_RECIPES_TOKEN` while the repo is private) and runs `deno task recipes status`.
+
+**The states** (`tests/deno/recipes_lock_test.ts` fails, naming the state, unless it is the first):
+
+- *current*: `recipes/` is exactly the locked tree.
+- *unlocked*: edits, new or deleted files, or a branch you switched to. Left alone; every fetch prints one warning
+  line and the rest of the suite runs against your edits, so you can test them, but the tier cannot end "all passed"
+  until the lock matches.
+- *missing* / *stale* (a clean detached clone on another commit, e.g. after pulling a new lock): fixed by the fetch.
+- *not-a-clone*: a `recipes/` folder without its own `.git` is refused, never overwritten.
+
+**Editing recipes** (`keystand learn`, `recipe convert`, `heal`, a hand fix): `recipes/` *is* a keystand-recipes clone,
+so you edit there and run this repo's tools against it:
+
+```sh
+git -C recipes fetch origin && git -C recipes switch main && git -C recipes merge --ff-only origin/main
+                                                    # start from the newest recipes, on a branch
+# edit recipes/<site>.json (or copy a learned one from ~/.keystand/recipes), then:
+deno run -A src/cli/main.ts recipe convert          # regenerate recipes/v2/
+deno task recipe-lint && tools/test_quick.sh        # warns "unlocked" and the lock test fails: expected
+git -C recipes commit -am "<site>: ..." && git -C recipes push
+deno task recipes update                            # lock this repo to it; run tools/test_full.sh; commit the lock
+```
+
+Commits in `recipes/` get this repo's pre-commit hook (the PII check and the noreply author email): the fetch sets the
+clone's `core.hooksPath` to `tools/git-hooks`. keystand-recipes runs its own CI (`.github/workflows/check.yml`: lint
+v1 and v2, `v2/` is the converter's output, schema, PII) with this repo's tools at a pinned commit (`KEYSTAND_REF`;
+bump it when the linter changes). The installed binaries never read any of this: they get official recipes only from
+the signed feed and the bundled snapshot.
+
 ## Recipe format (lint-enforced)
 
 - Required: `site` (= file name), `domains` (hostnames; every URL must be `https://` on one of them or a subdomain), `envVar` (`*_KEY|_TOKEN|_SECRET`, not reserved like `GITHUB_TOKEN`, unique in the library), `startUrl`, `steps`, `learnedBy` (`agent|human|maintainer`), `verified {level, at, notes}`.
@@ -33,7 +84,7 @@ The rules every recipe follows, how the helper and the extension pick one, the E
 ## Resolution order (helper and extension)
 
 1. **user**: `~/.keystand/recipes/<site>.json` (the extension: recipes learned in the popup). Always wins. If it fails and an official one exists, the CLI says so: `keystand recipe rm <site>`.
-2. **dev**: the repo's `recipes/`, only in dev mode. `KEYSTAND_DEV=1`/`0` forces it; **unset, dev mode is on when `keystand` runs from a git checkout** (`deno run -A src/cli/main.ts serve` / `deno task serve`), so the helper here serves the repo's recipes.
+2. **dev**: the checkout's fetched `recipes/` (the keystand-recipes clone, above), only in dev mode. `KEYSTAND_DEV=1`/`0` forces it; **unset, dev mode is on when `keystand` runs from a git checkout** (`deno run -A src/cli/main.ts serve` / `deno task serve`), so the helper here serves those recipes, edits included. A checkout that has not fetched `recipes/` yet (it has `recipes.lock.json`) is still a checkout but has no dev recipes: resolution falls through to official.
 3. **official**: the helper takes the newer of its verified feed cache (`~/.keystand/feed/`) and the verified bundled snapshot (`extension/recipes.json`); the extension has only the bundled snapshot. Recipes needing a newer engine are skipped for a compatible copy.
 
 Helper-started jobs (`get`, `canary`, `revoke`) carry the resolved recipe and `recipeMeta {source, version, hash, level, shadows}`, so the extension runs exactly what the helper chose. The extension's own resolution (user → the local helper's `/recipes/<site>` → the snapshot bundled in its package) only serves popup runs. **The extension never fetches the feed or any recipe from the network** (Chrome Web Store remote-code rule, [store-listing.md](store-listing.md)): newer official recipes reach it only inside helper jobs. **Never fall back to another recipe mid-run** (it could mint twice).
@@ -58,13 +109,19 @@ Helper-started jobs (`get`, `canary`, `revoke`) carry the resolved recipe and `r
 - **Pinned keys:** `TRUSTED_KEYS` in `src/core/feed.ts` and `extension/bundled.js`. They hold the placeholder `{"UNSET": ""}` until the maintainer generates the real key; with the placeholder the feed (and any snapshot) is **disabled** and only user/dev recipes run. Rotation: add the new key, release, CI signs with both, later drop the old. Compromise: release without that key.
 - Anti-rollback: the last good `version` is stored (`~/.keystand/feed/state.json`) and lower versions are refused. No expiry yet (known freeze-attack gap).
 - Only the helper pulls the feed: hourly, and after a failed job at most every 5 minutes. The extension never does (1.0.0 removed its own hourly refresh and its `github.io` host; an update deletes its old `feed` / `feedLastVersion` storage). The release ships the latest verified bundle inside the extension zip as `recipes.json` + `.sig` (`bundled.js` verifies it against the same pinned keys; the Python helper reads the same file as its bundled fallback). Planned: a per-site lookup on a miss and a failure re-check that reports the failing step ([recipe-lookup.md](recipe-lookup.md)).
-- CI (`publish.yml`, environment `publish`) lints, bundles, signs with `KEYSTAND_FEED_SIGNING_KEY`, verifies against the pinned keys (Deno WebCrypto in `tools/feed_publish.ts` and `node tools/verify_bundle.js`), refuses an older version, and pushes to `keystand-recipes` with `KEYSTAND_RECIPES_DEPLOY_KEY`. Without the secrets it skips.
+- Publishing (not set up: the old `publish.yml` was removed because the feed never existed): `deno task feed` lints the
+  fetched `recipes/`, bundles, signs with `KEYSTAND_FEED_SIGNING_KEY`, verifies against the pinned keys (Deno WebCrypto
+  in `tools/feed_publish.ts` and `node tools/verify_bundle.js`) and refuses an older version. Pass `--commit` the
+  keystand-recipes commit (`recipes.lock.json`), not this repo's. The feed URL is GitHub Pages of the keystand-recipes
+  repo, so the signed bundle would go to a `gh-pages` branch there (Pages is not enabled yet; private repos need a paid
+  plan for Pages). Where the publish workflow lives (here, run on a lock update, or in keystand-recipes on push) is an
+  open decision.
 
 ## Contributions (no backend)
 
 - **Share** (popup) / `keystand recipe submit`: scrubbed JSON (known fields only, masked emails/keys/ids) → user reviews → prefilled `recipe-submission.yml` issue (clipboard fallback above ~7 KB).
 - **Report broken** (popup after a failed official run) / the link a failed `keystand get` prints: `broken-recipe.yml` with site, hash, version, source, step, action, error kind, extension version, ENGINE, Chrome major. Never page URLs, buttons, emails or keys.
-- **Request a site**: `request-site.yml`. Issues go to `ISSUES_REPO` (`indraneelk/keystand`, in `src/cli/port.ts` and `extension/scrub.js`); it must be public for other users.
+- **Request a site**: `request-site.yml`. Issues go to `ISSUES_REPO` (`indraneelk/keystand`, in `src/cli/port.ts` and `extension/scrub.js`); it must be public for other users. They still go to this repo, not keystand-recipes, although the recipes live there: moving them means the issue forms move too and installed extensions keep opening the old URL until they update, so it is left as a decision for going public.
 - Nightly canary (`tools/canary.sh` -> `tools/canary.ts`, launchd 03:00; `keystand recipe test` through the helper on 8798) files/closes `[canary] <site>` issues with `gh` and notifies on needs-login.
 
 
@@ -141,9 +198,11 @@ reveals counts as visible, while a decoy hidden with no such rule is still refus
    test` within those 30 minutes. Then
    `keystand get <site> --new` and `keystand revoke <id> --yes`, and hit the site's API with the dead key: expect
    a 401/403.
-7. **Publish.** Copy `~/.keystand/recipes/<site>.json` into `recipes/`, add `domains`, set `learnedBy: "maintainer"`
-   and `verified.level` to what you actually saw (`canary`, `minted` or `lifecycle`), remove anything personal, and
-   run `keystand recipe lint`. Pushing to main publishes it (once the signing secrets exist).
+7. **Publish.** Copy `~/.keystand/recipes/<site>.json` into the fetched `recipes/` (a keystand-recipes clone, on its
+   `main` branch: "Where recipes live" above), add `domains`, set `learnedBy: "maintainer"` and `verified.level` to
+   what you actually saw (`canary`, `minted` or `lifecycle`), remove anything personal, run `recipe convert` and
+   `keystand recipe lint`, then commit and push in `recipes/` and run `deno task recipes update` here. The signed feed
+   is built from keystand-recipes (once the signing secrets exist).
 
 A broken step on an existing recipe: `keystand heal <site>` replays up to the failing step (never past a mint) and
 `heal apply <ref>` fixes it. A heal never points a plain step before the mint at a create-key control (canary and

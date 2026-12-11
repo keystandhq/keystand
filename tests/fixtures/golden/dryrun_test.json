@@ -1,5 +1,5 @@
 {
- "_note": "What the Python build (keystand-py at commit 2ce80ba, its last) answered, frozen when it was removed. Keys: <command>:<digest of one input> (tests/deno/_frozen.ts). Edit an answer by hand only for an intended change.",
+ "_note": "What the Python build (keystand-py at commit 2ce80ba, its last) answered, frozen when it was removed. Keys: <command>:<digest of one input> (tests/deno/_frozen.ts). Edit an answer by hand only for an intended change. Refrozen: polar and virlo recipe.minEngine 2 -> 9 (DIFFERENCES.md D40).",
  "answers": {
   "dryrun:69a5afbeeee75847": {
    "schema": "keystand.dryrun/1",
@@ -2478,7 +2478,7 @@
     "hash": "sha256:090a7593f25d68b9bb303bc50216bac441fa80ac3942d4ccfe9c4e13a5d59f2a",
     "level": "minted",
     "shadows": [],
-    "minEngine": 2,
+    "minEngine": 9,
     "lint": {
      "errors": [],
      "warnings": []
@@ -3281,7 +3281,7 @@
     "hash": "sha256:fdb844c1b0ecbddf32b4042a9a0b6d345e79a423a8c88229a95e92a2ed439427",
     "level": "lifecycle",
     "shadows": [],
-    "minEngine": 2,
+    "minEngine": 9,
     "lint": {
      "errors": [],
      "warnings": []

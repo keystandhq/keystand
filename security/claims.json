@@ -142,7 +142,7 @@
       "scope": ["recipes", "extension"],
       "verify": {
         "read": [
-          "recipes/*.json (any one: e.g. recipes/anthropic.json)",
+          "recipes/*.json (kept in indraneelk/keystand-recipes; `deno task recipes` fetches the commit recipes.lock.json pins into recipes/. Any one: e.g. recipes/anthropic.json)",
           "src/core/recipe/lint_v1.ts and lint_v2.ts (closed list of fields; unknown fields fail)",
           "extension/engine.js doStep, extension/replay.js (the interpreter)"
         ],

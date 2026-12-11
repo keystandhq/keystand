@@ -492,6 +492,10 @@ async function recipesSection(root: string, R: Ctx): Promise<{ section: Obj; che
     } catch { /* none */ }
   }
   files.sort();
+  if (!files.length) {
+    // the recipes live in indraneelk/keystand-recipes; `deno task recipes` puts the locked commit in recipes/
+    R.fail("recipes", "recipes/", "no recipes: fetch them first with `deno task recipes` (recipes.lock.json)");
+  }
   const checkHosts = new Set<string>();
   const allDomains = new Set<string>();
   const rows: Obj[] = [];

@@ -17,6 +17,9 @@ name: release
 #   APPLE_ID                     the Apple ID that notarizes
 #   APPLE_TEAM_ID                the 10-character team id
 #   APPLE_APP_PASSWORD           an app-specific password for that Apple ID (notarytool)
+#
+# Needed while indraneelk/keystand-recipes is private (the test job fetches the recipe commit recipes.lock.json pins):
+#   KEYSTAND_RECIPES_TOKEN       a fine-grained token with read-only "Contents" on indraneelk/keystand-recipes
 on:
   push:
     tags: ["v*"]
@@ -43,6 +46,28 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: ${{ env.DENO_VERSION }}
+
+      # The recipes live in indraneelk/keystand-recipes; the tests run against the commit recipes.lock.json pins
+      # (tools/recipes.ts). While that repo is private this needs KEYSTAND_RECIPES_TOKEN (read-only Contents on it).
+      - name: Which keystand-recipes commit (recipes.lock.json)
+        id: recipes
+        env:
+          TOKEN: ${{ secrets.KEYSTAND_RECIPES_TOKEN }}
+        run: |
+          commit="$(jq -r .commit recipes.lock.json)"
+          echo "$commit" | grep -Eq '^[0-9a-f]{40}$' || { echo "::error::recipes.lock.json has no commit"; exit 1; }
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          [ -n "$TOKEN" ] || echo "::warning::KEYSTAND_RECIPES_TOKEN is not set: fetching indraneelk/keystand-recipes works without it only once that repo is public"
+      - name: Fetch the locked recipes into recipes/
+        uses: actions/checkout@v4
+        with:
+          repository: indraneelk/keystand-recipes
+          ref: ${{ steps.recipes.outputs.commit }}
+          token: ${{ secrets.KEYSTAND_RECIPES_TOKEN || github.token }}
+          path: recipes
+          persist-credentials: false
+      - name: recipes/ matches the lock
+        run: deno task -q recipes status
 
       - name: The tag is v<deno.json version>
         if: github.event_name == 'push'

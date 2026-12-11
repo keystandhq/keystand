@@ -1,4 +1,5 @@
-// Fail if tracked files contain an email address, a real-looking API key, or a fragment of one.
+// Fail if tracked files (and those of the fetched recipes/ clone of keystand-recipes) contain an email address, a
+// real-looking API key, or a fragment of one.
 //
 // A fragment is a key prefix, a random-looking run, an ellipsis and a tail (a prefix, 4+ visible characters, `…`, a
 // tail), i.e. a key's first and last characters or a dashboard's masked display copied into a note. Policy: no key
@@ -135,6 +136,10 @@ async function content(name: string, staged: boolean, root: string): Promise<str
 export async function main(argv: string[], root = ROOT, print = console.log): Promise<number> {
   const staged = argv.includes("--staged");
   const files = await tracked(staged, root);
+  // recipes/ is a clone of keystand-recipes (tools/recipes.ts), not tracked here: check its tracked files too
+  if (!staged && await Deno.lstat(`${root}/recipes/.git`).then(() => true, () => false)) {
+    files.push(...(await tracked(false, `${root}/recipes`)).map((f) => `recipes/${f}`));
+  }
   let bad = 0;
   for (const name of files) {
     const skipped = SKIP.some((s) => name.startsWith(s) || name.endsWith(s));
@@ -165,4 +170,8 @@ export async function main(argv: string[], root = ROOT, print = console.log): Pr
   return bad ? 1 : 0;
 }
 
-if (import.meta.main) Deno.exit(await main(Deno.args));
+if (import.meta.main) {
+  // --root DIR: check another git checkout (the pre-commit hook in the recipes/ clone of keystand-recipes passes it)
+  const i = Deno.args.indexOf("--root");
+  Deno.exit(await main(Deno.args, i >= 0 && Deno.args[i + 1] ? Deno.args[i + 1].replace(/\/$/, "") : ROOT));
+}

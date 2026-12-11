@@ -42,9 +42,11 @@ agent ──`keystand get <site>`──▶ helper (127.0.0.1:8798, paired) ◀�
    stores: .env (0600, gitignored) by default, or 1Password, Bitwarden, Doppler, Vault, cloud secret managers,
    deploy secrets… chosen by config or --to. The key is never printed.
 
-recipes/ ──CI: lint → bundle → sign (Ed25519)──▶ indraneelk.github.io/keystand-recipes/v1/recipes.json(.sig)
-                                                  ▲ pulled hourly and verified by the helper only; the extension
-                                                    never fetches it (bundled snapshot + recipes inside helper jobs)
+indraneelk/keystand-recipes (git) ──`deno task recipes`──▶ recipes/ here (a clone at the commit recipes.lock.json
+        │                                                    pins; dev/CI only: tests, lint, site, feed bundle)
+        └─ lint → bundle → sign (Ed25519)──▶ indraneelk.github.io/keystand-recipes/v1/recipes.json(.sig)
+                                              ▲ pulled hourly and verified by the helper only; the extension
+                                                never fetches it (bundled snapshot + recipes inside helper jobs)
 ```
 
 ## The build
@@ -62,11 +64,11 @@ data it wrote still reads. Details: [docs/repo-layout.md](docs/repo-layout.md), 
 |---|---|
 | `src/` | `core/` (shared logic), `helper/` (the 8798 helper, stores, flow, rotate, where), `cli/`, `mcp/`, `learn/`, `extension/` (TS built into `extension/*.js`) |
 | `extension/` | Chrome MV3: `background.js` (jobs, replay, drive, trusted clicks), `engine.js` (in-page functions), `net-hook.js`, `clipboard-hook.js`, `recorder.js`, `popup.*`, `welcome.*` (setup page: install, the one consent, pair), `bundled.js`, `scrub.js`, `probe.js`, `update.js` (update card), generated `replay.js`/`snapshot.js`; store listing and permission justifications: [docs/store-listing.md](docs/store-listing.md) |
-| `recipes/` (+ `recipes/v2/` generated) | first-party library, CC-BY-4.0 |
+| `recipes/` (+ `recipes/v2/` generated), `recipes.lock.json` | first-party library, CC-BY-4.0: **not tracked here**. It lives in `indraneelk/keystand-recipes`; `deno task recipes` (`tools/recipes.ts`) makes `recipes/` a clone at the locked commit ([recipes](docs/recipes.md#where-recipes-live)) |
 | `briefs/`, `patterns/`, `sites/registry.json` | per-site docs facts, key pattern catalog, domain registry |
 | `site/` | the public website generator |
 | `skills/keystand/SKILL.md` | the agent skill (`keystand skill-md`) |
-| `tools/`, `tests/`, `.github/` | signing, canary, PII check, `release.ts`; test suites; publish, release, site deploy, issue forms |
+| `tools/`, `tests/`, `.github/` | signing, canary, PII check, `release.ts`, `recipes.ts`; test suites; release, site deploy, issue forms |
 | `site/install.sh`, `packages/npm/`, `packaging/` | release channels: curl installer, npm launcher, Homebrew formula, macOS entitlements ([release](docs/release.md)) |
 
 Details: [repo-layout](docs/repo-layout.md) (every file), [cli](docs/cli.md) (every command, profiles),
@@ -76,9 +78,14 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
 
 ## Core concepts (short)
 
-- **Recipe resolution:** user (`~/.keystand/recipes`, always wins) → dev (repo `recipes/`, on when run from a git
-  checkout; `KEYSTAND_DEV`) → official (newer of the verified feed cache and the bundled snapshot). Helper jobs carry
-  the resolved recipe; **never fall back to another recipe mid-run** (it could mint twice).
+- **Recipe resolution:** user (`~/.keystand/recipes`, always wins) → dev (the checkout's fetched `recipes/`, on when
+  run from a git checkout; `KEYSTAND_DEV`; not fetched = no dev recipes) → official (newer of the verified feed cache
+  and the bundled snapshot). Helper jobs carry the resolved recipe; **never fall back to another recipe mid-run** (it
+  could mint twice).
+- **Recipes live in `indraneelk/keystand-recipes`**, not here. `recipes.lock.json` pins the commit; `deno task
+  recipes` puts it in `recipes/` (a clone; the test tiers and recipe-reading tasks do it first). Edit recipes inside
+  `recipes/`, commit and push there, then `deno task recipes update` (lists sites added/removed/changed) and commit
+  the lock. Never let recipes float: `recipes_lock_test` fails, naming the state, until `recipes/` is the locked commit.
 - **ENGINE** is 9 in `extension/background.js` and `src/core/resolve.ts`. Bump both when the engine learns a field
   an older engine would get wrong, and add a row to `ENGINE_FEATURES` (`src/core/feed.ts`). The helper refuses jobs
   an extension is too old for.
@@ -277,7 +284,8 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
 2. After editing `extension/*`: `keystand reload` (pages already open keep old content scripts until they
    navigate; a first load or a moved folder needs "Load unpacked" by the human).
 3. After `src/extension/*.ts`: `deno task build`; after `src/permissions.ts` or
-   `THIRD_PARTY_NOTICES`: `deno task compile`; after a v1 recipe: `deno run -A src/cli/main.ts recipe convert`.
+   `THIRD_PARTY_NOTICES`: `deno task compile`; after a v1 recipe (edited in the `recipes/` clone): `deno run -A
+   src/cli/main.ts recipe convert`, then commit and push in `recipes/` and `deno task recipes update` here.
    Release archives (every target, publishes nothing): `deno task release build`; the version is deno.json
    `version`, a tag `v<version>` makes a draft release ([docs/release.md](docs/release.md)).
 4. See what the extension sees with `snapshot` / `look` (keys masked); a human can run `keystand debug screenshot
@@ -289,7 +297,7 @@ first on PATH)
 
 | Tier | Command |
 |---|---|
-| Quick (dev loop, ~45 s) | `tools/test_quick.sh [touched slow test files]`: fast files of the Deno and Node suites (the security rules included), node --check, recipe lint, schema, pii, access |
+| Quick (dev loop, ~45 s) | `tools/test_quick.sh [touched slow test files]` (both tiers fetch the locked recipes first): fast files of the Deno and Node suites (the security rules included), node --check, recipe lint, schema, pii, access |
 | Full (before a push) | `tools/test_full.sh` (about 3 minutes): everything below |
 
 | Suite | Command |
@@ -309,6 +317,8 @@ first on PATH)
 
 **Teaching a site:** `keystand learn` ([docs/recipes.md](docs/recipes.md#teaching-a-new-site)). **Stop before the final
 create click unless the human approved a key on that account** (or `mint_approval` is `trusted`). Site-specific lessons go in the recipe's `note`.
+A first-party recipe is published by committing it in the `recipes/` clone (keystand-recipes) and locking it here
+([docs/recipes.md](docs/recipes.md#where-recipes-live)).
 
 **Maintainer notes:** machine-specific and private notes live in a gitignored `CLAUDE.local.md` beside this file
 (Claude Code loads it too) and in the private `keystand-internal` repo.
@@ -317,7 +327,7 @@ create click unless the human approved a key on that account** (or `mint_approva
 
 - `deno task site` builds `site/dist` with `site/build.ts` (zero deps; target `https://keystand.dev` on GitHub Pages,
   `SITE_URL` overrides): one page per `site/data/<site>.json`, joined with its brief and recipe level/date (never recipe
-  notes), plus `llms.txt`, `get/index.json` and a `.md` twin of every page (a key page lives at `/get/<site>/`, mirroring `keystand get <site>`; `_redirects` sends the old `/keys/` URLs there). `site/docs.ts` renders `/docs/` from
+  notes; from the fetched `recipes/`, so `deno task site` fetches the locked keystand-recipes commit first), plus `llms.txt`, `get/index.json` and a `.md` twin of every page (a key page lives at `/get/<site>/`, mirroring `keystand get <site>`; `_redirects` sends the old `/keys/` URLs there). `site/docs.ts` renders `/docs/` from
   `docs/*.md` and the CLI usage block (a test fails if a command has no entry); `site/lib.ts` holds the layout and
   the styles from `design/tokens.css`; `/terms/` comes from `legal/terms.md`.
 - Key pages: the how-to question is answered with at most 6 one-line manual steps, then always the Keystand command;
