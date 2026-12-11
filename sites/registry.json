@@ -1133,6 +1133,18 @@
       "evidence": [
         "https://llm.kiwi/api-keys"
       ]
+    },
+    "agnes": {
+      "domains": [
+        "agnes-ai.com",
+        "agnes.ai",
+        "apihub.agnes-ai.com",
+        "platform.agnes-ai.com"
+      ],
+      "reviewed": "2026-12-11",
+      "evidence": [
+        "https://platform.agnes-ai.com/settings/apiKeys"
+      ]
     }
   }
 }
