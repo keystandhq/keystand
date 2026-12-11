@@ -350,7 +350,15 @@ async function stopRecording({ site, envVar }) {
   return { ok: true, recipe, warning: saved.warning };
 }
 
+// What only the popup (an extension page with no tab) may ask: start a run, paste a key, change recipes or learn
+// mode. A content script in a page (recorder.js; or a compromised renderer speaking for it) has sender.tab set by
+// Chrome and gets {ok: false}; it may only report learn steps for its own recording tab (rec-step / rec-key).
+const POPUP_ONLY = new Set(["run", "manual-submit", "manual-dismiss", "delete-recipe", "start-recording", "stop-recording", "dismiss-error", "approval-answer", "stop-runs"]);
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (!msg || typeof msg !== "object" || (POPUP_ONLY.has(msg.type) && (!sender || sender.tab || (sender.id && sender.id !== chrome.runtime.id)))) {
+    reply({ ok: false });
+    return false;
+  }
   (async () => {
     if (msg.type === "rec-step" || msg.type === "rec-key") {
       const rec = await get("rec");
@@ -530,8 +538,12 @@ async function waitUrlChange(tabId, url, timeout = 8000) {
 }
 
 // Pages only the human should get past: sign-up questionnaires, age/terms confirmation.
-const HUMAN_ONLY = ["/onboarding", "/welcome", "/getting-started", "/verify-email", "/accept-terms"];
-const onLoginPage = (url, recipe) => [...(recipe.loginPatterns || DEFAULT_LOGIN), ...HUMAN_ONLY].some((p) => url.includes(p));
+// ONBOARDING: where a site lands a fresh sign-in; the sign-in itself is done there (trySignIn), and the run's next
+// navigation to its start page decides whether the site really insists on it (then it is the human's).
+const ONBOARDING = ["/onboarding", "/welcome", "/getting-started"];
+const HUMAN_ONLY = [...ONBOARDING, "/verify-email", "/accept-terms"];
+const onLoginPage = (url, recipe, onboarding = true) => [...(recipe.loginPatterns || DEFAULT_LOGIN), ...HUMAN_ONLY]
+  .some((p) => (onboarding || !ONBOARDING.includes(p)) && url.includes(p));
 
 // recipe.loginCookie: is the site's session cookie there? Presence only: the cookie objects never
 // leave this function and the value is never read, logged or sent. Needs the optional "cookies"
@@ -548,9 +560,9 @@ async function sessionCookiePresent(recipe) {
   } catch (_) { return null; }
 }
 
-async function isLoginPage(tabId, recipe) {
+async function isLoginPage(tabId, recipe, onboarding = true) {
   const t = await chrome.tabs.get(tabId);
-  if (onLoginPage(t.url, recipe)) return true;
+  if (onLoginPage(t.url, recipe, onboarding)) return true;
   if ((await sessionCookiePresent(recipe)) === false) return true;
   if (await inPage(tabId, looksLikeLogin).catch(() => false)) return true;
   // A full-page "we updated our terms, accept to continue" gate counts too (signin.js handles it, else the human).
@@ -929,7 +941,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
           await sleep(700);
           const st = await chrome.tabs.get(tabId).catch(() => null);
           if (!st) { say(route || "sso", "stopped", "page-error"); return false; }
-          if (st.status === "complete" && signInWhere(st.url, domains) === "site" && !(await isLoginPage(tabId, recipe).catch(() => true))) { signedIn(); say(route || "sso", "ok"); return true; }
+          if (st.status === "complete" && signInWhere(st.url, domains) === "site" && !(await isLoginPage(tabId, recipe, false).catch(() => true))) { signedIn(); say(route || "sso", "ok"); return true; }
         }
         say("sso", "stopped", "popup-closed");
         return false;
@@ -946,7 +958,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
     const where = signInWhere(t.url, domains);
     // After the profile's email went in, the next page asks for a code or says a link was sent, whatever its URL.
     const awaitingEmail = tried.email && !tried.code && !tried.link;
-    if (!popup && where === "site" && route && !awaitingEmail && !(await isLoginPage(tabId, recipe))) { signedIn(); say(route, "ok"); return true; }
+    if (!popup && where === "site" && route && !awaitingEmail && !(await isLoginPage(tabId, recipe, false))) { signedIn(); say(route, "ok"); return true; }
     // only = "popup" (an open popup adopted while the person signs in): nothing is pressed on the site's own page
     if (only === "popup" && !popup) { if (route) say("sso", "stopped", "popup-closed"); return false; }
     if (!where) { tracePage(tr, "off-domain"); say(route || "none", "stopped", "off-domain"); return false; }
@@ -1015,6 +1027,10 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
       if (t.url === tried.provUrl) { tried.provSame++; if (tr) tr.retries++; } else { tried.provUrl = t.url; tried.provSame = 1; }
     }
     if ((r.route === "chooser" || r.route === "consent") && r.outcome === "trusted" && r.needTrusted) {
+      // the one real click lands only on the provider page that was just checked (same tab, same URL): never on a
+      // page the tab moved to in between, and never on the site's own pages (CLAUDE.md: trusted input)
+      const now = await chrome.tabs.get(cur).catch(() => null);
+      if (!now || now.url !== t.url || where !== "provider" || !signInProvider(now.url)) { say(r.route, "stopped", "chooser-no-effect"); return false; }
       await trustedClick(cur, r.needTrusted);
       if (dbgAttached.has(cur)) { await chrome.debugger.detach({ tabId: cur }).catch(() => {}); dbgAttached.delete(cur); }
     }
@@ -1095,6 +1111,21 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
   }
 }
 
+// Before the run's first step (nothing made yet): while the start page is a sign-in page, sign in (or wait for the
+// human) and open the start page again. A second pass covers a site whose sign-in lands on another sign-in (a console
+// subdomain asking again) or on an onboarding page the start page still redirects to; before, the steps then ran on
+// that page and failed. At most two passes; after that the steps run (and stop) as before.
+async function signInBeforeSteps(tabId, recipe, opts, tr) {
+  for (let pass = 0; pass < 2 && await isLoginPage(tabId, recipe); pass++) {
+    tracePage(tr, "login");
+    await signInOrWait(tabId, recipe, opts);
+    await chrome.tabs.update(tabId, { url: recipe.startUrl });
+    await sleep(300);
+    await waitLoaded(tabId);
+    await sleep(1200); // SPA login walls render after load
+  }
+}
+
 // The run's first login page: sign in if the policy allows it, else (or when that stops) wait for the human.
 async function signInOrWait(tabId, recipe, opts) {
   const log = opts.signinLog || (opts.signinLog = []);
@@ -1152,7 +1183,7 @@ async function trustedClick(tabId, at) {
 // dismisses it. When a dialog is open the tab is frozen, which also kills the extension's in-page calls -
 // answering the dialog from here (the service worker) un-freezes it.
 const nativeDialogTabs = new Map(); // tabId -> {accept: boolean, expectText: string | null}
-chrome.debugger.onEvent.addListener(async (source, method, params) => {
+if (chrome.debugger && chrome.debugger.onEvent) chrome.debugger.onEvent.addListener(async (source, method, params) => {
   if (method !== "Page.javascriptDialogOpening") return;
   const tabId = source.tabId;
   if (tabId === undefined) return;
@@ -1249,13 +1280,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
   traceBind(tr, tab.id);
   let t = await waitLoaded(tab.id);
   await sleep(1200); // SPA login walls render after load
-  if (await isLoginPage(tab.id, recipe)) {
-    tracePage(tr, "login");
-    await signInOrWait(tab.id, recipe, opts);
-    await chrome.tabs.update(tab.id, { url: recipe.startUrl });
-    await sleep(300);
-    await waitLoaded(tab.id);
-  }
+  await signInBeforeSteps(tab.id, recipe, opts, tr);
   const mintAt = mintIndex(recipe);
   const read = recipe.steps.find((s) => s.action === "readKey") || {};
   const fromResponse = read.from === "response" && onDomain(read.urlPrefix, domains);
@@ -1302,10 +1327,14 @@ async function runRecipeV1(site, recipe, opts, onMint) {
         onMint();
       }
       let r;
+      // doStep answers {ok:false} only before it clicks; no answer at all (the page threw, navigated or froze) may
+      // come after the click: for the mint that is never followed by another click (mintClickOnce)
+      const once = () => inPage(tab.id, doStep, step).then((x) => x || { ok: false, uncertain: true }, () => ({ ok: false, uncertain: true }));
+      const press = () => (i === mintAt ? mintClickOnce(once, where) : retry(() => inPage(tab.id, doStep, step), 10000));
       if (step.action === "click" && step.expect && !found) {
         // Click until the dialog (or field) it should open appears; see clickUntil for the mint rule.
         const out = await clickUntil({
-          click: () => retry(() => inPage(tab.id, doStep, step), 10000),
+          click: press,
           present: () => inPage(tab.id, hasSelector, step.expect).catch(() => false),
           fingerprint: () => inPage(tab.id, pageFingerprint).catch(() => null),
           sleep, mints: i === mintAt,
@@ -1315,7 +1344,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
         r = out.ok ? out.result : null;
         if (r && i === mintAt) tracePage(tr, "create-dialog");
       } else {
-        r = await retry(() => inPage(tab.id, doStep, step), 10000);
+        r = await press();
       }
       if (!r && found) break; // tidy-up click failed; we still have the key
       if (!r) throw new RunError("step-failed", `Couldn't ${step.action} "${[].concat(step.text || step.selector || step.textRe)[0]}" (step ${i}). The site may have changed; re-learn it.`, where);
@@ -1413,7 +1442,8 @@ async function actV2(tabId, op, label, extra = {}) {
   if (!loc || !loc.ok) return loc && loc.why === "bad textRe" ? { why: "bad textRe" } : null;
   try {
     if (op.action === "hover") return await inPage(tabId, KR6.pageEvent, { kind: "hover", mark });
-    return await inPage(tabId, doStep, KR6.doStepFor(op, mark, label, extra));
+    // no answer from doStep (it threw, or the page navigated or froze): it may have clicked (mintClickOnce)
+    return (await inPage(tabId, doStep, KR6.doStepFor(op, mark, label, extra)).catch(() => null)) || { ok: false, uncertain: true };
   } finally {
     inPage(tabId, KR6.clearMark, mark).catch(() => {});
   }
@@ -1510,13 +1540,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
   traceBind(tr, tab.id);
   await waitLoaded(tab.id);
   await sleep(1200);
-  if (await isLoginPage(tab.id, recipe)) {
-    tracePage(tr, "login");
-    await signInOrWait(tab.id, recipe, opts);
-    await chrome.tabs.update(tab.id, { url: recipe.startUrl });
-    await sleep(300);
-    await waitLoaded(tab.id);
-  }
+  await signInBeforeSteps(tab.id, recipe, opts, tr);
   const mintAt = KR6.mintIndexV2(recipe);
   const read = KR6.readOpV2(recipe);
   const fromResponse = read.from === "response" && onDomain(read.urlPrefix, domains);
@@ -1590,10 +1614,11 @@ async function runRecipeV2(site, recipe, opts, onMint) {
         op = { ...op, value: KR6.substituteCode(op.value, code) };
       }
       const act = () => actV2(tab.id, op, opts.label != null ? opts.label : null);
+      const press = () => (i === mintAt ? mintClickOnce(act, where) : retry(act, 10000)); // as runRecipeV1
       let r;
       if (op.action === "click" && op.expect && !found) {
         const out = await clickUntil({
-          click: () => retry(act, 10000),
+          click: press,
           present: () => inPage(tab.id, hasSelector, op.expect).catch(() => false),
           fingerprint: () => inPage(tab.id, pageFingerprint).catch(() => null),
           sleep, mints: i === mintAt,
@@ -1603,7 +1628,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
         r = out.ok ? out.result : null;
         if (r && i === mintAt) tracePage(tr, "create-dialog");
       } else {
-        r = await retry(act, 10000);
+        r = await press();
       }
       if (!r && found) break;
       if (!r) throw new RunError("step-failed", `Couldn't ${op.action} "${op.label}" (step ${i}). The site may have changed; re-learn it.`, where);
@@ -1927,6 +1952,22 @@ function rowPinKind(rows, all, key) {
   return null;
 }
 
+// The create click (CLAUDE.md: never click a mints step twice unless nothing at all happened). Looked for again while
+// the control isn't there (doStep answers {ok:false} only before it clicks), but an answer that never came back
+// ({uncertain}: the page threw, navigated or froze after the click) is final: the key may exist, so the run stops
+// there (past the mint: finish by hand) instead of clicking again. null (the v2 locator found nothing yet, before
+// any click) is looked for again.
+async function mintClickOnce(fn, where, timeout = 10000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeout) {
+    const r = await fn().catch(() => ({ ok: false, uncertain: true }));
+    if (r && r.ok) return r;
+    if (r && r.uncertain) throw new RunError("mint-uncertain", `The create click (step ${where.step}) got no answer from the page; a key may have been made, so it was not clicked again`, where);
+    await sleep(500);
+  }
+  return null;
+}
+
 async function retry(fn, timeout) {
   const t0 = Date.now();
   while (Date.now() - t0 < timeout) {
@@ -1979,6 +2020,8 @@ async function handleJob(job, opt = {}) {
       // textId: the site's key id shown only as text; never alone (listKeyRows also needs our key's name in that one row)
       const ident = a.siteKeyId ? { siteKeyId: a.siteKeyId } : a.display ? { display: a.display } : a.rowText ? { rowText: a.rowText } : a.textId && a.name ? { textId: a.textId } : null;
       if (!ident) throw new RunError("revoke-refused", "Refused to revoke: no row identity", where);
+      // fail closed: a revoke acts only on the recipe's own domains, so a job that names none acts nowhere
+      if (!Array.isArray(a.domains) || !a.domains.length || !onDomain(a.url, a.domains)) throw new RunError("off-domain", "The keys page isn't on the recipe's domains", where);
       if (revokeBusy) throw new RunError("revoke-busy", "Another revoke is running in this browser; this one was not started", where);
       await needConsent();
       await hookSites(domainOrigins(recipeDomains({ domains: a.domains, startUrl: a.url })));
@@ -1994,8 +2037,16 @@ async function handleJob(job, opt = {}) {
         traceBind(tr, t.id);
         await sleep(400);
         await waitLoaded(t.id);
+        // Before every click (the row button, the menu item, the confirm, a trusted click) the tab must still be on
+        // the recipe's domains: a redirect elsewhere (a hostile page, a sign-in page) gets nothing clicked.
+        const tabUrl = async () => { const x = await chrome.tabs.get(t.id).catch(() => null); return x ? String(x.url || "") : ""; };
+        const onSite = async () => {
+          if (!onDomain(await tabUrl(), a.domains)) throw new RunError("off-domain", "The revoke's tab left the recipe's domains; nothing more was clicked", where);
+        };
+        await onSite();
         const ready = await stableRows(t.id, 10000);
         if (!ready) throw new RunError("step-failed", "Key list didn't load", where);
+        await onSite();
         tracePage(tr, "keys-page");
         if (tr) tr.steps++;
         const dialogsBefore = await inPage(t.id, openDialogs).catch(() => 0);
@@ -2009,6 +2060,7 @@ async function handleJob(job, opt = {}) {
           if (!text) continue;
           let c = null, last = null;
           for (const t0 = Date.now(); Date.now() - t0 < 8000;) {
+            await onSite();
             last = await inPage(t.id, revokeStep, { kind, text, name: a.name || null, autoConfirm: a.nativeConfirm || null,
               typeValue: kind === "confirm" && a.confirmValue != null ? String(a.confirmValue) : null })
               .then(async (v) => {
@@ -2017,7 +2069,7 @@ async function handleJob(job, opt = {}) {
                 return { ok: false, why: "the page returned nothing for this step [probe: " + JSON.stringify(probe) + "]" };
               })
               .catch((e) => ({ ok: false, why: "threw: " + (e && e.message ? e.message : String(e)) }));
-            if (last && last.needTrusted) await trustedClick(t.id, last.needTrusted);
+            if (last && last.needTrusted) { await onSite(); await trustedClick(t.id, last.needTrusted); }
             if (last && last.ok) { c = last; break; }
             if (last && last.refuse) throw new RunError("revoke-refused", `Refused to revoke: ${last.why}`, where);
             await sleep(500);
@@ -2053,7 +2105,10 @@ async function handleJob(job, opt = {}) {
           : squash(x.text).includes(squash(ident.rowText)));
         // A list that is cached client-side (fal) keeps showing a deleted row: after a few seconds reload the page
         // once (read-only) and look again. The row must be absent from a fresh load.
+        // Only a keys list on the recipe's domains proves anything: an empty page elsewhere, or a sign-in page the
+        // site sent us to, has no rows either and must never read as "revoked" (the stores would be cleaned next).
         const goneCheck = () => retry(async () => {
+          if (!onDomain(await tabUrl(), a.domains) || await inPage(t.id, looksLikeLogin).catch(() => true)) return null;
           const rows = await inPage(t.id, listKeyRows);
           if (!Array.isArray(rows)) return null;
           const still = rows.filter(ours);
@@ -3064,15 +3119,20 @@ async function handleNextJob(job, trace = null) {
       }
     }
     // ---- Phase 4: keystand mints, revokes and discovers (same code paths as the Python helper's jobs) ----
-    case "gmailcode": // read-only: the newest verification code in this profile's inbox; types nothing anywhere
-      return {
-        data: await gmailFetch({
-          from: typeof a.from === "string" ? a.from : "",
-          since: Number(a.since) || 15,
-          u: Number.isInteger(Number(a.u)) ? Number(a.u) : 0,
-          timeout: Math.min(Number(a.timeout) || 30000, 60000),
-        }, {}),
-      };
+    case "gmailcode": { // read-only: the newest verification code in this profile's inbox; types nothing anywhere
+      // The sender is required and is one search word (an address, a domain or a name: no spaces, colons, quotes or
+      // brackets), so a caller can't widen the Gmail search with operators ("x OR subject:...") or read the newest
+      // message of anyone. Only the code and the sender's address go back: never the message's text.
+      const from = typeof a.from === "string" ? a.from.trim() : "";
+      if (!/^[A-Za-z0-9._%+@-]{3,120}$/.test(from) || /^(or|and|around)$/i.test(from)) throw new RunError("refused", "gmailcode needs one sender (an address, a domain or a name; no search operators)");
+      const out = await gmailFetch({
+        from,
+        since: Number(a.since) || 15,
+        u: Number.isInteger(Number(a.u)) ? Number(a.u) : 0,
+        timeout: Math.min(Number(a.timeout) || 30000, 60000),
+      }, {});
+      return { data: { code: out.code || null, from: out.from || null } };
+    }
     case "get": // finish by hand pastes back to 8798 with the job's token
       return handleJob(job, { next: true, trace });
     case "revoke":

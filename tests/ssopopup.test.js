@@ -76,6 +76,7 @@ function harness(o = {}) {
       if (name === "signInPopupWatch") return [{ result: arg === "peek" ? { calls: 1, blocked: o.blocked ? 1 : 0 } : null }];
       return [{ result: null }];
     } },
+    ...(o.dbg ? { debugger: o.dbg } : {}),
     ...(o.noContentSettings ? {} : { contentSettings: { popups: {
       get: async (d) => { cs.gets.push(d.primaryUrl); return { setting: cs.rules.length ? cs.rules[0].setting : (o.prev || "block") }; },
       set: async (d) => { if (cs.fail) throw new Error("set failed"); cs.sets.push(d); cs.rules = [d]; log.push(["cs-set", d.primaryPattern]); },
@@ -302,4 +303,21 @@ test("a get job waiting with no policy (an older helper): a popup is left to the
   };
   await w.fn("waitForHumanLogin")(7, RECIPE, null, []);
   assert.ok(!w.log.some((e) => e[0] === "signInPage" && e[1] === 21), "never driven without a policy");
+});
+
+// ---------- trusted_clicks chooser: the one real click lands only on the page that was checked ----------
+test("trusted chooser click: the tab moved to another page between the check and the click -> no real click at all", async () => {
+  const dbg = { calls: [], attach: async (t) => { dbg.calls.push(["attach", t.tabId]); }, detach: async () => {}, sendCommand: async (t, m) => { dbg.calls.push([m]); } };
+  const w = harness({
+    url: CHOOSER, dbg,
+    page: (tab, arg, w) => {
+      if (!arg.trustedAt) return { route: "chooser", outcome: "clicked", provider: "google" }; // a page press that did nothing
+      w.run.url = "https://app.example.com/billing"; // the tab moves on before the background's real click
+      return { route: "chooser", outcome: "trusted", provider: "google", needTrusted: { x: 10, y: 10 } };
+    },
+  });
+  const { ok, log } = await trySignIn(w, { ...POLICY, trusted_clicks: "chooser" });
+  assert.strictEqual(ok, false);
+  assert.deepStrictEqual(dbg.calls, [], "the debugger was never attached");
+  assert.ok(lines(log).some((l) => l.includes("chooser stopped (chooser-no-effect)")), JSON.stringify(lines(log)));
 });

@@ -27,6 +27,7 @@ globalThis.chrome = {
     create: async (o) => { const t = mk(o.url || "about:blank"); created.push(t.id); return { ...t }; },
     update: async (id, o) => { const t = tabs.get(id); if (o.url) t.url = o.url; return { ...t }; },
     remove: async (id) => { tabs.delete(id); },
+    reload: async () => {},
     query: async () => [...tabs.values()],
   },
   windows: { update: async () => ({}) },
@@ -113,4 +114,37 @@ test("one revoke at a time: a second revoke while one runs is refused, not queue
   const second = await kind(handleJob(job({ display: B + "a12B", name: "keyrack-test" })));
   assert.strictEqual(second, "revoke-busy");
   assert.strictEqual(await kind(first), "ok");
+});
+
+// ---- a revoke acts only on the recipe's domains (CLAUDE.md "A recipe acts only on its own domains") ----
+test("a revoke job naming no domains is refused before any tab opens or anything is clicked", async () => {
+  const hits = page(["div", { role: "dialog" }, ["button", "Delete"]]);
+  const before = created.length;
+  const { domains, ...noDomains } = job({ display: B + "a12B", name: "keyrack-test" }).args;
+  assert.strictEqual(await kind(handleJob({ id: "j", cmd: "revoke", args: noDomains })), "off-domain");
+  assert.deepStrictEqual(hits, []);
+  assert.strictEqual(created.length, before, "no tab was opened");
+});
+
+test("the row button sends the tab off the recipe's domains: the confirm (or a trusted click) is never pressed there", async () => {
+  const hits = page(["div", { role: "dialog" }, ["button", "Delete"]]);
+  // the row's Delete takes the tab to another site, which draws a look-alike dialog with a Delete button
+  document.querySelector("#del-ours").addEventListener("click", () => { tabs.get(created.at(-1)).url = "https://evil.example.net/confirm"; });
+  assert.strictEqual(await kind(handleJob(job({ display: B + "a12B", name: "keyrack-test" }))), "off-domain");
+  assert.deepStrictEqual(hits, ["del-ours"], "only the row button on the site; nothing on the other page");
+});
+
+test("after the confirm the site sends the tab to a sign-in page: an empty page there never reads as revoked", async () => {
+  const hits = page(["div", { role: "dialog" }, ["button", "Delete"]]);
+  // the confirm lands the tab on a sign-in page on another host, which shows no key rows at all (the old gone check
+  // read that as "our row is gone")
+  const ours = document.querySelector("#row-ours"), other = document.querySelector("#row-default");
+  ours.remove = () => { // what the confirm does: the tab leaves for the sign-in page, which has no rows
+    tabs.get(created.at(-1)).url = "https://auth.example.net/login";
+    ours.parentNode.removeChild(ours);
+    other.parentNode.removeChild(other);
+  };
+  const out = await handleJob(job({ display: B + "a12B", name: "keyrack-test" })).then((r) => r, (e) => ({ error: e.kind }));
+  assert.ok(!(out.data && out.data.revoked), JSON.stringify(out)); // a stop or revoked:false, never true
+  assert.deepStrictEqual(hits, ["del-ours", "confirm:Delete"]);
 });
