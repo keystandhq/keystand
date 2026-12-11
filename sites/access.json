@@ -3182,7 +3182,7 @@
       "signIn": [],
       "signUp": [],
       "blockers": [
-        "site-down"
+        "manual-review"
       ],
       "humanSteps": [
         "uncensoredlabs.com and api.uncensoredlabs.com do not resolve; www is an unrelated auctions site"
@@ -3217,15 +3217,11 @@
       "endToEnd": "no",
       "signIn": [
         "google",
-        "discord",
-        "github",
-        "email"
+        "github"
       ],
       "signUp": [
         "google",
-        "discord",
-        "github",
-        "email"
+        "github"
       ],
       "blockers": [
         "popup"
@@ -3245,13 +3241,11 @@
       "endToEnd": "no",
       "signIn": [
         "google",
-        "github",
-        "email"
+        "github"
       ],
       "signUp": [
         "google",
-        "github",
-        "email"
+        "github"
       ],
       "blockers": [
         "popup"
