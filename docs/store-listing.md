@@ -52,6 +52,12 @@ the engine in the package interprets. A verified snapshot of the first-party rec
 local helper, which downloads and verifies the signed feed itself. Nothing in a recipe is evaluated as code; `textRe`
 patterns are lint-limited, anchored data.
 
+**Updates:** the popup's update card learns about new versions only from the local helper (`GET /ext/version` on
+`127.0.0.1`, which reads them from the signed feed it already verifies) and from Chrome's own update machinery
+(`chrome.runtime.onUpdateAvailable`). Its "Update now" button calls `chrome.runtime.requestUpdateCheck()` and then
+`chrome.runtime.reload()`, only after the user's click and never while a run is going. These need no permission and
+fetch nothing; a CLI update is a fixed command the user runs in a terminal (`update.js`, `background.js` `extUpdateNow`).
+
 ## Data use (the Privacy practices tab)
 
 What the extension handles, all of it only to do what the user asked, none of it sent to us by the extension (the CLI's anonymous usage events carry the page-kind words and time buckets below, docs/telemetry.md):
