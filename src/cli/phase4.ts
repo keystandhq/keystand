@@ -1178,7 +1178,11 @@ export async function cmdRotate(c: Ctx, pos: string[], f: Flags, m: Multi): Prom
       if (gate && gate.need === "approval") {
         let approved = false;
         try {
-          const [st, r] = await call(c.home, "POST", "/p4/approve", { id: old.id, action: "rotate" }, 200_000);
+          const [st, r] = await call(c.home, "POST", "/p4/approve", {
+            id: old.id,
+            action: "rotate",
+            cwd: Deno.cwd(), // the project's .keystand.json may tighten revoke_approval
+          }, 200_000);
           approved = st === 200 && r?.approved === true;
         } catch { /* helper down: not approved */ }
         if (!approved) {

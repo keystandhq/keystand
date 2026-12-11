@@ -56,7 +56,9 @@ async function loadVerified(path: string, warn: (m: string) => void): Promise<Ob
   } catch {
     return null;
   }
-  const k = path + ":" + data.length + ":" + sig.length;
+  // keyed by the files' sizes AND change times: a replaced file of the same size is verified again, never answered
+  // from the copy (or the refusal) remembered for the bytes that were there before
+  const k = [path, data.length, sig.length, await fs.mtime(path), await fs.mtime(path + ".sig")].join(":");
   if (!verifiedCache.has(k)) {
     try {
       verifiedCache.set(k, await verifyBundle(data, sig));

@@ -86,6 +86,16 @@ export function urlOn(url: unknown, domains: unknown): boolean {
   if (u.portError) return false;
   if (u.scheme !== "https" || u.username || u.password || u.port) return false;
   const h = (u.hostname || "").toLowerCase();
+  // the network calls and Chrome parse with WHATWG URL, which splits the host differently from urlsplit (a backslash ends it:
+  // "https://evil.example\.groq.com/" is evil.example to fetch, but a host under groq.com to urlsplit). The URL is on
+  // the domains only when both parsers see the same https host, with no user info or port.
+  let w: URL;
+  try {
+    w = new URL(url);
+  } catch {
+    return false;
+  }
+  if (w.protocol !== "https:" || w.username || w.password || w.port || w.hostname.toLowerCase() !== h) return false;
   const ds = Array.isArray(domains) ? domains : [];
   return ds.some((d) => typeof d === "string" && (h === d || h.endsWith("." + d)));
 }

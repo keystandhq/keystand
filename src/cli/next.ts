@@ -369,6 +369,7 @@ export async function cmdGmailCode(c: Ctx, pos: string[], flags: Record<string, 
   }
   if (typeof flags["--u"] === "string" && Number.isInteger(Number(flags["--u"]))) b.u = Number(flags["--u"]);
   if (typeof flags["--profile"] === "string") b.profile = flags["--profile"];
+  b.cwd = Deno.cwd(); // the project's .keystand.json may turn email_codes off
   const r = await req(c, "POST", "/gmail/code", b);
   if (!r) return 1;
   // the message text is untrusted page content: it goes out inside the envelope (§5.3)
@@ -781,7 +782,12 @@ export async function cmdLearn(
         ];
       break;
     case "finish":
-      r = await req(c, "POST", "/learn/finish", { envVar: s("--env-var"), test: !flags["--no-test"], ...sess });
+      r = await req(c, "POST", "/learn/finish", {
+        envVar: s("--env-var"),
+        test: !flags["--no-test"],
+        cwd: Deno.cwd(), // the project's .keystand.json may tighten recipe_review
+        ...sess,
+      });
       text = (d) => [
         `saved ${d.saved} (${d.steps} steps, ${d.verified}, user tier)`,
         ...d.lint.warnings.map((w: string) => `  warn: ${w}`),
@@ -849,6 +855,7 @@ export async function cmdHeal(
   if (pos[0] === "apply") {
     if (!pos[1]) throw new UsageError("heal apply <ref> [--site S]");
     const r = await req(c, "POST", "/heal/apply", {
+      cwd: Deno.cwd(), // the project's .keystand.json may tighten recipe_review
       ref: pos[1],
       site: typeof flags["--site"] === "string" ? flags["--site"] : undefined,
     });
