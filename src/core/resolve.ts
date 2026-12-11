@@ -60,7 +60,10 @@ async function loadVerified(
   } catch {
     return null;
   }
-  const k = path + ":" + data.length + ":" + sig.length + (trusted ? ":" + JSON.stringify(trusted) : "");
+  // keyed by the files' sizes AND change times: a replaced file of the same size is verified again, never answered
+  // from the copy (or the refusal) remembered for the bytes that were there before; other pinned keys (tests) apart
+  const k = [path, data.length, sig.length, await fs.mtime(path), await fs.mtime(path + ".sig")].join(":") +
+    (trusted ? ":" + JSON.stringify(trusted) : "");
   if (!verifiedCache.has(k)) {
     try {
       verifiedCache.set(k, await verifyBundle(data, sig, trusted));

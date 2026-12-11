@@ -377,13 +377,13 @@
     },
     "together": {
       "domains": [
-        "api.together.ai",
-        "api.together.xyz",
-        "together.ai"
+        "together.ai",
+        "together.xyz"
       ],
-      "reviewed": "2026-12-10",
       "evidence": [
-        "https://api.together.ai/settings/api-keys"
+        "https://docs.together.ai/docs/quickstart",
+        "https://api.together.ai/settings/api-keys",
+        "recipes/together.json (maintainer-verified: docs-only)"
       ]
     },
     "upstash": {
@@ -1213,6 +1213,28 @@
       "reviewed": "2026-12-11",
       "evidence": [
         "https://simplellm.xyz/"
+      ]
+    },
+    "axiom": {
+      "domains": [
+        "api.axiom.co",
+        "app.axiom.co",
+        "axiom.co"
+      ],
+      "evidence": [
+        "https://app.axiom.co/",
+        "recipes/axiom.json (lifecycle, live 2026-12-10)"
+      ]
+    },
+    "workos": {
+      "domains": [
+        "api.workos.com",
+        "dashboard.workos.com",
+        "workos.com"
+      ],
+      "evidence": [
+        "https://dashboard.workos.com/api-keys",
+        "recipes/workos.json (minted, live 2026-12-10)"
       ]
     }
   }

@@ -31,6 +31,7 @@ import {
   validate,
 } from "./base.ts";
 import { checkAddr, type HttpFn, httpJson } from "./vault.ts";
+import { redact } from "./runner.ts";
 import { get, isObj, lastPart, or, pyDumps, scopeOf, urlencode } from "./_py.ts";
 import * as facts from "../../core/facts.ts";
 
@@ -112,7 +113,15 @@ export class InfisicalStore extends Store {
       throw new StoreError("infisical: permission denied", { kind: "denied", fix: this.cls.loginHint });
     }
     if (code >= 300) {
-      throw new StoreError(`infisical: HTTP ${code}`, { kind: [400, 409, 422].includes(code) ? "conflict" : "error" });
+      // Infisical's own reason: {"statusCode","error","message"}; message may be an array of field errors
+      const m = get(d, "message");
+      const why = redact(String(Array.isArray(m) ? get(m[0], "message") ?? m[0] : m ?? "").split(/\r?\n/)[0], [
+        ...secrets,
+        new Secret(tok),
+      ]).trim().slice(0, 160);
+      throw new StoreError(`infisical: HTTP ${code}${why ? ` (${why})` : ""}`, {
+        kind: [400, 409, 422].includes(code) ? "conflict" : "error",
+      });
     }
     return or(d, {});
   }
@@ -157,7 +166,8 @@ export class InfisicalStore extends Store {
     try {
       d = await this.call("POST", `/api/v4/secrets/${ctx.var}`, body, null, [secret]);
     } catch (e) {
-      if (!(e instanceof StoreError) || e.kind !== "conflict") throw e;
+      // a name that is taken answers 400 "Secret already exist"; any other 400 (a bad name or value) is not an update
+      if (!(e instanceof StoreError) || e.kind !== "conflict" || !/already exist/i.test(e.message)) throw e;
       d = await this.call("PATCH", `/api/v4/secrets/${ctx.var}`, body, null, [secret]);
     }
     if (isObj(d) && "approval" in d && !("secret" in d)) {
@@ -246,7 +256,10 @@ export class InfisicalStore extends Store {
     }
     const m = InfisicalStore.metaOf(s);
     if (!isMarker(m.managed_by) || fieldOf((n) => m[n], "id") !== ctx.key_id) return "absent"; // the name now holds something else
-    await this.call("DELETE", `/api/v4/secrets/${variable}`, { ...q, type: "shared" });
+    const d = await this.call("DELETE", `/api/v4/secrets/${variable}`, { ...q, type: "shared" });
+    if (isObj(d) && "approval" in d && !("secret" in d)) { // secret protection: the delete is only requested
+      throw new StoreError("infisical: the delete needs approval in Infisical first", { kind: "conflict" });
+    }
     return "deleted";
   }
 
@@ -276,7 +289,10 @@ export class InfisicalStore extends Store {
     ];
     // PATCH without secretValue: only the metadata changes
     const body = new TextEncoder().encode(pyDumps({ ...q, secretMetadata: meta, type: "shared" }));
-    await this.call("PATCH", `/api/v4/secrets/${variable}`, body, null, [v]);
+    const d = await this.call("PATCH", `/api/v4/secrets/${variable}`, body, null, [v]);
+    if (isObj(d) && "approval" in d && !("secret" in d)) {
+      throw new StoreError("infisical: the change needs approval in Infisical first", { kind: "conflict" });
+    }
   }
 
   override async readFacts(ptr: Pointer): Promise<Record<string, any> | null> {

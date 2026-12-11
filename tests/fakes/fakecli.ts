@@ -99,8 +99,13 @@ const now = () => new Date().toISOString().slice(0, 19) + "Z";
 const MESSAGES: Record<string, Record<string, [number, string]>> = {
   security: { locked: [36, "security: User interaction is not allowed.\n"] },
   op: {
-    logged_out: [1, "[ERROR] 2026/12/04 You are not currently signed in. Please run `op signin --help`\n"],
-    locked: [1, "[ERROR] authorization prompt dismissed, please try again\n"],
+    logged_out: [1, "[ERROR] 2026/12/04 10:11:12 You are not currently signed in. Please run `op signin --help`\n"],
+    locked: [1, "[ERROR] 2026/12/04 10:11:12 authorization prompt dismissed, please try again\n"],
+    // seen live (op 2.43.0, nothing set up): no [ERROR] prefix, the fix is the first line, the last line is noise
+    no_accounts: [
+      1,
+      "No accounts configured for use with 1Password CLI.\n\n - Turn on the 1Password desktop app integration to sign in.\n - Add an account manually with 'op account add'.\n - Use 1Password CLI with a Connect server by setting the 'OP_CONNECT_HOST' and 'OP_CONNECT_TOKEN' environment variables.\n",
+    ],
   },
   bw: { locked: [1, "Vault is locked.\n"], logged_out: [1, "You are not logged in.\n"] },
   doppler: { logged_out: [1, "Doppler Error: you must provide a token\n"] },
@@ -119,7 +124,11 @@ const MESSAGES: Record<string, Record<string, [number, string]>> = {
   vercel: {
     logged_out: [1, "Error: The specified token is not valid. Use `vercel login` to generate a new token.\n"],
   },
-  wrangler: { logged_out: [1, "You are not authenticated. Please run `wrangler login`.\n"] },
+  wrangler: {
+    logged_out: [1, "You are not authenticated. Please run `wrangler login`.\n"],
+    // real: `secret list` for a Worker that isn't deployed
+    missing_worker: [1, "✘ [ERROR] This Worker does not exist on your account. [code: 10007]\n"],
+  },
   fly: { logged_out: [1, "Error: no access token available. Please login with 'flyctl auth login'\n"] },
 };
 
@@ -242,9 +251,14 @@ function security() {
   const nf = "security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain.\n";
   if (ARGS[0] === "find-generic-password") {
     if (!(k in items)) out(44, "", nf);
+    // the real tool prints anything but printable ASCII as hex with -w (macOS 15)
+    const v: string = items[k].value;
+    const shown = /^[\x20-\x7e]*$/.test(v)
+      ? v
+      : [...new TextEncoder().encode(v)].map((x) => x.toString(16).padStart(2, "0")).join("");
     out(
       0,
-      ARGS.includes("-w") ? items[k].value + "\n" : `keychain: "/fake"\nclass: "genp"\n    "acct"<blob>="${acct}"\n`,
+      ARGS.includes("-w") ? shown + "\n" : `keychain: "/fake"\nclass: "genp"\n    "acct"<blob>="${acct}"\n`,
     );
   }
   if (ARGS[0] === "delete-generic-password") {
@@ -318,7 +332,7 @@ function op() {
     out(
       1,
       "",
-      `[ERROR] 2026/12/04 "${vault}" isn't a vault in this account. Specify the vault with its UUID or name.\n`,
+      `[ERROR] 2026/12/04 10:11:12 "${vault}" isn't a vault in this account. Specify the vault with its UUID or name.\n`,
     );
   }
   if (is("item", "list")) {
@@ -347,7 +361,7 @@ function op() {
   if (is("item", "edit")) { // the edited item JSON piped on stdin (op 2.x)
     const iid = ARGS[2];
     if (!(iid in items) || items[iid].vault !== vault) {
-      out(1, "", `[ERROR] 2026/12/04 "${iid}" isn't an item in the "${ps(vault)}" vault.\n`);
+      out(1, "", `[ERROR] 2026/12/04 10:11:12 "${iid}" isn't an item in the "${ps(vault)}" vault.\n`);
     }
     const t = JSON.parse(STDIN_TEXT);
     if (t.fields.some((f: any) => String(f.value ?? "").startsWith("[use 'op item get"))) fail("concealed value");
@@ -362,7 +376,7 @@ function op() {
       out(
         1,
         "",
-        `[ERROR] 2026/12/04 "${iid}" isn't an item in the "${
+        `[ERROR] 2026/12/04 10:11:12 "${iid}" isn't an item in the "${
           ps(vault)
         }" vault. Specify the item with its UUID, name, or domain.\n`,
       );
@@ -673,11 +687,17 @@ function vercel() {
   const k = `${ps(flag("--project"))}|${ps(flag("--environment"))}|${ARGS.length > 2 ? ARGS[2] : ""}`;
   if (is("env", "add")) {
     if (ARGS.includes("--value")) fail("--value");
+    // real CLI (68.6): no TTY needs --yes and --non-interactive; an existing variable needs --force
+    if (!ARGS.includes("--yes") || !ARGS.includes("--non-interactive")) fail("vercel: would prompt");
+    if (k in d && !ARGS.includes("--force")) {
+      out(1, "", `Error: The variable "${ARGS[2]}" has already been added to the Environment. Use --force.\n`);
+    }
     d[k] = strict(STDIN);
     save("vercel", d);
     out(0, "", "Added Environment Variable\n");
   }
   if (is("env", "remove")) {
+    if (!ARGS.includes("--yes") && !ARGS.includes("--confirm-name")) fail("vercel: would prompt");
     if (!(k in d)) out(1, "", `Error: The Environment Variable "${ARGS[2]}" was not found.\n`);
     delete d[k];
     save("vercel", d);
@@ -836,6 +856,8 @@ function firebase() {
   const k = `${ps(flag("--project"))}|${ARGS.length > 1 ? ARGS[1] : ""}`;
   if (ARGS[0] === "functions:secrets:set") {
     if (flag("--data-file") !== "-") fail("--data-file");
+    // real set.ts: without --non-interactive it may prompt to redeploy; --force redeploys the functions
+    if (!ARGS.includes("--non-interactive") || ARGS.includes("--force")) fail("firebase: would prompt or redeploy");
     d[k] = { value: strict(STDIN), updated: clockNow() };
     save("firebase", d);
     out(0, "", "+ Created a new secret version\n");
@@ -889,6 +911,7 @@ function netlify() {
   }
   if (is("env:list")) out(0, d);
   if (is("env:unset")) {
+    if (!ARGS.includes("--force")) fail("fake netlify: would prompt"); // no TTY: needs --force
     delete d[ARGS[1]];
     save("netlify", d);
     out(0);

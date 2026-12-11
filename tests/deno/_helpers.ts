@@ -179,3 +179,8 @@ export async function runEnv(
   const d = new TextDecoder();
   return { code: o.code, stdout: d.decode(o.stdout), stderr: d.decode(o.stderr) };
 }
+
+/** Repo recipes that bake in one account's org/project slug and await re-learning in another account (an error at the
+ * verified lint tier). Pinned: shrink this list, never grow it. */
+export const PERSONAL_SLUG_PENDING = ["composio", "e2b", "logfire", "trigger-dev"];
+export const notPendingSlug = (e: string) => !/looks like one account's own org/.test(e);

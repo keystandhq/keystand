@@ -135,6 +135,8 @@ async function lifecycle(store: string, opts: Record<string, any>, value: Uint8A
   return run;
 }
 
+const cls_caps = (store: string) => STORES[store].caps;
+
 async function* walk(dir: string): AsyncGenerator<string> {
   for await (const e of Deno.readDir(dir)) {
     const p = `${dir}/${e.name}`;
@@ -161,11 +163,14 @@ async function readWrite(
   const e = (await flow.ledger.get(kid))!;
   const ptr = e.pointers.find((p: any) => p.store === store);
   const s = flow.openStore(store, null, ptr.scope);
-  try {
-    const found = await s.find(new Query(SITE));
-    run.step("find", found.some((p) => p.key_id === kid), `${found.length} Keystand item(s) for ${SITE}`);
-  } catch (x) {
-    run.step("find", false, String(x));
+  const canFind = cls_caps(store).find; // the Keychain can't search: no find / adopt steps
+  if (canFind) {
+    try {
+      const found = await s.find(new Query(SITE));
+      run.step("find", found.some((p) => p.key_id === kid), `${found.length} Keystand item(s) for ${SITE}`);
+    } catch (x) {
+      run.step("find", false, String(x));
+    }
   }
   const got = await flow.readKey(kid!);
   run.step(
@@ -174,13 +179,15 @@ async function readWrite(
     got?.equals(secret) ? "value matches" : "mismatch or unreadable",
   );
   // `keystand get` on a machine whose ledger doesn't know the key: find + read + adopt
-  const flow2 = new Flow(home, { cfg, ledger: new Ledger(`${home}/ledger-adopt.json`), runner });
-  const r2 = await flow2.get(SITE, { varName: VAR, to: store });
-  run.step(
-    "get_adopt",
-    r2.status === "ok" && r2.action === "adopted" && r2.key_id === kid,
-    pick(r2, ["status", "action", "error"]),
-  );
+  if (canFind) {
+    const flow2 = new Flow(home, { cfg, ledger: new Ledger(`${home}/ledger-adopt.json`), runner });
+    const r2 = await flow2.get(SITE, { varName: VAR, to: store });
+    run.step(
+      "get_adopt",
+      r2.status === "ok" && r2.action === "adopted" && r2.key_id === kid,
+      pick(r2, ["status", "action", "error", "delivered", "pending", "notes"]),
+    );
+  }
   // `keystand get` again: reuse through the ledger pointer
   const r3 = await flow.get(SITE, { varName: VAR, to: store });
   run.step(
@@ -194,11 +201,13 @@ async function readWrite(
     !pending.length && deleted.length === 1 && deleted[0].result === "deleted",
     { deleted, pending },
   );
-  try {
-    const found = await s.find(new Query(SITE));
-    run.step("gone_find", !found.some((p) => p.key_id === kid), `${found.length} Keystand item(s) left for ${SITE}`);
-  } catch (x) {
-    run.step("gone_find", x instanceof StoreError && x.kind === "not_found", String(x));
+  if (canFind) {
+    try {
+      const found = await s.find(new Query(SITE));
+      run.step("gone_find", !found.some((p) => p.key_id === kid), `${found.length} Keystand item(s) left for ${SITE}`);
+    } catch (x) {
+      run.step("gone_find", x instanceof StoreError && x.kind === "not_found", String(x));
+    }
   }
   try {
     await s.read(ptr);

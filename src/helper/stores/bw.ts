@@ -75,10 +75,16 @@ export class BwStore extends Store {
   override errorKind(r: Result) {
     const e = (r.errText() + r.text()).toLowerCase();
     if (e.includes("not found")) return "not_found" as const;
-    if (e.includes("vault is locked") || e.includes("you are not logged in") || e.includes("master password")) {
-      return "locked" as const;
-    }
+    if (e.includes("you are not logged in")) return "not_ready" as const;
+    if (
+      e.includes("vault is locked") || e.includes("master password") || e.includes("session key is invalid")
+    ) return "locked" as const;
     return super.errorKind(r);
+  }
+
+  override fixFor(kind: string): string | null {
+    if (kind === "not_ready") return "run `bw login`, then `bw unlock`, and export BW_SESSION";
+    return super.fixFor(kind);
   }
 
   private async folderId(create: boolean, name = this.folderName()): Promise<string | null> {

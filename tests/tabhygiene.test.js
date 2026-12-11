@@ -1,0 +1,150 @@
+// Tab hygiene (docs/tabs.md §6): Keystand must not strand tabs in the human's browser. extension/background.js in a
+// sandbox with a fake `chrome` that keeps a real tab list: `session end` closes the work tab and its popups; failed-run
+// tabs and idle work tabs are reaped; tabs the human is looking at, pinned tabs and unrelated tabs are never touched.
+const test = require("node:test");
+const assert = require("node:assert");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const MIN = 60e3;
+
+function load(tabsInit) {
+  const store = { consent: { version: "automation-1" } };
+  const tabs = new Map(tabsInit.map((t) => [t.id, { windowId: 1, active: false, pinned: false, status: "complete", url: "https://example.com/", ...t }]));
+  const removed = [];
+  let focusedWindow = { id: 1, focused: true };
+  const pick = (k) => (k === null || k === undefined ? { ...store } : Array.isArray(k) ? Object.fromEntries(k.map((x) => [x, store[x]])) : { [k]: store[k] });
+  const chrome = {
+    storage: { local: {
+      get: async (k) => pick(k),
+      set: async (o) => Object.assign(store, o),
+      remove: async (k) => { for (const x of Array.isArray(k) ? k : [k]) delete store[x]; },
+    } },
+    action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {}, getBadgeText: async () => "" },
+    alarms: { create: () => {}, onAlarm: { addListener: () => {} } },
+    runtime: { onStartup: { addListener: () => {} }, onInstalled: { addListener: () => {} }, onMessage: { addListener: () => {} }, getManifest: () => ({ version: "0.2.0" }) },
+    identity: { getProfileUserInfo: async () => ({ email: "" }) },
+    debugger: { onEvent: { addListener: () => {} }, onDetach: { addListener: () => {} }, attach: async () => {}, detach: async () => {}, sendCommand: async () => ({}) },
+    tabs: {
+      get: async (id) => { if (!tabs.has(id)) throw new Error("No tab with id"); return tabs.get(id); },
+      query: async () => [...tabs.values()],
+      remove: async (id) => { if (!tabs.has(id)) throw new Error("No tab"); tabs.delete(id); removed.push(id); },
+      create: async (o) => { const t = { id: 900 + tabs.size, windowId: 1, active: true, url: o.url, status: "complete" }; tabs.set(t.id, t); return t; },
+      update: async (id, o) => Object.assign(tabs.get(id), o),
+    },
+    windows: { update: async () => ({}), get: async () => ({ id: 1, focused: true, state: "normal" }), getAll: async () => [], getLastFocused: async () => focusedWindow },
+    scripting: { executeScript: async () => [{ result: null }] },
+    permissions: { contains: async () => false },
+  };
+  const ctx = vm.createContext({
+    chrome, console, URL, TextEncoder, TextDecoder, setTimeout, clearTimeout, Uint8Array, Uint32Array, atob, btoa,
+    crypto: globalThis.crypto, navigator: { userAgent: "test" },
+    fetch: async () => { throw new Error("helper down"); },
+  });
+  ctx.self = ctx;
+  ctx.importScripts = (...files) => { for (const f of files) vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "extension", f), "utf8"), ctx, { filename: f }); };
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "extension", "background.js"), "utf8"), ctx, { filename: "background.js" });
+  const fn = (name) => vm.runInContext(name, ctx);
+  return { ctx, store, tabs, removed, fn, setFocused: (w) => { focusedWindow = w; } };
+}
+const session = (id) => ({ id, site: "example", domains: ["example.com"], loginPatterns: ["/login"] });
+const ids = (b) => [...b.tabs.keys()].sort((x, y) => x - y);
+
+test("endsession closes the session's work tab and the popups it opened, nothing else", async () => {
+  const b = load([
+    { id: 10 }, // work tab of session "a"
+    { id: 11, openerTabId: 10 }, // its sign-in popup
+    { id: 12 }, // the human's own tab on the same site
+    { id: 13 }, // work tab of session "b"
+  ]);
+  Object.assign(b.store, { "nextTab:a": 10, "nextTab:b": 13, "workAt:a": Date.now(), "workAt:b": Date.now() });
+  const r = await b.fn("handleNextJob")({ cmd: "endsession", args: { session: session("a") } });
+  assert.strictEqual(r.data.closed, 2);
+  assert.deepStrictEqual(ids(b), [12, 13]);
+  assert.ok(!("nextTab:a" in b.store) && !("workAt:a" in b.store), "its bookkeeping goes too");
+  assert.strictEqual(b.store["nextTab:b"], 13, "another session is untouched");
+});
+
+test("endsession on a session with no tab is a no-op, not an error", async () => {
+  const b = load([{ id: 12 }]);
+  const r = await b.fn("handleNextJob")({ cmd: "endsession", args: { session: session("gone") } });
+  assert.strictEqual(r.data.closed, 0);
+  assert.deepStrictEqual(ids(b), [12]);
+});
+
+test("reaper: an idle work tab goes after WORK_IDLE_MS; a recently used one stays", async () => {
+  const b = load([{ id: 20 }, { id: 21 }]);
+  const now = Date.now();
+  Object.assign(b.store, { "nextTab:old": 20, "workAt:old": now - 41 * MIN, "nextTab:new": 21, "workAt:new": now - 5 * MIN });
+  const r = await b.fn("reapTabs")();
+  assert.strictEqual(r.closed, 1);
+  assert.deepStrictEqual(ids(b), [21]);
+  assert.ok(!("nextTab:old" in b.store));
+});
+
+test("reaper: a work tab with no recorded age gets its clock started, not closed", async () => {
+  const b = load([{ id: 20 }]);
+  b.store["nextTab:x"] = 20;
+  await b.fn("reapTabs")();
+  assert.deepStrictEqual(ids(b), [20]);
+  assert.ok(typeof b.store["workAt:x"] === "number");
+});
+
+test("reaper: failed-run tabs are kept for the human, then closed after JOB_KEEP_MS", async () => {
+  const b = load([{ id: 30 }, { id: 31 }]);
+  const now = Date.now();
+  b.store.tabLedger = { 30: { at: now - 21 * MIN }, 31: { at: now - 3 * MIN } };
+  const r = await b.fn("reapTabs")();
+  assert.strictEqual(r.closed, 1);
+  assert.deepStrictEqual(ids(b), [31]);
+  assert.deepStrictEqual(Object.keys(b.store.tabLedger), ["31"]);
+});
+
+test("reaper: at most MAX_KEPT_JOBS failed-run tabs at once; the oldest go first", async () => {
+  const b = load([40, 41, 42, 43, 44].map((id) => ({ id })));
+  const now = Date.now();
+  b.store.tabLedger = { 40: { at: now - 10 * MIN }, 41: { at: now - 9 * MIN }, 42: { at: now - 8 * MIN }, 43: { at: now - 7 * MIN }, 44: { at: now - 6 * MIN } };
+  await b.fn("reapTabs")();
+  assert.deepStrictEqual(ids(b), [42, 43, 44]);
+});
+
+test("reaper: a brand-new failed-run tab is never culled by the cap (the human hasn't seen it yet)", async () => {
+  const b = load([40, 41, 42, 43].map((id) => ({ id })));
+  const now = Date.now();
+  b.store.tabLedger = { 40: { at: now - 10 * MIN }, 41: { at: now - 9 * MIN }, 42: { at: now - 8 * MIN }, 43: { at: now - 30e3 } };
+  await b.fn("reapTabs")();
+  assert.deepStrictEqual(ids(b), [41, 42, 43]); // 40 is the oldest over the cap; 43 (30 s old) stays
+});
+
+test("reaper: ledger entries for tabs that are already gone are forgotten", async () => {
+  const b = load([{ id: 50 }]);
+  b.store.tabLedger = { 50: { at: Date.now() - MIN }, 999: { at: Date.now() - MIN } };
+  await b.fn("reapTabs")();
+  assert.deepStrictEqual(Object.keys(b.store.tabLedger), ["50"]);
+});
+
+test("reaper: a tab the human is looking at is spared; a pinned tab never closes", async () => {
+  const b = load([{ id: 60, active: true }, { id: 61, pinned: true }, { id: 62 }]);
+  const old = Date.now() - 50 * MIN;
+  b.store.tabLedger = { 60: { at: old }, 61: { at: old }, 62: { at: old } };
+  await b.fn("reapTabs")();
+  assert.deepStrictEqual(ids(b), [60, 61], "only the unwatched, unpinned one went");
+  b.setFocused({ id: 2, focused: true }); // the human moved to another window: tab 60 is no longer watched
+  await b.fn("reapTabs")();
+  assert.deepStrictEqual(ids(b), [61]);
+});
+
+test("reaper: unrelated tabs (not in the ledger, not a work tab) are never touched", async () => {
+  const b = load([{ id: 70 }, { id: 71 }, { id: 72 }]);
+  b.store.tabLedger = { 70: { at: Date.now() - 60 * MIN } };
+  await b.fn("reapTabs")();
+  assert.deepStrictEqual(ids(b), [71, 72]);
+});
+
+test("browser start wipes the tab bookkeeping (ids restart with the browser)", async () => {
+  const b = load([{ id: 80 }]);
+  Object.assign(b.store, { nextTabId: 80, "nextTab:s": 80, "workAt:s": 1, "workAt:": 1, tabLedger: { 80: { at: 1 } }, consent: { version: "automation-1" } });
+  await b.fn("forgetTabState")();
+  assert.deepStrictEqual(Object.keys(b.store), ["consent"]);
+});

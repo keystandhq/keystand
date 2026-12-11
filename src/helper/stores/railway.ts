@@ -31,8 +31,10 @@ export class RailwayStore extends Store {
     environment: ["envname", ["global", "project", "inline"]],
   };
   static override installHint = "brew install railway";
-  static override loginHint = "run `railway login` (or set RAILWAY_TOKEN and list it in stores.railway.forward_env)";
+  static override loginHint =
+    "run `railway login` and `railway link` in the project folder (or set RAILWAY_TOKEN and list it in stores.railway.forward_env)";
   static override timeout = 60.0;
+  static override runsInProject = true; // the CLI reads the folder's link/config
   static override detectRules = [{ file: ["railway.json", "railway.toml"], why: "railway.json/toml", opts: {} }];
   static override listBy = "value" as const;
   static override after = "redeploy" as const;

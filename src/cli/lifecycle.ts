@@ -675,7 +675,12 @@ export async function cmdLink(c: Ctx, pos: string[], f: Flags): Promise<number> 
     if (said && ["yours", "team", "external"].includes(said)) {
       let approved = false;
       try {
-        const [st, r] = await call(c.home, "POST", "/p4/approve", { id: e.id, action: "owner", owner: said }, 200_000);
+        const [st, r] = await call(c.home, "POST", "/p4/approve", {
+          id: e.id,
+          action: "owner",
+          owner: said,
+          cwd: Deno.cwd(), // the project's .keystand.json may tighten revoke_approval
+        }, 200_000);
         approved = st === 200 && r?.approved === true;
       } catch { /* helper down: not approved */ }
       if (approved) {

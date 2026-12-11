@@ -103,3 +103,33 @@ A decoy that is deliberately invisible (opacity 0 with no animation or transitio
 stays at 0 through every step and is refused. Nothing is forced visible: animations are waited for, never finished
 early, and no style is changed. This runs for drive `click` and `fill`, learn clicks and fills, and `learn mint`, in
 that order after the mint gate.
+
+## 6. Tab hygiene (2026-12-11)
+
+Keystand must not leave tabs behind. Evidence: a recipe-collection run (many `session start` + drive runs, plus get runs
+that failed) left dozens of tabs open in the human's own Chrome; the browser grew to ~11 GB and the Mac swapped. The
+causes, all in `extension/background.js`:
+
+- `session end` (and a session idling out at 30 min) only deleted the helper's record. The extension's work tab
+  (`nextTab:<session>`) was never closed, and `closetabs` / `tidytabs` deliberately keep it.
+- A get/mint run that **failed** kept its tab forever ("finish by hand"), with nothing to take it away later.
+- Nothing swept tabs when a helper died or an agent crashed.
+
+Rules now:
+
+1. **`session end` closes the session's work tab** and the sign-in popups it opened (`openerTabId`): the helper sends
+   an `endsession` drive job (best effort, 10 s, none when no extension is connected); a session that idles out does the
+   same. Tabs the human opened on the same site are never touched.
+2. **A failed run's tab is kept for the human, but not forever.** Every get/mint tab is recorded in `tabLedger`. A
+   success removes its tab as before. A failed run's tab stays for `JOB_KEEP_MS` (20 min), at most `MAX_KEPT_JOBS` (3)
+   at once (the oldest go first, never one younger than 2 min).
+3. **Idle work tabs go.** Each drive command stamps `workAt:<session>`; a work tab unused for `WORK_IDLE_MS` (40 min) is
+   closed by the reaper (the helper's sessions idle out at 30 min), so a crashed agent or a dead helper can't strand one.
+4. **Never the human's tabs.** A tab that is active in the focused window is spared for up to an hour, pinned tabs are
+   never closed, and only tabs Keystand itself opened (ledger, work tabs, popups they opened) are ever candidates.
+5. **Browser start wipes the bookkeeping** (`runtime.onStartup`): tab ids restart with the browser, so a stored id could
+   otherwise name an unrelated tab of the human's (this also protects drive from navigating one).
+
+The reaper (`reapTabs`) runs on the existing 30 s `poll` alarm. Tests: `tests/tabhygiene.test.js` (extension, fake
+Chrome with a real tab list) and `tests/deno/session_end_tab_test.ts` (helper). Agents should still end every session:
+`keystand session end` (and `closetabs` for stray tabs on the site while working).

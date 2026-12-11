@@ -22,7 +22,7 @@ import { keyRegexOf } from "../learn/hooks.ts";
 import type { Obj } from "../core/recipe/lint_v1.ts";
 import { InvalidIdent, Secret, StoreError, valid } from "./stores/base.ts";
 import { Project } from "./flow.ts";
-import { gatedApprove, noKeys } from "./phase3.ts";
+import { gatedApprove, noKeys, sessionProfile } from "./phase3.ts";
 import { closeFlow, flowFor } from "./phase4.ts";
 import { CREATOR_ONLY_NOTE, CREATOR_VAR, isCreatorRequest } from "./apimint/cloudflare.ts";
 import type { Helper, Session } from "./server.ts";
@@ -139,7 +139,7 @@ export async function driveExtraPre(h: Helper, s: Session, cmd: string, b: Obj, 
       }, {
         setting: "delete_click_approval",
         trusted: (m) => m === "trusted",
-        profile: typeof b.profile === "string" ? b.profile : null,
+        profile: sessionProfile(s, b),
         cwd: typeof b.cwd === "string" && b.cwd.startsWith("/") ? b.cwd : null,
         hostile: !!s.hostile,
       });
@@ -193,7 +193,7 @@ export async function mintClickPre(h: Helper, s: Session, b: Obj, args: Obj): Pr
   }, {
     setting: "mint_approval",
     trusted: (m) => m === "trusted",
-    profile: typeof b.profile === "string" ? b.profile : null,
+    profile: sessionProfile(s, b),
     cwd: typeof b.cwd === "string" && b.cwd.startsWith("/") ? b.cwd : null,
     hostile: !!s.hostile,
     terminalYes: b.terminal_yes === true,

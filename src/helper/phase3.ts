@@ -36,7 +36,9 @@ import {
 } from "../learn/hooks.ts";
 import {
   buildRecipe,
+  healMintProblem,
   healRecipe,
+  keysPageFrom,
   type LearnState,
   mintStep,
   newState,
@@ -182,6 +184,12 @@ export async function gatedApprove(
 }
 
 const cwdOf = (b: Obj): string | null => (typeof b.cwd === "string" && b.cwd.startsWith("/") ? b.cwd : null);
+
+/** The Chrome profile a session's job runs in: the one the session started in (it never re-routes), else the
+ * request's --profile. An approval's setting is computed for this profile, never for whichever one the routing would
+ * pick for the site (docs/settings.md "computed at hand-out"). */
+export const sessionProfile = (s: Session, b: Obj): string | null =>
+  s.profile ?? (typeof b.profile === "string" ? b.profile : null);
 
 // ---------------------------------------------------------------- learn
 async function loadBrief(h: Helper, site: string): Promise<Obj | null> {
@@ -427,6 +435,7 @@ export async function learnMint(h: Helper, b: Obj): Promise<Res> {
   if (typeof b.ref !== "string" || !/^e\d{1,5}$/.test(b.ref)) return [400, { error: "ref must look like e12" }];
   const ref: RefInfo | undefined = s.snap?.refs?.[b.ref];
   if (!ref) return [409, { error: "that ref isn't from the last snapshot of this session (snapshot first)" }];
+  const mintUrl = s.snap?.url ?? null; // the page the mint button is on (before the click clears the snapshot)
   const step = mintStep(ref);
   if ("error" in step) return [400, { error: step.error }];
   const verdict = stepVerdict(step.step, {
@@ -452,7 +461,7 @@ export async function learnMint(h: Helper, b: Obj): Promise<Res> {
   }, {
     setting: "mint_approval",
     trusted: (m) => m === "trusted",
-    profile: typeof b.profile === "string" ? b.profile : null,
+    profile: sessionProfile(s, b),
     cwd: cwdOf(b),
     hostile: !!s.hostile,
     terminalYes: b.terminal_yes === true,
@@ -464,7 +473,8 @@ export async function learnMint(h: Helper, b: Obj): Promise<Res> {
       ...(ok.terminal ? { kind: "needs-terminal" } : {}),
     }];
   }
-  const rt = await h.route(typeof b.profile === "string" ? b.profile : null, s.site);
+  const rt = await h.route(sessionProfile(s, b), s.site);
+  if (rt.error) return [409, { error: rt.error, kind: rt.kind }];
   h.inflightMint++;
   let r: Obj;
   try {
@@ -505,6 +515,8 @@ export async function learnMint(h: Helper, b: Obj): Promise<Res> {
   }
   L.minted = true;
   L.keySeen = !!d.keyFound;
+  const page = keysPageFrom(mintUrl, s.domains); // the keys list behind the create dialog, for keysPage
+  if (page) L.mintPage = page;
   L.mintEmpty = d.nothingMade === true && !d.keyFound && typeof d.keyRejected !== "string" &&
     !(Array.isArray(d.newRows) && d.newRows.length);
   const guard = hooks.readKeyGuard({ site: s.site, prefix, foundIn: d.foundIn ?? null });
@@ -591,8 +603,9 @@ export async function learnFinish(h: Helper, b: Obj): Promise<Res> {
   const review = await reviewRecipeSave(h, s.site, built, {
     brief: await loadBrief(h, s.site),
     hostile: s.hostile ?? null,
-    profile: typeof b.profile === "string" ? b.profile : null,
+    profile: sessionProfile(s, b),
     what: "learn",
+    cwd: cwdOf(b),
   });
   const risk = review.risk;
   if (!review.ok) return [403, { error: review.why, kind: "needs-approval", risk, approved: false }];
@@ -832,6 +845,8 @@ export async function healApply(h: Helper, b: Obj): Promise<Res> {
   if (typeof b.epoch === "string" && p.epoch && b.epoch !== p.epoch) return [409, { error: "stale-ref: heal again" }];
   const ref = p.refs[b.ref];
   if (!ref) return [409, { error: `${b.ref} isn't in the heal snapshot` }];
+  const gate = healMintProblem(p.recipe, p.step, ref as RefInfo & { opener?: boolean });
+  if (gate) return refused(`heal ${b.ref} refused: ${gate}`);
   let healed: Obj;
   try {
     healed = healRecipe(p.recipe, p.step, ref.selectors);
@@ -850,7 +865,11 @@ export async function healApply(h: Helper, b: Obj): Promise<Res> {
   healed = cleanRecipe(healed).recipe; // §5.5: no invisible characters in what is linted and saved
   const [errors, warnings] = lintV2(healed, site, { registry: h.o.registry });
   if (errors.length) return [422, { error: "the healed recipe fails lint; nothing saved", lint: { errors, warnings } }];
-  const review = await reviewRecipeSave(h, site, raw, { brief: await loadBrief(h, site), hostile: p.hostile ?? null });
+  const review = await reviewRecipeSave(h, site, raw, {
+    brief: await loadBrief(h, site),
+    hostile: p.hostile ?? null,
+    cwd: cwdOf(b), // the project's .keystand.json may tighten recipe_review
+  });
   if (!review.ok) return [403, { error: review.why, kind: "needs-approval", risk: review.risk, approved: false }];
   const dir = h.o.places.userRecipes;
   await fs.mkdirp(dir, 0o700);
@@ -914,12 +933,18 @@ export async function revokeRoute(h: Helper, b: Obj): Promise<Res> {
     }];
   }
   const { revokeTrusted } = await import("./sitekeys.ts");
+  const { revokeProfile } = await import("./phase4.ts");
   const ok = await gatedApprove(h, {
     kind: "revoke",
     site: e.site,
     title: `Revoke ${name}${e.hint ? ` (${e.hint})` : ""}`,
     detail: "Anything still using this key will stop working.",
-  }, { setting: "revoke_approval", trusted: (m) => revokeTrusted(e, m), cwd: cwdOf(b) });
+  }, {
+    setting: "revoke_approval",
+    trusted: (m) => revokeTrusted(e, m),
+    profile: revokeProfile(h, e), // the profile the revoke job runs in
+    cwd: cwdOf(b),
+  });
   if (!ok.ok) {
     return [200, {
       ...result("needs_human", {
@@ -954,12 +979,14 @@ export async function webmcpMint(h: Helper, b: Obj): Promise<Res> {
   }, {
     setting: "mint_approval",
     trusted: (m) => m === "trusted",
+    profile: sessionProfile(s, b),
     cwd: cwdOf(b),
     hostile: !!s.hostile,
     terminalYes: b.terminal_yes === true,
   });
   if (!ok.ok) return [403, { error: `not approved: ${ok.why}`, ...(ok.terminal ? { kind: "needs-terminal" } : {}) }];
-  const rt = await h.route(null, s.site);
+  const rt = await h.route(sessionProfile(s, b), s.site);
+  if (rt.error) return [409, { error: rt.error, kind: rt.kind }];
   h.inflightMint++;
   try {
     const r = await h.dispatch("webmcp-mint", {

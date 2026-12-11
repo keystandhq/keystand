@@ -34,6 +34,7 @@ export class VercelStore extends Store {
   static override installHint = "npm i -g vercel (64.6 or newer)";
   static override loginHint = "run `vercel login` (or set VERCEL_TOKEN and list it in stores.vercel.forward_env)";
   static override timeout = 40.0;
+  static override runsInProject = true; // the CLI reads the folder's link/config
   static override detectRules = [
     { dir: ".vercel", why: ".vercel/", opts: { project: [".vercel/project.json", "json", "projectName"] } },
     { file: "vercel.json", why: "vercel.json", opts: { project: ["vercel.json", "json", "name"] } },

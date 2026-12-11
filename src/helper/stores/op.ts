@@ -33,7 +33,7 @@ import {
   StoreStatus,
   validate,
 } from "./base.ts";
-import type { Result } from "./runner.ts";
+import { redact, type Result } from "./runner.ts";
 import { get, or, pyDumps, scopeOf } from "./_py.ts";
 import * as facts from "../../core/facts.ts";
 
@@ -108,7 +108,15 @@ export class OpStore extends Store {
       await this.cli(["whoami", ...(this.opt("account") ? ["--account", this.opt("account")] : [])], { timeout: 10 });
     } catch (e) {
       if (!(e instanceof StoreError)) throw e;
-      return new StoreStatus(true, false, `not signed in (${e.kind})`, this.cls.loginHint);
+      if (e.kind === "timeout") {
+        return new StoreStatus(
+          true,
+          false,
+          "1Password didn't answer (an approval prompt may be waiting)",
+          "approve the 1Password prompt (Touch ID / unlock the app), then retry",
+        );
+      }
+      return new StoreStatus(true, false, `not signed in: ${e.message.replace(/^op: /, "")}`, this.cls.loginHint);
     }
     let vault: string | null;
     try {
@@ -123,14 +131,33 @@ export class OpStore extends Store {
     return new StoreStatus(true, true, `signed in; vault ${vault}`);
   }
 
+  /** op prints a `[ERROR] <date> <message>` line; its "no accounts" text is several lines with the fix first. */
+  override reason(r: Result, secrets: Secret[] = []): string {
+    const lines = r.errText().split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const err = [...lines].reverse().find((l) => l.startsWith("[ERROR]")) ?? lines[0];
+    return err
+      ? redact(err.replace(/^\[ERROR\]\s+\d{4}\/\d\d\/\d\d \d\d:\d\d:\d\d\s+/, ""), [...secrets, ...r.secrets]).slice(
+        0,
+        200,
+      )
+      : r.safeErr(secrets);
+  }
+
   override errorKind(r: Result) {
     const e = r.errText().toLowerCase();
-    if (e.includes("isn't an item") || e.includes("not found") || e.includes("no item")) return "not_found" as const;
+    if (
+      e.includes("isn't an item") || e.includes("isn't a vault") || e.includes("not found") || e.includes("no item")
+    ) {
+      return "not_found" as const;
+    }
     if (
       [
         "not currently signed in",
         "no accounts configured",
+        "no account found",
+        "session expired",
         "authorization prompt dismissed",
+        "authorization timeout",
         "lostconnectiontoapp",
         "signin",
       ]

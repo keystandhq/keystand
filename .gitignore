@@ -31,3 +31,8 @@ telemetry/worker/node_modules/
 
 # trust eval raw auditor transcripts (large; the scored results next to them are committed)
 trust/results/raw/
+
+# Python test leftovers (the Python build was removed 2026-12-08) and the local Deno cache
+__pycache__/
+*.pyc
+.deno_cache/

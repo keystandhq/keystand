@@ -463,6 +463,7 @@
       { "file": "src/helper/check.ts", "match": "await fetchFn(url, { method, headers, body, redirect: \"manual\"", "why": "key check: the key to the issuing provider's API (urlOn first)", "to": "recipe check host", "claim": "recipes-on-domain" },
       { "file": "src/helper/feedpull.ts", "match": "await fetchFn(url, { headers, signal: AbortSignal.timeout(20000) })", "why": "the signed feed", "to": "indraneelk.github.io", "claim": "feed-signed" },
       { "file": "src/helper/server.ts", "match": "Deno.serve({", "why": "the helper's listener (hostname 127.0.0.1)", "to": "listen 127.0.0.1:8798", "claim": "helper-local-only" },
+      { "file": "src/helper/server.ts", "match": "private sockets = new Set<WebSocket>();", "why": "inbound keepalive sockets (GET /ws on the same 127.0.0.1 listener; Host, chrome-extension Origin and a pairing-token hello are checked, capped, carries only hello/ping, no jobs, results or keys); the helper opens no outbound socket", "to": "listen 127.0.0.1:8798", "claim": "helper-local-only" },
       { "file": "src/helper/sitekeys.ts", "match": "await fetchFn(w.url, {", "why": "a recipe's whoami (url on the recipe's domains, checked before)", "to": "recipe domains", "claim": "recipes-on-domain" },
       { "file": "src/helper/stores/base.ts", "match": "fetch(...a)", "why": "REST stores' default fetchFn", "to": "configured REST store", "claim": "key-destinations" },
       { "file": "src/helper/stores/vault.ts", "match": "await fetchFn(url, {", "why": "Vault/OpenBao REST store (VAULT_ADDR)", "to": "configured Vault", "claim": "key-destinations" },
@@ -474,6 +475,7 @@
       { "file": "extension/background.js", "match": "await fetch(chk.url, { method, headers, body, credentials: \"omit\", redirect: \"error\" })", "why": "checkInExtension: key to the provider's API, only after onDomain", "to": "recipe check host", "claim": "recipes-on-domain" },
       { "file": "extension/background.js", "match": "fetch(`${NEXT}/consent`", "why": "consent record", "to": "127.0.0.1:8798", "claim": "net-extension" },
       { "file": "extension/background.js", "match": "fetch(`${NEXT}/ext/settings`", "why": "the popup's read-only settings line", "to": "127.0.0.1:8798", "claim": "net-extension" },
+      { "file": "extension/background.js", "match": "const ws = new WebSocket(`${NEXT.replace(/^http/, \"ws\")}/ws`);", "why": "keepalive socket to the paired helper (NEXT is the constant http://127.0.0.1:8798, so ws://127.0.0.1:8798/ws); sends only the pairing-token hello and ka pings, receives pings, no jobs, results or keys", "to": "127.0.0.1:8798", "claim": "net-extension" },
       { "file": "extension/background.js", "match": "fetch(`${NEXT}/next`", "why": "job polling", "to": "127.0.0.1:8798", "claim": "net-extension" },
       { "file": "extension/background.js", "match": "fetch(`${NEXT}/ack`", "why": "job ack", "to": "127.0.0.1:8798", "claim": "net-extension" },
       { "file": "extension/background.js", "match": "fetch(`${NEXT}/result`", "why": "job result (a new key goes here)", "to": "127.0.0.1:8798", "claim": "net-extension" },
@@ -489,7 +491,8 @@
       { "file": "extension/background.js", "match": "out.push(`https://${h}/*`, `https://*.${h}/*`)", "why": "match patterns for on-demand hooks" },
       { "file": "extension/background.js", "match": "primaryUrl: `https://${host}/`", "why": "reads the pop-up setting for one site (sso_popups)" },
       { "file": "extension/background.js", "match": "pattern: `https://${host}/*`", "why": "the one pop-up rule (sso_popups)" },
-      { "file": "extension/background.js", "match": "onDomain(`https://${h}/`, s.domains)", "why": "domain check (no request)" }
+      { "file": "extension/background.js", "match": "onDomain(`https://${h}/`, s.domains)", "why": "domain check (no request)" },
+      { "file": "src/learn/learn.ts", "match": "`https://${host}${path}${search}${hash}`", "why": "keysPageFrom: rebuilds a recipe's keys-page URL from an https page URL on the recipe's own domains (no port or credentials; only a short ?a=b and #id kept); a URL with a key-like string, email, UUID or long number is dropped (no request here)" }
     ],
     "reveals": [
       { "file": "src/cli/lifecycle.ts", "match": "return [s.revealStr(), {", "why": "copy/import: value read from a store, in memory, to deliver to another store" },
@@ -514,6 +517,9 @@
       { "file": "src/helper/stores/netlify.ts", "match": "value: secret.revealStr()", "count": 2, "why": "Netlify REST body (a deploy context or a branch), HTTPS to api.netlify.com" },
       { "file": "src/helper/stores/op.ts", "match": "value: secret.revealStr()", "why": "1Password item JSON on stdin" },
       { "file": "src/helper/stores/pass_.ts", "match": "secret.reveal(),", "why": "pass on stdin" },
+      { "file": "src/helper/stores/pass_.ts", "match": "/[\\r\\n]/.test(secret.revealStr())", "why": "refuses a key with a line break; the error text is fixed and carries no value" },
+      { "file": "src/helper/stores/keychain.ts", "match": "secret.reveal().some((b) => b < 0x20 || b > 0x7e)", "why": "refuses a key with non-printable or non-ASCII bytes; the error text is fixed and carries no value" },
+      { "file": "src/helper/stores/secret_tool.ts", "match": "secret.revealStr().endsWith(\"\\n\")", "why": "refuses a key ending in a line break; the error text is fixed and carries no value" },
       { "file": "src/helper/stores/pass_.ts", "match": "concat(value.reveal()", "why": "pass on stdin" },
       { "file": "src/helper/stores/render.ts", "match": "{ value: secret.revealStr() }", "why": "Render REST body" },
       { "file": "src/helper/stores/runner.ts", "match": "s instanceof Secret ? s.reveal()", "why": "redaction forms" },
@@ -522,7 +528,7 @@
       { "file": "src/helper/stores/runner.ts", "match": "tempFile0600(join(home, \"run\"), secret.reveal())", "why": "0600 temp file deleted in finally" },
       { "file": "src/helper/stores/supabase.ts", "match": "const v = secret.revealStr();", "why": "dotenv line for stdin" },
       { "file": "src/helper/stores/supabase.ts", "match": "sha256Hex(secret.reveal())", "why": "hash only" },
-      { "file": "src/helper/stores/vault.ts", "match": "value: secret.revealStr()", "why": "Vault REST body" }
+      { "file": "src/helper/stores/vault.ts", "match": "value: secret.revealStr()", "count": 2, "why": "Vault REST body (the second is the check-and-set retry; both go only into the HTTPS request body to the configured Vault, with the secret passed for redaction)" }
     ],
     "argvSecretOk": [],
     "logging": [],

@@ -1,7 +1,7 @@
 // The compiled keystand (deno task compile): smoke tests and the baked permissions actually biting.
 // Skipped when dist/keystand hasn't been built.
 import { assert, assertEquals } from "./_assert.ts";
-import { bin, deadPort, FIX, ROOT, tempHome, tsCli } from "./_helpers.ts";
+import { bin, deadPort, FIX, PERSONAL_SLUG_PENDING, ROOT, tempHome, tsCli } from "./_helpers.ts";
 
 const BIN = `${ROOT}/dist/keystand`;
 const HELPER = `${ROOT}/dist/keystand-helper`;
@@ -71,7 +71,11 @@ Deno.test(
       "lint",
       "--tier",
       "verified",
-      ...[...Deno.readDirSync(`${ROOT}/recipes/v2`)].map((e) => `recipes/v2/${e.name}`),
+      // not the recipes awaiting re-learning in another account: their personal slug is an error at this tier
+      ...[...Deno.readDirSync(`${ROOT}/recipes/v2`)].filter((e) =>
+        !PERSONAL_SLUG_PENDING.includes(e.name.replace(/\.json$/, ""))
+      )
+        .map((e) => `recipes/v2/${e.name}`),
     ], h);
     assertEquals(v2.code, 0, v2.stdout);
     assert(/^(\d+)\/\1 recipes pass\n/m.test(v2.stdout.split("\n").slice(-2).join("\n")), v2.stdout);

@@ -211,7 +211,7 @@ export async function entries(w: World): Promise<Obj[]> {
       site: "acme",
       label: "acme-key",
       var: "ACME_KEY",
-      validUntil: "2026-12-12",
+      validUntil: EXPIRY_K,
       siteRecord: { display: null, rowBy: "rowText", confidence: "certain" },
       pointers: [ptr("keychain", `acme:${ID.K}`)],
     }),
@@ -293,8 +293,15 @@ export const LIFECYCLE_FIELDS = ["origin", "owner", "ownerEvidence", "management
 /** Drop every line carrying the .env caution (D38): the Python build never printed it. */
 export const dropEnvWarning = (s: string) => s.split("\n").filter((l) => !l.includes(ENV_WARNING)).join("\n");
 
+/** Key K expires 4 days from today (the goldens were frozen on 2026-12-08 with it expiring on 2026-12-12), so the
+ * `--expiring` windows answer the same on any day; the date is put back to the frozen one in the output. */
+export const EXPIRY_K = new Date(Date.now() + 4 * 86400_000).toISOString().slice(0, 10);
+
 export function normText(s: string, w: World): string {
-  return dropEnvWarning(s).replace(/^keystand: first time on this machine\?.*\n/m, "") // keystand init's setup hint (D36)
+  return dropEnvWarning(s).replaceAll(EXPIRY_K, "2026-12-12").replace(
+    /^keystand: first time on this machine\?.*\n/m,
+    "",
+  ) // keystand init's setup hint (D36)
     .replace(ISO, "<time>")
     // the expiry note counts days from today; the goldens were frozen on 2026-12-08 (expiryNote: ledger_test.ts)
     .replace(/\[(?:expires in \d+d|EXPIRED)\]/g, "[<expiry>]")

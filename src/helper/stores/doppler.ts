@@ -1,6 +1,6 @@
 // Doppler via the `doppler` CLI (kgstores/doppler.py; DOPPLER_TOKEN or `doppler login`).
 //   doppler secrets set NAME --silent --no-interactive -p P -c C   (value on stdin)
-//   doppler secrets get NAME --plain -p P -c C                      ("Could not find requested secret")
+//   doppler secrets get NAME --plain --raw -p P -c C                ("Could not find requested secret")
 //   doppler secrets delete NAME --yes --silent -p P -c C
 //   doppler me --json
 // Doppler has no tags: the secret is named after the env var, and Keystand only deletes it when the stored value
@@ -55,7 +55,11 @@ export class DopplerStore extends Store {
   override async status(): Promise<StoreStatus> {
     if (!(await this.which())) return this.notInstalled();
     try {
-      await this.cli(["me", "--json"], { timeout: 10 });
+      // an invalid DOPPLER_TOKEN answers `{"error":"Invalid Auth token"}` with exit 0 (Doppler 3.77)
+      const me = (await this.cli(["me", "--json"], { timeout: 10 })).json();
+      if (me && typeof me === "object" && typeof me.error === "string") {
+        return new StoreStatus(true, false, `not logged in (${me.error.slice(0, 80)})`, this.cls.loginHint);
+      }
     } catch (e) {
       if (!(e instanceof StoreError)) throw e;
       return new StoreStatus(true, false, `not logged in (${e.kind})`, this.cls.loginHint);
@@ -68,12 +72,32 @@ export class DopplerStore extends Store {
         "set stores.doppler.project and stores.doppler.config in ~/.keystand/config.json",
       );
     }
+    // The project/config must exist and this token must reach it: ask for a secret that is never there. "Could not
+    // find requested secret" is the good answer; anything else says what is wrong.
+    try {
+      await this.cli(["secrets", "get", COMPANION + "PROBE", "--plain", ...this.scopeArgs()], { timeout: 15 });
+    } catch (e) {
+      if (!(e instanceof StoreError)) throw e;
+      if (e.kind !== "not_found") {
+        return new StoreStatus(true, false, e.message, e.fix || "check stores.doppler.project and .config");
+      }
+    }
     return new StoreStatus(true, true, `logged in; ${this.opt("project")}/${this.opt("config")}`);
   }
 
   override errorKind(r: Result) {
-    if (r.errText().toLowerCase().includes("could not find requested secret")) return "not_found" as const;
+    const e = (r.errText() + r.text()).toLowerCase();
+    if (e.includes("could not find requested secret")) return "not_found" as const;
+    // Doppler 3.77: "you must provide a token" (no login), "Invalid Auth token" (bad DOPPLER_TOKEN)
+    if (e.includes("must provide a token") || e.includes("invalid auth token")) return "not_ready" as const;
+    if (e.includes("does not have access")) return "denied" as const;
+    if (e.includes("could not find requested")) return "invalid" as const; // a project or config that isn't there
     return super.errorKind(r);
+  }
+
+  override fixFor(kind: string): string | null {
+    if (kind === "invalid") return "check stores.doppler.project and stores.doppler.config";
+    return super.fixFor(kind);
   }
 
   override async store(ctx: KeyCtx, secret: Secret): Promise<Pointer> {
@@ -94,7 +118,7 @@ export class DopplerStore extends Store {
 
   override async read(ptr: Pointer, _ctx: KeyCtx | null = null): Promise<Secret> {
     const [a, variable] = this.parse(ptr);
-    const r = await this.cli(["secrets", "get", variable, "--plain", ...a]);
+    const r = await this.cli(["secrets", "get", variable, "--plain", "--raw", ...a]); // raw: no ${REF} expansion
     return new Secret(rstripBytes(r.out, "\n"));
   }
 
@@ -151,7 +175,7 @@ export class DopplerStore extends Store {
     const [a, variable] = this.parse(ptr);
     let r: Result;
     try {
-      r = await this.cli(["secrets", "get", DopplerStore.companion(variable), "--plain", ...a]);
+      r = await this.cli(["secrets", "get", DopplerStore.companion(variable), "--plain", "--raw", ...a]);
     } catch (e) {
       if (e instanceof StoreError && e.kind === "not_found") return null;
       throw e;

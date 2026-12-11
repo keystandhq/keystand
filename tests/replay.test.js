@@ -60,6 +60,11 @@ const MOCK_GAPS = {
   runway: "the name field is found by a structural selector inside a dialog (section > form > div > input); the mock builds one element per selector",
   vercel: "an emailed security code arrives mid-mint (gmailCode); the mock has no inbox",
   appwrite: "the mint's CSS selector list holds Playwright's :has-text (invalid CSS, so no match) and its text equals step 0's button; the mock has no dialog to prefer, so the text fallback finds step 0's button",
+  orcarouter: "step 1's text starts with '+ ' and its later steps repeat 'Create key' inside a dialog; the mock has no dialog to prefer, so the text match misses or lands on the wrong button",
+  render: "steps 3 and 4 use Playwright's :has-text and button[role=switch] inside a dialog (the mock builds one element per selector and can't evaluate :has-text)",
+  sentry: "step 2's selector list holds Playwright's :has-text and a sibling combinator (invalid for the mock's CSS), so nothing matches",
+  upstage: "the mint's and step 2's selectors hold Playwright's :has-text inside a dialog, and the key is revealed by a row-scoped 'copy full key' control the mock lacks",
+  weaviate: "the mint is step 1 ('+ New key'), but the key only appears after the later 'Create key' click, which the mock's dialog-less text match sends to step 1's button",
 };
 // kind "api" recipes (polar) mint with helper-side apiSteps: no browser steps, nothing to replay.
 const isApi = (site) => JSON.parse(fs.readFileSync(path.join(RECIPES, `${site}.json`), "utf8")).kind === "api";
