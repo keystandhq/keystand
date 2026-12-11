@@ -2997,9 +2997,7 @@
       "signUp": [
         "email-code"
       ],
-      "blockers": [
-        "password-only"
-      ],
+      "blockers": [],
       "humanSteps": [
         "Sign-up is via email authentication code; the human must type their email (drive refuses typing emails) and read the code"
       ],
@@ -3081,9 +3079,7 @@
       "endToEnd": "no",
       "signIn": [],
       "signUp": [],
-      "blockers": [
-        "password-only"
-      ],
+      "blockers": [],
       "humanSteps": [
         "Console sign-up is email+password only; agents never type passwords"
       ],
@@ -3199,9 +3195,7 @@
       "endToEnd": "no",
       "signIn": [],
       "signUp": [],
-      "blockers": [
-        "password-only"
-      ],
+      "blockers": [],
       "humanSteps": [
         "OVHcloud account is email+password (no SSO) and account creation requires a postal address"
       ],
@@ -3269,9 +3263,7 @@
       "signUp": [
         "email-code"
       ],
-      "blockers": [
-        "password-only"
-      ],
+      "blockers": [],
       "humanSteps": [
         "Sign-up is email + one-time code; the human must type their email (drive refuses typing emails) and read the code"
       ],
@@ -3309,9 +3301,7 @@
       "signUp": [
         "password"
       ],
-      "blockers": [
-        "password-only"
-      ],
+      "blockers": [],
       "humanSteps": [
         "Sign-up is work email + password (min 10 chars); no SSO"
       ],
@@ -3418,6 +3408,226 @@
           "by": "live-run",
           "date": "2026-12-11",
           "result": "Domain parked for sale; dead."
+        }
+      ]
+    },
+    "agnes": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Recipe verified at level lifecycle with Google SSO (recipes/agnes.json verified.notes)"
+        }
+      ]
+    },
+    "baseten": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-10",
+          "result": "Recipe verified at level lifecycle with Google SSO (recipes/baseten.json verified.notes)"
+        }
+      ]
+    },
+    "friendli": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Recipe verified at level lifecycle with Google SSO (recipes/friendli.json verified.notes)"
+        }
+      ]
+    },
+    "llmkiwi": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Recipe verified at level lifecycle with Google SSO (recipes/llmkiwi.json verified.notes)"
+        }
+      ]
+    },
+    "mixedbread": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Recipe verified at level lifecycle with Google SSO (recipes/mixedbread.json verified.notes)"
+        }
+      ]
+    },
+    "orcarouter": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Recipe verified at level minted with Google SSO (recipes/orcarouter.json verified.notes)"
+        }
+      ]
+    },
+    "pollinations": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Recipe verified at level lifecycle with Google SSO (recipes/pollinations.json verified.notes)"
+        }
+      ]
+    },
+    "tokenharbor": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Recipe verified at level minted with Google SSO (recipes/tokenharbor.json verified.notes)"
+        }
+      ]
+    },
+    "upstage": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Recipe verified at level lifecycle with Google SSO (recipes/upstage.json verified.notes)"
+        }
+      ]
+    },
+    "vlmrun": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Recipe verified at level lifecycle with Google SSO (recipes/vlmrun.json verified.notes)"
+        }
+      ]
+    },
+    "weatherapi": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [],
+      "humanSteps": [
+        "Stay signed in to the site with Google (Keystand signs in through your browser)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-10",
+          "result": "Recipe verified at level lifecycle with Google SSO (recipes/weatherapi.json verified.notes)"
         }
       ]
     }
