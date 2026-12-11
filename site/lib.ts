@@ -5,6 +5,9 @@
 export const ROOT = new URL("..", import.meta.url).pathname;
 export const SITE_URL = (Deno.env.get("SITE_URL") ?? "https://keystand.dev").replace(/\/$/, "");
 export const BRAND = "Keystand";
+/** The shared social preview (1200x630, site/static/og-image.png; its source and regenerate command: og-image.svg). */
+export const OG_IMAGE = `${SITE_URL}/og-image.png`;
+export const OG_ALT = "Keystand: Stop copy-pasting API keys. Let your agents fetch them.";
 export const CLI = "keystand";
 export const GITHUB_URL = "https://github.com/indraneelk/keystand";
 export const INSTALL_PATH = "/docs/#install";
@@ -90,7 +93,12 @@ ${o.alternate ? `<link rel="alternate" type="text/markdown" href="${esc(o.altern
 <meta property="og:description" content="${esc(o.desc)}">
 <meta property="og:url" content="${esc(o.url)}">
 <meta property="og:site_name" content="${BRAND}">
-<meta name="twitter:card" content="summary">
+<meta property="og:image" content="${OG_IMAGE}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="${OG_ALT}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="${OG_IMAGE}">
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" type="image/svg+xml" href="/keystand-mark.svg">
 <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">

@@ -1,0 +1,20 @@
+<!-- Social preview source: a 1200x630 card centred on a 1200x1200 canvas (qlmanage renders square; sips crops the
+  middle 630 rows). Regenerate the PNG next to it (macOS, from the repo root; the build only copies
+  the PNG and never runs a converter):
+  qlmanage -t -s 1200 -o /tmp/og site/static/og-image.svg && sips -c 630 1200 /tmp/og/og-image.svg.png -o site/static/og-image.png
+  Then look at it. Text uses a system font because Hanken Grotesk is not installed on the maintainer machine. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1200" width="1200" height="1200">
+<rect width="1200" height="1200" fill="#ffffff"/>
+<g transform="translate(0 285)">
+<rect width="1200" height="630" fill="#ffffff"/>
+<rect x="0" y="0" width="1200" height="14" fill="#2f5bea"/>
+<g transform="translate(74 64) scale(3)">
+<rect x="2" y="2" width="36" height="36" rx="10" fill="#2f5bea"/><circle cx="12" cy="20" r="5.6" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.4" stroke="#ffffff"/><path d="M21 14.5 26.5 20 21 25.5M28 14.5 33.5 20 28 25.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.4" stroke="#ffffff"/>
+</g>
+<text x="214" y="160" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-weight="800" font-size="64" letter-spacing="-2" fill="#0f1b3d">keystand</text>
+<text x="80" y="340" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-weight="800" font-size="84" letter-spacing="-2.5" fill="#0f1b3d">Stop copy-pasting</text>
+<text x="80" y="440" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-weight="800" font-size="84" letter-spacing="-2.5" fill="#0f1b3d">API keys.</text>
+<text x="80" y="540" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-weight="800" font-size="84" letter-spacing="-2.5" fill="#2f5bea">Let your agents fetch them.</text>
+<text x="1120" y="590" text-anchor="end" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-weight="600" font-size="34" fill="#5a6683">keystand.dev</text>
+</g>
+</svg>
