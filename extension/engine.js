@@ -430,11 +430,16 @@ function doStep(step) {
     // prefer the one inside a [role=dialog]/[role=alertdialog] that appeared recently (post-mint).
     // This helps with Weaviate-style "Create API Key" dialogs where the dropdown re-renders.
     try {
+      // Never a promo modal (only its close control is ever clicked) or a consent banner, and never for a click that
+      // must match exactly one element (step.unique: delete/revoke-like drive clicks): those take the ranked path below.
       const dlg = document.querySelector('[role=dialog], [role=alertdialog], dialog[open], [aria-modal="true"]');
-      if (dlg && visible(dlg)) {
-        const inDialog = [...dlg.querySelectorAll("button, [role=button], [role=option], [role=menuitem]")].filter(
-          (b) => visible(b) && norm(b.textContent).includes(norm(step.text))
-        );
+      if (dlg && visible(dlg) && !step.unique && !isConsent(dlg) && !promos.some(([box]) => box === dlg || box.contains(dlg) || dlg.contains(box))) {
+        // the best label match only (exact over contains), as the ranked path: "Generate" never wins over a button
+        // labelled exactly as the step says, and a nested match keeps its outermost control
+        const cands = [...dlg.querySelectorAll("button, [role=button], [role=option], [role=menuitem]")].filter((b) => visible(b) && rank(b) > 0);
+        const top = Math.max(0, ...cands.map(rank));
+        const tier = cands.filter((b) => rank(b) === top);
+        const inDialog = tier.filter((b) => !tier.some((o) => o !== b && o.contains(b)));
         if (inDialog.length) el = choose(inDialog);
       }
     } catch (_) {}

@@ -434,3 +434,31 @@ test("checkInExtension: a check.url off the recipe's domains (or http) never sen
   assert.strictEqual((await check(recipe("https://api.mockdash.dev/v1/me"), "kgtest_FAKE_abcdefghijklmnop1234")).valid, true);
   assert.deepStrictEqual(seen, ["https://api.mockdash.dev/v1/me"]);
 });
+
+// ---- the create click is never repeated after an answer that didn't come back (CLAUDE.md "Never click a mints step twice") ----
+test("mint once: a create click whose answer is lost (the page threw or navigated after it) is not clicked again", async () => {
+  for (const v2 of [false, true]) {
+    let mints = 0;
+    const b = load({
+      script: {
+        listKeyRows: () => [],
+        // the page answers with an error after the create click (a hostile page, or a navigation that loses the result)
+        doStep: (step) => { if (step && step.mints) { mints++; throw new Error("Frame was removed"); } return { ok: true }; },
+        v2Locate: () => ({ ok: true }),
+        clearMark: () => true,
+        readKey: () => null,
+        markPreMint: () => [],
+        pageAccount: () => null,
+        pageFingerprint: () => ({ n: mints }),
+      },
+    });
+    const recipe = v2
+      ? { format: "keystand.recipe/2", site: "example", domains: ["platform.example.com"], startUrl: "https://platform.example.com/keys",
+        steps: [{ type: "customStep", name: "keystand.mint", parameters: { selectors: [["text/Create"]] } }, { type: "customStep", name: "keystand.readKey", parameters: { prefix: "mk_" } }] }
+      : pinRecipe([{ action: "click", text: "Create", mints: true }, { action: "readKey", prefix: "mk_" }]);
+    const t0 = Date.now();
+    await assert.rejects(run(b, { cmd: "get", site: "example", args: { site: "example", label: "t", recipe } }), (e) => /not clicked again/.test(e.message) && e.kind === "mint-uncertain", v2 ? "v2" : "v1");
+    assert.strictEqual(mints, 1, `${v2 ? "v2" : "v1"}: the create button was pressed exactly once`);
+    assert.ok(Date.now() - t0 < 8000, "stopped at once, not after a retry loop");
+  }
+});

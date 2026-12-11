@@ -1152,7 +1152,7 @@ async function trustedClick(tabId, at) {
 // dismisses it. When a dialog is open the tab is frozen, which also kills the extension's in-page calls -
 // answering the dialog from here (the service worker) un-freezes it.
 const nativeDialogTabs = new Map(); // tabId -> {accept: boolean, expectText: string | null}
-chrome.debugger.onEvent.addListener(async (source, method, params) => {
+if (chrome.debugger && chrome.debugger.onEvent) chrome.debugger.onEvent.addListener(async (source, method, params) => {
   if (method !== "Page.javascriptDialogOpening") return;
   const tabId = source.tabId;
   if (tabId === undefined) return;
@@ -1302,10 +1302,14 @@ async function runRecipeV1(site, recipe, opts, onMint) {
         onMint();
       }
       let r;
+      // doStep answers {ok:false} only before it clicks; no answer at all (the page threw, navigated or froze) may
+      // come after the click: for the mint that is never followed by another click (mintClickOnce)
+      const once = () => inPage(tab.id, doStep, step).then((x) => x || { ok: false, uncertain: true }, () => ({ ok: false, uncertain: true }));
+      const press = () => (i === mintAt ? mintClickOnce(once, where) : retry(() => inPage(tab.id, doStep, step), 10000));
       if (step.action === "click" && step.expect && !found) {
         // Click until the dialog (or field) it should open appears; see clickUntil for the mint rule.
         const out = await clickUntil({
-          click: () => retry(() => inPage(tab.id, doStep, step), 10000),
+          click: press,
           present: () => inPage(tab.id, hasSelector, step.expect).catch(() => false),
           fingerprint: () => inPage(tab.id, pageFingerprint).catch(() => null),
           sleep, mints: i === mintAt,
@@ -1315,7 +1319,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
         r = out.ok ? out.result : null;
         if (r && i === mintAt) tracePage(tr, "create-dialog");
       } else {
-        r = await retry(() => inPage(tab.id, doStep, step), 10000);
+        r = await press();
       }
       if (!r && found) break; // tidy-up click failed; we still have the key
       if (!r) throw new RunError("step-failed", `Couldn't ${step.action} "${[].concat(step.text || step.selector || step.textRe)[0]}" (step ${i}). The site may have changed; re-learn it.`, where);
@@ -1413,7 +1417,8 @@ async function actV2(tabId, op, label, extra = {}) {
   if (!loc || !loc.ok) return loc && loc.why === "bad textRe" ? { why: "bad textRe" } : null;
   try {
     if (op.action === "hover") return await inPage(tabId, KR6.pageEvent, { kind: "hover", mark });
-    return await inPage(tabId, doStep, KR6.doStepFor(op, mark, label, extra));
+    // no answer from doStep (it threw, or the page navigated or froze): it may have clicked (mintClickOnce)
+    return (await inPage(tabId, doStep, KR6.doStepFor(op, mark, label, extra)).catch(() => null)) || { ok: false, uncertain: true };
   } finally {
     inPage(tabId, KR6.clearMark, mark).catch(() => {});
   }
@@ -1590,10 +1595,11 @@ async function runRecipeV2(site, recipe, opts, onMint) {
         op = { ...op, value: KR6.substituteCode(op.value, code) };
       }
       const act = () => actV2(tab.id, op, opts.label != null ? opts.label : null);
+      const press = () => (i === mintAt ? mintClickOnce(act, where) : retry(act, 10000)); // as runRecipeV1
       let r;
       if (op.action === "click" && op.expect && !found) {
         const out = await clickUntil({
-          click: () => retry(act, 10000),
+          click: press,
           present: () => inPage(tab.id, hasSelector, op.expect).catch(() => false),
           fingerprint: () => inPage(tab.id, pageFingerprint).catch(() => null),
           sleep, mints: i === mintAt,
@@ -1603,7 +1609,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
         r = out.ok ? out.result : null;
         if (r && i === mintAt) tracePage(tr, "create-dialog");
       } else {
-        r = await retry(act, 10000);
+        r = await press();
       }
       if (!r && found) break;
       if (!r) throw new RunError("step-failed", `Couldn't ${op.action} "${op.label}" (step ${i}). The site may have changed; re-learn it.`, where);
@@ -1924,6 +1930,22 @@ function rowPinKind(rows, all, key) {
   const k = String(key || "");
   const ofKey = (t) => t.split(/…|\.{2,}/).some((p) => { for (let i = 0; i + 5 <= p.length; i++) if (k.includes(p.slice(i, i + 5))) return true; return false; });
   if ((r.textIds || []).some((t) => k && !ofKey(t))) return "text-id";
+  return null;
+}
+
+// The create click (CLAUDE.md: never click a mints step twice unless nothing at all happened). Looked for again while
+// the control isn't there (doStep answers {ok:false} only before it clicks), but an answer that never came back
+// ({uncertain}: the page threw, navigated or froze after the click) is final: the key may exist, so the run stops
+// there (past the mint: finish by hand) instead of clicking again. null (the v2 locator found nothing yet, before
+// any click) is looked for again.
+async function mintClickOnce(fn, where, timeout = 10000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeout) {
+    const r = await fn().catch(() => ({ ok: false, uncertain: true }));
+    if (r && r.ok) return r;
+    if (r && r.uncertain) throw new RunError("mint-uncertain", `The create click (step ${where.step}) got no answer from the page; a key may have been made, so it was not clicked again`, where);
+    await sleep(500);
+  }
   return null;
 }
 
