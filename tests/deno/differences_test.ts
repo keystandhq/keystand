@@ -403,3 +403,12 @@ Deno.test("D39: an explicit port, even :0, is never on a recipe's domains (lint 
   assert(lintV1(r, "x")[0].some((e) => e.startsWith("startUrl: must be an https URL on")));
   assertEquals(lintV1({ ...r, startUrl: "https://example.com/" }, "x")[0].some((e) => e.startsWith("startUrl")), false);
 });
+
+Deno.test("D40: engine-9 fields gate at 9 (nativeConfirm, bodyType, check.headers)", async () => {
+  const { recipeMinEngine } = await import("../../src/core/recipe/features.ts");
+  const base = { site: "x", domains: ["x.com"] };
+  assertEquals(recipeMinEngine({ ...base, revoke: { nativeConfirm: "ok" } }), 9);
+  assertEquals(recipeMinEngine({ ...base, check: { url: "https://x.com/v1/x", method: "POST" } }), 2);
+  assertEquals(recipeMinEngine({ ...base, check: { url: "https://x.com/v1/x", bodyType: "form" } }), 9);
+  assertEquals(recipeMinEngine({ ...base, check: { url: "https://x.com/v1/x", headers: { "X-Thing": "1" } } }), 9);
+});

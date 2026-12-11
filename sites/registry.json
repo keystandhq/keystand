@@ -1236,6 +1236,36 @@
         "https://dashboard.workos.com/api-keys",
         "recipes/workos.json (minted, live 2026-12-10)"
       ]
+    },
+    "inferbase": {
+      "domains": [
+        "api.inferbase.ai",
+        "inferbase.ai"
+      ],
+      "reviewed": "2026-12-11",
+      "evidence": [
+        "https://inferbase.ai/register"
+      ]
+    },
+    "bazaarlink": {
+      "domains": [
+        "api.bazaarlink.ai",
+        "bazaarlink.ai"
+      ],
+      "reviewed": "2026-12-11",
+      "evidence": [
+        "https://bazaarlink.ai/keys"
+      ]
+    },
+    "runcrate": {
+      "domains": [
+        "api.runcrate.ai",
+        "runcrate.ai"
+      ],
+      "reviewed": "2026-12-11",
+      "evidence": [
+        "https://www.runcrate.ai/auth/signup"
+      ]
     }
   }
 }

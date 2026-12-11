@@ -6,10 +6,9 @@
 import { KEY_RE, pyFull } from "../core/patterns.ts";
 import { maskFits, siteId, squash, structuralId } from "../core/rows.ts";
 import { CONFIRM_TYPE_RE, isObj, renderRowText } from "../core/recipe/lint_v1.ts";
-import { recipeMinEngine, stripFreeText } from "../core/feed.ts";
+import { minEngineFor, stripFreeText } from "../core/feed.ts";
 import { siteLabel } from "../core/labels.ts";
 import { needsRowConfirm, viaOf } from "../core/facts.ts";
-import { isV2 } from "../core/recipe/types.ts";
 import { isStep } from "../core/recipe/names.ts";
 import { urlOn } from "../core/pyurl.ts";
 import { recipeDomains } from "./check.ts";
@@ -252,16 +251,9 @@ export function revokeJobArgs(
 }
 
 /** The engine a job running this recipe needs (Python recipe_min_engine; v2 recipes need the v2 engine, 6, and the
- * engine-7 fields are read from their steps' parameters). */
+ * engine-7+ fields are read from their steps' parameters). One derivation for everyone: src/core/recipe/features.ts. */
 export function jobMinEngine(recipe: any): number {
-  if (!isV2(recipe)) return recipeMinEngine(recipe ?? {});
-  const flat = {
-    ...recipe,
-    steps: (Array.isArray(recipe.steps) ? recipe.steps : []).map((s: any) =>
-      isObj(s) ? { ...(isObj(s.parameters) ? s.parameters : {}) } : s
-    ),
-  };
-  return Math.max(6, recipeMinEngine(flat));
+  return minEngineFor(recipe);
 }
 
 // ---------------------------------------------------------------- the key model (key-lifecycle-ux §1)

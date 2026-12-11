@@ -26,12 +26,13 @@ import {
   b64decodeStrict,
   FEED_MIN_ENGINE,
   FeedError,
-  recipeMinEngine,
+  publishGate,
   SHIP_LEVELS,
   stripFreeText,
   verifyBundle,
 } from "../src/core/feed.ts";
 import { isObj, type Obj } from "../src/core/recipe/lint_v1.ts";
+import { ENGINE } from "../src/core/resolve.ts";
 import { lintFiles } from "../src/core/recipe/lint_files.ts";
 import { dumps, recipeHash, sha256Hex } from "../src/core/pyjson.ts";
 import { parseRelease, type Release } from "../src/core/update.ts";
@@ -211,9 +212,10 @@ export async function buildBundle(o: BuildOpts = {}): Promise<Built> {
       continue;
     }
     const clean = stripFreeText(r) as Obj;
+    const minEngine = publishGate(clean, ENGINE); // refuses a recipe the current extension cannot run
     recipes[clean.site] = {
       hash: await recipeHash(clean),
-      minEngine: recipeMinEngine(clean),
+      minEngine,
       verified: level,
       recipe: clean,
     };

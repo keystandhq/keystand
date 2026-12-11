@@ -368,6 +368,19 @@ Deno.test("helper: jobs - engine gating, ack/requeue, v2 canary carries the v2 r
     assert(!("format" in as5.body) && as5.body.steps[0].action === "click");
     const as6 = await t.asCli("GET", "/recipes/groq");
     assertEquals(as6.body.format, "keystand.recipe/2");
+    // an engine-9 content gate (readKey.reveal) is refused for old readers instead of silently
+    // serving a recipe whose reveal field the old extension would drop (features.ts: one derivation)
+    const v1Reveal = JSON.parse(await Deno.readTextFile(`${ROOT}/recipes/v2/groq.json`));
+    const read = v1Reveal.steps.find((s: any) => s.type === "customStep" && s.name === "keystand.readKey");
+    if (read) read.parameters = { ...(read.parameters ?? {}), reveal: { selector: "button" } }; // v2 reveal shape
+    await Deno.writeTextFile(`${t.kr}/recipes/groq.json`, JSON.stringify(v1Reveal));
+    const refused6 = await t.asCli("GET", "/recipes/groq?engine=6");
+    assertEquals(refused6.status, 409, "an engine-6 reader must not get a reveal recipe");
+    assertEquals(refused6.body.kind, "engine");
+    assertEquals(refused6.body.need, 9);
+    const ok9 = await t.asCli("GET", "/recipes/groq?engine=9");
+    assertEquals(ok9.status, 200);
+    await Deno.remove(`${t.kr}/recipes/groq.json`);
   } finally {
     await t.h.stop();
   }

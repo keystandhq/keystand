@@ -21,6 +21,7 @@ import { pyMatch, SITE_RE } from "../core/patterns.ts";
 import { ENGINE, listRecipes, type Places, resolveRecipe } from "../core/resolve.ts";
 import { mintGateMessage, mintLikeClick } from "../core/mintgate.ts";
 import { jobMinEngine } from "./sitekeys.ts";
+import { recipeMinEngine } from "../core/feed.ts";
 import * as sites from "../core/siteprofiles.ts";
 import { jobPolicy } from "./policy.ts";
 import { ledgerFor } from "../core/db.ts";
@@ -779,11 +780,27 @@ export class Helper {
         const engine = Number(url.searchParams.get("engine") || ENGINE_NEXT);
         const [r] = await resolveRecipe(site, places);
         if (!r) return json(404, { error: "no recipe" });
+        let served: unknown = r;
         if (isV2(r) && engine < ENGINE_NEXT) {
           const v1 = v2ToV1(r);
-          return v1 ? json(200, v1) : json(409, { error: "this recipe needs Keystand engine 6: update the extension" });
+          if (v1 === null) {
+            return json(409, { error: "this recipe needs Keystand engine 6: update the extension" });
+          }
+          served = v1;
         }
-        return json(200, r);
+        // Gate on the served form's content features, not just the v2 format: an older engine
+        // would silently drop fields like readKey.reveal (and then capture a masked display as
+        // a real key). The same rule the job path enforces via jobMinEngine (one derivation:
+        // src/core/recipe/features.ts).
+        const need = served === r ? jobMinEngine(r) : recipeMinEngine(served as Obj);
+        if (engine < need) {
+          return json(409, {
+            error: `this recipe needs Keystand engine ${need}: update the extension`,
+            kind: "engine",
+            need,
+          });
+        }
+        return json(200, served);
       }
       if (path === "/profiles") {
         return json(

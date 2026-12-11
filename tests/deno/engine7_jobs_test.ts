@@ -406,8 +406,9 @@ fakeTest(
       await new Deno.Command("git", { args: ["init", "-q", proj] }).output();
       await Deno.writeTextFile(`${proj}/.gitignore`, ".env\n");
       // (a recipe whose first step is the mint, Hyperbolic, can't fail "before the mint" at step 0: skipped here)
+      // kind: api recipes (polar, now engine 9 via D40) mint helper-side with their own test below
       const sites = [...new Set([...ENGINE7, "deepgram"])].filter((s) =>
-        !RECIPES[s].apiMint && !RECIPES[s].steps?.[0]?.mints
+        !RECIPES[s].apiMint && !RECIPES[s].steps?.[0]?.mints && RECIPES[s].kind !== "api"
       );
       // the get-job context is checked against the Python build's answers above
       const want: Obj[] = [];
@@ -560,7 +561,7 @@ fakeTest(
     const sent: { cmd: string; args: Obj }[] = [];
     const PROFILE = "tester@example.com";
     (h as unknown as { route: unknown }).route = () => Promise.resolve({ target: PROFILE, error: null });
-    h.engines.set(PROFILE, 8);
+    h.engines.set(PROFILE, ENGINE); // 9: polar and virlo need it since D40 (revoke.nativeConfirm), see DIFFERENCES.md
     h.workers.set(PROFILE, Date.now());
     (h as unknown as { dispatch: unknown }).dispatch = (cmd: string, args: Obj, _o: Obj = {}) => {
       sent.push({ cmd, args: structuredClone(args) });

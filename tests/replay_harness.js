@@ -262,7 +262,12 @@ function mockDashboard(v1, key) {
     if (i > 0) tree[1].hidden = "";
     const el = mini.build(tree);
     // a label that comes back later (page "Generate Key" opens a dialog with its own "Generate Key") is on the page
-    const again = st.action === "click" && textFor(st) && steps.some((s2, j) => j > i && textFor(s2) === textFor(st));
+    // also page-ify when this label CONTAINS a later step's label: the engine's dialog
+    // preference picks the first in-dialog substring match, so "Create API Key" would steal
+    // the later step's exact "Create" click (qdrant, doppler)
+    const containsLater = st.action === "click" && textFor(st) &&
+      steps.some((s2, j) => j > i && textFor(s2) && String(textFor(st)).includes(String(textFor(s2))));
+    const again = (st.action === "click" && textFor(st) && steps.some((s2, j) => j > i && textFor(s2) === textFor(st))) || containsLater;
     const inDialog = i > firstClick && firstClick >= 0 && !again;
     (inDialog ? dlg : pageEl).append(el);
     if (inDialog && st.action === "click" && textFor(st)) labels.add(textFor(st));

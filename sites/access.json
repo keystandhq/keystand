@@ -378,7 +378,7 @@
         {
           "by": "live-run",
           "date": "2026-12-10",
-          "result": "Signed in with Google SSO. Cloud console -> API keys shows: 'API access isn\u2019t active yet. Add a payment method to start running requests and claim $5 in free credits.' Skipped per payment rule."
+          "result": "Signed in with Google SSO. Cloud console -> API keys shows: 'API access isn’t active yet. Add a payment method to start running requests and claim $5 in free credits.' Skipped per payment rule."
         }
       ]
     },
@@ -1273,7 +1273,7 @@
         {
           "by": "live-run",
           "date": "2026-12-10",
-          "result": "Signed in with Google SSO. Settings -> API keys shows 'Create key' [disabled]: 'API requests only run on purchased credits. Free credits can\u2019t be used with the API.' Skipped per payment rule."
+          "result": "Signed in with Google SSO. Settings -> API keys shows 'Create key' [disabled]: 'API requests only run on purchased credits. Free credits can’t be used with the API.' Skipped per payment rule."
         }
       ]
     },
@@ -3271,7 +3271,7 @@
         {
           "by": "live-run",
           "date": "2026-12-11",
-          "result": "Site states: 'Email ve tek kullan\u0131ml\u0131k do\u011frulama koduyla kay\u0131t olun' (register with email + one-time code)."
+          "result": "Site states: 'Email ve tek kullanımlık doğrulama koduyla kayıt olun' (register with email + one-time code)."
         }
       ]
     },
@@ -3628,6 +3628,78 @@
           "by": "live-run",
           "date": "2026-12-10",
           "result": "Recipe verified at level lifecycle with Google SSO (recipes/weatherapi.json verified.notes)"
+        }
+      ]
+    },
+    "inferbase": {
+      "endToEnd": "no",
+      "signIn": [
+        "password"
+      ],
+      "signUp": [
+        "password"
+      ],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "Register looked email+password only with 'Continue with Google' disabled (one live run, 2026-12-11); unconfirmed against the site's docs and a second check, so treat as manual-review until verified"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "'Continue with Google' [disabled] on /register; skipped per password rule."
+        }
+      ]
+    },
+    "bazaarlink": {
+      "endToEnd": "no",
+      "signIn": [
+        "google",
+        "password"
+      ],
+      "signUp": [
+        "google",
+        "password"
+      ],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "Google SSO works but the site session drops within a minute; the /keys page bounces to the homepage before Create key completes"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Three SSO round-trips each reached /keys, but the Create key click navigated to the logged-out homepage every time; session is unstable. Retry later. Keys are sk-bl- prefixed; docs show Bearer auth at api.bazaarlink.ai/v1."
+        }
+      ]
+    },
+    "runcrate": {
+      "endToEnd": "no",
+      "signIn": [
+        "google",
+        "github",
+        "password"
+      ],
+      "signUp": [
+        "google",
+        "github",
+        "password"
+      ],
+      "blockers": [
+        "popup"
+      ],
+      "humanSteps": [
+        "Continue with Google opens a popup OAuth the extension cannot drive (page URL never changes)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Two Google-button clicks, no navigation; signin stopped on the password-signup guard. Popup OAuth."
         }
       ]
     }

@@ -5,10 +5,9 @@
 import * as fs from "../core/fs.ts";
 import { dirname, join, resolve } from "../core/path.ts";
 import { type Places, resolveRecipe } from "../core/resolve.ts";
-import { recipeMinEngine } from "../core/feed.ts";
-import { lintAny } from "../core/recipe/lint_v2.ts";
+import { minEngineFor } from "../core/feed.ts";
 import { isV2 } from "../core/recipe/types.ts";
-import { v2ToV1 } from "../core/recipe/convert.ts";
+import { lintAny } from "../core/recipe/lint_v2.ts";
 import { isStep } from "../core/recipe/names.ts";
 import { isObj, type Obj } from "../core/recipe/lint_v1.ts";
 import { Config, ConfigError, loadProject, plan } from "../core/config.ts";
@@ -51,11 +50,11 @@ export interface StoreStatus {
 // ---------- recipe ----------
 const steps = (r: Obj): Obj[] => (Array.isArray(r.steps) ? r.steps : []).filter(isObj);
 
-/** Which extension engine a recipe needs: v1 by ENGINE_FEATURES; v2 needs 6 unless it converts back to v1. */
+/** Which extension engine a recipe needs. One derivation for everyone (src/core/recipe/features.ts):
+ * derived on the v2 parameters directly, never through v2ToV1 (which returns null for
+ * non-invertible recipes and would silently floor the answer at 6). */
 export function minEngineOf(r: Obj): number {
-  if (!isV2(r)) return recipeMinEngine(r);
-  const v1 = v2ToV1(r);
-  return v1 ? recipeMinEngine(v1) : 6;
+  return minEngineFor(r);
 }
 
 /** recipe_valid_until: expiry.days, else the furthest {date+N} the recipe fills in; local date like Python. */

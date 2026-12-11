@@ -2,8 +2,7 @@
 // Ed25519 signature (WebCrypto) over the exact bytes of recipes.json under a pinned key, then every
 // recipe's hash. Pure (WebCrypto only): bundled into the extension too.
 import { recipeHash } from "./pyjson.ts";
-import { DATE_PLUS_RE_G } from "./patterns.ts";
-import { isObj, type Obj, pyStr, truthy } from "./recipe/lint_v1.ts";
+import { isObj, type Obj } from "./recipe/lint_v1.ts";
 
 /** {keyId: base64 raw public key}. "UNSET" = placeholder: with no real key listed the feed is disabled (same as the Python build). */
 export const TRUSTED_KEYS: Record<string, string> = {
@@ -97,49 +96,7 @@ export function versionOk(v: number, last: number | null | undefined): boolean {
   return last === null || last === undefined || Number(v) >= Number(last);
 }
 
-const steps = (r: Obj): Obj[] => (Array.isArray(r.steps) ? r.steps : []).filter(isObj);
-const revoke = (r: Obj): Obj => (isObj(r.revoke) ? r.revoke : {});
-const check = (r: Obj): Obj => (isObj(r.check) ? r.check : {});
-
-/** ENGINE_FEATURES in keystand-py: which engine a v1 recipe needs. */
-export const ENGINE_FEATURES: [number, string, (r: Obj) => boolean][] = [
-  [2, "domains guard", (r) => truthy(r.domains)],
-  [2, "revoke.menuItem", (r) => truthy(revoke(r).menuItem)],
-  [2, "revoke.confirmButton", (r) => truthy(revoke(r).confirmButton)],
-  [2, "check.method/body", (r) => ("method" in check(r) ? check(r).method : "GET") !== "GET" || "body" in check(r)],
-  [3, "readKey.from response", (r) => steps(r).some((s) => s.from === "response")],
-  [3, "label lists / textRe", (r) =>
-    steps(r).some((s) => Array.isArray(s.text) || "textRe" in s) ||
-    ["rowButton", "menuItem", "confirmButton"].some((k) => Array.isArray(revoke(r)[k]))],
-  [3, "pick", (r) => steps(r).some((s) => "pick" in s)],
-  [3, "click.expect", (r) => steps(r).some((s) => "expect" in s)],
-  [3, "select action", (r) => steps(r).some((s) => s.action === "select")],
-  [
-    3,
-    "{date+N}",
-    (r) => steps(r).some((s) => new RegExp(DATE_PLUS_RE_G.source).test(pyStr(truthy(s.value) ? s.value : ""))),
-  ],
-  [
-    4,
-    "revoke.rowButtonSelector",
-    (r) => revoke(r).rowButtonSelector !== undefined && revoke(r).rowButtonSelector !== null,
-  ],
-  [4, "revoke.rowText", (r) => revoke(r).rowText !== undefined && revoke(r).rowText !== null],
-  // Engine 7: typed confirmations and the reveal click (an older engine would ignore them and fail later).
-  [7, "revoke.confirmType", (r) => revoke(r).confirmType !== undefined && revoke(r).confirmType !== null],
-  // Engine 8: permission checkboxes from `get --perm` (gated on the recipe field too: v2 steps are flattened).
-  [8, "checkPerms", (r) => "permsAllowed" in r || steps(r).some((s) => s.action === "checkPerms")],
-  // Engine 9: readKey.reveal (dialog or row-scoped) is handled; engine 8 silently drops it. v1 field or v2 parameter.
-  [
-    9,
-    "readKey.reveal",
-    (r) => steps(r).some((s) => "reveal" in s || (isObj(s.parameters) && "reveal" in s.parameters)),
-  ],
-];
-
-export function recipeMinEngine(r: Obj): number {
-  return Math.max(1, ...ENGINE_FEATURES.filter(([, , t]) => t(r ?? {})).map(([e]) => e));
-}
+export { ENGINE_FEATURES, minEngineFor, publishGate, recipeMinEngine, UNGATED } from "./recipe/features.ts";
 
 /** Drop free-text fields (note, notes, docs) before shipping a recipe. */
 export function stripFreeText(x: unknown): unknown {
