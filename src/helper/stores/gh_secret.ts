@@ -73,6 +73,13 @@ export class GhSecretStore extends Store {
     return sc;
   }
 
+  override fixFor(kind: string): string | null {
+    if (kind === "not_found") {
+      return "check the repo (and --env) exists and that `gh auth status` shows a login that can write its secrets";
+    }
+    return super.fixFor(kind);
+  }
+
   override async status(): Promise<StoreStatus> {
     if (!(await this.which())) return this.notInstalled();
     try {
