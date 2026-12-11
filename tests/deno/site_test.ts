@@ -364,7 +364,7 @@ Deno.test("pricing: a free-vs-paid block on every key page, dated when sourced; 
       const html = await read(out, rel);
       const sec = html.match(/<section id="pricing">([\s\S]*?)<\/section>/)?.[1];
       assert(sec && /<h2>[^<]+ API pricing: free vs paid<\/h2>/.test(sec), `pricing block in ${site}`);
-      assert(sec.includes('class="vs-t ') && sec.includes('vs-t paid'), `free and paid tiles: ${site}`);
+      assert(sec.includes('class="vs-t ') && sec.includes("vs-t paid"), `free and paid tiles: ${site}`);
       const data = JSON.parse(await Deno.readTextFile(new URL(`../../site/data/${site}.json`, import.meta.url)));
       if (data?.pricing?.fetchedAt && data?.pricing?.source) {
         assert(sec.includes(`Prices as of ${data.pricing.fetchedAt}`), `as-of date in ${site}`);
@@ -434,7 +434,10 @@ Deno.test("drafts preview over site/data: noindex, unlisted, with the free/paid 
     assert(!(await read(out, "sitemap.xml")).includes("/get/testsite/"), "or the sitemap");
     assert(html.includes("<title>Testsite API key: free tier, pricing and how to get one · Keystand</title>"));
     assert(html.includes(`content="${DRAFT.seo.description}"`), "the draft's description");
-    assert(html.includes('<span class="vs-k">Free</span>') && html.includes('<span class="vs-k">Paid</span>'), "free and paid tiles");
+    assert(
+      html.includes('<span class="vs-k">Free</span>') && html.includes('<span class="vs-k">Paid</span>'),
+      "free and paid tiles",
+    );
     assert(html.includes("$5 per 1,000 searches") && html.includes("Prices as of 2026-12-08"), "price with its date");
     const faq = html.match(/<section id="faq">([\s\S]*?)<\/section>/)?.[1] ?? "";
     assertEquals((faq.match(/<h3>/g) ?? []).length, 3, "at most three questions");
