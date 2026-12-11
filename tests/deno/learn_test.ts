@@ -285,6 +285,55 @@ Deno.test({
 });
 
 Deno.test({
+  name: "heal apply: a plain step before the mint is never pointed at a create-key control (nothing saved)",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  fn: async () => {
+    const t = await boot();
+    try {
+      const v1 = await readJson(`${ROOT}/recipes/groq.json`);
+      v1.steps.unshift({ action: "click", selector: null, text: "API Keys" });
+      await Deno.writeTextFile(`${t.dev}/groq.json`, JSON.stringify(v1, null, 2));
+      const snapshot = {
+        url: "https://console.groq.com/keys",
+        title: "Keys",
+        epoch: "ep2",
+        text: '- button "Create API Key" [ref=e4]\n- link "API keys" [ref=e5]',
+        refs: {
+          e4: {
+            role: "button",
+            name: "Create API Key",
+            selectors: [['aria/Create API Key[role="button"]'], ["text/Create API Key"]],
+          },
+          e5: { role: "link", name: "API keys", selectors: [['aria/API keys[role="link"]'], ["text/API keys"]] },
+        },
+      };
+      t.setAnswer((j) =>
+        j.cmd === "canary"
+          ? { data: { status: "heal", step: 0, action: "click", mint: false, steps: [], snapshot } }
+          : { data: {} }
+      );
+      let r = await t.asCli("POST", "/heal/run", { site: "groq" });
+      assertEquals([r.body.status, r.body.step], ["heal", 0], JSON.stringify(r.body));
+      r = await t.asCli("POST", "/heal/apply", { site: "groq", ref: "e4", epoch: "ep2" });
+      assertEquals([r.status, r.body.kind], [403, "learn-refused"], JSON.stringify(r.body));
+      assert(String(r.body.error).includes("create click"), r.body.error);
+      let saved = true;
+      try {
+        await Deno.stat(`${t.kr}/recipes/groq.json`);
+      } catch {
+        saved = false;
+      }
+      assert(!saved, "nothing saved");
+      r = await t.asCli("POST", "/heal/apply", { site: "groq", ref: "e5", epoch: "ep2" });
+      assertEquals(r.status, 200, JSON.stringify(r.body));
+    } finally {
+      await t.stop();
+    }
+  },
+});
+
+Deno.test({
   name: "approvals: no click in the popup in time = denied; revoke asks the popup and never revokes on its own",
   sanitizeOps: false,
   sanitizeResources: false,

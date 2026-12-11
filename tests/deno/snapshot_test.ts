@@ -87,6 +87,23 @@ Deno.test("key-like strings are masked everywhere: text, names, rows; selectors 
   assert(!done.selectors.some((x) => x[0].startsWith("#")), "an id that looks like a key is not used as a selector");
 });
 
+Deno.test("ids a UI library generates (React useId, Radix, Headless UI, hashed tails) are never a CSS selector", () => {
+  const ids = ["radix-«r2»", "headlessui-menu-button-5", "mui-12", "react-aria-7", "rc-tabs-0-tab-1", "btn-a1b2c3"];
+  const page = h(
+    "body",
+    {},
+    ...ids.map((id, i) => h("button", { id }, `Go ${i}`)),
+    h("button", { id: "new-key" }, "New"),
+  );
+  const s = snap(page);
+  for (const r of Object.values(s.refs)) {
+    if (r.name === "New") assertEquals(r.selectors.at(-1), ["#new-key"], "a hand-written id stays");
+    else assert(!r.selectors.some((x) => x.join(" ").includes("#") || x.join(" ").includes("[id=")), r.name);
+  }
+  const tid = snap(h("body", {}, h("button", { "data-testid": "headlessui-dialog-9" }, "Create")));
+  assert(!JSON.stringify(tid.refs).includes("data-testid"), JSON.stringify(tid.refs));
+});
+
 Deno.test("input values are hidden unless Keyrack typed them (showValues); passwords never show", () => {
   const page = h(
     "body",

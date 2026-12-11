@@ -12,13 +12,21 @@
     if (c.recording) { recording = !!c.recording.newValue; if (recording) startScan(); }
   });
 
+  // ids a UI library generates per render (React useId, Radix, Headless UI, MUI...) or that carry per-account values:
+  // the same rule as the snapshot's (src/extension/snapshot.ts stableVal)
+  const GENERATED_ID = /\d{3,}|:r[0-9a-z]+:|[«»]|^(?:radix|headlessui|mui|react-aria|rc|downshift|floating-ui|tippy|chakra|mantine|base-ui)[-_:]|[-_](?=[a-z]*\d)[a-z\d]{5,}$/i;
+  const stable = (v) => !!v && v.length <= 40 && !GENERATED_ID.test(v) && !v.includes("@") && !new RegExp(KEY_RE.source).test(v);
+  const quote = (v) => '"' + v.replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
+  // a typed value worth keeping as data: never an email, a URL, a key or a long digit run (tidyRecipe makes {label})
+  const safeValue = (v) => v.length <= 64 && !v.includes("@") && !v.includes("://") && !/\d{8,}/.test(v) && !new RegExp(KEY_RE.source).test(v);
+
   function selectorFor(el) {
-    if (el.id && !/\d{3,}/.test(el.id)) return "#" + CSS.escape(el.id);
+    if (stable(el.id)) return "#" + CSS.escape(el.id);
     const parts = [];
     for (let n = el; n && n.nodeType === 1 && parts.length < 5; n = n.parentElement) {
       let p = n.tagName.toLowerCase();
       const testid = n.getAttribute("data-testid");
-      if (testid) { parts.unshift(`${p}[data-testid="${testid}"]`); break; }
+      if (stable(testid)) { parts.unshift(`${p}[data-testid=${quote(testid)}]`); break; }
       const sibs = n.parentElement ? [...n.parentElement.children].filter((s) => s.tagName === n.tagName) : [];
       if (sibs.length > 1) p += `:nth-of-type(${sibs.indexOf(n) + 1})`;
       parts.unshift(p);
@@ -27,7 +35,11 @@
   }
 
   const clickable = (el) => el.closest("button, a, [role=button], [role=menuitem], [role=tab], input[type=submit], label");
-  const textOf = (el) => (el.innerText || el.value || el.getAttribute("aria-label") || el.title || "").trim().slice(0, 60);
+  // a label carrying an email, key or account number (an account chooser row) is not kept: the selector alone is
+  const textOf = (el) => {
+    const t = (el.innerText || el.value || el.getAttribute("aria-label") || el.title || "").trim().slice(0, 60);
+    return safeValue(t) ? t : "";
+  };
 
   document.addEventListener("click", (e) => {
     if (!recording) return;
@@ -43,9 +55,11 @@
     const el = e.target;
     if (!el.matches("input:not([type=password]), textarea, select")) return;
     if (el.value.match(KEY_RE)) return; // never record a key as a typed value
+    // an email, URL or account number typed into a field is not stored, even in this browser: it becomes {label}
+    const value = safeValue(el.value) ? el.value : "{label}";
     chrome.runtime.sendMessage({
       type: "rec-step",
-      step: { action: "fill", selector: selectorFor(el), label: el.name || el.placeholder || "", value: el.value },
+      step: { action: "fill", selector: selectorFor(el), label: el.name || el.placeholder || "", value },
     });
   }, true);
 

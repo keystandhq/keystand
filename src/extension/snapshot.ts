@@ -433,8 +433,13 @@ export function snapshotPage(opts?: SnapshotOpts): Snapshot {
 
   // ---- CSS selector alternatives (stable attributes only; never per-account values) ----
   const LONG_DIGITS = /\d{3,}|:r[0-9a-z]+:/i;
+  // ids a UI library generates per render or per page load (React useId «r1»/:r1:, Radix, Headless UI, MUI, React
+  // Aria, rc-*, Downshift, Floating UI, Chakra, Mantine, hashed suffixes): stable for a minute, not for a recipe
+  const GENERATED_ID =
+    /[«»]|^(?:radix|headlessui|mui|react-aria|rc|downshift|floating-ui|tippy|chakra|mantine|base-ui)[-_:]|[-_](?=[a-z]*\d)[a-z\d]{5,}$/i;
   const stableVal = (v: string | null) =>
-    !!v && v.length <= 40 && !LONG_DIGITS.test(v) && !new RegExp(KEY_RE.source).test(v) && !v.includes("@");
+    !!v && v.length <= 40 && !LONG_DIGITS.test(v) && !GENERATED_ID.test(v) && !new RegExp(KEY_RE.source).test(v) &&
+    !v.includes("@");
   const q = (v: string) => '"' + v.replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
   const simpleId = (v: string) => /^[A-Za-z][A-Za-z0-9_-]*$/.test(v);
   const nth = (el: any) => {

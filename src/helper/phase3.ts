@@ -36,7 +36,9 @@ import {
 } from "../learn/hooks.ts";
 import {
   buildRecipe,
+  healMintProblem,
   healRecipe,
+  keysPageFrom,
   type LearnState,
   mintStep,
   newState,
@@ -427,6 +429,7 @@ export async function learnMint(h: Helper, b: Obj): Promise<Res> {
   if (typeof b.ref !== "string" || !/^e\d{1,5}$/.test(b.ref)) return [400, { error: "ref must look like e12" }];
   const ref: RefInfo | undefined = s.snap?.refs?.[b.ref];
   if (!ref) return [409, { error: "that ref isn't from the last snapshot of this session (snapshot first)" }];
+  const mintUrl = s.snap?.url ?? null; // the page the mint button is on (before the click clears the snapshot)
   const step = mintStep(ref);
   if ("error" in step) return [400, { error: step.error }];
   const verdict = stepVerdict(step.step, {
@@ -505,6 +508,8 @@ export async function learnMint(h: Helper, b: Obj): Promise<Res> {
   }
   L.minted = true;
   L.keySeen = !!d.keyFound;
+  const page = keysPageFrom(mintUrl, s.domains); // the keys list behind the create dialog, for keysPage
+  if (page) L.mintPage = page;
   L.mintEmpty = d.nothingMade === true && !d.keyFound && typeof d.keyRejected !== "string" &&
     !(Array.isArray(d.newRows) && d.newRows.length);
   const guard = hooks.readKeyGuard({ site: s.site, prefix, foundIn: d.foundIn ?? null });
@@ -832,6 +837,8 @@ export async function healApply(h: Helper, b: Obj): Promise<Res> {
   if (typeof b.epoch === "string" && p.epoch && b.epoch !== p.epoch) return [409, { error: "stale-ref: heal again" }];
   const ref = p.refs[b.ref];
   if (!ref) return [409, { error: `${b.ref} isn't in the heal snapshot` }];
+  const gate = healMintProblem(p.recipe, p.step, ref as RefInfo & { opener?: boolean });
+  if (gate) return refused(`heal ${b.ref} refused: ${gate}`);
   let healed: Obj;
   try {
     healed = healRecipe(p.recipe, p.step, ref.selectors);

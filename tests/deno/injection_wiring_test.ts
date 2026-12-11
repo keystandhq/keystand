@@ -458,6 +458,8 @@ Deno.test({
       const saved = await readJson(`${t.kr}/recipes/mockdash.json`);
       assert(saved.steps[0].keystand.note.startsWith("injection check: "), JSON.stringify(saved.steps[0]));
       assertEquals(lintV2(saved, "mockdash", { registry: REG })[0], []);
+      // no brief for mockdash: the keys page is the page the mint button was on (the last snapshot's URL)
+      assertEquals(saved.keysPage, "https://app.mockdash.dev/keys");
     } finally {
       await t.stop();
     }

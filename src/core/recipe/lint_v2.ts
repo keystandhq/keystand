@@ -173,6 +173,45 @@ export function riskRules(c: Ctx): void {
   }
 }
 
+// One account's own org / project / workspace slug baked into a URL (/orgs/acme-x1y2/, /project/janes-project/,
+// /jane_workspace/~/settings, /jane/-/settings): it works for the person who learned the recipe and nobody else, and
+// it is personal data in a shared library. Seen in learned recipes four times by 2026-12-12 (trigger-dev, e2b,
+// composio, logfire). A warning for your own recipes (it is right for you); an error for community/verified ones.
+const SCOPE_SEG = /^(?:orgs?|organi[sz]ations?|projects?|teams?|workspaces?|tenants?|namespaces?|spaces?)$/i;
+const GENERIC_SEG =
+  /^(?:-|~|_|me|current|default|personal|new|all|list|select|settings|general|overview|api|api[-_]?keys?|keys?|tokens?|access[-_]?tokens?|credentials?|secrets?|security|developers?|integrations?|members|usage|dashboard|home|manage|create)$/i;
+const NAMED_SCOPE_SEG =
+  /^(?!(?:my|default|personal|your|new)[-_])[\p{L}\p{N}][\p{L}\p{N}._-]*[-_](?:workspace|projects?|team|org)$/iu;
+
+/** [path, segment] for each path segment of a page the recipe opens that looks like one account's own org / project
+ * slug. API URLs (check, account) are left out: `/v2/team/credit-usage` is an endpoint, not a slug. */
+export function personalSlugs(r: Obj): [string, string][] {
+  const out: [string, string][] = [];
+  for (const [p, u] of visitedUrls(r)) {
+    const segs = urlPath(u).split(/[?#]/)[0].split("/").filter(Boolean);
+    segs.forEach((s, i) => {
+      if (/^\{scope:/.test(s) || s.startsWith("$")) return;
+      const prev = segs[i - 1], next = segs[i + 1];
+      const afterScope = prev !== undefined && SCOPE_SEG.test(prev) && !GENERIC_SEG.test(s) && !SCOPE_SEG.test(s);
+      const beforeDelim = (next === "-" || next === "~") && !GENERIC_SEG.test(s) && !SCOPE_SEG.test(s);
+      if (afterScope || beforeDelim || NAMED_SCOPE_SEG.test(s)) {
+        if (!out.some(([q, t]) => q === p && t === s)) out.push([p, s]);
+      }
+    });
+  }
+  return out;
+}
+
+export function personalSlugRules(c: Ctx, tier: Tier): void {
+  for (const [p, s] of personalSlugs(c.r)) {
+    const msg = `${p}: '${s}' looks like one account's own org/project/workspace name; other users have a different ` +
+      "one. Start from a page every account has and pick the org/project with a click step ({scope:NAME} for the " +
+      "user's own)";
+    if (tier === "local") c.W.push(msg);
+    else c.E.push(msg);
+  }
+}
+
 // ---------- v2 steps ----------
 // {scope:NAME} (G25): the user's own org/project, filled from --scope at run time (src/core/scope.ts). Allowed only
 // in the aria/ and text/ alternatives of a click or keystand.mint (a click target, never typed or a CSS selector).
@@ -385,6 +424,7 @@ export function lintV2(r: unknown, site: string | null = null, opts: V2Opts = {}
   lintTail(c);
   if (opts.registry !== undefined) registryRules(c, opts.registry, opts.tier ?? "local");
   riskRules(c);
+  personalSlugRules(c, opts.tier ?? "local");
   return [c.E, c.W];
 }
 
@@ -392,10 +432,12 @@ export function lintV2(r: unknown, site: string | null = null, opts: V2Opts = {}
 export function lintAny(r: unknown, site: string | null = null, opts: V2Opts & { strict?: boolean } = {}): LintResult {
   if (isV2(r)) return lintV2(r, site, opts);
   const [E, W] = lintV1(r, site);
-  if (opts.strict && isObj(r)) {
-    const c: Ctx = { r, E, W, doms: Array.isArray(r.domains) ? r.domains.filter(isStr) : [] };
+  if (!isObj(r)) return [E, W];
+  const c: Ctx = { r, E, W, doms: Array.isArray(r.domains) ? r.domains.filter(isStr) : [] };
+  if (opts.strict) {
     if (opts.registry !== undefined) registryRules(c, opts.registry, opts.tier ?? "local");
     riskRules(c);
   }
+  personalSlugRules(c, opts.tier ?? "local"); // a warning at the local tier, so the library lint shows it too
   return [E, W];
 }

@@ -15,6 +15,9 @@ import { EMAIL_RE, ENVVAR_RE, KEY_RE, UUID_RE } from "../core/patterns.ts";
 import { fillProblem } from "../core/fillrules.ts";
 import { inPreferredOrder, parseAlt } from "../core/recipe/selectors.ts";
 import { FORMAT_V2 } from "../core/recipe/types.ts";
+import { isStep } from "../core/recipe/names.ts";
+import { RISKY_RE } from "../core/recipe/lint_v2.ts";
+import { mintLikeClick } from "../core/mintgate.ts";
 import { SENDER_DOMAIN_RE } from "../core/signin.ts";
 import { type Obj } from "./hooks.ts";
 
@@ -44,6 +47,8 @@ export interface LearnState {
   // the recorded mint made nothing the extension could see: no key read, no key-like text, no new row (learn undo may
   // then drop it)
   mintEmpty?: boolean;
+  // the page the mint ran on, as a keys page a recipe can keep (keysPageFrom); used when the brief names none
+  mintPage?: string;
   // the emailed sign-in code's sender domain `keystand signin` found by itself: the recipe's signIn.emailCode.from
   emailFrom?: string;
   startedAt: string;
@@ -51,8 +56,22 @@ export interface LearnState {
 
 const plen = (s: string) => [...s].length;
 
+// A CSS path made only of tag names and :nth-of-type positions (`div:nth-of-type(3) > button`), optionally under an
+// app root id (#root, #__next): it names a position, not the control, so after a redesign it can match a different
+// element. Kept only when it is all an element has (an icon-only control with no name, text or stable attribute).
+const POS_PART = /^[a-z][a-z0-9-]*(?::nth-of-type\(\d{1,3}\))?$/i;
+const APP_ROOT_ID = /^#(?:root|app|__next|__nuxt|main|content|page|layout|wrapper|container)$/i;
+
+/** Is this selector alternative a positional CSS path only (no id, attribute, aria name or text anchors it)? */
+export function positionalOnly(alt: string[]): boolean {
+  const ps = parseAlt(alt);
+  if (ps.kind !== "css" && ps.kind !== "pierce") return false;
+  const parts = ps.value.split(/\s*>\s*|\s+/).filter(Boolean);
+  return parts.length > 0 && parts.every((p) => POS_PART.test(p) || APP_ROOT_ID.test(p));
+}
+
 /** The selector alternatives worth keeping in a recipe: well formed, aria/text first, nothing per-account. */
-export function tidySelectors(sels: unknown): string[][] {
+export function tidySelectors(sels: unknown, o: { keepPositional?: boolean } = {}): string[][] {
   if (!Array.isArray(sels)) return [];
   const out: string[][] = [];
   for (const a of sels) {
@@ -68,7 +87,11 @@ export function tidySelectors(sels: unknown): string[][] {
   }
   const rank = (a: string[]) => ({ aria: 0, text: 1 } as Record<string, number>)[parseAlt(a).kind] ?? 2;
   out.sort((x, y) => rank(x) - rank(y));
-  return inPreferredOrder(out) ? out.slice(0, 8) : [];
+  // a positional path is a guess once the control has a name or text: a renamed button then fails the step (and a
+  // heal asks), instead of the path clicking whatever now sits in that position
+  const named = out.some((a) => rank(a) < 2);
+  const kept = named && !o.keepPositional ? out.filter((a) => !positionalOnly(a)) : out;
+  return inPreferredOrder(kept) ? kept.slice(0, 8) : [];
 }
 
 const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
@@ -158,6 +181,36 @@ export function priorsFromBrief(b: Obj | null, domains: string[]): Priors {
   };
 }
 
+/**
+ * The keys page a learned recipe can keep, from the URL of the page the mint ran on (the keys list behind the create
+ * dialog, on most sites): https on the session's domains, origin + path, a trailing /new|/create dropped, a short
+ * `#fragment` or one `?word=word` (tab=api-keys) kept, nothing per-account-looking (key, email, UUID, long digits) and
+ * no risky page. Null when it can't be kept; the brief's keysPage, when there is one, wins over this.
+ */
+export function keysPageFrom(url: unknown, domains: string[]): string | null {
+  let u: URL;
+  try {
+    u = new URL(String(url ?? ""));
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "https:" || u.username || u.password || u.port) return null;
+  const host = u.hostname.toLowerCase();
+  if (!domains.some((d) => host === d || host.endsWith("." + d))) return null;
+  const path = u.pathname.replace(/\/(?:new|create|add)\/?$/i, "") || "/";
+  const hash = /^#[A-Za-z0-9_-]{1,40}$/.test(u.hash) ? u.hash : "";
+  const search = /^\?[A-Za-z_-]{1,30}=[A-Za-z_-]{1,40}$/.test(u.search) ? u.search : "";
+  const out = `https://${host}${path}${search}${hash}`;
+  if (plen(out) > 200 || KEY_RE.test(out) || EMAIL_RE.test(out) || UUID_RE.test(out) || /\p{Nd}{8,}/u.test(out)) {
+    return null;
+  }
+  let decoded = path;
+  try {
+    decoded = decodeURIComponent(path);
+  } catch { /* keep the raw path */ }
+  return RISKY_RE.test(decoded) ? null : out;
+}
+
 export function newState(site: string, domains: string[], priors: Priors, startUrl: string | null, now = Date.now()) {
   const s: LearnState = {
     schema: "keystand.learn/1",
@@ -194,7 +247,8 @@ export function tidySteps(steps: Obj[], startUrl: string | null): Obj[] {
 export function buildRecipe(st: LearnState, o: { envVar?: string | null; now?: number } = {}): Obj {
   const now = o.now ?? Date.now();
   const firstNav = st.steps.find((s) => s.type === "navigate");
-  const startUrl = st.startUrl ?? firstNav?.url ?? st.priors.keysPage;
+  const keysPage = st.priors.keysPage ?? st.mintPage ?? null;
+  const startUrl = st.startUrl ?? firstNav?.url ?? keysPage;
   const steps = tidySteps(st.steps, startUrl);
   const at = new Date(now).toISOString().slice(0, 10);
   const r: Obj = {
@@ -203,7 +257,7 @@ export function buildRecipe(st: LearnState, o: { envVar?: string | null; now?: n
     domains: st.domains,
     envVar: o.envVar || st.priors.envVar || defaultEnvVar(st.site),
     startUrl,
-    ...(st.priors.keysPage ? { keysPage: st.priors.keysPage } : {}),
+    ...(keysPage ? { keysPage } : {}),
     steps,
     ...(st.priors.check ? { check: st.priors.check } : {}),
     ...(st.emailFrom && SENDER_DOMAIN_RE.test(st.emailFrom) ? { signIn: { emailCode: { from: st.emailFrom } } } : {}),
@@ -230,6 +284,35 @@ export function selectorsOf(step: Obj): unknown[] | null {
 }
 
 /**
+ * Why a heal must not point step `index` at this element, or null. A plain click before the mint becomes a create-key
+ * click only through `learn mint` (a human approves it). A heal must not turn "Settings" into "Create API key": every
+ * canary and heal replay clicks each step before the mint, so that replay would make a key, and a real get would make
+ * one the mint-once baseline never sees. Allowed when the step already targeted a create-labelled control (an opener
+ * learn mint recorded as a plain click because it only opened the form).
+ */
+export function healMintProblem(
+  recipe: Obj,
+  index: number,
+  ref: { role?: string | null; name?: string | null; opener?: boolean } | null,
+): string | null {
+  const step = recipe?.steps?.[index];
+  if (!step || !ref || isStep(step, "mint") || (step.type !== "click" && step.type !== "doubleClick")) return null;
+  const why = mintLikeClick({ role: ref.role ?? null, name: ref.name ?? null, opener: !!ref.opener });
+  if (!why) return null;
+  const was: string[] = [];
+  for (const a of selectorsOf(step) ?? []) {
+    if (typeof a !== "string" && !Array.isArray(a)) continue;
+    const ps = parseAlt(a as string | string[]);
+    if (ps.kind === "aria" || ps.kind === "text") was.push(ps.value);
+  }
+  const x = step.keystand ?? step.keyrack;
+  if (x && typeof x.textRe === "string") was.push(x.textRe);
+  if (was.some((n) => mintLikeClick({ name: n }))) return null;
+  return `step ${index} is a plain click before the mint and ${why}; a heal never turns a step into a create click ` +
+    "(that would make a key on every replay). If the site's flow changed, learn it again (keystand learn start)";
+}
+
+/**
  * A healed copy of the recipe: step `index` gets the agent's new alternatives first and keeps its old ones after
  * them (deduplicated, at most 8); learnedBy agent; verified.level canary (until a full run). Throws on a step that
  * has no selectors (navigate, readKey without selectors).
@@ -241,7 +324,9 @@ export function healRecipe(recipe: Obj, index: number, newSelectors: unknown, no
   if (!step || old === null) throw new Error(`step ${index} has nothing to heal`);
   const fresh = tidySelectors(newSelectors);
   if (!fresh.length) throw new Error("the chosen element has no selector a recipe can keep");
-  const merged = tidySelectors([...fresh, ...old]);
+  // the chosen element has only a positional path (icon-only): keep it, or the old (failing) names would push it out
+  const freshNamed = fresh.some((a) => !["css", "pierce", "xpath"].includes(parseAlt(a).kind));
+  const merged = tidySelectors([...fresh, ...old], { keepPositional: !freshNamed });
   // keep the agent's choice first within each kind (tidySelectors sorts aria < text < css, stable)
   if (step.type === "customStep") step.parameters.selectors = merged;
   else step.selectors = merged;
