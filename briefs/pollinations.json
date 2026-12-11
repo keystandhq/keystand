@@ -1,0 +1,72 @@
+{
+  "format": "keystand.brief/1",
+  "site": "pollinations",
+  "name": "Pollinations.AI",
+  "updated": "2026-12-11",
+  "domains": {
+    "value": {
+      "official": [
+        "pollinations.ai",
+        "enter.pollinations.ai",
+        "auth.pollinations.ai",
+        "gen.pollinations.ai",
+        "text.pollinations.ai",
+        "image.pollinations.ai"
+      ]
+    },
+    "source": "https://enter.pollinations.ai/keys",
+    "fetchedAt": "2026-12-11",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-11"
+    }
+  },
+  "dashboard": {
+    "value": {
+      "keysPage": "https://enter.pollinations.ai/keys",
+      "loginUrl": "https://enter.pollinations.ai/"
+    },
+    "source": "https://enter.pollinations.ai/keys",
+    "fetchedAt": "2026-12-11",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-11"
+    },
+    "note": "Keys page > Secret > Create > name > Create; the dialog shows the full sk_ value once."
+  },
+  "keyFormat": {
+    "value": {
+      "prefix": "sk_",
+      "note": "Secret key, sk_ + 35 chars (App keys share the prefix)"
+    },
+    "source": "https://enter.pollinations.ai/keys",
+    "fetchedAt": "2026-12-11",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-11"
+    }
+  },
+  "envVars": {
+    "value": {
+      "primary": "POLLINATIONS_API_KEY"
+    },
+    "source": "https://gen.pollinations.ai/docs",
+    "fetchedAt": "2026-12-11",
+    "confidence": "docs"
+  },
+  "check": {
+    "value": {
+      "url": "https://gen.pollinations.ai/account/balance",
+      "method": "GET",
+      "header": "Authorization",
+      "value": "Bearer {key}"
+    },
+    "source": "https://gen.pollinations.ai/docs/tag/account",
+    "fetchedAt": "2026-12-11",
+    "confidence": "observed",
+    "run": {
+      "date": "2026-12-11"
+    },
+    "note": "401 on bogus; generation endpoints stay 200 anonymously so they cannot validate a key"
+  }
+}

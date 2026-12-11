@@ -990,6 +990,53 @@
       "evidence": [
         "https://console.upstage.ai/api-keys"
       ]
+    },
+    "meganova": {
+      "domains": [
+        "api.meganova.ai",
+        "console.meganova.ai",
+        "meganova.ai"
+      ],
+      "reviewed": "2026-12-11",
+      "evidence": [
+        "https://console.meganova.ai/home"
+      ]
+    },
+    "regolo": {
+      "domains": [
+        "api.regolo.ai",
+        "console.regolo.ai",
+        "regolo.ai"
+      ],
+      "reviewed": "2026-12-11",
+      "evidence": [
+        "https://regolo.ai/"
+      ]
+    },
+    "hanzo": {
+      "domains": [
+        "api.hanzo.ai",
+        "app.hanzo.ai",
+        "hanzo.ai"
+      ],
+      "reviewed": "2026-12-11",
+      "evidence": [
+        "https://hanzo.ai/login"
+      ]
+    },
+    "pollinations": {
+      "domains": [
+        "auth.pollinations.ai",
+        "enter.pollinations.ai",
+        "gen.pollinations.ai",
+        "image.pollinations.ai",
+        "pollinations.ai",
+        "text.pollinations.ai"
+      ],
+      "reviewed": "2026-12-11",
+      "evidence": [
+        "https://enter.pollinations.ai/keys"
+      ]
     }
   }
 }
