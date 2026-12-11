@@ -391,3 +391,15 @@ Deno.test("D38: `stores` (text and --json) carries the .env caution on the env s
   assert(j.stores.every((r: Obj) => r.store === "env" || !("warning" in r)), "only the env store has one");
   assert((await tsCli(["stores"], h)).stdout.includes(ENV_WARNING), "the text table prints it");
 });
+
+Deno.test("D39: an explicit port, even :0, is never on a recipe's domains (lint and urlOn)", () => {
+  const r = {
+    site: "x",
+    domains: ["example.com"],
+    envVar: "X_API_KEY",
+    startUrl: "https://example.com:0/",
+    keysPage: "https://example.com/keys",
+  };
+  assert(lintV1(r, "x")[0].some((e) => e.startsWith("startUrl: must be an https URL on")));
+  assertEquals(lintV1({ ...r, startUrl: "https://example.com/" }, "x")[0].some((e) => e.startsWith("startUrl")), false);
+});
