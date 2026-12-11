@@ -116,8 +116,13 @@ reveals counts as visible, while a decoy hidden with no such rule is still refus
 4. **The mint.** With approval: `keystand learn mint <ref> [--prefix P]` clicks create and captures the new key (it
    stays in the extension's memory for the live test; the agent never sees it).
 5. **Finish.** `keystand learn finish [--env-var V]` builds the recipe, lints it and saves it to
-   `~/.keystand/recipes/<site>.json`. Add `keysPage`, `check` and `revoke` by hand where the recording can't infer
-   them.
+   `~/.keystand/recipes/<site>.json`. `keysPage` is the brief's, else the page the mint button was on (origin + path,
+   a short `#fragment` or one `?tab=word`; nothing per-account-looking). Add `check` and `revoke` by hand where the
+   recording can't infer them. Selectors keep the control's accessible name and text first; a positional CSS path
+   (`div:nth-of-type(3) > button`) is kept only for a control with neither, and ids a UI library generates (React
+   useId, Radix, Headless UI, hashed tails) are never used. Lint warns when a page URL holds one account's own
+   org/project slug (`/orgs/acme-x1y2/`, `/jane_workspace/~/`): right for your own copy, an error at
+   `--tier community|verified`.
 6. **Verify.** `keystand learn test <site>` replays it up to the mint, checks the test key and revokes its row when the
    recipe can. A test key it can't revoke (no revoke steps, the row can't be pinned, the revoke failed) is never just
    dropped: `readkey` is refused while learning, so `learn test` takes it from the extension and delivers it like any
@@ -133,7 +138,8 @@ reveals counts as visible, while a decoy hidden with no such rule is still refus
    run `keystand recipe lint`. Pushing to main publishes it (once the signing secrets exist).
 
 A broken step on an existing recipe: `keystand heal <site>` replays up to the failing step (never past a mint) and
-`heal apply <ref>` fixes it.
+`heal apply <ref>` fixes it. A heal never points a plain step before the mint at a create-key control (canary and
+heal replays click every such step, so that would make a key): it is refused, and the site is learned again.
 
 `keystand rowclick <siteKeyId> "<text>" --confirm NONE` probes a revoke flow inside a session (declining any native
 confirm unless its text matches).

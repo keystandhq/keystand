@@ -417,7 +417,8 @@ function snapshotPage(opts) {
     return squash(attr(el, "title") || "");
   };
   const LONG_DIGITS = /\d{3,}|:r[0-9a-z]+:/i;
-  const stableVal = (v) => !!v && v.length <= 40 && !LONG_DIGITS.test(v) && !new RegExp(KEY_RE.source).test(v) && !v.includes("@");
+  const GENERATED_ID = /[«»]|^(?:radix|headlessui|mui|react-aria|rc|downshift|floating-ui|tippy|chakra|mantine|base-ui)[-_:]|[-_](?=[a-z]*\d)[a-z\d]{5,}$/i;
+  const stableVal = (v) => !!v && v.length <= 40 && !LONG_DIGITS.test(v) && !GENERATED_ID.test(v) && !new RegExp(KEY_RE.source).test(v) && !v.includes("@");
   const q = (v) => '"' + v.replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
   const simpleId = (v) => /^[A-Za-z][A-Za-z0-9_-]*$/.test(v);
   const nth = (el) => {
