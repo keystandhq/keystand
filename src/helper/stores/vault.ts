@@ -54,6 +54,24 @@ export type HttpFn = (
 
 const enc = new TextEncoder();
 
+// custom_metadata values must be printable (a real Vault answers 400 "contains unprintable characters" to a newline),
+// so the history's lines are joined with " | ": "|" is in no history line (facts.DETAIL_RE, MACHINE_RE).
+const HISTORY = "keystand_history";
+const HISTORY_SEP = " | ";
+const CM_MAX = 512; // bytes per custom_metadata value
+
+/** Key facts as custom_metadata: every value one printable line of at most 512 bytes (oldest history lines dropped). */
+export function cmFacts(f: Record<string, any> | null | undefined): Record<string, string> {
+  const out = facts.flat(f, { maxLen: CM_MAX, history: false, skip: facts.OWN_FIELDS });
+  const h = (f ?? {})[HISTORY];
+  if (Array.isArray(h)) {
+    const lines = h.filter((x): x is string => typeof x === "string" && !/[\n\r]/.test(x));
+    while (lines.length && enc.encode(lines.join(HISTORY_SEP)).length > CM_MAX) lines.shift();
+    if (lines.length) out[HISTORY] = lines.join(HISTORY_SEP);
+  }
+  return out;
+}
+
 function parseBody(raw: Uint8Array, ok: boolean): any {
   if (!raw.length) return null;
   try {
@@ -170,8 +188,26 @@ export class VaultStore extends Store {
         fix: this.cls.loginHint,
       });
     }
-    if (code === 503) throw new StoreError("vault: sealed or unavailable", { kind: "not_ready" });
-    if (code >= 300) throw new StoreError(`vault: HTTP ${code}`, { kind: "error" });
+    if (code === 503) {
+      throw new StoreError("vault: sealed or unavailable", {
+        kind: "not_ready",
+        fix: "unseal it: `vault operator unseal`",
+      });
+    }
+    if (code >= 300 && code < 400) { // redirects are never followed (the token would go along)
+      throw new StoreError(`vault: HTTP ${code} redirect (a standby node?)`, {
+        kind: "unreachable",
+        fix: "point stores.vault.addr at the active node (or enable request forwarding)",
+      });
+    }
+    if (code >= 300) {
+      // Vault's own one-line reason (never a secret: it is redacted anyway), e.g. "check-and-set parameter required"
+      const why = redact(String(get(d, "errors")?.[0] ?? "").split(/\r?\n/).find((l: string) => l.trim()) ?? "", [
+        ...secrets,
+        new Secret(tok),
+      ]).trim().slice(0, 160);
+      throw new StoreError(`vault: HTTP ${code}${why ? ` (${why})` : ""}`, { kind: "error" });
+    }
     return or(d, {});
   }
 
@@ -184,7 +220,43 @@ export class VaultStore extends Store {
       if (!(e instanceof StoreError)) throw e;
       return new StoreStatus(true, false, e.message, e.fix || this.cls.loginHint);
     }
+    const bad = await this.mountProblem();
+    if (bad) return bad;
     return new StoreStatus(true, true, `token ok; ${this.mount()}/${this.prefix()}/`);
+  }
+
+  private notV2(): StoreStatus {
+    const m = this.mount();
+    return new StoreStatus(
+      true,
+      false,
+      `vault: ${m}/ isn't a KV version 2 secrets engine`,
+      `set stores.vault.mount to a KV v2 mount, or upgrade this one: \`vault kv enable-versioning ${m}/\``,
+    );
+  }
+
+  /** null when the mount is a KV v2 engine this token can see (the check the `vault kv` commands make first), else
+   * why not. A KV v1 mount would take our /data/ and /metadata/ writes as two ordinary secrets, and a delete would
+   * then leave the value behind. */
+  private async mountProblem(): Promise<StoreStatus | null> {
+    const m = this.mount();
+    let d: any;
+    try {
+      d = await this.call("GET", `sys/internal/ui/mounts/${m}`);
+    } catch (e) {
+      if (!(e instanceof StoreError)) throw e;
+      if (e.kind !== "denied" && e.kind !== "not_found") return new StoreStatus(true, false, e.message, e.fix);
+      return new StoreStatus(
+        true,
+        false,
+        `vault: no secrets engine at ${m}/ (or the token's policy has no access to it)`,
+        `set stores.vault.mount to your KV v2 mount (see \`vault secrets list\`), or enable one: ` +
+          `\`vault secrets enable -path=${m} kv-v2\``,
+      );
+    }
+    const data = or(get(d, "data"), {});
+    if (get(data, "type") !== "kv" || String(get(or(get(data, "options"), {}), "version")) !== "2") return this.notV2();
+    return null;
   }
 
   private path(site: string, kid: string, prefix = this.prefix()): string {
@@ -199,9 +271,31 @@ export class VaultStore extends Store {
     const p = this.path(ctx.site, ctx.key_id);
     const meta: Record<string, string> = { managed_by: MARKER, [FIELD_ID]: ctx.key_id, [FIELD_SITE]: ctx.site };
     const body = enc.encode(pyDumps({ data: { value: secret.revealStr(), ...meta } }));
-    await this.call("POST", `${this.mount()}/data/${p}`, body, [secret]);
+    let w: any;
+    try {
+      w = await this.call("POST", `${this.mount()}/data/${p}`, body, [secret]);
+    } catch (e) {
+      if (!(e instanceof StoreError) || !/check-and-set/.test(e.message)) throw e;
+      // a mount (or this path) with cas_required: the write must say which version it replaces (0: a new secret)
+      let cur = 0;
+      try {
+        const m = await this.call("GET", `${this.mount()}/metadata/${p}`);
+        cur = Number(get(or(get(m, "data"), {}), "current_version")) || 0;
+      } catch (e2) {
+        if (!(e2 instanceof StoreError && e2.kind === "not_found")) throw e2;
+      }
+      const withCas = enc.encode(pyDumps({ options: { cas: cur }, data: { value: secret.revealStr(), ...meta } }));
+      w = await this.call("POST", `${this.mount()}/data/${p}`, withCas, [secret]);
+    }
+    if (typeof get(or(get(w, "data"), {}), "version") !== "number") {
+      // KV v2 answers with the new version. No version: a KV v1 mount just kept our body as an ordinary secret at
+      // data/<path>; take that one back (a v1 delete of the path we wrote) and stop.
+      await this.call("DELETE", `${this.mount()}/data/${p}`).catch(() => {});
+      const st = this.notV2();
+      throw new StoreError(st.detail, { kind: "not_ready", fix: st.fix });
+    }
     if (ctx.meta && ctx.meta.length <= 512) meta[FIELD_PERMS] = ctx.meta; // custom_metadata values: up to 512 bytes
-    Object.assign(meta, facts.flat(ctx.facts, { maxLen: 512, skip: facts.OWN_FIELDS }));
+    Object.assign(meta, cmFacts(ctx.facts));
     await this.call("POST", `${this.mount()}/metadata/${p}`, { custom_metadata: meta });
     return pointer(this.name, `${this.mount()}/${p}`, { addr: this.host(), mount: this.mount() });
   }
@@ -306,7 +400,7 @@ export class VaultStore extends Store {
       if (!(facts.isFactField(k) && !facts.OWN_FIELDS.includes(k))) keep[k] = x;
     }
     // custom_metadata on this endpoint replaces the whole map, so the marker and id are sent again
-    Object.assign(keep, facts.flat(f, { maxLen: 512, skip: facts.OWN_FIELDS }));
+    Object.assign(keep, cmFacts(f));
     await this.call("POST", `${mount}/metadata/${rest}`, { custom_metadata: keep }, [v]);
   }
 
@@ -316,6 +410,7 @@ export class VaultStore extends Store {
     if (!isMarker(get(cm, "managed_by"))) return null;
     const out: Record<string, any> = {};
     for (const [k, x] of Object.entries(cm)) if (facts.isFactField(k) && typeof x === "string") out[k] = x;
+    if (typeof out[HISTORY] === "string") out[HISTORY] = out[HISTORY].split(HISTORY_SEP).join("\n");
     return out;
   }
 

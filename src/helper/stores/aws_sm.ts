@@ -33,6 +33,9 @@ import { type Result, withSecretFile } from "./runner.ts";
 import { get, needHome, or, pyDumps } from "./_py.ts";
 import * as facts from "../../core/facts.ts";
 
+/** A name no Keystand secret has: status asks for it to prove region, credentials and permission. */
+const PROBE = "keystand/probe/000000000000";
+
 export class AwsSmStore extends Store {
   static override storeName = "aws-sm";
   static override title = "AWS Secrets Manager";
@@ -57,7 +60,7 @@ export class AwsSmStore extends Store {
     endpoint: ["url", ["global"]],
   };
   static override installHint = "install the AWS CLI v2 and run `aws configure` or `aws sso login`";
-  static override loginHint = "run `aws sso login` (or `aws configure`)";
+  static override loginHint = "run `aws sso login` (or `aws login`, or `aws configure`)";
   static override timeout = 30.0;
   static override listBy = "value" as const; // pointer read / find
   static override after = "restart" as const;
@@ -96,15 +99,35 @@ export class AwsSmStore extends Store {
       if (!(e instanceof StoreError)) throw e;
       return new StoreStatus(true, false, `no AWS credentials (${e.kind})`, this.cls.loginHint);
     }
+    // sts needs no region and no Secrets Manager permission: ask Secrets Manager itself for a secret that is never
+    // there. ResourceNotFound is the good answer; no region, a wrong profile or AccessDenied say what to fix.
+    try {
+      await this.cli(["secretsmanager", "describe-secret", "--secret-id", PROBE, ...this.common()], { timeout: 15 });
+    } catch (e) {
+      if (!(e instanceof StoreError)) throw e;
+      if (e.kind !== "not_found") return new StoreStatus(true, false, e.message, e.fix);
+    }
     return new StoreStatus(true, true, `account ${get(who, "Account") ?? "?"}`);
+  }
+
+  override fixFor(kind: string): string | null {
+    if (kind === "invalid") return "set stores.aws-sm.region (or AWS_REGION) and check stores.aws-sm.profile";
+    if (kind === "denied") {
+      return "allow secretsmanager:CreateSecret, GetSecretValue, PutSecretValue, DescribeSecret, TagResource, ListSecrets and DeleteSecret";
+    }
+    return super.fixFor(kind);
   }
 
   override errorKind(r: Result) {
     const e = r.errText();
     if (e.includes("ResourceNotFoundException") || e.includes("marked for deletion")) return "not_found" as const;
+    // aws CLI v2.43: rc 253 is a configuration error, NoRegion or NoCredentials; a missing profile is rc 255
+    if (e.includes("NoRegion") || e.includes("must specify a region")) return "invalid" as const;
+    if (/config profile \(.*\) could not be found/.test(e)) return "invalid" as const;
     if (
-      r.rc === 253 || e.includes("ExpiredToken") || e.includes("Unable to locate credentials") ||
-      e.toLowerCase().includes("sso")
+      e.includes("ExpiredToken") || e.includes("Unable to locate credentials") || e.includes("NoCredentials") ||
+      e.includes("InvalidClientTokenId") || e.includes("UnrecognizedClientException") || /\bSSO\b/i.test(e) ||
+      e.includes("aws login") || e.includes("aws configure")
     ) return "not_ready" as const;
     if (e.includes("AccessDenied")) return "denied" as const;
     return super.errorKind(r);

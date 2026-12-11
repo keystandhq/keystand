@@ -27,9 +27,12 @@ import {
   validate,
 } from "./base.ts";
 import { type Result, withSecretFile } from "./runner.ts";
-import { get, lastPart, needHome, or, scopeOf } from "./_py.ts";
+import { get, lastPart, needHome, or, rstripBytes, scopeOf } from "./_py.ts";
 
 export const NAME_RE = new RegExp(`^(?:${STORED_NAMES.join("|")})-([a-z0-9-]{1,64})-([0-9a-f]{12})$`);
+
+/** A name no Keystand secret has: status asks for it to prove the login can reach the vault. */
+const PROBE = "keystand-probe-000000000000";
 
 export class AzureKvStore extends Store {
   static override storeName = "azure-kv";
@@ -70,15 +73,39 @@ export class AzureKvStore extends Store {
       return new StoreStatus(true, false, `not logged in (${e.kind})`, this.cls.loginHint);
     }
     if (!this.opt("vault")) return new StoreStatus(true, false, "logged in; no vault set", "set stores.azure-kv.vault");
+    // a login can be fine while the vault name, the network or the access policy isn't: ask for a secret that is never
+    // there. SecretNotFound is the good answer.
+    try {
+      await this.cli(["keyvault", "secret", "show", "--vault-name", this.vault(), "--name", PROBE, "-o", "none"], {
+        timeout: 20,
+      });
+    } catch (e) {
+      if (!(e instanceof StoreError)) throw e;
+      if (e.kind !== "not_found") return new StoreStatus(true, false, e.message, e.fix);
+    }
     return new StoreStatus(true, true, `vault ${this.opt("vault")}`);
   }
 
   override errorKind(r: Result) {
     const e = r.errText();
     if (e.includes("SecretNotFound") || e.includes("was not found")) return "not_found" as const;
-    if (e.includes("az login")) return "not_ready" as const;
-    if (e.includes("Forbidden")) return "denied" as const;
+    // expired or missing login: "Please run 'az login'", "Interactive authentication is needed", AADSTS70043 ...
+    if (e.includes("az login") || e.includes("AADSTS") || e.includes("Interactive authentication")) {
+      return "not_ready" as const;
+    }
+    if (e.includes("Forbidden") || e.includes("AuthorizationFailed")) return "denied" as const;
+    if (/Failed to resolve|Name or service not known|nodename nor servname|getaddrinfo|Max retries exceeded/i.test(e)) {
+      return "unreachable" as const; // a vault name that doesn't resolve (or no network)
+    }
     return super.errorKind(r);
+  }
+
+  override fixFor(kind: string): string | null {
+    if (kind === "unreachable") return "check stores.azure-kv.vault (the vault's name, not its URL) and the network";
+    if (kind === "denied") {
+      return "give this login the Key Vault Secrets Officer role (or a get/set/list/delete access policy) on the vault";
+    }
+    return super.fixFor(kind);
   }
 
   private async show(name: string): Promise<any> {
@@ -130,8 +157,26 @@ export class AzureKvStore extends Store {
   }
 
   override async read(ptr: Pointer, _ctx: KeyCtx | null = null): Promise<Secret> {
-    const d = await this.show(this.nameOf(ptr));
-    if (!d || !get(d, "value")) throw new StoreError("azure-kv: no value", { kind: "not_found" });
+    const name = this.nameOf(ptr);
+    const d = await this.show(name);
+    if (!d) throw new StoreError("azure-kv: no value", { kind: "not_found" });
+    if (!get(d, "value") && !("value" in d)) {
+      // newer az builds leave the value out of `show` unless asked (`--as-plain-text`); older ones don't know the flag
+      const r = await this.cli([
+        "keyvault",
+        "secret",
+        "show",
+        "--vault-name",
+        this.vault(),
+        "--name",
+        name,
+        "--as-plain-text",
+      ]);
+      const t = rstripBytes(r.out, "\n");
+      if (!t.length) throw new StoreError("azure-kv: no value", { kind: "not_found" });
+      return new Secret(t);
+    }
+    if (!get(d, "value")) throw new StoreError("azure-kv: no value", { kind: "not_found" });
     return new Secret(d.value);
   }
 

@@ -169,6 +169,8 @@ export type RestHandler = (
 export class FakeRest {
   store = new Map<string, any>();
   meta = new Map<string, any>();
+  /** vault: current version per path */
+  versions = new Map<string, number>();
   requests: RestRequest[] = [];
   mode: string | null = null;
   url: string;
@@ -205,34 +207,75 @@ export const vaultHandler: RestHandler = (srv, method, raw, body, headers) => {
   if (headers.get("X-Vault-Token") !== "tok") return [403, { errors: ["permission denied"] }];
   const { path: p, query } = split(raw);
   if (p === "/v1/auth/token/lookup-self") return [200, { data: { display_name: "token" } }];
+  // As Vault 2.2.2 answered live (dev server): the mount "secret" is KV v2 (mode "kv1": version 1); any other mount is
+  // a 403 from the preflight check.
+  if (p.startsWith("/v1/sys/internal/ui/mounts/")) {
+    return p === "/v1/sys/internal/ui/mounts/secret"
+      ? [200, { data: { type: "kv", path: "secret/", options: { version: srv.mode === "kv1" ? "1" : "2" } } }]
+      : [403, { errors: ["preflight capability check returned 403, please ensure client's policies grant access"] }];
+  }
+  if (srv.mode === "kv1" && p.startsWith("/v1/secret/")) { // KV v1: any path is an ordinary secret, a write is a 204
+    const k = "v1:" + p.slice("/v1/secret/".length);
+    if (method === "POST") srv.store.set(k, JSON.parse(body));
+    else if (method === "DELETE") srv.store.delete(k);
+    else return srv.store.has(k) ? [200, { data: srv.store.get(k) }] : [404, { errors: [] }];
+    return [204, null];
+  }
   if (p.startsWith("/v1/secret/data/")) {
     const k = p.slice("/v1/secret/data/".length);
     if (method === "POST") {
-      srv.store.set(k, JSON.parse(body).data);
-      return [200, { data: { version: 1 } }];
+      const b = JSON.parse(body);
+      const cur = srv.versions.get(k) ?? 0;
+      // mode "cas": the mount has cas_required, as Vault 2.2.2 answered live (400); cas must equal the current version
+      if (srv.mode === "cas" && b.options?.cas !== cur) {
+        return [400, {
+          errors: [
+            b.options
+              ? "check-and-set parameter did not match the current version"
+              : "check-and-set parameter required for this call",
+          ],
+        }];
+      }
+      srv.store.set(k, b.data);
+      srv.versions.set(k, cur + 1);
+      return [200, { data: { version: cur + 1 } }];
     }
     return srv.store.has(k) ? [200, { data: { data: srv.store.get(k), metadata: {} } }] : [404, { errors: [] }];
   }
   if (p.startsWith("/v1/secret/metadata/")) {
     const k = p.slice("/v1/secret/metadata/".length);
-    if (query.includes("list=true")) {
+    if (query.includes("list=true")) { // folders end in "/"
       const keys = [
-        ...new Set([...srv.store.keys()].filter((x) => x.startsWith(k)).map((x) => x.slice(k.length).split("/")[0])),
+        ...new Set(
+          [...srv.store.keys()].filter((x) => x.startsWith(k)).map((x) => x.slice(k.length).split("/")).map((x) =>
+            x.length > 1 ? x[0] + "/" : x[0]
+          ),
+        ),
       ]
         .sort();
       return keys.length ? [200, { data: { keys } }] : [404, { errors: [] }];
     }
     if (method === "POST") {
-      srv.meta.set(k, JSON.parse(body).custom_metadata);
+      // real limits: 64 keys, keys up to 128 bytes, values up to 512 bytes, printable characters only
+      const cm = JSON.parse(body).custom_metadata ?? {};
+      const len = (s: string) => new TextEncoder().encode(s).length;
+      const bad = Object.entries(cm).find(([key, v]) =>
+        typeof v !== "string" || len(key) > 128 || len(v) > 512 || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(key + v)
+      );
+      if (bad || Object.keys(cm).length > 64) {
+        return [400, { errors: [`custom_metadata validation failed: value for key "${bad?.[0]}" is not allowed`] }];
+      }
+      srv.meta.set(k, cm);
       return [204, null];
     }
     if (!srv.store.has(k)) return [404, { errors: [] }];
     if (method === "DELETE") {
       srv.store.delete(k);
       srv.meta.delete(k);
+      srv.versions.delete(k);
       return [204, null];
     }
-    return [200, { data: { custom_metadata: srv.meta.get(k) ?? {} } }];
+    return [200, { data: { custom_metadata: srv.meta.get(k) ?? {}, current_version: srv.versions.get(k) ?? 0 } }];
   }
   return [404, null];
 };
@@ -254,6 +297,10 @@ export const infisicalHandler: RestHandler = (srv, method, raw, body, headers) =
     return [200, { secrets: out }];
   }
   const name = path.slice(path.lastIndexOf("/") + 1);
+  if (srv.mode === "approval" && method === "DELETE") return [200, { approval: { id: "req-1" } }]; // secret protection
+  if (srv.mode === "badname" && method === "POST") { // as the API answers a body it rejects
+    return [400, { statusCode: 400, error: "BadRequest", message: "Secret name is invalid" }];
+  }
   if (method === "POST") {
     if (srv.store.has(name)) return [400, { message: "Secret already exist" }];
     srv.store.set(name, JSON.parse(body));
