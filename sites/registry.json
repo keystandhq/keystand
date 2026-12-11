@@ -1145,6 +1145,26 @@
       "evidence": [
         "https://platform.agnes-ai.com/settings/apiKeys"
       ]
+    },
+    "plugsky": {
+      "domains": [
+        "api.plugsky.com",
+        "plugsky.com"
+      ],
+      "reviewed": "2026-12-11",
+      "evidence": [
+        "https://plugsky.com/?signin=1"
+      ]
+    },
+    "tokenharbor": {
+      "domains": [
+        "api.tokenharbor.ai",
+        "tokenharbor.ai"
+      ],
+      "reviewed": "2026-12-11",
+      "evidence": [
+        "https://tokenharbor.ai/dashboard/api-keys"
+      ]
     }
   }
 }

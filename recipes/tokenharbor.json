@@ -1,0 +1,78 @@
+{
+  "site": "tokenharbor",
+  "domains": [
+    "tokenharbor.ai",
+    "api.tokenharbor.ai"
+  ],
+  "envVar": "TOKENHARBOR_API_KEY",
+  "startUrl": "https://tokenharbor.ai/dashboard/api-keys",
+  "keysPage": "https://tokenharbor.ai/dashboard/api-keys",
+  "loginPatterns": [
+    "/login",
+    "accounts.google.com",
+    "github.com/login"
+  ],
+  "steps": [
+    {
+      "action": "click",
+      "selector": "[type='checkbox'], input[type='checkbox']",
+      "text": "18 years old",
+      "note": "Sign-up requires the age confirmation checkbox before Continue with Google"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Continue with Google",
+      "note": "Google SSO on tokenharbor.ai"
+    },
+    {
+      "action": "goto",
+      "url": "https://tokenharbor.ai/dashboard/api-keys",
+      "note": "Keys page (dashboard > API Key)"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "+ New key",
+      "note": "Expands the inline new-key form (Label + spend limits)"
+    },
+    {
+      "action": "fill",
+      "selector": "input[type='text'], input[name='label']",
+      "value": "{label}",
+      "note": "Label field"
+    },
+    {
+      "action": "click",
+      "selector": null,
+      "text": "Create key",
+      "mints": true,
+      "note": "Creates a thk_live_ key and shows the full value once in a dialog ('Copy your new key now')"
+    },
+    {
+      "action": "readKey",
+      "prefix": "thk_",
+      "selector": null,
+      "note": "Capture the full thk_live_ value from the dialog"
+    }
+  ],
+  "revoke": {
+    "rowText": "{label} ({last4})",
+    "rowButton": "Revoke",
+    "rowButtonSelector": "button",
+    "menuItem": null,
+    "nativeConfirm": null,
+    "confirmButton": "Revoke key",
+    "note": "Card Revoke opens 'Revoke this key?' dialog; 'Revoke key' confirms. Confirmed removed."
+  },
+  "learnedBy": "maintainer",
+  "learnedAt": "2026-12-11T00:00:00Z",
+  "verified": {
+    "level": "minted",
+    "at": "2026-12-11",
+    "notes": "Mint + revoke verified live: Google SSO (age checkbox first), thk_live_ key created via + New key inline form and shown-once dialog, delivered to Keychain and .env, revoked via card Revoke > 'Revoke this key?' dialog, card confirmed removed. NOT lifecycle yet: api.tokenharbor.ai does not resolve (2026-12-11), so no check endpoint could be verified; retry when the API goes live."
+  },
+  "docs": [
+    "https://tokenharbor.ai/docs"
+  ]
+}

@@ -3282,6 +3282,64 @@
           "result": "Site states: 'Email ve tek kullan\u0131ml\u0131k do\u011frulama koduyla kay\u0131t olun' (register with email + one-time code)."
         }
       ]
+    },
+    "freeinference": {
+      "endToEnd": "no",
+      "signIn": [],
+      "signUp": [],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "freeinference.com redirects to a GoDaddy domain-for-sale page"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Domain parked for sale; dead."
+        }
+      ]
+    },
+    "plugsky": {
+      "endToEnd": "no",
+      "signIn": [
+        "password"
+      ],
+      "signUp": [
+        "password"
+      ],
+      "blockers": [
+        "password-only"
+      ],
+      "humanSteps": [
+        "Sign-up is work email + password (min 10 chars); no SSO"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "?signin=1 opens a work-email + password form; skipped per password rule."
+        }
+      ]
+    },
+    "logfare": {
+      "endToEnd": "no",
+      "signIn": [],
+      "signUp": [],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "logfare.com is a parked ad lander"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-11",
+          "result": "Domain parked; dead."
+        }
+      ]
     }
   }
 }
