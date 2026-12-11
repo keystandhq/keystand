@@ -88,6 +88,10 @@ export class AzureKvStore extends Store {
 
   override errorKind(r: Result) {
     const e = r.errText();
+    // soft delete: the name stays taken until the deleted secret is purged or recovered
+    if (/ObjectIsDeletedButRecoverable|deleted but recoverable|currently in a deleted/i.test(e)) {
+      return "conflict" as const;
+    }
     if (e.includes("SecretNotFound") || e.includes("was not found")) return "not_found" as const;
     // expired or missing login: "Please run 'az login'", "Interactive authentication is needed", AADSTS70043 ...
     if (e.includes("az login") || e.includes("AADSTS") || e.includes("Interactive authentication")) {
@@ -101,6 +105,11 @@ export class AzureKvStore extends Store {
   }
 
   override fixFor(kind: string): string | null {
+    if (kind === "conflict") {
+      return `that name is soft-deleted: run \`az keyvault secret purge --vault-name ${
+        this.opt("vault") ?? "<vault>"
+      } --name <name>\` (or \`recover\`), or set stores.azure-kv.purge`;
+    }
     if (kind === "unreachable") return "check stores.azure-kv.vault (the vault's name, not its URL) and the network";
     if (kind === "denied") {
       return "give this login the Key Vault Secrets Officer role (or a get/set/list/delete access policy) on the vault";

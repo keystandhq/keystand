@@ -324,3 +324,29 @@ fakeTest("azure-kv: a show that leaves the value out is read again with --as-pla
   const v = await s.read({ store: "azure-kv", loc: `keystand-example-${ctx.key_id}`, scope: { vault: "kv" }, at: "" });
   assertEquals(v.revealStr(), VALUE);
 });
+
+fakeTest(
+  "azure-kv and aws-sm: a name held by a soft-deleted secret is a conflict that says how to free it",
+  async (f) => {
+    const az = canned(
+      () => [
+        1,
+        "",
+        "ERROR: (Conflict) Secret x is currently in a deleted but recoverable state, and its name cannot be reused\n",
+      ],
+    );
+    const s = make("azure-kv", { vault: "kv" }, { env: {}, home: f.home, runner: az.run });
+    const e = await caught(async () => await s.store(await ctxFor(), new Secret(VALUE)));
+    assert(e instanceof StoreError && e.kind === "conflict" && e.fix?.includes("purge"), String(e));
+    const aws = canned((a) =>
+      a[1] === "describe-secret" ? [254, "", "An error occurred (ResourceNotFoundException): x\n"] : [
+        254,
+        "",
+        "An error occurred (InvalidRequestException) when calling the CreateSecret operation: You can't create this secret because a secret with this name is already scheduled for deletion.\n",
+      ]
+    );
+    const s2 = make("aws-sm", { region: "us-east-1" }, { env: {}, home: f.home, runner: aws.run });
+    const e2 = await caught(async () => await s2.store(await ctxFor(), new Secret(VALUE)));
+    assert(e2 instanceof StoreError && e2.kind === "conflict" && e2.fix?.includes("restore-secret"), String(e2));
+  },
+);

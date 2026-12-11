@@ -111,6 +111,9 @@ export class AwsSmStore extends Store {
   }
 
   override fixFor(kind: string): string | null {
+    if (kind === "conflict") {
+      return "that name is scheduled for deletion: run `aws secretsmanager restore-secret --secret-id <name>`, or wait out the recovery window";
+    }
     if (kind === "invalid") return "set stores.aws-sm.region (or AWS_REGION) and check stores.aws-sm.profile";
     if (kind === "denied") {
       return "allow secretsmanager:CreateSecret, GetSecretValue, PutSecretValue, DescribeSecret, TagResource, ListSecrets and DeleteSecret";
@@ -120,6 +123,7 @@ export class AwsSmStore extends Store {
 
   override errorKind(r: Result) {
     const e = r.errText();
+    if (/scheduled for deletion/i.test(e) && !e.includes("ResourceNotFoundException")) return "conflict" as const;
     if (e.includes("ResourceNotFoundException") || e.includes("marked for deletion")) return "not_found" as const;
     // aws CLI v2.43: rc 253 is a configuration error, NoRegion or NoCredentials; a missing profile is rc 255
     if (e.includes("NoRegion") || e.includes("must specify a region")) return "invalid" as const;
