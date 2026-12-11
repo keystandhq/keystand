@@ -37,6 +37,9 @@ import * as facts from "../../core/facts.ts";
 export const PERM_LABELS = 8; // perms/scope labels at most (GCP allows 64 labels per secret)
 export const ID_RE = new RegExp(`^(?:${STORED_NAMES.join("|")})-([a-z0-9][a-z0-9_-]{0,63})-([0-9a-f]{12})$`);
 
+/** A secret id no Keystand secret has: status asks for it to prove project, API and permission. */
+const PROBE = "keystand-probe-000000000000";
+
 export class GcpSmStore extends Store {
   static override storeName = "gcp-sm";
   static override title = "Google Secret Manager";
@@ -79,15 +82,45 @@ export class GcpSmStore extends Store {
     if (!this.opt("project")) {
       return new StoreStatus(true, false, "logged in; no project set", "set stores.gcp-sm.project");
     }
+    // A token can be fine while the project, the API or the permission isn't: ask Secret Manager for a secret that is
+    // never there. NOT_FOUND is the good answer.
+    try {
+      await this.cli(["secrets", "describe", PROBE, "--format=json", ...this.common()], { timeout: 20 });
+    } catch (e) {
+      if (!(e instanceof StoreError)) throw e;
+      if (e.kind !== "not_found") return new StoreStatus(true, false, e.message, e.fix);
+    }
     return new StoreStatus(true, true, `project ${this.opt("project")}`);
   }
 
+  private apiOff = false; // set by errorKind for the call that failed, read by fixFor right after
+
   override errorKind(r: Result) {
-    const e = r.errText();
-    if (e.includes("NOT_FOUND") || e.toLowerCase().includes("not found")) return "not_found" as const;
-    if (e.includes("gcloud auth login") || e.toLowerCase().includes("reauthentication")) return "not_ready" as const;
+    const e = r.errText(), low = e.toLowerCase();
+    this.apiOff = false;
+    // the API switched off answers PERMISSION_DENIED with reason SERVICE_DISABLED: look for it first
+    if (e.includes("SERVICE_DISABLED") || low.includes("has not been used in project")) {
+      this.apiOff = true;
+      return "not_ready" as const;
+    }
+    if (
+      e.includes("gcloud auth login") || e.includes("gcloud auth application-default login") ||
+      low.includes("reauthentication") || low.includes("problem refreshing your current auth tokens") ||
+      low.includes("active account selected")
+    ) return "not_ready" as const;
+    if (e.includes("NOT_FOUND") || low.includes("not found")) return "not_found" as const;
     if (e.includes("PERMISSION_DENIED")) return "denied" as const;
     return super.errorKind(r);
+  }
+
+  override fixFor(kind: string): string | null {
+    if (this.apiOff) {
+      return `gcloud services enable secretmanager.googleapis.com --project ${this.opt("project") ?? "<project>"}`;
+    }
+    if (kind === "denied") {
+      return "grant roles/secretmanager.admin (create, add versions, read, delete) on the project";
+    }
+    return super.fixFor(kind);
   }
 
   private async describeSecret(sid: string): Promise<any> {

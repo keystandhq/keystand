@@ -185,7 +185,7 @@ async function readWrite(
     run.step(
       "get_adopt",
       r2.status === "ok" && r2.action === "adopted" && r2.key_id === kid,
-      pick(r2, ["status", "action", "error"]),
+      pick(r2, ["status", "action", "error", "delivered", "pending", "notes"]),
     );
   }
   // `keystand get` again: reuse through the ledger pointer

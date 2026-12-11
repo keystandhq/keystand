@@ -32,11 +32,11 @@ for the other stores. `keystand stores` and `keystand init` print this line (`EN
 | `bw` | Bitwarden CLI | read-write | yes | base64 JSON on stdin; folder `Keystand` + custom fields; needs `BW_SESSION` (forward it); trashed items count as gone; private-CA servers need `NODE_EXTRA_CA_CERTS` (bw refuses http) |
 | `pass` | pass | read-write | yes | `insert -m -f --` on stdin; metadata lines 2+ |
 | `doppler` | Doppler CLI | read-write | yes | `secrets set --silent --no-interactive` on stdin; named after the env var; delete only if the value hash matches |
-| `vault` | REST (KV v2) | read-write | yes | token `VAULT_TOKEN`; address from global `addr` or `VAULT_ADDR`, recorded in the pointer; no redirects |
+| `vault` | REST (KV v2) | read-write | yes | token `VAULT_TOKEN`; address from global `addr` or `VAULT_ADDR`, recorded in the pointer; no redirects. `status` checks the mount is KV **v2** (`sys/internal/ui/mounts/<mount>`; a v1 mount is not ready and a write there is taken back); a mount with `cas_required` works (the write names the version it replaces); `delete` removes every version (metadata delete) |
 | `infisical` | REST v4 | read-write | yes | `secretMetadata` marker; token `INFISICAL_TOKEN`; Infisical Cloud US (`https://app.infisical.com`) by default, `stores.infisical.domain` for EU (`https://eu.infisical.com`) or self-hosted (self-hosted needs a local build: the compiled network allowlist has the two cloud hosts) |
-| `aws-sm` | aws CLI | read-write | yes | value via 0600 temp file (`file://`); tags; scheduled deletion (7 days default); global-only `endpoint` → `--endpoint-url` |
-| `gcp-sm` | gcloud | read-write | yes | `--data-file=-` on stdin; labels |
-| `azure-kv` | az | read-write | no → **experimental** | 0600 temp file; JSON shapes not in the docs |
+| `aws-sm` | aws CLI | read-write | yes | value via 0600 temp file (`file://`); tags; scheduled deletion (7 days default; the value can't be read meanwhile, `aws secretsmanager restore-secret` undoes it); global-only `endpoint` → `--endpoint-url`. `status` asks Secrets Manager for a secret that is never there, so a missing region (`NoRegion`), wrong profile or missing IAM permission shows before a mint |
+| `gcp-sm` | gcloud | read-write | yes | `--data-file=-` on stdin; labels; `delete` destroys the secret and every version. `status` probes a secret that is never there, so a project with Secret Manager off says `gcloud services enable secretmanager.googleapis.com` |
+| `azure-kv` | az | read-write | no → **experimental** | 0600 temp file; JSON shapes not in the docs; `delete` is a soft delete (the vault keeps the value recoverable until it is purged: `stores.azure-kv.purge`); `status` probes a secret that is never there |
 | `gh-secret` | gh | write-only | yes | stdin; `repo` required |
 | `vercel` | vercel ≥ 64.6 | write-only | yes | stdin, `--sensitive --force`; `project` required |
 | `wrangler` | wrangler | write-only | yes | stdin; each put deploys a Worker version |
