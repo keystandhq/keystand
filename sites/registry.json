@@ -345,15 +345,14 @@
     },
     "sentry": {
       "domains": [
-        "sentry.io"
+        "app.sentry.io",
+        "de.sentry.io",
+        "sentry.io",
+        "us.sentry.io"
       ],
-      "reviewed": "2026-12-05",
+      "reviewed": "2026-12-11",
       "evidence": [
-        "https://docs.sentry.io/api/guides/create-auth-token/",
-        "recipes/sentry.json (agent-verified: lifecycle)"
-      ],
-      "docs": [
-        "cli.sentry.dev"
+        "https://sentry.io/settings/account/api/auth-tokens/"
       ]
     },
     "supabase": {

@@ -2219,32 +2219,26 @@
       ]
     },
     "sanity": {
-      "endToEnd": "after-setup",
+      "endToEnd": "no",
       "signIn": [
         "google",
-        "github",
-        "sso-enterprise"
+        "github"
       ],
       "signUp": [
         "google",
         "github"
       ],
       "blockers": [
-        "captcha"
+        "cluster-or-project"
       ],
       "humanSteps": [
-        "Create the Sanity organization yourself (reCAPTCHA guards it); projects and tokens need it"
+        "Sanity tokens are project-scoped or CLI-created (sanity login / sanity documents). Without a created project and organization, there are no personal tokens."
       ],
       "checked": [
         {
           "by": "live-run",
-          "date": "2026-12-08",
-          "result": "Google sign-in worked; organization creation is behind reCAPTCHA"
-        },
-        {
-          "by": "public-page",
-          "date": "2026-12-08",
-          "result": "login: Google, GitHub, SSO, Continue with email; sign-up: Google, GitHub, Continue with email"
+          "date": "2026-12-11",
+          "result": "Signed in with Google SSO. Sanity tokens require a project to be created first (manage.sanity.io has no user-level personal access tokens, only per-project API tokens). Skipped per cluster-or-project constraint."
         }
       ]
     },

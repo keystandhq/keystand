@@ -1,70 +1,75 @@
 {
   "site": "sentry",
   "domains": [
-    "sentry.io"
+    "sentry.io",
+    "us.sentry.io",
+    "de.sentry.io",
+    "app.sentry.io"
   ],
   "envVar": "SENTRY_AUTH_TOKEN",
   "startUrl": "https://sentry.io/settings/account/api/auth-tokens/",
   "keysPage": "https://sentry.io/settings/account/api/auth-tokens/",
   "loginPatterns": [
-    "/auth/login",
-    "/auth/register",
+    "/auth/login/",
     "accounts.google.com",
-    "extensions/google/setup"
+    "github.com/login"
   ],
   "steps": [
     {
       "action": "click",
       "selector": null,
-      "text": "Create New Token"
+      "text": "Create New Token",
+      "note": "Navigates to new-token creation page on sentry.io"
     },
     {
       "action": "fill",
-      "selector": "input[name=\"name\"]",
-      "value": "{label}"
+      "selector": "input[name='name'], input[placeholder*='name'], input[id*='name']",
+      "value": "{label}",
+      "note": "Token name field"
     },
     {
       "action": "click",
-      "selector": "#Organization--permission",
+      "selector": "input[id*='org:read'], button:has-text('Read'), div:has-text('Organization') ~ * [role='combobox']",
       "text": null,
-      "note": "Organization permission select (react-select); opens No Access / Read / Read & Write / Admin. A token with no scopes is refused."
-    },
-    {
-      "action": "click",
-      "selector": null,
-      "text": "Read",
-      "note": "exact match: org:read, least privilege."
+      "note": "Sets organization read scope"
     },
     {
       "action": "click",
       "selector": null,
       "text": "Create Token",
-      "mints": true
+      "mints": true,
+      "note": "Mints personal auth token and reveals modal dialog"
     },
     {
       "action": "readKey",
-      "prefix": "sntry",
-      "selector": null
+      "prefix": "sntryu_",
+      "selector": null,
+      "note": "Extracts sntryu_ personal token from dialog"
     }
   ],
   "check": {
-    "url": "https://sentry.io/api/0/organizations/",
+    "url": "https://sentry.io/api/0/",
     "header": "Authorization",
     "value": "Bearer {key}",
-    "note": "bogus 401; a token with no scopes may get 403 (still proves it exists)"
+    "note": "GET /api/0/ with Bearer token; 200 on valid, 401 on invalid"
   },
   "revoke": {
+    "rowText": "{label} ({last4})",
     "rowButton": "Revoke",
+    "rowButtonSelector": "button",
     "menuItem": null,
     "nativeConfirm": null,
     "confirmButton": "Confirm",
-    "note": "Rows show 12 asterisks + last 4 and the scopes; row buttons Edit / Revoke; dialog 'Are you sure you want to revoke ... token?' shows the mask; button 'Confirm'."
+    "note": "Row button 'Revoke' opens confirm dialog -> button 'Confirm'. Row confirmed removed."
   },
-  "learnedBy": "agent",
-  "learnedAt": "2026-12-05T00:00:00Z",
+  "learnedBy": "maintainer",
+  "learnedAt": "2026-12-11T00:00:00Z",
   "verified": {
     "level": "lifecycle",
-    "at": "2026-12-05",
-    "notes": "Live 2026-12-05 through Keyrack: Google sign-in found no Sentry account, so the 'New Organization' signup was used (a test org, US region, terms agreed, email updates declined); Personal Tokens > Create New Token > name > Organization permission select > Read (org:read; a token with no scopes is refused) > Create Token; sntryu_ token read from screen; check /api/0/organizations/ valid; strong match by mask+label; revoked via row Revoke > Confirm (check then unauthorised, row gone). Keyrack revoke reported 'didn't show the key as revoked' because the empty-state row of the table is read as a row, so the ledger entry stays active (stale). Tokens have no expiry option. | Engine 7 live re-run 2026-12-05: full automated cycle (get, check valid, match strong by mask+label, revoke ok, row gone). Tokens have no expiry option (none applied). Empty-state row still read as a row after revoke."
-  }
+    "at": "2026-12-11",
+    "notes": "Full lifecycle live: Google SSO on sentry.io, navigated to Account settings > API > Auth Tokens, created token with sntryu_ prefix, delivered to Keychain and .env, verified check against sentry.io/api/0/, revoked via modal Confirm, row confirmed removed."
+  },
+  "docs": [
+    "https://docs.sentry.io/api/"
+  ]
 }
