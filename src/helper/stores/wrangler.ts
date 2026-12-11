@@ -31,8 +31,10 @@ export class WranglerStore extends Store {
   };
   static override installHint = "npm i -g wrangler";
   static override loginHint =
-    "run `wrangler login` (or set CLOUDFLARE_API_TOKEN and list it in stores.wrangler.forward_env)";
+    "run `wrangler login` (or set CLOUDFLARE_API_TOKEN and list it in stores.wrangler.forward_env; with several " +
+    "accounts also CLOUDFLARE_ACCOUNT_ID)";
   static override timeout = 60.0;
+  static override runsInProject = true; // the CLI reads the folder's link/config
   static override detectRules = [
     {
       file: "wrangler.toml",
@@ -75,6 +77,18 @@ export class WranglerStore extends Store {
 
   override async store(ctx: KeyCtx, secret: Secret): Promise<Pointer> {
     const t = this.target();
+    // `secret put` for a Worker that doesn't exist yet asks "create a new Worker?" and, with no TTY, says yes: a typo
+    // in `worker=` would leave a stray empty Worker holding the key. Look first (the list fails for a missing Worker).
+    try {
+      await this.cli(["secret", "list", "--format", "json", ...t]);
+    } catch (e) {
+      if (e instanceof StoreError && e.kind === "not_found") {
+        throw new StoreError(`wrangler: Worker ${t[1]} not found (deploy it first, or fix worker=)`, {
+          kind: "not_found",
+        });
+      }
+      throw e;
+    }
     await this.cli(["secret", "put", ctx.var, ...t], { stdin: secret, secrets: [secret] });
     return pointer(this.name, `wrangler:${t[1]}:${ctx.var}`, { worker: t[1], ...(t.length > 2 ? { env: t[3] } : {}) });
   }

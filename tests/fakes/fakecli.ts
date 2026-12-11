@@ -119,7 +119,11 @@ const MESSAGES: Record<string, Record<string, [number, string]>> = {
   vercel: {
     logged_out: [1, "Error: The specified token is not valid. Use `vercel login` to generate a new token.\n"],
   },
-  wrangler: { logged_out: [1, "You are not authenticated. Please run `wrangler login`.\n"] },
+  wrangler: {
+    logged_out: [1, "You are not authenticated. Please run `wrangler login`.\n"],
+    // real: `secret list` for a Worker that isn't deployed
+    missing_worker: [1, "✘ [ERROR] This Worker does not exist on your account. [code: 10007]\n"],
+  },
   fly: { logged_out: [1, "Error: no access token available. Please login with 'flyctl auth login'\n"] },
 };
 
@@ -673,11 +677,17 @@ function vercel() {
   const k = `${ps(flag("--project"))}|${ps(flag("--environment"))}|${ARGS.length > 2 ? ARGS[2] : ""}`;
   if (is("env", "add")) {
     if (ARGS.includes("--value")) fail("--value");
+    // real CLI (68.6): no TTY needs --yes and --non-interactive; an existing variable needs --force
+    if (!ARGS.includes("--yes") || !ARGS.includes("--non-interactive")) fail("vercel: would prompt");
+    if (k in d && !ARGS.includes("--force")) {
+      out(1, "", `Error: The variable "${ARGS[2]}" has already been added to the Environment. Use --force.\n`);
+    }
     d[k] = strict(STDIN);
     save("vercel", d);
     out(0, "", "Added Environment Variable\n");
   }
   if (is("env", "remove")) {
+    if (!ARGS.includes("--yes") && !ARGS.includes("--confirm-name")) fail("vercel: would prompt");
     if (!(k in d)) out(1, "", `Error: The Environment Variable "${ARGS[2]}" was not found.\n`);
     delete d[k];
     save("vercel", d);
@@ -836,6 +846,8 @@ function firebase() {
   const k = `${ps(flag("--project"))}|${ARGS.length > 1 ? ARGS[1] : ""}`;
   if (ARGS[0] === "functions:secrets:set") {
     if (flag("--data-file") !== "-") fail("--data-file");
+    // real set.ts: without --non-interactive it may prompt to redeploy; --force redeploys the functions
+    if (!ARGS.includes("--non-interactive") || ARGS.includes("--force")) fail("firebase: would prompt or redeploy");
     d[k] = { value: strict(STDIN), updated: clockNow() };
     save("firebase", d);
     out(0, "", "+ Created a new secret version\n");
@@ -889,6 +901,7 @@ function netlify() {
   }
   if (is("env:list")) out(0, d);
   if (is("env:unset")) {
+    if (!ARGS.includes("--force")) fail("fake netlify: would prompt"); // no TTY: needs --force
     delete d[ARGS[1]];
     save("netlify", d);
     out(0);

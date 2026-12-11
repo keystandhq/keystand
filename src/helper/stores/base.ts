@@ -374,6 +374,10 @@ export class Store {
     return out;
   }
 
+  /** The CLI finds the project's link (.vercel, .netlify, railway link) in its working folder: run it in the project
+   * root (opts._root, set by Flow.openStore from the project the caller runs in). */
+  static runsInProject = false;
+
   /** Run this store's binary (or `exe`, an absolute path the adapter resolved itself, e.g. latchkey's node);
    * throws StoreError(kind) on failure. A secret is never allowed on the command line or in the env. */
   async cli(
@@ -396,7 +400,7 @@ export class Store {
       env: this.childEnv(),
       secrets: o.secrets ?? [],
       timeout,
-      cwd: o.cwd ?? null,
+      cwd: o.cwd ?? (this.cls.runsInProject ? this.opts._root ?? null : null),
       binary: o.exe ? null : this.opts._bin ?? null,
     });
     if (r.timedOut) throw new StoreError(`${this.name}: timed out after ${fmtG(timeout)}s`, { kind: "timeout" });

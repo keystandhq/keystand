@@ -54,6 +54,7 @@ export class NetlifyStore extends Store {
   static override loginHint = "run `netlify login` and `netlify link` in the project folder";
   static override consumes = "Netlify reads env vars at build/deploy time";
   static override timeout = 60.0;
+  static override runsInProject = true; // the CLI reads the folder's link/config
   static override detectRules = [
     { file: "netlify.toml", why: "netlify.toml", opts: {} },
     { dir: ".netlify", why: ".netlify/", opts: {} },
@@ -194,7 +195,7 @@ export class NetlifyStore extends Store {
     const v = Object.hasOwn(vals, variable) ? vals[variable] : null;
     if (v === null || v === undefined) return "absent";
     if (typeof v === "string" && ctx && (await new Secret(v).sha256()) !== ctx.sha256) return "absent";
-    await this.cli(["env:unset", variable, ...this.ctxArgs()], { cwd: this.cwd() });
+    await this.cli(["env:unset", variable, "--force", ...this.ctxArgs()], { cwd: this.cwd() });
     return "deleted";
   }
 
