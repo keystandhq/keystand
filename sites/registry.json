@@ -1069,6 +1069,17 @@
       "evidence": [
         "https://www.platform.mixedbread.com/platform/keystand-org/api-keys"
       ]
+    },
+    "vlmrun": {
+      "domains": [
+        "api.vlm.run",
+        "app.vlm.run",
+        "vlm.run"
+      ],
+      "reviewed": "2026-12-11",
+      "evidence": [
+        "https://app.vlm.run/dashboard/settings/api-keys"
+      ]
     }
   }
 }
