@@ -99,8 +99,13 @@ const now = () => new Date().toISOString().slice(0, 19) + "Z";
 const MESSAGES: Record<string, Record<string, [number, string]>> = {
   security: { locked: [36, "security: User interaction is not allowed.\n"] },
   op: {
-    logged_out: [1, "[ERROR] 2026/12/04 You are not currently signed in. Please run `op signin --help`\n"],
-    locked: [1, "[ERROR] authorization prompt dismissed, please try again\n"],
+    logged_out: [1, "[ERROR] 2026/12/04 10:11:12 You are not currently signed in. Please run `op signin --help`\n"],
+    locked: [1, "[ERROR] 2026/12/04 10:11:12 authorization prompt dismissed, please try again\n"],
+    // seen live (op 2.43.0, nothing set up): no [ERROR] prefix, the fix is the first line, the last line is noise
+    no_accounts: [
+      1,
+      "No accounts configured for use with 1Password CLI.\n\n - Turn on the 1Password desktop app integration to sign in.\n - Add an account manually with 'op account add'.\n - Use 1Password CLI with a Connect server by setting the 'OP_CONNECT_HOST' and 'OP_CONNECT_TOKEN' environment variables.\n",
+    ],
   },
   bw: { locked: [1, "Vault is locked.\n"], logged_out: [1, "You are not logged in.\n"] },
   doppler: { logged_out: [1, "Doppler Error: you must provide a token\n"] },
@@ -242,9 +247,14 @@ function security() {
   const nf = "security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain.\n";
   if (ARGS[0] === "find-generic-password") {
     if (!(k in items)) out(44, "", nf);
+    // the real tool prints anything but printable ASCII as hex with -w (macOS 15)
+    const v: string = items[k].value;
+    const shown = /^[\x20-\x7e]*$/.test(v)
+      ? v
+      : [...new TextEncoder().encode(v)].map((x) => x.toString(16).padStart(2, "0")).join("");
     out(
       0,
-      ARGS.includes("-w") ? items[k].value + "\n" : `keychain: "/fake"\nclass: "genp"\n    "acct"<blob>="${acct}"\n`,
+      ARGS.includes("-w") ? shown + "\n" : `keychain: "/fake"\nclass: "genp"\n    "acct"<blob>="${acct}"\n`,
     );
   }
   if (ARGS[0] === "delete-generic-password") {
@@ -318,7 +328,7 @@ function op() {
     out(
       1,
       "",
-      `[ERROR] 2026/12/04 "${vault}" isn't a vault in this account. Specify the vault with its UUID or name.\n`,
+      `[ERROR] 2026/12/04 10:11:12 "${vault}" isn't a vault in this account. Specify the vault with its UUID or name.\n`,
     );
   }
   if (is("item", "list")) {
@@ -347,7 +357,7 @@ function op() {
   if (is("item", "edit")) { // the edited item JSON piped on stdin (op 2.x)
     const iid = ARGS[2];
     if (!(iid in items) || items[iid].vault !== vault) {
-      out(1, "", `[ERROR] 2026/12/04 "${iid}" isn't an item in the "${ps(vault)}" vault.\n`);
+      out(1, "", `[ERROR] 2026/12/04 10:11:12 "${iid}" isn't an item in the "${ps(vault)}" vault.\n`);
     }
     const t = JSON.parse(STDIN_TEXT);
     if (t.fields.some((f: any) => String(f.value ?? "").startsWith("[use 'op item get"))) fail("concealed value");
@@ -362,7 +372,7 @@ function op() {
       out(
         1,
         "",
-        `[ERROR] 2026/12/04 "${iid}" isn't an item in the "${
+        `[ERROR] 2026/12/04 10:11:12 "${iid}" isn't an item in the "${
           ps(vault)
         }" vault. Specify the item with its UUID, name, or domain.\n`,
       );

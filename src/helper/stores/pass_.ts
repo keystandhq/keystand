@@ -75,6 +75,10 @@ export class PassStore extends Store {
 
   override async store(ctx: KeyCtx, secret: Secret): Promise<Pointer> {
     const name = itemName(ctx.site, ctx.key_id);
+    // the key is line 1 of the entry; a line break would make read() return only part of it
+    if (/[\r\n]/.test(secret.revealStr())) {
+      throw new StoreError("pass: the key has a line break; pass can't hold it as the first line", { kind: "refused" });
+    }
     const body = concat(
       secret.reveal(),
       `\nmanaged_by: ${MARKER}\n${FIELD_ID}: ${ctx.key_id}\n${FIELD_SITE}: ${ctx.site}\n` +

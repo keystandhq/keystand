@@ -77,6 +77,11 @@ export class SecretToolStore extends Store {
   }
 
   override async store(ctx: KeyCtx, secret: Secret): Promise<Pointer> {
+    if (secret.revealStr().endsWith("\n")) { // lookup output is stripped of its final newline
+      throw new StoreError("secret-tool: the key ends in a line break; it wouldn't read back the same", {
+        kind: "refused",
+      });
+    }
     await this.cli(
       ["store", `--label=keystand ${accountOf(ctx.site, ctx.key_id)}`, ...this.attrs(ctx.site, ctx.key_id)],
       { stdin: secret, secrets: [secret] },

@@ -402,12 +402,17 @@ export class Store {
     if (r.timedOut) throw new StoreError(`${this.name}: timed out after ${fmtG(timeout)}s`, { kind: "timeout" });
     if (!(o.ok ?? [0]).includes(r.rc)) {
       const kind = this.errorKind(r);
-      throw new StoreError(`${this.name}: ${kind.replaceAll("_", " ")} (${r.safeErr(o.secrets ?? [])})`, {
+      throw new StoreError(`${this.name}: ${kind.replaceAll("_", " ")} (${this.reason(r, o.secrets ?? [])})`, {
         kind,
         fix: this.fixFor(kind),
       });
     }
     return r;
+  }
+
+  /** The one redacted line shown for a failed call; adapters whose CLI prints a multi-line error override it. */
+  reason(r: Result, secrets: Secret[] = []): string {
+    return r.safeErr(secrets);
   }
 
   errorKind(r: Result): Kind {

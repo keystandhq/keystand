@@ -87,6 +87,13 @@ export class KeychainStore extends Store {
 
   override async store(ctx: KeyCtx, secret: Secret): Promise<Pointer> {
     const acct = accountOf(ctx.site, ctx.key_id);
+    // `security find-generic-password -w` prints anything but printable ASCII as hex, which can't be told apart from
+    // a hex key; so refuse such a value rather than hand back the wrong one later (seen live, macOS 15)
+    if (secret.reveal().some((b) => b < 0x20 || b > 0x7e)) {
+      throw new StoreError("keychain: the key has characters the Keychain can't hand back reliably", {
+        kind: "refused",
+      });
+    }
     const r = await this.cli(["-i"], { stdin: this.storeCmd(acct, secret), secrets: [secret] });
     if (r.errText().trim()) {
       throw new StoreError(`keychain: write failed (${r.safeErr([secret])})`, { kind: this.errorKind(r) });
