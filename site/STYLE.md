@@ -51,5 +51,10 @@ Sell Pi posts (e.g. "Encore no more: ace company to be acquired") and The Civil 
 12. **Questions.** 2-3 questions people search ("Is the X API free?", "How much does the X API cost?", "How long does it
     take to get an X API key?"), each answered in 1-2 sentences from the page's facts. Time is answered in steps, never
     minutes or "in seconds".
-13. **SEO.** The H1 is "<Site> API key". The title starts with it and fits 60 characters before " · Keystand"; the meta
-    description fits 155 characters and answers the search (free or not, the starting price, one command).
+13. **SEO.** When the pricing data has a clear answer (`freeTier` true or false and a `summary`), the H1 is the question
+    "Is the <Site> API key free?" and the title is the H1 plus the longest tail that fits 60 characters before
+    " · Keystand": " Pricing and how to get one", else " Pricing and setup", else the bare question (never cut mid-word).
+    The first thing after the H1 is the answer: "Yes." or "No." plus the data's one-line `summary`. Order: answer, what
+    it is, free vs paid, how to get a key, the rest. Pages with no clear answer keep "<Site> API key" and their old
+    title, and show no answer line. The meta description fits 155 characters and answers the search (free or not, the
+    starting price, one command).
