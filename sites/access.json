@@ -3736,38 +3736,44 @@
       ]
     },
     "comet": {
-      "endToEnd": "after-setup",
+      "endToEnd": "yes",
       "signIn": [
         "google"
       ],
       "signUp": [],
       "blockers": [],
-      "humanSteps": [
-        "If the clipboard capture of the Copy click fails, paste the account's key by hand"
-      ],
+      "humanSteps": [],
       "checked": [
         {
           "by": "live-run",
           "date": "2026-12-12",
           "result": "Google SSO sign-in (account existed); key sits in a hidden input, Copy click armed; clipboard delivery not yet run end to end"
+        },
+        {
+          "by": "live-run",
+          "date": "2026-12-13",
+          "result": "keystand get (engine 10) in a signed-in profile: the Copy click's prompt was captured on comet.com and the account's one key delivered; its check answered 200 (sign-in from signed out: Google SSO via keystand signin, run separately on 2026-12-12)"
         }
       ]
     },
     "twelvedata": {
-      "endToEnd": "after-setup",
+      "endToEnd": "yes",
       "signIn": [
         "google"
       ],
       "signUp": [],
       "blockers": [],
-      "humanSteps": [
-        "Reveal and copy the account's Secret key by hand (the copy button is not yet captured)"
-      ],
+      "humanSteps": [],
       "checked": [
         {
           "by": "live-run",
           "date": "2026-12-12",
           "result": "Google SSO sign-in; Reveal clicked, copy-button capture not yet verified so get stops for the human"
+        },
+        {
+          "by": "live-run",
+          "date": "2026-12-13",
+          "result": "keystand get (engine 10) in a signed-in profile: Reveal, the account's one key read from its row's input and delivered; keystand check valid"
         }
       ]
     }
