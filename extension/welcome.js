@@ -8,7 +8,7 @@
 const $ = (id) => document.getElementById(id);
 const ext = typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.id ? chrome : null;
 
-const CONSENT_VERSION = "automation-1"; // keep in step with background.js
+const CONSENT_VERSION = "automation-2"; // keep in step with background.js
 const TERMS_VERSION = "2026-12-07"; // legal/terms.md "Version:"
 
 for (const b of document.querySelectorAll("button.copy")) {

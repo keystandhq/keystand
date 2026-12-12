@@ -120,7 +120,7 @@ class Lab {
     // The person agreed on welcome.html (and turned Gmail codes on): until then the extension takes no job. Setting it
     // starts the poll loops (storage.onChanged), exactly as clicking "I agree" does.
     await this.sw.evaluate(() => chrome.storage.local.set({
-      consent: { version: "automation-1", at: new Date().toISOString(), termsVersion: "lab" },
+      consent: { version: "automation-2", at: new Date().toISOString(), termsVersion: "lab" },
     }));
     // Paired with the fake 8798 helper and polling: the first info job proves the whole wire works.
     const info = await this.job("info", {}, { timeout: 45000 });

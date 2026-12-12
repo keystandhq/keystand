@@ -49,7 +49,7 @@ function load(seed = {}) {
   vm.runInContext(fs.readFileSync(path.join(EXT, "background.js"), "utf8"), ctx, { filename: "background.js" });
   return { ctx, calls, store, registered, fetched: () => fetched };
 }
-const AGREED = { consent: { version: "automation-1", at: "2026-12-07T10:00:00.000Z", termsVersion: "2026-12-07" } };
+const AGREED = { consent: { version: "automation-2", at: "2026-12-07T10:00:00.000Z", termsVersion: "2026-12-07" } };
 const recipe = { site: "example", domains: ["example.com"], startUrl: "https://app.example.com/keys", steps: [{ action: "readKey" }] };
 
 test("manifest: Keystand 1.0.0, no always-on content scripts, no feed host", () => {
@@ -78,12 +78,11 @@ test("before consent: no pairing or job polling, runs and Gmail refused", async 
   // the pre-1.0 welcome page doesn't count
   const old = load({ consentedAt: "2026-12-01T00:00:00Z", textVersion: "welcome-2" });
   assert.strictEqual(await vm.runInContext("consented", old.ctx)(), false);
-  // the pre-merge disclosure + the Gmail switch covered the same as automation-1: an update must not ask again
+  // automation-2 added the debugger-bar line (2026-12-12): every earlier consent asks once more
+  const v1 = load({ consent: { version: "automation-1" } });
+  assert.strictEqual(await vm.runInContext("consented", v1.ctx)(), false);
   const split = load({ consent: { version: "disclosure-1" }, gmailConsent: { version: "gmail-1", on: true } });
-  assert.strictEqual(await vm.runInContext("consented", split.ctx)(), true);
-  // the disclosure without the Gmail switch did not cover reading email codes: ask once
-  const noGmail = load({ consent: { version: "disclosure-1" } });
-  assert.strictEqual(await vm.runInContext("consented", noGmail.ctx)(), false);
+  assert.strictEqual(await vm.runInContext("consented", split.ctx)(), false);
 });
 
 test("one consent covers emailed codes: no separate Gmail switch; without consent Gmail is never opened", async () => {
@@ -163,7 +162,7 @@ test("consent record: once paired, {version, at, termsVersion} goes to the helpe
   assert.strictEqual(await vm.runInContext("recordConsent", b.ctx)(auth), true);
   assert.strictEqual(await vm.runInContext("recordConsent", b.ctx)(auth), true);
   assert.strictEqual(seen.length, 1, "sent once");
-  assert.deepStrictEqual(seen[0], ["http://127.0.0.1:8798/consent", "POST", { version: "automation-1", at: "2026-12-07T10:00:00.000Z", termsVersion: "2026-12-07" }]);
+  assert.deepStrictEqual(seen[0], ["http://127.0.0.1:8798/consent", "POST", { version: "automation-2", at: "2026-12-07T10:00:00.000Z", termsVersion: "2026-12-07" }]);
   const none = load();
   none.ctx.fetch = b.ctx.fetch;
   assert.strictEqual(await vm.runInContext("recordConsent", none.ctx)(auth), false, "nothing to record before consent");
