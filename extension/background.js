@@ -2246,9 +2246,11 @@ const jobTabs = new Set();
 // A tab the human is looking at (active in the focused window) is spared for up to an hour. Never pinned tabs.
 // Tab ids restart with the browser, so the bookkeeping is wiped at browser start (otherwise a stored id could name
 // an unrelated tab of the human's).
-const JOB_KEEP_MS = 20 * 60e3;
-const WORK_IDLE_MS = 40 * 60e3;
-const MAX_KEPT_JOBS = 3;
+const JOB_KEEP_MS = 10 * 60e3; // a failed run's tab stays this long for the human to finish by hand
+const DISCARD_AFTER_MS = 3 * 60e3; // ...but its memory goes after this: chrome.tabs.discard keeps the tab, drops the renderer
+const WORK_IDLE_MS = 20 * 60e3; // an unused drive work tab
+const MAX_KEPT_JOBS = 2;
+const MAX_OWNED_TABS = 4; // hard cap on tabs Keystand owns at once (work tabs + failed-run tabs); the oldest idle one makes room
 const WATCHED_GRACE_MS = 60 * 60e3;
 const workAtKey = (sid) => `workAt:${sid || ""}`;
 const touchWork = (sid) => chrome.storage.local.set({ [workAtKey(sid)]: Date.now() }).catch(() => {});
@@ -2258,6 +2260,7 @@ async function trackJobTab(tabId) { // a get/mint run's tab: if the run fails th
     l[String(tabId)] = { at: Date.now() };
     await set("tabLedger", l);
   } catch (_) { /* bookkeeping only */ }
+  await enforceBudget(tabId);
 }
 async function closeWorkTab(sid) { // the session's work tab and the popups it opened; returns how many tabs closed
   const id = await get(workKey(sid));
@@ -2270,6 +2273,40 @@ async function closeWorkTab(sid) { // the session's work tab and the popups it o
   }
   await chrome.storage.local.remove([workKey(sid), workAtKey(sid)]).catch(() => {});
   return n;
+}
+async function ownedTabs() { // every tab Keystand opened and still tracks: failed-run tabs (ledger) and drive work tabs
+  const out = [];
+  const ledger = (await get("tabLedger")) || {};
+  for (const [k, v] of Object.entries(ledger)) out.push({ id: Number(k), at: Number(v && v.at) || 0, kind: "job" });
+  const all = await chrome.storage.local.get(null).catch(() => ({}));
+  for (const [k, v] of Object.entries(all || {})) {
+    if (typeof v !== "number" || !(k === "nextTabId" || k.startsWith("nextTab:"))) continue;
+    const sid = k === "nextTabId" ? null : k.slice(8);
+    out.push({ id: v, at: Number(all[workAtKey(sid)]) || 0, kind: "work", sid });
+  }
+  return out;
+}
+async function enforceBudget(keepId) { // called when Keystand opens a tab: over MAX_OWNED_TABS, the oldest idle owned tab is closed first
+  try {
+    const live = new Map();
+    for (const t of await chrome.tabs.query({}).catch(() => [])) live.set(t.id, t);
+    const win = await chrome.windows.getLastFocused().catch(() => null);
+    const owned = (await ownedTabs()).filter((x) => live.has(x.id));
+    let n = owned.length;
+    owned.sort((x, y) => x.at - y.at); // oldest first
+    for (const x of owned) {
+      if (n <= MAX_OWNED_TABS) break;
+      const t = live.get(x.id);
+      if (x.id === keepId || t.pinned || jobTabs.has(x.id)) continue;
+      if (t.active && win && win.focused && t.windowId === win.id) continue; // the human is looking at it
+      if (x.kind === "work") { await closeWorkTab(x.sid); n--; continue; }
+      await chrome.tabs.remove(x.id).catch(() => {});
+      const l = (await get("tabLedger")) || {};
+      delete l[String(x.id)];
+      await set("tabLedger", l);
+      n--;
+    }
+  } catch (_) { /* hygiene must never break a run */ }
 }
 let reaping = false;
 async function reapTabs() {
@@ -2295,7 +2332,14 @@ async function reapTabs() {
     let n = kept.length;
     for (const x of kept) {
       const over = n > MAX_KEPT_JOBS && x.age > 2 * 60e3;
-      if (x.t.pinned || !(x.age > JOB_KEEP_MS || over)) continue;
+      if (x.t.pinned || !(x.age > JOB_KEEP_MS || over)) {
+        // still within its keep window: free the renderer's memory once it has sat a few minutes unwatched. The tab stays
+        // for the human (it reloads when clicked), it just stops costing RAM and CPU.
+        if (x.age > DISCARD_AFTER_MS && !x.t.discarded && !x.t.active && !x.t.pinned && chrome.tabs.discard) {
+          await chrome.tabs.discard(x.id).catch(() => {});
+        }
+        continue;
+      }
       if (watched(x.t) && x.age < WATCHED_GRACE_MS) continue;
       await chrome.tabs.remove(x.id).then(() => { closed++; n--; delete ledger[String(x.id)]; dirty = true; }).catch(() => {});
     }
@@ -2661,6 +2705,7 @@ async function nextTab(sid = null, create = true) {
   }
   await set(workKey(sid), t.id);
   await touchWork(sid);
+  await enforceBudget(t.id);
   return t;
 }
 
