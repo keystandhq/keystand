@@ -192,6 +192,27 @@ fakeTest("get: a sign-in page marks the profile signed out; nothing is recorded 
   }
 });
 
+fakeTest(
+  "get: a native browser prompt stopped the run → needs_human with the prompt's kind, no page text",
+  async (f) => {
+    const t = await helper(f.home, () => ({
+      error: "A browser prompt (confirm) stopped the run",
+      errorInfo: { kind: "native-prompt", step: null, action: null, prompt: "confirm" },
+    }));
+    try {
+      const [code, body] = await t.get();
+      assertEquals(code, 200, JSON.stringify(body));
+      const r = body.result;
+      assertEquals([r.status, r.exit, r.action], ["needs_human", 2, "native-prompt"]);
+      assert(r.human.action.includes("a confirm box") && r.human.action.includes("mockdash"), r.human.action);
+      assertEquals(body.errorInfo.prompt, "confirm");
+      assert((await t.ledger()).every((e) => e.status !== "active"), "nothing recorded as minted");
+    } finally {
+      await t.h.stop();
+    }
+  },
+);
+
 fakeTest("get: an unknown store in --to or a bad recipe envVar is an error, never a mint", async (f) => {
   const t = await helper(f.home, minted());
   try {
@@ -280,6 +301,22 @@ fakeTest("revoke: a row not proven gone, or an unhandled confirm, deletes nothin
     } finally {
       await t.h.stop();
     }
+  }
+});
+
+fakeTest("revoke: a native prompt stops it as needs_human (native_prompt); nothing deleted", async (f) => {
+  const { t, id } = await seeded(f, () => ({
+    error: "A browser prompt (beforeunload) stopped the run",
+    errorInfo: { kind: "native-prompt", prompt: "beforeunload" },
+  }));
+  try {
+    const [, body] = await revokeIt(t, id);
+    assertEquals([body.status, body.reason], ["needs_human", "native_prompt"], JSON.stringify(body));
+    assert(body.notes.some((n: string) => n.includes("Leave site?")), JSON.stringify(body.notes));
+    const e = (await t.ledger()).find((x) => x.id === id)!;
+    assertEquals(e.status, "active");
+  } finally {
+    await t.h.stop();
   }
 });
 

@@ -4,7 +4,9 @@
   "description": "Dev-only real-browser click lab for the Keystand extension (docs/testing.md). Not shipped; no product code imports it.",
   "scripts": {
     "setup": "npm install && npx playwright install chromium",
-    "test": "node run.js"
+    "test": "node run.js",
+    "native": "node --test --test-concurrency=1 --test-reporter=spec native/guard.test.js",
+    "matrix": "node native/matrix.js"
   },
   "devDependencies": {
     "playwright": "1.65.1"

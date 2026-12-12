@@ -76,6 +76,7 @@ class FixtureServer {
     const headers = { "cache-control": "no-store", ...(out.headers || {}) };
     if (out.json !== undefined) return send(res, out.status || 200, { "content-type": "application/json", ...headers }, JSON.stringify(out.json));
     if (out.redirect) return send(res, out.status || 302, { location: out.redirect, ...headers }, "");
+    if (Buffer.isBuffer(out.body)) return send(res, out.status || 200, headers, out.body);
     let html = String(out.body || "");
     if (!headers["content-type"]) {
       headers["content-type"] = "text/html; charset=utf-8";

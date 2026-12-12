@@ -132,7 +132,7 @@
       },
       "caveats": [
         "The extension asks for <all_urls>, tabs, scripting, debugger, identity.email and contentSettings: broad by necessity (any key dashboard). What it does with them is limited in code and by the settings below, not by Chrome.",
-        "The debugger permission is used for one real click in two cases only (a revoke's Delete button; with trusted_clicks chooser, one provider sign-in click); Chrome shows its debugging bar while it is attached."
+        "The debugger permission is used for one real click in two cases only (a revoke's Delete button; with trusted_clicks chooser, one provider sign-in click), and to guard a key run's or revoke's own tab against native prompts while that run lasts (dialogs answered Cancel, a confirm accepted only when the recipe names its text, file pickers and HTTP auth cancelled; docs/native-prompts.md); Chrome shows its debugging bar while it is attached."
       ]
     },
     {

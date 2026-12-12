@@ -196,4 +196,4 @@ class Lab {
   }
 }
 
-module.exports = { Lab, PROFILE, loadPlaywright, browserSpec };
+module.exports = { Lab, PROFILE, LAB_HOSTS, loadPlaywright, browserSpec, copyExtension };

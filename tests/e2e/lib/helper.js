@@ -56,6 +56,8 @@ class FakeHelper {
     const json = () => { try { return JSON.parse(body || "{}"); } catch (_) { return {}; } };
     const send = (status, obj) => { res.writeHead(status, { "content-type": "application/json" }); res.end(obj === undefined ? "" : JSON.stringify(obj)); };
     const p = new URL(req.url, this.url).pathname;
+    // The keepalive WebSocket can't carry headers (its hello carries the token): the lab has no /ws, and that's fine.
+    if (p === "/ws") return send(404, { error: "no keepalive in the lab" });
     if (!req.headers["x-keystand"]) { this.problems.push(`${p} without X-Keystand`); return send(403, { error: "missing header" }); }
     const origin = req.headers.origin;
     if (origin && !origin.startsWith("chrome-extension://")) { this.problems.push(`${p} from web origin ${origin}`); return send(403, { error: "origin" }); }

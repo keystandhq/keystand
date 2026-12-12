@@ -62,6 +62,10 @@ To revoke a key you asked to revoke, when the site ignores a normal click on its
 real click through Chrome's debugger (and, only if you set `trusted_clicks chooser`, one click on your own account or
 Continue in a Google, GitHub or Microsoft sign-in page), so Chrome shows "Keystand started debugging this browser"
 until that job ends.
+While it gets or revokes a key in its own tab, it also stays attached to that one tab (the same bar shows) so a pop-up
+box from the page (an alert, "Are you sure?", "Leave site?", a file picker or the browser's own sign-in box) can't
+freeze it: an alert is closed; anything else is answered Cancel and the run stops for you to look, except a revoke's
+confirmation whose wording the recipe names. It detaches when the run ends.
 It is never used to create keys, type anything or touch passwords.
 
 Some sites open "Continue with Google" (or GitHub, Microsoft) in a pop-up window, which Chrome blocks when a script

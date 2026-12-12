@@ -222,7 +222,7 @@ async function asRun(site, fn) {
   try { return await fn(); }
   catch (e) {
     const kind = (e && e.kind) || "unknown";
-    if (kind !== "stopped") look.error = { kind, site: site ? String(site).slice(0, 64) : null, at: Date.now() };
+    if (kind !== "stopped") look.error = { kind, site: site ? String(site).slice(0, 64) : null, at: Date.now(), ...(kind === "native-prompt" ? { prompt: errorInfo(e).prompt } : {}) };
     throw e;
   } finally {
     look.runs--;
@@ -290,7 +290,8 @@ class RunError extends Error {
     this.action = info.action ?? null;
   }
 }
-const errorInfo = (e) => ({ kind: (e && e.kind) || "unknown", step: e && e.step != null ? e.step : null, action: (e && e.action) || null });
+const errorInfo = (e) => ({ kind: (e && e.kind) || "unknown", step: e && e.step != null ? e.step : null, action: (e && e.action) || null,
+  ...(e && e.kind === "native-prompt" ? { prompt: NATIVE_PROMPTS.includes(e.prompt) ? e.prompt : "unresponsive" } : {}) });
 
 // Shape a recipe taught in this browser so it passes the helper's lint: no recorder-only
 // fields, the mint click marked, domains from the start URL, honest metadata.
@@ -1048,7 +1049,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
       const now = await chrome.tabs.get(cur).catch(() => null);
       if (!now || now.url !== t.url || where !== "provider" || !signInProvider(now.url)) { say(r.route, "stopped", "chooser-no-effect"); return false; }
       await trustedClick(cur, r.needTrusted);
-      if (dbgAttached.has(cur)) { await chrome.debugger.detach({ tabId: cur }).catch(() => {}); dbgAttached.delete(cur); }
+      if (dbgAttached.has(cur) && !guards.has(cur)) { await chrome.debugger.detach({ tabId: cur }).catch(() => {}); dbgAttached.delete(cur); }
     }
     // A press on the provider's chooser or consent navigates, but not always within the loop's 1.5 s (Google's often
     // takes longer): wait for the URL to change before the next look, so a slow navigation isn't judged "no effect".
@@ -1089,6 +1090,7 @@ async function trySignIn(tabId, recipe, policy, log, only = null) {
       if (!m || !m.url) { say("magic-link", "stopped", (m && m.reason) || "no-link"); return false; }
       tried.link = true;
       route = "magic-link";
+      leavingTab(tabId);
       await chrome.tabs.update(tabId, { url: m.url, active: true }); // the run's own tab, never a new one
       await sleep(300);
       await waitLoaded(tabId);
@@ -1135,6 +1137,7 @@ async function signInBeforeSteps(tabId, recipe, opts, tr) {
   for (let pass = 0; pass < 2 && await isLoginPage(tabId, recipe); pass++) {
     tracePage(tr, "login");
     await signInOrWait(tabId, recipe, opts);
+    leavingTab(tabId);
     await chrome.tabs.update(tabId, { url: recipe.startUrl });
     await sleep(300);
     await waitLoaded(tabId);
@@ -1164,6 +1167,7 @@ async function waitIfReauth(tabId, recipe, where) {
 }
 
 async function inPage(tabId, func, arg) {
+  refuseIfStuck(tabId); // a run a native prompt stopped never acts in its tab again
   const [res] = await chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", func, args: [arg ?? null] });
   if (res && res.error) throw new Error(String(res.error.message || res.error));
   return res && res.result;
@@ -1176,6 +1180,7 @@ const dbgAttached = new Set();
 // 2026-12-06) ignore every synthetic gesture because they gate on isTrusted. Attach can fail when DevTools
 // owns the tab; then the ordinary synthetic retry loop just continues.
 async function trustedClick(tabId, at) {
+  refuseIfStuck(tabId);
   try {
     if (!dbgAttached.has(tabId)) {
       await chrome.debugger.attach({ tabId }, "1.3");
@@ -1189,38 +1194,210 @@ async function trustedClick(tabId, at) {
     await sleep(60);
     await chrome.debugger.sendCommand({ tabId }, "Input.dispatchMouseEvent", { type: "mouseReleased", x: at.x, y: at.y, button: "left", buttons: 0, clickCount: 1, pointerType: "mouse" });
   } catch (e) {
-    dbgAttached.delete(tabId);
+    if (!guards.has(tabId)) dbgAttached.delete(tabId); // a guard keeps its own attachment
   }
 }
 
-// Native JavaScript dialogs (confirm/alert/prompt) freeze the page: the engine can't see or dismiss them
-// from within the page. This listener watches for Page.javascriptDialogOpening through the debugger (CDP)
-// and auto-answers based on the recipe's nativeConfirm field: "OK" accepts the dialog, anything else
-// dismisses it. When a dialog is open the tab is frozen, which also kills the extension's in-page calls -
-// answering the dialog from here (the service worker) un-freezes it.
-const nativeDialogTabs = new Map(); // tabId -> {accept: boolean, expectText: string | null}
-if (chrome.debugger && chrome.debugger.onEvent) chrome.debugger.onEvent.addListener(async (source, method, params) => {
-  if (method !== "Page.javascriptDialogOpening") return;
-  const tabId = source.tabId;
-  if (tabId === undefined) return;
-  const pref = nativeDialogTabs.get(tabId);
-  const accept = pref ? pref.accept : false; // default: dismiss (safe)
-  const msg = params && params.message ? String(params.message).slice(0, 200) : "";
-  // if the recipe expects specific text and the dialog's message doesn't match, dismiss (never accept blind)
-  const safeAccept = pref && pref.expectText && !pref.expectText.test(msg) ? false : accept;
-  try {
-    await chrome.debugger.sendCommand({ tabId }, "Page.handleJavaScriptDialog", { accept: safeAccept });
-    console.log(`keystand: native dialog answered ${safeAccept ? "OK" : "Cancel"} on tab ${tabId}: ${msg.slice(0, 80)}`);
-  } catch (e) {
-    console.log(`keystand: native dialog answer failed: ${e}`);
+// ---------- native prompts (docs/native-prompts.md) ----------
+// Browser UI that is not page DOM. A JavaScript dialog (alert/confirm/prompt) and a beforeunload "Leave site?" are
+// tab-modal: while one is up the page's main thread is blocked, so every chrome.scripting call into the tab hangs and
+// a run used to wait forever. Chrome reports a dialog to a debugger only if it was attached (with Page.enable) BEFORE
+// the dialog opened: one opened earlier is never replayed, and Page.enable itself then hangs (lab, 2026-12-12). So:
+//   1. nativeGuard(): every get/revoke job tab gets chrome.debugger attached with Page.enable right after the tab is
+//      made, detached in the run's finally. A dialog is answered by nativeAnswer(): Cancel unless the recipe expects
+//      that confirm and its text matches; a beforeunload is answered Leave only while Keystand itself is navigating or
+//      closing that tab (leavingTab), else Stay. An unexpected confirm/prompt (Cancelled) stops the run.
+//   2. A watchdog probes the tab every 2 s. Three probes in a row that get no answer: the debugger is detached (Chrome
+//      ignores the next step while one is attached) and the tab is switched away and back, which makes Chrome's
+//      TabModalDialogManager close the dialog as Cancel (kTabHidden; an alert as OK). Either way the run stops with
+//      kind "native-prompt" and the prompt's kind (never page text), and the helper answers needs_human.
+//   3. Nothing more is run in a tab a guard gave up on (stuckTabs): an abandoned run can't go on clicking later.
+//   4. HTTP auth (a 401 with WWW-Authenticate): the guard's Fetch interception, documents only, sees the challenge;
+//      it is cancelled (no credentials, ever) and the run stops (http-auth). A tab stuck on Chrome's own error page
+//      (a certificate interstitial, a network error) for three probes stops it too (error-page): a certificate error
+//      is reported, never bypassed.
+const NATIVE_PROMPTS = ["alert", "confirm", "prompt", "beforeunload", "file-chooser", "http-auth", "error-page", "dialog", "unresponsive"];
+// timings (an object so the unit tests can shorten them): probe every 2 s, a probe waits 2.5 s, 3 silent probes stop the run (8 while loading)
+const GUARD_T = { every: 2000, probe: 2500, strikes: 3, strikesLoading: 8, leave: 15000 };
+const guards = new Map(); // tabId -> the run's guard (nativeGuard)
+const stuckTabs = new Set(); // tabs a guard stopped a run in
+const leaving = new Map(); // tabId -> until (ms): Keystand is navigating or closing this tab itself
+const nativeDialogTabs = new Map(); // tabId -> {text} the confirm text a recipe (or drive click) expects next
+function leavingTab(tabId) { leaving.set(tabId, Date.now() + GUARD_T.leave); }
+
+// Pure: how to answer one JavaScript dialog. o = {expect: {text} | null, leaving: bool}. Never accepts blindly: a
+// confirm is accepted only when an expected text (not "ok"/"true") is in its message; alert has only OK (answered
+// as Cancel, which closes it the same way); a prompt is never filled. stop: the run must stop (the human's).
+function nativeAnswer(type, message, o = {}) {
+  if (type === "beforeunload") return { accept: !!o.leaving, stop: !o.leaving, kind: "beforeunload" };
+  if (type === "alert") return { accept: false, stop: false, kind: "alert" };
+  const want = o.expect && typeof o.expect.text === "string" ? o.expect.text.trim().toLowerCase() : "";
+  if (type === "confirm" && want.length >= 3 && !/^(ok|true|yes)$/.test(want) && String(message || "").toLowerCase().includes(want)) {
+    return { accept: true, stop: false, kind: "confirm", matched: true };
   }
-  nativeDialogTabs.delete(tabId);
+  return { accept: false, stop: !o.expect, kind: type === "prompt" ? "prompt" : "confirm" };
+}
+
+// Remember the confirm text the next native dialog on this tab may be accepted for (the recipe's nativeConfirm).
+// Anything else, or no text, is dismissed.
+function expectNativeDialog(tabId, text) {
+  if (typeof text === "string" && text.trim()) nativeDialogTabs.set(tabId, { text: text.slice(0, 200) });
+  else nativeDialogTabs.delete(tabId);
+}
+
+if (chrome.debugger && chrome.debugger.onEvent) chrome.debugger.onEvent.addListener(async (source, method, params) => {
+  const tabId = source && source.tabId;
+  if (tabId === undefined) return;
+  const g = guards.get(tabId) || null;
+  if (method === "Page.javascriptDialogOpening") {
+    const p = params || {};
+    const until = leaving.get(tabId) || 0;
+    const ans = nativeAnswer(String(p.type || ""), p.message, { expect: nativeDialogTabs.get(tabId) || null, leaving: until > Date.now() });
+    if (p.type !== "beforeunload") nativeDialogTabs.delete(tabId);
+    await chrome.debugger.sendCommand({ tabId }, "Page.handleJavaScriptDialog", { accept: ans.accept }).catch(() => {});
+    if (g) g.note(ans);
+    return;
+  }
+  // An <input type=file> or showOpenFilePicker: never answered with a file (Page.setInterceptFileChooserDialog keeps
+  // the OS picker from opening at all); the run stops, the page's request stays unanswered.
+  if (method === "Page.fileChooserOpened" && g) g.note({ kind: "file-chooser", stop: true });
+  // Fetch is enabled for documents only, to see HTTP auth challenges: every paused request goes on untouched; a
+  // challenge is cancelled (CancelAuth: the 401 page shows), never answered with credentials.
+  if (method === "Fetch.requestPaused") {
+    await chrome.debugger.sendCommand({ tabId }, "Fetch.continueRequest", { requestId: params.requestId }).catch(() => {});
+  } else if (method === "Fetch.authRequired") {
+    await chrome.debugger.sendCommand({ tabId }, "Fetch.continueWithAuth", { requestId: params.requestId, authChallengeResponse: { response: "CancelAuth" } }).catch(() => {});
+    if (g) g.note({ kind: "http-auth", stop: true });
+  }
+});
+if (chrome.debugger && chrome.debugger.onDetach) chrome.debugger.onDetach.addListener((source) => {
+  const g = source && guards.get(source.tabId);
+  if (g) g.attached = false;
+  if (source) dbgAttached.delete(source.tabId);
 });
 
-// Remember what to do with the next native dialog on this tab (the recipe's nativeConfirm, or the
-// default: dismiss). The engine calls this before clicking a control that may open a confirm() dialog.
-function expectNativeDialog(tabId, accept, expectText) {
-  nativeDialogTabs.set(tabId, { accept, expectText: expectText || null });
+// Make a guard for one run's tab. g.failed rejects with RunError("native-prompt") when the run must stop; g.release()
+// stops the watchdog and detaches (the run's finally). attach: false = watchdog only (the debugger is busy).
+function nativeGuard(tabId, o = {}) {
+  let reject = null;
+  const failed = new Promise((_, rej) => { reject = rej; });
+  failed.catch(() => {}); // observed by the run's race; never an unhandled rejection
+  const g = {
+    tabId, attached: false, seen: [], stopped: null, strikes: 0, probing: false, timer: null, failed,
+    note(ans) {
+      if (ans.kind && NATIVE_PROMPTS.includes(ans.kind)) g.seen.push({ kind: ans.kind, accepted: !!ans.accept, matched: !!ans.matched });
+      if (ans.stop) g.stop(ans.kind);
+    },
+    stop(kind) {
+      if (g.stopped) return;
+      g.stopped = NATIVE_PROMPTS.includes(kind) ? kind : "unresponsive";
+      stuckTabs.add(tabId);
+      const e = new RunError("native-prompt", `A browser prompt (${g.stopped}) stopped the run; Keystand answered nothing but Cancel. Finish in Chrome or run the command again.`, o.where || {});
+      e.prompt = g.stopped;
+      reject(e);
+    },
+    async release() {
+      if (g.timer) clearInterval(g.timer);
+      g.timer = null;
+      if (guards.get(tabId) === g) guards.delete(tabId);
+      if (g.attached && !o.keepAttached) {
+        await chrome.debugger.detach({ tabId }).catch(() => {});
+        dbgAttached.delete(tabId);
+      }
+      g.attached = false;
+    },
+  };
+  guards.set(tabId, g);
+  stuckTabs.delete(tabId);
+  return g;
+}
+
+// Attach the guard's debugger: Page.enable (JS dialogs) and the file-chooser interception. Fails soft (DevTools or
+// another debugger already on the tab): the watchdog still covers the tab.
+async function guardAttach(g) {
+  try {
+    if (!dbgAttached.has(g.tabId)) {
+      await withTimeout(chrome.debugger.attach({ tabId: g.tabId }, "1.3"), 3000);
+      dbgAttached.add(g.tabId);
+    }
+    g.attached = true;
+    await withTimeout(chrome.debugger.sendCommand({ tabId: g.tabId }, "Page.enable", {}), 3000);
+    await withTimeout(chrome.debugger.sendCommand({ tabId: g.tabId }, "Page.setInterceptFileChooserDialog", { enabled: true }), 3000).catch(() => {});
+    await withTimeout(chrome.debugger.sendCommand({ tabId: g.tabId }, "Fetch.enable", { handleAuthRequests: true,
+      patterns: [{ urlPattern: "*", resourceType: "Document", requestStage: "Request" }] }), 3000).catch(() => {});
+    return true;
+  } catch (_) {
+    return false; // Page.enable hangs when a dialog is already up: the watchdog's escape handles that tab
+  }
+}
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), ms))]);
+
+// One watchdog probe: does the tab still run a script? "ok" | "hang" | "error-page" (Chrome's own error page or
+// interstitial) | "gone" (closed, navigating, anything else).
+async function tabAnswers(tabId, ms = GUARD_T.probe) {
+  return withTimeout(chrome.scripting.executeScript({ target: { tabId }, func: () => 1 }), ms).then(() => "ok", (e) => {
+    const m = String(e && e.message);
+    return m === "timeout" ? "hang" : /error page/i.test(m) ? "error-page" : "gone";
+  });
+}
+
+// The watchdog's escape for a tab that stopped answering: detach (Chrome leaves a dialog alone while a debugger is
+// attached), show another tab of the same window for a moment, come back. TabModalDialogManager closes a JS dialog
+// whose tab is hidden (a confirm/prompt as Cancel, an alert as OK); nothing is clicked or typed.
+async function nativeEscape(tabId) {
+  if (dbgAttached.has(tabId)) { await chrome.debugger.detach({ tabId }).catch(() => {}); dbgAttached.delete(tabId); }
+  const t = await chrome.tabs.get(tabId).catch(() => null);
+  if (!t) return "gone";
+  let other = (await chrome.tabs.query({ windowId: t.windowId }).catch(() => [])).find((x) => x.id !== tabId && !x.discarded);
+  let temp = null;
+  if (!other) temp = other = await chrome.tabs.create({ windowId: t.windowId, url: "about:blank", active: false }).catch(() => null);
+  if (!other) return "hang";
+  await chrome.tabs.update(other.id, { active: true }).catch(() => {});
+  await sleep(400);
+  await chrome.tabs.update(tabId, { active: true }).catch(() => {});
+  if (temp) await chrome.tabs.remove(temp.id).catch(() => {});
+  await sleep(300);
+  return tabAnswers(tabId);
+}
+
+// Start the guard's watchdog. Three probes in a row with no answer: escape, then stop the run with the prompt's kind.
+function guardWatch(g) {
+  if (typeof setInterval !== "function") return; // a service worker always has it; some unit-test sandboxes don't
+  g.timer = setInterval(async () => {
+    if (g.probing || g.stopped || !g.timer) return;
+    g.probing = true;
+    try {
+      const r = await tabAnswers(g.tabId);
+      g.strikes = r === "hang" ? g.strikes + 1 : 0;
+      g.errorPages = r === "error-page" ? (g.errorPages || 0) + 1 : 0;
+      if (g.errorPages >= GUARD_T.strikes) return g.stop("error-page");
+      // a slow server keeps a loading tab from answering too: give a page that is still loading longer
+      const tab = g.strikes >= GUARD_T.strikes ? await chrome.tabs.get(g.tabId).catch(() => null) : null;
+      const limit = tab && tab.status === "loading" ? GUARD_T.strikesLoading : GUARD_T.strikes;
+      if (g.strikes >= limit) {
+        g.attached = false;
+        const after = await nativeEscape(g.tabId);
+        // A hang a tab switch cured was a JS dialog Chrome closed; one it didn't is a page blocking its own thread, a
+        // beforeunload box (a switch never closes one) or browser UI nothing here can reach.
+        g.stop(after === "ok" ? "dialog" : "unresponsive");
+      }
+    } finally { g.probing = false; }
+  }, GUARD_T.every);
+}
+
+// A run's tab: guard it (attach, watchdog). Returns the guard; the caller races its work against g.failed and calls
+// g.release() in finally.
+async function guardTab(tabId, o = {}) {
+  const g = nativeGuard(tabId, o);
+  await guardAttach(g);
+  guardWatch(g);
+  return g;
+}
+
+// Run fn against a guarded tab: whichever ends first, the work or the guard's stop.
+function guarded(g, p) { return Promise.race([p, g.failed]); }
+function refuseIfStuck(tabId) {
+  if (stuckTabs.has(tabId)) throw new RunError("native-prompt", "This tab was left after a browser prompt; nothing more runs in it");
 }
 
 // Where is the tab, relative to the recipe's domains? "ok", "login" (a login/SSO page: exempt) or "off".
@@ -1275,10 +1452,21 @@ async function runRecipe(site, opts = {}) {
   await hookSites(domainOrigins(recipeDomains(recipe)));
   runState.active++;
   let mintSeen = false;
+  // The run's tab is guarded against native prompts (runRecipeV1/V2 call opts.guard.on(tabId) right after making
+  // it): a prompt Keystand can't safely answer, or a tab that stops answering, ends the run with "native-prompt".
+  const box = { g: null, rej: null };
+  const stopped = new Promise((_, rej) => { box.rej = rej; });
+  stopped.catch(() => {});
+  opts.guard = { on: async (tabId) => { box.g = await guardTab(tabId); box.g.failed.catch((e) => box.rej(e)); } };
   try {
-    if (KR6.isV2Recipe(recipe)) return await runRecipeV2(site, recipe, opts, () => { if (!mintSeen) { mintSeen = true; runState.pastMint++; } });
-    return await runRecipeV1(site, recipe, opts, () => { if (!mintSeen) { mintSeen = true; runState.pastMint++; } });
+    const onMint = () => { if (!mintSeen) { mintSeen = true; runState.pastMint++; } };
+    return await Promise.race([KR6.isV2Recipe(recipe) ? runRecipeV2(site, recipe, opts, onMint) : runRecipeV1(site, recipe, opts, onMint), stopped]);
+  } catch (e) {
+    // stopped at or after the create click: a key may exist, so it is "finish by hand", never retried
+    if (e && e.kind === "native-prompt" && e.step == null && mintSeen) e.step = mintIndex(recipe);
+    throw e;
   } finally {
+    if (box.g) await box.g.release();
     runState.active--;
     if (mintSeen) runState.pastMint--;
   }
@@ -1288,6 +1476,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
   const domains = recipeDomains(recipe);
   if (!onDomain(recipe.startUrl, domains)) throw new RunError("off-domain", "The recipe's start page isn't on its own domains", { step: -1, action: "start" });
   const tab = await chrome.tabs.create({ url: recipe.startUrl, active: true });
+  if (opts.guard) await opts.guard.on(tab.id); // native prompts (docs/native-prompts.md)
   await trackJobTab(tab.id);
   // Mint reveals render on SPA timers, and Chrome throttles timers in unfocused windows: a reveal that
   // never renders reads as "no key appeared" even though the key was minted (Anthropic, Deepgram).
@@ -1313,6 +1502,8 @@ async function runRecipeV1(site, recipe, opts, onMint) {
     if (found && step.action !== "click") continue; // after the key: only tidy-up clicks
     if (step.action === "goto") {
       if (!onDomain(step.url, domains)) throw new RunError("off-domain", `Step ${i} would leave the recipe's domains`, where);
+      refuseIfStuck(tab.id);
+      leavingTab(tab.id);
       await chrome.tabs.update(tab.id, { url: step.url });
       await sleep(300);
       await waitLoaded(tab.id);
@@ -1437,6 +1628,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
   // dismissed the reveal and the key is stored. A failed run keeps the tab: the CLI's "finish by hand"
   // message points the human at it.
   jobTabs.delete(tab.id);
+  leavingTab(tab.id);
   await chrome.tabs.remove(tab.id).catch(() => {});
   return { key: found, account, newRows, sawBefore: !!after, rowDisplays, listUrl, signin: opts.signinLog || [] };
 }
@@ -1552,6 +1744,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
   const domains = recipeDomains(recipe);
   if (!onDomain(recipe.startUrl, domains)) throw new RunError("off-domain", "The recipe's start page isn't on its own domains", { step: -1, action: "start" });
   const tab = await chrome.tabs.create({ url: recipe.startUrl, active: true });
+  if (opts.guard) await opts.guard.on(tab.id); // native prompts (docs/native-prompts.md)
   await trackJobTab(tab.id);
   // See runRecipeV1: a throttled (unfocused) window stalls the mint reveal's SPA timers.
   await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
@@ -1596,6 +1789,8 @@ async function runRecipeV2(site, recipe, opts, onMint) {
     }
     if (op.kind === "goto") {
       if (!onDomain(op.url, domains)) throw new RunError("off-domain", `Step ${i} would leave the recipe's domains`, where);
+      refuseIfStuck(tab.id);
+      leavingTab(tab.id);
       await chrome.tabs.update(tab.id, { url: op.url });
       await sleep(300);
       await waitLoaded(tab.id);
@@ -1710,6 +1905,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
   // dismissed the reveal and the key is stored. A failed run keeps the tab: the CLI's "finish by hand"
   // message points the human at it.
   jobTabs.delete(tab.id);
+  leavingTab(tab.id);
   await chrome.tabs.remove(tab.id).catch(() => {});
   return { key: found, account, newRows, sawBefore: !!after, rowDisplays, listUrl, signin: opts.signinLog || [] };
 }
@@ -2134,12 +2330,17 @@ async function handleJob(job, opt = {}) {
       await hookSites(domainOrigins(recipeDomains({ domains: a.domains, startUrl: a.url })));
       if (revokeBusy) throw new RunError("revoke-busy", "Another revoke is running in this browser; this one was not started", where);
       revokeBusy = true;
-      let t = null;
+      let t = null, g = null;
       let confirmUncertain = null;
       try {
         // Its own tab: never a drive session's work tab (another agent could navigate it mid-revoke).
         t = await chrome.tabs.create({ url: a.url, active: true });
         jobTabs.add(t.id);
+        // Native prompts (docs/native-prompts.md): a native confirm is accepted only when it names a.nativeConfirm;
+        // anything else is Cancelled and stops the revoke (never retried).
+        g = await guardTab(t.id);
+        expectNativeDialog(t.id, a.nativeConfirm || null);
+        return await guarded(g, (async () => {
         const tr = opt.trace || null;
         traceBind(tr, t.id);
         await sleep(400);
@@ -2197,7 +2398,8 @@ async function handleJob(job, opt = {}) {
           if (c && opt.trace) { opt.trace.steps++; if (kind === "confirm") tracePage(opt.trace, "revoke-dialog"); }
           await sleep(800);
         }
-        if (a.nativeConfirm && !dialogs.some((d) => d.type === "confirm" && d.msg.toLowerCase().includes(a.nativeConfirm.toLowerCase()))) {
+        const guardConfirmed = g.seen.some((d) => d.kind === "confirm" && d.matched); // the native one, answered by the guard
+        if (a.nativeConfirm && !guardConfirmed && !dialogs.some((d) => d.type === "confirm" && d.msg.toLowerCase().includes(a.nativeConfirm.toLowerCase()))) {
           throw new RunError("confirm-mismatch", `Expected a confirm popup mentioning "${a.nativeConfirm}"; didn't see one`, where);
         }
         // A confirmation the recipe can't answer: say so instead of waiting for a row that won't go.
@@ -2223,6 +2425,7 @@ async function handleJob(job, opt = {}) {
         }, 5000);
         let gone = await goneCheck();
         if (!gone) {
+          leavingTab(t.id);
           await chrome.tabs.reload(t.id).catch(() => {});
           await sleep(500);
           await waitLoaded(t.id).catch(() => {});
@@ -2233,11 +2436,15 @@ async function handleJob(job, opt = {}) {
         if (!gone && await unhandled()) throw new RunError("confirm-unhandled", UNHANDLED, where);
         // Tab hygiene: a successful revoke closes its own tab (the row is gone, copies are cleaned);
         // a refusal keeps it — the human may want to see the dialog the recipe wouldn't answer.
+        leavingTab(t.id);
         await chrome.tabs.remove(t.id).catch(() => {});
         return { data: { revoked: !!gone, by: r.by, display: r.display, rowText: r.rowText, confirmLost: !!confirmUncertain } };
+        })());
       } finally {
         revokeBusy = false;
+        if (g) await g.release();
         if (t) {
+          nativeDialogTabs.delete(t.id);
           jobTabs.delete(t.id);
           if (dbgAttached.has(t.id)) { await chrome.debugger.detach({ tabId: t.id }).catch(() => {}); dbgAttached.delete(t.id); }
         }
@@ -2863,10 +3070,9 @@ async function handleNextJob(job, trace = null) {
         // a target at opacity 0 / visibility hidden: let the page settle (fade-ins), hover it, read its :hover rules; a
         // decoy stays hidden (docs/tabs.md §4). For every click and fill, learning or not.
         if (tg.visible === false) tg = await revealIfHidden(t.id, a, mark, tg);
-        // Before clicking, if this click may open a native JS dialog (confirm/alert), prepare the
-        // dialog handler. The recipe's revoke.nativeConfirm tells the engine what to expect: "OK"
-        // (accept the dialog) or any other text (match against the dialog message, accept on match).
-        // The recipe.nativeConfirm on the drive command overrides (a.click?nativeConfirm).
+        // Before clicking, if this click may open a native JS dialog (confirm/alert), attach so the dialog is seen
+        // and answered (docs/native-prompts.md): Cancel, unless the drive command's nativeConfirm (else the recipe's
+        // revoke.nativeConfirm) is text that the confirm's message contains. "OK" alone no longer accepts anything.
         if (job.cmd === "click") {
           const nc = a.nativeConfirm || (a.recipe && a.recipe.revoke && a.recipe.revoke.nativeConfirm);
           const destructive = /^(delete|revoke|remove|confirm|ok|yes)/i.test(
@@ -2876,9 +3082,6 @@ async function handleNextJob(job, trace = null) {
           // or when the recipe explicitly declares nativeConfirm. If no dialog opens, the expectation
           // just expires harmlessly. This prevents the page freeze that kills the SW.
           if (nc || destructive) {
-            const isOk = destructive || (String(nc).toLowerCase() === "ok" || String(nc).toLowerCase() === "true");
-            const expect = nc && typeof nc === "string" && !isOk ? new RegExp(String(nc).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") : null;
-            // Ensure the debugger is attached so the dialog handler can see and answer the dialog
             try {
               if (!dbgAttached.has(t.id)) {
                 await chrome.debugger.attach({ tabId: t.id }, "1.3");
@@ -2886,7 +3089,7 @@ async function handleNextJob(job, trace = null) {
               }
               await chrome.debugger.sendCommand({ tabId: t.id }, "Page.enable", {}).catch(() => {});
             } catch (_) { /* may already be attached */ }
-            expectNativeDialog(t.id, isOk, expect);
+            expectNativeDialog(t.id, typeof nc === "string" ? nc : null);
           }
         }
         if (gate) {

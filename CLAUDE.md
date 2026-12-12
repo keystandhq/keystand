@@ -188,6 +188,13 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
   (Google/GitHub/Microsoft) on the profile's own exact-email account row or that page's single Continue/Accept,
   verified with `elementFromPoint`. Never for mints, fills, passwords, CAPTCHAs or anything else (decided 2026-12-07).
 - A link that only *names* an action is not the control (e.g. a "Delete API key" `<a>` that opens the docs).
+- **Native prompts** ([docs/native-prompts.md](docs/native-prompts.md)): every get/revoke tab is guarded (debugger
+  attached at tab creation, detached in `finally`; a watchdog for a tab that stops answering). A native dialog is
+  answered Cancel, never accepted blindly: OK only for a confirm whose message contains the recipe's `nativeConfirm`
+  text ("OK" alone accepts nothing); beforeunload Leave only while Keystand itself navigates or closes that tab. File
+  pickers and HTTP auth are cancelled (no file, no credentials), certificate errors reported, never bypassed. Anything
+  unanswerable ends the run with kind `native-prompt` and the prompt's kind only (no page text) → `needs_human`;
+  nothing more runs in that tab.
 
 ### Revoke (row-scoped, every check must pass)
 - Confidence is certain or strong.

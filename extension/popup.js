@@ -131,7 +131,11 @@ function renderUpdate(u, state) {
 }
 const AUTONOMY = { full: "Full autonomy", ask: "Asks before new keys", custom: "Custom autonomy" };
 const ERRORS = { "needs-login": "you weren't signed in", "needs-consent": "automation isn't agreed yet", "no-recipe": "no recipe for that site",
-  "off-domain": "the site sent the tab elsewhere", "selector-miss": "a button wasn't found", "no-key": "no key appeared" };
+  "off-domain": "the site sent the tab elsewhere", "selector-miss": "a button wasn't found", "no-key": "no key appeared",
+  "native-prompt": "a browser prompt stopped it" };
+// docs/native-prompts.md: which prompt (a fixed kind, never page text)
+const PROMPTS = { alert: "an alert", confirm: "a confirm box", prompt: "a text prompt", beforeunload: "a \u201cLeave site?\u201d box",
+  "file-chooser": "a file picker", "http-auth": "a password box from the browser", "error-page": "a browser error page", dialog: "a dialog box", unresponsive: "the page stopped answering" };
 
 function cmdRow(text) {
   return h("div", { class: "cmd" }, h("code", {}, text),
@@ -162,7 +166,7 @@ function renderNow(s) {
       line(s.human === "LOGIN" ? "Sign in on the tab Keystand opened." : s.human ? "Finish the step on the tab Keystand opened."
         : "See below."), stop],
     error: () => [title("The last run stopped"),
-      line(`${ERRORS[s.error && s.error.kind] || (s.error && s.error.kind) || "unknown"}${s.error && s.error.site ? ` (${s.error.site})` : ""}`),
+      line(`${ERRORS[s.error && s.error.kind] || (s.error && s.error.kind) || "unknown"}${s.error && PROMPTS[s.error.prompt] ? `: ${PROMPTS[s.error.prompt]}` : ""}${s.error && s.error.site ? ` (${s.error.site})` : ""}`),
       h("div", { class: "row" }, h("button", { onclick: async () => { await send({ type: "dismiss-error" }); render(); } }, "Dismiss"))],
     rec: () => [title("Learning this site"), line("Make a key as usual, then save the recipe under More.")],
     incompatible: () => {

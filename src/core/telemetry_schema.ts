@@ -90,6 +90,7 @@ export const KINDS = [
   "mint-no-effect",
   "needs-consent",
   "needs-login",
+  "native-prompt",
   "no-code",
   "no-email",
   "no-key",

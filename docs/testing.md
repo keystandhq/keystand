@@ -169,3 +169,27 @@ Adding a fixture: give every control the test cares about a `data-lab` name, bui
 object (`P.cls()`, `P.wrap()`, `P.pick()`, `P.delay()`, `P.decoys()`) so the fuzz runs vary it, register it in
 `world()` (`lib/scenario.js`), then add a test to `scenarios/` that asserts the outcome (events, server state, the
 job's result) and calls `assertSafe`. A real-world bug gets a scenario that fails before the fix.
+
+## Native-prompt lab
+
+`tests/e2e/native/` ([native-prompts.md](native-prompts.md)): JavaScript dialogs, beforeunload, pickers, HTTP auth,
+certificate errors and the other native browser UI, measured from the extension's side. It does **not** use the click
+lab's Playwright launch: Playwright attaches to every page and auto-dismisses dialogs, which hides exactly what is
+being measured. `browser.js` starts Playwright's own Chromium itself (`--headless=new` only; it refuses any browser
+outside Playwright's cache), talks raw CDP over `--remote-debugging-pipe` to the extension's service worker only, and
+drives everything through the extension's own `chrome.*` calls.
+
+```
+cd tests/e2e && npm run native     # the guard's tests (11, about 4 minutes): get jobs and the guard's parts on real tabs
+cd tests/e2e && npm run matrix     # every case in pages.js, bare / guarded / with a contentSettings rule (~25 minutes)
+```
+
+- `pages.js`: one page per native thing on `https://native.keylab.test/c/<case>` (a Go button, a Probe button to
+  test the page underneath, `window.__state`); `guard-site.js`: a small keys dashboard whose Prepare step brings up an
+  alert, confirm, prompt, a 60 s busy page or an alert at load.
+- Hygiene: one browser, one profile (a fresh temp folder, deleted at the end), at most 3 pages, cases one by one,
+  every extension call bounded by a timeout. `stop()` closes the browser (`Browser.close`, then signals) and kills and
+  reports anything still naming the profile folder: the guard tests fail and `matrix.js` exits 3 ("LEAK") if one
+  survived.
+- Native bubbles are not drawn headless, and headless answers permission requests and `print()` at once: those rows
+  need a visible-window run ([native-prompts.md](native-prompts.md#still-needs-a-visible-window-run-maintainer-later)).

@@ -109,9 +109,31 @@ export async function checkWith(h: Helper, recipe: any, key: string, site: strin
   return r.error ? null : r.data?.valid ?? null;
 }
 
+/** The prompt kinds the extension's native-prompt guard reports (docs/native-prompts.md); anything else reads as
+ * "unresponsive". Never page text. */
+export const NATIVE_PROMPTS: Record<string, string> = {
+  alert: "an alert box",
+  confirm: "a confirm box",
+  prompt: "a text prompt",
+  beforeunload: 'a "Leave site?" box',
+  "file-chooser": "a file picker",
+  "http-auth": "the browser's own sign-in box",
+  "error-page": "the browser's own error page (a certificate or network error)",
+  dialog: "a dialog box",
+  unresponsive: "a page that stopped answering",
+};
+/** What the human should do about a run a native browser prompt stopped. */
+export function nativePromptHuman(site: string, errorInfo: Obj | null): string {
+  const p = NATIVE_PROMPTS[String(errorInfo?.prompt ?? "")] ?? NATIVE_PROMPTS.unresponsive;
+  return `A native browser prompt (${p}) came up in the ${site} tab and Keystand can't answer it safely: it chose ` +
+    `Cancel (or nothing) and stopped. Look at that tab in Chrome, deal with the prompt yourself, then run the same ` +
+    `command again.`;
+}
+
 function failureHints(site: string, errorInfo: Obj | null): string[] {
   const k = errorInfo?.kind;
   if (k === "needs-login") return [`sign in to ${site} in Chrome, then run the same command again`];
+  if (k === "native-prompt") return [nativePromptHuman(site, errorInfo)];
   if (k === "step-failed") return [`the ${site} page changed: keystand heal ${site}`];
   return [];
 }
@@ -424,6 +446,16 @@ async function getRun(h: Helper, b: Obj, tr: { v: unknown }): Promise<Res> {
           r.error = x.body.error ?? null;
           return [200, { ok: false, result: r, errorInfo: x.body.errorInfo ?? null, recipeMeta: meta }];
         }
+        if (x.body?.errorInfo?.kind === "native-prompt") { // the human's: a browser prompt the guard won't answer
+          const r = result("needs_human", {
+            action: "native-prompt",
+            site,
+            variable: varName,
+            human: human(nativePromptHuman(site, x.body.errorInfo), `keystand get ${site}`),
+          });
+          r.error = x.body.error ?? null;
+          return [200, { ok: false, result: r, errorInfo: x.body.errorInfo, recipeMeta: meta }];
+        }
         return [x.code, x.body];
       }
       if (x instanceof InvalidIdent || x instanceof StoreError) return [400, { error: (x as Error).message }];
@@ -687,13 +719,20 @@ async function revokeOnSiteRun(
   tr.v = r.trace ?? null;
   if (r.error) {
     return [200, {
-      ...result(r.errorInfo?.kind === "needs-login" ? "needs_human" : "error", {
-        entry: e,
-        site: e.site,
-        error: r.error,
-        notes: failureHints(e.site, r.errorInfo ?? null),
-      }),
-      reason: r.errorInfo?.kind === "needs-login" ? "signed_out" : "site_failed",
+      ...result(
+        r.errorInfo?.kind === "needs-login" || r.errorInfo?.kind === "native-prompt" ? "needs_human" : "error",
+        {
+          entry: e,
+          site: e.site,
+          error: r.error,
+          notes: failureHints(e.site, r.errorInfo ?? null),
+        },
+      ),
+      reason: r.errorInfo?.kind === "needs-login"
+        ? "signed_out"
+        : r.errorInfo?.kind === "native-prompt"
+        ? "native_prompt"
+        : "site_failed",
       errorInfo: r.errorInfo ?? null,
       key: flags,
     }];
