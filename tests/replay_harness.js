@@ -233,6 +233,7 @@ async function replayV2(recipe, page, label = "keyrack-test", perms = null) {
 // the new key (or answers the create request, for readKey.from "response") and the tidy-up buttons.
 function elementFor(selector, fallbackTag = "div") {
   // tag#id.class[attr op "v" i] compounds; a leading "[role=dialog] " is satisfied by the dialog itself
+  selector = String(selector).replace(/:not\((?:[^()]|\([^()]*\))*\)/g, ""); // :not(...) excludes; the built element just has to match the rest
   const comp = String(selector).trim().split(/\s+(?![^[]*\])/).pop();
   const tag = (comp.match(/^[a-z]+/i) || [fallbackTag])[0];
   const attrs = {};

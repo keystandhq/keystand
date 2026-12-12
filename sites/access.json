@@ -3702,6 +3702,74 @@
           "result": "Two Google-button clicks, no navigation; signin stopped on the password-signup guard. Popup OAuth."
         }
       ]
+    },
+    "xata": {
+      "endToEnd": "yes",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [],
+      "blockers": [],
+      "humanSteps": [],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-12",
+          "result": "Google SSO sign-in, key created, xau_ captured, delivered, revoked and row confirmed gone"
+        }
+      ]
+    },
+    "gnews": {
+      "endToEnd": "yes",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [],
+      "blockers": [],
+      "humanSteps": [],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-12",
+          "result": "Google SSO sign-in; the account's single key reveals on click; check valid"
+        }
+      ]
+    },
+    "comet": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [],
+      "blockers": [],
+      "humanSteps": [
+        "If the clipboard capture of the Copy click fails, paste the account's key by hand"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-12",
+          "result": "Google SSO sign-in (account existed); key sits in a hidden input, Copy click armed; clipboard delivery not yet run end to end"
+        }
+      ]
+    },
+    "twelvedata": {
+      "endToEnd": "after-setup",
+      "signIn": [
+        "google"
+      ],
+      "signUp": [],
+      "blockers": [],
+      "humanSteps": [
+        "Reveal and copy the account's Secret key by hand (the copy button is not yet captured)"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-12",
+          "result": "Google SSO sign-in; Reveal clicked, copy-button capture not yet verified so get stops for the human"
+        }
+      ]
     }
   }
 }

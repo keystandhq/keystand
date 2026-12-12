@@ -1268,6 +1268,47 @@
       "evidence": [
         "https://www.runcrate.ai/auth/signup"
       ]
+    },
+    "comet": {
+      "domains": [
+        "comet.com",
+        "www.comet.com",
+        "api.comet.com"
+      ],
+      "evidence": [
+        "https://www.comet.com/docs/v2/",
+        "recipes/comet.json (maintainer-verified: minted)"
+      ]
+    },
+    "gnews": {
+      "domains": [
+        "gnews.io",
+        "www.gnews.io"
+      ],
+      "evidence": [
+        "https://gnews.io/docs/v4",
+        "recipes/gnews.json (maintainer-verified: minted)"
+      ]
+    },
+    "twelvedata": {
+      "domains": [
+        "twelvedata.com",
+        "api.twelvedata.com"
+      ],
+      "evidence": [
+        "https://twelvedata.com/docs",
+        "recipes/twelvedata.json (maintainer-verified: minted)"
+      ]
+    },
+    "xata": {
+      "domains": [
+        "xata.io",
+        "console.xata.io"
+      ],
+      "evidence": [
+        "https://xata.io/docs",
+        "recipes/xata.json (maintainer-verified: minted)"
+      ]
     }
   }
 }
