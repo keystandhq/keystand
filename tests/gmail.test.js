@@ -56,7 +56,7 @@ function fakeGmail({ rows, thread, clickOpens = true }) {
     }
   };
   const chrome = {
-    storage: { local: { get: async (k) => ({ [k]: ({ consent: { version: "automation-1" } })[k] }), set: async () => {}, remove: async () => {} } }, // agreed to automation
+    storage: { local: { get: async (k) => ({ [k]: ({ consent: { version: "automation-2" } })[k] }), set: async () => {}, remove: async () => {} } }, // agreed to automation
     action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
     alarms: { create: () => {}, onAlarm: { addListener: () => {} } },
     debugger: { calls: [], onEvent: { addListener: () => {} }, onDetach: { addListener: () => {} }, attach(...a) { this.calls.push(["attach", ...a]); return Promise.resolve(); }, detach(...a) { this.calls.push(["detach", ...a]); return Promise.resolve(); }, sendCommand(...a) { this.calls.push(["sendCommand", ...a]); return Promise.resolve({}); } }, // background.js registers CDP listeners at load

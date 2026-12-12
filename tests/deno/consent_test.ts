@@ -47,7 +47,7 @@ async function boot() {
   return { h, kr, cli, call, token };
 }
 
-const GOOD = { version: "automation-1", at: "2026-12-07T10:00:00.000Z", termsVersion: "2026-12-07" };
+const GOOD = { version: "automation-2", at: "2026-12-07T10:00:00.000Z", termsVersion: "2026-12-07" };
 
 Deno.test("consent: POST /consent needs the paired extension (origin + token); the record is validated and minimal", async () => {
   const t = await boot();
@@ -84,7 +84,7 @@ Deno.test("consent: POST /consent needs the paired extension (origin + token); t
     assertEquals(Object.keys(row).sort(), ["agreedAt", "profile", "recordedAt", "termsVersion", "version"]);
     assertEquals([row.profile, row.version, row.termsVersion, row.agreedAt], [
       PROFILE,
-      "automation-1",
+      "automation-2",
       "2026-12-07",
       "2026-12-07T10:00:00.000Z",
     ]);
@@ -95,7 +95,7 @@ Deno.test("consent: POST /consent needs the paired extension (origin + token); t
     assertEquals(d2.consents.map((r: { agreedAt: string }) => r.agreedAt), ["2026-12-07T11:00:00.000Z"]);
     // the popup's autonomy line: the defaults ask before new keys; the record comes back too
     const s = await t.call("GET", "/ext/settings", undefined, { "X-Keystand-Token": t.token });
-    assertEquals([s.status, s.body.autonomy, s.body.consent.version], [200, "ask", "automation-1"]);
+    assertEquals([s.status, s.body.autonomy, s.body.consent.version], [200, "ask", "automation-2"]);
     assertEquals((await t.call("GET", "/ext/settings")).status, 403, "paired extension only");
   } finally {
     await t.h.stop();
@@ -110,5 +110,5 @@ Deno.test("consent: autonomyOf reads the effective policy (full = every trusted-
   assertEquals(autonomyOf({ ...full, consent: "any" }), "full", "looser than the preset still counts");
   assertEquals(autonomyOf({ ...full, sign_up: false }), "custom");
   assertEquals(autonomyOf({ ...full, mint_approval: "terminal" }), "ask");
-  assert(typeof consentRow("p", { version: "automation-1", at: "2026-12-07T10:00:00Z" }) === "object");
+  assert(typeof consentRow("p", { version: "automation-2", at: "2026-12-07T10:00:00Z" }) === "object");
 });

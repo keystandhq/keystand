@@ -130,7 +130,7 @@ class NativeBrowser {
     if (!this.swSession) throw new Error("the extension didn't load");
     await this.sw(`self.__LAB.profile = ${JSON.stringify(PROFILE)}`);
     if (o.helper) {
-      await this.sw(`chrome.storage.local.set({ consent: { version: "automation-1", at: new Date().toISOString(), termsVersion: "lab" } })`);
+      await this.sw(`chrome.storage.local.set({ consent: { version: "automation-2", at: new Date().toISOString(), termsVersion: "lab" } })`);
       const info = await this.next.run("info", {}, { timeout: 45000 });
       if (!info || !info.data) throw new Error(`info job answered ${JSON.stringify(info)}`);
     }

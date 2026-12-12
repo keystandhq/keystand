@@ -10,7 +10,7 @@ const vm = require("node:vm");
 
 function load({ tabUrl = "https://platform.example.com/keys", fetchImpl, script } = {}) {
   // the person agreed to automation on welcome.html; the session already has its work tab (only open makes one)
-  const store = { consent: { version: "automation-1" }, nextTabId: 7 };
+  const store = { consent: { version: "automation-2" }, nextTabId: 7 };
   const calls = [];
   const msg = { listener: null };
   const tab = { id: 7, windowId: 1, url: tabUrl, title: "Keys", status: "complete" };

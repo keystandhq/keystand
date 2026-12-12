@@ -1,69 +1,82 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Set up Keystand</title>
-<link rel="stylesheet" href="welcome.css">
-</head>
-<body>
-<main class="wrap">
-  <header class="head">
-    <svg class="mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" aria-hidden="true"><rect x="2" y="2" width="36" height="36" rx="10" fill="#2f5bea"/><circle cx="12" cy="20" r="5.6" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.4" stroke="#ffffff"/><path d="M21 14.5 26.5 20 21 25.5M28 14.5 33.5 20 28 25.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.4" stroke="#ffffff"/></svg>
-    <span class="wordmark">keystand</span>
-  </header>
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Set up Keystand</title>
+    <link rel="stylesheet" href="welcome.css">
+  </head>
+  <body>
+    <main class="wrap">
+      <header class="head">
+        <svg class="mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" aria-hidden="true">
+          <rect x="2" y="2" width="36" height="36" rx="10" fill="#2f5bea" />
+          <circle cx="12" cy="20" r="5.6" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.4"
+            stroke="#ffffff" />
+          <path d="M21 14.5 26.5 20 21 25.5M28 14.5 33.5 20 28 25.5" fill="none" stroke-linecap="round"
+            stroke-linejoin="round" stroke-width="3.4" stroke="#ffffff" />
+        </svg>
+        <span class="wordmark">keystand</span>
+      </header>
 
-  <h1>Set up Keystand</h1>
+      <h1>Set up Keystand</h1>
 
-  <ol class="steps">
-    <li class="step" id="step-install">
-      <span class="num" aria-hidden="true">1</span>
-      <div class="body">
-        <h2>Install the CLI</h2>
-        <div class="cmd"><code id="install-cmd">curl -fsSL https://keystand.dev/install.sh | sh</code><button class="copy" type="button" data-copy="install-cmd">Copy</button></div>
-        <p class="label">Then start it:</p>
-        <div class="cmd"><code id="serve-cmd">cd ~ &amp;&amp; keystand-helper serve</code><button class="copy" type="button" data-copy="serve-cmd">Copy</button></div>
-        <p class="label">Or paste this to your agent:</p>
-        <div class="cmd agent"><span id="agent-text">Install Keystand: run curl -fsSL https://keystand.dev/install.sh | sh, then start its helper in the background from my home folder with cd ~ &amp;&amp; keystand-helper serve, then run keystand doctor.</span><button class="copy" type="button" data-copy="agent-text">Copy</button></div>
-        <p class="state ok" id="install-ok" hidden>Keystand is running on this computer.</p>
-      </div>
-    </li>
+      <ol class="steps">
+        <li class="step" id="step-install">
+          <span class="num" aria-hidden="true">1</span>
+          <div class="body">
+            <h2>Install the CLI</h2>
+            <div
+              class="cmd"><code id="install-cmd">curl -fsSL https://keystand.dev/install.sh | sh</code><button class="copy" type="button" data-copy="install-cmd">Copy</button></div>
+            <p class="label">Then start it:</p>
+            <div
+              class="cmd"><code id="serve-cmd">cd ~ &amp;&amp; keystand-helper serve</code><button class="copy" type="button" data-copy="serve-cmd">Copy</button></div>
+            <p class="label">Or paste this to your agent:</p>
+            <div
+              class="cmd agent"><span id="agent-text">Install Keystand: run curl -fsSL https://keystand.dev/install.sh | sh, then start its helper in the background from my home folder with cd ~ &amp;&amp; keystand-helper serve, then run keystand doctor.</span><button class="copy" type="button" data-copy="agent-text">Copy</button></div>
+            <p class="state ok" id="install-ok" hidden>Keystand is running on this computer.</p>
+          </div>
+        </li>
 
-    <li class="step" id="step-consent">
-      <span class="num" aria-hidden="true">2</span>
-      <div class="body">
-        <h2>Allow automation</h2>
-        <div id="ask">
-          <button id="agree" class="primary" type="button">I agree</button>
-          <ul class="fine">
-            <li>Automation includes signing in, signing up, and reading email codes to sign up.</li>
-            <li>It reads only the pages a key you asked for needs, never a password. Keys go safely into your chosen vault.</li>
-            <li>Nothing is sent back except the CLI's anonymous usage counts.</li>
-            <li>Everything can be switched off from the CLI.</li>
-          </ul>
-          <p class="links"><a href="terms.html" target="_blank" rel="noopener">Terms</a> · <a href="privacy.html" target="_blank" rel="noopener">Privacy</a></p>
-        </div>
-        <p class="state ok" id="agreed" hidden>Agreed.</p>
-      </div>
-    </li>
+        <li class="step" id="step-consent">
+          <span class="num" aria-hidden="true">2</span>
+          <div class="body">
+            <h2>Allow automation</h2>
+            <div id="ask">
+              <button id="agree" class="primary" type="button">I agree</button>
+              <ul class="fine">
+                <li>Automation includes signing in, signing up, and reading email codes to sign up.</li>
+                <li>It reads only the pages a key you asked for needs, never a password. Keys go safely into your chosen vault.</li>
+                <li>Nothing is sent back except the CLI's anonymous usage counts.</li>
+                <li>While a key run is going, Chrome shows "Keystand started debugging this browser". Keystand uses it to answer pop-up dialogs so a run never hangs.</li>
+                <li>Everything can be switched off from the CLI.</li>
+              </ul>
+              <p
+                class="links"><a href="terms.html" target="_blank" rel="noopener">Terms</a> · <a href="privacy.html" target="_blank" rel="noopener">Privacy</a></p>
+            </div>
+            <p class="state ok" id="agreed" hidden>Agreed.</p>
+          </div>
+        </li>
 
-    <li class="step" id="step-pair">
-      <span class="num" aria-hidden="true">3</span>
-      <div class="body">
-        <h2>Pair this browser</h2>
-        <p class="state" id="pair-wait">After steps 1 and 2.</p>
-        <div id="pair-ask" hidden>
-          <p class="action"><span class="pill">Action needed</span> Run this in a terminal:</p>
-          <div class="cmd"><code id="pair-cmd">keystand pair ······</code><button class="copy" type="button" data-copy="pair-cmd">Copy</button></div>
-          <p class="label">Only pair if you just started Keystand yourself.</p>
-        </div>
-        <p class="state ok" id="pair-ok" hidden>Paired. Your agent can now run <code>keystand get &lt;site&gt;</code>.</p>
-      </div>
-    </li>
-  </ol>
+        <li class="step" id="step-pair">
+          <span class="num" aria-hidden="true">3</span>
+          <div class="body">
+            <h2>Pair this browser</h2>
+            <p class="state" id="pair-wait">After steps 1 and 2.</p>
+            <div id="pair-ask" hidden>
+              <p class="action"><span class="pill">Action needed</span> Run this in a terminal:</p>
+              <div
+                class="cmd"><code id="pair-cmd">keystand pair ······</code><button class="copy" type="button" data-copy="pair-cmd">Copy</button></div>
+              <p class="label">Only pair if you just started Keystand yourself.</p>
+            </div>
+            <p class="state ok" id="pair-ok"
+              hidden>Paired. Your agent can now run <code>keystand get &lt;site&gt;</code>.</p>
+          </div>
+        </li>
+      </ol>
 
-  <p class="foot"><a href="https://keystand.dev/docs/" target="_blank" rel="noopener">Docs</a></p>
-</main>
-<script src="welcome.js"></script>
-</body>
+      <p class="foot"><a href="https://keystand.dev/docs/" target="_blank" rel="noopener">Docs</a></p>
+    </main>
+    <script src="welcome.js"></script>
+  </body>
 </html>

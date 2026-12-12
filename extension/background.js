@@ -140,18 +140,15 @@ function onDomain(url, domains) {
 // even look for the helper), handles no key, drives no page and never opens Gmail. What automation may do after that
 // is the CLI's `keystand settings` (sign_in, sign_up, email_codes, magic_links...): the real switches. Once paired,
 // the record {version, at, termsVersion} is also sent to the helper (POST /consent), which keeps it in ~/.keystand.
-// "disclosure-1" plus the separate Gmail switch ("gmail-1", on) was the pre-merge consent and covered exactly what
-// "automation-1" covers, so it still counts: an update must never make people agree again unless the disclosure
-// materially changed (bump CONSENT_VERSION only then; see CLAUDE.md). "disclosure-1" without the Gmail switch did not
-// cover reading email codes, so that person sees the page once.
-const CONSENT_VERSION = "automation-1";
+// "automation-2" (2026-12-12) is the same consent plus one line: while a key run or revoke is going, Chrome shows
+// its "started debugging this browser" bar, because Keystand watches the work tab for native prompts (alerts,
+// confirms, "Leave site?") so a run never hangs. Everyone who agreed to "automation-1" or the older "disclosure-1"
+// plus the Gmail switch sees the page once more. Bump CONSENT_VERSION only when the disclosure materially changes
+// (see CLAUDE.md).
+const CONSENT_VERSION = "automation-2";
 async function consented() {
   const c = await get("consent");
   if (c && c.version === CONSENT_VERSION) return true;
-  if (c && c.version === "disclosure-1") {
-    const g = await get("gmailConsent");
-    return !!(g && g.on === true);
-  }
   return false;
 }
 async function needConsent() {

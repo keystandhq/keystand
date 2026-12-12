@@ -10,7 +10,7 @@ const vm = require("node:vm");
 const MIN = 60e3;
 
 function load(tabsInit) {
-  const store = { consent: { version: "automation-1" } };
+  const store = { consent: { version: "automation-2" } };
   const tabs = new Map(tabsInit.map((t) => [t.id, { windowId: 1, active: false, pinned: false, status: "complete", url: "https://example.com/", ...t }]));
   const removed = [];
   let focusedWindow = { id: 1, focused: true };
@@ -144,7 +144,7 @@ test("reaper: unrelated tabs (not in the ledger, not a work tab) are never touch
 
 test("browser start wipes the tab bookkeeping (ids restart with the browser)", async () => {
   const b = load([{ id: 80 }]);
-  Object.assign(b.store, { nextTabId: 80, "nextTab:s": 80, "workAt:s": 1, "workAt:": 1, tabLedger: { 80: { at: 1 } }, consent: { version: "automation-1" } });
+  Object.assign(b.store, { nextTabId: 80, "nextTab:s": 80, "workAt:s": 1, "workAt:": 1, tabLedger: { 80: { at: 1 } }, consent: { version: "automation-2" } });
   await b.fn("forgetTabState")();
   assert.deepStrictEqual(Object.keys(b.store), ["consent"]);
 });

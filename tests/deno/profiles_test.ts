@@ -409,7 +409,7 @@ Deno.test("doctor: an unpaired helper says so; a broken config and a pending led
         schema: "keystand.consents/1",
         consents: [{
           profile: "me@example.com",
-          version: "automation-1",
+          version: "automation-2",
           termsVersion: "2026-12-07",
           agreedAt: "2026-12-07T10:00:00.000Z",
           recordedAt: "2026-12-07T10:01:00.000Z",
@@ -417,7 +417,7 @@ Deno.test("doctor: an unpaired helper says so; a broken config and a pending led
       }),
     );
     r = await tsCli(["doctor"], t.home, ROOT, { env: t.env });
-    assert(r.stdout.includes("ok    Consent: agreed 2026-12-07 (me@example.com; automation-1)"), r.stdout);
+    assert(r.stdout.includes("ok    Consent: agreed 2026-12-07 (me@example.com; automation-2)"), r.stdout);
     // a wide-open config file is a warning with the fix
     await Deno.chmod(`${t.kr}/config.json`, 0o644);
     r = await tsCli(["doctor", "--json"], t.home, ROOT, { env: t.env });

@@ -532,7 +532,7 @@ async function passkeyRun(pkUrl) {
   const tab = { id: 7, windowId: 1, url: CHOOSE, status: "complete" };
   const pages = [];
   const chrome = {
-    storage: { local: { get: async (k) => ({ [k]: ({ consent: { version: "automation-1" } })[k] }), set: async () => {}, remove: async () => {} } },
+    storage: { local: { get: async (k) => ({ [k]: ({ consent: { version: "automation-2" } })[k] }), set: async () => {}, remove: async () => {} } },
     action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
     alarms: { create: () => {}, onAlarm: { addListener: () => {} } },
     debugger: { calls: [], onEvent: { addListener: () => {} }, onDetach: { addListener: () => {} }, attach(...a) { this.calls.push(["attach", ...a]); return Promise.resolve(); }, detach(...a) { this.calls.push(["detach", ...a]); return Promise.resolve(); }, sendCommand(...a) { this.calls.push(["sendCommand", ...a]); return Promise.resolve({}); } }, // background.js registers CDP listeners at load
@@ -797,7 +797,7 @@ test("background: no policy on the job -> signin: none stopped (policy), then th
   const calls = [];
   const tab = { id: 7, windowId: 1, url: "https://app.example.com/login", status: "complete" };
   const chrome = {
-    storage: { local: { get: async (k) => ({ [k]: ({ consent: { version: "automation-1" } })[k] }), set: async () => {}, remove: async () => {} } }, // agreed to automation
+    storage: { local: { get: async (k) => ({ [k]: ({ consent: { version: "automation-2" } })[k] }), set: async () => {}, remove: async () => {} } }, // agreed to automation
     action: { setBadgeText: (o) => calls.push(["badge", o.text]), setBadgeBackgroundColor: () => {} },
     alarms: { create: () => {}, onAlarm: { addListener: () => {} } },
     debugger: { calls: [], onEvent: { addListener: () => {} }, onDetach: { addListener: () => {} }, attach(...a) { this.calls.push(["attach", ...a]); return Promise.resolve(); }, detach(...a) { this.calls.push(["detach", ...a]); return Promise.resolve(); }, sendCommand(...a) { this.calls.push(["sendCommand", ...a]); return Promise.resolve({}); } }, // background.js registers CDP listeners at load
@@ -897,7 +897,7 @@ async function magicRun({ links, landing, top, policy = { ...ALL, magic_links: t
   const gmailTab = { id: 9, windowId: 1, url: "", status: "complete" };
   const updates = [], removed = [], calls = [];
   const chrome = {
-    storage: { local: { get: async (k) => ({ [k]: ({ consent: { version: "automation-1" } })[k] }), set: async () => {}, remove: async () => {} } }, // agreed to automation
+    storage: { local: { get: async (k) => ({ [k]: ({ consent: { version: "automation-2" } })[k] }), set: async () => {}, remove: async () => {} } }, // agreed to automation
     action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
     alarms: { create: () => {}, onAlarm: { addListener: () => {} } },
     debugger: { calls: [], onEvent: { addListener: () => {} }, onDetach: { addListener: () => {} }, attach(...a) { this.calls.push(["attach", ...a]); return Promise.resolve(); }, detach(...a) { this.calls.push(["detach", ...a]); return Promise.resolve(); }, sendCommand(...a) { this.calls.push(["sendCommand", ...a]); return Promise.resolve({}); } }, // background.js registers CDP listeners at load

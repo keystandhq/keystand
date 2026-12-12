@@ -85,12 +85,13 @@ the disclosure right under it, in full:
 > Automation includes signing in, signing up, and reading email codes to sign up.
 > It reads only the pages a key you asked for needs, never a password. Keys go safely into your chosen vault.
 > Nothing is sent back except the CLI's anonymous usage counts.
+> While a key run is going, Chrome shows "Keystand started debugging this browser". Keystand uses it to answer pop-up dialogs so a run never hangs.
 > Everything can be switched off from the CLI.
 > Terms · Privacy (links to the bundled `terms.html` and `privacy.html`)
 
 Until it is clicked the extension takes no job, doesn't pair with (or even look for) the helper, handles no key, opens
-no page and never opens Gmail (`consented()` in `background.js`; `CONSENT_VERSION` `automation-1`). The older split
-consent (`disclosure-1` plus a separate Gmail switch) no longer counts, so an update asks again. What automation may do
+no page and never opens Gmail (`consented()` in `background.js`; `CONSENT_VERSION` `automation-2`). `automation-2` (2026-12-12) added the debugger-bar line; the earlier versions (`automation-1`, and the split
+`disclosure-1` plus a separate Gmail switch) no longer count, so the update asks once more. What automation may do
 afterwards is the CLI's `keystand settings` (`sign_in`, `sign_up`, `email_codes`, `magic_links`, ...). Once paired,
 the extension sends the record (`{version, at, termsVersion}`) to the helper's `POST /consent` (paired extension only),
 which keeps it in `~/.keystand/consents.json` with the Chrome profile from the pairing; `keystand doctor` shows it. The
