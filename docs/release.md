@@ -70,6 +70,8 @@ Cross-compiling needs network once per target (Deno downloads its `denort` runti
   - When incoming requests match, custom filter expression: `(http.host eq "www.keystand.dev")`
   - Then: type Dynamic, expression `concat("https://keystand.dev", http.request.uri.path)`, status code 301, and tick
     **Preserve query string**.
+  - Or run `tools/www_redirect.sh` with `CLOUDFLARE_API_TOKEN` set (Zone > Single Redirect: Edit on keystand.dev; it
+    refuses to touch a zone that has other redirect rules).
   - Check: `curl -sI "https://www.keystand.dev/get/openai/?x=1"` shows `301` and
     `location: https://keystand.dev/get/openai/?x=1`; `curl -sI https://keystand.dev/get/openai/` is still 200.
   The `www` DNS record must stay proxied (orange cloud) for the rule to see the request. Docs:
