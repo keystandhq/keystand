@@ -116,10 +116,10 @@ function confirmVariants(r: Obj): Obj[] {
   return out;
 }
 
-Deno.test("engine 8: resolve.ts serves engine-9 recipes (ENGINE 9, as in extension/background.js)", async () => {
-  assertEquals(ENGINE, 9);
+Deno.test("engine 8: resolve.ts serves engine-10 recipes (ENGINE 10, as in extension/background.js)", async () => {
+  assertEquals(ENGINE, 10);
   const js = await Deno.readTextFile(`${ROOT}/extension/background.js`);
-  assert(/^const ENGINE = 9\b/m.test(js), "background.js ENGINE");
+  assert(/^const ENGINE = 10\b/m.test(js), "background.js ENGINE");
   assert(ENGINE7.length >= 8, `engine-7 recipes in the repo: ${ENGINE7}`);
 });
 
@@ -313,7 +313,7 @@ async function capturingHelper(home: string, reply: (cmd: string, args: Obj) => 
   const sent: { cmd: string; args: Obj; o: Obj }[] = [];
   const PROFILE = "tester@example.com";
   (h as any).route = () => Promise.resolve({ target: PROFILE, error: null });
-  h.engines.set(PROFILE, 9);
+  h.engines.set(PROFILE, ENGINE);
   h.workers.set(PROFILE, Date.now());
   (h as any).dispatch = (cmd: string, args: Obj, o: Obj = {}) => {
     sent.push({ cmd, args: structuredClone(args), o });

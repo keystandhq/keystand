@@ -86,7 +86,7 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
   recipes` puts it in `recipes/` (a clone; the test tiers and recipe-reading tasks do it first). Edit recipes inside
   `recipes/`, commit and push there, then `deno task recipes update` (lists sites added/removed/changed) and commit
   the lock. Never let recipes float: `recipes_lock_test` fails, naming the state, until `recipes/` is the locked commit.
-- **ENGINE** is 9 in `extension/background.js` and `src/core/resolve.ts`. Bump both when the engine learns a field
+- **ENGINE** is 10 in `extension/background.js` and `src/core/resolve.ts`. Bump both when the engine learns a field
   an older engine would get wrong, and add a row to `ENGINE_FEATURES` (`src/core/feed.ts`). The helper refuses jobs
   an extension is too old for.
 - **Feed trust:** pinned `TRUSTED_KEYS` (the `{"UNSET": ""}` placeholder disables the feed); anti-rollback on
@@ -170,7 +170,11 @@ labels, perms, Cloudflare, `init`/`up`, `where`, `rotate`).
 - **A recipe acts only on its own `domains`**: the extension refuses goto/click/fill elsewhere (login/SSO pages
   exempt), and the helper never sends a key to a `check.url` off those domains.
 - **Never click a `mints` step twice** unless nothing at all happened after the first click (`clickUntil`: same
-  URL, nodes, text, dialogs and request count). readKey takes only a key that appeared after the mint.
+  URL, nodes, text, dialogs and request count). readKey takes only a key that appeared after the mint, except
+  `readKey.existing` (engine 10, a site with at most one key per user that the recipe only shows): then only the one
+  element its selector names or the mint click's captured prompt, exactly one key-shaped candidate, and the mint click
+  may not generate/regenerate. `click.capturePrompt` reads (never fills) one `prompt()` on the recipe's domains during
+  that click and answers it Cancel ([docs/native-prompts.md](docs/native-prompts.md)).
 - **Confidence is never upgraded.** `certain` comes from the before/after diff at creation; `strong` means the mask
   fits exactly one row with at least 6 random characters visible. An internal-ID match only pins the row. (The one
   exception: a human's `match --pick` in a TTY may lift to STRONG, never to certain/EXACT.) A row `discover` wrote

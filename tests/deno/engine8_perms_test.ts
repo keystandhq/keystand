@@ -77,7 +77,10 @@ Deno.test("engine 8: minEngine 8 in TS and Python (v1, v2 jobs); nothing else in
     const rr = await readJson(`${ROOT}/recipes/${f.name}`);
     // engine-9 fields (readKey.reveal, and since D40 revoke.nativeConfirm / check.bodyType / check.headers); nothing else reaches 8
     const nine = ['"reveal"', '"nativeConfirm"', '"bodyType"', '"headers"'].some((k) => JSON.stringify(rr).includes(k));
-    assert(recipeMinEngine(rr) < 8 || (recipeMinEngine(rr) === 9 && nine), f.name);
+    // engine-10 fields (click.capturePrompt, readKey.existing: comet, twelvedata)
+    const ten = ['"capturePrompt"', '"existing"'].some((k) => JSON.stringify(rr).includes(k));
+    const me = recipeMinEngine(rr);
+    assert(me < 8 || (me === 9 && nine) || (me === 10 && ten), f.name);
   }
 });
 

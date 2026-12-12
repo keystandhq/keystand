@@ -462,6 +462,9 @@ var KR6 = (() => {
               pick: p.pick,
               expect: p.expect,
               mints: true,
+              ...p.capturePrompt === true ? {
+                capturePrompt: true
+              } : {},
               type: "keystand.mint",
               label: describeSels(p.selectors)
             };
@@ -494,6 +497,9 @@ var KR6 = (() => {
               // engine 7: a show/copy control pressed after the mint, in the mint's dialog or (scope "row") the new row
               ...p.reveal && typeof p.reveal === "object" && !Array.isArray(p.reveal) ? {
                 reveal: p.reveal
+              } : {},
+              ...p.existing === true ? {
+                existing: true
               } : {},
               type: "keystand.readKey"
             };

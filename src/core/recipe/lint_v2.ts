@@ -4,7 +4,9 @@
 // Pure: bundled into the extension too.
 import {
   apiStepsRules,
+  capturePromptRule,
   type Ctx,
+  existingRule,
   fillValueRules,
   isInt,
   isObj,
@@ -55,8 +57,8 @@ export const STEP_KEYS_V2: Record<string, Set<string>> = {
 const STEP_TYPES = Object.keys(STEP_KEYS_V2).sort(codePointCompare);
 export const EXTRA_KEYS = new Set(["note", "pick", "textRe", "expect"]);
 export const CUSTOM_PARAMS: Record<string, Set<string>> = {
-  "keystand.mint": new Set(["selectors", "textRe", "pick", "expect", "note"]),
-  "keystand.readKey": new Set(["prefix", "selectors", "from", "urlPrefix", "reveal", "note"]),
+  "keystand.mint": new Set(["selectors", "textRe", "pick", "expect", "capturePrompt", "note"]),
+  "keystand.readKey": new Set(["prefix", "selectors", "from", "urlPrefix", "reveal", "existing", "note"]),
   "keystand.fill": new Set(["selectors", "value", "note"]),
   "keystand.select": new Set(["selectors", "option", "pick", "note"]),
   "keystand.gmailCode": new Set(["from", "since", "u", "want", "timeout", "hosts", "note"]),
@@ -353,6 +355,7 @@ function lintStepsV2(c: Ctx): void {
         if (name === "keystand.mint") {
           mints.push(i);
           selectorRules(c, pp, prm.selectors, !truthy(prm.textRe), true);
+          if ("capturePrompt" in prm) capturePromptRule(c, pp, prm.capturePrompt, true);
         } else if (name === "keystand.readKey") {
           reads.push(i);
           if ("prefix" in prm && prm.prefix !== null && !isStr(prm.prefix)) {
@@ -411,6 +414,15 @@ function lintStepsV2(c: Ctx): void {
     if (!isObj(s)) return null;
     return CLICKS.has(s.type) || isStep(s, "mint");
   }, isApi);
+  if (reads.length === 1 && mints.length === 1) {
+    const rp = (steps[reads[0]] as Obj).parameters as Obj, mp = (steps[mints[0]] as Obj).parameters as Obj;
+    const words = [
+      ...(Array.isArray(mp.selectors) ? mp.selectors.flat().map((a: unknown) => String(a)) : []),
+      ...(isStr(mp.textRe) ? [mp.textRe] : []),
+    ];
+    const hasSel = Array.isArray(rp.selectors) && rp.selectors.length > 0;
+    existingRule(c, `steps[${reads[0]}].parameters`, rp, hasSel, mp.capturePrompt === true, words);
+  }
 }
 
 /** (errors, warnings) for one v2 recipe. */

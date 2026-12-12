@@ -23,7 +23,11 @@ Measured 2026-12-12 in the native-prompt lab ([testing.md](testing.md#native-pro
    - `confirm`: Cancel, unless the recipe's `revoke.nativeConfirm` (or a drive click's `nativeConfirm`) is text of at
      least 3 characters, not "ok"/"true"/"yes", that the message contains. Then OK, once. An unexpected confirm stops
      the run.
-   - `prompt`: Cancel, never filled. An unexpected one stops the run.
+   - `prompt`: Cancel, never filled. An unexpected one stops the run. One exception reads (never fills) it: a mints
+     click with `capturePrompt` (engine 10, [recipes.md](recipes.md#recipe-format-lint-enforced)) arms the guard for
+     that one click; the first `prompt` from a frame on the recipe's domains (https) has its default text kept as the
+     captured key (a copy-to-clipboard fallback, `window.prompt(message, key)`: Comet) and is still answered Cancel.
+     Not armed, disarmed, another domain, a second prompt, or an alert/confirm/beforeunload: the rule above.
    - `beforeunload`: Leave only while Keystand itself is navigating or closing that tab (`leavingTab`, 15 s, set by
      the run's goto steps, its return to the start page, the magic-link open, the revoke's reload and the closing of
      a finished run's tab). Otherwise Stay, and the run stops.
@@ -69,6 +73,7 @@ extension.
 | `alert()` | renderer (tab-modal dialog) | hangs | `Page.javascriptDialogOpening(alert)` | closes it, run goes on | yes (guard.test) |
 | `confirm()` | renderer | hangs | `javascriptDialogOpening(confirm)` | Cancel unless expected text; stop | yes |
 | `prompt()` | renderer | hangs | `javascriptDialogOpening(prompt)` | Cancel; stop | yes |
+| `prompt(msg, key)` on a `capturePrompt` mint click | renderer | hangs | `javascriptDialogOpening(prompt)`, `defaultPrompt`, `url` | on the recipe's domains: text kept as the key, Cancel, run goes on; else Cancel; stop | yes (guard.test: copy, no flag, other-site frame) |
 | any of the three, opened before attach | renderer | hangs | nothing; `Page.enable` itself hangs, `handleJavaScriptDialog` says "No dialog is showing" | watchdog: detach, tab switch closes it (Cancel), stop `dialog` | yes |
 | `beforeunload`, navigation | renderer, not closed by a tab switch or a new navigation | hangs, `chrome.tabs.update` and `remove` blocked | `javascriptDialogOpening(beforeunload)` | Leave if Keystand is leaving, else Stay + stop | yes |
 | `beforeunload`, `chrome.tabs.remove` | same | tab stays open | same | Leave if Keystand closes it | yes |

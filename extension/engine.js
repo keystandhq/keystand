@@ -864,6 +864,29 @@ function readKey(step) {
     return c.sort((a, b) => b.length - a.length)[0];
   };
   const done = (k) => (k === AMBIGUOUS ? null : k);
+  // Engine 10, click.capturePrompt: the text of the one window.prompt() the flagged click opened on the recipe's own
+  // domains (a copy-to-clipboard fallback, Comet), taken by background.js from the dialog event and handed back here.
+  const prompted = (Array.isArray(step.prompted) ? step.prompted : []).filter((t) => typeof t === "string");
+  // Engine 10, readKey.existing: the site keeps exactly one key per user and the recipe only shows it, so the key was
+  // on the page before the "mint" (reveal) click and the before-mint baseline would hide it. Read only the one element
+  // readKey.selector names (exactly one match) and the captured prompt; nothing else on the page, never the clipboard;
+  // exactly one distinct key-shaped string that fits the prefix and regex, else nothing.
+  if (step.existing === true) {
+    const cands = [];
+    if (step.selector) {
+      let els = [];
+      try { els = document.querySelectorAll(step.selector); } catch (_) { return null; }
+      if (els.length !== 1) return null;
+      cands.push(...collect(els[0]));
+    }
+    for (const t of prompted) cands.push(...extract(t));
+    const c = [...new Set(cands)].filter(fits);
+    return c.length === 1 ? c[0] : null;
+  }
+  if (prompted.length) {
+    const k = pick(prompted.flatMap(extract));
+    if (k) return done(k);
+  }
   if (step.selector) {
     try {
       const el = document.querySelector(step.selector);

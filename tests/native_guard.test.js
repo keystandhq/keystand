@@ -140,3 +140,52 @@ test("file chooser: intercepted by the guard (never answered with a file) and th
   assert.ok(w.calls.some((c) => c[0] === "Page.setInterceptFileChooserDialog" && c[2].enabled === true));
   await g.release();
 });
+
+// Engine 10, click.capturePrompt (Comet's copy fallback window.prompt(msg, key)). The fake key is an obvious placeholder.
+const FAKE_PROMPT_KEY = "kslab_" + "fake0".repeat(5);
+const promptAt = (w, tabId, url, type = "prompt", defaultPrompt = FAKE_PROMPT_KEY) =>
+  w.event(tabId, "Page.javascriptDialogOpening", { type, message: "Copy to clipboard: Ctrl+C, Enter", url, defaultPrompt });
+
+test("capturePrompt: an armed prompt on the recipe's domains is captured once, Cancelled, and the run goes on", async () => {
+  const w = harness();
+  const g = await w.fn("guardTab")(7);
+  const cap = w.fn("armPromptCapture")(7, ["example.com"]);
+  assert.ok(cap && cap.armed);
+  await promptAt(w, 7, "https://app.example.com/keys");
+  assert.strictEqual(g.stopped, null, "the captured prompt doesn't stop the run");
+  assert.deepStrictEqual(w.answers(), [false], "Cancelled, never accepted or filled");
+  assert.strictEqual(cap.armed, false, "one prompt only");
+  assert.deepStrictEqual([...w.fn("takePromptCapture")(7)], [FAKE_PROMPT_KEY]);
+  // a second prompt (the capture is used up) stops the run like any unexpected prompt
+  await promptAt(w, 7, "https://app.example.com/keys");
+  assert.strictEqual(g.stopped, "prompt");
+  await g.release();
+  assert.strictEqual(g.capture, null, "the captured text doesn't outlive the run");
+  assert.deepStrictEqual([...w.fn("takePromptCapture")(7)], []);
+});
+
+test("capturePrompt: never off the recipe's domains, never for confirm/alert, never unarmed or disarmed", async () => {
+  for (const [label, arm, url, type, disarm] of [
+    ["another domain", true, "https://evil.example.org/x", "prompt", false],
+    ["a lookalike suffix", true, "https://notexample.com/x", "prompt", false],
+    ["http", true, "http://app.example.com/keys", "prompt", false],
+    ["a confirm", true, "https://app.example.com/keys", "confirm", false],
+    ["not armed", false, "https://app.example.com/keys", "prompt", false],
+    ["disarmed after the click", true, "https://app.example.com/keys", "prompt", true],
+  ]) {
+    const w = harness();
+    const g = await w.fn("guardTab")(7);
+    const cap = arm ? w.fn("armPromptCapture")(7, ["example.com"]) : null;
+    if (disarm) w.fn("disarmPromptCapture")(cap);
+    await promptAt(w, 7, url, type);
+    assert.deepStrictEqual(w.answers(), [false], `${label}: Cancelled`);
+    assert.strictEqual(g.stopped, type === "confirm" ? "confirm" : "prompt", `${label}: the run stops`);
+    assert.deepStrictEqual([...w.fn("takePromptCapture")(7)], [], `${label}: nothing captured`);
+    await g.release();
+  }
+});
+
+test("capturePrompt: no guard attached = nothing armed (the prompt then stops the run as before)", async () => {
+  const w = harness();
+  assert.strictEqual(w.fn("armPromptCapture")(7, ["example.com"]), null);
+});

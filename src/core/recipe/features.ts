@@ -150,6 +150,22 @@ export const ENGINE_FEATURES: FeatureRow[] = [
     paths: ["check.headers"],
     test: (r) => "headers" in check(r),
   },
+  {
+    // Engine 10: the mint click's copy-fallback window.prompt text is the key (Comet). Engine 9 has the native-prompt
+    // guard too, but it cancels that prompt and stops the run. v1 field or v2 parameter.
+    engine: 10,
+    name: "click.capturePrompt",
+    paths: ["steps[].capturePrompt"],
+    test: (r) => steps(r).some((s) => "capturePrompt" in s || (isObj(s.parameters) && "capturePrompt" in s.parameters)),
+  },
+  {
+    // Engine 10: readKey.existing reads a site's one existing key, which engine 9 hides behind the before-mint
+    // baseline (and would then fail "no key appeared"). v1 field or v2 parameter.
+    engine: 10,
+    name: "readKey.existing",
+    paths: ["steps[].readKey.existing", "steps[].existing"],
+    test: (r) => steps(r).some((s) => "existing" in s || (isObj(s.parameters) && "existing" in s.parameters)),
+  },
 ];
 
 export function recipeMinEngine(r: Obj): number {

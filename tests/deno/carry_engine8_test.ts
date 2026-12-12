@@ -62,7 +62,7 @@ Deno.test("engine 8 lint: every refusal", () => {
 });
 
 Deno.test("engine 8: the gate (permsAllowed recipes need 8; no other repo recipe does, except engine-9 fields)", async () => {
-  assertEquals(ENGINE, 9);
+  assertEquals(ENGINE, 10);
   assertEquals(recipeMinEngine(godaddy()), 8);
   assertEquals(recipeMinEngine(withPerms()), 8);
   for await (const f of Deno.readDir(`${ROOT}/recipes`)) {
@@ -70,7 +70,9 @@ Deno.test("engine 8: the gate (permsAllowed recipes need 8; no other repo recipe
     const t = await Deno.readTextFile(`${ROOT}/recipes/${f.name}`);
     const r = JSON.parse(t);
     // engine-9 fields (readKey.reveal, and since D40 revoke.nativeConfirm / check.bodyType / check.headers) gate at 9
-    const nine = ['"reveal"', '"nativeConfirm"', '"bodyType"', '"headers"'].some((k) => t.includes(k));
+    const nine = ['"reveal"', '"nativeConfirm"', '"bodyType"', '"headers"', '"capturePrompt"', '"existing"'].some((k) =>
+      t.includes(k)
+    ); // and engine 10: click.capturePrompt, readKey.existing
     if (!("permsAllowed" in r)) assert(recipeMinEngine(r) < 8 || nine, f.name);
   }
 });

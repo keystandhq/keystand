@@ -647,6 +647,10 @@
             "mints": {
               "const": true
             },
+            "capturePrompt": {
+              "const": true,
+              "description": "mints click only (engine 10): the text of the window.prompt() this click opens on the recipe's domains (a copy fallback) is the key; the prompt is cancelled"
+            },
             "note": {
               "type": "string"
             }
@@ -756,6 +760,10 @@
                 }
               },
               "description": "Clicked inside the dialog the mint opened (or, with scope \"row\", inside the one new key row), after the mint, before reading (engine 7)"
+            },
+            "existing": {
+              "const": true,
+              "description": "engine 10: the site keeps one key per user and the recipe only shows it; read from the one element selector names (or the mint click's captured prompt), the before-mint baseline is not applied"
             },
             "note": {
               "type": "string"

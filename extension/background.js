@@ -18,7 +18,10 @@ const NEXT = "http://127.0.0.1:8798"; // the helper (keystand serve): paired, ha
 // keystand.* custom steps), snapshot refs, and the paired keystand helper on 8798. 7: revoke.confirmType (typed confirmations) and
 // readKey.reveal (click "Show" inside the created-key dialog); revokes scoped to the dialog the row button opened.
 // 8: permsAllowed + the checkPerms step (permission checkboxes from the get job's perms; applyPerms).
-const ENGINE = 9;
+// 9: readKey.reveal (row scope), revoke.nativeConfirm through CDP, check.bodyType/headers.
+// 10: click.capturePrompt (the mint click's window.prompt text on the recipe's domains is the key; armPromptCapture)
+// and readKey.existing (a site's one existing key, read from one element; engine.js readKey).
+const ENGINE = 10;
 // Both header spellings are sent for one release so old helpers (X-Keyrack*) and new ones (X-Keystand*) both accept us.
 const HDR = { "X-Keystand": "1", "X-Keyrack": "1", "Content-Type": "application/json" };
 const DEFAULT_LOGIN = ["/login", "/signin", "/sign-in", "/signup", "/sign-up", "/auth", "accounts.google.com"];
@@ -1248,6 +1251,17 @@ if (chrome.debugger && chrome.debugger.onEvent) chrome.debugger.onEvent.addListe
   const g = guards.get(tabId) || null;
   if (method === "Page.javascriptDialogOpening") {
     const p = params || {};
+    // Engine 10, click.capturePrompt: the one prompt() the armed mint click opened, from a frame on the recipe's own
+    // domains, is the copy fallback carrying the key (copy-to-clipboard's window.prompt(msg, text)). Its default text
+    // is kept in the guard (never logged, never posted anywhere but the run's readKey) and the prompt is cancelled.
+    const cap = g && g.capture;
+    if (cap && cap.armed && p.type === "prompt" && onDomain(String(p.url || ""), cap.domains)) {
+      cap.armed = false;
+      cap.value = typeof p.defaultPrompt === "string" ? p.defaultPrompt.slice(0, 4096) : "";
+      await chrome.debugger.sendCommand({ tabId }, "Page.handleJavaScriptDialog", { accept: false }).catch(() => {});
+      g.note({ kind: "prompt", accept: false, stop: false });
+      return;
+    }
     const until = leaving.get(tabId) || 0;
     const ans = nativeAnswer(String(p.type || ""), p.message, { expect: nativeDialogTabs.get(tabId) || null, leaving: until > Date.now() });
     if (p.type !== "beforeunload") nativeDialogTabs.delete(tabId);
@@ -1280,7 +1294,7 @@ function nativeGuard(tabId, o = {}) {
   const failed = new Promise((_, rej) => { reject = rej; });
   failed.catch(() => {}); // observed by the run's race; never an unhandled rejection
   const g = {
-    tabId, attached: false, seen: [], stopped: null, strikes: 0, probing: false, timer: null, failed,
+    tabId, attached: false, capture: null, seen: [], stopped: null, strikes: 0, probing: false, timer: null, failed,
     note(ans) {
       if (ans.kind && NATIVE_PROMPTS.includes(ans.kind)) g.seen.push({ kind: ans.kind, accepted: !!ans.accept, matched: !!ans.matched });
       if (ans.stop) g.stop(ans.kind);
@@ -1294,6 +1308,7 @@ function nativeGuard(tabId, o = {}) {
       reject(e);
     },
     async release() {
+      g.capture = null; // a captured key never outlives the run
       if (g.timer) clearInterval(g.timer);
       g.timer = null;
       if (guards.get(tabId) === g) guards.delete(tabId);
@@ -1389,6 +1404,23 @@ async function guardTab(tabId, o = {}) {
   await guardAttach(g);
   guardWatch(g);
   return g;
+}
+
+// Engine 10, click.capturePrompt: arm the run's guard to take the text of the next window.prompt() on the recipe's
+// domains, for the one mint click only (disarmed after it, armed again never). Needs the guard's debugger: a tab whose
+// guard could not attach gets nothing (the prompt then stops the run, as any prompt). Returns the capture box.
+function armPromptCapture(tabId, domains) {
+  const g = guards.get(tabId);
+  if (!g || !g.attached) return null;
+  g.capture = { armed: true, domains: [...domains], value: null };
+  return g.capture;
+}
+function disarmPromptCapture(cap) { if (cap) cap.armed = false; }
+// The captured text as readKey's `prompted` list (empty when nothing was captured); dropped from the guard once read.
+function takePromptCapture(tabId) {
+  const g = guards.get(tabId);
+  const v = g && g.capture && typeof g.capture.value === "string" && g.capture.value ? g.capture.value : null;
+  return v ? [v] : [];
 }
 
 // Run fn against a guarded tab: whichever ends first, the work or the guard's stop.
@@ -1532,10 +1564,12 @@ async function runRecipeV1(site, recipe, opts, onMint) {
         onMint();
       }
       let r;
+      // engine 10: the mint click's copy-fallback prompt carries the key (armed for this one click only)
+      const cap = i === mintAt && step.capturePrompt === true ? armPromptCapture(tab.id, domains) : null;
       // doStep answers {ok:false} only before it clicks; no answer at all (the page threw, navigated or froze) may
       // come after the click: for the mint that is never followed by another click (mintClickOnce)
       const once = () => inPage(tab.id, doStep, step).then((x) => x || { ok: false, uncertain: true }, () => ({ ok: false, uncertain: true }));
-      const press = () => (i === mintAt ? mintClickOnce(once, where) : retry(() => inPage(tab.id, doStep, step), 10000));
+      const press = () => (i === mintAt ? mintClickOnce(once, where).finally(() => disarmPromptCapture(cap)) : retry(() => inPage(tab.id, doStep, step), 10000));
       if (step.action === "click" && step.expect && !found) {
         // Click until the dialog (or field) it should open appears; see clickUntil for the mint rule.
         const out = await clickUntil({
@@ -1557,7 +1591,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
       await waitLoaded(tab.id);
       t = await chrome.tabs.get(tab.id);
       if (onLoginPage(t.url, recipe)) throw new RunError("needs-login", "Got sent to a login page mid-flow", where);
-      if (i === mintAt && fp0) {
+      if (i === mintAt && fp0 && !(cap && cap.value)) { // a captured prompt is the click's effect
         // A create click that changed nothing (no dialog, no new row, no request, same page) made no key:
         // stop here instead of reading whatever key-like string the page already showed (Algolia).
         let changed = false;
@@ -1594,7 +1628,7 @@ async function runRecipeV1(site, recipe, opts, onMint) {
         if (!rv) throw new RunError("reveal-failed", `Couldn't click the reveal control in the new key's ${rowScope ? "row" : "dialog"}${lastRv && lastRv.why ? `: ${lastRv.why}` : ""}`, where);
         await sleep(600);
       }
-      const rk = { ...step, from: fromResponse ? "response" : "dom", nonce, baseline: preMint || [], keyRegex: opts.keyRegex || null, rowScope };
+      const rk = { ...step, from: fromResponse ? "response" : "dom", nonce, baseline: preMint || [], keyRegex: opts.keyRegex || null, rowScope, prompted: takePromptCapture(tab.id) };
       delete rk.reveal;
       const key = await retry(() => inPage(tab.id, readKey, rk), 15000);
       if (fromResponse) await inPage(tab.id, armNetHook, { nonce, disarm: true }).catch(() => {});
@@ -1825,7 +1859,8 @@ async function runRecipeV2(site, recipe, opts, onMint) {
         op = { ...op, value: KR6.substituteCode(op.value, code) };
       }
       const act = () => actV2(tab.id, op, opts.label != null ? opts.label : null);
-      const press = () => (i === mintAt ? mintClickOnce(act, where) : retry(act, 10000)); // as runRecipeV1
+      const cap = i === mintAt && op.capturePrompt === true ? armPromptCapture(tab.id, domains) : null; // as runRecipeV1
+      const press = () => (i === mintAt ? mintClickOnce(act, where).finally(() => disarmPromptCapture(cap)) : retry(act, 10000)); // as runRecipeV1
       let r;
       if (op.action === "click" && op.expect && !found) {
         const out = await clickUntil({
@@ -1872,7 +1907,7 @@ async function runRecipeV2(site, recipe, opts, onMint) {
         if (!rv) throw new RunError("reveal-failed", `Couldn't click the reveal control in the new key's ${rowScope ? "row" : "dialog"}${lastRv && lastRv.why ? `: ${lastRv.why}` : ""}`, where);
         await sleep(600);
       }
-      const key = await retry(() => inPage(tab.id, readKey, { action: "readKey", prefix: op.prefix, selector: op.selector, from: fromResponse ? "response" : "dom", nonce, baseline: preMint || [], keyRegex: opts.keyRegex || null, rowScope }), 15000);
+      const key = await retry(() => inPage(tab.id, readKey, { action: "readKey", prefix: op.prefix, selector: op.selector, from: fromResponse ? "response" : "dom", nonce, baseline: preMint || [], keyRegex: opts.keyRegex || null, rowScope, existing: op.existing === true, prompted: takePromptCapture(tab.id) }), 15000);
       if (fromResponse) await inPage(tab.id, armNetHook, { nonce, disarm: true }).catch(() => {});
       if (!key) {
         // Diagnose the miss: what does the tab actually show after the mint? (all masked — describePage)

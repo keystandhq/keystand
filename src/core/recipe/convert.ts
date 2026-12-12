@@ -17,7 +17,7 @@ import { isObj, isStr, labelAlts, type Obj, STEP_KEYS } from "./lint_v1.ts";
 import { canonical } from "../pyjson.ts";
 
 const TEMPLATE = /\{(?:[A-Za-z_]+|date\+\d{1,4})\}/;
-const EXTRA_KEYS = ["textRe", "pick", "expect", "note"] as const;
+const EXTRA_KEYS = ["textRe", "pick", "expect", "capturePrompt", "note"] as const;
 
 function extras(st: Obj, keys: readonly string[] = EXTRA_KEYS): Obj | undefined {
   const o: Obj = {};
@@ -84,7 +84,7 @@ export function stepV1ToV2(st: Obj): Obj {
       const p: Obj = {};
       if ("prefix" in st) p.prefix = st.prefix;
       if (isStr(st.selector) && st.selector) p.selectors = css(st.selector);
-      Object.assign(p, extras(st, ["from", "urlPrefix", "reveal", "note"]));
+      Object.assign(p, extras(st, ["from", "urlPrefix", "reveal", "existing", "note"]));
       return { type: "customStep", name: "keystand.readKey", parameters: p };
     }
   }

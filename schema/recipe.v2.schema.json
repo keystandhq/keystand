@@ -990,6 +990,9 @@
                   "minLength": 1,
                   "maxLength": 200
                 },
+                "capturePrompt": {
+                  "const": true
+                },
                 "note": {
                   "type": "string"
                 }
@@ -1042,6 +1045,9 @@
                 },
                 "urlPrefix": {
                   "$ref": "#/$defs/https"
+                },
+                "existing": {
+                  "const": true
                 },
                 "note": {
                   "type": "string"

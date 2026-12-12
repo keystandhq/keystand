@@ -68,6 +68,8 @@ export interface Op {
   scope?: string | null; // checkPerms: CSS of the permission list (null = the whole page)
   urlPrefix?: string;
   reveal?: Record<string, unknown>; // readKey: {text} | {selector} (+ scope "row"), pressed only after the mint
+  capturePrompt?: boolean; // keystand.mint (engine 10): its copy-fallback window.prompt text on the recipe's domains is the key
+  existing?: boolean; // readKey (engine 10): the site's one existing key, read from one element / the captured prompt
   key?: string;
   type?: string;
   timeout?: number;
@@ -144,6 +146,7 @@ export function stepOp(step: any): Op {
             pick: p.pick,
             expect: p.expect,
             mints: true,
+            ...(p.capturePrompt === true ? { capturePrompt: true } : {}),
             type: "keystand.mint",
             label: describeSels(p.selectors),
           };
@@ -175,6 +178,7 @@ export function stepOp(step: any): Op {
             urlPrefix: p.urlPrefix,
             // engine 7: a show/copy control pressed after the mint, in the mint's dialog or (scope "row") the new row
             ...(p.reveal && typeof p.reveal === "object" && !Array.isArray(p.reveal) ? { reveal: p.reveal } : {}),
+            ...(p.existing === true ? { existing: true } : {}),
             type: "keystand.readKey",
           };
         case "keystand.checkPerms":

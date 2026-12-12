@@ -91,11 +91,11 @@ export const SIGNIN_KEYS = new Set(["sso", "emailCode", "note"]);
 export const SIGNIN_SSO = ["github", "google", "microsoft"];
 export const SIGNIN_EMAIL_KEYS = new Set(["from", "since"]);
 export const STEP_KEYS: Record<string, Set<string>> = {
-  click: new Set(["action", "text", "textRe", "selector", "pick", "expect", "mints", "note"]),
+  click: new Set(["action", "text", "textRe", "selector", "pick", "expect", "mints", "capturePrompt", "note"]),
   fill: new Set(["action", "selector", "value", "note"]),
   select: new Set(["action", "selector", "option", "pick", "note"]),
   goto: new Set(["action", "url", "note"]),
-  readKey: new Set(["action", "prefix", "selector", "from", "urlPrefix", "reveal", "note"]),
+  readKey: new Set(["action", "prefix", "selector", "from", "urlPrefix", "reveal", "existing", "note"]),
   gmailCode: new Set(["action", "from", "since", "u", "want", "timeout", "hosts", "note"]),
   checkPerms: new Set(["action", "scope", "note"]),
 };
@@ -539,6 +539,37 @@ export function readKeyRules(c: Ctx, p: string, st: Obj): void {
   }
 }
 
+// Engine 10, click.capturePrompt: only on the mints click (its copy-fallback prompt's text is the key).
+export function capturePromptRule(c: Ctx, p: string, v: unknown, isMint: boolean): void {
+  if (v !== true) c.E.push(`${p}.capturePrompt: must be true (or absent)`);
+  else if (!isMint) c.E.push(`${p}.capturePrompt: only on the mints click`);
+}
+
+// Engine 10, readKey.existing: the site's one existing key, read from the one element readKey's selector names or
+// from the mint click's captured prompt; never with a response read or a reveal (both assume a new key).
+// The mints click of such a recipe only shows or copies the key: a label that creates, regenerates or rolls one would
+// replace the user's one key (Comet's "Generate new API key", Twelve Data's "Regenerate API key...").
+export const EXISTING_MINT_BAD_RE =
+  /\b(re-?)?generat|\bnew\b|\bcreate|\badd\b|\brotat|\broll|\breset|\brefresh|\breplace/i;
+export function existingRule(
+  c: Ctx,
+  p: string,
+  st: Obj,
+  hasSelector: boolean,
+  mintCaptures: boolean,
+  mintWords: string[] = [],
+): void {
+  if (!("existing" in st)) return;
+  if (st.existing !== true) return void c.E.push(`${p}.existing: must be true (or absent)`);
+  if (mintWords.some((w) => EXISTING_MINT_BAD_RE.test(foldConfusables(w)))) {
+    c.E.push(`${p}.existing: the mints click may only show or copy the existing key (no generate/new/create words)`);
+  }
+  if ((st.from ?? "dom") !== "dom" || "reveal" in st) c.E.push(`${p}.existing: not with from "response" or reveal`);
+  if (!hasSelector && !mintCaptures) {
+    c.E.push(`${p}.existing: needs a selector (the one element holding the key) or capturePrompt on the mints click`);
+  }
+}
+
 export function mintOrderRules(
   c: Ctx,
   mints: number[],
@@ -599,6 +630,7 @@ function lintStepsV1(c: Ctx): void {
         if (st.mints !== true) E.push(`${p}.mints: must be true (or absent)`);
         else mints.push(i);
       }
+      if ("capturePrompt" in st) capturePromptRule(c, p, st.capturePrompt, st.mints === true);
     } else if (act === "fill") {
       if (!isStr(st.selector) || !st.selector) E.push(`${p}: fill needs a selector`);
       fillValueRules(c, p, st.value);
@@ -632,6 +664,11 @@ function lintStepsV1(c: Ctx): void {
     }
   });
   mintOrderRules(c, mints, reads, steps.length, (i) => isObj(steps[i]) ? steps[i].action === "click" : null, isApi);
+  if (reads.length === 1 && mints.length === 1) {
+    const rd = steps[reads[0]] as Obj, mt = steps[mints[0]] as Obj;
+    const words = [...labelAlts(mt.text), ...["selector", "textRe"].filter((k) => isStr(mt[k])).map((k) => mt[k])];
+    existingRule(c, `steps[${reads[0]}]`, rd, truthy(rd.selector), mt.capturePrompt === true, words);
+  }
 }
 
 const API_STEP_KEYS = new Set(["action", "url", "body", "capture", "prefix", "note"]);

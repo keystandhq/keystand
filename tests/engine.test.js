@@ -266,6 +266,44 @@ test("drive readkey after click --mint: compares with the page before the mint, 
   assert.strictEqual(engine.readKey({ action: "readKey", prefix: "dpt_", baseline: base2, pageBaseline: false }), null);
 });
 
+test("readKey.existing (engine 10): a site's one key, already on the page, read from the one named element only", () => {
+  // Twelve Data: the Secret key row's input holds the account's one key before the Reveal ("mint") click, so the
+  // before-mint baseline hides it from a plain readKey. existing reads only that element (or a captured prompt).
+  const KEY = "kslab" + "fake0".repeat(5) + "9", OTHER = "kslab" + "fake1".repeat(5) + "9";
+  const page = (extra = []) => mini.install(["body",
+    ["table", ["tbody", ["tr", ["td", "Secret key"], ["td", ["input", { type: "text", value: KEY }], ["button", { id: "rv" }, "Reveal"]]]]],
+    ["code", OTHER], ...extra]);
+  page();
+  const base = engine.markPreMint({ prefix: "" });
+  assert.ok(base.includes(KEY), "the key is in the before-mint picture");
+  assert.ok(engine.doStep({ action: "click", selector: "#rv" }).ok);
+  const sel = "tbody tr input[type='text']";
+  assert.strictEqual(engine.readKey({ action: "readKey", prefix: null, selector: sel, baseline: base }), null, "without existing: hidden by the baseline");
+  assert.strictEqual(engine.readKey({ action: "readKey", prefix: null, selector: sel, baseline: base, existing: true }), KEY);
+  assert.strictEqual(engine.readKey({ action: "readKey", prefix: null, selector: sel, baseline: base, existing: true, regex: "kslab[a-z0-9]{26}" }), KEY);
+  assert.strictEqual(engine.readKey({ action: "readKey", prefix: null, selector: sel, baseline: base, existing: true, keyRegex: "sk_[a-z0-9]{26}" }), null, "must fit the format");
+  assert.strictEqual(engine.readKey({ action: "readKey", prefix: "zz_", selector: sel, baseline: base, existing: true }), null, "must carry the prefix");
+  assert.strictEqual(engine.readKey({ action: "readKey", prefix: null, selector: null, baseline: base, existing: true }), null, "never the page at large");
+  assert.strictEqual(engine.readKey({ action: "readKey", prefix: null, selector: "code", baseline: base, existing: true }), OTHER, "only the named element");
+  // two matching elements, or two different keys in the one element: nothing
+  page([["table", ["tbody", ["tr", ["td", ["input", { type: "text", value: OTHER }]]]]]]);
+  assert.strictEqual(engine.readKey({ action: "readKey", prefix: null, selector: sel, existing: true }), null, "two elements match");
+  mini.install(["body", ["div", { id: "k", "data-a": KEY, "data-b": OTHER }]]);
+  assert.strictEqual(engine.readKey({ action: "readKey", prefix: null, selector: "#k", existing: true }), null, "two candidates");
+});
+
+test("readKey: a captured prompt (click.capturePrompt) is read like the clipboard: after the mint unless existing", () => {
+  const KEY = "kslab" + "fake0".repeat(5) + "9";
+  mini.install(["body", ["input", { type: "text", value: KEY }], ["button", { id: "copy" }, "Copy"]]);
+  const base = engine.markPreMint({ prefix: "" });
+  assert.strictEqual(engine.readKey({ action: "readKey", prefix: null, baseline: base, prompted: [KEY] }), null, "already on the page before the mint: not a new key");
+  assert.strictEqual(engine.readKey({ action: "readKey", prefix: null, baseline: base, prompted: [KEY], existing: true }), KEY, "existing: the site's one key");
+  assert.strictEqual(engine.readKey({ action: "readKey", prefix: null, baseline: base, prompted: ["Copy to clipboard"], existing: true }), null, "a prompt with no key-shaped text");
+  mini.install(["body", ["button", "Copy"]]);
+  const b2 = engine.markPreMint({ prefix: "" });
+  assert.strictEqual(engine.readKey({ action: "readKey", prefix: null, baseline: b2, prompted: [KEY] }), KEY, "a new key in the prompt is read");
+});
+
 test("doStep: a not-found refusal masks key-like text in its seen list (no raw keys to the agent)", () => {
   const kid = "p-" + "ab12".repeat(7); // key-shaped: 30 chars, letters and digits
   mini.install(["body", ["button", "project id: " + kid], ["button", "Save"]]);

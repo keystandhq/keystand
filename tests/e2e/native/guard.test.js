@@ -19,6 +19,7 @@ describe("native-prompt guard (headless Chromium)", () => {
     catch (e) { if (/isn't installed/.test(String(e.message))) { skip = e.message; return; } throw e; }
     site = guardSite();
     nb.server.host("dlg.keylab.test", site.handler);
+    nb.server.host("prompt.otherlab.test", site.frameHandler);
   });
   after(async () => {
     if (!nb) return;
@@ -34,7 +35,7 @@ describe("native-prompt guard (headless Chromium)", () => {
       }).catch(() => {});
     }
   });
-  const get = (mode) => nb.job("get", { recipe: guardRecipe(mode), label: "lab-agent-1", policy: POLICY.signIn }, { site: "dlglab", timeout: 80000 });
+  const get = (mode, o) => nb.job("get", { recipe: guardRecipe(mode, o), label: "lab-agent-1", policy: POLICY.signIn }, { site: "dlglab", timeout: 80000 });
 
   // ---- get jobs end to end (the fake helper's /result is what the real helper turns into keystand.result/1) ----
   test("control: no native prompt, the key is read", async () => {
@@ -89,6 +90,39 @@ describe("native-prompt guard (headless Chromium)", () => {
     if (r.error) assert.equal(r.errorInfo && r.errorInfo.kind, "native-prompt", JSON.stringify(r));
     else assert.equal(r.key, site.state.keys.at(-1));
     assert.ok(Date.now() - t0 < 45000);
+  });
+
+  // ---- engine 10: click.capturePrompt + readKey.existing (Comet's copy fallback) ----
+  const promptResult = () => nb.fn(async () => {
+    const [t] = (await chrome.tabs.query({})).filter((x) => /\/m\/copy\/keys$/.test(x.url || ""));
+    if (!t) return "no tab";
+    const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: t.id }, world: "MAIN", func: () => document.body.dataset.prompt || "" });
+    return result;
+  });
+
+  test("capturePrompt: the Copy click's prompt on the recipe's domain gives the existing key; the prompt is Cancelled", async () => {
+    const before = site.state.mints;
+    const r = await get("copy");
+    assert.ok(!r.error, r.error);
+    assert.equal(r.key, site.state.existing, "the account's one key, from the prompt's default text");
+    assert.equal(site.state.mints, before, "nothing minted");
+  });
+
+  test("capturePrompt: without the flag the same prompt is Cancelled and stops the run (native-prompt/prompt), no key", async () => {
+    const r = await get("copy", { capture: false });
+    assert.equal(r.errorInfo && r.errorInfo.kind, "native-prompt", JSON.stringify(r));
+    assert.equal(r.errorInfo.prompt, "prompt");
+    assert.ok(!r.key);
+    assert.ok(!String(r.error).includes(site.state.existing) && !JSON.stringify(r).includes(site.state.existing), "the key is nowhere in the result");
+    assert.equal(await promptResult(), "null", "the page got Cancel (null), never a filled value");
+  });
+
+  test("capturePrompt: a prompt from a frame on another site is never captured; Cancelled, the run stops", async () => {
+    const r = await get("copyframe");
+    assert.equal(r.errorInfo && r.errorInfo.kind, "native-prompt", JSON.stringify(r));
+    assert.equal(r.errorInfo.prompt, "prompt");
+    assert.ok(!r.key);
+    assert.ok(!JSON.stringify(r).includes(site.state.existing), "the key is nowhere in the result");
   });
 
   // ---- the guard's pieces, called in the worker on real tabs ----
