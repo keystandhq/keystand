@@ -18,14 +18,26 @@ const [port, variantFile, answer = "approve"] = process.argv.slice(2);
 const store = { consent: { version: "automation-1" } }, session = {}; // the person agreed to automation on welcome.html
 let listener = null;
 const tab = { id: 7, windowId: 1, url: "about:blank", title: "", status: "complete" };
-const variant = () => { try { return fs.readFileSync(variantFile, "utf8").trim() || "v1"; } catch (_) { return "v1"; } };
+const variant = () => {
+  try {
+    return fs.readFileSync(variantFile, "utf8").trim() || "v1";
+  } catch (_) {
+    return "v1";
+  }
+};
 const load = (url) => {
   tab.url = url;
   if (url.startsWith("https://app.mockdash.dev/")) {
     mock.install(variant(), url);
     tab.title = "API keys - Mockdash";
   } else {
-    globalThis.document = { body: null, documentElement: null, querySelector: () => null, querySelectorAll: () => [], title: "" };
+    globalThis.document = {
+      body: null,
+      documentElement: null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      title: "",
+    };
     tab.title = "";
   }
   globalThis.location = { href: url };
@@ -39,26 +51,58 @@ globalThis.chrome = {
         Object.assign(store, o);
         if (o.nextPair) console.log(`PAIRCODE ${o.nextPair.code}`);
       },
-      remove: async (k) => { delete store[k]; },
+      remove: async (k) => {
+        delete store[k];
+      },
     },
     session: { get: async (k) => ({ [k]: session[k] }), set: async (o) => Object.assign(session, o) },
   },
   action: {
-    setBadgeText: () => {}, setBadgeBackgroundColor: () => {}, getBadgeText: async () => "",
+    setBadgeText: () => {},
+    setBadgeBackgroundColor: () => {},
+    getBadgeText: async () => "",
   },
   alarms: { create: () => {}, onAlarm: { addListener: () => {} } },
-  debugger: { calls: [], onEvent: { addListener: () => {} }, onDetach: { addListener: () => {} }, attach(...a) { this.calls.push(["attach", ...a]); return Promise.resolve(); }, detach(...a) { this.calls.push(["detach", ...a]); return Promise.resolve(); }, sendCommand(...a) { this.calls.push(["sendCommand", ...a]); return Promise.resolve({}); } }, // background.js registers CDP listeners at load
+  debugger: {
+    calls: [],
+    onEvent: { addListener: () => {} },
+    onDetach: { addListener: () => {} },
+    attach(...a) {
+      this.calls.push(["attach", ...a]);
+      return Promise.resolve();
+    },
+    detach(...a) {
+      this.calls.push(["detach", ...a]);
+      return Promise.resolve();
+    },
+    sendCommand(...a) {
+      this.calls.push(["sendCommand", ...a]);
+      return Promise.resolve({});
+    },
+  }, // background.js registers CDP listeners at load
   runtime: {
-    onStartup: { addListener: () => {} }, onInstalled: { addListener: () => {} },
-    onMessage: { addListener: (fn) => { listener = fn; } },
-    getManifest: () => ({ version: "0.2.0-test" }), id: "fakeextid",
+    onStartup: { addListener: () => {} },
+    onInstalled: { addListener: () => {} },
+    onMessage: {
+      addListener: (fn) => {
+        listener = fn;
+      },
+    },
+    getManifest: () => ({ version: "0.2.0-test" }),
+    id: "fakeextid",
   },
   identity: { getProfileUserInfo: async () => ({ email: "tester@example.com" }) },
   permissions: { contains: async () => false },
   tabs: {
     get: async () => ({ ...tab }),
-    create: async (o) => { load(o.url || "about:blank"); return { ...tab }; },
-    update: async (_id, o) => { if (o.url) load(o.url); return { ...tab }; },
+    create: async (o) => {
+      load(o.url || "about:blank");
+      return { ...tab };
+    },
+    update: async (_id, o) => {
+      if (o.url) load(o.url);
+      return { ...tab };
+    },
     query: async () => [{ ...tab }],
     remove: async () => {},
   },
@@ -66,7 +110,9 @@ globalThis.chrome = {
   scripting: {
     executeScript: async (o) => {
       if (o.files) {
-        for (const f of o.files) vm.runInThisContext(fs.readFileSync(path.join(__dirname, "..", "extension", f), "utf8"), { filename: f });
+        for (const f of o.files) {
+          vm.runInThisContext(fs.readFileSync(path.join(__dirname, "..", "extension", f), "utf8"), { filename: f });
+        }
         return [{ result: undefined }];
       }
       try {
@@ -84,23 +130,30 @@ globalThis.fetch = (url, init) => {
   if (u.startsWith("http://127.0.0.1:8798")) {
     // a real extension's requests carry its chrome-extension:// origin
     const headers = { ...((init && init.headers) || {}), Origin: "chrome-extension://fakeextid" };
-    return realFetch(`http://127.0.0.1:${port}` + u.slice("http://127.0.0.1:8798".length), { ...(init || {}), headers });
+    return realFetch(`http://127.0.0.1:${port}` + u.slice("http://127.0.0.1:8798".length), {
+      ...(init || {}),
+      headers,
+    });
   }
   if (u.startsWith("https://api.mockdash.dev/")) { // the mock site's free check endpoint (Phase 4 e2e)
     const h = (init && init.headers) || {};
     // the minted key, or a key copied earlier (mk_ab12…); anything with "dead" in it is revoked
     const a = String(h.Authorization || "");
     const ok = a === `Bearer ${mock.fakeKey()}` || (a.startsWith("Bearer mk_ab12") && !a.includes("dead"));
-    return Promise.resolve(new Response(ok ? "{}" : "{\"error\":\"unauthorized\"}", { status: ok ? 200 : 401 }));
+    return Promise.resolve(new Response(ok ? "{}" : '{"error":"unauthorized"}', { status: ok ? 200 : 401 }));
   }
   return Promise.reject(new Error("blocked in tests: " + u)); // never the web
 };
 globalThis.self = globalThis;
 globalThis.importScripts = (...files) => {
-  for (const f of files) vm.runInThisContext(fs.readFileSync(path.join(__dirname, "..", "extension", f), "utf8"), { filename: f });
+  for (const f of files) {
+    vm.runInThisContext(fs.readFileSync(path.join(__dirname, "..", "extension", f), "utf8"), { filename: f });
+  }
 };
 load("about:blank");
-vm.runInThisContext(fs.readFileSync(path.join(__dirname, "..", "extension", "background.js"), "utf8"), { filename: "background.js" });
+vm.runInThisContext(fs.readFileSync(path.join(__dirname, "..", "extension", "background.js"), "utf8"), {
+  filename: "background.js",
+});
 
 // the popup: answer every approval card the moment it appears (or never, for "ignore")
 setInterval(() => {

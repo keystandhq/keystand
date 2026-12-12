@@ -1199,11 +1199,13 @@
     },
     "synap": {
       "domains": [
+        "synap402.com",
+        "www.synap402.com",
         "synap.xyz"
       ],
-      "reviewed": "2026-12-11",
+      "reviewed": "2026-12-12",
       "evidence": [
-        "https://synap.xyz/"
+        "https://synap402.com/ai/account.html#keys"
       ]
     },
     "simplellm": {

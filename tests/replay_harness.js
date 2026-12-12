@@ -13,15 +13,26 @@ const mini = require("./minidom.js");
 globalThis.snapshotPage = snapshotPage; // v2Locate's one global, as in the extension's isolated world
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-const expand = (s) => s
-  .replace(/@@FAKEKEY\(([^,]*),(\d+)\)@@/g, (_, p, n) => p + "fake0".repeat(60).slice(0, Number(n) - p.length))
-  .replace(/@@FAKEHEX\((\d+)\)@@/g, (_, n) => "feedface0".repeat(20).slice(0, Number(n)));
-const loadRecording = (name) => JSON.parse(expand(fs.readFileSync(path.join(__dirname, "recordings", `${name}.json`), "utf8")));
-const RECORDINGS = fs.readdirSync(path.join(__dirname, "recordings")).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)).sort();
+const expand = (s) =>
+  s
+    .replace(/@@FAKEKEY\(([^,]*),(\d+)\)@@/g, (_, p, n) => p + "fake0".repeat(60).slice(0, Number(n) - p.length))
+    .replace(/@@FAKEHEX\((\d+)\)@@/g, (_, n) => "feedface0".repeat(20).slice(0, Number(n)));
+const loadRecording = (name) =>
+  JSON.parse(expand(fs.readFileSync(path.join(__dirname, "recordings", `${name}.json`), "utf8")));
+const RECORDINGS = fs.readdirSync(path.join(__dirname, "recordings")).filter((f) => f.endsWith(".json")).map((f) =>
+  f.slice(0, -5)
+).sort();
 
 function fakeResponse(r) {
-  return { ok: r.status < 400, status: r.status, headers: { get: (h) => (h === "content-type" ? r.contentType : null) },
-    clone() { return { text: async () => r.body }; }, text: async () => r.body };
+  return {
+    ok: r.status < 400,
+    status: r.status,
+    headers: { get: (h) => (h === "content-type" ? r.contentType : null) },
+    clone() {
+      return { text: async () => r.body };
+    },
+    text: async () => r.body,
+  };
 }
 
 // A recorded page (tests/recordings format, see tests/recordings/README.md).
@@ -45,7 +56,10 @@ function openRecording(rec) {
             if (a.show) doc.querySelector(a.show).removeAttribute("hidden");
             if (a.insert) doc.querySelector(a.insert[0]).append(mini.build(bind(a.insert[1])));
             if (a.setText) doc.querySelector(a.setText[0]).textContent = a.setText[1];
-            if (a.respond != null) { const r = rec.responses[a.respond]; win.fetch(r.url, { method: r.method }); }
+            if (a.respond != null) {
+              const r = rec.responses[a.respond];
+              win.fetch(r.url, { method: r.method });
+            }
           };
         }
         return attrs;
@@ -105,10 +119,14 @@ async function replayV1(recipe, page, label = "keyrack-test", perms = null) {
     if (i === mintAt && fromResponse) page.win.__ksNetArm(nonce, read.urlPrefix, read.prefix || "", 60000);
     if (step.action === "click" && step.expect && !found) {
       const out = await engine.clickUntil({
-        click: async () => { const r = engine.doStep(step); return r.ok ? r : null; },
+        click: async () => {
+          const r = engine.doStep(step);
+          return r.ok ? r : null;
+        },
         present: async () => engine.hasSelector(step.expect),
         fingerprint: async () => engine.pageFingerprint(),
-        sleep: tick, mints: i === mintAt,
+        sleep: tick,
+        mints: i === mintAt,
       });
       clicks[i] = out.clicks;
       if (!out.ok) return { error: out.clicks ? "expect-missing" : "step-failed", step: i, clicks };
@@ -141,7 +159,9 @@ async function replayV2(recipe, page, label = "keyrack-test", perms = null) {
     if (op.kind === "refuse") return { error: "bad-recipe", step: i, clicks };
     if (found && !(op.kind === "act" && op.action === "click")) continue;
     if (op.kind === "goto" || op.kind === "skip" || op.kind === "gmailCode") continue; // gmailCode: no inbox in the mock
-    if (op.kind === "act" && typeof op.value === "string" && op.value.includes("{code}")) op = { ...op, value: KR6.substituteCode(op.value, "123456") };
+    if (op.kind === "act" && typeof op.value === "string" && op.value.includes("{code}")) {
+      op = { ...op, value: KR6.substituteCode(op.value, "123456") };
+    }
     if (op.kind === "checkPerms") {
       const r = await applyPerms(recipe, op.scope, perms);
       if (r.error) return { ...r, step: i, clicks };
@@ -150,7 +170,13 @@ async function replayV2(recipe, page, label = "keyrack-test", perms = null) {
     }
     if (op.kind === "readKey") {
       for (let t = 0; t < 20 && !found; t++) {
-        found = engine.readKey({ action: "readKey", prefix: op.prefix, selector: op.selector, from: fromResponse ? "response" : "dom", nonce });
+        found = engine.readKey({
+          action: "readKey",
+          prefix: op.prefix,
+          selector: op.selector,
+          from: fromResponse ? "response" : "dom",
+          nonce,
+        });
         if (!found) await tick();
       }
       if (!found) return { error: "no-key", step: i, clicks };
@@ -158,7 +184,10 @@ async function replayV2(recipe, page, label = "keyrack-test", perms = null) {
     }
     if (op.kind === "wait") {
       let ok = false;
-      for (let t = 0; t < 20 && !ok; t++) { ok = KR6.v2Locate({ selectors: op.selectors, mark: "w" + i }).ok; if (!ok) await tick(); }
+      for (let t = 0; t < 20 && !ok; t++) {
+        ok = KR6.v2Locate({ selectors: op.selectors, mark: "w" + i }).ok;
+        if (!ok) await tick();
+      }
       if (!ok) return { error: "step-failed", step: i, clicks };
       continue;
     }
@@ -176,8 +205,11 @@ async function replayV2(recipe, page, label = "keyrack-test", perms = null) {
     };
     if (op.action === "click" && op.expect && !found) {
       const out = await engine.clickUntil({
-        click: act, present: async () => engine.hasSelector(op.expect),
-        fingerprint: async () => engine.pageFingerprint(), sleep: tick, mints: i === mintAt,
+        click: act,
+        present: async () => engine.hasSelector(op.expect),
+        fingerprint: async () => engine.pageFingerprint(),
+        sleep: tick,
+        mints: i === mintAt,
       });
       clicks[i] = out.clicks;
       if (!out.ok) return { error: out.clicks ? "expect-missing" : "step-failed", step: i, clicks };
@@ -215,7 +247,10 @@ function elementFor(selector, fallbackTag = "div") {
 
 const textFor = (step) => {
   if (step.text) return Array.isArray(step.text) ? step.text[0] : step.text;
-  if (step.textRe) return step.textRe.replace(/\.\*|\.\+/g, " 1 permission").replace(/\(\?:[^)]*\)\?/g, "").replace(/[\\^$()?]/g, "").trim();
+  if (step.textRe) {
+    return step.textRe.replace(/\.\*|\.\+/g, " 1 permission").replace(/\(\?:[^)]*\)\?/g, "").replace(/[\\^$()?]/g, "")
+      .trim();
+  }
   return null;
 };
 
@@ -227,12 +262,23 @@ function mockDashboard(v1, key) {
   const trace = [];
   const win = { location: { href: v1.startUrl } };
   const createUrl = fromResponse ? read.urlPrefix.replace(/\/$/, "") + "/create" : null;
-  win.fetch = async (url) => fakeResponse(url === createUrl
-    ? { status: 200, contentType: "application/json", body: JSON.stringify({ result: { id: "row1", value: key, preview: key.slice(0, 8) + "..." } }) }
-    : { status: 404, body: "" });
+  win.fetch = async (url) =>
+    fakeResponse(
+      url === createUrl
+        ? {
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ result: { id: "row1", value: key, preview: key.slice(0, 8) + "..." } }),
+        }
+        : { status: 404, body: "" },
+    );
   net.install(win);
   const firstClick = steps.findIndex((s) => s.action === "click");
-  const body = ["body", ["h1", "API keys"], ["div", { id: "page" }], ["div", { role: "dialog", id: "dlg", "aria-label": "Create" }]];
+  const body = ["body", ["h1", "API keys"], ["div", { id: "page" }], ["div", {
+    role: "dialog",
+    id: "dlg",
+    "aria-label": "Create",
+  }]];
   const doc = mini.install(body, { url: v1.startUrl });
   const pageEl = doc.querySelector("#page"), dlg = doc.querySelector("#dlg");
   const els = [];
@@ -249,15 +295,34 @@ function mockDashboard(v1, key) {
     else if (st.action === "select") {
       // the recipe's own option labels (first alternative wins), after a decoy option the recipe must not pick
       const want = Array.isArray(st.option) ? st.option : st.option ? [st.option] : [];
-      tree = ["select", elementFor(st.selector)[1], ["option", "Choose one"], ...want.map((o) => ["option", o]), ...(want.length ? [] : [["option", "b"]])];
+      tree = [
+        "select",
+        elementFor(st.selector)[1],
+        ["option", "Choose one"],
+        ...want.map((o) => ["option", o]),
+        ...(want.length ? [] : [["option", "b"]]),
+      ];
     } else if (st.action === "checkPerms") {
       // one labelled checkbox per allowed perm; the first one that isn't a default starts ticked (it must be unticked)
       const allowed = v1.permsAllowed || [], dflt = v1.perms || [];
       const pre = allowed.find((p) => !dflt.includes(p));
-      tree = ["div", { class: "perm-list" }, ...allowed.map((p, k) =>
-        ["label", ["input", { type: "checkbox", id: `perm-${i}-${k}`, ...(p === pre ? { checked: "" } : {}) }], p])];
+      tree = [
+        "div",
+        { class: "perm-list" },
+        ...allowed.map((
+          p,
+          k,
+        ) => [
+          "label",
+          ["input", { type: "checkbox", id: `perm-${i}-${k}`, ...(p === pre ? { checked: "" } : {}) }],
+          p,
+        ]),
+      ];
     }
-    if (!tree) { els.push(null); return; }
+    if (!tree) {
+      els.push(null);
+      return;
+    }
     tree[1] = { ...tree[1], "data-step": String(i) };
     if (i > 0) tree[1].hidden = "";
     const el = mini.build(tree);
@@ -267,7 +332,9 @@ function mockDashboard(v1, key) {
     // the later step's exact "Create" click (qdrant, doppler)
     const containsLater = st.action === "click" && textFor(st) &&
       steps.some((s2, j) => j > i && textFor(s2) && String(textFor(st)).includes(String(textFor(s2))));
-    const again = (st.action === "click" && textFor(st) && steps.some((s2, j) => j > i && textFor(s2) === textFor(st))) || containsLater;
+    const again = (st.action === "click" && textFor(st) && steps.some((s2, j) =>
+      j > i && textFor(s2) === textFor(st)
+    )) || containsLater;
     const inDialog = i > firstClick && firstClick >= 0 && !again;
     (inDialog ? dlg : pageEl).append(el);
     if (inDialog && st.action === "click" && textFor(st)) labels.add(textFor(st));
@@ -290,19 +357,32 @@ function mockDashboard(v1, key) {
     dlg.append(el);
     return el;
   });
-  const next = (i) => { for (let j = i + 1; j < steps.length; j++) if (els[j]) { els[j].removeAttribute("hidden"); if (steps[j].action !== "readKey") return; } };
+  const next = (i) => {
+    for (let j = i + 1; j < steps.length; j++) {
+      if (els[j]) {
+        els[j].removeAttribute("hidden");
+        if (steps[j].action !== "readKey") return;
+      }
+    }
+  };
   // A step between the mint and readKey (Clerk: the emailed code is typed first) means the key only appears once
   // that last step has acted; an earlier appearance would be on the page when the step's doStep takes its baseline.
   let lastAfterMint = -1;
   const readAt = steps.findIndex((x) => x.action === "readKey");
-  steps.forEach((st, j) => { if (j > mintAt && (readAt < 0 || j < readAt) && els[j]) lastAfterMint = j; });
-  const showKey = () => dlg.append(mini.build(["div", ["p", "Save this key, it is shown once"], ["code", { id: "newkey" }, key]]));
+  steps.forEach((st, j) => {
+    if (j > mintAt && (readAt < 0 || j < readAt) && els[j]) lastAfterMint = j;
+  });
+  const showKey = () =>
+    dlg.append(mini.build(["div", ["p", "Save this key, it is shown once"], ["code", { id: "newkey" }, key]]));
   steps.forEach((st, i) => {
     const el = els[i];
     if (!el) return;
     if (st.action === "checkPerms") {
       for (const box of el.querySelectorAll("input[type=checkbox]")) {
-        box.addEventListener("click", () => { trace.push(`perm:${i}:${box.closest("label").innerText.trim()}=${box.checked ? "on" : "off"}`); next(i); });
+        box.addEventListener("click", () => {
+          trace.push(`perm:${i}:${box.closest("label").innerText.trim()}=${box.checked ? "on" : "off"}`);
+          next(i);
+        });
       }
       return;
     }
@@ -318,7 +398,11 @@ function mockDashboard(v1, key) {
         next(i);
       });
     } else {
-      el.addEventListener("change", () => { trace.push(`${st.action}:${i}=${el.value}`); if (i === lastAfterMint && !fromResponse) showKey(); next(i); });
+      el.addEventListener("change", () => {
+        trace.push(`${st.action}:${i}=${el.value}`);
+        if (i === lastAfterMint && !fromResponse) showKey();
+        next(i);
+      });
     }
   });
   if (steps[0] && steps[0].action === "readKey") next(-1);
@@ -333,4 +417,18 @@ const fakeKeyFor = (v1) => {
   return prefix + "fake0".repeat(10);
 };
 
-module.exports = { engine, KR6, mini, tick, expand, loadRecording, RECORDINGS, openRecording, replayV1, replayV2, mockDashboard, fakeKeyFor, applyPerms };
+module.exports = {
+  engine,
+  KR6,
+  mini,
+  tick,
+  expand,
+  loadRecording,
+  RECORDINGS,
+  openRecording,
+  replayV1,
+  replayV2,
+  mockDashboard,
+  fakeKeyFor,
+  applyPerms,
+};

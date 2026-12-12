@@ -70,6 +70,7 @@ export const CHECK_HOSTS: readonly string[] = [
   "us.i.posthog.com",
   "api.dev.runwayml.com",
   "api.figma.com",
+  "synap402.com",
   "api.render.com",
   "api.weatherapi.com",
   "api.workos.com",
