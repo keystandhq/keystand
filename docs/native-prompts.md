@@ -74,7 +74,7 @@ extension.
 | `beforeunload`, `chrome.tabs.remove` | same | tab stays open | same | Leave if Keystand closes it | yes |
 | `window.open` blocked | none (omnibox icon) | ok, `null` returned | `Page.windowOpen` | `sso_popups` rule (existing) | yes (`contentSettings.popups` allow → opened) |
 | `<input type=file>`, `showOpen/Save/DirectoryPicker` | OS picker (tab-modal sheet on macOS) | ok (headless: AbortError) | `Page.fileChooserOpened` | intercepted, never answered, stop | yes |
-| geolocation, notifications, camera, microphone, clipboard-read, MIDI, persistent-storage | bubble | ok (headless denies at once) | nothing | nothing needed: the page stays drivable | liveness only |
+| geolocation, notifications, camera, microphone, clipboard-read, MIDI, persistent-storage | bubble | ok (headless denies at once; visible: pending, page drivable) | nothing | nothing needed: the page stays drivable | visible pass |
 | `getDisplayMedia` | tab-modal picker | ok, pending; real clicks dropped, scripted clicks work | nothing | watchdog not triggered; a run fails on its next step | yes (probe: script only) |
 | WebUSB / serial / HID / Bluetooth choosers | bubble | ok, pending | nothing (`DeviceAccess` is not allowed to extensions) | nothing needed | liveness only |
 | fullscreen | toast | ok, entered without a prompt | nothing | nothing needed (`contentSettings.fullscreen` is a no-op now) | yes |
@@ -86,7 +86,7 @@ extension.
 | certificate error | interstitial | scripts refused ("showing error page") | nothing (`Security` is not allowed to extensions) | watchdog: stop `error-page`, never bypass | yes |
 | `registerProtocolHandler` | bubble | ok | nothing | nothing needed | liveness only |
 | external protocol link (`custom://`, `mailto:`) | tab-modal dialog | ok | navigation started, then nothing | nothing needed | liveness only |
-| `window.print()` | tab-modal print preview; in a headed Chrome the script blocks until it closes | ok (headless returns at once) | nothing | watchdog would stop `unresponsive` | no |
+| `window.print()` | renderer: print preview blocks the page (visible pass), not closed by a tab switch | headless returns at once; visible: hangs | nothing | watchdog stops `unresponsive` | visible pass |
 | `<select>`, date and colour pickers | popup widget (macOS: native menu / panel) | ok | nothing | nothing needed | liveness only |
 | PWA install | omnibox | no `beforeinstallprompt` on the lab host | nothing | nothing needed | n/a |
 | WebAuthn create | tab-modal dialog | ok, pending; real clicks dropped | nothing (`WebAuthn.enable` works but would replace the user's authenticators: not used) | passkeys are the human's (hard limit) | yes |
@@ -160,25 +160,34 @@ selector, external-protocol dialog, screen-share picker, WebAuthn, print preview
 under the non-modal ones, cancel what CDP lets it cancel, detect the rest and hand the tab to the human with a clear
 message. Bubbles left over from a run stay on the human's screen until they dismiss them or the tab navigates.
 
-## Still needs a visible-window run (maintainer, later)
+## Visible-window pass (2026-12-12)
 
-Headless doesn't draw native UI, and it answers permission requests and the print call at once. Unverified until a
-headed run:
+`tests/e2e/native/visible.js` (`npm run visible`, macOS): Playwright's Chromium launched in the background with
+`open -g -n -a "<…/Google Chrome for Testing.app>" --args --user-data-dir=<temp> --remote-debugging-port=<free>
+--load-extension=<lab copy> about:blank`, driven over CDP through the extension's worker only, `lsappinfo front`
+compared before the launch and after every case (the pass stops at the first change), closed with `Browser.close`,
+then anything naming the temp profile killed. One run, 14 cases, bare and with a `contentSettings` block rule:
+focus never moved (but the front app was `loginwindow` throughout, i.e. the screen was locked, so this says little
+about stealing focus from an app in use), leak check clean.
 
-- Permission bubbles: that the page stays drivable while one is drawn (expected: yes, `PermissionRequestManager` is
-  non-modal) and whether a `contentSettings` block rule for the run's origin keeps the bubble from appearing
-  (expected: yes for `location`, `notifications`, `camera`, `microphone`, `clipboard`; that is why no per-run preset was
-  added: unproven, and nothing in a run needs it).
-- `window.print()`: expected to block the page until print preview closes (renderer hang → watchdog `unresponsive`).
-- HTTP auth and external-protocol dialogs: expected tab-modal (scripts run, real input dropped).
-- Download bubble, "multiple downloads" prompt, dangerous-download warning, password-save bubble, Translate bar,
-  autofill dropdown (needs a saved address).
+| Case | Visible result |
+|---|---|
+| notifications, camera, clipboard-read | the request stays **pending** (the bubble is up); the page stays fully drivable, real clicks included. With a per-origin `contentSettings` **block** rule the request is denied at once, no bubble. |
+| geolocation | denied at once even bare (no location provider in the lab) |
+| `window.print()` | **renderer hang**: print preview blocks the page; the tab switch does not close it. The guard's watchdog stops the run `unresponsive`. |
+| HTTP Basic auth | Chrome's own error page in the tab (scripts refused); the guard's `Fetch.authRequired` catches it first |
+| external protocol | the page stays drivable; the debugger session is detached by the protocol launch ("Detached while handling command"), so a guard loses its attachment there (the watchdog still covers the tab) |
+| `getDisplayMedia`, WebAuthn | pending; scripted clicks work, **real clicks are dropped** (tab-modal `IgnoreInputEvents`) |
+| downloads (plain, several, risky type), password save, WebUSB chooser | the page stays fully drivable |
 
-How: after the headless work, launch Playwright's Chromium (never the installed Chrome) in the background with
-`open -g -n -a "<~/Library/Caches/ms-playwright/chromium-*/…/Google Chrome for Testing.app>" --args
---user-data-dir=<temp> --remote-debugging-port=<free> --load-extension=<lab copy> about:blank`, compare
-`lsappinfo front` before and after (focus must not move), drive it over CDP exactly as `native/matrix.js` does, close it
-with `Browser.close`, and kill anything still naming the temp profile.
+Not adopted: per-run `contentSettings` block rules. They do stop the permission bubbles, but no run needs that (a
+bubble never freezes the page), and CLAUDE.md's Chrome Web Store invariant is that `contentSettings.popups` is the
+only browser setting the extension changes.
+
+Still needs a human at a visible, unlocked screen (maintainer, later): whether launching or a bubble takes focus from
+an app in use; the download bubble's "multiple downloads" and dangerous-download prompts as drawn; the password-save
+bubble; the Translate bar (needs Google's service); the autofill dropdown (needs a saved address); what the HTTP auth
+dialog looks like when Chrome shows one instead of the error page.
 
 ## For the maintainer, on Old Mac
 

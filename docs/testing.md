@@ -192,4 +192,4 @@ cd tests/e2e && npm run matrix     # every case in pages.js, bare / guarded / wi
   reports anything still naming the profile folder: the guard tests fail and `matrix.js` exits 3 ("LEAK") if one
   survived.
 - Native bubbles are not drawn headless, and headless answers permission requests and `print()` at once: those rows
-  need a visible-window run ([native-prompts.md](native-prompts.md#still-needs-a-visible-window-run-maintainer-later)).
+  need the visible-window pass (`npm run visible`, macOS: launched in the background with `open -g`, focus checked after every case; [native-prompts.md](native-prompts.md#visible-window-pass-2026-12-12)).
