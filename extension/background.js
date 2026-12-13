@@ -653,24 +653,11 @@ async function signInMagicLinkFetch(emailCode, domains) {
       return !!(t && (!t.url || t.url === "about:blank" || /^https:\/\/mail\.google\.com\//.test(t.url)));
     };
     let top = null;
-    let polls = 0;
     for (const deadline = Date.now() + 25000; Date.now() < deadline;) {
       await sleep(1200);
       if (!(await onGmail())) return { reason: "gmail-signed-out" };
-      polls += 1;
       top = await inSignIn(tab.id, null, signInGmailNewest).catch(() => null);
       if (top && top.rows) break;
-      if (polls === 4) {
-        const dbg = await inSignIn(tab.id, null, () => ({
-          url: String(location.href || "").slice(0, 80),
-          bodyLen: String((document.body && document.body.textContent) || "").length,
-          trs: document.querySelectorAll("tr").length,
-          zA: document.querySelectorAll("tr.zA").length,
-          divLinks: document.querySelectorAll("div[role='link']").length,
-          title: String((document.title || "")).slice(0, 60),
-        })).catch(() => null);
-        if (dbg && dbg.zA === 0) return { reason: `no-email [trs=${dbg.trs} zA=${dbg.zA} links=${dbg.divLinks} len=${dbg.bodyLen} title=${dbg.title}]`, dbg }; // TEMP diagnostic
-      }
     }
     if (top && !top.rows && top.signedIn === false) return { reason: "gmail-signed-out" };
     const why = signInMagicMessage(top, cfg);
@@ -3301,13 +3288,12 @@ async function handleNextJob(job, trace = null) {
         // need-link: signInPage checked policy magic_links and this session's named sender (--email-from); the
         // emailed sign-in link is read from the profile's own Gmail and opened in this session's tab - the same
         // flow the get job's runSignin uses (docs/agent-sign-in.md, drive edition)
-        log.push({ route: "magic-link", outcome: "fetch-start", reason: `armed=${armedMagic} ok=${ok}` });
         if (!ok && armedMagic) {
           // the email takes a few seconds to land: poll like the job's runSignin loop
           let m = null;
           for (let i = 0; i < 6 && !(m && m.url); i++) {
             if (i) await sleep(5000);
-            m = await signInMagicLinkFetch(s.signIn.emailCode, s.domains).catch((e) => ({ reason: "page-error", dbg: { err: String(e).slice(0, 80) } }));
+            m = await signInMagicLinkFetch(s.signIn.emailCode, s.domains).catch(() => ({ reason: "page-error" }));
           }
           if (m && m.url) {
             await chrome.tabs.update(t.id, { url: m.url, active: true }); // the session's own tab, never a new one
