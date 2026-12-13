@@ -573,7 +573,8 @@ var KR6 = (() => {
   function gmailSearchUrl(o) {
     const epoch = Math.floor(Date.now() / 1e3) - numInRange(o.sinceMinutes, 1, 120, 15) * 60;
     const q = [
-      "in:anywhere",
+      "in:inbox",
+      "-in:spam",
       "-in:trash",
       `after:${epoch}`
     ];
@@ -646,10 +647,18 @@ var KR6 = (() => {
     }
     return pick;
   }
+  function senderMatches(email, from) {
+    const e = String(email ?? "").trim().toLowerCase(), f = String(from ?? "").trim().toLowerCase().replace(/^@/, "");
+    if (!e || !f || !/^[^@\s]+@[^@\s]+$/.test(e)) return false;
+    if (f.includes("@")) return e === f;
+    const host = e.split("@")[1];
+    if (!f.includes(".")) return host.split(".").slice(-2)[0] === f && host.includes(".");
+    return host === f || host.endsWith("." + f);
+  }
   function pickGmailRow(rows, o) {
     const list = Array.isArray(rows) ? rows : [];
     const from = String(o.from ?? "").trim().toLowerCase();
-    const i = from ? list.findIndex((r) => String(r?.email || "").toLowerCase().includes(from) || String(r?.text || "").toLowerCase().includes(from)) : list.length ? 0 : -1;
+    const i = from ? list.findIndex((r) => senderMatches(r?.email, from)) : list.length ? 0 : -1;
     if (i < 0) return -1;
     const at = list[i].at;
     const now = typeof o.now === "number" ? o.now : Date.now();

@@ -174,8 +174,8 @@ Rules (enforced and tested in both builds):
 - <a id="finding-the-codes-sender"></a>**Finding the code's sender** (2026-12-08, Kimi: the real sender was neither
   of the obvious domains). When the recipe/`--email-from` names no sender, or the named sender's search shows no code,
   and this run itself pressed the site's send-code button (no press, no search: `no-code`), the profile's own Gmail
-  search page opens in a background tab: `in:anywhere -in:trash after:<the press, epoch seconds, minus 5>` (Spam
-  included, no `from:`), reloaded now and then for about a minute. Only the result rows are read (`signInGmailRows`:
+  search page opens in a background tab: `in:inbox -in:spam -in:trash after:<the press, epoch seconds, minus 5>` (Spam
+  is never searched, no `from:`; a code that lands in Spam is not read, and the run stops with `no-code`), reloaded now and then for about a minute. Only the result rows are read (`signInGmailRows`:
   sender address and name, subject, list snippet, date); no message is opened and nothing in Gmail is clicked. A row
   counts when its date (Gmail's title, minutes only) is in the press's minute or later, at most 5 minutes after the
   press (an undated row never counts), and its sender name, sender address or subject names the site: the site's name

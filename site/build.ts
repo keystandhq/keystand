@@ -83,8 +83,8 @@ export const PROPS: { tag: string; h: string; p: string; video: string; label: s
   },
   {
     tag: "Trust",
-    h: "A trusted, transparent tool for fetching your API keys.",
-    p: "Raw browser navigation and black box tools put your API keys at risk. Keystand is a trusted, open-source, programmatic tool to fetch and manage your keys.",
+    h: "An open-source tool for fetching your API keys.",
+    p: "Raw browser navigation and black box tools put your API keys at risk. Keystand is open source, so you can read what it does, and its recipes are declarative data you can inspect.",
     video: "never-see-a-key",
     label: "A developer asks if Keystand is malware; the agent runs the Keystand security check and 32 checks pass.",
     what: "Watch the video to learn more about Keystand and its principles of transparency and open source.",
@@ -141,9 +141,9 @@ async function readJson(path: string): Promise<Obj | null> {
 }
 
 const LEVEL: Record<string, string> = {
-  lifecycle: "full lifecycle (created, reused and revoked a real key)",
-  minted: "created a real key",
-  canary: "replayed up to the create button",
+  lifecycle: "Lifecycle tested",
+  minted: "Steps tested",
+  canary: "Steps tested",
 };
 
 /** Reviewed by a human (swarm drafts arrive as review: "pending": built, but noindex and unlisted). */
@@ -552,28 +552,26 @@ function tagsOf(p: Page): string[] {
   return hits.sort((a, b) => a[0] - b[0]).map((h) => h[1]).slice(0, 4);
 }
 
-/** What Keystand can do on this site, from the recipe's verified level: sign up and sign in once there is a recipe,
- * create the key once a real key was made, rotate and revoke once the full lifecycle was proven. */
-function does(p: Page): { rows: [string, boolean][]; note: string } {
+/** The neutral label for a recipe's level (docs/safety-labels.md): what was tested, on which domains, on the recipe's
+ * own test date (never a docs date), and what that does NOT mean. No ticks, no "verified". */
+function mark(p: Page): { label: string; scope: string; not: string } | null {
   const f = facts(p);
   const lvl = f.level;
-  const on = !!lvl, made = lvl === "minted" || lvl === "lifecycle", full = lvl === "lifecycle";
-  const rows: [string, boolean][] = [
-    ["Sign up", on],
-    ["Sign in", on],
-    ["Create key", made],
-    ["Rotate key", full],
-    ["Revoke key", full],
-  ];
-  const when = "";
-  const note = full
-    ? `Checked end to end on a real ${short(p)} account${when}: a key created, reused and revoked.`
+  if (!lvl) return null;
+  const doms = ((p.recipe?.domains ?? []) as string[]).join(", ");
+  const scope = `${f.verifiedAt ? `${f.verifiedAt} ` : ""}${doms ? `on ${doms}` : ""}`.trim();
+  const not = lvl === "lifecycle"
+    ? `Keystand created, reused and revoked a test key. This does NOT mean Keystand reviewed ${
+      short(p)
+    }'s security, privacy, pricing, ownership or terms of service.`
     : lvl === "minted"
-    ? `A real key was created${when}. Rotating and revoking aren't checked on ${short(p)} yet.`
-    : lvl === "canary"
-    ? `Replayed up to the create button${when}, not yet created end to end.`
-    : "";
-  return { rows, note };
+    ? `Keystand created one key without testing revoke. This does NOT mean revoke works, or that ${
+      short(p)
+    } is safe, honest or allows automation.`
+    : `Keystand tested the dashboard steps up to key creation. This does NOT mean a key was created or revoked, or that ${
+      short(p)
+    } is safe, honest or allows automation.`;
+  return { label: LEVEL[lvl], scope, not };
 }
 
 function renderPage(p: Page, all: Page[]): string {
@@ -640,24 +638,13 @@ function renderPage(p: Page, all: Page[]): string {
   const paid = pricedFrom(p);
   const limits = [d.pricing?.note, d.rateLimits?.value].filter(Boolean).map((x) => inline(String(x))).join(" ");
 
-  const dz = does(p);
-  const doesBox = `<aside class="does" data-reveal-does aria-label="What ${BRAND} does on ${esc(short(p))}">
-  <h2>${BRAND} capabilities on ${esc(short(p))}</h2>
-  <ul class="ticks track">${
-    dz.rows.map(([t, ok]) =>
-      `<li class="${ok ? "on" : "off"}"><span class="mk" aria-hidden="true">${ok ? "✓" : "–"}</span>${
-        esc(t)
-      }<span class="sr"> (${ok ? "supported" : "not checked yet"})</span></li>`
-    ).join("")
-  }</ul>
-  ${dz.note ? `<p class="does-note">${esc(dz.note)}</p>` : ""}
-  ${
-    f.verifiedAt ?? f.checked
-      ? `<p class="does-meta">Last verified <time datetime="${esc(f.verifiedAt ?? f.checked)}">${
-        esc(f.verifiedAt ?? f.checked)
-      }</time></p>`
-      : ""
-  }
+  const mk = mark(p);
+  const doesBox = `<aside class="does" aria-label="What ${BRAND} tested on ${esc(short(p))}">
+  <h2>${mk ? esc(mk.label) : "No tested recipe yet"}</h2>
+  ${mk && mk.scope ? `<p class="does-meta">${esc(mk.scope)}</p>` : ""}
+  <p class="does-note">${
+    mk ? esc(mk.not) : `${BRAND} has not tested steps for ${esc(short(p))} yet, and has not reviewed the site.`
+  } <a href="/docs/concepts/safety-labels/">What the labels mean</a></p>
 </aside>`;
 
   const tags = tagsOf(p);
@@ -917,7 +904,11 @@ function renderMd(p: Page, all: Page[]): string {
     ...(d.pricing?.note ? [`- Limits: ${d.pricing.note}`] : []),
     ...(d.rateLimits?.value ? [`- Rate limits: ${d.rateLimits.value}`] : []),
     ...(docs ? [`- Official docs: ${docs}`] : []),
-    `- Last verified: ${f.verifiedAt ?? f.checked ?? "not yet"}${f.level ? ` (recipe: ${LEVEL[f.level]})` : ""}`,
+    ...(() => {
+      const m = mark(p);
+      return [`- Recipe: ${m ? `${m.label}${m.scope ? ` (${m.scope})` : ""}. ${m.not}` : "no tested recipe yet"}`];
+    })(),
+    ...(f.checked ? [`- Pricing and limits last read from the site's own pages: ${f.checked}`] : []),
     "",
     `## Use the ${short(p)} API`,
     "",
@@ -1117,7 +1108,7 @@ function renderFreeHtml(pages: Page[]): string {
     <h1>Free API keys, compared</h1>
     <p class="lede">${freeN} of the ${total} sites below have a free tier; ${cardBit}. Each row links to that site's page: what the API does, pricing, limits and the one command that gets the key.</p>
   </header>
-  <div class="table-wrap"><table><thead><tr><th>Site</th><th>Free tier</th><th>Card needed</th><th>Paid from</th><th>Env var</th><th>Checked</th></tr></thead><tbody>${
+  <div class="table-wrap"><table><thead><tr><th>Site</th><th>Free tier</th><th>Card needed</th><th>Paid from</th><th>Env var</th><th>Pricing read</th></tr></thead><tbody>${
     rows.map((p) => {
       const f = facts(p);
       return `<tr><td><a href="/get/${p.site}/">${esc(short(p))}</a></td><td>${cell(f.pricing.freeTier)}</td><td>${
@@ -1287,7 +1278,7 @@ export async function build(out = OUT): Promise<string[]> {
               envVar: f.env,
               freeTier: f.pricing.freeTier ?? null,
               cardRequired: f.pricing.cardRequired ?? null,
-              verified: f.level ? { level: f.level, at: f.verifiedAt } : null,
+              tested: f.level ? { level: f.level, label: LEVEL[f.level], at: f.verifiedAt } : null,
               get: `${CLI} get ${p.site}`,
             }];
           }),
@@ -1327,7 +1318,7 @@ export async function build(out = OUT): Promise<string[]> {
       "",
       "## Data",
       "",
-      `- [All sites as JSON](${SITE_URL}/get/index.json): env var, free tier, verification date, the get command`,
+      `- [All sites as JSON](${SITE_URL}/get/index.json): env var, free tier, recipe test date, the get command`,
       "",
       "## Docs",
       "",
@@ -1336,7 +1327,7 @@ export async function build(out = OUT): Promise<string[]> {
       `- [For agents](${SITE_URL}/docs/agents/): the rules, exit codes, the skill and MCP.`,
       ...guideLinks().filter(([, u]) => u !== "/docs/agents/").map(([t, u, d]) => `- [${t}](${SITE_URL}${u}): ${d}`),
       "",
-      "## Is it safe?",
+      "## Checking Keystand",
       "",
       `- [How to audit Keystand](${SITE_URL}/llms-audit.txt): what to check in the source, what to run (read-only), and the answer format. Verify the claims, don't trust them.`,
       `- [Security claims](${SITE_URL}/security/claims.json): every safety claim with the files and tests that prove it and its known caveats.`,

@@ -181,7 +181,7 @@ Deno.test("homepage: the HERO_LINES headline, bold not italic, three value props
       const h of [
         "Don&#39;t let API keys be your bottleneck.",
         "Manage your keys securely, from fetching to rotation to revoking.",
-        "A trusted, transparent tool for fetching your API keys.",
+        "An open-source tool for fetching your API keys.",
       ]
     ) {
       assert(home.includes(`<h2>${h}</h2>`), `value prop: ${h}`);
@@ -589,10 +589,9 @@ Deno.test("icons on key pages and home chips: local, decorative, sized; no page 
     }
   }));
 
-Deno.test("key page: 'What is X?' first, topic tags, the Keystand tick list follows the recipe's verified level, old /keys/ URLs redirect", () =>
+Deno.test("key page: 'What is X?' first, topic tags, a neutral safety label that follows the recipe's level (no ticks, no 'verified'), old /keys/ URLs redirect", () =>
   withSite(async (out, files) => {
-    const ticks = (html: string) =>
-      (html.match(/<li class="(on|off)"><span class="mk"/g) ?? []).map((m) => m.includes('"on"'));
+    const label = (html: string) => html.match(/<aside class="does"[^>]*>\s*<h2>([^<]*)<\/h2>/)?.[1];
     for (const rel of keyPages(files)) {
       const site = rel.split("/")[1];
       const html = await read(out, rel);
@@ -602,20 +601,31 @@ Deno.test("key page: 'What is X?' first, topic tags, the Keystand tick list foll
         `${site}: the description comes before the command`,
       );
       assert(!html.includes("Time to a key"), `${site}: no "time to a key" row`);
-      assert(ticks(html).length === 5, `${site}: five ticks (sign up, sign in, create, rotate, revoke)`);
-      assert(/<p class="does-meta">Last verified <time/.test(html), `${site}: last verified in the capability card`);
+      const l = label(html);
+      assert(
+        ["Lifecycle tested", "Steps tested", "No tested recipe yet"].includes(l ?? ""),
+        `${site}: a neutral label, got ${l}`,
+      );
+      assert(
+        /<p class="does-note">[^<]*(does NOT mean|has not tested)/.test(html),
+        `${site}: says what it does not mean`,
+      );
+      assert(!/Last verified/i.test(html) && !html.includes('class="mk"'), `${site}: no last-verified line, no ticks`);
+      assert(!/>\s*(Verified|Trusted|Vetted|Safe)\s*</i.test(html), `${site}: no endorsement words`);
+      assert(!/\b(a trusted|trusted,|verified API|safe API)\b/i.test(html), `${site}: no trust claims`);
     }
     const lvl = async (site: string) =>
       JSON.parse(await Deno.readTextFile(new URL(`../../recipes/${site}.json`, import.meta.url))).verified?.level;
     const air = await read(out, "get/airtable/index.html");
     assertEquals(await lvl("airtable"), "lifecycle");
-    assertEquals(ticks(air), [true, true, true, true, true]);
+    assertEquals(label(air), "Lifecycle tested");
+    assert(/<p class="does-meta">\d{4}-\d{2}-\d{2} on /.test(air), "the recipe's own test date and its domains");
     assert(air.includes("<li>Relational database</li>"), "tags come from the site's own description");
     const apify = await read(out, "get/apify/index.html");
     assertEquals(await lvl("apify"), "minted");
-    assertEquals(ticks(apify), [true, true, true, false, false]);
+    assertEquals(label(apify), "Steps tested");
     const none = await read(out, "get/algolia/index.html");
-    assertEquals(ticks(none), [false, false, false, false, false]);
+    assertEquals(label(none), "No tested recipe yet");
     assert(none.includes("No recipe for Algolia yet"), "no recipe says so");
     const redirects = await read(out, "_redirects");
     assert(redirects.includes("/keys/* /get/:splat 301"), "old key-page URLs redirect to /get/");

@@ -673,7 +673,9 @@ function pages(sites: number): DocPage[] {
       }Put <code>dist/</code> on your <code>PATH</code>.</li>
 <li>Start the helper and leave it running. It listens on 127.0.0.1 only.${pre(`${CLI} serve`)}</li>
 <li>Load the extension in your main Chrome profile, the one where you're logged in to things: open <code>chrome://extensions</code>, turn on Developer mode, click <strong>Load unpacked</strong> and pick the <code>extension/</code> folder.</li>
-<li>Run setup once. It pairs the extension (type the code its popup shows), lets you keep the safe approvals or trust agents more, and offers to let Claude Code run <code>${CLI}</code> without asking each time.${pre(`${CLI} setup`)}</li>
+<li>Run setup once. It pairs the extension (type the code its popup shows), lets you keep the safe approvals or trust agents more, and offers to let Claude Code run <code>${CLI}</code> without asking each time.${
+        pre(`${CLI} setup`)
+      }</li>
 <li>Check everything.${pre(`${CLI} doctor`)}</li>
 </ol>
 <p class="note">By installing, you agree to the <a href="/terms/">Terms</a>. Provided as is, without warranty.</p>
@@ -796,6 +798,21 @@ ${pre(`<span class="t-dim">$</span> ${CLI} get groq --to op:vault=Dev\n<span cla
           ], set) +
             mdSections("docs/cli.md", ["Settings"], set);
         })() + from("docs/settings.md", "docs/agent-sign-in.md", "docs/cli.md"),
+    },
+    {
+      path: "concepts/safety-labels",
+      nav: "Safety labels",
+      section: "Security",
+      title: "What the safety labels mean",
+      desc:
+        `The plain labels on each site page (lifecycle tested, steps tested, local or unreviewed, blocked): what each one tested, what it does not mean, how it is earned and lost, and what ${BRAND} never claims.`,
+      body: () =>
+        `<p class="lede">Each site page shows one label for its recipe: what ${BRAND} tested, where and when. It never says a site is good.</p>` +
+        mdSections("docs/safety-labels.md", [
+          "The labels",
+          "How a label is earned and lost",
+          "What Keystand never claims",
+        ]) + from("docs/safety-labels.md"),
     },
     {
       path: "telemetry",

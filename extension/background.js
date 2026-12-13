@@ -676,14 +676,14 @@ async function signInMagicLinkFetch(emailCode, domains) {
 }
 
 // The emailed code when no sender is named (docs/agent-sign-in.md "Finding the code's sender"): the profile's own
-// Gmail search page in a background tab (in:anywhere, Spam included; after: the send-code press), its result rows
+// Gmail search page in a background tab (in:inbox, never Spam or Trash; after: the send-code press), its result rows
 // read again until a message that names the site arrives (about a minute, the search reloaded now and then), then
 // signInCodeSender decides: {code, sender (a domain)} or {reason}. No message is opened and nothing in Gmail is
 // clicked; the rows never leave this function (never logged, posted or returned), only the code and the domain.
 async function signInCodeDiscover(site, domains, sentAt, runTab) {
   if (!(await consented())) return { reason: "policy" }; // no Gmail before the person agreed to automation
   const after = Math.floor(sentAt / 1000) - 5; // a few seconds of clock skew; the row dates are checked again
-  const q = encodeURIComponent(`in:anywhere -in:trash after:${after}`).replace(/%20/g, "+").replace(/%3A/gi, ":");
+  const q = encodeURIComponent(`in:inbox -in:spam -in:trash after:${after}`).replace(/%20/g, "+").replace(/%3A/gi, ":");
   const tab = await chrome.tabs.create({ url: `https://mail.google.com/mail/u/0/#search/${q}`, active: false });
   try {
     let last = { reason: "no-code" };

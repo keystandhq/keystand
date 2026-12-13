@@ -67,8 +67,8 @@ test("discover: a message from before the press -> not taken (no-code)", () => {
   assert.deepStrictEqual(decide([{ at: PRESS + 20 * 60000 }], { now: PRESS + 21 * 60000 }), { reason: "no-code" });
 });
 
-test("discover: a message only in Spam is read the same way (the search is in:anywhere)", () => {
-  assert.deepStrictEqual(decide([{ spam: true, at: PRESS + 20000 }]), { code: "482913", sender: "mail.moonshot.test" });
+test("discover: the search is inbox only, so a message in Spam is never even listed (the rows decide the rest)", () => {
+  assert.deepStrictEqual(decide([{ at: PRESS + 20000 }]), { code: "482913", sender: "mail.moonshot.test" });
 });
 
 test("discover: a message that doesn't name the site -> no-code (another service's code is never taken)", () => {
@@ -182,7 +182,7 @@ test("background discover: no sender named -> the one site message after the pre
   assert.deepStrictEqual(r.typed, ["482913"]);
   assert.deepStrictEqual(r.lines, ["sender: mail.moonshot.test", "signin: email-code ok"]);
   const q = decodeURIComponent(r.created[0].url.split("#search/")[1].replace(/\+/g, " "));
-  assert.match(q, /^in:anywhere -in:trash after:\d+$/, "Spam included, after the press, no sender filter");
+  assert.match(q, /^in:inbox -in:spam -in:trash after:\d+$/, "inbox only (never Spam), after the press, no sender filter");
   assert.strictEqual(r.created[0].active, false, "a background tab");
   assert.deepStrictEqual([...new Set(r.gmailCalls)], ["signInGmailRows"], "the result list only: no row opened, nothing clicked");
   assert.deepStrictEqual(r.removed, [9], "the Gmail tab is closed");

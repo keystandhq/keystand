@@ -246,18 +246,19 @@ const numInRange = (v: unknown, lo: number, hi: number, dflt: number): number =>
 // ONLY the extracted code. Never the body, never typed anywhere by itself; multi-account = one Chrome
 // profile per Gmail, or the account index u/0..9 within a profile.
 
-/** The Gmail search URL for recent messages (newest first). Spam too: first-time senders of verification
- *  mail often land there. `after:` takes epoch seconds — newer_than: has no minutes unit, and an invalid
- *  value matches nothing. Pure. */
+/** The Gmail search URL for recent messages (newest first). Inbox only, never Spam or Trash: a spam folder is
+ *  where anyone can drop a message that names the site. `after:` takes epoch seconds — newer_than: has no
+ *  minutes unit, and an invalid value matches nothing. Pure. */
 export function gmailSearchUrl(o: { from?: string; sinceMinutes?: number; u?: number }): string {
   const epoch = Math.floor(Date.now() / 1000) - numInRange(o.sinceMinutes, 1, 120, 15) * 60;
-  const q = ["in:anywhere", "-in:trash", `after:${epoch}`];
+  const q = ["in:inbox", "-in:spam", "-in:trash", `after:${epoch}`];
   const from = String(o.from ?? "").trim();
   if (from) {
     // Gmail's from: matches the exact @domain, so subdomain senders (authorization.betterstack.com)
     // never match the apex (from:betterstack.com). Search the site's own term (the root label)
-    // across from/subject/body instead - the message check still verifies the row's sender is on
-    // the site's domain and the link is on the recipe's domains, so the anti-phishing gate holds.
+    // across from/subject/body instead. That is only a narrowing: pickGmailRow then requires the row's
+    // sender address to be exactly the recipe's address or that domain (or a subdomain), never a substring,
+    // and the link must be on the recipe's domains, so the anti-phishing gate holds.
     const labels = from.replace(/^@/, "").split(".");
     const term = labels.length > 2 ? labels[labels.length - 2] : from;
     q.push(term);
@@ -328,6 +329,19 @@ export function extractGmailCode(text: string): string | null {
   return pick;
 }
 
+/** Is the row's sender address the recipe's? `from` is an address (exact) or a domain (that domain or a subdomain of
+ *  it, never a substring: "evil-site.com" and "site.com.evil.io" are not "site.com"). The row's text never counts. */
+export function senderMatches(email: unknown, from: unknown): boolean {
+  const e = String(email ?? "").trim().toLowerCase(), f = String(from ?? "").trim().toLowerCase().replace(/^@/, "");
+  if (!e || !f || !/^[^@\s]+@[^@\s]+$/.test(e)) return false;
+  if (f.includes("@")) return e === f;
+  const host = e.split("@")[1];
+  // a bare site word ("clerk", as older recipes name it) is the sender domain's registrable label: clerk.com,
+  // accounts.clerk.dev; never evil-clerk.com or clerk.evil.io
+  if (!f.includes(".")) return host.split(".").slice(-2)[0] === f && host.includes(".");
+  return host === f || host.endsWith("." + f);
+}
+
 /** The search row to read: the first (newest) row from `from`, if it is within the last `sinceMinutes`
  *  (a row with no readable date passes: Gmail's after: search already bounded it). -1 when there is none:
  *  never an older message from the sender, never a message from anyone else. Pure. */
@@ -337,11 +351,7 @@ export function pickGmailRow(
 ): number {
   const list = Array.isArray(rows) ? rows : [];
   const from = String(o.from ?? "").trim().toLowerCase();
-  const i = from
-    ? list.findIndex((r) =>
-      String(r?.email || "").toLowerCase().includes(from) || String(r?.text || "").toLowerCase().includes(from)
-    )
-    : (list.length ? 0 : -1);
+  const i = from ? list.findIndex((r) => senderMatches(r?.email, from)) : (list.length ? 0 : -1);
   if (i < 0) return -1;
   const at = list[i].at;
   const now = typeof o.now === "number" ? o.now : Date.now();

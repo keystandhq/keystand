@@ -268,7 +268,7 @@ function signInGmailLinks() {
 
 // ---------------- emailed-code sender discovery (docs/agent-sign-in.md "Finding the code's sender") ----------------
 // No sender named (the recipe's signIn.emailCode.from, --email-from), or the named one showed no code: after this run
-// pressed the site's send-code button, the profile's own Gmail search page (in:anywhere, so Spam too; `after:` the
+// pressed the site's send-code button, the profile's own Gmail search page (in:inbox, never Spam or Trash; `after:` the
 // press) is read once more, rows only. Exactly one message received after the press, whose sender name/address or
 // subject names the site, with exactly one code-shaped token in its subject or list snippet, gives the code and its
 // sender's domain; anything else stops with a fixed reason. No message is opened, nothing is clicked in Gmail, and

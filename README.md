@@ -63,7 +63,7 @@ Recipes you teach Keystand yourself (`keystand learn`) stay on your computer and
   [docs/testing.md](docs/testing.md). Run `tools/test_quick.sh` while you work and `tools/test_full.sh` before you
   push; both fetch the recipes for you (`deno task recipes`).
 
-## Is it safe?
+## Checking Keystand
 
 Don't take our word for it. [AUDIT.md](AUDIT.md) tells you (or your AI agent) what to check, and `deno task audit`
 prints the evidence. To check that a download really came from us, see "Verifying Keystand" in

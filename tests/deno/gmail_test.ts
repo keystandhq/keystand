@@ -24,14 +24,14 @@ Deno.test("gmailSearchUrl: search terms, the account index, and the window", () 
   const epochOf = (u: string) => Number(/after:(\d+)/.exec(u.split("#search/")[1])![1]);
   const q = (u: string) => u.split("#search/")[1];
   assertEquals(gmailSearchUrl({}).split("#search/")[0], "https://mail.google.com/mail/u/0/");
-  assert(q(gmailSearchUrl({})).startsWith("in:anywhere+-in:trash+after:"));
+  assert(q(gmailSearchUrl({})).startsWith("in:inbox+-in:spam+-in:trash+after:"));
   assertEquals(
     q(gmailSearchUrl({ from: "clerk", sinceMinutes: 15 })).replace(/after:\d+/, "after:E"),
-    "in:anywhere+-in:trash+after:E+from:clerk",
+    "in:inbox+-in:spam+-in:trash+after:E+clerk",
   );
   assertEquals(
     q(gmailSearchUrl({ from: "no reply", sinceMinutes: 90, u: 2 })).replace(/after:\d+/, "after:E"),
-    "in:anywhere+-in:trash+after:E+from:no+reply",
+    "in:inbox+-in:spam+-in:trash+after:E+no+reply",
   );
   assertEquals(
     gmailSearchUrl({ from: "no reply", sinceMinutes: 90, u: 2 }).split("#search/")[0],
@@ -75,10 +75,27 @@ Deno.test("pickGmailRow: the newest row from the sender inside the window, else 
     { email: "donotreply@sender.example", text: "Sender code", at: now - 120000 },
     { email: "donotreply@sender.example", text: "Sender code", at: now - 3600000 },
   ];
-  assertEquals(pickGmailRow(rows, { from: "sender", sinceMinutes: 20, now }), 1);
-  assertEquals(pickGmailRow(rows, { from: "nobody", sinceMinutes: 20, now }), -1);
-  assertEquals(pickGmailRow([rows[2]], { from: "sender", sinceMinutes: 20, now }), -1); // too old
-  assertEquals(pickGmailRow([{ ...rows[2], at: null }], { from: "sender", sinceMinutes: 20, now }), 0); // no date: search decides
+  const F = "sender.example";
+  assertEquals(pickGmailRow(rows, { from: F, sinceMinutes: 20, now }), 1);
+  assertEquals(pickGmailRow(rows, { from: "nobody.example", sinceMinutes: 20, now }), -1);
+  assertEquals(pickGmailRow([rows[2]], { from: F, sinceMinutes: 20, now }), -1); // too old
+  assertEquals(pickGmailRow([{ ...rows[2], at: null }], { from: F, sinceMinutes: 20, now }), 0); // no date: search decides
+  // the sender is matched exactly on its domain: a substring, a lookalike or the body text never counts
+  const AT = String.fromCharCode(64);
+  const row = (email: string, text = "") => [{ email: email.replace("#", AT), text, at: now - 60000 }];
+  for (const bad of ["a#evil-sender.example", "a#sender.example.evil.io", "a#xsender.example", "sender.example"]) {
+    assertEquals(pickGmailRow(row(bad), { from: F, now }), -1, bad);
+  }
+  assertEquals(pickGmailRow(row("a#evil.io", "your sender.example code"), { from: F, now }), -1); // text mentions it
+  assertEquals(pickGmailRow(row("a#auth.sender.example"), { from: F, now }), 0); // a real subdomain
+  assertEquals(pickGmailRow(row("A#Sender.Example"), { from: "@sender.example", now }), 0);
+  // a bare site word is the sender domain's registrable label
+  assertEquals(pickGmailRow(row("a#mail.sender.example"), { from: "sender", now }), 0);
+  for (const bad of ["a#evil-sender.example", "a#sender.evil.io", "a#evil.io"]) {
+    assertEquals(pickGmailRow(row(bad), { from: "sender", now }), -1, bad);
+  }
+  assertEquals(pickGmailRow(row("a#sender.example"), { from: "a" + AT + "sender.example", now }), 0);
+  assertEquals(pickGmailRow(row("b#sender.example"), { from: "a" + AT + "sender.example", now }), -1);
   assertEquals(pickGmailRow([], { now }), -1);
 });
 
