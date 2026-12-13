@@ -164,6 +164,33 @@ function signInMagicMessage(top, cfg = {}) {
 
 // The links of that one message ([{href, text}]) -> {url} for exactly one https sign-in link on the recipe's
 // domains (or a subdomain of them), else {reason}. The same URL twice (a button and its plain-text copy) is one.
+// ESP click-trackers (brevo/sendgrid/mailchimp/klaviyo) wrap the real destination in a query
+// param: the visible href is the tracker's domain, the destination rides encoded in ?url= / ?u= /
+// ?dest= / the path. Decode up to two layers and return the https destination when it sits on the
+// site's domains - the domain gate then applies to the DESTINATION, not the tracker.
+function trackedDest(u, domains) {
+  const onDom = (s) => {
+    try {
+      const d = new URL(s);
+      if (d.protocol !== "https:" || d.username || d.password) return null;
+      const h = d.hostname.toLowerCase();
+      return (domains || []).some((x) => h === x || h.endsWith("." + x)) ? d : null;
+    } catch (_) { return null; }
+  };
+  const cands = [...u.searchParams.values()];
+  const mp = u.pathname.match(/https?(?:%3A|%3a|%3A|%3a)%2{1,2}/i);
+  if (mp) cands.push(u.pathname);
+  for (const raw of cands) {
+    let s = String(raw);
+    for (let i = 0; i < 2; i++) {
+      const d = onDom(s) || onDom(decodeURIComponent(s));
+      if (d) return { href: d.href, host: d.hostname.toLowerCase() };
+      try { s = decodeURIComponent(s); } catch (_) { break; }
+    }
+  }
+  return null;
+}
+
 function signInMagicPick(links, domains) {
   const LINKY = /(magic|sign[-_ ]?in|log[-_ ]?in|login|verif|confirm|auth|callback|passwordless|one[-_ ]?time|otp|token)/i;
   const BAD = /(unsub|preferences?|privacy|terms|help|support|reset|\bpassword\b|report|abuse|feedback|survey)/i;
@@ -175,15 +202,36 @@ function signInMagicPick(links, domains) {
     const text = String(l.text || "").slice(0, 200);
     if (!(LINKY.test(u.pathname) || LINKY.test(text)) || BAD.test(u.pathname) || BAD.test(text)) continue;
     const h = u.hostname.toLowerCase();
-    const onDomain = (domains || []).some((d) => h === d || h.endsWith("." + d));
+    let onDomain = (domains || []).some((d) => h === d || h.endsWith("." + d));
+    let href = u.href;
+    if (!onDomain) {
+      // the visible href may be the ESP's click tracker; the destination is what the domain gate means
+      const d = trackedDest(u, domains);
+      if (d) { href = d.href; onDomain = true; }
+    }
     const kind = u.protocol === "http:" ? "link-not-https"
       : (u.protocol !== "https:" || u.username || u.password || u.port || !onDomain) ? "link-off-domain" : "ok";
-    seen.push({ kind, href: u.href });
+    seen.push({ kind, href, tracked: kind === "link-off-domain" });
   }
   const ok = [...new Set(seen.filter((x) => x.kind === "ok").map((x) => x.href))];
   if (ok.length === 1) return { url: ok[0] };
   if (ok.length > 1) return { reason: "links-several" };
   if (seen.some((x) => x.kind === "link-not-https")) return { reason: "link-not-https" };
+  // ESP click-trackers (brevo/sendgrid/mailchimp) wrap the sign-in link: the visible href is the
+  // tracker's domain and the destination rides a redirect. Exactly one tracked https CTA means the
+  // run's tab follows it - the landing is verified on-domain before anything acts on the page.
+  // a real ESP click-tracker's host is unrelated to the site (link.brevo.com, click.mailer.example.net);
+  // a phishing look-alike embeds the site's domain in its host (example.com.evil.example, evil-example.com).
+  // Only the former may be followed (the landing check still verifies the destination domain).
+  const embedsSite = (href) => {
+    try {
+      const h = new URL(href).hostname.toLowerCase();
+      return (domains || []).some((d) => h.includes(String(d).toLowerCase()));
+    } catch (_) { return true; }
+  };
+  const tracked = [...new Set(seen.filter((x) => x.tracked && x.href.startsWith("https://") && !embedsSite(x.href)).map((x) => x.href))];
+  if (ok.length === 0 && tracked.length === 1) return { url: tracked[0], tracked: true };
+  if (ok.length === 0 && tracked.length > 1) return { reason: "links-several" };
   if (seen.some((x) => x.kind === "link-off-domain")) return { reason: "link-off-domain" };
   return { reason: "no-link" };
 }
@@ -191,7 +239,9 @@ function signInMagicPick(links, domains) {
 // IN-PAGE (the Gmail search tab, ISOLATED world): the newest row's sender address and date, never its text.
 // textContent/attributes only (a background tab may never be painted). Self-contained.
 function signInGmailNewest() {
-  const rows = [...document.querySelectorAll("tr.zA")];
+  // classic Gmail renders rows as tr.zA; the refreshed UI (and some search views) uses div[role=link] rows.
+  // Both carry the sender chip (span[email]) - require it so random div[role=link] controls don't count as rows.
+  const rows = [...document.querySelectorAll("tr.zA, div[role='link']")].filter((r) => r.querySelector("span[email]"));
   const body = String((document.body && document.body.textContent) || "");
   const signedIn = body.length > 0 && !/to continue to Gmail|sign in to continue/i.test(body.slice(0, 2000));
   if (!rows.length) return { signedIn, rows: 0 };

@@ -253,7 +253,15 @@ export function gmailSearchUrl(o: { from?: string; sinceMinutes?: number; u?: nu
   const epoch = Math.floor(Date.now() / 1000) - numInRange(o.sinceMinutes, 1, 120, 15) * 60;
   const q = ["in:anywhere", "-in:trash", `after:${epoch}`];
   const from = String(o.from ?? "").trim();
-  if (from) q.push(`from:${from}`);
+  if (from) {
+    // Gmail's from: matches the exact @domain, so subdomain senders (authorization.betterstack.com)
+    // never match the apex (from:betterstack.com). Search the site's own term (the root label)
+    // across from/subject/body instead - the message check still verifies the row's sender is on
+    // the site's domain and the link is on the recipe's domains, so the anti-phishing gate holds.
+    const labels = from.replace(/^@/, "").split(".");
+    const term = labels.length > 2 ? labels[labels.length - 2] : from;
+    q.push(term);
+  }
   // Gmail's own hashes carry literal `from:`/`after:`; only spaces become '+', the rest is ASCII-safe
   const enc = encodeURIComponent(q.join(" ")).replace(/%20/g, "+").replace(/%3A/gi, ":");
   return `https://mail.google.com/mail/u/${numInRange(o.u, 0, 9, 0)}/#search/${enc}`;

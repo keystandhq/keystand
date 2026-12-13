@@ -653,11 +653,24 @@ async function signInMagicLinkFetch(emailCode, domains) {
       return !!(t && (!t.url || t.url === "about:blank" || /^https:\/\/mail\.google\.com\//.test(t.url)));
     };
     let top = null;
+    let polls = 0;
     for (const deadline = Date.now() + 25000; Date.now() < deadline;) {
       await sleep(1200);
       if (!(await onGmail())) return { reason: "gmail-signed-out" };
+      polls += 1;
       top = await inSignIn(tab.id, null, signInGmailNewest).catch(() => null);
       if (top && top.rows) break;
+      if (polls === 4) {
+        const dbg = await inSignIn(tab.id, null, () => ({
+          url: String(location.href || "").slice(0, 80),
+          bodyLen: String((document.body && document.body.textContent) || "").length,
+          trs: document.querySelectorAll("tr").length,
+          zA: document.querySelectorAll("tr.zA").length,
+          divLinks: document.querySelectorAll("div[role='link']").length,
+          title: String((document.title || "")).slice(0, 60),
+        })).catch(() => null);
+        if (dbg && dbg.zA === 0) return { reason: `no-email [trs=${dbg.trs} zA=${dbg.zA} links=${dbg.divLinks} len=${dbg.bodyLen} title=${dbg.title}]`, dbg }; // TEMP diagnostic
+      }
     }
     if (top && !top.rows && top.signedIn === false) return { reason: "gmail-signed-out" };
     const why = signInMagicMessage(top, cfg);
@@ -3267,9 +3280,13 @@ async function handleNextJob(job, trace = null) {
       const recipe = { site: s.site, domains: s.domains, loginPatterns: Array.isArray(s.loginPatterns) ? s.loginPatterns : [], ...(s.signIn ? { signIn: s.signIn } : {}) };
       const shown = await ensureShown(t.id); // sign-in pages and dialogs render and fade in like any other (docs/tabs.md)
       try {
-        if (st === "ok") {
+        // a magic-link session (--route email --email-from <sender>) is exactly for pages like the site's
+        // "we sent you a link" (no password field, no login-shaped URL): trySignIn's LINK_SENT branch handles
+        // them, so the login-page heuristic must not block the armed flow (docs/agent-sign-in.md)
+        const armedMagic = !!(a.route === "email" && s.signIn && s.signIn.emailCode && s.signIn.emailCode.from);
+        let login = false;
+        if (st === "ok" && !armedMagic) {
           // a single-page app may still be drawing its sign-in form or dialog (fal on a first call): look a few times
-          let login = false;
           for (let i = 0; i < 4 && !login; i++) {
             if (i) await sleep(700);
             login = await isLoginPage(t.id, recipe);
@@ -3280,7 +3297,33 @@ async function handleNextJob(job, trace = null) {
         const log = [];
         traceBind(trace, t.id);
         tracePage(trace, "login");
-        const ok = await trySignIn(t.id, recipe, a.policy, log, only);
+        let ok = await trySignIn(t.id, recipe, a.policy, log, only);
+        // need-link: signInPage checked policy magic_links and this session's named sender (--email-from); the
+        // emailed sign-in link is read from the profile's own Gmail and opened in this session's tab - the same
+        // flow the get job's runSignin uses (docs/agent-sign-in.md, drive edition)
+        log.push({ route: "magic-link", outcome: "fetch-start", reason: `armed=${armedMagic} ok=${ok}` });
+        if (!ok && armedMagic) {
+          // the email takes a few seconds to land: poll like the job's runSignin loop
+          let m = null;
+          for (let i = 0; i < 6 && !(m && m.url); i++) {
+            if (i) await sleep(5000);
+            m = await signInMagicLinkFetch(s.signIn.emailCode, s.domains).catch((e) => ({ reason: "page-error", dbg: { err: String(e).slice(0, 80) } }));
+          }
+          if (m && m.url) {
+            await chrome.tabs.update(t.id, { url: m.url, active: true }); // the session's own tab, never a new one
+            // ESP trackers redirect through their own domain: the run continues only once the tab
+            // has landed back on the recipe's domains (the same landing check runSignin enforces)
+            let landed = false;
+            for (let i = 0; i < 10 && !landed; i++) {
+              await sleep(1500);
+              const host = await inSignIn(t.id, null, () => String((location.host || "")).toLowerCase()).catch(() => "");
+              landed = (s.domains || []).some((d) => host === d || host.endsWith("." + d));
+            }
+            if (!landed) return { data: { status: "stopped", route: "magic-link", events: log, ...(await tabBlock(t.id, sid)) } };
+            await waitLoaded(t.id);
+            ok = await trySignIn(t.id, recipe, a.policy, log, only); // act on the post-link page (onboarding and such)
+          }
+        }
         // the tab block carries the popup sensors (popup-opened / popup-closed / popup-blocked; docs/tabs.md)
         return { data: { status: ok ? "ok" : "stopped", route: only, events: log, ...(await tabBlock(t.id, sid)) } };
       } finally {

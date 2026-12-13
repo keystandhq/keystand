@@ -1309,6 +1309,70 @@
         "https://xata.io/docs",
         "recipes/xata.json (maintainer-verified: minted)"
       ]
+    },
+    "serper": {
+      "domains": [
+        "dashboard.serper.dev",
+        "serper.dev"
+      ],
+      "reviewed": "2026-12-12",
+      "evidence": [
+        "https://serper.dev/login"
+      ]
+    },
+    "turso": {
+      "domains": [
+        "api.turso.tech",
+        "app.turso.tech",
+        "turso.tech"
+      ],
+      "reviewed": "2026-12-12",
+      "evidence": [
+        "https://app.turso.tech/"
+      ]
+    },
+    "recraft": {
+      "domains": [
+        "external.api.recraft.ai",
+        "id.recraft.ai",
+        "recraft.ai"
+      ],
+      "reviewed": "2026-12-12",
+      "evidence": [
+        "https://www.recraft.ai/"
+      ]
+    },
+    "searchapi": {
+      "domains": [
+        "searchapi.io",
+        "www.searchapi.io"
+      ],
+      "reviewed": "2026-12-12",
+      "evidence": [
+        "https://www.searchapi.io/"
+      ]
+    },
+    "scraperapi": {
+      "domains": [
+        "scraperapi.com",
+        "dashboard.scraperapi.com",
+        "api.scraperapi.com"
+      ],
+      "reviewed": "2026-12-12",
+      "evidence": [
+        "https://dashboard.scraperapi.com/"
+      ]
+    },
+    "gladia": {
+      "domains": [
+        "gladia.io",
+        "app.gladia.io",
+        "api.gladia.io"
+      ],
+      "reviewed": "2026-12-12",
+      "evidence": [
+        "https://app.gladia.io/signin"
+      ]
     }
   }
 }

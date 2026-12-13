@@ -865,7 +865,13 @@ test("magic link: exactly one https sign-in link on the recipe's domains; severa
     "the button and its plain-text copy are one link");
   assert.deepStrictEqual(S.signInMagicPick([{ href: "https://auth.app.example.com/l/placeholder", text: "Log in" }], D), { url: "https://auth.app.example.com/l/placeholder" }, "a subdomain of the recipe's domain");
   assert.deepStrictEqual(S.signInMagicPick([{ href: MAGIC, text: "Sign in" }, { href: "https://app.example.com/auth/magic?token=other", text: "Sign in" }], D), { reason: "links-several" });
-  assert.deepStrictEqual(S.signInMagicPick([{ href: "https://click.mailer.example.net/ls/placeholder", text: "Sign in to Example" }], D), { reason: "link-off-domain" });
+  // ESP click-trackers: the lone tracked https CTA is picked (tracked: true) and the landing check
+  // (trySignIn's runSignin, and the drive's --email-from session) verifies the destination is on
+  // the recipe's domains - the domain gate applies to the destination, not the tracker wrapper.
+  assert.deepStrictEqual(S.signInMagicPick([{ href: "https://click.mailer.example.net/ls/placeholder", text: "Sign in to Example" }], D),
+    { url: "https://click.mailer.example.net/ls/placeholder", tracked: true });
+  assert.deepStrictEqual(S.signInMagicPick([{ href: "https://click.mailer.example.net/ls/one", text: "Sign in to Example" }, { href: "https://click.mailer.example.net/ls/two", text: "Sign in" }], D),
+    { reason: "links-several" }, "several tracked CTAs stay ambiguous");
   assert.deepStrictEqual(S.signInMagicPick([{ href: "https://example.com.evil.example/auth/magic", text: "Sign in" }], D), { reason: "link-off-domain" });
   assert.deepStrictEqual(S.signInMagicPick([{ href: "http://app.example.com/auth/magic?token=placeholder", text: "Sign in" }], D), { reason: "link-not-https" });
   assert.deepStrictEqual(S.signInMagicPick([{ href: "https://app.example.com:8443/auth/magic", text: "Sign in" }], D), { reason: "link-off-domain" });

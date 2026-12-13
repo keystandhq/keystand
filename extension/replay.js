@@ -578,7 +578,11 @@ var KR6 = (() => {
       `after:${epoch}`
     ];
     const from = String(o.from ?? "").trim();
-    if (from) q.push(`from:${from}`);
+    if (from) {
+      const labels = from.replace(/^@/, "").split(".");
+      const term = labels.length > 2 ? labels[labels.length - 2] : from;
+      q.push(term);
+    }
     const enc = encodeURIComponent(q.join(" ")).replace(/%20/g, "+").replace(/%3A/gi, ":");
     return `https://mail.google.com/mail/u/${numInRange(o.u, 0, 9, 0)}/#search/${enc}`;
   }

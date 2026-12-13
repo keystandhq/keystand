@@ -1039,32 +1039,24 @@
       ]
     },
     "gladia": {
-      "endToEnd": "after-setup",
+      "endToEnd": "no",
       "signIn": [
-        "google",
-        "password",
-        "sso-enterprise"
+        "google"
       ],
-      "signUp": [],
-      "blockers": [],
+      "signUp": [
+        "google"
+      ],
+      "blockers": [
+        "manual-review"
+      ],
       "humanSteps": [
-        "Create the Gladia account yourself; it refused the test profile's address ('Signup is not available for this email address')"
+        "The Google OAuth callback returns Error 403 on app.gladia.io"
       ],
       "checked": [
         {
           "by": "live-run",
-          "date": "2026-12-08",
-          "result": "403 'Signup is not available for this email address' (may be per email)"
-        },
-        {
-          "by": "public-page",
-          "date": "2026-12-08",
-          "result": "signin: Google, SSO, email + password; signup page is open and starts with a region choice"
-        },
-        {
-          "by": "second-check",
-          "date": "2026-12-08",
-          "result": "sign-up open: region choice, then work email with an emailed code or Sign up with Google; docs say sign up through Google"
+          "date": "2026-12-12",
+          "result": "Consent ok, callback 403. Retry later or with a different Google account."
         }
       ]
     },
@@ -2374,7 +2366,7 @@
       ]
     },
     "serper": {
-      "endToEnd": "after-setup",
+      "endToEnd": "no",
       "signIn": [
         "password"
       ],
@@ -2382,32 +2374,17 @@
         "password"
       ],
       "blockers": [
-        "password-only",
-        "captcha"
+        "manual-review"
       ],
       "humanSteps": [
-        "Create a Serper account with email and password (reCAPTCHA on sign-up), then stay signed in"
+        "Login is email+password only; no SSO",
+        "Looked password-only in one live run; password-only needs three independent checks (docs, public page, second check), so it is recorded as manual-review until verified"
       ],
       "checked": [
         {
           "by": "live-run",
-          "date": "2026-12-08",
-          "result": "skipped: login and sign-up pages show only email and password"
-        },
-        {
-          "by": "public-page",
-          "date": "2026-12-08",
-          "result": "login: email + password, Turnstile; signup: name, email + password, reCAPTCHA image challenge; no provider or code option"
-        },
-        {
-          "by": "docs",
-          "date": "2026-12-08",
-          "result": "no vendor page lists any sign-in method; homepage FAQ and privacy page name none besides an account sign-in"
-        },
-        {
-          "by": "second-check",
-          "date": "2026-12-08",
-          "result": "login: email + password only; signup: email + password with reCAPTCHA; conclusion password-only"
+          "date": "2026-12-12",
+          "result": "serper.dev/login shows email+password only; skipped per password rule."
         }
       ]
     },
@@ -3774,6 +3751,125 @@
           "by": "live-run",
           "date": "2026-12-13",
           "result": "keystand get (engine 10) in a signed-in profile: Reveal, the account's one key read from its row's input and delivered; keystand check valid"
+        }
+      ]
+    },
+    "turso": {
+      "endToEnd": "no",
+      "signIn": [
+        "google",
+        "github"
+      ],
+      "signUp": [
+        "google",
+        "github"
+      ],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "After Google SSO the signup-continue form asks for a Username; drive may only type {email}/{code} on signup pages, so the human completes it"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-12",
+          "result": "Google SSO ok (Clerk); signup/continue username fill refused by drive guard; skipped."
+        }
+      ]
+    },
+    "recraft": {
+      "endToEnd": "no",
+      "signIn": [
+        "google",
+        "github",
+        "password"
+      ],
+      "signUp": [
+        "google",
+        "github"
+      ],
+      "blockers": [
+        "captcha"
+      ],
+      "humanSteps": [
+        "Keycloak login shows a CAPTCHA before the Google button"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-12",
+          "result": "id.recraft.ai login page shows a captcha stop line; skipped."
+        }
+      ]
+    },
+    "betterstack": {
+      "endToEnd": "no",
+      "signIn": [
+        "magic-link",
+        "password"
+      ],
+      "signUp": [
+        "magic-link",
+        "password"
+      ],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "Sign-in is email + magic link (no SSO); magic_links policy is on but the flow needs the recipe's sender, ad-hoc drive is fragile"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-12",
+          "result": "Email + 'Send me a magic link' only; skipped for now (retryable with a magic-link recipe)."
+        }
+      ]
+    },
+    "searchapi": {
+      "endToEnd": "no",
+      "signIn": [
+        "google",
+        "github"
+      ],
+      "signUp": [
+        "google",
+        "github"
+      ],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "The account > API keys nav click throws a client-side error in the SPA (page-error); retry later"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-12",
+          "result": "Google SSO ok; the API-keys page cannot be opened (SPA click error)."
+        }
+      ]
+    },
+    "scraperapi": {
+      "endToEnd": "no",
+      "signIn": [
+        "github"
+      ],
+      "signUp": [
+        "github"
+      ],
+      "blockers": [
+        "manual-review"
+      ],
+      "humanSteps": [
+        "GitHub OAuth requests scopes beyond basic identity; a human accepts the consent"
+      ],
+      "checked": [
+        {
+          "by": "live-run",
+          "date": "2026-12-12",
+          "result": "GitHub OAuth consent stopped (consent-unknown) per basic_only policy."
         }
       ]
     }
